@@ -355,7 +355,7 @@ pub fn source_text(src: &SourceInfo, profile: Option<&Profile>) -> SourceText {
 // ---------------------------------------------------------------------------
 
 /// Samples (at 4 a second) the quality looks back over for drops: 10 s
-const QUALITY_DROP_SAMPLES: usize = 40;
+pub const QUALITY_DROP_SAMPLES: usize = 40;
 /// ... and for a send queue backing up: 4 s
 const QUALITY_QUEUE_SAMPLES: usize = 16;
 /// Milliseconds in the send queue that mean the radio fell behind

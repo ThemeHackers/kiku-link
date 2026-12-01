@@ -7,6 +7,7 @@
 //! tab is its own file here, and its own view: made when the tab is chosen
 //! and dropped when another is, so what it asks the core for ends with it.
 
+pub mod analysis_panel;
 pub mod capture_panel;
 pub mod channel_map;
 pub mod flow_panel;
@@ -34,11 +35,13 @@ use ui_model::links::{BugReport, base_name};
 use ui_model::linkstats::format_bytes;
 use ui_model::t;
 use ui_model::view::diagnostics::{
-    GITHUB_ATTACHMENT_LIMIT, VerboseChoice, verbose_choice, verbose_help, verbose_level,
+    Finding, GITHUB_ATTACHMENT_LIMIT, IssueSeverity, VerboseChoice, analyze_performance, performance_score,
+    verbose_choice, verbose_help, verbose_level,
 };
 use ui_model::view::shared_radio::sharing_tab_shown;
 use ui_model::view::stream::bug_report_for;
 
+use self::analysis_panel::AnalysisPanel;
 use self::capture_panel::CapturePanel;
 use self::flow_panel::{FlowPanel, OnJump};
 use self::log_panel::{JUMP_WAIT, LogPanel, LogView};
@@ -57,6 +60,7 @@ use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Stream,
+    Analysis,
     Radio,
     /// Developer mode, while sharing is on (Adapter > Share with Windows)
     Sharing,
@@ -152,6 +156,7 @@ impl Diagnostics {
         // For looking at one screen: open another tab first
         if let Some(name) = crate::demo::diag_tab() {
             let tab = match name.as_str() {
+                "analysis" => Tab::Analysis,
                 "radio" => Tab::Radio,
                 "sharing" if sharing => Tab::Sharing,
                 "capture" => Tab::Capture,
@@ -173,6 +178,7 @@ impl Diagnostics {
         self.tab = tab;
         self.panel = match tab {
             Tab::Stream => cx.new(|cx| StreamPanel::new(window, cx)).into(),
+            Tab::Analysis => cx.new(|cx| AnalysisPanel::new(window, cx)).into(),
             Tab::Radio => cx.new(|cx| RadioPanel::new(window, cx)).into(),
             Tab::Sharing => cx.new(|cx| SharingPanel::new(window, cx)).into(),
             Tab::Capture => cx.new(|cx| CapturePanel::new(window, cx)).into(),
@@ -370,6 +376,41 @@ impl Diagnostics {
         }));
     }
 
+    /// The analysis of one live sample, or why there is none
+    fn analysis_card(&self, analysis: Option<(u8, Vec<Finding>)>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = *cx.palette();
+        let Some((score, findings)) = analysis else {
+            return div().text_size(theme::FS_SMALL).text_color(p.text_3).child(t("perf.not_streaming"));
+        };
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for f in &findings {
+            let severity_color = match f.severity {
+                IssueSeverity::Bad => p.bad_text,
+                IssueSeverity::Warn => p.warn_text,
+                IssueSeverity::Info => p.text_2,
+            };
+            rows.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S2)
+                    .text_size(theme::FS_SMALL)
+                    .text_color(severity_color)
+                    .child(t(f.key))
+                    .child(div().text_color(p.text_3).child(f.value.clone()))
+                    .into_any_element(),
+            );
+        }
+        let mut all: Vec<AnyElement> =
+            vec![div().text_color(p.text_2).child(t!("perf.score", score)).into_any_element()];
+        all.extend(if rows.is_empty() {
+            vec![div().text_size(theme::FS_SMALL).text_color(p.good_text).child(t("perf.no_issues")).into_any_element()]
+        } else {
+            rows
+        });
+        div().flex().flex_col().gap(theme::S2).children(all)
+    }
+
     fn head(&self, recording: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = *cx.palette();
         let mask = shared(cx).mask;
@@ -558,6 +599,7 @@ impl Render for Diagnostics {
         let this = cx.entity().downgrade();
         let mut tabs = vec![
             Choice::new(Tab::Stream, t("quality.section_stream")).icon(IconName::Pulse),
+            Choice::new(Tab::Analysis, t("ui.diag.tab_analysis")).icon(IconName::Pulse),
             Choice::new(Tab::Radio, t("ui.diag.tab_radio")).icon(IconName::Bluetooth),
         ];
         if sharing {
@@ -572,6 +614,14 @@ impl Render for Diagnostics {
         let head = self.head(recording, cx);
         let report = self.report_card(cx);
         let capture = self.capture_line(cx);
+        // The analysis of the live sample: a sample left from the last stream
+        // would show a score for audio that is no longer playing
+        let link = self::shared::Link::read(cx);
+        let analysis = link.live().map(|_| {
+            let findings = analyze_performance(&link.samples, Some(link.rate));
+            (performance_score(&findings), findings)
+        });
+        let analysis_card = self.analysis_card(analysis, cx);
         div()
             .id("diagnostics")
             .size_full()
@@ -583,6 +633,7 @@ impl Render for Diagnostics {
             .child(head)
             .child(report)
             .children(capture)
+            .child(analysis_card)
             .child(ui::tab_bar("diag-tabs", &self.tab, tabs, move |tab: &Tab, window, cx| {
                 let tab = *tab;
                 let _ = this.update(cx, |this, cx| this.select(tab, window, cx));

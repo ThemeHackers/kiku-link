@@ -20,6 +20,7 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("zh-TW", "繁體中文"),
     ("uk", "Українська"),
     ("ru", "Русский"),
+    ("th", "ไทย"),
 ];
 
 fn source(code: &str) -> Option<&'static str> {
@@ -34,6 +35,7 @@ fn source(code: &str) -> Option<&'static str> {
         "zh-TW" => include_str!("../../../../lang/zh-TW.json"),
         "uk" => include_str!("../../../../lang/uk.json"),
         "ru" => include_str!("../../../../lang/ru.json"),
+        "th" => include_str!("../../../../lang/th.json"),
         _ => return None,
     })
 }
@@ -332,6 +334,9 @@ mod tests {
         assert_eq!(text("ja", "ui.nav.home"), "ホーム");
         assert_eq!(text("de", "ui.nav.home"), "Start");
         assert_ne!(text("de", "connection.connect"), "");
+        assert_eq!(resolve("th").code, "th");
+        assert_eq!(text("th", "_language_name"), "ไทย");
+        assert_eq!(text("th", "ui.nav.home"), "หน้าหลัก");
         assert_eq!(resolve("xx").code, "en");
         assert_eq!(text("xx", "ui.nav.home"), "Home");
     }

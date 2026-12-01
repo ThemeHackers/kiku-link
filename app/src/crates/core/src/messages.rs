@@ -65,13 +65,13 @@ impl fmt::Display for Msg {
     }
 }
 
-/// Text of `key` in `lang` (en, ja, de, fr, es, ko, zh-CN, zh-TW, uk, ru), English
+/// Text of `key` in `lang` (en, ja, de, fr, es, ko, zh-CN, zh-TW, uk, ru, th), English
 /// when it has no translation, `default` when not even English has it. For
 /// the few texts the core shows itself (tray menu, notifications).
 pub fn translate(lang: &str, key: &str, default: &str) -> String {
     static LANGS: OnceLock<HashMap<&'static str, HashMap<String, String>>> = OnceLock::new();
     let langs = LANGS.get_or_init(|| {
-        let files: [(&str, &str); 9] = [
+        let files: [(&str, &str); 10] = [
             ("ja", include_str!("../../../../../app/lang/ja.json")),
             ("de", include_str!("../../../../../app/lang/de.json")),
             ("fr", include_str!("../../../../../app/lang/fr.json")),
@@ -81,6 +81,7 @@ pub fn translate(lang: &str, key: &str, default: &str) -> String {
             ("zh-TW", include_str!("../../../../../app/lang/zh-TW.json")),
             ("uk", include_str!("../../../../../app/lang/uk.json")),
             ("ru", include_str!("../../../../../app/lang/ru.json")),
+            ("th", include_str!("../../../../../app/lang/th.json")),
         ];
         files.iter().map(|(l, text)| (*l, serde_json::from_str(text).unwrap_or_default())).collect()
     });
@@ -144,6 +145,12 @@ mod tests {
     fn english_text() {
         let m = Msg::with("status.connecting_retry", &[&2, &3]);
         assert_eq!(m.english(), "Connection failed, trying again (2/3)...");
+    }
+
+    #[test]
+    fn translates_core_messages_to_thai() {
+        let text = translate("th", "connection.connect", "fallback");
+        assert_eq!(text, "เชื่อมต่อ");
     }
 
     #[test]

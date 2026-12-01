@@ -19,6 +19,8 @@ mod screens;
 mod shell;
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+mod thai_segmenter_tests;
 mod theme;
 mod ui;
 mod ui_state;

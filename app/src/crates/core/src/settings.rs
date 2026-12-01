@@ -22,7 +22,7 @@ fn v1_schema() -> u32 {
     1
 }
 /// The languages of app/lang
-pub const LANGUAGES: [&str; 10] = ["en", "ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru"];
+pub const LANGUAGES: [&str; 11] = ["en", "ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru", "th"];
 
 /// One of LANGUAGES for a BCP 47 name ("ja-JP", "zh-Hant-HK", "pt-BR"):
 /// None when the app has no strings for it
@@ -665,11 +665,13 @@ mod tests {
         assert_eq!(app_language_for("zh-Hant-TW"), Some("zh-TW"));
         assert_eq!(app_language_for("uk-UA"), Some("uk"));
         assert_eq!(app_language_for("ru-RU"), Some("ru"));
+        assert_eq!(app_language_for("th-TH"), Some("th"));
         assert_eq!(app_language_for("pt-BR"), None);
         assert_eq!(app_language_for(""), None);
         let tags = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(pick_language(&tags(&["pt-BR", "fr-FR", "en-US"])), "fr");
         assert_eq!(pick_language(&tags(&["pt-BR"])), "en");
+        assert_eq!(pick_language(&tags(&["th-TH"])), "th");
         assert_eq!(pick_language(&[]), "en");
         // A file without the key gets one of them
         let s: Settings = serde_json::from_str("{}").unwrap();

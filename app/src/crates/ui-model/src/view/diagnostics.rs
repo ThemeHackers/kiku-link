@@ -4,8 +4,8 @@
 
 use chrono::{Local, TimeZone};
 use ipc::{
-    LinkDetails, LinkMode, LinkRole, LinkSample, LogLevel, MicTestState, RemoteChip, StreamState, StreamStatus,
-    VerboseState, VoiceStatus, WifiAccessPoint,
+    LinkDetails, LinkMode, LinkRole, LinkSample, LinkTotals, LogLevel, MicTestState, RemoteChip, StreamState,
+    StreamStatus, VerboseState, VoiceStatus, WifiAccessPoint,
 };
 
 use crate::codecs::{bitrate_note_key, codec_label_key};
@@ -15,7 +15,7 @@ use crate::i18n::t;
 use crate::series::{js_round, to_fixed};
 use crate::t;
 use crate::view::charts::Status;
-use crate::view::stream::QUALITY_QUEUE_BACKLOG_MS;
+use crate::view::stream::{QUALITY_AIRTIME_MAX, QUALITY_DROP_SAMPLES, QUALITY_QUEUE_BACKLOG_MS};
 
 /// An unknown value
 pub const DASH: &str = "\u{2013}";
@@ -95,6 +95,367 @@ pub fn pct_text(v: f64) -> String {
 /// "4.2 µs", "12 µs"
 pub fn us_text(v: f64) -> String {
     if v < 10.0 { format!("{} µs", to_fixed(v, 1)) } else { format!("{} µs", js_round(v)) }
+}
+
+// ---- Performance analysis -----------------------------------------------------
+// Automated analysis of the sample the screen draws: stream, link and
+// capture. Pure functions with no side effects.
+
+/// Severity of a performance issue
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IssueSeverity {
+    Info,
+    Warn,
+    Bad,
+}
+
+/// A single performance finding
+#[derive(Debug, Clone)]
+pub struct Finding {
+    pub severity: IssueSeverity,
+    pub key: &'static str,
+    pub value: String,
+}
+
+/// Analyze stream performance metrics and return findings.
+/// All inputs come from the existing LinkSample (already collected by core).
+pub fn analyze_stream(s: Option<&LinkSample>) -> Vec<Finding> {
+    let Some(s) = s else { return vec![] };
+    let mut findings = Vec::with_capacity(6);
+
+    // The send queue, with the colours of the queue's own rows: the queue is
+    // what the stream panel and the queue row call full, not a second set of
+    // thresholds
+    let queue = match queue_status(s) {
+        Status::Bad => Some((IssueSeverity::Bad, "perf.queue_overloaded")),
+        Status::Warn => Some((IssueSeverity::Warn, "perf.queue_high")),
+        Status::Good => None,
+    };
+    if let Some((severity, key)) = queue {
+        let value = if s.queue_ms.is_some() { wait_text(Some(s)) } else { queue_text(Some(s)) };
+        findings.push(Finding { severity, key, value });
+    }
+
+    // Encoder load analysis
+    if let Some(e) = s.encode.as_deref() {
+        if e.load > 0.8 {
+            findings.push(Finding {
+                severity: IssueSeverity::Bad,
+                key: "perf.encode_overloaded",
+                value: format!("{:.1}%", e.load * 100.0),
+            });
+        } else if e.load > 0.5 {
+            findings.push(Finding {
+                severity: IssueSeverity::Warn,
+                key: "perf.encode_high",
+                value: format!("{:.1}%", e.load * 100.0),
+            });
+        }
+        if e.max_us > 1000.0 {
+            findings.push(Finding {
+                severity: IssueSeverity::Warn,
+                key: "perf.encode_spike",
+                value: format!("{} µs", js_round(e.max_us)),
+            });
+        }
+    }
+
+    // Airtime analysis: the limit the radio panel draws
+    if s.airtime > QUALITY_AIRTIME_MAX {
+        findings.push(Finding {
+            severity: IssueSeverity::Warn,
+            key: "perf.airtime_high",
+            value: format!("{:.1}%", s.airtime * 100.0),
+        });
+    }
+
+    // Controller backlog analysis
+    if let Some(backlog) = s.controller_backlog
+        && backlog > 10
+    {
+        findings.push(Finding {
+            severity: IssueSeverity::Warn,
+            key: "perf.backlog_high",
+            value: t!("ui.diag.backlog_packets", backlog),
+        });
+    }
+
+    // Packets per second check (too low might indicate issues)
+    if s.packets_per_second > 0.0 && s.packets_per_second < 10.0 {
+        findings.push(Finding {
+            severity: IssueSeverity::Info,
+            key: "perf.low_packet_rate",
+            value: format!("{:.1}/s", s.packets_per_second),
+        });
+    }
+
+    // AFH channel analysis
+    if let Some(usable) = s.afh_usable {
+        let in_use = s.afh_in_use.unwrap_or(usable);
+        if usable < 40 {
+            findings.push(Finding {
+                severity: IssueSeverity::Warn,
+                key: "perf.afh_few_channels",
+                value: usable.to_string(),
+            });
+        }
+        if in_use < usable && in_use > 0 {
+            let avoided = usable - in_use;
+            if avoided > 10 {
+                findings.push(Finding {
+                    severity: IssueSeverity::Info,
+                    key: "perf.afh_avoiding",
+                    value: avoided.to_string(),
+                });
+            }
+        }
+    }
+
+    findings
+}
+
+/// Analyze link quality and return findings
+pub fn analyze_link(d: Option<&LinkDetails>) -> Vec<Finding> {
+    let Some(d) = d else { return vec![] };
+    let mut findings = Vec::with_capacity(4);
+
+    if let Some(q) = d.link_quality {
+        if q < 100 {
+            findings.push(Finding {
+                severity: IssueSeverity::Bad,
+                key: "perf.link_quality_low",
+                value: format!("{}/255", q),
+            });
+        } else if q < 180 {
+            findings.push(Finding {
+                severity: IssueSeverity::Warn,
+                key: "perf.link_quality_moderate",
+                value: format!("{}/255", q),
+            });
+        }
+    }
+
+    if let Some(n) = d.failed_contacts_stream
+        && n > 5
+    {
+        findings.push(Finding { severity: IssueSeverity::Warn, key: "perf.failed_contacts", value: n.to_string() });
+    }
+
+    if let Some(rate) = d.failed_contacts_per_second
+        && rate > 1.0
+    {
+        findings.push(Finding {
+            severity: IssueSeverity::Bad,
+            key: "perf.high_failure_rate",
+            value: format!("{:.1}/s", rate),
+        });
+    }
+
+    if d.role_changes > 3 {
+        findings.push(Finding {
+            severity: IssueSeverity::Info,
+            key: "perf.role_changes",
+            value: d.role_changes.to_string(),
+        });
+    }
+
+    if d.sniff_entries > 5 {
+        findings.push(Finding {
+            severity: IssueSeverity::Info,
+            key: "perf.sniff_entries",
+            value: d.sniff_entries.to_string(),
+        });
+    }
+
+    findings
+}
+
+/// Analyze capture performance and return findings
+pub fn analyze_capture(gaps: u64, lost_ms: Option<f64>) -> Vec<Finding> {
+    let mut findings = Vec::with_capacity(2);
+
+    if gaps > 0 {
+        match lost_ms {
+            Some(ms) if ms > 100.0 => findings.push(Finding {
+                severity: IssueSeverity::Bad,
+                key: "perf.capture_lost",
+                value: capture_ms_text(ms),
+            }),
+            Some(ms) if ms > 10.0 => findings.push(Finding {
+                severity: IssueSeverity::Warn,
+                key: "perf.capture_gaps",
+                value: capture_ms_text(ms),
+            }),
+            // A discontinuity still matters when Windows could not measure
+            // lost frames, or explicitly reported a gap with zero lost frames.
+            _ => findings.push(Finding {
+                severity: IssueSeverity::Info,
+                key: "perf.capture_gaps_count",
+                value: gaps.to_string(),
+            }),
+        }
+    }
+
+    findings
+}
+
+fn recent_delta(
+    now: &LinkSample,
+    before: &LinkSample,
+    sample_value: fn(&LinkSample) -> u64,
+    total_value: fn(&LinkTotals) -> u64,
+) -> u64 {
+    match (now.counters.as_ref(), before.counters.as_ref()) {
+        (Some(now), Some(before)) => total_value(&now.total).saturating_sub(total_value(&before.total)),
+        _ => sample_value(now).saturating_sub(sample_value(before)),
+    }
+}
+
+/// Analyze the most recent window using the same sample span as the link
+/// quality indicator. Cumulative counters are differenced so old incidents
+/// stop affecting the score once they leave the window.
+pub fn analyze_performance(samples: &[LinkSample], fallback_rate: Option<u32>) -> Vec<Finding> {
+    let Some(now) = samples.last() else { return Vec::new() };
+    let before = &samples[samples.len().saturating_sub(QUALITY_DROP_SAMPLES)];
+    let mut findings = analyze_stream(Some(now));
+
+    let packet_drops = recent_delta(now, before, |s| s.dropped, |t| t.dropped);
+    if packet_drops > 0 {
+        findings.push(Finding {
+            severity: if packet_drops > 5 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+            key: "perf.packet_drops",
+            value: packet_drops.to_string(),
+        });
+    }
+
+    let encoder_drops = recent_delta(now, before, |s| s.capture_dropped, |t| t.capture_dropped);
+    if encoder_drops > 0 {
+        findings.push(Finding {
+            severity: IssueSeverity::Warn,
+            key: "perf.encoder_dropped_frames",
+            value: encoder_drops.to_string(),
+        });
+    }
+
+    if let Some(mut details) = now.link_details.as_deref().cloned() {
+        if let Some(previous) = before.link_details.as_deref() {
+            details.failed_contacts_stream = details
+                .failed_contacts_stream
+                .zip(previous.failed_contacts_stream)
+                .map(|(now, before)| now.saturating_sub(before));
+            details.role_changes = details.role_changes.saturating_sub(previous.role_changes);
+            details.sniff_entries = details.sniff_entries.saturating_sub(previous.sniff_entries);
+        } else {
+            // Do not attribute lifetime counts to a window when its starting
+            // sample has no link details.
+            details.failed_contacts_stream = None;
+            details.role_changes = 0;
+            details.sniff_entries = 0;
+        }
+        findings.extend(analyze_link(Some(&details)));
+    }
+
+    let gaps = recent_delta(now, before, |s| s.capture_discontinuities.unwrap_or(0), |t| t.capture_discontinuities);
+    let lost_frames = recent_delta(now, before, |s| s.capture_lost.unwrap_or(0), |t| t.capture_lost);
+    let rate = now.source_rate.filter(|&r| r > 0).or(fallback_rate.filter(|&r| r > 0));
+    let lost_ms = if lost_frames == 0 { Some(0.0) } else { rate.map(|rate| lost_frames as f64 * 1000.0 / rate as f64) };
+    findings.extend(analyze_capture(gaps, lost_ms));
+    findings
+}
+
+/// Numeric summary of the last minute of retained stream samples.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PerformanceSummary {
+    pub packet_drops: u64,
+    pub packet_loss_pct: Option<f64>,
+    pub queue_wait_p95_ms: Option<u32>,
+    pub queue_wait_max_ms: Option<u32>,
+    pub encoder_dropped_frames: u64,
+    pub capture_gaps: Option<u64>,
+    pub capture_lost_ms: Option<f64>,
+    pub peak_encoder_load_pct: Option<f64>,
+    pub peak_airtime_pct: Option<f64>,
+}
+
+/// Summarize the last 60 seconds. Cumulative counters use the first sample in
+/// the window as their baseline so older events do not inflate these totals.
+pub fn performance_summary(samples: &[LinkSample], fallback_rate: Option<u32>) -> Option<PerformanceSummary> {
+    let now = samples.last()?;
+    let start = now.time_ms.saturating_sub(60_000);
+    let first = samples.partition_point(|s| s.time_ms < start);
+    let before = &samples[first];
+    let window = &samples[first..];
+
+    let packet_drops = recent_delta(now, before, |s| s.dropped, |t| t.dropped);
+    let packet_loss_pct = match (now.counters.as_ref(), before.counters.as_ref()) {
+        (Some(now), Some(before)) => {
+            let sent = now.total.packets.saturating_sub(before.total.packets) as f64;
+            let dropped = now.total.dropped.saturating_sub(before.total.dropped) as f64;
+            let total = sent + dropped;
+            (total > 0.0).then_some(dropped * 100.0 / total)
+        }
+        _ => None,
+    };
+
+    let mut queue_waits: Vec<u32> = window.iter().filter_map(|s| s.queue_ms).collect();
+    queue_waits.sort_unstable();
+    let queue_wait_p95_ms = (!queue_waits.is_empty()).then(|| queue_waits[(queue_waits.len() * 95).div_ceil(100) - 1]);
+    let queue_wait_max_ms = queue_waits.last().copied();
+
+    let encoder_dropped_frames = recent_delta(now, before, |s| s.capture_dropped, |t| t.capture_dropped);
+    let has_gap_count = now.counters.is_some() && before.counters.is_some()
+        || now.capture_discontinuities.is_some() && before.capture_discontinuities.is_some();
+    let capture_gaps = has_gap_count
+        .then(|| recent_delta(now, before, |s| s.capture_discontinuities.unwrap_or(0), |t| t.capture_discontinuities));
+    let has_lost_frames = now.counters.is_some() && before.counters.is_some()
+        || now.capture_lost.is_some() && before.capture_lost.is_some();
+    let lost_frames = recent_delta(now, before, |s| s.capture_lost.unwrap_or(0), |t| t.capture_lost);
+    let rate = now.source_rate.filter(|&r| r > 0).or(fallback_rate.filter(|&r| r > 0));
+    let capture_lost_ms = if !has_lost_frames {
+        None
+    } else if lost_frames == 0 {
+        Some(0.0)
+    } else {
+        rate.map(|rate| lost_frames as f64 * 1000.0 / rate as f64)
+    };
+
+    let peak_encoder_load_pct = window
+        .iter()
+        .filter_map(|s| s.encode.as_deref().map(|e| e.load * 100.0))
+        .filter(|v| v.is_finite())
+        .reduce(f64::max);
+    let peak_airtime_pct = window
+        .iter()
+        .filter(|s| s.packets_per_second > 0.0)
+        .map(|s| s.airtime * 100.0)
+        .filter(|v| v.is_finite())
+        .reduce(f64::max);
+
+    Some(PerformanceSummary {
+        packet_drops,
+        packet_loss_pct,
+        queue_wait_p95_ms,
+        queue_wait_max_ms,
+        encoder_dropped_frames,
+        capture_gaps,
+        capture_lost_ms,
+        peak_encoder_load_pct,
+        peak_airtime_pct,
+    })
+}
+
+/// Overall performance score (0-100): Bad costs 25 points, Warn 10. Info is
+/// advisory and does not lower the score; the score stops at 0.
+pub fn performance_score(findings: &[Finding]) -> u8 {
+    let mut score: i32 = 100;
+    for f in findings {
+        match f.severity {
+            IssueSeverity::Bad => score -= 25,
+            IssueSeverity::Warn => score -= 10,
+            IssueSeverity::Info => {}
+        }
+    }
+    score.clamp(0, 100) as u8
 }
 
 /// The send queue's colour: how full it is, by its wait where the core
@@ -590,5 +951,291 @@ mod tests {
         assert_eq!(band_of(5180).as_str(), "5");
         assert_eq!(band_of(5955), Band::G6);
         assert_eq!(scan_empty_key(BandFilter::G6), "ui.radio.scan_none");
+    }
+
+    // The performance analysis card
+
+    fn link_details() -> LinkDetails {
+        LinkDetails {
+            role: None,
+            role_changes: 0,
+            mode: None,
+            sniff_interval_ms: None,
+            sniff_entries: 0,
+            encryption_key_size: None,
+            supervision_timeout_ms: None,
+            failed_contacts: None,
+            failed_contacts_stream: None,
+            failed_contacts_per_second: None,
+            link_quality: None,
+        }
+    }
+
+    #[test]
+    fn analysis_uses_the_send_queues_own_colours() {
+        let quiet = LinkSample { queue_ms: Some(20), ..Default::default() };
+        assert!(analyze_stream(Some(&quiet)).is_empty());
+        let filling = LinkSample { queue_ms: Some(100), ..Default::default() };
+        let f = analyze_stream(Some(&filling));
+        assert_eq!(f.len(), 1);
+        assert_eq!((f[0].severity, f[0].key, f[0].value.as_str()), (IssueSeverity::Warn, "perf.queue_high", "100 ms"));
+        let full = LinkSample { queue_ms: Some(150), ..Default::default() };
+        let f = analyze_stream(Some(&full));
+        assert_eq!((f[0].severity, f[0].key), (IssueSeverity::Bad, "perf.queue_overloaded"));
+        // Without the wait, the depth is what the row shows
+        let depth = LinkSample { queue_ms: None, queue_depth: 40, queue_capacity: Some(64), ..Default::default() };
+        assert_eq!(analyze_stream(Some(&depth))[0].value, "40 / 64 packets");
+    }
+
+    #[test]
+    fn analysis_flags_the_encoder_and_the_radio() {
+        let s = LinkSample {
+            encode: Some(Box::new(EncodeLoad { load: 0.9, avg_us: 10.0, max_us: 1200.0 })),
+            airtime: 0.85,
+            controller_backlog: Some(20),
+            packets_per_second: 5.0,
+            afh_usable: Some(20),
+            afh_in_use: Some(20),
+            ..Default::default()
+        };
+        let keys: Vec<&str> = analyze_stream(Some(&s)).iter().map(|f| f.key).collect();
+        assert_eq!(
+            keys,
+            [
+                "perf.encode_overloaded",
+                "perf.encode_spike",
+                "perf.airtime_high",
+                "perf.backlog_high",
+                "perf.low_packet_rate",
+                "perf.afh_few_channels",
+            ]
+        );
+        let high = LinkSample {
+            encode: Some(Box::new(EncodeLoad { load: 0.6, avg_us: 1.0, max_us: 100.0 })),
+            ..Default::default()
+        };
+        assert_eq!(analyze_stream(Some(&high))[0].key, "perf.encode_high");
+        let avoiding = LinkSample { afh_usable: Some(60), afh_in_use: Some(30), ..Default::default() };
+        assert_eq!(analyze_stream(Some(&avoiding))[0].key, "perf.afh_avoiding");
+    }
+
+    #[test]
+    fn analysis_reads_the_links_details() {
+        let d = LinkDetails {
+            link_quality: Some(80),
+            failed_contacts_stream: Some(10),
+            failed_contacts_per_second: Some(2.0),
+            role_changes: 5,
+            sniff_entries: 6,
+            ..link_details()
+        };
+        let keys: Vec<&str> = analyze_link(Some(&d)).iter().map(|f| f.key).collect();
+        assert_eq!(
+            keys,
+            [
+                "perf.link_quality_low",
+                "perf.failed_contacts",
+                "perf.high_failure_rate",
+                "perf.role_changes",
+                "perf.sniff_entries",
+            ]
+        );
+        let moderate = LinkDetails { link_quality: Some(150), ..link_details() };
+        assert_eq!(analyze_link(Some(&moderate))[0].key, "perf.link_quality_moderate");
+        assert!(analyze_link(None).is_empty());
+    }
+
+    #[test]
+    fn analysis_reads_the_capture_gaps() {
+        assert!(analyze_capture(0, None).is_empty());
+        let bad = analyze_capture(2, Some(250.0));
+        assert_eq!(
+            (bad[0].severity, bad[0].key, bad[0].value.as_str()),
+            (IssueSeverity::Bad, "perf.capture_lost", "250 ms")
+        );
+        let warn = analyze_capture(2, Some(40.0));
+        assert_eq!((warn[0].severity, warn[0].key), (IssueSeverity::Warn, "perf.capture_gaps"));
+        let unknown = analyze_capture(2, None);
+        assert_eq!((unknown[0].severity, unknown[0].key), (IssueSeverity::Info, "perf.capture_gaps_count"));
+        let no_measurable_loss = analyze_capture(2, Some(0.0));
+        assert_eq!(
+            (no_measurable_loss[0].severity, no_measurable_loss[0].key),
+            (IssueSeverity::Info, "perf.capture_gaps_count")
+        );
+    }
+
+    #[test]
+    fn performance_analysis_uses_recent_counter_deltas() {
+        let counters = |dropped, capture_dropped, gaps, lost| ipc::LinkCounters {
+            total: LinkTotals {
+                dropped,
+                capture_dropped,
+                capture_discontinuities: gaps,
+                capture_lost: lost,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let before = LinkSample {
+            time_ms: 0,
+            dropped: 50,
+            capture_dropped: 500,
+            capture_discontinuities: Some(3),
+            capture_lost: Some(480),
+            source_rate: Some(48_000),
+            counters: Some(counters(50, 500, 3, 480)),
+            link_details: Some(Box::new(LinkDetails {
+                failed_contacts_stream: Some(8),
+                role_changes: 5,
+                sniff_entries: 6,
+                ..link_details()
+            })),
+            ..Default::default()
+        };
+        let now = LinkSample {
+            time_ms: 10_000,
+            dropped: 56,
+            capture_dropped: 620,
+            capture_discontinuities: Some(4),
+            capture_lost: Some(1_440),
+            source_rate: Some(48_000),
+            counters: Some(counters(56, 620, 4, 1_440)),
+            link_details: Some(Box::new(LinkDetails {
+                failed_contacts_stream: Some(14),
+                role_changes: 6,
+                sniff_entries: 7,
+                ..link_details()
+            })),
+            ..Default::default()
+        };
+        let findings = analyze_performance(&[before, now], None);
+        let keyed: Vec<(&str, IssueSeverity, &str)> =
+            findings.iter().map(|f| (f.key, f.severity, f.value.as_str())).collect();
+        assert!(keyed.contains(&("perf.packet_drops", IssueSeverity::Bad, "6")));
+        assert!(keyed.contains(&("perf.encoder_dropped_frames", IssueSeverity::Warn, "120")));
+        assert!(keyed.contains(&("perf.capture_gaps", IssueSeverity::Warn, "20 ms")));
+        assert!(keyed.contains(&("perf.failed_contacts", IssueSeverity::Warn, "6")));
+        assert!(!keyed.iter().any(|(key, _, _)| *key == "perf.role_changes"));
+        assert!(!keyed.iter().any(|(key, _, _)| *key == "perf.sniff_entries"));
+    }
+
+    #[test]
+    fn performance_findings_expire_after_the_quality_window() {
+        let samples: Vec<LinkSample> =
+            (0..42).map(|i| LinkSample { time_ms: i * 250, dropped: 20, ..Default::default() }).collect();
+        let findings = analyze_performance(&samples, None);
+        assert!(!findings.iter().any(|f| f.key == "perf.packet_drops"));
+    }
+
+    #[test]
+    fn performance_summary_uses_the_last_minute_and_excludes_older_peaks() {
+        let sample = |time_ms, packets, dropped, queue_ms, lost, encode_load, airtime| LinkSample {
+            time_ms,
+            queue_ms: Some(queue_ms),
+            packets_per_second: 100.0,
+            airtime,
+            source_rate: Some(48_000),
+            counters: Some(ipc::LinkCounters {
+                total: LinkTotals {
+                    packets,
+                    dropped,
+                    capture_dropped: lost / 2,
+                    capture_discontinuities: u64::from(lost > 0),
+                    capture_lost: lost,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            encode: Some(Box::new(EncodeLoad { load: encode_load, avg_us: 0.0, max_us: 0.0 })),
+            ..Default::default()
+        };
+        let samples = [
+            sample(0, 100, 10, 250, 0, 0.2, 0.2),
+            sample(10_000, 1_000, 12, 25, 0, 0.3, 0.4),
+            sample(40_000, 4_000, 17, 70, 0, 0.9, 0.7),
+            sample(70_000, 7_000, 19, 120, 960, 0.5, 0.6),
+        ];
+        let summary = performance_summary(&samples, None).unwrap();
+        assert_eq!(summary.packet_drops, 7);
+        assert!((summary.packet_loss_pct.unwrap() - 100.0 * 7.0 / 6007.0).abs() < 1e-9);
+        assert_eq!(summary.queue_wait_p95_ms, Some(120));
+        assert_eq!(summary.queue_wait_max_ms, Some(120));
+        assert_eq!(summary.encoder_dropped_frames, 480);
+        assert_eq!(summary.capture_gaps, Some(1));
+        assert_eq!(summary.capture_lost_ms, Some(20.0));
+        assert_eq!(summary.peak_encoder_load_pct, Some(90.0));
+        assert_eq!(summary.peak_airtime_pct, Some(70.0));
+        assert!(performance_summary(&[], None).is_none());
+    }
+
+    #[test]
+    fn analysis_score_charges_only_actionable_findings() {
+        let info = analyze_capture(2, None);
+        assert_eq!(performance_score(&[]), 100);
+        assert_eq!(performance_score(&info), 100);
+        assert_eq!(performance_score(&analyze_capture(2, Some(250.0))), 75);
+        assert_eq!(performance_score(&analyze_capture(2, Some(40.0))), 90);
+    }
+
+    #[test]
+    fn every_analysis_key_is_in_the_language_files() {
+        let stream = LinkSample {
+            queue_ms: Some(150),
+            encode: Some(Box::new(EncodeLoad { load: 0.9, avg_us: 10.0, max_us: 1200.0 })),
+            airtime: 0.85,
+            controller_backlog: Some(20),
+            packets_per_second: 5.0,
+            afh_usable: Some(20),
+            afh_in_use: Some(20),
+            ..Default::default()
+        };
+        let queue_high = LinkSample { queue_ms: Some(100), ..Default::default() };
+        let encode_high = LinkSample {
+            encode: Some(Box::new(EncodeLoad { load: 0.6, avg_us: 1.0, max_us: 100.0 })),
+            ..Default::default()
+        };
+        let afh = LinkSample { afh_usable: Some(60), afh_in_use: Some(30), ..Default::default() };
+        let d = LinkDetails {
+            link_quality: Some(80),
+            failed_contacts_stream: Some(10),
+            failed_contacts_per_second: Some(2.0),
+            role_changes: 5,
+            sniff_entries: 6,
+            ..link_details()
+        };
+        let moderate = LinkDetails { link_quality: Some(150), ..link_details() };
+        let mut findings: Vec<Finding> = Vec::new();
+        for s in [stream, queue_high, encode_high, afh] {
+            findings.extend(analyze_stream(Some(&s)));
+        }
+        findings.extend(analyze_link(Some(&d)));
+        findings.extend(analyze_link(Some(&moderate)));
+        findings.extend(analyze_capture(2, Some(250.0)));
+        findings.extend(analyze_capture(2, Some(40.0)));
+        findings.extend(analyze_capture(2, None));
+        for f in &findings {
+            assert!(crate::i18n::has_key(f.key), "missing translation: {}", f.key);
+        }
+        // The analysis card and tab's own texts
+        for key in [
+            "perf.score",
+            "perf.no_issues",
+            "perf.not_streaming",
+            "perf.packet_drops",
+            "perf.encoder_dropped_frames",
+            "ui.diag.tab_analysis",
+            "diag.analysis.summary",
+            "diag.analysis.window",
+            "diag.analysis.caveat",
+            "diag.analysis.packet_loss",
+            "diag.analysis.queue_p95",
+            "diag.analysis.queue_max",
+            "diag.analysis.capture_timeline",
+            "diag.analysis.load_timeline",
+            "diag.analysis.synced_charts",
+            "diag.analysis.no_data",
+        ] {
+            assert!(crate::i18n::has_key(key), "missing translation: {key}");
+        }
     }
 }
