@@ -167,7 +167,7 @@
   "help.third_party_title": "Logiciels tiers",
   "help.full_name": "BlueCaster",
   "help.github": "GitHub",
-  "help.author": "Auteur : Seiya Funaoka",
+  "help.author": "Auteur : Seiya Funaoka, ThemeHackers (Fork personnel uniquement pour mon propre usage, sans intention de copier. Tous les droits d'auteur d'origine restent inchangés ; le nom est simplement ajouté sans intention d'envoyer de pull request.)",
   "help.version": "Version",
   "help.sponsor": "❤️ Sponsor",
   "help.license": "Code source : Apache-2.0 OR MIT (double licence)",
