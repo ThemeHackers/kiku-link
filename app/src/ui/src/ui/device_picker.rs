@@ -158,6 +158,68 @@ async fn classic_profile(address: &str, saved: &str, audio: Option<&SetupAudio>,
     run_ok(save, cx).await.then_some(profile_name)
 }
 
+/// Asks to forget a saved device (and both sides of a dual-mode one), then
+/// sends `device.forget`. Shared by Audio Devices and the navigation's device
+/// blocks.
+pub fn confirm_forget(d: &Device, window: &mut Window, cx: &mut App) {
+    let busy = dialog::busy_state(cx);
+    let shown = d.clone();
+    let device = d.clone();
+    dialog::ask_run(
+        |_, _| Question::new(t("modal.confirm_title")).confirm(t("ui.device.forget")).danger(),
+        busy,
+        move |_, cx| {
+            let p = *cx.palette();
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S2)
+                .child(div().child(t("ui.device.forget_confirm")))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(theme::S2)
+                        .child(div().min_w_0().max_w_full().font_weight(FontWeight::BOLD).child(device_label(&shown)))
+                        .child(div().font_family(theme::FONT_MONO).text_color(p.text_2).child(shown.address.clone()))
+                        .when(shown.le_audio, |d| d.child(tag(t(ui_model::view::devices::le_tag(&shown)), cx))),
+                )
+                .into_any_element()
+        },
+        move |_, cx| forget_device(device.clone(), cx),
+        window,
+        cx,
+    );
+}
+
+fn forget_device(d: Device, cx: &App) -> Task<bool> {
+    // Both sides of a dual-mode device (issue #86)
+    let twin = app::core(cx)
+        .read(cx)
+        .snap()
+        .and_then(|s| twin_of(&s.devices, &d.address, d.le_audio).filter(|t| t.saved).cloned());
+    let address = d.address.clone();
+    let forget = move |le: bool, cx: &App| {
+        app::run(
+            app::request::<serde_json::Value>(
+                Method::DeviceForget { address: address.clone(), le_audio: le.then_some(true) },
+                cx,
+            ),
+            cx,
+        )
+    };
+    let first = forget(d.le_audio, cx);
+    let le_twin = twin.map(|t| t.le_audio);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        first.await;
+        if let Some(le) = le_twin {
+            cx.update(|cx| forget(le, cx)).await;
+        }
+        true
+    })
+}
+
 // A dialog that waits for its request (moved to ui/dialog.rs)
 pub use super::dialog::ask_busy;
 
@@ -622,87 +684,6 @@ impl DevicePicker {
         .detach();
     }
 
-    fn open_forget(&mut self, d: &Device, window: &mut Window, cx: &mut Context<Self>) {
-        let (weak, weak_confirm) = (cx.entity().downgrade(), cx.entity().downgrade());
-        let device = d.clone();
-        let shown = d.clone();
-        ask_busy(
-            Question::new(t("modal.confirm_title")).confirm(t("ui.device.forget")).danger(),
-            move |cx| weak.upgrade().is_some_and(|e| e.read(cx).busy),
-            move |_, cx| {
-                let p = *cx.palette();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::S2)
-                    .child(div().child(t("ui.device.forget_confirm")))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(theme::S2)
-                            .child(
-                                div().min_w_0().max_w_full().font_weight(FontWeight::BOLD).child(device_label(&shown)),
-                            )
-                            .child(
-                                div().font_family(theme::FONT_MONO).text_color(p.text_2).child(shown.address.clone()),
-                            )
-                            .when(shown.le_audio, |d| d.child(tag(t(ui_model::view::devices::le_tag(&shown)), cx))),
-                    )
-                    .into_any_element()
-            },
-            move |window, cx| {
-                let device = device.clone();
-                let _ = weak_confirm.update(cx, |this, cx| this.forget(device, window, cx));
-            },
-            window,
-            cx,
-        );
-    }
-
-    fn forget(&mut self, d: Device, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        self.busy = true;
-        cx.notify();
-        // Both sides of a dual-mode device (issue #86)
-        let twin = self
-            .core
-            .read(cx)
-            .snap()
-            .and_then(|s| twin_of(&s.devices, &d.address, d.le_audio).filter(|t| t.saved).cloned());
-        let address = d.address.clone();
-        let forget = move |le: bool, cx: &App| {
-            app::run(
-                app::request::<serde_json::Value>(
-                    Method::DeviceForget { address: address.clone(), le_audio: le.then_some(true) },
-                    cx,
-                ),
-                cx,
-            )
-        };
-        let first = forget(d.le_audio, cx);
-        let le_twin = twin.map(|t| t.le_audio);
-        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-            first.await;
-            if let Some(le) = le_twin
-                && let Ok(task) = cx.update(|_, cx| forget(le, cx))
-            {
-                task.await;
-            }
-            let _ = cx.update(|window, cx| {
-                window.close_dialog(cx);
-                let _ = this.update(cx, |this, cx| {
-                    this.busy = false;
-                    cx.notify();
-                });
-            });
-        })
-        .detach();
-    }
-
     // ---- Drawing ----------------------------------------------------------------
 
     /// One device's row; on the Audio Devices screen a saved one has its
@@ -799,7 +780,7 @@ impl DevicePicker {
                 )
                 .child(
                     icon_button("forget", IconName::Delete, format!("{}: {label}", t("ui.device.forget")))
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_forget(&forget, window, cx))),
+                        .on_click(move |_, window, cx| confirm_forget(&forget, window, cx)),
                 )
             });
         let (a, n, le) = (d.address.clone(), d.name.clone(), d.le_audio);

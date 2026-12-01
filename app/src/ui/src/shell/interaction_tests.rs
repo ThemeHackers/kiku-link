@@ -208,3 +208,50 @@ fn enter_and_space_follow_a_navigation_link(cx: &mut TestAppContext) {
     });
     assert_eq!(route(cx), RouteName::Home);
 }
+
+#[gpui_kit::test]
+fn sidebar_device_remove_confirms_without_navigating(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    let (mut h, w) = open(cx, RouteName::Settings);
+    h.answer("device.forget", Answer::Ok(serde_json::Value::Null));
+    h.edit(cx, |s| {
+        s["devices"] = json!([device(ADDR, "Test Phones")]);
+        s["profiles"] = json!([profile("Test Phones | Auto", ADDR, "Test Phones", json!({}))]);
+        s["active_profile"] = json!("Test Phones | Auto");
+    });
+    // Clicking remove opens the dialog without navigating the pill to Home
+    h.on(cx, w, |window, cx| window.click(("status-pill-forget", 0usize), cx));
+    assert_eq!(route(cx), RouteName::Settings);
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+    h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
+    assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+    assert!(h.calls("device.forget").is_empty());
+
+    // Confirming forgets the device and closes the dialog
+    h.on(cx, w, |window, cx| window.click(("status-pill-forget", 0usize), cx));
+    h.on(cx, w, |window, cx| window.click("dialog-confirm", cx));
+    let sent = h.calls("device.forget");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["address"], ADDR);
+    assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui_kit::test]
+fn home_device_card_remove_confirms_and_forgets(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    let (mut h, w) = open(cx, RouteName::Home);
+    h.answer("device.forget", Answer::Ok(serde_json::Value::Null));
+    h.edit(cx, |s| {
+        s["devices"] = json!([device(ADDR, "Test Phones")]);
+        s["profiles"] = json!([profile("Test Phones | Auto", ADDR, "Test Phones", json!({}))]);
+        s["active_profile"] = json!("Test Phones | Auto");
+    });
+    let forget_id = SharedString::from(format!("forget-{}", ui_model::profile::device_key(ADDR, false)));
+    h.on(cx, w, |window, cx| window.click(forget_id, cx));
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+    h.on(cx, w, |window, cx| window.click("dialog-confirm", cx));
+    let sent = h.calls("device.forget");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["address"], ADDR);
+    assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+}

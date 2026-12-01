@@ -27,6 +27,7 @@ use ipc::{ErrorInfo, Method, Snapshot, StreamState};
 use ui_model::codecs::codec_spec;
 use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, EntryByKey, audio_entries};
+use ui_model::view::devices::device_label;
 use ui_model::view::home::{
     self as model, CardPress, CodecPick, FirmwareBar, HiResBar, HomeError, card_press, codec_pick, device_card,
     firmware_bar, home_error, offers_add, other_radio_text, request_error_key,
@@ -434,6 +435,7 @@ impl Render for DeviceCard {
         // The device, battery and state, the codec; the sidebar shows the same
         let name = div()
             .id(SharedString::from(format!("name-{key}")))
+            .flex_1()
             .font_family(theme::FONT_DISPLAY)
             .text_size(px(22.))
             .font_weight(FontWeight::SEMIBOLD)
@@ -444,6 +446,15 @@ impl Render for DeviceCard {
             .child(card.name.clone())
             // The whole name on hover when two lines cut it
             .when(card.name.chars().count() > 36, |d| d.tooltip(tip(card.name.clone())));
+        let forget = {
+            let device = entry.device.clone();
+            let label = format!("{}: {}", t("ui.device.forget"), device_label(&device));
+            ui::icon_button(SharedString::from(format!("forget-{key}")), IconName::Delete, label)
+                .small()
+                .flex_none()
+                .on_click(move |_, window, cx| crate::ui::device_picker::confirm_forget(&device, window, cx))
+        };
+        let header = div().flex().items_start().gap(theme::S1).w_full().min_w_0().child(name).child(forget);
         let state_line = div()
             .flex()
             .flex_wrap()
@@ -502,7 +513,7 @@ impl Render for DeviceCard {
             .flex_1()
             .min_w_0()
             .gap(theme::S2)
-            .child(name)
+            .child(header)
             .child(state_line)
             .children(codec)
             // Close under the codec's details, as their two lines are (issue #86)

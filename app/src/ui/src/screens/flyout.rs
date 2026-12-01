@@ -1,4 +1,4 @@
-//! The tray flyout (360 wide): everyday control without the main window.
+//! The tray flyout (420 wide): everyday control without the main window.
 //! As Home's card (issue #86): the ring, and beside it the device chooser
 //! in the title's place, battery and state (and headset mode in developer
 //! mode), the codec (chosen right there) and link quality;
@@ -10,7 +10,6 @@
 //! Which parts show, the error shown and where a fix leads:
 //! `ui_model::view::flyout`, with the tests.
 
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -377,9 +376,7 @@ impl Render for Flyout {
 
         page.children(body)
             // One click from the taskbar (issue #223)
-            .when_some(self.mixer.clone(), |d, mixer| {
-                d.child(div().id("fly-mixer").max_h(px(176.)).overflow_y_scrollbar().child(mixer))
-            })
+            .when_some(self.mixer.clone(), |d, mixer| d.child(div().id("fly-mixer").child(mixer)))
             // Kept simple: the capture source is chosen in the main window (issue #86)
             .when(parts.capture, |d| {
                 d.child(

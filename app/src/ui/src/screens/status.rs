@@ -18,6 +18,7 @@ use ipc::{Method, StreamState, UpdateInfo};
 use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, audio_entries};
 use ui_model::t;
+use ui_model::view::devices::device_label;
 use ui_model::view::hid::hid_on;
 use ui_model::view::stream::{self as model, capture_running_text, crash_head, note_lines};
 
@@ -75,7 +76,7 @@ pub fn status_pills(collapsed: bool, cx: &App) -> impl IntoElement + use<> {
 /// One device's block (issue #86): the device and its state; battery and
 /// codec for the one streaming, and its microphone's button and line as on
 /// Home's card. Without devices: the state alone. The whole block opens
-/// Home (its dot is the button), the microphone's button apart.
+/// Home (its dot is the button), the remove and microphone buttons apart.
 fn device_pill(entry: Option<&AudioEntry>, index: usize, collapsed: bool, cx: &App) -> AnyElement {
     let p = *cx.palette();
     let core = app::core(cx);
@@ -113,6 +114,19 @@ fn device_pill(entry: Option<&AudioEntry>, index: usize, collapsed: bool, cx: &A
         return block.min_h(px(36.)).items_center().justify_center().child(open).into_any_element();
     }
     let device = entry.map(|e| model::entry_name(e).to_owned()).filter(|d| !d.is_empty());
+    let forget = entry.map(|e| {
+        let device = e.device.clone();
+        let label = format!("{}: {}", t("ui.device.forget"), device_label(&device));
+        ui::icon_button(("status-pill-forget", index), IconName::Delete, label)
+            .small()
+            .flex_none()
+            .my(px(-2.))
+            .mr(px(-4.))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                crate::ui::device_picker::confirm_forget(&device, window, cx);
+            })
+    });
     let battery = (live && stream::shows_battery(stream)).then(|| {
         div()
             .flex()
@@ -130,17 +144,29 @@ fn device_pill(entry: Option<&AudioEntry>, index: usize, collapsed: bool, cx: &A
         .min_w_0()
         .text_size(theme::FS_SMALL)
         // As Home's card: the device, battery and state, the codec
-        .when_some(device, |d, name| {
-            // Two lines at most, cut with an ellipsis inside the block
+        .when(device.is_some() || forget.is_some(), |d| {
             d.child(
                 div()
+                    .flex()
+                    .items_start()
+                    .justify_end()
+                    .gap(theme::S1)
                     .w_full()
                     .min_w_0()
-                    .text_size(theme::FS_BODY)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .child(name),
+                    .when_some(device, |r, name| {
+                        // Two lines at most, cut with an ellipsis inside the block
+                        r.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(theme::FS_BODY)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .line_clamp(2)
+                                .text_ellipsis()
+                                .child(name),
+                        )
+                    })
+                    .children(forget),
             )
         })
         .child(

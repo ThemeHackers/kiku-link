@@ -1,4 +1,4 @@
-//! The tray flyout's window: 360 wide, as tall as its page, without a
+//! The tray flyout's window: 420 wide, as tall as its page, without a
 //! frame, near the notification area. It closes when it loses the focus, as
 //! the system flyouts do. With its setting on, it also opens and closes
 //! with Windows 11's Quick Settings, above them, without taking the focus
@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, Context, FocusHandle, Focusable, Global,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, Styled as _, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, canvas, div, point, px, size,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
+    StatefulInteractiveElement as _, Styled as _, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
+    WindowOptions, canvas, div, point, px, size,
 };
 use tokio::sync::mpsc;
 use win_sys::quick_settings::Panels;
@@ -27,13 +28,14 @@ use crate::windows::hwnd;
 const FLYOUT_MARGIN: f32 = 12.;
 /// The flyout's width, and its height until its page says how tall it is
 /// (issue #86: no empty space under the controls)
-const FLYOUT_WIDTH: f32 = 360.;
+const FLYOUT_WIDTH: f32 = 420.;
 const FLYOUT_HEIGHT: f32 = 340.;
 /// The heights the flyout takes (logical pixels). The shortest page with a
 /// device (idle: ring, chooser, Connect) is 154 px; the minimum stays under
 /// it so that page gets no empty space
 const FLYOUT_MIN_HEIGHT: f32 = 150.;
-const FLYOUT_MAX_HEIGHT: f32 = 560.;
+/// Fallback cap when the monitor work area cannot be read
+const FLYOUT_MAX_HEIGHT: f32 = 900.;
 /// How long the flyout counts as opening after it was shown (#140).
 /// Meanwhile another click on the tray icon (a double click) does not close
 /// it, and losing the focus does not hide it: the taskbar can take the
@@ -218,8 +220,25 @@ fn by_panels(panels: Panels, width: i32, height: i32, margin: i32, screen_top: i
     if above >= screen_top + margin {
         (panels.right - width, above)
     } else {
-        (panels.left - margin - width, panels.bottom - height)
+        (panels.left - margin - width, (panels.bottom - height).max(screen_top + margin))
     }
+}
+
+fn max_height_in(area: Area, scale: f32) -> f32 {
+    ((area.bottom - area.top) as f32 / scale - 2. * FLYOUT_MARGIN).max(FLYOUT_MIN_HEIGHT)
+}
+
+/// Work-area height available to the flyout (logical pixels), so it expands
+/// without a scrollbar up to the top of the screen
+fn max_height(cx: &App) -> f32 {
+    let (hwnd, quick) = cx.try_global::<Flyout>().map_or((0, None), |f| (f.hwnd, f.quick));
+    let area = match quick {
+        Some(panels) => native::work_area_at(panels.left, panels.bottom),
+        None => native::primary_work_area(),
+    };
+    let Some(area) = area else { return FLYOUT_MAX_HEIGHT };
+    let scale = native::dpi(hwnd).map_or(1., |dpi| dpi as f32 / 96.);
+    max_height_in(area, scale)
 }
 
 /// The flyout's page is `height` tall: the window takes that height, its
@@ -229,7 +248,7 @@ fn fit(height: Pixels, cx: &mut App) {
     if !height.is_finite() {
         return;
     }
-    let height = height.clamp(FLYOUT_MIN_HEIGHT, FLYOUT_MAX_HEIGHT).ceil();
+    let height = height.clamp(FLYOUT_MIN_HEIGHT, max_height(cx)).ceil();
     if flyout(cx).height.is_some_and(|now| (now - height).abs() < 1.) {
         return;
     }
@@ -408,8 +427,10 @@ impl Render for FlyoutRoot {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
         div()
+            .id("flyout-root")
             .size_full()
-            .overflow_hidden()
+            // No visible scrollbar; wheel-scrolls only if content exceeds the monitor's work area
+            .overflow_y_scroll()
             .bg(p.bg)
             .text_color(p.text)
             .text_size(theme::FS_BODY)
@@ -481,13 +502,17 @@ mod tests {
         // The whole window, when the panels could not be read
         let window = Panels { left: 3264, top: 0, right: 3840, bottom: 2088 };
         assert_eq!(by_panels(window, 540, 510, 18, 0), (2706, 1578));
+        // Taller than the screen: top stays within the work area
+        assert_eq!(by_panels(panels, 540, 2200, 18, 0), (2724, 18));
     }
 
     #[test]
     fn flyout_stands_above_the_tray() {
         let area = Area { left: 0, top: 0, right: 1920, bottom: 1032 };
-        assert_eq!(by_tray(area, 360, 340, 12), (1548, 680));
+        assert_eq!(by_tray(area, 420, 340, 12), (1488, 680));
         // Taller than the screen: its top stays on it
-        assert_eq!(by_tray(area, 360, 2000, 12), (1548, 0));
+        assert_eq!(by_tray(area, 420, 2000, 12), (1488, 0));
+        assert_eq!(max_height_in(area, 1.), 1008.);
+        assert_eq!(max_height_in(area, 1.5), 664.);
     }
 }
