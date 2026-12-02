@@ -164,7 +164,7 @@ fn timeout_for(method: &str, params: &Value) -> Duration {
             Duration::from_secs(30.max(seconds + 25))
         }
         // The LE scan (2..30 s), after the stack's start when none runs
-        "shared_radio.scan" => {
+        "shared_radio.scan" | "diag.bt_survey" => {
             let seconds = params.get("seconds").and_then(Value::as_u64).unwrap_or(8).min(30);
             Duration::from_secs(seconds + 25)
         }
@@ -192,6 +192,8 @@ fn timeout_for(method: &str, params: &Value) -> Duration {
         | "audio.input_devices"
         | "audio.apps"
         | "diag.info"
+        | "diag.wifi_scan"
+        | "diag.wireless_audit"
         | "diag.capture_start"
         | "diag.capture_stop"
         | "app.check_update"
@@ -209,6 +211,22 @@ fn timeout_for(method: &str, params: &Value) -> Duration {
 /// may go)
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 
+/// Shared multi-threaded Tokio runtime handle for host-side async tasks
+/// (core pipe, updates, local LM Studio HTTP requests).
+pub(crate) fn runtime_handle() -> tokio::runtime::Handle {
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name("ui-host")
+                .enable_all()
+                .build()
+                .expect("the host's runtime")
+        })
+        .handle()
+        .clone()
+}
+
 /// Starts the host: its runtime and the connection task (runs for the
 /// life of the process). Call once; the receiver gets every [`HostEvent`].
 ///
@@ -216,16 +234,9 @@ static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 ///
 /// When the runtime's threads cannot be created.
 pub fn start() -> (Arc<Host>, mpsc::UnboundedReceiver<HostEvent>) {
-    let runtime = RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("ui-host")
-            .enable_all()
-            .build()
-            .expect("the host's runtime")
-    });
+    let runtime = runtime_handle();
     let (events, rx) = mpsc::unbounded_channel();
-    let host = Host::new(runtime.handle().clone(), events);
+    let host = Host::new(runtime.clone(), events);
     let h = host.clone();
     runtime.spawn(async move { run(h).await });
     (host, rx)
@@ -764,6 +775,10 @@ mod tests {
         assert_eq!(timeout_for("device.scan", &serde_json::json!({ "seconds": 30 })), Duration::from_secs(55));
         assert_eq!(timeout_for("shared_radio.scan", &serde_json::json!({ "seconds": 8 })), Duration::from_secs(33));
         assert_eq!(timeout_for("shared_radio.scan", &serde_json::json!({ "seconds": 300 })), Duration::from_secs(55));
+        assert_eq!(timeout_for("diag.bt_survey", &serde_json::json!({ "seconds": 5 })), Duration::from_secs(30));
+        assert_eq!(timeout_for("diag.bt_survey", &serde_json::json!({ "seconds": 8 })), Duration::from_secs(33));
+        assert!(timeout_for("diag.wifi_scan", &Value::Null) >= Duration::from_secs(30));
+        assert!(timeout_for("diag.wireless_audit", &Value::Null) >= Duration::from_secs(30));
         assert!(timeout_for("adapter.assign_winusb", &Value::Null) >= Duration::from_secs(60));
         // A 60 s download, the administrator prompt, the setup and a 10 s wait
         assert!(timeout_for("audio.install_vb_cable", &Value::Null) >= Duration::from_secs(120));

@@ -443,11 +443,11 @@ mod tests {
         let mut buf = [[0.0f32; 256]; 1];
         for start in (0..total).step_by(256) {
             let n = (total - start).min(256);
-            for i in 0..n {
+            for (i, sample) in buf[0][..n].iter_mut().enumerate() {
                 let k = start + i;
                 // Pattern +1, +1, -1, -1: discrete peak = 0.85 (< ceiling -1.0 dB = 0.891),
                 // but reconstructed inter-sample true peak = 0.85 * sqrt(2) ≈ 1.20 (+1.6 dBTP)!
-                buf[0][i] = if (k / 2) % 2 == 0 { 0.85 } else { -0.85 };
+                *sample = if (k / 2) % 2 == 0 { 0.85 } else { -0.85 };
             }
             lim.process_planar(&mut buf, n, -1.0);
             out.extend_from_slice(&buf[0][..n]);

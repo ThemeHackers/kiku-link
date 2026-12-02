@@ -129,6 +129,29 @@ impl Transport for Demo {
             other => match self.answers.get(other) {
                 Some(answer) => Ok(answer.clone()),
                 None if other == "shared_radio.scan" => shared_radio_scan(&self.snapshot),
+                None if other == "diag.wireless_audit" => Ok(json!({
+                    "receivers": [
+                        {
+                            "name": "Logitech Unifying Receiver",
+                            "vendor": "Logitech",
+                            "vid": 0x046D,
+                            "pid": 0xC52B,
+                            "kind": "dongle24ghz",
+                            "same_hub_as_bt": true,
+                            "on_usb3": true,
+                            "risk": "high",
+                            "reason": "logitech_unifying"
+                        }
+                    ],
+                    "bt_adapter_usb3": true,
+                    "wifi_connected_24ghz": [6],
+                    "other_bt_active": false
+                })),
+                None if other == "diag.bt_survey" => Ok(json!([
+                    {"address": "AC:8E:BD:28:83:A3", "name": "Sony WH-1000XM5", "rssi": -49, "rssi_min": -52, "rssi_max": -47, "samples": 6, "tx_power": 0, "company_id": 0x012D, "appearance": 0x0942, "random": false, "connectable": true},
+                    {"address": "F3:11:22:33:44:55", "name": "MX Keys", "rssi": -63, "rssi_min": -66, "rssi_max": -60, "samples": 4, "tx_power": -4, "company_id": 0x01DA, "appearance": 0x03C1, "random": true, "connectable": true},
+                    {"address": "5A:01:02:03:04:05", "name": "", "rssi": -78, "rssi_min": -82, "rssi_max": -75, "samples": 2, "tx_power": null, "company_id": 0x004C, "appearance": 0, "random": true, "connectable": false}
+                ])),
                 None => Err(ErrorInfo { code: "demo".into(), message: Msg::new("") }),
             },
         };

@@ -292,6 +292,14 @@ pub struct Settings {
     #[serde(skip_serializing)]
     pub max_media_payload: Option<i64>,
 
+    /// Local LM Studio OpenAI-compatible server base URL; empty defaults to
+    /// `http://127.0.0.1:1234`
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lm_studio_url: String,
+    /// Preferred LM Studio model id; empty auto-selects the first loaded model
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lm_studio_model: String,
+
     /// Keys of other versions, kept as they are
     #[serde(flatten)]
     pub other: BTreeMap<String, serde_json::Value>,
@@ -467,6 +475,8 @@ impl Default for Settings {
             le_audio_low_latency: false,
             auto_codec: true,
             max_media_payload: None,
+            lm_studio_url: String::new(),
+            lm_studio_model: String::new(),
             other: BTreeMap::new(),
         }
     }

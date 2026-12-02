@@ -24,10 +24,11 @@ use bt_host::chips::{self, ChipVendor};
 use bt_host::{HeadsetMic, LinkStats};
 use ipc::{
     AdapterInfo, AdapterState, AdapterStatus, AudioApp, AudioDevice, CaptureState, DevLog, DevOverrides, Device,
-    DiagInfo, DriverKind, ErrorInfo, Event, FirmwareFile, LeStreamInfo, LinkTotals, LoaderStatus, Method, MixerApp,
-    Msg, NearbyLeDevice, OtherRadio, ProbeResult, Profile, ReceiverConnection, ReceiverState, ScriptCheck,
-    ScriptResult, Settings, SettingsApplied, SharedRadioLink, SharedRadioPeer, SharedRadioStatus, SharedRadioTransit,
-    Snapshot, SourceInfo, StreamState, StreamStatus, UpdateState, WifiAccessPoint, WindowsPairedDevice,
+    DiagInfo, DriverKind, ErrorInfo, Event, FirmwareFile, InterferenceRisk, LeStreamInfo, LinkTotals, LoaderStatus,
+    Method, MixerApp, Msg, NearbyBtDevice, NearbyLeDevice, OtherRadio, ProbeResult, Profile, ReceiverConnection,
+    ReceiverState, ScriptCheck, ScriptResult, Settings, SettingsApplied, SharedRadioLink, SharedRadioPeer,
+    SharedRadioStatus, SharedRadioTransit, Snapshot, SourceInfo, StreamState, StreamStatus, UpdateState,
+    WifiAccessPoint, WindowsPairedDevice, WirelessAudit, WirelessReceiver, WirelessReceiverKind,
 };
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -517,6 +518,8 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         le_audio_low_latency: s.le_audio_low_latency,
         auto_codec: s.auto_codec,
         hid_host: s.hid_host,
+        lm_studio_url: s.lm_studio_url.clone(),
+        lm_studio_model: s.lm_studio_model.clone(),
     }
 }
 
@@ -721,6 +724,8 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     // (issue #413). Developer mode off turns them off for good, so that
     // turning it on again later does not bring them back unasked.
     c.hid_host = base.hid_host && s.hid_host && c.debug_mode;
+    c.lm_studio_url = s.lm_studio_url.trim().to_string();
+    c.lm_studio_model = s.lm_studio_model.trim().to_string();
     c
 }
 
@@ -5258,6 +5263,97 @@ impl CoreState {
                             Err(err("wifi.failed", "error.wifi_failed"))
                         }
                     }
+                }))
+                .await
+            }
+            Method::DiagWirelessAudit => {
+                let (_, snap) = self.snapshot();
+                let active_bt = snap
+                    .adapter
+                    .active
+                    .as_ref()
+                    .and_then(|act| {
+                        snap.adapter
+                            .adapters
+                            .iter()
+                            .find(|a| a.vid == act.vid && a.pid == act.pid && a.driver == DriverKind::Winusb)
+                            .map(|a| a.instance_id.clone())
+                    })
+                    .or_else(|| {
+                        let chosen = snap.settings.adapter_id.trim();
+                        (!chosen.is_empty()).then(|| chosen.to_owned())
+                    })
+                    .or_else(|| {
+                        snap.adapter
+                            .adapters
+                            .iter()
+                            .find(|a| a.driver == DriverKind::Winusb)
+                            .map(|a| a.instance_id.clone())
+                    });
+                blocking(Box::new(move |_| {
+                    use win_sys::wireless_audit::{InterferenceRisk as WRisk, ReceiverKind as WKind, audit};
+                    let report = audit(active_bt.as_deref());
+                    let receivers = report
+                        .receivers
+                        .into_iter()
+                        .map(|r| WirelessReceiver {
+                            name: r.name,
+                            vendor: r.vendor,
+                            vid: r.vid,
+                            pid: r.pid,
+                            kind: match r.kind {
+                                WKind::Dongle24Ghz => WirelessReceiverKind::Dongle24ghz,
+                                WKind::BluetoothRadio => WirelessReceiverKind::BluetoothRadio,
+                                WKind::Usb3Interference => WirelessReceiverKind::Usb3Interference,
+                            },
+                            same_hub_as_bt: r.same_hub_as_bt,
+                            on_usb3: r.on_usb3,
+                            risk: match r.risk {
+                                WRisk::Low => InterferenceRisk::Low,
+                                WRisk::Medium => InterferenceRisk::Medium,
+                                WRisk::High => InterferenceRisk::High,
+                            },
+                            reason: r.reason,
+                        })
+                        .collect();
+                    Ok(json(&WirelessAudit {
+                        receivers,
+                        bt_adapter_usb3: report.bt_adapter_usb3,
+                        wifi_connected_24ghz: report.wifi_connected_24ghz,
+                        other_bt_active: report.other_bt_active,
+                    }))
+                }))
+                .await
+            }
+            Method::DiagBtSurvey { seconds } => {
+                let secs = seconds.clamp(2, 15);
+                blocking(Box::new(move |me| {
+                    let found = me.service.le_survey(secs).map_err(|m| ErrorInfo {
+                        code: if m.key == "error.shared_scan_busy" {
+                            "bt_survey.scan_busy"
+                        } else {
+                            "adapter.init_failed"
+                        }
+                        .into(),
+                        message: msg(&m),
+                    })?;
+                    let list: Vec<NearbyBtDevice> = found
+                        .iter()
+                        .map(|d| NearbyBtDevice {
+                            address: bt_host::addr_str(&d.addr).to_uppercase(),
+                            name: d.name.clone(),
+                            rssi: d.rssi.into(),
+                            rssi_min: d.rssi_min.into(),
+                            rssi_max: d.rssi_max.into(),
+                            samples: d.samples,
+                            tx_power: d.tx_power.map(i32::from),
+                            company_id: d.company_id.map(u32::from),
+                            appearance: d.appearance.into(),
+                            random: d.random,
+                            connectable: d.connectable,
+                        })
+                        .collect();
+                    Ok(json(&list))
                 }))
                 .await
             }

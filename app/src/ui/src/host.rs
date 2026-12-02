@@ -9,6 +9,10 @@ use gpui_kit::{App, AppContext as _, ClipboardItem, Entity, Global, Task};
 use ipc::ErrorInfo;
 use serde_json::Value;
 use tokio::sync::oneshot;
+pub use ui_host::lm_studio::{
+    ChatReply as LmStudioReply, ChatRequest as LmStudioRequest, DEFAULT_BASE_URL as LM_STUDIO_DEFAULT_URL,
+    LmStudioError,
+};
 use ui_host::service::{Outcome, Route};
 use ui_host::update::Phase;
 
@@ -258,6 +262,71 @@ pub fn reveal_path(path: &str, cx: &mut App) {
 pub fn save_text_file(name: &str, text: String, cx: &App) -> Task<Result<bool, String>> {
     let rx = ui_host::shell::save_text_file(crate::windows::main_hwnd(cx), name.to_owned(), text);
     cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
+}
+
+/// Opens a .txt file picked in the Open dialog -> Ok(None) when cancelled
+pub fn open_text_file(cx: &App) -> Task<Result<Option<String>, String>> {
+    let rx = ui_host::shell::open_text_file(crate::windows::main_hwnd(cx));
+    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
+}
+
+#[cfg(test)]
+type ModelsMock = Box<dyn Fn(&str) -> Result<Vec<String>, LmStudioError> + Send + Sync>;
+#[cfg(test)]
+type ChatMock = Box<dyn Fn(&LmStudioRequest) -> Result<LmStudioReply, LmStudioError> + Send + Sync>;
+
+#[cfg(test)]
+static LM_STUDIO_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(test)]
+static MODELS_MOCK: std::sync::Mutex<Option<ModelsMock>> = std::sync::Mutex::new(None);
+#[cfg(test)]
+static CHAT_MOCK: std::sync::Mutex<Option<ChatMock>> = std::sync::Mutex::new(None);
+
+/// RAII test guard that serializes and clears LM Studio mocks across parallel GPUI tests.
+#[cfg(test)]
+pub struct LmStudioMockGuard {
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl Drop for LmStudioMockGuard {
+    fn drop(&mut self) {
+        *MODELS_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *CHAT_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Test hook: replaces live LM Studio HTTP calls inside GPUI tests until the guard drops.
+#[cfg(test)]
+pub fn mock_lm_studio(models: Option<ModelsMock>, chat: Option<ChatMock>) -> LmStudioMockGuard {
+    let lock = LM_STUDIO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    *MODELS_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = models;
+    *CHAT_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = chat;
+    LmStudioMockGuard { _lock: lock }
+}
+
+/// Fetches models loaded in LM Studio (`GET /v1/models`).
+pub fn lm_studio_models(base_url: String, cx: &App) -> Task<Result<Vec<String>, LmStudioError>> {
+    #[cfg(test)]
+    if let Some(mock) = MODELS_MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Task::ready(mock(&base_url));
+    }
+    let rx = ui_host::lm_studio::list_models(base_url);
+    cx.background_spawn(async move {
+        rx.await.unwrap_or_else(|_| Err(LmStudioError::Unreachable("request cancelled".into())))
+    })
+}
+
+/// Sends a chat completion request to LM Studio (`POST /v1/chat/completions`).
+pub fn lm_studio_chat(req: LmStudioRequest, cx: &App) -> Task<Result<LmStudioReply, LmStudioError>> {
+    #[cfg(test)]
+    if let Some(mock) = CHAT_MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Task::ready(mock(&req));
+    }
+    let rx = ui_host::lm_studio::chat(req);
+    cx.background_spawn(async move {
+        rx.await.unwrap_or_else(|_| Err(LmStudioError::Unreachable("request cancelled".into())))
+    })
 }
 
 /// Puts `text` on the clipboard

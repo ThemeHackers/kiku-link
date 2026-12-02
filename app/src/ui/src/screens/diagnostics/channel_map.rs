@@ -11,20 +11,24 @@ use gpui_kit::{
     App, AsyncApp, Context, Div, FontWeight, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window,
     div, px, relative,
 };
-use ipc::{LinkSample, Method, StreamState, WifiAccessPoint};
+use ipc::{
+    InterferenceRisk, LinkSample, Method, StreamState, WifiAccessPoint, WirelessAudit, WirelessReceiver,
+    WirelessReceiverKind,
+};
 use ui_model::i18n::{lang, t};
 use ui_model::radio::{
-    BT_CHANNELS, BT_FIRST_MHZ, WIFI_CLEAR_CHANNELS, WIFI_HALF_WIDTH_MHZ, ap_level, busiest_wifi_channel,
-    channels_in_use, parse_wifi_channels, wifi_center_mhz, wifi_covers,
+    BLE_CHANNELS, BT_CHANNELS, BT_FIRST_MHZ, WIFI_CLEAR_CHANNELS, WIFI_HALF_WIDTH_MHZ, analyze_collisions, ap_level,
+    busiest_wifi_channel, channels_in_use, parse_wifi_channels, wifi_center_mhz, wifi_covers,
 };
 use ui_model::t;
+use ui_model::view::charts::Status;
 use ui_model::view::diagnostics::{BandFilter, band_of, near, scan_empty_key, shown};
 
 use super::shared::{group, heading, shared, update_shared, want_link};
 use crate::app;
 use crate::host;
 use crate::theme::{self, ActivePalette as _, Palette};
-use crate::ui::charts::{Mark, ViewBox, plot};
+use crate::ui::charts::{Mark, ViewBox, gauge, plot, status_text};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
 const DOCS: &str = "https://seiyafunaokajp.github.io/BlueCaster/";
@@ -45,18 +49,41 @@ fn x(mhz: f64) -> f64 {
 
 pub struct ChannelMap {
     busy: bool,
+    audit_busy: bool,
 }
 
 impl ChannelMap {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> ChannelMap {
         want_link(cx);
         cx.observe_global::<super::shared::DiagShared>(|_, cx| cx.notify()).detach();
-        let mut this = ChannelMap { busy: false };
+        let mut this = ChannelMap { busy: false, audit_busy: false };
+        if shared(cx).wireless_audit.is_none() {
+            this.run_audit(cx);
+        }
         // For looking at one screen: scan at once
         if crate::demo::diag_scan() {
             this.run_scan(cx);
         }
         this
+    }
+
+    fn run_audit(&mut self, cx: &mut Context<Self>) {
+        self.audit_busy = true;
+        update_shared(cx, |s| s.audit_error = None);
+        cx.notify();
+        let task = app::request::<WirelessAudit>(Method::DiagWirelessAudit, cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.audit_busy = false;
+                match result {
+                    Ok(report) => update_shared(cx, |s| s.wireless_audit = Some(report)),
+                    Err(e) => update_shared(cx, |s| s.audit_error = Some(app::error_text(&e))),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn run_scan(&mut self, cx: &mut Context<Self>) {
@@ -83,8 +110,14 @@ impl ChannelMap {
 }
 
 /// The band: access points of the last scan (louder ones higher), the 79
-/// channels, Wi-Fi channels 1-13 under the strip
-fn band(in_use: Option<&[bool]>, avoided: &BTreeSet<usize>, aps: &[&WifiAccessPoint], p: &Palette) -> Div {
+/// channels (with interference heat tint), Wi-Fi channels 1-13 under the strip
+fn band(
+    in_use: Option<&[bool]>,
+    avoided: &BTreeSet<usize>,
+    heat: &[f32; BT_CHANNELS],
+    aps: &[&WifiAccessPoint],
+    p: &Palette,
+) -> Div {
     // Room above the strip only for access points to draw
     let top = if aps.is_empty() { STRIP_Y - 4.0 } else { 0.0 };
     let mut marks = Vec::new();
@@ -100,10 +133,25 @@ fn band(in_use: Option<&[bool]>, avoided: &BTreeSet<usize>, aps: &[&WifiAccessPo
         });
     }
     for n in 0..BT_CHANNELS {
+        let h = heat[n];
         let fill = match in_use.map(|u| u[n]) {
-            None => p.surface_3,
-            Some(true) => p.chart_1,
-            Some(false) => gpui_kit::Hsla { a: 0.55, ..p.bad },
+            None => {
+                if h >= 0.45 {
+                    gpui_kit::Hsla { a: (0.25 + 0.55 * h).min(0.85), ..p.bad }
+                } else if h >= 0.2 {
+                    gpui_kit::Hsla { a: 0.35, ..p.warn }
+                } else {
+                    p.surface_3
+                }
+            }
+            Some(true) => {
+                if h >= 0.5 {
+                    theme::mix(p.chart_1, p.warn, 0.5)
+                } else {
+                    p.chart_1
+                }
+            }
+            Some(false) => gpui_kit::Hsla { a: (0.45 + 0.45 * h).min(0.9), ..p.bad },
         };
         marks.push(Mark::Rect {
             x: x((BT_FIRST_MHZ as usize + n) as f64) + 1.0,
@@ -148,14 +196,17 @@ impl Render for ChannelMap {
         let p = *cx.palette();
         let core = app::core(cx).read(cx);
         let snap = core.snap();
-        let developer = snap.is_some_and(|s| s.settings.developer_mode);
+        let current_afh = snap.map(|s| s.settings.afh.clone()).unwrap_or_default();
+        let samples: Vec<LinkSample> = core.store.link().iter().cloned().collect();
         // The last reading while audio is sent
         let sample: Option<LinkSample> =
-            snap.filter(|s| s.stream.state == StreamState::Streaming).and_then(|_| core.store.link().back().cloned());
+            snap.filter(|s| s.stream.state == StreamState::Streaming).and_then(|_| samples.last().cloned());
         let state = shared(cx);
         let scan = state.scan.clone();
         let scan_error = state.scan_error.clone();
         let filter = state.band_filter;
+        let audit = state.wireless_audit.clone();
+        let audit_error = state.audit_error.clone();
 
         let in_use = channels_in_use(sample.as_ref().and_then(|s| s.afh_map.as_deref()));
         let used = in_use.as_ref().map_or(0, |u| u.iter().filter(|b| **b).count());
@@ -170,20 +221,31 @@ impl Render for ChannelMap {
         let busiest = busiest_wifi_channel(in_use.as_deref());
         let scan_list = scan.clone().unwrap_or_default();
         let aps = near(&scan_list);
+        let collision = analyze_collisions(&samples, &scan_list, audit.as_ref(), &current_afh);
+        let has_heat = collision.channel_heat.iter().any(|&h| h >= 0.2);
+
+        let channel_summary = match (collision.br_usable, collision.ble_usable) {
+            (Some(br), Some(ble)) => {
+                Some(format!("{} · {}", t!("ui.radio.in_use", br), t!("ui.radio.ble_in_use", ble, BLE_CHANNELS)))
+            }
+            _ if in_use.is_some() => Some(t!("ui.radio.in_use", used)),
+            _ => None,
+        };
 
         let map = group(cx)
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .justify_between()
                     .items_center()
                     .gap(theme::S3)
                     .child(heading(t("ui.radio.channels")))
-                    .when(in_use.is_some(), |d| d.child(ui::muted(t!("ui.radio.in_use", used), cx))),
+                    .when_some(channel_summary, |d, text| d.child(ui::muted(text, cx))),
             )
-            .when(in_use.is_none(), |d| d.child(ui::muted(t("quality.not_streaming"), cx)))
-            .when(in_use.is_some() || !aps.is_empty(), |d| {
-                d.child(band(in_use.as_deref(), &avoided, &aps, &p))
+            .when(in_use.is_none() && !has_heat, |d| d.child(ui::muted(t("quality.not_streaming"), cx)))
+            .when(in_use.is_some() || !aps.is_empty() || has_heat, |d| {
+                d.child(band(in_use.as_deref(), &avoided, &collision.channel_heat, &aps, &p))
                     .child(
                         div()
                             .flex()
@@ -224,6 +286,15 @@ impl Render for ChannelMap {
                     .when_some(busiest, |d, b| d.child(ui::hint(t!("ui.radio.busy_near", b), cx)))
             });
 
+        let collision_card = wireless_guard_card(
+            &collision,
+            audit.as_ref(),
+            audit_error.as_deref(),
+            self.audit_busy,
+            cx.listener(|this, _, _, cx| this.run_audit(cx)),
+            cx,
+        );
+
         let docs_url =
             format!("{DOCS}{}wireless#checklist", if lang() == "en" { String::new() } else { format!("{}/", lang()) });
         let tips = group(cx)
@@ -245,62 +316,241 @@ impl Render for ChannelMap {
                 ),
             );
 
-        let scan_card = developer.then(|| {
-            group(cx)
+        let scan_card = group(cx)
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .gap(theme::S3)
+                    .child(heading(t("ui.radio.scan_title")))
+                    .child(
+                        ui::button("wifi-scan", t("ui.radio.scan"), ButtonKind::Default)
+                            .icon(icon(IconName::Search))
+                            .loading(self.busy)
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.run_scan(cx))),
+                    ),
+            )
+            .when_some(scan_error, |d, e| {
+                d.child(ui::banner(BannerKind::Error, None, Some(div().child(e).into_any_element()), None, None, cx))
+            })
+            .when_some(scan, |d, list| {
+                if list.is_empty() {
+                    return d.child(ui::muted(t("ui.radio.scan_none"), cx));
+                }
+                let rows = shown(&list, filter);
+                d.child(div().flex().child(ui::segmented(
+                    "wifi-band",
+                    &filter,
+                    vec![
+                        Choice::new(BandFilter::G2_4, "2.4 GHz"),
+                        Choice::new(BandFilter::G5, "5 GHz"),
+                        Choice::new(BandFilter::G6, "6 GHz"),
+                        Choice::new(BandFilter::All, t("ui.radio.band_all")),
+                    ],
+                    |v: &BandFilter, _, cx| {
+                        let v = *v;
+                        update_shared(cx, |s| s.band_filter = v);
+                    },
+                )))
+                .child(if rows.is_empty() {
+                    ui::muted(t(scan_empty_key(filter)), cx)
+                } else {
+                    scan_table(&rows, cx)
+                })
+            });
+
+        div().flex().flex_col().gap(theme::S4).child(map).child(collision_card).child(scan_card).child(tips)
+    }
+}
+
+/// Wireless Receiver & 2.4 GHz Channel Collision Guard card
+fn wireless_guard_card(
+    collision: &ui_model::radio::CollisionAnalysis,
+    audit: Option<&WirelessAudit>,
+    audit_error: Option<&str>,
+    busy: bool,
+    on_refresh: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let p = *cx.palette();
+    let status_label = match collision.status {
+        Status::Good => t("ui.radio.collision_clean"),
+        Status::Warn => t("ui.radio.collision_moderate"),
+        Status::Bad => t("ui.radio.collision_high"),
+    };
+    let recommended = collision.recommended_afh.clone();
+    let wifi_24 = audit
+        .map(|a| a.wifi_connected_24ghz.iter().map(u8::to_string).collect::<Vec<_>>().join(", "))
+        .unwrap_or_default();
+
+    let mut card = group(cx)
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_between()
+                .items_center()
+                .gap(theme::S3)
+                .child(heading(t("ui.radio.wireless_guard_title")))
+                .child(
+                    ui::button("wireless-audit-scan", t("ui.radio.audit_scan"), ButtonKind::Default)
+                        .icon(icon(IconName::ArrowSync))
+                        .loading(busy)
+                        .disabled(busy)
+                        .on_click(on_refresh),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S1)
                 .child(
                     div()
                         .flex()
                         .justify_between()
-                        .items_center()
-                        .gap(theme::S3)
-                        .child(heading(t("ui.radio.scan_title")))
+                        .items_baseline()
+                        .gap(theme::S2)
                         .child(
-                            ui::button("wifi-scan", t("ui.radio.scan"), ButtonKind::Default)
-                                .icon(icon(IconName::Search))
-                                .loading(self.busy)
-                                .disabled(self.busy)
-                                .on_click(cx.listener(|this, _, _, cx| this.run_scan(cx))),
-                        ),
+                            div()
+                                .text_size(theme::FS_SMALL)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(status_text(collision.status, &p))
+                                .child(format!("{status_label} ({}%)", collision.congestion_pct)),
+                        )
+                        .when(!wifi_24.is_empty(), |d| {
+                            d.child(ui::muted(t!("ui.radio.wifi_24_connected", wifi_24), cx))
+                        }),
                 )
-                .when_some(scan_error, |d, e| {
-                    d.child(ui::banner(
-                        BannerKind::Error,
-                        None,
-                        Some(div().child(e).into_any_element()),
-                        None,
-                        None,
-                        cx,
-                    ))
-                })
-                .when_some(scan, |d, list| {
-                    if list.is_empty() {
-                        return d.child(ui::muted(t("ui.radio.scan_none"), cx));
-                    }
-                    let rows = shown(&list, filter);
-                    d.child(div().flex().child(ui::segmented(
-                        "wifi-band",
-                        &filter,
-                        vec![
-                            Choice::new(BandFilter::G2_4, "2.4 GHz"),
-                            Choice::new(BandFilter::G5, "5 GHz"),
-                            Choice::new(BandFilter::G6, "6 GHz"),
-                            Choice::new(BandFilter::All, t("ui.radio.band_all")),
-                        ],
-                        |v: &BandFilter, _, cx| {
-                            let v = *v;
-                            update_shared(cx, |s| s.band_filter = v);
-                        },
-                    )))
-                    .child(if rows.is_empty() {
-                        ui::muted(t(scan_empty_key(filter)), cx)
-                    } else {
-                        scan_table(&rows, cx)
-                    })
-                })
+                .child(gauge(Some(f64::from(collision.congestion_pct) / 100.0), Some(collision.status), cx)),
+        )
+        .when_some(recommended, |d, rec| {
+            let rec_btn = rec.clone();
+            d.child(ui::banner(
+                BannerKind::Warn,
+                Some(t("ui.radio.recommend_afh_title").into()),
+                Some(div().child(t!("ui.radio.recommend_afh_body", rec.clone())).into_any_element()),
+                Some(
+                    ui::inline()
+                        .child(
+                            ui::button("apply-recommended-afh", t("ui.radio.apply_afh"), ButtonKind::Strong)
+                                .icon(icon(IconName::Shield))
+                                .on_click(move |_, _, cx| {
+                                    let next = rec_btn.clone();
+                                    app::save_settings(move |s| s.afh = next, cx);
+                                }),
+                        )
+                        .into_any_element(),
+                ),
+                None,
+                cx,
+            ))
+        })
+        .when_some(audit_error, |d, e| {
+            d.child(ui::banner(
+                BannerKind::Error,
+                None,
+                Some(div().child(e.to_owned()).into_any_element()),
+                None,
+                None,
+                cx,
+            ))
         });
 
-        div().flex().flex_col().gap(theme::S4).child(map).child(tips).children(scan_card)
+    if let Some(a) = audit {
+        if a.receivers.is_empty() {
+            card = card.child(ui::muted(t("ui.radio.no_receivers"), cx));
+        } else {
+            card = card.child(
+                div().flex().flex_col().gap(theme::S2).children(a.receivers.iter().map(|r| receiver_row(r, cx))),
+            );
+        }
     }
+    card.child(ui::hint(t("ui.radio.wireless_guard_hint"), cx))
+}
+
+fn receiver_row(r: &WirelessReceiver, cx: &App) -> Div {
+    let p = cx.palette();
+    let (status, badge_text) = match r.risk {
+        InterferenceRisk::High => (Status::Bad, t("ui.radio.risk_high")),
+        InterferenceRisk::Medium => (Status::Warn, t("ui.radio.risk_medium")),
+        InterferenceRisk::Low => (Status::Good, t("ui.radio.risk_low")),
+    };
+    let color = status_text(status, p);
+    let kind_label = match r.kind {
+        WirelessReceiverKind::Dongle24ghz => t("ui.radio.kind_dongle"),
+        WirelessReceiverKind::BluetoothRadio => t("ui.radio.kind_bt_radio"),
+        WirelessReceiverKind::Usb3Interference => t("ui.radio.kind_usb3"),
+    };
+    let advice = if r.same_hub_as_bt && r.kind == WirelessReceiverKind::Dongle24ghz {
+        t("ui.radio.advice_same_hub")
+    } else {
+        match r.kind {
+            WirelessReceiverKind::Dongle24ghz => t("ui.radio.advice_dongle"),
+            WirelessReceiverKind::BluetoothRadio => t("ui.radio.advice_bt_radio"),
+            WirelessReceiverKind::Usb3Interference => t("ui.radio.advice_usb3"),
+        }
+    };
+    let mut meta = format!("{} · {}", r.vendor, kind_label);
+    if r.vid != 0 || r.pid != 0 {
+        meta.push_str(&format!(" ({:04X}:{:04X})", r.vid, r.pid));
+    }
+    if r.same_hub_as_bt && r.kind == WirelessReceiverKind::Dongle24ghz {
+        meta.push_str(&format!(" · {}", t("ui.radio.same_hub_tag")));
+    }
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::S1)
+        .px(theme::S3)
+        .py(theme::S2)
+        .bg(p.surface_2)
+        .border_1()
+        .border_color(match status {
+            Status::Bad => p.bad_line,
+            Status::Warn => p.warn_line,
+            Status::Good => p.border,
+        })
+        .rounded(theme::RADIUS)
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(theme::S2)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme::S2)
+                        .min_w_0()
+                        .child(div().text_color(color).child(icon(match r.kind {
+                            WirelessReceiverKind::Dongle24ghz => IconName::UsbStick,
+                            WirelessReceiverKind::BluetoothRadio => IconName::Bluetooth,
+                            WirelessReceiverKind::Usb3Interference => IconName::Warning,
+                        })))
+                        .child(
+                            div().text_size(theme::FS_SMALL).font_weight(FontWeight::SEMIBOLD).child(r.name.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(theme::RADIUS)
+                        .bg(theme::mix(p.surface_2, color, 0.16))
+                        .text_size(theme::FS_SMALL)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .child(badge_text),
+                ),
+        )
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_3).child(meta))
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(advice))
 }
 
 /// The scan's access points (`.table`)
@@ -337,4 +587,62 @@ fn scan_table(rows: &[&WifiAccessPoint], cx: &App) -> Div {
                 .child(cell(ap.channel.to_string(), false))
                 .child(cell(format!("{} dBm", ap.rssi), false))
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use serde_json::json;
+
+    use super::*;
+    use crate::testing::{Answer, Harness, snapshot};
+
+    struct FrameRoot(gpui_kit::Entity<ChannelMap>);
+
+    impl Render for FrameRoot {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone()).child(ui::frame_drawn())
+        }
+    }
+
+    #[gpui_kit::test]
+    fn wireless_guard_audits_receivers_and_applies_recommended_afh(cx: &mut TestAppContext) {
+        let mut snap = snapshot();
+        snap["settings"]["afh"] = json!("off");
+        let mut h = Harness::start(cx, snap);
+        h.answer(
+            "diag.wireless_audit",
+            Answer::Ok(json!({
+                "receivers": [
+                    {
+                        "name": "Logitech Unifying Receiver",
+                        "vendor": "Logitech",
+                        "vid": 0x046D,
+                        "pid": 0xC52B,
+                        "kind": "dongle24ghz",
+                        "same_hub_as_bt": true,
+                        "on_usb3": true,
+                        "risk": "high",
+                        "reason": "logitech_unifying"
+                    }
+                ],
+                "bt_adapter_usb3": true,
+                "wifi_connected_24ghz": [6],
+                "other_bt_active": false
+            })),
+        );
+        let (w, _) = h.open_sized(cx, (900., 1100.), |window, cx| {
+            let view = cx.new(|cx| ChannelMap::new(window, cx));
+            cx.new(|_| FrameRoot(view))
+        });
+        assert_eq!(h.calls("diag.wireless_audit").len(), 1);
+        assert!(cx.read(|cx| shared(cx).wireless_audit.as_ref().is_some_and(|a| a.receivers.len() == 1)));
+
+        // Connected 2.4 GHz Wi-Fi with AFH off offers Apply Recommended AFH -> sets "auto"
+        h.on(cx, w, |window, cx| window.click("apply-recommended-afh", cx));
+        let sets = h.calls("settings.set");
+        assert_eq!(sets.len(), 1);
+        assert_eq!(sets[0]["settings"]["afh"], "auto");
+    }
 }

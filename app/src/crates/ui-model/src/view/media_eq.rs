@@ -6,8 +6,9 @@
 use ipc::{EqBandType, EqPoint, MediaEq};
 
 use crate::eq::{
-    DEFAULT_POINTS, FREQ_MAX, FREQ_MIN, GAIN_LIMIT, MAX_POINTS, format_freq, format_gain, has_gain, has_q, held_point,
-    is_default_points, round_freq, round_gain, round_q,
+    DEFAULT_POINTS, EQ_PRESETS, EqPresetId, FREQ_MAX, FREQ_MIN, GAIN_LIMIT, MAX_POINTS, format_freq, format_gain,
+    has_gain, has_q, held_point, is_default_points, matching_preset, preset_bands, preset_info, round_freq, round_gain,
+    round_q,
 };
 use crate::i18n::t;
 use crate::series::to_fixed;
@@ -284,6 +285,37 @@ pub fn valid_selection(eq: &MediaEq, selected: Option<usize>) -> Option<usize> {
     selected.filter(|i| *i < eq.bands.len())
 }
 
+/// What the preset dropdown shows: a built-in preset, or Custom when edited
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqPresetChoice {
+    Preset(EqPresetId),
+    Custom,
+}
+
+/// The preset currently matching `bands` (or `Custom`)
+pub fn preset_choice(bands: &[EqPoint]) -> EqPresetChoice {
+    matching_preset(bands).map_or(EqPresetChoice::Custom, EqPresetChoice::Preset)
+}
+
+/// Translated name of a preset choice
+pub fn preset_label(c: EqPresetChoice) -> String {
+    match c {
+        EqPresetChoice::Preset(id) => t(preset_info(id).label_key),
+        EqPresetChoice::Custom => t("eq.preset.custom"),
+    }
+}
+
+/// All built-in preset choices in display order
+pub fn preset_choices() -> Vec<EqPresetChoice> {
+    EQ_PRESETS.iter().map(|p| EqPresetChoice::Preset(p.id)).collect()
+}
+
+/// Applies a built-in preset to `eq`; picking any non-Flat preset also turns
+/// the equalizer on so the chosen sound profile takes effect immediately
+pub fn apply_preset(eq: &MediaEq, id: EqPresetId) -> MediaEq {
+    MediaEq { enabled: eq.enabled || id != EqPresetId::Flat, bands: preset_bands(id) }
+}
+
 /// Which of the editor's controls take input. Nothing hides (issue #86):
 /// off, everything stays but disabled; the fields are empty while no point
 /// is selected.
@@ -293,6 +325,7 @@ pub struct EqControls {
     pub toggle: bool,
     /// Editing: on, with a profile to save it in (the graph takes input)
     pub active: bool,
+    pub preset: bool,
     pub point_pick: bool,
     pub delete: bool,
     pub type_pick: bool,
@@ -301,6 +334,7 @@ pub struct EqControls {
     pub q: bool,
     pub add: bool,
     pub reset: bool,
+    pub import: bool,
     pub export: bool,
 }
 
@@ -311,6 +345,7 @@ pub fn eq_controls(eq: &MediaEq, has_entry: bool, selected: Option<usize>) -> Eq
     EqControls {
         toggle: has_entry,
         active,
+        preset: has_entry,
         point_pick: active && !eq.bands.is_empty(),
         delete: on_sel,
         type_pick: on_sel,
@@ -319,6 +354,7 @@ pub fn eq_controls(eq: &MediaEq, has_entry: bool, selected: Option<usize>) -> Eq
         q: on_sel && sel.is_some_and(|b| has_q(b.band_type)),
         add: active && eq.bands.len() < MAX_POINTS,
         reset: active && !is_default_points(&eq.bands),
+        import: active,
         export: active && !eq.bands.is_empty(),
     }
 }

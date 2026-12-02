@@ -1,0 +1,396 @@
+//! Local LM Studio client (OpenAI-compatible `/v1/models` and
+//! `/v1/chat/completions` endpoints).
+//!
+//! Runs on `ui-host`'s shared Tokio runtime and answers on a `oneshot`
+//! channel so the GPUI window stays responsive. Uses `serde_json` directly
+//! (no extra `reqwest` features) and disables the system HTTP proxy for
+//! loopback addresses (`127.0.0.1`, `localhost`, `::1`).
+
+use std::fmt;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
+
+/// Default LM Studio local server base URL
+pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:1234";
+
+const USER_AGENT: &str = concat!("bluecaster-ui/", env!("CARGO_PKG_VERSION"));
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
+const MODELS_TIMEOUT: Duration = Duration::from_secs(8);
+const CHAT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Parameters for a single non-streaming chat completion request
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatRequest {
+    /// Server base URL (empty defaults to [`DEFAULT_BASE_URL`])
+    pub base_url: String,
+    /// Model id (empty auto-selects the first loaded chat model from `/v1/models`)
+    pub model: String,
+    pub system: String,
+    pub user: String,
+    pub temperature: f32,
+    pub max_tokens: u32,
+}
+
+/// Successful completion reply from LM Studio
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatReply {
+    /// Model id reported by the server (or the requested id if omitted)
+    pub model: String,
+    /// Cleaned assistant text (reasoning `<think>` tags removed when followed by an answer)
+    pub content: String,
+}
+
+/// Structured errors returned by the LM Studio client
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LmStudioError {
+    InvalidUrl(String),
+    Unreachable(String),
+    NoModelLoaded,
+    HttpStatus { status: u16, detail: String },
+    BadResponse(String),
+    EmptyReply,
+}
+
+impl fmt::Display for LmStudioError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LmStudioError::InvalidUrl(u) => write!(f, "invalid LM Studio URL: {u}"),
+            LmStudioError::Unreachable(e) => write!(f, "could not reach LM Studio: {e}"),
+            LmStudioError::NoModelLoaded => write!(f, "no model is loaded in LM Studio"),
+            LmStudioError::HttpStatus { status, detail } => {
+                if detail.is_empty() {
+                    write!(f, "LM Studio returned HTTP {status}")
+                } else {
+                    write!(f, "LM Studio returned HTTP {status}: {detail}")
+                }
+            }
+            LmStudioError::BadResponse(e) => write!(f, "unexpected response from LM Studio: {e}"),
+            LmStudioError::EmptyReply => write!(f, "LM Studio returned an empty reply"),
+        }
+    }
+}
+
+impl std::error::Error for LmStudioError {}
+
+/// Normalizes a user-supplied base URL:
+/// - empty / whitespace -> `http://127.0.0.1:1234`
+/// - strips trailing `/` and accidental `/v1` suffix
+/// - validates `http://` or `https://` with a host
+pub fn normalize_base_url(raw: &str) -> Result<String, LmStudioError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(DEFAULT_BASE_URL.to_owned());
+    }
+    let mut base = trimmed.trim_end_matches('/').to_owned();
+    if base.len() >= 3 && base[base.len() - 3..].eq_ignore_ascii_case("/v1") {
+        base.truncate(base.len() - 3);
+        base = base.trim_end_matches('/').to_owned();
+    }
+    let parsed = reqwest::Url::parse(&base).map_err(|_| LmStudioError::InvalidUrl(trimmed.to_owned()))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(LmStudioError::InvalidUrl(trimmed.to_owned()));
+    }
+    Ok(base)
+}
+
+/// True when `url` points to the local loopback interface (`127.0.0.1`,
+/// `localhost`, `::1`, or any loopback IP).
+pub fn is_loopback_url(url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let bare = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(host);
+    bare.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+fn build_client(base_url: &str, timeout: Duration) -> Result<reqwest::Client, LmStudioError> {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    let mut builder =
+        reqwest::Client::builder().user_agent(USER_AGENT).connect_timeout(CONNECT_TIMEOUT).timeout(timeout);
+    if is_loopback_url(base_url) {
+        builder = builder.no_proxy();
+    }
+    builder.build().map_err(|e| LmStudioError::Unreachable(e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct ModelsResponse {
+    #[serde(default)]
+    data: Vec<ModelItem>,
+}
+
+#[derive(Deserialize)]
+struct ModelItem {
+    #[serde(default)]
+    id: String,
+}
+
+#[derive(Serialize)]
+struct OpenAiChatRequest<'a> {
+    model: &'a str,
+    messages: [OpenAiMessage<'a>; 2],
+    temperature: f32,
+    max_tokens: u32,
+    stream: bool,
+}
+
+#[derive(Serialize)]
+struct OpenAiMessage<'a> {
+    role: &'a str,
+    content: &'a str,
+}
+
+#[derive(Deserialize)]
+struct OpenAiChatResponse {
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    choices: Vec<OpenAiChoice>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiChoice {
+    #[serde(default)]
+    message: OpenAiReplyMessage,
+}
+
+#[derive(Default, Deserialize)]
+struct OpenAiReplyMessage {
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    reasoning_content: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiErrorEnvelope {
+    error: OpenAiErrorBody,
+}
+
+#[derive(Deserialize)]
+struct OpenAiErrorBody {
+    #[serde(default)]
+    message: String,
+}
+
+/// Parses a `/v1/models` JSON payload into unique non-empty model ids.
+pub fn parse_models_json(body: &str) -> Result<Vec<String>, LmStudioError> {
+    let parsed: ModelsResponse = serde_json::from_str(body).map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
+    let mut models = Vec::new();
+    for item in parsed.data {
+        let id = item.id.trim();
+        if !id.is_empty() && !models.iter().any(|existing: &String| existing == id) {
+            models.push(id.to_owned());
+        }
+    }
+    Ok(models)
+}
+
+/// Picks the best default chat model from a list of loaded model ids
+/// (prefers non-embedding models when multiple models are loaded).
+pub fn pick_default_model(models: &[String]) -> Option<String> {
+    models.iter().find(|m| !m.to_ascii_lowercase().contains("embed")).or_else(|| models.first()).cloned()
+}
+
+/// Removes `<think>...</think>` reasoning blocks emitted by local thinking
+/// models (e.g. DeepSeek-R1, Qwen3) while preserving the final answer.
+pub fn strip_think_tags(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find("<think>") {
+        out.push_str(&rest[..start]);
+        let after_open = &rest[start + "<think>".len()..];
+        if let Some(end) = after_open.find("</think>") {
+            rest = &after_open[end + "</think>".len()..];
+        } else {
+            // Unclosed `<think>`: drop the tag marker itself, keep nothing in `out` yet
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    let cleaned = out.trim();
+    if !cleaned.is_empty() {
+        return cleaned.to_owned();
+    }
+    // If the entire output was inside `<think>` (e.g. token budget hit mid-thought),
+    // return the raw content with the literal tag wrappers removed.
+    raw.replace("<think>", "").replace("</think>", "").trim().to_owned()
+}
+
+/// Parses a `/v1/chat/completions` JSON payload into a [`ChatReply`].
+pub fn parse_chat_json(body: &str, requested_model: &str) -> Result<ChatReply, LmStudioError> {
+    let parsed: OpenAiChatResponse =
+        serde_json::from_str(body).map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
+    let choice = parsed.choices.into_iter().next().ok_or(LmStudioError::EmptyReply)?;
+    let raw = choice
+        .message
+        .content
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| choice.message.reasoning_content.filter(|s| !s.trim().is_empty()))
+        .ok_or(LmStudioError::EmptyReply)?;
+    let content = strip_think_tags(&raw);
+    if content.is_empty() {
+        return Err(LmStudioError::EmptyReply);
+    }
+    let model = parsed
+        .model
+        .map(|m| m.trim().to_owned())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| requested_model.to_owned());
+    Ok(ChatReply { model, content })
+}
+
+fn extract_error_detail(status: u16, body: &str) -> LmStudioError {
+    let detail = serde_json::from_str::<OpenAiErrorEnvelope>(body)
+        .map(|e| e.error.message.trim().to_owned())
+        .unwrap_or_else(|_| body.trim().chars().take(240).collect());
+    let lower = detail.to_ascii_lowercase();
+    if lower.contains("no models loaded") || lower.contains("no model loaded") {
+        return LmStudioError::NoModelLoaded;
+    }
+    LmStudioError::HttpStatus { status, detail }
+}
+
+async fn fetch_models_async(base: &str) -> Result<Vec<String>, LmStudioError> {
+    let client = build_client(base, MODELS_TIMEOUT)?;
+    let url = format!("{base}/v1/models");
+    let resp = client.get(&url).send().await.map_err(|e| LmStudioError::Unreachable(e.to_string()))?;
+    let status = resp.status();
+    let body = resp.text().await.map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
+    if !status.is_success() {
+        return Err(extract_error_detail(status.as_u16(), &body));
+    }
+    parse_models_json(&body)
+}
+
+async fn chat_async(req: ChatRequest) -> Result<ChatReply, LmStudioError> {
+    let base = normalize_base_url(&req.base_url)?;
+    let model = {
+        let trimmed = req.model.trim();
+        if !trimmed.is_empty() {
+            trimmed.to_owned()
+        } else {
+            let models = fetch_models_async(&base).await?;
+            pick_default_model(&models).ok_or(LmStudioError::NoModelLoaded)?
+        }
+    };
+
+    let client = build_client(&base, CHAT_TIMEOUT)?;
+    let url = format!("{base}/v1/chat/completions");
+    let payload = OpenAiChatRequest {
+        model: &model,
+        messages: [
+            OpenAiMessage { role: "system", content: &req.system },
+            OpenAiMessage { role: "user", content: &req.user },
+        ],
+        temperature: req.temperature,
+        max_tokens: req.max_tokens,
+        stream: false,
+    };
+    let json = serde_json::to_string(&payload).map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
+    let resp = client
+        .post(&url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(json)
+        .send()
+        .await
+        .map_err(|e| LmStudioError::Unreachable(e.to_string()))?;
+    let status = resp.status();
+    let body = resp.text().await.map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
+    if !status.is_success() {
+        return Err(extract_error_detail(status.as_u16(), &body));
+    }
+    parse_chat_json(&body, &model)
+}
+
+/// Fetches the list of models loaded in LM Studio (`GET /v1/models`).
+pub fn list_models(base_url: String) -> oneshot::Receiver<Result<Vec<String>, LmStudioError>> {
+    let (tx, rx) = oneshot::channel();
+    crate::connection::runtime_handle().spawn(async move {
+        let result = match normalize_base_url(&base_url) {
+            Ok(base) => fetch_models_async(&base).await,
+            Err(e) => Err(e),
+        };
+        let _ = tx.send(result);
+    });
+    rx
+}
+
+/// Sends a single chat completion request to LM Studio (`POST /v1/chat/completions`).
+pub fn chat(req: ChatRequest) -> oneshot::Receiver<Result<ChatReply, LmStudioError>> {
+    let (tx, rx) = oneshot::channel();
+    crate::connection::runtime_handle().spawn(async move {
+        let result = chat_async(req).await;
+        let _ = tx.send(result);
+    });
+    rx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_url_handles_empty_trailing_slashes_and_v1() {
+        assert_eq!(normalize_base_url("").unwrap(), DEFAULT_BASE_URL);
+        assert_eq!(normalize_base_url("   ").unwrap(), DEFAULT_BASE_URL);
+        assert_eq!(normalize_base_url("http://127.0.0.1:1234/").unwrap(), "http://127.0.0.1:1234");
+        assert_eq!(normalize_base_url("http://localhost:1234/v1").unwrap(), "http://localhost:1234");
+        assert_eq!(normalize_base_url("http://localhost:1234/V1/").unwrap(), "http://localhost:1234");
+        assert_eq!(normalize_base_url("https://lm.local:8443/api").unwrap(), "https://lm.local:8443/api");
+        assert!(matches!(normalize_base_url("ftp://127.0.0.1:1234"), Err(LmStudioError::InvalidUrl(_))));
+        assert!(matches!(normalize_base_url("not a url"), Err(LmStudioError::InvalidUrl(_))));
+    }
+
+    #[test]
+    fn loopback_detection_matches_local_hosts_only() {
+        assert!(is_loopback_url("http://127.0.0.1:1234"));
+        assert!(is_loopback_url("http://localhost:1234"));
+        assert!(is_loopback_url("http://LOCALHOST:1234"));
+        assert!(is_loopback_url("http://[::1]:1234"));
+        assert!(!is_loopback_url("http://192.168.1.50:1234"));
+        assert!(!is_loopback_url("https://example.com"));
+    }
+
+    #[test]
+    fn parse_models_and_pick_non_embedding_default() {
+        let json = r#"{"data":[{"id":"text-embedding-nomic-embed-text-v1.5"},{"id":"qwen2.5-7b-instruct"},{"id":"qwen2.5-7b-instruct"},{"id":""}]}"#;
+        let models = parse_models_json(json).unwrap();
+        assert_eq!(models, vec!["text-embedding-nomic-embed-text-v1.5", "qwen2.5-7b-instruct"]);
+        assert_eq!(pick_default_model(&models).as_deref(), Some("qwen2.5-7b-instruct"));
+        assert_eq!(pick_default_model(&["only-embed".into()]).as_deref(), Some("only-embed"));
+        assert_eq!(pick_default_model(&[]), None);
+    }
+
+    #[test]
+    fn strip_think_tags_preserves_answer_and_handles_fallback() {
+        assert_eq!(strip_think_tags("<think>step 1\nstep 2</think>\n\nFinal answer."), "Final answer.");
+        assert_eq!(strip_think_tags("Plain reply"), "Plain reply");
+        assert_eq!(strip_think_tags("<think>only thought"), "only thought");
+    }
+
+    #[test]
+    fn parse_chat_response_handles_content_and_errors() {
+        let ok = r#"{"model":"qwen3-8b","choices":[{"message":{"content":"<think>check</think>Use AFH channel 6"}}]}"#;
+        let reply = parse_chat_json(ok, "auto").unwrap();
+        assert_eq!(reply.model, "qwen3-8b");
+        assert_eq!(reply.content, "Use AFH channel 6");
+
+        let empty = r#"{"choices":[{"message":{"content":"   "}}]}"#;
+        assert_eq!(parse_chat_json(empty, "m"), Err(LmStudioError::EmptyReply));
+
+        let err = extract_error_detail(404, r#"{"error":{"message":"No models loaded. Please load a model."}}"#);
+        assert_eq!(err, LmStudioError::NoModelLoaded);
+    }
+}

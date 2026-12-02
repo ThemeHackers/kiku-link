@@ -223,6 +223,8 @@ pub(crate) struct HostApp {
 
     // ---- AFH ----
     afh_sent_map: Option<[u8; 10]>,
+    le_afh_sent_map: Option<[u8; 5]>,
+    le_afh_pending: Option<[u8; 5]>,
     afh_policy_version_seen: Option<u32>,
     afh_ticks: u32,
     /// The controller's recent AFH maps ("blend") and the link they are of
@@ -364,6 +366,8 @@ impl HostApp {
             playback_idle_ticks: 0,
             playback_hold_until: Instant::now(),
             afh_sent_map: None,
+            le_afh_sent_map: None,
+            le_afh_pending: None,
             afh_policy_version_seen: None,
             afh_ticks: 0,
             afh_history: Default::default(),
@@ -2837,6 +2841,12 @@ impl HostApp {
                     }
                 );
                 self.afh_sent_map = c.map(|c| c.map);
+                if self.le.is_some() || self.setup.le_keys.is_some() {
+                    let le_map = crate::afh::br_map_to_le_map(&map);
+                    if self.le_afh_sent_map != Some(le_map) {
+                        self.le_afh_pending = Some(le_map);
+                    }
+                }
                 self.afh_history.host_changed();
                 self.afh_policy_version_seen = Some(version);
                 return;
@@ -2844,6 +2854,22 @@ impl HostApp {
             if !changed {
                 self.afh_policy_version_seen = Some(version);
             }
+        }
+
+        // 1b. Pending LE Host Channel Classification (one command per tick)
+        if let Some(le_map) = self.le_afh_pending
+            && (self.le.is_some() || self.setup.le_keys.is_some())
+            && stack.can_send_command_now()
+        {
+            stack.cmd_le_set_host_channel_classification(&le_map);
+            tracing::info!(
+                "LE AFH host classification: {} of {} BLE data channels usable",
+                crate::afh::le_count(&le_map),
+                crate::afh::LE_CHANNELS
+            );
+            self.le_afh_sent_map = Some(le_map);
+            self.le_afh_pending = None;
+            return;
         }
 
         // 2. Readings of the current link: RSSI and AFH map in turn
@@ -2887,6 +2913,11 @@ impl HostApp {
             HCI_OPCODE_SET_AFH_HOST_CHANNEL_CLASSIFICATION => {
                 if rp.first().is_some_and(|&s| s != ERROR_CODE_SUCCESS) {
                     tracing::warn!("AFH host classification refused (0x{:02x})", rp[0]);
+                }
+            }
+            HCI_OPCODE_LE_SET_HOST_CHANNEL_CLASSIFICATION => {
+                if rp.first().is_some_and(|&s| s != ERROR_CODE_SUCCESS) {
+                    tracing::warn!("LE AFH host classification refused (0x{:02x})", rp[0]);
                 }
             }
             HCI_OPCODE_READ_RSSI if rp.len() >= 4 => {

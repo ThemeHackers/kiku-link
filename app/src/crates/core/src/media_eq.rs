@@ -81,7 +81,7 @@ pub fn handle() -> EqHandle {
 pub fn apply(eq: Option<&MediaEq>) {
     let settings = eq.map_or(EqSettings::OFF, MediaEq::settings);
     if HANDLE.get() != settings {
-        tracing::debug!(
+        tracing::info!(
             "playback EQ: {}, {} point(s)",
             if settings.enabled { "on" } else { "off" },
             settings.bands().len()

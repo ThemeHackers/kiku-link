@@ -11,6 +11,7 @@ pub mod analysis_panel;
 pub mod capture_panel;
 pub mod channel_map;
 pub mod flow_panel;
+pub mod heatmap_panel;
 pub mod log_panel;
 pub mod mic_panel;
 pub mod radio_panel;
@@ -29,7 +30,8 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Task,
     TestSupportExt as _, WeakEntity, Window, div, px,
 };
-use ipc::{CaptureState, DiagBundle, DiagBundleParams, DiagInfo, DiagInfoParams, Method};
+use ipc::{CaptureState, DiagBundle, DiagBundleParams, DiagInfo, DiagInfoParams, LogLine, Method};
+use ui_model::ai::{DiagAiContext, build_diagnostics_prompt};
 use ui_model::i18n::t;
 use ui_model::links::{BugReport, base_name};
 use ui_model::linkstats::format_bytes;
@@ -45,6 +47,7 @@ use ui_model::view::stream::bug_report_for;
 use self::analysis_panel::AnalysisPanel;
 use self::capture_panel::CapturePanel;
 use self::flow_panel::{FlowPanel, OnJump};
+use self::heatmap_panel::HeatMapPanel;
 use self::log_panel::{JUMP_WAIT, LogPanel, LogView};
 use self::mic_panel::MicPanel;
 use self::radio_panel::RadioPanel;
@@ -53,8 +56,9 @@ use self::sharing_panel::SharingPanel;
 use self::stream_panel::StreamPanel;
 use crate::app::{self, NoticeKind};
 use crate::core::{self, Core, CoreEvent, WantKind};
-use crate::host;
+use crate::host::{self, LmStudioRequest};
 use crate::theme::{self, ActivePalette as _};
+use crate::ui::ai;
 use crate::ui::dialog::{self, Question};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
@@ -63,6 +67,7 @@ enum Tab {
     Stream,
     Analysis,
     Radio,
+    HeatMap,
     /// Developer mode, while sharing is on (Adapter > Share with Windows)
     Sharing,
     Capture,
@@ -159,6 +164,7 @@ impl Diagnostics {
             let tab = match name.as_str() {
                 "analysis" => Tab::Analysis,
                 "radio" => Tab::Radio,
+                "heatmap" => Tab::HeatMap,
                 "sharing" if sharing => Tab::Sharing,
                 "capture" => Tab::Capture,
                 "mic" => Tab::Mic,
@@ -181,6 +187,7 @@ impl Diagnostics {
             Tab::Stream => cx.new(|cx| StreamPanel::new(window, cx)).into(),
             Tab::Analysis => cx.new(|cx| AnalysisPanel::new(window, cx)).into(),
             Tab::Radio => cx.new(|cx| RadioPanel::new(window, cx)).into(),
+            Tab::HeatMap => cx.new(|cx| HeatMapPanel::new(window, cx)).into(),
             Tab::Sharing => cx.new(|cx| SharingPanel::new(window, cx)).into(),
             Tab::Capture => cx.new(|cx| CapturePanel::new(window, cx)).into(),
             Tab::Mic => cx.new(|cx| MicPanel::new(window, cx)).into(),
@@ -250,6 +257,58 @@ impl Diagnostics {
             });
         })
         .detach();
+    }
+
+    fn analyze_with_ai(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let (tab_id, tab_key) = match self.tab {
+            Tab::Stream => ("stream", "quality.section_stream"),
+            Tab::Analysis => ("analysis", "ui.diag.tab_analysis"),
+            Tab::Radio => ("radio", "ui.diag.tab_radio"),
+            Tab::HeatMap => ("heatmap", "ui.diag.tab_heatmap"),
+            Tab::Sharing => ("sharing", "ui.diag.tab_sharing"),
+            Tab::Capture => ("capture", "ui.diag.tab_capture"),
+            Tab::Mic => ("mic", "ui.diag.tab_mic"),
+            Tab::Flow => ("flow", "dbgc.section_flow"),
+            Tab::Log => ("log", "dbgc.section_log"),
+        };
+        let (base_url, model, lang) = ai::settings_config(cx);
+        let link = self::shared::Link::read(cx);
+        let (adapter, afh_policy, logs, flow) = {
+            let core = self.core.read(cx);
+            let adapter = core.snap().and_then(|s| s.adapter.active.clone());
+            let afh = core.snap().map(|s| s.settings.afh.clone()).unwrap_or_else(|| "auto".into());
+            let logs: Vec<LogLine> = core.store.logs().iter().cloned().collect();
+            let flow = core.flow.clone();
+            (adapter, afh, logs, flow)
+        };
+        let s = shared(cx);
+        let prompt = build_diagnostics_prompt(
+            &DiagAiContext {
+                active_tab: tab_id,
+                stream: &link.stream,
+                adapter: adapter.as_ref(),
+                afh_policy: &afh_policy,
+                link_samples: &link.samples,
+                fallback_rate: (link.rate > 0).then_some(link.rate),
+                wifi_aps: s.scan.as_deref(),
+                wireless_audit: s.wireless_audit.as_ref(),
+                radar: &s.radar,
+                room_map: &s.room_map,
+                flow: flow.as_ref(),
+                logs: &logs,
+                mask: s.mask,
+            },
+            &lang,
+        );
+        let req = LmStudioRequest {
+            base_url,
+            model,
+            system: prompt.system,
+            user: prompt.user,
+            temperature: 0.3,
+            max_tokens: 1024,
+        };
+        ai::open_analysis_dialog(t("ai.diag_title"), Some(t!("ai.diag_subtitle", t(tab_key))), req, window, cx);
     }
 
     fn change_verbose(v: VerboseChoice, cx: &mut App) {
@@ -605,6 +664,11 @@ impl Diagnostics {
                         ui::button("copy-diag", t("dbgc.copy_diag"), ButtonKind::Default)
                             .icon(icon(IconName::Copy))
                             .on_click(|_, _, cx| Self::copy_info(cx)),
+                    )
+                    .child(
+                        ui::button("diag-ai-analyze", t("ai.analyze_button"), ButtonKind::Strong)
+                            .icon(icon(IconName::Beaker))
+                            .on_click(cx.listener(|this, _, window, cx| this.analyze_with_ai(window, cx))),
                     ),
             )
     }
@@ -750,6 +814,7 @@ impl Render for Diagnostics {
             Choice::new(Tab::Stream, t("quality.section_stream")).icon(IconName::Pulse),
             Choice::new(Tab::Analysis, t("ui.diag.tab_analysis")).icon(IconName::Pulse),
             Choice::new(Tab::Radio, t("ui.diag.tab_radio")).icon(IconName::Bluetooth),
+            Choice::new(Tab::HeatMap, t("ui.diag.tab_heatmap")).icon(IconName::Layer),
         ];
         if sharing {
             tabs.push(Choice::new(Tab::Sharing, t("ui.diag.tab_sharing")).icon(IconName::WindowApps));
@@ -867,5 +932,31 @@ mod tests {
             assert_eq!(window.find("perf-notes").label(), Some(t("perf.notes_heading").as_str()));
             assert_eq!(window.find("perf.cause.afh_avoiding").label(), Some(t("perf.cause.afh_avoiding").as_str()));
         });
+    }
+
+    #[gpui_kit::test]
+    fn analyze_with_ai_opens_dialog_and_displays_reply(cx: &mut TestAppContext) {
+        let seen_user = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let seen_clone = seen_user.clone();
+        let _guard = host::mock_lm_studio(
+            None,
+            Some(Box::new(move |req| {
+                *seen_clone.lock().unwrap() = req.user.clone();
+                Ok(host::LmStudioReply {
+                    model: "qwen2.5-7b-instruct".into(),
+                    content: "## Root Cause\n2.4 GHz congestion detected.".into(),
+                })
+            })),
+        );
+        let mut h = Harness::start(cx, streaming_snapshot());
+        let (w, _) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| Diagnostics::new(window, cx)));
+        h.on(cx, w, |window, cx| window.click("diag-ai-analyze", cx));
+        h.on(cx, w, |window, _| {
+            assert_eq!(
+                window.find("ai-analysis-result").label(),
+                Some(t!("ai.model_used", "qwen2.5-7b-instruct").as_str())
+            );
+        });
+        assert!(seen_user.lock().unwrap().contains("Active Diagnostics Tab: stream"));
     }
 }

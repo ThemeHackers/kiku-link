@@ -515,3 +515,102 @@ pub fn blend(input: &BlendInput) -> Classification {
 fn bit(map: &[u8; 10], n: usize) -> bool {
     map[n / 8] & (1 << (n % 8)) != 0
 }
+
+// ======================================================================
+// BLE (LE Audio / LE) Host Channel Classification (HCI opcode 0x2014)
+// ======================================================================
+
+/// Bluetooth LE data channels (channels 0-36; 37-39 are advertising)
+pub const LE_CHANNELS: usize = 37;
+/// Fewest LE data channels the Bluetooth Core Specification allows (2)
+pub const LE_MIN_CHANNELS: usize = 2;
+/// Practical floor for LE Audio / BLE links so hopping diversity stays healthy
+pub const LE_SAFE_FLOOR: usize = 10;
+
+/// Center frequency (MHz) of BLE data channel `ch` (0..37)
+/// - Channels 0..=10: 2404 + 2*ch MHz (2404..2424 MHz)
+/// - Channels 11..=36: 2428 + 2*(ch-11) MHz (2428..2478 MHz)
+pub fn le_channel_mhz(ch: usize) -> i32 {
+    if ch <= 10 { 2404 + 2 * ch as i32 } else { 2428 + 2 * (ch as i32 - 11) }
+}
+
+/// All 37 LE data channels marked unknown (usable); bits 37..39 reserved = 0
+pub fn le_all_usable_map() -> [u8; 5] {
+    [0xFF, 0xFF, 0xFF, 0xFF, 0x1F]
+}
+
+/// Number of usable LE data channels set in a 5-byte LE channel map
+pub fn le_count(map: &[u8; 5]) -> usize {
+    (0..LE_CHANNELS).filter(|&n| map[n / 8] & (1 << (n % 8)) != 0).count()
+}
+
+/// Converts a 79-channel BR/EDR AFH classification map (1 MHz spacing,
+/// 2402..2480 MHz) into a 37-channel BLE data channel map (2 MHz spacing).
+///
+/// A BLE channel at `f` MHz is marked bad (0) when the overlapping BR/EDR
+/// channels (`f-1..=f+1` MHz) are marked bad. Guarantees at least
+/// [`LE_SAFE_FLOOR`] (and strictly `>= LE_MIN_CHANNELS`) usable channels remain.
+pub fn br_map_to_le_map(br_map: &[u8; 10]) -> [u8; 5] {
+    let mut le = le_all_usable_map();
+    let mut bad_candidates: Vec<(usize, usize)> = Vec::new();
+    for ch in 0..LE_CHANNELS {
+        let f = le_channel_mhz(ch);
+        let mut bad_overlap = 0usize;
+        for df in -1..=1 {
+            let br_idx = (f + df - 2402) as usize;
+            if br_idx < CHANNELS && !bit(br_map, br_idx) {
+                bad_overlap += 1;
+            }
+        }
+        if bad_overlap >= 2 {
+            bad_candidates.push((ch, bad_overlap));
+        }
+    }
+    // Prefer avoiding channels with complete overlap (3 of 3 MHz) first
+    bad_candidates.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let floor = LE_SAFE_FLOOR.max(LE_MIN_CHANNELS);
+    let mut usable = LE_CHANNELS;
+    for (ch, _) in bad_candidates {
+        if usable <= floor {
+            break;
+        }
+        le[ch / 8] &= !(1 << (ch % 8));
+        usable -= 1;
+    }
+    le
+}
+
+#[cfg(test)]
+mod le_afh_tests {
+    use super::*;
+
+    #[test]
+    fn le_channel_frequencies_match_ble_spec() {
+        assert_eq!(le_channel_mhz(0), 2404);
+        assert_eq!(le_channel_mhz(10), 2424);
+        assert_eq!(le_channel_mhz(11), 2428);
+        assert_eq!(le_channel_mhz(36), 2478);
+    }
+
+    #[test]
+    fn br_map_converts_wifi_avoidance_to_ble_map() {
+        let all = Classification::all_usable();
+        let le_all = br_map_to_le_map(&all.map);
+        assert_eq!(le_all, le_all_usable_map());
+        assert_eq!(le_count(&le_all), LE_CHANNELS);
+
+        // Avoiding Wi-Fi ch 6 (2426..2448 MHz) clears BLE channels 11..=21 (2428..2448 MHz)
+        let ch6 = avoid_wifi(&[6]);
+        let le_ch6 = br_map_to_le_map(&ch6.map);
+        assert_eq!(le_ch6[4] & 0xE0, 0, "reserved bits 37..39 stay zero");
+        assert!(le_count(&le_ch6) >= LE_SAFE_FLOOR);
+        assert!(le_count(&le_ch6) < LE_CHANNELS);
+        // Channel 15 (2436 MHz, center of Wi-Fi ch 6) must be cleared; channel 0 (2404 MHz) stays usable
+        assert_eq!(le_ch6[15 / 8] & (1 << (15 % 8)), 0);
+        assert_ne!(le_ch6[0] & 1, 0);
+
+        // Even an all-zero BR map still leaves at least LE_SAFE_FLOOR BLE channels usable
+        let le_min = br_map_to_le_map(&[0u8; 10]);
+        assert_eq!(le_count(&le_min), LE_SAFE_FLOOR);
+    }
+}

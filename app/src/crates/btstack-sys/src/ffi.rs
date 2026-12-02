@@ -109,6 +109,7 @@ unsafe extern "C" {
     pub fn bluecaster_avdtp_state_for_addr(addr: *const u8, avdtp_cid: *mut u16) -> c_int;
     pub fn bluecaster_avdtp_state_for_cid(avdtp_cid: u16) -> c_int;
     pub fn bluecaster_cmd_set_afh_classification(map: *const u8) -> u8;
+    pub fn bluecaster_cmd_le_set_host_channel_classification(map: *const u8) -> u8;
     pub fn bluecaster_cmd_read_afh_channel_map(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_rssi(con_handle: u16) -> u8;
     pub fn bluecaster_cmd_read_failed_contact_counter(con_handle: u16) -> u8;

@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod connection;
+pub mod lm_studio;
 pub mod logging;
 pub mod recovery;
 pub mod service;

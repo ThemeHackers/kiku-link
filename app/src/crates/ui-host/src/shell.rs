@@ -81,6 +81,31 @@ pub fn save_text_file(owner: isize, name: String, text: String) -> oneshot::Rece
     rx
 }
 
+/// Reads a .txt file the user picks in Windows' Open dialog (an Equalizer APO
+/// / AutoEq file) -> Ok(None) when cancelled, Err when unreadable or too large.
+/// Runs on a thread of its own so the window's event loop stays responsive.
+pub fn open_text_file(owner: isize) -> oneshot::Receiver<Result<Option<String>, String>> {
+    let (tx, rx) = oneshot::channel();
+    let spawned = std::thread::Builder::new().name("open-dialog".into()).spawn(move || {
+        let result = (|| {
+            let picked = win_sys::file_dialog::open_file(owner, "txt").map_err(|e| e.to_string())?;
+            let Some(path) = picked else { return Ok(None) };
+            let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+            if meta.len() > SAVE_TEXT_MAX as u64 {
+                return Err("file is too large".into());
+            }
+            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            tracing::info!("text file opened ({} bytes)", text.len());
+            Ok(Some(text))
+        })();
+        let _ = tx.send(result);
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("cannot start the Open dialog's thread: {e}");
+    }
+    rx
+}
+
 /// The licence texts next to the programs (installer and portable zip,
 /// installer/build-release.ps1); None in a development build
 pub fn licenses_dir() -> Option<PathBuf> {

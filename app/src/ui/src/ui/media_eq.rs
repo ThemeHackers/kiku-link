@@ -27,8 +27,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::input::{InputEvent, InputState, NumberInput, NumberInputEvent, StepAction};
+use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput, NumberInputEvent, StepAction};
 use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AccessibleAction, Anchor, App, AppContext as _, AsyncApp, Bounds, ClickEvent, Context, CursorStyle, DismissEvent,
@@ -38,22 +39,25 @@ use gpui_kit::{
     Window, anchored, canvas, deferred, div, point, px, relative,
 };
 use ipc::{Device, EqBandType, EqPoint, MediaEq, Method, StreamState};
+use ui_model::ai::{build_eq_prompt, extract_ai_eq_bands};
 use ui_model::eq::{
-    BAND_TYPES, DEFAULT_POINTS, GRAPH_RATE, MAX_POINTS, eq_apo_text, has_q, is_default_points, response_curve,
-    with_type,
+    BAND_TYPES, DEFAULT_POINTS, EqImportError, EqPresetId, GRAPH_RATE, MAX_POINTS, eq_apo_text, has_q,
+    is_default_points, max_boost_db, parse_eq_apo_text, response_curve, with_type,
 };
 use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, audio_entries, device_key};
 use ui_model::t;
 use ui_model::view::media_eq::{
-    self as rules, EXPORT_NAME, EqKey, FREQ_FIELD, GAIN_FIELD, GRID_DB, GRID_F, H, KeyAction, PLOT_BOTTOM, PLOT_LEFT,
-    PLOT_RIGHT, PLOT_TOP, PREVIEW_MS, Q_FIELD, W, add_at, db_axis_label, eq_controls, field_text, freq_axis_label,
-    point_label, point_y, shown_bands, tip_text, toggled, type_label, typed_number, without, x_of, y_of,
+    self as rules, EXPORT_NAME, EqKey, EqPresetChoice, FREQ_FIELD, GAIN_FIELD, GRID_DB, GRID_F, H, KeyAction,
+    PLOT_BOTTOM, PLOT_LEFT, PLOT_RIGHT, PLOT_TOP, PREVIEW_MS, Q_FIELD, W, add_at, db_axis_label, eq_controls,
+    field_text, freq_axis_label, point_label, point_y, preset_choice, preset_choices, preset_label, shown_bands,
+    tip_text, toggled, type_label, typed_number, without, x_of, y_of,
 };
 
 use crate::app;
-use crate::host;
+use crate::host::{self, LmStudioRequest};
 use crate::theme::{self, ActivePalette as _};
+use crate::ui::ai;
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, ButtonKind, Choice, IconName, dialog, icon, menu_choice, menu_command};
 
@@ -61,6 +65,7 @@ use crate::ui::{self, ButtonKind, Choice, IconName, dialog, icon, menu_choice, m
 /// (`MediaEqSettings`)
 pub fn media_eq_settings<'a>(device: &Device, cx: &'a App) -> impl IntoElement + use<'a> {
     let key = device_key(&device.address, device.le_audio);
+    let subtitle = if device.name.is_empty() { device.address.clone() } else { device.name.clone() };
     let on = entry_of(&key, cx).and_then(|e| e.profile).is_some_and(|p| p.media_eq.enabled);
     ui::nav_row(
         ("media-eq", ui_model_key_hash(&key)),
@@ -71,7 +76,7 @@ pub fn media_eq_settings<'a>(device: &Device, cx: &'a App) -> impl IntoElement +
             let key = key.clone();
             let editor = cx.new(|cx| MediaEqEditor::new(key, window, cx));
             dialog::ask(
-                dialog::Question::new(t("eq.title")),
+                dialog::Question::new(t("eq.title")).subtitle(subtitle.clone()),
                 move |_, _| editor.clone().into_any_element(),
                 |_, _| {},
                 window,
@@ -152,6 +157,11 @@ pub struct MediaEqEditor {
     last_preview: Option<Instant>,
     pending_preview: Option<Task<()>>,
     export_error: Option<String>,
+    ai_prompt: Entity<InputState>,
+    ai_busy: bool,
+    ai_note: Option<String>,
+    ai_error: Option<String>,
+    ai_task: Option<Task<()>>,
     graph: Entity<EqGraph>,
     fields: Vec<NumberField>,
     _subscriptions: Vec<Subscription>,
@@ -169,6 +179,12 @@ impl MediaEqEditor {
                 cx.notify();
             }
             EqGraphEvent::Change(bands, done) => this.set_bands(bands.clone(), *done, cx),
+        }));
+        let ai_prompt = cx.new(|cx| InputState::new(window, cx).placeholder(t("eq.ai_placeholder")));
+        subs.push(cx.subscribe_in(&ai_prompt, window, |this: &mut Self, _, ev: &InputEvent, _, cx| match ev {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } => this.generate_ai_eq(cx),
+            _ => {}
         }));
         let mut fields = Vec::new();
         for kind in [FieldKind::Frequency, FieldKind::Gain, FieldKind::Q] {
@@ -197,6 +213,11 @@ impl MediaEqEditor {
             last_preview: None,
             pending_preview: None,
             export_error: None,
+            ai_prompt,
+            ai_busy: false,
+            ai_note: None,
+            ai_error: None,
+            ai_task: None,
             graph,
             fields,
             _subscriptions: subs,
@@ -248,6 +269,8 @@ impl MediaEqEditor {
     fn commit(&mut self, next: MediaEq, cx: &mut Context<Self>) {
         self.pending_preview = None;
         self.draft = Some(next.clone());
+        // Apply immediately on the active stream while profile.save persists it
+        self.send_preview(cx);
         cx.notify();
         let Some(e) = self.entry(cx) else {
             self.draft = None;
@@ -297,7 +320,42 @@ impl MediaEqEditor {
 
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
+        self.export_error = None;
         self.set_bands(DEFAULT_POINTS.to_vec(), true, cx);
+    }
+
+    fn apply_preset(&mut self, id: EqPresetId, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.export_error = None;
+        let next = rules::apply_preset(&self.eq(cx), id);
+        self.commit(next, cx);
+    }
+
+    fn import_points(&mut self, cx: &mut Context<Self>) {
+        self.export_error = None;
+        let task = host::open_text_file(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(None) => {}
+                Ok(Some(text)) => match parse_eq_apo_text(&text) {
+                    Ok(bands) => {
+                        this.selected = None;
+                        this.commit(MediaEq { enabled: true, bands }, cx);
+                    }
+                    Err(EqImportError::NoFilters) => {
+                        this.export_error = Some(t("eq.import_no_filters"));
+                        cx.notify();
+                    }
+                },
+                Err(e) => {
+                    this.export_error = Some(t!("eq.import_failed", e));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn export_points(&mut self, cx: &mut Context<Self>) {
@@ -313,6 +371,59 @@ impl MediaEqEditor {
         })
         .detach();
         cx.notify();
+    }
+
+    fn generate_ai_eq(&mut self, cx: &mut Context<Self>) {
+        let prompt_text = self.ai_prompt.read(cx).value().trim().to_owned();
+        if self.ai_busy || prompt_text.is_empty() {
+            return;
+        }
+        let Some(entry) = self.entry(cx) else { return };
+        let device_name = entry.device.name.clone();
+        let current = shown_bands(&self.eq(cx));
+        let (base_url, model, lang) = ai::settings_config(cx);
+        let pair = build_eq_prompt(&prompt_text, &device_name, &current, &lang);
+        self.ai_busy = true;
+        self.ai_error = None;
+        self.ai_note = None;
+        cx.notify();
+
+        let call = host::lm_studio_chat(
+            LmStudioRequest {
+                base_url,
+                model,
+                system: pair.system,
+                user: pair.user,
+                temperature: 0.35,
+                max_tokens: 768,
+            },
+            cx,
+        );
+        self.ai_task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let outcome = call.await;
+            let _ = this.update(cx, |this, cx| {
+                this.ai_busy = false;
+                match outcome {
+                    Ok(reply) => match extract_ai_eq_bands(&reply.content) {
+                        Ok(res) => {
+                            let count = res.bands.len();
+                            this.selected = None;
+                            this.export_error = None;
+                            this.ai_note =
+                                Some(if res.notes.is_empty() { t!("eq.ai_applied", count) } else { res.notes });
+                            this.commit(MediaEq { enabled: true, bands: res.bands }, cx);
+                        }
+                        Err(EqImportError::NoFilters) => {
+                            this.ai_error = Some(t("eq.ai_no_filters"));
+                        }
+                    },
+                    Err(e) => {
+                        this.ai_error = Some(ai::error_text(&e));
+                    }
+                }
+                cx.notify();
+            });
+        }));
     }
 
     fn field(&mut self, kind: FieldKind) -> &mut NumberField {
@@ -522,33 +633,162 @@ impl Render for MediaEqEditor {
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset(cx))),
             )
             .child(
+                ui::button("eq-import", t("eq.import"), ButtonKind::Default)
+                    .icon(icon(IconName::FolderOpen))
+                    .disabled(!c.import)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_points(cx))),
+            )
+            .child(
                 ui::button("eq-export", t("eq.export"), ButtonKind::Default)
                     .icon(icon(IconName::ArrowDownload))
                     .disabled(!c.export)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.export_points(cx))),
             );
 
+        let shown = shown_bands(&eq);
+        let current_preset = preset_choice(&shown);
+        let mut preset_options: Vec<Choice<EqPresetChoice>> = Vec::new();
+        if current_preset == EqPresetChoice::Custom {
+            preset_options
+                .push(Choice::new(EqPresetChoice::Custom, preset_label(EqPresetChoice::Custom)).disabled(true));
+        }
+        preset_options.extend(preset_choices().into_iter().map(|ch| Choice::new(ch, preset_label(ch))));
+
+        let streaming_this = self.entry(cx).and_then(|e| e.profile).is_some_and(|prof| {
+            app::core(cx).read(cx).snap().is_some_and(|s| {
+                s.stream.state != StreamState::Idle && s.stream.profile.as_deref() == Some(prof.name.as_str())
+            })
+        });
+        let preamp_db = if eq.enabled { max_boost_db(&eq.bands, GRAPH_RATE) } else { 0.0 };
+        let status_pill = if streaming_this && eq.enabled {
+            let text = if preamp_db >= 0.05 {
+                t!("eq.status_live_preamp", format!("{preamp_db:.1}"))
+            } else {
+                t("eq.status_live")
+            };
+            Some((p.good_text, p.good_line, text))
+        } else if !streaming_this {
+            Some((p.warn_text, p.warn_line, t("eq.status_not_streaming")))
+        } else {
+            None
+        };
+
+        let ai_prompt_empty = self.ai_prompt.read(cx).value().trim().is_empty();
+        let ai_box = div()
+            .flex()
+            .flex_col()
+            .gap(theme::S2)
+            .p(theme::S3)
+            .rounded(theme::RADIUS)
+            .bg(p.surface_2)
+            .border_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .text_size(theme::FS_SMALL)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_2)
+                    .child(t("eq.ai_title")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S2)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.ai_prompt).aria_label(t("eq.ai_title")).disabled(!has_entry)),
+                    )
+                    .child(
+                        ui::button("eq-ai-generate", t("eq.ai_generate"), ButtonKind::Strong)
+                            .icon(icon(IconName::Beaker))
+                            .loading(self.ai_busy)
+                            .disabled(!has_entry || self.ai_busy || ai_prompt_empty)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.generate_ai_eq(cx))),
+                    ),
+            )
+            .when_some(self.ai_note.clone(), |d, note| {
+                d.child(div().text_size(theme::FS_SMALL).text_color(p.good_text).child(ui::text(note)))
+            })
+            .when_some(self.ai_error.clone(), |d, err| {
+                d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(ui::text(err)))
+            });
+
         let enabled = eq.enabled;
         div()
             .flex()
             .flex_col()
             .gap(theme::S3)
-            .child(ui::toggle(
-                "eq-enable",
-                t("eq.enable"),
-                None,
-                enabled,
-                !c.toggle,
-                cx.listener(|this, v: &bool, _, cx| {
-                    // A new EQ starts with the default points
-                    let next = toggled(&this.eq(cx), *v);
-                    this.commit(next, cx);
-                }),
-                cx,
-            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(theme::S3)
+                    .min_h(px(36.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(theme::S3)
+                            .child(
+                                Switch::new("eq-enable")
+                                    .checked(enabled)
+                                    .disabled(!c.toggle)
+                                    .accessibility_label(t("eq.enable"))
+                                    .on_change(cx.listener(|this, v: &bool, _, cx| {
+                                        // A new EQ starts with the default points
+                                        let next = toggled(&this.eq(cx), *v);
+                                        this.commit(next, cx);
+                                    })),
+                            )
+                            .child(div().child(ui::text(t("eq.enable")))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(theme::S2)
+                            .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("eq.preset")))
+                            .child(div().min_w(px(196.)).child(ui::select_labelled(
+                                "eq-preset",
+                                t("eq.preset"),
+                                &current_preset,
+                                preset_options,
+                                !c.preset,
+                                cx.listener(|this, v: &EqPresetChoice, _, cx| {
+                                    if let EqPresetChoice::Preset(id) = *v {
+                                        this.apply_preset(id, cx);
+                                    }
+                                }),
+                            ))),
+                    ),
+            )
+            .when_some(status_pill, |d, (color, line, msg)| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme::S2)
+                        .px(theme::S3)
+                        .py(theme::S1)
+                        .rounded(theme::RADIUS)
+                        .bg(p.surface_2)
+                        .border_1()
+                        .border_color(line)
+                        .text_size(theme::FS_SMALL)
+                        .text_color(color)
+                        .child(icon(if streaming_this { IconName::CheckmarkCircle } else { IconName::Info }))
+                        .child(div().flex_1().min_w_0().child(ui::text(msg))),
+                )
+            })
             .child(self.graph.clone())
             .child(ui::hint(t("eq.graph_hint"), cx))
             .child(fields)
+            .child(ai_box)
             .child(actions)
             .when_some(self.export_error.clone(), |d, e| {
                 d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(e))

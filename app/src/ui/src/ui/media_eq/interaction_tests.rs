@@ -5,6 +5,7 @@
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, MouseButton, Pixels, Point, TestAppContext};
 use serde_json::{Value, json};
+use ui_model::eq::preset_bands;
 use ui_model::view::media_eq::f_of;
 
 use super::*;
@@ -512,4 +513,99 @@ fn the_switch_turns_it_on_with_the_ten_default_points(cx: &mut TestAppContext) {
     h.on(cx, w, |window, cx| window.click("eq-enable", cx));
     assert_eq!(h.last_saved()["media_eq"]["enabled"], false);
     assert_eq!(saved_bands(&h).len(), 10);
+}
+
+#[gpui_kit::test]
+fn applying_a_preset_updates_and_saves_its_bands(cx: &mut TestAppContext) {
+    let (mut h, w, e) = open(cx, json!({"enabled": true, "bands": DEFAULT_POINTS}), true);
+    assert_eq!(preset_choice(&cx.read(|cx| e.read(cx).eq(cx).bands)), EqPresetChoice::Preset(EqPresetId::Flat));
+    // Open the real dropdown menu by clicking eq-preset and choosing K-POP
+    h.on(cx, w, |window, cx| window.click("eq-preset", cx));
+    let kpop_pos = h.on(cx, w, |window, _| {
+        window
+            .find_all("choice")
+            .into_iter()
+            .find(|el| el.label() == Some("K-POP"))
+            .expect("K-POP preset entry in eq-preset menu")
+            .bounds()
+            .center()
+    });
+    h.on(cx, w, |window, cx| click_at(window, kpop_pos, cx));
+    assert_eq!(saved_bands(&h), preset_bands(EqPresetId::KPop));
+    assert_eq!(preset_choice(&saved_bands(&h)), EqPresetChoice::Preset(EqPresetId::KPop));
+    // Tweaking one band switches the detected preset to Custom
+    let p0 = point_at(&e, cx, 0);
+    h.on(cx, w, |window, cx| {
+        click_at(window, p0, cx);
+        window.press("up", cx);
+    });
+    assert_eq!(preset_choice(&saved_bands(&h)), EqPresetChoice::Custom);
+    // Reset returns to Flat
+    h.on(cx, w, |window, cx| window.click("eq-reset", cx));
+    assert_eq!(preset_choice(&saved_bands(&h)), EqPresetChoice::Preset(EqPresetId::Flat));
+}
+
+#[gpui_kit::test]
+fn preset_dropdown_works_inside_dialog(cx: &mut TestAppContext) {
+    // Starts with EQ OFF: picking a non-Flat preset auto-enables EQ, previews immediately, and saves
+    let mut h = Harness::start(cx, state(json!({"enabled": false, "bands": []}), true));
+    let (w, _) = h.open(cx, |_, cx| cx.new(|_| crate::testing::Blank));
+    h.on(cx, w, |window, cx| {
+        let editor = cx.new(|cx| MediaEqEditor::new(ADDR.to_owned(), window, cx));
+        dialog::ask(
+            dialog::Question::new(t("eq.title")),
+            move |_, _| editor.clone().into_any_element(),
+            |_, _| {},
+            window,
+            cx,
+        );
+    });
+    h.on(cx, w, |window, cx| window.click("eq-preset", cx));
+    let bass_pos = h.on(cx, w, |window, _| {
+        window
+            .find_all("choice")
+            .into_iter()
+            .find(|el| el.label() == Some("Bass Boost"))
+            .expect("Bass Boost entry in eq-preset menu inside dialog")
+            .bounds()
+            .center()
+    });
+    h.on(cx, w, |window, cx| click_at(window, bass_pos, cx));
+    assert_eq!(saves(&h), 1, "clicking preset inside dialog should save profile");
+    assert_eq!(h.last_saved()["media_eq"]["enabled"], true, "non-Flat preset auto-enables EQ");
+    assert_eq!(saved_bands(&h), preset_bands(EqPresetId::BassBoost));
+    assert_eq!(h.calls("media_eq.preview").len(), 1, "preset change previews immediately on active stream");
+}
+
+#[gpui_kit::test]
+fn ai_eq_generator_applies_filters_and_enables_eq(cx: &mut TestAppContext) {
+    let _guard = host::mock_lm_studio(
+        None,
+        Some(Box::new(|req| {
+            assert!(req.user.contains("deep warm bass"));
+            Ok(host::LmStudioReply {
+                model: "qwen2.5-7b-instruct".into(),
+                content: "Filter 1: ON LSC Fc 80 Hz Gain +4.0 dB Q 0.71\n\
+                          Filter 2: ON PK Fc 250 Hz Gain -2.5 dB Q 1.2\n\
+                          Filter 3: ON PK Fc 3000 Hz Gain +2.5 dB Q 1.4\n\
+                          Warm deep bass with crisp vocals."
+                    .into(),
+            })
+        })),
+    );
+    let (mut h, w, e) = open(cx, json!({"enabled": false, "bands": []}), true);
+    let prompt_input = cx.read(|cx| e.read(cx).ai_prompt.clone());
+    h.on(cx, w, |window, cx| {
+        prompt_input.update(cx, |s, cx| s.set_value("deep warm bass".to_owned(), window, cx));
+    });
+    h.on(cx, w, |window, cx| window.click("eq-ai-generate", cx));
+    assert_eq!(saves(&h), 1, "AI EQ should persist profile");
+    assert_eq!(h.last_saved()["media_eq"]["enabled"], true, "AI EQ should auto-enable EQ");
+    assert_eq!(h.calls("media_eq.preview").len(), 1, "AI EQ should preview immediately on active stream");
+    let bands = saved_bands(&h);
+    assert_eq!(bands.len(), 3);
+    assert_eq!(bands[0].band_type, EqBandType::LowShelf);
+    assert!((bands[0].frequency - 80.0).abs() < 0.1);
+    assert!((bands[0].gain - 4.0).abs() < 0.1);
+    assert!(cx.read(|cx| e.read(cx).ai_note.as_deref() == Some("Warm deep bass with crisp vocals.")));
 }

@@ -1038,12 +1038,18 @@ int bluecaster_avdtp_state_for_cid(uint16_t avdtp_cid) {
 /* ======================================================================== */
 
 /* Not in BTstack's command table: HCI Set AFH Host Channel Classification
- * (10-byte map as 8 + 1 + 1 bytes) and HCI Read AFH Channel Map */
+ * (10-byte map as 8 + 1 + 1 bytes), HCI Read AFH Channel Map, and
+ * HCI LE Set Host Channel Classification (5-byte map for 37 BLE data channels) */
 static const hci_cmd_t cmd_set_afh_host_channel_classification = {0x0C3F, "D11"};
 static const hci_cmd_t cmd_read_afh_channel_map = {0x1406, "H"};
+static const hci_cmd_t cmd_le_set_host_channel_classification = {0x2014, "11111"};
 
 uint8_t bluecaster_cmd_set_afh_classification(const uint8_t *map) {
     return hci_send_cmd(&cmd_set_afh_host_channel_classification, map, map[8], map[9]);
+}
+
+uint8_t bluecaster_cmd_le_set_host_channel_classification(const uint8_t *map) {
+    return hci_send_cmd(&cmd_le_set_host_channel_classification, map[0], map[1], map[2], map[3], map[4]);
 }
 
 uint8_t bluecaster_cmd_read_afh_channel_map(uint16_t con_handle) {

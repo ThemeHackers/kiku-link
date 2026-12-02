@@ -1665,6 +1665,13 @@ pub struct Settings {
     /// only turn it off; hid.enable turns it on.
     #[serde(default)]
     pub hid_host: bool,
+    /// Local LM Studio OpenAI-compatible server base URL; empty uses
+    /// `http://127.0.0.1:1234`
+    #[serde(default)]
+    pub lm_studio_url: String,
+    /// Preferred LM Studio model id; empty automatically uses the first loaded model
+    #[serde(default)]
+    pub lm_studio_model: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
@@ -2888,6 +2895,15 @@ pub enum Method {
     /// "wifi.location" (Windows' location setting keeps the list), "wifi.off".
     #[serde(rename = "diag.wifi_scan")]
     DiagWifiScan,
+    /// -> WirelessAudit: co-located 2.4 GHz USB receivers, USB 3.0 root hub
+    /// risk, active Windows Bluetooth radios, and connected 2.4 GHz Wi-Fi.
+    #[serde(rename = "diag.wireless_audit")]
+    DiagWirelessAudit,
+    /// -> NearbyBtDevice[]: plain BLE advertising survey (with EMA RSSI,
+    /// TX power, company ID, and appearance) for the proximity radar & heat map.
+    /// Works both while idle and while streaming (short low-duty scan window).
+    #[serde(rename = "diag.bt_survey")]
+    DiagBtSurvey { seconds: u32 },
     /// -> FlowView: the connection flow as the core followed it (every log
     /// line, also while no window was open)
     #[serde(rename = "diag.flow")]
@@ -3149,6 +3165,73 @@ pub struct WifiAccessPoint {
     pub mhz: u32,
     /// dBm
     pub rssi: i32,
+}
+
+/// Kind of co-located 2.4 GHz interference source detected on this PC
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum WirelessReceiverKind {
+    Dongle24ghz,
+    BluetoothRadio,
+    Usb3Interference,
+}
+
+/// Risk level of a detected co-located wireless interference source
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum InterferenceRisk {
+    Low,
+    Medium,
+    High,
+}
+
+/// One detected local 2.4 GHz wireless receiver or interference source
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct WirelessReceiver {
+    pub name: String,
+    pub vendor: String,
+    pub vid: u16,
+    pub pid: u16,
+    pub kind: WirelessReceiverKind,
+    pub same_hub_as_bt: bool,
+    pub on_usb3: bool,
+    pub risk: InterferenceRisk,
+    pub reason: String,
+}
+
+/// Result of `diag.wireless_audit`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct WirelessAudit {
+    pub receivers: Vec<WirelessReceiver>,
+    pub bt_adapter_usb3: bool,
+    pub wifi_connected_24ghz: Vec<u8>,
+    pub other_bt_active: bool,
+}
+
+/// One nearby Bluetooth device returned by `diag.bt_survey` for proximity
+/// radar and heat map visualization
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct NearbyBtDevice {
+    /// "XX:XX:XX:XX:XX:XX"
+    pub address: String,
+    pub name: String,
+    /// EMA-smoothed RSSI (dBm)
+    pub rssi: i32,
+    pub rssi_min: i32,
+    pub rssi_max: i32,
+    pub samples: u32,
+    /// Advertised TX power (dBm, AD type 0x0A), if present
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub tx_power: Option<i32>,
+    /// Bluetooth SIG company identifier (AD type 0xFF), if present
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub company_id: Option<u32>,
+    /// GAP appearance (0: none advertised)
+    pub appearance: u32,
+    pub random: bool,
+    pub connectable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]

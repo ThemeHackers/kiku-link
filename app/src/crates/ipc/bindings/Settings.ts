@@ -185,4 +185,13 @@ auto_codec: boolean,
  * issue #413), in force while developer_mode is on. settings.set can
  * only turn it off; hid.enable turns it on.
  */
-hid_host: boolean, };
+hid_host: boolean, 
+/**
+ * Local LM Studio OpenAI-compatible server base URL; empty uses
+ * `http://127.0.0.1:1234`
+ */
+lm_studio_url: string, 
+/**
+ * Preferred LM Studio model id; empty automatically uses the first loaded model
+ */
+lm_studio_model: string, };

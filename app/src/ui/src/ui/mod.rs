@@ -4,6 +4,7 @@
 //! [`toggle`], [`check`], [`segmented`], [`select`], [`field`], [`section`],
 //! [`banner`], [`nav_row`] and [`help_tip`].
 
+pub mod ai;
 pub mod cable_notes;
 pub mod capture_picker;
 pub mod charts;

@@ -4,10 +4,11 @@
 //! are chosen per profile.)
 
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Window, div,
+    AnyElement, App, AppContext as _, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use ipc::{Method, Msg, Settings as CoreSettings, Snapshot, UpdateState};
 use ui_model::i18n::{LANGUAGES, t, tm};
@@ -16,8 +17,9 @@ use ui_model::t;
 
 use crate::app::{self, NoticeKind};
 use crate::core::Core;
-use crate::host::{self, HostState, UpdatePhase, UpdateUnavailable};
+use crate::host::{self, HostState, LM_STUDIO_DEFAULT_URL, UpdatePhase, UpdateUnavailable};
 use crate::theme;
+use crate::ui::ai;
 use crate::ui::dialog::{self, Question};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
@@ -74,15 +76,71 @@ enum FlyoutFrom {
 pub struct Settings {
     core: Entity<Core>,
     host: Entity<HostState>,
+    lm_url: Entity<InputState>,
+    lm_url_synced: Option<String>,
+    lm_models: Vec<String>,
+    lm_testing: bool,
+    lm_status: Option<Result<usize, String>>,
+    _subs: Vec<Subscription>,
 }
 
 impl Settings {
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Settings {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Settings {
         let core = app::core(cx);
         let host = host::state(cx);
-        cx.observe(&core, |_, _, cx| cx.notify()).detach();
-        cx.observe(&host, |_, _, cx| cx.notify()).detach();
-        Settings { core, host }
+        let mut subs = vec![cx.observe(&core, |_, _, cx| cx.notify()), cx.observe(&host, |_, _, cx| cx.notify())];
+        let lm_url = cx.new(|cx| InputState::new(window, cx).placeholder(LM_STUDIO_DEFAULT_URL));
+        subs.push(cx.subscribe_in(&lm_url, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.save_lm_url(cx);
+            }
+        }));
+        Settings {
+            core,
+            host,
+            lm_url,
+            lm_url_synced: None,
+            lm_models: Vec::new(),
+            lm_testing: false,
+            lm_status: None,
+            _subs: subs,
+        }
+    }
+
+    fn save_lm_url(&mut self, cx: &mut Context<Self>) {
+        let trimmed = self.lm_url.read(cx).value().trim().to_owned();
+        let saved = self.core.read(cx).snap().map(|s| s.settings.lm_studio_url.clone()).unwrap_or_default();
+        self.lm_url_synced = Some(trimmed.clone());
+        if trimmed != saved {
+            app::save_settings(move |s| s.lm_studio_url = trimmed, cx);
+        }
+    }
+
+    fn test_lm_studio(&mut self, cx: &mut Context<Self>) {
+        self.save_lm_url(cx);
+        let url = self.lm_url.read(cx).value().trim().to_owned();
+        self.lm_testing = true;
+        self.lm_status = None;
+        cx.notify();
+        let task = host::lm_studio_models(url, cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let outcome = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.lm_testing = false;
+                match outcome {
+                    Ok(models) => {
+                        let count = models.len();
+                        this.lm_models = models;
+                        this.lm_status = Some(Ok(count));
+                    }
+                    Err(e) => {
+                        this.lm_status = Some(Err(ai::error_text(&e)));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn check_now(&mut self, cx: &mut Context<Self>) {
@@ -340,6 +398,98 @@ impl Settings {
             ))
     }
 
+    fn ai_assistant(
+        &mut self,
+        s: &CoreSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        if self.lm_url_synced.as_deref() != Some(s.lm_studio_url.as_str()) {
+            let val = s.lm_studio_url.clone();
+            self.lm_url.update(cx, |state, cx| state.set_value(val.clone(), window, cx));
+            self.lm_url_synced = Some(val);
+        }
+        let test = ui::button("lm-studio-test", t("ui.settings.ai_test"), ButtonKind::Default)
+            .icon(icon(IconName::ArrowSync))
+            .loading(self.lm_testing)
+            .disabled(self.lm_testing)
+            .on_click(cx.listener(|this, _, _, cx| this.test_lm_studio(cx)));
+
+        let mut model_choices = vec![Choice::new(String::new(), t("ai.model_auto"))];
+        if !s.lm_studio_model.is_empty() && !self.lm_models.iter().any(|m| m == &s.lm_studio_model) {
+            model_choices.push(Choice::new(s.lm_studio_model.clone(), s.lm_studio_model.clone()));
+        }
+        for m in &self.lm_models {
+            model_choices.push(Choice::new(m.clone(), m.clone()));
+        }
+        let model_control = div()
+            .flex()
+            .items_center()
+            .gap(theme::S2)
+            .child(div().min_w(px(220.)).child(ui::select_labelled(
+                "lm-studio-model",
+                t("ui.settings.ai_model"),
+                &s.lm_studio_model,
+                model_choices,
+                false,
+                |v: &String, _, cx| {
+                    let v = v.clone();
+                    app::save_settings(move |s| s.lm_studio_model = v, cx);
+                },
+            )))
+            .child(
+                ui::icon_button("lm-studio-refresh", IconName::ArrowSync, t("ui.settings.ai_refresh"))
+                    .disabled(self.lm_testing)
+                    .on_click(cx.listener(|this, _, _, cx| this.test_lm_studio(cx))),
+            );
+
+        let status_banner = self.lm_status.as_ref().map(|res| match res {
+            Ok(0) => ui::banner(
+                BannerKind::Warn,
+                Some(t("ai.connected_no_model").into()),
+                Some(div().child(ui::hint(t("ai.connect_hint"), cx)).into_any_element()),
+                None,
+                None,
+                cx,
+            ),
+            Ok(n) => ui::banner(BannerKind::Good, Some(t!("ai.connected_models", *n).into()), None, None, None, cx),
+            Err(msg) => ui::banner(
+                BannerKind::Error,
+                Some(t("ai.failed_title").into()),
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S1)
+                        .child(ui::text(msg.clone()))
+                        .child(ui::hint(t("ai.connect_hint"), cx))
+                        .into_any_element(),
+                ),
+                None,
+                None,
+                cx,
+            ),
+        });
+
+        ui::section(t("ui.settings.ai"), Some(test.into_any_element()), cx)
+            .child(ui::hint(t("ui.settings.ai_hint"), cx))
+            .child(ui::field(
+                t("ui.settings.ai_url"),
+                Some(t("ui.settings.ai_url_hint").into()),
+                None,
+                Input::new(&self.lm_url).aria_label(t("ui.settings.ai_url")).w(px(280.)),
+                cx,
+            ))
+            .child(ui::field(
+                t("ui.settings.ai_model"),
+                Some(t("ui.settings.ai_model_hint").into()),
+                None,
+                model_control,
+                cx,
+            ))
+            .children(status_banner)
+    }
+
     fn advanced(&self, snap: &Snapshot, cx: &App) -> impl IntoElement + use<> {
         let config_dir = snap.config_dir.clone();
         ui::section(t("ui.settings.advanced"), None, cx)
@@ -386,13 +536,14 @@ impl Settings {
 }
 
 impl Render for Settings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
         ui::page("settings", t("settings.header"))
             .child(self.appearance(&snap.settings, cx))
             .child(self.startup(&snap, cx))
             .child(self.notifications(&snap.settings, cx))
             .child(self.updates(&snap, cx))
+            .child(self.ai_assistant(&snap.settings, window, cx))
             .child(self.advanced(&snap, cx))
             .child(
                 div().flex().child(
@@ -414,4 +565,30 @@ pub fn update_check_failed(message: &Msg, cx: &App) -> impl IntoElement + use<> 
         .icon(icon(IconName::Open))
         .on_click(|_, _, cx| host::open_url(LINKS.releases, cx));
     ui::banner(BannerKind::Error, Some(t("update.check").into()), Some(body), Some(open.into_any_element()), None, cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+
+    use super::*;
+    use crate::testing::{Harness, snapshot};
+
+    #[gpui_kit::test]
+    fn lm_studio_settings_tests_connection_and_populates_models(cx: &mut TestAppContext) {
+        let _guard = host::mock_lm_studio(
+            Some(Box::new(|_| Ok(vec!["qwen2.5-7b-instruct".into(), "gemma-3-12b-it".into()]))),
+            None,
+        );
+        let mut h = Harness::start(cx, snapshot());
+        let (w, view) = h.open_sized(cx, (900., 1200.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+        h.on(cx, w, |window, cx| window.click("lm-studio-test", cx));
+        cx.read(|cx| {
+            let s = view.read(cx);
+            assert!(!s.lm_testing);
+            assert_eq!(s.lm_status, Some(Ok(2)));
+            assert_eq!(s.lm_models, vec!["qwen2.5-7b-instruct", "gemma-3-12b-it"]);
+        });
+    }
 }

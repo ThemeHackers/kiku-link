@@ -747,6 +747,13 @@ impl Stack {
         status
     }
 
+    pub fn cmd_le_set_host_channel_classification(&self, map: &[u8; 5]) -> u8 {
+        // SAFETY: on the BTstack thread; map has the 5 bytes the shim reads.
+        let status = unsafe { ffi::bluecaster_cmd_le_set_host_channel_classification(map.as_ptr()) };
+        tracing::debug!(target: "btstack", "LE set host channel classification {map:02X?}: 0x{status:02X}");
+        status
+    }
+
     pub fn cmd_read_afh_channel_map(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread.
         let status = unsafe { ffi::bluecaster_cmd_read_afh_channel_map(con_handle) };

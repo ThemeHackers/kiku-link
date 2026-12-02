@@ -114,10 +114,18 @@ pub fn save_entry(entry: &AudioEntry, edit: impl FnOnce(&mut Profile), cx: &App)
     let mut next = cur.clone().unwrap_or_else(|| ui_model::profile::device_base(&entry.device, &snap.profiles));
     edit(&mut next);
     let cur_name = cur.as_ref().map(|c| c.name.clone());
-    let taken: Vec<&str> =
-        snap.profiles.iter().map(|p| p.name.as_str()).filter(|n| Some(*n) != cur_name.as_deref()).collect();
-    let codec = if entry.le_audio { String::new() } else { t(codec_spec(card_of(&next.codec, &next.quality)).label) };
-    next.name = followed_name(&next, &codec, &taken);
+    // Only refresh the "<device> | <codec>" name when creating a profile or
+    // switching its codec card; editing EQ/mic/source in another UI language
+    // must not rename an active profile and force a reconnect.
+    let codec_changed =
+        cur.as_ref().is_none_or(|c| card_of(&c.codec, &c.quality) != card_of(&next.codec, &next.quality));
+    if codec_changed {
+        let taken: Vec<&str> =
+            snap.profiles.iter().map(|p| p.name.as_str()).filter(|n| Some(*n) != cur_name.as_deref()).collect();
+        let codec =
+            if entry.le_audio { String::new() } else { t(codec_spec(card_of(&next.codec, &next.quality)).label) };
+        next.name = followed_name(&next, &codec, &taken);
+    }
     if cur.as_ref() == Some(&next) {
         return Task::ready(Some(next.name));
     }

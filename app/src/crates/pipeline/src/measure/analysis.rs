@@ -433,7 +433,7 @@ fn refine_delay_gcc_phat(input: &Side, output: &Side, end_us: u64, high_hz: f64,
     let d = a - 2.0 * b + c;
     let shift = if d.abs() > 1e-12 { (0.5 * (a - c) / d).clamp(-0.5, 0.5) } else { 0.0 };
     let refined = coarse_ms + (best as f64 + shift) * 1_000.0 / common_rate;
-    (refined >= 0.0 && refined <= MAX_DELAY_MS).then_some(refined)
+    (0.0..=MAX_DELAY_MS).contains(&refined).then_some(refined)
 }
 
 /// A side's short-time spectra, newest row first: row `j` is the sound

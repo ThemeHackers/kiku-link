@@ -4,12 +4,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ai;
 pub mod chips;
 pub mod codecdetails;
 pub mod codecs;
 pub mod eq;
 pub mod flow;
 pub mod format;
+pub mod heatmap;
 pub mod i18n;
 pub mod links;
 pub mod linkstats;

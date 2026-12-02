@@ -132,6 +132,8 @@ pub fn access(m: &Method) -> Access {
         // Unmasked: addresses, names, the user name, serial numbers
         Method::DiagInfo(_) => Depends,
         Method::DiagWifiScan
+        | Method::DiagWirelessAudit
+        | Method::DiagBtSurvey { .. }
         | Method::DiagFlow
         | Method::DiagRecentLogs { .. }
         | Method::DiagSetVerbose { .. }

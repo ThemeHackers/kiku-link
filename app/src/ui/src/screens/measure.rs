@@ -29,6 +29,7 @@ use ipc::{
     StreamState,
 };
 use test_signal::{Channels, Signal};
+use ui_model::ai::build_measure_prompt;
 use ui_model::i18n::t;
 use ui_model::t;
 use ui_model::view::measure::{
@@ -43,8 +44,9 @@ use ui_model::view::measure_summary::{
 };
 
 use crate::app;
-use crate::host;
+use crate::host::{self, LmStudioRequest};
 use crate::theme::{self, ActivePalette as _};
+use crate::ui::ai;
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
@@ -445,6 +447,28 @@ impl Measure {
         self.recorder_ms.read(cx).value().trim().replace(',', ".").parse::<f64>().unwrap_or(0.0)
     }
 
+    fn analyze_with_ai(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.summary.takes == 0 {
+            return;
+        }
+        let st = app::core(cx).read(cx).snap().map(|s| s.stream.clone()).unwrap_or_default();
+        let settings = self.settings_lines(cx);
+        let summary_line =
+            summary_log_line(&self.summary, codec_band(&st).as_ref(), self.recorder_delay(cx), analysis().edge_db);
+        let (base_url, model, lang) = ai::settings_config(cx);
+        let mask = crate::screens::diagnostics::shared::mask(cx);
+        let prompt = build_measure_prompt(&settings, &summary_line, &lang, mask);
+        let req = LmStudioRequest {
+            base_url,
+            model,
+            system: prompt.system,
+            user: prompt.user,
+            temperature: 0.3,
+            max_tokens: 1024,
+        };
+        ai::open_analysis_dialog(t("ai.measure_title"), None, req, window, cx);
+    }
+
     /// The summary: the averages since the settings last changed, as
     /// rows of a label and its value (one line each)
     fn summary_view(&mut self, cx: &mut Context<Self>) -> gpui_kit::Div {
@@ -539,6 +563,10 @@ impl Measure {
                 host::open_folder(&dir.display().to_string(), cx);
             },
         );
+        let ai_btn = ui::button("measure-ai-analyze", t("ai.analyze_button"), ButtonKind::Default)
+            .icon(icon(IconName::Beaker))
+            .disabled(acc.takes == 0)
+            .on_click(cx.listener(|this, _, window, cx| this.analyze_with_ai(window, cx)));
         let delay_input = Input::new(&self.recorder_ms).aria_label(t("ui.dev.measure_recorder_delay")).w(px(64.));
         let labelled = |label: String, control: AnyElement| {
             div()
@@ -555,7 +583,7 @@ impl Measure {
             .gap(theme::S2)
             .child(labelled(t("ui.dev.measure_recorder_delay"), delay_input.into_any_element()))
             .child(labelled(t("ui.dev.measure_sum_edge"), edge.into_any_element()))
-            .child(div().flex().gap(theme::S2).child(restart).child(log));
+            .child(div().flex().flex_wrap().gap(theme::S2).child(restart).child(log).child(ai_btn));
         titled(t("ui.dev.measure_summary"), p).child(table).child(controls)
     }
 

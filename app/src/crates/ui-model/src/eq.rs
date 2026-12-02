@@ -294,6 +294,21 @@ const fn flat_peak(frequency: f32) -> EqPoint {
     EqPoint { frequency, gain: 0.0, q: 1.41, band_type: EqBandType::Peaking }
 }
 
+const fn ten_band(gains: [f32; 10]) -> [EqPoint; 10] {
+    [
+        EqPoint { frequency: 31.0, gain: gains[0], q: 1.41, band_type: EqBandType::Peaking },
+        EqPoint { frequency: 62.0, gain: gains[1], q: 1.41, band_type: EqBandType::Peaking },
+        EqPoint { frequency: 125.0, gain: gains[2], q: 1.41, band_type: EqBandType::Peaking },
+        EqPoint { frequency: 250.0, gain: gains[3], q: 1.41, band_type: EqBandType::Peaking },
+        EqPoint { frequency: 500.0, gain: gains[4], q: 1.41, band_type: EqBandType::Peaking },
+        EqPoint { frequency: 1000.0, gain: gains[5], q: 1.41, band_type: EqBandType::Peaking },
+        EqPoint { frequency: 2000.0, gain: gains[6], q: 1.41, band_type: EqBandType::Peaking },
+        EqPoint { frequency: 4000.0, gain: gains[7], q: 1.41, band_type: EqBandType::Peaking },
+        EqPoint { frequency: 8000.0, gain: gains[8], q: 1.41, band_type: EqBandType::Peaking },
+        EqPoint { frequency: 16000.0, gain: gains[9], q: 1.41, band_type: EqBandType::Peaking },
+    ]
+}
+
 /// The points a new EQ starts with, and Reset puts back: the classic ten
 /// bands an octave apart, flat (the core skips a 0 dB peak, so they change
 /// nothing and cost nothing until one is moved)
@@ -313,6 +328,232 @@ pub const DEFAULT_POINTS: [EqPoint; 10] = [
 /// Whether `bands` are the default points as they come
 pub fn is_default_points(bands: &[EqPoint]) -> bool {
     bands == DEFAULT_POINTS
+}
+
+/// Built-in standard EQ presets covering major music genres and listening targets
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EqPresetId {
+    Flat,
+    BassBoost,
+    DeepBass,
+    BassReducer,
+    TrebleBoost,
+    RnB,
+    KPop,
+    Pop,
+    Jazz,
+    Rock,
+    HipHop,
+    Edm,
+    Classical,
+    Acoustic,
+    Vocal,
+    Loudness,
+    Gaming,
+    LoFi,
+}
+
+/// Definition of one built-in 10-band ISO octave EQ preset
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EqPreset {
+    pub id: EqPresetId,
+    /// Translation key in `app/lang/*.json`
+    pub label_key: &'static str,
+    pub bands: [EqPoint; 10],
+}
+
+/// Standard 10-band ISO octave presets (31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz).
+/// Voiced with balanced boosts and complementary cuts so each genre has a clear,
+/// unmistakable tonal signature even after BlueCaster's automatic headroom preamp.
+pub const EQ_PRESETS: [EqPreset; 18] = [
+    EqPreset { id: EqPresetId::Flat, label_key: "eq.preset.flat", bands: DEFAULT_POINTS },
+    EqPreset {
+        id: EqPresetId::BassBoost,
+        label_key: "eq.preset.bass_boost",
+        bands: ten_band([4.5, 4.0, 2.0, -1.0, -2.5, -2.5, -2.0, -1.5, -1.5, -1.5]),
+    },
+    EqPreset {
+        id: EqPresetId::DeepBass,
+        label_key: "eq.preset.deep_bass",
+        bands: ten_band([6.0, 5.0, 1.5, -2.5, -3.5, -3.0, -2.0, -1.0, 0.0, 0.0]),
+    },
+    EqPreset {
+        id: EqPresetId::BassReducer,
+        label_key: "eq.preset.bass_reducer",
+        bands: ten_band([-8.0, -6.5, -4.5, -2.0, 0.0, 0.5, 0.5, 0.5, 0.5, 0.0]),
+    },
+    EqPreset {
+        id: EqPresetId::TrebleBoost,
+        label_key: "eq.preset.treble_boost",
+        bands: ten_band([-2.0, -2.0, -1.5, -1.0, -0.5, 0.5, 2.0, 3.5, 4.5, 5.0]),
+    },
+    EqPreset {
+        id: EqPresetId::RnB,
+        label_key: "eq.preset.rnb",
+        bands: ten_band([4.0, 4.5, 1.5, -3.0, -3.0, -0.5, 1.5, 2.5, 3.0, 3.5]),
+    },
+    EqPreset {
+        id: EqPresetId::KPop,
+        label_key: "eq.preset.kpop",
+        bands: ten_band([2.5, 3.5, 1.0, -2.5, -2.0, 0.5, 3.0, 4.0, 3.5, 2.5]),
+    },
+    EqPreset {
+        id: EqPresetId::Pop,
+        label_key: "eq.preset.pop",
+        bands: ten_band([1.5, 2.5, 0.5, -2.0, -2.5, 0.5, 2.5, 3.0, 2.0, 1.0]),
+    },
+    EqPreset {
+        id: EqPresetId::Jazz,
+        label_key: "eq.preset.jazz",
+        bands: ten_band([2.0, 3.0, 2.0, 0.5, -2.5, -2.0, 1.0, 2.5, 3.0, 2.0]),
+    },
+    EqPreset {
+        id: EqPresetId::Rock,
+        label_key: "eq.preset.rock",
+        bands: ten_band([3.5, 3.0, 0.5, -2.5, -4.0, -1.0, 2.0, 3.5, 4.0, 3.0]),
+    },
+    EqPreset {
+        id: EqPresetId::HipHop,
+        label_key: "eq.preset.hiphop",
+        bands: ten_band([5.0, 4.5, 1.5, -2.0, -3.5, -1.5, 1.0, 1.5, 2.5, 3.0]),
+    },
+    EqPreset {
+        id: EqPresetId::Edm,
+        label_key: "eq.preset.edm",
+        bands: ten_band([5.0, 4.5, 1.0, -3.0, -4.0, -1.5, 1.5, 3.5, 4.5, 4.0]),
+    },
+    EqPreset {
+        id: EqPresetId::Classical,
+        label_key: "eq.preset.classical",
+        bands: ten_band([2.5, 2.0, 0.0, -1.5, -2.0, -1.5, 0.0, 2.0, 3.5, 4.0]),
+    },
+    EqPreset {
+        id: EqPresetId::Acoustic,
+        label_key: "eq.preset.acoustic",
+        bands: ten_band([1.5, 2.5, 1.5, -1.0, -2.0, 0.5, 2.5, 3.5, 3.0, 1.5]),
+    },
+    EqPreset {
+        id: EqPresetId::Vocal,
+        label_key: "eq.preset.vocal",
+        bands: ten_band([-6.0, -5.0, -3.0, 0.0, 2.0, 3.5, 4.0, 2.5, -0.5, -3.0]),
+    },
+    EqPreset {
+        id: EqPresetId::Loudness,
+        label_key: "eq.preset.loudness",
+        bands: ten_band([4.5, 3.5, 0.5, -2.0, -3.5, -3.5, -1.5, 1.5, 3.5, 4.5]),
+    },
+    EqPreset {
+        id: EqPresetId::Gaming,
+        label_key: "eq.preset.gaming",
+        bands: ten_band([-5.5, -4.0, -2.5, -1.0, 0.0, 1.0, 3.5, 4.5, 3.5, 1.0]),
+    },
+    EqPreset {
+        id: EqPresetId::LoFi,
+        label_key: "eq.preset.lofi",
+        bands: ten_band([2.0, 3.5, 2.5, 1.0, 0.0, -1.0, -3.0, -5.0, -7.0, -8.5]),
+    },
+];
+
+/// Look up a preset definition by id
+pub fn preset_info(id: EqPresetId) -> &'static EqPreset {
+    EQ_PRESETS.iter().find(|p| p.id == id).unwrap_or(&EQ_PRESETS[0])
+}
+
+/// The points for a built-in preset
+pub fn preset_bands(id: EqPresetId) -> Vec<EqPoint> {
+    preset_info(id).bands.to_vec()
+}
+
+fn points_match(a: &EqPoint, b: &EqPoint) -> bool {
+    a.band_type == b.band_type
+        && (a.frequency - b.frequency).abs() < 0.05
+        && (a.gain - b.gain).abs() < 0.05
+        && (a.q - b.q).abs() < 0.02
+}
+
+/// Which built-in preset `bands` match, if any (None = Custom)
+pub fn matching_preset(bands: &[EqPoint]) -> Option<EqPresetId> {
+    EQ_PRESETS
+        .iter()
+        .find(|p| bands.len() == p.bands.len() && bands.iter().zip(&p.bands).all(|(a, b)| points_match(a, b)))
+        .map(|p| p.id)
+}
+
+/// Why an Equalizer APO / AutoEq file could not be imported
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqImportError {
+    /// No active `Filter ...: ON ...` lines were found
+    NoFilters,
+}
+
+/// Parses an Equalizer APO / AutoEq parametric EQ text file (`Filter N: ON PK Fc ... Hz Gain ... dB Q ...`).
+/// Skips `Preamp:` lines (BlueCaster applies optimal preamp automatically), comments (`#`), and `OFF` filters.
+/// Clamps values to BlueCaster's ranges and keeps up to [`MAX_POINTS`] bands.
+pub fn parse_eq_apo_text(text: &str) -> Result<Vec<EqPoint>, EqImportError> {
+    let mut bands = Vec::new();
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((head, rest)) = line.split_once(':') else { continue };
+        if !head.trim_start().to_ascii_lowercase().starts_with("filter") {
+            continue;
+        }
+        let tokens: Vec<&str> = rest.split_whitespace().collect();
+        if tokens.len() < 4 || !tokens[0].eq_ignore_ascii_case("on") {
+            continue;
+        }
+        let (band_type, default_q) = match tokens[1].to_ascii_uppercase().as_str() {
+            "PK" | "PEQ" => (EqBandType::Peaking, 1.41f64),
+            "LSC" | "LS" => (EqBandType::LowShelf, 0.71f64),
+            "HSC" | "HS" => (EqBandType::HighShelf, 0.71f64),
+            "HPQ" | "HP" => (EqBandType::HighPass, 0.71f64),
+            "LPQ" | "LP" => (EqBandType::LowPass, 0.71f64),
+            _ => continue,
+        };
+        let mut freq: Option<f64> = None;
+        let mut gain: f64 = 0.0;
+        let mut q: f64 = default_q;
+        let mut i = 2;
+        while i + 1 < tokens.len() {
+            let key = tokens[i].to_ascii_uppercase();
+            if let Ok(val) = tokens[i + 1].replace(',', ".").parse::<f64>()
+                && val.is_finite()
+            {
+                match key.as_str() {
+                    "FC" => {
+                        freq = Some(val);
+                        i += 2;
+                        continue;
+                    }
+                    "GAIN" => {
+                        gain = val;
+                        i += 2;
+                        continue;
+                    }
+                    "Q" => {
+                        q = val;
+                        i += 2;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            i += 1;
+        }
+        let Some(frequency) = freq else { continue };
+        bands.push(held_point(&EqPoint {
+            frequency: frequency as f32,
+            gain: if has_gain(band_type) { gain as f32 } else { 0.0 },
+            q: q as f32,
+            band_type,
+        }));
+        if bands.len() >= MAX_POINTS {
+            break;
+        }
+    }
+    if bands.is_empty() { Err(EqImportError::NoFilters) } else { Ok(bands) }
 }
 
 #[cfg(test)]
@@ -448,5 +689,54 @@ mod tests {
         assert!(is_default_points(&DEFAULT_POINTS));
         assert!(!is_default_points(&DEFAULT_POINTS[1..]));
         assert_eq!(eq_response_db(&DEFAULT_POINTS, 1000.0, GRAPH_RATE), 0.0);
+    }
+
+    #[test]
+    fn presets_match_and_stay_within_limits() {
+        assert_eq!(matching_preset(&DEFAULT_POINTS), Some(EqPresetId::Flat));
+        for preset in EQ_PRESETS {
+            assert_eq!(preset.bands.len(), 10);
+            for b in preset.bands {
+                assert!((FREQ_MIN..=FREQ_MAX).contains(&f64::from(b.frequency)));
+                assert!((-GAIN_LIMIT..=GAIN_LIMIT).contains(&f64::from(b.gain)));
+                assert!((Q_MIN..=Q_MAX).contains(&f64::from(b.q)));
+            }
+            assert_eq!(matching_preset(&preset_bands(preset.id)), Some(preset.id));
+            if preset.id != EqPresetId::Flat {
+                let curve = response_curve(&preset.bands, 128, GRAPH_RATE);
+                let lo = curve.iter().map(|c| c.db).fold(f64::INFINITY, f64::min);
+                let hi = curve.iter().map(|c| c.db).fold(f64::NEG_INFINITY, f64::max);
+                assert!(hi - lo >= 6.0, "preset {:?} tonal span {:.2} dB is too subtle", preset.id, hi - lo);
+            }
+        }
+        // Modifying one band turns a preset into Custom (None)
+        let mut custom = preset_bands(EqPresetId::KPop);
+        custom[0].gain += 1.0;
+        assert_eq!(matching_preset(&custom), None);
+    }
+
+    #[test]
+    fn parses_equalizer_apo_and_autoeq_files() {
+        let sample = "\
+            # AutoEq Sony WH-1000XM4\n\
+            Preamp: -6.2 dB\n\
+            Filter 1: ON LSC Fc 105 Hz Gain 4.5 dB Q 0.71\n\
+            Filter 2: ON PK Fc 250 Hz Gain -3.0 dB Q 1.40\n\
+            Filter 3: OFF PK Fc 500 Hz Gain 9.0 dB Q 1.00\n\
+            Filter 4: ON HSC Fc 9000 Hz Gain -5.0 dB Q 1.00\n\
+            Filter 5: ON HPQ Fc 30 Hz Q 0.71\n\
+            Filter 6: ON LP Fc 18000 Hz\n";
+        let parsed = parse_eq_apo_text(sample).unwrap();
+        assert_eq!(parsed.len(), 5);
+        assert_eq!(parsed[0], p(105.0, 4.5, 0.71, EqBandType::LowShelf));
+        assert_eq!(parsed[1], p(250.0, -3.0, 1.4, EqBandType::Peaking));
+        assert_eq!(parsed[2], p(9000.0, -5.0, 1.0, EqBandType::HighShelf));
+        assert_eq!(parsed[3], p(30.0, 0.0, 0.71, EqBandType::HighPass));
+        assert_eq!(parsed[4], p(18000.0, 0.0, 0.71, EqBandType::LowPass));
+        // Round-trips with eq_apo_text
+        let exported = eq_apo_text(&preset_bands(EqPresetId::RnB));
+        assert_eq!(parse_eq_apo_text(&exported).unwrap(), preset_bands(EqPresetId::RnB));
+        // Rejects empty or comment-only files
+        assert_eq!(parse_eq_apo_text("Preamp: -2.0 dB\n# nothing\n"), Err(EqImportError::NoFilters));
     }
 }

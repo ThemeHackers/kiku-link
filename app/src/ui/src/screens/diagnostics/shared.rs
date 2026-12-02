@@ -14,7 +14,9 @@ use gpui_kit::{
 };
 use ipc::{
     CaptureState, DiagBundle, LeStreamInfo, LinkSample, SharedRadioStatus, StreamState, StreamStatus, WifiAccessPoint,
+    WirelessAudit,
 };
+use ui_model::heatmap::{RadarTracker, RoomHeatMap};
 use ui_model::i18n::t;
 use ui_model::linkstats::{LinkBaseline, LossStats, loss_stats, take_baseline};
 use ui_model::logview::{core_time_of_day, next_epoch, time_of_day};
@@ -56,6 +58,16 @@ pub struct DiagShared {
     pub scan_error: Option<String>,
     /// The table's band: 2.4 GHz first, the only one Bluetooth shares
     pub band_filter: BandFilter,
+    /// Local 2.4 GHz wireless receiver & hub interference audit
+    pub wireless_audit: Option<WirelessAudit>,
+    pub audit_error: Option<String>,
+    // The Heat Map tab's
+    /// Smoothed Bluetooth proximity radar tracker
+    pub radar: RadarTracker,
+    pub radar_error: Option<String>,
+    pub radar_duration: u32,
+    /// Walk-test room signal coverage heat map
+    pub room_map: RoomHeatMap,
     // The Sharing tab's
     /// The shared radio's last two minutes of reports
     pub sharing: SharingHistory,
@@ -74,6 +86,12 @@ impl Default for DiagShared {
             scan: None,
             scan_error: None,
             band_filter: BandFilter::default(),
+            wireless_audit: None,
+            audit_error: None,
+            radar: RadarTracker::default(),
+            radar_error: None,
+            radar_duration: 5,
+            room_map: RoomHeatMap::default(),
             sharing: SharingHistory::default(),
         }
     }
