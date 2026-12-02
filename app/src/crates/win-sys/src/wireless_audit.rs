@@ -208,7 +208,11 @@ pub fn classify_usb_24ghz_receiver(dev: &UsbDevice) -> Option<(&'static str, &'s
     if dev.looks_like_bluetooth() {
         return None;
     }
-    classify_vid_pid_name(dev.vid, dev.pid, dev.display_name(), &dev.manufacturer)
+    let combined_name = match dev.bus_reported_name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(bus) if !bus.eq_ignore_ascii_case(dev.name.trim()) => format!("{bus} {}", dev.name),
+        _ => dev.display_name().to_owned(),
+    };
+    classify_vid_pid_name(dev.vid, dev.pid, &combined_name, &dev.manufacturer)
 }
 
 /// Pure classifier over `(vid, pid, display_name, manufacturer)` -> `(vendor, reason)`.
@@ -219,8 +223,15 @@ pub fn classify_vid_pid_name(
     manufacturer: &str,
 ) -> Option<(&'static str, &'static str)> {
     let lower = format!("{} {}", name.to_ascii_lowercase(), manufacturer.to_ascii_lowercase());
-    // Never misclassify Bluetooth adapters as 2.4 GHz proprietary dongles
-    if lower.contains("bluetooth") {
+    // Never misclassify Bluetooth adapters or Wi-Fi network adapters as 2.4 GHz peripheral dongles
+    if lower.contains("bluetooth")
+        || lower.contains("802.11")
+        || lower.contains("wi-fi")
+        || lower.contains("wifi")
+        || lower.contains("wlan")
+        || lower.contains("ethernet")
+        || lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "nic")
+    {
         return None;
     }
 
@@ -236,6 +247,14 @@ pub fn classify_vid_pid_name(
         // Microsoft Xbox Wireless Adapter & 2.4 GHz Transceivers
         (0x045E, 0x02E6 | 0x02FE | 0x02F9) => return Some(("Microsoft", "xbox_wireless")),
         (0x045E, 0x0745 | 0x07A5 | 0x07B2 | 0x0800) => return Some(("Microsoft", "ms_24ghz_transceiver")),
+        // Yichip / Royuan 2.4 GHz wireless mouse & keyboard dongles (e.g. M08, Attack Shark, Ajazz, Aula)
+        (0x3151, 0x3020) => return Some(("Yichip / 2.4 GHz", "yichip_24ghz")),
+        // Compx / Areson 2.4 GHz wireless mouse & keyboard receivers
+        (0x25A7, 0xFA23 | 0xFA61 | 0xFA67 | 0xFA70) => return Some(("Compx / 2.4 GHz", "compx_24ghz")),
+        // Telink / Maxxter 2.4 GHz wireless receivers
+        (0x248A, 0x8367 | 0x8514 | 0xFA02) => return Some(("Telink / 2.4 GHz", "telink_24ghz")),
+        // Nordic Semiconductor 2.4 GHz wireless receivers
+        (0x1915, 0x1025 | 0x521F) => return Some(("Nordic / 2.4 GHz", "nordic_24ghz")),
         _ => {}
     }
 
@@ -244,10 +263,18 @@ pub fn classify_vid_pid_name(
         || lower.contains("2.4 ghz")
         || lower.contains("2.4ghz")
         || lower.contains("wireless receiver")
+        || lower.contains("usb receiver")
         || lower.contains("nano receiver")
         || lower.contains("rf receiver")
+        || lower.contains("rf dongle")
         || lower.contains("wireless dongle")
         || lower.contains("wireless transceiver")
+        || lower.contains("wireless device")
+        || lower.contains("wireless mouse")
+        || lower.contains("wireless keyboard")
+        || lower.contains("wireless gaming")
+        || lower.contains("wireless gamepad")
+        || lower.contains("wireless controller")
         || lower.contains("unifying")
         || lower.contains("lightspeed")
         || lower.contains("hyperspeed")
@@ -269,7 +296,10 @@ pub fn classify_vid_pid_name(
         0x045E => "Microsoft",
         0x0461 | 0x17EF => "Lenovo",
         0x413C => "Dell",
-        0x25A7 | 0x248A => "2.4 GHz HID",
+        0x3151 => "Yichip / 2.4 GHz",
+        0x25A7 | 0x3554 => "Compx / 2.4 GHz",
+        0x248A => "Telink / 2.4 GHz",
+        0x1915 => "Nordic / 2.4 GHz",
         _ => "2.4 GHz Wireless",
     };
     Some((vendor, "dongle_24ghz"))
@@ -298,6 +328,14 @@ mod tests {
             Some(("Microsoft", "xbox_wireless"))
         );
         assert_eq!(
+            classify_vid_pid_name(0x3151, 0x3020, "Wireless Device", "(Standard USB Host Controller)"),
+            Some(("Yichip / 2.4 GHz", "yichip_24ghz"))
+        );
+        assert_eq!(
+            classify_vid_pid_name(0x1234, 0x5678, "Wireless Device", ""),
+            Some(("2.4 GHz Wireless", "dongle_24ghz"))
+        );
+        assert_eq!(
             classify_vid_pid_name(0x1532, 0x00AA, "Razer HyperSpeed Wireless Dongle", "Razer"),
             Some(("Razer", "dongle_24ghz"))
         );
@@ -305,8 +343,19 @@ mod tests {
             classify_vid_pid_name(0x1234, 0x5678, "Generic 2.4G Wireless Receiver", ""),
             Some(("2.4 GHz Wireless", "dongle_24ghz"))
         );
-        // Wired mouse and Bluetooth adapters must not trigger
+        // Wired peripherals, Wi-Fi NICs, and Bluetooth adapters must not trigger
         assert_eq!(classify_vid_pid_name(0x046D, 0xC077, "USB Optical Mouse", "Logitech"), None);
+        assert_eq!(classify_vid_pid_name(0x275D, 0x0BA6, "USB OPTICAL MOUSE", "(Standard system devices)"), None);
+        assert_eq!(classify_vid_pid_name(0x1A2C, 0x4224, "USB Keyboard", "(Standard USB Host Controller)"), None);
+        assert_eq!(
+            classify_vid_pid_name(
+                0x2357,
+                0x0111,
+                "802.11n NIC TP-Link Wireless USB Adapter",
+                "Realtek Semiconductor Corp."
+            ),
+            None
+        );
         assert_eq!(classify_vid_pid_name(0x0BDA, 0x8771, "Realtek Bluetooth 5.3 Adapter", "Realtek"), None);
     }
 }
