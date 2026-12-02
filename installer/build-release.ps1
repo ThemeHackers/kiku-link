@@ -51,7 +51,7 @@ param(
     # Release notes for latest.json (shown nowhere yet; kept for the record)
     [string]$NotesFile,
     # GitHub repository (owner/name) recorded in licenses/README.txt and latest.json
-    [string]$Repo = 'SeiyaFunaokaJP/BlueCaster'
+    [string]$Repo = 'ThemeHackers/BlueCaster'
 )
 
 $ErrorActionPreference = 'Stop'

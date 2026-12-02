@@ -135,7 +135,7 @@
 #define AppIdentifier "io.github.seiyafunaokajp.bluecaster"
 ; AppId without its braces (BlueCaster 3.0.0 and later; 2.0.x's is OldV2Guid)
 #define AppGuid "C7A109ED-F618-4214-8186-E4472C3BDD10"
-#define RepoUrl "https://github.com/SeiyaFunaokaJP/BlueCaster"
+#define RepoUrl "https://github.com/ThemeHackers/BlueCaster"
 
 [Setup]
 ; Never change AppId: it ties updates and the uninstaller to earlier installs.
@@ -147,11 +147,11 @@ AppId={{{#AppGuid}}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-AppPublisher=Seiya Funaoka
+AppPublisher=ThemeHackers (community fork)
 AppPublisherURL={#RepoUrl}
 AppSupportURL={#RepoUrl}/issues
 AppUpdatesURL={#RepoUrl}/releases
-AppCopyright=Copyright (c) Seiya Funaoka. Apache-2.0 OR MIT.
+AppCopyright=Copyright (c) Seiya Funaoka. Modified by ThemeHackers. Apache-2.0 OR MIT.
 VersionInfoVersion={#AppVersionNumeric}
 VersionInfoProductTextVersion={#AppVersion}
 ; For the current user only (no administrator rights): an installation for

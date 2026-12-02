@@ -187,7 +187,7 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
 
 - The resident core checks GitHub once a day (`crates/core/src/update.rs`): the latest release,
   or with "include pre-releases" the highest version of the last 20 releases. It reports the
-  release with its manifest URL, `https://github.com/SeiyaFunaokaJP/BlueCaster/releases/download/<tag>/latest.json`.
+  release with its manifest URL, `https://github.com/ThemeHackers/BlueCaster/releases/download/<tag>/latest.json`.
 - Every release carries its own `latest.json`, so a pre-release's manifest is separate from the
   stable one's and only reaches the pre-release channel. `x64` and `ARM64` are two platforms of the
   same manifest (`windows-x86_64`, `windows-aarch64`), which is why both builds write into the same
@@ -414,6 +414,8 @@ Steps, in order:
    `curl -sIL https://github.com/SeiyaFunaokaJP/A2DP-Windows-Bridge/releases/download/v2.0.2-beta.18/latest.json` → 200,
    and that `https://seiyafunaokajp.github.io/BlueCaster/` renders with its CSS. Then
    `git remote set-url origin https://github.com/SeiyaFunaokaJP/BlueCaster.git` in every checkout.
+   (This runbook describes the original project's 3.0.0 rename; this fork's repository is
+   `https://github.com/ThemeHackers/BlueCaster`.)
 4. **Build** x64, then arm64 into the same `-OutDir`, with `TAURI_SIGNING_PRIVATE_KEY`,
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and `BLUECASTER_UPDATER_PUBKEY` set. `latest.json` must
    list both platforms and version 3.0.0; `licenses\README.txt` in the zip must name the commit
