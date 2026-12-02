@@ -175,6 +175,20 @@ pub struct FirmwareFile {
     pub has_config: bool,
 }
 
+/// The step of a driver change running now (AdapterState::driver_stage): the
+/// elevated helper writes it while it works, so the window can say what is
+/// happening instead of only spinning
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum DriverStage {
+    /// Windows' Bluetooth devices are disconnected; its radio goes off
+    Disconnecting,
+    /// Windows installs WinUSB over the previous driver
+    Installing,
+    /// The adapter's USB port is reset, so WinUSB loads without a restart
+    ResettingPort,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
 
 pub struct AdapterState {
@@ -207,6 +221,11 @@ pub struct AdapterState {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub loader: Option<LoaderStatus>,
+    /// The step a driver change (adapter.assign_winusb) is at while it
+    /// runs; None when none runs
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub driver_stage: Option<DriverStage>,
     /// The USB adapter the running Bluetooth stack has open; None while no
     /// stack runs (before the first scan or connection) and over the
     /// emulator's TCP transport

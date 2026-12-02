@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use ipc::{ErrorInfo, Msg};
 use serde_json::Value;
@@ -20,9 +22,69 @@ fn err(code: &str, key: &str) -> ErrorInfo {
     ErrorInfo { code: code.into(), message: Msg::new(key) }
 }
 
+/// The helper's exit code: done, but the result is not what was asked for
+/// (the adapter on another driver, or not readable yet)
+const UNVERIFIED: u32 = 5;
+
+/// A helper result that names the driver it replaced although it could not
+/// verify the new one: WinUSB is installed (a replug or a restart loads it),
+/// so its record must be kept — without it the restore could not give the
+/// previous driver back
+fn unverified_with_record(code: u32, result: &Value) -> bool {
+    code == UNVERIFIED && result.get("previous").is_some_and(Value::is_object)
+}
+
 /// File of the assignment record of an adapter
 fn record_path(state: &CoreState, instance_id: &str) -> PathBuf {
     bluecaster_core::paths::driver_record_file(&state.config_dir(), instance_id)
+}
+
+/// Where the helper reports the step it is at (removed after the run)
+fn progress_path(state: &CoreState) -> PathBuf {
+    bluecaster_core::paths::driver_progress_file(&state.config_dir())
+}
+
+/// How often the helper's progress file is looked at while it runs
+const STAGE_POLL: Duration = Duration::from_millis(150);
+
+/// The step in the helper's progress file; None while it wrote none (yet)
+fn read_stage(path: &Path) -> Option<ipc::DriverStage> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let file = serde_json::from_str::<Value>(&text).ok()?;
+    serde_json::from_value(file.get("stage")?.clone()).ok()
+}
+
+/// While the helper runs: the step in its progress file, published as the
+/// adapter's driver stage (the window's dialog shows it). Stopped on drop.
+struct StageWatch {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl StageWatch {
+    fn start(state: Arc<CoreState>, path: PathBuf) -> StageWatch {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        let thread = std::thread::Builder::new()
+            .name("driver-stage".into())
+            .spawn(move || {
+                while !flag.load(Ordering::Relaxed) {
+                    state.publish_driver_stage(read_stage(&path));
+                    std::thread::sleep(STAGE_POLL);
+                }
+            })
+            .ok();
+        StageWatch { stop, thread }
+    }
+}
+
+impl Drop for StageWatch {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 pub(crate) fn run(config: &Path, args: &[&str]) -> Result<(u32, Value), ErrorInfo> {
@@ -235,12 +297,43 @@ fn keep_replaced_keys(config: &Path, instance_id: &str, result: &Value, le_asked
 pub fn assign(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorInfo> {
     // The stack must let go of the adapter (it may be ours already)
     state.service.release_adapter();
-    let (code, result) = run(&state.config_dir(), &["assign", instance_id])?;
-    if code != 0 {
+    // The helper writes which step it is at, and the window shows them: a
+    // switch can take a minute when Windows will not stop its own driver
+    // (issue #86), and a spinner alone looks like a hang
+    let progress = progress_path(state);
+    // The helper writes the file itself: its folder must be there first (a
+    // fresh install has none until adapter_caps.json is written)
+    if let Some(dir) = progress.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::remove_file(&progress);
+    let watch = StageWatch::start(Arc::clone(state), progress.clone());
+    let progress_arg = progress.to_string_lossy().into_owned();
+    let mut ran = run(&state.config_dir(), &["assign", instance_id, "--progress", progress_arg.as_str()]);
+    // A helper installed before --progress answers "unknown option" (exit
+    // code 2, error kind "usage"): assign as it knows how, without the steps
+    if matches!(&ran, Ok((2, v)) if v.pointer("/error/kind").and_then(Value::as_str) == Some("usage")) {
+        tracing::info!("driver: the helper does not take --progress; assigning without the steps");
+        ran = run(&state.config_dir(), &["assign", instance_id]);
+    }
+    drop(watch);
+    state.publish_driver_stage(None);
+    let _ = std::fs::remove_file(&progress);
+    let (code, result) = ran?;
+    // Installed but not verified (exit 5): the adapter is on WinUSB and only
+    // needs a replug or a restart, and the helper names the driver it
+    // replaced, so the record is kept (the window says what to do)
+    let unverified = unverified_with_record(code, &result);
+    if code != 0 && !unverified {
         state.refresh_adapters();
         // Some environments refuse DiInstallDevice with the inbox winusb.inf;
         // Zadig's signed package is the way out there (docs/setup.md#zadig)
         return Err(err("adapter.driver_failed", "error.driver_assign_failed"));
+    }
+    if unverified {
+        tracing::warn!(
+            "driver: WinUSB on {instance_id} could not be verified (exit {code}); the previous driver's record is kept, a replug or restart loads it"
+        );
     }
     let path = record_path(state, instance_id);
     if let Some(dir) = path.parent() {
@@ -254,7 +347,7 @@ pub fn assign(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorI
     // Even after the helper restarted the device, Windows may load WinUSB
     // only after a replug or a restart (issue #81: until then opening the
     // adapter fails with "failed to initialize WinUSB (error 50)")
-    if result.get("reboot_required").and_then(Value::as_bool) == Some(true) {
+    if unverified || result.get("reboot_required").and_then(Value::as_bool) == Some(true) {
         tracing::warn!(
             "driver: WinUSB takes effect for {instance_id} after the adapter is replugged or Windows restarts"
         );
@@ -339,6 +432,8 @@ pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Val
 
 pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorInfo> {
     state.service.release_adapter();
+    // A stage an assignment left behind (it reports none itself)
+    state.publish_driver_stage(None);
     let path = record_path(state, instance_id);
     let previous = path.exists().then(|| format!("@{}", path.display()));
     let mut args = vec!["restore", instance_id];
@@ -373,7 +468,7 @@ pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, Error
         }
         // Done, but not on the recorded driver (e.g. Zadig's WinUSB package
         // still in the driver store outranks Windows' Bluetooth driver)
-        5 => Err(err("adapter.restore_unverified", "error.driver_restore_unverified")),
+        UNVERIFIED => Err(err("adapter.restore_unverified", "error.driver_restore_unverified")),
         _ => Err(err("adapter.driver_failed", "error.driver_failed")),
     }
 }
@@ -421,6 +516,46 @@ mod tests {
 
     const TPLINK: &str = r"USB\VID_2357&PID_0604\E848B8C82000";
     const INTEL: &str = r"USB\VID_8087&PID_0033\5&3B72E4CF&0&14";
+
+    #[test]
+    fn the_stage_file_is_read_as_the_window_shows_it() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-stage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("driver-progress.json");
+        // Before the helper writes it
+        assert_eq!(read_stage(&path), None);
+        for (text, stage) in [
+            (r#"{"stage":"disconnecting"}"#, ipc::DriverStage::Disconnecting),
+            (r#"{"stage":"installing"}"#, ipc::DriverStage::Installing),
+            (r#"{"stage":"resetting_port"}"#, ipc::DriverStage::ResettingPort),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(read_stage(&path), Some(stage), "{text}");
+        }
+        // Half a file: no step yet, not a wrong one
+        std::fs::write(&path, r#"{"sta"#).unwrap();
+        assert_eq!(read_stage(&path), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unverified_install_keeps_its_record() {
+        // Exit 5 with the driver it replaced named: WinUSB is installed, only
+        // a replug or a restart is missing, so the record is kept
+        let record = serde_json::json!({
+            "instance_id": TPLINK,
+            "already_winusb": false,
+            "previous": { "service": "BTHUSB" },
+            "state": { "present": false, "kind": "none" },
+        });
+        assert!(unverified_with_record(UNVERIFIED, &record));
+        // Success, and failures that name no driver: as before
+        assert!(!unverified_with_record(0, &record));
+        assert!(!unverified_with_record(1, &record));
+        assert!(!unverified_with_record(UNVERIFIED, &serde_json::json!({ "ok": false, "error": { "kind": "win32" } })));
+        assert!(!unverified_with_record(UNVERIFIED, &Value::Null));
+    }
 
     #[test]
     fn replaced_windows_keys_are_kept_but_never_logged() {

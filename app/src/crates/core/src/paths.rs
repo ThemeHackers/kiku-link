@@ -414,6 +414,12 @@ pub fn driver_record_file(config: &Path, instance_id: &str) -> PathBuf {
     driver_records_dir(config).join(format!("{safe}.json"))
 }
 
+/// Where `bluecaster-driver assign --progress` writes the step it is at
+/// while it runs (the core reads it for the window, and removes it after)
+pub fn driver_progress_file(config: &Path) -> PathBuf {
+    adapters_dir(config).join("driver-progress.json")
+}
+
 // ---- firmware\ ---------------------------------------------------------
 
 /// Where the adapters' firmware files live (created)

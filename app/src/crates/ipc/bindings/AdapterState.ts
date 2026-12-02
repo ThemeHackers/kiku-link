@@ -2,6 +2,7 @@
 import type { ActiveAdapter } from "./ActiveAdapter";
 import type { AdapterInfo } from "./AdapterInfo";
 import type { AdapterStatus } from "./AdapterStatus";
+import type { DriverStage } from "./DriverStage";
 import type { LoaderStatus } from "./LoaderStatus";
 import type { Msg } from "./Msg";
 import type { OtherRadio } from "./OtherRadio";
@@ -37,6 +38,11 @@ other_radio?: OtherRadio | null,
  * download), then how it ended; None before any ran
  */
 loader?: LoaderStatus | null, 
+/**
+ * The step a driver change (adapter.assign_winusb) is at while it
+ * runs; None when none runs
+ */
+driver_stage?: DriverStage | null, 
 /**
  * The USB adapter the running Bluetooth stack has open; None while no
  * stack runs (before the first scan or connection) and over the

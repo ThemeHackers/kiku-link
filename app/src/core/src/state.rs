@@ -2496,6 +2496,7 @@ impl CoreState {
                 rom_firmware: false,
                 hung,
                 loader: None,
+                driver_stage: None,
                 active: None,
                 shared_radio: None,
             },
@@ -3439,6 +3440,16 @@ impl CoreState {
     /// An adapter's driver changed (and the stack was released for it): the
     /// stack's error from before ("no adapter on WinUSB") is out of date,
     /// the next use tries again
+    /// The step a driver change is at (the core watches the helper's
+    /// `--progress` file while it runs): the window's dialog shows it; None
+    /// clears it
+    pub fn publish_driver_stage(&self, stage: Option<ipc::DriverStage>) {
+        let (_, s) = self.snapshot();
+        if s.adapter.driver_stage != stage {
+            self.publish(Event::Adapter(AdapterState { driver_stage: stage, ..s.adapter }));
+        }
+    }
+
     pub fn driver_changed(&self) {
         let (_, s) = self.snapshot();
         if s.adapter.status == AdapterStatus::Error {

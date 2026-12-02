@@ -351,10 +351,59 @@ pub fn driver_state(instance_id: &str) -> Result<DriverState, DriverError> {
     Ok(state)
 }
 
-/// Puts the device on WinUSB (see the module documentation). Needs
-/// administrator rights; changes the driver of a real device, so it is
-/// never called from tests.
+/// A step of `assign_winusb`, as it happens
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignStage {
+    /// Windows' Bluetooth devices are disconnected and its radio switched off
+    Disconnecting,
+    /// Windows installs WinUSB over the previous driver
+    Installing,
+    /// The adapter's USB port is reset, so WinUSB loads without a restart
+    ResettingPort,
+}
+
+impl AssignStage {
+    /// As `bluecaster-driver assign --progress` writes it, and as
+    /// `ipc::DriverStage` reads it
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AssignStage::Disconnecting => "disconnecting",
+            AssignStage::Installing => "installing",
+            AssignStage::ResettingPort => "resetting_port",
+        }
+    }
+}
+
+/// A state for an adapter Windows has not brought back yet: a port reset
+/// removes it and re-adds it a moment later. The install is done either way,
+/// so the helper still names the driver it replaced; only the new driver
+/// cannot be read yet
+fn absent_state(instance_id: &str) -> DriverState {
+    DriverState {
+        instance_id: instance_id.to_string(),
+        present: false,
+        kind: DriverKind::None,
+        driver: DriverInfo::default(),
+        problem_code: None,
+        interface_guids: Vec::new(),
+    }
+}
+
+/// Puts the device on WinUSB (see the module documentation), without
+/// telling the steps. Needs administrator rights; changes the driver of a
+/// real device, so it is never called from tests.
 pub fn assign_winusb(instance_id: &str) -> Result<AssignOutcome, DriverError> {
+    assign_winusb_telling(instance_id, &mut |_| {})
+}
+
+/// `assign_winusb`, telling `tell` each step: the helper writes them to its
+/// `--progress` file, which the core reads for the window (a switch takes
+/// seconds when Windows stops the old driver, up to a minute when it cannot,
+/// and a spinner alone looks like a hang)
+pub fn assign_winusb_telling(
+    instance_id: &str,
+    tell: &mut dyn FnMut(AssignStage),
+) -> Result<AssignOutcome, DriverError> {
     if !is_elevated() {
         return Err(DriverError::NotElevated);
     }
@@ -382,6 +431,7 @@ pub fn assign_winusb(instance_id: &str) -> Result<AssignOutcome, DriverError> {
     let inf = inf_path("winusb.inf").map_err(DriverError::WinUsbInfMissing)?;
     // Windows cannot stop its Bluetooth on a radio with a connected device
     // (an audio link above all): the install would hang
+    tell(AssignStage::Disconnecting);
     let disconnected = crate::bt_radios::disconnect_through(instance_id);
     // Earbuds often reconnect right after the disconnect (issue #86). With
     // Windows' Bluetooth off they cannot; the restore turns it on again.
@@ -419,6 +469,7 @@ pub fn assign_winusb(instance_id: &str) -> Result<AssignOutcome, DriverError> {
     let guids_before = write_interface_guid(&set, &data).map_err(DriverError::win32("writing DeviceInterfaceGUIDs"))?;
 
     // Steps 3 and 4, on a thread: Windows may not return (INSTALL_LIMIT)
+    tell(AssignStage::Installing);
     let (tx, rx) = std::sync::mpsc::channel();
     let job = InstallJob(set, data);
     std::thread::spawn(move || {
@@ -443,11 +494,14 @@ pub fn assign_winusb(instance_id: &str) -> Result<AssignOutcome, DriverError> {
             tracing::warn!(
                 "driver: installing WinUSB on {instance_id} did not finish in {INSTALL_LIMIT:?}; resetting the USB port"
             );
+            tell(AssignStage::ResettingPort);
             let replugged = replug(instance_id).filter(running_on_winusb);
             let reboot_required = replugged.is_none();
             let state = match replugged {
                 Some(state) => state,
-                None => driver_state(instance_id)?,
+                // Removed for the reset and not back yet: the install is
+                // done, its record is what the restore needs
+                None => driver_state(instance_id).unwrap_or_else(|_| absent_state(instance_id)),
             };
             if reboot_required {
                 tracing::warn!(
@@ -485,13 +539,25 @@ pub fn assign_winusb(instance_id: &str) -> Result<AssignOutcome, DriverError> {
             if reboot_required {
                 // Windows could not restart the device, and a driver
                 // cannot refuse a port reset
+                tell(AssignStage::ResettingPort);
                 reboot_required = replug(instance_id).filter(running_on_winusb).is_none();
                 if reboot_required {
                     radio_back_on();
                 }
             }
             hide_from_safe_removal(instance_id, true);
-            let state = driver_state(instance_id)?;
+            // Windows may not have brought the adapter back yet: installed,
+            // but unverified (the helper keeps the previous driver's record)
+            let state = match driver_state(instance_id) {
+                Ok(state) => state,
+                Err(e) => {
+                    tracing::warn!(
+                        "driver: {instance_id} was installed but cannot be read yet ({e}); a replug or restart is needed"
+                    );
+                    reboot_required = true;
+                    absent_state(instance_id)
+                }
+            };
             tracing::info!(
                 "driver: {instance_id} is now on {} ({:?}){}",
                 state.driver.service,

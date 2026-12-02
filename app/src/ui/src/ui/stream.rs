@@ -1147,6 +1147,15 @@ pub enum WinusbMode {
 /// What the WinUSB dialog runs when it closes: whether it was done
 type OnWinusbClose = Rc<dyn Fn(bool, &mut App)>;
 
+/// Where a stage is in the order the dialog lists it
+fn stage_index(stage: ipc::DriverStage) -> usize {
+    match stage {
+        ipc::DriverStage::Disconnecting => 0,
+        ipc::DriverStage::Installing => 1,
+        ipc::DriverStage::ResettingPort => 2,
+    }
+}
+
 /// Assign WinUSB / restore the driver, after saying what it does: while
 /// BlueCaster has the adapter, Windows' Bluetooth does not see it.
 /// `on_close` gets whether it was done.
@@ -1202,22 +1211,73 @@ pub fn winusb_dialog(
             q
         }
     };
+    let busy = dialog::busy_state(cx);
+    // When the request started: the dialog shows the seconds that passed
+    let started: Entity<Option<std::time::Instant>> = cx.new(|_| None);
     let body = {
         let adapter = adapter.clone();
+        let busy = busy.clone();
+        let started = started.clone();
         move |_: &mut Window, cx: &mut App| {
             let p = *cx.palette();
+            // While it runs, the step the helper reports (the core publishes
+            // it), so that a switch Windows is slow at does not look hung
+            let running = *busy.read(cx) && mode == WinusbMode::Assign;
+            let stage = if running { snap(cx).and_then(|s| s.adapter.driver_stage) } else { None };
+            let head = div()
+                .flex()
+                .flex_wrap()
+                .gap_x(theme::S1)
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(adapter.display_name.clone()))
+                .child(div().text_color(p.text_2).child(format!("· {}", adapter.device_name)));
+            // The steps replace the warning while it runs: the devices are
+            // gone by now, and this is the case most likely to be slow
+            if running {
+                let now = stage.map(stage_index);
+                let mut steps = div().flex().flex_col().gap(theme::S2);
+                for (i, key) in
+                    ["ui.adapter.stage_disconnecting", "ui.adapter.stage_installing", "ui.adapter.stage_resetting"]
+                        .into_iter()
+                        .enumerate()
+                {
+                    let done = now.is_some_and(|n| n > i);
+                    let current = now == Some(i);
+                    let (mark, color) = match (current, done) {
+                        (true, _) => ("▸", p.text),
+                        (false, true) => ("✓", p.text_2),
+                        (false, false) => ("·", p.text_3),
+                    };
+                    steps = steps.child(
+                        div()
+                            .flex()
+                            .gap(theme::S2)
+                            .child(div().w(px(14.)).flex_none().text_color(color).child(mark))
+                            .child(
+                                div()
+                                    .text_color(color)
+                                    .when(current, |d| d.font_weight(FontWeight::SEMIBOLD))
+                                    .child(t(key)),
+                            ),
+                    );
+                }
+                return div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S3)
+                    .child(head)
+                    .child(div().text_color(p.text_2).child(t("ui.adapter.stage_title")))
+                    .child(steps)
+                    .child(div().text_color(p.text_2).child(t("ui.adapter.stage_note")))
+                    .when_some(started.read(cx).map(|s| s.elapsed().as_secs()), |d, secs| {
+                        d.child(div().text_color(p.text_3).child(t!("ui.adapter.stage_elapsed", secs)))
+                    })
+                    .into_any_element();
+            }
             div()
                 .flex()
                 .flex_col()
                 .gap(theme::S3)
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_x(theme::S1)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(adapter.display_name.clone()))
-                        .child(div().text_color(p.text_2).child(format!("· {}", adapter.device_name))),
-                )
+                .child(head)
                 .map(|d| {
                     if losing(cx) {
                         d.child(paired_devices_note(paired.read(cx), cx))
@@ -1233,12 +1293,31 @@ pub fn winusb_dialog(
                 .into_any_element()
         }
     };
-    let busy = dialog::busy_state(cx);
+    let tick = busy.clone();
     dialog::ask_run(
         question,
         busy,
         body,
-        move |_, cx| winusb_go(adapter.clone(), mode, on_close.clone(), cx),
+        move |_, cx| {
+            started.update(cx, |s, _| *s = Some(std::time::Instant::now()));
+            // The dialog redraws while it runs: the step and the seconds
+            // move, which a spinner alone does not show
+            let busy = tick.clone();
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                // Bounded: a dialog torn down without the request ending must
+                // not leave a task (and its state) redrawing for good
+                let deadline = std::time::Instant::now() + Duration::from_secs(600);
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(500)).await;
+                    if !cx.update(|cx| *busy.read(cx)) || std::time::Instant::now() >= deadline {
+                        break;
+                    }
+                    redraw(cx);
+                }
+            })
+            .detach();
+            winusb_go(adapter.clone(), mode, on_close.clone(), cx)
+        },
         window,
         cx,
     );
@@ -1255,8 +1334,10 @@ fn winusb_go(a: AdapterInfo, mode: WinusbMode, on_close: OnWinusbClose, cx: &mut
         let done = match (assign, restore) {
             (Some(task), _) => match task.await {
                 Ok(list) => {
-                    // Windows loads WinUSB only after a replug or a restart (issue #81)
-                    let restart = list.iter().any(|x| x.instance_id == id && x.restart_needed);
+                    // Windows loads WinUSB only after a replug or a restart
+                    // (issue #81); an adapter the core cannot see yet (a port
+                    // reset that has not brought it back) needs one too
+                    let restart = list.iter().find(|x| x.instance_id == id).map_or(true, |x| x.restart_needed);
                     cx.update(|cx| {
                         if restart {
                             app::notify(t!("ui.adapter.assigned_restart", &a.display_name), NoticeKind::Error, cx);
