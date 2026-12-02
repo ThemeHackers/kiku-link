@@ -31,7 +31,7 @@ use crate::theme::{self, ActivePalette as _, Palette};
 use crate::ui::charts::{Mark, ViewBox, gauge, plot, status_text};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
-const DOCS: &str = "https://seiyafunaokajp.github.io/BlueCaster/";
+const DOCS: &str = "https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs";
 
 // The drawing: 10 units per MHz, 2400-2490 MHz
 const X0: f64 = 2400.0;
@@ -295,8 +295,10 @@ impl Render for ChannelMap {
             cx,
         );
 
-        let docs_url =
-            format!("{DOCS}{}wireless#checklist", if lang() == "en" { String::new() } else { format!("{}/", lang()) });
+        let docs_url = format!(
+            "{DOCS}/{}wireless.md#checklist",
+            if lang() == "en" { String::new() } else { format!("{}/", lang()) }
+        );
         let tips = group(cx)
             .child(heading(t("ui.radio.tips")))
             .child(
