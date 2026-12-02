@@ -150,6 +150,27 @@ struct VolumeState {
     targets: Mutex<Vec<(LeDeviceId, u16)>>,
     /// The level set last, -1 while nothing streams
     level: std::sync::atomic::AtomicI32,
+    /// Muted ([`BtHost::asha_mute`]): the hearing aids are at -128, and a
+    /// new level waits for the unmute
+    muted: std::sync::atomic::AtomicBool,
+}
+
+impl VolumeState {
+    /// Writes `volume` to each hearing aid of the stream
+    fn write(&self, poster: &LePoster, volume: i8) {
+        let targets = self.targets.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let value = [volume as u8];
+        poster.post(move |ctx| {
+            for (device, handle) in targets {
+                if let Some(con) = ctx.device(device).filter(|d| d.connected()).map(|d| d.acl) {
+                    let status = ctx.stack().gatt_write_without_response(con, handle, &value);
+                    if status != 0 {
+                        debug!("ASHA: device {device}: volume not written (0x{status:02x})");
+                    }
+                }
+            }
+        });
+    }
 }
 
 /// The hearing aids' volume (-128 muted, -127 to 0 in steps of 0.375 dB) for
@@ -207,23 +228,14 @@ impl LeGroupHooks for AshaHooks {
     }
 
     fn request_volume(&self, level: u8) -> bool {
-        let targets = self.volume.targets.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if targets.is_empty() {
+        if self.volume.targets.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
             return false;
         }
         let level = level.min(127);
         self.volume.level.store(i32::from(level), Ordering::Release);
-        let value = [volume_of_level(level) as u8];
-        self.poster.post(move |ctx| {
-            for (device, handle) in targets {
-                if let Some(con) = ctx.device(device).filter(|d| d.connected()).map(|d| d.acl) {
-                    let status = ctx.stack().gatt_write_without_response(con, handle, &value);
-                    if status != 0 {
-                        debug!("ASHA: device {device}: volume not written (0x{status:02x})");
-                    }
-                }
-            }
-        });
+        if !self.volume.muted.load(Ordering::Acquire) {
+            self.volume.write(&self.poster, volume_of_level(level));
+        }
         true
     }
 }
@@ -326,6 +338,7 @@ impl LeModule for AshaModule {
         self.drop_channels(None);
         self.volume.targets.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.volume.level.store(-1, Ordering::Release);
+        self.volume.muted.store(false, Ordering::Release);
     }
 }
 
@@ -399,6 +412,19 @@ impl BtHost {
             let level = if targets.is_empty() { -1 } else { i32::from(level_of_volume(volume)) };
             *m.volume.targets.lock().unwrap_or_else(|e| e.into_inner()) = targets;
             m.volume.level.store(level, Ordering::Release);
+            m.volume.muted.store(false, Ordering::Release);
+        });
+    }
+
+    /// Mutes the hearing aids of the stream (Windows' mute), or gives them
+    /// their volume back. The volume level stays what it was.
+    pub fn asha_mute(&self, muted: bool) {
+        self.le_run(Duration::from_secs(3), move |ctx| {
+            let Some(m) = ctx.module_mut::<AshaModule>() else { return };
+            let Ok(level) = u8::try_from(m.volume.level.load(Ordering::Acquire)) else { return };
+            if m.volume.muted.swap(muted, Ordering::AcqRel) != muted {
+                m.volume.write(&m.poster, if muted { -128 } else { volume_of_level(level) });
+            }
         });
     }
 

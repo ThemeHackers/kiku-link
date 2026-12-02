@@ -600,6 +600,19 @@ Details:
     point, so with FT 10 an SDU can stay ~100 ms.
   - MediaTek controllers keep 12, or Developer > Debug "ISO packets queued
     per CIS".
+  - MediaTek controllers get vendor command FD98 56 01 after HCI init
+    (Developer > Debug's typed command replaces it). An MT7922 and an
+    MT7925 completed no ISO packet without it; another MT7925 played either
+    way (issues #674, #86).
+- **Standing queue**: a controller that starts sending late finds the queue
+  full and then keeps it full, one completion per SDU sent.
+  - On an MT7925 (issue #86) that held 12 SDUs, about 100 ms, for the rest
+    of the stream.
+  - Every 2 s each CIS's fewest SDUs left after a completion are compared
+    with what the stream needs: the lead (2), the burst number and one more.
+  - 3 or more above it on every CIS in 2 windows in a row: every CIS leaves
+    out the excess, the same SDUs, so they stay in line ("SDUs stood in the
+    controller"). At most 3 times a stream.
 - **Waiting SDUs**: a CIS without room keeps its SDUs waiting and sends them
   once completions make room.
   - An SDU is dropped ("late") only when its interval plus a wait budget has
@@ -870,13 +883,6 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   feature), the BAP low-latency presets go first instead (`48_6_1, 48_4_1,
   48_2_1, 32_2_1, 24_2_1, 16_2_1`, at most 20 ms on the radio), with the
   Media context.
-- **After a stall on a MediaTek adapter**: when no SDU completes on any CIS
-  for 2 s on a MediaTek controller, the reconnects of that session put the
-  same BAP low-latency presets first, whatever the setting ("LE Audio:
-  stalled on a MediaTek adapter: low latency first"). On an MT7925 with
-  EarFun earbuds, 48_6_2 (100 ms) became a 30 ms ISO interval with three
-  SDUs per burst; most of those streams stalled (issue #86). A 10 ms
-  interval with one SDU per burst played.
 
 ### BAS (Battery Service client, `bas.rs`)
 

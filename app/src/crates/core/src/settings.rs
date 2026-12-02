@@ -324,9 +324,6 @@ pub struct DevDebug {
     /// The command goes once the firmware loader is done, before HCI init,
     /// instead of after it
     pub mtk_command_before_reset: bool,
-    /// MediaTek's ISO setup command (bt_host::debug_command::ISO_SETUP)
-    /// when no command is typed in (#674)
-    pub mtk_iso_setup: bool,
     /// "40 02 12345678 9ABCDEF0": request type, request, register, value in
     /// hex, written once the firmware is loaded (bt_host::debug_command::
     /// parse_register); empty: none

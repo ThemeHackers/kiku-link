@@ -1457,8 +1457,6 @@ pub struct DevDebug {
     pub mtk_iso_queue: u8,
     /// The command goes before HCI init instead of after it
     pub mtk_command_before_reset: bool,
-    /// MediaTek's ISO setup command when no command is typed in
-    pub mtk_iso_setup: bool,
     /// Register write after the firmware download, in hex ("40 02
     /// 12345678 9ABCDEF0": request type, request, register, value); empty:
     /// none

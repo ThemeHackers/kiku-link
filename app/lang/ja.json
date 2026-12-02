@@ -590,7 +590,6 @@
   "ui.dev.mtk_section": "MediaTek LE Audio",
   "ui.dev.mtk_iso_bulk": "LE Audio をバルクエンドポイントで送る",
   "ui.dev.mtk_iso_pad": "ISO パケットのパディング (バイト)",
-  "ui.dev.mtk_iso_setup": "ISO 設定コマンドを送信 (FD98 56 01)",
   "ui.dev.mtk_command": "起動後に送る HCI コマンド (16 進)",
   "ui.dev.mtk_command_hint": "オペコード、続けて各バイトをスペース区切りで。接続ごとに 1 回送ります。",
   "ui.dev.mtk_command_before_reset": "リセット前に送信",

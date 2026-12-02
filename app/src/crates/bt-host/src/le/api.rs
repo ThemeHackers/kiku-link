@@ -605,13 +605,6 @@ impl BtHost {
         self.le.stream_lost.swap(false, Ordering::AcqRel)
     }
 
-    /// True once after every CIS of the running stream stalled on a
-    /// MediaTek controller (no SDU completed): the session sets the stream
-    /// up again with low latency first (issue #86)
-    pub fn le_take_mediatek_stall(&self) -> bool {
-        self.le.mediatek_stall.swap(false, Ordering::AcqRel)
-    }
-
     /// Devices of the running stream that went away while the others play
     /// on (an earbud put in its case), and one that ended the stream with
     /// its ASE; cleared when a stream starts

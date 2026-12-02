@@ -590,7 +590,6 @@
   "ui.dev.mtk_section": "MediaTek LE Audio",
   "ui.dev.mtk_iso_bulk": "Send LE Audio over the bulk endpoint",
   "ui.dev.mtk_iso_pad": "Pad ISO packets to (bytes)",
-  "ui.dev.mtk_iso_setup": "Send the ISO setup command (FD98 56 01)",
   "ui.dev.mtk_command": "HCI command after start-up (hex)",
   "ui.dev.mtk_command_hint": "Opcode, then each byte, separated by spaces. Sent once per connection.",
   "ui.dev.mtk_command_before_reset": "Send it before reset",

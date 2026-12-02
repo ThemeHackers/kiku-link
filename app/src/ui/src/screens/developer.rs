@@ -861,14 +861,6 @@ impl Developer {
                         cx,
                     ))
                     .child(self.num_field(Num::MtkPad, "ui.dev.mtk_iso_pad", None, d.mtk_iso_bulk, cx))
-                    .child(toggle(
-                        "dev-mtk-iso-setup",
-                        "ui.dev.mtk_iso_setup",
-                        d.mtk_iso_setup,
-                        !d.mtk_command.is_empty(),
-                        |s, v| s.dev_debug.mtk_iso_setup = v,
-                        cx,
-                    ))
                     .child(self.num_field(
                         Num::MtkCommand,
                         "ui.dev.mtk_command",
@@ -880,7 +872,7 @@ impl Developer {
                         "dev-mtk-command-before-reset",
                         "ui.dev.mtk_command_before_reset",
                         d.mtk_command_before_reset,
-                        d.mtk_command.is_empty() && !d.mtk_iso_setup,
+                        d.mtk_command.is_empty(),
                         |s, v| s.dev_debug.mtk_command_before_reset = v,
                         cx,
                     ))

@@ -62,6 +62,15 @@
 //! left out (the stream settling), and a realignment disarms it until the
 //! next. At most [`ALIGN_MAX`] times a stream.
 //!
+//! Standing queue: a controller that starts sending late finds the queue
+//! full and, completing one SDU per interval as we send one, keeps it full
+//! for the rest of the stream (a delay of the whole queue). Every window
+//! each CIS's fewest SDUs left in the controller after a completion are
+//! compared with what the stream needs (the lead, one ISO event's SDUs and
+//! one more); [`TRIM_MARGIN`] or more above it on every CIS in
+//! [`TRIM_CONFIRM`] windows in a row, every CIS leaves out the excess (the
+//! same SDUs, so they stay in line). At most [`TRIM_MAX`] times a stream.
+//!
 //! Health: counters are published about once a second
 //! ([`BtHost::le_stream_stats`](crate::BtHost)); every 10 s an "LE stream
 //! health" line per CIS (SDUs per second, late SDUs, completion delay,
@@ -183,6 +192,14 @@ const ALIGN_MAX: u32 = 4;
 /// SDUs one realignment leaves out at most (frames a CIS is behind)
 const ALIGN_FRAMES_MAX: u8 = 3;
 
+/// A standing queue is trimmed once the fewest SDUs left in the controller
+/// after a completion stay at least this many above what the stream needs
+const TRIM_MARGIN: usize = 3;
+/// Windows in a row a standing queue must be seen in
+const TRIM_CONFIRM: u8 = 2;
+/// Trims a stream gets at most
+const TRIM_MAX: u32 = 3;
+
 /// BIG rounds are counted over windows this long
 const RATE_WINDOW_MS: u32 = 1000;
 /// A window with fewer rounds than this share of its intervals (%) is slow
@@ -223,11 +240,6 @@ pub(crate) fn depth_for_controller(mediatek: bool) {
     if mediatek && depth > 0 {
         tracing::info!("LE Audio: Developer > Debug: up to {depth} SDUs queued per CIS");
     }
-}
-
-/// Whether the open controller is MediaTek's
-pub(crate) fn is_mediatek() -> bool {
-    MEDIATEK.load(Ordering::Relaxed)
 }
 
 fn depth_limit() -> u8 {
@@ -275,6 +287,13 @@ fn queue_depth_within(iso_packets: u8, cis: usize, limit: u8) -> u8 {
 pub(crate) fn depth_for_flush(ft: u8, iso_interval_us: u32, sdu_interval_us: u32) -> u8 {
     let held = (u32::from(ft) * iso_interval_us).div_ceil(sdu_interval_us.max(1));
     (held + LEAD_SETS as u32 + 3).clamp(u32::from(MIN_CIS_QUEUE_DEPTH), u32::from(MAX_CIS_QUEUE_DEPTH)) as u8
+}
+
+/// SDUs to leave out when at least `low` stood in the controller and the
+/// stream needs `keep`: all above `keep` once that is [`TRIM_MARGIN`] or
+/// more; 0: no trim
+fn backlog_trim(low: usize, keep: usize) -> u8 {
+    if low >= keep + TRIM_MARGIN { (low - keep).min(usize::from(MAX_CIS_QUEUE_DEPTH)) as u8 } else { 0 }
 }
 
 /// The depth a CIS stream uses: the share of the buffers, within the need
@@ -376,8 +395,12 @@ struct CisOut {
     delays_ms: Vec<u32>,
     /// Completion delays of the alignment window
     align_ms: Vec<u32>,
-    /// The next SDUs left out to bring the CIS back in line
+    /// The next SDUs left out to bring the CIS back in line (or to trim a
+    /// standing queue)
     skip: u8,
+    /// The fewest SDUs left in the controller after a completion in the
+    /// trim window (None: no completion)
+    low: Option<usize>,
 }
 
 impl CisOut {
@@ -399,6 +422,7 @@ impl CisOut {
             delays_ms: Vec::with_capacity(256),
             align_ms: Vec::with_capacity(512),
             skip: 0,
+            low: None,
         }
     }
 
@@ -443,6 +467,8 @@ impl CisOut {
             }
             self.completed += 1;
         }
+        let left = self.in_flight.len();
+        self.low = Some(self.low.map_or(left, |l| l.min(left)));
         self.progress_ms = now;
         if self.stalled {
             self.stalled = false;
@@ -474,6 +500,7 @@ impl CisOut {
         self.alive = false;
         self.stalled = false;
         self.skip = 0;
+        self.low = None;
         self.align_ms.clear();
         self.in_flight.clear();
         while let Some(p) = self.pending.pop_front() {
@@ -570,6 +597,11 @@ pub struct IsoSender {
     align_armed: bool,
     align_settle: u8,
     realigns: u32,
+    /// Standing queue: the windows in a row it was seen in, the windows
+    /// still left out, the trims of this stream
+    trim_windows: u8,
+    trim_settle: u8,
+    trims: u32,
     /// LE CIS Established of the recent CIS (any stream)
     links: Vec<LeCisEstablished>,
 
@@ -739,6 +771,10 @@ impl IsoSender {
         self.align_armed = false;
         self.align_settle = 0;
         self.realigns = 0;
+        self.trim_windows = 0;
+        // The first window is the stream settling
+        self.trim_settle = 1;
+        self.trims = 0;
     }
 
     /// A start or an underrun: a CIS may have fallen a frame behind
@@ -1357,6 +1393,7 @@ impl IsoSender {
         if now.wrapping_sub(self.last_align_ms) >= ALIGN_WINDOW_MS {
             self.last_align_ms = now;
             self.check_alignment();
+            self.check_backlog();
         }
         if now.wrapping_sub(self.last_stats_ms) >= STATS_MS {
             self.last_stats_ms = now;
@@ -1449,6 +1486,62 @@ impl IsoSender {
         if self.realigns == ALIGN_MAX {
             tracing::warn!("LE Audio: CIS realigned {ALIGN_MAX} times: no further realignment in this stream");
         }
+    }
+
+    /// Trim window over: when every CIS kept at least [`TRIM_MARGIN`] SDUs
+    /// more in the controller than the stream needs, at every completion,
+    /// in [`TRIM_CONFIRM`] windows in a row, every CIS leaves out as many
+    /// (the same ones, so they stay in line). Such a queue builds up when
+    /// the controller starts sending late (issue #86: an MT7925 that began
+    /// after the queue was full kept 12 SDUs, 100 ms, from then on).
+    fn check_backlog(&mut self) {
+        let lows: Vec<Option<usize>> = self.cis.iter_mut().filter(|c| c.alive).map(|c| c.low.take()).collect();
+        let busy = self.cis.iter().any(|c| c.alive && c.skip > 0);
+        let Some(low) = lows.iter().copied().min().flatten().filter(|_| !busy && self.trims < TRIM_MAX) else {
+            self.trim_windows = 0;
+            return;
+        };
+        if self.trim_settle > 0 {
+            self.trim_settle -= 1;
+            return;
+        }
+        let keep = self.backlog_keep();
+        let frames = backlog_trim(low, keep);
+        if frames == 0 {
+            self.trim_windows = 0;
+            return;
+        }
+        self.trim_windows += 1;
+        if self.trim_windows < TRIM_CONFIRM {
+            return;
+        }
+        self.trim_windows = 0;
+        // The next window still sees the queue as it was
+        self.trim_settle = 1;
+        self.trims += 1;
+        for c in self.cis.iter_mut().filter(|c| c.alive) {
+            c.skip = frames;
+        }
+        tracing::info!(
+            "LE Audio: at least {low} SDUs stood in the controller per CIS (the stream needs {keep}): {frames} SDU(s) \
+             left out on every CIS, {} ms less delay ({} of {TRIM_MAX})",
+            u32::from(frames) * self.frame_us / 1000,
+            self.trims
+        );
+    }
+
+    /// SDUs a CIS needs in the controller: the lead, one ISO event's SDUs
+    /// (its burst number) and one more
+    fn backlog_keep(&self) -> usize {
+        let bn = self
+            .cis
+            .iter()
+            .filter_map(|c| self.links.iter().find(|l| l.cis_handle == c.handle))
+            .map(|l| usize::from(l.bn_c_to_p))
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        LEAD_SETS as usize + bn + 1
     }
 
     /// How long after the CIG event's start the events of the CIS `handle`
@@ -2004,6 +2097,33 @@ mod tests {
             }
         }
         (s, left_out)
+    }
+
+    #[test]
+    fn a_standing_queue_is_trimmed_on_every_cis_alike() {
+        // The controller began 6 frames late on both CIS: the queue stays
+        // full (8) and at least 7 SDUs stand at every completion, the
+        // stream needs 4 (lead 2, BN 1, one more)
+        let (s, left_out) = run_placed([0, 0], [6, 6], false);
+        assert_eq!(s.trims, 1);
+        assert_eq!(left_out, [3, 3]);
+        assert_eq!(s.realigns, 0);
+    }
+
+    #[test]
+    fn a_short_queue_is_not_trimmed() {
+        let (s, left_out) = run_placed([0, 0], [1, 1], false);
+        assert_eq!((s.trims, left_out), (0, [0, 0]));
+    }
+
+    #[test]
+    fn backlog_trim_keeps_what_the_stream_needs() {
+        assert_eq!(backlog_trim(6, 4), 0);
+        assert_eq!(backlog_trim(7, 4), 3);
+        assert_eq!(backlog_trim(11, 4), 7);
+        // BN 3 (a 30 ms ISO interval of 10 ms SDUs): 6 needed
+        assert_eq!(backlog_trim(8, 6), 0);
+        assert_eq!(backlog_trim(10, 6), 4);
     }
 
     #[test]

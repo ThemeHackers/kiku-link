@@ -56,6 +56,8 @@ If BlueCaster does not find the other side within 4 seconds:
 Other controls:
 
 - The volume slider and Windows Volume Sync set the hearing aids' own volume.
+- The hearing aids start at the volume they last played at, or at -20 the first time.
+- Muting Windows also mutes the hearing aids.
 - The Codecs screen shows only G.722; there is nothing to choose.
 
 ### Bimodal in the window
@@ -112,7 +114,7 @@ at a time.
 
 | Option | What it does |
 |:--|:--|
-| `--asha-volume <n>` | sets the hearing aids' volume, from -128 (muted) to 0. The default is -20. Not with `-d`. |
+| `--asha-volume <n>` | sets the hearing aid volume, from -128 (muted) to 0. Without this option, the hearing aids start at their last volume (-20 the first time). Can't be used with `-d`. |
 | `--asha-delay <ms>` | delays the hearing aids by 0 to 500 ms |
 | `--test-tone` | plays 1 kHz on the left and 1.5 kHz on the right instead of system audio |
 

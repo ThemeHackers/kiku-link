@@ -590,7 +590,6 @@
   "ui.dev.mtk_section": "MediaTek LE Audio",
   "ui.dev.mtk_iso_bulk": "Envoyer le LE Audio par le point de terminaison bulk",
   "ui.dev.mtk_iso_pad": "Compléter les paquets ISO jusqu'à (octets)",
-  "ui.dev.mtk_iso_setup": "Envoyer la commande de configuration ISO (FD98 56 01)",
   "ui.dev.mtk_command": "Commande HCI après le démarrage (hex)",
   "ui.dev.mtk_command_hint": "Opcode, puis chaque octet, séparés par des espaces. Envoyée une fois par connexion.",
   "ui.dev.mtk_command_before_reset": "L'envoyer avant la réinitialisation",

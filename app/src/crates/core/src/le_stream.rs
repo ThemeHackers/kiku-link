@@ -631,23 +631,6 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // The stream has (or asks for) the microphone now: On always, Auto while
     // an app records
     let mic_live = std::cell::Cell::new(request.conversational);
-    // Every CIS stalled on a MediaTek controller: the reconnects of this
-    // session put the BAP low-latency presets first (issue #86: an MT7925
-    // took 48_6_2's 100 ms as a 30 ms interval with three SDUs per burst,
-    // and most of those streams stalled). An explicit preset stays as is.
-    let _ = host.le_take_mediatek_stall();
-    let mediatek_stalled = std::cell::Cell::new(false);
-    let after_stall = |asked: &mut LeStreamRequest| {
-        if le.preset.is_some() {
-            return;
-        }
-        if host.le_take_mediatek_stall() && !mediatek_stalled.replace(true) {
-            tracing::info!("LE Audio: stalled on a MediaTek adapter: low latency first");
-        }
-        if mediatek_stalled.get() {
-            asked.preset_order = le_audio::presets::low_latency_first(&asked.preset_order);
-        }
-    };
     // `skip`: members of the set on their way off, left out (they join later)
     let connect_and_stream = |how: SetUp, skip: &[[u8; 6]]| -> Result<LeStreamStarted, Msg> {
         // (a rejoin keeps the status "earbud back" its caller shows)
@@ -665,7 +648,6 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         let t = Instant::now();
         let mut asked = request.clone();
         asked.conversational = mic_live.get() && !mic_refused.get();
-        after_stall(&mut asked);
         let mut r = host.le_start_stream(ids.clone(), asked.clone(), &le_silence_set);
         if let Err(e) = &r
             && asked.conversational
@@ -711,7 +693,6 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         host.le_set_member_wait(Some(Duration::ZERO));
         let mut asked = request.clone();
         asked.conversational = mic_live.get() && !mic_refused.get();
-        after_stall(&mut asked);
         host.le_start_stream(ids, asked, &le_silence_set).map_err(|e| {
             host.le_stop_stream();
             Msg::with("error.le_audio_stream", &[&e])

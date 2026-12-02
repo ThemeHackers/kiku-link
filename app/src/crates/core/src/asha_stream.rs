@@ -32,8 +32,9 @@ pub const CODEC_NAME: &str = "G.722 (ASHA)";
 const READY_WAIT: Duration = Duration::from_secs(5);
 /// How long the other side of a pair is looked for
 const PARTNER_SCAN: Duration = Duration::from_secs(4);
-/// The volume the hearing aids start with (-128 muted to 0): the slider and
-/// VolumeSync change it from there
+/// The volume hearing aids start with the first time (-128 muted to 0): the
+/// slider and VolumeSync change it from there, and the next stream starts
+/// at the volume they played at last ([`crate::asha::saved_volume`])
 const START_VOLUME: i8 = -20;
 /// Set-ups after a hearing aid went away
 const RECONNECT_ATTEMPTS: u32 = 3;
@@ -102,9 +103,11 @@ fn set_up(host: &Arc<BtHost>, req: &StreamRequest, stopped: &dyn Fn() -> bool) -
     if stopped() {
         return Err(Msg::new("status.ready"));
     }
-    let stream = AshaStream::start(host, aids, START_VOLUME, false, 0)
-        .map_err(|e| Msg::with("error.hearing_aid_stream", &[&e]))?;
-    host.asha_volume_targets(stream.volume_targets(), START_VOLUME);
+    let volume = crate::asha::saved_volume(req.device).unwrap_or(START_VOLUME);
+    tracing::info!("ASHA: starting at volume {volume}");
+    let stream =
+        AshaStream::start(host, aids, volume, false, 0).map_err(|e| Msg::with("error.hearing_aid_stream", &[&e]))?;
+    host.asha_volume_targets(stream.volume_targets(), volume);
     let default = match req.source.default_switch_device() {
         Some((id, name)) => DefaultDeviceGuard::switch_to(id, name),
         None => DefaultDeviceGuard(None),
@@ -204,6 +207,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mutes_output = req.mutes_output(&req.source);
     let mut output_mute = OutputMute::new();
     let mut shown_volume = None;
+    // The hearing aids are muted for Windows' mute
+    let mut muted = false;
     // The end was reported already (the hearing aids are off, or could not
     // be reached again)
     let mut reported = false;
@@ -217,9 +222,19 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         }
         if let Some(level) = host.le_remote_volume().filter(|&l| Some(l) != shown_volume) {
             shown_volume = Some(level);
+            crate::asha::remember_volume(req.device, bt_host::asha_volume_of_level(level));
             inner.send_event(crate::service::ServiceEvent::Volume(level));
         }
         output_mute.tick(mutes_output);
+        // Windows' mute: the synced device muted by the user, or the mute
+        // key while the session keeps the output muted
+        let silenced = volume.as_ref().is_some_and(|v| v.muted_by_user(mutes_output))
+            || (mutes_output && crate::mute_output::key_silenced());
+        if playing.is_some() && silenced != muted {
+            muted = silenced;
+            host.asha_mute(muted);
+            tracing::info!("ASHA: hearing aids {}", if muted { "muted" } else { "unmuted" });
+        }
         if playing.as_ref().is_some_and(|p| !p.stream.lost() && !p.audio.ended()) {
             continue;
         }
@@ -261,6 +276,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         match again {
             Some(p) => {
                 shown_volume = None;
+                // A new stream starts unmuted
+                muted = false;
                 report(&p);
                 playing = Some(p);
             }
@@ -276,6 +293,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     if let Some(p) = playing.take() {
         tear_down(&host, p);
     }
+    crate::asha::save_volumes();
     if let Some(mut v) = volume.take() {
         v.stop();
     }

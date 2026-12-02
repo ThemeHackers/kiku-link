@@ -1772,8 +1772,6 @@ fn apply_dev_overrides(settings: &Settings) {
         tracing::warn!("Developer > Debug: command not sent: {e}");
         None
     });
-    // A typed command takes the ISO setup command's place
-    let command = command.or_else(|| debug.mtk_iso_setup.then(|| bt_host::debug_command::ISO_SETUP.to_vec()));
     bt_host::debug_command::set(command);
     bt_host::debug_command::set_iso_queue(debug.mtk_iso_queue);
     bt_host::debug_command::set_before_reset(debug.mtk_command_before_reset);

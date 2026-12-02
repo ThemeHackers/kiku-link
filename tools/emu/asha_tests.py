@@ -68,7 +68,12 @@ CASES = {
     # {aid}: the private address the hearing aid advertised first
     'asha-new-address': ('emu_asha.py', ['--layout', 'left', '--new-address-after-scan'],
                          ['--asha', '{aid}', '--scan', '3'], {'left': ([1000, 1500], [])}),
+    'asha-volume-kept': ('emu_asha.py', ['--layout', 'left'], ['--asha', LEFT, '--asha-volume', str(VOLUME)],
+                         {'left': ([1000, 1500], [])}),
 }
+# Cases that run BlueCaster a second time with the same settings, without
+# --asha-volume: the hearing aid starts at the volume it played at last
+AGAIN = {'asha-volume-kept'}
 
 
 def tone_share(pcm, hz):
@@ -99,6 +104,11 @@ def run_case(rt, args, case, port):
         rc, text = rt.run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
                                '--hci-capture', os.path.join(out, 'bluecaster.pklg'), '--test-tone',
                                '--duration', str(seconds)] + cli_args, env, seconds + 90)
+        if case in AGAIN and rc == 0:
+            again_args = [a for a in cli_args if a not in ('--asha-volume', str(VOLUME))]
+            rc, again = rt.run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--test-tone',
+                                    '--duration', '2'] + again_args, env, 2 + 90)
+            text += '\n--- second run ---\n' + again
         with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
             f.write(text)
     finally:
@@ -126,6 +136,10 @@ def run_case(rt, args, case, port):
                             f'expected {(1, 0, volume, other)}')
         if '--asha-volume' in cli_args and not bimodal and f'asha: {side} volume {VOLUME}' not in emu_text:
             failures.append(f'{side}: the volume {VOLUME} was not set')
+        if case in AGAIN:
+            starts = re.findall(rf'^asha: {side} start codec=\d+ type=\d+ volume=(-?\d+)', emu_text, re.M)
+            if len(starts) < 2 or int(starts[1]) != VOLUME:
+                failures.append(f'{side}: the second run did not start at {VOLUME} (starts {starts})')
         told = f'asha: {side} status 1' in emu_text
         if len(sides) == 2 and told != (index == 0):
             failures.append(f'{side}: {"" if told else "not "}told that the other side is connected')

@@ -130,6 +130,65 @@ pub fn load_known(path: &std::path::Path) {
     tracing::debug!("ASHA: {} known hearing aid address(es)", list.len());
     *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = list;
     *KNOWN_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.to_path_buf());
+    let volumes: Vec<([u8; 6], i8)> = std::fs::read_to_string(path.with_file_name(VOLUMES_FILE))
+        .map(|t| t.lines().filter_map(parse_volume).collect())
+        .unwrap_or_default();
+    *VOLUMES.lock().unwrap_or_else(|e| e.into_inner()) = volumes;
+}
+
+/// The volume each hearing aid played at last (by the address it is saved
+/// with), kept in [`VOLUMES_FILE`] beside [`KNOWN_FILE`]: its next stream
+/// starts at that volume. The hearing aid itself cannot be asked for it.
+static VOLUMES: Mutex<Vec<([u8; 6], i8)>> = Mutex::new(Vec::new());
+/// The file in the pairing folder: "AA:BB:CC:DD:EE:FF <volume, -127 to 0>"
+pub const VOLUMES_FILE: &str = "hearing_aid_volumes.txt";
+
+fn parse_volume(line: &str) -> Option<([u8; 6], i8)> {
+    let mut f = line.split_whitespace();
+    let addr = bt_host::parse_addr(f.next()?)?;
+    let volume: i8 = f.next()?.parse().ok()?;
+    (volume > -128 && volume <= 0).then_some((addr, volume))
+}
+
+/// The volume the hearing aid saved at `address` played at last
+pub fn saved_volume(address: [u8; 6]) -> Option<i8> {
+    VOLUMES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(a, _)| *a == address).map(|(_, v)| *v)
+}
+
+/// Remembers the volume of the hearing aid saved at `address` (a muted
+/// volume is not: the next stream would start silent).
+/// [`save_volumes`] writes it to the file.
+pub fn remember_volume(address: [u8; 6], volume: i8) {
+    if volume == -128 || volume > 0 {
+        return;
+    }
+    let mut volumes = VOLUMES.lock().unwrap_or_else(|e| e.into_inner());
+    volumes.retain(|(a, _)| *a != address);
+    volumes.push((address, volume));
+    if volumes.len() > KNOWN_MAX {
+        volumes.remove(0);
+    }
+}
+
+/// Writes the remembered volumes to [`VOLUMES_FILE`]
+pub fn save_volumes() {
+    let text: String = VOLUMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|(a, v)| format!("{} {v}\n", bt_host::addr_str(a)))
+        .collect();
+    let Some(path) =
+        KNOWN_PATH.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| p.with_file_name(VOLUMES_FILE))
+    else {
+        return;
+    };
+    if std::fs::read_to_string(&path).is_ok_and(|old| old == text) {
+        return;
+    }
+    if let Err(e) = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text)) {
+        tracing::warn!("ASHA: the hearing aid volumes could not be saved: {e}");
+    }
 }
 
 /// "AA:BB:CC:DD:EE:FF <address type> <L|R> <1: one of a pair> <HiSyncId, 4 bytes hex>"
@@ -846,11 +905,7 @@ mod tests {
         let saved = LeAddr { addr: [0x7E, 0x5A, 0x23, 0x4A, 0x8E, 0x3E], addr_type: LeAddr::RANDOM };
         remember_known(saved, advert);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(
-            text,
-            "7E:5A:23:4A:8E:3E 1 L 0 c5944be4
-"
-        );
+        assert_eq!(text, "7E:5A:23:4A:8E:3E 1 L 0 c5944be4\n");
         // A restart: read back, and found by the saved address without a scan
         KNOWN.lock().unwrap().clear();
         load_known(&path);
@@ -860,6 +915,19 @@ mod tests {
         assert_eq!(parse_known("7E:5A:23:4A:8E:3E 1 R 1 c594"), None);
         let right = parse_known("00:A2:D0:00:00:23 0 R 1 a2d00000").unwrap();
         assert_eq!(right.1, HearingAidAdvert { right: true, binaural: true, set: [0xA2, 0xD0, 0, 0] });
+
+        // The volume it played at last (in the same test: the file's path
+        // is shared state). Muted is not remembered.
+        assert_eq!(saved_volume(saved.addr), None);
+        remember_volume(saved.addr, -40);
+        remember_volume(saved.addr, -128);
+        save_volumes();
+        assert_eq!(std::fs::read_to_string(dir.join("pairing").join(VOLUMES_FILE)).unwrap(), "7E:5A:23:4A:8E:3E -40\n");
+        VOLUMES.lock().unwrap().clear();
+        load_known(&path);
+        assert_eq!(saved_volume(saved.addr), Some(-40));
+        assert_eq!(parse_volume("7E:5A:23:4A:8E:3E -128"), None);
+        assert_eq!(parse_volume("7E:5A:23:4A:8E:3E 5"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

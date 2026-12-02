@@ -333,9 +333,6 @@ pub(crate) struct LeShared {
     pub low_latency: AtomicBool,
     /// Set once when a device or CIS of the running stream was lost
     pub stream_lost: AtomicBool,
-    /// Set when every CIS stalled on a MediaTek controller (taken by
-    /// `le_take_mediatek_stall`: the session's reconnects go low latency)
-    pub mediatek_stall: AtomicBool,
     /// Members of the stream's coordinated sets that were not found or
     /// went down: the stream plays on the others (CSIP prepare_group)
     pub set_members_missing: AtomicU32,
@@ -3095,9 +3092,6 @@ impl LeCore {
         // No SDU completed on any CIS for a while: as a link lost (the
         // stream is set up again)
         if let Some(why) = self.iso.take_stall() {
-            if super::iso_send::is_mediatek() {
-                self.shared.mediatek_stall.store(true, Ordering::Release);
-            }
             self.run(stack, |ctx| ctx.stream_lost(&why));
         }
     }

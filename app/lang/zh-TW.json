@@ -590,7 +590,6 @@
   "ui.dev.mtk_section": "MediaTek LE Audio",
   "ui.dev.mtk_iso_bulk": "透過批次端點傳送 LE Audio",
   "ui.dev.mtk_iso_pad": "ISO 封包填充至（位元組）",
-  "ui.dev.mtk_iso_setup": "傳送 ISO 設定命令 (FD98 56 01)",
   "ui.dev.mtk_command": "啟動後傳送的 HCI 命令（十六進位）",
   "ui.dev.mtk_command_hint": "操作碼，接著是各位元組，以空格分隔。每次連線傳送一次。",
   "ui.dev.mtk_command_before_reset": "在重設前傳送",

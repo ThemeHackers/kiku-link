@@ -335,6 +335,18 @@ impl<P: EndpointProvider> VolumeSyncer<P> {
         }
     }
 
+    /// The synced device is muted, and not by this session: `mutes_output`
+    /// says the session keeps the default output device muted
+    pub fn muted_by_user(&self, mutes_output: bool) -> bool {
+        let Some(a) = self.attached.as_ref() else { return false };
+        let ours = mutes_output
+            && match &self.choice {
+                EndpointChoice::Default => true,
+                EndpointChoice::Device(id) => self.provider.default_device().as_deref() == Some(id.as_str()),
+            };
+        !ours && a.endpoint.muted().unwrap_or(false)
+    }
+
     /// Stops syncing: the device gets the volume it had before
     pub fn stop(&mut self) {
         self.detach();
@@ -607,6 +619,9 @@ mod tests {
             self.devices.volume.borrow_mut().insert(self.id.clone(), v.clamp(0.0, 1.0));
             true
         }
+        fn muted(&self) -> Option<bool> {
+            self.devices.muted.borrow().get(&self.id).copied()
+        }
     }
 
     struct FakeProvider(Rc<Devices>);
@@ -668,6 +683,25 @@ mod tests {
         assert_eq!(percent(127), 100);
         assert_eq!(percent(64), 50);
         assert_eq!(percent(0), 0);
+    }
+
+    #[test]
+    fn a_mute_counts_unless_the_session_keeps_the_output_muted() {
+        let d = Devices::with(&[("spk", 0.8), ("cable", 0.5)]);
+        let hp = FakeHeadphones::at(40);
+        let mut s = syncer(&d, EndpointChoice::Default);
+        assert!(!s.muted_by_user(false), "not attached yet");
+        s.tick_at(true, &hp, Instant::now());
+        assert!(!s.muted_by_user(false));
+        d.muted.borrow_mut().insert("spk".into(), true);
+        assert!(s.muted_by_user(false));
+        // The session's own mute of the default output is no sign
+        assert!(!s.muted_by_user(true));
+        // Another device than the default one: its mute is the user's
+        let mut other = syncer(&d, EndpointChoice::Device("cable".into()));
+        other.tick_at(true, &hp, Instant::now());
+        d.muted.borrow_mut().insert("cable".into(), true);
+        assert!(other.muted_by_user(true));
     }
 
     #[test]

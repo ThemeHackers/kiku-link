@@ -1907,11 +1907,10 @@ impl HostApp {
             tracing::info!("shared radio: observing LE advertisements during classic audio");
         }
         self.completed_by_handle.clear();
-        // Developer > Debug: MediaTek controllers only
+        // MediaTek controllers: the ISO setup command, or Developer > Debug's
+        // (set to go before reset, the MediaTek loader sent that already)
         self.debug_command_sent = None;
-        // (set to go before reset, the MediaTek loader sent it already)
-        self.debug_command = crate::debug_command::get()
-            .filter(|_| self.controller_company == Some(0x0046) && !crate::debug_command::before_reset());
+        self.debug_command = crate::debug_command::after_init(self.controller_company == Some(0x0046));
         crate::le::iso_send::depth_for_controller(self.controller_company == Some(0x0046));
         self.send_debug_command(stack);
         let le_audio_capable = stack.controller_iso() == Some(true);
@@ -2784,7 +2783,11 @@ impl HostApp {
         let Some(packet) = self.debug_command.take() else { return };
         let opcode = u16::from_le_bytes([packet[0], packet[1]]);
         let status = stack.cmd_raw(&packet);
-        tracing::info!("debug command {packet:02X?} sent (MediaTek controller): 0x{status:02X}");
+        if packet == crate::debug_command::ISO_SETUP {
+            tracing::info!("MediaTek controller: ISO setup command (FD98 56 01) sent: 0x{status:02X}");
+        } else {
+            tracing::info!("debug command {packet:02X?} sent (MediaTek controller): 0x{status:02X}");
+        }
         if status == ERROR_CODE_SUCCESS {
             self.debug_command_sent = Some(opcode);
         }
