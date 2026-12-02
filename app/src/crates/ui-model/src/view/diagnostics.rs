@@ -109,12 +109,53 @@ pub enum IssueSeverity {
     Bad,
 }
 
+impl IssueSeverity {
+    /// Score points deducted by a finding of this severity.
+    pub const fn penalty(self) -> u8 {
+        match self {
+            IssueSeverity::Bad => 25,
+            IssueSeverity::Warn => 10,
+            IssueSeverity::Info => 0,
+        }
+    }
+
+    const fn sort_rank(self) -> u8 {
+        match self {
+            IssueSeverity::Bad => 0,
+            IssueSeverity::Warn => 1,
+            IssueSeverity::Info => 2,
+        }
+    }
+}
+
 /// A single performance finding
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub severity: IssueSeverity,
     pub key: &'static str,
+    pub cause_key: &'static str,
     pub value: String,
+}
+
+impl Finding {
+    /// Score points this finding deducts from 100%.
+    pub const fn penalty(&self) -> u8 {
+        self.severity.penalty()
+    }
+}
+
+/// Live performance score together with the issues that lowered it and any
+/// informational notes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PerformanceBreakdown {
+    pub score: u8,
+    pub status: Status,
+    /// Sum of point deductions across `issues` (before clamping the score at 0).
+    pub total_penalty: u16,
+    /// Score-lowering findings (`Bad` first, then `Warn`).
+    pub issues: Vec<Finding>,
+    /// Advisory findings (`Info`, 0 points deducted).
+    pub notes: Vec<Finding>,
 }
 
 /// Analyze stream performance metrics and return findings.
@@ -127,13 +168,13 @@ pub fn analyze_stream(s: Option<&LinkSample>) -> Vec<Finding> {
     // what the stream panel and the queue row call full, not a second set of
     // thresholds
     let queue = match queue_status(s) {
-        Status::Bad => Some((IssueSeverity::Bad, "perf.queue_overloaded")),
-        Status::Warn => Some((IssueSeverity::Warn, "perf.queue_high")),
+        Status::Bad => Some((IssueSeverity::Bad, "perf.queue_overloaded", "perf.cause.queue_overloaded")),
+        Status::Warn => Some((IssueSeverity::Warn, "perf.queue_high", "perf.cause.queue_high")),
         Status::Good => None,
     };
-    if let Some((severity, key)) = queue {
+    if let Some((severity, key, cause_key)) = queue {
         let value = if s.queue_ms.is_some() { wait_text(Some(s)) } else { queue_text(Some(s)) };
-        findings.push(Finding { severity, key, value });
+        findings.push(Finding { severity, key, cause_key, value });
     }
 
     // Encoder load analysis
@@ -142,19 +183,34 @@ pub fn analyze_stream(s: Option<&LinkSample>) -> Vec<Finding> {
             findings.push(Finding {
                 severity: IssueSeverity::Bad,
                 key: "perf.encode_overloaded",
+                cause_key: "perf.cause.encode_overloaded",
                 value: format!("{:.1}%", e.load * 100.0),
             });
         } else if e.load > 0.5 {
             findings.push(Finding {
                 severity: IssueSeverity::Warn,
                 key: "perf.encode_high",
+                cause_key: "perf.cause.encode_high",
                 value: format!("{:.1}%", e.load * 100.0),
             });
         }
-        if e.max_us > 1000.0 {
+        let frame_budget_us = (e.load > 0.001 && e.avg_us > 0.0).then(|| e.avg_us / e.load).filter(|&b| b >= 1000.0);
+        let (warn_us, bad_us) = match frame_budget_us {
+            Some(budget) => ((budget * 0.8).max(1000.0), budget.max(1500.0)),
+            None => (1000.0, f64::INFINITY),
+        };
+        if e.max_us > bad_us {
+            findings.push(Finding {
+                severity: IssueSeverity::Bad,
+                key: "perf.encode_spike",
+                cause_key: "perf.cause.encode_spike",
+                value: format!("{} µs", js_round(e.max_us)),
+            });
+        } else if e.max_us > warn_us {
             findings.push(Finding {
                 severity: IssueSeverity::Warn,
                 key: "perf.encode_spike",
+                cause_key: "perf.cause.encode_spike",
                 value: format!("{} µs", js_round(e.max_us)),
             });
         }
@@ -165,17 +221,37 @@ pub fn analyze_stream(s: Option<&LinkSample>) -> Vec<Finding> {
         findings.push(Finding {
             severity: IssueSeverity::Warn,
             key: "perf.airtime_high",
+            cause_key: "perf.cause.airtime_high",
             value: format!("{:.1}%", s.airtime * 100.0),
         });
     }
 
-    // Controller backlog analysis
-    if let Some(backlog) = s.controller_backlog
+    // Controller backlog analysis: prefer real time (ms) so different codecs'
+    // packet rates are judged on the same latency scale; fall back to packets
+    // when ms is unavailable.
+    if let Some(ms) = s.controller_backlog_ms {
+        if ms > 120.0 {
+            findings.push(Finding {
+                severity: IssueSeverity::Bad,
+                key: "perf.backlog_high",
+                cause_key: "perf.cause.backlog_high",
+                value: ms_text(ms),
+            });
+        } else if ms > 60.0 {
+            findings.push(Finding {
+                severity: IssueSeverity::Warn,
+                key: "perf.backlog_high",
+                cause_key: "perf.cause.backlog_high",
+                value: ms_text(ms),
+            });
+        }
+    } else if let Some(backlog) = s.controller_backlog
         && backlog > 10
     {
         findings.push(Finding {
             severity: IssueSeverity::Warn,
             key: "perf.backlog_high",
+            cause_key: "perf.cause.backlog_high",
             value: t!("ui.diag.backlog_packets", backlog),
         });
     }
@@ -185,6 +261,7 @@ pub fn analyze_stream(s: Option<&LinkSample>) -> Vec<Finding> {
         findings.push(Finding {
             severity: IssueSeverity::Info,
             key: "perf.low_packet_rate",
+            cause_key: "perf.cause.low_packet_rate",
             value: format!("{:.1}/s", s.packets_per_second),
         });
     }
@@ -196,6 +273,7 @@ pub fn analyze_stream(s: Option<&LinkSample>) -> Vec<Finding> {
             findings.push(Finding {
                 severity: IssueSeverity::Warn,
                 key: "perf.afh_few_channels",
+                cause_key: "perf.cause.afh_few_channels",
                 value: usable.to_string(),
             });
         }
@@ -205,6 +283,7 @@ pub fn analyze_stream(s: Option<&LinkSample>) -> Vec<Finding> {
                 findings.push(Finding {
                     severity: IssueSeverity::Info,
                     key: "perf.afh_avoiding",
+                    cause_key: "perf.cause.afh_avoiding",
                     value: avoided.to_string(),
                 });
             }
@@ -224,12 +303,14 @@ pub fn analyze_link(d: Option<&LinkDetails>) -> Vec<Finding> {
             findings.push(Finding {
                 severity: IssueSeverity::Bad,
                 key: "perf.link_quality_low",
+                cause_key: "perf.cause.link_quality_low",
                 value: format!("{}/255", q),
             });
         } else if q < 180 {
             findings.push(Finding {
                 severity: IssueSeverity::Warn,
                 key: "perf.link_quality_moderate",
+                cause_key: "perf.cause.link_quality_moderate",
                 value: format!("{}/255", q),
             });
         }
@@ -238,7 +319,12 @@ pub fn analyze_link(d: Option<&LinkDetails>) -> Vec<Finding> {
     if let Some(n) = d.failed_contacts_stream
         && n > 5
     {
-        findings.push(Finding { severity: IssueSeverity::Warn, key: "perf.failed_contacts", value: n.to_string() });
+        findings.push(Finding {
+            severity: IssueSeverity::Warn,
+            key: "perf.failed_contacts",
+            cause_key: "perf.cause.failed_contacts",
+            value: n.to_string(),
+        });
     }
 
     if let Some(rate) = d.failed_contacts_per_second
@@ -247,6 +333,7 @@ pub fn analyze_link(d: Option<&LinkDetails>) -> Vec<Finding> {
         findings.push(Finding {
             severity: IssueSeverity::Bad,
             key: "perf.high_failure_rate",
+            cause_key: "perf.cause.high_failure_rate",
             value: format!("{:.1}/s", rate),
         });
     }
@@ -255,6 +342,7 @@ pub fn analyze_link(d: Option<&LinkDetails>) -> Vec<Finding> {
         findings.push(Finding {
             severity: IssueSeverity::Info,
             key: "perf.role_changes",
+            cause_key: "perf.cause.role_changes",
             value: d.role_changes.to_string(),
         });
     }
@@ -263,6 +351,7 @@ pub fn analyze_link(d: Option<&LinkDetails>) -> Vec<Finding> {
         findings.push(Finding {
             severity: IssueSeverity::Info,
             key: "perf.sniff_entries",
+            cause_key: "perf.cause.sniff_entries",
             value: d.sniff_entries.to_string(),
         });
     }
@@ -279,11 +368,13 @@ pub fn analyze_capture(gaps: u64, lost_ms: Option<f64>) -> Vec<Finding> {
             Some(ms) if ms > 100.0 => findings.push(Finding {
                 severity: IssueSeverity::Bad,
                 key: "perf.capture_lost",
+                cause_key: "perf.cause.capture_lost",
                 value: capture_ms_text(ms),
             }),
             Some(ms) if ms > 10.0 => findings.push(Finding {
                 severity: IssueSeverity::Warn,
                 key: "perf.capture_gaps",
+                cause_key: "perf.cause.capture_gaps",
                 value: capture_ms_text(ms),
             }),
             // A discontinuity still matters when Windows could not measure
@@ -291,6 +382,7 @@ pub fn analyze_capture(gaps: u64, lost_ms: Option<f64>) -> Vec<Finding> {
             _ => findings.push(Finding {
                 severity: IssueSeverity::Info,
                 key: "perf.capture_gaps_count",
+                cause_key: "perf.cause.capture_gaps_count",
                 value: gaps.to_string(),
             }),
         }
@@ -311,19 +403,67 @@ fn recent_delta(
     }
 }
 
+/// Second-highest value in a short trailing window: filters out single-tick
+/// scheduling blips while reacting within ~0.5 s to sustained problems.
+fn sustained_f64(vals: impl Iterator<Item = f64>) -> Option<f64> {
+    let mut v: Vec<f64> = vals.filter(|x| x.is_finite()).collect();
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f64::total_cmp);
+    Some(if v.len() >= 3 { v[v.len() - 2] } else { v[v.len() - 1] })
+}
+
+fn sustained_u32(vals: impl Iterator<Item = u32>) -> Option<u32> {
+    let mut v: Vec<u32> = vals.collect();
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_unstable();
+    Some(if v.len() >= 3 { v[v.len() - 2] } else { v[v.len() - 1] })
+}
+
+/// Builds a smoothed instantaneous sample over the last ~1 s (up to 4 ticks)
+/// so one-tick transient spikes do not bounce the live score.
+fn smoothed_stream_sample(samples: &[LinkSample]) -> LinkSample {
+    let now = samples.last().expect("non-empty samples");
+    if samples.len() < 3 {
+        return now.clone();
+    }
+    let tail = &samples[samples.len().saturating_sub(4)..];
+    let mut s = now.clone();
+    s.queue_ms = sustained_u32(tail.iter().filter_map(|x| x.queue_ms));
+    s.queue_depth = sustained_u32(tail.iter().map(|x| x.queue_depth)).unwrap_or(now.queue_depth);
+    s.airtime = sustained_f64(tail.iter().map(|x| x.airtime)).unwrap_or(now.airtime);
+    s.controller_backlog = sustained_u32(tail.iter().filter_map(|x| x.controller_backlog));
+    s.controller_backlog_ms = sustained_f64(tail.iter().filter_map(|x| x.controller_backlog_ms));
+    if let Some(enc) = s.encode.as_deref_mut() {
+        if let Some(load) = sustained_f64(tail.iter().filter_map(|x| x.encode.as_deref().map(|e| e.load))) {
+            enc.load = load;
+        }
+        if let Some(max_us) = sustained_f64(tail.iter().filter_map(|x| x.encode.as_deref().map(|e| e.max_us))) {
+            enc.max_us = max_us;
+        }
+    }
+    s
+}
+
 /// Analyze the most recent window using the same sample span as the link
 /// quality indicator. Cumulative counters are differenced so old incidents
 /// stop affecting the score once they leave the window.
 pub fn analyze_performance(samples: &[LinkSample], fallback_rate: Option<u32>) -> Vec<Finding> {
     let Some(now) = samples.last() else { return Vec::new() };
-    let before = &samples[samples.len().saturating_sub(QUALITY_DROP_SAMPLES)];
-    let mut findings = analyze_stream(Some(now));
+    let start = samples.len().saturating_sub(QUALITY_DROP_SAMPLES);
+    let before = &samples[start];
+    let smoothed = smoothed_stream_sample(samples);
+    let mut findings = analyze_stream(Some(&smoothed));
 
     let packet_drops = recent_delta(now, before, |s| s.dropped, |t| t.dropped);
     if packet_drops > 0 {
         findings.push(Finding {
             severity: if packet_drops > 5 { IssueSeverity::Bad } else { IssueSeverity::Warn },
             key: "perf.packet_drops",
+            cause_key: "perf.cause.packet_drops",
             value: packet_drops.to_string(),
         });
     }
@@ -333,8 +473,61 @@ pub fn analyze_performance(samples: &[LinkSample], fallback_rate: Option<u32>) -
         findings.push(Finding {
             severity: IssueSeverity::Warn,
             key: "perf.encoder_dropped_frames",
+            cause_key: "perf.cause.encoder_dropped_frames",
             value: encoder_drops.to_string(),
         });
+    }
+
+    // LE Audio ISO jitter-buffer underruns and overflows over the window
+    if let Some(iso_now) = now.iso.as_ref()
+        && let Some(iso_before) = samples[start..].iter().find_map(|s| s.iso.as_ref())
+    {
+        let underruns = iso_now.underruns.saturating_sub(iso_before.underruns);
+        if underruns > 0 {
+            findings.push(Finding {
+                severity: if underruns > 2 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+                key: "perf.iso_underruns",
+                cause_key: "perf.cause.iso_underruns",
+                value: underruns.to_string(),
+            });
+        }
+        let iso_dropped = iso_now.dropped.saturating_sub(iso_before.dropped);
+        if iso_dropped > 0 {
+            findings.push(Finding {
+                severity: if iso_dropped > 2 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+                key: "perf.iso_dropped",
+                cause_key: "perf.cause.iso_dropped",
+                value: iso_dropped.to_string(),
+            });
+        }
+    }
+
+    // Headset / HFP microphone uplink air loss and PLC over the window
+    if let Some(rx_now) = now.voice_rx.as_ref()
+        && let Some(rx_before) = samples[start..].iter().find_map(|s| s.voice_rx.as_ref())
+    {
+        let packets = rx_now.packets.saturating_sub(rx_before.packets);
+        let bad = rx_now.bad.saturating_sub(rx_before.bad);
+        let concealed = rx_now.concealed.saturating_sub(rx_before.concealed);
+        let damaged = bad.max(concealed);
+        if packets >= 10 && damaged > 0 {
+            let loss_pct = damaged as f64 * 100.0 / packets as f64;
+            if loss_pct > 5.0 {
+                findings.push(Finding {
+                    severity: IssueSeverity::Bad,
+                    key: "perf.voice_rx_loss",
+                    cause_key: "perf.cause.voice_rx_loss",
+                    value: pct_text(loss_pct),
+                });
+            } else if loss_pct > 1.0 {
+                findings.push(Finding {
+                    severity: IssueSeverity::Warn,
+                    key: "perf.voice_rx_loss",
+                    cause_key: "perf.cause.voice_rx_loss",
+                    value: pct_text(loss_pct),
+                });
+            }
+        }
     }
 
     if let Some(mut details) = now.link_details.as_deref().cloned() {
@@ -360,6 +553,7 @@ pub fn analyze_performance(samples: &[LinkSample], fallback_rate: Option<u32>) -
     let rate = now.source_rate.filter(|&r| r > 0).or(fallback_rate.filter(|&r| r > 0));
     let lost_ms = if lost_frames == 0 { Some(0.0) } else { rate.map(|rate| lost_frames as f64 * 1000.0 / rate as f64) };
     findings.extend(analyze_capture(gaps, lost_ms));
+    findings.sort_by_key(|f| f.severity.sort_rank());
     findings
 }
 
@@ -449,13 +643,32 @@ pub fn performance_summary(samples: &[LinkSample], fallback_rate: Option<u32>) -
 pub fn performance_score(findings: &[Finding]) -> u8 {
     let mut score: i32 = 100;
     for f in findings {
-        match f.severity {
-            IssueSeverity::Bad => score -= 25,
-            IssueSeverity::Warn => score -= 10,
-            IssueSeverity::Info => {}
-        }
+        score -= i32::from(f.penalty());
     }
     score.clamp(0, 100) as u8
+}
+
+/// Status colour for a performance score and its findings.
+pub fn performance_status(score: u8, findings: &[Finding]) -> Status {
+    if score <= 75 || findings.iter().any(|f| f.severity == IssueSeverity::Bad) {
+        Status::Bad
+    } else if score < 100 {
+        Status::Warn
+    } else {
+        Status::Good
+    }
+}
+
+/// Split findings into score-lowering issues (Bad first, then Warn) and
+/// informational notes, together with the resulting score and total deduction.
+pub fn performance_breakdown(findings: &[Finding]) -> PerformanceBreakdown {
+    let mut issues: Vec<Finding> = findings.iter().filter(|f| f.penalty() > 0).cloned().collect();
+    issues.sort_by_key(|f| f.severity.sort_rank());
+    let notes: Vec<Finding> = findings.iter().filter(|f| f.penalty() == 0).cloned().collect();
+    let total_penalty: u16 = issues.iter().map(|f| u16::from(f.penalty())).sum();
+    let score = performance_score(&issues);
+    let status = performance_status(score, &issues);
+    PerformanceBreakdown { score, status, total_penalty, issues, notes }
 }
 
 /// The send queue's colour: how full it is, by its wait where the core
@@ -1178,6 +1391,36 @@ mod tests {
     }
 
     #[test]
+    fn breakdown_separates_causes_and_sorts_by_impact() {
+        let clean = performance_breakdown(&[]);
+        assert_eq!((clean.score, clean.status, clean.total_penalty), (100, Status::Good, 0));
+        assert!(clean.issues.is_empty());
+        assert!(clean.notes.is_empty());
+
+        let info_only = performance_breakdown(&analyze_capture(2, None));
+        assert_eq!((info_only.score, info_only.status, info_only.total_penalty), (100, Status::Good, 0));
+        assert!(info_only.issues.is_empty());
+        assert_eq!(info_only.notes.len(), 1);
+        assert_eq!(info_only.notes[0].cause_key, "perf.cause.capture_gaps_count");
+
+        let mut mixed = analyze_capture(2, None);
+        mixed.extend(analyze_capture(2, Some(40.0)));
+        mixed.extend(analyze_capture(2, Some(250.0)));
+        let b = performance_breakdown(&mixed);
+        assert_eq!((b.score, b.status, b.total_penalty), (65, Status::Bad, 35));
+        assert_eq!(b.issues.len(), 2);
+        assert_eq!(b.issues[0].severity, IssueSeverity::Bad);
+        assert_eq!(b.issues[0].penalty(), 25);
+        assert_eq!(b.issues[1].severity, IssueSeverity::Warn);
+        assert_eq!(b.issues[1].penalty(), 10);
+        assert_eq!(b.notes.len(), 1);
+
+        let warn_only = performance_breakdown(&analyze_capture(2, Some(40.0)));
+        assert_eq!((warn_only.score, warn_only.status, warn_only.total_penalty), (90, Status::Warn, 10));
+        assert_eq!(warn_only.issues.len(), 1);
+    }
+
+    #[test]
     fn every_analysis_key_is_in_the_language_files() {
         let stream = LinkSample {
             queue_ms: Some(150),
@@ -1215,14 +1458,27 @@ mod tests {
         findings.extend(analyze_capture(2, None));
         for f in &findings {
             assert!(crate::i18n::has_key(f.key), "missing translation: {}", f.key);
+            assert!(crate::i18n::has_key(f.cause_key), "missing cause translation: {}", f.cause_key);
         }
         // The analysis card and tab's own texts
         for key in [
             "perf.score",
             "perf.no_issues",
             "perf.not_streaming",
+            "perf.reasons_below_100",
+            "perf.penalty",
+            "perf.info_badge",
+            "perf.notes_heading",
             "perf.packet_drops",
+            "perf.cause.packet_drops",
             "perf.encoder_dropped_frames",
+            "perf.cause.encoder_dropped_frames",
+            "perf.iso_underruns",
+            "perf.cause.iso_underruns",
+            "perf.iso_dropped",
+            "perf.cause.iso_dropped",
+            "perf.voice_rx_loss",
+            "perf.cause.voice_rx_loss",
             "ui.diag.tab_analysis",
             "diag.analysis.summary",
             "diag.analysis.window",
@@ -1237,5 +1493,48 @@ mod tests {
         ] {
             assert!(crate::i18n::has_key(key), "missing translation: {key}");
         }
+    }
+
+    #[test]
+    fn analysis_handles_codec_budget_ms_backlog_smoothing_and_le_voice() {
+        // 1) AAC 48 kHz (21.3 ms frame budget): a 1.5 ms spike is < 80% budget -> no false alarm
+        let aac_ok = LinkSample {
+            encode: Some(Box::new(EncodeLoad { load: 0.05, avg_us: 1066.0, max_us: 1500.0 })),
+            controller_backlog: Some(15),
+            controller_backlog_ms: Some(40.0), // 40 ms <= 60 ms -> fine despite 15 packets
+            ..Default::default()
+        };
+        assert!(analyze_stream(Some(&aac_ok)).is_empty());
+
+        // 2) Controller backlog > 120 ms is Bad even at low packet count
+        let slow_backlog =
+            LinkSample { controller_backlog: Some(4), controller_backlog_ms: Some(140.0), ..Default::default() };
+        let f = analyze_stream(Some(&slow_backlog));
+        assert_eq!((f[0].severity, f[0].key, f[0].value.as_str()), (IssueSeverity::Bad, "perf.backlog_high", "140 ms"));
+
+        // 3) Single-tick spike in a 4-sample window is filtered out by sustained smoothing
+        let clean = LinkSample { queue_ms: Some(10), ..Default::default() };
+        let blip = LinkSample { queue_ms: Some(180), ..Default::default() };
+        let f_blip = analyze_performance(&[clean.clone(), clean.clone(), clean.clone(), blip.clone()], None);
+        assert!(f_blip.is_empty(), "single tick blip should not drop score: {f_blip:?}");
+        // Two sustained high ticks trigger immediately
+        let f_sustained = analyze_performance(&[clean.clone(), clean.clone(), blip.clone(), blip], None);
+        assert_eq!(f_sustained[0].key, "perf.queue_overloaded");
+
+        // 4) LE Audio ISO underruns and drops + Voice RX air loss
+        let iso0 = LinkSample {
+            iso: Some(ipc::IsoCounters { cis: 2, sdu_sets: 100, underruns: 1, dropped: 0, ..Default::default() }),
+            voice_rx: Some(ipc::VoiceRxCounters { packets: 100, bad: 0, concealed: 0 }),
+            ..Default::default()
+        };
+        let iso1 = LinkSample {
+            iso: Some(ipc::IsoCounters { cis: 2, sdu_sets: 200, underruns: 4, dropped: 1, ..Default::default() }),
+            voice_rx: Some(ipc::VoiceRxCounters { packets: 200, bad: 8, concealed: 6 }),
+            ..Default::default()
+        };
+        let f_le = analyze_performance(&[iso0, iso1], None);
+        assert!(f_le.iter().any(|x| x.key == "perf.iso_underruns" && x.severity == IssueSeverity::Bad));
+        assert!(f_le.iter().any(|x| x.key == "perf.iso_dropped" && x.severity == IssueSeverity::Warn));
+        assert!(f_le.iter().any(|x| x.key == "perf.voice_rx_loss" && x.severity == IssueSeverity::Bad));
     }
 }

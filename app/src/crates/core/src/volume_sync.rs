@@ -37,6 +37,12 @@ use crate::stream::{SourceRequest, VolumeSync};
 /// flight). Wait before reading it as a change made on the headphones.
 pub const HOLD: Duration = Duration::from_secs(1);
 
+/// Maximum AVRCP delta (on the 0..127 scale) treated as hardware step
+/// quantization when a headphone settles after a Windows volume request
+/// (half of a common 16-step stride `127 / 16 ≈ 8`). Absorbing this once at
+/// hold expiry prevents the Windows slider from jerking or snapping back.
+pub const QUANTIZATION_TOLERANCE: u8 = 4;
+
 /// The headphone side: where the headphone volume lives (AVRCP absolute
 /// volume, 0..127)
 pub trait Headphones {
@@ -325,7 +331,19 @@ impl<P: EndpointProvider> VolumeSyncer<P> {
             }
             return;
         }
+        // First tick after the settling hold expires: if the headphones landed
+        // within a coarse hardware step of what Windows asked for (e.g. 16-step
+        // AVRCP rounding 70 -> 72), accept it as the new baseline without
+        // jerking the Windows slider.
+        let just_settled = self.hold_until.take().is_some();
         if hp != last_headphones {
+            if just_settled && hp.abs_diff(last_headphones) <= QUANTIZATION_TOLERANCE {
+                tracing::debug!(
+                    "volume sync: headphones quantized {last_headphones} -> {hp} on settle; keeping Windows at {windows}"
+                );
+                self.last_headphones = Some(hp);
+                return;
+            }
             tracing::debug!(
                 "volume sync: headphones -> Windows {hp} ({}%), was {last_headphones}, Windows at {windows}",
                 percent(hp)
@@ -802,6 +820,33 @@ mod tests {
         // What the device took is the reference: no request goes out
         s.tick_at(true, &hp, t0 + Duration::from_millis(200));
         assert!(hp.requests.borrow().is_empty());
+    }
+
+    #[test]
+    fn coarse_headphone_step_quantization_does_not_jerk_windows() {
+        let d = Devices::with(&[("spk", 0.5)]);
+        let hp = FakeHeadphones::at(64);
+        let mut s = syncer(&d, EndpointChoice::Default);
+        let t0 = Instant::now();
+        s.tick_at(true, &hp, t0);
+
+        // User moves Windows to 70; 16-step headphones quantize to nearest step 72
+        d.set_level("spk", 70);
+        s.tick_at(true, &hp, t0 + Duration::from_millis(200));
+        assert_eq!(*hp.requests.borrow(), vec![70]);
+        hp.volume.set(Some(72));
+
+        // After the hold expires, 72 is absorbed as the quantized baseline:
+        // Windows stays at 70 instead of jerking to 72
+        s.tick_at(true, &hp, t0 + Duration::from_millis(1300));
+        assert_eq!(d.level("spk"), 70);
+        assert_eq!(*hp.requests.borrow(), vec![70]);
+
+        // Later, a genuine button press on the headphones (even a small step
+        // from 72 -> 74) syncs to Windows immediately
+        hp.volume.set(Some(74));
+        s.tick_at(true, &hp, t0 + Duration::from_millis(1500));
+        assert_eq!(d.level("spk"), 74);
     }
 
     #[test]

@@ -1,4 +1,6 @@
-//! Noise gate and look-ahead peak limiter.
+//! Noise gate, look-ahead peak limiter, and stereo/multi-channel linked true-peak limiter.
+
+use std::f64::consts::PI;
 
 #[inline]
 fn coef(ms: f32, sample_rate: f32) -> f32 {
@@ -162,6 +164,199 @@ impl Limiter {
     }
 }
 
+/// 4x polyphase windowed-sinc inter-sample true-peak detector (12 taps/phase,
+/// Blackman window, unity DC gain per phase). Detects inter-sample peaks that
+/// exceed discrete sample peaks by up to +3 dB (e.g. Fs/4 tones, brick-walled
+/// masters) so downstream lossy Bluetooth codecs and headphone DACs do not clip.
+const TP_HALF: usize = 6;
+const TP_TAPS: usize = TP_HALF * 2;
+/// Center tap index in `hist` (phase 0 = exact input sample delayed by `TP_HALF`).
+const TP_CENTER: usize = TP_HALF - 1;
+
+fn true_peak_phases() -> [[f32; TP_TAPS]; 3] {
+    let mut phases = [[0.0f32; TP_TAPS]; 3];
+    for (p_idx, row) in phases.iter_mut().enumerate() {
+        let frac = (p_idx + 1) as f64 / 4.0;
+        let center = TP_CENTER as f64 + frac;
+        let mut raw = [0.0f64; TP_TAPS];
+        let mut sum = 0.0;
+        for (k, v) in raw.iter_mut().enumerate() {
+            let u = center - k as f64;
+            let sinc = if u.abs() < 1e-9 { 1.0 } else { (PI * u).sin() / (PI * u) };
+            let t = (u / TP_HALF as f64 + 1.0) / 2.0;
+            let w = if (0.0..=1.0).contains(&t) {
+                0.42 - 0.5 * (2.0 * PI * t).cos() + 0.08 * (4.0 * PI * t).cos()
+            } else {
+                0.0
+            };
+            *v = sinc * w;
+            sum += *v;
+        }
+        for (dst, &v) in row.iter_mut().zip(&raw) {
+            *dst = (v / sum) as f32;
+        }
+    }
+    phases
+}
+
+/// Per-channel state for 4x inter-sample true-peak detection.
+#[derive(Clone)]
+pub struct TruePeakDetector {
+    phases: [[f32; TP_TAPS]; 3],
+    hist: [f32; TP_TAPS],
+}
+
+impl Default for TruePeakDetector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TruePeakDetector {
+    pub fn new() -> Self {
+        TruePeakDetector { phases: true_peak_phases(), hist: [0.0; TP_TAPS] }
+    }
+
+    pub fn reset(&mut self) {
+        self.hist.fill(0.0);
+    }
+
+    /// Feeds one sample and returns `(aligned_sample, true_peak)` where
+    /// `aligned_sample` is the exact input delayed by [`TP_HALF`] samples and
+    /// `true_peak` bounds `|aligned_sample|` and the three 4x sub-samples
+    /// immediately following it.
+    #[inline]
+    pub fn push(&mut self, x: f32) -> (f32, f32) {
+        self.hist.copy_within(1.., 0);
+        self.hist[TP_TAPS - 1] = x;
+        let center = self.hist[TP_CENTER];
+        let mut peak = center.abs();
+        for coeffs in &self.phases {
+            let mut acc = 0.0f32;
+            for (c, s) in coeffs.iter().zip(&self.hist) {
+                acc += c * s;
+            }
+            peak = peak.max(acc.abs());
+        }
+        (center, peak)
+    }
+
+    /// Measures the maximum 4x true peak across a slice (for tests/analysis).
+    pub fn measure_peak(samples: &[f32]) -> f32 {
+        let mut d = Self::new();
+        let mut peak = 0.0f32;
+        for &s in samples {
+            let (_, tp) = d.push(s);
+            peak = peak.max(tp);
+        }
+        for _ in 0..TP_HALF {
+            let (_, tp) = d.push(0.0);
+            peak = peak.max(tp);
+        }
+        peak
+    }
+}
+
+/// Stereo / multi-channel linked look-ahead true-peak brick-wall limiter.
+///
+/// Computes one shared gain envelope from the maximum 4x inter-sample true peak
+/// across all active channels so stereo image / channel balance never shifts
+/// during limiting, and neither discrete samples nor reconstructed analog peaks
+/// exceed `ceiling_db`. Allocation-free after [`LinkedLimiter::new`].
+pub struct LinkedLimiter {
+    channels: usize,
+    tp: Vec<TruePeakDetector>,
+    delays: Vec<Vec<f32>>,
+    targets: Vec<f32>,
+    smooth: Vec<f32>,
+    pos: usize,
+    sum: f64,
+    release_gain: f32,
+    release: f32,
+}
+
+impl LinkedLimiter {
+    pub fn new(sample_rate: f32, channels: usize) -> Self {
+        let channels = channels.max(1);
+        let lookahead = ((0.0015 * sample_rate) as usize).max(1);
+        LinkedLimiter {
+            channels,
+            tp: vec![TruePeakDetector::new(); channels],
+            delays: vec![vec![0.0; lookahead]; channels],
+            targets: vec![1.0; lookahead + 1],
+            smooth: vec![1.0; lookahead],
+            pos: 0,
+            sum: lookahead as f64,
+            release_gain: 1.0,
+            release: coef(80.0, sample_rate),
+        }
+    }
+
+    /// Total delay in samples (true-peak filter alignment + look-ahead).
+    pub fn latency(&self) -> usize {
+        TP_HALF + self.delays[0].len()
+    }
+
+    pub fn reset(&mut self) {
+        for tp in &mut self.tp {
+            tp.reset();
+        }
+        for d in &mut self.delays {
+            d.fill(0.0);
+        }
+        self.targets.fill(1.0);
+        self.smooth.fill(1.0);
+        self.pos = 0;
+        self.sum = self.smooth.len() as f64;
+        self.release_gain = 1.0;
+    }
+
+    /// Processes `n` frames stored in planar channel slices `lanes[0..channels]`,
+    /// where each slice has at least `n` samples. Applies the exact same gain
+    /// to every channel per frame. Returns the deepest gain applied (1.0 = none).
+    pub fn process_planar<const N: usize>(&mut self, lanes: &mut [[f32; N]], n: usize, ceiling_db: f32) -> f32 {
+        let ch = self.channels.min(lanes.len());
+        let ceiling = db_to_lin(ceiling_db.min(0.0));
+        let look = self.smooth.len();
+        let tlen = self.targets.len();
+        let mut min_gain: f32 = 1.0;
+        for i in 0..n {
+            let mut linked_peak = 0.0f32;
+            let spos = self.pos % look;
+            for c in 0..ch {
+                let (aligned, tp) = self.tp[c].push(lanes[c][i]);
+                linked_peak = linked_peak.max(tp);
+                // Store aligned sample into look-ahead delay line; retrieve delayed
+                let delayed = self.delays[c][spos];
+                self.delays[c][spos] = aligned;
+                lanes[c][i] = delayed;
+            }
+
+            let target = if linked_peak > ceiling { ceiling / linked_peak } else { 1.0 };
+            let tpos = self.pos % tlen;
+            self.targets[tpos] = target;
+            let held = self.targets.iter().copied().fold(1.0f32, f32::min);
+
+            self.release_gain =
+                if held < self.release_gain { held } else { held + (self.release_gain - held) * self.release };
+
+            self.sum += self.release_gain as f64 - self.smooth[spos] as f64;
+            self.smooth[spos] = self.release_gain;
+            let g = (self.sum / look as f64) as f32;
+            self.pos = self.pos.wrapping_add(1);
+
+            min_gain = min_gain.min(g);
+            for lane in lanes.iter_mut().take(ch) {
+                lane[i] = (lane[i] * g).clamp(-ceiling, ceiling);
+            }
+        }
+        if self.pos % (1 << 16) < n {
+            self.sum = self.smooth.iter().map(|&v| v as f64).sum();
+        }
+        min_gain
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,5 +400,60 @@ mod tests {
         let mut buf = vec![0.0001f32; 480];
         g.process(&mut buf, GATE_OFF_DB);
         assert!(buf.iter().all(|&v| v == 0.0001));
+    }
+
+    #[test]
+    fn linked_limiter_preserves_stereo_ratio_under_limiting() {
+        let mut lim = LinkedLimiter::new(48_000.0, 2);
+        let lat = lim.latency();
+        let total = 4800;
+        let mut l_out = Vec::with_capacity(total);
+        let mut r_out = Vec::with_capacity(total);
+        let mut buf = [[0.0f32; 256]; 2];
+        for start in (0..total).step_by(256) {
+            let n = (total - start).min(256);
+            for i in 0..n {
+                let t = (start + i) as f32 * 0.05;
+                let s = t.sin();
+                // Left is 4x louder than Right and exceeds ceiling heavily
+                buf[0][i] = s * 2.0;
+                buf[1][i] = s * 0.5;
+            }
+            lim.process_planar(&mut buf, n, -1.0);
+            l_out.extend_from_slice(&buf[0][..n]);
+            r_out.extend_from_slice(&buf[1][..n]);
+        }
+        let ceiling = db_to_lin(-1.0);
+        assert!(l_out.iter().all(|&v| v.abs() <= ceiling + 1e-6));
+        for i in (lat + 200)..total {
+            if r_out[i].abs() > 0.05 {
+                let ratio = l_out[i] / r_out[i];
+                assert!((ratio - 4.0).abs() < 1e-3, "stereo shifted at {i}: ratio={ratio}");
+            }
+        }
+    }
+
+    #[test]
+    fn linked_limiter_catches_intersample_peaks() {
+        // Fs/4 sine at phase pi/4: every discrete sample is ±1/sqrt(2)*sqrt(2) = ±1.0,
+        // so its true peak between samples reaches sqrt(2) ≈ +3.01 dBTP!
+        let mut lim = LinkedLimiter::new(48_000.0, 1);
+        let total = 4800;
+        let mut out = Vec::with_capacity(total);
+        let mut buf = [[0.0f32; 256]; 1];
+        for start in (0..total).step_by(256) {
+            let n = (total - start).min(256);
+            for i in 0..n {
+                let k = start + i;
+                // Pattern +1, +1, -1, -1: discrete peak = 0.85 (< ceiling -1.0 dB = 0.891),
+                // but reconstructed inter-sample true peak = 0.85 * sqrt(2) ≈ 1.20 (+1.6 dBTP)!
+                buf[0][i] = if (k / 2) % 2 == 0 { 0.85 } else { -0.85 };
+            }
+            lim.process_planar(&mut buf, n, -1.0);
+            out.extend_from_slice(&buf[0][..n]);
+        }
+        let steady_tp = TruePeakDetector::measure_peak(&out[1000..total - 200]);
+        let ceiling = db_to_lin(-1.0);
+        assert!(steady_tp <= ceiling + 0.02, "true peak {steady_tp:.4} exceeded ceiling {ceiling:.4}");
     }
 }

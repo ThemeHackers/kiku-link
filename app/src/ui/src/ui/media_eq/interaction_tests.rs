@@ -180,11 +180,13 @@ fn the_wheel_over_a_point_changes_its_q(cx: &mut TestAppContext) {
     assert_eq!(up, ui_model::eq::round_q(1.0015f64.powf(100.0)) as f32);
     h.on(cx, w, |window, cx| wheel_at(window, p, -2.0, cx));
     assert!(saved_bands(&h)[0].q < up);
-    // A shelf has no Q: the wheel leaves it
+    // A shelf now adjusts its Q with the wheel as well
     let n = saves(&h);
     h.edit(cx, |s| s["profiles"][0]["media_eq"]["bands"][0]["band_type"] = json!("HighShelf"));
+    let shelf_q = saved_bands(&h)[0].q;
     h.on(cx, w, |window, cx| wheel_at(window, p, 1.0, cx));
-    assert_eq!(saves(&h), n);
+    assert_eq!(saves(&h), n + 1);
+    assert!(saved_bands(&h)[0].q > shelf_q);
 }
 
 #[gpui_kit::test]

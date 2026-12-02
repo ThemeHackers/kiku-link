@@ -63,6 +63,24 @@ impl GapCount {
             return None;
         }
         let prev = prev?;
+        // Process loopback always reports device position 0: estimate lost audio
+        // from the QPC timestamp jump past the previous packet's duration, with
+        // a conservative tolerance floor so scheduling jitter is never counted.
+        if index == 0 && prev.index == 0 {
+            if !discontinuity {
+                return None;
+            }
+            let rate = f64::from(self.rate);
+            let seconds = qpc.checked_sub(prev.qpc)? as f64 / QPC_PER_SECOND;
+            if rate <= 0.0 || seconds <= 0.0 {
+                return None;
+            }
+            let lost = seconds * rate - prev.frames as f64;
+            if lost <= rate * TOLERANCE_SECONDS || lost > rate * MAX_JUMP_SECONDS {
+                return None;
+            }
+            return Some(lost.round() as u64);
+        }
         let moved = index.checked_sub(prev.index).filter(|&d| d > 0)? as f64;
         if !discontinuity {
             // Followed on: how far the position moves per captured frame
@@ -162,13 +180,18 @@ mod tests {
     }
 
     #[test]
-    fn process_loopback_has_no_position() {
-        // Its packets all say position 0
+    fn process_loopback_estimates_loss_from_qpc() {
+        // Its packets all say position 0; QPC timestamps still reveal genuine gaps
         let mut g = GapCount::new(RATE);
         for n in 0..5 {
             assert_eq!(g.packet(P, 0, n * T, false, false), None);
         }
-        assert_eq!(g.packet(P, 0, 8 * T, false, true), None);
+        // Small scheduling jitter (10 ms extra <= 20 ms tolerance): ignored
+        assert_eq!(g.packet(P, 0, 6 * T, false, true), None);
+        // Genuine 30 ms gap (from 6*T + 1*P to 10*T): estimated accurately
+        assert_eq!(g.packet(P, 0, 10 * T, false, true), Some(3 * P));
+        // Long sleep jump (> 2 s): ignored
+        assert_eq!(g.packet(P, 0, 350 * T, false, true), None);
     }
 
     #[test]

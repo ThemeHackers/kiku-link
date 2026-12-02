@@ -274,6 +274,7 @@ impl Harness {
         let transport: Arc<dyn Transport> = fake.clone();
         let core = cx.update(|cx| {
             gpui_kit::init(cx);
+            crate::theme::register_fonts(cx);
             let core = cx.new(|_| Core::new(transport.clone()));
             crate::app::init(core.clone(), cx);
             crate::host::init(None, cx);

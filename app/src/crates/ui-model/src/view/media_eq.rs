@@ -410,10 +410,12 @@ mod tests {
         // A small step that rounds to the same frequency still moves it
         let low = change(key_action(&peak(20.0, 0.0, 1.0), EqKey::Right, false));
         assert_eq!(low.frequency, 21.0);
-        // No gain to move on a pass filter
+        // No gain to move on a pass filter, while shelves now support Q adjustment
         let cut = with_type(&p, EqBandType::HighPass);
         assert_eq!(key_action(&cut, EqKey::Up, false), KeyAction::Ignore);
-        assert_eq!(key_action(&with_type(&p, EqBandType::LowShelf), EqKey::PageUp, false), KeyAction::Ignore);
+        let shelf = with_type(&p, EqBandType::LowShelf);
+        assert_eq!(shelf.q, 0.71);
+        assert!(change(key_action(&shelf, EqKey::PageUp, false)).q > shelf.q);
         assert_eq!(EqKey::from_name("menu"), Some(EqKey::ContextMenu));
         assert_eq!(EqKey::from_name("backspace"), Some(EqKey::Delete));
     }
@@ -524,7 +526,8 @@ mod tests {
         let p = peak(1000.0, 3.0, 1.0);
         assert!(wheel_q(&p, -100.0).unwrap().q > 1.0);
         assert!(wheel_q(&p, 100.0).unwrap().q < 1.0);
-        assert_eq!(wheel_q(&with_type(&p, EqBandType::HighShelf), 100.0), None);
+        let shelf = with_type(&p, EqBandType::HighShelf);
+        assert!(wheel_q(&shelf, 100.0).unwrap().q < shelf.q);
         assert_eq!(gain_reset(&p).unwrap().gain, 0.0);
         assert_eq!(gain_reset(&peak(1000.0, 0.0, 1.0)), None);
         // Add point is full at 16

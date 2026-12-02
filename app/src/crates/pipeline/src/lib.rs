@@ -413,6 +413,7 @@ fn encode_thread(
     let mut eq = media_eq.map(|h| eq::EqProcessor::new(h, input.sample_rate, out_ch));
     let mut eq_buf = if eq.is_some() { vec![0f32; round_frames * out_ch] } else { Vec::new() };
     let mut eq_was_on = false;
+    let mut dither = convert::Dither::new();
     let mut packetizer = Packetizer::new(kind, mtu, input.sample_rate);
     let mut timestamp: u32 = 0;
     let mut abr_last = Instant::now();
@@ -584,7 +585,7 @@ fn encode_thread(
             tracing::debug!("encode thread: EQ {}", if eq_on { "on" } else { "off" });
         }
         let eq_now = if eq_on { eq.as_mut() } else { None };
-        convert_round(raw, input.sample, in_ch, out_ch, fmt, eq_now, &mut eq_buf, &mut pcm16, &mut pcm32);
+        convert_round(raw, input.sample, in_ch, out_ch, fmt, eq_now, &mut eq_buf, &mut dither, &mut pcm16, &mut pcm32);
 
         let queue_before = sink.depth() + held_packets;
         let timed = tracing::enabled!(tracing::Level::DEBUG);
@@ -671,12 +672,13 @@ fn convert_round(
     fmt: PcmFormat,
     eq: Option<&mut eq::EqProcessor>,
     eq_buf: &mut [f32],
+    dither: &mut convert::Dither,
     pcm16: &mut Vec<i16>,
     pcm32: &mut Vec<i32>,
 ) {
     let Some(eq) = eq else {
         match fmt {
-            PcmFormat::I16 => convert::append_i16(raw, sample, in_ch, out_ch, pcm16),
+            PcmFormat::I16 => convert::append_i16_dithered(raw, sample, in_ch, out_ch, pcm16, dither),
             PcmFormat::I32 => convert::append_i32(raw, sample, in_ch, out_ch, pcm32),
         }
         return;
@@ -686,7 +688,7 @@ fn convert_round(
     convert::to_f32(raw, sample, in_ch, out_ch, buf);
     eq.process(buf);
     match fmt {
-        PcmFormat::I16 => convert::append_f32_as_i16(buf, pcm16),
+        PcmFormat::I16 => convert::append_f32_as_i16_dithered(buf, pcm16, dither),
         PcmFormat::I32 => convert::append_f32_as_i32(buf, pcm32),
     }
 }

@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 
 use bt_host::{LeSduSink, LinkStats};
 use codec::lc3::{Lc3ChannelEncoder, Lc3Error, Lc3Params};
+use dsp::resample::{DriftController, StreamResampler};
 use le_audio::plan::{ChannelSource, StreamPlan};
 use le_audio::sdu_queue::{SduQueue, SduSet};
 
@@ -45,6 +46,13 @@ pub trait SduSink: Send + 'static {
     fn spare(&self) -> Option<SduSet> {
         None
     }
+
+    /// Current `(queued, target_prefill)` while audio is actively streaming,
+    /// for micro-ASRC clock-drift compensation; `None` if unavailable or still
+    /// prefilling.
+    fn fill_level(&self) -> Option<(usize, usize)> {
+        None
+    }
 }
 
 impl SduSink for LeSduSink {
@@ -54,6 +62,10 @@ impl SduSink for LeSduSink {
 
     fn spare(&self) -> Option<SduSet> {
         LeSduSink::spare(self)
+    }
+
+    fn fill_level(&self) -> Option<(usize, usize)> {
+        LeSduSink::fill_level(self)
     }
 }
 
@@ -65,6 +77,10 @@ impl SduSink for Arc<Mutex<SduQueue>> {
 
     fn spare(&self) -> Option<SduSet> {
         self.lock().unwrap_or_else(|e| e.into_inner()).spare()
+    }
+
+    fn fill_level(&self) -> Option<(usize, usize)> {
+        self.try_lock().ok()?.fill_level()
     }
 }
 
@@ -440,14 +456,18 @@ impl Decimator {
         Decimator { factor: factor.max(1), taps, skip, hist: vec![0.0; Decimator::HISTORY + frame] }
     }
 
-    /// One frame of a lane into `out` (`input.len() / factor` samples)
-    fn process(&mut self, input: &[f32], out: &mut [i16]) {
+    /// One frame of a lane into `out` (`input.len() / factor` samples),
+    /// quantized to 16-bit (with TPDF dithering when enabled).
+    fn process(&mut self, input: &[f32], out: &mut [i16], mut dither: Option<&mut crate::convert::Dither>) {
         let h = Decimator::HISTORY;
         self.hist[h..h + input.len()].copy_from_slice(input);
         for (m, o) in out.iter_mut().enumerate() {
             let newest = h + m * self.factor + self.factor - 1 - self.skip;
             let acc: f32 = self.taps.iter().enumerate().map(|(j, t)| t * self.hist[newest - j]).sum();
-            *o = to_i16(acc);
+            *o = match dither.as_deref_mut() {
+                Some(d) => d.f32_to_i16(acc),
+                None => to_i16(acc),
+            };
         }
         self.hist.copy_within(input.len()..input.len() + h, 0);
     }
@@ -478,6 +498,8 @@ struct FrameEncoder {
     alone: Arc<AtomicBool>,
     /// The device's channel settings (swapped, an earbud alone)
     channels: crate::channels::ChannelsHandle,
+    /// Optional TPDF dither for live 16-bit LC3 quantization (auto-black on zero)
+    dither: Option<crate::convert::Dither>,
 }
 
 impl FrameEncoder {
@@ -502,7 +524,7 @@ impl FrameEncoder {
         let ns = self.layout.frame_samples;
         let alone = self.alone.load(Ordering::Relaxed);
         let channels = self.channels.get();
-        let Self { layout, encoders, rates, lanes, mono, pcm16, errors, .. } = self;
+        let Self { layout, encoders, rates, lanes, mono, pcm16, errors, dither, .. } = self;
         for ((slot, enc), rate) in layout.channels.iter().zip(encoders.iter_mut()).zip(rates.iter_mut()) {
             let [l, r, rl, rr] = &*lanes;
             let source = channels.source(slot.source, alone);
@@ -528,8 +550,11 @@ impl FrameEncoder {
             };
             let pcm = &mut pcm16[..ns / slot.decimate];
             match rate {
-                Some(d) => d.process(&lane[..ns], pcm),
-                None => pcm.iter_mut().zip(lane).for_each(|(s, &x)| *s = to_i16(x)),
+                Some(d) => d.process(&lane[..ns], pcm, dither.as_mut()),
+                None => match dither.as_mut() {
+                    Some(d) => pcm.iter_mut().zip(lane).for_each(|(s, &x)| *s = d.f32_to_i16(x)),
+                    None => pcm.iter_mut().zip(lane).for_each(|(s, &x)| *s = to_i16(x)),
+                },
             }
             let octets = usize::from(slot.params.octets);
             let out = &mut set[slot.cis][slot.offset..slot.offset + octets];
@@ -562,7 +587,10 @@ pub struct LeEncoder {
     mask: u32,
     /// The broadcast mixer, instead of `mix`, with delays and polarity
     mixer: Option<crate::mix::Mixer>,
-    resampler: LinearResampler,
+    /// Windowed-sinc polyphase resampler (with optional micro-ASRC clock-drift
+    /// compensation when running on the live LE encode thread)
+    resampler: StreamResampler<LANES>,
+    drift: Option<DriftController>,
     frame: FrameEncoder,
     /// The playback EQ (at the capture rate, after the downmix), and room
     /// for a block of stereo audio for it
@@ -643,12 +671,15 @@ impl LeEncoder {
         } else {
             Mix::Stereo
         };
+        let mut resampler = StreamResampler::new(input.sample_rate, rate, false);
+        resampler.set_active_lanes(mix.lanes());
         Ok(LeEncoder {
             input,
             mix,
             mask: 0,
             mixer: None,
-            resampler: LinearResampler::new(input.sample_rate, rate),
+            resampler,
+            drift: None,
             frame: FrameEncoder {
                 layout,
                 encoders,
@@ -662,6 +693,7 @@ impl LeEncoder {
                 clock: crate::EncodeClock::default(),
                 alone: Arc::new(AtomicBool::new(false)),
                 channels: crate::channels::ChannelsHandle::default(),
+                dither: None,
             },
             eq: None,
             eq_buf: Vec::new(),
@@ -669,6 +701,33 @@ impl LeEncoder {
             measured: Vec::new(),
             gain: None,
         })
+    }
+
+    /// Enables TPDF dithering for 16-bit LC3 quantization (auto-black on exact zero).
+    pub fn with_dither(mut self) -> LeEncoder {
+        self.frame.dither = Some(crate::convert::Dither::new());
+        self
+    }
+
+    /// Enables micro-ASRC clock-drift tracking against the downstream
+    /// [`SduSink::fill_level`] (used by [`LePipeline::start`]).
+    pub fn with_asrc(mut self) -> LeEncoder {
+        let rate = self.frame.layout.params.sample_rate;
+        let mut resampler = StreamResampler::new(self.input.sample_rate, rate, true);
+        resampler.set_active_lanes(self.mix.lanes());
+        self.resampler = resampler;
+        self.drift = Some(DriftController::new());
+        self
+    }
+
+    /// Adjusts the resampler's micro-ASRC drift rate from the downstream
+    /// jitter buffer fill level (called once per encode round).
+    pub fn track_drift(&mut self, sink: &dyn SduSink, dt_seconds: f64) {
+        let Some(ctrl) = self.drift.as_mut() else { return };
+        if let Some((queued, target)) = sink.fill_level() {
+            let ppm = ctrl.update(queued, target, dt_seconds);
+            self.resampler.set_drift_ppm(ppm);
+        }
     }
 
     /// The speakers of the input channels (WAVEFORMATEXTENSIBLE
@@ -817,7 +876,7 @@ impl LeEncoder {
                         if let Some(g) = gain.as_mut() {
                             g.apply(&mut all);
                         }
-                        resampler.process_lanes(&all, &mut |s| frame.add(s, sink));
+                        resampler.process_frame(&all, &mut |s| frame.add(s, sink));
                     }
                     f0 += n;
                 }
@@ -838,7 +897,7 @@ impl LeEncoder {
                     if let Some(g) = gain.as_mut() {
                         g.apply(&mut s);
                     }
-                    resampler.process_lanes(&s, &mut |s| frame.add(s, sink));
+                    resampler.process_frame(&s, &mut |s| frame.add(s, sink));
                 }
             }
         }
@@ -851,6 +910,9 @@ impl LeEncoder {
         self.frame.fill = 0;
         self.frame.rates.iter_mut().flatten().for_each(Decimator::reset);
         self.resampler.reset();
+        if let Some(d) = self.drift.as_mut() {
+            d.reset();
+        }
         if let Some(m) = self.mixer.as_mut() {
             m.reset();
         }
@@ -897,7 +959,7 @@ impl LePipeline {
         stats: Arc<LinkStats>,
     ) -> Result<(LePipeline, CaptureInput), String> {
         let LePipelineConfig { plan, input, channel_mask, mix, buffer, media_eq, gain, channels } = config;
-        let mut encoder = LeEncoder::new(&plan, input)?.with_channel_mask(channel_mask);
+        let mut encoder = LeEncoder::new(&plan, input)?.with_channel_mask(channel_mask).with_dither().with_asrc();
         if let Some(h) = mix {
             encoder = encoder.with_mixer(h);
         }
@@ -1035,13 +1097,16 @@ fn le_encode_thread(
         window.1 += 1;
         window.2 += available.min(round_frames) as u64;
         window.3 += u64::from(available > round_frames);
-        let bytes = available.min(round_frames) * frame_bytes;
+        let round = available.min(round_frames);
+        let bytes = round * frame_bytes;
         if let Ok(chunk) = ring.read_chunk(bytes) {
             let (a, b) = chunk.as_slices();
             read_buf[..a.len()].copy_from_slice(a);
             read_buf[a.len()..bytes].copy_from_slice(b);
             chunk.commit_all();
         }
+        let dt_seconds = round as f64 / f64::from(encoder.input.sample_rate.max(1));
+        encoder.track_drift(&sink, dt_seconds);
         encoder.push(&read_buf[..bytes], &sink);
         encoder.frame.clock.flush(stats);
     }
@@ -1279,7 +1344,7 @@ mod tests {
                 let frame: Vec<f32> = (0..ns)
                     .map(|i| (0.5 * (2.0 * std::f64::consts::PI * hz * (f * ns + i) as f64 / 48000.0).sin()) as f32)
                     .collect();
-                d.process(&frame, &mut out);
+                d.process(&frame, &mut out, None);
                 if f >= 2 {
                     peak = peak.max(out.iter().copied().map(i16::abs).max().unwrap());
                 }
@@ -1294,11 +1359,11 @@ mod tests {
         imp[100] = 1.0;
         let mut full = Decimator::new(1, ns);
         let mut out = vec![0i16; ns];
-        full.process(&imp, &mut out);
+        full.process(&imp, &mut out, None);
         assert_eq!(out.iter().position(|&s| s != 0), Some(100 + Decimator::DELAY));
         let mut half = Decimator::new(2, ns);
         let mut out = vec![0i16; ns / 2];
-        half.process(&imp, &mut out);
+        half.process(&imp, &mut out, None);
         let peak = out.iter().enumerate().max_by_key(|(_, s)| s.abs()).unwrap().0;
         // Output m holds input 2m+1 delayed: the peak lands where 131 does
         assert!((2 * peak + 1).abs_diff(100 + Decimator::DELAY) <= 1, "peak at {peak}");

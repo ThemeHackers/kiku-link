@@ -20,23 +20,24 @@ pub mod stream_panel;
 
 use std::rc::Rc;
 
-use gpui_kit::component::Disableable as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, AsyncApp, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
-    div, px,
+    IntoElement, ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Task,
+    TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use ipc::{CaptureState, DiagBundle, DiagBundleParams, DiagInfo, DiagInfoParams, Method};
 use ui_model::i18n::t;
 use ui_model::links::{BugReport, base_name};
 use ui_model::linkstats::format_bytes;
 use ui_model::t;
+use ui_model::view::charts::Status;
 use ui_model::view::diagnostics::{
-    Finding, GITHUB_ATTACHMENT_LIMIT, IssueSeverity, VerboseChoice, analyze_performance, performance_score,
-    verbose_choice, verbose_help, verbose_level,
+    Finding, GITHUB_ATTACHMENT_LIMIT, IssueSeverity, PerformanceBreakdown, VerboseChoice, analyze_performance,
+    performance_breakdown, verbose_choice, verbose_help, verbose_level,
 };
 use ui_model::view::shared_radio::sharing_tab_shown;
 use ui_model::view::stream::bug_report_for;
@@ -376,39 +377,187 @@ impl Diagnostics {
         }));
     }
 
-    /// The analysis of one live sample, or why there is none
-    fn analysis_card(&self, analysis: Option<(u8, Vec<Finding>)>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The live performance score card: score, point deductions, and what caused
+    /// the score to drop below 100% (or why there is no score yet)
+    fn analysis_card(
+        &self,
+        analysis: Option<PerformanceBreakdown>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let p = *cx.palette();
-        let Some((score, findings)) = analysis else {
-            return div().text_size(theme::FS_SMALL).text_color(p.text_3).child(t("perf.not_streaming"));
+        let Some(breakdown) = analysis else {
+            return ui::card(cx)
+                .id("perf-card")
+                .role(Role::Group)
+                .aria_label(t("perf.not_streaming"))
+                .py(theme::S3)
+                .child(div().text_size(theme::FS_SMALL).text_color(p.text_3).child(ui::text(t("perf.not_streaming"))))
+                .test_support()
+                .into_any_element();
         };
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for f in &findings {
-            let severity_color = match f.severity {
-                IssueSeverity::Bad => p.bad_text,
-                IssueSeverity::Warn => p.warn_text,
-                IssueSeverity::Info => p.text_2,
-            };
-            rows.push(
+
+        let (score_icon, score_color, card_border) = match breakdown.status {
+            Status::Good => (IconName::CheckmarkCircle, p.good_text, p.border),
+            Status::Warn => (IconName::Warning, p.warn_text, p.warn_line),
+            Status::Bad => (IconName::ErrorCircle, p.bad_text, p.bad_line),
+        };
+
+        let header = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(theme::S2)
+            .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(theme::S2)
+                    .text_color(score_color)
+                    .child(div().flex_none().child(icon(score_icon)))
+                    .child(
+                        div()
+                            .text_size(theme::FS_BODY)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(ui::text(t!("perf.score", breakdown.score))),
+                    ),
+            )
+            .child(if breakdown.issues.is_empty() {
+                div()
                     .text_size(theme::FS_SMALL)
-                    .text_color(severity_color)
-                    .child(t(f.key))
-                    .child(div().text_color(p.text_3).child(f.value.clone()))
-                    .into_any_element(),
+                    .text_color(p.good_text)
+                    .child(ui::text(t("perf.no_issues")))
+                    .into_any_element()
+            } else {
+                div()
+                    .px(theme::S2)
+                    .py(px(2.))
+                    .rounded(theme::RADIUS)
+                    .bg(theme::mix(p.surface, score_color, 0.14))
+                    .text_size(theme::FS_SMALL)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(score_color)
+                    .child(ui::text(t!("perf.penalty", breakdown.total_penalty)))
+                    .into_any_element()
+            });
+
+        let finding_row = |f: &Finding| {
+            let (row_icon, title_color, border_color, badge_text) = match f.severity {
+                IssueSeverity::Bad => (IconName::ErrorCircle, p.bad_text, p.bad_line, t!("perf.penalty", f.penalty())),
+                IssueSeverity::Warn => (IconName::Warning, p.warn_text, p.warn_line, t!("perf.penalty", f.penalty())),
+                IssueSeverity::Info => (IconName::Info, p.text_2, p.border, t("perf.info_badge")),
+            };
+            let badge_bg = if f.penalty() > 0 { theme::mix(p.surface_2, title_color, 0.16) } else { p.surface_3 };
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S1)
+                .px(theme::S3)
+                .py(theme::S2)
+                .bg(p.surface_2)
+                .border_1()
+                .border_color(border_color)
+                .rounded(theme::RADIUS)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_x(theme::S3)
+                        .gap_y(theme::S1)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(theme::S2)
+                                .min_w_0()
+                                .child(div().flex_none().text_color(title_color).child(icon(row_icon).small()))
+                                .child(
+                                    div()
+                                        .text_size(theme::FS_SMALL)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(title_color)
+                                        .child(ui::text(t(f.key))),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(theme::FS_SMALL)
+                                        .text_color(p.text_2)
+                                        .child(ui::mono(f.value.clone())),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .px(px(6.))
+                                .py(px(1.))
+                                .rounded(theme::RADIUS)
+                                .bg(badge_bg)
+                                .text_size(theme::FS_SMALL)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(title_color)
+                                .child(ui::text(badge_text)),
+                        ),
+                )
+                .child(
+                    div()
+                        .id(f.cause_key)
+                        .role(Role::Group)
+                        .aria_label(t(f.cause_key))
+                        .min_w_0()
+                        .text_size(theme::FS_SMALL)
+                        .text_color(if f.penalty() > 0 { p.text_2 } else { p.text_3 })
+                        .child(ui::text(t(f.cause_key)))
+                        .test_support(),
+                )
+        };
+
+        let mut card = ui::card(cx)
+            .id("perf-card")
+            .role(Role::Group)
+            .aria_label(t!("perf.score", breakdown.score))
+            .py(theme::S3)
+            .border_color(card_border)
+            .child(header);
+        if !breakdown.issues.is_empty() {
+            card = card.child(
+                div()
+                    .id("perf-reasons")
+                    .role(Role::Group)
+                    .aria_label(t("perf.reasons_below_100"))
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S2)
+                    .child(
+                        div()
+                            .text_size(theme::FS_SMALL)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.text_2)
+                            .child(ui::text(t("perf.reasons_below_100"))),
+                    )
+                    .children(breakdown.issues.iter().map(finding_row))
+                    .test_support(),
             );
         }
-        let mut all: Vec<AnyElement> =
-            vec![div().text_color(p.text_2).child(t!("perf.score", score)).into_any_element()];
-        all.extend(if rows.is_empty() {
-            vec![div().text_size(theme::FS_SMALL).text_color(p.good_text).child(t("perf.no_issues")).into_any_element()]
-        } else {
-            rows
-        });
-        div().flex().flex_col().gap(theme::S2).children(all)
+        if !breakdown.notes.is_empty() {
+            card = card.child(
+                div()
+                    .id("perf-notes")
+                    .role(Role::Group)
+                    .aria_label(t("perf.notes_heading"))
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S2)
+                    .child(
+                        div().text_size(theme::FS_SMALL).text_color(p.text_3).child(ui::text(t("perf.notes_heading"))),
+                    )
+                    .children(breakdown.notes.iter().map(finding_row))
+                    .test_support(),
+            );
+        }
+        card.test_support().into_any_element()
     }
 
     fn head(&self, recording: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -619,7 +768,7 @@ impl Render for Diagnostics {
         let link = self::shared::Link::read(cx);
         let analysis = link.live().map(|_| {
             let findings = analyze_performance(&link.samples, Some(link.rate));
-            (performance_score(&findings), findings)
+            performance_breakdown(&findings)
         });
         let analysis_card = self.analysis_card(analysis, cx);
         div()
@@ -640,5 +789,83 @@ impl Render for Diagnostics {
             }))
             .child(self.panel.clone())
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+    use serde_json::json;
+
+    use super::*;
+    use crate::testing::{Harness, snapshot};
+
+    fn streaming_snapshot() -> serde_json::Value {
+        let mut snap = snapshot();
+        snap["stream"]["state"] = json!("streaming");
+        snap
+    }
+
+    #[gpui_kit::test]
+    fn analysis_card_shows_causes_when_score_is_below_100(cx: &mut TestAppContext) {
+        let mut h = Harness::start(cx, streaming_snapshot());
+        let (w, _) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| Diagnostics::new(window, cx)));
+
+        // Healthy sample: score 100%, no reasons section
+        h.event(
+            cx,
+            json!({
+                "kind": "link",
+                "value": {
+                    "time_ms": 1000,
+                    "afh_avoided": "",
+                    "bytes_per_second": 120000.0,
+                    "packets_per_second": 100.0,
+                    "queue_depth": 1,
+                    "queue_ms": 10,
+                    "dropped": 0,
+                    "capture_dropped": 0,
+                    "airtime": 0.35
+                }
+            }),
+        );
+        h.on(cx, w, |window, _| {
+            assert_eq!(window.find("perf-card").label(), Some(t!("perf.score", 100).as_str()));
+            assert!(window.try_find("perf-reasons").is_none());
+            assert!(window.try_find("perf-notes").is_none());
+        });
+
+        // Degraded sample: queue overloaded (-25), airtime high (-10), AFH avoiding (Info)
+        h.event(
+            cx,
+            json!({
+                "kind": "link",
+                "value": {
+                    "time_ms": 1250,
+                    "afh_usable": 60,
+                    "afh_in_use": 40,
+                    "afh_avoided": "",
+                    "bytes_per_second": 120000.0,
+                    "packets_per_second": 100.0,
+                    "queue_depth": 40,
+                    "queue_ms": 160,
+                    "dropped": 0,
+                    "capture_dropped": 0,
+                    "airtime": 0.88
+                }
+            }),
+        );
+        h.on(cx, w, |window, _| {
+            assert_eq!(window.find("perf-card").label(), Some(t!("perf.score", 65).as_str()));
+            assert_eq!(window.find("perf-reasons").label(), Some(t("perf.reasons_below_100").as_str()));
+            assert_eq!(
+                window.find("perf.cause.queue_overloaded").label(),
+                Some(t("perf.cause.queue_overloaded").as_str())
+            );
+            assert_eq!(window.find("perf.cause.airtime_high").label(), Some(t("perf.cause.airtime_high").as_str()));
+            assert_eq!(window.find("perf-notes").label(), Some(t("perf.notes_heading").as_str()));
+            assert_eq!(window.find("perf.cause.afh_avoiding").label(), Some(t("perf.cause.afh_avoiding").as_str()));
+        });
     }
 }

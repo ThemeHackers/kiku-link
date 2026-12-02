@@ -137,6 +137,14 @@ pub fn airtime_on(
     })
 }
 
+/// Effective link airtime including extra baseband slots consumed by
+/// retransmissions (`failed_contacts_per_second`, when available). Equals
+/// `base.airtime` on a clean link with zero failed contacts.
+pub fn effective_airtime(base: Airtime, failed_contacts_per_second: Option<f64>) -> f64 {
+    let retrans = failed_contacts_per_second.filter(|r| r.is_finite() && *r > 0.0).unwrap_or(0.0);
+    base.airtime + retrans * base.slots as f64 * SLOT_SECONDS
+}
+
 /// What `backlog` ACL packets in the controller hold in time (ms) when the
 /// stream hands it `acl_per_second` of them; None while nothing is sent
 pub fn backlog_ms(backlog: u64, acl_per_second: f64) -> Option<f64> {
@@ -235,6 +243,8 @@ mod tests {
         assert_eq!(a.packet, "3-DH5");
         assert_eq!(a.slots, 6);
         assert!((a.airtime - pps * 6.0 * SLOT_SECONDS).abs() < 1e-9);
+        assert!((effective_airtime(a, None) - a.airtime).abs() < 1e-12);
+        assert!((effective_airtime(a, Some(10.0)) - (a.airtime + 10.0 * 6.0 * SLOT_SECONDS)).abs() < 1e-12);
         assert!((a.avg_packet_bytes - 1005.0).abs() < 1e-9);
         assert!(a.bandwidth_share > 0.45 && a.bandwidth_share < 0.47, "{}", a.bandwidth_share);
         assert!(airtime(0.0, 0.0).is_none());

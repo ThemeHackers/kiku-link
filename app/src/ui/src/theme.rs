@@ -10,13 +10,15 @@
 //! - The bitpool chart keeps two hues of its own (`chart_1`, `chart_2`).
 //! - Status colours: good #34D399, warning #FBBF24, error #F87171 (in light
 //!   mode text uses darker shades of the same hues for WCAG AA contrast).
-//! - Type: 13 / 15 / 17 / 21 / 30 px in the system's UI font, tabular
-//!   numerals for numbers that change.
+//! - Type: 13 / 15 / 17 / 21 / 30 px in Google Sans (embedded, with Thai
+//!   support), tabular numerals for numbers that change.
 //! - Shape: Windows 11's: controls 4 px, cards 8 px; 4 px spacing grid; 1 px
 //!   borders, no shadows.
 //!
 //! [`Palette`] is what the screens draw with (`cx.palette()`); the component
 //! library's own theme is set from it, so its controls match.
+
+use std::borrow::Cow;
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, SharedString, WindowAppearance, px, rgb, rgba};
@@ -42,11 +44,21 @@ pub const S8: Pixels = px(32.);
 pub const RADIUS: Pixels = px(4.);
 pub const RADIUS_CARD: Pixels = px(8.);
 
-/// The system's UI font, as Windows' own windows use (Segoe UI; Yu Gothic
-/// UI on a Japanese Windows)
-pub const FONT: &str = ".SystemUIFont";
-pub const FONT_DISPLAY: &str = ".SystemUIFont";
+/// Embedded Google Sans variable font (includes Google Sans Thai, SIL OFL 1.1)
+const GOOGLE_SANS_FONT: &[u8] = include_bytes!("../resources/fonts/GoogleSans.ttf");
+
+/// The UI font: embedded Google Sans (includes Google Sans Thai); DirectWrite
+/// falls back to Windows' system UI fonts for scripts not covered (e.g. CJK)
+pub const FONT: &str = "Google Sans";
+pub const FONT_DISPLAY: &str = "Google Sans";
 pub const FONT_MONO: &str = "Cascadia Mono";
+
+/// Registers the embedded UI font with GPUI's text system once at start-up
+pub fn register_fonts(cx: &App) {
+    if let Err(err) = cx.text_system().add_fonts(vec![Cow::Borrowed(GOOGLE_SANS_FONT)]) {
+        tracing::warn!("failed to register embedded Google Sans font: {err:#}");
+    }
+}
 
 /// The colours of the screens
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -340,4 +352,17 @@ fn style_components(t: &mut Theme, p: &Palette) {
     c.scrollbar = gpui_kit::transparent_black();
     c.scrollbar_thumb = p.border_strong;
     c.scrollbar_thumb_hover = p.text_3;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_google_sans_font_is_valid_ttf() {
+        assert_eq!(FONT, "Google Sans");
+        assert_eq!(FONT_DISPLAY, "Google Sans");
+        // TrueType sfnt version 1.0 (0x00010000)
+        assert!(GOOGLE_SANS_FONT.starts_with(&[0x00, 0x01, 0x00, 0x00]));
+    }
 }

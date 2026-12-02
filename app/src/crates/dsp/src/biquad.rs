@@ -35,6 +35,20 @@ impl Coeffs {
         let (sin, cos) = w0.sin_cos();
         let a = 10f64.powf(gain_db / 40.0);
         let alpha = sin / 2.0 * ((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0).sqrt();
+        Self::low_shelf_from_alpha(a, cos, alpha)
+    }
+
+    /// Q-parameterized low shelf (RBJ Cookbook / Equalizer APO `LSC` / AutoEQ).
+    /// At `q = 1 / sqrt(2) ≈ 0.7071`, this is mathematically identical to `slope = 1.0`.
+    pub fn low_shelf_q(sample_rate: f64, freq: f64, q: f64, gain_db: f64) -> Self {
+        let w0 = 2.0 * PI * freq / sample_rate;
+        let (sin, cos) = w0.sin_cos();
+        let a = 10f64.powf(gain_db / 40.0);
+        let alpha = sin / (2.0 * q);
+        Self::low_shelf_from_alpha(a, cos, alpha)
+    }
+
+    fn low_shelf_from_alpha(a: f64, cos: f64, alpha: f64) -> Self {
         let sa = 2.0 * a.sqrt() * alpha;
         Self::normalized(
             a * ((a + 1.0) - (a - 1.0) * cos + sa),
@@ -51,6 +65,20 @@ impl Coeffs {
         let (sin, cos) = w0.sin_cos();
         let a = 10f64.powf(gain_db / 40.0);
         let alpha = sin / 2.0 * ((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0).sqrt();
+        Self::high_shelf_from_alpha(a, cos, alpha)
+    }
+
+    /// Q-parameterized high shelf (RBJ Cookbook / Equalizer APO `HSC` / AutoEQ).
+    /// At `q = 1 / sqrt(2) ≈ 0.7071`, this is mathematically identical to `slope = 1.0`.
+    pub fn high_shelf_q(sample_rate: f64, freq: f64, q: f64, gain_db: f64) -> Self {
+        let w0 = 2.0 * PI * freq / sample_rate;
+        let (sin, cos) = w0.sin_cos();
+        let a = 10f64.powf(gain_db / 40.0);
+        let alpha = sin / (2.0 * q);
+        Self::high_shelf_from_alpha(a, cos, alpha)
+    }
+
+    fn high_shelf_from_alpha(a: f64, cos: f64, alpha: f64) -> Self {
         let sa = 2.0 * a.sqrt() * alpha;
         Self::normalized(
             a * ((a + 1.0) + (a - 1.0) * cos + sa),
@@ -88,9 +116,8 @@ impl Coeffs {
             BandType::LowPass => Some(Self::low_pass(sample_rate, freq, q)),
             _ if gain.abs() < 0.05 => None,
             BandType::Peaking => Some(Self::peaking(sample_rate, freq, q, gain)),
-            // v1.x always used slope 1.0 for shelves; Q is ignored for them.
-            BandType::LowShelf => Some(Self::low_shelf(sample_rate, freq, 1.0, gain)),
-            BandType::HighShelf => Some(Self::high_shelf(sample_rate, freq, 1.0, gain)),
+            BandType::LowShelf => Some(Self::low_shelf_q(sample_rate, freq, q, gain)),
+            BandType::HighShelf => Some(Self::high_shelf_q(sample_rate, freq, q, gain)),
         }
     }
 
@@ -175,6 +202,23 @@ mod tests {
         assert!(lo.response_db(10_000.0, SR).abs() < 0.1);
         let hi = Coeffs::high_shelf(SR, 4000.0, 1.0, 5.0);
         assert!((hi.response_db(20_000.0, SR) - 5.0).abs() < 0.3);
+    }
+
+    #[test]
+    fn q_shelves_match_slope_one_at_butterworth_q_and_respond_to_q() {
+        let q_bw = std::f64::consts::FRAC_1_SQRT_2;
+        let lo_s = Coeffs::low_shelf(SR, 105.0, 1.0, 5.5);
+        let lo_q = Coeffs::low_shelf_q(SR, 105.0, q_bw, 5.5);
+        let hi_s = Coeffs::high_shelf(SR, 8000.0, 1.0, -4.0);
+        let hi_q = Coeffs::high_shelf_q(SR, 8000.0, q_bw, -4.0);
+        for f in [30.0, 105.0, 500.0, 4000.0, 8000.0, 16_000.0] {
+            assert!((lo_s.response_db(f, SR) - lo_q.response_db(f, SR)).abs() < 1e-10);
+            assert!((hi_s.response_db(f, SR) - hi_q.response_db(f, SR)).abs() < 1e-10);
+        }
+        // Higher Q creates a steeper transition / resonant overshoot near Fc
+        let gentle = Coeffs::low_shelf_q(SR, 200.0, 0.4, 6.0);
+        let resonant = Coeffs::low_shelf_q(SR, 200.0, 2.0, 6.0);
+        assert!(resonant.response_db(150.0, SR) > gentle.response_db(150.0, SR) + 1.0);
     }
 
     #[test]

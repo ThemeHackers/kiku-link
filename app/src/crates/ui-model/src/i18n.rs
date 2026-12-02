@@ -139,7 +139,7 @@ num_arg!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
 
 fn template(key: &str) -> String {
     let cur = CURRENT.read().unwrap_or_else(|e| e.into_inner());
-    cur.dict.get(key).or_else(|| ENGLISH.get(key)).cloned().unwrap_or_else(|| key.to_owned())
+    cur.dict.get(key).filter(|s| !s.is_empty()).or_else(|| ENGLISH.get(key)).cloned().unwrap_or_else(|| key.to_owned())
 }
 
 /// The text of `key` in the current language. Shown as it is, as v1 did:
@@ -353,7 +353,11 @@ mod tests {
         codes.sort();
         assert_eq!(codes, files);
         for (code, name) in LANGUAGES {
-            assert_eq!(parse(code).unwrap().get("_language_name").map(String::as_str), Some(*name));
+            let dict = parse(code).unwrap();
+            assert_eq!(dict.get("_language_name").map(String::as_str), Some(*name));
+            for (k, v) in dict.iter() {
+                assert!(!v.is_empty(), "{code}.json has an empty translation for {k}");
+            }
         }
     }
 }

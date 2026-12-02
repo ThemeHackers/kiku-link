@@ -247,7 +247,7 @@ fn link_sample(
         queue_depth: if iso.is_some() || voice { 0 } else { stats.queue_depth.load(Ordering::Relaxed) },
         dropped: since.dropped,
         capture_dropped: since.capture_dropped,
-        airtime: air.map_or(0.0, |a| a.airtime),
+        airtime: air.map_or(0.0, |a| bluecaster_core::link::effective_airtime(a, link.failed_contacts_per_second)),
         avg_packet_bytes: air.map(|a| a.avg_packet_bytes),
         acl_packet: air.map(|a| AclPacket {
             name: a.packet.into(),

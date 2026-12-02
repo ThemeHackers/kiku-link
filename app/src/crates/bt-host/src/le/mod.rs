@@ -310,6 +310,12 @@ impl LeSduSink {
     pub fn spare(&self) -> Option<SduSet> {
         self.queue.lock().unwrap_or_else(|e| e.into_inner()).spare()
     }
+
+    /// Current `(queued, target_prefill)` while audio is actively streaming
+    /// (non-blocking: returns `None` if locked or still prefilling).
+    pub fn fill_level(&self) -> Option<(usize, usize)> {
+        self.queue.try_lock().ok()?.fill_level()
+    }
 }
 
 /// What [`crate::BtHost::le_start_stream`] returns once audio may flow

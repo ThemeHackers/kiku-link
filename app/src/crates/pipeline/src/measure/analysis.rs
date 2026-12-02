@@ -40,9 +40,13 @@ pub struct Spectrum {
     /// The strongest frequency of either channel (Hz) and its level
     pub peak_hz: f64,
     pub peak_db: f64,
-    /// RMS of each channel (dBFS)
+    /// RMS of each channel in AES17 sine-equivalent dBFS (full-scale sine = 0 dBFS)
     pub rms_left: f64,
     pub rms_right: f64,
+    /// True RMS of each channel in standard dBFS (full-scale square = 0 dBFS,
+    /// full-scale sine = -3.01 dBFS)
+    pub true_rms_left: f64,
+    pub true_rms_right: f64,
     /// How alike the channels are over the FFT's frames, +1 (one sound) to
     /// -1 (one sound in antiphase); None: a channel is silent
     pub correlation: Option<f64>,
@@ -87,6 +91,10 @@ pub fn spectrum(rate: u32, frames: &[[f32; 2]], bands: usize, high_hz: f64) -> S
         fft(&mut re, &mut im);
         (0..=n / 2).map(|k| (re[k].hypot(im[k]) / gain).max(1e-12)).collect::<Vec<f64>>()
     };
+    let true_rms = |c: usize| {
+        let p = frames.iter().map(|f| f64::from(f[c]).powi(2)).sum::<f64>() / frames.len().max(1) as f64;
+        db(p.sqrt())
+    };
     let rms = |c: usize| {
         let p = frames.iter().map(|f| f64::from(f[c]).powi(2)).sum::<f64>() / frames.len().max(1) as f64;
         db(p.sqrt() * std::f64::consts::SQRT_2)
@@ -127,6 +135,8 @@ pub fn spectrum(rate: u32, frames: &[[f32; 2]], bands: usize, high_hz: f64) -> S
         peak_db: b - 0.25 * (a - c) * shift,
         rms_left: rms(0),
         rms_right: rms(1),
+        true_rms_left: true_rms(0),
+        true_rms_right: true_rms(1),
         correlation: correlation(frames),
         lr_lag_ms: lr_lag_ms(rate, frames),
         scope: scope(rate, frames),
@@ -283,7 +293,147 @@ pub fn delay(input: &Side, output: &Side) -> Option<Delay> {
     };
     // Rows count back from `end`: the input's row `j + lag` is `lag` rows
     // before the output's row `j`
-    Some(Delay { ms: (best as f64 + shift) * HOP_US as f64 / 1_000.0, score: s })
+    let coarse_ms = (best as f64 + shift) * HOP_US as f64 / 1_000.0;
+    let ms = refine_delay_gcc_phat(input, output, end, high, coarse_ms).unwrap_or(coarse_ms);
+    Some(Delay { ms, score: s })
+}
+
+/// Sub-millisecond delay refinement via GCC-PHAT (Generalized Cross-Correlation
+/// with Phase Transform) centered on the coarse STFT delay `coarse_ms`.
+///
+/// Phase-whitening makes the correlation peak razor-sharp at the direct-path
+/// arrival (strongly rejecting room reflections and headphone frequency
+/// coloration) with sub-sample (< 0.05 ms) resolution. Returns `None` if the
+/// phase correlation is not sharply above the noise floor, letting the caller
+/// keep the coarse STFT estimate.
+fn refine_delay_gcc_phat(input: &Side, output: &Side, end_us: u64, high_hz: f64, coarse_ms: f64) -> Option<f64> {
+    let common_rate = f64::from(input.rate.min(output.rate).min(48_000));
+    if common_rate < 8_000.0 || input.frames.len() < 256 || output.frames.len() < 256 {
+        return None;
+    }
+    // ~170 ms analysis block at 48 kHz (8192 samples), zero-padded to 16384 for
+    // exact non-circular cross-correlation across ±8 ms around coarse_ms.
+    let n = 8192usize;
+    let m = n * 2;
+    let end_s = end_us as f64 / 1e6;
+    let coarse_s = coarse_ms / 1_000.0;
+    let duration_s = (n - 1) as f64 / common_rate;
+
+    // Verify both sides cover the analysis window
+    let in_start_s = input.end_us as f64 / 1e6 - (input.frames.len() - 1) as f64 / f64::from(input.rate);
+    let out_start_s = output.end_us as f64 / 1e6 - (output.frames.len() - 1) as f64 / f64::from(output.rate);
+    if end_s - duration_s < out_start_s || end_s - coarse_s - duration_s < in_start_s {
+        return None;
+    }
+
+    let sample_at = |side: &Side, t_s: f64| -> f64 {
+        let rate = f64::from(side.rate);
+        let newest = (side.frames.len() - 1) as f64;
+        let pos = newest - (side.end_us as f64 / 1e6 - t_s) * rate;
+        if pos < 0.0 || pos > newest {
+            return 0.0;
+        }
+        let i0 = pos.floor() as usize;
+        let i1 = (i0 + 1).min(side.frames.len() - 1);
+        let frac = pos - i0 as f64;
+        let f0 = side.frames[i0];
+        let f1 = side.frames[i1];
+        let m0 = 0.5 * f64::from(f0[0] + f0[1]);
+        let m1 = 0.5 * f64::from(f1[0] + f1[1]);
+        m0 + (m1 - m0) * frac
+    };
+
+    let mut x = vec![0.0f64; m];
+    let mut y = vec![0.0f64; m];
+    let (mut mx, mut my) = (0.0, 0.0);
+    for k in 0..n {
+        let t_out = end_s - (n - 1 - k) as f64 / common_rate;
+        let vx = sample_at(input, t_out - coarse_s);
+        let vy = sample_at(output, t_out);
+        x[k] = vx;
+        y[k] = vy;
+        mx += vx;
+        my += vy;
+    }
+    mx /= n as f64;
+    my /= n as f64;
+    let window = hann(n);
+    let (mut ex, mut ey) = (0.0, 0.0);
+    for k in 0..n {
+        x[k] = (x[k] - mx) * window[k];
+        y[k] = (y[k] - my) * window[k];
+        ex += x[k] * x[k];
+        ey += y[k] * y[k];
+    }
+    let quiet = SILENT_RMS * SILENT_RMS * n as f64;
+    if ex < quiet || ey < quiet {
+        return None;
+    }
+
+    let (mut xi, mut yi) = (vec![0.0; m], vec![0.0; m]);
+    fft(&mut x, &mut xi);
+    fft(&mut y, &mut yi);
+
+    // Band-limited PHAT cross-power spectrum: conj(X) * Y / (|conj(X) * Y| + eps)
+    let bin_hz = common_rate / m as f64;
+    let k_lo = ((DELAY_LOW_HZ / bin_hz).floor() as usize).max(1);
+    let k_hi = ((high_hz / bin_hz).ceil() as usize).min(m / 2);
+    let mut cr = vec![0.0f64; m];
+    let mut ci = vec![0.0f64; m];
+    // Regularization floor relative to mean spectral magnitude so silent bins
+    // do not amplify pure numerical noise
+    let mut mag_sum = 0.0;
+    for k in k_lo..=k_hi {
+        let pr = x[k] * y[k] + xi[k] * yi[k];
+        let pi = x[k] * yi[k] - xi[k] * y[k];
+        mag_sum += pr.hypot(pi);
+    }
+    let eps = (mag_sum / (k_hi - k_lo + 1) as f64) * 1e-3 + 1e-18;
+    for k in k_lo..=k_hi {
+        let pr = x[k] * y[k] + xi[k] * yi[k];
+        let pi = x[k] * yi[k] - xi[k] * y[k];
+        let norm = pr.hypot(pi) + eps;
+        let wr = pr / norm;
+        let wi = pi / norm;
+        // Conjugate for IFFT via forward FFT: IFFT(G) = conj(FFT(conj(G))) / m
+        cr[k] = wr;
+        ci[k] = -wi;
+        if k > 0 && k < m / 2 {
+            cr[m - k] = wr;
+            ci[m - k] = wi;
+        }
+    }
+    fft(&mut cr, &mut ci);
+
+    // Search within ±8 ms around coarse_ms
+    let max_fine = ((common_rate * 0.008) as isize).min(n as isize / 4);
+    let at = |lag: isize| cr[lag.rem_euclid(m as isize) as usize] / m as f64;
+    let mut best = 0isize;
+    let mut best_abs = 0.0f64;
+    let mut sum_sq = 0.0f64;
+    let mut count = 0usize;
+    for lag in -max_fine..=max_fine {
+        let v = at(lag);
+        let a = v.abs();
+        sum_sq += v * v;
+        count += 1;
+        if a > best_abs {
+            best_abs = a;
+            best = lag;
+        }
+    }
+    let rms_gcc = (sum_sq / count.max(1) as f64).sqrt();
+    // Require a sharp, unambiguous direct-arrival impulse (SNR >= 4.0)
+    if rms_gcc <= 1e-12 || best_abs / rms_gcc < 4.0 {
+        return None;
+    }
+    let peak = at(best);
+    let (a, c) = (at(best - 1) * peak.signum(), at(best + 1) * peak.signum());
+    let b = peak.abs();
+    let d = a - 2.0 * b + c;
+    let shift = if d.abs() > 1e-12 { (0.5 * (a - c) / d).clamp(-0.5, 0.5) } else { 0.0 };
+    let refined = coarse_ms + (best as f64 + shift) * 1_000.0 / common_rate;
+    (refined >= 0.0 && refined <= MAX_DELAY_MS).then_some(refined)
 }
 
 /// A side's short-time spectra, newest row first: row `j` is the sound
@@ -447,6 +597,9 @@ mod tests {
         assert!((s.peak_db - -6.02).abs() < 0.5, "{}", s.peak_db);
         assert!((s.rms_left - -6.02).abs() < 0.2, "{}", s.rms_left);
         assert!((s.rms_right - -12.04).abs() < 0.2, "{}", s.rms_right);
+        // True RMS of a 0.5-amplitude sine is 3.01 dB below AES17 sine-equivalent RMS (-9.03 dBFS)
+        assert!((s.true_rms_left - -9.03).abs() < 0.2, "{}", s.true_rms_left);
+        assert!((s.rms_left - s.true_rms_left - 3.0103).abs() < 0.02);
         let band = s.bands_hz.iter().position(|&f| f > 1_000.0).unwrap();
         let near = s.left[band - 1].max(s.left[band]);
         assert!((near - -6.02).abs() < 1.5, "{near}");
@@ -556,5 +709,36 @@ mod tests {
         assert_eq!(delay(&i, &o), None);
         let quiet = Side { rate: 48_000, frames: vec![[0.0; 2]; 48_000 * 2], end_us: 5_000_000 };
         assert_eq!(delay(&quiet, &quiet.clone()), None);
+    }
+
+    #[test]
+    fn gcc_phat_resolves_sub_millisecond_delay_even_with_room_echo() {
+        // Fractional delay of 142.35 ms + a 40% room reflection 6 ms later
+        let rate = 48_000u32;
+        let source = bursts(rate, 2.5);
+        let n = source.len();
+        let delay_samples = 0.14235 * f64::from(rate); // 6832.8 samples
+        let echo_samples = (0.006 * f64::from(rate)) as usize;
+        let sample_frac = |pos: f64| -> f32 {
+            if pos < 0.0 || pos >= (n - 1) as f64 {
+                return 0.0;
+            }
+            let i0 = pos.floor() as usize;
+            let f = (pos - i0 as f64) as f32;
+            source[i0] + (source[i0 + 1] - source[i0]) * f
+        };
+        let input: Vec<[f32; 2]> = source.iter().map(|&v| [v, v]).collect();
+        let output: Vec<[f32; 2]> = (0..n)
+            .map(|i| {
+                let direct = sample_frac(i as f64 - delay_samples);
+                let echo = sample_frac(i as f64 - delay_samples - echo_samples as f64) * 0.4;
+                let v = (direct + echo) * 0.3;
+                [v, v]
+            })
+            .collect();
+        let i = Side { rate, frames: input, end_us: 5_000_000 };
+        let o = Side { rate, frames: output, end_us: 5_000_000 };
+        let d = delay(&i, &o).expect("found");
+        assert!((d.ms - 142.35).abs() < 0.1, "expected 142.35 ms within 0.1 ms, got {:.3} ms", d.ms);
     }
 }

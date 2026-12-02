@@ -5,7 +5,7 @@
 //! The points are the core's `EqPoint` (f32); everything here computes in
 //! f64 from the f32 values.
 
-use std::f64::consts::{FRAC_1_SQRT_2, PI};
+use std::f64::consts::PI;
 
 use ipc::{EqBandType, EqPoint};
 
@@ -30,9 +30,10 @@ pub fn has_gain(t: EqBandType) -> bool {
     t != EqBandType::HighPass && t != EqBandType::LowPass
 }
 
-/// Whether a point of this type has a Q (the shelves do not)
-pub fn has_q(t: EqBandType) -> bool {
-    t != EqBandType::LowShelf && t != EqBandType::HighShelf
+/// Whether a point of this type has a Q (all parametric filter types, including
+/// Q-parameterized LowShelf / HighShelf matching Equalizer APO / AutoEQ)
+pub fn has_q(_t: EqBandType) -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -56,13 +57,11 @@ fn peaking(rate: f64, f: f64, q: f64, gain: f64) -> Coeffs {
     normalized(1.0 + alpha * a, -2.0 * cos, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cos, 1.0 - alpha / a)
 }
 
-fn shelf(rate: f64, f: f64, gain: f64, high: bool) -> Coeffs {
+fn shelf(rate: f64, f: f64, q: f64, gain: f64, high: bool) -> Coeffs {
     let w0 = (2.0 * PI * f) / rate;
     let (sin, cos) = (w0.sin(), w0.cos());
     let a = 10f64.powf(gain / 40.0);
-    // Shelf slope S = 1, as the core's shelves always use
-    let slope = 1.0;
-    let alpha = (sin / 2.0) * ((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0).sqrt();
+    let alpha = sin / (2.0 * q);
     let sa = 2.0 * a.sqrt() * alpha;
     if !high {
         return normalized(
@@ -114,8 +113,8 @@ fn for_band(b: &EqPoint, rate: f64) -> Option<Coeffs> {
         return None;
     }
     Some(match b.band_type {
-        EqBandType::LowShelf => shelf(rate, f, gain, false),
-        EqBandType::HighShelf => shelf(rate, f, gain, true),
+        EqBandType::LowShelf => shelf(rate, f, q, gain, false),
+        EqBandType::HighShelf => shelf(rate, f, q, gain, true),
         _ => peaking(rate, f, q, gain),
     })
 }
@@ -196,7 +195,8 @@ pub fn held_point(b: &EqPoint) -> EqPoint {
     }
 }
 
-/// A point with another type: a pass filter has no gain and a sensible Q
+/// A point with another type: a pass filter has no gain and a sensible Q;
+/// switching into a shelf starts at Butterworth Q (0.71, equivalent to slope 1.0)
 pub fn with_type(b: &EqPoint, t: EqBandType) -> EqPoint {
     let mut out = EqPoint { band_type: t, ..*b };
     if !has_gain(t) {
@@ -204,6 +204,10 @@ pub fn with_type(b: &EqPoint, t: EqBandType) -> EqPoint {
         if f64::from(out.q) < 0.3 {
             out.q = 0.71;
         }
+    } else if matches!(t, EqBandType::LowShelf | EqBandType::HighShelf)
+        && !matches!(b.band_type, EqBandType::LowShelf | EqBandType::HighShelf)
+    {
+        out.q = 0.71;
     }
     out
 }
@@ -251,9 +255,8 @@ pub fn max_boost_db(bands: &[EqPoint], rate: f64) -> f64 {
     max
 }
 
-/// Equalizer APO's names of the filters (as AutoEq writes them): the
-/// shelves are the cookbook's with the core's slope 1, which is Q 1/√2 at
-/// the same frequency (LSC/HSC), the pass filters take their Q (HPQ/LPQ)
+/// Equalizer APO's names of the filters (as AutoEq writes them): shelves use
+/// their Q directly (LSC/HSC) and pass filters take their Q (HPQ/LPQ)
 fn apo_type(t: EqBandType) -> &'static str {
     match t {
         EqBandType::Peaking => "PK",
@@ -263,7 +266,6 @@ fn apo_type(t: EqBandType) -> &'static str {
         EqBandType::LowPass => "LPQ",
     }
 }
-const SHELF_Q: f64 = FRAC_1_SQRT_2;
 
 /// The points as an Equalizer APO / AutoEq parametric EQ: the preamp the
 /// core plays them with, then one line per point
@@ -282,7 +284,7 @@ pub fn eq_apo_text(bands: &[EqPoint]) -> String {
         if has_gain(b.band_type) {
             parts.push(format!("Gain {} dB", num(f64::from(b.gain), 1)));
         }
-        parts.push(format!("Q {}", num(if has_q(b.band_type) { f64::from(b.q) } else { SHELF_Q }, 2)));
+        parts.push(format!("Q {}", num(f64::from(b.q), 2)));
         lines.push(parts.join(" "));
     }
     lines.join("\r\n") + "\r\n"
@@ -341,15 +343,15 @@ mod tests {
             p(18000.0, 0.0, 0.9, LowPass),
         ];
         let table: [(f64, f64, f64); 9] = [
-            (44100.0, 20.0, -3.366949397),
-            (44100.0, 2500.0, 5.976168683),
-            (44100.0, 19000.0, -9.579220886),
-            (48000.0, 45.0, 2.593260591),
-            (48000.0, 250.0, -2.88454724),
-            (48000.0, 1000.0, 1.484084636),
-            (48000.0, 12000.0, -3.400823786),
-            (96000.0, 100.0, 0.204033936),
-            (96000.0, 6000.0, 1.171083516),
+            (44100.0, 20.0, -3.376805919),
+            (44100.0, 2500.0, 6.131384501),
+            (44100.0, 19000.0, -9.649852313),
+            (48000.0, 45.0, 2.574017832),
+            (48000.0, 250.0, -2.877748274),
+            (48000.0, 1000.0, 1.509046267),
+            (48000.0, 12000.0, -4.359965334),
+            (96000.0, 100.0, 0.226229261),
+            (96000.0, 6000.0, 2.123794147),
         ];
         for (rate, f, want) in table {
             close(eq_response_db(&bands, f, rate), want, 5);
@@ -417,10 +419,10 @@ mod tests {
             lines,
             [
                 format!("Preamp: -{} dB", to_fixed(preamp, 1)).as_str(),
-                "Filter 1: ON LSC Fc 105 Hz Gain 4.5 dB Q 0.71",
+                "Filter 1: ON LSC Fc 105 Hz Gain 4.5 dB Q 3.00",
                 "Filter 2: ON PK Fc 250 Hz Gain -3.0 dB Q 1.40",
                 "Filter 3: ON PK Fc 1250.5 Hz Gain 2.0 dB Q 1.00",
-                "Filter 4: ON HSC Fc 9000 Hz Gain -5.0 dB Q 0.71",
+                "Filter 4: ON HSC Fc 9000 Hz Gain -5.0 dB Q 1.00",
                 "Filter 5: ON HPQ Fc 30 Hz Q 0.71",
                 "Filter 6: ON LPQ Fc 18000 Hz Q 0.90",
                 "",

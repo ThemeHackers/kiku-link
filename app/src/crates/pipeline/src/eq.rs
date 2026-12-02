@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dsp::biquad::{Biquad, Coeffs};
-use dsp::dynamics::{Limiter, db_to_lin};
+use dsp::dynamics::{LinkedLimiter, db_to_lin};
 use dsp::{BandType, EqBand, MAX_EQ_POINTS};
 
 /// Lowest and highest frequency of a point (Hz)
@@ -26,8 +26,9 @@ pub const GAIN_LIMIT: f32 = 12.0;
 pub const Q_MIN: f32 = 0.1;
 pub const Q_MAX: f32 = 12.0;
 
-/// Peak level the limiter holds the EQ'd audio under (dBFS)
-pub const CEILING_DB: f32 = -0.3;
+/// True-peak ceiling the stereo-linked limiter holds the EQ'd audio under (dBTP),
+/// leaving 1 dB headroom against inter-sample peaks in downstream lossy codecs.
+pub const CEILING_DB: f32 = -1.0;
 
 /// Frames processed at a time (the scratch buffers' length)
 const CHUNK: usize = 256;
@@ -180,7 +181,8 @@ pub struct EqProcessor {
     /// a change ramps over one block
     preamp: f32,
     preamp_now: f32,
-    limiters: [Limiter; MAX_CHANNELS],
+    /// Multi-channel linked 4x true-peak limiter so L/R image never shifts
+    limiter: LinkedLimiter,
     scratch: [[f32; CHUNK]; MAX_CHANNELS],
     active: bool,
 }
@@ -189,17 +191,18 @@ impl EqProcessor {
     /// For interleaved audio of `channels` (1 to 4) at `sample_rate`
     pub fn new(handle: EqHandle, sample_rate: u32, channels: usize) -> EqProcessor {
         let rate = sample_rate.max(1) as f32;
+        let channels = channels.clamp(1, MAX_CHANNELS);
         let mut p = EqProcessor {
             handle,
             // Picks the settings up on the first block
             seen: u64::MAX,
             sample_rate: f64::from(sample_rate.max(1)),
-            channels: channels.clamp(1, MAX_CHANNELS),
+            channels,
             filters: [[Biquad::default(); MAX_EQ_POINTS]; MAX_CHANNELS],
             used: 0,
             preamp: 1.0,
             preamp_now: 1.0,
-            limiters: std::array::from_fn(|_| Limiter::new(rate)),
+            limiter: LinkedLimiter::new(rate, channels),
             scratch: [[0.0; CHUNK]; MAX_CHANNELS],
             active: false,
         };
@@ -255,10 +258,7 @@ impl EqProcessor {
                 }
             }
             self.preamp_now = self.preamp;
-            for (lim, buf) in self.limiters.iter_mut().zip(&mut self.scratch) {
-                buf.fill(0.0);
-                lim.process(buf, CEILING_DB);
-            }
+            self.limiter.reset();
         }
     }
 
@@ -285,8 +285,8 @@ impl EqProcessor {
                     }
                     *s = x as f32;
                 }
-                self.limiters[c].process(&mut self.scratch[c][..n], CEILING_DB);
             }
+            self.limiter.process_planar(&mut self.scratch[..ch], n, CEILING_DB);
             self.preamp_now = to;
             for (i, frame) in block.chunks_exact_mut(ch).enumerate() {
                 for (c, s) in frame.iter_mut().enumerate() {
@@ -448,15 +448,15 @@ mod tests {
             EqBand { frequency: 18000.0, gain: 0.0, q: 0.9, band_type: BandType::LowPass },
         ];
         let table: [(f64, f64, f64); 9] = [
-            (44_100.0, 20.0, -3.366949397),
-            (44_100.0, 2500.0, 5.976168683),
-            (44_100.0, 19000.0, -9.579220886),
-            (48_000.0, 45.0, 2.593260591),
-            (48_000.0, 250.0, -2.884547240),
-            (48_000.0, 1000.0, 1.484084636),
-            (48_000.0, 12000.0, -3.400823786),
-            (96_000.0, 100.0, 0.204033936),
-            (96_000.0, 6000.0, 1.171083516),
+            (44_100.0, 20.0, -3.376805919),
+            (44_100.0, 2500.0, 6.131384501),
+            (44_100.0, 19000.0, -9.649852313),
+            (48_000.0, 45.0, 2.574017832),
+            (48_000.0, 250.0, -2.877748274),
+            (48_000.0, 1000.0, 1.509046267),
+            (48_000.0, 12000.0, -4.359965334),
+            (96_000.0, 100.0, 0.226229261),
+            (96_000.0, 6000.0, 2.123794147),
         ];
         for (rate, f, want) in table {
             let got = dsp::biquad::eq_response_db(&bands, f, rate);

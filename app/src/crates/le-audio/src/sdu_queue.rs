@@ -281,6 +281,13 @@ impl SduQueue {
         self.prefill
     }
 
+    /// Current `(queued, target_prefill)` once audio is actively streaming
+    /// (`None` while initial prefill/rebuffering is in progress), for
+    /// micro-ASRC clock-drift tracking.
+    pub fn fill_level(&self) -> Option<(usize, usize)> {
+        (!self.buffering && self.prefill > 0).then_some((self.sets.len(), self.prefill))
+    }
+
     /// Releases everything of the stream (v1 Stream::clear): queued and
     /// spare sets, the silence set and the counters
     pub fn clear(&mut self) {

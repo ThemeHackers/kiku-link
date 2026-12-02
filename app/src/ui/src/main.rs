@@ -66,6 +66,7 @@ fn main() {
         // the taskbar groups the windows under the pinned shortcut
         cx.set_app_identity(&single_instance::identifier(), "BlueCaster");
         gpui_kit::init(cx);
+        theme::register_fonts(cx);
         let (transport, backend, events): (Arc<dyn Transport>, _, _) = match demo {
             Some(demo) => (demo, None, None),
             None => {
