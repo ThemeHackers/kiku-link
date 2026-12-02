@@ -1665,7 +1665,12 @@ impl HostApp {
                     );
                 } else {
                     tracing::info!("HCI ACL connection established to {}", addr_str(&addr));
-                    self.link.connected(stack, handle & 0x0FFF, addr);
+                    let acl = handle & 0x0FFF;
+                    self.link.connected(stack, acl, addr);
+                    if self.hid.allowed(&addr) {
+                        self.link.hid_connected(acl);
+                        self.send_link_reads(stack);
+                    }
                     let target = self.remote_addr == Some(addr);
                     self.shared.update(|s| {
                         s.acl_up_from = Some(addr);

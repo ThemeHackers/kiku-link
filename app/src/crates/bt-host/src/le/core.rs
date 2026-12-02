@@ -78,6 +78,10 @@ const CONNECT_INTERVAL_MAX: u16 = 0x0018;
 /// bluecaster_le_init sets them
 const CONNECT_LATENCY: u16 = 0;
 const CONNECT_SUPERVISION_TIMEOUT: u16 = 500;
+/// Keyboards and mice: 7.5 ms (minimum LE interval, 133 Hz) so pointers do
+/// not sit at the 30 ms maximum of [`CONNECT_INTERVAL_MAX`]
+const HID_LINK_PARAMS: LeLinkParams =
+    LeLinkParams { interval: 0x0006, latency: CONNECT_LATENCY, supervision_timeout: CONNECT_SUPERVISION_TIMEOUT };
 /// A link that failed to be established (0x3E: the device did not answer
 /// in its first connection events) is connected again at once this many
 /// times. Hearing aids drop the first link now and then.
@@ -1568,6 +1572,7 @@ impl<'a> LeCtx<'a> {
         }
         // One LE connect at a time: the accept list pauses
         self.stop_background();
+        self.connect_link(Some(HID_LINK_PARAMS));
         let status = self.stack.le_connect(&rpa.addr, rpa.addr_type);
         if status != ERROR_CODE_SUCCESS {
             tracing::warn!("LE: a keyboard or mouse found by its private address cannot be connected (0x{status:02x})");
@@ -1639,12 +1644,15 @@ impl<'a> LeCtx<'a> {
         self.stack.le_auto_connect_stop_all();
         if !wanted.is_empty() {
             self.stack.le_connection_scan(BACKGROUND_SCAN_INTERVAL, BACKGROUND_SCAN_WINDOW);
+            self.connect_link(Some(HID_LINK_PARAMS));
             for a in &wanted {
                 let status = self.stack.le_auto_connect_start(&a.addr, a.addr_type);
                 if status != ERROR_CODE_SUCCESS {
                     tracing::warn!("LE: a keyboard or mouse cannot be waited for (0x{status:02x})");
                 }
             }
+        } else {
+            self.connect_link(None);
         }
         tracing::debug!("LE: waiting in the background for {} keyboard(s) or mice", wanted.len());
         self.core.background = wanted;
@@ -1661,6 +1669,7 @@ impl<'a> LeCtx<'a> {
             self.core.background.clear();
         }
         self.stack.le_connection_scan(CONNECT_SCAN_INTERVAL, CONNECT_SCAN_WINDOW);
+        self.connect_link(None);
     }
 
     /// The LE keyboards and mice on the list from now on: the links of the

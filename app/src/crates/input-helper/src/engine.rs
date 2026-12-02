@@ -271,8 +271,10 @@ impl<I: Injector, D: DesktopApi> HelperEngine<I, D> {
 
     /// A batch from the core. The ack (and any other news) to send back.
     pub fn batch(&mut self, batch: &[Inject]) -> Vec<ToCore> {
-        let check = self.desktop.check();
-        self.follow(check);
+        if self.desktop.current().is_none() {
+            let check = self.desktop.check();
+            self.follow(check);
+        }
         // Ctrl+Alt+Del cannot be passed on with SendInput: the keys go on
         // as they are (Windows ignores them), and the core is asked
         for i in batch {

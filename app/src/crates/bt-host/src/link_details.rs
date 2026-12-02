@@ -216,6 +216,11 @@ impl LinkTracker {
         }
     }
 
+    /// Classic HID link: keep sniff off so mouse/keyboard input stays responsive
+    pub fn hid_connected(&mut self, handle: u16) {
+        self.allow_sniff(handle, false);
+    }
+
     fn allow_sniff(&mut self, handle: u16, allow: bool) {
         let Some(acl) = self.links.get(&handle) else { return };
         if acl.sniff_off != allow {

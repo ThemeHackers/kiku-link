@@ -551,7 +551,7 @@ impl HidHost {
         self.engine.borrow().connected()
     }
 
-    fn allowed(&self, addr: &[u8; 6]) -> bool {
+    pub(crate) fn allowed(&self, addr: &[u8; 6]) -> bool {
         self.engine.borrow().classic.contains(addr)
     }
 
