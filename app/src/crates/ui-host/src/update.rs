@@ -43,7 +43,7 @@ use serde::{Deserialize, Serialize};
 use crate::connection::{Host, HostEvent, lock};
 
 /// Manifests are taken from this repository's releases only
-const MANIFEST_PREFIX: &str = "https://github.com/SeiyaFunaokaJP/BlueCaster/releases/download/";
+const MANIFEST_PREFIX: &str = "https://github.com/ThemeHackers/BlueCaster/releases/download/";
 /// Asking the core again while it streams
 const RETRY_INTERVAL: Duration = Duration::from_secs(3);
 /// Stopping a stream and resetting the adapter takes a few seconds
@@ -516,11 +516,11 @@ mod tests {
         "platforms": {
             "windows-x86_64": {
                 "signature": "c2ln",
-                "url": "https://github.com/SeiyaFunaokaJP/BlueCaster/releases/download/v3.0.5/BlueCaster-3.0.5-win64-setup.exe"
+                "url": "https://github.com/ThemeHackers/BlueCaster/releases/download/v3.0.5/BlueCaster-3.0.5-win64-setup.exe"
             },
             "windows-aarch64": {
                 "signature": "YXJt",
-                "url": "https://github.com/SeiyaFunaokaJP/BlueCaster/releases/download/v3.0.5/BlueCaster-3.0.5-arm64-setup.exe"
+                "url": "https://github.com/ThemeHackers/BlueCaster/releases/download/v3.0.5/BlueCaster-3.0.5-arm64-setup.exe"
             }
         }
     }"#;
