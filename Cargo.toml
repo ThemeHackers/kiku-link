@@ -38,7 +38,7 @@ members = [
 exclude = ["app/src/crates/aptx-adaptive", "app/src/crates/nusb", "extern/gpui-pre"]
 
 [workspace.package]
-version = "3.0.5-beta.10"
+version = "3.0.5"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0 OR MIT"
@@ -95,6 +95,10 @@ undocumented_unsafe_blocks = "deny"
 nusb = { path = "app/src/crates/nusb" }
 # Thai and other complex scripts need ICU4X's auto line-break models.
 gpui-pre = { path = "extern/gpui-pre" }
+
+[profile.dev]
+# GPUI's full debug info exceeds MSVC's 4 GB PDB limit (LNK1140) when linking UI tests
+debug = "line-tables-only"
 
 [profile.release]
 debug = "line-tables-only"

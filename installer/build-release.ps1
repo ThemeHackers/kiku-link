@@ -49,7 +49,9 @@ param(
     [string]$Arch = 'x64',
     [string]$OutDir,
     # Release notes for latest.json (shown nowhere yet; kept for the record)
-    [string]$NotesFile
+    [string]$NotesFile,
+    # GitHub repository (owner/name) recorded in licenses/README.txt and latest.json
+    [string]$Repo = 'SeiyaFunaokaJP/BlueCaster'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,7 +67,8 @@ $OutDir = [IO.Path]::GetFullPath($OutDir)
 $triple = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }[$Arch]
 $platform = @{ x64 = 'windows-x86_64'; arm64 = 'windows-aarch64' }[$Arch]
 $archName = @{ x64 = 'win64'; arm64 = 'arm64' }[$Arch]
-$releaseUrl = 'https://github.com/SeiyaFunaokaJP/BlueCaster/releases/download'
+$repoUrl = "https://github.com/$Repo"
+$releaseUrl = "$repoUrl/releases/download"
 
 function Invoke-Checked([string]$what, [scriptblock]$cmd) {
     & $cmd
@@ -124,12 +127,16 @@ if ($codeSignThumb) {
     Write-Warning 'BLUECASTER_SIGN_THUMBPRINT is not set: the programs stay unsigned, and the service add-on''s set-up tool cannot check the files it copies'
 }
 
-# --- ARM64 on an x64 machine: ring (rustls) builds its assembly with clang ---
+# --- ARM64: ring (rustls) builds its assembly with clang ---
 if ($Arch -eq 'arm64' -and -not (Get-Command clang -ErrorAction SilentlyContinue)) {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-    $clang = if (Test-Path -LiteralPath $vswhere) {
-        & $vswhere -latest -prerelease -products * -find 'VC\Tools\Llvm\x64\bin\clang.exe' | Select-Object -First 1
-    }
+    $clang = @(
+        if (Test-Path -LiteralPath $vswhere) {
+            & $vswhere -latest -prerelease -products * -find 'VC\Tools\Llvm\ARM64\bin\clang.exe'
+            & $vswhere -latest -prerelease -products * -find 'VC\Tools\Llvm\x64\bin\clang.exe'
+        }
+        (Join-Path $env:ProgramFiles 'LLVM\bin\clang.exe')
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
     if (-not $clang) {
         throw 'ARM64 needs clang: add the Visual Studio component "C++ Clang Compiler for Windows" (or put LLVM on PATH)'
     }
@@ -254,7 +261,7 @@ your option. This folder holds:
 
 Source code
 -----------
-Repository: https://github.com/SeiyaFunaokaJP/BlueCaster
+Repository: $repoUrl
 Commit:     $commit
 $dirtyNote
 Pinned submodules (git submodule status: commit, path, description):
@@ -267,7 +274,7 @@ at the repository URL and commit above.
 It contains everything needed to rebuild and relink the programs (e.g. with
 a modified version of libopenaptx):
 
-    git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+    git clone --recursive $repoUrl.git
     git checkout $commit
     git submodule update --init --recursive
     pwsh installer/build-release.ps1

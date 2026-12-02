@@ -1,0 +1,192 @@
+# Build and publish BlueCaster GitHub Releases (win64 + arm64) using
+# installer/build-release.ps1 on tag push (`v*`) or manual dispatch.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (defaults to v<Cargo.toml version>)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            triple: x86_64-pc-windows-msvc
+            runner: windows-latest
+          - arch: arm64
+            triple: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      # opus-sys takes libopus's version from `git describe` of the submodule
+      - name: Tags of extern/opus
+        run: git -C extern/opus fetch --depth 1 --tags origin
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.triple }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.arch }}
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
+      - name: Install Inno Setup 7.1.0
+        shell: pwsh
+        run: |
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-7_1_0/innosetup-7.1.0-x64.exe"
+          $inst = Join-Path $env:RUNNER_TEMP "innosetup-7.1.0-x64.exe"
+          $innoDir = Join-Path $env:RUNNER_TEMP "inno7"
+          Invoke-WebRequest -Uri $url -OutFile $inst
+          $proc = Start-Process -FilePath $inst -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CURRENTUSER", "/DIR=$innoDir" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Inno Setup install failed (exit code $($proc.ExitCode))" }
+          $iscc = Join-Path $innoDir "ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) { throw "ISCC.exe not found at $iscc" }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Ensure clang on ARM64
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          if (Get-Command clang -ErrorAction SilentlyContinue) {
+            clang --version
+            exit 0
+          }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $found = @(
+            if (Test-Path -LiteralPath $vswhere) {
+              & $vswhere -latest -prerelease -products * -find 'VC\Tools\Llvm\ARM64\bin\clang.exe'
+              & $vswhere -latest -prerelease -products * -find 'VC\Tools\Llvm\x64\bin\clang.exe'
+            }
+            (Join-Path $env:ProgramFiles 'LLVM\bin\clang.exe')
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+          if ($found) {
+            $dir = Split-Path $found -Parent
+            $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+            & $found --version
+            exit 0
+          }
+          winget install --id LLVM.LLVM --exact --silent --accept-package-agreements --accept-source-agreements
+          $llvmBin = Join-Path $env:ProgramFiles 'LLVM\bin'
+          if (Test-Path -LiteralPath (Join-Path $llvmBin 'clang.exe')) {
+            $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
+
+      - name: Build release package
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          BLUECASTER_UPDATER_PUBKEY: ${{ secrets.BLUECASTER_UPDATER_PUBKEY }}
+          BLUECASTER_SIGN_THUMBPRINT: ${{ secrets.BLUECASTER_SIGN_THUMBPRINT }}
+          BLUECASTER_SIGN_TIMESTAMP_URL: ${{ secrets.BLUECASTER_SIGN_TIMESTAMP_URL }}
+        run: |
+          pwsh installer/build-release.ps1 -Arch ${{ matrix.arch }} -OutDir dist -Repo "${{ github.repository }}"
+          if (Test-Path dist/latest.json) {
+            Move-Item -Force dist/latest.json "dist/latest-${{ matrix.arch }}.json"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.arch }}
+          path: |
+            dist/BlueCaster-*
+            dist/latest-*.json
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Merge updater manifests (if signed)
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          dist = pathlib.Path("dist")
+          parts = sorted(dist.glob("latest-*.json"))
+          if not parts:
+              print("Unsigned build: no latest.json manifest generated.")
+              raise SystemExit(0)
+          merged = None
+          for p in parts:
+              data = json.loads(p.read_text(encoding="utf-8"))
+              if merged is None:
+                  merged = data
+              else:
+                  merged.setdefault("platforms", {}).update(data.get("platforms", {}))
+              p.unlink()
+          (dist / "latest.json").write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+          print("Merged latest.json platforms:", list(merged.get("platforms", {}).keys()))
+          PY
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${INPUT_TAG}" ]]; then
+            TAG="${INPUT_TAG}"
+          else
+            VER=$(python3 -c 'import re, pathlib; m = re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", pathlib.Path("Cargo.toml").read_text()); print(m.group(1))')
+            TAG="v${VER}"
+          fi
+          echo "Publishing release tag: ${TAG}"
+          ls -lh dist/
+
+          NOTES_FILE="installer/release-notes/${TAG}.md"
+          PRERELEASE_FLAG=()
+          LATEST_FLAG=()
+          if [[ "${TAG}" == *-* ]]; then
+            PRERELEASE_FLAG+=(--prerelease)
+          else
+            LATEST_FLAG+=(--latest)
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+            if [[ -f "${NOTES_FILE}" ]]; then
+              gh release edit "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" "${PRERELEASE_FLAG[@]}" "${LATEST_FLAG[@]}"
+            fi
+          else
+            if [[ -f "${NOTES_FILE}" ]]; then
+              gh release create "${TAG}" dist/* --title "${TAG}" --notes-file "${NOTES_FILE}" "${PRERELEASE_FLAG[@]}" "${LATEST_FLAG[@]}"
+            else
+              gh release create "${TAG}" dist/* --title "${TAG}" --generate-notes "${PRERELEASE_FLAG[@]}" "${LATEST_FLAG[@]}"
+            fi
+          fi
