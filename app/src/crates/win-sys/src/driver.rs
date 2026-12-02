@@ -1402,9 +1402,14 @@ fn replug(instance_id: &str) -> Option<DriverState> {
 /// The interface path of the USB hub the device is plugged into (NUL
 /// included) and the port number. A composite adapter's interface sits
 /// below its USB device, so the tree is walked up to the hub.
+/// How many device nodes up to look for the hub: a composite adapter's
+/// interface sits a few nodes below its USB device, and an adapter behind a
+/// dock's built-in hub a few more (a cycle in a broken tree ends the walk)
+const HUB_WALK_DEPTH: usize = 16;
+
 fn hub_port(devinst: u32) -> Option<(Vec<u16>, u32)> {
     let mut dev = devinst;
-    for _ in 0..4 {
+    for _ in 0..HUB_WALK_DEPTH {
         let mut parent = 0u32;
         // SAFETY: valid devinst and out pointer.
         if unsafe { CM_Get_Parent(&mut parent, dev, 0) } != CR_SUCCESS {
@@ -1427,6 +1432,7 @@ fn hub_port(devinst: u32) -> Option<(Vec<u16>, u32)> {
         }
         dev = parent;
     }
+    tracing::debug!("driver: no USB hub within {HUB_WALK_DEPTH} levels of the adapter");
     None
 }
 

@@ -73,7 +73,9 @@ pub fn is_elevated() -> bool {
 pub fn run_elevated<S: AsRef<OsStr>>(exe: &Path, args: &[S]) -> Result<u32, ElevationError> {
     let file = wide(exe.as_os_str());
     let line = join_args(args);
-    tracing::debug!("elevation: running {} {line} as administrator", exe.display());
+    // The log gets the command and the option names: an argument list can
+    // hold a device ID, a path or a ticket
+    tracing::debug!("elevation: running {} {} as administrator", exe.display(), arg_names(args));
     let started = std::time::Instant::now();
     let params = wide(OsStr::new(&line));
     let mut info = SHELLEXECUTEINFOW {
@@ -135,6 +137,17 @@ pub fn join_args<S: AsRef<OsStr>>(args: &[S]) -> String {
     args.iter().map(|a| quote_arg(&a.as_ref().to_string_lossy())).collect::<Vec<_>>().join(" ")
 }
 
+/// An argument list as the log may show it: the command and the option
+/// names only (their values stay out: a device ID, a path, a ticket)
+fn arg_names<S: AsRef<OsStr>>(args: &[S]) -> String {
+    args.iter()
+        .enumerate()
+        .filter(|(i, a)| *i == 0 || a.as_ref().to_string_lossy().starts_with("--"))
+        .map(|(_, a)| a.as_ref().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Quotes one argument by the MSVC CRT rules: backslashes are literal
 /// unless they precede a quote, so those before a quote (or the closing
 /// quote) are doubled, and quotes are escaped with a backslash
@@ -168,6 +181,22 @@ fn quote_arg(arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_gets_the_option_names_only() {
+        let args = [
+            "assign",
+            r"USB\VID_0BDA&PID_8771\A",
+            "--progress",
+            r"C:\Users\me\AppData\Roaming\BlueCaster\adapters\driver-progress.json",
+            "--log",
+            r"C:\l\driver.log",
+        ];
+        assert_eq!(arg_names(&args), "assign --progress --log");
+        // A request and its ticket are positional: neither reaches the log
+        let args = ["--request", r#"{"method":"hid.connect"}"#, "--ticket", "secret"];
+        assert_eq!(arg_names(&args), "--request --ticket");
+    }
 
     #[test]
     fn quoting_follows_crt_rules() {

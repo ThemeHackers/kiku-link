@@ -432,8 +432,8 @@ pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Val
 
 pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorInfo> {
     state.service.release_adapter();
-    // A stage an assignment left behind (it reports none itself)
-    state.publish_driver_stage(None);
+    // The stage is not cleared here: an assignment clears its own (also when
+    // it fails), so clearing it would only blank a dialog that is running
     let path = record_path(state, instance_id);
     let previous = path.exists().then(|| format!("@{}", path.display()));
     let mut args = vec!["restore", instance_id];
