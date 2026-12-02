@@ -287,8 +287,10 @@ pub struct AssignOutcome {
     pub previous: DriverRecord,
     /// It was on WinUSB already; nothing was changed
     pub already_winusb: bool,
-    /// The device's setup class had to be changed to USBDevice first
-    pub class_changed: bool,
+    /// The device's setup class had to be changed to USBDevice first: None
+    /// when the adapter could not be read back after the install, so the
+    /// record does not claim a change it cannot see
+    pub class_changed: Option<bool>,
     pub reboot_required: bool,
     /// The driver now
     pub state: DriverState,
@@ -389,6 +391,19 @@ fn absent_state(instance_id: &str) -> DriverState {
     }
 }
 
+/// Whether the setup class changed, from the adapter's state after the
+/// install: `state` is None when it could not be read back, and
+/// `install_changed` says whether the install itself changed the class
+fn class_changed_after(before_class_guid: &str, state: Option<&DriverState>, install_changed: bool) -> Option<bool> {
+    match state {
+        Some(state) => Some(!state.driver.class_guid.eq_ignore_ascii_case(before_class_guid)),
+        // The install changed the class itself: that much is known even
+        // though the adapter cannot be read; otherwise it stays unknown
+        None if install_changed => Some(true),
+        None => None,
+    }
+}
+
 /// Puts the device on WinUSB (see the module documentation), without
 /// telling the steps. Needs administrator rights; changes the driver of a
 /// real device, so it is never called from tests.
@@ -422,7 +437,7 @@ pub fn assign_winusb_telling(
         return Ok(AssignOutcome {
             previous,
             already_winusb: true,
-            class_changed: false,
+            class_changed: Some(false),
             reboot_required: false,
             state: driver_state(instance_id)?,
             disconnected: Vec::new(),
@@ -486,7 +501,7 @@ pub fn assign_winusb_telling(
         }
         let _ = tx.send((result, class_changed, InstallJob(set, data)));
     });
-    let (result, class_changed, InstallJob(set, _)) = match rx.recv_timeout(INSTALL_LIMIT) {
+    let (result, install_class_changed, InstallJob(set, _)) = match rx.recv_timeout(INSTALL_LIMIT) {
         Ok(done) => done,
         Err(_) => {
             // WinUSB is on the device, but its old driver never stopped:
@@ -497,11 +512,14 @@ pub fn assign_winusb_telling(
             tell(AssignStage::ResettingPort);
             let replugged = replug(instance_id).filter(running_on_winusb);
             let reboot_required = replugged.is_none();
-            let state = match replugged {
-                Some(state) => state,
+            let (state, read) = match replugged {
+                Some(state) => (state, true),
                 // Removed for the reset and not back yet: the install is
                 // done, its record is what the restore needs
-                None => driver_state(instance_id).unwrap_or_else(|_| absent_state(instance_id)),
+                None => match driver_state(instance_id) {
+                    Ok(state) => (state, true),
+                    Err(_) => (absent_state(instance_id), false),
+                },
             };
             if reboot_required {
                 tracing::warn!(
@@ -512,7 +530,7 @@ pub fn assign_winusb_telling(
                 );
                 radio_back_on();
             }
-            let class_changed = !state.driver.class_guid.eq_ignore_ascii_case(&before.class_guid);
+            let class_changed = class_changed_after(&before.class_guid, read.then_some(&state), false);
             hide_from_safe_removal(instance_id, true);
             return Ok(AssignOutcome {
                 previous,
@@ -525,7 +543,7 @@ pub fn assign_winusb_telling(
         }
     };
     tracing::debug!(
-        "driver: install on {instance_id}: {}, class changed {class_changed}",
+        "driver: install on {instance_id}: {}, class changed {install_class_changed}",
         match &result {
             Ok(reboot) => format!("ok (reboot flag {reboot})"),
             Err(Failure::ModelNotFound(class)) => format!("no WINUSB model for class {class}"),
@@ -548,16 +566,17 @@ pub fn assign_winusb_telling(
             hide_from_safe_removal(instance_id, true);
             // Windows may not have brought the adapter back yet: installed,
             // but unverified (the helper keeps the previous driver's record)
-            let state = match driver_state(instance_id) {
-                Ok(state) => state,
+            let (state, read) = match driver_state(instance_id) {
+                Ok(state) => (state, true),
                 Err(e) => {
                     tracing::warn!(
                         "driver: {instance_id} was installed but cannot be read yet ({e}); a replug or restart is needed"
                     );
                     reboot_required = true;
-                    absent_state(instance_id)
+                    (absent_state(instance_id), false)
                 }
             };
+            let class_changed = class_changed_after(&before.class_guid, read.then_some(&state), install_class_changed);
             tracing::info!(
                 "driver: {instance_id} is now on {} ({:?}){}",
                 state.driver.service,
@@ -568,7 +587,7 @@ pub fn assign_winusb_telling(
         }
         Err(failure) => {
             drop(set); // release the device before putting it back
-            let rollback = undo_assign(instance_id, &previous, class_changed, guids_before);
+            let rollback = undo_assign(instance_id, &previous, install_class_changed, guids_before);
             radio_back_on();
             tracing::debug!("driver: rollback of {instance_id}: {rollback:?}");
             Err(match failure {
@@ -1546,6 +1565,22 @@ fn u16_bytes(data: &[u16]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn class_changed_is_unknown_when_the_adapter_cannot_be_read() {
+        const BLUETOOTH: &str = "{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}";
+        const USB_DEVICE: &str = "{36fc9e60-c465-11cf-8056-444553540000}";
+        let mut state = absent_state(r"USB\VID_0000&PID_0000\T");
+        state.present = true;
+        state.driver.class_guid = USB_DEVICE.into();
+        // Readable: the GUIDs say whether it changed (case-insensitively)
+        assert_eq!(class_changed_after(BLUETOOTH, Some(&state), false), Some(true));
+        assert_eq!(class_changed_after(&USB_DEVICE.to_ascii_lowercase(), Some(&state), false), Some(false));
+        // Unreadable and the install changed nothing: unknown, not "changed"
+        assert_eq!(class_changed_after(BLUETOOTH, None, false), None);
+        // Unreadable, but the install changed the class itself: that is known
+        assert_eq!(class_changed_after(BLUETOOTH, None, true), Some(true));
+    }
 
     #[test]
     fn multi_sz_layout() {
