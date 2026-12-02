@@ -42,7 +42,7 @@ version = "3.0.6"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0 OR MIT"
-repository = "https://github.com/SeiyaFunaokaJP/BlueCaster"
+repository = "https://github.com/ThemeHackers/BlueCaster"
 # Nothing here goes to crates.io (cargo-deny: path dependencies are fine)
 publish = false
 
