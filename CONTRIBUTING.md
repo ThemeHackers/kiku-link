@@ -2,9 +2,14 @@
 
 Thank you for your interest in contributing to BlueCaster!
 
+> **Community-modified fork:** this repository is a modified version of BlueCaster,
+> maintained at [ThemeHackers/BlueCaster](https://github.com/ThemeHackers/BlueCaster).
+> The original project by Seiya Funaoka is at
+> [SeiyaFunaokaJP/BlueCaster](https://github.com/SeiyaFunaokaJP/BlueCaster).
+
 ## Bug Reports & Feature Requests
 
-Feel free to [open an issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new/choose) — you'll find a few simple forms there:
+Feel free to [open an issue](https://github.com/ThemeHackers/BlueCaster/issues/new/choose) — you'll find a few simple forms there:
 
 - **Bug report**: Something isn't working right.
 - **Device compatibility report**: How BlueCaster works with your adapter and headphones. "It just works" reports are welcome too!
@@ -16,7 +21,7 @@ For connection problems, **Copy Diagnostics** on the **Diagnostics** screen puts
 
 ## Building from Source
 
-For detailed setup instructions, see the [GitHub Pages](https://seiyafunaokajp.github.io/BlueCaster/) documentation.
+For detailed setup instructions, see the [documentation](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/docs).
 
 ### Quick Start
 
@@ -31,7 +36,7 @@ For detailed setup instructions, see the [GitHub Pages](https://seiyafunaokajp.g
 **Build:**
 
 ```bash
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/BlueCaster.git
 cd BlueCaster
 cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
 ```
@@ -45,13 +50,13 @@ Development happens on the latest `develop-v*` branch (currently `develop-v3.x`)
 1. Fork the repository
 2. Create a feature branch from the latest `develop-v*` branch:
    ```bash
-   git remote add upstream https://github.com/SeiyaFunaokaJP/BlueCaster.git
+   git remote add upstream https://github.com/ThemeHackers/BlueCaster.git
    git fetch upstream
    git checkout -b feature/my-feature upstream/develop-v3.x
    ```
 3. Commit your changes (`git commit -m "Add my feature"`)
 4. Push to the branch (`git push origin feature/my-feature`)
-5. Open a [Pull Request](https://github.com/SeiyaFunaokaJP/BlueCaster/pulls) against that same `develop-v*` branch
+5. Open a [Pull Request](https://github.com/ThemeHackers/BlueCaster/pulls) against that same `develop-v*` branch
 
 Learning from GPL-licensed sources follows the
 [clean-room policy](docs/clean-room.md).

@@ -18,7 +18,7 @@ BlueCaster で使われたアダプターとヘッドホンの一覧です。メ
 | ❓ | 未確認 |
 
 {: .note }
-ほかの機器で試しましたか？ **診断 > 診断情報をコピー** のテキストを添えて、[issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues)（コーデックについては [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11)）で教えてください。
+ほかの機器で試しましたか？ **診断 > 診断情報をコピー** のテキストを添えて、[issue](https://github.com/ThemeHackers/BlueCaster/issues)（コーデックについては [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11)）で教えてください。
 
 ## 目次
 {: .no_toc .text-delta }

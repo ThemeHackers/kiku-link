@@ -33,7 +33,7 @@ nav_order: 2.6
 
 ## 新增工具
 
-知道可與 BlueCaster 搭配使用的工具嗎？請開一個 [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) 告訴我們工具名稱、連結、授權、功能，以及您試過的版本。列在這裡並不代表背書。
+知道可與 BlueCaster 搭配使用的工具嗎？請開一個 [issue](https://github.com/ThemeHackers/BlueCaster/issues) 告訴我們工具名稱、連結、授權、功能，以及您試過的版本。列在這裡並不代表背書。
 
 ## 給工具作者
 

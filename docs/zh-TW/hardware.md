@@ -18,7 +18,7 @@ nav_order: 2.5
 | ❓ | 尚未確認 |
 
 {: .note }
-您在其他硬體上試過 BlueCaster 嗎？請開一個 [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) 告訴我們（編解碼器相關請回報到 [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11)），並附上 **診斷 > 複製診斷資訊** 複製的文字。
+您在其他硬體上試過 BlueCaster 嗎？請開一個 [issue](https://github.com/ThemeHackers/BlueCaster/issues) 告訴我們（編解碼器相關請回報到 [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11)），並附上 **診斷 > 複製診斷資訊** 複製的文字。
 
 ## 目錄
 {: .no_toc .text-delta }

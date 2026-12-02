@@ -11,16 +11,16 @@ BlueCaster поширюється за подвійною ліцензією: **
 
 Тексти ліцензій:
 
-- [LICENSE](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/LICENSE)
-- [LICENSE-APACHE](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/LICENSE-APACHE)
-- [LICENSE-MIT](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/LICENSE-MIT)
+- [LICENSE](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/LICENSE)
+- [LICENSE-APACHE](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/LICENSE-APACHE)
+- [LICENSE-MIT](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/LICENSE-MIT)
 
 {: .warning }
 Поширюваний `bluecaster-core.exe` містить [BTstack](https://github.com/bluekitchen/btstack), ліцензія якого дозволяє використання й повторне поширення лише для **особистих некомерційних цілей**. BlueCaster поширюється лише як повний набір програм, тому це обмеження діє для всього випуску. Комерційну ліцензію можна придбати в BlueKitchen GmbH.
 
 ## Сторонні компоненти
 
-Усі сторонні компоненти перелічено у файлі **[THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md)**.
+Усі сторонні компоненти перелічено у файлі **[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)**.
 
 - **Компоненти**: BTstack, libldac, libopenaptx, fdk-aac, кодувальник LHDC V5, libopus, кодувальник aptX Adaptive, Rust-крейти, GPUI та інші.
 - **Для кожного компонента**: зафіксована версія, ліцензія, зобов'язання, а також примітки щодо патентів, торговельних марок і сертифікації.

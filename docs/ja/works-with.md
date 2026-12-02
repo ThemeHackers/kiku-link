@@ -33,7 +33,7 @@ BlueCaster と組み合わせて使えるサードパーティのアプリです
 
 ## ツールを追加するには {#adding-a-tool}
 
-BlueCaster と組み合わせて使えるツールをご存じなら、名前、リンク、ライセンス、できること、試したバージョンを添えて [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) で教えてください。ここに載っていても、推薦を意味するものではありません。
+BlueCaster と組み合わせて使えるツールをご存じなら、名前、リンク、ライセンス、できること、試したバージョンを添えて [issue](https://github.com/ThemeHackers/BlueCaster/issues) で教えてください。ここに載っていても、推薦を意味するものではありません。
 
 ## ツールの作者の方へ {#for-tool-authors}
 

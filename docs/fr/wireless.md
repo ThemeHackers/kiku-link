@@ -120,7 +120,7 @@ Vérifiez aussi :
 
 ## Signaler {#reporting}
 
-Si les vérifications n'ont pas permis de trouver la cause, ouvrez un [rapport de bogue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=bug_report.yml) et cochez ce que vous avez essayé. Pour nous aider à trouver la cause :
+Si les vérifications n'ont pas permis de trouver la cause, ouvrez un [rapport de bogue](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml) et cochez ce que vous avez essayé. Pour nous aider à trouver la cause :
 
 1. Dans **Diagnostic > Signaler un problème**, réglez **Journalisation détaillée** sur **Détaillée (debug)**, puis reproduisez le problème.
 2. Le **paquet de diagnostic** : **Paquet de diagnostic > Enregistrer…** avec **Inclure les captures HCI** activé, puis **Signaler sur GitHub**.

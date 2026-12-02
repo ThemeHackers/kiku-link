@@ -18,7 +18,7 @@ nav_order: 2.7
 实现了这些功能的工具列在[配合使用的工具](works-with)页面上。
 
 {: .warning }
-> 协议在不同版本之间仍可能变化。一切以 [`app/src/crates/ipc/src/protocol.rs`](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/app/src/crates/ipc/src/protocol.rs) 以及由它生成、位于 [`app/src/crates/ipc/bindings`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/app/src/crates/ipc/bindings) 的 TypeScript 类型为准。本页说明如何使用它们，不会列出每个字段。
+> 协议在不同版本之间仍可能变化。一切以 [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) 以及由它生成、位于 [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/src/crates/ipc/bindings) 的 TypeScript 类型为准。本页说明如何使用它们，不会列出每个字段。
 
 ## 目录
 {: .no_toc .text-delta }
@@ -184,7 +184,7 @@ sequenceDiagram
 ```
 
 - `code` 供程序使用（`adapter.driver_missing`、`app.streaming` 等）。
-- `message` 是 BlueCaster 语言文件（[`app/lang`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/app/lang)）中的翻译键，附带 printf 风格的参数，与状态中的状态文本相同。
+- `message` 是 BlueCaster 语言文件（[`app/lang`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/lang)）中的翻译键，附带 printf 风格的参数，与状态中的状态文本相同。
 - 工具可以在语言文件中查找该键，也可以根据 `code` 显示自己的文本。
 
 ### 方法 {#methods}

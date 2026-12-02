@@ -120,7 +120,7 @@ Bluetooth のリンクで送れるのは、条件が良くても 1 Mbps を少�
 
 ## 報告 {#reporting}
 
-上の確認で原因が見つからなければ、[不具合報告](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=bug_report.yml)を作成し、試したものにチェックを入れてください。次の情報があると、原因を見つけやすくなります。
+上の確認で原因が見つからなければ、[不具合報告](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml)を作成し、試したものにチェックを入れてください。次の情報があると、原因を見つけやすくなります。
 
 1. **診断 > 問題を報告** で **詳細ログ** を **詳細（debug）** にしてから、問題を再現します。
 2. **診断パッケージ**: **HCI キャプチャを含める** をオンにして **診断パッケージ > 保存…**、次に **GitHub で報告**。

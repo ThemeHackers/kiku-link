@@ -33,7 +33,7 @@ Diese Werkzeuge sind **nicht Teil von BlueCaster**. Das BlueCaster-Projekt entwi
 
 ## Ein Werkzeug hinzufügen
 
-Kennen Sie ein Werkzeug, das mit BlueCaster funktioniert? Schreiben Sie uns in einem [Issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) Name, Link, Lizenz, was das Werkzeug tut und welche Versionen Sie ausprobiert haben. Ein Eintrag hier ist keine Empfehlung.
+Kennen Sie ein Werkzeug, das mit BlueCaster funktioniert? Schreiben Sie uns in einem [Issue](https://github.com/ThemeHackers/BlueCaster/issues) Name, Link, Lizenz, was das Werkzeug tut und welche Versionen Sie ausprobiert haben. Ein Eintrag hier ist keine Empfehlung.
 
 ## Für Autoren von Werkzeugen
 

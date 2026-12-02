@@ -30,7 +30,7 @@ nav_order: 4
 ## Quick Build
 
 ```bash
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/BlueCaster.git
 cd BlueCaster
 pwsh ./build.ps1
 ```
@@ -239,4 +239,4 @@ The Bumble packages are test tooling only and are not part of BlueCaster (see TH
 {: .warning }
 Because BTstack is linked in, any BlueCaster you build may only be used and redistributed for personal, non-commercial purposes, even though the BlueCaster source code itself is dual-licensed under Apache-2.0 or MIT.
 
-See [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md) for full license details.
+See [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md) for full license details.

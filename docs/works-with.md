@@ -32,7 +32,7 @@ These tools are **not part of BlueCaster**. The BlueCaster project does not make
 
 ## Adding a tool
 
-Know a tool that works with BlueCaster? Tell us in an [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) with its name, link, license, what it does and the versions you tried. A listing is not an endorsement.
+Know a tool that works with BlueCaster? Tell us in an [issue](https://github.com/ThemeHackers/BlueCaster/issues) with its name, link, license, what it does and the versions you tried. A listing is not an endorsement.
 
 ## For tool authors
 

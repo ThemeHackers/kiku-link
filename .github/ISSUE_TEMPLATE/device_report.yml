@@ -7,7 +7,7 @@ body:
       value: |
         Tried BlueCaster with your gear? I'd love to hear how it went! 🎧
         "It just works" reports are super helpful too, especially for the experimental codecs (aptX HD, aptX Low Latency, Opus, Opus 05, FastStream).
-        Just check what you tried and leave the rest blank. If something is clearly broken, a [bug report](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=bug_report.yml) is a better fit.
+        Just check what you tried and leave the rest blank. If something is clearly broken, a [bug report](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml) is a better fit.
 
   - type: input
     id: version
@@ -84,5 +84,5 @@ body:
     attributes:
       label: Notes
       description: |
-        Dropouts, latency, stability, sample rate, impressions — anything you noticed. For dropouts, the checks in [Dropouts and Connection Problems](https://seiyafunaokajp.github.io/BlueCaster/wireless) tell the radio from the app.
+        Dropouts, latency, stability, sample rate, impressions — anything you noticed. For dropouts, the checks in [Dropouts and Connection Problems](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/wireless.md) tell the radio from the app.
         Logs are welcome. **Diagnostics → Copy Diagnostics** masks Bluetooth addresses; files from the log folder are not masked.

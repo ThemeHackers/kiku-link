@@ -18,7 +18,7 @@ nav_order: 2.5
 | ❓ | Не подтверждено |
 
 {: .note }
-Пробовали другое оборудование? Расскажите об этом в [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) (или в [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11), если речь о кодеках) и приложите текст из **Диагностика > Копировать диагностику**.
+Пробовали другое оборудование? Расскажите об этом в [issue](https://github.com/ThemeHackers/BlueCaster/issues) (или в [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11), если речь о кодеках) и приложите текст из **Диагностика > Копировать диагностику**.
 
 ## Содержание
 {: .no_toc .text-delta }

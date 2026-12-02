@@ -18,7 +18,7 @@ Ein Werkzeug eines anderen Anbieters kann mit dem Kern von BlueCaster kommunizie
 Werkzeuge, die das nutzen, stehen unter [Funktioniert mit](works-with).
 
 {: .warning }
-> Das Protokoll kann sich zwischen Versionen noch ändern. Maßgeblich sind [`app/src/crates/ipc/src/protocol.rs`](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/app/src/crates/ipc/src/protocol.rs) und die daraus erzeugten TypeScript-Typen in [`app/src/crates/ipc/bindings`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/app/src/crates/ipc/bindings). Diese Seite erklärt, wie Sie sie verwenden. Sie führt nicht jedes Feld auf.
+> Das Protokoll kann sich zwischen Versionen noch ändern. Maßgeblich sind [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) und die daraus erzeugten TypeScript-Typen in [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/src/crates/ipc/bindings). Diese Seite erklärt, wie Sie sie verwenden. Sie führt nicht jedes Feld auf.
 
 ## Inhalt
 {: .no_toc .text-delta }
@@ -184,7 +184,7 @@ Wenn der Kern beendet wird, sendet er das Event `bye` und schließt die Pipe.
 ```
 
 - `code` ist für Programme gedacht (`adapter.driver_missing`, `app.streaming`, ...).
-- `message` ist ein Übersetzungsschlüssel aus den Sprachdateien von BlueCaster ([`app/lang`](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/main/app/lang)) mit Argumenten im printf-Stil, wie die Statustexte im Zustand.
+- `message` ist ein Übersetzungsschlüssel aus den Sprachdateien von BlueCaster ([`app/lang`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/lang)) mit Argumenten im printf-Stil, wie die Statustexte im Zustand.
 - Ein Werkzeug kann den Schlüssel dort nachschlagen oder zum Code einen eigenen Text anzeigen.
 
 ### Methoden {#methods}

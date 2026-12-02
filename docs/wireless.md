@@ -119,7 +119,7 @@ Also check:
 
 ## Reporting {#reporting}
 
-If the checks did not find the cause, open a [bug report](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=bug_report.yml) and tick what you tried. To help us find the cause:
+If the checks did not find the cause, open a [bug report](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml) and tick what you tried. To help us find the cause:
 
 1. In **Diagnostics > Report a problem**, set **Verbose logging** to **Detailed (debug)** and reproduce the problem.
 2. The **diagnostic bundle**: **Diagnostic bundle > Save…** with **Include HCI captures** on, then **Report on GitHub**.

@@ -25,7 +25,7 @@ BlueCaster weist dem Adapter den WinUSB-Treiber selbst zu, Sie brauchen also kei
 
 ## BlueCaster installieren
 
-Jedes [Release](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) gibt es in zwei Varianten mit denselben Dateien.
+Jedes [Release](https://github.com/ThemeHackers/BlueCaster/releases) gibt es in zwei Varianten mit denselben Dateien.
 
 | | Installationsprogramm | Portabel |
 |:--|:--|:--|

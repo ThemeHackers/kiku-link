@@ -31,7 +31,7 @@ nav_order: 3
 ## クイックビルド {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/BlueCaster.git
 cd BlueCaster
 pwsh ./build.ps1
 ```
@@ -240,4 +240,4 @@ Bumble のパッケージはテスト用のツールで、BlueCaster には含�
 {: .warning }
 BTstack をリンクしているため、自分でビルドした BlueCaster も、個人的かつ非商用の目的でのみ使用・再配布できます。BlueCaster のソースコード自体が Apache-2.0 / MIT のデュアルライセンスであっても同じです。
 
-ライセンスの詳細は [THIRD_PARTY_LICENSES.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/main/THIRD_PARTY_LICENSES.md) を参照してください。
+ライセンスの詳細は [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md) を参照してください。

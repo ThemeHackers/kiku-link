@@ -6,6 +6,12 @@ nav_order: 1
 
 # BlueCaster
 
+> **Community-modified fork.** These docs cover the modified build at
+> [ThemeHackers/BlueCaster](https://github.com/ThemeHackers/BlueCaster). The original project by
+> Seiya Funaoka is at [SeiyaFunaokaJP/BlueCaster](https://github.com/SeiyaFunaokaJP/BlueCaster).
+> References to old issues and pull requests point to the original repository.
+{: .note }
+
 Advanced Bluetooth Audio Transmitter for Windows, with full codec support.
 {: .fs-6 .fw-300 }
 
@@ -18,7 +24,7 @@ BlueCaster streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **
 ![BlueCaster's Codecs screen, streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its card above Windows Quick Settings](images/app_sample.png)
 
 [Get Started](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/SeiyaFunaokaJP/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 

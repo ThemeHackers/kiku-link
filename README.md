@@ -1,14 +1,20 @@
-# BlueCaster
+# BlueCaster (community-modified fork)
+
+> **This is a modified version of BlueCaster.** It is maintained at
+> [ThemeHackers/BlueCaster](https://github.com/ThemeHackers/BlueCaster), which is where
+> downloads, updates and issues for this build belong. The original project by Seiya Funaoka
+> is at [SeiyaFunaokaJP/BlueCaster](https://github.com/SeiyaFunaokaJP/BlueCaster).
+> References to old issues and pull requests in the documentation point to the original repository.
 
 **Hi-Fi Bluetooth audio for Windows.** BlueCaster turns your Bluetooth adapter into a Hi-Fi audio transmitter. It streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **aptX Adaptive** to your headphones and earbuds. Windows doesn't support any of these codecs on its own.
 
 - **Works with the Bluetooth you already have.** The built-in Intel, Realtek or MediaTek Bluetooth on many laptops works, and so does an inexpensive USB dongle. BlueCaster takes over the adapter, and one click gives it back to Windows.
 - **A headset mic that stays out of the way.** The mic turns on only while an app is recording, so your music plays at full quality the rest of the time. Noise suppression and gain control are built in.
-- **No extra tools needed.** BlueCaster sets up the adapter right in the app ([how it works](https://seiyafunaokajp.github.io/BlueCaster/architecture)).
+- **No extra tools needed.** BlueCaster sets up the adapter right in the app ([how it works](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/architecture.md)).
 
 ![BlueCaster's Codecs screen, streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its card above Windows Quick Settings](docs/images/app_sample.png)
 
-**[Download](https://github.com/SeiyaFunaokaJP/BlueCaster/releases)** (installer `-setup.exe` or `-portable.zip`) | **[Documentation](https://seiyafunaokajp.github.io/BlueCaster/)**
+**[Download](https://github.com/ThemeHackers/BlueCaster/releases)** (installer `-setup.exe` or `-portable.zip`) | **[Documentation](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/docs)**
 
 ## Codecs
 
@@ -29,7 +35,7 @@
 ## Requirements
 
 - **Windows 10 or 11**, x64 or ARM64 (ARM64 and Windows 10 not yet tested on real hardware)
-- **A USB Bluetooth adapter for BlueCaster**. A separate dongle is recommended. A built-in adapter also works if it is a USB device (as on many laptops), but Windows loses its own Bluetooth while BlueCaster uses it. See [Recommended Adapters](https://seiyafunaokajp.github.io/BlueCaster/setup#adapters) and the [verified hardware](https://seiyafunaokajp.github.io/BlueCaster/hardware).
+- **A USB Bluetooth adapter for BlueCaster**. A separate dongle is recommended. A built-in adapter also works if it is a USB device (as on many laptops), but Windows loses its own Bluetooth while BlueCaster uses it. See [Recommended Adapters](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/setup.md#adapters) and the [verified hardware](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/hardware.md).
 
 ### Why does BlueCaster take over a whole adapter?
 
@@ -44,36 +50,36 @@ Windows loads only kernel drivers signed through Microsoft, and that requires an
 
 > **Warning:** While WinUSB is assigned, Windows' own Bluetooth cannot use the adapter. With the built-in adapter, the PC has no Windows Bluetooth at all until you restore the driver. **Adapters > Restore original driver** returns the adapter to Windows at any time; the uninstaller offers the same option.
 
-See the [Setup guide](https://seiyafunaokajp.github.io/BlueCaster/setup) and the [Usage guide](https://seiyafunaokajp.github.io/BlueCaster/usage). If audio drops out or connections fail, see [Dropouts and Connection Problems](https://seiyafunaokajp.github.io/BlueCaster/wireless).
+See the [Setup guide](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/setup.md) and the [Usage guide](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/usage.md). If audio drops out or connections fail, see [Dropouts and Connection Problems](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/wireless.md).
 
 ## Features
 
 - **Codec choice**: uses the best codec your headphones support, or the one you choose; ABR for LHDC V5, LDAC and aptX Adaptive
-- **LE Audio (experimental, developer mode only)**: LC3 to LE Audio headphones and earbuds with a Bluetooth 5.2 adapter. LE Audio does not work reliably on real adapters yet, including the MediaTek MT7925 ([details](https://seiyafunaokajp.github.io/BlueCaster/usage#le-audio))
+- **LE Audio (experimental, developer mode only)**: LC3 to LE Audio headphones and earbuds with a Bluetooth 5.2 adapter. LE Audio does not work reliably on real adapters yet, including the MediaTek MT7925 ([details](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/usage.md#le-audio))
 - **Auracast broadcast (experimental, developer mode only)**: LC3 to any number of Auracast receivers, as stereo, mono, left / right as two broadcasts, or a **matrix** of four speakers (front and rear, each stereo or one broadcast per speaker) from a multichannel source, with a live mixer (gains, presets, delay, polarity) and front and rear rates of their own. One broadcast per speaker needs an adapter that runs more than two BIGs: the ASUS BT600 runs two; an **nRF5340 DK** with the firmware in [tools/nrf5340-hci](tools/nrf5340-hci/README.md) runs four ([details](docs/le-audio-dev.md))
 - **Capture**: all system audio, a virtual audio device (e.g. VB-CABLE), or one application
 - **Runs in the tray**: keeps streaming when the window is closed, and reconnects after a dropped link or sleep
 - **Driver setup in the app**: switches the adapter to WinUSB and back without Zadig; headphones that Windows paired through the adapter connect without pairing again
 - **Headphone controls**: volume sync and play / pause / next / previous
 - **Diagnostics**: link quality, AFH (avoids your Wi-Fi channels), connection flow, log, HCI capture
-- **Command line**: `bluecaster-core.exe --cli` ([CLI Mode](https://seiyafunaokajp.github.io/BlueCaster/usage#cli-mode))
+- **Command line**: `bluecaster-core.exe --cli` ([CLI Mode](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/usage.md#cli-mode))
 - **Updates**: checks daily and installs updates automatically
 - **11 languages**: English, Japanese, Chinese (Simplified / Traditional), Korean, German, French, Spanish, Ukrainian, Russian, Thai
-- **Headset microphone**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with gain, noise suppression and a noise gate. In **Auto** mode, the microphone turns on only while an app is recording. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://seiyafunaokajp.github.io/BlueCaster/usage#codecs))
-- **Works with** third-party apps such as earbud control apps: [Works With](https://seiyafunaokajp.github.io/BlueCaster/works-with) (not supported by this project)
+- **Headset microphone**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with gain, noise suppression and a noise gate. In **Auto** mode, the microphone turns on only while an app is recording. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/usage.md#codecs))
+- **Works with** third-party apps such as earbud control apps: [Works With](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/works-with.md) (not supported by this project)
 
 ## Building
 
 Requirements: **Rust** 1.90+, **Visual Studio 2022+** with the C++ desktop workload, **Git**, **PowerShell 7**.
 
 ```powershell
-git clone --recursive https://github.com/SeiyaFunaokaJP/BlueCaster.git
+git clone --recursive https://github.com/ThemeHackers/BlueCaster.git
 cd BlueCaster
 pwsh ./build.ps1                      # bluecaster.exe, bluecaster-core.exe, bluecaster-driver.exe in target/release/
 pwsh ./build.ps1 -Release -Arch x64   # installer and portable zip (-Arch arm64 for ARM64)
 ```
 
-Double-clicking `build.bat` runs the first command. The other switches (debug build, tests, emulator test) are listed at the top of [build.ps1](build.ps1). See [Building](https://seiyafunaokajp.github.io/BlueCaster/building) for step-by-step instructions and [Architecture](https://seiyafunaokajp.github.io/BlueCaster/architecture) for how the programs fit together.
+Double-clicking `build.bat` runs the first command. The other switches (debug build, tests, emulator test) are listed at the top of [build.ps1](build.ps1). See [Building](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/building.md) for step-by-step instructions and [Architecture](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/architecture.md) for how the programs fit together.
 
 The nRF5340 DK firmware for Auracast is a separate nRF Connect SDK project: see [tools/nrf5340-hci](tools/nrf5340-hci/README.md).
 

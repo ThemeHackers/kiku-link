@@ -18,7 +18,7 @@ Adaptateurs et casques utilisés avec BlueCaster, d'après les tests du maintene
 | ❓ | Non confirmé |
 
 {: .note }
-Vous avez essayé un autre matériel ? Dites-le-nous dans une [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) (ou dans [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11) pour les codecs), avec le texte de **Diagnostic > Copier le diagnostic**.
+Vous avez essayé un autre matériel ? Dites-le-nous dans une [issue](https://github.com/ThemeHackers/BlueCaster/issues) (ou dans [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11) pour les codecs), avec le texte de **Diagnostic > Copier le diagnostic**.
 
 ## Table des matières
 {: .no_toc .text-delta }

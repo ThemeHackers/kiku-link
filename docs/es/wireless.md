@@ -120,7 +120,7 @@ Compruebe también:
 
 ## Cómo informar {#reporting}
 
-Si las comprobaciones no han dado con la causa, abra un [informe de error](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=bug_report.yml) y marque lo que haya probado. Para ayudarnos a encontrar la causa:
+Si las comprobaciones no han dado con la causa, abra un [informe de error](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml) y marque lo que haya probado. Para ayudarnos a encontrar la causa:
 
 1. En **Diagnóstico > Informar de un problema**, ponga **Registro detallado** en **Detallado (debug)** y reproduzca el problema.
 2. El **paquete de diagnóstico**: **Paquete de diagnóstico > Guardar…** con **Incluir capturas HCI** activado y, después, **Informar en GitHub**.

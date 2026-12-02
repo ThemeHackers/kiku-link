@@ -20,7 +20,7 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 與 **aptX Adaptive** �
 ![BlueCaster 的編解碼器畫面，正以 LDAC 990 kbps / 96 kHz 串流到 Sony WH-1000XM4，Windows 快速設定上方顯示著 BlueCaster 的卡片](../images/app_sample.png)
 
 [開始使用](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/SeiyaFunaokaJP/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 

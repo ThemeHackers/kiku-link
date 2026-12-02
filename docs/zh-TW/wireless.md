@@ -120,7 +120,7 @@ AFH 設為「自動」時，BlueCaster 會告知介面卡避開這台電腦 2.4 
 
 ## 回報 {#reporting}
 
-如果上述檢查都找不到原因，請開啟一則 [錯誤回報](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=bug_report.yml)，並勾選您試過的項目。以下資料有助於找出原因：
+如果上述檢查都找不到原因，請開啟一則 [錯誤回報](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml)，並勾選您試過的項目。以下資料有助於找出原因：
 
 1. 在 **診斷 > 回報問題** 中，將 **詳細記錄** 設為 **詳細（debug）**，然後重現問題。
 2. **診斷套件**：開啟 **包含 HCI 擷取** 後按 **診斷套件 > 儲存…**，再按 **在 GitHub 上回報**。

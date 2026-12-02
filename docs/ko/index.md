@@ -20,7 +20,7 @@ BlueCaster는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-
 ![BlueCaster의 코덱 화면. Sony WH-1000XM4에 LDAC 990 kbps / 96 kHz로 전송 중이며, Windows 빠른 설정 위에 BlueCaster 카드가 표시되어 있음](../images/app_sample.png)
 
 [시작하기](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/SeiyaFunaokaJP/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 

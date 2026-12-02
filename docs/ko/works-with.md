@@ -33,7 +33,7 @@ BlueCaster와 함께 쓸 수 있는 타사 앱입니다. 사용자나 앱 제작
 
 ## 도구 추가하기
 
-BlueCaster와 함께 작동하는 도구를 알고 계신가요? [이슈](https://github.com/SeiyaFunaokaJP/BlueCaster/issues)에 도구 이름, 링크, 라이선스, 하는 일, 시험한 버전을 적어 알려 주세요. 여기에 실렸다고 해서 추천한다는 뜻은 아닙니다.
+BlueCaster와 함께 작동하는 도구를 알고 계신가요? [이슈](https://github.com/ThemeHackers/BlueCaster/issues)에 도구 이름, 링크, 라이선스, 하는 일, 시험한 버전을 적어 알려 주세요. 여기에 실렸다고 해서 추천한다는 뜻은 아닙니다.
 
 ## 도구 제작자를 위해
 

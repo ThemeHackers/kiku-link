@@ -24,7 +24,7 @@ BlueCaster assigns the WinUSB driver itself, so you don't need [Zadig](#zadig).
 
 ## Installing BlueCaster
 
-Each [release](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) comes in two forms with the same files.
+Each [release](https://github.com/ThemeHackers/BlueCaster/releases) comes in two forms with the same files.
 
 | | Installer | Portable |
 |:--|:--|:--|

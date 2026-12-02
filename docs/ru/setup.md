@@ -25,7 +25,7 @@ BlueCaster сам назначает адаптеру драйвер WinUSB, п�
 
 ## Установка BlueCaster
 
-Каждый [выпуск](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) выходит в двух вариантах с одинаковыми файлами.
+Каждый [выпуск](https://github.com/ThemeHackers/BlueCaster/releases) выходит в двух вариантах с одинаковыми файлами.
 
 | | Установщик | Портативная версия |
 |:--|:--|:--|

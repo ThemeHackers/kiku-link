@@ -120,7 +120,7 @@ PC 无法看到耳机实际收到的内容。[对端接收器测试](advanced#re
 
 ## 报告 {#reporting}
 
-如果上述检查没有找到原因，请提交[错误报告](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=bug_report.yml)，并勾选你尝试过的项目。以下内容有助于找出原因：
+如果上述检查没有找到原因，请提交[错误报告](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml)，并勾选你尝试过的项目。以下内容有助于找出原因：
 
 1. 在**诊断 > 报告问题**中，将**详细日志**设为**详细（debug）**，然后重现问题。
 2. **诊断包**：开启**包含 HCI 抓包**后选择**诊断包 > 保存…**，然后单击**在 GitHub 上报告**。

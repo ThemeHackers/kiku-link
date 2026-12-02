@@ -18,7 +18,7 @@ nav_order: 2.5
 | ❓ | Не підтверджено |
 
 {: .note }
-Пробували BlueCaster з іншим обладнанням? Напишіть нам в [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) (або в [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11), якщо йдеться про кодеки). Додайте текст із **Діагностика > Копіювати діагностику**.
+Пробували BlueCaster з іншим обладнанням? Напишіть нам в [issue](https://github.com/ThemeHackers/BlueCaster/issues) (або в [#11](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11), якщо йдеться про кодеки). Додайте текст із **Діагностика > Копіювати діагностику**.
 
 ## Зміст
 {: .no_toc .text-delta }

@@ -20,7 +20,7 @@ BlueCaster transmite códecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** y *
 ![Pantalla Códecs de BlueCaster: transmisión LDAC 990 kbps / 96 kHz a unos Sony WH-1000XM4, con su tarjeta sobre la configuración rápida de Windows](../images/app_sample.png)
 
 [Primeros pasos](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/SeiyaFunaokaJP/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 

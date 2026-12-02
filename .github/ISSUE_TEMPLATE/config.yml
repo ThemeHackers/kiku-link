@@ -4,11 +4,11 @@ contact_links:
     url: https://github.com/SeiyaFunaokaJP/BlueCaster/issues/239
     about: Windows Defender or another antivirus warns about the installer or the app. Please report it there.
   - name: Sound drops out or stutters
-    url: https://seiyafunaokajp.github.io/BlueCaster/wireless
+    url: https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/wireless.md
     about: Most dropouts come from the radio, not the app. These checks find the cause.
   - name: Ask a question
-    url: https://github.com/SeiyaFunaokaJP/BlueCaster/discussions/categories/q-a
+    url: https://github.com/ThemeHackers/BlueCaster/issues
     about: How something works or why it works that way.
   - name: Documentation
-    url: https://seiyafunaokajp.github.io/BlueCaster/
+    url: https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/docs
     about: Setup (adapter, WinUSB driver, firmware), usage, and codec details.

@@ -120,7 +120,7 @@ PC에서는 헤드폰에 실제로 도착하는 데이터를 볼 수 없습니�
 
 ## 보고 {#reporting}
 
-위 항목을 확인해도 원인을 찾지 못했다면 [버그 보고](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new?template=bug_report.yml)를 작성하고 시도한 항목에 체크해 주세요. 원인을 찾는 데 다음 자료가 도움이 됩니다.
+위 항목을 확인해도 원인을 찾지 못했다면 [버그 보고](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml)를 작성하고 시도한 항목에 체크해 주세요. 원인을 찾는 데 다음 자료가 도움이 됩니다.
 
 1. **진단 > 문제 보고**에서 **상세 로그**를 **상세 (debug)**로 설정한 다음 문제를 재현합니다.
 2. **진단 패키지**: **HCI 캡처 포함**을 켜고 **진단 패키지 > 저장…**을 누른 다음 **GitHub에 보고**를 누릅니다.

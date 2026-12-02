@@ -25,7 +25,7 @@ BlueCaster 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Za
 
 ## 安装 BlueCaster
 
-每个[发布版本](https://github.com/SeiyaFunaokaJP/BlueCaster/releases)提供两种形式，内含文件相同。
+每个[发布版本](https://github.com/ThemeHackers/BlueCaster/releases)提供两种形式，内含文件相同。
 
 | | 安装程序 | 便携版 |
 |:--|:--|:--|

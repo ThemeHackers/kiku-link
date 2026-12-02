@@ -25,7 +25,7 @@ BlueCaster asigna el controlador WinUSB desde la propia aplicación, así que no
 
 ## Instalar BlueCaster {#installing-bluecaster}
 
-Cada [versión](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) se publica en dos formatos con los mismos archivos.
+Cada [versión](https://github.com/ThemeHackers/BlueCaster/releases) se publica en dos formatos con los mismos archivos.
 
 | | Instalador | Portable |
 |:--|:--|:--|

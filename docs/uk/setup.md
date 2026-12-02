@@ -25,7 +25,7 @@ BlueCaster сам встановлює для адаптера драйвер Wi
 
 ## Встановлення BlueCaster
 
-Кожен [випуск](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) доступний у двох варіантах з однаковими файлами.
+Кожен [випуск](https://github.com/ThemeHackers/BlueCaster/releases) доступний у двох варіантах з однаковими файлами.
 
 | | Програма встановлення | Портативна версія |
 |:--|:--|:--|

@@ -20,7 +20,7 @@ BlueCaster передає на навушники Hi-Fi-кодеки, як-от 
 ![Екран «Кодеки» BlueCaster: передавання LDAC 990 kbps / 96 kHz на Sony WH-1000XM4, картка BlueCaster над швидкими параметрами Windows](../images/app_sample.png)
 
 [Початок роботи](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/SeiyaFunaokaJP/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 

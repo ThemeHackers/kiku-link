@@ -33,7 +33,7 @@ Estas herramientas **no forman parte de BlueCaster**. El proyecto BlueCaster no 
 
 ## Añadir una herramienta
 
-¿Conoce una herramienta que funcione con BlueCaster? Cuéntenoslo en un [issue](https://github.com/SeiyaFunaokaJP/BlueCaster/issues) con su nombre, un enlace, su licencia, lo que hace y las versiones que probó. Aparecer aquí no es una recomendación.
+¿Conoce una herramienta que funcione con BlueCaster? Cuéntenoslo en un [issue](https://github.com/ThemeHackers/BlueCaster/issues) con su nombre, un enlace, su licencia, lo que hace y las versiones que probó. Aparecer aquí no es una recomendación.
 
 ## Para autores de herramientas
 

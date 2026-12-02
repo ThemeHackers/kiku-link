@@ -25,7 +25,7 @@ BlueCaster가 WinUSB 드라이버를 직접 할당하므로 [Zadig](#zadig)는 �
 
 ## BlueCaster 설치
 
-각 [릴리스](https://github.com/SeiyaFunaokaJP/BlueCaster/releases)는 같은 파일을 두 가지 형식으로 제공합니다.
+각 [릴리스](https://github.com/ThemeHackers/BlueCaster/releases)는 같은 파일을 두 가지 형식으로 제공합니다.
 
 | | 설치 프로그램 | 포터블 |
 |:--|:--|:--|

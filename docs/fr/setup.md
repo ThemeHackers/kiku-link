@@ -25,7 +25,7 @@ BlueCaster attribue lui-même le pilote WinUSB : [Zadig](#zadig) n'est donc pas 
 
 ## Installer BlueCaster
 
-Chaque [version](https://github.com/SeiyaFunaokaJP/BlueCaster/releases) est proposée sous deux formes contenant les mêmes fichiers.
+Chaque [version](https://github.com/ThemeHackers/BlueCaster/releases) est proposée sous deux formes contenant les mêmes fichiers.
 
 | | Programme d'installation | Portable |
 |:--|:--|:--|
