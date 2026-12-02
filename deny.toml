@@ -8,6 +8,10 @@ targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
 
 [advisories]
 yanked = "deny"
+ignore = [
+    # chrono (unmaintained): transitive dependency of gpui-pre/gpui-kit with no upstream upgrade
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; transitive dependency of gpui-pre/gpui-kit with no upstream upgrade" },
+]
 
 [licenses]
 allow = [
