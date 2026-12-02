@@ -19,7 +19,6 @@ use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, audio_entries};
 use ui_model::t;
 use ui_model::view::devices::device_label;
-use ui_model::view::hid::hid_on;
 use ui_model::view::stream::{self as model, capture_running_text, crash_head, note_lines};
 
 use crate::app::{self, RouteName};
@@ -365,12 +364,9 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
     });
 }
 
-/// The notices above every screen: input devices, a crash, an update
+/// The notices above every screen: a crash, an update
 pub fn app_notices(cx: &App) -> impl IntoElement + use<> {
-    let core = app::core(cx);
-    let hid = core.read(cx).snap().is_some_and(|s| hid_on(Some(&s.settings)));
-    let hid = hid.then(|| crate::screens::hid_host::hid_notice(cx).into_any_element());
-    let notices: Vec<AnyElement> = [hid, crash_notice(cx)].into_iter().flatten().collect();
+    let notices: Vec<AnyElement> = crash_notice(cx).into_iter().collect();
     update_notice(cx);
     div().when(!notices.is_empty(), |d| {
         d.flex()

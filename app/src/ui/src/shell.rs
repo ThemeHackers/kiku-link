@@ -232,6 +232,7 @@ impl MainWindow {
                 }),
             ))
             .child(screens::status::capture_sign(collapsed, cx))
+            .children(screens::hid_host::hid_notice(collapsed, cx))
             .child(screens::status::status_pills(collapsed, cx))
     }
 }

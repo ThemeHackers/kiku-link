@@ -255,3 +255,23 @@ fn home_device_card_remove_confirms_and_forgets(cx: &mut TestAppContext) {
     assert_eq!(sent[0]["address"], ADDR);
     assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
 }
+
+#[gpui_kit::test]
+fn hid_warning_badge_shows_in_sidebar_and_opens_turn_off_dialog(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    let (mut h, w) = open(cx, RouteName::Home);
+    h.edit(cx, |s| {
+        s["settings"]["developer_mode"] = json!(true);
+        s["settings"]["hid_host"] = json!(true);
+        s["devices"] = json!([device(ADDR, "Test Phones")]);
+    });
+    let (path, badge, pill) = h.on(cx, w, |window, _| {
+        let el = window.find("hid-notice-off");
+        (format!("{:?}", el.path()), el.bounds(), window.find(("status-pill-open", 0usize)).bounds())
+    });
+    // Badge sits inside the sidebar above the device cards
+    assert!(path.contains("\"nav\""), "expected badge inside nav, got {path}");
+    assert!(badge.bottom() <= pill.top(), "expected badge above device pill: {badge:?} vs {pill:?}");
+    h.on(cx, w, |window, cx| window.click("hid-notice-off", cx));
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+}

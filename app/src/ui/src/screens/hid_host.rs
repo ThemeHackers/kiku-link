@@ -10,7 +10,8 @@
 
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::Disableable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Div, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -28,7 +29,7 @@ use crate::screens::hid_enable_dialog::open_hid_enable_dialog;
 use crate::screens::service_addon::ServiceRow;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::dialog::{self, Question};
-use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
+use crate::ui::{self, ButtonKind, IconName, icon};
 
 /// How often the counts are read while the section is on screen
 const COUNTS_EVERY_MS: u64 = 2000;
@@ -90,25 +91,38 @@ pub fn hid_off_dialog(window: &mut Window, cx: &mut App) {
     );
 }
 
-/// While it is on: over every screen, not dismissable
-pub fn hid_notice(cx: &App) -> impl IntoElement + use<> {
-    let snap = app::core(cx).read(cx).snap();
-    let Some(snap) = snap.filter(|s| hid_on(Some(&s.settings))) else { return div().into_any_element() };
-    let text = t(if snap.service_mode { "ui.dev.hid_banner_text_service" } else { "ui.dev.hid_banner_text" });
-    let body = div().flex().flex_col().gap(theme::S1).child(text).when(hid_test_failed(Some(snap)), |d| {
-        d.child(div().font_weight(FontWeight::SEMIBOLD).child(t("ui.dev.hid_banner_test_failed")))
-    });
-    let off = ui::button("hid-notice-off", t("ui.dev.hid_off_confirm"), ButtonKind::Default)
-        .on_click(|_, window, cx| hid_off_dialog(window, cx));
-    ui::banner(
-        BannerKind::Warn,
-        Some(t("ui.dev.hid_banner_title").into()),
-        Some(body.into_any_element()),
-        Some(div().flex().child(off).into_any_element()),
-        None,
-        cx,
+/// Compact warning badge in the sidebar above the devices while HID host is on;
+/// clicking asks to turn it off, and hover shows the full warning text.
+pub fn hid_notice(collapsed: bool, cx: &App) -> Option<AnyElement> {
+    let p = *cx.palette();
+    let core = app::core(cx);
+    let snap = core.read(cx).snap().filter(|s| hid_on(Some(&s.settings)))?;
+    let title = t("ui.dev.hid_banner_title");
+    let body = t(if snap.service_mode { "ui.dev.hid_banner_text_service" } else { "ui.dev.hid_banner_text" });
+    let failed = hid_test_failed(Some(snap));
+    let mut tooltip = format!("{title}\n{body}");
+    if failed {
+        tooltip.push('\n');
+        tooltip.push_str(&t("ui.dev.hid_banner_test_failed"));
+    }
+    let (line, color) = if failed { (p.bad_line, p.bad_text) } else { (p.warn_line, p.warn_text) };
+    Some(
+        Button::new("hid-notice-off")
+            .ghost()
+            .small()
+            .w_full()
+            .when(!collapsed, |b| b.justify_start())
+            .border_1()
+            .border_color(line)
+            .text_color(color)
+            .text_size(theme::FS_SMALL)
+            .accessibility_label(title.clone())
+            .tooltip(tooltip)
+            .child(div().flex_none().child(icon(IconName::Warning).small()))
+            .when(!collapsed, |b| b.child(div().min_w_0().truncate().child(title)))
+            .on_click(|_, window, cx| hid_off_dialog(window, cx))
+            .into_any_element(),
     )
-    .into_any_element()
 }
 
 /// Developer > App settings: the switch, and while it is on the devices
