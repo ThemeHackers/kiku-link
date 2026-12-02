@@ -4,7 +4,7 @@ use crate::format::js_space;
 
 macro_rules! repo {
     () => {
-        "https://github.com/SeiyaFunaokaJP/BlueCaster"
+        "https://github.com/ThemeHackers/BlueCaster"
     };
 }
 
@@ -14,6 +14,8 @@ const REPO: &str = repo!();
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Links {
     pub repo: &'static str,
+    /// The project this modified build comes from
+    pub original: &'static str,
     pub setup_guide: &'static str,
     /// The chip script format (docs/chip-support.md, published)
     pub chip_scripts: &'static str,
@@ -42,8 +44,9 @@ pub struct Links {
 
 pub const LINKS: Links = Links {
     repo: REPO,
-    setup_guide: concat!(repo!(), "/blob/main/docs/setup.md"),
-    chip_scripts: "https://seiyafunaokajp.github.io/BlueCaster/chip-support#chip-scripts",
+    original: "https://github.com/SeiyaFunaokaJP/BlueCaster",
+    setup_guide: concat!(repo!(), "/blob/develop-v3.x/docs/setup.md"),
+    chip_scripts: "https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/chip-support.md#chip-scripts",
     firmware_realtek: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt",
     firmware_intel: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/intel",
     firmware_media_tek: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/mediatek",
@@ -51,6 +54,7 @@ pub const LINKS: Links = Links {
     firmware_broadcom: "https://github.com/winterheart/broadcom-bt-firmware",
     releases: concat!(repo!(), "/releases"),
     issues: concat!(repo!(), "/issues/new/choose"),
+    // Sponsorships go to the original author, whose work this build is based on
     sponsor: "https://github.com/sponsors/SeiyaFunaokaJP",
     vb_cable: "https://vb-audio.com/Cable/",
     vb_cable_home: "https://vb-cable.com/",
@@ -451,7 +455,7 @@ mod tests {
     fn links_the_third_party_licences_of_the_release_tag() {
         assert_eq!(
             third_party_url("2.0.0-alpha.1"),
-            "https://github.com/SeiyaFunaokaJP/BlueCaster/blob/v2.0.0-alpha.1/THIRD_PARTY_LICENSES.md"
+            "https://github.com/ThemeHackers/BlueCaster/blob/v2.0.0-alpha.1/THIRD_PARTY_LICENSES.md"
         );
     }
 
@@ -475,7 +479,7 @@ mod tests {
             capture_mode: Some("app".into()),
             ..base()
         });
-        assert_eq!(url.split('?').next(), Some("https://github.com/SeiyaFunaokaJP/BlueCaster/issues/new"));
+        assert_eq!(url.split('?').next(), Some("https://github.com/ThemeHackers/BlueCaster/issues/new"));
         assert_eq!(get(&url, "template").as_deref(), Some("bug_report.yml"));
         assert_eq!(get(&url, "version").as_deref(), Some("2.0.3"));
         assert_eq!(get(&url, "windows").as_deref(), Some("Windows build 26100 (x86_64)"));

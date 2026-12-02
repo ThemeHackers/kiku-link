@@ -133,7 +133,8 @@ impl Render for About {
                                         ),
                                         cx,
                                     ))
-                                    .child(ui::muted(t("help.author"), cx)),
+                                    .child(ui::muted(t("help.author"), cx))
+                                    .child(ui::hint(t("help.fork_notice"), cx)),
                             ),
                     )
                     .child(ui::hint(t("help.license"), cx))
@@ -142,6 +143,7 @@ impl Render for About {
                         ui::inline()
                             .child(page_button("github", t("help.github"), LINKS.repo))
                             .child(page_button("report-issue", t("menu.help.report_issue"), LINKS.issues))
+                            .child(page_button("original", t("help.original_project"), LINKS.original))
                             .child(page_button("sponsor", t("help.sponsor"), LINKS.sponsor)),
                     ),
             )
