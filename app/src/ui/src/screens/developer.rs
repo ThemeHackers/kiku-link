@@ -1043,12 +1043,13 @@ impl Developer {
                         )
                         .into_any_element(),
                 );
-                let mono_muted = |text: String| ui::muted(text, cx).font_family(theme::FONT_MONO).into_any_element();
                 if !r.le_values.is_empty() {
-                    out.push(mono_muted(t!("ui.dev.keys_le_values", value_names(&r.le_values))));
+                    out.push(ui::muted(t!("ui.dev.keys_le_values", value_names(&r.le_values)), cx).into_any_element());
                 }
                 if !r.radio_values.is_empty() {
-                    out.push(mono_muted(t!("ui.dev.keys_radio_values", value_names(&r.radio_values))));
+                    out.push(
+                        ui::muted(t!("ui.dev.keys_radio_values", value_names(&r.radio_values)), cx).into_any_element(),
+                    );
                 }
             }
         }

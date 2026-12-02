@@ -280,8 +280,7 @@ fn para(text: String) -> impl IntoElement {
 
 /// The app's and the service's versions, when both are known
 fn versions(app: &str, version: &str, cx: &App) -> Option<impl IntoElement + use<>> {
-    (!version.is_empty() && !app.is_empty())
-        .then(|| ui::mono(t!("ui.service.versions", app, version)).text_color(cx.palette().text_2))
+    (!version.is_empty() && !app.is_empty()).then(|| ui::muted(t!("ui.service.versions", app, version), cx))
 }
 
 /// The connection screen while the service add-on is older or stopped: no

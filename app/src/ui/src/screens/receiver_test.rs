@@ -156,7 +156,12 @@ impl ReceiverTest {
             cx.subscribe_in(&address, window, |this, input, ev: &InputEvent, _, cx| match ev {
                 InputEvent::Change => {
                     let v = input.read(cx).value().to_string();
+                    let was_mono = this.session.read(cx).address.as_deref().is_some_and(address_is_mono);
+                    let is_mono = address_is_mono(&v);
                     this.session.update(cx, |s, _| s.address = Some(v));
+                    if was_mono != is_mono {
+                        cx.notify();
+                    }
                 }
                 InputEvent::PressEnter { .. } => this.connect(cx).detach(),
                 _ => {}
@@ -298,6 +303,7 @@ impl ReceiverTest {
         // The field shows the target chosen (set_value sends no Change)
         self.session.update(cx, |s, _| s.address = Some(target.clone()));
         self.address.update(cx, |i, cx| i.set_value(target, window, cx));
+        cx.notify();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Some(d) = disconnect {
                 d.await;
@@ -471,6 +477,7 @@ impl ReceiverTest {
                     .into_any_element()
             }
         });
+        let address_mono = address_is_mono(&self.address.read(cx).value());
         ui::section(t("receiver.address"), Some(search.into_any_element()), cx)
             .child(
                 div()
@@ -481,7 +488,7 @@ impl ReceiverTest {
                         div().flex_1().min_w_0().child(
                             Input::new(&self.address)
                                 .aria_label(t("receiver.address"))
-                                .font_family(theme::FONT_MONO)
+                                .when(address_mono, |i| i.font_family(theme::FONT_MONO))
                                 .disabled(!off),
                         ),
                     )
@@ -783,7 +790,14 @@ impl ReceiverTest {
                     .flex()
                     .gap(theme::S2)
                     .px(theme::S3)
-                    .child(div().w(px(72.)).flex_none().text_color(p.text_3).child(time_text(*time)))
+                    .child(
+                        div()
+                            .w(px(72.))
+                            .flex_none()
+                            .font_family(theme::FONT_MONO)
+                            .text_color(p.text_3)
+                            .child(time_text(*time)),
+                    )
                     .child(div().flex_1().min_w_0().child(text.clone()))
             })
             .collect();
@@ -796,7 +810,6 @@ impl ReceiverTest {
                 .border_color(p.border)
                 .rounded(theme::RADIUS_CARD)
                 .bg(p.surface)
-                .font_family(theme::FONT_MONO)
                 .text_size(theme::FS_SMALL)
                 .overflow_y_scroll()
                 .track_scroll(&self.log_scroll)
@@ -804,6 +817,11 @@ impl ReceiverTest {
                 .children(lines),
         )
     }
+}
+
+/// Monospace only for typed ASCII addresses so the localized placeholder stays in the UI font
+fn address_is_mono(text: &str) -> bool {
+    !text.is_empty() && text.is_ascii()
 }
 
 /// A value where a codec has no choice (`.input.readonly`)

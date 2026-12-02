@@ -474,7 +474,12 @@ impl Render for LogPanel {
         let height = (window.viewport_size().height - px(660.)).max(px(256.));
         let count = self.shown.len();
         let list: gpui_kit::AnyElement = if count == 0 {
-            div().p(theme::S3).text_color(p.text_2).child(SharedString::from(t("ui.diag.no_log"))).into_any_element()
+            div()
+                .p(theme::S3)
+                .font_family(theme::FONT)
+                .text_color(p.text_2)
+                .child(SharedString::from(t("ui.diag.no_log")))
+                .into_any_element()
         } else {
             uniform_list("log-lines", count, cx.processor(|this, range, _, cx| this.render_lines(range, cx)))
                 .track_scroll(&self.scroll)

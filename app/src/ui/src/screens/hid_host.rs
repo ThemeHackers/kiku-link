@@ -620,10 +620,7 @@ impl Render for HidDevices {
                 d.child(ui::hint(t("ui.dev.hid_found_none"), cx))
             })
             .when_some(self.counts, |d, c| {
-                d.child(
-                    ui::hint(t!("ui.dev.hid_counts", c.reports, c.injected, c.blocked), cx)
-                        .font_family(theme::FONT_MONO),
-                )
+                d.child(ui::hint(t!("ui.dev.hid_counts", c.reports, c.injected, c.blocked), cx))
             })
             .into_any_element()
     }

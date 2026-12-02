@@ -496,9 +496,7 @@ impl Adapter {
         .loading(self.shared_scanning)
         .disabled(self.shared_scanning || full)
         .on_click(cx.listener(|this, _, _, cx| this.scan_shared(cx)));
-        let line = |text: String| {
-            div().text_size(theme::FS_SMALL).text_color(p.text_2).font_family(theme::FONT_MONO).child(text)
-        };
+        let line = |text: String| div().text_size(theme::FS_SMALL).text_color(p.text_2).child(text);
         let entry = |title: String, under: String| {
             div().flex().flex_col().flex_1().min_w_0().child(div().child(ui::text(title))).child(line(under))
         };
