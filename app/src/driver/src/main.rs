@@ -519,26 +519,31 @@ fn report_stage(path: Option<&std::path::Path>, stage: &str) {
 fn assign(instance_id: &str, progress: Option<&std::path::Path>) -> (u8, Value) {
     let mut tell = |stage: driver::AssignStage| report_stage(progress, stage.as_str());
     match driver::assign_winusb_telling(instance_id, &mut tell) {
-        Ok(outcome) => {
-            let on_winusb = outcome.state.kind == driver::DriverKind::WinUsb;
-            let code = if on_winusb { exit::OK } else { exit::UNVERIFIED };
-            (
-                code,
-                json!({
-                    "ok": on_winusb,
-                    "command": "assign",
-                    "instance_id": instance_id,
-                    "previous": RecordJson::from(&outcome.previous),
-                    "already_winusb": outcome.already_winusb,
-                    "class_changed": outcome.class_changed,
-                    "reboot_required": outcome.reboot_required,
-                    "state": StateJson::from(&outcome.state),
-                    "disconnected": outcome.disconnected,
-                }),
-            )
-        }
+        Ok(outcome) => assign_result(instance_id, &outcome),
         Err(e) => driver_error("assign", &e),
     }
+}
+
+/// What `assign` prints: `unverified` (the adapter is not on WinUSB yet, so
+/// the core keeps the record and asks for a replug or a restart), and
+/// `class_changed` as `null` when the adapter could not be read back
+fn assign_result(instance_id: &str, outcome: &driver::AssignOutcome) -> (u8, Value) {
+    let on_winusb = outcome.state.kind == driver::DriverKind::WinUsb;
+    let code = if on_winusb { exit::OK } else { exit::UNVERIFIED };
+    (
+        code,
+        json!({
+            "ok": on_winusb,
+            "command": "assign",
+            "instance_id": instance_id,
+            "previous": RecordJson::from(&outcome.previous),
+            "already_winusb": outcome.already_winusb,
+            "class_changed": outcome.class_changed,
+            "reboot_required": outcome.reboot_required,
+            "state": StateJson::from(&outcome.state),
+            "disconnected": outcome.disconnected,
+        }),
+    )
 }
 
 fn restore(instance_id: &str, previous: Option<&str>, keys: Option<&std::path::Path>) -> (u8, Value) {
@@ -1134,6 +1139,45 @@ mod tests {
         let on_winusb = vec![r"usb\vid_0bda&pid_8771\a".to_string(), r"USB\VID_0A12&PID_0001\B".to_string()];
         assert_eq!(without_record(on_winusb, &plans), [r"USB\VID_0A12&PID_0001\B"]);
         assert!(without_record(Vec::new(), &plans).is_empty());
+    }
+
+    /// An outcome for an adapter Windows has not brought back yet
+    fn absent_outcome(class_changed: Option<bool>) -> driver::AssignOutcome {
+        driver::AssignOutcome {
+            previous: DriverRecord::default(),
+            already_winusb: false,
+            class_changed,
+            reboot_required: true,
+            state: DriverState {
+                instance_id: r"USB\VID_0000&PID_0000\T".into(),
+                present: false,
+                kind: driver::DriverKind::None,
+                driver: DriverInfo::default(),
+                problem_code: None,
+                interface_guids: Vec::new(),
+            },
+            disconnected: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_unreadable_adapter_reports_class_changed_as_null() {
+        let (code, value) = assign_result("USB\\VID_0000&PID_0000\\T", &absent_outcome(None));
+        // Not on WinUSB: the core keeps the record and asks for a replug
+        assert_eq!(code, exit::UNVERIFIED);
+        // What could not be seen is unknown, never reported as "changed"
+        assert!(value["class_changed"].is_null(), "{value}");
+        assert_eq!(value["reboot_required"], json!(true));
+        assert_eq!(value["state"]["present"], json!(false));
+    }
+
+    #[test]
+    fn class_changed_is_reported_when_known() {
+        for (known, shown) in [(true, json!(true)), (false, json!(false))] {
+            let (_, value) = assign_result("X", &absent_outcome(Some(known)));
+            assert_eq!(value["class_changed"], shown);
+            assert!(!value["class_changed"].is_null(), "{value}");
+        }
     }
 
     #[test]
