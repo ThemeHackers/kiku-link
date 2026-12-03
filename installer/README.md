@@ -85,6 +85,22 @@ On the release machine:
    `TAURI_SIGNING_PRIVATE_KEY_PATH` also works in place of `TAURI_SIGNING_PRIVATE_KEY`. Without
    a password variable, the tool asks for the password in the console.
 
+`installer/sign-and-publish.ps1` keeps the key out of the shell. Put the pair at
+`%USERPROFILE%\.bluecaster\updater.key` and `%USERPROFILE%\.bluecaster\updater.pub`, run it once
+with `-Import` (it asks for the password, proves the pair by signing a throw-away file, and stores
+the key and the password DPAPI-encrypted as `updater-key.dpapi` and `updater-password.dpapi` next to
+the publish token), then one command builds, signs and publishes:
+
+```powershell
+pwsh installer/sign-and-publish.ps1             # x64; -Arch arm64 builds the other platform
+```
+
+It stops when `latest.json` is missing, unsigned, made for another version, or pointing outside the
+bucket, and after publishing it reads the channel pointers and `v<version>/latest.json` back from
+the public bucket. Which channels it checks follows the version, as the Edge Function selects them
+(`channelsForVersion` in `supabase/functions/publish-release/logic.ts`): `alpha` only for an alpha
+pre-release, `beta` and `alpha` for any other pre-release, all three for a stable version.
+
 `build-release.ps1` passes the public key to the build in `BLUECASTER_UPDATER_PUBKEY`, which
 `app/src/crates/ui-host/build.rs` builds into `bluecaster.exe`. After signing, the script checks
 the signature with that public key, the same check the app runs before it installs an update. If the
@@ -214,7 +230,8 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
      supabase functions deploy publish-release
      ```
 
-  2. On every release, just run:
+  2. On every release, run `pwsh installer/sign-and-publish.ps1` (build, sign and publish in one
+     step, with the key in DPAPI storage). To publish a `target/dist` that is already built:
 
      ```powershell
      pwsh installer/publish-supabase.ps1 -DistDir target/dist

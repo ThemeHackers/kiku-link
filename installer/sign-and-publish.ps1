@@ -1,0 +1,229 @@
+#Requires -Version 7.2
+<#
+.SYNOPSIS
+Keeps the updater key under %USERPROFILE%\.bluecaster (DPAPI) and builds a
+signed release, then publishes it to Supabase, in one run.
+
+.DESCRIPTION
+One-time set-up. Put the two files here (the same names installer/README.md
+gives the key pair):
+
+    %USERPROFILE%\.bluecaster\updater.key     the private key (TAURI_SIGNING_PRIVATE_KEY)
+    %USERPROFILE%\.bluecaster\updater.pub     its public key (BLUECASTER_UPDATER_PUBKEY)
+
+then import them once:
+
+    pwsh installer/sign-and-publish.ps1 -Import
+
+The import asks for the key's password (hidden, no echo), proves the pair on a
+throw-away file with tools/sign-update, and only then stores the key and the
+password DPAPI-encrypted (CurrentUser) as `updater-key.dpapi` and
+`updater-password.dpapi` next to the publish token. With -DeletePlainKey the
+plain `updater.key` is removed afterwards; keep a backup of it offline, without
+it a later key change cannot be undone.
+
+Every release after that, one command:
+
+    pwsh installer/sign-and-publish.ps1
+
+It decrypts the stored key into this process only, builds target/dist for
+-Arch (signing the installer), checks the generated latest.json, publishes
+through the publish-release Edge Function (the HMAC token in
+publish-token.dpapi) and reads the result back from the public bucket.
+
+Neither the key nor the password is ever printed or written outside
+%USERPROFILE%\.bluecaster.
+#>
+[CmdletBinding()]
+param(
+    [switch]$Import,
+    [ValidateSet('x64', 'arm64')]
+    [string]$Arch = 'x64',
+    [string]$OutDir,
+    [string]$KeyFile,
+    [string]$PubFile,
+    [switch]$DeletePlainKey,
+    [string]$Repo = 'ThemeHackers/BlueCaster',
+    [string]$PublicBase = 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases'
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$stateDir = Join-Path $env:USERPROFILE '.bluecaster'
+if (-not (Test-Path -LiteralPath $stateDir -PathType Container)) {
+    New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
+}
+if (-not $KeyFile) { $KeyFile = Join-Path $stateDir 'updater.key' }
+if (-not $PubFile) { $PubFile = Join-Path $stateDir 'updater.pub' }
+$keyDpapi = Join-Path $stateDir 'updater-key.dpapi'
+$pwDpapi = Join-Path $stateDir 'updater-password.dpapi'
+$pwNone = Join-Path $stateDir 'updater-password.none'
+
+$repo = Split-Path $PSScriptRoot -Parent
+if (-not $OutDir) { $OutDir = Join-Path $repo 'target/dist' }
+$OutDir = [IO.Path]::GetFullPath($OutDir)
+
+function Save-Dpapi([string]$Plain, [string]$Path) {
+    $secure = ConvertTo-SecureString -String $Plain -AsPlainText -Force
+    ConvertFrom-SecureString -SecureString $secure | Set-Content -LiteralPath $Path -Encoding ascii
+}
+
+function Read-Dpapi([string]$Path) {
+    $encrypted = (Get-Content -Raw -LiteralPath $Path).Trim()
+    $secure = ConvertTo-SecureString -String $encrypted
+    $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+    try {
+        return [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr).Trim()
+    } finally {
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    }
+}
+
+function ConvertTo-Plain([securestring]$Secure) {
+    $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secure)
+    try {
+        return [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+    } finally {
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    }
+}
+
+function Assert-True([bool]$Condition, [string]$Message) {
+    if (-not $Condition) { throw $Message }
+}
+
+# The workspace version is the release version (every program takes it)
+$cargoToml = Get-Content -Raw (Join-Path $repo 'Cargo.toml')
+if ($cargoToml -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') {
+    throw 'no [workspace.package] version in Cargo.toml'
+}
+$version = $Matches[1]
+$tag = "v$version"
+$platform = @{ x64 = 'windows-x86_64'; arm64 = 'windows-aarch64' }[$Arch]
+
+if ($Import) {
+    foreach ($f in $KeyFile, $PubFile) {
+        if (-not (Test-Path -LiteralPath $f -PathType Leaf)) {
+            throw "Missing $f`nPut the private key at $KeyFile and its .pub at $PubFile (or pass -KeyFile/-PubFile), then run -Import again."
+        }
+    }
+    $keyContent = (Get-Content -Raw -LiteralPath $KeyFile).Trim()
+    $pubContent = (Get-Content -Raw -LiteralPath $PubFile).Trim()
+    Assert-True ($keyContent.Length -gt 0) "$KeyFile is empty"
+    Assert-True ($pubContent.Length -gt 0) "$PubFile is empty"
+
+    $password = ConvertTo-Plain (Read-Host -Prompt "Password of $(Split-Path $KeyFile -Leaf) (Enter only if it has none)" -AsSecureString)
+
+    # Prove key + password + public key on a throw-away file before storing
+    # anything: a wrong password would otherwise only show at the end of a build
+    $env:TAURI_SIGNING_PRIVATE_KEY = $keyContent
+    [Environment]::SetEnvironmentVariable('TAURI_SIGNING_PRIVATE_KEY_PATH', $null)
+    if ($password) { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $password }
+    else { Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue }
+    $cargoArgs = @('run', '--quiet', '--locked', '--manifest-path', (Join-Path $repo 'Cargo.toml'), '-p', 'sign-update', '--')
+    $probe = Join-Path ([IO.Path]::GetTempPath()) "bluecaster-sign-probe-$([guid]::NewGuid().ToString('N')).txt"
+    Set-Content -LiteralPath $probe -Value 'probe' -Encoding ascii
+    try {
+        Write-Host "Checking the key pair on $version..."
+        & cargo @cargoArgs sign --app-version $version $probe
+        Assert-True ($LASTEXITCODE -eq 0) 'sign-update could not sign with this key: the key or its password is wrong'
+        & cargo @cargoArgs verify --app-version $version --pubkey $pubContent $probe
+        Assert-True ($LASTEXITCODE -eq 0) "$PubFile does not belong to this private key"
+    } finally {
+        Remove-Item -LiteralPath $probe, "$probe.sig" -ErrorAction SilentlyContinue
+        Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
+        Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+    }
+
+    Save-Dpapi $keyContent $keyDpapi
+    if ($password) {
+        Save-Dpapi $password $pwDpapi
+        Remove-Item -LiteralPath $pwNone -ErrorAction SilentlyContinue
+    } else {
+        Set-Content -LiteralPath $pwNone -Value 'the key has no password' -Encoding ascii
+        Remove-Item -LiteralPath $pwDpapi -ErrorAction SilentlyContinue
+    }
+    if ($DeletePlainKey) { Remove-Item -LiteralPath $KeyFile }
+    Write-Host ''
+    Write-Host "Key pair verified and stored under ${stateDir}:"
+    Write-Host "  $(Split-Path $keyDpapi -Leaf)      (DPAPI, CurrentUser)"
+    if ($password) {
+        Write-Host "  $(Split-Path $pwDpapi -Leaf)      (DPAPI, CurrentUser)"
+    } else {
+        Write-Host "  $(Split-Path $pwNone -Leaf)      (the key has no password)"
+    }
+    Write-Host "  $(Split-Path $PubFile -Leaf)          the public key read at every build"
+    if ($DeletePlainKey) { Write-Host "Removed the plain key: $KeyFile (keep your offline backup)" }
+    Write-Host ''
+    Write-Host "Release:  pwsh installer/sign-and-publish.ps1 -Arch $Arch"
+    return
+}
+
+# --- Build + publish -------------------------------------------------------
+Assert-True (Test-Path -LiteralPath $keyDpapi -PathType Leaf) "No stored key: put the pair in $stateDir and run 'pwsh installer/sign-and-publish.ps1 -Import' once"
+Assert-True (Test-Path -LiteralPath $PubFile -PathType Leaf) "Missing $PubFile (BLUECASTER_UPDATER_PUBKEY): put it back or pass -PubFile"
+
+$env:TAURI_SIGNING_PRIVATE_KEY = Read-Dpapi $keyDpapi
+[Environment]::SetEnvironmentVariable('TAURI_SIGNING_PRIVATE_KEY_PATH', $null)
+if (Test-Path -LiteralPath $pwDpapi -PathType Leaf) {
+    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Dpapi $pwDpapi
+} else {
+    Assert-True (Test-Path -LiteralPath $pwNone -PathType Leaf) "Neither $pwDpapi nor $pwNone exists: run -Import again"
+    Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+}
+$env:BLUECASTER_UPDATER_PUBKEY = $PubFile
+
+Write-Host "BlueCaster $version ($Arch) -> $OutDir"
+& (Join-Path $PSScriptRoot 'build-release.ps1') -Arch $Arch -OutDir $OutDir -Repo $Repo
+
+$manifestPath = Join-Path $OutDir 'latest.json'
+Assert-True (Test-Path -LiteralPath $manifestPath -PathType Leaf) "No ${manifestPath}: the build was not signed (check the key password)"
+$manifest = Get-Content -Raw $manifestPath | ConvertFrom-Json -AsHashtable
+Assert-True ([string]$manifest.version -eq $version) "latest.json says $($manifest.version), the workspace says $version"
+$platforms = $manifest.platforms
+Assert-True ($null -ne $platforms.PSObject.Properties[$platform]) "latest.json has no $platform entry"
+$entry = $platforms[$platform]
+Assert-True (-not [string]::IsNullOrWhiteSpace([string]$entry.signature)) "latest.json has no signature for $platform"
+Assert-True (([string]$entry.url).StartsWith("$PublicBase/$tag/")) "latest.json points outside $PublicBase/$tag/: $($entry.url)"
+
+Write-Host ''
+Write-Host 'Publishing through the publish-release Edge Function...'
+& (Join-Path $PSScriptRoot 'publish-supabase.ps1') -DistDir $OutDir
+
+# Read the result back from the public bucket: what users' update check sees.
+# The channels follow the version, as channelsForVersion() in the Edge Function
+# (supabase/functions/publish-release/logic.ts) selects them: an alpha
+# pre-release updates alpha only, any other pre-release beta and alpha, and a
+# stable version all three
+$manifestUrl = "$PublicBase/$tag/latest.json"
+$prerelease = $version.Contains('-')
+$preIds = if ($prerelease) { $version.Substring($version.IndexOf('-') + 1).Split('+')[0].Split('.') } else { @() }
+$channels = if (-not $prerelease) { @('stable', 'beta', 'alpha') }
+    elseif ($preIds -contains 'alpha') { @('alpha') }
+    else { @('beta', 'alpha') }
+Write-Host ''
+Write-Host "Reading back $($channels.Count) channel pointer(s): $($channels -join ', ')"
+foreach ($ch in $channels) {
+    $channelUrl = "$PublicBase/channels/$ch.json"
+    $published = Invoke-RestMethod -Uri $channelUrl -TimeoutSec 60
+    Assert-True ([string]$published.version -eq $version) "channels/$ch.json says $($published.version), not ${version} (the Edge Function skips a channel that already carries a newer version)"
+    Assert-True ([string]$published.manifest_url -eq $manifestUrl) "channels/$ch.json points at $($published.manifest_url)"
+    Assert-True ([bool]$published.prerelease -eq $prerelease) "channels/$ch.json says prerelease=$($published.prerelease)"
+    Write-Host "  ${ch}: $version"
+}
+
+$remote = Invoke-RestMethod -Uri $manifestUrl -TimeoutSec 60
+Assert-True ([string]$remote.version -eq $version) "$manifestUrl says $($remote.version)"
+$remoteEntry = $remote.platforms.PSObject.Properties[$platform].Value
+Assert-True ($null -ne $remoteEntry) "$manifestUrl has no $platform entry"
+Assert-True ([string]$remoteEntry.signature -eq [string]$entry.signature) "$manifestUrl carries a different signature than the local build"
+
+$head = Invoke-WebRequest -Method Head -Uri ([string]$remoteEntry.url) -TimeoutSec 180
+Assert-True ($head.StatusCode -eq 200) "$($remoteEntry.url) answered $($head.StatusCode)"
+
+Write-Host ''
+Write-Host "Published BlueCaster $version ($platform)"
+Write-Host "  channels: $(($channels | ForEach-Object { "$PublicBase/channels/$_.json" }) -join ' ')"
+Write-Host "  manifest: $manifestUrl"
+Write-Host "  setup:    $($remoteEntry.url)"
