@@ -183,7 +183,7 @@ flowchart TD
 |:-------|:---------|:-----|
 | capture | MMCSS « Audio » | Lit WASAPI ; comble les passages silencieux par du silence |
 | encode | MMCSS « Pro Audio » | Convertit le PCM dans le format d'entrée de l'encodeur, encode des blocs d'encodeur complets (le reste attend le tour suivant) et regroupe les trames en charges utiles média, par tours d'environ 10 ms, pour que les paquets partent régulièrement |
-| bt-runloop | -- | La boucle d'exécution de BTstack ; envoie un paquet en file d'attente dès que L2CAP le permet. À chaque mise en file d'un paquet, la file d'envoi (64 paquets) abandonne les paquets qui ont attendu 350 ms (100 ms avec la faible latence LHDC V5), les plus anciens d'abord |
+| bt-runloop | -- | La boucle d'exécution de BTstack ; envoie un paquet en file d'attente dès que L2CAP le permet. À chaque mise en file d'un paquet, la file d'envoi (64 paquets) abandonne les paquets qui ont attendu 100 ms (350 ms quand l'adaptateur n'abandonne pas de paquets), les plus anciens d'abord. Seuls les paquets du canal média sont abandonnables (flushable) : l'adaptateur abandonne celui qu'il n'a pas pu livrer en 100 ms |
 | USB | -- | Transferts WinUSB : trois lectures en cours sur chaque pipe IN (événements, données ACL), un écrivain pour les commandes et un pour les données ACL (jusqu'à 8 transferts en cours) |
 | core | Normale | Machine à états, IPC (tokio ; les files du relais RFCOMM par connexion), paramètres, statistiques (4 Hz), recherche de mises à jour |
 

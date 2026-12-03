@@ -427,6 +427,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         flyout_with_quick_settings: s.flyout_with_quick_settings,
         notify_connected: s.notify_connected,
         battery_low_percent: s.battery_low_percent,
+        resync_hotkey: s.resync_hotkey.clone(),
         setup_done: s.setup_done,
         check_updates_on_startup: s.check_updates_on_startup,
         include_prereleases: s.include_prereleases,
@@ -621,6 +622,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.flyout_with_quick_settings = s.flyout_with_quick_settings;
     c.notify_connected = s.notify_connected;
     c.battery_low_percent = s.battery_low_percent;
+    c.resync_hotkey = s.resync_hotkey.clone();
     c.setup_done = s.setup_done;
     c.check_updates_on_startup = s.check_updates_on_startup;
     c.include_prereleases = s.include_prereleases;
@@ -1329,7 +1331,7 @@ pub fn link_totals(s: &LinkStats) -> (LinkTotals, LinkTotals, u32) {
     let total = LinkTotals {
         packets: s.packets_sent.load(r),
         bytes: s.bytes_sent.load(r),
-        dropped: s.queue_drops.load(r) + s.send_errors.load(r),
+        dropped: s.dropped(),
         capture_frames: s.capture_frames.load(r),
         capture_dropped: s.capture_dropped_frames.load(r),
         capture_discontinuities: s.capture_discontinuities.load(r),
@@ -4005,6 +4007,16 @@ impl CoreState {
         (self.quit)();
     }
 
+    /// Settings > Shortcut keys: registers the stream restart key saved, or
+    /// none (crate::resync_hotkey). A service core has no desktop for it.
+    pub fn apply_resync_hotkey(&self) {
+        if bluecaster_core::paths::service_mode() {
+            return;
+        }
+        let spec = self.service.settings().resync_hotkey.clone();
+        crate::resync_hotkey::apply(&spec, &self.service);
+    }
+
     /// Start with Windows: at start the Run value of v1 and 2.0.x
     /// ("A2DPWB") is taken over when it names v1 or a core (when
     /// `replaces_v1`), and ours ("BlueCaster") is written when it is missing
@@ -4459,6 +4471,14 @@ impl CoreState {
                 tracing::debug!("IPC: stream.set_noise_control {mode:?}");
                 Ok(serde_json::Value::Null)
             }
+            Method::StreamResync => {
+                if self.service.request_resync() {
+                    tracing::info!("IPC: stream.resync");
+                    Ok(Value::Null)
+                } else {
+                    Err(err("stream.not_streaming", "error.measure_not_streaming"))
+                }
+            }
             Method::ProfileSetHeadsetMic { name, mode } => {
                 let developer = self.service.settings().debug_mode;
                 self.save_tool_change(name, true, |p| tool_headset_mic(p, mode, developer))
@@ -4819,6 +4839,7 @@ impl CoreState {
                         })?;
                     }
                     let chip = chip_changed(&base, &merged);
+                    let hotkey_changed = base.resync_hotkey != merged.resync_hotkey;
                     let le_toggled = base.le_audio() != merged.le_audio();
                     let auto_toggled = base.auto_codec != merged.auto_codec;
                     let developer_off = base.debug_mode && !merged.debug_mode;
@@ -4834,6 +4855,9 @@ impl CoreState {
                     }
                     if chip {
                         me.reload_adapter();
+                    }
+                    if hotkey_changed {
+                        me.apply_resync_hotkey();
                     }
                     // Developer mode on / off: a classic stream of a profile
                     // saved as On switches between On and Auto in place

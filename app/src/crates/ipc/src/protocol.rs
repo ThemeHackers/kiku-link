@@ -32,7 +32,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// profile.set_mic_muted, profile.set_media_eq and stream.volume_step
 /// (after 3.0.3), "hid-host" for the hid.* methods and the
 /// [`Event::HidDevices`] events (experimental, issue #413)
-pub const FEATURES: &[&str] = &["rfcomm", "media_button", "tool_controls", "hid-host"];
+pub const FEATURES: &[&str] = &["rfcomm", "media_button", "tool_controls", "hid-host", "stream_resync"];
 
 /// The largest step of `stream.volume_step`, either way: the whole AVRCP
 /// range (0..127)
@@ -1559,6 +1559,10 @@ pub struct Settings {
     /// The low-battery notification: below this level (percent), 0: never
     #[serde(default = "battery_low")]
     pub battery_low_percent: u8,
+    /// The system-wide key that restarts the A2DP stream (stream.resync),
+    /// as "ctrl+alt+r"; empty: none (an older core has none)
+    #[serde(default)]
+    pub resync_hotkey: String,
     /// The first-run setup was finished or skipped: the window opens it by
     /// itself only before that (a client that sends none: true)
     #[serde(default = "yes")]
@@ -2540,6 +2544,13 @@ pub enum Method {
     /// not that mode).
     #[serde(rename = "stream.set_noise_control")]
     StreamSetNoiseControl { mode: NoiseMode },
+    /// Restarts the A2DP stream that streams (AVDTP Suspend and Start, about
+    /// 50 ms of silence): headphones that grew their playout buffer start it
+    /// from scratch, without the delay they added -> null. Error
+    /// stream.not_streaming when no A2DP stream streams. Feature
+    /// "stream_resync".
+    #[serde(rename = "stream.resync")]
+    StreamResync,
     /// -> Device[] (also as an event). `seconds` from 3 to
     /// [`MAX_SCAN_SECONDS`] (the setup looks until a device is added)
     #[serde(rename = "device.scan")]

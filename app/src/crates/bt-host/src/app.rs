@@ -220,6 +220,8 @@ pub(crate) struct HostApp {
     playback_prev_frames: u64,
     playback_idle_ticks: u32,
     playback_hold_until: Instant,
+    /// The controller's flush count last added to stats.controller_flushes
+    flushes_seen: u32,
 
     // ---- AFH ----
     afh_sent_map: Option<[u8; 10]>,
@@ -365,6 +367,7 @@ impl HostApp {
             playback_prev_frames: 0,
             playback_idle_ticks: 0,
             playback_hold_until: Instant::now(),
+            flushes_seen: 0,
             afh_sent_map: None,
             le_afh_sent_map: None,
             le_afh_pending: None,
@@ -715,6 +718,14 @@ impl HostApp {
         // L2CAP before any profile: it registers with HCI for Connection
         // Complete events
         stack.l2cap_init();
+        // Before any link opens: the flush timeout is written when one does
+        let flush_ms = crate::stats::media_flush_ms();
+        stack.enable_media_flush(flush_ms);
+        if flush_ms > 0 {
+            tracing::info!("A2DP media: the controller drops audio it could not deliver within {flush_ms} ms");
+        } else {
+            tracing::info!("A2DP media: controller flush off (BLUECASTER_MEDIA_FLUSH_MS=0)");
+        }
         stack.sdp_init();
         stack.add_hci_event_handler();
         stack.a2dp_source_init();
@@ -2725,7 +2736,20 @@ impl HostApp {
         stack.avrcp_target_set_playback_status(self.avrcp_cid, status);
     }
 
+    /// Adds the media packets the controller dropped since the last call to
+    /// stats.controller_flushes (core's loss resync reads it)
+    fn count_flushes(&mut self, stack: &Stack) {
+        let flushes = stack.flush_occurred_count();
+        // The count starts again with a new stack (enable_media_flush)
+        let new = if flushes >= self.flushes_seen { flushes - self.flushes_seen } else { flushes };
+        self.flushes_seen = flushes;
+        if new > 0 {
+            self.stats.controller_flushes.fetch_add(u64::from(new), Ordering::Relaxed);
+        }
+    }
+
     fn playback_tick(&mut self, stack: &Stack) {
+        self.count_flushes(stack);
         // Loopback capture gets no audio while nothing plays: audio arriving
         // means playing, none for a while means paused
         let frames = self.stats.capture_frames.load(Ordering::Relaxed);

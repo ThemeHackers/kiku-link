@@ -182,7 +182,7 @@ flowchart TD
 |:-------|:---------|:-----|
 | capture | MMCSS "Audio" | Reads WASAPI; fills silent stretches with silence |
 | encode | MMCSS "Pro Audio" | Converts PCM to the encoder's input format, encodes whole encoder blocks (the remainder waits for the next round) and packs frames into media payloads, in rounds of about 10 ms so packets go out evenly |
-| bt-runloop | -- | BTstack's run loop; sends a queued packet whenever L2CAP can send. Each time a packet is queued, the send queue (64 packets) drops packets that have waited 350 ms (100 ms with LHDC V5 low latency), oldest first |
+| bt-runloop | -- | BTstack's run loop; sends a queued packet whenever L2CAP can send. Each time a packet is queued, the send queue (64 packets) drops packets that have waited 100 ms (350 ms when the adapter does not drop packets), oldest first. Only the media channel's packets are flushable: the adapter drops one it could not deliver within 100 ms |
 | USB | -- | WinUSB transfers: three reads in flight on each IN pipe (events, ACL data), a writer for commands and one for ACL data (up to 8 transfers in flight) |
 | core | Normal | State machine, IPC (tokio; the RFCOMM passthrough's queues per connection), settings, statistics (4 Hz), update check |
 

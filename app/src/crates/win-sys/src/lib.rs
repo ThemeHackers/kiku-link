@@ -21,6 +21,7 @@ pub mod driver;
 pub mod elevation;
 pub mod file_dialog;
 pub mod hid_guard;
+pub mod hotkey;
 pub mod input_desktop;
 pub mod input_inject;
 pub mod locale;

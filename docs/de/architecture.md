@@ -183,7 +183,7 @@ flowchart TD
 |:-------|:----------|:--------|
 | capture | MMCSS "Audio" | Liest WASAPI; füllt stille Abschnitte mit Stille auf |
 | encode | MMCSS "Pro Audio" | Wandelt PCM in das Eingangsformat des Encoders um, kodiert ganze Encoder-Blöcke (der Rest wartet auf die nächste Runde) und packt Frames in Mediennutzdaten. Arbeitet in Runden von etwa 10 ms, damit die Pakete gleichmäßig gesendet werden |
-| bt-runloop | -- | Die Run Loop von BTstack. Sendet ein wartendes Paket, sobald L2CAP senden kann. Bei jedem neu eingereihten Paket verwirft die Sendewarteschlange (64 Pakete) Pakete, die 350 ms (100 ms bei LHDC V5 mit niedriger Latenz) gewartet haben, die ältesten zuerst |
+| bt-runloop | -- | Die Run Loop von BTstack. Sendet ein wartendes Paket, sobald L2CAP senden kann. Bei jedem neu eingereihten Paket verwirft die Sendewarteschlange (64 Pakete) Pakete, die 100 ms (350 ms, wenn der Adapter keine Pakete verwirft) gewartet haben, die ältesten zuerst. Nur die Pakete des Medienkanals sind verwerfbar (flushable): Der Adapter verwirft eines, das er nicht innerhalb von 100 ms zustellen konnte |
 | USB | -- | WinUSB-Übertragungen: drei laufende Lesevorgänge auf jeder IN-Pipe (Events, ACL-Daten), ein Schreiber für Befehle und einer für ACL-Daten (bis zu 8 laufende Übertragungen) |
 | core | Normal | Zustandsautomat, IPC (tokio; die Warteschlangen des RFCOMM-Passthrough pro Verbindung), Einstellungen, Statistik (4 Hz), Updateprüfung |
 

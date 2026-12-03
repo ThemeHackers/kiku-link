@@ -219,10 +219,17 @@ Si BlueCaster se cierra de forma inesperada, el dispositivo queda silenciado. Qu
 
 ## Límite de la cola de envío {#send-queue-limit}
 
-**Desarrollador > Ajustes de códec > Límite de la cola de envío** define cuánto tiempo puede esperar un paquete multimedia en la cola de envío antes de descartarse: de 50 a 2000 ms (vacío = 350 ms).
+**Desarrollador > Ajustes de códec > Límite de la cola de envío** define cuánto tiempo puede esperar un paquete multimedia en la cola de envío antes de descartarse: de 50 a 2000 ms (vacío = 100 ms).
 
 - El límite no añade retardo por sí mismo, y con un buen enlace ningún paquete se acerca a él. Tampoco reduce el retardo con un buen enlace (consulte [Latencia](usage#latency)).
 - El límite solo importa cuando la radio se detiene. Entonces, un límite más corto cambia un corte en el sonido por menos retardo después.
+
+## Audio obsoleto y reinicios del flujo {#stale-audio}
+
+- El adaptador descarta un paquete multimedia que no pudo entregar en 100 ms. Solo se descarta el audio: los mensajes de control, AVRCP y las llamadas siempre llegan. Un adaptador sin esta función conserva todos los paquetes.
+- La variable de entorno `BLUECASTER_MEDIA_FLUSH_MS` define otro límite, de hasta 1279 ms. `0` desactiva el descarte, y el límite de la cola de envío vuelve a 350 ms (100 ms con baja latencia de LHDC V5).
+- Si se pierde el 40% o más del audio en 10 s, el flujo se reinicia automáticamente en cuanto el enlace lleva 5 s sin pérdidas. Esto ocurre como máximo una vez cada 30 s. `BLUECASTER_RESYNC_LOSS_PCT` define otro umbral, y `0` desactiva el reinicio.
+- **Paquetes descartados** en **Diagnóstico > Calidad del enlace** incluye los paquetes que descartó el adaptador.
 
 ## Verificar el flujo multimedia (bluecaster_decode) {#verify-stream}
 
@@ -348,8 +355,8 @@ No hace falta cerrar nada antes: la ventana usa el BlueCaster que ya está en ej
 ### Interpretar los resultados {#receiver-results}
 
 - Ambos lados cuentan los paquetes de un flujo desde su primer paquete, así que se pueden comparar los paquetes enviados y los recibidos: los recuentos deberían coincidir.
-- Bluetooth retransmite dentro de los controladores los paquetes de radio perdidos, y BlueCaster no abandona un paquete mientras el enlace está activo. Por eso, un enlace de radio deficiente se manifiesta como huecos, jitter y cortes en el receptor, no como paquetes perdidos.
-- Cuando el enlace no da abasto, el lado emisor descarta paquetes antes de enviarlos.
+- Bluetooth retransmite dentro de los controladores los paquetes de radio perdidos. El adaptador descarta el audio que no pudo entregar en 100 ms (consulte [Audio obsoleto y reinicios del flujo](#stale-audio)).
+- Por eso, un enlace de radio deficiente se manifiesta como huecos, jitter y cortes en el receptor, y como paquetes descartados en el lado emisor.
 - Ninguno de los dos lados ve con qué frecuencia retransmiten los controladores.
 - Los contactos fallidos del adaptador solo cuentan los paquetes que abandonó. Normalmente se quedan en 0, porque BlueCaster no abandona paquetes.
 
@@ -516,6 +523,7 @@ Consulte [Compilación](building#emu).
 - Sin `--cli`, `bluecaster-core.exe` se ejecuta como programa residente y también inicia la ventana.
 - `--background` inicia solo el icono de la bandeja. **Iniciar con Windows** lo usa cuando **Iniciar en la bandeja** está activado.
 - `bluecaster-core.exe --quit` pide a un BlueCaster en ejecución que detenga la transmisión y se cierre. Lo usa el instalador.
+- `bluecaster-core.exe --resync` reinicia el flujo de un BlueCaster en ejecución, igual que **Restablecer el retraso del audio**.
 
 ## Archivos de configuración {#settings-files}
 

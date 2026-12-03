@@ -219,10 +219,17 @@ Die **Max. Mediapaketgröße** legt die Obergrenze für die Audiodaten in jedem 
 
 ## Limit der Sendewarteschlange {#send-queue-limit}
 
-**Entwickler > Codec-Einstellungen > Limit der Sendewarteschlange** legt fest, wie lange ein Medienpaket in der Sendewarteschlange warten darf, bevor es verworfen wird: 50 bis 2000 ms (leer = 350 ms).
+**Entwickler > Codec-Einstellungen > Limit der Sendewarteschlange** legt fest, wie lange ein Medienpaket in der Sendewarteschlange warten darf, bevor es verworfen wird: 50 bis 2000 ms (leer = 100 ms).
 
 - Das Limit fügt selbst keine Verzögerung hinzu, und bei guter Verbindung kommt kein Paket auch nur in seine Nähe. Bei guter Verbindung verringert das Limit die Verzögerung nicht (siehe [Latenz](usage#latency)).
 - Das Limit zählt nur, wenn der Funk stockt. Dann tauscht ein kürzeres Limit eine Lücke im Ton gegen weniger Verzögerung danach.
+
+## Veraltetes Audio und Neustarts des Streams {#stale-audio}
+
+- Der Adapter verwirft ein Medienpaket, das er nicht innerhalb von 100 ms zustellen konnte. Verworfen wird nur Audio: Steuernachrichten, AVRCP und Anrufe kommen immer an. Ein Adapter ohne diese Funktion behält jedes Paket.
+- Die Umgebungsvariable `BLUECASTER_MEDIA_FLUSH_MS` legt ein anderes Limit fest, bis 1279 ms. `0` schaltet das Verwerfen aus, und das Limit der Sendewarteschlange liegt wieder bei 350 ms (100 ms bei LHDC V5 mit niedriger Latenz).
+- Gehen innerhalb von 10 s 40% oder mehr des Audios verloren, startet der Stream automatisch neu, sobald die Verbindung 5 s lang verlustfrei war. Das geschieht höchstens einmal alle 30 s. `BLUECASTER_RESYNC_LOSS_PCT` legt eine andere Schwelle fest, `0` schaltet den Neustart aus.
+- **Verworfene Pakete** unter **Diagnose > Verbindungsqualität** enthält auch die Pakete, die der Adapter verworfen hat.
 
 ## Den Medienstream prüfen (bluecaster_decode) {#verify-stream}
 
@@ -348,8 +355,8 @@ Sie müssen vorher nichts beenden: Das Fenster verwendet das laufende BlueCaster
 ### Ergebnisse lesen {#receiver-results}
 
 - Beide Seiten zählen die Pakete eines Streams ab seinem ersten Paket, sodass sich gesendete und empfangene Pakete vergleichen lassen: Die Zahlen sollten übereinstimmen.
-- Bluetooth überträgt verlorene Funkpakete innerhalb der Controller erneut, und BlueCaster gibt ein Paket nicht auf, solange die Verbindung besteht. Eine schlechte Funkverbindung zeigt sich beim Empfänger daher als Lücken, Jitter und Aussetzer statt als verlorene Pakete.
-- Kommt die Verbindung nicht nach, verwirft die Sendeseite Pakete vor dem Senden.
+- Bluetooth überträgt verlorene Funkpakete innerhalb der Controller erneut. Der Adapter verwirft Audio, das er nicht innerhalb von 100 ms zustellen konnte (siehe [Veraltetes Audio und Neustarts des Streams](#stale-audio)).
+- Eine schlechte Funkverbindung zeigt sich daher beim Empfänger als Lücken, Jitter und Aussetzer und auf der Sendeseite als verworfene Pakete.
 - Keine der beiden Seiten sieht, wie oft die Controller neu übertragen.
 - Die aufgegebenen Übertragungen des Adapters zählen nur Pakete, die er aufgegeben hat. Sie bleiben normalerweise bei 0, da BlueCaster keine Pakete aufgibt.
 
@@ -516,6 +523,7 @@ Siehe [Bauen](building#emu).
 - Ohne `--cli` läuft `bluecaster-core.exe` als residentes Programm und startet auch das Fenster.
 - `--background` startet nur das Symbol im Infobereich. **Mit Windows starten** verwendet diese Option, wenn **Im Infobereich starten** eingeschaltet ist.
 - `bluecaster-core.exe --quit` fordert ein laufendes BlueCaster auf, das Streaming zu beenden und sich zu schließen. Das Installationsprogramm nutzt das.
+- `bluecaster-core.exe --resync` startet bei einem laufenden BlueCaster den Stream neu, wie **Audioverzögerung zurücksetzen**.
 
 ## Einstellungsdateien {#settings-files}
 

@@ -112,7 +112,6 @@ Las tasas de bits de AAC y LHDC V5 no superan el máximo que anuncia el disposit
 
 - El sonido llega antes a los auriculares.
 - Con ABR desactivado, la tasa de bits baja mientras la conexión no da abasto (1000, 900 y después 500 kbps), y vuelve a subir tras un minuto sin problemas.
-- Los paquetes se descartan tras 100 ms en la cola de envío en lugar de 350 ms. Así, una conexión débil provoca un corte breve en vez de un retardo duradero.
 
 El modo de desarrollador añade más opciones de códec, como la estructura de las tramas de SBC (consulte [Opciones de códec](advanced#developer-codec-options)).
 
@@ -333,6 +332,7 @@ Un adaptador que BlueCaster no puede usar (algunos modelos de MediaTek y Qualcom
 |:--------|:--------|
 | Apariencia | Idioma, tema (Sistema / Claro / Oscuro) |
 | Inicio | **Iniciar con Windows** e **Iniciar en la bandeja** (consulte [Iniciar con Windows](#autostart)), **Minimizar en la bandeja del sistema** y **Abrir la ventana de la bandeja desde** (consulte [Bandeja y panel desplegable](#tray)) |
+| Métodos abreviados de teclado | **Restablecer el retraso del audio**: **Ninguno** (el valor predeterminado), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** o **Ctrl+Alt+F12**. El método abreviado funciona en todas las aplicaciones, también en los juegos (consulte [Retardo que aumenta](#growing-delay)) |
 | Notificaciones | **Notificar cuando se conecta un dispositivo** (activado de forma predeterminada); **Avisar cuando la batería esté baja**: **Por debajo del 20%** (el valor predeterminado), **Por debajo del 10%**, **Por debajo del 5%** o **Nunca**, una vez por conexión |
 | Actualizaciones | **Buscar actualizaciones**, **Buscar actualizaciones al iniciar**, **Incluir versiones preliminares al buscar actualizaciones**, **Actualizar ahora** (consulte [Actualizaciones](#updates)) |
 | Avanzado | **Modo de desarrollador** (consulte [Opciones avanzadas y modo de desarrollador](advanced#developer-mode)), **Abrir la carpeta de configuración**, **Ejecutar la configuración inicial** |
@@ -763,6 +763,14 @@ El sonido que oye va por detrás del PC según la suma de varios retardos. La ma
 - Android y el Bluetooth propio de Windows retrasan el vídeo en esa cantidad. Con BlueCaster, las aplicaciones reproducen en un cable u otro dispositivo de salida que no conoce el retardo de los auriculares. Por eso, un reproductor de vídeo muestra la imagen adelantada respecto al sonido.
 - En un reproductor de vídeo, ajuste el retardo o el desfase de audio al retardo informado, o pruebe valores hasta que la sincronización labial sea correcta.
 - Con los juegos no se puede corregir así. Una tasa de bits más baja permite que algunos dispositivos almacenen menos: LDAC Media o Baja, aptX Adaptive LL, aptX LL.
+
+### Retardo que aumenta {#growing-delay}
+
+Algunos auriculares conservan un retardo adicional tras una conexión débil, hasta que se vuelven a conectar.
+
+- BlueCaster descarta el audio que no pudo llegar a los auriculares en 100 ms. Así, el audio que llega tarde provoca un corte breve en vez de un retardo duradero.
+- Si una conexión débil pierde gran parte del audio, BlueCaster reinicia el flujo automáticamente en cuanto la conexión se recupera. El sonido se detiene un momento y después los auriculares siguen con su retardo normal.
+- El retardo también puede aumentar con una buena conexión al PC, por ejemplo cuando un auricular está lejos del otro. Para eliminar ese retardo, pulse el método abreviado elegido en **Configuración > Métodos abreviados de teclado > Restablecer el retraso del audio**.
 
 ### Límite de la cola de envío {#send-queue-limit}
 

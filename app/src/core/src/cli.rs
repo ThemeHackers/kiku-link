@@ -1273,10 +1273,10 @@ pub fn run(args: &[String]) -> i32 {
     }
     let stats = service.stats();
     outln!(
-        "Sent {} media packets ({} bytes), {} dropped before the radio",
+        "Sent {} media packets ({} bytes), {} dropped",
         stats.packets_sent.load(Ordering::Relaxed),
         stats.bytes_sent.load(Ordering::Relaxed),
-        stats.queue_drops.load(Ordering::Relaxed) + stats.send_errors.load(Ordering::Relaxed)
+        stats.dropped()
     );
     if a.remote_sink.is_some() {
         outln!("{}", receiver.summary());

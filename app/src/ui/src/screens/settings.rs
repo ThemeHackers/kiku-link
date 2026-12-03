@@ -65,6 +65,52 @@ pub fn battery_low_choice(settings: &CoreSettings, cx: &App) -> impl IntoElement
     )
 }
 
+/// The keys offered for the stream restart (Settings > Shortcut keys); one
+/// saved by hand that is not among them is offered too
+const RESYNC_KEYS: &[&str] = &["ctrl+alt+r", "ctrl+alt+s", "ctrl+shift+f9", "ctrl+alt+f12"];
+
+/// "ctrl+alt+r" as shown: "Ctrl+Alt+R"
+fn key_label(spec: &str) -> String {
+    spec.split('+')
+        .map(|p| match p.trim().to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => "Ctrl".to_owned(),
+            "alt" => "Alt".to_owned(),
+            "shift" => "Shift".to_owned(),
+            "win" => "Win".to_owned(),
+            key => key.to_ascii_uppercase(),
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// The stream restart key (stream.resync): none or one of [`RESYNC_KEYS`]
+fn resync_key_choice(settings: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+    let mut keys: Vec<&str> = RESYNC_KEYS.to_vec();
+    let saved = settings.resync_hotkey.as_str();
+    if !saved.is_empty() && !keys.contains(&saved) {
+        keys.push(saved);
+    }
+    let mut choices = vec![Choice::new(String::new(), t("ui.settings.resync_key_none"))];
+    choices.extend(keys.into_iter().map(|k| Choice::new(k.to_owned(), key_label(k))));
+    ui::field(
+        t("ui.settings.resync_key"),
+        Some(t("ui.settings.resync_key_hint").into()),
+        None,
+        ui::select_labelled(
+            "resync-key",
+            t("ui.settings.resync_key"),
+            &settings.resync_hotkey,
+            choices,
+            false,
+            |v: &String, _, cx| {
+                let v = v.clone();
+                app::save_settings(move |s| s.resync_hotkey = v, cx);
+            },
+        ),
+        cx,
+    )
+}
+
 /// Where the flyout opens from
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FlyoutFrom {
@@ -308,6 +354,10 @@ impl Settings {
             .child(battery_low_choice(s, cx))
     }
 
+    fn shortcuts(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+        ui::section(t("ui.settings.shortcuts"), None, cx).child(resync_key_choice(s, cx))
+    }
+
     fn updates(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (s, update) = (&snap.settings, &snap.update);
         let phase = self.host.read(cx).update.clone();
@@ -542,6 +592,7 @@ impl Render for Settings {
             .child(self.appearance(&snap.settings, cx))
             .child(self.startup(&snap, cx))
             .child(self.notifications(&snap.settings, cx))
+            .child(self.shortcuts(&snap.settings, cx))
             .child(self.updates(&snap, cx))
             .child(self.ai_assistant(&snap.settings, window, cx))
             .child(self.advanced(&snap, cx))
@@ -582,7 +633,7 @@ mod tests {
             None,
         );
         let mut h = Harness::start(cx, snapshot());
-        let (w, view) = h.open_sized(cx, (900., 1200.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+        let (w, view) = h.open_sized(cx, (900., 1500.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
         h.on(cx, w, |window, cx| window.click("lm-studio-test", cx));
         cx.read(|cx| {
             let s = view.read(cx);

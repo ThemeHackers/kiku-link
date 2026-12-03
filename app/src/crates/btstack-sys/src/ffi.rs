@@ -147,6 +147,9 @@ unsafe extern "C" {
     pub fn hci_deinit();
     pub fn l2cap_init();
     pub fn l2cap_deinit();
+    /// build.rs patch_hci_media_flush
+    pub fn bluecaster_enable_media_flush(timeout_ms: u16);
+    pub fn bluecaster_flush_occurred_count() -> u32;
     pub fn sdp_init();
     pub fn sdp_deinit();
 

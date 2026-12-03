@@ -32,6 +32,11 @@ notify_connected: boolean,
  */
 battery_low_percent: number, 
 /**
+ * The system-wide key that restarts the A2DP stream (stream.resync),
+ * as "ctrl+alt+r"; empty: none (an older core has none)
+ */
+resync_hotkey: string, 
+/**
  * The first-run setup was finished or skipped: the window opens it by
  * itself only before that (a client that sends none: true)
  */

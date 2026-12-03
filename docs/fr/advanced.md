@@ -219,10 +219,17 @@ Si BlueCaster se ferme de manière inattendue, le périphérique reste coupé. R
 
 ## Limite de la file d'envoi {#send-queue-limit}
 
-**Développeur > Réglages des codecs > Limite de la file d'envoi** fixe la durée pendant laquelle un paquet média peut attendre dans la file d'envoi avant d'être abandonné : de 50 à 2000 ms (vide = 350 ms).
+**Développeur > Réglages des codecs > Limite de la file d'envoi** fixe la durée pendant laquelle un paquet média peut attendre dans la file d'envoi avant d'être abandonné : de 50 à 2000 ms (vide = 100 ms).
 
 - Cette limite n'ajoute elle-même aucun délai, et sur une bonne liaison, aucun paquet ne s'en approche. La limite ne réduit pas le délai sur une bonne liaison (voir [Latence](usage#latency)).
 - La limite ne compte que lorsque la radio se bloque. Une limite plus courte échange alors une coupure dans le son contre moins de délai ensuite.
+
+## Audio périmé et redémarrages du flux {#stale-audio}
+
+- L'adaptateur abandonne un paquet média qu'il n'a pas pu livrer en 100 ms. Seul l'audio est abandonné : les messages de contrôle, l'AVRCP et les appels arrivent toujours. Un adaptateur sans cette fonction garde tous les paquets.
+- La variable d'environnement `BLUECASTER_MEDIA_FLUSH_MS` fixe une autre limite, jusqu'à 1279 ms. `0` désactive l'abandon, et la limite de la file d'envoi revient à 350 ms (100 ms avec la faible latence LHDC V5).
+- Si 40% ou plus de l'audio est perdu en 10 s, le flux redémarre automatiquement dès que la liaison est restée 5 s sans perte. Cela se produit au plus une fois toutes les 30 s. `BLUECASTER_RESYNC_LOSS_PCT` fixe un autre seuil, et `0` désactive le redémarrage.
+- **Paquets abandonnés** dans **Diagnostic > Qualité de liaison** inclut les paquets abandonnés par l'adaptateur.
 
 ## Vérifier le flux média (bluecaster_decode) {#verify-stream}
 
@@ -348,8 +355,8 @@ Inutile de quitter quoi que ce soit au préalable : la fenêtre utilise le BlueC
 ### Lire les résultats {#receiver-results}
 
 - Les deux côtés comptent les paquets d'un flux à partir de son premier paquet, ce qui permet de comparer les paquets envoyés et reçus : les deux nombres doivent être égaux.
-- Le Bluetooth retransmet les paquets radio perdus à l'intérieur des contrôleurs, et BlueCaster n'abandonne pas un paquet tant que la liaison est active. Une mauvaise liaison radio se traduit donc par des trous, de la gigue et des coupures au niveau du récepteur, plutôt que par des paquets perdus.
-- Lorsque la liaison ne suit pas, le côté émetteur abandonne des paquets avant l'envoi.
+- Le Bluetooth retransmet les paquets radio perdus à l'intérieur des contrôleurs. L'adaptateur abandonne l'audio qu'il n'a pas pu livrer en 100 ms (voir [Audio périmé et redémarrages du flux](#stale-audio)).
+- Une mauvaise liaison radio se traduit donc par des trous, de la gigue et des coupures au niveau du récepteur, et par des paquets abandonnés du côté émetteur.
 - Aucun des deux côtés ne voit combien de fois les contrôleurs retransmettent.
 - Les transmissions abandonnées de l'adaptateur ne comptent que les paquets qu'il a abandonnés. Elles restent normalement à 0, puisque BlueCaster n'abandonne pas de paquets.
 
@@ -516,6 +523,7 @@ Voir [Compilation](building#emu).
 - Sans `--cli`, `bluecaster-core.exe` s'exécute comme programme résident et lance aussi la fenêtre.
 - `--background` ne lance que l'icône de la zone de notification. **Démarrer avec Windows** l'utilise lorsque **Démarrer dans la zone de notification** est activé.
 - `bluecaster-core.exe --quit` demande à un BlueCaster en cours d'exécution d'arrêter la diffusion et de quitter. Le programme d'installation l'utilise.
+- `bluecaster-core.exe --resync` redémarre le flux d'un BlueCaster en cours d'exécution, comme **Réinitialiser le retard audio**.
 
 ## Fichiers de paramètres {#settings-files}
 

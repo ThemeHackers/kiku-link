@@ -20,6 +20,7 @@ pub mod le_channels;
 pub mod le_sets;
 mod le_stream;
 pub mod link;
+mod loss_resync;
 pub mod matrix_mix;
 pub mod measure;
 pub mod media_eq;

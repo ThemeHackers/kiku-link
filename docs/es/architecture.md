@@ -183,7 +183,7 @@ flowchart TD
 |:-------|:---------|:-----|
 | capture | MMCSS "Audio" | Lee WASAPI; rellena con silencio los tramos sin sonido |
 | encode | MMCSS "Pro Audio" | Convierte el PCM al formato de entrada del codificador, codifica bloques completos del codificador (el resto espera a la siguiente ronda) y empaqueta las tramas en cargas útiles multimedia, en rondas de unos 10 ms para que los paquetes salgan de forma regular |
-| bt-runloop | -- | El bucle de ejecución de BTstack; envía un paquete en cola cada vez que L2CAP puede enviar. Cada vez que se pone un paquete en cola, la cola de envío (64 paquetes) descarta los paquetes que llevan 350 ms (100 ms con baja latencia de LHDC V5) esperando, empezando por el más antiguo |
+| bt-runloop | -- | El bucle de ejecución de BTstack; envía un paquete en cola cada vez que L2CAP puede enviar. Cada vez que se pone un paquete en cola, la cola de envío (64 paquetes) descarta los paquetes que llevan 100 ms (350 ms si el adaptador no descarta paquetes) esperando, empezando por el más antiguo. Solo los paquetes del canal multimedia son descartables (flushable): el adaptador descarta el que no pudo entregar en 100 ms |
 | USB | -- | Transferencias WinUSB: tres lecturas en curso en cada canalización IN (eventos, datos ACL), un escritor para los comandos y otro para los datos ACL (hasta 8 transferencias en curso) |
 | core | Normal | Máquina de estados, IPC (tokio; las colas del paso directo RFCOMM, por conexión), configuración, estadísticas (4 Hz), búsqueda de actualizaciones |
 

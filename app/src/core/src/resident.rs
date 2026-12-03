@@ -564,6 +564,8 @@ pub fn run(args: &[String]) -> i32 {
     };
     // A missing Run value, v1's, or one naming a copy of the core that is gone
     state.refresh_autostart(replaces_v1);
+    // Settings > Shortcut keys
+    state.apply_resync_hotkey();
     {
         let state = state.clone();
         std::thread::Builder::new()

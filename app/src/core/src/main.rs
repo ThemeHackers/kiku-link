@@ -3,6 +3,8 @@
 //! and no IPC). A GUI-subsystem program: the resident process opens no
 //! console window; `--cli` attaches to the console it was started from.
 //! `--quit` asks a running core to exit (the installer uses it).
+//! `--resync` asks a running core to restart its A2DP stream (a shortcut
+//! key's target: headphones that grew their buffer drop the delay).
 //! `--headless` runs the core without a tray of its own: the session agent
 //! shows it (what a Windows service will host).
 
@@ -22,6 +24,8 @@ mod pairing;
 mod quit;
 mod request;
 mod resident;
+mod resync;
+mod resync_hotkey;
 mod rfcomm;
 mod rules;
 mod server;
@@ -63,6 +67,11 @@ fn main() {
         // Neither logs nor the settings folder: only the running core's
         win_sys::console::attach_parent();
         std::process::exit(quit::run());
+    }
+    if args.iter().any(|a| a == "--resync") {
+        // As --quit: the running core logs it
+        win_sys::console::attach_parent();
+        std::process::exit(resync::run());
     }
     let cli_mode = args.iter().any(|a| a == "--cli");
     if cli_mode {

@@ -53,7 +53,8 @@ pub fn access(m: &Method) -> Access {
         | Method::StreamStartBroadcast { .. }
         | Method::StreamSetVolume { .. }
         | Method::StreamVolumeStep { .. }
-        | Method::StreamSetNoiseControl { .. } => Open,
+        | Method::StreamSetNoiseControl { .. }
+        | Method::StreamResync => Open,
         Method::DeviceScan { .. }
         | Method::DeviceScanStop
         // A plain LE scan, as device.scan (developer mode only, and

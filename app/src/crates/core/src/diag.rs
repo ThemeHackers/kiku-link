@@ -1644,10 +1644,11 @@ pub fn diag_text(d: &DiagInput<'_>) -> String {
         use std::sync::atomic::Ordering::Relaxed;
         let _ = writeln!(
             out,
-            "  Media packets sent {} ({} bytes), queue drops {}, send errors {}",
+            "  Media packets sent {} ({} bytes), queue drops {}, controller flushes {}, send errors {}",
             ls.packets_sent.load(Relaxed),
             ls.bytes_sent.load(Relaxed),
             ls.queue_drops.load(Relaxed),
+            ls.controller_flushes.load(Relaxed),
             ls.send_errors.load(Relaxed)
         );
         let _ = writeln!(
@@ -2500,7 +2501,9 @@ mod tests {
         assert!(text.contains(
             "  Device SBC: 44.1/48 kHz; mono/joint_stereo; blocks 4/8/12/16; subbands 4/8; snr/loudness; bitpool 2-53\n"
         ));
-        assert!(text.contains("  Media packets sent 1500 (0 bytes), queue drops 0, send errors 0\n"));
+        assert!(
+            text.contains("  Media packets sent 1500 (0 bytes), queue drops 0, controller flushes 0, send errors 0\n")
+        );
         assert!(text.contains("  Capture frames 0, dropped 0, Windows audio gaps 2 (960 frames lost)\n"), "{text}");
         assert!(text.contains("  Device delay report 187.5 ms\n"), "{text}");
         // Masked: the path from the app's folder on
