@@ -183,25 +183,45 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
       stops the uninstall with nothing removed; **Yes** removes the service, its folder and the
       app.
 
-## How updates find a release
+## How updates find a release (Supabase Storage / S3)
 
-- The resident core checks GitHub once a day (`crates/core/src/update.rs`): the latest release,
-  or with "include pre-releases" the highest version of the last 20 releases. It reports the
-  release with its manifest URL, `https://github.com/ThemeHackers/BlueCaster/releases/download/<tag>/latest.json`.
-- Every release carries its own `latest.json`, so a pre-release's manifest is separate from the
-  stable one's and only reaches the pre-release channel. `x64` and `ARM64` are two platforms of the
-  same manifest (`windows-x86_64`, `windows-aarch64`), which is why both builds write into the same
-  output folder.
-- "Update now" (Settings) in an installed copy downloads the installer from the manifest
-  (`app/src/crates/ui-host/src/update.rs`) and checks its signature. While something streams, the
-  window waits. Then it asks the core to exit (`app.quit_for_update`, refused while streaming), runs the
-  installer with `/UPDATE /SILENT /NORESTART` (progress only) and exits. The installer starts
-  the window again, which starts the core.
-- Copies with the Tauri window (3.0.4 and earlier) do the same through tauri-plugin-updater. It
-  reads the same manifest, runs the same signature check and starts the installer with the
-  same arguments. The window of 2.0.2-beta.5 and earlier passes NSIS's `/P /UPDATE /R /ARGS`.
-  With `/P`, the installer skips its pages and shows only a progress bar, like NSIS's passive
-  mode, so those copies update as before.
+- Releases are hosted on the public Supabase Storage bucket `bluecaster-releases`
+  (`https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases`,
+  overridable at build time with `BLUECASTER_UPDATE_BASE_URL`):
+  - `channels/stable.json`, `channels/beta.json`, `channels/alpha.json` — lightweight per-channel
+    pointers (`version`, `tag`, `url`, `manifest_url`, `prerelease`, `notes`).
+  - `v<ver>/latest.json` — Tauri-compatible updater manifest listing `windows-x86_64` and
+    `windows-aarch64` download URLs and Minisign signatures.
+  - `v<ver>/BlueCaster-<ver>-<arch>-setup.exe` (and `.sig`, portable `.zip`, symbols `.zip`).
+- The resident core checks the active channel JSON once a day (`crates/core/src/update.rs`), with
+  automatic fallback (`alpha` → `beta` → `stable`) if a pre-release channel file does not exist yet.
+  It reports the manifest URL `<base>/<tag>/latest.json`.
+- "Update now" (Settings) in an installed copy downloads the installer from `<base>/<tag>/latest.json`
+  (`app/src/crates/ui-host/src/update.rs`), verifies its Minisign signature and signed version against
+  the built-in `BLUECASTER_UPDATER_PUBKEY`, waits until nothing streams, asks the core to exit
+  (`app.quit_for_update`), runs the installer with `/UPDATE /SILENT /NORESTART`, and exits. The
+  installer starts the window again, which starts the core.
+- To publish a local build via the secure Supabase Edge Function (`supabase/functions/publish-release`,
+  HMAC-SHA256 authenticated with short-lived Signed Upload URLs and zero S3/service keys on your PC):
+
+  1. One-time setup: generate a 256-bit token (saved locally encrypted with Windows DPAPI), store it
+     as a Supabase Edge Function secret, and deploy the function:
+
+     ```powershell
+     pwsh installer/publish-supabase.ps1 -GenerateToken
+     supabase link --project-ref nkmtfozqyohlzzrqjzwt
+     supabase secrets set BLUECASTER_PUBLISH_TOKEN=<printed-token>
+     supabase functions deploy publish-release
+     ```
+
+  2. On every release, just run:
+
+     ```powershell
+     pwsh installer/publish-supabase.ps1 -DistDir target/dist
+     ```
+
+  In GitHub Actions (`.github/workflows/release.yml`, currently disabled until explicitly enabled),
+  set `BLUECASTER_PUBLISH_TOKEN` as a Repository Secret to publish via the same Edge Function.
 - The portable copy (no `unins000.exe` next to `bluecaster.exe`) and builds without a key only
   open the release page.
 

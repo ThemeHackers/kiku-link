@@ -42,8 +42,31 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection::{Host, HostEvent, lock};
 
-/// Manifests are taken from this repository's releases only
-const MANIFEST_PREFIX: &str = "https://github.com/ThemeHackers/BlueCaster/releases/download/";
+/// Default Supabase Storage Public Bucket URL hosting BlueCaster releases.
+/// Override at build time with `BLUECASTER_UPDATE_BASE_URL` (matches
+/// `bluecaster-core`'s `update::DEFAULT_UPDATE_BASE_URL`).
+const DEFAULT_UPDATE_BASE_URL: &str =
+    "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases";
+
+fn update_base_url() -> &'static str {
+    match option_env!("BLUECASTER_UPDATE_BASE_URL") {
+        Some(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/'),
+        _ => DEFAULT_UPDATE_BASE_URL,
+    }
+}
+
+/// Validates that `manifest_url` is `<update_base_url>/<tag>/latest.json`
+/// with a single safe tag path segment (no traversal, query, or other host).
+fn is_allowed_manifest_url(manifest_url: &str) -> bool {
+    let base = update_base_url();
+    let Some(rest) = manifest_url.strip_prefix(base).and_then(|s| s.strip_prefix('/')) else {
+        return false;
+    };
+    let Some(tag) = rest.strip_suffix("/latest.json") else {
+        return false;
+    };
+    !tag.is_empty() && !tag.contains('/') && !tag.contains("..") && !tag.contains('?') && !tag.contains('#')
+}
 /// Asking the core again while it streams
 const RETRY_INTERVAL: Duration = Duration::from_secs(3);
 /// Stopping a stream and resetting the adapter takes a few seconds
@@ -167,7 +190,7 @@ impl Host {
             Phase::Downloading { .. } | Phase::Waiting { .. } | Phase::Installing { .. } => return Ok(()),
             Phase::Idle | Phase::Failed { .. } => {}
         }
-        if !manifest_url.starts_with(MANIFEST_PREFIX) || !manifest_url.ends_with("/latest.json") {
+        if !is_allowed_manifest_url(&manifest_url) {
             return Err(format!("not a manifest of BlueCaster's releases: {manifest_url}"));
         }
         let url: reqwest::Url = manifest_url.parse().map_err(|e| format!("{manifest_url}: {e}"))?;
@@ -516,11 +539,11 @@ mod tests {
         "platforms": {
             "windows-x86_64": {
                 "signature": "c2ln",
-                "url": "https://github.com/ThemeHackers/BlueCaster/releases/download/v3.0.5/BlueCaster-3.0.5-win64-setup.exe"
+                "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v3.0.5/BlueCaster-3.0.5-win64-setup.exe"
             },
             "windows-aarch64": {
                 "signature": "YXJt",
-                "url": "https://github.com/ThemeHackers/BlueCaster/releases/download/v3.0.5/BlueCaster-3.0.5-arm64-setup.exe"
+                "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v3.0.5/BlueCaster-3.0.5-arm64-setup.exe"
             }
         }
     }"#;
@@ -585,10 +608,22 @@ mod tests {
         );
     }
 
-    /// Only the repository's release manifests are fetched; a test build
+    /// Only the configured release storage's manifests are fetched; a test build
     /// (no uninstaller beside it) has no in-app update at all
     #[test]
     fn only_release_manifests_are_accepted() {
+        let base = update_base_url();
+        assert!(is_allowed_manifest_url(&format!("{base}/v3.0.6/latest.json")));
+        assert!(is_allowed_manifest_url(&format!("{base}/v3.0.6-beta.1/latest.json")));
+        assert!(!is_allowed_manifest_url(&format!("{base}/latest.json")));
+        assert!(!is_allowed_manifest_url(&format!("{base}/../other/latest.json")));
+        assert!(!is_allowed_manifest_url(&format!("{base}/v3.0.6/sub/latest.json")));
+        assert!(!is_allowed_manifest_url(&format!("{base}/v3.0.6/latest.json?x=1")));
+        assert!(!is_allowed_manifest_url("https://example.invalid/v3.0.6/latest.json"));
+        assert!(!is_allowed_manifest_url(
+            "https://github.com/SeiyaFunaokaJP/BlueCaster/releases/download/v3.0.6/latest.json"
+        ));
+
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let (host, _rx) = crate::connection::tests_support::host(rt.handle().clone());
         let err = host.update_install("https://example.invalid/latest.json".into()).unwrap_err();

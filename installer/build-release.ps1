@@ -48,10 +48,12 @@ param(
     [ValidateSet('x64', 'arm64')]
     [string]$Arch = 'x64',
     [string]$OutDir,
-    # Release notes for latest.json (shown nowhere yet; kept for the record)
+    # Release notes file (defaults to installer/release-notes/v<version>.md if present)
     [string]$NotesFile,
-    # GitHub repository (owner/name) recorded in licenses/README.txt and latest.json
-    [string]$Repo = 'ThemeHackers/BlueCaster'
+    # GitHub repository (owner/name) recorded in licenses/README.txt and release page links
+    [string]$Repo = 'ThemeHackers/BlueCaster',
+    # Public HTTPS base URL of the Supabase Storage bucket hosting releases (no trailing slash)
+    [string]$UpdateBaseUrl = $(if ($env:BLUECASTER_UPDATE_BASE_URL) { $env:BLUECASTER_UPDATE_BASE_URL } else { 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases' })
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,7 +70,7 @@ $triple = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }
 $platform = @{ x64 = 'windows-x86_64'; arm64 = 'windows-aarch64' }[$Arch]
 $archName = @{ x64 = 'win64'; arm64 = 'arm64' }[$Arch]
 $repoUrl = "https://github.com/$Repo"
-$releaseUrl = "$repoUrl/releases/download"
+$downloadBase = $UpdateBaseUrl.Trim().TrimEnd('/')
 
 function Invoke-Checked([string]$what, [scriptblock]$cmd) {
     & $cmd
@@ -174,7 +176,9 @@ if (-not $iscc) {
 # shell would otherwise make an unsigned build install updates. Both cases
 # rebuild the window when the key changes (build.rs: rerun-if-env-changed).
 $savedPubkey = $env:BLUECASTER_UPDATER_PUBKEY
+$savedUpdateBase = $env:BLUECASTER_UPDATE_BASE_URL
 $env:BLUECASTER_UPDATER_PUBKEY = if ($signing) { $pubkey } else { $null }
+$env:BLUECASTER_UPDATE_BASE_URL = $downloadBase
 try {
     Invoke-Checked 'cargo build' {
         cargo build --release --locked --manifest-path (Join-Path $repo 'Cargo.toml') --target $triple `
@@ -182,6 +186,7 @@ try {
     }
 } finally {
     $env:BLUECASTER_UPDATER_PUBKEY = $savedPubkey
+    $env:BLUECASTER_UPDATE_BASE_URL = $savedUpdateBase
 }
 $release = Join-Path $repo "target/$triple/release"
 
@@ -351,6 +356,14 @@ if (Test-Path $symbols) { Remove-Item -Force $symbols }
 if ($pdbs) { Compress-Archive -Path $pdbs -DestinationPath $symbols }
 
 # --- Updater manifest (one per release; arm64 is added to x64's) ---
+$defaultNotesFile = Join-Path $PSScriptRoot "release-notes/v$version.md"
+$resolvedNotesFile = if ($NotesFile) { $NotesFile } elseif (Test-Path -LiteralPath $defaultNotesFile) { $defaultNotesFile } else { $null }
+$rawNotes = if ($resolvedNotesFile) { Get-Content -Raw -LiteralPath $resolvedNotesFile } else { '' }
+$inAppNotes = ''
+if ($rawNotes -match '(?s)<!--\s*in-app\s*-->(.*?)(?:<!--\s*/in-app\s*-->|$)') {
+    $inAppNotes = ($Matches[1] -replace "`r`n", "`n").Trim()
+}
+
 if ($signing) {
     $manifestPath = Join-Path $OutDir 'latest.json'
     $manifest = $null
@@ -359,22 +372,33 @@ if ($signing) {
         if ($manifest.version -ne $version) { $manifest = $null }
     }
     if (-not $manifest) {
-        $notes = if ($NotesFile) { Get-Content -Raw $NotesFile } else { '' }
         $manifest = [ordered]@{
             version   = $version
-            notes     = $notes
+            notes     = $inAppNotes
             pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
             platforms = [ordered]@{}
         }
     }
     $manifest.platforms[$platform] = [ordered]@{
         signature = (Get-Content -Raw "$setup.sig").Trim()
-        url       = "$releaseUrl/v$version/$setupName"
+        url       = "$downloadBase/v$version/$setupName"
     }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $manifestPath
 }
 
+# --- Channel metadata JSON for Supabase Storage (`channels/{stable|beta|alpha}.json`) ---
+$channelMeta = [ordered]@{
+    version      = $version
+    tag          = "v$version"
+    url          = "$repoUrl/releases/tag/v$version"
+    manifest_url = "$downloadBase/v$version/latest.json"
+    prerelease   = ($version -like '*-*')
+    notes        = $inAppNotes
+}
+$channelMetaPath = Join-Path $OutDir 'channel-release.json'
+$channelMeta | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $channelMetaPath
+
 Write-Host ''
 Write-Host 'Release files:'
-Get-ChildItem $OutDir -File | Where-Object { $_.Name -like "BlueCaster-$version-*" -or $_.Name -eq 'latest.json' } |
+Get-ChildItem $OutDir -File | Where-Object { $_.Name -like "BlueCaster-$version-*" -or $_.Name -in @('latest.json', 'channel-release.json') } |
     ForEach-Object { Write-Host ("  {0}  ({1:N1} MB)" -f $_.Name, ($_.Length / 1MB)) }

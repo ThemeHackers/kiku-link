@@ -1,17 +1,21 @@
-//! Update check: the newest release on GitHub — v1's update_checker.cpp.
+//! Update check: the newest release on Supabase Storage (`bluecaster-releases`).
 //!
-//! Stable channel: `/releases/latest` (GitHub never returns a pre-release
-//! there). Beta channel (`include_prereleases`): the highest version among
-//! the last 100 published releases, pre-release or not, alphas left out.
-//! Alpha channel (developer mode): the highest of them all. Versions compare
-//! with semver precedence, so 2.0.0-beta.1 < 2.0.0-beta.10 < 2.0.0-rc.1 <
-//! 2.0.0.
+//! Layout on the public bucket (`DEFAULT_UPDATE_BASE_URL`, overridable at build
+//! time with `BLUECASTER_UPDATE_BASE_URL`):
 //!
-//! An alpha is a version with an `alpha` identifier in its pre-release part
-//! ([`is_alpha`]). Before 3.0.0 it sits between two betas
-//! (3.0.0-beta.2 < 3.0.0-beta.2.alpha.1 < 3.0.0-beta.3), after it before the
-//! next betas (3.0.1-alpha.1 < 3.0.1-beta.1). Copies before the alpha channel
-//! (3.0.0-beta.2 and older) take alphas on their beta channel.
+//!   channels/stable.json   latest stable release
+//!   channels/beta.json     latest beta (or newer stable) release, alphas excluded
+//!   channels/alpha.json    latest release of any kind (developer mode)
+//!   v<ver>/latest.json     Tauri-compatible updater manifest (x64 & arm64 + minisign)
+//!   v<ver>/BlueCaster-<ver>-<arch>-setup.exe
+//!
+//! If a pre-release channel file (`beta.json` / `alpha.json`) has not been
+//! uploaded yet (HTTP 404 or Supabase's 400 not-found), the check falls back
+//! cleanly to the next lower channel (`alpha` -> `beta` -> `stable`).
+//!
+//! Versions compare with semver precedence, so 2.0.0-beta.1 < 2.0.0-beta.10 <
+//! 2.0.0-rc.1 < 2.0.0. An alpha is a version with an `alpha` identifier in its
+//! pre-release part ([`is_alpha`]).
 //!
 //! Blocking (ureq with rustls; the system proxy as v1's WinHTTP): call from a
 //! worker thread. The automatic check runs at most once a day
@@ -26,40 +30,58 @@ use serde_json::Value;
 
 use crate::settings::Settings;
 
-pub const REPO: &str = "ThemeHackers/BlueCaster";
-/// Releases page: the link when the API is unreachable
+/// Default Supabase Storage Public Bucket base URL for BlueCaster releases.
+/// Override at build time with `BLUECASTER_UPDATE_BASE_URL` (e.g. a custom domain).
+pub const DEFAULT_UPDATE_BASE_URL: &str =
+    "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases";
+/// Releases page: fallback link when a channel entry has no `url` or the
+/// update server is unreachable
 pub const RELEASES_PAGE: &str = "https://github.com/ThemeHackers/BlueCaster/releases";
 
-const API: &str = "https://api.github.com/repos/ThemeHackers/BlueCaster/releases";
-/// Newest first, GitHub's largest page: reaches back past a run of alphas
-const LIST_PER_PAGE: u32 = 100;
-/// /releases/latest is some 15 kB, a list entry as much (with its notes and
-/// assets; 40 releases were 640 kB in 2026-11): 100 of them up to 2.5 MB
-const MAX_RESPONSE: u64 = 4 << 20;
+/// Channel JSONs are ~1 kB; 1 MB leaves ample headroom
+const MAX_RESPONSE: u64 = 1 << 20;
 const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Active update storage base URL without trailing slash
+pub fn update_base_url() -> &'static str {
+    match option_env!("BLUECASTER_UPDATE_BASE_URL") {
+        Some(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/'),
+        _ => DEFAULT_UPDATE_BASE_URL,
+    }
+}
 
 /// Which releases an update check offers
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
-    /// Releases only (`/releases/latest`)
+    /// Stable releases only (`channels/stable.json`)
     Stable,
-    /// Pre-releases too, alphas not
+    /// Pre-releases too, alphas excluded (`channels/beta.json`, fallback `stable.json`)
     Beta,
-    /// Everything, alphas too (developer mode)
+    /// Everything, alphas too (developer mode: `channels/alpha.json`, fallback `beta.json` -> `stable.json`)
     Alpha,
+}
+
+impl Channel {
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Channel::Stable => "stable.json",
+            Channel::Beta => "beta.json",
+            Channel::Alpha => "alpha.json",
+        }
+    }
 }
 
 /// A published release
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Release {
-    /// e.g. "2.0.1" (the tag without its leading 'v')
+    /// e.g. "3.0.6" (the tag without its leading 'v')
     pub version: String,
-    /// The tag as published, e.g. "v2.0.1"
+    /// The tag as published, e.g. "v3.0.6"
     pub tag: String,
-    /// Its release page (html_url)
+    /// Its human-readable release/download page
     pub url: String,
     pub prerelease: bool,
-    /// What the app shows of its notes ([`in_app_notes`]); empty without
+    /// Short release notes shown in the app; empty without
     pub notes: String,
 }
 
@@ -121,19 +143,54 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     parse_version(candidate).is_some() && compare_versions(candidate, current) == Ordering::Greater
 }
 
-fn release_of(j: &Value) -> Option<Release> {
-    let tag = j.get("tag_name")?.as_str()?.trim();
-    if tag.is_empty() {
-        return None;
+fn trim_notes(text: &str) -> String {
+    let notes = text.replace("\r\n", "\n");
+    let notes = notes.trim();
+    match notes.char_indices().nth(IN_APP_NOTES_MAX) {
+        Some((cut, _)) => format!("{}…", notes[..cut].trim_end()),
+        None => notes.to_string(),
     }
-    let version = tag.strip_prefix(['v', 'V']).unwrap_or(tag).to_string();
-    let url = j.get("html_url").and_then(Value::as_str).filter(|u| !u.is_empty()).unwrap_or(RELEASES_PAGE).to_string();
-    let prerelease = j
-        .get("prerelease")
-        .and_then(Value::as_bool)
-        .unwrap_or_else(|| parse_version(&version).is_some_and(|v| !v.pre.is_empty()));
-    let notes = in_app_notes(j.get("body").and_then(Value::as_str).unwrap_or_default());
-    Some(Release { version, tag: tag.to_string(), url, prerelease, notes })
+}
+
+fn release_of(j: &Value) -> Option<Release> {
+    let raw_tag = j
+        .get("tag")
+        .or_else(|| j.get("tag_name"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let raw_version = j.get("version").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+
+    let (tag, version) = match (raw_tag, raw_version) {
+        (Some(t), Some(v)) => (t.to_string(), v.strip_prefix(['v', 'V']).unwrap_or(v).to_string()),
+        (Some(t), None) => (t.to_string(), t.strip_prefix(['v', 'V']).unwrap_or(t).to_string()),
+        (None, Some(v)) => {
+            let clean = v.strip_prefix(['v', 'V']).unwrap_or(v);
+            (format!("v{clean}"), clean.to_string())
+        }
+        (None, None) => return None,
+    };
+
+    let parsed = parse_version(&version)?;
+    let url = j
+        .get("url")
+        .or_else(|| j.get("html_url"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .unwrap_or(RELEASES_PAGE)
+        .to_string();
+    let prerelease = j.get("prerelease").and_then(Value::as_bool).unwrap_or(!parsed.pre.is_empty());
+
+    let notes = if let Some(n) = j.get("notes").and_then(Value::as_str) {
+        if n.contains(IN_APP_NOTES_START) { in_app_notes(n) } else { trim_notes(n) }
+    } else if let Some(b) = j.get("body").and_then(Value::as_str) {
+        in_app_notes(b)
+    } else {
+        String::new()
+    };
+
+    Some(Release { version, tag, url, prerelease, notes })
 }
 
 /// Marks the part of a release's notes the app shows with its update
@@ -150,31 +207,28 @@ const IN_APP_NOTES_MAX: usize = 1000;
 pub fn in_app_notes(body: &str) -> String {
     let Some((_, rest)) = body.split_once(IN_APP_NOTES_START) else { return String::new() };
     let notes = rest.split_once(IN_APP_NOTES_END).map_or(rest, |(n, _)| n);
-    let notes = notes.replace("\r\n", "\n");
-    let notes = notes.trim();
-    match notes.char_indices().nth(IN_APP_NOTES_MAX) {
-        Some((cut, _)) => format!("{}…", notes[..cut].trim_end()),
-        None => notes.to_string(),
-    }
+    trim_notes(notes)
 }
 
-/// The updater manifest of a release: every release (pre-release or not)
-/// carries its own latest.json (installer/build-release.ps1), so the
-/// pre-release channel never sees a manifest of the stable one's and the
-/// other way round
+/// Channel JSON URL on Supabase Storage (`<base>/channels/<channel>.json`)
+pub fn channel_url(channel: Channel) -> String {
+    format!("{}/channels/{}", update_base_url(), channel.file_name())
+}
+
+/// The updater manifest of a release on Supabase Storage: every release
+/// carries its own `<tag>/latest.json`, so channels stay cleanly separated
 pub fn manifest_url(tag: &str) -> String {
-    format!("https://github.com/{REPO}/releases/download/{tag}/latest.json")
+    format!("{}/{tag}/latest.json", update_base_url())
 }
 
-/// The answer of `/releases/latest`
-pub fn parse_latest(json: &str) -> Result<Release, UpdateError> {
+/// Parses a single release entry from a Supabase channel JSON
+/// (`channels/stable.json`, `beta.json`, `alpha.json`)
+pub fn parse_channel(json: &str) -> Result<Release, UpdateError> {
     let j: Value = serde_json::from_str(json).map_err(|e| UpdateError::Response(format!("JSON: {e}")))?;
-    release_of(&j).ok_or_else(|| UpdateError::Response("no tag_name".into()))
+    release_of(&j).ok_or_else(|| UpdateError::Response("no valid version/tag".into()))
 }
 
-/// The answer of `/releases?per_page=n`: the highest version among the
-/// published releases, pre-release or not, alphas only with `alphas` (drafts
-/// are listed only to maintainers; tags that are no version are skipped)
+/// Parses an array of releases (highest version matching `alphas`, drafts skipped)
 pub fn parse_list(json: &str, alphas: bool) -> Result<Release, UpdateError> {
     let j: Value = serde_json::from_str(json).map_err(|e| UpdateError::Response(format!("JSON: {e}")))?;
     let list = j.as_array().ok_or_else(|| UpdateError::Response("not a list".into()))?;
@@ -198,8 +252,7 @@ fn get(url: &str) -> Result<String, UpdateError> {
     tracing::debug!("update check: GET {url}");
     let mut response = agent
         .get(url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header("Accept", "application/json")
         .call()
         .map_err(|e| {
             tracing::debug!("update check: request failed after {} ms: {e}", started.elapsed().as_millis());
@@ -219,14 +272,50 @@ fn get(url: &str) -> Result<String, UpdateError> {
     body
 }
 
-/// The newest release of the channel (blocking)
+/// Supabase Storage public object endpoints return HTTP 404 (or 400 with
+/// `{"statusCode":"404","error":"not_found"}`) when a channel file has not
+/// been published yet.
+fn is_not_found(err: &UpdateError) -> bool {
+    matches!(err, UpdateError::Status(400 | 404))
+}
+
+fn fetch_channel(channel: Channel) -> Result<Release, UpdateError> {
+    let body = get(&channel_url(channel))?;
+    parse_channel(&body)
+}
+
+/// The newest release of the channel (blocking).
+///
+/// Falls back cleanly when a pre-release channel manifest does not exist yet
+/// (`Alpha` -> `Beta` -> `Stable`; `Beta` -> `Stable`).
 pub fn latest_release(channel: Channel) -> Result<Release, UpdateError> {
-    match channel {
-        Channel::Stable => parse_latest(&get(&format!("{API}/latest"))?),
-        Channel::Beta | Channel::Alpha => {
-            parse_list(&get(&format!("{API}?per_page={LIST_PER_PAGE}"))?, channel == Channel::Alpha)
+    let chain: &[Channel] = match channel {
+        Channel::Stable => &[Channel::Stable],
+        Channel::Beta => &[Channel::Beta, Channel::Stable],
+        Channel::Alpha => &[Channel::Alpha, Channel::Beta, Channel::Stable],
+    };
+    let mut last_err = None;
+    for &ch in chain {
+        match fetch_channel(ch) {
+            Ok(release) => {
+                if channel == Channel::Beta && is_alpha(&release.version) {
+                    tracing::debug!("update check: skipping alpha {} on beta channel", release.version);
+                    continue;
+                }
+                if channel == Channel::Stable && release.prerelease {
+                    tracing::debug!("update check: skipping pre-release {} on stable channel", release.version);
+                    return Err(UpdateError::Response("stable channel points to a pre-release".into()));
+                }
+                return Ok(release);
+            }
+            Err(e) if is_not_found(&e) => {
+                tracing::debug!("update check: {} not published yet ({e}), trying fallback", ch.file_name());
+                last_err = Some(e);
+            }
+            Err(e) => return Err(e),
         }
     }
+    Err(last_err.unwrap_or_else(|| UpdateError::Response("no releases".into())))
 }
 
 /// A release newer than `current_version`, if there is one (blocking)
@@ -312,29 +401,51 @@ mod tests {
     }
 
     #[test]
-    fn parses_latest() {
-        let json = r#"{"url":"https://api.github.com/repos/x/y/releases/1","html_url":
-            "https://github.com/ThemeHackers/BlueCaster/releases/tag/v1.1.0","tag_name":"v1.1.0",
-            "name":"BlueCaster 1.1.0","draft":false,"prerelease":false,"assets":[]}"#;
-        let r = parse_latest(json).unwrap();
+    fn parses_supabase_channel_manifest_and_builds_urls() {
+        let json = r#"{
+            "version": "3.0.6",
+            "tag": "v3.0.6",
+            "url": "https://github.com/ThemeHackers/BlueCaster/releases/tag/v3.0.6",
+            "prerelease": false,
+            "notes": "- Real-time Wireless Guard\r\n- Faster AFH switching"
+        }"#;
+        let r = parse_channel(json).unwrap();
         assert_eq!(
             r,
             Release {
-                version: "1.1.0".into(),
-                tag: "v1.1.0".into(),
-                url: "https://github.com/ThemeHackers/BlueCaster/releases/tag/v1.1.0".into(),
+                version: "3.0.6".into(),
+                tag: "v3.0.6".into(),
+                url: "https://github.com/ThemeHackers/BlueCaster/releases/tag/v3.0.6".into(),
                 prerelease: false,
-                notes: String::new(),
+                notes: "- Real-time Wireless Guard\n- Faster AFH switching".into(),
             }
         );
         assert_eq!(
-            manifest_url(&r.tag),
-            "https://github.com/ThemeHackers/BlueCaster/releases/download/v1.1.0/latest.json"
+            channel_url(Channel::Stable),
+            format!("{}/channels/stable.json", update_base_url())
         );
-        // No html_url: the releases page
-        assert_eq!(parse_latest(r#"{"tag_name":"v1.0.0"}"#).unwrap().url, RELEASES_PAGE);
-        assert!(parse_latest(r#"{"message":"Not Found"}"#).is_err());
-        assert!(parse_latest("<html>").is_err());
+        assert_eq!(
+            channel_url(Channel::Beta),
+            format!("{}/channels/beta.json", update_base_url())
+        );
+        assert_eq!(
+            channel_url(Channel::Alpha),
+            format!("{}/channels/alpha.json", update_base_url())
+        );
+        assert_eq!(
+            manifest_url(&r.tag),
+            format!("{}/v3.0.6/latest.json", update_base_url())
+        );
+        assert!(manifest_url(&r.tag).starts_with(DEFAULT_UPDATE_BASE_URL));
+        // Version only (no tag, no url): tag derived as v<version>, url falls back to RELEASES_PAGE
+        let minimal = parse_channel(r#"{"version":"3.0.7"}"#).unwrap();
+        assert_eq!(minimal.tag, "v3.0.7");
+        assert_eq!(minimal.url, RELEASES_PAGE);
+        assert!(!minimal.prerelease);
+        // Invalid payloads rejected
+        assert!(parse_channel(r#"{"message":"Not Found"}"#).is_err());
+        assert!(parse_channel(r#"{"tag":"not-a-version"}"#).is_err());
+        assert!(parse_channel("<html>").is_err());
     }
 
     #[test]
@@ -389,8 +500,11 @@ mod tests {
     fn in_app_notes_are_the_marked_part() {
         let body = "Intro\r\n\r\n<!-- in-app -->\r\n- Faster scan\r\n- A toast when it connects\r\n<!-- /in-app -->\r\n\r\n## Changes\r\n- more";
         assert_eq!(in_app_notes(body), "- Faster scan\n- A toast when it connects");
-        let r = parse_latest(&serde_json::json!({ "tag_name": "v2.0.3", "body": body }).to_string()).unwrap();
+        let r = parse_channel(&serde_json::json!({ "tag": "v2.0.3", "body": body }).to_string()).unwrap();
         assert_eq!(r.notes, "- Faster scan\n- A toast when it connects");
+        // Also works if markers are inside `notes`
+        let r2 = parse_channel(&serde_json::json!({ "tag": "v2.0.3", "notes": body }).to_string()).unwrap();
+        assert_eq!(r2.notes, "- Faster scan\n- A toast when it connects");
         // None marked: no notes; no end: to the end of the body
         assert_eq!(in_app_notes("## Changes\n- a"), "");
         assert_eq!(in_app_notes("<!-- in-app -->\nonly this"), "only this");
@@ -401,8 +515,8 @@ mod tests {
 
     #[test]
     fn prerelease_flag_falls_back_to_the_version() {
-        assert!(parse_latest(r#"{"tag_name":"v2.0.0-beta.1"}"#).unwrap().prerelease);
-        assert!(!parse_latest(r#"{"tag_name":"v2.0.0"}"#).unwrap().prerelease);
+        assert!(parse_channel(r#"{"tag":"v2.0.0-beta.1"}"#).unwrap().prerelease);
+        assert!(!parse_channel(r#"{"tag":"v2.0.0"}"#).unwrap().prerelease);
     }
 
     #[test]
@@ -417,27 +531,6 @@ mod tests {
         assert!(automatic_check_due(&s, "2099-01-01"));
         s.check_updates_on_startup = false;
         assert!(!automatic_check_due(&s, "2099-01-01"));
-    }
-
-    /// Really asks GitHub: `cargo test -p bluecaster-core update -- --ignored`
-    #[test]
-    #[ignore = "network"]
-    fn queries_github() {
-        let stable = latest_release(Channel::Stable).unwrap();
-        assert!(parse_version(&stable.version).is_some(), "{stable:?}");
-        assert!(!stable.prerelease);
-        assert!(stable.url.starts_with("https://github.com/"));
-        let beta = latest_release(Channel::Beta).unwrap();
-        assert!(!is_alpha(&beta.version), "{beta:?}");
-        let alpha = latest_release(Channel::Alpha).unwrap();
-        eprintln!(
-            "stable channel: {stable:?}
-beta channel: {beta:?}
-alpha channel: {alpha:?}"
-        );
-        assert_ne!(compare_versions(&beta.version, &stable.version), Ordering::Less, "{beta:?} {stable:?}");
-        assert_ne!(compare_versions(&alpha.version, &beta.version), Ordering::Less, "{alpha:?} {beta:?}");
-        let _ = check(current_version(), Channel::Alpha).unwrap();
     }
 
     #[test]

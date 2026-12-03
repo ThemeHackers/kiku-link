@@ -1,0 +1,188 @@
+// Pure validation, SemVer comparison, and HMAC-SHA256 verification helpers
+// for the `publish-release` Supabase Edge Function.
+
+export const MAX_CLOCK_SKEW_SECONDS = 300; // +-5 minutes replay window
+export const MAX_FILES_PER_RELEASE = 12;
+export const MAX_IN_APP_NOTES_CHARS = 1000;
+
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const ARCH_RE = "(?:win64|arm64)";
+const ASSET_SUFFIX_RE = "(?:setup\\.exe|setup\\.exe\\.sig|portable\\.zip|symbols\\.zip)";
+
+export interface ParsedSemVer {
+  major: number;
+  minor: number;
+  patch: number;
+  pre: string[];
+}
+
+export function parseSemVer(input: string): ParsedSemVer | null {
+  const clean = input.trim().replace(/^[vV]/, "").split("+", 1)[0];
+  if (!SEMVER_RE.test(clean)) return null;
+  const dashIdx = clean.indexOf("-");
+  const core = dashIdx >= 0 ? clean.slice(0, dashIdx) : clean;
+  const preStr = dashIdx >= 0 ? clean.slice(dashIdx + 1) : "";
+  const nums = core.split(".").map((n) => Number.parseInt(n, 10));
+  if (nums.length !== 3 || nums.some((n) => !Number.isSafeInteger(n) || n < 0)) {
+    return null;
+  }
+  const pre = preStr ? preStr.split(".") : [];
+  if (pre.some((id) => id.length === 0)) return null;
+  return { major: nums[0], minor: nums[1], patch: nums[2], pre };
+}
+
+export function compareSemVer(a: string, b: string): number {
+  const va = parseSemVer(a);
+  const vb = parseSemVer(b);
+  if (!va && !vb) return 0;
+  if (!va) return -1;
+  if (!vb) return 1;
+  if (va.major !== vb.major) return va.major < vb.major ? -1 : 1;
+  if (va.minor !== vb.minor) return va.minor < vb.minor ? -1 : 1;
+  if (va.patch !== vb.patch) return va.patch < vb.patch ? -1 : 1;
+  if (va.pre.length === 0 && vb.pre.length === 0) return 0;
+  if (va.pre.length === 0) return 1;
+  if (vb.pre.length === 0) return -1;
+  const len = Math.min(va.pre.length, vb.pre.length);
+  for (let i = 0; i < len; i++) {
+    const pa = va.pre[i];
+    const pb = vb.pre[i];
+    if (pa === pb) continue;
+    const ia = /^\d+$/.test(pa);
+    const ib = /^\d+$/.test(pb);
+    if (ia && ib) {
+      const na = Number.parseInt(pa, 10);
+      const nb = Number.parseInt(pb, 10);
+      return na < nb ? -1 : 1;
+    }
+    if (ia) return -1;
+    if (ib) return 1;
+    return pa < pb ? -1 : 1;
+  }
+  return va.pre.length === vb.pre.length ? 0 : va.pre.length < vb.pre.length ? -1 : 1;
+}
+
+export function isAlpha(version: string): boolean {
+  const v = parseSemVer(version);
+  return v !== null && v.pre.some((id) => id.toLowerCase() === "alpha");
+}
+
+export function channelsForVersion(version: string): Array<"stable" | "beta" | "alpha"> {
+  const v = parseSemVer(version);
+  if (!v) return [];
+  if (isAlpha(version)) return ["alpha"];
+  if (v.pre.length > 0) return ["beta", "alpha"];
+  return ["stable", "beta", "alpha"];
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Validates that `fileName` is an expected BlueCaster artifact for `version`. */
+export function isAllowedReleaseFile(version: string, fileName: string): boolean {
+  if (!fileName || fileName.includes("/") || fileName.includes("\\") || fileName.includes("..")) {
+    return false;
+  }
+  if (fileName === "latest.json") return true;
+  const re = new RegExp(`^BlueCaster-${escapeRegExp(version)}-${ARCH_RE}-${ASSET_SUFFIX_RE}$`);
+  return re.test(fileName);
+}
+
+export function contentTypeForFile(fileName: string): string {
+  if (fileName.endsWith(".json")) return "application/json";
+  if (fileName.endsWith(".sig")) return "text/plain; charset=utf-8";
+  if (fileName.endsWith(".zip")) return "application/zip";
+  return "application/octet-stream";
+}
+
+export function cacheControlSecondsForFile(fileName: string): string {
+  // Immutable versioned installers/zips/sigs cached for 1 year; per-tag latest.json for 5 min
+  return fileName === "latest.json" ? "300" : "31536000";
+}
+
+export function sanitizeNotes(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const normalized = raw.replace(/\r\n/g, "\n").trim();
+  const chars = Array.from(normalized);
+  if (chars.length <= MAX_IN_APP_NOTES_CHARS) return normalized;
+  return `${chars.slice(0, MAX_IN_APP_NOTES_CHARS).join("").trimEnd()}…`;
+}
+
+export function isAllowedHttpsUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function hexToBytes(hex: string): Uint8Array | null {
+  const clean = hex.trim().toLowerCase();
+  if (clean.length === 0 || clean.length % 2 !== 0 || !/^[0-9a-f]+$/.test(clean)) {
+    return null;
+  }
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+export async function hmacSha256(secret: string, message: string): Promise<Uint8Array> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
+  return new Uint8Array(sig);
+}
+
+/**
+ * Verifies `x-publish-timestamp` (within +-5 min) and `x-publish-signature`
+ * (`HMAC-SHA256(secret, "${timestamp}.${rawBody}")`) in constant time.
+ */
+export async function verifySignedRequest(
+  secret: string,
+  timestampHeader: string | null,
+  signatureHeader: string | null,
+  rawBody: string,
+  nowUnixSec: number = Math.floor(Date.now() / 1000),
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  if (!secret || secret.length < 16) {
+    return { ok: false, status: 500, error: "Server BLUECASTER_PUBLISH_TOKEN is not configured" };
+  }
+  if (!timestampHeader || !signatureHeader) {
+    return { ok: false, status: 401, error: "Missing x-publish-timestamp or x-publish-signature" };
+  }
+  if (!/^\d{9,12}$/.test(timestampHeader.trim())) {
+    return { ok: false, status: 401, error: "Invalid timestamp format" };
+  }
+  const ts = Number.parseInt(timestampHeader.trim(), 10);
+  if (Math.abs(nowUnixSec - ts) > MAX_CLOCK_SKEW_SECONDS) {
+    return { ok: false, status: 401, error: "Request timestamp expired or clock skew too large" };
+  }
+  const provided = hexToBytes(signatureHeader);
+  if (!provided || provided.length !== 32) {
+    return { ok: false, status: 401, error: "Invalid signature encoding" };
+  }
+  const expected = await hmacSha256(secret, `${ts}.${rawBody}`);
+  if (!timingSafeEqual(expected, provided)) {
+    return { ok: false, status: 401, error: "Invalid signature" };
+  }
+  return { ok: true };
+}

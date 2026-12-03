@@ -1,0 +1,12 @@
+# Supabase Edge Function configuration for BlueCaster release publisher.
+# Deploy with:
+#   supabase link --project-ref nkmtfozqyohlzzrqjzwt
+#   supabase secrets set BLUECASTER_PUBLISH_TOKEN="<random-64-hex-token>"
+#   supabase functions deploy publish-release
+
+project_id = "nkmtfozqyohlzzrqjzwt"
+
+[functions.publish-release]
+# Authenticated by HMAC-SHA256 (`x-publish-timestamp` + `x-publish-signature`)
+# against `BLUECASTER_PUBLISH_TOKEN`, rather than an end-user Supabase JWT.
+verify_jwt = false

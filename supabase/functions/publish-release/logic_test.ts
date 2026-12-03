@@ -1,0 +1,66 @@
+import {
+  channelsForVersion,
+  compareSemVer,
+  hmacSha256,
+  isAllowedReleaseFile,
+  isAlpha,
+  parseSemVer,
+  sanitizeNotes,
+  verifySignedRequest,
+} from "./logic.ts";
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(`Assertion failed: ${msg}`);
+}
+
+Deno.test("semver parsing and channel mapping", () => {
+  assert(parseSemVer("3.0.6") !== null, "stable parses");
+  assert(parseSemVer("3.0.6-beta.2") !== null, "beta parses");
+  assert(parseSemVer("../etc") === null, "traversal rejected");
+  assert(compareSemVer("3.0.6", "3.0.6-beta.9") > 0, "stable > beta");
+  assert(compareSemVer("3.0.6-beta.10", "3.0.6-beta.2") > 0, "numeric beta order");
+  assert(isAlpha("3.0.6-alpha.1"), "alpha detected");
+  assert(isAlpha("3.0.6-beta.2.alpha.1"), "nested alpha detected");
+  assert(!isAlpha("3.0.6-beta.2"), "beta is not alpha");
+  assert(JSON.stringify(channelsForVersion("3.0.6")) === JSON.stringify(["stable", "beta", "alpha"]), "stable channels");
+  assert(JSON.stringify(channelsForVersion("3.0.6-beta.1")) === JSON.stringify(["beta", "alpha"]), "beta channels");
+  assert(JSON.stringify(channelsForVersion("3.0.6-alpha.1")) === JSON.stringify(["alpha"]), "alpha channels");
+});
+
+Deno.test("release filename allowlist blocks arbitrary paths", () => {
+  assert(isAllowedReleaseFile("3.0.6", "latest.json"), "latest.json allowed");
+  assert(isAllowedReleaseFile("3.0.6", "BlueCaster-3.0.6-win64-setup.exe"), "win64 setup allowed");
+  assert(isAllowedReleaseFile("3.0.6", "BlueCaster-3.0.6-arm64-setup.exe.sig"), "arm64 sig allowed");
+  assert(isAllowedReleaseFile("3.0.6", "BlueCaster-3.0.6-win64-portable.zip"), "portable zip allowed");
+  assert(!isAllowedReleaseFile("3.0.6", "BlueCaster-3.0.5-win64-setup.exe"), "mismatched version rejected");
+  assert(!isAllowedReleaseFile("3.0.6", "../channels/stable.json"), "traversal rejected");
+  assert(!isAllowedReleaseFile("3.0.6", "evil.exe"), "arbitrary exe rejected");
+});
+
+Deno.test("HMAC-SHA256 request verification enforces signature and replay window", async () => {
+  const secret = "0123456789abcdef0123456789abcdef";
+  const body = '{"action":"sign","version":"3.0.6","tag":"v3.0.6","files":["latest.json"]}';
+  const now = 1_796_300_000;
+  const sig = toHex(await hmacSha256(secret, `${now}.${body}`));
+
+  const ok = await verifySignedRequest(secret, String(now), sig, body, now + 30);
+  assert(ok.ok, "valid signature within 5 min succeeds");
+
+  const tampered = await verifySignedRequest(secret, String(now), sig, body + " ", now + 10);
+  assert(!tampered.ok && tampered.status === 401, "tampered body rejected");
+
+  const expired = await verifySignedRequest(secret, String(now - 301), sig, body, now);
+  assert(!expired.ok && expired.status === 401, "expired timestamp rejected");
+
+  const wrongKey = await verifySignedRequest("fedcba9876543210fedcba9876543210", String(now), sig, body, now);
+  assert(!wrongKey.ok && wrongKey.status === 401, "wrong secret rejected");
+});
+
+Deno.test("notes sanitization normalizes newlines and truncates at 1000 chars", () => {
+  assert(sanitizeNotes("  a\r\nb  ") === "a\nb", "CRLF normalized");
+  assert(Array.from(sanitizeNotes("é".repeat(1200))).length === 1001, "truncated to 1000 + ellipsis");
+});
