@@ -1,11 +1,13 @@
-# Build and publish BlueCaster GitHub Releases (win64 + arm64) using
-# installer/build-release.ps1 on tag push (`v*`) or manual dispatch.
+# Build and publish BlueCaster Releases (win64 + arm64) to Supabase Storage (S3)
+# and GitHub Releases using installer/build-release.ps1.
+# NOTE: Temporarily DISABLED (automatic triggers commented out and jobs guarded
+# with `if: false`) until explicitly enabled.
 name: release
 
 on:
-  push:
-    tags:
-      - "v*"
+  # push:
+  #   tags:
+  #     - "v*"
   workflow_dispatch:
     inputs:
       tag:
@@ -21,6 +23,7 @@ env:
 
 jobs:
   build:
+    if: false # Disabled until explicitly enabled
     name: Build (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -104,6 +107,7 @@ jobs:
           BLUECASTER_UPDATER_PUBKEY: ${{ secrets.BLUECASTER_UPDATER_PUBKEY }}
           BLUECASTER_SIGN_THUMBPRINT: ${{ secrets.BLUECASTER_SIGN_THUMBPRINT }}
           BLUECASTER_SIGN_TIMESTAMP_URL: ${{ secrets.BLUECASTER_SIGN_TIMESTAMP_URL }}
+          BLUECASTER_UPDATE_BASE_URL: ${{ vars.BLUECASTER_UPDATE_BASE_URL }}
         run: |
           pwsh installer/build-release.ps1 -Arch ${{ matrix.arch }} -OutDir dist -Repo "${{ github.repository }}"
           if (Test-Path dist/latest.json) {
@@ -116,10 +120,12 @@ jobs:
           path: |
             dist/BlueCaster-*
             dist/latest-*.json
+            dist/channel-release.json
           if-no-files-found: error
 
   publish:
-    name: Publish GitHub Release
+    if: false # Disabled until explicitly enabled
+    name: Publish GitHub Release & Supabase S3
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -151,6 +157,20 @@ jobs:
           (dist / "latest.json").write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
           print("Merged latest.json platforms:", list(merged.get("platforms", {}).keys()))
           PY
+
+      - name: Publish release assets to Supabase via Edge Function
+        shell: pwsh
+        env:
+          BLUECASTER_PUBLISH_TOKEN: ${{ secrets.BLUECASTER_PUBLISH_TOKEN }}
+          BLUECASTER_PUBLISH_URL: ${{ vars.BLUECASTER_PUBLISH_URL || 'https://nkmtfozqyohlzzrqjzwt.supabase.co/functions/v1/publish-release' }}
+        run: |
+          if (-not $env:BLUECASTER_PUBLISH_TOKEN) {
+            Write-Host '::warning::BLUECASTER_PUBLISH_TOKEN not set; skipping Supabase publish.'
+            Remove-Item -Force -ErrorAction SilentlyContinue dist/channel-release.json
+            exit 0
+          }
+          pwsh installer/publish-supabase.ps1 -DistDir dist
+          Remove-Item -Force -ErrorAction SilentlyContinue dist/channel-release.json
 
       - name: Create or update GitHub Release
         env:

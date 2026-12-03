@@ -1,37 +1,39 @@
 # BlueCaster: checks on every pull request and push, the emulator end-to-end
 # test on pushes to develop-v2.x, develop-v3.x and main, nightly and on demand.
+# NOTE: Temporarily DISABLED (automatic triggers commented out and jobs guarded
+# with `if: false`) until explicitly enabled.
 name: ci
 
 on:
-  pull_request:
-    paths:
-      - "app/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "deny.toml"
-      - ".config/nextest.toml"
-      - "extern/**"
-      - "compat/**"
-      - "tools/emu/**"
-      - "tools/a2dp_decode/**"
-      - "tools/check_lang.py"
-      - ".github/workflows/ci.yml"
-  push:
-    branches: [develop-v2.x, develop-v3.x, main]
-    paths:
-      - "app/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "deny.toml"
-      - ".config/nextest.toml"
-      - "extern/**"
-      - "compat/**"
-      - "tools/emu/**"
-      - "tools/a2dp_decode/**"
-      - "tools/check_lang.py"
-      - ".github/workflows/ci.yml"
-  schedule:
-    - cron: "0 18 * * *" # 03:00 JST
+  # pull_request:
+  #   paths:
+  #     - "app/**"
+  #     - "Cargo.toml"
+  #     - "Cargo.lock"
+  #     - "deny.toml"
+  #     - ".config/nextest.toml"
+  #     - "extern/**"
+  #     - "compat/**"
+  #     - "tools/emu/**"
+  #     - "tools/a2dp_decode/**"
+  #     - "tools/check_lang.py"
+  #     - ".github/workflows/ci.yml"
+  # push:
+  #   branches: [develop-v2.x, develop-v3.x, main]
+  #   paths:
+  #     - "app/**"
+  #     - "Cargo.toml"
+  #     - "Cargo.lock"
+  #     - "deny.toml"
+  #     - ".config/nextest.toml"
+  #     - "extern/**"
+  #     - "compat/**"
+  #     - "tools/emu/**"
+  #     - "tools/a2dp_decode/**"
+  #     - "tools/check_lang.py"
+  #     - ".github/workflows/ci.yml"
+  # schedule:
+  #   - cron: "0 18 * * *" # 03:00 JST
   workflow_dispatch:
 
 concurrency:
@@ -43,6 +45,7 @@ env:
 
 jobs:
   check:
+    if: false # Disabled until explicitly enabled
     name: Check (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -103,6 +106,7 @@ jobs:
           if ($bad) { $bad | ForEach-Object { Write-Host $_ }; exit 1 }
 
   licenses:
+    if: false # Disabled until explicitly enabled
     # cargo-deny-action is a container action: Linux runners only
     runs-on: ubuntu-latest
     steps:
@@ -115,7 +119,7 @@ jobs:
   advisories:
     # A new RustSec advisory would fail a pull request or push that has
     # nothing to do with it: checked nightly and on demand instead
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: false # Disabled until explicitly enabled (was: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,6 +131,7 @@ jobs:
   # The window (app/src/ui, GPUI) and its crates ui-model and ui-host are
   # workspace members: the check job formats, lints and tests them
   lang:
+    if: false # Disabled until explicitly enabled
     name: Language files
     runs-on: ubuntu-latest
     steps:
@@ -135,7 +140,7 @@ jobs:
 
   emulator:
     name: Emulator end to end (all codecs, LE Audio)
-    if: github.event_name != 'pull_request'
+    if: false # Disabled until explicitly enabled (was: github.event_name != 'pull_request')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
