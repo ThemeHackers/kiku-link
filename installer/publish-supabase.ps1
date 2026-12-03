@@ -22,6 +22,18 @@ How it works:
      Upload URLs (HTTP PUT, raw binary, immutable cache headers).
   3. Calls `{ action: "promote", ... }` so the Edge Function verifies all files
      and `latest.json`, then atomically updates `channels/{stable|beta|alpha}.json`.
+
+The bucket's per-file limit (50 MB on Supabase Free) is handled automatically:
+a *-symbols.zip that is too large is repacked with LZMA, and skipped with a
+warning if it still does not fit. Use -NoPromote to upload without touching the
+channel pointers. A build without latest.json is uploaded but never promoted:
+a channel must not point at a manifest that does not exist.
+
+The project's 1 GB storage is kept bounded too: after a successful promote the
+oldest `v<version>/` folders are deleted, keeping the newest -KeepVersions
+(default 3) plus any tag still referenced by `channels/*.json`. Use
+-KeepVersions 0 to disable pruning, or -SkipSymbols to keep only the files the
+installer and updater need in the bucket (archive symbols elsewhere).
 #>
 [CmdletBinding()]
 param(
@@ -30,7 +42,12 @@ param(
     [string]$TokenFile = $(Join-Path $env:USERPROFILE '.bluecaster/publish-token.dpapi'),
     [switch]$SaveToken,
     [switch]$GenerateToken,
-    [switch]$ForceChannels
+    [switch]$ForceChannels,
+    [switch]$NoPromote,
+    [switch]$SkipSymbols,
+    [ValidateRange(0, 20)]
+    [int]$KeepVersions = $(if ($env:BLUECASTER_KEEP_VERSIONS) { [int]$env:BLUECASTER_KEEP_VERSIONS } else { 3 }),
+    [long]$MaxUploadBytes = $(if ($env:BLUECASTER_MAX_UPLOAD_BYTES) { [long]$env:BLUECASTER_MAX_UPLOAD_BYTES } else { 50MB })
 )
 
 $ErrorActionPreference = 'Stop'
@@ -153,52 +170,142 @@ function Invoke-PublishFunction([hashtable]$Payload) {
     }
 }
 
+# Repacks a zip with LZMA (smaller than Deflate) into another zip, keeping the
+# entry names. Windows' bsdtar writes the archive; no extra tools are needed.
+function New-LzmaZip([string]$SourceZip, [string]$DestinationZip) {
+    $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+    if (-not $tar) {
+        throw 'tar.exe not found; cannot repack the symbols zip'
+    }
+    $work = Join-Path ([IO.Path]::GetTempPath()) ("bluecaster-repack-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $work | Out-Null
+    try {
+        Expand-Archive -LiteralPath $SourceZip -DestinationPath $work -Force
+        $entries = @(Get-ChildItem -LiteralPath $work -File -Recurse | ForEach-Object {
+            $_.FullName.Substring($work.Length).TrimStart([char[]]@('\', '/')) -replace '\\', '/'
+        })
+        if ($entries.Count -eq 0) {
+            throw "no files in $SourceZip"
+        }
+        Remove-Item -LiteralPath $DestinationZip -Force -ErrorAction SilentlyContinue
+        & $tar.Source -a -cf $DestinationZip --options zip:compression=lzma -C $work @entries
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $DestinationZip -PathType Leaf)) {
+            throw "tar failed to create $DestinationZip (exit code $LASTEXITCODE)"
+        }
+        $packed = @(& $tar.Source -tf $DestinationZip)
+        if ($LASTEXITCODE -ne 0) {
+            throw "tar failed to list $DestinationZip"
+        }
+        $missing = @($entries | Where-Object { $_ -notin $packed })
+        if ($missing.Count -gt 0) {
+            throw "repacked zip is missing: $($missing -join ', ')"
+        }
+    } finally {
+        Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+    }
+}
+
 # Collect release artifacts in $DistDir
 $uploadFiles = @()
-$versionFiles = @(Get-ChildItem -LiteralPath $DistDir -File | Where-Object { $_.Name -like "BlueCaster-$version-*" } | Sort-Object Name)
+$versionFiles = @(Get-ChildItem -LiteralPath $DistDir -File | Where-Object {
+    $_.Name -like "BlueCaster-$version-*" -and
+    -not ($SkipSymbols -and $_.Name -like '*-symbols.zip')
+} | Sort-Object Name)
 if ($versionFiles.Count -eq 0) {
+    if ($SkipSymbols) {
+        throw "No BlueCaster-$version-* files (other than symbols) found in $DistDir."
+    }
     throw "No BlueCaster-$version-* files found in $DistDir."
 }
 $uploadFiles += $versionFiles
 
 $latestJsonPath = Join-Path $DistDir 'latest.json'
-if (Test-Path -LiteralPath $latestJsonPath -PathType Leaf) {
+$hasLatestJson = Test-Path -LiteralPath $latestJsonPath -PathType Leaf
+if ($hasLatestJson) {
     $uploadFiles += (Get-Item -LiteralPath $latestJsonPath)
 } else {
-    Write-Warning 'No latest.json found (unsigned build): in-app updates will not work for this release.'
+    Write-Warning 'No latest.json found (unsigned build): in-app updates will not work, and the channel pointers will not be promoted.'
 }
 
-$fileNames = @($uploadFiles | ForEach-Object { $_.Name })
+# Respect the bucket's per-file limit. The setup and the portable zip are
+# required; an oversized symbols zip is optional and gets repacked or skipped.
+$fileNames = @()
 $fileMap = @{}
-foreach ($f in $uploadFiles) { $fileMap[$f.Name] = $f }
+$tempUploads = @()
+$limitMb = [math]::Round($MaxUploadBytes / 1MB, 1)
+foreach ($f in $uploadFiles) {
+    $source = $f
+    if ($f.Length -gt $MaxUploadBytes) {
+        if ($f.Name -like '*-symbols.zip') {
+            Write-Warning "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit: repacking with LZMA..."
+            $tempZip = Join-Path ([IO.Path]::GetTempPath()) ("bluecaster-upload-" + [guid]::NewGuid().ToString('N') + ".zip")
+            try {
+                New-LzmaZip -SourceZip $f.FullName -DestinationZip $tempZip
+                $packed = Get-Item -LiteralPath $tempZip
+                if ($packed.Length -gt $MaxUploadBytes) {
+                    throw "still $('{0:N1}' -f ($packed.Length / 1MB)) MB after LZMA"
+                }
+                $source = $packed
+                $tempUploads += $tempZip
+                Write-Host "  Repacked $($f.Name): $('{0:N1}' -f ($f.Length / 1MB)) MB -> $('{0:N1}' -f ($packed.Length / 1MB)) MB"
+            } catch {
+                Write-Warning "Skipping optional $($f.Name): $($_.Exception.Message)"
+                Remove-Item -LiteralPath $tempZip -Force -ErrorAction SilentlyContinue
+                continue
+            }
+        } else {
+            throw "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit, and only *-symbols.zip can be repacked."
+        }
+    }
+    $fileNames += $f.Name
+    $fileMap[$f.Name] = $source
+}
+if ($fileNames.Count -eq 0) {
+    throw "No uploadable release file found in $DistDir."
+}
 
 Write-Host "Publishing BlueCaster $tag via Edge Function ($FunctionUrl)"
 Write-Host "  Requesting signed upload URLs for $($fileNames.Count) file(s)..."
 
-$signResp = Invoke-PublishFunction @{
-    action  = 'sign'
-    version = $version
-    tag     = $tag
-    files   = $fileNames
+try {
+    $signResp = Invoke-PublishFunction @{
+        action  = 'sign'
+        version = $version
+        tag     = $tag
+        files   = $fileNames
+    }
+
+    foreach ($u in $signResp.uploads) {
+        $local = $fileMap[$u.name]
+        $mb = '{0:N1}' -f ($local.Length / 1MB)
+        Write-Host "  Uploading $($u.name) ($mb MB) -> $($u.path)"
+        $putHeaders = @{
+            'cache-control' = [string]$u.cacheControl
+            'x-upsert'      = 'true'
+        }
+        try {
+            Invoke-RestMethod -Method Put -Uri ([string]$u.signedUrl) -InFile $local.FullName -ContentType ([string]$u.contentType) -Headers $putHeaders -TimeoutSec 600 | Out-Null
+        } catch {
+            $detail = $_.Exception.Message
+            if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
+                $detail = "$detail -- $($_.ErrorDetails.Message)"
+            }
+            throw "Upload failed for $($u.name): $detail"
+        }
+    }
+} finally {
+    foreach ($t in $tempUploads) {
+        Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue
+    }
 }
 
-foreach ($u in $signResp.uploads) {
-    $local = $fileMap[$u.name]
-    $mb = '{0:N1}' -f ($local.Length / 1MB)
-    Write-Host "  Uploading $($u.name) ($mb MB) -> $($u.path)"
-    $putHeaders = @{
-        'cache-control' = [string]$u.cacheControl
-        'x-upsert'      = 'true'
-    }
-    try {
-        Invoke-RestMethod -Method Put -Uri ([string]$u.signedUrl) -InFile $local.FullName -ContentType ([string]$u.contentType) -Headers $putHeaders -TimeoutSec 600 | Out-Null
-    } catch {
-        $detail = $_.Exception.Message
-        if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
-            $detail = "$detail -- $($_.ErrorDetails.Message)"
-        }
-        throw "Upload failed for $($u.name): $detail"
-    }
+$shouldPromote = -not $NoPromote -and $hasLatestJson
+if (-not $shouldPromote) {
+    $reason = if ($NoPromote) { '-NoPromote' } else { 'no latest.json (unsigned build)' }
+    Write-Host ''
+    Write-Host "Uploaded BlueCaster $tag to Supabase Storage (channels not promoted: $reason)."
+    Write-Host "  Files: $($fileNames -join ', ')"
+    return
 }
 
 Write-Host '  Verifying artifacts & promoting channel manifests on server...'
@@ -223,3 +330,31 @@ if ($promoteResp.skippedChannels -and $promoteResp.skippedChannels.Count -gt 0) 
     }
 }
 Write-Host "  Public manifest: $($promoteResp.manifestUrl)"
+
+# Keep the 1 GB Free-plan bucket bounded. The function never deletes the
+# release just published or one a channel still points at. A pruning failure
+# must not turn a successful publish into a failed command.
+if ($KeepVersions -gt 0) {
+    Write-Host "  Pruning old releases (keeping the newest $KeepVersions plus channel-referenced)..."
+    try {
+        $pruneResp = Invoke-PublishFunction @{
+            action  = 'prune'
+            version = $version
+            tag     = $tag
+            keep    = $KeepVersions
+        }
+        $deleted = @($pruneResp.deletedTags)
+        if ($deleted.Count -gt 0) {
+            Write-Host "  Deleted old releases: $($deleted -join ', ') ($($pruneResp.deletedFiles) files)"
+        } else {
+            Write-Host '  No old releases to delete.'
+        }
+        foreach ($failure in @($pruneResp.failedTags)) {
+            if ($failure) {
+                Write-Warning "Could not prune $($failure.tag): $($failure.error)"
+            }
+        }
+    } catch {
+        Write-Warning "Published $tag, but pruning old releases failed: $($_.Exception.Message)"
+    }
+}

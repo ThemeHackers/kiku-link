@@ -4,8 +4,11 @@ import {
   hmacSha256,
   isAllowedReleaseFile,
   isAlpha,
+  isReleaseTag,
   parseSemVer,
+  releaseTagsFromListing,
   sanitizeNotes,
+  selectTagsToDelete,
   verifySignedRequest,
 } from "./logic.ts";
 
@@ -63,4 +66,25 @@ Deno.test("HMAC-SHA256 request verification enforces signature and replay window
 Deno.test("notes sanitization normalizes newlines and truncates at 1000 chars", () => {
   assert(sanitizeNotes("  a\r\nb  ") === "a\nb", "CRLF normalized");
   assert(Array.from(sanitizeNotes("é".repeat(1200))).length === 1001, "truncated to 1000 + ellipsis");
+});
+
+Deno.test("release pruning keeps newest tags and channel-referenced releases", () => {
+  const listing = ["channels", "latest.json", "v3.0.7", "v3.0.6", "v3.0.5", "v3.0.5-beta.1"];
+  const ordered = releaseTagsFromListing(listing);
+  assert(
+    JSON.stringify(ordered) === JSON.stringify(["v3.0.7", "v3.0.6", "v3.0.5", "v3.0.5-beta.1"]),
+    "newest first, non-release entries ignored",
+  );
+  assert(isReleaseTag("v3.0.7"), "stable release tag accepted");
+  assert(isReleaseTag("v3.0.7-beta.2"), "beta release tag accepted");
+  assert(!isReleaseTag("v3.0.7/../channels"), "path traversal rejected");
+  assert(!isReleaseTag("channels"), "channel folder is not a release tag");
+
+  const protectedOld = selectTagsToDelete(listing, 2, ["v3.0.5"]);
+  assert(JSON.stringify(protectedOld) === JSON.stringify(["v3.0.5-beta.1"]), "protected old tag survives");
+
+  const keepThree = selectTagsToDelete(listing, 3, []);
+  assert(JSON.stringify(keepThree) === JSON.stringify(["v3.0.5-beta.1"]), "older beta is deleted");
+
+  assert(selectTagsToDelete(["v3.0.7"], 3, []).length === 0, "nothing to delete");
 });

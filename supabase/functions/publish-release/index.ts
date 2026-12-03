@@ -15,14 +15,18 @@
 import { createClient } from "@supabase/supabase-js";
 import {
   MAX_FILES_PER_RELEASE,
+  MAX_PRUNE_KEEP,
   cacheControlSecondsForFile,
   channelsForVersion,
   compareSemVer,
   contentTypeForFile,
   isAllowedHttpsUrl,
   isAllowedReleaseFile,
+  isReleaseTag,
   parseSemVer,
+  releaseTagsFromListing,
   sanitizeNotes,
+  selectTagsToDelete,
   verifySignedRequest,
 } from "./logic.ts";
 
@@ -275,6 +279,80 @@ Deno.serve(async (req: Request): Promise<Response> => {
       manifestUrl,
       updatedChannels,
       skippedChannels,
+    });
+  }
+
+  // ---- Action 3: Delete old release folders (storage retention) ----
+  // Keeps the newest `keep` releases, plus the release just published and any
+  // tag a channel still points at. Only `v<SemVer>/` folders are considered, so
+  // `channels/` and other objects are never touched.
+  if (action === "prune") {
+    const keepRaw = payload.keep;
+    const keep = typeof keepRaw === "number" ? keepRaw : Number.NaN;
+    if (!Number.isInteger(keep) || keep < 1 || keep > MAX_PRUNE_KEEP) {
+      return jsonResponse({ error: `keep must be an integer between 1 and ${MAX_PRUNE_KEEP}` }, 400);
+    }
+
+    const { data: rootEntries, error: rootErr } = await supabase.storage
+      .from(bucket)
+      .list("", { limit: 1000 });
+    if (rootErr) {
+      return jsonResponse({ error: `Failed to list bucket ${bucket}: ${rootErr.message}` }, 500);
+    }
+    const tags = releaseTagsFromListing((rootEntries ?? []).map((entry) => entry.name));
+
+    // A channel pointer must never dangle: protect the tags it still serves,
+    // even when they are older than the newest `keep` releases.
+    const protectedTags = new Set<string>([tag]);
+    for (const channel of ["stable", "beta", "alpha"]) {
+      const { data: blob } = await supabase.storage.from(bucket).download(`channels/${channel}.json`);
+      if (!blob) continue;
+      try {
+        const manifest = JSON.parse(await blob.text());
+        if (typeof manifest?.tag === "string" && isReleaseTag(manifest.tag)) {
+          protectedTags.add(manifest.tag);
+        }
+      } catch {
+        // A malformed pointer is not a reason to delete its release.
+      }
+    }
+
+    const deleteTags = selectTagsToDelete(tags, keep, [...protectedTags]);
+    const deletedTags: string[] = [];
+    const failedTags: Array<{ tag: string; error: string }> = [];
+    let deletedFiles = 0;
+
+    for (const oldTag of deleteTags) {
+      const { data: listed, error: listErr } = await supabase.storage
+        .from(bucket)
+        .list(oldTag, { limit: 1000 });
+      if (listErr) {
+        failedTags.push({ tag: oldTag, error: listErr.message });
+        continue;
+      }
+      const paths = (listed ?? []).map((entry) => `${oldTag}/${entry.name}`);
+      let failed = false;
+      // The Storage API accepts a bounded number of paths per remove call.
+      for (let i = 0; i < paths.length; i += 100) {
+        const chunk = paths.slice(i, i + 100);
+        const { error: rmErr } = await supabase.storage.from(bucket).remove(chunk);
+        if (rmErr) {
+          failedTags.push({ tag: oldTag, error: rmErr.message });
+          failed = true;
+          break;
+        }
+        deletedFiles += chunk.length;
+      }
+      if (!failed) deletedTags.push(oldTag);
+    }
+
+    return jsonResponse({
+      ok: failedTags.length === 0,
+      keptTags: tags.filter((candidate) => !deletedTags.includes(candidate)),
+      protectedTags: [...protectedTags].filter(isReleaseTag),
+      deletedTags,
+      deletedFiles,
+      failedTags,
     });
   }
 

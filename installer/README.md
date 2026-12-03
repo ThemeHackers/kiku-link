@@ -208,7 +208,8 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
     pointers (`version`, `tag`, `url`, `manifest_url`, `prerelease`, `notes`).
   - `v<ver>/latest.json` — Tauri-compatible updater manifest listing `windows-x86_64` and
     `windows-aarch64` download URLs and Minisign signatures.
-  - `v<ver>/BlueCaster-<ver>-<arch>-setup.exe` (and `.sig`, portable `.zip`, symbols `.zip`).
+  - `v<ver>/BlueCaster-<ver>-<arch>-setup.exe` (and `.sig`, portable `.zip`; the
+    symbols `.zip` is optional and can live on the GitHub release instead).
 - The resident core checks the active channel JSON once a day (`crates/core/src/update.rs`), with
   automatic fallback (`alpha` → `beta` → `stable`) if a pre-release channel file does not exist yet.
   It reports the manifest URL `<base>/<tag>/latest.json`.
@@ -236,6 +237,26 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
      ```powershell
      pwsh installer/publish-supabase.ps1 -DistDir target/dist
      ```
+
+     On a Supabase Free project the bucket accepts 50 MB per file
+     (`BLUECASTER_MAX_UPLOAD_BYTES` overrides that limit). The script repacks an
+     oversized `*-symbols.zip` with LZMA (same files, smaller) and, if it still
+     does not fit, skips it with a warning and publishes the rest. Add
+     `-NoPromote` to upload the artifacts without changing the channel
+     pointers; a build without `latest.json` is uploaded but never promoted,
+     because a channel must not point at a manifest that does not exist.
+
+     The Free plan includes 1 GB of file storage. A dual-architecture release
+     (setup + portable + LZMA symbols for x64 and arm64) is about 190 MB, so the
+     script keeps the newest three releases (about 570 MB) and deletes older
+     `v<ver>/` folders after a successful promote. Tags referenced by
+     `channels/*.json` are never deleted. Use `-KeepVersions 2` to save more
+     space, or `-KeepVersions 0` to disable pruning.
+
+     Symbols are not needed to install or update. Add `-SkipSymbols` to keep
+     them out of the bucket and attach the `*-symbols.zip` files to the GitHub
+     release instead (the public repository's Releases are not limited by the
+     1 GB bucket), or archive them in an R2/B2 bucket.
 
   In GitHub Actions (`.github/workflows/release.yml`, currently disabled until explicitly enabled),
   set `BLUECASTER_PUBLISH_TOKEN` as a Repository Secret to publish via the same Edge Function.

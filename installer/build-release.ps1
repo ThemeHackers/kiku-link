@@ -10,6 +10,9 @@ Run on the release machine from any folder (PowerShell 7):
     pwsh installer/build-release.ps1 -Arch x64
     pwsh installer/build-release.ps1 -Arch arm64   # adds to latest.json
 
+-SkipBuild packages an existing target/<triple>/release tree, for example one
+cross-compiled with `cargo xwin build`, instead of running `cargo build` again.
+
 Writes to target/dist (or -OutDir):
 
     BlueCaster-<version>-win64-setup.exe        (arm64: -arm64-setup.exe)
@@ -48,6 +51,9 @@ param(
     [ValidateSet('x64', 'arm64')]
     [string]$Arch = 'x64',
     [string]$OutDir,
+    # Package an existing target/<triple>/release tree (for a cross-compiled
+    # build, e.g. `cargo xwin build`) instead of running `cargo build` again
+    [switch]$SkipBuild,
     # Release notes file (defaults to installer/release-notes/v<version>.md if present)
     [string]$NotesFile,
     # GitHub repository (owner/name) recorded in licenses/README.txt and release page links
@@ -59,6 +65,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+# PowerShell variable names are case-insensitive: the local $repo below would
+# otherwise overwrite the -Repo parameter (a local path would end up in the
+# release's repository URLs). Keep the repository name before the shadowing.
+$RepoName = $Repo
 $repo = Split-Path $PSScriptRoot -Parent
 # The licence texts of what the window embeds besides Rust crates (the Fluent
 # UI System Icons)
@@ -69,7 +79,7 @@ $OutDir = [IO.Path]::GetFullPath($OutDir)
 $triple = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }[$Arch]
 $platform = @{ x64 = 'windows-x86_64'; arm64 = 'windows-aarch64' }[$Arch]
 $archName = @{ x64 = 'win64'; arm64 = 'arm64' }[$Arch]
-$repoUrl = "https://github.com/$Repo"
+$repoUrl = "https://github.com/$RepoName"
 $downloadBase = $UpdateBaseUrl.Trim().TrimEnd('/')
 
 function Invoke-Checked([string]$what, [scriptblock]$cmd) {
@@ -175,20 +185,29 @@ if (-not $iscc) {
 # unsigned build removes it from the environment: a key left over in the
 # shell would otherwise make an unsigned build install updates. Both cases
 # rebuild the window when the key changes (build.rs: rerun-if-env-changed).
-$savedPubkey = $env:BLUECASTER_UPDATER_PUBKEY
-$savedUpdateBase = $env:BLUECASTER_UPDATE_BASE_URL
-$env:BLUECASTER_UPDATER_PUBKEY = if ($signing) { $pubkey } else { $null }
-$env:BLUECASTER_UPDATE_BASE_URL = $downloadBase
-try {
-    Invoke-Checked 'cargo build' {
-        cargo build --release --locked --manifest-path (Join-Path $repo 'Cargo.toml') --target $triple `
-            -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
-    }
-} finally {
-    $env:BLUECASTER_UPDATER_PUBKEY = $savedPubkey
-    $env:BLUECASTER_UPDATE_BASE_URL = $savedUpdateBase
-}
 $release = Join-Path $repo "target/$triple/release"
+if ($SkipBuild) {
+    foreach ($exe in 'bluecaster.exe', 'bluecaster-core.exe', 'bluecaster-driver.exe') {
+        if (-not (Test-Path -LiteralPath (Join-Path $release $exe) -PathType Leaf)) {
+            throw "-SkipBuild: $exe not found in $release"
+        }
+    }
+    Write-Host "Using the existing $triple binaries in $release (-SkipBuild)"
+} else {
+    $savedPubkey = $env:BLUECASTER_UPDATER_PUBKEY
+    $savedUpdateBase = $env:BLUECASTER_UPDATE_BASE_URL
+    $env:BLUECASTER_UPDATER_PUBKEY = if ($signing) { $pubkey } else { $null }
+    $env:BLUECASTER_UPDATE_BASE_URL = $downloadBase
+    try {
+        Invoke-Checked 'cargo build' {
+            cargo build --release --locked --manifest-path (Join-Path $repo 'Cargo.toml') --target $triple `
+                -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
+        }
+    } finally {
+        $env:BLUECASTER_UPDATER_PUBKEY = $savedPubkey
+        $env:BLUECASTER_UPDATE_BASE_URL = $savedUpdateBase
+    }
+}
 
 # --- Licence documents (licenses\ next to the programs, also in the zip) ---
 $ext = Join-Path $repo 'extern'

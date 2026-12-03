@@ -169,7 +169,14 @@ jobs:
             Remove-Item -Force -ErrorAction SilentlyContinue dist/channel-release.json
             exit 0
           }
-          pwsh installer/publish-supabase.ps1 -DistDir dist
+          # Symbols are attached to the GitHub release below; keep only what the
+          # installer and updater need in the 1 GB Supabase bucket.
+          $publishArgs = @('-DistDir', 'dist', '-SkipSymbols')
+          if (-not (Test-Path -LiteralPath 'dist/latest.json' -PathType Leaf)) {
+            Write-Host '::warning::No latest.json (unsigned build); uploading without promoting channels.'
+            $publishArgs += '-NoPromote'
+          }
+          pwsh installer/publish-supabase.ps1 @publishArgs
           Remove-Item -Force -ErrorAction SilentlyContinue dist/channel-release.json
 
       - name: Create or update GitHub Release

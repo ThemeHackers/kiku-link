@@ -4,8 +4,10 @@
 export const MAX_CLOCK_SKEW_SECONDS = 300; // +-5 minutes replay window
 export const MAX_FILES_PER_RELEASE = 12;
 export const MAX_IN_APP_NOTES_CHARS = 1000;
+export const MAX_PRUNE_KEEP = 20;
 
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const RELEASE_TAG_RE = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const ARCH_RE = "(?:win64|arm64)";
 const ASSET_SUFFIX_RE = "(?:setup\\.exe|setup\\.exe\\.sig|portable\\.zip|symbols\\.zip)";
 
@@ -73,6 +75,36 @@ export function channelsForVersion(version: string): Array<"stable" | "beta" | "
   if (isAlpha(version)) return ["alpha"];
   if (v.pre.length > 0) return ["beta", "alpha"];
   return ["stable", "beta", "alpha"];
+}
+
+/** True for a release folder name such as `v3.0.7` or `v3.0.7-beta.2`. */
+export function isReleaseTag(name: string): boolean {
+  return RELEASE_TAG_RE.test(name) && parseSemVer(name) !== null;
+}
+
+/** Newest-first release tags, ignoring channel folders, files, and duplicates. */
+export function releaseTagsFromListing(names: readonly string[]): string[] {
+  const tags = new Set<string>();
+  for (const name of names) {
+    if (isReleaseTag(name)) tags.add(name);
+  }
+  return [...tags].sort((a, b) => compareSemVer(b.slice(1), a.slice(1)));
+}
+
+/**
+ * Old release folders that storage retention may delete: everything after the
+ * newest `keep`, except tags still referenced by a channel or the release
+ * being published. The caller must pass the current tag in `protectedTags`.
+ */
+export function selectTagsToDelete(
+  tags: readonly string[],
+  keep: number,
+  protectedTags: readonly string[] = [],
+): string[] {
+  const ordered = releaseTagsFromListing(tags);
+  const keepCount = Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : 0;
+  const protect = new Set(protectedTags.filter(isReleaseTag));
+  return ordered.filter((tag, index) => index >= keepCount && !protect.has(tag));
 }
 
 function escapeRegExp(s: string): string {
