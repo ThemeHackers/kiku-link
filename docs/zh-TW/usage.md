@@ -421,6 +421,7 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire's Opus 05 (to PipeWire sinks)
+bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, Samsung's codec for Galaxy Buds
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 for 96 kHz)
 ```
 
@@ -708,7 +709,7 @@ flowchart TD
 連線到耳機後，開啟 **診斷**，在記錄篩選欄位中輸入 `remote`：
 
 ```
-capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false FastStream=false)
+capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false SSC=false FastStream=false)
 ```
 
 - `aptX=true`：可使用傳統 aptX，即使同時為 `aptX Adaptive=true`。

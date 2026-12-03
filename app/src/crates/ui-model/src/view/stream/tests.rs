@@ -300,7 +300,9 @@ fn settings() -> Settings {
         "language": "en", "theme": "system", "start_with_windows": false, "start_minimized": false,
         "minimize_to_tray": true, "check_updates_on_startup": true, "include_prereleases": false,
         "media_keys": true, "developer_mode": false, "bt_chip_pid": 0,
-        "bt_chip_fw_stem": "", "afh": "auto", "remote_sink": ""}))
+        "bt_chip_fw_stem": "", "afh": "auto", "remote_sink": "",
+        // The cards in the order the devices were added (XM5 first)
+        "device_order": "added"}))
     .unwrap()
 }
 
@@ -358,6 +360,16 @@ fn snapshot() -> Snapshot {
         hid_health: None,
         service_mode: false,
     }
+}
+
+#[test]
+fn home_lists_the_devices_by_name_unless_asked_for_the_order_they_were_added_in() {
+    let added = snapshot();
+    let names = |snap: &Snapshot| audio_entries(snap).into_iter().map(|e| e.name).collect::<Vec<_>>();
+    assert_eq!(names(&added), ["WH-1000XM5", "SRS-XB13"]);
+    let mut by_name = added.clone();
+    by_name.settings.device_order = "name".into();
+    assert_eq!(names(&by_name), ["SRS-XB13", "WH-1000XM5"]);
 }
 
 #[test]

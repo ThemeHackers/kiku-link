@@ -40,6 +40,7 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 | SBC | 最高约 345 kbps | 44.1/48 kHz | 16 bit | 约 150 ms |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
+| SSC (Samsung) | 192 kbps（96 kHz：584），ABR 最低降至 88（96 kHz：152） | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3（LE Audio） 🧪 | 每声道 32--124 kbps | 16/24/32/48 kHz | 16 bit | 约 140 ms |
 | LC3 LL（LE Audio GMAP） 🧪 | 每声道 64--96 kbps | 32/48 kHz | 16 bit | 约 30 ms |
 
@@ -61,6 +62,7 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅（仅音乐，需手动选择） |
 | Opus 05（PipeWire 自有的 Opus） | ❌ | ❌ | ✅（仅限 PipeWire 设备） | ✅（开发者模式，[详情](advanced#opus-05)） |
+| SSC（三星用于 Galaxy Buds 的编解码器） | ❌ | ❌ | ❌ | 🧪 开发者模式（[详情](advanced#ssc)） |
 | LC3（LE Audio） | ❌ | ✅ 需要支持 LE Audio 的硬件 | ✅ | 🧪 开发者模式（[详情](usage#le-audio)） |
 
 ✅ 支持 · 🧪 实验性 · ❌ 不支持。“内置”指不使用 BlueCaster 时操作系统自带的蓝牙音频。Ubuntu 一列为 Ubuntu 26.04。
@@ -77,9 +79,10 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 | Opus | Android 的 A2DP Opus，48 kHz，256 kbps 立体声。“自动”把它排在 aptX Adaptive 之后 |
 | SBC XQ | 已用 Sony WH-1000XM4 确认（552 kbps）。耳机拒绝时会改用 SBC |
 | FastStream | 仅音乐。“自动”从不选择它 |
+| SSC (Samsung) | 用于 Galaxy Buds。仅限开发者模式。“自动”从不选择它 |
 
 {: .warning }
-**aptX HD、aptX Low Latency、Opus、Opus 05 和 FastStream** 尚未在真实耳机上测试。
+**aptX HD、aptX Low Latency、Opus、Opus 05、SSC 和 FastStream** 尚未在真实耳机上测试。
 
 ## 音频捕获模式
 

@@ -173,25 +173,103 @@ pub fn followable(s: &Source) -> bool {
     !matches!(s, Source::Tone | Source::Input(_))
 }
 
-/// The broadcast's rate: 48 kHz (high), 32 kHz, 24 kHz (standard)
+/// The broadcast's configuration (BAP broadcast settings, 10 ms frames):
+/// 48 kHz at 124, 96 (high, the default) or 80 kbps per channel, 32 kHz,
+/// 24 kHz (standard), 16 kHz. Less per channel leaves more air for the
+/// retransmissions and for a receiver that syncs two broadcasts at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
+    /// 48_6: 155 octets
+    Hq124,
+    /// 48_4: 120 octets
     Hq,
+    /// 48_2: 100 octets
+    Hq80,
+    /// 32_2: 80 octets
     Mq,
+    /// 24_2: 60 octets
     Sq,
+    /// 16_2: 40 octets
+    Lq,
 }
 
 impl Quality {
+    /// In the order the list shows them
+    pub const ALL: [Quality; 6] = [Quality::Hq124, Quality::Hq, Quality::Hq80, Quality::Mq, Quality::Sq, Quality::Lq];
+
     /// From [`Quality::as_str`]; None for another
     pub fn parse(s: &str) -> Option<Quality> {
-        [Quality::Hq, Quality::Mq, Quality::Sq].into_iter().find(|q| q.as_str() == s)
+        Quality::ALL.into_iter().find(|q| q.as_str() == s)
+    }
+
+    /// The value stream.start_broadcast takes ("hq", "mq", "sq" as before)
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Quality::Hq124 => "48_6",
+            Quality::Hq => "hq",
+            Quality::Hq80 => "48_2",
+            Quality::Mq => "mq",
+            Quality::Sq => "sq",
+            Quality::Lq => "16_2",
+        }
+    }
+
+    pub fn sampling_khz(self) -> u32 {
+        match self {
+            Quality::Hq124 | Quality::Hq | Quality::Hq80 => 48,
+            Quality::Mq => 32,
+            Quality::Sq => 24,
+            Quality::Lq => 16,
+        }
+    }
+
+    /// LC3 bitrate of one channel
+    pub fn kbps(self) -> u32 {
+        match self {
+            Quality::Hq124 => 124,
+            Quality::Hq => 96,
+            Quality::Hq80 => 80,
+            Quality::Mq => 64,
+            Quality::Sq => 48,
+            Quality::Lq => 32,
+        }
+    }
+}
+
+/// How long the broadcast's audio may take (presentation delay,
+/// transport latency, retransmissions; le_audio::broadcast::BroadcastLatency)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Latency {
+    /// 40 ms
+    #[default]
+    Normal,
+    /// 20 ms
+    Low,
+    /// 10 ms
+    Lowest,
+}
+
+impl Latency {
+    pub const ALL: [Latency; 3] = [Latency::Normal, Latency::Low, Latency::Lowest];
+
+    pub fn parse(s: &str) -> Option<Latency> {
+        Latency::ALL.into_iter().find(|l| l.as_str() == s)
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Quality::Hq => "hq",
-            Quality::Mq => "mq",
-            Quality::Sq => "sq",
+            Latency::Normal => "normal",
+            Latency::Low => "low",
+            Latency::Lowest => "lowest",
+        }
+    }
+
+    /// The presentation delay
+    pub fn delay_ms(self) -> u32 {
+        match self {
+            Latency::Normal => 40,
+            Latency::Low => 20,
+            Latency::Lowest => 10,
         }
     }
 }
@@ -422,6 +500,7 @@ pub struct Choices {
     pub name: String,
     pub code: String,
     pub quality: Quality,
+    pub latency: Latency,
     pub channels: Channels,
     /// Matrix: the front (FL FR) and the rear (RL RR), each with its rate
     pub front: PairMode,
@@ -439,6 +518,8 @@ pub struct Choices {
     pub follow: bool,
     /// The assistant closes its link to each receiver once it plays
     pub leave_receivers: bool,
+    /// Left / right separately with each BIS located (layout split_located)
+    pub split_located: bool,
 }
 
 impl Default for Choices {
@@ -447,6 +528,7 @@ impl Default for Choices {
             name: "BlueCaster".to_owned(),
             code: String::new(),
             quality: Quality::Hq,
+            latency: Latency::Normal,
             channels: Channels::Stereo,
             front: PairMode::Stereo,
             rear: PairMode::Stereo,
@@ -458,6 +540,7 @@ impl Default for Choices {
             source: Source::Tone,
             follow: false,
             leave_receivers: false,
+            split_located: false,
         }
     }
 }
@@ -491,7 +574,7 @@ impl Choices {
     /// medium: at 48 kHz its four BIS lost most of their audio on the
     /// adapter tried (an ASUS BT600), at 32 kHz none. High stays choosable.
     pub fn set_channels(&mut self, channels: Channels) {
-        if channels == Channels::Single && self.channels != Channels::Single && self.quality == Quality::Hq {
+        if channels == Channels::Single && self.channels != Channels::Single && self.quality.sampling_khz() == 48 {
             self.quality = Quality::Mq;
         }
         self.channels = channels;
@@ -506,6 +589,7 @@ impl Choices {
     pub fn layout(&self) -> Option<String> {
         match self.channels {
             Channels::Single => Some(self.single.layout().to_owned()),
+            Channels::Split if self.split_located => Some("split_located".to_owned()),
             _ => layout_of(self.channels, self.front, self.rear),
         }
     }
@@ -642,19 +726,22 @@ impl Choices {
             follow_volume,
             receivers,
             leave_receivers,
+            latency,
             ..
         } = m
         else {
             return None;
         };
         let mut c = Choices { name: name.clone(), code: code.clone().unwrap_or_default(), ..Choices::default() };
+        c.latency = latency.as_deref().and_then(Latency::parse).unwrap_or_default();
         let quality = Quality::parse(quality).unwrap_or(Quality::Hq);
         c.quality = quality;
         let layout = layout.as_deref().unwrap_or(if *split == Some(true) { "split" } else { "stereo" });
         if *mono == Some(true) {
             c.channels = Channels::Mono;
-        } else if layout == "split" {
+        } else if layout == "split" || layout == "split_located" {
             c.channels = Channels::Split;
+            c.split_located = layout == "split_located";
         } else if let Some(pairs) = layout.strip_prefix("matrix_") {
             let mut it = pairs.splitn(2, '_');
             c.channels = Channels::Matrix;
@@ -703,6 +790,7 @@ impl Choices {
             code: (!self.code.is_empty()).then(|| self.code.clone()),
             quality: if matrix { self.front_quality } else { self.quality }.as_str().to_owned(),
             rear_quality: matrix.then(|| self.rear_quality.as_str().to_owned()),
+            latency: (self.latency != Latency::Normal).then(|| self.latency.as_str().to_owned()),
             mono: Some(self.channels == Channels::Mono),
             split: None,
             layout: self.layout(),
@@ -713,6 +801,19 @@ impl Choices {
             follow_volume: Some(self.follow),
             receivers: Some(self.receivers_request()).filter(|v| !v.is_empty()),
             leave_receivers: self.leave_receivers.then_some(true),
+        }
+    }
+}
+
+impl Choices {
+    /// auracast.set_quality for the running broadcast: the quality and
+    /// latency as start_request sends them
+    pub fn quality_request(&self) -> Method {
+        let matrix = self.matrix();
+        Method::AuracastSetQuality {
+            quality: if matrix { self.front_quality } else { self.quality }.as_str().to_owned(),
+            rear_quality: matrix.then(|| self.rear_quality.as_str().to_owned()),
+            latency: (self.latency != Latency::Normal).then(|| self.latency.as_str().to_owned()),
         }
     }
 }
@@ -780,6 +881,12 @@ impl Session {
     /// While its broadcasts come up the source cannot change yet
     pub fn source_locked(&self, st: &StreamStatus) -> bool {
         self.asking || (self.live(st) && st.state != StreamState::Streaming)
+    }
+
+    /// The quality and latency change while it streams, as the source does
+    /// (auracast.set_quality)
+    pub fn quality_locked(&self, st: &StreamStatus) -> bool {
+        self.source_locked(st)
     }
 }
 
@@ -966,6 +1073,54 @@ pub fn heard(solo: &[bool], mute: &[bool], i: usize) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn every_quality_goes_out_and_comes_back() {
+        use super::*;
+        for q in Quality::ALL {
+            assert_eq!(Quality::parse(q.as_str()), Some(q));
+            let c = Choices { name: "Room".into(), quality: q, ..Choices::default() };
+            let m = c.start_request(source_params(&c.source, &[], &[], &DeviceNames::new()));
+            let Method::StreamStartBroadcast { quality, .. } = &m else { panic!("{m:?}") };
+            assert_eq!(quality, q.as_str());
+            assert_eq!(Choices::from_start(&m).map(|c| c.quality), Some(q));
+        }
+        for l in Latency::ALL {
+            let c = Choices { name: "Room".into(), latency: l, ..Choices::default() };
+            let m = c.start_request(source_params(&c.source, &[], &[], &DeviceNames::new()));
+            let Method::StreamStartBroadcast { latency, .. } = &m else { panic!("{m:?}") };
+            assert_eq!(latency.as_deref(), (l != Latency::Normal).then_some(l.as_str()));
+            assert_eq!(Choices::from_start(&m).map(|c| c.latency), Some(l));
+        }
+        // the stored values of before stay
+        assert_eq!(["hq", "mq", "sq"].map(Quality::parse), [Some(Quality::Hq), Some(Quality::Mq), Some(Quality::Sq)]);
+        assert_eq!(Quality::ALL.map(Quality::kbps), [124, 96, 80, 64, 48, 32]);
+        assert_eq!(Quality::ALL.map(Quality::sampling_khz), [48, 48, 48, 32, 24, 16]);
+    }
+
+    #[test]
+    fn the_quality_request_sends_what_a_start_sends() {
+        use super::*;
+        let mut c = Choices { quality: Quality::Hq80, latency: Latency::Low, ..Choices::default() };
+        let sent = source_params(&Source::Tone, &[], &[], &DeviceNames::new());
+        let check = |c: &Choices| {
+            let Method::StreamStartBroadcast { quality, rear_quality, latency, .. } = c.start_request(sent.clone())
+            else {
+                unreachable!()
+            };
+            assert_eq!(c.quality_request(), Method::AuracastSetQuality { quality, rear_quality, latency });
+        };
+        check(&c);
+        assert_eq!(
+            c.quality_request(),
+            Method::AuracastSetQuality { quality: "48_2".into(), rear_quality: None, latency: Some("low".into()) }
+        );
+        c.latency = Latency::Normal;
+        c.set_channels(Channels::Matrix);
+        c.front_quality = Quality::Hq;
+        c.rear_quality = Quality::Sq;
+        check(&c);
+    }
+
+    #[test]
     fn the_choices_come_back_from_their_start_request() {
         use super::*;
         let pick = |a: &str| ReceiverPick { address: a.into(), name: format!("R {a}") };
@@ -981,6 +1136,9 @@ mod tests {
         c.arrangement = Arrangement::LeftRight;
         c.set_receiver("FL", Some(pick("A")));
         cases.push(c.clone());
+        let located = Choices { split_located: true, ..c.clone() };
+        assert_eq!(located.layout().as_deref(), Some("split_located"));
+        cases.push(located);
         let mut m = Choices { channels: Channels::Matrix, front: PairMode::Subgroups, rear: PairMode::Separate, ..c };
         m.receivers.clear();
         m.front_quality = Quality::Hq;
@@ -1006,6 +1164,7 @@ mod tests {
             // The request each makes is the same
             assert_eq!(back.start_request(sent.clone()), c.start_request(sent), "{c:?}");
             assert_eq!((back.channels, back.single, back.source.clone()), (c.channels, c.single, c.source.clone()));
+            assert_eq!(back.split_located, c.split_located);
             assert_eq!(back.slots(), c.slots(), "{c:?}");
         }
         assert!(Choices::from_start(&Method::StreamStop).is_none());
@@ -1136,6 +1295,7 @@ mod tests {
                 code: Some("secret".into()),
                 quality: "sq".into(),
                 rear_quality: None,
+                latency: None,
                 mono: Some(true),
                 split: None,
                 layout: None,

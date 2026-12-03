@@ -40,6 +40,7 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 | SBC | 最大約 345 kbps | 44.1/48 kHz | 16 bit | 約 150 ms |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
+| SSC (Samsung) | 192 kbps（96 kHz: 584）、ABR で 88 まで（96 kHz: 152） | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3（LE Audio） 🧪 | 1 チャネルあたり 32--124 kbps | 16/24/32/48 kHz | 16 bit | 約 140 ms |
 | LC3 LL（LE Audio GMAP） 🧪 | 1 チャネルあたり 64--96 kbps | 32/48 kHz | 16 bit | 約 30 ms |
 
@@ -61,6 +62,7 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅（音楽のみ。手動で選んだ場合） |
 | Opus 05（PipeWire 独自の Opus） | ❌ | ❌ | ✅（相手も PipeWire の場合のみ） | ✅（開発者モード、[詳細](advanced#opus-05)） |
+| SSC（Galaxy Buds 向けの Samsung のコーデック） | ❌ | ❌ | ❌ | 🧪 開発者モード（[詳細](advanced#ssc)） |
 | LC3（LE Audio） | ❌ | ✅ LE Audio 対応のハードウェアのみ | ✅ | 🧪 開発者モード（[詳細](usage#le-audio)） |
 
 ✅ 対応 · 🧪 実験的 · ❌ 非対応。「標準」は、BlueCaster を使わない OS 自身の Bluetooth オーディオを指します。Ubuntu の列は Ubuntu 26.04 での対応状況です。
@@ -77,9 +79,10 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 | Opus | Android の A2DP Opus。48 kHz、ステレオ 256 kbps。自動選択では aptX Adaptive の次 |
 | SBC XQ | Sony WH-1000XM4 で確認済み（552 kbps）。ヘッドホンが拒否した場合は SBC で接続 |
 | FastStream | 音楽のみ。自動選択では選ばれない |
+| SSC (Samsung) | Galaxy Buds 向け。開発者モードのみ。自動選択では選ばれない |
 
 {: .warning }
-**aptX HD・aptX Low Latency・Opus・Opus 05・FastStream** は、実際のヘッドホンではまだ検証していません。
+**aptX HD・aptX Low Latency・Opus・Opus 05・SSC・FastStream** は、実際のヘッドホンではまだ検証していません。
 
 ## オーディオキャプチャモード
 

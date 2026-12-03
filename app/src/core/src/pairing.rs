@@ -68,7 +68,7 @@ pub fn pairing(state: &CoreState, addr: &str) -> Result<Value, ErrorInfo> {
     // one, the bond as kept on disk
     let (le_keys, le_keys_missing) = match state.service.host().and_then(|h| h.le_keys(addr)) {
         Some(Ok(k)) => (Some(le_keys_info(k)), None),
-        Some(Err(bt_host::CtkdOutcome::NoLe)) | None => match stored_le_keys(&state.config_dir(), &addr) {
+        Some(Err(bt_host::CtkdOutcome::NoLe)) | None => match stored_le_keys(state, &addr) {
             Some(k) => (Some(le_keys_info(k)), None),
             None => (None, Some(LeKeysMissing::NoStack)),
         },
@@ -79,9 +79,20 @@ pub fn pairing(state: &CoreState, addr: &str) -> Result<Value, ErrorInfo> {
 
 /// The kept LE bond whose public identity is the classic device `addr`
 /// (what the stack's lookup finds after a key derivation too); None without
-/// one or a readable file
-fn stored_le_keys(config: &Path, addr: &[u8; 6]) -> Option<bt_host::LeKeys> {
-    let bonds = bt_host::le_bond_file::read(&paths::le_bonds_file(config)).ok()?;
+/// one or a readable file. Each adapter has its own bonds: those of
+/// BlueCaster's adapter (the one on WinUSB, while it is the only one whose
+/// address is known), else the shared file's
+fn stored_le_keys(state: &CoreState, addr: &[u8; 6]) -> Option<bt_host::LeKeys> {
+    let (_, s) = state.snapshot();
+    let mut ours = s
+        .adapter
+        .adapters
+        .iter()
+        .filter(|a| a.driver == ipc::DriverKind::Winusb)
+        .filter_map(|a| a.address.as_deref().and_then(bt_host::parse_addr));
+    let adapter = ours.next().filter(|_| ours.next().is_none());
+    let shared = paths::le_bonds_file(&state.config_dir());
+    let bonds = bt_host::le_bond_file::read_for_adapter(&shared, adapter.as_ref()).ok()?;
     let b = bonds.into_iter().find(|b| b.addr_type == 0 && b.addr == *addr)?;
     let nonzero = |k: [u8; 16]| (k != [0; 16]).then_some(k);
     let ltk = nonzero(b.ltk);

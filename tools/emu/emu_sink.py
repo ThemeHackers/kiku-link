@@ -5,7 +5,7 @@ Runs two Bumble virtual controllers on one in-process link:
     `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port>`
   - controller "SINK" is driven by a Bumble host acting as an A2DP sink that
     offers SBC (SBC XQ capable), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5,
-    FastStream, Opus, Opus 05 and aptX Adaptive like a typical headset; with
+    FastStream, Opus, Opus 05, aptX Adaptive and SSC like a typical headset; with
     --hfp also an HFP hands-free unit with SCO audio (hfp_audio.py)
 
 The sink's HCI traffic is written to a PacketLogger (.pklg) capture, so
@@ -33,6 +33,7 @@ from bumble.a2dp import (
     make_audio_sink_service_sdp_records,
 )
 from bumble.avdtp import (
+    AVDTP_PSM,
     AVDTP_AUDIO_MEDIA_TYPE,
     AVDTP_BAD_STATE_ERROR,
     AVDTP_DELAY_REPORTING_SERVICE_CATEGORY,
@@ -426,7 +427,8 @@ class PacketLoggerSnooper(Snooper):
 
 
 # Codec of each sink_codec_capabilities() entry, in order (for --in-use)
-CODEC_NAMES = ['sbc', 'aac', 'aptx', 'aptxhd', 'aptxll', 'ldac', 'lhdcv5', 'faststream', 'opus', 'opus05', 'aptxad']
+CODEC_NAMES = ['sbc', 'aac', 'aptx', 'aptxhd', 'aptxll', 'ldac', 'lhdcv5', 'faststream', 'opus', 'opus05', 'aptxad',
+               'ssc']
 
 # aptX Adaptive as the B&W Px7 S2e lists it (AKS-Logic/aptx-adaptive-linux
 # spec/px7s2e-a2dp-caps.md), after the vendor header: an R1 sink, 48 + 44.1
@@ -440,13 +442,14 @@ APTXAD_R2 = ([0x39, 0x0A, 0x37, 0x6A, 0x00, 0xAF, 0x64, 0x4B, 0x00, 0x01, 0x03, 
 
 
 def sink_codec_capabilities(sbc_dual=True, sbc_max_bitpool=53, aptxad_r2=False, aptxad_rates=None,
-                            lhdcv5_limited=False, aptxll_ext=False):
+                            lhdcv5_limited=False, aptxll_ext=False, ssc_flags=0x3E):
     """Endpoints a typical high-end headset offers (all sample rates / modes).
     SBC allows SBC XQ (dual channel, bitpool up to 53) unless sbc_dual is
     False; aptX Adaptive is an R1 sink's unless aptxad_r2, with its rate
     byte (bits 7..3 of byte 6) replaced by aptxad_rates when given. aptX LL
     lists the extended capabilities (buffer levels) with aptxll_ext, as a
-    FiiO BTR13 does (issue #520)."""
+    FiiO BTR13 does (issue #520). SSC lists the modes of ssc_flags (0x20 44.1
+    kHz, 0x10 48 kHz, 0x04 HiFi, 0x02 UHQ; 0x08: no 128 kbps limit)."""
     aptxad = list(APTXAD_R2 if aptxad_r2 else APTXAD_R1)
     if aptxad_rates is not None:
         aptxad[0] = (aptxad_rates & 0xF8) | (aptxad[0] & 0x07)
@@ -523,6 +526,8 @@ def sink_codec_capabilities(sbc_dual=True, sbc_max_bitpool=53, aptxad_r2=False, 
         # duration (0x1F), no bit rate limit; no return channel
         vendor(0x000005F1, 0x1005, [2, 0, 0x03, 0, 0, 0, 0x1F, 0, 0] + [0] * 9),
         vendor(0x000000D7, 0x00AD, aptxad),
+        # SSC (Samsung Scalable / Seamless Codec): one byte of flags
+        vendor(0x00000075, 0x0103, [ssc_flags]),
     ]
 
 
@@ -1061,13 +1066,14 @@ async def main(args):
         for name, capabilities in zip(CODEC_NAMES, sink_codec_capabilities(not args.sbc_no_dual, args.sbc_max_bitpool,
                                                                          args.aptxad_r2, args.aptxad_rates,
                                                                          oppo is not None and not oppo.unlimited,
-                                                                         args.aptxll_ext)):
+                                                                         args.aptxll_ext, args.ssc_flags)):
             if args.codecs and name not in args.codecs and not (name == 'ldac' and huawei and huawei.ldac):
                 continue
             # BTstack 1.8.1 keeps at most 10 discovered SEPs (a2dp.c
             # AVDTP_MAX_SEP_NUM) and overflows its array beyond that: aptX
-            # Adaptive, the 11th, only when asked for with --codecs
-            if not args.codecs and name == 'aptxad':
+            # Adaptive and SSC, the 11th and 12th, only when asked for with
+            # --codecs
+            if not args.codecs and name in ('aptxad', 'ssc'):
                 continue
             sink = server.add_sink(capabilities)
             sink.on('configuration', lambda sink=sink, name=name: remember_configuration(name, sink))
@@ -1114,6 +1120,9 @@ async def main(args):
 
     # Links whose A2DP connection the sink opened and the PC closed
     replaced_a2dp = set()
+    # --ends-link-on-reopen / --ends-link-after-reopen: links (not handles,
+    # which come back) whose A2DP connection the PC released
+    released_a2dp = set()
 
     def on_pc_avdtp_connection(server):
         connection = server.l2cap_channel.connection
@@ -1123,10 +1132,33 @@ async def main(args):
             print('ending the link: the PC replaced our A2DP connection', flush=True)
             asyncio.ensure_future(connection.disconnect(hci.HCI_REMOTE_USER_TERMINATED_CONNECTION_ERROR))
             return
+        if args.ends_link_after_reopen and connection in released_a2dp:
+            # As --ends-link-on-reopen, a moment later: the channel opened,
+            # and the link ends before the capability discovery finishes
+            print('ending the link: the PC\'s A2DP channel opened again on the link it released', flush=True)
+            asyncio.ensure_future(connection.disconnect(hci.HCI_REMOTE_USER_TERMINATED_CONNECTION_ERROR))
+            return
+        if args.ends_link_on_reopen or args.ends_link_after_reopen:
+            server.l2cap_channel.once('close', lambda c=connection: released_a2dp.add(c))
         on_avdtp_connection(server)
 
     listener = Listener.for_device(device)
     listener.on('connection', on_pc_avdtp_connection)
+
+    if args.ends_link_on_reopen:
+        # As Sennheiser MOMENTUM headphones (issue #671): the PC released
+        # A2DP, and its next A2DP connection request on the same link meets
+        # the sink ending that link before it answers
+        manager = device.l2cap_channel_manager
+        answer_request = manager.on_l2cap_connection_request
+
+        def on_l2cap_connection_request(connection, cid, request):
+            if request.psm == AVDTP_PSM and connection in released_a2dp:
+                print('ending the link: the PC opened A2DP again on the link it released', flush=True)
+                asyncio.ensure_future(connection.disconnect(hci.HCI_REMOTE_USER_TERMINATED_CONNECTION_ERROR))
+                return
+            answer_request(connection, cid, request)
+        manager.on_l2cap_connection_request = on_l2cap_connection_request
 
     async def turn_off_and_on(connection):
         """Headphones switched off and on: they drop the link and page the PC,
@@ -1299,6 +1331,10 @@ if __name__ == '__main__':
                         help='S seconds after the PC ends the first link, page it and open A2DP')
     parser.add_argument('--ends-link-on-a2dp-close', action='store_true',
                         help='end the link when the PC replaces an A2DP connection the sink opened with its own')
+    parser.add_argument('--ends-link-on-reopen', action='store_true',
+                        help='end the link when the PC opens A2DP again on a link where it released A2DP')
+    parser.add_argument('--ends-link-after-reopen', action='store_true',
+                        help='as --ends-link-on-reopen, but after the PC\'s A2DP channel opened')
     parser.add_argument('--disconnect-delay', type=float, default=0, metavar='S',
                         help="seconds until an HCI Disconnect from BlueCaster takes effect")
     parser.add_argument('--encryption-change-delay', type=float, default=0, metavar='S',
@@ -1339,6 +1375,9 @@ if __name__ == '__main__':
                         help='list dual channel but reject a configuration with it')
     parser.add_argument('--sbc-max-bitpool', type=int, default=53,
                         help='largest SBC bitpool the sink takes (default 53)')
+    parser.add_argument('--ssc-flags', type=lambda x: int(x, 0), default=0x3E,
+                        help='SSC: the flags the sink lists (default 0x3E: 44.1 / 48 kHz, HiFi, UHQ, no bit rate '
+                             'limit)')
     parser.add_argument('--aptxad-r2', action='store_true',
                         help='aptX Adaptive as an R2 sink lists it (default: R1, the B&W Px7 S2e)')
     parser.add_argument('--aptxad-rates', type=lambda x: int(x, 0),

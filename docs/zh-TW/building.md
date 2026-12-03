@@ -98,7 +98,8 @@ BlueCaster/
 │   ├── libopenaptx/        aptX / aptX HD / aptX LL encoder
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
-│   └── opus/               libopus (Opus encoder)
+│   ├── opus/               libopus (Opus encoder)
+│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
@@ -164,7 +165,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 1. `emu_sink.py` 會在同一處理程序內的連結上執行兩個 [Bumble](https://github.com/google/bumble) 虛擬控制器。
    - BlueCaster 透過 H4 over TCP（`127.0.0.1`）連線到其中一個控制器。
    - Bumble 的 A2DP 接收端使用另一個控制器，並記錄自己的 HCI 通訊。
-   - 接收端提供 SBC（支援 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05 與 aptX Adaptive。
+   - 接收端提供 SBC（支援 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive 與 SSC。
 2. `run_test.py` 會以開發用選項，對每種編解碼器執行 `bluecaster-core.exe --cli`：
    - `--hci-tcp`：以虛擬控制器取代 WinUSB
    - `--test-tone`：以左聲道 1 kHz / 右聲道 1.5 kHz 取代系統音訊
@@ -186,7 +187,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 
 | 選項 | 說明 |
 |:-------|:------------|
-| `--codecs sbc aac ...` | 只測試這些編解碼器（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）或協商案例（取樣率、低 bitpool、SBC 訊框設定、aptX Adaptive、...；`-h` 會列出全部）；預設：全部 |
+| `--codecs sbc aac ...` | 只測試這些編解碼器（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）或協商案例（取樣率、低 bitpool、SBC 訊框設定、aptX Adaptive、SSC、...；`-h` 會列出全部）；預設：全部 |
 | `--le-audio [case ...]` | 改為執行 LE Audio 案例（預設：全部） |
 | `--auracast [case ...]` | 改為執行 Auracast 案例（預設：全部） |
 | `--scan [case ...]` | 改為執行裝置掃描案例（`eir`、`name-request`） |
@@ -235,6 +236,7 @@ Bumble 套件只是測試工具，不屬於 BlueCaster（請參閱 THIRD_PARTY_L
 | fdk-aac | git 子模組 | v3.0.0 | FDK AAC License |
 | LHDC V5 編碼器 | git 子模組 | 依固定的版本 | Apache-2.0 |
 | libopus | git 子模組 | v1.6.1 | BSD-3-Clause |
+| SSC 編碼器 | git 子模組 | 依固定的版本 | BSD-3-Clause |
 | GPUI、Rust crate | Cargo | `Cargo.lock` | MIT / Apache-2.0 等（發行版本中的 `licenses/third-party/rust-crates.txt`） |
 
 {: .warning }

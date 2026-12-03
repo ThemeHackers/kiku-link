@@ -68,7 +68,7 @@ BlueCaster가 내장 어댑터를 사용하는 동안에는 Windows에서 Blueto
 
 ## 아직 검증되지 않음
 
-- **실제 헤드폰에서의 코덱**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
+- **실제 헤드폰에서의 코덱**: aptX HD, aptX Low Latency, Opus, Opus 05, SSC, FastStream
 - **LE Audio** (실험적, 개발자 모드): 실제 어댑터에서는 아직 불안정
 - **ARM64용 Windows**와 **Windows 10에서의 v2 이상**
 

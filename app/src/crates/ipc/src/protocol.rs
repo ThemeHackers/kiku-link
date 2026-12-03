@@ -1104,7 +1104,7 @@ pub struct Profile {
     pub name: String,
     pub device_address: String,
     pub device_name: String,
-    /// auto, ldac, aptxhd, aptxll, aptx, aptxad, sbcxq, sbc, aac, lhdcv5, opus, opus05, faststream
+    /// auto, ldac, aptxhd, aptxll, aptx, aptxad, sbcxq, sbc, aac, lhdcv5, opus, opus05, ssc, faststream
     pub codec: String,
     /// hq, sq, mq; mhq for LHDC V5; ll for aptX Adaptive
     pub quality: String,
@@ -1388,6 +1388,10 @@ fn yes() -> bool {
     true
 }
 
+fn device_order_by_name() -> String {
+    "name".into()
+}
+
 fn headset_mic_off() -> String {
     "off".into()
 }
@@ -1535,6 +1539,22 @@ impl Default for DevLog {
     }
 }
 
+/// Developer > Crossfeed (issue #699): how much of each channel the other
+/// ear hears, for headphones. The presets are bs2b's: the cut frequency and
+/// how far under the channel's own the other one arrives below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Crossfeed {
+    #[default]
+    Off,
+    /// 700 Hz, 4.5 dB
+    Default,
+    /// 700 Hz, 6 dB
+    ChuMoy,
+    /// 650 Hz, 9.5 dB
+    JanMeier,
+}
+
 /// Application settings the UI edits
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 
@@ -1552,6 +1572,10 @@ pub struct Settings {
     /// and a click on the tray icon opens the main window, not the flyout
     #[serde(default)]
     pub flyout_with_quick_settings: bool,
+    /// The order of the saved devices on Home, in the side list and in
+    /// Audio Devices: "name" (by name) or "added" (as they were added)
+    #[serde(default = "device_order_by_name")]
+    pub device_order: String,
     /// A notification when a device connects: its codec, what the codec
     /// runs with, the battery (on by default)
     #[serde(default = "yes")]
@@ -1613,6 +1637,10 @@ pub struct Settings {
     /// is on
     #[serde(default)]
     pub all_audio_devices: bool,
+    /// Developer > Crossfeed for stereo streams (off by default), in force
+    /// while developer_mode is on; a change applies to the stream running
+    #[serde(default)]
+    pub crossfeed: Crossfeed,
     /// Developer mode: receiver test, HCI capture, debug details
     pub developer_mode: bool,
     /// Adapter > Share with Windows (experimental): sharing is on. In
@@ -2486,10 +2514,17 @@ pub enum Method {
         #[serde(default)]
         code: Option<String>,
         quality: String,
-        /// A matrix layout's rear (RL RR): "hq" or "sq"; None: `quality`
+        /// A matrix layout's rear (RL RR): as `quality`; None: `quality`
         #[ts(optional = nullable)]
         #[serde(default)]
         rear_quality: Option<String>,
+        /// "normal" (presentation delay 40 ms, the configuration's
+        /// transport latency and RTN), "low" (20 ms, 20 ms, RTN 2) or
+        /// "lowest" (10 ms, 10 ms, RTN 1); absent: normal. Another:
+        /// stream.bad_latency
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        latency: Option<String>,
         #[ts(optional = nullable)]
         #[serde(default)]
         mono: Option<bool>,
@@ -2723,6 +2758,22 @@ pub enum Method {
         #[ts(optional = nullable)]
         #[serde(default)]
         source_name: Option<String>,
+    },
+    /// -> bool: the running broadcast takes another quality and latency in
+    /// place (`quality`, `rear_quality`, `latency` as for
+    /// stream.start_broadcast): its advertising stays, its BIGs are set up
+    /// again with the new configuration (receivers synchronized to it pick
+    /// the new BIG up); false: none streams. Errors stream.bad_quality,
+    /// stream.bad_latency.
+    #[serde(rename = "auracast.set_quality")]
+    AuracastSetQuality {
+        quality: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        rear_quality: Option<String>,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        latency: Option<String>,
     },
     /// -> bool: the broadcast's level follows the Windows volume of the
     /// device its audio comes from, and moves it (`follow`), or no longer

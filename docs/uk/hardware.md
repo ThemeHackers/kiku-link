@@ -68,7 +68,7 @@ nav_order: 2.5
 
 ## Ще не перевірено
 
-- **Кодеки на справжніх навушниках**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
+- **Кодеки на справжніх навушниках**: aptX HD, aptX Low Latency, Opus, Opus 05, SSC, FastStream
 - **LE Audio** (експериментально, режим розробника): на справжніх адаптерах поки що працює ненадійно
 - **Windows на ARM64** і **Windows 10 з v2 або новішою**
 

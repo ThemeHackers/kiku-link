@@ -67,7 +67,7 @@ While BlueCaster uses a built-in adapter, Windows has no Bluetooth. No reports f
 
 ## Not verified yet
 
-- **Codecs on real headphones**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
+- **Codecs on real headphones**: aptX HD, aptX Low Latency, Opus, Opus 05, SSC, FastStream
 - **LE Audio** (experimental, developer mode): not reliable on real adapters yet
 - **Windows on ARM64**, and **Windows 10 with v2 or later**
 

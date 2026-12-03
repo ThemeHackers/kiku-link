@@ -68,7 +68,7 @@ BlueCaster が内蔵アダプターを使っている間は、Windows の Blueto
 
 ## まだ検証していないもの {#not-verified-yet}
 
-- **実際のヘッドホンでのコーデック**: aptX HD、aptX Low Latency、Opus、Opus 05、FastStream
+- **実際のヘッドホンでのコーデック**: aptX HD、aptX Low Latency、Opus、Opus 05、SSC、FastStream
 - **LE Audio**（実験的、開発者モード）: 実際のアダプターではまだ安定して動作しません
 - **ARM64 版 Windows** と **v2 以降での Windows 10**
 

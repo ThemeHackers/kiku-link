@@ -287,7 +287,7 @@ sequenceDiagram
   - The device's profile keeps its chosen codec for when the setting is turned off.
 - **Codec order**: follows the order the user set by dragging the device's cards (the profile's `codec_order`; `codec::AutoOrder`, empty for highest sound quality first).
   - The order applies to Auto's pick and to a chosen codec's fallback, including under Auto-select.
-  - FastStream and Opus 05 are never Auto's pick or a fallback.
+  - FastStream, Opus 05 and SSC are never Auto's pick or a fallback.
 - **aptX-family sample rate**: 44.1 or 48 kHz, from the rates the remote advertises. WASAPI resamples the capture.
   - aptX Adaptive uses 48 kHz. It uses 96 kHz when 96 kHz is chosen, the quality is High, and the sink is R2 and lists 96 kHz.
 - **Sample rate set to Auto** (also under Auto-select): requests 48 kHz. If the sink does not list 48 kHz, each codec's picker takes the best rate the sink lists (issue #86: not the highest listed rate, nor the Windows mix rate).
@@ -316,7 +316,7 @@ The 2.0.2 betas had one codec order for all devices, `auto_order` in settings.js
 
 - **Stack**
   - Run BTstack with the USB (or TCP) HCI transport on its own thread
-  - Register stream endpoints: vendor codecs (LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive) plus SBC (also used by SBC XQ) and AAC: 11 in all (BTstack's `MAX_NR_AVDTP_STREAM_ENDPOINTS`)
+  - Register stream endpoints: vendor codecs (LDAC, aptX HD, aptX, aptX LL, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC) plus SBC (also used by SBC XQ) and AAC: 12 in all (BTstack's `MAX_NR_AVDTP_STREAM_ENDPOINTS`)
   - Register SDP records: A2DP Source, AVRCP Controller, AVRCP Target, and HFP Audio Gateway (for the battery level only, while that setting is on)
 - **Connections**
   - Manage SSP pairing (Just Works, General Bonding; link keys persisted)
@@ -392,6 +392,7 @@ Developer mode's Vendors tab sets when each module runs (Auto, Always, Never) an
 | LDAC | libldac (AOSP) | 330/660/990 kbps | High/Medium/Low (HQ/SQ/MQ) modes, ABR |
 | aptX Adaptive | aptx-adaptive (pure-Rust encoder of AKS-Logic/aptx-adaptive-linux, MIT) | 427 kbps High, 265 kbps Low Latency (R2 sinks: 270); ABR steps down to 364/318 (R2: 270/204) | 48 kHz stereo (96 kHz in High when chosen, to an R2 sink that lists it: 646/340/255 kbps), 24-bit; one codec packet per media packet behind BlueCaster's own RTP header; ABR in High; Auto takes it after LHDC V5 and LDAC |
 | Opus | libopus 1.6.1 | 256 kbps (stereo; mono half) | Android's A2DP Opus: 48 kHz, 20 ms frames (10 ms if the sink has only that), constrained VBR capped to the media payload, one frame per packet, 1-byte media payload header, RTP header |
+| SSC | ssc-enc (open-source SSC encoder, built on libopus 1.1's CELT) | 192 kbps (96 kHz: 584); ABR steps down to 128/88 (96 kHz: 291/152); at most 128 to a sink without the unlimited flag | Samsung Scalable / Seamless Codec, developer mode only: 44.1/48 kHz 16-bit, 48 kHz 24-bit, 96 kHz 24-bit, stereo; 864-sample frames with a 4-byte header that states the bit rate; one frame per packet (two at 291 and 152 kbps), no media payload header, RTP header |
 | aptX HD | libopenaptx | 576 kbps | 24-bit input, fixed rate, RTP header |
 | aptX | libopenaptx | 352/384 kbps (44.1/48 kHz) | 16-bit stereo, no RTP header |
 | aptX LL | libopenaptx | 352 kbps | ~32 ms latency, no RTP header, packets ≤ ~7.5 ms |
@@ -453,6 +454,7 @@ Non-standard codecs are registered as Vendor Specific in AVDTP:
 | aptX Low Latency | CSR (0x0000000A) or Qualcomm (0x000000D7) | 0x0002 |
 | FastStream | CSR (0x0000000A) | 0x0001 |
 | Opus 05 | The Linux Foundation (0x000005F1, PipeWire) | 0x1005 |
+| SSC | Samsung (0x00000075) | 0x0103 |
 
 AAC and SBC use standard A2DP codec IDs defined in the A2DP specification.
 
@@ -564,6 +566,6 @@ Everything is stored in the settings folder, `%APPDATA%\BlueCaster`, or the fold
 - **Pairing**: BlueCaster uses SSP Just Works with General Bonding. Link keys are saved to a local file or imported from Windows' Bluetooth for the adapter.
 - **Second adapter recommended**: Keep the built-in Bluetooth for Windows and use a dedicated USB adapter for BlueCaster.
 - **Auto codec selection priority** (by sound quality, issue #86): LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
-  - FastStream and Opus 05 are used only when chosen.
+  - FastStream, Opus 05 and SSC are used only when chosen.
   - A chosen codec that the device no longer offers falls back to the first codec in the device's order that the device offers.
   - A codec chosen on its card although the device does not offer it is requested anyway (`codec_forced`, no fallback).

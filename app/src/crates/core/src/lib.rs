@@ -12,6 +12,7 @@ pub mod auracast_assist;
 pub mod auracast_last;
 pub mod broadcast_volume;
 pub mod compat;
+pub mod crossfeed;
 pub mod default_input;
 pub mod devices;
 mod health;

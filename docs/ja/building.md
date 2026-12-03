@@ -98,7 +98,8 @@ BlueCaster/
 │   ├── libopenaptx/        aptX / aptX HD / aptX LL encoder
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
-│   └── opus/               libopus (Opus encoder)
+│   ├── opus/               libopus (Opus encoder)
+│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
@@ -164,7 +165,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 1. `emu_sink.py` は、プロセス内のリンクでつないだ 2 つの [Bumble](https://github.com/google/bumble) 仮想コントローラーを動かします。
    - BlueCaster は、そのうち 1 つに H4 over TCP（`127.0.0.1`）で接続します。
    - もう 1 つは Bumble の A2DP シンクが使い、HCI の通信を記録します。
-   - このシンクは SBC（SBC XQ 対応）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive を提示します。
+   - このシンクは SBC（SBC XQ 対応）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive、SSC を提示します。
 2. `run_test.py` は、コーデックごとに `bluecaster-core.exe --cli` を開発用のオプション付きで実行します。
    - `--hci-tcp`: WinUSB の代わりに仮想コントローラーを使う
    - `--test-tone`: システムの音の代わりに左 1 kHz / 右 1.5 kHz のトーン
@@ -186,7 +187,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 
 | オプション | 説明 |
 |:-------|:------------|
-| `--codecs sbc aac ...` | これらのコーデック（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）またはネゴシエーションのケース（サンプルレート、低い bitpool、SBC のフレーム設定、aptX Adaptive、...。`-h` で一覧を表示）だけをテスト。既定: すべて |
+| `--codecs sbc aac ...` | これらのコーデック（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）またはネゴシエーションのケース（サンプルレート、低い bitpool、SBC のフレーム設定、aptX Adaptive、SSC、...。`-h` で一覧を表示）だけをテスト。既定: すべて |
 | `--le-audio [case ...]` | 代わりに LE Audio のケースを実行（既定: すべて） |
 | `--auracast [case ...]` | 代わりに Auracast のケースを実行（既定: すべて） |
 | `--scan [case ...]` | 代わりにデバイス検索のケースを実行（`eir`、`name-request`） |
@@ -235,6 +236,7 @@ Bumble のパッケージはテスト用のツールで、BlueCaster には含�
 | fdk-aac | git サブモジュール | v3.0.0 | FDK AAC License |
 | LHDC V5 エンコーダー | git サブモジュール | 固定したコミット | Apache-2.0 |
 | libopus | git サブモジュール | v1.6.1 | BSD-3-Clause |
+| SSC エンコーダー | git サブモジュール | 固定したコミット | BSD-3-Clause |
 | GPUI、Rust のクレート | Cargo | `Cargo.lock` | MIT / Apache-2.0 など（リリースの `licenses/third-party/rust-crates.txt`） |
 
 {: .warning }

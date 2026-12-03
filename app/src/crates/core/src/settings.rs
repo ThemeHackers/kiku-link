@@ -59,6 +59,10 @@ fn default_language() -> String {
 fn pick_language(tags: &[String]) -> &'static str {
     tags.iter().find_map(|t| app_language_for(t)).unwrap_or("en")
 }
+fn default_device_order() -> String {
+    "name".into()
+}
+
 fn default_theme() -> String {
     "system".into()
 }
@@ -120,6 +124,10 @@ pub struct Settings {
     /// The flyout opens above Windows 11's Quick Settings, along with them,
     /// and a click on the tray icon opens the main window (off by default)
     pub flyout_with_quick_settings: bool,
+    /// The order of the saved devices on Home, in the side list and in
+    /// Audio Devices: "name" (by name, the default) or "added"
+    #[serde(default = "default_device_order")]
+    pub device_order: String,
     /// A notification when a device connects (issue #86): its name, codec,
     /// what the codec runs with and the battery. On by default.
     #[serde(default = "default_true")]
@@ -210,6 +218,9 @@ pub struct Settings {
     /// the Output and Input Source lists offer every output, the 16-channel
     /// cable and the other side's cable too (only with debug_mode on)
     pub all_audio_devices: bool,
+    /// Developer > "Crossfeed" (off by default, issue #699): in force only
+    /// with debug_mode on ([`Settings::crossfeed`])
+    pub crossfeed: ipc::Crossfeed,
     /// Developer > "Keyboard and mouse through BlueCaster" (experimental,
     /// dangerous; issue #413): in force only with debug_mode on
     /// ([`Settings::hid_host`]). Only crate::hid's confirmation turns it on.
@@ -436,6 +447,7 @@ impl Default for Settings {
             minimize_to_tray: true,
             tray_click_opens_window: false,
             flyout_with_quick_settings: false,
+            device_order: default_device_order(),
             notify_connected: true,
             battery_low_percent: default_battery_low(),
             resync_hotkey: String::new(),
@@ -458,6 +470,7 @@ impl Default for Settings {
             mute_output: false,
             volume_mixer: false,
             all_audio_devices: false,
+            crossfeed: ipc::Crossfeed::Off,
             hid_host: false,
             debug_mode: false,
             shared_radio_enabled: false,
@@ -594,6 +607,11 @@ impl Settings {
         let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
         (self.debug_mode && self.shared_radio_enabled && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
             .then(|| (self.shared_radio_adapter.clone(), peers))
+    }
+
+    /// The crossfeed in force: off outside developer mode
+    pub fn crossfeed(&self) -> ipc::Crossfeed {
+        if self.debug_mode { self.crossfeed } else { ipc::Crossfeed::Off }
     }
 
     /// Whether a stream mutes the default output device

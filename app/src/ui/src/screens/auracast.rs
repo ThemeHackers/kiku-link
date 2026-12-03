@@ -19,8 +19,8 @@ use ipc::{AudioDevice, AuracastReceiverCandidate, AuracastReceiverStatus, Auraca
 use ui_model::i18n::t;
 use ui_model::t;
 use ui_model::view::auracast::{
-    Arrangement, Channels, Choices, DeviceNames, MAX_BIGS, PairMode, Quality, ReceiverPick, SOURCE_SETTLE_MS, Session,
-    SingleLayout, Source, SourceParams, arrangements, auracast_adapter_choices, followable, receiver_options,
+    Arrangement, Channels, Choices, DeviceNames, Latency, MAX_BIGS, PairMode, Quality, ReceiverPick, SOURCE_SETTLE_MS,
+    Session, SingleLayout, Source, SourceParams, arrangements, auracast_adapter_choices, followable, receiver_options,
     receiver_status_text, settled_source, show_adapter, source_of_info, source_options, source_params,
 };
 
@@ -339,6 +339,32 @@ impl Auracast {
         .detach();
     }
 
+    /// The quality or the latency (`patch`): the running broadcast takes it
+    /// in place (auracast.set_quality); not taken (a start or stop under
+    /// way), the choice goes back
+    fn change_quality(&mut self, patch: Box<dyn FnOnce(&mut Choices)>, cx: &mut Context<Self>) {
+        let before = self.session.read(cx).choices.clone();
+        self.set(cx, patch);
+        let st = self.stream(cx);
+        let s = self.session.read(cx);
+        if !s.s.live(&st) || s.choices.quality_request() == before.quality_request() {
+            return;
+        }
+        let task = app::run(app::request::<bool>(s.choices.quality_request(), cx), cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if task.await.unwrap_or(false) {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.set(cx, |c| {
+                    (c.quality, c.latency) = (before.quality, before.latency);
+                    (c.front_quality, c.rear_quality) = (before.front_quality, before.rear_quality);
+                });
+            });
+        })
+        .detach();
+    }
+
     /// The source: the running broadcast switches to it in place
     fn change_source(&mut self, source: Source, cx: &mut Context<Self>) {
         let before = self.session.read(cx).choices.source.clone();
@@ -434,6 +460,7 @@ fn pair_row(
     mode: PairMode,
     rate: Quality,
     disabled: bool,
+    rate_disabled: bool,
     on_mode: impl Fn(&PairMode, &mut Window, &mut App) + 'static,
     on_rate: impl Fn(&Quality, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
@@ -443,8 +470,6 @@ fn pair_row(
         (PairMode::Subgroups, "ui.dev.auracast_pair_subgroups"),
         (PairMode::Off, "ui.dev.auracast_pair_off"),
     ];
-    let rates =
-        [(Quality::Hq, "ui.dev.auracast_48"), (Quality::Mq, "ui.dev.auracast_32"), (Quality::Sq, "ui.dev.auracast_24")];
     ui::row().child(div().child(label)).child(
         div()
             .flex()
@@ -457,16 +482,48 @@ fn pair_row(
                 modes.into_iter().map(|(v, k)| Choice::new(v, t(k)).disabled(disabled)).collect(),
                 on_mode,
             ))
-            .child(ui::segmented(
+            .child(ui::select_labelled(
                 SharedString::from(format!("{id}-rate")),
+                t("ui.dev.auracast_quality"),
                 &rate,
-                rates
-                    .into_iter()
-                    .map(|(v, k)| Choice::new(v, t(k)).disabled(disabled || mode == PairMode::Off))
-                    .collect(),
+                quality_choices(),
+                rate_disabled || mode == PairMode::Off,
                 on_rate,
             )),
     )
+}
+
+/// The latencies, each with its presentation delay
+fn latency_choices() -> Vec<Choice<Latency>> {
+    Latency::ALL
+        .into_iter()
+        .map(|l| {
+            let name = match l {
+                Latency::Normal => t("ui.dev.auracast_latency_normal"),
+                Latency::Low => t("ui.dev.auracast_latency_low"),
+                Latency::Lowest => t("ui.dev.auracast_latency_lowest"),
+            };
+            Choice::new(l, format!("{name} ({})", t!("ui.dev.auracast_ms", l.delay_ms())))
+        })
+        .collect()
+}
+
+/// The broadcast configurations, each with its rate and bitrate per channel
+fn quality_choices() -> Vec<Choice<Quality>> {
+    Quality::ALL
+        .into_iter()
+        .map(|q| {
+            let name = match q {
+                Quality::Hq124 => t("ui.dev.auracast_hq124"),
+                Quality::Hq => t("ui.dev.auracast_hq"),
+                Quality::Hq80 => t("ui.dev.auracast_hq80"),
+                Quality::Mq => t("ui.dev.auracast_mq"),
+                Quality::Sq => t("ui.dev.auracast_sq"),
+                Quality::Lq => t("ui.dev.auracast_lq"),
+            };
+            Choice::new(q, format!("{name} · {}", t!("ui.dev.auracast_kbps", q.kbps())))
+        })
+        .collect()
 }
 
 impl Render for Auracast {
@@ -536,7 +593,8 @@ impl Render for Auracast {
                 .when_some(summary.filter(|x| !x.is_empty()), |d, sum| d.child(ui::muted(sum, cx)))
         });
 
-        let set_q = set.clone();
+        let (this_q, this_l) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let quality_locked = s.quality_locked(&st);
         let set_ch = set.clone();
         let sources = {
             let names = &self.session.read(cx).names;
@@ -569,20 +627,33 @@ impl Render for Auracast {
                 Input::new(&self.code).aria_label(t("ui.dev.auracast_code")).disabled(locked).w(px(260.)),
                 cx,
             ))
-            .child(choice(
+            .child(ui::row().child(div().child(t("ui.dev.auracast_quality"))).child(ui::select_labelled(
                 "auracast-quality",
                 t("ui.dev.auracast_quality"),
                 &c.quality,
-                locked || c.matrix(),
-                vec![
-                    (Quality::Hq, t("ui.dev.auracast_hq")),
-                    (Quality::Mq, t("ui.dev.auracast_mq")),
-                    (Quality::Sq, t("ui.dev.auracast_sq")),
-                ],
+                quality_choices(),
+                quality_locked || c.matrix(),
                 move |v: &Quality, _, cx| {
                     let v = *v;
-                    set_q(Box::new(move |c| c.quality = v), cx);
+                    let _ = this_q.update(cx, |this, cx| this.change_quality(Box::new(move |c| c.quality = v), cx));
                 },
+            )))
+            .child(ui::field(
+                t("ui.dev.auracast_latency"),
+                Some(t("ui.dev.auracast_latency_hint").into()),
+                None,
+                ui::select_labelled(
+                    "auracast-latency",
+                    t("ui.dev.auracast_latency"),
+                    &c.latency,
+                    latency_choices(),
+                    quality_locked,
+                    move |v: &Latency, _, cx| {
+                        let v = *v;
+                        let _ = this_l.update(cx, |this, cx| this.change_quality(Box::new(move |c| c.latency = v), cx));
+                    },
+                ),
+                cx,
             ))
             .child(choice(
                 "auracast-channels",
@@ -601,6 +672,21 @@ impl Render for Auracast {
                     set_ch(Box::new(move |c| c.set_channels(v)), cx);
                 },
             ))
+            .when(c.channels == Channels::Split, |d| {
+                let set_located = set.clone();
+                d.child(ui::toggle(
+                    "auracast-split-located",
+                    t("ui.dev.auracast_split_located"),
+                    Some(t("ui.dev.auracast_split_located_hint").into()),
+                    c.split_located,
+                    locked,
+                    move |v: &bool, _, cx| {
+                        let v = *v;
+                        set_located(Box::new(move |c| c.split_located = v), cx);
+                    },
+                    cx,
+                ))
+            })
             .when(c.channels == Channels::Single, |d| {
                 let set_single = set.clone();
                 d.child(ui::field(
@@ -653,7 +739,11 @@ impl Render for Auracast {
 
         let mixer = c.mixed().then(|| {
             let bigs = c.bigs();
-            let (set_fm, set_fr, set_rm, set_rr) = (set.clone(), set.clone(), set.clone(), set.clone());
+            let (set_fm, set_rm) = (set.clone(), set.clone());
+            let (this_fr, this_rr) = (cx.entity().downgrade(), cx.entity().downgrade());
+            // The rates change while it streams (auracast.set_quality), the
+            // pairs' modes need a new broadcast
+            let rate_locked = s.quality_locked(&st);
             let pairs: Vec<AnyElement> = vec![
                 pair_row(
                     "auracast-front",
@@ -661,13 +751,15 @@ impl Render for Auracast {
                     c.front,
                     c.front_quality,
                     locked,
+                    rate_locked,
                     move |v, _, cx| {
                         let v = *v;
                         set_fm(Box::new(move |c| c.front = v), cx);
                     },
                     move |v, _, cx| {
                         let v = *v;
-                        set_fr(Box::new(move |c| c.front_quality = v), cx);
+                        let _ = this_fr
+                            .update(cx, |this, cx| this.change_quality(Box::new(move |c| c.front_quality = v), cx));
                     },
                 )
                 .into_any_element(),
@@ -677,13 +769,15 @@ impl Render for Auracast {
                     c.rear,
                     c.rear_quality,
                     locked,
+                    rate_locked,
                     move |v, _, cx| {
                         let v = *v;
                         set_rm(Box::new(move |c| c.rear = v), cx);
                     },
                     move |v, _, cx| {
                         let v = *v;
-                        set_rr(Box::new(move |c| c.rear_quality = v), cx);
+                        let _ = this_rr
+                            .update(cx, |this, cx| this.change_quality(Box::new(move |c| c.rear_quality = v), cx));
                     },
                 )
                 .into_any_element(),

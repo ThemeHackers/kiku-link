@@ -1521,6 +1521,8 @@ fn peer_params(host: &BtHost, remote: &RemoteCaps, kind: CodecKind, channels: u3
         aptxad_r2: kind == CodecKind::AptxAdaptive && remote.aptxad_r2(),
         // As the SET_CONFIGURATION asked for it (configuration_with)
         lhdcv5_low_latency: kind == CodecKind::LhdcV5 && remote.lhdcv5_low_latency(asks(req, kind, remote)),
+        // As the SET_CONFIGURATION has it (configuration_with)
+        ssc_unlimited: kind == CodecKind::Ssc && remote.ssc_unlimited(),
     }
 }
 
@@ -1680,6 +1682,7 @@ fn start_pipeline(
                 move || zero() || crate::mute_output::key_silenced()
             })),
             media_eq: Some(crate::media_eq::handle()),
+            crossfeed: Some(crate::crossfeed::handle()),
         },
         sink,
         host.stats().clone(),
@@ -2105,8 +2108,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // aptX family, AAC: 44.1 / 48 kHz as the sink lists them; LHDC V5, LDAC:
     // their rates;
     // Opus, Opus 05: 48 kHz only; aptX Adaptive: 48 kHz, 96 kHz when the
-    // profile asks for it (HQ, an R2 sink that lists it). WASAPI resamples
-    // to the requested rate.
+    // profile asks for it (HQ, an R2 sink that lists it); SSC: 44.1 / 48 /
+    // 96 kHz as the sink lists its modes. WASAPI resamples to the requested
+    // rate.
     let picked = match kind {
         CodecKind::Aptx | CodecKind::AptxHd | CodecKind::AptxLl => remote.pick_aptx_sample_rate(kind, preferred),
         CodecKind::LhdcV5 => remote.pick_lhdcv5_sample_rate(preferred),
@@ -2114,6 +2118,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         CodecKind::FastStream => remote.pick_faststream_sample_rate(preferred),
         CodecKind::AptxAdaptive => remote.pick_aptxad_sample_rate(preferred, req.quality.for_codec(kind)),
         CodecKind::Opus | CodecKind::Opus05 => 48000,
+        CodecKind::Ssc => remote.pick_ssc_sample_rate(preferred),
         CodecKind::Aac => remote.pick_aac_sample_rate(preferred),
         CodecKind::Sbc | CodecKind::SbcXq if preferred != 44100 => 48000,
         _ => preferred,
@@ -2158,10 +2163,12 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     );
 
     // LDAC, aptX HD and LHDC V5 carry 24-bit unless the profile says 16
-    // (LHDC V5 only when the sink has 24-bit); aptX Adaptive always
+    // (LHDC V5 only when the sink has 24-bit); aptX Adaptive always; SSC by
+    // its mode (96 kHz 24-bit, 44.1 kHz 16-bit, 48 kHz either)
     let source_16bit = req.bit_depth.is_none() && mix.is_some_and(|m| m.bits <= 16);
     let bits: u8 = match (kind, req.bit_depth) {
         (CodecKind::AptxAdaptive, _) => 24,
+        (CodecKind::Ssc, depth) => remote.ssc_bits(format.sample_rate, depth == Some(16) || source_16bit),
         (_, Some(16)) => 16,
         // Matching a 16-bit source (developer mode)
         _ if source_16bit => 16,
@@ -2298,7 +2305,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         bits_per_sample: bits,
         // For AAC: variable bit rate, where the sink lists it
         abr: req.abr
-            && (matches!(kind, CodecKind::Ldac | CodecKind::LhdcV5 | CodecKind::AptxAdaptive)
+            && (matches!(kind, CodecKind::Ldac | CodecKind::LhdcV5 | CodecKind::AptxAdaptive | CodecKind::Ssc)
                 || (kind == CodecKind::Aac && vbr))
             || sbc_abr(&req, kind),
         peer: peer_params(&host, &remote, kind, channels, &req),

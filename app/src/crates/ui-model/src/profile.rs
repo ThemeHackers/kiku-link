@@ -214,6 +214,19 @@ pub fn device_profile<'a>(snap: ProfilesView<'a>, address: &str, le_audio: bool)
         .copied()
 }
 
+/// The saved devices go by name (else as they were added), on Home, in
+/// the side list and in Audio Devices alike
+pub fn devices_by_name(s: &Settings) -> bool {
+    s.device_order != "added"
+}
+
+/// Name order without regard to case; the same name by address, a device
+/// without a name after the named ones
+pub fn name_order(a: (&str, &str), b: (&str, &str)) -> std::cmp::Ordering {
+    let key = |(name, address): (&str, &str)| (name.is_empty(), name.to_lowercase(), address.to_uppercase());
+    key(a).cmp(&key(b))
+}
+
 /// LE Audio in force: its setting counts only in developer mode (issue
 /// #86), as the core has it
 pub fn le_audio_on(s: &Settings) -> bool {
@@ -226,11 +239,15 @@ pub fn hearing_aids_on(s: &Settings) -> bool {
     s.hearing_aids && s.developer_mode
 }
 
-/// The saved devices with their profiles, in the saved list's order; LE
-/// Audio entries only with LE Audio on, hearing aids only with hearing aids
-/// on.
+/// The saved devices with their profiles, by name or as they were added
+/// (the setting device_order); LE Audio entries only with LE Audio on,
+/// hearing aids only with hearing aids on.
 pub fn audio_entries(snap: &Snapshot) -> Vec<AudioEntry> {
-    listed_devices(&snap.devices, le_audio_on(&snap.settings), hearing_aids_on(&snap.settings))
+    let mut listed = listed_devices(&snap.devices, le_audio_on(&snap.settings), hearing_aids_on(&snap.settings));
+    if devices_by_name(&snap.settings) {
+        listed.sort_by(|a, b| name_order((&a.name, &a.address), (&b.name, &b.address)));
+    }
+    listed
         .into_iter()
         .filter(|d| d.saved)
         .map(|d| AudioEntry {

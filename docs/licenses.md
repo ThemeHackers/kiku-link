@@ -21,7 +21,7 @@ The distributed `bluecaster-core.exe` includes [BTstack](https://github.com/blue
 
 **[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)** lists every third-party component.
 
-- **Components**: BTstack, libldac, libopenaptx, fdk-aac, the LHDC V5 encoder, libopus, the aptX Adaptive encoder, the Rust crates, GPUI and others.
+- **Components**: BTstack, libldac, libopenaptx, fdk-aac, the LHDC V5 encoder, libopus, the SSC encoder, the aptX Adaptive encoder, the Rust crates, GPUI and others.
 - **For each component**: the pinned version, the license, the obligations, and patent, trademark and certification notes.
 
 Where to find the file and the license texts:

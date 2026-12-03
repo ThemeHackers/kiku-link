@@ -288,7 +288,7 @@ sequenceDiagram
   - 為裝置選擇的編解碼器會保留在設定檔中，供關閉此設定時使用。
 - **編解碼器順序**：依照使用者拖曳裝置卡片排出的順序（設定檔的 `codec_order`；`codec::AutoOrder`，空白表示依音質由高到低）。
   - 這個順序決定「自動」的選擇，以及所選編解碼器的替代選擇，自動選擇開啟時亦同。
-  - FastStream 與 Opus 05 永遠不會成為「自動」的選擇或替代選擇。
+  - FastStream、Opus 05 與 SSC 永遠不會成為「自動」的選擇或替代選擇。
 - **aptX 系列的取樣率**：從遠端公告的取樣率中選擇 44.1 或 48 kHz。擷取的音訊由 WASAPI 重新取樣。
   - aptX Adaptive 使用 48 kHz。選擇 96 kHz、品質為高，且接收端為 R2 並列出 96 kHz 時，則使用 96 kHz。
 - **取樣率設為「自動」**（自動選擇開啟時亦同）：要求 48 kHz。若接收端未列出 48 kHz，則由各編解碼器的選擇邏輯，從接收端列出的取樣率中選出最佳者（issue #86：不是列出的最高取樣率，也不是 Windows 的混音取樣率）。
@@ -317,7 +317,7 @@ sequenceDiagram
 
 - **堆疊**
   - 在專用執行緒上，以 USB（或 TCP）HCI 傳輸層執行 BTstack
-  - 註冊串流端點：廠商編解碼器（LDAC、aptX HD、aptX、aptX LL、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive），加上 SBC（SBC XQ 也使用）與 AAC，共 11 個（BTstack 的 `MAX_NR_AVDTP_STREAM_ENDPOINTS`）
+  - 註冊串流端點：廠商編解碼器（LDAC、aptX HD、aptX、aptX LL、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive、SSC），加上 SBC（SBC XQ 也使用）與 AAC，共 12 個（BTstack 的 `MAX_NR_AVDTP_STREAM_ENDPOINTS`）
   - 註冊 SDP 記錄：A2DP Source、AVRCP Controller、AVRCP Target，以及 HFP Audio Gateway（僅用於電量，該設定開啟時）
 - **連線**
   - 管理 SSP 配對（Just Works、General Bonding；保存連結金鑰）
@@ -393,6 +393,7 @@ sequenceDiagram
 | LDAC | libldac (AOSP) | 330/660/990 kbps | 高/中/低（HQ/SQ/MQ）模式、ABR |
 | aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux 的純 Rust 編碼器，MIT） | 高 427 kbps、低延遲 265 kbps（R2 接收端：270）；ABR 降至 364/318（R2：270/204） | 48 kHz 立體聲（選擇 96 kHz 時，對列出 96 kHz 的 R2 接收端於高品質使用 96 kHz：646/340/255 kbps）、24 位元；每個媒體封包一個編解碼器封包，前面加上 BlueCaster 自己的 RTP 標頭；高品質時使用 ABR；「自動」將它排在 LHDC V5 與 LDAC 之後 |
 | Opus | libopus 1.6.1 | 256 kbps（立體聲；單聲道為一半） | Android 的 A2DP Opus：48 kHz、20 ms 訊框（接收端只支援 10 ms 時使用 10 ms）、以媒體酬載大小為上限的受限 VBR、每個封包一個訊框、1 位元組媒體酬載標頭、RTP 標頭 |
+| SSC | ssc-enc（開放原始碼的 SSC 編碼器，以 libopus 1.1 的 CELT 為基礎） | 192 kbps（96 kHz：584）；ABR 降至 128/88（96 kHz：291/152）；接收端未設定「不限位元率」旗標時，最高 128 | Samsung Scalable / Seamless Codec，僅限開發人員模式：44.1/48 kHz 16 位元、48 kHz 24 位元、96 kHz 24 位元，立體聲；每個訊框 864 個樣本，帶有標示位元率的 4 位元組標頭；每個封包一個訊框（291 與 152 kbps 時為兩個）、沒有媒體酬載標頭、RTP 標頭 |
 | aptX HD | libopenaptx | 576 kbps | 24 位元輸入、固定位元率、RTP 標頭 |
 | aptX | libopenaptx | 352/384 kbps (44.1/48 kHz) | 16 位元立體聲、無 RTP 標頭 |
 | aptX LL | libopenaptx | 352 kbps | 約 32 ms 延遲、無 RTP 標頭、封包 ≤ 約 7.5 ms |
@@ -454,6 +455,7 @@ sequenceDiagram
 | aptX Low Latency | CSR (0x0000000A) 或 Qualcomm (0x000000D7) | 0x0002 |
 | FastStream | CSR (0x0000000A) | 0x0001 |
 | Opus 05 | The Linux Foundation (0x000005F1，PipeWire) | 0x1005 |
+| SSC | Samsung (0x00000075) | 0x0103 |
 
 AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 
@@ -565,6 +567,6 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 - **配對**：BlueCaster 使用 SSP Just Works 搭配 General Bonding。連結金鑰保存在本機檔案中，或從該介面卡的 Windows 藍牙匯入。
 - **建議使用第二個介面卡**：內建藍牙留給 Windows 使用，BlueCaster 則使用專用的 USB 介面卡。
 - **「自動」選擇編解碼器的優先順序**（依音質，issue #86）：LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC。
-  - FastStream 與 Opus 05 只在明確選擇時使用。
+  - FastStream、Opus 05 與 SSC 只在明確選擇時使用。
   - 所選的編解碼器若裝置已不再提供，會改用裝置順序中第一個裝置有提供的編解碼器。
   - 裝置未提供、但仍在卡片上選擇的編解碼器會照樣要求（`codec_forced`，不改用其他編解碼器）。

@@ -928,6 +928,7 @@ impl DevicePicker {
             ui_model::profile::le_audio_on(&snap.settings),
             ui_model::profile::hearing_aids_on(&snap.settings),
             self.props.classic_only,
+            ui_model::profile::devices_by_name(&snap.settings),
         );
         // One device, one entry (issue #86): its settings view goes by its key
         let keys: Vec<String> = saved.iter().map(|d| device_key(&d.address, d.le_audio)).collect();
@@ -990,7 +991,10 @@ impl Render for DevicePicker {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div() };
         let p = *cx.palette();
         let paired_rows: Vec<AnyElement> = if self.props.paired.is_some() {
-            paired_list(&snap.devices).iter().map(|d| self.row(d, "p", cx)).collect()
+            paired_list(&snap.devices, ui_model::profile::devices_by_name(&snap.settings))
+                .iter()
+                .map(|d| self.row(d, "p", cx))
+                .collect()
         } else {
             Vec::new()
         };

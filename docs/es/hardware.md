@@ -68,7 +68,7 @@ Mientras BlueCaster usa un adaptador integrado, Windows se queda sin Bluetooth. 
 
 ## Pendiente de verificar
 
-- **Códecs con auriculares reales**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
+- **Códecs con auriculares reales**: aptX HD, aptX Low Latency, Opus, Opus 05, SSC, FastStream
 - **LE Audio** (experimental, modo de desarrollador): todavía no es fiable con adaptadores reales
 - **Windows en ARM64** y **Windows 10 con la v2 o posterior**
 

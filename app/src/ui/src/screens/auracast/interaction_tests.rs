@@ -28,6 +28,7 @@ fn open(cx: &mut TestAppContext, follow: bool) -> (Harness, AnyWindowHandle, Ent
     h.answer("auracast.follow_volume", Answer::Ok(json!(follow)));
     h.answer("auracast.set_follow_volume", Answer::Ok(json!(false)));
     h.answer("auracast.set_source", Answer::Ok(json!(true)));
+    h.answer("auracast.set_quality", Answer::Ok(json!(true)));
     h.answer("stream.start_broadcast", Answer::Ok(Value::Null));
     let (w, view) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Auracast::new(window, cx)));
     (h, w, view)
@@ -80,6 +81,43 @@ fn a_device_chosen_while_live_goes_out_with_its_id_and_name(cx: &mut TestAppCont
     // A recording device: nothing to follow, the switch is off
     h.on(cx, w, |window, cx| window.click("auracast-follow", cx));
     assert!(h.calls("auracast.set_follow_volume").is_empty());
+}
+
+#[gpui_kit::test]
+fn a_quality_or_latency_chosen_while_live_goes_out_in_place(cx: &mut TestAppContext) {
+    let (mut h, w, view) = open(cx, false);
+    // Not live: kept for the start
+    h.on(cx, w, |_, cx| view.update(cx, |a, cx| a.change_quality(Box::new(|c| c.quality = Quality::Sq), cx)));
+    assert!(h.calls("auracast.set_quality").is_empty());
+    h.edit(cx, |s| {
+        s["stream"] = json!({"state": "streaming", "message": {"key": "status.broadcasting", "args": []}});
+    });
+    h.on(cx, w, |_, cx| view.update(cx, |a, cx| a.change_quality(Box::new(|c| c.latency = Latency::Lowest), cx)));
+    assert_eq!(h.calls("auracast.set_quality"), [json!({"quality": "sq", "rear_quality": null, "latency": "lowest"})]);
+    assert_eq!(choices(&view, cx).latency, Latency::Lowest);
+    // Not taken: the choice goes back
+    h.answer("auracast.set_quality", Answer::Ok(json!(false)));
+    h.on(cx, w, |_, cx| view.update(cx, |a, cx| a.change_quality(Box::new(|c| c.quality = Quality::Hq), cx)));
+    h.settle(cx);
+    assert_eq!(choices(&view, cx).quality, Quality::Sq);
+}
+
+#[gpui_kit::test]
+fn a_matrix_rate_chosen_while_live_goes_out_with_both_pairs(cx: &mut TestAppContext) {
+    let (mut h, w, view) = open(cx, false);
+    h.on(cx, w, |_, cx| {
+        view.update(cx, |a, cx| {
+            a.set(cx, |c| {
+                c.set_channels(Channels::Matrix);
+                (c.front_quality, c.rear_quality) = (Quality::Hq, Quality::Hq);
+            })
+        })
+    });
+    h.edit(cx, |s| {
+        s["stream"] = json!({"state": "streaming", "message": {"key": "status.broadcasting", "args": []}});
+    });
+    h.on(cx, w, |_, cx| view.update(cx, |a, cx| a.change_quality(Box::new(|c| c.rear_quality = Quality::Sq), cx)));
+    assert_eq!(h.calls("auracast.set_quality"), [json!({"quality": "hq", "rear_quality": "sq", "latency": null})]);
 }
 
 #[gpui_kit::test]

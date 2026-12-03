@@ -8,6 +8,7 @@ members = [
     "app/src/crates/fdkaac-sys",
     "app/src/crates/lhdcv5-sys",
     "app/src/crates/opus-sys",
+    "app/src/crates/ssc-sys",
     "app/src/crates/lc3-sys",
     "app/src/crates/win-sys",
     "app/src/crates/hci-transport",

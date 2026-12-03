@@ -68,7 +68,7 @@ Tant que BlueCaster utilise un adaptateur intégré, Windows n'a plus de Bluetoo
 
 ## Pas encore vérifié
 
-- **Codecs sur de vrais casques** : aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
+- **Codecs sur de vrais casques** : aptX HD, aptX Low Latency, Opus, Opus 05, SSC, FastStream
 - **LE Audio** (expérimental, mode développeur) : pas encore fiable sur les adaptateurs physiques
 - **Windows sur ARM64**, et **Windows 10 avec la v2 ou ultérieure**
 

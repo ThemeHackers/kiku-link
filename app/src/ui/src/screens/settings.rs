@@ -41,6 +41,25 @@ pub fn theme_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
     ))
 }
 
+/// The order of the saved devices on Home, in the side list and in Audio
+/// Devices
+fn device_order_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
+    let choices = vec![
+        Choice::new("name".to_owned(), t("settings.device_order_name")),
+        Choice::new("added".to_owned(), t("settings.device_order_added")),
+    ];
+    let value = if settings.device_order == "added" { "added" } else { "name" }.to_owned();
+    ui::setting_row(cx).child(div().child(t("settings.device_order"))).child(ui::segmented(
+        "device-order",
+        &value,
+        choices,
+        |v: &String, _, cx| {
+            let v = v.clone();
+            app::save_settings(move |s| s.device_order = v, cx);
+        },
+    ))
+}
+
 /// When the low battery notice comes, here and on the setup's last step
 pub fn battery_low_choice(settings: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
     let mut choices: Vec<Choice<u8>> =
@@ -247,6 +266,7 @@ impl Settings {
                 cx,
             ))
             .child(theme_choice(s, cx))
+            .child(device_order_choice(s, cx))
     }
 
     fn startup(&self, snap: &Snapshot, cx: &App) -> impl IntoElement + use<> {

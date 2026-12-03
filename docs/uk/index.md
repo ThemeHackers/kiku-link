@@ -40,6 +40,7 @@ BlueCaster передає на навушники Hi-Fi-кодеки, як-от 
 | SBC | до ~345 kbps | 44,1/48 kHz | 16 біт | ~150 ms |
 | FastStream | 198/216 kbps | 44,1/48 kHz | 16 біт | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 біт | -- |
+| SSC (Samsung) | 192 kbps (96 kHz: 584), з ABR до 88 (96 kHz: 152) | 44,1/48/96 kHz | 16/24 біт | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps на канал | 16/24/32/48 kHz | 16 біт | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps на канал | 32/48 kHz | 16 біт | ~30 ms |
 
@@ -61,6 +62,7 @@ BlueCaster передає на навушники Hi-Fi-кодеки, як-от 
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅ (лише музика, якщо вибрати його) |
 | Opus 05 (власний Opus від PipeWire) | ❌ | ❌ | ✅ (лише на пристрої з PipeWire) | ✅ (режим розробника, [докладніше](advanced#opus-05)) |
+| SSC (кодек Samsung для Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 режим розробника ([докладніше](advanced#ssc)) |
 | LC3 (LE Audio) | ❌ | ✅ з обладнанням LE Audio | ✅ | 🧪 режим розробника ([докладніше](usage#le-audio)) |
 
 ✅ підтримується · 🧪 експериментально · ❌ не підтримується. «Вбудовано» означає власне аудіо Bluetooth операційної системи, без BlueCaster. Стовпець Ubuntu стосується Ubuntu 26.04.
@@ -77,9 +79,10 @@ BlueCaster передає на навушники Hi-Fi-кодеки, як-от 
 | Opus | A2DP Opus від Android, 48 kHz, 256 kbps стерео. «Авто» ставить його нижче за aptX Adaptive |
 | SBC XQ | Підтверджено з Sony WH-1000XM4 (552 kbps). Якщо навушники його відхиляють, BlueCaster переходить на SBC |
 | FastStream | Лише музика. «Авто» ніколи його не вибирає |
+| SSC (Samsung) | Для Galaxy Buds. Лише в режимі розробника. «Авто» ніколи його не вибирає |
 
 {: .warning }
-**aptX HD, aptX Low Latency, Opus, Opus 05 і FastStream** ще не перевірено зі справжніми навушниками.
+**aptX HD, aptX Low Latency, Opus, Opus 05, SSC і FastStream** ще не перевірено зі справжніми навушниками.
 
 ## Режими захоплення звуку
 

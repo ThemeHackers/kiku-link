@@ -63,7 +63,7 @@ Usage: bluecaster-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
   -u <adapter>          USB Bluetooth adapter to use when several have WinUSB:
                         instance ID (USB\\VID_0BDA&PID_8771\\...), device path
                         (\\\\?\\usb#vid_0bda&pid_8771#...) or VID:PID (0bda:8771)
-  -c <codec>           ldac, aptxhd, aptxll, aptx, aptxad, sbcxq, sbc, aac, lhdcv5, opus, opus05, faststream, auto (default)
+  -c <codec>           ldac, aptxhd, aptxll, aptx, aptxad, sbcxq, sbc, aac, lhdcv5, opus, opus05, ssc, faststream, auto (default)
   -q <quality>          hq (default); sq, mq for LDAC and LHDC V5; mhq for LHDC V5; ll (low latency)
                         for aptX Adaptive (other codecs: hq, their highest bit rate)
   -a                    adaptive bit rate (LDAC, LHDC V5, aptX Adaptive; SBC / SBC XQ: bitpool)
@@ -155,6 +155,10 @@ LE Audio (experimental, LC3 over LE isochronous channels):
   --auracast-rear-preset <name>
                         use this BAP configuration for a matrix layout's rear
                         (e.g. 24_2_2 with a 48 kHz front; same frame duration)
+  --auracast-latency <normal|low|lowest>
+                        presentation delay 40 / 20 / 10 ms, transport latency
+                        the configuration's / 20 / 10 ms, retransmissions
+                        4 / 2 / 1 (default normal)
 
 Headset microphone:
   --headset-mic [on|auto]
@@ -261,6 +265,9 @@ Development / testing:
                         offer it
   --restart-on-link     start the session again as soon as its link is up, as
                         a setting changed while connecting does
+  --restart-streaming <s>
+                        start the first session again <s> seconds after it
+                        started streaming, as a codec switch does
   --restart             with --sessions: between sessions restart Bluetooth
                         as the Adapters page does, which connects again
   --le-sim-volume <level>[,<s>:<level>...]
@@ -348,6 +355,9 @@ struct Args {
     restart: bool,
     /// --restart-on-link: the first session starts again once its link is up
     restart_on_link: bool,
+    /// --restart-streaming: the first session starts again this many
+    /// seconds into its stream, on the link it kept
+    restart_streaming: Option<u64>,
     /// --wait-off: headphones turned off do not end the run
     wait_off: bool,
     le: LeArgs,
@@ -417,6 +427,8 @@ struct LeArgs {
     broadcast_layout: Option<String>,
     /// --auracast-rear-preset
     broadcast_rear_preset: Option<String>,
+    /// --auracast-latency
+    broadcast_latency: Option<String>,
     /// --auracast-volume, percent
     broadcast_volume: Option<u8>,
     /// --assist <address>[@n][=bis] (repeated): the receivers told to play
@@ -499,6 +511,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         sessions: 1,
         restart: false,
         restart_on_link: false,
+        restart_streaming: None,
         wait_off: false,
         le: LeArgs::default(),
         hid: HidArgs::default(),
@@ -525,7 +538,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                     None
                 } else {
                     Some(CodecKind::from_key(&c).ok_or_else(|| {
-                        format!("Unknown codec '{c}'. Use: ldac, aptxhd, aptxll, aptx, aptxad, sbcxq, sbc, aac, lhdcv5, opus, opus05, faststream, auto")
+                        format!("Unknown codec '{c}'. Use: ldac, aptxhd, aptxll, aptx, aptxad, sbcxq, sbc, aac, lhdcv5, opus, opus05, ssc, faststream, auto")
                     })?)
                 };
             }
@@ -672,6 +685,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--restart" => a.restart = true,
             "--restart-on-link" => a.restart_on_link = true,
+            "--restart-streaming" => {
+                a.restart_streaming =
+                    Some(value(&mut it, "--restart-streaming")?.parse().map_err(|_| "bad --restart-streaming")?);
+            }
             "--wait-off" => a.wait_off = true,
             "--le-audio" => a.le.on = true,
             "--asha" => {
@@ -772,6 +789,13 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--auracast-rear-preset" => {
                 a.le.broadcast_rear_preset = Some(value(&mut it, "--auracast-rear-preset")?);
             }
+            "--auracast-latency" => {
+                let v = value(&mut it, "--auracast-latency")?.to_ascii_lowercase();
+                if bt_host::BroadcastLatency::parse(&v).is_none() {
+                    return Err("--auracast-latency takes normal, low or lowest".into());
+                }
+                a.le.broadcast_latency = Some(v);
+            }
             "-h" | "--help" => return Err(String::new()),
             other => return Err(format!("unknown option {other}")),
         }
@@ -780,7 +804,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
     let layout = a.le.broadcast_layout.as_deref().and_then(bt_host::BroadcastLayout::parse);
     if a.le.broadcast_mono {
         match layout {
-            Some(bt_host::BroadcastLayout::Split) => {
+            Some(bt_host::BroadcastLayout::Split | bt_host::BroadcastLayout::SplitLocated) => {
                 return Err("--auracast-mono and --auracast-split cannot be used together".into());
             }
             Some(l) if l.is_matrix() => {
@@ -1260,7 +1284,8 @@ pub fn run(args: &[String]) -> i32 {
             outln!("Starting again while connecting");
             service.start_streaming(request.clone());
         }
-        let duration_reached = stream_session(&a, &service, &rx, &running, &receiver, &mut code);
+        let restart = (session == 1).then_some(&request);
+        let duration_reached = stream_session(&a, &service, &rx, &running, &receiver, restart, &mut code);
         if !duration_reached || code != 0 {
             break;
         }
@@ -1296,15 +1321,28 @@ fn stream_session(
     rx: &mpsc::Receiver<ServiceEvent>,
     running: &AtomicBool,
     receiver: &bluecaster_core::receiver::ReceiverClient,
+    restart: Option<&StreamRequest>,
     code: &mut i32,
 ) -> bool {
     let mut streaming_since: Option<Instant> = None;
+    // --restart-streaming: when the stream starts again
+    let mut restart_at = a.restart_streaming.filter(|_| restart.is_some());
     let mut last_summary = Instant::now();
     let mut noise_asked = false;
     // --headset-mic-toggle: the steps still to take
     let mut toggles: Vec<(u64, HeadsetMic)> =
         a.headset_mic_toggle.map_or(Vec::new(), |(on, off)| vec![(on, HeadsetMic::On), (off, HeadsetMic::Off)]);
     loop {
+        if let Some(since) = streaming_since
+            && let (Some(at), Some(request)) = (restart_at, restart)
+            && since.elapsed() >= Duration::from_secs(at)
+        {
+            // The stream in use ends and the next one starts on its link
+            restart_at = None;
+            streaming_since = None;
+            outln!("Starting again while streaming");
+            service.start_streaming(request.clone());
+        }
         if let Some(since) = streaming_since
             && let Some(&(at, mode)) = toggles.first()
             && since.elapsed() >= Duration::from_secs(at)
@@ -2082,6 +2120,9 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
     if let (Some(p), Some(b)) = (&le.broadcast_rear_preset, request.le.as_mut().and_then(|l| l.broadcast.as_mut())) {
         b.rear_preset = Some(p.clone());
     }
+    if let (Some(l), Some(b)) = (&le.broadcast_latency, request.le.as_mut().and_then(|l| l.broadcast.as_mut())) {
+        b.latency = bt_host::BroadcastLatency::parse(l).unwrap_or_default();
+    }
     if let Some(pct) = le.broadcast_volume {
         let level = (u32::from(pct) * u32::from(bluecaster_core::broadcast_volume::MAX_LEVEL)).div_ceil(100);
         bluecaster_core::broadcast_volume::set_level(level as u8);
@@ -2120,7 +2161,7 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
         }
     }
     let receiver = bluecaster_core::receiver::ReceiverClient::new();
-    stream_session(a, service, rx, running, &receiver, &mut code);
+    stream_session(a, service, rx, running, &receiver, None, &mut code);
     if let Some(a) = assistants {
         a.stop();
     }

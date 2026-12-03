@@ -288,7 +288,7 @@ sequenceDiagram
   - デバイスに選んだコーデックは、設定がオフのときのためにプロファイルに残ります。
 - **コーデックの順番**: ユーザーがデバイスのカードをドラッグして決めた順番に従います（プロファイルの `codec_order`。`codec::AutoOrder`。空なら音質の高い順）。
   - この順番は、自動の選択と、選んだコーデックのフォールバックに使います（自動選択がオンの間も）。
-  - FastStream と Opus 05 は、自動の選択にもフォールバックにもなりません。
+  - FastStream、Opus 05、SSC は、自動の選択にもフォールバックにもなりません。
 - **aptX 系のサンプルレート**: リモートが通知するレートから 44.1 / 48 kHz を選びます。キャプチャのリサンプリングは WASAPI が行います。
   - aptX Adaptive は 48 kHz を使います。96 kHz を選び、音質が High で、シンクが 96 kHz を通知する R2 のシンクなら 96 kHz を使います。
 - **サンプルレートが自動のとき**（自動選択がオンのときも）: 48 kHz を要求します。シンクが 48 kHz を通知していなければ、コーデックごとの選択処理が、シンクの通知するレートから最良のものを選びます（issue #86: シンクが通知する最高のレートでも、Windows のミックスのレートでもない）。
@@ -317,7 +317,7 @@ sequenceDiagram
 
 - **スタック**
   - USB（または TCP）の HCI トランスポートで、BTstack を専用スレッドで動かす
-  - ストリームエンドポイントの登録: ベンダーコーデック（LDAC、aptX HD、aptX、aptX LL、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive）と SBC（SBC XQ も使う）、AAC。合わせて 11 個（BTstack の `MAX_NR_AVDTP_STREAM_ENDPOINTS`）
+  - ストリームエンドポイントの登録: ベンダーコーデック（LDAC、aptX HD、aptX、aptX LL、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive、SSC）と SBC（SBC XQ も使う）、AAC。合わせて 12 個（BTstack の `MAX_NR_AVDTP_STREAM_ENDPOINTS`）
   - SDP レコードの登録: A2DP Source、AVRCP Controller、AVRCP Target。その設定がオンの間は、バッテリー残量のためだけに HFP Audio Gateway も
 - **接続**
   - SSP ペアリングの管理（Just Works、General Bonding。リンクキーを永続化）
@@ -393,6 +393,7 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 | LDAC | libldac (AOSP) | 330/660/990 kbps | High/Medium/Low（HQ/SQ/MQ）モード、ABR |
 | aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux の純 Rust のエンコーダー、MIT） | High 427 kbps、Low Latency 265 kbps（R2 のシンク: 270）。ABR で 364/318 に下がる（R2: 270/204） | 48 kHz ステレオ（選んだときは、96 kHz を通知する R2 のシンクへ High で 96 kHz: 646/340/255 kbps）、24 bit。メディアパケット 1 つにコーデックのパケット 1 つ、BlueCaster 自身の RTP ヘッダー付き。High で ABR。自動では LHDC V5 と LDAC の次に選ぶ |
 | Opus | libopus 1.6.1 | 256 kbps（ステレオ。モノラルは半分） | Android の A2DP Opus: 48 kHz、20 ms フレーム（シンクが 10 ms だけならそれ）、メディアペイロードに収まる上限付きの制約付き VBR、1 パケットに 1 フレーム、1 バイトのメディアペイロードヘッダー、RTP ヘッダー |
+| SSC | ssc-enc（オープンソースの SSC エンコーダー。libopus 1.1 の CELT がベース） | 192 kbps（96 kHz: 584）。ABR で 128/88 に下がる（96 kHz: 291/152）。無制限フラグのないシンクへは最大 128 | Samsung Scalable / Seamless Codec、開発者モードのみ: 44.1/48 kHz 16 bit、48 kHz 24 bit、96 kHz 24 bit、ステレオ。864 サンプルのフレームで、4 バイトのヘッダーがビットレートを示す。1 パケットに 1 フレーム（291 kbps と 152 kbps では 2 フレーム）、メディアペイロードヘッダーなし、RTP ヘッダー |
 | aptX HD | libopenaptx | 576 kbps | 24 bit 入力、固定レート、RTP ヘッダー |
 | aptX | libopenaptx | 352/384 kbps（44.1/48 kHz） | 16 bit ステレオ、RTP ヘッダーなし |
 | aptX LL | libopenaptx | 352 kbps | 約 32 ms の遅延、RTP ヘッダーなし、パケットは約 7.5 ms 以下 |
@@ -454,6 +455,7 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 | aptX Low Latency | CSR (0x0000000A) または Qualcomm (0x000000D7) | 0x0002 |
 | FastStream | CSR (0x0000000A) | 0x0001 |
 | Opus 05 | The Linux Foundation（0x000005F1、PipeWire） | 0x1005 |
+| SSC | Samsung (0x00000075) | 0x0103 |
 
 AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID を使います。
 
@@ -565,6 +567,6 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 - **ペアリング**: BlueCaster は SSP Just Works と General Bonding を使います。リンクキーはローカルのファイルに保存するか、そのアダプターについて Windows の Bluetooth から取り込みます。
 - **2 つ目のアダプターを推奨**: Windows には内蔵の Bluetooth を残し、BlueCaster には専用の USB アダプターを使います。
 - **自動のコーデック選択の優先順位**（音質順、issue #86）: LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC。
-  - FastStream と Opus 05 は、選んだときだけ使います。
+  - FastStream、Opus 05、SSC は、選んだときだけ使います。
   - 選んだコーデックをデバイスがもう提示しない場合は、デバイスごとの順番で、デバイスが提示する最初のコーデックにフォールバックします。
   - デバイスが提示していないのにカードで選んだコーデックは、そのまま要求します（`codec_forced`、フォールバックなし）。

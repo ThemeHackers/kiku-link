@@ -123,7 +123,8 @@ Files](architecture#settings-and-files) lists the paths.
 
 | File | Holds |
 |------|-------|
-| `pairing\le_audio_bonds.tlv` | LE bonds and the GATT server's persistent CCC values |
+| `pairing\le_audio_bonds_<adapter address>.tlv` | LE bonds and the GATT server's persistent CCC values, one file per adapter |
+| `pairing\le_audio_bonds.tlv` | The shared bonds file of earlier builds: an adapter without its own file starts from a copy |
 | `pairing\le_audio_csip.txt` | Coordinated sets |
 | `pairing\le_gatt_cache.txt` | Each bonded device's GATT services with its Database Hash (`le/gatt_cache.rs`); also what the Services tag lists |
 | `devices\le_audio_devices.txt` | LE Audio entries of the device list |
@@ -919,7 +920,9 @@ as an assistant.
     RTN 4; 60 ms for 16 / 24 / 32 kHz, 65 ms for 48 kHz; 10 ms frames; 40 ms
     presentation delay. "high" = 48_4_2, "standard" = 24_2_2.
   - The extended advertising data: Broadcast Audio Announcement 0x1852 with a
-    random 24-bit Broadcast_ID; Public Broadcast Announcement 0x1856 with the
+    24-bit Broadcast_ID that stays the same for the same PC, name, code and
+    layout (a hash of them: receivers and phone assistants find the broadcast
+    again after a restart or a change of quality); Public Broadcast Announcement 0x1856 with the
     encrypted / standard / high quality bits; Broadcast Name 0x30.
   - The BASE (0x1851, periodic advertising): one subgroup, LC3, Media. BIS 1
     Front Left and BIS 2 Front Right, or one mono BIS without a location.
@@ -957,6 +960,7 @@ layouts built on it.
 | Layout | Broadcasts | BIGs |
 |--------|------------|------|
 | `split` | "<name> L", "<name> R" (one mono BIS each) | 2 |
+| `split_located` | As `split`, each BIS located Front Left / Front Right | 2 |
 | `quad` | "<name> FL" / "FR" / "RL" / "RR" (one mono BIS each) | 4 |
 | `front_rear` | "<name> Front" (stereo) + two mono rear broadcasts | 3 |
 | `pairs` | "<name> Front", "<name> Rear" (stereo each) | 2 |
@@ -970,6 +974,12 @@ Split (`--auracast-split`, the Auracast tab's "Left / right separately",
 layout `split`) sends left and right as two broadcasts of their own: "<name>
 L" and "<name> R". It is for a pair of speakers that each tune to one
 broadcast (as FlooGoo's "true wireless stereo" firmware does).
+
+`split_located` (the tab's "Mark left and right" under "Left / right
+separately") is the same with BIS 1 of "<name> L" located Front Left and that
+of "<name> R" Front Right. A receiver that hears both (lea-receiver, a phone)
+then knows the side; a speaker whose sink locations do not include it may
+refuse the BIS, which is why it is not the default.
 
 - **Broadcasts**: Broadcast_ID + 1 for R. Each has an advertising set (SID 1 /
   2) and a BIG (handle 0 / 1) of one mono BIS without a location.
@@ -1073,6 +1083,65 @@ location:
 On the BT600, four BIS at 48_2_2 dropped about 60 %. At 32_2_2 (the tab's
 "Medium (32 kHz)", `quality` "mq") and 24_2_2, none.
 
+The tab's **Quality** list holds the six broadcast settings of BAP Table
+6.4 (10 ms frames, high reliability), each with its bitrate per channel.
+`quality` (and `rear_quality`) of `stream.start_broadcast` takes the
+value in the table.
+
+| Quality | `quality` | Setting | Per channel |
+|---------|-----------|---------|-------------|
+| Highest (48 kHz) | `48_6` | 48_6_2, 155 octets | 124 kbps |
+| High (48 kHz), the default | `hq` | 48_4_2, 120 octets | 96 kbps |
+| Lighter (48 kHz) | `48_2` | 48_2_2, 100 octets | 80 kbps |
+| Medium (32 kHz) | `mq` | 32_2_2, 80 octets | 64 kbps |
+| Standard (24 kHz) | `sq` | 24_2_2, 60 octets | 48 kbps |
+| Low (16 kHz) | `16_2` | 16_2_2, 40 octets | 32 kbps |
+
+Many transmitters send 48_2 (160 kbps for stereo). Shorter BIS PDUs leave
+more air for retransmissions and for a receiver that syncs two broadcasts
+at once.
+
+The tab's **Latency** (`latency` of `stream.start_broadcast`,
+`--auracast-latency`; `le_audio::broadcast::BroadcastLatency`) changes the
+configuration of every BIG of the broadcast:
+
+| Latency | `latency` | Presentation delay | Max_Transport_Latency | RTN |
+|---------|-----------|--------------------|-----------------------|-----|
+| Normal, the default | `normal` (or absent) | 40 ms | the setting's (60-65 ms) | 4 (2 with more than two BIS) |
+| Low | `low` | 20 ms | 20 ms | at most 2 |
+| Lowest | `lowest` | 10 ms | 10 ms | 1 |
+
+The presentation delay goes in the BASE: receivers play that long after the
+SDU's reference point. Fewer retransmissions lose more SDUs on a weak link.
+A receiver that keeps a buffer of its own may not play sooner.
+
+#### Changing the quality or latency while broadcasting
+
+Quality and latency stay open while a broadcast streams; a change goes out
+as `auracast.set_quality` (`quality`, `rear_quality`, `latency` as for
+`stream.start_broadcast`; false when none streams, and the tab puts the
+choice back). Name, code and layout still need a new broadcast.
+
+- `Service::change_broadcast` sets them in the running LE request and hands
+  it to the broadcast loop.
+- The loop stops the capture and calls `BtHost::le_reconfigure_broadcast`:
+  each BASE is replaced in the periodic advertising
+  (`Stack::broadcast_set_pa_data`), the BIGs are terminated and created
+  again with the new parameters (as after slow sending), the advertising
+  and the periodic train stay. Then the capture starts again into the new
+  queue.
+- The Broadcast_ID does not change. Receivers synchronized to the periodic
+  advertising find the new BIGInfo there instead of looking for the
+  broadcast again (a restart left the old PA for about 6 s without BIGInfo,
+  then the receiver searched anew: about 10 s of silence).
+- The assistant's receivers that lose their BIS are told again
+  (`auracast_assist::Resync`).
+- A change asked for while the BIGs are set up again after slow sending
+  waits until they send.
+- A change refused before anything was replaced (the SDUs do not fit the
+  adapter's ISO packets) leaves the broadcast as it was; the log says why.
+- A BIG that does not come back ends the broadcast (error.auracast).
+
 ### Receivers
 
 The Auracast tab's **Receivers** (`stream.start_broadcast`'s `receivers`:
@@ -1084,7 +1153,26 @@ address, name, the channels each plays) make BlueCaster an Auracast assistant
 3. It tells each the broadcast and its BIS (Add Source, BIS_Sync per
    subgroup).
 4. It sends the Broadcast_Code when asked.
-5. At the stop, it takes the source off again (Modify, Remove).
+5. Once a receiver plays (3 s, or 10 s when it reports other BIS than
+   asked), its link is slowed to a 300 ms connection interval with a 20 s
+   supervision timeout (`le_set_link_interval`; 5 s lost links while the
+   BIGs were set up again), and the log says the interval it got 5 s later.
+   An ASUS BT600 sent its BIGs at half the rate for minutes while assistant
+   links stayed open at 30-50 ms. The link stays for step 6.
+   `BLUECASTER_AURACAST_ASSIST_FAST=1` keeps the interval.
+   Some receivers close the slow link themselves (0x13), or it times out:
+   a link down at two checks a second apart is connected again (every
+   10 s until it is), so that a receiver can still be told after the BIG
+   is set up again. One that lost the source is sent Add Source again; one
+   that lost the BIS with or without the PA is told again as before.
+6. At the stop, it takes the source off again (Modify, Remove: about 2 s at
+   the slow interval). A receiver whose link is down is connected again
+   after the stop for up to 60 s (the stop does not wait), and the source
+   is taken off it then; otherwise it kept waiting for the broadcast. A new
+   broadcast started meanwhile ends that: its assistant has the receiver.
+
+"Disconnect once playing" (`leave_receivers`) closes the link instead of
+slowing it: the receiver plays on, but is not told when the broadcast ends.
 
 - `auracast.receivers` lists the devices to choose. BASS comes from the GATT
   cache: yes, no or not yet known.

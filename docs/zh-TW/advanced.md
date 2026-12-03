@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [開發者](#developer) 畫面
 - 編解碼器設定中 SBC 的 **訊框結構**（請參閱 [編解碼器選項](#developer-codec-options)）
-- **Opus (PipeWire)** 編解碼器
+- **Opus (PipeWire)** 與 **SSC (Samsung)** 編解碼器
 - **音訊裝置** 畫面 **服務** 標籤中的配對金鑰（請參閱 [服務與配對金鑰](#shared-pairing)）
 - **介面卡** 畫面的 **讀取晶片資訊**（請參閱 [晶片](#developer-chip)）
 - LE Audio（請參閱 [LE Audio](usage#le-audio)）
@@ -42,6 +42,7 @@ nav_order: 2.3
 | 設定 | 作用 | 預設 |
 |:--------|:-------------|:--------|
 | **使用音量混音程式** | 啟用 **音量混音程式** 畫面、快顯視窗的應用程式清單與輸出靜音（請參閱 [音量混音程式與輸出靜音](#volume-mixer)）。不建議使用：要讓電腦保持無聲，VB-CABLE 是較好的方法 | 關閉 |
+| **交叉饋送 (Crossfeed)** | 讓耳機聽起來更像喇叭：在預設頻率以下，每隻耳朵也會聽到少量另一聲道的聲音。預設取自 bs2b：預設 (700 Hz, 4.5 dB)、Chu Moy (700 Hz, 6 dB)、Jan Meier (650 Hz, 9.5 dB)。僅用於立體聲串流。變更會立即生效 | 關閉 |
 | **在來源清單中顯示所有音訊裝置** | 讓 **音訊裝置** 畫面上的 **輸出來源** 與 **輸入來源** 列出所有裝置，包括不適用的裝置（請參閱 [在來源清單中顯示所有音訊裝置](#every-audio-device)） | 關閉 |
 | **隱藏虛擬音訊裝置警告** | 移除缺少 VB-Audio 線材的警告（請參閱 [虛擬線材](usage#virtual-cables)） | 關閉 |
 | **檢查更新時包含 Alpha 版** | 也會通知 Alpha 版本：在兩個 Beta 版之間推出的組建，例如加入了新的晶片支援；推出較頻繁，測試也較少 | Alpha 版中開啟 |
@@ -162,6 +163,25 @@ Opus 05 是 PipeWire 自有的 A2DP Opus 廠商編解碼器（廠商 ID 0x000005
 
 作為 A2DP 接收端時，PipeWire 自 0.3.57 起可解碼 Opus 05，自 1.2.0 起可解碼 Android 的 Opus（`opus_g`）。這兩種編解碼器都尚未用 BlueCaster 測試。
 
+### SSC (Samsung) {#ssc}
+
+- **SSC (Samsung)** 卡片是 Samsung 用於 Galaxy Buds 的編解碼器。SSC 是 Samsung Scalable Codec 的縮寫；Samsung 將 24 位元模式稱為 Samsung Seamless Codec。
+- 此卡片僅在開發人員模式下顯示。
+- SSC 無論排在哪裡，都只在您選擇時使用。開發人員模式關閉時，即使已選擇 SSC 也不會使用。
+- SSC 尚未用 Galaxy Buds 測試。SSC 已通過針對虛擬接收端的端對端測試：解碼後的串流與測試音相符。
+
+| 取樣率 | 位元深度 | 位元率 | 使用 ABR 時 |
+|:--|:--|:--|:--|
+| 44.1 kHz | 16 位元 | 192 kbps | 降至 128，再降至 88 kbps |
+| 48 kHz | 16 或 24 位元 | 192 kbps | 降至 128，再降至 88 kbps |
+| 96 kHz | 24 位元 | 584 kbps | 降至 291，再降至 152 kbps |
+
+- 設為 **自動** 時，SSC 以 48 kHz 運作；耳機列出 24 位元模式時，使用 24 位元。
+- 在 44.1 與 48 kHz 下，耳機未列出 192 kbps 時，SSC 以 128 kbps 運作。
+- **ABR** 會在連線壅塞時降低位元率，連線恢復後再調高。Galaxy 手機的做法相同。
+- 在命令列中使用 `-c ssc`。要使用 96 kHz，請加上 `--rate 96000`。
+- BlueCaster 與 Samsung 沒有任何關係，BlueCaster 的 SSC 支援也未經 Samsung 認證。
+
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
 LHDC V5 設定中的 **重新要求 Hi-Res** 會清除裝置列出的內容，以及 BlueCaster 已要求過的記錄。下次連線時便會再次要求（請參閱 [OPPO Hi-Res](usage#oppo-hi-res)）。
@@ -259,7 +279,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 | 編解碼器 | 檢查內容 | 輸出 |
 |:------|:----------------|:-------|
-| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05 | 以參考解碼器完整解碼；比對訊框參數與組態；媒體酬載標頭中的訊框數 | 可試聽的 `<prefix>.<n>.<codec>.wav` |
+| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05, SSC | 以參考解碼器完整解碼；比對訊框參數與組態；媒體酬載標頭中的訊框數 | 可試聽的 `<prefix>.<n>.<codec>.wav` |
 | LDAC | 僅訊框標頭（同步字、取樣率、聲道模式、訊框長度）、訊框數、位元率。目前沒有開放原始碼的 LDAC 解碼器 | 僅報告 |
 | LHDC V5 | 僅訊框標頭（媒體酬載標頭中的訊框數、序號）、位元率。目前沒有開放原始碼的解碼器 | 僅報告 |
 | aptX Adaptive | 僅其本身的 RTP 標頭（樣本數時間戳記、延遲模式）與編解碼器封包標頭。目前沒有開放原始碼的解碼器 | 僅報告 |
@@ -465,7 +485,7 @@ LE 金鑰的來源：
 | `--noise-control <mode>` | AirPods：耳機支援此噪音控制模式（`off`、`anc`、`transparency`、`adaptive`）後，即切換到該模式 |
 | `-l` | 列出與 Windows 配對的藍牙裝置後結束 |
 | `-u <adapter>` | 有多個介面卡使用 WinUSB 時，要使用的 USB 介面卡：執行個體 ID、裝置路徑或 `VID:PID`（例如 `0bda:8771`） |
-| `-c <codec>` | `ldac`、`aptxhd`、`aptxll`、`aptx`、`aptxad`、`aac`、`sbcxq`、`sbc`、`lhdcv5`、`opus`、`opus05`、`faststream`、`auto`（預設：`auto`） |
+| `-c <codec>` | `ldac`、`aptxhd`、`aptxll`、`aptx`、`aptxad`、`aac`、`sbcxq`、`sbc`、`lhdcv5`、`opus`、`opus05`、`ssc`、`faststream`、`auto`（預設：`auto`） |
 | `-q <mode>` | 品質：`hq`（高，預設）；LDAC 與 LHDC V5 另有 `sq`（中）與 `mq`（低），LHDC V5 另有 `mhq`（中高）；aptX Adaptive 另有 `ll`（低延遲）。其他編解碼器的任何等級都以 `hq` 執行 |
 | `-a` | ABR（LDAC、LHDC V5 與 aptX Adaptive；SBC / SBC XQ：自適應 bitpool） |
 | `--fallback` | 耳機不提供 `-c` 指定的編解碼器時，像應用程式一樣改用耳機提供的最佳編解碼器，而不是以錯誤停止 |

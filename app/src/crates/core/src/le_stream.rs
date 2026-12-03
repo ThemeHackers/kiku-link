@@ -244,6 +244,7 @@ impl LeAudioPath {
                 channel_mask,
                 buffer: BufferPreset::Standard,
                 media_eq: Some(crate::media_eq::handle()),
+                crossfeed: Some(crate::crossfeed::handle()),
                 mix,
                 gain,
                 channels,
@@ -1390,8 +1391,8 @@ fn stop_mic(inner: &Inner, mic: &mut Option<LeMicPath>) {
 }
 
 /// The broadcast configuration of a request: name and code checked, the
-/// preset (`--le-preset`, else [`le_audio::broadcast::DEFAULT_PRESET`]), a
-/// fresh random Broadcast_ID. Err: why, for the user.
+/// preset (`--le-preset`, else [`le_audio::broadcast::DEFAULT_PRESET`]), the
+/// Broadcast_ID of [`broadcast_id_of`]. Err: why, for the user.
 pub fn broadcast_config(le: &LeRequest) -> Result<BroadcastConfig, String> {
     let b = le.broadcast.clone().unwrap_or_default();
     let name = broadcast::check_name(&b.name)?;
@@ -1400,13 +1401,15 @@ pub fn broadcast_config(le: &LeRequest) -> Result<BroadcastConfig, String> {
         None => None,
     };
     let preset_name = le.preset.as_deref().unwrap_or(broadcast::DEFAULT_PRESET);
-    let preset = broadcast::find_preset(preset_name).ok_or_else(|| {
+    let mut preset = broadcast::find_preset(preset_name).ok_or_else(|| {
         let names: Vec<String> = broadcast::presets().into_iter().map(|p| p.name).collect();
         format!("no broadcast configuration \"{preset_name}\" (one of {})", names.join(", "))
     })?;
+    b.latency.apply(&mut preset);
     let rear_preset = match b.rear_preset.as_deref() {
         Some(n) => {
-            let r = broadcast::find_preset(n).ok_or_else(|| format!("no broadcast configuration \"{n}\""))?;
+            let mut r = broadcast::find_preset(n).ok_or_else(|| format!("no broadcast configuration \"{n}\""))?;
+            b.latency.apply(&mut r);
             if r.frame_us != preset.frame_us {
                 return Err(format!("the rear's {n} has another frame duration than {}", preset.name));
             }
@@ -1414,16 +1417,18 @@ pub fn broadcast_config(le: &LeRequest) -> Result<BroadcastConfig, String> {
         }
         None => None,
     };
-    let random = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
-        ^ u64::from(std::process::id()).rotate_left(32);
-    Ok(BroadcastConfig {
-        name,
-        code,
-        preset,
-        rear_preset,
-        layout: if b.mono { broadcast::BroadcastLayout::Mono } else { b.layout },
-        broadcast_id: broadcast::broadcast_id(random),
-    })
+    let layout = if b.mono { broadcast::BroadcastLayout::Mono } else { b.layout };
+    let computer = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let broadcast_id = broadcast_id_of(&computer, &name, b.code.as_deref().unwrap_or_default(), layout);
+    Ok(BroadcastConfig { name, code, preset, rear_preset, layout, broadcast_id })
+}
+
+/// The Broadcast_ID of a broadcast: the same as long as the PC, the name,
+/// the code and the layout are (quality and latency may change), so that
+/// receivers and phone assistants that know it find it again after a
+/// restart; another PC broadcasting the same name gets another
+pub fn broadcast_id_of(computer: &str, name: &str, code: &str, layout: broadcast::BroadcastLayout) -> u32 {
+    broadcast::stable_broadcast_id(&format!("BlueCaster\0{computer}\0{name}\0{code}\0{}", layout.as_str()))
 }
 
 /// Set-ups of a broadcast after its adapter stopped working: a reset or
@@ -1467,7 +1472,7 @@ fn run_broadcast(inner: &Arc<Inner>, req: StreamRequest) {
         tracing::debug!("broadcast: refused ({key})");
         return inner.notify(StreamState::Error, Msg::new(key));
     }
-    let config = match broadcast_config(&le) {
+    let mut config = match broadcast_config(&le) {
         Ok(c) => c,
         Err(e) => {
             tracing::warn!("Auracast: {e}");
@@ -1488,8 +1493,9 @@ fn run_broadcast(inner: &Arc<Inner>, req: StreamRequest) {
     // A source switched in place (stream.start_broadcast's choice changed
     // while it runs) was asked for before this one started: not again
     inner.take_source_change();
+    inner.take_broadcast_change();
     let mut source = req.source.clone();
-    let mut end = broadcast_once(inner, &req, &config, &mut source);
+    let mut end = broadcast_once(inner, &req, &mut config, &mut source);
     loop {
         match end {
             BroadcastEnd::Stopped => return ready(),
@@ -1538,7 +1544,7 @@ fn run_broadcast(inner: &Arc<Inner>, req: StreamRequest) {
             if let Some(next) = inner.take_source_change() {
                 source = next;
             }
-            match broadcast_once(inner, &req, &config, &mut source) {
+            match broadcast_once(inner, &req, &mut config, &mut source) {
                 BroadcastEnd::NotStarted(m) => {
                     tracing::warn!("Auracast: attempt {attempt}/{BROADCAST_ATTEMPTS} failed: {}", m.english());
                     if attempt == BROADCAST_ATTEMPTS {
@@ -1553,11 +1559,13 @@ fn run_broadcast(inner: &Arc<Inner>, req: StreamRequest) {
 }
 
 /// One broadcast on the running stack, or a new one when that stopped
-/// working, until it ends
+/// working, until it ends. Another quality or latency asked for meanwhile
+/// ([`Inner::take_broadcast_change`]) is taken in place and left in
+/// `config` for a start after the adapter came back.
 fn broadcast_once(
     inner: &Arc<Inner>,
     req: &StreamRequest,
-    config: &BroadcastConfig,
+    config: &mut BroadcastConfig,
     source: &mut SourceRequest,
 ) -> BroadcastEnd {
     let stopped = || inner.stop_requested();
@@ -1577,7 +1585,7 @@ fn broadcast_once(
         return BroadcastEnd::NotStarted(Msg::new("error.le_audio_unavailable"));
     }
 
-    let started = match host.le_start_broadcast(config.clone(), &le_silence_set) {
+    let mut started = match host.le_start_broadcast(config.clone(), &le_silence_set) {
         Ok(s) => s,
         Err(e) => {
             return if stopped() {
@@ -1604,19 +1612,20 @@ fn broadcast_once(
     };
 
     inner.notify(StreamState::Streaming, Msg::new("status.broadcasting"));
-    let plan = &started.status.plan;
-    let channels = plan.channel_count() as u32;
-    let rate = plan.top_sampling_hz();
-    let rear = plan.cis.iter().flat_map(|c| &c.channels).any(|c| c.source.is_third_lane_on());
-    let sub = crate::matrix_mix::sub_of(pipeline::mix::outputs_for(
-        plan.cis.iter().flat_map(|c| &c.channels).map(|c| c.source),
-        rear,
-    ));
     inner.set_le_stream(Some(LeStreamDetails::of(&started)));
+    let layout = config.layout;
     // What the stream info and the mixer show of the capture
-    let show = |audio: &LeAudioPath, source: &SourceRequest| {
+    let show = |audio: &LeAudioPath, source: &SourceRequest, started: &LeStreamStarted| {
+        let plan = &started.status.plan;
+        let channels = plan.channel_count() as u32;
+        let rate = plan.top_sampling_hz();
+        let rear = plan.cis.iter().flat_map(|c| &c.channels).any(|c| c.source.is_third_lane_on());
+        let sub = crate::matrix_mix::sub_of(pipeline::mix::outputs_for(
+            plan.cis.iter().flat_map(|c| &c.channels).map(|c| c.source),
+            rear,
+        ));
         let format = audio.format();
-        if config.layout.is_matrix() {
+        if layout.is_matrix() {
             crate::matrix_mix::set_live(
                 crate::matrix_mix::Target::Auracast,
                 Some(crate::matrix_mix::Live {
@@ -1646,7 +1655,7 @@ fn broadcast_once(
             details: None,
         });
     };
-    show(&audio, source);
+    show(&audio, source, &started);
 
     let mut mutes_output = req.mutes_output(source);
     let mut output_mute = OutputMute::new();
@@ -1658,8 +1667,63 @@ fn broadcast_once(
     let mut lost = false;
     let mut adapter_lost = false;
     let mut capture_failed = false;
+    // Why another configuration did not come up (the broadcast ends)
+    let mut reconfig_failed: Option<String> = None;
     while !stopped() {
         inner.wait_tick(Duration::from_millis(200));
+        // BIGs being set up again after slow sending take no other
+        // configuration yet: it waits for them (a broadcast that does not
+        // come back ends below)
+        let change = inner.take_broadcast_change().and_then(|le| {
+            if host.le_broadcast_streaming() {
+                return Some(le);
+            }
+            inner.defer_broadcast_change(le);
+            None
+        });
+        if let Some(le) = change {
+            match broadcast_config(&le) {
+                Ok(next) if next.layout == config.layout && next.code == config.code && next.name == config.name => {
+                    tracing::info!(
+                        "Auracast: configuration {} -> {}, latency {:?}",
+                        config.preset.name,
+                        next.preset.name,
+                        le.broadcast.as_ref().map(|b| b.latency).unwrap_or_default()
+                    );
+                    audio.stop_now();
+                    match host.le_reconfigure_broadcast(next.clone(), &le_silence_set) {
+                        Ok(s) => {
+                            started = s;
+                            *config = next;
+                            inner.set_le_stream(Some(LeStreamDetails::of(&started)));
+                        }
+                        // Nothing was changed: the capture goes on into
+                        // the queue it had
+                        Err(bt_host::LeReconfigureError::Refused(e)) => {
+                            tracing::warn!("Auracast: the configuration stays {}: {e}", config.preset.name);
+                        }
+                        Err(bt_host::LeReconfigureError::Failed(e)) => {
+                            // A stop asked for meanwhile ends the wait too
+                            reconfig_failed = (!stopped()).then_some(e);
+                            capture_failed = true;
+                            break;
+                        }
+                    }
+                    match LeAudioPath::start(source, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+                        Ok(a) => audio = a,
+                        Err(e) => {
+                            tracing::error!("Auracast: audio capture after the new configuration: {e}");
+                            capture_failed = true;
+                            break;
+                        }
+                    }
+                    discontinuities = DiscontinuityLog::default();
+                    show(&audio, source, &started);
+                }
+                Ok(_) => tracing::warn!("Auracast: another name, code or layout needs a new broadcast: not taken"),
+                Err(e) => tracing::warn!("Auracast: the new configuration: {e}"),
+            }
+        }
         if let Some(next) = inner.take_source_change().filter(|n| n != source || *n == SourceRequest::TestTone) {
             // The BIGs stay: the old capture stops, the new one encodes into
             // the same queue (silence goes out in between)
@@ -1688,7 +1752,7 @@ fn broadcast_once(
                 }
             }
             mutes_output = req.mutes_output(source);
-            show(&audio, source);
+            show(&audio, source, &started);
         }
         output_mute.tick(mutes_output);
         if let Some(level) = volume.tick(source, mutes_output) {
@@ -1726,7 +1790,9 @@ fn broadcast_once(
     }
     drop(output_mute);
     inner.set_le_stream(None);
-    if capture_failed {
+    if let Some(why) = reconfig_failed {
+        BroadcastEnd::Failed(Msg::with("error.auracast", &[&why]))
+    } else if capture_failed && !stopped() {
         BroadcastEnd::Failed(Msg::new("error.wasapi_init"))
     } else if stopped() {
         BroadcastEnd::Stopped
@@ -2106,6 +2172,55 @@ fn connect_devices(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broadcast_latency_reaches_both_presets_of_the_big() {
+        let le = |latency| LeRequest {
+            preset: Some("48_2_2".into()),
+            broadcast: Some(bt_host::LeBroadcast {
+                name: "Speakers".into(),
+                rear_preset: Some("24_2_2".into()),
+                latency,
+                ..Default::default()
+            }),
+            ..LeRequest::default()
+        };
+        let values = |p: &le_audio::presets::StreamPreset| (p.presentation_delay_us, p.max_transport_latency_ms, p.rtn);
+        let normal = broadcast_config(&le(bt_host::BroadcastLatency::Normal)).unwrap();
+        assert_eq!(values(&normal.preset), (40_000, 65, 4));
+        let low = broadcast_config(&le(bt_host::BroadcastLatency::Low)).unwrap();
+        assert_eq!(
+            (values(&low.preset), values(low.rear_preset.as_ref().unwrap())),
+            ((20_000, 20, 2), (20_000, 20, 2))
+        );
+        let lowest = broadcast_config(&le(bt_host::BroadcastLatency::Lowest)).unwrap();
+        assert_eq!(values(&lowest.preset), (10_000, 10, 1));
+        assert_eq!(lowest.preset.octets, 100);
+    }
+
+    #[test]
+    fn a_broadcast_keeps_its_id_until_its_name_code_or_layout_change() {
+        use le_audio::broadcast::BroadcastLayout::{Split, Stereo};
+        let id = broadcast_id_of("PC", "Speakers", "", Stereo);
+        assert_eq!(id, broadcast_id_of("PC", "Speakers", "", Stereo));
+        for other in [
+            broadcast_id_of("PC2", "Speakers", "", Stereo),
+            broadcast_id_of("PC", "Speaker", "", Stereo),
+            broadcast_id_of("PC", "Speakers", "12345678", Stereo),
+            broadcast_id_of("PC", "Speakers", "", Split),
+        ] {
+            assert_ne!(id, other);
+        }
+        // Another quality or latency: the same broadcast
+        let le = |preset: &str, latency| LeRequest {
+            preset: Some(preset.into()),
+            broadcast: Some(bt_host::LeBroadcast { name: "Speakers".into(), latency, ..Default::default() }),
+            ..LeRequest::default()
+        };
+        let a = broadcast_config(&le("48_2_2", bt_host::BroadcastLatency::Normal)).unwrap();
+        let b = broadcast_config(&le("24_2_2", bt_host::BroadcastLatency::Lowest)).unwrap();
+        assert_eq!(a.broadcast_id, b.broadcast_id);
+    }
 
     #[test]
     fn a_member_that_leaves_again_soon_is_waited_for_longer() {

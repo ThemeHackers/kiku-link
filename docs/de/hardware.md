@@ -68,7 +68,7 @@ Solange BlueCaster einen eingebauten Adapter verwendet, hat Windows kein Bluetoo
 
 ## Noch nicht geprüft
 
-- **Codecs an echten Kopfhörern**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
+- **Codecs an echten Kopfhörern**: aptX HD, aptX Low Latency, Opus, Opus 05, SSC, FastStream
 - **LE Audio** (experimentell, Entwicklermodus): auf echten Adaptern noch nicht zuverlässig
 - **Windows auf ARM64** und **Windows 10 mit v2 oder neuer**
 

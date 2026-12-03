@@ -27,7 +27,7 @@ Herramientas para probar dispositivos, ajustar el enlace y comprobar lo que env�
 
 - la pantalla [Desarrollador](#developer)
 - la **Estructura de las tramas** de SBC en los ajustes del códec (consulte [Opciones de códec](#developer-codec-options))
-- el códec **Opus (PipeWire)**
+- los códecs **Opus (PipeWire)** y **SSC (Samsung)**
 - las claves de emparejamiento en la etiqueta **Servicios** de **Dispositivos de audio** (consulte [Servicios y claves de emparejamiento](#shared-pairing))
 - **Leer datos del chip** en **Adaptador** (consulte [Chip](#developer-chip))
 - LE Audio (consulte [LE Audio](usage#le-audio))
@@ -42,6 +42,7 @@ La pantalla **Desarrollador** sirve para probar dispositivos y resolver problema
 | Ajuste | Qué hace | Predeterminado |
 |:-------|:---------|:---------------|
 | **Usar el mezclador de volumen** | Activa la pantalla **Mezclador de volumen**, la lista de aplicaciones del panel desplegable y el silencio de la salida (consulte [Mezclador de volumen y silencio de la salida](#volume-mixer)). No se recomienda: VB-CABLE es una forma mejor de mantener el PC en silencio | Desactivado |
+| **Crossfeed** | Los auriculares suenan más como altavoces: por debajo de la frecuencia del ajuste, cada oído oye también un poco del otro canal. Los ajustes son los de bs2b: Predeterminado (700 Hz, 4,5 dB), Chu Moy (700 Hz, 6 dB) y Jan Meier (650 Hz, 9,5 dB). Solo para transmisiones estéreo. Los cambios se aplican al instante | Desactivado |
 | **Mostrar todos los dispositivos de audio en las listas de fuentes** | **Origen de salida** y **Origen de entrada**, en **Dispositivos de audio**, ofrecen todos los dispositivos, incluso los que no son adecuados (consulte [Todos los dispositivos de audio en las listas de fuentes](#every-audio-device)) | Desactivado |
 | **Ocultar el aviso de dispositivos de audio virtuales** | Quita el aviso de que falta un cable de VB-Audio (consulte [Cables virtuales](usage#virtual-cables)) | Desactivado |
 | **Incluir versiones alfa al buscar actualizaciones** | Ofrece también versiones alfa: compilaciones entre dos betas, por ejemplo con compatibilidad con chips nuevos, que salen más a menudo y se prueban menos | Activado en las versiones alfa |
@@ -162,6 +163,25 @@ Opus 05 es el códec de fabricante Opus A2DP propio de PipeWire (ID de fabricant
 
 Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de Android (`opus_g`) desde la 1.2.0. Ninguno de los dos códecs se ha probado aún con BlueCaster.
 
+### SSC (Samsung) {#ssc}
+
+- La tarjeta **SSC (Samsung)** es el códec de Samsung para los Galaxy Buds. SSC significa Samsung Scalable Codec; Samsung llama Samsung Seamless Codec a los modos de 24 bits.
+- La tarjeta solo aparece en el modo de desarrollador.
+- BlueCaster solo usa SSC si lo elige, esté donde esté su tarjeta. Sin el modo de desarrollador, SSC no se usa aunque esté elegido.
+- SSC aún no se ha probado con unos Galaxy Buds. SSC supera la prueba de extremo a extremo con un receptor virtual: la transmisión decodificada coincide con el tono de prueba.
+
+| Frecuencia de muestreo | Profundidad de bits | Tasa de bits | Con ABR |
+|:--|:--|:--|:--|
+| 44,1 kHz | 16 bits | 192 kbps | baja a 128 y luego a 88 kbps |
+| 48 kHz | 16 o 24 bits | 192 kbps | baja a 128 y luego a 88 kbps |
+| 96 kHz | 24 bits | 584 kbps | baja a 291 y luego a 152 kbps |
+
+- En **Automático**, SSC funciona a 48 kHz, y a 24 bits si los auriculares anuncian ese modo.
+- A 44,1 y 48 kHz, SSC funciona a 128 kbps si los auriculares no anuncian 192 kbps.
+- **ABR** baja la tasa de bits cuando el enlace está congestionado y la vuelve a subir cuando el enlace se recupera. Los teléfonos Galaxy hacen lo mismo.
+- En la línea de comandos, use `-c ssc`. Añada `--rate 96000` para 96 kHz.
+- BlueCaster no está afiliado a Samsung, y Samsung no ha certificado la compatibilidad de BlueCaster con SSC.
+
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
 **Volver a pedir Hi-Res**, en los ajustes de LHDC V5, olvida lo que anunció el dispositivo y que BlueCaster ya se lo pidió. La siguiente conexión vuelve a pedirlo (consulte [OPPO Hi-Res](usage#oppo-hi-res)).
@@ -259,7 +279,7 @@ La herramienta sigue la señalización AVDTP (SET_CONFIGURATION / RECONFIGURE y 
 
 | Códec | Qué se comprueba | Salida |
 |:------|:-----------------|:-------|
-| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05 | Decodificación completa con los decodificadores de referencia; parámetros de trama frente a la configuración; número de tramas en el encabezado de la carga útil multimedia | `<prefix>.<n>.<codec>.wav` para escuchar |
+| SBC, SBC XQ, FastStream, AAC, aptX, aptX HD, aptX LL, Opus, Opus 05, SSC | Decodificación completa con los decodificadores de referencia; parámetros de trama frente a la configuración; número de tramas en el encabezado de la carga útil multimedia | `<prefix>.<n>.<codec>.wav` para escuchar |
 | LDAC | Solo los encabezados de trama (palabra de sincronización, frecuencia de muestreo, modo de canal, longitud de trama), número de tramas, tasa de bits. No existe ningún decodificador LDAC de código abierto | Solo informe |
 | LHDC V5 | Solo los encabezados de trama (número de tramas en el encabezado de la carga útil multimedia, números de secuencia), tasa de bits. No existe ningún decodificador de código abierto | Solo informe |
 | aptX Adaptive | Solo su propio encabezado RTP (marca de tiempo por número de muestras, modo de latencia) y el encabezado de paquete del códec. No existe ningún decodificador de código abierto | Solo informe |
@@ -465,7 +485,7 @@ Todas las opciones de `bluecaster-core.exe --cli` (uso básico: [Modo CLI](usage
 | `--noise-control <mode>` | AirPods: cambia a este modo de control de ruido (`off`, `anc`, `transparency`, `adaptive`) en cuanto los auriculares lo admitan |
 | `-l` | Mostrar los dispositivos Bluetooth emparejados con Windows y salir |
 | `-u <adapter>` | El adaptador USB que se usa cuando varios tienen WinUSB: ID de instancia, ruta de dispositivo o `VID:PID` (p. ej. `0bda:8771`) |
-| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `faststream`, `auto` (predeterminado: `auto`) |
+| `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (predeterminado: `auto`) |
 | `-q <mode>` | Calidad: `hq` (Alta, predeterminado); LDAC y LHDC V5 también `sq` (Media) y `mq` (Baja); LHDC V5 también `mhq` (Media-alta); aptX Adaptive también `ll` (Baja latencia). Los demás códecs funcionan como `hq` con cualquier nivel |
 | `-a` | ABR (LDAC, LHDC V5 y aptX Adaptive; SBC / SBC XQ: bitpool adaptativo) |
 | `--fallback` | Si los auriculares no ofrecen el códec de `-c`, pasar al mejor que ofrezcan, como hace la aplicación, en lugar de detenerse con un error |

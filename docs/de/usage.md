@@ -421,6 +421,7 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # Opus 05 von PipeWire (zu PipeWire-Senken)
+bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, der Codec von Samsung für Galaxy Buds
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 für 96 kHz)
 ```
 
@@ -708,7 +709,7 @@ Ein Codec kann fehlen, weil die Kopfhörer zusätzlich mit einem Smartphone oder
 Verbinden Sie sich mit den Kopfhörern, öffnen Sie **Diagnose** und geben Sie `remote` in den Protokollfilter ein:
 
 ```
-capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false FastStream=false)
+capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false SSC=false FastStream=false)
 ```
 
 - `aptX=true`: Klassisches aptX ist verfügbar, auch wenn zusätzlich `aptX Adaptive=true` gilt.

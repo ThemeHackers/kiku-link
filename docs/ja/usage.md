@@ -421,6 +421,7 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus（48 kHz、256 kbps）
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire の Opus 05（相手が PipeWire のとき）
+bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC（Galaxy Buds 向けの Samsung のコーデック）
 bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive（48 kHz。96 kHz は --rate 96000）
 ```
 
@@ -708,7 +709,7 @@ flowchart TD
 ヘッドホンに接続し、**診断** を開いて、ログの絞り込みに `remote` と入力します:
 
 ```
-capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false FastStream=false)
+capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true aptX Adaptive=true SBC=true SBC XQ=true AAC=true LHDC V5=false Opus=false Opus 05=false SSC=false FastStream=false)
 ```
 
 - `aptX=true`: クラシック aptX を使えます（`aptX Adaptive=true` の場合も同じです）。

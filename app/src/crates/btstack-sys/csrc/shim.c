@@ -1424,6 +1424,12 @@ int bluecaster_le_init(void) {
     return 1;
 }
 
+/* The LE TLV was replaced (the adapter's own bonds): le_device_db reads its
+ * entries again */
+void bluecaster_le_rescan_bonds(void) {
+    le_device_db_tlv_configure(&le_tlv_rust, NULL);
+}
+
 void bluecaster_le_deinit(int att_server_started) {
     for (int i = 0; i < BLUECASTER_LE_SLOTS; i++)
         if (le_slots[i].con != HCI_CON_HANDLE_INVALID) le_slot_release(le_slots[i].con);
@@ -1825,6 +1831,17 @@ uint8_t bluecaster_broadcast_advertise(uint8_t slot, uint8_t sid, uint16_t adv_i
     return status;
 }
 
+/* Replaces the periodic advertising data (the BASE) of slot `slot` while it
+ * runs: a new configuration of the same broadcast */
+uint8_t bluecaster_broadcast_set_pa_data(uint8_t slot, const uint8_t *pa, uint16_t pa_len) {
+    bc_slot_t *s = bc_slot(slot);
+    if (s == NULL) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+    if (!s->adv_in_use) return ERROR_CODE_COMMAND_DISALLOWED;
+    if (pa_len > BLUECASTER_ADV_DATA_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+    memcpy(s->pa_data, pa, pa_len);
+    return gap_periodic_advertising_set_data(s->adv_handle, pa_len, s->pa_data);
+}
+
 /* Stops periodic and extended advertising of slot `slot` and removes its
  * set */
 uint8_t bluecaster_broadcast_advertise_stop(uint8_t slot) {
@@ -1841,8 +1858,8 @@ uint8_t bluecaster_broadcast_advertise_stop(uint8_t slot) {
  * (GAP_SUBEVENT_BIG_CREATED follows, after BTstack set up the ISO data
  * paths). `code`: 16 bytes, or NULL for an unencrypted BIG. */
 uint8_t bluecaster_big_create(uint8_t big_handle, uint8_t num_bis, uint32_t sdu_interval_us, uint16_t max_sdu,
-                          uint16_t max_transport_latency_ms, uint8_t rtn, uint8_t phy, uint8_t framing,
-                          const uint8_t *code) {
+                          uint16_t max_transport_latency_ms, uint8_t rtn, uint8_t phy, uint8_t packing,
+                          uint8_t framing, const uint8_t *code) {
     bc_slot_t *s = bc_slot(big_handle);
     if (s == NULL) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     if (!s->adv_in_use || s->big_in_use) return ERROR_CODE_COMMAND_DISALLOWED;
@@ -1857,7 +1874,7 @@ uint8_t bluecaster_big_create(uint8_t big_handle, uint8_t num_bis, uint32_t sdu_
     p->max_transport_latency_ms = max_transport_latency_ms;
     p->rtn = rtn;
     p->phy = phy;
-    p->packing = 0; /* sequential */
+    p->packing = packing; /* 0 sequential, 1 interleaved */
     p->framing = framing;
     p->encryption = code != NULL;
     if (code != NULL) memcpy(p->broadcast_code, code, 16);

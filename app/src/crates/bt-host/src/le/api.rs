@@ -12,7 +12,7 @@
 //! With `HostConfig::le_audio` None every call fails at once (`le_ready`
 //! false, empty results, errors).
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -24,8 +24,8 @@ use super::gatt_client::GattService;
 use super::iso_recv::{LeRxHandle, LeRxStats, LeRxStream, RX_RING_SDUS};
 use super::iso_send::queue_depth;
 use super::{
-    HearingAidAdvert, LeAddr, LeDeviceId, LeDeviceInfo, LeScanResult, LeSduSink, LeStreamRequest, LeStreamStarted,
-    LeStreamStats, LeStreamStatus,
+    HearingAidAdvert, LeAddr, LeDeviceId, LeDeviceInfo, LeReconfigureError, LeScanResult, LeSduSink, LeStreamRequest,
+    LeStreamStarted, LeStreamStats, LeStreamStatus,
 };
 use crate::BtHost;
 
@@ -584,6 +584,66 @@ impl BtHost {
         Ok(LeStreamStarted { status, sink: LeSduSink::new(queue), rx: None })
     }
 
+    /// The running broadcast at another configuration of the same
+    /// broadcasts and BIS (another quality or latency): the advertising and
+    /// its periodic train stay, the BASE and the BIGs are replaced (a gap
+    /// of about the time the BIGs take to come up). Push the SDU sets into
+    /// the returned sink from then on. Err: why. Refused (no broadcast, its
+    /// BIGs not sending just now, another layout, the SDUs do not fit):
+    /// nothing was changed, the broadcast and its sink go on. Failed (a BIG
+    /// that did not come back): the broadcast is ending, le_stop_broadcast
+    /// finishes it.
+    pub fn le_reconfigure_broadcast(
+        &self,
+        config: le_audio::broadcast::BroadcastConfig,
+        silence: &dyn Fn(&StreamPlan) -> SduSet,
+    ) -> Result<LeStreamStarted, LeReconfigureError> {
+        use LeReconfigureError::{Failed, Refused};
+        if !self.le_ready() {
+            return Err(Refused("LE Audio is not running".into()));
+        }
+        self.le_fresh_operation();
+        let (iso_len, iso_count) = self.le_iso_buffers();
+        let plan = le_audio::broadcast::plan(&config);
+        if usize::from(plan.max_octets()) + 4 > usize::from(iso_len) {
+            let octets = plan.max_octets();
+            return Err(Refused(format!("SDUs of {octets} octets do not fit the adapter's ISO packets")));
+        }
+        let summary = le_audio::broadcast::describe(&plan);
+        let depth = queue_depth(iso_count, plan.cis.len()).max(1);
+        let queue = Arc::new(Mutex::new(SduQueue::new()));
+        {
+            let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+            q.set_prefill_extra(super::bap::buffer_margin());
+            q.configure(depth, silence(&plan));
+        }
+        let status =
+            LeStreamStatus { active: false, plan: plan.clone(), devices: Vec::new(), summary: summary.clone() };
+        let why = Arc::new(Mutex::new(String::new()));
+        // Refused before anything was changed
+        let refused = Arc::new(AtomicBool::new(false));
+        let (q, st, w, pl, r) = (queue.clone(), status, why.clone(), plan.clone(), refused.clone());
+        let ok = self.le_wait(START_TIMEOUT, true, move |ctx, done| {
+            if !ctx.reconfigure_broadcast(config, pl, q, st, w, done) {
+                r.store(true, Ordering::Release);
+            }
+        });
+        if !ok {
+            let why = why.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let reason = if why.is_empty() { "timeout".to_string() } else { why };
+            if refused.load(Ordering::Acquire) {
+                tracing::warn!("Auracast: new configuration not taken: {reason}");
+                return Err(Refused(reason));
+            }
+            tracing::warn!("Auracast: new configuration failed: {reason}");
+            return Err(Failed(reason));
+        }
+        let plan = self.le_run(RUN_TIMEOUT, |ctx| ctx.broadcast_plan()).flatten().unwrap_or(plan);
+        tracing::info!("Auracast: broadcasting at the new configuration: {summary}");
+        let status = LeStreamStatus { active: true, plan, devices: Vec::new(), summary };
+        Ok(LeStreamStarted { status, sink: LeSduSink::new(queue), rx: None })
+    }
+
     /// Ends the broadcast: LE Terminate BIG, advertising off (waits up to
     /// 8 s)
     pub fn le_stop_broadcast(&self) {
@@ -659,6 +719,56 @@ impl BtHost {
     /// (name, SID, Broadcast_ID, BIS); empty otherwise
     pub fn le_broadcast_groups(&self) -> Vec<le_audio::broadcast::BroadcastGroup> {
         self.le_run(RUN_TIMEOUT, |ctx| ctx.broadcast_groups()).unwrap_or_default()
+    }
+
+    /// The running broadcast's BIGs are up and sending: false before they
+    /// are, while they are set up again (slow sending, another
+    /// configuration) and while it stops
+    pub fn le_broadcast_streaming(&self) -> bool {
+        self.le_run(RUN_TIMEOUT, |ctx| ctx.broadcast_streaming()).unwrap_or(false)
+    }
+
+    /// Asks the LE link of `device` for a connection interval of `interval`
+    /// (1.25 ms units, 6..=3200), no peripheral latency and a supervision
+    /// timeout of `timeout` (10 ms units): a link kept beside a broadcast
+    /// with few events. Sent again a little later while BTstack is busy with
+    /// another command. Err: the HCI status (0x02: not connected).
+    pub fn le_set_link_interval(&self, device: LeDeviceId, interval: u16, timeout: u16) -> Result<(), u8> {
+        use super::core::CON_HANDLE_INVALID;
+        use btstack_sys::consts::BTSTACK_ACL_BUFFERS_FULL;
+        let mut status = BTSTACK_ACL_BUFFERS_FULL;
+        for _ in 0..20 {
+            status = self
+                .le_run(RUN_TIMEOUT, move |ctx| {
+                    let Some(con) = ctx.device(device).map(|d| d.acl).filter(|&c| c != CON_HANDLE_INVALID) else {
+                        return 0x02;
+                    };
+                    ctx.stack().le_update_connection(con, interval, 0, timeout, 0)
+                })
+                .unwrap_or(0x0C);
+            match status {
+                0 => return Ok(()),
+                BTSTACK_ACL_BUFFERS_FULL => std::thread::sleep(Duration::from_millis(50)),
+                _ => break,
+            }
+        }
+        tracing::debug!("LE Audio: device {}: connection update not sent (0x{status:02X})", device.0);
+        Err(status)
+    }
+
+    /// The LE link of `device` is up (false also when the LE core does not
+    /// answer in time)
+    pub fn le_connected(&self, device: LeDeviceId) -> bool {
+        self.le_run(RUN_TIMEOUT, move |ctx| ctx.device(device).is_some_and(|d| d.connected())).unwrap_or(false)
+    }
+
+    /// The connection interval of the LE link of `device` (1.25 ms units)
+    pub fn le_link_interval(&self, device: LeDeviceId) -> Option<u16> {
+        self.le_run(RUN_TIMEOUT, move |ctx| {
+            let con = ctx.device(device)?.acl;
+            ctx.stack().le_connection_interval(con)
+        })
+        .flatten()
     }
 
     /// Writes a characteristic value of a connected device (Write Request).

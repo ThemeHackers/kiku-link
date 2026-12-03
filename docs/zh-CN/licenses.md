@@ -22,7 +22,7 @@ BlueCaster 采用 **Apache License 2.0** 或 **MIT License** 双重许可，可�
 
 **[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)** 列出了所有第三方组件。
 
-- **组件**：BTstack、libldac、libopenaptx、fdk-aac、LHDC V5 编码器、libopus、aptX Adaptive 编码器、Rust crate、GPUI 等。
+- **组件**：BTstack、libldac、libopenaptx、fdk-aac、LHDC V5 编码器、libopus、SSC 编码器、aptX Adaptive 编码器、Rust crate、GPUI 等。
 - **每个组件的信息**：固定版本、许可证、义务，以及专利、商标和认证方面的说明。
 
 此文件和许可证文本的位置：

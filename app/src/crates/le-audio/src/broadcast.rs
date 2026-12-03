@@ -104,6 +104,56 @@ pub fn find_preset(name: &str) -> Option<StreamPreset> {
     presets().into_iter().find(|p| p.name == name)
 }
 
+/// How long the audio of a broadcast may take: the presentation delay the
+/// receivers wait for (in the BASE), and how long (Max_Transport_Latency)
+/// and how often (RTN) the controller may send each SDU. Less delay, fewer
+/// retransmissions: more lost SDUs on a weak link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BroadcastLatency {
+    /// The preset's: 40 ms presentation delay, 60-65 ms, RTN 4
+    #[default]
+    Normal,
+    /// 20 ms presentation delay, 20 ms, RTN 2
+    Low,
+    /// 10 ms presentation delay, 10 ms, RTN 1
+    Lowest,
+}
+
+impl BroadcastLatency {
+    pub const ALL: [BroadcastLatency; 3] = [BroadcastLatency::Normal, BroadcastLatency::Low, BroadcastLatency::Lowest];
+    /// For error messages
+    pub const NAMES: &'static str = "normal, low, lowest";
+
+    /// From [`BroadcastLatency::as_str`] ("" or absent: normal)
+    pub fn parse(s: &str) -> Option<BroadcastLatency> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" => Some(BroadcastLatency::Normal),
+            other => BroadcastLatency::ALL.into_iter().find(|l| l.as_str() == other),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BroadcastLatency::Normal => "normal",
+            BroadcastLatency::Low => "low",
+            BroadcastLatency::Lowest => "lowest",
+        }
+    }
+
+    /// The preset with this latency: its presentation delay and
+    /// Max_Transport_Latency, its RTN at most this one's
+    pub fn apply(self, preset: &mut StreamPreset) {
+        let (delay_us, latency_ms, rtn) = match self {
+            BroadcastLatency::Normal => return,
+            BroadcastLatency::Low => (20_000, 20, 2),
+            BroadcastLatency::Lowest => (10_000, 10, 1),
+        };
+        preset.presentation_delay_us = delay_us;
+        preset.max_transport_latency_ms = latency_ms;
+        preset.rtn = preset.rtn.min(rtn);
+    }
+}
+
 /// What the user chose for a broadcast
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BroadcastConfig {
@@ -116,8 +166,8 @@ pub struct BroadcastConfig {
     /// frame duration); None: `preset`
     pub rear_preset: Option<StreamPreset>,
     pub layout: BroadcastLayout,
-    /// 24 bits, random per broadcast (the first broadcast's; the others
-    /// count up from it)
+    /// 24 bits, the same for the same name, code and layout on this PC
+    /// (the first broadcast's; the others count up from it)
     pub broadcast_id: u32,
 }
 
@@ -327,6 +377,11 @@ pub enum BroadcastLayout {
     /// R", one mono BIS each, a BIG each), for a pair of speakers that each
     /// tune to one broadcast
     Split,
+    /// [`BroadcastLayout::Split`] with each BIS located Front Left / Front
+    /// Right: a receiver (or a phone listing them) knows which side it is.
+    /// Without a location a speaker of any location plays it; with one, a
+    /// speaker located elsewhere may refuse it.
+    SplitLocated,
     /// The matrix mixer's four outputs: the front (FL FR) and the rear (RL
     /// RR) each sent as its [`PairMode`] says (not both off). The BT600
     /// runs two BIGs at most ([`BroadcastLayout::bigs`]).
@@ -370,7 +425,7 @@ impl BroadcastLayout {
     ];
 
     /// The forms [`BroadcastLayout::parse`] takes, for an error message
-    pub const NAMES: &'static str = "stereo, mono, split, single, single_located, single_pairs, single_per_bis, single_2_1, single_2_1_mono, single_3_1, \
+    pub const NAMES: &'static str = "stereo, mono, split, split_located, single, single_located, single_pairs, single_per_bis, single_2_1, single_2_1_mono, single_3_1, \
                                       matrix_<front>_<rear> (each stereo, separate, subgroups or off), quad, \
                                       front_rear, pairs, rear_subgroups, subgroups";
 
@@ -380,6 +435,7 @@ impl BroadcastLayout {
             BroadcastLayout::Stereo => "stereo".into(),
             BroadcastLayout::Mono => "mono".into(),
             BroadcastLayout::Split => "split".into(),
+            BroadcastLayout::SplitLocated => "split_located".into(),
             BroadcastLayout::Single(m) => format!("single{}", m.suffix()),
             BroadcastLayout::Matrix { front, rear } => format!("matrix_{}_{}", front.as_str(), rear.as_str()),
         }
@@ -393,6 +449,7 @@ impl BroadcastLayout {
             "stereo" => return Some(BroadcastLayout::Stereo),
             "mono" => return Some(BroadcastLayout::Mono),
             "split" => return Some(BroadcastLayout::Split),
+            "split_located" => return Some(BroadcastLayout::SplitLocated),
             _ => {}
         }
         if let Some(m) = SingleMode::ALL.iter().find(|m| s == format!("single{}", m.suffix())) {
@@ -430,6 +487,9 @@ impl BroadcastLayout {
                 vec![(MONO, Left), (MONO, Right)],
                 vec![broadcast(Some("L"), 1, false), broadcast(Some("R"), 1, false)],
             ),
+            BroadcastLayout::SplitLocated => {
+                (vec![(FL, Left), (FR, Right)], vec![broadcast(Some("L"), 1, false), broadcast(Some("R"), 1, false)])
+            }
             BroadcastLayout::Single(SingleMode::Sub) => (
                 vec![(FL, SubLeft), (FR, SubRight), (FL, Left), (FR, Right)],
                 vec![LayoutBroadcast { suffix: None, bis: 4, subgroup_size: 2, lead: 0 }],
@@ -637,6 +697,18 @@ pub fn broadcast_id(random: u64) -> u32 {
         0x00FF_FFFF => 0x00FF_FFFE,
         id => id,
     }
+}
+
+/// A Broadcast_ID that stays the same for the same `seed` (FNV-1a over it,
+/// then as [`broadcast_id`]): receivers and assistants that know the
+/// broadcast find it again after a restart
+pub fn stable_broadcast_id(seed: &str) -> u32 {
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    for b in seed.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    broadcast_id(h)
 }
 
 /// PBP features of the configuration (of its first broadcast)
@@ -893,6 +965,24 @@ pub fn base_ad(plan: &StreamPlan) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_latency_changes_the_delay_the_latency_and_the_retransmissions() {
+        let base = find_preset("48_2_2").unwrap();
+        let with = |l: BroadcastLatency| {
+            let mut p = base.clone();
+            l.apply(&mut p);
+            (p.presentation_delay_us, p.max_transport_latency_ms, p.rtn, p.octets)
+        };
+        assert_eq!(with(BroadcastLatency::Normal), (40_000, 65, 4, 100));
+        assert_eq!(with(BroadcastLatency::Low), (20_000, 20, 2, 100));
+        assert_eq!(with(BroadcastLatency::Lowest), (10_000, 10, 1, 100));
+        for l in BroadcastLatency::ALL {
+            assert_eq!(BroadcastLatency::parse(l.as_str()), Some(l));
+        }
+        assert_eq!(BroadcastLatency::parse(""), Some(BroadcastLatency::Normal));
+        assert_eq!(BroadcastLatency::parse("fast"), None);
+    }
+
     fn config(stereo: bool, preset: &str, code: Option<&str>) -> BroadcastConfig {
         BroadcastConfig {
             name: "BlueCaster test".into(),
@@ -906,7 +996,8 @@ mod tests {
 
     #[test]
     fn layouts_by_name() {
-        let mut all = vec![BroadcastLayout::Stereo, BroadcastLayout::Mono, BroadcastLayout::Split];
+        let mut all =
+            vec![BroadcastLayout::Stereo, BroadcastLayout::Mono, BroadcastLayout::Split, BroadcastLayout::SplitLocated];
         all.extend(SingleMode::ALL.map(BroadcastLayout::Single));
         for front in PairMode::ALL {
             for rear in PairMode::ALL {
@@ -1251,6 +1342,18 @@ mod tests {
         let base = base(&group_plan(&p, &g[1]));
         assert_eq!(base[3..5], [1, 1]); // one subgroup of one BIS
         assert_eq!(base[base.len() - 2..], [1, 0]); // BIS 1, no allocation
+        // Located: the same broadcasts, each BIS Front Left / Right
+        c.layout = BroadcastLayout::SplitLocated;
+        let p = plan(&c);
+        let sources: Vec<_> = p.cis.iter().map(|b| (b.allocation(), b.channels[0].source)).collect();
+        assert_eq!(sources, [(LOCATION_FRONT_LEFT, ChannelSource::Left), (LOCATION_FRONT_RIGHT, ChannelSource::Right)]);
+        assert_eq!(
+            groups(&c).iter().map(|g| g.name.as_str()).collect::<Vec<_>>(),
+            ["BlueCaster test L", "BlueCaster test R"]
+        );
+        let located = super::base(&group_plan(&p, &groups(&c)[1]));
+        assert_eq!(located[located.len() - 8..], [1, 6, 5, 3, 2, 0, 0, 0]); // BIS 1, Front Right
+        c.layout = BroadcastLayout::Split;
         // A long name keeps room for the suffix
         c.name = "x".repeat(NAME_MAX);
         assert!(groups(&c).iter().all(|g| g.name.len() == NAME_MAX && g.name.ends_with(['L', 'R'])));
@@ -1286,6 +1389,11 @@ mod tests {
         assert_eq!(broadcast_id(0), 1);
         assert!(broadcast_id(u64::MAX) <= 0xFFFFFE);
         assert_eq!(broadcast_id(0x42), 0x42);
+
+        let id = stable_broadcast_id("PC\0Speakers\0stereo\0");
+        assert_eq!(id, stable_broadcast_id("PC\0Speakers\0stereo\0"));
+        assert_ne!(id, stable_broadcast_id("PC\0Speakers 2\0stereo\0"));
+        assert!((1..0xFF_FFFF).contains(&id));
     }
 
     #[test]

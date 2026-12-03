@@ -15,9 +15,9 @@ use crate::format::js_trim;
 use crate::i18n::t;
 use crate::profile::{
     AudioEntry, DeviceFields, HeadsetMode, ProfilesView, audio_entries, capture_device, default_output_name,
-    device_fields, followed_name, format_mismatch, headset_mode, headset_modes, hearing_aids_on, hifi_cable,
-    is_hifi_cable, le_audio_on, listed_devices, multichannel_cable, new_profile, normalize_profile, own_default_output,
-    vb_cable,
+    device_fields, devices_by_name, followed_name, format_mismatch, headset_mode, headset_modes, hearing_aids_on,
+    hifi_cable, is_hifi_cable, le_audio_on, listed_devices, multichannel_cable, name_order, new_profile,
+    normalize_profile, own_default_output, vb_cable,
 };
 use crate::t;
 
@@ -29,11 +29,17 @@ pub const SCAN_SECONDS: u32 = 30;
 /// the core's longest, one after another
 pub const SETUP_SCAN_SECONDS: u32 = 600;
 
-pub fn sort_devices(devices: &[Device]) -> Vec<Device> {
-    // Saved first, then audio devices by signal; other kinds (keyboards...) last
+pub fn sort_devices(devices: &[Device], by_name: bool) -> Vec<Device> {
+    // Saved first (by name, else as they were added: the setting
+    // device_order); then audio devices by signal; other kinds
+    // (keyboards...) last
     let mut out = devices.to_vec();
     out.sort_by(|a, b| {
-        b.audio.cmp(&a.audio).then(b.saved.cmp(&a.saved)).then(b.rssi.unwrap_or(-127).cmp(&a.rssi.unwrap_or(-127)))
+        b.audio.cmp(&a.audio).then(b.saved.cmp(&a.saved)).then_with(|| match (a.saved && b.saved, by_name) {
+            (true, true) => name_order((&a.name, &a.address), (&b.name, &b.address)),
+            (true, false) => std::cmp::Ordering::Equal,
+            _ => b.rssi.unwrap_or(-127).cmp(&a.rssi.unwrap_or(-127)),
+        })
     });
     out
 }
@@ -82,7 +88,7 @@ pub fn picker_devices(snap: &Snapshot, classic_only: bool, saved_only: bool, pai
     let le = le_audio_on(&snap.settings) && !classic_only;
     let aids = hearing_aids_on(&snap.settings) && !classic_only;
     let le_audio = le_listed(snap, classic_only);
-    let all: Vec<Device> = sort_devices(&listed_devices(&snap.devices, le, aids))
+    let all: Vec<Device> = sort_devices(&listed_devices(&snap.devices, le, aids), devices_by_name(&snap.settings))
         .into_iter()
         .filter(|d| !d.le_audio || le_audio || d.hearing_aid)
         .collect();
@@ -95,16 +101,22 @@ pub fn picker_devices(snap: &Snapshot, classic_only: bool, saved_only: bool, pai
 /// The Audio Devices screen's saved devices: those Home and Codecs show (LE
 /// Audio entries on an adapter not known to stream it could not be removed
 /// here otherwise)
-pub fn managed_saved(devices: &[Device], le_audio_on: bool, aids_on: bool, classic_only: bool) -> Vec<Device> {
-    sort_devices(&listed_devices(devices, le_audio_on && !classic_only, aids_on && !classic_only))
+pub fn managed_saved(
+    devices: &[Device],
+    le_audio_on: bool,
+    aids_on: bool,
+    classic_only: bool,
+    by_name: bool,
+) -> Vec<Device> {
+    sort_devices(&listed_devices(devices, le_audio_on && !classic_only, aids_on && !classic_only), by_name)
         .into_iter()
         .filter(|d| d.saved)
         .collect()
 }
 
 /// The setup's paired devices: the classic saved ones
-pub fn paired_list(devices: &[Device]) -> Vec<Device> {
-    sort_devices(&listed_devices(devices, false, false)).into_iter().filter(|d| d.saved).collect()
+pub fn paired_list(devices: &[Device], by_name: bool) -> Vec<Device> {
+    sort_devices(&listed_devices(devices, false, false), by_name).into_iter().filter(|d| d.saved).collect()
 }
 
 /// A device in use: the scan asks to disconnect it first (issue #86)

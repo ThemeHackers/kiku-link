@@ -31,6 +31,7 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 | micro-ecc (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/micro-ecc/`) | BSD-2-Clause | Kenneth MacKay | P-256 for LE Secure Connections (experimental LE Audio), §18 | `bluecaster-core.exe` |
 | LHDC-V5-Encoder (C port of the AOSP LHDC V5 encoder) | commit `3f9d198` | Apache-2.0; `src/lhdcv5_fft.c` BSD-3-Clause | The Android Open Source Project; Mark Borgerding (KISS FFT) | LHDC V5 audio encoding, §8 | `bluecaster-core.exe` |
 | libopus | 1.6.1 (tag `v1.6.1`, commit `22244de`) | BSD-3-Clause | Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | Opus audio encoding (decoding in `bluecaster_decode`, §14), §16 | `bluecaster-core.exe` |
+| SSC encoder (samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | William Ho; Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo (parts from libopus 1.1) | SSC (Samsung Scalable / Seamless Codec) audio encoding, developer mode only (decoding in `bluecaster_decode`, §14), §24 | `bluecaster-core.exe` |
 | aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding (experimental), §19 | `bluecaster-core.exe` |
 | HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality mode (`app/src/crates/core/src/vendor/huawei.rs`), §20 | `bluecaster-core.exe` |
 | LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`app/src/crates/core/src/vendor/oppo.rs`), §21 | `bluecaster-core.exe` |
@@ -70,6 +71,7 @@ The installer (`BlueCaster-<version>-win64-setup.exe`) installs, and the portabl
 | `licenses/third-party/libopenaptx-LGPL-2.1.txt` | GNU LGPL 2.1 text for libopenaptx (`extern/libopenaptx/COPYING`) |
 | `licenses/third-party/lhdcv5-enc-LICENSE.txt` | LHDC V5 encoder license (Apache-2.0 text, `extern/lhdcv5-enc/LICENSE`); its KISS FFT notice is in §8 of this document |
 | `licenses/third-party/opus-COPYING.txt` | libopus license (BSD-3-Clause, `extern/opus/COPYING`) |
+| `licenses/third-party/ssc-enc-LICENSE.txt` | SSC encoder license (BSD-3-Clause, with the notice of its parts from libopus 1.1; `extern/ssc-enc/LICENSE`) |
 | `licenses/third-party/aptx-adaptive-LICENSE.txt` | aptX Adaptive encoder MIT license (`app/src/crates/aptx-adaptive/LICENSE`) |
 | `licenses/third-party/fluentui-system-icons.txt` | Fluent UI System Icons MIT license (`app/src/ui/LICENSES/fluentui-system-icons.txt`) |
 | `licenses/third-party/lucide-LICENSE.txt` | Lucide ISC license, with the MIT license of the icons derived from Feather (`LICENSE-LUCIDE` of the `gpui-kit-assets` crate) |
@@ -629,6 +631,7 @@ same pinned versions as above:
 | libopenaptx | 0.2.0 (commit `2459ed4`) | LGPL-2.1-or-later | `aptx_decode_sync()` | `COPYING` is LGPL 2.1; `openaptx.c` / `openaptx.h` headers state LGPL 2.1 or later |
 | liblc3 (lc3-google) | as in BTstack `9edb5d82e` | Apache-2.0 | LC3 decoder for `--le-audio` (CMake target `lc3`, the whole library) | `LICENSE` is Apache-2.0; every `src/*.c` / `include/*.h` carries the Apache-2.0 header (Google LLC) |
 | libopus | 1.6.1 (commit `22244de`) | BSD-3-Clause | Opus decoder (its own CMake build, `add_subdirectory(extern/opus)`, target `opus`) | `COPYING` is BSD-3-Clause; the `celt/`, `silk/` and `src/` sources carry the same BSD license header |
+| SSC decoder (in samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | The decoder copy in `tests/decoder` (CMake target `ssc_decoder`) | `LICENSE` is BSD-3-Clause and names `tests/decoder` among the parts adapted from libopus 1.1; `tests/decoder/COPYING.opus` has that notice |
 
 It does **not** link BTstack (HCI / L2CAP / AVDTP parsing is its own code),
 so the BTstack non-commercial clause (§4) does not apply to it. The Bluedroid
@@ -643,8 +646,9 @@ If you redistribute an `bluecaster_decode.exe` binary, the obligations of §3
 (fdk-aac: license text, source code offer, no patent license; AAC decoding
 may also need a patent license), §2 (libopenaptx: LGPL-2.1 text, prominent
 notice, relinking via the source at the same commit) and §5 (Apache-2.0
-text, notices), §17 (liblc3: Apache-2.0 text, Copyright 2022 Google LLC) and
-§16 (libopus: the BSD-3-Clause notice) apply, in the same way as for `bluecaster-core.exe`.
+text, notices), §17 (liblc3: Apache-2.0 text, Copyright 2022 Google LLC),
+§16 (libopus: the BSD-3-Clause notice) and §24 (SSC decoder: the BSD-3-Clause
+notices) apply, in the same way as for `bluecaster-core.exe`.
 
 ---
 
@@ -1005,6 +1009,137 @@ No obligations. The authors are named here and in the source file.
 
 ---
 
+## 24. SSC encoder (Samsung Scalable Codec encoder)
+
+- **Source**: <https://github.com/WillyBilly06/samsung-ssc-encoder>
+- **Version**: commit `94f1896`
+- **Path in project**: `extern/ssc-enc/` (git submodule)
+- **License**: BSD-3-Clause (`LICENSE`, shipped as `licenses/third-party/ssc-enc-LICENSE.txt`)
+- **Copyright**: Copyright (c) 2026, William Ho; the parts adapted from the
+  CELT layer of libopus 1.1 (range coder, energy quantisation, bit
+  allocation, PVQ band coding, pitch analysis, encoder analysis, and the
+  decoder copy in `tests/decoder`): Copyright 2001-2011 Xiph.Org, Skype
+  Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory
+  Maxwell, Mark Borgerding, Erik de Castro Lopo
+- **SPDX**: `BSD-3-Clause`
+- **Usage**: SSC (Samsung Scalable Codec / Samsung Seamless Codec) audio
+  encoding, offered in developer mode only. The crate `ssc-sys` compiles the
+  9 C sources in `src/` unmodified and links them statically into
+  `bluecaster-core.exe`. `bluecaster_decode` links the decoder copy in
+  `tests/decoder` (§14).
+
+### License Text
+
+```
+BSD 3-Clause License
+
+Copyright (c) 2026, William Ho
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+-------------------------------------------------------------------------------
+
+Parts of this software (the range coder, energy quantisation, bit allocation,
+PVQ band coding, pitch analysis and encoder analysis functions, and the
+decoder copy in tests/decoder) are adapted from the CELT layer of libopus 1.1,
+which is distributed under the following license:
+
+Copyright 2001-2011 Xiph.Org, Skype Limited, Octasic,
+                    Jean-Marc Valin, Timothy B. Terriberry,
+                    CSIRO, Gregory Maxwell, Mark Borgerding,
+                    Erik de Castro Lopo
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+- Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+- Neither the name of Internet Society, IETF or IETF Trust, nor the
+names of specific contributors, may be used to endorse or promote
+products derived from this software without specific prior written
+permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Opus is subject to the royalty-free patent licenses which are
+specified at:
+
+Xiph.Org Foundation:
+https://datatracker.ietf.org/ipr/1524/
+
+Microsoft Corporation:
+https://datatracker.ietf.org/ipr/1914/
+
+Broadcom Corporation:
+https://datatracker.ietf.org/ipr/1526/
+```
+
+### Obligations
+
+- Reproduce both copyright notices, the conditions and the disclaimers with
+  binary distributions (shipped as `licenses/third-party/ssc-enc-LICENSE.txt`,
+  and above)
+- Do not use the names of the copyright holder, of the Internet Society,
+  IETF or IETF Trust, or of the contributors to endorse or promote BlueCaster
+
+### Origin, Patents and Trademarks
+
+The encoder is an independent implementation for interoperability. Its
+README states that it contains no Samsung code: it is built from the
+BSD-licensed CELT encoder of libopus 1.1, with the codec's rules and tables
+(band layout, allocation vectors, frame header, bit rates) worked out by
+studying the output of Samsung's encoder.
+
+The royalty-free patent licenses that `LICENSE` cites (IETF IPR declarations
+1524, 1914 and 1526) were granted for Opus. SSC is a bitstream of its own,
+so whether they extend to it is not established, and BSD-3-Clause grants no
+patent license. Samsung, Galaxy and Galaxy Buds are trademarks of Samsung
+Electronics Co., Ltd. BlueCaster is not affiliated with or endorsed by
+Samsung, and its SSC support has not been certified by Samsung. SSC support
+is an interoperability feature.
+
+---
+
 ## License Compatibility Matrix
 
 | Component | License | Compatible with Apache-2.0 / MIT? | Notes |
@@ -1013,6 +1148,7 @@ No obligations. The authors are named here and in the source file.
 | libldac | Apache-2.0 | Yes | Permissive; NOTICE must accompany binaries |
 | LHDC-V5-Encoder | Apache-2.0 AND BSD-3-Clause | Yes | Permissive; KISS FFT notice reproduced in §8 |
 | libopus | BSD-3-Clause | Yes | Permissive; notice shipped as `licenses/third-party/opus-COPYING.txt` (§16) |
+| SSC encoder | BSD-3-Clause | Yes | Permissive; notices shipped as `licenses/third-party/ssc-enc-LICENSE.txt` (§24) |
 | aptx-adaptive | MIT | Yes | Permissive; notice shipped as `licenses/third-party/aptx-adaptive-LICENSE.txt` (§19) |
 | Bluedroid SBC encoder (Rust port) | Apache-2.0 | Yes | Permissive |
 | Bluedroid SBC encoder and decoder (C, mSBC voice) | Apache-2.0 | Yes | Permissive |

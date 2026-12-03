@@ -355,7 +355,7 @@ impl GattServer {
     /// them - BTstack would replay them on the old handles - and remember
     /// which clients had Service Changed indications on, to tell them on
     /// their next encrypted link.
-    fn check_stored_client_configs(&mut self, stack: &Stack) {
+    pub(crate) fn check_stored_client_configs(&mut self, stack: &Stack) {
         if !stack.le_initialized() {
             return;
         }

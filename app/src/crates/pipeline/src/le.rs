@@ -597,6 +597,9 @@ pub struct LeEncoder {
     eq: Option<crate::eq::EqProcessor>,
     eq_buf: Vec<f32>,
     eq_was_on: bool,
+    /// Crossfeed (before the EQ), for a stereo stream to a device only
+    xf: Option<crate::crossfeed::CrossfeedProcessor>,
+    xf_was_on: bool,
     /// The broadcast's volume, last before resampling; None: none
     gain: Option<crate::gain::GainRamp>,
     /// A round's copy for Developer > Measurements (grown once while used)
@@ -698,6 +701,8 @@ impl LeEncoder {
             eq: None,
             eq_buf: Vec::new(),
             eq_was_on: false,
+            xf: None,
+            xf_was_on: false,
             measured: Vec::new(),
             gain: None,
         })
@@ -780,6 +785,17 @@ impl LeEncoder {
         self
     }
 
+    /// The crossfeed of `handle` applied to the audio while it is on, if
+    /// the stream is stereo (none for the broadcast mixer's speakers)
+    pub fn with_crossfeed(mut self, handle: crate::crossfeed::CrossfeedHandle) -> LeEncoder {
+        let lanes = self.mix.lanes();
+        if lanes == 2 && self.mixer.is_none() {
+            self.xf = Some(crate::crossfeed::CrossfeedProcessor::new(handle, self.input.sample_rate));
+            self.eq_buf = vec![0.0; lanes * EQ_BLOCK];
+        }
+        self
+    }
+
     /// The device's channel settings of `handle` (swapped, what an earbud
     /// alone plays), followed while the stream runs
     pub fn with_channels(mut self, handle: crate::channels::ChannelsHandle) -> LeEncoder {
@@ -841,64 +857,71 @@ impl LeEncoder {
             self.eq_was_on = eq_on;
             tracing::debug!("LE encode thread: EQ {}", if eq_on { "on" } else { "off" });
         }
+        let xf_on = self.xf.as_mut().is_some_and(crate::crossfeed::CrossfeedProcessor::active);
+        if xf_on != self.xf_was_on {
+            self.xf_was_on = xf_on;
+            tracing::debug!("LE encode thread: crossfeed {}", if xf_on { "on" } else { "off" });
+        }
         if let Some(m) = self.mixer.as_mut() {
             m.refresh();
         }
         if let Some(g) = self.gain.as_mut() {
             g.refresh();
         }
-        let Self { mix, mixer, resampler, frame, eq, eq_buf, gain, .. } = self;
+        let Self { mix, mixer, resampler, frame, eq, eq_buf, xf, gain, .. } = self;
         let lanes = mix.lanes();
-        match eq.as_mut() {
-            Some(eq) if eq_on => {
-                // In blocks: mixed to the lanes, through the EQ, then
-                // resampled
-                let mut f0 = 0;
-                while f0 < frames {
-                    let n = (frames - f0).min(EQ_BLOCK);
-                    for (i, out) in eq_buf[..lanes * n].chunks_exact_mut(lanes).enumerate() {
-                        for (c, v) in ch[..used].iter_mut().enumerate() {
-                            *v = input_sample(raw, (f0 + i) * in_ch + c, t);
-                        }
-                        let s = match mixer {
-                            Some(m) => m.apply(&ch[..used]),
-                            None => mix.apply(&ch[..used]),
-                        };
-                        out.copy_from_slice(&s[..lanes]);
-                    }
-                    eq.process(&mut eq_buf[..lanes * n]);
-                    for s in eq_buf[..lanes * n].chunks_exact(lanes) {
-                        let mut all = [0.0; LANES];
-                        all[..lanes].copy_from_slice(s);
-                        if let Some(m) = mixer.as_mut() {
-                            m.post(&mut all);
-                        }
-                        if let Some(g) = gain.as_mut() {
-                            g.apply(&mut all);
-                        }
-                        resampler.process_frame(&all, &mut |s| frame.add(s, sink));
-                    }
-                    f0 += n;
-                }
-            }
-            _ => {
-                for f in 0..frames {
+        if eq_on || xf_on {
+            // In blocks: mixed to the lanes, through the crossfeed and
+            // the EQ, then resampled
+            let mut f0 = 0;
+            while f0 < frames {
+                let n = (frames - f0).min(EQ_BLOCK);
+                for (i, out) in eq_buf[..lanes * n].chunks_exact_mut(lanes).enumerate() {
                     for (c, v) in ch[..used].iter_mut().enumerate() {
-                        *v = input_sample(raw, f * in_ch + c, t);
+                        *v = input_sample(raw, (f0 + i) * in_ch + c, t);
                     }
-                    let mut s = match mixer.as_mut() {
-                        Some(m) => {
-                            let mut s = m.apply(&ch[..used]);
-                            m.post(&mut s);
-                            s
-                        }
+                    let s = match mixer {
+                        Some(m) => m.apply(&ch[..used]),
                         None => mix.apply(&ch[..used]),
                     };
-                    if let Some(g) = gain.as_mut() {
-                        g.apply(&mut s);
-                    }
-                    resampler.process_frame(&s, &mut |s| frame.add(s, sink));
+                    out.copy_from_slice(&s[..lanes]);
                 }
+                if let Some(xf) = xf.as_mut().filter(|_| xf_on) {
+                    xf.process(&mut eq_buf[..lanes * n]);
+                }
+                if let Some(eq) = eq.as_mut().filter(|_| eq_on) {
+                    eq.process(&mut eq_buf[..lanes * n]);
+                }
+                for s in eq_buf[..lanes * n].chunks_exact(lanes) {
+                    let mut all = [0.0; LANES];
+                    all[..lanes].copy_from_slice(s);
+                    if let Some(m) = mixer.as_mut() {
+                        m.post(&mut all);
+                    }
+                    if let Some(g) = gain.as_mut() {
+                        g.apply(&mut all);
+                    }
+                    resampler.process_frame(&all, &mut |s| frame.add(s, sink));
+                }
+                f0 += n;
+            }
+        } else {
+            for f in 0..frames {
+                for (c, v) in ch[..used].iter_mut().enumerate() {
+                    *v = input_sample(raw, f * in_ch + c, t);
+                }
+                let mut s = match mixer.as_mut() {
+                    Some(m) => {
+                        let mut s = m.apply(&ch[..used]);
+                        m.post(&mut s);
+                        s
+                    }
+                    None => mix.apply(&ch[..used]),
+                };
+                if let Some(g) = gain.as_mut() {
+                    g.apply(&mut s);
+                }
+                resampler.process_frame(&s, &mut |s| frame.add(s, sink));
             }
         }
         self.measured = measured;
@@ -935,6 +958,9 @@ pub struct LePipelineConfig {
     pub buffer: BufferPreset,
     /// The playback EQ, applied before encoding while it is on; None: none
     pub media_eq: Option<crate::eq::EqHandle>,
+    /// Crossfeed, before the EQ, while it is on and the stream is stereo;
+    /// None: none
+    pub crossfeed: Option<crate::crossfeed::CrossfeedHandle>,
     /// The broadcast's volume (Auracast); None: the audio as it comes
     pub gain: Option<crate::gain::GainHandle>,
     /// The device's channel settings (a stream to a device); None: as
@@ -958,13 +984,16 @@ impl LePipeline {
         sink: impl SduSink,
         stats: Arc<LinkStats>,
     ) -> Result<(LePipeline, CaptureInput), String> {
-        let LePipelineConfig { plan, input, channel_mask, mix, buffer, media_eq, gain, channels } = config;
+        let LePipelineConfig { plan, input, channel_mask, mix, buffer, media_eq, crossfeed, gain, channels } = config;
         let mut encoder = LeEncoder::new(&plan, input)?.with_channel_mask(channel_mask).with_dither().with_asrc();
         if let Some(h) = mix {
             encoder = encoder.with_mixer(h);
         }
         if let Some(h) = media_eq {
             encoder = encoder.with_eq(h);
+        }
+        if let Some(h) = crossfeed {
+            encoder = encoder.with_crossfeed(h);
         }
         if let Some(h) = gain {
             encoder = encoder.with_gain(h);
@@ -1564,6 +1593,7 @@ mod tests {
             mix: None,
             buffer: BufferPreset::Standard,
             media_eq: None,
+            crossfeed: None,
             gain: None,
             channels: None,
         };
@@ -1590,6 +1620,7 @@ mod tests {
             mix: None,
             buffer: BufferPreset::Standard,
             media_eq: None,
+            crossfeed: None,
             gain: None,
             channels: None,
         };

@@ -98,7 +98,8 @@ BlueCaster/
 │   ├── libopenaptx/        aptX / aptX HD / aptX LL encoder
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
-│   └── opus/               libopus (Opus encoder)
+│   ├── opus/               libopus (Opus encoder)
+│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
@@ -164,7 +165,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 1. `emu_sink.py` запускає два віртуальні контролери [Bumble](https://github.com/google/bumble), з'єднані всередині процесу.
    - BlueCaster підключається до одного контролера як H4 через TCP (`127.0.0.1`).
    - Другий контролер використовує A2DP-приймач Bumble, який записує свій трафік HCI.
-   - Приймач пропонує SBC (з підтримкою SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05 і aptX Adaptive.
+   - Приймач пропонує SBC (з підтримкою SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive і SSC.
 2. `run_test.py` запускає `bluecaster-core.exe --cli` для кожного кодека з параметрами для розробки:
    - `--hci-tcp`: віртуальний контролер замість WinUSB
    - `--test-tone`: 1 kHz ліворуч / 1,5 kHz праворуч замість системного звуку
@@ -186,7 +187,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 
 | Параметр | Опис |
 |:-------|:------------|
-| `--codecs sbc aac ...` | Перевірити лише ці кодеки (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) або випадки узгодження (частоти дискретизації, низькі bitpool, конфігурації кадрів SBC, aptX Adaptive, ...; `-h` виводить їх список); за замовчуванням: усі |
+| `--codecs sbc aac ...` | Перевірити лише ці кодеки (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) або випадки узгодження (частоти дискретизації, низькі bitpool, конфігурації кадрів SBC, aptX Adaptive, SSC, ...; `-h` виводить їх список); за замовчуванням: усі |
 | `--le-audio [case ...]` | Натомість виконати випадки LE Audio (за замовчуванням: усі) |
 | `--auracast [case ...]` | Натомість виконати випадки Auracast (за замовчуванням: усі) |
 | `--scan [case ...]` | Натомість виконати випадки пошуку пристроїв (`eir`, `name-request`) |
@@ -235,6 +236,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 | fdk-aac | підмодуль git | v3.0.0 | FDK AAC License |
 | Кодувальник LHDC V5 | підмодуль git | як зафіксовано | Apache-2.0 |
 | libopus | підмодуль git | v1.6.1 | BSD-3-Clause |
+| Кодувальник SSC | підмодуль git | як зафіксовано | BSD-3-Clause |
 | GPUI, Rust-крейти | Cargo | `Cargo.lock` | MIT / Apache-2.0 та інші (`licenses/third-party/rust-crates.txt` у випуску) |
 
 {: .warning }

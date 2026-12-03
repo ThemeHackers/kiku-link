@@ -9,7 +9,12 @@
 //! they start at about the same time. Then their Broadcast Receive States
 //! are followed (and a Broadcast_Code given when one asks) until the stop.
 //! A source left on a receiver from before (another assistant, an earlier
-//! run) is taken off first, so that it plays only this broadcast.
+//! run) is taken off first, so that it plays only this broadcast. Once a
+//! receiver plays, its link is slowed ([`SLOW_INTERVAL`]) so that it takes
+//! little air beside the BIGs, or closed with [`Job::leave`]. A link that
+//! goes down while the broadcast runs (some receivers close a slow one) is
+//! connected again ([`RECONNECT_EVERY`]); one down at the stop is connected
+//! again after it ([`TAKE_OFF_WITHIN`]) to take the source off.
 //!
 //! [`receivers`] is what each receiver does now, for the app; `out` (given
 //! to [`Assistants::start`]) gets a line for each step, for the command
@@ -63,6 +68,26 @@ const LEAVE_AFTER: Duration = Duration::from_secs(3);
 /// link closes
 const LEAVE_AFTER_OTHER_BIS: Duration = Duration::from_secs(10);
 
+/// Without [`Job::leave`]: once a receiver plays (after [`LEAVE_AFTER`] /
+/// [`LEAVE_AFTER_OTHER_BIS`], as a leave would), its link is slowed to this
+/// connection interval (1.25 ms units: 300 ms) instead of the 30-50 ms it
+/// was set up with: an ASUS BT600 sent its BIGs at half the rate for
+/// minutes while assistant links stayed open beside them. The source can
+/// still be taken off at the stop (two writes, about 2 s at this interval).
+const SLOW_INTERVAL: u16 = 240;
+/// ... and its supervision timeout (10 ms units: 20 s): 5 s lost a link 14 s
+/// after the BIGs were set up again in place (auracast.set_quality), the
+/// source then could not be taken off at the stop
+const SLOW_TIMEOUT: u16 = 2000;
+/// How long after the slow link was asked its interval is logged
+const SLOW_CHECK_AFTER: Duration = Duration::from_secs(5);
+
+/// `BLUECASTER_AURACAST_ASSIST_FAST=1` (a test knob): the links keep the
+/// interval they were set up with
+fn slow_link_off() -> bool {
+    std::env::var("BLUECASTER_AURACAST_ASSIST_FAST").is_ok_and(|v| v.trim() == "1")
+}
+
 /// A receiver that played and lost its BIS (the BIG set up again after slow
 /// sending: some sync to the new one by themselves, some never do) while it
 /// keeps the periodic advertising: told again after this long without BIS,
@@ -70,6 +95,19 @@ const LEAVE_AFTER_OTHER_BIS: Duration = Duration::from_secs(10);
 const RESYNC_AFTER: Duration = Duration::from_secs(3);
 /// Tries per loss (see [`Resync`]); then it is left as it is
 const RESYNC_TRIES: u32 = 3;
+
+/// How often a receiver's link is checked while the broadcast runs; down at
+/// two checks in a row, it is connected again
+const LINK_CHECK_EVERY: Duration = Duration::from_secs(1);
+/// A receiver not reached again is looked for once more after this long:
+/// some closed the slow link by themselves (0x13) and kept the source, and
+/// without a link one that does not resync after the BIG is set up again
+/// cannot be told, nor the source taken off at the stop
+const RECONNECT_EVERY: Duration = Duration::from_secs(10);
+/// After the stop: how long a receiver whose link is down is still looked
+/// for to take the source off it (it keeps waiting for the broadcast
+/// otherwise); the stop does not wait for that
+const TAKE_OFF_WITHIN: Duration = Duration::from_secs(60);
 
 /// How a receiver that lost its BIS is told to play them again
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,6 +273,11 @@ fn update(at: At, f: impl FnOnce(&mut Receiver)) {
     }
 }
 
+/// A newer start has replaced the receivers of `run`
+fn superseded(run: u64) -> bool {
+    RECEIVERS.lock().unwrap_or_else(|e| e.into_inner()).0 != run
+}
+
 fn set_phase(i: At, phase: Phase, detail: &str) {
     update(i, |r| {
         r.phase = phase;
@@ -363,6 +406,9 @@ struct Link {
     id: LeDeviceId,
     cp: u16,
     watches: Vec<(u16, mpsc::Receiver<Vec<u8>>)>,
+    /// Connected again (`keep`): the receive states with that broadcast,
+    /// as read
+    kept: Vec<(u16, Vec<u8>)>,
 }
 
 /// A Broadcast Receive State told; the state when it has a source
@@ -384,14 +430,17 @@ fn show_state(out: &dyn Fn(&str), who: &str, handle: u16, v: &[u8]) -> Option<ba
 }
 
 /// Finds and connects the receiver, watches its Broadcast Receive States
-/// and takes a source left from before off it. `turn`: held throughout.
+/// and takes a source left from before off it, but one of Broadcast_ID
+/// `keep` (connected again while it runs: [`Link::kept`]). `turn`: held
+/// throughout; `cancel`: nothing done when it holds once `turn` is had.
 fn connect(
     host: &BtHost,
     i: At,
     who: &str,
-    stopped: &dyn Fn() -> bool,
+    cancel: &dyn Fn() -> bool,
     turn: &Mutex<()>,
     out: &dyn Fn(&str),
+    keep: Option<u32>,
 ) -> Option<Link> {
     use le_audio::defs::{UUID_CHR_BASS_CONTROL_POINT, UUID_CHR_BROADCAST_RECEIVE_STATE, UUID_SERVICE_BASS};
     // Battery Service, Battery Level
@@ -404,7 +453,7 @@ fn connect(
         return None;
     };
     let _held = turn.lock().unwrap_or_else(|e| e.into_inner());
-    if stopped() {
+    if cancel() {
         return None;
     }
     out(&format!("Assistant {who}: looking for it..."));
@@ -453,19 +502,24 @@ fn connect(
         return None;
     };
     let mut watches = Vec::new();
+    let mut kept = Vec::new();
     for &h in &states {
         match host.le_watch(id, h) {
             Ok(rx) => watches.push((h, rx)),
             Err(e) => out(&format!("Assistant {who}: notifications of 0x{h:04X} not on (0x{e:02X})")),
         }
-        if let Ok(v) = host.le_read(id, h)
-            && let Some(old) = show_state(out, who, h, &v)
+        let Ok(v) = host.le_read(id, h) else { continue };
+        if keep.is_some()
+            && let Ok(Some(s)) = bass::parse_receive_state(&v)
+            && Some(s.broadcast_id) == keep
         {
+            kept.push((h, v));
+        } else if let Some(old) = show_state(out, who, h, &v) {
             out(&format!("Assistant {who}: taking source {} off the receiver first", old.source_id));
             take_off(host, id, cp, old.source_id, old.subgroups.len(), who, out);
         }
     }
-    let link = Link { id, cp, watches };
+    let link = Link { id, cp, watches, kept };
     link.show_changes(who, out);
     out(&format!("Assistant {who}: ready"));
     set_phase(i, Phase::Ready, "");
@@ -601,10 +655,10 @@ fn assist(
     out: &dyn Fn(&str),
 ) {
     let who = job.address.as_str();
-    let link = connect(host, i, who, stopped, turn, out);
+    let link = connect(host, i, who, stopped, turn, out, None);
     let plan = link.as_ref().map(|_| source_of(host, job, stopped));
     start.wait();
-    let Some(link) = link else { return };
+    let Some(mut link) = link else { return };
     let (g, source) = match plan {
         Some(Ok(p)) if !stopped() => p,
         other => {
@@ -619,7 +673,7 @@ fn assist(
             return;
         }
     };
-    let (id, cp) = (link.id, link.cp);
+    let (mut id, mut cp) = (link.id, link.cp);
     link.show_changes(who, out);
     out(&format!(
         "Assistant {who}: Add Source \"{}\" (Broadcast_ID 0x{:06X}, SID {}, {} address, BIS_Sync {:08X?})",
@@ -642,17 +696,35 @@ fn assist(
     let mut all_asked = false;
     // [`Job::leave`]: the link is closed, the receiver plays on
     let mut left = false;
-    // It played: losing the BIS later (PA kept) is told again ([`Resync`])
+    // The link slowed once it plays ([`SLOW_INTERVAL`]); when to log the
+    // interval it got
+    let mut slowed = false;
+    let mut slow_check: Option<Instant> = None;
+    // It played: losing the BIS later (with or without the PA) is told again ([`Resync`])
     let mut played = false;
     let mut lost_since: Option<Instant> = None;
+    // Lost with the PA too (not synchronized to it any more)
+    let mut lost_pa = false;
     let mut resyncs = 0u32;
     let mut last_resync: Option<Instant> = None;
+    // The link down at this many checks in a row; when to connect again
+    let mut link_check = Instant::now();
+    let mut down_checks = 0u32;
+    let mut reconnect_at: Option<Instant> = None;
+    // Receive states read when it was connected again
+    let mut read: Vec<(u16, Vec<u8>)> = Vec::new();
     while !stopped() {
         let mut idle = true;
+        let mut got = std::mem::take(&mut read);
         for (h, rx) in &link.watches {
             while let Ok(v) = rx.try_recv() {
+                got.push((*h, v));
+            }
+        }
+        for (h, v) in got {
+            {
                 idle = false;
-                let Some(s) = show_state(out, who, *h, &v) else { continue };
+                let Some(s) = show_state(out, who, h, &v) else { continue };
                 if s.broadcast_id != g.broadcast_id {
                     continue;
                 }
@@ -680,7 +752,10 @@ fn assist(
                     }
                     played = true;
                     (lost_since, resyncs, last_resync) = (None, 0, None);
-                } else if played && phase == Phase::Synced {
+                } else if played && matches!(phase, Phase::Synced | Phase::Added) {
+                    // Without the PA too it is told the same way (its link
+                    // was down when the BIG was set up again)
+                    lost_pa = phase == Phase::Added;
                     lost_since.get_or_insert_with(Instant::now);
                 } else {
                     lost_since = None;
@@ -711,15 +786,69 @@ fn assist(
             host.le_disconnect(id);
             left = true;
         }
+        if !job.leave && !slowed && playing_since.is_some_and(|t| t.elapsed() >= wait) {
+            slowed = true;
+            if !slow_link_off() {
+                let before = host.le_link_interval(id);
+                match host.le_set_link_interval(id, SLOW_INTERVAL, SLOW_TIMEOUT) {
+                    Ok(()) => {
+                        out(&format!(
+                            "Assistant {who}: it plays; connection interval {} -> {} ms",
+                            before.map_or("?".into(), |i| format!("{}", f32::from(i) * 1.25)),
+                            f32::from(SLOW_INTERVAL) * 1.25
+                        ));
+                        slow_check = Some(Instant::now() + SLOW_CHECK_AFTER);
+                    }
+                    Err(e) => out(&format!("Assistant {who}: slower connection interval not sent (0x{e:02X})")),
+                }
+            }
+        }
+        if slow_check.is_some_and(|t| Instant::now() >= t) {
+            slow_check = None;
+            let now = host.le_link_interval(id).map_or("?".into(), |i| format!("{}", f32::from(i) * 1.25));
+            out(&format!("Assistant {who}: connection interval now {now} ms"));
+        }
+        if !left && link_check.elapsed() >= LINK_CHECK_EVERY {
+            link_check = Instant::now();
+            down_checks = if host.le_connected(id) { 0 } else { down_checks + 1 };
+        }
+        if !left && down_checks >= 2 && reconnect_at.is_none_or(|t| Instant::now() >= t) {
+            if reconnect_at.is_none() {
+                out(&format!("Assistant {who}: its link went down; connecting again"));
+            }
+            match connect(host, i, who, stopped, turn, out, Some(g.broadcast_id)) {
+                Some(mut l) => {
+                    read = std::mem::take(&mut l.kept);
+                    (id, cp) = (l.id, l.cp);
+                    link = l;
+                    (down_checks, reconnect_at) = (0, None);
+                    (lost_since, resyncs, last_resync) = (None, 0, None);
+                    // Slowed again once it plays
+                    (slowed, slow_check, playing_since) = (false, None, None);
+                    if read.is_empty() {
+                        // It dropped the source: added again
+                        out(&format!("Assistant {who}: it has no source of the broadcast; Add Source again"));
+                        if let Err(e) = host.le_write(id, cp, bass::add_source(&source)) {
+                            out(&format!("Assistant {who}: Add Source refused (0x{e:02X})"));
+                        }
+                        (source_id, code_sent) = (None, false);
+                    }
+                }
+                None => reconnect_at = Some(Instant::now() + RECONNECT_EVERY),
+            }
+            continue;
+        }
         if !left
+            && down_checks == 0
             && let (Some(lost), Some(sid)) = (lost_since, source_id)
             && let Some(how) = resync_due(lost.elapsed(), resyncs, last_resync.map(|t| t.elapsed()))
         {
             resyncs += 1;
             last_resync = Some(Instant::now());
             out(&format!(
-                "Assistant {who}: no BIS for {} ms (PA kept): {how:?} ({resyncs} of {RESYNC_TRIES})",
-                lost.elapsed().as_millis()
+                "Assistant {who}: no BIS for {} ms (PA {}): {how:?} ({resyncs} of {RESYNC_TRIES})",
+                lost.elapsed().as_millis(),
+                if lost_pa { "lost" } else { "kept" }
             ));
             let modify = |bis: &[u32]| {
                 let m = bass::modify_source(sid, source.pa_sync, source.pa_interval, bis);
@@ -765,13 +894,38 @@ fn assist(
         set_phase(i, Phase::Done, "link closed");
         return;
     }
+    let mut detail = "";
     if let Some(sid) = source_id {
-        out(&format!("Assistant {who}: taking the source off the receiver"));
-        take_off(host, id, cp, sid, source.bis_sync.len(), who, out);
-        link.show_changes(who, out);
+        if host.le_connected(id) {
+            out(&format!("Assistant {who}: taking the source off the receiver"));
+            take_off(host, id, cp, sid, source.bis_sync.len(), who, out);
+            link.show_changes(who, out);
+        } else {
+            // Connected again, it is taken off as one left from before
+            out(&format!("Assistant {who}: its link is down; connecting again to take the source off"));
+            let until = Instant::now() + TAKE_OFF_WITHIN;
+            let cancel = || superseded(i.run) || Instant::now() > until;
+            loop {
+                if let Some(l) = connect(host, i, who, &cancel, turn, out, None) {
+                    id = l.id;
+                    break;
+                }
+                if cancel() {
+                    out(&format!("Assistant {who}: not reached; the source stays on it"));
+                    detail = "not reached at the stop";
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            if superseded(i.run) {
+                // A new broadcast's assistant has this receiver now, and a
+                // device keeps its id: its link is not this one's to close
+                return;
+            }
+        }
     }
     set_bis(i, Vec::new());
-    set_phase(i, Phase::Done, "");
+    set_phase(i, Phase::Done, detail);
     host.le_disconnect(id);
 }
 
@@ -802,6 +956,14 @@ mod tests {
         assert!(job_for(BroadcastLayout::Stereo, "A", "", &ch(&["RL"]), None).is_err());
         assert!(job_for(BroadcastLayout::Stereo, "A", "", &ch(&["X"]), None).is_err());
         assert_eq!(job_for(BroadcastLayout::Mono, "A", "", &ch(&["M"]), None).unwrap().bis, [1]);
+    }
+
+    #[test]
+    fn the_slow_link_is_one_the_controller_takes() {
+        // 7.5 ms to 4 s, and a supervision timeout above twice the interval
+        assert!((6..=3200).contains(&SLOW_INTERVAL));
+        assert!((10..=3200).contains(&SLOW_TIMEOUT));
+        assert!(u32::from(SLOW_TIMEOUT) * 10 > u32::from(SLOW_INTERVAL) * 125 / 100 * 2);
     }
 
     #[test]

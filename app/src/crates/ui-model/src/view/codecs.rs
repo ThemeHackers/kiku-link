@@ -248,8 +248,8 @@ pub fn device_cards(
     let shown = shown_profile(snap, entry);
     let order: Vec<&'static str> = drag_order.map(<[_]>::to_vec).unwrap_or_else(|| card_order(&shown.codec_order));
     let picked = picked_codec(snap, entry, auto_all, &order);
-    // Opus 05's card only in developer mode (issue #86); hidden, it keeps its
-    // place in the order
+    // Opus 05's and SSC's cards only in developer mode (issue #86); hidden,
+    // they keep their place in the order
     let ids: Vec<&'static str> = offered_codecs(&order, snap.settings.developer_mode)
         .into_iter()
         .filter(|id| codec_shown(id, picked.as_deref(), known, hide, on_request))

@@ -22,7 +22,7 @@ BlueCaster는 **Apache License 2.0**과 **MIT License** 중 하나를 골라 쓸
 
 **[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)**에 모든 타사 구성 요소가 정리되어 있습니다.
 
-- **구성 요소**: BTstack, libldac, libopenaptx, fdk-aac, LHDC V5 인코더, libopus, aptX Adaptive 인코더, Rust 크레이트, GPUI 등
+- **구성 요소**: BTstack, libldac, libopenaptx, fdk-aac, LHDC V5 인코더, libopus, SSC 인코더, aptX Adaptive 인코더, Rust 크레이트, GPUI 등
 - **구성 요소별 내용**: 고정 버전, 라이선스, 의무 사항, 특허·상표·인증 관련 참고 사항
 
 파일과 라이선스 전문은 다음 위치에서 볼 수 있습니다.

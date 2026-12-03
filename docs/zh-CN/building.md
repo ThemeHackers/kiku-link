@@ -98,7 +98,8 @@ BlueCaster/
 │   ├── libopenaptx/        aptX / aptX HD / aptX LL encoder
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
-│   └── opus/               libopus (Opus encoder)
+│   ├── opus/               libopus (Opus encoder)
+│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
@@ -164,7 +165,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 1. `emu_sink.py` 在进程内链路上运行两个 [Bumble](https://github.com/google/bumble) 虚拟控制器。
    - BlueCaster 通过 H4 over TCP（`127.0.0.1`）连接其中一个控制器。
    - Bumble A2DP 接收端使用另一个控制器，并记录自身的 HCI 通信。
-   - 该接收端提供 SBC（支持 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05 和 aptX Adaptive。
+   - 该接收端提供 SBC（支持 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive 和 SSC。
 2. `run_test.py` 针对每种编解码器，使用开发选项运行 `bluecaster-core.exe --cli`：
    - `--hci-tcp`：使用虚拟控制器代替 WinUSB
    - `--test-tone`：以左 1 kHz / 右 1.5 kHz 的测试音代替系统音频
@@ -186,7 +187,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 
 | 选项 | 说明 |
 |:-------|:------------|
-| `--codecs sbc aac ...` | 只测试这些编解码器（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）或协商用例（采样率、低 bitpool、SBC 帧配置、aptX Adaptive 等；`-h` 会列出它们）；默认：全部 |
+| `--codecs sbc aac ...` | 只测试这些编解码器（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）或协商用例（采样率、低 bitpool、SBC 帧配置、aptX Adaptive、SSC 等；`-h` 会列出它们）；默认：全部 |
 | `--le-audio [case ...]` | 改为运行 LE Audio 用例（默认：全部） |
 | `--auracast [case ...]` | 改为运行 Auracast 用例（默认：全部） |
 | `--scan [case ...]` | 改为运行设备扫描用例（`eir`、`name-request`） |
@@ -235,6 +236,7 @@ Bumble 软件包仅为测试工具，不属于 BlueCaster（请参阅 THIRD_PART
 | fdk-aac | git 子模块 | v3.0.0 | FDK AAC License |
 | LHDC V5 编码器 | git 子模块 | 以子模块固定的版本为准 | Apache-2.0 |
 | libopus | git 子模块 | v1.6.1 | BSD-3-Clause |
+| SSC 编码器 | git 子模块 | 以子模块固定的版本为准 | BSD-3-Clause |
 | GPUI、Rust crate | Cargo | `Cargo.lock` | MIT / Apache-2.0 等（见发布包中的 `licenses/third-party/rust-crates.txt`） |
 
 {: .warning }

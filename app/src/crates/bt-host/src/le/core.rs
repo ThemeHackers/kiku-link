@@ -508,6 +508,9 @@ pub struct LeCore {
     /// `<bond_dir>\le_gatt_cache.txt` (crate::le::gatt_cache); None: no
     /// bond folder, every connection discovers
     gatt_cache_file: Option<PathBuf>,
+    /// The shared bonds file and the LE keys taken from Windows, for
+    /// [`LeCore::use_adapter_bonds`]; None: no bonds file configured
+    bonds_paths: Option<(PathBuf, Option<PathBuf>)>,
     /// Sink PAC records per characteristic (con, value handle): a device may
     /// have several
     pub(crate) sink_pacs_by_char: BTreeMap<(u16, u16), Vec<PacRecord>>,
@@ -2831,6 +2834,7 @@ impl LeCore {
             timers_changed: false,
             gatt_retry: None,
             gatt_cache_file: None,
+            bonds_paths: None,
             sink_pacs_by_char: BTreeMap::new(),
             source_pacs_by_char: BTreeMap::new(),
             rx_producer: None,
@@ -2884,8 +2888,10 @@ impl LeCore {
             .and_then(|c| c.bonds_file.clone())
             .unwrap_or_else(|| std::env::temp_dir().join("le_audio_bonds.tlv"));
         stack.le_init(Box::new(crate::le_bond_file::TlvFile::open(&path)));
-        if let Some(imported) = self.config.as_ref().and_then(|c| c.imported_bonds_file.as_deref()) {
-            crate::le_import::apply(stack, imported);
+        // The adapter's own bonds once HCI init has read its address
+        // (use_adapter_bonds); the keys taken from Windows go there too
+        if let Some(c) = self.config.as_ref() {
+            self.bonds_paths = c.bonds_file.clone().map(|f| (f, c.imported_bonds_file.clone()));
         }
 
         // The modules (once per BtHost)
@@ -2947,6 +2953,25 @@ impl LeCore {
         }
         self.server.start(stack);
         self.shared.initialized.store(true, Ordering::Release);
+    }
+
+    /// The shared bonds file (None: none configured)
+    pub(crate) fn shared_bonds_file(&self) -> Option<&std::path::Path> {
+        self.bonds_paths.as_ref().map(|(shared, _)| shared.as_path())
+    }
+
+    /// HCI init read the adapter's address `local` (display order), before
+    /// any LE link: the LE TLV becomes that adapter's own bonds file
+    /// ([`crate::le_bond_file::TlvFile::open_for_adapter`]), the keys taken
+    /// from Windows are added to it, and the GATT server checks its stored
+    /// client configurations against the database again
+    pub(crate) fn use_adapter_bonds(&mut self, stack: &Stack, local: &[u8; 6]) {
+        let Some((shared, imported)) = self.bonds_paths.clone() else { return };
+        stack.le_replace_store(Box::new(crate::le_bond_file::TlvFile::open_for_adapter(&shared, local)));
+        if let Some(imported) = imported.as_deref() {
+            crate::le_import::apply(stack, imported);
+        }
+        self.server.check_stored_client_configs(stack);
     }
 
     /// The run loop has stopped (v1 Core::stack_deinit): the modules'

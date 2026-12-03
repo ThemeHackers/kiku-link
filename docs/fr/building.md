@@ -98,7 +98,8 @@ BlueCaster/
 │   ├── libopenaptx/        aptX / aptX HD / aptX LL encoder
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
-│   └── opus/               libopus (Opus encoder)
+│   ├── opus/               libopus (Opus encoder)
+│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
@@ -164,7 +165,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 1. `emu_sink.py` exécute deux contrôleurs virtuels [Bumble](https://github.com/google/bumble) reliés par une liaison interne au processus.
    - BlueCaster se connecte à l'un des contrôleurs en H4 via TCP (`127.0.0.1`).
    - Un récepteur A2DP Bumble utilise l'autre contrôleur et enregistre son trafic HCI.
-   - Le récepteur propose SBC (compatible SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05 et aptX Adaptive.
+   - Le récepteur propose SBC (compatible SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive et SSC.
 2. `run_test.py` lance `bluecaster-core.exe --cli` pour chaque codec avec des options de développement :
    - `--hci-tcp` : contrôleur virtuel au lieu de WinUSB
    - `--test-tone` : 1 kHz à gauche / 1,5 kHz à droite au lieu de l'audio du système
@@ -186,7 +187,7 @@ Un codec réussit le test lorsque toutes ces conditions sont remplies :
 
 | Option | Description |
 |:-------|:------------|
-| `--codecs sbc aac ...` | Tester uniquement ces codecs (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) ou ces cas de négociation (fréquences d'échantillonnage, bitpools bas, configurations de trames SBC, aptX Adaptive, ... ; `-h` les liste) ; par défaut : tous |
+| `--codecs sbc aac ...` | Tester uniquement ces codecs (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) ou ces cas de négociation (fréquences d'échantillonnage, bitpools bas, configurations de trames SBC, aptX Adaptive, SSC, ... ; `-h` les liste) ; par défaut : tous |
 | `--le-audio [case ...]` | Exécuter à la place les cas LE Audio (par défaut : tous) |
 | `--auracast [case ...]` | Exécuter à la place les cas Auracast (par défaut : tous) |
 | `--scan [case ...]` | Exécuter à la place les cas de recherche d'appareils (`eir`, `name-request`) |
@@ -235,6 +236,7 @@ Les paquets Bumble ne sont que des outils de test et ne font pas partie de BlueC
 | fdk-aac | sous-module git | v3.0.0 | FDK AAC License |
 | Encodeur LHDC V5 | sous-module git | celle du sous-module | Apache-2.0 |
 | libopus | sous-module git | v1.6.1 | BSD-3-Clause |
+| Encodeur SSC | sous-module git | celle du sous-module | BSD-3-Clause |
 | GPUI, crates Rust | Cargo | `Cargo.lock` | MIT / Apache-2.0 et autres (`licenses/third-party/rust-crates.txt` dans la version publiée) |
 
 {: .warning }

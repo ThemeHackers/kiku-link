@@ -68,7 +68,7 @@ BlueCaster 使用內建介面卡時，Windows 無法使用藍牙。Qualcomm 介�
 
 ## 尚未驗證
 
-- **實際耳機上的編解碼器**：aptX HD、aptX Low Latency、Opus、Opus 05、FastStream
+- **實際耳機上的編解碼器**：aptX HD、aptX Low Latency、Opus、Opus 05、SSC、FastStream
 - **LE Audio**（實驗性，開發人員模式）：在實體介面卡上尚無法穩定運作
 - **ARM64 版 Windows**，以及 **搭配 v2 以上版本的 Windows 10**
 

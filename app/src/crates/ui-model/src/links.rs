@@ -173,6 +173,7 @@ fn codec_option(codec: &str) -> Option<&'static str> {
         "lhdcv5" => "LHDC V5",
         "opus" => "Opus",
         "opus05" => "Opus 05",
+        "ssc" => "SSC",
         "aac" => "AAC",
         "sbcxq" => "SBC XQ",
         "sbc" => "SBC",

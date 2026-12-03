@@ -273,6 +273,12 @@ CONFIG_PATTERN = {  # bluecaster_decode's "Configuration :" line
     'opus': r'Opus 48000 Hz, stereo, 20 ms',
     # PipeWire's choice: 10 ms, one coupled stream, 312 x 1024 bps, no return channel
     'opus05': r'Opus 05 48000 Hz, stereo, 10 ms frames, location 0x00000003, max 312 x 1024 bps, no return channel$',
+    # SSC: one mode per configuration, the sink's unlimited flag echoed
+    'ssc-hifi': r'SSC 48000 Hz, 24-bit, stereo, unlimited bit rate$',
+    'ssc-48k': r'SSC 48000 Hz, 16-bit, stereo, unlimited bit rate$',
+    'ssc-44k': r'SSC 44100 Hz, 16-bit, stereo, unlimited bit rate$',
+    'ssc-uhq': r'SSC 96000 Hz, 24-bit, stereo, unlimited bit rate$',
+    'ssc-limited': r'SSC 44100 Hz, 16-bit, stereo, limited bit rate$',
     # The Px7 S2e's configuration from a host source: its latencies with LL0
     # raised to 80 ms and HQ's 0 to 200 ms; an R2 sink gets the source's own
     'aptxad': r'aptX Adaptive 48000 Hz, stereo, R1, source type 2, target latency LL0 80 ms, LL1 106 ms, '
@@ -287,6 +293,7 @@ CONFIG_PATTERN = {  # bluecaster_decode's "Configuration :" line
 NO_DECODER = {'ldac', 'ldac-96k', 'ldac-48k', 'lhdcv5', 'aptxad', 'aptxad-r2', 'aptxad-r2-96k'}
 # Cases run with the developer override on
 APTXAD_SINK = ['--codecs', 'sbc', 'aac', 'aptx', 'aptxad']
+SSC_SINK = ['--codecs', 'sbc', 'aac', 'ssc']
 # The name they give tells the vendor (issue #237); LOG_CHECKS read the sink's log
 HUAWEI_SINK = ['--codecs', 'sbc', 'aac', '--log-level', 'INFO', '--name', 'HUAWEI FreeBuds Pro 4']
 HUAWEI_NAME = ['--device-name', 'HUAWEI FreeBuds Pro 4']
@@ -375,6 +382,16 @@ NEGOTIATION = {
     # Opus 05: 48 kHz from a 44.1 kHz request; Auto never takes it (AAC here)
     'opus05-from-44k': ('opus05', [], 'opus05', ['--rate', '44100']),
     'auto-not-opus05': ('auto', ['--codecs', 'sbc', 'aac', 'opus05'], 'aac', []),
+    # SSC (issue #700): HiFi (48 kHz, 24-bit) on Auto, 16-bit when asked for,
+    # 44.1 kHz and UHQ (96 kHz) by the rate; a sink with 44.1 kHz only and no
+    # unlimited flag gets that at 128 kbps; ABR; Auto never takes it
+    'ssc': ('ssc', SSC_SINK, 'ssc-hifi', []),
+    'ssc-48k-16bit': ('ssc', SSC_SINK, 'ssc-48k', ['--bits', '16']),
+    'ssc-44k': ('ssc', SSC_SINK, 'ssc-44k', ['--rate', '44100']),
+    'ssc-uhq': ('ssc', SSC_SINK, 'ssc-uhq', ['--rate', '96000']),
+    'ssc-limited': ('ssc', SSC_SINK + ['--ssc-flags', '0x20'], 'ssc-limited', []),
+    'ssc-abr': ('ssc', SSC_SINK, 'ssc-hifi', ['-a']),
+    'auto-not-ssc': ('auto', SSC_SINK, 'aac', []),
     # aptX Adaptive (offered by the sink only when named, with SBC, AAC and
     # aptX as aptX Adaptive headsets list them: emu_sink.py): HQ, low latency
     # (SSRC 0xA1, 348-byte packets), an R2 sink in HQ and LL (frame types 3 /
@@ -575,6 +592,10 @@ PAIRED = f'new link key from pairing with {SINK_ADDRESS}'
 # What these cases' logs must, and must not, have: name -> (log, text, whether
 # it is there, or how many times)
 LOG_CHECKS = {
+    # SSC: the bit rate of each mode, 128 kbps without the unlimited flag
+    'ssc': [('bluecaster.log', 'encoder ready: SSC 192 kbps', True)],
+    'ssc-uhq': [('bluecaster.log', 'encoder ready: SSC 584 kbps', True)],
+    'ssc-limited': [('bluecaster.log', 'encoder ready: SSC 128 kbps', True)],
     # Issue #543: low latency only when asked for; then 10 ms encoding, the
     # 100 ms send queue limit and the queue guard (ABR off)
     'lhdcv5': [('bluecaster.log', LL_ASKED, False), ('bluecaster.log', 'LHDC V5: encode interval 20 ms', True)],
@@ -974,9 +995,13 @@ def ctkd_check(out):
             if line.strip() and not line.startswith('#')]
     if keys != [SINK_ADDRESS.replace(':', '-')]:
         return [f'link_keys.txt holds {keys}']
-    path = os.path.join(out, 'config', 'pairing', 'le_audio_bonds.tlv')
-    if not os.path.exists(path):
-        return [f'no {path}']
+    # The adapter's own bonds file (le_audio_bonds_<its address>.tlv): the
+    # run has one adapter
+    pattern = os.path.join(out, 'config', 'pairing', 'le_audio_bonds_*.tlv')
+    own = sorted(glob.glob(pattern))
+    if len(own) != 1:
+        return [f'{len(own)} files match {pattern}, expected the one of the adapter']
+    path = own[0]
     tags = read_tlv(path)
     classic = bytes.fromhex(SINK_ADDRESS.replace(':', ''))
     for tag, value in tags.items():
@@ -1501,6 +1526,24 @@ LINK_CASES = {
         ('bluecaster.log', r'closing a leftover AVDTP', False),
         ('sink.log', r'paged the PC after its disconnect.*A2DP opened', True),
         ('sink.log', r'ending the link', False),
+    ]),
+    # Headphones that end the link when the PC opens A2DP again on it after
+    # releasing A2DP (Sennheiser MOMENTUM, issue #671): a codec switch right
+    # after connecting keeps that link, and the connection pages them again
+    # once they have ended it
+    'switch-link-ended': (['--ends-link-on-reopen'], ['--duration', '8', '--restart-streaming', '3'], [
+        ('bluecaster.log', r'Starting again while streaming.*the device ended the link that was already up.*state Streaming', True),
+        ('sink.log', r'ending the link: the PC opened A2DP again', True),
+        ('bluecaster.log', r'state Error', False),
+    ]),
+    # ...and the same headphones a moment later: the PC's A2DP channel
+    # opened, and the link ends before the capability discovery finishes.
+    # The connection fails at once and pages them again, rather than
+    # waiting for the connect timeout and restarting the stack.
+    'switch-link-ended-open': (['--ends-link-after-reopen'], ['--duration', '8', '--restart-streaming', '3'], [
+        ('bluecaster.log', r'Starting again while streaming.*the device ended the link that was already up.*state Streaming', True),
+        ('sink.log', r'ending the link: the PC\'s A2DP channel opened again', True),
+        ('bluecaster.log', r'Bluetooth stack stalled|connection timed out|state Error', False),
     ]),
     # The link details: the remote chip and the readings the virtual
     # controller answers; the failed contact counter it refuses is left

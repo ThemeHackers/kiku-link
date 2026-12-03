@@ -6,14 +6,15 @@
 //! ABR only for LDAC / LHDC V5 (and Auto, which may
 //! pick them; v2 adds SBC / SBC XQ's adaptive bitpool), 24-bit and 88.2 / 96 kHz only for LDAC and LHDC V5, 192 kHz and
 //! "mhq" only for LHDC V5, no quality choice for the aptX family (but aptX
-//! Adaptive) or under LHDC V5 ABR, 48 kHz only for Opus and Opus 05, 48 / 96
+//! Adaptive) or under LHDC V5 ABR, 48 kHz only for Opus and Opus 05, 44.1 /
+//! 48 / 96 kHz for SSC (16-bit at 44.1 kHz, 24-bit at 96 kHz), 48 / 96
 //! kHz for aptX Adaptive, whose "ll" quality is its low latency mode (on
 //! the Codecs screen a card of its own, aptX Adaptive LL: issue #86).
 //! aptX HD and aptX Adaptive always carry 24-bit (no choice).
 //!
 //! Codec ids are `&'static str`: "auto", "ldac", "aptxhd", "aptxll", "aptx",
 //! "aptxad", "aptxadll", "lhdcv5", "opus", "aac", "sbcxq", "sbc",
-//! "faststream", "opus05".
+//! "faststream", "opus05", "ssc".
 
 use ipc::{DevOverrides, Profile, Settings};
 
@@ -219,6 +220,21 @@ pub const CODECS: &[CodecSpec] = &[
         developer: true,
         ..BASE
     },
+    // Samsung Scalable / Seamless Codec, Galaxy Buds (issue #700; never
+    // picked by Auto): 192 kbps at 44.1 / 48 kHz, 584 kbps at 96 kHz; ABR
+    // steps down as a Galaxy phone does. 16-bit at 44.1 kHz, 24-bit at 96
+    // kHz, either at 48 kHz
+    CodecSpec {
+        id: "ssc",
+        label: "codec.ssc",
+        bars: bars(4, 3, 4),
+        qualities: &[q("hq", HQ, Some("192"))],
+        abr: true,
+        hi_res: true,
+        rates: Some(&[0, 44100, 48000, 96000]),
+        developer: true,
+        ..BASE
+    },
 ];
 
 /// aptX Adaptive's low latency mode as a card of its own (issue #86), the
@@ -375,6 +391,7 @@ pub fn codec_label_key(name: &str) -> &'static str {
         "lhdcv5" | "lhdc" => "codec.lhdc_v5",
         "opus" => "codec.opus",
         "opus05" => "codec.opus05",
+        "ssc" => "codec.ssc",
         // LE Audio (StreamInfo.le)
         "lc3" => "ui.codec.lc3",
         _ => "",
@@ -457,7 +474,7 @@ pub fn sbc_caps_for_settings(caps: Option<&SbcCaps>, s: DevMode) -> Option<SbcCa
 }
 
 /// Auto's choice, highest sound quality first (core: CodecKind::AUTO_PRIORITY,
-/// issue #86). FastStream and Opus 05 are used only when chosen.
+/// issue #86). FastStream, Opus 05 and SSC are used only when chosen.
 pub const AUTO_ORDER: [&str; 10] =
     ["lhdcv5", "ldac", "aptxad", "opus", "aptxhd", "aptx", "aptxll", "aac", "sbcxq", "sbc"];
 
@@ -479,9 +496,9 @@ pub fn auto_order<S: AsRef<str>>(keys: &[S]) -> Vec<&'static str> {
 }
 
 /// The default order of a device's codec cards: AUTO_ORDER, with Opus 05
-/// beside Opus and FastStream last (Auto and the fallback never take those
-/// two)
-pub const CARD_ORDER: [&str; 13] = [
+/// beside Opus, then SSC and FastStream last (Auto and the fallback never
+/// take those three)
+pub const CARD_ORDER: [&str; 14] = [
     "lhdcv5",
     "ldac",
     "aptxad",
@@ -494,6 +511,7 @@ pub const CARD_ORDER: [&str; 13] = [
     "aac",
     "sbcxq",
     "sbc",
+    "ssc",
     "faststream",
 ];
 
@@ -647,12 +665,13 @@ pub fn auto_sample_rate(codec: &str, caps: Option<&CodecCaps>) -> u32 {
 }
 
 /// The bit depth Auto streams `codec` with (stream.rs): 24-bit for LDAC,
-/// aptX HD and aptX Adaptive, LHDC V5 when the device lists it, else 16
+/// aptX HD and aptX Adaptive, LHDC V5 and SSC (at 48 kHz, Auto's rate)
+/// when the device lists it, else 16
 pub fn auto_bit_depth(codec: &str, caps: Option<&CodecCaps>) -> u32 {
     if codec == "ldac" || codec == "aptxhd" || codec_key(codec) == "aptxad" {
         return 24;
     }
-    if codec == "lhdcv5" {
+    if codec == "lhdcv5" || codec == "ssc" {
         let listed = caps.map(|c| c.bit_depths.as_slice()).unwrap_or_default();
         return if listed.is_empty() || listed.contains(&24) { 24 } else { 16 };
     }
@@ -747,10 +766,11 @@ fn rate_44k(codec: &str, quality: &str) -> Option<&'static str> {
 }
 
 /// aptX Adaptive at 96 kHz (an R2 device's 96 kHz levels; Low Latency runs
-/// at 48 kHz)
+/// at 48 kHz); SSC's 96 kHz mode
 fn rate_96k(codec: &str, quality: &str) -> Option<&'static str> {
     match (codec, quality) {
         ("aptxad", "hq") => Some("646"),
+        ("ssc", "hq") => Some("584"),
         _ => None,
     }
 }
@@ -1060,6 +1080,15 @@ mod tests {
         let f = fit_to_codec(&Profile { sample_rate: 44100, ..with("opus05") });
         assert_eq!((f.quality.as_str(), f.abr, f.sample_rate, f.bit_depth), ("hq", false, 0, 0));
         assert_eq!(sample_rates("opus05"), [0, 48000]);
+        // SSC: its three rates, 16 / 24-bit, 584 kbps at 96 kHz; never Auto's
+        assert_eq!(sample_rates("ssc"), [0, 44100, 48000, 96000]);
+        assert_eq!(bit_depths("ssc"), [0, 16, 24]);
+        assert_eq!(quality_kbps("ssc", "hq", 48000, 0).as_deref(), Some("192"));
+        assert_eq!(quality_kbps("ssc", "hq", 96000, 0).as_deref(), Some("584"));
+        assert!(codec_spec("ssc").abr && !AUTO_ORDER.contains(&"ssc"));
+        let buds = caps("ssc", &[44100, 48000], &[16], 0);
+        assert_eq!(offered_sample_rates("ssc", Some(&buds)), [0, 44100, 48000]);
+        assert_eq!((auto_bit_depth("ssc", Some(&buds)), auto_bit_depth("ssc", None)), (16, 24));
         // aptX Adaptive: 48 / 96 kHz, ABR, and its low latency mode as a quality
         let f = fit_to_codec(&Profile { sample_rate: 44100, ..with("aptxad") });
         assert_eq!((f.quality.as_str(), f.abr, f.sample_rate, f.bit_depth), ("hq", true, 0, 0));
@@ -1191,6 +1220,7 @@ mod tests {
         assert_eq!(codec_label_key("LHDC V5"), "codec.lhdc_v5");
         assert_eq!(codec_label_key("Opus"), "codec.opus");
         assert_eq!(codec_label_key("Opus 05"), "codec.opus05");
+        assert_eq!(codec_label_key("SSC"), "codec.ssc");
         assert_eq!(codec_label_key("aptX Adaptive"), "codec.aptx_adaptive");
         assert_eq!(codec_label_key("SBC XQ"), "codec.sbc_xq");
         assert_eq!(codec_label_key("FastStream"), "codec.faststream");
@@ -1301,11 +1331,11 @@ mod tests {
 
     #[test]
     fn offers_pipewires_opus_only_in_developer_mode() {
-        assert_eq!(CODECS.iter().filter(|c| developer_only(c.id)).map(|c| c.id).collect::<Vec<_>>(), ["opus05"]);
+        assert_eq!(CODECS.iter().filter(|c| developer_only(c.id)).map(|c| c.id).collect::<Vec<_>>(), ["opus05", "ssc"]);
         assert_eq!(offered_codecs(&CARD_ORDER, true), CARD_ORDER);
         assert_eq!(
             offered_codecs(&CARD_ORDER, false),
-            CARD_ORDER.into_iter().filter(|c| *c != "opus05").collect::<Vec<_>>()
+            CARD_ORDER.into_iter().filter(|c| *c != "opus05" && *c != "ssc").collect::<Vec<_>>()
         );
         // Unknown keys are not dropped
         assert_eq!(offered_codecs(&["sbc", "lc3"], false), ["sbc", "lc3"]);

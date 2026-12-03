@@ -18,7 +18,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
-use ipc::{KeysComparison, LogLevel, Method, Profile, Settings as CoreSettings, Snapshot};
+use ipc::{Crossfeed, KeysComparison, LogLevel, Method, Profile, Settings as CoreSettings, Snapshot};
 use ui_model::codecs::{PACKET_DEFAULT, PACKET_MAX, PACKET_MIN};
 use ui_model::i18n::t;
 use ui_model::profile::{audio_entries, normalize_profile, profiles_of};
@@ -326,6 +326,16 @@ impl Developer {
                     let v = *v;
                     app::save_settings(move |s| s.volume_mixer = v, cx);
                 },
+                cx,
+            )))
+            .child(ui::section(t("ui.dev.sound_section"), None, cx).child(ui::field(
+                t("ui.dev.crossfeed"),
+                Some(t("ui.dev.crossfeed_hint").into()),
+                None,
+                ui::select("dev-crossfeed", &s.crossfeed, crossfeed_choices(), false, |v: &Crossfeed, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.crossfeed = v, cx);
+                }),
                 cx,
             )))
             .child(
@@ -1055,6 +1065,16 @@ impl Developer {
         }
         out
     }
+}
+
+/// Developer > Crossfeed's presets, strongest first
+fn crossfeed_choices() -> Vec<Choice<Crossfeed>> {
+    vec![
+        Choice::new(Crossfeed::Off, t("ui.dev.crossfeed_off")),
+        Choice::new(Crossfeed::Default, t("ui.dev.crossfeed_default")),
+        Choice::new(Crossfeed::ChuMoy, t("ui.dev.crossfeed_chu_moy")),
+        Choice::new(Crossfeed::JanMeier, t("ui.dev.crossfeed_jan_meier")),
+    ]
 }
 
 /// The tab's content, its sections one below the other

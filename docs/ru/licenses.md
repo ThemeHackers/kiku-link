@@ -22,7 +22,7 @@ BlueCaster распространяется по двойной лицензии
 
 Все сторонние компоненты перечислены в файле **[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)**.
 
-- **Компоненты**: BTstack, libldac, libopenaptx, fdk-aac, кодировщик LHDC V5, libopus, кодировщик aptX Adaptive, крейты Rust, GPUI и другие.
+- **Компоненты**: BTstack, libldac, libopenaptx, fdk-aac, кодировщик LHDC V5, libopus, кодировщик SSC, кодировщик aptX Adaptive, крейты Rust, GPUI и другие.
 - **Для каждого компонента**: зафиксированная версия, лицензия, обязательства, а также сведения о патентах, товарных знаках и сертификации.
 
 Где найти этот файл и тексты лицензий:

@@ -83,7 +83,7 @@ fn migrate_user_data(root: &std::path::Path) -> bool {
         let hub = session_host::hub().ok_or("no session agent")?;
         hub.wait_agent(MIGRATION_AGENT_WAIT).ok_or("no session agent came")?;
         // The error's kind only: a reply that does not decode could quote it
-        session_host::migration::collect().map_err(|e| {
+        let kind = |e: HostError| {
             match e {
                 HostError::AgentLost => "the session agent was lost",
                 HostError::NoAgent => "no session agent",
@@ -92,6 +92,10 @@ fn migrate_user_data(root: &std::path::Path) -> bool {
                 HostError::Protocol(_) => "the session agent's answer was malformed",
             }
             .to_string()
+        };
+        Ok(bluecaster_core::service_data::Collected {
+            entries: session_host::migration::collect().map_err(kind)?,
+            adapter_le_bonds: session_host::migration::collect_adapter_le_bonds().map_err(kind)?,
         })
     });
     match outcome {

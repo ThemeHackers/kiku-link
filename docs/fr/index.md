@@ -40,6 +40,7 @@ BlueCaster diffuse des codecs Hi-Fi comme **LDAC@96 kHz**, **LHDC V5@192 kHz** e
 | SBC | jusqu'à ~345 kbps | 44.1/48 kHz | 16 bit | ~150 ms |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
+| SSC (Samsung) | 192 kbps (96 kHz : 584), l'ABR descend jusqu'à 88 (96 kHz : 152) | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps par canal | 16/24/32/48 kHz | 16 bit | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps par canal | 32/48 kHz | 16 bit | ~30 ms |
 
@@ -61,6 +62,7 @@ Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅ (musique uniquement, si vous le choisissez) |
 | Opus 05 (Opus propre à PipeWire) | ❌ | ❌ | ✅ (uniquement vers des appareils PipeWire) | ✅ (mode développeur, [détails](advanced#opus-05)) |
+| SSC (codec de Samsung pour les Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 mode développeur ([détails](advanced#ssc)) |
 | LC3 (LE Audio) | ❌ | ✅ avec du matériel LE Audio | ✅ | 🧪 mode développeur ([détails](usage#le-audio)) |
 
 ✅ pris en charge · 🧪 expérimental · ❌ non pris en charge. « Natif » désigne l'audio Bluetooth propre au système, sans BlueCaster. La colonne Ubuntu correspond à Ubuntu 26.04.
@@ -77,9 +79,10 @@ Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
 | Opus | Opus A2DP d'Android, 48 kHz, 256 kbps en stéréo. Auto le place après aptX Adaptive |
 | SBC XQ | Confirmé avec un Sony WH-1000XM4 (552 kbps). Repasse en SBC si le casque le refuse |
 | FastStream | Musique uniquement. Auto ne le choisit jamais |
+| SSC (Samsung) | Pour les Galaxy Buds. En mode développeur uniquement. Auto ne le choisit jamais |
 
 {: .warning }
-**aptX HD, aptX Low Latency, Opus, Opus 05 et FastStream** n'ont pas encore été testés avec un vrai casque.
+**aptX HD, aptX Low Latency, Opus, Opus 05, SSC et FastStream** n'ont pas encore été testés avec un vrai casque.
 
 ## Modes de capture audio
 

@@ -9,7 +9,8 @@
 //! own. FastStream packets are always three padded SBC frames (PipeWire), so
 //! a round does not flush a partly filled one ([`Packetizer::end_round`]).
 //! aptX Adaptive's encoder outputs whole media packets, its own RTP header
-//! included: each goes out as is.
+//! included: each goes out as is. SSC has no media payload header either: its
+//! encoder outputs whole payloads of one or two frames.
 
 use bt_host::media::{MAX_MEDIA_PACKET_SIZE, MediaPacket, RTP_HEADER_SIZE};
 use codec::CodecKind;
@@ -20,9 +21,18 @@ use codec::CodecKind;
 /// PipeWire's decoder takes no other). AAC: one LATM AudioMuxElement per
 /// packet; concatenated ones (small frames of quiet audio) are not
 /// decodable, and sinks such as the JBL Tune 510BT stay silent (issue #87).
-/// aptX Adaptive: one RTP packet per output.
+/// aptX Adaptive: one RTP packet per output. SSC: one or two frames per
+/// packet as a Galaxy phone sends them, which its encoder outputs together.
 fn one_output_per_packet(kind: CodecKind) -> bool {
-    matches!(kind, CodecKind::Ldac | CodecKind::Opus | CodecKind::Opus05 | CodecKind::Aac | CodecKind::AptxAdaptive)
+    matches!(
+        kind,
+        CodecKind::Ldac
+            | CodecKind::Opus
+            | CodecKind::Opus05
+            | CodecKind::Aac
+            | CodecKind::AptxAdaptive
+            | CodecKind::Ssc
+    )
 }
 
 pub struct Packetizer {
@@ -286,6 +296,20 @@ mod tests {
         p.flush(&mut |pk| out.push(pk.payload().to_vec()));
         assert_eq!(out[0], vec![3 << 2, 0, 1, 2, 3]);
         assert_eq!(out[1], vec![1 << 2, 1, 4]);
+    }
+
+    #[test]
+    fn ssc_payloads_go_out_as_encoded() {
+        // No media payload header; small frames are not merged
+        let mut p = Packetizer::new(CodecKind::Ssc, 660, 44100);
+        let mut out = Vec::new();
+        p.push(&[0xFF, 0xF0, 1], 1, 0, &mut |pk| out.push((pk.payload().to_vec(), pk.timestamp, pk.rtp)));
+        p.push(&[0xFF, 0xE6, 2, 0xFF, 0xE6, 3], 2, 864, &mut |pk| {
+            out.push((pk.payload().to_vec(), pk.timestamp, pk.rtp))
+        });
+        assert_eq!(p.flush(&mut |_| unreachable!()), 0);
+        assert_eq!(out, vec![(vec![0xFF, 0xF0, 1], 0, true), (vec![0xFF, 0xE6, 2, 0xFF, 0xE6, 3], 864, true)]);
+        assert_eq!(max_raw(CodecKind::Ssc, 660, 44100), 660);
     }
 
     #[test]

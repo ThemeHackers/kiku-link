@@ -98,7 +98,8 @@ BlueCaster/
 │   ├── libopenaptx/        aptX / aptX HD / aptX LL encoder
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
-│   └── opus/               libopus (Opus encoder)
+│   ├── opus/               libopus (Opus encoder)
+│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
@@ -164,7 +165,7 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 1. `emu_sink.py` betreibt zwei virtuelle [Bumble](https://github.com/google/bumble)-Controller, die prozessintern miteinander verbunden sind.
    - BlueCaster verbindet sich mit dem einen Controller als H4 über TCP (`127.0.0.1`).
    - Eine Bumble-A2DP-Senke verwendet den anderen Controller und zeichnet ihren HCI-Verkehr auf.
-   - Die Senke bietet SBC (SBC-XQ-fähig), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05 und aptX Adaptive an.
+   - Die Senke bietet SBC (SBC-XQ-fähig), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive und SSC an.
 2. `run_test.py` führt `bluecaster-core.exe --cli` für jeden Codec mit Entwickleroptionen aus:
    - `--hci-tcp`: virtueller Controller statt WinUSB
    - `--test-tone`: 1 kHz links / 1,5 kHz rechts statt des Systemtons
@@ -186,7 +187,7 @@ Ein Codec gilt als bestanden, wenn alle folgenden Bedingungen erfüllt sind:
 
 | Option | Beschreibung |
 |:-------|:------------|
-| `--codecs sbc aac ...` | Nur diese Codecs testen (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) oder Aushandlungsfälle (Abtastraten, niedrige Bitpools, SBC-Frame-Aufbauten, aptX Adaptive, ...; `-h` listet sie auf); Standard: alle |
+| `--codecs sbc aac ...` | Nur diese Codecs testen (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) oder Aushandlungsfälle (Abtastraten, niedrige Bitpools, SBC-Frame-Aufbauten, aptX Adaptive, SSC, ...; `-h` listet sie auf); Standard: alle |
 | `--le-audio [case ...]` | Stattdessen die Fälle für LE Audio ausführen (Standard: alle) |
 | `--auracast [case ...]` | Stattdessen die Fälle für Auracast ausführen (Standard: alle) |
 | `--scan [case ...]` | Stattdessen die Fälle der Gerätesuche ausführen (`eir`, `name-request`) |
@@ -235,6 +236,7 @@ Die Bumble-Pakete sind reine Testwerkzeuge und nicht Teil von BlueCaster (siehe 
 | fdk-aac | Git-Submodul | v3.0.0 | FDK AAC License |
 | LHDC-V5-Encoder | Git-Submodul | wie festgelegt | Apache-2.0 |
 | libopus | Git-Submodul | v1.6.1 | BSD-3-Clause |
+| SSC-Encoder | Git-Submodul | wie festgelegt | BSD-3-Clause |
 | GPUI, Rust-Crates | Cargo | `Cargo.lock` | MIT / Apache-2.0 und weitere (`licenses/third-party/rust-crates.txt` im Release) |
 
 {: .warning }

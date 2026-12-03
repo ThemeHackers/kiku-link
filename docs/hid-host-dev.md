@@ -473,7 +473,8 @@ core keeps all its data in that folder instead of the user's folder.
 At its first start, the core moves the user's data into the folder once,
 through the agent (group `migration`):
 
-1. The agent reads a fixed list of files and decrypts the keys.
+1. The agent reads a fixed list of files and decrypts the keys. It also
+   reads each adapter's LE bonds file (`le_audio_bonds_<adapter address>.tlv`).
 2. The core checks each file and encrypts the keys again.
 
 - The user's files stay where they are.

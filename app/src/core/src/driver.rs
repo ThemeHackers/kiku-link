@@ -189,9 +189,12 @@ fn le_keys_to_windows(state: &CoreState) -> bool {
     s.debug_mode && s.dev_debug.le_keys_to_windows
 }
 
-/// BlueCaster's LE bonds from its bond file; None when it cannot be read
-fn stored_le_bonds(config: &Path) -> Option<Vec<bt_host::le_bond_file::StoredLeBond>> {
-    match bt_host::le_bond_file::read(&bluecaster_core::paths::le_bonds_file(config)) {
+/// BlueCaster's LE bonds for the adapter with the address `radio`, from
+/// that adapter's bond file (a device has other keys for another adapter);
+/// None when it cannot be read
+fn stored_le_bonds(config: &Path, radio: &str) -> Option<Vec<bt_host::le_bond_file::StoredLeBond>> {
+    let shared = bluecaster_core::paths::le_bonds_file(config);
+    match bt_host::le_bond_file::read_for_adapter(&shared, bt_host::parse_addr(radio).as_ref()) {
         Ok(bonds) => Some(bonds),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
         Err(e) => {
@@ -217,7 +220,7 @@ fn keys_for_windows(state: &CoreState, instance_id: &str) -> Option<PathBuf> {
         .map(|e| serde_json::json!({ "address": bt_host::addr_str(&e.addr), "key": hex(&e.key) }))
         .collect();
     let le = if le_keys_to_windows(state) {
-        let bonds = stored_le_bonds(&config).unwrap_or_default();
+        let bonds = stored_le_bonds(&config, &radio).unwrap_or_default();
         tracing::info!("driver: developer mode hands Windows {} LE bond(s) as well", bonds.len());
         le_keys_for_windows(&bonds)
     } else {
@@ -412,7 +415,7 @@ pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Val
     let store = bt_host::link_keys::FileLinkKeyStore::open(&bluecaster_core::paths::link_keys_file(&config));
     let ours_classic: KeyList =
         store.entries().iter().map(|e| (bt_host::addr_str(&e.addr).to_uppercase(), hex(&e.key))).collect();
-    let le = stored_le_bonds(&config).map(|bonds| {
+    let le = stored_le_bonds(&config, &radio).map(|bonds| {
         let ours: KeyList = le_keys_for_windows(&bonds).iter().filter_map(le_entry).collect();
         count_keys(&ours, &windows_le)
     });

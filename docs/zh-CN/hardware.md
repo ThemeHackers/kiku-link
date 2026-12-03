@@ -68,7 +68,7 @@ BlueCaster 使用内置适配器期间，Windows 没有蓝牙可用。Qualcomm �
 
 ## 尚未验证
 
-- **真实耳机上的编解码器**：aptX HD、aptX Low Latency、Opus、Opus 05、FastStream
+- **真实耳机上的编解码器**：aptX HD、aptX Low Latency、Opus、Opus 05、SSC、FastStream
 - **LE Audio**（实验性，开发者模式）：在真实适配器上尚不能稳定工作
 - **ARM64 上的 Windows**，以及 **Windows 10 上的 v2 及更高版本**
 

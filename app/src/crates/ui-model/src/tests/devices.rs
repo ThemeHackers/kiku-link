@@ -211,14 +211,14 @@ fn lists_every_entry_home_shows_for_removal() {
         let home: Vec<(String, bool)> =
             listed_devices(&list, le_on, false).into_iter().filter(|d| d.saved).map(|d| (d.name, d.le_audio)).collect();
         let mut here: Vec<(String, bool)> =
-            managed_saved(&list, le_on, false, false).into_iter().map(|d| (d.name, d.le_audio)).collect();
+            managed_saved(&list, le_on, false, false, true).into_iter().map(|d| (d.name, d.le_audio)).collect();
         let mut home = home;
         home.sort();
         here.sort();
         assert_eq!(here, home);
     }
     // The dual-mode device once, as its LE Audio entry
-    let on = managed_saved(&list, true, false, false);
+    let on = managed_saved(&list, true, false, false, true);
     assert_eq!(on.len(), 2);
     assert!(on.iter().any(|d| d.le_audio));
 }
@@ -233,8 +233,44 @@ fn sorts_saved_then_audio_by_signal() {
         Device { rssi: Some(-40), ..sample_device("00:00:00:00:00:03") },
         saved("00:00:00:00:00:04", "Saved", false),
     ];
-    let order: Vec<String> = sort_devices(&list).iter().map(|d| d.address[15..].to_owned()).collect();
+    let order: Vec<String> = sort_devices(&list, true).iter().map(|d| d.address[15..].to_owned()).collect();
     assert_eq!(order, ["04", "03", "02", "01"]);
+}
+
+#[test]
+fn saved_devices_go_by_name_not_by_when_they_were_added() {
+    let list = vec![
+        saved("00:00:00:00:00:01", "zebra", false),
+        saved("00:00:00:00:00:02", "HomeBuddy", false),
+        Device { rssi: Some(-40), ..sample_device("00:00:00:00:00:03") },
+        saved("00:00:00:00:00:05", "Avantree", false),
+        saved("00:00:00:00:00:04", "homebuddy", false),
+    ];
+    let order: Vec<String> = sort_devices(&list, true).iter().map(|d| d.address[15..].to_owned()).collect();
+    assert_eq!(order, ["05", "02", "04", "01", "03"]);
+    let names: Vec<String> = managed_saved(&list, false, false, false, true).iter().map(|d| d.name.clone()).collect();
+    assert_eq!(names, ["Avantree", "HomeBuddy", "homebuddy", "zebra"]);
+}
+
+#[test]
+fn a_saved_device_without_a_name_goes_after_the_named_ones() {
+    let list = vec![saved("00:00:00:00:00:01", "", false), saved("00:00:00:00:00:02", "Avantree", false)];
+    let order: Vec<String> =
+        managed_saved(&list, false, false, false, true).iter().map(|d| d.address[15..].to_owned()).collect();
+    assert_eq!(order, ["02", "01"]);
+}
+
+#[test]
+fn saved_devices_keep_the_order_they_were_added_in_when_asked() {
+    let list = vec![
+        saved("00:00:00:00:00:01", "zebra", false),
+        saved("00:00:00:00:00:02", "HomeBuddy", false),
+        saved("00:00:00:00:00:05", "Avantree", false),
+    ];
+    let names: Vec<String> = managed_saved(&list, false, false, false, false).iter().map(|d| d.name.clone()).collect();
+    assert_eq!(names, ["zebra", "HomeBuddy", "Avantree"]);
+    let names: Vec<String> = paired_list(&list, true).iter().map(|d| d.name.clone()).collect();
+    assert_eq!(names, ["Avantree", "HomeBuddy", "zebra"]);
 }
 
 #[test]

@@ -63,6 +63,7 @@ mod tests {
             code: code.map(str::to_string),
             quality: "hq".into(),
             rear_quality: None,
+            latency: None,
             mono: None,
             split: None,
             layout: Some("single_2_1".into()),

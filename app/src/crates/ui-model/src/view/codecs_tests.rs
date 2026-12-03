@@ -199,9 +199,9 @@ fn a_device_never_connected_shows_sbc_alone_until_every_codec_is_shown() {
     assert_eq!(new.cards[0].support, None);
     let all = cards(&snap, NEW, false);
     assert!(ids(&all).contains(&"aac") && ids(&all).contains(&"ldac"));
-    // Opus 05 only in developer mode
-    assert_eq!(all.cards.len(), CARD_ORDER.len() - 1);
-    assert!(!ids(&all).contains(&"opus05"));
+    // Opus 05 and SSC only in developer mode
+    assert_eq!(all.cards.len(), CARD_ORDER.len() - 2);
+    assert!(!ids(&all).contains(&"opus05") && !ids(&all).contains(&"ssc"));
 }
 
 #[test]

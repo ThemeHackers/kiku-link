@@ -146,7 +146,7 @@ pub struct LeRequest {
     pub mic_rate: Option<u32>,
 }
 
-pub use le_audio::broadcast::{BroadcastLayout, SingleMode};
+pub use le_audio::broadcast::{BroadcastLatency, BroadcastLayout, SingleMode};
 
 /// What a broadcast was asked for (`stream.start_broadcast`, `--auracast`)
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -162,6 +162,8 @@ pub struct LeBroadcast {
     /// A matrix layout's rear at another preset (same frame duration);
     /// None: the request's
     pub rear_preset: Option<String>,
+    /// Presentation delay, transport latency and retransmissions
+    pub latency: BroadcastLatency,
 }
 
 /// What a hearing aid says in its advertising (the ASHA service data)
@@ -316,6 +318,18 @@ impl LeSduSink {
     pub fn fill_level(&self) -> Option<(usize, usize)> {
         self.queue.try_lock().ok()?.fill_level()
     }
+}
+
+/// Why [`crate::BtHost::le_reconfigure_broadcast`] did not change the
+/// broadcast
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeReconfigureError {
+    /// Nothing was changed: the broadcast goes on as it was (its BIGs are
+    /// being set up again just now, the SDUs do not fit, another layout)
+    Refused(String),
+    /// The BIGs did not come back: the broadcast is ending
+    /// ([`crate::BtHost::le_stop_broadcast`] finishes it)
+    Failed(String),
 }
 
 /// What [`crate::BtHost::le_start_stream`] returns once audio may flow
