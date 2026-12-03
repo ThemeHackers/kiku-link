@@ -40,6 +40,7 @@ nav_order: 2.5
 | CSR8510 A10 适配器 | CSR8510 | 0A12:0001 | USB 适配器 | ✅ | 无需固件文件 | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
 | Intel AX211 | Intel AX211 | 8087:0033 | 内置 | ✅ | AAC 和 LDAC。固件为 linux-firmware `intel/` 中的 `ibt-0180-0041` 或 `ibt-1040-0041`（日志中会写明） | [#261](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/261)、[#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | Intel AX200 | Intel AX200 | 8087:0029 | 内置 | ✅ | LHDC V5 1000 kbps / 192 kHz | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
+| Intel Wireless-AC 9560 (9560NGW R) | Intel 9560 | 8087:0AAA | 内置 | ✅ | – | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | MediaTek MT7925 | MediaTek MT7925 | 0E8D:7925 | 内置 | ✅ | 固件来自 MediaTek 的 Windows 驱动程序。LE Audio 尚不能稳定工作 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | MediaTek MT7921 | MediaTek MT7921 | 13D3:3606 | 内置 | ✅ | – | [#432](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/432) |
 | “MA530”适配器 | 未提供 | – | USB 适配器 | ✅ | – | [#3](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/3)、[#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
@@ -54,6 +55,7 @@ BlueCaster 使用内置适配器期间，Windows 没有蓝牙可用。Qualcomm �
 | Sony WH-1000XM4 | TP-Link UB500 | ✅ LDAC 990 kbps（最高 96 kHz）· ✅ AAC · ✅ SBC · ✅ SBC XQ 552 kbps | 该型号不支持 aptX。开启多点连接时不提供 LDAC | 1.0 – 2.0 | 维护者 |
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps，48 kHz / 24 bit | Windows 10 22H2 | 1.0.12、1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18)、[#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | 内置 RTL8852BU | ✅ LDAC 990 kbps，48 kHz / 24 bit（5 分钟无丢包） | 请在耳机上关闭 LE Audio。首次连接时请使用配对模式 | 2.0.1、2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
+| Sony ULT WEAR (WH-ULT900N) | 内置 Intel 9560 | ✅ LDAC 990 kbps，48 kHz / 24 bit | ABR 关闭 | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1、2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Grado GW100x | “MA530” | ✅ aptX | aptX Adaptive 尚未测试 | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | LHDC V5 耳机（未提供型号） | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | 请在耳机的应用中设为 192 kHz 模式。96 kHz 模式只允许 400 kbps | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |

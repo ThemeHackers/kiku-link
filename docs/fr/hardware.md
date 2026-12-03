@@ -40,6 +40,7 @@ Vous avez essayé un autre matériel ? Dites-le-nous dans une [issue](https://gi
 | Dongle CSR8510 A10 | CSR8510 | 0A12:0001 | Dongle USB | ✅ | Aucun fichier de firmware nécessaire | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
 | Intel AX211 | Intel AX211 | 8087:0033 | Intégré | ✅ | AAC et LDAC. Firmware `ibt-0180-0041` ou `ibt-1040-0041`, issu de `intel/` dans linux-firmware (le journal indique lequel) | [#261](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/261), [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | Intel AX200 | Intel AX200 | 8087:0029 | Intégré | ✅ | LHDC V5 1000 kbps / 192 kHz | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
+| Intel Wireless-AC 9560 (9560NGW R) | Intel 9560 | 8087:0AAA | Intégré | ✅ | – | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | MediaTek MT7925 | MediaTek MT7925 | 0E8D:7925 | Intégré | ✅ | Firmware issu du pilote Windows de MediaTek. LE Audio pas encore fiable | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | MediaTek MT7921 | MediaTek MT7921 | 13D3:3606 | Intégré | ✅ | – | [#432](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/432) |
 | Adaptateur « MA530 » | Non indiquée | – | Dongle USB | ✅ | – | [#3](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/3), [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
@@ -54,6 +55,7 @@ Tant que BlueCaster utilise un adaptateur intégré, Windows n'a plus de Bluetoo
 | Sony WH-1000XM4 | TP-Link UB500 | ✅ LDAC 990 kbps (jusqu'à 96 kHz) · ✅ AAC · ✅ SBC · ✅ SBC XQ 552 kbps | Pas d'aptX sur ce modèle. Pas de LDAC tant que le multipoint est activé | 1.0 – 2.0 | Mainteneur |
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps, 48 kHz / 24 bit | Windows 10 22H2 | 1.0.12, 1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | RTL8852BU intégré | ✅ LDAC 990 kbps, 48 kHz / 24 bit (aucun paquet perdu en 5 minutes) | Désactivez LE Audio sur le casque. Utilisez le mode d'association pour la première connexion | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
+| Sony ULT WEAR (WH-ULT900N) | Intel 9560 intégré | ✅ LDAC 990 kbps, 48 kHz / 24 bit | ABR désactivé | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Grado GW100x | « MA530 » | ✅ aptX | aptX Adaptive pas encore testé | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | Casque LHDC V5 (modèle non indiqué) | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | Réglez l'application du casque sur le mode 192 kHz. Le mode 96 kHz n'accepte que 400 kbps | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |

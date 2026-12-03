@@ -40,6 +40,7 @@ BlueCaster で使われたアダプターとヘッドホンの一覧です。メ
 | CSR8510 A10 ドングル | CSR8510 | 0A12:0001 | USB ドングル | ✅ | ファームウェアのファイルは不要 | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
 | Intel AX211 | Intel AX211 | 8087:0033 | 内蔵 | ✅ | AAC と LDAC。ファームウェアは linux-firmware の `intel/` の `ibt-0180-0041` または `ibt-1040-0041`（ファイル名はログに出る） | [#261](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/261)、[#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | Intel AX200 | Intel AX200 | 8087:0029 | 内蔵 | ✅ | LHDC V5 1000 kbps / 192 kHz | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
+| Intel Wireless-AC 9560 (9560NGW R) | Intel 9560 | 8087:0AAA | 内蔵 | ✅ | – | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | MediaTek MT7925 | MediaTek MT7925 | 0E8D:7925 | 内蔵 | ✅ | ファームウェアは MediaTek の Windows ドライバーから。LE Audio はまだ安定しない | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | MediaTek MT7921 | MediaTek MT7921 | 13D3:3606 | 内蔵 | ✅ | – | [#432](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/432) |
 | 「MA530」アダプター | 不明 | – | USB ドングル | ✅ | – | [#3](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/3)、[#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
@@ -54,6 +55,7 @@ BlueCaster が内蔵アダプターを使っている間は、Windows の Blueto
 | Sony WH-1000XM4 | TP-Link UB500 | ✅ LDAC 990 kbps（最大 96 kHz） · ✅ AAC · ✅ SBC · ✅ SBC XQ 552 kbps | この機種は aptX 非対応。マルチポイントがオンの間は LDAC が使えない | 1.0 – 2.0 | メンテナー |
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps、48 kHz / 24 bit | Windows 10 22H2 | 1.0.12、1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18)、[#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | 内蔵 RTL8852BU | ✅ LDAC 990 kbps、48 kHz / 24 bit（5 分間、パケット損失 0） | ヘッドホンの LE Audio はオフにする。最初の接続にはペアリングモードを使う | 2.0.1、2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
+| Sony ULT WEAR (WH-ULT900N) | 内蔵 Intel 9560 | ✅ LDAC 990 kbps、48 kHz / 24 bit | ABR オフ | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | EarFun Air Pro 4+ | RTL8761B（0BDA:A729） | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1、2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Grado GW100x | 「MA530」 | ✅ aptX | aptX Adaptive は未検証 | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | LHDC V5 対応ヘッドホン（機種不明） | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | ヘッドホンのアプリで 192 kHz モードにする。96 kHz モードでは 400 kbps しか受け付けない | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |
