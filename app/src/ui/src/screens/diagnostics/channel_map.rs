@@ -57,7 +57,8 @@ impl ChannelMap {
         want_link(cx);
         cx.observe_global::<super::shared::DiagShared>(|_, cx| cx.notify()).detach();
         let mut this = ChannelMap { busy: false, audit_busy: false };
-        if shared(cx).wireless_audit.is_none() {
+        let has_live = app::core(cx).read(cx).snap().and_then(|s| s.wireless_audit.as_ref()).is_some();
+        if !has_live && shared(cx).wireless_audit.is_none() {
             this.run_audit(cx);
         }
         // For looking at one screen: scan at once
@@ -205,7 +206,9 @@ impl Render for ChannelMap {
         let scan = state.scan.clone();
         let scan_error = state.scan_error.clone();
         let filter = state.band_filter;
-        let audit = state.wireless_audit.clone();
+        let live_audit = snap.and_then(|s| s.wireless_audit.clone());
+        let is_live = live_audit.is_some();
+        let audit = live_audit.or_else(|| state.wireless_audit.clone());
         let audit_error = state.audit_error.clone();
 
         let in_use = channels_in_use(sample.as_ref().and_then(|s| s.afh_map.as_deref()));
@@ -291,6 +294,7 @@ impl Render for ChannelMap {
             audit.as_ref(),
             audit_error.as_deref(),
             self.audit_busy,
+            is_live,
             cx.listener(|this, _, _, cx| this.run_audit(cx)),
             cx,
         );
@@ -373,6 +377,7 @@ fn wireless_guard_card(
     audit: Option<&WirelessAudit>,
     audit_error: Option<&str>,
     busy: bool,
+    is_live: bool,
     on_refresh: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Div {
@@ -386,6 +391,7 @@ fn wireless_guard_card(
     let wifi_24 = audit
         .map(|a| a.wifi_connected_24ghz.iter().map(u8::to_string).collect::<Vec<_>>().join(", "))
         .unwrap_or_default();
+    let live_color = status_text(Status::Good, &p);
 
     let mut card = group(cx)
         .child(
@@ -395,7 +401,31 @@ fn wireless_guard_card(
                 .justify_between()
                 .items_center()
                 .gap(theme::S3)
-                .child(heading(t("ui.radio.wireless_guard_title")))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(theme::S2)
+                        .child(heading(t("ui.radio.wireless_guard_title")))
+                        .when(is_live, |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .px(px(7.))
+                                    .py(px(1.))
+                                    .rounded(theme::RADIUS)
+                                    .bg(theme::mix(p.surface_2, live_color, 0.14))
+                                    .text_size(theme::FS_SMALL)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(live_color)
+                                    .child(div().w(px(6.)).h(px(6.)).rounded(px(99.)).bg(live_color))
+                                    .child(t("ui.radio.live_monitor")),
+                            )
+                        }),
+                )
                 .child(
                     ui::button("wireless-audit-scan", t("ui.radio.audit_scan"), ButtonKind::Default)
                         .icon(icon(IconName::ArrowSync))
@@ -646,5 +676,55 @@ mod tests {
         let sets = h.calls("settings.set");
         assert_eq!(sets.len(), 1);
         assert_eq!(sets[0]["settings"]["afh"], "auto");
+    }
+
+    #[gpui_kit::test]
+    fn wireless_guard_updates_live_on_wireless_audit_event(cx: &mut TestAppContext) {
+        let mut snap = snapshot();
+        snap["settings"]["afh"] = json!("off");
+        snap["wireless_audit"] = json!({
+            "receivers": [],
+            "bt_adapter_usb3": false,
+            "wifi_connected_24ghz": [],
+            "other_bt_active": false
+        });
+        let mut h = Harness::start(cx, snap);
+        let (w, _) = h.open_sized(cx, (900., 1100.), |window, cx| {
+            let view = cx.new(|cx| ChannelMap::new(window, cx));
+            cx.new(|_| FrameRoot(view))
+        });
+        // Live snapshot already has wireless_audit -> no redundant manual RPC on mount
+        assert_eq!(h.calls("diag.wireless_audit").len(), 0);
+
+        // Simulate real-time Core push when a 2.4 GHz dongle is plugged in and Wi-Fi moves to ch 6
+        let msg = ipc::ServerMessage::Event {
+            rev: 2,
+            event: Box::new(ipc::Event::WirelessAudit(WirelessAudit {
+                receivers: vec![WirelessReceiver {
+                    name: "Razer HyperSpeed Dongle".into(),
+                    vendor: "Razer".into(),
+                    vid: 0x1532,
+                    pid: 0x00B3,
+                    kind: WirelessReceiverKind::Dongle24ghz,
+                    same_hub_as_bt: true,
+                    on_usb3: true,
+                    risk: InterferenceRisk::High,
+                    reason: "razer_hyperspeed".into(),
+                }],
+                bt_adapter_usb3: false,
+                wifi_connected_24ghz: vec![6],
+                other_bt_active: false,
+            })),
+        };
+        let core = h.core.clone();
+        cx.update(|cx| core.update(cx, |c, cx| c.on_message(msg, cx)));
+        h.settle(cx);
+
+        // Without clicking Scan Receivers, the live card now offers Apply Recommended AFH
+        h.on(cx, w, |window, cx| window.click("apply-recommended-afh", cx));
+        let sets = h.calls("settings.set");
+        assert_eq!(sets.len(), 1);
+        assert_eq!(sets[0]["settings"]["afh"], "auto");
+        assert_eq!(h.calls("diag.wireless_audit").len(), 0);
     }
 }

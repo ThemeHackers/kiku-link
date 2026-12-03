@@ -1678,6 +1678,7 @@
   "eq.preset.lofi": "Lo-Fi / Chill",
   "ui.radio.ble_in_use": "%d of %d BLE",
   "ui.radio.wireless_guard_title": "Wireless Receivers & Channel Collision Guard",
+  "ui.radio.live_monitor": "Live",
   "ui.radio.audit_scan": "Scan Receivers",
   "ui.radio.collision_clean": "2.4 GHz spectrum clean",
   "ui.radio.collision_moderate": "Moderate 2.4 GHz interference risk",

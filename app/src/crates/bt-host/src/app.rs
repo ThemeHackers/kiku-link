@@ -58,8 +58,9 @@ const L2CAP_HEADER_SIZE: usize = 4;
 
 /// One radio reading per tick (RSSI and the AFH map in turn)
 const AFH_TICK_MS: u32 = 2500;
-/// Re-survey the Wi-Fi every 30 s
-const AFH_CLASSIFY_EVERY_TICKS: u32 = 12;
+/// Fallback periodic Wi-Fi / Blend re-classification every 10 s (real-time
+/// changes also trigger `classify_afh_now` immediately via `BtHost::refresh_afh`)
+const AFH_CLASSIFY_EVERY_TICKS: u32 = 4;
 const PLAYBACK_TICK_MS: u32 = 1000;
 /// No audio for ~2 s = paused
 const PLAYBACK_IDLE_TICKS: u32 = 2;
@@ -2885,6 +2886,63 @@ impl HostApp {
         }
     }
 
+    /// Recomputes and sends AFH host channel classification immediately when
+    /// changed and HCI is ready. Returns true if an HCI command was sent.
+    /// If HCI is busy while a change is pending, `afh_policy_version_seen` is
+    /// cleared so the next `afh_tick` retries without waiting for a full cycle.
+    pub(crate) fn classify_afh_now(&mut self, stack: &Stack) -> bool {
+        if !self.shared.lock().hci_ready {
+            return false;
+        }
+        let version = self.controls.afh_version.load(Ordering::Acquire);
+        let policy = self.controls.afh_policy();
+        let c: Option<AfhClassification> = self.afh.as_mut().and_then(|a| a.classify(&policy, &self.afh_history));
+        self.stats.with_radio(|r| {
+            r.afh_usable = c.as_ref().map(|c| c.usable);
+            r.afh_avoided = c.as_ref().map(|c| c.avoided.clone()).unwrap_or_default();
+        });
+        // Nothing to pass and nothing passed before: leave the controller alone
+        let changed = match (&c, &self.afh_sent_map) {
+            (Some(c), Some(sent)) => &c.map != sent,
+            (Some(_), None) => true,
+            (None, sent) => sent.is_some(),
+        };
+        tracing::debug!(
+            "AFH classify: policy {policy:?} (version {version}), result {:?}, changed {changed}",
+            c.as_ref().map(|c| (&c.avoided, c.usable, c.map))
+        );
+        if changed && !stack.can_send_command_now() {
+            tracing::debug!("AFH: HCI busy, classification sent on a later tick");
+            self.afh_policy_version_seen = None;
+            return false;
+        }
+        if changed {
+            // All channels "unknown" clears the host classification
+            let map =
+                c.as_ref().map(|c| c.map).unwrap_or([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]);
+            stack.cmd_set_afh_classification(&map);
+            tracing::info!(
+                "AFH host classification: {}",
+                match &c {
+                    Some(c) => format!("avoid Wi-Fi {} ({} of 79 channels usable)", c.avoided, c.usable),
+                    None => "cleared".into(),
+                }
+            );
+            self.afh_sent_map = c.map(|c| c.map);
+            if self.le.is_some() || self.setup.le_keys.is_some() {
+                let le_map = crate::afh::br_map_to_le_map(&map);
+                if self.le_afh_sent_map != Some(le_map) {
+                    self.le_afh_pending = Some(le_map);
+                }
+            }
+            self.afh_history.host_changed();
+            self.afh_policy_version_seen = Some(version);
+            return true;
+        }
+        self.afh_policy_version_seen = Some(version);
+        false
+    }
+
     fn afh_tick(&mut self, stack: &Stack) {
         if !self.shared.lock().hci_ready {
             return;
@@ -2896,52 +2954,8 @@ impl HostApp {
         self.afh_ticks += 1;
 
         // 1. The classification, when it changes (one command per tick)
-        if classify {
-            let policy = self.controls.afh_policy();
-            let c: Option<AfhClassification> = self.afh.as_mut().and_then(|a| a.classify(&policy, &self.afh_history));
-            self.stats.with_radio(|r| {
-                r.afh_usable = c.as_ref().map(|c| c.usable);
-                r.afh_avoided = c.as_ref().map(|c| c.avoided.clone()).unwrap_or_default();
-            });
-            // Nothing to pass and nothing passed before: leave the controller alone
-            let changed = match (&c, &self.afh_sent_map) {
-                (Some(c), Some(sent)) => &c.map != sent,
-                (Some(_), None) => true,
-                (None, sent) => sent.is_some(),
-            };
-            tracing::debug!(
-                "AFH classify: policy {policy:?} (version {version}), result {:?}, changed {changed}",
-                c.as_ref().map(|c| (&c.avoided, c.usable, c.map))
-            );
-            if changed && !stack.can_send_command_now() {
-                tracing::debug!("AFH: HCI busy, classification sent on a later tick");
-            }
-            if changed && stack.can_send_command_now() {
-                // All channels "unknown" clears the host classification
-                let map =
-                    c.as_ref().map(|c| c.map).unwrap_or([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]);
-                stack.cmd_set_afh_classification(&map);
-                tracing::info!(
-                    "AFH host classification: {}",
-                    match &c {
-                        Some(c) => format!("avoid Wi-Fi {} ({} of 79 channels usable)", c.avoided, c.usable),
-                        None => "cleared".into(),
-                    }
-                );
-                self.afh_sent_map = c.map(|c| c.map);
-                if self.le.is_some() || self.setup.le_keys.is_some() {
-                    let le_map = crate::afh::br_map_to_le_map(&map);
-                    if self.le_afh_sent_map != Some(le_map) {
-                        self.le_afh_pending = Some(le_map);
-                    }
-                }
-                self.afh_history.host_changed();
-                self.afh_policy_version_seen = Some(version);
-                return;
-            }
-            if !changed {
-                self.afh_policy_version_seen = Some(version);
-            }
+        if classify && self.classify_afh_now(stack) {
+            return;
         }
 
         // 1b. Pending LE Host Channel Classification (one command per tick)

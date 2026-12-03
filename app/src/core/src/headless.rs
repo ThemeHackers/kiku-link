@@ -510,6 +510,13 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
     {
         let state = state.clone();
         std::thread::Builder::new()
+            .name("wireless-watch".into())
+            .spawn(move || crate::resident::watch_wireless_environment(&state))
+            .expect("spawning the wireless watch thread");
+    }
+    {
+        let state = state.clone();
+        std::thread::Builder::new()
             .name("service-events".into())
             .spawn(move || {
                 while let Ok(e) = rx.recv() {

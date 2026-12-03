@@ -228,6 +228,7 @@ impl Store {
                 snap.hid_rolled_back = rolled_back;
             }
             Event::HidHealth(v) => snap.hid_health = v,
+            Event::WirelessAudit(v) => snap.wireless_audit = Some(v),
             _ => return false,
         }
         true
@@ -633,5 +634,23 @@ mod tests {
         s.on_message(event(0, log(4, "d")));
         s.merge_recent(vec![line(1, "a"), line(2, "b"), line(3, "c"), line(4, "d")]);
         assert_eq!(messages(&s), ["c", "d"]);
+    }
+
+    #[test]
+    fn applies_live_wireless_audit_events() {
+        let mut s = Store::new();
+        send(&mut s, snapshot_msg(1, sample_snapshot()));
+        assert_eq!(snap(&s).wireless_audit, None);
+        let audit = json!({
+            "receivers": [],
+            "bt_adapter_usb3": true,
+            "wifi_connected_24ghz": [6],
+            "other_bt_active": false
+        });
+        let applied = s.on_message(event(2, json!({"kind": "wireless_audit", "value": audit})));
+        assert_eq!(applied.change, Change::State);
+        assert_eq!(snap(&s).wireless_audit.as_ref().unwrap().wifi_connected_24ghz, vec![6]);
+        assert!(snap(&s).wireless_audit.as_ref().unwrap().bt_adapter_usb3);
+        assert_eq!(s.rev, Some(2));
     }
 }

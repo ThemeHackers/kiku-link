@@ -9,10 +9,19 @@
 //! Wi-Fi interfaces, so BlueCaster can warn about physical interference sources
 //! and recommend channel-avoidance settings.
 
+use std::ffi::c_void;
+use std::sync::Arc;
+
+use windows::Win32::Devices::Bluetooth::GUID_BTHPORT_DEVICE_INTERFACE;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_Get_Device_IDW, CM_Get_Parent, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS,
+    CM_Get_Device_IDW, CM_Get_Parent, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CM_NOTIFY_ACTION,
+    CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL, CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL, CM_NOTIFY_EVENT_DATA,
+    CM_NOTIFY_FILTER, CM_NOTIFY_FILTER_0, CM_NOTIFY_FILTER_0_0, CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE,
+    CM_Register_Notification, CM_Unregister_Notification, CR_SUCCESS, HCMNOTIFICATION,
 };
-use windows::core::HSTRING;
+use windows::Win32::Devices::Usb::{GUID_DEVINTERFACE_USB_DEVICE, GUID_DEVINTERFACE_USB_HUB};
+use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::core::{GUID, HSTRING};
 
 use crate::usb_adapters::{self, UsbDevice};
 
@@ -159,6 +168,111 @@ pub fn audit(active_bt_instance_id: Option<&str>) -> WirelessAuditReport {
     });
 
     WirelessAuditReport { receivers, bt_adapter_usb3, wifi_connected_24ghz, other_bt_active }
+}
+
+struct WatchCallback {
+    on_change: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// Real-time Windows PnP device arrival/removal watcher for USB devices, USB
+/// hubs, and Bluetooth radios (`CM_Register_Notification`).
+///
+/// Fires without polling, administrator rights, or Windows Location access.
+/// Unregisters cleanly on drop (blocking until in-flight callbacks finish).
+pub struct WirelessDeviceWatch {
+    handles: Vec<HCMNOTIFICATION>,
+    callback: *mut WatchCallback,
+}
+
+// SAFETY: `handles` are only unregistered in Drop (CM_Unregister_Notification is
+// thread-safe) and `callback` wraps an `Arc<dyn Fn() + Send + Sync>`.
+unsafe impl Send for WirelessDeviceWatch {}
+unsafe impl Sync for WirelessDeviceWatch {}
+
+impl WirelessDeviceWatch {
+    /// Registers PnP notifications for USB devices, USB hubs, and Windows
+    /// Bluetooth radios. `on_change` runs on a Windows thread-pool thread and
+    /// must return quickly (e.g. send on a channel).
+    pub fn new(on_change: impl Fn() + Send + Sync + 'static) -> Result<WirelessDeviceWatch, String> {
+        let classes: [GUID; 3] = [
+            GUID_DEVINTERFACE_USB_DEVICE,
+            GUID_DEVINTERFACE_USB_HUB,
+            GUID_BTHPORT_DEVICE_INTERFACE,
+        ];
+        let callback = Box::into_raw(Box::new(WatchCallback { on_change: Arc::new(on_change) }));
+        let mut handles = Vec::with_capacity(classes.len());
+        for class_guid in classes {
+            let filter = CM_NOTIFY_FILTER {
+                cbSize: std::mem::size_of::<CM_NOTIFY_FILTER>() as u32,
+                Flags: 0,
+                FilterType: CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE,
+                Reserved: 0,
+                u: CM_NOTIFY_FILTER_0 { DeviceInterface: CM_NOTIFY_FILTER_0_0 { ClassGuid: class_guid } },
+            };
+            let mut handle = HCMNOTIFICATION::default();
+            // SAFETY: `filter` is fully initialized with its exact byte size,
+            // `callback` remains valid until after `CM_Unregister_Notification`,
+            // and `handle` is a valid out pointer.
+            let cr = unsafe {
+                CM_Register_Notification(&filter, Some(callback.cast::<c_void>()), Some(pnp_callback), &mut handle)
+            };
+            if cr != CR_SUCCESS {
+                for h in handles {
+                    // SAFETY: each handle in `handles` came from a successful
+                    // `CM_Register_Notification` above.
+                    unsafe {
+                        let _ = CM_Unregister_Notification(h);
+                    }
+                }
+                // SAFETY: all handles unregistered; `callback` is uniquely owned.
+                unsafe {
+                    drop(Box::from_raw(callback));
+                }
+                return Err(format!("CM_Register_Notification failed (CONFIGRET 0x{:08x})", cr.0));
+            }
+            handles.push(handle);
+        }
+        Ok(WirelessDeviceWatch { handles, callback })
+    }
+}
+
+impl Drop for WirelessDeviceWatch {
+    fn drop(&mut self) {
+        for handle in self.handles.drain(..) {
+            // SAFETY: `CM_Unregister_Notification` waits for any running
+            // callbacks on `handle` before returning, so freeing `callback`
+            // afterwards is race-free.
+            unsafe {
+                let _ = CM_Unregister_Notification(handle);
+            }
+        }
+        if !self.callback.is_null() {
+            // SAFETY: all notifications using `callback` are unregistered above.
+            unsafe {
+                drop(Box::from_raw(self.callback));
+            }
+            self.callback = std::ptr::null_mut();
+        }
+    }
+}
+
+unsafe extern "system" fn pnp_callback(
+    _hnotify: HCMNOTIFICATION,
+    context: *const c_void,
+    action: CM_NOTIFY_ACTION,
+    _event_data: *const CM_NOTIFY_EVENT_DATA,
+    _event_data_size: u32,
+) -> u32 {
+    if context.is_null() {
+        return ERROR_SUCCESS.0;
+    }
+    if action == CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL || action == CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL {
+        // SAFETY: `context` is a valid `*const WatchCallback` kept alive until
+        // after `CM_Unregister_Notification` completes.
+        let cb = unsafe { &*context.cast::<WatchCallback>() };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (cb.on_change)()));
+    }
+    ERROR_SUCCESS.0
 }
 
 /// Parent hub and USB 3.0 root-hub status of a USB device node
@@ -545,5 +659,12 @@ mod tests {
             None
         );
         assert_eq!(classify_vid_pid_name(0x0BDA, 0x8771, "Realtek Bluetooth 5.3 Adapter", "Realtek"), None);
+    }
+
+    #[test]
+    fn wireless_device_watch_registers_and_unregisters() {
+        let watch = WirelessDeviceWatch::new(|| {}).expect("CM_Register_Notification should succeed on Windows");
+        assert_eq!(watch.handles.len(), 3);
+        drop(watch);
     }
 }

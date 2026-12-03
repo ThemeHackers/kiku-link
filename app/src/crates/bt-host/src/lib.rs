@@ -2674,14 +2674,24 @@ impl BtHost {
 
     /// AFH policy: "auto", "off", Wi-Fi channels such as "6,11" or
     /// "blend-mild" / "-medium" / "-strong" (experimental); takes
-    /// effect within seconds, also on a running link
+    /// effect immediately, also on a running link
     pub fn set_afh_policy(&self, policy: &str) {
         let mut p = self.controls.afh_policy.lock().unwrap_or_else(|e| e.into_inner());
         if *p != policy {
             tracing::debug!("AFH policy: {:?} -> {policy:?}", *p);
             *p = policy.to_string();
-            self.controls.afh_version.fetch_add(1, Ordering::AcqRel);
+            drop(p);
+            self.refresh_afh();
         }
+    }
+
+    /// Triggers an immediate AFH host channel re-classification (BR/EDR and BLE),
+    /// e.g. when the PC's 2.4 GHz Wi-Fi channel changes.
+    pub fn refresh_afh(&self) {
+        self.controls.afh_version.fetch_add(1, Ordering::AcqRel);
+        self.post(|app, s| {
+            let _ = app.classify_afh_now(s);
+        });
     }
 
     /// Upper limit of the media payload (clamped to the valid range); applies

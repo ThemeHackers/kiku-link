@@ -466,6 +466,78 @@ pub(crate) fn watch_audio_endpoints(state: &Arc<CoreState>) {
     }
 }
 
+/// Coalesces a burst of Windows PnP callbacks (a composite USB dongle fires
+/// multiple interface arrival/removal events within tens of milliseconds)
+const WIRELESS_SETTLE: Duration = Duration::from_millis(400);
+/// Lightweight poll for connected 2.4 GHz Wi-Fi channel changes (`wlan::survey`,
+/// no active RF scan and no Windows Location prompt), Windows Bluetooth switch
+/// toggles, and active adapter switches
+const WIRELESS_POLL_INTERVAL: Duration = Duration::from_secs(3);
+
+/// Keeps `Snapshot.wireless_audit` and AFH channel avoidance updated in real
+/// time:
+/// - Instant PnP notifications (`CM_Register_Notification`) for USB devices,
+///   USB hubs, and Windows Bluetooth radios
+/// - Lightweight 3 s check for 2.4 GHz Wi-Fi channel changes (triggers
+///   immediate BR/EDR + BLE AFH re-classification) and Bluetooth radio toggles
+pub(crate) fn watch_wireless_environment(state: &Arc<CoreState>) {
+    let initial = state.refresh_wireless_audit();
+    let mut last_wifi = initial.wifi_connected_24ghz;
+    let mut last_bt_on = win_sys::bt_radios::switched_on();
+    let mut last_active_bt = state.active_bt_instance_id();
+
+    let (tx, rx) = mpsc::channel::<()>();
+    let watch = match win_sys::wireless_audit::WirelessDeviceWatch::new(move || {
+        let _ = tx.send(());
+    }) {
+        Ok(w) => Some(w),
+        Err(e) => {
+            tracing::warn!("wireless watch: PnP notifications unavailable ({e}); using periodic fallback");
+            None
+        }
+    };
+
+    let Some(_watch) = watch else {
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
+            let _ = state.refresh_wireless_audit();
+        }
+    };
+
+    loop {
+        match rx.recv_timeout(WIRELESS_POLL_INTERVAL) {
+            Ok(()) => {
+                while rx.recv_timeout(WIRELESS_SETTLE).is_ok() {}
+                tracing::debug!("wireless watch: USB/Bluetooth PnP change detected");
+                let report = state.refresh_wireless_audit();
+                last_wifi = report.wifi_connected_24ghz;
+                last_bt_on = win_sys::bt_radios::switched_on();
+                last_active_bt = state.active_bt_instance_id();
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let wifi = win_sys::wlan::survey().map(|s| s.connected_channels_24ghz()).unwrap_or_default();
+                let bt_on = win_sys::bt_radios::switched_on();
+                let active_bt = state.active_bt_instance_id();
+                if wifi != last_wifi || bt_on != last_bt_on || active_bt != last_active_bt {
+                    tracing::debug!(
+                        "wireless watch: environment changed (wifi {:?} -> {:?}, bt_on {:?} -> {:?}, active_bt changed {})",
+                        last_wifi,
+                        wifi,
+                        last_bt_on,
+                        bt_on,
+                        active_bt != last_active_bt
+                    );
+                    let report = state.refresh_wireless_audit();
+                    last_wifi = report.wifi_connected_24ghz;
+                    last_bt_on = bt_on;
+                    last_active_bt = active_bt;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+}
+
 /// Shows a balloon from the core (tray thread)
 fn show_balloon(notifier: &TrayNotifier, b: BalloonRequest) {
     let balloon =
@@ -572,6 +644,13 @@ pub fn run(args: &[String]) -> i32 {
             .name("audio-endpoints".into())
             .spawn(move || watch_audio_endpoints(&state))
             .expect("spawning the audio endpoint thread");
+    }
+    {
+        let state = state.clone();
+        std::thread::Builder::new()
+            .name("wireless-watch".into())
+            .spawn(move || watch_wireless_environment(&state))
+            .expect("spawning the wireless watch thread");
     }
     {
         let state = state.clone();

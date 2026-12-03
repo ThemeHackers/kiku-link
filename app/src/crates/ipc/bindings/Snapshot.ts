@@ -14,6 +14,7 @@ import type { StreamStatus } from "./StreamStatus";
 import type { UpdateState } from "./UpdateState";
 import type { VendorInfo } from "./VendorInfo";
 import type { VerboseState } from "./VerboseState";
+import type { WirelessAudit } from "./WirelessAudit";
 
 /**
  * The whole state
@@ -101,4 +102,10 @@ hid_health: HidHealth | null,
  * `app.quit` is refused (`app.close` ends the user's session of the
  * app instead).
  */
-service_mode: boolean, };
+service_mode: boolean, 
+/**
+ * Live snapshot of co-located 2.4 GHz wireless receivers, USB 3.0 root hub
+ * risk, active Windows Bluetooth radios, and connected 2.4 GHz Wi-Fi
+ * channels, updated in real time on USB/radio PnP and Wi-Fi channel changes.
+ */
+wireless_audit?: WirelessAudit | null, };

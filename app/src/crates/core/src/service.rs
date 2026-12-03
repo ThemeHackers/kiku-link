@@ -2008,6 +2008,19 @@ impl Service {
         self.hid_setting_changed(old.hid_host());
     }
 
+    /// Triggers an immediate AFH host channel re-classification if the
+    /// Bluetooth stack is running (non-blocking if the stack is starting/stopping).
+    pub fn refresh_afh(&self) {
+        let host = match self.inner.host.try_lock() {
+            Ok(slot) => slot.clone(),
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner().clone(),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        };
+        if let Some(h) = host {
+            h.refresh_afh();
+        }
+    }
+
     /// Service mode, after the one-time move put the user's files into the
     /// folder (crate::service_data): the settings and the devices' codecs
     /// read again, and an idle stack released so that the next one reads

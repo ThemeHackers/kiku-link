@@ -2575,6 +2575,7 @@ impl CoreState {
             hid_checks: to_ipc_hid_checks(&service),
             hid_rolled_back: to_ipc_hid_rolled_back(&service),
             hid_health: to_ipc_hid_health(&service),
+            wireless_audit: None,
             vendors: bluecaster_core::vendor::VENDORS
                 .iter()
                 .map(|v| ipc::VendorInfo {
@@ -2702,6 +2703,7 @@ impl CoreState {
                     s.hid_rolled_back = rolled_back.clone();
                 }
                 Event::HidHealth(h) => s.hid_health = h.clone(),
+                Event::WirelessAudit(w) => s.wireless_audit = Some(w.clone()),
                 // Not state: no revision
                 Event::Link(_)
                 | Event::Log(_)
@@ -2773,6 +2775,95 @@ impl CoreState {
         }
         let n = self.with_snapshot(|s| s.audio_endpoints).wrapping_add(1);
         self.publish(Event::AudioEndpoints(n));
+    }
+
+    /// USB instance ID of BlueCaster's active or preferred Bluetooth adapter,
+    /// used to detect shared USB hubs and USB 3.0 noise proximity
+    pub fn active_bt_instance_id(&self) -> Option<String> {
+        let (_, snap) = self.snapshot();
+        snap.adapter
+            .active
+            .as_ref()
+            .and_then(|act| {
+                snap.adapter
+                    .adapters
+                    .iter()
+                    .find(|a| a.vid == act.vid && a.pid == act.pid && a.driver == DriverKind::Winusb)
+                    .map(|a| a.instance_id.clone())
+            })
+            .or_else(|| {
+                let chosen = snap.settings.adapter_id.trim();
+                (!chosen.is_empty()).then(|| chosen.to_owned())
+            })
+            .or_else(|| {
+                snap.adapter
+                    .adapters
+                    .iter()
+                    .find(|a| a.driver == DriverKind::Winusb)
+                    .map(|a| a.instance_id.clone())
+            })
+    }
+
+    /// Runs a fresh local 2.4 GHz wireless audit (USB dongles, USB 3.0 hub
+    /// proximity, other Windows Bluetooth radios, connected 2.4 GHz Wi-Fi).
+    /// Publishes `Event::WirelessAudit` whenever anything changed and triggers
+    /// immediate AFH re-classification (BR/EDR & BLE) when connected 2.4 GHz
+    /// Wi-Fi channels change.
+    pub fn refresh_wireless_audit(&self) -> WirelessAudit {
+        use win_sys::wireless_audit::{InterferenceRisk as WRisk, ReceiverKind as WKind, audit};
+        let active_bt = self.active_bt_instance_id();
+        let report = audit(active_bt.as_deref());
+        let receivers = report
+            .receivers
+            .into_iter()
+            .map(|r| WirelessReceiver {
+                name: r.name,
+                vendor: r.vendor,
+                vid: r.vid,
+                pid: r.pid,
+                kind: match r.kind {
+                    WKind::Dongle24Ghz => WirelessReceiverKind::Dongle24ghz,
+                    WKind::BluetoothRadio => WirelessReceiverKind::BluetoothRadio,
+                    WKind::Usb3Interference => WirelessReceiverKind::Usb3Interference,
+                },
+                same_hub_as_bt: r.same_hub_as_bt,
+                on_usb3: r.on_usb3,
+                risk: match r.risk {
+                    WRisk::Low => InterferenceRisk::Low,
+                    WRisk::Medium => InterferenceRisk::Medium,
+                    WRisk::High => InterferenceRisk::High,
+                },
+                reason: r.reason,
+            })
+            .collect();
+        let next = WirelessAudit {
+            receivers,
+            bt_adapter_usb3: report.bt_adapter_usb3,
+            wifi_connected_24ghz: report.wifi_connected_24ghz,
+            other_bt_active: report.other_bt_active,
+        };
+        let prev = self.with_snapshot(|s| s.wireless_audit.clone());
+        if let Some(old) = &prev
+            && old.wifi_connected_24ghz != next.wifi_connected_24ghz
+        {
+            tracing::info!(
+                "wireless watch: PC 2.4 GHz Wi-Fi channels {:?} -> {:?}, refreshing AFH",
+                old.wifi_connected_24ghz,
+                next.wifi_connected_24ghz
+            );
+            self.service.refresh_afh();
+        }
+        if prev.as_ref() != Some(&next) {
+            tracing::debug!(
+                "wireless audit updated: {} receiver(s), usb3={}, wifi_24={:?}, other_bt={}",
+                next.receivers.len(),
+                next.bt_adapter_usb3,
+                next.wifi_connected_24ghz,
+                next.other_bt_active
+            );
+            self.publish(Event::WirelessAudit(next.clone()));
+        }
+        next
     }
 
     /// A2DPWB v1 started or exited: published when it changed
@@ -5382,63 +5473,7 @@ impl CoreState {
                 .await
             }
             Method::DiagWirelessAudit => {
-                let (_, snap) = self.snapshot();
-                let active_bt = snap
-                    .adapter
-                    .active
-                    .as_ref()
-                    .and_then(|act| {
-                        snap.adapter
-                            .adapters
-                            .iter()
-                            .find(|a| a.vid == act.vid && a.pid == act.pid && a.driver == DriverKind::Winusb)
-                            .map(|a| a.instance_id.clone())
-                    })
-                    .or_else(|| {
-                        let chosen = snap.settings.adapter_id.trim();
-                        (!chosen.is_empty()).then(|| chosen.to_owned())
-                    })
-                    .or_else(|| {
-                        snap.adapter
-                            .adapters
-                            .iter()
-                            .find(|a| a.driver == DriverKind::Winusb)
-                            .map(|a| a.instance_id.clone())
-                    });
-                blocking(Box::new(move |_| {
-                    use win_sys::wireless_audit::{InterferenceRisk as WRisk, ReceiverKind as WKind, audit};
-                    let report = audit(active_bt.as_deref());
-                    let receivers = report
-                        .receivers
-                        .into_iter()
-                        .map(|r| WirelessReceiver {
-                            name: r.name,
-                            vendor: r.vendor,
-                            vid: r.vid,
-                            pid: r.pid,
-                            kind: match r.kind {
-                                WKind::Dongle24Ghz => WirelessReceiverKind::Dongle24ghz,
-                                WKind::BluetoothRadio => WirelessReceiverKind::BluetoothRadio,
-                                WKind::Usb3Interference => WirelessReceiverKind::Usb3Interference,
-                            },
-                            same_hub_as_bt: r.same_hub_as_bt,
-                            on_usb3: r.on_usb3,
-                            risk: match r.risk {
-                                WRisk::Low => InterferenceRisk::Low,
-                                WRisk::Medium => InterferenceRisk::Medium,
-                                WRisk::High => InterferenceRisk::High,
-                            },
-                            reason: r.reason,
-                        })
-                        .collect();
-                    Ok(json(&WirelessAudit {
-                        receivers,
-                        bt_adapter_usb3: report.bt_adapter_usb3,
-                        wifi_connected_24ghz: report.wifi_connected_24ghz,
-                        other_bt_active: report.other_bt_active,
-                    }))
-                }))
-                .await
+                blocking(Box::new(|me| Ok(json(&me.refresh_wireless_audit())))).await
             }
             Method::DiagBtSurvey { seconds } => {
                 let secs = seconds.clamp(2, 15);

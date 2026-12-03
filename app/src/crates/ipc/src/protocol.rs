@@ -1832,6 +1832,12 @@ pub struct Snapshot {
     /// app instead).
     #[serde(default)]
     pub service_mode: bool,
+    /// Live snapshot of co-located 2.4 GHz wireless receivers, USB 3.0 root hub
+    /// risk, active Windows Bluetooth radios, and connected 2.4 GHz Wi-Fi
+    /// channels, updated in real time on USB/radio PnP and Wi-Fi channel changes.
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub wireless_audit: Option<WirelessAudit>,
 }
 
 /// A crash report (logs\crash\<process>-<stamp>.txt): a panic or a crash
@@ -2415,6 +2421,9 @@ pub enum Event {
     },
     /// The self-test has a new result (state, hid_health)
     HidHealth(Option<HidHealth>),
+    /// Co-located 2.4 GHz wireless receivers, Bluetooth radios, or connected
+    /// 2.4 GHz Wi-Fi channels changed (state, wireless_audit)
+    WirelessAudit(WirelessAudit),
     /// The core is shutting down
     Bye,
     /// Service mode: the user chose Exit (app.close, the tray). The UI
@@ -4165,6 +4174,7 @@ mod tests {
             hid_rolled_back: None,
             hid_health: None,
             service_mode: false,
+            wireless_audit: None,
         })
         .unwrap();
         snap.as_object_mut().unwrap().remove("le_scanning");
@@ -4173,6 +4183,18 @@ mod tests {
         let j = serde_json::to_value(&e).unwrap();
         assert_eq!(j, serde_json::json!({"type": "event", "rev": 4, "event": {"kind": "le_scanning", "value": true}}));
         assert_eq!(serde_json::from_value::<ServerMessage>(j).unwrap(), e);
+        let w = ServerMessage::Event {
+            rev: 5,
+            event: Box::new(Event::WirelessAudit(WirelessAudit {
+                receivers: Vec::new(),
+                bt_adapter_usb3: true,
+                wifi_connected_24ghz: vec![6],
+                other_bt_active: false,
+            })),
+        };
+        let wj = serde_json::to_value(&w).unwrap();
+        assert_eq!(wj["event"]["kind"], "wireless_audit");
+        assert_eq!(serde_json::from_value::<ServerMessage>(wj).unwrap(), w);
     }
 
     /// RFCOMM passthrough: the requests and the per-connection events

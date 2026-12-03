@@ -75,6 +75,7 @@ fn snapshot() -> Snapshot {
         hid_rolled_back: None,
         hid_health: None,
         service_mode: false,
+        wireless_audit: None,
     }
 }
 

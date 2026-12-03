@@ -273,13 +273,14 @@ impl Diagnostics {
         };
         let (base_url, model, lang) = ai::settings_config(cx);
         let link = self::shared::Link::read(cx);
-        let (adapter, afh_policy, logs, flow) = {
+        let (adapter, afh_policy, live_audit, logs, flow) = {
             let core = self.core.read(cx);
             let adapter = core.snap().and_then(|s| s.adapter.active.clone());
             let afh = core.snap().map(|s| s.settings.afh.clone()).unwrap_or_else(|| "auto".into());
+            let live_audit = core.snap().and_then(|s| s.wireless_audit.clone());
             let logs: Vec<LogLine> = core.store.logs().iter().cloned().collect();
             let flow = core.flow.clone();
-            (adapter, afh, logs, flow)
+            (adapter, afh, live_audit, logs, flow)
         };
         let s = shared(cx);
         let prompt = build_diagnostics_prompt(
@@ -291,7 +292,7 @@ impl Diagnostics {
                 link_samples: &link.samples,
                 fallback_rate: (link.rate > 0).then_some(link.rate),
                 wifi_aps: s.scan.as_deref(),
-                wireless_audit: s.wireless_audit.as_ref(),
+                wireless_audit: live_audit.as_ref().or(s.wireless_audit.as_ref()),
                 radar: &s.radar,
                 room_map: &s.room_map,
                 flow: flow.as_ref(),

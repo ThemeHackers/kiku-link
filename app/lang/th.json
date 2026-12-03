@@ -1678,6 +1678,7 @@
   "eq.preset.lofi": "Lo-Fi / Chill",
   "ui.radio.ble_in_use": "%d จาก %d ช่อง BLE",
   "ui.radio.wireless_guard_title": "ตรวจจับอุปกรณ์ไร้สายและป้องกันช่องสัญญาณชนกัน",
+  "ui.radio.live_monitor": "เรียลไทม์",
   "ui.radio.audit_scan": "สแกนตัวรับสัญญาณ",
   "ui.radio.collision_clean": "คลื่นความถี่ 2.4 GHz โปร่งใส",
   "ui.radio.collision_moderate": "มีความเสี่ยงคลื่น 2.4 GHz รบกวนปานกลาง",
