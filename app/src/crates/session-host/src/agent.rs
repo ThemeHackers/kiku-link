@@ -71,6 +71,35 @@ impl AgentContext {
     }
 }
 
+/// Completes a request handled outside the group's worker thread
+/// ([`Handler::handle`]).
+pub struct Reply {
+    peer: Arc<Peer>,
+    id: u64,
+}
+
+impl Reply {
+    /// Sends the request's result back to the core
+    pub fn send(self, result: Result<Value, WireError>) {
+        self.peer.reply(self.id, result);
+    }
+
+    /// Runs `f` on a new thread named `name` and sends its result; if the
+    /// thread cannot start, sends `on_error(err)`.
+    pub fn spawn(
+        self,
+        name: &str,
+        f: impl FnOnce() -> Result<Value, WireError> + Send + 'static,
+        on_error: impl FnOnce(std::io::Error) -> WireError,
+    ) {
+        let peer = self.peer.clone();
+        let id = self.id;
+        if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(move || self.send(f())) {
+            peer.reply(id, Err(on_error(e)));
+        }
+    }
+}
+
 /// One group's request handler in the agent. Created for each connection
 /// ([`crate::groups!`]), dropped when it ends: dropping it must end the
 /// group's work (close devices, stop threads).
@@ -78,6 +107,13 @@ pub trait Handler: Send + 'static {
     /// One request of the core; runs on the group's worker thread, one at
     /// a time, and may block (a Windows call)
     fn request(&mut self, body: Value) -> Result<Value, WireError>;
+    /// Runs a request and completes it through `done`. Defaults to
+    /// [`Handler::request`] on the group's worker thread; a handler whose
+    /// request can trigger another request of the same group overrides this
+    /// to run off the worker thread so the worker cannot deadlock.
+    fn handle(&mut self, body: Value, done: Reply) {
+        done.send(self.request(body));
+    }
     /// An event the core sent to the group
     fn event(&mut self, body: Value) {
         let _ = body;
@@ -95,25 +131,26 @@ struct Worker {
 }
 
 /// The connection's group workers
-struct Dispatcher {
+pub(crate) struct Dispatcher {
     workers: HashMap<&'static str, Worker>,
 }
 
 impl Dispatcher {
     fn new(ctx: &AgentContext) -> Dispatcher {
+        Dispatcher::from_handlers(ctx.peer.clone(), crate::agent_handlers(ctx))
+    }
+
+    pub(crate) fn from_handlers(peer: Arc<Peer>, handlers: Vec<(&'static str, Box<dyn Handler>)>) -> Dispatcher {
         let mut workers = HashMap::new();
-        for (group, mut handler) in crate::agent_handlers(ctx) {
+        for (group, mut handler) in handlers {
             let (jobs, rx) = std_mpsc::sync_channel::<Job>(GROUP_QUEUE);
-            let peer = ctx.peer.clone();
+            let peer = peer.clone();
             let thread = std::thread::Builder::new()
                 .name(format!("agent-{group}"))
                 .spawn(move || {
                     while let Ok(job) = rx.recv() {
                         match job {
-                            Job::Request { id, body } => {
-                                let result = handler.request(body);
-                                peer.reply(id, result);
-                            }
+                            Job::Request { id, body } => handler.handle(body, Reply { peer: peer.clone(), id }),
                             Job::Event(body) => handler.event(body),
                         }
                     }
@@ -126,7 +163,7 @@ impl Dispatcher {
     }
 
     /// On the runtime thread: never blocks
-    fn dispatch(&self, peer: &Peer, msg: Incoming) {
+    pub(crate) fn dispatch(&self, peer: &Peer, msg: Incoming) {
         match msg {
             Incoming::Request { id, group, body } => {
                 let Some(w) = self.workers.get(group.as_str()) else {
@@ -148,7 +185,7 @@ impl Dispatcher {
 
     /// Ends every group's work: waits for the workers (each up to
     /// [`WORKER_JOIN`] in all)
-    fn finish(self) {
+    pub(crate) fn finish(self) {
         let deadline = Instant::now() + WORKER_JOIN;
         for (group, w) in self.workers {
             drop(w.jobs);

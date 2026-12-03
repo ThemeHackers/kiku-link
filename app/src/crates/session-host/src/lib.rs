@@ -69,7 +69,7 @@ pub mod wire;
 
 use std::sync::{Arc, OnceLock};
 
-pub use agent::{AgentContext, AgentOptions, Handler, LogForwardLayer, run_agent};
+pub use agent::{AgentContext, AgentOptions, Handler, LogForwardLayer, Reply, run_agent};
 pub use hub::{AgentCheck, AgentInfo, Hub, HubConfig, LaunchConfig, REQUEST_TIMEOUT};
 pub use sessions::{SessionEvent, SessionSource};
 pub use wire::{ErrorCode, HostError, PROTOCOL_VERSION, WireError};

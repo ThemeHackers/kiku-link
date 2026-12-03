@@ -17,6 +17,7 @@
 //! service: what the core hands over is listed on [`Request`].
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -113,9 +114,16 @@ pub fn helper_path() -> PathBuf {
         .unwrap_or_else(|| "bluecaster-driver.exe".into())
 }
 
+/// A unique `--out` file in the temp folder for one `bluecaster-driver.exe` run
+fn driver_out_path() -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("bluecaster-driver-{}-{n}.json", std::process::id()))
+}
+
 impl ElevationHost for LocalHost {
     fn driver_helper(&self, args: &[String]) -> Result<HelperRun, ElevatedError> {
-        let out = std::env::temp_dir().join(format!("bluecaster-driver-{}.json", std::process::id()));
+        let out = driver_out_path();
         let _ = std::fs::remove_file(&out);
         let mut all: Vec<String> = args.to_vec();
         all.extend(["--out".to_string(), out.to_string_lossy().into_owned()]);
@@ -206,6 +214,7 @@ mod tests {
         }
         assert!(matches!(elevated_error(crate::HostError::AgentLost), ElevatedError::Failed(_)));
         assert!(helper_path().ends_with("bluecaster-driver.exe"));
+        assert_ne!(driver_out_path(), driver_out_path());
     }
 
     #[test]
