@@ -49,12 +49,17 @@ pub(crate) enum LinkRead {
     /// slower packets afterwards (issue #86, A2DP at under half its rate
     /// after some eSCO links, the next eSCO link fixing it again)
     PacketTypes,
-    /// Write Link Policy Settings without sniff, after a voice link ended
-    /// and until the stream runs again: headphones that take 2 s to accept
-    /// the stream can change their sniff mode twice in that wait, and a
-    /// controller stopped sending right after (issue #86)
+    /// Write Link Policy Settings without sniff, while a stream runs and
+    /// from a voice link's end until the stream runs again. Earbuds ask
+    /// for sniff about 0.4 s after a stream that was closed and opened
+    /// again on the same link (a codec change) has started: the link then
+    /// carried nothing for up to a sniff interval (0.5 s) and the audio of
+    /// that time was dropped. Headphones that take 2 s to accept the
+    /// stream after a voice link can change their sniff mode twice in that
+    /// wait, and a controller stopped sending right after (issue #86)
     SniffOff,
-    /// Sniff allowed again, as at connection set-up
+    /// Sniff allowed again, as at connection set-up: the stream stopped,
+    /// or a voice link is up
     SniffOn,
 }
 
@@ -199,7 +204,7 @@ impl LinkTracker {
 
     /// A voice link (SCO/eSCO) on the ACL link `handle` ended: its packet
     /// types are set again, and with a stream to `resume` on it, sniff is
-    /// refused until that runs
+    /// refused already while that starts
     pub fn voice_link_ended(&mut self, handle: u16, resume: bool) {
         if self.links.contains_key(&handle) {
             self.queue(LinkRead::PacketTypes, handle);
@@ -262,13 +267,22 @@ impl LinkTracker {
         }
     }
 
-    /// The stream started: the per-stream counts start over
+    /// The stream started: the per-stream counts start over, and sniff is
+    /// refused while it runs ([`LinkRead::SniffOff`])
     pub fn stream_started(&mut self, handle: Option<u16>) {
         if let Some(acl) = handle.and_then(|h| self.links.get_mut(&h)) {
             acl.d.role_changes = 0;
             acl.d.sniff_entries = 0;
             acl.d.failed_contacts_stream = 0;
         }
+        if let Some(h) = handle {
+            self.allow_sniff(h, false);
+        }
+    }
+
+    /// The stream stopped (suspended, closed, or its link is going down):
+    /// sniff as the headphones like it
+    pub fn stream_stopped(&mut self, handle: Option<u16>) {
         if let Some(h) = handle {
             self.allow_sniff(h, true);
         }
@@ -739,18 +753,42 @@ mod tests {
     }
 
     #[test]
-    fn sniff_is_refused_from_a_voice_link_until_the_stream_runs() {
+    fn sniff_is_refused_while_a_stream_runs() {
         let mut t = tracker_with(0x0B, [1; 6]);
-        // Nothing to take back on a first stream start
+        // Nothing to take back while no stream has run
+        t.stream_stopped(Some(0x0B));
+        assert!(t.reads.is_empty());
+        t.stream_started(Some(0x0B));
+        t.stream_started(Some(0x0B));
+        assert_eq!(t.reads, [(LinkRead::SniffOff, 0x0B)]);
+        // Sent, then the stream stops
+        t.reads.clear();
+        t.stream_stopped(Some(0x0B));
+        t.stream_stopped(Some(0x0B));
+        assert_eq!(t.reads, [(LinkRead::SniffOn, 0x0B)]);
+        // The next stream starts before that went out (a codec change): neither
         t.stream_started(Some(0x0B));
         assert!(t.reads.is_empty());
+        // ... and sniff stays refused: nothing more to send for it
+        t.stream_started(Some(0x0B));
+        assert!(t.reads.is_empty());
+        // No link, or another one: nothing
+        t.stream_stopped(None);
+        t.stream_started(Some(0x0C));
+        assert!(t.reads.is_empty());
+    }
+
+    #[test]
+    fn sniff_is_refused_from_a_voice_link_until_the_stream_stops() {
+        let mut t = tracker_with(0x0B, [1; 6]);
         t.voice_link_ended(0x0B, true);
         t.voice_link_ended(0x0B, true);
         assert_eq!(t.reads, [(LinkRead::PacketTypes, 0x0B), (LinkRead::SniffOff, 0x0B)]);
-        // Sent, then the stream starts
+        // Sent, then the stream starts: still refused, until it stops
         t.reads.clear();
         t.stream_started(Some(0x0B));
-        t.stream_started(Some(0x0B));
+        assert!(t.reads.is_empty());
+        t.stream_stopped(Some(0x0B));
         assert_eq!(t.reads, [(LinkRead::SniffOn, 0x0B)]);
         // The next voice link opens before the refusal went out: neither
         t.reads.clear();

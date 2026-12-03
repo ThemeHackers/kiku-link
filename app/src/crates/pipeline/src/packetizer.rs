@@ -10,7 +10,8 @@
 //! a round does not flush a partly filled one ([`Packetizer::end_round`]).
 //! aptX Adaptive's encoder outputs whole media packets, its own RTP header
 //! included: each goes out as is. SSC has no media payload header either: its
-//! encoder outputs whole payloads of one or two frames.
+//! encoder outputs whole payloads of one or two frames, and its RTP timestamp
+//! counts packets (1, 2, 3, ...) as a Galaxy phone's does, not samples.
 
 use bt_host::media::{MAX_MEDIA_PACKET_SIZE, MediaPacket, RTP_HEADER_SIZE};
 use codec::CodecKind;
@@ -44,6 +45,8 @@ pub struct Packetizer {
     frames: u32,
     first_ts: u32,
     lhdc_seq: u8,
+    /// SSC: packets sent in this stream, the RTP timestamp of the last
+    ssc_packets: u32,
 }
 
 /// Codec data that fits one media payload of `mtu` bytes (RTP header
@@ -93,6 +96,7 @@ impl Packetizer {
             frames: 0,
             first_ts: 0,
             lhdc_seq: 0,
+            ssc_packets: 0,
         }
     }
 
@@ -100,6 +104,7 @@ impl Packetizer {
         self.packet.len = self.header as u16;
         self.frames = 0;
         self.lhdc_seq = 0;
+        self.ssc_packets = 0;
     }
 
     fn raw_len(&self) -> usize {
@@ -164,7 +169,14 @@ impl Packetizer {
             }
             _ => {}
         }
-        self.packet.timestamp = self.first_ts;
+        self.packet.timestamp = if self.kind == CodecKind::Ssc {
+            // A Galaxy phone numbers the packets of a stream from 1; the
+            // frames carry their own sequence number
+            self.ssc_packets = self.ssc_packets.wrapping_add(1);
+            self.ssc_packets
+        } else {
+            self.first_ts
+        };
         self.packet.marker = self.packet.rtp && codec::dev::overrides().rtp_marker;
         tracing::trace!(
             "packetizer: packet timestamp {}, {} frames, {} bytes, header {:02x?}",
@@ -308,7 +320,13 @@ mod tests {
             out.push((pk.payload().to_vec(), pk.timestamp, pk.rtp))
         });
         assert_eq!(p.flush(&mut |_| unreachable!()), 0);
-        assert_eq!(out, vec![(vec![0xFF, 0xF0, 1], 0, true), (vec![0xFF, 0xE6, 2, 0xFF, 0xE6, 3], 864, true)]);
+        // The timestamp counts packets from 1, whatever their frames
+        assert_eq!(out, vec![(vec![0xFF, 0xF0, 1], 1, true), (vec![0xFF, 0xE6, 2, 0xFF, 0xE6, 3], 2, true)]);
+        // ... and starts over with the stream
+        p.reset();
+        out.clear();
+        p.push(&[0xFF, 0xF0, 4], 1, 2592, &mut |pk| out.push((pk.payload().to_vec(), pk.timestamp, pk.rtp)));
+        assert_eq!(out, vec![(vec![0xFF, 0xF0, 4], 1, true)]);
         assert_eq!(max_raw(CodecKind::Ssc, 660, 44100), 660);
     }
 

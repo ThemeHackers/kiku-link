@@ -628,6 +628,7 @@ private:
         if (!have_seq_) {
             have_seq_ = true;
             first_ts_ = ts;
+            if (cfg_.codec == Codec::SSC && ts != 1) issue("RTP: SSC timestamp does not start at 1");
             rtp_pt_ = p[1] & 0x7F;
         } else {
             if (seq != (uint16_t)(last_seq_ + 1)) { seq_gaps_++; issue("RTP: sequence number gap"); }
@@ -635,7 +636,10 @@ private:
             /* samples_ already includes the previous packet (skipped while a
              * decoder is still producing no audio, e.g. AAC before sync) */
             uint64_t prev_samples = samples_ - samples_at_last_ts_;
-            if (prev_samples > 0 && (uint32_t)(ts - last_ts_) != (uint32_t)prev_samples)
+            if (cfg_.codec == Codec::SSC) {
+                /* SSC counts packets, from 1, as a Galaxy phone does */
+                if ((uint32_t)(ts - last_ts_) != 1) issue("RTP: SSC timestamp is not a packet counter");
+            } else if (prev_samples > 0 && (uint32_t)(ts - last_ts_) != (uint32_t)prev_samples)
                 issue("RTP: timestamp step differs from the samples in the previous packet");
             if ((p[1] & 0x7F) != rtp_pt_) issue("RTP: payload type changed");
         }
