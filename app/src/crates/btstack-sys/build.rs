@@ -184,6 +184,7 @@ fn main() {
     build.files(CLASSIC.iter().map(|f| match *f {
         "a2dp.c" => patched_a2dp(&btstack),
         "avdtp.c" => patched_avdtp(&btstack),
+        "avdtp_acceptor.c" => patched_avdtp_acceptor(&btstack),
         "avdtp_initiator.c" => patched_avdtp_initiator(&btstack),
         "avrcp_target.c" => patched_avrcp_target(&btstack),
         "hfp_ag.c" => patched_hfp_ag(&btstack),
@@ -573,6 +574,38 @@ fn patched_realtek(btstack: &Path) -> PathBuf {
 fn replace_n(source: &mut String, file: &str, from: &str, to: &str, n: usize) {
     assert_eq!(source.matches(from).count(), n, "{file} patch: `{from}` not found {n} time(s) (BTstack changed?)");
     *source = source.replace(from, to);
+}
+
+/// src/classic/avdtp_acceptor.c with its answer to a headset's stream
+/// endpoint discovery sized for every endpoint, written to OUT_DIR.
+///
+/// BTstack 1.8.3 builds that answer in a buffer on the stack for
+/// AVDTP_MAX_NUM_SEPS (10) endpoints and writes all the local ones into it
+/// without a bounds check. BlueCaster registers 12 (btstack_config.h): a
+/// headset that opens the A2DP connection itself and asks for them made the
+/// process end with a stack buffer overrun. The buffer holds 62 here, every
+/// SEID there is (0x01 - 0x3E), and the loop stops at its end.
+fn patched_avdtp_acceptor(btstack: &Path) -> PathBuf {
+    const FILE: &str = "avdtp_acceptor.c";
+    // LF patterns: a checkout with core.autocrlf (CI) has CRLF
+    let mut source = std::fs::read_to_string(btstack.join("src/classic").join(FILE)).unwrap().replace("\r\n", "\n");
+    replace_once(
+        &mut source,
+        FILE,
+        "    uint8_t command[2+2*AVDTP_MAX_NUM_SEPS];\n",
+        "    /* BlueCaster: patched by btstack-sys build.rs (patched_avdtp_acceptor) */\n\
+         \x20   uint8_t command[2+2*62];\n",
+    );
+    replace_once(
+        &mut source,
+        FILE,
+        "        command[pos++] = (stream_endpoint->sep.seid << 2) | (stream_endpoint->sep.in_use<<1);\n",
+        "        if ((pos + 2) > (int) sizeof(command)) break;\n\
+         \x20       command[pos++] = (stream_endpoint->sep.seid << 2) | (stream_endpoint->sep.in_use<<1);\n",
+    );
+    let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
+    std::fs::write(&path, source).unwrap();
+    path
 }
 
 /// src/classic/avdtp_initiator.c taking only the response to the command it
