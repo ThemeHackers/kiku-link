@@ -341,6 +341,23 @@ mod tests {
         assert_eq!(text("xx", "ui.nav.home"), "Home");
     }
 
+    /// Every language carries every key of en.json: one missing falls back to
+    /// English (the screen is half translated), so no test noticed them
+    #[test]
+    fn every_language_has_every_key() {
+        for (code, _) in LANGUAGES {
+            let dict = parse(code).unwrap();
+            let missing: Vec<&String> = ENGLISH.keys().filter(|k| !dict.contains_key(*k)).collect();
+            assert!(
+                missing.is_empty(),
+                "{code}.json has no {}/{} key(s): {:?}",
+                missing.len(),
+                ENGLISH.len(),
+                &missing[..missing.len().min(8)]
+            );
+        }
+    }
+
     #[test]
     fn lists_every_language_file() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../lang");

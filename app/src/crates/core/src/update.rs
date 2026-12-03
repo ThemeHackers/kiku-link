@@ -284,11 +284,12 @@ fn fetch_channel(channel: Channel) -> Result<Release, UpdateError> {
     parse_channel(&body)
 }
 
-/// The newest release of the channel (blocking).
+/// The newest release of the channel (blocking); `None`: the channel offers
+/// nothing to update to (a stable channel that points at a pre-release).
 ///
 /// Falls back cleanly when a pre-release channel manifest does not exist yet
 /// (`Alpha` -> `Beta` -> `Stable`; `Beta` -> `Stable`).
-pub fn latest_release(channel: Channel) -> Result<Release, UpdateError> {
+pub fn latest_release(channel: Channel) -> Result<Option<Release>, UpdateError> {
     let chain: &[Channel] = match channel {
         Channel::Stable => &[Channel::Stable],
         Channel::Beta => &[Channel::Beta, Channel::Stable],
@@ -303,10 +304,14 @@ pub fn latest_release(channel: Channel) -> Result<Release, UpdateError> {
                     continue;
                 }
                 if channel == Channel::Stable && release.prerelease {
-                    tracing::debug!("update check: skipping pre-release {} on stable channel", release.version);
-                    return Err(UpdateError::Response("stable channel points to a pre-release".into()));
+                    // No update to offer, not a failed check
+                    tracing::warn!(
+                        "update check: the stable channel points to pre-release {}; no update offered",
+                        release.version
+                    );
+                    return Ok(None);
                 }
-                return Ok(release);
+                return Ok(Some(release));
             }
             Err(e) if is_not_found(&e) => {
                 tracing::debug!("update check: {} not published yet ({e}), trying fallback", ch.file_name());
@@ -321,7 +326,7 @@ pub fn latest_release(channel: Channel) -> Result<Release, UpdateError> {
 /// A release newer than `current_version`, if there is one (blocking)
 pub fn check(current_version: &str, channel: Channel) -> Result<Option<Release>, UpdateError> {
     tracing::debug!("update check: running {current_version}, channel {channel:?}");
-    let latest = latest_release(channel)?;
+    let Some(latest) = latest_release(channel)? else { return Ok(None) };
     tracing::info!(
         "update check: latest {}{} (running {current_version})",
         latest.version,

@@ -99,31 +99,57 @@ fn english_strings() -> &'static HashMap<String, String> {
 }
 
 /// Fills %s / %d / %u / %zu / %.1f placeholders in order (the formats the
-/// language files use); %% is a percent sign
+/// language files use); %% is a percent sign. A "%" that starts no
+/// placeholder is text ("over 80% of the time"): it stays, and takes no
+/// argument, as in the window's printf (`ui-model/src/i18n.rs`)
 pub fn format_printf(template: &str, args: &[String]) -> String {
+    /// The conversion letters the language files use
+    const CONVERSIONS: &str = "diuxXfFeEgGcsp";
+    let chars: Vec<char> = template.chars().collect();
     let mut out = String::with_capacity(template.len() + 16);
     let mut args = args.iter();
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '%' {
-            out.push(c);
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '%' {
+            out.push(chars[i]);
+            i += 1;
             continue;
         }
-        if chars.peek() == Some(&'%') {
-            chars.next();
+        // %% or %[flags][width][.prec][length]conv
+        let mut j = i + 1;
+        if chars.get(j) == Some(&'%') {
             out.push('%');
+            i = j + 1;
             continue;
         }
-        // Flags, width, precision, length: up to the conversion letter
-        let mut spec = String::new();
-        while let Some(&n) = chars.peek() {
-            chars.next();
-            if n.is_ascii_alphabetic() && !matches!(n, 'z' | 'l' | 'h') {
+        while chars.get(j).is_some_and(|c| "-+#0".contains(*c)) {
+            j += 1;
+        }
+        while chars.get(j).is_some_and(|c| c.is_ascii_digit()) {
+            j += 1;
+        }
+        if chars.get(j) == Some(&'.') && chars.get(j + 1).is_some_and(|c| c.is_ascii_digit()) {
+            j += 1;
+            while chars.get(j).is_some_and(|c| c.is_ascii_digit()) {
+                j += 1;
+            }
+        }
+        for len in ["hh", "ll", "h", "l", "z", "j", "t"] {
+            let l: Vec<char> = len.chars().collect();
+            if chars[j.min(chars.len())..].starts_with(&l) {
+                j += l.len();
                 break;
             }
-            spec.push(n);
         }
+        let Some(_conv) = chars.get(j).copied().filter(|c| CONVERSIONS.contains(*c)) else {
+            // Not a placeholder: the percent sign is text, and so is what
+            // follows it
+            out.push('%');
+            i += 1;
+            continue;
+        };
         out.push_str(args.next().map(String::as_str).unwrap_or(""));
+        i = j + 1;
     }
     out
 }
@@ -139,6 +165,23 @@ mod tests {
             &["2".into(), "3".into(), "4".into(), "48.0".into()],
         );
         assert_eq!(s, "try 2/3, 4 found, 48.0 kHz, 100%");
+    }
+
+    /// The strings of the language files with a literal percent ("about 80%
+    /// little room") are text, not placeholders: they keep it, and take no
+    /// argument, so the ones after them still get theirs
+    #[test]
+    fn a_percent_that_starts_no_placeholder_stays() {
+        assert_eq!(format_printf("Over about 80%, dropouts become likely", &[]), "Over about 80%, dropouts become likely");
+        assert_eq!(format_printf("Radio time over 80%", &[]), "Radio time over 80%");
+        assert_eq!(format_printf("%zu%% of %s", &["80".into(), "test".into()]), "80% of test");
+        assert_eq!(
+            format_printf("over 80% of real-time frame time (%s)", &["LDAC".into()]),
+            "over 80% of real-time frame time (LDAC)"
+        );
+        // A trailing percent, and one before a non-ASCII letter (Thai)
+        assert_eq!(format_printf("below 100%", &[]), "below 100%");
+        assert_eq!(format_printf("มากกว่า 80% ของเวลา", &[]), "มากกว่า 80% ของเวลา");
     }
 
     #[test]
