@@ -1777,6 +1777,7 @@ impl BtHost {
         let mut collided = false;
         let mut crossed = false;
         let mut paged_again = false;
+        let mut older_key_tried = false;
         let mut attempt = 1;
         loop {
             // A link already up: the one a codec switch kept, which the
@@ -1831,6 +1832,30 @@ impl BtHost {
                         std::thread::sleep(Duration::from_millis(100));
                     }
                     continue;
+                }
+                // Issue #671: an LE pairing replaced the classic key with
+                // one derived from it, and the device (OnePlus Buds Pro 4)
+                // kept using its older one. That key comes back once
+                // before pairing again, which needs pairing mode.
+                if !older_key_tried {
+                    older_key_tried = true;
+                    let restored = self
+                        .call(Duration::from_secs(2), move |_, s| s.restore_replaced_link_key(&addr))
+                        .unwrap_or(false);
+                    if restored {
+                        tracing::warn!(
+                            "authentication failed with the link key an LE pairing gave: trying the older one again"
+                        );
+                        on_retry(attempt + 1, CONNECT_ATTEMPTS);
+                        self.drop_acl_link(Duration::from_secs(5));
+                        for _ in 0..10 {
+                            if cancelled() {
+                                return Err(ConnectFailure::Cancelled);
+                            }
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        continue;
+                    }
                 }
                 repaired = true;
                 tracing::warn!("authentication failed, dropping the stored link key and pairing again");

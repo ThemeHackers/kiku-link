@@ -17,6 +17,8 @@ use btstack_sys::LinkKeyStore;
 
 /// v1 kept at most 32 keys; the oldest goes first
 const MAX_LINK_KEYS: usize = 32;
+/// The classic keys LE pairings replaced (issue #671), beside the link keys
+const REPLACED_FILE: &str = "link_keys_replaced.txt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkKeyEntry {
@@ -63,12 +65,32 @@ impl FileLinkKeyStore {
     /// Loads the file (missing, unreadable or not decryptable: empty); its
     /// folder is made when a key is saved
     pub fn open(file: &Path) -> FileLinkKeyStore {
+        let store = Self::load(file);
+        tracing::info!("link keys: {} loaded", store.entries.len());
+        store
+    }
+
+    fn load(file: &Path) -> FileLinkKeyStore {
         let path = file.to_path_buf();
         let entries: Vec<LinkKeyEntry> = win_sys::dpapi::read_secret(&path)
             .map(|bytes| String::from_utf8_lossy(&bytes).lines().filter_map(parse_line).take(MAX_LINK_KEYS).collect())
             .unwrap_or_default();
-        tracing::info!("link keys: {} loaded", entries.len());
         FileLinkKeyStore { path, entries }
+    }
+
+    /// Where the classic keys an LE pairing replaced are kept
+    /// ([`LinkKeyStore::keep_replaced`]): beside the file, in its format
+    fn replaced(&self) -> FileLinkKeyStore {
+        Self::load(&self.path.with_file_name(REPLACED_FILE))
+    }
+
+    /// `addr` taken out of the kept replaced keys; its entry if there was one
+    fn remove_replaced(&self, addr: &[u8; 6]) -> Option<LinkKeyEntry> {
+        let mut kept = self.replaced();
+        let i = kept.entries.iter().position(|e| &e.addr == addr)?;
+        let entry = kept.entries.remove(i);
+        kept.save();
+        Some(entry)
     }
 
     pub fn entries(&self) -> &[LinkKeyEntry] {
@@ -137,6 +159,25 @@ impl LinkKeyStore for FileLinkKeyStore {
             self.save();
             tracing::info!("link keys: deleted the key of {}", crate::events::addr_str(addr));
         }
+        // A forgotten or newly paired device has no use for an older key
+        if self.remove_replaced(addr).is_some() {
+            tracing::debug!("link keys: dropped the replaced key of {}", crate::events::addr_str(addr));
+        }
+    }
+
+    fn keep_replaced(&mut self, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
+        let mut kept = self.replaced();
+        kept.entries.retain(|e| &e.addr != addr);
+        if kept.entries.len() >= MAX_LINK_KEYS {
+            kept.entries.remove(0);
+        }
+        kept.entries.push(LinkKeyEntry { addr: *addr, key: *key, key_type });
+        kept.save();
+        tracing::info!("link keys: kept the replaced key of {}", crate::events::addr_str(addr));
+    }
+
+    fn take_replaced(&mut self, addr: &[u8; 6]) -> Option<([u8; 16], i32)> {
+        self.remove_replaced(addr).map(|e| (e.key, e.key_type))
     }
 
     fn at(&self, index: usize) -> Option<([u8; 6], [u8; 16], i32)> {
@@ -147,6 +188,29 @@ impl LinkKeyStore for FileLinkKeyStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replaced_key_is_kept_once_and_goes_with_the_device() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-lk-replaced-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("link_keys.txt");
+        let addr = [0x00, 0xA2, 0xD0, 0x00, 0x00, 0x02];
+        let mut store = FileLinkKeyStore::open(&file);
+        store.put(&addr, &[1; 16], 7);
+        store.keep_replaced(&addr, &[2; 16], 4);
+        // Encrypted beside the link keys, not among them
+        let kept = std::fs::read(dir.join(REPLACED_FILE)).unwrap();
+        assert!(win_sys::dpapi::is_encrypted(&kept));
+        assert_eq!(store.get(&addr), Some(([1; 16], 7)));
+        // Taken once
+        assert_eq!(store.take_replaced(&addr), Some(([2; 16], 4)));
+        assert_eq!(store.take_replaced(&addr), None);
+        // Forgetting the device drops what was kept of it
+        store.keep_replaced(&addr, &[2; 16], 4);
+        store.delete(&addr);
+        assert_eq!(store.take_replaced(&addr), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn v1_file_round_trip() {

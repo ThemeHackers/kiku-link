@@ -169,6 +169,14 @@ pub trait LinkKeyStore {
     fn delete(&mut self, addr: &[u8; 6]);
     /// Entry `index` in storage order, for BTstack's iterator
     fn at(&self, index: usize) -> Option<([u8; 6], [u8; 16], i32)>;
+    /// Keeps the classic key an LE pairing just replaced
+    /// ([`crate::ctkd`]), for when the device turns out to still use it
+    fn keep_replaced(&mut self, _addr: &[u8; 6], _key: &[u8; 16], _key_type: i32) {}
+    /// The key [`keep_replaced`](Self::keep_replaced) kept for `addr`,
+    /// removed from where it was kept
+    fn take_replaced(&mut self, _addr: &[u8; 6]) -> Option<([u8; 16], i32)> {
+        None
+    }
 }
 
 /// Keeps BTstack's LE TLV (the LE bonds of le_device_db_tlv, the GATT

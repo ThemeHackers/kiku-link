@@ -1016,6 +1016,18 @@ impl Stack {
         });
     }
 
+    /// Puts back the classic key an LE pairing replaced for `addr`
+    /// ([`LinkKeyStore::keep_replaced`]); false when none was kept
+    pub fn restore_replaced_link_key(&self, addr: &[u8; 6]) -> bool {
+        LINK_KEYS.with(|s| {
+            let mut s = s.borrow_mut();
+            let Some(s) = s.as_mut() else { return false };
+            let Some((key, key_type)) = s.take_replaced(addr) else { return false };
+            s.put(addr, &key, key_type);
+            true
+        })
+    }
+
     // ---- A2DP source ----
 
     /// Returns the A2DP connection id, or BTstack's status

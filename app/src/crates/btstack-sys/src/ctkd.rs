@@ -517,13 +517,24 @@ extern "C" fn bluecaster_rs_ctkd_from_le(
             std::ptr::copy_nonoverlapping(addr, a.as_mut_ptr(), 6);
             std::ptr::copy_nonoverlapping(key, k.as_mut_ptr(), 16);
         }
-        let existing = crate::LINK_KEYS.with(|s| s.borrow_mut().as_mut().and_then(|s| s.get(&a))).map(|(_, t)| t);
-        let outcome = from_le_decision(why, u8::try_from(addr_type).unwrap_or(u8::MAX), key_type, existing);
+        let older = crate::LINK_KEYS.with(|s| s.borrow_mut().as_mut().and_then(|s| s.get(&a)));
+        let outcome =
+            from_le_decision(why, u8::try_from(addr_type).unwrap_or(u8::MAX), key_type, older.map(|(_, t)| t));
         crate::LINK_KEYS.with(|s| {
             let mut s = s.borrow_mut();
             let Some(s) = s.as_mut() else { return };
             match outcome {
-                FromLe::Stored | FromLe::Replaced => s.put(&a, &k, key_type),
+                FromLe::Replaced => {
+                    // Issue #671: OnePlus Buds Pro 4 agreed to the derived
+                    // key in pairing mode and kept their classic one, so
+                    // the next classic connection failed with ours. The
+                    // older key is kept for that case.
+                    if let Some((older, older_type)) = older {
+                        s.keep_replaced(&a, &older, older_type);
+                    }
+                    s.put(&a, &k, key_type);
+                }
+                FromLe::Stored => s.put(&a, &k, key_type),
                 FromLe::Dropped => s.delete(&a),
                 _ => {}
             }

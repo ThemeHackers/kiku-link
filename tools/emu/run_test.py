@@ -1631,6 +1631,7 @@ LE_PAIRING_SINK = ['--codecs', 'sbc', '--dual-mode', '--le-audio-adv', '--check-
 LE_STORED = 'LE pairing: BR/EDR link key derived and stored'
 CLASSIC_PAIRED = f'new link key from pairing with {SINK_ADDRESS}'
 SINK_AUTHENTICATED = 'link key: authenticated with the key the sink has'
+SEEDED_KEY = ('00112233445566778899aabbccddeeff', 4)
 LE_PAIRING_CASES = {
     'link-key': (['--le-link-key', 'on'], ['le', 'classic'], True, [
         ('bluecaster-1-le.log', LE_STORED, 1),
@@ -1665,6 +1666,17 @@ LE_PAIRING_CASES = {
         ('sink.log', SINK_AUTHENTICATED, 1),
         ('sink.log', 'authentication failed', 0),
     ]),
+    # A device that agrees to the derived key over LE and keeps its classic
+    # one (OnePlus Buds Pro 4, issue #671): the classic link fails with the
+    # derived key once, and the older key, kept aside, connects without
+    # pairing again
+    'keeps-classic': (['--le-link-key', 'on', '--keeps-classic-key', SEEDED_KEY[0]], ['seed', 'le', 'classic'], True, [
+        ('bluecaster-2-le.log', 'link keys: kept the replaced key of', 1),
+        ('bluecaster-3-classic.log', 'trying the older one again', 1),
+        ('bluecaster-3-classic.log', CLASSIC_PAIRED, 0),
+        ('bluecaster-3-classic.log', 'streaming started', True),
+        ('sink.log', SINK_AUTHENTICATED, 1),
+    ]),
     # An authenticated key (the emulated classic pairing always makes one)
     # is not replaced by an unauthenticated derived one (Just Works over
     # LE) but dropped: the classic side pairs again. Without SMP over BR/EDR
@@ -1678,7 +1690,6 @@ LE_PAIRING_CASES = {
     ]),
 }
 # A link key taken over from Windows (pairing.rs WINDOWS_KEY_TYPE)
-SEEDED_KEY = ('00112233445566778899aabbccddeeff', 4)
 
 
 def link_keys_of(config):

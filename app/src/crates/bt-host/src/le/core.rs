@@ -1821,7 +1821,8 @@ impl<'a> LeCtx<'a> {
                         if ctx.device_on(id, con).is_none() {
                             return;
                         }
-                        if status == 0 && db.hash.is_some_and(|h| value == h) {
+                        let same = status == 0 && db.hash.is_some_and(|h| value == h);
+                        if same && !lacks_audio(&db.services) {
                             tracing::info!(
                                 "LE Audio: {}: services unchanged (Database Hash), discovery skipped",
                                 db.address
@@ -1831,7 +1832,13 @@ impl<'a> LeCtx<'a> {
                             tracing::info!(
                                 "LE Audio: {}: Database Hash {} (0x{status:02x}), discovering the services",
                                 db.address,
-                                if status == 0 { "changed" } else { "not read" }
+                                if status != 0 {
+                                    "not read"
+                                } else if same {
+                                    "unchanged, but the kept services have no audio service"
+                                } else {
+                                    "changed"
+                                }
                             );
                             ctx.discover(id, con, Some(file));
                         }
@@ -1958,7 +1965,12 @@ impl<'a> LeCtx<'a> {
         let Some(d) = self.device_on_mut(id, con) else { return };
         d.services = services;
         let chars: usize = d.services.iter().map(|s| s.chars.len()).sum();
-        tracing::info!("LE Audio: {}: {} services, {chars} characteristics", d.shown(), d.services.len());
+        tracing::info!(
+            "LE Audio: {}: {} services, {chars} characteristics ({})",
+            d.shown(),
+            d.services.len(),
+            service_list(&d.services)
+        );
         if d.bare {
             d.gatt_ready = true;
             d.ready = true;
@@ -3201,9 +3213,56 @@ impl LePoster {
 /// thread) and the ISO sender (BTstack thread)
 pub type SharedSduQueue = Arc<Mutex<SduQueue>>;
 
+/// Kept services without ASCS or ASHA are not trusted on their Database Hash
+/// alone: OnePlus Buds Pro 4 (issue #671) were discovered in pairing mode,
+/// with 9 services and no LE Audio, and then answered every later connection
+/// with the same Database Hash, so every stream to them failed on that kept
+/// list. A new discovery costs about a second, and only on devices that look
+/// like they cannot stream at all.
+fn lacks_audio(services: &[GattService]) -> bool {
+    !services.iter().any(|s| s.uuid16 == UUID_SERVICE_ASCS || s.uuid16 == super::modules::asha::UUID_SERVICE_ASHA)
+}
+
+/// The services' UUIDs for the log: 16-bit ones short (0x184E), 128-bit
+/// ones in full, secondary ones marked. Which services a device offers tells
+/// why LE Audio cannot start on it (no PACS / ASCS, issue #671).
+fn service_list(services: &[GattService]) -> String {
+    services
+        .iter()
+        .map(|s| {
+            let uuid = if s.uuid16 != 0 {
+                format!("0x{:04X}", s.uuid16)
+            } else {
+                super::gatt_cache::uuid_string(0, &s.uuid128)
+            };
+            if s.primary { uuid } else { format!("{uuid} secondary") }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_service_list_names_16_bit_uuids_short_and_128_bit_ones_in_full() {
+        let service = |uuid16: u16, uuid128: [u8; 16], primary: bool| GattService {
+            uuid16,
+            uuid128,
+            start_handle: 1,
+            end_handle: 2,
+            primary,
+            included_by: 0,
+            chars: Vec::new(),
+        };
+        let mut vendor = [0u8; 16];
+        vendor[0] = 0xDF;
+        vendor[15] = 0x7C;
+        let services = [service(0x1850, [0; 16], true), service(0, vendor, true), service(0x1843, [0; 16], false)];
+        assert_eq!(service_list(&services), "0x1850, df000000-0000-0000-0000-00000000007c, 0x1843 secondary");
+        assert_eq!(service_list(&[]), "");
+    }
 
     #[test]
     fn chained_extended_advertising_data_is_joined() {

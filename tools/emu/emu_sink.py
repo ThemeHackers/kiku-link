@@ -971,7 +971,7 @@ async def main(args):
     # LE pairing of a dual-mode device (issue #86): its public address as
     # identity, LinkKey in its key distribution (--le-link-key on) or not,
     # CT2 (h7) with --le-ct2; the link key it derives is printed
-    sink_link_key = {'key': None}
+    sink_link_key = {'key': bytes.fromhex(args.keeps_classic_key) if args.keeps_classic_key else None}
     if args.le_link_key:
         distribution = PairingDelegate.DEFAULT_KEY_DISTRIBUTION
         if args.le_link_key == 'on':
@@ -1224,7 +1224,9 @@ async def main(args):
             le = connection.transport != BT_BR_EDR_TRANSPORT
 
             def on_pairing(keys):
-                if keys.link_key is not None:
+                # --keeps-classic-key: as OnePlus Buds Pro 4 (issue #671),
+                # LinkKey agreed over LE, the classic key used on as before
+                if keys.link_key is not None and not (le and args.keeps_classic_key):
                     sink_link_key['key'] = keys.link_key.value
                 if le:
                     print(f'LE pairing: link key {keys.link_key.value.hex() if keys.link_key else "-"}', flush=True)
@@ -1439,6 +1441,9 @@ if __name__ == '__main__':
                              'distribution (on) or not (off); prints the link key derived (issue #86)')
     parser.add_argument('--le-ct2', action='store_true', help='with --le-link-key, derive with h7 (CT2) when asked')
     parser.add_argument('--no-smp-br-edr', action='store_true', help='do not list SMP over BR/EDR (no CTKD from BR/EDR)')
+    parser.add_argument('--keeps-classic-key', metavar='HEX',
+                        help='with --le-link-key on: the classic link key the sink has, kept after an LE pairing '
+                             'that derived another')
     parser.add_argument('--check-link-key', action='store_true',
                         help='authenticate a classic link only with the link key the sink has for BlueCaster')
     bumble.logging.setup_basic_logging(parser.parse_known_args()[0].log_level)
