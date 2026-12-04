@@ -25,9 +25,9 @@ Prüfen Sie einen Punkt nach dem anderen und hören Sie dazwischen jeweils einig
 
 ### 1. Die anderen Bluetooth-Adapter in diesem PC ausschalten
 
-Das integrierte Bluetooth des PCs sendet direkt neben dem Adapter von BlueCaster weiter. Auch die Kopfhörer-App auf dem PC kann sich über den integrierten Adapter verbinden. Die Kopfhörer haben dann eine zweite Verbindung.
+Das integrierte Bluetooth des PCs sendet direkt neben dem Adapter von KikuLink weiter. Auch die Kopfhörer-App auf dem PC kann sich über den integrierten Adapter verbinden. Die Kopfhörer haben dann eine zweite Verbindung.
 
-**Was Sie tun können**: Deaktivieren Sie den integrierten Adapter im Geräte-Manager, zumindest für den Test. Start zeigt einen Hinweis an, wenn BlueCaster einen weiteren aktiven Adapter erkennt.
+**Was Sie tun können**: Deaktivieren Sie den integrierten Adapter im Geräte-Manager, zumindest für den Test. Start zeigt einen Hinweis an, wenn KikuLink einen weiteren aktiven Adapter erkennt.
 
 ### 2. Die Kopfhörer nur mit einem Gerät verbinden
 
@@ -38,7 +38,7 @@ Jede Verbindung belegt Sendezeit. Bei eingeschaltetem Multipoint (Doppelverbindu
 1. Schalten Sie die Doppelverbindung in der Kopfhörer-App aus.
 2. Schalten Sie Bluetooth am Smartphone aus.
 3. Schließen Sie die Begleit-App auf dem Smartphone und auf dem PC.
-4. Verbinden Sie erneut aus BlueCaster.
+4. Verbinden Sie erneut aus KikuLink.
 
 ### 3. Den Adapter umstecken
 
@@ -50,7 +50,7 @@ Jede Verbindung belegt Sendezeit. Bei eingeschaltetem Multipoint (Doppelverbindu
 
 Verbinden Sie diesen PC mit einem 5- oder 6-GHz-WLAN. Wenn möglich, tun Sie dasselbe beim Smartphone und bei Geräten in der Nähe.
 
-Steht AFH auf Automatisch, weist BlueCaster den Adapter an, den 2,4-GHz-WLAN-Kanal dieses PCs zu meiden. Wenn der PC per Kabel verbunden ist, kein WLAN hat oder nicht im 2,4-GHz-Netz des Routers ist:
+Steht AFH auf Automatisch, weist KikuLink den Adapter an, den 2,4-GHz-WLAN-Kanal dieses PCs zu meiden. Wenn der PC per Kabel verbunden ist, kein WLAN hat oder nicht im 2,4-GHz-Netz des Routers ist:
 
 1. Ermitteln Sie den Kanal des Routers auf seiner Verwaltungsseite oder mit einer WLAN-Analyse-App.
 2. Wechselt der Kanal von selbst, legen Sie im Router einen festen Kanal fest.
@@ -68,7 +68,7 @@ Eine Bluetooth-Verbindung überträgt unter besten Bedingungen etwas mehr als 1 
 - Treten die Aussetzer auch mit **SBC oder AAC** auf, liegt es nicht an der Bitrate.
 - Koppeln Sie die Kopfhörer mit einem Smartphone und probieren Sie an derselben Stelle denselben Codec mit derselben Bitrate. Setzt der Ton auch dort aus, liegt die Grenze bei den Kopfhörern.
 
-### 6. BlueCaster aktualisieren
+### 6. KikuLink aktualisieren
 
 Mehrere Ruckler, die nach Funkproblemen klangen, waren Fehler in der App und sind im aktuellen Release behoben ([Updates](usage#updates)).
 
@@ -88,11 +88,11 @@ Was bei den Kopfhörern ankommt, kann der PC nicht sehen. Der [Peer-Empfängerte
 
 ## Was die Kopfhörer entscheiden {#headphones}
 
-Die Kopfhörer teilen BlueCaster mit, welche Codecs und Bitraten sie akzeptieren, und BlueCaster hält sich daran, genau wie Android. „Nur 400 kbps“ oder „LDAC fehlt“ ist daher oft kein Verbindungsproblem. Was die Kopfhörer anbieten, sehen Sie unter [Prüfen, was Ihre Kopfhörer anbieten](usage#codec-fallback).
+Die Kopfhörer teilen KikuLink mit, welche Codecs und Bitraten sie akzeptieren, und KikuLink hält sich daran, genau wie Android. „Nur 400 kbps“ oder „LDAC fehlt“ ist daher oft kein Verbindungsproblem. Was die Kopfhörer anbieten, sehen Sie unter [Prüfen, was Ihre Kopfhörer anbieten](usage#codec-fallback).
 
-- **Huawei FreeBuds** bieten LDAC nur im Modus „Klangqualität bevorzugen“ bei ausgeschalteter Mehrfachverbindung an. BlueCaster fordert diesen Modus an, wenn Sie LDAC wählen und die automatische Auswahl ausgeschaltet ist.
+- **Huawei FreeBuds** bieten LDAC nur im Modus „Klangqualität bevorzugen“ bei ausgeschalteter Mehrfachverbindung an. KikuLink fordert diesen Modus an, wenn Sie LDAC wählen und die automatische Auswahl ausgeschaltet ist.
 - **LHDC-V5-Kopfhörer** geben eine maximale Bitrate vor, oft über den Modus in ihrer App (zum Beispiel 400 kbps im 96-kHz-Modus, 1000 kbps im 192-kHz-Modus).
-- **OPPO-Ohrhörer**: Streamt LHDC V5 bei ausgeschaltetem ABR, fordert BlueCaster Hi-Res an und verbindet sich einmal neu. An echten Ohrhörern noch nicht bestätigt.
+- **OPPO-Ohrhörer**: Streamt LHDC V5 bei ausgeschaltetem ABR, fordert KikuLink Hi-Res an und verbindet sich einmal neu. An echten Ohrhörern noch nicht bestätigt.
 - **ABR** hält LHDC V5 bei höchstens 400 kbps, wie unter Android.
 - Ein Codec, den die Kopfhörer **für ein anderes Gerät reservieren**, fehlt, solange dieses Gerät verbunden ist ([Details](usage#sep-in-use)).
 
@@ -120,7 +120,7 @@ Prüfen Sie außerdem:
 
 ## Melden {#reporting}
 
-Haben die Prüfungen die Ursache nicht gefunden, öffnen Sie einen [Fehlerbericht](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml) und haken Sie an, was Sie ausprobiert haben. Damit wir die Ursache finden:
+Haben die Prüfungen die Ursache nicht gefunden, öffnen Sie einen [Fehlerbericht](https://github.com/ThemeHackers/kiku-link/issues/new?template=bug_report.yml) und haken Sie an, was Sie ausprobiert haben. Damit wir die Ursache finden:
 
 1. Stellen Sie unter **Diagnose > Problem melden** die **Ausführliche Protokollierung** auf **Detailliert (debug)** und stellen Sie das Problem nach.
 2. Das **Diagnosepaket**: **Diagnosepaket > Speichern…** mit eingeschaltetem **HCI-Mitschnitte einschließen**, dann **Auf GitHub melden**.

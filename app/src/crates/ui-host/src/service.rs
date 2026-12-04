@@ -1,6 +1,6 @@
 //! The service add-on from the app's side: which core the window connects
 //! to ([`route`]), the state the Developer screen shows, and running the
-//! per-user install's `bluecaster-core.exe --service-setup <action>` as
+//! per-user install's `kikulink-core.exe --service-setup <action>` as
 //! administrator (Windows' own prompt) to add, update or remove the
 //! service.
 //!
@@ -62,7 +62,7 @@ pub fn route(state: &ServiceState, app_version: &str) -> Route {
 }
 
 /// The service's route on this PC now (read-only queries; blocking, but
-/// callable from any thread). A test instance (BLUECASTER_INSTANCE) never
+/// callable from any thread). A test instance (KIKULINK_INSTANCE) never
 /// uses the service: it sees none.
 pub fn current() -> Route {
     if !ipc::instance_suffix().is_empty() {
@@ -179,7 +179,7 @@ pub fn run_setup(action: Action) -> Outcome {
         Err(e) => return Outcome::NotStarted { detail: e.to_string() },
     };
     if !core.is_file() {
-        return Outcome::NotStarted { detail: "bluecaster-core.exe not found".into() };
+        return Outcome::NotStarted { detail: "kikulink-core.exe not found".into() };
     }
     tracing::info!("service set-up: {} started", action.args()[1]);
     let outcome = match win_sys::elevation::run_elevated(&core, &action.args()) {

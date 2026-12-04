@@ -1,14 +1,14 @@
-"""End-to-end A2DP test of BlueCaster against a virtual sink - no Bluetooth hardware.
+"""End-to-end A2DP test of KikuLink against a virtual sink - no Bluetooth hardware.
 
     python tools/emu/setup_env.py          (once)
     python tools/emu/run_test.py [--codecs sbc aac ...] [--duration 5]
 
 For each codec: starts emu_sink.py (Bumble virtual link + A2DP sink), runs
-bluecaster-core.exe --cli with a test tone over H4/TCP, then checks both HCI captures
-with bluecaster_decode:
-  - BlueCaster streams the requested codec and bluecaster_decode finds no problem,
+kikulink-core.exe --cli with a test tone over H4/TCP, then checks both HCI captures
+with kikulink_decode:
+  - KikuLink streams the requested codec and kikulink_decode finds no problem,
     on the sent side and on the received side
-  - the sink received every media packet / frame BlueCaster sent
+  - the sink received every media packet / frame KikuLink sent
   - decoded audio (all codecs but LDAC, LHDC V5 and aptX Adaptive, which
     have no open-source decoder) is identical on both sides and is the test
     tone: 1 kHz left, 1.5 kHz right, amplitude 0.5
@@ -28,15 +28,15 @@ the sink runs in the tools/emu/.venv environment.
 
 runs the experimental LE Audio cases instead (le_audio_tests/: stereo,
 two-ase, earbuds, mono-16k and the profiles' own): emu_le_audio_sink.py with
-the case's layout, bluecaster-core.exe --cli --le-audio with the test tone, and
-bluecaster_decode --le-audio on both sides:
+the case's layout, kikulink-core.exe --cli --le-audio with the test tone, and
+kikulink_decode --le-audio on both sides:
   - one LC3 stream of the expected configuration on both sides, consecutive
     ISO SDU sequence numbers, no decoder problems
-  - the sinks received every SDU BlueCaster sent; decoded audio identical on both
+  - the sinks received every SDU KikuLink sent; decoded audio identical on both
     sides and the test tone (1 kHz left, 1.5 kHz right; mono: both) in every
     100 ms of every stream but a short gap at its start and end
   - no SDU reached the emulated controller too late for a real one (its log
-    says "late SDU"), no underrun in BlueCaster's counters, audio (not counting
+    says "late SDU"), no underrun in KikuLink's counters, audio (not counting
     inserted silence) for most of the duration
   - the checks of le_audio_tests/<profile>.py (core.py: each CIS's channel
     allocation within the PACS locations of the sink it goes to; mic.py: the
@@ -52,7 +52,7 @@ runs the hearing aid cases instead (ASHA, a proof of concept; asha_tests.py).
 
 runs the Auracast cases instead (le_audio_tests/auracast.py: stereo, mono,
 encrypted, split and the matrix layouts): emu_le_audio_sink.py --layout
-auracast with one broadcast sink per broadcast, bluecaster-core.exe --cli
+auracast with one broadcast sink per broadcast, kikulink-core.exe --cli
 --auracast with the test tone. Checked from both logs (the BIS audio is
 not decoded):
   - each broadcast's name, Broadcast_ID, announced quality and BASE
@@ -68,7 +68,7 @@ Outputs go to tools/emu/out/auracast-<case>/.
 
 runs the device scan cases instead (eir, name-request): emu_sink.py answers
 the inquiry (with its name in the extended inquiry response, or without it),
-bluecaster-core.exe --cli --scan lists it:
+kikulink-core.exe --cli --scan lists it:
   - listed once (it answers several times per inquiry), with its name, an
     RSSI and as an audio device
   - listed within 3 s of the inquiry's start (the sink answers after 1 s),
@@ -79,15 +79,15 @@ Outputs go to tools/emu/out/scan-<case>/.
     python tools/emu/run_test.py --voice [cvsd msbc lc3swb cvsd-roundtrip cvsd-auto lc3swb-msbc lc3swb-cvsd msbc-gain
                                           msbc-agent cvsd-agent-killed]
 
-runs the HFP audio cases instead (headset mode: bluecaster-core --headset-mic
+runs the HFP audio cases instead (headset mode: kikulink-core --headset-mic
 --mic-output <out>/mic.wav): emu_sink.py --hfp <codec> adds a hands-free
 unit (cvsd: without codec negotiation, msbc / lc3swb: offering those codecs)
-and carries SCO between the virtual controllers (hfp_audio.py); BlueCaster
+and carries SCO between the virtual controllers (hfp_audio.py); KikuLink
 streams SBC with the test tone, and once the HFP service level connection is
 up suspends A2DP, opens the audio connection and sends the test tone (mixed
 to mono) over it; the hands-free unit sends a 1.5 kHz tone back (CVSD as PCM,
-mSBC / LC3-SWB as frames encoded by BlueCaster's codecs, voice_frames.py):
-  - the audio connection is established with the expected codec (BlueCaster's
+mSBC / LC3-SWB as frames encoded by KikuLink's codecs, voice_frames.py):
+  - the audio connection is established with the expected codec (KikuLink's
     log; the sink's log for the negotiated codec)
   - the battery level the hands-free unit sends behind AT+XAPL, before the
     OK to it, is answered OK and shown (70 %)
@@ -96,13 +96,13 @@ mSBC / LC3-SWB as frames encoded by BlueCaster's codecs, voice_frames.py):
   - the sink received SCO packets: cvsd, with the test tone's 1 kHz in the
     PCM; msbc / lc3swb, each packet an H2 frame in sequence (no decoder
     here: voice-link/tests/emu_frames.rs checks the encoder's frames)
-  - mic.wav, the microphone as BlueCaster decoded it, holds the 1.5 kHz tone
+  - mic.wav, the microphone as KikuLink decoded it, holds the 1.5 kHz tone
 cvsd-roundtrip: headset mode on 3 s after streaming starts and off at 6 s
 (--headset-mic-toggle 3,6); also A2DP media after the voice link closed and
 the test tone in the last second the sink decoded.
 cvsd-auto: --headset-mic auto; a WAV output counts as recorded from, so the
 checks are cvsd's, plus Auto's "an application records" in the log.
-lc3swb-msbc / lc3swb-cvsd: the hands-free unit offers LC3-SWB, BlueCaster is
+lc3swb-msbc / lc3swb-cvsd: the hands-free unit offers LC3-SWB, KikuLink is
 given --voice-codec msbc / cvsd (the call codec chosen with Auto-select off):
 the link must come up with that codec instead.
 msbc-gain: msbc with --mic-gain 6: the microphone's processing runs, so
@@ -118,13 +118,13 @@ Outputs go to tools/emu/out/voice-<case>/.
     python tools/emu/run_test.py --le-pairing [link-key link-key-ct2 no-link-key replaces-classic drops-authenticated]
 
 runs the dual-mode pairing cases instead (issue #86): one emu_sink.py
-(--dual-mode --le-audio-adv --check-link-key) for several bluecaster-core runs
+(--dual-mode --le-audio-adv --check-link-key) for several kikulink-core runs
 with the same settings folder, LE ones (--le-audio: pairs over LE, then ends
 with an error, as the sink has no LE Audio services) and classic ones (A2DP
 SBC). The sink pairs over LE with LinkKey in its key distribution or not
 (--le-link-key on / off; link-key-ct2: h7) and authenticates a classic link
-only with the link key it has for BlueCaster:
-  - link-key: after the LE pairing BlueCaster's link_keys.txt holds the key
+only with the link key it has for KikuLink:
+  - link-key: after the LE pairing KikuLink's link_keys.txt holds the key
     the sink derived (type 7), and the classic connection authenticates with
     it, without pairing
   - no-link-key: no link key after the LE pairing; the classic connection
@@ -142,9 +142,9 @@ Outputs go to tools/emu/out/lepair-<case>/.
 runs the keyboard and mouse cases instead (experimental HID host, issue
 #413): emu_hid.py is a classic HID keyboard, mouse and consumer keys that
 sends a fixed script of input reports once its channels are open;
-bluecaster-core --cli --hid-test prints the HID host's counts once a second
+kikulink-core --cli --hid-test prints the HID host's counts once a second
 (dry run: over --hci-tcp nothing reaches Windows):
-  - hid-connect: BlueCaster opens the channels (--hid-connect); every report
+  - hid-connect: KikuLink opens the channels (--hid-connect); every report
     arrives and is decoded into the events the script implies, none injected
     although --hid-inject is given
   - hid-incoming: the device opens them itself and is on the list; the same
@@ -164,22 +164,22 @@ bluecaster-core --cli --hid-test prints the HID host's counts once a second
   - hid-incoming-helper, hid-release-helper: as hid-incoming and
     hid-release, with the input through a real input helper process that
     records what it would pass to Windows (--hid-helper-record, debug
-    builds only: run these with a debug bluecaster-core); every event is
+    builds only: run these with a debug kikulink-core); every event is
     recorded, none dropped, the held key released after the drop
-  - hid-passkey: a keyboard that can only type and asks for MITM: BlueCaster
+  - hid-passkey: a keyboard that can only type and asks for MITM: KikuLink
     (adding it with --hid-connect) answers as a display, prints
     "hid passkey shown <digits>" (over --hci-tcp only), the harness hands
     the digits to the device, which types them; pairing succeeds and the
     script's input arrives. Every other case checks that no number is shown
     (hid-connect: a device without input or output pairs with Just Works)
 and the LE ones: emu_hid_le.py is the same keyboard, mouse and consumer
-keys over HID over GATT (BlueCaster's controller there keeps a filter accept
+keys over HID over GATT (KikuLink's controller there keeps a filter accept
 list, which the background connection uses):
-  - hid-le-connect: BlueCaster connects (background connection), pairs
+  - hid-le-connect: KikuLink connects (background connection), pairs
     (Just Works, one SMP Pairing Request, one encryption), subscribes to the
     three input reports; every report decoded, none undecoded
   - hid-le-reconnect: the device drops the link after its script and
-    advertises again: BlueCaster connects again by itself, encrypts with
+    advertises again: KikuLink connects again by itself, encrypts with
     the stored bond (no second Pairing Request, two encryptions) and the
     script's input arrives again; the key held at the drop is released
   - hid-le-release: the same drop, the device stays away: one release
@@ -190,22 +190,22 @@ list, which the background connection uses):
     the device scan of LE Audio (--scan --le-audio, keyboards and mice off)
     does not list it
   - hid-le-audio-untouched: keyboards and mice on, LE Audio off: only the
-    HID module runs, the device reads BlueCaster's GATT services and finds
+    HID module runs, the device reads KikuLink's GATT services and finds
     none of LE Audio, no LE Audio advertiser is listed
   - hid-le-leds: a background connection with --hid-leds 5: the lights
     are written to the Output report (Report Reference type 2)
   - hid-le-privacy: the device advertises with a resolvable private
     address, is listed with it, pairs and tells its identity and IRK; it
     drops the link and comes back with another private address, which the
-    accept list (BlueCaster's controller here does not resolve) cannot
-    match: BlueCaster's passive scan resolves it with the IRK and connects,
+    accept list (KikuLink's controller here does not resolve) cannot
+    match: KikuLink's passive scan resolves it with the IRK and connects,
     without pairing again, and the script's input arrives again
   - hid-le-early-report: as hid-le-reconnect, and the device sends a mouse
-    move as soon as the second link is encrypted (before BlueCaster reads
+    move as soon as the second link is encrypted (before KikuLink reads
     its services): counted, decoded with the kept report handles
   - hid-le-release-helper: hid-le-release through a recording input
     helper (debug builds only)
-  - hid-le-passkey: the keyboard asks for MITM: BlueCaster shows a number,
+  - hid-le-passkey: the keyboard asks for MITM: KikuLink shows a number,
     the device types it, pairing and input as hid-le-connect (which, without
     MITM, still pairs with Just Works and shows no number)
 and the check of a device being added (--hid-confirm, a short countdown
@@ -214,7 +214,7 @@ instead of the app's 30 s):
     countdown: "hid check confirmed", and it stays connected
   - hid-confirm-silent, hid-le-confirm-silent: the device connects and sends
     nothing: "hid check removed no_input" after the countdown, and
-    BlueCaster closes its link
+    KikuLink closes its link
 Outputs go to tools/emu/out/hid-<case>/.
 """
 
@@ -250,12 +250,12 @@ SINK_ADDRESS = '00:A2:D0:00:00:02'
 BASE_PORT = 9101  # A2DP cases; LE Audio cases use BASE_PORT + 100
 
 CODECS = ['sbc', 'sbcxq', 'aac', 'aptx', 'aptxhd', 'aptxll', 'ldac', 'lhdcv5', 'faststream', 'opus', 'opus05']
-CONFIG_PATTERN = {  # bluecaster_decode's "Configuration :" line
+CONFIG_PATTERN = {  # kikulink_decode's "Configuration :" line
     'sbc': r'SBC \d+ Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-53$',
     # SBC XQ: dual channel up to bitpool 47 (44.1 kHz) / 43 (48 kHz)
     'sbcxq': r'SBC (44100 Hz, dual channel, .*bitpool 2-47|48000 Hz, dual channel, .*bitpool 2-43)$',
     # Sinks with a low max bitpool: the configuration (and every frame,
-    # bluecaster_decode checks) stays within it
+    # kikulink_decode checks) stays within it
     'sbc-bp35': r'SBC \d+ Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-35$',
     'sbcxq-bp45': r'SBC 44100 Hz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 2-45$',
     'sbcxq-bp39': r'SBC \d+ Hz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 2-39$',
@@ -312,12 +312,12 @@ AIRPODS_BATTERY = 'Buds: left 75% (charging), right 80%, case 30%'
 AIRPODS_BATTERY_2 = 'Buds: left 75% (charging), right 79%, case -'
 AIRPODS_UP = [('sink.log', 'AirPods: connect 01000200', 1), ('sink.log', 'AirPods: host features ff00000000000000', 1),
               ('sink.log', 'AirPods: notifications ffffffff', 1), ('sink.log', 'AirPods: reported', 1),
-              ('bluecaster.log', AIRPODS_BATTERY, True), ('bluecaster.log', AIRPODS_BATTERY_2, True),
-              ('bluecaster.log', 'ear InEar/InEar', True)]
+              ('kikulink.log', AIRPODS_BATTERY, True), ('kikulink.log', AIRPODS_BATTERY_2, True),
+              ('kikulink.log', 'ear InEar/InEar', True)]
 CTKD_SINK = ['--codecs', 'sbc', '--ctkd', '--log-level', 'INFO']
 CTKD_ON = {'debug_mode': True, 'le_audio_experimental': True}
-# Further cases: name -> (BlueCaster -c, emu_sink.py arguments, the codec expected,
-# more BlueCaster arguments)
+# Further cases: name -> (KikuLink -c, emu_sink.py arguments, the codec expected,
+# more KikuLink arguments)
 NEGOTIATION = {
     # The playback EQ on (--eq, EQ_POINTS): a cut leaves the level alone, a
     # boost is taken off again by the preamp
@@ -335,7 +335,7 @@ NEGOTIATION = {
     # Max bitpool 35: SBC capped there
     'sbc-bp35': ('sbc', ['--codecs', 'sbc', '--sbc-max-bitpool', '35'], 'sbc-bp35', []),
     # ... unless its card shows more than the sink lists (the profile's
-    # unlisted_options, issue #86): BlueCaster's own range
+    # unlisted_options, issue #86): KikuLink's own range
     'sbc-bp35-unlisted': ('sbc', ['--codecs', 'sbc', '--sbc-max-bitpool', '35'], 'sbc', ['--unlisted-options']),
     # Stops the codec causes (issue #86, EXPECT_ERROR): a chosen codec the
     # sink does not list, one it holds for another source, a configuration
@@ -549,13 +549,13 @@ AGENT_STARTED = re.compile(r'session agent: started \(process (\d+)\)')
 # The agent cases with an agent started by hand before the core (its
 # output: agent.log); it is the one killed in AGENT_KILL
 AGENT_FIRST = {'sbc-agent-first', 'sbc-agent-replaced'}
-AGENT_ON = [('bluecaster.log', 'audio capture: through a capture agent', 1),
-            ('bluecaster.log', 'session agent: started (process', 1),
-            ('bluecaster.log', 'session agent: connected (process', 1),
-            ('bluecaster.log', 'capture agent: capturing', 1),
+AGENT_ON = [('kikulink.log', 'audio capture: through a capture agent', 1),
+            ('kikulink.log', 'session agent: started (process', 1),
+            ('kikulink.log', 'session agent: connected (process', 1),
+            ('kikulink.log', 'capture agent: capturing', 1),
             # The agent's own lines, in the core's log
-            ('bluecaster.log', '[agent] capture agent: channel opened (1 open)', True),
-            ('bluecaster.log', 'capture agent: the agent exited', False)]
+            ('kikulink.log', '[agent] capture agent: channel opened (1 open)', True),
+            ('kikulink.log', 'capture agent: the agent exited', False)]
 # Cases that must stop with an error before streaming: what the CLI's log
 # says of it (its "Codec stop" line carries the structured cause)
 EXPECT_ERROR = {
@@ -593,129 +593,129 @@ PAIRED = f'new link key from pairing with {SINK_ADDRESS}'
 # it is there, or how many times)
 LOG_CHECKS = {
     # SSC: the bit rate of each mode, 128 kbps without the unlimited flag
-    'ssc': [('bluecaster.log', 'encoder ready: SSC 192 kbps', True)],
-    'ssc-uhq': [('bluecaster.log', 'encoder ready: SSC 584 kbps', True)],
-    'ssc-limited': [('bluecaster.log', 'encoder ready: SSC 128 kbps', True)],
+    'ssc': [('kikulink.log', 'encoder ready: SSC 192 kbps', True)],
+    'ssc-uhq': [('kikulink.log', 'encoder ready: SSC 584 kbps', True)],
+    'ssc-limited': [('kikulink.log', 'encoder ready: SSC 128 kbps', True)],
     # Issue #543: low latency only when asked for; then 10 ms encoding, the
     # 100 ms send queue limit and the queue guard (ABR off)
-    'lhdcv5': [('bluecaster.log', LL_ASKED, False), ('bluecaster.log', 'LHDC V5: encode interval 20 ms', True)],
-    'lhdcv5-ll': [('bluecaster.log', LL_ASKED, True), ('bluecaster.log', 'LHDC V5: encode interval 10 ms', True),
-                  ('bluecaster.log', 'packets dropped after 100 ms (LHDC V5 low latency)', True),
-                  ('bluecaster.log', 'LHDC V5: queue guard on', True)],
-    'sbcxq-abr-hold': [('bluecaster.log', 'encode at send time', True)],
-    'ldac-hold': [('bluecaster.log', 'encode at send time', True)],
+    'lhdcv5': [('kikulink.log', LL_ASKED, False), ('kikulink.log', 'LHDC V5: encode interval 20 ms', True)],
+    'lhdcv5-ll': [('kikulink.log', LL_ASKED, True), ('kikulink.log', 'LHDC V5: encode interval 10 ms', True),
+                  ('kikulink.log', 'packets dropped after 100 ms (LHDC V5 low latency)', True),
+                  ('kikulink.log', 'LHDC V5: queue guard on', True)],
+    'sbcxq-abr-hold': [('kikulink.log', 'encode at send time', True)],
+    'ldac-hold': [('kikulink.log', 'encode at send time', True)],
     'huawei-ldac': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, False),
-                    ('bluecaster.log', 'Emulated phone', False)],
+                    ('kikulink.log', 'Emulated phone', False)],
     'huawei-no-mode': [('sink.log', 'Huawei control: 2BA2', False)],
     'huawei-other-vendor': [('sink.log', 'Huawei control', False)],
     'huawei-no-ldac': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, True)],
     'huawei-no-ldac-drop': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, True)],
     'huawei-no-ldac-mode-on': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, False)],
-    'oppo-hi-res': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2),
+    'oppo-hi-res': [('sink.log', HI_RES_ON, 1), ('kikulink.log', ENCODED_400, False), ('kikulink.log', ENCODED_1000, 2),
                     ('sink.log', 'AVDTP connection', 3)],
-    'oppo-hi-res-on': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2)],
+    'oppo-hi-res-on': [('sink.log', HI_RES_ON, 1), ('kikulink.log', ENCODED_400, False), ('kikulink.log', ENCODED_1000, 2)],
     'oppo-codec-write': [('sink.log', HI_RES_CODEC, 1), ('sink.log', HI_RES_ON, 1),
-                         ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2)],
-    'oppo-drop': [('sink.log', HI_RES_ON, True), ('bluecaster.log', ENCODED_1000, True), ('bluecaster.log', ENCODED_400, False)],
-    'oppo-once': [('sink.log', 'OPPO control: 0100', 1), ('bluecaster.log', ENCODED_1000, 3)],
-    'oppo-no-change': [('sink.log', HI_RES_ON, 1), ('sink.log', HI_RES_OFF, 1), ('bluecaster.log', ENCODED_400, 2),
+                         ('kikulink.log', ENCODED_400, False), ('kikulink.log', ENCODED_1000, 2)],
+    'oppo-drop': [('sink.log', HI_RES_ON, True), ('kikulink.log', ENCODED_1000, True), ('kikulink.log', ENCODED_400, False)],
+    'oppo-once': [('sink.log', 'OPPO control: 0100', 1), ('kikulink.log', ENCODED_1000, 3)],
+    'oppo-no-change': [('sink.log', HI_RES_ON, 1), ('sink.log', HI_RES_OFF, 1), ('kikulink.log', ENCODED_400, 2),
                        ('sink.log', 'AVDTP connection', 3)],
     'oppo-no-change-on': [('sink.log', HI_RES_ON, 1), ('sink.log', HI_RES_OFF, False),
-                          ('bluecaster.log', ENCODED_400, 2)],
-    'oppo-other-product': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False),
-                           ('bluecaster.log', ENCODED_1000, 2)],
-    'oppo-no-write': [('sink.log', 'OPPO control: 0403', False), ('bluecaster.log', ENCODED_400, True)],
-    'oppo-spatial': [('sink.log', 'OPPO control: 0403', False), ('bluecaster.log', ENCODED_400, True)],
-    'oppo-other-vendor': [('sink.log', 'OPPO control', False), ('bluecaster.log', ENCODED_400, True)],
-    'oppo-auto': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_1000, 1), ('bluecaster.log', ENCODED_400, False)],
-    'oppo-renamed': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2),
-                     ('bluecaster.log', 'OPPO: Device ID 1:079A:0001 (theirs)', 1)],
+                          ('kikulink.log', ENCODED_400, 2)],
+    'oppo-other-product': [('sink.log', HI_RES_ON, 1), ('kikulink.log', ENCODED_400, False),
+                           ('kikulink.log', ENCODED_1000, 2)],
+    'oppo-no-write': [('sink.log', 'OPPO control: 0403', False), ('kikulink.log', ENCODED_400, True)],
+    'oppo-spatial': [('sink.log', 'OPPO control: 0403', False), ('kikulink.log', ENCODED_400, True)],
+    'oppo-other-vendor': [('sink.log', 'OPPO control', False), ('kikulink.log', ENCODED_400, True)],
+    'oppo-auto': [('sink.log', HI_RES_ON, 1), ('kikulink.log', ENCODED_1000, 1), ('kikulink.log', ENCODED_400, False)],
+    'oppo-renamed': [('sink.log', HI_RES_ON, 1), ('kikulink.log', ENCODED_400, False), ('kikulink.log', ENCODED_1000, 2),
+                     ('kikulink.log', 'OPPO: Device ID 1:079A:0001 (theirs)', 1)],
     'airpods': AIRPODS_UP + [('sink.log', 'AirPods: listening mode set to 3', 1),
-                             ('bluecaster.log', 'noise control Transparency of Off/NoiseCancellation/Transparency/Adaptive',
+                             ('kikulink.log', 'noise control Transparency of Off/NoiseCancellation/Transparency/Adaptive',
                               True),
-                             ('bluecaster.log', 'AirPods: asking for Transparency', 1),
-                             ('bluecaster.log', 'AirPods: no answer to', False)],
+                             ('kikulink.log', 'AirPods: asking for Transparency', 1),
+                             ('kikulink.log', 'AirPods: no answer to', False)],
     'airpods-adaptive': AIRPODS_UP + [('sink.log', 'AirPods: listening mode set to 4', 1),
-                                      ('bluecaster.log', 'noise control Adaptive of', True)],
+                                      ('kikulink.log', 'noise control Adaptive of', True)],
     'airpods-no-adaptive': AIRPODS_UP + [('sink.log', 'AirPods: listening mode 4 refused', 1),
-                                         ('bluecaster.log', 'AirPods: asked for Adaptive, they keep Off', 1),
-                                         ('bluecaster.log', 'noise control Off of Off/NoiseCancellation/Transparency,',
+                                         ('kikulink.log', 'AirPods: asked for Adaptive, they keep Off', 1),
+                                         ('kikulink.log', 'noise control Off of Off/NoiseCancellation/Transparency,',
                                           True)],
     # The model number tells a first-generation Pro: no Adaptive
-    'airpods-pro1': AIRPODS_UP + [('bluecaster.log', 'AirPods: model A2084 (known)', 1),
-                                  ('bluecaster.log', 'noise control Off of Off/NoiseCancellation/Transparency,', True)],
+    'airpods-pro1': AIRPODS_UP + [('kikulink.log', 'AirPods: model A2084 (known)', 1),
+                                  ('kikulink.log', 'noise control Off of Off/NoiseCancellation/Transparency,', True)],
     'airpods-they-open': AIRPODS_UP + [('sink.log', 'AirPods: opened the channel', 1),
-                                       ('bluecaster.log', 'AirPods: they opened the control channel', 1),
+                                       ('kikulink.log', 'AirPods: they opened the control channel', 1),
                                        ('sink.log', 'AirPods: listening mode set to 2', 1)],
     'airpods-silent-connect': [(f, x, n) for f, x, n in AIRPODS_UP if 'connect' not in x]
                               + [('sink.log', 'AirPods: connect 01000200', 1),
-                                 ('bluecaster.log', 'AirPods: connected (status', False)],
+                                 ('kikulink.log', 'AirPods: connected (status', False)],
     # A model in no table: every mode offered, then what the earbuds answer
     # (#595); no answer at all hides noise control
-    'airpods-plain': AIRPODS_UP + [('bluecaster.log', 'AirPods: model A0000 (not known', 1),
+    'airpods-plain': AIRPODS_UP + [('kikulink.log', 'AirPods: model A0000 (not known', 1),
                                    ('sink.log', 'AirPods: listening mode 2 ignored', 1),
-                                   ('bluecaster.log', 'AirPods: no answer to NoiseCancellation', 1)],
-    'airpods-new': AIRPODS_UP + [('bluecaster.log', 'AirPods: model A0001 (not known', 1),
+                                   ('kikulink.log', 'AirPods: no answer to NoiseCancellation', 1)],
+    'airpods-new': AIRPODS_UP + [('kikulink.log', 'AirPods: model A0001 (not known', 1),
                                  ('sink.log', 'AirPods: listening mode 4 refused', 1),
-                                 ('bluecaster.log', 'AirPods: asked for Adaptive, they keep Off', 1),
-                                 ('bluecaster.log', 'noise control Off of Off/NoiseCancellation/Transparency,', True)],
-    'airpods-other-vendor': [('sink.log', 'AirPods:', False), ('bluecaster.log', 'Buds:', False)],
+                                 ('kikulink.log', 'AirPods: asked for Adaptive, they keep Off', 1),
+                                 ('kikulink.log', 'noise control Off of Off/NoiseCancellation/Transparency,', True)],
+    'airpods-other-vendor': [('sink.log', 'AirPods:', False), ('kikulink.log', 'Buds:', False)],
     'airpods-renamed': AIRPODS_UP,
-    'airpods-pnp-only': AIRPODS_UP + [('bluecaster.log', 'AirPods: Device ID 1:004C:2014 (theirs)', 1)],
-    'airpods-developer-off': [('sink.log', 'AirPods:', False), ('bluecaster.log', 'Buds:', False)],
-    'huawei-renamed': [('sink.log', QUALITY_ON, True), ('bluecaster.log', 'Huawei: Device ID 1:027D:0001 (theirs)', True)],
-    'oppo-always': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_1000, 1), ('bluecaster.log', 'remote name of', False)],
-    'oppo-never': [('sink.log', 'OPPO control', False), ('bluecaster.log', ENCODED_400, True)],
-    'oppo-every-connection': [('sink.log', HI_RES_ON, 2), ('sink.log', HI_RES_OFF, 2), ('bluecaster.log', ENCODED_400, 2),
+    'airpods-pnp-only': AIRPODS_UP + [('kikulink.log', 'AirPods: Device ID 1:004C:2014 (theirs)', 1)],
+    'airpods-developer-off': [('sink.log', 'AirPods:', False), ('kikulink.log', 'Buds:', False)],
+    'huawei-renamed': [('sink.log', QUALITY_ON, True), ('kikulink.log', 'Huawei: Device ID 1:027D:0001 (theirs)', True)],
+    'oppo-always': [('sink.log', HI_RES_ON, 1), ('kikulink.log', ENCODED_1000, 1), ('kikulink.log', 'remote name of', False)],
+    'oppo-never': [('sink.log', 'OPPO control', False), ('kikulink.log', ENCODED_400, True)],
+    'oppo-every-connection': [('sink.log', HI_RES_ON, 2), ('sink.log', HI_RES_OFF, 2), ('kikulink.log', ENCODED_400, 2),
                               ('sink.log', 'AVDTP connection', 4)],
     # Paired once: the link key stays valid after the keys (a later
     # connection authenticates with it), and they are asked for only once
     'sbc-agent': AGENT_ON,
     'aac-agent': AGENT_ON,
-    'sbcxq-44k-agent': AGENT_ON + [('bluecaster.log', 'capture: 44100 Hz, 2 channel(s), F32', True)],
-    'sbc-agent-killed': [('bluecaster.log', 'capture agent: the agent exited, capture lost', 1),
-                         ('bluecaster.log', 'audio capture ended (Some(AgentLost))', 1),
-                         ('bluecaster.log', 'audio capture: device opened again, capturing', 1),
-                         ('bluecaster.log', 'session agent: started (process', 2),
-                         ('bluecaster.log', 'session agent: connected (process', 2),
-                         ('bluecaster.log', 'capture agent: capturing', 2)],
-    'sbc-agent-first': [('bluecaster.log', 'session agent: started (process', False),
-                        ('bluecaster.log', 'session agent: connected (process', 1),
-                        ('bluecaster.log', 'capture agent: capturing', 1),
-                        ('bluecaster.log', '[agent] capture agent: channel opened (1 open)', True),
-                        ('bluecaster.log', 'capture agent: the agent exited', False),
+    'sbcxq-44k-agent': AGENT_ON + [('kikulink.log', 'capture: 44100 Hz, 2 channel(s), F32', True)],
+    'sbc-agent-killed': [('kikulink.log', 'capture agent: the agent exited, capture lost', 1),
+                         ('kikulink.log', 'audio capture ended (Some(AgentLost))', 1),
+                         ('kikulink.log', 'audio capture: device opened again, capturing', 1),
+                         ('kikulink.log', 'session agent: started (process', 2),
+                         ('kikulink.log', 'session agent: connected (process', 2),
+                         ('kikulink.log', 'capture agent: capturing', 2)],
+    'sbc-agent-first': [('kikulink.log', 'session agent: started (process', False),
+                        ('kikulink.log', 'session agent: connected (process', 1),
+                        ('kikulink.log', 'capture agent: capturing', 1),
+                        ('kikulink.log', '[agent] capture agent: channel opened (1 open)', True),
+                        ('kikulink.log', 'capture agent: the agent exited', False),
                         ('agent.log', 'session agent: waiting for a core', 2),
                         ('agent.log', 'session agent: the core went away, waiting for the next one', 1)],
-    'sbc-agent-replaced': [('bluecaster.log', 'session agent: started (process', 1),
-                           ('bluecaster.log', 'session agent: connected (process', 2),
-                           ('bluecaster.log', 'capture agent: the agent exited, capture lost', 1),
-                           ('bluecaster.log', 'audio capture ended (Some(AgentLost))', 1),
-                           ('bluecaster.log', 'audio capture: device opened again, capturing', 1),
-                           ('bluecaster.log', 'capture agent: capturing', 2)],
-    'ctkd': [('bluecaster.log', CTKD_GIVEN, 1), ('sink.log', 'CTKD: keys LTK', 1), ('bluecaster.log', PAIRED, 1),
-             ('bluecaster.log', CTKD_ASKING, False)],
+    'sbc-agent-replaced': [('kikulink.log', 'session agent: started (process', 1),
+                           ('kikulink.log', 'session agent: connected (process', 2),
+                           ('kikulink.log', 'capture agent: the agent exited, capture lost', 1),
+                           ('kikulink.log', 'audio capture ended (Some(AgentLost))', 1),
+                           ('kikulink.log', 'audio capture: device opened again, capturing', 1),
+                           ('kikulink.log', 'capture agent: capturing', 2)],
+    'ctkd': [('kikulink.log', CTKD_GIVEN, 1), ('sink.log', 'CTKD: keys LTK', 1), ('kikulink.log', PAIRED, 1),
+             ('kikulink.log', CTKD_ASKING, False)],
     'ctkd-next-connection': [('sink.log', 'SMP over BR/EDR not listed (connection 1)', 1),
                              ('sink.log', 'SMP over BR/EDR listed (connection 2)', 1),
-                             ('bluecaster.log', CTKD_ASKING, 1), ('bluecaster.log', CTKD_GIVEN, 1),
-                             ('sink.log', 'CTKD: keys LTK', 1), ('bluecaster.log', PAIRED, 1)],
-    'ctkd-unlisted': [('sink.log', 'SMP over BR/EDR not listed', True), ('bluecaster.log', CTKD_GIVEN, False),
+                             ('kikulink.log', CTKD_ASKING, 1), ('kikulink.log', CTKD_GIVEN, 1),
+                             ('sink.log', 'CTKD: keys LTK', 1), ('kikulink.log', PAIRED, 1)],
+    'ctkd-unlisted': [('sink.log', 'SMP over BR/EDR not listed', True), ('kikulink.log', CTKD_GIVEN, False),
                       ('sink.log', 'CTKD:', False),
-                      ('bluecaster.log', f'CTKD: {SINK_ADDRESS} does not take SMP over BR/EDR', True)],
-    'ctkd-refused': [('sink.log', 'CTKD: refusing', 1), ('bluecaster.log', CTKD_GIVEN, False),
+                      ('kikulink.log', f'CTKD: {SINK_ADDRESS} does not take SMP over BR/EDR', True)],
+    'ctkd-refused': [('sink.log', 'CTKD: refusing', 1), ('kikulink.log', CTKD_GIVEN, False),
                      ('sink.log', 'CTKD: keys LTK', False),
-                     ('bluecaster.log', f'CTKD: no LE keys from {SINK_ADDRESS} (Refused', 1)],
-    'ctkd-silent': [('sink.log', 'CTKD: ignoring SMP PDU', True), ('bluecaster.log', CTKD_GIVEN, False),
+                     ('kikulink.log', f'CTKD: no LE keys from {SINK_ADDRESS} (Refused', 1)],
+    'ctkd-silent': [('sink.log', 'CTKD: ignoring SMP PDU', True), ('kikulink.log', CTKD_GIVEN, False),
                     # NoAnswer after SM's 30 s (--duration 35), else the link ends
                     # first and the next connection asks again (NotAsked)
-                    ('bluecaster.log', f'CTKD: no LE keys from {SINK_ADDRESS} (', 1)],
-    'ctkd-developer-off': [('bluecaster.log', CTKD_GIVEN, 1), ('sink.log', 'CTKD: keys LTK', 1),
-                           ('bluecaster.log', 'LE keys: initializing', True),
-                           ('bluecaster.log', 'LE Audio: initializing', False)],
-    'ctkd-le-off': [('bluecaster.log', CTKD_GIVEN, 1), ('sink.log', 'CTKD: keys LTK', 1),
-                    ('bluecaster.log', 'LE keys: initializing', True),
-                    ('bluecaster.log', 'LE Audio: initializing', False)],
+                    ('kikulink.log', f'CTKD: no LE keys from {SINK_ADDRESS} (', 1)],
+    'ctkd-developer-off': [('kikulink.log', CTKD_GIVEN, 1), ('sink.log', 'CTKD: keys LTK', 1),
+                           ('kikulink.log', 'LE keys: initializing', True),
+                           ('kikulink.log', 'LE Audio: initializing', False)],
+    'ctkd-le-off': [('kikulink.log', CTKD_GIVEN, 1), ('sink.log', 'CTKD: keys LTK', 1),
+                    ('kikulink.log', 'LE keys: initializing', True),
+                    ('kikulink.log', 'LE Audio: initializing', False)],
 }
-# Cases whose LE keys BlueCaster keeps must equal the sink's (ctkd_check)
+# Cases whose LE keys KikuLink keeps must equal the sink's (ctkd_check)
 CTKD_CASES = {'ctkd', 'ctkd-next-connection', 'ctkd-developer-off', 'ctkd-le-off'}
 TONES = ((1000.0, 0.5), (1500.0, 0.5))  # (frequency, amplitude) per channel, as --test-tone
 # The EQ points (Hz, dB, Q; peaking) of the NEGOTIATION cases that turn it on
@@ -723,7 +723,7 @@ EQ_POINTS = {'sbc-eq': [(1500.0, -6.0, 2.0)], 'aac-eq': [(1000.0, 6.0, 4.0)], 'a
 
 
 def peaking_db(points, freq, rate):
-    """The response (dB) of peaking points at freq, as BlueCaster's EQ
+    """The response (dB) of peaking points at freq, as KikuLink's EQ
     filters them (RBJ cookbook)"""
     total = 0.0
     for f0, gain, q in points:
@@ -748,7 +748,7 @@ LATE_SDU_FAILURE = 'reached the controller after their SDU interval began'  # LE
 
 
 def parse_report(text):
-    """First stream of an bluecaster_decode report."""
+    """First stream of an kikulink_decode report."""
     def find(pattern, cast=str):
         m = re.search(pattern, text, re.M)
         return cast(m.group(1)) if m else None
@@ -822,16 +822,16 @@ def tone_check(path, tones=None, eq=None):
 
 
 # LE Audio: the tone is checked in blocks of TONE_BLOCK_S over the whole
-# stream. Only the start and the end may lack it: BlueCaster sends encoded
+# stream. Only the start and the end may lack it: KikuLink sends encoded
 # silence until its jitter buffer holds a few SDU sets (5 x 10 ms) and LC3
-# needs a frame or two to settle; at the end BlueCaster stops the test tone
+# needs a frame or two to settle; at the end KikuLink stops the test tone
 # 100 ms before the stream (its buffer runs empty: silence). Up to
 # MAX_START_GAP_S / MAX_END_GAP_S are excluded there. Any other block without
 # the tone (an underrun's silence, a lost or doubled SDU) fails.
 TONE_BLOCK_S = 0.1    # whole periods of 1 kHz and 1.5 kHz
 MAX_START_GAP_S = 0.3
 MAX_END_GAP_S = 0.3
-# BlueCaster's underrun counter: the one when the test tone stops before the
+# KikuLink's underrun counter: the one when the test tone stops before the
 # stream (above) is not counted, i.e. underruns in the last END_UNDERRUN_S of
 # the last stream
 END_UNDERRUN_S = 0.3
@@ -946,7 +946,7 @@ def read_secret(path):
     if not data.startswith(magic):
         return data
     blob = data[len(magic):]
-    entropy = b'BlueCaster pairing keys'
+    entropy = b'KikuLink pairing keys'
     src = Blob(len(blob), ctypes.cast(ctypes.create_string_buffer(blob, len(blob)), ctypes.POINTER(ctypes.c_char)))
     ent = Blob(len(entropy), ctypes.cast(ctypes.create_string_buffer(entropy, len(entropy)),
                                          ctypes.POINTER(ctypes.c_char)))
@@ -961,7 +961,7 @@ def read_secret(path):
 
 
 def read_tlv(path):
-    """BlueCaster's LE TLV file (the format btstack_tlv_windows wrote):
+    """KikuLink's LE TLV file (the format btstack_tlv_windows wrote):
     tag -> value, the last write of each tag (an empty one deletes it)"""
     data = read_secret(path)
     if not data.startswith(b'BTstack'):
@@ -979,7 +979,7 @@ def read_tlv(path):
 
 
 def ctkd_check(out):
-    """The LE keys BlueCaster keeps of the sink (its bond file: le_device_db's
+    """The LE keys KikuLink keeps of the sink (its bond file: le_device_db's
     'BTD' entry beside the 'AWK' note of the classic address) are the ones the
     sink has: LTK and IRK (BTstack keeps them most significant octet first,
     the sink in wire order) and its identity address"""
@@ -1050,44 +1050,44 @@ def run_codec(args, codec, port):
     out = os.path.join(args.out, codec)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
-    src_capture = os.path.join(out, 'bluecaster.pklg')
+    src_capture = os.path.join(out, 'kikulink.pklg')
     sink_capture = os.path.join(out, 'sink.pklg')
     failures = []
 
-    cli_codec, sink_args, expected, bluecaster_args = NEGOTIATION.get(codec, (codec, [], codec, []))
+    cli_codec, sink_args, expected, kikulink_args = NEGOTIATION.get(codec, (codec, [], codec, []))
     port = free_port(port)
     sink = start_sink(port, sink_capture, os.path.join(out, 'sink.log'), extra=sink_args)
     hand_agent = None
     try:
-        env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'))  # isolated link keys
-        if any(a in bluecaster_args for a in ('--session-agent', '--capture-agent')):
-            env['BLUECASTER_INSTANCE'] = f'emu-{codec}-{port}'  # its own agent pipe
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'))  # isolated link keys
+        if any(a in kikulink_args for a in ('--session-agent', '--capture-agent')):
+            env['KIKULINK_INSTANCE'] = f'emu-{codec}-{port}'  # its own agent pipe
         if codec in AGENT_FIRST:
             agent_log = open(os.path.join(out, 'agent.log'), 'w', encoding='utf-8', errors='replace')
-            hand_agent = subprocess.Popen([args.bluecaster, '--agent'], stdout=agent_log, stderr=subprocess.STDOUT,
+            hand_agent = subprocess.Popen([args.kikulink, '--agent'], stdout=agent_log, stderr=subprocess.STDOUT,
                                           stdin=subprocess.DEVNULL, env=env)
             time.sleep(1)
         if codec in DEV_SETTINGS:
-            os.makedirs(env['BLUECASTER_CONFIG_DIR'])
-            with open(os.path.join(env['BLUECASTER_CONFIG_DIR'], 'settings.json'), 'w', encoding='utf-8') as f:
+            os.makedirs(env['KIKULINK_CONFIG_DIR'])
+            with open(os.path.join(env['KIKULINK_CONFIG_DIR'], 'settings.json'), 'w', encoding='utf-8') as f:
                 json.dump(DEV_SETTINGS[codec], f)
-        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
-            killer = (start_agent_killer(os.path.join(out, 'bluecaster.log'), AGENT_KILL[codec] * args.duration,
+        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
+            killer = (start_agent_killer(os.path.join(out, 'kikulink.log'), AGENT_KILL[codec] * args.duration,
                                          hand_agent and hand_agent.pid)
                       if codec in AGENT_KILL else None)
             try:
                 rc = subprocess.run(
-                    [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS,
+                    [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS,
                      '-c', cli_codec, '--test-tone', '--duration', str(args.duration),
-                     '--hci-capture', src_capture] + bluecaster_args
+                     '--hci-capture', src_capture] + kikulink_args
                     + (['--max-packet', str(args.max_packet)] if args.max_packet else []),
                     stdout=log, stderr=subprocess.STDOUT, env=env, timeout=args.duration + 90).returncode
             except subprocess.TimeoutExpired:
                 rc = 'timeout'
         if rc != 0 and codec not in EXPECT_ERROR:
-            failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
+            failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
         if killer and not killer.killed:
-            failures.append('the capture agent was not killed (not found in bluecaster.log)')
+            failures.append('the capture agent was not killed (not found in kikulink.log)')
         if hand_agent:
             # Not killed: it outlives the core and waits for the next one
             time.sleep(1)
@@ -1101,13 +1101,13 @@ def run_codec(args, codec, port):
         sink.terminate()
         sink.wait(10)
     if codec in EXPECT_ERROR:
-        log_text = read_text(os.path.join(out, 'bluecaster.log'))
+        log_text = read_text(os.path.join(out, 'kikulink.log'))
         if rc == 0 or rc == 'timeout':
-            failures.append(f'BlueCaster exited with {rc}, expected an error exit')
+            failures.append(f'KikuLink exited with {rc}, expected an error exit')
         if not re.search(EXPECT_ERROR[codec], log_text):
-            failures.append(f'no line matching "{EXPECT_ERROR[codec]}" in bluecaster.log')
+            failures.append(f'no line matching "{EXPECT_ERROR[codec]}" in kikulink.log')
         if '[Streaming]' in log_text:
-            failures.append('BlueCaster streamed although the codec should have stopped it')
+            failures.append('KikuLink streamed although the codec should have stopped it')
         return failures, f'exit {rc}'
     for name, text, present in LOG_CHECKS.get(codec, []):
         found = read_text(os.path.join(out, name)).count(text)
@@ -1129,13 +1129,13 @@ def run_codec(args, codec, port):
             f.write(text)
         r = reports[side] = parse_report(text)
         # One stream per --sessions
-        streams = int(bluecaster_args[bluecaster_args.index('--sessions') + 1]) if '--sessions' in bluecaster_args else 1
+        streams = int(kikulink_args[kikulink_args.index('--sessions') + 1]) if '--sessions' in kikulink_args else 1
         if r['streams'] != streams:
             failures.append(f'{side}: {r["streams"]} streams (expected {streams})')
         if not re.match(CONFIG_PATTERN[expected], r['config'] or ''):
             failures.append(f'{side}: configuration "{r["config"]}"')
         if not r['result_ok']:
-            failures.extend(f'{side}: {p}' for p in r['problems'] or ['bluecaster_decode reported problems'])
+            failures.extend(f'{side}: {p}' for p in r['problems'] or ['kikulink_decode reported problems'])
 
     sent, received = reports.get('sent'), reports.get('received')
     detail = ''
@@ -1161,7 +1161,7 @@ def run_codec(args, codec, port):
 
 
 def parse_le_report(text):
-    """bluecaster_decode --le-audio report: as parse_report (configuration and WAV
+    """kikulink_decode --le-audio report: as parse_report (configuration and WAV
     of the first stream), packets / frames / audio summed over all streams,
     plus the CIS lines"""
     r = parse_report(text)
@@ -1178,7 +1178,7 @@ def run_le_case(args, case, port):
     out = os.path.join(args.out, 'le-' + case.name)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
-    src_capture = os.path.join(out, 'bluecaster.pklg')
+    src_capture = os.path.join(out, 'kikulink.pklg')
     sink_capture = os.path.join(out, 'sink.pklg')
     failures = []
 
@@ -1187,36 +1187,36 @@ def run_le_case(args, case, port):
                       ['--layout', case.layout] + case.sink_args)
     addresses = sink.ready_line.split('sinks=')[1].split(',')
     try:
-        env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'))  # isolated bonds
-        if any(a in case.bluecaster_args for a in ('--session-agent', '--capture-agent')):
-            env['BLUECASTER_INSTANCE'] = f'emu-le-{case.name}-{port}'  # its own agent pipe
-        cmd = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--le-audio', '-d', addresses[0]]
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'))  # isolated bonds
+        if any(a in case.kikulink_args for a in ('--session-agent', '--capture-agent')):
+            env['KIKULINK_INSTANCE'] = f'emu-le-{case.name}-{port}'  # its own agent pipe
+        cmd = [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--le-audio', '-d', addresses[0]]
         for a in ([] if case.first_address_only else addresses[1:]):
             cmd += ['--le-device', a]
         duration = case.duration or args.duration
-        cmd += ['--test-tone', '--duration', str(duration), '--hci-capture', src_capture] + case.bluecaster_args
-        cmd += le_audio_tests.mic.bluecaster_args(case, out)   # --headset-mic --mic-output <out>/mic.wav
-        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
+        cmd += ['--test-tone', '--duration', str(duration), '--hci-capture', src_capture] + case.kikulink_args
+        cmd += le_audio_tests.mic.kikulink_args(case, out)   # --headset-mic --mic-output <out>/mic.wav
+        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
                 rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
                                     timeout=duration + 120).returncode
             except subprocess.TimeoutExpired:
                 rc = 'timeout'
         if case.expect_error is None and rc != 0:
-            failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
+            failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
     finally:
         sink.terminate()
         sink.wait(10)
 
     if case.expect_error is not None:
-        # BlueCaster must refuse with a clear error, not stream
-        log_text = read_text(os.path.join(out, 'bluecaster.log'))
+        # KikuLink must refuse with a clear error, not stream
+        log_text = read_text(os.path.join(out, 'kikulink.log'))
         if rc == 0 or rc == 'timeout':
-            failures.append(f'BlueCaster exited with {rc}, expected an error exit')
+            failures.append(f'KikuLink exited with {rc}, expected an error exit')
         if not re.search(case.expect_error, log_text):
-            failures.append(f'no error matching "{case.expect_error}" in bluecaster.log')
+            failures.append(f'no error matching "{case.expect_error}" in kikulink.log')
         if 'Streaming LE Audio:' in log_text:
-            failures.append('BlueCaster streamed although it should have refused')
+            failures.append('KikuLink streamed although it should have refused')
         return failures, f'exit {rc}'
 
     sink_captures =[sink_capture] + [os.path.join(out, f'sink-{i + 1}.pklg') for i in range(1, len(addresses))]
@@ -1236,10 +1236,10 @@ def run_le_case(args, case, port):
         if not re.match(case.config, r['config'] or ''):
             failures.append(f'{side}: configuration "{r["config"]}"')
         if not r['result_ok']:
-            failures.extend(f'{side}: {p}' for p in r['problems'] or ['bluecaster_decode reported problems'])
+            failures.extend(f'{side}: {p}' for p in r['problems'] or ['kikulink_decode reported problems'])
 
     sent, received = reports.get('sent'), reports.get('received')
-    bluecaster_log = read_text(os.path.join(out, 'bluecaster.log'))
+    kikulink_log = read_text(os.path.join(out, 'kikulink.log'))
     detail = ''
     if sent and received:
         missing = (sent['packets'] or 0) - (received['packets'] or 0)
@@ -1280,19 +1280,19 @@ def run_le_case(args, case, port):
             failures.append(f'CIS {h}: {n} SDU(s) {LATE_SDU_FAILURE} '
                             f'(worst {worst} ms; the queue of a real controller would have run empty)')
 
-    # BlueCaster's own counters, per stream set-up ("stopped sending", the
+    # KikuLink's own counters, per stream set-up ("stopped sending", the
     # counters start anew with each): no underrun (silence inserted while
     # streaming), and the audio sent (not counting the silence while its
     # buffer fills) must cover the duration
     frame_s = (7.5 if sent and re.search(r' 7\.5 ms ', sent['config'] or '') else 10) / 1000
-    stops = le_stream_stats(bluecaster_log, frame_s)
+    stops = le_stream_stats(kikulink_log, frame_s)
     if not stops:
-        failures.append('no "LE Audio: stopped sending" statistics in bluecaster.log')
+        failures.append('no "LE Audio: stopped sending" statistics in kikulink.log')
     else:
         sets, silence, underruns, at_end = (sum(s[i] for s in stops) for i in range(4))
         detail += f' | {silence} silence sets, {underruns} underruns ({at_end} as the tone stopped)'
         if underruns - at_end > case.max_underruns:
-            failures.append(f'{underruns - at_end} underrun(s) (BlueCaster sent silence while streaming; '
+            failures.append(f'{underruns - at_end} underrun(s) (KikuLink sent silence while streaming; '
                             f'at most {case.max_underruns} allowed)')
         if sent:
             audio_s = (sets - silence) * frame_s
@@ -1300,7 +1300,7 @@ def run_le_case(args, case, port):
             if audio_s < min_audio * duration:
                 failures.append(f'only {audio_s:.2f} s of audio (without silence) for --duration {duration}')
 
-    ctx = dict(out=out, bluecaster_log=bluecaster_log, sink_log=read_text(os.path.join(out, 'sink.log')),
+    ctx = dict(out=out, kikulink_log=kikulink_log, sink_log=read_text(os.path.join(out, 'sink.log')),
                sent=sent, received=received, sink_addresses=addresses)
     failures.extend(le_audio_tests.check(case, ctx))
     if ctx.get('mic_detail'):
@@ -1309,7 +1309,7 @@ def run_le_case(args, case, port):
 
 
 def le_stream_stats(log, frame_s):
-    """Per stream set-up of BlueCaster's log ("sending ISO SDUs" ... "stopped
+    """Per stream set-up of KikuLink's log ("sending ISO SDUs" ... "stopped
     sending: N SDU sets ..., S silence, U underruns"): (N, S, U, E), E = the
     underruns of the last stream within END_UNDERRUN_S of its end (as its
     "no audio for SDU set K" warnings say; the test tone stops first)"""
@@ -1349,7 +1349,7 @@ def main_le(args):
         failures, detail = run_le_case(args, case, args.base_port + 100 + index)
         if failures and all(LATE_SDU_FAILURE in f for f in failures):
             # Late SDUs only: a shared machine (a CI runner) can hold up
-            # BlueCaster's sender thread a few ms now and then. Run the case
+            # KikuLink's sender thread a few ms now and then. Run the case
             # once more (the first run kept as le-<case>-try1); late SDUs
             # again fail it
             print(f'    late SDUs only, once more  {detail}')
@@ -1383,31 +1383,31 @@ def run_auracast_case(args, case, port):
     try:
         # Its own settings folder: the mixer's defaults, and LE Audio on in
         # developer mode (a broadcast goes through the service, which asks)
-        env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'))
-        os.makedirs(env['BLUECASTER_CONFIG_DIR'])
-        with open(os.path.join(env['BLUECASTER_CONFIG_DIR'], 'settings.json'), 'w', encoding='utf-8') as f:
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'))
+        os.makedirs(env['KIKULINK_CONFIG_DIR'])
+        with open(os.path.join(env['KIKULINK_CONFIG_DIR'], 'settings.json'), 'w', encoding='utf-8') as f:
             json.dump({'debug_mode': True, 'le_audio_experimental': True}, f)
-        for knob in ('BLUECASTER_AURACAST_RTN', 'BLUECASTER_AURACAST_LATENCY_MS'):
+        for knob in ('KIKULINK_AURACAST_RTN', 'KIKULINK_AURACAST_LATENCY_MS'):
             env.pop(knob, None)
-        cmd = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--auracast', le_audio_tests.auracast.NAME,
+        cmd = [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--auracast', le_audio_tests.auracast.NAME,
                '--test-tone', '--duration', str(duration),
-               '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + case.bluecaster_args
+               '--hci-capture', os.path.join(out, 'kikulink.pklg')] + case.kikulink_args
         if case.code:
             cmd += ['--auracast-code', case.code]
-        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
+        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
                 rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
                                     timeout=duration + 120).returncode
             except subprocess.TimeoutExpired:
                 rc = 'timeout'
         if rc != 0:
-            failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
+            failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
         time.sleep(0.5)   # the sinks log the end of their BIG
     finally:
         sink.terminate()
         sink.wait(10)
     more, detail = le_audio_tests.auracast.check(case, read_text(os.path.join(out, 'sink.log')),
-                                                 read_text(os.path.join(out, 'bluecaster.log')), duration)
+                                                 read_text(os.path.join(out, 'kikulink.log')), duration)
     return failures + more, detail
 
 
@@ -1440,80 +1440,80 @@ SCAN_CASES = {
     # the LE one found by the LE scan beside the inquiry, not after it
     'le-audio': (['--dual-mode', '--le-audio-adv'], 'inquiry result', 3.0),
 }
-# Scan cases with LE Audio on: BlueCaster's arguments
+# Scan cases with LE Audio on: KikuLink's arguments
 SCAN_LE_CASES = {'le-audio': ['--le-audio', '--mcp-dry-run']}
 SCAN_LE_FOUND_MAX_S = 3.0
 SCAN_SECONDS = 10
 SCAN_LISTED_MAX_S = 3.0
-SINK_NAME = 'BlueCaster Test Sink'
-# Link cases: sink arguments, BlueCaster arguments, (log, pattern, found or not).
+SINK_NAME = 'KikuLink Test Sink'
+# Link cases: sink arguments, KikuLink arguments, (log, pattern, found or not).
 # Disconnect after the 10 s in which BTstack ends an idle link by itself; the
 # headphones turned back on open A2DP themselves, or leave it to the PC.
 LINK_CASES = {
     'disconnect': ([], ['--duration', '12', '--sessions', '2'], [
-        ('bluecaster.log', r'Disconnecting \(session 1.*dropping the ACL link.*HCI disconnection.*Connecting again', True),
+        ('kikulink.log', r'Disconnecting \(session 1.*dropping the ACL link.*HCI disconnection.*Connecting again', True),
     ]),
     # ...with AVRCP up: the link goes down after the sink confirmed AVRCP's
     # close, and the next session connects (issue #602: headphones hung when
     # the link went down with that close open)
     'disconnect-avrcp': (['--avrcp-keys', '1'], ['--duration', '12', '--sessions', '2'], [
-        ('bluecaster.log', r'Disconnecting \(session 1.*AVRCP disconnected.*dropping the ACL link.*Connecting again', True),
-        ('bluecaster.log', r'profile closes 0x\w+ not confirmed', False),
+        ('kikulink.log', r'Disconnecting \(session 1.*AVRCP disconnected.*dropping the ACL link.*Connecting again', True),
+        ('kikulink.log', r'profile closes 0x\w+ not confirmed', False),
     ]),
     # ...with HFP up: the Suspend is answered before the A2DP channels close,
     # and the link goes down only after the sink answered the close of
     # RFCOMM's L2CAP channel, which BTstack sends after the last DLC (#602).
     # The sink answers at once: the order is checked, not the wait.
     'disconnect-hfp': (['--hfp'], ['--duration', '12', '--sessions', '2'], [
-        ('bluecaster.log', r'Disconnecting \(session 1.*disconnect: suspend answered.*disconnecting A2DP'
+        ('kikulink.log', r'Disconnecting \(session 1.*disconnect: suspend answered.*disconnecting A2DP'
                            r'.*HFP: service level connection released.*shut-down multiplexer'
                            r'.*rfcomm\.c\.\d+: channel closed cid.*dropping the ACL link.*Connecting again', True),
-        ('bluecaster.log', r'not confirmed|suspend not answered', False),
+        ('kikulink.log', r'not confirmed|suspend not answered', False),
     ]),
     # The device opens RFCOMM the moment the link is encrypted, and its
-    # request reaches BlueCaster before BlueCaster's own Encryption Change
+    # request reaches KikuLink before KikuLink's own Encryption Change
     # (USB endpoints, #602): held until BTstack knows the key size, not
     # refused as an unencrypted request (BTstack drops such a link with 0x05)
     # The second session authenticates with the stored key, as in the capture.
     'encryption-late': (['--ssp-host', '--encryption-change-delay', '0.05', '--rfcomm-on-encryption'],
                         ['--duration', '4', '--sessions', '2'], [
-        ('bluecaster.log', r'Connecting again.*holding a channel request until its link is encrypted'
+        ('kikulink.log', r'Connecting again.*holding a channel request until its link is encrypted'
                            r'.*held packet\(s\) delivered after encryption.*state Streaming', True),
         ('sink.log', r'RFCOMM L2CAP channel opened right after encryption', True),
-        ('bluecaster.log', r'authentication failed|reason 0x05|at the time limit', False),
+        ('kikulink.log', r'authentication failed|reason 0x05|at the time limit', False),
     ]),
     # The device answers no L2CAP request before the link is encrypted (a
-    # Sony ULT WEAR seemed to, #602): BlueCaster authenticates and encrypts
+    # Sony ULT WEAR seemed to, #602): KikuLink authenticates and encrypts
     # before its SDP query, as Windows does, in the first session (pairing)
     # and the second (stored key)
     'authenticate-first': (['--ssp-host', '--l2cap-after-encryption'], ['--duration', '4', '--sessions', '2'], [
-        ('bluecaster.log', r'SDP channel to .*authenticate first.*state Streaming.*Connecting again'
+        ('kikulink.log', r'SDP channel to .*authenticate first.*state Streaming.*Connecting again'
                            r'.*SDP channel to .*authenticate first.*state Streaming', True),
         ('sink.log', r'ignored: link not encrypted', False),
     ]),
     # The device accepts the first channel and never configures it (a Sony
-    # ULT WEAR now and then, #602): BlueCaster starts over on a new link
+    # ULT WEAR now and then, #602): KikuLink starts over on a new link
     # after a few seconds instead of waiting for the 30 s connect timeout
     'config-stall': (['--leave-channel-unconfigured'], ['--duration', '4'], [
         ('sink.log', r'accepted and left unconfigured', True),
-        ('bluecaster.log', r'has not configured it after \d+ ms.*trying again.*state Streaming', True),
-        ('bluecaster.log', r'connection timed out', False),
+        ('kikulink.log', r'has not configured it after \d+ ms.*trying again.*state Streaming', True),
+        ('kikulink.log', r'connection timed out', False),
     ]),
     'device-link': (['--turn-off-after', '4'], ['--duration', '16', '--wait-off'], [
-        ('bluecaster.log', r'the headphones connected again.*reconnected on attempt 1', True),
+        ('kikulink.log', r'the headphones connected again.*reconnected on attempt 1', True),
         ('sink.log', r'turned on', True),
     ]),
     'device-a2dp': (['--turn-off-after', '4', '--opens-a2dp'], ['--duration', '16', '--wait-off'], [
-        ('bluecaster.log', r'connected A2DP itself.*reconnected on attempt 1', True),
-        ('bluecaster.log', r'closing a leftover AVDTP', False),
+        ('kikulink.log', r'connected A2DP itself.*reconnected on attempt 1', True),
+        ('kikulink.log', r'closing a leftover AVDTP', False),
         ('sink.log', r'A2DP opened', True),
         ('sink.log', r'A2DP closed.*turned off|turned on.*A2DP closed.*A2DP opened', False),
     ]),
     # ...and set up the stream itself, a vendor codec (LHDC V5 headphones)
     'device-stream': (['--turn-off-after', '4', '--opens-a2dp', '--opens-stream'],
                       ['-c', 'ldac', '--duration', '16', '--wait-off'], [
-        ('bluecaster.log', r'opened the stream itself, starting LDAC on it.*reconnected on attempt 1', True),
-        ('bluecaster.log', r'closing a leftover AVDTP', False),
+        ('kikulink.log', r'opened the stream itself, starting LDAC on it.*reconnected on attempt 1', True),
+        ('kikulink.log', r'closing a leftover AVDTP', False),
         ('sink.log', r'stream opened \(ldac\)', True),
         ('sink.log', r'A2DP closed.*stream opened', False),
     ]),
@@ -1522,8 +1522,8 @@ LINK_CASES = {
     # issue #602): Connect goes over their connection
     'device-a2dp-idle': (['--pages-after-disconnect', '1', '--ends-link-on-a2dp-close'],
                          ['--duration', '12', '--sessions', '2'], [
-        ('bluecaster.log', r'Connecting again.*connected A2DP itself, connecting over it.*state Streaming', True),
-        ('bluecaster.log', r'closing a leftover AVDTP', False),
+        ('kikulink.log', r'Connecting again.*connected A2DP itself, connecting over it.*state Streaming', True),
+        ('kikulink.log', r'closing a leftover AVDTP', False),
         ('sink.log', r'paged the PC after its disconnect.*A2DP opened', True),
         ('sink.log', r'ending the link', False),
     ]),
@@ -1532,55 +1532,55 @@ LINK_CASES = {
     # after connecting keeps that link, and the connection pages them again
     # once they have ended it
     'switch-link-ended': (['--ends-link-on-reopen'], ['--duration', '8', '--restart-streaming', '3'], [
-        ('bluecaster.log', r'Starting again while streaming.*the device ended the link that was already up.*state Streaming', True),
+        ('kikulink.log', r'Starting again while streaming.*the device ended the link that was already up.*state Streaming', True),
         ('sink.log', r'ending the link: the PC opened A2DP again', True),
-        ('bluecaster.log', r'state Error', False),
+        ('kikulink.log', r'state Error', False),
     ]),
     # ...and the same headphones a moment later: the PC's A2DP channel
     # opened, and the link ends before the capability discovery finishes.
     # The connection fails at once and pages them again, rather than
     # waiting for the connect timeout and restarting the stack.
     'switch-link-ended-open': (['--ends-link-after-reopen'], ['--duration', '8', '--restart-streaming', '3'], [
-        ('bluecaster.log', r'Starting again while streaming.*the device ended the link that was already up.*state Streaming', True),
+        ('kikulink.log', r'Starting again while streaming.*the device ended the link that was already up.*state Streaming', True),
         ('sink.log', r'ending the link: the PC\'s A2DP channel opened again', True),
-        ('bluecaster.log', r'Bluetooth stack stalled|connection timed out|state Error', False),
+        ('kikulink.log', r'Bluetooth stack stalled|connection timed out|state Error', False),
     ]),
     # The link details: the remote chip and the readings the virtual
     # controller answers; the failed contact counter it refuses is left
     # out without holding up the other commands or the stream
     'details': ([], ['--duration', '12'], [
-        ('bluecaster.log', r'remote controller of .*company 0x0094 \(Airoha\), LMP version 12', True),
-        ('bluecaster.log', r'remote features of ', True),
-        ('bluecaster.log', r'supervision timeout Some\(32000\) slots', True),
-        ('bluecaster.log', r'does not support command 0x1401', True),
-        ('bluecaster.log', r'Bluetooth stack stalled', False),
+        ('kikulink.log', r'remote controller of .*company 0x0094 \(Airoha\), LMP version 12', True),
+        ('kikulink.log', r'remote features of ', True),
+        ('kikulink.log', r'supervision timeout Some\(32000\) slots', True),
+        ('kikulink.log', r'does not support command 0x1401', True),
+        ('kikulink.log', r'Bluetooth stack stalled', False),
     ]),
     # A controller that never answers Read Remote Version: the command
     # counts as unsupported after its timeout and the readings behind it
     # (supervision timeout, then RSSI and link quality) go on
     'details-unanswered': (['--silent-remote-version'], ['--duration', '12'], [
-        ('bluecaster.log', r'no answer to command 0x041D in \d+ ms', True),
-        ('bluecaster.log', r'no answer to command 0x041D.*supervision timeout Some\(32000\) slots', True),
-        ('bluecaster.log', r'no answer to command 0x041D.*radio: link quality 230', True),
-        ('bluecaster.log', r'remote controller of ', False),
-        ('bluecaster.log', r'Bluetooth stack stalled', False),
+        ('kikulink.log', r'no answer to command 0x041D in \d+ ms', True),
+        ('kikulink.log', r'no answer to command 0x041D.*supervision timeout Some\(32000\) slots', True),
+        ('kikulink.log', r'no answer to command 0x041D.*radio: link quality 230', True),
+        ('kikulink.log', r'remote controller of ', False),
+        ('kikulink.log', r'Bluetooth stack stalled', False),
     ]),
     # A setting changed just after the link came up: the next connection
     # starts while that link goes down
     'restart-on-link': (['--disconnect-delay', '0.5'], ['--duration', '3', '--restart-on-link'], [
-        ('bluecaster.log', r'Starting again.*HCI disconnection.*state Streaming', True),
-        ('bluecaster.log', r'Bluetooth stack stalled', False),
+        ('kikulink.log', r'Starting again.*HCI disconnection.*state Streaming', True),
+        ('kikulink.log', r'Bluetooth stack stalled', False),
     ]),
     # Headphones just turned on page the PC while it pages them: its
     # controller refuses the page, and the connection goes over their link
     'crossed-page': (['--crossed-page'], ['--duration', '3'], [
-        ('bluecaster.log', r'signaling connection failed \(0x0b\).*connecting over its link.*state Streaming', True),
-        ('bluecaster.log', r'state Error', False),
+        ('kikulink.log', r'signaling connection failed \(0x0b\).*connecting over its link.*state Streaming', True),
+        ('kikulink.log', r'state Error', False),
         ('sink.log', r'paged the PC', True),
     ]),
     # Headphones with Delay Reporting: their playout delay reaches the log
     'delay-report': (['--delay-report', '187.5'], ['--duration', '3'], [
-        ('bluecaster.log', r'supports delay reporting.*device delay report: 187\.5 ms', True),
+        ('kikulink.log', r'supports delay reporting.*device delay report: 187\.5 ms', True),
         ('sink.log', r'delay report sent \(187\.5 ms\)', True),
     ]),
     # Headphone buttons: each pass-through answer carries the command's state
@@ -1588,28 +1588,28 @@ LINK_CASES = {
     # and release reaches the IPC clients (--ipc, buttons_client)
     'avrcp-keys': (['--avrcp-keys', '3'], ['--duration', '8', '--ipc'], [
         ('sink.log', r'avrcp keys: 6 of 6 answers carry the state flag sent', True),
-        ('bluecaster.log', r'AVRCP operation 0x49 released', True),
-        ('bluecaster.log', r'Headphone button: FastForward released', True),
+        ('kikulink.log', r'AVRCP operation 0x49 released', True),
+        ('kikulink.log', r'Headphone button: FastForward released', True),
     ]),
     # PLAY, a button with a media key, through the session agent: each press
     # reaches the agent as a key, a dry run over --hci-tcp (nothing pressed
     # on this PC), and the core sends no key itself
     'avrcp-keys-agent': (['--avrcp-keys', '2', '--avrcp-key', 'PLAY'], ['--duration', '8', '--session-agent'], [
         ('sink.log', r'avrcp keys: 4 of 4 answers carry the state flag sent', True),
-        ('bluecaster.log', r'session agent: connected \(process', True),
-        ('bluecaster.log', r'AVRCP button PlayPause -> media key.*AVRCP button PlayPause -> media key', True),
-        ('bluecaster.log', r'\[agent\] media key PlayPause: dry run, not sent'
+        ('kikulink.log', r'session agent: connected \(process', True),
+        ('kikulink.log', r'AVRCP button PlayPause -> media key.*AVRCP button PlayPause -> media key', True),
+        ('kikulink.log', r'\[agent\] media key PlayPause: dry run, not sent'
                            r'.*\[agent\] media key PlayPause: dry run, not sent', True),
-        ('bluecaster.log', r'(?<!\[agent\] )media key PlayPause: dry run', False),
-        ('bluecaster.log', r'no session agent connected', False),
+        ('kikulink.log', r'(?<!\[agent\] )media key PlayPause: dry run', False),
+        ('kikulink.log', r'no session agent connected', False),
     ]),
     # A headset that answers OPEN with a stray REJECT of DISCOVER under the
     # OPEN's label first: BTstack waits on for the OPEN accept
     'stray-reject': (['--stray-reject'], ['--duration', '3'], [
         ('sink.log', r'stray reject: REJECT DISCOVER', True),
-        ('bluecaster.log', r'ignoring a response to signal 1 while waiting for 6', True),
-        ('bluecaster.log', r'streaming started', True),
-        ('bluecaster.log', r'stream configuration timed out', False),
+        ('kikulink.log', r'ignoring a response to signal 1 while waiting for 6', True),
+        ('kikulink.log', r'streaming started', True),
+        ('kikulink.log', r'stream configuration timed out', False),
     ]),
     # The IPC's RFCOMM passthrough (--ipc, rfcomm_client): an echo service
     # opened by its UUID while streaming, the hands-free service refused,
@@ -1617,16 +1617,16 @@ LINK_CASES = {
     # line per open, with the client and the service and no address.
     'rfcomm': (['--echo', '--codecs', 'sbc'], ['--duration', '12', '--ipc'], [
         ('sink.log', r'echo: channel open.*echo: 16 bytes.*echo: channel closed', True),
-        ('bluecaster.log', r'streaming started.*'
+        ('kikulink.log', r'streaming started.*'
                            r'IPC: emu-rfcomm/1 #\d+ rfcomm.open of 5D6A7B8C-0E1F-4A2B-9C3D-4E5F60718293: opened #', True),
-        ('bluecaster.log', r'IPC: emu-rfcomm/1 #\d+ rfcomm.open of 0000111E-0000-1000-8000-00805F9B34FB: '
+        ('kikulink.log', r'IPC: emu-rfcomm/1 #\d+ rfcomm.open of 0000111E-0000-1000-8000-00805F9B34FB: '
                            r'refused in \d+ ms: rfcomm.service_reserved', True),
-        ('bluecaster.log', r'rfcomm.open of [^\n]*' + SINK_ADDRESS, False),
+        ('kikulink.log', r'rfcomm.open of [^\n]*' + SINK_ADDRESS, False),
     ]),
 }
-# Dual-mode pairing cases (issue #86): sink options, BlueCaster runs ('le' or
+# Dual-mode pairing cases (issue #86): sink options, KikuLink runs ('le' or
 # 'classic'), whether the last LE pairing leaves a link key, and patterns
-# counted in bluecaster-<n>-<run>.log (n from 1) / sink.log
+# counted in kikulink-<n>-<run>.log (n from 1) / sink.log
 LE_PAIRING_SINK = ['--codecs', 'sbc', '--dual-mode', '--le-audio-adv', '--check-link-key', '--log-level', 'INFO']
 LE_STORED = 'LE pairing: BR/EDR link key derived and stored'
 CLASSIC_PAIRED = f'new link key from pairing with {SINK_ADDRESS}'
@@ -1634,35 +1634,35 @@ SINK_AUTHENTICATED = 'link key: authenticated with the key the sink has'
 SEEDED_KEY = ('00112233445566778899aabbccddeeff', 4)
 LE_PAIRING_CASES = {
     'link-key': (['--le-link-key', 'on'], ['le', 'classic'], True, [
-        ('bluecaster-1-le.log', LE_STORED, 1),
-        ('bluecaster-1-le.log', 'h6 key', True),
-        ('bluecaster-2-classic.log', CLASSIC_PAIRED, 0),
-        ('bluecaster-2-classic.log', 'streaming started', True),
+        ('kikulink-1-le.log', LE_STORED, 1),
+        ('kikulink-1-le.log', 'h6 key', True),
+        ('kikulink-2-classic.log', CLASSIC_PAIRED, 0),
+        ('kikulink-2-classic.log', 'streaming started', True),
         ('sink.log', SINK_AUTHENTICATED, 1),
         ('sink.log', 'authentication failed', 0),
     ]),
     'link-key-ct2': (['--le-link-key', 'on', '--le-ct2'], ['le', 'classic'], True, [
-        ('bluecaster-1-le.log', LE_STORED, 1),
-        ('bluecaster-1-le.log', 'h7 key', True),
-        ('bluecaster-2-classic.log', CLASSIC_PAIRED, 0),
-        ('bluecaster-2-classic.log', 'streaming started', True),
+        ('kikulink-1-le.log', LE_STORED, 1),
+        ('kikulink-1-le.log', 'h7 key', True),
+        ('kikulink-2-classic.log', CLASSIC_PAIRED, 0),
+        ('kikulink-2-classic.log', 'streaming started', True),
         ('sink.log', SINK_AUTHENTICATED, 1),
         ('sink.log', 'authentication failed', 0),
     ]),
     'no-link-key': (['--le-link-key', 'off'], ['le', 'classic'], False, [
-        ('bluecaster-1-le.log', 'LE pairing: BR/EDR link key not derived (the device does not distribute one)', 1),
-        ('bluecaster-1-le.log', 'link keys: stored', 0),
-        ('bluecaster-2-classic.log', CLASSIC_PAIRED, 1),
-        ('bluecaster-2-classic.log', 'streaming started', True),
+        ('kikulink-1-le.log', 'LE pairing: BR/EDR link key not derived (the device does not distribute one)', 1),
+        ('kikulink-1-le.log', 'link keys: stored', 0),
+        ('kikulink-2-classic.log', CLASSIC_PAIRED, 1),
+        ('kikulink-2-classic.log', 'streaming started', True),
         ('sink.log', 'LE pairing: link key -', 1),
         ('sink.log', 'authentication failed', 0),
     ]),
     # An older unauthenticated key ('seed': written as Windows' keys are
     # taken over, type 4) is replaced by the derived one
     'replaces-classic': (['--le-link-key', 'on'], ['seed', 'le', 'classic'], True, [
-        ('bluecaster-2-le.log', 'LE pairing: BR/EDR link key derived and stored in place of the older one', 1),
-        ('bluecaster-3-classic.log', CLASSIC_PAIRED, 0),
-        ('bluecaster-3-classic.log', 'streaming started', True),
+        ('kikulink-2-le.log', 'LE pairing: BR/EDR link key derived and stored in place of the older one', 1),
+        ('kikulink-3-classic.log', CLASSIC_PAIRED, 0),
+        ('kikulink-3-classic.log', 'streaming started', True),
         ('sink.log', SINK_AUTHENTICATED, 1),
         ('sink.log', 'authentication failed', 0),
     ]),
@@ -1671,10 +1671,10 @@ LE_PAIRING_CASES = {
     # derived key once, and the older key, kept aside, connects without
     # pairing again
     'keeps-classic': (['--le-link-key', 'on', '--keeps-classic-key', SEEDED_KEY[0]], ['seed', 'le', 'classic'], True, [
-        ('bluecaster-2-le.log', 'link keys: kept the replaced key of', 1),
-        ('bluecaster-3-classic.log', 'trying the older one again', 1),
-        ('bluecaster-3-classic.log', CLASSIC_PAIRED, 0),
-        ('bluecaster-3-classic.log', 'streaming started', True),
+        ('kikulink-2-le.log', 'link keys: kept the replaced key of', 1),
+        ('kikulink-3-classic.log', 'trying the older one again', 1),
+        ('kikulink-3-classic.log', CLASSIC_PAIRED, 0),
+        ('kikulink-3-classic.log', 'streaming started', True),
         ('sink.log', SINK_AUTHENTICATED, 1),
     ]),
     # An authenticated key (the emulated classic pairing always makes one)
@@ -1682,10 +1682,10 @@ LE_PAIRING_CASES = {
     # LE) but dropped: the classic side pairs again. Without SMP over BR/EDR
     # the classic pairing gives no LE keys, so the LE run pairs anew.
     'drops-authenticated': (['--le-link-key', 'on', '--no-smp-br-edr'], ['classic', 'le', 'classic'], None, [
-        ('bluecaster-1-classic.log', CLASSIC_PAIRED, 1),
-        ('bluecaster-2-le.log', 'the older authenticated one dropped, the classic side pairs again', 1),
-        ('bluecaster-3-classic.log', CLASSIC_PAIRED, 1),
-        ('bluecaster-3-classic.log', 'streaming started', True),
+        ('kikulink-1-classic.log', CLASSIC_PAIRED, 1),
+        ('kikulink-2-le.log', 'the older authenticated one dropped, the classic side pairs again', 1),
+        ('kikulink-3-classic.log', CLASSIC_PAIRED, 1),
+        ('kikulink-3-classic.log', 'streaming started', True),
         ('sink.log', 'authentication failed', 0),
     ]),
 }
@@ -1693,7 +1693,7 @@ LE_PAIRING_CASES = {
 
 
 def link_keys_of(config):
-    """BlueCaster's link_keys.txt as {address: (key hex, type)}"""
+    """KikuLink's link_keys.txt as {address: (key hex, type)}"""
     keys = {}
     for line in read_secret(os.path.join(config, 'pairing', 'link_keys.txt')).decode().splitlines():
         parts = line.split()
@@ -1703,7 +1703,7 @@ def link_keys_of(config):
 
 
 def run_le_pairing_case(args, case, port):
-    """One sink, several bluecaster-core runs: the link key an LE pairing
+    """One sink, several kikulink-core runs: the link key an LE pairing
     leaves is the one the sink derived, and a classic link authenticates
     with it."""
     sink_args, runs, derived, checks = LE_PAIRING_CASES[case]
@@ -1716,7 +1716,7 @@ def run_le_pairing_case(args, case, port):
     sink = start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'),
                       extra=LE_PAIRING_SINK + sink_args)
     try:
-        env = dict(os.environ, BLUECASTER_CONFIG_DIR=config, BLUECASTER_LOG='debug')
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=config, KIKULINK_LOG='debug')
         for n, kind in enumerate(runs, 1):
             if kind == 'seed':
                 # Plain text, as older builds wrote it (read and encrypted)
@@ -1725,17 +1725,17 @@ def run_le_pairing_case(args, case, port):
                     f.write(f'{SINK_ADDRESS.replace(":", "-")} {SEEDED_KEY[0]} {SEEDED_KEY[1]}\n')
                 keys_after.append(link_keys_of(config))
                 continue
-            cmd = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '--test-tone',
-                   '--duration', '3', '--hci-capture', os.path.join(out, f'bluecaster-{n}-{kind}.pklg')]
+            cmd = [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '--test-tone',
+                   '--duration', '3', '--hci-capture', os.path.join(out, f'kikulink-{n}-{kind}.pklg')]
             cmd += ['--le-audio'] if kind == 'le' else ['-c', 'sbc']
-            with open(os.path.join(out, f'bluecaster-{n}-{kind}.log'), 'w', encoding='utf-8', errors='replace') as log:
+            with open(os.path.join(out, f'kikulink-{n}-{kind}.log'), 'w', encoding='utf-8', errors='replace') as log:
                 try:
                     rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=120).returncode
                 except subprocess.TimeoutExpired:
                     rc = 'timeout'
             # An LE run ends with an error (no LE Audio services), after pairing
             if kind == 'classic' and rc != 0:
-                failures.append(f'run {n} ({kind}): BlueCaster exited with {rc}')
+                failures.append(f'run {n} ({kind}): KikuLink exited with {rc}')
             if kind == 'le' and rc == 'timeout':
                 failures.append(f'run {n} ({kind}): timeout')
             keys_after.append(link_keys_of(config))
@@ -1761,11 +1761,11 @@ def run_le_pairing_case(args, case, port):
             failures.append(f'the older key {before} not dropped: {kept}')
     elif derived:
         if kept != (sink_keys[-1], 7):
-            failures.append(f'after the LE pairing BlueCaster keeps {kept}, the sink derived {sink_keys[-1]} (type 7)')
+            failures.append(f'after the LE pairing KikuLink keeps {kept}, the sink derived {sink_keys[-1]} (type 7)')
         if before is not None and kept is not None and before[0] == kept[0]:
             failures.append('the classic key was not replaced')
     elif sink_keys[-1] != '-' or kept != before:
-        failures.append(f'a link key without LinkKey: sink {sink_keys[-1]}, BlueCaster {kept} (before {before})')
+        failures.append(f'a link key without LinkKey: sink {sink_keys[-1]}, KikuLink {kept} (before {before})')
     others = {a for keys in keys_after for a in keys} - {SINK_ADDRESS}
     if others:
         failures.append(f'link keys of {len(others)} other address(es)')
@@ -1802,7 +1802,7 @@ def log_time(log, pattern):
 
 
 def run_scan_case(args, case, port):
-    """bluecaster-core --cli --scan against the sink: listed once, with its name
+    """kikulink-core --cli --scan against the sink: listed once, with its name
     and RSSI, soon after the inquiry started."""
     sink_args, name_from, name_max_s = SCAN_CASES[case]
     out = os.path.join(args.out, 'scan-' + case)
@@ -1812,12 +1812,12 @@ def run_scan_case(args, case, port):
     port = free_port(port)
     sink = start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'), extra=sink_args)
     try:
-        env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_LOG='debug')
         started = time.time()
         try:
             r = subprocess.run(
-                [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--scan', str(SCAN_SECONDS),
-                 '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + SCAN_LE_CASES.get(case, []),
+                [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--scan', str(SCAN_SECONDS),
+                 '--hci-capture', os.path.join(out, 'kikulink.pklg')] + SCAN_LE_CASES.get(case, []),
                 capture_output=True, text=True, encoding='utf-8', errors='replace', env=env,
                 timeout=SCAN_SECONDS + 60)
             rc, text = r.returncode, r.stdout + r.stderr
@@ -1825,13 +1825,13 @@ def run_scan_case(args, case, port):
             partial = e.stdout or ''
             rc, text = 'timeout', partial.decode('utf-8', 'replace') if isinstance(partial, bytes) else partial
         took = time.time() - started
-        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
+        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8') as f:
             f.write(text)
     finally:
         sink.terminate()
         sink.wait(10)
     if rc != 0:
-        failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
+        failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
     lines = [line for line in text.splitlines() if line.startswith(SINK_ADDRESS)]
     le_lines = [line for line in lines if '(LE Audio)' in line]
     lines = [line for line in lines if line not in le_lines]
@@ -1898,7 +1898,7 @@ class IpcClient:
         import msvcrt
         sid = subprocess.run(['whoami', '/user', '/fo', 'csv', '/nh'], capture_output=True,
                              text=True).stdout.strip().split(',')[1].strip('"')
-        path = rf'\\.\pipe\bluecaster-{sid}-{instance}'
+        path = rf'\\.\pipe\kikulink-{sid}-{instance}'
         deadline = time.time() + 30
         while True:
             try:
@@ -2010,7 +2010,7 @@ def rfcomm_client(instance, log):
         if error:
             return [f'rfcomm.open of the echo service: {error}']
         channel = opened['channel_id']
-        sent = b'BlueCaster echo\n'
+        sent = b'KikuLink echo\n'
         _, error = c.request('rfcomm.send', {'channel_id': channel, 'data': base64.b64encode(sent).decode()})
         if error:
             failures.append(f'rfcomm.send: {error}')
@@ -2080,15 +2080,15 @@ def buttons_client(instance, log):
 
 
 # Link cases with an IPC client beside the run: case -> function(instance,
-# log) -> failures, on a thread of its own from the start of bluecaster-core
+# log) -> failures, on a thread of its own from the start of kikulink-core
 LINK_CLIENTS = {'rfcomm': rfcomm_client, 'avrcp-keys': buttons_client}
 
 
 def run_link_case(args, case, port):
-    """bluecaster-core --cli with the sink ending or opening links: each pattern
-    of the case is found, or not, in bluecaster.log / sink.log; with an IPC
+    """kikulink-core --cli with the sink ending or opening links: each pattern
+    of the case is found, or not, in kikulink.log / sink.log; with an IPC
     client (LINK_CLIENTS) beside it, its checks too."""
-    sink_args, bluecaster_args, checks = LINK_CASES[case]
+    sink_args, kikulink_args, checks = LINK_CASES[case]
     out = os.path.join(args.out, 'link-' + case)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
@@ -2100,20 +2100,20 @@ def run_link_case(args, case, port):
     try:
         # A test instance of its own (--ipc serves its pipe): never the
         # installed core's, nor another run's
-        env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug',
-                   BLUECASTER_INSTANCE=f'emu-{case}-{port}')
-        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_LOG='debug',
+                   KIKULINK_INSTANCE=f'emu-{case}-{port}')
+        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
             proc = subprocess.Popen(
-                [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS]
-                + ([] if '-c' in bluecaster_args else ['-c', 'sbc'])
-                + ['--test-tone', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + bluecaster_args,
+                [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS]
+                + ([] if '-c' in kikulink_args else ['-c', 'sbc'])
+                + ['--test-tone', '--hci-capture', os.path.join(out, 'kikulink.pklg')] + kikulink_args,
                 stdout=log, stderr=subprocess.STDOUT, env=env)
             thread = None
             if client:
                 def run_client():
                     with open(os.path.join(out, 'client.log'), 'w', encoding='utf-8') as client_log:
                         try:
-                            client_failures.extend(client(env['BLUECASTER_INSTANCE'], client_log))
+                            client_failures.extend(client(env['KIKULINK_INSTANCE'], client_log))
                         except Exception as e:  # noqa: BLE001 - reported as the case's failure
                             client_failures.append(f'IPC client: {e!r}')
                 thread = threading.Thread(target=run_client, daemon=True)
@@ -2127,12 +2127,12 @@ def run_link_case(args, case, port):
             if thread:
                 thread.join(30)
                 if thread.is_alive():
-                    client_failures.append('IPC client: still running after BlueCaster exited')
+                    client_failures.append('IPC client: still running after KikuLink exited')
     finally:
         sink.terminate()
         sink.wait(10)
     if rc != 0:
-        failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
+        failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
     failures += client_failures
     for name, pattern, present in checks:
         if bool(re.search(pattern, read_text(os.path.join(out, name)), re.S)) != present:
@@ -2140,7 +2140,7 @@ def run_link_case(args, case, port):
     return failures, ''
 
 
-# HFP audio cases: the codec BlueCaster's log names, SCO packets per second
+# HFP audio cases: the codec KikuLink's log names, SCO packets per second
 # each way (60-byte packets: CVSD with 16-bit samples 16 kB/s, transparent
 # 8 kB/s)
 VOICE_CASES = {
@@ -2172,7 +2172,7 @@ VOICE_MIC_GAIN = {'msbc-gain': 6}
 # offers more, the link takes the one chosen (hfp_audio.py's name for it)
 VOICE_CHOSEN = {'lc3swb-msbc': ('msbc', 'msbc'), 'lc3swb-cvsd': ('cvsd', 'cvsd')}
 # The hands-free unit's tone (hfp_audio.py TX_TONE_HZ, voice_frames.py) as
-# BlueCaster's mic.wav must hold it: frequency and amplitude
+# KikuLink's mic.wav must hold it: frequency and amplitude
 MIC_TONE = (1500.0, 8000 / 32768)
 # cvsd-roundtrip: headset mode on / off at these seconds of the stream
 ROUNDTRIP_TOGGLE = (3, 6)
@@ -2196,7 +2196,7 @@ def pklg_records(path):
 
 def mic_tone_check(path, gain_db=0):
     """(ok, description) for the hands-free unit's tone in the middle half
-    second of BlueCaster's mic.wav (gain_db: the microphone's gain)"""
+    second of KikuLink's mic.wav (gain_db: the microphone's gain)"""
     try:
         rate, channels = read_wav(path)
     except (OSError, EOFError, wave.Error) as e:
@@ -2251,7 +2251,7 @@ def start_voice_agent_killer(log_path, delay):
 
 
 def run_voice_case(args, case, port):
-    """bluecaster-core --headset-mic against emu_sink.py --hfp <codec>"""
+    """kikulink-core --headset-mic against emu_sink.py --hfp <codec>"""
     codec, rate = VOICE_CASES[case]
     hf_case = case.split('-')[0]
     roundtrip = case.endswith('-roundtrip')
@@ -2261,7 +2261,7 @@ def run_voice_case(args, case, port):
     failures = []
     duration = max(args.duration, 10 if roundtrip or case in VOICE_AGENT_KILL else 6)
     port = free_port(port)
-    src_capture, sink_capture = os.path.join(out, 'bluecaster.pklg'), os.path.join(out, 'sink.pklg')
+    src_capture, sink_capture = os.path.join(out, 'kikulink.pklg'), os.path.join(out, 'sink.pklg')
     mic_wav = os.path.join(out, 'mic.wav')
     auto = case.endswith('-auto')
     headset = (['--headset-mic-toggle', ','.join(map(str, ROUNDTRIP_TOGGLE))] if roundtrip
@@ -2278,15 +2278,15 @@ def run_voice_case(args, case, port):
         headset += ['--session-agent']
     sink = start_sink(port, sink_capture, os.path.join(out, 'sink.log'), extra=['--hfp', hf_case])
     try:
-        env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_LOG='debug')
         if agent:
-            env['BLUECASTER_INSTANCE'] = f'emu-voice-{case}-{port}'  # its own agent pipe
-        killer = (start_voice_agent_killer(os.path.join(out, 'bluecaster.log'), VOICE_AGENT_KILL[case])
+            env['KIKULINK_INSTANCE'] = f'emu-voice-{case}-{port}'  # its own agent pipe
+        killer = (start_voice_agent_killer(os.path.join(out, 'kikulink.log'), VOICE_AGENT_KILL[case])
                   if case in VOICE_AGENT_KILL else None)
-        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
+        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
                 rc = subprocess.run(
-                    [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '-c', 'sbc',
+                    [args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '-c', 'sbc',
                      '--test-tone', '--duration', str(duration), '--hci-capture', src_capture]
                     + headset + ['--mic-output', mic_wav],
                     stdout=log, stderr=subprocess.STDOUT, env=env, timeout=duration + 90).returncode
@@ -2296,17 +2296,17 @@ def run_voice_case(args, case, port):
         sink.terminate()
         sink.wait(10)
     if rc != 0:
-        failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
-    bc_log, sink_log = read_text(os.path.join(out, 'bluecaster.log')), read_text(os.path.join(out, 'sink.log'))
+        failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
+    bc_log, sink_log = read_text(os.path.join(out, 'kikulink.log')), read_text(os.path.join(out, 'sink.log'))
     m = re.search(r'HFP: audio connection established, codec (\S+)', bc_log)
     if not m:
-        failures.append('bluecaster.log: no audio connection')
+        failures.append('kikulink.log: no audio connection')
     elif m.group(1) != codec:
         failures.append(f'audio connection with {m.group(1)}, not {codec}')
     if hf_case != 'cvsd' and f'HFP: codec negotiated {negotiated}' not in sink_log:
         failures.append(f'sink.log: codec {negotiated} not negotiated')
     if not re.search(r'^Voice: \S+ at \d+ Hz', bc_log, re.M):
-        failures.append('bluecaster.log: the voice link never carried audio ("Voice: ..." missing)')
+        failures.append('kikulink.log: the voice link never carried audio ("Voice: ..." missing)')
     if re.search(r'Traceback|HFP-HF protocol failed', sink_log):
         failures.append('sink.log: a Python error')
     # The battery level, sent before the AG's OK to AT+XAPL (hfp_audio.py)
@@ -2314,11 +2314,11 @@ def run_voice_case(args, case, port):
     if not m or m.group(1).strip() != 'OK OK':
         failures.append(f'sink.log: AT+XAPL and AT+IPHONEACCEV answered {m.group(1).strip() if m else "never"}, not OK OK')
     if 'HFP: battery level 6 of 0-9 = 70%' not in bc_log:
-        failures.append('bluecaster.log: no battery level 70 %')
+        failures.append('kikulink.log: no battery level 70 %')
     # Both captures: SCO out (0x08) and in (0x09), at about the air rate for
     # the time the link was up (at least a second of it)
     detail = []
-    for side, capture in (('bluecaster', src_capture), ('sink', sink_capture)):
+    for side, capture in (('kikulink', src_capture), ('sink', sink_capture)):
         c = pklg_counts(capture)
         sent, received = c.get(0x08, 0), c.get(0x09, 0)
         detail.append(f'{side} SCO out {sent} in {received}')
@@ -2339,22 +2339,22 @@ def run_voice_case(args, case, port):
         if sink_codec != negotiated:
             failures.append(f'sink codec {sink_codec}, not {negotiated}')
         if not tone.startswith('ok'):
-            failures.append(f'sink: what BlueCaster sent is not right ({tone})')
+            failures.append(f'sink: what KikuLink sent is not right ({tone})')
     if 'dropped an incoming HCI packet' in bc_log:
-        failures.append('bluecaster.log: incoming HCI packets dropped')
+        failures.append('kikulink.log: incoming HCI packets dropped')
     if gain and f'microphone processing: on, gain {gain} dB' not in bc_log:
-        failures.append(f"bluecaster.log: the microphone's gain of {gain} dB never applied")
+        failures.append(f"kikulink.log: the microphone's gain of {gain} dB never applied")
     if auto and 'voice: auto: an application records' not in bc_log:
-        failures.append('bluecaster.log: Auto never saw the WAV output as recorded from')
+        failures.append('kikulink.log: Auto never saw the WAV output as recorded from')
     if roundtrip:
         failures += roundtrip_checks(args, out, sink_capture, bc_log, detail)
     if agent:
         lines = VOICE_AGENT_LINES + (VOICE_AGENT_KILLED_LINES if killer else ())
-        failures += [f'bluecaster.log: "{line}" missing' for line in lines if line not in bc_log]
+        failures += [f'kikulink.log: "{line}" missing' for line in lines if line not in bc_log]
         if killer and not killer.killed:
             failures.append('the session agent was not killed')
     elif 'voice render:' in bc_log:
-        failures.append('bluecaster.log: the microphone went through a session agent without --session-agent')
+        failures.append('kikulink.log: the microphone went through a session agent without --session-agent')
     return failures, ' | '.join(detail)
 
 
@@ -2362,7 +2362,7 @@ def roundtrip_checks(args, out, sink_capture, bc_log, detail):
     """cvsd-roundtrip: A2DP back after the voice link, with the test tone"""
     failures = []
     if 'voice: A2DP resumed' not in bc_log:
-        failures.append('bluecaster.log: A2DP did not resume ("voice: A2DP resumed" missing)')
+        failures.append('kikulink.log: A2DP did not resume ("voice: A2DP resumed" missing)')
     # The sink's capture: media packets (incoming ACL, longer than any
     # signalling) after its last SCO packet
     records = pklg_records(sink_capture)
@@ -2441,7 +2441,7 @@ HID_ADDRESS = '00:A2:D0:00:00:03'
 # An address on the allow-list that is not the emulated device's
 HID_OTHER_ADDRESS = '00:A2:D0:00:00:09'
 HID_SECONDS = 14
-# emu_hid.py's built-in script: 12 reports, and what BlueCaster's decoder
+# emu_hid.py's built-in script: 12 reports, and what KikuLink's decoder
 # (hid-input decode.rs) makes of them: one event per key or button going
 # down or up (Shift + B down and up: 2 each), one per report that moves the
 # pointer and one per wheel report. The last key stays held: a dropped link
@@ -2456,12 +2456,12 @@ PASSKEY_FILE = '<passkey-file>'
 # The input through a recording input helper (a test switch of debug builds)
 HELPER_RECORD = '--hid-helper-record'
 HELPER_LINE = re.compile(r'^hid helper: (.*)$', re.M)
-# BlueCaster's line with the number to type (printed over --hci-tcp only)
+# KikuLink's line with the number to type (printed over --hci-tcp only)
 PASSKEY_LINE = re.compile(r'^hid passkey shown (\d{6})$', re.M)
 
 
 def run_cli(cmd, env, timeout, passkey_file=None):
-    """bluecaster-core with its output read as it comes: (exit code, output).
+    """kikulink-core with its output read as it comes: (exit code, output).
     With passkey_file, the number of a "hid passkey shown" line is written
     there for the emulated keyboard to type."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
@@ -2522,7 +2522,7 @@ def check_passkey(case, text, emu_text, expect_passkey):
     return failures
 
 
-# case: (emu_hid.py options, bluecaster-core options; None: the scan mode)
+# case: (emu_hid.py options, kikulink-core options; None: the scan mode)
 HID_CASES = {
     # --hid-inject: over --hci-tcp the input must still only be counted
     'hid-connect': ([], ['--hid-device', HID_ADDRESS, '--hid-connect', HID_ADDRESS, '--hid-inject']),
@@ -2537,7 +2537,7 @@ HID_CASES = {
     # The keyboard lights from --hid-leds (Num Lock + Scroll Lock) reach the
     # device as an output report once it is connected
     'hid-leds': (['--initiate'], ['--hid-device', HID_ADDRESS, '--hid-leds', str(HID_LEDS)]),
-    # A keyboard that asks for a passkey (keyboard only, MITM): BlueCaster
+    # A keyboard that asks for a passkey (keyboard only, MITM): KikuLink
     # shows a number, the device types it (PASSKEY_FILE: see run_cli)
     # Through a real input helper process that records what it would pass
     # to Windows instead (--hid-helper-record, debug builds only)
@@ -2557,9 +2557,9 @@ def check_helper(cli_args, text, final, expect, held):
     if HELPER_RECORD not in cli_args:
         return [f'a helper line without {HELPER_RECORD}: {m.group(0)}'] if m else []
     if 'is a test switch of debug builds' in text:
-        return [f'{HELPER_RECORD} needs a debug build of bluecaster-core (--bluecaster)']
+        return [f'{HELPER_RECORD} needs a debug build of kikulink-core (--kikulink)']
     if m is None:
-        return ['no "hid helper:" line (see bluecaster.log)']
+        return ['no "hid helper:" line (see kikulink.log)']
     h = parse_hid_line(m.group(1))
     failures = []
     events = final.get('events', 0)
@@ -2667,7 +2667,7 @@ def run_hid_kept_descriptor(args, case, port):
     if not kept:
         first.append('no report descriptor kept after the first run')
     second, detail2 = run_hid_case(args, case, port + 1, os.path.join(out, 'second'), config)
-    if 'report descriptor known' not in read_text(os.path.join(out, 'second', 'bluecaster.log')):
+    if 'report descriptor known' not in read_text(os.path.join(out, 'second', 'kikulink.log')):
         second.append('the kept descriptor was not in use when the channels opened')
     return [f'first run: {f}' for f in first] + [f'second run: {f}' for f in second],         f'first: {detail1}; second: {detail2}'
 
@@ -2677,7 +2677,7 @@ def parse_hid_line(line):
 
 
 def run_hid_case(args, case, port, out=None, config=None):
-    """bluecaster-core --cli --hid-test against emu_hid.py"""
+    """kikulink-core --cli --hid-test against emu_hid.py"""
     device_args, cli_args = HID_CASES[case]
     if case == 'hid-kept-descriptor' and out is None:
         return run_hid_kept_descriptor(args, case, port)
@@ -2693,19 +2693,19 @@ def run_hid_case(args, case, port, out=None, config=None):
     seconds = HID_SECONDS if cli_args is not None else SCAN_SECONDS
     mode = ['--hid-test', str(HID_SECONDS)] + cli_args if cli_args is not None else ['--scan', str(SCAN_SECONDS)]
     try:
-        env = dict(os.environ, BLUECASTER_CONFIG_DIR=config or os.path.join(out, 'config'), BLUECASTER_LOG='debug')
-        rc, text = run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
-                            '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + mode,
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=config or os.path.join(out, 'config'), KIKULINK_LOG='debug')
+        rc, text = run_cli([args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
+                            '--hci-capture', os.path.join(out, 'kikulink.pklg')] + mode,
                            env, seconds + 60, passkey_file)
-        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
+        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8') as f:
             f.write(text)
     finally:
         emu.terminate()
         emu.wait(10)
     emu_text = read_text(emu_log)
     if rc != 0:
-        failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
-    signals, captured_reports = l2cap_signals(os.path.join(out, 'bluecaster.pklg'))
+        failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
+    signals, captured_reports = l2cap_signals(os.path.join(out, 'kikulink.pklg'))
     channels = hid_channels(signals)
     sent = re.search(r'hid: sent (\d+) of (\d+) reports', emu_text)
     sent = int(sent.group(1)) if sent else 0
@@ -2729,9 +2729,9 @@ def run_hid_case(args, case, port, out=None, config=None):
     lines = [parse_hid_line(line) for line in text.splitlines() if line.startswith('hid: t=')]
     final = next((parse_hid_line(line) for line in text.splitlines() if line.startswith('hid final:')), None)
     if HELPER_RECORD in cli_args and 'is a test switch of debug builds' in text:
-        return [f'{HELPER_RECORD} needs a debug build of bluecaster-core (--bluecaster)'], 'release build'
+        return [f'{HELPER_RECORD} needs a debug build of kikulink-core (--kikulink)'], 'release build'
     if final is None:
-        return failures + ['no "hid final:" line (see bluecaster.log)'], 'no counts'
+        return failures + ['no "hid final:" line (see kikulink.log)'], 'no counts'
     detail = ' '.join(f'{k}={v}' for k, v in final.items())
     peak = max((c.get('connected', 0) for c in lines), default=0)
     expect = {'injected': 0, 'blocked': 0, 'undecoded': 0}
@@ -2758,12 +2758,12 @@ def run_hid_case(args, case, port, out=None, config=None):
             failures.append(f'{captured_reports} input reports in the capture, expected {HID_SCRIPT_REPORTS}')
         if peak != 1:
             failures.append(f'connected={peak} at most, expected 1')
-        by_bluecaster = case in ('hid-connect', 'hid-passkey')
+        by_kikulink = case in ('hid-connect', 'hid-passkey')
         for psm in (HID_PSM_CONTROL, HID_PSM_INTERRUPT):
             ch = channels.get(psm)
-            if ch is None or ch[0] != by_bluecaster or ch[1] != 0:
+            if ch is None or ch[0] != by_kikulink or ch[1] != 0:
                 failures.append(f'PSM 0x{psm:04X}: {ch}, expected opened by '
-                                f'{"BlueCaster" if by_bluecaster else "the device"} with result 0')
+                                f'{"KikuLink" if by_kikulink else "the device"} with result 0')
         if release:
             if 'hid: dropping the link' not in emu_text:
                 failures.append('the device did not drop the link')
@@ -2793,7 +2793,7 @@ def run_hid_case(args, case, port, out=None, config=None):
 HID_LE_ADDRESS = '00:A2:D0:00:00:05'
 HID_LE_OTHER_ADDRESS = '00:A2:D0:00:00:0A'
 HID_LE_SECONDS = 16
-# case: (emu_hid_le.py options, bluecaster-core options)
+# case: (emu_hid_le.py options, kikulink-core options)
 HID_LE_CASES = {
     # --hid-inject: over --hci-tcp the input must still only be counted
     'hid-le-connect': ([], ['--hid-le-device', HID_LE_ADDRESS, '--hid-connect', HID_LE_ADDRESS, '--hid-inject']),
@@ -2810,7 +2810,7 @@ HID_LE_CASES = {
     'hid-le-privacy': (['--privacy', '--drop-after', '1'], ['--hid-le-device', '{rpa}/random']),
     # A bonded device sends input at once when the link is encrypted again
     'hid-le-early-report': (['--drop-after', '1', '--report-on-encrypt'], ['--hid-le-device', HID_LE_ADDRESS]),
-    # A keyboard that asks for MITM: BlueCaster shows a number, the device
+    # A keyboard that asks for MITM: KikuLink shows a number, the device
     # types it (PASSKEY_FILE: see run_cli)
     'hid-le-release-helper': (['--drop-after', '1', '--stay-away'], ['--hid-le-device', HID_LE_ADDRESS, HELPER_RECORD]),
     'hid-le-passkey': (['--passkey-file', PASSKEY_FILE],
@@ -2825,7 +2825,7 @@ LE_AUDIO_SERVICES = ['1843', '1844', '1845', '1846', '1848', '1849', '184B', '18
 
 
 def le_capture(path):
-    """What BlueCaster's PacketLogger capture shows of LE: SMP Pairing
+    """What KikuLink's PacketLogger capture shows of LE: SMP Pairing
     Requests it sent, LE Enable Encryption commands, ATT Write Requests of a
     CCC value enabling notifications, successful LE (Enhanced) Connection
     Complete events"""
@@ -2855,8 +2855,8 @@ def le_capture(path):
 
 
 def run_core(args, out, port, mode, emu_args, seconds):
-    """emu_hid_le.py and one bluecaster-core run against it: (exit code,
-    BlueCaster's output, the device's log)"""
+    """emu_hid_le.py and one kikulink-core run against it: (exit code,
+    KikuLink's output, the device's log)"""
     os.makedirs(out, exist_ok=True)
     port = free_port(port)
     emu_log = os.path.join(out, 'hid.log')
@@ -2867,11 +2867,11 @@ def run_core(args, out, port, mode, emu_args, seconds):
     rpa = re.search(r'\brpa=(\S+)', emu.ready_line)
     mode = [m.replace('{rpa}', rpa.group(1) if rpa else '') for m in mode]
     try:
-        env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
-        rc, text = run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
-                            '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + mode,
+        env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_LOG='debug')
+        rc, text = run_cli([args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
+                            '--hci-capture', os.path.join(out, 'kikulink.pklg')] + mode,
                            env, seconds + 60, passkey_file)
-        with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
+        with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8') as f:
             f.write(text)
     finally:
         emu.terminate()
@@ -2880,7 +2880,7 @@ def run_core(args, out, port, mode, emu_args, seconds):
 
 
 def run_hid_le_case(args, case, port):
-    """bluecaster-core --cli --hid-test (or the scan modes) against emu_hid_le.py"""
+    """kikulink-core --cli --hid-test (or the scan modes) against emu_hid_le.py"""
     device_args, cli_args = HID_LE_CASES[case]
     out = os.path.join(args.out, case)
     shutil.rmtree(out, ignore_errors=True)
@@ -2890,13 +2890,13 @@ def run_hid_le_case(args, case, port):
         rc, text, _ = run_core(args, os.path.join(out, 'on'), port, ['--hid-scan', '6'], device_args, 6)
         on = [line for line in text.splitlines() if line.startswith(HID_LE_ADDRESS)]
         if rc != 0:
-            failures.append(f'--hid-scan exited with {rc} (see on/bluecaster.log)')
+            failures.append(f'--hid-scan exited with {rc} (see on/kikulink.log)')
         if not any('(LE keyboard or mouse, public)' in line for line in on):
             failures.append(f'--hid-scan did not list the device as an LE keyboard or mouse ({on})')
         rc, text, _ = run_core(args, os.path.join(out, 'off'), port + 1, ['--scan', '6', '--le-audio'], device_args, 6)
         off = [line for line in text.splitlines() if line.startswith(HID_LE_ADDRESS)]
         if rc != 0:
-            failures.append(f'--scan --le-audio exited with {rc} (see off/bluecaster.log)')
+            failures.append(f'--scan --le-audio exited with {rc} (see off/kikulink.log)')
         if off:
             failures.append(f'listed with keyboards and mice off: {off}')
         if 'LE Audio: scanning beside the classic scan' not in text:
@@ -2906,14 +2906,14 @@ def run_hid_le_case(args, case, port):
     rc, text, emu_text = run_core(args, out, port, ['--hid-test', str(HID_LE_SECONDS)] + cli_args, device_args,
                                   HID_LE_SECONDS)
     if rc != 0:
-        failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
-    cap = le_capture(os.path.join(out, 'bluecaster.pklg'))
+        failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
+    cap = le_capture(os.path.join(out, 'kikulink.pklg'))
     lines = [parse_hid_line(line) for line in text.splitlines() if line.startswith('hid: t=')]
     final = next((parse_hid_line(line) for line in text.splitlines() if line.startswith('hid final:')), None)
     if HELPER_RECORD in cli_args and 'is a test switch of debug builds' in text:
-        return [f'{HELPER_RECORD} needs a debug build of bluecaster-core (--bluecaster)'], 'release build'
+        return [f'{HELPER_RECORD} needs a debug build of kikulink-core (--kikulink)'], 'release build'
     if final is None:
-        return failures + ['no "hid final:" line (see bluecaster.log)'], 'no counts'
+        return failures + ['no "hid final:" line (see kikulink.log)'], 'no counts'
     detail = ' '.join(f'{k}={v}' for k, v in final.items()) + ' ' + ' '.join(f'{k}={v}' for k, v in cap.items())
     peak = max((c.get('connected', 0) for c in lines), default=0)
     sent = [int(n) for n in re.findall(r'hid: sent (\d+) of \d+ reports', emu_text)]
@@ -2956,7 +2956,7 @@ def run_hid_le_case(args, case, port):
             if not any(c.get('events') == HID_SCRIPT_EVENTS for c in before):
                 failures.append(f'never events={HID_SCRIPT_EVENTS} while connected after the first script')
         if case in ('hid-le-reconnect', 'hid-le-early-report') and 'connected by itself' not in text:
-            failures.append('no background connection in bluecaster.log')
+            failures.append('no background connection in kikulink.log')
         if case == 'hid-le-early-report':
             if 'hid: sent one report at once on encryption' not in emu_text:
                 failures.append('the device did not send its report at once on the second encryption (see hid.log)')
@@ -2978,18 +2978,18 @@ def run_hid_le_case(args, case, port):
     if case == 'hid-le-audio-untouched':
         services = re.search(r'hid: host services (.*)', emu_text)
         if services is None:
-            failures.append("the device did not read BlueCaster's GATT services (see hid.log)")
+            failures.append("the device did not read KikuLink's GATT services (see hid.log)")
         else:
             found = [u for u in LE_AUDIO_SERVICES if u in services.group(1).upper()]
             if found:
-                failures.append(f'LE Audio services in BlueCaster\'s GATT server: {found}')
+                failures.append(f'LE Audio services in KikuLink\'s GATT server: {found}')
             if '1800' not in services.group(1):
                 failures.append(f'GAP service not in what the device read: {services.group(1)[:200]}')
         if 'LE: modules HOGP' not in text:
-            failures.append('not "LE: modules HOGP" alone in bluecaster.log')
+            failures.append('not "LE: modules HOGP" alone in kikulink.log')
         for word in ('LE Audio: initializing', 'LE Audio: found', 'LE Audio: ready'):
             if word in text:
-                failures.append(f'"{word}" in bluecaster.log with LE Audio off')
+                failures.append(f'"{word}" in kikulink.log with LE Audio off')
     failures += check_passkey(case, text, emu_text, PASSKEY_FILE in device_args)
     if '--hid-inject' in cli_args and '--hid-inject is not used with --hci-tcp' not in text:
         failures.append('--hid-inject over --hci-tcp: no word that the input is only counted')
@@ -3008,7 +3008,7 @@ def run_hid_le_case(args, case, port):
 
 
 # The check of a device being added: case -> (LE, sends its script).
-# BlueCaster connects it as the app adds one, with a countdown of
+# KikuLink connects it as the app adds one, with a countdown of
 # HID_CONFIRM_SECONDS from when it is ready.
 HID_CONFIRM_CASES = {
     'hid-confirm': (False, True),
@@ -3020,7 +3020,7 @@ HID_CONFIRM_SECONDS = 4
 
 
 def run_hid_confirm_case(args, case, port):
-    """bluecaster-core --cli --hid-test --hid-connect --hid-confirm against
+    """kikulink-core --cli --hid-test --hid-connect --hid-confirm against
     emu_hid.py or emu_hid_le.py, the device with or without its script"""
     le, types = HID_CONFIRM_CASES[case]
     out = os.path.join(args.out, case)
@@ -3045,22 +3045,22 @@ def run_hid_confirm_case(args, case, port):
         emu = start_sink(port, os.path.join(out, 'hid.pklg'), emu_log, script='emu_hid.py',
                          extra=['--address', HID_ADDRESS] + device_args)
         try:
-            env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
-            rc, text = run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
-                                '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + mode,
+            env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_LOG='debug')
+            rc, text = run_cli([args.kikulink, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
+                                '--hci-capture', os.path.join(out, 'kikulink.pklg')] + mode,
                                env, HID_SECONDS + 60)
-            with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
+            with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8') as f:
                 f.write(text)
         finally:
             emu.terminate()
             emu.wait(10)
         emu_text = read_text(emu_log)
     if rc != 0:
-        failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
+        failures.append(f'KikuLink exited with {rc} (see kikulink.log)')
     lines = text.splitlines()
     final = next((parse_hid_line(line) for line in lines if line.startswith('hid final:')), None)
     if final is None:
-        return failures + ['no "hid final:" line (see bluecaster.log)'], 'no counts'
+        return failures + ['no "hid final:" line (see kikulink.log)'], 'no counts'
     checks = [line.strip() for line in lines if line.startswith('hid check ')]
     detail = f'{" / ".join(checks) or "no check lines"}; ' + ' '.join(f'{k}={v}' for k, v in final.items())
     if 'hid check waiting' not in checks:
@@ -3113,7 +3113,7 @@ def main_hid(args):
         # suite on a release build these cases are skipped, asked for by
         # name they fail
         if detail == 'release build' and not args.hid:
-            print('    SKIP  needs a debug build of bluecaster-core')
+            print('    SKIP  needs a debug build of kikulink-core')
             continue
         results.append((case, failures))
         print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
@@ -3125,7 +3125,7 @@ def main_hid(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='End-to-end A2DP test of BlueCaster against a virtual sink')
+    parser = argparse.ArgumentParser(description='End-to-end A2DP test of KikuLink against a virtual sink')
     parser.add_argument('--codecs', nargs='+', choices=CODECS + list(NEGOTIATION),
                         default=CODECS + list(NEGOTIATION),
                         help='codecs and negotiation cases (%(default)s)')
@@ -3150,20 +3150,20 @@ def main():
                         help=f'run the hearing aid cases instead ({", ".join(asha_tests.CASES)}; '
                              'default: all of them)')
     parser.add_argument('--duration', type=int, default=5, help='seconds of streaming per codec')
-    parser.add_argument('--max-packet', type=int, help='passed to BlueCaster --max-packet (default: its own)')
+    parser.add_argument('--max-packet', type=int, help='passed to KikuLink --max-packet (default: its own)')
     parser.add_argument('--build-dir', default=os.path.join(REPO, 'build'),
                         help="the decoder tool's CMake builds (cmake -S tools/a2dp_decode -B build/a2dp_decode)")
     parser.add_argument('--config', default='Release', help='build configuration (Release / Debug)')
-    parser.add_argument('--bluecaster', help='BlueCaster core executable to test (default: target/release/bluecaster-core.exe)')
-    parser.add_argument('--decoder', help='bluecaster_decode executable (default: <build-dir>/a2dp_decode/<config>)')
+    parser.add_argument('--kikulink', help='KikuLink core executable to test (default: target/release/kikulink-core.exe)')
+    parser.add_argument('--decoder', help='kikulink_decode executable (default: <build-dir>/a2dp_decode/<config>)')
     parser.add_argument('--out', default=os.path.join(HERE, 'out'))
     parser.add_argument('--base-port', type=int, default=BASE_PORT,
                         help='first TCP port (LE Audio cases use +100); change it to run several tests at once')
     args = parser.parse_args()
-    args.bluecaster = args.bluecaster or os.path.join(REPO, 'target', args.config.lower(), 'bluecaster-core.exe')
-    args.decoder = args.decoder or os.path.join(args.build_dir, 'a2dp_decode', args.config, 'bluecaster_decode.exe')
+    args.kikulink = args.kikulink or os.path.join(REPO, 'target', args.config.lower(), 'kikulink-core.exe')
+    args.decoder = args.decoder or os.path.join(args.build_dir, 'a2dp_decode', args.config, 'kikulink_decode.exe')
     for path, hint in ((VENV_PYTHON, 'run: python tools/emu/setup_env.py'),
-                       (args.bluecaster, 'build BlueCaster'), (args.decoder, 'build bluecaster_decode')):
+                       (args.kikulink, 'build KikuLink'), (args.decoder, 'build kikulink_decode')):
         voice_decodes = args.voice is not None and any(c.endswith('-roundtrip') for c in args.voice or VOICE_CASES)
         if path == args.decoder and (args.scan is not None or args.link is not None or args.le_pairing is not None
                                      or args.hid is not None or args.auracast is not None

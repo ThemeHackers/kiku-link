@@ -165,7 +165,7 @@ pub struct Adapter {
     core: Entity<Core>,
     // The list anew, one request at a time
     listing: bool,
-    // Developer mode: WinUSB also for a chip BlueCaster cannot use yet, and the
+    // Developer mode: WinUSB also for a chip KikuLink cannot use yet, and the
     // chip probe (read commands only) for whoever adds its loader
     probing: bool,
     // The last probe of each adapter (instance ID): its summary and the
@@ -677,7 +677,7 @@ impl Adapter {
             .child(adapter_ids(a))
             .when_some(ids_hint, |d, h| d.tooltip(move |window, cx| Tooltip::new(h.clone()).build(window, cx)));
 
-        // Which adapter BlueCaster opens
+        // Which adapter KikuLink opens
         let use_button = show_choice(&adapter.adapters, &chosen)
             .then(|| adapter_use_button(a, &chosen, adapter.active.as_ref()))
             .flatten()
@@ -735,7 +735,7 @@ impl Adapter {
                     )
                     .child(ui::hint(t("ui.adapter.restore_short"), cx))
                 } else {
-                    // One BlueCaster cannot use keeps its driver (issue #86)
+                    // One KikuLink cannot use keeps its driver (issue #86)
                     d.child(
                         ui::button(key_id("assign", id), t("ui.adapter.assign_winusb"), ButtonKind::Strong)
                             .icon(icon(IconName::Shield))
@@ -821,7 +821,7 @@ impl Adapter {
             });
 
         ui::card(cx)
-            // The adapter BlueCaster has open
+            // The adapter KikuLink has open
             .when(active, |d| d.border_color(p.accent_fill))
             .child(head)
             .child(div().flex().flex_wrap().gap(theme::S3).child(driver_box).child(firmware_box))
@@ -1208,7 +1208,7 @@ impl Render for Adapter {
         let chosen = snap.settings.adapter_id.clone();
         // The order shown; the chip section goes with its adapter in it
         let sorted = usable_first(&adapter.adapters);
-        // The card the chip choice goes in; none for an adapter BlueCaster cannot
+        // The card the chip choice goes in; none for an adapter KikuLink cannot
         // use, the choice then stands on its own below the cards
         let chip_at = chip_card(&sorted);
 

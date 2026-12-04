@@ -1,15 +1,15 @@
 #Requires -Version 7.2
 <#
 .SYNOPSIS
-Keeps the updater key under %USERPROFILE%\.bluecaster (DPAPI) and builds a
+Keeps the updater key under %USERPROFILE%\.kikulink (DPAPI) and builds a
 signed release, then publishes it to Supabase, in one run.
 
 .DESCRIPTION
 One-time set-up. Put the two files here (the same names installer/README.md
 gives the key pair):
 
-    %USERPROFILE%\.bluecaster\updater.key     the private key (TAURI_SIGNING_PRIVATE_KEY)
-    %USERPROFILE%\.bluecaster\updater.pub     its public key (BLUECASTER_UPDATER_PUBKEY)
+    %USERPROFILE%\.kikulink\updater.key     the private key (TAURI_SIGNING_PRIVATE_KEY)
+    %USERPROFILE%\.kikulink\updater.pub     its public key (KIKULINK_UPDATER_PUBKEY)
 
 then import them once:
 
@@ -32,7 +32,7 @@ through the publish-release Edge Function (the HMAC token in
 publish-token.dpapi) and reads the result back from the public bucket.
 
 Neither the key nor the password is ever printed or written outside
-%USERPROFILE%\.bluecaster.
+%USERPROFILE%\.kikulink.
 #>
 [CmdletBinding()]
 param(
@@ -43,14 +43,14 @@ param(
     [string]$KeyFile,
     [string]$PubFile,
     [switch]$DeletePlainKey,
-    [string]$Repo = 'ThemeHackers/BlueCaster',
-    [string]$PublicBase = 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases'
+    [string]$Repo = 'ThemeHackers/kiku-link',
+    [string]$PublicBase = 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases'
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$stateDir = Join-Path $env:USERPROFILE '.bluecaster'
+$stateDir = Join-Path $env:USERPROFILE '.kikulink'
 if (-not (Test-Path -LiteralPath $stateDir -PathType Container)) {
     New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
 }
@@ -122,7 +122,7 @@ if ($Import) {
     if ($password) { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $password }
     else { Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue }
     $cargoArgs = @('run', '--quiet', '--locked', '--manifest-path', (Join-Path $repo 'Cargo.toml'), '-p', 'sign-update', '--')
-    $probe = Join-Path ([IO.Path]::GetTempPath()) "bluecaster-sign-probe-$([guid]::NewGuid().ToString('N')).txt"
+    $probe = Join-Path ([IO.Path]::GetTempPath()) "kikulink-sign-probe-$([guid]::NewGuid().ToString('N')).txt"
     Set-Content -LiteralPath $probe -Value 'probe' -Encoding ascii
     try {
         Write-Host "Checking the key pair on $version..."
@@ -162,7 +162,7 @@ if ($Import) {
 
 # --- Build + publish -------------------------------------------------------
 Assert-True (Test-Path -LiteralPath $keyDpapi -PathType Leaf) "No stored key: put the pair in $stateDir and run 'pwsh installer/sign-and-publish.ps1 -Import' once"
-Assert-True (Test-Path -LiteralPath $PubFile -PathType Leaf) "Missing $PubFile (BLUECASTER_UPDATER_PUBKEY): put it back or pass -PubFile"
+Assert-True (Test-Path -LiteralPath $PubFile -PathType Leaf) "Missing $PubFile (KIKULINK_UPDATER_PUBKEY): put it back or pass -PubFile"
 
 $env:TAURI_SIGNING_PRIVATE_KEY = Read-Dpapi $keyDpapi
 [Environment]::SetEnvironmentVariable('TAURI_SIGNING_PRIVATE_KEY_PATH', $null)
@@ -172,9 +172,9 @@ if (Test-Path -LiteralPath $pwDpapi -PathType Leaf) {
     Assert-True (Test-Path -LiteralPath $pwNone -PathType Leaf) "Neither $pwDpapi nor $pwNone exists: run -Import again"
     Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
 }
-$env:BLUECASTER_UPDATER_PUBKEY = $PubFile
+$env:KIKULINK_UPDATER_PUBKEY = $PubFile
 
-Write-Host "BlueCaster $version ($Arch) -> $OutDir"
+Write-Host "KikuLink $version ($Arch) -> $OutDir"
 & (Join-Path $PSScriptRoot 'build-release.ps1') -Arch $Arch -OutDir $OutDir -Repo $Repo
 
 $manifestPath = Join-Path $OutDir 'latest.json'
@@ -229,7 +229,7 @@ $head = Invoke-WebRequest -Method Head -Uri ([string]$remoteEntry.url) -TimeoutS
 Assert-True ($head.StatusCode -eq 200) "$($remoteEntry.url) answered $($head.StatusCode)"
 
 Write-Host ''
-Write-Host "Published BlueCaster $version ($platform)"
+Write-Host "Published KikuLink $version ($platform)"
 Write-Host "  channels: $(($channels | ForEach-Object { "$PublicBase/channels/$_.json" }) -join ' ')"
 Write-Host "  manifest: $manifestUrl"
 Write-Host "  setup:    $($remoteEntry.url)"

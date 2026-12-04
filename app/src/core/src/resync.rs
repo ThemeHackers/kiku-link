@@ -1,4 +1,4 @@
-//! `bluecaster-core.exe --resync`: asks the running core of this user to
+//! `kikulink-core.exe --resync`: asks the running core of this user to
 //! restart the A2DP stream (stream.resync over its pipe): headphones that
 //! grew their playout buffer on their own start it from scratch, with about
 //! 50 ms of silence instead of a reconnection. Meant for a shortcut key.
@@ -22,7 +22,7 @@ async fn request_resync(names: &[String]) -> std::io::Result<Option<String>> {
     let io = |e: ipc::FrameError| std::io::Error::other(e.to_string());
     let hello = ClientMessage::Hello {
         protocol: PROTOCOL_VERSION,
-        client: format!("bluecaster-resync/{}", env!("CARGO_PKG_VERSION")),
+        client: format!("kikulink-resync/{}", env!("CARGO_PKG_VERSION")),
     };
     ipc::write_frame(&mut wr, &hello).await.map_err(io)?;
     ipc::write_frame(&mut wr, &ClientMessage::Request { id: 1, call: Method::StreamResync }).await.map_err(io)?;
@@ -44,13 +44,13 @@ async fn request_resync(names: &[String]) -> std::io::Result<Option<String>> {
 
 pub fn run() -> i32 {
     if !win_sys::single_instance::is_held(&ipc::core_mutex_name()) {
-        eprintln!("bluecaster-core --resync: BlueCaster is not running");
+        eprintln!("kikulink-core --resync: KikuLink is not running");
         return 2;
     }
     let sid = match win_sys::pipe::current_user_sid() {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("bluecaster-core --resync: user SID: {e}");
+            eprintln!("kikulink-core --resync: user SID: {e}");
             return 1;
         }
     };
@@ -58,22 +58,22 @@ pub fn run() -> i32 {
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("bluecaster-core --resync: {e}");
+            eprintln!("kikulink-core --resync: {e}");
             return 1;
         }
     };
     match rt.block_on(async { tokio::time::timeout(REQUEST_TIMEOUT, request_resync(&names)).await }) {
         Ok(Ok(None)) => 0,
         Ok(Ok(Some(code))) => {
-            eprintln!("bluecaster-core --resync: {code}");
+            eprintln!("kikulink-core --resync: {code}");
             1
         }
         Ok(Err(e)) => {
-            eprintln!("bluecaster-core --resync: {e}");
+            eprintln!("kikulink-core --resync: {e}");
             1
         }
         Err(_) => {
-            eprintln!("bluecaster-core --resync: no answer");
+            eprintln!("kikulink-core --resync: no answer");
             1
         }
     }

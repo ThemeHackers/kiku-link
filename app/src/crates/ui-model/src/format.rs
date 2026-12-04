@@ -46,7 +46,7 @@ pub(crate) fn js_trim(s: &str) -> &str {
 }
 
 /// The app's own folders: a path is kept from one of these on
-const APP_FOLDERS: &[&str] = &["bluecaster", "a2dpwb", "a2dp windows bridge"];
+const APP_FOLDERS: &[&str] = &["kikulink", "a2dpwb", "a2dp windows bridge"];
 const NOBODY: &[&str] = &["public", "default", "default user", "all users"];
 
 /// Names and addresses seen so far -> their number: the same one the same
@@ -86,8 +86,8 @@ where
 /// Masks what identifies the user, the PC and their devices, as the core's
 /// mask_identifiers: device names in typographic quotes (“...”, how the core
 /// logs them) -> "<device-N>", paths -> "<path>" and the part from the app's
-/// own folder on ("<path>\BlueCaster\logs\x.log") or their last part alone
-/// ("<path>\bluecaster-core.exe"), the Windows user name in a path without a
+/// own folder on ("<path>\KikuLink\logs\x.log") or their last part alone
+/// ("<path>\kikulink-core.exe"), the Windows user name in a path without a
 /// drive ("\Users\<name>\...") -> x's, Windows account SIDs (the IPC pipe's
 /// name) -> "<sid>", Bluetooth addresses "AC:80:0A:12:34:56"
 /// (or with '-', or the 12 hex digits alone: Windows' Bluetooth device IDs,
@@ -348,7 +348,7 @@ fn mask_drive_paths(text: &str) -> String {
 
 /// A SID with a machine part, S-1-5-21-a-b-c-rid (five or more numbers);
 /// not in a longer word (a '-' on either side is fine: the pipe's
-/// bluecaster-<sid>-<instance>) -> `<sid>`
+/// kikulink-<sid>-<instance>) -> `<sid>`
 fn mask_sids(text: &str) -> String {
     let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
@@ -588,31 +588,31 @@ mod tests {
     #[test]
     fn masks_a_path_above_the_apps_own_folder_or_all_but_its_last_part() {
         assert_eq!(
-            m(r"settings folder: C:\Users\Taro Yamada\AppData\Roaming\BlueCaster"),
-            r"settings folder: <path>\BlueCaster"
+            m(r"settings folder: C:\Users\Taro Yamada\AppData\Roaming\KikuLink"),
+            r"settings folder: <path>\KikuLink"
         );
         assert_eq!(
-            m(r"dump: C:\Users\admin\AppData\Roaming\BlueCaster\logs\crash\bluecaster-core-20261022-235220-831.dmp"),
-            r"dump: <path>\BlueCaster\logs\crash\bluecaster-core-20261022-235220-831.dmp"
+            m(r"dump: C:\Users\admin\AppData\Roaming\KikuLink\logs\crash\kikulink-core-20261022-235220-831.dmp"),
+            r"dump: <path>\KikuLink\logs\crash\kikulink-core-20261022-235220-831.dmp"
         );
-        assert_eq!(m(r"C:\Program Files\BlueCaster\bluecaster-ui.exe"), r"<path>\BlueCaster\bluecaster-ui.exe");
+        assert_eq!(m(r"C:\Program Files\KikuLink\kikulink-ui.exe"), r"<path>\KikuLink\kikulink-ui.exe");
         assert_eq!(
-            m(r"starting: pid 1, I:\A2DP-Windows-Bridge\target\release\bluecaster-core.exe"),
-            r"starting: pid 1, <path>\bluecaster-core.exe"
+            m(r"starting: pid 1, I:\A2DP-Windows-Bridge\target\release\kikulink-core.exe"),
+            r"starting: pid 1, <path>\kikulink-core.exe"
         );
         assert_eq!(m(r"C:\Users\山田太郎\Music\foobar2000\foobar2000.exe"), r"<path>\foobar2000.exe");
         // The last part takes the text after it, but not another path; a trailing separator keeps the folder
         assert_eq!(
-            m(r"HCI capture running: C:\x\BlueCaster\hci.pklg (3.0 MB)"),
-            r"HCI capture running: <path>\BlueCaster\hci.pklg (3.0 MB)"
+            m(r"HCI capture running: C:\x\KikuLink\hci.pklg (3.0 MB)"),
+            r"HCI capture running: <path>\KikuLink\hci.pklg (3.0 MB)"
         );
         assert_eq!(m(r"moved C:\a\b\x.bin to C:\a\c\x.bin"), r"moved <path>\x.bin to <path>\x.bin");
         // Issue #86: BTstack's Realtek line, the second path in quotes
         assert_eq!(
             m(
-                r"Using firmware 'C:\Users\taro\AppData\Roaming\BlueCaster\firmware/rtl8761bu_fw' and config 'C:\Users\taro\AppData\Roaming\BlueCaster\firmware/rtl8761bu_config'"
+                r"Using firmware 'C:\Users\taro\AppData\Roaming\KikuLink\firmware/rtl8761bu_fw' and config 'C:\Users\taro\AppData\Roaming\KikuLink\firmware/rtl8761bu_config'"
             ),
-            r"Using firmware '<path>\BlueCaster\firmware/rtl8761bu_fw' and config '<path>\BlueCaster\firmware/rtl8761bu_config'"
+            r"Using firmware '<path>\KikuLink\firmware/rtl8761bu_fw' and config '<path>\KikuLink\firmware/rtl8761bu_config'"
         );
         assert_eq!(m("folder C:\\a\\b\\\n"), "folder <path>\\b\\\n");
         assert_eq!(m(r"C:\ only"), r"<path>\ only");
@@ -626,14 +626,14 @@ mod tests {
             m("at 23:52:25 LE Audio: 46 kHz, x:y, C: drive, https://a.b/c"),
             "at 23:52:25 LE Audio: 46 kHz, x:y, C: drive, https://a.b/c"
         );
-        assert_eq!(m(r"\\.\pipe\bluecaster-x"), r"\\.\pipe\bluecaster-x");
+        assert_eq!(m(r"\\.\pipe\kikulink-x"), r"\\.\pipe\kikulink-x");
     }
 
     #[test]
     fn masks_the_windows_user_name_in_a_path_without_a_drive() {
         assert_eq!(
-            m(r"\Users\Taro Yamada\AppData\Roaming\BlueCaster"),
-            r"\Users\xxxxxxxxxxx\AppData\Roaming\BlueCaster"
+            m(r"\Users\Taro Yamada\AppData\Roaming\KikuLink"),
+            r"\Users\xxxxxxxxxxx\AppData\Roaming\KikuLink"
         );
         assert_eq!(m(r"\Users\山田太郎\AppData"), r"\Users\xxxx\AppData");
         assert_eq!(m("/users/taro/x.txt"), "/users/xxxx/x.txt");
@@ -645,15 +645,15 @@ mod tests {
     #[test]
     fn masks_account_sids() {
         assert_eq!(
-            m(r"IPC: listening on \\.\pipe\bluecaster-S-1-5-21-2123068572-4202720387-3275098450-1001"),
-            r"IPC: listening on \\.\pipe\bluecaster-<sid>"
+            m(r"IPC: listening on \\.\pipe\kikulink-S-1-5-21-2123068572-4202720387-3275098450-1001"),
+            r"IPC: listening on \\.\pipe\kikulink-<sid>"
         );
         assert_eq!(m("user S-1-5-21-1-2-3-500, then"), "user <sid>, then");
         // Well-known SIDs, the start of one, a longer word
         assert_eq!(m("S-1-5-18 S-1-5-32-544 S-1-5-21- S-1-"), "S-1-5-18 S-1-5-32-544 S-1-5-21- S-1-");
         assert_eq!(
-            m("xS-1-5-21-1-2-3-4 S-1-5-21-1-2-3-4x bluecaster-S-1-5-21-1-2-3-4-dev"),
-            "xS-1-5-21-1-2-3-4 S-1-5-21-1-2-3-4x bluecaster-<sid>-dev"
+            m("xS-1-5-21-1-2-3-4 S-1-5-21-1-2-3-4x kikulink-S-1-5-21-1-2-3-4-dev"),
+            "xS-1-5-21-1-2-3-4 S-1-5-21-1-2-3-4x kikulink-<sid>-dev"
         );
     }
 

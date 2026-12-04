@@ -356,7 +356,7 @@ mod tests {
                 CreateWindowExW(
                     WINDOW_EX_STYLE(0),
                     w!("STATIC"),
-                    w!("bluecaster notify test"),
+                    w!("kikulink notify test"),
                     WINDOW_STYLE(0),
                     0,
                     0,

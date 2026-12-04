@@ -1,11 +1,11 @@
-//! The command line: `bluecaster-core --cli -d XX:XX:XX:XX:XX:XX [options]`.
+//! The command line: `kikulink-core --cli -d XX:XX:XX:XX:XX:XX [options]`.
 //! The options are v1's; streaming goes through the same core service as the
 //! resident process.
 //!
 //! Without -d (and without a receiver giving its address), the first
 //! Windows-paired device whose class of device is Audio/Video is used, as v1
 //! did; -l lists the devices Windows has paired. Both read Windows' device
-//! list only: the adapter BlueCaster uses is not touched.
+//! list only: the adapter KikuLink uses is not touched.
 //!
 //! `--le-audio` (implied by `--le-device` and `--le-scan`) streams LC3 over
 //! LE Audio (experimental) instead: v1's le_audio_cli.cpp flow and printed
@@ -43,7 +43,7 @@ macro_rules! out {
     }};
 }
 
-use bluecaster_core::{
+use kikulink_core::{
     HeadsetMic, Service, ServiceEvent, ServiceOptions, SourceRequest, StreamRequest, StreamState, VolumeSync,
 };
 use bt_host::HciCapture;
@@ -53,7 +53,7 @@ use hci_transport::UsbSelector;
 use win_sys::bt_paired::{self, PairedDevice};
 
 const USAGE: &str = "\
-Usage: bluecaster-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
+Usage: kikulink-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
 
   -d <address>          Bluetooth address of the headphones / receiver
                         (default: the first audio device paired with Windows)
@@ -94,7 +94,7 @@ Usage: bluecaster-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
                         Audio devices too; with --asha: scan first, then
                         connect, as the window does)
   --probe               read what the adapter answers (read commands only, no
-                        HCI init; for adapters BlueCaster cannot use yet), save it
+                        HCI init; for adapters KikuLink cannot use yet), save it
                         to logs\\probe and exit
   --script <file>       run a chip script on the adapter in place of HCI init
                         (docs/chip-support.md), save its report and exit
@@ -251,7 +251,7 @@ Development / testing:
   --wait-off            headphones turned off: wait for them, as the app does
   --services            once streaming, list the services the device gives in SDP
   --ipc                 serve the IPC pipe during the run (needs
-                        BLUECASTER_INSTANCE, so it never takes the installed
+                        KIKULINK_INSTANCE, so it never takes the installed
                         core's pipe)
   --eq <point>[,<point>...]
                         the playback EQ on, a point as <Hz>:<dB>[:<Q>[:<type>]]
@@ -323,7 +323,7 @@ struct Args {
     headset_mic: HeadsetMic,
     mic_output: Option<String>,
     /// --voice-codec: the best call codec (None: Auto)
-    voice_codec: Option<bluecaster_core::VoiceCodec>,
+    voice_codec: Option<kikulink_core::VoiceCodec>,
     /// --mic-rate: the LE Audio microphone's rate (None: Auto)
     mic_rate: Option<u32>,
     /// --eq: the playback EQ's points (empty: off)
@@ -342,7 +342,7 @@ struct Args {
     /// --test-tone-quad: the test tone in four channels
     test_tone_quad: bool,
     /// --test-signal: a test signal in place of the test tone
-    test_signal: Option<bluecaster_core::measure::Signal>,
+    test_signal: Option<kikulink_core::measure::Signal>,
     /// --session-agent (or --capture-agent): the session-bound work runs in
     /// the session agent (agent.rs)
     session_agent: bool,
@@ -387,7 +387,7 @@ struct HidArgs {
     le_devices: Vec<String>,
     /// --hid-scan <seconds>
     scan: Option<u32>,
-    /// --hid-connect: BlueCaster opens the connection
+    /// --hid-connect: KikuLink opens the connection
     connect: Option<String>,
     /// --hid-inject: the input goes to Windows (never over --hci-tcp)
     inject: bool,
@@ -621,7 +621,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--voice-codec" => {
                 let v = value(&mut it, "--voice-codec")?;
                 a.voice_codec = Some(
-                    bluecaster_core::VoiceCodec::from_name(&v).ok_or("--voice-codec takes cvsd, msbc or lc3_swb")?,
+                    kikulink_core::VoiceCodec::from_name(&v).ok_or("--voice-codec takes cvsd, msbc or lc3_swb")?,
                 );
             }
             "--mic-gain" => {
@@ -673,7 +673,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 let v = value(&mut it, "--test-signal")?;
                 a.test_tone = true;
                 a.test_signal =
-                    Some(bluecaster_core::measure::Signal::parse(&v).map_err(|e| format!("--test-signal: {e}"))?);
+                    Some(kikulink_core::measure::Signal::parse(&v).map_err(|e| format!("--test-signal: {e}"))?);
             }
             "--session-agent" | "--capture-agent" => a.session_agent = true,
             "--duration" => a.duration = Some(value(&mut it, "--duration")?.parse().map_err(|_| "bad --duration")?),
@@ -700,7 +700,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 a.asha.delay_ms = v
                     .parse()
                     .ok()
-                    .filter(|&ms| ms <= bluecaster_core::asha::MAX_DELAY_MS)
+                    .filter(|&ms| ms <= kikulink_core::asha::MAX_DELAY_MS)
                     .ok_or("--asha-delay takes milliseconds (0 to 500)")?;
             }
             "--asha-volume" => {
@@ -916,13 +916,13 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
     if a.ipc && ipc::instance_suffix().is_empty() {
-        eoutln!("--ipc needs BLUECASTER_INSTANCE (a test instance's own pipe)");
+        eoutln!("--ipc needs KIKULINK_INSTANCE (a test instance's own pipe)");
         return 2;
     }
     let (tx, rx) = mpsc::channel();
     let service = Arc::new(Service::new(
         ServiceOptions {
-            config_dir: bluecaster_core::paths::config_dir(),
+            config_dir: kikulink_core::paths::config_dir(),
             hci_tcp: a.hci_tcp.clone(),
             capture: capture.clone(),
             afh: a.afh.clone(),
@@ -934,9 +934,9 @@ pub fn run(args: &[String]) -> i32 {
         serve_ipc(service.clone());
     }
     if !a.eq.is_empty() {
-        let eq = bluecaster_core::media_eq::MediaEq { enabled: true, bands: a.eq.clone() };
+        let eq = kikulink_core::media_eq::MediaEq { enabled: true, bands: a.eq.clone() };
         outln!("Playback EQ: {} point(s)", eq.settings().bands().len());
-        bluecaster_core::media_eq::apply(Some(&eq));
+        kikulink_core::media_eq::apply(Some(&eq));
     }
     // --headset-mic-toggle: the stack offers HFP audio from the start, as
     // a stream started in headset mode would
@@ -980,7 +980,7 @@ pub fn run(args: &[String]) -> i32 {
     if let (Some(secs), true) = (a.scan, a.le.on) {
         // The app's device scan: the classic devices, and the LE Audio ones
         // of an LE scan beside it
-        service.set_le_audio_cli(bluecaster_core::LeCliOptions { mcp_dry_run: a.le.mcp_dry_run, ..Default::default() });
+        service.set_le_audio_cli(kikulink_core::LeCliOptions { mcp_dry_run: a.le.mcp_dry_run, ..Default::default() });
         let code = match service.scan_devices(secs, &mut |_| {}) {
             Ok(found) => {
                 print_scanned(&found);
@@ -1028,10 +1028,10 @@ pub fn run(args: &[String]) -> i32 {
                         outln!("{line}");
                     }
                 }
-                outln!("\n{}", bluecaster_core::probe_report::summary_line(&report));
+                outln!("\n{}", kikulink_core::probe_report::summary_line(&report));
                 let adapter = a.usb.as_ref().map(|(u, _)| u.as_str());
-                match bluecaster_core::probe_report::save(
-                    &bluecaster_core::paths::config_dir(),
+                match kikulink_core::probe_report::save(
+                    &kikulink_core::paths::config_dir(),
                     &report,
                     adapter,
                     env!("CARGO_PKG_VERSION"),
@@ -1098,7 +1098,7 @@ pub fn run(args: &[String]) -> i32 {
 
     // The measuring receiver: its IP for the statistics and, without -d, its
     // Bluetooth address as the device to stream to
-    let receiver = bluecaster_core::receiver::ReceiverClient::new();
+    let receiver = kikulink_core::receiver::ReceiverClient::new();
     let mut device_arg = a.device.clone();
     // Hearing aids alone (ASHA, a proof of concept): the first one is the
     // device; the session finds the other side of its pair itself
@@ -1107,7 +1107,7 @@ pub fn run(args: &[String]) -> i32 {
         device_arg = a.asha.aids.first().cloned();
     }
     if let Some(target) = &a.remote_sink {
-        use bluecaster_core::receiver;
+        use kikulink_core::receiver;
         let Some((host, port)) = receiver::split_target(target) else {
             eoutln!("Bad --remote-sink {target}");
             return 2;
@@ -1180,7 +1180,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     };
-    bluecaster_core::measure::set_signal(a.test_signal);
+    kikulink_core::measure::set_signal(a.test_signal);
     let source = if a.test_tone {
         SourceRequest::TestTone
     } else {
@@ -1223,11 +1223,11 @@ pub fn run(args: &[String]) -> i32 {
         max_media_payload: a.max_packet,
         le: None,
         asha: match a.asha.aids.first().and_then(|aid| parse_device_address(aid)) {
-            Some(_) if aids_alone => Some(bluecaster_core::stream::AshaRequest::Device),
-            Some(aid) => Some(bluecaster_core::stream::AshaRequest::Beside {
+            Some(_) if aids_alone => Some(kikulink_core::stream::AshaRequest::Device),
+            Some(aid) => Some(kikulink_core::stream::AshaRequest::Beside {
                 aid,
                 delay_ms: a.asha.delay_ms,
-                volume: a.asha.volume.unwrap_or(bluecaster_core::asha::DEFAULT_VOLUME),
+                volume: a.asha.volume.unwrap_or(kikulink_core::asha::DEFAULT_VOLUME),
             }),
             None => None,
         },
@@ -1320,7 +1320,7 @@ fn stream_session(
     service: &Service,
     rx: &mpsc::Receiver<ServiceEvent>,
     running: &AtomicBool,
-    receiver: &bluecaster_core::receiver::ReceiverClient,
+    receiver: &kikulink_core::receiver::ReceiverClient,
     restart: Option<&StreamRequest>,
     code: &mut i32,
 ) -> bool {
@@ -1522,7 +1522,7 @@ const LE_REJOIN_EVERY: Duration = Duration::from_secs(4);
 const LE_REJOIN_SCAN: Duration = Duration::from_millis(1500);
 
 /// The entries of Service::scan_devices, one line each
-fn print_scanned(found: &[bluecaster_core::ScannedDevice]) {
+fn print_scanned(found: &[kikulink_core::ScannedDevice]) {
     for d in found {
         let kind = match d.hid_le {
             Some(t) => {
@@ -1729,7 +1729,7 @@ fn record_held(lines: &[String]) -> usize {
 }
 
 fn le_print_stats(host: &bt_host::BtHost) {
-    outln!("{}", bluecaster_core::le_stats_line(&host.le_stream_stats()));
+    outln!("{}", kikulink_core::le_stats_line(&host.le_stream_stats()));
 }
 
 /// What the CLI needs of the LE core (v1 le_audio::Core): [`bt_host::BtHost`],
@@ -1849,8 +1849,8 @@ fn run_script(service: &Service, file: &std::path::Path, allow_writes: bool, ada
                 Some(e) => outln!("\nStopped at {e}"),
                 None => outln!("\n{} of {total} lines done", report.steps.len()),
             }
-            match bluecaster_core::probe_report::save_script(
-                &bluecaster_core::paths::config_dir(),
+            match kikulink_core::probe_report::save_script(
+                &kikulink_core::paths::config_dir(),
                 &report,
                 &text,
                 adapter,
@@ -2069,19 +2069,19 @@ fn le_setup(
 ) -> Result<bt_host::LeStreamStarted, String> {
     // (a failed connection printed why)
     let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
-    host.le_start_stream(ids, request.clone(), &bluecaster_core::le_silence_set)
+    host.le_start_stream(ids, request.clone(), &kikulink_core::le_silence_set)
 }
 
 /// The LE Audio source of the command line: the test tone, a virtual
 /// device, or system audio
 fn le_source(a: &Args) -> SourceRequest {
     audio_capture::set_test_tone_quad(a.test_tone_quad);
-    bluecaster_core::measure::set_signal(a.test_signal);
+    kikulink_core::measure::set_signal(a.test_signal);
     if a.test_tone_quad {
         // Each channel to its own output: the auto matrix, not the one
         // saved in the app (a manual matrix may fold the back into the
         // front, so a speaker would hear two channels' beeps)
-        bluecaster_core::matrix_mix::handle(bluecaster_core::matrix_mix::Target::Auracast).set(Default::default());
+        kikulink_core::matrix_mix::handle(kikulink_core::matrix_mix::Target::Auracast).set(Default::default());
         println!("Auracast mixer: auto (for --test-tone-quad; the saved one is left as it is)");
     }
     if a.test_tone {
@@ -2124,8 +2124,8 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
         b.latency = bt_host::BroadcastLatency::parse(l).unwrap_or_default();
     }
     if let Some(pct) = le.broadcast_volume {
-        let level = (u32::from(pct) * u32::from(bluecaster_core::broadcast_volume::MAX_LEVEL)).div_ceil(100);
-        bluecaster_core::broadcast_volume::set_level(level as u8);
+        let level = (u32::from(pct) * u32::from(kikulink_core::broadcast_volume::MAX_LEVEL)).div_ceil(100);
+        kikulink_core::broadcast_volume::set_level(level as u8);
     }
     outln!("Starting the broadcast \"{}\"...", b.name.trim());
     service.start_streaming(request);
@@ -2145,7 +2145,7 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
                 let jobs = le
                     .assist
                     .iter()
-                    .map(|spec| bluecaster_core::auracast_assist::Job {
+                    .map(|spec| kikulink_core::auracast_assist::Job {
                         address: spec.target.clone(),
                         name: String::new(),
                         broadcast: usize::from(spec.broadcast.or(le.assist_broadcast).unwrap_or(1) - 1),
@@ -2154,13 +2154,13 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
                         leave: le.assist_leave,
                     })
                     .collect();
-                let out: bluecaster_core::auracast_assist::Out = Arc::new(|line: &str| outln!("{line}"));
+                let out: kikulink_core::auracast_assist::Out = Arc::new(|line: &str| outln!("{line}"));
                 assistants =
-                    Some(bluecaster_core::auracast_assist::Assistants::start(move || Some(host.clone()), jobs, out));
+                    Some(kikulink_core::auracast_assist::Assistants::start(move || Some(host.clone()), jobs, out));
             }
         }
     }
-    let receiver = bluecaster_core::receiver::ReceiverClient::new();
+    let receiver = kikulink_core::receiver::ReceiverClient::new();
     stream_session(a, service, rx, running, &receiver, None, &mut code);
     if let Some(a) = assistants {
         a.stop();
@@ -2174,7 +2174,7 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
 /// The LE Audio flow (v1 le_audio_cli_run); the process exit code
 fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
     let le = &a.le;
-    service.set_le_audio_cli(bluecaster_core::LeCliOptions {
+    service.set_le_audio_cli(kikulink_core::LeCliOptions {
         mcp_dry_run: le.mcp_dry_run,
         ccp_sim: le.ccp_sim.clone(),
         ccp_console: le.ccp_console,
@@ -2240,7 +2240,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
     // The headset microphone (--headset-mic): its output resolved and
     // checked as in the app, before the stream asks for it
     let source = le_source(a);
-    let mic_target = match bluecaster_core::le_mic_target(a.headset_mic.is_on(), a.mic_output.as_deref(), &source) {
+    let mic_target = match kikulink_core::le_mic_target(a.headset_mic.is_on(), a.mic_output.as_deref(), &source) {
         Ok(t) => t,
         Err(m) => {
             outln!("Microphone: not used ({m})");
@@ -2271,7 +2271,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
 
     // Audio at the LC3 rate (WASAPI converts to it)
     let mut rc = 0;
-    let start_audio = |started: &bt_host::LeStreamStarted| match bluecaster_core::LeAudioPath::start(
+    let start_audio = |started: &bt_host::LeStreamStarted| match kikulink_core::LeAudioPath::start(
         &source,
         started,
         host.stats().clone(),
@@ -2304,9 +2304,9 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
     let mut mic_streams = 1;
     let start_mic = |started: &mut bt_host::LeStreamStarted, n: u32| {
         let target = mic_target.as_ref()?;
-        let dsp = bluecaster_core::MicDsp::new();
-        bluecaster_core::apply_mic_processing(&dsp, &a.mic_processing);
-        match bluecaster_core::start_mic(started, target, n, dsp) {
+        let dsp = kikulink_core::MicDsp::new();
+        kikulink_core::apply_mic_processing(&dsp, &a.mic_processing);
+        match kikulink_core::start_mic(started, target, n, dsp) {
             Ok(Some(m)) => {
                 outln!("Microphone: LC3 at {} Hz -> {}", m.rate(), m.target());
                 Some(m)
@@ -2327,7 +2327,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
     // Test only: the headset volume synced with a simulated Windows volume
     let mut sim_volume = None;
     if let Some(spec) = &le.sim_volume {
-        match bluecaster_core::volume_sync::SimulatedWindowsVolume::parse(spec) {
+        match kikulink_core::volume_sync::SimulatedWindowsVolume::parse(spec) {
             Some(v) => sim_volume = Some(v),
             None => {
                 eoutln!("Invalid --le-sim-volume {spec}");
@@ -2353,7 +2353,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
             le_print_stats(&host);
         }
         if let Some(v) = sim_volume.as_mut() {
-            v.tick(&bluecaster_core::volume_sync::LeHeadphones(&host));
+            v.tick(&kikulink_core::volume_sync::LeHeadphones(&host));
         }
         // A member left while the others play on: looked for, then the
         // stream is set up again with it
@@ -2635,7 +2635,7 @@ mod tests {
         // As run_test.py --le-audio calls it
         let a = parse(&args(
             "--cli --hci-tcp 127.0.0.1:9610 --le-audio -d 00:A2:D0:00:00:12 --le-device 00:A2:D0:00:00:13 \
-             --test-tone --duration 5 --hci-capture out\\bluecaster.pklg --le-sim-volume 64,3:90",
+             --test-tone --duration 5 --hci-capture out\\kikulink.pklg --le-sim-volume 64,3:90",
         ))
         .unwrap();
         assert!(a.le.on && a.test_tone);
@@ -2679,7 +2679,7 @@ mod tests {
         assert_eq!(parse(&args("--cli --mic-gain 30")).err().as_deref(), Some("--mic-gain takes -12 to 24 (dB)"));
         // The microphone's codec (run_test.py's voice-limit cases)
         let a = parse(&args("--cli --headset-mic --voice-codec msbc --mic-rate 16000")).unwrap();
-        assert_eq!((a.voice_codec, a.mic_rate), (Some(bluecaster_core::VoiceCodec::Msbc), Some(16000)));
+        assert_eq!((a.voice_codec, a.mic_rate), (Some(kikulink_core::VoiceCodec::Msbc), Some(16000)));
         assert!(parse(&args("--cli --voice-codec lc3")).is_err());
         assert!(parse(&args("--cli --mic-rate x")).is_err());
 
@@ -2781,9 +2781,9 @@ mod tests {
     #[test]
     fn auracast_options() {
         let a =
-            parse(&args("--cli --hci-tcp 127.0.0.1:9900 --auracast BlueCaster-test --test-tone --duration 5")).unwrap();
+            parse(&args("--cli --hci-tcp 127.0.0.1:9900 --auracast KikuLink-test --test-tone --duration 5")).unwrap();
         assert!(a.le.on && a.test_tone && a.device.is_none());
-        assert_eq!(a.le.broadcast.as_deref(), Some("BlueCaster-test"));
+        assert_eq!(a.le.broadcast.as_deref(), Some("KikuLink-test"));
         assert!(a.le.broadcast_code.is_none() && !a.le.broadcast_mono && a.le.broadcast_layout.is_none());
         let layout = |s: &str| parse(&args(s)).map(|a| a.le.broadcast_layout);
         assert_eq!(layout("--cli --auracast Speakers --auracast-split").unwrap().as_deref(), Some("split"));
@@ -2840,7 +2840,7 @@ mod tests {
 
     #[test]
     fn every_le_case_of_run_test_parses() {
-        // tools/emu/le_audio_tests: bluecaster_args after the common ones
+        // tools/emu/le_audio_tests: kikulink_args after the common ones
         for extra in [
             &["--afh", "6,11"][..],
             &["--ccp-sim", "2:alerting;3:answered"],
@@ -2850,7 +2850,7 @@ mod tests {
             &["--mcp-dry-run"],
         ] {
             let mut v = args("--cli --hci-tcp 127.0.0.1:9600 --le-audio -d 00:A2:D0:00:00:12 --test-tone --duration 8");
-            v.extend(["--hci-capture".to_string(), r"C:\out dir\bluecaster.pklg".to_string()]);
+            v.extend(["--hci-capture".to_string(), r"C:\out dir\kikulink.pklg".to_string()]);
             v.extend(extra.iter().map(|s| s.to_string()));
             let a = parse(&v).unwrap_or_else(|e| panic!("{extra:?}: {e}"));
             assert!(a.le.on, "{extra:?}");

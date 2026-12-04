@@ -300,7 +300,7 @@ impl Settings {
                 },
                 cx,
             ))
-            // At logon: on starts BlueCaster with --background (only the tray
+            // At logon: on starts KikuLink with --background (only the tray
             // icon), off opens the window; it applies only with Windows
             .child(ui::toggle(
                 "start-minimized",

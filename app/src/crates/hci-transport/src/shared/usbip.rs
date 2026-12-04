@@ -37,7 +37,7 @@ const QUEUE_MAX: usize = 128;
 /// usbip.exe has this long to attach
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(15);
 
-const STRINGS: [&str; 4] = ["", "BlueCaster local development", "BlueCaster Shared Bluetooth", "BCST0001"];
+const STRINGS: [&str; 4] = ["", "KikuLink local development", "KikuLink Shared Bluetooth", "BCST0001"];
 
 fn device_descriptor() -> Vec<u8> {
     let (vid, pid) = VIRTUAL_CONTROLLER_USB_ID;
@@ -84,7 +84,7 @@ fn string_descriptor(n: usize) -> Option<Vec<u8>> {
 fn device_record() -> Vec<u8> {
     let (vid, pid) = VIRTUAL_CONTROLLER_USB_ID;
     let mut r = vec![0u8; 256];
-    r[..17].copy_from_slice(b"/local/bluecaster");
+    r[..17].copy_from_slice(b"/local/kikulink");
     let mut bus = [0u8; 32];
     bus[..BUSID.len()].copy_from_slice(BUSID.as_bytes());
     r.extend_from_slice(&bus);

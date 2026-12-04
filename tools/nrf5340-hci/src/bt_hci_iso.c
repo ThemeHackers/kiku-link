@@ -6,10 +6,10 @@
  */
 
 /*
- * BlueCaster: a copy of Zephyr's USB HCI class (nRF Connect SDK v3.4.1,
+ * KikuLink: a copy of Zephyr's USB HCI class (nRF Connect SDK v3.4.1,
  * zephyr/subsys/usb/device_next/class/bt_hci.c) with one change. The
  * stock class takes everything on the bulk OUT endpoint for ACL data; a
- * host that sends HCI ISO data on the same pipe (as BlueCaster does) has
+ * host that sends HCI ISO data on the same pipe (as KikuLink does) has
  * its BIS SDUs dropped as ACL of an unknown connection. Here the class learns the BIS handles from
  * the LE Create BIG Complete events it passes to the host, and a packet
  * on one of them is taken for ISO data (controllers number BIS their own
@@ -218,7 +218,7 @@ static void bt_hci_tx_sync_in(struct usbd_class_data *const c_data,
 	net_buf_unref(buf);
 }
 
-#if defined(CONFIG_BLUECASTER_TRACE)
+#if defined(CONFIG_KIKULINK_TRACE)
 static atomic_t trace_iso_out, trace_iso_err, trace_nocp, trace_evt;
 /* Longest waits in the last 2 s, us: for a TX buffer in the USB OUT
  * callback, in bt_send(), and between two USB OUT packets completing
@@ -236,7 +236,7 @@ static void trace_max(atomic_t *m, uint32_t start)
 }
 #endif
 
-/* BlueCaster: the BIS handles of the BIGs created, from the events. The
+/* KikuLink: the BIS handles of the BIGs created, from the events. The
  * SoftDevice Controller gives each new BIG new handles, so all 12-bit
  * handles are tracked; an ACL link that gets one takes it back.
  */
@@ -298,7 +298,7 @@ static void bt_hci_tx_thread(void *p1, void *p2, void *p3)
 		switch (type) {
 		case BT_HCI_H4_EVT:
 			learn_iso_handles(bt_buf);
-#if defined(CONFIG_BLUECASTER_TRACE)
+#if defined(CONFIG_KIKULINK_TRACE)
 			atomic_inc(bt_buf->data[0] == 0x13 ? &trace_nocp : &trace_evt);
 #endif
 			ep = bt_hci_get_int_in(c_data);
@@ -316,8 +316,8 @@ static void bt_hci_tx_thread(void *p1, void *p2, void *p3)
 	}
 }
 
-#if defined(CONFIG_BLUECASTER_TRACE)
-/* BlueCaster: ISO counters on the console every 2 s while they change */
+#if defined(CONFIG_KIKULINK_TRACE)
+/* KikuLink: ISO counters on the console every 2 s while they change */
 
 static void trace_fn(struct k_work *work)
 {
@@ -342,7 +342,7 @@ static K_WORK_DELAYABLE_DEFINE(trace_work, trace_fn);
 
 static void bt_hci_rx_thread(void *a, void *b, void *c)
 {
-#if defined(CONFIG_BLUECASTER_TRACE)
+#if defined(CONFIG_KIKULINK_TRACE)
 	k_work_reschedule(&trace_work, K_SECONDS(2));
 #endif
 	while (true) {
@@ -352,14 +352,14 @@ static void bt_hci_rx_thread(void *a, void *b, void *c)
 		/* FIXME: Do we need a separate thread for bt_send()? */
 		buf = k_fifo_get(&bt_hci_rx_queue, K_FOREVER);
 
-#if defined(CONFIG_BLUECASTER_TRACE)
+#if defined(CONFIG_KIKULINK_TRACE)
 		const bool iso = buf->len > 0 && buf->data[0] == BT_HCI_H4_ISO;
 #endif
-#if defined(CONFIG_BLUECASTER_TRACE)
+#if defined(CONFIG_KIKULINK_TRACE)
 		const uint32_t t0 = k_cycle_get_32();
 #endif
 		err = bt_send(buf);
-#if defined(CONFIG_BLUECASTER_TRACE)
+#if defined(CONFIG_KIKULINK_TRACE)
 		trace_max(&trace_send_max, t0);
 		if (iso) {
 			atomic_inc(err ? &trace_iso_err : &trace_iso_out);
@@ -450,7 +450,7 @@ static int bt_hci_acl_out_cb(struct usbd_class_data *const c_data,
 		goto restart_out_transfer;
 	}
 
-#if defined(CONFIG_BLUECASTER_TRACE)
+#if defined(CONFIG_KIKULINK_TRACE)
 	static uint32_t last_out;
 	const uint32_t now_out = k_cycle_get_32();
 
@@ -461,16 +461,16 @@ static int bt_hci_acl_out_cb(struct usbd_class_data *const c_data,
 	atomic_inc(&trace_chunks);
 #endif
 	if (hci_data->acl_buf == NULL) {
-		/* BlueCaster: ISO data shares the pipe, told apart by handle */
+		/* KikuLink: ISO data shares the pipe, told apart by handle */
 		const bool iso = buf->len >= 2 &&
 			is_iso_handle(sys_get_le16(buf->data) & 0x0FFF);
 
-#if defined(CONFIG_BLUECASTER_TRACE)
+#if defined(CONFIG_KIKULINK_TRACE)
 		const uint32_t t0 = k_cycle_get_32();
 #endif
 		hci_data->acl_buf = bt_buf_get_tx(iso ? BT_BUF_ISO_OUT : BT_BUF_ACL_OUT,
 						  K_FOREVER, buf->data, buf->len);
-#if defined(CONFIG_BLUECASTER_TRACE)
+#if defined(CONFIG_KIKULINK_TRACE)
 		trace_max(&trace_alloc_max, t0);
 #endif
 		if (hci_data->acl_buf == NULL) {

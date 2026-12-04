@@ -2029,7 +2029,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     }
     tracing::info!("codec selected: {}", kind.name());
     // The codec chosen with its card's "Show only supported options" off:
-    // its settings go by what BlueCaster has, not by what the device lists
+    // its settings go by what KikuLink has, not by what the device lists
     // (never under Auto-select, which keeps to what streams)
     let mut unlisted = (req.unlisted_options && req.codec == Some(kind)).then_some(kind);
     // What the device lists, to tell later whether the switch matters
@@ -2437,7 +2437,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             resync.pct()
         );
     } else {
-        tracing::info!("stream: restart after heavy loss off (BLUECASTER_RESYNC_LOSS_PCT=0)");
+        tracing::info!("stream: restart after heavy loss off (KIKULINK_RESYNC_LOSS_PCT=0)");
     }
     // Headset mode (developer mode): the voice link instead of A2DP
     let mut headset = crate::voice::HeadsetMode::new(req.headset_mic, req.mic_output.clone(), req.voice_codec)
@@ -2936,7 +2936,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                     );
                 } else if restart_why.is_none() {
                     // The adapter works, the headphones never answered: off
-                    // or out of range, not an error of BlueCaster
+                    // or out of range, not an error of KikuLink
                     inner.notify(StreamState::Idle, Msg::new("status.device_unreachable"));
                 } else {
                     inner.notify(StreamState::Error, Msg::new("error.reconnect_failed"));

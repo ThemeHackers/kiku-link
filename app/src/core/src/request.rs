@@ -1,4 +1,4 @@
-//! `bluecaster-core.exe --request <call> [--ticket <hex>]`: the elevated
+//! `kikulink-core.exe --request <call> [--ticket <hex>]`: the elevated
 //! helper of service mode. The core starts it through the session agent,
 //! as administrator (a UAC prompt), when a normal client's request needs
 //! an administrator (app.run_as_admin). It connects to the service pipe,
@@ -89,7 +89,7 @@ async fn send(call: Method, ticket: Option<&str>) -> Result<Result<Value, Value>
     let version = env!("CARGO_PKG_VERSION");
     let client = match ticket {
         Some(t) => ipc::access::helper_client_name(version, t),
-        None => format!("bluecaster-request/{version}"),
+        None => format!("kikulink-request/{version}"),
     };
     let io = |e: ipc::FrameError| e.to_string();
     write_frame(&mut pipe, &ClientMessage::Hello { protocol: PROTOCOL_VERSION, client }).await.map_err(io)?;

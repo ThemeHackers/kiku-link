@@ -24,9 +24,9 @@ Try one check at a time and listen for a few minutes in between. If the dropouts
 
 ### 1. Turn off the other Bluetooth adapters in this PC
 
-The PC's built-in Bluetooth keeps transmitting next to BlueCaster's adapter. The headphones' app on the PC may also connect through the built-in adapter, giving the headphones a second link.
+The PC's built-in Bluetooth keeps transmitting next to KikuLink's adapter. The headphones' app on the PC may also connect through the built-in adapter, giving the headphones a second link.
 
-**What to do**: disable the built-in adapter in Device Manager, at least for the test. Home shows a notice when BlueCaster detects another active adapter.
+**What to do**: disable the built-in adapter in Device Manager, at least for the test. Home shows a notice when KikuLink detects another active adapter.
 
 ### 2. Give the headphones one connection only
 
@@ -37,7 +37,7 @@ Every connection uses air time. While multipoint (dual connection) is on, some h
 1. Turn dual connection off in the headphones' app.
 2. Turn Bluetooth off on the phone.
 3. Close the companion app on the phone and the PC.
-4. Connect from BlueCaster again.
+4. Connect from KikuLink again.
 
 ### 3. Move the adapter
 
@@ -49,7 +49,7 @@ Every connection uses air time. While multipoint (dual connection) is on, some h
 
 Put this PC on 5 or 6 GHz Wi-Fi. If you can, move the phone and nearby devices too.
 
-With AFH on Auto, BlueCaster tells the adapter to avoid this PC's 2.4 GHz Wi-Fi channel. If the PC is wired, has no Wi-Fi or isn't on the router's 2.4 GHz network:
+With AFH on Auto, KikuLink tells the adapter to avoid this PC's 2.4 GHz Wi-Fi channel. If the PC is wired, has no Wi-Fi or isn't on the router's 2.4 GHz network:
 
 1. Find the router's channel on its admin page, or with a Wi-Fi analyzer app.
 2. If the channel changes on its own, set a fixed channel on the router.
@@ -67,7 +67,7 @@ A Bluetooth link carries a little over 1 Mbps at best. LDAC 990 kbps, LHDC V5 90
 - If the dropouts stay with **SBC or AAC**, the bit rate is not the cause.
 - Pair the headphones with a phone and try the same codec and bit rate in the same spot. If they drop out there too, the limit is on the headphones' side.
 
-### 6. Update BlueCaster
+### 6. Update KikuLink
 
 Several stutters that sounded like radio problems were app bugs, fixed in the current release ([Updates](usage#updates)).
 
@@ -87,11 +87,11 @@ The PC cannot see what arrives at the headphones. The [peer receiver test](advan
 
 ## What the headphones decide {#headphones}
 
-The headphones tell BlueCaster which codecs and bit rates they accept, and BlueCaster follows that, as Android does. So "only 400 kbps" or "LDAC is missing" is often not a link problem. To see what they offer, read [Checking What Your Headphones Offer](usage#codec-fallback).
+The headphones tell KikuLink which codecs and bit rates they accept, and KikuLink follows that, as Android does. So "only 400 kbps" or "LDAC is missing" is often not a link problem. To see what they offer, read [Checking What Your Headphones Offer](usage#codec-fallback).
 
-- **Huawei FreeBuds** offer LDAC only in "prioritize sound quality" mode with multi-connect off. BlueCaster requests that mode when you choose LDAC with Auto-select off.
+- **Huawei FreeBuds** offer LDAC only in "prioritize sound quality" mode with multi-connect off. KikuLink requests that mode when you choose LDAC with Auto-select off.
 - **LHDC V5 headphones** set a maximum bit rate, often through their app's mode (for example 400 kbps in 96 kHz mode, 1000 kbps in 192 kHz mode).
-- **OPPO earbuds**: BlueCaster requests Hi-Res when LHDC V5 streams with ABR off, and reconnects once. Not confirmed on real earbuds yet.
+- **OPPO earbuds**: KikuLink requests Hi-Res when LHDC V5 streams with ABR off, and reconnects once. Not confirmed on real earbuds yet.
 - **ABR** keeps LHDC V5 at 400 kbps or below, as on Android.
 - A codec that the headphones **hold for another device** is missing while that device is connected ([details](usage#sep-in-use)).
 
@@ -119,7 +119,7 @@ Also check:
 
 ## Reporting {#reporting}
 
-If the checks did not find the cause, open a [bug report](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml) and tick what you tried. To help us find the cause:
+If the checks did not find the cause, open a [bug report](https://github.com/ThemeHackers/kiku-link/issues/new?template=bug_report.yml) and tick what you tried. To help us find the cause:
 
 1. In **Diagnostics > Report a problem**, set **Verbose logging** to **Detailed (debug)** and reproduce the problem.
 2. The **diagnostic bundle**: **Diagnostic bundle > Save…** with **Include HCI captures** on, then **Report on GitHub**.

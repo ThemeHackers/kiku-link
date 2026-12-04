@@ -918,7 +918,7 @@ pub struct Cable {
     pub name: String,
 }
 
-/// The cables BlueCaster sets up by itself (issue #86): the Hi-Fi Cable
+/// The cables KikuLink sets up by itself (issue #86): the Hi-Fi Cable
 /// for the sound (less delay), VB-CABLE for the microphone
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cables {
@@ -2095,7 +2095,7 @@ mod tests {
 
     #[test]
     fn load_makes_names_unique_in_memory() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-profiles-dup-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-profiles-dup-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let text = r#"{"profiles":[{"name":"WH LDAC","device_address":"00:A2:D0:00:00:02","codec":"ldac"},

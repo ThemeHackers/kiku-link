@@ -1,13 +1,13 @@
-"""BAP unicast cases: the stream set-ups BlueCaster plans from the sink's PACS /
+"""BAP unicast cases: the stream set-ups KikuLink plans from the sink's PACS /
 ASCS (app/src/crates/le-audio/src/presets.rs), one per emu_le_audio_sink.py layout."""
 
 import re
 
 from .case import MONO_TONES, Case
 
-# bluecaster.log of the cis-refused cases: the CIG removed, then the error
+# kikulink.log of the cis-refused cases: the CIG removed, then the error
 CIS_REFUSED = r'(?s)CIG 1 removed.*cannot stream: CIS 0x[0-9a-f]+ could not be established \(0x1e\)'
-# bluecaster.log of the enable-rejected case: the CIG removed, then the error
+# kikulink.log of the enable-rejected case: the CIG removed, then the error
 ENABLE_REJECTED = r'(?s)rejected \(response 0x0e.*CIG 1 removed.*cannot stream: .*rejected \(response 0x0e'
 
 CASES = [
@@ -17,20 +17,20 @@ CASES = [
     # first name of --session-agent): the tone checked over the whole stream
     # shows the PCM arrives intact
     Case('stereo-agent', 'stereo', r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 1 CIS',
-         bluecaster_args=['--capture-agent']),
+         kikulink_args=['--capture-agent']),
     # One headset, two 1-channel ASEs: 2 CIS on one link
     Case('two-ase', 'two-ase', r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 2 CIS'),
     # Two earbuds (Front Left / Front Right), one ASE each: 2 CIS on two links
     Case('earbuds', 'earbuds', r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 2 CIS'),
     # Mono sink with a forced low-latency preset (--le-preset): downmix, 16 kHz
     Case('mono-16k', 'mono', r'LC3 16000 Hz 10 ms 40 octets, 1 channel\(s\) over 1 CIS',
-         tones=MONO_TONES, bluecaster_args=['--le-preset', '16_2_1']),
-    # The sink drops the LE link 3 s after BlueCaster connected: BlueCaster tears the
+         tones=MONO_TONES, kikulink_args=['--le-preset', '16_2_1']),
+    # The sink drops the LE link 3 s after KikuLink connected: KikuLink tears the
     # stream down (CIS, CIG) and sets it up again on a new link (bond reused)
     Case('link-loss', 'stereo', r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 1 CIS',
          sink_args=['--drop-link-after', '3'], streams=2, lossy=True, duration=14),
     # The sink keeps released ASEs in Releasing until the client drops the
-    # CIS: BlueCaster disconnects the CIS after Disable, so stop does not wait
+    # CIS: KikuLink disconnects the CIS after Disable, so stop does not wait
     # out the Release timeout
     Case('release-cis', 'two-ase', r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 2 CIS',
          sink_args=['--ascs-release-waits-for-cis'], tags=('release-cis',)),
@@ -38,17 +38,17 @@ CASES = [
     # for the Available Audio Contexts notification instead of failing
     Case('contexts-later', 'stereo', r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 1 CIS',
          sink_args=['--available-contexts-after', '3'], tags=('contexts-later',)),
-    # AFH host channel classification forced (--afh 6,11; by default BlueCaster
+    # AFH host channel classification forced (--afh 6,11; by default KikuLink
     # sends it depending on the PC's Wi-Fi): the controller must answer it
     # and streaming go on as usual
     Case('afh', 'stereo', r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 1 CIS',
-         bluecaster_args=['--afh', '6,11']),
+         kikulink_args=['--afh', '6,11']),
     # A controller with LE but no ISO buffers (LE Read Buffer Size v2: 0):
-    # BlueCaster must refuse LE Audio with an error that names ISO
+    # KikuLink must refuse LE Audio with an error that names ISO
     Case('no-iso-buffers', 'stereo', r'.*', sink_args=['--no-iso-buffers'], expect_error=r'ISO'),
     # The controller refuses the second of two CIS (0x1E) while the first
     # comes up (issue #86: BTstack crashed on the refused CIS's handle):
-    # BlueCaster must drop the first CIS, remove the CIG and report the CIS
+    # KikuLink must drop the first CIS, remove the CIG and report the CIS
     Case('cis-refused', 'earbuds', r'.*', sink_args=['--refuse-cis', '1'], expect_error=CIS_REFUSED),
     # The same with the first CIS up only after the tear-down reached the
     # CIG removal: asked of BTstack inside that CIS's event, the removal was
@@ -61,7 +61,7 @@ CASES = [
     Case('enable-rejected', 'two-ase', r'.*', sink_args=['--reject-enable'], expect_error=ENABLE_REJECTED),
     # The controller (20 ISO buffers, as a Realtek adapter) completes each SDU
     # 40 ms after its interval, as one holds a PDU the earbud did not
-    # acknowledge until its flush point: BlueCaster must queue enough per CIS
+    # acknowledge until its flush point: KikuLink must queue enough per CIS
     # to send every SDU in time (with 2 per CIS it sent about a third)
     Case('slow-completions', 'earbuds', r'LC3 48000 Hz 10 ms 155 octets, 2 channel\(s\) over 2 CIS',
          sink_args=['--iso-buffers', '20', '--completion-delay-ms', '40'], tags=('slow-completions',)),
@@ -72,13 +72,13 @@ CASES = [
          sink_args=['--withhold-completions', '1'], tones=None, tags=('cis-stalled',)),
 ]
 
-# bluecaster.log at the end of a stream: each CIS's own counters
+# kikulink.log at the end of a stream: each CIS's own counters
 CIS_SENT = re.compile(r'LE Audio: CIS 0x([0-9A-F]+): (\d+) SDUs sent, (\d+) completed, (\d+) late')
 
 # The emulator's PACS Sink Audio Locations per sink, in capture order
 # (le_audio/bap.py logs them)
 SINK_LOCATIONS = re.compile(r'LE Audio sink, locations 0x([0-9a-fA-F]+)')
-# bluecaster_decode --le-audio: a CIS of a stream, its Audio_Channel_Allocation
+# kikulink_decode --le-audio: a CIS of a stream, its Audio_Channel_Allocation
 # (Config Codec) and the capture (sink) it is in
 CIS_LINE = re.compile(r'^  CIS 0x([0-9A-F]+) +: ASE (\d+) on ACL 0x[0-9A-F]+, location\(s\) (\S+), '
                       r'.*, capture (\d+)$', re.M)
@@ -116,7 +116,7 @@ def check_locations(ctx):
 
 def check(case, ctx):
     failures = []
-    log = ctx['bluecaster_log']
+    log = ctx['kikulink_log']
     failures += check_locations(ctx)
     # Bumble's complaints about a command the emulated controller did not
     # answer (BTstack then waits for ever)
@@ -124,9 +124,9 @@ def check(case, ctx):
         if complaint in ctx['sink_log']:
             failures.append(f'emulated controller: "{complaint}" (a command was not answered)')
     if case.name == 'afh' and 'AFH host classification: avoid Wi-Fi' not in log:
-        failures.append('BlueCaster did not send the AFH host channel classification (--afh 6,11)')
+        failures.append('KikuLink did not send the AFH host channel classification (--afh 6,11)')
     if 'Streaming LE Audio:' not in log:
-        failures.append('BlueCaster did not report "Streaming LE Audio"')
+        failures.append('KikuLink did not report "Streaming LE Audio"')
     # The stream must be torn down in order: Disable / Release / Remove CIG
     for step in ('unicast: Disable', 'unicast: Release', 'CIG 1 removed'):
         if step not in log:
@@ -141,9 +141,9 @@ def check(case, ctx):
         if timeout in log and not case.lossy:
             failures.append(f'teardown: {timeout}')
     if 'release-cis' in case.tags and 'disconnecting CIS' not in log:
-        failures.append('BlueCaster did not disconnect the CIS before Release')
+        failures.append('KikuLink did not disconnect the CIS before Release')
     if 'contexts-later' in case.tags and 'no audio context available for Enable' not in log:
-        failures.append('BlueCaster did not wait for an available audio context')
+        failures.append('KikuLink did not wait for an available audio context')
     failures += check_cis_counters(case, ctx)
     return failures
 
@@ -153,10 +153,10 @@ def check_cis_counters(case, ctx):
     late), except where the case stalls one on purpose (cis-stalled: the
     other CIS plays the whole time, the stalled one is reported and the
     stream is not lost)"""
-    log = ctx['bluecaster_log']
+    log = ctx['kikulink_log']
     counters = [(h, int(sent), int(late)) for h, sent, _, late in CIS_SENT.findall(log)]
     if not counters:
-        return ['no per-CIS counters ("LE Audio: CIS 0x...: N SDUs sent") in bluecaster.log']
+        return ['no per-CIS counters ("LE Audio: CIS 0x...: N SDUs sent") in kikulink.log']
     failures = []
     if 'cis-stalled' in case.tags:
         sent = sorted(n for _, n, _ in counters)

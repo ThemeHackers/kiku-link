@@ -1,6 +1,6 @@
 //! The input helper's pipe protocol: small binary frames, every field
 //! checked. The helper runs as SYSTEM in the user's session, so what it
-//! accepts is the most sensitive interface of BlueCaster: no paths, no
+//! accepts is the most sensitive interface of KikuLink: no paths, no
 //! strings, no flags, only key, button, move and wheel records of a fixed
 //! size, with bounded counts and values. A frame that breaks any rule ends
 //! the connection (and the helper, which releases what it holds first).

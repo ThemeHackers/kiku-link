@@ -1,9 +1,9 @@
-// Shared by the build scripts of bluecaster.exe, bluecaster-core.exe and
-// bluecaster-driver.exe (`include!`): the VERSIONINFO resource, so that the
+// Shared by the build scripts of kikulink.exe, kikulink-core.exe and
+// kikulink-driver.exe (`include!`): the VERSIONINFO resource, so that the
 // programs carry the same product name and version.
 // Code signing checks these fields (product name, product version).
 
-/// The VERSIONINFO block of `file` (e.g. "bluecaster-core.exe") described as
+/// The VERSIONINFO block of `file` (e.g. "kikulink-core.exe") described as
 /// `description`, from the package version Cargo gives the build script
 fn version_rc(file: &str, description: &str) -> String {
     let version = std::env::var("CARGO_PKG_VERSION").unwrap();
@@ -31,7 +31,7 @@ BEGIN
             VALUE "InternalName", "{file}"
             VALUE "LegalCopyright", "Copyright (c) Seiya Funaoka. Apache-2.0 OR MIT."
             VALUE "OriginalFilename", "{file}"
-            VALUE "ProductName", "BlueCaster"
+            VALUE "ProductName", "KikuLink"
             VALUE "ProductVersion", "{version}"
         END
     END

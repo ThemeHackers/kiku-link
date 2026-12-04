@@ -89,8 +89,8 @@ fn short(commit: &str) -> &str {
 }
 
 /// HEAD of `dir` when it is the top of a git checkout of its own: an empty
-/// or copied folder inside BlueCaster's own checkout would otherwise answer
-/// with BlueCaster's commit
+/// or copied folder inside KikuLink's own checkout would otherwise answer
+/// with KikuLink's commit
 fn head(dir: &Path) -> Option<String> {
     let top = git(dir, &["rev-parse", "--show-toplevel"])?;
     if !same_dir(Path::new(&top), dir) {

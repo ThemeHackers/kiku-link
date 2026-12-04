@@ -1,14 +1,14 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Antivirus flagged BlueCaster
-    url: https://github.com/SeiyaFunaokaJP/BlueCaster/issues/239
+  - name: Antivirus flagged KikuLink
+    url: https://github.com/ThemeHackers/kiku-link/issues
     about: Windows Defender or another antivirus warns about the installer or the app. Please report it there.
   - name: Sound drops out or stutters
-    url: https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/wireless.md
+    url: https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/wireless.md
     about: Most dropouts come from the radio, not the app. These checks find the cause.
   - name: Ask a question
-    url: https://github.com/ThemeHackers/BlueCaster/issues
+    url: https://github.com/ThemeHackers/kiku-link/issues
     about: How something works or why it works that way.
   - name: Documentation
-    url: https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/docs
+    url: https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/docs
     about: Setup (adapter, WinUSB driver, firmware), usage, and codec details.

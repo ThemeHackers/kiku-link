@@ -1,6 +1,6 @@
-//! Signs BlueCaster's installer for the in-app update, as `tauri signer sign
+//! Signs KikuLink's installer for the in-app update, as `tauri signer sign
 //! --app-version <version> <file>` did, and checks such a signature as
-//! bluecaster.exe does (installer/build-release.ps1, installer/README.md).
+//! kikulink.exe does (installer/build-release.ps1, installer/README.md).
 //!
 //! The formats are the Tauri CLI's (tauri-cli 2.12, helpers/updater_signature.rs),
 //! so the keys made by `tauri signer generate` keep working, and the copies
@@ -31,8 +31,8 @@ use base64::engine::general_purpose::STANDARD;
 const KEY_VAR: &str = "TAURI_SIGNING_PRIVATE_KEY";
 const KEY_PATH_VAR: &str = "TAURI_SIGNING_PRIVATE_KEY_PATH";
 const PASSWORD_VAR: &str = "TAURI_SIGNING_PRIVATE_KEY_PASSWORD";
-/// The key bluecaster.exe is built with (app/src/crates/ui-host/build.rs)
-const PUBKEY_VAR: &str = "BLUECASTER_UPDATER_PUBKEY";
+/// The key kikulink.exe is built with (app/src/crates/ui-host/build.rs)
+const PUBKEY_VAR: &str = "KIKULINK_UPDATER_PUBKEY";
 /// The Tauri CLI's untrusted comment
 const UNTRUSTED_COMMENT: &str = "signature from tauri secret key";
 
@@ -42,8 +42,8 @@ Usage:
       Writes <file>.sig. The key comes from TAURI_SIGNING_PRIVATE_KEY (content or path)
       or TAURI_SIGNING_PRIVATE_KEY_PATH, its password from TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
   sign-update verify --app-version <version> [--pubkey <path or content>] <file> [<sig file>]
-      Checks <file> as bluecaster.exe checks an update. The public key defaults to
-      BLUECASTER_UPDATER_PUBKEY, the signature to <file>.sig.
+      Checks <file> as kikulink.exe checks an update. The public key defaults to
+      KIKULINK_UPDATER_PUBKEY, the signature to <file>.sig.
   sign-update generate --write-keys <path> [--force]
       Makes a new key pair: <path> (secret) and <path>.pub. The password comes from
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD, or is asked for.";
@@ -273,7 +273,7 @@ fn sign_file(secret: &minisign::SecretKey, file: &Path, version: &str) -> Result
     Ok((sig_path, encoded))
 }
 
-/// bluecaster.exe's own check of a downloaded installer
+/// kikulink.exe's own check of a downloaded installer
 /// (ui_host::update::verify_signature, the signed version required)
 fn verify(data: &[u8], signature: &str, pubkey: &str, version: &str) -> Result<(), String> {
     ui_host::update::verify_signature(data, signature.trim(), pubkey.trim(), version, true)
@@ -337,7 +337,7 @@ mod tests {
         let (sk, pk) = throwaway("correct horse");
         let secret = secret_key(&sk, Some("correct horse".into())).unwrap();
         let data = b"MZ an installer".as_slice();
-        let sig = sign_bytes(&secret, data, "BlueCaster-3.0.5-win64-setup.exe", "3.0.5", 1_800_000_000).unwrap();
+        let sig = sign_bytes(&secret, data, "KikuLink-3.0.5-win64-setup.exe", "3.0.5", 1_800_000_000).unwrap();
         assert_eq!(verify(data, &sig, &pk, "3.0.5"), Ok(()));
         assert_eq!(verify(data, &sig, &pk, "v3.0.5"), Ok(()));
         // Changed bytes, another version, another key
@@ -408,15 +408,15 @@ mod tests {
         assert!(save_keypair(&sk_path, "x", "y", false).is_err());
         assert_eq!(std::fs::read_to_string(&sk_path).unwrap(), sk);
 
-        let setup = dir.path().join("BlueCaster-3.0.5-win64-setup.exe");
+        let setup = dir.path().join("KikuLink-3.0.5-win64-setup.exe");
         std::fs::write(&setup, b"MZ setup").unwrap();
         let key = read_value_or_file(sk_path.to_str().unwrap()).unwrap();
         let secret = secret_key(&key, Some("pw".into())).unwrap();
         let (sig_path, encoded) = sign_file(&secret, &setup, "3.0.5").unwrap();
-        assert_eq!(sig_path, dir.path().join("BlueCaster-3.0.5-win64-setup.exe.sig"));
+        assert_eq!(sig_path, dir.path().join("KikuLink-3.0.5-win64-setup.exe.sig"));
         let written = std::fs::read_to_string(&sig_path).unwrap();
         assert_eq!(written, encoded);
-        assert!(decoded(&written).contains("\tfile:BlueCaster-3.0.5-win64-setup.exe\tversion:3.0.5\n"));
+        assert!(decoded(&written).contains("\tfile:KikuLink-3.0.5-win64-setup.exe\tversion:3.0.5\n"));
         let pubkey = read_value_or_file(pk_path.to_str().unwrap()).unwrap();
         assert_eq!(verify(&std::fs::read(&setup).unwrap(), &written, &pubkey, "3.0.5"), Ok(()));
 

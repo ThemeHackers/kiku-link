@@ -1,20 +1,20 @@
-# BlueCaster (community-modified fork)
+# KikuLink (community-modified fork)
 
-> **This is a modified version of BlueCaster.** It is maintained at
-> [ThemeHackers/BlueCaster](https://github.com/ThemeHackers/BlueCaster), which is where
-> downloads, updates and issues for this build belong. The original project by Seiya Funaoka
-> is at [SeiyaFunaokaJP/BlueCaster](https://github.com/SeiyaFunaokaJP/BlueCaster).
-> References to old issues and pull requests in the documentation point to the original repository.
+> **KikuLink is a community-modified fork of BlueCaster by Seiya Funaoka
+> ([original project](https://github.com/SeiyaFunaokaJP/BlueCaster)).** It is maintained at
+> [ThemeHackers/kiku-link](https://github.com/ThemeHackers/kiku-link), which is where downloads,
+> updates and issues for this build belong. References to old issues and pull requests in the
+> documentation point to the original repository.
 
-**Hi-Fi Bluetooth audio for Windows.** BlueCaster turns your Bluetooth adapter into a Hi-Fi audio transmitter. It streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **aptX Adaptive** to your headphones and earbuds. Windows doesn't support any of these codecs on its own.
+**Hi-Fi Bluetooth audio for Windows.** KikuLink turns your Bluetooth adapter into a Hi-Fi audio transmitter. It streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **aptX Adaptive** to your headphones and earbuds. Windows doesn't support any of these codecs on its own.
 
-- **Works with the Bluetooth you already have.** The built-in Intel, Realtek or MediaTek Bluetooth on many laptops works, and so does an inexpensive USB dongle. BlueCaster takes over the adapter, and one click gives it back to Windows.
+- **Works with the Bluetooth you already have.** The built-in Intel, Realtek or MediaTek Bluetooth on many laptops works, and so does an inexpensive USB dongle. KikuLink takes over the adapter, and one click gives it back to Windows.
 - **A headset mic that stays out of the way.** The mic turns on only while an app is recording, so your music plays at full quality the rest of the time. Noise suppression and gain control are built in.
-- **No extra tools needed.** BlueCaster sets up the adapter right in the app ([how it works](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/architecture.md)).
+- **No extra tools needed.** KikuLink sets up the adapter right in the app ([how it works](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/architecture.md)).
 
-![BlueCaster's Codecs screen, streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its card above Windows Quick Settings](docs/images/app_sample.png)
+![KikuLink's Codecs screen, streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its card above Windows Quick Settings](docs/images/app_sample.png)
 
-**[Download](https://github.com/ThemeHackers/BlueCaster/releases)** (installer `-setup.exe` or `-portable.zip`) | **[Documentation](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/docs)**
+**[Download](https://github.com/ThemeHackers/kiku-link/releases)** (installer `-setup.exe` or `-portable.zip`) | **[Documentation](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/docs)**
 
 ## Codecs
 
@@ -35,57 +35,57 @@
 ## Requirements
 
 - **Windows 10 or 11**, x64 or ARM64 (ARM64 and Windows 10 not yet tested on real hardware)
-- **A USB Bluetooth adapter for BlueCaster**. A separate dongle is recommended. A built-in adapter also works if it is a USB device (as on many laptops), but Windows loses its own Bluetooth while BlueCaster uses it. See [Recommended Adapters](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/setup.md#adapters) and the [verified hardware](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/hardware.md).
+- **A USB Bluetooth adapter for KikuLink**. A separate dongle is recommended. A built-in adapter also works if it is a USB device (as on many laptops), but Windows loses its own Bluetooth while KikuLink uses it. See [Recommended Adapters](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/setup.md#adapters) and the [verified hardware](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/hardware.md).
 
-### Why does BlueCaster take over a whole adapter?
+### Why does KikuLink take over a whole adapter?
 
-Windows loads only kernel drivers signed through Microsoft, and that requires an EV code signing certificate (several hundred US dollars a year, usually issued only to companies). Instead, BlueCaster switches the adapter to WinUSB, Microsoft's own signed driver, and runs the Bluetooth stack in user mode. If you'd rather keep things simple, commercial software with a signed driver works with the built-in Bluetooth.
+Windows loads only kernel drivers signed through Microsoft, and that requires an EV code signing certificate (several hundred US dollars a year, usually issued only to companies). Instead, KikuLink switches the adapter to WinUSB, Microsoft's own signed driver, and runs the Bluetooth stack in user mode. If you'd rather keep things simple, commercial software with a signed driver works with the built-in Bluetooth.
 
 ## Setup
 
-1. **Install**: run `BlueCaster-<version>-win64-setup.exe` (`-arm64-setup.exe` on ARM64; no administrator rights needed), or extract the portable zip and run `bluecaster.exe`. Installing over v1 or A2DP Windows Bridge 2.0.x replaces the old version and keeps its settings, pairings and firmware.
+1. **Install**: run `KikuLink-<version>-win64-setup.exe` (`-arm64-setup.exe` on ARM64; no administrator rights needed), or extract the portable zip and run `kikulink.exe`. Installing over v1 or A2DP Windows Bridge 2.0.x replaces the old version and keeps its settings, pairings and firmware.
 2. **Plug in the adapter.**
-3. **Follow the first-run setup**: choose the adapter and press **Set up this adapter**. BlueCaster assigns WinUSB to the adapter (Windows asks for administrator permission) and downloads any firmware a Realtek adapter needs. Then press **Connect** next to your headphones.
+3. **Follow the first-run setup**: choose the adapter and press **Set up this adapter**. KikuLink assigns WinUSB to the adapter (Windows asks for administrator permission) and downloads any firmware a Realtek adapter needs. Then press **Connect** next to your headphones.
 4. After that, connect from **Home** or the tray icon.
 
 > **Warning:** While WinUSB is assigned, Windows' own Bluetooth cannot use the adapter. With the built-in adapter, the PC has no Windows Bluetooth at all until you restore the driver. **Adapters > Restore original driver** returns the adapter to Windows at any time; the uninstaller offers the same option.
 
-See the [Setup guide](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/setup.md) and the [Usage guide](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/usage.md). If audio drops out or connections fail, see [Dropouts and Connection Problems](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/wireless.md).
+See the [Setup guide](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/setup.md) and the [Usage guide](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/usage.md). If audio drops out or connections fail, see [Dropouts and Connection Problems](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/wireless.md).
 
 ## Features
 
 - **Codec choice**: uses the best codec your headphones support, or the one you choose; ABR for LHDC V5, LDAC and aptX Adaptive
-- **LE Audio (experimental, developer mode only)**: LC3 to LE Audio headphones and earbuds with a Bluetooth 5.2 adapter. LE Audio does not work reliably on real adapters yet, including the MediaTek MT7925 ([details](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/usage.md#le-audio))
+- **LE Audio (experimental, developer mode only)**: LC3 to LE Audio headphones and earbuds with a Bluetooth 5.2 adapter. LE Audio does not work reliably on real adapters yet, including the MediaTek MT7925 ([details](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/usage.md#le-audio))
 - **Auracast broadcast (experimental, developer mode only)**: LC3 to any number of Auracast receivers, as stereo, mono, left / right as two broadcasts, or a **matrix** of four speakers (front and rear, each stereo or one broadcast per speaker) from a multichannel source, with a live mixer (gains, presets, delay, polarity) and front and rear rates of their own. One broadcast per speaker needs an adapter that runs more than two BIGs: the ASUS BT600 runs two; an **nRF5340 DK** with the firmware in [tools/nrf5340-hci](tools/nrf5340-hci/README.md) runs four ([details](docs/le-audio-dev.md))
 - **Capture**: all system audio, a virtual audio device (e.g. VB-CABLE), or one application
 - **Runs in the tray**: keeps streaming when the window is closed, and reconnects after a dropped link or sleep
 - **Driver setup in the app**: switches the adapter to WinUSB and back without Zadig; headphones that Windows paired through the adapter connect without pairing again
 - **Headphone controls**: volume sync and play / pause / next / previous
 - **Diagnostics**: link quality, AFH (avoids your Wi-Fi channels), connection flow, log, HCI capture
-- **Command line**: `bluecaster-core.exe --cli` ([CLI Mode](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/usage.md#cli-mode))
+- **Command line**: `kikulink-core.exe --cli` ([CLI Mode](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/usage.md#cli-mode))
 - **Updates**: checks daily and installs updates automatically
 - **11 languages**: English, Japanese, Chinese (Simplified / Traditional), Korean, German, French, Spanish, Ukrainian, Russian, Thai
-- **Headset microphone**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with gain, noise suppression and a noise gate. In **Auto** mode, the microphone turns on only while an app is recording. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/usage.md#codecs))
-- **Works with** third-party apps such as earbud control apps: [Works With](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/works-with.md) (not supported by this project)
+- **Headset microphone**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with gain, noise suppression and a noise gate. In **Auto** mode, the microphone turns on only while an app is recording. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/usage.md#codecs))
+- **Works with** third-party apps such as earbud control apps: [Works With](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/works-with.md) (not supported by this project)
 
 ## Building
 
 Requirements: **Rust** 1.90+, **Visual Studio 2022+** with the C++ desktop workload, **Git**, **PowerShell 7**.
 
 ```powershell
-git clone --recursive https://github.com/ThemeHackers/BlueCaster.git
-cd BlueCaster
-pwsh ./build.ps1                      # bluecaster.exe, bluecaster-core.exe, bluecaster-driver.exe in target/release/
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+cd KikuLink
+pwsh ./build.ps1                      # kikulink.exe, kikulink-core.exe, kikulink-driver.exe in target/release/
 pwsh ./build.ps1 -Release -Arch x64   # installer and portable zip (-Arch arm64 for ARM64)
 ```
 
-Double-clicking `build.bat` runs the first command. The other switches (debug build, tests, emulator test) are listed at the top of [build.ps1](build.ps1). See [Building](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/building.md) for step-by-step instructions and [Architecture](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/architecture.md) for how the programs fit together.
+Double-clicking `build.bat` runs the first command. The other switches (debug build, tests, emulator test) are listed at the top of [build.ps1](build.ps1). See [Building](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/building.md) for step-by-step instructions and [Architecture](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/architecture.md) for how the programs fit together.
 
 The nRF5340 DK firmware for Auracast is a separate nRF Connect SDK project: see [tools/nrf5340-hci](tools/nrf5340-hci/README.md).
 
 ## License
 
-The BlueCaster source code is dual-licensed under the **Apache License 2.0** ([LICENSE-APACHE](LICENSE-APACHE)) or the **MIT License** ([LICENSE-MIT](LICENSE-MIT)), at your option. See [LICENSE](LICENSE).
+The KikuLink source code is dual-licensed under the **Apache License 2.0** ([LICENSE-APACHE](LICENSE-APACHE)) or the **MIT License** ([LICENSE-MIT](LICENSE-MIT)), at your option. See [LICENSE](LICENSE).
 
 > **Important:** The distributed programs include [BTstack](https://github.com/bluekitchen/btstack), whose license allows use and redistribution only for **personal, non-commercial purposes** ("solely for personal benefit and not for any commercial purpose or for monetary gain"). Commercial licenses are available from BlueKitchen GmbH.
 

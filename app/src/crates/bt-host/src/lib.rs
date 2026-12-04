@@ -279,13 +279,13 @@ pub struct LeKeysConfig {
 }
 
 /// The name without a computer name
-pub const APP_LOCAL_NAME: &str = "BlueCaster";
+pub const APP_LOCAL_NAME: &str = "KikuLink";
 /// HCI Write Local Name: at most 248 bytes of UTF-8
 const LOCAL_NAME_MAX: usize = 248;
 
 /// The adapter's Bluetooth name: the computer's, as Windows' own Bluetooth
 /// shows it, with the app's beside it so the two can be told apart
-/// (issue #86): "Taro-PC (BlueCaster)"; no computer name: "BlueCaster"
+/// (issue #86): "Taro-PC (KikuLink)"; no computer name: "KikuLink"
 pub fn local_name(computer: &str) -> String {
     let computer = computer.trim();
     if computer.is_empty() {
@@ -2790,9 +2790,9 @@ mod local_name_tests {
 
     #[test]
     fn the_computer_name_with_the_app_beside_it() {
-        assert_eq!(local_name("Taro-PC"), "Taro-PC (BlueCaster)");
-        assert_eq!(local_name("  "), "BlueCaster");
-        assert_eq!(local_name("太郎のPC"), "太郎のPC (BlueCaster)");
+        assert_eq!(local_name("Taro-PC"), "Taro-PC (KikuLink)");
+        assert_eq!(local_name("  "), "KikuLink");
+        assert_eq!(local_name("太郎のPC"), "太郎のPC (KikuLink)");
     }
 
     #[test]
@@ -2800,7 +2800,7 @@ mod local_name_tests {
         let long = "あ".repeat(100); // 300 bytes
         let name = local_name(&long);
         assert!(name.len() <= 248, "{}", name.len());
-        assert!(name.ends_with(" (BlueCaster)"));
+        assert!(name.ends_with(" (KikuLink)"));
         assert!(name.starts_with("あああ"));
     }
 }

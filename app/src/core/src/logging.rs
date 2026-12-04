@@ -3,15 +3,15 @@
 //! and to the UI's log view through a broadcast layer.
 //!
 //! - Files: `logs\<YYYY-MM-DD>\core.log` (local date, a new folder after
-//!   local midnight: bluecaster_core::paths::DayLogFile), the last 7 day
+//!   local midnight: kikulink_core::paths::DayLogFile), the last 7 day
 //!   folders kept (developer mode: 1 to 365, [`set_dev`]), with the
 //!   window's `ui.log` and the driver helper's `driver.log` in them (the
 //!   window only stops at 365). Written on a worker thread
 //!   (tracing-appender's non-blocking writer, lossy when it falls behind), so
 //!   logging never waits for the disk.
-//! - Filter: `BLUECASTER_LOG` (EnvFilter syntax, default "info"), for every
+//! - Filter: `KIKULINK_LOG` (EnvFilter syntax, default "info"), for every
 //!   output. Verbose logging ([`set_verbose`], the diagnostics' switch)
-//!   adds BlueCaster's own modules at debug (24 hours) or trace (1 hour), kept in
+//!   adds KikuLink's own modules at debug (24 hours) or trace (1 hour), kept in
 //!   `logs\verbose.json` so that it also covers a restart (a problem at
 //!   start-up); the filter is swapped while running. Developer mode can
 //!   keep it on without a time limit ([`set_dev`], read from the settings
@@ -22,7 +22,7 @@
 //!   ([`LogHub::subscribe`], [`LogHub::subscribe_with`]), each with its level
 //!   and a bounded queue; a slow UI loses lines instead of blocking logging.
 //! - The last [`RING_LINES`] lines stay in memory, and every line feeds the
-//!   connection flow tracker (bluecaster_core::diag), for the diagnostics view
+//!   connection flow tracker (kikulink_core::diag), for the diagnostics view
 //!   and "copy diagnostic info" without reading the files back.
 //!
 //! Cost per event without subscribers: the ring's slots are reused (their
@@ -39,9 +39,9 @@ use std::sync::mpsc::{self, Receiver, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bluecaster_core::diag::{ConnectionFlow, LogEntry};
-use bluecaster_core::paths::{self, DayLogFile, LogFile};
-use bluecaster_core::settings::{DevLog, LOG_DAY_CAP_MB, LOG_KEEP_DAYS};
+use kikulink_core::diag::{ConnectionFlow, LogEntry};
+use kikulink_core::paths::{self, DayLogFile, LogFile};
+use kikulink_core::settings::{DevLog, LOG_DAY_CAP_MB, LOG_KEEP_DAYS};
 use ipc::{LogLevel, LogLine, VerboseState};
 use tracing::field::{Field, Visit};
 use tracing_appender::non_blocking::WorkerGuard;
@@ -68,10 +68,10 @@ const FILE_QUEUE_LINES: usize = 8192;
 pub const VERBOSE_FOR: Duration = Duration::from_secs(24 * 3600);
 /// ...and at trace: every HCI and media packet, hundreds of MB an hour
 pub const TRACE_FOR: Duration = Duration::from_secs(3600);
-/// BlueCaster's own modules (tracing targets): what verbose logging turns up,
+/// KikuLink's own modules (tracing targets): what verbose logging turns up,
 /// leaving the libraries (tokio, reqwest, ...) at the base level
 pub const OWN_TARGETS: &[&str] = &[
-    "bluecaster_core",
+    "kikulink_core",
     "bt_host",
     "btstack_sys",
     "hci_transport",
@@ -276,7 +276,7 @@ pub fn init(opts: &LogOptions) -> LogGuard {
         .with(BroadcastLayer::new(hub.clone()))
         .try_init();
     if installed.is_err() {
-        eprintln!("bluecaster-core: logging was set up already");
+        eprintln!("kikulink-core: logging was set up already");
     }
     let _ = FILTER.set(filter_handle);
     if let Some(dir) = &opts.dir {
@@ -297,20 +297,20 @@ pub fn init(opts: &LogOptions) -> LogGuard {
 /// diagnostic info
 fn log_header(verbose: Option<VerboseState>, dev: &DevLog) {
     tracing::info!(
-        "bluecaster-core {} ({}) starting: pid {}, Windows build {}, {}",
+        "kikulink-core {} ({}) starting: pid {}, Windows build {}, {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::ARCH,
         std::process::id(),
         audio_capture::windows_build(),
         // The service's log names no path
-        if bluecaster_core::paths::service_mode() {
+        if kikulink_core::paths::service_mode() {
             "service".to_string()
         } else {
             std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()
         }
     );
-    if let Ok(env) = std::env::var("BLUECASTER_LOG") {
-        tracing::info!("log filter BLUECASTER_LOG={env}");
+    if let Ok(env) = std::env::var("KIKULINK_LOG") {
+        tracing::info!("log filter KIKULINK_LOG={env}");
     }
     if let Some(v) = verbose {
         let minutes = v.until_ms.saturating_sub(unix_ms()) / 60_000;
@@ -371,7 +371,7 @@ pub fn always_verbose() -> Option<LogLevel> {
     *lock(&ALWAYS)
 }
 
-/// The level BlueCaster's own modules log at beyond info, from either switch
+/// The level KikuLink's own modules log at beyond info, from either switch
 pub fn verbose_now() -> Option<LogLevel> {
     effective_level(verbose(), always_verbose())
 }
@@ -388,9 +388,9 @@ pub fn mark(note: &str) -> u64 {
     let note: String = note.chars().filter(|c| !c.is_control()).take(200).collect();
     let note = note.trim();
     if note.is_empty() {
-        tracing::info!(target: "bluecaster_core::mark", "===== MARK {n} =====");
+        tracing::info!(target: "kikulink_core::mark", "===== MARK {n} =====");
     } else {
-        tracing::info!(target: "bluecaster_core::mark", "===== MARK {n}: {note} =====");
+        tracing::info!(target: "kikulink_core::mark", "===== MARK {n}: {note} =====");
     }
     n
 }
@@ -398,15 +398,15 @@ pub fn mark(note: &str) -> u64 {
 /// Panics: logged, and a crash report with the backtrace. Native crashes:
 /// a crash report (win_sys::crash).
 fn install_crash_reports(dir: &Path) {
-    win_sys::crash::install(dir, "bluecaster-core", &format!("bluecaster-core {}", env!("CARGO_PKG_VERSION")));
+    win_sys::crash::install(dir, "kikulink-core", &format!("kikulink-core {}", env!("CARGO_PKG_VERSION")));
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
         let reason = format!("panic in thread {}: {info}", thread.name().unwrap_or("unnamed"));
-        tracing::error!(target: "bluecaster_core::crash", "{reason}");
+        tracing::error!(target: "kikulink_core::crash", "{reason}");
         let backtrace = std::backtrace::Backtrace::force_capture().to_string();
         if let Some(p) = win_sys::crash::write(&reason, &backtrace) {
-            tracing::error!(target: "bluecaster_core::crash", "crash report written: {}", p.display());
+            tracing::error!(target: "kikulink_core::crash", "crash report written: {}", p.display());
         }
         default_hook(info);
     }));
@@ -433,7 +433,7 @@ fn level_name(l: LogLevel) -> &'static str {
     }
 }
 
-/// The filter's directives: `base`, then BlueCaster's own modules at `verbose`
+/// The filter's directives: `base`, then KikuLink's own modules at `verbose`
 pub fn filter_directives(base: &str, verbose: Option<LogLevel>) -> String {
     let mut s = base.to_owned();
     if let Some(l) = verbose {
@@ -446,7 +446,7 @@ pub fn filter_directives(base: &str, verbose: Option<LogLevel>) -> String {
 }
 
 fn make_filter(verbose: Option<LogLevel>) -> EnvFilter {
-    let base = std::env::var("BLUECASTER_LOG").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "info".into());
+    let base = std::env::var("KIKULINK_LOG").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "info".into());
     EnvFilter::try_new(filter_directives(&base, verbose)).unwrap_or_else(|_| EnvFilter::new("info"))
 }
 
@@ -815,7 +815,7 @@ impl<S: tracing::Subscriber> Layer<S> for BroadcastLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bluecaster_core::diag::{Step, StepStatus};
+    use kikulink_core::diag::{Step, StepStatus};
 
     /// Runs `f` with a subscriber that feeds `hub` (not the global one)
     fn with_hub(hub: &LogHub, f: impl FnOnce()) {
@@ -943,7 +943,7 @@ mod tests {
     fn feeds_the_connection_flow() {
         let hub = LogHub::new(10);
         with_hub(&hub, || {
-            tracing::info!(target: "bluecaster_core::stream", "stream: device AA:BB:CC:DD:EE:FF codec None");
+            tracing::info!(target: "kikulink_core::stream", "stream: device AA:BB:CC:DD:EE:FF codec None");
             tracing::info!(target: "bt_host", "connecting to AA:BB:CC:DD:EE:FF");
             tracing::info!(target: "bt_host::app", "signaling connection established (cid 0x0041)");
         });
@@ -961,7 +961,7 @@ mod tests {
         let hub = LogHub::new(10);
         with_hub(&hub, || {
             tracing::info!(target: "t", "before");
-            tracing::info!(target: "bluecaster_core::stream", "stream: device AA:BB:CC:DD:EE:FF codec None");
+            tracing::info!(target: "kikulink_core::stream", "stream: device AA:BB:CC:DD:EE:FF codec None");
             tracing::info!(target: "bt_host", "connecting to AA:BB:CC:DD:EE:FF");
         });
         let lines = hub.recent();
@@ -988,7 +988,7 @@ mod tests {
     #[test]
     fn writes_into_the_day_folder() {
         use std::io::Write;
-        let config = std::env::temp_dir().join(format!("bluecaster-logs-{}", std::process::id()));
+        let config = std::env::temp_dir().join(format!("kikulink-logs-{}", std::process::id()));
         let logs = paths::log_dir(&config);
         let mut file = day_file(&logs, time::UtcOffset::UTC).unwrap();
         file.write_all(b"hello\n").unwrap();
@@ -1003,7 +1003,7 @@ mod tests {
     fn verbose_turns_up_our_modules_only() {
         assert_eq!(filter_directives("info", None), "info");
         let d = filter_directives("info", Some(LogLevel::Debug));
-        assert!(d.starts_with("info,bluecaster_core=debug,bt_host=debug,"), "{d}");
+        assert!(d.starts_with("info,kikulink_core=debug,bt_host=debug,"), "{d}");
         assert!(!d.contains("tokio"));
         // nusb's per-transfer lines only at trace
         assert!(d.contains(",nusb=info") && !d.contains("nusb=debug"), "{d}");
@@ -1016,7 +1016,7 @@ mod tests {
 
     #[test]
     fn verbose_survives_a_restart_until_it_runs_out() {
-        let config = std::env::temp_dir().join(format!("bluecaster-verbose-{}", std::process::id()));
+        let config = std::env::temp_dir().join(format!("kikulink-verbose-{}", std::process::id()));
         let dir = paths::log_dir(&config);
         std::fs::create_dir_all(&dir).unwrap();
         let on = VerboseState { level: LogLevel::Debug, until_ms: unix_ms() + 60_000 };

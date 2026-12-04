@@ -1,11 +1,11 @@
-//! `bluecaster-core.exe --service-setup`, the real program, only in the
+//! `kikulink-core.exe --service-setup`, the real program, only in the
 //! ways that change nothing: bad arguments, and (when this test does not
 //! run elevated) the refusal without administrator rights. An elevated
 //! test run skips the second: it would install the service.
 
 use std::process::Command;
 
-const EXE: &str = env!("CARGO_BIN_EXE_bluecaster-core");
+const EXE: &str = env!("CARGO_BIN_EXE_kikulink-core");
 
 /// No window of its own (CREATE_NO_WINDOW), whatever the program's
 /// subsystem

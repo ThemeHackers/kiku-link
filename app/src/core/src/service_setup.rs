@@ -1,4 +1,4 @@
-//! `bluecaster-core.exe --service-setup install|update|remove
+//! `kikulink-core.exe --service-setup install|update|remove
 //! [--remove-data]`: the service add-on's set-up tool. The app starts it
 //! elevated (one administrator prompt) from the per-user installation
 //! folder. It replaces stage 4's `--install-service` / `--uninstall-service`,
@@ -6,7 +6,7 @@
 //!
 //! - **install**: copies what the service side needs ([`SERVICE_PROGRAMS`],
 //!   [`SERVICE_DIRS`]) from this program's folder into
-//!   `<Program Files>\BlueCaster Service\` (created with an explicit,
+//!   `<Program Files>\KikuLink Service\` (created with an explicit,
 //!   protected DACL: SYSTEM and the Administrators full, Users read and
 //!   execute), registers the service with the program in that folder and
 //!   starts it. A service that exists already (an earlier install, stage
@@ -15,7 +15,7 @@
 //! - **update**: stops the service (its agent and input helper end with
 //!   it), replaces the files the same way, starts it again.
 //! - **remove**: stops and deletes the service and deletes the folder;
-//!   `--remove-data` also `%ProgramData%\BlueCaster`. Links inside are
+//!   `--remove-data` also `%ProgramData%\KikuLink`. Links inside are
 //!   removed, never followed.
 //!
 //! Each copy goes to a temporary name in the target folder, is read back
@@ -150,7 +150,7 @@ fn io_kind(e: &io::Error) -> String {
 /// One file to copy, read once from a handle that stays open with writes
 /// and deletion denied
 pub struct Source {
-    /// The path below the folder ("bluecaster-core.exe", "licenses\x.txt")
+    /// The path below the folder ("kikulink-core.exe", "licenses\x.txt")
     pub rel: PathBuf,
     /// A program (signature checked) or data
     pub program: bool,
@@ -571,7 +571,7 @@ pub struct Setup<'a> {
     pub source: PathBuf,
     /// The service folder
     pub target: PathBuf,
-    /// `%ProgramData%\BlueCaster` (remove --remove-data)
+    /// `%ProgramData%\KikuLink` (remove --remove-data)
     pub data: Option<PathBuf>,
     pub policy: Policy,
     pub verifier: &'a dyn Verifier,
@@ -786,7 +786,7 @@ pub fn run(args: &[String]) -> i32 {
             return EXIT_FAILED;
         }
     };
-    let data = win_sys::service::program_data_dir().ok().map(|d| d.join("BlueCaster"));
+    let data = win_sys::service::program_data_dir().ok().map(|d| d.join("KikuLink"));
     // Removing copies nothing: no signatures needed
     let policy = match action {
         Action::Remove { .. } => Policy::Unchecked,
@@ -850,7 +850,7 @@ mod tests {
         let ps1 = std::fs::read_to_string(root.join("installer/build-release.ps1")).unwrap();
         let line = ps1
             .lines()
-            .find(|l| l.trim_start().starts_with("foreach ($name in ") && l.contains("'bluecaster-core'"))
+            .find(|l| l.trim_start().starts_with("foreach ($name in ") && l.contains("'kikulink-core'"))
             .expect("the package's program list in build-release.ps1");
         let names: Vec<String> =
             line.split('\'').enumerate().filter(|(i, _)| i % 2 == 1).map(|(_, n)| format!("{n}.exe")).collect();
@@ -865,7 +865,7 @@ mod tests {
         // The licences go into the package as licenses\
         assert!(ps1.contains("$licDir = Join-Path $docDir 'licenses'"));
         // [Files] installs the package folder and nothing else beside it
-        let iss = std::fs::read_to_string(root.join("installer/BlueCaster.iss")).unwrap();
+        let iss = std::fs::read_to_string(root.join("installer/KikuLink.iss")).unwrap();
         let files: Vec<&str> = iss
             .split("\n[Files]")
             .nth(1)
@@ -893,9 +893,9 @@ mod tests {
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join("src/licenses/third-party")).unwrap();
             for (f, c) in [
-                ("bluecaster.exe", "ui"),
-                ("bluecaster-core.exe", "core v2"),
-                ("bluecaster-driver.exe", "driver v2"),
+                ("kikulink.exe", "ui"),
+                ("kikulink-core.exe", "core v2"),
+                ("kikulink-driver.exe", "driver v2"),
                 ("licenses/README.txt", "readme"),
                 ("licenses/third-party/x.txt", "x"),
             ] {
@@ -907,10 +907,10 @@ mod tests {
             self.root.join("src")
         }
         fn dst(&self) -> PathBuf {
-            self.root.join("BlueCaster Service")
+            self.root.join("KikuLink Service")
         }
         fn data(&self) -> PathBuf {
-            self.root.join("ProgramData-BlueCaster")
+            self.root.join("ProgramData-KikuLink")
         }
     }
 
@@ -1030,15 +1030,15 @@ mod tests {
         assert_eq!(
             names,
             [
-                ("bluecaster-core.exe".to_string(), true),
-                ("bluecaster-driver.exe".to_string(), true),
+                ("kikulink-core.exe".to_string(), true),
+                ("kikulink-driver.exe".to_string(), true),
                 (r"licenses\README.txt".to_string(), false),
                 (r"licenses\third-party\x.txt".to_string(), false),
             ]
         );
         // The UI is never copied
-        assert!(!names.iter().any(|(n, _)| n == "bluecaster.exe"));
-        std::fs::remove_file(d.src().join("bluecaster-driver.exe")).unwrap();
+        assert!(!names.iter().any(|(n, _)| n == "kikulink.exe"));
+        std::fs::remove_file(d.src().join("kikulink-driver.exe")).unwrap();
         assert_eq!(source_list(&d.src()).unwrap_err().code, EXIT_FILES_MISSING);
     }
 
@@ -1048,26 +1048,26 @@ mod tests {
         let scm = FakeScm::default();
         let v = FakeVerifier(Signature::Unsigned);
         setup(&d, &scm, &v, Policy::Unchecked).install().unwrap();
-        assert_eq!(read(d.dst().join("bluecaster-core.exe")), "core v2");
-        assert_eq!(read(d.dst().join("bluecaster-driver.exe")), "driver v2");
+        assert_eq!(read(d.dst().join("kikulink-core.exe")), "core v2");
+        assert_eq!(read(d.dst().join("kikulink-driver.exe")), "driver v2");
         assert_eq!(read(d.dst().join(r"licenses\third-party\x.txt")), "x");
-        assert!(!d.dst().join("bluecaster.exe").exists());
+        assert!(!d.dst().join("kikulink.exe").exists());
         assert_eq!(*scm.calls.borrow(), ["create", "start"]);
         let cmd = scm.command_line.borrow().clone().unwrap();
-        assert_eq!(cmd, format!("\"{}\" --service", d.dst().join("bluecaster-core.exe").display()));
+        assert_eq!(cmd, format!("\"{}\" --service", d.dst().join("kikulink-core.exe").display()));
         assert!(leftovers(&d.dst()).is_empty(), "{:?}", leftovers(&d.dst()));
     }
 
     #[test]
     fn install_over_the_stage_4_service_points_it_at_the_folder() {
         let d = Dirs::new("repoint");
-        let old = r#""C:\Users\u\AppData\Local\BlueCaster\bluecaster-core.exe" --service"#.to_string();
+        let old = r#""C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe" --service"#.to_string();
         let scm = FakeScm { command_line: RefCell::new(Some(old)), ..Default::default() };
         let v = FakeVerifier(Signature::Unsigned);
         setup(&d, &scm, &v, Policy::Unchecked).install().unwrap();
         let calls = scm.calls.borrow();
         assert_eq!(calls[0], "stop");
-        assert!(calls[1].starts_with("set \"") && calls[1].contains("BlueCaster Service"), "{calls:?}");
+        assert!(calls[1].starts_with("set \"") && calls[1].contains("KikuLink Service"), "{calls:?}");
         assert_eq!(calls[2], "start");
     }
 
@@ -1099,7 +1099,7 @@ mod tests {
         let scm = FakeScm::default();
         setup(&d, &scm, &v, Policy::Unchecked).install().unwrap();
         // Version 3 beside the tool
-        std::fs::write(d.src().join("bluecaster-core.exe"), "core v3").unwrap();
+        std::fs::write(d.src().join("kikulink-core.exe"), "core v3").unwrap();
         let scm2 = FakeScm {
             command_line: RefCell::new(scm.command_line.borrow().clone()),
             fail_start: true,
@@ -1107,13 +1107,13 @@ mod tests {
         };
         let e = setup(&d, &scm2, &v, Policy::Unchecked).update().unwrap_err();
         assert_eq!(e.code, EXIT_SERVICE_FAILED);
-        assert_eq!(read(d.dst().join("bluecaster-core.exe")), "core v2", "the old files are back");
+        assert_eq!(read(d.dst().join("kikulink-core.exe")), "core v2", "the old files are back");
         assert_eq!(*scm2.calls.borrow(), ["stop", "start", "start"], "and the old service is tried again");
         assert!(leftovers(&d.dst()).is_empty(), "{:?}", leftovers(&d.dst()));
         // Now it starts
         let scm3 = FakeScm { command_line: RefCell::new(scm.command_line.borrow().clone()), ..Default::default() };
         setup(&d, &scm3, &v, Policy::Unchecked).update().unwrap();
-        assert_eq!(read(d.dst().join("bluecaster-core.exe")), "core v3");
+        assert_eq!(read(d.dst().join("kikulink-core.exe")), "core v3");
         assert_eq!(*scm3.calls.borrow(), ["stop", "start"]);
         assert!(leftovers(&d.dst()).is_empty());
     }
@@ -1136,12 +1136,12 @@ mod tests {
         setup(&d, &scm, &ByContent, own.clone()).install().unwrap();
         // A program replaced by one signed by someone else: refused before
         // anything changes
-        std::fs::write(d.src().join("bluecaster-driver.exe"), "evil driver").unwrap();
+        std::fs::write(d.src().join("kikulink-driver.exe"), "evil driver").unwrap();
         let scm2 = FakeScm { command_line: RefCell::new(scm.command_line.borrow().clone()), ..Default::default() };
         let e = setup(&d, &scm2, &ByContent, own.clone()).update().unwrap_err();
         assert_eq!(e.code, EXIT_SOURCE_UNTRUSTED);
         assert!(scm2.calls.borrow().is_empty(), "the service was not even stopped");
-        assert_eq!(read(d.dst().join("bluecaster-driver.exe")), "driver v2");
+        assert_eq!(read(d.dst().join("kikulink-driver.exe")), "driver v2");
         // Unsigned programs under a signed tool: refused
         let v = FakeVerifier(Signature::Unsigned);
         assert_eq!(setup(&d, &FakeScm::default(), &v, own.clone()).install().unwrap_err().code, EXIT_SOURCE_UNTRUSTED);
@@ -1162,7 +1162,7 @@ mod tests {
         let d = Dirs::new("locked");
         let list = source_list(&d.src()).unwrap();
         let sources = open_sources(&d.src(), &list, &Policy::Unchecked, &FakeVerifier(Signature::Unsigned)).unwrap();
-        let core = d.src().join("bluecaster-core.exe");
+        let core = d.src().join("kikulink-core.exe");
         assert!(std::fs::OpenOptions::new().write(true).open(&core).is_err(), "write");
         assert!(std::fs::rename(&core, d.src().join("moved.exe")).is_err(), "rename");
         assert!(std::fs::remove_file(&core).is_err(), "delete");
@@ -1193,20 +1193,20 @@ mod tests {
         let scm = FakeScm::default();
         let v = FakeVerifier(Signature::Unsigned);
         setup(&d, &scm, &v, Policy::Unchecked).install().unwrap();
-        std::fs::write(d.src().join("bluecaster-core.exe"), "core v3").unwrap();
-        std::fs::write(d.src().join("bluecaster-driver.exe"), "driver v3").unwrap();
+        std::fs::write(d.src().join("kikulink-core.exe"), "core v3").unwrap();
+        std::fs::write(d.src().join("kikulink-driver.exe"), "driver v3").unwrap();
         // The driver is in use (open without delete sharing): its rename fails
         let hold = {
             use std::os::windows::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new().read(true).share_mode(1).open(d.dst().join("bluecaster-driver.exe")).unwrap()
+            std::fs::OpenOptions::new().read(true).share_mode(1).open(d.dst().join("kikulink-driver.exe")).unwrap()
         };
         let list = source_list(&d.src()).unwrap();
         let sources = open_sources(&d.src(), &list, &Policy::Unchecked, &v).unwrap();
         let staged = stage(&d.dst(), &sources).unwrap();
         assert_eq!(commit(staged, Duration::ZERO).err().unwrap().code, EXIT_COPY_FAILED);
         drop(hold);
-        assert_eq!(read(d.dst().join("bluecaster-core.exe")), "core v2", "the core went back");
-        assert_eq!(read(d.dst().join("bluecaster-driver.exe")), "driver v2");
+        assert_eq!(read(d.dst().join("kikulink-core.exe")), "core v2", "the core went back");
+        assert_eq!(read(d.dst().join("kikulink-driver.exe")), "driver v2");
         assert!(leftovers(&d.dst()).is_empty(), "{:?}", leftovers(&d.dst()));
     }
 
@@ -1261,8 +1261,8 @@ mod tests {
         assert_eq!(read(elsewhere.join("keep.txt")), "keep");
         std::fs::remove_dir(d.data()).unwrap();
         // A source program that is a junction (folder) is refused
-        std::fs::remove_file(d.src().join("bluecaster-driver.exe")).unwrap();
-        assert!(junction(&d.src().join("bluecaster-driver.exe"), &elsewhere));
+        std::fs::remove_file(d.src().join("kikulink-driver.exe")).unwrap();
+        assert!(junction(&d.src().join("kikulink-driver.exe"), &elsewhere));
         assert_eq!(source_list(&d.src()).unwrap_err().code, EXIT_SOURCE_UNTRUSTED);
     }
 
@@ -1289,8 +1289,8 @@ mod tests {
     fn leftovers_of_earlier_runs_are_cleaned_up() {
         let d = Dirs::new("leftovers");
         std::fs::create_dir_all(d.dst()).unwrap();
-        std::fs::write(d.dst().join(".bluecaster-core.exe.old-1234"), "old").unwrap();
-        std::fs::write(d.dst().join(".bluecaster-core.exe.new-99"), "half").unwrap();
+        std::fs::write(d.dst().join(".kikulink-core.exe.old-1234"), "old").unwrap();
+        std::fs::write(d.dst().join(".kikulink-core.exe.new-99"), "half").unwrap();
         std::fs::write(d.dst().join("other.txt"), "kept").unwrap();
         let scm = FakeScm::default();
         let v = FakeVerifier(Signature::Unsigned);

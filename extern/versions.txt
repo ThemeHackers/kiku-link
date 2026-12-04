@@ -1,4 +1,4 @@
-# The commit of each submodule under extern/ that BlueCaster's bindings,
+# The commit of each submodule under extern/ that KikuLink's bindings,
 # event layouts and source patches are written for. The -sys crates' build
 # scripts stop when a checkout is at another commit, typically a submodule
 # left behind by a pull (git submodule update --init --recursive).

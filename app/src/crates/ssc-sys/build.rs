@@ -67,7 +67,7 @@ fn main() {
 
 /// Third-party code: keep its warnings out of the build log. The encoder
 /// runs in real time on the encode thread: optimized in debug builds of
-/// BlueCaster too.
+/// KikuLink too.
 fn library() -> cc::Build {
     let mut build = cc::Build::new();
     build.warnings(false).cargo_warnings(false).opt_level(2);

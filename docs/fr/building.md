@@ -31,8 +31,8 @@ nav_order: 3
 ## Compilation rapide
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/BlueCaster.git
-cd BlueCaster
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+cd KikuLink
 pwsh ./build.ps1
 ```
 
@@ -42,9 +42,9 @@ Vous pouvez aussi double-cliquer sur `build.bat` dans l'Explorateur. `build.bat`
 
 | Programme | Rôle |
 |:----------|:-----|
-| `bluecaster-core.exe` | Le cœur résident : Bluetooth, audio, zone de notification. `bluecaster-core.exe --cli` diffuse sans la fenêtre |
-| `bluecaster.exe` | La fenêtre |
-| `bluecaster-driver.exe` | Le programme d'aide, exécuté avec les droits d'administrateur, qui attribue et restaure le pilote WinUSB |
+| `kikulink-core.exe` | Le cœur résident : Bluetooth, audio, zone de notification. `kikulink-core.exe --cli` diffuse sans la fenêtre |
+| `kikulink.exe` | La fenêtre |
+| `kikulink-driver.exe` | Le programme d'aide, exécuté avec les droits d'administrateur, qui attribue et restaure le pilote WinUSB |
 
 {: .note }
 Gardez les trois programmes dans le même dossier.
@@ -62,7 +62,7 @@ Gardez les trois programmes dans le même dossier.
 **Sans le script** (ce que lance `build.ps1`) :
 
 ```bash
-cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
+cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 ```
 
 ## Si vous avez déjà cloné sans `--recursive`
@@ -77,14 +77,14 @@ git submodule update --init --recursive
 ## Structure du projet
 
 ```
-BlueCaster/
+KikuLink/
 ├── app/
 │   ├── src/
-│   │   ├── core/           bluecaster-core.exe: resident core, tray, IPC server, --cli
-│   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
-│   │   ├── driver/         bluecaster-driver.exe: WinUSB assign / restore (elevated)
+│   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
+│   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
+│   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
 │   │   └── crates/         Libraries: btstack-sys, hci-transport, bt-host, codec, the codec -sys crates,
-│   │                       pipeline, audio-capture, win-sys, core (bluecaster-core), ipc, le-audio, lc3-sys,
+│   │                       pipeline, audio-capture, win-sys, core (kikulink-core), ipc, le-audio, lc3-sys,
 │   │                       aptx-adaptive (aptX Adaptive encoder), ui-model and ui-host (the window's logic)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
@@ -101,9 +101,9 @@ BlueCaster/
 │   ├── opus/               libopus (Opus encoder)
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
-    ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    └── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    └── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
 ```
 
 ## Tests
@@ -119,13 +119,13 @@ python tools/check_lang.py
 
 ### Écrans sans cœur ni adaptateur
 
-Lancez `bluecaster.exe` avec ces variables d'environnement :
+Lancez `kikulink.exe` avec ces variables d'environnement :
 
 | Variable | Effet |
 |:---------|:------|
-| `BLUECASTER_UI_DEMO` | Chemin d'un fichier JSON contenant un instantané de l'état du cœur. Le format du fichier est décrit dans `app/src/ui/src/demo.rs` |
-| `BLUECASTER_UI_ROUTE` | Ouvre un seul écran |
-| `BLUECASTER_UI_SIZE` | Définit la taille de la fenêtre |
+| `KIKULINK_UI_DEMO` | Chemin d'un fichier JSON contenant un instantané de l'état du cœur. Le format du fichier est décrit dans `app/src/ui/src/demo.rs` |
+| `KIKULINK_UI_ROUTE` | Ouvre un seul écran |
+| `KIKULINK_UI_SIZE` | Définit la taille de la fenêtre |
 
 ## Paquets de version
 
@@ -135,7 +135,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 Le script écrit ces fichiers dans `target/dist` :
 
-- Le programme d'installation (`BlueCaster-<version>-win64-setup.exe`)
+- Le programme d'installation (`KikuLink-<version>-win64-setup.exe`)
 - Le zip portable
 - Le zip des symboles (fichiers `.pdb`, pour les vidages sur plantage)
 - Le manifeste de mise à jour
@@ -146,7 +146,7 @@ La signature des mises à jour intégrées à l'application et les autres détai
 
 ## Tester sans matériel (tools/emu) {#emu}
 
-`tools/emu` diffuse chaque codec depuis BlueCaster vers un récepteur Bluetooth virtuel sur le même PC, sans adaptateur ni casque.
+`tools/emu` diffuse chaque codec depuis KikuLink vers un récepteur Bluetooth virtuel sur le même PC, sans adaptateur ni casque.
 
 - Fonctionne uniquement sous Windows.
 - Nécessite **Python 3.11 ou ultérieur**.
@@ -156,31 +156,31 @@ La signature des mises à jour intégrées à l'application et les autres détai
 python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # once: the decoder tool
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p bluecaster-core-exe
+cargo build --release -p kikulink-core-exe
 python tools/emu/run_test.py                        # every codec and negotiation case
 ```
 
 ### Fonctionnement
 
 1. `emu_sink.py` exécute deux contrôleurs virtuels [Bumble](https://github.com/google/bumble) reliés par une liaison interne au processus.
-   - BlueCaster se connecte à l'un des contrôleurs en H4 via TCP (`127.0.0.1`).
+   - KikuLink se connecte à l'un des contrôleurs en H4 via TCP (`127.0.0.1`).
    - Un récepteur A2DP Bumble utilise l'autre contrôleur et enregistre son trafic HCI.
    - Le récepteur propose SBC (compatible SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive et SSC.
-2. `run_test.py` lance `bluecaster-core.exe --cli` pour chaque codec avec des options de développement :
+2. `run_test.py` lance `kikulink-core.exe --cli` pour chaque codec avec des options de développement :
    - `--hci-tcp` : contrôleur virtuel au lieu de WinUSB
    - `--test-tone` : 1 kHz à gauche / 1,5 kHz à droite au lieu de l'audio du système
    - `--duration`
    - `--hci-capture`
-   - La variable d'environnement `BLUECASTER_CONFIG_DIR` indique à BlueCaster un dossier de paramètres séparé. L'association avec le récepteur virtuel ne touche donc jamais vos vraies clés de liaison.
-3. `bluecaster_decode` vérifie ensuite les deux captures HCI (le côté récepteur avec `--received`).
+   - La variable d'environnement `KIKULINK_CONFIG_DIR` indique à KikuLink un dossier de paramètres séparé. L'association avec le récepteur virtuel ne touche donc jamais vos vraies clés de liaison.
+3. `kikulink_decode` vérifie ensuite les deux captures HCI (le côté récepteur avec `--received`).
 
 ### Quand un codec réussit le test
 
 Un codec réussit le test lorsque toutes ces conditions sont remplies :
 
 - le codec demandé a été négocié
-- `bluecaster_decode` ne trouve aucun problème, ni côté envoi ni côté réception
-- le récepteur a reçu chaque paquet média et chaque trame envoyés par BlueCaster, et au moins 90 % de la durée audio demandée a été envoyée
+- `kikulink_decode` ne trouve aucun problème, ni côté envoi ni côté réception
+- le récepteur a reçu chaque paquet média et chaque trame envoyés par KikuLink, et au moins 90 % de la durée audio demandée a été envoyée
 - l'audio décodé est identique des deux côtés et correspond au signal de test (sauf pour LDAC, LHDC V5 et aptX Adaptive, qui n'ont pas de décodeur open source)
 
 ### Options du test
@@ -193,22 +193,22 @@ Un codec réussit le test lorsque toutes ces conditions sont remplies :
 | `--scan [case ...]` | Exécuter à la place les cas de recherche d'appareils (`eir`, `name-request`) |
 | `--link [case ...]` | Exécuter à la place les cas de liaison (`disconnect`, `device-link`, `device-a2dp`, `device-stream`, `restart-on-link`) |
 | `--duration <s>` | Secondes de diffusion par codec (5 par défaut) |
-| `--max-packet <bytes>` | Transmis à BlueCaster (taille max. des paquets média, voir [Utilisation](usage)) |
-| `--bluecaster <exe>` | Le cœur à tester (par défaut `target/release/bluecaster-core.exe`) |
-| `--decoder <exe>` | L'outil de décodage (par défaut `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
+| `--max-packet <bytes>` | Transmis à KikuLink (taille max. des paquets média, voir [Utilisation](usage)) |
+| `--kikulink <exe>` | Le cœur à tester (par défaut `target/release/kikulink-core.exe`) |
+| `--decoder <exe>` | L'outil de décodage (par défaut `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`) |
 | `--build-dir <dir>`, `--config <cfg>` | Où l'outil de décodage a été compilé (par défaut `build`, `Release`) |
 | `--base-port <port>` | Premier port TCP (9101 par défaut ; les cas LE Audio utilisent +100) ; changez-le pour lancer plusieurs tests à la fois |
 | `--out <dir>` | Dossier de sortie (par défaut `tools/emu/out`) |
 
 ### Résultats
 
-- Pour chaque codec, `tools/emu/out/<codec>/` contient les captures (`bluecaster.pklg`, `sink.pklg`), les journaux, les rapports de `bluecaster_decode` et les fichiers WAV décodés.
+- Pour chaque codec, `tools/emu/out/<codec>/` contient les captures (`kikulink.pklg`, `sink.pklg`), les journaux, les rapports de `kikulink_decode` et les fichiers WAV décodés.
 - Le code de sortie est 0 lorsque tous les codecs ont réussi.
 
 {: .note }
 La liaison virtuelle n'a pas de radio. Le test vérifie l'encodage, la mise en paquets, la signalisation AVDTP / L2CAP et l'interopérabilité avec une pile Bluetooth indépendante (Bumble). Il ne vérifie pas les conditions radio, le timing sur du vrai matériel ni la façon dont un vrai casque restitue l'audio.
 
-Les paquets Bumble ne sont que des outils de test et ne font pas partie de BlueCaster (voir THIRD_PARTY_LICENSES.md).
+Les paquets Bumble ne sont que des outils de test et ne font pas partie de KikuLink (voir THIRD_PARTY_LICENSES.md).
 
 ### Récepteur Linux (emu_vhci.py)
 
@@ -240,6 +240,6 @@ Les paquets Bumble ne sont que des outils de test et ne font pas partie de BlueC
 | GPUI, crates Rust | Cargo | `Cargo.lock` | MIT / Apache-2.0 et autres (`licenses/third-party/rust-crates.txt` dans la version publiée) |
 
 {: .warning }
-Comme BTstack est lié au programme, tout BlueCaster que vous compilez ne peut être utilisé et redistribué qu'à des fins personnelles et non commerciales, même si le code source de BlueCaster lui-même est sous double licence Apache-2.0 ou MIT.
+Comme BTstack est lié au programme, tout KikuLink que vous compilez ne peut être utilisé et redistribué qu'à des fins personnelles et non commerciales, même si le code source de KikuLink lui-même est sous double licence Apache-2.0 ou MIT.
 
-Voir [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md) pour le détail complet des licences.
+Voir [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md) pour le détail complet des licences.

@@ -8,7 +8,7 @@ bursts, up to ~16 ms early or late and sometimes two steps apart:
     bursts (le_audio/controller.py);
   - HFP: the hands-free unit sends a SCO packet every 3.75 ms into a queue
     of 8, and a wait of two steps (31 ms) filled it. A packet was dropped,
-    and the tone BlueCaster records jumped (hfp_audio.py).
+    and the tone KikuLink records jumped (hfp_audio.py).
 
 precise_event_loop_timing() makes the loop's clock the performance counter
 and its waits use 1 ms system timer resolution. Call it before the event

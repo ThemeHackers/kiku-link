@@ -125,7 +125,7 @@ pub(crate) fn with_app<R>(stack: &Stack, f: impl FnOnce(&mut dyn App, &Stack) ->
 // ---- Run loop ----
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_on_wake() {
+extern "C" fn kikulink_rs_on_wake() {
     guard((), || {
         let stack = Stack::new();
         transport::pump(|packet_type, packet| {
@@ -147,7 +147,7 @@ extern "C" fn bluecaster_rs_on_wake() {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_on_timer(id: u32) {
+extern "C" fn kikulink_rs_on_timer(id: u32) {
     guard((), || {
         let stack = Stack::new();
         tracing::trace!(target: "btstack", "timer {id} fired");
@@ -166,7 +166,7 @@ extern "C" fn bluecaster_rs_on_timer(id: u32) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_on_packet(source: u8, packet_type: u8, channel: u16, packet: *mut u8, size: u16) {
+extern "C" fn kikulink_rs_on_packet(source: u8, packet_type: u8, channel: u16, packet: *mut u8, size: u16) {
     guard((), || {
         let data: &[u8] = if packet.is_null() || size == 0 {
             &[]
@@ -203,12 +203,12 @@ extern "C" fn bluecaster_rs_on_packet(source: u8, packet_type: u8, channel: u16,
 // ---- HCI transport ----
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_transport_open() -> c_int {
+extern "C" fn kikulink_rs_transport_open() -> c_int {
     guard(-1, || if transport::open() { 0 } else { -1 })
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_transport_close() -> c_int {
+extern "C" fn kikulink_rs_transport_close() -> c_int {
     guard(0, || {
         transport::close();
         0
@@ -216,12 +216,12 @@ extern "C" fn bluecaster_rs_transport_close() -> c_int {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_transport_can_send(packet_type: u8) -> c_int {
+extern "C" fn kikulink_rs_transport_can_send(packet_type: u8) -> c_int {
     guard(0, || transport::can_send(packet_type) as c_int)
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_transport_send(packet_type: u8, packet: *const u8, size: c_int) -> c_int {
+extern "C" fn kikulink_rs_transport_send(packet_type: u8, packet: *const u8, size: c_int) -> c_int {
     guard(-1, || {
         if packet.is_null() || size < 0 {
             return -1;
@@ -234,14 +234,14 @@ extern "C" fn bluecaster_rs_transport_send(packet_type: u8, packet: *const u8, s
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_transport_set_sco_config(voice_setting: u16, connections: u8) {
+extern "C" fn kikulink_rs_transport_set_sco_config(voice_setting: u16, connections: u8) {
     guard((), || transport::set_sco_config(voice_setting, connections))
 }
 
 // ---- HCI dump ----
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_log_packet(packet_type: u8, incoming: u8, packet: *const u8, len: u16) {
+extern "C" fn kikulink_rs_log_packet(packet_type: u8, incoming: u8, packet: *const u8, len: u16) {
     guard((), || {
         if packet.is_null() {
             return;
@@ -265,7 +265,7 @@ pub(crate) fn log_packet(packet_type: u8, incoming: bool, data: &[u8]) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_log_message(level: c_int, message: *const c_char) {
+extern "C" fn kikulink_rs_log_message(level: c_int, message: *const c_char) {
     guard((), || {
         if message.is_null() {
             return;
@@ -279,7 +279,7 @@ extern "C" fn bluecaster_rs_log_message(level: c_int, message: *const c_char) {
             2 if is_sco_completion_noise(&text) => tracing::trace!(target: "btstack", "{text}"),
             2 => tracing::warn!(target: "btstack", "{text}"),
             3 => tracing::info!(target: "btstack", "{}", text.trim_end()),
-            1 if from_chipset_driver(&text) || from_bluecaster_patch(&text) => {
+            1 if from_chipset_driver(&text) || from_kikulink_patch(&text) => {
                 tracing::info!(target: "btstack", "{text}")
             }
             1 => tracing::debug!(target: "btstack", "{text}"),
@@ -353,10 +353,10 @@ pub(crate) fn from_chipset_driver(msg: &str) -> bool {
 }
 
 /// An info line that build.rs's patches of BTstack add ("hci.c.4680:
-/// BlueCaster: the controller dropped stale audio ..."): rare, and what
+/// KikuLink: the controller dropped stale audio ..."): rare, and what
 /// tells whether media flush acted, so at the default level too
-pub(crate) fn from_bluecaster_patch(msg: &str) -> bool {
-    msg.split_once(": ").is_some_and(|(_, rest)| rest.starts_with("BlueCaster: "))
+pub(crate) fn from_kikulink_patch(msg: &str) -> bool {
+    msg.split_once(": ").is_some_and(|(_, rest)| rest.starts_with("KikuLink: "))
 }
 
 // ---- Link key store ----
@@ -372,7 +372,7 @@ fn read_addr(addr: *const u8) -> Option<[u8; 6]> {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_lk_get(addr: *const u8, key: *mut u8, key_type: *mut c_int) -> c_int {
+extern "C" fn kikulink_rs_lk_get(addr: *const u8, key: *mut u8, key_type: *mut c_int) -> c_int {
     guard(0, || {
         let Some(a) = read_addr(addr) else { return 0 };
         let found = LINK_KEYS.with(|s| s.borrow_mut().as_mut().and_then(|s| s.get(&a)));
@@ -392,7 +392,7 @@ extern "C" fn bluecaster_rs_lk_get(addr: *const u8, key: *mut u8, key_type: *mut
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_lk_put(addr: *const u8, key: *const u8, key_type: c_int) {
+extern "C" fn kikulink_rs_lk_put(addr: *const u8, key: *const u8, key_type: c_int) {
     guard((), || {
         let Some(a) = read_addr(addr) else { return };
         if key.is_null() {
@@ -410,7 +410,7 @@ extern "C" fn bluecaster_rs_lk_put(addr: *const u8, key: *const u8, key_type: c_
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_lk_delete(addr: *const u8) {
+extern "C" fn kikulink_rs_lk_delete(addr: *const u8) {
     guard((), || {
         let Some(a) = read_addr(addr) else { return };
         LINK_KEYS.with(|s| {
@@ -422,7 +422,7 @@ extern "C" fn bluecaster_rs_lk_delete(addr: *const u8) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_lk_at(index: c_int, addr: *mut u8, key: *mut u8, key_type: *mut c_int) -> c_int {
+extern "C" fn kikulink_rs_lk_at(index: c_int, addr: *mut u8, key: *mut u8, key_type: *mut c_int) -> c_int {
     guard(0, || {
         if index < 0 || addr.is_null() || key.is_null() || key_type.is_null() {
             return 0;
@@ -449,7 +449,7 @@ extern "C" fn bluecaster_rs_lk_at(index: c_int, addr: *mut u8, key: *mut u8, key
 /// The value's length (copied into `buffer`, at most `size` bytes, if not
 /// NULL); 0 when the tag is not there
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_tlv_get(tag: u32, buffer: *mut u8, size: u32) -> c_int {
+extern "C" fn kikulink_rs_tlv_get(tag: u32, buffer: *mut u8, size: u32) -> c_int {
     guard(0, || {
         TLV.with(|t| {
             let mut t = t.borrow_mut();
@@ -467,7 +467,7 @@ extern "C" fn bluecaster_rs_tlv_get(tag: u32, buffer: *mut u8, size: u32) -> c_i
 
 /// 0 when stored
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_tlv_store(tag: u32, data: *const u8, size: u32) -> c_int {
+extern "C" fn kikulink_rs_tlv_store(tag: u32, data: *const u8, size: u32) -> c_int {
     guard(1, || {
         let value: &[u8] = if data.is_null() || size == 0 {
             &[]
@@ -486,7 +486,7 @@ extern "C" fn bluecaster_rs_tlv_store(tag: u32, data: *const u8, size: u32) -> c
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_tlv_delete(tag: u32) {
+extern "C" fn kikulink_rs_tlv_delete(tag: u32) {
     guard((), || {
         TLV.with(|t| {
             if let Some(t) = t.borrow_mut().as_mut() {

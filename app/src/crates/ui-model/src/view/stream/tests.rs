@@ -257,7 +257,7 @@ fn offers_no_bug_report_for_a_cause_on_the_users_side() {
     assert!(!is_app_fault("error.connect_no_answer", None));
     assert!(!is_app_fault("error.encoder_init", Some("stream.bad_codec")));
     assert!(is_app_fault("error.encoder_init", None));
-    // Not known to be the user's: BlueCaster's own
+    // Not known to be the user's: KikuLink's own
     assert!(is_app_fault("error.something_new", None));
 }
 
@@ -268,11 +268,11 @@ fn capture_sign_text_from_v1s_title_suffix() {
 
 #[test]
 fn a_report_puts_the_details_before_the_diagnostic_info() {
-    let info = diag_info_body("```text\nBlueCaster 3.0.4\n```\n");
-    assert_eq!(info, "BlueCaster 3.0.4\n");
-    let r = report_text("Crash: core\npanic", "bluecaster_core::encode::run\n\n", &info);
-    assert_eq!(r.log, "bluecaster_core::encode::run\n\nBlueCaster 3.0.4\n");
-    assert_eq!(r.text, "Crash: core\npanic\n\n```text\nbluecaster_core::encode::run\n\nBlueCaster 3.0.4\n```\n");
+    let info = diag_info_body("```text\nKikuLink 3.0.4\n```\n");
+    assert_eq!(info, "KikuLink 3.0.4\n");
+    let r = report_text("Crash: core\npanic", "kikulink_core::encode::run\n\n", &info);
+    assert_eq!(r.log, "kikulink_core::encode::run\n\nKikuLink 3.0.4\n");
+    assert_eq!(r.text, "Crash: core\npanic\n\n```text\nkikulink_core::encode::run\n\nKikuLink 3.0.4\n```\n");
     // Without the core's info: what the UI has
     assert_eq!(report_text("Error", "", "").text, "Error");
 }

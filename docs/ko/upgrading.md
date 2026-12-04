@@ -27,18 +27,18 @@ v1이 설치된 상태에서 설치 프로그램을 실행하세요. 프로필, 
 - 설치 프로그램은 v1을 제거하지만 설정 폴더는 남겨 둡니다.
 - Zadig로 이미 WinUSB를 설치한 어댑터는 WinUSB를 그대로 유지합니다.
 - **Windows 시작 시 실행**이 켜져 있었다면 이제 새 버전이 시작됩니다.
-- v2는 처음 시작할 때 v1 설정을 읽기 전에 `%APPDATA%\BlueCaster\backup\v1\`에 복사해 둡니다.
+- v2는 처음 시작할 때 v1 설정을 읽기 전에 `%APPDATA%\KikuLink\backup\v1\`에 복사해 둡니다.
 - WinUSB를 쓰는 어댑터가 모두 v1로 설정한 것이라면 제거 프로그램에는 그 기록이 없습니다. 그러면 **원래 블루투스 드라이버 복원**은 꺼진 상태로 표시됩니다.
 
 ## 2.0.x(A2DP Windows Bridge)에서 업그레이드 {#from-2x}
 
-BlueCaster 3.0.0은 A2DP Windows Bridge의 새 이름입니다. 2.0.x가 설치된 상태에서 설치 프로그램을 실행하세요. 설치 프로그램이 이전 버전을 자동으로 제거하고 설정은 그대로 유지합니다.
+BlueCaster 3.0.0은 A2DP Windows Bridge의 새 이름이었습니다. KikuLink는 BlueCaster 3.0.x를 기반으로 커뮤니티에서 수정한 포크이며, 2.0.x에서 올라오는 같은 업그레이드 절차를 따릅니다. 2.0.x가 설치된 상태에서 설치 프로그램을 실행하세요. 설치 프로그램이 이전 버전을 자동으로 제거하고 설정은 그대로 유지합니다.
 
-- 시작 메뉴 항목과 **Windows 시작 시 실행** 항목의 이름이 "BlueCaster"로 바뀝니다.
-- 3.0.0은 처음 시작할 때 `%APPDATA%\A2DPWB` 폴더의 이름을 `%APPDATA%\BlueCaster`로 바꾸고, 안의 파일을 하위 폴더로 정리합니다([설정과 파일](architecture#settings-and-files) 참고).
+- 시작 메뉴 항목과 **Windows 시작 시 실행** 항목의 이름이 "KikuLink"로 바뀝니다.
+- KikuLink는 처음 시작할 때 `%APPDATA%\A2DPWB` 폴더의 이름을 `%APPDATA%\KikuLink`로 바꾸고, 안의 파일을 하위 폴더로 정리합니다([설정과 파일](architecture#settings-and-files) 참고).
 - `backup\v2\`에는 2.0.x 설정과 페어링의 사본이 있습니다. 2.0.2로 돌아가려면 이 파일들을 `%APPDATA%\A2DPWB`에 다시 복사하세요.
 - 다시 페어링하기 전까지는 헤드폰에 이전 Bluetooth 이름 "A2DPWB"가 계속 표시될 수 있습니다.
-- 3.0.0에서 코어의 named pipe 이름이 바뀌었습니다. 코어와 통신하는 도구는 새 이름을 써야 합니다([연동 (IPC)](integration) 참고).
+- 3.0 이름 변경으로 코어의 named pipe 이름도 바뀌었습니다. 코어와 통신하는 도구는 새 이름을 써야 합니다([연동 (IPC)](integration) 참고).
 
 ## 이전 버전의 설정 {#usage-earlier}
 
@@ -86,13 +86,13 @@ v2는 v1이 저장한 링크 키를 읽으므로, v1과 페어링한 헤드폰�
 - **ASUS BT400**: v1(1.0.12–1.0.17)과 Windows 10 22H2에서 보고되었습니다.
 - **"MA530" 어댑터**: v1.0.9에서 보고되었습니다. **UGREEN Bluetooth 5.4 및 6.0 동글**: 2.0.1에서 보고되었습니다.
 - **Grado GW100x**: 1.0.9에는 aptX Adaptive 인코더가 없어 기본 aptX로 전송했습니다.
-- **LHDC V5**: v1.1.1-beta.1에서 처음으로 1000 kbps / 192 kHz 동작을 확인했습니다([#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)). v2도 같은 인코더를 씁니다.
-- **aptX Adaptive**: 2.0.2-beta.6에서 EarFun Air Pro 4+로 처음 48 kHz 동작을 확인했습니다([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)).
+- **LHDC V5**: v1.1.1-beta.1에서 처음으로 1000 kbps / 192 kHz 동작을 확인했습니다(upstream #50). v2도 같은 인코더를 씁니다.
+- **aptX Adaptive**: 2.0.2-beta.6에서 EarFun Air Pro 4+로 처음 48 kHz 동작을 확인했습니다(upstream #86).
 - **OPPO Enco Free4**: 2.0.2-beta.18의 1회 Hi-Res 요청은 이 이어폰에서 아직 확인되지 않았습니다.
 - **Huawei FreeBuds Pro 4**: 1.0.16에서는 SBC와 AAC만 제공했습니다. 이후 버전은 LDAC을 선택하면 이어폰을 "음질 우선" 모드로 바꿉니다.
 - **Huawei FreeBuds Neo**: 2.0.1에서는 SBC와 AAC만 제공했습니다. 2.0.2-beta.13부터 LDAC이 작동합니다.
 - **EDIFIER W820NB**: 1.0.16에서 LDAC이 실패했습니다. 1.0.17에서 수정했지만 아직 확인되지 않았습니다.
-- **EncoDeck**: 이어폰 설정용 RFCOMM 패스스루에는 BlueCaster 2.0.2-beta.10 이상이 필요합니다.
+- **EncoDeck**: 이어폰 설정용 RFCOMM 패스스루에는 A2DP Windows Bridge 2.0.2-beta.10 이상이 필요합니다.
 
 ## 지금까지의 무선 관련 보고 {#wireless-reports}
 
@@ -113,7 +113,7 @@ v2는 v1이 저장한 링크 키를 읽으므로, v1과 페어링한 헤드폰�
 |:--|:--|:--|
 | **환경**: 무선, 설치 위치, 다른 장치 | 약 3분의 1 | 같은 채널의 2.4 GHz Wi-Fi, 어댑터 옆의 게이밍 마우스 수신기, 켜져 있는 두 번째 Bluetooth 어댑터, 듀얼 연결과 실행 중인 전용 앱, 완전 무선 이어폰에서 여유 없는 비트레이트, 작은 이어폰의 약한 신호, 알고 보니 저장된 웹 페이지였던 펌웨어 파일 |
 | **헤드폰**: PC에 제공하는 내용 | 약 4분의 1 | Huawei의 음질 우선 모드에서만 나오는 LDAC, 헤드폰 자체 모드 때문에 400 kbps로 제한된 LHDC V5, OPPO 프로토콜로 설정하는 Hi-Res, 휴대폰용으로 잡아 둔 코덱 |
-| **앱**: BlueCaster의 버그, 모두 수정됨 | 절반 미만 | 가상 케이블 사용 시 실시간보다 빠르게 보낸 오디오, 연결 끊기 > 연결 뒤의 끊김, 절전이나 여러 번의 다시 시작 뒤 오래된 상태로 남은 Bluetooth 스택, 연결 끊기 후에도 유지된 연결, 먼저 연결해 오는 헤드폰을 잘못된 키로 오인, LDAC을 숨긴 코덱 캐시, 인식되지 않은 어댑터(칩, USB 클래스, 아직 적용되지 않은 드라이버 바인딩) |
+| **앱**: KikuLink의 버그, 모두 수정됨 | 절반 미만 | 가상 케이블 사용 시 실시간보다 빠르게 보낸 오디오, 연결 끊기 > 연결 뒤의 끊김, 절전이나 여러 번의 다시 시작 뒤 오래된 상태로 남은 Bluetooth 스택, 연결 끊기 후에도 유지된 연결, 먼저 연결해 오는 헤드폰을 잘못된 키로 오인, LDAC을 숨긴 코덱 캐시, 인식되지 않은 어댑터(칩, USB 클래스, 아직 적용되지 않은 드라이버 바인딩) |
 
 눈에 띄는 점:
 

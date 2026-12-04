@@ -25,9 +25,9 @@ nav_order: 2.4
 
 ### 1. 关闭这台 PC 上的其他蓝牙适配器
 
-PC 的内置蓝牙会在 BlueCaster 的适配器旁边持续发射。耳机在 PC 上的应用也可能通过内置适配器连接，让耳机多出第二条链路。
+PC 的内置蓝牙会在 KikuLink 的适配器旁边持续发射。耳机在 PC 上的应用也可能通过内置适配器连接，让耳机多出第二条链路。
 
-**解决方法**：在设备管理器中禁用内置适配器，至少在测试期间这样做。BlueCaster 检测到其他正在使用的适配器时，会在主页上显示提示。
+**解决方法**：在设备管理器中禁用内置适配器，至少在测试期间这样做。KikuLink 检测到其他正在使用的适配器时，会在主页上显示提示。
 
 ### 2. 只给耳机一条连接
 
@@ -38,7 +38,7 @@ PC 的内置蓝牙会在 BlueCaster 的适配器旁边持续发射。耳机在 P
 1. 在耳机的应用中关闭双设备连接。
 2. 关闭手机的蓝牙。
 3. 退出手机和 PC 上的配套应用。
-4. 从 BlueCaster 重新连接。
+4. 从 KikuLink 重新连接。
 
 ### 3. 移动适配器的位置
 
@@ -50,7 +50,7 @@ PC 的内置蓝牙会在 BlueCaster 的适配器旁边持续发射。耳机在 P
 
 把这台 PC 切换到 5 或 6 GHz Wi-Fi。如果可以，手机和附近的设备也一并切换。
 
-AFH 设为“自动”时，BlueCaster 会让适配器避开这台 PC 的 2.4 GHz Wi-Fi 信道。如果 PC 使用有线网络、没有 Wi-Fi，或者没有连接路由器的 2.4 GHz 网络：
+AFH 设为“自动”时，KikuLink 会让适配器避开这台 PC 的 2.4 GHz Wi-Fi 信道。如果 PC 使用有线网络、没有 Wi-Fi，或者没有连接路由器的 2.4 GHz 网络：
 
 1. 在路由器的管理页面或用 Wi-Fi 分析应用查出路由器的信道。
 2. 如果信道会自动切换，请在路由器上固定一个信道。
@@ -68,7 +68,7 @@ AFH 设为“自动”时，BlueCaster 会让适配器避开这台 PC 的 2.4 GH
 - 如果换用 **SBC 或 AAC** 后仍然断音，原因就不在比特率。
 - 把耳机与手机配对，在同一位置试用相同的编解码器和比特率。如果手机上也断音，限制就在耳机一侧。
 
-### 6. 更新 BlueCaster
+### 6. 更新 KikuLink
 
 有几例听起来像无线问题的卡顿，其实是应用的错误，已在当前版本中修复（[更新](usage#updates)）。
 
@@ -88,11 +88,11 @@ PC 无法看到耳机实际收到的内容。[对端接收器测试](advanced#re
 
 ## 由耳机决定的事 {#headphones}
 
-耳机会告诉 BlueCaster 自己接受哪些编解码器和比特率，BlueCaster 和 Android 一样照此执行。因此“只有 400 kbps”或“没有 LDAC”往往不是链路问题。要查看耳机提供的内容，请参阅[查看耳机提供的编解码器](usage#codec-fallback)。
+耳机会告诉 KikuLink 自己接受哪些编解码器和比特率，KikuLink 和 Android 一样照此执行。因此“只有 400 kbps”或“没有 LDAC”往往不是链路问题。要查看耳机提供的内容，请参阅[查看耳机提供的编解码器](usage#codec-fallback)。
 
-- **Huawei FreeBuds** 只有在“优先音质”模式下并关闭多设备连接时才提供 LDAC。关闭自动选择并选择 LDAC 时，BlueCaster 会请求该模式。
+- **Huawei FreeBuds** 只有在“优先音质”模式下并关闭多设备连接时才提供 LDAC。关闭自动选择并选择 LDAC 时，KikuLink 会请求该模式。
 - **LHDC V5 耳机**会设定一个最大比特率，通常由其应用中的模式决定（例如 96 kHz 模式下为 400 kbps，192 kHz 模式下为 1000 kbps）。
-- **OPPO 耳塞**：在关闭 ABR 的情况下串流 LHDC V5 时，BlueCaster 会请求 Hi-Res，并重新连接一次。尚未在真实耳塞上确认。
+- **OPPO 耳塞**：在关闭 ABR 的情况下串流 LHDC V5 时，KikuLink 会请求 Hi-Res，并重新连接一次。尚未在真实耳塞上确认。
 - **ABR** 会把 LHDC V5 保持在 400 kbps 或以下，与 Android 一样。
 - 耳机**为另一台设备保留**的编解码器，在那台设备连接期间不会出现（[详情](usage#sep-in-use)）。
 
@@ -120,7 +120,7 @@ PC 无法看到耳机实际收到的内容。[对端接收器测试](advanced#re
 
 ## 报告 {#reporting}
 
-如果上述检查没有找到原因，请提交[错误报告](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml)，并勾选你尝试过的项目。以下内容有助于找出原因：
+如果上述检查没有找到原因，请提交[错误报告](https://github.com/ThemeHackers/kiku-link/issues/new?template=bug_report.yml)，并勾选你尝试过的项目。以下内容有助于找出原因：
 
 1. 在**诊断 > 报告问题**中，将**详细日志**设为**详细（debug）**，然后重现问题。
 2. **诊断包**：开启**包含 HCI 抓包**后选择**诊断包 > 保存…**，然后单击**在 GitHub 上报告**。

@@ -512,12 +512,12 @@ pub fn parse_uuid(s: &str) -> Option<[u8; 16]> {
 }
 
 /// Headset (0x1108), Headset AG (0x1112), Hands-Free (0x111E) and
-/// Hands-Free AG (0x111F): the services of BlueCaster's own headset
+/// Hands-Free AG (0x111F): the services of KikuLink's own headset
 /// microphone link
 const VOICE_SERVICES: [u16; 4] = [0x1108, 0x1112, 0x111E, 0x111F];
 
 /// The UUID is one of the headset / hands-free services on the Bluetooth
-/// base UUID, which BlueCaster's headset microphone uses itself
+/// base UUID, which KikuLink's headset microphone uses itself
 pub fn is_voice_service(uuid: &[u8; 16]) -> bool {
     const BASE_TAIL: [u8; 12] = [0, 0, 0x10, 0, 0x80, 0, 0, 0x80, 0x5F, 0x9B, 0x34, 0xFB];
     uuid[..2] == [0, 0] && uuid[4..] == BASE_TAIL && VOICE_SERVICES.contains(&u16::from_be_bytes([uuid[2], uuid[3]]))

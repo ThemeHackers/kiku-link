@@ -15,7 +15,7 @@ use crate::series::to_fixed;
 use crate::t;
 
 /// The exported file's suggested name
-pub const EXPORT_NAME: &str = "BlueCaster EQ.txt";
+pub const EXPORT_NAME: &str = "KikuLink EQ.txt";
 /// Shortest time between two previews sent while dragging (ms)
 pub const PREVIEW_MS: u64 = 40;
 
@@ -550,7 +550,7 @@ mod tests {
         assert!(!eq_controls(&on(vec![]), true, None).export);
         let (bands, _) = add_point(&[]).unwrap();
         assert!(eq_controls(&on(bands.clone()), true, None).export);
-        assert_eq!(EXPORT_NAME, "BlueCaster EQ.txt");
+        assert_eq!(EXPORT_NAME, "KikuLink EQ.txt");
         assert_eq!(
             eq_apo_text(&bands).split("\r\n").collect::<Vec<_>>(),
             ["Preamp: 0.0 dB", "Filter 1: ON PK Fc 1000 Hz Gain 0.0 dB Q 1.00", ""]

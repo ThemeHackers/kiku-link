@@ -22,12 +22,12 @@ pub const MEDIA_QUEUE_MAX_WAIT: Duration = Duration::from_millis(350);
 /// it costs a short gap instead.
 pub const MEDIA_FLUSH_MS: u16 = 100;
 
-/// [`MEDIA_FLUSH_MS`], or the environment variable BLUECASTER_MEDIA_FLUSH_MS
+/// [`MEDIA_FLUSH_MS`], or the environment variable KIKULINK_MEDIA_FLUSH_MS
 /// (ms, up to 1279; 0 turns media flush off), read once
 pub fn media_flush_ms() -> u16 {
     static MS: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
     *MS.get_or_init(|| {
-        std::env::var("BLUECASTER_MEDIA_FLUSH_MS")
+        std::env::var("KIKULINK_MEDIA_FLUSH_MS")
             .ok()
             .and_then(|v| v.trim().parse::<u16>().ok())
             .map_or(MEDIA_FLUSH_MS, |ms| ms.min(1279))

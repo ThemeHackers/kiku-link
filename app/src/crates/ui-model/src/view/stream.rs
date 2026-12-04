@@ -637,7 +637,7 @@ const PROFILE_KEYS: [&str; 10] = [
     "error.aac_unavailable",
 ];
 
-/// The adapter BlueCaster would use but cannot: not on WinUSB
+/// The adapter KikuLink would use but cannot: not on WinUSB
 pub fn adapter_needing_driver(snap: &Snapshot) -> Option<&AdapterInfo> {
     snap.adapter.adapters.iter().find(|a| a.driver != DriverKind::Winusb)
 }
@@ -743,7 +743,7 @@ const USER_SIDE_CODES: [&str; 10] = [
     "stream.bad_source",
 ];
 
-/// Whether an error points at BlueCaster itself (worth a bug report);
+/// Whether an error points at KikuLink itself (worth a bug report);
 /// anything not known to be on the user's side is
 pub fn is_app_fault(key: &str, code: Option<&str>) -> bool {
     !USER_SIDE_ERRORS.contains(&key) && !code.is_some_and(|c| USER_SIDE_CODES.contains(&c))

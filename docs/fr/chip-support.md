@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # Ajouter la prise en charge d'une puce
 
-BlueCaster pilote directement l'adaptateur Bluetooth (WinUSB). BlueCaster doit donc faire lui-même ce que fait le pilote Windows du fabricant pour rendre l'adaptateur opérationnel. Pour de nombreuses puces, cela signifie charger un firmware à chaque démarrage.
+KikuLink pilote directement l'adaptateur Bluetooth (WinUSB). KikuLink doit donc faire lui-même ce que fait le pilote Windows du fabricant pour rendre l'adaptateur opérationnel. Pour de nombreuses puces, cela signifie charger un firmware à chaque démarrage.
 
 | Fabricant | Prises en charge | Pas encore testées sur le matériel | Pas encore de chargeur |
 |:--|:--|:--|:--|
@@ -38,13 +38,13 @@ La [note pour les développeurs](../chip-bringup-dev) décrit la conception qui 
 ## Ce qu'il vous faut
 
 - L'adaptateur, branché sur un PC sous Windows 10 / 11
-- BlueCaster 2.0.2 ou ultérieur (les étapes ci-dessous ne demandent que l'application)
+- KikuLink 3.0 ou ultérieur (les étapes ci-dessous ne demandent que l'application)
 - Pour écrire le chargeur : un environnement de compilation comme décrit dans [Compilation](building), et [USBPcap](https://desowin.org/usbpcap/) avec [Wireshark](https://www.wireshark.org/) pour enregistrer ce que fait le pilote de Windows
 
-## Étape 1 : confier l'adaptateur à BlueCaster
+## Étape 1 : confier l'adaptateur à KikuLink
 
 1. **Paramètres > Mode développeur** : activé
-2. **Adaptateur** : sur la carte de l'adaptateur, cliquez sur **Remplacer par le pilote WinUSB** (Windows demande l'autorisation de l'administrateur). Pour une puce que BlueCaster ne sait pas encore utiliser, ce bouton n'est actif qu'en mode développeur.
+2. **Adaptateur** : sur la carte de l'adaptateur, cliquez sur **Remplacer par le pilote WinUSB** (Windows demande l'autorisation de l'administrateur). Pour une puce que KikuLink ne sait pas encore utiliser, ce bouton n'est actif qu'en mode développeur.
 3. Si la carte indique **Rebranchez ou redémarrez Windows**, faites-le.
 
 {: .warning }
@@ -56,7 +56,7 @@ La sonde enregistre un rapport de ce que la puce indique sur elle-même.
 
 1. Dans la section **Firmware** de la carte de l'adaptateur, cliquez sur **Lire les infos de la puce**.
 2. La pile Bluetooth s'arrête un instant pendant la sonde.
-3. L'Explorateur affiche le rapport : `probe-<date>_<time>.json` dans `logs\probe\`, dans le dossier des paramètres (`%APPDATA%\BlueCaster`). Les 10 rapports les plus récents sont conservés.
+3. L'Explorateur affiche le rapport : `probe-<date>_<time>.json` dans `logs\probe\`, dans le dossier des paramètres (`%APPDATA%\KikuLink`). Les 10 rapports les plus récents sont conservés.
 
 ### Ce que lit la sonde
 
@@ -82,10 +82,10 @@ Le rapport enregistre aussi :
 Indiquez le VID:PID ou l'ID d'instance de l'adaptateur (la carte de l'adaptateur les affiche) :
 
 ```bat
-"%LOCALAPPDATA%\BlueCaster\bluecaster-core.exe" --cli -u 0e8d:7961 --probe
+"%LOCALAPPDATA%\KikuLink\kikulink-core.exe" --cli -u 0e8d:7961 --probe
 ```
 
-Quittez d'abord BlueCaster depuis la zone de notification. Un seul programme à la fois peut utiliser l'adaptateur.
+Quittez d'abord KikuLink depuis la zone de notification. Un seul programme à la fois peut utiliser l'adaptateur.
 
 ### Envoyer un rapport
 
@@ -96,7 +96,7 @@ Après **Lire les infos de la puce**, la carte de l'adaptateur affiche ce qui a 
 
 Si le rapport est trop long pour l'issue, le champ **Probe report** reste vide et l'Explorateur affiche le fichier à la place. Faites glisser le fichier dans ce champ : GitHub ne crée pas l'issue sans ce fichier.
 
-- Les rapports se trouvent dans `%APPDATA%\BlueCaster\logs\probe`. Le plus récent porte la date la plus récente dans son nom.
+- Les rapports se trouvent dans `%APPDATA%\KikuLink\logs\probe`. Le plus récent porte la date la plus récente dans son nom.
 - Un rapport contient l'adresse Bluetooth et le nom de l'adaptateur. Il ne contient rien sur votre casque.
 - Un **Paquet de diagnostic** (écran **Diagnostic**) avec les captures HCI contient aussi les rapports de sonde, sous `probe/`.
 
@@ -125,12 +125,12 @@ Dans cet ordre :
 - Des données **Bulk OUT** avant le premier HCI Reset : certaines puces reçoivent le firmware sur le canal ACL.
 - **La provenance du fichier** : comparez les données envoyées avec ces fichiers :
   - les fichiers du dossier du pilote (Gestionnaire de périphériques > détails du pilote, ou `C:\Windows\System32\DriverStore\FileRepository\`)
-  - les fichiers de la puce dans [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) (`mediatek/`, `qca/`). Ces fichiers peuvent être redistribués, et les utilisateurs de BlueCaster peuvent les télécharger.
+  - les fichiers de la puce dans [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) (`mediatek/`, `qca/`). Ces fichiers peuvent être redistribués, et les utilisateurs de KikuLink peuvent les télécharger.
 
 Notez les délais que le pilote observe entre deux étapes (voir les horodatages de la capture). Une puce encore en cours de réinitialisation ne répond pas.
 
 {: .warning }
-Travaillez à partir des captures, des rapports de sonde et de la documentation du fabricant. Ne copiez pas de code GPL et ne le suivez pas de près, par exemple les pilotes `btmtk` ou `btqca` du noyau Linux : BlueCaster est sous licence Apache-2.0 ou MIT, et un chargeur qui en serait dérivé ne pourrait pas être intégré.
+Travaillez à partir des captures, des rapports de sonde et de la documentation du fabricant. Ne copiez pas de code GPL et ne le suivez pas de près, par exemple les pilotes `btmtk` ou `btqca` du noyau Linux : KikuLink est sous licence Apache-2.0 ou MIT, et un chargeur qui en serait dérivé ne pourrait pas être intégré.
 
 ## Essayer sans compiler : les scripts de puce {#chip-scripts}
 
@@ -147,7 +147,7 @@ Avant d'écrire un chargeur, essayez la séquence capturée sur l'adaptateur à 
 4. Cliquez sur **Exécuter**. La réponse à chaque ligne s'affiche en dessous.
 5. **Afficher le rapport** ouvre `script-<date>_<time>.json` dans `logs\probe\`. Le rapport contient le script.
 
-En ligne de commande : `bluecaster-core --cli -u <adapter> --script <file>`.
+En ligne de commande : `kikulink-core --cli -u <adapter> --script <file>`.
 
 ### Lignes d'un script
 
@@ -188,8 +188,8 @@ upload-bulk patch.bin fc09 01      # la même chose sur le canal bulk OUT
 | Crate (paquet) | Dossier | Contenu |
 |:--|:--|:--|
 | `bt-host` | `app/src/crates/bt-host` | L'hôte Bluetooth : les chargeurs, la sonde, la détection des puces |
-| `bluecaster-core` (bibliothèque) | `app/src/crates/core` | Paramètres et adaptateurs : quel chargeur s'exécute |
-| `bluecaster-core-exe` | `app/src/core` | L'exécutable du service (`bluecaster-core.exe`) : les requêtes de la fenêtre, les notes des adaptateurs |
+| `kikulink-core` (bibliothèque) | `app/src/crates/core` | Paramètres et adaptateurs : quel chargeur s'exécute |
+| `kikulink-core-exe` | `app/src/core` | L'exécutable du service (`kikulink-core.exe`) : les requêtes de la fenêtre, les notes des adaptateurs |
 
 Les deux derniers ont tous deux « core » dans leur nom. `cargo -p` attend les noms de paquet ci-dessus.
 
@@ -242,7 +242,7 @@ Des fonctions utilitaires évitent au chargeur d'analyser les octets à la main 
 
 **Fichiers de firmware** : le chargeur reçoit un `FileReader` et lui demande un fichier par son **nom, sans dossier** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). L'application cherche à deux endroits, selon l'organisation de linux-firmware :
 
-- le dossier du firmware (`%APPDATA%\BlueCaster\firmware`)
+- le dossier du firmware (`%APPDATA%\KikuLink\firmware`)
 - le sous-dossier du fabricant qui s'y trouve (`firmware\mediatek\`). L'étape 6 définit ce sous-dossier.
 
 ### Modèles
@@ -377,7 +377,7 @@ Faites comme Intel (cherchez `intel_loader`) :
 ### Documentation
 
 13. Le tableau des puces de `docs/setup.md` et `docs/*/setup.md` (toutes les langues) : ajoutez une ligne comme celle d'Intel.
-    - La ligne nomme les puces couvertes, les fichiers de firmware et leur emplacement : le dossier du firmware (`%APPDATA%\BlueCaster\firmware`) ou son sous-dossier `<vendor>`.
+    - La ligne nomme les puces couvertes, les fichiers de firmware et leur emplacement : le dossier du firmware (`%APPDATA%\KikuLink\firmware`) ou son sous-dossier `<vendor>`.
     - Nommez les boutons de la fenêtre comme les nomme le `app/lang/*.json` de chaque langue : `ui.nav.adapter` pour l'écran **Adaptateur**, `firmware.open_folder` pour le bouton qui ouvre ce dossier.
     - Tout le fabricant : retirez-le de la ligne « Not supported ». Certaines puces : gardez-y le fabricant et nommez les puces toujours non prises en charge.
     - Ajoutez le fabricant à la phrase en tête de la section Firmware (« Les adaptateurs Intel, MediaTek MT79xx, Qualcomm et Broadcom peuvent nécessiter leurs propres fichiers de firmware »).
@@ -386,19 +386,19 @@ Faites comme Intel (cherchez `intel_loader`) :
 
 ## Étape 7 : l'essayer sur l'adaptateur
 
-1. Compilez à la racine du dépôt : `cargo build --release -p bluecaster-core-exe`.
+1. Compilez à la racine du dépôt : `cargo build --release -p kikulink-core-exe`.
 2. Quittez l'application installée (depuis son icône de la zone de notification).
 3. Lancez le cœur en ligne de commande avec une capture HCI :
 
    ```bat
-   target\release\bluecaster-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
+   target\release\kikulink-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
    ```
 
 4. Lisez le journal : il montre chaque étape. `loader.pklg` s'ouvre dans Wireshark avec chaque commande, événement et transfert de contrôle dans l'ordre.
 5. Débranchez l'adaptateur (ou éteignez le PC) et recommencez. Le téléchargement doit fonctionner sur une puce à froid, et ne rien faire quand le firmware est déjà en cours d'exécution.
 
 {: .note }
-Avec plusieurs adaptateurs sous WinUSB, BlueCaster privilégie un adaptateur Realtek et applique la configuration de sa puce, même avec `-u`. Réglez **Adaptateur > Puce Bluetooth** sur **Pas Realtek**, ou testez avec votre seul adaptateur sous WinUSB.
+Avec plusieurs adaptateurs sous WinUSB, KikuLink privilégie un adaptateur Realtek et applique la configuration de sa puce, même avec `-u`. Réglez **Adaptateur > Puce Bluetooth** sur **Pas Realtek**, ou testez avec votre seul adaptateur sous WinUSB.
 
 Testez ensuite avec la fenêtre :
 

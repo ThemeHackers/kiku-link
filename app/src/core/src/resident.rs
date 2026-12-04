@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use bluecaster_core::{Service, ServiceOptions};
+use kikulink_core::{Service, ServiceOptions};
 use bt_host::HciCapture;
 use ipc::{AclPacket, EncodeLoad, Event, IsoCounters, LinkCounters, LinkSample, LinkTotals, VoiceRxCounters};
 
@@ -33,11 +33,11 @@ enum UserEvent {
     Quit,
 }
 
-/// Starts the UI (bluecaster.exe next to us), `arg` saying what it opens; a
+/// Starts the UI (kikulink.exe next to us), `arg` saying what it opens; a
 /// running UI gets it instead
 fn launch_ui(arg: Option<&str>) {
     let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) else { return };
-    let ui = dir.join("bluecaster.exe");
+    let ui = dir.join("kikulink.exe");
     if !ui.exists() {
         tracing::warn!("UI not found: {}", ui.display());
         return;
@@ -50,7 +50,7 @@ fn launch_ui(arg: Option<&str>) {
 }
 
 fn tr(lang: &str, key: &str, default: &str) -> String {
-    bluecaster_core::messages::translate(lang, key, default)
+    kikulink_core::messages::translate(lang, key, default)
 }
 
 /// The tray menu's noise control (AirPods, #595): a heading that cannot be
@@ -95,7 +95,7 @@ pub(crate) fn noise_mode_of(view: &TrayView, id: &str) -> Option<ipc::NoiseMode>
 fn build_menu(view: &TrayView) -> Menu {
     let lang = view.language.as_str();
     let menu = Menu::new();
-    let _ = menu.append(&MenuItem::with_id("open", tr(lang, "tray.open", "Open BlueCaster"), true, None));
+    let _ = menu.append(&MenuItem::with_id("open", tr(lang, "tray.open", "Open KikuLink"), true, None));
     let _ = menu.append(&PredefinedMenuItem::separator());
     // Each by its device (issue #86: profile names are not shown)
     for (i, (name, label)) in view.profiles.iter().zip(&view.labels).take(TRAY_PROFILES).enumerate() {
@@ -215,7 +215,7 @@ fn link_sample(
     let link = stats.link();
     // The ACL airtime only for ACL packets
     let air =
-        bluecaster_core::link::airtime_on(pps, bps, link.remote_features.as_ref()).filter(|_| !voice && iso.is_none());
+        kikulink_core::link::airtime_on(pps, bps, link.remote_features.as_ref()).filter(|_| !voice && iso.is_none());
     // LE Audio: what its sender handed the adapter (issue #86: Link
     // Quality showed nothing while LE Audio streamed)
     let (bps, pps) = match (le_sent, last.and_then(|p| p.le_sent.map(|s| (p.at, s)))) {
@@ -247,7 +247,7 @@ fn link_sample(
         queue_depth: if iso.is_some() || voice { 0 } else { stats.queue_depth.load(Ordering::Relaxed) },
         dropped: since.dropped,
         capture_dropped: since.capture_dropped,
-        airtime: air.map_or(0.0, |a| bluecaster_core::link::effective_airtime(a, link.failed_contacts_per_second)),
+        airtime: air.map_or(0.0, |a| kikulink_core::link::effective_airtime(a, link.failed_contacts_per_second)),
         avg_packet_bytes: air.map(|a| a.avg_packet_bytes),
         acl_packet: air.map(|a| AclPacket {
             name: a.packet.into(),
@@ -266,7 +266,7 @@ fn link_sample(
         counters: Some(LinkCounters { total, stream_start: start, stream_starts: starts }),
         iso,
         controller_backlog: a2dp.then_some(backlog as u32),
-        controller_backlog_ms: a2dp.then(|| bluecaster_core::link::backlog_ms(backlog, acl_ps)).flatten(),
+        controller_backlog_ms: a2dp.then(|| kikulink_core::link::backlog_ms(backlog, acl_ps)).flatten(),
         remote_chip: remote_chip(&link).map(Box::new),
         link_details: link_details(&link).map(Box::new),
         capture_discontinuities: Some(since.capture_discontinuities),
@@ -307,7 +307,7 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
             if let Some((t, prev)) = last_rates {
                 let d = total.since(&prev);
                 let secs = now.duration_since(t).as_secs_f64();
-                state.set_rates(Some(bluecaster_core::link::audio_rates(d.packets, d.bytes, d.capture_frames, secs)));
+                state.set_rates(Some(kikulink_core::link::audio_rates(d.packets, d.bytes, d.capture_frames, secs)));
             }
             last_rates = Some((now, total));
             state.publish_receiver();
@@ -442,7 +442,7 @@ pub(crate) async fn watch_v1(state: Arc<CoreState>) {
 }
 
 /// Windows' audio devices: the cables there at start, then every change
-/// (a cable installed by its own setup, outside BlueCaster), a burst of
+/// (a cable installed by its own setup, outside KikuLink), a burst of
 /// them (one install adds several devices) taken as one
 pub(crate) fn watch_audio_endpoints(state: &Arc<CoreState>) {
     if let Ok(devices) = session_host::devices::render_devices() {
@@ -589,7 +589,7 @@ pub fn run(args: &[String]) -> i32 {
     let old_core_guard = replace_old_core();
     let holds_old_core_mutex = old_core_guard.is_some();
     // Before the service starts, so that v1 has released the adapter. A
-    // development instance (BLUECASTER_INSTANCE) leaves v1 alone.
+    // development instance (KIKULINK_INSTANCE) leaves v1 alone.
     let replaces_v1 = ipc::instance_suffix().is_empty();
     let v1_guard = if replaces_v1 { replace_v1() } else { None };
     let watches_v1 = replaces_v1 && v1_guard.is_none();
@@ -604,10 +604,10 @@ pub fn run(args: &[String]) -> i32 {
     // for the old program; while one of them still runs the folder waits
     // for the next start.
     if holds_old_core_mutex && !watches_v1 {
-        bluecaster_core::paths::old_apps_stopped();
+        kikulink_core::paths::old_apps_stopped();
     }
-    let config_dir = bluecaster_core::paths::config_dir();
-    if let Some(note) = bluecaster_core::paths::take_folder_note() {
+    let config_dir = kikulink_core::paths::config_dir();
+    if let Some(note) = kikulink_core::paths::take_folder_note() {
         tracing::info!("{note}");
     }
     let service = Arc::new(Service::new(
@@ -726,7 +726,7 @@ pub fn run(args: &[String]) -> i32 {
             TaoEvent::NewEvents(StartCause::Init) => {
                 let v = view.clone().unwrap_or(TrayView {
                     streaming: false,
-                    tooltip: "BlueCaster".into(),
+                    tooltip: "KikuLink".into(),
                     profiles: Vec::new(),
                     labels: Vec::new(),
                     active_profile: None,

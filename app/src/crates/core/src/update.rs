@@ -1,13 +1,13 @@
-//! Update check: the newest release on Supabase Storage (`bluecaster-releases`).
+//! Update check: the newest release on Supabase Storage (`kikulink-releases`).
 //!
 //! Layout on the public bucket (`DEFAULT_UPDATE_BASE_URL`, overridable at build
-//! time with `BLUECASTER_UPDATE_BASE_URL`):
+//! time with `KIKULINK_UPDATE_BASE_URL`):
 //!
 //!   channels/stable.json   latest stable release
 //!   channels/beta.json     latest beta (or newer stable) release, alphas excluded
 //!   channels/alpha.json    latest release of any kind (developer mode)
 //!   v<ver>/latest.json     Tauri-compatible updater manifest (x64 & arm64 + minisign)
-//!   v<ver>/BlueCaster-<ver>-<arch>-setup.exe
+//!   v<ver>/KikuLink-<ver>-<arch>-setup.exe
 //!
 //! If a pre-release channel file (`beta.json` / `alpha.json`) has not been
 //! uploaded yet (HTTP 404 or Supabase's 400 not-found), the check falls back
@@ -30,10 +30,10 @@ use serde_json::Value;
 
 use crate::settings::Settings;
 
-/// Default Supabase Storage Public Bucket base URL for BlueCaster releases.
-/// Override at build time with `BLUECASTER_UPDATE_BASE_URL` (e.g. a custom domain).
+/// Default Supabase Storage Public Bucket base URL for KikuLink releases.
+/// Override at build time with `KIKULINK_UPDATE_BASE_URL` (e.g. a custom domain).
 pub const DEFAULT_UPDATE_BASE_URL: &str =
-    "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases";
+    "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases";
 /// Supabase object URL fallback when a channel entry has no `url`.
 /// This is filled from `manifest_url` in `release_of`, never from GitHub.
 
@@ -43,7 +43,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Active update storage base URL without trailing slash
 pub fn update_base_url() -> &'static str {
-    match option_env!("BLUECASTER_UPDATE_BASE_URL") {
+    match option_env!("KIKULINK_UPDATE_BASE_URL") {
         Some(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/'),
         _ => DEFAULT_UPDATE_BASE_URL,
     }
@@ -243,7 +243,7 @@ pub fn parse_list(json: &str, alphas: bool) -> Result<Release, UpdateError> {
 fn get(url: &str) -> Result<String, UpdateError> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
-        .user_agent(concat!("BlueCaster/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("KikuLink/", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
     let started = std::time::Instant::now();
@@ -404,7 +404,7 @@ mod tests {
         let json = r#"{
             "version": "3.0.6",
             "tag": "v3.0.6",
-            "manifest_url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v3.0.6/latest.json",
+            "manifest_url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v3.0.6/latest.json",
             "prerelease": false,
             "notes": "- Real-time Wireless Guard\r\n- Faster AFH switching"
         }"#;
@@ -414,7 +414,7 @@ mod tests {
             Release {
                 version: "3.0.6".into(),
                 tag: "v3.0.6".into(),
-                url: "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v3.0.6/latest.json".into(),
+                url: "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v3.0.6/latest.json".into(),
                 prerelease: false,
                 notes: "- Real-time Wireless Guard\n- Faster AFH switching".into(),
             }
@@ -449,7 +449,7 @@ mod tests {
             (r.version.as_str(), r.url.as_str(), r.prerelease),
             (
                 "2.0.0-beta.10",
-                "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v2.0.0-beta.10/latest.json",
+                "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v2.0.0-beta.10/latest.json",
                 true
             )
         );

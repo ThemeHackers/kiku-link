@@ -4,7 +4,7 @@ use crate::format::js_space;
 
 macro_rules! repo {
     () => {
-        "https://github.com/ThemeHackers/BlueCaster"
+        "https://github.com/ThemeHackers/kiku-link"
     };
 }
 
@@ -46,7 +46,7 @@ pub const LINKS: Links = Links {
     repo: REPO,
     original: "https://github.com/SeiyaFunaokaJP/BlueCaster",
     setup_guide: concat!(repo!(), "/blob/develop-v3.x/docs/setup.md"),
-    chip_scripts: "https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/chip-support.md#chip-scripts",
+    chip_scripts: "https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/chip-support.md#chip-scripts",
     firmware_realtek: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt",
     firmware_intel: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/intel",
     firmware_media_tek: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/mediatek",
@@ -224,7 +224,7 @@ pub fn bug_report_url(r: &BugReport) -> String {
         q.set("what_happened", w);
     }
     if let Some(b) = given(&r.bundle) {
-        q.set("bundle", &format!("{b}\n(drag the file here from the Explorer window BlueCaster opened)"));
+        q.set("bundle", &format!("{b}\n(drag the file here from the Explorer window KikuLink opened)"));
     }
     // The field renders as a code block already: without the text's own fence
     let mut info = r.info.strip_prefix("```text\n").unwrap_or(&r.info).to_owned();
@@ -456,17 +456,17 @@ mod tests {
     fn links_the_third_party_licences_of_the_release_tag() {
         assert_eq!(
             third_party_url("2.0.0-alpha.1"),
-            "https://github.com/ThemeHackers/BlueCaster/blob/v2.0.0-alpha.1/THIRD_PARTY_LICENSES.md"
+            "https://github.com/ThemeHackers/kiku-link/blob/v2.0.0-alpha.1/THIRD_PARTY_LICENSES.md"
         );
     }
 
-    const INFO: &str = "```text\nBlueCaster diagnostics - 2026-10-22\nVersion      : 2.0.3\nOS           : Windows build 26100 (x86_64)\n```\n";
+    const INFO: &str = "```text\nKikuLink diagnostics - 2026-10-22\nVersion      : 2.0.3\nOS           : Windows build 26100 (x86_64)\n```\n";
 
     fn base() -> BugReport {
         BugReport {
             version: "2.0.3".into(),
             info: INFO.into(),
-            bundle: Some("bluecaster-diag-20261022_120000.zip".into()),
+            bundle: Some("kikulink-diag-20261022_120000.zip".into()),
             ..Default::default()
         }
     }
@@ -480,7 +480,7 @@ mod tests {
             capture_mode: Some("app".into()),
             ..base()
         });
-        assert_eq!(url.split('?').next(), Some("https://github.com/ThemeHackers/BlueCaster/issues/new"));
+        assert_eq!(url.split('?').next(), Some("https://github.com/ThemeHackers/kiku-link/issues/new"));
         assert_eq!(get(&url, "template").as_deref(), Some("bug_report.yml"));
         assert_eq!(get(&url, "version").as_deref(), Some("2.0.3"));
         assert_eq!(get(&url, "windows").as_deref(), Some("Windows build 26100 (x86_64)"));
@@ -490,12 +490,12 @@ mod tests {
         assert_eq!(get(&url, "codec").as_deref(), Some("LDAC"));
         assert_eq!(get(&url, "capture_mode").as_deref(), Some("Application"));
         assert_eq!(get(&url, "interface").as_deref(), Some("Window / tray"));
-        assert!(get(&url, "bundle").unwrap().starts_with("bluecaster-diag-20261022_120000.zip\n"));
+        assert!(get(&url, "bundle").unwrap().starts_with("kikulink-diag-20261022_120000.zip\n"));
         // The log field is a code block already: no fence of its own
         assert_eq!(
             get(&url, "logs").as_deref(),
             Some(
-                "BlueCaster diagnostics - 2026-10-22\nVersion      : 2.0.3\nOS           : Windows build 26100 (x86_64)\n"
+                "KikuLink diagnostics - 2026-10-22\nVersion      : 2.0.3\nOS           : Windows build 26100 (x86_64)\n"
             )
         );
     }
@@ -509,7 +509,7 @@ mod tests {
         assert!(url.len() < 8000);
         let logs = get(&url, "logs").unwrap();
         assert!(logs.ends_with("\n... (cut here: the full text is diagnostics.txt in the bundle)"));
-        assert!(logs.starts_with("BlueCaster diagnostics"));
+        assert!(logs.starts_with("KikuLink diagnostics"));
     }
 
     #[test]

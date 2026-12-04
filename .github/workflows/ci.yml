@@ -1,4 +1,4 @@
-# BlueCaster: checks on every pull request and push, the emulator end-to-end
+# KikuLink: checks on every pull request and push, the emulator end-to-end
 # test on pushes to develop-v2.x, develop-v3.x and main, nightly and on demand.
 # NOTE: Temporarily DISABLED (automatic triggers commented out and jobs guarded
 # with `if: false`) until explicitly enabled.
@@ -153,17 +153,17 @@ jobs:
           python-version: "3.12"
       - name: Bumble environment
         run: python tools/emu/setup_env.py
-      - name: bluecaster_decode (decoder tool)
+      - name: kikulink_decode (decoder tool)
         run: |
           cmake -S tools/a2dp_decode -B build/a2dp_decode -A x64
           cmake --build build/a2dp_decode --config Release
-      - name: bluecaster-core.exe
-        run: cargo build --release --locked -p bluecaster-core-exe
+      - name: kikulink-core.exe
+        run: cargo build --release --locked -p kikulink-core-exe
       - name: run_test.py
         run: >
           tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
+          --kikulink target/release/kikulink-core.exe
+          --decoder build/a2dp_decode/Release/kikulink_decode.exe
           --out emu-out
       # LE Audio (experimental): the 41 cases of tools/emu/le_audio_tests,
       # also when an A2DP case failed
@@ -171,15 +171,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: >
           tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --le-audio
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
+          --kikulink target/release/kikulink-core.exe
+          --decoder build/a2dp_decode/Release/kikulink_decode.exe
           --out emu-out-le
       # Auracast: the broadcast layouts against one sink per broadcast
       - name: run_test.py --auracast
         if: ${{ !cancelled() }}
         run: >
           tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --auracast
-          --bluecaster target/release/bluecaster-core.exe
+          --kikulink target/release/kikulink-core.exe
           --out emu-out-auracast
       - uses: actions/upload-artifact@v4
         if: failure()

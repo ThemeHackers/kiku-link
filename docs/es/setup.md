@@ -19,34 +19,34 @@ nav_order: 1
 ## Requisitos previos {#prerequisites}
 
 - **Windows 10 / 11** (x64 o ARM64)
-- **Un adaptador Bluetooth USB para BlueCaster.** Lo mejor es un adaptador aparte. Un adaptador USB integrado también sirve, pero entonces Windows se queda sin Bluetooth propio (consulte el [Paso 2](#winusb)).
+- **Un adaptador Bluetooth USB para KikuLink.** Lo mejor es un adaptador aparte. Un adaptador USB integrado también sirve, pero entonces Windows se queda sin Bluetooth propio (consulte el [Paso 2](#winusb)).
 
-BlueCaster asigna el controlador WinUSB desde la propia aplicación, así que no necesita [Zadig](#zadig).
+KikuLink asigna el controlador WinUSB desde la propia aplicación, así que no necesita [Zadig](#zadig).
 
-## Instalar BlueCaster {#installing-bluecaster}
+## Instalar KikuLink {#installing-kikulink}
 
-Cada [versión](https://github.com/ThemeHackers/BlueCaster/releases) se publica en dos formatos con los mismos archivos.
+Cada [versión](https://github.com/ThemeHackers/kiku-link/releases) se publica en dos formatos con los mismos archivos.
 
 | | Instalador | Portable |
 |:--|:--|:--|
-| Archivo (x64) | `BlueCaster-<version>-win64-setup.exe` | `BlueCaster-<version>-win64-portable.zip` |
-| Archivo (ARM64) | `BlueCaster-<version>-arm64-setup.exe` | `BlueCaster-<version>-arm64-portable.zip` |
-| Cómo se inicia | Entrada **BlueCaster** del menú Inicio | Extráigalo en cualquier carpeta y ejecute `bluecaster.exe` |
+| Archivo (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| Archivo (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| Cómo se inicia | Entrada **KikuLink** del menú Inicio | Extráigalo en cualquier carpeta y ejecute `kikulink.exe` |
 | Actualizaciones | **Configuración > Actualizaciones > Actualizar ahora** | La aplicación solo avisa |
-| Ubicación de los programas | `%LOCALAPPDATA%\BlueCaster\` | Donde lo extraiga |
+| Ubicación de los programas | `%LOCALAPPDATA%\KikuLink\` | Donde lo extraiga |
 
 - El instalador no necesita derechos de administrador y añade un desinstalador.
-- La versión portable necesita `bluecaster.exe`, `bluecaster-core.exe` y `bluecaster-driver.exe` en la misma carpeta.
-- Ambos formatos guardan la configuración, los perfiles, las claves de enlace y el firmware en `%APPDATA%\BlueCaster`, así que puede cambiar de uno a otro.
+- La versión portable necesita `kikulink.exe`, `kikulink-core.exe` y `kikulink-driver.exe` en la misma carpeta.
+- Ambos formatos guardan la configuración, los perfiles, las claves de enlace y el firmware en `%APPDATA%\KikuLink`, así que puede cambiar de uno a otro.
 
 {: .warning }
-La desinstalación elimina `%APPDATA%\BlueCaster`, salvo que desactive **Eliminar los datos de usuario**.
+La desinstalación elimina `%APPDATA%\KikuLink`, salvo que desactive **Eliminar los datos de usuario**.
 
 ¿Actualiza desde la v1 o la 2.0.x (A2DP Windows Bridge)? Ejecute el instalador sobre la versión anterior. La configuración y los emparejamientos se conservan ([detalles](upgrading#from-v1)).
 
 ## Paso 1: Configuración inicial {#first-run}
 
-Conecte el adaptador Bluetooth USB e inicie BlueCaster. El **Asistente de configuración** le lleva hasta la primera conexión en cuatro pasos.
+Conecte el adaptador Bluetooth USB e inicie KikuLink. El **Asistente de configuración** le lleva hasta la primera conexión en cuatro pasos.
 
 - El asistente se abre cuando aún no hay ningún dispositivo de audio o ningún adaptador con WinUSB.
 - **Configurar más tarde** omite el resto. **Configuración > Ejecutar la configuración inicial** vuelve a abrir el asistente.
@@ -61,13 +61,13 @@ Conecte el adaptador Bluetooth USB e inicie BlueCaster. El **Asistente de config
 **Preparar este adaptador** reemplaza el controlador del adaptador por WinUSB ([Paso 2](#winusb)) y descarga el firmware de Realtek que necesite ([Firmware](#firmware)). Windows solicita permiso de administrador.
 
 {: .warning }
-Los dispositivos que Windows emparejó a través de este adaptador, como un teclado o un ratón, dejan de funcionar en Windows mientras BlueCaster usa el adaptador. **Preparar este adaptador** los muestra primero, y **Cancelar** los mantiene en funcionamiento. Los dispositivos con su propio receptor USB no se ven afectados.
+Los dispositivos que Windows emparejó a través de este adaptador, como un teclado o un ratón, dejan de funcionar en Windows mientras KikuLink usa el adaptador. **Preparar este adaptador** los muestra primero, y **Cancelar** los mantiene en funcionamiento. Los dispositivos con su propio receptor USB no se ven afectados.
 
 ### 3. Encontrar los dispositivos de audio {#3-find-your-audio-devices}
 
 1. Ponga el dispositivo de audio en modo de emparejamiento. La búsqueda empieza automáticamente.
 2. Pulse **Conectar** junto al dispositivo, o escriba su dirección y pulse **Usar**.
-3. BlueCaster guarda el dispositivo con el códec en Automático (el mejor que admite el dispositivo) y se conecta.
+3. KikuLink guarda el dispositivo con el códec en Automático (el mejor que admite el dispositivo) y se conecta.
 
 - **Añadir un dispositivo** desconecta el dispositivo actual y busca otro.
 - **Importar emparejamientos de Windows** trae los dispositivos que Windows emparejó a través de este adaptador ([Paso 3](#headphones)).
@@ -83,10 +83,10 @@ Los dispositivos nuevos usan como origen el **Hi-Fi Cable** si está instalado y
 | VB-CABLE | El micrófono de los auriculares | **Instalar** descarga e instala el paquete de VB-Audio (1,3 MB) |
 
 - Si no aparece la solicitud de permisos de administrador para VB-CABLE, reinicie Windows.
-- Cuando BlueCaster encuentra un cable nuevo, los dispositivos con **Dispositivo predeterminado** pasan a usar ese cable.
+- Cuando KikuLink encuentra un cable nuevo, los dispositivos con **Dispositivo predeterminado** pasan a usar ese cable.
 
 {: .note }
-Ambos cables son donationware de VB-Audio ([vb-cable.com](https://vb-cable.com/)). BlueCaster no incluye VB-CABLE, y las donaciones van a VB-Audio. Las empresas y otras organizaciones necesitan una licencia por instalación ([licencias](https://vb-audio.com/Services/licensing.htm)).
+Ambos cables son donationware de VB-Audio ([vb-cable.com](https://vb-cable.com/)). KikuLink no incluye VB-CABLE, y las donaciones van a VB-Audio. Las empresas y otras organizaciones necesitan una licencia por instalación ([licencias](https://vb-audio.com/Services/licensing.htm)).
 
 ### 4. Configuración general {#4-general-settings}
 
@@ -94,7 +94,7 @@ Elija el tema y las opciones de inicio, notificaciones y actualizaciones, igual 
 
 ## Paso 2: Asignar WinUSB al adaptador {#winusb}
 
-BlueCaster controla el adaptador directamente mediante WinUSB, el controlador USB genérico incluido en Windows. Con un **adaptador dedicado**, el Bluetooth integrado sigue funcionando en Windows.
+KikuLink controla el adaptador directamente mediante WinUSB, el controlador USB genérico incluido en Windows. Con un **adaptador dedicado**, el Bluetooth integrado sigue funcionando en Windows.
 
 **Preparar este adaptador**, en el asistente, lo hace por usted. Para hacerlo a mano:
 
@@ -105,22 +105,22 @@ BlueCaster controla el adaptador directamente mediante WinUSB, el controlador US
 Si la línea del controlador muestra **Reconecte o reinicie Windows**, desconecte el adaptador y vuelva a conectarlo (si es un adaptador integrado, reinicie Windows). Hasta entonces, la conexión falla con `failed to initialize WinUSB (error 50)`.
 
 {: .warning }
-Mientras el adaptador tiene WinUSB, el Bluetooth de Windows no puede usarlo. Si cede a BlueCaster un adaptador integrado, **el PC se queda sin Bluetooth de Windows** (ni ratones, ni teclados, ni otros dispositivos de audio) hasta que restaure su controlador.
+Mientras el adaptador tiene WinUSB, el Bluetooth de Windows no puede usarlo. Si cede a KikuLink un adaptador integrado, **el PC se queda sin Bluetooth de Windows** (ni ratones, ni teclados, ni otros dispositivos de audio) hasta que restaure su controlador.
 
 ### Devolver el adaptador a Windows {#giving-the-adapter-back-to-windows}
 
 **Restaurar el controlador original**, en la pantalla **Adaptador**, devuelve el adaptador al Bluetooth de Windows.
 
 - Windows usa un solo adaptador Bluetooth a la vez. Si hay otro adaptador activo, deshabilítelo en el Administrador de dispositivos y vuelva a conectar este.
-- Los auriculares que Windows tenía emparejados a través de este adaptador se conectan en Windows sin volver a emparejarlos. BlueCaster pasa la clave nueva a Windows.
+- Los auriculares que Windows tenía emparejados a través de este adaptador se conectan en Windows sin volver a emparejarlos. KikuLink pasa la clave nueva a Windows.
 - Los dispositivos LE (LE Audio) deben volver a emparejarse en Windows. El modo de desarrollador puede intentar pasar también las claves LE ([Opciones avanzadas](advanced#developer-debug)).
 
 ### Al desinstalar {#when-you-uninstall}
 
 | Opción | Qué hace | Predeterminado |
 |:--|:--|:--|
-| **Restaurar el controlador Bluetooth original** | Restaura cada adaptador al que BlueCaster asignó WinUSB | Activada |
-| **Eliminar los datos de usuario** | Elimina la configuración, los códecs, los emparejamientos y el firmware de `%APPDATA%\BlueCaster` | Activada |
+| **Restaurar el controlador Bluetooth original** | Restaura cada adaptador al que KikuLink asignó WinUSB | Activada |
+| **Eliminar los datos de usuario** | Elimina la configuración, los códecs, los emparejamientos y el firmware de `%APPDATA%\KikuLink` | Activada |
 | **Quitar VB-CABLE** | Aparece cuando VB-CABLE está instalado | Desactivada, porque otras aplicaciones pueden usarlo |
 | **Quitar Hi-Fi Cable** | Aparece cuando el Hi-Fi Cable está instalado | Desactivada, porque otras aplicaciones pueden usarlo |
 
@@ -137,7 +137,7 @@ Un controlador WinUSB instalado con [Zadig](https://zadig.akeo.ie/) funciona igu
 
 ### A mano en el Administrador de dispositivos {#device-manager}
 
-Use el Administrador de dispositivos (clic derecho en **Inicio**) si el adaptador no aparece en la lista de BlueCaster o falla un botón de la pantalla **Adaptador**. Ambas tareas requieren permisos de administrador.
+Use el Administrador de dispositivos (clic derecho en **Inicio**) si el adaptador no aparece en la lista de KikuLink o falla un botón de la pantalla **Adaptador**. Ambas tareas requieren permisos de administrador.
 
 **Reemplazar por el controlador WinUSB**
 
@@ -145,7 +145,7 @@ Use el Administrador de dispositivos (clic derecho en **Inicio**) si el adaptado
 2. Haga clic derecho en el adaptador > **Actualizar controlador** > **Buscar controladores en mi equipo** > **Elegir en una lista de controladores disponibles en el equipo**.
 3. Si Windows pide un tipo de dispositivo, elija **Dispositivos de bus serie universal**.
 4. Desmarque **Mostrar hardware compatible**, elija **Dispositivo WinUsb** como fabricante y como modelo, haga clic en **Siguiente** y confirme.
-5. Reinicie BlueCaster o vuelva a abrir la pantalla **Adaptador**.
+5. Reinicie KikuLink o vuelva a abrir la pantalla **Adaptador**.
 
 **Restaurar el controlador original**
 
@@ -192,19 +192,19 @@ La pantalla **Adaptador** y el asistente muestran el estado del firmware:
 | **No necesita archivos de Realtek** | El chip está en **No Realtek** |
 | **Firmware no encontrado** | Faltan archivos. El estado indica sus nombres |
 
-**Descargar firmware** descarga los archivos de linux-firmware (kernel.org), los comprueba y los guarda en la carpeta de firmware. Los archivos no forman parte de BlueCaster y solo se descargan cuando usted lo pide.
+**Descargar firmware** descarga los archivos de linux-firmware (kernel.org), los comprueba y los guarda en la carpeta de firmware. Los archivos no forman parte de KikuLink y solo se descargan cuando usted lo pide.
 
 ### Descarga manual {#manual-download}
 
 1. **Abrir página de descarga** abre [linux-firmware/rtl_bt](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt). Descargue los archivos `.bin` de firmware y de configuración de su chip (como `rtl8761bu_fw.bin` y `rtl8761bu_config.bin`).
-2. **Abrir carpeta de firmware** abre `%APPDATA%\BlueCaster\firmware`. Coloque allí ambos archivos.
+2. **Abrir carpeta de firmware** abre `%APPDATA%\KikuLink\firmware`. Coloque allí ambos archivos.
 
 {: .note }
 Estos archivos propietarios de Realtek proceden del proyecto linux-firmware. Consulte [WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE) para conocer las condiciones de redistribución.
 
 ### RTL8761B con el controlador de Windows de Realtek {#rtl8761b-with-realteks-windows-driver}
 
-Si el controlador de Windows de Realtek está instalado, un adaptador RTL8761B (como el TP-Link UB500) no necesita ninguna descarga. BlueCaster usa el firmware del controlador.
+Si el controlador de Windows de Realtek está instalado, un adaptador RTL8761B (como el TP-Link UB500) no necesita ninguna descarga. KikuLink usa el firmware del controlador.
 
 Para cargar en su lugar los archivos de la carpeta de firmware, seleccione **Usar firmware personalizado** en el recuadro de firmware del adaptador. **Usar el firmware del controlador** vuelve atrás.
 
@@ -225,7 +225,7 @@ Después de la carga, la etiqueta indica **Cargado** o **No cargado**.
 
 ### Opción Chip Bluetooth {#bluetooth-chip-setting}
 
-La lista **Chip Bluetooth** de la pantalla **Adaptador** decide si BlueCaster carga firmware de Realtek:
+La lista **Chip Bluetooth** de la pantalla **Adaptador** decide si KikuLink carga firmware de Realtek:
 
 | Opción | Significado |
 |:-------|:--------|
@@ -263,16 +263,16 @@ Los archivos de linux-firmware, o los que indica el registro, van en la carpeta 
 
 ### Elegir entre varios adaptadores {#choosing-between-several-adapters}
 
-BlueCaster usa el primer adaptador con WinUSB que encuentra. Para usar otro, pulse **Usar este adaptador** en su tarjeta, en la pantalla **Adaptador**.
+KikuLink usa el primer adaptador con WinUSB que encuentra. Para usar otro, pulse **Usar este adaptador** en su tarjeta, en la pantalla **Adaptador**.
 
 ### Detalles de Broadcom {#broadcom-details}
 
-- BlueCaster carga el parche del controlador de Windows de Broadcom, si está instalado. Un archivo PatchRAM `.hcd` en la carpeta de firmware tiene prioridad.
-- Si falla el parche, BlueCaster le pide que vuelva a conectar el adaptador y después omite el parche.
+- KikuLink carga el parche del controlador de Windows de Broadcom, si está instalado. Un archivo PatchRAM `.hcd` en la carpeta de firmware tiene prioridad.
+- Si falla el parche, KikuLink le pide que vuelva a conectar el adaptador y después omite el parche.
 - El parche del controlador aún no se ha probado en hardware real.
 
 ### Detalles de Intel {#intel-details}
 
 - Tras un arranque en frío, el adaptador necesita los archivos `ibt-*.sfi` e `ibt-*.ddc` que indica el registro.
-- BlueCaster los lee del controlador de Windows de Intel, si está instalado. Si no, coloque en la carpeta de firmware los archivos de `intel/` de linux-firmware.
+- KikuLink los lee del controlador de Windows de Intel, si está instalado. Si no, coloque en la carpeta de firmware los archivos de `intel/` de linux-firmware.
 - Los 7260 / 3160 / 7265 / 3165 / 3168 no necesitan archivos.

@@ -9,7 +9,7 @@
 //! before anyone signs in, and what is security-relevant (pairing keys, the
 //! keyboard and mouse list, adapter and chip settings, firmware, the
 //! settings that start the stack and the keyboard and mouse feature, the
-//! core's logs and crash reports). The window (bluecaster-ui) never runs in
+//! core's logs and crash reports). The window (kikulink-ui) never runs in
 //! service mode: its log and crash reports stay in the user's folder.
 //! Profiles go to the service's folder too: the core reads them before
 //! anyone signs in (the tray's list, reconnecting) and they name only
@@ -120,7 +120,7 @@ pub const CLASSIFICATION: &[DataFile] = &[
     // The window's log and crash reports (before the core's, which they
     // would otherwise match)
     f("logs/<day>/ui.log", Place::User, Moved::No),
-    f("logs/crash/bluecaster-ui-", Place::User, Moved::No),
+    f("logs/crash/kikulink-ui-", Place::User, Moved::No),
     // The core's logs, captures, reports: history stays with the user
     f("logs/", Place::Machine, Moved::No),
     f("hci_", Place::Machine, Moved::No),
@@ -484,7 +484,7 @@ mod tests {
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(name: &str) -> TempDir {
-            let d = std::env::temp_dir().join(format!("bluecaster-service-data-{name}-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("kikulink-service-data-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             TempDir(d)
@@ -530,7 +530,7 @@ mod tests {
             paths::driver_log_file(r, day),
             paths::verbose_file(r),
             paths::recorder_dir(r).join("hci-1.pklg"),
-            paths::crash_dir(r).join("bluecaster-core-1.txt"),
+            paths::crash_dir(r).join("kikulink-core-1.txt"),
             paths::probe_dir(r).join("p.json"),
             paths::bundles_dir(r).join("b.zip"),
             paths::backup_v1_dir(r).join("settings.json"),
@@ -542,8 +542,8 @@ mod tests {
         }
         // The window's own files stay with the user
         assert_eq!(classify(&rel(r, &paths::ui_log_file(r, day))).unwrap().place, Place::User);
-        assert_eq!(classify("logs/crash/bluecaster-ui-20261122.txt").unwrap().place, Place::User);
-        assert_eq!(classify("logs/crash/bluecaster-core-20261122.txt").unwrap().place, Place::Machine);
+        assert_eq!(classify("logs/crash/kikulink-ui-20261122.txt").unwrap().place, Place::User);
+        assert_eq!(classify("logs/crash/kikulink-core-20261122.txt").unwrap().place, Place::Machine);
         // The keyboard and mouse files need the elevated confirmation
         for p in [crate::hid::devices_file(r), crate::hid::descriptors_dir(r).join("x.bin")] {
             assert_eq!(classify(&rel(r, &p)).unwrap().moved, Moved::NeedsConsent);

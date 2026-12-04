@@ -25,9 +25,9 @@ nav_order: 2.4
 
 ### 1. 關閉這台電腦上的其他藍牙介面卡
 
-電腦的內建藍牙會在 BlueCaster 的介面卡旁持續發射訊號。電腦上的耳機 App 也可能透過內建介面卡連線，讓耳機多出第二條連線。
+電腦的內建藍牙會在 KikuLink 的介面卡旁持續發射訊號。電腦上的耳機 App 也可能透過內建介面卡連線，讓耳機多出第二條連線。
 
-**處理方式**：請在裝置管理員中停用內建介面卡，至少在測試時停用。BlueCaster 偵測到其他使用中的介面卡時，會在首頁顯示提示。
+**處理方式**：請在裝置管理員中停用內建介面卡，至少在測試時停用。KikuLink 偵測到其他使用中的介面卡時，會在首頁顯示提示。
 
 ### 2. 只讓耳機保留一條連線
 
@@ -38,7 +38,7 @@ nav_order: 2.4
 1. 在耳機的 App 中關閉雙重連線。
 2. 關閉手機的藍牙。
 3. 結束手機與電腦上的專用 App。
-4. 從 BlueCaster 重新連線。
+4. 從 KikuLink 重新連線。
 
 ### 3. 移動介面卡
 
@@ -50,7 +50,7 @@ nav_order: 2.4
 
 請讓這台電腦改用 5 或 6 GHz Wi-Fi。可以的話，手機與附近其他裝置也一起改用。
 
-AFH 設為「自動」時，BlueCaster 會告知介面卡避開這台電腦 2.4 GHz Wi-Fi 的通道。如果電腦使用有線網路、沒有 Wi-Fi，或沒有連上路由器的 2.4 GHz 網路：
+AFH 設為「自動」時，KikuLink 會告知介面卡避開這台電腦 2.4 GHz Wi-Fi 的通道。如果電腦使用有線網路、沒有 Wi-Fi，或沒有連上路由器的 2.4 GHz 網路：
 
 1. 從路由器的管理頁面，或用 Wi-Fi 分析 App 查出路由器的通道。
 2. 如果路由器會自動切換通道，請在路由器上固定為一個通道。
@@ -68,7 +68,7 @@ AFH 設為「自動」時，BlueCaster 會告知介面卡避開這台電腦 2.4 
 - 如果改用 **SBC 或 AAC** 仍會斷音，原因就不是位元率。
 - 把耳機與手機配對，在同一個位置試試相同的編解碼器與位元率。如果在手機上也會斷音，限制就在耳機這一側。
 
-### 6. 更新 BlueCaster
+### 6. 更新 KikuLink
 
 有幾種聽起來像無線電問題的卡頓，其實是應用程式的錯誤，已在目前的版本中修正（[更新](usage#updates)）。
 
@@ -88,11 +88,11 @@ AFH 設為「自動」時，BlueCaster 會告知介面卡避開這台電腦 2.4 
 
 ## 由耳機決定的事 {#headphones}
 
-耳機會告知 BlueCaster 接受哪些編解碼器與位元率，BlueCaster 和 Android 一樣照此處理。因此「只有 400 kbps」或「沒有 LDAC」通常與連結無關。若要查看耳機提供的項目，請參閱 [檢查耳機提供的編解碼器](usage#codec-fallback)。
+耳機會告知 KikuLink 接受哪些編解碼器與位元率，KikuLink 和 Android 一樣照此處理。因此「只有 400 kbps」或「沒有 LDAC」通常與連結無關。若要查看耳機提供的項目，請參閱 [檢查耳機提供的編解碼器](usage#codec-fallback)。
 
-- **Huawei FreeBuds** 只有在「音質優先」模式且關閉多裝置連線時才提供 LDAC。關閉自動選擇並選擇 LDAC 時，BlueCaster 會要求這個模式。
+- **Huawei FreeBuds** 只有在「音質優先」模式且關閉多裝置連線時才提供 LDAC。關閉自動選擇並選擇 LDAC 時，KikuLink 會要求這個模式。
 - **LHDC V5 耳機** 會設定最高位元率，通常由 App 的模式決定（例如 96 kHz 模式為 400 kbps，192 kHz 模式為 1000 kbps）。
-- **OPPO 耳機**：LHDC V5 在 ABR 關閉的狀態下串流時，BlueCaster 會要求 Hi-Res，並重新連線一次。尚未在實際耳機上確認。
+- **OPPO 耳機**：LHDC V5 在 ABR 關閉的狀態下串流時，KikuLink 會要求 Hi-Res，並重新連線一次。尚未在實際耳機上確認。
 - **ABR** 會把 LHDC V5 限制在 400 kbps 以下，與 Android 相同。
 - 耳機 **為另一個裝置保留** 的編解碼器，在該裝置連線期間不會出現（[詳細資訊](usage#sep-in-use)）。
 
@@ -120,7 +120,7 @@ AFH 設為「自動」時，BlueCaster 會告知介面卡避開這台電腦 2.4 
 
 ## 回報 {#reporting}
 
-如果上述檢查都找不到原因，請開啟一則 [錯誤回報](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml)，並勾選您試過的項目。以下資料有助於找出原因：
+如果上述檢查都找不到原因，請開啟一則 [錯誤回報](https://github.com/ThemeHackers/kiku-link/issues/new?template=bug_report.yml)，並勾選您試過的項目。以下資料有助於找出原因：
 
 1. 在 **診斷 > 回報問題** 中，將 **詳細記錄** 設為 **詳細（debug）**，然後重現問題。
 2. **診斷套件**：開啟 **包含 HCI 擷取** 後按 **診斷套件 > 儲存…**，再按 **在 GitHub 上回報**。

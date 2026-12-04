@@ -1,4 +1,4 @@
-//! Starting bluecaster.exe again after a failure this process cannot
+//! Starting kikulink.exe again after a failure this process cannot
 //! recover from in place, with the window that was shown. The core keeps
 //! streaming meanwhile. Restarts that follow each other quickly are
 //! counted (in the environment the new process inherits), so a failure on
@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// "<restarts>,<unix seconds of the first>" for the restarts in a row
-const RESTARTS_ENV: &str = "BLUECASTER_UI_RESTARTS";
+const RESTARTS_ENV: &str = "KIKULINK_UI_RESTARTS";
 /// Restarts closer together than this count as in a row...
 const RESTART_SPAN: Duration = Duration::from_secs(120);
 /// ...and after this many the UI ends instead
@@ -23,7 +23,7 @@ const MAX_RESTARTS: u32 = 2;
 /// The arguments and the RESTARTS_ENV value to start again with
 static RELAUNCH: Mutex<Option<(Vec<String>, String)>> = Mutex::new(None);
 
-/// Asks for a new bluecaster.exe with `args` (`--flyout`, or none for the
+/// Asks for a new kikulink.exe with `args` (`--flyout`, or none for the
 /// main window) once this one has exited ([`relaunch_if_due`]). False when
 /// it restarted too often in a row already: the UI just ends. The caller
 /// ends the process either way.
@@ -38,7 +38,7 @@ pub fn schedule_relaunch(args: Vec<String>) -> bool {
         );
         return false;
     }
-    tracing::error!("starting bluecaster again ({restarts}/{MAX_RESTARTS})");
+    tracing::error!("starting kikulink again ({restarts}/{MAX_RESTARTS})");
     *RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some((args, format!("{restarts},{first}")));
     true
 }
@@ -57,14 +57,14 @@ fn next_restart(previous: Option<&str>, now: u64) -> (u32, u64) {
 
 /// At the very end of the process, after the single instance was let go
 /// (drop [`crate::single_instance::Primary`] first, or the new process
-/// only forwards its arguments to this one): starts the new bluecaster.exe
+/// only forwards its arguments to this one): starts the new kikulink.exe
 /// if one is due
 pub fn relaunch_if_due() {
     let Some((args, restarts)) = RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
     let started = std::env::current_exe()
         .and_then(|exe| std::process::Command::new(exe).args(&args).env(RESTARTS_ENV, restarts).spawn());
     if let Err(e) = started {
-        tracing::error!("cannot start bluecaster again: {e}");
+        tracing::error!("cannot start kikulink again: {e}");
     }
 }
 

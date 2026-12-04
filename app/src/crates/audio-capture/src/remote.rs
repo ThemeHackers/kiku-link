@@ -439,7 +439,7 @@ mod tests {
     static TEST_SEQ: AtomicU32 = AtomicU32::new(0);
 
     fn channel() -> String {
-        format!(r"Local\BlueCaster_test_agent_{}_{}", std::process::id(), TEST_SEQ.fetch_add(1, Ordering::Relaxed))
+        format!(r"Local\KikuLink_test_agent_{}_{}", std::process::id(), TEST_SEQ.fetch_add(1, Ordering::Relaxed))
     }
 
     #[derive(Default)]
@@ -635,7 +635,7 @@ mod tests {
 
     #[test]
     fn channel_names() {
-        assert!(valid_channel(r"Local\BlueCaster_Pcm-dev1-1234-0"));
+        assert!(valid_channel(r"Local\KikuLink_Pcm-dev1-1234-0"));
         assert!(!valid_channel(""));
         assert!(!valid_channel(r"Local\a b"));
         assert!(!valid_channel("x/../y"));

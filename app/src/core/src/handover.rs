@@ -23,7 +23,7 @@ use session_host::handover::Kind;
 /// to the user. Err: the agent did not take it (`error`: the request's own
 /// error).
 pub(crate) fn for_user<E>(kind: Kind, core_path: &Path, data: &[u8], error: impl FnOnce() -> E) -> Result<String, E> {
-    if !bluecaster_core::paths::service_mode() {
+    if !kikulink_core::paths::service_mode() {
         return Ok(core_path.display().to_string());
     }
     hand_over(kind, data).map_err(|why| {
@@ -52,8 +52,8 @@ mod tests {
     #[test]
     fn outside_service_mode_the_core_path_is_the_users() {
         // The unit tests never enter service mode
-        assert!(!bluecaster_core::paths::service_mode());
-        let p = Path::new(r"C:\Users\u\AppData\Roaming\BlueCaster\logs\probe\probe-1.json");
+        assert!(!kikulink_core::paths::service_mode());
+        let p = Path::new(r"C:\Users\u\AppData\Roaming\KikuLink\logs\probe\probe-1.json");
         let got = for_user(Kind::ProbeReport, p, b"{}", || ()).unwrap();
         assert_eq!(got, p.display().to_string());
     }

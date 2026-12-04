@@ -9,7 +9,7 @@
 //! the user's folder, which software running as the user can replace; for
 //! a test instance the core and the UI beside the core. A normal client that
 //! gets ipc.needs_admin asks [`run_as_admin`]: the core starts its
-//! elevated helper through the agent (`bluecaster-core.exe --request
+//! elevated helper through the agent (`kikulink-core.exe --request
 //! <call> --ticket <t>`, a UAC prompt), the helper sends that call with
 //! the ticket, and the call's result goes back to the client that asked.
 //! A ticket admits exactly the call it was made for, once.
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use bluecaster_core::settings::Settings as CoreSettings;
+use kikulink_core::settings::Settings as CoreSettings;
 use ipc::access::{ADMIN_DECLINED, Access, NEEDS_ADMIN, NOT_IN_SERVICE, access};
 use ipc::{ErrorInfo, Method, Msg};
 use serde_json::Value;
@@ -35,7 +35,7 @@ pub(crate) struct Caller {
     pub ticket: Option<String>,
 }
 
-/// The programs whose elevated processes count as BlueCaster's. The real
+/// The programs whose elevated processes count as KikuLink's. The real
 /// service (`real_service`): only the service folder's core
 /// (`service_core`; none known: nobody). Otherwise (a test instance, a
 /// core run by hand): the core (`core_exe`, this program) and the UI
@@ -106,7 +106,7 @@ pub(crate) fn wants_admin(call: &Method, state: &dyn RuleState) -> Result<bool, 
             }
             Method::ProfileSave { profile, .. } => {
                 // A microphone output ending in .wav makes the core write
-                // that file (bluecaster_core::voice::resolve_mic_output)
+                // that file (kikulink_core::voice::resolve_mic_output)
                 if profile.mic_device_id.trim().to_ascii_lowercase().ends_with(".wav") {
                     return Err(not_in_service());
                 }
@@ -119,7 +119,7 @@ pub(crate) fn wants_admin(call: &Method, state: &dyn RuleState) -> Result<bool, 
                 let line_break = |n: &str| n.contains(char::is_control);
                 if line_break(&profile.device_name)
                     || line_break(&profile.name)
-                    || profile.device_name.ends_with(bluecaster_core::devices::LEGACY_LE_SUFFIX)
+                    || profile.device_name.ends_with(kikulink_core::devices::LEGACY_LE_SUFFIX)
                 {
                     return Err(err("profile.invalid", "error.invalid_address_format"));
                 }
@@ -343,7 +343,7 @@ mod tests {
             x.media_keys = !x.media_keys;
             x.auto_reconnect = !x.auto_reconnect;
             x.language = "ja".into();
-            // Among the adapters an administrator gave to BlueCaster
+            // Among the adapters an administrator gave to KikuLink
             x.adapter_id = "USB/VID_0001&PID_0002/1".into();
             x.auracast_adapter_id = "USB/VID_0001&PID_0002/2".into();
         });
@@ -477,7 +477,7 @@ mod tests {
     fn an_elevated_caller_runs_our_program() {
         // A test instance (or a core run by hand): the core and the UI
         // beside the core
-        let core = &elevated_programs(Path::new(r"C:\Program Files\BlueCaster\bluecaster-core.exe"), None, false);
+        let core = &elevated_programs(Path::new(r"C:\Program Files\KikuLink\kikulink-core.exe"), None, false);
         let id = |elevated: bool, image: &str| win_sys::pipe_peer::ClientIdentity {
             pid: 1,
             session_id: 1,
@@ -486,14 +486,14 @@ mod tests {
             integrity: win_sys::pipe_peer::INTEGRITY_HIGH,
             image: Some(image.into()),
         };
-        assert!(Caller::of(&id(true, r"c:\program files\bluecaster\bluecaster-core.exe"), core, None).elevated);
-        assert!(Caller::of(&id(true, r"C:\Program Files\BlueCaster\bluecaster.exe"), core, None).elevated);
-        assert!(!Caller::of(&id(false, r"C:\Program Files\BlueCaster\bluecaster.exe"), core, None).elevated);
+        assert!(Caller::of(&id(true, r"c:\program files\kikulink\kikulink-core.exe"), core, None).elevated);
+        assert!(Caller::of(&id(true, r"C:\Program Files\KikuLink\kikulink.exe"), core, None).elevated);
+        assert!(!Caller::of(&id(false, r"C:\Program Files\KikuLink\kikulink.exe"), core, None).elevated);
         assert!(!Caller::of(&id(true, r"C:\Windows\System32\cmd.exe"), core, None).elevated);
         // A ticket counts only for an elevated caller
-        assert_eq!(Caller::of(&id(false, r"C:\x\bluecaster.exe"), core, Some("ab")).ticket, None);
+        assert_eq!(Caller::of(&id(false, r"C:\x\kikulink.exe"), core, Some("ab")).ticket, None);
         assert_eq!(
-            Caller::of(&id(true, r"C:\Program Files\BlueCaster\bluecaster.exe"), core, Some("ab")).ticket.as_deref(),
+            Caller::of(&id(true, r"C:\Program Files\KikuLink\kikulink.exe"), core, Some("ab")).ticket.as_deref(),
             Some("ab")
         );
     }
@@ -504,8 +504,8 @@ mod tests {
     /// have replaced those files.
     #[test]
     fn the_real_service_admits_only_the_service_folders_core() {
-        let user_core = Path::new(r"C:\Users\u\AppData\Local\BlueCaster\bluecaster-core.exe");
-        let svc = Path::new(r"C:\Program Files\BlueCaster Service\bluecaster-core.exe");
+        let user_core = Path::new(r"C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe");
+        let svc = Path::new(r"C:\Program Files\KikuLink Service\kikulink-core.exe");
         // The service itself runs from the service folder
         let programs = elevated_programs(svc, Some(svc), true);
         assert_eq!(programs, [svc.to_path_buf()]);
@@ -521,11 +521,11 @@ mod tests {
         assert!(Caller::of(&id(true, svc_text), &programs, None).elevated);
         assert!(Caller::of(&id(true, &svc_text.to_lowercase()), &programs, Some("ab")).ticket.is_some());
         assert!(!Caller::of(&id(false, svc_text), &programs, None).elevated);
-        let user_ui = r"C:\Users\u\AppData\Local\BlueCaster\bluecaster.exe";
+        let user_ui = r"C:\Users\u\AppData\Local\KikuLink\kikulink.exe";
         assert!(!Caller::of(&id(true, user_ui), &programs, None).elevated, "elevated UI from the user's folder");
         assert!(!Caller::of(&id(true, user_core.to_str().unwrap()), &programs, Some("ab")).elevated);
         // A UI copied into the service folder would not count either
-        let svc_ui = r"C:\Program Files\BlueCaster Service\bluecaster.exe";
+        let svc_ui = r"C:\Program Files\KikuLink Service\kikulink.exe";
         assert!(!Caller::of(&id(true, svc_ui), &programs, None).elevated);
         // Even a service started some other way, from the user's folder
         let odd = elevated_programs(user_core, Some(svc), true);

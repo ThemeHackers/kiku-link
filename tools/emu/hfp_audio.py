@@ -26,11 +26,11 @@ negotiation with the codecs of the case), the battery level right after it
 (AT+IPHONEACCEV behind AT+XAPL without waiting for OK, as a WH-1000XM4 sends
 it), an HF SDP record, accepting the
 AG's audio connection, and SCO both ways. What arrives is checked: CVSD, the 1 kHz
-tone in the 16-bit PCM (BlueCaster's test tone mixed to mono: 1 kHz and
+tone in the 16-bit PCM (KikuLink's test tone mixed to mono: 1 kHz and
 1.5 kHz, or 1 kHz alone); mSBC and LC3-SWB, which have no decoder
-here, the H2 headers and their sequence (BlueCaster's encoder output is
+here, the H2 headers and their sequence (KikuLink's encoder output is
 checked in voice-link/tests/emu_frames.rs). What goes back is a 1.5 kHz
-tone: CVSD as 16-bit PCM, mSBC / LC3-SWB as frames encoded by BlueCaster's
+tone: CVSD as 16-bit PCM, mSBC / LC3-SWB as frames encoded by KikuLink's
 codecs (voice_frames.py). It prints a summary line every second:
 
   HFP rx: <n> packets <bytes> bytes codec <name> tone <verdict> | tx: <n> packets
@@ -468,7 +468,7 @@ class HfSide:
             # late wake of the event loop (15 to 45 ms now and then on
             # Windows) is caught up in a burst, which filled the controller's
             # queue of SCO_BUFFERS: a packet was dropped and the tone
-            # BlueCaster records jumped. So wait while the queue is full; the
+            # KikuLink records jumped. So wait while the queue is full; the
             # tone goes on where it was.
             q = self.controller.sco_queues.get(handle) if self.controller is not None else None
             if q is not None and len(q) >= SCO_BUFFERS:

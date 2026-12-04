@@ -19,34 +19,34 @@ nav_order: 1
 ## 必要條件
 
 - **Windows 10 / 11** (x64 或 ARM64)
-- **供 BlueCaster 使用的 USB 藍牙介面卡。** 最好使用另一張獨立的介面卡。USB 類型的內建介面卡也可以使用，但這段期間 Windows 將無法使用藍牙（請參閱 [步驟 2](#winusb)）。
+- **供 KikuLink 使用的 USB 藍牙介面卡。** 最好使用另一張獨立的介面卡。USB 類型的內建介面卡也可以使用，但這段期間 Windows 將無法使用藍牙（請參閱 [步驟 2](#winusb)）。
 
-BlueCaster 會自動為介面卡指派 WinUSB 驅動程式，因此不需要 [Zadig](#zadig)。
+KikuLink 會自動為介面卡指派 WinUSB 驅動程式，因此不需要 [Zadig](#zadig)。
 
-## 安裝 BlueCaster
+## 安裝 KikuLink
 
-每個 [發行版本](https://github.com/ThemeHackers/BlueCaster/releases) 都提供兩種形式，內含的檔案相同。
+每個 [發行版本](https://github.com/ThemeHackers/kiku-link/releases) 都提供兩種形式，內含的檔案相同。
 
 | | 安裝程式 | 免安裝版 |
 |:--|:--|:--|
-| 檔案 (x64) | `BlueCaster-<version>-win64-setup.exe` | `BlueCaster-<version>-win64-portable.zip` |
-| 檔案 (ARM64) | `BlueCaster-<version>-arm64-setup.exe` | `BlueCaster-<version>-arm64-portable.zip` |
-| 啟動方式 | 「開始」功能表項目 **BlueCaster** | 解壓縮到任意位置，然後執行 `bluecaster.exe` |
+| 檔案 (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| 檔案 (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| 啟動方式 | 「開始」功能表項目 **KikuLink** | 解壓縮到任意位置，然後執行 `kikulink.exe` |
 | 更新 | **設定 > 更新 > 立即更新** | 應用程式只會通知您 |
-| 程式位置 | `%LOCALAPPDATA%\BlueCaster\` | 解壓縮的位置 |
+| 程式位置 | `%LOCALAPPDATA%\KikuLink\` | 解壓縮的位置 |
 
 - 安裝程式不需要系統管理員權限，並會新增解除安裝程式。
-- 免安裝版需要把 `bluecaster.exe`、`bluecaster-core.exe` 與 `bluecaster-driver.exe` 放在同一個資料夾。
-- 兩種形式都會把設定、設定檔、連結金鑰與韌體儲存在 `%APPDATA%\BlueCaster`，因此可以互相切換。
+- 免安裝版需要把 `kikulink.exe`、`kikulink-core.exe` 與 `kikulink-driver.exe` 放在同一個資料夾。
+- 兩種形式都會把設定、設定檔、連結金鑰與韌體儲存在 `%APPDATA%\KikuLink`，因此可以互相切換。
 
 {: .warning }
-解除安裝時會刪除 `%APPDATA%\BlueCaster`，除非您關閉 **刪除使用者資料**。
+解除安裝時會刪除 `%APPDATA%\KikuLink`，除非您關閉 **刪除使用者資料**。
 
 要從 v1 或 2.0.x（A2DP Windows Bridge）升級嗎？直接在舊版本上執行安裝程式即可。設定與配對都會沿用（[詳細資訊](upgrading#from-v1)）。
 
 ## 步驟 1：首次執行設定 {#first-run}
 
-請插入 USB 藍牙介面卡並啟動 BlueCaster。**設定精靈** 以四個步驟帶您完成第一次連線。
+請插入 USB 藍牙介面卡並啟動 KikuLink。**設定精靈** 以四個步驟帶您完成第一次連線。
 
 - 還沒有任何音訊裝置，或沒有介面卡使用 WinUSB 時，精靈會自動開啟。
 - **稍後設定** 會略過其餘步驟。**設定 > 執行設定精靈** 可再次開啟精靈。
@@ -61,13 +61,13 @@ BlueCaster 會自動為介面卡指派 WinUSB 驅動程式，因此不需要 [Za
 **準備此介面卡** 會把介面卡的驅動程式替換為 WinUSB（[步驟 2](#winusb)），並下載介面卡所需的 Realtek 韌體（[韌體](#firmware)）。Windows 會要求系統管理員權限。
 
 {: .warning }
-BlueCaster 使用這張介面卡期間，Windows 透過這張介面卡配對的裝置（例如鍵盤或滑鼠）在 Windows 中將無法使用。**準備此介面卡** 會先列出這些裝置，按 **取消** 即可讓這些裝置繼續運作。使用自有 USB 接收器的裝置不受影響。
+KikuLink 使用這張介面卡期間，Windows 透過這張介面卡配對的裝置（例如鍵盤或滑鼠）在 Windows 中將無法使用。**準備此介面卡** 會先列出這些裝置，按 **取消** 即可讓這些裝置繼續運作。使用自有 USB 接收器的裝置不受影響。
 
 ### 3. 尋找音訊裝置
 
 1. 讓音訊裝置進入配對模式。掃描會自動開始。
 2. 按裝置旁的 **連線**，或輸入位址後按 **使用**。
-3. BlueCaster 會儲存裝置並連線，編解碼器設為「自動」（裝置支援的最佳編解碼器）。
+3. KikuLink 會儲存裝置並連線，編解碼器設為「自動」（裝置支援的最佳編解碼器）。
 
 - **新增裝置** 會中斷目前裝置的連線，並掃描另一個裝置。
 - **匯入 Windows 的配對** 會帶入 Windows 透過這張介面卡配對過的裝置（[步驟 3](#headphones)）。
@@ -83,10 +83,10 @@ BlueCaster 使用這張介面卡期間，Windows 透過這張介面卡配對的�
 | VB-CABLE | 耳機的麥克風 | **安裝** 會下載並安裝 VB-Audio 的套件（1.3 MB） |
 
 - 如果安裝 VB-CABLE 時沒有出現系統管理員權限的提示，請重新啟動 Windows。
-- BlueCaster 找到新的音訊線時，設為 **預設裝置** 的裝置會改用這條音訊線。
+- KikuLink 找到新的音訊線時，設為 **預設裝置** 的裝置會改用這條音訊線。
 
 {: .note }
-兩者都是 VB-Audio 的捐贈軟體（[vb-cable.com](https://vb-cable.com/)）。BlueCaster 並未隨附 VB-CABLE，捐款歸 VB-Audio 所有。公司及其他組織每次安裝都需取得授權（[授權](https://vb-audio.com/Services/licensing.htm)）。
+兩者都是 VB-Audio 的捐贈軟體（[vb-cable.com](https://vb-cable.com/)）。KikuLink 並未隨附 VB-CABLE，捐款歸 VB-Audio 所有。公司及其他組織每次安裝都需取得授權（[授權](https://vb-audio.com/Services/licensing.htm)）。
 
 ### 4. 一般設定
 
@@ -94,7 +94,7 @@ BlueCaster 使用這張介面卡期間，Windows 透過這張介面卡配對的�
 
 ## 步驟 2：為介面卡指派 WinUSB {#winusb}
 
-BlueCaster 透過 WinUSB（Windows 內建的通用 USB 驅動程式）直接控制介面卡。使用 **專用的介面卡**，內建藍牙就能在 Windows 中照常使用。
+KikuLink 透過 WinUSB（Windows 內建的通用 USB 驅動程式）直接控制介面卡。使用 **專用的介面卡**，內建藍牙就能在 Windows 中照常使用。
 
 設定精靈的 **準備此介面卡** 會自動完成這個步驟。若要手動操作：
 
@@ -105,22 +105,22 @@ BlueCaster 透過 WinUSB（Windows 內建的通用 USB 驅動程式）直接控�
 如果驅動程式那一行顯示 **請重新插拔或重新啟動 Windows**，請拔下介面卡再重新插入（內建介面卡則請重新啟動 Windows）。在此之前，連線都會失敗，並顯示 `failed to initialize WinUSB (error 50)`。
 
 {: .warning }
-介面卡使用 WinUSB 期間，Windows 本身的藍牙無法使用這張介面卡。如果把內建介面卡交給 BlueCaster，在還原驅動程式之前，**電腦將完全無法使用 Windows 藍牙**（滑鼠、鍵盤與其他音訊裝置都無法使用）。
+介面卡使用 WinUSB 期間，Windows 本身的藍牙無法使用這張介面卡。如果把內建介面卡交給 KikuLink，在還原驅動程式之前，**電腦將完全無法使用 Windows 藍牙**（滑鼠、鍵盤與其他音訊裝置都無法使用）。
 
 ### 把介面卡交還給 Windows
 
 **介面卡** 畫面上的 **還原原始驅動程式** 會把介面卡交還給 Windows 藍牙。
 
 - Windows 一次只會使用一張藍牙介面卡。如果另一張介面卡正在使用中，請在裝置管理員中停用另一張，再重新插拔這張。
-- Windows 曾透過這張介面卡配對的耳機，不必重新配對就能在 Windows 中連線。BlueCaster 會把新的金鑰交給 Windows。
+- Windows 曾透過這張介面卡配對的耳機，不必重新配對就能在 Windows 中連線。KikuLink 會把新的金鑰交給 Windows。
 - LE 裝置（LE Audio）必須在 Windows 中重新配對。開發人員模式也可以嘗試轉移 LE 金鑰（[進階](advanced#developer-debug)）。
 
 ### 解除安裝時
 
 | 選項 | 作用 | 預設 |
 |:--|:--|:--|
-| **還原原本的藍牙驅動程式** | 還原 BlueCaster 指派過 WinUSB 的每張介面卡 | 開啟 |
-| **刪除使用者資料** | 刪除 `%APPDATA%\BlueCaster` 中的設定、編解碼器、配對與韌體 | 開啟 |
+| **還原原本的藍牙驅動程式** | 還原 KikuLink 指派過 WinUSB 的每張介面卡 | 開啟 |
+| **刪除使用者資料** | 刪除 `%APPDATA%\KikuLink` 中的設定、編解碼器、配對與韌體 | 開啟 |
 | **移除 VB-CABLE** | 只在已安裝 VB-CABLE 時顯示 | 關閉，因為其他應用程式也可能在使用 |
 | **移除 Hi-Fi Cable** | 只在已安裝 Hi-Fi Cable 時顯示 | 關閉，因為其他應用程式也可能在使用 |
 
@@ -137,7 +137,7 @@ BlueCaster 透過 WinUSB（Windows 內建的通用 USB 驅動程式）直接控�
 
 ### 在裝置管理員中手動操作 {#device-manager}
 
-如果 BlueCaster 的清單中沒有這張介面卡，或 **介面卡** 畫面上的按鈕操作失敗，請使用裝置管理員（以滑鼠右鍵按一下 **開始**）。這兩項操作都需要系統管理員權限。
+如果 KikuLink 的清單中沒有這張介面卡，或 **介面卡** 畫面上的按鈕操作失敗，請使用裝置管理員（以滑鼠右鍵按一下 **開始**）。這兩項操作都需要系統管理員權限。
 
 **替換為 WinUSB 驅動程式**
 
@@ -145,7 +145,7 @@ BlueCaster 透過 WinUSB（Windows 內建的通用 USB 驅動程式）直接控�
 2. 以滑鼠右鍵按一下介面卡 > **更新驅動程式** > **瀏覽電腦上的驅動程式** > **讓我從電腦上的可用驅動程式清單中挑選**。
 3. 如果 Windows 詢問裝置類型，請選擇 **通用序列匯流排裝置**。
 4. 取消勾選 **顯示相容硬體**，製造商與型號都選擇 **WinUsb 裝置**，按一下 **下一步** 並確認。
-5. 重新啟動 BlueCaster，或重新開啟 **介面卡** 畫面。
+5. 重新啟動 KikuLink，或重新開啟 **介面卡** 畫面。
 
 **還原原本的驅動程式**
 
@@ -192,19 +192,19 @@ Windows 透過這張介面卡配對的耳機，可以沿用原本的配對。
 | **不需要 Realtek 檔案** | 晶片設為 **非 Realtek** |
 | **找不到韌體** | 缺少檔案。狀態會列出檔案名稱 |
 
-**下載韌體** 會從 linux-firmware (kernel.org) 下載檔案，檢查後儲存到韌體資料夾。這些檔案不屬於 BlueCaster，只有在您要求時才會下載。
+**下載韌體** 會從 linux-firmware (kernel.org) 下載檔案，檢查後儲存到韌體資料夾。這些檔案不屬於 KikuLink，只有在您要求時才會下載。
 
 ### 手動下載
 
 1. **開啟下載頁面** 會開啟 [linux-firmware/rtl_bt](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)。請下載適用於您晶片的韌體與 config `.bin` 檔案（例如 `rtl8761bu_fw.bin` 與 `rtl8761bu_config.bin`）。
-2. **開啟韌體資料夾** 會開啟 `%APPDATA%\BlueCaster\firmware`。請把兩個檔案放到這裡。
+2. **開啟韌體資料夾** 會開啟 `%APPDATA%\KikuLink\firmware`。請把兩個檔案放到這裡。
 
 {: .note }
 這些 Realtek 專有檔案來自 linux-firmware 專案。再散布條款請參閱 [WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE)。
 
 ### 搭配 Realtek Windows 驅動程式的 RTL8761B
 
-若已安裝 Realtek 的 Windows 驅動程式，RTL8761B 介面卡（例如 TP-Link UB500）就不需要下載韌體。BlueCaster 會使用該驅動程式的韌體。
+若已安裝 Realtek 的 Windows 驅動程式，RTL8761B 介面卡（例如 TP-Link UB500）就不需要下載韌體。KikuLink 會使用該驅動程式的韌體。
 
 若要改為載入韌體資料夾中的檔案，請在該介面卡的韌體區塊選取 **使用自訂韌體**。選取 **使用驅動程式的韌體** 即可切換回來。
 
@@ -225,7 +225,7 @@ Windows 透過這張介面卡配對的耳機，可以沿用原本的配對。
 
 ### 藍牙晶片設定
 
-**介面卡** 畫面上的 **藍牙晶片** 清單，決定 BlueCaster 是否要上傳 Realtek 韌體：
+**介面卡** 畫面上的 **藍牙晶片** 清單，決定 KikuLink 是否要上傳 Realtek 韌體：
 
 | 選項 | 意義 |
 |:-------|:--------|
@@ -263,16 +263,16 @@ Windows 透過這張介面卡配對的耳機，可以沿用原本的配對。
 
 ### 在多張介面卡之間選擇
 
-BlueCaster 會使用找到的第一張使用 WinUSB 的介面卡。若要使用另一張，請在 **介面卡** 畫面中該介面卡的卡片上按 **使用此介面卡**。
+KikuLink 會使用找到的第一張使用 WinUSB 的介面卡。若要使用另一張，請在 **介面卡** 畫面中該介面卡的卡片上按 **使用此介面卡**。
 
 ### Broadcom 詳細資訊 {#broadcom-details}
 
-- 若已安裝 Broadcom 的 Windows 驅動程式，BlueCaster 會上傳該驅動程式中的修補檔。韌體資料夾中的 PatchRAM `.hcd` 會優先使用。
-- 如果修補檔上傳失敗，BlueCaster 會請您重新插拔介面卡，之後就會略過修補檔。
+- 若已安裝 Broadcom 的 Windows 驅動程式，KikuLink 會上傳該驅動程式中的修補檔。韌體資料夾中的 PatchRAM `.hcd` 會優先使用。
+- 如果修補檔上傳失敗，KikuLink 會請您重新插拔介面卡，之後就會略過修補檔。
 - 驅動程式的修補檔尚未在實際硬體上測試。
 
 ### Intel 詳細資訊 {#intel-details}
 
 - 冷開機後，介面卡需要記錄中列出的 `ibt-*.sfi` 與 `ibt-*.ddc` 檔案。
-- 若已安裝 Intel 的 Windows 驅動程式，BlueCaster 會從中讀取這些檔案。否則，請將 linux-firmware `intel/` 內的檔案放入韌體資料夾。
+- 若已安裝 Intel 的 Windows 驅動程式，KikuLink 會從中讀取這些檔案。否則，請將 linux-firmware `intel/` 內的檔案放入韌體資料夾。
 - 7260 / 3160 / 7265 / 3165 / 3168 不需要檔案。

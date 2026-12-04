@@ -111,10 +111,10 @@ known to work well and where it does not.
 - **Sender**: the Windows PC with a build of this branch and the adapter under test.
   - Start with the UB500 / RTL8761BU from the 2026-10-17 test, then every other
     adapter at hand: Intel, Broadcom, CSR.
-  - Use a copy of the settings folder via `BLUECASTER_CONFIG_DIR`, never the real one.
+  - Use a copy of the settings folder via `KIKULINK_CONFIG_DIR`, never the real one.
 - **Receiver**: `tools/linux_sink` on a Linux PC, as in
   [Peer Receiver Test](advanced#receiver).
-  - BlueCaster is the central, so the host classification applies just as it
+  - KikuLink is the central, so the host classification applies just as it
     does with headphones.
   - Keep sender and receiver at fixed positions, 3 m apart, the same for every run.
   - Note which receiver adapter was used.
@@ -161,8 +161,8 @@ sudo sh run.sh --csv run-<scenario>-<policy>-<n>.csv          # Linux
 ```
 
 ```powershell
-$env:BLUECASTER_LOG = "info,bt_host::afh=debug,bluecaster_core::adapter=debug"
-bluecaster-core.exe --cli --remote-sink auto -c ldac --test-tone --duration 600 --afh blend-medium
+$env:KIKULINK_LOG = "info,bt_host::afh=debug,kikulink_core::adapter=debug"
+kikulink-core.exe --cli --remote-sink auto -c ldac --test-tone --duration 600 --afh blend-medium
 ```
 
 Scenarios (each with all policies):

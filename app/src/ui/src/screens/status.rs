@@ -1,6 +1,6 @@
 //! What the main window shows above or beside every screen: each device
 //! and its state in the navigation, a newer release (the update check's
-//! result, not only on Settings), a crash of BlueCaster itself and a running
+//! result, not only on Settings), a crash of KikuLink itself and a running
 //! HCI capture (v1 put " - [HCI capture running]" in the title bar).
 
 use std::sync::Mutex;

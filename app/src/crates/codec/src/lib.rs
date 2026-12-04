@@ -1,4 +1,4 @@
-//! A2DP codecs for BlueCaster.
+//! A2DP codecs for KikuLink.
 //!
 //! - [`Encoder`]: what the encode thread drives. One call encodes
 //!   [`Encoder::pcm_frames_per_encode`] PCM frames.
@@ -39,7 +39,7 @@ pub mod ssc;
 
 use std::fmt;
 
-/// The A2DP codecs BlueCaster can stream
+/// The A2DP codecs KikuLink can stream
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CodecKind {
     Sbc,

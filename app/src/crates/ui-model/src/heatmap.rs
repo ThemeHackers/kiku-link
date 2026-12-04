@@ -542,7 +542,7 @@ impl RoomHeatMap {
     pub fn export_csv(&self) -> String {
         let (w, h) = self.dimensions_m();
         let mut lines = vec![
-            format!("# BlueCaster Room Signal Coverage Heat Map ({w:.1}m x {h:.1}m)"),
+            format!("# KikuLink Room Signal Coverage Heat Map ({w:.1}m x {h:.1}m)"),
             format!("# Adapter Position: ({:.2}m, {:.2}m)", self.adapter_pos.0 * w, self.adapter_pos.1 * h),
             "point,x_m,y_m,signal_pct,rssi,link_quality".to_owned(),
         ];

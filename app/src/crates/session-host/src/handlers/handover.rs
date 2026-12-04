@@ -185,7 +185,7 @@ mod tests {
     use serde_json::json;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("bluecaster-handover-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kikulink-handover-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -227,7 +227,7 @@ mod tests {
         let path = PathBuf::from(send(&mut h, "bundle", &data).unwrap());
         assert_eq!(path.parent().unwrap(), d.join("logs").join("bundles"));
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("bluecaster-diag-") && name.ends_with(".zip"), "{name}");
+        assert!(name.starts_with("kikulink-diag-") && name.ends_with(".zip"), "{name}");
         assert_eq!(std::fs::read(&path).unwrap(), data);
         // A second one in the same second: its own name, the first kept
         let again = PathBuf::from(send(&mut h, "bundle", &data).unwrap());

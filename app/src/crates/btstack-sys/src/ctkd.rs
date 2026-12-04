@@ -36,7 +36,7 @@ thread_local! {
     static OUTCOMES: RefCell<Vec<([u8; 6], CtkdOutcome)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Why BlueCaster has no LE keys of a classic device (issue #86: "not
+/// Why KikuLink has no LE keys of a classic device (issue #86: "not
 /// available" alone did not say)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CtkdOutcome {
@@ -48,7 +48,7 @@ pub enum CtkdOutcome {
     Asking,
     /// The link is not encrypted with Secure Connections
     NotSecure,
-    /// The device opened the connection; only one BlueCaster opens asks
+    /// The device opened the connection; only one KikuLink opens asks
     DeviceLed,
     /// The device does not take SMP over BR/EDR (no CID 7)
     NoSupport,
@@ -60,7 +60,7 @@ pub enum CtkdOutcome {
     NoneGiven,
 }
 
-/// What C tells about a device (bluecaster_rs_ctkd_note)
+/// What C tells about a device (kikulink_rs_ctkd_note)
 const NOTE_NOT_SECURE: c_int = 1;
 const NOTE_DEVICE_LED: c_int = 2;
 const NOTE_NO_SUPPORT: c_int = 3;
@@ -99,7 +99,7 @@ pub(crate) fn reset() {
     OUTCOMES.with(|o| o.borrow_mut().clear());
 }
 
-/// The LE keys BlueCaster has of a classic device
+/// The LE keys KikuLink has of a classic device
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LeKeys {
     /// The identity address the device gave (BD_ADDR_TYPE_LE_PUBLIC /
@@ -289,7 +289,7 @@ pub(crate) fn on_sm_event(stack: &Stack, p: &[u8]) {
     }
     let mut classic = [0u8; 6];
     // SAFETY: on the BTstack thread; classic has the 6 bytes written.
-    if unsafe { ffi::bluecaster_connection_address(handle, classic.as_mut_ptr()) } == 0 {
+    if unsafe { ffi::kikulink_connection_address(handle, classic.as_mut_ptr()) } == 0 {
         return;
     }
     match event {
@@ -344,14 +344,14 @@ fn on_identity(stack: &Stack, classic: [u8; 6], p: &[u8]) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_ctkd_enabled() -> c_int {
+extern "C" fn kikulink_rs_ctkd_enabled() -> c_int {
     guard(0, || ctkd_enabled() as c_int)
 }
 
 /// SM, after a classic link was encrypted with Secure Connections, as
 /// Central: whether to ask the device (no pairing just now)
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_ctkd_wanted(addr: *const u8) -> c_int {
+extern "C" fn kikulink_rs_ctkd_wanted(addr: *const u8) -> c_int {
     guard(0, || {
         if !ctkd_enabled() || addr.is_null() {
             return 0;
@@ -371,7 +371,7 @@ extern "C" fn bluecaster_rs_ctkd_wanted(addr: *const u8) -> c_int {
 
 /// SM, on a classic link it does not ask over: why (NOTE_*)
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_ctkd_note(addr: *const u8, what: c_int) {
+extern "C" fn kikulink_rs_ctkd_note(addr: *const u8, what: c_int) {
     guard((), || {
         if addr.is_null() {
             return;
@@ -418,7 +418,7 @@ extern "C" fn bluecaster_rs_ctkd_note(addr: *const u8, what: c_int) {
 // link. That key is dropped instead (the device replaced it, so it is
 // wrong), and the classic side pairs again on its next connection.
 
-/// What sm.c says of an LE bonding (bluecaster_rs_ctkd_from_le `why`)
+/// What sm.c says of an LE bonding (kikulink_rs_ctkd_from_le `why`)
 const FROM_LE_DERIVED: c_int = 0;
 const FROM_LE_NOT_SECURE: c_int = 1;
 const FROM_LE_NOT_AGREED: c_int = 2;
@@ -500,7 +500,7 @@ fn from_le_decision(why: c_int, addr_type: u8, key_type: i32, existing: Option<i
 /// derived from it (`key` in HCI order, valid when `why` is 0) for the
 /// device's identity address
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_ctkd_from_le(
+extern "C" fn kikulink_rs_ctkd_from_le(
     why: c_int,
     addr_type: c_int,
     addr: *const u8,

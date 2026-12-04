@@ -25,23 +25,23 @@ MODULES = [bap, mic, csip, vcp, mcp, ccp, tmap_gmap, bas, gatt_cache]
 def add_arguments(parser):
     # The emulated controllers themselves (controller.py)
     parser.add_argument('--no-iso-buffers', action='store_true',
-                        help="BlueCaster's controller has LE but no ISO buffers (LE Read Buffer Size v2: 0)")
+                        help="KikuLink's controller has LE but no ISO buffers (LE Read Buffer Size v2: 0)")
     parser.add_argument('--refuse-cis', type=int, metavar='N',
-                        help="BlueCaster's controller refuses the Nth CIS of LE Create CIS (0: the first) "
+                        help="KikuLink's controller refuses the Nth CIS of LE Create CIS (0: the first) "
                              'with 0x1E; the others come up')
     parser.add_argument('--cis-up-after', type=float, metavar='SECONDS',
                         help='with --refuse-cis: the other CIS come up this much later, '
-                             "on BlueCaster's side only")
+                             "on KikuLink's side only")
     parser.add_argument('--reencrypt-fail', choices=['drop', 'key-missing'],
-                        help="the first re-encryption with BlueCaster's stored key fails once: the sink ends the "
+                        help="the first re-encryption with KikuLink's stored key fails once: the sink ends the "
                              'link (drop) or has no key (key-missing, 0x06)')
     parser.add_argument('--iso-buffers', type=int, metavar='N',
-                        help="BlueCaster's controller reports N ISO buffers (LE Read Buffer Size v2)")
+                        help="KikuLink's controller reports N ISO buffers (LE Read Buffer Size v2)")
     parser.add_argument('--completion-delay-ms', type=float, metavar='MS',
-                        help="BlueCaster's controller sends Number Of Completed Packets MS after delivering "
+                        help="KikuLink's controller sends Number Of Completed Packets MS after delivering "
                              'an SDU (and reports the matching flush timeout)')
     parser.add_argument('--withhold-completions', type=int, metavar='N',
-                        help="BlueCaster's controller never completes the SDUs of the Nth CIS of LE Create CIS "
+                        help="KikuLink's controller never completes the SDUs of the Nth CIS of LE Create CIS "
                              '(0: the first) while it is up')
     for module in MODULES:
         if hasattr(module, 'add_arguments'):
@@ -50,7 +50,7 @@ def add_arguments(parser):
 
 def configure_sink(sink, args):
     if args.no_iso_buffers:
-        controller.NO_ISO_BUFFERS.add('BlueCaster')   # the controller served over H4 (emu_le_audio_sink.py)
+        controller.NO_ISO_BUFFERS.add('KikuLink')   # the controller served over H4 (emu_le_audio_sink.py)
     if args.refuse_cis is not None:
         controller.REFUSE_CIS = (args.refuse_cis, args.cis_up_after)
     controller.REENCRYPT_FAIL = args.reencrypt_fail

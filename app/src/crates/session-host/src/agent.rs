@@ -434,8 +434,8 @@ mod tests {
     #[test]
     fn the_agent_serves_only_the_service_folders_core() {
         use std::path::Path;
-        let svc = Path::new(r"C:\Program Files\BlueCaster Service\bluecaster-core.exe");
-        let user = Path::new(r"C:\Users\u\AppData\Local\BlueCaster\bluecaster-core.exe");
+        let svc = Path::new(r"C:\Program Files\KikuLink Service\kikulink-core.exe");
+        let user = Path::new(r"C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe");
         use win_sys::pipe_peer::{ADMINISTRATORS_SID, SYSTEM_SID};
         let someone = "S-1-5-21-1-2-3-1001";
         let server = |session: u32, image: Option<&Path>, owner: &str| ServerProcess {

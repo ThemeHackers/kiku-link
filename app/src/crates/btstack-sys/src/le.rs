@@ -70,7 +70,7 @@ pub struct CigParams {
 }
 
 /// Broadcasts (advertising set + BIG) the shim holds at once
-/// (BLUECASTER_BROADCASTS in shim.c); a broadcast's slot is its BIG handle
+/// (KIKULINK_BROADCASTS in shim.c); a broadcast's slot is its BIG handle
 pub const BROADCAST_SLOTS: u8 = 4;
 
 /// LE Create BIG (le_audio_big_params_t)
@@ -102,14 +102,14 @@ thread_local! {
     static ATT_DB_LENT: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The longest SDU of [`Stack::cbm_send`] (shim.c BLUECASTER_CBM_SDU_MAX)
+/// The longest SDU of [`Stack::cbm_send`] (shim.c KIKULINK_CBM_SDU_MAX)
 pub const CBM_SDU_MAX: usize = 512;
 
 pub(crate) fn reset() {
     ATT_DB.with(|d| d.set(false));
     ATT_DB_LENT.with(|d| d.set(false));
     // SAFETY: the stack is down; the shim's channel slots are plain data.
-    unsafe { ffi::bluecaster_cbm_reset() };
+    unsafe { ffi::kikulink_cbm_reset() };
 }
 
 fn len16(data: &[u8]) -> Option<u16> {
@@ -173,7 +173,7 @@ impl Stack {
         crate::TLV.with(|t| *t.borrow_mut() = Some(store));
         // SAFETY: on the BTstack thread after hci_init; the TLV callbacks
         // find the store set above.
-        unsafe { ffi::bluecaster_le_init() };
+        unsafe { ffi::kikulink_le_init() };
         mark(INIT_LE);
     }
 
@@ -187,7 +187,7 @@ impl Stack {
         crate::TLV.with(|t| *t.borrow_mut() = Some(store));
         // SAFETY: on the BTstack thread after le_init; the TLV callbacks
         // find the store set above.
-        unsafe { ffi::bluecaster_le_rescan_bonds() };
+        unsafe { ffi::kikulink_le_rescan_bonds() };
     }
 
     pub fn le_initialized(&self) -> bool {
@@ -227,7 +227,7 @@ impl Stack {
     /// Ends with GAP_SUBEVENT_LE_CONNECTION_COMPLETE
     pub fn le_connect(&self, addr: &[u8; 6], addr_type: u8) -> u8 {
         // SAFETY: on the BTstack thread; addr is 6 bytes (copied).
-        let status = unsafe { ffi::bluecaster_gap_connect(addr.as_ptr(), addr_type) };
+        let status = unsafe { ffi::kikulink_gap_connect(addr.as_ptr(), addr_type) };
         tracing::debug!(target: "le", "LE connect {} (type {addr_type}): 0x{status:02X}", addr_str(addr));
         status
     }
@@ -246,7 +246,7 @@ impl Stack {
     /// is not logged: it is a keyboard's or mouse's.
     pub fn le_auto_connect_start(&self, addr: &[u8; 6], addr_type: u8) -> u8 {
         // SAFETY: on the BTstack thread; addr is 6 bytes (copied).
-        let status = unsafe { ffi::bluecaster_gap_auto_connection_start(addr_type, addr.as_ptr()) };
+        let status = unsafe { ffi::kikulink_gap_auto_connection_start(addr_type, addr.as_ptr()) };
         tracing::debug!(target: "le", "background connection: one device added (type {addr_type}): 0x{status:02X}");
         status
     }
@@ -254,7 +254,7 @@ impl Stack {
     /// Empties the accept list and ends the background connection
     pub fn le_auto_connect_stop_all(&self) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_gap_auto_connection_stop_all() };
+        let status = unsafe { ffi::kikulink_gap_auto_connection_stop_all() };
         tracing::debug!(target: "le", "background connection stopped: 0x{status:02X}");
         status
     }
@@ -263,7 +263,7 @@ impl Stack {
     /// ms units)
     pub fn le_connection_scan(&self, interval: u16, window: u16) {
         // SAFETY: on the BTstack thread.
-        unsafe { ffi::bluecaster_gap_connection_scan(interval, window) }
+        unsafe { ffi::kikulink_gap_connection_scan(interval, window) }
     }
 
     /// The link parameters of the next connection attempt: the connection
@@ -271,19 +271,19 @@ impl Stack {
     /// supervision timeout (10 ms units)
     pub fn le_connection_link(&self, min: u16, max: u16, latency: u16, supervision_timeout: u16) {
         // SAFETY: on the BTstack thread.
-        unsafe { ffi::bluecaster_gap_connection_link(min, max, latency, supervision_timeout) }
+        unsafe { ffi::kikulink_gap_connection_link(min, max, latency, supervision_timeout) }
     }
 
     /// The controller has LE (false while LE is hidden, and before HCI
     /// init read its features)
     pub fn le_supported(&self) -> bool {
         // SAFETY: on the BTstack thread; reads hci.c's state.
-        !transport::le_hidden() && unsafe { ffi::bluecaster_le_supported() } != 0
+        !transport::le_hidden() && unsafe { ffi::kikulink_le_supported() } != 0
     }
 
     pub fn connection_type(&self, con: u16) -> ConnectionType {
         // SAFETY: on the BTstack thread.
-        match unsafe { ffi::bluecaster_gap_connection_type(con) } {
+        match unsafe { ffi::kikulink_gap_connection_type(con) } {
             1 => ConnectionType::Acl,
             2 => ConnectionType::Sco,
             3 => ConnectionType::Le,
@@ -298,7 +298,7 @@ impl Stack {
         }
         tracing::debug!(target: "le", "deleting the LE bond of {} (type {addr_type})", addr_str(addr));
         // SAFETY: on the BTstack thread after le_init; addr copied.
-        unsafe { ffi::bluecaster_gap_delete_bonding(addr_type, addr.as_ptr()) }
+        unsafe { ffi::kikulink_gap_delete_bonding(addr_type, addr.as_ptr()) }
     }
 
     /// HCI Disconnect for any connection handle, a CIS included (whose
@@ -306,7 +306,7 @@ impl Stack {
     /// [`Stack::can_send_command_now`] first.
     pub fn cmd_disconnect(&self, handle: u16, reason: u8) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_disconnect(handle, reason) };
+        let status = unsafe { ffi::kikulink_cmd_disconnect(handle, reason) };
         tracing::debug!(target: "le", "HCI disconnect 0x{handle:04X} (reason 0x{reason:02X}): 0x{status:02X}");
         status
     }
@@ -428,18 +428,18 @@ impl Stack {
 
     pub fn tlv_get(&self, tag: u32) -> Option<Vec<u8>> {
         // SAFETY: on the BTstack thread; a NULL buffer asks for the length.
-        let len = unsafe { ffi::bluecaster_tlv_get(tag, std::ptr::null_mut(), 0) };
+        let len = unsafe { ffi::kikulink_tlv_get(tag, std::ptr::null_mut(), 0) };
         let len = usize::try_from(len).ok().filter(|n| *n > 0)?;
         let mut buf = vec![0u8; len];
         // SAFETY: buf has len bytes.
-        let n = unsafe { ffi::bluecaster_tlv_get(tag, buf.as_mut_ptr(), len as u32) };
+        let n = unsafe { ffi::kikulink_tlv_get(tag, buf.as_mut_ptr(), len as u32) };
         buf.truncate(usize::try_from(n).ok()?);
         Some(buf)
     }
 
     pub fn tlv_store(&self, tag: u32, value: &[u8]) -> bool {
         // SAFETY: on the BTstack thread; value valid for its length (copied).
-        let ok = unsafe { ffi::bluecaster_tlv_store(tag, value.as_ptr(), value.len() as u32) == 0 };
+        let ok = unsafe { ffi::kikulink_tlv_store(tag, value.as_ptr(), value.len() as u32) == 0 };
         tracing::debug!(target: "le", "TLV store tag 0x{tag:08X}, {} bytes: {ok}", value.len());
         ok
     }
@@ -447,7 +447,7 @@ impl Stack {
     pub fn tlv_delete(&self, tag: u32) {
         tracing::debug!(target: "le", "TLV delete tag 0x{tag:08X}");
         // SAFETY: on the BTstack thread.
-        unsafe { ffi::bluecaster_tlv_delete(tag) }
+        unsafe { ffi::kikulink_tlv_delete(tag) }
     }
 
     // ---- GATT client (after le_init; results to Source::GattClient) ----
@@ -460,7 +460,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: on the BTstack thread after le_init (gatt_client_init).
-        let status = unsafe { ffi::bluecaster_gatt_discover_primary_services(con) };
+        let status = unsafe { ffi::kikulink_gatt_discover_primary_services(con) };
         tracing::debug!(target: "le", "GATT discover primary services on 0x{con:04X}: 0x{status:02X}");
         status
     }
@@ -471,7 +471,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: as above; the service is copied by BTstack.
-        let status = unsafe { ffi::bluecaster_gatt_find_included_services(con, start_handle, end_handle) };
+        let status = unsafe { ffi::kikulink_gatt_find_included_services(con, start_handle, end_handle) };
         tracing::debug!(target: "le", "GATT find included services 0x{start_handle:04X}-0x{end_handle:04X} on 0x{con:04X}: 0x{status:02X}");
         status
     }
@@ -482,7 +482,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: as above.
-        let status = unsafe { ffi::bluecaster_gatt_discover_characteristics(con, start_handle, end_handle) };
+        let status = unsafe { ffi::kikulink_gatt_discover_characteristics(con, start_handle, end_handle) };
         tracing::debug!(target: "le", "GATT discover characteristics 0x{start_handle:04X}-0x{end_handle:04X} on 0x{con:04X}: 0x{status:02X}");
         status
     }
@@ -493,7 +493,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: as above.
-        let status = unsafe { ffi::bluecaster_gatt_read_long_value(con, value_handle) };
+        let status = unsafe { ffi::kikulink_gatt_read_long_value(con, value_handle) };
         tracing::debug!(target: "le", "GATT read 0x{value_handle:04X} on 0x{con:04X}: 0x{status:02X}");
         status
     }
@@ -507,7 +507,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: on the BTstack thread after le_init.
-        let status = unsafe { ffi::bluecaster_gatt_read_by_type(con, start_handle, end_handle, uuid16) };
+        let status = unsafe { ffi::kikulink_gatt_read_by_type(con, start_handle, end_handle, uuid16) };
         tracing::debug!(target: "le", "GATT read by type 0x{uuid16:04X} in 0x{start_handle:04X}-0x{end_handle:04X} on 0x{con:04X}: 0x{status:02X}");
         status
     }
@@ -528,7 +528,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after le_init; value valid for its
         // length (copied into the connection's slot).
         let status = unsafe {
-            ffi::bluecaster_gatt_write_value(con, value_handle, value.as_ptr(), value.len() as u16, long as c_int)
+            ffi::kikulink_gatt_write_value(con, value_handle, value.as_ptr(), value.len() as u16, long as c_int)
         };
         tracing::debug!(target: "le", "GATT write 0x{value_handle:04X} on 0x{con:04X} (mtu {mtu}, long {long}) {value:02X?}: 0x{status:02X}");
         status
@@ -541,7 +541,7 @@ impl Stack {
         }
         let Some(len) = len16(value) else { return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS };
         // SAFETY: as above; BTstack copies the value into its buffer at once.
-        let status = unsafe { ffi::bluecaster_gatt_write_without_response(con, value_handle, value.as_ptr(), len) };
+        let status = unsafe { ffi::kikulink_gatt_write_without_response(con, value_handle, value.as_ptr(), len) };
         tracing::debug!(target: "le", "GATT write command 0x{value_handle:04X} on 0x{con:04X} {value:02X?}: 0x{status:02X}");
         status
     }
@@ -556,7 +556,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after le_init; the shim copies the
         // characteristic.
         let status = unsafe {
-            ffi::bluecaster_gatt_write_client_configuration(
+            ffi::kikulink_gatt_write_client_configuration(
                 con,
                 chr.start_handle,
                 chr.value_handle,
@@ -591,7 +591,7 @@ impl Stack {
     pub fn gatt_listen(&self, con: u16) -> bool {
         // SAFETY: on the BTstack thread after le_init; the listener is static
         // in C.
-        let ok = self.le_initialized() && unsafe { ffi::bluecaster_gatt_listen(con) } != 0;
+        let ok = self.le_initialized() && unsafe { ffi::kikulink_gatt_listen(con) } != 0;
         tracing::debug!(target: "le", "GATT listen on 0x{con:04X}: {ok}");
         ok
     }
@@ -599,7 +599,7 @@ impl Stack {
     pub fn gatt_stop_listening(&self, con: u16) {
         if self.le_initialized() {
             // SAFETY: on the BTstack thread.
-            unsafe { ffi::bluecaster_gatt_stop_listening(con) }
+            unsafe { ffi::kikulink_gatt_stop_listening(con) }
         }
     }
 
@@ -773,7 +773,7 @@ impl Stack {
         }
         tracing::debug!(target: "le", "ATT server init ({} bytes of database)", self.att_db_size());
         // SAFETY: on the BTstack thread after le_init and att_db_init.
-        unsafe { ffi::bluecaster_att_server_init() };
+        unsafe { ffi::kikulink_att_server_init() };
         mark(INIT_ATT);
         true
     }
@@ -824,7 +824,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after le_init; cis has num_cis
         // entries, copied by the shim.
         let status = unsafe {
-            ffi::bluecaster_cig_create(
+            ffi::kikulink_cig_create(
                 params.cig_id,
                 params.sdu_interval_c_to_p,
                 params.sdu_interval_p_to_c,
@@ -906,7 +906,7 @@ impl Stack {
         }
         // SAFETY: on the BTstack thread after le_init; the shim checks the
         // packet buffer and copies the SDU.
-        let status = unsafe { ffi::bluecaster_iso_send(cis_handle, sequence_number, sdu.as_ptr(), sdu.len() as u16) };
+        let status = unsafe { ffi::kikulink_iso_send(cis_handle, sequence_number, sdu.as_ptr(), sdu.len() as u16) };
         tracing::trace!(target: "le", "ISO send 0x{cis_handle:04X} seq {sequence_number}, {} bytes: 0x{status:02X}", sdu.len());
         status
     }
@@ -922,7 +922,7 @@ impl Stack {
         }
         let mut cid = 0u16;
         // SAFETY: on the BTstack thread after le_init; `cid` outlives the call.
-        let status = unsafe { ffi::bluecaster_cbm_connect(con, psm, &mut cid) };
+        let status = unsafe { ffi::kikulink_cbm_connect(con, psm, &mut cid) };
         tracing::debug!(target: "le", "LE channel to PSM 0x{psm:04X} on 0x{con:04X}: 0x{status:02X}, cid 0x{cid:04X}");
         if status == 0 { Ok(cid) } else { Err(status) }
     }
@@ -939,7 +939,7 @@ impl Stack {
             return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
         }
         // SAFETY: on the BTstack thread after le_init; the shim copies the SDU.
-        unsafe { ffi::bluecaster_cbm_send(cid, sdu.as_ptr(), sdu.len() as u16) }
+        unsafe { ffi::kikulink_cbm_send(cid, sdu.as_ptr(), sdu.len() as u16) }
     }
 
     /// Closes the channel (L2CAP_EVENT_CHANNEL_CLOSED follows)
@@ -961,7 +961,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: on the BTstack thread after le_init.
-        unsafe { ffi::bluecaster_le_update_connection(con, interval, latency, timeout, ce_length) }
+        unsafe { ffi::kikulink_le_update_connection(con, interval, latency, timeout, ce_length) }
     }
 
     /// Asks for the 2M PHY in both directions on the LE link `con`
@@ -970,7 +970,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: on the BTstack thread after le_init.
-        unsafe { ffi::bluecaster_le_prefer_2m_phy(con) }
+        unsafe { ffi::kikulink_le_prefer_2m_phy(con) }
     }
 
     /// Asks for link layer PDUs of up to `tx_octets` on the LE link `con`
@@ -979,7 +979,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: on the BTstack thread after le_init.
-        unsafe { ffi::bluecaster_le_set_data_length(con, tx_octets) }
+        unsafe { ffi::kikulink_le_set_data_length(con, tx_octets) }
     }
 
     /// The connection interval of the LE link `con` in 1.25 ms units
@@ -988,7 +988,7 @@ impl Stack {
             return None;
         }
         // SAFETY: on the BTstack thread after le_init.
-        Some(unsafe { ffi::bluecaster_le_connection_interval(con) }).filter(|i| *i != 0)
+        Some(unsafe { ffi::kikulink_le_connection_interval(con) }).filter(|i| *i != 0)
     }
 
     // ---- Broadcast: advertising and BIG (after le_init) ----
@@ -1017,7 +1017,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after le_init; the shim copies both
         // data into its static buffers.
         let status = unsafe {
-            ffi::bluecaster_broadcast_advertise(
+            ffi::kikulink_broadcast_advertise(
                 slot,
                 sid,
                 adv_interval.0,
@@ -1042,7 +1042,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: on the BTstack thread after le_init.
-        let status = unsafe { ffi::bluecaster_broadcast_advertise_stop(slot) };
+        let status = unsafe { ffi::kikulink_broadcast_advertise_stop(slot) };
         tracing::debug!(target: "le", "broadcast advertising stop (slot {slot}): 0x{status:02X}");
         status
     }
@@ -1056,7 +1056,7 @@ impl Stack {
         let Some(len) = len16(pa) else { return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS };
         // SAFETY: on the BTstack thread after le_init; the shim copies the
         // data into its static buffer.
-        let status = unsafe { ffi::bluecaster_broadcast_set_pa_data(slot, pa.as_ptr(), len) };
+        let status = unsafe { ffi::kikulink_broadcast_set_pa_data(slot, pa.as_ptr(), len) };
         tracing::debug!(target: "le", "broadcast periodic data (slot {slot}, {pa:02X?}): 0x{status:02X}");
         status
     }
@@ -1080,7 +1080,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after le_init; code is NULL or 16
         // bytes, copied by the shim.
         let status = unsafe {
-            ffi::bluecaster_big_create(
+            ffi::kikulink_big_create(
                 params.big_handle,
                 params.num_bis,
                 params.sdu_interval_us,
@@ -1114,7 +1114,7 @@ impl Stack {
             return ERROR_CODE_COMMAND_DISALLOWED;
         }
         // SAFETY: on the BTstack thread after le_init.
-        let status = unsafe { ffi::bluecaster_big_terminate(big_handle) };
+        let status = unsafe { ffi::kikulink_big_terminate(big_handle) };
         tracing::debug!(target: "le", "BIG terminate {big_handle}: 0x{status:02X}");
         status
     }
@@ -1144,7 +1144,7 @@ impl Stack {
         tracing::debug!(target: "le", "LE deinit (ATT server {att_server_started})");
         // SAFETY: on the BTstack thread after the run loop stopped; le_init
         // ran in this run.
-        unsafe { ffi::bluecaster_le_deinit(att_server_started as c_int) };
+        unsafe { ffi::kikulink_le_deinit(att_server_started as c_int) };
         crate::TLV.with(|t| t.borrow_mut().take());
         reset();
     }

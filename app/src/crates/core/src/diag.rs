@@ -265,9 +265,9 @@ const fn rule(
 }
 
 const BT: &str = "bt_host";
-const STREAM: &str = "bluecaster_core::stream";
+const STREAM: &str = "kikulink_core::stream";
 const CAPTURE: &str = "audio_capture";
-const LE_STREAM: &str = "bluecaster_core::le_stream";
+const LE_STREAM: &str = "kikulink_core::le_stream";
 const LE_ENCODER: &str = "pipeline::le";
 /// An LE Audio stream's first line
 const LE_START: &str = "LE Audio stream to ";
@@ -361,8 +361,8 @@ const NO_LOADER: &str = "no firmware loader ran for this ";
 /// Adapter and controller lines kept for the diagnostics (target, message
 /// prefix: a newer line with the same prefix replaces the older one)
 const ADAPTER_LINES: &[(&str, &str)] = &[
-    ("bluecaster_core::adapter", "chip: "),
-    ("bluecaster_core::adapter", "no Realtek chip "),
+    ("kikulink_core::adapter", "chip: "),
+    ("kikulink_core::adapter", "no Realtek chip "),
     (BT, "controller: "),
     (BT, "Realtek adapter PID "),
     (BT, "no Realtek PID configured"),
@@ -466,7 +466,7 @@ impl ConnectionFlow {
 
         // Service state: "state Connecting: Connecting to the device..."
         let mut state = None;
-        if target_matches(target, "bluecaster_core::service")
+        if target_matches(target, "kikulink_core::service")
             && let Some(rest) = message.strip_prefix("state ")
             && let Some((name, text)) = rest.split_once(": ")
             && let Some(s) = state_from_name(name)
@@ -789,11 +789,11 @@ pub fn log_name(name: &str) -> &str {
 ///   it was told ([`Masker::know`]: the profile's, the saved devices')
 ///   wherever they appear -> `<device-1>`, `<device-2>`..., the same name
 ///   the same number for the masker's lifetime, so a bundle's files agree.
-/// - Paths: everything above the app's own folder (`BlueCaster`, the settings
-///   folder; `BlueCaster`, the installed one) -> `<path>`, so
-///   `C:\Users\taro\AppData\Roaming\BlueCaster\logs\x.log` is
-///   `<path>\BlueCaster\logs\x.log`. A path without the app's folder keeps its
-///   last part only: `<path>\bluecaster-core.exe`, `<path>\foobar2000.exe`.
+/// - Paths: everything above the app's own folder (`KikuLink`, the settings
+///   folder; `KikuLink`, the installed one) -> `<path>`, so
+///   `C:\Users\taro\AppData\Roaming\KikuLink\logs\x.log` is
+///   `<path>\KikuLink\logs\x.log`. A path without the app's folder keeps its
+///   last part only: `<path>\kikulink-core.exe`, `<path>\foobar2000.exe`.
 ///   Drive paths ('/' too, JSON's doubled '\' too, `\\?\` before); the
 ///   drive, the user's folders and whatever else the PC's layout tells are
 ///   gone.
@@ -972,7 +972,7 @@ impl Masker {
 }
 
 /// The app's own folders: a path is kept from one of these on
-const APP_FOLDERS: &[&str] = &["BlueCaster", "A2DPWB", "A2DP Windows Bridge"];
+const APP_FOLDERS: &[&str] = &["KikuLink", "A2DPWB", "A2DP Windows Bridge"];
 
 /// `X:\` (or '/') at `i`, not inside a word
 fn path_start_at(b: &[u8], i: usize) -> bool {
@@ -1035,7 +1035,7 @@ fn mask_path_heads(text: &str) -> String {
 
 /// A SID with a machine or domain part, `S-1-5-21-a-b-c-rid` (`S-1-`, then
 /// five or more numbers) -> `<sid>`; not inside a longer word (a '-' on
-/// either side is fine: the pipe's `bluecaster-<sid>-<instance>`)
+/// either side is fine: the pipe's `kikulink-<sid>-<instance>`)
 fn mask_sids(text: &str) -> String {
     let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
@@ -1383,7 +1383,7 @@ pub struct DiagInput<'a> {
     /// Verbose logging, crash reports, flight recorder files (one line)
     pub logging: Option<&'a str>,
     /// The IPC clients connected ("encodeck/1.14.0"): other apps that
-    /// drive the device through BlueCaster (issue #86)
+    /// drive the device through KikuLink (issue #86)
     pub clients: &'a [String],
 }
 
@@ -1501,7 +1501,7 @@ pub fn diag_text(d: &DiagInput<'_>) -> String {
     let mut out = String::with_capacity(16 * 1024);
     let s = d.settings;
     out.push_str("```text\n");
-    let _ = writeln!(out, "BlueCaster diagnostics - {}", d.env.generated);
+    let _ = writeln!(out, "KikuLink diagnostics - {}", d.env.generated);
     let _ = writeln!(out, "Version      : {}", d.env.app_version);
     let _ = writeln!(out, "OS           : Windows build {} ({})", d.env.windows_build, d.env.arch);
     let _ = writeln!(out, "Language     : {}, theme {}", s.language, s.theme);
@@ -1741,7 +1741,7 @@ pub fn diag_text(d: &DiagInput<'_>) -> String {
 mod tests {
     use super::*;
 
-    const SVC: &str = "bluecaster_core::service";
+    const SVC: &str = "kikulink_core::service";
     const APP: &str = "bt_host::app";
 
     /// A successful attempt as v2 logs it (abridged)
@@ -1755,7 +1755,7 @@ mod tests {
                 "stream: device 00:1A:7D:DA:71:13 codec Some(Ldac) quality High bit depth None rate None source SystemLoopback",
             ),
             (1002, SVC, Level::INFO, "state Connecting: Initializing Bluetooth..."),
-            (1010, "bluecaster_core::adapter", Level::INFO, "chip: RTL8761B (0x8771) (auto)"),
+            (1010, "kikulink_core::adapter", Level::INFO, "chip: RTL8761B (0x8771) (auto)"),
             (1020, APP, Level::INFO, "Realtek adapter PID 0x8771, firmware folder C:\\x"),
             (1030, APP, Level::INFO, "hci_init done, powering on"),
             (
@@ -2092,7 +2092,7 @@ mod tests {
         let mut f = ConnectionFlow::new();
         f.feed(0, STREAM, Level::INFO, "stream: device AA:BB:CC:DD:EE:FF codec None");
         f.feed(1, "bt_hostile", Level::INFO, "streaming started");
-        f.feed(2, "bluecaster_core::streamer", Level::INFO, "codec selected: SBC");
+        f.feed(2, "kikulink_core::streamer", Level::INFO, "codec selected: SBC");
         assert_eq!(status(&f, Step::Stream), StepStatus::Pending);
         assert_eq!(status(&f, Step::Codec), StepStatus::Pending);
     }
@@ -2162,33 +2162,33 @@ mod tests {
         let m = mask_identifiers;
         // From the app's own folder on, whatever is above it
         assert_eq!(
-            m(r"settings folder: C:\Users\Taro Yamada\AppData\Roaming\BlueCaster"),
-            r"settings folder: <path>\BlueCaster"
+            m(r"settings folder: C:\Users\Taro Yamada\AppData\Roaming\KikuLink"),
+            r"settings folder: <path>\KikuLink"
         );
         assert_eq!(
-            m(r"dump: C:\Users\admin\AppData\Roaming\BlueCaster\logs\crash\bluecaster-core-20261022-235220-831.dmp"),
-            r"dump: <path>\BlueCaster\logs\crash\bluecaster-core-20261022-235220-831.dmp"
+            m(r"dump: C:\Users\admin\AppData\Roaming\KikuLink\logs\crash\kikulink-core-20261022-235220-831.dmp"),
+            r"dump: <path>\KikuLink\logs\crash\kikulink-core-20261022-235220-831.dmp"
         );
-        assert_eq!(m(r"D:\Apps\bluecaster\firmware\x.bin"), r"<path>\bluecaster\firmware\x.bin");
-        assert_eq!(m(r"C:\Program Files\BlueCaster\bluecaster-ui.exe"), r"<path>\BlueCaster\bluecaster-ui.exe");
+        assert_eq!(m(r"D:\Apps\kikulink\firmware\x.bin"), r"<path>\kikulink\firmware\x.bin");
+        assert_eq!(m(r"C:\Program Files\KikuLink\kikulink-ui.exe"), r"<path>\KikuLink\kikulink-ui.exe");
         // Without it: the last part only (the executable, an app captured)
         assert_eq!(
-            m(r"starting: pid 1, Windows build 26200, I:\A2DP-Windows-Bridge\target\release\bluecaster-core.exe"),
-            r"starting: pid 1, Windows build 26200, <path>\bluecaster-core.exe"
+            m(r"starting: pid 1, Windows build 26200, I:\A2DP-Windows-Bridge\target\release\kikulink-core.exe"),
+            r"starting: pid 1, Windows build 26200, <path>\kikulink-core.exe"
         );
         assert_eq!(m(r"C:\Users\山田太郎\Music\foobar2000\foobar2000.exe"), r"<path>\foobar2000.exe");
         // The last part takes the text after it (a path is not delimited),
         // but not another path; a trailing separator keeps the folder
         assert_eq!(
-            m(r"HCI capture running: C:\x\BlueCaster\hci.pklg (3.0 MB)"),
-            r"HCI capture running: <path>\BlueCaster\hci.pklg (3.0 MB)"
+            m(r"HCI capture running: C:\x\KikuLink\hci.pklg (3.0 MB)"),
+            r"HCI capture running: <path>\KikuLink\hci.pklg (3.0 MB)"
         );
         assert_eq!(m(r"moved C:\a\b\x.bin to C:\a\c\x.bin"), r"moved <path>\x.bin to <path>\x.bin");
         // Issue #86: BTstack's Realtek line, the second path in quotes
-        let btstack = r"Using firmware 'C:\Users\taro\AppData\Roaming\BlueCaster\firmware/rtl8761bu_fw' and config 'C:\Users\taro\AppData\Roaming\BlueCaster\firmware/rtl8761bu_config'";
+        let btstack = r"Using firmware 'C:\Users\taro\AppData\Roaming\KikuLink\firmware/rtl8761bu_fw' and config 'C:\Users\taro\AppData\Roaming\KikuLink\firmware/rtl8761bu_config'";
         assert_eq!(
             m(btstack),
-            r"Using firmware '<path>\BlueCaster\firmware/rtl8761bu_fw' and config '<path>\BlueCaster\firmware/rtl8761bu_config'"
+            r"Using firmware '<path>\KikuLink\firmware/rtl8761bu_fw' and config '<path>\KikuLink\firmware/rtl8761bu_config'"
         );
         assert_eq!(m("folder C:\\a\\b\\\n"), "folder <path>\\b\\\n");
         assert_eq!(m(r"C:\ only"), r"<path>\ only");
@@ -2204,7 +2204,7 @@ mod tests {
             m("at 23:52:25 LE Audio: 46 kHz, x:y, C: drive, https://a.b/c"),
             "at 23:52:25 LE Audio: 46 kHz, x:y, C: drive, https://a.b/c"
         );
-        assert_eq!(m(r"\\.\pipe\bluecaster-x"), r"\\.\pipe\bluecaster-x");
+        assert_eq!(m(r"\\.\pipe\kikulink-x"), r"\\.\pipe\kikulink-x");
     }
 
     #[test]
@@ -2213,8 +2213,8 @@ mod tests {
         // one per character
         let m = mask_identifiers;
         assert_eq!(
-            m(r"\Users\Taro Yamada\AppData\Roaming\BlueCaster"),
-            r"\Users\xxxxxxxxxxx\AppData\Roaming\BlueCaster"
+            m(r"\Users\Taro Yamada\AppData\Roaming\KikuLink"),
+            r"\Users\xxxxxxxxxxx\AppData\Roaming\KikuLink"
         );
         assert_eq!(m(r"\Users\山田太郎\AppData"), r"\Users\xxxx\AppData");
         assert_eq!(m(r"/users/taro/x.txt"), r"/users/xxxx/x.txt");
@@ -2233,14 +2233,14 @@ mod tests {
     fn masks_sids() {
         let m = mask_identifiers;
         assert_eq!(
-            m(r"IPC: listening on \\.\pipe\bluecaster-S-1-5-21-2123068572-4202720387-3275098450-1001"),
-            r"IPC: listening on \\.\pipe\bluecaster-<sid>"
+            m(r"IPC: listening on \\.\pipe\kikulink-S-1-5-21-2123068572-4202720387-3275098450-1001"),
+            r"IPC: listening on \\.\pipe\kikulink-<sid>"
         );
         assert_eq!(m("user S-1-5-21-1-2-3-500, then"), "user <sid>, then");
         // An instance suffix after it (ipc::instance_suffix)
         assert_eq!(
-            m(r"S-1-5-21-1-2-3-1001\x and bluecaster-S-1-5-21-1-2-3-1001-dev"),
-            r"<sid>\x and bluecaster-<sid>-dev"
+            m(r"S-1-5-21-1-2-3-1001\x and kikulink-S-1-5-21-1-2-3-1001-dev"),
+            r"<sid>\x and kikulink-<sid>-dev"
         );
         // Well-known SIDs, the start of one, a longer word
         assert_eq!(m("S-1-5-18 S-1-5-32-544 S-1-5-21- S-1-"), "S-1-5-18 S-1-5-32-544 S-1-5-21- S-1-");
@@ -2333,7 +2333,7 @@ mod tests {
         let mut log: Vec<LogEntry<'_>> = vec![LogEntry {
             time_ms: 10,
             level: Level::WARN,
-            target: "bluecaster_core::service",
+            target: "kikulink_core::service",
             message: "before the attempt",
         }];
         for (t, target, level, msg) in &session {
@@ -2441,7 +2441,7 @@ mod tests {
             profile: Some(&profile),
             stream: Some(&info),
             stats: Some(&stats),
-            hci_capture: Some((Path::new("C:\\bluecaster\\hci.pklg"), 3 * 1024 * 1024)),
+            hci_capture: Some((Path::new("C:\\kikulink\\hci.pklg"), 3 * 1024 * 1024)),
             flow: &f,
             rates: Some(AudioRates { packets_per_second: 100.0, kbps: 400.0, capture_frames_per_second: 48000.0 }),
             log: &log,
@@ -2452,14 +2452,14 @@ mod tests {
             logging: None,
         };
         let text = diag_text(&input);
-        assert!(text.starts_with("```text\nBlueCaster diagnostics - 2026-10-17 10:00:00\n"), "{text}");
+        assert!(text.starts_with("```text\nKikuLink diagnostics - 2026-10-17 10:00:00\n"), "{text}");
         assert!(text.ends_with("```\n"));
         // No other app connected: no line
         assert!(!text.contains("Clients"), "{text}");
-        let clients = ["bluecaster-ui/2.0.2".to_string(), "encodeck/1.14.0".to_string()];
+        let clients = ["kikulink-ui/2.0.2".to_string(), "encodeck/1.14.0".to_string()];
         input.clients = &clients;
         let with_clients = diag_text(&input);
-        assert!(with_clients.contains("Clients      : bluecaster-ui/2.0.2, encodeck/1.14.0\n"), "{with_clients}");
+        assert!(with_clients.contains("Clients      : kikulink-ui/2.0.2, encodeck/1.14.0\n"), "{with_clients}");
         input.clients = &[];
         assert!(text.contains("OS           : Windows build 26200 (x86_64)\n"));
         assert!(
@@ -2507,7 +2507,7 @@ mod tests {
         assert!(text.contains("  Capture frames 0, dropped 0, Windows audio gaps 2 (960 frames lost)\n"), "{text}");
         assert!(text.contains("  Device delay report 187.5 ms\n"), "{text}");
         // Masked: the path from the app's folder on
-        assert!(text.contains("  HCI capture running: <path>\\bluecaster\\hci.pklg (3.0 MB)\n"), "{text}");
+        assert!(text.contains("  HCI capture running: <path>\\kikulink\\hci.pklg (3.0 MB)\n"), "{text}");
         assert!(text.contains("[Flow]\nConnection flow: attempt #1, started T+1.001\n"));
         // Issues and lines of the current attempt only
         assert!(!text.contains("before the attempt"));

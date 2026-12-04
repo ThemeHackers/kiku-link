@@ -1,21 +1,21 @@
-//! Developer mode: a classic device's pairing as BlueCaster keeps it (the
+//! Developer mode: a classic device's pairing as KikuLink keeps it (the
 //! link key, and the LE keys derived from it) and the
 //! services the device lists. For everyone: taking over the link keys
-//! Windows' Bluetooth kept for the adapter BlueCaster now uses (issue #86:
+//! Windows' Bluetooth kept for the adapter KikuLink now uses (issue #86:
 //! devices paired in Windows then connect without pairing again; the audio
 //! ones are added to the saved devices with Windows' names).
 //!
 //! Windows keeps its keys where only SYSTEM may read them: the elevated
-//! helper reads them (bluecaster-driver.exe `windows-keys`, one administrator
-//! prompt). A key BlueCaster has already is never replaced: the device was
-//! paired with BlueCaster later, so Windows' key is the old one. The LE keys
+//! helper reads them (kikulink-driver.exe `windows-keys`, one administrator
+//! prompt). A key KikuLink has already is never replaced: the device was
+//! paired with KikuLink later, so Windows' key is the old one. The LE keys
 //! Windows got of a classic device (CTKD) come along when its link key is
 //! Windows' one.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use bluecaster_core::paths;
+use kikulink_core::paths;
 use bt_host::ServicesError;
 use bt_host::link_keys::FileLinkKeyStore;
 use ipc::{
@@ -46,7 +46,7 @@ fn address(address: &str) -> Result<[u8; 6], ErrorInfo> {
 /// The link keys file as it is now (`pairing\link_keys.txt`, not the
 /// settings folder itself: issue #86, 3.0.0-beta.1 showed no key)
 fn link_keys(config: &std::path::Path) -> FileLinkKeyStore {
-    FileLinkKeyStore::open(&bluecaster_core::paths::link_keys_file(config))
+    FileLinkKeyStore::open(&kikulink_core::paths::link_keys_file(config))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -80,7 +80,7 @@ pub fn pairing(state: &CoreState, addr: &str) -> Result<Value, ErrorInfo> {
 /// The kept LE bond whose public identity is the classic device `addr`
 /// (what the stack's lookup finds after a key derivation too); None without
 /// one or a readable file. Each adapter has its own bonds: those of
-/// BlueCaster's adapter (the one on WinUSB, while it is the only one whose
+/// KikuLink's adapter (the one on WinUSB, while it is the only one whose
 /// address is known), else the shared file's
 fn stored_le_keys(state: &CoreState, addr: &[u8; 6]) -> Option<bt_host::LeKeys> {
     let (_, s) = state.snapshot();
@@ -138,15 +138,15 @@ fn le_keys_info(k: bt_host::LeKeys) -> LeKeysInfo {
 }
 
 /// Each classic device's services from its last answer, shown while it is
-/// not connected (bluecaster_core::devices, device_services.json: a restart
+/// not connected (kikulink_core::devices, device_services.json: a restart
 /// keeps them too, issue #86). Also learned after each connection
 /// (Service::learn_services), not only when the dialog asks.
 fn last_services(config: &Path, addr: &[u8; 6]) -> Option<Vec<DeviceService>> {
-    bluecaster_core::devices::last_services(config, &bt_host::addr_str(addr))
+    kikulink_core::devices::last_services(config, &bt_host::addr_str(addr))
 }
 
 fn keep_services(config: &Path, addr: &[u8; 6], services: &[DeviceService]) {
-    bluecaster_core::devices::keep_services(config, &bt_host::addr_str(addr), services);
+    kikulink_core::devices::keep_services(config, &bt_host::addr_str(addr), services);
 }
 
 /// A forgotten device's services go with it (an LE Audio entry's kept
@@ -156,7 +156,7 @@ pub fn forget_services(config: &Path, address: &str, le_audio: bool) {
         bt_host::le_gatt_cache::remove(&le_cache_file(config), address);
         return;
     }
-    bluecaster_core::devices::forget_services(config, address);
+    kikulink_core::devices::forget_services(config, address);
 }
 
 fn list(services: Vec<DeviceService>, from_last_connection: bool) -> Value {
@@ -297,7 +297,7 @@ fn classic_of(le: [u8; 6], classic: &[[u8; 6]], pairs: &[([u8; 6], [u8; 6])]) ->
 fn import_le_keys(state: &CoreState, result: &Value, same_pairing: &[[u8; 6]], pairs: &[([u8; 6], [u8; 6])]) {
     let le: Vec<([u8; 6], bt_host::ImportedLeBond)> =
         result.get("le_keys").and_then(Value::as_array).into_iter().flatten().filter_map(parse_le_key).collect();
-    let pending = bluecaster_core::paths::windows_le_keys_file(&state.config_dir());
+    let pending = kikulink_core::paths::windows_le_keys_file(&state.config_dir());
     let host = state.service.host();
     for (le_addr, bond) in le {
         let Some(classic) = classic_of(le_addr, same_pairing, pairs) else {
@@ -305,7 +305,7 @@ fn import_le_keys(state: &CoreState, result: &Value, same_pairing: &[[u8; 6]], p
             continue;
         };
         match host.as_ref().and_then(|h| h.add_le_bond(classic, bond)) {
-            // Kept: BlueCaster's own are the newer ones
+            // Kept: KikuLink's own are the newer ones
             Some(bt_host::LeBondAdded::Added | bt_host::LeBondAdded::Kept | bt_host::LeBondAdded::Failed) => {}
             // LE off (or no stack): added when it starts
             Some(bt_host::LeBondAdded::NoLe) | None => {
@@ -355,7 +355,7 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
         let stored = match &host {
             Some(h) => h.store_link_key(addr, key, WINDOWS_KEY_TYPE),
             None => {
-                bt_host::link_keys::store(&bluecaster_core::paths::link_keys_file(&dir), &addr, &key, WINDOWS_KEY_TYPE);
+                bt_host::link_keys::store(&kikulink_core::paths::link_keys_file(&dir), &addr, &key, WINDOWS_KEY_TYPE);
                 true
             }
         };
@@ -394,14 +394,14 @@ fn add_audio_devices(state: &Arc<CoreState>, instance_id: &str, with_key: &[Stri
     let windows = win_sys::bt_paired::paired_through(instance_id);
     let dir = state.config_dir();
     let saved: Vec<String> =
-        bluecaster_core::devices::load(&dir).into_iter().map(|d| d.address.to_uppercase()).collect();
+        kikulink_core::devices::load(&dir).into_iter().map(|d| d.address.to_uppercase()).collect();
     let mut added = Vec::new();
     for d in windows.iter().filter(|d| d.is_a2dp_sink()) {
         let address = bt_host::addr_str(&d.address);
         if !with_key.contains(&address) || saved.contains(&address.to_uppercase()) {
             continue;
         }
-        match bluecaster_core::devices::save(&dir, &address, d.name.trim()) {
+        match kikulink_core::devices::save(&dir, &address, d.name.trim()) {
             Ok(()) => added.push(address),
             Err(e) => tracing::warn!("Windows' device {address} not saved: {e}"),
         }
@@ -437,10 +437,10 @@ mod tests {
 
     #[test]
     fn link_keys_are_read_from_the_pairing_folder() {
-        let config = std::env::temp_dir().join(format!("bluecaster-pairing-{}", std::process::id()));
+        let config = std::env::temp_dir().join(format!("kikulink-pairing-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config);
         let addr = [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF];
-        bt_host::link_keys::store(&bluecaster_core::paths::link_keys_file(&config), &addr, &[7; 16], 4);
+        bt_host::link_keys::store(&kikulink_core::paths::link_keys_file(&config), &addr, &[7; 16], 4);
         let found: Vec<[u8; 6]> = link_keys(&config).entries().iter().map(|e| e.addr).collect();
         let _ = std::fs::remove_dir_all(&config);
         assert_eq!(found, vec![addr]);
@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn last_services_outlive_the_core_until_forgotten() {
-        let config = std::env::temp_dir().join(format!("bluecaster-services-{}", std::process::id()));
+        let config = std::env::temp_dir().join(format!("kikulink-services-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config);
         let addr = [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x0F];
         let services = vec![DeviceService { uuids: vec!["0000110b-0000-1000-8000-00805f9b34fb".into()], name: None }];

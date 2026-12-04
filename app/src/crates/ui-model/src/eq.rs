@@ -364,7 +364,7 @@ pub struct EqPreset {
 
 /// Standard 10-band ISO octave presets (31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz).
 /// Voiced with balanced boosts and complementary cuts so each genre has a clear,
-/// unmistakable tonal signature even after BlueCaster's automatic headroom preamp.
+/// unmistakable tonal signature even after KikuLink's automatic headroom preamp.
 pub const EQ_PRESETS: [EqPreset; 18] = [
     EqPreset { id: EqPresetId::Flat, label_key: "eq.preset.flat", bands: DEFAULT_POINTS },
     EqPreset {
@@ -487,8 +487,8 @@ pub enum EqImportError {
 }
 
 /// Parses an Equalizer APO / AutoEq parametric EQ text file (`Filter N: ON PK Fc ... Hz Gain ... dB Q ...`).
-/// Skips `Preamp:` lines (BlueCaster applies optimal preamp automatically), comments (`#`), and `OFF` filters.
-/// Clamps values to BlueCaster's ranges and keeps up to [`MAX_POINTS`] bands.
+/// Skips `Preamp:` lines (KikuLink applies optimal preamp automatically), comments (`#`), and `OFF` filters.
+/// Clamps values to KikuLink's ranges and keeps up to [`MAX_POINTS`] bands.
 pub fn parse_eq_apo_text(text: &str) -> Result<Vec<EqPoint>, EqImportError> {
     let mut bands = Vec::new();
     for raw in text.lines() {

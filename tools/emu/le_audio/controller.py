@@ -8,21 +8,21 @@ between the two controllers of a LocalLink. LeEmuController adds that:
     CIS ID), with a time stamp and the sender's sequence number, at the next
     free SDU interval of that CIS (like the air schedule: one SDU per
     interval), and Number Of Completed Packets goes back to the sender then.
-    So BlueCaster is paced by the "controller" as with a real one. The other
+    So KikuLink is paced by the "controller" as with a real one. The other
     way (a source ASE: the headset microphone) the same, with the CIG's
     P->C SDU interval and latency; a late SDU of that direction comes from
     the emulated headset's own sender and is logged as "late microphone
-    SDU" (not a BlueCaster problem, run_test.py does not count it).
+    SDU" (not a KikuLink problem, run_test.py does not count it).
   - LE CIS Established reports the CIG parameters (ISO interval, max PDU,
     PHY 2M) instead of zeros.
   - pending ISO deliveries are flushed before a CIS disconnects or its CIG
-    is removed, so the sink receives every SDU BlueCaster sent.
+    is removed, so the sink receives every SDU KikuLink sent.
   - every command gets its Command Complete / Command Status, as from a real
-    controller: Set AFH Host Channel Classification succeeds (BlueCaster sends
+    controller: Set AFH Host Channel Classification succeeds (KikuLink sends
     it depending on the PC's Wi-Fi), others Bumble does not implement fail
     with Unknown HCI Command. Bumble alone answered nothing to commands it
     has no class for, and BTstack then waited for ever.
-  - with --no-iso-buffers (le_audio/__init__.py) the "BlueCaster" controller
+  - with --no-iso-buffers (le_audio/__init__.py) the "KikuLink" controller
     reports no ISO buffers in LE Read Buffer Size v2 (LE without ISO).
   - with --refuse-cis N the central's controller answers the Nth CIS of an
     LE Create CIS with LE CIS Established, status 0x1E, while the others
@@ -32,10 +32,10 @@ between the two controllers of a LocalLink. LeEmuController adds that:
   - with --reencrypt-fail the central's controller fails its first
     re-encryption with the stored key once: the sink ends the link (drop)
     or has no key (key-missing).
-  - with --iso-buffers N the "BlueCaster" controller reports N ISO buffers
+  - with --iso-buffers N the "KikuLink" controller reports N ISO buffers
     (a Realtek adapter has 20).
   - with --completion-delay-ms MS Number Of Completed Packets for an SDU of
-    BlueCaster's goes back MS after its delivery (a controller that holds an
+    KikuLink's goes back MS after its delivery (a controller that holds an
     unacknowledged PDU until its flush point), and LE CIS Established
     reports the flush timeout that matches.
   - with --withhold-completions N the Nth CIS of LE Create CIS (0: the
@@ -44,7 +44,7 @@ between the two controllers of a LocalLink. LeEmuController adds that:
     buffers come back just before it disconnects.
 
 PacketLoggerSnooper also writes ISO data (PacketLogger types 0x0c / 0x0d),
-which bluecaster_decode --le-audio reads.
+which kikulink_decode --le-audio reads.
 """
 
 import asyncio
@@ -93,17 +93,17 @@ NO_ISO_BUFFERS = set()
 # --refuse-cis / --cis-up-after: (index of the refused CIS in LE Create CIS,
 # seconds until the others are up or None for the usual way), or None
 REFUSE_CIS = None
-# --reencrypt-fail: what the "BlueCaster" controller makes of the first
+# --reencrypt-fail: what the "KikuLink" controller makes of the first
 # re-encryption with a stored key (its second LE Enable Encryption, the first
 # being the pairing's): 'drop' the sink ends the link instead (0x13),
 # 'key-missing' the sink has no key (Encryption Change 0x06, encryption off,
 # as a controller reports LL_REJECT_EXT_IND with PIN or Key Missing); None:
 # every encryption succeeds
 REENCRYPT_FAIL = None
-# --iso-buffers: Total_Num_ISO_Data_Packets of BlueCaster's controller, or None
+# --iso-buffers: Total_Num_ISO_Data_Packets of KikuLink's controller, or None
 ISO_BUFFERS = None
 # --completion-delay-ms: seconds between an SDU's delivery and its Number Of
-# Completed Packets on BlueCaster's controller
+# Completed Packets on KikuLink's controller
 COMPLETION_DELAY_S = 0.0
 # --withhold-completions: index in LE Create CIS of the CIS without
 # completions, or None
@@ -131,7 +131,7 @@ class LeEmuController(EmuController):
     def _heartbeat(self, due):
         """Every HEARTBEAT_S while ISO data flows: when this timer fires more
         than STALL_S late, the event loop did not run in between (a stall of
-        this emulation; it delays reading BlueCaster's SDUs as much)."""
+        this emulation; it delays reading KikuLink's SDUs as much)."""
         loop = asyncio.get_running_loop()
         now = loop.time()
         if now - due > STALL_S:
@@ -182,7 +182,7 @@ class LeEmuController(EmuController):
         return None
 
     def on_hci_le_enable_encryption_command(self, command):
-        if self.name != 'BlueCaster' or REENCRYPT_FAIL is None:
+        if self.name != 'KikuLink' or REENCRYPT_FAIL is None:
             return super().on_hci_le_enable_encryption_command(command)
         self.encryptions += 1
         connection = self.find_le_connection_by_handle(command.connection_handle)
@@ -216,7 +216,7 @@ class LeEmuController(EmuController):
         if self.name in NO_ISO_BUFFERS:
             result.iso_data_packet_length = 0
             result.total_num_iso_data_packets = 0
-        elif ISO_BUFFERS is not None and self.name == 'BlueCaster':
+        elif ISO_BUFFERS is not None and self.name == 'KikuLink':
             result.total_num_iso_data_packets = ISO_BUFFERS
         return result
 
@@ -393,7 +393,7 @@ class LeEmuController(EmuController):
         # event loop was stalled (such stalls happen, 60-90 ms): meanwhile,
         # as it delays reading the SDU as much, and while the last completion
         # on the CIS was held up, as the host can only send when its queue
-        # has room. More than HOST_LATE_MS is logged as a late SDU (BlueCaster
+        # has room. More than HOST_LATE_MS is logged as a late SDU (KikuLink
         # sends 2 intervals ahead, so it has that long). Only when the host is
         # late by more than
         # LATE_INTERVALS does the SDU move to a later interval (a real
@@ -517,7 +517,7 @@ class LeLocalLink(LocalLink):
 
 
 class PacketLoggerSnooper(Snooper):
-    """Writes HCI packets in PacketLogger format (as BlueCaster's own capture),
+    """Writes HCI packets in PacketLogger format (as KikuLink's own capture),
     ISO data included."""
 
     def __init__(self, path):

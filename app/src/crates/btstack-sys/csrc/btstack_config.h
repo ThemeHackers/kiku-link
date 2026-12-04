@@ -1,5 +1,5 @@
 /*
- * btstack_config.h - BTstack compile-time configuration for BlueCaster v2
+ * btstack_config.h - BTstack compile-time configuration for KikuLink v2
  *
  * Classic Bluetooth A2DP Source + AVRCP with vendor codecs over a host-side
  * HCI transport (WinUSB via nusb, or H4 over TCP to tools/emu), plus LE
@@ -30,7 +30,7 @@
 /* Security: Simple Secure Pairing (SSP) for headphone pairing */
 #define ENABLE_SOFTWARE_AES128
 
-/* Logging (to the HCI dump: BlueCaster routes it to tracing) */
+/* Logging (to the HCI dump: KikuLink routes it to tracing) */
 #define ENABLE_LOG_ERROR
 #define ENABLE_LOG_INFO
 
@@ -70,7 +70,7 @@
 
 /* LE (experimental LE Audio). Compiled in always, but inert unless LE Audio
  * is enabled: only then is the controller's LE support visible to BTstack
- * and are SM, the ATT server and the GATT client initialized. BlueCaster acts as
+ * and are SM, the ATT server and the GATT client initialized. KikuLink acts as
  * LE central and advertises only while it broadcasts (Auracast source,
  * developer mode: extended + periodic advertising and a BIG);
  * ENABLE_LE_PERIPHERAL is needed by BTstack's extended advertising code. */
@@ -113,11 +113,11 @@
  * all clients together (default 20; the oldest go first, and that client is
  * not notified again until it writes them anew). The PC's GATT server has 23
  * CCCs (Service Changed, GMCS 10, GTBS 12): room for all of them of every
- * bond. The TLV tags are bluecaster_ccc_tag (shim.c), at most 2560. */
-#define BLUECASTER_GATT_SERVER_CCCS  23
-#define NVN_NUM_GATT_SERVER_CCC    (NVM_NUM_DEVICE_DB_ENTRIES * BLUECASTER_GATT_SERVER_CCCS)
+ * bond. The TLV tags are kikulink_ccc_tag (shim.c), at most 2560. */
+#define KIKULINK_GATT_SERVER_CCCS  23
+#define NVN_NUM_GATT_SERVER_CCC    (NVM_NUM_DEVICE_DB_ENTRIES * KIKULINK_GATT_SERVER_CCCS)
 #if NVN_NUM_GATT_SERVER_CCC > 2560
-#error "bluecaster_ccc_tag has no tags for this many CCC values"
+#error "kikulink_ccc_tag has no tags for this many CCC values"
 #endif
 
 /* A2DP explicit config: disable SBC auto-selection, allow vendor codec config.

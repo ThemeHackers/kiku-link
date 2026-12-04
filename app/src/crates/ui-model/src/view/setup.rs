@@ -58,7 +58,7 @@ pub fn chosen_adapter(list: &[AdapterInfo], chosen: Option<&str>) -> Option<Adap
         .cloned()
 }
 
-/// Next can be pressed. Another BlueCaster (v1, or another v2) holds the
+/// Next can be pressed. Another KikuLink (v1, or another v2) holds the
 /// adapter: the banner asks to exit it first, the setup waits (Skip stays)
 pub fn can_next(step: usize, v1_running: bool, adapter: Option<&AdapterInfo>) -> bool {
     if v1_running {
@@ -237,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn waits_while_another_bluecaster_holds_the_adapter() {
+    fn waits_while_another_kikulink_holds_the_adapter() {
         let chosen = chosen_adapter(&fresh(), None);
         assert!(can_next(0, false, chosen.as_ref()));
         assert!(!can_next(0, true, chosen.as_ref()));
@@ -267,7 +267,7 @@ mod tests {
         let ready = AdapterInfo { firmware_present: Some(true), ..assigned };
         assert!(!driver_plan(&ready).todo);
         assert_eq!(firmware_to_download(&ready), None);
-        // Firmware BlueCaster cannot fetch: the manual way
+        // Firmware KikuLink cannot fetch: the manual way
         let manual = AdapterInfo { firmware_download: false, ..winusb(a) };
         let plan = driver_plan(&manual);
         assert!(plan.manual_firmware && !plan.todo);

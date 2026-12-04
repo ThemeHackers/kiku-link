@@ -57,7 +57,7 @@ const SESSION_POLL: Duration = Duration::from_secs(1);
 /// How the hub starts an agent when none is connected
 #[derive(Clone, Debug)]
 pub struct LaunchConfig {
-    /// The program (bluecaster-core.exe)
+    /// The program (kikulink-core.exe)
     pub exe: PathBuf,
     /// Its arguments (`--agent --child`)
     pub args: Vec<String>,
@@ -102,7 +102,7 @@ impl HubConfig {
 /// Service mode: the agent the core accepts
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentCheck {
-    /// The agent's program: the core's own (`bluecaster-core.exe --agent`),
+    /// The agent's program: the core's own (`kikulink-core.exe --agent`),
     /// so it sits beside the core under the expected name
     pub exe: PathBuf,
     /// The core's own session
@@ -148,7 +148,7 @@ pub struct ClientInfo {
 /// The program check is only as strong as the folder. The real service
 /// runs from the service folder under Program Files, and the core makes
 /// that its agent program (`check.exe`) only after checking that it is
-/// that folder's core (bluecaster-core-exe's agent.rs): only an
+/// that folder's core (kikulink-core-exe's agent.rs): only an
 /// administrator can put another program there, so a client whose image
 /// is that path runs our code. A core run from a folder the user can
 /// write (a test instance, a core run by hand) gets the check against its
@@ -848,7 +848,7 @@ fn end_child(child: &Child, wait: Duration) {
 static NEXT_CHANNEL: AtomicU64 = AtomicU64::new(1);
 
 /// A new PCM channel: its number and the name of its shared memory
-/// (`Local\BlueCaster_Pcm<instance>-<core pid>-<n>`), for an agent in the
+/// (`Local\KikuLink_Pcm<instance>-<core pid>-<n>`), for an agent in the
 /// core's own session.
 ///
 /// `Local\` names are per Windows session: a core running as a service
@@ -858,7 +858,7 @@ static NEXT_CHANNEL: AtomicU64 = AtomicU64::new(1);
 /// could open).
 pub(crate) fn new_channel() -> (u64, String) {
     let n = NEXT_CHANNEL.fetch_add(1, Ordering::Relaxed);
-    (n, format!(r"Local\BlueCaster_Pcm{}-{}-{n}", ipc::instance_suffix(), std::process::id()))
+    (n, format!(r"Local\KikuLink_Pcm{}-{}-{n}", ipc::instance_suffix(), std::process::id()))
 }
 
 #[cfg(test)]
@@ -882,7 +882,7 @@ mod tests {
     /// from the token and the process
     #[test]
     fn service_mode_wants_our_program_in_an_interactive_session() {
-        let exe = PathBuf::from(r"C:\Program Files\BlueCaster\bluecaster-core.exe");
+        let exe = PathBuf::from(r"C:\Program Files\KikuLink\kikulink-core.exe");
         let id = |session_id: u32, image: Option<&str>| win_sys::pipe_peer::ClientIdentity {
             pid: 40,
             session_id,
@@ -897,7 +897,7 @@ mod tests {
             identity: Some(id(session, image)),
         };
         let hello = |session_id| Hello { protocol: PROTOCOL_VERSION, pid: 40, session_id };
-        let ours = Some(r"c:\program files\bluecaster\BLUECASTER-CORE.exe");
+        let ours = Some(r"c:\program files\kikulink\KIKULINK-CORE.exe");
         // The service in session 0 started process 40 in session 1
         let service = AgentCheck { exe: exe.clone(), core_session: 0 };
         let started = Some((40, 1));
@@ -912,7 +912,7 @@ mod tests {
         assert!(authorize(&client(1, ours), &hello(1), Some(&service), None).is_err());
         assert!(authorize(&client(1, ours), &hello(1), Some(&service), Some((41, 1))).is_err());
         // Another program, or none known
-        let planted = Some(r"C:\Users\u\AppData\Local\Temp\bluecaster-core.exe");
+        let planted = Some(r"C:\Users\u\AppData\Local\Temp\kikulink-core.exe");
         assert!(authorize(&client(1, planted), &hello(1), Some(&service), started).is_err());
         assert!(authorize(&client(1, None), &hello(1), Some(&service), started).is_err());
         // No token read: refused
@@ -933,7 +933,7 @@ mod tests {
     /// service's session changes
     #[test]
     fn the_wanted_session_follows_its_source() {
-        let pipe = |n: &str| format!(r"\\.\pipe\bluecaster-test-hub-{n}-{}", std::process::id());
+        let pipe = |n: &str| format!(r"\\.\pipe\kikulink-test-hub-{n}-{}", std::process::id());
         let own = Hub::start(HubConfig::new(pipe("own"), None)).unwrap();
         assert_eq!(own.wanted_session(), win_sys::session_launch::own_session());
         own.session_event(SessionEvent::ConsoleDisconnect(1));

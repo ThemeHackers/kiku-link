@@ -18,7 +18,7 @@ use crate::{AgentContext, Handler};
 
 static USER_FOLDER: OnceLock<PathBuf> = OnceLock::new();
 
-/// The user's folder (`%APPDATA%\BlueCaster` or the test's), once, before
+/// The user's folder (`%APPDATA%\KikuLink` or the test's), once, before
 /// [`crate::run_agent`]; without it the agent has nothing to move
 pub fn set_user_folder(dir: PathBuf) -> bool {
     USER_FOLDER.set(dir).is_ok()
@@ -141,7 +141,7 @@ mod tests {
     use crate::host::migration::from_hex;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("bluecaster-migration-agent-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kikulink-migration-agent-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("pairing")).unwrap();
         std::fs::create_dir_all(d.join("devices")).unwrap();

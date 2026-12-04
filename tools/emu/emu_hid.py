@@ -1,18 +1,18 @@
-"""Virtual Bluetooth link with a HID keyboard and mouse, for testing BlueCaster's HID host (issue #413).
+"""Virtual Bluetooth link with a HID keyboard and mouse, for testing KikuLink's HID host (issue #413).
 
 Runs two Bumble virtual controllers on one in-process link, as emu_sink.py:
-  - controller "BlueCaster" is served as H4 over TCP; BlueCaster connects to it with
-    `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --hid-test <s> --hid-device <address>`
+  - controller "KikuLink" is served as H4 over TCP; KikuLink connects to it with
+    `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --hid-test <s> --hid-device <address>`
   - controller "HID" is driven by a Bumble host acting as a classic HID device:
     one report descriptor for a keyboard (report ID 1), a mouse (report ID 2) and
     consumer keys (report ID 3), served in its SDP HID record
 
-Once both HID channels are open (BlueCaster opened them, or the device did with
+Once both HID channels are open (KikuLink opened them, or the device did with
 --initiate) the device sends a script of input reports on the interrupt channel.
 The built-in script ends with a key held down; --disconnect-after drops the
 link while it is still held.
 
-Prints "READY" once BlueCaster can connect, then one line per step ("hid: ..."),
+Prints "READY" once KikuLink can connect, then one line per step ("hid: ..."),
 for run_test.py --hid. The device's HCI traffic is written to a PacketLogger
 (.pklg) capture. Stops on SIGTERM / Ctrl+C.
 """
@@ -49,7 +49,7 @@ from bumble.sdp import (
 from bumble.transport import open_transport
 from bumble.transport.common import AsyncPipeSink
 
-from emu_sink import BLUECASTER_ADDRESS, DUAL_MODE_FEATURES, EmuController, PacketLoggerSnooper
+from emu_sink import KIKULINK_ADDRESS, DUAL_MODE_FEATURES, EmuController, PacketLoggerSnooper
 
 HID_ADDRESS = '00:A2:D0:00:00:03'
 HID_RECORD_HANDLE = 0x00010002
@@ -94,7 +94,7 @@ def consumer(bits=0):
     return bytes([3, bits])
 
 
-# The built-in script. run_test.py's HID_SCRIPT_EVENTS is what BlueCaster's
+# The built-in script. run_test.py's HID_SCRIPT_EVENTS is what KikuLink's
 # decoder makes of it: one event per key or button that goes down or up, one
 # per report that moves, one per wheel step report.
 BUILT_IN_SCRIPT = [
@@ -146,7 +146,7 @@ def hid_sdp_records(handle):
             DataElement.sequence([DataElement.uuid(BT_HUMAN_INTERFACE_DEVICE_SERVICE), u16(0x0101)])])),
         ServiceAttribute(SDP_ADDITIONAL_PROTOCOL_DESCRIPTOR_LIST_ATTRIBUTE_ID,
                          DataElement.sequence([l2cap_psm(bumble_hid.HID_INTERRUPT_PSM)])),
-        ServiceAttribute(0x0100, DataElement.text_string(b'BlueCaster Test HID')),
+        ServiceAttribute(0x0100, DataElement.text_string(b'KikuLink Test HID')),
         ServiceAttribute(0x0201, u16(0x0111)),          # HID parser version
         ServiceAttribute(0x0202, u8(0xC0)),             # subclass: combo keyboard / pointing
         ServiceAttribute(0x0203, u8(0x00)),             # country code
@@ -164,7 +164,7 @@ def hid_sdp_records(handle):
 
 class TypingDelegate(PairingDelegate):
     """A keyboard without a display that asks for a passkey: the user types
-    the number the PC shows. Here run_test.py writes the number BlueCaster
+    the number the PC shows. Here run_test.py writes the number KikuLink
     printed ("hid passkey shown <digits>") to a file, and the device types
     what it finds there."""
 
@@ -213,17 +213,17 @@ class HidDevice(bumble_hid.Device):
 async def main(args):
     link = LocalLink()
     transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
-    bluecaster_controller = EmuController(
-        'BlueCaster', host_source=transport.source, host_sink=transport.sink, link=link,
-        public_address=BLUECASTER_ADDRESS)
+    kikulink_controller = EmuController(
+        'KikuLink', host_source=transport.source, host_sink=transport.sink, link=link,
+        public_address=KIKULINK_ADDRESS)
     hid_controller = EmuController('HID', link=link, public_address=args.address)
     # BR/EDR controllers: with Bumble's default (LE only) BTstack skips its
     # classic setup and never turns page scan on
-    bluecaster_controller.lmp_features = hid_controller.lmp_features = DUAL_MODE_FEATURES
+    kikulink_controller.lmp_features = hid_controller.lmp_features = DUAL_MODE_FEATURES
     host = Host(hid_controller, AsyncPipeSink(hid_controller))
     if args.capture:
         host.snooper = PacketLoggerSnooper(args.capture)
-    device = Device(name='BlueCaster Test HID', address=args.address, host=host)
+    device = Device(name='KikuLink Test HID', address=args.address, host=host)
     device.classic_enabled = True
     device.class_of_device = 0x0025C0  # Peripheral, combo keyboard / pointing device
     device.sdp_service_records = {HID_RECORD_HANDLE: hid_sdp_records(HID_RECORD_HANDLE)}
@@ -282,20 +282,20 @@ async def main(args):
     device.on('connection', on_connection)
 
     async def initiate():
-        # BlueCaster's stack is up once it enables page scan
+        # KikuLink's stack is up once it enables page scan
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + args.wait_bluecaster
-        while not bluecaster_controller.classic_scan_enable & 0x02 and loop.time() < deadline:
+        deadline = loop.time() + args.wait_kikulink
+        while not kikulink_controller.classic_scan_enable & 0x02 and loop.time() < deadline:
             await asyncio.sleep(0.1)
-        if not bluecaster_controller.classic_scan_enable & 0x02:
-            print('hid: BlueCaster is not connectable, paging it anyway', flush=True)
+        if not kikulink_controller.classic_scan_enable & 0x02:
+            print('hid: KikuLink is not connectable, paging it anyway', flush=True)
         await asyncio.sleep(args.initiate_delay)
-        await device.connect(BLUECASTER_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
+        await device.connect(KIKULINK_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
         for name, open_channel in (('control', hid.connect_control_channel),
                                    ('interrupt', hid.connect_interrupt_channel)):
             try:
                 await open_channel()
-            except Exception as e:  # refused by BlueCaster: the result the test looks for
+            except Exception as e:  # refused by KikuLink: the result the test looks for
                 print(f'hid: {name} channel refused ({type(e).__name__}: {e})', flush=True)
                 return
             except asyncio.CancelledError:
@@ -315,16 +315,16 @@ async def main(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--port', type=int, default=9001, help='TCP port for BlueCaster (H4)')
+    parser.add_argument('--port', type=int, default=9001, help='TCP port for KikuLink (H4)')
     parser.add_argument('--capture', help='PacketLogger capture of the device HCI traffic')
     parser.add_argument('--log-level', default='WARNING')
     parser.add_argument('--address', default=HID_ADDRESS, help='the device address (default %(default)s)')
     parser.add_argument('--initiate', action='store_true',
-                        help='page BlueCaster and open the HID channels, as a mouse that wakes up')
+                        help='page KikuLink and open the HID channels, as a mouse that wakes up')
     parser.add_argument('--initiate-delay', type=float, default=1.0, metavar='S',
-                        help='with --initiate, seconds after BlueCaster turned page scan on')
-    parser.add_argument('--wait-bluecaster', type=float, default=30.0, metavar='S',
-                        help='with --initiate, how long to wait for BlueCaster at most')
+                        help='with --initiate, seconds after KikuLink turned page scan on')
+    parser.add_argument('--wait-kikulink', type=float, default=30.0, metavar='S',
+                        help='with --initiate, how long to wait for KikuLink at most')
     parser.add_argument('--reports', metavar='FILE',
                         help='input reports to send, one per line in hex with the report ID first '
                              '(default: a built-in script that ends with a key held)')
@@ -335,6 +335,6 @@ if __name__ == '__main__':
                         help='drop the link this many seconds after the last report')
     parser.add_argument('--passkey-file', metavar='FILE',
                         help='pair as a keyboard that types a passkey (MITM): the six digits are read from '
-                             'this file once BlueCaster shows them (default: Just Works, no input or output)')
+                             'this file once KikuLink shows them (default: Just Works, no input or output)')
     bumble.logging.setup_basic_logging(parser.parse_known_args()[0].log_level)
     asyncio.run(main(parser.parse_args()))

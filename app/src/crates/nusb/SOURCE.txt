@@ -1,4 +1,4 @@
-nusb 0.2.8, vendored for BlueCaster
+nusb 0.2.8, vendored for KikuLink
 ====================================
 
 Source: the crates.io package nusb 0.2.8

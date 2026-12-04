@@ -1,15 +1,15 @@
-//! Pairing a keyboard that asks for a passkey: BlueCaster shows a six-digit
+//! Pairing a keyboard that asks for a passkey: KikuLink shows a six-digit
 //! number, the user types it on the keyboard and presses Enter.
 //!
 //! Only for the device the user is adding as a keyboard or mouse
 //! ([`crate::BtHost::hid_pairing_begin`]), and only until that pairing ends
 //! (done, failed, or the window runs out). Every other device keeps
-//! BlueCaster's usual "no input, no output" pairing: classic answers the IO
+//! KikuLink's usual "no input, no output" pairing: classic answers the IO
 //! capability per device (shim.c's handler_hci), LE switches SM's IO
 //! capability right before it asks a link for security.
 //!
 //! MITM is never asked for here: a device that does not want it pairs with
-//! Just Works as before, and one that wants it gets Passkey Entry, BlueCaster
+//! Just Works as before, and one that wants it gets Passkey Entry, KikuLink
 //! displaying.
 //!
 //! The number is never logged: it goes to the UI only ([`HidEvent::Passkey`]).
@@ -39,7 +39,7 @@ impl Passkey {
         Passkey(value % 1_000_000)
     }
 
-    /// A fresh one (legacy pairing's PIN, which BlueCaster chooses)
+    /// A fresh one (legacy pairing's PIN, which KikuLink chooses)
     pub fn random() -> Passkey {
         use std::hash::{BuildHasher, Hasher};
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();

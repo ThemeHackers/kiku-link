@@ -1,17 +1,17 @@
 [package]
-name = "bluecaster-core-exe"
-description = "bluecaster-core.exe: the resident BlueCaster process (tray, IPC) and the command line"
+name = "kikulink-core-exe"
+description = "kikulink-core.exe: the resident KikuLink process (tray, IPC) and the command line"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "bluecaster-core"
+name = "kikulink-core"
 path = "src/main.rs"
 
 [dependencies]
-bluecaster-core.workspace = true
+kikulink-core.workspace = true
 bt-host.workspace = true
 # cli.rs: --le-probe (advertising data, BASS receive states)
 le-audio.workspace = true

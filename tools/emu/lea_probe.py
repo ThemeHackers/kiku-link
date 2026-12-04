@@ -3,7 +3,7 @@ what a source (a phone, a USB dongle) configures on it.
 
 Research tool for vendor codecs (aptX Lite / aptX Adaptive over LE Audio):
 the probe publishes the PACS records of a real headset (PROFILES, copied
-from BlueCaster's own logs of that headset, including the Qualcomm
+from KikuLink's own logs of that headset, including the Qualcomm
 vendor-codec records) and accepts whatever the source asks for. Every
 write to the ASE Control Point is logged raw and decoded (codec ID,
 Codec_Specific_Configuration as LTVs, QoS, metadata), every CIS with its
@@ -11,13 +11,13 @@ parameters, and the SDUs that arrive on each CIS (count, sizes, the first
 --save-sdus of them written to a file) so the codec framing can be studied.
 
 Bumble host on a real controller (open_transport('usb:VID:PID')): the
-adapter needs the WinUSB driver (as for BlueCaster) and must not be in use
-by BlueCaster at the same time. Realtek firmware: --rtk-firmware-dir (for
-example BlueCaster's %APPDATA%\\BlueCaster\\firmware), passed to Bumble as
+adapter needs the WinUSB driver (as for KikuLink) and must not be in use
+by KikuLink at the same time. Realtek firmware: --rtk-firmware-dir (for
+example KikuLink's %APPDATA%\\KikuLink\\firmware), passed to Bumble as
 BUMBLE_RTK_FIRMWARE_DIR.
 
     .venv\\Scripts\\python lea_probe.py --transport usb:0B05:1D70 \\
-        --rtk-firmware-dir %APPDATA%\\BlueCaster\\firmware --out out\\probe
+        --rtk-firmware-dir %APPDATA%\\KikuLink\\firmware --out out\\probe
 
 Output in --out: probe.log (the decoded log), hci.pklg (PacketLogger
 capture, ISO data included), --keys (bonding, shared by every
@@ -74,11 +74,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def pac(text):
-    """PAC record list as BlueCaster logs it: "[01, FF, 0A, ...]"."""
+    """PAC record list as KikuLink logs it: "[01, FF, 0A, ...]"."""
     return bytes(int(x, 16) for x in text.strip('[] ').split(','))
 
 
-# Each profile: what a headset published in PACS (BlueCaster's DEBUG log,
+# Each profile: what a headset published in PACS (KikuLink's DEBUG log,
 # "Sink PAC 0x....: [...]"), its locations, contexts and ASE counts.
 PROFILES = {
     # EarFun Air Pro 4+ (QCC, TWS behind one LE link): LC3, aptX Lite

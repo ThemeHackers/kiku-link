@@ -8,17 +8,17 @@ nav_order: 2.7
 # Intégration (IPC)
 {: .no_toc }
 
-Un outil tiers peut communiquer avec le cœur de BlueCaster pour :
+Un outil tiers peut communiquer avec le cœur de KikuLink pour :
 
 - afficher l'état du flux
 - démarrer et arrêter des profils
 - régler le volume
-- accéder aux services propres du casque par la liaison Bluetooth de BlueCaster
+- accéder aux services propres du casque par la liaison Bluetooth de KikuLink
 
 Les outils qui le font sont listés sur la page [Compatible avec](works-with).
 
 {: .warning }
-> Le protocole peut encore changer d'une version à l'autre. La référence est [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs), avec les types TypeScript qui en sont générés dans [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/src/crates/ipc/bindings). Cette page explique comment les utiliser ; elle ne liste pas tous les champs.
+> Le protocole peut encore changer d'une version à l'autre. La référence est [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs), avec les types TypeScript qui en sont générés dans [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/src/crates/ipc/bindings). Cette page explique comment les utiliser ; elle ne liste pas tous les champs.
 
 ## Table des matières
 {: .no_toc .text-delta }
@@ -28,33 +28,33 @@ Les outils qui le font sont listés sur la page [Compatible avec](works-with).
 
 ## Connexion {#connecting}
 
-Le cœur (`bluecaster-core.exe`) s'exécute dès que BlueCaster fonctionne, avec ou sans sa fenêtre. Le cœur écoute sur un canal nommé propre à l'utilisateur sous lequel il s'exécute :
+Le cœur (`kikulink-core.exe`) s'exécute dès que KikuLink fonctionne, avec ou sans sa fenêtre. Le cœur écoute sur un canal nommé propre à l'utilisateur sous lequel il s'exécute :
 
 ```
-\\.\pipe\bluecaster-<user SID>
+\\.\pipe\kikulink-<user SID>
 ```
 
 - `<user SID>` est la chaîne SID de l'utilisateur connecté (`S-1-5-21-...`), obtenue par exemple avec `whoami /user`.
 - Chaque utilisateur a son propre cœur et son propre canal. La DACL du canal n'admet que cet utilisateur, et les clients distants sont refusés.
 - Le canal est en mode octet.
-- Plusieurs clients peuvent être connectés à la fois (la fenêtre de BlueCaster en est un). Chaque client reçoit le même état et les mêmes événements.
+- Plusieurs clients peuvent être connectés à la fois (la fenêtre de KikuLink en est un). Chaque client reçoit le même état et les mêmes événements.
 - Pour savoir si le cœur s'exécute, vérifiez la présence du canal, et non le mutex du cœur. Si le canal n'existe pas, le cœur ne s'exécute pas.
-- Les versions de développement lancées avec `BLUECASTER_INSTANCE=<name>` écoutent plutôt sur `\\.\pipe\bluecaster-<SID>-<name>`, afin de pouvoir s'exécuter à côté de la version installée.
+- Les versions de développement lancées avec `KIKULINK_INSTANCE=<name>` écoutent plutôt sur `\\.\pipe\kikulink-<SID>-<name>`, afin de pouvoir s'exécuter à côté de la version installée.
 
 {: .note }
-Jusqu'à la 2.0.x, le canal s'appelait `\\.\pipe\a2dpwb-<user SID>`. BlueCaster 3.0.0 sert **les deux** noms, et continue de servir l'ancien pendant au moins 6 mois après la 3.0.0. Un client doit d'abord essayer `bluecaster-<user SID>`, puis revenir à l'ancien nom. La version du protocole reste 1.
+Jusqu'à la 2.0.x, le canal s'appelait `\\.\pipe\a2dpwb-<user SID>`. KikuLink sert **les deux** noms, et continue de servir l'ancien pendant au moins 6 mois après la 3.0.0. Un client doit d'abord essayer `kikulink-<user SID>`, puis revenir à l'ancien nom. La version du protocole reste 1.
 
 ### Le canal du service {#the-service-pipe}
 
-Le service BlueCaster est un prototype du mode développeur. Il permet d'utiliser des claviers et souris Bluetooth sur l'écran de connexion. Sur un PC où le service est installé, le cœur s'exécute en tant que service Windows. Le canal propre à chaque utilisateur n'existe alors pas. À la place, le cœur sert un seul canal commun à tous les utilisateurs :
+Le service KikuLink est un prototype du mode développeur. Il permet d'utiliser des claviers et souris Bluetooth sur l'écran de connexion. Sur un PC où le service est installé, le cœur s'exécute en tant que service Windows. Le canal propre à chaque utilisateur n'existe alors pas. À la place, le cœur sert un seul canal commun à tous les utilisateurs :
 
 ```
-\\.\pipe\bluecaster-service
+\\.\pipe\kikulink-service
 ```
 
 #### Trouver et ouvrir le canal {#finding-and-opening-the-pipe}
 
-- Essayez d'abord `bluecaster-<user SID>`, puis `bluecaster-service`.
+- Essayez d'abord `kikulink-<user SID>`, puis `kikulink-service`.
 - Le service ne sert aucun canal sous l'ancien nom.
 - Les trames, la poignée de main et les requêtes sont identiques sur les deux canaux.
 - Ouvrez le canal uniquement avec `GENERIC_READ | FILE_WRITE_DATA`. Pour changer le mode du canal, ajoutez `FILE_WRITE_ATTRIBUTES`.
@@ -64,14 +64,14 @@ Le canal du service refuse les clients qui demandent `GENERIC_WRITE`, car ce dro
 
 #### Vérifier le serveur {#checking-the-server}
 
-Pour vérifier que le serveur est bien BlueCaster, comparez l'ID de processus du serveur du canal (`GetNamedPipeServerProcessId`) avec l'ID de processus du service `BlueCaster` (`QueryServiceStatusEx`). Tant que le service est arrêté, un autre programme peut créer un canal portant ce nom.
+Pour vérifier que le serveur est bien KikuLink, comparez l'ID de processus du serveur du canal (`GetNamedPipeServerProcessId`) avec l'ID de processus du service `KikuLink` (`QueryServiceStatusEx`). Tant que le service est arrêté, un autre programme peut créer un canal portant ce nom.
 
 #### Requêtes au comportement différent {#requests-that-behave-differently}
 
 | Erreur | Quand | Que faire |
 |:--|:--|:--|
-| `ipc.needs_admin` | Requêtes qui modifient tout le PC, comme le mode développeur, les pilotes d'adaptateur ou l'ajout de claviers et souris. Un outil ne peut pas accorder l'autorisation d'administrateur | Demandez à l'utilisateur d'effectuer la modification dans la fenêtre de BlueCaster. La fenêtre demande l'autorisation à Windows |
-| `ipc.not_in_service` | Certaines requêtes, quand le cœur s'exécute en tant que service. `app.quit` en fait partie, car le service doit continuer à s'exécuter pour les claviers et souris | Utilisez plutôt `app.close`. `app.close` arrête la diffusion et ferme la fenêtre de BlueCaster ainsi que l'icône de la zone de notification |
+| `ipc.needs_admin` | Requêtes qui modifient tout le PC, comme le mode développeur, les pilotes d'adaptateur ou l'ajout de claviers et souris. Un outil ne peut pas accorder l'autorisation d'administrateur | Demandez à l'utilisateur d'effectuer la modification dans la fenêtre de KikuLink. La fenêtre demande l'autorisation à Windows |
+| `ipc.not_in_service` | Certaines requêtes, quand le cœur s'exécute en tant que service. `app.quit` en fait partie, car le service doit continuer à s'exécuter pour les claviers et souris | Utilisez plutôt `app.close`. `app.close` arrête la diffusion et ferme la fenêtre de KikuLink ainsi que l'icône de la zone de notification |
 
 ### Trames {#frames}
 
@@ -91,7 +91,7 @@ Les trames de plus de 4 Mio sont refusées.
    `client` contient le nom et la version de votre choix. Le nom apparaît dans le journal du cœur.
 2. Le cœur répond par `welcome`, ou par `reject` et ferme le canal (mauvaise version du protocole, ou pas de hello) :
    ```json
-   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. Le cœur envoie un `snapshot` avec tout son état, puis des `event`.
@@ -101,7 +101,7 @@ La version du protocole doit correspondre exactement. Les ajouts rétrocompatibl
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant B as bluecaster-core
+    participant B as kikulink-core
     C->>B: hello (protocol 1)
     alt le protocole correspond
         B-->>C: welcome (features)
@@ -145,7 +145,7 @@ Un client n'a pas besoin de gérer son propre état. Le client garde le dernier 
 
 ### L'adaptateur actif {#the-active-adapter}
 
-`adapter.active` est l'adaptateur USB qu'utilise BlueCaster. Ce champ vaut `null` tant qu'aucun adaptateur n'est ouvert : avant la première recherche ou connexion, et pendant le redémarrage du Bluetooth.
+`adapter.active` est l'adaptateur USB qu'utilise KikuLink. Ce champ vaut `null` tant qu'aucun adaptateur n'est ouvert : avant la première recherche ou connexion, et pendant le redémarrage du Bluetooth.
 
 ```json
 "active": {"display_name": "RTL8761BU (0x2357:0x0604)", "windows_name": "TP-Link UB500 Adapter", "vid": 9047, "pid": 1540, "vendor": "Realtek", "chip": "RTL8761BU", "bt_version": "5.1"}
@@ -184,7 +184,7 @@ Quand le cœur s'arrête, il envoie l'événement `bye` et ferme le canal.
 ```
 
 - `code` est destiné aux programmes (`adapter.driver_missing`, `app.streaming`, ...).
-- `message` est une clé de traduction des fichiers de langue de BlueCaster ([`app/lang`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/lang)) avec des arguments de style printf, comme les textes d'état contenus dans l'état.
+- `message` est une clé de traduction des fichiers de langue de KikuLink ([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/lang)) avec des arguments de style printf, comme les textes d'état contenus dans l'état.
 - Un outil peut chercher la clé dans ces fichiers, ou afficher son propre texte selon le code.
 
 ### Méthodes {#methods}
@@ -216,7 +216,7 @@ Pour modifier un seul réglage, utilisez les [commandes rapides](#quick-controls
 
 #### À utiliser avec précaution {#use-with-care}
 
-La fenêtre de BlueCaster utilise ces méthodes. Un outil ne doit les utiliser qu'avec précaution :
+La fenêtre de KikuLink utilise ces méthodes. Un outil ne doit les utiliser qu'avec précaution :
 
 - `profile.save` / `profile.delete`
 - `settings.set` : remplace **tous** les paramètres. Envoyez les derniers `settings` avec votre modification, jamais un objet partiel.
@@ -240,7 +240,7 @@ La liste complète, avec les paramètres et les résultats, se trouve dans l'enu
 
 ## Relais RFCOMM {#rfcomm-passthrough}
 
-Disponible quand `welcome.features` contient `"rfcomm"` (2.0.2-beta.10 et ultérieur). Le relais permet à un outil d'accéder aux services RFCOMM propres du casque (applications de contrôle des fabricants : batterie, contrôle du bruit, EQ) par la liaison déjà établie par BlueCaster. Windows lui-même ne voit pas les casques connectés via BlueCaster.
+Disponible quand `welcome.features` contient `"rfcomm"` (2.0.2-beta.10 et ultérieur). Le relais permet à un outil d'accéder aux services RFCOMM propres du casque (applications de contrôle des fabricants : batterie, contrôle du bruit, EQ) par la liaison déjà établie par KikuLink. Windows lui-même ne voit pas les casques connectés via KikuLink.
 
 ### Ouvrir un canal {#opening-a-channel}
 
@@ -250,7 +250,7 @@ Disponible quand `welcome.features` contient `"rfcomm"` (2.0.2-beta.10 et ultér
 - `uuid` est un UUID complet de 128 bits ou un `"xxxx"` de 16 bits basé sur l'UUID de base Bluetooth.
 - La réponse arrive dans les 20 s, même quand la requête attend derrière d'autres ouvertures : attendez donc au moins 25 s.
 - Erreurs : `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
-- Les services casque et mains libres (`1108`, `1112`, `111E`, `111F`) sont refusés avec `rfcomm.service_reserved`, sous les deux formes d'UUID. BlueCaster les utilise pour le micro du casque.
+- Les services casque et mains libres (`1108`, `1112`, `111E`, `111F`) sont refusés avec `rfcomm.service_reserved`, sous les deux formes d'UUID. KikuLink les utilise pour le micro du casque.
 - Le relais nécessite une connexion Classic (A2DP). Pour un appareil connecté en LE Audio, `rfcomm.open` renvoie toujours `rfcomm.not_connected`.
 
 ### Envoyer et recevoir {#sending-and-receiving}
@@ -293,20 +293,20 @@ Disponible quand `welcome.features` contient `"media_button"`. Chaque fois qu'un
 | `le_audio` | `true` quand l'événement vient d'un casque LE Audio |
 
 - Les casques envoient `play` ou `pause` selon qu'ils pensent ou non qu'une lecture est en cours. Cette information peut être périmée. Pour basculer la lecture, traitez les deux de la même façon.
-- BlueCaster continue de transmettre lecture/pause, suivant, précédent et arrêt à Windows sous forme de touches multimédias. Si votre outil gère lui-même les boutons, demandez à l'utilisateur de désactiver **Périphériques audio > Contrôler la lecture avec les boutons de l'appareil audio**. Les événements arrivent aussi quand ce réglage est désactivé.
+- KikuLink continue de transmettre lecture/pause, suivant, précédent et arrêt à Windows sous forme de touches multimédias. Si votre outil gère lui-même les boutons, demandez à l'utilisateur de désactiver **Périphériques audio > Contrôler la lecture avec les boutons de l'appareil audio**. Les événements arrivent aussi quand ce réglage est désactivé.
 
 ## Commandes rapides {#quick-controls}
 
 Disponibles quand `welcome.features` contient `"tool_controls"`. Chaque méthode modifie un seul réglage : un outil n'a donc jamais besoin d'envoyer un profil complet.
 
 {: .warning }
-**Expérimental jusqu'à BlueCaster 3.1.** Les noms des méthodes et leurs paramètres peuvent encore changer selon les retours. Une modification incompatible remplace `"tool_controls"` par un nouveau nom de fonctionnalité : un outil peut ainsi savoir quelle version le cœur prend en charge.
+**Expérimental jusqu'à KikuLink 3.1.** Les noms des méthodes et leurs paramètres peuvent encore changer selon les retours. Une modification incompatible remplace `"tool_controls"` par un nouveau nom de fonctionnalité : un outil peut ainsi savoir quelle version le cœur prend en charge.
 
 ### Pour toutes les commandes rapides {#for-every-quick-control}
 
 - `name` est le nom d'un profil enregistré. Sans `name`, c'est le profil en cours de diffusion qui est utilisé, ou le profil actif si rien n'est diffusé.
 - Un nom inconnu renvoie `profile.not_found`.
-- La modification est enregistrée dans le profil et appliquée au flux, comme une modification faite dans la fenêtre de BlueCaster. Tous les clients reçoivent un événement `profiles`.
+- La modification est enregistrée dans le profil et appliquée au flux, comme une modification faite dans la fenêtre de KikuLink. Tous les clients reçoivent un événement `profiles`.
 - Envoyer la valeur actuelle ne change rien.
 
 ### Micro {#microphone}
@@ -336,10 +336,10 @@ Disponibles quand `welcome.features` contient `"tool_controls"`. Chaque méthode
 - **Nouveaux champs.** Le cœur ajoute au fil du temps des champs à l'état et aux événements.
   - Ignorez les champs que vous ne connaissez pas ; ne rejetez pas un message à cause d'eux.
   - De nouveaux types d'événement s'ajoutent de la même façon : ignorez un événement dont vous ne connaissez pas le `kind`.
-- **Changement de nom en 3.0.0** ([#193](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/193)) :
-  - Le canal devient `\\.\pipe\bluecaster-<SID>`. Essayez d'abord `bluecaster-<SID>`, puis revenez à `a2dpwb-<SID>`.
+- **Noms du canal et du mutex** (upstream #193) :
+  - Le canal est `\\.\pipe\kikulink-<SID>`. Essayez d'abord `kikulink-<SID>`, puis revenez à `a2dpwb-<SID>`.
   - Le cœur continue d'écouter aussi sur `\\.\pipe\a2dpwb-<SID>`, avec le même protocole, pendant au moins 6 mois après la 3.0.0. La suppression sera d'abord annoncée dans les notes de version.
-  - Le mutex du cœur devient `Local\BlueCaster_Core`. Le cœur détient aussi `Local\A2DPWB_v2_Core` pendant la même période, et les deux suppressions seront annoncées ensemble.
+  - Le mutex du cœur est `Local\KikuLink_Core`. Le cœur détient aussi `Local\A2DPWB_v2_Core` pendant la même période, et les deux suppressions seront annoncées ensemble.
 
 ## Exemple {#example}
 
@@ -350,7 +350,7 @@ import json, struct, subprocess
 
 sid = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"],
                      capture_output=True, text=True).stdout.strip().split(",")[1].strip('"')
-pipe = open(rf"\\.\pipe\bluecaster-{sid}", "r+b", buffering=0)
+pipe = open(rf"\\.\pipe\kikulink-{sid}", "r+b", buffering=0)
 
 def send(msg):
     b = json.dumps(msg).encode()
@@ -383,4 +383,4 @@ while True:
         break
 ```
 
-Pour essayer un outil sans toucher au BlueCaster installé, lancez une version de développement avec `BLUECASTER_INSTANCE` et `BLUECASTER_CONFIG_DIR` définis (voir [Compilation](building)) et connectez-vous à son canal.
+Pour essayer un outil sans toucher au KikuLink installé, lancez une version de développement avec `KIKULINK_INSTANCE` et `KIKULINK_CONFIG_DIR` définis (voir [Compilation](building)) et connectez-vous à son canal.

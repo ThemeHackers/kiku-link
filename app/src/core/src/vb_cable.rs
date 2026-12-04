@@ -2,7 +2,7 @@
 //! fetched from VB-Audio's server at that moment (pinned by SHA-256, so a
 //! pack VB-Audio replaced is refused rather than run), unpacked unmodified
 //! into a folder of its own and its setup run silently as administrator.
-//! BlueCaster itself ships none of it. The UI names VB-CABLE's origin and
+//! KikuLink itself ships none of it. The UI names VB-CABLE's origin and
 //! that it is VB-Audio's donationware beside the Install button.
 
 use std::path::{Path, PathBuf};
@@ -35,7 +35,7 @@ fn sha256_hex(data: &[u8]) -> String {
 /// The pack: from the download cache when it is the pinned one there (a
 /// second try needs no download), else from VB-Audio
 fn pack() -> Result<Vec<u8>, ErrorInfo> {
-    let cache = bluecaster_core::firmware::cache_dir().join(PACK_NAME);
+    let cache = kikulink_core::firmware::cache_dir().join(PACK_NAME);
     if let Ok(data) = std::fs::read(&cache)
         && sha256_hex(&data) == PACK_SHA256
     {
@@ -45,7 +45,7 @@ fn pack() -> Result<Vec<u8>, ErrorInfo> {
     let failed = || err("vb_cable.download_failed", "error.vb_cable_download_failed");
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
-        .user_agent(concat!("BlueCaster/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("KikuLink/", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
     let started = Instant::now();
@@ -78,7 +78,7 @@ fn unpack(data: &[u8]) -> Result<PathBuf, ErrorInfo> {
         tracing::warn!("VB-CABLE: the pack could not be read");
         failed()
     })?;
-    let dir = std::env::temp_dir().join(format!("bluecaster-vbcable-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kikulink-vbcable-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| {
         tracing::warn!("VB-CABLE: folder not made: {e}");
@@ -105,7 +105,7 @@ fn unpack(data: &[u8]) -> Result<PathBuf, ErrorInfo> {
 
 fn vb_cable_listed() -> bool {
     session_host::devices::render_devices()
-        .is_ok_and(|list| list.iter().any(|d| bluecaster_core::profiles::is_vb_cable(&d.name, d.is_virtual)))
+        .is_ok_and(|list| list.iter().any(|d| kikulink_core::profiles::is_vb_cable(&d.name, d.is_virtual)))
 }
 
 /// Fetches the pack, runs its setup ("-i -h": install, no window) as
@@ -146,8 +146,8 @@ fn run(setup: &Path) -> Result<(), ErrorInfo> {
     Ok(())
 }
 
-/// VB-Audio's uninstall entries, as the BlueCaster uninstaller reads them
-/// (installer/BlueCaster.iss: RemoveCables). VB-CABLE's setup registers
+/// VB-Audio's uninstall entries, as the KikuLink uninstaller reads them
+/// (installer/KikuLink.iss: RemoveCables). VB-CABLE's setup registers
 /// itself in the 64-bit view. The Hi-Fi Cable comes on its own (its key) or
 /// with ASIO Bridge (32-bit view: the package's setup, which removes both;
 /// the Hi-Fi Cable's own setup is in its folder, or in VB\CABLEHiFi)
@@ -210,9 +210,9 @@ fn listed(hifi: bool) -> bool {
     session_host::devices::render_devices().is_ok_and(|list| {
         list.iter().any(|d| {
             if hifi {
-                bluecaster_core::profiles::is_hifi_cable(&d.name)
+                kikulink_core::profiles::is_hifi_cable(&d.name)
             } else {
-                bluecaster_core::profiles::is_vb_cable(&d.name, d.is_virtual)
+                kikulink_core::profiles::is_vb_cable(&d.name, d.is_virtual)
             }
         })
     })
@@ -220,7 +220,7 @@ fn listed(hifi: bool) -> bool {
 
 /// Has VB-Audio's own setup remove VB-CABLE or the Hi-Fi Cable (`hifi`),
 /// without a window, then Windows scan for hardware changes: both in the
-/// elevated helper (bluecaster-driver.exe `remove-cable`), as the scan needs
+/// elevated helper (kikulink-driver.exe `remove-cable`), as the scan needs
 /// administrator rights too, so the user sees one UAC prompt. Without the
 /// scan the removed output stayed in Windows' list until a restart (issue
 /// #86). Then waits for the output to go. Ok(false): it is still listed;

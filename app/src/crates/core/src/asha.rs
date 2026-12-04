@@ -106,13 +106,13 @@ fn parse_properties(v: &[u8]) -> Option<(bool, bool, [u8; 8], u16, bool)> {
     ))
 }
 
-/// The hearing aids seen since BlueCaster started: an address as seen (with
+/// The hearing aids seen since KikuLink started: an address as seen (with
 /// its type) and what the hearing aid advertised there (its side and
 /// HiSyncId). A hearing aid with a private address advertises with a new
-/// one every few minutes: until a bond resolves those, BlueCaster
+/// one every few minutes: until a bond resolves those, KikuLink
 /// recognizes it by the HiSyncId.
 static SEEN: Mutex<Vec<(LeAddr, HearingAidAdvert)>> = Mutex::new(Vec::new());
-/// The hearing aids BlueCaster connected to, kept in [`KNOWN_FILE`] across
+/// The hearing aids KikuLink connected to, kept in [`KNOWN_FILE`] across
 /// restarts: a saved hearing aid with a new private address is recognized
 /// after a restart too. Hearing aids only seen nearby are not written.
 static KNOWN: Mutex<Vec<(LeAddr, HearingAidAdvert)>> = Mutex::new(Vec::new());
@@ -122,7 +122,7 @@ pub const KNOWN_FILE: &str = "hearing_aids.txt";
 /// Hearing aids kept in it
 const KNOWN_MAX: usize = 16;
 
-/// Reads the hearing aids BlueCaster connected to before, and writes new
+/// Reads the hearing aids KikuLink connected to before, and writes new
 /// ones to `path` from now on
 pub fn load_known(path: &std::path::Path) {
     let list: Vec<(LeAddr, HearingAidAdvert)> =
@@ -224,7 +224,7 @@ fn parse_known(line: &str) -> Option<(LeAddr, HearingAidAdvert)> {
     Some((LeAddr { addr, addr_type }, HearingAidAdvert { right, binaural, set }))
 }
 
-/// Keeps a hearing aid BlueCaster connected to (at `addr`) in the file
+/// Keeps a hearing aid KikuLink connected to (at `addr`) in the file
 fn remember_known(addr: LeAddr, advert: HearingAidAdvert) {
     let lines = {
         let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());

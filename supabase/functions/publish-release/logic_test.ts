@@ -36,10 +36,10 @@ Deno.test("semver parsing and channel mapping", () => {
 
 Deno.test("release filename allowlist blocks arbitrary paths", () => {
   assert(isAllowedReleaseFile("3.0.6", "latest.json"), "latest.json allowed");
-  assert(isAllowedReleaseFile("3.0.6", "BlueCaster-3.0.6-win64-setup.exe"), "win64 setup allowed");
-  assert(isAllowedReleaseFile("3.0.6", "BlueCaster-3.0.6-arm64-setup.exe.sig"), "arm64 sig allowed");
-  assert(isAllowedReleaseFile("3.0.6", "BlueCaster-3.0.6-win64-portable.zip"), "portable zip allowed");
-  assert(!isAllowedReleaseFile("3.0.6", "BlueCaster-3.0.5-win64-setup.exe"), "mismatched version rejected");
+  assert(isAllowedReleaseFile("3.0.6", "KikuLink-3.0.6-win64-setup.exe"), "win64 setup allowed");
+  assert(isAllowedReleaseFile("3.0.6", "KikuLink-3.0.6-arm64-setup.exe.sig"), "arm64 sig allowed");
+  assert(isAllowedReleaseFile("3.0.6", "KikuLink-3.0.6-win64-portable.zip"), "portable zip allowed");
+  assert(!isAllowedReleaseFile("3.0.6", "KikuLink-3.0.5-win64-setup.exe"), "mismatched version rejected");
   assert(!isAllowedReleaseFile("3.0.6", "../channels/stable.json"), "traversal rejected");
   assert(!isAllowedReleaseFile("3.0.6", "evil.exe"), "arbitrary exe rejected");
 });

@@ -1,5 +1,5 @@
-//! bluecaster.exe: the BlueCaster window process. It shows the state of
-//! bluecaster-core.exe and sends it the user's requests; the core keeps
+//! kikulink.exe: the KikuLink window process. It shows the state of
+//! kikulink-core.exe and sends it the user's requests; the core keeps
 //! streaming when this process ends.
 //!
 //! Arguments: `--flyout` opens the tray flyout instead of the main window
@@ -36,7 +36,7 @@ use ui_host::single_instance::{self, Instance, Launch};
 use crate::app::RouteName;
 use crate::core::{Core, Transport};
 
-actions!(bluecaster, [OpenDiagnostics]);
+actions!(kikulink, [OpenDiagnostics]);
 
 fn main() {
     // The settings folder of 2.0.x is moved by whichever process comes
@@ -55,16 +55,16 @@ fn main() {
             Instance::Primary(p) => primary = Some(p),
         }
     }
-    tracing::info!("bluecaster {} starting ({launch:?})", host::VERSION);
+    tracing::info!("kikulink {} starting ({launch:?})", host::VERSION);
     if primary.is_some() {
-        ui_host::webview_data::remove_in_background(&single_instance::identifier());
+        ui_host::webview_data::remove_in_background(ui_host::webview_data::LEGACY_IDENTIFIER);
     }
     let launches = primary.as_mut().and_then(|p| p.launches());
 
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).with_quit_mode(QuitMode::Explicit).run(move |cx| {
         // The AppUserModelID of the installer's shortcuts, before any window:
         // the taskbar groups the windows under the pinned shortcut
-        cx.set_app_identity(&single_instance::identifier(), "BlueCaster");
+        cx.set_app_identity(&single_instance::identifier(), "KikuLink");
         gpui_kit::init(cx);
         theme::register_fonts(cx);
         let (transport, backend, events): (Arc<dyn Transport>, _, _) = match demo {
@@ -117,7 +117,7 @@ fn main() {
         windows::start_idle_exit(cx);
     });
 
-    tracing::info!("bluecaster exiting");
+    tracing::info!("kikulink exiting");
     // Before a relaunch: the next process must become the first one
     drop(primary);
     ui_host::recovery::relaunch_if_due();

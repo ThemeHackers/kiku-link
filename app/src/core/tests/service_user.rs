@@ -1,9 +1,9 @@
 //! What the signed-in user gets from a core in service mode, through the
 //! real program:
 //!
-//! - The session agent (`bluecaster-core.exe --agent`, this test as its
+//! - The session agent (`kikulink-core.exe --agent`, this test as its
 //!   core) writes a file the core hands over into the user's folder (a
-//!   temp folder, BLUECASTER_CONFIG_DIR) under the fixed name, and refuses
+//!   temp folder, KIKULINK_CONFIG_DIR) under the fixed name, and refuses
 //!   one that is too large or not of its kind.
 //! - `--headless --test-shell --service-data <temp>`: the snapshot says
 //!   service mode and names no protected folder, carries what the UI needs
@@ -22,11 +22,11 @@ use serde_json::{Value, json};
 use session_host::handover::{CHUNK, HandoverHost, Kind};
 use session_host::{Hub, HubConfig, RemoteHost};
 
-const EXE: &str = env!("CARGO_BIN_EXE_bluecaster-core");
+const EXE: &str = env!("CARGO_BIN_EXE_kikulink-core");
 const WAIT: Duration = Duration::from_secs(40);
 
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("bluecaster-user-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("kikulink-user-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -66,8 +66,8 @@ fn a_file_handed_over_lands_in_the_users_folder() {
     let _agent = Started(
         Command::new(EXE)
             .arg("--agent")
-            .env("BLUECASTER_INSTANCE", &inst)
-            .env("BLUECASTER_CONFIG_DIR", &user)
+            .env("KIKULINK_INSTANCE", &inst)
+            .env("KIKULINK_CONFIG_DIR", &user)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -82,7 +82,7 @@ fn a_file_handed_over_lands_in_the_users_folder() {
     let path = PathBuf::from(host.hand_over(Kind::Bundle, &data).expect("the agent takes the bundle"));
     assert_eq!(path.parent(), Some(user.join("logs").join("bundles").as_path()));
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
-    let stamp = name.strip_prefix("bluecaster-diag-").and_then(|n| n.strip_suffix(".zip")).expect(&name);
+    let stamp = name.strip_prefix("kikulink-diag-").and_then(|n| n.strip_suffix(".zip")).expect(&name);
     assert!(stamp.len() == 15 && stamp.as_bytes()[8] == b'_', "{name}");
     assert_eq!(std::fs::read(&path).unwrap(), data);
     let report = br#"{"summary":"8 of 8 commands answered"}"#;
@@ -225,15 +225,15 @@ fn the_service_core_closes_for_the_user_and_keeps_running() {
         Command::new(EXE)
             .args(["--headless", "--test-shell", "--service-data"])
             .arg(&svc)
-            .env("BLUECASTER_INSTANCE", &inst)
-            .env("BLUECASTER_CONFIG_DIR", &user)
+            .env("KIKULINK_INSTANCE", &inst)
+            .env("KIKULINK_CONFIG_DIR", &user)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .expect("the headless core starts"),
     );
-    let pipe = format!(r"\\.\pipe\bluecaster-service-{inst}");
+    let pipe = format!(r"\\.\pipe\kikulink-service-{inst}");
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
         let (mut c, state) = Client::connect(&pipe, "service-user-test").await;
@@ -270,8 +270,8 @@ fn the_service_core_closes_for_the_user_and_keeps_running() {
         let (mut other, _) = Client::connect(&pipe, "service-user-test").await;
         assert_eq!(other.ask("state.snapshot", None, &mut events).await, "ok");
         assert_eq!(tray_items(&log_text(&svc)).last(), Some(&0));
-        // ...BlueCaster's window does
-        let (mut ui, _) = Client::connect(&pipe, &format!("bluecaster-ui/{}", env!("CARGO_PKG_VERSION"))).await;
+        // ...KikuLink's window does
+        let (mut ui, _) = Client::connect(&pipe, &format!("kikulink-ui/{}", env!("CARGO_PKG_VERSION"))).await;
         assert_eq!(ui.ask("state.snapshot", None, &mut events).await, "ok");
         let log = wait_log(&svc, |l| tray_items(l).last().is_some_and(|&n| n > 0), &mut core.0);
         assert!(log.contains("tray: shown again"), "{log}");

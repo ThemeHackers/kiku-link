@@ -6,21 +6,21 @@ has_children: true
 has_toc: false
 ---
 
-# BlueCaster
+# KikuLink
 
 适用于 Windows 的高级蓝牙音频发射器，全面支持各种编解码器。
 {: .fs-6 .fw-300 }
 
-BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** 等 Hi-Fi 编解码器，向你的头戴式耳机和入耳式耳机串流音频。Windows 本身不支持这些编解码器。
+KikuLink 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** 等 Hi-Fi 编解码器，向你的头戴式耳机和入耳式耳机串流音频。Windows 本身不支持这些编解码器。
 
 - **直接使用你现有的蓝牙。** 便宜的 USB 适配器可以，许多笔记本电脑内置的 Intel、Realtek 或 MediaTek 蓝牙也可以。一键即可把适配器交还给 Windows。
 - **只在需要时工作的耳机麦克风。** 麦克风只在应用录音时打开，其余时间音乐保持完整音质。内置噪声抑制。
 - **无需额外工具。** 在应用内即可完成适配器设置。
 
-![BlueCaster 的编解码器页面，正在以 LDAC 990 kbps / 96 kHz 向 Sony WH-1000XM4 串流，Windows 快速设置上方显示着 BlueCaster 的卡片](../images/app_sample.png)
+![KikuLink 的编解码器页面，正在以 LDAC 990 kbps / 96 kHz 向 Sony WH-1000XM4 串流，Windows 快速设置上方显示着 KikuLink 的卡片](../images/app_sample.png)
 
 [开始使用](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/kiku-link){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 
@@ -44,11 +44,11 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 | LC3（LE Audio） 🧪 | 每声道 32--124 kbps | 16/24/32/48 kHz | 16 bit | 约 140 ms |
 | LC3 LL（LE Audio GMAP） 🧪 | 每声道 64--96 kbps | 32/48 kHz | 16 bit | 约 30 ms |
 
-延迟为典型值，并非使用 BlueCaster 实测。
+延迟为典型值，并非使用 KikuLink 实测。
 
 ### 各平台的编解码器支持情况（向耳机发送）
 
-| 编解码器 | Windows 10 内置 | Windows 11 内置 | Ubuntu 内置（PipeWire） | **BlueCaster**（Windows 10 / 11） |
+| 编解码器 | Windows 10 内置 | Windows 11 内置 | Ubuntu 内置（PipeWire） | **KikuLink**（Windows 10 / 11） |
 |:------|:-------------------:|:-------------------:|:--------------------------:|:----------------------------:|
 | LHDC V5 | ❌ | ❌ | ❌ | ✅ |
 | LDAC | ❌ | ❌ | ✅ | ✅ |
@@ -65,10 +65,10 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 | SSC（三星用于 Galaxy Buds 的编解码器） | ❌ | ❌ | ❌ | 🧪 开发者模式（[详情](advanced#ssc)） |
 | LC3（LE Audio） | ❌ | ✅ 需要支持 LE Audio 的硬件 | ✅ | 🧪 开发者模式（[详情](usage#le-audio)） |
 
-✅ 支持 · 🧪 实验性 · ❌ 不支持。“内置”指不使用 BlueCaster 时操作系统自带的蓝牙音频。Ubuntu 一列为 Ubuntu 26.04。
+✅ 支持 · 🧪 实验性 · ❌ 不支持。“内置”指不使用 KikuLink 时操作系统自带的蓝牙音频。Ubuntu 一列为 Ubuntu 26.04。
 
 {: .note }
-**只需要经典 aptX？** Windows 已经支持经典 aptX，这种情况不需要 BlueCaster。
+**只需要经典 aptX？** Windows 已经支持经典 aptX，这种情况不需要 KikuLink。
 
 ### 编解码器说明
 
@@ -86,7 +86,7 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** �
 
 ## 音频捕获模式
 
-| 模式 | BlueCaster 发送的内容 | 用途 |
+| 模式 | KikuLink 发送的内容 | 用途 |
 |:-----|:------------|:---------|
 | **默认设备** | 默认播放设备的全部声音 | 设置简单：所有声音都送到耳机 |
 | **虚拟设备** | VB-CABLE 或 VoiceMeeter 等虚拟音频设备 | 把部分应用送到蓝牙，其余仍从扬声器播放 |
@@ -127,7 +127,7 @@ flowchart TD
     usb -.-> hp["耳机"]
 ```
 
-BlueCaster 绕过 Windows 的蓝牙堆栈：[BTstack](https://github.com/bluekitchen/btstack) 通过 WinUSB 直接控制 USB 适配器。关闭窗口不会中断音频（[架构](architecture)）。
+KikuLink 绕过 Windows 的蓝牙堆栈：[BTstack](https://github.com/bluekitchen/btstack) 通过 WinUSB 直接控制 USB 适配器。关闭窗口不会中断音频（[架构](architecture)）。
 
 ## 更多内容
 

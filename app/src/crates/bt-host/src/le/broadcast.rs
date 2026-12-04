@@ -664,42 +664,42 @@ fn big_params(config: &BroadcastConfig, plan: &StreamPlan, groups: &[BroadcastGr
         .collect()
 }
 
-/// Max transport latency for every BIG from `BLUECASTER_AURACAST_LATENCY_MS`
+/// Max transport latency for every BIG from `KIKULINK_AURACAST_LATENCY_MS`
 /// (a test knob): with the presets' 60-65 ms the Zephyr LL (nRF5340) picks a
 /// 50 ms ISO interval with five SDUs per event, and stalls on the next BIG
 fn latency_override() -> Option<u16> {
-    let ms = std::env::var("BLUECASTER_AURACAST_LATENCY_MS").ok()?.trim().parse::<u16>().ok()?;
+    let ms = std::env::var("KIKULINK_AURACAST_LATENCY_MS").ok()?.trim().parse::<u16>().ok()?;
     (5..=4000).contains(&ms).then(|| {
-        tracing::info!("Auracast: max transport latency {ms} ms (BLUECASTER_AURACAST_LATENCY_MS)");
+        tracing::info!("Auracast: max transport latency {ms} ms (KIKULINK_AURACAST_LATENCY_MS)");
         ms
     })
 }
 
-/// `BLUECASTER_AURACAST_BIG_PACKING=interleaved` (a test knob): the BIS
+/// `KIKULINK_AURACAST_BIG_PACKING=interleaved` (a test knob): the BIS
 /// subevents of a BIG take turns instead of one BIS after the other
 /// (sequential): receivers of BIS 2 and 3 in a BIG of 4 did not sync to a
 /// BIG set up again, those of BIS 1 and 4 did
 fn packing() -> u8 {
     let interleaved =
-        std::env::var("BLUECASTER_AURACAST_BIG_PACKING").is_ok_and(|v| v.trim().eq_ignore_ascii_case("interleaved"));
+        std::env::var("KIKULINK_AURACAST_BIG_PACKING").is_ok_and(|v| v.trim().eq_ignore_ascii_case("interleaved"));
     if interleaved {
-        tracing::info!("Auracast: interleaved BIS packing (BLUECASTER_AURACAST_BIG_PACKING)");
+        tracing::info!("Auracast: interleaved BIS packing (KIKULINK_AURACAST_BIG_PACKING)");
     }
     u8::from(interleaved)
 }
 
-/// `BLUECASTER_AURACAST_NO_RECREATE=1` (a test knob): BIGs that send slowly
+/// `KIKULINK_AURACAST_NO_RECREATE=1` (a test knob): BIGs that send slowly
 /// are left as they are
 fn recreate_off() -> bool {
-    std::env::var("BLUECASTER_AURACAST_NO_RECREATE").is_ok_and(|v| v.trim() == "1")
+    std::env::var("KIKULINK_AURACAST_NO_RECREATE").is_ok_and(|v| v.trim() == "1")
 }
 
-/// Retransmissions for every BIG from `BLUECASTER_AURACAST_RTN` (a test
+/// Retransmissions for every BIG from `KIKULINK_AURACAST_RTN` (a test
 /// knob): fewer repeats, less air time for four BIS at 48 kHz
 fn rtn_override() -> Option<u8> {
-    let rtn = std::env::var("BLUECASTER_AURACAST_RTN").ok()?.trim().parse::<u8>().ok()?;
+    let rtn = std::env::var("KIKULINK_AURACAST_RTN").ok()?.trim().parse::<u8>().ok()?;
     (rtn <= 15).then(|| {
-        tracing::info!("Auracast: RTN {rtn} (BLUECASTER_AURACAST_RTN)");
+        tracing::info!("Auracast: RTN {rtn} (KIKULINK_AURACAST_RTN)");
         rtn
     })
 }

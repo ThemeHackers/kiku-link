@@ -1,6 +1,6 @@
-//! Taking over the pairings Windows' Bluetooth made with the adapter BlueCaster
+//! Taking over the pairings Windows' Bluetooth made with the adapter KikuLink
 //! now has on WinUSB (issue #86): in the setup's device step only. Shown only
-//! while Windows paired an audio device through this adapter that BlueCaster
+//! while Windows paired an audio device through this adapter that KikuLink
 //! has not saved (other radios' pairings are no use here, and Windows may
 //! have no radio running at all). Its button lists those devices, all ticked;
 //! the core reads the keys of the ticked ones after an administrator prompt

@@ -6,20 +6,20 @@ nav_order: 6
 
 # Licenses
 
-BlueCaster is dual-licensed under the **Apache License 2.0** or the **MIT License**, at your option (SPDX `Apache-2.0 OR MIT`).
+KikuLink is dual-licensed under the **Apache License 2.0** or the **MIT License**, at your option (SPDX `Apache-2.0 OR MIT`).
 
 License texts:
 
-- [LICENSE](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/LICENSE)
-- [LICENSE-APACHE](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/LICENSE-APACHE)
-- [LICENSE-MIT](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/LICENSE-MIT)
+- [LICENSE](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE)
+- [LICENSE-APACHE](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE-APACHE)
+- [LICENSE-MIT](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE-MIT)
 
 {: .warning }
-The distributed `bluecaster-core.exe` includes [BTstack](https://github.com/bluekitchen/btstack), whose license allows use and redistribution only for **personal, non-commercial purposes**. Because BlueCaster is distributed only as a complete set of programs, this restriction applies to the release as a whole. Commercial licenses are available from BlueKitchen GmbH.
+The distributed `kikulink-core.exe` includes [BTstack](https://github.com/bluekitchen/btstack), whose license allows use and redistribution only for **personal, non-commercial purposes**. Because KikuLink is distributed only as a complete set of programs, this restriction applies to the release as a whole. Commercial licenses are available from BlueKitchen GmbH.
 
 ## Third-party components
 
-**[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)** lists every third-party component.
+**[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)** lists every third-party component.
 
 - **Components**: BTstack, libldac, libopenaptx, fdk-aac, the LHDC V5 encoder, libopus, the SSC encoder, the aptX Adaptive encoder, the Rust crates, GPUI and others.
 - **For each component**: the pinned version, the license, the obligations, and patent, trademark and certification notes.

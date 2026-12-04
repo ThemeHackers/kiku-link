@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # 칩 지원 추가
 
-BlueCaster는 Bluetooth 어댑터를 WinUSB로 직접 다룹니다. 그래서 어댑터를 작동시키려면 제조사의 Windows 드라이버가 하는 일을 BlueCaster가 대신 해야 합니다. 많은 칩에서는 시작할 때마다 펌웨어를 로드해야 합니다.
+KikuLink는 Bluetooth 어댑터를 WinUSB로 직접 다룹니다. 그래서 어댑터를 작동시키려면 제조사의 Windows 드라이버가 하는 일을 KikuLink가 대신 해야 합니다. 많은 칩에서는 시작할 때마다 펌웨어를 로드해야 합니다.
 
 | 제조사 | 지원 | 아직 실제 하드웨어에서 테스트하지 않음 | 아직 로더 없음 |
 |:--|:--|:--|:--|
@@ -38,13 +38,13 @@ BlueCaster는 Bluetooth 어댑터를 WinUSB로 직접 다룹니다. 그래서 �
 ## 준비 사항
 
 - Windows 10 / 11 PC에 연결한 해당 어댑터
-- BlueCaster 2.0.2 이상(아래 단계는 앱만 있으면 됩니다)
+- KikuLink 3.0 이상(아래 단계는 앱만 있으면 됩니다)
 - 로더를 작성하려면: [빌드](building)에 나온 빌드 환경, 그리고 Windows 드라이버의 동작을 기록할 [USBPcap](https://desowin.org/usbpcap/)과 [Wireshark](https://www.wireshark.org/)
 
-## 1단계: 어댑터를 BlueCaster에 맡기기
+## 1단계: 어댑터를 KikuLink에 맡기기
 
 1. **설정 > 개발자 모드**: 켬
-2. **어댑터**: 해당 어댑터 카드에서 **WinUSB 드라이버로 교체**를 클릭합니다(Windows가 관리자 권한을 요청합니다). BlueCaster가 아직 사용할 수 없는 칩에서는 이 버튼이 개발자 모드에서만 활성화됩니다.
+2. **어댑터**: 해당 어댑터 카드에서 **WinUSB 드라이버로 교체**를 클릭합니다(Windows가 관리자 권한을 요청합니다). KikuLink가 아직 사용할 수 없는 칩에서는 이 버튼이 개발자 모드에서만 활성화됩니다.
 3. 카드에 **다시 꽂거나 Windows 다시 시작**이 표시되면 안내대로 합니다.
 
 {: .warning }
@@ -56,7 +56,7 @@ BlueCaster는 Bluetooth 어댑터를 WinUSB로 직접 다룹니다. 그래서 �
 
 1. 어댑터 카드의 **펌웨어** 부분에서 **칩 정보 읽기**를 클릭합니다.
 2. 프로브가 실행되는 동안 Bluetooth 스택이 잠시 멈춥니다.
-3. 탐색기에 보고서가 표시됩니다. 보고서는 설정 폴더(`%APPDATA%\BlueCaster`)의 `logs\probe\`에 `probe-<date>_<time>.json`으로 저장되며, 최근 10개가 보관됩니다.
+3. 탐색기에 보고서가 표시됩니다. 보고서는 설정 폴더(`%APPDATA%\KikuLink`)의 `logs\probe\`에 `probe-<date>_<time>.json`으로 저장되며, 최근 10개가 보관됩니다.
 
 ### 프로브가 읽는 내용
 
@@ -82,10 +82,10 @@ BlueCaster는 Bluetooth 어댑터를 WinUSB로 직접 다룹니다. 그래서 �
 어댑터의 VID:PID 또는 인스턴스 ID(어댑터 카드에 표시됨)를 지정합니다.
 
 ```bat
-"%LOCALAPPDATA%\BlueCaster\bluecaster-core.exe" --cli -u 0e8d:7961 --probe
+"%LOCALAPPDATA%\KikuLink\kikulink-core.exe" --cli -u 0e8d:7961 --probe
 ```
 
-먼저 트레이에서 BlueCaster를 종료하세요. 어댑터는 한 번에 한 프로그램만 쓸 수 있습니다.
+먼저 트레이에서 KikuLink를 종료하세요. 어댑터는 한 번에 한 프로그램만 쓸 수 있습니다.
 
 ### 보고서 보내기
 
@@ -96,7 +96,7 @@ BlueCaster는 Bluetooth 어댑터를 WinUSB로 직접 다룹니다. 그래서 �
 
 보고서가 너무 길어 이슈에 들어가지 않으면 **Probe report** 칸이 비어 있고, 대신 탐색기에 파일이 표시됩니다. 파일을 이 칸에 끌어다 놓으세요. 파일이 없으면 GitHub에서 이슈를 만들 수 없습니다.
 
-- 보고서는 `%APPDATA%\BlueCaster\logs\probe`에 있습니다. 이름의 날짜가 가장 최근인 파일이 최신 보고서입니다.
+- 보고서는 `%APPDATA%\KikuLink\logs\probe`에 있습니다. 이름의 날짜가 가장 최근인 파일이 최신 보고서입니다.
 - 보고서에는 어댑터의 Bluetooth 주소와 이름이 들어 있습니다. 헤드폰에 관한 정보는 들어 있지 않습니다.
 - HCI 캡처를 포함한 **진단 패키지**(**진단** 화면)에도 프로브 보고서가 `probe/` 아래에 들어 있습니다.
 
@@ -125,12 +125,12 @@ BlueCaster는 Bluetooth 어댑터를 WinUSB로 직접 다룹니다. 그래서 �
 - 첫 HCI Reset 이전의 **Bulk OUT** 데이터: 일부 칩은 ACL 파이프로 펌웨어를 받습니다.
 - **파일의 출처**: 보낸 데이터를 다음 파일과 비교합니다.
   - 드라이버 폴더의 파일(장치 관리자 > 드라이버 세부 정보, 또는 `C:\Windows\System32\DriverStore\FileRepository\`)
-  - [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/)의 해당 칩 파일(`mediatek/`, `qca/`). 이 파일은 재배포가 허용되며 BlueCaster 사용자가 직접 다운로드할 수 있습니다.
+  - [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/)의 해당 칩 파일(`mediatek/`, `qca/`). 이 파일은 재배포가 허용되며 KikuLink 사용자가 직접 다운로드할 수 있습니다.
 
 드라이버가 단계 사이에 기다리는 시간도 적어 두세요(캡처의 타임스탬프 참고). 리셋 중인 칩은 응답하지 않습니다.
 
 {: .warning }
-캡처, 프로브 보고서, 제조사 문서를 바탕으로 작업하세요. Linux 커널의 `btmtk`나 `btqca` 드라이버 같은 GPL 코드를 복사하거나 비슷하게 따라 쓰지 마세요. BlueCaster는 Apache-2.0 또는 MIT 라이선스이므로, 이런 코드에서 파생된 로더는 포함할 수 없습니다.
+캡처, 프로브 보고서, 제조사 문서를 바탕으로 작업하세요. Linux 커널의 `btmtk`나 `btqca` 드라이버 같은 GPL 코드를 복사하거나 비슷하게 따라 쓰지 마세요. KikuLink는 Apache-2.0 또는 MIT 라이선스이므로, 이런 코드에서 파생된 로더는 포함할 수 없습니다.
 
 ## 빌드 없이 시험: 칩 스크립트 {#chip-scripts}
 
@@ -147,7 +147,7 @@ BlueCaster는 Bluetooth 어댑터를 WinUSB로 직접 다룹니다. 그래서 �
 4. **실행**을 클릭합니다. 각 줄의 응답이 아래에 표시됩니다.
 5. **보고서 보기**를 누르면 `logs\probe\`의 `script-<date>_<time>.json`이 열립니다. 보고서에는 스크립트도 들어 있습니다.
 
-명령줄에서는 `bluecaster-core --cli -u <adapter> --script <file>`을 실행합니다.
+명령줄에서는 `kikulink-core --cli -u <adapter> --script <file>`을 실행합니다.
 
 ### 스크립트 줄
 
@@ -188,8 +188,8 @@ upload-bulk patch.bin fc09 01      # 같은 것을 bulk OUT 파이프로
 | 크레이트(패키지) | 폴더 | 내용 |
 |:--|:--|:--|
 | `bt-host` | `app/src/crates/bt-host` | Bluetooth 호스트: 로더, 프로브, 칩 감지 |
-| `bluecaster-core`(라이브러리) | `app/src/crates/core` | 설정과 어댑터: 어떤 로더를 실행할지 |
-| `bluecaster-core-exe` | `app/src/core` | 서비스 실행 파일(`bluecaster-core.exe`): 창의 요청, 어댑터 안내 문구 |
+| `kikulink-core`(라이브러리) | `app/src/crates/core` | 설정과 어댑터: 어떤 로더를 실행할지 |
+| `kikulink-core-exe` | `app/src/core` | 서비스 실행 파일(`kikulink-core.exe`): 창의 요청, 어댑터 안내 문구 |
 
 뒤의 두 크레이트는 이름에 모두 "core"가 들어 있습니다. `cargo -p`에는 위의 패키지 이름을 지정합니다.
 
@@ -242,7 +242,7 @@ upload-bulk patch.bin fc09 01      # 같은 것을 bulk OUT 파이프로
 
 **펌웨어 파일**: 로더는 `FileReader`를 받아 **폴더 없는 파일 이름**(`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`)으로 파일을 요청합니다. 앱은 linux-firmware와 같은 구조로 두 곳에서 파일을 찾습니다.
 
-- 펌웨어 폴더(`%APPDATA%\BlueCaster\firmware`)
+- 펌웨어 폴더(`%APPDATA%\KikuLink\firmware`)
 - 그 안의 벤더 하위 폴더(`firmware\mediatek\`). 하위 폴더 이름은 6단계에서 정합니다.
 
 ### 패턴
@@ -377,7 +377,7 @@ Intel과 같은 방식으로 합니다(`intel_loader`로 검색).
 ### 문서
 
 13. `docs/setup.md`와 `docs/*/setup.md`(모든 언어)의 칩 표: Intel과 같은 행을 추가합니다.
-    - 행에는 다루는 칩, 펌웨어 파일, 그 위치를 적습니다. 위치는 펌웨어 폴더(`%APPDATA%\BlueCaster\firmware`) 또는 그 `<vendor>` 하위 폴더입니다.
+    - 행에는 다루는 칩, 펌웨어 파일, 그 위치를 적습니다. 위치는 펌웨어 폴더(`%APPDATA%\KikuLink\firmware`) 또는 그 `<vendor>` 하위 폴더입니다.
     - 창의 버튼은 각 언어의 `app/lang/*.json`에 있는 대로 씁니다. 어댑터 화면은 `ui.nav.adapter`, 그 폴더를 여는 버튼은 `firmware.open_folder`입니다.
     - 벤더 전체: "Not supported" 행에서 뺍니다. 일부 칩: 벤더를 그대로 두고 아직 지원되지 않는 칩의 이름을 적습니다.
     - 펌웨어 섹션 맨 위의 문장("Intel, MediaTek MT79xx, Qualcomm, Broadcom 어댑터는 각자의 펌웨어 파일이 필요할 수 있습니다")에 벤더를 추가합니다.
@@ -386,12 +386,12 @@ Intel과 같은 방식으로 합니다(`intel_loader`로 검색).
 
 ## 7단계: 어댑터에서 시험
 
-1. 저장소 루트에서 빌드합니다: `cargo build --release -p bluecaster-core-exe`.
+1. 저장소 루트에서 빌드합니다: `cargo build --release -p kikulink-core-exe`.
 2. 설치된 앱을 (트레이 아이콘에서) 종료합니다.
 3. HCI 캡처와 함께 명령줄에서 코어를 실행합니다.
 
    ```bat
-   target\release\bluecaster-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
+   target\release\kikulink-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
    ```
 
 4. 로그를 읽습니다. 로그에 각 단계가 표시됩니다. `loader.pklg`를 Wireshark에서 열면 모든 명령, 이벤트, 컨트롤 전송을 순서대로 볼 수 있습니다.

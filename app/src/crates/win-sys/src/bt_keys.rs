@@ -1,6 +1,6 @@
 //! The link keys (and LE keys) Windows' Bluetooth keeps for one radio, so that devices it
-//! paired with that radio (an adapter BlueCaster now drives with WinUSB) connect
-//! to BlueCaster without pairing again.
+//! paired with that radio (an adapter KikuLink now drives with WinUSB) connect
+//! to KikuLink without pairing again.
 //!
 //! Windows keeps them in
 //! HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys\<radio>,
@@ -11,10 +11,10 @@
 //! classic device Windows got LE keys of by CTKD has both). Only SYSTEM may
 //! read that key: an
 //! administrator gets in with the backup privilege (REG_OPTION_BACKUP_RESTORE),
-//! so the caller runs elevated (bluecaster-driver.exe `windows-keys`).
+//! so the caller runs elevated (kikulink-driver.exe `windows-keys`).
 //!
 //! `write_link_keys` goes the other way when the adapter goes back to
-//! Windows: BlueCaster's newer keys of the devices Windows paired too
+//! Windows: KikuLink's newer keys of the devices Windows paired too
 //! replace Windows' old ones, so those devices connect in Windows without
 //! pairing again. Writing takes the restore privilege as well.
 //!
@@ -329,7 +329,7 @@ fn hex(a: &[u8; 6]) -> String {
     a.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// What becomes of one of BlueCaster's keys when written to Windows
+/// What becomes of one of KikuLink's keys when written to Windows
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WriteAction {
     /// Windows has no key of that device for this radio (never paired it,
@@ -370,7 +370,7 @@ pub struct WrittenKeys {
     pub le_verified: usize,
 }
 
-/// Whether Windows' LE keys `windows` hold BlueCaster's `ours` already: the
+/// Whether Windows' LE keys `windows` hold KikuLink's `ours` already: the
 /// values written (LTK, key length, EDIV, ERand, and the IRK when there is
 /// one of ours)
 fn le_same(windows: &WindowsLeKey, ours: &WindowsLeKey) -> bool {
@@ -381,7 +381,7 @@ fn le_same(windows: &WindowsLeKey, ours: &WindowsLeKey) -> bool {
         && (ours.irk.is_none() || windows.irk == ours.irk)
 }
 
-/// Writes BlueCaster's link keys `keys` and LE keys `le` (empty: none) for
+/// Writes KikuLink's link keys `keys` and LE keys `le` (empty: none) for
 /// the radio `radio` (display order) where Windows keeps keys of that
 /// device already, so it uses the newer pairing; devices Windows never
 /// paired with that radio are left out. Each value written is read back.

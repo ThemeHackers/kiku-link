@@ -8,6 +8,6 @@ if errorlevel 1 (
     exit /b 1
 )
 pwsh -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" %*
-set "BLUECASTER_RC=%ERRORLEVEL%"
+set "KIKULINK_RC=%ERRORLEVEL%"
 if "%~1"=="" pause
-exit /b %BLUECASTER_RC%
+exit /b %KIKULINK_RC%

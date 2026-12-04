@@ -10,7 +10,7 @@
  * ATT server read / write callbacks), and reads of struct members
  * (hci_connection_t, avdtp_connection_t). No logic of its own beyond the
  * bookkeeping of that storage: every decision is made in Rust. Runs on the
- * BTstack run loop thread only, except bluecaster_wake().
+ * BTstack run loop thread only, except kikulink_wake().
  *
  * SPDX-License-Identifier: Apache-2.0 OR MIT
  */
@@ -64,46 +64,46 @@
 #include "ble/sm.h"
 
 /* ---- Implemented in Rust (btstack-sys/src/callbacks.rs) ---- */
-void bluecaster_rs_on_wake(void);
-void bluecaster_rs_on_timer(uint32_t id);
-void bluecaster_rs_on_packet(uint8_t source, uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size);
-int bluecaster_rs_transport_open(void);
-int bluecaster_rs_transport_close(void);
-int bluecaster_rs_transport_can_send(uint8_t packet_type);
-int bluecaster_rs_transport_send(uint8_t packet_type, const uint8_t *packet, int size);
-void bluecaster_rs_transport_set_sco_config(uint16_t voice_setting, uint8_t connections);
-void bluecaster_rs_log_packet(uint8_t packet_type, uint8_t in, const uint8_t *packet, uint16_t len);
-void bluecaster_rs_log_message(int level, const char *message);
-int bluecaster_rs_lk_get(const uint8_t *addr, uint8_t *key, int *type);
-void bluecaster_rs_lk_put(const uint8_t *addr, const uint8_t *key, int type);
-void bluecaster_rs_lk_delete(const uint8_t *addr);
-int bluecaster_rs_lk_at(int index, uint8_t *addr, uint8_t *key, int *type);
-int bluecaster_rs_tlv_get(uint32_t tag, uint8_t *buffer, uint32_t size);
-int bluecaster_rs_tlv_store(uint32_t tag, const uint8_t *data, uint32_t size);
-void bluecaster_rs_tlv_delete(uint32_t tag);
-uint16_t bluecaster_rs_att_read(uint16_t con, uint16_t handle, uint16_t offset, uint8_t *buffer, uint16_t buffer_size);
-int bluecaster_rs_att_write(uint16_t con, uint16_t handle, uint16_t mode, uint16_t offset, const uint8_t *buffer,
+void kikulink_rs_on_wake(void);
+void kikulink_rs_on_timer(uint32_t id);
+void kikulink_rs_on_packet(uint8_t source, uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size);
+int kikulink_rs_transport_open(void);
+int kikulink_rs_transport_close(void);
+int kikulink_rs_transport_can_send(uint8_t packet_type);
+int kikulink_rs_transport_send(uint8_t packet_type, const uint8_t *packet, int size);
+void kikulink_rs_transport_set_sco_config(uint16_t voice_setting, uint8_t connections);
+void kikulink_rs_log_packet(uint8_t packet_type, uint8_t in, const uint8_t *packet, uint16_t len);
+void kikulink_rs_log_message(int level, const char *message);
+int kikulink_rs_lk_get(const uint8_t *addr, uint8_t *key, int *type);
+void kikulink_rs_lk_put(const uint8_t *addr, const uint8_t *key, int type);
+void kikulink_rs_lk_delete(const uint8_t *addr);
+int kikulink_rs_lk_at(int index, uint8_t *addr, uint8_t *key, int *type);
+int kikulink_rs_tlv_get(uint32_t tag, uint8_t *buffer, uint32_t size);
+int kikulink_rs_tlv_store(uint32_t tag, const uint8_t *data, uint32_t size);
+void kikulink_rs_tlv_delete(uint32_t tag);
+uint16_t kikulink_rs_att_read(uint16_t con, uint16_t handle, uint16_t offset, uint8_t *buffer, uint16_t buffer_size);
+int kikulink_rs_att_write(uint16_t con, uint16_t handle, uint16_t mode, uint16_t offset, const uint8_t *buffer,
                         uint16_t size);
-void bluecaster_rs_att_can_send(uint16_t con);
-void bluecaster_rs_le_disconnected(uint16_t con);
+void kikulink_rs_att_can_send(uint16_t con);
+void kikulink_rs_le_disconnected(uint16_t con);
 /* Called by the patched sm.c (btstack-sys build.rs, patched_sm) */
-int bluecaster_rs_ctkd_enabled(void);
-int bluecaster_rs_ctkd_wanted(const uint8_t *addr);
-int bluecaster_ctkd_enabled(void) { return bluecaster_rs_ctkd_enabled(); }
-int bluecaster_ctkd_wanted(const unsigned char *addr) { return bluecaster_rs_ctkd_wanted(addr); }
-void bluecaster_rs_ctkd_note(const uint8_t *addr, int what);
-void bluecaster_ctkd_note(const unsigned char *addr, int what) { bluecaster_rs_ctkd_note(addr, what); }
-void bluecaster_rs_ctkd_from_le(int why, int addr_type, const uint8_t *addr, const uint8_t *key, int key_type);
-void bluecaster_ctkd_from_le(int why, int addr_type, const unsigned char *addr, const unsigned char *key,
+int kikulink_rs_ctkd_enabled(void);
+int kikulink_rs_ctkd_wanted(const uint8_t *addr);
+int kikulink_ctkd_enabled(void) { return kikulink_rs_ctkd_enabled(); }
+int kikulink_ctkd_wanted(const unsigned char *addr) { return kikulink_rs_ctkd_wanted(addr); }
+void kikulink_rs_ctkd_note(const uint8_t *addr, int what);
+void kikulink_ctkd_note(const unsigned char *addr, int what) { kikulink_rs_ctkd_note(addr, what); }
+void kikulink_rs_ctkd_from_le(int why, int addr_type, const uint8_t *addr, const uint8_t *key, int key_type);
+void kikulink_ctkd_from_le(int why, int addr_type, const unsigned char *addr, const unsigned char *key,
                              int key_type) {
-    bluecaster_rs_ctkd_from_le(why, addr_type, addr, key, key_type);
+    kikulink_rs_ctkd_from_le(why, addr_type, addr, key, key_type);
 }
 /* Called by the patched le_device_db_tlv.c (patched_le_device_db) */
-void bluecaster_rs_le_bond_evicted(int index, int addr_type, const uint8_t *addr);
-int bluecaster_le_bond_in_use(int index);
-void bluecaster_le_bond_evicted(int index, int addr_type, const unsigned char *addr);
+void kikulink_rs_le_bond_evicted(int index, int addr_type, const uint8_t *addr);
+int kikulink_le_bond_in_use(int index);
+void kikulink_le_bond_evicted(int index, int addr_type, const unsigned char *addr);
 /* Called by the patched att_server.c (patched_att_server) */
-uint32_t bluecaster_ccc_tag(uint32_t slot);
+uint32_t kikulink_ccc_tag(uint32_t slot);
 
 static void cig_slot_release(uint8_t cig_id);
 
@@ -118,10 +118,10 @@ static void wake_callback(void *context) {
     (void)context;
     /* Cleared first: a wake that comes while Rust runs queues a new callback */
     InterlockedExchange(&wake_pending, 0);
-    bluecaster_rs_on_wake();
+    kikulink_rs_on_wake();
 }
 
-void bluecaster_runloop_init(void) {
+void kikulink_runloop_init(void) {
     btstack_run_loop_init(btstack_run_loop_windows_get_instance());
     memset(&wake_registration, 0, sizeof(wake_registration));
     wake_registration.callback = &wake_callback;
@@ -130,21 +130,21 @@ void bluecaster_runloop_init(void) {
 
 /* Any thread. One callback in the run loop's list at a time: the
  * registration is a list element and must not be added twice. */
-void bluecaster_wake(void) {
+void kikulink_wake(void) {
     if (InterlockedExchange(&wake_pending, 1) == 0) {
         btstack_run_loop_execute_on_main_thread(&wake_registration);
     }
 }
 
-#define BLUECASTER_MAX_TIMERS 16
-static btstack_timer_source_t timers[BLUECASTER_MAX_TIMERS];
+#define KIKULINK_MAX_TIMERS 16
+static btstack_timer_source_t timers[KIKULINK_MAX_TIMERS];
 
 static void timer_callback(btstack_timer_source_t *ts) {
-    bluecaster_rs_on_timer((uint32_t)(uintptr_t)btstack_run_loop_get_timer_context(ts));
+    kikulink_rs_on_timer((uint32_t)(uintptr_t)btstack_run_loop_get_timer_context(ts));
 }
 
-int bluecaster_timer_start(uint32_t id, uint32_t timeout_ms) {
-    if (id >= BLUECASTER_MAX_TIMERS) return 0;
+int kikulink_timer_start(uint32_t id, uint32_t timeout_ms) {
+    if (id >= KIKULINK_MAX_TIMERS) return 0;
     btstack_timer_source_t *t = &timers[id];
     btstack_run_loop_remove_timer(t);
     btstack_run_loop_set_timer_handler(t, &timer_callback);
@@ -154,13 +154,13 @@ int bluecaster_timer_start(uint32_t id, uint32_t timeout_ms) {
     return 1;
 }
 
-void bluecaster_timer_stop(uint32_t id) {
-    if (id >= BLUECASTER_MAX_TIMERS) return;
+void kikulink_timer_stop(uint32_t id) {
+    if (id >= KIKULINK_MAX_TIMERS) return;
     btstack_run_loop_remove_timer(&timers[id]);
 }
 
-void bluecaster_timers_clear(void) {
-    for (int i = 0; i < BLUECASTER_MAX_TIMERS; i++) btstack_run_loop_remove_timer(&timers[i]);
+void kikulink_timers_clear(void) {
+    for (int i = 0; i < KIKULINK_MAX_TIMERS; i++) btstack_run_loop_remove_timer(&timers[i]);
 }
 
 /* ======================================================================== */
@@ -172,13 +172,13 @@ static void (*transport_packet_handler)(uint8_t packet_type, uint8_t *packet, ui
 static uint8_t transport_rx_buffer[HCI_INCOMING_PRE_BUFFER_SIZE + HCI_ACL_PAYLOAD_SIZE + 4 + 260];
 
 static void transport_init(const void *config) { (void)config; }
-static int transport_open(void) { return bluecaster_rs_transport_open(); }
-static int transport_close(void) { return bluecaster_rs_transport_close(); }
+static int transport_open(void) { return kikulink_rs_transport_open(); }
+static int transport_close(void) { return kikulink_rs_transport_close(); }
 static void transport_register_packet_handler(void (*handler)(uint8_t, uint8_t *, uint16_t)) {
     transport_packet_handler = handler;
 }
 static int transport_can_send_packet_now(uint8_t packet_type) {
-    return bluecaster_rs_transport_can_send(packet_type);
+    return kikulink_rs_transport_can_send(packet_type);
 }
 static int transport_send_packet(uint8_t packet_type, uint8_t *packet, int size) {
     /* LE Remove CIG: hci.c took the CIG out of its list when it sent this,
@@ -187,21 +187,21 @@ static int transport_send_packet(uint8_t packet_type, uint8_t *packet, int size)
         little_endian_read_16(packet, 0) == HCI_OPCODE_HCI_LE_REMOVE_CIG) {
         cig_slot_release(packet[3]);
     }
-    return bluecaster_rs_transport_send(packet_type, packet, size);
+    return kikulink_rs_transport_send(packet_type, packet, size);
 }
 
 static void transport_set_sco_config(uint16_t voice_setting, int num_connections) {
-    bluecaster_rs_transport_set_sco_config(voice_setting, num_connections < 0 ? 0 : (uint8_t)num_connections);
+    kikulink_rs_transport_set_sco_config(voice_setting, num_connections < 0 ? 0 : (uint8_t)num_connections);
 }
 
 /* Synchronous (send_packet returns when the packet is out, e.g. TCP): no
  * can_send_packet_now, HCI frees its buffer at once */
 static const hci_transport_t transport_sync = {
-    "bluecaster-sync", &transport_init, &transport_open, &transport_close,
+    "kikulink-sync", &transport_init, &transport_open, &transport_close,
     &transport_register_packet_handler, NULL, &transport_send_packet, NULL, NULL, NULL};
 /* Asynchronous (USB): HCI waits for HCI_EVENT_TRANSPORT_PACKET_SENT */
 static const hci_transport_t transport_async = {
-    "bluecaster-async", &transport_init, &transport_open, &transport_close,
+    "kikulink-async", &transport_init, &transport_open, &transport_close,
     &transport_register_packet_handler, &transport_can_send_packet_now, &transport_send_packet,
     NULL, NULL, NULL};
 /* Asynchronous with SCO over USB isochronous: hci.c checks for the name
@@ -209,12 +209,12 @@ static const hci_transport_t transport_async = {
  * takes HCI_EVENT_SCO_CAN_SEND_NOW from the transport as its single send
  * token, and calls set_sco_config when SCO connections come and go. */
 static const hci_transport_t transport_h2 = {
-    "H2_BLUECASTER", &transport_init, &transport_open, &transport_close,
+    "H2_KIKULINK", &transport_init, &transport_open, &transport_close,
     &transport_register_packet_handler, &transport_can_send_packet_now, &transport_send_packet,
     NULL, NULL, &transport_set_sco_config};
 
 /* kind: 0 synchronous, 1 asynchronous, 2 asynchronous H2 (USB with SCO) */
-const hci_transport_t *bluecaster_transport_instance(int kind) {
+const hci_transport_t *kikulink_transport_instance(int kind) {
     switch (kind) {
         case 2: return &transport_h2;
         case 1: return &transport_async;
@@ -223,7 +223,7 @@ const hci_transport_t *bluecaster_transport_instance(int kind) {
 }
 
 /* Returns 0 if the packet does not fit or no handler is registered */
-int bluecaster_transport_deliver(uint8_t packet_type, const uint8_t *packet, uint16_t size) {
+int kikulink_transport_deliver(uint8_t packet_type, const uint8_t *packet, uint16_t size) {
     if (transport_packet_handler == NULL) return 0;
     if ((size_t)size > sizeof(transport_rx_buffer) - HCI_INCOMING_PRE_BUFFER_SIZE) return 0;
     uint8_t *p = &transport_rx_buffer[HCI_INCOMING_PRE_BUFFER_SIZE];
@@ -232,7 +232,7 @@ int bluecaster_transport_deliver(uint8_t packet_type, const uint8_t *packet, uin
     return 1;
 }
 
-void bluecaster_transport_packet_sent(void) {
+void kikulink_transport_packet_sent(void) {
     static uint8_t sent[] = {HCI_EVENT_TRANSPORT_PACKET_SENT, 0};
     if (transport_packet_handler) transport_packet_handler(HCI_EVENT_PACKET, sent, sizeof(sent));
 }
@@ -243,17 +243,17 @@ void bluecaster_transport_packet_sent(void) {
  * num_cmd_packets for opcodes it does not track), so this is safe for
  * commands it does not wait on itself; the caller passes only its own link
  * reads. Its own buffer: the transport's may be in use further up. */
-void bluecaster_hci_command_status_inject(uint16_t opcode, uint8_t status) {
+void kikulink_hci_command_status_inject(uint16_t opcode, uint8_t status) {
     uint8_t event[6] = {HCI_EVENT_COMMAND_STATUS, 4, status, 1, (uint8_t)(opcode & 0xff), (uint8_t)(opcode >> 8)};
     if (transport_packet_handler) transport_packet_handler(HCI_EVENT_PACKET, event, sizeof(event));
 }
 
 static void handler_sco(uint8_t t, uint16_t c, uint8_t *p, uint16_t s);
 
-/* kind as bluecaster_transport_instance */
-void bluecaster_hci_init(int kind) {
+/* kind as kikulink_transport_instance */
+void kikulink_hci_init(int kind) {
     transport_packet_handler = NULL;
-    hci_init(bluecaster_transport_instance(kind), NULL);
+    hci_init(kikulink_transport_instance(kind), NULL);
     /* hci.c calls the SCO handler without a NULL check when it emits
      * HCI_EVENT_SCO_CAN_SEND_NOW: registered before anything can ask */
     hci_register_sco_packet_handler(&handler_sco);
@@ -266,18 +266,18 @@ void bluecaster_hci_init(int kind) {
 static void dump_reset(void) {}
 
 static void dump_log_packet(uint8_t packet_type, uint8_t in, uint8_t *packet, uint16_t len) {
-    bluecaster_rs_log_packet(packet_type, in, packet, len);
+    kikulink_rs_log_packet(packet_type, in, packet, len);
 }
 
 static void dump_log_message(int log_level, const char *format, va_list argptr) {
     char buffer[512];
     vsnprintf(buffer, sizeof(buffer), format, argptr);
-    bluecaster_rs_log_message(log_level, buffer);
+    kikulink_rs_log_message(log_level, buffer);
 }
 
 static const hci_dump_t hci_dump_rust = {&dump_reset, &dump_log_packet, &dump_log_message};
 
-void bluecaster_hci_dump_init(void) {
+void kikulink_hci_dump_init(void) {
     hci_dump_init(&hci_dump_rust);
 }
 
@@ -291,16 +291,16 @@ static void lk_close(void) {}
 
 static int lk_get_link_key(bd_addr_t bd_addr, link_key_t link_key, link_key_type_t *type) {
     int t = 0;
-    if (!bluecaster_rs_lk_get(bd_addr, link_key, &t)) return 0;
+    if (!kikulink_rs_lk_get(bd_addr, link_key, &t)) return 0;
     *type = (link_key_type_t)t;
     return 1;
 }
 
 static void lk_put_link_key(bd_addr_t bd_addr, link_key_t link_key, link_key_type_t type) {
-    bluecaster_rs_lk_put(bd_addr, link_key, (int)type);
+    kikulink_rs_lk_put(bd_addr, link_key, (int)type);
 }
 
-static void lk_delete_link_key(bd_addr_t bd_addr) { bluecaster_rs_lk_delete(bd_addr); }
+static void lk_delete_link_key(bd_addr_t bd_addr) { kikulink_rs_lk_delete(bd_addr); }
 
 /* The iterator is an index into the Rust store (deleting while iterating
  * is allowed and shifts the entries, as in v1's file DB) */
@@ -313,7 +313,7 @@ static int lk_iterator_get_next(btstack_link_key_iterator_t *it, bd_addr_t bd_ad
                                 link_key_type_t *type) {
     int index = (int)(intptr_t)it->context;
     int t = 0;
-    if (!bluecaster_rs_lk_at(index, bd_addr, link_key, &t)) return 0;
+    if (!kikulink_rs_lk_at(index, bd_addr, link_key, &t)) return 0;
     it->context = (void *)(intptr_t)(index + 1);
     *type = (link_key_type_t)t;
     return 1;
@@ -325,7 +325,7 @@ static const btstack_link_key_db_t link_key_db_rust = {
     &lk_open, &lk_set_local_bd_addr, &lk_close, &lk_get_link_key, &lk_put_link_key,
     &lk_delete_link_key, &lk_iterator_init, &lk_iterator_get_next, &lk_iterator_done};
 
-void bluecaster_set_link_key_db(int rust_store) {
+void kikulink_set_link_key_db(int rust_store) {
     hci_set_link_key_db(rust_store ? &link_key_db_rust : btstack_link_key_db_memory_instance());
 }
 
@@ -354,7 +354,7 @@ enum {
     SOURCE_L2CAP_CLASSIC = 17,
 };
 
-/* A keyboard being added that may ask for a passkey (bluecaster_hid_pairing_target) */
+/* A keyboard being added that may ask for a passkey (kikulink_hid_pairing_target) */
 static int hid_pairing_armed;
 static bd_addr_t hid_pairing_addr;
 
@@ -368,36 +368,36 @@ static void handler_hci(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) {
         int display = hid_pairing_armed && bd_addr_cmp(a, hid_pairing_addr) == 0;
         gap_ssp_set_io_capability(display ? SSP_IO_CAPABILITY_DISPLAY_ONLY : SSP_IO_CAPABILITY_NO_INPUT_NO_OUTPUT);
     }
-    bluecaster_rs_on_packet(SOURCE_HCI, t, c, p, s);
+    kikulink_rs_on_packet(SOURCE_HCI, t, c, p, s);
 }
-static void handler_a2dp(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_A2DP, t, c, p, s); }
-static void handler_avdtp_sink(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_AVDTP_SINK, t, c, p, s); }
-static void handler_avrcp(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_AVRCP, t, c, p, s); }
-static void handler_avrcp_ct(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_AVRCP_CONTROLLER, t, c, p, s); }
-static void handler_avrcp_tg(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_AVRCP_TARGET, t, c, p, s); }
-static void handler_sm(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_SM, t, c, p, s); }
-static void handler_gatt_client(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_GATT_CLIENT, t, c, p, s); }
-static void handler_att_server(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_ATT_SERVER, t, c, p, s); }
-static void handler_hfp(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_HFP, t, c, p, s); }
-static void handler_iso(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_ISO, t, c, p, s); }
-static void handler_rfcomm(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_RFCOMM, t, c, p, s); }
-static void handler_sdp_client(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_SDP_CLIENT, t, c, p, s); }
-static void handler_sdp_services(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_SDP_SERVICES, t, c, p, s); }
+static void handler_a2dp(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_A2DP, t, c, p, s); }
+static void handler_avdtp_sink(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_AVDTP_SINK, t, c, p, s); }
+static void handler_avrcp(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_AVRCP, t, c, p, s); }
+static void handler_avrcp_ct(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_AVRCP_CONTROLLER, t, c, p, s); }
+static void handler_avrcp_tg(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_AVRCP_TARGET, t, c, p, s); }
+static void handler_sm(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_SM, t, c, p, s); }
+static void handler_gatt_client(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_GATT_CLIENT, t, c, p, s); }
+static void handler_att_server(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_ATT_SERVER, t, c, p, s); }
+static void handler_hfp(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_HFP, t, c, p, s); }
+static void handler_iso(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_ISO, t, c, p, s); }
+static void handler_rfcomm(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_RFCOMM, t, c, p, s); }
+static void handler_sdp_client(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_SDP_CLIENT, t, c, p, s); }
+static void handler_sdp_services(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_SDP_SERVICES, t, c, p, s); }
 /* SCO data (HCI_SCO_DATA_PACKET) and HCI_EVENT_SCO_CAN_SEND_NOW */
-static void handler_sco(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_SCO, t, c, p, s); }
+static void handler_sco(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_SCO, t, c, p, s); }
 
 /* HID host events (HCI_EVENT_HID_META), reports included */
-static void handler_hid(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { bluecaster_rs_on_packet(SOURCE_HID, t, c, p, s); }
+static void handler_hid(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) { kikulink_rs_on_packet(SOURCE_HID, t, c, p, s); }
 
 static btstack_packet_callback_registration_t hci_event_registration;
 
-void bluecaster_add_hci_event_handler(void) {
+void kikulink_add_hci_event_handler(void) {
     memset(&hci_event_registration, 0, sizeof(hci_event_registration));
     hci_event_registration.callback = &handler_hci;
     hci_add_event_handler(&hci_event_registration);
 }
 
-void bluecaster_a2dp_source_init(void) {
+void kikulink_a2dp_source_init(void) {
     a2dp_source_init();
     a2dp_source_register_packet_handler(&handler_a2dp);
     /* No sink SEPs are registered, so the AVDTP sink callback only gets the
@@ -405,7 +405,7 @@ void bluecaster_a2dp_source_init(void) {
     avdtp_register_sink_packet_handler(&handler_avdtp_sink);
 }
 
-void bluecaster_avrcp_init(void) {
+void kikulink_avrcp_init(void) {
     avrcp_init();
     avrcp_register_packet_handler(&handler_avrcp);
     avrcp_controller_init();
@@ -424,26 +424,26 @@ static uint8_t hid_descriptor_storage[4096];
 /* Output reports (the keyboard lights): hid_host_send_report keeps the
  * pointer until the interrupt channel can send, so each link has its own
  * copy here. A report sent again before the last one went out replaces it. */
-#define BLUECASTER_HID_OUTPUT_LINKS 8
-#define BLUECASTER_HID_OUTPUT_MAX 64
+#define KIKULINK_HID_OUTPUT_LINKS 8
+#define KIKULINK_HID_OUTPUT_MAX 64
 static struct {
     uint16_t cid;
-    uint8_t data[BLUECASTER_HID_OUTPUT_MAX];
-} hid_output[BLUECASTER_HID_OUTPUT_LINKS];
+    uint8_t data[KIKULINK_HID_OUTPUT_MAX];
+} hid_output[KIKULINK_HID_OUTPUT_LINKS];
 
-void bluecaster_hid_host_init(void) {
+void kikulink_hid_host_init(void) {
     hid_host_init(hid_descriptor_storage, sizeof(hid_descriptor_storage));
     hid_host_register_packet_handler(&handler_hid);
 }
 
-void bluecaster_hid_host_deinit(void) {
+void kikulink_hid_host_deinit(void) {
     hid_host_deinit();
     memset(hid_output, 0, sizeof(hid_output));
 }
 
 /* Classic: the device answered as a display in its pairing (see
  * handler_hci); NULL: none, and the IO capability is the usual one again */
-void bluecaster_hid_pairing_target(const uint8_t *addr) {
+void kikulink_hid_pairing_target(const uint8_t *addr) {
     hid_pairing_armed = addr != NULL;
     if (addr) {
         memcpy(hid_pairing_addr, addr, sizeof(bd_addr_t));
@@ -455,31 +455,31 @@ void bluecaster_hid_pairing_target(const uint8_t *addr) {
 /* LE: the next pairing SM starts offers a display (1) or no input, no
  * output (0, the usual one). MITM stays as configured: a device that does
  * not ask for it pairs with Just Works either way. */
-void bluecaster_sm_passkey_display(int display) {
+void kikulink_sm_passkey_display(int display) {
     sm_set_io_capabilities(display ? IO_CAPABILITY_DISPLAY_ONLY : IO_CAPABILITY_NO_INPUT_NO_OUTPUT);
 }
 
-uint8_t bluecaster_hid_host_connect(const uint8_t *addr, uint16_t *out_cid) {
+uint8_t kikulink_hid_host_connect(const uint8_t *addr, uint16_t *out_cid) {
     bd_addr_t a;
     memcpy(a, addr, sizeof(a));
     return hid_host_connect(a, HID_PROTOCOL_MODE_REPORT, out_cid);
 }
 
-uint8_t bluecaster_hid_host_accept(uint16_t hid_cid) {
+uint8_t kikulink_hid_host_accept(uint16_t hid_cid) {
     return hid_host_accept_connection(hid_cid, HID_PROTOCOL_MODE_REPORT);
 }
 
-uint8_t bluecaster_hid_host_decline(uint16_t hid_cid) {
+uint8_t kikulink_hid_host_decline(uint16_t hid_cid) {
     return hid_host_decline_connection(hid_cid);
 }
 
-void bluecaster_hid_host_disconnect(uint16_t hid_cid) {
+void kikulink_hid_host_disconnect(uint16_t hid_cid) {
     hid_host_disconnect(hid_cid);
 }
 
 /* The device's report descriptor, copied to `out`; 0 when there is none or
  * it does not fit */
-uint16_t bluecaster_hid_host_descriptor(uint16_t hid_cid, uint8_t *out, uint16_t max) {
+uint16_t kikulink_hid_host_descriptor(uint16_t hid_cid, uint8_t *out, uint16_t max) {
     const uint8_t *data = hid_descriptor_storage_get_descriptor_data(hid_cid);
     uint16_t len = hid_descriptor_storage_get_descriptor_len(hid_cid);
     if (data == NULL || len == 0 || len > max) return 0;
@@ -489,10 +489,10 @@ uint16_t bluecaster_hid_host_descriptor(uint16_t hid_cid, uint8_t *out, uint16_t
 
 /* An output report on the interrupt channel; report_id 0xFFFF: the device
  * has no report IDs */
-uint8_t bluecaster_hid_host_send_output(uint16_t hid_cid, uint16_t report_id, const uint8_t *data, uint16_t len) {
+uint8_t kikulink_hid_host_send_output(uint16_t hid_cid, uint16_t report_id, const uint8_t *data, uint16_t len) {
     int slot = -1;
-    if (hid_cid == 0 || len > BLUECASTER_HID_OUTPUT_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
-    for (int i = 0; i < BLUECASTER_HID_OUTPUT_LINKS; i++) {
+    if (hid_cid == 0 || len > KIKULINK_HID_OUTPUT_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+    for (int i = 0; i < KIKULINK_HID_OUTPUT_LINKS; i++) {
         if (hid_output[i].cid == hid_cid) { slot = i; break; }
         if (slot < 0 && hid_output[i].cid == 0) slot = i;
     }
@@ -503,8 +503,8 @@ uint8_t bluecaster_hid_host_send_output(uint16_t hid_cid, uint16_t report_id, co
 }
 
 /* The link is closed: its output copy is free again */
-void bluecaster_hid_host_output_closed(uint16_t hid_cid) {
-    for (int i = 0; i < BLUECASTER_HID_OUTPUT_LINKS; i++) {
+void kikulink_hid_host_output_closed(uint16_t hid_cid) {
+    for (int i = 0; i < KIKULINK_HID_OUTPUT_LINKS; i++) {
         if (hid_output[i].cid == hid_cid) hid_output[i].cid = 0;
     }
 }
@@ -514,7 +514,7 @@ void bluecaster_hid_host_output_closed(uint16_t hid_cid) {
 /* with voice the audio connection (headset microphone, developer mode)     */
 /* ======================================================================== */
 
-#define BLUECASTER_HFP_RFCOMM_CHANNEL 4
+#define KIKULINK_HFP_RFCOMM_CHANNEL 4
 
 static uint8_t sdp_hfp_ag_service[200];
 static uint8_t hfp_codecs_cvsd[] = { HFP_CODEC_CVSD };
@@ -540,7 +540,7 @@ static int hfp_voice_on;
 
 /* voice: codec negotiation with LC3-SWB, mSBC and CVSD, eSCO S4 (the
  * headset microphone); otherwise CVSD only, for the battery level */
-void bluecaster_hfp_ag_init(int voice) {
+void kikulink_hfp_ag_init(int voice) {
     uint16_t features = (1 << HFP_AGSF_HF_INDICATORS) | (1 << HFP_AGSF_EXTENDED_ERROR_RESULT_CODES);
     uint8_t *codecs = hfp_codecs_cvsd;
     uint8_t codecs_nr = sizeof(hfp_codecs_cvsd);
@@ -550,7 +550,7 @@ void bluecaster_hfp_ag_init(int voice) {
         codecs = hfp_codecs_voice;
         codecs_nr = sizeof(hfp_codecs_voice);
     }
-    hfp_ag_init(BLUECASTER_HFP_RFCOMM_CHANNEL);
+    hfp_ag_init(KIKULINK_HFP_RFCOMM_CHANNEL);
     hfp_ag_init_supported_features(features);
     hfp_ag_init_codecs(codecs_nr, codecs);
     hfp_ag_init_ag_indicators(sizeof(hfp_ag_indicators) / sizeof(hfp_ag_indicators[0]), hfp_ag_indicators);
@@ -571,30 +571,30 @@ void bluecaster_hfp_ag_init(int voice) {
     uint16_t sdp_features = features;
     if (voice) sdp_features |= (1 << HFP_HFSF_CODEC_NEGOTIATION);
     hfp_ag_create_sdp_record_with_codecs(sdp_hfp_ag_service, sdp_create_service_record_handle(),
-                                         BLUECASTER_HFP_RFCOMM_CHANNEL, "BlueCaster", 0, sdp_features, codecs_nr,
+                                         KIKULINK_HFP_RFCOMM_CHANNEL, "KikuLink", 0, sdp_features, codecs_nr,
                                          codecs);
     sdp_register_service(sdp_hfp_ag_service);
     hfp_ag_register_packet_handler(&handler_hfp);
 }
 
-uint8_t bluecaster_hfp_ag_connect(const uint8_t *addr) {
+uint8_t kikulink_hfp_ag_connect(const uint8_t *addr) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     return hfp_ag_establish_service_level_connection(a);
 }
 
-uint8_t bluecaster_hfp_ag_release(uint16_t acl_handle) {
+uint8_t kikulink_hfp_ag_release(uint16_t acl_handle) {
     return hfp_ag_release_service_level_connection(acl_handle);
 }
 
 /* Audio connection on the service level connection of `acl_handle` (codec
  * negotiation first when both sides support it). The result comes as
  * HFP_SUBEVENT_AUDIO_CONNECTION_ESTABLISHED / _RELEASED (SOURCE_HFP). */
-uint8_t bluecaster_hfp_ag_audio_connect(uint16_t acl_handle) {
+uint8_t kikulink_hfp_ag_audio_connect(uint16_t acl_handle) {
     return hfp_ag_establish_audio_connection(acl_handle);
 }
 
-uint8_t bluecaster_hfp_ag_audio_release(uint16_t acl_handle) {
+uint8_t kikulink_hfp_ag_audio_release(uint16_t acl_handle) {
     return hfp_ag_release_audio_connection(acl_handle);
 }
 
@@ -602,7 +602,7 @@ uint8_t bluecaster_hfp_ag_audio_release(uint16_t acl_handle) {
  * LC3-SWB) on the service level connection of `acl_handle`, at most `max`
  * into `out`; CVSD alone without codec negotiation, which every HF has.
  * The number written; 0 without such a connection. */
-uint8_t bluecaster_hfp_ag_remote_codecs(uint16_t acl_handle, uint8_t *out, uint8_t max) {
+uint8_t kikulink_hfp_ag_remote_codecs(uint16_t acl_handle, uint8_t *out, uint8_t max) {
     hfp_connection_t *c = get_hfp_connection_context_for_acl_handle(acl_handle, HFP_ROLE_AG);
     if (c == NULL || max == 0) return 0;
     if ((c->remote_supported_features & (1u << HFP_HFSF_CODEC_NEGOTIATION)) == 0 || c->remote_codecs_nr == 0) {
@@ -620,7 +620,7 @@ uint8_t bluecaster_hfp_ag_remote_codecs(uint16_t acl_handle, uint8_t *out, uint8
  * the battery) nothing changes. A codec negotiated before on the service
  * level connection of `acl_handle` is negotiated again on its next audio
  * connection (BTstack would reuse it). 0 = done, 1 = not applied. */
-uint8_t bluecaster_hfp_ag_set_codecs(uint16_t acl_handle, const uint8_t *codecs, uint8_t codecs_nr) {
+uint8_t kikulink_hfp_ag_set_codecs(uint16_t acl_handle, const uint8_t *codecs, uint8_t codecs_nr) {
     if (!hfp_voice_on || codecs_nr == 0 || codecs_nr > sizeof(hfp_codecs_voice)) return 1;
     uint8_t list[sizeof(hfp_codecs_voice)];
     memcpy(list, codecs, codecs_nr);
@@ -638,13 +638,13 @@ uint8_t bluecaster_hfp_ag_set_codecs(uint16_t acl_handle, const uint8_t *codecs,
 
 /* +VGS: the headphones' speaker gain (0..15) on the voice link. BTstack
  * sends it only when it differs from the last gain either side gave. */
-uint8_t bluecaster_hfp_ag_set_speaker_gain(uint16_t acl_handle, uint8_t gain) {
+uint8_t kikulink_hfp_ag_set_speaker_gain(uint16_t acl_handle, uint8_t gain) {
     return hfp_ag_set_speaker_gain(acl_handle, gain);
 }
 
 /* +VGM: the headphones' microphone gain (0..15) on the voice link; sent
  * only when it differs from the last gain either side gave, as +VGS. */
-uint8_t bluecaster_hfp_ag_set_microphone_gain(uint16_t acl_handle, uint8_t gain) {
+uint8_t kikulink_hfp_ag_set_microphone_gain(uint16_t acl_handle, uint8_t gain) {
     return hfp_ag_set_microphone_gain(acl_handle, gain);
 }
 
@@ -653,7 +653,7 @@ uint8_t bluecaster_hfp_ag_set_microphone_gain(uint16_t acl_handle, uint8_t gain)
 /* One SCO packet (header: handle, length; then the payload) in HCI's
  * outgoing buffer. 0 = sent; BTSTACK_ACL_BUFFERS_FULL when HCI cannot send
  * now (send only after HCI_EVENT_SCO_CAN_SEND_NOW). */
-uint8_t bluecaster_sco_send(uint16_t sco_handle, const uint8_t *payload, uint16_t len) {
+uint8_t kikulink_sco_send(uint16_t sco_handle, const uint8_t *payload, uint16_t len) {
     if (len > 255) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     if (hci_is_packet_buffer_reserved()) return BTSTACK_ACL_BUFFERS_FULL;
     hci_reserve_packet_buffer();
@@ -664,16 +664,16 @@ uint8_t bluecaster_sco_send(uint16_t sco_handle, const uint8_t *payload, uint16_
     return hci_send_sco_packet_buffer(3 + len);
 }
 
-void bluecaster_sco_request_can_send_now(uint16_t sco_handle) {
+void kikulink_sco_request_can_send_now(uint16_t sco_handle) {
     hci_request_sco_can_send_now_event_for_con_handle(sco_handle);
 }
 
 /* The SCO packet length (header included) HCI wants for this connection */
-uint16_t bluecaster_sco_packet_length(uint16_t sco_handle) {
+uint16_t kikulink_sco_packet_length(uint16_t sco_handle) {
     return hci_get_sco_packet_length_for_connection(sco_handle);
 }
 
-void bluecaster_hfp_ag_deinit(void) {
+void kikulink_hfp_ag_deinit(void) {
     hfp_ag_deinit();
     hfp_voice_on = 0;
 }
@@ -682,7 +682,7 @@ void bluecaster_hfp_ag_deinit(void) {
 /* RFCOMM: the HFP audio gateway's, and client channels for IPC clients     */
 /* ======================================================================== */
 
-void bluecaster_rfcomm_init(void) {
+void kikulink_rfcomm_init(void) {
     rfcomm_init();
 }
 
@@ -690,14 +690,14 @@ static int sdp_rfcomm_wanted;
 
 /* RFCOMM keeps its services in a static list: cleared here, or the next run
  * in this process finds the service freed by btstack_memory_deinit there */
-void bluecaster_rfcomm_deinit(void) {
+void kikulink_rfcomm_deinit(void) {
     rfcomm_deinit();
     sdp_rfcomm_wanted = 0;
 }
 
 /* Events of client channels (opened, closed, can send now) and their data
  * (RFCOMM_DATA_PACKET, channel = RFCOMM cid): SOURCE_RFCOMM */
-uint8_t bluecaster_rfcomm_create_channel(const uint8_t *addr, uint8_t server_channel, uint16_t *out_cid) {
+uint8_t kikulink_rfcomm_create_channel(const uint8_t *addr, uint8_t server_channel, uint16_t *out_cid) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     return rfcomm_create_channel(&handler_rfcomm, a, server_channel, out_cid);
@@ -713,7 +713,7 @@ static btstack_context_callback_registration_t sdp_rfcomm_request;
  * callback comes. */
 static int sdp_rfcomm_listed;
 /* Registered only to make the SDP client run its request list (see
- * bluecaster_sdp_query_rfcomm); its own turn does nothing */
+ * kikulink_sdp_query_rfcomm); its own turn does nothing */
 static btstack_context_callback_registration_t sdp_rfcomm_kick;
 static void sdp_rfcomm_kicked(void *context) {
     (void)context;
@@ -743,7 +743,7 @@ static void sdp_rfcomm_start(void *context) {
     }
 }
 
-uint8_t bluecaster_sdp_query_rfcomm(const uint8_t *addr, const uint8_t *uuid128) {
+uint8_t kikulink_sdp_query_rfcomm(const uint8_t *addr, const uint8_t *uuid128) {
     if (sdp_rfcomm_wanted) return ERROR_CODE_COMMAND_DISALLOWED;
     memcpy(sdp_rfcomm_addr, addr, 6);
     memcpy(sdp_rfcomm_uuid, uuid128, 16);
@@ -857,7 +857,7 @@ static void sdp_services_start(void *context) {
     }
 }
 
-uint8_t bluecaster_sdp_query_services(const uint8_t *addr) {
+uint8_t kikulink_sdp_query_services(const uint8_t *addr) {
     if (sdp_services_wanted) return ERROR_CODE_COMMAND_DISALLOWED;
     memcpy(sdp_services_addr, addr, 6);
     sdp_services_step = 0;
@@ -866,7 +866,7 @@ uint8_t bluecaster_sdp_query_services(const uint8_t *addr) {
 
 /* sdp_client_deinit, and a services query asked for in this run is
  * forgotten (the next run may ask again) */
-void bluecaster_sdp_client_deinit(void) {
+void kikulink_sdp_client_deinit(void) {
     sdp_client_deinit();
     sdp_services_wanted = 0;
     sdp_services_step = 0;
@@ -879,7 +879,7 @@ void bluecaster_sdp_client_deinit(void) {
 /* BTstack keeps the pointer: the name lives here (HCI's 248 bytes + NUL) */
 static char local_name[249];
 
-void bluecaster_gap_setup(uint32_t class_of_device, uint16_t page_timeout, const char *name) {
+void kikulink_gap_setup(uint32_t class_of_device, uint16_t page_timeout, const char *name) {
     /* SSP: Just Works (no display, no keyboard), General Bonding without MITM */
     gap_ssp_set_io_capability(SSP_IO_CAPABILITY_NO_INPUT_NO_OUTPUT);
     hid_pairing_armed = 0;
@@ -888,7 +888,7 @@ void bluecaster_gap_setup(uint32_t class_of_device, uint16_t page_timeout, const
      * kept as they were, so that pairing and older sinks behave as before */
     gap_ssp_set_auto_accept(1);
     gap_set_required_encryption_key_size(7);
-    strncpy(local_name, (name && name[0]) ? name : "BlueCaster", sizeof(local_name) - 1);
+    strncpy(local_name, (name && name[0]) ? name : "KikuLink", sizeof(local_name) - 1);
     local_name[sizeof(local_name) - 1] = 0;
     gap_set_local_name(local_name);
     gap_set_class_of_device(class_of_device);
@@ -905,7 +905,7 @@ static uint8_t sdp_a2dp_source_service[150];
 static uint8_t sdp_avrcp_controller_service[200];
 static uint8_t sdp_avrcp_target_service[200];
 
-void bluecaster_sdp_register_records(uint16_t controller_features, uint16_t target_features) {
+void kikulink_sdp_register_records(uint16_t controller_features, uint16_t target_features) {
     memset(sdp_a2dp_source_service, 0, sizeof(sdp_a2dp_source_service));
     a2dp_source_create_sdp_record(sdp_a2dp_source_service, sdp_create_service_record_handle(),
                                   AVDTP_SOURCE_FEATURE_MASK_PLAYER, NULL, NULL);
@@ -922,17 +922,17 @@ void bluecaster_sdp_register_records(uint16_t controller_features, uint16_t targ
     sdp_register_service(sdp_avrcp_target_service);
 }
 
-#define BLUECASTER_MAX_ENDPOINTS MAX_NR_AVDTP_STREAM_ENDPOINTS
+#define KIKULINK_MAX_ENDPOINTS MAX_NR_AVDTP_STREAM_ENDPOINTS
 /* aptX Adaptive's codec information is the longest: 40 bytes */
-#define BLUECASTER_CODEC_INFO_MAX 40
-static uint8_t endpoint_caps[BLUECASTER_MAX_ENDPOINTS][BLUECASTER_CODEC_INFO_MAX];
-static uint8_t endpoint_config[BLUECASTER_MAX_ENDPOINTS][BLUECASTER_CODEC_INFO_MAX];
+#define KIKULINK_CODEC_INFO_MAX 40
+static uint8_t endpoint_caps[KIKULINK_MAX_ENDPOINTS][KIKULINK_CODEC_INFO_MAX];
+static uint8_t endpoint_config[KIKULINK_MAX_ENDPOINTS][KIKULINK_CODEC_INFO_MAX];
 
 /* Returns the local SEID, 0 on failure */
-uint8_t bluecaster_create_stream_endpoint(int slot, uint8_t media_codec_type, const uint8_t *caps, uint16_t caps_len,
+uint8_t kikulink_create_stream_endpoint(int slot, uint8_t media_codec_type, const uint8_t *caps, uint16_t caps_len,
                                       const uint8_t *config, uint16_t config_len) {
-    if (slot < 0 || slot >= BLUECASTER_MAX_ENDPOINTS) return 0;
-    if (caps_len > BLUECASTER_CODEC_INFO_MAX || config_len > BLUECASTER_CODEC_INFO_MAX) return 0;
+    if (slot < 0 || slot >= KIKULINK_MAX_ENDPOINTS) return 0;
+    if (caps_len > KIKULINK_CODEC_INFO_MAX || config_len > KIKULINK_CODEC_INFO_MAX) return 0;
     memcpy(endpoint_caps[slot], caps, caps_len);
     memcpy(endpoint_config[slot], config, config_len);
     avdtp_stream_endpoint_t *ep = a2dp_source_create_stream_endpoint(
@@ -949,7 +949,7 @@ uint8_t bluecaster_create_stream_endpoint(int slot, uint8_t media_codec_type, co
 /* Stream configuration                                                     */
 /* ======================================================================== */
 
-uint8_t bluecaster_set_config_sbc(uint16_t a2dp_cid, uint8_t local_seid, uint8_t remote_seid,
+uint8_t kikulink_set_config_sbc(uint16_t a2dp_cid, uint8_t local_seid, uint8_t remote_seid,
                               uint16_t sampling_frequency, int channel_mode, int block_length, int subbands,
                               int allocation_method, uint8_t min_bitpool, uint8_t max_bitpool) {
     avdtp_configuration_sbc_t c;
@@ -964,7 +964,7 @@ uint8_t bluecaster_set_config_sbc(uint16_t a2dp_cid, uint8_t local_seid, uint8_t
     return a2dp_source_set_config_sbc(a2dp_cid, local_seid, remote_seid, &c);
 }
 
-uint8_t bluecaster_set_config_aac(uint16_t a2dp_cid, uint8_t local_seid, uint8_t remote_seid, int object_type,
+uint8_t kikulink_set_config_aac(uint16_t a2dp_cid, uint8_t local_seid, uint8_t remote_seid, int object_type,
                               uint32_t sampling_frequency, uint8_t channels, uint32_t bit_rate, uint8_t vbr) {
     avdtp_configuration_mpeg_aac_t c;
     memset(&c, 0, sizeof(c));
@@ -979,9 +979,9 @@ uint8_t bluecaster_set_config_aac(uint16_t a2dp_cid, uint8_t local_seid, uint8_t
 
 /* BTstack keeps the pointer of the codec information until the
  * configuration is done: a persistent copy */
-static uint8_t other_config_info[BLUECASTER_CODEC_INFO_MAX];
+static uint8_t other_config_info[KIKULINK_CODEC_INFO_MAX];
 
-uint8_t bluecaster_set_config_other(uint16_t a2dp_cid, uint8_t local_seid, uint8_t remote_seid, const uint8_t *info,
+uint8_t kikulink_set_config_other(uint16_t a2dp_cid, uint8_t local_seid, uint8_t remote_seid, const uint8_t *info,
                                 uint8_t info_len) {
     if (info_len > sizeof(other_config_info)) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     /* BTstack asserts that the accepted configuration is as long as the
@@ -1001,7 +1001,7 @@ uint8_t bluecaster_set_config_other(uint16_t a2dp_cid, uint8_t local_seid, uint8
 
 /* ACL link to addr: -1 none, 0 still paging, 1 open (handle set), 2 other,
  * 3 going down (our HCI Disconnect) */
-int bluecaster_acl_state(const uint8_t *addr, uint16_t *con_handle) {
+int kikulink_acl_state(const uint8_t *addr, uint16_t *con_handle) {
     hci_connection_t *c = hci_connection_for_bd_addr_and_type(addr, BD_ADDR_TYPE_ACL);
     if (c == NULL) return -1;
     if (c->state == SEND_CREATE_CONNECTION || c->state == SENT_CREATE_CONNECTION) return 0;
@@ -1021,7 +1021,7 @@ static int avdtp_state(const avdtp_connection_t *c) {
 
 /* AVDTP connection: -1 none, 1 signaling channel open (a release follows a
  * disconnect), 2 not open yet (freed at once by a disconnect) */
-int bluecaster_avdtp_state_for_addr(const uint8_t *addr, uint16_t *avdtp_cid) {
+int kikulink_avdtp_state_for_addr(const uint8_t *addr, uint16_t *avdtp_cid) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     avdtp_connection_t *c = avdtp_get_connection_for_bd_addr(a);
@@ -1029,7 +1029,7 @@ int bluecaster_avdtp_state_for_addr(const uint8_t *addr, uint16_t *avdtp_cid) {
     return avdtp_state(c);
 }
 
-int bluecaster_avdtp_state_for_cid(uint16_t avdtp_cid) {
+int kikulink_avdtp_state_for_cid(uint16_t avdtp_cid) {
     return avdtp_state(avdtp_get_connection_for_avdtp_cid(avdtp_cid));
 }
 
@@ -1044,106 +1044,106 @@ static const hci_cmd_t cmd_set_afh_host_channel_classification = {0x0C3F, "D11"}
 static const hci_cmd_t cmd_read_afh_channel_map = {0x1406, "H"};
 static const hci_cmd_t cmd_le_set_host_channel_classification = {0x2014, "11111"};
 
-uint8_t bluecaster_cmd_set_afh_classification(const uint8_t *map) {
+uint8_t kikulink_cmd_set_afh_classification(const uint8_t *map) {
     return hci_send_cmd(&cmd_set_afh_host_channel_classification, map, map[8], map[9]);
 }
 
-uint8_t bluecaster_cmd_le_set_host_channel_classification(const uint8_t *map) {
+uint8_t kikulink_cmd_le_set_host_channel_classification(const uint8_t *map) {
     return hci_send_cmd(&cmd_le_set_host_channel_classification, map[0], map[1], map[2], map[3], map[4]);
 }
 
-uint8_t bluecaster_cmd_read_afh_channel_map(uint16_t con_handle) {
+uint8_t kikulink_cmd_read_afh_channel_map(uint16_t con_handle) {
     return hci_send_cmd(&cmd_read_afh_channel_map, con_handle);
 }
 
-uint8_t bluecaster_cmd_read_rssi(uint16_t con_handle) {
+uint8_t kikulink_cmd_read_rssi(uint16_t con_handle) {
     return hci_send_cmd(&hci_read_rssi, con_handle);
 }
 
 /* Link diagnostics: polled with RSSI (failed contacts, link quality) or read
    once per connection (remote version, supervision timeout) */
-uint8_t bluecaster_cmd_read_failed_contact_counter(uint16_t con_handle) {
+uint8_t kikulink_cmd_read_failed_contact_counter(uint16_t con_handle) {
     return hci_send_cmd(&hci_read_failed_contact_counter, con_handle);
 }
 
-uint8_t bluecaster_cmd_read_clock(uint16_t con_handle) {
+uint8_t kikulink_cmd_read_clock(uint16_t con_handle) {
     return hci_send_cmd(&hci_read_clock, con_handle, 1); /* piconet clock */
 }
 
-uint8_t bluecaster_cmd_read_link_quality(uint16_t con_handle) {
+uint8_t kikulink_cmd_read_link_quality(uint16_t con_handle) {
     return hci_send_cmd(&hci_read_link_quality, con_handle);
 }
 
-uint8_t bluecaster_cmd_read_remote_version(uint16_t con_handle) {
+uint8_t kikulink_cmd_read_remote_version(uint16_t con_handle) {
     return hci_send_cmd(&hci_read_remote_version_information, con_handle);
 }
 
-uint8_t bluecaster_cmd_read_link_supervision_timeout(uint16_t con_handle) {
+uint8_t kikulink_cmd_read_link_supervision_timeout(uint16_t con_handle) {
     return hci_send_cmd(&hci_read_link_supervision_timeout, con_handle);
 }
 
 /* The ACL packet types BTstack asks for when it creates a connection (from
    the controller's buffer size and features, "may not be used" bits set) */
-uint16_t bluecaster_usable_acl_packet_types(void) {
+uint16_t kikulink_usable_acl_packet_types(void) {
     return hci_usable_acl_packet_types();
 }
 
-uint8_t bluecaster_cmd_change_connection_packet_type(uint16_t con_handle, uint16_t packet_types) {
+uint8_t kikulink_cmd_change_connection_packet_type(uint16_t con_handle, uint16_t packet_types) {
     return hci_send_cmd(&hci_change_connection_packet_type, con_handle, packet_types);
 }
 
 /* Role switch always; sniff as asked (the default set at init allows both) */
-uint8_t bluecaster_cmd_write_link_policy(uint16_t con_handle, int allow_sniff) {
+uint8_t kikulink_cmd_write_link_policy(uint16_t con_handle, int allow_sniff) {
     uint16_t policy = LM_LINK_POLICY_ENABLE_ROLE_SWITCH | (allow_sniff ? LM_LINK_POLICY_ENABLE_SNIFF_MODE : 0);
     return hci_send_cmd(&hci_write_link_policy_settings, con_handle, policy);
 }
 
 /* What BTstack holds of a link; -1 when it has no such connection */
-int bluecaster_acl_packets_in_controller(uint16_t con_handle) {
+int kikulink_acl_packets_in_controller(uint16_t con_handle) {
     hci_connection_t *c = hci_connection_for_handle(con_handle);
     return c ? (int)c->num_packets_sent : -1;
 }
 
 /* The remote address of a connection; 0 when there is none */
-int bluecaster_connection_address(uint16_t con_handle, uint8_t *addr) {
+int kikulink_connection_address(uint16_t con_handle, uint8_t *addr) {
     hci_connection_t *c = hci_connection_for_handle(con_handle);
     if (c == NULL) return 0;
     memcpy(addr, c->address, 6);
     return 1;
 }
 
-int bluecaster_acl_role(uint16_t con_handle) {
+int kikulink_acl_role(uint16_t con_handle) {
     hci_role_t r = gap_get_role(con_handle);
     return r == HCI_ROLE_INVALID ? -1 : (int)r;
 }
 
 /* Whether BTstack has a connection for the handle. 1 before hci_init:
    nothing to wait for then */
-int bluecaster_acl_link_known(uint16_t con_handle) {
+int kikulink_acl_link_known(uint16_t con_handle) {
     if (transport_packet_handler == NULL) return 1;
     return hci_connection_for_handle(con_handle) != NULL;
 }
 
-int bluecaster_acl_encryption_key_size(uint16_t con_handle) {
+int kikulink_acl_encryption_key_size(uint16_t con_handle) {
     if (hci_connection_for_handle(con_handle) == NULL) return -1;
     return gap_encryption_key_size(con_handle);
 }
 
 /* BTstack's own remote features query: once per link, nothing is sent when it
    has them already; the answer comes as its HCI event */
-void bluecaster_remote_features_query(uint16_t con_handle) {
+void kikulink_remote_features_query(uint16_t con_handle) {
     hci_remote_features_query(con_handle);
 }
 
-uint16_t bluecaster_max_acl_data_packet_length(void) {
+uint16_t kikulink_max_acl_data_packet_length(void) {
     return hci_max_acl_data_packet_length();
 }
 
-uint8_t bluecaster_cmd_read_bd_addr(void) {
+uint8_t kikulink_cmd_read_bd_addr(void) {
     return hci_send_cmd(&hci_read_bd_addr);
 }
 
-uint8_t bluecaster_cmd_read_local_version(void) {
+uint8_t kikulink_cmd_read_local_version(void) {
     return hci_send_cmd(&hci_read_local_version_information);
 }
 
@@ -1153,19 +1153,19 @@ uint8_t bluecaster_cmd_read_local_version(void) {
 static bd_addr_t secure_sdp_addr;
 static int secure_sdp_armed;
 
-void bluecaster_secure_next_sdp(const uint8_t *addr) {
+void kikulink_secure_next_sdp(const uint8_t *addr) {
     secure_sdp_armed = addr != NULL;
     if (addr != NULL) memcpy(secure_sdp_addr, addr, 6);
 }
 
-int bluecaster_secure_sdp_to(const uint8_t *address, uint16_t psm) {
+int kikulink_secure_sdp_to(const uint8_t *address, uint16_t psm) {
     if (!secure_sdp_armed || psm != 0x0001 /* SDP */ || memcmp(address, secure_sdp_addr, 6) != 0) return 0;
     secure_sdp_armed = 0;
     log_info("SDP channel to %s: authenticate first", bd_addr_to_str(secure_sdp_addr));
     return 1;
 }
 
-uint8_t bluecaster_cmd_create_connection_cancel(const uint8_t *addr) {
+uint8_t kikulink_cmd_create_connection_cancel(const uint8_t *addr) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     return hci_send_cmd(&hci_create_connection_cancel, a);
@@ -1174,23 +1174,23 @@ uint8_t bluecaster_cmd_create_connection_cancel(const uint8_t *addr) {
 /* A remote name request to a connected device: GAP's queue leaves it unsent
    while the link is up (seen in the emulator), so it goes out directly. Page
    settings do not matter over a link: R1, no clock offset */
-uint8_t bluecaster_cmd_remote_name_request(const uint8_t *addr) {
+uint8_t kikulink_cmd_remote_name_request(const uint8_t *addr) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     return hci_send_cmd(&hci_remote_name_request, a, 1, 0, 0);
 }
 
-uint8_t bluecaster_cmd_remote_name_request_cancel(const uint8_t *addr) {
+uint8_t kikulink_cmd_remote_name_request_cancel(const uint8_t *addr) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     return hci_send_cmd(&hci_remote_name_request_cancel, a);
 }
 
-int bluecaster_hci_get_state(void) {
+int kikulink_hci_get_state(void) {
     return (int)hci_get_state();
 }
 
-int bluecaster_hci_can_send_command_now(void) {
+int kikulink_hci_can_send_command_now(void) {
     return hci_can_send_command_packet_now() ? 1 : 0;
 }
 
@@ -1200,28 +1200,28 @@ int bluecaster_hci_can_send_command_now(void) {
 
 /* ---- Per-connection storage BTstack keeps pointers to ---- */
 
-#define BLUECASTER_LE_SLOTS 16
-#define BLUECASTER_ATT_VALUE_MAX 512
+#define KIKULINK_LE_SLOTS 16
+#define KIKULINK_ATT_VALUE_MAX 512
 
 typedef struct {
     hci_con_handle_t con;                        /* HCI_CON_HANDLE_INVALID: free */
     gatt_client_notification_t listener;         /* all notifications / indications of con */
     int listening;
-    uint8_t write_buffer[BLUECASTER_ATT_VALUE_MAX];  /* the value of a running (long) write */
+    uint8_t write_buffer[KIKULINK_ATT_VALUE_MAX];  /* the value of a running (long) write */
     btstack_context_callback_registration_t send_registration;  /* ATT server can-send-now */
 } le_slot_t;
 
-static le_slot_t le_slots[BLUECASTER_LE_SLOTS];
+static le_slot_t le_slots[KIKULINK_LE_SLOTS];
 
 static void le_slots_reset(void) {
     memset(le_slots, 0, sizeof(le_slots));
-    for (int i = 0; i < BLUECASTER_LE_SLOTS; i++) le_slots[i].con = HCI_CON_HANDLE_INVALID;
+    for (int i = 0; i < KIKULINK_LE_SLOTS; i++) le_slots[i].con = HCI_CON_HANDLE_INVALID;
 }
 
 static le_slot_t *le_slot_for(hci_con_handle_t con, int create) {
     if (con == HCI_CON_HANDLE_INVALID) return NULL;
     le_slot_t *free_slot = NULL;
-    for (int i = 0; i < BLUECASTER_LE_SLOTS; i++) {
+    for (int i = 0; i < KIKULINK_LE_SLOTS; i++) {
         if (le_slots[i].con == con) return &le_slots[i];
         if (free_slot == NULL && le_slots[i].con == HCI_CON_HANDLE_INVALID) free_slot = &le_slots[i];
     }
@@ -1244,7 +1244,7 @@ static void le_slot_release(hci_con_handle_t con) {
 /* ---- CIG storage (gap_cig_create keeps both pointers until the CIG is
  * removed) ---- */
 
-#define BLUECASTER_CIG_SLOTS 4
+#define KIKULINK_CIG_SLOTS 4
 
 typedef struct {
     le_audio_cig_t cig;
@@ -1253,10 +1253,10 @@ typedef struct {
     uint8_t cig_id;
 } cig_slot_t;
 
-static cig_slot_t cig_slots[BLUECASTER_CIG_SLOTS];
+static cig_slot_t cig_slots[KIKULINK_CIG_SLOTS];
 
 static void cig_slot_release(uint8_t cig_id) {
-    for (int i = 0; i < BLUECASTER_CIG_SLOTS; i++)
+    for (int i = 0; i < KIKULINK_CIG_SLOTS; i++)
         if (cig_slots[i].in_use && cig_slots[i].cig_id == cig_id) cig_slots[i].in_use = 0;
 }
 
@@ -1270,22 +1270,22 @@ static void cig_slots_reset(void) {
  * BTstack keeps pointers to the advertising data, the set and the BIG
  * parameters until the set is removed / the BIG terminated. ---- */
 
-#define BLUECASTER_ADV_DATA_MAX 251
-#define BLUECASTER_BROADCASTS 4
+#define KIKULINK_ADV_DATA_MAX 251
+#define KIKULINK_BROADCASTS 4
 typedef struct {
     le_advertising_set_t adv_set;
-    uint8_t adv_data[BLUECASTER_ADV_DATA_MAX];
-    uint8_t pa_data[BLUECASTER_ADV_DATA_MAX];
+    uint8_t adv_data[KIKULINK_ADV_DATA_MAX];
+    uint8_t pa_data[KIKULINK_ADV_DATA_MAX];
     int adv_in_use;
     uint8_t adv_handle;
     le_audio_big_t big;
     le_audio_big_params_t big_params;
     int big_in_use;
 } bc_slot_t;
-static bc_slot_t bc_slots[BLUECASTER_BROADCASTS];
+static bc_slot_t bc_slots[KIKULINK_BROADCASTS];
 
 static void broadcast_reset(void) {
-    for (int i = 0; i < BLUECASTER_BROADCASTS; i++) {
+    for (int i = 0; i < KIKULINK_BROADCASTS; i++) {
         bc_slots[i].adv_in_use = 0;
         bc_slots[i].big_in_use = 0;
     }
@@ -1293,10 +1293,10 @@ static void broadcast_reset(void) {
 
 /* The slot of a BIG handle, NULL when out of range */
 static bc_slot_t *bc_slot(uint8_t big_handle) {
-    return big_handle < BLUECASTER_BROADCASTS ? &bc_slots[big_handle] : NULL;
+    return big_handle < KIKULINK_BROADCASTS ? &bc_slots[big_handle] : NULL;
 }
 
-/* ---- Housekeeping on HCI events (registered by bluecaster_le_init) ---- */
+/* ---- Housekeeping on HCI events (registered by kikulink_le_init) ---- */
 
 static btstack_packet_callback_registration_t le_hci_registration;
 
@@ -1308,7 +1308,7 @@ static void le_hci_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         if (size >= 6 && packet[2] == ERROR_CODE_SUCCESS) {
             hci_con_handle_t con = little_endian_read_16(packet, 3);
             le_slot_release(con);
-            bluecaster_rs_le_disconnected(con);
+            kikulink_rs_le_disconnected(con);
         }
         break;
     case HCI_EVENT_META_GAP:
@@ -1346,17 +1346,17 @@ static btstack_packet_callback_registration_t sm_event_registration;
  * encrypted at rest, instead of btstack_tlv_windows' plain file) */
 static int rs_tlv_get_tag(void *context, uint32_t tag, uint8_t *buffer, uint32_t buffer_size) {
     (void)context;
-    return bluecaster_rs_tlv_get(tag, buffer, buffer_size);
+    return kikulink_rs_tlv_get(tag, buffer, buffer_size);
 }
 
 static int rs_tlv_store_tag(void *context, uint32_t tag, const uint8_t *data, uint32_t data_size) {
     (void)context;
-    return bluecaster_rs_tlv_store(tag, data, data_size);
+    return kikulink_rs_tlv_store(tag, data, data_size);
 }
 
 static void rs_tlv_delete_tag(void *context, uint32_t tag) {
     (void)context;
-    bluecaster_rs_tlv_delete(tag);
+    kikulink_rs_tlv_delete(tag);
 }
 
 static const btstack_tlv_t le_tlv_rust = {&rs_tlv_get_tag, &rs_tlv_store_tag, &rs_tlv_delete_tag};
@@ -1377,7 +1377,7 @@ static void le_conn_parameters_apply(void) {
                                   le_conn_interval_max, le_conn_latency, le_conn_supervision_timeout, 0, 0);
 }
 
-int bluecaster_le_init(void) {
+int kikulink_le_init(void) {
     le_slots_reset();
     cig_slots_reset();
     broadcast_reset();
@@ -1426,12 +1426,12 @@ int bluecaster_le_init(void) {
 
 /* The LE TLV was replaced (the adapter's own bonds): le_device_db reads its
  * entries again */
-void bluecaster_le_rescan_bonds(void) {
+void kikulink_le_rescan_bonds(void) {
     le_device_db_tlv_configure(&le_tlv_rust, NULL);
 }
 
-void bluecaster_le_deinit(int att_server_started) {
-    for (int i = 0; i < BLUECASTER_LE_SLOTS; i++)
+void kikulink_le_deinit(int att_server_started) {
+    for (int i = 0; i < KIKULINK_LE_SLOTS; i++)
         if (le_slots[i].con != HCI_CON_HANDLE_INVALID) le_slot_release(le_slots[i].con);
     hci_remove_event_handler(&le_hci_registration);
     if (att_server_started) att_server_deinit();
@@ -1444,7 +1444,7 @@ void bluecaster_le_deinit(int att_server_started) {
 /* ---- GAP ---- */
 
 
-uint8_t bluecaster_gap_connect(const uint8_t *addr, uint8_t addr_type) {
+uint8_t kikulink_gap_connect(const uint8_t *addr, uint8_t addr_type) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     return gap_connect(a, (bd_addr_type_t)addr_type);
@@ -1453,19 +1453,19 @@ uint8_t bluecaster_gap_connect(const uint8_t *addr, uint8_t addr_type) {
 /* Keyboards and mice (issue #413): the controller connects by itself to a
  * device of its accept list once that device advertises. One LE connection
  * attempt at a time: gap_connect is refused while this runs. */
-uint8_t bluecaster_gap_auto_connection_start(uint8_t addr_type, const uint8_t *addr) {
+uint8_t kikulink_gap_auto_connection_start(uint8_t addr_type, const uint8_t *addr) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     return gap_auto_connection_start((bd_addr_type_t)addr_type, a);
 }
 
-uint8_t bluecaster_gap_auto_connection_stop_all(void) {
+uint8_t kikulink_gap_auto_connection_stop_all(void) {
     return gap_auto_connection_stop_all();
 }
 
 /* How much of the time a connection attempt listens for its device; the
- * other parameters as bluecaster_le_init sets them */
-void bluecaster_gap_connection_scan(uint16_t interval, uint16_t window) {
+ * other parameters as kikulink_le_init sets them */
+void kikulink_gap_connection_scan(uint16_t interval, uint16_t window) {
     le_conn_scan_interval = interval;
     le_conn_scan_window = window;
     le_conn_parameters_apply();
@@ -1475,7 +1475,7 @@ void bluecaster_gap_connection_scan(uint16_t interval, uint16_t window) {
  * interval range (1.25 ms units), the peripheral latency and the
  * supervision timeout (10 ms units). Hearing aids start at the parameters
  * they stream with. */
-void bluecaster_gap_connection_link(uint16_t min, uint16_t max, uint16_t latency, uint16_t supervision_timeout) {
+void kikulink_gap_connection_link(uint16_t min, uint16_t max, uint16_t latency, uint16_t supervision_timeout) {
     le_conn_interval_min = min;
     le_conn_interval_max = max;
     le_conn_latency = latency;
@@ -1484,22 +1484,22 @@ void bluecaster_gap_connection_link(uint16_t min, uint16_t max, uint16_t latency
 }
 
 /* The controller has LE (only meaningful while LE is not hidden) */
-int bluecaster_le_supported(void) {
+int kikulink_le_supported(void) {
     return hci_le_supported() ? 1 : 0;
 }
 
-int bluecaster_gap_connection_type(uint16_t con) {
+int kikulink_gap_connection_type(uint16_t con) {
     return (int)gap_get_connection_type(con);
 }
 
-void bluecaster_gap_delete_bonding(uint8_t addr_type, const uint8_t *addr) {
+void kikulink_gap_delete_bonding(uint8_t addr_type, const uint8_t *addr) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     gap_delete_bonding((bd_addr_type_t)addr_type, a);
 }
 
 /* HCI Disconnect for any handle (a CIS: gap_disconnect only knows ACL / SCO) */
-uint8_t bluecaster_cmd_disconnect(uint16_t handle, uint8_t reason) {
+uint8_t kikulink_cmd_disconnect(uint16_t handle, uint8_t reason) {
     return hci_send_cmd(&hci_disconnect, handle, reason);
 }
 
@@ -1507,7 +1507,7 @@ uint8_t bluecaster_cmd_disconnect(uint16_t handle, uint8_t reason) {
 
 /* Length of the tag's value (copied into buffer if not NULL), -1 without a
  * store, 0 if the tag is not there */
-int bluecaster_tlv_get(uint32_t tag, uint8_t *buffer, uint32_t size) {
+int kikulink_tlv_get(uint32_t tag, uint8_t *buffer, uint32_t size) {
     const btstack_tlv_t *tlv = NULL;
     void *context = NULL;
     btstack_tlv_get_instance(&tlv, &context);
@@ -1515,7 +1515,7 @@ int bluecaster_tlv_get(uint32_t tag, uint8_t *buffer, uint32_t size) {
     return tlv->get_tag(context, tag, buffer, size);
 }
 
-int bluecaster_tlv_store(uint32_t tag, const uint8_t *data, uint32_t size) {
+int kikulink_tlv_store(uint32_t tag, const uint8_t *data, uint32_t size) {
     const btstack_tlv_t *tlv = NULL;
     void *context = NULL;
     btstack_tlv_get_instance(&tlv, &context);
@@ -1523,7 +1523,7 @@ int bluecaster_tlv_store(uint32_t tag, const uint8_t *data, uint32_t size) {
     return tlv->store_tag(context, tag, data, size);
 }
 
-void bluecaster_tlv_delete(uint32_t tag) {
+void kikulink_tlv_delete(uint32_t tag) {
     const btstack_tlv_t *tlv = NULL;
     void *context = NULL;
     btstack_tlv_get_instance(&tlv, &context);
@@ -1533,7 +1533,7 @@ void bluecaster_tlv_delete(uint32_t tag) {
 /* ---- LE bonds (le_device_db_tlv) and the CCC values of their clients ---- */
 
 /* The bond belongs to an LE link that is up */
-int bluecaster_le_bond_in_use(int index) {
+int kikulink_le_bond_in_use(int index) {
     btstack_linked_list_iterator_t it;
     hci_connections_get_iterator(&it);
     while (btstack_linked_list_iterator_has_next(&it)) {
@@ -1547,11 +1547,11 @@ int bluecaster_le_bond_in_use(int index) {
 /* le_device_db_add has no free entry and dropped the oldest bond: what was
  * kept beside it goes too, and the rest of BTstack and the application learn
  * of it as of any deleted bond (gap_delete_bonding) */
-void bluecaster_le_bond_evicted(int index, int addr_type, const unsigned char *addr) {
+void kikulink_le_bond_evicted(int index, int addr_type, const unsigned char *addr) {
     uint8_t buffer[20];
     bd_addr_t a;
     memcpy(a, addr, 6);
-    bluecaster_rs_le_bond_evicted(index, addr_type, a);
+    kikulink_rs_le_bond_evicted(index, addr_type, a);
     uint16_t size = hci_event_create_from_template_and_arguments(
         buffer, sizeof(buffer), &gap_subevent_bonding_deleted, addr_type, a, index, HCI_CON_HANDLE_INVALID);
     hci_emit_btstack_event(buffer, size, 1);
@@ -1560,17 +1560,17 @@ void bluecaster_le_bond_evicted(int index, int addr_type, const unsigned char *a
 /* The TLV tag of a CCC value att_server keeps: 'BTC' + slot as in BTstack,
  * slots from 256 on 'AW1' + slot .. 'AW9' + slot (the next letter, 'BTD', are
  * the bonds) */
-uint32_t bluecaster_ccc_tag(uint32_t slot) {
+uint32_t kikulink_ccc_tag(uint32_t slot) {
     uint32_t page = slot >> 8;
     if (page == 0) return ((uint32_t)'B' << 24) | ((uint32_t)'T' << 16) | ((uint32_t)'C' << 8) | slot;
     return ((uint32_t)'A' << 24) | ((uint32_t)'W' << 16) | (((uint32_t)'0' + page) << 8) | (slot & 0xFF);
 }
 
-uint32_t bluecaster_ccc_slots(void) { return NVN_NUM_GATT_SERVER_CCC; }
+uint32_t kikulink_ccc_slots(void) { return NVN_NUM_GATT_SERVER_CCC; }
 
 /* ---- GATT client (events of queries and listeners: SOURCE_GATT_CLIENT) ---- */
 
-uint8_t bluecaster_gatt_discover_primary_services(uint16_t con) {
+uint8_t kikulink_gatt_discover_primary_services(uint16_t con) {
     return gatt_client_discover_primary_services(&handler_gatt_client, con);
 }
 
@@ -1580,35 +1580,35 @@ static void make_service(gatt_client_service_t *s, uint16_t start, uint16_t end)
     s->end_group_handle = end;
 }
 
-uint8_t bluecaster_gatt_find_included_services(uint16_t con, uint16_t start, uint16_t end) {
+uint8_t kikulink_gatt_find_included_services(uint16_t con, uint16_t start, uint16_t end) {
     gatt_client_service_t s;
     make_service(&s, start, end);
     return gatt_client_find_included_services_for_service(&handler_gatt_client, con, &s);
 }
 
-uint8_t bluecaster_gatt_discover_characteristics(uint16_t con, uint16_t start, uint16_t end) {
+uint8_t kikulink_gatt_discover_characteristics(uint16_t con, uint16_t start, uint16_t end) {
     gatt_client_service_t s;
     make_service(&s, start, end);
     return gatt_client_discover_characteristics_for_service(&handler_gatt_client, con, &s);
 }
 
-uint8_t bluecaster_gatt_read_long_value(uint16_t con, uint16_t value_handle) {
+uint8_t kikulink_gatt_read_long_value(uint16_t con, uint16_t value_handle) {
     return gatt_client_read_long_value_of_characteristic_using_value_handle(&handler_gatt_client, con, value_handle);
 }
 
 /* Every attribute of this type in the range (ATT Read By Type), each as
  * GATT_EVENT_CHARACTERISTIC_VALUE_QUERY_RESULT with its handle: descriptors
  * too (the Report Reference of each HID report) */
-uint8_t bluecaster_gatt_read_by_type(uint16_t con, uint16_t start, uint16_t end, uint16_t uuid16) {
+uint8_t kikulink_gatt_read_by_type(uint16_t con, uint16_t start, uint16_t end, uint16_t uuid16) {
     return gatt_client_read_value_of_characteristics_by_uuid16(&handler_gatt_client, con, start, end, uuid16);
 }
 
 /* BTstack keeps the value pointer until the write is done: a copy in the
  * connection's slot, made only when no other query runs (gatt_client allows
  * one per connection) */
-uint8_t bluecaster_gatt_write_value(uint16_t con, uint16_t value_handle, const uint8_t *value, uint16_t len,
+uint8_t kikulink_gatt_write_value(uint16_t con, uint16_t value_handle, const uint8_t *value, uint16_t len,
                                 int long_write) {
-    if (len > BLUECASTER_ATT_VALUE_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+    if (len > KIKULINK_ATT_VALUE_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     if (!gatt_client_is_ready(con)) return GATT_CLIENT_IN_WRONG_STATE;
     le_slot_t *slot = le_slot_for(con, 1);
     if (slot == NULL) return BTSTACK_MEMORY_ALLOC_FAILED;
@@ -1621,11 +1621,11 @@ uint8_t bluecaster_gatt_write_value(uint16_t con, uint16_t value_handle, const u
 }
 
 /* Copied into the outgoing buffer at once */
-uint8_t bluecaster_gatt_write_without_response(uint16_t con, uint16_t value_handle, const uint8_t *value, uint16_t len) {
+uint8_t kikulink_gatt_write_without_response(uint16_t con, uint16_t value_handle, const uint8_t *value, uint16_t len) {
     return gatt_client_write_value_of_characteristic_without_response(con, value_handle, len, (uint8_t *)value);
 }
 
-uint8_t bluecaster_gatt_write_client_configuration(uint16_t con, uint16_t start_handle, uint16_t value_handle,
+uint8_t kikulink_gatt_write_client_configuration(uint16_t con, uint16_t start_handle, uint16_t value_handle,
                                                uint16_t end_handle, uint16_t properties, uint16_t uuid16,
                                                const uint8_t *uuid128, uint16_t configuration) {
     gatt_client_characteristic_t c;
@@ -1642,7 +1642,7 @@ uint8_t bluecaster_gatt_write_client_configuration(uint16_t con, uint16_t start_
 /* All notifications and indications of con (GATT_EVENT_NOTIFICATION /
  * _INDICATION to SOURCE_GATT_CLIENT); the listener is dropped when the
  * connection goes down */
-int bluecaster_gatt_listen(uint16_t con) {
+int kikulink_gatt_listen(uint16_t con) {
     le_slot_t *slot = le_slot_for(con, 1);
     if (slot == NULL) return 0;
     if (!slot->listening) {
@@ -1652,7 +1652,7 @@ int bluecaster_gatt_listen(uint16_t con) {
     return 1;
 }
 
-void bluecaster_gatt_stop_listening(uint16_t con) {
+void kikulink_gatt_stop_listening(uint16_t con) {
     le_slot_t *slot = le_slot_for(con, 0);
     if (slot == NULL || !slot->listening) return;
     gatt_client_stop_listening_for_characteristic_value_updates(&slot->listener);
@@ -1663,28 +1663,28 @@ void bluecaster_gatt_stop_listening(uint16_t con) {
 
 static uint16_t att_read_callback(hci_con_handle_t con, uint16_t handle, uint16_t offset, uint8_t *buffer,
                                   uint16_t buffer_size) {
-    return bluecaster_rs_att_read(con, handle, offset, buffer, buffer_size);
+    return kikulink_rs_att_read(con, handle, offset, buffer, buffer_size);
 }
 
 static int att_write_callback(hci_con_handle_t con, uint16_t handle, uint16_t mode, uint16_t offset,
                               uint8_t *buffer, uint16_t buffer_size) {
-    return bluecaster_rs_att_write(con, handle, mode, offset, buffer, buffer_size);
+    return kikulink_rs_att_write(con, handle, mode, offset, buffer, buffer_size);
 }
 
 /* The database att_db_util built: att_server keeps the pointer, so
  * att_db_util must not be used to change it afterwards */
-void bluecaster_att_server_init(void) {
+void kikulink_att_server_init(void) {
     att_server_init(att_db_util_get_address(), &att_read_callback, &att_write_callback);
     att_server_register_packet_handler(&handler_att_server);
 }
 
 static void att_send_callback(void *context) {
-    bluecaster_rs_att_can_send((uint16_t)(uintptr_t)context);
+    kikulink_rs_att_can_send((uint16_t)(uintptr_t)context);
 }
 
 /* One request at a time per connection (the registration is a list item):
  * Rust asks again after the callback */
-uint8_t bluecaster_att_server_request_to_send(uint16_t con, int indication) {
+uint8_t kikulink_att_server_request_to_send(uint16_t con, int indication) {
     le_slot_t *slot = le_slot_for(con, 1);
     if (slot == NULL) return BTSTACK_MEMORY_ALLOC_FAILED;
     slot->send_registration.callback = &att_send_callback;
@@ -1704,15 +1704,15 @@ typedef struct {
     uint8_t rtn_p_to_c;
     uint16_t max_sdu_c_to_p;
     uint16_t max_sdu_p_to_c;
-} bluecaster_cis_params_t;
+} kikulink_cis_params_t;
 
-uint8_t bluecaster_cig_create(uint8_t cig_id, uint32_t sdu_interval_c_to_p, uint32_t sdu_interval_p_to_c,
+uint8_t kikulink_cig_create(uint8_t cig_id, uint32_t sdu_interval_c_to_p, uint32_t sdu_interval_p_to_c,
                           uint8_t worst_case_sca, uint8_t packing, uint8_t framing,
                           uint16_t max_transport_latency_c_to_p, uint16_t max_transport_latency_p_to_c,
-                          uint8_t num_cis, const bluecaster_cis_params_t *cis) {
+                          uint8_t num_cis, const kikulink_cis_params_t *cis) {
     if (num_cis == 0 || num_cis > MAX_NR_CIS) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     cig_slot_t *slot = NULL;
-    for (int i = 0; i < BLUECASTER_CIG_SLOTS; i++) {
+    for (int i = 0; i < KIKULINK_CIG_SLOTS; i++) {
         if (cig_slots[i].in_use && cig_slots[i].cig_id == cig_id) return ERROR_CODE_ACL_CONNECTION_ALREADY_EXISTS;
         if (slot == NULL && !cig_slots[i].in_use) slot = &cig_slots[i];
     }
@@ -1751,7 +1751,7 @@ uint8_t bluecaster_cig_create(uint8_t cig_id, uint32_t sdu_interval_c_to_p, uint
  * check ISO space). BTSTACK_ACL_BUFFERS_FULL while BTstack's one outgoing
  * packet buffer is taken: nothing sent, send it again after
  * HCI_EVENT_TRANSPORT_PACKET_SENT. */
-uint8_t bluecaster_iso_send(uint16_t cis_handle, uint16_t sequence_number, const uint8_t *sdu, uint16_t len) {
+uint8_t kikulink_iso_send(uint16_t cis_handle, uint16_t sequence_number, const uint8_t *sdu, uint16_t len) {
     if ((uint32_t)len + 4u > HCI_ISO_PAYLOAD_SIZE) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     if (hci_is_packet_buffer_reserved()) return BTSTACK_ACL_BUFFERS_FULL;
     hci_reserve_packet_buffer();
@@ -1770,14 +1770,14 @@ uint8_t bluecaster_iso_send(uint16_t cis_handle, uint16_t sequence_number, const
  * periodic advertising with `pa` (the BASE), both started, in broadcast
  * slot `slot` (the BIG handle its BIG will get). Intervals in 0.625 ms
  * (extended) and 1.25 ms (periodic) units. */
-uint8_t bluecaster_broadcast_advertise(uint8_t slot, uint8_t sid, uint16_t adv_interval_min,
+uint8_t kikulink_broadcast_advertise(uint8_t slot, uint8_t sid, uint16_t adv_interval_min,
                                    uint16_t adv_interval_max, uint16_t pa_interval_min, uint16_t pa_interval_max,
                                    const uint8_t *adv, uint16_t adv_len, const uint8_t *pa, uint16_t pa_len,
                                    uint8_t *out_handle) {
     bc_slot_t *s = bc_slot(slot);
     if (s == NULL) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     if (s->adv_in_use) return ERROR_CODE_COMMAND_DISALLOWED;
-    if (adv_len > BLUECASTER_ADV_DATA_MAX || pa_len > BLUECASTER_ADV_DATA_MAX)
+    if (adv_len > KIKULINK_ADV_DATA_MAX || pa_len > KIKULINK_ADV_DATA_MAX)
         return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     memcpy(s->adv_data, adv, adv_len);
     memcpy(s->pa_data, pa, pa_len);
@@ -1833,18 +1833,18 @@ uint8_t bluecaster_broadcast_advertise(uint8_t slot, uint8_t sid, uint16_t adv_i
 
 /* Replaces the periodic advertising data (the BASE) of slot `slot` while it
  * runs: a new configuration of the same broadcast */
-uint8_t bluecaster_broadcast_set_pa_data(uint8_t slot, const uint8_t *pa, uint16_t pa_len) {
+uint8_t kikulink_broadcast_set_pa_data(uint8_t slot, const uint8_t *pa, uint16_t pa_len) {
     bc_slot_t *s = bc_slot(slot);
     if (s == NULL) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     if (!s->adv_in_use) return ERROR_CODE_COMMAND_DISALLOWED;
-    if (pa_len > BLUECASTER_ADV_DATA_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+    if (pa_len > KIKULINK_ADV_DATA_MAX) return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
     memcpy(s->pa_data, pa, pa_len);
     return gap_periodic_advertising_set_data(s->adv_handle, pa_len, s->pa_data);
 }
 
 /* Stops periodic and extended advertising of slot `slot` and removes its
  * set */
-uint8_t bluecaster_broadcast_advertise_stop(uint8_t slot) {
+uint8_t kikulink_broadcast_advertise_stop(uint8_t slot) {
     bc_slot_t *s = bc_slot(slot);
     if (s == NULL || !s->adv_in_use) return ERROR_CODE_SUCCESS;
     gap_periodic_advertising_stop(s->adv_handle);
@@ -1857,7 +1857,7 @@ uint8_t bluecaster_broadcast_advertise_stop(uint8_t slot) {
 /* LE Create BIG `big_handle` on the advertising set of slot `big_handle`
  * (GAP_SUBEVENT_BIG_CREATED follows, after BTstack set up the ISO data
  * paths). `code`: 16 bytes, or NULL for an unencrypted BIG. */
-uint8_t bluecaster_big_create(uint8_t big_handle, uint8_t num_bis, uint32_t sdu_interval_us, uint16_t max_sdu,
+uint8_t kikulink_big_create(uint8_t big_handle, uint8_t num_bis, uint32_t sdu_interval_us, uint16_t max_sdu,
                           uint16_t max_transport_latency_ms, uint8_t rtn, uint8_t phy, uint8_t packing,
                           uint8_t framing, const uint8_t *code) {
     bc_slot_t *s = bc_slot(big_handle);
@@ -1884,7 +1884,7 @@ uint8_t bluecaster_big_create(uint8_t big_handle, uint8_t num_bis, uint32_t sdu_
 }
 
 /* LE Terminate BIG (GAP_SUBEVENT_BIG_TERMINATED follows) */
-uint8_t bluecaster_big_terminate(uint8_t big_handle) {
+uint8_t kikulink_big_terminate(uint8_t big_handle) {
     bc_slot_t *s = bc_slot(big_handle);
     if (s == NULL || !s->big_in_use) return ERROR_CODE_COMMAND_DISALLOWED;
     return gap_big_terminate(big_handle);
@@ -1896,20 +1896,20 @@ uint8_t bluecaster_big_terminate(uint8_t big_handle) {
  * until L2CAP_EVENT_PACKET_SENT, and to the buffer incoming SDUs are put
  * together in: both live here. A hearing aid sends nothing on its channel,
  * so the receive buffer is small. */
-#define BLUECASTER_CBM_CHANNELS 4
-#define BLUECASTER_CBM_SDU_MAX  512
-#define BLUECASTER_CBM_RX_MTU   64
+#define KIKULINK_CBM_CHANNELS 4
+#define KIKULINK_CBM_SDU_MAX  512
+#define KIKULINK_CBM_RX_MTU   64
 
 typedef struct {
     uint16_t cid; /* 0: free */
-    uint8_t tx[BLUECASTER_CBM_SDU_MAX];
-    uint8_t rx[BLUECASTER_CBM_RX_MTU];
+    uint8_t tx[KIKULINK_CBM_SDU_MAX];
+    uint8_t rx[KIKULINK_CBM_RX_MTU];
 } cbm_slot_t;
 
-static cbm_slot_t cbm_slots[BLUECASTER_CBM_CHANNELS];
+static cbm_slot_t cbm_slots[KIKULINK_CBM_CHANNELS];
 
 static cbm_slot_t *cbm_slot(uint16_t cid) {
-    for (int i = 0; i < BLUECASTER_CBM_CHANNELS; i++) {
+    for (int i = 0; i < KIKULINK_CBM_CHANNELS; i++) {
         if (cbm_slots[i].cid == cid) return &cbm_slots[i];
     }
     return NULL;
@@ -1926,17 +1926,17 @@ static void handler_l2cap_cbm(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) {
         cbm_slot_t *slot = closed != 0 ? cbm_slot(closed) : NULL;
         if (slot != NULL) slot->cid = 0;
     }
-    bluecaster_rs_on_packet(SOURCE_L2CAP_CBM, t, c, p, s);
+    kikulink_rs_on_packet(SOURCE_L2CAP_CBM, t, c, p, s);
 }
 
 /* Opens a channel to `psm` on the LE link `con_handle` (which the caller has
  * encrypted if the device wants that); L2CAP_EVENT_CBM_CHANNEL_OPENED
  * follows. The peer gets credits as it uses them up. */
-uint8_t bluecaster_cbm_connect(uint16_t con_handle, uint16_t psm, uint16_t *out_cid) {
+uint8_t kikulink_cbm_connect(uint16_t con_handle, uint16_t psm, uint16_t *out_cid) {
     cbm_slot_t *slot = cbm_slot(0);
     if (slot == NULL) return BTSTACK_MEMORY_ALLOC_FAILED;
     uint16_t cid = 0;
-    uint8_t status = l2cap_cbm_create_channel(&handler_l2cap_cbm, con_handle, psm, slot->rx, BLUECASTER_CBM_RX_MTU,
+    uint8_t status = l2cap_cbm_create_channel(&handler_l2cap_cbm, con_handle, psm, slot->rx, KIKULINK_CBM_RX_MTU,
                                               L2CAP_LE_AUTOMATIC_CREDITS, LEVEL_0, &cid);
     if (status == ERROR_CODE_SUCCESS) {
         slot->cid = cid;
@@ -1948,10 +1948,10 @@ uint8_t bluecaster_cbm_connect(uint16_t con_handle, uint16_t psm, uint16_t *out_
 /* One SDU. BTSTACK_ACL_BUFFERS_FULL while the SDU before it is not sent yet
  * (L2CAP_EVENT_PACKET_SENT tells): nothing taken. BTstack waits for the
  * peer's credits by itself. */
-uint8_t bluecaster_cbm_send(uint16_t cid, const uint8_t *sdu, uint16_t len) {
+uint8_t kikulink_cbm_send(uint16_t cid, const uint8_t *sdu, uint16_t len) {
     cbm_slot_t *slot = cid != 0 ? cbm_slot(cid) : NULL;
     if (slot == NULL) return L2CAP_LOCAL_CID_DOES_NOT_EXIST;
-    if (len > BLUECASTER_CBM_SDU_MAX) return L2CAP_DATA_LEN_EXCEEDS_REMOTE_MTU;
+    if (len > KIKULINK_CBM_SDU_MAX) return L2CAP_DATA_LEN_EXCEEDS_REMOTE_MTU;
     /* The buffer still holds the SDU being sent: ask BTstack before the copy */
     if (!l2cap_can_send_packet_now(cid)) return BTSTACK_ACL_BUFFERS_FULL;
     memcpy(slot->tx, sdu, len);
@@ -1959,7 +1959,7 @@ uint8_t bluecaster_cbm_send(uint16_t cid, const uint8_t *sdu, uint16_t len) {
 }
 
 /* All slots free (the stack was shut down: its channels are gone) */
-void bluecaster_cbm_reset(void) {
+void kikulink_cbm_reset(void) {
     memset(cbm_slots, 0, sizeof(cbm_slots));
 }
 
@@ -1971,12 +1971,12 @@ void bluecaster_cbm_reset(void) {
  * _CHANNEL_CLOSED, _CAN_SEND_NOW) and data (L2CAP_DATA_PACKET, channel =
  * local cid): SOURCE_L2CAP_CLASSIC */
 static void handler_l2cap_classic(uint8_t t, uint16_t c, uint8_t *p, uint16_t s) {
-    bluecaster_rs_on_packet(SOURCE_L2CAP_CLASSIC, t, c, p, s);
+    kikulink_rs_on_packet(SOURCE_L2CAP_CLASSIC, t, c, p, s);
 }
 
 /* Opens a channel to `psm` of the device, over its ACL link; basic mode
  * (BTstack's default for classic channels) */
-uint8_t bluecaster_l2cap_create_channel(const uint8_t *addr, uint16_t psm, uint16_t mtu, uint16_t *out_cid) {
+uint8_t kikulink_l2cap_create_channel(const uint8_t *addr, uint16_t psm, uint16_t mtu, uint16_t *out_cid) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     return l2cap_create_channel(&handler_l2cap_classic, a, psm, mtu, out_cid);
@@ -1984,7 +1984,7 @@ uint8_t bluecaster_l2cap_create_channel(const uint8_t *addr, uint16_t psm, uint1
 
 /* Channels a device opens to `psm` come as L2CAP_EVENT_INCOMING_CONNECTION,
  * to accept or decline. Encryption needed (the device is paired). */
-uint8_t bluecaster_l2cap_register_service(uint16_t psm, uint16_t mtu) {
+uint8_t kikulink_l2cap_register_service(uint16_t psm, uint16_t mtu) {
     return l2cap_register_service(&handler_l2cap_classic, psm, mtu, LEVEL_2);
 }
 
@@ -1995,7 +1995,7 @@ uint8_t bluecaster_l2cap_register_service(uint16_t psm, uint16_t mtu) {
  * length from the values new connections are made with, which stay as they
  * are. BTSTACK_ACL_BUFFERS_FULL while another command is on its way: ask
  * again a little later. */
-uint8_t bluecaster_le_update_connection(uint16_t con_handle, uint16_t interval, uint16_t latency, uint16_t timeout,
+uint8_t kikulink_le_update_connection(uint16_t con_handle, uint16_t interval, uint16_t latency, uint16_t timeout,
                                         uint16_t ce_length) {
     if (!hci_can_send_command_packet_now()) return BTSTACK_ACL_BUFFERS_FULL;
     return hci_send_cmd(&hci_le_connection_update, con_handle, interval, interval, latency, timeout, ce_length,
@@ -2003,18 +2003,18 @@ uint8_t bluecaster_le_update_connection(uint16_t con_handle, uint16_t interval, 
 }
 
 /* LE Set PHY: 2M both ways preferred (BTstack sends it when it can) */
-uint8_t bluecaster_le_prefer_2m_phy(uint16_t con_handle) {
+uint8_t kikulink_le_prefer_2m_phy(uint16_t con_handle) {
     return gap_le_set_phy(con_handle, 0, 2, 2, 0);
 }
 
 /* LE Set Data Length: PDUs of up to `tx_octets` (BTstack sends it when it
  * can); the time is that of the longest PDU, which every controller takes */
-uint8_t bluecaster_le_set_data_length(uint16_t con_handle, uint8_t tx_octets) {
+uint8_t kikulink_le_set_data_length(uint16_t con_handle, uint8_t tx_octets) {
     return gap_le_set_data_length(con_handle, tx_octets, 2120);
 }
 
 /* The connection interval of an LE link in 1.25 ms units, as its last
  * connection (update) complete event said; 0: no such link */
-uint16_t bluecaster_le_connection_interval(uint16_t con_handle) {
+uint16_t kikulink_le_connection_interval(uint16_t con_handle) {
     return gap_le_connection_interval(con_handle);
 }

@@ -2,8 +2,8 @@
 //! every client makes of the service pipe.
 //!
 //! The service's files live in their own folder under Program Files
-//! (`<Program Files>\BlueCaster Service`), a copy placed there by
-//! `bluecaster-core.exe --service-setup` with an administrator's approval;
+//! (`<Program Files>\KikuLink Service`), a copy placed there by
+//! `kikulink-core.exe --service-setup` with an administrator's approval;
 //! only an administrator can change them. The UI stays in the user's own
 //! installation, which software running as the user can change. So for the
 //! real service every trust check requires the service folder's core,
@@ -33,7 +33,7 @@ pub enum ServiceState {
     },
 }
 
-/// `<program_files>\BlueCaster Service\bluecaster-core.exe`
+/// `<program_files>\KikuLink Service\kikulink-core.exe`
 pub fn service_core_in(program_files: &Path) -> PathBuf {
     service_folder_in(program_files).join(CORE_EXE)
 }
@@ -76,7 +76,7 @@ pub fn decide(
     }
 }
 
-/// What the service control manager says of the BlueCaster service
+/// What the service control manager says of the KikuLink service
 /// (read-only queries)
 pub fn service_record() -> ServiceRecord {
     use win_sys::service_query::{ServiceInfo, query};
@@ -96,7 +96,7 @@ pub fn service_state() -> ServiceState {
 
 // ---- Which core a client trusts ------------------------------------------
 
-/// Whether this process is a test instance (BLUECASTER_INSTANCE): it talks
+/// Whether this process is a test instance (KIKULINK_INSTANCE): it talks
 /// to a core of its own, never to the real service
 pub fn test_instance() -> bool {
     !crate::instance_suffix().is_empty()
@@ -138,7 +138,7 @@ pub const SERVICE_NEEDS_UPDATE: &str = "ipc.service_needs_update";
 /// an update (or the service a matching version)
 pub const APP_OLDER_THAN_SERVICE: &str = "ipc.app_older_than_service";
 
-/// The version in a hello name ("bluecaster-ui/3.0.3" -> "3.0.3")
+/// The version in a hello name ("kikulink-ui/3.0.3" -> "3.0.3")
 pub fn client_version(client: &str) -> Option<&str> {
     client.split_once('/').map(|(_, v)| v).filter(|v| !v.is_empty())
 }
@@ -216,14 +216,14 @@ pub fn version_reject_code(reason: &str) -> Option<&'static str> {
 // ---- The per-user installation (for the agent) ---------------------------
 
 /// The per-user installation's registration under HKCU: the uninstall key
-/// Inno Setup writes for BlueCaster's AppId (installer/BlueCaster.iss,
+/// Inno Setup writes for KikuLink's AppId (installer/KikuLink.iss,
 /// AppGuid)
 pub const UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{C7A109ED-F618-4214-8186-E4472C3BDD10}_is1";
 /// Its values that name the folder, in the order they are read
 pub const INSTALL_LOCATION_VALUES: [&str; 2] = ["InstallLocation", "Inno Setup: App Path"];
 
-/// `<folder>\bluecaster.exe` from an installation folder read from the
+/// `<folder>\kikulink.exe` from an installation folder read from the
 /// registry: an absolute path on a local drive letter (no `..`, not a UNC
 /// or device path), or None
 pub fn ui_in_install_folder(folder: &str) -> Option<PathBuf> {
@@ -242,7 +242,7 @@ pub fn ui_in_install_folder(folder: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    const SVC: &str = r"C:\Program Files\BlueCaster Service\bluecaster-core.exe";
+    const SVC: &str = r"C:\Program Files\KikuLink Service\kikulink-core.exe";
 
     fn installed(cmd: &str, pid: Option<u32>) -> ServiceRecord {
         ServiceRecord::Installed { command_line: cmd.into(), pid }
@@ -263,7 +263,7 @@ mod tests {
             ServiceState::Installed { version: String::new(), running: false, trusted_path: true }
         );
         // The stage 4 install: the program in the user's folder
-        let user = r#""C:\Users\u\AppData\Local\BlueCaster\bluecaster-core.exe" --service"#;
+        let user = r#""C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe" --service"#;
         assert_eq!(
             decide(&installed(user, Some(4)), Some(exp), v),
             ServiceState::Installed { version: "3.0.3".into(), running: true, trusted_path: false }
@@ -283,7 +283,7 @@ mod tests {
     fn service_core_paths() {
         assert_eq!(service_core_in(Path::new(r"C:\Program Files")), Path::new(SVC));
         // On this PC (read-only)
-        assert!(service_core().unwrap().ends_with(r"BlueCaster Service\bluecaster-core.exe"));
+        assert!(service_core().unwrap().ends_with(r"KikuLink Service\kikulink-core.exe"));
         // The real state can be read without rights (whatever it is)
         let _ = service_state();
     }
@@ -319,19 +319,19 @@ mod tests {
         assert_eq!(version_reject_code(SERVICE_NEEDS_UPDATE), Some(SERVICE_NEEDS_UPDATE));
         assert_eq!(version_reject_code(APP_OLDER_THAN_SERVICE), Some(APP_OLDER_THAN_SERVICE));
         assert_eq!(version_reject_code("expected hello"), None);
-        assert_eq!(client_version("bluecaster-ui/3.0.3"), Some("3.0.3"));
-        assert_eq!(client_version("bluecaster-ui/"), None);
+        assert_eq!(client_version("kikulink-ui/3.0.3"), Some("3.0.3"));
+        assert_eq!(client_version("kikulink-ui/"), None);
         assert_eq!(client_version("encodeck"), None);
     }
 
     #[test]
     fn the_expected_core_of_a_test_instance_is_beside_it() {
-        let beside = Path::new(r"C:\dev\target\debug\bluecaster-core.exe");
+        let beside = Path::new(r"C:\dev\target\debug\kikulink-core.exe");
         let got = expected_core(beside).unwrap();
         if test_instance() {
             assert_eq!(got, beside);
         } else {
-            assert!(got.ends_with(r"BlueCaster Service\bluecaster-core.exe"), "{}", got.display());
+            assert!(got.ends_with(r"KikuLink Service\kikulink-core.exe"), "{}", got.display());
         }
     }
 
@@ -339,13 +339,13 @@ mod tests {
     fn install_folders_from_the_registry() {
         let ui = |s: &str| ui_in_install_folder(s).map(|p| p.display().to_string());
         assert_eq!(
-            ui(r"C:\Users\u\AppData\Local\BlueCaster\").as_deref(),
-            Some(r"C:\Users\u\AppData\Local\BlueCaster\bluecaster.exe")
+            ui(r"C:\Users\u\AppData\Local\KikuLink\").as_deref(),
+            Some(r"C:\Users\u\AppData\Local\KikuLink\kikulink.exe")
         );
-        assert_eq!(ui(r#""D:\Apps\BlueCaster""#).as_deref(), Some(r"D:\Apps\BlueCaster\bluecaster.exe"));
-        assert_eq!(ui(r"\\server\share\BlueCaster"), None);
-        assert_eq!(ui(r"BlueCaster"), None);
-        assert_eq!(ui(r"C:BlueCaster"), None);
+        assert_eq!(ui(r#""D:\Apps\KikuLink""#).as_deref(), Some(r"D:\Apps\KikuLink\kikulink.exe"));
+        assert_eq!(ui(r"\\server\share\KikuLink"), None);
+        assert_eq!(ui(r"KikuLink"), None);
+        assert_eq!(ui(r"C:KikuLink"), None);
         assert_eq!(ui(r"C:\Users\u\..\x"), None);
         assert_eq!(ui(r"\\?\C:\x"), None);
         assert_eq!(ui(""), None);
@@ -354,7 +354,7 @@ mod tests {
     /// The key the agent reads is the one Setup writes for its AppId
     #[test]
     fn the_uninstall_key_matches_the_installer() {
-        let iss = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../installer/BlueCaster.iss"))
+        let iss = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../installer/KikuLink.iss"))
             .unwrap();
         let guid = iss
             .lines()

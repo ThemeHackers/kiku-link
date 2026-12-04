@@ -1,6 +1,6 @@
 //! Writes tools/emu/voice_frames.py: the frames the emulator's hands-free
 //! unit (tools/emu/hfp_audio.py) sends as its microphone for mSBC and
-//! LC3-SWB, a 1.5 kHz tone encoded by the codecs BlueCaster uses.
+//! LC3-SWB, a 1.5 kHz tone encoded by the codecs KikuLink uses.
 //!
 //! cargo run -p voice-link --example emu_voice_frames > tools/emu/voice_frames.py
 //!
@@ -58,7 +58,7 @@ fn print_list(name: &str, frames: &[Vec<u8>]) {
 fn main() {
     println!(
         "\"\"\"The microphone frames of the emulator's hands-free unit (hfp_audio.py):\n\
-         a 1.5 kHz tone (amplitude 8000 of 32767) encoded by BlueCaster's codecs, four\n\
+         a 1.5 kHz tone (amplitude 8000 of 32767) encoded by KikuLink's codecs, four\n\
          frames that repeat seamlessly (45 periods). Without the H2 header, which the\n\
          sender adds with its sequence number; mSBC also without the padding byte.\n\
          \n\

@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 /// Default LM Studio local server base URL
 pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:1234";
 
-const USER_AGENT: &str = concat!("bluecaster-ui/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("kikulink-ui/", env!("CARGO_PKG_VERSION"));
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
 const MODELS_TIMEOUT: Duration = Duration::from_secs(8);
 const CHAT_TIMEOUT: Duration = Duration::from_secs(120);

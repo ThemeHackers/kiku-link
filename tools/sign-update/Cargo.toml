@@ -1,13 +1,13 @@
 [package]
 name = "sign-update"
-description = "Signs the installer for the in-app update (Tauri's updater signature, without the Tauri CLI) and checks such a signature as bluecaster.exe does"
+description = "Signs the installer for the in-app update (Tauri's updater signature, without the Tauri CLI) and checks such a signature as kikulink.exe does"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-# The check bluecaster.exe runs (update::verify_signature), so that the tool
+# The check kikulink.exe runs (update::verify_signature), so that the tool
 # and the app cannot drift apart
 ui-host.workspace = true
 # The crate the Tauri CLI signs with (tauri-cli 2.12: minisign 0.9)

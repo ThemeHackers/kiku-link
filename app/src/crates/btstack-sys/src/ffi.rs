@@ -13,58 +13,58 @@ unsafe extern "C" {
     pub fn hci_send_cmd_packet(packet: *mut u8, size: c_int) -> u8;
 
     // ---- shim.c: run loop ----
-    pub fn bluecaster_runloop_init();
-    pub fn bluecaster_wake();
-    pub fn bluecaster_timer_start(id: u32, timeout_ms: u32) -> c_int;
-    pub fn bluecaster_timer_stop(id: u32);
-    pub fn bluecaster_timers_clear();
+    pub fn kikulink_runloop_init();
+    pub fn kikulink_wake();
+    pub fn kikulink_timer_start(id: u32, timeout_ms: u32) -> c_int;
+    pub fn kikulink_timer_stop(id: u32);
+    pub fn kikulink_timers_clear();
     pub fn gap_encryption_key_size(con_handle: u16) -> u8;
 
     // ---- shim.c: transport, dump, link keys, handlers ----
-    pub fn bluecaster_hci_init(kind: c_int);
-    pub fn bluecaster_transport_deliver(packet_type: u8, packet: *const u8, size: u16) -> c_int;
-    pub fn bluecaster_transport_packet_sent();
-    pub fn bluecaster_hci_command_status_inject(opcode: u16, status: u8);
-    pub fn bluecaster_hci_dump_init();
-    pub fn bluecaster_set_link_key_db(rust_store: c_int);
-    pub fn bluecaster_add_hci_event_handler();
-    pub fn bluecaster_a2dp_source_init();
-    pub fn bluecaster_avrcp_init();
-    pub fn bluecaster_hfp_ag_init(voice: c_int);
-    pub fn bluecaster_hfp_ag_connect(addr: *const u8) -> u8;
-    pub fn bluecaster_hfp_ag_release(acl_handle: u16) -> u8;
-    pub fn bluecaster_hfp_ag_audio_connect(acl_handle: u16) -> u8;
-    pub fn bluecaster_hfp_ag_audio_release(acl_handle: u16) -> u8;
-    pub fn bluecaster_hfp_ag_remote_codecs(acl_handle: u16, out: *mut u8, max: u8) -> u8;
-    pub fn bluecaster_hfp_ag_set_codecs(acl_handle: u16, codecs: *const u8, codecs_nr: u8) -> u8;
-    pub fn bluecaster_hfp_ag_set_speaker_gain(acl_handle: u16, gain: u8) -> u8;
-    pub fn bluecaster_hfp_ag_set_microphone_gain(acl_handle: u16, gain: u8) -> u8;
-    pub fn bluecaster_sco_send(sco_handle: u16, payload: *const u8, len: u16) -> u8;
-    pub fn bluecaster_sco_request_can_send_now(sco_handle: u16);
-    pub fn bluecaster_sco_packet_length(sco_handle: u16) -> u16;
-    pub fn bluecaster_hfp_ag_deinit();
-    pub fn bluecaster_hid_host_init();
-    pub fn bluecaster_hid_host_deinit();
-    pub fn bluecaster_hid_host_connect(addr: *const u8, out_cid: *mut u16) -> u8;
-    pub fn bluecaster_hid_pairing_target(addr: *const u8);
-    pub fn bluecaster_sm_passkey_display(display: c_int);
-    pub fn bluecaster_hid_host_accept(hid_cid: u16) -> u8;
-    pub fn bluecaster_hid_host_decline(hid_cid: u16) -> u8;
-    pub fn bluecaster_hid_host_disconnect(hid_cid: u16);
-    pub fn bluecaster_hid_host_descriptor(hid_cid: u16, out: *mut u8, max: u16) -> u16;
-    pub fn bluecaster_hid_host_send_output(hid_cid: u16, report_id: u16, data: *const u8, len: u16) -> u8;
-    pub fn bluecaster_hid_host_output_closed(hid_cid: u16);
-    pub fn bluecaster_rfcomm_init();
-    pub fn bluecaster_rfcomm_deinit();
-    pub fn bluecaster_rfcomm_create_channel(addr: *const u8, server_channel: u8, out_cid: *mut u16) -> u8;
-    pub fn bluecaster_sdp_query_rfcomm(addr: *const u8, uuid128: *const u8) -> u8;
-    pub fn bluecaster_sdp_query_services(addr: *const u8) -> u8;
-    pub fn bluecaster_sdp_client_deinit();
+    pub fn kikulink_hci_init(kind: c_int);
+    pub fn kikulink_transport_deliver(packet_type: u8, packet: *const u8, size: u16) -> c_int;
+    pub fn kikulink_transport_packet_sent();
+    pub fn kikulink_hci_command_status_inject(opcode: u16, status: u8);
+    pub fn kikulink_hci_dump_init();
+    pub fn kikulink_set_link_key_db(rust_store: c_int);
+    pub fn kikulink_add_hci_event_handler();
+    pub fn kikulink_a2dp_source_init();
+    pub fn kikulink_avrcp_init();
+    pub fn kikulink_hfp_ag_init(voice: c_int);
+    pub fn kikulink_hfp_ag_connect(addr: *const u8) -> u8;
+    pub fn kikulink_hfp_ag_release(acl_handle: u16) -> u8;
+    pub fn kikulink_hfp_ag_audio_connect(acl_handle: u16) -> u8;
+    pub fn kikulink_hfp_ag_audio_release(acl_handle: u16) -> u8;
+    pub fn kikulink_hfp_ag_remote_codecs(acl_handle: u16, out: *mut u8, max: u8) -> u8;
+    pub fn kikulink_hfp_ag_set_codecs(acl_handle: u16, codecs: *const u8, codecs_nr: u8) -> u8;
+    pub fn kikulink_hfp_ag_set_speaker_gain(acl_handle: u16, gain: u8) -> u8;
+    pub fn kikulink_hfp_ag_set_microphone_gain(acl_handle: u16, gain: u8) -> u8;
+    pub fn kikulink_sco_send(sco_handle: u16, payload: *const u8, len: u16) -> u8;
+    pub fn kikulink_sco_request_can_send_now(sco_handle: u16);
+    pub fn kikulink_sco_packet_length(sco_handle: u16) -> u16;
+    pub fn kikulink_hfp_ag_deinit();
+    pub fn kikulink_hid_host_init();
+    pub fn kikulink_hid_host_deinit();
+    pub fn kikulink_hid_host_connect(addr: *const u8, out_cid: *mut u16) -> u8;
+    pub fn kikulink_hid_pairing_target(addr: *const u8);
+    pub fn kikulink_sm_passkey_display(display: c_int);
+    pub fn kikulink_hid_host_accept(hid_cid: u16) -> u8;
+    pub fn kikulink_hid_host_decline(hid_cid: u16) -> u8;
+    pub fn kikulink_hid_host_disconnect(hid_cid: u16);
+    pub fn kikulink_hid_host_descriptor(hid_cid: u16, out: *mut u8, max: u16) -> u16;
+    pub fn kikulink_hid_host_send_output(hid_cid: u16, report_id: u16, data: *const u8, len: u16) -> u8;
+    pub fn kikulink_hid_host_output_closed(hid_cid: u16);
+    pub fn kikulink_rfcomm_init();
+    pub fn kikulink_rfcomm_deinit();
+    pub fn kikulink_rfcomm_create_channel(addr: *const u8, server_channel: u8, out_cid: *mut u16) -> u8;
+    pub fn kikulink_sdp_query_rfcomm(addr: *const u8, uuid128: *const u8) -> u8;
+    pub fn kikulink_sdp_query_services(addr: *const u8) -> u8;
+    pub fn kikulink_sdp_client_deinit();
 
     // ---- shim.c: GAP, SDP, endpoints, configuration ----
-    pub fn bluecaster_gap_setup(class_of_device: u32, page_timeout: u16, name: *const c_char);
-    pub fn bluecaster_sdp_register_records(controller_features: u16, target_features: u16);
-    pub fn bluecaster_create_stream_endpoint(
+    pub fn kikulink_gap_setup(class_of_device: u32, page_timeout: u16, name: *const c_char);
+    pub fn kikulink_sdp_register_records(controller_features: u16, target_features: u16);
+    pub fn kikulink_create_stream_endpoint(
         slot: c_int,
         media_codec_type: u8,
         caps: *const u8,
@@ -72,7 +72,7 @@ unsafe extern "C" {
         config: *const u8,
         config_len: u16,
     ) -> u8;
-    pub fn bluecaster_set_config_sbc(
+    pub fn kikulink_set_config_sbc(
         a2dp_cid: u16,
         local_seid: u8,
         remote_seid: u8,
@@ -84,7 +84,7 @@ unsafe extern "C" {
         min_bitpool: u8,
         max_bitpool: u8,
     ) -> u8;
-    pub fn bluecaster_set_config_aac(
+    pub fn kikulink_set_config_aac(
         a2dp_cid: u16,
         local_seid: u8,
         remote_seid: u8,
@@ -94,7 +94,7 @@ unsafe extern "C" {
         bit_rate: u32,
         vbr: u8,
     ) -> u8;
-    pub fn bluecaster_set_config_other(
+    pub fn kikulink_set_config_other(
         a2dp_cid: u16,
         local_seid: u8,
         remote_seid: u8,
@@ -103,36 +103,36 @@ unsafe extern "C" {
     ) -> u8;
 
     // ---- shim.c: state queries, HCI commands ----
-    pub fn bluecaster_acl_state(addr: *const u8, con_handle: *mut u16) -> c_int;
-    pub fn bluecaster_cmd_create_connection_cancel(addr: *const u8) -> u8;
-    pub fn bluecaster_secure_next_sdp(addr: *const u8);
-    pub fn bluecaster_avdtp_state_for_addr(addr: *const u8, avdtp_cid: *mut u16) -> c_int;
-    pub fn bluecaster_avdtp_state_for_cid(avdtp_cid: u16) -> c_int;
-    pub fn bluecaster_cmd_set_afh_classification(map: *const u8) -> u8;
-    pub fn bluecaster_cmd_le_set_host_channel_classification(map: *const u8) -> u8;
-    pub fn bluecaster_cmd_read_afh_channel_map(con_handle: u16) -> u8;
-    pub fn bluecaster_cmd_read_rssi(con_handle: u16) -> u8;
-    pub fn bluecaster_cmd_read_failed_contact_counter(con_handle: u16) -> u8;
-    pub fn bluecaster_cmd_read_clock(con_handle: u16) -> u8;
-    pub fn bluecaster_cmd_read_link_quality(con_handle: u16) -> u8;
-    pub fn bluecaster_cmd_read_remote_version(con_handle: u16) -> u8;
-    pub fn bluecaster_cmd_read_link_supervision_timeout(con_handle: u16) -> u8;
-    pub fn bluecaster_usable_acl_packet_types() -> u16;
-    pub fn bluecaster_cmd_change_connection_packet_type(con_handle: u16, packet_types: u16) -> u8;
-    pub fn bluecaster_cmd_write_link_policy(con_handle: u16, allow_sniff: c_int) -> u8;
-    pub fn bluecaster_acl_packets_in_controller(con_handle: u16) -> c_int;
-    pub fn bluecaster_acl_role(con_handle: u16) -> c_int;
-    pub fn bluecaster_connection_address(con_handle: u16, addr: *mut u8) -> c_int;
-    pub fn bluecaster_acl_encryption_key_size(con_handle: u16) -> c_int;
-    pub fn bluecaster_acl_link_known(con_handle: u16) -> c_int;
-    pub fn bluecaster_remote_features_query(con_handle: u16);
-    pub fn bluecaster_max_acl_data_packet_length() -> u16;
-    pub fn bluecaster_cmd_read_bd_addr() -> u8;
-    pub fn bluecaster_cmd_read_local_version() -> u8;
-    pub fn bluecaster_cmd_remote_name_request(addr: *const u8) -> u8;
-    pub fn bluecaster_cmd_remote_name_request_cancel(addr: *const u8) -> u8;
-    pub fn bluecaster_hci_get_state() -> c_int;
-    pub fn bluecaster_hci_can_send_command_now() -> c_int;
+    pub fn kikulink_acl_state(addr: *const u8, con_handle: *mut u16) -> c_int;
+    pub fn kikulink_cmd_create_connection_cancel(addr: *const u8) -> u8;
+    pub fn kikulink_secure_next_sdp(addr: *const u8);
+    pub fn kikulink_avdtp_state_for_addr(addr: *const u8, avdtp_cid: *mut u16) -> c_int;
+    pub fn kikulink_avdtp_state_for_cid(avdtp_cid: u16) -> c_int;
+    pub fn kikulink_cmd_set_afh_classification(map: *const u8) -> u8;
+    pub fn kikulink_cmd_le_set_host_channel_classification(map: *const u8) -> u8;
+    pub fn kikulink_cmd_read_afh_channel_map(con_handle: u16) -> u8;
+    pub fn kikulink_cmd_read_rssi(con_handle: u16) -> u8;
+    pub fn kikulink_cmd_read_failed_contact_counter(con_handle: u16) -> u8;
+    pub fn kikulink_cmd_read_clock(con_handle: u16) -> u8;
+    pub fn kikulink_cmd_read_link_quality(con_handle: u16) -> u8;
+    pub fn kikulink_cmd_read_remote_version(con_handle: u16) -> u8;
+    pub fn kikulink_cmd_read_link_supervision_timeout(con_handle: u16) -> u8;
+    pub fn kikulink_usable_acl_packet_types() -> u16;
+    pub fn kikulink_cmd_change_connection_packet_type(con_handle: u16, packet_types: u16) -> u8;
+    pub fn kikulink_cmd_write_link_policy(con_handle: u16, allow_sniff: c_int) -> u8;
+    pub fn kikulink_acl_packets_in_controller(con_handle: u16) -> c_int;
+    pub fn kikulink_acl_role(con_handle: u16) -> c_int;
+    pub fn kikulink_connection_address(con_handle: u16, addr: *mut u8) -> c_int;
+    pub fn kikulink_acl_encryption_key_size(con_handle: u16) -> c_int;
+    pub fn kikulink_acl_link_known(con_handle: u16) -> c_int;
+    pub fn kikulink_remote_features_query(con_handle: u16);
+    pub fn kikulink_max_acl_data_packet_length() -> u16;
+    pub fn kikulink_cmd_read_bd_addr() -> u8;
+    pub fn kikulink_cmd_read_local_version() -> u8;
+    pub fn kikulink_cmd_remote_name_request(addr: *const u8) -> u8;
+    pub fn kikulink_cmd_remote_name_request_cancel(addr: *const u8) -> u8;
+    pub fn kikulink_hci_get_state() -> c_int;
+    pub fn kikulink_hci_can_send_command_now() -> c_int;
 
     // ---- BTstack: memory, run loop ----
     pub fn btstack_memory_init();
@@ -148,8 +148,8 @@ unsafe extern "C" {
     pub fn l2cap_init();
     pub fn l2cap_deinit();
     /// build.rs patch_hci_media_flush
-    pub fn bluecaster_enable_media_flush(timeout_ms: u16);
-    pub fn bluecaster_flush_occurred_count() -> u32;
+    pub fn kikulink_enable_media_flush(timeout_ms: u16);
+    pub fn kikulink_flush_occurred_count() -> u32;
     pub fn sdp_init();
     pub fn sdp_deinit();
 
@@ -201,23 +201,23 @@ unsafe extern "C" {
     pub fn btstack_chipset_realtek_get_num_usb_controllers() -> u16;
     pub fn btstack_chipset_realtek_get_vendor_product_id(index: u16, vendor_id: *mut u16, product_id: *mut u16);
     /// csrc/realtek.c
-    pub fn bluecaster_realtek_usb_fw_name(index: u16) -> *const c_char;
+    pub fn kikulink_realtek_usb_fw_name(index: u16) -> *const c_char;
     pub fn btstack_chipset_realtek_set_product_id(id: u16);
     pub fn btstack_chipset_realtek_set_firmware_folder_path(path: *const c_char);
     pub fn btstack_chipset_realtek_set_config_folder_path(path: *const c_char);
     /// csrc/realtek.c: a firmware file instead of the folder's (NULL: none)
-    pub fn bluecaster_realtek_set_firmware_file(path: *const c_char);
+    pub fn kikulink_realtek_set_firmware_file(path: *const c_char);
     /// csrc/realtek.c: the patch length BTstack's download builds (tests)
     #[cfg(test)]
-    pub fn bluecaster_realtek_patch_length(pid: u16, firmware: *const c_char, config: *const c_char, rom: u8) -> u32;
+    pub fn kikulink_realtek_patch_length(pid: u16, firmware: *const c_char, config: *const c_char, rom: u8) -> u32;
     /// csrc/realtek.c: the Realtek chipset opening the .bin files
-    pub fn bluecaster_realtek_instance() -> *const core::ffi::c_void;
+    pub fn kikulink_realtek_instance() -> *const core::ffi::c_void;
     pub fn btstack_chipset_bcm_set_hcd_file_path(path: *const c_char);
     pub fn btstack_chipset_bcm_instance() -> *const core::ffi::c_void;
     pub fn hci_set_chipset(chipset: *const core::ffi::c_void);
 }
 
-/// csrc/shim.c bluecaster_cis_params_t (a plain layout of BlueCaster's own, copied
+/// csrc/shim.c kikulink_cis_params_t (a plain layout of KikuLink's own, copied
 /// into BTstack's le_audio_cis_params_t by the shim)
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -233,43 +233,43 @@ pub struct CisParamsC {
 
 // LE (experimental LE Audio)
 unsafe extern "C" {
-    pub fn bluecaster_le_rescan_bonds();
+    pub fn kikulink_le_rescan_bonds();
     // ---- shim.c: setup ----
-    pub fn bluecaster_le_init() -> c_int;
-    pub fn bluecaster_le_deinit(att_server_started: c_int);
+    pub fn kikulink_le_init() -> c_int;
+    pub fn kikulink_le_deinit(att_server_started: c_int);
 
     // ---- shim.c: GAP, HCI ----
-    pub fn bluecaster_gap_connect(addr: *const u8, addr_type: u8) -> u8;
-    pub fn bluecaster_gap_connection_type(con: u16) -> c_int;
-    pub fn bluecaster_gap_delete_bonding(addr_type: u8, addr: *const u8);
-    pub fn bluecaster_cmd_disconnect(handle: u16, reason: u8) -> u8;
-    pub fn bluecaster_gap_auto_connection_start(addr_type: u8, addr: *const u8) -> u8;
-    pub fn bluecaster_gap_auto_connection_stop_all() -> u8;
-    pub fn bluecaster_gap_connection_scan(interval: u16, window: u16);
-    pub fn bluecaster_gap_connection_link(min: u16, max: u16, latency: u16, supervision_timeout: u16);
-    pub fn bluecaster_le_supported() -> c_int;
+    pub fn kikulink_gap_connect(addr: *const u8, addr_type: u8) -> u8;
+    pub fn kikulink_gap_connection_type(con: u16) -> c_int;
+    pub fn kikulink_gap_delete_bonding(addr_type: u8, addr: *const u8);
+    pub fn kikulink_cmd_disconnect(handle: u16, reason: u8) -> u8;
+    pub fn kikulink_gap_auto_connection_start(addr_type: u8, addr: *const u8) -> u8;
+    pub fn kikulink_gap_auto_connection_stop_all() -> u8;
+    pub fn kikulink_gap_connection_scan(interval: u16, window: u16);
+    pub fn kikulink_gap_connection_link(min: u16, max: u16, latency: u16, supervision_timeout: u16);
+    pub fn kikulink_le_supported() -> c_int;
 
     // ---- shim.c: TLV ----
-    pub fn bluecaster_tlv_get(tag: u32, buffer: *mut u8, size: u32) -> c_int;
-    pub fn bluecaster_tlv_store(tag: u32, data: *const u8, size: u32) -> c_int;
-    pub fn bluecaster_tlv_delete(tag: u32);
+    pub fn kikulink_tlv_get(tag: u32, buffer: *mut u8, size: u32) -> c_int;
+    pub fn kikulink_tlv_store(tag: u32, data: *const u8, size: u32) -> c_int;
+    pub fn kikulink_tlv_delete(tag: u32);
 
     // ---- shim.c: GATT client ----
-    pub fn bluecaster_gatt_discover_primary_services(con: u16) -> u8;
-    pub fn bluecaster_gatt_find_included_services(con: u16, start: u16, end: u16) -> u8;
-    pub fn bluecaster_gatt_discover_characteristics(con: u16, start: u16, end: u16) -> u8;
-    pub fn bluecaster_gatt_read_long_value(con: u16, value_handle: u16) -> u8;
-    pub fn bluecaster_gatt_read_by_type(con: u16, start: u16, end: u16, uuid16: u16) -> u8;
-    pub fn bluecaster_gatt_write_value(
+    pub fn kikulink_gatt_discover_primary_services(con: u16) -> u8;
+    pub fn kikulink_gatt_find_included_services(con: u16, start: u16, end: u16) -> u8;
+    pub fn kikulink_gatt_discover_characteristics(con: u16, start: u16, end: u16) -> u8;
+    pub fn kikulink_gatt_read_long_value(con: u16, value_handle: u16) -> u8;
+    pub fn kikulink_gatt_read_by_type(con: u16, start: u16, end: u16, uuid16: u16) -> u8;
+    pub fn kikulink_gatt_write_value(
         con: u16,
         value_handle: u16,
         value: *const u8,
         len: u16,
         long_write: c_int,
     ) -> u8;
-    pub fn bluecaster_gatt_write_without_response(con: u16, value_handle: u16, value: *const u8, len: u16) -> u8;
+    pub fn kikulink_gatt_write_without_response(con: u16, value_handle: u16, value: *const u8, len: u16) -> u8;
     #[allow(clippy::too_many_arguments)]
-    pub fn bluecaster_gatt_write_client_configuration(
+    pub fn kikulink_gatt_write_client_configuration(
         con: u16,
         start_handle: u16,
         value_handle: u16,
@@ -279,16 +279,16 @@ unsafe extern "C" {
         uuid128: *const u8,
         configuration: u16,
     ) -> u8;
-    pub fn bluecaster_gatt_listen(con: u16) -> c_int;
-    pub fn bluecaster_gatt_stop_listening(con: u16);
+    pub fn kikulink_gatt_listen(con: u16) -> c_int;
+    pub fn kikulink_gatt_stop_listening(con: u16);
 
     // ---- shim.c: ATT server ----
-    pub fn bluecaster_att_server_init();
-    pub fn bluecaster_att_server_request_to_send(con: u16, indication: c_int) -> u8;
+    pub fn kikulink_att_server_init();
+    pub fn kikulink_att_server_request_to_send(con: u16, indication: c_int) -> u8;
 
     // ---- shim.c: CIG / ISO ----
     #[allow(clippy::too_many_arguments)]
-    pub fn bluecaster_cig_create(
+    pub fn kikulink_cig_create(
         cig_id: u8,
         sdu_interval_c_to_p: u32,
         sdu_interval_p_to_c: u32,
@@ -300,11 +300,11 @@ unsafe extern "C" {
         num_cis: u8,
         cis: *const CisParamsC,
     ) -> u8;
-    pub fn bluecaster_iso_send(cis_handle: u16, sequence_number: u16, sdu: *const u8, len: u16) -> u8;
+    pub fn kikulink_iso_send(cis_handle: u16, sequence_number: u16, sdu: *const u8, len: u16) -> u8;
 
     // ---- shim.c: broadcast ----
     #[allow(clippy::too_many_arguments)]
-    pub fn bluecaster_broadcast_advertise(
+    pub fn kikulink_broadcast_advertise(
         slot: u8,
         sid: u8,
         adv_interval_min: u16,
@@ -317,10 +317,10 @@ unsafe extern "C" {
         pa_len: u16,
         out_handle: *mut u8,
     ) -> u8;
-    pub fn bluecaster_broadcast_advertise_stop(slot: u8) -> u8;
-    pub fn bluecaster_broadcast_set_pa_data(slot: u8, pa: *const u8, pa_len: u16) -> u8;
+    pub fn kikulink_broadcast_advertise_stop(slot: u8) -> u8;
+    pub fn kikulink_broadcast_set_pa_data(slot: u8, pa: *const u8, pa_len: u16) -> u8;
     #[allow(clippy::too_many_arguments)]
-    pub fn bluecaster_big_create(
+    pub fn kikulink_big_create(
         big_handle: u8,
         num_bis: u8,
         sdu_interval_us: u32,
@@ -332,7 +332,7 @@ unsafe extern "C" {
         framing: u8,
         code: *const u8,
     ) -> u8;
-    pub fn bluecaster_big_terminate(big_handle: u8) -> u8;
+    pub fn kikulink_big_terminate(big_handle: u8) -> u8;
 
     // ---- BTstack: GAP (LE) ----
     pub fn gap_set_scan_params(scan_type: u8, scan_interval: u16, scan_window: u16, filter_policy: u8) -> u8;
@@ -343,22 +343,22 @@ unsafe extern "C" {
     pub fn gap_cis_create(cig_id: u8, cis_con_handles: *mut u16, acl_con_handles: *mut u16) -> u8;
 
     // ---- shim.c: LE credit based channels ----
-    pub fn bluecaster_cbm_connect(con_handle: u16, psm: u16, out_cid: *mut u16) -> u8;
-    pub fn bluecaster_cbm_send(cid: u16, sdu: *const u8, len: u16) -> u8;
-    pub fn bluecaster_cbm_reset();
-    pub fn bluecaster_le_update_connection(
+    pub fn kikulink_cbm_connect(con_handle: u16, psm: u16, out_cid: *mut u16) -> u8;
+    pub fn kikulink_cbm_send(cid: u16, sdu: *const u8, len: u16) -> u8;
+    pub fn kikulink_cbm_reset();
+    pub fn kikulink_le_update_connection(
         con_handle: u16,
         interval: u16,
         latency: u16,
         timeout: u16,
         ce_length: u16,
     ) -> u8;
-    pub fn bluecaster_le_prefer_2m_phy(con_handle: u16) -> u8;
-    pub fn bluecaster_le_set_data_length(con_handle: u16, tx_octets: u8) -> u8;
-    pub fn bluecaster_le_connection_interval(con_handle: u16) -> u16;
+    pub fn kikulink_le_prefer_2m_phy(con_handle: u16) -> u8;
+    pub fn kikulink_le_set_data_length(con_handle: u16, tx_octets: u8) -> u8;
+    pub fn kikulink_le_connection_interval(con_handle: u16) -> u16;
     pub fn l2cap_disconnect(local_cid: u16) -> u8;
-    pub fn bluecaster_l2cap_create_channel(addr: *const u8, psm: u16, mtu: u16, out_cid: *mut u16) -> u8;
-    pub fn bluecaster_l2cap_register_service(psm: u16, mtu: u16) -> u8;
+    pub fn kikulink_l2cap_create_channel(addr: *const u8, psm: u16, mtu: u16, out_cid: *mut u16) -> u8;
+    pub fn kikulink_l2cap_register_service(psm: u16, mtu: u16) -> u8;
     pub fn l2cap_unregister_service(psm: u16) -> u8;
     pub fn l2cap_accept_connection(local_cid: u16);
     pub fn l2cap_decline_connection(local_cid: u16);
@@ -379,8 +379,8 @@ unsafe extern "C" {
     pub fn sm_le_device_index(con: u16) -> c_int;
 
     // ---- BTstack: LE device DB ----
-    pub fn bluecaster_ccc_tag(slot: u32) -> u32;
-    pub fn bluecaster_ccc_slots() -> u32;
+    pub fn kikulink_ccc_tag(slot: u32) -> u32;
+    pub fn kikulink_ccc_slots() -> u32;
     pub fn le_device_db_max_count() -> c_int;
     pub fn le_device_db_add(addr_type: c_int, addr: *mut u8, irk: *mut u8) -> c_int;
     #[allow(clippy::too_many_arguments)]
@@ -449,7 +449,7 @@ unsafe extern "C" {
 
 #[cfg(feature = "sbc-reference")]
 unsafe extern "C" {
-    pub fn bluecaster_sbc_ref_new(
+    pub fn kikulink_sbc_ref_new(
         sample_rate: u16,
         channel_mode: c_int,
         blocks: c_int,
@@ -457,11 +457,11 @@ unsafe extern "C" {
         allocation: c_int,
         bitpool: c_int,
     ) -> *mut core::ffi::c_void;
-    pub fn bluecaster_sbc_ref_encode(
+    pub fn kikulink_sbc_ref_encode(
         state: *mut core::ffi::c_void,
         pcm: *const i16,
         out: *mut u8,
         out_cap: c_int,
     ) -> c_int;
-    pub fn bluecaster_sbc_ref_free(state: *mut core::ffi::c_void);
+    pub fn kikulink_sbc_ref_free(state: *mut core::ffi::c_void);
 }

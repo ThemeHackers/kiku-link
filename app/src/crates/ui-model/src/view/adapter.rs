@@ -17,7 +17,7 @@ pub fn chip_setting(s: &Settings) -> ChipSetting<'_> {
     ChipSetting { bt_chip_pid: s.bt_chip_pid, bt_chip_fw_stem: &s.bt_chip_fw_stem }
 }
 
-/// The adapters BlueCaster can use first (WinUSB), the ones without a driver
+/// The adapters KikuLink can use first (WinUSB), the ones without a driver
 /// and then the ones it cannot use at all last
 pub fn usable_first(list: &[AdapterInfo]) -> Vec<AdapterInfo> {
     let rank = |a: &AdapterInfo| {
@@ -38,7 +38,7 @@ fn hex4(n: u16) -> String {
     format!("{n:04X}")
 }
 
-/// The adapter BlueCaster has open (AdapterState::active, which the core
+/// The adapter KikuLink has open (AdapterState::active, which the core
 /// takes from this list): the listed one with its VID:PID on WinUSB
 pub fn is_active_adapter(a: &AdapterInfo, active: Option<&ActiveAdapter>) -> bool {
     active.is_some_and(|active| a.vid == active.vid && a.pid == active.pid && a.driver == DriverKind::Winusb)
@@ -151,14 +151,14 @@ pub fn adapter_ids(a: &AdapterInfo) -> String {
 }
 
 /// Why adapter_ids lacks the address or the Bluetooth version: neither
-/// Windows' Bluetooth (it runs one radio only) nor BlueCaster has
+/// Windows' Bluetooth (it runs one radio only) nor KikuLink has
 /// used the adapter yet (issue #86); None when both are known
 pub fn adapter_ids_hint(a: &AdapterInfo) -> Option<String> {
     let known = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.is_empty());
     if known(&a.address) && known(&a.bt_version) { None } else { Some(t("ui.adapter.ids_unknown")) }
 }
 
-/// BlueCaster can stream through it: not a chip whose firmware loader it lacks
+/// KikuLink can stream through it: not a chip whose firmware loader it lacks
 /// (MediaTek, Qualcomm). Those need their firmware loaded at every start
 /// before they answer as a Bluetooth controller, so they cannot work at all:
 /// neither WinUSB nor a firmware download is offered for them (issue #86).
@@ -188,7 +188,7 @@ pub fn driver_text(d: DriverKind) -> DriverText {
     }
 }
 
-/// "Replace with WinUSB driver" can be chosen: one BlueCaster cannot use
+/// "Replace with WinUSB driver" can be chosen: one KikuLink cannot use
 /// keeps its driver (issue #86), but for the chip probe in developer mode
 pub fn assign_enabled(a: &AdapterInfo, developer: bool) -> bool {
     adapter_supported(a) || developer
@@ -205,7 +205,7 @@ pub fn assign_hint(a: &AdapterInfo, developer: bool) -> String {
 pub const ADAPTER_POLL_MS: u64 = 5000;
 
 /// The card the chip choice goes in (an index into the sorted list); none
-/// for an adapter BlueCaster cannot use, the choice then stands on its own
+/// for an adapter KikuLink cannot use, the choice then stands on its own
 /// below the cards
 pub fn chip_card(sorted: &[AdapterInfo]) -> Option<usize> {
     let firmware: Vec<AdapterFirmware> = sorted.iter().map(AdapterFirmware::from).collect();
@@ -570,11 +570,11 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_driver_of_an_adapter_bluecaster_cannot_use_but_in_developer_mode() {
+    fn keeps_the_driver_of_an_adapter_kikulink_cannot_use_but_in_developer_mode() {
         let mtk = mediatek();
         assert!(!adapter_supported(&mtk));
         assert!(!assign_enabled(&mtk, false));
-        assert_eq!(assign_hint(&mtk, false), "BlueCaster cannot use this adapter, so its driver is left unchanged");
+        assert_eq!(assign_hint(&mtk, false), "KikuLink cannot use this adapter, so its driver is left unchanged");
         // Developer mode: WinUSB for the chip probe
         assert!(assign_enabled(&mtk, true));
         assert!(assign_hint(&mtk, true).starts_with("Replaces the original driver"));
@@ -586,7 +586,7 @@ mod tests {
         let sorted = usable_first(&[mediatek(), realtek(), intel()]);
         let i = chip_card(&sorted).unwrap();
         assert_eq!(sorted[i].vendor, "Realtek");
-        // Only an adapter BlueCaster cannot use: the choice on its own
+        // Only an adapter KikuLink cannot use: the choice on its own
         assert_eq!(chip_card(&[mediatek()]), None);
         assert_eq!(chip_card(&[]), None);
     }

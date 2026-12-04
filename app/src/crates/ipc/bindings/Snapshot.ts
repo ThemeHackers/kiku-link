@@ -53,7 +53,7 @@ v1_running: boolean,
  */
 verbose?: VerboseState | null, 
 /**
- * Crash reports of BlueCaster's own processes the user has not dismissed
+ * Crash reports of KikuLink's own processes the user has not dismissed
  * yet (diag.crashes_seen), newest first
  */
 crashes: Array<CrashReport>, 

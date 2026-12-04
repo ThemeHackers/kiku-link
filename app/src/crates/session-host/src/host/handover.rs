@@ -9,7 +9,7 @@
 //!
 //! - The core sends a [`Kind`] and the bytes, never a name or a folder.
 //!   The agent picks the place from the kind ([`Kind::folder`], below the
-//!   user's BlueCaster folder) and the name from a fixed pattern
+//!   user's KikuLink folder) and the name from a fixed pattern
 //!   (`<prefix>-<stamp>.<extension>`).
 //! - The agent refuses a file larger than its kind's limit
 //!   ([`Kind::max_bytes`]) and content that is not of its kind (a zip, a
@@ -50,7 +50,7 @@ impl Kind {
     pub const ALL: [Kind; 3] = [Kind::Bundle, Kind::ProbeReport, Kind::ScriptReport];
 
     /// The most the agent takes. A bundle stays well below this
-    /// (bluecaster-core's bundle.rs keeps it near GitHub's 25 MB).
+    /// (kikulink-core's bundle.rs keeps it near GitHub's 25 MB).
     pub fn max_bytes(self) -> u64 {
         match self {
             Kind::Bundle => 256 << 20,
@@ -58,9 +58,9 @@ impl Kind {
         }
     }
 
-    /// The folder below the user's BlueCaster folder, `/`-separated: where
-    /// the window's own copy of BlueCaster keeps the same files
-    /// (bluecaster_core::paths: logs\bundles, logs\probe)
+    /// The folder below the user's KikuLink folder, `/`-separated: where
+    /// the window's own copy of KikuLink keeps the same files
+    /// (kikulink_core::paths: logs\bundles, logs\probe)
     pub fn folder(self) -> &'static str {
         match self {
             Kind::Bundle => "logs/bundles",
@@ -70,7 +70,7 @@ impl Kind {
 
     pub fn prefix(self) -> &'static str {
         match self {
-            Kind::Bundle => "bluecaster-diag",
+            Kind::Bundle => "kikulink-diag",
             Kind::ProbeReport => "probe",
             Kind::ScriptReport => "script",
         }
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn names_and_places_are_fixed() {
-        assert_eq!(Kind::Bundle.file_name("20261122_101500", 1), "bluecaster-diag-20261122_101500.zip");
+        assert_eq!(Kind::Bundle.file_name("20261122_101500", 1), "kikulink-diag-20261122_101500.zip");
         assert_eq!(Kind::ProbeReport.file_name("20261122_101500", 3), "probe-20261122_101500-3.json");
         for k in Kind::ALL {
             let f = k.folder();

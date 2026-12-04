@@ -167,7 +167,7 @@ pub fn parse_sco(packet: &[u8]) -> Option<(u16, u8, &[u8])> {
 }
 
 /// An HFP codec ID (AT+BAC, +BCS) as `VoiceStatus::codec` names it; None
-/// for one BlueCaster does not know
+/// for one KikuLink does not know
 pub fn codec_key(id: u8) -> Option<&'static str> {
     match id {
         1 => Some("cvsd"),

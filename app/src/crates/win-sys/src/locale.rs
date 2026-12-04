@@ -24,14 +24,14 @@ pub fn preferred_ui_languages() -> Vec<String> {
 
 /// The app's own key under HKEY_CURRENT_USER (the installer's
 /// SetupLanguage)
-pub const REGISTRY_KEY: &str = r"Software\BlueCaster";
+pub const REGISTRY_KEY: &str = r"Software\KikuLink";
 /// The key A2DPWB 2.0.x's installer wrote SetupLanguage to; still read
 /// when [`REGISTRY_KEY`] has none (an install before 3.0.0). Can be removed
 /// 6–12 months after 3.0.0.
 pub const OLD_REGISTRY_KEY: &str = r"Software\A2DPWB";
 
-/// The language chosen in the installer (installer/BlueCaster.iss writes the
-/// app's code, "ja" or "zh-TW", to HKCU\Software\BlueCaster, value
+/// The language chosen in the installer (installer/KikuLink.iss writes the
+/// app's code, "ja" or "zh-TW", to HKCU\Software\KikuLink, value
 /// SetupLanguage; before 3.0.0 to HKCU\Software\A2DPWB); None without one
 pub fn setup_language() -> Option<String> {
     [REGISTRY_KEY, OLD_REGISTRY_KEY]

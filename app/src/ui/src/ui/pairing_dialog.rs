@@ -1,9 +1,9 @@
 //! A saved device's services and pairing keys (issue #86), from the
 //! Services tag of its row. An LE Audio entry has its GATT services from its
-//! last connection and its LE keys only. In developer mode the link key BlueCaster keeps
+//! last connection and its LE keys only. In developer mode the link key KikuLink keeps
 //! for it and the LE keys derived from it (LE Audio on) come first, folded
 //! until clicked and only then asked for, each "not available" when
-//! BlueCaster has none; below them the services it lists (the last
+//! KikuLink has none; below them the services it lists (the last
 //! connection's while it is not connected), the part that grows. Both are
 //! tables of the same look.
 //!

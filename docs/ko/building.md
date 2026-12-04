@@ -31,8 +31,8 @@ nav_order: 3
 ## 빠른 빌드 {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/BlueCaster.git
-cd BlueCaster
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+cd KikuLink
 pwsh ./build.ps1
 ```
 
@@ -42,9 +42,9 @@ pwsh ./build.ps1
 
 | 프로그램 | 역할 |
 |:---------|:-----|
-| `bluecaster-core.exe` | 상주 코어: Bluetooth, 오디오, 트레이. `bluecaster-core.exe --cli`를 쓰면 창 없이 스트리밍합니다 |
-| `bluecaster.exe` | 창 |
-| `bluecaster-driver.exe` | WinUSB 드라이버를 할당·복원하는, 관리자 권한으로 실행되는 도우미 |
+| `kikulink-core.exe` | 상주 코어: Bluetooth, 오디오, 트레이. `kikulink-core.exe --cli`를 쓰면 창 없이 스트리밍합니다 |
+| `kikulink.exe` | 창 |
+| `kikulink-driver.exe` | WinUSB 드라이버를 할당·복원하는, 관리자 권한으로 실행되는 도우미 |
 
 {: .note }
 세 프로그램은 같은 폴더에 두세요.
@@ -62,7 +62,7 @@ pwsh ./build.ps1
 **스크립트 없이 빌드하려면** (`build.ps1`이 실행하는 명령):
 
 ```bash
-cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
+cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 ```
 
 ## `--recursive` 없이 이미 클론한 경우
@@ -77,14 +77,14 @@ git submodule update --init --recursive
 ## 프로젝트 구조 {#project-structure}
 
 ```
-BlueCaster/
+KikuLink/
 ├── app/
 │   ├── src/
-│   │   ├── core/           bluecaster-core.exe: resident core, tray, IPC server, --cli
-│   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
-│   │   ├── driver/         bluecaster-driver.exe: WinUSB assign / restore (elevated)
+│   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
+│   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
+│   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
 │   │   └── crates/         Libraries: btstack-sys, hci-transport, bt-host, codec, the codec -sys crates,
-│   │                       pipeline, audio-capture, win-sys, core (bluecaster-core), ipc, le-audio, lc3-sys,
+│   │                       pipeline, audio-capture, win-sys, core (kikulink-core), ipc, le-audio, lc3-sys,
 │   │                       aptx-adaptive (aptX Adaptive encoder), ui-model and ui-host (the window's logic)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
@@ -101,9 +101,9 @@ BlueCaster/
 │   ├── opus/               libopus (Opus encoder)
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
-    ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    └── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    └── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
 ```
 
 ## 테스트 {#tests}
@@ -119,13 +119,13 @@ python tools/check_lang.py
 
 ### 코어나 어댑터 없이 화면 확인하기
 
-다음 환경 변수를 지정하고 `bluecaster.exe`를 실행하세요.
+다음 환경 변수를 지정하고 `kikulink.exe`를 실행하세요.
 
 | 변수 | 효과 |
 |:-----|:-----|
-| `BLUECASTER_UI_DEMO` | 코어 상태의 스냅샷이 담긴 JSON 파일 경로. 파일 형식은 `app/src/ui/src/demo.rs`에 설명되어 있습니다 |
-| `BLUECASTER_UI_ROUTE` | 특정 화면을 엽니다 |
-| `BLUECASTER_UI_SIZE` | 창 크기를 정합니다 |
+| `KIKULINK_UI_DEMO` | 코어 상태의 스냅샷이 담긴 JSON 파일 경로. 파일 형식은 `app/src/ui/src/demo.rs`에 설명되어 있습니다 |
+| `KIKULINK_UI_ROUTE` | 특정 화면을 엽니다 |
+| `KIKULINK_UI_SIZE` | 창 크기를 정합니다 |
 
 ## 릴리스 패키지 {#release-packages}
 
@@ -135,7 +135,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 위 명령은 다음 파일을 `target/dist`에 만듭니다.
 
-- 설치 프로그램(`BlueCaster-<version>-win64-setup.exe`)
+- 설치 프로그램(`KikuLink-<version>-win64-setup.exe`)
 - 포터블 zip
 - 심볼 zip(충돌 덤프용 `.pdb` 파일)
 - 업데이터 매니페스트
@@ -146,7 +146,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 ## 하드웨어 없이 테스트 (tools/emu) {#emu}
 
-`tools/emu`는 어댑터나 헤드폰 없이 같은 PC의 가상 Bluetooth 싱크로 BlueCaster의 모든 코덱을 스트리밍합니다.
+`tools/emu`는 어댑터나 헤드폰 없이 같은 PC의 가상 Bluetooth 싱크로 KikuLink의 모든 코덱을 스트리밍합니다.
 
 - Windows에서만 실행됩니다.
 - **Python 3.11 이상**이 필요합니다.
@@ -156,31 +156,31 @@ pwsh installer/build-release.ps1 -Arch x64
 python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # once: the decoder tool
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p bluecaster-core-exe
+cargo build --release -p kikulink-core-exe
 python tools/emu/run_test.py                        # every codec and negotiation case
 ```
 
 ### 작동 방식
 
 1. `emu_sink.py`는 프로세스 내부 링크로 이어진 [Bumble](https://github.com/google/bumble) 가상 컨트롤러 두 개를 실행합니다.
-   - BlueCaster는 그중 하나에 TCP(`127.0.0.1`)를 통한 H4로 연결합니다.
+   - KikuLink는 그중 하나에 TCP(`127.0.0.1`)를 통한 H4로 연결합니다.
    - 다른 하나는 Bumble A2DP 싱크가 사용하며, 이 싱크가 HCI 트래픽을 기록합니다.
    - 싱크는 SBC(SBC XQ 가능), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive, SSC를 제공합니다.
-2. `run_test.py`는 각 코덱에 대해 개발용 옵션과 함께 `bluecaster-core.exe --cli`를 실행합니다.
+2. `run_test.py`는 각 코덱에 대해 개발용 옵션과 함께 `kikulink-core.exe --cli`를 실행합니다.
    - `--hci-tcp`: WinUSB 대신 가상 컨트롤러
    - `--test-tone`: 시스템 오디오 대신 왼쪽 1 kHz / 오른쪽 1.5 kHz
    - `--duration`
    - `--hci-capture`
-   - 환경 변수 `BLUECASTER_CONFIG_DIR`로 BlueCaster가 별도의 설정 폴더를 씁니다. 그래서 가상 싱크와 페어링해도 실제 링크 키는 바뀌지 않습니다.
-3. 그런 다음 `bluecaster_decode`가 두 HCI 캡처를 검사합니다(싱크 측은 `--received` 사용).
+   - 환경 변수 `KIKULINK_CONFIG_DIR`로 KikuLink가 별도의 설정 폴더를 씁니다. 그래서 가상 싱크와 페어링해도 실제 링크 키는 바뀌지 않습니다.
+3. 그런 다음 `kikulink_decode`가 두 HCI 캡처를 검사합니다(싱크 측은 `--received` 사용).
 
 ### 코덱 통과 조건
 
 다음 조건을 모두 충족하면 코덱이 통과합니다.
 
 - 요청한 코덱으로 협상됨
-- `bluecaster_decode`가 전송 측과 수신 측 모두에서 문제를 찾지 못함
-- BlueCaster가 보낸 미디어 패킷과 프레임을 싱크가 모두 받았고, 요청한 오디오 길이의 90% 이상이 전송됨
+- `kikulink_decode`가 전송 측과 수신 측 모두에서 문제를 찾지 못함
+- KikuLink가 보낸 미디어 패킷과 프레임을 싱크가 모두 받았고, 요청한 오디오 길이의 90% 이상이 전송됨
 - 양쪽에서 디코딩한 오디오가 똑같고 테스트 톤과 일치함(오픈 소스 디코더가 없는 LDAC, LHDC V5, aptX Adaptive는 제외)
 
 ### 옵션
@@ -193,22 +193,22 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 | `--scan [case ...]` | 코덱 대신 장치 검색 케이스를 실행 (`eir`, `name-request`) |
 | `--link [case ...]` | 코덱 대신 링크 케이스를 실행 (`disconnect`, `device-link`, `device-a2dp`, `device-stream`, `restart-on-link`) |
 | `--duration <s>` | 코덱당 스트리밍 시간(초) (기본값 5) |
-| `--max-packet <bytes>` | BlueCaster에 전달 (최대 미디어 패킷 크기, [사용법](usage) 참고) |
-| `--bluecaster <exe>` | 테스트할 코어 (기본값 `target/release/bluecaster-core.exe`) |
-| `--decoder <exe>` | 디코더 도구 (기본값 `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
+| `--max-packet <bytes>` | KikuLink에 전달 (최대 미디어 패킷 크기, [사용법](usage) 참고) |
+| `--kikulink <exe>` | 테스트할 코어 (기본값 `target/release/kikulink-core.exe`) |
+| `--decoder <exe>` | 디코더 도구 (기본값 `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`) |
 | `--build-dir <dir>`, `--config <cfg>` | 디코더 도구를 빌드한 위치 (기본값 `build`, `Release`) |
 | `--base-port <port>` | 첫 TCP 포트 (기본값 9101. LE Audio 케이스는 +100 사용). 여러 테스트를 동시에 실행하려면 바꾸세요 |
 | `--out <dir>` | 출력 폴더 (기본값 `tools/emu/out`) |
 
 ### 결과
 
-- 각 코덱의 `tools/emu/out/<codec>/`에는 캡처(`bluecaster.pklg`, `sink.pklg`), 로그, `bluecaster_decode` 보고서, 디코딩된 WAV 파일이 저장됩니다.
+- 각 코덱의 `tools/emu/out/<codec>/`에는 캡처(`kikulink.pklg`, `sink.pklg`), 로그, `kikulink_decode` 보고서, 디코딩된 WAV 파일이 저장됩니다.
 - 모든 코덱이 통과하면 종료 코드는 0입니다.
 
 {: .note }
 가상 링크에는 무선 구간이 없습니다. 이 테스트는 인코딩, 패킷화, AVDTP / L2CAP 시그널링, 독립적인 Bluetooth 스택(Bumble)과의 상호 운용성을 확인합니다. 무선 환경, 실제 하드웨어에서의 타이밍, 실제 헤드폰의 재생 상태는 확인하지 못합니다.
 
-Bumble 패키지는 테스트 도구일 뿐 BlueCaster에 포함되지 않습니다(THIRD_PARTY_LICENSES.md 참고).
+Bumble 패키지는 테스트 도구일 뿐 KikuLink에 포함되지 않습니다(THIRD_PARTY_LICENSES.md 참고).
 
 ### Linux 수신기 (emu_vhci.py)
 
@@ -240,6 +240,6 @@ Bumble 패키지는 테스트 도구일 뿐 BlueCaster에 포함되지 않습니
 | GPUI, Rust 크레이트 | Cargo | `Cargo.lock` | MIT / Apache-2.0 등 (릴리스의 `licenses/third-party/rust-crates.txt`) |
 
 {: .warning }
-BlueCaster 소스 코드 자체는 Apache-2.0 또는 MIT 이중 라이선스입니다. 하지만 BTstack이 링크되므로 직접 빌드한 BlueCaster도 개인적·비상업적 목적으로만 사용하고 재배포할 수 있습니다.
+KikuLink 소스 코드 자체는 Apache-2.0 또는 MIT 이중 라이선스입니다. 하지만 BTstack이 링크되므로 직접 빌드한 KikuLink도 개인적·비상업적 목적으로만 사용하고 재배포할 수 있습니다.
 
-전체 라이선스 정보는 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)를 참고하세요.
+전체 라이선스 정보는 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)를 참고하세요.

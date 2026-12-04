@@ -54,7 +54,7 @@ pub struct AiEqResult {
     pub notes: String,
 }
 
-/// Maps a BlueCaster UI language code (`app/lang/*.json`) to an explicit reply
+/// Maps a KikuLink UI language code (`app/lang/*.json`) to an explicit reply
 /// language instruction for the local LLM.
 pub fn language_instruction(lang: &str) -> &'static str {
     match lang {
@@ -102,12 +102,12 @@ fn redact_name(name: &str, mask: bool, fallback: &str) -> String {
 /// recent warning/error logs.
 pub fn build_diagnostics_prompt(ctx: &DiagAiContext<'_>, lang: &str) -> PromptPair {
     let system = format!(
-        "You are an expert Bluetooth audio, 2.4 GHz RF coexistence, and Windows audio pipeline engineer assisting a BlueCaster user.\n\
+        "You are an expert Bluetooth audio, 2.4 GHz RF coexistence, and Windows audio pipeline engineer assisting a KikuLink user.\n\
          {}\n\
          Analyze the telemetry concisely and structure your answer into 3 short sections:\n\
          1. Root Cause Summary (what is healthy vs what is degraded and why)\n\
          2. Key Evidence (cite exact numbers/channels/steps from the telemetry)\n\
-         3. Actionable Fixes (prioritized steps using real BlueCaster controls: AFH channel avoidance, Wireless Guard, codec/bitrate, USB 2.0 port/extension cable, capture source, or room placement).\n\
+         3. Actionable Fixes (prioritized steps using real KikuLink controls: AFH channel avoidance, Wireless Guard, codec/bitrate, USB 2.0 port/extension cable, capture source, or room placement).\n\
          Do not invent telemetry that is not present; if a scan (Wi-Fi / Wireless Audit / Radar / Room Heat Map) has not been run yet, mention briefly only if relevant.",
         language_instruction(lang)
     );
@@ -326,12 +326,12 @@ pub fn build_diagnostics_prompt(ctx: &DiagAiContext<'_>, lang: &str) -> PromptPa
 /// stereo correlation, and inter-channel phase lag).
 pub fn build_measure_prompt(settings_lines: &[String], summary_line: &str, lang: &str, mask: bool) -> PromptPair {
     let system = format!(
-        "You are a Bluetooth audio measurement & acoustics engineer assisting a BlueCaster user.\n\
+        "You are a Bluetooth audio measurement & acoustics engineer assisting a KikuLink user.\n\
          {}\n\
          Interpret the measured Bluetooth audio stream results concisely in 3 short sections:\n\
          1. Audio Quality & Latency Verdict (how good the delay, bandwidth, flatness, L/R balance, and stereo phase are)\n\
          2. Anomalies / Bottlenecks Detected (note codec roll-off, delay jitter, channel imbalance, phase shift, or mic/acoustic artifacts)\n\
-         3. Recommendations (codec choice, bitrate/sample rate, or parametric EQ tweaks in BlueCaster).",
+         3. Recommendations (codec choice, bitrate/sample rate, or parametric EQ tweaks in KikuLink).",
         language_instruction(lang)
     );
     let mut user = String::from("## Measurement Setup\n");
@@ -345,13 +345,13 @@ pub fn build_measure_prompt(settings_lines: &[String], summary_line: &str, lang:
     PromptPair { system, user }
 }
 
-/// Builds a prompt requesting a BlueCaster parametric EQ curve in strict
+/// Builds a prompt requesting a KikuLink parametric EQ curve in strict
 /// Equalizer APO syntax tailored to the user's natural-language sound request.
 pub fn build_eq_prompt(user_request: &str, device_name: &str, current_bands: &[EqPoint], lang: &str) -> PromptPair {
     let system = format!(
-        "You are a headphone acoustics & mastering engineer creating a parametric EQ for BlueCaster.\n\
-         BlueCaster supports up to 10 bands (20-20000 Hz, Gain -12.0 to +12.0 dB, Q 0.40 to 10.0) using PK (Peaking), LSC (Low Shelf), and HSC (High Shelf).\n\
-         IMPORTANT: BlueCaster automatically applies negative headroom preamp equal to the maximum boost dB to prevent clipping. Therefore, ALWAYS use balanced boosts AND complementary cuts (typically 6-10 dB total tonal span) so the tonal change is clearly audible.\n\
+        "You are a headphone acoustics & mastering engineer creating a parametric EQ for KikuLink.\n\
+         KikuLink supports up to 10 bands (20-20000 Hz, Gain -12.0 to +12.0 dB, Q 0.40 to 10.0) using PK (Peaking), LSC (Low Shelf), and HSC (High Shelf).\n\
+         IMPORTANT: KikuLink automatically applies negative headroom preamp equal to the maximum boost dB to prevent clipping. Therefore, ALWAYS use balanced boosts AND complementary cuts (typically 6-10 dB total tonal span) so the tonal change is clearly audible.\n\
          Output 5 to 10 active filter lines using EXACT Equalizer APO format, one per line:\n\
          Filter 1: ON LSC Fc 80 Hz Gain +3.5 dB Q 0.71\n\
          Filter 2: ON PK Fc 250 Hz Gain -2.0 dB Q 1.20\n\
@@ -481,7 +481,7 @@ mod tests {
             time_ms: 1000,
             level: LogLevel::Warn,
             target: "bt_host".into(),
-            message: "link dropped on AC:80:0A:12:34:56 at C:\\Users\\alice\\AppData\\Local\\BlueCaster\\logs\\a.log"
+            message: "link dropped on AC:80:0A:12:34:56 at C:\\Users\\alice\\AppData\\Local\\KikuLink\\logs\\a.log"
                 .into(),
             seq: Some(1),
             session: Some(1),

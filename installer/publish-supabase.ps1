@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
-Publishes a built BlueCaster release (`target/dist`) to Supabase Storage via the
+Publishes a built KikuLink release (`target/dist`) to Supabase Storage via the
 `publish-release` Edge Function (HMAC-SHA256 signed, zero S3/admin keys on PC).
 
 .DESCRIPTION
 One-time setup (stores your publish token encrypted with Windows DPAPI under
-`%USERPROFILE%\.bluecaster\publish-token.dpapi`, outside the git repository):
+`%USERPROFILE%\.kikulink\publish-token.dpapi`, outside the git repository):
 
     pwsh installer/publish-supabase.ps1 -GenerateToken   # generates a 256-bit token & saves it
-    # or if you already created BLUECASTER_PUBLISH_TOKEN in Supabase:
+    # or if you already created KIKULINK_PUBLISH_TOKEN in Supabase:
     pwsh installer/publish-supabase.ps1 -SaveToken
 
 Release workflow (single command, no AWS CLI or keys needed on the command line):
@@ -17,7 +17,7 @@ Release workflow (single command, no AWS CLI or keys needed on the command line)
 
 How it works:
   1. Signs `{ action: "sign", version, tag, files }` with HMAC-SHA256 + Unix
-     timestamp (`BLUECASTER_PUBLISH_TOKEN` is never transmitted on the wire).
+     timestamp (`KIKULINK_PUBLISH_TOKEN` is never transmitted on the wire).
   2. Streams each artifact directly to Supabase Storage via short-lived Signed
      Upload URLs (HTTP PUT, raw binary, immutable cache headers).
   3. Calls `{ action: "promote", ... }` so the Edge Function verifies all files
@@ -38,16 +38,16 @@ installer and updater need in the bucket (archive symbols elsewhere).
 [CmdletBinding()]
 param(
     [string]$DistDir,
-    [string]$FunctionUrl = $(if ($env:BLUECASTER_PUBLISH_URL) { $env:BLUECASTER_PUBLISH_URL } else { 'https://nkmtfozqyohlzzrqjzwt.supabase.co/functions/v1/publish-release' }),
-    [string]$TokenFile = $(Join-Path $env:USERPROFILE '.bluecaster/publish-token.dpapi'),
+    [string]$FunctionUrl = $(if ($env:KIKULINK_PUBLISH_URL) { $env:KIKULINK_PUBLISH_URL } else { 'https://nkmtfozqyohlzzrqjzwt.supabase.co/functions/v1/publish-release' }),
+    [string]$TokenFile = $(Join-Path $env:USERPROFILE '.kikulink/publish-token.dpapi'),
     [switch]$SaveToken,
     [switch]$GenerateToken,
     [switch]$ForceChannels,
     [switch]$NoPromote,
     [switch]$SkipSymbols,
     [ValidateRange(0, 20)]
-    [int]$KeepVersions = $(if ($env:BLUECASTER_KEEP_VERSIONS) { [int]$env:BLUECASTER_KEEP_VERSIONS } else { 3 }),
-    [long]$MaxUploadBytes = $(if ($env:BLUECASTER_MAX_UPLOAD_BYTES) { [long]$env:BLUECASTER_MAX_UPLOAD_BYTES } else { 50MB })
+    [int]$KeepVersions = $(if ($env:KIKULINK_KEEP_VERSIONS) { [int]$env:KIKULINK_KEEP_VERSIONS } else { 3 }),
+    [long]$MaxUploadBytes = $(if ($env:KIKULINK_MAX_UPLOAD_BYTES) { [long]$env:KIKULINK_MAX_UPLOAD_BYTES } else { 50MB })
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,11 +68,11 @@ function Save-ProtectedToken([string]$PlainToken, [string]$Path) {
 }
 
 function Read-ProtectedToken([string]$Path) {
-    if ($env:BLUECASTER_PUBLISH_TOKEN -and $env:BLUECASTER_PUBLISH_TOKEN.Trim().Length -gt 0) {
-        return $env:BLUECASTER_PUBLISH_TOKEN.Trim()
+    if ($env:KIKULINK_PUBLISH_TOKEN -and $env:KIKULINK_PUBLISH_TOKEN.Trim().Length -gt 0) {
+        return $env:KIKULINK_PUBLISH_TOKEN.Trim()
     }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-        throw "No publish token found. Run 'pwsh installer/publish-supabase.ps1 -GenerateToken' (or -SaveToken), or set `$env:BLUECASTER_PUBLISH_TOKEN."
+        throw "No publish token found. Run 'pwsh installer/publish-supabase.ps1 -GenerateToken' (or -SaveToken), or set `$env:KIKULINK_PUBLISH_TOKEN."
     }
     $encrypted = (Get-Content -Raw -LiteralPath $Path).Trim()
     $secure = ConvertTo-SecureString -String $encrypted
@@ -97,13 +97,13 @@ if ($GenerateToken) {
     Write-Host "Saved new 256-bit publish token (DPAPI-encrypted) to: $TokenFile"
     Write-Host ''
     Write-Host 'Next, set this secret on your Supabase project once:'
-    Write-Host "  supabase secrets set BLUECASTER_PUBLISH_TOKEN=$newToken"
+    Write-Host "  supabase secrets set KIKULINK_PUBLISH_TOKEN=$newToken"
     Write-Host '  supabase functions deploy publish-release'
     return
 }
 
 if ($SaveToken) {
-    $secure = Read-Host -Prompt 'Enter BLUECASTER_PUBLISH_TOKEN' -AsSecureString
+    $secure = Read-Host -Prompt 'Enter KIKULINK_PUBLISH_TOKEN' -AsSecureString
     $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try {
         $plain = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
@@ -177,7 +177,7 @@ function New-LzmaZip([string]$SourceZip, [string]$DestinationZip) {
     if (-not $tar) {
         throw 'tar.exe not found; cannot repack the symbols zip'
     }
-    $work = Join-Path ([IO.Path]::GetTempPath()) ("bluecaster-repack-" + [guid]::NewGuid().ToString('N'))
+    $work = Join-Path ([IO.Path]::GetTempPath()) ("kikulink-repack-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     try {
         Expand-Archive -LiteralPath $SourceZip -DestinationPath $work -Force
@@ -208,14 +208,14 @@ function New-LzmaZip([string]$SourceZip, [string]$DestinationZip) {
 # Collect release artifacts in $DistDir
 $uploadFiles = @()
 $versionFiles = @(Get-ChildItem -LiteralPath $DistDir -File | Where-Object {
-    $_.Name -like "BlueCaster-$version-*" -and
+    $_.Name -like "KikuLink-$version-*" -and
     -not ($SkipSymbols -and $_.Name -like '*-symbols.zip')
 } | Sort-Object Name)
 if ($versionFiles.Count -eq 0) {
     if ($SkipSymbols) {
-        throw "No BlueCaster-$version-* files (other than symbols) found in $DistDir."
+        throw "No KikuLink-$version-* files (other than symbols) found in $DistDir."
     }
-    throw "No BlueCaster-$version-* files found in $DistDir."
+    throw "No KikuLink-$version-* files found in $DistDir."
 }
 $uploadFiles += $versionFiles
 
@@ -238,7 +238,7 @@ foreach ($f in $uploadFiles) {
     if ($f.Length -gt $MaxUploadBytes) {
         if ($f.Name -like '*-symbols.zip') {
             Write-Warning "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit: repacking with LZMA..."
-            $tempZip = Join-Path ([IO.Path]::GetTempPath()) ("bluecaster-upload-" + [guid]::NewGuid().ToString('N') + ".zip")
+            $tempZip = Join-Path ([IO.Path]::GetTempPath()) ("kikulink-upload-" + [guid]::NewGuid().ToString('N') + ".zip")
             try {
                 New-LzmaZip -SourceZip $f.FullName -DestinationZip $tempZip
                 $packed = Get-Item -LiteralPath $tempZip
@@ -264,7 +264,7 @@ if ($fileNames.Count -eq 0) {
     throw "No uploadable release file found in $DistDir."
 }
 
-Write-Host "Publishing BlueCaster $tag via Edge Function ($FunctionUrl)"
+Write-Host "Publishing KikuLink $tag via Edge Function ($FunctionUrl)"
 Write-Host "  Requesting signed upload URLs for $($fileNames.Count) file(s)..."
 
 try {
@@ -303,7 +303,7 @@ $shouldPromote = -not $NoPromote -and $hasLatestJson
 if (-not $shouldPromote) {
     $reason = if ($NoPromote) { '-NoPromote' } else { 'no latest.json (unsigned build)' }
     Write-Host ''
-    Write-Host "Uploaded BlueCaster $tag to Supabase Storage (channels not promoted: $reason)."
+    Write-Host "Uploaded KikuLink $tag to Supabase Storage (channels not promoted: $reason)."
     Write-Host "  Files: $($fileNames -join ', ')"
     return
 }
@@ -320,7 +320,7 @@ $promoteResp = Invoke-PublishFunction @{
 }
 
 Write-Host ''
-Write-Host "Published BlueCaster $($promoteResp.tag)!"
+Write-Host "Published KikuLink $($promoteResp.tag)!"
 if ($promoteResp.updatedChannels -and $promoteResp.updatedChannels.Count -gt 0) {
     Write-Host "  Updated channels: $($promoteResp.updatedChannels -join ', ')"
 }

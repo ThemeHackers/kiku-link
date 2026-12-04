@@ -18,13 +18,13 @@ nav_order: 2
 
 ## 視窗
 
-視窗會顯示您的裝置，並可選擇各裝置的編解碼器與設定。請從「開始」功能表啟動 **BlueCaster**，或執行 `bluecaster.exe`。
+視窗會顯示您的裝置，並可選擇各裝置的編解碼器與設定。請從「開始」功能表啟動 **KikuLink**，或執行 `kikulink.exe`。
 
 - 左側功能表列出各個畫面：首頁、編解碼器、音訊裝置、介面卡、診斷、設定與關於。視窗較窄時，功能表會收合為圖示。
 - 開發人員模式會加入更多畫面（請參閱 [進階與開發人員模式](advanced)）。
 
 {: .note }
-關閉視窗並不會停止串流。視窗只是 `bluecaster-core.exe` 的操作介面，該程式會在背景持續執行（請參閱 [系統匣與快顯視窗](#tray)）。
+關閉視窗並不會停止串流。視窗只是 `kikulink-core.exe` 的操作介面，該程式會在背景持續執行（請參閱 [系統匣與快顯視窗](#tray)）。
 
 ### 首頁
 
@@ -65,7 +65,7 @@ nav_order: 2
 - 自動選擇使用預設設定：高音質、編解碼器支援時為 24 位元，以及 48 kHz（或裝置列出的其他取樣率，優先選 44.1 kHz）。
 - 使用中或自動選擇將採用的編解碼器會醒目顯示。
 - 按一下卡片時，會詢問是否關閉自動選擇。卡片仍可拖曳（請參閱 [編解碼器順序](#codec-order)）。
-- 自動選擇開啟期間，BlueCaster 會保留各裝置已選擇的編解碼器，供日後使用。
+- 自動選擇開啟期間，KikuLink 會保留各裝置已選擇的編解碼器，供日後使用。
 
 #### 選擇編解碼器 {#choosing-a-codec}
 
@@ -74,12 +74,12 @@ nav_order: 2
 - 選擇會立即儲存，正在串流的裝置會以新的編解碼器重新連線。下一次選擇要等裝置重新連線後才能進行。
 - 您也可以選擇裝置不支援的卡片。若裝置拒絕該編解碼器，連線會停止並顯示錯誤。請選擇其他卡片，或開啟自動選擇。
 - 連線因編解碼器而停止時，首頁、側邊欄與系統匣都會以幾個字說明原因，例如 *不支援 LDAC*。
-- 若裝置之後不再提供您選擇的編解碼器（例如耳機改用了其他編解碼器），BlueCaster 會改用裝置順序中第一張受支援的卡片（請參閱 [明確指定的編解碼器不在清單中](#codec-fallback)）。
+- 若裝置之後不再提供您選擇的編解碼器（例如耳機改用了其他編解碼器），KikuLink 會改用裝置順序中第一張受支援的卡片（請參閱 [明確指定的編解碼器不在清單中](#codec-fallback)）。
 
 #### 編解碼器順序 {#codec-order}
 
 - 拖曳裝置的卡片，即可自訂其編解碼器的順序。自動選擇關閉時，也可以在卡片上按 Alt 加方向鍵。
-- 下列情況下，BlueCaster 會使用第一張受支援的卡片：自動選擇、尚未選擇編解碼器的裝置，以及所選編解碼器不受裝置支援時。
+- 下列情況下，KikuLink 會使用第一張受支援的卡片：自動選擇、尚未選擇編解碼器的裝置，以及所選編解碼器不受裝置支援時。
 - FastStream 無論排在哪裡，都只在您選擇時使用。
 - **重設編解碼器順序** 會還原預設順序。
 
@@ -119,33 +119,33 @@ LHDC V5 的 **低延遲**：
 
 開啟 Hi-Res 後，OPPO 耳機能以更高的位元率串流 LHDC V5。
 
-- 以 LHDC V5 串流到有列出峰值位元率的 OPPO 耳機時，BlueCaster 會要求耳機開啟 Hi-Res 一次。品質為 **低** 或開啟 ABR 時除外。
+- 以 LHDC V5 串流到有列出峰值位元率的 OPPO 耳機時，KikuLink 會要求耳機開啟 Hi-Res 一次。品質為 **低** 或開啟 ABR 時除外。
 - 耳機會重新連線一次。若 Hi-Res 提高了位元率，首頁會通知您。
-- 若 Hi-Res 沒有提高位元率，BlueCaster 會再將它關閉。
+- 若 Hi-Res 沒有提高位元率，KikuLink 會再將它關閉。
 
 #### 通話編解碼器 {#call-codecs}
 
 傳統裝置的麥克風開啟期間，卡片會從音樂用的編解碼器換成通話編解碼器：LC3（32 kHz）、mSBC（16 kHz）與 CVSD（8 kHz）。
 
 - 開啟 **自動選擇** 時，通話連結會選擇雙方都支援的最佳編解碼器。
-- 關閉自動選擇後，按一下卡片即可選擇通話編解碼器。若耳機不支援，BlueCaster 會改用下一個較低的編解碼器。
+- 關閉自動選擇後，按一下卡片即可選擇通話編解碼器。若耳機不支援，KikuLink 會改用下一個較低的編解碼器。
 - 麥克風關閉後，音樂用的卡片會恢復。
 
 LE Audio 裝置的麥克風開啟期間，會出現一張 **麥克風** 卡片（LC3，單聲道）。自動選擇關閉時，可在其 **...** 中設定麥克風的取樣率。變更取樣率後，裝置會重新連線。
 
 ### 音訊裝置 {#audio-devices}
 
-這裡列出 BlueCaster 可以串流到的耳機與喇叭，每個裝置各有自己的設定。
+這裡列出 KikuLink 可以串流到的耳機與喇叭，每個裝置各有自己的設定。
 
 #### 新增裝置 {#adding-a-device}
 
 1. 將耳機切換到配對模式。
-2. 在 **新增音訊裝置** 下按一下 **掃描裝置**。BlueCaster 會尋找附近的裝置 30 秒。
-3. 按一下裝置旁的 **新增**。BlueCaster 會儲存該裝置並連線。
+2. 在 **新增音訊裝置** 下按一下 **掃描裝置**。KikuLink 會尋找附近的裝置 30 秒。
+3. 按一下裝置旁的 **新增**。KikuLink 會儲存該裝置並連線。
 
 - 若掃描找不到裝置，請在 **手動：** 欄位輸入其位址，然後按一下 **新增**。
-- 耳機看到的介面卡名稱是電腦名稱加上 BlueCaster，例如 *Taro-PC (BlueCaster)*。
-- 若 Windows 已配對過該裝置，BlueCaster 會先詢問。透過此介面卡建立的配對可以匯入（請參閱 [匯入 Windows 的配對](#import-pairings)）。
+- 耳機看到的介面卡名稱是電腦名稱加上 KikuLink，例如 *Taro-PC (KikuLink)*。
+- 若 Windows 已配對過該裝置，KikuLink 會先詢問。透過此介面卡建立的配對可以匯入（請參閱 [匯入 Windows 的配對](#import-pairings)）。
 
 {: .warning }
 移除裝置時，也會刪除其設定與配對。必須重新配對，裝置才能再次連線。
@@ -154,7 +154,7 @@ LE Audio 裝置的麥克風開啟期間，會出現一張 **麥克風** 卡片�
 
 | 設定 | 作用 |
 |:--------|:-------------|
-| **輸出來源** | BlueCaster 傳送到裝置的音訊（請參閱 [輸出來源](#output-source)） |
+| **輸出來源** | KikuLink 傳送到裝置的音訊（請參閱 [輸出來源](#output-source)） |
 | **等化器** | 此裝置專用的參數式等化器（請參閱 [等化器](#equalizer)） |
 | **輸入來源** | 耳機的麥克風（請參閱 [輸入來源](#input-source)） |
 
@@ -167,7 +167,7 @@ LE Audio 裝置的麥克風開啟期間，會出現一張 **麥克風** 卡片�
 
 **輸入來源** 會將耳機的麥克風傳送到 Windows，供通話與語音聊天使用。
 
-- BlueCaster 會將麥克風的聲音播放到 VB-CABLE 等虛擬音訊線材。
+- KikuLink 會將麥克風的聲音播放到 VB-CABLE 等虛擬音訊線材。
 - 清單以應用程式錄音的那一端為每條線材命名（VB-CABLE 為 *CABLE Output*）。請在應用程式中將這一端選為麥克風。
 - 裝置連線期間，該線材會是 Windows 預設麥克風。裝置中斷連線後，會恢復先前的預設裝置。
 
@@ -218,8 +218,8 @@ LE Audio 裝置的麥克風開啟期間，會出現一張 **麥克風** 卡片�
 | 沒有，但有螢幕或電視的音訊與音效卡 | 螢幕或電視 | 音效卡，並設為 **關閉** |
 
 - *CABLE Input* 與 *CABLE Output* 是同一條線材的兩端。因此要同時使用虛擬輸出來源與麥克風，就需要兩條線材：聲音使用 Hi-Fi Cable，麥克風使用 VB-CABLE（請參閱 [虛擬線材](#virtual-cables)）。
-- 之後安裝線材時，BlueCaster 會重新設定自動設定過的裝置。您自行選擇的輸出來源或麥克風會維持不變。
-- **輸入來源** 清單不會列出 BlueCaster 正在擷取的線材，**輸出來源** 清單也不會列出麥克風所播放到的線材。
+- 之後安裝線材時，KikuLink 會重新設定自動設定過的裝置。您自行選擇的輸出來源或麥克風會維持不變。
+- **輸入來源** 清單不會列出 KikuLink 正在擷取的線材，**輸出來源** 清單也不會列出麥克風所播放到的線材。
 
 **輸入來源** 下方的警告：
 
@@ -241,7 +241,7 @@ LE Audio 裝置的麥克風開啟期間，會出現一張 **麥克風** 卡片�
 | 將點儲存到檔案 | **匯出**：Equalizer APO 格式，AutoEq 與許多其他等化器應用程式也使用這種格式 |
 
 - 裝置串流期間，變更會立即套用，不需重新連線。
-- 為了避免提升的頻段破音，BlueCaster 會依曲線的最大提升量降低整體音量。因此提高某個頻段，會讓其他部分變小聲，而不是讓該頻段變大聲。
+- 為了避免提升的頻段破音，KikuLink 會依曲線的最大提升量降低整體音量。因此提高某個頻段，會讓其他部分變小聲，而不是讓該頻段變大聲。
 
 #### 所有音訊裝置 {#all-audio-devices}
 
@@ -274,7 +274,7 @@ LE Audio 裝置的麥克風開啟期間，會出現一張 **麥克風** 卡片�
 
 1. 在 **詳細記錄** 下選擇 **詳細（debug）** 或 **全部（trace，1 小時）**。
 2. 重現問題。
-3. 在 **診斷套件** 下按一下 **儲存…**，並選擇是否包含 HCI 擷取。BlueCaster 會儲存為單一 `.zip`，內含記錄、當機報告、系統資訊、設定（絕不包含連結金鑰）與 HCI 飛行記錄器。
+3. 在 **診斷套件** 下按一下 **儲存…**，並選擇是否包含 HCI 擷取。KikuLink 會儲存為單一 `.zip`，內含記錄、當機報告、系統資訊、設定（絕不包含連結金鑰）與 HCI 飛行記錄器。
 4. 按一下 **在 GitHub 上回報**，開啟一份已填入診斷資訊的新錯誤回報。將套件拖曳到回報中。
 
 - Debug 記錄會維持開啟 24 小時，重新啟動後也不例外，之後會自動關閉。
@@ -285,7 +285,7 @@ LE Audio 裝置的麥克風開啟期間，會出現一張 **麥克風** 卡片�
 
 #### 持續記錄的資料 {#always-recorded}
 
-BlueCaster 也會持續記錄部分資料，即使問題只發生過一次，事後仍可調查：
+KikuLink 也會持續記錄部分資料，即使問題只發生過一次，事後仍可調查：
 
 - **HCI 飛行記錄器**：最近幾分鐘的藍牙通訊（不含配對金鑰），在串流失敗或連線中斷時儲存到 `logs\hci\`。保留最新的 10 個檔案。
 - **當機報告**：`logs\crash\` 中的 minidump 與文字檔。每個程式保留最新的 5 個。
@@ -298,22 +298,22 @@ BlueCaster 也會持續記錄部分資料，即使問題只發生過一次，事
 #### 介面卡清單 {#adapter-list}
 
 - 每張介面卡會顯示其晶片、位址、USB ID、藍牙版本、**驅動程式** 與 **韌體**。插入或拔除介面卡時，清單會自動更新。
-- **驅動程式** 為 **原始驅動程式**（Windows 或製造商安裝的驅動程式）或 **WinUSB 驅動程式**（BlueCaster 使用的驅動程式）。
-- 大多數介面卡的位址與藍牙版本，要等 Windows 的藍牙或 BlueCaster 使用過該介面卡後才會顯示。Realtek 介面卡則一開始就會顯示位址。
+- **驅動程式** 為 **原始驅動程式**（Windows 或製造商安裝的驅動程式）或 **WinUSB 驅動程式**（KikuLink 使用的驅動程式）。
+- 大多數介面卡的位址與藍牙版本，要等 Windows 的藍牙或 KikuLink 使用過該介面卡後才會顯示。Realtek 介面卡則一開始就會顯示位址。
 
 #### 驅動程式與韌體 {#adapter-driver-firmware}
 
 - **替換為 WinUSB 驅動程式** / **還原原始驅動程式**（請參閱 [安裝設定](setup#winusb)）。每次 Windows 都會要求系統管理員權限。
-- 還原時，對於 Windows 曾透過此介面卡配對的裝置，BlueCaster 也會將較新的配對複製到 Windows。這些裝置在 Windows 中不需重新配對即可連線。
+- 還原時，對於 Windows 曾透過此介面卡配對的裝置，KikuLink 也會將較新的配對複製到 Windows。這些裝置在 Windows 中不需重新配對即可連線。
 - **藍牙晶片** 提供 **下載韌體**、**開啟下載頁面** 與 **開啟韌體資料夾**（請參閱 [韌體](setup#firmware)）。其他廠商的介面卡會顯示韌體的來源，例如 **來自 MediaTek 的驅動程式** 或 **不需要**。
 - 韌體來自 Realtek Windows 驅動程式的 Realtek 介面卡會顯示 **使用自訂韌體**。選取 **使用驅動程式的韌體** 即可切換回來。
 
 {: .note }
 **限制：**還原時不會將 LE 金鑰複製到 Windows。Windows 透過 LE（LE Audio）使用的裝置，必須在 Windows 中重新配對。開發人員模式可以嘗試複製 LE 金鑰（請參閱 [偵錯](advanced#developer-debug)）。
 
-#### BlueCaster 無法使用的介面卡 {#unsupported-adapters}
+#### KikuLink 無法使用的介面卡 {#unsupported-adapters}
 
-BlueCaster 無法使用的介面卡（部分 MediaTek 與 Qualcomm 型號）會保留原本的驅動程式，其 WinUSB 與韌體按鈕也會停用。在開發人員模式下，仍可為其指派 WinUSB，並讀取晶片的詳細資訊以便回報（請參閱 [晶片](advanced#developer-chip)）。
+KikuLink 無法使用的介面卡（部分 MediaTek 與 Qualcomm 型號）會保留原本的驅動程式，其 WinUSB 與韌體按鈕也會停用。在開發人員模式下，仍可為其指派 WinUSB，並讀取晶片的詳細資訊以便回報（請參閱 [晶片](advanced#developer-chip)）。
 
 #### 藍牙與 Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -337,7 +337,7 @@ BlueCaster 無法使用的介面卡（部分 MediaTek 與 Qualcomm 型號）會�
 | 更新 | **檢查更新**、**啟動時檢查更新**、**檢查更新時包含搶先版**、**立即更新**（請參閱 [更新](#updates)） |
 | 進階 | **開發人員模式**（請參閱 [進階與開發人員模式](advanced#developer-mode)）、**開啟設定資料夾**、**執行設定精靈** |
 
-**結束 BlueCaster** 位於最下方。**關於** 畫面顯示版本、授權，以及虛擬音訊線材的對話方塊。
+**結束 KikuLink** 位於最下方。**關於** 畫面顯示版本、授權，以及虛擬音訊線材的對話方塊。
 
 ### 首次執行設定
 
@@ -349,10 +349,10 @@ BlueCaster 無法使用的介面卡（部分 MediaTek 與 Qualcomm 型號）會�
 
 ## 系統匣與快顯視窗 {#tray}
 
-無論視窗是否開啟，BlueCaster 都會在系統匣中持續執行。
+無論視窗是否開啟，KikuLink 都會在系統匣中持續執行。
 
-- **按左鍵** 點選系統匣圖示會開啟快顯視窗：裝置及其狀態、**連線** / **中斷連線**、音量、裝置切換、編解碼器、連線品質，以及 **開啟 BlueCaster**。按 Esc 或點選其他位置即可隱藏快顯視窗。
-- **按右鍵** 會開啟選單：**開啟 BlueCaster**、前 10 個裝置（點選即可連線）、串流到 AirPods 時的 **噪音控制** 模式、**中斷連線** 與 **結束**。
+- **按左鍵** 點選系統匣圖示會開啟快顯視窗：裝置及其狀態、**連線** / **中斷連線**、音量、裝置切換、編解碼器、連線品質，以及 **開啟 KikuLink**。按 Esc 或點選其他位置即可隱藏快顯視窗。
+- **按右鍵** 會開啟選單：**開啟 KikuLink**、前 10 個裝置（點選即可連線）、串流到 AirPods 時的 **噪音控制** 模式、**中斷連線** 與 **結束**。
 
 ### 快顯視窗的開啟位置 {#flyout-position}
 
@@ -367,36 +367,36 @@ BlueCaster 無法使用的介面卡（部分 MediaTek 與 Qualcomm 型號）會�
 ### 最小化與關閉 {#tray-minimize}
 
 - **設定 > 最小化至系統匣** 開啟時（預設），最小化或關閉視窗只會將它隱藏到系統匣。串流會繼續進行。
-- 關閉此設定時，視窗會最小化至工作列，關閉視窗則會結束 BlueCaster。
-- 系統匣選單中的 **結束** 或 **設定 > 結束 BlueCaster** 會停止串流、釋放介面卡，並完全關閉 BlueCaster。
+- 關閉此設定時，視窗會最小化至工作列，關閉視窗則會結束 KikuLink。
+- 系統匣選單中的 **結束** 或 **設定 > 結束 KikuLink** 會停止串流、釋放介面卡，並完全關閉 KikuLink。
 
 ## 隨 Windows 啟動 {#autostart}
 
-**設定 > 隨 Windows 啟動** 會在您登入時啟動 BlueCaster。
+**設定 > 隨 Windows 啟動** 會在您登入時啟動 KikuLink。
 
 - 開啟 **在系統匣中啟動** 時，只會顯示系統匣圖示。
 - 關閉 **在系統匣中啟動** 時（預設），會開啟主視窗。
 
 ## 設定資料夾 {#settings-folder}
 
-BlueCaster 會將設定、已儲存的裝置、配對資訊和記錄檔儲存在 `%AppData%\BlueCaster` 中（**設定 > 開啟設定資料夾**）。若要改用其他資料夾，例如同一台電腦上多個 Windows 系統共用的資料夾：
+KikuLink 會將設定、已儲存的裝置、配對資訊和記錄檔儲存在 `%AppData%\KikuLink` 中（**設定 > 開啟設定資料夾**）。若要改用其他資料夾，例如同一台電腦上多個 Windows 系統共用的資料夾：
 
-1. 結束 BlueCaster（**設定 > 結束 BlueCaster**）。
-2. 若要保留目前的設定，請將 `%AppData%\BlueCaster` 中的所有內容複製到新資料夾。
-3. 從「開始」功能表開啟 **編輯您帳戶的環境變數**。新增名為 `BLUECASTER_CONFIG_DIR` 的變數，並將值設為該資料夾，例如 `D:\BlueCaster`。
-4. 登出後重新登入，然後啟動 BlueCaster。
+1. 結束 KikuLink（**設定 > 結束 KikuLink**）。
+2. 若要保留目前的設定，請將 `%AppData%\KikuLink` 中的所有內容複製到新資料夾。
+3. 從「開始」功能表開啟 **編輯您帳戶的環境變數**。新增名為 `KIKULINK_CONFIG_DIR` 的變數，並將值設為該資料夾，例如 `D:\KikuLink`。
+4. 登出後重新登入，然後啟動 KikuLink。
 
 - 請在每個系統中輸入該系統看到的路徑：磁碟機代號可能不同。
 - 使用同一個藍牙介面卡的系統也會共用配對資訊。
 
 {: .warning }
-請勿在使用同一資料夾的兩個系統中同時執行 BlueCaster。
+請勿在使用同一資料夾的兩個系統中同時執行 KikuLink。
 
 ## CLI 模式 {#cli-mode}
 
-`bluecaster-core.exe --cli` 會在主控台中串流，使用與視窗相同的核心。
+`kikulink-core.exe --cli` 會在主控台中串流，使用與視窗相同的核心。
 
-- 請先結束 BlueCaster（系統匣 > **結束**），因為同一時間只有一個程式能使用介面卡。
+- 請先結束 KikuLink（系統匣 > **結束**），因為同一時間只有一個程式能使用介面卡。
 - CLI 不會讀取已儲存裝置的設定。所有內容都以選項指定。
 - 所有選項（包括測試用的選項）請參閱 [所有選項](advanced#all-options)。
 
@@ -404,7 +404,7 @@ BlueCaster 會將設定、已儲存的裝置、配對資訊和記錄檔儲存在
 
 ```bash
 # Auto-select best codec
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF
 ```
 
 按 Ctrl+C 即可停止串流。CLI 會輸出狀態、編解碼器與位元率，結束時再輸出已傳送與已捨棄的封包數。
@@ -412,17 +412,17 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF
 ### 編解碼器選擇
 
 ```bash
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac      # LDAC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxhd    # aptX HD
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxll    # aptX Low Latency
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptx      # aptX
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aac       # AAC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire's Opus 05 (to PipeWire sinks)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, Samsung's codec for Galaxy Buds
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 for 96 kHz)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac      # LDAC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxhd    # aptX HD
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxll    # aptX Low Latency
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptx      # aptX
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aac       # AAC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire's Opus 05 (to PipeWire sinks)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, Samsung's codec for Galaxy Buds
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 for 96 kHz)
 ```
 
 `-c auto`（預設）採用自動選擇的順序。若耳機不提供所要求的編解碼器，CLI 會停止並顯示錯誤。加上 `--fallback`，即可像應用程式一樣改用耳機提供的最佳編解碼器。
@@ -430,15 +430,15 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 
 ### 品質
 
 ```bash
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q hq   # High, 990 kbps (default)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q sq   # Medium, 660 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q mq   # Low, 330 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q hq   # High, 990 kbps (default)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q sq   # Medium, 660 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q mq   # Low, 330 kbps
 
 # LHDC V5: hq 1000 / mhq 900 / sq 500 / mq 400 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5 -q sq   # Medium, 500 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5 -q sq   # Medium, 500 kbps
 
 # aptX Adaptive: hq 427 / ll 265 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad -q ll   # Low Latency
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad -q ll   # Low Latency
 ```
 
 其他編解碼器沒有品質設定。編解碼器沒有的等級會以 `hq` 執行。
@@ -462,7 +462,7 @@ ABR 會在藍牙連線不穩定時降低位元率，並在狀況改善後提高�
 
 ```bash
 # Nearby devices, found with the USB adapter (10 seconds; --scan 20 for longer)
-bluecaster-core.exe --cli --scan
+kikulink-core.exe --cli --scan
 ```
 
 ## 擷取模式 {#capture-modes}
@@ -487,7 +487,7 @@ flowchart TD
     apps["應用程式"] --> out["輸出裝置<br>（喇叭、HDMI 電視等）"]
     apps --> virt["虛擬裝置<br>（VB-CABLE 等）"]
     out --> there["該裝置也會照常播放"]
-    out -.->|"Windows 預設 /<br>單一音效裝置"| bc["BlueCaster"]
+    out -.->|"Windows 預設 /<br>單一音效裝置"| bc["KikuLink"]
     virt -.->|"虛擬裝置"| bc
     apps -.->|"應用程式：<br>僅單一應用程式"| bc
     bc --> hp["藍牙耳機"]
@@ -498,12 +498,12 @@ flowchart TD
 
 ### 連線時的 Windows 預設輸出 {#default-output-while-connected}
 
-使用虛擬裝置或音效裝置時，BlueCaster 會在串流期間將所選裝置設為 Windows 預設輸出。如此一來，應用程式不必變更 Windows 設定就能播放到該裝置。
+使用虛擬裝置或音效裝置時，KikuLink 會在串流期間將所選裝置設為 Windows 預設輸出。如此一來，應用程式不必變更 Windows 設定就能播放到該裝置。
 
-- 串流停止時，BlueCaster 會切換回先前的預設裝置。
-- BlueCaster 不會變更預設通訊裝置（通話應用程式使用的裝置）。
+- 串流停止時，KikuLink 會切換回先前的預設裝置。
+- KikuLink 不會變更預設通訊裝置（通話應用程式使用的裝置）。
 - 部分應用程式在重新啟動前，仍會在先前的裝置上播放。
-- 若 BlueCaster 意外結束，請在 Windows 音效設定中將預設裝置改回來。
+- 若 KikuLink 意外結束，請在 Windows 音效設定中將預設裝置改回來。
 
 ### 虛擬線材 {#virtual-cables}
 
@@ -521,17 +521,17 @@ flowchart TD
 
 螢幕的 HDMI 音訊等閒置的輸出，可以代替虛擬線材。
 
-- BlueCaster 會錄製所選裝置播放的內容，並在串流期間將該裝置設為 Windows 預設輸出。
-- 若連線時找不到該裝置（已拔除或已停用），BlueCaster 會改為傳送 **Windows 預設** 的音訊，連線狀態也會說明這一點。
+- KikuLink 會錄製所選裝置播放的內容，並在串流期間將該裝置設為 Windows 預設輸出。
+- 若連線時找不到該裝置（已拔除或已停用），KikuLink 會改為傳送 **Windows 預設** 的音訊，連線狀態也會說明這一點。
 
 {: .note }
-取樣率為「自動」時，BlueCaster 會向 Windows 要求 48 kHz（或耳機列出的其他取樣率），再由 Windows 重新取樣。不需要變更 Windows 音效設定中的 **預設格式**。若要以 96 kHz 使用 LDAC，請在編解碼器的設定中選擇 96 kHz。
+取樣率為「自動」時，KikuLink 會向 Windows 要求 48 kHz（或耳機列出的其他取樣率），再由 Windows 重新取樣。不需要變更 Windows 音效設定中的 **預設格式**。若要以 96 kHz 使用 LDAC，請在編解碼器的設定中選擇 96 kHz。
 
 ### 獨佔模式 {#exclusive-mode}
 
-以獨佔模式播放的應用程式（「WASAPI Exclusive」）會略過 Windows 混音器，因此 BlueCaster 無法從該裝置錄製這些音訊。
+以獨佔模式播放的應用程式（「WASAPI Exclusive」）會略過 Windows 混音器，因此 KikuLink 無法從該裝置錄製這些音訊。
 
-- 使用虛擬線材時，BlueCaster 會改為錄製線材的錄音端（*CABLE Output*），並在應用程式釋放線材後切換回來。
+- 使用虛擬線材時，KikuLink 會改為錄製線材的錄音端（*CABLE Output*），並在應用程式釋放線材後切換回來。
 - 大多數音效裝置沒有錄音端。在應用程式佔用裝置期間，耳機收不到音訊，首頁也會顯示這一點。
 
 若要避免這種情況，請在該應用程式中改用共用模式，或：
@@ -549,8 +549,8 @@ flowchart TD
 3. 選擇該應用程式。
 
 - 應用程式的子處理程序也包含在內，因此瀏覽器也能使用。
-- 應用程式不必正在執行。BlueCaster 會在應用程式啟動後開始傳送，應用程式重新啟動後也會再次擷取。
-- 應用程式也會繼續在其本身的輸出裝置上播放。若只想從耳機聽到聲音，請將該輸出裝置靜音。這不會影響 BlueCaster 擷取的內容。
+- 應用程式不必正在執行。KikuLink 會在應用程式啟動後開始傳送，應用程式重新啟動後也會再次擷取。
+- 應用程式也會繼續在其本身的輸出裝置上播放。若只想從耳機聽到聲音，請將該輸出裝置靜音。這不會影響 KikuLink 擷取的內容。
 - Windows 音量混音程式中該應用程式的滑桿，會改變傳送到耳機的音量。主音量與音量鍵則不會（開啟 **Windows 音量同步** 時，會改為調整耳機的音量）。
 - 在 Windows 10 版本 2004 之前的版本上，連線時會顯示錯誤，要求您選擇其他輸出來源。
 
@@ -562,7 +562,7 @@ flowchart TD
 串流期間，首頁與系統匣快顯視窗上的 **音量** 滑桿會設定耳機本身的音量，因此音訊能保持完整解析度。
 
 - 耳機支援 AVRCP 絕對音量時，才能使用此滑桿；否則會呈停用狀態。
-- 音量為 0 時，BlueCaster 會傳送無聲，因為許多耳機在最低音量時仍會發出微弱的聲音。
+- 音量為 0 時，KikuLink 會傳送無聲，因為許多耳機在最低音量時仍會發出微弱的聲音。
 - 滑桿會跟著耳機上的音量按鈕與觸控操作變動。
 - 每個裝置的音量會分別儲存，並在裝置連線時恢復。
 
@@ -582,7 +582,7 @@ flowchart TD
 
 ### 耳機按鈕 {#headphone-buttons}
 
-串流期間，耳機上的播放/暫停、下一首、上一首與停止按鈕可以控制電腦上的播放。BlueCaster 會將它們以媒體鍵傳給 Windows，再送到 Windows 媒體控制項中顯示的應用程式。
+串流期間，耳機上的播放/暫停、下一首、上一首與停止按鈕可以控制電腦上的播放。KikuLink 會將它們以媒體鍵傳給 Windows，再送到 Windows 媒體控制項中顯示的應用程式。
 
 - 播放與暫停都會當作 Windows 的播放/暫停鍵。
 - 快轉 / 倒轉沒有對應的 Windows 媒體鍵，因此會被忽略。
@@ -602,7 +602,7 @@ flowchart TD
 - 在應用程式模式下，音效應用程式的輸出裝置只是讓音訊有個去處。若不想讓電腦同時播放聲音，請選擇沒有人在聽的輸出（例如螢幕的 HDMI 音訊），或將該裝置靜音。該裝置必須已啟用並已連接。
 - 若音效應用程式本身的虛擬裝置是 Windows 預設輸出，其音量也會降低音效應用程式收到的音訊。請關閉 **Windows 音量同步**，改用耳機的音量。
 
-#### 為什麼 BlueCaster 沒有自己的虛擬輸出裝置 {#no-virtual-device}
+#### 為什麼 KikuLink 沒有自己的虛擬輸出裝置 {#no-virtual-device}
 
 要讓藍牙耳機出現在 Windows 的輸出裝置清單中，需要核心模式的音訊驅動程式。這種驅動程式中的錯誤可能導致 Windows 當機。Windows 也只會載入由 Microsoft 簽署的驅動程式，而取得簽章需要公司帳戶與昂貴的憑證。應用程式模式，或 VB-CABLE 等免費的虛擬裝置，都能達到相同的效果。
 
@@ -624,13 +624,13 @@ flowchart TD
 
 ## aptX 系列與 aptX Adaptive {#aptx-compatibility}
 
-BlueCaster 以 [libopenaptx](https://github.com/pali/libopenaptx) 編碼三種 aptX 編解碼器。aptX Adaptive 則使用 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) 的編碼器（請參閱 [aptX Adaptive 編碼器](advanced#aptx-adaptive-encoder)）。
+KikuLink 以 [libopenaptx](https://github.com/pali/libopenaptx) 編碼三種 aptX 編解碼器。aptX Adaptive 則使用 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) 的編碼器（請參閱 [aptX Adaptive 編碼器](advanced#aptx-adaptive-encoder)）。
 
 {: .warning }
 **aptX HD 與 aptX Low Latency** 通過了編碼/解碼往返測試，但尚未以實際耳機驗證。
 
 {: .note }
-**只需要傳統 aptX？** Windows 10 的內建藍牙堆疊已支援傳統 aptX，因此不需要 BlueCaster。
+**只需要傳統 aptX？** Windows 10 的內建藍牙堆疊已支援傳統 aptX，因此不需要 KikuLink。
 
 | 編解碼器 | Vendor ID / Codec ID | RTP 標頭 | 狀態 |
 |:------|:---------------------|:-----------|:-------|
@@ -642,7 +642,7 @@ BlueCaster 以 [libopenaptx](https://github.com/pali/libopenaptx) 編碼三種 a
 ### aptX Adaptive {#aptx-adaptive}
 
 {: .note }
-aptX Adaptive 已在 48 kHz 與 96 kHz 下以實際耳機確認（[#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)）。[歡迎回報](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11)。
+aptX Adaptive 已在 48 kHz 與 96 kHz 下以實際耳機確認（upstream #86）。[歡迎回報](https://github.com/ThemeHackers/kiku-link/issues/new/choose)。
 
 - **格式**：48 kHz 立體聲、24 位元。「自動」以 48 kHz 串流。
 - **96 kHz**：只用於「高」，且需在編解碼器設定中選擇（CLI 為 `--rate 96000`）。設定只對列出 96 kHz 的耳機（aptX Adaptive R2）提供 96 kHz。
@@ -669,8 +669,8 @@ aptX Adaptive 已在 48 kHz 與 96 kHz 下以實際耳機確認（[#86](https://
 | 應用程式（**編解碼器**，自動選擇關閉） | 以裝置順序中耳機提供的第一個編解碼器連線。編解碼器標籤會短暫顯示改用了哪個編解碼器及原因 |
 | CLI（`-c <codec>`） | 以錯誤停止（「裝置不支援 ...」）。加上 `--fallback` 即可像應用程式一樣改用其他編解碼器，或使用 `-c auto` |
 
-- 例如選擇了 Opus，而耳機提供 aptX Adaptive、aptX、AAC 與 SBC 時，BlueCaster 會使用 aptX Adaptive，而不是 aptX。
-- 若選擇卡片時耳機並未提供，BlueCaster 仍會照樣要求，不會改用其他編解碼器。若耳機拒絕，連線會停止並顯示錯誤。
+- 例如選擇了 Opus，而耳機提供 aptX Adaptive、aptX、AAC 與 SBC 時，KikuLink 會使用 aptX Adaptive，而不是 aptX。
+- 若選擇卡片時耳機並未提供，KikuLink 仍會照樣要求，不會改用其他編解碼器。若耳機拒絕，連線會停止並顯示錯誤。
 
 ```mermaid
 ---
@@ -697,12 +697,12 @@ flowchart TD
 
 - 若電腦的內建藍牙仍與耳機配對，該電腦也算是其他裝置。
 - Sony 耳機（例如 WH-1000XM4）在開啟 **同時連接 2 台裝置** 時不提供 LDAC。請在 Sony Sound Connect 應用程式中將其關閉。部分型號（例如 WH-1000XM6）可同時使用 LDAC 與多點連線。
-- 耳機專用的應用程式需要另一條來自手機或這台電腦內建藍牙的連線。這條連線存在期間，切換編解碼器可能會較慢或失敗。[EncoDeck](works-with) 則是使用 BlueCaster 自己的連線。
+- 耳機專用的應用程式需要另一條來自手機或這台電腦內建藍牙的連線。這條連線存在期間，切換編解碼器可能會較慢或失敗。[EncoDeck](works-with) 則是使用 KikuLink 自己的連線。
 
 ### 取樣率
 
 - aptX、aptX HD 與 aptX LL 只支援 44.1 kHz 與 48 kHz。
-- BlueCaster 會選擇耳機列出的取樣率，並由 Windows 對擷取的音訊重新取樣。使用 aptX 時，不需要變更 Windows 音效設定。
+- KikuLink 會選擇耳機列出的取樣率，並由 Windows 對擷取的音訊重新取樣。使用 aptX 時，不需要變更 Windows 音效設定。
 
 ### 檢查耳機提供的編解碼器
 
@@ -713,15 +713,15 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 ```
 
 - `aptX=true`：可使用傳統 aptX，即使同時為 `aptX Adaptive=true`。
-- `aptX Adaptive=true [not usable]`：耳機提供的 aptX Adaptive 不支援 BlueCaster 所需的 48 kHz 立體聲。
-- `remote vendor codec ... - unsupported`：BlueCaster 未實作的廠商編解碼器。
+- `aptX Adaptive=true [not usable]`：耳機提供的 aptX Adaptive 不支援 KikuLink 所需的 48 kHz 立體聲。
+- `remote vendor codec ... - unsupported`：KikuLink 未實作的廠商編解碼器。
 
 {: .note }
 設定資料夾中的記錄檔未經遮蔽。附加到回報之前，請先檢查內容。
 
 ## 連線品質與 AFH {#link-quality}
 
-**診斷 > 連線品質** 會顯示 BlueCaster 在串流期間傳送的內容。首頁與系統匣快顯視窗會將這些資訊總結為良好、普通或不佳；若連結正常但電腦捨棄了音訊，則顯示電腦忙碌。
+**診斷 > 連線品質** 會顯示 KikuLink 在串流期間傳送的內容。首頁與系統匣快顯視窗會將這些資訊總結為良好、普通或不佳；若連結正常但電腦捨棄了音訊，則顯示電腦忙碌。
 
 | 數值 | 意義 |
 |:------|:--------|
@@ -730,11 +730,11 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 | **訊號（與理想值之差）** | RSSI 相對於控制器理想範圍的差距：0 = 良好，負值 = 太弱 |
 | AFH | 連結在 79 個藍牙通道中跳頻使用了多少個 |
 
-**複製診斷資訊** 也會計算 Windows 在 BlueCaster 取得音訊之前就跳過的中斷。計入此處的斷音不是連結造成的。
+**複製診斷資訊** 也會計算 Windows 在 KikuLink 取得音訊之前就跳過的中斷。計入此處的斷音不是連結造成的。
 
 ### 避開 Wi-Fi 通道 {#avoid-wifi}
 
-藍牙會自動避開繁忙的通道 (AFH)，但它只能從錯誤中得知 Wi-Fi 的存在。BlueCaster 也會告知介面卡應避開哪些通道。可在 **介面卡** 畫面的 **避開 Wi-Fi 通道** 設定，或在 CLI 模式下使用 `--afh`：
+藍牙會自動避開繁忙的通道 (AFH)，但它只能從錯誤中得知 Wi-Fi 的存在。KikuLink 也會告知介面卡應避開哪些通道。可在 **介面卡** 畫面的 **避開 Wi-Fi 通道** 設定，或在 CLI 模式下使用 `--afh`：
 
 | 設定 | 避開的通道 |
 |:--------|:-----------------|
@@ -761,7 +761,7 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 ### 回報的延遲與口型同步 {#lip-sync}
 
 - **診斷 > 連線品質** 會以 **裝置延遲（回報值）** 顯示裝置回報的延遲。不支援延遲回報的裝置會顯示短橫線。
-- Android 與 Windows 內建的藍牙會依這段時間延後影像。使用 BlueCaster 時，應用程式會播放到虛擬線材或其他輸出裝置，而這些裝置並不知道耳機的延遲。因此影片播放器的畫面會比聲音早出現。
+- Android 與 Windows 內建的藍牙會依這段時間延後影像。使用 KikuLink 時，應用程式會播放到虛擬線材或其他輸出裝置，而這些裝置並不知道耳機的延遲。因此影片播放器的畫面會比聲音早出現。
 - 請在影片播放器中將音訊延遲或音訊偏移設為回報的延遲，或嘗試不同的值，直到口型對上為止。
 - 遊戲無法用這種方式解決。較低的位元率可讓部分裝置減少緩衝：LDAC 中或低、aptX Adaptive LL、aptX LL。
 
@@ -769,8 +769,8 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 
 有些耳機在連線不穩定之後會保留額外的延遲，直到重新連線為止。
 
-- BlueCaster 會捨棄未能在 100 ms 內送達耳機的音訊。因此音訊延遲送達時只會短暫斷音，不會持續延遲。
-- 如果連線不穩定導致大量音訊遺失，BlueCaster 會在連線恢復後自動重新啟動串流。聲音會短暫中斷，之後耳機會以正常的延遲繼續播放。
+- KikuLink 會捨棄未能在 100 ms 內送達耳機的音訊。因此音訊延遲送達時只會短暫斷音，不會持續延遲。
+- 如果連線不穩定導致大量音訊遺失，KikuLink 會在連線恢復後自動重新啟動串流。聲音會短暫中斷，之後耳機會以正常的延遲繼續播放。
 - 即使與電腦的連線良好，延遲也可能增加，例如左右耳機相距較遠時。若要消除這種延遲，請按下 **設定 > 鍵盤快速鍵 > 重設音訊延遲** 中設定的快速鍵。
 
 ### 傳送佇列上限 {#send-queue-limit}
@@ -779,12 +779,12 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 
 ## 匯入 Windows 的配對 {#import-pairings}
 
-設定精靈裝置步驟中的 **匯入 Windows 的配對**，會接手 Windows 在介面卡改用 WinUSB 之前為其保存的配對。如此一來，透過該介面卡與 Windows 配對過的耳機，不需重新配對即可連線到 BlueCaster。
+設定精靈裝置步驟中的 **匯入 Windows 的配對**，會接手 Windows 在介面卡改用 WinUSB 之前為其保存的配對。如此一來，透過該介面卡與 Windows 配對過的耳機，不需重新配對即可連線到 KikuLink。
 
-- 當 Windows 曾透過該介面卡配對 BlueCaster 尚未儲存的裝置時，才會顯示此按鈕。清單會列出這些裝置，並全部勾選。
+- 當 Windows 曾透過該介面卡配對 KikuLink 尚未儲存的裝置時，才會顯示此按鈕。清單會列出這些裝置，並全部勾選。
 - 由於只有系統能讀取這些金鑰，Windows 會要求系統管理員權限。
 - 匯入的耳機會以 Windows 中的名稱儲存，可以直接連線。其 LE 金鑰也會一起匯入，供 LE Audio 使用。
-- BlueCaster 已有金鑰的裝置會保留自己的金鑰。
+- KikuLink 已有金鑰的裝置會保留自己的金鑰。
 - Windows 配對過的裝置通常不在配對模式，因此掃描時不會出現。匯入則不需配對模式。
 - Windows 透過其他介面卡（例如電腦內建的藍牙）建立的配對無法使用，因為配對屬於介面卡。
 
@@ -792,7 +792,7 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 
 ## LE Audio（實驗性） {#le-audio}
 
-BlueCaster 也可以串流到 LE Audio 耳機（LC3），並支援耳機音量、媒體按鈕、一對耳機的左右兩耳，以及遊戲耳機的低延遲模式。
+KikuLink 也可以串流到 LE Audio 耳機（LC3），並支援耳機音量、媒體按鈕、一對耳機的左右兩耳，以及遊戲耳機的低延遲模式。
 
 {: .warning }
 LE Audio 是**實驗性功能**，目前只在開發人員模式下提供。它只在一個介面卡（MediaTek MT7925，有已知問題）與藍牙模擬器上測試過。日常聆聽請使用傳統藍牙音訊。
@@ -814,10 +814,10 @@ LE Audio 是**實驗性功能**，目前只在開發人員模式下提供。它�
 
 ## 更新 {#updates}
 
-BlueCaster 每天最多檢查一次 GitHub Releases 上的新版本（**設定 > 啟動時檢查更新**）。**檢查更新時包含搶先版** 也會通知 Beta 版本。
+KikuLink 每天最多檢查一次 GitHub Releases 上的新版本（**設定 > 啟動時檢查更新**）。**檢查更新時包含搶先版** 也會通知 Beta 版本。
 
 - 有新版本時，對話方塊會說明新功能，並提供 **立即更新** 與 **稍後**。選擇 **稍後** 後，在下一個版本推出之前，更新會保留在「設定」中。
-- **立即更新** 會下載已簽署的更新。若有音訊裝置已連線，BlueCaster 會等到裝置中斷連線。接著 BlueCaster 會安裝新版本，然後自動重新啟動。
+- **立即更新** 會下載已簽署的更新。若有音訊裝置已連線，KikuLink 會等到裝置中斷連線。接著 KikuLink 會安裝新版本，然後自動重新啟動。
 - 免安裝版則改為提供 **開啟下載頁面**。
 
 ## 疑難排解
@@ -828,7 +828,7 @@ BlueCaster 每天最多檢查一次 GitHub Releases 上的新版本（**設定 >
 
 | 訊息 | 解決方法 |
 |:--|:--|
-| 「BlueCaster 無法啟動」 | 找不到核心，或無法啟動核心。請重新安裝 BlueCaster，或重新解壓縮免安裝版 zip |
+| 「KikuLink 無法啟動」 | 找不到核心，或無法啟動核心。請重新安裝 KikuLink，或重新解壓縮免安裝版 zip |
 | 「版本不符」 | 視窗與核心來自不同版本。請安裝最新版本 |
 
 ### 指派或還原驅動程式失敗
@@ -845,33 +845,33 @@ BlueCaster 每天最多檢查一次 GitHub Releases 上的新版本（**設定 >
 
 ### 藍牙介面卡沒有回應 {#adapter-no-answer}
 
-若介面卡再試一次後仍不回應，BlueCaster 會顯示「藍牙介面卡沒有回應」。
+若介面卡再試一次後仍不回應，KikuLink 會顯示「藍牙介面卡沒有回應」。
 
 1. 拔下介面卡，再重新插入。
-2. 再試一次，或按一下 **重新啟動藍牙**。不需要重新啟動 BlueCaster。
+2. 再試一次，或按一下 **重新啟動藍牙**。不需要重新啟動 KikuLink。
 
 ### Windows 無法讀取藍牙介面卡 {#adapter-hung}
 
-若 BlueCaster 在介面卡運作時意外停止，介面卡的晶片可能會卡住。此時裝置管理員會顯示「不明的 USB 裝置 (裝置描述元要求失敗)」，BlueCaster 則顯示「Windows 無法讀取藍牙介面卡」。晶片只有在斷電後才會恢復：
+若 KikuLink 在介面卡運作時意外停止，介面卡的晶片可能會卡住。此時裝置管理員會顯示「不明的 USB 裝置 (裝置描述元要求失敗)」，KikuLink 則顯示「Windows 無法讀取藍牙介面卡」。晶片只有在斷電後才會恢復：
 
 - USB 介面卡：拔下後重新插入。
 - 內建介面卡：按住 **Shift** 鍵並選擇 **關機**，然後重新開機。重新啟動時晶片會持續通電。
 
 ### 更新後的配對問題
 
-若您曾以舊版 BlueCaster 與耳機配對，而耳機已無法連線：
+若您曾以舊版 KikuLink 與耳機配對，而耳機已無法連線：
 
-1. 在耳機上移除 BlueCaster 的配對（請參閱耳機的說明書）。
+1. 在耳機上移除 KikuLink 的配對（請參閱耳機的說明書）。
 2. 重新配對。
 
 ### 連線逾時 {#connection-timeouts}
 
-- 若連線嘗試逾時，您可以直接重試，不需要重新啟動 BlueCaster。
+- 若連線嘗試逾時，您可以直接重試，不需要重新啟動 KikuLink。
 - 請確認耳機已開機、在範圍內，且未連線到其他裝置。
 
 #### 自動重試 {#connection-retries}
 
-BlueCaster 會重試失敗的連線，最多 3 次。若耳機已不認得配對，BlueCaster 會重新配對。之後錯誤訊息會說明發生了什麼事：
+KikuLink 會重試失敗的連線，最多 3 次。若耳機已不認得配對，KikuLink 會重新配對。之後錯誤訊息會說明發生了什麼事：
 
 | 訊息 | 意義 |
 |:--|:--|
@@ -892,5 +892,5 @@ BlueCaster 會重試失敗的連線，最多 3 次。若耳機已不認得配對
 
 #### 重新連線 {#reconnecting}
 
-- 連線中斷時，BlueCaster 會自動重新連線，最多 10 次；電腦從睡眠喚醒後也會重新連線。
-- 若您是以關閉再開啟耳機的方式，在電腦與手機之間切換耳機，請關閉 **音訊裝置 > 自動重新連線**。此時連線中斷後，BlueCaster 會釋放介面卡。要再次連線時，請在首頁按 **連線**。
+- 連線中斷時，KikuLink 會自動重新連線，最多 10 次；電腦從睡眠喚醒後也會重新連線。
+- 若您是以關閉再開啟耳機的方式，在電腦與手機之間切換耳機，請關閉 **音訊裝置 > 自動重新連線**。此時連線中斷後，KikuLink 會釋放介面卡。要再次連線時，請在首頁按 **連線**。

@@ -1,4 +1,4 @@
-//! The session agent: `bluecaster-core.exe --agent [--child]`. Does the
+//! The session agent: `kikulink-core.exe --agent [--child]`. Does the
 //! core's session-bound work (session_host's groups: capture, devices,
 //! render) for a core that runs with `--session-agent`, over the core's
 //! agent pipe. Started by hand it waits for a core, serves it, and waits
@@ -26,7 +26,7 @@ pub const SERVICE_PIPE_ARG: &str = "--service-pipe";
 /// Tests (debug builds only): a file that stands for the console's session
 /// in service mode, holding the session's number or `none` (nobody signed
 /// in), read once a second (session_host::SessionSource::TestFile)
-pub const TEST_SESSIONS_VAR: &str = "BLUECASTER_TEST_SESSIONS";
+pub const TEST_SESSIONS_VAR: &str = "KIKULINK_TEST_SESSIONS";
 
 /// What the agent of a service gets beside the clean environment of the
 /// user's token: the test instance and folders (debug builds only; the
@@ -35,7 +35,7 @@ fn agent_env() -> Vec<(String, String)> {
     if !TEST_SWITCHES {
         return Vec::new();
     }
-    ["BLUECASTER_INSTANCE", "BLUECASTER_CONFIG_DIR"]
+    ["KIKULINK_INSTANCE", "KIKULINK_CONFIG_DIR"]
         .iter()
         .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
         .collect()
@@ -98,7 +98,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     // The user's folder, read (never changed) for a core's one-time move
     // into its service folder
-    if let Some(dir) = bluecaster_core::paths::user_config_location() {
+    if let Some(dir) = kikulink_core::paths::user_config_location() {
         session_host::handlers::migration::set_user_folder(dir);
     }
     let pipe_name = if service { Ok(session_host::service_pipe_name()) } else { session_host::pipe_name() };
@@ -129,7 +129,7 @@ pub fn use_agent() -> Result<(), String> {
 /// [`use_agent`], the agent started with `extra` arguments as well
 pub fn use_agent_with(extra: &[&str]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find the program for the session agent: {e}"))?;
-    let service = bluecaster_core::paths::service_mode();
+    let service = kikulink_core::paths::service_mode();
     let pipe_name = if service {
         session_host::service_pipe_name()
     } else {
@@ -183,8 +183,8 @@ mod tests {
     #[test]
     fn the_real_services_agent_is_the_service_folders_core() {
         use std::path::Path;
-        let svc = Path::new(r"C:\Program Files\BlueCaster Service\bluecaster-core.exe");
-        let user = Path::new(r"C:\Users\u\AppData\Local\BlueCaster\bluecaster-core.exe");
+        let svc = Path::new(r"C:\Program Files\KikuLink Service\kikulink-core.exe");
+        let user = Path::new(r"C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe");
         assert_eq!(agent_program(svc, Some(svc), true), Ok(()));
         assert!(agent_program(user, Some(svc), true).is_err(), "the stage 4 install in the user's folder");
         assert!(agent_program(svc, None, true).is_err());
@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn the_agent_of_a_service_gets_few_variables() {
         let names: Vec<String> = agent_env().into_iter().map(|(k, _)| k).collect();
-        assert!(names.iter().all(|k| k == "BLUECASTER_INSTANCE" || k == "BLUECASTER_CONFIG_DIR"), "{names:?}");
+        assert!(names.iter().all(|k| k == "KIKULINK_INSTANCE" || k == "KIKULINK_CONFIG_DIR"), "{names:?}");
         if !TEST_SWITCHES {
             assert!(names.is_empty());
         }

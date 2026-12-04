@@ -1,18 +1,19 @@
-﻿; BlueCaster installer (Inno Setup 7.1.0)
+﻿; KikuLink installer (Inno Setup 7.1.0)
 ; SPDX-License-Identifier: Apache-2.0 OR MIT
 ;
 ; Built by installer/build-release.ps1 from the unpacked portable package, so
 ; both contain the same files:
 ;   ISCC /DAppVersion=<ver> /DAppVersionNumeric=<x.y.z> /DArch=<x64|arm64>
 ;        /DPkgDir=<dir> /DOutputDir=<dir> /DOutputBaseFilename=<name>
-;        BlueCaster.iss
+;        KikuLink.iss
 ;
-; Until 2.0.x the app was "A2DP Windows Bridge" (A2DPWB). 3.0.0 is BlueCaster,
-; with an AppId of its own: the earlier versions are uninstalled first, and
-; the app takes their settings over at its first start.
+; Until 2.0.x the app was "A2DP Windows Bridge" (A2DPWB). BlueCaster 3.0.0
+; renamed it, with an AppId of its own: the 2.0.x versions are uninstalled
+; first, and the app takes their settings over at its first start. KikuLink is
+; a community-modified fork of BlueCaster 3.0.x and keeps that AppId.
 ;
 ; Install:
-;   - a running core is closed cleanly (`bluecaster-core.exe --quit`: the
+;   - a running core is closed cleanly (`kikulink-core.exe --quit`: the
 ;     stream stops and the adapter is released) and started again after;
 ;     with no installed copy to ask (a new installation beside a portable or
 ;     development build), Setup's own copy from {tmp} asks it;
@@ -20,9 +21,9 @@
 ;     uninstalled: its core is asked to exit (`a2dpwb-core.exe --quit` in its
 ;     folder), then its uninstaller runs silently, which keeps the user data
 ;     and the adapters on WinUSB (it asks nothing in silent mode). Its folder
-;     (%LOCALAPPDATA%\A2DP Windows Bridge) is not reused: BlueCaster goes to
-;     %LOCALAPPDATA%\BlueCaster. Its settings folder %APPDATA%\A2DPWB is taken
-;     over into %APPDATA%\BlueCaster by the app at its first start;
+;     (%LOCALAPPDATA%\A2DP Windows Bridge) is not reused: KikuLink goes to
+;     %LOCALAPPDATA%\KikuLink. Its settings folder %APPDATA%\A2DPWB is taken
+;     over into %APPDATA%\KikuLink by the app at its first start;
 ;   - a running v1 (its mutex A2DPWB_SingleInstance) is asked to exit, and v1
 ;     (Inno Setup, V1UninstKey) is uninstalled. Its uninstaller removes the
 ;     program files only: the settings folder %APPDATA%\A2DPWB (profiles,
@@ -32,34 +33,34 @@
 ;     update mode: the adapters stay on WinUSB, the settings stay. An
 ;     installation that fails or is cancelled after this leaves nothing
 ;     installed; running the setup again installs it;
-;   - "start with Windows" (HKCU Run, value BlueCaster) is pointed at
-;     `bluecaster-core.exe --background` when it was on: also when the old
+;   - "start with Windows" (HKCU Run, value KikuLink) is pointed at
+;     `kikulink-core.exe --background` when it was on: also when the old
 ;     value A2DPWB pointed at a 2.0.x core (it is deleted then) or at v1 (v1's
 ;     uninstaller deletes it). An A2DPWB value pointing anywhere else stays;
 ;   - the old shortcuts ("A2DP Windows Bridge") are deleted, and made again as
-;     BlueCaster when the old ones were there;
+;     KikuLink when the old ones were there;
 ;   - a new installation asks for the language (AskLanguage, preselected from
 ;     the language chosen for 2.0.x, else from the Windows display language);
 ;     an update of this installation uses the one chosen before without asking
 ;     (UsePreviousLanguage), and so do /SILENT, /VERYSILENT, /P and /LANG=.
-;     Setup writes it to HKCU\Software\BlueCaster, value SetupLanguage, where
+;     Setup writes it to HKCU\Software\KikuLink, value SetupLanguage, where
 ;     the core takes its language from while the settings have none
 ;     (settings.rs, default_language); 2.0.x's HKCU\Software\A2DPWB goes;
 ;   - an update (of this installation, of 2.0.x, of the NSIS one or of v1)
 ;     says so on the wizard's title and pages (UpdateWording);
 ;   - the service add-on (keyboards and mice, developer mode: its own copy of
-;     the core under Program Files\BlueCaster Service, registered as the
-;     service BlueCaster by `bluecaster-core.exe --service-setup`) is not
+;     the core under Program Files\KikuLink Service, registered as the
+;     service KikuLink by `kikulink-core.exe --service-setup`) is not
 ;     Setup's: Setup never elevates and never touches it. Its processes run
 ;     from that folder, so neither --quit (this user's pipe; the service's
 ;     core is in session 0, its mutex out of reach) nor Restart Manager (only
 ;     what uses this folder's files) reaches them; the window, which is this
 ;     folder's, is closed by Restart Manager. The service's copy is then
 ;     older than the app, which asks for the update itself.
-; Uninstall: a page of the uninstall wizard asks whether the adapters BlueCaster
+; Uninstall: a page of the uninstall wizard asks whether the adapters KikuLink
 ; put on WinUSB go back to Windows (one UAC prompt) and whether
-; %APPDATA%\BlueCaster (settings, codecs, pairings, firmware) and what the
-; WebView2 window of 3.0.4 and earlier left
+; %APPDATA%\KikuLink (settings, codecs, pairings, firmware) and what the
+; WebView2 window of BlueCaster 3.0.4 and earlier left
 ; (%LOCALAPPDATA%\io.github.seiyafunaokajp.bluecaster) are deleted,
 ; both on by default (InitializeUninstallProgressForm), with what 2.0.x may
 ; have left of them (%APPDATA%\A2DPWB, %LOCALAPPDATA%\io.github.seiyafunaokajp.a2dpwb);
@@ -68,13 +69,13 @@
 ; (VB-Audio's virtual audio drivers), each only when installed and off by
 ; default (other apps may use them): VB-Audio's own setup runs elevated and
 ; without its window, followed by a scan for hardware changes in the same
-; elevated step (bluecaster-driver remove-cable, RemoveCables). Windows is
+; elevated step (kikulink-driver remove-cable, RemoveCables). Windows is
 ; offered a restart only when a removed cable's output is still in its list.
 ; With the service add-on installed (its key under
 ; HKLM\SYSTEM\CurrentControlSet\Services, readable without elevation), the
 ; page offers to remove it, on by default (RemoveService): first of all, as
 ; the service holds the adapter and the cables' capture,
-; `bluecaster-core.exe --service-setup remove` runs elevated (one UAC
+; `kikulink-core.exe --service-setup remove` runs elevated (one UAC
 ; prompt), with --remove-data when the user data goes too. A declined prompt
 ; or a failure stops the uninstall before anything is removed: a service
 ; without its app would keep the adapter and keep running as SYSTEM. A
@@ -88,8 +89,9 @@
 ;
 ; Command line, besides Inno Setup's own (/SILENT, /VERYSILENT, /DIR=, ...):
 ;   /UPDATE  the in-app update (app/src/crates/ui-host/src/update.rs, with
-;            /SILENT /NORESTART; 3.0.4 and earlier: tauri-plugin-updater,
-;            the same arguments): starts bluecaster.exe again when done;
+;            /SILENT /NORESTART; BlueCaster 3.0.4 and earlier:
+;            tauri-plugin-updater, the same arguments): starts kikulink.exe
+;            again when done;
 ;   /P       NSIS's passive mode, which the updater of 2.0.2-beta.5 and
 ;            earlier passes: no pages, only the progress (like /SILENT);
 ;   /KEEPV1  leaves an installed v1, a running v1 and the Run value alone
@@ -119,30 +121,30 @@
   #define OutputDir "."
 #endif
 #ifndef OutputBaseFilename
-  #define OutputBaseFilename "BlueCaster-" + AppVersion + "-setup"
+  #define OutputBaseFilename "KikuLink-" + AppVersion + "-setup"
 #endif
 
-#define AppName "BlueCaster"
-#define AppExe "bluecaster.exe"
-#define CoreExe "bluecaster-core.exe"
-#define DriverExe "bluecaster-driver.exe"
-; The window's identifier (ui-host single_instance::IDENTIFIER, Tauri's
-; identifier up to 3.0.4): the windows' notifications and taskbar button
-; belong to the shortcut with this AppUserModelID
-#define AppUserModelId "io.github.seiyafunaokajp.bluecaster"
-; The same identifier: the WebView2 window of 3.0.4 and earlier kept its data
-; in %LOCALAPPDATA%\<this> (removed with the user data on uninstall)
-#define AppIdentifier "io.github.seiyafunaokajp.bluecaster"
-; AppId without its braces (BlueCaster 3.0.0 and later; 2.0.x's is OldV2Guid)
+#define AppName "KikuLink"
+#define AppExe "kikulink.exe"
+#define CoreExe "kikulink-core.exe"
+#define DriverExe "kikulink-driver.exe"
+; The window's identifier (ui-host single_instance::IDENTIFIER): the windows'
+; notifications and taskbar button belong to the shortcut with this AppUserModelID
+#define AppUserModelId "io.github.themehackers.kikulink"
+; BlueCaster 3.0.4 and earlier's identifier: their WebView2 window kept its
+; data in %LOCALAPPDATA%\<this> (removed with the user data on uninstall)
+#define OldAppIdentifier "io.github.seiyafunaokajp.bluecaster"
+; AppId without its braces (the 3.0.x app identity; 2.0.x's is OldV2Guid)
 #define AppGuid "C7A109ED-F618-4214-8186-E4472C3BDD10"
-#define RepoUrl "https://github.com/ThemeHackers/BlueCaster"
+#define RepoUrl "https://github.com/ThemeHackers/kiku-link"
 
 [Setup]
 ; Never change AppId: it ties updates and the uninstaller to earlier installs.
-; It changed once, at 3.0.0 (the rename to BlueCaster: a new name, folder and
+; It changed once, at 3.0.0 (the 3.0 rename: a new name, folder and
 ; Apps entry): A2DP Windows Bridge 2.0.x has {DE4C0AE2-...} (OldV2Guid), which
 ; this setup uninstalls; v1 has {4D8EA889-0FE6-4753-A25F-2C1A3E4BF658}
-; (V1UninstKey).
+; (V1UninstKey). KikuLink keeps the 3.0.x AppId, so a BlueCaster 3.0.x
+; installation is treated as an update (and keeps its folder).
 AppId={{{#AppGuid}}
 AppName={#AppName}
 AppVersion={#AppVersion}
@@ -177,7 +179,7 @@ MinVersion=10.0
 ; window, which exits on the core's Bye); the core is started again in [Run]
 CloseApplications=yes
 RestartApplications=no
-LicenseFile={#PkgDir}\licenses\bluecaster\LICENSE
+LicenseFile={#PkgDir}\licenses\kikulink\LICENSE
 SetupIconFile=..\app\resources\app.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
@@ -207,16 +209,16 @@ Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
-en.OtherRunning=BlueCaster or A2DP Windows Bridge is still running (v1, or a copy that Setup could not close). Exit it (right-click its tray icon > Exit), then click Retry.%n%nCancel stops the installation.
-ja.OtherRunning=BlueCaster または A2DP Windows Bridge（v1、またはセットアップが終了できなかったもの）が起動しています。タスクトレイのアイコンを右クリックして「終了」を選んでから、「再試行」を押してください。%n%n「キャンセル」でインストールを中止します。
-de.OtherRunning=BlueCaster oder A2DP Windows Bridge läuft noch (v1 oder eine Kopie, die Setup nicht beenden konnte). Beenden Sie es (Rechtsklick auf das Taskleistensymbol > Beenden) und klicken Sie dann auf Wiederholen.%n%nAbbrechen beendet die Installation.
-fr.OtherRunning=BlueCaster ou A2DP Windows Bridge est encore en cours d'exécution (v1, ou une copie que l'installation n'a pas pu fermer). Quittez-le (clic droit sur son icône dans la zone de notification > Quitter), puis cliquez sur Réessayer.%n%nAnnuler arrête l'installation.
-es.OtherRunning=BlueCaster o A2DP Windows Bridge sigue en ejecución (v1, o una copia que el instalador no pudo cerrar). Ciérrelo (clic derecho en su icono de la bandeja > Salir) y pulse Reintentar.%n%nCancelar detiene la instalación.
-ko.OtherRunning=BlueCaster 또는 A2DP Windows Bridge(v1 또는 설치 프로그램이 종료하지 못한 프로그램)가 실행 중입니다. 트레이 아이콘을 마우스 오른쪽 버튼으로 클릭하고 [종료]를 선택한 다음 [다시 시도]를 누르세요.%n%n[취소]를 누르면 설치를 중단합니다.
-zhcn.OtherRunning=BlueCaster 或 A2DP Windows Bridge 仍在运行（v1，或安装程序无法关闭的副本）。请右键单击其托盘图标并选择“退出”，然后单击“重试”。%n%n单击“取消”将停止安装。
-zhtw.OtherRunning=BlueCaster 或 A2DP Windows Bridge 仍在執行（v1，或安裝程式無法關閉的副本）。請以滑鼠右鍵按一下其系統匣圖示並選擇「結束」，然後按一下「重試」。%n%n按一下「取消」將停止安裝。
-uk.OtherRunning=BlueCaster або A2DP Windows Bridge ще працює (v1 або копія, яку програма встановлення не змогла закрити). Закрийте програму (клацніть правою кнопкою її значок в області сповіщень > «Вийти»), потім натисніть «Повторити».%n%n«Скасувати» зупиняє встановлення.
-ru.OtherRunning=BlueCaster или A2DP Windows Bridge всё ещё работает (v1 или копия, которую программа установки не смогла закрыть). Закройте программу (щёлкните правой кнопкой её значок в области уведомлений > «Выход»), затем нажмите «Повтор».%n%n«Отмена» прекращает установку.
+en.OtherRunning=KikuLink or A2DP Windows Bridge is still running (v1, or a copy that Setup could not close). Exit it (right-click its tray icon > Exit), then click Retry.%n%nCancel stops the installation.
+ja.OtherRunning=KikuLink または A2DP Windows Bridge（v1、またはセットアップが終了できなかったもの）が起動しています。タスクトレイのアイコンを右クリックして「終了」を選んでから、「再試行」を押してください。%n%n「キャンセル」でインストールを中止します。
+de.OtherRunning=KikuLink oder A2DP Windows Bridge läuft noch (v1 oder eine Kopie, die Setup nicht beenden konnte). Beenden Sie es (Rechtsklick auf das Taskleistensymbol > Beenden) und klicken Sie dann auf Wiederholen.%n%nAbbrechen beendet die Installation.
+fr.OtherRunning=KikuLink ou A2DP Windows Bridge est encore en cours d'exécution (v1, ou une copie que l'installation n'a pas pu fermer). Quittez-le (clic droit sur son icône dans la zone de notification > Quitter), puis cliquez sur Réessayer.%n%nAnnuler arrête l'installation.
+es.OtherRunning=KikuLink o A2DP Windows Bridge sigue en ejecución (v1, o una copia que el instalador no pudo cerrar). Ciérrelo (clic derecho en su icono de la bandeja > Salir) y pulse Reintentar.%n%nCancelar detiene la instalación.
+ko.OtherRunning=KikuLink 또는 A2DP Windows Bridge(v1 또는 설치 프로그램이 종료하지 못한 프로그램)가 실행 중입니다. 트레이 아이콘을 마우스 오른쪽 버튼으로 클릭하고 [종료]를 선택한 다음 [다시 시도]를 누르세요.%n%n[취소]를 누르면 설치를 중단합니다.
+zhcn.OtherRunning=KikuLink 或 A2DP Windows Bridge 仍在运行（v1，或安装程序无法关闭的副本）。请右键单击其托盘图标并选择“退出”，然后单击“重试”。%n%n单击“取消”将停止安装。
+zhtw.OtherRunning=KikuLink 或 A2DP Windows Bridge 仍在執行（v1，或安裝程式無法關閉的副本）。請以滑鼠右鍵按一下其系統匣圖示並選擇「結束」，然後按一下「重試」。%n%n按一下「取消」將停止安裝。
+uk.OtherRunning=KikuLink або A2DP Windows Bridge ще працює (v1 або копія, яку програма встановлення не змогла закрити). Закрийте програму (клацніть правою кнопкою її значок в області сповіщень > «Вийти»), потім натисніть «Повторити».%n%n«Скасувати» зупиняє встановлення.
+ru.OtherRunning=KikuLink или A2DP Windows Bridge всё ещё работает (v1 или копия, которую программа установки не смогла закрыть). Закройте программу (щёлкните правой кнопкой её значок в области уведомлений > «Выход»), затем нажмите «Повтор».%n%n«Отмена» прекращает установку.
 
 en.V1Left=A2DP Windows Bridge v1 could not be uninstalled. You can remove it later in Settings > Apps; your settings, pairings and firmware stay in either case.
 ja.V1Left=A2DP Windows Bridge v1 をアンインストールできませんでした。あとで「設定」>「アプリ」から削除できます。設定、ペアリング、ファームウェアはどちらの場合も残ります。
@@ -362,38 +364,38 @@ uk.RemoveCableFailed=Не вдалося видалити %1. Закрийте �
 ru.RemoveCableFailed=Не удалось удалить %1. Закройте приложения, которые им пользуются, удалите его в разделе «Параметры» > «Приложения», затем перезагрузите Windows.
 
 ; The service add-on (keyboards and mice) on the uninstall page (RemoveService)
-en.ServiceChoice=Remove the BlueCaster service
-ja.ServiceChoice=BlueCaster サービスを削除する
-de.ServiceChoice=BlueCaster-Dienst entfernen
-fr.ServiceChoice=Supprimer le service BlueCaster
-es.ServiceChoice=Quitar el servicio de BlueCaster
-ko.ServiceChoice=BlueCaster 서비스 제거
-zhcn.ServiceChoice=移除 BlueCaster 服务
-zhtw.ServiceChoice=移除 BlueCaster 服務
-uk.ServiceChoice=Видалити службу BlueCaster
-ru.ServiceChoice=Удалить службу BlueCaster
+en.ServiceChoice=Remove the KikuLink service
+ja.ServiceChoice=KikuLink サービスを削除する
+de.ServiceChoice=KikuLink-Dienst entfernen
+fr.ServiceChoice=Supprimer le service KikuLink
+es.ServiceChoice=Quitar el servicio de KikuLink
+ko.ServiceChoice=KikuLink 서비스 제거
+zhcn.ServiceChoice=移除 KikuLink 服务
+zhtw.ServiceChoice=移除 KikuLink 服務
+uk.ServiceChoice=Видалити службу KikuLink
+ru.ServiceChoice=Удалить службу KikuLink
 
-en.ServiceChoiceText=Bluetooth keyboards and mice connected through BlueCaster will stop working. Windows asks for administrator access.
-ja.ServiceChoiceText=BlueCaster 経由で接続している Bluetooth キーボードとマウスは使えなくなります。Windows が管理者の許可を求めます。
-de.ServiceChoiceText=Über BlueCaster verbundene Bluetooth-Tastaturen und -Mäuse funktionieren dann nicht mehr. Windows fragt nach Administratorrechten.
-fr.ServiceChoiceText=Les claviers et souris Bluetooth connectés via BlueCaster cesseront de fonctionner. Windows demande les droits d'administrateur.
-es.ServiceChoiceText=Los teclados y ratones Bluetooth conectados a través de BlueCaster dejarán de funcionar. Windows pedirá permisos de administrador.
-ko.ServiceChoiceText=BlueCaster로 연결한 블루투스 키보드와 마우스는 더 이상 작동하지 않습니다. Windows가 관리자 권한을 요청합니다.
-zhcn.ServiceChoiceText=通过 BlueCaster 连接的蓝牙键盘和鼠标将停止工作。Windows 会请求管理员权限。
-zhtw.ServiceChoiceText=透過 BlueCaster 連線的藍牙鍵盤和滑鼠將停止運作。Windows 會要求系統管理員權限。
-uk.ServiceChoiceText=Клавіатури й миші Bluetooth, підключені через BlueCaster, перестануть працювати. Windows запитає права адміністратора.
-ru.ServiceChoiceText=Клавиатуры и мыши Bluetooth, подключённые через BlueCaster, перестанут работать. Windows запросит права администратора.
+en.ServiceChoiceText=Bluetooth keyboards and mice connected through KikuLink will stop working. Windows asks for administrator access.
+ja.ServiceChoiceText=KikuLink 経由で接続している Bluetooth キーボードとマウスは使えなくなります。Windows が管理者の許可を求めます。
+de.ServiceChoiceText=Über KikuLink verbundene Bluetooth-Tastaturen und -Mäuse funktionieren dann nicht mehr. Windows fragt nach Administratorrechten.
+fr.ServiceChoiceText=Les claviers et souris Bluetooth connectés via KikuLink cesseront de fonctionner. Windows demande les droits d'administrateur.
+es.ServiceChoiceText=Los teclados y ratones Bluetooth conectados a través de KikuLink dejarán de funcionar. Windows pedirá permisos de administrador.
+ko.ServiceChoiceText=KikuLink로 연결한 블루투스 키보드와 마우스는 더 이상 작동하지 않습니다. Windows가 관리자 권한을 요청합니다.
+zhcn.ServiceChoiceText=通过 KikuLink 连接的蓝牙键盘和鼠标将停止工作。Windows 会请求管理员权限。
+zhtw.ServiceChoiceText=透過 KikuLink 連線的藍牙鍵盤和滑鼠將停止運作。Windows 會要求系統管理員權限。
+uk.ServiceChoiceText=Клавіатури й миші Bluetooth, підключені через KikuLink, перестануть працювати. Windows запитає права адміністратора.
+ru.ServiceChoiceText=Клавиатуры и мыши Bluetooth, подключённые через KikuLink, перестанут работать. Windows запросит права администратора.
 
-en.ServiceRemoveFailed=The BlueCaster service could not be removed, so BlueCaster was not uninstalled. Uninstall BlueCaster again and choose Yes when Windows asks for administrator access.
-ja.ServiceRemoveFailed=BlueCaster サービスを削除できなかったため、アンインストールを中止しました。何も削除されていません。もう一度アンインストールし、Windows が管理者の許可を求めたら「はい」を選んでください。
-de.ServiceRemoveFailed=Der BlueCaster-Dienst konnte nicht entfernt werden. Die Deinstallation wurde deshalb abgebrochen, es wurde nichts entfernt. Deinstallieren Sie BlueCaster erneut, und wählen Sie „Ja“, wenn Windows nach Administratorrechten fragt.
-fr.ServiceRemoveFailed=Le service BlueCaster n'a pas pu être supprimé : la désinstallation a été annulée et rien n'a été supprimé. Désinstallez de nouveau BlueCaster et choisissez Oui lorsque Windows demande les droits d'administrateur.
-es.ServiceRemoveFailed=No se pudo quitar el servicio de BlueCaster, así que la desinstalación se detuvo y no se quitó nada. Vuelva a desinstalar BlueCaster y elija Sí cuando Windows pida permisos de administrador.
-ko.ServiceRemoveFailed=BlueCaster 서비스를 제거하지 못해 BlueCaster 제거를 중단했습니다. 아무것도 제거되지 않았습니다. BlueCaster를 다시 제거하고 Windows가 관리자 권한을 요청하면 [예]를 선택하세요.
-zhcn.ServiceRemoveFailed=无法移除 BlueCaster 服务，因此卸载已停止，未移除任何内容。请再次卸载 BlueCaster，并在 Windows 请求管理员权限时选择“是”。
-zhtw.ServiceRemoveFailed=無法移除 BlueCaster 服務，因此解除安裝已停止，未移除任何內容。請再次解除安裝 BlueCaster，並在 Windows 要求系統管理員權限時選擇「是」。
-uk.ServiceRemoveFailed=Не вдалося видалити службу BlueCaster, тому видалення зупинено й нічого не видалено. Видаліть BlueCaster ще раз і виберіть «Так», коли Windows запитає права адміністратора.
-ru.ServiceRemoveFailed=Не удалось удалить службу BlueCaster, поэтому удаление остановлено и ничего не удалено. Удалите BlueCaster ещё раз и выберите «Да», когда Windows запросит права администратора.
+en.ServiceRemoveFailed=The KikuLink service could not be removed, so KikuLink was not uninstalled. Uninstall KikuLink again and choose Yes when Windows asks for administrator access.
+ja.ServiceRemoveFailed=KikuLink サービスを削除できなかったため、アンインストールを中止しました。何も削除されていません。もう一度アンインストールし、Windows が管理者の許可を求めたら「はい」を選んでください。
+de.ServiceRemoveFailed=Der KikuLink-Dienst konnte nicht entfernt werden. Die Deinstallation wurde deshalb abgebrochen, es wurde nichts entfernt. Deinstallieren Sie KikuLink erneut, und wählen Sie „Ja“, wenn Windows nach Administratorrechten fragt.
+fr.ServiceRemoveFailed=Le service KikuLink n'a pas pu être supprimé : la désinstallation a été annulée et rien n'a été supprimé. Désinstallez de nouveau KikuLink et choisissez Oui lorsque Windows demande les droits d'administrateur.
+es.ServiceRemoveFailed=No se pudo quitar el servicio de KikuLink, así que la desinstalación se detuvo y no se quitó nada. Vuelva a desinstalar KikuLink y elija Sí cuando Windows pida permisos de administrador.
+ko.ServiceRemoveFailed=KikuLink 서비스를 제거하지 못해 KikuLink 제거를 중단했습니다. 아무것도 제거되지 않았습니다. KikuLink를 다시 제거하고 Windows가 관리자 권한을 요청하면 [예]를 선택하세요.
+zhcn.ServiceRemoveFailed=无法移除 KikuLink 服务，因此卸载已停止，未移除任何内容。请再次卸载 KikuLink，并在 Windows 请求管理员权限时选择“是”。
+zhtw.ServiceRemoveFailed=無法移除 KikuLink 服務，因此解除安裝已停止，未移除任何內容。請再次解除安裝 KikuLink，並在 Windows 要求系統管理員權限時選擇「是」。
+uk.ServiceRemoveFailed=Не вдалося видалити службу KikuLink, тому видалення зупинено й нічого не видалено. Видаліть KikuLink ще раз і виберіть «Так», коли Windows запитає права адміністратора.
+ru.ServiceRemoveFailed=Не удалось удалить службу KikuLink, поэтому удаление остановлено и ничего не удалено. Удалите KikuLink ещё раз и выберите «Да», когда Windows запросит права администратора.
 
 en.RestoreFailed=The adapter could not be given back to Windows completely: it may be unplugged, or Windows chose WinUSB again. Plug it in, right-click it in Device Manager, choose Uninstall device, then unplug and replug it (see "By hand in Device Manager" in the setup guide).
 ja.RestoreFailed=アダプターを Windows に戻しきれませんでした。アダプターが抜かれているか、Windows がまた WinUSB を選んだ可能性があります。アダプターを挿した状態でデバイス マネージャーを開き、アダプターを右クリックして「デバイスのアンインストール」を選んでから、抜いて挿し直してください（セットアップガイドの「デバイス マネージャーで手動で行う」を参照）。
@@ -625,7 +627,7 @@ Name: "{app}\licenses"; Flags: uninsalwaysuninstall
 Source: "{#PkgDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
-; The shortcuts of A2DP Windows Bridge 2.0.x, made again under BlueCaster's
+; The shortcuts of A2DP Windows Bridge 2.0.x, made again under KikuLink's
 ; name (WantDesktopIcon; the Start Menu task): the Start Menu shortcut of
 ; the NSIS installer and 2.0.2-beta.6, outside a folder; the Start Menu
 ; folder of 2.0.2-beta.7 and later (DefaultGroupName was the AppName: the
@@ -653,7 +655,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "
 ; The language chosen in Setup, for the core while the settings have none
 ; (settings.rs, default_language); 2.0.x's HKCU\Software\A2DPWB is deleted
 ; in CurStepChanged
-Root: HKCU; Subkey: "Software\BlueCaster"; ValueType: string; ValueName: "SetupLanguage"; ValueData: "{code:SetupLanguage}"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\KikuLink"; ValueType: string; ValueName: "SetupLanguage"; ValueData: "{code:SetupLanguage}"; Flags: uninsdeletevalue uninsdeletekeyifempty
 
 [Run]
 ; The core (or, after an update, the window) is started in CurStepChanged
@@ -663,13 +665,13 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
-  RunValue = 'BlueCaster';
+  RunValue = 'KikuLink';
   { Task Manager's Startup tab keeps enabled/disabled per Run value here
     (REG_BINARY, first byte 2 = enabled, 3 = disabled) }
   StartupApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
   { This installation's registration (Setup's key for AppId) }
   UninstKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#AppGuid}}_is1';
-  LanguageKey = 'Software\BlueCaster';
+  LanguageKey = 'Software\KikuLink';
   { A2DP Windows Bridge 2.0.2-beta.6 to 2.0.x (this setup before 3.0.0, with
     its own AppId): uninstalled first. Its core, its Run value, the window's
     mutex (its identifier io.github.seiyafunaokajp.a2dpwb), its language. }
@@ -687,12 +689,12 @@ const
   NsisUninstKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\A2DP Windows Bridge';
   NsisManuKey = 'Software\Seiya Funaoka';
   NsisProductKey = 'Software\Seiya Funaoka\A2DP Windows Bridge';
-  { The core's (ipc::core_mutex_name, without a BLUECASTER_INSTANCE suffix)
+  { The core's (ipc::core_mutex_name, without a KIKULINK_INSTANCE suffix)
     and the window's (ui-host single_instance.rs: <identifier>-sim, the name
     tauri-plugin-single-instance gave the window of 3.0.4 and earlier), and
     those of 2.0.x }
-  CoreMutex = 'Local\BlueCaster_Core';
-  AppMutexes = 'Local\BlueCaster_Core,Local\A2DPWB_v2_Core,{#AppUserModelId}-sim,io.github.seiyafunaokajp.a2dpwb-sim';
+  CoreMutex = 'Local\KikuLink_Core';
+  AppMutexes = 'Local\KikuLink_Core,Local\A2DPWB_v2_Core,{#AppUserModelId}-sim,io.github.seiyafunaokajp.a2dpwb-sim';
   { VB-Audio's virtual audio drivers (RemoveCables). VB-CABLE's setup
     registers itself here (64-bit view); the key gone after its removal
     counts as removed. The Hi-Fi Cable comes with ASIO Bridge (its key in the
@@ -716,10 +718,10 @@ const
   ServicesKey = 'SYSTEM\CurrentControlSet\Services\';
   { The service add-on (ipc::access::SERVICE_NAME; its folder under
     Program Files, ipc::service_state::SERVICE_FOLDER_NAME) }
-  ServiceName = 'BlueCaster';
-  ServiceFolderName = 'BlueCaster Service';
+  ServiceName = 'KikuLink';
+  ServiceFolderName = 'KikuLink Service';
   { Remove without a window: VB-CABLE's setup as community packages run it
-    (BlueCaster installs it with -i -h); the Hi-Fi Cable's own setup with the
+    (KikuLink installs it with -i -h); the Hi-Fi Cable's own setup with the
     arguments ASIO Bridge's setup passes it to remove it; ASIO Bridge's
     setup itself (the package: both go, with their entries in Windows'
     installed apps, issue #86) with its own }
@@ -742,7 +744,7 @@ var
     2.0.x of this setup (OldV2Guid) }
   OldV1, OldNsis, OldV2: Boolean;
   { The Run value A2DPWB points at a 2.0.x core (or this one): it becomes
-    BlueCaster. OldRun: its command line as read; StartupApproved: Task
+    KikuLink. OldRun: its command line as read; StartupApproved: Task
     Manager's enabled/disabled state of it (StartupApprovedKey), carried
     over too }
   TakeOverOldRun, HasStartupApproved: Boolean;
@@ -783,7 +785,7 @@ end;
 { Where AskLanguage puts the copy of Setup it starts }
 function RelaunchDir: String;
 begin
-  Result := AddBackslash(GetTempDir) + 'BlueCaster-setup';
+  Result := AddBackslash(GetTempDir) + 'KikuLink-setup';
 end;
 
 { The Select Language dialog of a new installation, preselected with the
@@ -927,9 +929,9 @@ end;
 { The settings folder, as the core finds it }
 function ConfigDir: String;
 begin
-  Result := GetEnv('BLUECASTER_CONFIG_DIR');
+  Result := GetEnv('KIKULINK_CONFIG_DIR');
   if Result = '' then
-    Result := ExpandConstant('{userappdata}\BlueCaster');
+    Result := ExpandConstant('{userappdata}\KikuLink');
 end;
 
 { '"C:\...\unins000.exe" /x' -> 'C:\...\unins000.exe' }
@@ -999,7 +1001,7 @@ begin
       Exit;
     Sleep(200);
   end;
-  Log('BlueCaster still runs');
+  Log('KikuLink still runs');
 end;
 
 { The service add-on is registered: its key in the services' list, which
@@ -1043,7 +1045,7 @@ end;
 { '' when v1's mutex is free (any more). Otherwise the message the
   installation stops with; in silent mode (nobody to ask) V1Running is set
   instead. A v2 core holds that mutex too (so that v1 cannot start beside
-  it): one Setup could not close (an BLUECASTER_INSTANCE test copy, elevated)
+  it): one Setup could not close (an KIKULINK_INSTANCE test copy, elevated)
   keeps it held, hence the message names both. }
 function WaitForV1Exit(var V1Running: Boolean): String;
 begin
@@ -1380,7 +1382,7 @@ begin
   if CheckForMutexes(OldCoreMutex) then
     Log('A core of A2DP Windows Bridge 2.0.x still runs');
 
-  { "Start with Windows": BlueCaster's value, or 2.0.x's (A2DPWB) when it
+  { "Start with Windows": KikuLink's value, or 2.0.x's (A2DPWB) when it
     starts a core of an installation replaced here, read before 2.0.x's
     uninstaller deletes it. An A2DPWB value that starts anything else is
     left alone, but v1's (below). }
@@ -1460,8 +1462,8 @@ begin
     FindClose(Find);
 end;
 
-{ The adapters BlueCaster put on WinUSB, as the core records them: one record per
-  adapter in <settings>\adapters\driver\ (the result of `bluecaster-driver
+{ The adapters KikuLink put on WinUSB, as the core records them: one record per
+  adapter in <settings>\adapters\driver\ (the result of `kikulink-driver
   assign`, app/src/core/src/driver.rs), deleted on "Restore driver". Before
   3.0.0 they were in <settings>\driver\, and in %APPDATA%\A2DPWB\driver\
   until the app has taken that folder over: the first folder with records.
@@ -1486,7 +1488,7 @@ begin
 end;
 
 { Bluetooth adapters on WinUSB that no record gives back (put there by
-  Zadig, v1 or by hand): `bluecaster-driver unrecorded` lists them without a
+  Zadig, v1 or by hand): `kikulink-driver unrecorded` lists them without a
   UAC prompt, exit code 0 when there is one (issue #86) }
 function HasUnrecordedAdapters: Boolean;
 var
@@ -1583,7 +1585,7 @@ end;
 { The uninstall's choices on a page of the uninstall wizard itself (issue
   86: a dialog box of its own looked out of place), before anything is
   removed: give the adapters back to Windows and delete the user data. The
-  first is on when BlueCaster put an adapter on WinUSB (it has the record),
+  first is on when KikuLink put an adapter on WinUSB (it has the record),
   off when only adapters without a record are on WinUSB (Windows then
   chooses their driver; one may be on WinUSB for something else), and not
   shown with neither. The user data is on by default. VB-CABLE and the
@@ -1642,14 +1644,14 @@ begin
     RestoreUnrecorded := True;
     RestoreBox := AddChoice(Page, CustomMessage('RestoreChoice'), CustomMessage('RestoreChoiceUnrecordedText'), False, Left, Width, Top);
   end;
-  { Only the settings folder itself, not one BLUECASTER_CONFIG_DIR names;
+  { Only the settings folder itself, not one KIKULINK_CONFIG_DIR names;
     with the service, also the service's data folder, which the set-up
     tool deletes (--remove-data) }
-  DataDirs := ExpandConstant('{userappdata}\BlueCaster');
+  DataDirs := ExpandConstant('{userappdata}\KikuLink');
   if HasService then begin
     Sep := CustomMessage('OldSep');
     StringChangeEx(Sep, '%_', ' ', True);
-    DataDirs := DataDirs + Sep + ExpandConstant('{commonappdata}\BlueCaster');
+    DataDirs := DataDirs + Sep + ExpandConstant('{commonappdata}\KikuLink');
   end;
   DeleteBox := AddChoice(Page, CustomMessage('DeleteChoice'),
     FmtMessage(CustomMessage('DeleteChoiceText'), [DataDirs]), True, Left, Width, Top);
@@ -1708,8 +1710,8 @@ begin
   UninstallProgressForm.PageDescriptionLabel.Caption := PageDescription;
 end;
 
-{ Gives the adapters BlueCaster put on WinUSB back to Windows:
-  `bluecaster-driver restore --records` restores every recorded adapter with one
+{ Gives the adapters KikuLink put on WinUSB back to Windows:
+  `kikulink-driver restore --records` restores every recorded adapter with one
   UAC prompt and deletes the records of those given back. The core must be
   closed already. }
 procedure RestoreDrivers;
@@ -1737,7 +1739,7 @@ begin
 end;
 
 { Removes the service add-on before anything else (it holds the adapter and
-  captures the cables): `bluecaster-core.exe --service-setup remove` runs
+  captures the cables): `kikulink-core.exe --service-setup remove` runs
   elevated (one UAC prompt), from this installation or, if that copy is
   gone, from the service's folder (that copy removes the service but cannot
   delete its own folder); --remove-data deletes the service's data when the
@@ -1812,7 +1814,7 @@ end;
 { Runs a cable's setup elevated to remove it, then checks that it has gone
   (VB-Audio documents no exit codes): IsHiFi checks the Hi-Fi Cable's
   device, else VB-CABLE's registration. UAC cancelled: it stays, no message.
-  The setup runs through bluecaster-driver remove-cable, which then scans for
+  The setup runs through kikulink-driver remove-cable, which then scans for
   hardware changes (administrator rights, so in the same elevated step):
   without the scan the output stayed in Windows' list until a restart
   (issue #86). Windows is offered a restart only if it is still listed after
@@ -1932,15 +1934,15 @@ begin
       end;
     usPostUninstall:
       begin
-        { With what the WebView2 window of 3.0.4 and earlier kept in
-          %LOCALAPPDATA%\<identifier> (EBWebView: its cache and what its
-          pages remembered). The current window keeps nothing there and
+        { With what the WebView2 window of BlueCaster 3.0.4 and earlier kept
+          in %LOCALAPPDATA%\<OldAppIdentifier> (EBWebView: its cache and what
+          its pages remembered). The current window keeps nothing there and
           removes that data itself when it starts (ui-host webview_data.rs);
           this covers an uninstall before that start, and files that were
           still in use then. It can go once few users update from 3.0.4. }
         if DeleteData then begin
-          DelTree(ExpandConstant('{userappdata}\BlueCaster'), True, True, True);
-          DelTree(ExpandConstant('{localappdata}\{#AppIdentifier}'), True, True, True);
+          DelTree(ExpandConstant('{userappdata}\KikuLink'), True, True, True);
+          DelTree(ExpandConstant('{localappdata}\{#OldAppIdentifier}'), True, True, True);
           { What 2.0.x may have left: its settings (not taken over yet), its
             window's data }
           DelTree(ExpandConstant('{userappdata}\A2DPWB'), True, True, True);

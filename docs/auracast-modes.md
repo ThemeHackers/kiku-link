@@ -7,7 +7,7 @@ english_only: true
 
 # Auracast modes
 
-This page lists every Auracast layout BlueCaster has, grouped four ways: by channels, by BIG /
+This page lists every Auracast layout KikuLink has, grouped four ways: by channels, by BIG /
 BIS, by the need for an assistant and by sample rate. Each group shows what
 works on which adapter, and the last sections give the settings of the
 scenarios tested so far.
@@ -27,7 +27,7 @@ scenarios tested so far.
   - Receivers pick BIS by location.
   - HomeBuddy and Avantree speakers take only FL, FR or a BIS without a
     location ("mono"). They refuse BL, BR and FC.
-- **Assistant**: BlueCaster as a BASS client.
+- **Assistant**: KikuLink as a BASS client.
   - The assistant connects to a receiver and tells the receiver which broadcast
     and which BIS to play (Add Source, BIS_Sync).
   - You set up the assistant in the Auracast tab's **Receivers** section or with `--assist`.
@@ -223,14 +223,14 @@ in total. Tested with JBL only.
 - One BIG of two BIS is stable.
 - Four BIGs start, but at 48 kHz with RTN 2 the air is nearly full and the
   sound drops out.
-- With `BLUECASTER_AURACAST_RTN=1` and `BLUECASTER_AURACAST_LATENCY_MS=20` all
+- With `KIKULINK_AURACAST_RTN=1` and `KIKULINK_AURACAST_LATENCY_MS=20` all
   layouts play fairly well, with occasional stutters.
 
 ## Tested scenarios and their settings
 
-- The command lines run `bluecaster-core.exe --cli` with developer mode and
+- The command lines run `kikulink-core.exe --cli` with developer mode and
   LE Audio on.
-- `<A>`, `<B>`, ... are the receivers' addresses as BlueCaster lists them (`--le-scan`).
+- `<A>`, `<B>`, ... are the receivers' addresses as KikuLink lists them (`--le-scan`).
 - In the app, receivers for the **Receivers** section must be saved LE Audio
   devices with BASS.
 
@@ -238,20 +238,20 @@ in total. Tested with JBL only.
 
 - Tab: Quality High (48 kHz), Channels Stereo, source = the output to
   play.
-- CLI: `--auracast BlueCaster --auracast-volume 50`
+- CLI: `--auracast KikuLink --auracast-volume 50`
 - Result: 1 BIG, 2 BIS, 0 dropped on the BT600.
 
 ### Left and right on two speakers without an assistant (JBL)
 
 - Tab: Quality High or Standard, Channels Left / right separately. On each
   speaker choose "<name> L" or "<name> R".
-- CLI: `--auracast BlueCaster --auracast-split --le-preset 24_2_2 --auracast-volume 50`
+- CLI: `--auracast KikuLink --auracast-split --le-preset 24_2_2 --auracast-volume 50`
 - Result: two BIGs at 24 and 48 kHz, no audible offset (two JBL GO 4).
 
 ### Left and right on two HomeBuddy via the assistant
 
 - Tab: Channels Stereo; Receivers: one speaker on FL, the other on FR.
-- CLI: `--auracast BlueCaster --assist <A>=1 --assist <B>=2 --auracast-volume 50`
+- CLI: `--auracast KikuLink --assist <A>=1 --assist <B>=2 --auracast-volume 50`
 - Result: each speaker plays its channel; both start together.
 
 ### 4.0 on four Avantree speakers (5.1 films)
@@ -263,7 +263,7 @@ in total. Tested with JBL only.
   - Channels 1 BIG, 4 BIS, BIS layout "FL FR, rear without location".
   - Who plays what: 4 mono, one speaker per slot.
   - Matrix mixer: Automatic matrix on.
-- CLI test with a tone per channel: `--auracast BlueCaster --auracast-layout single --le-preset 32_2_2 --test-tone-quad --assist <A>=1 --assist <B>=2 --assist <C>=3 --assist <D>=4 --auracast-volume 50`
+- CLI test with a tone per channel: `--auracast KikuLink --auracast-layout single --le-preset 32_2_2 --test-tone-quad --assist <A>=1 --assist <B>=2 --assist <C>=3 --assist <D>=4 --auracast-volume 50`
 - Use the mixer's **S** (solo) and **M** (mute) on a row or column to
   check which speaker plays which channel. Solo and mute are not saved.
 - Result:
@@ -281,7 +281,7 @@ in total. Tested with JBL only.
 - Tab: Channels 1 BIG, 4 BIS, "FL FR, rear without location"; Who plays
   what: 1 stereo + 2 mono (the earbuds on the front, two HomeBuddy on the
   rear).
-- CLI: `--auracast BlueCaster --auracast-layout single --le-preset 32_2_2 --assist <E>=1,2 --assist <A>=3 --assist <B>=4 --auracast-volume 50`
+- CLI: `--auracast KikuLink --auracast-layout single --le-preset 32_2_2 --assist <E>=1,2 --assist <A>=3 --assist <B>=4 --auracast-volume 50`
 - Result: four distinct channels at once, in sync.
 - Earbuds play BIS 1, 2 whatever they are asked, so earbuds fit only the front.
 
@@ -293,7 +293,7 @@ in total. Tested with JBL only.
   - Who plays what: the main pair (two Avantree).
   - Crossover 80 Hz (default).
   - MUVO FLEX joins by itself and takes the first subgroup.
-- CLI: `--auracast BlueCaster --auracast-layout single-2-1 --le-preset 32_2_2 --assist <A>=3 --assist <B>=4 --auracast-volume 50`
+- CLI: `--auracast KikuLink --auracast-layout single-2-1 --le-preset 32_2_2 --assist <A>=3 --assist <B>=4 --auracast-volume 50`
 - MUVO FLEX plays only the left BIS of the subwoofer pair, so it gets half
   of the bass.
 - "2.1: one mono subwoofer BIS first, then the main pair (3 BIS)"
@@ -304,7 +304,7 @@ in total. Tested with JBL only.
 
 - Tab: BIS layout "3.1: one mono subwoofer BIS first, then FL FR and the
   center"; Who plays what: 3 mono (or 1 stereo + 1 center).
-- CLI: `--auracast BlueCaster --auracast-layout single-3-1 --le-preset 32_2_2 --assist <A>=2 --assist <B>=3 --assist <C>=4 --auracast-volume 50`
+- CLI: `--auracast KikuLink --auracast-layout single-3-1 --le-preset 32_2_2 --assist <A>=2 --assist <B>=3 --assist <C>=4 --auracast-volume 50`
 - Result: a third speaker plays the centre. The centre goes without a
   location, which Avantree accept.
 
@@ -341,7 +341,7 @@ Any mode can be encrypted. Nothing about encryption depends on the layout.
 
 ### With the assistant
 
-- When a receiver reports "Broadcast_Code required", BlueCaster sends the
+- When a receiver reports "Broadcast_Code required", KikuLink sends the
   receiver the code (BASS Set Broadcast_Code) automatically. So HomeBuddy and
   Avantree in the **Receivers** section should work without anyone typing the code.
 - A wrong code shows as "wrong Broadcast_Code".
@@ -368,16 +368,16 @@ Any mode can be encrypted. Nothing about encryption depends on the layout.
 
 | Variable | Effect |
 |---|---|
-| `BLUECASTER_AURACAST_RTN=<n>` | retransmissions for every BIG (applied with more than one BIG) |
-| `BLUECASTER_AURACAST_LATENCY_MS=<ms>` | max transport latency for every BIG (5-4000) |
-| `BLUECASTER_AURACAST_NO_RECREATE=1` | leave a BIG that sends at half rate as it is |
-| `BLUECASTER_AURACAST_BIG_PACKING=interleaved` | the BIS of a BIG take turns instead of one after the other (a check of BIS 2 and 3 not resyncing after a BIG is set up again) |
+| `KIKULINK_AURACAST_RTN=<n>` | retransmissions for every BIG (applied with more than one BIG) |
+| `KIKULINK_AURACAST_LATENCY_MS=<ms>` | max transport latency for every BIG (5-4000) |
+| `KIKULINK_AURACAST_NO_RECREATE=1` | leave a BIG that sends at half rate as it is |
+| `KIKULINK_AURACAST_BIG_PACKING=interleaved` | the BIS of a BIG take turns instead of one after the other (a check of BIS 2 and 3 not resyncing after a BIG is set up again) |
 
 ## Known problems
 
 - **Half rate on the BT600**: a 4-BIS BIG sometimes runs at half rate,
   usually while the assistant connects.
-  - BlueCaster now terminates and creates the BIG again after 5 slow seconds
+  - KikuLink now terminates and creates the BIG again after 5 slow seconds
     (at most 3 times).
   - Some receivers do not re-sync after that (see the 4.0 scenario).
 - **High CPU load**: the loopback capture can stall (once 15 s of silence)

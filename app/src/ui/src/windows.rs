@@ -3,7 +3,7 @@
 //! opening it again from the tray is instant, and the process exits after
 //! no window was open for a few minutes (the core keeps streaming without
 //! it). With "Minimize to System Tray" off, closing the main window exits
-//! BlueCaster, core included, as the tray's Exit does (v1).
+//! KikuLink, core included, as the tray's Exit does (v1).
 //!
 //! GPUI fixes a window's minimum size when it makes the window, so the main
 //! window gets the setup's (the smaller one) and win-sys raises it to the
@@ -123,7 +123,7 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
         .unwrap_or_else(|| WindowBounds::Windowed(Bounds::centered(None, size(px(width), px(height)), cx)));
     let options = WindowOptions {
         window_bounds: Some(bounds),
-        titlebar: Some(TitlebarOptions { title: Some("BlueCaster".into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions { title: Some("KikuLink".into()), ..Default::default() }),
         window_min_size: Some(size(px(SETUP_WIDTH), px(MAIN_MIN_HEIGHT))),
         window_background: WindowBackgroundAppearance::Opaque,
         focus,

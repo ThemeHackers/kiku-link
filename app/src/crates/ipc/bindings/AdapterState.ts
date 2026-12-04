@@ -10,7 +10,7 @@ import type { SharedRadioStatus } from "./SharedRadioStatus";
 
 export type AdapterState = { status: AdapterStatus, adapters: Array<AdapterInfo>, error: Msg | null, 
 /**
- * The adapter BlueCaster uses has LE Audio's isochronous channels: the
+ * The adapter KikuLink uses has LE Audio's isochronous channels: the
  * running stack's, else the first WinUSB adapter's remembered
  * AdapterInfo::le_audio. None: not known yet (the UI then offers no LE
  * Audio)
@@ -24,12 +24,12 @@ le_audio: boolean | null,
 rom_firmware: boolean, 
 /**
  * No adapter on WinUSB, but a USB device Windows cannot read, after
- * BlueCaster used an adapter: most likely that adapter with its chip
+ * KikuLink used an adapter: most likely that adapter with its chip
  * hung, back only after a power cycle (issue #86)
  */
 hung: boolean, 
 /**
- * A radio Windows' own Bluetooth runs beside the adapter BlueCaster uses:
+ * A radio Windows' own Bluetooth runs beside the adapter KikuLink uses:
  * the two may interfere (issue #86). None: no such radio
  */
 other_radio?: OtherRadio | null, 

@@ -1,13 +1,18 @@
-//! The WebView2 window of 3.0.x kept its browser data (cache and storage,
-//! often tens of MB) in `%LOCALAPPDATA%\<identifier>\EBWebView`. This window
-//! has no use for it, so a start removes it, and the identifier's folder too
-//! when nothing else is left in it. Files that are still held (a WebView2
-//! process of the old window that has not ended yet) stay until a later start.
+//! The WebView2 window of BlueCaster 3.0.x kept its browser data (cache and
+//! storage, often tens of MB) in `%LOCALAPPDATA%\<identifier>\EBWebView`.
+//! This window has no use for it, so a start removes it, and the identifier's
+//! folder too when nothing else is left in it. Files that are still held (a
+//! WebView2 process of the old window that has not ended yet) stay until a
+//! later start.
 
 use std::path::{Path, PathBuf};
 
 /// The folder WebView2 kept the data in, below the identifier's folder
 const DATA_DIR: &str = "EBWebView";
+
+/// BlueCaster 3.0.4 and earlier's identifier: their Tauri window kept its
+/// WebView2 data in `%LOCALAPPDATA%\io.github.seiyafunaokajp.bluecaster`.
+pub const LEGACY_IDENTIFIER: &str = "io.github.seiyafunaokajp.bluecaster";
 
 /// Removes the old window's WebView2 data on a thread of its own
 pub fn remove_in_background(identifier: &str) {
@@ -25,18 +30,23 @@ fn remove(dir: &Path) {
     }
     match std::fs::remove_dir_all(&data) {
         Ok(()) => {
-            tracing::info!("removed the WebView2 data of the 3.0.x window");
+            tracing::info!("removed the WebView2 data of the BlueCaster 3.0.x window");
             if std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
                 let _ = std::fs::remove_dir(dir);
             }
         }
-        Err(e) => tracing::debug!("the WebView2 data of the 3.0.x window stays for now: {e}"),
+        Err(e) => tracing::debug!("the WebView2 data of the BlueCaster 3.0.x window stays for now: {e}"),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_legacy_identifier_is_bluecasters() {
+        assert_eq!(LEGACY_IDENTIFIER, "io.github.seiyafunaokajp.bluecaster");
+    }
 
     #[test]
     fn removes_the_data_and_the_empty_folder() {

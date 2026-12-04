@@ -1,24 +1,24 @@
-"""Virtual Bluetooth link between BlueCaster and the Linux Bluetooth stack (BlueZ).
+"""Virtual Bluetooth link between KikuLink and the Linux Bluetooth stack (BlueZ).
 
 Linux only, as root (opens /dev/vhci). Runs two Bumble virtual controllers on
 one in-process link:
-  - controller "BlueCaster" is served as H4 over TCP; BlueCaster connects to it with
-    `bluecaster-core.exe --cli --hci-tcp <this host>:<port>` (from another PC too)
+  - controller "KikuLink" is served as H4 over TCP; KikuLink connects to it with
+    `kikulink-core.exe --cli --hci-tcp <this host>:<port>` (from another PC too)
   - controller "LINUX" is attached to the kernel through /dev/vhci, so BlueZ
     sees it as a new adapter (hciN) and everything above it - bluetoothd,
-    PipeWire, tools/linux_sink/bluecaster_sink.py - runs unmodified
+    PipeWire, tools/linux_sink/kikulink_sink.py - runs unmodified
 
 Lets tools/linux_sink be tested end to end without Bluetooth hardware.
---drop and --stall impair the AVDTP media packets BlueCaster sends (random loss,
+--drop and --stall impair the AVDTP media packets KikuLink sends (random loss,
 periodic hold-and-burst like radio interference) to check that the receiver
 reports them; signaling is never touched. --silent-links N makes the first N
-connections go silent right after they come up (nothing BlueCaster sends gets
-through), as radio links sometimes do, to check BlueCaster's connection retry.
+connections go silent right after they come up (nothing KikuLink sends gets
+through), as radio links sometimes do, to check KikuLink's connection retry.
 --detach-after S makes the first streaming link end S seconds after media
-started the way a lost radio link can end: BlueCaster's controller reports the
+started the way a lost radio link can end: KikuLink's controller reports the
 link terminated by the remote, the Linux side is never told.
 Run with the Python of a virtual environment holding tools/emu/requirements.txt.
-Prints "READY" once BlueCaster can connect; stops on SIGTERM / Ctrl+C (the hciN
+Prints "READY" once KikuLink can connect; stops on SIGTERM / Ctrl+C (the hciN
 adapter disappears with it). For an HCI capture of the Linux side use
 `btmon -w <file>`.
 """
@@ -34,7 +34,7 @@ from bumble import hci, lmp
 from bumble.link import LocalLink
 from bumble.transport import open_transport
 
-from emu_sink import BLUECASTER_ADDRESS, EmuController
+from emu_sink import KIKULINK_ADDRESS, EmuController
 
 LINUX_ADDRESS = '00:A2:D0:00:00:03'
 
@@ -93,10 +93,10 @@ class LinuxController(EmuController):
         0x1405: (None, bytes([0x00])),           # Read RSSI: 0 = within the golden range
     }
 
-    # Impairment of media packets from BlueCaster (set from the command line)
+    # Impairment of media packets from KikuLink (set from the command line)
     drop_fraction = 0.0
     stall = None          # (hold seconds, period seconds)
-    silent_links = 0      # the first N connections carry nothing from BlueCaster
+    silent_links = 0      # the first N connections carry nothing from KikuLink
     detach_after = None   # seconds of media before the first link is cut
     AVDTP_PSM = 0x0019
 
@@ -186,7 +186,7 @@ class LinuxController(EmuController):
         super().on_link_acl_data(sender_address, transport, data)
 
     def _detach(self, peer_address):
-        log.warning('cutting the link (--detach-after): BlueCaster is told, Linux is not')
+        log.warning('cutting the link (--detach-after): KikuLink is told, Linux is not')
         self.send_lmp_packet(peer_address, lmp.LmpDetach(hci.HCI_ErrorCode.REMOTE_USER_TERMINATED_CONNECTION_ERROR))
         self.silent = True  # nothing more gets through on the stale link
 
@@ -240,13 +240,13 @@ class LinuxController(EmuController):
 
 async def main(args):
     link = LocalLink()
-    bluecaster_transport = await open_transport(f'tcp-server:{args.bind}:{args.port}')
+    kikulink_transport = await open_transport(f'tcp-server:{args.bind}:{args.port}')
     EmuController(
-        'BlueCaster',
-        host_source=bluecaster_transport.source,
-        host_sink=bluecaster_transport.sink,
+        'KikuLink',
+        host_source=kikulink_transport.source,
+        host_sink=kikulink_transport.sink,
         link=link,
-        public_address=BLUECASTER_ADDRESS,
+        public_address=KIKULINK_ADDRESS,
     )
     vhci_transport = await open_transport('vhci')
     LinuxController.drop_fraction = args.drop / 100.0
@@ -274,16 +274,16 @@ async def main(args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--bind', default='0.0.0.0', help='address the H4 TCP port listens on')
-    parser.add_argument('--port', type=int, default=9001, help='TCP port for BlueCaster (H4)')
+    parser.add_argument('--port', type=int, default=9001, help='TCP port for KikuLink (H4)')
     parser.add_argument('--drop', type=float, default=0.0, metavar='PERCENT',
-                        help='drop this share of the media packets BlueCaster sends')
+                        help='drop this share of the media packets KikuLink sends')
     parser.add_argument('--stall', metavar='MS/SECONDS',
                         help='hold media packets back for MS milliseconds every SECONDS seconds, '
                              'then deliver them at once (e.g. 300/5)')
     parser.add_argument('--silent-links', type=int, default=0, metavar='N',
-                        help='the first N connections carry nothing from BlueCaster after they come up')
+                        help='the first N connections carry nothing from KikuLink after they come up')
     parser.add_argument('--detach-after', type=float, metavar='SECONDS',
-                        help='cut the first streaming link after this much media, telling only BlueCaster')
+                        help='cut the first streaming link after this much media, telling only KikuLink')
     parser.add_argument('--log-level', default='WARNING')
     bumble.logging.setup_basic_logging(parser.parse_known_args()[0].log_level)
     asyncio.run(main(parser.parse_args()))

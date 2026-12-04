@@ -1,9 +1,9 @@
-"""Virtual ASHA hearing aids (Audio Streaming for Hearing Aids), for testing BlueCaster's ASHA support.
+"""Virtual ASHA hearing aids (Audio Streaming for Hearing Aids), for testing KikuLink's ASHA support.
 
 Runs Bumble virtual controllers on one in-process link, as
 emu_le_audio_sink.py does:
-  - controller "BlueCaster" is served as H4 over TCP; BlueCaster connects to
-    it with `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> ...`
+  - controller "KikuLink" is served as H4 over TCP; KikuLink connects to
+    it with `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> ...`
   - one or two hearing aid controllers, each driven by a Bumble host with the
     ASHA GATT service (0xFDF0: ReadOnlyProperties, AudioControlPoint,
     AudioStatus, Volume, LE_PSM_OUT) and an LE credit based L2CAP channel
@@ -21,10 +21,10 @@ without the counter.
 
 With --privacy a hearing aid advertises with a resolvable private address
 (and distributes its IRK when paired). With --new-address-after-scan it
-takes a new one when BlueCaster's first LE scan ends, before BlueCaster
-connects: BlueCaster then has to recognize it by its HiSyncId.
+takes a new one when KikuLink's first LE scan ends, before KikuLink
+connects: KikuLink then has to recognize it by its HiSyncId.
 
-Prints "READY <host:port> aids=<addr>[,<addr>]" once BlueCaster can connect
+Prints "READY <host:port> aids=<addr>[,<addr>]" once KikuLink can connect
 (with --privacy: the private addresses advertised first),
 then one line per step for run_test.py:
   asha: <side> start codec=<n> type=<n> volume=<n> other=<n>
@@ -55,7 +55,7 @@ from bumble.transport import open_transport
 from le_audio.controller import LeEmuController, LeLocalLink
 from le_audio.sink import SinkContext, create_device, current_address, power_on_and_advertise, rotate_rpa
 
-BLUECASTER_ADDRESS = '00:A2:D0:00:00:11'
+KIKULINK_ADDRESS = '00:A2:D0:00:00:11'
 AID_ADDRESSES = {'left': '00:A2:D0:00:00:22', 'right': '00:A2:D0:00:00:23'}
 ASHA_SERVICE_UUID = 0xFDF0
 HI_SYNC_ID = bytes.fromhex('a2d0000000000001')   # manufacturer ID (2) + set ID (6), the same on both sides
@@ -113,7 +113,7 @@ class Aid:
 
     def on_connection(self, connection):
         # Bumble's peripheral does not learn the interval: the central's
-        # controller (BlueCaster's) recorded what was asked for
+        # controller (KikuLink's) recorded what was asked for
         interval = getattr(self.central, 'le_connect_interval', None)
         wrong = interval is not None and interval != (INTERVAL_20_MS, INTERVAL_20_MS)
         if not wrong and self.drop_first <= 0:
@@ -161,7 +161,7 @@ async def start_aids(link, sides, out=None, capture=None, render_delay_ms=160, c
                      privacy=False):
     """The hearing aids of `sides` ('left', 'right') on `link`, powered on and
     advertising (emu_sink.py --asha puts one beside its A2DP sink). With
-    `central` (BlueCaster's controller) a hearing aid drops a link that does
+    `central` (KikuLink's controller) a hearing aid drops a link that does
     not start at 20 ms; each drops its first `drop_first` links anyway."""
     aids = []
     for index, side in enumerate(sides):
@@ -181,8 +181,8 @@ async def start_aids(link, sides, out=None, capture=None, render_delay_ms=160, c
 async def main(args):
     link = LeLocalLink()
     transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
-    central = LeEmuController('BlueCaster', host_source=transport.source, host_sink=transport.sink, link=link,
-                              public_address=BLUECASTER_ADDRESS)
+    central = LeEmuController('KikuLink', host_source=transport.source, host_sink=transport.sink, link=link,
+                              public_address=KIKULINK_ADDRESS)
     aids = await start_aids(link, LAYOUTS[args.layout], args.out, args.capture, args.render_delay_ms,
                             central, args.drop_first, args.privacy or args.new_address_after_scan)
     if args.new_address_after_scan:
@@ -201,7 +201,7 @@ async def main(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--port', type=int, default=9001, help='TCP port for BlueCaster (H4)')
+    parser.add_argument('--port', type=int, default=9001, help='TCP port for KikuLink (H4)')
     parser.add_argument('--layout', choices=sorted(LAYOUTS), default='pair')
     parser.add_argument('--out', metavar='BASE', help='write the received G.722 to BASE-left.g722 / BASE-right.g722')
     parser.add_argument('--capture', metavar='FILE.pklg',
@@ -212,7 +212,7 @@ if __name__ == '__main__':
                         help='drop the first N links of each hearing aid with 0x3E (failed to be established)')
     parser.add_argument('--privacy', action='store_true', help='advertise with resolvable private addresses')
     parser.add_argument('--new-address-after-scan', action='store_true',
-                        help="a new private address when BlueCaster's first LE scan ends (implies --privacy)")
+                        help="a new private address when KikuLink's first LE scan ends (implies --privacy)")
     parser.add_argument('--log-level', default='WARNING')
     args = parser.parse_args()
     bumble.logging.setup_basic_logging(args.log_level)

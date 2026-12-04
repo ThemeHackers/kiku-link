@@ -8,11 +8,11 @@ import type { LinkKeyInfo } from "./LinkKeyInfo";
  */
 export type DevicePairing = { 
 /**
- * The link key BlueCaster keeps, None when it has none (not paired)
+ * The link key KikuLink keeps, None when it has none (not paired)
  */
 link_key: LinkKeyInfo | null, 
 /**
- * The LE keys BlueCaster has of the device (derived from the link key
+ * The LE keys KikuLink has of the device (derived from the link key
  * while LE Audio and developer mode are on, issue #86), None when it
  * has none or no stack with LE Audio runs
  */

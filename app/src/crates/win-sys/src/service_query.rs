@@ -115,11 +115,11 @@ fn config_command_line(service: &Handle) -> windows::core::Result<String> {
 mod tests {
     use super::*;
 
-    /// Only a name no service has: the real BlueCaster service is never
+    /// Only a name no service has: the real KikuLink service is never
     /// asked about in a test
     #[test]
     fn a_service_that_does_not_exist_is_not_installed() {
-        let name = format!("BlueCaster-test-none-{}", std::process::id());
+        let name = format!("KikuLink-test-none-{}", std::process::id());
         assert_eq!(query(&name).unwrap(), ServiceInfo::NotInstalled);
     }
 }

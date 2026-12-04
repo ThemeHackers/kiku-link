@@ -1,11 +1,11 @@
-"""Virtual Bluetooth link with an LE keyboard and mouse (HID over GATT), for testing BlueCaster's HID host (issue #413).
+"""Virtual Bluetooth link with an LE keyboard and mouse (HID over GATT), for testing KikuLink's HID host (issue #413).
 
 Runs two Bumble virtual controllers on one in-process link, as emu_hid.py:
-  - controller "BlueCaster" is served as H4 over TCP; BlueCaster connects to it with
-    `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --hid-test <s> --hid-le-device <address>`.
+  - controller "KikuLink" is served as H4 over TCP; KikuLink connects to it with
+    `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --hid-test <s> --hid-le-device <address>`.
     It is dual mode, and on top of Bumble's controller it keeps a filter
     accept list: LE Create Connection with the accept list connects to the
-    first listed device that advertises (BlueCaster's background connection),
+    first listed device that advertises (KikuLink's background connection),
     and LE Create Connection Cancel ends a pending attempt with LE Connection
     Complete 0x02, as a real controller does
   - controller "HIDLE" is driven by a Bumble host acting as an LE HID device:
@@ -19,20 +19,20 @@ Once all three input reports are subscribed to on a link, the device sends
 the script of emu_hid.py (the same reports, without their report ID: the
 characteristic tells it). --drop-after drops the first link that many
 seconds after the script; the device advertises again unless --stay-away.
-With --discover-host the device reads BlueCaster's GATT services once it is
+With --discover-host the device reads KikuLink's GATT services once it is
 encrypted and prints their UUIDs.
 
 With --privacy the device advertises with a resolvable private address made
 from its IRK, a new one each time it advertises (as a device does after a
 reconnection), and distributes its IRK and public identity address when it
-pairs; the READY line names the first one ("rpa=..."). BlueCaster's
+pairs; the READY line names the first one ("rpa=..."). KikuLink's
 controller here resolves nothing (its accept list compares addresses as
 they are), as a controller without address resolution. With
 --report-on-encrypt the device sends one input report (a mouse move) as soon
-as a later link is encrypted, before BlueCaster reads its services: a bonded
+as a later link is encrypted, before KikuLink reads its services: a bonded
 device keeps its notifications on.
 
-Prints "READY" once BlueCaster can connect, then one line per step ("hid: ..."),
+Prints "READY" once KikuLink can connect, then one line per step ("hid: ..."),
 for run_test.py --hid. The device's HCI traffic is written to a PacketLogger
 (.pklg) capture. Stops on SIGTERM / Ctrl+C.
 """
@@ -66,7 +66,7 @@ from bumble.transport import open_transport
 from bumble.transport.common import AsyncPipeSink
 
 from emu_hid import BUILT_IN_SCRIPT, REPORT_DESCRIPTOR, TypingDelegate, mouse, read_script
-from emu_sink import BLUECASTER_ADDRESS, DUAL_MODE_FEATURES
+from emu_sink import KIKULINK_ADDRESS, DUAL_MODE_FEATURES
 from le_audio.controller import LeEmuController, LeLocalLink, PacketLoggerSnooper
 
 HID_LE_ADDRESS = '00:A2:D0:00:00:05'
@@ -78,7 +78,7 @@ log = logging.getLogger('emu_hid_le')
 
 
 class AcceptListController(LeEmuController):
-    """BlueCaster's controller, with a filter accept list (see module doc)."""
+    """KikuLink's controller, with a filter accept list (see module doc)."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -117,12 +117,12 @@ class AcceptListController(LeEmuController):
                 and bytes(pdu.advertiser_address.address_bytes) in self.accept_list):
             # Bumble connects to the command's peer address: the advertiser's
             pending.peer_address = pdu.advertiser_address
-            print('hid: BlueCaster connects to the device from its accept list', flush=True)
+            print('hid: KikuLink connects to the device from its accept list', flush=True)
         super().on_advertising_pdu(pdu)
 
 
 def on_output_report(_connection, value):
-    """BlueCaster wrote the keyboard lights (Output report ID 1)"""
+    """KikuLink wrote the keyboard lights (Output report ID 1)"""
     print(f'hid: output report 01 {bytes(value).hex(" ")}', flush=True)
 
 
@@ -167,10 +167,10 @@ def advertising_data():
 async def main(args):
     link = LeLocalLink()
     transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
-    bluecaster_controller = AcceptListController(
-        'BlueCaster', host_source=transport.source, host_sink=transport.sink, link=link,
-        public_address=BLUECASTER_ADDRESS)
-    bluecaster_controller.lmp_features = DUAL_MODE_FEATURES
+    kikulink_controller = AcceptListController(
+        'KikuLink', host_source=transport.source, host_sink=transport.sink, link=link,
+        public_address=KIKULINK_ADDRESS)
+    kikulink_controller.lmp_features = DUAL_MODE_FEATURES
     device_controller = LeEmuController('HIDLE', link=link, public_address=args.address)
     host = Host(device_controller, AsyncPipeSink(device_controller))
     if args.capture:
@@ -184,7 +184,7 @@ async def main(args):
         device.irk = bytes(range(0x11, 0x21))
     # A keyboard can type a passkey, but nothing asks for one: Just Works
     # with the PC (no input, no output), bonded. With --passkey-file it
-    # asks for MITM and types the number BlueCaster shows.
+    # asks for MITM and types the number KikuLink shows.
     device.pairing_config_factory = lambda connection: PairingConfig(
         sc=True, mitm=bool(args.passkey_file), bonding=True, identity_address_type=hci.Address.PUBLIC_DEVICE_ADDRESS,
         delegate=TypingDelegate(args.passkey_file) if args.passkey_file
@@ -296,7 +296,7 @@ async def main(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--port', type=int, default=9001, help='TCP port for BlueCaster (H4)')
+    parser.add_argument('--port', type=int, default=9001, help='TCP port for KikuLink (H4)')
     parser.add_argument('--capture', help='PacketLogger capture of the device HCI traffic')
     parser.add_argument('--log-level', default='WARNING')
     parser.add_argument('--address', default=HID_LE_ADDRESS, help='the device public address (default %(default)s)')
@@ -311,9 +311,9 @@ if __name__ == '__main__':
     parser.add_argument('--stay-away', action='store_true',
                         help='with --drop-after, do not advertise again after the drop')
     parser.add_argument('--discover-host', action='store_true',
-                        help="read BlueCaster's GATT services once encrypted and print them")
+                        help="read KikuLink's GATT services once encrypted and print them")
     parser.add_argument('--passkey-file', metavar='FILE',
-                        help='ask for MITM and type the passkey BlueCaster shows, read from this file')
+                        help='ask for MITM and type the passkey KikuLink shows, read from this file')
     parser.add_argument('--privacy', action='store_true',
                         help='advertise with a new resolvable private address each time, distribute the IRK')
     parser.add_argument('--report-on-encrypt', action='store_true',

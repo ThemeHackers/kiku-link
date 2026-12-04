@@ -504,7 +504,7 @@ impl Interface {
         self.backend.interface_number
     }
 
-    /// BlueCaster patch (see SOURCE.txt): the WinUSB interface handle
+    /// KikuLink patch (see SOURCE.txt): the WinUSB interface handle
     /// (`WINUSB_INTERFACE_HANDLE`) of this claimed interface, for WinUSB
     /// calls nusb does not wrap (isochronous transfers).
     ///

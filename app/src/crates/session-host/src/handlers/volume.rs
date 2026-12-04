@@ -9,7 +9,7 @@
 //! for a change made in Windows and send it to the headphones.
 //!
 //! The Windows calls are behind [`Backend`]; the tests use a fake one.
-//! With `BLUECASTER_TEST_FAKE_VOLUME=1` the agent of a debug build uses a
+//! With `KIKULINK_TEST_FAKE_VOLUME=1` the agent of a debug build uses a
 //! fake as well (the session agent's exe tests: they never touch this PC's
 //! volume or mute). A release build ignores the variable: anyone can set
 //! it in the user's environment, and the agent would then hold no mute.
@@ -39,7 +39,7 @@ const REOPEN_AFTER: Duration = Duration::from_secs(1);
 
 /// The environment variable that gives the agent a fake [`Backend`] (debug
 /// builds only)
-pub const FAKE_ENV: &str = "BLUECASTER_TEST_FAKE_VOLUME";
+pub const FAKE_ENV: &str = "KIKULINK_TEST_FAKE_VOLUME";
 
 /// [`FAKE_ENV`] is set, in a debug build
 fn fake_wanted() -> bool {

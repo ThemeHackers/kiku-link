@@ -1,5 +1,5 @@
 //! Keyboard and mouse input injected into Windows, for keyboards and mice
-//! connected to BlueCaster (HID host)
+//! connected to KikuLink (HID host)
 //!
 //! Keys go in as scan codes, so Windows applies the user's keyboard layout
 //! as for a wired keyboard. Mouse moves are relative, so pointer speed and

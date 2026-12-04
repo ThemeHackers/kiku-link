@@ -280,7 +280,7 @@ pub fn chip_status(setting: &ChipSetting, adapters: &[AdapterFirmware], found: &
 /// chip choice means nothing to it): its vendor's Windows driver (MediaTek,
 /// Qualcomm), the Wi-Fi driver (Marvell), files in the firmware folder
 /// (Intel; Broadcom's optional), or none needed. None for Realtek, an
-/// unknown chip and one BlueCaster cannot use.
+/// unknown chip and one KikuLink cannot use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VendorFirmware {
     Driver,
@@ -377,7 +377,7 @@ pub fn adapter_firmware_tag(a: &AdapterFirmware, setting: &ChipSetting, loader: 
         let invalid = a.firmware_invalid.as_ref().is_some_and(|f| !f.is_empty());
         return FirmwareTag::new(if invalid { "firmware.invalid_short" } else { "firmware.missing_short" }, status);
     }
-    // BlueCaster cannot use it: red, as a missing file (issue #86)
+    // KikuLink cannot use it: red, as a missing file (issue #86)
     if a.vendor_note.as_ref().is_some_and(|n| n.key == "firmware.vendor_unsupported") {
         return FirmwareTag::new("ui.adapter.firmware_unsupported", TagStatus::Bad);
     }

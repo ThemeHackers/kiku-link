@@ -6,21 +6,21 @@ has_children: true
 has_toc: false
 ---
 
-# BlueCaster
+# KikuLink
 
 Transmisor de audio Bluetooth avanzado para Windows, compatible con todos los códecs.
 {: .fs-6 .fw-300 }
 
-BlueCaster transmite códecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** y **aptX Adaptive** a sus auriculares. Windows no admite ninguno de estos códecs por sí solo.
+KikuLink transmite códecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** y **aptX Adaptive** a sus auriculares. Windows no admite ninguno de estos códecs por sí solo.
 
 - **Funciona con el Bluetooth que ya tiene.** Puede usar un adaptador USB económico o el Bluetooth integrado de Intel, Realtek o MediaTek de muchos portátiles. Un clic devuelve el adaptador a Windows.
 - **Un micrófono de auriculares que no estorba.** El micrófono solo se activa mientras una aplicación graba, así que el resto del tiempo la música suena con toda su calidad. Incluye supresión de ruido.
-- **Sin herramientas adicionales.** BlueCaster configura el adaptador desde la propia aplicación.
+- **Sin herramientas adicionales.** KikuLink configura el adaptador desde la propia aplicación.
 
-![Pantalla Códecs de BlueCaster: transmisión LDAC 990 kbps / 96 kHz a unos Sony WH-1000XM4, con su tarjeta sobre la configuración rápida de Windows](../images/app_sample.png)
+![Pantalla Códecs de KikuLink: transmisión LDAC 990 kbps / 96 kHz a unos Sony WH-1000XM4, con su tarjeta sobre la configuración rápida de Windows](../images/app_sample.png)
 
 [Primeros pasos](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/kiku-link){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 
@@ -44,11 +44,11 @@ BlueCaster transmite códecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** y *
 | LC3 (LE Audio) 🧪 | 32--124 kbps por canal | 16/24/32/48 kHz | 16 bits | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps por canal | 32/48 kHz | 16 bits | ~30 ms |
 
-Los valores de latencia son cifras típicas, no medidas con BlueCaster.
+Los valores de latencia son cifras típicas, no medidas con KikuLink.
 
 ### Compatibilidad de códecs por plataforma (envío a los auriculares)
 
-| Códec | Windows 10 integrado | Windows 11 integrado | Ubuntu integrado (PipeWire) | **BlueCaster** (Windows 10 / 11) |
+| Códec | Windows 10 integrado | Windows 11 integrado | Ubuntu integrado (PipeWire) | **KikuLink** (Windows 10 / 11) |
 |:------|:-------------------:|:-------------------:|:--------------------------:|:----------------------------:|
 | LHDC V5 | ❌ | ❌ | ❌ | ✅ |
 | LDAC | ❌ | ❌ | ✅ | ✅ |
@@ -65,10 +65,10 @@ Los valores de latencia son cifras típicas, no medidas con BlueCaster.
 | SSC (códec de Samsung para los Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 modo de desarrollador ([detalles](advanced#ssc)) |
 | LC3 (LE Audio) | ❌ | ✅ con hardware LE Audio | ✅ | 🧪 modo de desarrollador ([detalles](usage#le-audio)) |
 
-✅ compatible · 🧪 experimental · ❌ no compatible. «Integrado» es el audio Bluetooth propio del sistema operativo, sin BlueCaster. La columna de Ubuntu corresponde a Ubuntu 26.04.
+✅ compatible · 🧪 experimental · ❌ no compatible. «Integrado» es el audio Bluetooth propio del sistema operativo, sin KikuLink. La columna de Ubuntu corresponde a Ubuntu 26.04.
 
 {: .note }
-**¿Solo necesita aptX clásico?** Windows ya admite aptX clásico, así que no necesita BlueCaster para ese códec.
+**¿Solo necesita aptX clásico?** Windows ya admite aptX clásico, así que no necesita KikuLink para ese códec.
 
 ### Notas sobre los códecs {#codec-notes}
 
@@ -77,7 +77,7 @@ Los valores de latencia son cifras típicas, no medidas con BlueCaster.
 | LHDC V5 | Confirmado a 1000 kbps / 192 kHz. Solo con pérdida: sin LHDC V2/V3 ni modo sin pérdida. Automático lo coloca en primer lugar |
 | aptX Adaptive | 48 kHz, 24 bits (el audio de 44.1 kHz se envía a 48 kHz). El modo Alta usa 427 kbps con ABR, y el modo Baja latencia, 265 kbps. 96 kHz (646 kbps) si lo elige y los auriculares lo admiten. Confirmado con auriculares reales ([detalles](usage#aptx-compatibility)) |
 | Opus | Opus A2DP de Android, 48 kHz, 256 kbps estéreo. Automático lo coloca detrás de aptX Adaptive |
-| SBC XQ | Confirmado con unos Sony WH-1000XM4 (552 kbps). Si los auriculares lo rechazan, BlueCaster usa SBC |
+| SBC XQ | Confirmado con unos Sony WH-1000XM4 (552 kbps). Si los auriculares lo rechazan, KikuLink usa SBC |
 | FastStream | Solo música. Automático nunca lo elige |
 | SSC (Samsung) | Para los Galaxy Buds. Solo en modo de desarrollador. Automático nunca lo elige |
 
@@ -86,7 +86,7 @@ Los valores de latencia son cifras típicas, no medidas con BlueCaster.
 
 ## Modos de captura de audio
 
-| Modo | Qué envía BlueCaster | Caso de uso |
+| Modo | Qué envía KikuLink | Caso de uso |
 |:-----|:------------|:---------|
 | **Dispositivo predeterminado** | Todo el sonido del dispositivo de reproducción predeterminado | Configuración sencilla: todos los sonidos van a los auriculares |
 | **Dispositivo virtual** | Un dispositivo de audio virtual como VB-CABLE o VoiceMeeter | Enviar algunas aplicaciones a Bluetooth y dejar el resto en los altavoces |
@@ -127,7 +127,7 @@ flowchart TD
     usb -.-> hp["Auriculares"]
 ```
 
-BlueCaster prescinde de la pila Bluetooth de Windows: [BTstack](https://github.com/bluekitchen/btstack) controla el adaptador USB directamente a través de WinUSB. Cerrar la ventana no detiene el audio ([Arquitectura](architecture)).
+KikuLink prescinde de la pila Bluetooth de Windows: [BTstack](https://github.com/bluekitchen/btstack) controla el adaptador USB directamente a través de WinUSB. Cerrar la ventana no detiene el audio ([Arquitectura](architecture)).
 
 ## Más información
 

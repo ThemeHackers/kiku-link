@@ -25,9 +25,9 @@ Pruebe las comprobaciones de una en una y escuche unos minutos entre una y otra.
 
 ### 1. Apague los demás adaptadores Bluetooth de este PC {#1-turn-off-the-other-bluetooth-adapters-in-this-pc}
 
-El Bluetooth integrado del PC sigue transmitiendo junto al adaptador de BlueCaster. La app de los auriculares en el PC también puede conectarse a través del adaptador integrado, lo que da a los auriculares un segundo enlace.
+El Bluetooth integrado del PC sigue transmitiendo junto al adaptador de KikuLink. La app de los auriculares en el PC también puede conectarse a través del adaptador integrado, lo que da a los auriculares un segundo enlace.
 
-**Qué hacer**: deshabilite el adaptador integrado en el Administrador de dispositivos, al menos durante la prueba. Inicio muestra un aviso cuando BlueCaster detecta otro adaptador activo.
+**Qué hacer**: deshabilite el adaptador integrado en el Administrador de dispositivos, al menos durante la prueba. Inicio muestra un aviso cuando KikuLink detecta otro adaptador activo.
 
 ### 2. Deje a los auriculares una sola conexión {#2-give-the-headphones-one-connection-only}
 
@@ -38,7 +38,7 @@ Cada conexión consume tiempo de radio. Mientras el multipunto (conexión doble)
 1. Desactive la conexión doble en la app de los auriculares.
 2. Apague el Bluetooth del teléfono.
 3. Cierre la app complementaria en el teléfono y en el PC.
-4. Vuelva a conectar desde BlueCaster.
+4. Vuelva a conectar desde KikuLink.
 
 ### 3. Cambie de sitio el adaptador {#3-move-the-adapter}
 
@@ -50,7 +50,7 @@ Cada conexión consume tiempo de radio. Mientras el multipunto (conexión doble)
 
 Conecte este PC a una Wi-Fi de 5 o 6 GHz. Si puede, haga lo mismo con el teléfono y los dispositivos cercanos.
 
-Con AFH en Automático, BlueCaster indica al adaptador que evite el canal de la Wi-Fi de 2.4 GHz de este PC. Si el PC está conectado por cable, no tiene Wi-Fi o no está en la red de 2.4 GHz del router:
+Con AFH en Automático, KikuLink indica al adaptador que evite el canal de la Wi-Fi de 2.4 GHz de este PC. Si el PC está conectado por cable, no tiene Wi-Fi o no está en la red de 2.4 GHz del router:
 
 1. Averigüe el canal del router en su página de administración o con una app de análisis Wi-Fi.
 2. Si el canal cambia automáticamente, fije un canal en el router.
@@ -68,7 +68,7 @@ En el mejor de los casos, un enlace Bluetooth transporta poco más de 1 Mbps. LD
 - Si los cortes persisten con **SBC o AAC**, la causa no es la tasa de bits.
 - Empareje los auriculares con un teléfono y pruebe el mismo códec y la misma tasa de bits en el mismo sitio. Si también se cortan, el límite está en los auriculares.
 
-### 6. Actualice BlueCaster {#6-update-bluecaster}
+### 6. Actualice KikuLink {#6-update-kikulink}
 
 Varios tirones que parecían problemas de radio eran errores de la aplicación, ya corregidos en la versión actual ([Actualizaciones](usage#updates)).
 
@@ -88,11 +88,11 @@ El PC no puede ver lo que llega a los auriculares. La [prueba con receptor par](
 
 ## Lo que deciden los auriculares {#headphones}
 
-Los auriculares indican a BlueCaster qué códecs y tasas de bits aceptan, y BlueCaster lo respeta, igual que Android. Por eso, «solo me da 400 kbps» o «falta LDAC» no suele ser un problema del enlace. Para ver qué ofrecen, consulte [Comprobar qué ofrecen sus auriculares](usage#codec-fallback).
+Los auriculares indican a KikuLink qué códecs y tasas de bits aceptan, y KikuLink lo respeta, igual que Android. Por eso, «solo me da 400 kbps» o «falta LDAC» no suele ser un problema del enlace. Para ver qué ofrecen, consulte [Comprobar qué ofrecen sus auriculares](usage#codec-fallback).
 
-- Los **Huawei FreeBuds** solo ofrecen LDAC en el modo «priorizar la calidad de sonido» y con la multiconexión desactivada. BlueCaster pide ese modo cuando elige LDAC con la selección automática desactivada.
+- Los **Huawei FreeBuds** solo ofrecen LDAC en el modo «priorizar la calidad de sonido» y con la multiconexión desactivada. KikuLink pide ese modo cuando elige LDAC con la selección automática desactivada.
 - Los **auriculares LHDC V5** fijan una tasa de bits máxima, a menudo según el modo de su app (por ejemplo, 400 kbps en el modo de 96 kHz y 1000 kbps en el de 192 kHz).
-- **Auriculares OPPO**: BlueCaster pide Hi-Res cuando LHDC V5 transmite con ABR desactivado, y se reconecta una vez. Aún no se ha confirmado con auriculares reales.
+- **Auriculares OPPO**: KikuLink pide Hi-Res cuando LHDC V5 transmite con ABR desactivado, y se reconecta una vez. Aún no se ha confirmado con auriculares reales.
 - **ABR** mantiene LHDC V5 en 400 kbps o menos, como en Android.
 - Un códec que los auriculares **reservan para otro dispositivo** no aparece mientras ese dispositivo está conectado ([detalles](usage#sep-in-use)).
 
@@ -120,7 +120,7 @@ Compruebe también:
 
 ## Cómo informar {#reporting}
 
-Si las comprobaciones no han dado con la causa, abra un [informe de error](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml) y marque lo que haya probado. Para ayudarnos a encontrar la causa:
+Si las comprobaciones no han dado con la causa, abra un [informe de error](https://github.com/ThemeHackers/kiku-link/issues/new?template=bug_report.yml) y marque lo que haya probado. Para ayudarnos a encontrar la causa:
 
 1. En **Diagnóstico > Informar de un problema**, ponga **Registro detallado** en **Detallado (debug)** y reproduzca el problema.
 2. El **paquete de diagnóstico**: **Paquete de diagnóstico > Guardar…** con **Incluir capturas HCI** activado y, después, **Informar en GitHub**.

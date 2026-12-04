@@ -1,4 +1,4 @@
-//! bluecaster-core.exe: the resident BlueCaster process (core service, tray, IPC
+//! kikulink-core.exe: the resident KikuLink process (core service, tray, IPC
 //! for the UI). `--cli` runs the command line instead (same core, no tray
 //! and no IPC). A GUI-subsystem program: the resident process opens no
 //! console window; `--cli` attaches to the console it was started from.
@@ -81,7 +81,7 @@ fn main() {
     // daily files in the settings folder. The folder of 2.0.x is moved only
     // once no 2.0.x core or v1 writes to it any more (resident::run stops
     // them, then calls config_dir again)
-    bluecaster_core::paths::set_old_app_check(old_app_runs);
+    kikulink_core::paths::set_old_app_check(old_app_runs);
     // Service mode (`--headless --service-data <dir>`): the data root is
     // that folder, before anything reads a path
     if args.iter().any(|a| a == headless::HEADLESS_ARG)
@@ -89,18 +89,18 @@ fn main() {
     {
         std::process::exit(code);
     }
-    let config = bluecaster_core::paths::config_dir();
+    let config = kikulink_core::paths::config_dir();
     // Developer mode's logging from the first line (the settings are read
     // again, with their log lines, when the service starts)
-    let dev = if cli_mode { Default::default() } else { bluecaster_core::settings::Settings::load(&config).log() };
+    let dev = if cli_mode { Default::default() } else { kikulink_core::settings::Settings::load(&config).log() };
     let log = logging::init(&logging::LogOptions {
-        dir: (!cli_mode).then(|| bluecaster_core::paths::log_dir(&config)),
+        dir: (!cli_mode).then(|| kikulink_core::paths::log_dir(&config)),
         console: cli_mode,
-        crash_dir: Some(bluecaster_core::paths::crash_dir(&config)),
+        crash_dir: Some(kikulink_core::paths::crash_dir(&config)),
         dev,
         agent: false,
     });
-    if let Some(note) = bluecaster_core::paths::take_folder_note() {
+    if let Some(note) = kikulink_core::paths::take_folder_note() {
         tracing::info!("{note}");
     }
     let code = if cli_mode {
@@ -122,8 +122,8 @@ fn old_app_runs() -> bool {
     !is_held(&ipc::core_mutex_name()) && (is_held(&ipc::old_core_mutex_name()) || is_held(V1_MUTEX_NAME))
 }
 
-fn core_state(s: ipc::StreamState) -> bluecaster_core::StreamState {
-    use bluecaster_core::StreamState as S;
+fn core_state(s: ipc::StreamState) -> kikulink_core::StreamState {
+    use kikulink_core::StreamState as S;
     match s {
         ipc::StreamState::Idle => S::Idle,
         ipc::StreamState::Connecting => S::Connecting,
@@ -141,9 +141,9 @@ pub(crate) fn flow_view(state: &state::CoreState) -> ipc::FlowView {
 }
 
 fn flow_view_of(
-    flow: &bluecaster_core::diag::ConnectionFlow,
-    now: bluecaster_core::StreamState,
-    rates: Option<bluecaster_core::diag::AudioRates>,
+    flow: &kikulink_core::diag::ConnectionFlow,
+    now: kikulink_core::StreamState,
+    rates: Option<kikulink_core::diag::AudioRates>,
 ) -> ipc::FlowView {
     let sess = flow.session();
     let steps = flow
@@ -206,15 +206,15 @@ fn vendor_firmware_text(note: Option<&str>) -> &'static str {
 }
 
 /// The codec details back in the core's types (the same fields)
-fn core_codec_details(d: ipc::CodecDetails) -> bluecaster_core::CodecDetails {
-    bluecaster_core::CodecDetails {
+fn core_codec_details(d: ipc::CodecDetails) -> kikulink_core::CodecDetails {
+    kikulink_core::CodecDetails {
         mtu: d.mtu,
         rtp: d.rtp,
         media_header: d.media_header,
         frame_samples: d.frame_samples,
         frame_bytes: d.frame_bytes,
         frames_per_packet: d.frames_per_packet,
-        sbc: d.sbc.map(|s| bluecaster_core::SbcDetails {
+        sbc: d.sbc.map(|s| kikulink_core::SbcDetails {
             channel_mode: s.channel_mode,
             blocks: s.blocks,
             subbands: s.subbands,
@@ -222,7 +222,7 @@ fn core_codec_details(d: ipc::CodecDetails) -> bluecaster_core::CodecDetails {
             bitpool: s.bitpool,
             config_bitpool: s.config_bitpool,
             abr_bitpool: s.abr_bitpool,
-            device: s.device.map(|c| bluecaster_core::SbcDeviceCaps {
+            device: s.device.map(|c| kikulink_core::SbcDeviceCaps {
                 sample_rates: c.sample_rates,
                 channel_modes: c.channel_modes,
                 blocks: c.blocks,
@@ -232,10 +232,10 @@ fn core_codec_details(d: ipc::CodecDetails) -> bluecaster_core::CodecDetails {
                 max_bitpool: c.max_bitpool,
             }),
         }),
-        aac: d.aac.map(|a| bluecaster_core::AacDetails {
+        aac: d.aac.map(|a| kikulink_core::AacDetails {
             object_type: a.object_type,
             bit_rate: a.bit_rate,
-            device: a.device.map(|c| bluecaster_core::AacDeviceCaps {
+            device: a.device.map(|c| kikulink_core::AacDeviceCaps {
                 object_types: c.object_types,
                 sample_rates: c.sample_rates,
                 channels: c.channels,
@@ -243,7 +243,7 @@ fn core_codec_details(d: ipc::CodecDetails) -> bluecaster_core::CodecDetails {
                 vbr: c.vbr,
             }),
         }),
-        device: d.device.map(|c| bluecaster_core::CodecDeviceCaps {
+        device: d.device.map(|c| kikulink_core::CodecDeviceCaps {
             codec: c.codec,
             sample_rates: c.sample_rates,
             bit_depths: c.bit_depths,
@@ -252,26 +252,26 @@ fn core_codec_details(d: ipc::CodecDetails) -> bluecaster_core::CodecDetails {
         }),
         aptx_adaptive: d
             .aptx_adaptive
-            .map(|a| bluecaster_core::AptxAdaptiveDetails { r2: a.r2, source_timed: a.source_timed }),
+            .map(|a| kikulink_core::AptxAdaptiveDetails { r2: a.r2, source_timed: a.source_timed }),
     }
 }
 
 /// The text of "copy diagnostic info"
 pub(crate) fn diag_text(state: &state::CoreState, mask: bool) -> String {
-    use bluecaster_core::diag;
+    use kikulink_core::diag;
     let (_, s) = state.snapshot();
     let hub = logging::hub();
     let flow = hub.flow();
     let lines = hub.recent();
     let log: Vec<_> = lines.iter().map(logging::entry).collect();
-    let adapters: Vec<String> = bluecaster_core::adapter::adapters(false).iter().map(diag::adapter_line).collect();
+    let adapters: Vec<String> = kikulink_core::adapter::adapters(false).iter().map(diag::adapter_line).collect();
     let settings = state.service.settings();
     let profile = s
         .active_profile
         .as_ref()
-        .and_then(|n| bluecaster_core::profiles::load(&state.config_dir()).into_iter().find(|p| &p.name == n));
+        .and_then(|n| kikulink_core::profiles::load(&state.config_dir()).into_iter().find(|p| &p.name == n));
     let stream_state = core_state(s.stream.state);
-    let info = s.stream.info.as_ref().map(|i| bluecaster_core::StreamInfo {
+    let info = s.stream.info.as_ref().map(|i| kikulink_core::StreamInfo {
         codec: i.codec.clone(),
         bitrate_kbps: i.bitrate_kbps,
         sample_rate: i.sample_rate,
@@ -330,7 +330,7 @@ pub(crate) fn adapter_addresses(adapters: &[ipc::AdapterInfo]) -> Vec<String> {
 /// "Logging" of the diagnostic info: verbose logging, and the crash
 /// reports and flight recorder files a diagnostic bundle would include
 fn logging_line(config: &std::path::Path) -> String {
-    use bluecaster_core::paths;
+    use kikulink_core::paths;
     let count = |dir: std::path::PathBuf, ext: &str| {
         std::fs::read_dir(dir)
             .map_or(0, |d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == ext)).count())
@@ -354,7 +354,7 @@ fn logging_line(config: &std::path::Path) -> String {
 }
 
 /// The protocol's source back to the core's (for diag_text)
-fn core_source(s: Option<&ipc::SourceInfo>) -> bluecaster_core::SourceInfo {
+fn core_source(s: Option<&ipc::SourceInfo>) -> kikulink_core::SourceInfo {
     let kind = match s.map(|s| s.kind.as_str()) {
         Some("virtual") => "virtual",
         Some("output") => "output",
@@ -362,7 +362,7 @@ fn core_source(s: Option<&ipc::SourceInfo>) -> bluecaster_core::SourceInfo {
         Some("tone") => "tone",
         _ => "loopback",
     };
-    bluecaster_core::SourceInfo {
+    kikulink_core::SourceInfo {
         kind,
         name: s.map(|s| s.name.clone()).unwrap_or_default(),
         waiting: s.is_some_and(|s| s.waiting),
@@ -372,16 +372,16 @@ fn core_source(s: Option<&ipc::SourceInfo>) -> bluecaster_core::SourceInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bluecaster_core::diag::{AudioRates, ConnectionFlow};
+    use kikulink_core::diag::{AudioRates, ConnectionFlow};
     use tracing::Level;
 
     fn streaming_flow() -> ConnectionFlow {
         let mut f = ConnectionFlow::new();
         let lines = [
-            (100, "bluecaster_core::stream", "stream: device AA:BB:CC:DD:EE:FF codec None"),
+            (100, "kikulink_core::stream", "stream: device AA:BB:CC:DD:EE:FF codec None"),
             (200, "bt_host", "connecting to AA:BB:CC:DD:EE:FF"),
             (300, "bt_host::app", "signaling connection established (cid 0x0041)"),
-            (400, "bluecaster_core::service", "state Streaming: Streaming"),
+            (400, "kikulink_core::service", "state Streaming: Streaming"),
         ];
         for (t, target, m) in lines {
             f.feed(t, target, Level::INFO, m);
@@ -391,13 +391,13 @@ mod tests {
 
     #[test]
     fn flow_steps_name_their_lines() {
-        let v = flow_view_of(&streaming_flow(), bluecaster_core::StreamState::Streaming, None);
+        let v = flow_view_of(&streaming_flow(), kikulink_core::StreamState::Streaming, None);
         assert_eq!((v.session, v.first_seq), (1, Some(1)));
         let connect = v.steps.iter().find(|s| s.step == "connect").unwrap();
         assert_eq!((connect.seq, connect.time_ms, connect.elapsed_ms), (Some(3), Some(300), Some(200)));
         let pending = v.steps.iter().find(|s| s.step == "encoder").unwrap();
         assert_eq!((pending.seq, pending.time_ms), (None, None));
-        let empty = flow_view_of(&ConnectionFlow::new(), bluecaster_core::StreamState::Idle, None);
+        let empty = flow_view_of(&ConnectionFlow::new(), kikulink_core::StreamState::Idle, None);
         assert_eq!(empty.first_seq, None);
     }
 
@@ -411,12 +411,12 @@ mod tests {
         let stalled = AudioRates { packets_per_second: 0.0, kbps: 0.0, capture_frames_per_second: 48000.0 };
         let live = AudioRates { packets_per_second: 120.0, kbps: 990.0, capture_frames_per_second: 48000.0 };
         for (rates, key) in [(idle, "dbgc.audio_idle"), (stalled, "dbgc.audio_stalled"), (live, "dbgc.audio_live")] {
-            let v = flow_view_of(&f, bluecaster_core::StreamState::Streaming, Some(rates));
+            let v = flow_view_of(&f, kikulink_core::StreamState::Streaming, Some(rates));
             let audio = v.steps.iter().find(|s| s.step == "audio").unwrap();
             assert_eq!(audio.detail_msg.as_ref().map(|m| m.key.as_str()), Some(key));
         }
         // Without rates the log's detail stays
-        let v = flow_view_of(&f, bluecaster_core::StreamState::Streaming, None);
+        let v = flow_view_of(&f, kikulink_core::StreamState::Streaming, None);
         let audio = v.steps.iter().find(|s| s.step == "audio").unwrap();
         assert!(audio.detail_msg.is_none());
     }

@@ -96,7 +96,7 @@ impl Handler for Elevation {
             return done.send(Err(failed(ElevatedError::Failed("this agent runs nothing as administrator".into()))));
         }
         match request {
-            // CoreRequest starts `bluecaster-core.exe --request`, which sends
+            // CoreRequest starts `kikulink-core.exe --request`, which sends
             // its call back to the service; that call (driver assign/restore,
             // Windows key import, VB-CABLE setup) may itself send DriverHelper
             // or RunSetup on this same group. Running CoreRequest off the

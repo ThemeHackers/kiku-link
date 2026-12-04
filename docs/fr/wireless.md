@@ -25,9 +25,9 @@ Testez une vérification à la fois et écoutez quelques minutes entre deux. Si 
 
 ### 1. Désactivez les autres adaptateurs Bluetooth de ce PC
 
-Le Bluetooth intégré du PC continue d'émettre à côté de l'adaptateur de BlueCaster. L'application du casque sur le PC peut aussi se connecter par l'adaptateur intégré, ce qui donne au casque une seconde liaison.
+Le Bluetooth intégré du PC continue d'émettre à côté de l'adaptateur de KikuLink. L'application du casque sur le PC peut aussi se connecter par l'adaptateur intégré, ce qui donne au casque une seconde liaison.
 
-**Que faire** : désactivez l'adaptateur intégré dans le Gestionnaire de périphériques, au moins le temps du test. L'Accueil affiche un avertissement quand BlueCaster détecte un autre adaptateur actif.
+**Que faire** : désactivez l'adaptateur intégré dans le Gestionnaire de périphériques, au moins le temps du test. L'Accueil affiche un avertissement quand KikuLink détecte un autre adaptateur actif.
 
 ### 2. Ne laissez au casque qu'une seule connexion
 
@@ -38,7 +38,7 @@ Chaque connexion consomme du temps d'antenne. Tant que le multipoint (double con
 1. Désactivez la double connexion dans l'application du casque.
 2. Désactivez le Bluetooth du téléphone.
 3. Fermez l'application du casque sur le téléphone et sur le PC.
-4. Reconnectez-vous depuis BlueCaster.
+4. Reconnectez-vous depuis KikuLink.
 
 ### 3. Déplacez l'adaptateur
 
@@ -50,7 +50,7 @@ Chaque connexion consomme du temps d'antenne. Tant que le multipoint (double con
 
 Mettez ce PC en Wi-Fi 5 ou 6 GHz. Si possible, faites de même pour le téléphone et les appareils proches.
 
-Avec l'AFH sur Auto, BlueCaster indique à l'adaptateur d'éviter le canal Wi-Fi 2,4 GHz de ce PC. Si le PC est en filaire, n'a pas de Wi-Fi ou n'est pas sur le réseau 2,4 GHz du routeur :
+Avec l'AFH sur Auto, KikuLink indique à l'adaptateur d'éviter le canal Wi-Fi 2,4 GHz de ce PC. Si le PC est en filaire, n'a pas de Wi-Fi ou n'est pas sur le réseau 2,4 GHz du routeur :
 
 1. Trouvez le canal du routeur sur sa page d'administration, ou avec une application d'analyse Wi-Fi.
 2. Si le canal change automatiquement, fixez un canal dans le routeur.
@@ -68,7 +68,7 @@ Une liaison Bluetooth transporte un peu plus de 1 Mbps dans le meilleur des cas.
 - Si les coupures persistent en **SBC ou AAC**, le débit n'est pas en cause.
 - Associez le casque à un téléphone et essayez le même codec et le même débit au même endroit. Si le son se coupe là aussi, la limite vient du casque.
 
-### 6. Mettez BlueCaster à jour
+### 6. Mettez KikuLink à jour
 
 Plusieurs saccades qui semblaient venir de la radio étaient des bogues de l'application, corrigés dans la version actuelle ([Mises à jour](usage#updates)).
 
@@ -88,11 +88,11 @@ Le PC ne voit pas ce qui arrive au casque. Le [test avec récepteur pair](advanc
 
 ## Ce que le casque décide {#headphones}
 
-Le casque indique à BlueCaster les codecs et les débits qu'il accepte, et BlueCaster s'y conforme, comme Android. « Seulement 400 kbps » ou « LDAC absent » n'est donc souvent pas un problème de liaison. Pour voir ce que propose le casque, lisez [Vérifier ce que propose votre casque](usage#codec-fallback).
+Le casque indique à KikuLink les codecs et les débits qu'il accepte, et KikuLink s'y conforme, comme Android. « Seulement 400 kbps » ou « LDAC absent » n'est donc souvent pas un problème de liaison. Pour voir ce que propose le casque, lisez [Vérifier ce que propose votre casque](usage#codec-fallback).
 
-- Les **Huawei FreeBuds** ne proposent LDAC qu'en mode « privilégier la qualité sonore », avec la multiconnexion désactivée. BlueCaster demande ce mode quand vous choisissez LDAC avec la sélection automatique désactivée.
+- Les **Huawei FreeBuds** ne proposent LDAC qu'en mode « privilégier la qualité sonore », avec la multiconnexion désactivée. KikuLink demande ce mode quand vous choisissez LDAC avec la sélection automatique désactivée.
 - Les **casques LHDC V5** fixent un débit maximal, souvent selon le mode choisi dans leur application (par exemple 400 kbps en mode 96 kHz, 1000 kbps en mode 192 kHz).
-- **Écouteurs OPPO** : BlueCaster demande le Hi-Res quand LHDC V5 diffuse avec l'ABR désactivé, puis se reconnecte une fois. Pas encore confirmé sur de vrais écouteurs.
+- **Écouteurs OPPO** : KikuLink demande le Hi-Res quand LHDC V5 diffuse avec l'ABR désactivé, puis se reconnecte une fois. Pas encore confirmé sur de vrais écouteurs.
 - L'**ABR** maintient LHDC V5 à 400 kbps ou moins, comme sur Android.
 - Un codec que le casque **réserve à un autre appareil** reste absent tant que cet appareil est connecté ([détails](usage#sep-in-use)).
 
@@ -120,7 +120,7 @@ Vérifiez aussi :
 
 ## Signaler {#reporting}
 
-Si les vérifications n'ont pas permis de trouver la cause, ouvrez un [rapport de bogue](https://github.com/ThemeHackers/BlueCaster/issues/new?template=bug_report.yml) et cochez ce que vous avez essayé. Pour nous aider à trouver la cause :
+Si les vérifications n'ont pas permis de trouver la cause, ouvrez un [rapport de bogue](https://github.com/ThemeHackers/kiku-link/issues/new?template=bug_report.yml) et cochez ce que vous avez essayé. Pour nous aider à trouver la cause :
 
 1. Dans **Diagnostic > Signaler un problème**, réglez **Journalisation détaillée** sur **Détaillée (debug)**, puis reproduisez le problème.
 2. Le **paquet de diagnostic** : **Paquet de diagnostic > Enregistrer…** avec **Inclure les captures HCI** activé, puis **Signaler sur GitHub**.

@@ -4,8 +4,8 @@
 //! reads and writes them.
 //!
 //! The core still decides what to write (`state.rs`: the start's plan, the
-//! settings toggle); the agent takes only the two value names BlueCaster
-//! uses and only command lines that start a `bluecaster-core.exe`.
+//! settings toggle); the agent takes only the two value names KikuLink
+//! uses and only command lines that start a `kikulink-core.exe`.
 //! Errors are text: Windows' own error, or what went wrong with the agent.
 
 use serde::{Deserialize, Serialize};
@@ -35,7 +35,7 @@ pub fn known_name(name: &str) -> bool {
 /// A command line the agent writes for a core: one starting the core
 pub fn core_command(command: &str) -> bool {
     win_sys::autostart::program_of(command)
-        .and_then(|p| p.file_name().map(|n| n.eq_ignore_ascii_case("bluecaster-core.exe")))
+        .and_then(|p| p.file_name().map(|n| n.eq_ignore_ascii_case("kikulink-core.exe")))
         .unwrap_or(false)
 }
 
@@ -122,11 +122,11 @@ mod tests {
 
     #[test]
     fn only_the_cores_values_and_commands() {
-        assert!(known_name("BlueCaster") && known_name("A2DPWB"));
+        assert!(known_name("KikuLink") && known_name("A2DPWB"));
         assert!(!known_name("OneDrive"));
-        assert!(core_command(r#""C:\Program Files\BlueCaster\bluecaster-core.exe" --background"#));
-        assert!(core_command(r#""C:\x\BlueCaster-Core.EXE""#));
-        assert!(!core_command(r#""C:\x\other.exe" bluecaster-core.exe"#));
+        assert!(core_command(r#""C:\Program Files\KikuLink\kikulink-core.exe" --background"#));
+        assert!(core_command(r#""C:\x\KikuLink-Core.EXE""#));
+        assert!(!core_command(r#""C:\x\other.exe" kikulink-core.exe"#));
         assert!(!core_command(""));
     }
 }

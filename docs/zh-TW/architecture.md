@@ -18,24 +18,24 @@ nav_order: 4
 
 ## 概觀 {#overview}
 
-BlueCaster 不需要核心模式驅動程式，就能讓 Windows 使用高音質的藍牙編解碼器。
+KikuLink 不需要核心模式驅動程式，就能讓 Windows 使用高音質的藍牙編解碼器。
 
 - **編解碼器**：LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ 與 SBC，以及透過 LE Audio 的 LC3（實驗性）。
-- **Windows 本身的藍牙堆疊**：在 A2DP 上只支援 SBC、傳統 aptX 與 AAC（僅限 Windows 11）。其他編解碼器由 BlueCaster 加入。
+- **Windows 本身的藍牙堆疊**：在 A2DP 上只支援 SBC、傳統 aptX 與 AAC（僅限 Windows 11）。其他編解碼器由 KikuLink 加入。
 - **傳輸**：**BTstack + WinUSB**。所有程式碼都在使用者模式下執行，因此不需要驅動程式簽章。
-- **語言**：BlueCaster 2.0 以 Rust 撰寫。
+- **語言**：KikuLink 3.x 以 Rust 撰寫。
   - 無法取代的 C 程式庫（BTstack 與各編解碼器的編碼器）從原始碼編譯，並透過小型 FFI crate 呼叫。
   - 其餘部分（包括 SBC 編碼器）全都是 Rust。
 
 ## 處理程序 {#processes}
 
-BlueCaster 最多以三個程式執行：
+KikuLink 最多以三個程式執行：
 
 | 程式 | 執行時機 | 工作內容 |
 |:--------|:-----|:-----|
-| `bluecaster-core.exe` | BlueCaster 執行期間（由視窗、「開始」功能表或 **隨 Windows 啟動** 啟動） | 藍牙、音訊擷取與編碼、設定檔與設定、系統匣圖示及其選單、IPC 伺服器。`--cli` 則改從主控台執行同一個核心 |
-| `bluecaster.exe` | 只在視窗開啟期間執行（最後一個視窗關閉 3 分鐘後結束） | 主視窗與系統匣視窗（Rust、GPUI）。本身不保存任何狀態 |
-| `bluecaster-driver.exe` | 變更驅動程式或匯入金鑰時，以系統管理員權限（UAC）短暫執行 | 為介面卡指派 WinUSB、還原介面卡先前的驅動程式，或讀取 Windows 藍牙為介面卡保存的連結金鑰（`windows-keys`），然後結束 |
+| `kikulink-core.exe` | KikuLink 執行期間（由視窗、「開始」功能表或 **隨 Windows 啟動** 啟動） | 藍牙、音訊擷取與編碼、設定檔與設定、系統匣圖示及其選單、IPC 伺服器。`--cli` 則改從主控台執行同一個核心 |
+| `kikulink.exe` | 只在視窗開啟期間執行（最後一個視窗關閉 3 分鐘後結束） | 主視窗與系統匣視窗（Rust、GPUI）。本身不保存任何狀態 |
+| `kikulink-driver.exe` | 變更驅動程式或匯入金鑰時，以系統管理員權限（UAC）短暫執行 | 為介面卡指派 WinUSB、還原介面卡先前的驅動程式，或讀取 Windows 藍牙為介面卡保存的連結金鑰（`windows-keys`），然後結束 |
 
 ```mermaid
 ---
@@ -45,9 +45,9 @@ config:
     rankSpacing: 30
 ---
 flowchart TB
-    ui["bluecaster.exe:<br>視窗與系統匣視窗<br>(GPUI)"]
+    ui["kikulink.exe:<br>視窗與系統匣視窗<br>(GPUI)"]
     src["Windows 音訊:<br>系統回送 / 虛擬裝置 /<br>單一應用程式"]
-    subgraph core["bluecaster-core.exe"]
+    subgraph core["kikulink-core.exe"]
         ctl["系統匣選單 / IPC 伺服器 /<br>CLI (--cli)"] --> svc["核心服務:<br>連線狀態機、編解碼器選擇、<br>設定檔、重新連線"]
         svc --> cap["WASAPI 擷取"]
         cap -- PCM --> enc["編碼器管線:<br>LDAC / aptX 系列 / LHDC V5 /<br>Opus / AAC / SBC"]
@@ -57,7 +57,7 @@ flowchart TB
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB 藍牙介面卡<br>(WinUSB 驅動程式)"]
     usb -. 藍牙 .-> hp["耳機 / 喇叭"]
-    usb -.-|SetupAPI| drv["bluecaster-driver.exe (提高權限):<br>指派 / 還原 WinUSB、<br>讀取 Windows 的連結金鑰"]
+    usb -.-|SetupAPI| drv["kikulink-driver.exe (提高權限):<br>指派 / 還原 WinUSB、<br>讀取 Windows 的連結金鑰"]
 ```
 
 - **核心不是 Windows 服務。**
@@ -70,11 +70,11 @@ flowchart TB
   - 視窗會先收到核心狀態的快照，之後再收到每一項變更。
   - 關閉視窗或視窗當機，都不會停止音訊。
   - 關閉視窗只是將視窗隱藏，因此從系統匣重新開啟時會立即出現。
-- **命令列使用同一個核心。** `bluecaster-core.exe --cli` 會在沒有系統匣與 IPC 的情況下執行核心。模擬器測試就是使用這個模式。
+- **命令列使用同一個核心。** `kikulink-core.exe --cli` 會在沒有系統匣與 IPC 的情況下執行核心。模擬器測試就是使用這個模式。
 
 ## 傳輸：BTstack + WinUSB {#transport-btstack--winusb}
 
-BlueCaster 完全不經過 Windows 藍牙堆疊，而是直接與 USB 藍牙介面卡通訊。
+KikuLink 完全不經過 Windows 藍牙堆疊，而是直接與 USB 藍牙介面卡通訊。
 
 - **WinUSB**：Microsoft 簽署的通用 USB 驅動程式。
 - **BTstack**：公開原始碼的藍牙堆疊（非商業授權）。BTstack 在使用者模式下實作 HCI、L2CAP、AVDTP 與 A2DP。
@@ -94,14 +94,14 @@ BlueCaster 完全不經過 Windows 藍牙堆疊，而是直接與 USB 藍牙介�
 1. 使用者在應用程式中（**介面卡 > 替換為 WinUSB 驅動程式**，請參閱 [驅動程式指派](#driver-assignment)）或透過 Zadig，為 USB 藍牙介面卡指派 WinUSB
 2. `hci-transport` crate 以 `nusb` 透過 WinUSB 開啟介面卡，並將介面卡作為 HCI 傳輸層接到 BTstack
 3. BTstack 傳送 HCI 命令以初始化藍牙控制器
-4. 對於 Realtek、Intel 與 Broadcom 介面卡，BlueCaster 會視需要上傳韌體
+4. 對於 Realtek、Intel 與 Broadcom 介面卡，KikuLink 會視需要上傳韌體
 5. BTstack 建立 ACL 連線並開啟 L2CAP 通道（PSM 0x0019）
 6. AVDTP 信令探索遠端 SEP 並協商編解碼器
 7. 編碼後的音訊以 AVDTP 媒體封包的形式透過 L2CAP 傳送
 
 ```mermaid
 sequenceDiagram
-    participant App as BlueCaster (BTstack)
+    participant App as KikuLink (BTstack)
     participant Ad as USB 介面卡
     participant Sink as 耳機
     App->>Ad: 透過 WinUSB 開啟，<br>HCI reset / 初始化
@@ -153,13 +153,13 @@ USB 傳輸層保留了 v1 時實際介面卡所需的復原步驟，讓下一個
 | 3. 引擎 | `session-host` | 透過單一介面 `SessionHost` 執行與工作階段綁定的工作（裝置清單、擷取、播放），可在核心的處理程序內執行，或透過具名管道在工作階段代理程式（`--session-agent`）中執行 |
 | 3. 引擎 | `bt-host` | 在專用執行緒上執行 BTstack，由命令與具型別的事件驅動：GAP、A2DP Source、AVRCP、SDP、供轉送使用的 RFCOMM 通道（`rfcomm.*`）、連結金鑰、裝置的 SDP 服務、AFH、韌體載入與晶片載入程式（`bringup`）、晶片探測與晶片指令碼、HCI 擷取（`.pklg`）、LE Audio（`le/`） |
 | 3. 引擎 | `pipeline` | PCM 環形緩衝區、格式轉換、降混、編碼、媒體酬載、送出節奏控制、ABR |
-| 4. 核心 | `bluecaster-core`（目錄 `core`） | 狀態機、重新連線、睡眠 / 恢復、設定檔、設定與 v1 移轉、音量同步、輸出靜音、更新檢查、Realtek 韌體下載、接收器測試用戶端、統計資料、廠商協定（`vendor/`） |
+| 4. 核心 | `kikulink-core`（目錄 `core`） | 狀態機、重新連線、睡眠 / 恢復、設定檔、設定與 v1 移轉、音量同步、輸出靜音、更新檢查、Realtek 韌體下載、接收器測試用戶端、統計資料、廠商協定（`vendor/`） |
 | 4. 核心 | `ipc` | 核心與視窗共用的通訊協定型別（serde；TypeScript 型別以 `ts-rs` 產生）與管道的訊框處理 |
 | 4. 核心 | `ui-model` | 不含視窗本身的視窗邏輯：視窗所見的核心狀態、翻譯、格式化與各畫面的規則；全部都能以一般的 `cargo test` 測試 |
 | 4. 核心 | `ui-host` | 視窗處理程序中與 UI 無關的工作：與核心的連線、應用程式內更新（以 `minisign-verify` 驗證簽章）、服務附加元件、單一執行個體處理與記錄 |
-| 5. 程式 | `bluecaster-core-exe`（`app/src/core`） | `bluecaster-core.exe`：核心、系統匣（在 `tao` 事件迴圈上使用 `tray-icon`）、IPC 伺服器、`--cli` |
-| 5. 程式 | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`：以 GPUI（`gpui-kit`）建構的畫面、控制項與佈景主題，以及系統匣視窗 |
-| 5. 程式 | `bluecaster-driver`（`app/src/driver`） | `bluecaster-driver.exe`：提高權限的輔助程式 |
+| 5. 程式 | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、系統匣（在 `tao` 事件迴圈上使用 `tray-icon`）、IPC 伺服器、`--cli` |
+| 5. 程式 | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`：以 GPUI（`gpui-kit`）建構的畫面、控制項與佈景主題，以及系統匣視窗 |
+| 5. 程式 | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提高權限的輔助程式 |
 
 ## 音訊路徑與執行緒 {#audio-path-and-threads}
 
@@ -193,7 +193,7 @@ flowchart TD
 
 ## 核心與 IPC {#core-and-ipc}
 
-視窗透過使用者的具名管道 `\\.\pipe\bluecaster-<user SID>` 與核心通訊。管道的 DACL 只允許該使用者存取。訊息是附有長度前置碼的 JSON 訊框。
+視窗透過使用者的具名管道 `\\.\pipe\kikulink-<user SID>` 與核心通訊。管道的 DACL 只允許該使用者存取。訊息是附有長度前置碼的 JSON 訊框。
 
 ### 連線順序 {#connection-sequence}
 
@@ -237,7 +237,7 @@ stateDiagram-v2
 
 ## 驅動程式指派 {#driver-assignment}
 
-Windows 8 以上內建由 Microsoft 簽署的 WinUSB 驅動程式（`winusb.inf`）。`bluecaster-driver.exe` 透過 SetupAPI，執行與裝置管理員「更新驅動程式 > 讓我挑選 > WinUsb Device」相同的動作：
+Windows 8 以上內建由 Microsoft 簽署的 WinUSB 驅動程式（`winusb.inf`）。`kikulink-driver.exe` 透過 SetupAPI，執行與裝置管理員「更新驅動程式 > 讓我挑選 > WinUsb Device」相同的動作：
 
 1. 以裝置執行個體 ID 開啟介面卡。
 2. 在介面卡的 `Device Parameters` 中寫入 `DeviceInterfaceGUIDs` 值，讓 WinUSB 為介面卡註冊裝置介面。
@@ -256,8 +256,8 @@ Windows 8 以上內建由 Microsoft 簽署的 WinUSB 驅動程式（`winusb.inf`
 
 ```mermaid
 sequenceDiagram
-    participant Core as bluecaster-core
-    participant Drv as bluecaster-driver（提高權限）
+    participant Core as kikulink-core
+    participant Drv as kikulink-driver（提高權限）
     participant Win as Windows (SetupAPI)
     Core->>Drv: 透過 UAC 提示啟動
     alt 指派
@@ -343,7 +343,7 @@ sequenceDiagram
 - `a2dp_source_establish_stream()` — 連線到 A2DP 接收端
 - `a2dp_source_set_config_other()` — 設定廠商專屬編解碼器
 - `a2dp_source_stream_send_media_payload_rtp()` — 傳送附 RTP 標頭的編碼音訊（LDAC、aptX HD、AAC、SBC、SBC XQ、LHDC V5、Opus）
-- `a2dp_source_stream_send_media_packet()` — 傳送不含 RTP 標頭的原始媒體封包（aptX、aptX LL、FastStream），或帶有 BlueCaster 自己 RTP 標頭的媒體封包（aptX Adaptive）
+- `a2dp_source_stream_send_media_packet()` — 傳送不含 RTP 標頭的原始媒體封包（aptX、aptX LL、FastStream），或帶有 KikuLink 自己 RTP 標頭的媒體封包（aptX Adaptive）
 
 ### 音訊擷取 (`audio-capture`) {#audio-capture-audio-capture}
 
@@ -354,11 +354,11 @@ sequenceDiagram
 - **應用程式模式**：等待應用程式啟動，並在應用程式重新啟動後繼續擷取
 - **應用程式音量**（`mixer`）：與 Windows 的音量混音程式一樣，設定預設輸出上各應用程式的音量與靜音。
   - 工作階段的音量會套用到回送擷取。
-  - 即使核心在系統回送串流期間將該輸出靜音（`bluecaster-core::mute_output`），這一點仍然成立。
+  - 即使核心在系統回送串流期間將該輸出靜音（`kikulink-core::mute_output`），這一點仍然成立。
 
-### 廠商協定 (`bluecaster-core::vendor`) {#vendor-protocols-bluecaster-corevendor}
+### 廠商協定 (`kikulink-core::vendor`) {#vendor-protocols-kikulink-corevendor}
 
-有些耳塞式耳機必須由廠商的 App 透過耳機本身的 RFCOMM 服務切換模式後，才會提供某種編解碼器或位元率。BlueCaster 為每個廠商各準備一個模組，透過 BlueCaster 的連結執行相同的切換，並依耳機 Device ID 記錄中的廠商 ID 辨識耳機。沒有 Device ID 記錄的耳機，則依只有該廠商耳機才提供的服務來辨識。模組從不依裝置名稱辨識，因為使用者可以變更名稱。
+有些耳塞式耳機必須由廠商的 App 透過耳機本身的 RFCOMM 服務切換模式後，才會提供某種編解碼器或位元率。KikuLink 為每個廠商各準備一個模組，透過 KikuLink 的連結執行相同的切換，並依耳機 Device ID 記錄中的廠商 ID 辨識耳機。沒有 Device ID 記錄的耳機，則依只有該廠商耳機才提供的服務來辨識。模組從不依裝置名稱辨識，因為使用者可以變更名稱。
 
 | 廠商 | 執行時機 | 模組的作用 |
 |:-------|:----------|:---------------------|
@@ -370,9 +370,9 @@ sequenceDiagram
 ### 配對 (`link_keys`、`win-sys::bt_keys`) {#pairings-link_keys-win-sysbt_keys}
 
 - **連結金鑰** 保存在 `link_keys.txt`。
-- **從 Windows 匯入**：新增裝置時，核心可以匯入 Windows 藍牙為 BlueCaster 現在使用的介面卡所保存的金鑰。
-  - 由 `bluecaster-driver.exe windows-keys` 讀取（一次 UAC 提示）。
-  - BlueCaster 已有的金鑰會保留。
+- **從 Windows 匯入**：新增裝置時，核心可以匯入 Windows 藍牙為 KikuLink 現在使用的介面卡所保存的金鑰。
+  - 由 `kikulink-driver.exe windows-keys` 讀取（一次 UAC 提示）。
+  - KikuLink 已有的金鑰會保留。
   - 匯入的音訊裝置會以 Windows 中的名稱儲存。
 - **開發人員模式** 會顯示裝置的連結金鑰，以及裝置列出的 SDP 服務。
 
@@ -382,7 +382,7 @@ sequenceDiagram
 - 其他使用者無法讀取這些檔案，複製到其他電腦後也無法讀取。
 - 舊版本的明文檔案會被讀取，並以加密形式重新寫入。
 - 無法解密的檔案會保留為 `<名稱>.undecryptable`，對應的裝置則需重新配對。
-- BTstack 的 LE TLV 由 BlueCaster 自行保存（`btstack-sys` 的 `TlvStore`，內容與 `btstack_tlv_windows` 寫入的相同）。
+- BTstack 的 LE TLV 由 KikuLink 自行保存（`btstack-sys` 的 `TlvStore`，內容與 `btstack_tlv_windows` 寫入的相同）。
 - 還原時由提高權限的輔助程式讀取的 `keys_for_windows.json` 仍為明文，因為輔助程式可能以另一位系統管理員的身分執行。輔助程式結束後，這個檔案會被刪除。
 
 ### 音訊編碼器 {#audio-encoders}
@@ -391,7 +391,7 @@ sequenceDiagram
 |---------|---------|---------|----------|
 | LHDC V5 | lhdcv5-enc（AOSP 編碼器的 C 語言移植版） | 400/500/900/1000 kbps（低/中/中高/高），不超過接收端列出的最大值，ABR 160–400 kbps | 16/24 位元、5 ms 訊框、2 位元組媒體酬載標頭、RTP 標頭；接收端有列出時支援低延遲（每 10 ms 而非 20 ms 編碼一次；ABR 關閉時，另加下文的佇列保護） |
 | LDAC | libldac (AOSP) | 330/660/990 kbps | 高/中/低（HQ/SQ/MQ）模式、ABR |
-| aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux 的純 Rust 編碼器，MIT） | 高 427 kbps、低延遲 265 kbps（R2 接收端：270）；ABR 降至 364/318（R2：270/204） | 48 kHz 立體聲（選擇 96 kHz 時，對列出 96 kHz 的 R2 接收端於高品質使用 96 kHz：646/340/255 kbps）、24 位元；每個媒體封包一個編解碼器封包，前面加上 BlueCaster 自己的 RTP 標頭；高品質時使用 ABR；「自動」將它排在 LHDC V5 與 LDAC 之後 |
+| aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux 的純 Rust 編碼器，MIT） | 高 427 kbps、低延遲 265 kbps（R2 接收端：270）；ABR 降至 364/318（R2：270/204） | 48 kHz 立體聲（選擇 96 kHz 時，對列出 96 kHz 的 R2 接收端於高品質使用 96 kHz：646/340/255 kbps）、24 位元；每個媒體封包一個編解碼器封包，前面加上 KikuLink 自己的 RTP 標頭；高品質時使用 ABR；「自動」將它排在 LHDC V5 與 LDAC 之後 |
 | Opus | libopus 1.6.1 | 256 kbps（立體聲；單聲道為一半） | Android 的 A2DP Opus：48 kHz、20 ms 訊框（接收端只支援 10 ms 時使用 10 ms）、以媒體酬載大小為上限的受限 VBR、每個封包一個訊框、1 位元組媒體酬載標頭、RTP 標頭 |
 | SSC | ssc-enc（開放原始碼的 SSC 編碼器，以 libopus 1.1 的 CELT 為基礎） | 192 kbps（96 kHz：584）；ABR 降至 128/88（96 kHz：291/152）；接收端未設定「不限位元率」旗標時，最高 128 | Samsung Scalable / Seamless Codec，僅限開發人員模式：44.1/48 kHz 16 位元、48 kHz 24 位元、96 kHz 24 位元，立體聲；每個訊框 864 個樣本，帶有標示位元率的 4 位元組標頭；每個封包一個訊框（291 與 152 kbps 時為兩個）、沒有媒體酬載標頭、RTP 標頭 |
 | aptX HD | libopenaptx | 576 kbps | 24 位元輸入、固定位元率、RTP 標頭 |
@@ -415,7 +415,7 @@ sequenceDiagram
 - **級距**：Android 的級距，160 到 400 kbps（96 與 192 kHz 時為 256 到 400）。
 - **降低**：與 Android 相同。每傳送 4 個封包，若傳送佇列的平均值大於 0，位元率就降到最低級距。
 - **串流開始時**：串流開始後的前 3 s 內，只有在佇列平均有 4 個以上的封包時才會降低位元率。
-- **提高**：BlueCaster 自己的做法。Android 每個級距要等 3000 個封包（約一分鐘）。BlueCaster 則在佇列淨空 5 s 後提高一個級距。
+- **提高**：KikuLink 自己的做法。Android 每個級距要等 3000 個封包（約一分鐘）。KikuLink 則在佇列淨空 5 s 後提高一個級距。
 - **重試**：佇列曾經塞住的級距，等待時間與 SBC 相同後才重試：10 s，該級距每多一次停滯就加倍，最長 2 分鐘。
 
 #### 延伸 ABR {#extended-abr}
@@ -466,25 +466,25 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 - **aptX**：7 位元組（第 6 位元組 = 取樣率 / 聲道模式）
 - **aptX HD**：11 位元組（第 6 位元組同 aptX，另加 4 個保留位元組）；必須為立體聲
 - **aptX LL**：8 位元組；接收端設定延伸（「new caps」）旗標時為 17 位元組。
-  - BlueCaster 註冊一個 aptX LL 端點，並以接收端使用的 Vendor ID 設定串流。
+  - KikuLink 註冊一個 aptX LL 端點，並以接收端使用的 Vendor ID 設定串流。
 - **LHDC V5**：11 位元組（Android `a2dp_vendor_lhdcv5_constants.h`）。只支援立體聲。
   - 第 6 位元組：取樣率（0x20 44.1k、0x10 48k、0x04 96k、0x01 192k）
   - 第 7 位元組：位元深度（0x04 16-bit、0x02 24-bit）與接收端的最小 / 最大位元率限制
   - 第 8 位元組：編解碼器子版本（0x01 = V5 ver.1）與 0x10 = 5 ms 訊框
   - 第 9-10 位元組：選用功能（low latency、lossless、JAS、AR、META）
-  - LHDC V5 設定中開啟低延遲且接收端有列出時，BlueCaster 會要求低延遲（第 9 位元組，0x40）。其他功能 BlueCaster 都不提供。
+  - LHDC V5 設定中開啟低延遲且接收端有列出時，KikuLink 會要求低延遲（第 9 位元組，0x40）。其他功能 KikuLink 都不提供。
   - 與 Android 相同，接收端的位元率限制會在設定中回傳，並套用到編碼器。
   - 媒體封包帶有 2 位元組的酬載標頭：訊框數 << 2（延遲位元為 0）與序號。
 - **FastStream**：8 位元組（PipeWire `a2dp_faststream_t`）。
   - 第 6 位元組：方向（0x01 sink = 音樂、0x02 source = 語音）
   - 第 7 位元組：低 4 位元為接收端取樣率（0x2 44.1k、0x1 48k），高 4 位元為來源端取樣率（0x2 16k）
-  - BlueCaster 只提供並設定音樂方向。
+  - KikuLink 只提供並設定音樂方向。
 - **Opus**：7 位元組（Android `a2dp_vendor_opus_constants.h`）。
   - 第 6 位元組：位元 2..0 為聲道模式（0x01 單聲道、0x02 立體聲、0x04 雙單聲道），位元 4..3 為訊框長度（0x08 10 ms、0x10 20 ms），位元 7 為 48 kHz
-  - BlueCaster 提供單聲道與立體聲、10 與 20 ms，並設定為 20 ms 立體聲（只有在輸入為單聲道且接收端支援單聲道時才使用單聲道）。
+  - KikuLink 提供單聲道與立體聲、10 與 20 ms，並設定為 20 ms 立體聲（只有在輸入為單聲道且接收端支援單聲道時才使用單聲道）。
   - 媒體封包在 1 位元組的酬載標頭（低 4 位元為訊框數 1）之後帶有一個 Opus 封包。
 - **aptX Adaptive**：40 位元組。
-  - BTstack 的能力事件會把接收端的編解碼器資訊截斷為 30 位元組，但其中仍包含 BlueCaster 使用的所有內容。
+  - BTstack 的能力事件會把接收端的編解碼器資訊截斷為 30 位元組，但其中仍包含 KikuLink 使用的所有內容。
   - SET_CONFIGURATION：48 kHz、來源類型 2（主機編碼器：由接收端自行控制播放時序）、立體聲。
   - R1 接收端會收到自己的目標延遲位元組，其中 LL0 提高到至少 80 ms，HQ 延遲為 0 時改為 200 ms。
   - R2 接收端則會收到來源端自己的 R2 區塊。
@@ -497,9 +497,9 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 |:-----------|:-------|
 | 12 位元組的 RTP 標頭 | LDAC、aptX HD、AAC、SBC、SBC XQ、LHDC V5、Opus |
 | **不帶** RTP 標頭（與 Android 及 PipeWire 相同），因此整個 L2CAP MTU 都可用於 aptX 訊框 | aptX、aptX LL、FastStream |
-| BlueCaster 自己的 12 位元組 RTP 標頭（BTstack 不另外加） | aptX Adaptive |
+| KikuLink 自己的 12 位元組 RTP 標頭（BTstack 不另外加） | aptX Adaptive |
 
-**aptX Adaptive** 在每個媒體封包中傳送一個編解碼器封包，前面加上 BlueCaster 自己的 RTP 標頭：
+**aptX Adaptive** 在每個媒體封包中傳送一個編解碼器封包，前面加上 KikuLink 自己的 RTP 標頭：
 
 - 酬載類型 96
 - 序號每個封包 +1
@@ -511,7 +511,7 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 
 ## 設定與檔案 {#settings-and-files}
 
-所有內容都保存在設定資料夾 `%APPDATA%\BlueCaster`，或環境變數 `BLUECASTER_CONFIG_DIR` 指定的資料夾中。
+所有內容都保存在設定資料夾 `%APPDATA%\KikuLink`，或環境變數 `KIKULINK_CONFIG_DIR` 指定的資料夾中。
 
 | 路徑 | 內容 |
 |:-----|:---------|
@@ -540,8 +540,8 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 
 ### 其他資料夾 {#other-folders}
 
-- **程式資料夾**：`%LOCALAPPDATA%\BlueCaster\`。其中有三個程式、解除安裝程式與 `licenses\`（`licenses\README.txt`、`licenses\bluecaster\LICENSE...`、`licenses\third-party\...`）。
-- **韌體下載快取**：`%TEMP%\bluecaster-cache`。
+- **程式資料夾**：`%LOCALAPPDATA%\KikuLink\`。其中有三個程式、解除安裝程式與 `licenses\`（`licenses\README.txt`、`licenses\kikulink\LICENSE...`、`licenses\third-party\...`）。
+- **韌體下載快取**：`%TEMP%\kikulink-cache`。
 
 ### 從舊版升級 {#upgrading-from-earlier-versions}
 
@@ -553,10 +553,10 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 - 程式由 **Cargo** 建置，不需要 CMake。
   - 每個 `-sys` crate 會在 `build.rs` 中以 MSVC 編譯 `extern/` 內 git 子模組的 C 程式庫。
   - 只有開發者工具 `tools/a2dp_decode` 以 CMake 建置。
-- **視窗** 與其他部分一樣以 Rust 撰寫，因此只靠 Cargo 就能建置 `bluecaster.exe`。
+- **視窗** 與其他部分一樣以 Rust 撰寫，因此只靠 Cargo 就能建置 `kikulink.exe`。
 - **供第三方工具使用的 TypeScript 型別**：`cargo test -p ipc export_bindings` 會從 Rust 型別產生 IPC 通訊協定的 TypeScript 型別，輸出到 `app/src/crates/ipc/bindings`。
 - **語言檔**（`app/lang/*.json`）：由視窗與核心的系統匣選單共同使用。
-- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/BlueCaster.iss`）、免安裝版 zip 與更新程式資訊清單。請參閱 [建置](building)。
+- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/KikuLink.iss`）、免安裝版 zip 與更新程式資訊清單。請參閱 [建置](building)。
 
 ## 重要注意事項 {#important-considerations}
 
@@ -564,8 +564,8 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
   - Realtek 介面卡，以及處於 bootloader 模式的 Intel 介面卡，啟動時需要上傳韌體。
   - 部分介面卡的韌體會限制可達到的位元率。
   - 支援藍牙 5.0 以上的 USB 介面卡，通常很適合 LDAC。
-- **配對**：BlueCaster 使用 SSP Just Works 搭配 General Bonding。連結金鑰保存在本機檔案中，或從該介面卡的 Windows 藍牙匯入。
-- **建議使用第二個介面卡**：內建藍牙留給 Windows 使用，BlueCaster 則使用專用的 USB 介面卡。
+- **配對**：KikuLink 使用 SSP Just Works 搭配 General Bonding。連結金鑰保存在本機檔案中，或從該介面卡的 Windows 藍牙匯入。
+- **建議使用第二個介面卡**：內建藍牙留給 Windows 使用，KikuLink 則使用專用的 USB 介面卡。
 - **「自動」選擇編解碼器的優先順序**（依音質，issue #86）：LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC。
   - FastStream、Opus 05 與 SSC 只在明確選擇時使用。
   - 所選的編解碼器若裝置已不再提供，會改用裝置順序中第一個裝置有提供的編解碼器。

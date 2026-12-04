@@ -75,7 +75,7 @@ const SMP_NEEDS_MORE_THAN_JUST_WORKS: [u8; 3] = [0x01, 0x03, 0x05];
 const CONNECT_INTERVAL_MIN: u16 = 0x0008;
 const CONNECT_INTERVAL_MAX: u16 = 0x0018;
 /// No peripheral latency and a 5 s supervision timeout (10 ms units), as
-/// bluecaster_le_init sets them
+/// kikulink_le_init sets them
 const CONNECT_LATENCY: u16 = 0;
 const CONNECT_SUPERVISION_TIMEOUT: u16 = 500;
 /// Keyboards and mice: 7.5 ms (minimum LE interval, 133 Hz) so pointers do
@@ -1391,7 +1391,7 @@ impl<'a> LeCtx<'a> {
             }
         };
         if stray {
-            // BlueCaster never advertises: this is the connect of an attempt
+            // KikuLink never advertises: this is the connect of an attempt
             // given up (timeout / cancel) that completed before the cancel
             // did. Nobody manages the link: drop it.
             if status == ERROR_CODE_SUCCESS {
@@ -2132,8 +2132,8 @@ impl<'a> LeCtx<'a> {
                 self.stack.sm_numeric_comparison_confirm(handle);
             }
             SM_EVENT_PASSKEY_INPUT_NUMBER => {
-                // No keyboard: such a device cannot pair with BlueCaster
-                tracing::warn!("LE Audio: {addr} asks for a passkey, which BlueCaster cannot enter");
+                // No keyboard: such a device cannot pair with KikuLink
+                tracing::warn!("LE Audio: {addr} asks for a passkey, which KikuLink cannot enter");
                 self.stack.sm_bonding_decline(handle);
             }
             SM_EVENT_PASSKEY_DISPLAY_NUMBER => {
@@ -2148,7 +2148,7 @@ impl<'a> LeCtx<'a> {
                     });
                 if !shown {
                     tracing::warn!(
-                        "LE: a device wants a number shown, which BlueCaster only does for a keyboard being added"
+                        "LE: a device wants a number shown, which KikuLink only does for a keyboard being added"
                     );
                     self.stack.sm_bonding_decline(handle);
                 }
@@ -2194,7 +2194,7 @@ impl<'a> LeCtx<'a> {
                     if hid && SMP_NEEDS_MORE_THAN_JUST_WORKS.contains(&c.reason) {
                         // A wrong number typed, a device that wants a
                         // passkey while it is not being added (it lost its
-                        // bond), or more security than BlueCaster offers:
+                        // bond), or more security than KikuLink offers:
                         // asking again would not change that. Not waited
                         // for in the background until added or connected
                         // anew.

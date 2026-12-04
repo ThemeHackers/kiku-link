@@ -6,21 +6,21 @@ has_children: true
 has_toc: false
 ---
 
-# BlueCaster
+# KikuLink
 
 Émetteur audio Bluetooth avancé pour Windows, compatible avec tous les codecs.
 {: .fs-6 .fw-300 }
 
-BlueCaster diffuse des codecs Hi-Fi comme **LDAC@96 kHz**, **LHDC V5@192 kHz** et **aptX Adaptive** vers votre casque ou vos écouteurs. Windows ne prend en charge nativement aucun de ces codecs.
+KikuLink diffuse des codecs Hi-Fi comme **LDAC@96 kHz**, **LHDC V5@192 kHz** et **aptX Adaptive** vers votre casque ou vos écouteurs. Windows ne prend en charge nativement aucun de ces codecs.
 
 - **Fonctionne avec le Bluetooth que vous avez déjà.** Utilisez une clé USB bon marché, ou le Bluetooth Intel, Realtek ou MediaTek intégré à de nombreux portables. Un clic suffit pour rendre l'adaptateur à Windows.
 - **Un micro de casque qui reste discret.** Le micro ne s'active que lorsqu'une application enregistre. Le reste du temps, votre musique garde sa pleine qualité. La réduction du bruit est intégrée.
-- **Aucun outil supplémentaire.** BlueCaster configure l'adaptateur directement dans l'application.
+- **Aucun outil supplémentaire.** KikuLink configure l'adaptateur directement dans l'application.
 
-![Écran Codecs de BlueCaster : diffusion LDAC 990 kbps / 96 kHz vers un Sony WH-1000XM4, avec sa carte au-dessus des paramètres rapides de Windows](../images/app_sample.png)
+![Écran Codecs de KikuLink : diffusion LDAC 990 kbps / 96 kHz vers un Sony WH-1000XM4, avec sa carte au-dessus des paramètres rapides de Windows](../images/app_sample.png)
 
 [Commencer](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/kiku-link){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 
@@ -44,11 +44,11 @@ BlueCaster diffuse des codecs Hi-Fi comme **LDAC@96 kHz**, **LHDC V5@192 kHz** e
 | LC3 (LE Audio) 🧪 | 32--124 kbps par canal | 16/24/32/48 kHz | 16 bit | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps par canal | 32/48 kHz | 16 bit | ~30 ms |
 
-Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
+Les latences sont des valeurs typiques, non mesurées avec KikuLink.
 
 ### Codecs pris en charge selon la plateforme (envoi vers le casque)
 
-| Codec | Windows 10 natif | Windows 11 natif | Ubuntu natif (PipeWire) | **BlueCaster** (Windows 10 / 11) |
+| Codec | Windows 10 natif | Windows 11 natif | Ubuntu natif (PipeWire) | **KikuLink** (Windows 10 / 11) |
 |:------|:-------------------:|:-------------------:|:--------------------------:|:----------------------------:|
 | LHDC V5 | ❌ | ❌ | ❌ | ✅ |
 | LDAC | ❌ | ❌ | ✅ | ✅ |
@@ -65,10 +65,10 @@ Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
 | SSC (codec de Samsung pour les Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 mode développeur ([détails](advanced#ssc)) |
 | LC3 (LE Audio) | ❌ | ✅ avec du matériel LE Audio | ✅ | 🧪 mode développeur ([détails](usage#le-audio)) |
 
-✅ pris en charge · 🧪 expérimental · ❌ non pris en charge. « Natif » désigne l'audio Bluetooth propre au système, sans BlueCaster. La colonne Ubuntu correspond à Ubuntu 26.04.
+✅ pris en charge · 🧪 expérimental · ❌ non pris en charge. « Natif » désigne l'audio Bluetooth propre au système, sans KikuLink. La colonne Ubuntu correspond à Ubuntu 26.04.
 
 {: .note }
-**Seul l'aptX classique vous intéresse ?** Windows prend déjà en charge l'aptX classique : BlueCaster n'est donc pas nécessaire dans ce cas.
+**Seul l'aptX classique vous intéresse ?** Windows prend déjà en charge l'aptX classique : KikuLink n'est donc pas nécessaire dans ce cas.
 
 ### Remarques sur les codecs
 
@@ -86,7 +86,7 @@ Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
 
 ## Modes de capture audio
 
-| Mode | Ce que BlueCaster envoie | Utilisation |
+| Mode | Ce que KikuLink envoie | Utilisation |
 |:-----|:------------|:---------|
 | **Périphérique par défaut** | Tout le son du périphérique de lecture par défaut | Configuration simple : tous les sons vont vers le casque |
 | **Périphérique virtuel** | Un périphérique audio virtuel comme VB-CABLE ou VoiceMeeter | Envoyer certaines applications vers le Bluetooth et garder le reste sur les haut-parleurs |
@@ -127,7 +127,7 @@ flowchart TD
     usb -.-> hp["Casque"]
 ```
 
-BlueCaster contourne la pile Bluetooth de Windows : [BTstack](https://github.com/bluekitchen/btstack) pilote directement l'adaptateur USB via WinUSB. Fermer la fenêtre n'interrompt pas l'audio ([Architecture](architecture)).
+KikuLink contourne la pile Bluetooth de Windows : [BTstack](https://github.com/bluekitchen/btstack) pilote directement l'adaptateur USB via WinUSB. Fermer la fenêtre n'interrompt pas l'audio ([Architecture](architecture)).
 
 ## En savoir plus
 

@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn a_replaced_key_is_kept_once_and_goes_with_the_device() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-lk-replaced-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-lk-replaced-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("link_keys.txt");
         let addr = [0x00, 0xA2, 0xD0, 0x00, 0x00, 0x02];
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn v1_file_round_trip() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-lk-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-lk-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("link_keys.txt");
         std::fs::write(

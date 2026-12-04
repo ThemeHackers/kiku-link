@@ -12,14 +12,14 @@ english_only: true
 Qualcomm and other chips are left to contributors who have the hardware. The
 procedure is in [Adding Chip Support](chip-support).
 
-BlueCaster drives the adapter directly, so every chip family that needs a firmware
+KikuLink drives the adapter directly, so every chip family that needs a firmware
 download needs its own loader.
 
 - **Have a loader**: Realtek (in BTstack), Broadcom PatchRAM, Intel (since #261).
 - **No loader, shown as unsupported**: MediaTek (MT7921 / MT7922) and Qualcomm (QCA61x4).
 
 Anyone who wants to add a loader needs to see what the chip says, and the
-maintainers have no MediaTek or Qualcomm hardware. So BlueCaster provides the
+maintainers have no MediaTek or Qualcomm hardware. So KikuLink provides the
 tools, not the vendor code:
 
 1. a **common loader interface**, so a new vendor is a state machine plus
@@ -119,7 +119,7 @@ The probe sends no vendor commands:
 
 - **App**: in developer mode, open Adapters and click **Read chip info** on an
   adapter with WinUSB. Developer mode also offers WinUSB for an unsupported adapter.
-- **CLI**: `bluecaster-core --cli -u <adapter> --probe`
+- **CLI**: `kikulink-core --cli -u <adapter> --probe`
 - **Emulator**: add `--hci-tcp` (tools/emu).
 
 ## 4. Tools in developer mode

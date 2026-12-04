@@ -24,32 +24,32 @@ const MSBC_PCM_CAP: usize = 16 * MSBC_SAMPLES;
 const MSBC_FEED_CHUNK: usize = 240;
 
 unsafe extern "C" {
-    fn bluecaster_msbc_encoder_new() -> *mut c_void;
-    fn bluecaster_msbc_encode(encoder: *mut c_void, pcm: *const i16, out: *mut u8) -> c_int;
-    fn bluecaster_msbc_encoder_free(encoder: *mut c_void);
+    fn kikulink_msbc_encoder_new() -> *mut c_void;
+    fn kikulink_msbc_encode(encoder: *mut c_void, pcm: *const i16, out: *mut u8) -> c_int;
+    fn kikulink_msbc_encoder_free(encoder: *mut c_void);
 
-    fn bluecaster_msbc_decoder_new() -> *mut c_void;
-    fn bluecaster_msbc_decode(decoder: *mut c_void, packet_status_flag: u8, data: *const u8, len: u16) -> c_int;
-    fn bluecaster_msbc_decoder_take(decoder: *mut c_void, out: *mut i16, cap: u32) -> c_int;
-    fn bluecaster_msbc_decoder_stats(
+    fn kikulink_msbc_decoder_new() -> *mut c_void;
+    fn kikulink_msbc_decode(decoder: *mut c_void, packet_status_flag: u8, data: *const u8, len: u16) -> c_int;
+    fn kikulink_msbc_decoder_take(decoder: *mut c_void, out: *mut i16, cap: u32) -> c_int;
+    fn kikulink_msbc_decoder_stats(
         decoder: *mut c_void,
         good: *mut u32,
         bad: *mut u32,
         zero: *mut u32,
         overflow: *mut u32,
     );
-    fn bluecaster_msbc_decoder_free(decoder: *mut c_void);
+    fn kikulink_msbc_decoder_free(decoder: *mut c_void);
 
-    fn bluecaster_cvsd_plc_new() -> *mut c_void;
-    fn bluecaster_cvsd_plc_process(
+    fn kikulink_cvsd_plc_new() -> *mut c_void;
+    fn kikulink_cvsd_plc_process(
         plc: *mut c_void,
         bad_frame: c_int,
         input: *mut i16,
         num_samples: u16,
         out: *mut i16,
     );
-    fn bluecaster_cvsd_plc_stats(plc: *mut c_void, good: *mut u32, bad: *mut u32);
-    fn bluecaster_cvsd_plc_free(plc: *mut c_void);
+    fn kikulink_cvsd_plc_stats(plc: *mut c_void, good: *mut u32, bad: *mut u32);
+    fn kikulink_cvsd_plc_free(plc: *mut c_void);
 }
 
 /// The Bluedroid mSBC encoder: 120 samples (16 kHz mono) in, one 57-byte
@@ -64,7 +64,7 @@ unsafe impl Send for MsbcEncoder {}
 impl MsbcEncoder {
     pub fn new() -> MsbcEncoder {
         // SAFETY: no arguments; returns an owned heap state or NULL
-        let p = unsafe { bluecaster_msbc_encoder_new() };
+        let p = unsafe { kikulink_msbc_encoder_new() };
         MsbcEncoder(NonNull::new(p).expect("mSBC encoder allocation failed"))
     }
 
@@ -74,7 +74,7 @@ impl MsbcEncoder {
         // SAFETY: self.0 is a live encoder; the encoder reads 120 samples
         // (mSBC: 15 blocks x 8 subbands, mono) from `pcm`, which has them,
         // and the wrapper copies 57 bytes to `out`, which has room for them
-        let n = unsafe { bluecaster_msbc_encode(self.0.as_ptr(), pcm.as_ptr(), out.as_mut_ptr()) };
+        let n = unsafe { kikulink_msbc_encode(self.0.as_ptr(), pcm.as_ptr(), out.as_mut_ptr()) };
         assert_eq!(n, MSBC_FRAME_LEN as c_int, "mSBC frame length");
         out
     }
@@ -88,8 +88,8 @@ impl Default for MsbcEncoder {
 
 impl Drop for MsbcEncoder {
     fn drop(&mut self) {
-        // SAFETY: allocated by bluecaster_msbc_encoder_new, freed once
-        unsafe { bluecaster_msbc_encoder_free(self.0.as_ptr()) };
+        // SAFETY: allocated by kikulink_msbc_encoder_new, freed once
+        unsafe { kikulink_msbc_encoder_free(self.0.as_ptr()) };
     }
 }
 
@@ -124,7 +124,7 @@ unsafe impl Send for MsbcDecoder {}
 impl MsbcDecoder {
     pub fn new() -> MsbcDecoder {
         // SAFETY: no arguments; returns an owned heap state or NULL
-        let p = unsafe { bluecaster_msbc_decoder_new() };
+        let p = unsafe { kikulink_msbc_decoder_new() };
         MsbcDecoder(NonNull::new(p).expect("mSBC decoder allocation failed"))
     }
 
@@ -137,10 +137,10 @@ impl MsbcDecoder {
         for chunk in payload.chunks(MSBC_FEED_CHUNK) {
             // SAFETY: live decoder; `chunk` is chunk.len() (<= 240) readable
             // bytes, which the decoder copies into its own frame buffer
-            unsafe { bluecaster_msbc_decode(self.0.as_ptr(), status, chunk.as_ptr(), chunk.len() as u16) };
+            unsafe { kikulink_msbc_decode(self.0.as_ptr(), status, chunk.as_ptr(), chunk.len() as u16) };
             loop {
                 // SAFETY: live decoder; `pcm` is writable for its length
-                let n = unsafe { bluecaster_msbc_decoder_take(self.0.as_ptr(), pcm.as_mut_ptr(), pcm.len() as u32) };
+                let n = unsafe { kikulink_msbc_decoder_take(self.0.as_ptr(), pcm.as_mut_ptr(), pcm.len() as u32) };
                 if n <= 0 {
                     break;
                 }
@@ -153,7 +153,7 @@ impl MsbcDecoder {
         let mut s = MsbcStats::default();
         // SAFETY: live decoder; four valid u32 out pointers
         unsafe {
-            bluecaster_msbc_decoder_stats(self.0.as_ptr(), &mut s.good, &mut s.bad, &mut s.zero, &mut s.overflow)
+            kikulink_msbc_decoder_stats(self.0.as_ptr(), &mut s.good, &mut s.bad, &mut s.zero, &mut s.overflow)
         };
         s
     }
@@ -167,8 +167,8 @@ impl Default for MsbcDecoder {
 
 impl Drop for MsbcDecoder {
     fn drop(&mut self) {
-        // SAFETY: allocated by bluecaster_msbc_decoder_new, freed once
-        unsafe { bluecaster_msbc_decoder_free(self.0.as_ptr()) };
+        // SAFETY: allocated by kikulink_msbc_decoder_new, freed once
+        unsafe { kikulink_msbc_decoder_free(self.0.as_ptr()) };
     }
 }
 
@@ -188,7 +188,7 @@ unsafe impl Send for CvsdPlc {}
 impl CvsdPlc {
     pub fn new() -> CvsdPlc {
         // SAFETY: no arguments; returns an owned heap state or NULL
-        let p = unsafe { bluecaster_cvsd_plc_new() };
+        let p = unsafe { kikulink_cvsd_plc_new() };
         CvsdPlc(NonNull::new(p).expect("CVSD PLC allocation failed"))
     }
 
@@ -205,7 +205,7 @@ impl CvsdPlc {
             // SAFETY: live state; `scratch` holds i.len() (<= 60, BTstack's
             // CVSD_FS) samples, `o` has room for as many and does not overlap
             unsafe {
-                bluecaster_cvsd_plc_process(
+                kikulink_cvsd_plc_process(
                     self.0.as_ptr(),
                     c_int::from(bad),
                     scratch.as_mut_ptr(),
@@ -220,7 +220,7 @@ impl CvsdPlc {
     pub fn stats(&self) -> (u32, u32) {
         let (mut good, mut bad) = (0, 0);
         // SAFETY: live state; two valid u32 out pointers
-        unsafe { bluecaster_cvsd_plc_stats(self.0.as_ptr(), &mut good, &mut bad) };
+        unsafe { kikulink_cvsd_plc_stats(self.0.as_ptr(), &mut good, &mut bad) };
         (good, bad)
     }
 }
@@ -233,8 +233,8 @@ impl Default for CvsdPlc {
 
 impl Drop for CvsdPlc {
     fn drop(&mut self) {
-        // SAFETY: allocated by bluecaster_cvsd_plc_new, freed once
-        unsafe { bluecaster_cvsd_plc_free(self.0.as_ptr()) };
+        // SAFETY: allocated by kikulink_cvsd_plc_new, freed once
+        unsafe { kikulink_cvsd_plc_free(self.0.as_ptr()) };
     }
 }
 

@@ -1,6 +1,6 @@
 //! Measurements (Developer screen): the test signal that streams of the
 //! test tone play (measure.set_signal; the CLI's --test-signal), and WAV
-//! files of it saved in the user's BlueCaster folder (`measurements`) to
+//! files of it saved in the user's KikuLink folder (`measurements`) to
 //! play through any player or record on another device. The form's rules
 //! are in ui_model::view::measure, the samples in test_signal.
 //!

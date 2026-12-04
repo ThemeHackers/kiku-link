@@ -2,15 +2,15 @@
 
 /**
  * A crash report (logs\crash\<process>-<stamp>.txt): a panic or a crash
- * of bluecaster-core.exe or bluecaster.exe
+ * of kikulink-core.exe or kikulink.exe
  */
 export type CrashReport = { 
 /**
- * "bluecaster-core-20261022-012338-512": the file without .txt
+ * "kikulink-core-20261022-012338-512": the file without .txt
  */
 name: string, 
 /**
- * "bluecaster-core" or "bluecaster-ui"
+ * "kikulink-core" or "kikulink-ui"
  */
 process: string, 
 /**

@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn one_bond_per_classic_device() {
-        let file = std::env::temp_dir().join(format!("bluecaster-le-import-{}.txt", std::process::id()));
+        let file = std::env::temp_dir().join(format!("kikulink-le-import-{}.txt", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let mut p = sample();
         add(&file, p);

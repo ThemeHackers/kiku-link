@@ -826,7 +826,7 @@ mod tests {
     fn the_dispatcher_refuses_an_ordinary_process() {
         let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let r = ran.clone();
-        let e = run_dispatcher("BlueCasterTestNotInstalled", move |_| {
+        let e = run_dispatcher("KikuLinkTestNotInstalled", move |_| {
             r.store(true, std::sync::atomic::Ordering::SeqCst);
             0
         })
@@ -839,7 +839,7 @@ mod tests {
     /// never touched by a test
     #[test]
     fn a_service_that_does_not_exist_does_not_exist() {
-        let name = format!("BlueCaster-test-none-{}", std::process::id());
+        let name = format!("KikuLink-test-none-{}", std::process::id());
         assert!(!exists(&name).unwrap());
     }
 

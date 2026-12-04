@@ -1,8 +1,8 @@
-//! The service add-on's files: where they live (`<Program Files>\BlueCaster
+//! The service add-on's files: where they live (`<Program Files>\KikuLink
 //! Service`, from the known-folder API), the folder's protected DACL, the
 //! version of a program there, and which program a trust check requires
 //! ([`required_core`]). Signatures are in [`crate::authenticode`]; copying
-//! is the set-up tool's (bluecaster-core.exe `--service-setup`).
+//! is the set-up tool's (kikulink-core.exe `--service-setup`).
 //!
 //! The per-user installation stays where it is; the service runs its own
 //! copy of the core from this folder, which only an administrator can
@@ -12,14 +12,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// The service folder's name under Program Files
-pub const SERVICE_FOLDER_NAME: &str = "BlueCaster Service";
+pub const SERVICE_FOLDER_NAME: &str = "KikuLink Service";
 /// The core's program (the service, the agent, the input helper, the
 /// elevated helper and the set-up tool are all this program)
-pub const CORE_EXE: &str = "bluecaster-core.exe";
+pub const CORE_EXE: &str = "kikulink-core.exe";
 /// The driver helper, which the agent starts elevated from its own folder
-pub const DRIVER_EXE: &str = "bluecaster-driver.exe";
+pub const DRIVER_EXE: &str = "kikulink-driver.exe";
 /// The UI, which stays in the user's own installation
-pub const UI_EXE: &str = "bluecaster.exe";
+pub const UI_EXE: &str = "kikulink.exe";
 
 /// The service folder's DACL as SDDL: protected (nothing inherited from
 /// Program Files), full access for SYSTEM and the Administrators, read and
@@ -44,7 +44,7 @@ pub fn program_files_dir() -> io::Result<PathBuf> {
     s.map(PathBuf::from).map_err(|_| io::Error::other("the folder name is not UTF-16"))
 }
 
-/// `<program_files>\BlueCaster Service`
+/// `<program_files>\KikuLink Service`
 pub fn service_folder_in(program_files: &Path) -> PathBuf {
     program_files.join(SERVICE_FOLDER_NAME)
 }
@@ -119,19 +119,19 @@ mod tests {
     #[test]
     fn paths_are_built_under_program_files() {
         let pf = Path::new(r"C:\Program Files");
-        assert_eq!(service_folder_in(pf), Path::new(r"C:\Program Files\BlueCaster Service"));
+        assert_eq!(service_folder_in(pf), Path::new(r"C:\Program Files\KikuLink Service"));
         let core = service_folder_in(pf).join(CORE_EXE);
-        assert_eq!(core, Path::new(r"C:\Program Files\BlueCaster Service\bluecaster-core.exe"));
-        assert!(same_path(&core, Path::new(r"c:\program files\bluecaster service\BLUECASTER-CORE.EXE")));
-        assert!(!same_path(&core, Path::new(r"C:\Users\u\AppData\Local\BlueCaster\bluecaster-core.exe")));
+        assert_eq!(core, Path::new(r"C:\Program Files\KikuLink Service\kikulink-core.exe"));
+        assert!(same_path(&core, Path::new(r"c:\program files\kikulink service\KIKULINK-CORE.EXE")));
+        assert!(!same_path(&core, Path::new(r"C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe")));
         // The real folder ends the same way
-        assert!(service_core().unwrap().ends_with(r"BlueCaster Service\bluecaster-core.exe"));
+        assert!(service_core().unwrap().ends_with(r"KikuLink Service\kikulink-core.exe"));
     }
 
     #[test]
     fn the_real_service_requires_the_service_folder() {
-        let beside = Path::new(r"C:\Users\u\AppData\Local\BlueCaster\bluecaster-core.exe");
-        let svc = Path::new(r"C:\Program Files\BlueCaster Service\bluecaster-core.exe");
+        let beside = Path::new(r"C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe");
+        let svc = Path::new(r"C:\Program Files\KikuLink Service\kikulink-core.exe");
         assert_eq!(required_core(beside, Some(svc), true), Ok(svc));
         assert!(required_core(beside, None, true).is_err());
         assert_eq!(required_core(beside, Some(svc), false), Ok(beside));

@@ -14,34 +14,34 @@ tested.
 
 ## What the feature does
 
-Keyboards and mice keep working on an adapter that BlueCaster has taken over.
+Keyboards and mice keep working on an adapter that KikuLink has taken over.
 
-- BlueCaster takes over the whole Bluetooth adapter, so Windows loses the
+- KikuLink takes over the whole Bluetooth adapter, so Windows loses the
   keyboards and mice connected through that adapter.
-- With this feature on, BlueCaster connects those keyboards and mice and
+- With this feature on, KikuLink connects those keyboards and mice and
   passes their input to Windows with `SendInput`.
-- BlueCaster supports both classic Bluetooth (HID) and Bluetooth LE (HID over GATT) devices.
+- KikuLink supports both classic Bluetooth (HID) and Bluetooth LE (HID over GATT) devices.
 
 ## Why the feature is dangerous
 
 {: .warning }
-Input works only while `bluecaster-core.exe` is running and the Bluetooth
+Input works only while `kikulink-core.exe` is running and the Bluetooth
 stack is up.
 
 If the PC's only keyboard and mouse are connected this way, the user has no
 input when:
 
-- BlueCaster closes, crashes or updates.
-- BlueCaster has not started yet: on the sign-in screen and the lock screen.
+- KikuLink closes, crashes or updates.
+- KikuLink has not started yet: on the sign-in screen and the lock screen.
 - A UAC prompt or a window running as administrator has focus. The core
   runs without elevation, so Windows blocks the core's input there.
 
 ### Stack restarts
 
-BlueCaster normally restarts the stack before each new audio stream, because
+KikuLink normally restarts the stack before each new audio stream, because
 later streams on the same stack stuttered (issue #84).
 
-- While a keyboard or mouse is connected, BlueCaster keeps the stack running
+- While a keyboard or mouse is connected, KikuLink keeps the stack running
   instead, so the stutter may return.
 - The stack still restarts:
   - after sleep
@@ -68,7 +68,7 @@ Turning the feature off:
 - `settings.set` can turn the feature off but never on.
 - Turning developer mode off also saves the feature as off.
 - While the feature is on, every screen shows a warning banner, and
-  BlueCaster asks before turning the feature off.
+  KikuLink asks before turning the feature off.
 
 ## Parts
 
@@ -88,7 +88,7 @@ Turning the feature off:
 
 The code follows these rules:
 
-- Only devices on the device list may connect. BlueCaster refuses any other
+- Only devices on the device list may connect. KikuLink refuses any other
   device.
 - However a connection ends, the code releases any keys and buttons still
   held.
@@ -223,9 +223,9 @@ and the helper tests use the record mode.
 
 Some keyboards ask for a number when they are added.
 
-- BlueCaster shows six digits. The user types the digits on the keyboard and
+- KikuLink shows six digits. The user types the digits on the keyboard and
   presses Enter.
-- Older keyboards use a PIN instead, and BlueCaster provides the PIN the same
+- Older keyboards use a PIN instead, and KikuLink provides the PIN the same
   way. The PIN path is untested.
 - The CLI prints the number only over `--hci-tcp`, so use the app to add a
   real keyboard that asks for a number.
@@ -234,21 +234,21 @@ Some keyboards ask for a number when they are added.
 
 A paired LE device that uses a private address reconnects automatically.
 
-- BlueCaster scans in the background and recognises the device by the pairing keys.
+- KikuLink scans in the background and recognises the device by the pairing keys.
 - With LE Audio off, the adapter also resolves the address where possible.
 - After pairing, the device list stores the device's identity address.
 
 ## Keyboard lights
 
-BlueCaster sends the Num Lock, Caps Lock and Scroll Lock states to every
+KikuLink sends the Num Lock, Caps Lock and Scroll Lock states to every
 connected keyboard:
 
 - once after the keyboard connects
-- again whenever a state changes in Windows (BlueCaster checks every 150 ms)
+- again whenever a state changes in Windows (KikuLink checks every 150 ms)
 
-## Keys held when BlueCaster dies
+## Keys held when KikuLink dies
 
-A hidden guard (`bluecaster-core.exe --hid-guard`) releases the keys and
+A hidden guard (`kikulink-core.exe --hid-guard`) releases the keys and
 buttons still held if the core exits or crashes.
 
 - The core starts the guard while passing input to Windows.
@@ -270,7 +270,7 @@ pwsh ./build.ps1 -Decoder
 python tools/emu/run_test.py --hid
 ```
 
-The emulator test never types into the PC: over `--hci-tcp`, BlueCaster
+The emulator test never types into the PC: over `--hci-tcp`, KikuLink
 only decodes and counts input.
 
 The 18 cases cover:
@@ -291,16 +291,16 @@ The 18 cases cover:
 Four more cases test the check of a device being added, with a countdown of
 4 seconds (`--hid-confirm 4`):
 
-| Cases | The device | BlueCaster |
+| Cases | The device | KikuLink |
 | --- | --- | --- |
 | `hid-confirm`, `hid-le-confirm` | types | keeps the device |
 | `hid-confirm-silent`, `hid-le-confirm-silent` | sends nothing | removes the device and closes its link after the countdown |
 
 Other tests:
 
-- `cargo test -p bluecaster-core-exe --test hid_guard` tests the guard without
+- `cargo test -p kikulink-core-exe --test hid_guard` tests the guard without
   passing any input to Windows.
-- To test by hand, run `bluecaster-core --cli --hid-test 60 --hid-device <address>`.
+- To test by hand, run `kikulink-core --cli --hid-test 60 --hid-device <address>`.
   The command prints the counts once a second. Add `--hid-inject` to pass the
   input to Windows.
 
@@ -309,7 +309,7 @@ Other tests:
 - Address resolution by the adapter is untested.
   - The emulator does not resolve addresses, so the tests covered only the
     background scan.
-  - With LE Audio on, BlueCaster uses only the background scan.
+  - With LE Audio on, KikuLink uses only the background scan.
 - Untested, because the emulator test never touches the PC's input:
   - reading the lock keys from Windows
   - passing real input to Windows
@@ -318,10 +318,10 @@ Other tests:
   screen, UAC prompts or administrator windows. The input helper in the
   service (stage 4) has not been tested on these screens yet.
 - Games with anti-cheat may ignore injected input.
-- BlueCaster does not pass input from gamepads or absolute pointing devices
+- KikuLink does not pass input from gamepads or absolute pointing devices
   to Windows.
 - If an LE device has changed its report handles since the last connection,
-  BlueCaster may drop input that arrives before the device's services are
+  KikuLink may drop input that arrives before the device's services are
   read again.
 
 ## Hardware checklist (not done yet)
@@ -331,7 +331,7 @@ Other tests:
 - [ ] Audio stream running while a mouse moves: dropouts, pointer lag.
 - [ ] Codec switch and headphone reconnect: how long the mouse stays disconnected.
 - [ ] Sleep and resume.
-- [ ] BlueCaster killed with a key or button held: the guard releases the
+- [ ] KikuLink killed with a key or button held: the guard releases the
       key or button.
 - [ ] A keyboard that asks for a number (classic and LE): the right
       number pairs the keyboard, a wrong number fails cleanly.
@@ -340,7 +340,7 @@ Other tests:
 - [ ] Several streams in a row with a mouse connected: does the stutter of
       issue #84 return?
 - [ ] An adapter without Bluetooth LE.
-- [ ] Add a keyboard and do nothing: BlueCaster removes it after 30 s and
+- [ ] Add a keyboard and do nothing: KikuLink removes it after 30 s and
       shows **Try again**.
 - [ ] Add a keyboard and type: the keyboard stays.
 - [ ] The same two steps with a mouse.
@@ -375,14 +375,14 @@ UAC prompts and administrator windows.
 Stage 1 is done. With `--capture-agent`, a second process captures the audio
 and passes it to the core through shared memory (`crates/pcm-link`,
 `audio-capture/src/remote.rs`, `win-sys/src/shm.rs`). This second process is
-the agent (`bluecaster-core.exe --agent`).
+the agent (`kikulink-core.exe --agent`).
 
 ### Stage 2: session host
 
 The foundation of stage 2 is done too: `crates/session-host`.
 
 - With `--session-agent`, the core serves the agent pipe
-  `\\.\pipe\bluecaster-agent-<user SID><instance>`. `--capture-agent` still works.
+  `\\.\pipe\kikulink-agent-<user SID><instance>`. `--capture-agent` still works.
 - The core starts one long-lived agent (`--agent --child`) whenever no agent
   is connected.
 - An agent started by hand (`--agent`) waits for a core and serves that core
@@ -420,7 +420,7 @@ Stage 2 is done. Every group of user-session work goes through the facade:
 
 #### Headless mode
 
-`bluecaster-core.exe --headless` runs the core without a tray or window,
+`kikulink-core.exe --headless` runs the core without a tray or window,
 with the agent turned on. The service will host this mode. While a headless
 core is connected, the agent shows the tray.
 
@@ -436,7 +436,7 @@ device and a muted output.
 #### Stage 2 tests
 
 - `cargo test -p session-host`
-- `cargo test -p bluecaster-core-exe --test session_agent` runs the real agent program.
+- `cargo test -p kikulink-core-exe --test session_agent` runs the real agent program.
 - Tests that would change the PC (default devices, volume, mute, the Run
   entry, elevation, the tray) use fakes.
 - Emulator cases that use the agent: `sbc-agent`, `aac-agent`,
@@ -460,7 +460,7 @@ use the agent yet.
 `--headless --service-data <folder>` runs the core in service mode. The
 core keeps all its data in that folder instead of the user's folder.
 
-- The service will pass `%ProgramData%\BlueCaster`.
+- The service will pass `%ProgramData%\KikuLink`.
 - Only SYSTEM, the Administrators and the service's own account can open the
   folder (`win-sys/src/acl.rs`).
 - In service mode, the core encrypts the pairing keys for its own account
@@ -480,12 +480,12 @@ through the agent (group `migration`):
 - The user's files stay where they are.
 - The move skips the keyboard and mouse list and turns the feature off.
 - Driver records, Windows' replaced keys and firmware stay behind too.
-- Run `cargo test -p bluecaster-core-exe --test service_data` to test the move
+- Run `cargo test -p kikulink-core-exe --test service_data` to test the move
   with a real agent.
 
 ### Pipes and request rules (stage 3)
 
-In service mode, the core serves the UI on `\\.\pipe\bluecaster-service`.
+In service mode, the core serves the UI on `\\.\pipe\kikulink-service`.
 
 - Interactive users can connect, but they cannot create another instance of the pipe.
 - The core reads each client's identity from Windows
@@ -507,8 +507,8 @@ When a request needs an administrator:
 
 1. The UI sends `app.run_as_admin`.
 2. The core issues a single-use ticket for that exact request.
-3. The agent starts `bluecaster-core.exe --request` elevated, so Windows shows its own prompt.
-4. The core accepts the ticket only from an elevated copy of BlueCaster.
+3. The agent starts `kikulink-core.exe --request` elevated, so Windows shows its own prompt.
+4. The core accepts the ticket only from an elevated copy of KikuLink.
 
 ### Logs and test switches (stage 3)
 
@@ -516,7 +516,7 @@ When a request needs an administrator:
   (`session-host/src/redact.rs`).
 - Placeholders replace quoted names, paths, file names, IDs and addresses.
 - Log statements that can run in the agent must put every name in quotes.
-- The test switches (`--test-shell`, `BLUECASTER_TEST_FAKE_VOLUME`, the guard's
+- The test switches (`--test-shell`, `KIKULINK_TEST_FAKE_VOLUME`, the guard's
   `--report`) work only in debug builds. A release build given a test switch
   exits with code 2.
 
@@ -530,11 +530,11 @@ The tests simulate an elevated client, which only the test build allows.
 
 ### The service and the user's session (stage 4)
 
-`bluecaster-core.exe --service` is the service's entry point. Windows'
+`kikulink-core.exe --service` is the service's entry point. Windows'
 service control manager starts it.
 
 - The service runs the headless core in service mode, with the data folder
-  `%ProgramData%\BlueCaster` (`core/src/service_host.rs`, `win-sys/src/service.rs`).
+  `%ProgramData%\KikuLink` (`core/src/service_host.rs`, `win-sys/src/service.rs`).
 - The service reports start and stop progress.
 - The service stops the Bluetooth stack on stop and shutdown.
 - The service passes session changes to the agent's hub.
@@ -564,7 +564,7 @@ service control manager starts it.
 
 #### The agent pipe
 
-- In service mode the agent connects to `\\.\pipe\bluecaster-service-agent`,
+- In service mode the agent connects to `\\.\pipe\kikulink-service-agent`,
   and checks that the pipe's server is the core's own program.
 - The core accepts only the process it started, in the session it started it in.
 - PCM channels go to the agent as handles duplicated into its process,
@@ -579,8 +579,8 @@ service control manager starts it.
 
 #### Stage 4 tests
 
-- Run `cargo test -p bluecaster-core-exe --test service_session`.
-- A test file stands for the console's session (`BLUECASTER_TEST_SESSIONS`,
+- Run `cargo test -p kikulink-core-exe --test service_session`.
+- A test file stands for the console's session (`KIKULINK_TEST_SESSIONS`,
   debug builds only).
 - Never tested: the real service, the agent started with another token, and
   the install commands.
@@ -595,8 +595,8 @@ Diagnostic bundles, chip probe reports and chip script reports reach the user
 through the agent (group `handover`, `core/src/handover.rs`).
 
 - The core sends only the file's kind and content.
-- The agent picks the folder and file name in the user's BlueCaster folder
-  (`logs\bundles\bluecaster-diag-<time>.zip` and `logs\probe\probe-<time>.json`).
+- The agent picks the folder and file name in the user's KikuLink folder
+  (`logs\bundles\kikulink-diag-<time>.zip` and `logs\probe\probe-<time>.json`).
 - The agent checks the size and content, then returns the path.
 - The core never reads from the user's folder.
 - All three requests need an administrator, so an administrator approved
@@ -620,7 +620,7 @@ through the agent (group `handover`, `core/src/handover.rs`).
 #### Logs
 
 - The service's log contains no app names, device IDs or paths
-  (`bluecaster_core::diag::log_name`).
+  (`kikulink_core::diag::log_name`).
 - The Diagnostics screen still shows the log lines, and bundles include the log files.
 
 #### Verbose logging
@@ -637,7 +637,7 @@ through the agent (group `handover`, `core/src/handover.rs`).
   to System Tray" send `app.close`.
 - Streaming stops, the UI closes (event `ui_close`) and the tray icon disappears.
 - The core keeps running, so keyboards and mice keep working.
-- The tray icon returns when BlueCaster's window reconnects or a new agent connects.
+- The tray icon returns when KikuLink's window reconnects or a new agent connects.
 
 #### Updates
 
@@ -666,7 +666,7 @@ Turning the feature on asks for an administrator once.
 
 A service cannot pass input to the user's desktop or read the lock keys. So a
 headless core hands keyboard and mouse input to a helper in the console session:
-`bluecaster-core.exe --input-helper <pipe>` (crate `input-helper`).
+`kikulink-core.exe --input-helper <pipe>` (crate `input-helper`).
 
 - **Under the service**, the helper runs as SYSTEM, which can switch to the
   sign-in screen, the lock screen and UAC prompts.
@@ -721,12 +721,12 @@ changes. The core no longer reads them.
   Secure Attention Sequence" (`SoftwareSASGeneration` under
   `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`) allows
   services (1 or 3).
-- BlueCaster never changes the policy. Windows leaves the policy off because
+- KikuLink never changes the policy. Windows leaves the policy off because
   allowing it lets every service on the PC open the secure screen.
 
 #### Stage 4 input helper tests
 
-- Run `cargo test -p input-helper` and `cargo test -p bluecaster-core-exe --test input_helper`.
+- Run `cargo test -p input-helper` and `cargo test -p kikulink-core-exe --test input_helper`.
 - In debug builds, the helper's `--record` option writes the input to a pipe
   that the test reads, instead of calling `SendInput`.
 - The emulator cases `hid-incoming-helper`, `hid-release-helper` and
@@ -739,7 +739,7 @@ changes. The core no longer reads them.
 
 ### The service as an add-on (stage 5)
 
-BlueCaster still installs per user, without administrator rights. Nothing
+KikuLink still installs per user, without administrator rights. Nothing
 changes for people who don't use keyboards and mice. Only people who use
 keyboards and mice add the service.
 
@@ -750,21 +750,21 @@ keyboards and mice add the service.
 
 #### The layout
 
-- The service folder is `<Program Files>\BlueCaster Service`
+- The service folder is `<Program Files>\KikuLink Service`
   (`win-sys/src/service_files.rs`).
 - The path comes from the known-folder API, never from an environment variable.
-- The folder holds its own copies of `bluecaster-core.exe`,
-  `bluecaster-driver.exe` and `licenses\` (`SERVICE_PROGRAMS` and
+- The folder holds its own copies of `kikulink-core.exe`,
+  `kikulink-driver.exe` and `licenses\` (`SERVICE_PROGRAMS` and
   `SERVICE_DIRS` in `core/src/service_setup.rs`).
-- `bluecaster-core.exe` runs as the service, the agent, the input helper and
+- `kikulink-core.exe` runs as the service, the agent, the input helper and
   the elevated helper.
 - The folder's DACL gives SYSTEM and Administrators full access, and users
   read and execute access only.
-- The window, `bluecaster.exe`, stays in the user's own installation and is not copied.
+- The window, `kikulink.exe`, stays in the user's own installation and is not copied.
 
 #### The set-up tool
 
-`bluecaster-core.exe --service-setup <install|update|remove> [--remove-data]`
+`kikulink-core.exe --service-setup <install|update|remove> [--remove-data]`
 (`core/src/service_setup.rs`) runs elevated from the per-user folder. The
 window starts the tool (`crates/ui-host/src/service.rs`), so Windows shows its
 own prompt.
@@ -774,7 +774,7 @@ own prompt.
   - Each copy is read back and compared before it replaces the old file.
   - A failed step undoes what the run did.
 - **Remove**: the tool stops the service, deletes it and deletes the service folder.
-- `--remove-data` also deletes `%ProgramData%\BlueCaster`.
+- `--remove-data` also deletes `%ProgramData%\KikuLink`.
 - The tool refuses to install or update from the service folder itself.
 - Stage 4's `--install-service` and `--uninstall-service` now run install and
   remove the same way.
@@ -836,11 +836,11 @@ For the real service, every check requires the service folder's core, never
   - SYSTEM or the Administrators own the pipe
 - The service starts an agent only when the service itself runs from the
   service folder (`core/src/agent.rs`, `agent_program`).
-- An elevated caller counts as BlueCaster's only when its program is the
+- An elevated caller counts as KikuLink's only when its program is the
   service folder's core (`core/src/rules.rs`, `elevated_programs`).
 - An elevated window from the user's folder does not count, because software
   running as the user could replace that file.
-- A test instance (`BLUECASTER_INSTANCE`) keeps the old check against the core beside it.
+- A test instance (`KIKULINK_INSTANCE`) keeps the old check against the core beside it.
 
 #### Per-user core or service
 
@@ -853,7 +853,7 @@ For the real service, every check requires the service folder's core, never
 
 #### Finding the window
 
-The agent finds the user's `bluecaster.exe` through the folder that Setup's
+The agent finds the user's `kikulink.exe` through the folder that Setup's
 uninstall entry names (`ipc::service_state::UNINSTALL_KEY`, `InstallLocation`,
 `session-host/src/host/shell.rs`).
 
@@ -865,7 +865,7 @@ uninstall entry names (`ipc::service_state::UNINSTALL_KEY`, `InstallLocation`,
   which here means the window.
 - The uninstaller removes the service first, with one administrator prompt.
 - If the user declines the prompt or the removal fails, the uninstall stops
-  before removing anything (`installer/BlueCaster.iss`, `RemoveService`).
+  before removing anything (`installer/KikuLink.iss`, `RemoveService`).
 
 #### Other pipe clients
 
@@ -914,15 +914,15 @@ build) copies without checking.
 These commands show the service's state without changing it:
 
 ```
-sc qc BlueCaster
-sc queryex BlueCaster
-sc qfailure BlueCaster
-icacls "%ProgramFiles%\BlueCaster Service"
+sc qc KikuLink
+sc queryex KikuLink
+sc qfailure KikuLink
+icacls "%ProgramFiles%\KikuLink Service"
 ```
 
 Logs:
 
-- The service's log is in `%ProgramData%\BlueCaster\logs`, which only an
+- The service's log is in `%ProgramData%\KikuLink\logs`, which only an
   elevated prompt can read.
 - Setup and the uninstaller write their logs to `%TEMP%\Setup Log <date> #<n>.txt`.
 
@@ -930,13 +930,13 @@ Logs:
 
 At any point:
 
-1. From an elevated prompt in the per-user folder (`%LOCALAPPDATA%\BlueCaster`),
-   run `bluecaster-core.exe --service-setup remove`. The copy in the service
+1. From an elevated prompt in the per-user folder (`%LOCALAPPDATA%\KikuLink`),
+   run `kikulink-core.exe --service-setup remove`. The copy in the service
    folder removes the service too, but cannot delete its own folder.
-2. If the tool fails, run `sc stop BlueCaster` and `sc delete BlueCaster`,
+2. If the tool fails, run `sc stop KikuLink` and `sc delete KikuLink`,
    then delete the service folder.
 3. To remove the service's data as well, add `--remove-data` or delete
-   `%ProgramData%\BlueCaster`.
+   `%ProgramData%\KikuLink`.
 
 The user's own folder is not affected.
 
@@ -951,20 +951,20 @@ step 1, and run the newer one's setup in step 9. The version comes from
 `Cargo.toml`, so two local builds with different numbers work too.
 
 1. **Install the per-user app** (the older build).
-   - Look at: nothing asks for administrator rights, `sc query BlueCaster`
+   - Look at: nothing asks for administrator rights, `sc query KikuLink`
      reports that the service does not exist, and there is no
-     `BlueCaster Service` folder.
+     `KikuLink Service` folder.
    - Undo: uninstall.
 2. **Add the service.** Turn on developer mode. On **Developer**, in
    **Bluetooth keyboards and mice**, click **Add** in the row **Also on the
    sign-in screen and in administrator windows**, then confirm.
    - Look at:
-     - exactly one UAC prompt, for `bluecaster-core.exe` from the per-user folder
+     - exactly one UAC prompt, for `kikulink-core.exe` from the per-user folder
      - afterwards the row shows **Added**
-     - `sc qc BlueCaster` shows `AUTO_START`, `LocalSystem` and the program in
+     - `sc qc KikuLink` shows `AUTO_START`, `LocalSystem` and the program in
        the service folder
-     - the folder holds `bluecaster-core.exe` and `bluecaster-driver.exe` and
-       no `bluecaster.exe`
+     - the folder holds `kikulink-core.exe` and `kikulink-driver.exe` and
+       no `kikulink.exe`
      - `icacls` shows full access only for SYSTEM and Administrators
      - in each file's **Properties > Digital Signatures**, the signer is the
        same as on the per-user files (signed builds only)
@@ -994,7 +994,7 @@ step 1, and run the newer one's setup in step 9. The version comes from
    - Undo: none needed.
 7. **Restart to the sign-in screen.** Restart Windows. Sign in with the
    Bluetooth keyboard only.
-   - Look at: `sc queryex BlueCaster` shows `RUNNING` with a process ID,
+   - Look at: `sc queryex KikuLink` shows `RUNNING` with a process ID,
      input works on the sign-in screen, and headphones reconnect after sign-in.
    - Undo: none needed.
 8. **Fast user switching.** Create a second local user. Start playback.
@@ -1004,14 +1004,14 @@ step 1, and run the newer one's setup in step 9. The version comes from
      - the first user's stream stops
      - input works for the second user
      - the second user's window connects to the service (or shows its own
-       state if BlueCaster is not installed for that user)
+       state if KikuLink is not installed for that user)
    - Switch back. Look at: no key stays held.
    - Undo: delete the second user.
 9. **Update with a version mismatch.** As the first user, run the newer setup.
    - Look at:
      - Setup asks for no administrator rights.
      - Setup closes the window but leaves the service running:
-       `sc queryex BlueCaster` shows the same process ID as before.
+       `sc queryex KikuLink` shows the same process ID as before.
      - Input keeps working during and after Setup.
      - When the window starts again, the window says that the service needs
        an update and shows both versions. Nothing plays yet.
@@ -1019,38 +1019,38 @@ step 1, and run the newer one's setup in step 9. The version comes from
      changes, and the window still asks for the update.
    - Click **Update** again and choose **Yes**. Look at:
      - one UAC prompt, then the window connects and playback works
-     - the service folder's `bluecaster-core.exe` has the new version
+     - the service folder's `kikulink-core.exe` has the new version
        (**Properties > Details**)
    - Undo: restore the snapshot, or remove the service and install the older
      build again.
 10. **Held key and a killed helper.** Hold down a key on the Bluetooth
-    keyboard, and end `bluecaster-core.exe --input-helper` in Task Manager
+    keyboard, and end `kikulink-core.exe --input-helper` in Task Manager
     run as administrator.
     - Look at: the key is released when the next helper starts.
-    - Then run `sc stop BlueCaster`. Look at: the service stops within a few
+    - Then run `sc stop KikuLink`. Look at: the service stops within a few
       seconds, and no key stays held.
-    - Undo: `sc start BlueCaster`.
+    - Undo: `sc start KikuLink`.
 11. **Remove from the app.** Click **Remove**, leave **Also delete the
     service's settings and pairings** off, and confirm.
     - Look at:
       - one UAC prompt
-      - `sc query BlueCaster` reports that the service does not exist
-      - the service folder is gone, and `%ProgramData%\BlueCaster` remains
+      - `sc query KikuLink` reports that the service does not exist
+      - the service folder is gone, and `%ProgramData%\KikuLink` remains
       - the window starts and uses the per-user core again
     - Undo: step 2.
 12. **Uninstall with the service present.** Add the service again (step 2).
-    Uninstall BlueCaster in **Settings > Apps**.
-    - Look at: the uninstall page lists **Remove the BlueCaster service**,
+    Uninstall KikuLink in **Settings > Apps**.
+    - Look at: the uninstall page lists **Remove the KikuLink service**,
       checked, above the other choices. With **Delete user data** checked,
-      the data line also names `%ProgramData%\BlueCaster`.
+      the data line also names `%ProgramData%\KikuLink`.
     - First click **Uninstall** and choose **No** in the UAC prompt. Look at:
-      a message says that BlueCaster was not uninstalled, and the app, its
+      a message says that KikuLink was not uninstalled, and the app, its
       files and the service all remain.
     - Then uninstall again and choose **Yes**. Look at:
       - one UAC prompt for the service
       - the window closes
       - the service and its folder are gone
-      - `%ProgramData%\BlueCaster` is gone too if **Delete user data** was checked
+      - `%ProgramData%\KikuLink` is gone too if **Delete user data** was checked
       - **Restore the original Bluetooth driver** works as it does without
         the service, except for adapters assigned while the service ran (see
         "Still to do", item 4)
@@ -1058,7 +1058,7 @@ step 1, and run the newer one's setup in step 9. The version comes from
 
 {: .warning }
 Ctrl+Alt+Del from a Bluetooth keyboard works only if a Windows policy lets
-services send it, and BlueCaster never changes that policy. The policy's
+services send it, and KikuLink never changes that policy. The policy's
 value name and numbers in `win-sys/src/input_desktop.rs` and in "The input
 helper" are unverified. Check them against Microsoft's documentation before
 relying on them.

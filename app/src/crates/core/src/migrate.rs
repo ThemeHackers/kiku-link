@@ -91,8 +91,8 @@ mod old {
     /// v1's files that mean "v1 used this folder" even without settings.json
     pub const V1_FILES: [&str; 3] = ["profiles.json", DEVICES, LINK_KEYS];
     /// The daily logs: `<prefix>core.YYYY-MM-DD.log`; 2.0.x wrote a2dpwb-
-    /// (compat), builds of the rename before schema 8 bluecaster-
-    pub const LOG_PREFIXES: [&str; 2] = ["a2dpwb-", "bluecaster-"];
+    /// (compat), builds of the rename before schema 8 kikulink-
+    pub const LOG_PREFIXES: [&str; 2] = ["a2dpwb-", "kikulink-"];
 }
 
 /// Where the copy of a v1 folder is assembled; renamed when complete
@@ -104,12 +104,12 @@ const BACKUP_README: &str = "\
 This folder is a copy of the settings folder (%APPDATA%\\A2DPWB) as A2DP Windows
 Bridge v1 left it. Version 2 made it once, before it first used the folder.
 
-To go back to v1 with these settings: exit BlueCaster (tray icon > Exit), copy
+To go back to v1 with these settings: exit KikuLink (tray icon > Exit), copy
 the files of this folder into %APPDATA%\\A2DPWB (create it), then start v1.
 Pairings (link_keys.txt) made since are kept only if you leave link_keys.txt
 out of the copy.
 
-Nothing reads this folder; it can be deleted once BlueCaster works for you.
+Nothing reads this folder; it can be deleted once KikuLink works for you.
 ";
 
 /// What [`prepare`] did
@@ -433,14 +433,14 @@ fn upgrade_v2(dir: &Path, report: &mut Report) {
 }
 
 const BACKUP_V2_README: &str = "\
-This folder is a copy of the small files of the BlueCaster settings folder as
+This folder is a copy of the small files of the KikuLink settings folder as
 version 2.0.x left them (settings, profiles, known devices, pairings, adapter
 records). Version 3.0.0 made it once, before it moved the files into sub
 folders.
 
 To go back to 2.0.x: first copy the files of this folder into
 %APPDATA%\\A2DPWB (create it), then uninstall 3.0.0 and install 2.0.x. Copy
-first: uninstalling with 'Delete user data' ticked removes %APPDATA%\\BlueCaster,
+first: uninstalling with 'Delete user data' ticked removes %APPDATA%\\KikuLink,
 this folder included.
 
 Nothing reads this folder; it can be deleted once 3.0.0 works for you.
@@ -579,7 +579,7 @@ mod tests {
     struct TempDir(std::path::PathBuf);
     impl TempDir {
         fn new(name: &str) -> TempDir {
-            let d = std::env::temp_dir().join(format!("bluecaster-migrate-{name}-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("kikulink-migrate-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             TempDir(d)
@@ -609,7 +609,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("firmware")).unwrap();
         std::fs::write(dir.join("firmware").join("rtl8761bu_fw.bin"), [1u8, 2, 3]).unwrap();
         std::fs::create_dir_all(dir.join("logs")).unwrap();
-        std::fs::write(dir.join("logs").join("bluecaster.log"), "v2's log").unwrap();
+        std::fs::write(dir.join("logs").join("kikulink.log"), "v2's log").unwrap();
 
         let r = prepare(dir);
         assert_eq!(
@@ -930,8 +930,8 @@ mod tests {
         w("logs/recorder-20261027_120000.tmp", "rec");
         w("logs/verbose.json", "{}");
         w("logs/hci/hci-20261027_120000-x.pklg", "pklg");
-        w("logs/crash/bluecaster-core-20261027-120000-000.txt", "crash");
-        w("logs/bundles/bluecaster-diag-20261027_120000.zip", "zip");
+        w("logs/crash/kikulink-core-20261027-120000-000.txt", "crash");
+        w("logs/bundles/kikulink-diag-20261027_120000.zip", "zip");
     }
 
     #[test]
@@ -979,9 +979,9 @@ mod tests {
             "logs/2000-01-02/",
             "logs/2000-01-02/core.log",
             "logs/bundles/",
-            "logs/bundles/bluecaster-diag-20261027_120000.zip",
+            "logs/bundles/kikulink-diag-20261027_120000.zip",
             "logs/crash/",
-            "logs/crash/bluecaster-core-20261027-120000-000.txt",
+            "logs/crash/kikulink-core-20261027-120000-000.txt",
             "logs/hci/",
             "logs/hci/hci-20261027_120000-x.pklg",
             "logs/verbose.json",

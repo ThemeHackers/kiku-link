@@ -1,7 +1,7 @@
 //! Starting with Windows: the value under
 //! HKCU\Software\Microsoft\Windows\CurrentVersion\Run, in the format v1
 //! system_integration.cpp writes it (REG_SZ with the quoted program path and
-//! its arguments). Value name "BlueCaster" since 3.0.0; v1 and 2.0.x used
+//! its arguments). Value name "KikuLink"; v1 and 2.0.x used
 //! "A2DPWB" ([`OLD_VALUE_NAME`]), which the core takes over at start.
 //!
 //! Also holds the small registry helpers the driver module uses.
@@ -18,8 +18,8 @@ use windows::core::{HSTRING, PCWSTR};
 
 /// The Run key, under HKEY_CURRENT_USER
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// The value name of the core's entry (3.0.0 on)
-pub const VALUE_NAME: &str = "BlueCaster";
+/// The value name of the core's entry
+pub const VALUE_NAME: &str = "KikuLink";
 /// The value name v1 (A2DPWB.exe) and 2.0.x (a2dpwb-core.exe) used. The core
 /// moves an entry of its own (or of v1) under it to [`VALUE_NAME`] at start
 /// and leaves any other program's alone. Can be removed 6–12 months after
@@ -70,7 +70,7 @@ pub fn remove(value_name: &str) -> windows::core::Result<bool> {
     r
 }
 
-/// `"C:\path\bluecaster.exe" --minimized`: the program path quoted (it may
+/// `"C:\path\kikulink.exe" --minimized`: the program path quoted (it may
 /// contain spaces), then the arguments, as v1 RegisterStartup builds it
 pub fn command_line(exe: &Path, args: &str) -> String {
     let exe = exe.display();
@@ -279,20 +279,20 @@ mod tests {
     #[test]
     fn command_line_quotes_the_path() {
         assert_eq!(
-            command_line(Path::new(r"C:\Program Files\BlueCaster\bluecaster.exe"), "--minimized"),
-            r#""C:\Program Files\BlueCaster\bluecaster.exe" --minimized"#
+            command_line(Path::new(r"C:\Program Files\KikuLink\kikulink.exe"), "--minimized"),
+            r#""C:\Program Files\KikuLink\kikulink.exe" --minimized"#
         );
         assert_eq!(command_line(Path::new(r"C:\a.exe"), ""), r#""C:\a.exe""#);
     }
 
     #[test]
     fn program_of_reads_the_path_back() {
-        let exe = Path::new(r"C:\Program Files\BlueCaster\bluecaster-core.exe");
+        let exe = Path::new(r"C:\Program Files\KikuLink\kikulink-core.exe");
         assert_eq!(program_of(&command_line(exe, "--background")).as_deref(), Some(exe));
         assert_eq!(program_of(&command_line(exe, "")).as_deref(), Some(exe));
         assert_eq!(
-            program_of(r"C:\BlueCaster\A2DPWB.exe --minimized").as_deref(),
-            Some(Path::new(r"C:\BlueCaster\A2DPWB.exe"))
+            program_of(r"C:\KikuLink\A2DPWB.exe --minimized").as_deref(),
+            Some(Path::new(r"C:\KikuLink\A2DPWB.exe"))
         );
         assert_eq!(program_of(r#"  "C:\x y\a.exe"#).as_deref(), Some(Path::new(r"C:\x y\a.exe"))); // unclosed quote
         assert_eq!(program_of(""), None);
@@ -302,11 +302,11 @@ mod tests {
     /// Writes only under a throwaway HKCU key, deleted afterwards
     #[test]
     fn set_get_remove_roundtrip() {
-        let subkey = format!(r"Software\BlueCaster_test_autostart_{}", std::process::id());
-        let name = "BlueCaster_test";
+        let subkey = format!(r"Software\KikuLink_test_autostart_{}", std::process::id());
+        let name = "KikuLink_test";
         assert_eq!(get_in(&subkey, name).unwrap(), None);
         assert!(!remove_in(&subkey, name).unwrap());
-        let cmd = command_line(Path::new(r"C:\Program Files\BlueCaster\bluecaster.exe"), "--minimized");
+        let cmd = command_line(Path::new(r"C:\Program Files\KikuLink\kikulink.exe"), "--minimized");
         set_in(&subkey, name, &cmd).unwrap();
         assert_eq!(get_in(&subkey, name).unwrap().as_deref(), Some(cmd.as_str()));
         assert!(remove_in(&subkey, name).unwrap());

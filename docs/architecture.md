@@ -17,24 +17,24 @@ nav_order: 5
 
 ## Overview
 
-BlueCaster brings high-quality Bluetooth codecs to Windows without a kernel driver.
+KikuLink brings high-quality Bluetooth codecs to Windows without a kernel driver.
 
 - **Codecs**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ and SBC, plus LC3 over LE Audio (experimental).
-- **Windows' own Bluetooth stack**: supports only SBC, classic aptX and AAC (Windows 11 only) for A2DP. BlueCaster adds the others.
+- **Windows' own Bluetooth stack**: supports only SBC, classic aptX and AAC (Windows 11 only) for A2DP. KikuLink adds the others.
 - **Transport**: **BTstack + WinUSB**. Everything runs in user mode, so no driver signing is needed.
-- **Language**: BlueCaster 2.0 is written in Rust.
+- **Language**: KikuLink 3.x is written in Rust.
   - The C libraries that cannot be replaced (BTstack and the codec encoders) are compiled from source and called through small FFI crates.
   - Everything else is Rust, the SBC encoder included.
 
 ## Processes
 
-BlueCaster runs as up to three programs:
+KikuLink runs as up to three programs:
 
 | Program | Runs | Does |
 |:--------|:-----|:-----|
-| `bluecaster-core.exe` | While BlueCaster is running (started by the window, the Start menu or **Start with Windows**) | Bluetooth, audio capture and encoding, profiles and settings, the tray icon and its menu, the IPC server. `--cli` runs the same core from a console instead |
-| `bluecaster.exe` | Only while a window is open (exits 3 minutes after the last one was closed) | The main window and the tray flyout (Rust, GPUI). Holds no state of its own |
-| `bluecaster-driver.exe` | Briefly, with administrator rights (UAC), for a driver change or key import | Assigns WinUSB to an adapter, restores the adapter's previous driver, or reads the link keys that Windows' Bluetooth stores for an adapter (`windows-keys`), then exits |
+| `kikulink-core.exe` | While KikuLink is running (started by the window, the Start menu or **Start with Windows**) | Bluetooth, audio capture and encoding, profiles and settings, the tray icon and its menu, the IPC server. `--cli` runs the same core from a console instead |
+| `kikulink.exe` | Only while a window is open (exits 3 minutes after the last one was closed) | The main window and the tray flyout (Rust, GPUI). Holds no state of its own |
+| `kikulink-driver.exe` | Briefly, with administrator rights (UAC), for a driver change or key import | Assigns WinUSB to an adapter, restores the adapter's previous driver, or reads the link keys that Windows' Bluetooth stores for an adapter (`windows-keys`), then exits |
 
 ```mermaid
 ---
@@ -44,9 +44,9 @@ config:
     rankSpacing: 30
 ---
 flowchart TB
-    ui["bluecaster.exe:<br>window and tray flyout<br>(GPUI)"]
+    ui["kikulink.exe:<br>window and tray flyout<br>(GPUI)"]
     src["Windows audio:<br>system loopback / virtual device /<br>one app"]
-    subgraph core["bluecaster-core.exe"]
+    subgraph core["kikulink-core.exe"]
         ctl["Tray menu / IPC server /<br>CLI (--cli)"] --> svc["Core service: connection<br>state machine, codec selection,<br>profiles, reconnect"]
         svc --> cap["WASAPI capture"]
         cap -- PCM --> enc["Encoder pipeline:<br>LDAC / aptX family / LHDC V5 /<br>Opus / AAC / SBC"]
@@ -56,7 +56,7 @@ flowchart TB
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB Bluetooth adapter<br>(WinUSB driver)"]
     usb -. Bluetooth .-> hp["Headphones / speakers"]
-    usb -.-|SetupAPI| drv["bluecaster-driver.exe (elevated):<br>assign / restore WinUSB,<br>read Windows' link keys"]
+    usb -.-|SetupAPI| drv["kikulink-driver.exe (elevated):<br>assign / restore WinUSB,<br>read Windows' link keys"]
 ```
 
 - **The core is not a Windows service.**
@@ -69,11 +69,11 @@ flowchart TB
   - The window receives a snapshot of the core's state, then each change.
   - Closing the window, or a window crash, does not stop the audio.
   - Closing only hides the window, so reopening it from the tray is instant.
-- **The command line uses the same core.** `bluecaster-core.exe --cli` runs the core without the tray or IPC. The emulator test uses this mode.
+- **The command line uses the same core.** `kikulink-core.exe --cli` runs the core without the tray or IPC. The emulator test uses this mode.
 
 ## Transport: BTstack + WinUSB
 
-BlueCaster bypasses the Windows Bluetooth stack entirely and talks directly to a USB Bluetooth adapter.
+KikuLink bypasses the Windows Bluetooth stack entirely and talks directly to a USB Bluetooth adapter.
 
 - **WinUSB**: Microsoft's signed generic USB driver.
 - **BTstack**: a source-available Bluetooth stack (non-commercial license). BTstack implements HCI, L2CAP, AVDTP and A2DP in user mode.
@@ -93,14 +93,14 @@ BlueCaster bypasses the Windows Bluetooth stack entirely and talks directly to a
 1. The user assigns WinUSB to a USB Bluetooth adapter, in the app (**Adapter > Replace with WinUSB driver**, see [Driver Assignment](#driver-assignment)) or with Zadig
 2. The `hci-transport` crate opens the adapter through WinUSB with `nusb` and connects it to BTstack as its HCI transport
 3. BTstack sends HCI commands to initialize the Bluetooth controller
-4. For Realtek, Intel and Broadcom adapters, BlueCaster uploads firmware if needed
+4. For Realtek, Intel and Broadcom adapters, KikuLink uploads firmware if needed
 5. BTstack establishes an ACL connection and opens L2CAP channels (PSM 0x0019)
 6. AVDTP signaling discovers remote SEPs and negotiates codecs
 7. Encoded audio is sent as AVDTP media packets over L2CAP
 
 ```mermaid
 sequenceDiagram
-    participant App as BlueCaster (BTstack)
+    participant App as KikuLink (BTstack)
     participant Ad as USB adapter
     participant Sink as Headphones
     App->>Ad: Open via WinUSB, HCI reset / init
@@ -152,13 +152,13 @@ The code is one Cargo workspace (`Cargo.toml` at the repository root) in five la
 | 3. Engine | `session-host` | Runs the session-bound work (device lists, capture, playback) behind one facade, `SessionHost`, either in the core's process or in the session agent (`--session-agent`) over a named pipe |
 | 3. Engine | `bt-host` | Runs BTstack on its own thread, driven by commands and typed events: GAP, A2DP Source, AVRCP, SDP, RFCOMM channels for the passthrough (`rfcomm.*`), link keys, a device's SDP services, AFH, firmware loading and chip loaders (`bringup`), the chip probe and chip scripts, HCI capture (`.pklg`), LE Audio (`le/`) |
 | 3. Engine | `pipeline` | PCM rings, format conversion, downmix, encoding, media payloads, pacing, ABR |
-| 4. Core | `bluecaster-core` (directory `core`) | The state machine, reconnects, sleep / resume, profiles, settings and the v1 migration, volume sync, the output mute, update check, Realtek firmware download, the receiver test client, statistics, vendor protocols (`vendor/`) |
+| 4. Core | `kikulink-core` (directory `core`) | The state machine, reconnects, sleep / resume, profiles, settings and the v1 migration, volume sync, the output mute, update check, Realtek firmware download, the receiver test client, statistics, vendor protocols (`vendor/`) |
 | 4. Core | `ipc` | The protocol types shared by core and window (serde; TypeScript types generated with `ts-rs`) and the pipe framing |
 | 4. Core | `ui-model` | The window's logic without the window: the core's state as the window sees it, translations, formatting and the screens' rules; plain `cargo test` covers all of it |
 | 4. Core | `ui-host` | The window process's non-UI work: the connection to the core, in-app updates (signatures checked with `minisign-verify`), the service add-on, single-instance handling and the log |
-| 5. Programs | `bluecaster-core-exe` (`app/src/core`) | `bluecaster-core.exe`: core, tray (`tray-icon` on a `tao` event loop), IPC server, `--cli` |
-| 5. Programs | `bluecaster-ui` (`app/src/ui`) | `bluecaster.exe`: the screens, controls and theme, built on GPUI (`gpui-kit`), and the tray flyout window |
-| 5. Programs | `bluecaster-driver` (`app/src/driver`) | `bluecaster-driver.exe`: the elevated helper |
+| 5. Programs | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: core, tray (`tray-icon` on a `tao` event loop), IPC server, `--cli` |
+| 5. Programs | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: the screens, controls and theme, built on GPUI (`gpui-kit`), and the tray flyout window |
+| 5. Programs | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: the elevated helper |
 
 ## Audio Path and Threads
 
@@ -192,7 +192,7 @@ flowchart TD
 
 ## Core and IPC
 
-The window talks to the core over the user's named pipe `\\.\pipe\bluecaster-<user SID>`. The pipe's DACL admits only that user. Messages are length-prefixed JSON frames.
+The window talks to the core over the user's named pipe `\\.\pipe\kikulink-<user SID>`. The pipe's DACL admits only that user. Messages are length-prefixed JSON frames.
 
 ### Connection sequence
 
@@ -236,7 +236,7 @@ When the PC goes to sleep, the core stops BTstack without counting the lost link
 
 ## Driver Assignment {#driver-assignment}
 
-Windows 8 and later include the Microsoft-signed WinUSB driver (`winusb.inf`). `bluecaster-driver.exe` does what Device Manager's "Update driver > Let me pick > WinUsb Device" does, through SetupAPI:
+Windows 8 and later include the Microsoft-signed WinUSB driver (`winusb.inf`). `kikulink-driver.exe` does what Device Manager's "Update driver > Let me pick > WinUsb Device" does, through SetupAPI:
 
 1. Open the adapter by its device instance ID.
 2. Write a `DeviceInterfaceGUIDs` value to its `Device Parameters`, so that WinUSB registers a device interface for it.
@@ -255,8 +255,8 @@ Windows 8 and later include the Microsoft-signed WinUSB driver (`winusb.inf`). `
 
 ```mermaid
 sequenceDiagram
-    participant Core as bluecaster-core
-    participant Drv as bluecaster-driver (elevated)
+    participant Core as kikulink-core
+    participant Drv as kikulink-driver (elevated)
     participant Win as Windows (SetupAPI)
     Core->>Drv: start with a UAC prompt
     alt Assign
@@ -342,7 +342,7 @@ The 2.0.2 betas had one codec order for all devices, `auto_order` in settings.js
 - `a2dp_source_establish_stream()` — Connect to A2DP sink
 - `a2dp_source_set_config_other()` — Configure vendor-specific codec
 - `a2dp_source_stream_send_media_payload_rtp()` — Send encoded audio with an RTP header (LDAC, aptX HD, AAC, SBC, SBC XQ, LHDC V5, Opus)
-- `a2dp_source_stream_send_media_packet()` — Send raw media packets without an RTP header (aptX, aptX LL, FastStream), or with BlueCaster's own RTP header (aptX Adaptive)
+- `a2dp_source_stream_send_media_packet()` — Send raw media packets without an RTP header (aptX, aptX LL, FastStream), or with KikuLink's own RTP header (aptX Adaptive)
 
 ### Audio capture (`audio-capture`)
 
@@ -353,11 +353,11 @@ Captures audio in real time using the Windows Audio Session API.
 - **Application mode**: waits for the application to start, and resumes capturing it after a restart
 - **App volume** (`mixer`): sets an app's volume and mute on the default output, as Windows' volume mixer does.
   - A session's volume applies to loopback capture.
-  - This holds even while the core mutes that output during a System Loopback stream (`bluecaster-core::mute_output`).
+  - This holds even while the core mutes that output during a System Loopback stream (`kikulink-core::mute_output`).
 
-### Vendor protocols (`bluecaster-core::vendor`)
+### Vendor protocols (`kikulink-core::vendor`)
 
-Some earbuds offer a codec or bit rate only after the vendor's app switches on a mode through the earbuds' own RFCOMM service. A module per vendor does the same over BlueCaster's link and recognizes the earbuds by the maker's ID in their Device ID record. For earbuds without that record, the module looks for a service that only that vendor's earbuds offer. It never goes by the device's name, because the user can change that.
+Some earbuds offer a codec or bit rate only after the vendor's app switches on a mode through the earbuds' own RFCOMM service. A module per vendor does the same over KikuLink's link and recognizes the earbuds by the maker's ID in their Device ID record. For earbuds without that record, the module looks for a service that only that vendor's earbuds offer. It never goes by the device's name, because the user can change that.
 
 | Vendor | Runs when | What the module does |
 |:-------|:----------|:---------------------|
@@ -369,9 +369,9 @@ Developer mode's Vendors tab sets when each module runs (Auto, Always, Never) an
 ### Pairings (`link_keys`, `win-sys::bt_keys`)
 
 - **Link keys** are stored in `link_keys.txt`.
-- **Import from Windows**: when devices are added, the core can import the keys that Windows' Bluetooth stack stored for the adapter BlueCaster now uses.
-  - `bluecaster-driver.exe windows-keys` reads them (one UAC prompt).
-  - Keys BlueCaster already has are kept.
+- **Import from Windows**: when devices are added, the core can import the keys that Windows' Bluetooth stack stored for the adapter KikuLink now uses.
+  - `kikulink-driver.exe windows-keys` reads them (one UAC prompt).
+  - Keys KikuLink already has are kept.
   - Imported audio devices are saved under their Windows names.
 - **Developer mode** shows a device's link key and the SDP services the device lists.
 
@@ -381,7 +381,7 @@ Developer mode's Vendors tab sets when each module runs (Auto, Always, Never) an
 - Other users cannot read them, and neither can another PC if the files are copied there.
 - Plain-text files from earlier versions are read and rewritten encrypted.
 - A file that cannot be decrypted is kept as `<name>.undecryptable`, and its devices are paired again.
-- BlueCaster keeps BTstack's LE TLV itself (the `TlvStore` of `btstack-sys`, with the content `btstack_tlv_windows` wrote).
+- KikuLink keeps BTstack's LE TLV itself (the `TlvStore` of `btstack-sys`, with the content `btstack_tlv_windows` wrote).
 - `keys_for_windows.json`, which the elevated helper reads during a restore, stays plain text, because the helper may run as another administrator. The file is deleted when the helper exits.
 
 ### Audio Encoders
@@ -390,7 +390,7 @@ Developer mode's Vendors tab sets when each module runs (Auto, Always, Never) an
 |---------|---------|---------|----------|
 | LHDC V5 | lhdcv5-enc (C port of the AOSP encoder) | 400/500/900/1000 kbps (Low/Medium/Medium-High/High), at most the sink's listed maximum, ABR 160–400 kbps | 16/24-bit, 5 ms frames, 2-byte media payload header, RTP header; low latency where the sink lists it (encodes every 10 ms instead of 20; with ABR off, adds the queue guard below) |
 | LDAC | libldac (AOSP) | 330/660/990 kbps | High/Medium/Low (HQ/SQ/MQ) modes, ABR |
-| aptX Adaptive | aptx-adaptive (pure-Rust encoder of AKS-Logic/aptx-adaptive-linux, MIT) | 427 kbps High, 265 kbps Low Latency (R2 sinks: 270); ABR steps down to 364/318 (R2: 270/204) | 48 kHz stereo (96 kHz in High when chosen, to an R2 sink that lists it: 646/340/255 kbps), 24-bit; one codec packet per media packet behind BlueCaster's own RTP header; ABR in High; Auto takes it after LHDC V5 and LDAC |
+| aptX Adaptive | aptx-adaptive (pure-Rust encoder of AKS-Logic/aptx-adaptive-linux, MIT) | 427 kbps High, 265 kbps Low Latency (R2 sinks: 270); ABR steps down to 364/318 (R2: 270/204) | 48 kHz stereo (96 kHz in High when chosen, to an R2 sink that lists it: 646/340/255 kbps), 24-bit; one codec packet per media packet behind KikuLink's own RTP header; ABR in High; Auto takes it after LHDC V5 and LDAC |
 | Opus | libopus 1.6.1 | 256 kbps (stereo; mono half) | Android's A2DP Opus: 48 kHz, 20 ms frames (10 ms if the sink has only that), constrained VBR capped to the media payload, one frame per packet, 1-byte media payload header, RTP header |
 | SSC | ssc-enc (open-source SSC encoder, built on libopus 1.1's CELT) | 192 kbps (96 kHz: 584); ABR steps down to 128/88 (96 kHz: 291/152); at most 128 to a sink without the unlimited flag | Samsung Scalable / Seamless Codec, developer mode only: 44.1/48 kHz 16-bit, 48 kHz 24-bit, 96 kHz 24-bit, stereo; 864-sample frames with a 4-byte header that states the bit rate; one frame per packet (two at 291 and 152 kbps), no media payload header, RTP header |
 | aptX HD | libopenaptx | 576 kbps | 24-bit input, fixed rate, RTP header |
@@ -414,7 +414,7 @@ Applies when low latency is on and ABR is off.
 - **Stages**: Android's stages, 160 to 400 kbps (256 to 400 at 96 and 192 kHz).
 - **Drop**: same as Android. Every 4 packets sent, if the average send queue is above 0, the bit rate drops to the lowest stage.
 - **Stream start**: in the first 3 s of a stream, the bit rate drops only when the queue averages 4 packets or more.
-- **Climb**: BlueCaster's own. Android waits 3000 packets per stage (about a minute). BlueCaster climbs one stage per 5 s of an empty queue.
+- **Climb**: KikuLink's own. Android waits 3000 packets per stage (about a minute). KikuLink climbs one stage per 5 s of an empty queue.
 - **Retry**: a stage where the queue backed up is retried after the same wait as SBC's: 10 s, doubled for each new stall there, up to 2 minutes.
 
 #### Extended ABR
@@ -465,25 +465,25 @@ Codec information element sizes (including the 6-byte vendor/codec ID):
 - **aptX**: 7 bytes (byte 6 = sample rate / channel mode)
 - **aptX HD**: 11 bytes (byte 6 as aptX, plus 4 reserved bytes); stereo is required
 - **aptX LL**: 8 bytes, or 17 bytes when the sink sets the extended ("new caps") flag.
-  - BlueCaster registers one aptX LL endpoint and configures the stream with the vendor ID the sink used.
+  - KikuLink registers one aptX LL endpoint and configures the stream with the vendor ID the sink used.
 - **LHDC V5**: 11 bytes (Android `a2dp_vendor_lhdcv5_constants.h`). Stereo only.
   - Byte 6: sample rates (0x20 44.1k, 0x10 48k, 0x04 96k, 0x01 192k)
   - Byte 7: bit depth (0x04 16-bit, 0x02 24-bit) and the sink's min/max bit rate limits
   - Byte 8: codec sub-version (0x01 = V5 ver.1) and 0x10 = 5 ms frames
   - Bytes 9-10: optional features (low latency, lossless, JAS, AR, META)
-  - BlueCaster asks for low latency (byte 9, 0x40) when low latency is on in the LHDC V5 settings and the sink lists it. BlueCaster offers none of the other features.
+  - KikuLink asks for low latency (byte 9, 0x40) when low latency is on in the LHDC V5 settings and the sink lists it. KikuLink offers none of the other features.
   - The sink's bit rate limits are echoed back in the configuration and applied to the encoder, as Android does.
   - Media packets carry a 2-byte payload header: frame count << 2 (latency bits 0) and a sequence number.
 - **FastStream**: 8 bytes (PipeWire `a2dp_faststream_t`).
   - Byte 6: direction (0x01 sink = music, 0x02 source = voice)
   - Byte 7: low nibble the sink rates (0x2 44.1k, 0x1 48k), high nibble the source rate (0x2 16k)
-  - BlueCaster offers and configures the music direction only.
+  - KikuLink offers and configures the music direction only.
 - **Opus**: 7 bytes (Android `a2dp_vendor_opus_constants.h`).
   - Byte 6: bits 2..0 channel mode (0x01 mono, 0x02 stereo, 0x04 dual mono), bits 4..3 frame duration (0x08 10 ms, 0x10 20 ms), bit 7 48 kHz
-  - BlueCaster offers mono and stereo, 10 and 20 ms, and configures 20 ms stereo (mono only for mono input to a sink that has it).
+  - KikuLink offers mono and stereo, 10 and 20 ms, and configures 20 ms stereo (mono only for mono input to a sink that has it).
   - Media packets carry one Opus packet behind a 1-byte payload header (frame count 1 in the low 4 bits).
 - **aptX Adaptive**: 40 bytes.
-  - BTstack's capability event cuts the sink's codec information to 30 bytes, which still hold everything BlueCaster uses.
+  - BTstack's capability event cuts the sink's codec information to 30 bytes, which still hold everything KikuLink uses.
   - SET_CONFIGURATION: 48 kHz with source type 2 (host encoder: the sink times playback itself), stereo.
   - An R1 sink gets its own target-latency bytes back, with LL0 raised to at least 80 ms and a zero HQ latency replaced by 200 ms.
   - An R2 sink gets the source's own R2 block.
@@ -496,9 +496,9 @@ Codec information element sizes (including the 6-byte vendor/codec ID):
 |:-----------|:-------|
 | 12-byte RTP header | LDAC, aptX HD, AAC, SBC, SBC XQ, LHDC V5, Opus |
 | **Without** an RTP header (as Android and PipeWire do), so the whole L2CAP MTU is available for aptX frames | aptX, aptX LL, FastStream |
-| BlueCaster's own 12-byte RTP header (BTstack adds none) | aptX Adaptive |
+| KikuLink's own 12-byte RTP header (BTstack adds none) | aptX Adaptive |
 
-**aptX Adaptive** sends one codec packet per media packet behind BlueCaster's own RTP header:
+**aptX Adaptive** sends one codec packet per media packet behind KikuLink's own RTP header:
 
 - Payload type 96
 - Sequence number +1 per packet
@@ -510,7 +510,7 @@ Codec information element sizes (including the 6-byte vendor/codec ID):
 
 ## Settings and Files
 
-Everything is stored in the settings folder, `%APPDATA%\BlueCaster`, or the folder named by the `BLUECASTER_CONFIG_DIR` environment variable.
+Everything is stored in the settings folder, `%APPDATA%\KikuLink`, or the folder named by the `KIKULINK_CONFIG_DIR` environment variable.
 
 | Path | Contents |
 |:-----|:---------|
@@ -539,8 +539,8 @@ Everything is stored in the settings folder, `%APPDATA%\BlueCaster`, or the fold
 
 ### Other folders
 
-- **Program folder**: `%LOCALAPPDATA%\BlueCaster\`. Holds the three programs, the uninstaller and `licenses\` (`licenses\README.txt`, `licenses\bluecaster\LICENSE...`, `licenses\third-party\...`).
-- **Firmware download cache**: `%TEMP%\bluecaster-cache`.
+- **Program folder**: `%LOCALAPPDATA%\KikuLink\`. Holds the three programs, the uninstaller and `licenses\` (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`).
+- **Firmware download cache**: `%TEMP%\kikulink-cache`.
 
 ### Upgrading from earlier versions
 
@@ -552,10 +552,10 @@ Everything is stored in the settings folder, `%APPDATA%\BlueCaster`, or the fold
 - **Cargo** builds the programs; they need no CMake.
   - Each `-sys` crate compiles its C library from the git submodule in `extern/` with MSVC in `build.rs`.
   - Only the developer tool `tools/a2dp_decode` is built with CMake.
-- **The window** is written in Rust like the rest, so Cargo alone builds `bluecaster.exe`.
+- **The window** is written in Rust like the rest, so Cargo alone builds `kikulink.exe`.
 - **TypeScript types** for third-party tools: `cargo test -p ipc export_bindings` generates TypeScript types of the IPC protocol from the Rust types into `app/src/crates/ipc/bindings`.
 - **Language files** (`app/lang/*.json`): the window and the core's tray menu both use them.
-- **Release**: `installer/build-release.ps1` makes the installer (Inno Setup, `installer/BlueCaster.iss`), the portable zip and the updater manifest. See [Building](building).
+- **Release**: `installer/build-release.ps1` makes the installer (Inno Setup, `installer/KikuLink.iss`), the portable zip and the updater manifest. See [Building](building).
 
 ## Important Considerations
 
@@ -563,8 +563,8 @@ Everything is stored in the settings folder, `%APPDATA%\BlueCaster`, or the fold
   - Realtek adapters, and Intel adapters in bootloader mode, need a firmware upload at startup.
   - The firmware of some adapters limits the achievable bit rate.
   - USB Bluetooth 5.0+ adapters generally work well for LDAC.
-- **Pairing**: BlueCaster uses SSP Just Works with General Bonding. Link keys are saved to a local file or imported from Windows' Bluetooth for the adapter.
-- **Second adapter recommended**: Keep the built-in Bluetooth for Windows and use a dedicated USB adapter for BlueCaster.
+- **Pairing**: KikuLink uses SSP Just Works with General Bonding. Link keys are saved to a local file or imported from Windows' Bluetooth for the adapter.
+- **Second adapter recommended**: Keep the built-in Bluetooth for Windows and use a dedicated USB adapter for KikuLink.
 - **Auto codec selection priority** (by sound quality, issue #86): LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
   - FastStream, Opus 05 and SSC are used only when chosen.
   - A chosen codec that the device no longer offers falls back to the first codec in the device's order that the device offers.

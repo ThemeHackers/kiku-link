@@ -5,7 +5,7 @@
 //! le_device_db holds NVM_NUM_DEVICE_DB_ENTRIES bonds. With all of them
 //! taken, a new one replaces the one stored first (not the one of a connected
 //! device); the patched le_device_db_tlv.c says so
-//! (`bluecaster_rs_le_bond_evicted`), and everything kept for the old device
+//! (`kikulink_rs_le_bond_evicted`), and everything kept for the old device
 //! goes with its bond: the new device has the same index. Unlike a bond the
 //! user forgets, nobody asked for this, so it is a warning in the log.
 
@@ -39,13 +39,13 @@ const CCC_ENTRY_LEN: usize = 8;
 /// CCC values att_server keeps, for all bonded clients together
 pub fn ccc_slots() -> u32 {
     // SAFETY: returns a constant.
-    unsafe { ffi::bluecaster_ccc_slots() }
+    unsafe { ffi::kikulink_ccc_slots() }
 }
 
 /// The TLV tag of the CCC value in `slot` (below [`ccc_slots`])
 pub fn ccc_tag(slot: u32) -> u32 {
     // SAFETY: computes the tag from its argument alone.
-    unsafe { ffi::bluecaster_ccc_tag(slot) }
+    unsafe { ffi::kikulink_ccc_tag(slot) }
 }
 
 /// The le_device_db index of the client a stored CCC value belongs to; None
@@ -83,7 +83,7 @@ impl Stack {
 
 /// le_device_db_add dropped the bond `index` for a new one, not stored yet
 #[unsafe(no_mangle)]
-extern "C" fn bluecaster_rs_le_bond_evicted(index: c_int, addr_type: c_int, addr: *const u8) {
+extern "C" fn kikulink_rs_le_bond_evicted(index: c_int, addr_type: c_int, addr: *const u8) {
     guard((), || {
         let (Ok(index), false) = (usize::try_from(index), addr.is_null()) else { return };
         let mut a = [0u8; 6];

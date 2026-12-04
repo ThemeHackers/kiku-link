@@ -1,10 +1,10 @@
-//! The input helper: keyboards and mice of BlueCaster's adapter typed and
+//! The input helper: keyboards and mice of KikuLink's adapter typed and
 //! pointed on every Windows desktop, including the sign-in screen, the
 //! lock screen and UAC prompts.
 //!
 //! A process in a service's session 0 cannot pass input to the user's
 //! desktop, and `GetKeyState` has no desktop there. So the core starts a
-//! helper (`bluecaster-core.exe --input-helper <pipe>`) in the console
+//! helper (`kikulink-core.exe --input-helper <pipe>`) in the console
 //! session; in the service it runs as SYSTEM, which may attach to the
 //! secure desktop. As an ordinary process (tests, a headless core run by
 //! hand) it is a plain child of the core, running as the same user.

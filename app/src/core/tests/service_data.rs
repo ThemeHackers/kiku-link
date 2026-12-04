@@ -1,6 +1,6 @@
-//! `bluecaster-core.exe --headless --service-data <dir>`: service mode with
+//! `kikulink-core.exe --headless --service-data <dir>`: service mode with
 //! a temp folder as the service's, a temp folder as the user's
-//! (BLUECASTER_CONFIG_DIR) and a test instance of its own. The core's real
+//! (KIKULINK_CONFIG_DIR) and a test instance of its own. The core's real
 //! child agent reads the user's files, the core takes them into its folder
 //! once; a second start takes nothing. Only processes this test starts are
 //! ended; nothing outside the temp folders is written.
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const EXE: &str = env!("CARGO_BIN_EXE_bluecaster-core");
+const EXE: &str = env!("CARGO_BIN_EXE_kikulink-core");
 const WAIT: Duration = Duration::from_secs(40);
 
 const KEY_LINE: &str = "00-A2-D0-00-00-02 00112233445566778899aabbccddeeff 4\n";
@@ -34,8 +34,8 @@ fn start(inst: &str, user: &Path, service: &Path) -> Child {
     Command::new(EXE)
         .args(["--headless", "--test-shell", "--service-data"])
         .arg(service)
-        .env("BLUECASTER_INSTANCE", inst)
-        .env("BLUECASTER_CONFIG_DIR", user)
+        .env("KIKULINK_INSTANCE", inst)
+        .env("KIKULINK_CONFIG_DIR", user)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -77,7 +77,7 @@ fn run_until(inst: &str, user: &Path, service: &Path, lines: &[&str]) -> String 
 }
 
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("bluecaster-svc-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("kikulink-svc-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
@@ -87,7 +87,7 @@ fn temp(name: &str) -> PathBuf {
 fn the_users_data_moves_into_the_service_folder_once() {
     let inst = format!("svcdata-{}", std::process::id());
     let user = temp("user");
-    let service = temp("service").join("BlueCaster");
+    let service = temp("service").join("KikuLink");
     std::fs::create_dir_all(user.join("devices")).unwrap();
     // The user's folder as the installed app leaves it
     std::fs::write(

@@ -12,8 +12,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: BlueCaster version
-      description: Shown in Settings → About BlueCaster.
+      label: KikuLink version
+      description: Shown in Settings → About KikuLink.
       placeholder: e.g. 3.0.0
 
   - type: input
@@ -39,7 +39,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Sound drops out, stutters, or the connection is unstable?** Most such reports so far were the radio, not the app: another radio next to the adapter, a second connection of the headphones, or a bit rate the link cannot carry. [Dropouts and connection problems](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/wireless.md) explains each check. Please try them first if you can, and tick what you tried below.
+        **Sound drops out, stutters, or the connection is unstable?** Most such reports so far were the radio, not the app: another radio next to the adapter, a second connection of the headphones, or a bit rate the link cannot carry. [Dropouts and connection problems](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/wireless.md) explains each check. Please try them first if you can, and tick what you tried below.
 
   - type: checkboxes
     id: checked
@@ -123,7 +123,7 @@ body:
       label: Interface
       options:
         - Window / tray
-        - CLI (bluecaster-core.exe --cli)
+        - CLI (kikulink-core.exe --cli)
 
   - type: textarea
     id: what_happened
@@ -158,7 +158,7 @@ body:
     attributes:
       label: Diagnostic bundle
       description: |
-        BlueCaster depends a lot on the exact adapter, firmware and headphones, so this is the most useful part of a report.
+        KikuLink depends a lot on the exact adapter, firmware and headphones, so this is the most useful part of a report.
 
         1. Open **Diagnostics → Report a problem** and set **Verbose logging** to **Detailed (debug)** (it turns itself off after 24 hours).
         2. Reproduce the problem.

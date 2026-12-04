@@ -31,7 +31,7 @@ use crate::theme::{self, ActivePalette as _, Palette};
 use crate::ui::charts::{Mark, ViewBox, gauge, plot, status_text};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
-const DOCS: &str = "https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs";
+const DOCS: &str = "https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs";
 
 // The drawing: 10 units per MHz, 2400-2490 MHz
 const X0: f64 = 2400.0;
@@ -213,7 +213,7 @@ impl Render for ChannelMap {
 
         let in_use = channels_in_use(sample.as_ref().and_then(|s| s.afh_map.as_deref()));
         let used = in_use.as_ref().map_or(0, |u| u.iter().filter(|b| **b).count());
-        // Bluetooth channels BlueCaster asked the adapter to avoid (Wi-Fi
+        // Bluetooth channels KikuLink asked the adapter to avoid (Wi-Fi
         // channels of the AFH setting)
         let avoided: BTreeSet<usize> = match &sample {
             Some(s) if s.afh_usable.is_some() && !s.afh_avoided.is_empty() => {

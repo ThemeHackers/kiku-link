@@ -1,7 +1,7 @@
 """Kept GATT services (le_gatt_cache.txt) cases and checks of run_test.py
 --le-audio (standard library only).
 
-The sink (Bumble) has a Database Hash and drops the link once: BlueCaster
+The sink (Bumble) has a Database Hash and drops the link once: KikuLink
 discovers on the first connection and keeps the services with the hash; on
 the reconnect it reads the hash again and skips discovery, or, when the
 sink added a service in between (emu option --gatt-change,
@@ -34,7 +34,7 @@ CASES = [
 def check(case, ctx):
     if 'gatt_cache' not in case.tags:
         return []
-    log, sink_log = ctx['bluecaster_log'], ctx['sink_log']
+    log, sink_log = ctx['kikulink_log'], ctx['sink_log']
     failures = []
     lists = [int(n) for n in re.findall(r'LE Audio: \S+: (\d+) services, \d+ characteristics', log)]
     if case.name == 'gatt-cache-no-hash':

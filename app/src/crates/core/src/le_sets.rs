@@ -214,7 +214,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("bluecaster-sets-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-sets-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(paths::devices_dir(&dir)).unwrap();
         dir

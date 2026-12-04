@@ -23,7 +23,7 @@ use win_sys::input_inject::{Inject, MouseButton};
 
 /// Console programs started from a test get no terminal window
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const EXE: &str = env!("CARGO_BIN_EXE_bluecaster-core");
+const EXE: &str = env!("CARGO_BIN_EXE_kikulink-core");
 
 /// The record pipe: its write end inheritable (each helper started from
 /// here inherits it), its lines collected on a thread

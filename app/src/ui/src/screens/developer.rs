@@ -897,7 +897,7 @@ impl Developer {
             )
             // LE Audio stream experiments: the CIG's latency, RTN and packing,
             // the microphone preset, where the retry without the microphone
-            // runs. Empty fields keep what BlueCaster plans.
+            // runs. Empty fields keep what KikuLink plans.
             .child(
                 ui::section(t("ui.dev.le_section"), None, cx)
                     .child(ui::hint(t("ui.dev.le_section_hint"), cx))
@@ -991,7 +991,7 @@ impl Developer {
         .detach();
     }
 
-    /// BlueCaster's pairing keys against Windows' for one adapter (issue
+    /// KikuLink's pairing keys against Windows' for one adapter (issue
     /// #86): numbers only, so the result can be shared without addresses
     /// or keys
     fn keys_compare(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Vec<AnyElement> {

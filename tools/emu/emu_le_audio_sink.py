@@ -1,35 +1,35 @@
-"""Virtual LE Audio unicast sink(s) for testing BlueCaster's experimental LE Audio.
+"""Virtual LE Audio unicast sink(s) for testing KikuLink's experimental LE Audio.
 
 Runs Bumble virtual controllers on one in-process link (as emu_sink.py does
 for A2DP):
-  - controller "BlueCaster" is served as H4 over TCP; BlueCaster connects to it with
-    `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio -d <sink> ...`
+  - controller "KikuLink" is served as H4 over TCP; KikuLink connects to it with
+    `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio -d <sink> ...`
   - one or two sink controllers, each driven by a Bumble host acting as a BAP
     unicast server (PACS, ASCS, CAS; le_audio/bap.py) plus the profile
     modules of le_audio/ (CSIP, VCP, MCP, CCP, TMAP / GMAP)
 
 The controllers carry HCI ISO data between each other (le_audio/
 controller.py). Each sink's HCI traffic, ISO data included, is written to a
-PacketLogger capture so bluecaster_decode --le-audio --received can check what
+PacketLogger capture so kikulink_decode --le-audio --received can check what
 arrived.
 
 Layouts (--layout):
   stereo   one headset, Front Left + Right, 2 sink ASEs, 1 or 2 channels per
-           ASE (BlueCaster uses one 2-channel ASE: 1 CIS)
+           ASE (KikuLink uses one 2-channel ASE: 1 CIS)
   two-ase  one headset, Front Left + Right, 2 sink ASEs of 1 channel (2 CIS)
   earbuds  two earbuds, Front Left / Front Right, 1 sink ASE each (2 CIS on
            2 LE links)
   mono     one device, no location (mono), 1 sink ASE
-  auracast a broadcast sink (le_audio/broadcast_sink.py): BlueCaster broadcasts
+  auracast a broadcast sink (le_audio/broadcast_sink.py): KikuLink broadcasts
            (--auracast), the sink scans, syncs to the periodic advertising
            and the BIG (--broadcast-code for an encrypted one) and receives
            every BIS; both controllers are le_audio/broadcast.py's
            With --follow SUFFIX ... one sink per suffix, each following
-           the broadcast whose name ends with it (BlueCaster with
+           the broadcast whose name ends with it (KikuLink with
            --auracast-layout: e.g. --follow " Front" " Rear" for pairs)
   auracast-split
            two broadcast sinks, one following "<name> L", the other
-           "<name> R" (BlueCaster with --auracast --auracast-split); the
+           "<name> R" (KikuLink with --auracast --auracast-split); the
            same as --layout auracast --follow " L" " R"
 
 --privacy: the sinks use resolvable private addresses (a new one after each
@@ -37,7 +37,7 @@ link went down); READY then lists their current RPAs, not the public
 (identity) addresses.
 
 Run with the Python of the tools/emu virtual environment (see setup_env.py).
-Prints "READY <host:port> sinks=<addr>[,<addr>]" once BlueCaster can connect;
+Prints "READY <host:port> sinks=<addr>[,<addr>]" once KikuLink can connect;
 stops on SIGTERM / Ctrl+C.
 """
 
@@ -55,17 +55,17 @@ from le_audio.broadcast import BroadcastController
 from le_audio.controller import LeEmuController, LeLocalLink
 from le_audio.sink import SinkContext, create_device, current_address, power_on_and_advertise
 
-BLUECASTER_ADDRESS = '00:A2:D0:00:00:11'
+KIKULINK_ADDRESS = '00:A2:D0:00:00:11'
 # Unicast layouts use the first two; a broadcast sink per --follow suffix
 SINK_ADDRESSES = ['00:A2:D0:00:00:12', '00:A2:D0:00:00:13', '00:A2:D0:00:00:14', '00:A2:D0:00:00:15']
 FL, FR = 0x1, 0x2
 
 LAYOUTS = {
     # name: [(name, locations, sink ASEs, channel counts), ...]
-    'stereo': [('BlueCaster LE', FL | FR, 2, [1, 2])],
-    'two-ase': [('BlueCaster LE', FL | FR, 2, [1])],
-    'earbuds': [('BlueCaster LE L', FL, 1, [1]), ('BlueCaster LE R', FR, 1, [1])],
-    'mono': [('BlueCaster LE M', 0, 1, [1])],
+    'stereo': [('KikuLink LE', FL | FR, 2, [1, 2])],
+    'two-ase': [('KikuLink LE', FL | FR, 2, [1])],
+    'earbuds': [('KikuLink LE L', FL, 1, [1]), ('KikuLink LE R', FR, 1, [1])],
+    'mono': [('KikuLink LE M', 0, 1, [1])],
     'auracast': [],   # one broadcast sink, no unicast server
     'auracast-split': [],   # two broadcast sinks, on "<name> L" and "<name> R"
 }
@@ -84,11 +84,11 @@ async def main(args):
     link = LeLocalLink()
     transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
     (BroadcastController if args.layout.startswith('auracast') else LeEmuController)(
-        'BlueCaster',
+        'KikuLink',
         host_source=transport.source,
         host_sink=transport.sink,
         link=link,
-        public_address=BLUECASTER_ADDRESS,
+        public_address=KIKULINK_ADDRESS,
     )
     follow = [' L', ' R'] if args.layout == 'auracast-split' else args.follow
     if args.layout.startswith('auracast') and follow:
@@ -115,7 +115,7 @@ async def main(args):
         await le_audio.start(sink, args)
     if args.drop_link_after:
         # Link loss test: the first sink ends its LE link once, some time
-        # after BlueCaster connected (BlueCaster must set the stream up again)
+        # after KikuLink connected (KikuLink must set the stream up again)
         def on_connection(connection):
             async def drop():
                 await asyncio.sleep(args.drop_link_after)
@@ -131,13 +131,13 @@ async def main(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--port', type=int, default=9001, help='TCP port for BlueCaster (H4)')
+    parser.add_argument('--port', type=int, default=9001, help='TCP port for KikuLink (H4)')
     parser.add_argument('--capture', help='PacketLogger capture of the (first) sink; '
                                           'further sinks get -2, -3 before the extension')
     parser.add_argument('--layout', choices=sorted(LAYOUTS), default='stereo')
     parser.add_argument('--log-level', default='WARNING')
     parser.add_argument('--drop-link-after', type=float, metavar='SECONDS',
-                        help='the first sink drops its LE link once, this long after BlueCaster connected')
+                        help='the first sink drops its LE link once, this long after KikuLink connected')
     parser.add_argument('--privacy', action='store_true',
                         help='sinks advertise with resolvable private addresses (IRK distributed when paired) '
                              'and take a new one whenever a link went down')

@@ -1,18 +1,18 @@
-"""Virtual Bluetooth link with an A2DP test sink, for testing BlueCaster without hardware.
+"""Virtual Bluetooth link with an A2DP test sink, for testing KikuLink without hardware.
 
 Runs two Bumble virtual controllers on one in-process link:
-  - controller "BlueCaster" is served as H4 over TCP; BlueCaster connects to it with
-    `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port>`
+  - controller "KikuLink" is served as H4 over TCP; KikuLink connects to it with
+    `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port>`
   - controller "SINK" is driven by a Bumble host acting as an A2DP sink that
     offers SBC (SBC XQ capable), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5,
     FastStream, Opus, Opus 05, aptX Adaptive and SSC like a typical headset; with
     --hfp also an HFP hands-free unit with SCO audio (hfp_audio.py)
 
 The sink's HCI traffic is written to a PacketLogger (.pklg) capture, so
-bluecaster_decode --received can check what actually arrived at the sink.
+kikulink_decode --received can check what actually arrived at the sink.
 
 Run with the Python of the tools/emu virtual environment (see setup_env.py).
-Prints "READY" once BlueCaster can connect; stops on SIGTERM / Ctrl+C.
+Prints "READY" once KikuLink can connect; stops on SIGTERM / Ctrl+C.
 """
 
 import argparse
@@ -63,9 +63,9 @@ from bumble.snoop import Snooper
 from bumble.transport import open_transport
 from bumble.transport.common import AsyncPipeSink
 
-BLUECASTER_ADDRESS = '00:A2:D0:00:00:01'
+KIKULINK_ADDRESS = '00:A2:D0:00:00:01'
 # The Device ID each vendor's earbuds list by default: source 1 (Bluetooth
-# SIG company id), vendor id, product id. BlueCaster tells the vendors apart
+# SIG company id), vendor id, product id. KikuLink tells the vendors apart
 # by it, never by the name.
 VENDOR_DEVICE_IDS = {'huawei': (1, 0x027D, 0x0001), 'oppo': (1, 0x079A, 0x0001), 'airpods': (1, 0x004C, 0x2014)}
 SINK_ADDRESS = '00:A2:D0:00:00:02'
@@ -133,12 +133,12 @@ class EmuController(Controller):
     # Seconds between an HCI Disconnect and its Disconnection Complete: the
     # link stays up meanwhile, as with headphones that take their time
     disconnect_delay = 0
-    # Seconds BlueCaster's own Encryption Change comes after the sink's
+    # Seconds KikuLink's own Encryption Change comes after the sink's
     # (--encryption-change-delay): over USB a real adapter can deliver the
     # device's next ACL packet first (issue #602)
     encryption_change_delay = 0
 
-    # Link details BlueCaster reads, none of which Bumble answers: link quality,
+    # Link details KikuLink reads, none of which Bumble answers: link quality,
     # supervision timeout and the remote version as a controller has them,
     # the failed contact counter refused as unknown (the unsupported path)
     supported_commands = Controller.supported_commands | {
@@ -168,7 +168,7 @@ class EmuController(Controller):
         return None
 
     # --check-link-key: a function giving the link key the sink has for
-    # BlueCaster (None: none); a Link Key Request Reply with another key
+    # KikuLink (None: none); a Link Key Request Reply with another key
     # fails authentication, as LMP would with a real device
     expected_link_key = None
 
@@ -180,7 +180,7 @@ class EmuController(Controller):
         if expected is not None and bytes(command.link_key) == expected:
             print('link key: authenticated with the key the sink has', flush=True)
             return super().on_hci_link_key_request_reply_command(command)
-        print(f"link key: the key BlueCaster gave differs from the sink's ({'none there' if expected is None else 'another'}), "
+        print(f"link key: the key KikuLink gave differs from the sink's ({'none there' if expected is None else 'another'}), "
               'authentication failed', flush=True)
         self.send_hci_packet(hci.HCI_Authentication_Complete_Event(
             status=hci.HCI_ErrorCode.AUTHENTICATION_FAILURE_ERROR, connection_handle=connection.handle))
@@ -403,7 +403,7 @@ class EmuController(Controller):
 
 
 class PacketLoggerSnooper(Snooper):
-    """Writes HCI packets in PacketLogger format (as BlueCaster's own capture)."""
+    """Writes HCI packets in PacketLogger format (as KikuLink's own capture)."""
 
     def __init__(self, path):
         self.file = open(path, 'wb', buffering=0)  # unbuffered: survives being killed
@@ -544,11 +544,11 @@ def huawei_packet(command, params):
 
 
 class AvrcpKeys:
-    """Headphone buttons: once BlueCaster opens AVRCP, FAST FORWARD (no
+    """Headphone buttons: once KikuLink opens AVRCP, FAST FORWARD (no
     Windows media key, so nothing on this PC reacts) is pressed and released
     `count` times. Each answer must carry the state flag of its command
     (AV/C pass through; issue #420: releases came back as presses). Another
-    `key` (--avrcp-key PLAY) only with a BlueCaster that keeps media keys a
+    `key` (--avrcp-key PLAY) only with a KikuLink that keeps media keys a
     dry run over --hci-tcp (logs "media key ...: dry run, not sent")."""
 
     def __init__(self, device, count, key='FAST_FORWARD'):
@@ -618,11 +618,11 @@ class HuaweiEarbuds:
         elif command == 0x2B6C:
             dlc.write(huawei_packet(command, [(2, b'\x00')]))
         elif command == 0x2B31:
-            # The phone has a name and an address, which BlueCaster does not log
+            # The phone has a name and an address, which KikuLink does not log
             dlc.write(huawei_packet(command, [(2, b'\x02'), (3, b'\x00'), (4, b'\xAA' * 6), (5, b'\x09'),
                                               (9, b'Emulated phone')]))
             dlc.write(huawei_packet(command, [(2, b'\x02'), (3, b'\x01'), (4, b'\xBB' * 6), (5, b'\x01'),
-                                              (9, b'BlueCaster')]))
+                                              (9, b'KikuLink')]))
         elif command == 0x2BA2:
             self.mode = params[2]
             self.ldac = self.mode == 1 and not self.no_ldac
@@ -708,7 +708,7 @@ class EchoService:
 
 
 def device_id_record(handle, source, vendor, product, protocols=True):
-    """A Device ID (PnP Information) record: what BlueCaster tells the
+    """A Device ID (PnP Information) record: what KikuLink tells the
     vendors apart by. Without protocols, a search for L2CAP misses it
     (issue #595)."""
     from bumble.core import BT_L2CAP_PROTOCOL_ID, BT_PNP_INFORMATION_SERVICE, BT_SDP_PROTOCOL_ID
@@ -880,38 +880,38 @@ async def main(args):
     if args.hfp:
         from hfp_audio import HfpEmuController  # SCO between the controllers
         controller_class = HfpEmuController
-    bluecaster_controller = controller_class(
-        'BlueCaster',
+    kikulink_controller = controller_class(
+        'KikuLink',
         host_source=transport.source,
         host_sink=transport.sink,
         link=link,
-        public_address=BLUECASTER_ADDRESS,
+        public_address=KIKULINK_ADDRESS,
     )
-    bluecaster_controller.disconnect_delay = args.disconnect_delay
-    bluecaster_controller.encryption_change_delay = args.encryption_change_delay
-    bluecaster_controller.silent_remote_version = args.silent_remote_version
+    kikulink_controller.disconnect_delay = args.disconnect_delay
+    kikulink_controller.encryption_change_delay = args.encryption_change_delay
+    kikulink_controller.silent_remote_version = args.silent_remote_version
     if args.dual_mode or args.asha:
-        bluecaster_controller.lmp_features = DUAL_MODE_FEATURES
+        kikulink_controller.lmp_features = DUAL_MODE_FEATURES
     sink_controller = controller_class('SINK', link=link, public_address=SINK_ADDRESS)
     if args.ssp_host:
         # Secure Simple Pairing in the controller's features and (page 1,
         # bit 0) the host's, as real headphones report it. BTstack's Security
         # Mode 4 check drops a link only for such a device.
         sink_controller.lmp_features |= hci.LmpFeatureMask.SECURE_SIMPLE_PAIRING_CONTROLLER_SUPPORT | (1 << 64)
-        # ...and in BlueCaster's controller, as a real adapter: BTstack checks
+        # ...and in KikuLink's controller, as a real adapter: BTstack checks
         # both sides
-        bluecaster_controller.lmp_features |= hci.LmpFeatureMask.SECURE_SIMPLE_PAIRING_CONTROLLER_SUPPORT
+        kikulink_controller.lmp_features |= hci.LmpFeatureMask.SECURE_SIMPLE_PAIRING_CONTROLLER_SUPPORT
         sink_controller.lmp_features_max_page_number = max(sink_controller.lmp_features_max_page_number, 1)
         # BTstack reads page 1 only with the command in the supported ones
-        bluecaster_controller.supported_commands = bluecaster_controller.supported_commands | {
+        kikulink_controller.supported_commands = kikulink_controller.supported_commands | {
             hci.HCI_READ_REMOTE_EXTENDED_FEATURES_COMMAND,
         }
         # A later connection authenticates with the stored link key, as
         # with paired headphones
-        bluecaster_controller.link_key_request = True
+        kikulink_controller.link_key_request = True
     if args.hfp:
         from hfp_audio import VOICE_LMP_FEATURES
-        bluecaster_controller.lmp_features |= VOICE_LMP_FEATURES
+        kikulink_controller.lmp_features |= VOICE_LMP_FEATURES
     sink_controller.eir_name = not args.no_eir_name
     host = Host(sink_controller, AsyncPipeSink(sink_controller))
     if args.capture:
@@ -947,8 +947,8 @@ async def main(args):
         device.sdp_service_records[0x00010010] = device_id_record(
             0x00010010, *device_id, protocols=not args.device_id_without_protocols)
     if args.ctkd:
-        bluecaster_controller.aes_ccm = sink_controller.aes_ccm = True
-        bluecaster_controller.link_key_request = True
+        kikulink_controller.aes_ccm = sink_controller.aes_ccm = True
+        kikulink_controller.link_key_request = True
         # Earbuds' LE identity: an IRK, and a random static address unless
         # --ctkd-public-identity (then the classic one)
         device.irk = bytes.fromhex('a0a1a2a3a4a5a6a7a8a9aaabacadaeaf')
@@ -996,9 +996,9 @@ async def main(args):
                 self.ct2 = True   # Bumble leaves it off; the request's CT2 then decides
             smp.Session.__init__ = with_ct2
     if args.check_link_key:
-        bluecaster_controller.aes_ccm = sink_controller.aes_ccm = True
-        bluecaster_controller.link_key_request = True
-        bluecaster_controller.expected_link_key = lambda: sink_link_key['key']
+        kikulink_controller.aes_ccm = sink_controller.aes_ccm = True
+        kikulink_controller.link_key_request = True
+        kikulink_controller.expected_link_key = lambda: sink_link_key['key']
     await device.power_on()
     # SMP over BR/EDR (Bumble serves it by default): with --ctkd as from
     # --ctkd-from's connection on (none before, as a device without it),
@@ -1035,7 +1035,7 @@ async def main(args):
                          getattr(c.media_codec_information, 'codec_id', None))
         return ids(a) == ids(b)
 
-    # The codec and configuration BlueCaster set last: headphones turned back on
+    # The codec and configuration KikuLink set last: headphones turned back on
     # with --opens-stream set up that stream themselves
     last_configuration = {}
 
@@ -1047,7 +1047,7 @@ async def main(args):
         on_avdtp_connection.sinks = {}
         if args.stray_reject:
             # As a MediaTek headset on a new link: a REJECT of DISCOVER under
-            # the label of BlueCaster's OPEN, just before accepting the OPEN
+            # the label of KikuLink's OPEN, just before accepting the OPEN
             send = server.send_message
 
             def send_message(label, message, send=send):
@@ -1057,7 +1057,7 @@ async def main(args):
                 send(label, message)
             server.send_message = send_message
         for _ in range(args.extra_seps):
-            # A codec BlueCaster does not know, discovered before the real ones
+            # A codec KikuLink does not know, discovered before the real ones
             server.add_sink(MediaCodecCapabilities(
                 media_type=AVDTP_AUDIO_MEDIA_TYPE,
                 media_codec_type=A2DP_NON_A2DP_CODEC_TYPE,
@@ -1113,7 +1113,7 @@ async def main(args):
                     EndPointInfo(e.seid, e.in_use, e.media_type, e.tsep) for e in server.local_endpoints
                 ])
             server.on_discover_command = on_discover_command
-            # Media is checked from the HCI capture with bluecaster_decode. Bumble
+            # Media is checked from the HCI capture with kikulink_decode. Bumble
             # would parse every packet as RTP, but classic aptX / aptX LL carry
             # no RTP header, so the parser is bypassed.
             sink.on_avdtp_packet = lambda packet: None
@@ -1167,7 +1167,7 @@ async def main(args):
         print('turned off', flush=True)
         await connection.disconnect(hci.HCI_REMOTE_DEVICE_TERMINATED_CONNECTION_DUE_TO_POWER_OFF_ERROR)
         await asyncio.sleep(2)
-        connection = await device.connect(BLUECASTER_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
+        connection = await device.connect(KIKULINK_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
         print('turned on', flush=True)
         if args.opens_a2dp:
             await open_a2dp(connection)
@@ -1192,12 +1192,12 @@ async def main(args):
         """The PC ended the link (Disconnect): headphones that look for it
         again page it a moment later and open A2DP themselves"""
         await asyncio.sleep(args.pages_after_disconnect)
-        connection = await device.connect(BLUECASTER_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
+        connection = await device.connect(KIKULINK_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
         print('paged the PC after its disconnect', flush=True)
         await open_a2dp(connection)
 
     async def open_last_stream(protocol):
-        """Configure and open the stream BlueCaster set up last, at once, as
+        """Configure and open the stream KikuLink set up last, at once, as
         headphones resuming it do: BTstack then discovers no capabilities."""
         name = last_configuration.get('name')
         sink = on_avdtp_connection.sinks.get(name)
@@ -1210,7 +1210,7 @@ async def main(args):
             if caps and same_codec(caps, codec):
                 break
         else:
-            print(f'BlueCaster has no {name} endpoint', flush=True)
+            print(f'KikuLink has no {name} endpoint', flush=True)
             return
         sink.configuration = last_configuration['configuration']
         stream = await protocol.create_stream(sink, endpoint)
@@ -1303,29 +1303,29 @@ async def main(args):
         async def page_the_pc():
             # The Connection Request follows the refused page by some 10 ms
             await asyncio.sleep(0.01)
-            await device.connect(BLUECASTER_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
+            await device.connect(KIKULINK_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
             print('paged the PC', flush=True)
-        bluecaster_controller.crossed_page = lambda: asyncio.ensure_future(page_the_pc())
+        kikulink_controller.crossed_page = lambda: asyncio.ensure_future(page_the_pc())
     if args.asha:
         # A hearing aid beside the A2DP sink (bimodal): its lines start
         # with 'asha:' (emu_asha.py)
         import emu_asha
-        await emu_asha.start_aids(link, [args.asha], args.asha_out, central=bluecaster_controller)
+        await emu_asha.start_aids(link, [args.asha], args.asha_out, central=kikulink_controller)
     print(f'READY 127.0.0.1:{args.port} sink={SINK_ADDRESS}', flush=True)
     await asyncio.get_running_loop().create_future()
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--port', type=int, default=9001, help='TCP port for BlueCaster (H4)')
+    parser.add_argument('--port', type=int, default=9001, help='TCP port for KikuLink (H4)')
     parser.add_argument('--capture', help='PacketLogger capture of the sink HCI traffic')
     parser.add_argument('--log-level', default='WARNING')
     parser.add_argument('--asha', choices=['left', 'right'],
                         help='an ASHA hearing aid of this side on the same link (emu_asha.py), for bimodal '
-                             "streaming; BlueCaster's controller is dual mode then")
+                             "streaming; KikuLink's controller is dual mode then")
     parser.add_argument('--asha-out', metavar='BASE', help='with --asha: the received G.722 to BASE-<side>.g722')
     parser.add_argument('--turn-off-after', type=float, metavar='S',
-                        help='S seconds after the first connection, end the link as when turned off, then page BlueCaster')
+                        help='S seconds after the first connection, end the link as when turned off, then page KikuLink')
     parser.add_argument('--opens-a2dp', action='store_true', help='with --turn-off-after, open A2DP after paging')
     parser.add_argument('--opens-stream', action='store_true',
                         help='with --opens-a2dp, also configure and open the last stream')
@@ -1338,9 +1338,9 @@ if __name__ == '__main__':
     parser.add_argument('--ends-link-after-reopen', action='store_true',
                         help='as --ends-link-on-reopen, but after the PC\'s A2DP channel opened')
     parser.add_argument('--disconnect-delay', type=float, default=0, metavar='S',
-                        help="seconds until an HCI Disconnect from BlueCaster takes effect")
+                        help="seconds until an HCI Disconnect from KikuLink takes effect")
     parser.add_argument('--encryption-change-delay', type=float, default=0, metavar='S',
-                        help="seconds BlueCaster's Encryption Change comes after the sink's")
+                        help="seconds KikuLink's Encryption Change comes after the sink's")
     parser.add_argument('--ssp-host', action='store_true',
                         help='report Secure Simple Pairing host support in feature page 1')
     parser.add_argument('--rfcomm-on-encryption', action='store_true',
@@ -1353,12 +1353,12 @@ if __name__ == '__main__':
                         help="page the PC at its first page, which its controller then refuses (0x0B)")
     parser.add_argument('--silent-remote-version', action='store_true',
                         help='never answer Read Remote Version Information (no Command Status either)')
-    parser.add_argument('--name', default='BlueCaster Test Sink',
+    parser.add_argument('--name', default='KikuLink Test Sink',
                         help='the Bluetooth name, as an inquiry or a name request gets it')
     parser.add_argument('--no-eir-name', action='store_true',
-                        help='answer inquiries without the name in the EIR (BlueCaster asks for it)')
+                        help='answer inquiries without the name in the EIR (KikuLink asks for it)')
     parser.add_argument('--dual-mode', action='store_true',
-                        help="report BR/EDR support on BlueCaster's controller (BTstack inquires only then)")
+                        help="report BR/EDR support on KikuLink's controller (BTstack inquires only then)")
     parser.add_argument('--le-audio-adv', action='store_true',
                         help='also advertise over LE as an LE Audio device (CAS announcement, the classic address)')
     parser.add_argument('--in-use', nargs='*', default=[], choices=CODEC_NAMES, metavar='CODEC',
@@ -1445,7 +1445,7 @@ if __name__ == '__main__':
                         help='with --le-link-key on: the classic link key the sink has, kept after an LE pairing '
                              'that derived another')
     parser.add_argument('--check-link-key', action='store_true',
-                        help='authenticate a classic link only with the link key the sink has for BlueCaster')
+                        help='authenticate a classic link only with the link key the sink has for KikuLink')
     bumble.logging.setup_basic_logging(parser.parse_known_args()[0].log_level)
     args = parser.parse_args()
     if args.hfp or args.le_link_key or args.asha:

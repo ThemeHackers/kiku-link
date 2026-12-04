@@ -1,9 +1,9 @@
-"""Auracast cases of run_test.py --auracast: what BlueCaster broadcasts
+"""Auracast cases of run_test.py --auracast: what KikuLink broadcasts
 (--auracast, --auracast-layout), as the broadcast sinks of
 emu_le_audio_sink.py see it (le_audio/broadcast_sink.py; one sink per
 broadcast, each following its name suffix).
 
-Checked from the logs (bluecaster_decode does not read BIS yet, so the audio
+Checked from the logs (kikulink_decode does not read BIS yet, so the audio
 is not decoded): each broadcast's name and Broadcast_ID, its Public
 Broadcast Announcement quality, its BASE (subgroups, LC3 configuration, BIS
 and their locations, Program_Info labels), the BIG the controller was asked
@@ -16,7 +16,7 @@ must be identical (a stereo source's front on the rear outputs too)."""
 import dataclasses
 import re
 
-NAME = 'BlueCaster test'
+NAME = 'KikuLink test'
 FL, FR = 0x1, 0x2
 BL, BR = 0x10, 0x20
 
@@ -36,9 +36,9 @@ class AuracastCase:
     name: str                 # also the output folder: <out>/auracast-<name>
     broadcasts: list
     rtn: int                  # of every BIG (LE Create BIG)
-    bluecaster_args: list = dataclasses.field(default_factory=list)
-    code: str = None          # Broadcast_Code, given to BlueCaster and the sinks
-    log: tuple = ()           # texts bluecaster.log must have
+    kikulink_args: list = dataclasses.field(default_factory=list)
+    code: str = None          # Broadcast_Code, given to KikuLink and the sinks
+    log: tuple = ()           # texts kikulink.log must have
 
 
 def one(suffix, side, hz=48000, octets=120):
@@ -58,64 +58,64 @@ CASES = [
     AuracastCase('stereo', [stereo(None)], rtn=4),
     # One mono BIS of the downmix at 24 kHz
     AuracastCase('mono-24k', [one(None, 'M', 24000, 60)], rtn=4,
-                 bluecaster_args=['--auracast-mono', '--le-preset', '24_2_2']),
+                 kikulink_args=['--auracast-mono', '--le-preset', '24_2_2']),
     # Encrypted: the sink syncs with the same Broadcast_Code
     AuracastCase('encrypted', [stereo(None)], rtn=4, code='secret'),
     # Left and right as two broadcasts of one mono BIS each
-    AuracastCase('split', [one(' L', 'L'), one(' R', 'R')], rtn=4, bluecaster_args=['--auracast-split']),
+    AuracastCase('split', [one(' L', 'L'), one(' R', 'R')], rtn=4, kikulink_args=['--auracast-split']),
     # Matrix layouts (more than two BIS: RTN 2). The test tone is a stereo
     # source, so the mixer plays the front on the rear outputs too.
     # Front and rear as two stereo broadcasts
-    AuracastCase('matrix-pairs', [stereo(' Front'), stereo(' Rear')], rtn=2, bluecaster_args=layout('pairs')),
+    AuracastCase('matrix-pairs', [stereo(' Front'), stereo(' Rear')], rtn=2, kikulink_args=layout('pairs')),
     # The four outputs as one broadcast of four BIS (one BIG), for an
     # assistant to give each receiver its BIS
     AuracastCase('matrix-single', [Broadcast(None, 48000, 120, ((FL, 'L'), (FR, 'R'), (0, 'L'), (0, 'R')))], rtn=2,
-                 bluecaster_args=layout('single')),
+                 kikulink_args=layout('single')),
     # The same with the rear located Back Left / Back Right
     AuracastCase('matrix-single-located',
                  [Broadcast(None, 48000, 120, ((FL, 'L'), (FR, 'R'), (BL, 'L'), (BR, 'R')))], rtn=2,
-                 bluecaster_args=layout('single-located')),
+                 kikulink_args=layout('single-located')),
     # Each speaker a mono broadcast of its own: four BIGs
     AuracastCase('matrix-quad', [one(' FL', 'L'), one(' FR', 'R'), one(' RL', 'L'), one(' RR', 'R')], rtn=2,
-                 bluecaster_args=layout('quad')),
+                 kikulink_args=layout('quad')),
     # A stereo front and two mono rears: three BIGs
     AuracastCase('matrix-front-rear', [stereo(' Front'), one(' RL', 'L'), one(' RR', 'R')], rtn=2,
-                 bluecaster_args=layout('front-rear')),
+                 kikulink_args=layout('front-rear')),
     # The rear as one broadcast of two labelled subgroups
     AuracastCase('matrix-rear-subgroups',
                  [stereo(' Front'),
                   Broadcast(' Rear', 48000, 120, ((0, 'L'), (0, 'R')), labels=('Rear left', 'Rear right'))],
-                 rtn=2, bluecaster_args=layout('rear-subgroups')),
+                 rtn=2, kikulink_args=layout('rear-subgroups')),
     # 2.1: one BIG of two FL FR subgroups, the subwoofer's first (low
     # passed: the 1 kHz / 1.5 kHz tone is nearly gone, so its sides are
     # told apart from the main pair's), then the main pair's
     AuracastCase('matrix-single-2-1',
                  [Broadcast(None, 48000, 120, ((FL, 'SL'), (FR, 'SR'), (FL, 'L'), (FR, 'R')),
                             labels=('Subwoofer', 'Front'))],
-                 rtn=2, bluecaster_args=layout('single-2-1')),
+                 rtn=2, kikulink_args=layout('single-2-1')),
     # 2.1 with a mono subwoofer: a subgroup of one BIS without a location,
     # then FL FR (three BIS)
     AuracastCase('matrix-single-2-1-mono',
                  [Broadcast(None, 48000, 120, ((0, 'S'), (FL, 'L'), (FR, 'R')),
                             labels=('Subwoofer', 'Front'), sizes=(1, 2))],
-                 rtn=2, bluecaster_args=layout('single-2-1-mono')),
+                 rtn=2, kikulink_args=layout('single-2-1-mono')),
     # 3.1: the mono subwoofer, then FL FR and the centre without a location
     # (half of each side of the stereo test tone)
     AuracastCase('matrix-single-3-1',
                  [Broadcast(None, 48000, 120, ((0, 'S'), (FL, 'L'), (FR, 'R'), (0, 'C')),
                             labels=('Subwoofer', 'Front'), sizes=(1, 3))],
-                 rtn=2, bluecaster_args=layout('single-3-1')),
+                 rtn=2, kikulink_args=layout('single-3-1')),
     # The rear only, each output a broadcast (two BIS: the preset's RTN)
     AuracastCase('matrix-rear-only', [one(' RL', 'L'), one(' RR', 'R')], rtn=4,
-                 bluecaster_args=layout('matrix-off-separate')),
+                 kikulink_args=layout('matrix-off-separate')),
     # The rear at 24 kHz beside a 48 kHz front: its own BIG, BASE and SDU
     # length, the encoder decimating its channels
     AuracastCase('matrix-mixed-rates', [stereo(' Front'), stereo(' Rear', 24000, 60)], rtn=2,
-                 bluecaster_args=layout('pairs') + ['--auracast-rear-preset', '24_2_2'],
+                 kikulink_args=layout('pairs') + ['--auracast-rear-preset', '24_2_2'],
                  log=('decimated from 48000 Hz',)),
 ]
 
-CREATE_BIG = re.compile(r'BlueCaster: LE Create BIG: BIG (\d+) on advertising set \d+, (\d+) BIS, '
+CREATE_BIG = re.compile(r'KikuLink: LE Create BIG: BIG (\d+) on advertising set \d+, (\d+) BIS, '
                         r'SDU interval (\d+) us, max SDU (\d+), max transport latency \d+ ms, RTN (\d+), '
                         r'PHY \S+, \w+, (\w+)')
 SYNC_LOST_BIS = re.compile(r'BIS (\d+): (\d+) SDUs of ([\d/]*) octets( \(\d+ sequence gaps\))?')
@@ -206,7 +206,7 @@ def check_broadcast(case, b, sink_log, duration):
     return fail, found
 
 
-def check(case, sink_log, bluecaster_log, duration):
+def check(case, sink_log, kikulink_log, duration):
     """Failure texts and a one-line summary"""
     fail = []
     ids, delays, digests = [], set(), {}
@@ -253,12 +253,12 @@ def check(case, sink_log, bluecaster_log, duration):
     if 'late SDU' in sink_log:
         fail.append('SDUs reached the emulated controller too late for a real one (sink.log: "late SDU")')
     for text in ('Auracast: stopped',) + tuple(case.log):
-        if text not in bluecaster_log:
-            fail.append(f'bluecaster.log: no "{text}"')
-    m = re.search(r'LE Audio: stopped sending: (\d+) SDU sets .*?(\d+) silence, (\d+) underruns', bluecaster_log)
+        if text not in kikulink_log:
+            fail.append(f'kikulink.log: no "{text}"')
+    m = re.search(r'LE Audio: stopped sending: (\d+) SDU sets .*?(\d+) silence, (\d+) underruns', kikulink_log)
     detail = f'{len(case.broadcasts)} broadcast(s), {sum(len(b.bis) for b in case.broadcasts)} BIS'
     if not m:
-        fail.append('no "LE Audio: stopped sending" statistics in bluecaster.log')
+        fail.append('no "LE Audio: stopped sending" statistics in kikulink.log')
     else:
         detail += f', {m.group(1)} SDU sets ({m.group(2)} silence, {m.group(3)} underruns)'
     return fail, detail

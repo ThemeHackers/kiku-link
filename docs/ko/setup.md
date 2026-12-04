@@ -19,34 +19,34 @@ nav_order: 1
 ## 준비 사항
 
 - **Windows 10 / 11** (x64 또는 ARM64)
-- **BlueCaster용 USB Bluetooth 어댑터.** 별도의 동글을 권장합니다. USB 방식의 내장 어댑터도 쓸 수 있지만, 그동안 Windows에서는 Bluetooth를 쓸 수 없습니다([2단계](#winusb) 참고).
+- **KikuLink용 USB Bluetooth 어댑터.** 별도의 동글을 권장합니다. USB 방식의 내장 어댑터도 쓸 수 있지만, 그동안 Windows에서는 Bluetooth를 쓸 수 없습니다([2단계](#winusb) 참고).
 
-BlueCaster가 WinUSB 드라이버를 직접 할당하므로 [Zadig](#zadig)는 필요하지 않습니다.
+KikuLink가 WinUSB 드라이버를 직접 할당하므로 [Zadig](#zadig)는 필요하지 않습니다.
 
-## BlueCaster 설치
+## KikuLink 설치
 
-각 [릴리스](https://github.com/ThemeHackers/BlueCaster/releases)는 같은 파일을 두 가지 형식으로 제공합니다.
+각 [릴리스](https://github.com/ThemeHackers/kiku-link/releases)는 같은 파일을 두 가지 형식으로 제공합니다.
 
 | | 설치 프로그램 | 포터블 |
 |:--|:--|:--|
-| 파일 (x64) | `BlueCaster-<version>-win64-setup.exe` | `BlueCaster-<version>-win64-portable.zip` |
-| 파일 (ARM64) | `BlueCaster-<version>-arm64-setup.exe` | `BlueCaster-<version>-arm64-portable.zip` |
-| 시작 방법 | 시작 메뉴 항목 **BlueCaster** | 원하는 위치에 압축을 풀고 `bluecaster.exe` 실행 |
+| 파일 (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| 파일 (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| 시작 방법 | 시작 메뉴 항목 **KikuLink** | 원하는 위치에 압축을 풀고 `kikulink.exe` 실행 |
 | 업데이트 | **설정 > 업데이트 > 지금 업데이트** | 앱이 알려 주기만 함 |
-| 프로그램 위치 | `%LOCALAPPDATA%\BlueCaster\` | 압축을 푼 위치 |
+| 프로그램 위치 | `%LOCALAPPDATA%\KikuLink\` | 압축을 푼 위치 |
 
 - 설치 프로그램은 관리자 권한이 필요 없으며, 제거 프로그램도 함께 설치합니다.
-- 포터블 버전은 `bluecaster.exe`, `bluecaster-core.exe`, `bluecaster-driver.exe`를 같은 폴더에 두어야 합니다.
-- 두 형식 모두 설정, 프로필, 링크 키, 펌웨어를 `%APPDATA%\BlueCaster`에 저장하므로 서로 바꿔 쓸 수 있습니다.
+- 포터블 버전은 `kikulink.exe`, `kikulink-core.exe`, `kikulink-driver.exe`를 같은 폴더에 두어야 합니다.
+- 두 형식 모두 설정, 프로필, 링크 키, 펌웨어를 `%APPDATA%\KikuLink`에 저장하므로 서로 바꿔 쓸 수 있습니다.
 
 {: .warning }
-제거할 때 **사용자 데이터 삭제**를 끄지 않으면 `%APPDATA%\BlueCaster`도 삭제됩니다.
+제거할 때 **사용자 데이터 삭제**를 끄지 않으면 `%APPDATA%\KikuLink`도 삭제됩니다.
 
 v1이나 2.0.x(A2DP Windows Bridge)에서 업그레이드하시나요? 이전 버전이 설치된 상태에서 설치 프로그램을 실행하세요. 설정과 페어링이 그대로 이어집니다([자세히](upgrading#from-v1)).
 
 ## 1단계: 첫 실행 설정 {#first-run}
 
-USB Bluetooth 어댑터를 꽂고 BlueCaster를 시작하세요. **설정 마법사**가 4단계로 첫 연결까지 안내합니다.
+USB Bluetooth 어댑터를 꽂고 KikuLink를 시작하세요. **설정 마법사**가 4단계로 첫 연결까지 안내합니다.
 
 - 마법사는 오디오 장치가 아직 없거나, WinUSB가 설치된 어댑터가 없을 때 열립니다.
 - **나중에 설정**을 누르면 나머지 단계를 건너뜁니다. **설정 > 설정 마법사 실행**으로 마법사를 다시 열 수 있습니다.
@@ -61,13 +61,13 @@ USB Bluetooth 어댑터를 꽂고 BlueCaster를 시작하세요. **설정 마법
 **이 어댑터 설정**을 누르면 어댑터의 드라이버를 WinUSB로 바꾸고([2단계](#winusb)), 필요한 Realtek 펌웨어를 다운로드합니다([펌웨어](#firmware)). Windows가 관리자 권한을 요청합니다.
 
 {: .warning }
-Windows에서 이 어댑터로 페어링한 장치(키보드, 마우스 등)는 BlueCaster가 어댑터를 쓰는 동안 Windows에서 작동하지 않습니다. **이 어댑터 설정**을 누르면 그 목록을 먼저 보여 주며, **취소**를 누르면 그대로 쓸 수 있습니다. 전용 USB 수신기를 쓰는 장치는 영향을 받지 않습니다.
+Windows에서 이 어댑터로 페어링한 장치(키보드, 마우스 등)는 KikuLink가 어댑터를 쓰는 동안 Windows에서 작동하지 않습니다. **이 어댑터 설정**을 누르면 그 목록을 먼저 보여 주며, **취소**를 누르면 그대로 쓸 수 있습니다. 전용 USB 수신기를 쓰는 장치는 영향을 받지 않습니다.
 
 ### 3. 오디오 장치 찾기
 
 1. 오디오 장치를 페어링 모드로 전환합니다. 검색이 자동으로 시작됩니다.
 2. 장치 옆의 **연결**을 누릅니다. 또는 주소를 입력하고 **사용**을 누릅니다.
-3. BlueCaster가 코덱을 자동(장치가 지원하는 최적의 코덱)으로 설정해 장치를 저장하고 연결합니다.
+3. KikuLink가 코덱을 자동(장치가 지원하는 최적의 코덱)으로 설정해 장치를 저장하고 연결합니다.
 
 - **장치 추가**를 누르면 현재 장치의 연결을 끊고 다른 장치를 검색합니다.
 - **Windows 페어링 가져오기**를 누르면 Windows에서 이 어댑터로 페어링한 장치를 가져옵니다([3단계](#headphones)).
@@ -83,10 +83,10 @@ Windows에서 이 어댑터로 페어링한 장치(키보드, 마우스 등)는 
 | VB-CABLE | 헤드폰 마이크 | **설치**를 누르면 VB-Audio의 패키지(1.3 MB)를 다운로드해 설치함 |
 
 - VB-CABLE의 관리자 권한 요청이 나타나지 않으면 Windows를 다시 시작하세요.
-- BlueCaster가 새 케이블을 찾으면 **기본 장치**로 설정된 장치는 그 케이블로 바뀝니다.
+- KikuLink가 새 케이블을 찾으면 **기본 장치**로 설정된 장치는 그 케이블로 바뀝니다.
 
 {: .note }
-두 케이블 모두 VB-Audio의 도네이션웨어입니다([vb-cable.com](https://vb-cable.com/)). BlueCaster에는 VB-CABLE이 들어 있지 않으며, 기부금은 VB-Audio에 전달됩니다. 회사 등 조직에서 쓸 때는 설치마다 라이선스가 필요합니다([라이선스](https://vb-audio.com/Services/licensing.htm)).
+두 케이블 모두 VB-Audio의 도네이션웨어입니다([vb-cable.com](https://vb-cable.com/)). KikuLink에는 VB-CABLE이 들어 있지 않으며, 기부금은 VB-Audio에 전달됩니다. 회사 등 조직에서 쓸 때는 설치마다 라이선스가 필요합니다([라이선스](https://vb-audio.com/Services/licensing.htm)).
 
 ### 4. 일반 설정
 
@@ -94,7 +94,7 @@ Windows에서 이 어댑터로 페어링한 장치(키보드, 마우스 등)는 
 
 ## 2단계: 어댑터에 WinUSB 할당 {#winusb}
 
-BlueCaster는 Windows에 포함된 범용 USB 드라이버인 WinUSB로 어댑터를 직접 제어합니다. **전용 어댑터**를 쓰면 내장 Bluetooth는 Windows에서 그대로 작동합니다.
+KikuLink는 Windows에 포함된 범용 USB 드라이버인 WinUSB로 어댑터를 직접 제어합니다. **전용 어댑터**를 쓰면 내장 Bluetooth는 Windows에서 그대로 작동합니다.
 
 설정 마법사의 **이 어댑터 설정**이 이 작업을 대신합니다. 직접 하려면 다음과 같이 합니다.
 
@@ -105,22 +105,22 @@ BlueCaster는 Windows에 포함된 범용 USB 드라이버인 WinUSB로 어댑�
 드라이버 줄에 **다시 꽂거나 Windows 다시 시작**이 표시되면 어댑터를 뽑았다가 다시 꽂으세요(내장 어댑터라면 Windows를 다시 시작하세요). 그 전까지는 `failed to initialize WinUSB (error 50)`으로 연결에 실패합니다.
 
 {: .warning }
-WinUSB가 할당되어 있는 동안에는 Windows의 Bluetooth에서 이 어댑터를 쓸 수 없습니다. 내장 어댑터를 BlueCaster에 맡기면 드라이버를 복원할 때까지 **PC에서 Windows Bluetooth를 전혀 쓸 수 없습니다**(마우스, 키보드, 다른 오디오 장치).
+WinUSB가 할당되어 있는 동안에는 Windows의 Bluetooth에서 이 어댑터를 쓸 수 없습니다. 내장 어댑터를 KikuLink에 맡기면 드라이버를 복원할 때까지 **PC에서 Windows Bluetooth를 전혀 쓸 수 없습니다**(마우스, 키보드, 다른 오디오 장치).
 
 ### 어댑터를 Windows에 돌려주기
 
 **어댑터** 화면의 **원래 드라이버 복원**을 누르면 어댑터를 Windows Bluetooth에 돌려줍니다.
 
 - Windows는 한 번에 Bluetooth 어댑터 하나만 사용합니다. 다른 어댑터가 켜져 있으면 장치 관리자에서 사용 안 함으로 설정하고 이 어댑터를 다시 꽂으세요.
-- Windows에서 이 어댑터로 페어링했던 헤드폰은 다시 페어링하지 않아도 Windows에서 연결됩니다. BlueCaster가 새 키를 Windows에 넘겨줍니다.
+- Windows에서 이 어댑터로 페어링했던 헤드폰은 다시 페어링하지 않아도 Windows에서 연결됩니다. KikuLink가 새 키를 Windows에 넘겨줍니다.
 - LE 장치(LE Audio)는 Windows에서 다시 페어링해야 합니다. 개발자 모드에서는 LE 키 넘겨주기도 시험해 볼 수 있습니다([고급](advanced#developer-debug)).
 
 ### 제거할 때
 
 | 항목 | 하는 일 | 기본값 |
 |:--|:--|:--|
-| **원래 블루투스 드라이버 복원** | BlueCaster가 WinUSB를 할당한 모든 어댑터를 복원합니다 | 켜짐 |
-| **사용자 데이터 삭제** | `%APPDATA%\BlueCaster`의 설정, 코덱, 페어링, 펌웨어를 삭제합니다 | 켜짐 |
+| **원래 블루투스 드라이버 복원** | KikuLink가 WinUSB를 할당한 모든 어댑터를 복원합니다 | 켜짐 |
+| **사용자 데이터 삭제** | `%APPDATA%\KikuLink`의 설정, 코덱, 페어링, 펌웨어를 삭제합니다 | 켜짐 |
 | **VB-CABLE 제거** | VB-CABLE이 설치된 경우에 표시됩니다 | 꺼짐(다른 앱에서 쓸 수 있으므로) |
 | **Hi-Fi Cable 제거** | Hi-Fi Cable이 설치된 경우에 표시됩니다 | 꺼짐(다른 앱에서 쓸 수 있으므로) |
 
@@ -137,7 +137,7 @@ WinUSB가 할당되어 있는 동안에는 Windows의 Bluetooth에서 이 어댑
 
 ### 장치 관리자에서 직접 하기 {#device-manager}
 
-BlueCaster 목록에 어댑터가 없거나 **어댑터** 화면의 버튼이 실패하면 장치 관리자(**시작**을 마우스 오른쪽 버튼으로 클릭)를 사용하세요. 두 작업 모두 관리자 권한이 필요합니다.
+KikuLink 목록에 어댑터가 없거나 **어댑터** 화면의 버튼이 실패하면 장치 관리자(**시작**을 마우스 오른쪽 버튼으로 클릭)를 사용하세요. 두 작업 모두 관리자 권한이 필요합니다.
 
 **WinUSB 드라이버로 교체**
 
@@ -145,7 +145,7 @@ BlueCaster 목록에 어댑터가 없거나 **어댑터** 화면의 버튼이 �
 2. 어댑터를 마우스 오른쪽 버튼으로 클릭 > **드라이버 업데이트** > **내 컴퓨터에서 드라이버 찾아보기** > **컴퓨터의 사용 가능한 드라이버 목록에서 직접 선택**
 3. 장치 유형을 물으면 **범용 직렬 버스 장치**를 선택합니다.
 4. **호환 가능한 하드웨어 표시**의 선택을 해제하고, 제조업체와 모델 모두 **WinUsb 장치**를 선택한 다음 **다음**을 누르고 확인합니다.
-5. BlueCaster를 다시 시작하거나 **어댑터** 화면을 다시 엽니다.
+5. KikuLink를 다시 시작하거나 **어댑터** 화면을 다시 엽니다.
 
 **원래 드라이버로 복원**
 
@@ -192,19 +192,19 @@ Realtek 기반 어댑터(예: TP-Link UB500)에는 Realtek의 펌웨어가 필�
 | **Realtek 파일이 필요 없습니다** | 칩이 **Realtek 아님**으로 설정되어 있습니다 |
 | **펌웨어를 찾을 수 없음** | 파일이 없습니다. 상태에 필요한 파일 이름이 표시됩니다 |
 
-**펌웨어 다운로드**를 누르면 linux-firmware(kernel.org)에서 파일을 다운로드하고 검사한 다음 펌웨어 폴더에 저장합니다. 이 파일들은 BlueCaster에 포함되어 있지 않으며, 요청할 때만 다운로드됩니다.
+**펌웨어 다운로드**를 누르면 linux-firmware(kernel.org)에서 파일을 다운로드하고 검사한 다음 펌웨어 폴더에 저장합니다. 이 파일들은 KikuLink에 포함되어 있지 않으며, 요청할 때만 다운로드됩니다.
 
 ### 수동 다운로드
 
 1. **다운로드 페이지 열기**를 누르면 [linux-firmware/rtl_bt](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)가 열립니다. 칩에 맞는 펌웨어 및 config `.bin` 파일(예: `rtl8761bu_fw.bin`과 `rtl8761bu_config.bin`)을 다운로드합니다.
-2. **펌웨어 폴더 열기**를 누르면 `%APPDATA%\BlueCaster\firmware`가 열립니다. 두 파일을 그 폴더에 넣습니다.
+2. **펌웨어 폴더 열기**를 누르면 `%APPDATA%\KikuLink\firmware`가 열립니다. 두 파일을 그 폴더에 넣습니다.
 
 {: .note }
 이 Realtek 독점 파일은 linux-firmware 프로젝트에서 배포합니다. 재배포 조건은 [WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE)를 참고하세요.
 
 ### Realtek Windows 드라이버가 있는 RTL8761B
 
-Realtek Windows 드라이버가 설치되어 있으면 RTL8761B 어댑터(예: TP-Link UB500)는 다운로드할 필요가 없습니다. BlueCaster가 드라이버의 펌웨어를 사용합니다.
+Realtek Windows 드라이버가 설치되어 있으면 RTL8761B 어댑터(예: TP-Link UB500)는 다운로드할 필요가 없습니다. KikuLink가 드라이버의 펌웨어를 사용합니다.
 
 펌웨어 폴더의 파일을 대신 불러오려면 어댑터의 펌웨어 영역에서 **사용자 지정 펌웨어 사용**을 선택하세요. **드라이버 펌웨어 사용**을 선택하면 다시 돌아갑니다.
 
@@ -225,7 +225,7 @@ Realtek Windows 드라이버가 설치되어 있으면 RTL8761B 어댑터(예: T
 
 ### Bluetooth 칩 설정
 
-**어댑터** 화면의 **Bluetooth 칩** 목록에서 BlueCaster가 Realtek 펌웨어를 업로드할지 정합니다.
+**어댑터** 화면의 **Bluetooth 칩** 목록에서 KikuLink가 Realtek 펌웨어를 업로드할지 정합니다.
 
 | 선택 | 의미 |
 |:-----|:-----|
@@ -263,16 +263,16 @@ linux-firmware에서 가져온 파일이나 로그에 표시된 파일은 펌웨
 
 ### 여러 어댑터 중에서 고르기
 
-BlueCaster는 WinUSB가 설치된 어댑터 중 처음 찾은 어댑터를 사용합니다. 다른 어댑터를 쓰려면 **어댑터** 화면에서 그 어댑터 카드의 **이 어댑터 사용**을 누르세요.
+KikuLink는 WinUSB가 설치된 어댑터 중 처음 찾은 어댑터를 사용합니다. 다른 어댑터를 쓰려면 **어댑터** 화면에서 그 어댑터 카드의 **이 어댑터 사용**을 누르세요.
 
 ### Broadcom 자세히 {#broadcom-details}
 
-- Broadcom의 Windows 드라이버가 설치되어 있으면 BlueCaster가 그 드라이버의 패치를 업로드합니다. 펌웨어 폴더에 PatchRAM `.hcd`가 있으면 이 파일이 우선합니다.
-- 패치 적용에 실패하면 BlueCaster가 어댑터를 다시 꽂으라고 안내하고, 그 뒤로는 패치를 건너뜁니다.
+- Broadcom의 Windows 드라이버가 설치되어 있으면 KikuLink가 그 드라이버의 패치를 업로드합니다. 펌웨어 폴더에 PatchRAM `.hcd`가 있으면 이 파일이 우선합니다.
+- 패치 적용에 실패하면 KikuLink가 어댑터를 다시 꽂으라고 안내하고, 그 뒤로는 패치를 건너뜁니다.
 - 드라이버의 패치는 아직 실제 하드웨어에서 테스트하지 않았습니다.
 
 ### Intel 자세히 {#intel-details}
 
 - 콜드 부팅 뒤에는 로그에 표시된 `ibt-*.sfi`와 `ibt-*.ddc` 파일이 필요합니다.
-- Intel의 Windows 드라이버가 설치되어 있으면 BlueCaster가 드라이버에서 이 파일을 읽습니다. 설치되어 있지 않으면 linux-firmware `intel/`의 파일을 펌웨어 폴더에 넣으세요.
+- Intel의 Windows 드라이버가 설치되어 있으면 KikuLink가 드라이버에서 이 파일을 읽습니다. 설치되어 있지 않으면 linux-firmware `intel/`의 파일을 펌웨어 폴더에 넣으세요.
 - 7260 / 3160 / 7265 / 3165 / 3168은 파일이 필요 없습니다.

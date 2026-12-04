@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # 添加芯片支持
 
-BlueCaster 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己完成厂商的 Windows 驱动程序为让适配器工作所做的事。对许多芯片来说，这意味着每次启动时都要加载固件。
+KikuLink 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己完成厂商的 Windows 驱动程序为让适配器工作所做的事。对许多芯片来说，这意味着每次启动时都要加载固件。
 
 | 厂商 | 已支持 | 尚未在实际硬件上测试 | 尚无加载程序 |
 |:--|:--|:--|:--|
@@ -38,13 +38,13 @@ BlueCaster 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己�
 ## 准备工作
 
 - 适配器，插在 Windows 10 / 11 PC 上
-- BlueCaster 2.0.2 或更高版本（下面的步骤只需要应用本身）
+- KikuLink 3.0 或更高版本（下面的步骤只需要应用本身）
 - 编写加载程序时：按[构建](building)准备好构建环境，并安装 [USBPcap](https://desowin.org/usbpcap/) 和 [Wireshark](https://www.wireshark.org/)，用来记录 Windows 自带驱动程序的操作
 
-## 第 1 步：把适配器交给 BlueCaster
+## 第 1 步：把适配器交给 KikuLink
 
 1. **设置 > 开发者模式**：开启
-2. **适配器**：在该适配器的卡片上单击**替换为 WinUSB 驱动程序**（Windows 会请求管理员权限）。对于 BlueCaster 尚不能使用的芯片，此按钮只在开发者模式下可用。
+2. **适配器**：在该适配器的卡片上单击**替换为 WinUSB 驱动程序**（Windows 会请求管理员权限）。对于 KikuLink 尚不能使用的芯片，此按钮只在开发者模式下可用。
 3. 如果卡片上显示**请重新插拔或重启 Windows**，请照做。
 
 {: .warning }
@@ -56,7 +56,7 @@ BlueCaster 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己�
 
 1. 在适配器卡片的**固件**部分单击**读取芯片信息**。
 2. 探测运行期间，蓝牙协议栈会短暂停止。
-3. 资源管理器会打开报告，即设置文件夹（`%APPDATA%\BlueCaster`）中 `logs\probe\` 下的 `probe-<date>_<time>.json`。只保留最新的 10 份。
+3. 资源管理器会打开报告，即设置文件夹（`%APPDATA%\KikuLink`）中 `logs\probe\` 下的 `probe-<date>_<time>.json`。只保留最新的 10 份。
 
 ### 探测读取的内容
 
@@ -82,10 +82,10 @@ BlueCaster 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己�
 使用适配器的 VID:PID 或实例 ID（适配器卡片上有显示）：
 
 ```bat
-"%LOCALAPPDATA%\BlueCaster\bluecaster-core.exe" --cli -u 0e8d:7961 --probe
+"%LOCALAPPDATA%\KikuLink\kikulink-core.exe" --cli -u 0e8d:7961 --probe
 ```
 
-请先从托盘退出 BlueCaster。同一时间只能有一个程序使用适配器。
+请先从托盘退出 KikuLink。同一时间只能有一个程序使用适配器。
 
 ### 提交报告
 
@@ -96,7 +96,7 @@ BlueCaster 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己�
 
 如果报告太长，无法填入 issue，**Probe report** 一栏会留空，资源管理器会显示报告文件。请把该文件拖到这一栏中；没有这个文件，GitHub 不会创建 issue。
 
-- 报告保存在 `%APPDATA%\BlueCaster\logs\probe` 中。文件名中日期最新的就是最新的报告。
+- 报告保存在 `%APPDATA%\KikuLink\logs\probe` 中。文件名中日期最新的就是最新的报告。
 - 报告中包含适配器的蓝牙地址和名称，不包含任何与你的耳机有关的信息。
 - 包含 HCI 抓包的**诊断包**（**诊断**页面）也会在 `probe/` 下附带探测报告。
 
@@ -125,12 +125,12 @@ BlueCaster 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己�
 - 第一个 HCI Reset 之前的 **Bulk OUT** 数据：有些芯片通过 ACL 管道接收固件。
 - **文件的来源**：把发送的数据与以下文件进行比较：
   - 驱动程序文件夹中的文件（设备管理器 > 驱动程序详细信息，或 `C:\Windows\System32\DriverStore\FileRepository\`）
-  - [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) 中该芯片的文件（`mediatek/`、`qca/`）。这些文件允许再分发，BlueCaster 的用户也可以下载。
+  - [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) 中该芯片的文件（`mediatek/`、`qca/`）。这些文件允许再分发，KikuLink 的用户也可以下载。
 
 留意驱动程序在步骤之间等待的延迟（看抓包的时间戳）。仍在复位的芯片不会应答。
 
 {: .warning }
-请以抓包、探测报告和厂商文档为依据。不要复制或照搬 GPL 代码，例如 Linux 内核的 `btmtk` 或 `btqca` 驱动程序：BlueCaster 采用 Apache-2.0 或 MIT 许可证，由它们派生的加载程序无法收录到 BlueCaster 中。
+请以抓包、探测报告和厂商文档为依据。不要复制或照搬 GPL 代码，例如 Linux 内核的 `btmtk` 或 `btqca` 驱动程序：KikuLink 采用 Apache-2.0 或 MIT 许可证，由它们派生的加载程序无法收录到 KikuLink 中。
 
 ## 无需构建即可试用：芯片脚本 {#chip-scripts}
 
@@ -147,7 +147,7 @@ BlueCaster 直接驱动蓝牙适配器（通过 WinUSB），因此必须自己�
 4. 单击**运行**。每一行的应答显示在下方。
 5. **显示报告**会打开 `logs\probe\` 中的 `script-<date>_<time>.json`。报告中包含脚本本身。
 
-在命令行中：`bluecaster-core --cli -u <adapter> --script <file>`。
+在命令行中：`kikulink-core --cli -u <adapter> --script <file>`。
 
 ### 脚本的各行
 
@@ -188,8 +188,8 @@ upload-bulk patch.bin fc09 01      # 同上，但在 bulk OUT 管道上发送
 | Crate（包） | 文件夹 | 内容 |
 |:--|:--|:--|
 | `bt-host` | `app/src/crates/bt-host` | 蓝牙主机：加载程序、探测、芯片检测 |
-| `bluecaster-core`（库） | `app/src/crates/core` | 设置和适配器：决定运行哪个加载程序 |
-| `bluecaster-core-exe` | `app/src/core` | 服务可执行文件（`bluecaster-core.exe`）：处理窗口的请求、适配器说明 |
+| `kikulink-core`（库） | `app/src/crates/core` | 设置和适配器：决定运行哪个加载程序 |
+| `kikulink-core-exe` | `app/src/core` | 服务可执行文件（`kikulink-core.exe`）：处理窗口的请求、适配器说明 |
 
 后两者的名称中都有“core”。`cargo -p` 使用的是上表中的包名。
 
@@ -242,7 +242,7 @@ upload-bulk patch.bin fc09 01      # 同上，但在 bulk OUT 管道上发送
 
 **固件文件**：加载程序会得到一个 `FileReader`，并向它请求**不带文件夹的文件名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）。应用会按 linux-firmware 的目录结构在两个位置查找：
 
-- 固件文件夹（`%APPDATA%\BlueCaster\firmware`）
+- 固件文件夹（`%APPDATA%\KikuLink\firmware`）
 - 其中的厂商子文件夹（`firmware\mediatek\`）。该子文件夹在第 6 步中设置。
 
 ### 模式
@@ -377,7 +377,7 @@ cargo test -p bt-host
 ### 文档
 
 13. `docs/setup.md` 和 `docs/*/setup.md`（所有语言）中的芯片表：参照 Intel 的那一行添加一行。
-    - 这一行写明覆盖的芯片、固件文件及其存放位置：固件文件夹（`%APPDATA%\BlueCaster\firmware`）或其中的 `<vendor>` 子文件夹。
+    - 这一行写明覆盖的芯片、固件文件及其存放位置：固件文件夹（`%APPDATA%\KikuLink\firmware`）或其中的 `<vendor>` 子文件夹。
     - 窗口中的按钮名称按各语言的 `app/lang/*.json` 书写：适配器页面为 `ui.nav.adapter`，打开该文件夹的按钮为 `firmware.open_folder`。
     - 整个厂商：把它从“Not supported”一行中去掉。部分芯片：保留该厂商，并写明仍不支持的芯片。
     - 在“固件”一节开头的句子中加上该厂商（“Intel、MediaTek MT79xx、Qualcomm 和 Broadcom 适配器可能需要各自的固件文件”）。
@@ -386,19 +386,19 @@ cargo test -p bt-host
 
 ## 第 7 步：在适配器上试用
 
-1. 在仓库根目录中构建：`cargo build --release -p bluecaster-core-exe`。
+1. 在仓库根目录中构建：`cargo build --release -p kikulink-core-exe`。
 2. 退出已安装的应用（从其托盘图标）。
 3. 在命令行中运行核心并开启 HCI 抓包：
 
    ```bat
-   target\release\bluecaster-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
+   target\release\kikulink-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
    ```
 
 4. 查看日志：日志会显示每一步。`loader.pklg` 可在 Wireshark 中打开，按顺序列出每条命令、事件和控制传输。
 5. 拔下适配器（或关机）后再试一次。下载必须在冷启动的芯片上成功完成，而在固件已运行时什么都不做。
 
 {: .note }
-有多个适配器使用 WinUSB 时，即使指定了 `-u`，BlueCaster 也会优先使用 Realtek 适配器并应用其芯片设置。请把**适配器 > 蓝牙芯片**设为**非 Realtek**，或者测试时只让你的适配器使用 WinUSB。
+有多个适配器使用 WinUSB 时，即使指定了 `-u`，KikuLink 也会优先使用 Realtek 适配器并应用其芯片设置。请把**适配器 > 蓝牙芯片**设为**非 Realtek**，或者测试时只让你的适配器使用 WinUSB。
 
 然后用窗口测试：
 

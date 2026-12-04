@@ -383,7 +383,7 @@ mod tests {
     static SEQ: AtomicU32 = AtomicU32::new(0);
 
     fn channel() -> String {
-        format!(r"Local\BlueCaster_test_pcm_{}_{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed))
+        format!(r"Local\KikuLink_test_pcm_{}_{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed))
     }
 
     fn pair(ring: usize) -> (Writer, Reader) {

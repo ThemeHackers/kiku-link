@@ -3,13 +3,13 @@
 //! the user's session and hands back the result; the core still decides
 //! what to run and with which arguments.
 //!
-//! - [`ElevationHost::driver_helper`]: `bluecaster-driver.exe`, next to
+//! - [`ElevationHost::driver_helper`]: `kikulink-driver.exe`, next to
 //!   the program that runs it (the agent's own folder, never a path the
 //!   core names). The runner adds `--out <file>` itself (a file of its
 //!   own in its temp folder), reads the helper's JSON from it and deletes it.
 //! - [`ElevationHost::run_setup`]: a setup the core prepared (VB-CABLE's).
 //! - [`ElevationHost::core_request`]: service mode's elevated helper,
-//!   `bluecaster-core.exe --request <call> --ticket <ticket>` (the agent's
+//!   `kikulink-core.exe --request <call> --ticket <ticket>` (the agent's
 //!   own program), which connects to the core as an elevated client and
 //!   sends that one request.
 //!
@@ -36,7 +36,7 @@ pub const ELEVATED_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 pub enum Request {
     /// The driver helper with `args`: its command (assign, restore,
     /// windows-keys, remove-cable), an adapter's instance ID or a radio's
-    /// address, `--previous @<file>`, `--keys <file>` (BlueCaster's link
+    /// address, `--previous @<file>`, `--keys <file>` (KikuLink's link
     /// keys in plain text, in the core's settings folder), a setup's path
     /// (remove-cable), `--log <file>` (the core's log folder), `--verbose`.
     /// Reply: [`HelperRun`]
@@ -106,19 +106,19 @@ pub trait ElevationHost {
     fn core_request(&self, request: &str, ticket: &str) -> Result<u32, ElevatedError>;
 }
 
-/// bluecaster-driver.exe next to this program
+/// kikulink-driver.exe next to this program
 pub fn helper_path() -> PathBuf {
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("bluecaster-driver.exe")))
-        .unwrap_or_else(|| "bluecaster-driver.exe".into())
+        .and_then(|p| p.parent().map(|d| d.join("kikulink-driver.exe")))
+        .unwrap_or_else(|| "kikulink-driver.exe".into())
 }
 
-/// A unique `--out` file in the temp folder for one `bluecaster-driver.exe` run
+/// A unique `--out` file in the temp folder for one `kikulink-driver.exe` run
 fn driver_out_path() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("bluecaster-driver-{}-{n}.json", std::process::id()))
+    std::env::temp_dir().join(format!("kikulink-driver-{}-{n}.json", std::process::id()))
 }
 
 impl ElevationHost for LocalHost {
@@ -143,7 +143,7 @@ impl ElevationHost for LocalHost {
         if !core_request_ok(request, ticket) {
             return Err(ElevatedError::Failed("not a request for the elevated helper".into()));
         }
-        // This program: the agent is bluecaster-core.exe itself
+        // This program: the agent is kikulink-core.exe itself
         let exe = std::env::current_exe().map_err(|e| ElevatedError::Failed(e.to_string()))?;
         let args = [REQUEST_ARG.to_string(), request.to_string(), TICKET_ARG.to_string(), ticket.to_string()];
         Ok(win_sys::elevation::run_elevated(&exe, &args)?)
@@ -213,7 +213,7 @@ mod tests {
             assert_eq!(elevated_error(crate::HostError::Remote(wire)), e);
         }
         assert!(matches!(elevated_error(crate::HostError::AgentLost), ElevatedError::Failed(_)));
-        assert!(helper_path().ends_with("bluecaster-driver.exe"));
+        assert!(helper_path().ends_with("kikulink-driver.exe"));
         assert_ne!(driver_out_path(), driver_out_path());
     }
 

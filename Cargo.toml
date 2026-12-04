@@ -39,11 +39,11 @@ members = [
 exclude = ["app/src/crates/aptx-adaptive", "app/src/crates/nusb", "extern/gpui-pre"]
 
 [workspace.package]
-version = "3.0.7"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0 OR MIT"
-repository = "https://github.com/ThemeHackers/BlueCaster"
+repository = "https://github.com/ThemeHackers/kiku-link"
 # Nothing here goes to crates.io (cargo-deny: path dependencies are fine)
 publish = false
 
@@ -55,7 +55,7 @@ hci-transport = { path = "app/src/crates/hci-transport" }
 codec = { path = "app/src/crates/codec", default-features = false }
 bt-host = { path = "app/src/crates/bt-host" }
 pipeline = { path = "app/src/crates/pipeline" }
-bluecaster-core = { path = "app/src/crates/core" }
+kikulink-core = { path = "app/src/crates/core" }
 win-sys = { path = "app/src/crates/win-sys" }
 audio-capture = { path = "app/src/crates/audio-capture" }
 ipc = { path = "app/src/crates/ipc" }

@@ -5,7 +5,7 @@
 //! It holds what the core cannot see: the windows, the connection to the
 //! core, updates and the service add-on's set-up.
 //!
-//! Filter: `BLUECASTER_LOG` (EnvFilter syntax, default "info"), as the core.
+//! Filter: `KIKULINK_LOG` (EnvFilter syntax, default "info"), as the core.
 //! Verbose logging the core keeps in `logs\verbose.json`, and developer
 //! mode's verbose logging that stays on (settings.json), also turn this
 //! process' own modules up, from its next start. A core that runs as a
@@ -24,7 +24,7 @@ use tracing_subscriber::fmt::time::FormatTime;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
-/// The settings folder's layout, shared with the core (bluecaster_core::paths,
+/// The settings folder's layout, shared with the core (kikulink_core::paths,
 /// compiled here as well: this process does not link the core's crate)
 #[path = "../../core/src/paths.rs"]
 #[allow(dead_code)]
@@ -101,7 +101,7 @@ pub fn init() -> Option<WorkerGuard> {
     let file = paths::DayLogFile::new(&config, paths::LogFile::Ui, offset, || KEEP_DAYS);
     let (writer, guard) = tracing_appender::non_blocking(file);
     let verbose = verbose_level(&config).max(always_verbose(&config));
-    let base = std::env::var("BLUECASTER_LOG").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "info".into());
+    let base = std::env::var("KIKULINK_LOG").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "info".into());
     let (filter, handle) = tracing_subscriber::reload::Layer::new(filter_for(&base, verbose));
     let layer = tracing_subscriber::fmt::layer().with_writer(writer).with_ansi(false).with_timer(LocalTimer { offset });
     if tracing_subscriber::registry().with(filter).with(layer).try_init().is_ok() {
@@ -113,8 +113,8 @@ pub fn init() -> Option<WorkerGuard> {
     if let Some(l) = verbose {
         tracing::info!("verbose logging ({l}) as the core's");
     }
-    let about = format!("bluecaster-ui {}", env!("CARGO_PKG_VERSION"));
-    win_sys::crash::install(&paths::crash_dir(&config), "bluecaster-ui", &about);
+    let about = format!("kikulink-ui {}", env!("CARGO_PKG_VERSION"));
+    win_sys::crash::install(&paths::crash_dir(&config), "kikulink-ui", &about);
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let reason = format!("panic in thread {}: {info}", std::thread::current().name().unwrap_or("unnamed"));
@@ -128,11 +128,11 @@ pub fn init() -> Option<WorkerGuard> {
     Some(guard)
 }
 
-/// The filter: `base`, BlueCaster's own modules at `verbose` when set (the
-/// window's crates, bluecaster*, this one and the screens' rules)
+/// The filter: `base`, KikuLink's own modules at `verbose` when set (the
+/// window's crates, kikulink*, this one and the screens' rules)
 fn filter_for(base: &str, verbose: Option<&str>) -> tracing_subscriber::EnvFilter {
     let directives = match verbose {
-        Some(l) => format!("{base},bluecaster={l},ui_host={l},ui_model={l},win_sys={l}"),
+        Some(l) => format!("{base},kikulink={l},ui_host={l},ui_model={l},win_sys={l}"),
         None => base.to_string(),
     };
     tracing_subscriber::EnvFilter::try_new(directives).unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))
@@ -315,7 +315,7 @@ mod tests {
     fn verbose_turns_up_the_windows_own_modules() {
         // Parses (an invalid directive would fall back to plain "info")
         let f = filter_for("warn", Some("debug")).to_string();
-        assert!(f.contains("ui_host=debug") && f.contains("bluecaster=debug"), "{f}");
+        assert!(f.contains("ui_host=debug") && f.contains("kikulink=debug"), "{f}");
         assert_eq!(filter_for("warn", None).to_string(), "warn");
     }
 }

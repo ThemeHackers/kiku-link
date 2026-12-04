@@ -1,4 +1,4 @@
-//! bluecaster-core.exe is a GUI-subsystem program (no console window for the
+//! kikulink-core.exe is a GUI-subsystem program (no console window for the
 //! resident process); `--cli` attaches to the console of the shell that
 //! started it, so its output appears there.
 

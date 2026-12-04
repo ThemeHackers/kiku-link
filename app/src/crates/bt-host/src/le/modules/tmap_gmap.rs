@@ -4,7 +4,7 @@
 //! Profile 1.0) are role profiles on top of BAP / CAP.
 //!
 //! - TMAS on the PC (0x1855): TMAP Role = Call Gateway + Unicast Media
-//!   Sender. BlueCaster sends media to unicast sink ASEs (UMS) and, with the
+//!   Sender. KikuLink sends media to unicast sink ASEs (UMS) and, with the
 //!   headset microphone, runs the conversational configuration with source
 //!   ASEs next to CCP's GTBS (CG). Not claimed: Call Terminal / Unicast
 //!   Media Receiver / Broadcast Media Receiver (the PC never renders LE

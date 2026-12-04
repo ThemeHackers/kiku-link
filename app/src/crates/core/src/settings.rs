@@ -221,7 +221,7 @@ pub struct Settings {
     /// Developer > "Crossfeed" (off by default, issue #699): in force only
     /// with debug_mode on ([`Settings::crossfeed`])
     pub crossfeed: ipc::Crossfeed,
-    /// Developer > "Keyboard and mouse through BlueCaster" (experimental,
+    /// Developer > "Keyboard and mouse through KikuLink" (experimental,
     /// dangerous; issue #413): in force only with debug_mode on
     /// ([`Settings::hid_host`]). Only crate::hid's confirmation turns it on.
     pub hid_host: bool,
@@ -351,7 +351,7 @@ pub struct DevDebug {
     /// hex, written once the firmware is loaded (bt_host::debug_command::
     /// parse_register); empty: none
     pub mtk_register: String,
-    /// Restore original driver writes BlueCaster's LE keys to Windows too
+    /// Restore original driver writes KikuLink's LE keys to Windows too
     /// (core driver.rs; only where Windows keeps LE keys of the device)
     pub le_keys_to_windows: bool,
     /// LE Audio CIG (bt_host::CigOverrides): max transport latency C->P
@@ -595,7 +595,7 @@ impl Settings {
         self.hearing_aids && self.debug_mode
     }
 
-    /// Keyboards and mice through BlueCaster in force: only in developer
+    /// Keyboards and mice through KikuLink in force: only in developer
     /// mode (issue #413; turning developer mode off turns it off)
     pub fn hid_host(&self) -> bool {
         self.hid_host && self.debug_mode
@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn unknown_theme_is_dark_as_in_v1() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-theme-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-theme-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (v1, v2) in [("white", "dark"), ("light", "light"), ("system", "system"), ("", "dark")] {
             std::fs::write(Settings::path(&dir), format!(r#"{{"theme":"{v1}"}}"#)).unwrap();
@@ -917,7 +917,7 @@ mod tests {
 
     #[test]
     fn saves_at_the_same_time_all_succeed() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-save-race-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-save-race-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let threads: Vec<_> = (0..8)
             .map(|_| {
@@ -932,7 +932,7 @@ mod tests {
 
     #[test]
     fn dropped_settings_do_not_carry_over() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-experimental-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-experimental-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             Settings::path(&dir),

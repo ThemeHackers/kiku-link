@@ -1,6 +1,6 @@
 //! The emulator's hands-free unit sends tools/emu/voice_frames.py as its
 //! microphone (mSBC, LC3-SWB): they must decode to its 1.5 kHz tone. And
-//! what BlueCaster's encoder sends for the test tone (1 kHz left, 1.5 kHz
+//! what KikuLink's encoder sends for the test tone (1 kHz left, 1.5 kHz
 //! right, mixed to mono) must decode to both tones: the emulator has no
 //! mSBC / LC3 decoder of its own, it checks only the H2 headers.
 

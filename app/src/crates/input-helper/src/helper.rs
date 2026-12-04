@@ -1,4 +1,4 @@
-//! The helper process: `bluecaster-core.exe --input-helper <pipe>`.
+//! The helper process: `kikulink-core.exe --input-helper <pipe>`.
 //!
 //! Started by the core (in a service: as SYSTEM in the console session,
 //! win_sys::session_launch). It opens the core's pipe, checks that the
@@ -35,7 +35,7 @@ pub const HELPER_ARG: &str = "--input-helper";
 pub const RECORD_ARG: &str = "--record";
 /// Every pipe the core serves for a helper: this, then 32 hex digits of
 /// the system's random generator
-pub const PIPE_PREFIX: &str = r"\\.\pipe\bluecaster-input-";
+pub const PIPE_PREFIX: &str = r"\\.\pipe\kikulink-input-";
 
 /// How often the helper follows the desktop and reads the lock keys
 const TICK: Duration = Duration::from_millis(150);
@@ -257,8 +257,8 @@ mod tests {
     #[test]
     fn only_its_own_program_may_be_the_parent() {
         use std::path::Path;
-        let svc = Path::new(r"C:\Program Files\BlueCaster Service\bluecaster-core.exe");
-        let user = Path::new(r"C:\Users\u\AppData\Local\BlueCaster\bluecaster-core.exe");
+        let svc = Path::new(r"C:\Program Files\KikuLink Service\kikulink-core.exe");
+        let user = Path::new(r"C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe");
         // The service and its helper, both from the service folder
         assert!(parent_program_ok(Some(svc), Some(0), Some(svc), Some(svc)));
         // A service registered with the user's folder's core
@@ -278,9 +278,9 @@ mod tests {
         assert!(valid_pipe_name(&good));
         assert!(!valid_pipe_name(&good.to_uppercase()));
         assert!(!valid_pipe_name(&format!("{good}0")));
-        assert!(!valid_pipe_name(r"\\.\pipe\bluecaster-input-..\..\x"));
+        assert!(!valid_pipe_name(r"\\.\pipe\kikulink-input-..\..\x"));
         assert!(!valid_pipe_name(r"C:\Windows\System32\config\SAM"));
-        assert!(!valid_pipe_name(&format!(r"\\server\pipe\bluecaster-input-{}", "a".repeat(32))));
+        assert!(!valid_pipe_name(&format!(r"\\server\pipe\kikulink-input-{}", "a".repeat(32))));
         assert_eq!(parse(&a(&[&good])), Some(Args { pipe: good.clone(), record: None }));
         assert_eq!(parse(&a(&[])), None);
         assert_eq!(parse(&a(&["x"])), None);

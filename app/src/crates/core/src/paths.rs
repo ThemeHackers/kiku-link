@@ -1,12 +1,12 @@
 //! The settings folder and its layout: the one place that knows where each
-//! file lives. `%APPDATA%\BlueCaster`, or BLUECASTER_CONFIG_DIR (development
+//! file lives. `%APPDATA%\KikuLink`, or KIKULINK_CONFIG_DIR (development
 //! and tests: tools/emu pairs with virtual devices and must not touch the
 //! user's real link keys). In service mode ([`set_service_data`]) the
 //! core's folder is the service's data folder instead, with the same
 //! layout (crate::service_data says what lives there).
 //!
 //! ```text
-//! BlueCaster\
+//! KikuLink\
 //!   settings.json  profiles.json  auracast_mix.json
 //!   devices\    devices.txt  le_audio_devices.txt  device_codecs.json  device_services.json
 //!   pairing\    link_keys.txt  le_audio_bonds.tlv   (the secrets: never in a bundle)
@@ -20,18 +20,18 @@
 //! level: [`config_dir`] renames that folder once, and the core's schema 8
 //! step (crate::migrate) moves the files into their sub folders.
 //!
-//! The window process (bluecaster-ui) compiles this file too (`#[path]`),
+//! The window process (kikulink-ui) compiles this file too (`#[path]`),
 //! so it uses only std, tracing and time.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// The settings folder's name in %APPDATA%
-pub const FOLDER_NAME: &str = "BlueCaster";
+pub const FOLDER_NAME: &str = "KikuLink";
 /// Its name up to 2.0.x // compat
 pub const OLD_FOLDER_NAME: &str = "A2DPWB";
 /// The environment variable up to 2.0.x (A2DPWB_CONFIG_DIR), still read
-/// when BLUECASTER_CONFIG_DIR is not set: scripts and EncoDeck's probe set
+/// when KIKULINK_CONFIG_DIR is not set: scripts and EncoDeck's probe set
 /// it for test instances. Can be removed 6–12 months after 3.0.0. // compat
 pub const OLD_CONFIG_DIR_VAR: &str = "A2DPWB_CONFIG_DIR";
 
@@ -66,7 +66,7 @@ fn old_app_runs() -> bool {
 static SERVICE_DATA: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// Service mode: the core's data root is `dir` (the service passes
-/// `%ProgramData%\BlueCaster`, tests a temp folder) instead of the user's
+/// `%ProgramData%\KikuLink`, tests a temp folder) instead of the user's
 /// folder. Called once by `--headless --service-data <dir>`, before
 /// anything reads a path; a second call is ignored.
 pub fn set_service_data(dir: PathBuf) {
@@ -96,19 +96,19 @@ pub fn config_dir() -> PathBuf {
 /// Where [`user_config_dir`] is, without creating or moving anything (the
 /// session agent: it only reads from there); None without APPDATA
 pub fn user_config_location() -> Option<PathBuf> {
-    std::env::var_os("BLUECASTER_CONFIG_DIR")
+    std::env::var_os("KIKULINK_CONFIG_DIR")
         .filter(|v| !v.is_empty())
         .or_else(|| std::env::var_os(OLD_CONFIG_DIR_VAR).filter(|v| !v.is_empty()))
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(FOLDER_NAME)))
 }
 
-/// The signed-in user's folder (`%APPDATA%\BlueCaster` or
-/// BLUECASTER_CONFIG_DIR), whatever the mode: the window's own files, and
+/// The signed-in user's folder (`%APPDATA%\KikuLink` or
+/// KIKULINK_CONFIG_DIR), whatever the mode: the window's own files, and
 /// what the session agent reads for the one-time move into the service's
 /// folder
 pub fn user_config_dir() -> PathBuf {
-    let var = std::env::var_os("BLUECASTER_CONFIG_DIR")
+    let var = std::env::var_os("KIKULINK_CONFIG_DIR")
         .filter(|v| !v.is_empty())
         .or_else(|| std::env::var_os(OLD_CONFIG_DIR_VAR).filter(|v| !v.is_empty()));
     let dir = match var {
@@ -381,13 +381,13 @@ pub fn windows_le_keys_file(config: &Path) -> PathBuf {
     pairing_dir(config).join("windows_le_keys.txt")
 }
 
-/// BlueCaster's link keys for the driver helper to write to Windows when an
+/// KikuLink's link keys for the driver helper to write to Windows when an
 /// adapter goes back to it; there only while the helper runs
 pub fn keys_for_windows_file(config: &Path) -> PathBuf {
     pairing_dir(config).join("keys_for_windows.json")
 }
 
-/// Windows' link keys that BlueCaster's replaced, as they were
+/// Windows' link keys that KikuLink's replaced, as they were
 pub fn replaced_windows_keys_file(config: &Path) -> PathBuf {
     pairing_dir(config).join("replaced_windows_keys.json")
 }
@@ -414,7 +414,7 @@ pub fn driver_record_file(config: &Path, instance_id: &str) -> PathBuf {
     driver_records_dir(config).join(format!("{safe}.json"))
 }
 
-/// Where `bluecaster-driver assign --progress` writes the step it is at
+/// Where `kikulink-driver assign --progress` writes the step it is at
 /// while it runs (the core reads it for the window, and removes it after)
 pub fn driver_progress_file(config: &Path) -> PathBuf {
     adapters_dir(config).join("driver-progress.json")
@@ -662,7 +662,7 @@ mod tests {
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(name: &str) -> TempDir {
-            let d = std::env::temp_dir().join(format!("bluecaster-paths-{name}-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("kikulink-paths-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             TempDir(d)
@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn the_old_folder_is_renamed_once() {
         let t = TempDir::new("rename");
-        let (old, new) = (t.0.join("A2DPWB"), t.0.join("BlueCaster"));
+        let (old, new) = (t.0.join("A2DPWB"), t.0.join("KikuLink"));
         std::fs::create_dir_all(old.join("logs").join("hci")).unwrap();
         std::fs::write(old.join("settings.json"), "{}").unwrap();
         std::fs::write(old.join("logs").join("hci").join("hci-1.pklg"), "x").unwrap();
@@ -747,7 +747,7 @@ mod tests {
         // The window made the new folder for its log before the 2.0.x core
         // had exited; the core then finds both
         let t = TempDir::new("merge");
-        let (old, new) = (t.0.join("A2DPWB"), t.0.join("BlueCaster"));
+        let (old, new) = (t.0.join("A2DPWB"), t.0.join("KikuLink"));
         std::fs::create_dir_all(old.join("logs")).unwrap();
         std::fs::create_dir_all(new.join("logs").join("2026-11-06")).unwrap();
         std::fs::write(old.join("settings.json"), "{}").unwrap();
@@ -772,7 +772,7 @@ mod tests {
     #[test]
     fn the_old_folder_is_copied_when_renaming_fails() {
         let t = TempDir::new("copy");
-        let (old, new) = (t.0.join("A2DPWB"), t.0.join("BlueCaster"));
+        let (old, new) = (t.0.join("A2DPWB"), t.0.join("KikuLink"));
         std::fs::create_dir_all(old.join("driver")).unwrap();
         std::fs::write(old.join("link_keys.txt"), "keys").unwrap();
         std::fs::write(old.join("driver").join("a.json"), "{}").unwrap();
@@ -784,7 +784,7 @@ mod tests {
         // The copy's own folder is gone
         let left: Vec<String> =
             std::fs::read_dir(&t.0).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-        assert_eq!(left, ["BlueCaster"]);
+        assert_eq!(left, ["KikuLink"]);
         // Another process made the new folder first: this copy goes
         std::fs::create_dir_all(old.join("x")).unwrap();
         std::fs::write(new.join("x"), "a file where the copy's folder would go").unwrap();

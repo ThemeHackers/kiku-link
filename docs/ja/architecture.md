@@ -18,24 +18,24 @@ nav_order: 4
 
 ## 概要 {#overview}
 
-BlueCaster は、カーネルドライバーを使わずに、Windows で高音質の Bluetooth コーデックを使えるようにします。
+KikuLink は、カーネルドライバーを使わずに、Windows で高音質の Bluetooth コーデックを使えるようにします。
 
 - **コーデック**: LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ、SBC。LE Audio の LC3 にも実験的に対応しています。
-- **Windows 標準の Bluetooth スタック**: A2DP で対応するのは、SBC、クラシック aptX、AAC（Windows 11 のみ）だけです。BlueCaster がそれ以外のコーデックを追加します。
+- **Windows 標準の Bluetooth スタック**: A2DP で対応するのは、SBC、クラシック aptX、AAC（Windows 11 のみ）だけです。KikuLink がそれ以外のコーデックを追加します。
 - **トランスポート**: **BTstack + WinUSB**。すべてユーザーモードで動作するので、ドライバー署名は不要です。
-- **言語**: BlueCaster 2.0 は Rust で書かれています。
+- **言語**: KikuLink 3.x は Rust で書かれています。
   - 置き換えられない C ライブラリ（BTstack と各コーデックのエンコーダー）はソースからビルドし、小さな FFI クレートを通して呼び出します。
   - それ以外は、SBC エンコーダーも含めてすべて Rust です。
 
 ## プロセス {#processes}
 
-BlueCaster は、最大 3 つのプログラムで構成されます。
+KikuLink は、最大 3 つのプログラムで構成されます。
 
 | プログラム | 動いている間 | 役割 |
 |:--------|:-----|:-----|
-| `bluecaster-core.exe` | BlueCaster の実行中（ウィンドウ、スタートメニュー、**Windows 起動時に開始** から起動） | Bluetooth、音声の取り込みとエンコード、プロファイルと設定、トレイのアイコンとそのメニュー、IPC サーバー。`--cli` を付けると、同じコアをコンソールで動かします |
-| `bluecaster.exe` | ウィンドウを開いている間だけ（最後のウィンドウを閉じてから 3 分で終了） | メインウィンドウとトレイのフライアウト（Rust、GPUI）。独自の状態は持ちません |
-| `bluecaster-driver.exe` | ドライバーの変更やキーの取り込みのときだけ、管理者権限（UAC）で短時間 | アダプターへの WinUSB の割り当て、元のドライバーへの復元、または Windows の Bluetooth がそのアダプター用に保持しているリンクキーの読み取り（`windows-keys`）を行い、終了します |
+| `kikulink-core.exe` | KikuLink の実行中（ウィンドウ、スタートメニュー、**Windows 起動時に開始** から起動） | Bluetooth、音声の取り込みとエンコード、プロファイルと設定、トレイのアイコンとそのメニュー、IPC サーバー。`--cli` を付けると、同じコアをコンソールで動かします |
+| `kikulink.exe` | ウィンドウを開いている間だけ（最後のウィンドウを閉じてから 3 分で終了） | メインウィンドウとトレイのフライアウト（Rust、GPUI）。独自の状態は持ちません |
+| `kikulink-driver.exe` | ドライバーの変更やキーの取り込みのときだけ、管理者権限（UAC）で短時間 | アダプターへの WinUSB の割り当て、元のドライバーへの復元、または Windows の Bluetooth がそのアダプター用に保持しているリンクキーの読み取り（`windows-keys`）を行い、終了します |
 
 ```mermaid
 ---
@@ -45,9 +45,9 @@ config:
     rankSpacing: 30
 ---
 flowchart TB
-    ui["bluecaster.exe:<br>ウィンドウと<br>トレイのフライアウト<br>（GPUI）"]
+    ui["kikulink.exe:<br>ウィンドウと<br>トレイのフライアウト<br>（GPUI）"]
     src["Windows の音声:<br>システムループバック /<br>仮想デバイス / アプリ単位"]
-    subgraph core["bluecaster-core.exe"]
+    subgraph core["kikulink-core.exe"]
         ctl["トレイのメニュー /<br>IPC サーバー / CLI (--cli)"] --> svc["コアサービス:<br>接続の状態機械、コーデック選択、<br>プロファイル、再接続"]
         svc --> cap["WASAPI キャプチャ"]
         cap -- PCM --> enc["エンコード経路:<br>LDAC / aptX 系 / LHDC V5 /<br>Opus / AAC / SBC"]
@@ -57,7 +57,7 @@ flowchart TB
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB Bluetooth アダプター<br>（WinUSB ドライバー）"]
     usb -. Bluetooth .-> hp["ヘッドホン / スピーカー"]
-    usb -.-|SetupAPI| drv["bluecaster-driver.exe（昇格）:<br>WinUSB の割り当て / 復元、<br>Windows のリンクキーの読み取り"]
+    usb -.-|SetupAPI| drv["kikulink-driver.exe（昇格）:<br>WinUSB の割り当て / 復元、<br>Windows のリンクキーの読み取り"]
 ```
 
 - **コアは Windows サービスではありません。**
@@ -70,11 +70,11 @@ flowchart TB
   - ウィンドウは、コアの状態のスナップショットを受け取り、その後は変化だけを受け取ります。
   - ウィンドウを閉じても、ウィンドウがクラッシュしても、音は止まりません。
   - 閉じたウィンドウは非表示になるだけなので、トレイからすぐに開き直せます。
-- **コマンドラインも同じコアを使います。** `bluecaster-core.exe --cli` は、トレイと IPC なしでコアを動かします。エミュレーターテストもこのモードを使います。
+- **コマンドラインも同じコアを使います。** `kikulink-core.exe --cli` は、トレイと IPC なしでコアを動かします。エミュレーターテストもこのモードを使います。
 
 ## トランスポート: BTstack + WinUSB {#transport-btstack--winusb}
 
-BlueCaster は Windows の Bluetooth スタックをまったく使わず、USB Bluetooth アダプターと直接通信します。
+KikuLink は Windows の Bluetooth スタックをまったく使わず、USB Bluetooth アダプターと直接通信します。
 
 - **WinUSB**: Microsoft 署名済みの汎用 USB ドライバーです。
 - **BTstack**: ソースが公開された Bluetooth スタック（非商用ライセンス）です。BTstack が、HCI、L2CAP、AVDTP、A2DP をユーザーモードで実装します。
@@ -94,14 +94,14 @@ BlueCaster は Windows の Bluetooth スタックをまったく使わず、USB 
 1. ユーザーが USB Bluetooth アダプターに WinUSB を割り当てる。アプリで（**アダプター > WinUSB ドライバーに置き換える**、[ドライバーの割り当て](#driver-assignment)を参照）、または Zadig で
 2. `hci-transport` クレートが `nusb` を使い WinUSB 経由でアダプターを開いて、BTstack の HCI トランスポートとして接続する
 3. BTstack が HCI コマンドを送って Bluetooth コントローラーを初期化する
-4. Realtek、Intel、Broadcom のアダプターでは、必要に応じて BlueCaster がファームウェアをアップロードする
+4. Realtek、Intel、Broadcom のアダプターでは、必要に応じて KikuLink がファームウェアをアップロードする
 5. BTstack が ACL 接続を確立し、L2CAP チャネル（PSM 0x0019）を開く
 6. AVDTP シグナリングでリモートの SEP を検出し、コーデックをネゴシエーションする
 7. エンコードした音声を、L2CAP 上の AVDTP メディアパケットとして送る
 
 ```mermaid
 sequenceDiagram
-    participant App as BlueCaster (BTstack)
+    participant App as KikuLink (BTstack)
     participant Ad as USB アダプター
     participant Sink as ヘッドホン
     App->>Ad: WinUSB で開く、<br>HCI リセット / 初期化
@@ -153,13 +153,13 @@ USB トランスポートには、v1 で実機のアダプターに必要だっ�
 | 3. エンジン | `session-host` | セッションに結び付いた処理（デバイスの一覧、キャプチャ、再生）を、1 つの窓口 `SessionHost` の裏で動かす。コアのプロセス内か、名前付きパイプでつないだセッションエージェント（`--session-agent`）で動く |
 | 3. エンジン | `bt-host` | BTstack を専用スレッドで動かし、コマンドと型付きイベントで操作する: GAP、A2DP Source、AVRCP、SDP、パススルー用の RFCOMM チャネル（`rfcomm.*`）、リンクキー、デバイスの SDP サービス、AFH、ファームウェアの読み込みとチップのローダー（`bringup`）、チップのプローブとチップスクリプト、HCI キャプチャ（`.pklg`）、LE Audio（`le/`） |
 | 3. エンジン | `pipeline` | PCM のリング、形式変換、ダウンミックス、エンコード、メディアペイロード、送信ペース、ABR |
-| 4. コア | `bluecaster-core`（ディレクトリ `core`） | 状態機械、再接続、スリープと復帰、プロファイル、設定と v1 からの移行、音量の連動、出力のミュート、更新チェック、Realtek のファームウェアのダウンロード、受信機テストのクライアント、統計、ベンダーのプロトコル（`vendor/`） |
+| 4. コア | `kikulink-core`（ディレクトリ `core`） | 状態機械、再接続、スリープと復帰、プロファイル、設定と v1 からの移行、音量の連動、出力のミュート、更新チェック、Realtek のファームウェアのダウンロード、受信機テストのクライアント、統計、ベンダーのプロトコル（`vendor/`） |
 | 4. コア | `ipc` | コアとウィンドウで共有するプロトコルの型（serde。TypeScript の型は `ts-rs` で生成）とパイプのフレーム |
 | 4. コア | `ui-model` | ウィンドウ本体から切り離した、ウィンドウのロジック: ウィンドウから見たコアの状態、翻訳、表示の書式、各画面のルール。すべて通常の `cargo test` でテストできる |
 | 4. コア | `ui-host` | ウィンドウのプロセスの、UI 以外の処理: コアとの接続、アプリ内の更新（署名は `minisign-verify` で確認）、サービスのアドオン、多重起動の防止、ログ |
-| 5. プログラム | `bluecaster-core-exe`（`app/src/core`） | `bluecaster-core.exe`: コア、トレイ（`tao` のイベントループ上の `tray-icon`）、IPC サーバー、`--cli` |
-| 5. プログラム | `bluecaster-ui`（`app/src/ui`） | `bluecaster.exe`: GPUI（`gpui-kit`）で作った画面、コントロール、テーマと、トレイのフライアウトのウィンドウ |
-| 5. プログラム | `bluecaster-driver`（`app/src/driver`） | `bluecaster-driver.exe`: 昇格ヘルパー |
+| 5. プログラム | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`: コア、トレイ（`tao` のイベントループ上の `tray-icon`）、IPC サーバー、`--cli` |
+| 5. プログラム | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`: GPUI（`gpui-kit`）で作った画面、コントロール、テーマと、トレイのフライアウトのウィンドウ |
+| 5. プログラム | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`: 昇格ヘルパー |
 
 ## 音声の経路とスレッド {#audio-path-and-threads}
 
@@ -193,7 +193,7 @@ flowchart TD
 
 ## コアと IPC {#core-and-ipc}
 
-ウィンドウとコアは、ユーザーごとの名前付きパイプ `\\.\pipe\bluecaster-<user SID>` で通信します。パイプの DACL はそのユーザーだけを許可します。メッセージは、長さを先頭に付けた JSON フレームです。
+ウィンドウとコアは、ユーザーごとの名前付きパイプ `\\.\pipe\kikulink-<user SID>` で通信します。パイプの DACL はそのユーザーだけを許可します。メッセージは、長さを先頭に付けた JSON フレームです。
 
 ### 接続の流れ {#connection-sequence}
 
@@ -237,7 +237,7 @@ PC がスリープに入るときは、コアは切れたリンクを失敗と�
 
 ## ドライバーの割り当て {#driver-assignment}
 
-Windows 8 以降には、Microsoft 署名済みの WinUSB ドライバー（`winusb.inf`）が標準で入っています。`bluecaster-driver.exe` は、デバイス マネージャーの「ドライバーの更新 > 一覧から選択 > WinUsb デバイス」と同じ操作を、SetupAPI で行います。
+Windows 8 以降には、Microsoft 署名済みの WinUSB ドライバー（`winusb.inf`）が標準で入っています。`kikulink-driver.exe` は、デバイス マネージャーの「ドライバーの更新 > 一覧から選択 > WinUsb デバイス」と同じ操作を、SetupAPI で行います。
 
 1. デバイスインスタンス ID でアダプターを開きます。
 2. `Device Parameters` に `DeviceInterfaceGUIDs` の値を書き込み、WinUSB がデバイスインターフェイスを登録できるようにします。
@@ -256,8 +256,8 @@ Windows 8 以降には、Microsoft 署名済みの WinUSB ドライバー（`win
 
 ```mermaid
 sequenceDiagram
-    participant Core as bluecaster-core
-    participant Drv as bluecaster-driver（昇格）
+    participant Core as kikulink-core
+    participant Drv as kikulink-driver（昇格）
     participant Win as Windows (SetupAPI)
     Core->>Drv: UAC のプロンプトで起動
     alt 割り当て
@@ -343,7 +343,7 @@ sequenceDiagram
 - `a2dp_source_establish_stream()` — A2DP シンクに接続
 - `a2dp_source_set_config_other()` — ベンダー固有のコーデックを設定
 - `a2dp_source_stream_send_media_payload_rtp()` — エンコードした音声を RTP ヘッダー付きで送信（LDAC、aptX HD、AAC、SBC、SBC XQ、LHDC V5、Opus）
-- `a2dp_source_stream_send_media_packet()` — RTP ヘッダーなしの生のメディアパケット（aptX、aptX LL、FastStream）、または BlueCaster 自身の RTP ヘッダー付きのメディアパケット（aptX Adaptive）を送信
+- `a2dp_source_stream_send_media_packet()` — RTP ヘッダーなしの生のメディアパケット（aptX、aptX LL、FastStream）、または KikuLink 自身の RTP ヘッダー付きのメディアパケット（aptX Adaptive）を送信
 
 ### 音声の取り込み（`audio-capture`） {#audio-capture-audio-capture}
 
@@ -354,11 +354,11 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 - **アプリのモード**: アプリの起動を待ち、アプリが再起動しても取り込みを再開します。
 - **アプリの音量**（`mixer`）: Windows の音量ミキサーと同じように、既定の出力でのアプリの音量とミュートを設定します。
   - セッションの音量は、ループバックのキャプチャに反映されます。
-  - システムループバックでの配信中に、コアがその出力をミュートしている間（`bluecaster-core::mute_output`）も同様です。
+  - システムループバックでの配信中に、コアがその出力をミュートしている間（`kikulink-core::mute_output`）も同様です。
 
-### ベンダーのプロトコル（`bluecaster-core::vendor`） {#vendor-protocols-bluecaster-corevendor}
+### ベンダーのプロトコル（`kikulink-core::vendor`） {#vendor-protocols-kikulink-corevendor}
 
-イヤホンによっては、純正アプリがイヤホン独自の RFCOMM サービスでモードを切り替えるまで、特定のコーデックやビットレートを提示しません。ベンダーごとのモジュールが、BlueCaster のリンクを使って同じ切り替えを行います。対象のイヤホンは、Device ID レコードにあるメーカーの ID で判別します。Device ID レコードがないイヤホンは、そのメーカーのイヤホンだけが持つサービスで判別します。デバイス名はユーザーが変更できるため、判別には使いません。
+イヤホンによっては、純正アプリがイヤホン独自の RFCOMM サービスでモードを切り替えるまで、特定のコーデックやビットレートを提示しません。ベンダーごとのモジュールが、KikuLink のリンクを使って同じ切り替えを行います。対象のイヤホンは、Device ID レコードにあるメーカーの ID で判別します。Device ID レコードがないイヤホンは、そのメーカーのイヤホンだけが持つサービスで判別します。デバイス名はユーザーが変更できるため、判別には使いません。
 
 | ベンダー | 動作するとき | モジュールが行うこと |
 |:-------|:----------|:---------------------|
@@ -370,9 +370,9 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 ### ペアリング（`link_keys`、`win-sys::bt_keys`） {#pairings-link_keys-win-sysbt_keys}
 
 - **リンクキー**は `link_keys.txt` に保存します。
-- **Windows からの取り込み**: デバイスを追加するとき、BlueCaster が使用中のアダプター用に Windows の Bluetooth スタックが保持していたキーを、コアが取り込めます。
-  - `bluecaster-driver.exe windows-keys` がキーを読み取ります（UAC の確認は 1 回）。
-  - BlueCaster がすでに持っているキーは、そのまま残します。
+- **Windows からの取り込み**: デバイスを追加するとき、KikuLink が使用中のアダプター用に Windows の Bluetooth スタックが保持していたキーを、コアが取り込めます。
+  - `kikulink-driver.exe windows-keys` がキーを読み取ります（UAC の確認は 1 回）。
+  - KikuLink がすでに持っているキーは、そのまま残します。
   - 取り込んだオーディオデバイスは、Windows での名前で保存します。
 - **開発者モード**では、デバイスのリンクキーと、デバイスが公開する SDP サービスを表示します。
 
@@ -382,7 +382,7 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 - ほかのユーザーは読み取れません。ファイルを別の PC にコピーしても、その PC では読み取れません。
 - 以前のバージョンの平文のファイルは、読み込んだあと暗号化して書き直します。
 - 復号できないファイルは `<名前>.undecryptable` として残し、そのデバイスはペアリングし直します。
-- BTstack の LE の TLV は、BlueCaster 自身が保持します（`btstack-sys` の `TlvStore`。内容は `btstack_tlv_windows` が書いていたものと同じ）。
+- BTstack の LE の TLV は、KikuLink 自身が保持します（`btstack-sys` の `TlvStore`。内容は `btstack_tlv_windows` が書いていたものと同じ）。
 - 復元のときに管理者権限のヘルパーが読む `keys_for_windows.json` は、平文のままです。ヘルパーが別の管理者アカウントで動くことがあるためです。このファイルはヘルパーの終了時に削除します。
 
 ### オーディオエンコーダー {#audio-encoders}
@@ -391,7 +391,7 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 |---------|---------|---------|----------|
 | LHDC V5 | lhdcv5-enc（AOSP エンコーダーの C 移植） | 400/500/900/1000 kbps（Low/Medium/Medium-High/High）、シンクが通知する最大以下、ABR 160–400 kbps | 16/24 bit、5 ms フレーム、2 バイトのメディアペイロードヘッダー、RTP ヘッダー。シンクが通知していれば低遅延（20 ms ではなく 10 ms ごとにエンコード。ABR がオフなら、下記のキューガードも加わる） |
 | LDAC | libldac (AOSP) | 330/660/990 kbps | High/Medium/Low（HQ/SQ/MQ）モード、ABR |
-| aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux の純 Rust のエンコーダー、MIT） | High 427 kbps、Low Latency 265 kbps（R2 のシンク: 270）。ABR で 364/318 に下がる（R2: 270/204） | 48 kHz ステレオ（選んだときは、96 kHz を通知する R2 のシンクへ High で 96 kHz: 646/340/255 kbps）、24 bit。メディアパケット 1 つにコーデックのパケット 1 つ、BlueCaster 自身の RTP ヘッダー付き。High で ABR。自動では LHDC V5 と LDAC の次に選ぶ |
+| aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux の純 Rust のエンコーダー、MIT） | High 427 kbps、Low Latency 265 kbps（R2 のシンク: 270）。ABR で 364/318 に下がる（R2: 270/204） | 48 kHz ステレオ（選んだときは、96 kHz を通知する R2 のシンクへ High で 96 kHz: 646/340/255 kbps）、24 bit。メディアパケット 1 つにコーデックのパケット 1 つ、KikuLink 自身の RTP ヘッダー付き。High で ABR。自動では LHDC V5 と LDAC の次に選ぶ |
 | Opus | libopus 1.6.1 | 256 kbps（ステレオ。モノラルは半分） | Android の A2DP Opus: 48 kHz、20 ms フレーム（シンクが 10 ms だけならそれ）、メディアペイロードに収まる上限付きの制約付き VBR、1 パケットに 1 フレーム、1 バイトのメディアペイロードヘッダー、RTP ヘッダー |
 | SSC | ssc-enc（オープンソースの SSC エンコーダー。libopus 1.1 の CELT がベース） | 192 kbps（96 kHz: 584）。ABR で 128/88 に下がる（96 kHz: 291/152）。無制限フラグのないシンクへは最大 128 | Samsung Scalable / Seamless Codec、開発者モードのみ: 44.1/48 kHz 16 bit、48 kHz 24 bit、96 kHz 24 bit、ステレオ。864 サンプルのフレームで、4 バイトのヘッダーがビットレートを示す。1 パケットに 1 フレーム（291 kbps と 152 kbps では 2 フレーム）、メディアペイロードヘッダーなし、RTP ヘッダー |
 | aptX HD | libopenaptx | 576 kbps | 24 bit 入力、固定レート、RTP ヘッダー |
@@ -415,7 +415,7 @@ Windows Audio Session API（WASAPI）で、音声をリアルタイムに取り�
 - **段階**: Android と同じ段階で、160〜400 kbps です（96 kHz と 192 kHz では 256〜400 kbps）。
 - **下げる**: Android と同じです。4 パケット送るごとに、送信キューの平均が 0 を超えていれば、ビットレートを最も低い段階まで下げます。
 - **配信の開始時**: 配信の最初の 3 s は、キューの平均が 4 パケット以上のときだけビットレートを下げます。
-- **上げる**: BlueCaster 独自の方法です。Android は 1 段階ごとに 3000 パケット（約 1 分）待ちます。BlueCaster は、キューが空の状態が 5 s 続くごとに 1 段階上げます。
+- **上げる**: KikuLink 独自の方法です。Android は 1 段階ごとに 3000 パケット（約 1 分）待ちます。KikuLink は、キューが空の状態が 5 s 続くごとに 1 段階上げます。
 - **再試行**: キューが詰まった段階は、SBC と同じ待ち時間のあとに再試行します。待ち時間は 10 s で、その段階で詰まるたびに 2 倍になり、最長 2 分です。
 
 #### 拡張 ABR {#extended-abr}
@@ -466,25 +466,25 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 - **aptX**: 7 バイト（バイト 6 = サンプルレート / チャネルモード）
 - **aptX HD**: 11 バイト（バイト 6 は aptX と同じ、加えて予約の 4 バイト）。ステレオが必須
 - **aptX LL**: 8 バイト。シンクが拡張（"new caps"）フラグを立てていれば 17 バイト。
-  - BlueCaster は aptX LL のエンドポイントを 1 つだけ登録し、シンクが使った Vendor ID でストリームを設定します。
+  - KikuLink は aptX LL のエンドポイントを 1 つだけ登録し、シンクが使った Vendor ID でストリームを設定します。
 - **LHDC V5**: 11 バイト（Android `a2dp_vendor_lhdcv5_constants.h`）。ステレオのみ。
   - バイト 6: サンプルレート（0x20 44.1k、0x10 48k、0x04 96k、0x01 192k）
   - バイト 7: ビット深度（0x04 16 bit、0x02 24 bit）と、シンクの最小 / 最大ビットレートの制限
   - バイト 8: コーデックのサブバージョン（0x01 = V5 ver.1）と 0x10 = 5 ms フレーム
   - バイト 9-10: オプションの機能（低遅延、ロスレス、JAS、AR、META）
-  - LHDC V5 の設定で低遅延がオンになっていて、シンクが低遅延を通知していれば、BlueCaster は低遅延を要求します（バイト 9、0x40）。ほかの機能はどれも提示しません。
+  - LHDC V5 の設定で低遅延がオンになっていて、シンクが低遅延を通知していれば、KikuLink は低遅延を要求します（バイト 9、0x40）。ほかの機能はどれも提示しません。
   - シンクのビットレートの制限は、Android と同じく設定にそのまま返し、エンコーダーにも適用します。
   - メディアパケットには 2 バイトのペイロードヘッダーが付きます: フレーム数 << 2（遅延のビットは 0）とシーケンス番号。
 - **FastStream**: 8 バイト（PipeWire `a2dp_faststream_t`）。
   - バイト 6: 方向（0x01 シンク = 音楽、0x02 ソース = 音声）
   - バイト 7: 下位 4 ビットがシンクのレート（0x2 44.1k、0x1 48k）、上位 4 ビットがソースのレート（0x2 16k）
-  - BlueCaster は音楽の方向だけを提示し、設定します。
+  - KikuLink は音楽の方向だけを提示し、設定します。
 - **Opus**: 7 バイト（Android `a2dp_vendor_opus_constants.h`）。
   - バイト 6: ビット 2..0 がチャネルモード（0x01 モノラル、0x02 ステレオ、0x04 デュアルモノラル）、ビット 4..3 がフレーム長（0x08 10 ms、0x10 20 ms）、ビット 7 が 48 kHz
-  - BlueCaster はモノラルとステレオ、10 ms と 20 ms を提示し、20 ms ステレオで設定します（モノラルは、モノラルの入力をそれに対応するシンクへ送るときだけ）。
+  - KikuLink はモノラルとステレオ、10 ms と 20 ms を提示し、20 ms ステレオで設定します（モノラルは、モノラルの入力をそれに対応するシンクへ送るときだけ）。
   - メディアパケットには、1 バイトのペイロードヘッダー（下位 4 ビットがフレーム数 1）に続けて Opus のパケットを 1 つ入れます。
 - **aptX Adaptive**: 40 バイト。
-  - BTstack の能力のイベントではシンクのコーデック情報が 30 バイトに切られますが、BlueCaster が使う値はすべてその中にあります。
+  - BTstack の能力のイベントではシンクのコーデック情報が 30 バイトに切られますが、KikuLink が使う値はすべてその中にあります。
   - SET_CONFIGURATION: 48 kHz でソースタイプ 2（ホストのエンコーダー: 再生のタイミングはシンク自身が決める）、ステレオ。
   - R1 のシンクにはシンク自身の目標遅延のバイトを返します。LL0 は少なくとも 80 ms に上げ、HQ の遅延が 0 なら 200 ms にします。
   - R2 のシンクには、ソース自身の R2 ブロックを送ります。
@@ -497,9 +497,9 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 |:-----------|:-------|
 | 12 バイトの RTP ヘッダー | LDAC、aptX HD、AAC、SBC、SBC XQ、LHDC V5、Opus |
 | RTP ヘッダー **なし**（Android や PipeWire と同じ）。L2CAP MTU 全体を aptX のフレームに使える | aptX、aptX LL、FastStream |
-| BlueCaster 自身の 12 バイトの RTP ヘッダー（BTstack は付けない） | aptX Adaptive |
+| KikuLink 自身の 12 バイトの RTP ヘッダー（BTstack は付けない） | aptX Adaptive |
 
-**aptX Adaptive** は、メディアパケット 1 つにコーデックのパケットを 1 つ入れ、BlueCaster 自身の RTP ヘッダーを付けて送ります。
+**aptX Adaptive** は、メディアパケット 1 つにコーデックのパケットを 1 つ入れ、KikuLink 自身の RTP ヘッダーを付けて送ります。
 
 - ペイロードタイプ 96
 - シーケンス番号はパケットごとに +1
@@ -511,7 +511,7 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 
 ## 設定とファイル {#settings-and-files}
 
-すべてのファイルは、設定フォルダー `%APPDATA%\BlueCaster`（または環境変数 `BLUECASTER_CONFIG_DIR` で指定したフォルダー）に保存します。
+すべてのファイルは、設定フォルダー `%APPDATA%\KikuLink`（または環境変数 `KIKULINK_CONFIG_DIR` で指定したフォルダー）に保存します。
 
 | パス | 内容 |
 |:-----|:---------|
@@ -540,8 +540,8 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 
 ### ほかのフォルダー {#other-folders}
 
-- **プログラムのフォルダー**: `%LOCALAPPDATA%\BlueCaster\`。3 つのプログラム、アンインストーラー、`licenses\`（`licenses\README.txt`、`licenses\bluecaster\LICENSE...`、`licenses\third-party\...`）が入っています。
-- **ファームウェアのダウンロードのキャッシュ**: `%TEMP%\bluecaster-cache`。
+- **プログラムのフォルダー**: `%LOCALAPPDATA%\KikuLink\`。3 つのプログラム、アンインストーラー、`licenses\`（`licenses\README.txt`、`licenses\kikulink\LICENSE...`、`licenses\third-party\...`）が入っています。
+- **ファームウェアのダウンロードのキャッシュ**: `%TEMP%\kikulink-cache`。
 
 ### 以前のバージョンからの更新 {#upgrading-from-earlier-versions}
 
@@ -553,10 +553,10 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 - **Cargo** でプログラムをビルドします。CMake は不要です。
   - 各 `-sys` クレートが、`build.rs` で `extern/` の git サブモジュールにある C ライブラリを MSVC でコンパイルします。
   - CMake でビルドするのは、開発者向けツールの `tools/a2dp_decode` だけです。
-- **ウィンドウ**もほかの部分と同じく Rust で書かれているので、`bluecaster.exe` は Cargo だけでビルドできます。
+- **ウィンドウ**もほかの部分と同じく Rust で書かれているので、`kikulink.exe` は Cargo だけでビルドできます。
 - **TypeScript の型**（サードパーティのツール向け）: `cargo test -p ipc export_bindings` が Rust の型から IPC プロトコルの TypeScript の型を生成し、`app/src/crates/ipc/bindings` に出力します。
 - **言語ファイル**（`app/lang/*.json`）: ウィンドウとコアのトレイメニューの両方で使います。
-- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/BlueCaster.iss`）、ポータブル zip、更新用のマニフェストを作成します。[ビルド](building)を参照してください。
+- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/KikuLink.iss`）、ポータブル zip、更新用のマニフェストを作成します。[ビルド](building)を参照してください。
 
 ## 重要な注意事項 {#important-considerations}
 
@@ -564,8 +564,8 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
   - Realtek のアダプターと、ブートローダーモードの Intel のアダプターは、起動時にファームウェアのアップロードが必要です。
   - 一部のアダプターは、ファームウェアによって出せるビットレートが制限されます。
   - Bluetooth 5.0 以上の USB アダプターは、一般に LDAC で安定して動作します。
-- **ペアリング**: BlueCaster は SSP Just Works と General Bonding を使います。リンクキーはローカルのファイルに保存するか、そのアダプターについて Windows の Bluetooth から取り込みます。
-- **2 つ目のアダプターを推奨**: Windows には内蔵の Bluetooth を残し、BlueCaster には専用の USB アダプターを使います。
+- **ペアリング**: KikuLink は SSP Just Works と General Bonding を使います。リンクキーはローカルのファイルに保存するか、そのアダプターについて Windows の Bluetooth から取り込みます。
+- **2 つ目のアダプターを推奨**: Windows には内蔵の Bluetooth を残し、KikuLink には専用の USB アダプターを使います。
 - **自動のコーデック選択の優先順位**（音質順、issue #86）: LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC。
   - FastStream、Opus 05、SSC は、選んだときだけ使います。
   - 選んだコーデックをデバイスがもう提示しない場合は、デバイスごとの順番で、デバイスが提示する最初のコーデックにフォールバックします。

@@ -1,5 +1,5 @@
-//! Turning on keyboards and mice through BlueCaster (experimental, issue
-//! #413). Dangerous: their input exists only while BlueCaster runs, so the
+//! Turning on keyboards and mice through KikuLink (experimental, issue
+//! #413). Dangerous: their input exists only while KikuLink runs, so the
 //! dialog asks for more than a click. Both statements ticked, the core's
 //! code typed back (no paste), and a wait of HID_WAIT_SECONDS, so that the
 //! risks are on screen long enough to be read. The core checks the code

@@ -304,17 +304,17 @@ mod tests {
             ),
             // win-sys autostart.rs, elevation.rs, pipe.rs
             (
-                r#"autostart: write HKCU\Software\Microsoft\Windows\CurrentVersion\Run\BlueCaster = "C:\BlueCaster\bluecaster-core.exe" --background: Ok(())"#,
+                r#"autostart: write HKCU\Software\Microsoft\Windows\CurrentVersion\Run\KikuLink = "C:\KikuLink\kikulink-core.exe" --background: Ok(())"#,
                 "autostart: write <path> = <name> --background: Ok(())",
             ),
             (
-                r"pipe: instance of \\.\pipe\bluecaster-agent-S-1-5-21-1004336348-1177238915-682003330-1001 created (first true, owner S-1-5-21-1004336348-1177238915-682003330-1001)",
+                r"pipe: instance of \\.\pipe\kikulink-agent-S-1-5-21-1004336348-1177238915-682003330-1001 created (first true, owner S-1-5-21-1004336348-1177238915-682003330-1001)",
                 "pipe: instance of <path> created (first true, owner <sid>)",
             ),
-            // The log header: bluecaster-core 3.0.3 (x86_64) starting: ..., <exe path>
+            // The log header: kikulink-core 3.0.3 (x86_64) starting: ..., <exe path>
             (
-                r"bluecaster-core 3.0.3 (x86_64) starting: pid 4, Windows build 26200, C:\Users\jane\AppData\Local\Programs\BlueCaster\bluecaster-core.exe",
-                "bluecaster-core 3.0.3 (x86_64) starting: pid 4, Windows build 26200, <path>",
+                r"kikulink-core 3.0.3 (x86_64) starting: pid 4, Windows build 26200, C:\Users\jane\AppData\Local\Programs\KikuLink\kikulink-core.exe",
+                "kikulink-core 3.0.3 (x86_64) starting: pid 4, Windows build 26200, <path>",
             ),
             ("file:///C:/Users/jane/x.wav opened", "<path> opened"),
             ("C:/Users/jane/x.wav opened", "<path> opened"),
@@ -351,8 +351,8 @@ mod tests {
     #[test]
     fn no_forged_lines_and_no_endless_lines() {
         assert_eq!(
-            reduce("done\n2026-11-22 12:00:00.000  INFO bluecaster_core: fake"),
-            "done 2026-11-22 12:00:00.000  INFO bluecaster_core: fake"
+            reduce("done\n2026-11-22 12:00:00.000  INFO kikulink_core: fake"),
+            "done 2026-11-22 12:00:00.000  INFO kikulink_core: fake"
         );
         assert_eq!(reduce("a\u{202E}b\u{200B}c\r\u{1b}[31m"), "a b c  [31m");
         let long = "x".repeat(MAX_CHARS * 3);

@@ -1,4 +1,4 @@
-//! `bluecaster-core.exe --headless`: the resident core without a tray of
+//! `kikulink-core.exe --headless`: the resident core without a tray of
 //! its own, what a Windows service will host later (an ordinary process
 //! for now). The service, the IPC server for the UI and the sampler run as
 //! in the resident mode; the session's work runs in the session agent
@@ -15,7 +15,7 @@
 //!
 //! One core per instance: the same mutex as the resident mode, so a
 //! headless core and a resident one of the same instance never run
-//! together. A test instance (BLUECASTER_INSTANCE) has its own mutex, pipes
+//! together. A test instance (KIKULINK_INSTANCE) has its own mutex, pipes
 //! and agent. `--test-shell` (tests, debug builds only) starts the agent
 //! with a tray that only logs, Run values in memory and no administrator
 //! steps.
@@ -23,7 +23,7 @@
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use bluecaster_core::{Service, ServiceOptions};
+use kikulink_core::{Service, ServiceOptions};
 use bt_host::HciCapture;
 use session_host::shell::{BalloonModel, ToCore, TrayItem, TrayModel, UiPage};
 
@@ -33,7 +33,7 @@ use crate::state::{BalloonRequest, CoreState, TrayView};
 pub const HEADLESS_ARG: &str = "--headless";
 
 /// The option that runs the headless core in service mode:
-/// `--service-data <dir>` (bluecaster_core::paths::set_service_data)
+/// `--service-data <dir>` (kikulink_core::paths::set_service_data)
 pub const SERVICE_DATA_ARG: &str = "--service-data";
 
 /// The folder `--service-data` names (None: not given; Err: given
@@ -63,7 +63,7 @@ pub(crate) fn enter_service_mode(args: &[String]) -> Option<i32> {
         eprintln!("cannot prepare the service data folder: {e}");
         return Some(1);
     }
-    bluecaster_core::paths::set_service_data(dir);
+    kikulink_core::paths::set_service_data(dir);
     // The pairing keys are the service account's from here on
     win_sys::dpapi::use_service_scope();
     None
@@ -73,13 +73,13 @@ pub(crate) fn enter_service_mode(args: &[String]) -> Option<i32> {
 const MIGRATION_AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Service mode: the signed-in user's data moved into the service's folder
-/// once, through the session agent (bluecaster_core::service_data), when an
+/// once, through the session agent (kikulink_core::service_data), when an
 /// agent connected (the first one, normally: a service starts before
 /// anyone signs in). True when files were taken: the caller reads them
 /// again. Not done (no answer): tried again with the next agent.
 fn migrate_user_data(root: &std::path::Path) -> bool {
     use session_host::HostError;
-    let outcome = bluecaster_core::service_data::migrate(root, || {
+    let outcome = kikulink_core::service_data::migrate(root, || {
         let hub = session_host::hub().ok_or("no session agent")?;
         hub.wait_agent(MIGRATION_AGENT_WAIT).ok_or("no session agent came")?;
         // The error's kind only: a reply that does not decode could quote it
@@ -93,7 +93,7 @@ fn migrate_user_data(root: &std::path::Path) -> bool {
             }
             .to_string()
         };
-        Ok(bluecaster_core::service_data::Collected {
+        Ok(kikulink_core::service_data::Collected {
             entries: session_host::migration::collect().map_err(kind)?,
             adapter_le_bonds: session_host::migration::collect_adapter_le_bonds().map_err(kind)?,
         })
@@ -157,7 +157,7 @@ type Running = Box<dyn FnOnce() + Send>;
 fn first_view() -> TrayView {
     TrayView {
         streaming: false,
-        tooltip: "BlueCaster".into(),
+        tooltip: "KikuLink".into(),
         profiles: Vec::new(),
         labels: Vec::new(),
         active_profile: None,
@@ -168,7 +168,7 @@ fn first_view() -> TrayView {
 }
 
 fn tr(lang: &str, key: &str, default: &str) -> String {
-    bluecaster_core::messages::translate(lang, key, default)
+    kikulink_core::messages::translate(lang, key, default)
 }
 
 /// The tray's menu, as the resident mode builds it (resident.rs
@@ -176,7 +176,7 @@ fn tr(lang: &str, key: &str, default: &str) -> String {
 pub(crate) fn tray_model(view: &TrayView) -> TrayModel {
     let lang = view.language.as_str();
     let item = |id: &str, label: String, enabled: bool| TrayItem::Item { id: id.into(), label, enabled };
-    let mut items = vec![item("open", tr(lang, "tray.open", "Open BlueCaster"), true), TrayItem::Separator];
+    let mut items = vec![item("open", tr(lang, "tray.open", "Open KikuLink"), true), TrayItem::Separator];
     for (i, (name, label)) in view.profiles.iter().zip(&view.labels).take(crate::resident::TRAY_PROFILES).enumerate() {
         let checked = view.streaming && view.active_profile.as_deref() == Some(name.as_str());
         items.push(TrayItem::Check { id: format!("profile:{i}"), label: label.clone(), enabled: true, checked });
@@ -252,7 +252,7 @@ pub(crate) fn tray_action(core: &dyn TrayCore, view: &TrayView, action: ToCore) 
 struct Tray {
     view: Mutex<TrayView>,
     /// Service mode: the user chose Exit ([`close_for_user`]): no icon
-    /// until BlueCaster is started again or a new agent comes
+    /// until KikuLink is started again or a new agent comes
     closed: std::sync::atomic::AtomicBool,
 }
 
@@ -303,9 +303,9 @@ impl Tray {
 static TRAY: OnceLock<Arc<Tray>> = OnceLock::new();
 
 /// Service mode's Exit (the tray's, and app.close): Windows runs the
-/// service, so the core stays; what the user sees of BlueCaster goes.
+/// service, so the core stays; what the user sees of KikuLink goes.
 /// Streaming stops, the UI closes (event ui_close) and the tray icon goes
-/// until BlueCaster is started again ([`user_returned`]). Keyboards and
+/// until KikuLink is started again ([`user_returned`]). Keyboards and
 /// mice keep working: their input needs the core, not the UI.
 pub(crate) fn close_for_user(state: &CoreState) {
     tracing::info!("exit: streaming stops and the UI and the tray close; the service keeps running");
@@ -316,7 +316,7 @@ pub(crate) fn close_for_user(state: &CoreState) {
     }
 }
 
-/// BlueCaster's window connected (the user started it again): the tray
+/// KikuLink's window connected (the user started it again): the tray
 /// icon comes back after an Exit
 pub(crate) fn user_returned() {
     if TRAY.get().is_some_and(|t| t.set_closed(false)) {
@@ -361,7 +361,7 @@ impl TrayCore for Core {
 
     fn quit(&self) {
         // Service mode: Windows starts and stops the service
-        if bluecaster_core::paths::service_mode() {
+        if kikulink_core::paths::service_mode() {
             self.with(|s| close_for_user(s));
         } else {
             self.with(|s| s.quit());
@@ -427,7 +427,7 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
     let v1_guard = if replaces_v1 { crate::resident::replace_v1() } else { None };
     let watches_v1 = replaces_v1 && v1_guard.is_none();
     if holds_old_core_mutex && !watches_v1 {
-        bluecaster_core::paths::old_apps_stopped();
+        kikulink_core::paths::old_apps_stopped();
     }
     // The session's work, the shell included, in the agent
     let extra: &[&str] = if test_shell { &[crate::agent::TEST_SHELL_ARG] } else { &[] };
@@ -438,14 +438,14 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
     tracing::info!("headless: the tray is the session agent's");
 
     let (tx, rx) = mpsc::channel();
-    let config_dir = bluecaster_core::paths::config_dir();
-    if let Some(note) = bluecaster_core::paths::take_folder_note() {
+    let config_dir = kikulink_core::paths::config_dir();
+    if let Some(note) = kikulink_core::paths::take_folder_note() {
         tracing::info!("{note}");
     }
     // Service mode: the user's data comes with the first agent (nobody may
     // be signed in yet); what the service writes until then is replaceable
-    let service_mode = bluecaster_core::paths::service_mode();
-    if service_mode && let Err(e) = bluecaster_core::service_data::note_pending(&config_dir) {
+    let service_mode = kikulink_core::paths::service_mode();
+    if service_mode && let Err(e) = kikulink_core::service_data::note_pending(&config_dir) {
         tracing::warn!("migration: the folder's files were not recorded ({})", e.kind());
     }
     let service = Arc::new(Service::new(
@@ -549,7 +549,7 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
                     let quit = state.clone();
                     // Service mode: one pipe for every user, and the
                     // request rules (crate::rules)
-                    let served = if bluecaster_core::paths::service_mode() {
+                    let served = if kikulink_core::paths::service_mode() {
                         crate::server::serve_service(state, ipc::service_pipe_name()).await
                     } else {
                         let (name, old_name) = match win_sys::pipe::current_user_sid() {
@@ -636,7 +636,7 @@ mod tests {
     fn view(streaming: bool) -> TrayView {
         TrayView {
             streaming,
-            tooltip: "BlueCaster\nSony WH".into(),
+            tooltip: "KikuLink\nSony WH".into(),
             profiles: vec!["p1".into(), "p2".into()],
             labels: vec!["Sony WH".into(), "Buds".into()],
             active_profile: Some("p2".into()),
@@ -691,7 +691,7 @@ mod tests {
     #[test]
     fn the_model_is_the_resident_menu() {
         let m = tray_model(&view(true));
-        assert_eq!(m.tooltip, "BlueCaster\nSony WH");
+        assert_eq!(m.tooltip, "KikuLink\nSony WH");
         assert_eq!(m.item_ids().collect::<Vec<_>>(), ["open", "profile:0", "profile:1", "disconnect", "exit"]);
         let checked: Vec<bool> = m
             .items

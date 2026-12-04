@@ -1,4 +1,4 @@
-//! Keyboards and mice through BlueCaster (experimental, developer mode,
+//! Keyboards and mice through KikuLink (experimental, developer mode,
 //! issue #413): when it is in force, which scanned devices are offered,
 //! and when the dialog that turns it on lets the user go on.
 

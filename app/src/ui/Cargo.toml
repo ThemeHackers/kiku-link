@@ -1,13 +1,13 @@
 [package]
-name = "bluecaster-ui"
-description = "bluecaster.exe: the window process (main window and tray flyout, GPUI), a client of bluecaster-core.exe over the user's Named Pipe"
+name = "kikulink-ui"
+description = "kikulink.exe: the window process (main window and tray flyout, GPUI), a client of kikulink-core.exe over the user's Named Pipe"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "bluecaster"
+name = "kikulink"
 path = "src/main.rs"
 
 [build-dependencies]

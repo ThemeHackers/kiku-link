@@ -182,7 +182,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("bluecaster-acl-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kikulink-acl-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

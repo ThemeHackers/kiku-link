@@ -1,4 +1,4 @@
-//! `bluecaster-core.exe --quit`: asks the running core of this user to exit
+//! `kikulink-core.exe --quit`: asks the running core of this user to exit
 //! (app.quit over its pipe, as the UI does) and waits until it has. The
 //! installer and the uninstaller run it before they replace or remove the
 //! program's files, so that streaming stops and the adapter is released
@@ -65,7 +65,7 @@ async fn request_quit(names: &[String]) -> std::io::Result<()> {
     let io = |e: ipc::FrameError| std::io::Error::other(e.to_string());
     let hello = ClientMessage::Hello {
         protocol: PROTOCOL_VERSION,
-        client: format!("bluecaster-quit/{}", env!("CARGO_PKG_VERSION")),
+        client: format!("kikulink-quit/{}", env!("CARGO_PKG_VERSION")),
     };
     ipc::write_frame(&mut wr, &hello).await.map_err(io)?;
     ipc::write_frame(&mut wr, &ClientMessage::Request { id: 1, call: Method::AppQuit }).await.map_err(io)?;
@@ -92,7 +92,7 @@ pub fn run() -> i32 {
     let sid = match win_sys::pipe::current_user_sid() {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("bluecaster-core --quit: user SID: {e}");
+            eprintln!("kikulink-core --quit: user SID: {e}");
             return 1;
         }
     };
@@ -100,19 +100,19 @@ pub fn run() -> i32 {
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("bluecaster-core --quit: {e}");
+            eprintln!("kikulink-core --quit: {e}");
             return 1;
         }
     };
     match rt.block_on(async { tokio::time::timeout(REQUEST_TIMEOUT, request_quit(&names)).await }) {
         Ok(Ok(())) => {}
-        Ok(Err(e)) => eprintln!("bluecaster-core --quit: {e}"),
-        Err(_) => eprintln!("bluecaster-core --quit: no answer"),
+        Ok(Err(e)) => eprintln!("kikulink-core --quit: {e}"),
+        Err(_) => eprintln!("kikulink-core --quit: no answer"),
     }
     let start = Instant::now();
     while core_running() {
         if start.elapsed() >= EXIT_TIMEOUT {
-            eprintln!("bluecaster-core --quit: the core still runs");
+            eprintln!("kikulink-core --quit: the core still runs");
             return 1;
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn falls_back_to_the_old_pipe_name() {
         let pid = std::process::id();
-        let new = format!(r"\\.\pipe\bluecaster-test-quit-{pid}");
+        let new = format!(r"\\.\pipe\kikulink-test-quit-{pid}");
         let old = format!(r"\\.\pipe\a2dpwb-test-quit-{pid}");
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {

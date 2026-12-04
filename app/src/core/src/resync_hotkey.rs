@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use bluecaster_core::Service;
+use kikulink_core::Service;
 
 /// The key registered now and its text
 static HELD: Mutex<Option<(String, win_sys::hotkey::Hotkey)>> = Mutex::new(None);

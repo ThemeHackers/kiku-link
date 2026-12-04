@@ -271,10 +271,10 @@ pub fn select(sections: &[Section], project: u16, rom_version: u8, key_id: u8) -
         return Err("no patch for this chip's ROM version and key ID");
     }
     if chosen.iter().any(|s| s.opcode != 1) {
-        return Err("signed sections, which BlueCaster cannot send yet");
+        return Err("signed sections, which KikuLink cannot send yet");
     }
     if chosen.iter().any(|s| s.write2.is_some()) {
-        return Err("a second register write, which BlueCaster cannot send yet");
+        return Err("a second register write, which KikuLink cannot send yet");
     }
     chosen.sort_by_key(|s| s.order);
     Ok(chosen)

@@ -729,7 +729,7 @@ impl HostApp {
         if flush_ms > 0 {
             tracing::info!("A2DP media: the controller drops audio it could not deliver within {flush_ms} ms");
         } else {
-            tracing::info!("A2DP media: controller flush off (BLUECASTER_MEDIA_FLUSH_MS=0)");
+            tracing::info!("A2DP media: controller flush off (KIKULINK_MEDIA_FLUSH_MS=0)");
         }
         stack.sdp_init();
         stack.add_hci_event_handler();
@@ -1567,7 +1567,7 @@ impl HostApp {
             HCI_EVENT_PIN_CODE_REQUEST => {
                 let Some(addr) = addr_at(p, 2) else { return };
                 // A keyboard being added (legacy pairing): a PIN of
-                // BlueCaster's, shown to the user, who types it on the
+                // KikuLink's, shown to the user, who types it on the
                 // keyboard. Neither address nor PIN in the log.
                 let pin = crate::hid::Passkey::random();
                 if self.setup.hid_engine.borrow_mut().passkey_shown(&[addr], pin) {
@@ -3461,7 +3461,7 @@ mod tests {
 
     #[test]
     fn firmware_alias_is_removed() {
-        let dir = std::env::temp_dir().join(format!("bluecaster_alias_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink_alias_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (alias, bin) = (dir.join("rtl8761bu_fw"), dir.join("rtl8761bu_fw.bin"));

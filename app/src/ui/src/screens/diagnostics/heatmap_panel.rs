@@ -203,7 +203,7 @@ impl HeatMapPanel {
 
     fn export_room_csv(&mut self, cx: &mut Context<Self>) {
         let csv = shared(cx).room_map.export_csv();
-        let task = host::save_text_file("BlueCaster Room HeatMap.csv", csv, cx);
+        let task = host::save_text_file("KikuLink Room HeatMap.csv", csv, cx);
         cx.spawn(async move |_, cx: &mut AsyncApp| {
             if let Err(e) = task.await {
                 cx.update(|cx| app::notify(t!("eq.export_failed", e), NoticeKind::Error, cx));

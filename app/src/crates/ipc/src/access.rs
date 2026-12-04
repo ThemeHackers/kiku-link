@@ -4,12 +4,12 @@
 //!
 //! - [`Access::Open`]: any client connected from an interactive session.
 //! - [`Access::Admin`]: only a client whose token is elevated and whose
-//!   program is BlueCaster's own (the core checks both from the pipe, see
+//!   program is KikuLink's own (the core checks both from the pipe, see
 //!   `win_sys::pipe_peer`). The UAC prompt the user answered to start that
 //!   client is the consent: Windows shows it on the secure desktop, where
 //!   software running as the user cannot click it. A normal client gets
 //!   [`NEEDS_ADMIN`] and asks the core to run the same request through the
-//!   elevated helper (`app.run_as_admin`, `bluecaster-core.exe --request`).
+//!   elevated helper (`app.run_as_admin`, `kikulink-core.exe --request`).
 //! - [`Access::NotInService`]: refused in service mode ([`NOT_IN_SERVICE`]).
 //! - [`Access::Depends`]: the parameters decide (the core's rules: which
 //!   settings change, whether a profile names a file, whether a keyboard
@@ -179,10 +179,10 @@ pub fn access(m: &Method) -> Access {
     }
 }
 
-/// The hello name of the elevated helper (`bluecaster-core.exe --request`)
+/// The hello name of the elevated helper (`kikulink-core.exe --request`)
 /// that runs the request of `ticket` (from `app.run_as_admin`)
 pub fn helper_client_name(version: &str, ticket: &str) -> String {
-    format!("bluecaster-request/{version}{TICKET_MARK}{ticket}")
+    format!("kikulink-request/{version}{TICKET_MARK}{ticket}")
 }
 
 const TICKET_MARK: &str = " ticket=";
@@ -222,7 +222,7 @@ pub fn server_trusted(
 }
 
 /// The Windows service's name (the service control manager's key)
-pub const SERVICE_NAME: &str = "BlueCaster";
+pub const SERVICE_NAME: &str = "KikuLink";
 
 /// What the service control manager says of [`SERVICE_NAME`] (read-only
 /// queries, win_sys::service_query)
@@ -323,12 +323,12 @@ mod tests {
     fn the_program_of_a_command_line() {
         let p = |s: &str| service_program(s).map(|p| p.to_string_lossy().into_owned());
         assert_eq!(
-            p(r#""C:\Program Files\BlueCaster\bluecaster-core.exe" --service"#).as_deref(),
-            Some(r"C:\Program Files\BlueCaster\bluecaster-core.exe")
+            p(r#""C:\Program Files\KikuLink\kikulink-core.exe" --service"#).as_deref(),
+            Some(r"C:\Program Files\KikuLink\kikulink-core.exe")
         );
         assert_eq!(
-            p(r"C:\Program Files\BlueCaster\bluecaster-core.exe --service").as_deref(),
-            Some(r"C:\Program Files\BlueCaster\bluecaster-core.exe")
+            p(r"C:\Program Files\KikuLink\kikulink-core.exe --service").as_deref(),
+            Some(r"C:\Program Files\KikuLink\kikulink-core.exe")
         );
         assert_eq!(p(r"C:\x\a.EXE").as_deref(), Some(r"C:\x\a.EXE"));
         // ".exe" inside a folder name does not end the program
@@ -339,9 +339,9 @@ mod tests {
 
     #[test]
     fn only_the_services_own_process_is_trusted() {
-        let core = Path::new(r"C:\Program Files\BlueCaster\bluecaster-core.exe");
+        let core = Path::new(r"C:\Program Files\KikuLink\kikulink-core.exe");
         let installed = |pid: Option<u32>| ServiceRecord::Installed {
-            command_line: r#""C:\Program Files\BlueCaster\bluecaster-core.exe" --service"#.into(),
+            command_line: r#""C:\Program Files\KikuLink\kikulink-core.exe" --service"#.into(),
             pid,
         };
         let server = |image: Option<&Path>, session: u32, pid: u32, owner: Option<&str>| ServerProcess {
@@ -360,7 +360,7 @@ mod tests {
         assert!(ok(&installed(None), 40).is_err());
         assert!(ok(&ServiceRecord::NotInstalled, 40).is_err());
         assert!(ok(&ServiceRecord::Unreadable, 40).is_err());
-        let other = ServiceRecord::Installed { command_line: r"C:\Temp\bluecaster-core.exe".into(), pid: Some(40) };
+        let other = ServiceRecord::Installed { command_line: r"C:\Temp\kikulink-core.exe".into(), pid: Some(40) };
         assert!(ok(&other, 40).is_err());
         // The pipe's own checks still come first
         let user_session = server(Some(core), 1, 40, Some(SYSTEM_SID));
@@ -380,9 +380,9 @@ mod tests {
     /// pipe's owner, the session and the manager's record decide
     #[test]
     fn the_service_is_trusted_without_its_program() {
-        let core = Path::new(r"C:\Program Files\BlueCaster Service\bluecaster-core.exe");
+        let core = Path::new(r"C:\Program Files\KikuLink Service\kikulink-core.exe");
         let installed = |pid: Option<u32>| ServiceRecord::Installed {
-            command_line: r#""C:\Program Files\BlueCaster Service\bluecaster-core.exe" --service"#.into(),
+            command_line: r#""C:\Program Files\KikuLink Service\kikulink-core.exe" --service"#.into(),
             pid,
         };
         let server = |image: Option<&str>, session: Option<u32>, owner: Option<&str>| ServerProcess {
@@ -400,7 +400,7 @@ mod tests {
         let user = "S-1-5-21-1-2-3-1001";
         assert_eq!(check(&server(None, Some(0), Some(user)), &running), Err("the pipe is not owned by the system"));
         // ... even with our program behind it
-        let ours = r"C:\Program Files\BlueCaster Service\bluecaster-core.exe";
+        let ours = r"C:\Program Files\KikuLink Service\kikulink-core.exe";
         assert!(check(&server(Some(ours), Some(0), Some(user)), &running).is_err());
         assert_eq!(check(&server(None, Some(0), None), &running), Err("the pipe's owner cannot be read"));
         // Not in the services' session, or the session is not known
@@ -413,10 +413,10 @@ mod tests {
         assert_eq!(check(&good, &installed(None)), Err("the pipe's server is not the service's process"));
         assert!(check(&good, &ServiceRecord::NotInstalled).is_err());
         assert!(check(&good, &ServiceRecord::Unreadable).is_err());
-        let other = ServiceRecord::Installed { command_line: r"C:\Temp\bluecaster-core.exe".into(), pid: Some(40) };
+        let other = ServiceRecord::Installed { command_line: r"C:\Temp\kikulink-core.exe".into(), pid: Some(40) };
         assert_eq!(check(&good, &other), Err("the service runs another program"));
         // A program that can be read must still be the expected one
-        let temp = server(Some(r"C:\Temp\bluecaster-core.exe"), Some(0), Some(ADMINISTRATORS_SID));
+        let temp = server(Some(r"C:\Temp\kikulink-core.exe"), Some(0), Some(ADMINISTRATORS_SID));
         assert_eq!(check(&temp, &running), Err("another program serves the pipe"));
         assert_eq!(check(&server(Some(&ours.to_uppercase()), Some(0), Some(SYSTEM_SID)), &running), Ok(()));
     }
@@ -439,16 +439,16 @@ mod tests {
     #[test]
     fn ticket_names() {
         let n = helper_client_name("3.0.3", "ab12");
-        assert_eq!(split_client_name(&n), ("bluecaster-request/3.0.3", Some("ab12")));
-        assert_eq!(split_client_name("bluecaster-ui/3.0.3"), ("bluecaster-ui/3.0.3", None));
+        assert_eq!(split_client_name(&n), ("kikulink-request/3.0.3", Some("ab12")));
+        assert_eq!(split_client_name("kikulink-ui/3.0.3"), ("kikulink-ui/3.0.3", None));
         assert_eq!(split_client_name("x ticket="), ("x", None));
     }
 
     #[test]
     fn only_our_core_in_session_0_is_trusted() {
-        let core = Path::new(r"C:\Program Files\BlueCaster\bluecaster-core.exe");
-        let lower = Path::new(r"c:\program files\bluecaster\BLUECASTER-CORE.EXE");
-        let other = Path::new(r"C:\Users\u\AppData\Local\Temp\bluecaster-core.exe");
+        let core = Path::new(r"C:\Program Files\KikuLink\kikulink-core.exe");
+        let lower = Path::new(r"c:\program files\kikulink\KIKULINK-CORE.EXE");
+        let other = Path::new(r"C:\Users\u\AppData\Local\Temp\kikulink-core.exe");
         assert!(server_trusted(Some(lower), Some(0), core, false).is_ok());
         assert!(server_trusted(Some(core), Some(1), core, false).is_err());
         assert!(server_trusted(Some(core), Some(1), core, true).is_ok());

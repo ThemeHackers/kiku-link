@@ -18,13 +18,13 @@ nav_order: 2
 
 ## 창
 
-창에서는 장치를 확인하고 장치마다 코덱과 설정을 고를 수 있습니다. 시작 메뉴에서 **BlueCaster**를 실행하거나 `bluecaster.exe`를 직접 실행하세요.
+창에서는 장치를 확인하고 장치마다 코덱과 설정을 고를 수 있습니다. 시작 메뉴에서 **KikuLink**를 실행하거나 `kikulink.exe`를 직접 실행하세요.
 
 - 왼쪽 메뉴에는 화면 목록이 있습니다. 홈, 코덱, 오디오 장치, 어댑터, 진단, 설정, 정보입니다. 창이 좁으면 메뉴에 아이콘만 표시됩니다.
 - 개발자 모드에서는 화면이 더 추가됩니다([고급 기능과 개발자 모드](advanced) 참조).
 
 {: .note }
-창을 닫아도 스트리밍은 멈추지 않습니다. 창은 `bluecaster-core.exe`의 상태를 보여 줄 뿐이며, `bluecaster-core.exe`는 백그라운드에서 계속 실행됩니다([트레이와 플라이아웃](#tray) 참조).
+창을 닫아도 스트리밍은 멈추지 않습니다. 창은 `kikulink-core.exe`의 상태를 보여 줄 뿐이며, `kikulink-core.exe`는 백그라운드에서 계속 실행됩니다([트레이와 플라이아웃](#tray) 참조).
 
 ### 홈
 
@@ -65,7 +65,7 @@ nav_order: 2
 - 자동 선택은 기본 설정을 씁니다. 고음질, 코덱이 지원하면 24비트, 그리고 48 kHz입니다(48 kHz가 없으면 장치가 알리는 다른 속도, 44.1 kHz 우선).
 - 사용 중인 코덱이나 자동이 고를 코덱이 강조 표시됩니다.
 - 카드를 클릭하면 자동 선택을 끌지 묻습니다. 카드를 끌어서 옮기는 것은 그대로 할 수 있습니다([코덱 순서](#codec-order) 참조).
-- 자동 선택이 켜져 있는 동안에도 BlueCaster는 장치별로 고른 코덱을 저장해 둡니다.
+- 자동 선택이 켜져 있는 동안에도 KikuLink는 장치별로 고른 코덱을 저장해 둡니다.
 
 #### 코덱 선택 {#choosing-a-codec}
 
@@ -74,12 +74,12 @@ nav_order: 2
 - 선택은 즉시 저장되며, 스트리밍 중인 장치는 새 코덱으로 다시 연결됩니다. 다음 선택은 장치가 다시 연결될 때까지 기다립니다.
 - 장치가 지원하지 않는 카드도 고를 수 있습니다. 장치가 그 코덱을 거부하면 오류와 함께 연결이 중지됩니다. 다른 카드를 고르거나 자동 선택을 켜세요.
 - 코덱 때문에 연결이 멈추면 홈, 사이드바, 트레이에 원인이 짧게 표시됩니다(예: *LDAC 미지원*).
-- 고른 코덱을 장치가 나중에 제공하지 않게 되면(예: 이어폰이 다른 코덱으로 바꾼 경우), BlueCaster는 장치의 순서에서 장치가 지원하는 첫 카드를 사용합니다([명시적으로 선택한 코덱을 제공하지 않는 경우](#codec-fallback) 참조).
+- 고른 코덱을 장치가 나중에 제공하지 않게 되면(예: 이어폰이 다른 코덱으로 바꾼 경우), KikuLink는 장치의 순서에서 장치가 지원하는 첫 카드를 사용합니다([명시적으로 선택한 코덱을 제공하지 않는 경우](#codec-fallback) 참조).
 
 #### 코덱 순서 {#codec-order}
 
 - 장치의 카드를 끌어서 코덱을 원하는 순서로 놓을 수 있습니다. 자동 선택이 꺼져 있으면 카드에서 Alt+화살표 키로도 순서를 바꿀 수 있습니다.
-- BlueCaster는 자동 선택, 아직 코덱을 고르지 않은 장치, 장치가 지원하지 않는 코덱을 고른 경우에 지원되는 첫 카드를 사용합니다.
+- KikuLink는 자동 선택, 아직 코덱을 고르지 않은 장치, 장치가 지원하지 않는 코덱을 고른 경우에 지원되는 첫 카드를 사용합니다.
 - FastStream은 어느 위치에 있든 직접 골랐을 때만 사용됩니다.
 - **코덱 순서 초기화**는 기본 순서로 되돌립니다.
 
@@ -119,33 +119,33 @@ LHDC V5의 **저지연**:
 
 OPPO 이어폰은 Hi-Res를 켜면 LHDC V5를 더 높은 비트레이트로 스트리밍할 수 있습니다.
 
-- LHDC V5의 최대 비트레이트를 알리는 OPPO 이어폰으로 LHDC V5를 스트리밍하면, BlueCaster가 Hi-Res를 켜도록 한 번 요청합니다. 음질 **낮음**이나 ABR에서는 요청하지 않습니다.
+- LHDC V5의 최대 비트레이트를 알리는 OPPO 이어폰으로 LHDC V5를 스트리밍하면, KikuLink가 Hi-Res를 켜도록 한 번 요청합니다. 음질 **낮음**이나 ABR에서는 요청하지 않습니다.
 - 이어폰은 한 번 다시 연결되며, Hi-Res로 비트레이트가 올라가면 홈에 알림이 표시됩니다.
-- Hi-Res로 비트레이트가 올라가지 않았으면 BlueCaster가 Hi-Res를 다시 끕니다.
+- Hi-Res로 비트레이트가 올라가지 않았으면 KikuLink가 Hi-Res를 다시 끕니다.
 
 #### 통화 코덱 {#call-codecs}
 
 클래식 장치의 마이크가 열려 있는 동안에는 음악용 코덱 대신 통화 코덱이 카드로 표시됩니다. LC3(32 kHz), mSBC(16 kHz), CVSD(8 kHz)입니다.
 
 - **자동 선택**이 켜져 있으면 통화 연결이 양쪽이 지원하는 가장 좋은 코덱을 고릅니다.
-- 자동 선택이 꺼져 있으면 카드를 클릭해 통화 코덱을 고릅니다. 헤드폰이 지원하지 않으면 BlueCaster는 한 단계 낮은 코덱을 씁니다.
+- 자동 선택이 꺼져 있으면 카드를 클릭해 통화 코덱을 고릅니다. 헤드폰이 지원하지 않으면 KikuLink는 한 단계 낮은 코덱을 씁니다.
 - 마이크가 닫히면 음악용 카드가 돌아옵니다.
 
 LE Audio 장치의 마이크가 열려 있는 동안에는 **마이크** 카드(LC3, 모노)가 나타납니다. 자동 선택이 꺼져 있으면 이 카드의 **...**에서 마이크의 샘플링 속도를 정합니다. 속도를 바꾸면 장치가 다시 연결됩니다.
 
 ### 오디오 장치 {#audio-devices}
 
-오디오 장치 화면에는 BlueCaster가 스트리밍할 수 있는 헤드폰과 스피커가 장치별 설정과 함께 표시됩니다.
+오디오 장치 화면에는 KikuLink가 스트리밍할 수 있는 헤드폰과 스피커가 장치별 설정과 함께 표시됩니다.
 
 #### 장치 추가 {#adding-a-device}
 
 1. 헤드폰을 페어링 모드로 전환하세요.
-2. **오디오 장치 추가** 아래에서 **장치 검색**을 클릭하세요. BlueCaster가 30초 동안 주변 장치를 찾습니다.
-3. 장치 옆의 **추가**를 클릭하세요. BlueCaster가 장치를 저장하고 연결합니다.
+2. **오디오 장치 추가** 아래에서 **장치 검색**을 클릭하세요. KikuLink가 30초 동안 주변 장치를 찾습니다.
+3. 장치 옆의 **추가**를 클릭하세요. KikuLink가 장치를 저장하고 연결합니다.
 
 - 검색에서 장치를 찾지 못하면 **직접 입력:**에 주소를 입력하고 **추가**를 클릭하세요.
-- 헤드폰에는 어댑터가 PC 이름 뒤에 BlueCaster가 붙은 이름(예: *Taro-PC (BlueCaster)*)으로 보입니다.
-- Windows가 이미 페어링한 장치는 BlueCaster가 먼저 묻습니다. 이 어댑터로 만든 페어링은 가져올 수 있습니다([Windows 페어링 가져오기](#import-pairings) 참조).
+- 헤드폰에는 어댑터가 PC 이름 뒤에 KikuLink가 붙은 이름(예: *Taro-PC (KikuLink)*)으로 보입니다.
+- Windows가 이미 페어링한 장치는 KikuLink가 먼저 묻습니다. 이 어댑터로 만든 페어링은 가져올 수 있습니다([Windows 페어링 가져오기](#import-pairings) 참조).
 
 {: .warning }
 장치를 제거하면 설정과 페어링도 삭제됩니다. 다시 페어링해야 그 장치에 연결할 수 있습니다.
@@ -154,7 +154,7 @@ LE Audio 장치의 마이크가 열려 있는 동안에는 **마이크** 카드(
 
 | 설정 | 기능 |
 |:-----|:-----|
-| **출력 소스** | BlueCaster가 장치로 보내는 소리([출력 소스](#output-source) 참조) |
+| **출력 소스** | KikuLink가 장치로 보내는 소리([출력 소스](#output-source) 참조) |
 | **이퀄라이저** | 이 장치용 파라메트릭 EQ([이퀄라이저](#equalizer) 참조) |
 | **입력 소스** | 헤드폰의 마이크([입력 소스](#input-source) 참조) |
 
@@ -167,7 +167,7 @@ LE Audio 장치의 마이크가 열려 있는 동안에는 **마이크** 카드(
 
 **입력 소스**는 헤드폰의 마이크를 Windows로 보내 통화나 음성 채팅에 쓸 수 있게 합니다.
 
-- BlueCaster는 마이크 소리를 VB-CABLE 같은 가상 오디오 케이블로 재생합니다.
+- KikuLink는 마이크 소리를 VB-CABLE 같은 가상 오디오 케이블로 재생합니다.
 - 목록에는 각 케이블이 앱이 녹음하는 쪽의 이름(VB-CABLE이면 *CABLE Output*)으로 표시됩니다. 앱에서 이 장치를 마이크로 고르세요.
 - 장치가 연결된 동안에는 그 케이블이 Windows 기본 마이크가 됩니다. 장치 연결이 끊기면 이전 기본 마이크로 돌아갑니다.
 
@@ -218,8 +218,8 @@ LE Audio 장치의 마이크가 열려 있는 동안에는 **마이크** 카드(
 | 없음(모니터나 TV의 오디오와 사운드 카드가 있을 때) | 모니터나 TV | 사운드 카드(**끄기**로 설정) |
 
 - *CABLE Input*과 *CABLE Output*은 한 케이블의 양쪽 끝입니다. 그래서 가상 출력 소스와 마이크를 함께 쓰려면 케이블이 두 개 필요합니다. 소리에는 Hi-Fi Cable, 마이크에는 VB-CABLE입니다([가상 케이블](#virtual-cables) 참조).
-- 나중에 케이블을 설치하면 BlueCaster가 자동으로 설정한 장치를 다시 설정합니다. 직접 고른 출력 소스나 마이크는 그대로 둡니다.
-- **입력 소스** 목록에서는 BlueCaster가 캡처하는 케이블이 빠지고, **출력 소스** 목록에서는 마이크를 재생하는 케이블이 빠집니다.
+- 나중에 케이블을 설치하면 KikuLink가 자동으로 설정한 장치를 다시 설정합니다. 직접 고른 출력 소스나 마이크는 그대로 둡니다.
+- **입력 소스** 목록에서는 KikuLink가 캡처하는 케이블이 빠지고, **출력 소스** 목록에서는 마이크를 재생하는 케이블이 빠집니다.
 
 **입력 소스** 아래의 경고:
 
@@ -241,7 +241,7 @@ LE Audio 장치의 마이크가 열려 있는 동안에는 **마이크** 카드(
 | 포인트를 파일로 저장 | **내보내기**: Equalizer APO 형식. AutoEq와 많은 EQ 앱도 이 형식을 씁니다 |
 
 - 변경 사항은 장치가 스트리밍하는 동안 다시 연결하지 않고 적용됩니다.
-- 소리를 키운 부분이 찢어지지 않도록, BlueCaster는 곡선에서 가장 많이 키운 만큼 전체 레벨을 낮춥니다. 그래서 밴드를 올리면 그 밴드가 커지기보다 나머지가 작아집니다.
+- 소리를 키운 부분이 찢어지지 않도록, KikuLink는 곡선에서 가장 많이 키운 만큼 전체 레벨을 낮춥니다. 그래서 밴드를 올리면 그 밴드가 커지기보다 나머지가 작아집니다.
 
 #### 모든 오디오 장치 {#all-audio-devices}
 
@@ -274,7 +274,7 @@ LE Audio 장치의 마이크가 열려 있는 동안에는 **마이크** 카드(
 
 1. **상세 로그**에서 **상세 (debug)** 또는 **전체 (trace, 1시간)**를 고르세요.
 2. 문제를 재현하세요.
-3. **진단 패키지**에서 **저장…**을 클릭하고 HCI 캡처를 넣을지 고르세요. BlueCaster가 로그, 충돌 보고서, 시스템 정보, 설정(링크 키는 제외), HCI 플라이트 레코더를 `.zip` 파일 하나로 저장합니다.
+3. **진단 패키지**에서 **저장…**을 클릭하고 HCI 캡처를 넣을지 고르세요. KikuLink가 로그, 충돌 보고서, 시스템 정보, 설정(링크 키는 제외), HCI 플라이트 레코더를 `.zip` 파일 하나로 저장합니다.
 4. **GitHub에 보고**를 클릭하면 진단 정보가 채워진 새 버그 보고서가 열립니다. 패키지를 보고서로 끌어 넣으세요.
 
 - debug 로그는 다시 시작해도 24시간 동안 켜져 있다가 자동으로 꺼집니다.
@@ -285,7 +285,7 @@ LE Audio 장치의 마이크가 열려 있는 동안에는 **마이크** 카드(
 
 #### 항상 기록되는 데이터 {#always-recorded}
 
-BlueCaster는 한 번만 일어난 문제도 나중에 조사할 수 있도록 일부 데이터를 항상 기록합니다.
+KikuLink는 한 번만 일어난 문제도 나중에 조사할 수 있도록 일부 데이터를 항상 기록합니다.
 
 - **HCI 플라이트 레코더**: 최근 몇 분간의 Bluetooth 트래픽입니다. 페어링 키는 제외됩니다. 스트림이 실패하거나 연결이 끊기면 `logs\hci\`에 저장되며, 최신 10개 파일을 보관합니다.
 - **충돌 보고서**: 미니덤프와 텍스트 파일이 `logs\crash\`에 저장됩니다. 프로그램별로 최신 5개를 보관합니다.
@@ -298,22 +298,22 @@ BlueCaster는 한 번만 일어난 문제도 나중에 조사할 수 있도록 �
 #### 어댑터 목록 {#adapter-list}
 
 - 각 어댑터의 칩, 주소, USB ID, Bluetooth 버전, **드라이버**, **펌웨어**가 표시됩니다. 어댑터를 꽂거나 뽑으면 목록이 업데이트됩니다.
-- **드라이버**는 **원래 드라이버**(Windows나 제조사가 설치한 드라이버) 또는 **WinUSB 드라이버**(BlueCaster가 사용하는 드라이버)입니다.
-- 대부분의 어댑터는 Windows Bluetooth나 BlueCaster가 어댑터를 사용한 뒤에 주소와 Bluetooth 버전이 표시됩니다. Realtek 어댑터는 처음부터 주소를 표시합니다.
+- **드라이버**는 **원래 드라이버**(Windows나 제조사가 설치한 드라이버) 또는 **WinUSB 드라이버**(KikuLink가 사용하는 드라이버)입니다.
+- 대부분의 어댑터는 Windows Bluetooth나 KikuLink가 어댑터를 사용한 뒤에 주소와 Bluetooth 버전이 표시됩니다. Realtek 어댑터는 처음부터 주소를 표시합니다.
 
 #### 드라이버와 펌웨어 {#adapter-driver-firmware}
 
 - **WinUSB 드라이버로 교체** / **원래 드라이버 복원**([설치](setup#winusb) 참조). Windows가 매번 관리자 권한을 요청합니다.
-- 복원하면 Windows가 이 어댑터로 페어링했던 장치에 대해 BlueCaster의 더 새로운 페어링도 Windows에 복사합니다. 그러면 이 장치들은 Windows에서 다시 페어링하지 않아도 연결됩니다.
+- 복원하면 Windows가 이 어댑터로 페어링했던 장치에 대해 KikuLink의 더 새로운 페어링도 Windows에 복사합니다. 그러면 이 장치들은 Windows에서 다시 페어링하지 않아도 연결됩니다.
 - **Bluetooth 칩**에는 **펌웨어 다운로드**, **다운로드 페이지 열기**, **펌웨어 폴더 열기**가 있습니다([펌웨어](setup#firmware) 참조). 다른 제조사의 어댑터에는 펌웨어를 어디서 가져오는지 표시됩니다(예: **MediaTek 드라이버에서**, **필요 없음**).
 - Realtek Windows 드라이버의 펌웨어를 쓰는 Realtek 어댑터에는 **사용자 지정 펌웨어 사용**이 표시됩니다. **드라이버 펌웨어 사용**으로 다시 돌아갈 수 있습니다.
 
 {: .note }
 **제한 사항:** 복원할 때 LE 키는 Windows에 복사하지 않습니다. Windows가 LE(LE Audio)로 사용하는 장치는 Windows에서 다시 페어링해야 합니다. 개발자 모드에서는 LE 키 복사를 시험해 볼 수 있습니다([디버그](advanced#developer-debug) 참조).
 
-#### BlueCaster가 사용할 수 없는 어댑터 {#unsupported-adapters}
+#### KikuLink가 사용할 수 없는 어댑터 {#unsupported-adapters}
 
-BlueCaster가 사용할 수 없는 어댑터(일부 MediaTek, Qualcomm 모델)는 드라이버를 그대로 둡니다. 이런 어댑터의 WinUSB 버튼과 펌웨어 버튼은 비활성화됩니다. 개발자 모드에서는 그래도 WinUSB를 할당하고, 보고용으로 칩 정보를 읽을 수 있습니다([칩](advanced#developer-chip) 참조).
+KikuLink가 사용할 수 없는 어댑터(일부 MediaTek, Qualcomm 모델)는 드라이버를 그대로 둡니다. 이런 어댑터의 WinUSB 버튼과 펌웨어 버튼은 비활성화됩니다. 개발자 모드에서는 그래도 WinUSB를 할당하고, 보고용으로 칩 정보를 읽을 수 있습니다([칩](advanced#developer-chip) 참조).
 
 #### Bluetooth와 Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -337,7 +337,7 @@ BlueCaster가 사용할 수 없는 어댑터(일부 MediaTek, Qualcomm 모델)�
 | 업데이트 | **업데이트 확인**, **시작 시 업데이트 확인**, **업데이트 확인 시 시험판 포함**, **지금 업데이트** ([업데이트](#updates) 참조) |
 | 고급 | **개발자 모드** ([고급 기능과 개발자 모드](advanced#developer-mode) 참조), **설정 폴더 열기**, **설정 마법사 실행** |
 
-**BlueCaster 종료**는 맨 아래에 있습니다. **정보** 화면에는 버전, 라이선스, 가상 오디오 케이블 대화 상자가 있습니다.
+**KikuLink 종료**는 맨 아래에 있습니다. **정보** 화면에는 버전, 라이선스, 가상 오디오 케이블 대화 상자가 있습니다.
 
 ### 첫 실행 설정
 
@@ -349,10 +349,10 @@ BlueCaster가 사용할 수 없는 어댑터(일부 MediaTek, Qualcomm 모델)�
 
 ## 트레이와 플라이아웃 {#tray}
 
-BlueCaster는 창이 열려 있든 닫혀 있든 시스템 트레이에서 계속 실행됩니다.
+KikuLink는 창이 열려 있든 닫혀 있든 시스템 트레이에서 계속 실행됩니다.
 
-- 트레이 아이콘을 **왼쪽 클릭**하면 플라이아웃이 열립니다. 장치와 상태, **연결** / **연결 끊기**, 볼륨, 장치 전환, 코덱, 연결 품질, **BlueCaster 열기**가 있습니다. Esc를 누르거나 다른 곳을 클릭하면 닫힙니다.
-- **오른쪽 클릭**하면 메뉴가 열립니다. **BlueCaster 열기**, 처음 10개 장치(클릭하면 그 장치에 연결), AirPods로 스트리밍 중일 때의 **소음 제어** 모드, **연결 끊기**, **종료**가 있습니다.
+- 트레이 아이콘을 **왼쪽 클릭**하면 플라이아웃이 열립니다. 장치와 상태, **연결** / **연결 끊기**, 볼륨, 장치 전환, 코덱, 연결 품질, **KikuLink 열기**가 있습니다. Esc를 누르거나 다른 곳을 클릭하면 닫힙니다.
+- **오른쪽 클릭**하면 메뉴가 열립니다. **KikuLink 열기**, 처음 10개 장치(클릭하면 그 장치에 연결), AirPods로 스트리밍 중일 때의 **소음 제어** 모드, **연결 끊기**, **종료**가 있습니다.
 
 ### 플라이아웃이 열리는 위치 {#flyout-position}
 
@@ -367,36 +367,36 @@ BlueCaster는 창이 열려 있든 닫혀 있든 시스템 트레이에서 계�
 ### 최소화와 닫기 {#tray-minimize}
 
 - **설정 > 시스템 트레이로 최소화**가 켜져 있으면(기본값) 창을 최소화하거나 닫아도 트레이로 숨겨질 뿐입니다. 스트리밍은 계속됩니다.
-- 이 설정이 꺼져 있으면 창은 작업 표시줄로 최소화되고, 창을 닫으면 BlueCaster가 종료됩니다.
-- 트레이 메뉴의 **종료**나 **설정 > BlueCaster 종료**는 스트리밍을 중지하고 어댑터를 해제한 뒤 BlueCaster를 완전히 종료합니다.
+- 이 설정이 꺼져 있으면 창은 작업 표시줄로 최소화되고, 창을 닫으면 KikuLink가 종료됩니다.
+- 트레이 메뉴의 **종료**나 **설정 > KikuLink 종료**는 스트리밍을 중지하고 어댑터를 해제한 뒤 KikuLink를 완전히 종료합니다.
 
 ## Windows 시작 시 실행 {#autostart}
 
-**설정 > Windows 시작 시 실행**을 켜면 로그인할 때 BlueCaster가 시작됩니다.
+**설정 > Windows 시작 시 실행**을 켜면 로그인할 때 KikuLink가 시작됩니다.
 
 - **트레이에서 시작**이 켜져 있으면 트레이 아이콘만 나타납니다.
 - **트레이에서 시작**이 꺼져 있으면(기본값) 기본 창이 열립니다.
 
 ## 설정 폴더 {#settings-folder}
 
-BlueCaster는 설정, 저장한 장치, 페어링, 로그를 `%AppData%\BlueCaster`에 저장합니다(**설정 > 설정 폴더 열기**). 같은 PC에 설치된 여러 Windows가 함께 쓰는 폴더처럼 다른 폴더를 사용하려면:
+KikuLink는 설정, 저장한 장치, 페어링, 로그를 `%AppData%\KikuLink`에 저장합니다(**설정 > 설정 폴더 열기**). 같은 PC에 설치된 여러 Windows가 함께 쓰는 폴더처럼 다른 폴더를 사용하려면:
 
-1. BlueCaster를 종료합니다(**설정 > BlueCaster 종료**).
-2. 현재 설정을 유지하려면 `%AppData%\BlueCaster`의 내용을 모두 새 폴더로 복사합니다.
-3. 시작 메뉴에서 **계정의 환경 변수 편집**을 엽니다. 이름이 `BLUECASTER_CONFIG_DIR`인 변수를 추가하고 값에 폴더를 입력합니다(예: `D:\BlueCaster`).
-4. 로그아웃했다가 다시 로그인한 다음 BlueCaster를 시작합니다.
+1. KikuLink를 종료합니다(**설정 > KikuLink 종료**).
+2. 현재 설정을 유지하려면 `%AppData%\KikuLink`의 내용을 모두 새 폴더로 복사합니다.
+3. 시작 메뉴에서 **계정의 환경 변수 편집**을 엽니다. 이름이 `KIKULINK_CONFIG_DIR`인 변수를 추가하고 값에 폴더를 입력합니다(예: `D:\KikuLink`).
+4. 로그아웃했다가 다시 로그인한 다음 KikuLink를 시작합니다.
 
 - 각 Windows에서는 그 Windows에서 보이는 경로를 입력하세요. 드라이브 문자는 다를 수 있습니다.
 - 같은 Bluetooth 어댑터를 쓰는 Windows끼리는 페어링도 공유됩니다.
 
 {: .warning }
-같은 폴더를 쓰는 두 Windows에서 BlueCaster를 동시에 실행하지 마세요.
+같은 폴더를 쓰는 두 Windows에서 KikuLink를 동시에 실행하지 마세요.
 
 ## CLI 모드 {#cli-mode}
 
-`bluecaster-core.exe --cli`는 창과 같은 코어를 사용해 콘솔에서 스트리밍합니다.
+`kikulink-core.exe --cli`는 창과 같은 코어를 사용해 콘솔에서 스트리밍합니다.
 
-- 어댑터는 한 번에 한 프로그램만 쓸 수 있으므로 먼저 BlueCaster를 종료하세요(트레이 > **종료**).
+- 어댑터는 한 번에 한 프로그램만 쓸 수 있으므로 먼저 KikuLink를 종료하세요(트레이 > **종료**).
 - CLI는 저장된 장치의 설정을 읽지 않습니다. 모든 설정을 옵션으로 지정합니다.
 - 테스트용 옵션을 포함한 모든 옵션은 [전체 옵션](advanced#all-options)을 참조하세요.
 
@@ -404,7 +404,7 @@ BlueCaster는 설정, 저장한 장치, 페어링, 로그를 `%AppData%\BlueCast
 
 ```bash
 # Auto-select best codec
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF
 ```
 
 Ctrl+C로 스트리밍을 중지합니다. CLI는 상태, 코덱, 비트레이트를 출력하고, 마지막에 전송한 패킷 수와 버린 패킷 수를 출력합니다.
@@ -412,17 +412,17 @@ Ctrl+C로 스트리밍을 중지합니다. CLI는 상태, 코덱, 비트레이�
 ### 코덱 선택
 
 ```bash
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac      # LDAC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxhd    # aptX HD
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxll    # aptX Low Latency
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptx      # aptX
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aac       # AAC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire's Opus 05 (to PipeWire sinks)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, Samsung's codec for Galaxy Buds
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 for 96 kHz)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac      # LDAC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxhd    # aptX HD
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxll    # aptX Low Latency
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptx      # aptX
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aac       # AAC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire's Opus 05 (to PipeWire sinks)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, Samsung's codec for Galaxy Buds
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 for 96 kHz)
 ```
 
 `-c auto`(기본값)는 자동 선택의 순서를 따릅니다. 요청한 코덱을 헤드폰이 제공하지 않으면 CLI는 오류와 함께 중지합니다. `--fallback`을 추가하면 앱처럼 헤드폰이 제공하는 가장 좋은 코덱을 대신 사용합니다.
@@ -430,15 +430,15 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 
 ### 음질
 
 ```bash
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q hq   # High, 990 kbps (default)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q sq   # Medium, 660 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q mq   # Low, 330 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q hq   # High, 990 kbps (default)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q sq   # Medium, 660 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q mq   # Low, 330 kbps
 
 # LHDC V5: hq 1000 / mhq 900 / sq 500 / mq 400 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5 -q sq   # Medium, 500 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5 -q sq   # Medium, 500 kbps
 
 # aptX Adaptive: hq 427 / ll 265 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad -q ll   # Low Latency
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad -q ll   # Low Latency
 ```
 
 그 밖의 코덱에는 음질 설정이 없습니다. 코덱에 없는 단계는 `hq`로 동작합니다.
@@ -462,7 +462,7 @@ SBC, SBC XQ, LHDC V5, aptX Adaptive에서는 한 단계 낮은 곳에서 안정�
 
 ```bash
 # Nearby devices, found with the USB adapter (10 seconds; --scan 20 for longer)
-bluecaster-core.exe --cli --scan
+kikulink-core.exe --cli --scan
 ```
 
 ## 캡처 모드 {#capture-modes}
@@ -487,7 +487,7 @@ flowchart TD
     apps["앱"] --> out["출력 장치<br>(스피커, HDMI TV 등)"]
     apps --> virt["가상 장치<br>(VB-CABLE 등)"]
     out --> there["그곳에서도 재생됨"]
-    out -.->|"Windows 기본값 /<br>사운드 장치 하나"| bc["BlueCaster"]
+    out -.->|"Windows 기본값 /<br>사운드 장치 하나"| bc["KikuLink"]
     virt -.->|"가상 장치"| bc
     apps -.->|"응용 프로그램:<br>앱 하나만"| bc
     bc --> hp["Bluetooth 헤드폰"]
@@ -498,12 +498,12 @@ flowchart TD
 
 ### 연결 중 Windows 기본 출력 {#default-output-while-connected}
 
-가상 장치나 사운드 장치를 쓰면, 스트리밍하는 동안 BlueCaster가 선택한 장치를 Windows 기본 출력으로 설정합니다. 그러면 Windows 설정을 바꾸지 않아도 앱이 그 장치로 재생합니다.
+가상 장치나 사운드 장치를 쓰면, 스트리밍하는 동안 KikuLink가 선택한 장치를 Windows 기본 출력으로 설정합니다. 그러면 Windows 설정을 바꾸지 않아도 앱이 그 장치로 재생합니다.
 
-- 스트리밍이 멈추면 BlueCaster가 이전 기본 장치로 되돌립니다.
+- 스트리밍이 멈추면 KikuLink가 이전 기본 장치로 되돌립니다.
 - 기본 통신 장치(통화 앱이 사용하는 장치)는 바꾸지 않습니다.
 - 일부 앱은 다시 시작할 때까지 이전 장치로 계속 재생합니다.
-- BlueCaster가 예기치 않게 종료되면 Windows 소리 설정에서 기본 장치를 되돌리세요.
+- KikuLink가 예기치 않게 종료되면 Windows 소리 설정에서 기본 장치를 되돌리세요.
 
 ### 가상 케이블 {#virtual-cables}
 
@@ -521,15 +521,15 @@ flowchart TD
 
 모니터의 HDMI 오디오처럼 쓰지 않는 출력을 가상 케이블 대신 쓸 수 있습니다.
 
-- BlueCaster는 선택한 장치에서 재생되는 소리를 녹음하고, 스트리밍하는 동안 그 장치를 Windows 기본 출력으로 설정합니다.
-- 연결할 때 장치가 없으면(분리되었거나 사용 안 함) BlueCaster는 대신 **Windows 기본값**을 보내고, 연결 상태에 그렇게 표시합니다.
+- KikuLink는 선택한 장치에서 재생되는 소리를 녹음하고, 스트리밍하는 동안 그 장치를 Windows 기본 출력으로 설정합니다.
+- 연결할 때 장치가 없으면(분리되었거나 사용 안 함) KikuLink는 대신 **Windows 기본값**을 보내고, 연결 상태에 그렇게 표시합니다.
 
 {: .note }
-샘플링 속도가 자동이면 BlueCaster는 Windows에 48 kHz(또는 헤드폰이 알리는 다른 속도)를 요청하고, Windows가 리샘플링합니다. Windows 소리 설정의 **기본 형식**은 바꿀 필요가 없습니다. LDAC을 96 kHz로 쓰려면 코덱 설정에서 96 kHz를 고르세요.
+샘플링 속도가 자동이면 KikuLink는 Windows에 48 kHz(또는 헤드폰이 알리는 다른 속도)를 요청하고, Windows가 리샘플링합니다. Windows 소리 설정의 **기본 형식**은 바꿀 필요가 없습니다. LDAC을 96 kHz로 쓰려면 코덱 설정에서 96 kHz를 고르세요.
 
 ### 단독 모드 {#exclusive-mode}
 
-단독 모드로 재생하는 앱("WASAPI Exclusive")은 Windows 믹서를 거치지 않습니다. 그래서 BlueCaster는 그 소리를 장치에서 녹음할 수 없습니다.
+단독 모드로 재생하는 앱("WASAPI Exclusive")은 Windows 믹서를 거치지 않습니다. 그래서 KikuLink는 그 소리를 장치에서 녹음할 수 없습니다.
 
 - 가상 케이블에서는 대신 케이블의 녹음 쪽(*CABLE Output*)을 녹음하고, 앱이 케이블을 놓아주면 원래대로 돌아갑니다.
 - 대부분의 사운드 장치에는 녹음 쪽이 없습니다. 앱이 장치를 차지하는 동안 헤드폰에는 소리가 나오지 않으며, 홈에 그렇게 표시됩니다.
@@ -549,8 +549,8 @@ flowchart TD
 3. 앱을 고릅니다.
 
 - 앱의 하위 프로세스도 포함되므로 브라우저도 작동합니다.
-- 앱이 실행 중이 아니어도 됩니다. BlueCaster는 앱이 시작되면 전송을 시작하고, 앱을 다시 시작하면 다시 캡처합니다.
-- 앱은 원래 출력 장치에서도 계속 재생합니다. 헤드폰에서만 들으려면 그 출력 장치를 음소거하세요. BlueCaster가 캡처하는 소리에는 영향이 없습니다.
+- 앱이 실행 중이 아니어도 됩니다. KikuLink는 앱이 시작되면 전송을 시작하고, 앱을 다시 시작하면 다시 캡처합니다.
+- 앱은 원래 출력 장치에서도 계속 재생합니다. 헤드폰에서만 들으려면 그 출력 장치를 음소거하세요. KikuLink가 캡처하는 소리에는 영향이 없습니다.
 - Windows 볼륨 믹서의 앱 슬라이더는 헤드폰으로 보내는 음량을 바꿉니다. 마스터 볼륨과 볼륨 키는 바꾸지 않습니다(**Windows 볼륨 동기화**가 켜져 있으면 대신 헤드폰 볼륨을 바꿈).
 - 버전 2004 이전의 Windows 10에서는 연결할 때 다른 출력 소스를 고르라는 오류가 표시됩니다.
 
@@ -562,7 +562,7 @@ Windows 볼륨 믹서에서 앱을 음소거하지 마세요. 헤드폰도 무�
 스트리밍 중에는 홈과 트레이 플라이아웃의 **볼륨** 슬라이더가 헤드폰 자체의 볼륨을 바꿉니다. 그래서 오디오는 원래 해상도를 유지합니다.
 
 - 슬라이더는 헤드폰이 AVRCP 절대 볼륨을 지원해야 쓸 수 있습니다. 지원하지 않으면 비활성화됩니다.
-- 볼륨이 0이면 BlueCaster는 무음을 보냅니다. 많은 헤드폰이 가장 낮은 볼륨에서도 작게 소리를 내기 때문입니다.
+- 볼륨이 0이면 KikuLink는 무음을 보냅니다. 많은 헤드폰이 가장 낮은 볼륨에서도 작게 소리를 내기 때문입니다.
 - 슬라이더는 헤드폰의 볼륨 버튼과 터치 조작도 따라 움직입니다.
 - 장치마다 볼륨이 저장되며, 장치가 연결되면 복원됩니다.
 
@@ -582,7 +582,7 @@ Windows 볼륨 믹서에서 앱을 음소거하지 마세요. 헤드폰도 무�
 
 ### 헤드폰 버튼 {#headphone-buttons}
 
-스트리밍 중에는 헤드폰의 재생/일시 정지, 다음 곡, 이전 곡, 정지 버튼으로 PC의 재생을 제어할 수 있습니다. BlueCaster가 이 버튼을 미디어 키로 Windows에 전달하면, Windows 미디어 컨트롤에 표시된 앱이 받습니다.
+스트리밍 중에는 헤드폰의 재생/일시 정지, 다음 곡, 이전 곡, 정지 버튼으로 PC의 재생을 제어할 수 있습니다. KikuLink가 이 버튼을 미디어 키로 Windows에 전달하면, Windows 미디어 컨트롤에 표시된 앱이 받습니다.
 
 - 재생과 일시 정지는 모두 Windows의 재생/일시 정지 키로 동작합니다.
 - 빨리 감기 / 되감기는 대응하는 Windows 미디어 키가 없어 무시됩니다.
@@ -602,7 +602,7 @@ Windows 볼륨 믹서에서 앱을 음소거하지 마세요. 헤드폰도 무�
 - 응용 프로그램 모드에서는 효과 앱의 출력 장치가 소리를 내보낼 곳 역할만 합니다. PC에서 소리가 나지 않게 하려면 아무도 듣지 않는 출력(예: 모니터의 HDMI 오디오)을 고르거나, 그 장치를 음소거하세요. 출력 장치는 사용 가능 상태이고 연결되어 있어야 합니다.
 - 효과 앱 자체의 가상 장치가 Windows 기본 출력이면, 그 볼륨이 효과 앱이 받는 소리도 낮춥니다. **Windows 볼륨 동기화**를 끄고 헤드폰 볼륨을 사용하세요.
 
-#### BlueCaster에 자체 가상 출력 장치가 없는 이유 {#no-virtual-device}
+#### KikuLink에 자체 가상 출력 장치가 없는 이유 {#no-virtual-device}
 
 Bluetooth 헤드폰을 Windows 출력 장치로 표시하려면 커널 모드 오디오 드라이버가 필요합니다. 이런 드라이버에 버그가 있으면 Windows가 중단될 수 있습니다. 또 Windows는 Microsoft가 서명한 드라이버만 로드하며, 서명을 받으려면 회사 계정과 비싼 인증서가 필요합니다. 응용 프로그램 모드나 VB-CABLE 같은 무료 가상 장치로 같은 목적을 이룰 수 있습니다.
 
@@ -624,13 +624,13 @@ Bluetooth 헤드폰을 Windows 출력 장치로 표시하려면 커널 모드 �
 
 ## aptX 계열과 aptX Adaptive {#aptx-compatibility}
 
-BlueCaster는 aptX 코덱 세 가지를 [libopenaptx](https://github.com/pali/libopenaptx)로 인코딩합니다. aptX Adaptive에는 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux)의 인코더를 씁니다([aptX Adaptive 인코더](advanced#aptx-adaptive-encoder) 참조).
+KikuLink는 aptX 코덱 세 가지를 [libopenaptx](https://github.com/pali/libopenaptx)로 인코딩합니다. aptX Adaptive에는 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux)의 인코더를 씁니다([aptX Adaptive 인코더](advanced#aptx-adaptive-encoder) 참조).
 
 {: .warning }
 **aptX HD와 aptX Low Latency**는 인코딩/디코딩 왕복 테스트를 통과했지만, 아직 실제 헤드폰에서 확인하지 않았습니다.
 
 {: .note }
-**기본 aptX만 필요하신가요?** Windows 10의 기본 Bluetooth 스택이 이미 기본 aptX를 지원하므로, 이 경우에는 BlueCaster가 필요 없습니다.
+**기본 aptX만 필요하신가요?** Windows 10의 기본 Bluetooth 스택이 이미 기본 aptX를 지원하므로, 이 경우에는 KikuLink가 필요 없습니다.
 
 | 코덱 | Vendor ID / Codec ID | RTP 헤더 | 상태 |
 |:-----|:---------------------|:---------|:-----|
@@ -642,7 +642,7 @@ BlueCaster는 aptX 코덱 세 가지를 [libopenaptx](https://github.com/pali/li
 ### aptX Adaptive {#aptx-adaptive}
 
 {: .note }
-aptX Adaptive는 48 kHz와 96 kHz 모두 실제 헤드폰으로 확인되었습니다([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)). [보고를 환영합니다](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11).
+aptX Adaptive는 48 kHz와 96 kHz 모두 실제 헤드폰으로 확인되었습니다(upstream #86). [보고를 환영합니다](https://github.com/ThemeHackers/kiku-link/issues/new/choose).
 
 - **형식**: 48 kHz 스테레오, 24비트. 자동은 48 kHz로 스트리밍합니다.
 - **96 kHz**: 높음에서만, 코덱 설정에서 96 kHz를 골랐을 때 사용합니다(CLI `--rate 96000`). 설정에서는 96 kHz를 알리는 헤드폰(aptX Adaptive R2)에만 96 kHz가 표시됩니다.
@@ -669,7 +669,7 @@ aptX Adaptive는 48 kHz와 96 kHz 모두 실제 헤드폰으로 확인되었습�
 | 앱 (**코덱**, 자동 꺼짐) | 장치의 순서에서 헤드폰이 제공하는 첫 코덱으로 연결합니다. 코덱 배지에는 대신 사용한 코덱과 그 이유가 잠시 표시됩니다 |
 | CLI (`-c <codec>`) | 오류("장치가 ...을(를) 지원하지 않습니다")와 함께 중지합니다. 앱처럼 대체하려면 `--fallback`을 추가하거나 `-c auto`를 쓰세요 |
 
-- 예를 들어 Opus를 골랐고 헤드폰이 aptX Adaptive, aptX, AAC, SBC를 제공하면, BlueCaster는 aptX가 아니라 aptX Adaptive를 사용합니다.
+- 예를 들어 Opus를 골랐고 헤드폰이 aptX Adaptive, aptX, AAC, SBC를 제공하면, KikuLink는 aptX가 아니라 aptX Adaptive를 사용합니다.
 - 헤드폰이 제공하지 않을 때 고른 카드는 대체 없이 그대로 요청합니다. 헤드폰이 거부하면 오류와 함께 연결이 중지됩니다.
 
 ```mermaid
@@ -697,12 +697,12 @@ flowchart TD
 
 - 내장 Bluetooth가 아직 헤드폰과 페어링되어 있는 PC도 다른 장치로 간주됩니다.
 - WH-1000XM4 같은 Sony 헤드폰은 **2대의 기기와 동시 연결**이 켜져 있으면 LDAC을 제공하지 않습니다. Sony Sound Connect 앱에서 이 기능을 끄세요. WH-1000XM6 등 일부 모델은 멀티포인트와 LDAC을 함께 지원합니다.
-- 헤드폰 전용 앱은 휴대폰이나 이 PC의 내장 Bluetooth에서 별도의 연결이 필요합니다. 이 연결이 있는 동안에는 코덱을 바꾸는 데 오래 걸리거나 실패할 수 있습니다. [EncoDeck](works-with)는 대신 BlueCaster 자체 연결을 사용합니다.
+- 헤드폰 전용 앱은 휴대폰이나 이 PC의 내장 Bluetooth에서 별도의 연결이 필요합니다. 이 연결이 있는 동안에는 코덱을 바꾸는 데 오래 걸리거나 실패할 수 있습니다. [EncoDeck](works-with)는 대신 KikuLink 자체 연결을 사용합니다.
 
 ### 샘플링 속도
 
 - aptX, aptX HD, aptX LL은 44.1 kHz와 48 kHz만 지원합니다.
-- BlueCaster는 헤드폰이 알리는 속도 중 하나를 고르고, 캡처한 오디오는 Windows가 리샘플링합니다. aptX를 쓰려고 Windows 소리 설정을 바꿀 필요는 없습니다.
+- KikuLink는 헤드폰이 알리는 속도 중 하나를 고르고, 캡처한 오디오는 Windows가 리샘플링합니다. aptX를 쓰려고 Windows 소리 설정을 바꿀 필요는 없습니다.
 
 ### 헤드폰이 제공하는 코덱 확인
 
@@ -713,15 +713,15 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 ```
 
 - `aptX=true`: 기본 aptX를 쓸 수 있습니다(`aptX Adaptive=true`여도 마찬가지).
-- `aptX Adaptive=true [not usable]`: 헤드폰이 aptX Adaptive를 제공하지만, BlueCaster에 필요한 48 kHz 스테레오가 없습니다.
-- `remote vendor codec ... - unsupported`: BlueCaster가 구현하지 않은 제조사 코덱입니다.
+- `aptX Adaptive=true [not usable]`: 헤드폰이 aptX Adaptive를 제공하지만, KikuLink에 필요한 48 kHz 스테레오가 없습니다.
+- `remote vendor codec ... - unsupported`: KikuLink가 구현하지 않은 제조사 코덱입니다.
 
 {: .note }
 설정 폴더의 로그 파일은 가려지지 않습니다. 보고서에 첨부하기 전에 내용을 확인하세요.
 
 ## 연결 품질과 AFH {#link-quality}
 
-**진단 > 연결 품질**은 스트리밍 중에 BlueCaster가 보내는 내용을 보여 줍니다. 홈과 트레이 플라이아웃은 이를 요약해 좋음, 보통, 나쁨으로 표시하며, 링크는 양호하지만 PC가 오디오를 버렸을 때는 PC 과부하로 표시합니다.
+**진단 > 연결 품질**은 스트리밍 중에 KikuLink가 보내는 내용을 보여 줍니다. 홈과 트레이 플라이아웃은 이를 요약해 좋음, 보통, 나쁨으로 표시하며, 링크는 양호하지만 PC가 오디오를 버렸을 때는 PC 과부하로 표시합니다.
 
 | 값 | 의미 |
 |:---|:-----|
@@ -730,11 +730,11 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 | **신호 (최적 대비)** | 컨트롤러의 최적 범위를 기준으로 한 RSSI: 0 = 양호, 음수 = 너무 약함 |
 | AFH | 링크가 79개 Bluetooth 채널 중 몇 개를 호핑하는지 |
 
-**진단 정보 복사**는 BlueCaster가 받기 전에 Windows가 오디오를 건너뛴 끊김도 셉니다. 여기에 집계된 끊김은 링크 탓이 아닙니다.
+**진단 정보 복사**는 KikuLink가 받기 전에 Windows가 오디오를 건너뛴 끊김도 셉니다. 여기에 집계된 끊김은 링크 탓이 아닙니다.
 
 ### Wi-Fi 채널 피하기 {#avoid-wifi}
 
-Bluetooth는 혼잡한 채널을 자동으로 피하지만(AFH), Wi-Fi가 있다는 것은 오류를 통해서만 알게 됩니다. 그래서 BlueCaster는 피해야 할 채널을 어댑터에 알려 줍니다. **어댑터**의 **Wi-Fi 채널 피하기**에서, 또는 CLI 모드의 `--afh`로 설정합니다.
+Bluetooth는 혼잡한 채널을 자동으로 피하지만(AFH), Wi-Fi가 있다는 것은 오류를 통해서만 알게 됩니다. 그래서 KikuLink는 피해야 할 채널을 어댑터에 알려 줍니다. **어댑터**의 **Wi-Fi 채널 피하기**에서, 또는 CLI 모드의 `--afh`로 설정합니다.
 
 | 설정 | 피하는 채널 |
 |:-----|:------------|
@@ -761,7 +761,7 @@ Bluetooth는 혼잡한 채널을 자동으로 피하지만(AFH), Wi-Fi가 있다
 ### 보고된 지연과 립싱크 {#lip-sync}
 
 - **진단 > 연결 품질**에는 장치가 보고한 지연이 **장치 지연 (보고값)**으로 표시됩니다. 지연 보고(Delay Reporting)를 지원하지 않는 장치는 대시로 표시됩니다.
-- Android와 Windows 자체 Bluetooth는 그만큼 영상을 늦춥니다. BlueCaster에서는 앱이 케이블이나 다른 출력 장치로 재생하며, 이 장치는 헤드폰의 지연을 알 수 없습니다. 그래서 동영상 플레이어의 영상이 소리보다 앞서갑니다.
+- Android와 Windows 자체 Bluetooth는 그만큼 영상을 늦춥니다. KikuLink에서는 앱이 케이블이나 다른 출력 장치로 재생하며, 이 장치는 헤드폰의 지연을 알 수 없습니다. 그래서 동영상 플레이어의 영상이 소리보다 앞서갑니다.
 - 동영상 플레이어에서 오디오 지연이나 오디오 오프셋을 보고된 지연으로 설정하거나, 입 모양이 맞을 때까지 값을 바꿔 보세요.
 - 게임은 이 방법으로 해결할 수 없습니다. 더 낮은 비트레이트를 쓰면 버퍼를 줄이는 장치도 있습니다: LDAC 중간 또는 낮음, aptX Adaptive LL, aptX LL.
 
@@ -769,8 +769,8 @@ Bluetooth는 혼잡한 채널을 자동으로 피하지만(AFH), Wi-Fi가 있다
 
 일부 헤드폰은 연결이 불안정했던 뒤 다시 연결될 때까지 추가 지연이 남습니다.
 
-- BlueCaster는 100 ms 안에 헤드폰에 도달하지 못한 오디오를 버립니다. 그래서 오디오가 늦어져도 지연이 오래 남지 않고, 소리가 잠깐 끊기는 데 그칩니다.
-- 연결이 불안정해 오디오가 많이 손실되면, 연결이 회복된 뒤 BlueCaster가 스트림을 자동으로 다시 시작합니다. 소리가 잠깐 멈춘 뒤 헤드폰이 평소 지연으로 재생을 이어 갑니다.
+- KikuLink는 100 ms 안에 헤드폰에 도달하지 못한 오디오를 버립니다. 그래서 오디오가 늦어져도 지연이 오래 남지 않고, 소리가 잠깐 끊기는 데 그칩니다.
+- 연결이 불안정해 오디오가 많이 손실되면, 연결이 회복된 뒤 KikuLink가 스트림을 자동으로 다시 시작합니다. 소리가 잠깐 멈춘 뒤 헤드폰이 평소 지연으로 재생을 이어 갑니다.
 - PC와의 연결이 좋아도 지연이 늘어날 수 있습니다. 예를 들어 한쪽 이어버드가 다른 쪽과 멀리 떨어져 있을 때입니다. 이 지연을 없애려면 **설정 > 바로 가기 키 > 오디오 지연 초기화**에서 지정한 바로 가기 키를 누르세요.
 
 ### 전송 대기열 상한 {#send-queue-limit}
@@ -779,12 +779,12 @@ Bluetooth는 혼잡한 채널을 자동으로 피하지만(AFH), Wi-Fi가 있다
 
 ## Windows 페어링 가져오기 {#import-pairings}
 
-설정 마법사의 장치 단계에 있는 **Windows 페어링 가져오기**는, 어댑터를 WinUSB로 바꾸기 전에 Windows가 그 어댑터용으로 저장한 페어링을 넘겨받습니다. 그러면 Windows에서 그 어댑터로 페어링한 헤드폰이 다시 페어링하지 않고 BlueCaster에 연결됩니다.
+설정 마법사의 장치 단계에 있는 **Windows 페어링 가져오기**는, 어댑터를 WinUSB로 바꾸기 전에 Windows가 그 어댑터용으로 저장한 페어링을 넘겨받습니다. 그러면 Windows에서 그 어댑터로 페어링한 헤드폰이 다시 페어링하지 않고 KikuLink에 연결됩니다.
 
-- 이 버튼은 BlueCaster에 저장되지 않은 장치를 Windows가 그 어댑터로 페어링했을 때 나타납니다. 목록에는 그런 장치가 모두 체크된 상태로 표시됩니다.
+- 이 버튼은 KikuLink에 저장되지 않은 장치를 Windows가 그 어댑터로 페어링했을 때 나타납니다. 목록에는 그런 장치가 모두 체크된 상태로 표시됩니다.
 - 이 키는 시스템만 읽을 수 있으므로 Windows가 관리자 권한을 요청합니다.
 - 가져온 헤드폰은 Windows에서 쓰던 이름으로 저장되어, 바로 연결할 수 있습니다. LE Audio용 LE 키도 함께 가져옵니다.
-- BlueCaster에 이미 키가 있는 장치는 그 키를 유지합니다.
+- KikuLink에 이미 키가 있는 장치는 그 키를 유지합니다.
 - Windows가 페어링한 장치는 보통 페어링 모드가 아니므로 검색에 나타나지 않습니다. 가져오기는 페어링 모드 없이도 됩니다.
 - PC 내장 Bluetooth 같은 다른 어댑터로 Windows가 만든 페어링은 쓸 수 없습니다. 페어링은 어댑터에 묶여 있기 때문입니다.
 
@@ -792,7 +792,7 @@ Bluetooth는 혼잡한 채널을 자동으로 피하지만(AFH), Wi-Fi가 있다
 
 ## LE Audio (실험적) {#le-audio}
 
-BlueCaster는 LE Audio 헤드폰과 이어폰으로도 스트리밍할 수 있습니다(LC3). 헤드셋 볼륨, 미디어 버튼, 한 쌍의 양쪽 이어폰, 게이밍 헤드셋용 저지연 모드를 지원합니다.
+KikuLink는 LE Audio 헤드폰과 이어폰으로도 스트리밍할 수 있습니다(LC3). 헤드셋 볼륨, 미디어 버튼, 한 쌍의 양쪽 이어폰, 게이밍 헤드셋용 저지연 모드를 지원합니다.
 
 {: .warning }
 LE Audio는 **실험적** 기능이며 개발자 모드에서만 쓸 수 있습니다. 어댑터 하나(MediaTek MT7925, 알려진 문제 있음)와 Bluetooth 에뮬레이터로만 시험했습니다. 평소 감상에는 클래식 Bluetooth 오디오를 사용하세요.
@@ -814,10 +814,10 @@ LE Audio는 **실험적** 기능이며 개발자 모드에서만 쓸 수 있습�
 
 ## 업데이트 {#updates}
 
-BlueCaster는 GitHub Releases에서 새 버전을 하루에 한 번까지 확인합니다(**설정 > 시작 시 업데이트 확인**). **업데이트 확인 시 시험판 포함**을 켜면 베타 릴리스도 제안합니다.
+KikuLink는 GitHub Releases에서 새 버전을 하루에 한 번까지 확인합니다(**설정 > 시작 시 업데이트 확인**). **업데이트 확인 시 시험판 포함**을 켜면 베타 릴리스도 제안합니다.
 
 - 새 버전이 있으면 새로운 내용과 **지금 업데이트**, **나중에**가 있는 대화 상자가 표시됩니다. **나중에**를 누르면 다음 버전이 나올 때까지 업데이트는 설정에 표시됩니다.
-- **지금 업데이트**는 서명된 업데이트를 다운로드합니다. 오디오 장치가 연결되어 있으면 BlueCaster는 연결이 끊길 때까지 기다립니다. 그다음 새 버전을 설치하고 자동으로 다시 시작합니다.
+- **지금 업데이트**는 서명된 업데이트를 다운로드합니다. 오디오 장치가 연결되어 있으면 KikuLink는 연결이 끊길 때까지 기다립니다. 그다음 새 버전을 설치하고 자동으로 다시 시작합니다.
 - 포터블 버전에는 대신 **다운로드 페이지 열기**가 있습니다.
 
 ## 문제 해결
@@ -828,7 +828,7 @@ BlueCaster는 GitHub Releases에서 새 버전을 하루에 한 번까지 확인
 
 | 메시지 | 해결 방법 |
 |:--|:--|
-| "BlueCaster를 시작하지 못했습니다" | 코어가 없거나 시작하지 못했습니다. BlueCaster를 다시 설치하거나 포터블 zip의 압축을 다시 푸세요 |
+| "KikuLink를 시작하지 못했습니다" | 코어가 없거나 시작하지 못했습니다. KikuLink를 다시 설치하거나 포터블 zip의 압축을 다시 푸세요 |
 | "버전이 맞지 않습니다" | 창과 코어의 버전이 다릅니다. 최신 릴리스를 설치하세요 |
 
 ### 드라이버 할당 또는 복원에 실패함
@@ -845,33 +845,33 @@ BlueCaster는 GitHub Releases에서 새 버전을 하루에 한 번까지 확인
 
 ### Bluetooth 어댑터가 응답하지 않음 {#adapter-no-answer}
 
-두 번째 시도에도 어댑터가 응답하지 않으면 BlueCaster는 "Bluetooth 어댑터가 응답하지 않습니다"를 표시합니다.
+두 번째 시도에도 어댑터가 응답하지 않으면 KikuLink는 "Bluetooth 어댑터가 응답하지 않습니다"를 표시합니다.
 
 1. 어댑터를 뽑았다가 다시 꽂으세요.
-2. 다시 시도하거나 **Bluetooth 다시 시작**을 클릭하세요. BlueCaster를 다시 시작할 필요는 없습니다.
+2. 다시 시도하거나 **Bluetooth 다시 시작**을 클릭하세요. KikuLink를 다시 시작할 필요는 없습니다.
 
 ### Windows가 Bluetooth 어댑터를 읽을 수 없음 {#adapter-hung}
 
-어댑터가 동작하는 중에 BlueCaster가 예기치 않게 멈추면 어댑터의 칩이 멈출 수 있습니다. 그러면 장치 관리자에 "알 수 없는 USB 장치(장치 설명자 요청 실패)"가 표시되고, BlueCaster는 "Windows가 Bluetooth 어댑터를 읽을 수 없습니다"를 표시합니다. 칩은 전원이 끊겨야만 복구됩니다.
+어댑터가 동작하는 중에 KikuLink가 예기치 않게 멈추면 어댑터의 칩이 멈출 수 있습니다. 그러면 장치 관리자에 "알 수 없는 USB 장치(장치 설명자 요청 실패)"가 표시되고, KikuLink는 "Windows가 Bluetooth 어댑터를 읽을 수 없습니다"를 표시합니다. 칩은 전원이 끊겨야만 복구됩니다.
 
 - USB 어댑터: 뽑았다가 다시 꽂으세요.
 - 내장 어댑터: **Shift** 키를 누른 채 **시스템 종료**를 선택한 다음 PC를 다시 켜세요. 다시 시작하면 칩에 전원이 계속 공급됩니다.
 
 ### 업데이트 후 페어링 문제
 
-이전 BlueCaster 빌드로 헤드폰을 페어링했는데 더 이상 연결되지 않으면:
+이전 KikuLink 빌드로 헤드폰을 페어링했는데 더 이상 연결되지 않으면:
 
-1. 헤드폰에서 BlueCaster 페어링을 삭제합니다(헤드폰 설명서 참조).
+1. 헤드폰에서 KikuLink 페어링을 삭제합니다(헤드폰 설명서 참조).
 2. 다시 페어링합니다.
 
 ### 연결 시간 초과 {#connection-timeouts}
 
-- 연결 시도가 시간 초과되면 BlueCaster를 다시 시작하지 않고 다시 시도하면 됩니다.
+- 연결 시도가 시간 초과되면 KikuLink를 다시 시작하지 않고 다시 시도하면 됩니다.
 - 헤드폰이 켜져 있고, 범위 안에 있고, 다른 장치에 연결되어 있지 않은지 확인하세요.
 
 #### 자동 재시도 {#connection-retries}
 
-BlueCaster는 실패한 연결을 최대 3회까지 다시 시도합니다. 헤드폰이 페어링 정보를 더 이상 알지 못하면 BlueCaster가 다시 페어링합니다. 이때 오류 메시지에 무슨 일이 있었는지 표시됩니다.
+KikuLink는 실패한 연결을 최대 3회까지 다시 시도합니다. 헤드폰이 페어링 정보를 더 이상 알지 못하면 KikuLink가 다시 페어링합니다. 이때 오류 메시지에 무슨 일이 있었는지 표시됩니다.
 
 | 메시지 | 의미 |
 |:--|:--|
@@ -892,5 +892,5 @@ BlueCaster는 실패한 연결을 최대 3회까지 다시 시도합니다. 헤�
 
 #### 다시 연결 {#reconnecting}
 
-- 끊어진 연결은 BlueCaster가 자동으로 다시 연결합니다(최대 10회). PC가 절전 모드에서 깨어난 뒤에도 다시 연결합니다.
-- 헤드폰을 껐다 켜서 PC와 휴대폰 사이를 오가는 경우에는 **오디오 장치 > 자동으로 다시 연결**을 끄세요. 그러면 연결이 끊긴 뒤 BlueCaster가 어댑터를 해제합니다. 다시 연결하려면 홈에서 **연결**을 누르세요.
+- 끊어진 연결은 KikuLink가 자동으로 다시 연결합니다(최대 10회). PC가 절전 모드에서 깨어난 뒤에도 다시 연결합니다.
+- 헤드폰을 껐다 켜서 PC와 휴대폰 사이를 오가는 경우에는 **오디오 장치 > 자동으로 다시 연결**을 끄세요. 그러면 연결이 끊긴 뒤 KikuLink가 어댑터를 해제합니다. 다시 연결하려면 홈에서 **연결**을 누르세요.

@@ -27,11 +27,11 @@ pub const MAGIC: &[u8; 8] = b"BCDPAPI1";
 
 /// Bound into every blob: another program's DPAPI blobs of this user do not
 /// decrypt as ours, nor ours as theirs
-const ENTROPY: &[u8] = b"BlueCaster pairing keys";
+const ENTROPY: &[u8] = b"KikuLink pairing keys";
 /// The same for the service's files: a blob of the user's folder copied
 /// into the service's does not decrypt there, even where both run as one
 /// account (tests), as it would not for a real service account
-const SERVICE_ENTROPY: &[u8] = b"BlueCaster service pairing keys";
+const SERVICE_ENTROPY: &[u8] = b"KikuLink service pairing keys";
 
 /// Whose files the secrets are: the one place that decides how they are
 /// protected. Both scopes encrypt for the account the process runs as
@@ -209,7 +209,7 @@ mod tests {
     use super::*;
 
     fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("bluecaster-dpapi-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kikulink-dpapi-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

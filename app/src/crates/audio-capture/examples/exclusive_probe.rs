@@ -1,4 +1,4 @@
-//! What Windows does to BlueCaster's capture when another app opens a render
+//! What Windows does to KikuLink's capture when another app opens a render
 //! device in exclusive mode (issue #625).
 //!
 //!     cargo run -p audio-capture --example exclusive_probe            (list)
@@ -10,7 +10,7 @@
 //! device in exclusive mode for 3 s, tries to open the loopback again during
 //! that time, stops, and tries again afterwards. Prints what each capture
 //! delivered in each phase. `play` only plays the tone exclusively, beside
-//! a running BlueCaster.
+//! a running KikuLink.
 //!
 //! The tone plays on the device: choose one nobody listens to.
 

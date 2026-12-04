@@ -20,7 +20,7 @@ use std::sync::RwLock;
 use bt_host::{DeviceId, ID_SOURCE_BLUETOOTH, ID_SOURCE_USB};
 use serde::{Deserialize, Serialize};
 
-/// A vendor whose earbuds BlueCaster speaks to over their own protocol
+/// A vendor whose earbuds KikuLink speaks to over their own protocol
 pub struct Vendor {
     /// Key of its overrides (settings, IPC)
     pub id: &'static str,

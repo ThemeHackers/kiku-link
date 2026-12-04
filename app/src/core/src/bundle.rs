@@ -8,7 +8,7 @@
 //!   driver, Windows' paired devices, the audio endpoints, the firmware and
 //!   settings folders' files
 //!
-//! The rest mirrors the settings folder (bluecaster_core::paths):
+//! The rest mirrors the settings folder (kikulink_core::paths):
 //! - `settings.json`, `profiles.json`, `devices/`, `adapters/` (with the
 //!   driver records); never `pairing/` (link keys, LE bonds), `backup/` or
 //!   the firmware
@@ -32,8 +32,8 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use bluecaster_core::diag::{Masker, quoted};
-use bluecaster_core::paths;
+use kikulink_core::diag::{Masker, quoted};
+use kikulink_core::paths;
 use ipc::DiagBundle;
 
 use crate::state::CoreState;
@@ -59,12 +59,12 @@ pub fn create(state: &CoreState, mask: bool, hci: bool) -> Result<DiagBundle, St
     // One masker for all the files: a device name is the same <device-N>
     // in each of them
     let mut masker = Masker::new();
-    for p in bluecaster_core::profiles::load(&config) {
+    for p in kikulink_core::profiles::load(&config) {
         for n in [&p.device_name, &p.audio_device_name, &p.volume_device_name, &p.name] {
             masker.know(n);
         }
     }
-    for d in bluecaster_core::devices::load(&config).into_iter().chain(bluecaster_core::devices::load_le(&config)) {
+    for d in kikulink_core::devices::load(&config).into_iter().chain(kikulink_core::devices::load_le(&config)) {
         masker.know(&d.name);
     }
     for a in crate::adapter_addresses(&state.snapshot().1.adapter.adapters) {
@@ -93,7 +93,7 @@ pub fn create(state: &CoreState, mask: bool, hci: bool) -> Result<DiagBundle, St
     let data = zip.finish();
     let dir = paths::bundles_dir(&config);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = dir.join(format!("bluecaster-diag-{stamp}.zip"));
+    let path = dir.join(format!("kikulink-diag-{stamp}.zip"));
     std::fs::write(&path, &data).map_err(|e| format!("{}: {e}", path.display()))?;
     prune(&dir);
     if paths::service_mode() {
@@ -239,7 +239,7 @@ fn newest_first(mut files: Vec<(String, PathBuf)>) -> Vec<(String, PathBuf)> {
 }
 
 fn prune(dir: &Path) {
-    let all = files_in(dir, |n| n.starts_with("bluecaster-diag-") && n.ends_with(".zip"));
+    let all = files_in(dir, |n| n.starts_with("kikulink-diag-") && n.ends_with(".zip"));
     for (_, p) in &all[..all.len().saturating_sub(KEEP_BUNDLES)] {
         let _ = std::fs::remove_file(p);
     }
@@ -247,7 +247,7 @@ fn prune(dir: &Path) {
 
 fn readme(stamp: &str, mask: bool, hci: bool, skipped: &[String]) -> String {
     let mut s = format!(
-        "BlueCaster {} diagnostic bundle, {stamp}\n\n\
+        "KikuLink {} diagnostic bundle, {stamp}\n\n\
          diagnostics.txt  the diagnostic info (as copied from Diagnostics)\n\
          system.txt       Windows, USB Bluetooth adapters and drivers, paired devices, audio endpoints\n\
          settings.json, profiles.json, devices/, adapters/\n\
@@ -292,7 +292,7 @@ fn system_text(config: &Path) -> String {
     let mut s = String::new();
     let _ = writeln!(
         s,
-        "BlueCaster {} ({}), Windows build {}, pid {}",
+        "KikuLink {} ({}), Windows build {}, pid {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::ARCH,
         audio_capture::windows_build(),
@@ -394,7 +394,7 @@ mod tests {
 
     #[test]
     fn a_migrated_folder_goes_in_as_it_is_without_the_secrets() {
-        let config = std::env::temp_dir().join(format!("bluecaster-bundle-{}", std::process::id()));
+        let config = std::env::temp_dir().join(format!("kikulink-bundle-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config);
         let w = |p: PathBuf, text: &str| {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -414,9 +414,9 @@ mod tests {
         w(paths::ui_log_file(&config, "2026-10-27"), "ui 27");
         w(paths::core_log_file(&config, "2026-10-28"), "core 28");
         w(paths::verbose_file(&config), "{}");
-        w(paths::crash_dir(&config).join("bluecaster-core-20261027-120000-000.txt"), "crash");
+        w(paths::crash_dir(&config).join("kikulink-core-20261027-120000-000.txt"), "crash");
         w(paths::recorder_dir(&config).join("hci-20261027_120000-x.pklg"), "pklg");
-        w(paths::bundles_dir(&config).join("bluecaster-diag-20261027_120000.zip"), "zip");
+        w(paths::bundles_dir(&config).join("kikulink-diag-20261027_120000.zip"), "zip");
 
         let mut zip = ZipWriter::new((2026, 10, 28, 12, 0, 0));
         let mut skipped = Vec::new();
@@ -432,7 +432,7 @@ mod tests {
                 "logs/2026-10-27/core.log",
                 "logs/2026-10-27/ui.log",
                 "logs/2026-10-28/core.log",
-                "logs/crash/bluecaster-core-20261027-120000-000.txt",
+                "logs/crash/kikulink-core-20261027-120000-000.txt",
                 "logs/hci/hci-20261027_120000-x.pklg",
                 "profiles.json",
                 "settings.json",

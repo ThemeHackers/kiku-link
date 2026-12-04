@@ -114,7 +114,7 @@ impl Launcher for SessionLauncher {
 /// What the sink starts
 #[derive(Debug, Clone)]
 pub struct HelperConfig {
-    /// bluecaster-core.exe
+    /// kikulink-core.exe
     pub exe: PathBuf,
     /// Debug builds only: the helper records to this inherited pipe handle
     /// instead of passing input to Windows ([`RECORD_ARG`])

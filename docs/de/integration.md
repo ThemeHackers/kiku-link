@@ -8,17 +8,17 @@ nav_order: 2.7
 # Integration (IPC)
 {: .no_toc }
 
-Ein Werkzeug eines anderen Anbieters kann mit dem Kern von BlueCaster kommunizieren, um:
+Ein Werkzeug eines anderen Anbieters kann mit dem Kern von KikuLink kommunizieren, um:
 
 - den Streamstatus anzuzeigen
 - Profile zu starten und zu stoppen
 - die Lautstärke einzustellen
-- über die Bluetooth-Verbindung von BlueCaster die Dienste der Kopfhörer selbst anzusprechen
+- über die Bluetooth-Verbindung von KikuLink die Dienste der Kopfhörer selbst anzusprechen
 
 Werkzeuge, die das nutzen, stehen unter [Funktioniert mit](works-with).
 
 {: .warning }
-> Das Protokoll kann sich zwischen Versionen noch ändern. Maßgeblich sind [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) und die daraus erzeugten TypeScript-Typen in [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/src/crates/ipc/bindings). Diese Seite erklärt, wie Sie sie verwenden. Sie führt nicht jedes Feld auf.
+> Das Protokoll kann sich zwischen Versionen noch ändern. Maßgeblich sind [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) und die daraus erzeugten TypeScript-Typen in [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/src/crates/ipc/bindings). Diese Seite erklärt, wie Sie sie verwenden. Sie führt nicht jedes Feld auf.
 
 ## Inhalt
 {: .no_toc .text-delta }
@@ -28,33 +28,33 @@ Werkzeuge, die das nutzen, stehen unter [Funktioniert mit](works-with).
 
 ## Verbinden {#connecting}
 
-Der Kern (`bluecaster-core.exe`) läuft, solange BlueCaster läuft, mit oder ohne Fenster. Der Kern wartet auf einer Named Pipe für den Benutzer, unter dem er ausgeführt wird:
+Der Kern (`kikulink-core.exe`) läuft, solange KikuLink läuft, mit oder ohne Fenster. Der Kern wartet auf einer Named Pipe für den Benutzer, unter dem er ausgeführt wird:
 
 ```
-\\.\pipe\bluecaster-<user SID>
+\\.\pipe\kikulink-<user SID>
 ```
 
 - `<user SID>` ist die SID-Zeichenfolge des angemeldeten Benutzers (`S-1-5-21-...`), zum Beispiel aus `whoami /user`.
 - Jeder Benutzer hat einen eigenen Kern und eine eigene Pipe. Die DACL der Pipe lässt nur diesen Benutzer zu, und Remote-Clients werden abgewiesen.
 - Die Pipe arbeitet im Byte-Modus.
-- Mehrere Clients können gleichzeitig verbunden sein (das BlueCaster-Fenster ist einer davon). Jeder Client erhält denselben Zustand und dieselben Events.
+- Mehrere Clients können gleichzeitig verbunden sein (das KikuLink-Fenster ist einer davon). Jeder Client erhält denselben Zustand und dieselben Events.
 - Ob der Kern läuft, prüfen Sie anhand der Pipe, nicht anhand des Mutex des Kerns. Existiert die Pipe nicht, läuft der Kern nicht.
-- Mit `BLUECASTER_INSTANCE=<name>` gestartete Entwicklungsbuilds warten stattdessen auf `\\.\pipe\bluecaster-<SID>-<name>`. So können sie neben der installierten Version laufen.
+- Mit `KIKULINK_INSTANCE=<name>` gestartete Entwicklungsbuilds warten stattdessen auf `\\.\pipe\kikulink-<SID>-<name>`. So können sie neben der installierten Version laufen.
 
 {: .note }
-Bis 2.0.x hieß die Pipe `\\.\pipe\a2dpwb-<user SID>`. BlueCaster 3.0.0 bedient **beide** Namen, den alten noch mindestens 6 Monate nach 3.0.0. Ein Client sollte zuerst `bluecaster-<user SID>` versuchen und auf den alten Namen ausweichen. Die Protokollversion bleibt 1.
+Bis 2.0.x hieß die Pipe `\\.\pipe\a2dpwb-<user SID>`. KikuLink bedient **beide** Namen, den alten noch mindestens 6 Monate nach 3.0.0. Ein Client sollte zuerst `kikulink-<user SID>` versuchen und auf den alten Namen ausweichen. Die Protokollversion bleibt 1.
 
 ### Die Dienst-Pipe {#the-service-pipe}
 
-Der BlueCaster-Dienst ist ein Prototyp im Entwicklermodus. Mit ihm funktionieren Bluetooth-Tastaturen und -Mäuse auch auf dem Anmeldebildschirm. Auf einem PC mit installiertem Dienst läuft der Kern als Windows-Dienst. Die benutzerspezifische Pipe gibt es dann nicht. Stattdessen stellt der Kern eine gemeinsame Pipe für alle Benutzer bereit:
+Der KikuLink-Dienst ist ein Prototyp im Entwicklermodus. Mit ihm funktionieren Bluetooth-Tastaturen und -Mäuse auch auf dem Anmeldebildschirm. Auf einem PC mit installiertem Dienst läuft der Kern als Windows-Dienst. Die benutzerspezifische Pipe gibt es dann nicht. Stattdessen stellt der Kern eine gemeinsame Pipe für alle Benutzer bereit:
 
 ```
-\\.\pipe\bluecaster-service
+\\.\pipe\kikulink-service
 ```
 
 #### Die Pipe finden und öffnen
 
-- Versuchen Sie zuerst `bluecaster-<user SID>` und dann `bluecaster-service`.
+- Versuchen Sie zuerst `kikulink-<user SID>` und dann `kikulink-service`.
 - Unter dem alten Namen stellt der Dienst keine Pipe bereit.
 - Frames, Handshake und Anfragen sind auf beiden Pipes gleich.
 - Öffnen Sie die Pipe nur mit `GENERIC_READ | FILE_WRITE_DATA`. Um den Modus der Pipe zu ändern, fügen Sie `FILE_WRITE_ATTRIBUTES` hinzu.
@@ -64,14 +64,14 @@ Die Dienst-Pipe weist Clients ab, die `GENERIC_WRITE` anfordern, weil dieses Zug
 
 #### Den Server prüfen
 
-Um zu prüfen, ob der Server wirklich BlueCaster ist, vergleichen Sie die Prozess-ID des Pipe-Servers (`GetNamedPipeServerProcessId`) mit der Prozess-ID des Dienstes `BlueCaster` (`QueryServiceStatusEx`). Solange der Dienst beendet ist, könnte ein anderes Programm eine Pipe mit diesem Namen erstellen.
+Um zu prüfen, ob der Server wirklich KikuLink ist, vergleichen Sie die Prozess-ID des Pipe-Servers (`GetNamedPipeServerProcessId`) mit der Prozess-ID des Dienstes `KikuLink` (`QueryServiceStatusEx`). Solange der Dienst beendet ist, könnte ein anderes Programm eine Pipe mit diesem Namen erstellen.
 
 #### Anfragen, die sich anders verhalten
 
 | Fehler | Wann | Was Sie tun können |
 |:--|:--|:--|
-| `ipc.needs_admin` | Anfragen, die den ganzen PC betreffen, etwa Entwicklermodus, Adaptertreiber oder das Hinzufügen von Tastaturen und Mäusen. Ein Werkzeug kann keine Administratorberechtigung erteilen | Bitten Sie den Benutzer, die Änderung im BlueCaster-Fenster vorzunehmen. Das Fenster fordert die Berechtigung bei Windows an |
-| `ipc.not_in_service` | Einige Anfragen, wenn der Kern als Dienst läuft. Dazu gehört `app.quit`, denn der Dienst muss für Tastaturen und Mäuse weiterlaufen | Verwenden Sie stattdessen `app.close`. `app.close` beendet das Streaming und schließt das BlueCaster-Fenster und das Symbol im Infobereich |
+| `ipc.needs_admin` | Anfragen, die den ganzen PC betreffen, etwa Entwicklermodus, Adaptertreiber oder das Hinzufügen von Tastaturen und Mäusen. Ein Werkzeug kann keine Administratorberechtigung erteilen | Bitten Sie den Benutzer, die Änderung im KikuLink-Fenster vorzunehmen. Das Fenster fordert die Berechtigung bei Windows an |
+| `ipc.not_in_service` | Einige Anfragen, wenn der Kern als Dienst läuft. Dazu gehört `app.quit`, denn der Dienst muss für Tastaturen und Mäuse weiterlaufen | Verwenden Sie stattdessen `app.close`. `app.close` beendet das Streaming und schließt das KikuLink-Fenster und das Symbol im Infobereich |
 
 ### Frames
 
@@ -91,7 +91,7 @@ Frames über 4 MiB werden abgewiesen.
    `client` ist ein frei wählbarer Name mit Version. Der Name erscheint im Protokoll des Kerns.
 2. Der Kern antwortet mit `welcome` oder mit `reject` und schließt die Pipe (falsche Protokollversion oder kein hello):
    ```json
-   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. Der Kern sendet einen `snapshot` mit seinem gesamten Zustand, danach `event`s.
@@ -101,7 +101,7 @@ Die Protokollversion muss genau übereinstimmen. Abwärtskompatible Ergänzungen
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant B as bluecaster-core
+    participant B as kikulink-core
     C->>B: hello (protocol 1)
     alt Protokoll passt
         B-->>C: welcome (features)
@@ -145,7 +145,7 @@ Ein Client braucht keinen eigenen Zustand. Der Client behält den letzten Snapsh
 
 ### Der aktive Adapter
 
-`adapter.active` ist der USB-Adapter, den BlueCaster gerade verwendet. Das Feld ist `null`, solange kein Adapter geöffnet ist: vor der ersten Gerätesuche oder Verbindung und während Bluetooth neu startet.
+`adapter.active` ist der USB-Adapter, den KikuLink gerade verwendet. Das Feld ist `null`, solange kein Adapter geöffnet ist: vor der ersten Gerätesuche oder Verbindung und während Bluetooth neu startet.
 
 ```json
 "active": {"display_name": "RTL8761BU (0x2357:0x0604)", "windows_name": "TP-Link UB500 Adapter", "vid": 9047, "pid": 1540, "vendor": "Realtek", "chip": "RTL8761BU", "bt_version": "5.1"}
@@ -184,7 +184,7 @@ Wenn der Kern beendet wird, sendet er das Event `bye` und schließt die Pipe.
 ```
 
 - `code` ist für Programme gedacht (`adapter.driver_missing`, `app.streaming`, ...).
-- `message` ist ein Übersetzungsschlüssel aus den Sprachdateien von BlueCaster ([`app/lang`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/lang)) mit Argumenten im printf-Stil, wie die Statustexte im Zustand.
+- `message` ist ein Übersetzungsschlüssel aus den Sprachdateien von KikuLink ([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/lang)) mit Argumenten im printf-Stil, wie die Statustexte im Zustand.
 - Ein Werkzeug kann den Schlüssel dort nachschlagen oder zum Code einen eigenen Text anzeigen.
 
 ### Methoden {#methods}
@@ -216,7 +216,7 @@ Um eine einzelne Einstellung zu ändern, verwenden Sie die [Schnellsteuerung](#q
 
 #### Mit Vorsicht verwenden
 
-Das BlueCaster-Fenster verwendet diese Methoden. Ein Werkzeug sollte sie nur mit Vorsicht einsetzen:
+Das KikuLink-Fenster verwendet diese Methoden. Ein Werkzeug sollte sie nur mit Vorsicht einsetzen:
 
 - `profile.save` / `profile.delete`
 - `settings.set`: ersetzt **alle** Einstellungen. Senden Sie die neuesten `settings` mit Ihrer Änderung, nie ein unvollständiges Objekt.
@@ -240,7 +240,7 @@ Die vollständige Liste mit Parametern und Ergebnissen ist das Enum `Method` in 
 
 ## RFCOMM-Passthrough {#rfcomm-passthrough}
 
-Verfügbar, wenn `welcome.features` `"rfcomm"` enthält (2.0.2-beta.10 und neuer). Mit dem Passthrough erreicht ein Werkzeug die RFCOMM-Dienste der Kopfhörer (Steuer-Apps der Hersteller: Akku, Geräuschunterdrückung, EQ) über die bestehende Verbindung von BlueCaster. Windows selbst sieht Kopfhörer, die über BlueCaster verbunden sind, nicht.
+Verfügbar, wenn `welcome.features` `"rfcomm"` enthält (2.0.2-beta.10 und neuer). Mit dem Passthrough erreicht ein Werkzeug die RFCOMM-Dienste der Kopfhörer (Steuer-Apps der Hersteller: Akku, Geräuschunterdrückung, EQ) über die bestehende Verbindung von KikuLink. Windows selbst sieht Kopfhörer, die über KikuLink verbunden sind, nicht.
 
 ### Einen Kanal öffnen
 
@@ -250,7 +250,7 @@ Verfügbar, wenn `welcome.features` `"rfcomm"` enthält (2.0.2-beta.10 und neuer
 - `uuid` ist eine vollständige 128-Bit-UUID oder eine 16-Bit-`"xxxx"` auf der Bluetooth-Basis-UUID.
 - Die Antwort kommt innerhalb von 20 s, auch wenn andere Öffnungsanfragen davor warten. Warten Sie daher mindestens 25 s.
 - Fehler: `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
-- Die Headset- und Freisprechdienste (`1108`, `1112`, `111E`, `111F`) werden in beiden UUID-Formen mit `rfcomm.service_reserved` abgelehnt. BlueCaster verwendet sie für das Headset-Mikrofon.
+- Die Headset- und Freisprechdienste (`1108`, `1112`, `111E`, `111F`) werden in beiden UUID-Formen mit `rfcomm.service_reserved` abgelehnt. KikuLink verwendet sie für das Headset-Mikrofon.
 - Der Passthrough braucht eine klassische (A2DP-)Verbindung. Bei einem Gerät, das über LE Audio verbunden ist, liefert `rfcomm.open` immer `rfcomm.not_connected`.
 
 ### Senden und empfangen
@@ -293,20 +293,20 @@ Verfügbar, wenn `welcome.features` `"media_button"` enthält. Wird eine Taste a
 | `le_audio` | `true`, wenn das Event von LE-Audio-Kopfhörern kam |
 
 - Kopfhörer senden `play` oder `pause`, je nachdem, ob ihrer Ansicht nach gerade etwas läuft. Diese Annahme kann veraltet sein. Behandeln Sie beide gleich, wenn Sie die Wiedergabe umschalten.
-- BlueCaster gibt Wiedergabe/Pause, nächsten und vorherigen Titel sowie Stopp weiterhin als Medientasten an Windows weiter. Wenn Ihr Werkzeug die Tasten selbst verarbeitet, bitten Sie den Benutzer, **Audiogeräte > Wiedergabe über die Tasten des Audiogeräts steuern** auszuschalten. Die Events kommen auch an, wenn diese Einstellung ausgeschaltet ist.
+- KikuLink gibt Wiedergabe/Pause, nächsten und vorherigen Titel sowie Stopp weiterhin als Medientasten an Windows weiter. Wenn Ihr Werkzeug die Tasten selbst verarbeitet, bitten Sie den Benutzer, **Audiogeräte > Wiedergabe über die Tasten des Audiogeräts steuern** auszuschalten. Die Events kommen auch an, wenn diese Einstellung ausgeschaltet ist.
 
 ## Schnellsteuerung {#quick-controls}
 
 Verfügbar, wenn `welcome.features` den Eintrag `"tool_controls"` enthält. Jede Methode ändert genau eine Einstellung. Ein Werkzeug muss also nie ein ganzes Profil senden.
 
 {: .warning }
-**Experimentell bis BlueCaster 3.1.** Methodennamen und Parameter können sich je nach Rückmeldung noch ändern. Bei einer inkompatiblen Änderung wird `"tool_controls"` durch einen neuen Feature-Namen ersetzt. So erkennt ein Werkzeug, welche Version der Kern unterstützt.
+**Experimentell bis KikuLink 3.1.** Methodennamen und Parameter können sich je nach Rückmeldung noch ändern. Bei einer inkompatiblen Änderung wird `"tool_controls"` durch einen neuen Feature-Namen ersetzt. So erkennt ein Werkzeug, welche Version der Kern unterstützt.
 
 ### Für jede Schnellsteuerung
 
 - `name` ist der Name eines gespeicherten Profils. Ohne `name` gilt das Profil des laufenden Streams, oder das aktive Profil, wenn kein Stream läuft.
 - Ein unbekannter Name liefert `profile.not_found`.
-- Die Änderung wird im Profil gespeichert und auf den Stream angewendet, genau wie eine Änderung im BlueCaster-Fenster. Jeder Client erhält ein `profiles`-Event.
+- Die Änderung wird im Profil gespeichert und auf den Stream angewendet, genau wie eine Änderung im KikuLink-Fenster. Jeder Client erhält ein `profiles`-Event.
 - Das Senden des aktuellen Werts ändert nichts.
 
 ### Mikrofon
@@ -336,10 +336,10 @@ Verfügbar, wenn `welcome.features` den Eintrag `"tool_controls"` enthält. Jede
 - **Neue Felder.** Der Kern ergänzt mit der Zeit Felder im Zustand und in Events.
   - Ignorieren Sie unbekannte Felder und weisen Sie eine Nachricht nicht deswegen zurück.
   - Ebenso kommen neue Event-Arten hinzu: Überspringen Sie ein Event, dessen `kind` Sie nicht kennen.
-- **Umbenennung in 3.0.0** ([#193](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/193)):
-  - Die Pipe wird zu `\\.\pipe\bluecaster-<SID>`. Versuchen Sie zuerst `bluecaster-<SID>` und weichen Sie auf `a2dpwb-<SID>` aus.
+- **Pipe- und Mutex-Namen** (upstream #193):
+  - Die Pipe ist `\\.\pipe\kikulink-<SID>`. Versuchen Sie zuerst `kikulink-<SID>` und weichen Sie auf `a2dpwb-<SID>` aus.
   - Der Kern wartet mit demselben Protokoll mindestens 6 Monate nach 3.0.0 weiterhin auch auf `\\.\pipe\a2dpwb-<SID>`. Bevor dieser Name entfernt wird, kündigen die Release Notes das an.
-  - Der Mutex des Kerns heißt dann `Local\BlueCaster_Core`. Für denselben Zeitraum hält der Kern zusätzlich `Local\A2DPWB_v2_Core`, und beide Entfernungen werden gemeinsam angekündigt.
+  - Der Mutex des Kerns ist `Local\KikuLink_Core`. Für denselben Zeitraum hält der Kern zusätzlich `Local\A2DPWB_v2_Core`, und beide Entfernungen werden gemeinsam angekündigt.
 
 ## Beispiel {#example}
 
@@ -350,7 +350,7 @@ import json, struct, subprocess
 
 sid = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"],
                      capture_output=True, text=True).stdout.strip().split(",")[1].strip('"')
-pipe = open(rf"\\.\pipe\bluecaster-{sid}", "r+b", buffering=0)
+pipe = open(rf"\\.\pipe\kikulink-{sid}", "r+b", buffering=0)
 
 def send(msg):
     b = json.dumps(msg).encode()
@@ -383,4 +383,4 @@ while True:
         break
 ```
 
-Um ein Werkzeug auszuprobieren, ohne das installierte BlueCaster zu beeinflussen, starten Sie einen Entwicklungsbuild mit gesetztem `BLUECASTER_INSTANCE` und `BLUECASTER_CONFIG_DIR` (siehe [Bauen](building)) und verbinden Sie sich mit dessen Pipe.
+Um ein Werkzeug auszuprobieren, ohne das installierte KikuLink zu beeinflussen, starten Sie einen Entwicklungsbuild mit gesetztem `KIKULINK_INSTANCE` und `KIKULINK_CONFIG_DIR` (siehe [Bauen](building)) und verbinden Sie sich mit dessen Pipe.

@@ -2,15 +2,15 @@
 //! the release whose update dialog was answered ("Later"), "Show only
 //! supported codecs" on Codecs, and Home's bar about another Bluetooth
 //! adapter, once dismissed. They are `ui-state.json` in the signed-in
-//! user's own BlueCaster folder (`%APPDATA%\BlueCaster`, or
-//! BLUECASTER_CONFIG_DIR for a test instance). That folder stays the user's also while the core runs as a
+//! user's own KikuLink folder (`%APPDATA%\KikuLink`, or
+//! KIKULINK_CONFIG_DIR for a test instance). That folder stays the user's also while the core runs as a
 //! Windows service (whose own data folder this process may not write to).
 //!
 //! The file is read once, at the first use, and written whole (a temporary
 //! file renamed over it) when a value changes. Keys this version does not
 //! know are kept. A file that cannot be read or written is logged and
 //! otherwise ignored: the values then hold until the window process ends.
-//! The demo state (BLUECASTER_UI_DEMO) never touches the file.
+//! The demo state (KIKULINK_UI_DEMO) never touches the file.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -49,7 +49,7 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
 
 /// `ui-state.json` in the user's folder; None for the demo state and in tests
 fn file_path() -> Option<PathBuf> {
-    if cfg!(test) || std::env::var_os("BLUECASTER_UI_DEMO").is_some() {
+    if cfg!(test) || std::env::var_os("KIKULINK_UI_DEMO").is_some() {
         return None;
     }
     Some(ui_host::logging::paths::user_config_dir().join(FILE_NAME))
@@ -148,7 +148,7 @@ mod tests {
 
     /// A fresh folder of its own under the system's temp folder
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("bluecaster-ui-state-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-ui-state-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

@@ -8,7 +8,7 @@ nav_order: 2.3
 # Opciones avanzadas y modo de desarrollador
 {: .no_toc }
 
-Herramientas para probar dispositivos, ajustar el enlace y comprobar lo que envía BlueCaster. La mayoría de los usuarios nunca las necesita.
+Herramientas para probar dispositivos, ajustar el enlace y comprobar lo que envía KikuLink. La mayoría de los usuarios nunca las necesita.
 
 - La mayoría de estas herramientas necesitan **Configuración > Modo de desarrollador**.
 - Las demás son herramientas para expertos: la línea de comandos, las capturas HCI y la prueba con receptor par.
@@ -53,7 +53,7 @@ La pantalla **Desarrollador** sirve para probar dispositivos y resolver problema
 - El **Tamaño máx. de paquete multimedia** de cada dispositivo guardado (consulte [Tamaño máximo del paquete multimedia](#max-packet)).
 - **Usar los ajustes de cada códec al elegir el códec automáticamente**: con la selección automática activada, el **…** de una tarjeta de códec se abre sin desactivarla. El códec que elige la selección automática se conecta entonces con esos ajustes en lugar de los predeterminados.
 - **Igualar la frecuencia y la profundidad de bits a la salida del PC**: una frecuencia de muestreo o profundidad de bits en Automático sigue el formato del dispositivo de salida en la configuración de sonido de Windows, en lugar de usar 48 kHz.
-  - De las frecuencias que el dispositivo anuncia para el códec, BlueCaster toma la del PC; si no está, la más cercana de la misma familia (múltiplos de 44,1 o 48 kHz), y si no, la más cercana por encima.
+  - De las frecuencias que el dispositivo anuncia para el códec, KikuLink toma la del PC; si no está, la más cercana de la misma familia (múltiplos de 44,1 o 48 kHz), y si no, la más cercana por encima.
   - Una salida de 16 bits transmite a 16 bits.
 - **Ignorar la tasa de bits máxima del dispositivo**: todos los códecs funcionan a la tasa de bits de la calidad elegida aunque el dispositivo anuncie un máximo inferior (la tasa de bits de LHDC V5, AAC u Opus 05, o el bitpool de SBC).
   - La pantalla **Códecs** ofrece entonces todas las calidades y bitpools.
@@ -72,7 +72,7 @@ Todos estos ajustes están desactivados de forma predeterminada y se aplican al 
 
 ### Fabricantes {#developer-vendors}
 
-Fabricantes define si BlueCaster usa los protocolos propios de los auriculares: Huawei para LDAC, OPPO para Hi-Res y AirPods para la batería y el control de ruido (consulte [Códecs](usage#codecs)).
+Fabricantes define si KikuLink usa los protocolos propios de los auriculares: Huawei para LDAC, OPPO para Hi-Res y AirPods para la batería y el control de ruido (consulte [Códecs](usage#codecs)).
 
 - Cada fabricante tiene **Protocolo del fabricante**:
   - **Automático** (el valor predeterminado): auriculares que indican ese fabricante, sea cual sea su nombre
@@ -106,16 +106,16 @@ Transmite al receptor de medición de otro PC y compara lo que se envió con lo 
 En **Adaptador**, el modo de desarrollador añade también:
 
 - **Leer datos del chip**, en un adaptador con WinUSB: guarda en `logs\probe\` las respuestas del chip a unos comandos de lectura, para quien quiera añadirle compatibilidad. Para ello, Bluetooth se detiene y se vuelve a iniciar la próxima vez que se necesite. Después, **Informar en GitHub** abre una incidencia con esos datos ya rellenados.
-- WinUSB para un adaptador que BlueCaster no puede usar (consulte [Adaptadores que BlueCaster no puede usar](usage#unsupported-adapters)).
+- WinUSB para un adaptador que KikuLink no puede usar (consulte [Adaptadores que KikuLink no puede usar](usage#unsupported-adapters)).
 
 ### Depuración {#developer-debug}
 
 Experimentos, todos desactivados de forma predeterminada. En **Claves de emparejamiento y Windows**:
 
-- **Copiar también las claves LE a Windows al restaurar el controlador original**: al hacer clic en **Restaurar el controlador original**, escribe en Windows las claves LE de BlueCaster (Long Term Key, EDIV, Rand, tamaño de clave, Identity Resolving Key).
+- **Copiar también las claves LE a Windows al restaurar el controlador original**: al hacer clic en **Restaurar el controlador original**, escribe en Windows las claves LE de KikuLink (Long Term Key, EDIV, Rand, tamaño de clave, Identity Resolving Key).
   - Solo para los dispositivos de los que Windows ya guarda claves LE en ese adaptador.
   - Las claves antiguas de Windows se guardan en `pairing\replaced_windows_keys.json`, que solo puede leer su usuario de Windows.
-- **Comparar con Windows** (requiere permiso de administrador): cuenta, para un adaptador, los dispositivos cuyas claves de enlace y claves LE coinciden en BlueCaster y Windows, son distintas o solo existen en uno de los dos.
+- **Comparar con Windows** (requiere permiso de administrador): cuenta, para un adaptador, los dispositivos cuyas claves de enlace y claves LE coinciden en KikuLink y Windows, son distintas o solo existen en uno de los dos.
   - El resultado solo muestra y registra números, nunca una dirección ni una clave, así que se puede compartir sin riesgo.
   - El resultado también enumera los nombres, tipos y tamaños de los valores que Windows guarda para el adaptador y sus dispositivos LE, nunca su contenido.
 
@@ -127,7 +127,7 @@ Experimentos, todos desactivados de forma predeterminada. En **Claves de emparej
 
 - Define los bloques, las subbandas, la asignación de bits y, para SBC, el modo de canal.
 - Automático mantiene 16 bloques, 8 subbandas, Loudness y Joint stereo.
-- Si el dispositivo no acepta un valor, BlueCaster usa Automático para ese valor al conectar.
+- Si el dispositivo no acepta un valor, KikuLink usa Automático para ese valor al conectar.
 - En un dispositivo Sony que probó un usuario, 12 bloques distorsionan el sonido y pueden provocar una desconexión. La salida del codificador se decodifica correctamente, y los demás números de bloques suenan bien.
 - Sus elecciones quedan guardadas, pero no se usan mientras el modo de desarrollador está desactivado.
 
@@ -136,20 +136,20 @@ Experimentos, todos desactivados de forma predeterminada. En **Claves de emparej
 El interruptor **Temporizado por la fuente**, en los ajustes de aptX Adaptive y aptX Adaptive LL, requiere el modo de desarrollador.
 
 - Sirve para auriculares que no suenan con aptX Adaptive, como los Bose QC Ultra Headphones.
-- BlueCaster indica en cada paquete cuándo reproducirlo, según el reloj del adaptador Bluetooth.
+- KikuLink indica en cada paquete cuándo reproducirlo, según el reloj del adaptador Bluetooth.
 - El adaptador debe poder informar de ese reloj. Si no puede, la transmisión no se inicia y el registro indica el motivo.
 - La opción elegida se conserva, pero no se usa mientras el modo de desarrollador esté desactivado.
 
 ### Opus (PipeWire) {#opus-pipewire}
 
 - La tarjeta **Opus (PipeWire)** es el códec Opus 05 de PipeWire, para receptores PipeWire. La tarjeta solo aparece en el modo de desarrollador.
-- BlueCaster solo usa Opus 05 si lo elige, esté donde esté su tarjeta. Sin el modo de desarrollador, Opus 05 no se usa aunque esté elegido.
+- KikuLink solo usa Opus 05 si lo elige, esté donde esté su tarjeta. Sin el modo de desarrollador, Opus 05 no se usa aunque esté elegido.
 
 #### Detalles de Opus 05 {#opus-05}
 
 Opus 05 es el códec de fabricante Opus A2DP propio de PipeWire (ID de fabricante 0x000005F1, códec 0x1005; `opus_05` de PipeWire). Solo PipeWire lo implementa, así que el receptor tiene que ser un PC con PipeWire como receptor A2DP.
 
-- BlueCaster solo envía música estéreo (sin 5.1 / 7.1 ni canal de retorno).
+- KikuLink solo envía música estéreo (sin 5.1 / 7.1 ni canal de retorno).
 - 48 kHz, tramas de 10 ms (20 ms si el receptor solo admite esas).
 - El mismo codificador libopus y las mismas tasas de bits que Opus, limitadas al máximo del receptor.
 - La selección automática nunca lo elige. Elíjalo en **Códecs** (modo de desarrollador) o con `-c opus05`.
@@ -161,13 +161,13 @@ Opus 05 es el códec de fabricante Opus A2DP propio de PipeWire (ID de fabricant
 | 25.10 | 1.4.7 | Opus 05 y el Opus de Android |
 | 26.04 LTS | 1.6.2 | Opus 05 y el Opus de Android |
 
-Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de Android (`opus_g`) desde la 1.2.0. Ninguno de los dos códecs se ha probado aún con BlueCaster.
+Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de Android (`opus_g`) desde la 1.2.0. Ninguno de los dos códecs se ha probado aún con KikuLink.
 
 ### SSC (Samsung) {#ssc}
 
 - La tarjeta **SSC (Samsung)** es el códec de Samsung para los Galaxy Buds. SSC significa Samsung Scalable Codec; Samsung llama Samsung Seamless Codec a los modos de 24 bits.
 - La tarjeta solo aparece en el modo de desarrollador.
-- BlueCaster solo usa SSC si lo elige, esté donde esté su tarjeta. Sin el modo de desarrollador, SSC no se usa aunque esté elegido.
+- KikuLink solo usa SSC si lo elige, esté donde esté su tarjeta. Sin el modo de desarrollador, SSC no se usa aunque esté elegido.
 - SSC aún no se ha probado con unos Galaxy Buds. SSC supera la prueba de extremo a extremo con un receptor virtual: la transmisión decodificada coincide con el tono de prueba.
 
 | Frecuencia de muestreo | Profundidad de bits | Tasa de bits | Con ABR |
@@ -180,11 +180,11 @@ Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de And
 - A 44,1 y 48 kHz, SSC funciona a 128 kbps si los auriculares no anuncian 192 kbps.
 - **ABR** baja la tasa de bits cuando el enlace está congestionado y la vuelve a subir cuando el enlace se recupera. Los teléfonos Galaxy hacen lo mismo.
 - En la línea de comandos, use `-c ssc`. Añada `--rate 96000` para 96 kHz.
-- BlueCaster no está afiliado a Samsung, y Samsung no ha certificado la compatibilidad de BlueCaster con SSC.
+- KikuLink no está afiliado a Samsung, y Samsung no ha certificado la compatibilidad de KikuLink con SSC.
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
-**Volver a pedir Hi-Res**, en los ajustes de LHDC V5, olvida lo que anunció el dispositivo y que BlueCaster ya se lo pidió. La siguiente conexión vuelve a pedirlo (consulte [OPPO Hi-Res](usage#oppo-hi-res)).
+**Volver a pedir Hi-Res**, en los ajustes de LHDC V5, olvida lo que anunció el dispositivo y que KikuLink ya se lo pidió. La siguiente conexión vuelve a pedirlo (consulte [OPPO Hi-Res](usage#oppo-hi-res)).
 
 ## Opciones de los dispositivos de audio {#developer-audio-options}
 
@@ -192,7 +192,7 @@ Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de And
 
 En **Dispositivos de audio**, el modo de desarrollador muestra dos interruptores que, sin el modo de desarrollador, están siempre activados:
 
-- **Usar como salida predeterminada de Windows mientras hay conexión**, con un dispositivo virtual o un dispositivo de sonido (consulte [Salida predeterminada de Windows mientras hay conexión](usage#default-output-while-connected)). Windows no tiene una API pública para cambiar el dispositivo predeterminado. BlueCaster usa la interfaz no documentada IPolicyConfig, igual que otras herramientas para cambiar de dispositivo de audio (Windows 10 y 11).
+- **Usar como salida predeterminada de Windows mientras hay conexión**, con un dispositivo virtual o un dispositivo de sonido (consulte [Salida predeterminada de Windows mientras hay conexión](usage#default-output-while-connected)). Windows no tiene una API pública para cambiar el dispositivo predeterminado. KikuLink usa la interfaz no documentada IPolicyConfig, igual que otras herramientas para cambiar de dispositivo de audio (Windows 10 y 11).
 - **Usar como entrada predeterminada de Windows mientras hay conexión**, en **Origen de entrada**: convierte el lado de grabación del cable (*CABLE Output*) en el micrófono predeterminado de Windows mientras el dispositivo está conectado.
 
 El modo **Activado** del micrófono mantiene el micrófono abierto. Así, una aplicación que graba un dispositivo de salida (por ejemplo, la captura de salida de audio de OBS) puede tomar el micrófono de ahí. **Auto** no puede saber quién escucha una tarjeta de sonido. Sin el modo de desarrollador, un dispositivo en **Activado** funciona como en **Auto**.
@@ -207,12 +207,12 @@ Con **Desarrollador > Ajustes de la app > Mostrar todos los dispositivos de audi
 
 ### Mezclador de volumen y silencio de la salida {#volume-mixer}
 
-Con **Desarrollador > Ajustes de la app > Usar el mezclador de volumen** activado, BlueCaster puede silenciar la salida del PC y ajustar el volumen de cada aplicación.
+Con **Desarrollador > Ajustes de la app > Usar el mezclador de volumen** activado, KikuLink puede silenciar la salida del PC y ajustar el volumen de cada aplicación.
 
 - **Silenciar la salida predeterminada de Windows mientras hay conexión** (en la pantalla **Mezclador de volumen**; desactivado de forma predeterminada) silencia ese dispositivo durante la transmisión y le quita el silencio al terminar.
   - El silencio se aplica con todos los orígenes de captura salvo el tono de prueba.
-  - El silencio no afecta a lo que captura BlueCaster.
-- La tecla de silencio de Windows silencia entonces los auriculares: BlueCaster envía silencio. Vuelva a pulsar la tecla para reanudar. El dispositivo sigue silenciado.
+  - El silencio no afecta a lo que captura KikuLink.
+- La tecla de silencio de Windows silencia entonces los auriculares: KikuLink envía silencio. Vuelva a pulsar la tecla para reanudar. El dispositivo sigue silenciado.
 - Las teclas de volumen, que en Windows también quitan el silencio, mantienen el dispositivo silenciado y los auriculares sonando.
 - Con un dispositivo LE Audio, la tecla de silencio solo mantiene silenciado el dispositivo.
 - Un dispositivo que silenció usted sigue silenciado.
@@ -221,14 +221,14 @@ Con **Desarrollador > Ajustes de la app > Usar el mezclador de volumen** activad
 - Si la salida predeterminada de Windows es un dispositivo virtual, silenciarla también puede dejar sin sonido la transmisión. En ese caso, desactive el silencio.
 
 {: .warning }
-Si BlueCaster se cierra de forma inesperada, el dispositivo queda silenciado. Quite el silencio en Windows.
+Si KikuLink se cierra de forma inesperada, el dispositivo queda silenciado. Quite el silencio en Windows.
 
 ## Tamaño máximo del paquete multimedia (por dispositivo) {#max-packet}
 
 **Tamaño máx. de paquete multimedia** fija el límite de datos de audio de cada paquete Bluetooth, de 679 a 1679 bytes. Los dispositivos de audio que necesitan otro valor pueden tener cada uno el suyo.
 
 - Se ajusta en **Desarrollador > Ajustes de códec**, con un campo por dispositivo guardado, o con `--max-packet <bytes>` en el modo CLI.
-- El límite propio del dispositivo de audio (MTU) también se aplica siempre, y BlueCaster usa el menor de los dos.
+- El límite propio del dispositivo de audio (MTU) también se aplica siempre, y KikuLink usa el menor de los dos.
 - Los cambios se aplican a partir de la siguiente conexión.
 
 **Se recomienda 1023 (predeterminado).**
@@ -247,13 +247,13 @@ Si BlueCaster se cierra de forma inesperada, el dispositivo queda silenciado. Qu
 ## Audio obsoleto y reinicios del flujo {#stale-audio}
 
 - El adaptador descarta un paquete multimedia que no pudo entregar en 100 ms. Solo se descarta el audio: los mensajes de control, AVRCP y las llamadas siempre llegan. Un adaptador sin esta función conserva todos los paquetes.
-- La variable de entorno `BLUECASTER_MEDIA_FLUSH_MS` define otro límite, de hasta 1279 ms. `0` desactiva el descarte, y el límite de la cola de envío vuelve a 350 ms (100 ms con baja latencia de LHDC V5).
-- Si se pierde el 40% o más del audio en 10 s, el flujo se reinicia automáticamente en cuanto el enlace lleva 5 s sin pérdidas. Esto ocurre como máximo una vez cada 30 s. `BLUECASTER_RESYNC_LOSS_PCT` define otro umbral, y `0` desactiva el reinicio.
+- La variable de entorno `KIKULINK_MEDIA_FLUSH_MS` define otro límite, de hasta 1279 ms. `0` desactiva el descarte, y el límite de la cola de envío vuelve a 350 ms (100 ms con baja latencia de LHDC V5).
+- Si se pierde el 40% o más del audio en 10 s, el flujo se reinicia automáticamente en cuanto el enlace lleva 5 s sin pérdidas. Esto ocurre como máximo una vez cada 30 s. `KIKULINK_RESYNC_LOSS_PCT` define otro umbral, y `0` desactiva el reinicio.
 - **Paquetes descartados** en **Diagnóstico > Calidad del enlace** incluye los paquetes que descartó el adaptador.
 
-## Verificar el flujo multimedia (bluecaster_decode) {#verify-stream}
+## Verificar el flujo multimedia (kikulink_decode) {#verify-stream}
 
-La mayoría de los auriculares no pueden mostrar qué códec está en uso. Una captura HCI le permite comprobar lo que BlueCaster envió realmente.
+La mayoría de los auriculares no pueden mostrar qué códec está en uso. Una captura HCI le permite comprobar lo que KikuLink envió realmente.
 
 ### Grabar una captura {#hci-capture}
 
@@ -261,7 +261,7 @@ La mayoría de los auriculares no pueden mostrar qué códec está en uso. Una c
 - El registro contiene la negociación del códec y todos los paquetes multimedia enviados.
 - En el modo CLI, `--hci-capture <file.pklg>` graba toda la ejecución.
 - Puede iniciar una captura antes de conectar o durante la transmisión.
-- Si la inicia durante una conexión, BlueCaster escribe primero los paquetes de establecimiento de la conexión que tiene guardados (establecimiento del canal L2CAP y señalización AVDTP, incluida la negociación del códec). Así, el archivo se puede analizar igualmente.
+- Si la inicia durante una conexión, KikuLink escribe primero los paquetes de establecimiento de la conexión que tiene guardados (establecimiento del canal L2CAP y señalización AVDTP, incluida la negociación del códec). Así, el archivo se puede analizar igualmente.
 - Diagnóstico muestra la ruta del archivo mientras graba y después de detener la captura.
 
 {: .warning }
@@ -269,13 +269,13 @@ Con LDAC a 990 kbps, una captura crece unos 0,5 GB por hora. Capture solo el tie
 
 ### Comprobar una captura {#check-capture}
 
-Abra la captura en Wireshark o compruébela con la herramienta para desarrolladores `bluecaster_decode` (se compila desde el código fuente; consulte [Compilación](building)):
+Abra la captura en Wireshark o compruébela con la herramienta para desarrolladores `kikulink_decode` (se compila desde el código fuente; consulte [Compilación](building)):
 
 ```
-bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\check
+kikulink_decode "%APPDATA%\KikuLink\hci_20260925_120000.pklg" -o C:\temp\check
 ```
 
-La herramienta sigue la señalización AVDTP (SET_CONFIGURATION / RECONFIGURE y si los auriculares la aceptaron). Extrae los paquetes multimedia que envió BlueCaster y los compara con la configuración negociada:
+La herramienta sigue la señalización AVDTP (SET_CONFIGURATION / RECONFIGURE y si los auriculares la aceptaron). Extrae los paquetes multimedia que envió KikuLink y los compara con la configuración negociada:
 
 | Códec | Qué se comprueba | Salida |
 |:------|:-----------------|:-------|
@@ -284,12 +284,12 @@ La herramienta sigue la señalización AVDTP (SET_CONFIGURATION / RECONFIGURE y 
 | LHDC V5 | Solo los encabezados de trama (número de tramas en el encabezado de la carga útil multimedia, números de secuencia), tasa de bits. No existe ningún decodificador de código abierto | Solo informe |
 | aptX Adaptive | Solo su propio encabezado RTP (marca de tiempo por número de muestras, modo de latencia) y el encabezado de paquete del códec. No existe ningún decodificador de código abierto | Solo informe |
 
-- `bluecaster_decode --le-audio` hace lo mismo con una captura de LE Audio (LC3 sobre CIS).
+- `kikulink_decode --le-audio` hace lo mismo con una captura de LE Audio (LC3 sobre CIS).
 - Para cada flujo, la herramienta también informa de los saltos en la secuencia RTP, de la velocidad a la que avanza la marca de tiempo RTP, de la tasa de bits y de cuántos paquetes ACL indicó el controlador Bluetooth como completados.
 - La última línea es `RESULT: OK` o `RESULT: PROBLEMS FOUND` (código de salida 0 o 1).
 
 {: .note }
-Esto muestra lo que envió BlueCaster y que es válido para el códec negociado. Como un receptor solo puede decodificar el códec negociado, si los auriculares suenan bien y el informe no tiene errores, es una prueba sólida de que el códec se está usando de verdad.
+Esto muestra lo que envió KikuLink y que es válido para el códec negociado. Como un receptor solo puede decodificar el códec negociado, si los auriculares suenan bien y el informe no tiene errores, es una prueba sólida de que el códec se está usando de verdad.
 
 ## Pestaña Radio y modo Combinado {#radio-and-blend}
 
@@ -299,7 +299,7 @@ Esto muestra lo que envió BlueCaster y que es válido para el códec negociado.
 
 - Los canales en rojo son los que el AFH del propio adaptador ha dejado fuera.
 - Cuando la mayor parte de un canal Wi-Fi está en rojo, la pestaña indica ese canal.
-- Los canales que BlueCaster pidió al adaptador que evitara (con Automático o Manual; consulte [Evitar canales Wi-Fi](usage#avoid-wifi)) aparecen con un contorno.
+- Los canales que KikuLink pidió al adaptador que evitara (con Automático o Manual; consulte [Evitar canales Wi-Fi](usage#avoid-wifi)) aparecen con un contorno.
 
 En el modo de desarrollador, **Escanear** pide a Windows un nuevo escaneo Wi-Fi y dibuja cada red de 2,4 GHz sobre la banda, más alta cuanto más fuerte es.
 
@@ -321,7 +321,7 @@ En el modo de desarrollador, **Evitar canales Wi-Fi** ofrece además **Combinado
 
 - Cuanto más estricto es el ajuste, antes se evita un canal y menos canales quedan siempre en uso.
 - Con Suave o Medio, una red fuerte no basta por sí sola si el adaptador sigue usando el canal sin problemas.
-- Mientras Combinado está activo, BlueCaster busca redes Wi-Fi cada 2 minutos. La búsqueda requiere acceso a la ubicación, igual que **Escanear**. Sin ese acceso, decide solo el mapa del adaptador.
+- Mientras Combinado está activo, KikuLink busca redes Wi-Fi cada 2 minutos. La búsqueda requiere acceso a la ubicación, igual que **Escanear**. Sin ese acceso, decide solo el mapa del adaptador.
 - Sin el modo de desarrollador, Combinado funciona como Automático.
 - En `settings.json` y con `--afh`, los valores son `blend-mild`, `blend-medium` y `blend-strong`.
 
@@ -330,7 +330,7 @@ Combinado aún no se ha medido con adaptadores reales y puede empeorar el enlace
 
 ## Prueba con receptor par (tools/linux_sink) {#receiver}
 
-La vista de calidad del enlace muestra lo que envía BlueCaster. Para ver lo que llega realmente, ejecute `tools/linux_sink/bluecaster_sink.py` en un segundo PC con Linux.
+La vista de calidad del enlace muestra lo que envía KikuLink. Para ver lo que llega realmente, ejecute `tools/linux_sink/kikulink_sink.py` en un segundo PC con Linux.
 
 - El receptor controla directamente el adaptador Bluetooth normal de ese PC (sirve el integrado; usa Bumble sobre el canal de usuario HCI).
 - Funciona como receptor A2DP para todos los códecs, LDAC incluido.
@@ -346,10 +346,10 @@ La vista de calidad del enlace muestra lo que envía BlueCaster. Para ver lo que
    sudo sh run.sh   # iniciar el receptor (root: toma el control del adaptador Bluetooth)
    ```
 
-3. En el PC con Windows, cierre BlueCaster (bandeja > **Salir**) y ejecute:
+3. En el PC con Windows, cierre KikuLink (bandeja > **Salir**) y ejecute:
 
    ```bash
-   bluecaster-core.exe --cli --remote-sink auto -c ldac --test-tone
+   kikulink-core.exe --cli --remote-sink auto -c ldac --test-tone
    ```
 
 - `--remote-sink auto` busca el receptor en la red local y transmite a su adaptador Bluetooth, salvo que `-d` indique otro dispositivo.
@@ -365,7 +365,7 @@ La vista de calidad del enlace muestra lo que envía BlueCaster. Para ver lo que
 
 ### Desde la ventana {#receiver-window}
 
-No hace falta cerrar nada antes: la ventana usa el BlueCaster que ya está en ejecución.
+No hace falta cerrar nada antes: la ventana usa el KikuLink que ya está en ejecución.
 
 1. Con **Configuración > Modo de desarrollador** activado, abra **Desarrollador > Prueba con receptor par**.
 2. Deje **Receptor** vacío para buscar el receptor en la red local, o escriba su dirección. **Conectar** se conecta a sus estadísticas.
@@ -378,7 +378,7 @@ No hace falta cerrar nada antes: la ventana usa el BlueCaster que ya está en ej
 - Bluetooth retransmite dentro de los controladores los paquetes de radio perdidos. El adaptador descarta el audio que no pudo entregar en 100 ms (consulte [Audio obsoleto y reinicios del flujo](#stale-audio)).
 - Por eso, un enlace de radio deficiente se manifiesta como huecos, jitter y cortes en el receptor, y como paquetes descartados en el lado emisor.
 - Ninguno de los dos lados ve con qué frecuencia retransmiten los controladores.
-- Los contactos fallidos del adaptador solo cuentan los paquetes que abandonó. Normalmente se quedan en 0, porque BlueCaster no abandona paquetes.
+- Los contactos fallidos del adaptador solo cuentan los paquetes que abandonó. Normalmente se quedan en 0, porque KikuLink no abandona paquetes.
 
 Notas:
 
@@ -399,17 +399,17 @@ En el modo de desarrollador, la sección **Claves de emparejamiento** aparece pr
 
 | Nombre | Valor |
 |:-------|:------|
-| **Link Key** | La clave de enlace que BlueCaster guarda para el dispositivo, y su tipo |
+| **Link Key** | La clave de enlace que KikuLink guarda para el dispositivo, y su tipo |
 | **Long Term Key (LTK)** | La clave LE del dispositivo, con su tamaño (p. ej. *Tamaño de clave 16*) |
 | **Identity Resolving Key (IRK)** | La otra clave LE del dispositivo |
 
 De dónde vienen las claves LE:
 
-- Las claves LE se obtienen a partir de la clave de enlace. BlueCaster se las pide al dispositivo justo después de emparejarlo, o en la siguiente conexión si se emparejó antes (una vez por dispositivo cada vez que se inicia Bluetooth).
+- Las claves LE se obtienen a partir de la clave de enlace. KikuLink se las pide al dispositivo justo después de emparejarlo, o en la siguiente conexión si se emparejó antes (una vez por dispositivo cada vez que se inicia Bluetooth).
 - Ambos lados derivan la Long Term Key de la clave de enlace (derivación de claves entre transportes), y el dispositivo envía su Identity Resolving Key.
-- Solo los dispositivos compatibles proporcionan las claves LE, y solo en una conexión que dirige BlueCaster (normalmente una que abrió él). No hace falta que LE Audio esté activado.
-- Una clave que BlueCaster no tiene aparece como **No disponible**, nunca con un valor inventado.
-- Si faltan las claves LE, una línea debajo de las claves explica el motivo: aún no se han pedido (BlueCaster solo las pide en una conexión que abre él) o la respuesta del dispositivo (no puede proporcionarlas, las rechazó, no respondió).
+- Solo los dispositivos compatibles proporcionan las claves LE, y solo en una conexión que dirige KikuLink (normalmente una que abrió él). No hace falta que LE Audio esté activado.
+- Una clave que KikuLink no tiene aparece como **No disponible**, nunca con un valor inventado.
+- Si faltan las claves LE, una línea debajo de las claves explica el motivo: aún no se han pedido (KikuLink solo las pide en una conexión que abre él) o la respuesta del dispositivo (no puede proporcionarlas, las rechazó, no respondió).
 
 Copiar claves:
 
@@ -424,7 +424,7 @@ Cualquiera que tenga estas claves puede hacerse pasar por el dispositivo. No las
 
 - Debajo de las claves (o sin ellas, fuera del modo de desarrollador), la etiqueta muestra los servicios que ofrece el dispositivo, en una tabla de **Nombre** / **GUID**.
 - **Nombre** es el nombre Bluetooth o, si no lo hay, el del propio dispositivo o, si no, el nombre conocido de un fabricante, como Qualcomm GAIA o Google Fast Pair. Si no hay ninguno, aparece **Servicio desconocido**.
-- BlueCaster consulta la lista mientras el dispositivo está conectado. Si no lo está, la etiqueta muestra la lista de su última conexión.
+- KikuLink consulta la lista mientras el dispositivo está conectado. Si no lo está, la etiqueta muestra la lista de su última conexión.
 
 ## Codificador aptX Adaptive {#aptx-adaptive-encoder}
 
@@ -437,7 +437,7 @@ Cualquiera que tenga estas claves puede hacerse pasar por el dispositivo. No las
 ## Notas sobre la implementación de los códecs {#codec-implementation}
 
 - **aptX HD y aptX Low Latency** siguen las implementaciones de Android / PipeWire y superan las pruebas de ida y vuelta de codificación/decodificación.
-- **LHDC V5**: BlueCaster usa un port en C del codificador LHDC V5 que Google añadió a Android 17 (AOSP, Apache-2.0). El port produce exactamente los mismos bits que el codificador en Rust de AOSP, y la señalización A2DP sigue `a2dp_vendor_lhdcv5` de Android. LHDC V2/V3 y el modo sin pérdida «LHDC-RAW» no tienen codificador de código abierto.
+- **LHDC V5**: KikuLink usa un port en C del codificador LHDC V5 que Google añadió a Android 17 (AOSP, Apache-2.0). El port produce exactamente los mismos bits que el codificador en Rust de AOSP, y la señalización A2DP sigue `a2dp_vendor_lhdcv5` de Android. LHDC V2/V3 y el modo sin pérdida «LHDC-RAW» no tienen codificador de código abierto.
 - **aptX Adaptive**: consulte [Codificador aptX Adaptive](#aptx-adaptive-encoder). Baja latencia usa 270 kbps con receptores R2. 96 kHz necesita un receptor R2 que anuncie 96 kHz. Baja latencia nunca usa 96 kHz, y Automático transmite a 48 kHz. En la línea de comandos, elija aptX Adaptive con `-c aptxad`.
 - **Opus**: el códec de fabricante Opus A2DP de Android (Android 13+, ID de fabricante 0x000000E0 Google), tramas de 20 ms, libopus 1.6.1. 256 kbps estéreo, tal como lo solicita Android (Estándar 192, Móvil 128 kbps). Supera la prueba de extremo a extremo con un receptor virtual.
 - **SBC XQ** usa canal dual, bitpool 43 a 48 kHz (552 kbps), y necesita un receptor cuyo SBC permita el canal dual con un bitpool de 29 o más.
@@ -447,9 +447,9 @@ Cualquiera que tenga estas claves puede hacerse pasar por el dispositivo. No las
 
 | Componente | Windows 10 (x64 / ARM64) | Windows 11 (x64 / ARM64) | Linux (Ubuntu) |
 |:----------|:----------------:|:----------------:|:--------------:|
-| **BlueCaster** (ventana, bandeja, CLI) | ✅ (aún no probado en hardware real) | ✅ | ❌ |
+| **KikuLink** (ventana, bandeja, CLI) | ✅ (aún no probado en hardware real) | ✅ | ❌ |
 | [Compilación desde el código fuente](building) (Rust, Visual Studio 2022+) | ✅ | ✅ | ❌ |
-| `bluecaster_decode` (comprobador del flujo) | ✅ | ✅ | ❌ |
+| `kikulink_decode` (comprobador del flujo) | ✅ | ✅ | ❌ |
 | Prueba de extremo a extremo `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | Adaptador virtual `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [Receptor de medición](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
@@ -460,11 +460,11 @@ Cualquiera que tenga estas claves puede hacerse pasar por el dispositivo. No las
 ## Detalles de los adaptadores {#adapter-details}
 
 - **Intel AX211**: cargar el firmware desde el bootloader tarda 1,5–1,7 s. `ibt-0180-0041` es la variante 0x1B, e `ibt-1040-0041`, la variante 0x19.
-- **Intel 7260 / 3160 / 7265 / 3165 / 3168**: BlueCaster aplica el parche `ibt-hw-*.bseq` correspondiente de linux-firmware `intel/` si está presente.
-- **Broadcom**: BlueCaster también detecta los adaptadores que indican la clase de fabricante `FF/01/01` en lugar de la clase Bluetooth `E0/01/01` (adaptadores OEM BCM20702).
-- **Actions ATS2851**: el adaptador anuncia comandos que no admite. BlueCaster los oculta.
+- **Intel 7260 / 3160 / 7265 / 3165 / 3168**: KikuLink aplica el parche `ibt-hw-*.bseq` correspondiente de linux-firmware `intel/` si está presente.
+- **Broadcom**: KikuLink también detecta los adaptadores que indican la clase de fabricante `FF/01/01` en lugar de la clase Bluetooth `E0/01/01` (adaptadores OEM BCM20702).
+- **Actions ATS2851**: el adaptador anuncia comandos que no admite. KikuLink los oculta.
 - **Llave «Realtek Bluetooth 6.0» (0BDA:A760)**: indica la subversión LMP 0x8761.
-- **Firmware de Realtek**: si linux-firmware no tiene archivo config para un chip, **Descargar firmware** guarda un `_config.bin` vacío, y el chip usa su propia configuración. BlueCaster comprueba cada archivo con su hash SHA-256 esperado.
+- **Firmware de Realtek**: si linux-firmware no tiene archivo config para un chip, **Descargar firmware** guarda un `_config.bin` vacío, y el chip usa su propia configuración. KikuLink comprueba cada archivo con su hash SHA-256 esperado.
 - **LE Audio en el MediaTek MT7925** (experimental) solo reprodujo audio en algunas pruebas.
 
 ## Equipo de prueba {#test-equipment}
@@ -476,7 +476,7 @@ Cualquiera que tenga estas claves puede hacerse pasar por el dispositivo. No las
 
 ## Todas las opciones {#all-options}
 
-Todas las opciones de `bluecaster-core.exe --cli` (uso básico: [Modo CLI](usage#cli-mode)):
+Todas las opciones de `kikulink-core.exe --cli` (uso básico: [Modo CLI](usage#cli-mode)):
 
 | Opción | Descripción |
 |:-------|:------------|
@@ -506,14 +506,14 @@ Todas las opciones de `bluecaster-core.exe --cli` (uso básico: [Modo CLI](usage
 | `--afh <auto\|off\|6,11>` | Clasificación de canales AFH del host (consulte [Calidad del enlace y AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Mostrar lo que recibe el receptor par; sin `-d`, transmitir a ese receptor (consulte [Prueba con receptor par](#receiver)) |
 | `--scan [seconds]` | Mostrar los dispositivos cercanos y salir (predeterminado: 10 segundos) |
-| `--probe` | Guardar en `logs\probe\` las respuestas del adaptador a comandos de lectura y salir, para adaptadores que BlueCaster aún no puede usar (consulte [Añadir compatibilidad con chips](chip-support)) |
+| `--probe` | Guardar en `logs\probe\` las respuestas del adaptador a comandos de lectura y salir, para adaptadores que KikuLink aún no puede usar (consulte [Añadir compatibilidad con chips](chip-support)) |
 | `--script <file>`, `--allow-writes` | Ejecutar un script de chip en el adaptador, guardar su informe y salir; `--allow-writes` permite ejecutar las líneas que pueden cambiar el chip (consulte [Añadir compatibilidad con chips](chip-support#chip-scripts)) |
 | `-h` | Mostrar la ayuda. También muestra las opciones de LE Audio |
 | `--services` | Mostrar los servicios que el dispositivo anuncia por SDP una vez iniciada la transmisión |
 
 ### Opciones de LE Audio {#le-audio-cli}
 
-`bluecaster-core.exe --cli -h` muestra todas las opciones de LE (consulte [LE Audio](usage#le-audio)):
+`kikulink-core.exe --cli -h` muestra todas las opciones de LE (consulte [LE Audio](usage#le-audio)):
 
 | Opción | Descripción |
 |:-------|:------------|
@@ -540,13 +540,13 @@ Consulte [Compilación](building#emu).
 
 ### Ejecutar sin --cli {#without-cli}
 
-- Sin `--cli`, `bluecaster-core.exe` se ejecuta como programa residente y también inicia la ventana.
+- Sin `--cli`, `kikulink-core.exe` se ejecuta como programa residente y también inicia la ventana.
 - `--background` inicia solo el icono de la bandeja. **Iniciar con Windows** lo usa cuando **Iniciar en la bandeja** está activado.
-- `bluecaster-core.exe --quit` pide a un BlueCaster en ejecución que detenga la transmisión y se cierre. Lo usa el instalador.
-- `bluecaster-core.exe --resync` reinicia el flujo de un BlueCaster en ejecución, igual que **Restablecer el retraso del audio**.
+- `kikulink-core.exe --quit` pide a un KikuLink en ejecución que detenga la transmisión y se cierre. Lo usa el instalador.
+- `kikulink-core.exe --resync` reinicia el flujo de un KikuLink en ejecución, igual que **Restablecer el retraso del audio**.
 
 ## Archivos de configuración {#settings-files}
 
-- BlueCaster guarda una entrada por dispositivo en `profiles.json`: el códec del dispositivo, los ajustes de cada códec y su orden de códecs. En ese archivo, la entrada se llama «*dispositivo* | *códec*». La ventana y el menú de la bandeja muestran solo el nombre del dispositivo.
+- KikuLink guarda una entrada por dispositivo en `profiles.json`: el códec del dispositivo, los ajustes de cada códec y su orden de códecs. En ese archivo, la entrada se llama «*dispositivo* | *códec*». La ventana y el menú de la bandeja muestran solo el nombre del dispositivo.
 - `settings.json` contiene los ajustes de la aplicación, por ejemplo **Evitar canales Wi-Fi** como `"afh"`.
-- **Iniciar con Windows** es el valor `BlueCaster` en `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`. Sus datos son `"<folder>\bluecaster-core.exe"`, seguidos de `--background` si **Iniciar en la bandeja** está activado. Para desactivar el ajuste manualmente, elimine ese valor.
+- **Iniciar con Windows** es el valor `KikuLink` en `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`. Sus datos son `"<folder>\kikulink-core.exe"`, seguidos de `--background` si **Iniciar en la bandeja** está activado. Para desactivar el ajuste manualmente, elimine ese valor.

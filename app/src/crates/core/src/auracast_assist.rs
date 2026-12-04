@@ -82,10 +82,10 @@ const SLOW_TIMEOUT: u16 = 2000;
 /// How long after the slow link was asked its interval is logged
 const SLOW_CHECK_AFTER: Duration = Duration::from_secs(5);
 
-/// `BLUECASTER_AURACAST_ASSIST_FAST=1` (a test knob): the links keep the
+/// `KIKULINK_AURACAST_ASSIST_FAST=1` (a test knob): the links keep the
 /// interval they were set up with
 fn slow_link_off() -> bool {
-    std::env::var("BLUECASTER_AURACAST_ASSIST_FAST").is_ok_and(|v| v.trim() == "1")
+    std::env::var("KIKULINK_AURACAST_ASSIST_FAST").is_ok_and(|v| v.trim() == "1")
 }
 
 /// A receiver that played and lost its BIS (the BIG set up again after slow

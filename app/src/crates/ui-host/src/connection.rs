@@ -1,4 +1,4 @@
-//! The connection to bluecaster-core.exe: the service's pipe when a core
+//! The connection to kikulink-core.exe: the service's pipe when a core
 //! runs as a service (checked first: [`open_service`]), else the user's
 //! Named Pipe; Hello, every
 //! server message forwarded to the window as [`HostEvent::Message`],
@@ -70,7 +70,7 @@ pub enum Status {
     Connected {
         server: String,
     },
-    /// bluecaster-core.exe is not next to bluecaster.exe, or did not start
+    /// kikulink-core.exe is not next to kikulink.exe, or did not start
     CoreMissing {
         detail: String,
     },
@@ -560,7 +560,7 @@ async fn connect(host: &Host, name: &str) -> NamedPipeClient {
                         }
                     };
                 } else if !spawn_failed && spawned.is_some_and(|t| t.elapsed() >= CORE_START_WAIT) {
-                    host.set_status(Status::CoreMissing { detail: "bluecaster-core.exe did not open its pipe".into() });
+                    host.set_status(Status::CoreMissing { detail: "kikulink-core.exe did not open its pipe".into() });
                 }
             }
             Err(_) => {}
@@ -625,7 +625,7 @@ fn rejected(reason: String, service: bool) -> Status {
     }
 }
 
-/// Starts `bluecaster-core.exe --background` from bluecaster.exe's folder (the
+/// Starts `kikulink-core.exe --background` from kikulink.exe's folder (the
 /// installer puts it there)
 fn spawn_core() -> Result<(), String> {
     use std::os::windows::process::CommandExt;
@@ -634,7 +634,7 @@ fn spawn_core() -> Result<(), String> {
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let core = exe.with_file_name("bluecaster-core.exe");
+    let core = exe.with_file_name("kikulink-core.exe");
     if !core.is_file() {
         return Err(format!("{} not found", core.display()));
     }
@@ -653,7 +653,7 @@ async fn session(host: &Host, pipe: NamedPipeClient) -> Ended {
     let (mut rd, mut wr) = tokio::io::split(pipe);
     let hello = ClientMessage::Hello {
         protocol: PROTOCOL_VERSION,
-        client: format!("bluecaster-ui/{}", env!("CARGO_PKG_VERSION")),
+        client: format!("kikulink-ui/{}", env!("CARGO_PKG_VERSION")),
     };
     if ipc::write_frame(&mut wr, &hello).await.is_err() {
         return Ended::Broken;
@@ -745,7 +745,7 @@ mod tests {
         if !ipc::instance_suffix().is_empty() {
             return;
         }
-        let name = format!(r"\\.\pipe\bluecaster-test-ui-host-check-{}", std::process::id());
+        let name = format!(r"\\.\pipe\kikulink-test-ui-host-check-{}", std::process::id());
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
             let _server = win_sys::pipe_peer::create_service_server(&name, true).unwrap();

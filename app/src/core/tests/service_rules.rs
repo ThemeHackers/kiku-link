@@ -1,5 +1,5 @@
 //! The request rules of service mode through the real program:
-//! `bluecaster-core.exe --headless --test-shell --service-data <temp>` with
+//! `kikulink-core.exe --headless --test-shell --service-data <temp>` with
 //! a test instance of its own. An ordinary client (this test, not
 //! elevated) reads the snapshot, changes an ordinary setting and asks for
 //! the keyboard code (developer mode is off), and is refused developer mode
@@ -14,12 +14,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-const EXE: &str = env!("CARGO_BIN_EXE_bluecaster-core");
+const EXE: &str = env!("CARGO_BIN_EXE_kikulink-core");
 const WAIT: Duration = Duration::from_secs(40);
 static SEQ: AtomicU32 = AtomicU32::new(0);
 
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("bluecaster-rules-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("kikulink-rules-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -31,8 +31,8 @@ fn start(inst: &str, user: &Path, service: Option<&Path>) -> Child {
     if let Some(dir) = service {
         c.arg("--service-data").arg(dir);
     }
-    c.env("BLUECASTER_INSTANCE", inst)
-        .env("BLUECASTER_CONFIG_DIR", user)
+    c.env("KIKULINK_INSTANCE", inst)
+        .env("KIKULINK_CONFIG_DIR", user)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -75,7 +75,7 @@ fn wav_profile() -> Value {
         "sample_rate": 0, "bit_depth": 0, "capture_mode": "loopback", "audio_device_id": "",
         "audio_device_name": "", "auto_switch_device": false, "app_exe": "", "app_name": "",
         "volume_sync": "off", "volume_device_id": "", "volume_device_name": "", "max_media_payload": 0,
-        "headset_mic": "on", "mic_device_id": r"C:\Windows\Temp\bluecaster-rules.wav",
+        "headset_mic": "on", "mic_device_id": r"C:\Windows\Temp\kikulink-rules.wav",
     })
 }
 
@@ -155,9 +155,9 @@ fn answers(service: bool) -> Vec<String> {
     std::fs::write(data.join("settings.json"), r#"{"check_updates_on_startup": false}"#).unwrap();
     let core = Started(start(&inst, &user, service.then_some(svc.as_path())));
     let pipe = if service {
-        format!(r"\\.\pipe\bluecaster-service-{inst}")
+        format!(r"\\.\pipe\kikulink-service-{inst}")
     } else {
-        format!(r"\\.\pipe\bluecaster-{}-{inst}", win_sys::pipe::current_user_sid().unwrap())
+        format!(r"\\.\pipe\kikulink-{}-{inst}", win_sys::pipe::current_user_sid().unwrap())
     };
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let out = rt.block_on(async {

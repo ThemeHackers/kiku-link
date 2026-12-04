@@ -164,7 +164,7 @@ pub fn hex_text(text: &str) -> String {
     text.trim().to_uppercase()
 }
 
-/// One of the LE Audio numbers: empty keeps what BlueCaster plans (None),
+/// One of the LE Audio numbers: empty keeps what KikuLink plans (None),
 /// else a whole number in 0..=max
 pub fn le_number(text: &str, max: i64) -> Option<i64> {
     if text.trim().is_empty() { None } else { Some(clamp_int(text, 0, max, 0)) }
@@ -205,7 +205,7 @@ pub fn packet_commit(text: Option<&str>, saved: u16) -> Option<u16> {
 
 /// The arguments of ui.dev.keys_link / keys_le
 pub fn key_count_args(c: &KeyCounts) -> [u32; 4] {
-    [c.same, c.differ, c.only_bluecaster, c.only_windows]
+    [c.same, c.differ, c.only_kikulink, c.only_windows]
 }
 
 /// What Windows keeps: names, types and sizes, never the data
@@ -351,7 +351,7 @@ mod tests {
         );
         assert_eq!(value_names(&[v("IRK", "binary", 16, 3)]), "IRK (binary, 16 B, ×3)");
         assert_eq!(
-            key_count_args(&KeyCounts { same: 1, differ: 0, only_bluecaster: 2, only_windows: 3 }),
+            key_count_args(&KeyCounts { same: 1, differ: 0, only_kikulink: 2, only_windows: 3 }),
             [1, 0, 2, 3]
         );
     }

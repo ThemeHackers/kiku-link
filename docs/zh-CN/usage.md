@@ -18,13 +18,13 @@ nav_order: 2
 
 ## 窗口
 
-在窗口中可以查看设备，并为它们选择编解码器和设置。从“开始”菜单启动 **BlueCaster**，或运行 `bluecaster.exe`。
+在窗口中可以查看设备，并为它们选择编解码器和设置。从“开始”菜单启动 **KikuLink**，或运行 `kikulink.exe`。
 
 - 左侧菜单列出各个页面：主页、编解码器、音频设备、适配器、诊断、设置和关于。窗口较窄时，菜单会折叠为图标。
 - 开发者模式下还有更多页面（请参阅[高级功能与开发者模式](advanced)）。
 
 {: .note }
-关闭窗口不会停止串流。窗口只是 `bluecaster-core.exe` 的显示界面，该程序会在后台继续运行（请参阅[托盘与浮出窗口](#tray)）。
+关闭窗口不会停止串流。窗口只是 `kikulink-core.exe` 的显示界面，该程序会在后台继续运行（请参阅[托盘与浮出窗口](#tray)）。
 
 ### 主页
 
@@ -65,7 +65,7 @@ nav_order: 2
 - 自动选择采用默认设置：高音质；编解码器支持时为 24 bit；采样率为 48 kHz（或设备列出的其他采样率，优先 44.1 kHz）。
 - 正在使用的编解码器，或“自动”将要选择的编解码器，会突出显示。
 - 单击卡片会询问是否关闭自动选择。卡片仍可拖动（请参阅[编解码器顺序](#codec-order)）。
-- 自动选择开启期间，BlueCaster 会保留为各设备选择的编解码器，供以后使用。
+- 自动选择开启期间，KikuLink 会保留为各设备选择的编解码器，供以后使用。
 
 #### 选择编解码器 {#choosing-a-codec}
 
@@ -74,7 +74,7 @@ nav_order: 2
 - 选择会立即保存，正在串流的设备会用新的编解码器重新连接。下一次选择要等设备重新连接后才能进行。
 - 你也可以选择设备不支持的卡片。如果设备拒绝该编解码器，连接会停止，并显示错误。请选择其他卡片，或开启自动选择。
 - 当编解码器导致连接停止时，主页、侧边栏和托盘会用几个字说明原因，例如 *不支持 LDAC*。
-- 如果设备之后不再提供你选择的编解码器（例如耳机切换到了其他编解码器），BlueCaster 会使用该设备顺序中第一个受支持的卡片（请参阅[明确指定的编解码器不可用](#codec-fallback)）。
+- 如果设备之后不再提供你选择的编解码器（例如耳机切换到了其他编解码器），KikuLink 会使用该设备顺序中第一个受支持的卡片（请参阅[明确指定的编解码器不可用](#codec-fallback)）。
 
 #### 编解码器顺序 {#codec-order}
 
@@ -119,33 +119,33 @@ LHDC V5 的**低延迟**：
 
 OPPO 耳塞开启 Hi-Res 后，能以更高的比特率串流 LHDC V5。
 
-- LHDC V5 向列出了峰值比特率的 OPPO 耳塞串流时，BlueCaster 会请求它开启 Hi-Res，且只请求一次。音质为**低**或开启 ABR 时除外。
+- LHDC V5 向列出了峰值比特率的 OPPO 耳塞串流时，KikuLink 会请求它开启 Hi-Res，且只请求一次。音质为**低**或开启 ABR 时除外。
 - 耳塞会重新连接一次；如果 Hi-Res 提高了比特率，主页会提示你。
-- 如果 Hi-Res 没有提高比特率，BlueCaster 会再将其关闭。
+- 如果 Hi-Res 没有提高比特率，KikuLink 会再将其关闭。
 
 #### 通话编解码器 {#call-codecs}
 
 经典设备的麦克风打开期间，卡片会显示通话编解码器，而不是音乐编解码器：LC3（32 kHz）、mSBC（16 kHz）和 CVSD（8 kHz）。
 
 - 开启**自动选择**时，通话链路会选择双方都支持的最佳编解码器。
-- 关闭自动选择后，单击卡片即可选择通话编解码器。如果耳机不支持，BlueCaster 会使用低一级的编解码器。
+- 关闭自动选择后，单击卡片即可选择通话编解码器。如果耳机不支持，KikuLink 会使用低一级的编解码器。
 - 麦克风关闭后，音乐卡片会恢复。
 
 LE Audio 设备的麦克风打开期间，会出现一张**麦克风**卡片（LC3，单声道）。自动选择关闭时，可在其 **...** 中设置麦克风的采样率。更改采样率后设备会重新连接。
 
 ### 音频设备 {#audio-devices}
 
-BlueCaster 可以串流到的耳机和扬声器都列在这里，每台设备各有自己的设置。
+KikuLink 可以串流到的耳机和扬声器都列在这里，每台设备各有自己的设置。
 
 #### 添加设备 {#adding-a-device}
 
 1. 让耳机进入配对模式。
-2. 在**添加音频设备**下，单击**扫描设备**。BlueCaster 会查找附近的设备，持续 30 秒。
-3. 单击设备旁的**添加**。BlueCaster 会保存该设备并连接它。
+2. 在**添加音频设备**下，单击**扫描设备**。KikuLink 会查找附近的设备，持续 30 秒。
+3. 单击设备旁的**添加**。KikuLink 会保存该设备并连接它。
 
 - 如果扫描找不到设备，请在**手动：**下输入其地址，然后单击**添加**。
-- 耳机看到的适配器名称是电脑名称后加 BlueCaster，例如 *Taro-PC (BlueCaster)*。
-- 如果 Windows 已配对过该设备，BlueCaster 会先询问。通过此适配器创建的配对可以导入（请参阅[导入 Windows 的配对](#import-pairings)）。
+- 耳机看到的适配器名称是电脑名称后加 KikuLink，例如 *Taro-PC (KikuLink)*。
+- 如果 Windows 已配对过该设备，KikuLink 会先询问。通过此适配器创建的配对可以导入（请参阅[导入 Windows 的配对](#import-pairings)）。
 
 {: .warning }
 删除设备时也会删除其设置和配对。必须重新配对，设备才能连接。
@@ -154,7 +154,7 @@ BlueCaster 可以串流到的耳机和扬声器都列在这里，每台设备各
 
 | 设置 | 作用 |
 |:--------|:-------------|
-| **输出源** | BlueCaster 发送到该设备的音频（请参阅[输出源](#output-source)） |
+| **输出源** | KikuLink 发送到该设备的音频（请参阅[输出源](#output-source)） |
 | **均衡器** | 该设备的参数均衡器（请参阅[均衡器](#equalizer)） |
 | **输入源** | 耳机的麦克风（请参阅[输入源](#input-source)） |
 
@@ -167,7 +167,7 @@ BlueCaster 可以串流到的耳机和扬声器都列在这里，每台设备各
 
 **输入源**会把耳机的麦克风送到 Windows，用于通话和语音聊天。
 
-- BlueCaster 把麦克风的声音播放到 VB-CABLE 这样的虚拟音频线缆中。
+- KikuLink 把麦克风的声音播放到 VB-CABLE 这样的虚拟音频线缆中。
 - 列表以应用录音的那一端为每条线缆命名（VB-CABLE 为 *CABLE Output*）。请在应用中选择这一端作为麦克风。
 - 设备连接期间，该线缆会成为 Windows 默认麦克风。设备断开后，会恢复之前的默认设备。
 
@@ -218,8 +218,8 @@ BlueCaster 可以串流到的耳机和扬声器都列在这里，每台设备各
 | 没有，但有显示器或电视的音频和声卡 | 显示器或电视 | 声卡，设为**关** |
 
 - *CABLE Input* 和 *CABLE Output* 是同一条线缆的两端，因此同时使用虚拟输出源和麦克风需要两条线缆：声音使用 Hi-Fi Cable，麦克风使用 VB-CABLE（请参阅[虚拟线缆](#virtual-cables)）。
-- 之后安装线缆时，BlueCaster 会重新设置它自动配置过的设备。你自己选择的输出源或麦克风保持不变。
-- **输入源**列表不会列出 BlueCaster 正在捕获的线缆，**输出源**列表也不会列出麦克风所用的线缆。
+- 之后安装线缆时，KikuLink 会重新设置它自动配置过的设备。你自己选择的输出源或麦克风保持不变。
+- **输入源**列表不会列出 KikuLink 正在捕获的线缆，**输出源**列表也不会列出麦克风所用的线缆。
 
 **输入源**下方的警告：
 
@@ -241,7 +241,7 @@ BlueCaster 可以串流到的耳机和扬声器都列在这里，每台设备各
 | 将点保存到文件 | **导出**：Equalizer APO 格式，AutoEq 和许多其他均衡器应用也使用这种格式 |
 
 - 设备串流期间，更改会直接生效，无需重新连接。
-- 为防止提升的频段破音，BlueCaster 会按曲线的最大提升量降低整体电平。因此提升某个频段时，其余部分会变轻，而不是该频段变响。
+- 为防止提升的频段破音，KikuLink 会按曲线的最大提升量降低整体电平。因此提升某个频段时，其余部分会变轻，而不是该频段变响。
 
 #### 所有音频设备 {#all-audio-devices}
 
@@ -274,7 +274,7 @@ BlueCaster 可以串流到的耳机和扬声器都列在这里，每台设备各
 
 1. 在**详细日志**下，选择**详细（debug）**或**全部（trace，1 小时）**。
 2. 重现问题。
-3. 在**诊断包**下，单击**保存…**，然后选择是否包含 HCI 捕获。BlueCaster 会保存一个 `.zip` 文件，其中包含日志、崩溃报告、系统信息、设置（绝不包含链接密钥）和 HCI 飞行记录器。
+3. 在**诊断包**下，单击**保存…**，然后选择是否包含 HCI 捕获。KikuLink 会保存一个 `.zip` 文件，其中包含日志、崩溃报告、系统信息、设置（绝不包含链接密钥）和 HCI 飞行记录器。
 4. 单击**在 GitHub 上报告**，新建一个已填好诊断信息的错误报告。将诊断包拖入其中。
 
 - debug 日志会保持开启 24 小时，重新启动后也不例外，之后自动关闭。
@@ -285,7 +285,7 @@ BlueCaster 可以串流到的耳机和扬声器都列在这里，每台设备各
 
 #### 始终记录的数据 {#always-recorded}
 
-BlueCaster 还会持续记录一些数据，这样即使问题只发生过一次，也能进行调查：
+KikuLink 还会持续记录一些数据，这样即使问题只发生过一次，也能进行调查：
 
 - **HCI 飞行记录器**：最近几分钟的蓝牙通信，不含配对密钥。每当串流失败或连接中断时，会保存到 `logs\hci\`。保留最新的 10 个文件。
 - **崩溃报告**：`logs\crash\` 中的一个小型转储和一个文本文件。每个程序保留最新的 5 个。
@@ -298,22 +298,22 @@ BlueCaster 还会持续记录一些数据，这样即使问题只发生过一次
 #### 适配器列表 {#adapter-list}
 
 - 每个适配器显示其芯片、地址、USB ID、蓝牙版本、**驱动程序**和**固件**。插入或拔出适配器时，列表会自动更新。
-- **驱动程序**为**原始驱动程序**（Windows 或制造商安装的驱动程序）或 **WinUSB 驱动程序**（BlueCaster 使用的驱动程序）。
-- 大多数适配器的地址和蓝牙版本，要在 Windows 蓝牙或 BlueCaster 使用过该适配器后才会显示。Realtek 适配器从一开始就显示地址。
+- **驱动程序**为**原始驱动程序**（Windows 或制造商安装的驱动程序）或 **WinUSB 驱动程序**（KikuLink 使用的驱动程序）。
+- 大多数适配器的地址和蓝牙版本，要在 Windows 蓝牙或 KikuLink 使用过该适配器后才会显示。Realtek 适配器从一开始就显示地址。
 
 #### 驱动程序和固件 {#adapter-driver-firmware}
 
 - **替换为 WinUSB 驱动程序** / **恢复原始驱动程序**（请参阅[安装与设置](setup#winusb)）。每次操作 Windows 都会请求管理员权限。
-- 恢复驱动程序时，对于 Windows 曾通过此适配器配对过的设备，BlueCaster 还会把更新的配对复制到 Windows。这样这些设备无需重新配对即可在 Windows 中连接。
+- 恢复驱动程序时，对于 Windows 曾通过此适配器配对过的设备，KikuLink 还会把更新的配对复制到 Windows。这样这些设备无需重新配对即可在 Windows 中连接。
 - **蓝牙芯片**提供**下载固件**、**打开下载页面**和**打开固件文件夹**（请参阅[固件](setup#firmware)）。其他厂商的适配器则显示固件的来源，例如**来自 MediaTek 的驱动程序**或**不需要**。
 - 固件来自 Realtek Windows 驱动程序的 Realtek 适配器会显示**使用自定义固件**。选择**使用驱动程序的固件**即可切换回来。
 
 {: .note }
 **限制：**恢复驱动程序时不会把 LE 密钥复制到 Windows。Windows 通过 LE 使用的设备（LE Audio）需要在 Windows 中重新配对。开发者模式下可以尝试复制 LE 密钥（请参阅[调试](advanced#developer-debug)）。
 
-#### BlueCaster 无法使用的适配器 {#unsupported-adapters}
+#### KikuLink 无法使用的适配器 {#unsupported-adapters}
 
-BlueCaster 无法使用的适配器（部分 MediaTek 和 Qualcomm 型号）会保留其驱动程序，其 WinUSB 和固件按钮处于禁用状态。在开发者模式下，仍可以为其分配 WinUSB，并读取芯片信息用于报告（请参阅[芯片](advanced#developer-chip)）。
+KikuLink 无法使用的适配器（部分 MediaTek 和 Qualcomm 型号）会保留其驱动程序，其 WinUSB 和固件按钮处于禁用状态。在开发者模式下，仍可以为其分配 WinUSB，并读取芯片信息用于报告（请参阅[芯片](advanced#developer-chip)）。
 
 #### 蓝牙与 Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -337,7 +337,7 @@ BlueCaster 无法使用的适配器（部分 MediaTek 和 Qualcomm 型号）会�
 | 更新 | **检查更新**、**启动时检查更新**、**检查更新时包括预发布版本**、**立即更新**（请参阅[更新](#updates)） |
 | 高级 | **开发者模式**（请参阅[高级功能与开发者模式](advanced#developer-mode)）、**打开设置文件夹**、**运行设置向导** |
 
-**退出 BlueCaster** 位于页面底部。**关于**页面显示版本、许可证和虚拟音频线缆的对话框。
+**退出 KikuLink** 位于页面底部。**关于**页面显示版本、许可证和虚拟音频线缆的对话框。
 
 ### 首次运行设置
 
@@ -349,10 +349,10 @@ BlueCaster 无法使用的适配器（部分 MediaTek 和 Qualcomm 型号）会�
 
 ## 托盘与浮出窗口 {#tray}
 
-无论窗口是否打开，BlueCaster 都会在系统托盘中持续运行。
+无论窗口是否打开，KikuLink 都会在系统托盘中持续运行。
 
-- **左键单击**托盘图标会打开浮出窗口：设备及其状态、**连接** / **断开连接**、音量、设备切换器、编解码器、链路质量以及**打开 BlueCaster**。按 Esc 或单击其他位置即可隐藏浮出窗口。
-- **右键单击**打开菜单：**打开 BlueCaster**、前 10 台设备（单击即可连接）、向 AirPods 串流时的**噪声控制**模式、**断开连接**和**退出**。
+- **左键单击**托盘图标会打开浮出窗口：设备及其状态、**连接** / **断开连接**、音量、设备切换器、编解码器、链路质量以及**打开 KikuLink**。按 Esc 或单击其他位置即可隐藏浮出窗口。
+- **右键单击**打开菜单：**打开 KikuLink**、前 10 台设备（单击即可连接）、向 AirPods 串流时的**噪声控制**模式、**断开连接**和**退出**。
 
 ### 浮出窗口的打开位置 {#flyout-position}
 
@@ -367,36 +367,36 @@ BlueCaster 无法使用的适配器（部分 MediaTek 和 Qualcomm 型号）会�
 ### 最小化和关闭 {#tray-minimize}
 
 - **设置 > 最小化到系统托盘**开启时（默认），最小化或关闭窗口只会将其隐藏到托盘。串流会继续进行。
-- 关闭此设置时，窗口会最小化到任务栏，关闭窗口则会退出 BlueCaster。
-- 托盘菜单中的**退出**或**设置 > 退出 BlueCaster** 会停止串流、释放适配器并完全关闭 BlueCaster。
+- 关闭此设置时，窗口会最小化到任务栏，关闭窗口则会退出 KikuLink。
+- 托盘菜单中的**退出**或**设置 > 退出 KikuLink** 会停止串流、释放适配器并完全关闭 KikuLink。
 
 ## 随 Windows 启动 {#autostart}
 
-**设置 > 随 Windows 启动**会在你登录时启动 BlueCaster。
+**设置 > 随 Windows 启动**会在你登录时启动 KikuLink。
 
 - 开启**在托盘中启动**时，只显示托盘图标。
 - 关闭**在托盘中启动**时（默认），会打开主窗口。
 
 ## 设置文件夹 {#settings-folder}
 
-BlueCaster 将设置、已保存的设备、配对信息和日志保存在 `%AppData%\BlueCaster` 中（**设置 > 打开设置文件夹**）。如需改用其他文件夹，例如同一台电脑上多个 Windows 系统共用的文件夹：
+KikuLink 将设置、已保存的设备、配对信息和日志保存在 `%AppData%\KikuLink` 中（**设置 > 打开设置文件夹**）。如需改用其他文件夹，例如同一台电脑上多个 Windows 系统共用的文件夹：
 
-1. 退出 BlueCaster（**设置 > 退出 BlueCaster**）。
-2. 如需保留当前设置，请将 `%AppData%\BlueCaster` 中的所有内容复制到新文件夹。
-3. 从开始菜单打开**编辑账户的环境变量**。添加名为 `BLUECASTER_CONFIG_DIR` 的变量，并将值设为该文件夹，例如 `D:\BlueCaster`。
-4. 注销并重新登录，然后启动 BlueCaster。
+1. 退出 KikuLink（**设置 > 退出 KikuLink**）。
+2. 如需保留当前设置，请将 `%AppData%\KikuLink` 中的所有内容复制到新文件夹。
+3. 从开始菜单打开**编辑账户的环境变量**。添加名为 `KIKULINK_CONFIG_DIR` 的变量，并将值设为该文件夹，例如 `D:\KikuLink`。
+4. 注销并重新登录，然后启动 KikuLink。
 
 - 请在每个系统中填写该系统看到的路径：驱动器号可能不同。
 - 使用同一个蓝牙适配器的系统也会共用配对信息。
 
 {: .warning }
-请勿在使用同一文件夹的两个系统中同时运行 BlueCaster。
+请勿在使用同一文件夹的两个系统中同时运行 KikuLink。
 
 ## CLI 模式 {#cli-mode}
 
-`bluecaster-core.exe --cli` 在控制台中串流，使用与窗口相同的核心。
+`kikulink-core.exe --cli` 在控制台中串流，使用与窗口相同的核心。
 
-- 请先退出 BlueCaster（托盘 > **退出**），因为同一时间只能有一个程序使用适配器。
+- 请先退出 KikuLink（托盘 > **退出**），因为同一时间只能有一个程序使用适配器。
 - CLI 不读取已保存设备的设置。所有设置都通过选项指定。
 - 所有选项（包括测试用的选项）请参阅[全部选项](advanced#all-options)。
 
@@ -404,7 +404,7 @@ BlueCaster 将设置、已保存的设备、配对信息和日志保存在 `%App
 
 ```bash
 # Auto-select best codec
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF
 ```
 
 按 Ctrl+C 停止串流。CLI 会输出状态、编解码器和比特率，并在结束时输出已发送和已丢弃的数据包数。
@@ -412,17 +412,17 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF
 ### 选择编解码器
 
 ```bash
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac      # LDAC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxhd    # aptX HD
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxll    # aptX Low Latency
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptx      # aptX
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aac       # AAC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire's Opus 05 (to PipeWire sinks)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, Samsung's codec for Galaxy Buds
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 for 96 kHz)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac      # LDAC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxhd    # aptX HD
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxll    # aptX Low Latency
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptx      # aptX
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aac       # AAC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # PipeWire's Opus 05 (to PipeWire sinks)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, Samsung's codec for Galaxy Buds
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 for 96 kHz)
 ```
 
 `-c auto`（默认）按自动选择的顺序选择。如果耳机不提供所请求的编解码器，CLI 会报错停止。加上 `--fallback`，即可像应用一样改用耳机提供的最佳编解码器。
@@ -430,15 +430,15 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 
 ### 音质
 
 ```bash
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q hq   # High, 990 kbps (default)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q sq   # Medium, 660 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q mq   # Low, 330 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q hq   # High, 990 kbps (default)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q sq   # Medium, 660 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q mq   # Low, 330 kbps
 
 # LHDC V5: hq 1000 / mhq 900 / sq 500 / mq 400 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5 -q sq   # Medium, 500 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5 -q sq   # Medium, 500 kbps
 
 # aptX Adaptive: hq 427 / ll 265 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad -q ll   # Low Latency
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad -q ll   # Low Latency
 ```
 
 其他编解码器没有音质设置。编解码器没有所选的级别时，以 `hq` 运行。
@@ -462,7 +462,7 @@ ABR 会在蓝牙连接不稳定时降低比特率，并在状况改善后提高�
 
 ```bash
 # Nearby devices, found with the USB adapter (10 seconds; --scan 20 for longer)
-bluecaster-core.exe --cli --scan
+kikulink-core.exe --cli --scan
 ```
 
 ## 捕获模式 {#capture-modes}
@@ -487,7 +487,7 @@ flowchart TD
     apps["应用"] --> out["输出设备<br>（扬声器、HDMI 电视等）"]
     apps --> virt["虚拟设备<br>（VB-CABLE 等）"]
     out --> there["同时在那里播放"]
-    out -.->|"Windows 默认 /<br>某一个声音设备"| bc["BlueCaster"]
+    out -.->|"Windows 默认 /<br>某一个声音设备"| bc["KikuLink"]
     virt -.->|"虚拟设备"| bc
     apps -.->|"应用程序：<br>仅一个应用"| bc
     bc --> hp["蓝牙耳机"]
@@ -498,12 +498,12 @@ flowchart TD
 
 ### 连接期间的 Windows 默认输出 {#default-output-while-connected}
 
-使用虚拟设备或声音设备时，BlueCaster 会在串流期间将所选设备设为 Windows 默认输出设备。这样无需更改 Windows 设置，应用就会播放到该设备。
+使用虚拟设备或声音设备时，KikuLink 会在串流期间将所选设备设为 Windows 默认输出设备。这样无需更改 Windows 设置，应用就会播放到该设备。
 
-- 停止串流时，BlueCaster 会切换回之前的默认设备。
-- BlueCaster 不会更改默认通信设备（通话类应用使用的设备）。
+- 停止串流时，KikuLink 会切换回之前的默认设备。
+- KikuLink 不会更改默认通信设备（通话类应用使用的设备）。
 - 某些应用在重新启动之前，仍会继续在之前的设备上播放。
-- 如果 BlueCaster 意外退出，请在 Windows 声音设置中改回默认设备。
+- 如果 KikuLink 意外退出，请在 Windows 声音设置中改回默认设备。
 
 ### 虚拟线缆 {#virtual-cables}
 
@@ -521,17 +521,17 @@ flowchart TD
 
 显示器的 HDMI 音频等闲置的输出设备，可以代替虚拟线缆。
 
-- BlueCaster 录制所选设备播放的内容，并在串流期间将该设备设为 Windows 默认输出设备。
-- 如果连接时找不到该设备（已拔出或已禁用），BlueCaster 会改为发送 **Windows 默认**，连接状态会说明这一点。
+- KikuLink 录制所选设备播放的内容，并在串流期间将该设备设为 Windows 默认输出设备。
+- 如果连接时找不到该设备（已拔出或已禁用），KikuLink 会改为发送 **Windows 默认**，连接状态会说明这一点。
 
 {: .note }
-采样率为“自动”时，BlueCaster 会向 Windows 请求 48 kHz（或耳机列出的其他采样率），由 Windows 进行重采样。无需更改 Windows 声音设置中的**默认格式**。如需以 96 kHz 使用 LDAC，请在编解码器的设置中选择 96 kHz。
+采样率为“自动”时，KikuLink 会向 Windows 请求 48 kHz（或耳机列出的其他采样率），由 Windows 进行重采样。无需更改 Windows 声音设置中的**默认格式**。如需以 96 kHz 使用 LDAC，请在编解码器的设置中选择 96 kHz。
 
 ### 独占模式 {#exclusive-mode}
 
-以独占模式播放的应用（“WASAPI Exclusive”）会绕过 Windows 混音器，因此 BlueCaster 无法从该设备录制这部分音频。
+以独占模式播放的应用（“WASAPI Exclusive”）会绕过 Windows 混音器，因此 KikuLink 无法从该设备录制这部分音频。
 
-- 使用虚拟线缆时，BlueCaster 会改为录制线缆的录音端（*CABLE Output*），并在该应用释放线缆后切换回来。
+- 使用虚拟线缆时，KikuLink 会改为录制线缆的录音端（*CABLE Output*），并在该应用释放线缆后切换回来。
 - 大多数声音设备没有录音端。在该应用占用设备期间，耳机收不到音频，主页会提示这一点。
 
 要避免这种情况，请将该应用切换为共享模式，或者：
@@ -549,8 +549,8 @@ flowchart TD
 3. 选择该应用。
 
 - 应用的子进程也包含在内，因此浏览器也能正常工作。
-- 应用不必正在运行。应用启动后，BlueCaster 就会开始发送；应用重新启动后，BlueCaster 会重新捕获它。
-- 应用仍会在其自身的输出设备上播放。如果只想在耳机上听到，请将该输出设备静音。这不会影响 BlueCaster 捕获的内容。
+- 应用不必正在运行。应用启动后，KikuLink 就会开始发送；应用重新启动后，KikuLink 会重新捕获它。
+- 应用仍会在其自身的输出设备上播放。如果只想在耳机上听到，请将该输出设备静音。这不会影响 KikuLink 捕获的内容。
 - 应用在 Windows 音量合成器中的滑块会改变发送到耳机的音量。主音量和音量键不会改变（开启 **Windows 音量同步**时，它们改为调节耳机的音量）。
 - 在 Windows 10 版本 2004 之前的版本上，连接时会显示错误，提示选择其他输出源。
 
@@ -562,7 +562,7 @@ flowchart TD
 串流期间，主页和托盘浮出窗口中的**音量**滑块直接设置耳机本身的音量，因此音频保持完整的分辨率。
 
 - 滑块需要耳机支持 AVRCP 绝对音量，否则处于禁用状态。
-- 音量为 0 时，BlueCaster 会发送静音，因为很多耳机在最低音量下仍会发出微弱的声音。
+- 音量为 0 时，KikuLink 会发送静音，因为很多耳机在最低音量下仍会发出微弱的声音。
 - 滑块会跟随耳机上的音量按键和触控操作。
 - 每台设备的音量都会保存，并在设备连接时恢复。
 
@@ -582,7 +582,7 @@ flowchart TD
 
 ### 耳机按键 {#headphone-buttons}
 
-串流期间，耳机上的播放/暂停、下一曲、上一曲和停止按键可以控制电脑上的播放。BlueCaster 将它们作为媒体键传递给 Windows，由 Windows 媒体控件中显示的应用接收。
+串流期间，耳机上的播放/暂停、下一曲、上一曲和停止按键可以控制电脑上的播放。KikuLink 将它们作为媒体键传递给 Windows，由 Windows 媒体控件中显示的应用接收。
 
 - 播放和暂停都作为 Windows 的播放/暂停键处理。
 - 快进 / 快退没有对应的 Windows 媒体键，会被忽略。
@@ -602,7 +602,7 @@ flowchart TD
 - 在应用程序模式下，音效应用的输出设备只是一个输出目标。为了不让电脑同时发声，请选择没人收听的输出（例如显示器的 HDMI 音频），或将该设备静音。该设备必须已启用且已连接。
 - 如果音效应用自身的虚拟设备是 Windows 默认输出设备，其音量也会降低音效应用接收到的音频。请关闭 **Windows 音量同步**，改用耳机的音量。
 
-#### 为什么 BlueCaster 没有自己的虚拟输出设备 {#no-virtual-device}
+#### 为什么 KikuLink 没有自己的虚拟输出设备 {#no-virtual-device}
 
 要让蓝牙耳机出现在 Windows 输出设备列表中，需要内核模式音频驱动程序。这类驱动程序中的错误可能导致 Windows 崩溃。而且 Windows 只加载经过 Microsoft 签名的驱动程序，获得签名需要公司帐户和昂贵的证书。应用程序模式，或 VB-CABLE 等免费虚拟设备，可以满足相同的用途。
 
@@ -624,13 +624,13 @@ flowchart TD
 
 ## aptX 系列与 aptX Adaptive {#aptx-compatibility}
 
-BlueCaster 使用 [libopenaptx](https://github.com/pali/libopenaptx) 编码三种 aptX 编解码器。aptX Adaptive 则使用 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) 的编码器（请参阅 [aptX Adaptive 编码器](advanced#aptx-adaptive-encoder)）。
+KikuLink 使用 [libopenaptx](https://github.com/pali/libopenaptx) 编码三种 aptX 编解码器。aptX Adaptive 则使用 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) 的编码器（请参阅 [aptX Adaptive 编码器](advanced#aptx-adaptive-encoder)）。
 
 {: .warning }
 **aptX HD 和 aptX Low Latency** 通过了编码/解码往返测试，但尚未在真实耳机上验证。
 
 {: .note }
-**只需要经典 aptX？** Windows 10 的内置蓝牙协议栈已经支持经典 aptX，因此无需 BlueCaster。
+**只需要经典 aptX？** Windows 10 的内置蓝牙协议栈已经支持经典 aptX，因此无需 KikuLink。
 
 | 编解码器 | Vendor ID / Codec ID | RTP 标头 | 状态 |
 |:------|:---------------------|:-----------|:-------|
@@ -642,7 +642,7 @@ BlueCaster 使用 [libopenaptx](https://github.com/pali/libopenaptx) 编码三�
 ### aptX Adaptive {#aptx-adaptive}
 
 {: .note }
-aptX Adaptive 已在 48 kHz 和 96 kHz 下用真实耳机确认（[#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)）。[欢迎反馈](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11)。
+aptX Adaptive 已在 48 kHz 和 96 kHz 下用真实耳机确认（upstream #86）。[欢迎反馈](https://github.com/ThemeHackers/kiku-link/issues/new/choose)。
 
 - **格式**：48 kHz 立体声，24-bit。“自动”以 48 kHz 串流。
 - **96 kHz**：仅限“高”音质，需在编解码器的设置中选择（CLI `--rate 96000`）。只有列出 96 kHz 的耳机（aptX Adaptive R2），设置中才会提供该选项。
@@ -669,8 +669,8 @@ aptX Adaptive 已在 48 kHz 和 96 kHz 下用真实耳机确认（[#86](https://
 | 应用（**编解码器**，自动选择关闭） | 使用该设备顺序中耳机提供的第一个编解码器连接。编解码器标签会短暂显示改用了哪种编解码器以及原因 |
 | CLI（`-c <codec>`） | 以错误停止（“设备不支持 ...”）。添加 `--fallback` 可像应用一样回退，或使用 `-c auto` |
 
-- 例如，选择了 Opus，而耳机提供 aptX Adaptive、aptX、AAC 和 SBC 时，BlueCaster 使用 aptX Adaptive，而不是 aptX。
-- 如果你选择卡片时耳机并未提供该编解码器，BlueCaster 仍会照样请求，不会回退。如果耳机拒绝，连接会停止并显示错误。
+- 例如，选择了 Opus，而耳机提供 aptX Adaptive、aptX、AAC 和 SBC 时，KikuLink 使用 aptX Adaptive，而不是 aptX。
+- 如果你选择卡片时耳机并未提供该编解码器，KikuLink 仍会照样请求，不会回退。如果耳机拒绝，连接会停止并显示错误。
 
 ```mermaid
 ---
@@ -697,12 +697,12 @@ flowchart TD
 
 - 如果电脑的内置蓝牙仍与耳机配对，也算作其他设备。
 - Sony 耳机（例如 WH-1000XM4）在开启**同时连接 2 台设备**时不提供 LDAC。请在 Sony Sound Connect 应用中将其关闭。部分型号（例如 WH-1000XM6）支持 LDAC 与多点连接同时使用。
-- 耳机自带的应用需要一条独立的链路，这条链路来自手机或这台电脑的内置蓝牙。该链路连接期间，切换编解码器可能会变慢或失败。[EncoDeck](works-with) 则使用 BlueCaster 自己的链路。
+- 耳机自带的应用需要一条独立的链路，这条链路来自手机或这台电脑的内置蓝牙。该链路连接期间，切换编解码器可能会变慢或失败。[EncoDeck](works-with) 则使用 KikuLink 自己的链路。
 
 ### 采样率
 
 - aptX、aptX HD 和 aptX LL 只支持 44.1 kHz 和 48 kHz。
-- BlueCaster 会选择耳机列出的采样率，并由 Windows 对捕获的音频进行重采样。使用 aptX 时无需更改 Windows 声音设置。
+- KikuLink 会选择耳机列出的采样率，并由 Windows 对捕获的音频进行重采样。使用 aptX 时无需更改 Windows 声音设置。
 
 ### 查看耳机提供的编解码器
 
@@ -713,15 +713,15 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 ```
 
 - `aptX=true`：可以使用经典 aptX，即使同时有 `aptX Adaptive=true`。
-- `aptX Adaptive=true [not usable]`：耳机提供的 aptX Adaptive 不支持 BlueCaster 所需的 48 kHz 立体声。
-- `remote vendor codec ... - unsupported`：BlueCaster 未实现的厂商编解码器。
+- `aptX Adaptive=true [not usable]`：耳机提供的 aptX Adaptive 不支持 KikuLink 所需的 48 kHz 立体声。
+- `remote vendor codec ... - unsupported`：KikuLink 未实现的厂商编解码器。
 
 {: .note }
 设置文件夹中的日志文件未做隐藏处理。附加到报告之前，请先检查。
 
 ## 链路质量与 AFH {#link-quality}
 
-**诊断 > 链路质量**显示串流期间 BlueCaster 发送的情况。主页和托盘浮出窗口会将其概括为“良好”、“一般”或“较差”；链路正常但电脑丢弃了音频时，显示“电脑繁忙”。
+**诊断 > 链路质量**显示串流期间 KikuLink 发送的情况。主页和托盘浮出窗口会将其概括为“良好”、“一般”或“较差”；链路正常但电脑丢弃了音频时，显示“电脑繁忙”。
 
 | 值 | 含义 |
 |:------|:--------|
@@ -730,11 +730,11 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 | **信号（与理想值之差）** | RSSI 相对于控制器理想接收范围的差：0 = 正常，负值 = 太弱 |
 | AFH | 链路在 79 个蓝牙信道中的多少个信道上跳频 |
 
-**复制诊断信息**还会统计 Windows 在 BlueCaster 收到音频之前就跳过音频的间隔。计入这里的断音不是链路的问题。
+**复制诊断信息**还会统计 Windows 在 KikuLink 收到音频之前就跳过音频的间隔。计入这里的断音不是链路的问题。
 
 ### 避开 Wi-Fi 信道 {#avoid-wifi}
 
-蓝牙会自动避开繁忙的信道（AFH），但它只能通过出错来得知 Wi-Fi 的存在。BlueCaster 还会告诉适配器应避开哪些信道。可在**适配器**页面的**避开 Wi-Fi 信道**中设置，或在 CLI 模式下使用 `--afh`：
+蓝牙会自动避开繁忙的信道（AFH），但它只能通过出错来得知 Wi-Fi 的存在。KikuLink 还会告诉适配器应避开哪些信道。可在**适配器**页面的**避开 Wi-Fi 信道**中设置，或在 CLI 模式下使用 `--afh`：
 
 | 设置 | 避开的信道 |
 |:--------|:-----------------|
@@ -761,7 +761,7 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 ### 上报的延迟与音画同步 {#lip-sync}
 
 - **诊断 > 链路质量**会将设备上报的延迟显示为**设备延迟（上报值）**。不支持延迟上报的设备显示短横线。
-- Android 和 Windows 自带的蓝牙会按这一延迟推迟视频。使用 BlueCaster 时，应用把声音输出到线缆或其他输出设备，而这些设备并不知道耳机的延迟。因此视频播放器的画面会比声音提前。
+- Android 和 Windows 自带的蓝牙会按这一延迟推迟视频。使用 KikuLink 时，应用把声音输出到线缆或其他输出设备，而这些设备并不知道耳机的延迟。因此视频播放器的画面会比声音提前。
 - 在视频播放器中，将音频延迟或音频偏移设为上报的延迟，或反复尝试，直到音画同步。
 - 游戏无法用这种办法解决。较低的比特率能让一些设备减少缓冲：LDAC 中或低、aptX Adaptive LL、aptX LL。
 
@@ -769,8 +769,8 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 
 有些耳机在连接不稳定之后会保留额外的延迟，直到重新连接。
 
-- BlueCaster 会丢弃未能在 100 ms 内送达耳机的音频。因此音频迟到时只会短暂断音，而不会持续延迟。
-- 如果连接不稳定导致大量音频丢失，BlueCaster 会在连接恢复后自动重启音频流。声音会短暂中断，之后耳机以正常的延迟继续播放。
+- KikuLink 会丢弃未能在 100 ms 内送达耳机的音频。因此音频迟到时只会短暂断音，而不会持续延迟。
+- 如果连接不稳定导致大量音频丢失，KikuLink 会在连接恢复后自动重启音频流。声音会短暂中断，之后耳机以正常的延迟继续播放。
 - 即使与电脑的连接良好，延迟也可能增加，例如左右耳塞相距较远时。要消除这种延迟，请按**设置 > 键盘快捷方式 > 重置音频延迟**中设置的快捷键。
 
 ### 发送队列上限 {#send-queue-limit}
@@ -779,12 +779,12 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 
 ## 导入 Windows 的配对 {#import-pairings}
 
-设置向导的设备步骤中的**导入 Windows 的配对**，会接管 Windows 在某个适配器改用 WinUSB 之前为其保存的配对。这样，通过该适配器与 Windows 配对过的耳机无需重新配对即可连接 BlueCaster。
+设置向导的设备步骤中的**导入 Windows 的配对**，会接管 Windows 在某个适配器改用 WinUSB 之前为其保存的配对。这样，通过该适配器与 Windows 配对过的耳机无需重新配对即可连接 KikuLink。
 
-- 当 Windows 曾通过该适配器配对过 BlueCaster 尚未保存的设备时，才会显示此按钮。列表显示这些设备，并全部勾选。
+- 当 Windows 曾通过该适配器配对过 KikuLink 尚未保存的设备时，才会显示此按钮。列表显示这些设备，并全部勾选。
 - 只有系统才能读取这些密钥，因此 Windows 会请求管理员权限。
 - 导入的耳机会以 Windows 中的名称保存，可直接连接。其 LE 密钥也会一起导入，供 LE Audio 使用。
-- BlueCaster 已有密钥的设备保留自己的密钥。
+- KikuLink 已有密钥的设备保留自己的密钥。
 - Windows 配对过的设备通常不处于配对模式，因此扫描时不会出现。导入无需配对模式。
 - Windows 用其他适配器（例如电脑内置的蓝牙）创建的配对无法使用，因为配对属于适配器。
 
@@ -792,7 +792,7 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 
 ## LE Audio（实验性） {#le-audio}
 
-BlueCaster 还可以向 LE Audio 耳机和耳塞串流（LC3），支持耳机音量、媒体按键、一对耳塞的左右两只，以及游戏耳机的低延迟模式。
+KikuLink 还可以向 LE Audio 耳机和耳塞串流（LC3），支持耳机音量、媒体按键、一对耳塞的左右两只，以及游戏耳机的低延迟模式。
 
 {: .warning }
 LE Audio 是**实验性功能**，仅在开发者模式下可用。它只在一个适配器（MediaTek MT7925，存在已知问题）和蓝牙模拟器上测试过。日常收听请使用经典蓝牙音频。
@@ -814,10 +814,10 @@ LE Audio 是**实验性功能**，仅在开发者模式下可用。它只在一�
 
 ## 更新 {#updates}
 
-BlueCaster 会检查 GitHub Releases 上的新版本，每天最多一次（**设置 > 启动时检查更新**）。**检查更新时包括预发布版本**还会提示 beta 版本。
+KikuLink 会检查 GitHub Releases 上的新版本，每天最多一次（**设置 > 启动时检查更新**）。**检查更新时包括预发布版本**还会提示 beta 版本。
 
 - 有新版本时，会弹出对话框介绍新内容，并提供**立即更新**和**稍后**。选择**稍后**后，在下一个版本发布之前，更新只在“设置”中提示。
-- **立即更新**会下载已签名的更新。如果有音频设备已连接，BlueCaster 会等到设备断开连接。随后 BlueCaster 会安装新版本并自动重新启动。
+- **立即更新**会下载已签名的更新。如果有音频设备已连接，KikuLink 会等到设备断开连接。随后 KikuLink 会安装新版本并自动重新启动。
 - 便携版则提供**打开下载页面**。
 
 ## 故障排除
@@ -828,7 +828,7 @@ BlueCaster 会检查 GitHub Releases 上的新版本，每天最多一次（**�
 
 | 消息 | 解决方法 |
 |:--|:--|
-| “BlueCaster 无法启动” | 核心缺失或无法启动。请重新安装 BlueCaster，或重新解压便携版 zip |
+| “KikuLink 无法启动” | 核心缺失或无法启动。请重新安装 KikuLink，或重新解压便携版 zip |
 | “版本不一致” | 窗口和核心来自不同的版本。请安装最新版本 |
 
 ### 分配或恢复驱动程序失败
@@ -845,33 +845,33 @@ BlueCaster 会检查 GitHub Releases 上的新版本，每天最多一次（**�
 
 ### 蓝牙适配器无响应 {#adapter-no-answer}
 
-如果适配器在第二次尝试后仍无响应，BlueCaster 会显示“蓝牙适配器无响应”。
+如果适配器在第二次尝试后仍无响应，KikuLink 会显示“蓝牙适配器无响应”。
 
 1. 拔下适配器，然后重新插入。
-2. 重试，或单击**重启蓝牙**。无需重新启动 BlueCaster。
+2. 重试，或单击**重启蓝牙**。无需重新启动 KikuLink。
 
 ### Windows 无法读取蓝牙适配器 {#adapter-hung}
 
-如果 BlueCaster 在适配器工作时意外停止，适配器的芯片可能会卡住。此时设备管理器会显示“未知 USB 设备(设备描述符请求失败)”，BlueCaster 则显示“Windows 无法读取蓝牙适配器”。芯片只有在断电后才会恢复：
+如果 KikuLink 在适配器工作时意外停止，适配器的芯片可能会卡住。此时设备管理器会显示“未知 USB 设备(设备描述符请求失败)”，KikuLink 则显示“Windows 无法读取蓝牙适配器”。芯片只有在断电后才会恢复：
 
 - USB 适配器：拔下后重新插入。
 - 内置适配器：按住 **Shift** 键选择**关机**，然后重新开机。重启时芯片仍会保持通电。
 
 ### 更新后出现配对问题
 
-如果你曾用较旧的 BlueCaster 版本配对过耳机，且现在无法连接：
+如果你曾用较旧的 KikuLink 版本配对过耳机，且现在无法连接：
 
-1. 在耳机上删除 BlueCaster 的配对信息（请参阅耳机的说明书）。
+1. 在耳机上删除 KikuLink 的配对信息（请参阅耳机的说明书）。
 2. 重新配对。
 
 ### 连接超时 {#connection-timeouts}
 
-- 如果连接尝试超时，可以直接重试，无需重新启动 BlueCaster。
+- 如果连接尝试超时，可以直接重试，无需重新启动 KikuLink。
 - 请确认耳机已开机、在有效范围内，并且没有连接到其他设备。
 
 #### 自动重试 {#connection-retries}
 
-BlueCaster 会自动重试失败的连接，最多 3 次。如果耳机已不认可该配对，BlueCaster 会重新配对。之后，错误消息会说明发生了什么：
+KikuLink 会自动重试失败的连接，最多 3 次。如果耳机已不认可该配对，KikuLink 会重新配对。之后，错误消息会说明发生了什么：
 
 | 消息 | 含义 |
 |:--|:--|
@@ -892,5 +892,5 @@ BlueCaster 会自动重试失败的连接，最多 3 次。如果耳机已不认
 
 #### 重新连接 {#reconnecting}
 
-- 连接中断后，BlueCaster 会自动重新连接，最多 10 次；电脑从睡眠中唤醒后也会重新连接。
-- 如果你通过关闭再打开耳机，在电脑和手机之间切换耳机，请关闭**音频设备 > 自动重新连接**。这样，连接中断后 BlueCaster 会释放适配器。要重新连接，请在主页上单击**连接**。
+- 连接中断后，KikuLink 会自动重新连接，最多 10 次；电脑从睡眠中唤醒后也会重新连接。
+- 如果你通过关闭再打开耳机，在电脑和手机之间切换耳机，请关闭**音频设备 > 自动重新连接**。这样，连接中断后 KikuLink 会释放适配器。要重新连接，请在主页上单击**连接**。

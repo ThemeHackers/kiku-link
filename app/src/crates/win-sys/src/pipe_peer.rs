@@ -357,7 +357,7 @@ mod tests {
     /// session, its user and program, and its elevation as it is
     #[test]
     fn the_client_is_this_process() {
-        let name = format!(r"\\.\pipe\bluecaster-test-peer-{}", std::process::id());
+        let name = format!(r"\\.\pipe\kikulink-test-peer-{}", std::process::id());
         rt().block_on(async {
             let mut server = crate::pipe::create_server(&name, true).unwrap();
             let mut client = open_client(&name).unwrap();
@@ -399,7 +399,7 @@ mod tests {
     /// service would not take it for the service's
     #[test]
     fn a_pipe_served_by_a_user_is_owned_by_that_user() {
-        let name = format!(r"\\.\pipe\bluecaster-test-owner-{}", std::process::id());
+        let name = format!(r"\\.\pipe\kikulink-test-owner-{}", std::process::id());
         rt().block_on(async {
             let _server = create_service_server(&name, true).unwrap();
             let client = open_client(&name).unwrap();
@@ -417,7 +417,7 @@ mod tests {
     /// [`open_client`]; a second first instance fails
     #[test]
     fn the_service_pipe_takes_clients() {
-        let name = format!(r"\\.\pipe\bluecaster-test-service-{}", std::process::id());
+        let name = format!(r"\\.\pipe\kikulink-test-service-{}", std::process::id());
         rt().block_on(async {
             let mut server = create_service_server(&name, true).unwrap();
             assert!(create_service_server(&name, true).is_err());

@@ -1,5 +1,5 @@
 """The microphone frames of the emulator's hands-free unit (hfp_audio.py):
-a 1.5 kHz tone (amplitude 8000 of 32767) encoded by BlueCaster's codecs, four
+a 1.5 kHz tone (amplitude 8000 of 32767) encoded by KikuLink's codecs, four
 frames that repeat seamlessly (45 periods). Without the H2 header, which the
 sender adds with its sequence number; mSBC also without the padding byte.
 

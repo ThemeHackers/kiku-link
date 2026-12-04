@@ -8,7 +8,7 @@
 //! driver > Browse > Let me pick > Have Disk > winusb.inf > WinUsb Device":
 //!
 //! 1. open the device by its instance ID
-//! 2. write `DeviceInterfaceGUIDs` (REG_MULTI_SZ, BlueCaster's own GUID) into
+//! 2. write `DeviceInterfaceGUIDs` (REG_MULTI_SZ, KikuLink's own GUID) into
 //!    its `Device Parameters` key, the value Zadig's INF writes: WinUSB
 //!    registers a device interface only for the GUIDs found there
 //! 3. point the device's install parameters at winusb.inf alone
@@ -37,7 +37,7 @@
 //! Windows' Bluetooth is turned off if devices were connected, so they cannot
 //! reconnect; the restore turns it on again.
 //!
-//! Both need administrator rights (`bluecaster-driver.exe`, started elevated);
+//! Both need administrator rights (`kikulink-driver.exe`, started elevated);
 //! `driver_state` is read-only and needs none.
 //!
 //! Whether SetupDiBuildDriverInfoList offers winusb.inf (class USBDevice)
@@ -84,7 +84,7 @@ use crate::autostart::RegKey;
 use crate::elevation::is_elevated;
 use crate::usb_adapters::{DevInfoSet, OwnedHandle, format_guid, parse_multi_sz, problem_code};
 
-/// The device interface GUID BlueCaster registers for adapters it puts on
+/// The device interface GUID KikuLink registers for adapters it puts on
 /// WinUSB (`DeviceInterfaceGUIDs`), so its own adapters can be told apart
 /// from other WinUSB devices
 pub const INTERFACE_GUID: &str = "{03D8E127-01B1-4A98-9F22-AC8E41AA0CFD}";
@@ -106,14 +106,14 @@ const PENDING_INSTALL_WAIT_MS: u32 = 10_000;
 /// How long a USB port reset may take to remove the adapter
 const REPLUG_GONE_WAIT: Duration = Duration::from_secs(3);
 /// Hardware key value: the switch to WinUSB turned Windows' Bluetooth off
-const RADIO_OFF_VALUE: &str = "BlueCasterSwitchedBluetoothOff";
+const RADIO_OFF_VALUE: &str = "KikuLinkSwitchedBluetoothOff";
 /// How long turning Windows' Bluetooth back on waits for its radio
 const RADIO_BACK_WAIT: Duration = Duration::from_secs(15);
 
 /// Which kind of driver owns a device
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DriverKind {
-    /// WINUSB: BlueCaster can use the adapter
+    /// WINUSB: KikuLink can use the adapter
     WinUsb,
     /// BTHUSB or another driver of the Bluetooth class: Windows uses it
     Bluetooth,
@@ -180,8 +180,8 @@ pub struct DriverState {
 }
 
 impl DriverState {
-    /// On WinUSB with BlueCaster's interface GUID
-    pub fn has_bluecaster_interface(&self) -> bool {
+    /// On WinUSB with KikuLink's interface GUID
+    pub fn has_kikulink_interface(&self) -> bool {
         self.interface_guids.iter().any(|g| g.eq_ignore_ascii_case(INTERFACE_GUID))
     }
 }
@@ -234,7 +234,7 @@ impl DriverRecord {
 /// Whether a failed assignment was undone
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rollback {
-    /// Nothing had changed but BlueCaster's interface GUID, which was removed
+    /// Nothing had changed but KikuLink's interface GUID, which was removed
     NotNeeded,
     /// The device was put back as by `restore`
     Restored,
@@ -365,7 +365,7 @@ pub enum AssignStage {
 }
 
 impl AssignStage {
-    /// As `bluecaster-driver assign --progress` writes it, and as
+    /// As `kikulink-driver assign --progress` writes it, and as
     /// `ipc::DriverStage` reads it
     pub fn as_str(self) -> &'static str {
         match self {
@@ -838,7 +838,7 @@ fn wait_for_pending_installs() {
     }
 }
 
-/// After a restore in place: BlueCaster's GUID out of DeviceInterfaceGUIDs
+/// After a restore in place: KikuLink's GUID out of DeviceInterfaceGUIDs
 /// (the removal deletes the whole key; in place it would stay)
 fn remove_interface_guid(instance_id: &str) {
     let Ok((set, data)) = open(instance_id) else { return };
@@ -859,7 +859,7 @@ fn remove_interface_guid(instance_id: &str) {
     } else {
         key.set(INTERFACE_GUIDS_VALUE, REG_MULTI_SZ, &multi_sz(&rest)).map(|_| ())
     };
-    tracing::debug!("driver: BlueCaster's {INTERFACE_GUIDS_VALUE} entry removed: {r:?}");
+    tracing::debug!("driver: KikuLink's {INTERFACE_GUIDS_VALUE} entry removed: {r:?}");
 }
 
 /// A REG_MULTI_SZ value: each string NUL-terminated, then one more NUL
@@ -1070,7 +1070,7 @@ fn write_interface_guid(set: &DevInfoSet, data: &SP_DEVINFO_DATA) -> windows::co
         key.set(INTERFACE_GUIDS_VALUE, REG_MULTI_SZ, &multi_sz(&guids))?;
         tracing::debug!("driver: {INTERFACE_GUIDS_VALUE} written: {guids:?}");
     } else {
-        tracing::debug!("driver: {INTERFACE_GUIDS_VALUE} has BlueCaster's GUID already: {guids:?}");
+        tracing::debug!("driver: {INTERFACE_GUIDS_VALUE} has KikuLink's GUID already: {guids:?}");
     }
     Ok(before)
 }
@@ -1304,7 +1304,7 @@ fn wait_for_driver(instance_id: &str) -> Option<DriverState> {
 /// Whether Windows lists the device under "Safely Remove Hardware". An
 /// adapter on WinUSB is listed (a removable USB device whose driver does
 /// not say that pulling it out is fine, as Windows' Bluetooth driver does),
-/// with an Eject entry that only takes the adapter away from BlueCaster
+/// with an Eject entry that only takes the adapter away from KikuLink
 /// (issue #86). `hide` takes it off the list, `!hide` leaves it to Windows
 /// again. Best effort: the list is all that depends on it.
 fn hide_from_safe_removal(instance_id: &str, hide: bool) {
@@ -1689,7 +1689,7 @@ mod tests {
 
     #[test]
     fn unknown_device_is_not_found() {
-        assert!(matches!(driver_state(r"USB\VID_FFFF&PID_FFFF\BLUECASTER_TEST"), Err(DriverError::DeviceNotFound(_))));
+        assert!(matches!(driver_state(r"USB\VID_FFFF&PID_FFFF\KIKULINK_TEST"), Err(DriverError::DeviceNotFound(_))));
     }
 
     /// Read-only: the driver state of every present USB device that looks
@@ -1701,12 +1701,12 @@ mod tests {
             assert!(s.present);
             assert_eq!(s.driver, d.driver);
             eprintln!(
-                "{} -> {:?} {:?} guids={:?} bluecaster={}",
+                "{} -> {:?} {:?} guids={:?} kikulink={}",
                 s.instance_id,
                 s.kind,
                 s.driver,
                 s.interface_guids,
-                s.has_bluecaster_interface()
+                s.has_kikulink_interface()
             );
         }
     }

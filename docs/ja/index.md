@@ -6,21 +6,21 @@ has_children: true
 has_toc: false
 ---
 
-# BlueCaster
+# KikuLink
 
 Windows 向け Bluetooth A2DP オーディオストリーミングツール（全コーデック対応）
 {: .fs-6 .fw-300 }
 
-BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** などの Hi-Fi コーデックで、ヘッドホンやイヤホンに音声を送信します。これらのコーデックは Windows 単体では使えません。
+KikuLink は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** などの Hi-Fi コーデックで、ヘッドホンやイヤホンに音声を送信します。これらのコーデックは Windows 単体では使えません。
 
 - **今ある Bluetooth をそのまま使えます。** 手ごろな USB ドングルでも、多くのノート PC に内蔵されている Intel・Realtek・MediaTek の Bluetooth でも動作します。アダプターはワンクリックで Windows に戻せます。
 - **必要なときだけ動くヘッドセットマイク。** マイクはアプリが録音している間だけオンになるので、それ以外の時間は音楽を本来の音質で聴けます。ノイズ抑制も備えています。
-- **追加のツールは不要です。** BlueCaster がアプリの中でアダプターを準備します。
+- **追加のツールは不要です。** KikuLink がアプリの中でアダプターを準備します。
 
-![BlueCaster の「コーデック」画面。Sony WH-1000XM4 に LDAC 990 kbps / 96 kHz で送信中で、Windows のクイック設定の上に BlueCaster のカードが表示されている](../images/app_sample.png)
+![KikuLink の「コーデック」画面。Sony WH-1000XM4 に LDAC 990 kbps / 96 kHz で送信中で、Windows のクイック設定の上に KikuLink のカードが表示されている](../images/app_sample.png)
 
 [セットアップ](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/kiku-link){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 
@@ -44,11 +44,11 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 | LC3（LE Audio） 🧪 | 1 チャネルあたり 32--124 kbps | 16/24/32/48 kHz | 16 bit | 約 140 ms |
 | LC3 LL（LE Audio GMAP） 🧪 | 1 チャネルあたり 64--96 kbps | 32/48 kHz | 16 bit | 約 30 ms |
 
-レイテンシーは一般的な目安で、BlueCaster で測定した値ではありません。
+レイテンシーは一般的な目安で、KikuLink で測定した値ではありません。
 
 ### プラットフォーム別のコーデック対応（ヘッドホンへの送信）
 
-| コーデック | Windows 10 標準 | Windows 11 標準 | Ubuntu 標準（PipeWire） | **BlueCaster**（Windows 10 / 11） |
+| コーデック | Windows 10 標準 | Windows 11 標準 | Ubuntu 標準（PipeWire） | **KikuLink**（Windows 10 / 11） |
 |:-----------|:---------------:|:---------------:|:-----------------------:|:-----------------------------:|
 | LHDC V5 | ❌ | ❌ | ❌ | ✅ |
 | LDAC | ❌ | ❌ | ✅ | ✅ |
@@ -65,10 +65,10 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 | SSC（Galaxy Buds 向けの Samsung のコーデック） | ❌ | ❌ | ❌ | 🧪 開発者モード（[詳細](advanced#ssc)） |
 | LC3（LE Audio） | ❌ | ✅ LE Audio 対応のハードウェアのみ | ✅ | 🧪 開発者モード（[詳細](usage#le-audio)） |
 
-✅ 対応 · 🧪 実験的 · ❌ 非対応。「標準」は、BlueCaster を使わない OS 自身の Bluetooth オーディオを指します。Ubuntu の列は Ubuntu 26.04 での対応状況です。
+✅ 対応 · 🧪 実験的 · ❌ 非対応。「標準」は、KikuLink を使わない OS 自身の Bluetooth オーディオを指します。Ubuntu の列は Ubuntu 26.04 での対応状況です。
 
 {: .note }
-**クラシック aptX だけが必要なら**、Windows がすでに対応しているので、BlueCaster は不要です。
+**クラシック aptX だけが必要なら**、Windows がすでに対応しているので、KikuLink は不要です。
 
 ### コーデックについての補足
 
@@ -86,7 +86,7 @@ BlueCaster は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** な�
 
 ## オーディオキャプチャモード
 
-| モード | BlueCaster が送る音 | 用途 |
+| モード | KikuLink が送る音 | 用途 |
 |:-------|:-----|:-----|
 | **既定のデバイス** | 既定の再生デバイスのすべての音 | シンプルな構成。すべての音をヘッドホンに送る |
 | **仮想デバイス** | VB-CABLE や VoiceMeeter などの仮想オーディオデバイス | 一部のアプリだけを Bluetooth に送り、ほかの音はスピーカーから出す |
@@ -127,7 +127,7 @@ flowchart TD
     usb -.-> hp["ヘッドホン"]
 ```
 
-BlueCaster は Windows の Bluetooth スタックを使いません。[BTstack](https://github.com/bluekitchen/btstack) が WinUSB を通して USB アダプターを直接制御します。ウィンドウを閉じても音は止まりません（[アーキテクチャ](architecture)）。
+KikuLink は Windows の Bluetooth スタックを使いません。[BTstack](https://github.com/bluekitchen/btstack) が WinUSB を通して USB アダプターを直接制御します。ウィンドウを閉じても音は止まりません（[アーキテクチャ](architecture)）。
 
 ## その他のページ
 

@@ -7,9 +7,9 @@ english_only: true
 
 # Clean-room policy
 
-BlueCaster is licensed under Apache-2.0 / MIT. Sometimes the only description of what a
+KikuLink is licensed under Apache-2.0 / MIT. Sometimes the only description of what a
 chip expects is GPL-licensed source. This page sets the rules for learning
-from such sources without letting anything from them into BlueCaster.
+from such sources without letting anything from them into KikuLink.
 
 ## What may be learned
 

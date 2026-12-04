@@ -27,18 +27,18 @@ nav_order: 1.5
 - 安装程序会卸载 v1，但保留设置文件夹。
 - 已用 Zadig 分配了 WinUSB 的适配器会继续使用 WinUSB。
 - 如果之前开启了**随 Windows 启动**，现在 Windows 启动时运行的将是新版本。
-- v2 首次启动时，会先将 v1 的设置复制到 `%APPDATA%\BlueCaster\backup\v1\`，然后再读取。
+- v2 首次启动时，会先将 v1 的设置复制到 `%APPDATA%\KikuLink\backup\v1\`，然后再读取。
 - 如果使用 WinUSB 的适配器都是用 v1 设置的，卸载程序没有它们的记录。此时**恢复原来的蓝牙驱动程序**默认关闭。
 
 ## 从 2.0.x（A2DP Windows Bridge）升级 {#from-2x}
 
-BlueCaster 3.0.0 是 A2DP Windows Bridge 的新名称。直接运行安装程序覆盖已安装的 2.0.x 即可。安装程序会自动卸载旧版本，并保留你的设置。
+BlueCaster 3.0.0 是 A2DP Windows Bridge 的新名称。KikuLink 是由社区修改的 BlueCaster 3.0.x 分支，其安装程序沿用相同的 2.0.x 升级方式：直接在已安装的 2.0.x 上运行。安装程序会自动卸载旧版本并保留你的设置。
 
-- “开始”菜单项和**随 Windows 启动**项会改名为“BlueCaster”。
-- 3.0.0 首次启动时，会将文件夹 `%APPDATA%\A2DPWB` 重命名为 `%APPDATA%\BlueCaster`，并把其中的文件整理到子文件夹中（请参阅[设置与文件](architecture#settings-and-files)）。
+- “开始”菜单项和**随 Windows 启动**项会改名为“KikuLink”。
+- KikuLink 首次启动时，会将文件夹 `%APPDATA%\A2DPWB` 重命名为 `%APPDATA%\KikuLink`，并把其中的文件整理到子文件夹中（请参阅[设置与文件](architecture#settings-and-files)）。
 - `backup\v2\` 保存了 2.0.x 设置和配对的副本。要退回 2.0.2，请把这些文件复制回 `%APPDATA%\A2DPWB`。
 - 耳机在重新配对之前，可能仍显示旧的蓝牙名称“A2DPWB”。
-- 3.0.0 更改了核心的命名管道名称。与核心通信的工具必须使用新名称（请参阅[集成（IPC）](integration)）。
+- 3.0 改名时也更改了核心的命名管道名称。与核心通信的工具必须使用新名称（请参阅[集成（IPC）](integration)）。
 
 ## 早期版本的设置 {#usage-earlier}
 
@@ -47,7 +47,7 @@ BlueCaster 3.0.0 是 A2DP Windows Bridge 的新名称。直接运行安装程序
 - 如果 2.0.2 之前的设置曾为某台设备选择过编解码器，自动选择初始为关闭。
 - 早期版本保存的、编解码器已不再提供的音质（aptX Adaptive 的标准 / 移动、AAC 的较低级别等）会按“高”加载。
 - 早期版本中设为低延迟的 aptX Adaptive 会显示在 **aptX Adaptive LL** 卡片上。
-- 早期版本允许为一台设备创建多个配置文件。首次启动带有“编解码器”页面的版本时，BlueCaster 会保留最近使用的配置文件（没有则保留第一个），并把其他配置文件合并进来。
+- 早期版本允许为一台设备创建多个配置文件。首次启动带有“编解码器”页面的版本时，KikuLink 会保留最近使用的配置文件（没有则保留第一个），并把其他配置文件合并进来。
 - 合并时会保留其他配置文件中各自编解码器的设置（音质、采样率、位深度、ABR、SBC 设置）。它们的名称、输出源和数据包大小不会保留。
 - 原来的 `profiles.json` 会在设置文件夹中另存一份 `profiles-before-codecs.json`（仅一次）。
 - 2.0.2 预发布版本中的**自动选择的顺序…**（所有设备共用一个顺序，位于开发者模式中）已不再使用：现在每台设备都有自己的顺序。
@@ -86,13 +86,13 @@ v2 会读取 v1 保存的链接密钥，因此与 v1 配对过的耳机无需重
 - **ASUS BT400**：报告于 v1（1.0.12–1.0.17），Windows 10 22H2。
 - **“MA530”适配器**：报告于 v1.0.9。**UGREEN Bluetooth 5.4 和 6.0 适配器**：报告于 2.0.1。
 - **Grado GW100x**：1.0.9 没有 aptX Adaptive 编码器，发送的是经典 aptX。
-- **LHDC V5**：首次在 v1.1.1-beta.1 上确认 1000 kbps / 192 kHz（[#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)）。v2 使用相同的编码器。
-- **aptX Adaptive**：首次在 2.0.2-beta.6 上用 EarFun Air Pro 4+ 确认 48 kHz 可用（[#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)）。
+- **LHDC V5**：首次在 v1.1.1-beta.1 上确认 1000 kbps / 192 kHz（upstream #50）。v2 使用相同的编码器。
+- **aptX Adaptive**：首次在 2.0.2-beta.6 上用 EarFun Air Pro 4+ 确认 48 kHz 可用（upstream #86）。
 - **OPPO Enco Free4**：2.0.2-beta.18 中的一次性 Hi-Res 请求尚未在这款耳机上确认。
 - **Huawei FreeBuds Pro 4**：在 1.0.16 上只提供 SBC 和 AAC。之后的版本在选择 LDAC 时会把耳机切换到“音质优先”模式。
 - **Huawei FreeBuds Neo**：在 2.0.1 上只提供 SBC 和 AAC。自 2.0.2-beta.13 起 LDAC 可用。
 - **EDIFIER W820NB**：LDAC 在 1.0.16 上无法使用。1.0.17 中加入了修复，但尚未确认。
-- **EncoDeck**：耳机设置的 RFCOMM 直通需要 BlueCaster 2.0.2-beta.10 或更高版本。
+- **EncoDeck**：耳机设置的 RFCOMM 直通需要 A2DP Windows Bridge 2.0.2-beta.10 或更高版本。
 
 ## 迄今为止的无线问题报告 {#wireless-reports}
 
@@ -113,7 +113,7 @@ v2 会读取 v1 保存的链接密钥，因此与 v1 配对过的耳机无需重
 |:--|:--|:--|
 | **环境**：无线、摆放位置、另一台设备 | 约三分之一 | 同信道的 2.4 GHz Wi-Fi、适配器旁边的游戏鼠标接收器、第二个正在使用的蓝牙适配器、双设备连接和运行中的配套应用、真无线耳塞上比特率没有余量、小型耳塞信号弱、固件文件其实是另存的网页 |
 | **耳机**：耳机向 PC 提供的内容 | 约四分之一 | 只有在 Huawei 的音质模式下才有 LDAC、LHDC V5 被耳机自身的模式限制在 400 kbps、需通过 OPPO 的协议设置 Hi-Res、编解码器被手机占用 |
-| **应用**：BlueCaster 的错误，均已修复 | 不到一半 | 使用虚拟线缆时音频发送快于实时、“断开连接 > 连接”后卡顿、睡眠或多次重启后蓝牙堆栈过时、断开连接后链路仍被保留、主动发起连接的耳机被误判为密钥错误、编解码器缓存导致 LDAC 不显示、适配器未被识别（某款芯片、某个 USB 类、尚未生效的驱动程序绑定） |
+| **应用**：KikuLink 的错误，均已修复 | 不到一半 | 使用虚拟线缆时音频发送快于实时、“断开连接 > 连接”后卡顿、睡眠或多次重启后蓝牙堆栈过时、断开连接后链路仍被保留、主动发起连接的耳机被误判为密钥错误、编解码器缓存导致 LDAC 不显示、适配器未被识别（某款芯片、某个 USB 类、尚未生效的驱动程序绑定） |
 
 值得注意的几点：
 

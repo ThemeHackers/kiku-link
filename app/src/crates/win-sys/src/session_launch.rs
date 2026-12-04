@@ -416,14 +416,14 @@ mod tests {
     #[test]
     fn the_command_line_quotes_the_program() {
         let l = Launch {
-            exe: PathBuf::from(r"C:\Program Files\BlueCaster\bluecaster-core.exe"),
+            exe: PathBuf::from(r"C:\Program Files\KikuLink\kikulink-core.exe"),
             args: vec!["--agent".into(), "--pipe".into(), r"\\.\pipe\x y".into()],
             session: 1,
             identity: Identity::User,
         };
         assert_eq!(
             command_line(&l),
-            r#""C:\Program Files\BlueCaster\bluecaster-core.exe" --agent --pipe "\\.\pipe\x y""#
+            r#""C:\Program Files\KikuLink\kikulink-core.exe" --agent --pipe "\\.\pipe\x y""#
         );
     }
 

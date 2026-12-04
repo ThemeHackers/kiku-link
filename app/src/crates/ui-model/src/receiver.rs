@@ -330,7 +330,7 @@ pub fn update(m: &mut TestModel, i: &Inputs) -> Vec<String> {
     if m.measuring && m.left_idle && i.service_text != m.service_text {
         m.service_text = i.service_text.to_owned();
         if !i.service_text.is_empty() {
-            log.push(format!("BlueCaster: {}", i.service_text));
+            log.push(format!("KikuLink: {}", i.service_text));
         }
     }
     let link = m.steps.link.state;
@@ -747,7 +747,7 @@ mod tests {
             port: 51201,
             host: "sink-pi".to_owned(),
             bt_address: "DC:A6:32:01:02:03".to_owned(),
-            bt_name: "bluecaster-sink".to_owned(),
+            bt_name: "kikulink-sink".to_owned(),
             codecs: vec!["SBC".to_owned(), "LDAC".to_owned()],
             mtu: 1005,
             buffer_ms: 200,
@@ -948,7 +948,7 @@ mod tests {
         let log = run(&mut m, Some(&before), &connecting, 1200);
         assert_eq!(m.steps.configure.state, StepState::Running);
         // The core's status messages go to the log once each
-        assert_eq!(log, ["BlueCaster: status.connecting_device"]);
+        assert_eq!(log, ["KikuLink: status.connecting_device"]);
         let configured = state(St {
             stream: Some(recv(4, |s| s.packets = 900)),
             mtu: Some(679),

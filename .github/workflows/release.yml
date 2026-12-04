@@ -1,4 +1,4 @@
-# Build and publish BlueCaster Releases (win64 + arm64) to Supabase Storage (S3)
+# Build and publish KikuLink Releases (win64 + arm64) to Supabase Storage (S3)
 # and GitHub Releases using installer/build-release.ps1.
 # NOTE: Temporarily DISABLED (automatic triggers commented out and jobs guarded
 # with `if: false`) until explicitly enabled.
@@ -104,10 +104,10 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          BLUECASTER_UPDATER_PUBKEY: ${{ secrets.BLUECASTER_UPDATER_PUBKEY }}
-          BLUECASTER_SIGN_THUMBPRINT: ${{ secrets.BLUECASTER_SIGN_THUMBPRINT }}
-          BLUECASTER_SIGN_TIMESTAMP_URL: ${{ secrets.BLUECASTER_SIGN_TIMESTAMP_URL }}
-          BLUECASTER_UPDATE_BASE_URL: ${{ vars.BLUECASTER_UPDATE_BASE_URL }}
+          KIKULINK_UPDATER_PUBKEY: ${{ secrets.KIKULINK_UPDATER_PUBKEY }}
+          KIKULINK_SIGN_THUMBPRINT: ${{ secrets.KIKULINK_SIGN_THUMBPRINT }}
+          KIKULINK_SIGN_TIMESTAMP_URL: ${{ secrets.KIKULINK_SIGN_TIMESTAMP_URL }}
+          KIKULINK_UPDATE_BASE_URL: ${{ vars.KIKULINK_UPDATE_BASE_URL }}
         run: |
           pwsh installer/build-release.ps1 -Arch ${{ matrix.arch }} -OutDir dist -Repo "${{ github.repository }}"
           if (Test-Path dist/latest.json) {
@@ -118,7 +118,7 @@ jobs:
         with:
           name: release-${{ matrix.arch }}
           path: |
-            dist/BlueCaster-*
+            dist/KikuLink-*
             dist/latest-*.json
             dist/channel-release.json
           if-no-files-found: error
@@ -161,11 +161,11 @@ jobs:
       - name: Publish release assets to Supabase via Edge Function
         shell: pwsh
         env:
-          BLUECASTER_PUBLISH_TOKEN: ${{ secrets.BLUECASTER_PUBLISH_TOKEN }}
-          BLUECASTER_PUBLISH_URL: ${{ vars.BLUECASTER_PUBLISH_URL || 'https://nkmtfozqyohlzzrqjzwt.supabase.co/functions/v1/publish-release' }}
+          KIKULINK_PUBLISH_TOKEN: ${{ secrets.KIKULINK_PUBLISH_TOKEN }}
+          KIKULINK_PUBLISH_URL: ${{ vars.KIKULINK_PUBLISH_URL || 'https://nkmtfozqyohlzzrqjzwt.supabase.co/functions/v1/publish-release' }}
         run: |
-          if (-not $env:BLUECASTER_PUBLISH_TOKEN) {
-            Write-Host '::warning::BLUECASTER_PUBLISH_TOKEN not set; skipping Supabase publish.'
+          if (-not $env:KIKULINK_PUBLISH_TOKEN) {
+            Write-Host '::warning::KIKULINK_PUBLISH_TOKEN not set; skipping Supabase publish.'
             Remove-Item -Force -ErrorAction SilentlyContinue dist/channel-release.json
             exit 0
           }

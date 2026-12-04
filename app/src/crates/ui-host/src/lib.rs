@@ -1,5 +1,5 @@
-//! bluecaster.exe's side without the window: the connection to
-//! bluecaster-core.exe ([`connection`]), the service add-on ([`service`]),
+//! kikulink.exe's side without the window: the connection to
+//! kikulink-core.exe ([`connection`]), the service add-on ([`service`]),
 //! in-app updates ([`update`]), the process' log ([`logging`]), opening
 //! pages, folders and files ([`shell`]), starting again after a fatal
 //! failure ([`recovery`]), the one running instance ([`single_instance`])

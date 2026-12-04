@@ -47,7 +47,7 @@ app/src/ui/src-tauri/
 __pycache__/
 *.pyc
 tools/emu/out/
-tools/linux_sink/bluecaster_sink_keys.json
+tools/linux_sink/kikulink_sink_keys.json
 
 # IDE / editor
 .vs/

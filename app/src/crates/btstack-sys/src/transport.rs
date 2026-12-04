@@ -774,7 +774,7 @@ pub(crate) fn pump(mut raw: impl FnMut(u8, &[u8])) {
     if !RAW.with(|r| r.get()) {
         for _ in 0..sent {
             // SAFETY: on the run loop thread; the shim checks for a handler.
-            unsafe { crate::ffi::bluecaster_transport_packet_sent() };
+            unsafe { crate::ffi::kikulink_transport_packet_sent() };
         }
     }
     loop {
@@ -808,7 +808,7 @@ pub(crate) fn pump(mut raw: impl FnMut(u8, &[u8])) {
 /// Whether BTstack has a connection for the handle
 fn link_known(handle: u16) -> bool {
     // SAFETY: on the run loop thread; BTstack only looks the handle up.
-    unsafe { crate::ffi::bluecaster_acl_link_known(handle) != 0 }
+    unsafe { crate::ffi::kikulink_acl_link_known(handle) != 0 }
 }
 
 /// Holds `acl` back if BTstack does not know its connection yet (true)
@@ -822,7 +822,7 @@ fn early_hold(acl: &[u8]) -> bool {
     if held && first {
         tracing::debug!(target: "hci", "holding ACL data until its connection is known");
         // SAFETY: on the run loop thread.
-        unsafe { crate::ffi::bluecaster_timer_start(TIMER_EARLY_ACL, crate::early_acl::HOLD_LIMIT_MS) };
+        unsafe { crate::ffi::kikulink_timer_start(TIMER_EARLY_ACL, crate::early_acl::HOLD_LIMIT_MS) };
     }
     if overfull {
         early_release(true);
@@ -852,7 +852,7 @@ fn early_release(all: bool) {
     );
     if !still {
         // SAFETY: on the run loop thread.
-        unsafe { crate::ffi::bluecaster_timer_stop(TIMER_EARLY_ACL) };
+        unsafe { crate::ffi::kikulink_timer_stop(TIMER_EARLY_ACL) };
     }
     let hidden = le_hidden();
     for mut p in packets {
@@ -883,7 +883,7 @@ fn gate_hold(acl: &[u8]) -> bool {
     if held && first {
         tracing::debug!(target: "hci", "holding a channel request until its link is encrypted");
         // SAFETY: on the run loop thread.
-        unsafe { crate::ffi::bluecaster_timer_start(TIMER_ENCRYPTION_GATE, HOLD_LIMIT_MS) };
+        unsafe { crate::ffi::kikulink_timer_start(TIMER_ENCRYPTION_GATE, HOLD_LIMIT_MS) };
     }
     if overfull {
         gate_release(true);
@@ -919,7 +919,7 @@ fn gate_release(all: bool) {
     );
     if !still {
         // SAFETY: on the run loop thread.
-        unsafe { crate::ffi::bluecaster_timer_stop(TIMER_ENCRYPTION_GATE) };
+        unsafe { crate::ffi::kikulink_timer_stop(TIMER_ENCRYPTION_GATE) };
     }
     let hidden = le_hidden();
     for mut p in packets {
@@ -960,7 +960,7 @@ fn deliver(packet_type: u8, buf: &mut [u8], hidden: bool) {
     if buf.len() <= u16::MAX as usize {
         // SAFETY: on the run loop thread; buf is valid for its length;
         // the shim copies it and checks the size.
-        let ok = unsafe { crate::ffi::bluecaster_transport_deliver(packet_type, buf.as_ptr(), buf.len() as u16) };
+        let ok = unsafe { crate::ffi::kikulink_transport_deliver(packet_type, buf.as_ptr(), buf.len() as u16) };
         if ok == 0 {
             tracing::warn!(target: "hci", "dropped an incoming HCI packet of {} bytes", buf.len());
         }

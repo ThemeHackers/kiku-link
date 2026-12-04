@@ -7,17 +7,17 @@ nav_order: 3.7
 # Integration (IPC)
 {: .no_toc }
 
-A third-party tool can talk to the BlueCaster core to:
+A third-party tool can talk to the KikuLink core to:
 
 - show the stream state
 - start and stop profiles
 - set the volume
-- reach the headphones' own services over BlueCaster's Bluetooth link
+- reach the headphones' own services over KikuLink's Bluetooth link
 
 Tools that do this are listed on [Works With](works-with).
 
 {: .warning }
-> The protocol may still change between versions. The source of truth is [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) and the TypeScript types generated from it in [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/src/crates/ipc/bindings). This page explains how to use them; it does not list every field.
+> The protocol may still change between versions. The source of truth is [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) and the TypeScript types generated from it in [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/src/crates/ipc/bindings). This page explains how to use them; it does not list every field.
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -27,33 +27,33 @@ Tools that do this are listed on [Works With](works-with).
 
 ## Connecting
 
-The core (`bluecaster-core.exe`) runs whenever BlueCaster runs, with or without the window. The core listens on a named pipe for the user it runs as:
+The core (`kikulink-core.exe`) runs whenever KikuLink runs, with or without the window. The core listens on a named pipe for the user it runs as:
 
 ```
-\\.\pipe\bluecaster-<user SID>
+\\.\pipe\kikulink-<user SID>
 ```
 
 - `<user SID>` is the logged-on user's SID string (`S-1-5-21-...`), for example from `whoami /user`.
 - Each user has their own core and pipe. The pipe's DACL admits only that user, and remote clients are refused.
 - The pipe is in byte mode.
-- Several clients can be connected at once (the BlueCaster window is one of them). Each client gets the same state and events.
+- Several clients can be connected at once (the KikuLink window is one of them). Each client gets the same state and events.
 - To check whether the core is running, look for the pipe, not the core's mutex. If the pipe does not exist, the core is not running.
-- Development builds started with `BLUECASTER_INSTANCE=<name>` listen on `\\.\pipe\bluecaster-<SID>-<name>` instead, so they can run alongside the installed version.
+- Development builds started with `KIKULINK_INSTANCE=<name>` listen on `\\.\pipe\kikulink-<SID>-<name>` instead, so they can run alongside the installed version.
 
 {: .note }
-Through 2.0.x the pipe was named `\\.\pipe\a2dpwb-<user SID>`. BlueCaster 3.0.0 serves **both** names, and keeps serving the old one for at least 6 months after 3.0.0. A client should try `bluecaster-<user SID>` first and fall back to the old name. The protocol version stays 1.
+Through 2.0.x the pipe was named `\\.\pipe\a2dpwb-<user SID>`. KikuLink serves **both** names, and keeps serving the old one for at least 6 months after 3.0.0. A client should try `kikulink-<user SID>` first and fall back to the old name. The protocol version stays 1.
 
 ### The service pipe
 
-The BlueCaster service is a developer-mode prototype that lets Bluetooth keyboards and mice work on the sign-in screen. On a PC with the service installed, the core runs as a Windows service. The per-user pipe does not exist then. Instead, the core serves one pipe for all users:
+The KikuLink service is a developer-mode prototype that lets Bluetooth keyboards and mice work on the sign-in screen. On a PC with the service installed, the core runs as a Windows service. The per-user pipe does not exist then. Instead, the core serves one pipe for all users:
 
 ```
-\\.\pipe\bluecaster-service
+\\.\pipe\kikulink-service
 ```
 
 #### Finding and opening the pipe
 
-- Try `bluecaster-<user SID>` first, then `bluecaster-service`.
+- Try `kikulink-<user SID>` first, then `kikulink-service`.
 - The service serves no pipe under the old name.
 - Frames, the handshake and requests are the same on both pipes.
 - Open the pipe with `GENERIC_READ | FILE_WRITE_DATA` only. Add `FILE_WRITE_ATTRIBUTES` to change the pipe's mode.
@@ -63,14 +63,14 @@ The service pipe refuses clients that ask for `GENERIC_WRITE`, because that acce
 
 #### Checking the server
 
-To check that the server really is BlueCaster, compare the pipe's server process ID (`GetNamedPipeServerProcessId`) with the process ID of the `BlueCaster` service (`QueryServiceStatusEx`). While the service is stopped, another program could create a pipe with that name.
+To check that the server really is KikuLink, compare the pipe's server process ID (`GetNamedPipeServerProcessId`) with the process ID of the `KikuLink` service (`QueryServiceStatusEx`). While the service is stopped, another program could create a pipe with that name.
 
 #### Requests that behave differently
 
 | Error | When | What to do |
 |:--|:--|:--|
-| `ipc.needs_admin` | Requests that change the whole PC, such as developer mode, adapter drivers or adding keyboards and mice. A tool cannot grant administrator approval | Ask the user to make the change in the BlueCaster window. The window asks Windows for approval |
-| `ipc.not_in_service` | Some requests, when the core runs as a service. `app.quit` is one of them, because the service must keep running for keyboards and mice | Use `app.close` instead. `app.close` stops streaming and closes the BlueCaster window and tray icon |
+| `ipc.needs_admin` | Requests that change the whole PC, such as developer mode, adapter drivers or adding keyboards and mice. A tool cannot grant administrator approval | Ask the user to make the change in the KikuLink window. The window asks Windows for approval |
+| `ipc.not_in_service` | Some requests, when the core runs as a service. `app.quit` is one of them, because the service must keep running for keyboards and mice | Use `app.close` instead. `app.close` stops streaming and closes the KikuLink window and tray icon |
 
 ### Frames
 
@@ -90,7 +90,7 @@ Frames over 4 MiB are refused.
    `client` is any name and version you choose. The name appears in the core's log.
 2. The core answers with `welcome`, or with `reject` and closes the pipe (wrong protocol version, or no hello):
    ```json
-   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. The core sends a `snapshot` with its whole state, then `event`s.
@@ -100,7 +100,7 @@ The protocol version must match exactly. Backward-compatible additions are annou
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant B as bluecaster-core
+    participant B as kikulink-core
     C->>B: hello (protocol 1)
     alt protocol matches
         B-->>C: welcome (features)
@@ -144,7 +144,7 @@ A client needs no state of its own. The client keeps the last snapshot and appli
 
 ### The active adapter
 
-`adapter.active` is the USB adapter BlueCaster is using. The field is `null` while no adapter is open: before the first scan or connection, and while Bluetooth restarts.
+`adapter.active` is the USB adapter KikuLink is using. The field is `null` while no adapter is open: before the first scan or connection, and while Bluetooth restarts.
 
 ```json
 "active": {"display_name": "RTL8761BU (0x2357:0x0604)", "windows_name": "TP-Link UB500 Adapter", "vid": 9047, "pid": 1540, "vendor": "Realtek", "chip": "RTL8761BU", "bt_version": "5.1"}
@@ -183,7 +183,7 @@ When the core shuts down, it sends the event `bye` and closes the pipe.
 ```
 
 - `code` is meant for programs (`adapter.driver_missing`, `app.streaming`, ...).
-- `message` is a translation key from BlueCaster's language files ([`app/lang`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/lang)) with printf-style arguments, like the status texts in the state.
+- `message` is a translation key from KikuLink's language files ([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/lang)) with printf-style arguments, like the status texts in the state.
 - A tool can look up the key there, or show its own text for the code.
 
 ### Methods
@@ -215,7 +215,7 @@ To change a single setting, use the [quick controls](#quick-controls) instead of
 
 #### Use with care
 
-The BlueCaster window uses these methods. A tool should use them only with care:
+The KikuLink window uses these methods. A tool should use them only with care:
 
 - `profile.save` / `profile.delete`
 - `settings.set`: replaces **all** settings. Send the latest `settings` with your change, never a partial object.
@@ -239,7 +239,7 @@ The full list with parameters and results is the `Method` enum in `protocol.rs`.
 
 ## RFCOMM passthrough
 
-Available when `welcome.features` contains `"rfcomm"` (2.0.2-beta.10 and later). The passthrough lets a tool reach the headphones' own RFCOMM services (vendor control apps: battery, noise control, EQ) over BlueCaster's existing link. Windows itself does not see headphones connected through BlueCaster.
+Available when `welcome.features` contains `"rfcomm"` (2.0.2-beta.10 and later). The passthrough lets a tool reach the headphones' own RFCOMM services (vendor control apps: battery, noise control, EQ) over KikuLink's existing link. Windows itself does not see headphones connected through KikuLink.
 
 ### Opening a channel
 
@@ -249,7 +249,7 @@ Available when `welcome.features` contains `"rfcomm"` (2.0.2-beta.10 and later).
 - `uuid` is a full 128-bit UUID or a 16-bit `"xxxx"` on the Bluetooth base UUID.
 - The answer comes within 20 s, even when queued behind other opens, so wait at least 25 s.
 - Errors: `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
-- The headset and hands-free services (`1108`, `1112`, `111E`, `111F`) are refused with `rfcomm.service_reserved`, in either UUID form. BlueCaster uses them for the headset microphone.
+- The headset and hands-free services (`1108`, `1112`, `111E`, `111F`) are refused with `rfcomm.service_reserved`, in either UUID form. KikuLink uses them for the headset microphone.
 - The passthrough needs a Classic (A2DP) connection. For a device connected over LE Audio, `rfcomm.open` always returns `rfcomm.not_connected`.
 
 ### Sending and receiving
@@ -292,20 +292,20 @@ Available when `welcome.features` contains `"media_button"`. Every client receiv
 | `le_audio` | `true` when the event came from LE Audio headphones |
 
 - Headphones send `play` or `pause` depending on whether they think audio is playing. That guess can be out of date. To toggle playback, treat both the same.
-- BlueCaster still passes play/pause, next, previous and stop to Windows as media keys. If your tool handles the buttons itself, ask the user to turn off **Audio Devices > Control playback with the audio device's buttons**. The events still arrive when that setting is off.
+- KikuLink still passes play/pause, next, previous and stop to Windows as media keys. If your tool handles the buttons itself, ask the user to turn off **Audio Devices > Control playback with the audio device's buttons**. The events still arrive when that setting is off.
 
 ## Quick controls
 
 Available when `welcome.features` contains `"tool_controls"`. Each method changes one setting, so a tool never has to send a whole profile.
 
 {: .warning }
-**Experimental until BlueCaster 3.1.** The method names and parameters may still change based on feedback. An incompatible change replaces `"tool_controls"` with a new feature name, so a tool can tell which version the core supports.
+**Experimental until KikuLink 3.1.** The method names and parameters may still change based on feedback. An incompatible change replaces `"tool_controls"` with a new feature name, so a tool can tell which version the core supports.
 
 ### For every quick control
 
 - `name` is the name of a saved profile. Leave `name` out to use the profile that is streaming, or the active profile when nothing is streaming.
 - An unknown name returns `profile.not_found`.
-- The change is saved to the profile and applied to the stream, just like a change made in the BlueCaster window. Every client receives a `profiles` event.
+- The change is saved to the profile and applied to the stream, just like a change made in the KikuLink window. Every client receives a `profiles` event.
 - Sending the current value changes nothing.
 
 ### Microphone
@@ -335,10 +335,10 @@ Available when `welcome.features` contains `"tool_controls"`. Each method change
 - **New fields.** The core adds fields to the state and to events over time.
   - Ignore unknown fields; do not reject a message because of them.
   - New event kinds are added the same way: skip an event whose `kind` you do not know.
-- **Rename in 3.0.0** ([#193](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/193)):
-  - The pipe becomes `\\.\pipe\bluecaster-<SID>`. Try `bluecaster-<SID>` first and fall back to `a2dpwb-<SID>`.
+- **Pipe and mutex names** (upstream #193):
+  - The pipe is `\\.\pipe\kikulink-<SID>`. Try `kikulink-<SID>` first and fall back to `a2dpwb-<SID>`.
   - The core keeps listening on `\\.\pipe\a2dpwb-<SID>` as well, with the same protocol, for at least 6 months after 3.0.0. The removal is announced in the release notes first.
-  - The core's mutex becomes `Local\BlueCaster_Core`. The core keeps holding `Local\A2DPWB_v2_Core` as well for the same period, and both removals are announced together.
+  - The core's mutex is `Local\KikuLink_Core`. The core keeps holding `Local\A2DPWB_v2_Core` as well for the same period, and both removals are announced together.
 
 ## Example
 
@@ -349,7 +349,7 @@ import json, struct, subprocess
 
 sid = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"],
                      capture_output=True, text=True).stdout.strip().split(",")[1].strip('"')
-pipe = open(rf"\\.\pipe\bluecaster-{sid}", "r+b", buffering=0)
+pipe = open(rf"\\.\pipe\kikulink-{sid}", "r+b", buffering=0)
 
 def send(msg):
     b = json.dumps(msg).encode()
@@ -382,4 +382,4 @@ while True:
         break
 ```
 
-To try a tool without touching the installed BlueCaster, run a development build with `BLUECASTER_INSTANCE` and `BLUECASTER_CONFIG_DIR` set (see [Building](building)) and connect to its pipe.
+To try a tool without touching the installed KikuLink, run a development build with `KIKULINK_INSTANCE` and `KIKULINK_CONFIG_DIR` set (see [Building](building)) and connect to its pipe.

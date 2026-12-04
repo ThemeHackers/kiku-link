@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # 加入晶片支援
 
-BlueCaster 直接驅動藍牙介面卡（WinUSB）。因此 BlueCaster 必須完成廠商 Windows 驅動程式所做的工作，介面卡才能運作。對許多晶片來說，這代表每次啟動都要載入韌體。
+KikuLink 直接驅動藍牙介面卡（WinUSB）。因此 KikuLink 必須完成廠商 Windows 驅動程式所做的工作，介面卡才能運作。對許多晶片來說，這代表每次啟動都要載入韌體。
 
 | 廠商 | 已支援 | 尚未在實際硬體上測試 | 尚無載入程式 |
 |:--|:--|:--|:--|
@@ -38,13 +38,13 @@ BlueCaster 直接驅動藍牙介面卡（WinUSB）。因此 BlueCaster 必須完
 ## 需要準備的東西
 
 - 該介面卡，插在 Windows 10 / 11 電腦上
-- BlueCaster 2.0.2 或更新版本（以下步驟只需要應用程式本身）
+- KikuLink 3.0 或更新版本（以下步驟只需要應用程式本身）
 - 若要撰寫載入程式：依照 [建置](building) 準備的建置環境，以及用來記錄 Windows 驅動程式動作的 [USBPcap](https://desowin.org/usbpcap/) 與 [Wireshark](https://www.wireshark.org/)
 
-## 步驟 1：將介面卡交給 BlueCaster
+## 步驟 1：將介面卡交給 KikuLink
 
 1. **設定 > 開發人員模式**：開啟
-2. **介面卡**：在該介面卡的卡片上按 **替換為 WinUSB 驅動程式**（Windows 會要求系統管理員權限）。對於 BlueCaster 尚無法使用的晶片，這個按鈕只有在開發人員模式下才能使用。
+2. **介面卡**：在該介面卡的卡片上按 **替換為 WinUSB 驅動程式**（Windows 會要求系統管理員權限）。對於 KikuLink 尚無法使用的晶片，這個按鈕只有在開發人員模式下才能使用。
 3. 如果卡片顯示 **請重新插拔或重新啟動 Windows**，請照著做。
 
 {: .warning }
@@ -56,7 +56,7 @@ BlueCaster 直接驅動藍牙介面卡（WinUSB）。因此 BlueCaster 必須完
 
 1. 在介面卡卡片的 **韌體** 區段按 **讀取晶片資訊**。
 2. 探測執行期間，藍牙堆疊會短暫停止。
-3. 檔案總管會開啟報告：設定資料夾（`%APPDATA%\BlueCaster`）內 `logs\probe\` 中的 `probe-<date>_<time>.json`。最多保留最新的 10 份。
+3. 檔案總管會開啟報告：設定資料夾（`%APPDATA%\KikuLink`）內 `logs\probe\` 中的 `probe-<date>_<time>.json`。最多保留最新的 10 份。
 
 ### 探測讀取的內容
 
@@ -82,10 +82,10 @@ BlueCaster 直接驅動藍牙介面卡（WinUSB）。因此 BlueCaster 必須完
 請指定介面卡的 VID:PID 或執行個體 ID（顯示在介面卡卡片上）：
 
 ```bat
-"%LOCALAPPDATA%\BlueCaster\bluecaster-core.exe" --cli -u 0e8d:7961 --probe
+"%LOCALAPPDATA%\KikuLink\kikulink-core.exe" --cli -u 0e8d:7961 --probe
 ```
 
-請先從系統匣結束 BlueCaster。同一時間只有一個程式能使用介面卡。
+請先從系統匣結束 KikuLink。同一時間只有一個程式能使用介面卡。
 
 ### 傳送回報
 
@@ -96,7 +96,7 @@ BlueCaster 直接驅動藍牙介面卡（WinUSB）。因此 BlueCaster 必須完
 
 如果報告太長，無法填入 issue，**Probe report** 欄位會保持空白，檔案總管則會顯示報告檔案。請將檔案拖曳到這個欄位；沒有這個檔案，GitHub 不會建立 issue。
 
-- 報告存放在 `%APPDATA%\BlueCaster\logs\probe`。檔名日期最新的就是最新的報告。
+- 報告存放在 `%APPDATA%\KikuLink\logs\probe`。檔名日期最新的就是最新的報告。
 - 報告包含介面卡的藍牙位址與名稱。報告不含任何與您耳機有關的資訊。
 - 開啟 HCI 擷取的 **診斷套件**（**診斷** 畫面）也會在 `probe/` 下附上探測報告。
 
@@ -125,12 +125,12 @@ BlueCaster 直接驅動藍牙介面卡（WinUSB）。因此 BlueCaster 必須完
 - 第一個 HCI Reset 之前的 **Bulk OUT** 資料：有些晶片透過 ACL 管道接收韌體。
 - **檔案的來源**：將傳送的資料與以下檔案比對：
   - 驅動程式資料夾中的檔案（裝置管理員 > 驅動程式詳細資料，或 `C:\Windows\System32\DriverStore\FileRepository\`）
-  - [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) 中該晶片的檔案（`mediatek/`、`qca/`）。這些檔案可以再散布，BlueCaster 的使用者也能下載。
+  - [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) 中該晶片的檔案（`mediatek/`、`qca/`）。這些檔案可以再散布，KikuLink 的使用者也能下載。
 
 記下驅動程式在各步驟之間等待的時間（請看擷取檔的時間戳記）。仍在重設中的晶片不會回應。
 
 {: .warning }
-請以擷取檔、探測報告與廠商文件為依據。請勿複製或密切參照 GPL 程式碼，例如 Linux 核心的 `btmtk` 或 `btqca` 驅動程式：BlueCaster 採用 Apache-2.0 或 MIT 授權，衍生自這些程式碼的載入程式無法收錄。
+請以擷取檔、探測報告與廠商文件為依據。請勿複製或密切參照 GPL 程式碼，例如 Linux 核心的 `btmtk` 或 `btqca` 驅動程式：KikuLink 採用 Apache-2.0 或 MIT 授權，衍生自這些程式碼的載入程式無法收錄。
 
 ## 不必建置也能試：晶片指令碼 {#chip-scripts}
 
@@ -147,7 +147,7 @@ BlueCaster 直接驅動藍牙介面卡（WinUSB）。因此 BlueCaster 必須完
 4. 按 **執行**。每一行的回應會顯示在下方。
 5. **顯示報告** 會開啟 `logs\probe\` 中的 `script-<date>_<time>.json`。報告中也包含指令碼。
 
-從命令列執行：`bluecaster-core --cli -u <adapter> --script <file>`。
+從命令列執行：`kikulink-core --cli -u <adapter> --script <file>`。
 
 ### 指令碼的各行
 
@@ -188,8 +188,8 @@ upload-bulk patch.bin fc09 01      # 同上，但走 bulk OUT 管道
 | Crate（套件） | 資料夾 | 內容 |
 |:--|:--|:--|
 | `bt-host` | `app/src/crates/bt-host` | 藍牙主機：載入程式、探測、晶片偵測 |
-| `bluecaster-core`（程式庫） | `app/src/crates/core` | 設定與介面卡：決定執行哪個載入程式 |
-| `bluecaster-core-exe` | `app/src/core` | 服務執行檔（`bluecaster-core.exe`）：處理視窗的請求、介面卡說明 |
+| `kikulink-core`（程式庫） | `app/src/crates/core` | 設定與介面卡：決定執行哪個載入程式 |
+| `kikulink-core-exe` | `app/src/core` | 服務執行檔（`kikulink-core.exe`）：處理視窗的請求、介面卡說明 |
 
 後兩者的名稱中都有「core」。`cargo -p` 使用的是上表中的套件名稱。
 
@@ -242,7 +242,7 @@ upload-bulk patch.bin fc09 01      # 同上，但走 bulk OUT 管道
 
 **韌體檔案**：載入程式會取得一個 `FileReader`，並以 **不含資料夾的檔名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）要求檔案。應用程式會依照 linux-firmware 的配置，在兩個位置尋找：
 
-- 韌體資料夾（`%APPDATA%\BlueCaster\firmware`）
+- 韌體資料夾（`%APPDATA%\KikuLink\firmware`）
 - 其中的廠商子資料夾（`firmware\mediatek\`）。子資料夾在步驟 6 中設定。
 
 ### 模式
@@ -377,7 +377,7 @@ cargo test -p bt-host
 ### 文件
 
 13. `docs/setup.md` 與 `docs/*/setup.md`（所有語言）中的晶片表格：比照 Intel 新增一列。
-    - 這一列要寫出涵蓋的晶片、韌體檔案及存放位置：韌體資料夾（`%APPDATA%\BlueCaster\firmware`）或其中的 `<vendor>` 子資料夾。
+    - 這一列要寫出涵蓋的晶片、韌體檔案及存放位置：韌體資料夾（`%APPDATA%\KikuLink\firmware`）或其中的 `<vendor>` 子資料夾。
     - 視窗中的按鈕名稱，請依照各語言的 `app/lang/*.json`：**介面卡** 畫面為 `ui.nav.adapter`，開啟該資料夾的按鈕為 `firmware.open_folder`。
     - 整個廠商：從「Not supported」那一列中移除。部分晶片：保留該廠商，並寫出仍不支援的晶片。
     - 將該廠商加入 韌體一節開頭的句子（「Intel、MediaTek MT79xx、Qualcomm 與 Broadcom 介面卡可能需要各自的韌體檔案」）。
@@ -386,19 +386,19 @@ cargo test -p bt-host
 
 ## 步驟 7：在介面卡上實測
 
-1. 在儲存庫根目錄建置：`cargo build --release -p bluecaster-core-exe`。
+1. 在儲存庫根目錄建置：`cargo build --release -p kikulink-core-exe`。
 2. 結束已安裝的應用程式（從系統匣圖示）。
 3. 從命令列執行核心，並進行 HCI 擷取：
 
    ```bat
-   target\release\bluecaster-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
+   target\release\kikulink-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
    ```
 
 4. 查看記錄：記錄會顯示每個步驟。`loader.pklg` 可在 Wireshark 中開啟，依序列出每個命令、事件與控制傳輸。
 5. 拔下介面卡（或關機）後再試一次。晶片冷啟動時下載必須成功，韌體已在執行時則不做任何事。
 
 {: .note }
-如果有多張介面卡使用 WinUSB，即使指定了 `-u`，BlueCaster 也會優先使用 Realtek 介面卡並套用其晶片設定。請將 **介面卡 > 藍牙晶片** 設為 **非 Realtek**，或測試時只讓您的介面卡使用 WinUSB。
+如果有多張介面卡使用 WinUSB，即使指定了 `-u`，KikuLink 也會優先使用 Realtek 介面卡並套用其晶片設定。請將 **介面卡 > 藍牙晶片** 設為 **非 Realtek**，或測試時只讓您的介面卡使用 WinUSB。
 
 接著透過視窗測試：
 

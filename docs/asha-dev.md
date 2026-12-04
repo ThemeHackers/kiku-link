@@ -13,7 +13,7 @@ No real hearing aid has been tested.
 
 ## What it does
 
-BlueCaster sends sound to hearing aids the way Android does: with ASHA (Audio
+KikuLink sends sound to hearing aids the way Android does: with ASHA (Audio
 Streaming for Hearing Aids) over Bluetooth LE. ASHA works from the window and
 from the command line, in two modes:
 
@@ -45,10 +45,10 @@ Hearing aids have their own switch. They need Bluetooth LE, but not LE Audio.
    is not connected to a phone.
 3. Scan on Audio Devices. A hearing aid is listed with the tag **Hearing
    aid**. A pair appears as one entry.
-4. Add the hearing aid and connect to it. BlueCaster finds the other side of
+4. Add the hearing aid and connect to it. KikuLink finds the other side of
    a pair automatically.
 
-If BlueCaster does not find the other side within 4 seconds:
+If KikuLink does not find the other side within 4 seconds:
 
 - the connected hearing aid plays both sides mixed
 - the status shows that only one is connected
@@ -79,7 +79,7 @@ The status line shows what the hearing aid is doing:
 
 - **Connected. Connecting to the hearing aid...**
 - **Connected. The hearing aid is playing too.**
-- **Connected. The hearing aid was not found.** BlueCaster keeps searching
+- **Connected. The hearing aid was not found.** KikuLink keeps searching
   every 5 seconds.
 - **Connected. To use the hearing aid, turn on "Use hearing aids
   (experimental)" on Adapters.**
@@ -87,7 +87,7 @@ The status line shows what the hearing aid is doing:
 ## From the command line
 
 {: .note }
-Quit BlueCaster from the tray first. Only one program can use the adapter
+Quit KikuLink from the tray first. Only one program can use the adapter
 at a time.
 
 1. Turn off Bluetooth on the phone. A hearing aid advertises only while
@@ -95,7 +95,7 @@ at a time.
 2. List the LE devices nearby to find the hearing aid's address:
 
    ```powershell
-   bluecaster-core.exe --cli --le-probe
+   kikulink-core.exe --cli --le-probe
    ```
 
 3. Start the stream.
@@ -103,13 +103,13 @@ at a time.
    A hearing aid, or a pair by the address of either side, with system audio:
 
    ```powershell
-   bluecaster-core.exe --cli --asha <address>
+   kikulink-core.exe --cli --asha <address>
    ```
 
    One hearing aid alongside an A2DP device, delayed 60 ms:
 
    ```powershell
-   bluecaster-core.exe --cli -d <A2DP address> --asha <address> --asha-delay 60
+   kikulink-core.exe --cli -d <A2DP address> --asha <address> --asha-delay 60
    ```
 
 | Option | What it does |
@@ -118,7 +118,7 @@ at a time.
 | `--asha-delay <ms>` | delays the hearing aids by 0 to 500 ms |
 | `--test-tone` | plays 1 kHz on the left and 1.5 kHz on the right instead of system audio |
 
-The first connection pairs the hearing aid with BlueCaster. A hearing aid
+The first connection pairs the hearing aid with KikuLink. A hearing aid
 that is paired with a phone may need to be put in pairing mode.
 
 ## How it works
@@ -150,13 +150,13 @@ The window and the command line start the same sessions.
 
 The steps follow Android's
 [ASHA specification](https://source.android.com/docs/core/connect/bluetooth/asha).
-Where the specification leaves a choice, BlueCaster follows what Android itself sends.
+Where the specification leaves a choice, KikuLink follows what Android itself sends.
 
 1. Connect with the parameters ASHA streams on (20 ms interval, latency 10,
    supervision timeout 1 s), pair the hearing aid, then read its GATT
    services.
    - Some hearing aids drop a new link within the first few connection events (0x3E).
-   - When this happens, BlueCaster searches for the hearing aid again and
+   - When this happens, KikuLink searches for the hearing aid again and
      reconnects, for up to a minute.
    - Many hearing aids advertise with a new private address after such a drop.
 2. Request the link parameters ASHA streams on:
@@ -182,37 +182,37 @@ Where the specification leaves a choice, BlueCaster follows what Android itself 
 Fallbacks:
 
 - A controller without the 2M PHY rejects the PHY request, and the stream runs on 1M.
-- If the interval does not reach 20 ms within 3 seconds, BlueCaster
+- If the interval does not reach 20 ms within 3 seconds, KikuLink
   logs a warning and starts anyway.
 
 ### Private addresses
 
 Many hearing aids advertise with a private address that changes every few
-minutes. BlueCaster still finds them:
+minutes. KikuLink still finds them:
 
-- During a scan, BlueCaster remembers the side and HiSyncId that each hearing
+- During a scan, KikuLink remembers the side and HiSyncId that each hearing
   aid advertises.
-- When a saved address no longer appears, BlueCaster connects to the hearing
+- When a saved address no longer appears, KikuLink connects to the hearing
   aid with the same side and HiSyncId.
 - The scan list then shows that hearing aid under its saved entry. A hearing
   aid that changes its address during a scan is listed only once.
-- BlueCaster saves the side and HiSyncId of each connected hearing aid in
+- KikuLink saves the side and HiSyncId of each connected hearing aid in
   `pairing\hearing_aids.txt`, so it still recognizes saved hearing aids
   after a restart.
 - After the first pairing, the stored keys also identify the hearing aid's
   new addresses.
-- When BlueCaster closes, it forgets the hearing aids it only saw nearby.
+- When KikuLink closes, it forgets the hearing aids it only saw nearby.
 
 ### Send queue
 
 Each hearing aid has a queue of four SDUs (80 ms). When a hearing aid cannot
-keep up, BlueCaster drops the oldest SDU, so the sound never falls behind.
+keep up, KikuLink drops the oldest SDU, so the sound never falls behind.
 
 ### Bimodal
 
 - The hearing aid's encode thread gets a copy of what the A2DP stream captures.
-- BlueCaster does not measure the delay between the two paths. Set the delay by ear.
-- When the hearing aid disconnects, BlueCaster searches for it every 5 seconds
+- KikuLink does not measure the delay between the two paths. Set the delay by ear.
+- When the hearing aid disconnects, KikuLink searches for it every 5 seconds
   while the A2DP stream keeps playing.
 
 ## Testing
@@ -245,9 +245,9 @@ Each case checks:
 - **Testing with real hearing aids.** Expect differences in pairing, private
   addresses and connection parameters.
 - **Telling one side when the other side disconnects (status 0).** When a
-  hearing aid disconnects, BlueCaster sets up the whole stream again instead
+  hearing aid disconnects, KikuLink sets up the whole stream again instead
   (up to 3 times, with auto-reconnect on).
-- **Remembering the pair.** BlueCaster searches for the other side at every
+- **Remembering the pair.** KikuLink searches for the other side at every
   connection.
 - **Bimodal volume.** The hearing aid's volume is a setting on the device's
   card. The volume slider and Windows Volume Sync still change only the A2DP

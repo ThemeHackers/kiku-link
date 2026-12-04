@@ -1,7 +1,7 @@
 //! AirPods: the battery of each bud and of the case, noise control and where
 //! the buds are, over the earbuds' own control protocol on classic L2CAP
 //! (issue #595). Windows' own Bluetooth never sees earbuds connected to
-//! BlueCaster's adapter, so apps that read them there cannot.
+//! KikuLink's adapter, so apps that read them there cannot.
 //!
 //! Written from a fact sheet on the AirPods control protocol
 //! (docs/clean-room.md, "Exception: headphone control messages").

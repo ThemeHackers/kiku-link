@@ -525,7 +525,7 @@ pub struct Choices {
 impl Default for Choices {
     fn default() -> Choices {
         Choices {
-            name: "BlueCaster".to_owned(),
+            name: "KikuLink".to_owned(),
             code: String::new(),
             quality: Quality::Hq,
             latency: Latency::Normal,

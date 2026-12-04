@@ -1,5 +1,5 @@
 //! WinUSB assignment and restore through the elevated helper
-//! bluecaster-driver.exe (the core itself never runs as administrator).
+//! kikulink-driver.exe (the core itself never runs as administrator).
 //!
 //! The helper writes its JSON result to a file we name (an elevated process
 //! started with ShellExecuteEx gives no stdout). The "previous driver"
@@ -36,12 +36,12 @@ fn unverified_with_record(code: u32, result: &Value) -> bool {
 
 /// File of the assignment record of an adapter
 fn record_path(state: &CoreState, instance_id: &str) -> PathBuf {
-    bluecaster_core::paths::driver_record_file(&state.config_dir(), instance_id)
+    kikulink_core::paths::driver_record_file(&state.config_dir(), instance_id)
 }
 
 /// Where the helper reports the step it is at (removed after the run)
 fn progress_path(state: &CoreState) -> PathBuf {
-    bluecaster_core::paths::driver_progress_file(&state.config_dir())
+    kikulink_core::paths::driver_progress_file(&state.config_dir())
 }
 
 /// How often the helper's progress file is looked at while it runs
@@ -108,7 +108,7 @@ pub(crate) fn run_with(
     let mut all: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     // The elevated run's log next to the core's (the helper appends to it,
     // in a folder that must exist)
-    let log = bluecaster_core::paths::driver_log_file(config, &bluecaster_core::paths::today());
+    let log = kikulink_core::paths::driver_log_file(config, &kikulink_core::paths::today());
     if let Some(dir) = log.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -159,7 +159,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// BlueCaster's LE bonds as Windows keeps LE keys (`windows-keys`'
+/// KikuLink's LE bonds as Windows keeps LE keys (`windows-keys`'
 /// format): LTK and IRK least significant octet first, ERand as a number
 fn le_keys_for_windows(bonds: &[bt_host::le_bond_file::StoredLeBond]) -> Vec<Value> {
     bonds
@@ -189,11 +189,11 @@ fn le_keys_to_windows(state: &CoreState) -> bool {
     s.debug_mode && s.dev_debug.le_keys_to_windows
 }
 
-/// BlueCaster's LE bonds for the adapter with the address `radio`, from
+/// KikuLink's LE bonds for the adapter with the address `radio`, from
 /// that adapter's bond file (a device has other keys for another adapter);
 /// None when it cannot be read
 fn stored_le_bonds(config: &Path, radio: &str) -> Option<Vec<bt_host::le_bond_file::StoredLeBond>> {
-    let shared = bluecaster_core::paths::le_bonds_file(config);
+    let shared = kikulink_core::paths::le_bonds_file(config);
     match bt_host::le_bond_file::read_for_adapter(&shared, bt_host::parse_addr(radio).as_ref()) {
         Ok(bonds) => Some(bonds),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
@@ -204,7 +204,7 @@ fn stored_le_bonds(config: &Path, radio: &str) -> Option<Vec<bt_host::le_bond_fi
     }
 }
 
-/// For `restore --keys`: the adapter's address and BlueCaster's link keys
+/// For `restore --keys`: the adapter's address and KikuLink's link keys
 /// (and its LE keys while developer mode asks for them), written to the
 /// pairing folder (never in a bundle); None without any. Plain text: the
 /// elevated helper may run as another administrator, whom the current
@@ -213,7 +213,7 @@ fn keys_for_windows(state: &CoreState, instance_id: &str) -> Option<PathBuf> {
     let (_, s) = state.snapshot();
     let radio = s.adapter.adapters.iter().find(|a| a.instance_id == instance_id)?.address.clone()?;
     let config = state.config_dir();
-    let store = bt_host::link_keys::FileLinkKeyStore::open(&bluecaster_core::paths::link_keys_file(&config));
+    let store = bt_host::link_keys::FileLinkKeyStore::open(&kikulink_core::paths::link_keys_file(&config));
     let keys: Vec<Value> = store
         .entries()
         .iter()
@@ -229,7 +229,7 @@ fn keys_for_windows(state: &CoreState, instance_id: &str) -> Option<PathBuf> {
     if keys.is_empty() && le.is_empty() {
         return None;
     }
-    let path = bluecaster_core::paths::keys_for_windows_file(&config);
+    let path = kikulink_core::paths::keys_for_windows_file(&config);
     let text = serde_json::to_vec(&serde_json::json!({ "radio": radio, "keys": keys, "le_keys": le })).ok()?;
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -243,7 +243,7 @@ fn keys_for_windows(state: &CoreState, instance_id: &str) -> Option<PathBuf> {
     }
 }
 
-/// Windows' keys that BlueCaster's replaced, added to the backup in the
+/// Windows' keys that KikuLink's replaced, added to the backup in the
 /// pairing folder (per device and kind the one replaced last), encrypted
 /// for the Windows user: Windows kept them readable by SYSTEM only. The
 /// log gets numbers only; the LE line only when LE keys were asked for.
@@ -278,10 +278,10 @@ fn keep_replaced_keys(config: &Path, instance_id: &str, result: &Value, le_asked
     if entries.is_empty() {
         return;
     }
-    let path = bluecaster_core::paths::replaced_windows_keys_file(config);
+    let path = kikulink_core::paths::replaced_windows_keys_file(config);
     let mut backup: Vec<Value> =
         win_sys::dpapi::read_secret(&path).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
-    let date = bluecaster_core::paths::today();
+    let date = kikulink_core::paths::today();
     let kind_of = |b: &Value| b.get("kind").and_then(Value::as_str).unwrap_or("link").to_string();
     for (kind, k) in entries {
         let address = k.get("address").and_then(Value::as_str).unwrap_or_default();
@@ -371,7 +371,7 @@ fn count_keys(ours: &KeyList, windows: &KeyList) -> ipc::KeyCounts {
         match windows.iter().find(|(a, _)| a == address) {
             Some((_, k)) if k == key => c.same += 1,
             Some(_) => c.differ += 1,
-            None => c.only_bluecaster += 1,
+            None => c.only_kikulink += 1,
         }
     }
     c.only_windows = windows.iter().filter(|(a, _)| !ours.iter().any(|(o, _)| o == a)).count() as u32;
@@ -390,7 +390,7 @@ fn le_entry(v: &Value) -> Option<(String, String)> {
     Some((address, format!("{} {ediv} {erand}", text("ltk"))))
 }
 
-/// dev.compare_windows_keys: BlueCaster's keys against Windows' for the
+/// dev.compare_windows_keys: KikuLink's keys against Windows' for the
 /// adapter `adapter` (the helper reads Windows', one administrator
 /// prompt). Numbers only, in the answer and in the log.
 pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Value, ErrorInfo> {
@@ -412,7 +412,7 @@ pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Val
         .collect();
     let windows_le: KeyList = list("le_keys").iter().filter_map(le_entry).collect();
     let config = state.config_dir();
-    let store = bt_host::link_keys::FileLinkKeyStore::open(&bluecaster_core::paths::link_keys_file(&config));
+    let store = bt_host::link_keys::FileLinkKeyStore::open(&kikulink_core::paths::link_keys_file(&config));
     let ours_classic: KeyList =
         store.entries().iter().map(|e| (bt_host::addr_str(&e.addr).to_uppercase(), hex(&e.key))).collect();
     let le = stored_le_bonds(&config, &radio).map(|bonds| {
@@ -443,7 +443,7 @@ pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, Error
     if let Some(p) = previous.as_deref() {
         args.extend(["--previous", p]);
     }
-    // BlueCaster's pairings go to Windows too: the devices it paired since
+    // KikuLink's pairings go to Windows too: the devices it paired since
     // gave up Windows' older keys (issue #86)
     let keys = keys_for_windows(state, instance_id);
     let keys_arg = keys.as_ref().map(|p| p.to_string_lossy().into_owned());
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn the_stage_file_is_read_as_the_window_shows_it() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-stage-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-stage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("driver-progress.json");
@@ -562,9 +562,9 @@ mod tests {
 
     #[test]
     fn replaced_windows_keys_are_kept_but_never_logged() {
-        let config = std::env::temp_dir().join(format!("bluecaster-replaced-{}", std::process::id()));
+        let config = std::env::temp_dir().join(format!("kikulink-replaced-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config);
-        std::fs::create_dir_all(bluecaster_core::paths::pairing_dir(&config)).unwrap();
+        std::fs::create_dir_all(kikulink_core::paths::pairing_dir(&config)).unwrap();
         let result = |key: &str| {
             serde_json::json!({
                 "ok": true,
@@ -580,7 +580,7 @@ mod tests {
         keep_replaced_keys(&config, TPLINK, &result("22"), false);
         // Nothing replaced: the backup stays
         keep_replaced_keys(&config, TPLINK, &serde_json::json!({ "keys_written": [] }), false);
-        let path = bluecaster_core::paths::replaced_windows_keys_file(&config);
+        let path = kikulink_core::paths::replaced_windows_keys_file(&config);
         let on_disk = std::fs::read(&path).unwrap();
         let backup: Vec<Value> = serde_json::from_slice(&win_sys::dpapi::read_secret(&path).unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(&config);
@@ -599,7 +599,7 @@ mod tests {
         let windows = list(&[("A", "1"), ("B", "9"), ("D", "4")]);
         assert_eq!(
             count_keys(&ours, &windows),
-            ipc::KeyCounts { same: 1, differ: 1, only_bluecaster: 1, only_windows: 1 }
+            ipc::KeyCounts { same: 1, differ: 1, only_kikulink: 1, only_windows: 1 }
         );
         // An LE device: LTK, EDIV and ERand; a missing ERand is 0
         let w = serde_json::json!({ "address": "c0:11:22:33:44:55", "ltk": "AB", "ediv": 0 });

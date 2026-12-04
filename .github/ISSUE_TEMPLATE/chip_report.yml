@@ -1,28 +1,28 @@
 name: Chip report
-description: What your adapter's chip says, whether BlueCaster works with it or not (MediaTek, Qualcomm, …)
+description: What your adapter's chip says, whether KikuLink works with it or not (MediaTek, Qualcomm, …)
 labels: ["chip support"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks! This report is what a contributor needs to add support for your adapter's chip ([Adding Chip Support](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/docs/chip-support.md)).
+        Thanks! This report is what a contributor needs to add support for your adapter's chip ([Adding Chip Support](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/chip-support.md)).
         After **Read chip info** (Adapters screen, developer mode), **Report on GitHub** fills in most of this form, usually including the probe report.
 
   - type: dropdown
     id: result
     attributes:
-      label: Does BlueCaster work with this adapter?
+      label: Does KikuLink work with this adapter?
       options:
         - "Yes, it works (a confirmation)"
         - "Partly: it connects, but with problems"
-        - "No: BlueCaster cannot use it"
+        - "No: KikuLink cannot use it"
     validations:
       required: true
 
   - type: input
     id: version
     attributes:
-      label: BlueCaster version
+      label: KikuLink version
       placeholder: e.g. 3.0.0
     validations:
       required: true
@@ -40,7 +40,7 @@ body:
     id: chip
     attributes:
       label: What the probe read
-      description: The summary line BlueCaster showed.
+      description: The summary line KikuLink showed.
       placeholder: e.g. MediaTek, USB 0E8D:0608, Bluetooth 5.2 (HCI 11), LMP subversion 0x1234, 10 of 11 requests answered
     validations:
       required: true
@@ -55,7 +55,7 @@ body:
     id: probe
     attributes:
       label: Probe report
-      description: "If this field is empty or shows only a file name, drag the newest probe-….json file here from `%APPDATA%\\BlueCaster\\logs\\probe` (paste the path into Explorer's address bar). The report contains the adapter's Bluetooth address and name, nothing about your headphones."
+      description: "If this field is empty or shows only a file name, drag the newest probe-….json file here from `%APPDATA%\\KikuLink\\logs\\probe` (paste the path into Explorer's address bar). The report contains the adapter's Bluetooth address and name, nothing about your headphones."
     validations:
       required: true
 

@@ -29,7 +29,7 @@ use usbip::{Radio, ToRadio};
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The USB IDs of the virtual controller Windows is given ([`usbip`]): not
-/// an adapter of BlueCaster's own
+/// an adapter of KikuLink's own
 pub const VIRTUAL_CONTROLLER_USB_ID: (u16, u16) = (0x1209, 0xBC03);
 /// Diagnostics' report (peripherals, transit times) and RSSI reads
 const TICK: Duration = Duration::from_secs(1);

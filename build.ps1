@@ -1,8 +1,8 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-One-step build of BlueCaster: bluecaster-core.exe, bluecaster-driver.exe and
-bluecaster.exe; optionally the checks, the decoder tool, the emulator test or
+One-step build of KikuLink: kikulink-core.exe, kikulink-driver.exe and
+kikulink.exe; optionally the checks, the decoder tool, the emulator test or
 the release files.
 
 .DESCRIPTION
@@ -19,8 +19,8 @@ Run from any folder (PowerShell 7):
 Switches combine (e.g. -Debug -Test -Emu); -Release takes only -Test and -Arch.
 
 Steps:
-  - `cargo build [--release] -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui`
-    (bluecaster-ui is the window, app/src/ui).
+  - `cargo build [--release] -p kikulink-core-exe -p kikulink-driver -p kikulink-ui`
+    (kikulink-ui is the window, app/src/ui).
   - -Test: cargo fmt --check, clippy -D warnings, cargo test --workspace,
     python tools/check_lang.py.
   - -Decoder (also -Emu): configures and builds tools/a2dp_decode (Release)
@@ -117,7 +117,7 @@ if (-not $Release) {
     # --- The three programs ---
     Write-Step "Programs: cargo build ($profileDir)"
     $cargoArgs = @('build', '--manifest-path', (Join-Path $repo 'Cargo.toml'),
-        '-p', 'bluecaster-core-exe', '-p', 'bluecaster-driver', '-p', 'bluecaster-ui')
+        '-p', 'kikulink-core-exe', '-p', 'kikulink-driver', '-p', 'kikulink-ui')
     if (-not $Debug) { $cargoArgs += '--release' }
     Invoke-Checked 'cargo build' { cargo @cargoArgs }
 
@@ -126,7 +126,7 @@ if (-not $Release) {
 }
 
 # --- The decoder tool (a CMake project of its own) ---
-$decoderExe = Join-Path $repo 'build/a2dp_decode/Release/bluecaster_decode.exe'
+$decoderExe = Join-Path $repo 'build/a2dp_decode/Release/kikulink_decode.exe'
 if ($Decoder -or $Emu) {
     Write-Step "Decoder: tools/a2dp_decode -> build/a2dp_decode ($cmake)"
     $decoderBuild = Join-Path $repo 'build/a2dp_decode'
@@ -150,12 +150,12 @@ if ($Test) {
 # --- Emulator end-to-end test ---
 if ($Emu) {
     Write-Step 'Emulator test: tools/emu/run_test.py'
-    $core = Join-Path $targetDir 'bluecaster-core.exe'
+    $core = Join-Path $targetDir 'kikulink-core.exe'
     # "sbc,ldac" arrives as one string with pwsh -File: split it here
     $more = @($Codecs -split '[,\s]+' | Where-Object { $_ })
     if ($more) { $more = @('--codecs') + $more }
     Invoke-Checked 'run_test.py' {
-        & $emuPython (Join-Path $repo 'tools/emu/run_test.py') --bluecaster $core --decoder $decoderExe @more
+        & $emuPython (Join-Path $repo 'tools/emu/run_test.py') --kikulink $core --decoder $decoderExe @more
     }
 }
 
@@ -168,7 +168,7 @@ if ($Release) {
 
 Write-Host ''
 Write-Host "Programs ($profileDir):" -ForegroundColor Green
-foreach ($name in 'bluecaster-core.exe', 'bluecaster.exe', 'bluecaster-driver.exe') {
+foreach ($name in 'kikulink-core.exe', 'kikulink.exe', 'kikulink-driver.exe') {
     $exe = Get-Item -LiteralPath (Join-Path $targetDir $name)
     Write-Host ("  {0}  ({1:N1} MB)" -f $exe.FullName, ($exe.Length / 1MB))
 }

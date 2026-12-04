@@ -14,8 +14,8 @@ adapter_found: boolean,
  */
 imported: Array<string>, 
 /**
- * The addresses BlueCaster has a key for already: it stays (the device
- * was paired with BlueCaster after Windows, Windows' key is an old one)
+ * The addresses KikuLink has a key for already: it stays (the device
+ * was paired with KikuLink after Windows, Windows' key is an old one)
  */
 kept: Array<string>, 
 /**

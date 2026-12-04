@@ -5,7 +5,7 @@
  */
 export type KeyCounts = { 
 /**
- * The same in BlueCaster and Windows
+ * The same in KikuLink and Windows
  */
 same: number, 
 /**
@@ -13,9 +13,9 @@ same: number,
  */
 differ: number, 
 /**
- * Only BlueCaster has keys of the device
+ * Only KikuLink has keys of the device
  */
-only_bluecaster: number, 
+only_kikulink: number,
 /**
  * Only Windows has keys of the device (for this adapter)
  */

@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # チップ対応の追加
 
-BlueCaster は Bluetooth アダプターを（WinUSB を通して）直接動かします。そのため、アダプターを使えるようにするためにメーカーの Windows ドライバーが行っている処理を、BlueCaster 自身が行う必要があります。多くのチップでは、起動のたびにファームウェアを読み込ませる処理です。
+KikuLink は Bluetooth アダプターを（WinUSB を通して）直接動かします。そのため、アダプターを使えるようにするためにメーカーの Windows ドライバーが行っている処理を、KikuLink 自身が行う必要があります。多くのチップでは、起動のたびにファームウェアを読み込ませる処理です。
 
 | メーカー | 対応済み | 実機では未検証 | ローダーがまだないもの |
 |:--|:--|:--|:--|
@@ -38,13 +38,13 @@ BlueCaster は Bluetooth アダプターを（WinUSB を通して）直接動か
 ## 必要なもの
 
 - そのアダプターと、それを挿した Windows 10 / 11 の PC
-- BlueCaster 2.0.2 以降（以下の手順はアプリだけで行えます）
+- KikuLink 3.0 以降（以下の手順はアプリだけで行えます）
 - ローダーを書く場合: [ビルド](building)で説明しているビルド環境と、Windows 自身のドライバーの動作を記録するための [USBPcap](https://desowin.org/usbpcap/) と [Wireshark](https://www.wireshark.org/)
 
-## 手順 1: アダプターを BlueCaster に渡す
+## 手順 1: アダプターを KikuLink に渡す
 
 1. **設定 > 開発者モード**: オン
-2. **アダプター**: そのアダプターのカードで **WinUSB ドライバーに置き換える** をクリックします（Windows が管理者の許可を求めます）。BlueCaster がまだ対応していないチップでは、このボタンは開発者モードのときだけ押せます。
+2. **アダプター**: そのアダプターのカードで **WinUSB ドライバーに置き換える** をクリックします（Windows が管理者の許可を求めます）。KikuLink がまだ対応していないチップでは、このボタンは開発者モードのときだけ押せます。
 3. カードに **挿し直すか Windows を再起動** と表示されたら、そのとおりにします。
 
 {: .warning }
@@ -56,7 +56,7 @@ BlueCaster は Bluetooth アダプターを（WinUSB を通して）直接動か
 
 1. アダプターのカードの **ファームウェア** 欄で **チップ情報を読む** をクリックします。
 2. プローブの実行中は、Bluetooth スタックが少しの間停止します。
-3. エクスプローラーでレポートが開きます。レポートは設定フォルダー（`%APPDATA%\BlueCaster`）の `logs\probe\` にある `probe-<date>_<time>.json` で、最新の 10 個が保存されます。
+3. エクスプローラーでレポートが開きます。レポートは設定フォルダー（`%APPDATA%\KikuLink`）の `logs\probe\` にある `probe-<date>_<time>.json` で、最新の 10 個が保存されます。
 
 ### プローブが読み取るもの
 
@@ -82,10 +82,10 @@ BlueCaster は Bluetooth アダプターを（WinUSB を通して）直接動か
 アダプターの VID:PID かインスタンス ID（アダプターのカードに表示されます）を指定します。
 
 ```bat
-"%LOCALAPPDATA%\BlueCaster\bluecaster-core.exe" --cli -u 0e8d:7961 --probe
+"%LOCALAPPDATA%\KikuLink\kikulink-core.exe" --cli -u 0e8d:7961 --probe
 ```
 
-先にトレイから BlueCaster を終了してください。アダプターは一度に 1 つのプログラムしか使えません。
+先にトレイから KikuLink を終了してください。アダプターは一度に 1 つのプログラムしか使えません。
 
 ### レポートを送る
 
@@ -96,7 +96,7 @@ BlueCaster は Bluetooth アダプターを（WinUSB を通して）直接動か
 
 レポートが長すぎて issue に入りきらない場合は、**Probe report** 欄が空のままになり、代わりにエクスプローラーにファイルが表示されます。そのファイルをこの欄にドラッグしてください。ファイルがないと GitHub は issue を作成しません。
 
-- レポートは `%APPDATA%\BlueCaster\logs\probe` にあります。ファイル名の日付がいちばん新しいものが最新のレポートです。
+- レポートは `%APPDATA%\KikuLink\logs\probe` にあります。ファイル名の日付がいちばん新しいものが最新のレポートです。
 - レポートにはアダプターの Bluetooth アドレスと名前が含まれます。ヘッドホンの情報は含まれません。
 - HCI キャプチャを含めた **診断パッケージ**（診断画面）にも、プローブのレポートが `probe/` に入ります。
 
@@ -125,12 +125,12 @@ BlueCaster は Bluetooth アダプターを（WinUSB を通して）直接動か
 - 最初の HCI Reset より前の **Bulk OUT** のデータ: ACL パイプでファームウェアを受け取るチップもあります。
 - **ファイルの入手元**: 送られたデータを、次のファイルと比べます。
   - ドライバーのフォルダーにあるファイル（デバイス マネージャー > ドライバーの詳細、または `C:\Windows\System32\DriverStore\FileRepository\`）
-  - [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) にあるそのチップのファイル（`mediatek/`、`qca/`）。これらは再配布でき、BlueCaster のユーザーも自分でダウンロードできます。
+  - [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) にあるそのチップのファイル（`mediatek/`、`qca/`）。これらは再配布でき、KikuLink のユーザーも自分でダウンロードできます。
 
 ドライバーが手順の間に入れている待ち時間（キャプチャのタイムスタンプでわかります）も書き留めてください。リセット中のチップは応答しません。
 
 {: .warning }
-キャプチャ、プローブのレポート、メーカーの資料をもとに作業してください。Linux カーネルの `btmtk` や `btqca` ドライバーのような GPL のコードを、コピーしたり、なぞって書いたりしないでください。BlueCaster は Apache-2.0 または MIT のライセンスなので、それらから派生したローダーは取り込めません。
+キャプチャ、プローブのレポート、メーカーの資料をもとに作業してください。Linux カーネルの `btmtk` や `btqca` ドライバーのような GPL のコードを、コピーしたり、なぞって書いたりしないでください。KikuLink は Apache-2.0 または MIT のライセンスなので、それらから派生したローダーは取り込めません。
 
 ## ビルドせずに試す: チップスクリプト {#chip-scripts}
 
@@ -147,7 +147,7 @@ BlueCaster は Bluetooth アダプターを（WinUSB を通して）直接動か
 4. **実行** をクリックします。各行の応答が下に表示されます。
 5. **レポートを表示** を押すと、`logs\probe\` の `script-<date>_<time>.json` が開きます。レポートにはスクリプトも含まれます。
 
-コマンドラインでは `bluecaster-core --cli -u <adapter> --script <file>` を使います。
+コマンドラインでは `kikulink-core --cli -u <adapter> --script <file>` を使います。
 
 ### スクリプトの行
 
@@ -188,8 +188,8 @@ upload-bulk patch.bin fc09 01      # 同じものを Bulk OUT パイプで
 | クレート（パッケージ） | フォルダー | 中身 |
 |:--|:--|:--|
 | `bt-host` | `app/src/crates/bt-host` | Bluetooth ホスト: ローダー、プローブ、チップの検出 |
-| `bluecaster-core`（ライブラリ） | `app/src/crates/core` | 設定とアダプター: どのローダーを動かすか |
-| `bluecaster-core-exe` | `app/src/core` | サービスの実行ファイル（`bluecaster-core.exe`）: ウィンドウからの要求、アダプターの説明 |
+| `kikulink-core`（ライブラリ） | `app/src/crates/core` | 設定とアダプター: どのローダーを動かすか |
+| `kikulink-core-exe` | `app/src/core` | サービスの実行ファイル（`kikulink-core.exe`）: ウィンドウからの要求、アダプターの説明 |
 
 下の 2 つは、どちらも名前に "core" が付いています。`cargo -p` には、表のパッケージ名を渡します。
 
@@ -242,7 +242,7 @@ upload-bulk patch.bin fc09 01      # 同じものを Bulk OUT パイプで
 
 **ファームウェアのファイル**: ローダーは `FileReader` を受け取り、**フォルダーを含まないファイル名**（`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`）でファイルを要求します。アプリは linux-firmware と同じ配置で、次の 2 か所を探します。
 
-- ファームウェアフォルダー（`%APPDATA%\BlueCaster\firmware`）
+- ファームウェアフォルダー（`%APPDATA%\KikuLink\firmware`）
 - その中のベンダーのサブフォルダー（`firmware\mediatek\`）。このサブフォルダーは手順 6 で設定します。
 
 ### パターン
@@ -377,7 +377,7 @@ Intel と同じように行います（`intel_loader` で検索してくださ�
 ### ドキュメント
 
 13. `docs/setup.md` と `docs/*/setup.md`（全言語）のチップの表: Intel と同じ形式の行を追加します。
-    - 行には、対応するチップ、ファームウェアのファイルとその置き場所（ファームウェアフォルダー `%APPDATA%\BlueCaster\firmware`、またはその `<vendor>` サブフォルダー）を書きます。
+    - 行には、対応するチップ、ファームウェアのファイルとその置き場所（ファームウェアフォルダー `%APPDATA%\KikuLink\firmware`、またはその `<vendor>` サブフォルダー）を書きます。
     - ウィンドウのボタンは、各言語の `app/lang/*.json` にあるとおりの名前で書きます（アダプター画面は `ui.nav.adapter`、ファームウェアフォルダーを開くボタンは `firmware.open_folder`）。
     - ベンダー全体の場合: "Not supported" の行から外します。一部のチップの場合: ベンダーはその行に残し、まだ対応していないチップを書きます。
     - ファームウェアの節の最初の文（「Intel、MediaTek MT79xx、Qualcomm、Broadcom のアダプターは、それぞれ専用のファームウェアファイルが必要になることがあります」）にそのベンダーを加えます。
@@ -386,12 +386,12 @@ Intel と同じように行います（`intel_loader` で検索してくださ�
 
 ## 手順 7: アダプターで試す
 
-1. リポジトリのルートでビルドします: `cargo build --release -p bluecaster-core-exe`。
+1. リポジトリのルートでビルドします: `cargo build --release -p kikulink-core-exe`。
 2. インストール済みのアプリを（トレイアイコンから）終了します。
 3. HCI キャプチャを取りながら、コアをコマンドラインで実行します。
 
    ```bat
-   target\release\bluecaster-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
+   target\release\kikulink-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
    ```
 
 4. ログを確認します。ログには各手順が記録されます。`loader.pklg` は Wireshark で開け、コマンド、イベント、コントロール転送がすべて順番に入っています。

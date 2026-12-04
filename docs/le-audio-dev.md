@@ -7,7 +7,7 @@ english_only: true
 
 # LE Audio (experimental) - developer note
 
-BlueCaster can stream to LE Audio devices as a **BAP unicast client** (audio
+KikuLink can stream to LE Audio devices as a **BAP unicast client** (audio
 source). It sends LC3 over Connected Isochronous Streams (CIS), on the same
 BTstack session and WinUSB adapter as A2DP.
 
@@ -51,7 +51,7 @@ The emulator's checks parse the log lines, so do not reword them.
 | `app/src/core/src/cli.rs` | `--le-audio`, `--le-device`, `--le-preset`, `--le-low-latency`, `--le-scan`, `--le-sim-volume`, `--mcp-dry-run`, `--ccp-sim`, `--ccp-console` (v1 `le_audio_cli.cpp`'s flow and lines); `--headset-mic`, `--mic-output` (the microphone) |
 | `app/src/core/src/state.rs`, `resident.rs` | The UI's state: LE settings, LE devices, `le_scanning`, `StreamInfo.le`, `LinkSample.iso`, `settings.set`'s `le_audio_deferred`. Diagnostics section `[LE Audio (experimental)]` (`crates/core/src/diag.rs`) |
 | `app/src/ui/src/`, `app/src/crates/ui-model/src/` | The LE parts of the window: see [below](#ui) |
-| `tools/a2dp_decode/le_audio_decode.cpp` | `bluecaster_decode --le-audio` |
+| `tools/a2dp_decode/le_audio_decode.cpp` | `kikulink_decode --le-audio` |
 | `tools/emu/emu_le_audio_sink.py`, `tools/emu/le_audio/` | Bumble LE Audio sink(s). `le_audio/<profile>.py` = the sink side of each profile; `le_audio/mic.py` + `mic_frames.py` = the headset microphone (`--mic`) |
 | `tools/emu/lea_probe.py` | Research probe on a real WinUSB adapter (not the emulator): poses as a real headset (its PACS records, Qualcomm vendor PACs included) and logs what a source configures (ASE Control Point writes decoded, CIS parameters, SDU sizes; the first SDUs of each CIS saved). For vendor codecs over LE (aptX Lite / Adaptive) |
 | `tools/emu/le_audio_tests/` | `run_test.py --le-audio` cases and checks, one file per profile (`core.py`, `privacy.py`, `csip.py`, `vcp.py`, `mcp.py`, `ccp.py`, `tmap_gmap.py`, `bas.py`, `mic.py`, `gatt_cache.py`) |
@@ -280,7 +280,7 @@ with new RPAs.
 
 - `addr` becomes the identity on SM's identity events (pairing, or a
   reconnect with a resolvable private address).
-- While scanning, BlueCaster looks up every RPA
+- While scanning, KikuLink looks up every RPA
   (`sm_address_resolution_lookup`). `LeScanResult::identity` holds the result.
 - `le_find(addr)` matches any of these:
   - the address;
@@ -591,7 +591,7 @@ Details:
   - `hci_iso_notify_can_send_now` grants the CIS of a CIG in lockstep and
     stops at the first CIS whose queue is full ("wait for next round").
   - So one CIS whose completions came late or never stopped the others.
-  - `bluecaster_iso_send` (shim.c) sends without it. BTstack itself does not
+  - `kikulink_iso_send` (shim.c) sends without it. BTstack itself does not
     check controller space for ISO.
 - **Depth per CIS**: the CIS's share of the controller's ISO buffers (at most
   16).
@@ -673,7 +673,7 @@ sets, silence, underruns, dropped, prefill.
 ## Emulator (`tools/emu`)
 
 `emu_le_audio_sink.py --port P --capture sink.pklg --layout L` runs
-BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
+KikuLink's controller (H4 over TCP) and one or two sinks on a Bumble
 `LocalLink`. It prints `READY 127.0.0.1:P sinks=<addr>[,<addr>]`.
 
 | Layout | Sinks |
@@ -691,14 +691,14 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
   0x1E; the others come up.
 - `--cis-up-after S`: with `--refuse-cis`, the others come up only S seconds
   later.
-- `--iso-buffers N`: ISO buffers of BlueCaster's controller.
+- `--iso-buffers N`: ISO buffers of KikuLink's controller.
 - `--completion-delay-ms MS`: Number Of Completed Packets MS after delivery,
   with the matching FT in LE CIS Established.
 - `--withhold-completions N`: the Nth CIS never completes while up.
 - `--reject-enable`: every Enable is rejected with 0x0E after the CIG is set.
 - `--mic [SINKS]` / `--mic-rates`: a microphone. Source PAC 16 / 32 kHz
   10 ms, a source ASE, and a 1 kHz tone sent from pre-encoded LC3 frames in
-  `le_audio/mic_frames.py` once BlueCaster has written Receiver Start Ready.
+  `le_audio/mic_frames.py` once KikuLink has written Receiver Start Ready.
 - Each profile's own options (`--csip-set`, `--vcp`, `--mcp-client`,
   `--ccp`, `--tmap-role`, `--gmap-role`, ...; see each
   `le_audio/<profile>.py`).
@@ -734,8 +734,8 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
 2. Build the decoder and the core:
 
    ```
-   pwsh ./build.ps1 -Decoder                       # bluecaster_decode -> build/a2dp_decode/Release
-   cargo build --release -p bluecaster-core-exe        # target/release/bluecaster-core.exe
+   pwsh ./build.ps1 -Decoder                       # kikulink_decode -> build/a2dp_decode/Release
+   cargo build --release -p kikulink-core-exe        # target/release/kikulink-core.exe
    ```
 
 3. Run the cases:
@@ -749,13 +749,13 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
 - `--le-audio` without names runs all 51 cases.
 - CI runs them after the A2DP set (`.github/workflows/ci.yml`, emulator job).
 - Each case gets its own config folder
-  (`BLUECASTER_CONFIG_DIR=<out>/le-<case>/config`), so nothing touches
-  `%APPDATA%\BlueCaster`.
+  (`KIKULINK_CONFIG_DIR=<out>/le-<case>/config`), so nothing touches
+  `%APPDATA%\KikuLink`.
 - Parallel runs need distinct `--base-port`s. Each case uses its own port,
   counting from there.
-- For each case, `<out>/le-<case>/` contains `bluecaster.log`, `sink.log`,
+- For each case, `<out>/le-<case>/` contains `kikulink.log`, `sink.log`,
   the captures, and `sent_report.txt` / `received_report.txt` from
-  `bluecaster_decode --le-audio`.
+  `kikulink_decode --le-audio`.
 
 ### Cases
 
@@ -769,20 +769,20 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
 | `ccp.py` | `ccp-read`, `ccp-incoming-accept`, `ccp-terminate`, `ccp-invalid` |
 | `tmap_gmap.py` | `tmap-role`, `gmap-low-latency`, `gmap-earbuds`, `gmap-off`, `gmap-not-ugt`, `gmap-media-context` |
 | `bas.py` | `bas-level`, `bas-earbuds` |
-| `mic.py` | `mic-stereo`, `mic-earbuds`, `mic-mono-16k`. Run with `--headset-mic --mic-output <out>/le-<case>/mic.wav`. Checks the planned microphone preset, Receiver Start / Stop Ready, the headset's SDUs in BlueCaster's capture, mic.wav's frame count and the 1 kHz tone in every 100 ms |
+| `mic.py` | `mic-stereo`, `mic-earbuds`, `mic-mono-16k`. Run with `--headset-mic --mic-output <out>/le-<case>/mic.wav`. Checks the planned microphone preset, Receiver Start / Stop Ready, the headset's SDUs in KikuLink's capture, mic.wav's frame count and the 1 kHz tone in every 100 ms |
 
 ### What each case checks
 
-- BlueCaster exits 0.
+- KikuLink exits 0.
 - One stream of the expected configuration, on both sides.
 - No decoder problems: consecutive SDU sequence numbers, lengths, LC3
   decoding.
-- The sinks received every SDU BlueCaster sent.
+- The sinks received every SDU KikuLink sent.
 - Decoded audio is identical on both sides.
 - The test tone (1 kHz left, 1.5 kHz right; mono: both) is in every 100 ms of
   every stream, except a short gap at its start and end.
 - No `late SDU`.
-- No underrun in BlueCaster's "stopped sending" counters (one when the tone
+- No underrun in KikuLink's "stopped sending" counters (one when the tone
   stops is allowed), and most of the duration sent as audio.
 - Each CIS's channel allocation is within the PACS locations of its sink.
 - The teardown steps are in the log.
@@ -790,18 +790,18 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
 
 `Case` fields: `le_audio_tests/case.py`.
 
-A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
+A case runs `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
 -d <first sink> --le-device <other sinks> --test-tone --duration N
---hci-capture ...` plus its `bluecaster_args`. `--hci-tcp` implies
+--hci-capture ...` plus its `kikulink_args`. `--hci-tcp` implies
 `--mcp-dry-run`, so MCP never controls the PC's real players.
 
 ### Unit tests
 
 - `cargo test -p le-audio -p lc3-sys -p bt-host -p pipeline -p
-  bluecaster-core`: BAP phases, GATT queue and server, ISO rounds, each module
+  kikulink-core`: BAP phases, GATT queue and server, ISO rounds, each module
   against a scripted peer, the CLI's parsing.
 - btstack-sys's `tests/le_emulator.rs` is ignored by default. It runs against
-  a sink specified in `BLUECASTER_EMU_LE=host:port`.
+  a sink specified in `KIKULINK_EMU_LE=host:port`.
 
 ## The profiles
 
@@ -835,7 +835,7 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
 - Set Absolute Volume / Unmute with the Change Counter (one retry after 0x80).
 - One group volume for all connected VCS devices; later members are aligned
   to it.
-- Button presses during BlueCaster's own write are applied afterwards.
+- Button presses during KikuLink's own write are applied afterwards.
 - 0-127 <-> 0-255 with `vcp_scale`.
 - `remote_volume` / `request_volume` feed VolumeSync, so the profile's volume
   sync applies as for A2DP.
@@ -860,7 +860,7 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
 ### CCP (GTBS server, `ccp.rs`)
 
 - A spec-correct GTBS (16 characteristics, CCID 2) around
-  `ccp_model::CallModel` with the simulation backend. BlueCaster has no
+  `ccp_model::CallModel` with the simulation backend. KikuLink has no
   telephony.
 - `--ccp-sim "<t>:<cmd>;..."` runs commands after the first client subscribes
   to Call State. `--ccp-console` reads them from stdin.
@@ -894,7 +894,7 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
 
 ## Broadcast (Auracast source, developer mode)
 
-BlueCaster can also broadcast instead of streaming to a device. Any LE Audio
+KikuLink can also broadcast instead of streaming to a device. Any LE Audio
 receiver nearby can pick the broadcast up: earbuds, a speaker, a phone acting
 as an assistant.
 
@@ -930,8 +930,8 @@ as an assistant.
     sender are the same as for unicast.
 - **btstack-sys**: `ENABLE_LE_PERIODIC_ADVERTISING`, `MAX_NR_BIS 2`. The shim
   holds the advertising set, its data and the BIG in static storage
-  (`bluecaster_broadcast_advertise`, `bluecaster_big_create`,
-  `bluecaster_big_terminate`, `bluecaster_broadcast_advertise_stop`).
+  (`kikulink_broadcast_advertise`, `kikulink_big_create`,
+  `kikulink_big_terminate`, `kikulink_broadcast_advertise_stop`).
 - **bt-host `le/broadcast.rs`**: `BtHost::le_start_broadcast` /
   `le_stop_broadcast`.
   - Start: advertising + LE Create BIG -> GAP_SUBEVENT_BIG_CREATED ->
@@ -985,7 +985,7 @@ refuse the BIS, which is why it is not the default.
   2) and a BIG (handle 0 / 1) of one mono BIS without a location.
 - **Code**: `le_audio::broadcast::groups` lists the broadcasts. `group_plan` /
   `group_adv_data` give each its BASE and announcements.
-- **Shim**: `BLUECASTER_BROADCASTS` (4) slots; a slot's index is its BIG
+- **Shim**: `KIKULINK_BROADCASTS` (4) slots; a slot's index is its BIG
   handle.
 - **Sending**: bt-host creates every BIG and starts sending once all are up
   (`IsoSender::start_bigs`).
@@ -1145,10 +1145,10 @@ choice back). Name, code and layout still need a new broadcast.
 ### Receivers
 
 The Auracast tab's **Receivers** (`stream.start_broadcast`'s `receivers`:
-address, name, the channels each plays) make BlueCaster an Auracast assistant
+address, name, the channels each plays) make KikuLink an Auracast assistant
 (`core::auracast_assist`).
 
-1. BlueCaster connects to each saved LE Audio device with BASS (0x184F).
+1. KikuLink connects to each saved LE Audio device with BASS (0x184F).
 2. It waits until all are connected.
 3. It tells each the broadcast and its BIS (Add Source, BIS_Sync per
    subgroup).
@@ -1159,7 +1159,7 @@ address, name, the channels each plays) make BlueCaster an Auracast assistant
    BIGs were set up again), and the log says the interval it got 5 s later.
    An ASUS BT600 sent its BIGs at half the rate for minutes while assistant
    links stayed open at 30-50 ms. The link stays for step 6.
-   `BLUECASTER_AURACAST_ASSIST_FAST=1` keeps the interval.
+   `KIKULINK_AURACAST_ASSIST_FAST=1` keeps the interval.
    Some receivers close the slow link themselves (0x13), or it times out:
    a link down at two checks a second apart is connected again (every
    10 s until it is), so that a receiver can still be told after the BIG
@@ -1212,7 +1212,7 @@ How switching works:
 - `ensure_host` restarts the stack when the running one was started for
   another adapter (`Inner::host_adapter`): on the Auracast adapter for a
   broadcast, back on `Settings::adapter_id` for the next scan or connection.
-- When a broadcast on its own adapter ends, BlueCaster shuts that stack down,
+- When a broadcast on its own adapter ends, KikuLink shuts that stack down,
   which frees the Auracast adapter.
 - A broadcast does not start while the Auracast adapter is missing
   (`Inner::auracast_adapter_missing`): the first other adapter found might
@@ -1255,10 +1255,10 @@ Checked by hand on 2026-11-05:
   its own rate (`--auracast-rear-preset`).
 - Each broadcast gets its own sink (`--layout auracast --follow <suffix>
   ...`).
-- The cases check BlueCaster's log and the sinks' log: names, Broadcast_IDs,
+- The cases check KikuLink's log and the sinks' log: names, Broadcast_IDs,
   BASE, the requested BIGs, and the SDUs of every BIS (count, length,
   sequence, left differs from right).
-- Not done yet: `bluecaster_decode` support for BIS (the decoder change in
+- Not done yet: `kikulink_decode` support for BIS (the decoder change in
   `tools/a2dp_decode` is unfinished), so the cases do not decode the audio.
 
 `--layout auracast-split` starts two sinks, one following "<name> L" and one
@@ -1414,7 +1414,7 @@ LE keys of classic devices (issue #86).
   - SM derives the BR/EDR link key (h6, or h7 with CT2 on both sides) only
     when the device's Pairing Response carries LinkKey in both key
     distributions, so the device derives the same key.
-  - `ctkd.rs` (`bluecaster_rs_ctkd_from_le`) keeps the key in
+  - `ctkd.rs` (`kikulink_rs_ctkd_from_le`) keeps the key in
     `link_keys.txt` under a public identity address only (type 7 or 8). It
     replaces an older key, since the device replaced it too.
   - An authenticated older key is dropped instead of being replaced by an
@@ -1456,8 +1456,8 @@ LE keys of classic devices (issue #86).
 - LE ACL buffers can be small (27 bytes in the emulator), so GATT writes are
   fragmented. BTstack negotiates the ATT MTU before the first query.
 - Connect with the address type the advertisement showed.
-- The device / CIS handles in captures differ between BlueCaster's controller
-  and the sink's. `bluecaster_decode --le-audio` maps them by CIG / CIS id.
+- The device / CIS handles in captures differ between KikuLink's controller
+  and the sink's. `kikulink_decode --le-audio` maps them by CIG / CIS id.
 
 ## Known limitations
 
@@ -1556,7 +1556,7 @@ emulator.
   cable over hours (the drift control against a headset's clock); GMAP `_gs`
   values checked against the spec; CCP calls with the microphone (the
   conversational stream does not follow CCP's call state yet).
-- [ ] Broadcast: emulator cases in `run_test.py`, BIS in `bluecaster_decode`,
+- [ ] Broadcast: emulator cases in `run_test.py`, BIS in `kikulink_decode`,
   real hardware; TMAP BMS / GMAP BGS roles.
 - [ ] CSIP: SIRK / size / rank change notifications, OOB-only SIRK. After a
   link loss, the CLI reconnects only the address it was given. The 10 s member

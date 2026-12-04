@@ -1,6 +1,6 @@
 [package]
 name = "ui-host"
-description = "The window process' side without the window: the connection to bluecaster-core.exe, the service add-on, in-app updates, the log, the shell helpers and the single instance"
+description = "The window process' side without the window: the connection to kikulink-core.exe, the service add-on, in-app updates, the log, the shell helpers and the single instance"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

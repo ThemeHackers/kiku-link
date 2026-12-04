@@ -1,4 +1,4 @@
-//! Broadcast source (Auracast, developer mode): what BlueCaster advertises and
+//! Broadcast source (Auracast, developer mode): what KikuLink advertises and
 //! how the BIG is set up, as plain data.
 //!
 //! A broadcast is one BIG of one BIS per channel (stereo: Front Left and
@@ -604,7 +604,7 @@ pub fn groups(config: &BroadcastConfig) -> Vec<BroadcastGroup> {
 
 impl BroadcastGroup {
     /// The address its advertising set uses, as btstack-sys' shim sets it
-    /// (`bluecaster_broadcast_advertise`): the public one for BIG 0, for
+    /// (`kikulink_broadcast_advertise`): the public one for BIG 0, for
     /// every other a static random address of its own derived from it.
     /// (address most significant byte first, random)
     pub fn advertiser_address(&self, public: [u8; 6]) -> ([u8; 6], bool) {
@@ -985,7 +985,7 @@ mod tests {
 
     fn config(stereo: bool, preset: &str, code: Option<&str>) -> BroadcastConfig {
         BroadcastConfig {
-            name: "BlueCaster test".into(),
+            name: "KikuLink test".into(),
             code: code.map(|c| broadcast_code(c).unwrap()),
             preset: find_preset(preset).unwrap(),
             rear_preset: None,
@@ -1094,10 +1094,10 @@ mod tests {
         assert_eq!(sources, [(0, RearLeft), (0, RearRight)]);
         assert_eq!(p.preset.rtn, find_preset("24_2_2").unwrap().rtn);
         let names: Vec<_> = groups(&c).into_iter().map(|g| (g.name, g.bis)).collect();
-        assert_eq!(names, [("BlueCaster test RL".to_string(), 0..1), ("BlueCaster test RR".to_string(), 1..2)]);
+        assert_eq!(names, [("KikuLink test RL".to_string(), 0..1), ("KikuLink test RR".to_string(), 1..2)]);
         c.layout = BroadcastLayout::Matrix { front: PairMode::Subgroups, rear: PairMode::Off };
         let g = groups(&c);
-        assert_eq!((g.len(), g[0].name.as_str(), g[0].subgroup_size), (1, "BlueCaster test Front", 1));
+        assert_eq!((g.len(), g[0].name.as_str(), g[0].subgroup_size), (1, "KikuLink test Front", 1));
     }
 
     #[test]
@@ -1111,7 +1111,7 @@ mod tests {
         assert_eq!(p.preset.rtn, RTN_MANY_BIS);
         let g = groups(&c);
         let names: Vec<_> = g.iter().map(|g| g.name.as_str()).collect();
-        assert_eq!(names, ["BlueCaster test FL", "BlueCaster test FR", "BlueCaster test RL", "BlueCaster test RR"]);
+        assert_eq!(names, ["KikuLink test FL", "KikuLink test FR", "KikuLink test RL", "KikuLink test RR"]);
         let ids: Vec<_> = g.iter().map(|g| (g.big_handle, g.sid, g.broadcast_id, g.bis.clone())).collect();
         assert_eq!(
             ids,
@@ -1218,7 +1218,7 @@ mod tests {
         assert_eq!(g.len(), 1);
         assert_eq!(
             (g[0].name.as_str(), g[0].bis.clone(), g[0].subgroup_bis()),
-            ("BlueCaster test", 0..4, vec![0b1111])
+            ("KikuLink test", 0..4, vec![0b1111])
         );
         assert_eq!(group_preset(&c, &g[0]).name, "48_4_2");
         // The BASE: one subgroup of four BIS
@@ -1246,7 +1246,7 @@ mod tests {
         assert_eq!(p.preset.rtn, RTN_MANY_BIS);
         let g = groups(&c);
         let names: Vec<_> = g.iter().map(|g| (g.big_handle, g.name.as_str(), g.bis.clone())).collect();
-        assert_eq!(names, [(0, "BlueCaster test Front", 0..2), (1, "BlueCaster test Rear", 2..4)]);
+        assert_eq!(names, [(0, "KikuLink test Front", 0..2), (1, "KikuLink test Rear", 2..4)]);
     }
 
     #[test]
@@ -1256,7 +1256,7 @@ mod tests {
         let p = plan(&c);
         let g = groups(&c);
         let names: Vec<_> = g.iter().map(|g| (g.name.as_str(), g.bis.clone(), g.subgroup_size)).collect();
-        assert_eq!(names, [("BlueCaster test Front", 0..2, 0), ("BlueCaster test Rear", 2..4, 1)]);
+        assert_eq!(names, [("KikuLink test Front", 0..2, 0), ("KikuLink test Rear", 2..4, 1)]);
         // The front: one subgroup of two BIS, as before
         let front = base_with(&group_plan(&p, &g[0]), g[0].subgroup_size);
         assert_eq!(front, base(&group_plan(&p, &g[0])));
@@ -1307,7 +1307,7 @@ mod tests {
         let names: Vec<_> = g.iter().map(|g| (g.name.as_str(), g.bis.clone())).collect();
         assert_eq!(
             names,
-            [("BlueCaster test Front", 0..2), ("BlueCaster test RL", 2..3), ("BlueCaster test RR", 3..4)]
+            [("KikuLink test Front", 0..2), ("KikuLink test RL", 2..3), ("KikuLink test RR", 3..4)]
         );
         // The front's BASE: one subgroup of two BIS
         let base = base(&group_plan(&p, &g[0]));
@@ -1328,17 +1328,17 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!(
             (g[0].big_handle, g[0].sid, g[0].name.as_str(), g[0].bis.clone()),
-            (0, 1, "BlueCaster test L", 0..1)
+            (0, 1, "KikuLink test L", 0..1)
         );
         assert_eq!(
             (g[1].big_handle, g[1].sid, g[1].name.as_str(), g[1].bis.clone()),
-            (1, 2, "BlueCaster test R", 1..2)
+            (1, 2, "KikuLink test R", 1..2)
         );
         assert_eq!((g[0].broadcast_id, g[1].broadcast_id), (0x123456, 0x123457));
         // Each announces its own name and ID, and a BASE of one mono BIS
         let adv = group_adv_data(&c, &g[1]);
         assert_eq!(&adv[4..7], &[0x57, 0x34, 0x12]);
-        assert!(adv.ends_with(b"BlueCaster test R"));
+        assert!(adv.ends_with(b"KikuLink test R"));
         let base = base(&group_plan(&p, &g[1]));
         assert_eq!(base[3..5], [1, 1]); // one subgroup of one BIS
         assert_eq!(base[base.len() - 2..], [1, 0]); // BIS 1, no allocation
@@ -1349,7 +1349,7 @@ mod tests {
         assert_eq!(sources, [(LOCATION_FRONT_LEFT, ChannelSource::Left), (LOCATION_FRONT_RIGHT, ChannelSource::Right)]);
         assert_eq!(
             groups(&c).iter().map(|g| g.name.as_str()).collect::<Vec<_>>(),
-            ["BlueCaster test L", "BlueCaster test R"]
+            ["KikuLink test L", "KikuLink test R"]
         );
         let located = super::base(&group_plan(&p, &groups(&c)[1]));
         assert_eq!(located[located.len() - 8..], [1, 6, 5, 3, 2, 0, 0, 0]); // BIS 1, Front Right
@@ -1420,7 +1420,7 @@ mod tests {
             ]
         );
         assert_eq!(adv[14], AD_BROADCAST_NAME);
-        assert_eq!(&adv[15..], b"BlueCaster test");
+        assert_eq!(&adv[15..], b"KikuLink test");
 
         let c = config(false, STANDARD_PRESET, Some("1234"));
         assert_eq!(adv_data(&c)[11], PBP_ENCRYPTED | PBP_STANDARD_QUALITY);

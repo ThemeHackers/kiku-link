@@ -5,7 +5,7 @@
 //! cables, each with Install (Download for the Hi-Fi Cable) or Uninstall, and
 //! VB-Audio's links. Nothing else in the app talks about the cables (issue
 //! #86). Install VB-CABLE has the core fetch VB-Audio's own pack from
-//! VB-Audio and run its setup (BlueCaster ships none of it); Uninstall runs
+//! VB-Audio and run its setup (KikuLink ships none of it); Uninstall runs
 //! VB-Audio's installed setup. VB-Audio asks that the user can tell it is
 //! their donationware, so its origin is said under each cable
 //! (https://vb-audio.com/Services/licensing.htm). The line cannot be closed

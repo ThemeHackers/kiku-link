@@ -10,12 +10,12 @@ source_setup() here):
     (supported and available)
   - a source ASE (ASE id after the sink ASEs)
 
-Once BlueCaster (the receiver) wrote Receiver Start Ready and the source ASE
+Once KikuLink (the receiver) wrote Receiver Start Ready and the source ASE
 is Streaming, a sender task writes one LC3 SDU per SDU interval on its CIS:
 a 1 kHz tone at half scale, frames pre-encoded by liblc3 (mic_frames.py).
-The emulated controller paces it as it paces BlueCaster (Number Of Completed
+The emulated controller paces it as it paces KikuLink (Number Of Completed
 Packets once an SDU went out, 2 queued). It stops when the ASE leaves
-Streaming (Disable: Disabling until BlueCaster's Receiver Stop Ready) and
+Streaming (Disable: Disabling until KikuLink's Receiver Stop Ready) and
 logs "<sink>: microphone: sent N SDUs".
 """
 
@@ -39,7 +39,7 @@ from .mic_frames import FRAMES, OCTETS
 log = logging.getLogger('emu_le_audio')
 
 SOURCE_CONTEXTS = ContextType.CONVERSATIONAL | ContextType.GAME | ContextType.UNSPECIFIED
-QUEUE = 2   # SDUs queued in the controller, as BlueCaster does
+QUEUE = 2   # SDUs queued in the controller, as KikuLink does
 
 
 def add_arguments(parser):

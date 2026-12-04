@@ -57,7 +57,7 @@ const INIT_RFCOMM: u32 = 256;
 const INIT_HID: u32 = 512;
 
 /// Largest codec information of a stream endpoint or a SET_CONFIGURATION
-/// (shim.c BLUECASTER_CODEC_INFO_MAX): aptX Adaptive's 40 bytes
+/// (shim.c KIKULINK_CODEC_INFO_MAX): aptX Adaptive's 40 bytes
 pub const CODEC_INFO_MAX: usize = 40;
 
 thread_local! {
@@ -101,7 +101,7 @@ impl Stack {
         tracing::debug!(target: "btstack", "hci_init (transport {kind:?})");
         // SAFETY: on the BTstack thread; the backend is installed, so the
         // transport table's callbacks have something to call.
-        unsafe { ffi::bluecaster_hci_init(kind as c_int) };
+        unsafe { ffi::kikulink_hci_init(kind as c_int) };
         mark(INIT_HCI);
     }
 
@@ -118,7 +118,7 @@ impl Stack {
         let kind = transport::kind();
         tracing::debug!(target: "btstack", "hci_init on the installed transport ({kind:?})");
         // SAFETY: on the BTstack thread.
-        unsafe { ffi::bluecaster_hci_init(kind as c_int) };
+        unsafe { ffi::kikulink_hci_init(kind as c_int) };
         mark(INIT_HCI);
     }
 
@@ -128,7 +128,7 @@ impl Stack {
         tracing::debug!(target: "btstack", "link key store: {}", if rust { "file" } else { "memory" });
         LINK_KEYS.with(|s| *s.borrow_mut() = store);
         // SAFETY: on the BTstack thread, after hci_init.
-        unsafe { ffi::bluecaster_set_link_key_db(rust as c_int) };
+        unsafe { ffi::kikulink_set_link_key_db(rust as c_int) };
     }
 
     pub fn set_packet_logger(&self, logger: Option<PacketLogger>) {
@@ -136,13 +136,13 @@ impl Stack {
     }
 
     /// SSP Just Works, General Bonding, the local name (UTF-8, at most 248
-    /// bytes; empty: "BlueCaster"), role switch and sniff allowed
+    /// bytes; empty: "KikuLink"), role switch and sniff allowed
     pub fn gap_setup(&self, class_of_device: u32, page_timeout: u16, name: &str) {
         tracing::debug!(target: "btstack", "gap setup: CoD 0x{class_of_device:06X}, page timeout 0x{page_timeout:04X}");
         let name = CString::new(name.replace('\0', "")).unwrap_or_default();
         // SAFETY: on the BTstack thread, after hci_init; the shim copies the
         // name.
-        unsafe { ffi::bluecaster_gap_setup(class_of_device, page_timeout, name.as_ptr()) };
+        unsafe { ffi::kikulink_gap_setup(class_of_device, page_timeout, name.as_ptr()) };
     }
 
     pub fn l2cap_init(&self) {
@@ -158,14 +158,14 @@ impl Stack {
     pub fn enable_media_flush(&self, timeout_ms: u16) {
         // SAFETY: on the BTstack thread, after hci_init; sets two statics
         // of hci.c read when a link opens and when a packet is sent.
-        unsafe { ffi::bluecaster_enable_media_flush(timeout_ms) };
+        unsafe { ffi::kikulink_enable_media_flush(timeout_ms) };
     }
 
     /// Media packets the controller dropped since [`Stack::enable_media_flush`]
     /// (its Flush Occurred events; starts again at 0 there)
     pub fn flush_occurred_count(&self) -> u32 {
         // SAFETY: on the BTstack thread, which alone writes the counter.
-        unsafe { ffi::bluecaster_flush_occurred_count() }
+        unsafe { ffi::kikulink_flush_occurred_count() }
     }
 
     pub fn sdp_init(&self) {
@@ -177,18 +177,18 @@ impl Stack {
     /// HCI events go to the app ([`crate::Source::Hci`])
     pub fn add_hci_event_handler(&self) {
         // SAFETY: on the BTstack thread; the registration is static in C.
-        unsafe { ffi::bluecaster_add_hci_event_handler() };
+        unsafe { ffi::kikulink_add_hci_event_handler() };
     }
 
     pub fn a2dp_source_init(&self) {
         // SAFETY: on the BTstack thread, after l2cap / sdp init.
-        unsafe { ffi::bluecaster_a2dp_source_init() };
+        unsafe { ffi::kikulink_a2dp_source_init() };
         mark(INIT_A2DP);
     }
 
     pub fn avrcp_init(&self) {
         // SAFETY: on the BTstack thread, after l2cap / sdp init.
-        unsafe { ffi::bluecaster_avrcp_init() };
+        unsafe { ffi::kikulink_avrcp_init() };
         mark(INIT_AVRCP);
     }
 
@@ -202,7 +202,7 @@ impl Stack {
         self.rfcomm_init();
         tracing::debug!(target: "btstack", "hfp_ag_init (voice {voice})");
         // SAFETY: on the BTstack thread, after l2cap / sdp / rfcomm init.
-        unsafe { ffi::bluecaster_hfp_ag_init(voice as c_int) };
+        unsafe { ffi::kikulink_hfp_ag_init(voice as c_int) };
         mark(INIT_HFP);
     }
 
@@ -212,7 +212,7 @@ impl Stack {
         tracing::debug!(target: "btstack", "hid host init");
         // SAFETY: on the BTstack thread, after l2cap / sdp init; the
         // descriptor storage is static in C.
-        unsafe { ffi::bluecaster_hid_host_init() };
+        unsafe { ffi::kikulink_hid_host_init() };
         mark(INIT_HID);
     }
 
@@ -222,7 +222,7 @@ impl Stack {
         let mut cid = 0u16;
         // SAFETY: on the BTstack thread after hid_host_init; addr is 6
         // bytes, cid writable.
-        let status = unsafe { ffi::bluecaster_hid_host_connect(addr.as_ptr(), &mut cid) };
+        let status = unsafe { ffi::kikulink_hid_host_connect(addr.as_ptr(), &mut cid) };
         tracing::debug!(target: "btstack", "hid host connect: 0x{status:02X}, cid 0x{cid:04X}");
         if status == 0 { Ok(cid) } else { Err(status) }
     }
@@ -233,27 +233,27 @@ impl Stack {
     /// no output). None: no such device any more.
     pub fn hid_pairing_target(&self, addr: Option<&[u8; 6]>) {
         // SAFETY: on the BTstack thread; addr is 6 bytes (C copies it) or null.
-        unsafe { ffi::bluecaster_hid_pairing_target(addr.map_or(std::ptr::null(), |a| a.as_ptr())) };
+        unsafe { ffi::kikulink_hid_pairing_target(addr.map_or(std::ptr::null(), |a| a.as_ptr())) };
     }
 
     /// LE: the pairings SM starts from now on offer a display (true) or no
     /// input, no output (false, the usual one)
     pub fn sm_passkey_display(&self, display: bool) {
         // SAFETY: on the BTstack thread; sets SM's IO capability only.
-        unsafe { ffi::bluecaster_sm_passkey_display(std::ffi::c_int::from(display)) };
+        unsafe { ffi::kikulink_sm_passkey_display(std::ffi::c_int::from(display)) };
     }
 
     /// Answers HID_SUBEVENT_INCOMING_CONNECTION
     pub fn hid_host_accept(&self, hid_cid: u16, accept: bool) -> u8 {
         // SAFETY: on the BTstack thread after hid_host_init.
         unsafe {
-            if accept { ffi::bluecaster_hid_host_accept(hid_cid) } else { ffi::bluecaster_hid_host_decline(hid_cid) }
+            if accept { ffi::kikulink_hid_host_accept(hid_cid) } else { ffi::kikulink_hid_host_decline(hid_cid) }
         }
     }
 
     pub fn hid_host_disconnect(&self, hid_cid: u16) {
         // SAFETY: on the BTstack thread after hid_host_init.
-        unsafe { ffi::bluecaster_hid_host_disconnect(hid_cid) };
+        unsafe { ffi::kikulink_hid_host_disconnect(hid_cid) };
     }
 
     /// The report descriptor of a connected device (after
@@ -262,7 +262,7 @@ impl Stack {
         let mut buf = vec![0u8; 4096];
         // SAFETY: on the BTstack thread after hid_host_init; buf is
         // writable for the length passed.
-        let len = unsafe { ffi::bluecaster_hid_host_descriptor(hid_cid, buf.as_mut_ptr(), buf.len() as u16) };
+        let len = unsafe { ffi::kikulink_hid_host_descriptor(hid_cid, buf.as_mut_ptr(), buf.len() as u16) };
         buf.truncate(len as usize);
         (len > 0).then_some(buf)
     }
@@ -277,13 +277,13 @@ impl Stack {
         let id = report_id.map_or(0xFFFF, u16::from);
         // SAFETY: on the BTstack thread after hid_host_init; data is valid
         // for len bytes and copied by the shim before this returns.
-        unsafe { ffi::bluecaster_hid_host_send_output(hid_cid, id, data.as_ptr(), len) }
+        unsafe { ffi::kikulink_hid_host_send_output(hid_cid, id, data.as_ptr(), len) }
     }
 
     /// The HID link `hid_cid` closed: the shim's output copy of it is free
     pub fn hid_host_output_closed(&self, hid_cid: u16) {
         // SAFETY: on the BTstack thread; only clears the shim's table.
-        unsafe { ffi::bluecaster_hid_host_output_closed(hid_cid) };
+        unsafe { ffi::kikulink_hid_host_output_closed(hid_cid) };
     }
 
     /// RFCOMM, once (after l2cap_init): by [`Stack::hfp_ag_init`], or
@@ -295,7 +295,7 @@ impl Stack {
         }
         tracing::debug!(target: "btstack", "rfcomm init");
         // SAFETY: on the BTstack thread, after l2cap_init.
-        unsafe { ffi::bluecaster_rfcomm_init() };
+        unsafe { ffi::kikulink_rfcomm_init() };
         mark(INIT_RFCOMM);
     }
 
@@ -308,7 +308,7 @@ impl Stack {
     pub fn sdp_query_rfcomm(&self, addr: &[u8; 6], uuid128: &[u8; 16]) -> u8 {
         // SAFETY: on the BTstack thread after sdp_init; the shim copies
         // both (6 and 16 bytes).
-        let status = unsafe { ffi::bluecaster_sdp_query_rfcomm(addr.as_ptr(), uuid128.as_ptr()) };
+        let status = unsafe { ffi::kikulink_sdp_query_rfcomm(addr.as_ptr(), uuid128.as_ptr()) };
         tracing::debug!(target: "btstack", "sdp query rfcomm {} {uuid128:02X?}: 0x{status:02X}", addr_str(addr));
         status
     }
@@ -321,7 +321,7 @@ impl Stack {
     pub fn sdp_query_services(&self, addr: &[u8; 6]) -> u8 {
         // SAFETY: on the BTstack thread after sdp_init; the shim copies the
         // 6 bytes.
-        let status = unsafe { ffi::bluecaster_sdp_query_services(addr.as_ptr()) };
+        let status = unsafe { ffi::kikulink_sdp_query_services(addr.as_ptr()) };
         tracing::debug!(target: "btstack", "sdp query services {}: 0x{status:02X}", addr_str(addr));
         status
     }
@@ -333,7 +333,7 @@ impl Stack {
         let mut cid = 0u16;
         // SAFETY: on the BTstack thread after rfcomm_init; addr is 6 bytes,
         // cid writable.
-        let status = unsafe { ffi::bluecaster_rfcomm_create_channel(addr.as_ptr(), server_channel, &mut cid) };
+        let status = unsafe { ffi::kikulink_rfcomm_create_channel(addr.as_ptr(), server_channel, &mut cid) };
         tracing::debug!(target: "btstack", "rfcomm create channel {} #{server_channel}: 0x{status:02X}, cid 0x{cid:04X}", addr_str(addr));
         if status == 0 { Ok(cid) } else { Err(status) }
     }
@@ -372,7 +372,7 @@ impl Stack {
         let mut cid = 0u16;
         // SAFETY: on the BTstack thread after l2cap_init; the shim copies the
         // 6 bytes; cid writable.
-        let status = unsafe { ffi::bluecaster_l2cap_create_channel(addr.as_ptr(), psm, mtu, &mut cid) };
+        let status = unsafe { ffi::kikulink_l2cap_create_channel(addr.as_ptr(), psm, mtu, &mut cid) };
         tracing::debug!(target: "btstack", "l2cap create channel psm 0x{psm:04X}: 0x{status:02X}, cid 0x{cid:04X}");
         if status == 0 { Ok(cid) } else { Err(status) }
     }
@@ -382,7 +382,7 @@ impl Stack {
     /// to [`Stack::l2cap_accept`] or [`Stack::l2cap_decline`]
     pub fn l2cap_register_service(&self, psm: u16, mtu: u16) -> u8 {
         // SAFETY: on the BTstack thread after l2cap_init.
-        let status = unsafe { ffi::bluecaster_l2cap_register_service(psm, mtu) };
+        let status = unsafe { ffi::kikulink_l2cap_register_service(psm, mtu) };
         tracing::debug!(target: "btstack", "l2cap register service psm 0x{psm:04X}: 0x{status:02X}");
         status
     }
@@ -429,14 +429,14 @@ impl Stack {
     /// Opens the service level connection to the headphones' HFP
     pub fn hfp_ag_connect(&self, addr: &[u8; 6]) -> u8 {
         // SAFETY: on the BTstack thread after hfp_ag_init; 6 bytes.
-        let status = unsafe { ffi::bluecaster_hfp_ag_connect(addr.as_ptr()) };
+        let status = unsafe { ffi::kikulink_hfp_ag_connect(addr.as_ptr()) };
         tracing::debug!(target: "btstack", "hfp_ag_connect {}: 0x{status:02X}", addr_str(addr));
         status
     }
 
     pub fn hfp_ag_release(&self, acl_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread after hfp_ag_init.
-        let status = unsafe { ffi::bluecaster_hfp_ag_release(acl_handle) };
+        let status = unsafe { ffi::kikulink_hfp_ag_release(acl_handle) };
         tracing::debug!(target: "btstack", "hfp_ag_release acl 0x{acl_handle:04X}: 0x{status:02X}");
         status
     }
@@ -447,7 +447,7 @@ impl Stack {
     /// ([`crate::Source::Hfp`]).
     pub fn hfp_ag_audio_connect(&self, acl: u16) -> u8 {
         // SAFETY: on the BTstack thread after hfp_ag_init.
-        let status = unsafe { ffi::bluecaster_hfp_ag_audio_connect(acl) };
+        let status = unsafe { ffi::kikulink_hfp_ag_audio_connect(acl) };
         tracing::debug!(target: "btstack", "hfp_ag_audio_connect acl 0x{acl:04X}: 0x{status:02X}");
         status
     }
@@ -456,7 +456,7 @@ impl Stack {
     /// follows
     pub fn hfp_ag_audio_release(&self, acl: u16) -> u8 {
         // SAFETY: on the BTstack thread after hfp_ag_init.
-        let status = unsafe { ffi::bluecaster_hfp_ag_audio_release(acl) };
+        let status = unsafe { ffi::kikulink_hfp_ag_audio_release(acl) };
         tracing::debug!(target: "btstack", "hfp_ag_audio_release acl 0x{acl:04X}: 0x{status:02X}");
         status
     }
@@ -467,7 +467,7 @@ impl Stack {
     pub fn hfp_ag_remote_codecs(&self, acl: u16) -> Vec<u8> {
         let mut out = [0u8; 8];
         // SAFETY: on the BTstack thread after hfp_ag_init; at most out.len() written.
-        let n = unsafe { ffi::bluecaster_hfp_ag_remote_codecs(acl, out.as_mut_ptr(), out.len() as u8) };
+        let n = unsafe { ffi::kikulink_hfp_ag_remote_codecs(acl, out.as_mut_ptr(), out.len() as u8) };
         out[..usize::from(n).min(out.len())].to_vec()
     }
 
@@ -479,7 +479,7 @@ impl Stack {
         let Ok(n) = u8::try_from(codecs.len()) else { return false };
         // SAFETY: on the BTstack thread after hfp_ag_init; `n` bytes read
         // from `codecs` (the C side refuses more than it holds).
-        let status = unsafe { ffi::bluecaster_hfp_ag_set_codecs(acl, codecs.as_ptr(), n) };
+        let status = unsafe { ffi::kikulink_hfp_ag_set_codecs(acl, codecs.as_ptr(), n) };
         tracing::debug!(target: "btstack", "hfp_ag_set_codecs acl 0x{acl:04X} {codecs:?}: {status}");
         status == 0
     }
@@ -487,7 +487,7 @@ impl Stack {
     /// Sets the headphones' HFP speaker gain (+VGS, 0..15, clamped)
     pub fn hfp_ag_set_speaker_gain(&self, acl: u16, gain: u8) -> u8 {
         // SAFETY: on the BTstack thread after hfp_ag_init.
-        let status = unsafe { ffi::bluecaster_hfp_ag_set_speaker_gain(acl, gain.min(15)) };
+        let status = unsafe { ffi::kikulink_hfp_ag_set_speaker_gain(acl, gain.min(15)) };
         tracing::debug!(target: "btstack", "hfp_ag_set_speaker_gain acl 0x{acl:04X} {gain}: 0x{status:02X}");
         status
     }
@@ -495,7 +495,7 @@ impl Stack {
     /// Sets the headphones' HFP microphone gain (+VGM, 0..15, clamped)
     pub fn hfp_ag_set_microphone_gain(&self, acl: u16, gain: u8) -> u8 {
         // SAFETY: on the BTstack thread after hfp_ag_init.
-        let status = unsafe { ffi::bluecaster_hfp_ag_set_microphone_gain(acl, gain.min(15)) };
+        let status = unsafe { ffi::kikulink_hfp_ag_set_microphone_gain(acl, gain.min(15)) };
         tracing::debug!(target: "btstack", "hfp_ag_set_microphone_gain acl 0x{acl:04X} {gain}: 0x{status:02X}");
         status
     }
@@ -510,13 +510,13 @@ impl Stack {
         };
         // SAFETY: on the BTstack thread; the shim copies `payload` (len
         // bytes) into HCI's outgoing buffer during the call.
-        unsafe { ffi::bluecaster_sco_send(handle, payload.as_ptr(), len as u16) }
+        unsafe { ffi::kikulink_sco_send(handle, payload.as_ptr(), len as u16) }
     }
 
     /// Asks for HCI_EVENT_SCO_CAN_SEND_NOW for this SCO connection
     pub fn sco_request_can_send_now(&self, handle: u16) {
         // SAFETY: on the BTstack thread; unknown handles are ignored.
-        unsafe { ffi::bluecaster_sco_request_can_send_now(handle) };
+        unsafe { ffi::kikulink_sco_request_can_send_now(handle) };
     }
 
     /// The SCO packet length (3 header bytes included) BTstack wants for
@@ -526,7 +526,7 @@ impl Stack {
     /// transparent): check that first.
     pub fn sco_packet_length(&self, handle: u16) -> u16 {
         // SAFETY: on the BTstack thread; unknown handles give 0.
-        unsafe { ffi::bluecaster_sco_packet_length(handle) }
+        unsafe { ffi::kikulink_sco_packet_length(handle) }
     }
 
     /// The installed transport is an H2 one (SCO over USB isochronous,
@@ -558,7 +558,7 @@ impl Stack {
     pub fn sdp_register_records(&self, controller_features: u16, target_features: u16) {
         tracing::debug!(target: "btstack", "sdp records: AVRCP controller features 0x{controller_features:04X}, target 0x{target_features:04X}");
         // SAFETY: on the BTstack thread after sdp_init; buffers are static in C.
-        unsafe { ffi::bluecaster_sdp_register_records(controller_features, target_features) };
+        unsafe { ffi::kikulink_sdp_register_records(controller_features, target_features) };
     }
 
     /// A2DP source stream endpoint in slot 0..MAX_NR_AVDTP_STREAM_ENDPOINTS.
@@ -571,7 +571,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after a2dp_source_init; the shim
         // copies caps / config into static buffers of CODEC_INFO_MAX bytes.
         let seid = unsafe {
-            ffi::bluecaster_create_stream_endpoint(
+            ffi::kikulink_create_stream_endpoint(
                 slot as c_int,
                 codec_type,
                 caps.as_ptr(),
@@ -608,7 +608,7 @@ impl Stack {
             ffi::btstack_chipset_realtek_set_product_id(product_id);
             ffi::btstack_chipset_realtek_set_firmware_folder_path(p);
             ffi::btstack_chipset_realtek_set_config_folder_path(p);
-            ffi::bluecaster_realtek_set_firmware_file(f);
+            ffi::kikulink_realtek_set_firmware_file(f);
         }
     }
 
@@ -617,7 +617,7 @@ impl Stack {
     pub fn set_chipset_realtek(&self) {
         tracing::debug!(target: "btstack", "chipset: Realtek driver registered");
         // SAFETY: on the BTstack thread after hci_init; the instance is static.
-        unsafe { ffi::hci_set_chipset(ffi::bluecaster_realtek_instance()) };
+        unsafe { ffi::hci_set_chipset(ffi::kikulink_realtek_instance()) };
     }
 
     /// Registers the Broadcom chipset driver with a PatchRAM (.hcd) file
@@ -726,7 +726,7 @@ impl Stack {
             return HciState::Off;
         }
         // SAFETY: on the BTstack thread, after hci_init.
-        match unsafe { ffi::bluecaster_hci_get_state() } {
+        match unsafe { ffi::kikulink_hci_get_state() } {
             1 => HciState::Initializing,
             2 => HciState::Working,
             3 => HciState::Halting,
@@ -738,7 +738,7 @@ impl Stack {
 
     pub fn can_send_command_now(&self) -> bool {
         // SAFETY: on the BTstack thread, after hci_init.
-        unsafe { ffi::bluecaster_hci_can_send_command_now() != 0 }
+        unsafe { ffi::kikulink_hci_can_send_command_now() != 0 }
     }
 
     /// The HCI transport reported a permanent failure ([`crate::Upstream::fail`])
@@ -759,47 +759,47 @@ impl Stack {
 
     pub fn cmd_set_afh_classification(&self, map: &[u8; 10]) -> u8 {
         // SAFETY: on the BTstack thread; map has the 10 bytes the shim reads.
-        let status = unsafe { ffi::bluecaster_cmd_set_afh_classification(map.as_ptr()) };
+        let status = unsafe { ffi::kikulink_cmd_set_afh_classification(map.as_ptr()) };
         tracing::debug!(target: "btstack", "set AFH host classification {map:02X?}: 0x{status:02X}");
         status
     }
 
     pub fn cmd_le_set_host_channel_classification(&self, map: &[u8; 5]) -> u8 {
         // SAFETY: on the BTstack thread; map has the 5 bytes the shim reads.
-        let status = unsafe { ffi::bluecaster_cmd_le_set_host_channel_classification(map.as_ptr()) };
+        let status = unsafe { ffi::kikulink_cmd_le_set_host_channel_classification(map.as_ptr()) };
         tracing::debug!(target: "btstack", "LE set host channel classification {map:02X?}: 0x{status:02X}");
         status
     }
 
     pub fn cmd_read_afh_channel_map(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_read_afh_channel_map(con_handle) };
+        let status = unsafe { ffi::kikulink_cmd_read_afh_channel_map(con_handle) };
         tracing::trace!(target: "btstack", "read AFH channel map 0x{con_handle:04X}: 0x{status:02X}");
         status
     }
 
     pub fn cmd_read_rssi(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_read_rssi(con_handle) };
+        let status = unsafe { ffi::kikulink_cmd_read_rssi(con_handle) };
         tracing::trace!(target: "btstack", "read RSSI 0x{con_handle:04X}: 0x{status:02X}");
         status
     }
 
     pub fn cmd_read_failed_contact_counter(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_read_failed_contact_counter(con_handle) };
+        let status = unsafe { ffi::kikulink_cmd_read_failed_contact_counter(con_handle) };
         tracing::trace!(target: "btstack", "read failed contact counter 0x{con_handle:04X}: 0x{status:02X}");
         status
     }
 
     pub fn cmd_read_clock(&self, handle: u16) -> u8 {
         // SAFETY: called on the BTstack thread.
-        unsafe { ffi::bluecaster_cmd_read_clock(handle) }
+        unsafe { ffi::kikulink_cmd_read_clock(handle) }
     }
 
     pub fn cmd_read_link_quality(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_read_link_quality(con_handle) };
+        let status = unsafe { ffi::kikulink_cmd_read_link_quality(con_handle) };
         tracing::trace!(target: "btstack", "read link quality 0x{con_handle:04X}: 0x{status:02X}");
         status
     }
@@ -807,14 +807,14 @@ impl Stack {
     /// Answered by a Read Remote Version Information Complete event
     pub fn cmd_read_remote_version(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_read_remote_version(con_handle) };
+        let status = unsafe { ffi::kikulink_cmd_read_remote_version(con_handle) };
         tracing::trace!(target: "btstack", "read remote version 0x{con_handle:04X}: 0x{status:02X}");
         status
     }
 
     pub fn cmd_read_link_supervision_timeout(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_read_link_supervision_timeout(con_handle) };
+        let status = unsafe { ffi::kikulink_cmd_read_link_supervision_timeout(con_handle) };
         tracing::trace!(target: "btstack", "read link supervision timeout 0x{con_handle:04X}: 0x{status:02X}");
         status
     }
@@ -824,9 +824,9 @@ impl Stack {
     /// Connection Packet Type Changed event
     pub fn cmd_restore_acl_packet_types(&self, con_handle: u16) -> u8 {
         // SAFETY: on the BTstack thread, after hci_init.
-        let types = unsafe { ffi::bluecaster_usable_acl_packet_types() };
+        let types = unsafe { ffi::kikulink_usable_acl_packet_types() };
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_change_connection_packet_type(con_handle, types) };
+        let status = unsafe { ffi::kikulink_cmd_change_connection_packet_type(con_handle, types) };
         tracing::debug!(target: "btstack", "change packet type 0x{con_handle:04X} to 0x{types:04X}: 0x{status:02X}");
         status
     }
@@ -835,7 +835,7 @@ impl Stack {
     /// stays allowed); answered by a Command Complete
     pub fn cmd_allow_sniff(&self, con_handle: u16, allow: bool) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_write_link_policy(con_handle, i32::from(allow)) };
+        let status = unsafe { ffi::kikulink_cmd_write_link_policy(con_handle, i32::from(allow)) };
         tracing::debug!(target: "btstack", "link policy 0x{con_handle:04X}, sniff {allow}: 0x{status:02X}");
         status
     }
@@ -848,14 +848,14 @@ impl Stack {
         tracing::debug!(target: "btstack", "command slot of 0x{opcode:04X} released (status 0x{status:02X})");
         // SAFETY: on the BTstack thread, after hci_init; the shim builds the
         // event in its own buffer.
-        unsafe { ffi::bluecaster_hci_command_status_inject(opcode, status) }
+        unsafe { ffi::kikulink_hci_command_status_inject(opcode, status) }
     }
 
     /// ACL packets of the link handed to the controller and not yet reported
     /// sent by Number Of Completed Packets (None: no such link)
     pub fn acl_packets_in_controller(&self, con_handle: u16) -> Option<u32> {
         // SAFETY: on the BTstack thread.
-        let n = unsafe { ffi::bluecaster_acl_packets_in_controller(con_handle) };
+        let n = unsafe { ffi::kikulink_acl_packets_in_controller(con_handle) };
         u32::try_from(n).ok()
     }
 
@@ -863,7 +863,7 @@ impl Stack {
     /// peripheral, None without the link
     pub fn acl_role_central(&self, con_handle: u16) -> Option<bool> {
         // SAFETY: on the BTstack thread.
-        match unsafe { ffi::bluecaster_acl_role(con_handle) } {
+        match unsafe { ffi::kikulink_acl_role(con_handle) } {
             0 => Some(true),
             1 => Some(false),
             _ => None,
@@ -874,7 +874,7 @@ impl Stack {
     /// not encrypted yet)
     pub fn acl_encryption_key_size(&self, con_handle: u16) -> Option<u8> {
         // SAFETY: on the BTstack thread.
-        let n = unsafe { ffi::bluecaster_acl_encryption_key_size(con_handle) };
+        let n = unsafe { ffi::kikulink_acl_encryption_key_size(con_handle) };
         u8::try_from(n).ok().filter(|&n| n > 0)
     }
 
@@ -882,38 +882,38 @@ impl Stack {
     /// query, once per link); the answer is an HCI event
     pub fn remote_features_query(&self, con_handle: u16) {
         // SAFETY: on the BTstack thread.
-        unsafe { ffi::bluecaster_remote_features_query(con_handle) }
+        unsafe { ffi::kikulink_remote_features_query(con_handle) }
     }
 
     /// The controller's ACL buffer: longer L2CAP packets go out in several
     pub fn max_acl_data_packet_length(&self) -> u16 {
         // SAFETY: on the BTstack thread, after hci_init.
-        unsafe { ffi::bluecaster_max_acl_data_packet_length() }
+        unsafe { ffi::kikulink_max_acl_data_packet_length() }
     }
 
     /// The next SDP channel to `addr` asks for authentication and encryption
     /// before it opens (None: none does)
     pub fn secure_next_sdp(&self, addr: Option<&[u8; 6]>) {
         // SAFETY: on the BTstack thread; addr is 6 bytes or null.
-        unsafe { ffi::bluecaster_secure_next_sdp(addr.map_or(std::ptr::null(), |a| a.as_ptr())) }
+        unsafe { ffi::kikulink_secure_next_sdp(addr.map_or(std::ptr::null(), |a| a.as_ptr())) }
     }
 
     /// Ends a page still running: its Connection Complete follows at once
     pub fn cmd_create_connection_cancel(&self, addr: &[u8; 6]) -> u8 {
         // SAFETY: on the BTstack thread; addr is 6 bytes.
-        let status = unsafe { ffi::bluecaster_cmd_create_connection_cancel(addr.as_ptr()) };
+        let status = unsafe { ffi::kikulink_cmd_create_connection_cancel(addr.as_ptr()) };
         tracing::debug!(target: "btstack", "create connection cancel: 0x{status:02X}");
         status
     }
 
     pub fn cmd_read_bd_addr(&self) -> u8 {
         // SAFETY: on the BTstack thread.
-        unsafe { ffi::bluecaster_cmd_read_bd_addr() }
+        unsafe { ffi::kikulink_cmd_read_bd_addr() }
     }
 
     pub fn cmd_read_local_version(&self) -> u8 {
         // SAFETY: on the BTstack thread.
-        let status = unsafe { ffi::bluecaster_cmd_read_local_version() };
+        let status = unsafe { ffi::kikulink_cmd_read_local_version() };
         tracing::debug!(target: "btstack", "read local version: 0x{status:02X}");
         status
     }
@@ -921,7 +921,7 @@ impl Stack {
     pub fn acl_state(&self, addr: &[u8; 6]) -> AclState {
         let mut handle = 0u16;
         // SAFETY: on the BTstack thread; addr is 6 bytes, handle writable.
-        match unsafe { ffi::bluecaster_acl_state(addr.as_ptr(), &mut handle) } {
+        match unsafe { ffi::kikulink_acl_state(addr.as_ptr(), &mut handle) } {
             -1 => AclState::None,
             0 => AclState::Paging,
             1 => AclState::Open(handle),
@@ -959,7 +959,7 @@ impl Stack {
     /// (the controller takes no command now)
     pub fn cmd_remote_name_request(&self, addr: &[u8; 6]) -> u8 {
         // SAFETY: on the BTstack thread; addr is 6 bytes.
-        let status = unsafe { ffi::bluecaster_cmd_remote_name_request(addr.as_ptr()) };
+        let status = unsafe { ffi::kikulink_cmd_remote_name_request(addr.as_ptr()) };
         tracing::debug!(target: "btstack", "remote name request (connected) {}: 0x{status:02X}", addr_str(addr));
         status
     }
@@ -968,7 +968,7 @@ impl Stack {
     /// controller then completes it with an error status
     pub fn cmd_remote_name_request_cancel(&self, addr: &[u8; 6]) -> u8 {
         // SAFETY: on the BTstack thread; addr is 6 bytes.
-        let status = unsafe { ffi::bluecaster_cmd_remote_name_request_cancel(addr.as_ptr()) };
+        let status = unsafe { ffi::kikulink_cmd_remote_name_request_cancel(addr.as_ptr()) };
         tracing::debug!(target: "btstack", "remote name request cancel {}: 0x{status:02X}", addr_str(addr));
         status
     }
@@ -1062,7 +1062,7 @@ impl Stack {
     ) -> u8 {
         // SAFETY: on the BTstack thread; plain values.
         unsafe {
-            ffi::bluecaster_set_config_sbc(
+            ffi::kikulink_set_config_sbc(
                 a2dp_cid,
                 local_seid,
                 remote_seid,
@@ -1091,7 +1091,7 @@ impl Stack {
     ) -> u8 {
         // SAFETY: on the BTstack thread; plain values.
         unsafe {
-            ffi::bluecaster_set_config_aac(
+            ffi::kikulink_set_config_aac(
                 a2dp_cid,
                 local_seid,
                 remote_seid,
@@ -1111,7 +1111,7 @@ impl Stack {
         }
         // SAFETY: on the BTstack thread; the shim copies info (<=
         // CODEC_INFO_MAX bytes) into a persistent buffer.
-        unsafe { ffi::bluecaster_set_config_other(a2dp_cid, local_seid, remote_seid, info.as_ptr(), info.len() as u8) }
+        unsafe { ffi::kikulink_set_config_other(a2dp_cid, local_seid, remote_seid, info.as_ptr(), info.len() as u8) }
     }
 
     pub fn a2dp_start_stream(&self, a2dp_cid: u16, local_seid: u8) -> u8 {
@@ -1173,13 +1173,13 @@ impl Stack {
     pub fn avdtp_state_for_addr(&self, addr: &[u8; 6]) -> (AvdtpState, u16) {
         let mut cid = 0u16;
         // SAFETY: on the BTstack thread; addr 6 bytes, cid writable.
-        let s = unsafe { ffi::bluecaster_avdtp_state_for_addr(addr.as_ptr(), &mut cid) };
+        let s = unsafe { ffi::kikulink_avdtp_state_for_addr(addr.as_ptr(), &mut cid) };
         (avdtp_state(s), cid)
     }
 
     pub fn avdtp_state_for_cid(&self, avdtp_cid: u16) -> AvdtpState {
         // SAFETY: on the BTstack thread.
-        avdtp_state(unsafe { ffi::bluecaster_avdtp_state_for_cid(avdtp_cid) })
+        avdtp_state(unsafe { ffi::kikulink_avdtp_state_for_cid(avdtp_cid) })
     }
 
     // ---- AVRCP ----
@@ -1233,12 +1233,12 @@ impl Stack {
     /// starting a running timer restarts it
     pub fn timer_start(&self, id: u32, timeout_ms: u32) -> bool {
         // SAFETY: on the BTstack thread; timers are static in C.
-        unsafe { ffi::bluecaster_timer_start(id, timeout_ms) != 0 }
+        unsafe { ffi::kikulink_timer_start(id, timeout_ms) != 0 }
     }
 
     pub fn timer_stop(&self, id: u32) {
         // SAFETY: on the BTstack thread.
-        unsafe { ffi::bluecaster_timer_stop(id) }
+        unsafe { ffi::kikulink_timer_stop(id) }
     }
 
     // ---- Teardown (crate::run) ----
@@ -1250,7 +1250,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after the run loop has stopped; each
         // deinit only for what was initialized.
         unsafe {
-            if init & INIT_HCI != 0 && ffi::bluecaster_hci_get_state() != 0 {
+            if init & INIT_HCI != 0 && ffi::kikulink_hci_get_state() != 0 {
                 // Power off did not finish (or was skipped for an adapter
                 // that went away): release the device anyway, or the next
                 // open in this process finds it busy
@@ -1273,16 +1273,16 @@ impl Stack {
                 ffi::a2dp_source_deinit();
             }
             if init & INIT_HFP != 0 {
-                ffi::bluecaster_hfp_ag_deinit();
+                ffi::kikulink_hfp_ag_deinit();
             }
             if init & INIT_HID != 0 {
-                ffi::bluecaster_hid_host_deinit();
+                ffi::kikulink_hid_host_deinit();
             }
             if init & INIT_RFCOMM != 0 {
-                ffi::bluecaster_rfcomm_deinit();
+                ffi::kikulink_rfcomm_deinit();
             }
             if init & INIT_SDP != 0 {
-                ffi::bluecaster_sdp_client_deinit();
+                ffi::kikulink_sdp_client_deinit();
                 ffi::sdp_deinit();
             }
             if init & INIT_L2CAP != 0 {

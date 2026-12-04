@@ -8,7 +8,7 @@ nav_order: 2.3
 # 고급 기능과 개발자 모드
 {: .no_toc }
 
-장치를 시험하고, 연결을 조정하고, BlueCaster가 보내는 내용을 확인하는 도구입니다. 대부분의 사용자에게는 필요 없습니다.
+장치를 시험하고, 연결을 조정하고, KikuLink가 보내는 내용을 확인하는 도구입니다. 대부분의 사용자에게는 필요 없습니다.
 
 - 대부분의 도구는 **설정 > 개발자 모드**가 필요합니다.
 - 나머지는 전문가용 도구입니다: 명령줄, HCI 캡처, 피어 수신기 테스트.
@@ -53,7 +53,7 @@ nav_order: 2.3
 - 저장된 장치별 **최대 미디어 패킷 크기**([최대 미디어 패킷 크기](#max-packet) 참조).
 - **코덱 자동 선택 시에도 각 코덱의 설정 사용**: 자동 선택이 켜져 있어도 코덱 카드의 **…**가 자동 선택을 끄지 않고 열립니다. 그러면 자동이 고른 코덱은 자동의 설정 대신 그 코덱의 설정으로 연결합니다.
 - **샘플링 속도와 비트 심도를 PC 출력에 맞추기**: 자동으로 둔 샘플링 속도나 비트 심도가 48 kHz 대신 Windows 소리 설정의 출력 장치 형식을 따릅니다.
-  - BlueCaster는 장치가 그 코덱에 대해 알리는 속도 중에서 PC와 같은 속도를 고릅니다. 없으면 같은 계열(44.1 kHz 또는 48 kHz의 배수) 중 가장 가까운 속도를, 그것도 없으면 더 높은 속도 중 가장 가까운 속도를 고릅니다.
+  - KikuLink는 장치가 그 코덱에 대해 알리는 속도 중에서 PC와 같은 속도를 고릅니다. 없으면 같은 계열(44.1 kHz 또는 48 kHz의 배수) 중 가장 가까운 속도를, 그것도 없으면 더 높은 속도 중 가장 가까운 속도를 고릅니다.
   - 출력이 16비트이면 16비트로 스트리밍합니다.
 - **장치의 최대 비트레이트 무시**: 장치가 더 낮은 최대값(LHDC V5, AAC, Opus 05의 비트레이트나 SBC 비트풀)을 알려도 모든 코덱이 선택한 음질의 비트레이트로 동작합니다.
   - 그러면 **코덱** 화면에서 모든 음질과 비트풀을 고를 수 있습니다.
@@ -72,7 +72,7 @@ nav_order: 2.3
 
 ### 제조사 {#developer-vendors}
 
-제조사 탭에서는 BlueCaster가 이어폰 고유의 프로토콜을 쓸지 정합니다. Huawei는 LDAC, OPPO는 Hi-Res, AirPods는 배터리와 소음 제어에 씁니다([코덱](usage#codecs) 참조).
+제조사 탭에서는 KikuLink가 이어폰 고유의 프로토콜을 쓸지 정합니다. Huawei는 LDAC, OPPO는 Hi-Res, AirPods는 배터리와 소음 제어에 씁니다([코덱](usage#codecs) 참조).
 
 - 제조사마다 **제조사 프로토콜**이 있습니다.
   - **자동**(기본값): 이름과 관계없이 해당 제조사 제품으로 식별되는 이어폰
@@ -106,16 +106,16 @@ nav_order: 2.3
 개발자 모드에서는 **어댑터**에 다음도 추가됩니다.
 
 - WinUSB 어댑터의 **칩 정보 읽기**: 몇 가지 읽기 명령에 대한 칩의 응답을 `logs\probe\`에 저장합니다. 이 칩의 지원을 추가하려는 사람을 위한 기능입니다. 그동안 Bluetooth가 멈추고, 다음에 필요할 때 다시 시작됩니다. 그다음 **GitHub에 보고**를 누르면 이 정보가 채워진 이슈가 열립니다.
-- BlueCaster가 사용할 수 없는 어댑터에도 WinUSB 할당([BlueCaster가 사용할 수 없는 어댑터](usage#unsupported-adapters) 참조).
+- KikuLink가 사용할 수 없는 어댑터에도 WinUSB 할당([KikuLink가 사용할 수 없는 어댑터](usage#unsupported-adapters) 참조).
 
 ### 디버그 {#developer-debug}
 
 실험 기능이며, 모두 기본값이 꺼짐입니다. **페어링 키와 Windows** 아래:
 
-- **원래 드라이버로 복원할 때 LE 키도 Windows에 복사**: **원래 드라이버 복원** 시 BlueCaster의 LE 키(Long Term Key, EDIV, Rand, 키 길이, Identity Resolving Key)를 Windows에 기록합니다.
+- **원래 드라이버로 복원할 때 LE 키도 Windows에 복사**: **원래 드라이버 복원** 시 KikuLink의 LE 키(Long Term Key, EDIV, Rand, 키 길이, Identity Resolving Key)를 Windows에 기록합니다.
   - 대상은 Windows가 그 어댑터용 LE 키를 이미 가진 장치뿐입니다.
   - Windows의 이전 키는 `pairing\replaced_windows_keys.json`에 저장되며, 사용자의 Windows 계정만 읽을 수 있습니다.
-- **Windows와 비교**(관리자 권한 필요): 어댑터 하나에 대해, 링크 키와 LE 키가 BlueCaster와 Windows에서 일치하는 장치, 다른 장치, 한쪽에만 있는 장치의 수를 셉니다.
+- **Windows와 비교**(관리자 권한 필요): 어댑터 하나에 대해, 링크 키와 LE 키가 KikuLink와 Windows에서 일치하는 장치, 다른 장치, 한쪽에만 있는 장치의 수를 셉니다.
   - 결과는 화면과 로그에 숫자로만 표시되며, 주소나 키는 나오지 않습니다. 그래서 결과를 안심하고 공유할 수 있습니다.
   - 결과에는 Windows가 어댑터와 LE 장치에 대해 저장한 값의 이름, 형식, 크기도 표시되지만, 데이터는 표시되지 않습니다.
 
@@ -136,7 +136,7 @@ SBC와 SBC XQ 설정의 **프레임 구성**은 개발자 모드에서만 쓸 �
 aptX Adaptive와 aptX Adaptive LL 설정의 **소스 타이밍** 스위치는 개발자 모드에서만 사용할 수 있습니다.
 
 - aptX Adaptive에서 소리가 나지 않는 헤드폰용입니다(예: Bose QC Ultra Headphones).
-- 켜면 BlueCaster가 Bluetooth 어댑터의 클럭을 기준으로 각 패킷에 재생 시각을 넣습니다.
+- 켜면 KikuLink가 Bluetooth 어댑터의 클럭을 기준으로 각 패킷에 재생 시각을 넣습니다.
 - 어댑터가 클럭을 보고하지 못하면 스트리밍이 시작되지 않고 로그에 이유가 기록됩니다.
 - 개발자 모드가 꺼져 있는 동안 이 설정은 저장된 채로 사용되지 않습니다.
 
@@ -149,7 +149,7 @@ aptX Adaptive와 aptX Adaptive LL 설정의 **소스 타이밍** 스위치는 �
 
 Opus 05는 PipeWire 고유의 A2DP Opus 벤더 코덱입니다(벤더 ID 0x000005F1, 코덱 0x1005, PipeWire의 `opus_05`). PipeWire에만 구현되어 있으므로 수신 측은 A2DP 싱크로 동작하는 PipeWire PC여야 합니다.
 
-- BlueCaster는 스테레오 음악만 보냅니다(5.1 / 7.1과 리턴 채널 없음).
+- KikuLink는 스테레오 음악만 보냅니다(5.1 / 7.1과 리턴 채널 없음).
 - 48 kHz, 10 ms 프레임입니다(싱크가 20 ms만 지원하면 20 ms).
 - 인코더(libopus)와 비트레이트는 Opus와 같고, 싱크의 상한을 넘지 않습니다.
 - 자동은 이 코덱을 고르지 않습니다. **코덱** 화면(개발자 모드)이나 `-c opus05`로 선택하세요.
@@ -161,7 +161,7 @@ Opus 05는 PipeWire 고유의 A2DP Opus 벤더 코덱입니다(벤더 ID 0x00000
 | 25.10 | 1.4.7 | Opus 05와 Android의 Opus |
 | 26.04 LTS | 1.6.2 | Opus 05와 Android의 Opus |
 
-PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Opus(`opus_g`)를 디코딩합니다. 두 코덱 모두 BlueCaster로는 아직 시험하지 않았습니다.
+PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Opus(`opus_g`)를 디코딩합니다. 두 코덱 모두 KikuLink로는 아직 시험하지 않았습니다.
 
 ### SSC (Samsung) {#ssc}
 
@@ -180,7 +180,7 @@ PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Op
 - 44.1 kHz와 48 kHz에서는 이어폰이 192 kbps를 알리지 않으면 SSC가 128 kbps로 동작합니다.
 - **ABR**은 연결이 혼잡하면 비트레이트를 낮추고, 연결이 회복되면 다시 높입니다. Galaxy 휴대폰도 같은 방식으로 동작합니다.
 - 명령줄에서는 `-c ssc`를 사용합니다. 96 kHz로 보내려면 `--rate 96000`을 추가하세요.
-- BlueCaster는 Samsung과 제휴 관계가 없으며, BlueCaster의 SSC 지원은 Samsung의 인증을 받지 않았습니다.
+- KikuLink는 Samsung과 제휴 관계가 없으며, KikuLink의 SSC 지원은 Samsung의 인증을 받지 않았습니다.
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
@@ -192,7 +192,7 @@ LHDC V5 설정의 **Hi-Res 다시 요청**을 누르면 장치가 알린 내용�
 
 개발자 모드에서는 **오디오 장치**에 스위치 두 개가 표시됩니다. 개발자 모드가 꺼져 있으면 두 스위치는 항상 켜져 있습니다.
 
-- **연결 중 Windows 기본 출력으로 설정**: 가상 장치나 사운드 장치를 쓸 때입니다([연결 중 Windows 기본 출력](usage#default-output-while-connected) 참조). Windows에는 기본 장치를 바꾸는 공개 API가 없습니다. BlueCaster는 다른 오디오 전환 도구처럼 문서화되지 않은 IPolicyConfig 인터페이스를 사용합니다(Windows 10 및 11).
+- **연결 중 Windows 기본 출력으로 설정**: 가상 장치나 사운드 장치를 쓸 때입니다([연결 중 Windows 기본 출력](usage#default-output-while-connected) 참조). Windows에는 기본 장치를 바꾸는 공개 API가 없습니다. KikuLink는 다른 오디오 전환 도구처럼 문서화되지 않은 IPolicyConfig 인터페이스를 사용합니다(Windows 10 및 11).
 - **입력 소스** 아래의 **연결 중 Windows 기본 입력으로 설정**: 장치가 연결된 동안 케이블의 녹음 쪽(*CABLE Output*)을 Windows 기본 마이크로 설정합니다.
 
 마이크의 **켜기** 모드는 마이크를 계속 열어 둡니다. 그러면 출력 장치를 녹음하는 앱(예: OBS의 오디오 출력 캡처)이 거기서 마이크 소리를 가져올 수 있습니다. **자동**은 누가 사운드 카드를 듣고 있는지 알 수 없습니다. 개발자 모드가 꺼져 있으면 **켜기**인 장치는 **자동**처럼 동작합니다.
@@ -207,12 +207,12 @@ LHDC V5 설정의 **Hi-Res 다시 요청**을 누르면 장치가 알린 내용�
 
 ### 볼륨 믹서와 출력 음소거 {#volume-mixer}
 
-**개발자 > 앱 설정 > 볼륨 믹서 사용**을 켜면 BlueCaster가 PC 출력을 음소거하고 앱별 볼륨을 조절할 수 있습니다.
+**개발자 > 앱 설정 > 볼륨 믹서 사용**을 켜면 KikuLink가 PC 출력을 음소거하고 앱별 볼륨을 조절할 수 있습니다.
 
 - **연결 중 Windows 기본 출력 음소거**(**볼륨 믹서** 화면, 기본값 꺼짐)는 스트리밍 중에 그 장치를 음소거하고, 스트리밍이 멈추면 음소거를 해제합니다.
   - 음소거는 테스트 톤을 제외한 모든 캡처 소스에 적용됩니다.
-  - 음소거는 BlueCaster가 캡처하는 소리에는 영향을 주지 않습니다.
-- 이때 Windows의 음소거 키는 대신 헤드폰을 음소거합니다. BlueCaster가 무음을 보내며, 키를 다시 누르면 재생합니다. 장치는 음소거된 채로 유지됩니다.
+  - 음소거는 KikuLink가 캡처하는 소리에는 영향을 주지 않습니다.
+- 이때 Windows의 음소거 키는 대신 헤드폰을 음소거합니다. KikuLink가 무음을 보내며, 키를 다시 누르면 재생합니다. 장치는 음소거된 채로 유지됩니다.
 - Windows에서 음소거도 해제하는 볼륨 키를 눌러도, 장치는 음소거된 채로 남고 헤드폰은 계속 재생합니다.
 - LE Audio 장치에서는 음소거 키가 장치를 음소거된 채로 유지하기만 합니다.
 - 직접 음소거한 장치는 음소거된 채로 남습니다.
@@ -221,14 +221,14 @@ LHDC V5 설정의 **Hi-Res 다시 요청**을 누르면 장치가 알린 내용�
 - Windows 기본 출력이 가상 장치이면, 음소거하면 스트림도 무음이 될 수 있습니다. 이 경우 음소거를 끄세요.
 
 {: .warning }
-BlueCaster가 예기치 않게 종료되면 장치가 음소거된 채로 남습니다. Windows에서 음소거를 해제하세요.
+KikuLink가 예기치 않게 종료되면 장치가 음소거된 채로 남습니다. Windows에서 음소거를 해제하세요.
 
 ## 최대 미디어 패킷 크기 (장치별) {#max-packet}
 
 **최대 미디어 패킷 크기**는 Bluetooth 패킷 하나에 담는 오디오 데이터의 상한을 679~1679바이트 범위에서 정합니다. 다른 값이 필요한 오디오 장치에는 장치마다 따로 값을 지정할 수 있습니다.
 
 - **개발자 > 코덱 설정**에서 저장된 장치마다 입력란 하나로 설정하거나, CLI 모드에서 `--max-packet <bytes>`로 지정합니다.
-- 오디오 장치 자체의 한도(MTU)도 항상 적용되며, BlueCaster는 둘 중 작은 값을 씁니다.
+- 오디오 장치 자체의 한도(MTU)도 항상 적용되며, KikuLink는 둘 중 작은 값을 씁니다.
 - 변경 사항은 다음 연결부터 적용됩니다.
 
 **1023(기본값)을 권장합니다.**
@@ -247,13 +247,13 @@ BlueCaster가 예기치 않게 종료되면 장치가 음소거된 채로 남습
 ## 오래된 오디오와 스트림 재시작 {#stale-audio}
 
 - 어댑터는 100 ms 안에 전달하지 못한 미디어 패킷을 버립니다. 버리는 것은 오디오뿐이며, 제어 메시지, AVRCP, 통화는 항상 전달됩니다. 이 기능이 없는 어댑터는 모든 패킷을 유지합니다.
-- 환경 변수 `BLUECASTER_MEDIA_FLUSH_MS`로 최대 1279 ms까지 다른 상한을 정할 수 있습니다. `0`이면 패킷을 버리지 않으며, 전송 대기열 상한은 350 ms(LHDC V5 저지연에서는 100 ms)로 돌아갑니다.
-- 10초 안에 오디오의 40% 이상이 손실되면, 링크가 5초 동안 손실 없이 유지된 뒤 스트림이 자동으로 다시 시작됩니다. 재시작은 최대 30초에 한 번입니다. `BLUECASTER_RESYNC_LOSS_PCT`로 다른 임계값을 정할 수 있으며, `0`이면 재시작하지 않습니다.
+- 환경 변수 `KIKULINK_MEDIA_FLUSH_MS`로 최대 1279 ms까지 다른 상한을 정할 수 있습니다. `0`이면 패킷을 버리지 않으며, 전송 대기열 상한은 350 ms(LHDC V5 저지연에서는 100 ms)로 돌아갑니다.
+- 10초 안에 오디오의 40% 이상이 손실되면, 링크가 5초 동안 손실 없이 유지된 뒤 스트림이 자동으로 다시 시작됩니다. 재시작은 최대 30초에 한 번입니다. `KIKULINK_RESYNC_LOSS_PCT`로 다른 임계값을 정할 수 있으며, `0`이면 재시작하지 않습니다.
 - **진단 > 연결 품질**의 **버린 패킷**에는 어댑터가 버린 패킷도 포함됩니다.
 
-## 미디어 스트림 검증 (bluecaster_decode) {#verify-stream}
+## 미디어 스트림 검증 (kikulink_decode) {#verify-stream}
 
-대부분의 헤드폰은 사용 중인 코덱을 보여 주지 못합니다. HCI 캡처로 BlueCaster가 실제로 보낸 내용을 확인할 수 있습니다.
+대부분의 헤드폰은 사용 중인 코덱을 보여 주지 못합니다. HCI 캡처로 KikuLink가 실제로 보낸 내용을 확인할 수 있습니다.
 
 ### 캡처 기록 {#hci-capture}
 
@@ -261,7 +261,7 @@ BlueCaster가 예기치 않게 종료되면 장치가 음소거된 채로 남습
 - 이 로그에는 코덱 협상과 전송된 모든 미디어 패킷이 담깁니다.
 - CLI 모드에서는 `--hci-capture <file.pklg>`로 실행 전체를 기록합니다.
 - 캡처는 연결하기 전이나 스트리밍 중에 시작할 수 있습니다.
-- 연결 중에 시작하면 BlueCaster가 기억해 둔 연결 설정 패킷(코덱 협상을 포함한 L2CAP 채널 설정과 AVDTP 시그널링)을 먼저 기록합니다. 그래서 파일을 분석할 수 있습니다.
+- 연결 중에 시작하면 KikuLink가 기억해 둔 연결 설정 패킷(코덱 협상을 포함한 L2CAP 채널 설정과 AVDTP 시그널링)을 먼저 기록합니다. 그래서 파일을 분석할 수 있습니다.
 - 진단 화면에는 기록하는 동안과 중지한 뒤에 파일 경로가 표시됩니다.
 
 {: .warning }
@@ -269,13 +269,13 @@ LDAC 990 kbps에서는 캡처가 시간당 약 0.5 GB씩 커집니다. 필요한
 
 ### 캡처 확인 {#check-capture}
 
-캡처 파일은 Wireshark에서 열거나, 개발자 도구 `bluecaster_decode`(소스에서 빌드, [빌드](building) 참조)로 확인할 수 있습니다.
+캡처 파일은 Wireshark에서 열거나, 개발자 도구 `kikulink_decode`(소스에서 빌드, [빌드](building) 참조)로 확인할 수 있습니다.
 
 ```
-bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\check
+kikulink_decode "%APPDATA%\KikuLink\hci_20260925_120000.pklg" -o C:\temp\check
 ```
 
-이 도구는 AVDTP 시그널링(SET_CONFIGURATION / RECONFIGURE와 헤드폰의 수락 여부)을 추적합니다. 그리고 BlueCaster가 보낸 미디어 패킷을 추출해 협상된 구성과 대조합니다.
+이 도구는 AVDTP 시그널링(SET_CONFIGURATION / RECONFIGURE와 헤드폰의 수락 여부)을 추적합니다. 그리고 KikuLink가 보낸 미디어 패킷을 추출해 협상된 구성과 대조합니다.
 
 | 코덱 | 검사 내용 | 출력 |
 |:-----|:----------|:-----|
@@ -284,12 +284,12 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 | LHDC V5 | 프레임 헤더만(미디어 페이로드 헤더의 프레임 수, 시퀀스 번호), 비트레이트. 오픈 소스 디코더는 존재하지 않음 | 보고서만 |
 | aptX Adaptive | 자체 RTP 헤더(샘플 수 타임스탬프, 지연 모드)와 코덱 패킷 헤더만. 오픈 소스 디코더는 존재하지 않음 | 보고서만 |
 
-- `bluecaster_decode --le-audio`는 LE Audio 캡처(CIS를 통한 LC3)에 대해 같은 검사를 합니다.
+- `kikulink_decode --le-audio`는 LE Audio 캡처(CIS를 통한 LC3)에 대해 같은 검사를 합니다.
 - 모든 스트림에 대해 RTP 시퀀스 누락, RTP 타임스탬프 증가 속도, 비트레이트, Bluetooth 컨트롤러가 완료로 보고한 ACL 패킷 수도 보고합니다.
 - 마지막 줄은 `RESULT: OK` 또는 `RESULT: PROBLEMS FOUND`입니다(종료 코드 0 또는 1).
 
 {: .note }
-이 결과로 BlueCaster가 보낸 내용과, 그 내용이 협상된 코덱에 맞는지 알 수 있습니다. 싱크는 협상된 코덱만 디코딩할 수 있으므로, 헤드폰에서 소리가 제대로 나오고 보고서에 문제가 없다면 그 코덱이 실제로 사용되고 있다는 강력한 증거입니다.
+이 결과로 KikuLink가 보낸 내용과, 그 내용이 협상된 코덱에 맞는지 알 수 있습니다. 싱크는 협상된 코덱만 디코딩할 수 있으므로, 헤드폰에서 소리가 제대로 나오고 보고서에 문제가 없다면 그 코덱이 실제로 사용되고 있다는 강력한 증거입니다.
 
 ## 무선 탭과 혼합 {#radio-and-blend}
 
@@ -299,7 +299,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 - 빨간 채널은 어댑터 자체의 AFH가 뺀 채널입니다.
 - Wi-Fi 채널 폭의 대부분이 빨가면 탭에 그 채널 이름이 표시됩니다.
-- BlueCaster가 어댑터에 피하도록 요청한 채널(자동 또는 수동, [Wi-Fi 채널 피하기](usage#avoid-wifi) 참조)에는 테두리가 그려집니다.
+- KikuLink가 어댑터에 피하도록 요청한 채널(자동 또는 수동, [Wi-Fi 채널 피하기](usage#avoid-wifi) 참조)에는 테두리가 그려집니다.
 
 개발자 모드의 **스캔**은 Windows에 새 Wi-Fi 스캔을 요청하고, 2.4 GHz 네트워크를 대역 위에 그립니다. 신호가 강할수록 높게 그립니다.
 
@@ -321,7 +321,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 - 강하게 설정할수록 채널을 쉽게 피하고, 항상 사용하는 채널 수는 줄어듭니다.
 - 약과 중에서는 어댑터가 문제없이 계속 쓰는 채널이라면 강한 네트워크만으로는 그 채널을 피하지 않습니다.
-- 혼합이 동작하는 동안 BlueCaster는 2분마다 Wi-Fi를 스캔합니다. **스캔**과 마찬가지로 위치 액세스가 필요하며, 위치 액세스가 없으면 어댑터의 채널 맵만으로 정합니다.
+- 혼합이 동작하는 동안 KikuLink는 2분마다 Wi-Fi를 스캔합니다. **스캔**과 마찬가지로 위치 액세스가 필요하며, 위치 액세스가 없으면 어댑터의 채널 맵만으로 정합니다.
 - 개발자 모드가 아니면 혼합은 자동으로 동작합니다.
 - `settings.json`과 `--afh`에서는 `blend-mild`, `blend-medium`, `blend-strong`입니다.
 
@@ -330,7 +330,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 ## 피어 수신기 테스트 (tools/linux_sink) {#receiver}
 
-연결 품질 화면은 BlueCaster가 보내는 내용을 보여 줍니다. 실제로 도착하는 내용을 보려면 Linux가 설치된 두 번째 PC에서 `tools/linux_sink/bluecaster_sink.py`를 실행하세요.
+연결 품질 화면은 KikuLink가 보내는 내용을 보여 줍니다. 실제로 도착하는 내용을 보려면 Linux가 설치된 두 번째 PC에서 `tools/linux_sink/kikulink_sink.py`를 실행하세요.
 
 - 이 수신기는 그 PC의 일반 Bluetooth 어댑터를 직접 구동합니다(내장 어댑터도 가능. HCI user channel을 통한 Bumble).
 - LDAC을 포함한 모든 코덱의 A2DP 싱크로 동작합니다.
@@ -346,10 +346,10 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
    sudo sh run.sh   # start the receiver (root: it takes the Bluetooth adapter)
    ```
 
-3. Windows PC에서 BlueCaster를 종료하고(트레이 > **종료**) 다음 명령을 실행합니다.
+3. Windows PC에서 KikuLink를 종료하고(트레이 > **종료**) 다음 명령을 실행합니다.
 
    ```bash
-   bluecaster-core.exe --cli --remote-sink auto -c ldac --test-tone
+   kikulink-core.exe --cli --remote-sink auto -c ldac --test-tone
    ```
 
 - `--remote-sink auto`는 로컬 네트워크에서 수신기를 찾아, `-d`로 다른 장치를 지정하지 않으면 수신기의 Bluetooth 어댑터로 스트리밍합니다.
@@ -365,7 +365,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 ### 창에서 {#receiver-window}
 
-미리 종료할 것은 없습니다. 창은 실행 중인 BlueCaster를 사용합니다.
+미리 종료할 것은 없습니다. 창은 실행 중인 KikuLink를 사용합니다.
 
 1. **설정 > 개발자 모드**를 켜고 **개발자 > 피어 수신기 테스트**를 엽니다.
 2. **수신기**를 비워 두면 로컬 네트워크에서 수신기를 찾습니다. 주소를 입력해도 됩니다. **연결**을 누르면 수신기의 통계에 연결합니다.
@@ -378,7 +378,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 - Bluetooth는 손실된 무선 패킷을 컨트롤러 안에서 재전송합니다. 어댑터는 100 ms 안에 전달하지 못한 오디오를 버립니다([오래된 오디오와 스트림 재시작](#stale-audio) 참조).
 - 따라서 무선 링크가 나쁘면 수신기 쪽에서는 간격, 지터, 끊김으로, 보내는 쪽에서는 버린 패킷으로 나타납니다.
 - 컨트롤러가 얼마나 자주 재전송하는지는 어느 쪽에서도 알 수 없습니다.
-- 어댑터의 전송 포기 횟수는 어댑터가 포기한 패킷만 셉니다. BlueCaster는 패킷을 포기하지 않으므로 보통 0입니다.
+- 어댑터의 전송 포기 횟수는 어댑터가 포기한 패킷만 셉니다. KikuLink는 패킷을 포기하지 않으므로 보통 0입니다.
 
 참고:
 
@@ -399,17 +399,17 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 | 이름 | 값 |
 |:-----|:---|
-| **링크 키** | BlueCaster가 그 장치용으로 저장한 링크 키와 종류 |
+| **링크 키** | KikuLink가 그 장치용으로 저장한 링크 키와 종류 |
 | **Long Term Key (LTK)** | 장치의 LE 키와 그 크기(예: *키 크기 16*) |
 | **Identity Resolving Key (IRK)** | 장치의 또 다른 LE 키 |
 
 LE 키를 얻는 방법:
 
-- LE 키는 링크 키에서 나옵니다. BlueCaster는 페어링 직후에, 이미 페어링된 장치라면 다음 연결 때 장치에 LE 키를 요청합니다(Bluetooth를 시작할 때마다 장치당 한 번).
+- LE 키는 링크 키에서 나옵니다. KikuLink는 페어링 직후에, 이미 페어링된 장치라면 다음 연결 때 장치에 LE 키를 요청합니다(Bluetooth를 시작할 때마다 장치당 한 번).
 - Long Term Key는 양쪽이 링크 키에서 유도하고(크로스 트랜스포트 키 유도), Identity Resolving Key는 장치가 보냅니다.
-- 이를 지원하는 장치만, 그리고 BlueCaster가 주도하는 연결(대개 BlueCaster가 연 연결)에서만 LE 키를 줍니다. LE Audio를 켜지 않아도 됩니다.
-- BlueCaster에 없는 키는 **없음**으로 표시되며, 값을 지어내지 않습니다.
-- LE 키가 없으면 키 아래에 그 이유가 표시됩니다. 아직 요청하지 않았거나(BlueCaster는 자신이 연 연결에서만 요청), 장치의 응답(제공 불가, 거부, 응답 없음) 때문입니다.
+- 이를 지원하는 장치만, 그리고 KikuLink가 주도하는 연결(대개 KikuLink가 연 연결)에서만 LE 키를 줍니다. LE Audio를 켜지 않아도 됩니다.
+- KikuLink에 없는 키는 **없음**으로 표시되며, 값을 지어내지 않습니다.
+- LE 키가 없으면 키 아래에 그 이유가 표시됩니다. 아직 요청하지 않았거나(KikuLink는 자신이 연 연결에서만 요청), 장치의 응답(제공 불가, 거부, 응답 없음) 때문입니다.
 
 키 복사:
 
@@ -437,7 +437,7 @@ LE 키를 얻는 방법:
 ## 코덱 구현 참고 사항 {#codec-implementation}
 
 - **aptX HD와 aptX Low Latency**는 Android / PipeWire 구현을 따르며, 인코딩/디코딩 왕복 테스트를 통과했습니다.
-- **LHDC V5**: BlueCaster는 Google이 Android 17(AOSP, Apache-2.0)에 추가한 LHDC V5 인코더를 C로 포팅해 사용합니다. 포팅한 인코더의 출력은 AOSP Rust 인코더와 비트 단위로 일치하며, A2DP 시그널링은 Android의 `a2dp_vendor_lhdcv5`를 따릅니다. LHDC V2/V3와 무손실 "LHDC-RAW" 모드는 오픈 소스 인코더가 없습니다.
+- **LHDC V5**: KikuLink는 Google이 Android 17(AOSP, Apache-2.0)에 추가한 LHDC V5 인코더를 C로 포팅해 사용합니다. 포팅한 인코더의 출력은 AOSP Rust 인코더와 비트 단위로 일치하며, A2DP 시그널링은 Android의 `a2dp_vendor_lhdcv5`를 따릅니다. LHDC V2/V3와 무손실 "LHDC-RAW" 모드는 오픈 소스 인코더가 없습니다.
 - **aptX Adaptive**: [aptX Adaptive 인코더](#aptx-adaptive-encoder)를 참조하세요. 저지연은 R2 싱크에서 270 kbps를 씁니다. 96 kHz에는 96 kHz를 알리는 R2 싱크가 필요합니다. 저지연은 96 kHz를 쓰지 않으며, 자동은 48 kHz로 스트리밍합니다. 명령줄에서는 `-c aptxad`로 aptX Adaptive를 고릅니다.
 - **Opus**: Android의 A2DP Opus 벤더 코덱(Android 13 이상, 벤더 ID 0x000000E0 Google)이며, 20 ms 프레임, libopus 1.6.1입니다. Android와 같은 설정으로 256 kbps 스테레오를 보냅니다(표준 192, 모바일 128 kbps). 가상 싱크를 상대로 한 엔드투엔드 테스트를 통과했습니다.
 - **SBC XQ**는 듀얼 채널, 48 kHz에서 비트풀 43(552 kbps)을 쓰며, 듀얼 채널과 비트풀 29 이상을 허용하는 SBC 싱크가 필요합니다.
@@ -447,9 +447,9 @@ LE 키를 얻는 방법:
 
 | 구성 요소 | Windows 10 (x64 / ARM64) | Windows 11 (x64 / ARM64) | Linux (Ubuntu) |
 |:----------|:----------------:|:----------------:|:--------------:|
-| **BlueCaster** (창, 트레이, CLI) | ✅ (실제 하드웨어에서는 아직 미확인) | ✅ | ❌ |
+| **KikuLink** (창, 트레이, CLI) | ✅ (실제 하드웨어에서는 아직 미확인) | ✅ | ❌ |
 | [소스에서 빌드](building) (Rust, Visual Studio 2022 이상) | ✅ | ✅ | ❌ |
-| `bluecaster_decode` (스트림 검사 도구) | ✅ | ✅ | ❌ |
+| `kikulink_decode` (스트림 검사 도구) | ✅ | ✅ | ❌ |
 | 엔드투엔드 테스트 `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | 가상 어댑터 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [측정용 수신기](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
@@ -460,11 +460,11 @@ LE 키를 얻는 방법:
 ## 어댑터 세부 정보 {#adapter-details}
 
 - **Intel AX211**: 부트로더 상태에서 펌웨어를 로드하는 데 1.5–1.7초 걸립니다. `ibt-0180-0041`은 variant 0x1B, `ibt-1040-0041`은 variant 0x19입니다.
-- **Intel 7260 / 3160 / 7265 / 3165 / 3168**: linux-firmware `intel/`의 해당 `ibt-hw-*.bseq` 패치가 있으면 BlueCaster가 적용합니다.
+- **Intel 7260 / 3160 / 7265 / 3165 / 3168**: linux-firmware `intel/`의 해당 `ibt-hw-*.bseq` 패치가 있으면 KikuLink가 적용합니다.
 - **Broadcom**: Bluetooth 클래스 `E0/01/01` 대신 벤더 클래스 `FF/01/01`을 보고하는 어댑터(BCM20702 OEM 동글)도 감지합니다.
-- **Actions ATS2851**: 실제로는 지원하지 않는 명령을 지원 목록에 올리므로 BlueCaster가 숨깁니다.
+- **Actions ATS2851**: 실제로는 지원하지 않는 명령을 지원 목록에 올리므로 KikuLink가 숨깁니다.
 - **"Realtek Bluetooth 6.0" 동글 (0BDA:A760)**: LMP 서브버전 0x8761을 보고합니다.
-- **Realtek 펌웨어**: linux-firmware에 config 파일이 없는 칩이면 **펌웨어 다운로드**가 빈 `_config.bin`을 저장하고, 칩은 자체 설정을 사용합니다. BlueCaster는 각 파일을 예상 SHA-256 해시와 대조합니다.
+- **Realtek 펌웨어**: linux-firmware에 config 파일이 없는 칩이면 **펌웨어 다운로드**가 빈 `_config.bin`을 저장하고, 칩은 자체 설정을 사용합니다. KikuLink는 각 파일을 예상 SHA-256 해시와 대조합니다.
 - **MediaTek MT7925의 LE Audio**(실험적)는 일부 테스트에서만 재생되었습니다.
 
 ## 테스트 장비 {#test-equipment}
@@ -476,7 +476,7 @@ LE 키를 얻는 방법:
 
 ## 전체 옵션 {#all-options}
 
-`bluecaster-core.exe --cli`의 모든 옵션입니다(기본 사용법: [CLI 모드](usage#cli-mode)).
+`kikulink-core.exe --cli`의 모든 옵션입니다(기본 사용법: [CLI 모드](usage#cli-mode)).
 
 | 옵션 | 설명 |
 |:-----|:-----|
@@ -506,14 +506,14 @@ LE 키를 얻는 방법:
 | `--afh <auto\|off\|6,11>` | AFH 호스트 채널 분류 ([연결 품질과 AFH](usage#link-quality) 참조) |
 | `--remote-sink <host[:port]\|auto>` | 피어 수신기가 받는 내용 표시. `-d` 없이 쓰면 그 수신기로 스트리밍 ([피어 수신기 테스트](#receiver) 참조) |
 | `--scan [seconds]` | 주변 장치 목록을 표시하고 종료 (기본값 10초) |
-| `--probe` | 읽기 명령에 대한 어댑터의 응답을 `logs\probe\`에 저장하고 종료. BlueCaster가 아직 사용할 수 없는 어댑터용 ([칩 지원 추가](chip-support) 참조) |
+| `--probe` | 읽기 명령에 대한 어댑터의 응답을 `logs\probe\`에 저장하고 종료. KikuLink가 아직 사용할 수 없는 어댑터용 ([칩 지원 추가](chip-support) 참조) |
 | `--script <file>`, `--allow-writes` | 어댑터에서 칩 스크립트를 실행하고 보고서를 저장한 뒤 종료. `--allow-writes`를 지정하면 칩을 변경할 수 있는 줄도 실행 ([칩 지원 추가](chip-support#chip-scripts) 참조) |
 | `-h` | 도움말 표시. LE Audio 옵션도 표시합니다 |
 | `--services` | 스트리밍이 시작되면 장치가 SDP로 알리는 서비스를 표시 |
 
 ### LE Audio 옵션 {#le-audio-cli}
 
-`bluecaster-core.exe --cli -h`로 모든 LE 옵션을 확인할 수 있습니다([LE Audio](usage#le-audio) 참조).
+`kikulink-core.exe --cli -h`로 모든 LE 옵션을 확인할 수 있습니다([LE Audio](usage#le-audio) 참조).
 
 | 옵션 | 설명 |
 |:-----|:-----|
@@ -540,13 +540,13 @@ LE 키를 얻는 방법:
 
 ### --cli 없이 실행 {#without-cli}
 
-- `--cli` 없이 실행하면 `bluecaster-core.exe`는 상주 프로그램으로 동작하며 창도 함께 시작합니다.
+- `--cli` 없이 실행하면 `kikulink-core.exe`는 상주 프로그램으로 동작하며 창도 함께 시작합니다.
 - `--background`를 지정하면 트레이 아이콘만 표시됩니다. **트레이에서 시작**이 켜져 있으면 **Windows 시작 시 실행**이 이 옵션을 사용합니다.
-- `bluecaster-core.exe --quit`는 실행 중인 BlueCaster에 스트리밍을 중지하고 종료하도록 요청합니다. 설치 프로그램이 이 옵션을 사용합니다.
-- `bluecaster-core.exe --resync`는 실행 중인 BlueCaster의 스트림을 다시 시작합니다. **오디오 지연 초기화**와 같은 동작입니다.
+- `kikulink-core.exe --quit`는 실행 중인 KikuLink에 스트리밍을 중지하고 종료하도록 요청합니다. 설치 프로그램이 이 옵션을 사용합니다.
+- `kikulink-core.exe --resync`는 실행 중인 KikuLink의 스트림을 다시 시작합니다. **오디오 지연 초기화**와 같은 동작입니다.
 
 ## 설정 파일 {#settings-files}
 
-- BlueCaster는 `profiles.json`에 장치마다 항목 하나를 저장합니다. 장치의 코덱, 코덱별 설정, 장치의 코덱 순서입니다. 파일 안에서 이 항목은 "*장치* | *코덱*"이라는 이름으로 기록됩니다. 창과 트레이 메뉴에는 장치 이름만 표시됩니다.
+- KikuLink는 `profiles.json`에 장치마다 항목 하나를 저장합니다. 장치의 코덱, 코덱별 설정, 장치의 코덱 순서입니다. 파일 안에서 이 항목은 "*장치* | *코덱*"이라는 이름으로 기록됩니다. 창과 트레이 메뉴에는 장치 이름만 표시됩니다.
 - `settings.json`에는 앱 설정이 들어 있습니다. 예를 들어 **Wi-Fi 채널 피하기**는 `"afh"`입니다.
-- **Windows 시작 시 실행**은 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` 아래의 `BlueCaster` 값입니다. 데이터는 `"<folder>\bluecaster-core.exe"`이며, **트레이에서 시작**이 켜져 있으면 뒤에 `--background`가 붙습니다. 직접 끄려면 이 값을 삭제하세요.
+- **Windows 시작 시 실행**은 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` 아래의 `KikuLink` 값입니다. 데이터는 `"<folder>\kikulink-core.exe"`이며, **트레이에서 시작**이 켜져 있으면 뒤에 `--background`가 붙습니다. 직접 끄려면 이 값을 삭제하세요.

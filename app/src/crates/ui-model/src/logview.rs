@@ -173,7 +173,7 @@ mod tests {
         LogLine {
             time_ms: seq.unwrap_or(0) * 10,
             level,
-            target: "bluecaster_core::stream".into(),
+            target: "kikulink_core::stream".into(),
             message: message
                 .map_or_else(|| format!("line {}", seq.map_or("null".into(), |s| s.to_string())), str::to_owned),
             seq,
@@ -252,11 +252,11 @@ mod tests {
             "12:00:00.000",
             true,
         );
-        let n = masked.strip_prefix("12:00:00.000 INFO  bluecaster_core::stream: to <addr-").unwrap();
+        let n = masked.strip_prefix("12:00:00.000 INFO  kikulink_core::stream: to <addr-").unwrap();
         assert!(n.strip_suffix('>').unwrap().parse::<u32>().is_ok());
         assert_eq!(
             format_log_line(&line(Some(1), Some(1), Some("to AC:80:0A:12:34:56"), LogLevel::Error), "t", false),
-            "t ERROR bluecaster_core::stream: to AC:80:0A:12:34:56"
+            "t ERROR kikulink_core::stream: to AC:80:0A:12:34:56"
         );
     }
 

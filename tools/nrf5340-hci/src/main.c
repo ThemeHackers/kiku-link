@@ -25,7 +25,7 @@ int main(void)
 	 * Wireless Controller / RF / Bluetooth (E0/01/01) on the device, as a
 	 * Bluetooth dongle has: with the sample's 00/00/00 and two interfaces
 	 * Windows loads its composite driver and puts the HCI on a child node
-	 * (MI_00), which BlueCaster does not list as an adapter.
+	 * (MI_00), which KikuLink does not list as an adapter.
 	 */
 	usbd_device_set_code_triple(sample_usbd, USBD_SPEED_FS, 0xE0, 0x01, 0x01);
 

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-Builds the release files of BlueCaster for one architecture: the installer
-(Inno Setup, installer/BlueCaster.iss), the portable zip and the updater
+Builds the release files of KikuLink for one architecture: the installer
+(Inno Setup, installer/KikuLink.iss), the portable zip and the updater
 manifest.
 
 .DESCRIPTION
@@ -15,26 +15,26 @@ cross-compiled with `cargo xwin build`, instead of running `cargo build` again.
 
 Writes to target/dist (or -OutDir):
 
-    BlueCaster-<version>-win64-setup.exe        (arm64: -arm64-setup.exe)
-    BlueCaster-<version>-win64-setup.exe.sig    updater signature
-    BlueCaster-<version>-win64-portable.zip
-    BlueCaster-<version>-win64-symbols.zip      .pdb files, to read crash dumps
+    KikuLink-<version>-win64-setup.exe        (arm64: -arm64-setup.exe)
+    KikuLink-<version>-win64-setup.exe.sig    updater signature
+    KikuLink-<version>-win64-portable.zip
+    KikuLink-<version>-win64-symbols.zip      .pdb files, to read crash dumps
     latest.json                             updater manifest of this release
 
 Updater signing (see installer/README.md): TAURI_SIGNING_PRIVATE_KEY (the
 private key file's path or content; or TAURI_SIGNING_PRIVATE_KEY_PATH) and
 TAURI_SIGNING_PRIVATE_KEY_PASSWORD sign the installer with tools/sign-update
 (the Tauri CLI's format, so keys made by `tauri signer generate` keep
-working); BLUECASTER_UPDATER_PUBKEY (the .pub file's path or content) is built
-into bluecaster.exe so that it accepts only updates signed with that key.
+working); KIKULINK_UPDATER_PUBKEY (the .pub file's path or content) is built
+into kikulink.exe so that it accepts only updates signed with that key.
 Without them the build still works, but its in-app update stays off (the
 update check only shows the release page, as the portable version). Neither
 key is part of the repository.
 
 Code signing (Authenticode, see installer/README.md):
-BLUECASTER_SIGN_THUMBPRINT (the SHA-1 thumbprint of a code signing
+KIKULINK_SIGN_THUMBPRINT (the SHA-1 thumbprint of a code signing
 certificate in the current user's certificate store) and
-BLUECASTER_SIGN_TIMESTAMP_URL (an RFC 3161 time-stamp server) sign every
+KIKULINK_SIGN_TIMESTAMP_URL (an RFC 3161 time-stamp server) sign every
 program in the package with that one certificate. The script then checks
 each signature. A signed set-up tool of the service add-on copies only files
 signed with the tool's own certificate; an unsigned build skips that check.
@@ -44,7 +44,7 @@ Needs: Rust (with the target), the submodules under extern/, cargo-about
 (cargo install cargo-about), and Inno Setup 7.1.0 (winget install
 JRSoftware.InnoSetup.7 --version 7.1.0; ISCC.exe is found in its default
 folders, on PATH or in $env:ISCC). No Node.js, pnpm or WebView2: the window
-(bluecaster.exe, package bluecaster-ui) is a Rust program like the others.
+(kikulink.exe, package kikulink-ui) is a Rust program like the others.
 #>
 [CmdletBinding()]
 param(
@@ -57,9 +57,9 @@ param(
     # Release notes file (defaults to installer/release-notes/v<version>.md if present)
     [string]$NotesFile,
     # GitHub repository (owner/name) recorded in licenses/README.txt and release page links
-    [string]$Repo = 'ThemeHackers/BlueCaster',
+    [string]$Repo = 'ThemeHackers/kiku-link',
     # Public HTTPS base URL of the Supabase Storage bucket hosting releases (no trailing slash)
-    [string]$UpdateBaseUrl = $(if ($env:BLUECASTER_UPDATE_BASE_URL) { $env:BLUECASTER_UPDATE_BASE_URL } else { 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases' })
+    [string]$UpdateBaseUrl = $(if ($env:KIKULINK_UPDATE_BASE_URL) { $env:KIKULINK_UPDATE_BASE_URL } else { 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases' })
 )
 
 $ErrorActionPreference = 'Stop'
@@ -93,16 +93,16 @@ if ($cargoToml -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)
     throw 'no [workspace.package] version in Cargo.toml'
 }
 $version = $Matches[1]
-Write-Host "BlueCaster $version for $Arch ($triple)"
+Write-Host "KikuLink $version for $Arch ($triple)"
 
 # --- Updater keys (from the environment, never from the repository) ---
 $signing = [bool]($env:TAURI_SIGNING_PRIVATE_KEY -or $env:TAURI_SIGNING_PRIVATE_KEY_PATH)
-$pubkey = $env:BLUECASTER_UPDATER_PUBKEY
+$pubkey = $env:KIKULINK_UPDATER_PUBKEY
 if ($pubkey -and (Test-Path -LiteralPath $pubkey -PathType Leaf)) {
     $pubkey = (Get-Content -Raw -LiteralPath $pubkey).Trim()
 }
 if ($signing -and -not $pubkey) {
-    throw 'TAURI_SIGNING_PRIVATE_KEY is set but BLUECASTER_UPDATER_PUBKEY is not: the app could not check what it installs'
+    throw 'TAURI_SIGNING_PRIVATE_KEY is set but KIKULINK_UPDATER_PUBKEY is not: the app could not check what it installs'
 }
 if (-not $signing) {
     Write-Warning 'TAURI_SIGNING_PRIVATE_KEY is not set: no updater signature, and the in-app update of this build stays off'
@@ -112,14 +112,14 @@ if (-not $signing) {
 }
 
 # --- Code signing (Authenticode): one certificate for every program ---
-$codeSignThumb = ($env:BLUECASTER_SIGN_THUMBPRINT ?? '') -replace '\s', ''
-$timestampUrl = $env:BLUECASTER_SIGN_TIMESTAMP_URL
+$codeSignThumb = ($env:KIKULINK_SIGN_THUMBPRINT ?? '') -replace '\s', ''
+$timestampUrl = $env:KIKULINK_SIGN_TIMESTAMP_URL
 $signtool = $null
 if ($codeSignThumb) {
     # Without a time stamp the signatures stop being valid when the
     # certificate expires, and the set-up tool then refuses the files
     if (-not $timestampUrl) {
-        throw 'BLUECASTER_SIGN_THUMBPRINT is set but BLUECASTER_SIGN_TIMESTAMP_URL is not: the signatures need a time stamp'
+        throw 'KIKULINK_SIGN_THUMBPRINT is set but KIKULINK_SIGN_TIMESTAMP_URL is not: the signatures need a time stamp'
     }
     $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Thumbprint -eq $codeSignThumb } | Select-Object -First 1
     if (-not $cert -or -not $cert.HasPrivateKey) {
@@ -136,7 +136,7 @@ if ($codeSignThumb) {
         throw 'signtool.exe not found: install the Windows SDK''s signing tools (or set $env:SIGNTOOL)'
     }
 } else {
-    Write-Warning 'BLUECASTER_SIGN_THUMBPRINT is not set: the programs stay unsigned, and the service add-on''s set-up tool cannot check the files it copies'
+    Write-Warning 'KIKULINK_SIGN_THUMBPRINT is not set: the programs stay unsigned, and the service add-on''s set-up tool cannot check the files it copies'
 }
 
 # --- ARM64: ring (rustls) builds its assembly with clang ---
@@ -160,9 +160,9 @@ $stage = Join-Path $OutDir "stage-$Arch"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 $docDir = Join-Path $stage 'doc'
 # The package's licenses\ folder (the About page opens it): README.txt,
-# bluecaster\ (BlueCaster's own licence) and third-party\ (everything else)
+# kikulink\ (KikuLink's own licence) and third-party\ (everything else)
 $licDir = Join-Path $docDir 'licenses'
-foreach ($sub in 'bluecaster', 'third-party') {
+foreach ($sub in 'kikulink', 'third-party') {
     New-Item -ItemType Directory -Force (Join-Path $licDir $sub) | Out-Null
 }
 
@@ -179,7 +179,7 @@ if (-not $iscc) {
 }
 
 # --- The programs: the core, the driver helper and the window ---
-# The window takes the updater's public key from BLUECASTER_UPDATER_PUBKEY at
+# The window takes the updater's public key from KIKULINK_UPDATER_PUBKEY at
 # build time (app/src/crates/ui-host/build.rs), and any key there turns its
 # in-app update on. So the variable is set only for a signed build. An
 # unsigned build removes it from the environment: a key left over in the
@@ -187,25 +187,25 @@ if (-not $iscc) {
 # rebuild the window when the key changes (build.rs: rerun-if-env-changed).
 $release = Join-Path $repo "target/$triple/release"
 if ($SkipBuild) {
-    foreach ($exe in 'bluecaster.exe', 'bluecaster-core.exe', 'bluecaster-driver.exe') {
+    foreach ($exe in 'kikulink.exe', 'kikulink-core.exe', 'kikulink-driver.exe') {
         if (-not (Test-Path -LiteralPath (Join-Path $release $exe) -PathType Leaf)) {
             throw "-SkipBuild: $exe not found in $release"
         }
     }
     Write-Host "Using the existing $triple binaries in $release (-SkipBuild)"
 } else {
-    $savedPubkey = $env:BLUECASTER_UPDATER_PUBKEY
-    $savedUpdateBase = $env:BLUECASTER_UPDATE_BASE_URL
-    $env:BLUECASTER_UPDATER_PUBKEY = if ($signing) { $pubkey } else { $null }
-    $env:BLUECASTER_UPDATE_BASE_URL = $downloadBase
+    $savedPubkey = $env:KIKULINK_UPDATER_PUBKEY
+    $savedUpdateBase = $env:KIKULINK_UPDATE_BASE_URL
+    $env:KIKULINK_UPDATER_PUBKEY = if ($signing) { $pubkey } else { $null }
+    $env:KIKULINK_UPDATE_BASE_URL = $downloadBase
     try {
         Invoke-Checked 'cargo build' {
             cargo build --release --locked --manifest-path (Join-Path $repo 'Cargo.toml') --target $triple `
-                -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
+                -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
         }
     } finally {
-        $env:BLUECASTER_UPDATER_PUBKEY = $savedPubkey
-        $env:BLUECASTER_UPDATE_BASE_URL = $savedUpdateBase
+        $env:KIKULINK_UPDATER_PUBKEY = $savedPubkey
+        $env:KIKULINK_UPDATE_BASE_URL = $savedUpdateBase
     }
 }
 
@@ -217,9 +217,9 @@ if ($aptxLicense -notmatch 'GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1') {
 }
 # Paths in licenses\
 $docs = [ordered]@{
-    'bluecaster/LICENSE'                      = Join-Path $repo 'LICENSE'
-    'bluecaster/LICENSE-APACHE'               = Join-Path $repo 'LICENSE-APACHE'
-    'bluecaster/LICENSE-MIT'                  = Join-Path $repo 'LICENSE-MIT'
+    'kikulink/LICENSE'                      = Join-Path $repo 'LICENSE'
+    'kikulink/LICENSE-APACHE'               = Join-Path $repo 'LICENSE-APACHE'
+    'kikulink/LICENSE-MIT'                  = Join-Path $repo 'LICENSE-MIT'
     'third-party/THIRD_PARTY_LICENSES.md'     = Join-Path $repo 'THIRD_PARTY_LICENSES.md'
     'third-party/BTstack-LICENSE.txt'         = Join-Path $ext 'btstack/LICENSE'
     'third-party/libldac-LICENSE.txt'         = Join-Path $ext 'libldac/LICENSE'
@@ -271,16 +271,16 @@ $dirtyNote = if ($dirty) {
     "`nNOTE: this package was built from a working tree with uncommitted`nlocal modifications on top of the commit above.`n"
 } else { '' }
 @"
-BlueCaster $version ($Arch)
+KikuLink $version ($Arch)
 
 Licences
 --------
-BlueCaster is licensed under the Apache License 2.0 or the MIT License, at
+KikuLink is licensed under the Apache License 2.0 or the MIT License, at
 your option. This folder holds:
 
-    bluecaster\     BlueCaster's own licence: LICENSE, LICENSE-APACHE,
+    kikulink\     KikuLink's own licence: LICENSE, LICENSE-APACHE,
                     LICENSE-MIT
-    third-party\    the components BlueCaster contains: their overview,
+    third-party\    the components KikuLink contains: their overview,
                     THIRD_PARTY_LICENSES.md, the licence text of each one,
                     and rust-crates.txt, the licences of the Rust crates
 
@@ -304,19 +304,19 @@ a modified version of libopenaptx):
     git submodule update --init --recursive
     pwsh installer/build-release.ps1
 
-See bluecaster\LICENSE and third-party\THIRD_PARTY_LICENSES.md for the
+See kikulink\LICENSE and third-party\THIRD_PARTY_LICENSES.md for the
 terms of each component; third-party\rust-crates.txt lists the Rust crates.
 "@ | Set-Content -Encoding utf8NoBOM (Join-Path $licDir 'README.txt')
 
 # --- The package: the portable zip's folder, which the installer installs ---
-$pkgName = "BlueCaster-$version"
+$pkgName = "KikuLink-$version"
 $pkgDir = Join-Path $stage $pkgName
 New-Item -ItemType Directory -Force $pkgDir | Out-Null
-foreach ($name in 'bluecaster', 'bluecaster-core', 'bluecaster-driver') {
+foreach ($name in 'kikulink', 'kikulink-core', 'kikulink-driver') {
     Copy-Item (Join-Path $release "$name.exe") $pkgDir
 }
 # Sign the programs before the zip and the installer pick them up. The
-# service add-on's set-up tool (bluecaster-core.exe --service-setup) copies
+# service add-on's set-up tool (kikulink-core.exe --service-setup) copies
 # only files signed with the tool's own certificate, and the agent checks
 # the window it starts the same way. All three programs therefore need the
 # same certificate, or the add-on refuses the release.
@@ -340,7 +340,7 @@ if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $pkgDir -DestinationPath $zip
 
 # --- The installer ---
-$setupName = "BlueCaster-$version-$archName-setup.exe"
+$setupName = "KikuLink-$version-$archName-setup.exe"
 $setup = Join-Path $OutDir $setupName
 # VERSIONINFO takes numbers only: 2.0.2-beta.5 -> 2.0.2
 $versionNumeric = $version -replace '[-+].*$', ''
@@ -348,7 +348,7 @@ Invoke-Checked 'ISCC' {
     & $iscc /Q "/DAppVersion=$version" "/DAppVersionNumeric=$versionNumeric" "/DArch=$Arch" `
         "/DPkgDir=$pkgDir" "/DOutputDir=$OutDir" `
         "/DOutputBaseFilename=$([IO.Path]::GetFileNameWithoutExtension($setupName))" `
-        (Join-Path $PSScriptRoot 'BlueCaster.iss')
+        (Join-Path $PSScriptRoot 'KikuLink.iss')
 }
 
 # --- Updater signature of the installer (tools/sign-update, the Tauri CLI's
@@ -362,13 +362,13 @@ if ($signing) {
     Invoke-Checked 'sign-update sign' { cargo @signTool sign --app-version $version $setup }
     if (-not (Test-Path -LiteralPath "$setup.sig")) { throw "no $setup.sig" }
     # The check the app runs before it installs an update, with the key built
-    # into this bluecaster.exe: a private key that does not match it would
+    # into this kikulink.exe: a private key that does not match it would
     # otherwise only show when the update fails on users' PCs
     Invoke-Checked 'sign-update verify' { cargo @signTool verify --app-version $version --pubkey $pubkey $setup }
 }
 
 # --- Symbols: the crash reports' minidumps (logs\crash) open with them ---
-$pdbs = 'bluecaster', 'bluecaster_core', 'bluecaster_driver' | ForEach-Object { Join-Path $release "$_.pdb" } |
+$pdbs = 'kikulink', 'kikulink_core', 'kikulink_driver' | ForEach-Object { Join-Path $release "$_.pdb" } |
     Where-Object { Test-Path $_ }
 $symbols = Join-Path $OutDir "$pkgName-$archName-symbols.zip"
 if (Test-Path $symbols) { Remove-Item -Force $symbols }
@@ -419,5 +419,5 @@ $channelMeta | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $channe
 
 Write-Host ''
 Write-Host 'Release files:'
-Get-ChildItem $OutDir -File | Where-Object { $_.Name -like "BlueCaster-$version-*" -or $_.Name -in @('latest.json', 'channel-release.json') } |
+Get-ChildItem $OutDir -File | Where-Object { $_.Name -like "KikuLink-$version-*" -or $_.Name -in @('latest.json', 'channel-release.json') } |
     ForEach-Object { Write-Host ("  {0}  ({1:N1} MB)" -f $_.Name, ($_.Length / 1MB)) }

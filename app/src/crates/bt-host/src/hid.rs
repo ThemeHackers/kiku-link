@@ -1,5 +1,5 @@
 //! HID host (experimental, developer mode): keyboards and mice connected to
-//! BlueCaster's adapter, their input passed to Windows (issue #413).
+//! KikuLink's adapter, their input passed to Windows (issue #413).
 //!
 //! Dangerous by design: the input exists only while this process runs and
 //! the stack is up. A device must be on the list the user made; anything

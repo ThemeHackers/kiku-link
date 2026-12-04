@@ -99,7 +99,7 @@ impl Handler for Autostart {
             Request::CarryStartupApproved { from, to } => known_name(from) && known_name(to),
         };
         if !names_ok {
-            return Err(refused("not a value of BlueCaster"));
+            return Err(refused("not a value of KikuLink"));
         }
         match request {
             Request::Get { name } => reply(self.store.get(&name).map_err(|e| failed("read", e))?),
@@ -135,14 +135,14 @@ mod tests {
     #[test]
     fn reads_and_writes_the_store() {
         let mut h = handler();
-        let core = r#""C:\BlueCaster\bluecaster-core.exe" --background"#;
-        let get = serde_json::json!({"op": "get", "name": "BlueCaster"});
+        let core = r#""C:\KikuLink\kikulink-core.exe" --background"#;
+        let get = serde_json::json!({"op": "get", "name": "KikuLink"});
         assert_eq!(h.request(get.clone()).unwrap(), Value::Null);
-        h.request(serde_json::json!({"op": "set", "name": "BlueCaster", "command": core})).unwrap();
+        h.request(serde_json::json!({"op": "set", "name": "KikuLink", "command": core})).unwrap();
         assert_eq!(h.request(get.clone()).unwrap(), Value::from(core));
-        assert_eq!(h.request(serde_json::json!({"op": "remove", "name": "BlueCaster"})).unwrap(), Value::Bool(true));
+        assert_eq!(h.request(serde_json::json!({"op": "remove", "name": "KikuLink"})).unwrap(), Value::Bool(true));
         assert_eq!(h.request(get).unwrap(), Value::Null);
-        let carry = serde_json::json!({"op": "carry_startup_approved", "from": "A2DPWB", "to": "BlueCaster"});
+        let carry = serde_json::json!({"op": "carry_startup_approved", "from": "A2DPWB", "to": "KikuLink"});
         assert_eq!(h.request(carry).unwrap(), Value::Bool(false));
     }
 
@@ -151,9 +151,9 @@ mod tests {
         let mut h = handler();
         let other = serde_json::json!({"op": "get", "name": "OneDrive"});
         assert_eq!(h.request(other).unwrap_err().code, ErrorCode::BadRequest);
-        let cmd = serde_json::json!({"op": "set", "name": "BlueCaster", "command": r#""C:\x\evil.exe""#});
+        let cmd = serde_json::json!({"op": "set", "name": "KikuLink", "command": r#""C:\x\evil.exe""#});
         assert_eq!(h.request(cmd).unwrap_err().code, ErrorCode::BadRequest);
-        let carry = serde_json::json!({"op": "carry_startup_approved", "from": "X", "to": "BlueCaster"});
+        let carry = serde_json::json!({"op": "carry_startup_approved", "from": "X", "to": "KikuLink"});
         assert_eq!(h.request(carry).unwrap_err().code, ErrorCode::BadRequest);
         assert_eq!(h.request(serde_json::json!({"op": "nonsense"})).unwrap_err().code, ErrorCode::BadRequest);
     }

@@ -1,4 +1,4 @@
-"""Builds the BlueCaster icon from app/resources/icon-source.png and writes
+"""Builds the KikuLink icon from app/resources/icon-source.png and writes
 app/resources/app.ico and the window's app-icon.png (About, the setup).
 
     python app/resources/make_icon.py        (needs Pillow)

@@ -18,10 +18,10 @@
  * a folder may hold only the firmware). The MSVC CRT treats fclose(NULL) as
  * an invalid parameter and ends the process at once: no crash report, the
  * last log lines lost. Its file I/O goes through this instead. */
-static int bluecaster_fclose(FILE *file) {
+static int kikulink_fclose(FILE *file) {
     return file != NULL ? fclose(file) : 0;
 }
-#define fclose bluecaster_fclose
+#define fclose kikulink_fclose
 
 /* build.rs writes it to OUT_DIR: BTstack's file with a "RTBTCore" firmware
  * accepted on chips without a security key (patched_realtek) */
@@ -31,7 +31,7 @@ static int bluecaster_fclose(FILE *file) {
 
 /* The firmware name (no extension, e.g. "rtl8852bu_fw") of entry `index` of
  * btstack_chipset_realtek_get_vendor_product_id's table */
-const char *bluecaster_realtek_usb_fw_name(uint16_t index) {
+const char *kikulink_realtek_usb_fw_name(uint16_t index) {
     if (index >= btstack_chipset_realtek_get_num_usb_controllers()) return NULL;
     return fw_patch_table_usb[index].patch_name;
 }
@@ -40,7 +40,7 @@ const char *bluecaster_realtek_usb_fw_name(uint16_t index) {
  * files carry .bin (linux-firmware, the app's download). Its init builds the
  * paths again at each power on, so this init runs it and then appends .bin
  * where that file is there; an extension-less file alone is still taken. */
-static void bluecaster_append_bin(char *path, size_t size) {
+static void kikulink_append_bin(char *path, size_t size) {
     size_t len = strlen(path);
     if (len + 5 > size) return;
     memcpy(&path[len], ".bin", 5);
@@ -54,23 +54,23 @@ static void bluecaster_append_bin(char *path, size_t size) {
 
 /* A firmware file of another name and folder (Realtek's Windows driver's,
  * issue #427); NULL: the folder's. The config file stays the folder's. */
-static const char *bluecaster_firmware_override;
+static const char *kikulink_firmware_override;
 
-void bluecaster_realtek_set_firmware_file(const char *path) {
-    bluecaster_firmware_override = path;
+void kikulink_realtek_set_firmware_file(const char *path) {
+    kikulink_firmware_override = path;
 }
 
-static void bluecaster_realtek_init(const void *config) {
+static void kikulink_realtek_init(const void *config) {
     chipset_init(config);
     /* The USB lookup by product ID: it only names the files here, loading
      * them later (the UART lookup has loaded them already) */
     if (product_id != 0 && patch_usb != NULL) {
-        if (bluecaster_firmware_override != NULL && strlen(bluecaster_firmware_override) < sizeof(firmware_file)) {
-            strcpy(firmware_file, bluecaster_firmware_override);
+        if (kikulink_firmware_override != NULL && strlen(kikulink_firmware_override) < sizeof(firmware_file)) {
+            strcpy(firmware_file, kikulink_firmware_override);
         } else {
-            bluecaster_append_bin(firmware_file, sizeof(firmware_file));
+            kikulink_append_bin(firmware_file, sizeof(firmware_file));
         }
-        bluecaster_append_bin(config_file, sizeof(config_file));
+        kikulink_append_bin(config_file, sizeof(config_file));
     }
 }
 
@@ -78,7 +78,7 @@ static void bluecaster_realtek_init(const void *config) {
  * product `pid` (ROM version `rom`) from `firmware` and `config`, either of
  * which may be missing; 0 if the driver refuses them. Only the file reading
  * runs, no HCI. */
-uint32_t bluecaster_realtek_patch_length(uint16_t pid, const char *firmware, const char *config, uint8_t rom) {
+uint32_t kikulink_realtek_patch_length(uint16_t pid, const char *firmware, const char *config, uint8_t rom) {
     const patch_info_usb *entry = NULL;
     for (uint16_t i = 0; i < btstack_chipset_realtek_get_num_usb_controllers(); i++) {
         if (fw_patch_table_usb[i].prod_id == pid) {
@@ -100,11 +100,11 @@ uint32_t bluecaster_realtek_patch_length(uint16_t pid, const char *firmware, con
     return length;
 }
 
-static btstack_chipset_t bluecaster_realtek;
+static btstack_chipset_t kikulink_realtek;
 
 /* BTstack's Realtek chipset with the init above */
-const btstack_chipset_t *bluecaster_realtek_instance(void) {
-    bluecaster_realtek = btstack_chipset_realtek;
-    bluecaster_realtek.init = bluecaster_realtek_init;
-    return &bluecaster_realtek;
+const btstack_chipset_t *kikulink_realtek_instance(void) {
+    kikulink_realtek = btstack_chipset_realtek;
+    kikulink_realtek.init = kikulink_realtek_init;
+    return &kikulink_realtek;
 }

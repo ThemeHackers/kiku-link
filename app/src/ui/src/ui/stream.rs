@@ -1157,7 +1157,7 @@ fn stage_index(stage: ipc::DriverStage) -> usize {
 }
 
 /// Assign WinUSB / restore the driver, after saying what it does: while
-/// BlueCaster has the adapter, Windows' Bluetooth does not see it.
+/// KikuLink has the adapter, Windows' Bluetooth does not see it.
 /// `on_close` gets whether it was done.
 pub fn winusb_dialog(
     adapter: AdapterInfo,

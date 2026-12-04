@@ -8,7 +8,7 @@ nav_order: 2.3
 # 高级功能与开发者模式
 {: .no_toc }
 
-用于测试设备、调整链路以及检查 BlueCaster 所发送内容的工具。大多数用户都不需要它们。
+用于测试设备、调整链路以及检查 KikuLink 所发送内容的工具。大多数用户都不需要它们。
 
 - 其中大部分工具需要开启**设置 > 开发者模式**。
 - 其余的是面向专业用户的工具：命令行、HCI 捕获和对端接收器测试。
@@ -53,7 +53,7 @@ nav_order: 2.3
 - 每台已保存设备的**最大媒体数据包大小**（请参阅[最大媒体数据包大小](#max-packet)）。
 - **自动选择编解码器时也使用各编解码器的设置**：开启自动选择时，编解码器卡片的 **…** 可以直接打开，不会关闭自动选择。“自动”选择的编解码器会用这些设置连接，而不是“自动”的设置。
 - **让采样率和位深度匹配电脑的输出**：设为“自动”的采样率或位深度会跟随 Windows 声音设置中输出设备的格式，而不是 48 kHz。
-  - 在设备为该编解码器列出的采样率中，BlueCaster 优先使用电脑自身的采样率，其次是同一系列（44.1 kHz 或 48 kHz 的倍数）中最接近的采样率，再次是高于它的最接近的采样率。
+  - 在设备为该编解码器列出的采样率中，KikuLink 优先使用电脑自身的采样率，其次是同一系列（44.1 kHz 或 48 kHz 的倍数）中最接近的采样率，再次是高于它的最接近的采样率。
   - 16 位输出以 16 位串流。
 - **忽略设备的最大比特率**：即使设备列出的最大值更低（LHDC V5、AAC 或 Opus 05 的比特率，或 SBC 的 bitpool），所有编解码器也以所选音质的比特率运行。
   - 此时**编解码器**页面会提供所有音质和 bitpool。
@@ -72,7 +72,7 @@ nav_order: 2.3
 
 ### 厂商 {#developer-vendors}
 
-“厂商”用于设置 BlueCaster 是否使用耳塞自己的协议：华为用于 LDAC，OPPO 用于 Hi-Res，AirPods 用于电池和噪声控制（请参阅[编解码器](usage#codecs)）。
+“厂商”用于设置 KikuLink 是否使用耳塞自己的协议：华为用于 LDAC，OPPO 用于 Hi-Res，AirPods 用于电池和噪声控制（请参阅[编解码器](usage#codecs)）。
 
 - 每个厂商都有**厂商协议**设置：
   - **自动**（默认）：报告自己由该厂商制造的耳塞，与名称无关
@@ -106,16 +106,16 @@ nav_order: 2.3
 在**适配器**页面上，开发者模式还会添加：
 
 - 使用 WinUSB 的适配器上的**读取芯片信息**：把芯片对几条读取命令的应答保存到 `logs\probe\`，供为它添加支持的人使用。期间蓝牙会停止，下次需要时自动重新启动。之后，**在 GitHub 上报告**会新建一个已填好这些信息的 issue。
-- 为 BlueCaster 无法使用的适配器分配 WinUSB（请参阅[BlueCaster 无法使用的适配器](usage#unsupported-adapters)）。
+- 为 KikuLink 无法使用的适配器分配 WinUSB（请参阅[KikuLink 无法使用的适配器](usage#unsupported-adapters)）。
 
 ### 调试 {#developer-debug}
 
 实验性功能，默认全部关闭。**配对密钥与 Windows** 下有：
 
-- **恢复原始驱动程序时，也将 LE 密钥复制到 Windows**：在**恢复原始驱动程序**时，把 BlueCaster 的 LE 密钥（Long Term Key、EDIV、Rand、密钥长度、Identity Resolving Key）写入 Windows。
+- **恢复原始驱动程序时，也将 LE 密钥复制到 Windows**：在**恢复原始驱动程序**时，把 KikuLink 的 LE 密钥（Long Term Key、EDIV、Rand、密钥长度、Identity Resolving Key）写入 Windows。
   - 仅限 Windows 已为该适配器保存了 LE 密钥的设备。
   - Windows 原有的密钥会保存在 `pairing\replaced_windows_keys.json` 中，只有你的 Windows 用户能读取。
-- **与 Windows 比较**（需要管理员权限）：针对一个适配器，统计链接密钥和 LE 密钥在 BlueCaster 与 Windows 中相同、不同或只存在于一方的设备数量。
+- **与 Windows 比较**（需要管理员权限）：针对一个适配器，统计链接密钥和 LE 密钥在 KikuLink 与 Windows 中相同、不同或只存在于一方的设备数量。
   - 结果只显示和记录数字，从不包含地址或密钥，因此可以放心分享。
   - 结果还会列出 Windows 为该适配器及其 LE 设备保存的值的名称、类型和大小，但从不显示其数据。
 
@@ -127,7 +127,7 @@ SBC 和 SBC XQ 设置中的**帧结构**需要开发者模式。
 
 - 设置块数、子带数、比特分配，以及 SBC 的声道模式。
 - “自动”采用 16 块、8 子带、响度和联合立体声。
-- 设备不接受某个值时，BlueCaster 连接时会对该值使用“自动”。
+- 设备不接受某个值时，KikuLink 连接时会对该值使用“自动”。
 - 在一位用户测试的 Sony 设备上，12 块会使声音失真，并可能断开连接。编码器的输出能正确解码，其他块数也能正常播放。
 - 关闭开发者模式后，这些选择仍会保存，但不会使用。
 
@@ -136,7 +136,7 @@ SBC 和 SBC XQ 设置中的**帧结构**需要开发者模式。
 aptX Adaptive 和 aptX Adaptive LL 设置中的 **源端定时** 开关需要开发者模式。
 
 - 该开关适用于使用 aptX Adaptive 时没有声音的耳机，例如 Bose QC Ultra Headphones。
-- 开启后，BlueCaster 会根据蓝牙适配器的时钟，在每个数据包中标注播放时间。
+- 开启后，KikuLink 会根据蓝牙适配器的时钟，在每个数据包中标注播放时间。
 - 适配器必须能够报告该时钟。如果不能，串流不会开始，日志会记录原因。
 - 关闭开发者模式期间，你的选择仍会保存，但不会生效。
 
@@ -149,7 +149,7 @@ aptX Adaptive 和 aptX Adaptive LL 设置中的 **源端定时** 开关需要开
 
 Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005F1，Codec 0x1005；PipeWire `opus_05`）。只有 PipeWire 实现了它，因此接收端必须是一台把 PipeWire 作为 A2DP 接收端运行的电脑。
 
-- BlueCaster 只发送立体声音乐（不支持 5.1 / 7.1，也没有回传声道）。
+- KikuLink 只发送立体声音乐（不支持 5.1 / 7.1，也没有回传声道）。
 - 48 kHz，10 ms 帧（接收端只支持 20 ms 时使用 20 ms）。
 - 使用与 Opus 相同的 libopus 编码器和比特率，上限为接收端的限制。
 - “自动”从不选择它。请在**编解码器**页面（开发者模式）中选择，或使用 `-c opus05`。
@@ -161,7 +161,7 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 | 25.10 | 1.4.7 | Opus 05 和 Android 的 Opus |
 | 26.04 LTS | 1.6.2 | Opus 05 和 Android 的 Opus |
 
-作为 A2DP 接收端，PipeWire 自 0.3.57 起可以解码 Opus 05，自 1.2.0 起可以解码 Android 的 Opus（`opus_g`）。这两种编解码器都尚未与 BlueCaster 一起测试过。
+作为 A2DP 接收端，PipeWire 自 0.3.57 起可以解码 Opus 05，自 1.2.0 起可以解码 Android 的 Opus（`opus_g`）。这两种编解码器都尚未与 KikuLink 一起测试过。
 
 ### SSC (Samsung) {#ssc}
 
@@ -180,7 +180,7 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 - 在 44.1 kHz 和 48 kHz 下，如果耳塞没有列出 192 kbps，SSC 以 128 kbps 运行。
 - **ABR** 会在连接拥塞时降低比特率，并在连接恢复后重新提高比特率。Galaxy 手机也是这样做的。
 - 在命令行中，使用 `-c ssc`。需要 96 kHz 时，再加上 `--rate 96000`。
-- BlueCaster 与三星没有关联，BlueCaster 的 SSC 支持也未经三星认证。
+- KikuLink 与三星没有关联，KikuLink 的 SSC 支持也未经三星认证。
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
 
@@ -192,7 +192,7 @@ LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已�
 
 在**音频设备**页面上，开发者模式会显示两个开关。不在开发者模式下时，这两个开关始终开启：
 
-- **连接期间设为 Windows 默认输出设备**：使用虚拟设备或声音设备时（请参阅[连接期间的 Windows 默认输出](usage#default-output-while-connected)）。Windows 没有用于更改默认设备的公开 API。BlueCaster 与其他音频切换工具一样，使用未公开的 IPolicyConfig 接口（Windows 10 和 11）。
+- **连接期间设为 Windows 默认输出设备**：使用虚拟设备或声音设备时（请参阅[连接期间的 Windows 默认输出](usage#default-output-while-connected)）。Windows 没有用于更改默认设备的公开 API。KikuLink 与其他音频切换工具一样，使用未公开的 IPolicyConfig 接口（Windows 10 和 11）。
 - **输入源**下的**连接期间设为 Windows 默认输入设备**：在设备连接期间，把线缆的录音端（*CABLE Output*）设为 Windows 默认麦克风。
 
 麦克风的**开**模式会让麦克风一直打开。这样，录制输出设备的应用（例如 OBS 的音频输出采集）就能从那里获取麦克风。**自动**无法判断是否有人在收听声卡。不在开发者模式下时，设为**开**的设备与**自动**效果相同。
@@ -207,12 +207,12 @@ LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已�
 
 ### 音量合成器与输出静音 {#volume-mixer}
 
-开启**开发者 > 应用设置 > 使用音量合成器**后，BlueCaster 可以将电脑的输出静音，并设置各应用的音量。
+开启**开发者 > 应用设置 > 使用音量合成器**后，KikuLink 可以将电脑的输出静音，并设置各应用的音量。
 
 - **连接期间将 Windows 默认输出设备静音**（位于**音量合成器**页面；默认关闭）会在串流期间将该设备静音，并在串流停止时取消静音。
   - 静音适用于测试音以外的所有捕获来源。
-  - 静音不会影响 BlueCaster 捕获的音频。
-- 此时，Windows 的静音键会改为让耳机静音：BlueCaster 发送静音。再按一次即可恢复播放。该设备保持静音。
+  - 静音不会影响 KikuLink 捕获的音频。
+- 此时，Windows 的静音键会改为让耳机静音：KikuLink 发送静音。再按一次即可恢复播放。该设备保持静音。
 - 音量键在 Windows 中也会取消静音，但此时该设备仍保持静音，耳机继续播放。
 - 对于 LE Audio 设备，静音键只会让该设备保持静音。
 - 你自己静音的设备会保持静音。
@@ -221,14 +221,14 @@ LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已�
 - 如果 Windows 默认输出是虚拟设备，将其静音可能会让串流也没有声音。此时请关闭静音。
 
 {: .warning }
-如果 BlueCaster 意外退出，设备会保持静音。请在 Windows 中取消静音。
+如果 KikuLink 意外退出，设备会保持静音。请在 Windows 中取消静音。
 
 ## 最大媒体数据包大小（每台设备） {#max-packet}
 
 **最大媒体数据包大小**设置每个蓝牙数据包中音频数据的上限，范围为 679 到 1679 字节。需要不同值的音频设备可以各自设置。
 
 - 在**开发者 > 编解码器设置**中设置（每台已保存的设备一个字段），或在 CLI 模式下使用 `--max-packet <bytes>`。
-- 音频设备自身的上限（MTU）也始终有效，BlueCaster 使用两者中较小的值。
+- 音频设备自身的上限（MTU）也始终有效，KikuLink 使用两者中较小的值。
 - 更改从下次连接时生效。
 
 **推荐使用 1023（默认）。**
@@ -247,13 +247,13 @@ LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已�
 ## 过时音频与音频流重启 {#stale-audio}
 
 - 适配器会丢弃未能在 100 ms 内送达的媒体数据包。只有音频会被丢弃：控制消息、AVRCP 和通话始终会送达。不支持此功能的适配器会保留所有数据包。
-- 环境变量 `BLUECASTER_MEDIA_FLUSH_MS` 可设置其他上限，最大 1279 ms。设为 `0` 则不再丢弃，发送队列上限恢复为 350 ms（LHDC V5 低延迟时为 100 ms）。
-- 如果 10 秒内丢失 40% 或更多的音频，链路连续 5 秒无丢失后，音频流会自动重启。重启最多每 30 秒一次。`BLUECASTER_RESYNC_LOSS_PCT` 可设置其他阈值，设为 `0` 则不再重启。
+- 环境变量 `KIKULINK_MEDIA_FLUSH_MS` 可设置其他上限，最大 1279 ms。设为 `0` 则不再丢弃，发送队列上限恢复为 350 ms（LHDC V5 低延迟时为 100 ms）。
+- 如果 10 秒内丢失 40% 或更多的音频，链路连续 5 秒无丢失后，音频流会自动重启。重启最多每 30 秒一次。`KIKULINK_RESYNC_LOSS_PCT` 可设置其他阈值，设为 `0` 则不再重启。
 - **诊断 > 链路质量**中的**丢弃的数据包**也包含适配器丢弃的数据包。
 
-## 验证媒体流（bluecaster_decode） {#verify-stream}
+## 验证媒体流（kikulink_decode） {#verify-stream}
 
-大多数耳机无法显示正在使用的编解码器。通过 HCI 捕获，可以检查 BlueCaster 实际发送了什么。
+大多数耳机无法显示正在使用的编解码器。通过 HCI 捕获，可以检查 KikuLink 实际发送了什么。
 
 ### 录制捕获 {#hci-capture}
 
@@ -261,7 +261,7 @@ LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已�
 - 该日志包含编解码器协商和发送的每个媒体数据包。
 - 在 CLI 模式下，`--hci-capture <file.pklg>` 会记录整个运行过程。
 - 可以在连接前开始捕获，也可以在串流过程中开始。
-- 如果在连接期间开始捕获，BlueCaster 会先写入它记住的连接建立数据包（L2CAP 信道建立和 AVDTP 信令，包括编解码器协商）。因此该文件仍然可以分析。
+- 如果在连接期间开始捕获，KikuLink 会先写入它记住的连接建立数据包（L2CAP 信道建立和 AVDTP 信令，包括编解码器协商）。因此该文件仍然可以分析。
 - “诊断”会在记录期间和停止后显示文件路径。
 
 {: .warning }
@@ -269,13 +269,13 @@ LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已�
 
 ### 检查捕获 {#check-capture}
 
-可以用 Wireshark 打开捕获文件，或使用开发者工具 `bluecaster_decode`（需从源代码构建，请参阅[构建](building)）进行检查：
+可以用 Wireshark 打开捕获文件，或使用开发者工具 `kikulink_decode`（需从源代码构建，请参阅[构建](building)）进行检查：
 
 ```
-bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\check
+kikulink_decode "%APPDATA%\KikuLink\hci_20260925_120000.pklg" -o C:\temp\check
 ```
 
-该工具会跟踪 AVDTP 信令（SET_CONFIGURATION / RECONFIGURE 以及耳机是否接受），提取 BlueCaster 发送的媒体数据包，并对照协商的配置进行检查：
+该工具会跟踪 AVDTP 信令（SET_CONFIGURATION / RECONFIGURE 以及耳机是否接受），提取 KikuLink 发送的媒体数据包，并对照协商的配置进行检查：
 
 | 编解码器 | 检查内容 | 输出 |
 |:------|:----------------|:-------|
@@ -284,12 +284,12 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 | LHDC V5 | 仅检查帧头（媒体负载标头中的帧数、序列号）和比特率。不存在开源解码器 | 仅报告 |
 | aptX Adaptive | 仅检查其自身的 RTP 标头（采样计数时间戳、延迟模式）和编解码器数据包标头。不存在开源解码器 | 仅报告 |
 
-- `bluecaster_decode --le-audio` 对 LE Audio 捕获（通过 CIS 传输的 LC3）进行同样的检查。
+- `kikulink_decode --le-audio` 对 LE Audio 捕获（通过 CIS 传输的 LC3）进行同样的检查。
 - 对于每个流，该工具还会报告 RTP 序列号的间断、RTP 时间戳的推进速度、比特率，以及蓝牙控制器报告已完成的 ACL 数据包数量。
 - 最后一行为 `RESULT: OK` 或 `RESULT: PROBLEMS FOUND`（退出代码为 0 或 1）。
 
 {: .note }
-这表明了 BlueCaster 发送的内容，并证明这些内容对协商的编解码器有效。由于接收端只能解码协商好的编解码器，如果耳机的声音正常，而且报告也没有问题，就有力地证明该编解码器确实在使用中。
+这表明了 KikuLink 发送的内容，并证明这些内容对协商的编解码器有效。由于接收端只能解码协商好的编解码器，如果耳机的声音正常，而且报告也没有问题，就有力地证明该编解码器确实在使用中。
 
 ## 无线选项卡与综合 {#radio-and-blend}
 
@@ -299,7 +299,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 - 红色信道是适配器自身的 AFH 排除的信道。
 - 某个 Wi-Fi 信道宽度的大部分为红色时，选项卡会指出该信道。
-- BlueCaster 要求适配器避开的信道（“自动”或“手动”，请参阅[避开 Wi-Fi 信道](usage#avoid-wifi)）带有边框。
+- KikuLink 要求适配器避开的信道（“自动”或“手动”，请参阅[避开 Wi-Fi 信道](usage#avoid-wifi)）带有边框。
 
 在开发者模式下，**扫描**会请 Windows 重新扫描 Wi-Fi，并把每个 2.4 GHz 网络画在频段上，信号越强位置越高。
 
@@ -321,7 +321,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 - 强度越高，信道越容易被避开，始终保留使用的信道也越少。
 - 在“弱”或“中”下，如果适配器一直正常使用某个信道，仅凭一个强网络还不足以避开它。
-- “综合”运行期间，BlueCaster 每 2 分钟扫描一次 Wi-Fi。与**扫描**一样，这需要位置访问权限。没有权限时，只按适配器的信道图决定。
+- “综合”运行期间，KikuLink 每 2 分钟扫描一次 Wi-Fi。与**扫描**一样，这需要位置访问权限。没有权限时，只按适配器的信道图决定。
 - 不在开发者模式下时，“综合”按“自动”运行。
 - 在 `settings.json` 和 `--afh` 中，取值为 `blend-mild`、`blend-medium` 和 `blend-strong`。
 
@@ -330,7 +330,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 ## 对端接收器测试（tools/linux_sink） {#receiver}
 
-链路质量显示的是 BlueCaster 发送的内容。要查看实际到达的内容，请在另一台运行 Linux 的电脑上运行 `tools/linux_sink/bluecaster_sink.py`。
+链路质量显示的是 KikuLink 发送的内容。要查看实际到达的内容，请在另一台运行 Linux 的电脑上运行 `tools/linux_sink/kikulink_sink.py`。
 
 - 接收器直接驱动该电脑上的普通蓝牙适配器（内置适配器即可；通过 HCI user channel 使用 Bumble）。
 - 接收器作为 A2DP 接收端，支持包括 LDAC 在内的所有编解码器。
@@ -346,10 +346,10 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
    sudo sh run.sh   # start the receiver (root: it takes the Bluetooth adapter)
    ```
 
-3. 在 Windows 电脑上退出 BlueCaster（托盘 > **退出**），然后运行：
+3. 在 Windows 电脑上退出 KikuLink（托盘 > **退出**），然后运行：
 
    ```bash
-   bluecaster-core.exe --cli --remote-sink auto -c ldac --test-tone
+   kikulink-core.exe --cli --remote-sink auto -c ldac --test-tone
    ```
 
 - `--remote-sink auto` 会在本地网络中查找接收器，并向其蓝牙适配器串流，除非 `-d` 指定了其他设备。
@@ -365,7 +365,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 ### 从窗口运行 {#receiver-window}
 
-无需先退出任何程序：窗口使用的是正在运行的 BlueCaster。
+无需先退出任何程序：窗口使用的是正在运行的 KikuLink。
 
 1. 开启**设置 > 开发者模式**后，打开**开发者 > 对端接收器测试**。
 2. 将**接收器**留空可在本地网络中查找接收器，也可以输入其地址。**连接**会连接到接收器的统计数据。
@@ -378,7 +378,7 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 - 蓝牙会在控制器内部重传丢失的无线数据包。适配器会丢弃未能在 100 ms 内送达的音频（请参阅[过时音频与音频流重启](#stale-audio)）。
 - 因此无线链路较差时，接收端表现为间隔、抖动和断音，发送端则表现为丢弃的数据包。
 - 双方都看不到控制器重传的次数。
-- 适配器的“放弃发送次数”只统计它放弃的数据包。由于 BlueCaster 不会放弃数据包，该值通常保持为 0。
+- 适配器的“放弃发送次数”只统计它放弃的数据包。由于 KikuLink 不会放弃数据包，该值通常保持为 0。
 
 注意：
 
@@ -399,17 +399,17 @@ bluecaster_decode "%APPDATA%\BlueCaster\hci_20260925_120000.pklg" -o C:\temp\che
 
 | 名称 | 值 |
 |:-----|:------|
-| **Link Key** | BlueCaster 为该设备保存的链接密钥及其类型 |
+| **Link Key** | KikuLink 为该设备保存的链接密钥及其类型 |
 | **Long Term Key (LTK)** | 设备的 LE 密钥，附密钥长度（例如 *密钥长度 16*） |
 | **Identity Resolving Key (IRK)** | 设备的另一个 LE 密钥 |
 
 LE 密钥的来源：
 
-- LE 密钥由链接密钥得出。BlueCaster 会在配对后立即向设备请求这些密钥；如果设备是之前配对的，则在下次连接时请求（每次蓝牙启动时，每台设备请求一次）。
+- LE 密钥由链接密钥得出。KikuLink 会在配对后立即向设备请求这些密钥；如果设备是之前配对的，则在下次连接时请求（每次蓝牙启动时，每台设备请求一次）。
 - 双方由链接密钥推导出 Long Term Key（跨传输密钥推导），设备则发送其 Identity Resolving Key。
-- 只有支持此功能的设备才会提供 LE 密钥，而且仅限由 BlueCaster 主导的连接（通常是由它发起的连接）。无需开启 LE Audio。
-- BlueCaster 没有的密钥显示为**无**，绝不会显示编造的值。
-- 如果缺少 LE 密钥，密钥下方会有一行说明原因：尚未请求（BlueCaster 只在自己发起的连接中请求），或设备的回应（无法提供、拒绝、无应答）。
+- 只有支持此功能的设备才会提供 LE 密钥，而且仅限由 KikuLink 主导的连接（通常是由它发起的连接）。无需开启 LE Audio。
+- KikuLink 没有的密钥显示为**无**，绝不会显示编造的值。
+- 如果缺少 LE 密钥，密钥下方会有一行说明原因：尚未请求（KikuLink 只在自己发起的连接中请求），或设备的回应（无法提供、拒绝、无应答）。
 
 复制密钥：
 
@@ -437,7 +437,7 @@ LE 密钥的来源：
 ## 编解码器实现说明 {#codec-implementation}
 
 - **aptX HD 和 aptX Low Latency** 参照 Android / PipeWire 的实现，并通过了编码/解码往返测试。
-- **LHDC V5**：BlueCaster 使用 Google 加入 Android 17（AOSP，Apache-2.0）的 LHDC V5 编码器的 C 移植版。该移植版的输出与 AOSP 的 Rust 编码器逐位一致，A2DP 信令遵循 Android 的 `a2dp_vendor_lhdcv5`。LHDC V2/V3 和无损的“LHDC-RAW”模式没有开源编码器。
+- **LHDC V5**：KikuLink 使用 Google 加入 Android 17（AOSP，Apache-2.0）的 LHDC V5 编码器的 C 移植版。该移植版的输出与 AOSP 的 Rust 编码器逐位一致，A2DP 信令遵循 Android 的 `a2dp_vendor_lhdcv5`。LHDC V2/V3 和无损的“LHDC-RAW”模式没有开源编码器。
 - **aptX Adaptive**：请参阅 [aptX Adaptive 编码器](#aptx-adaptive-encoder)。低延迟模式在 R2 接收端上使用 270 kbps。96 kHz 需要列出 96 kHz 的 R2 接收端。低延迟模式从不使用 96 kHz，“自动”以 48 kHz 串流。在命令行中，使用 `-c aptxad` 选择 aptX Adaptive。
 - **Opus**：Android 的 A2DP Opus 厂商编解码器（Android 13+，Vendor ID 0x000000E0 Google），20 ms 帧，libopus 1.6.1。按 Android 的请求，以 256 kbps 立体声串流（标准 192 kbps，移动 128 kbps）。通过了针对虚拟接收端的端到端测试。
 - **SBC XQ** 使用双声道，48 kHz 时 bitpool 为 43（552 kbps），需要 SBC 允许双声道且 bitpool 达到 29 或以上的接收端。
@@ -447,9 +447,9 @@ LE 密钥的来源：
 
 | 组件 | Windows 10（x64 / ARM64） | Windows 11（x64 / ARM64） | Linux（Ubuntu） |
 |:----------|:----------------:|:----------------:|:--------------:|
-| **BlueCaster**（窗口、托盘、CLI） | ✅（尚未在真实硬件上试用） | ✅ | ❌ |
+| **KikuLink**（窗口、托盘、CLI） | ✅（尚未在真实硬件上试用） | ✅ | ❌ |
 | [从源代码构建](building)（Rust、Visual Studio 2022+） | ✅ | ✅ | ❌ |
-| `bluecaster_decode`（媒体流检查工具） | ✅ | ✅ | ❌ |
+| `kikulink_decode`（媒体流检查工具） | ✅ | ✅ | ❌ |
 | 端到端测试 `tools/emu/run_test.py` | ✅ | ✅ | ❌ |
 | 虚拟适配器 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
 | [测量用接收器](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
@@ -460,11 +460,11 @@ LE 密钥的来源：
 ## 适配器详情 {#adapter-details}
 
 - **Intel AX211**：从引导加载程序加载固件需要 1.5–1.7 秒。`ibt-0180-0041` 为变体 0x1B，`ibt-1040-0041` 为变体 0x19。
-- **Intel 7260 / 3160 / 7265 / 3165 / 3168**：如果 linux-firmware 的 `intel/` 中有对应的补丁 `ibt-hw-*.bseq`，BlueCaster 会应用它。
-- **Broadcom**：BlueCaster 也能识别报告厂商类别 `FF/01/01`（而非蓝牙的 `E0/01/01`）的适配器（BCM20702 OEM 适配器）。
-- **Actions ATS2851**：该适配器会列出它并不支持的命令。BlueCaster 会隐藏这些命令。
+- **Intel 7260 / 3160 / 7265 / 3165 / 3168**：如果 linux-firmware 的 `intel/` 中有对应的补丁 `ibt-hw-*.bseq`，KikuLink 会应用它。
+- **Broadcom**：KikuLink 也能识别报告厂商类别 `FF/01/01`（而非蓝牙的 `E0/01/01`）的适配器（BCM20702 OEM 适配器）。
+- **Actions ATS2851**：该适配器会列出它并不支持的命令。KikuLink 会隐藏这些命令。
 - **“Realtek Bluetooth 6.0”适配器（0BDA:A760）**：报告的 LMP 子版本为 0x8761。
-- **Realtek 固件**：如果 linux-firmware 中没有某个芯片的配置文件，**下载固件**会保存一个空的 `_config.bin`，芯片使用自身的设置。BlueCaster 会用预期的 SHA-256 哈希检查每个文件。
+- **Realtek 固件**：如果 linux-firmware 中没有某个芯片的配置文件，**下载固件**会保存一个空的 `_config.bin`，芯片使用自身的设置。KikuLink 会用预期的 SHA-256 哈希检查每个文件。
 - **MediaTek MT7925 上的 LE Audio**（实验性）只在部分测试中有声音。
 
 ## 测试设备 {#test-equipment}
@@ -476,7 +476,7 @@ LE 密钥的来源：
 
 ## 全部选项 {#all-options}
 
-`bluecaster-core.exe --cli` 的全部选项（基本用法：[CLI 模式](usage#cli-mode)）：
+`kikulink-core.exe --cli` 的全部选项（基本用法：[CLI 模式](usage#cli-mode)）：
 
 | 选项 | 说明 |
 |:-------|:------------|
@@ -506,14 +506,14 @@ LE 密钥的来源：
 | `--afh <auto\|off\|6,11>` | AFH 主机信道分类（请参阅[链路质量与 AFH](usage#link-quality)） |
 | `--remote-sink <host[:port]\|auto>` | 显示对端接收器收到的内容；未指定 `-d` 时，向该接收器串流（请参阅[对端接收器测试](#receiver)） |
 | `--scan [seconds]` | 列出附近的设备并退出（默认 10 秒） |
-| `--probe` | 将适配器对读取命令的应答保存到 `logs\probe\` 并退出，用于 BlueCaster 尚不能使用的适配器（请参阅[添加芯片支持](chip-support)） |
+| `--probe` | 将适配器对读取命令的应答保存到 `logs\probe\` 并退出，用于 KikuLink 尚不能使用的适配器（请参阅[添加芯片支持](chip-support)） |
 | `--script <file>`, `--allow-writes` | 在适配器上运行芯片脚本，保存其报告并退出；`--allow-writes` 允许运行可能更改芯片的行（请参阅[添加芯片支持](chip-support#chip-scripts)） |
 | `-h` | 显示帮助。帮助中也会列出 LE Audio 的选项 |
 | `--services` | 开始串流后，列出设备通过 SDP 提供的服务 |
 
 ### LE Audio 选项 {#le-audio-cli}
 
-`bluecaster-core.exe --cli -h` 会列出所有 LE 选项（请参阅 [LE Audio](usage#le-audio)）：
+`kikulink-core.exe --cli -h` 会列出所有 LE 选项（请参阅 [LE Audio](usage#le-audio)）：
 
 | 选项 | 说明 |
 |:-------|:------------|
@@ -540,13 +540,13 @@ LE 密钥的来源：
 
 ### 不带 --cli 运行 {#without-cli}
 
-- 不带 `--cli` 时，`bluecaster-core.exe` 作为常驻程序运行，并会启动窗口。
+- 不带 `--cli` 时，`kikulink-core.exe` 作为常驻程序运行，并会启动窗口。
 - `--background` 只启动托盘图标。开启**在托盘中启动**时，**随 Windows 启动**会使用此选项。
-- `bluecaster-core.exe --quit` 会请求正在运行的 BlueCaster 停止串流并退出。安装程序会使用此选项。
-- `bluecaster-core.exe --resync` 会重启正在运行的 BlueCaster 的音频流，效果与**重置音频延迟**相同。
+- `kikulink-core.exe --quit` 会请求正在运行的 KikuLink 停止串流并退出。安装程序会使用此选项。
+- `kikulink-core.exe --resync` 会重启正在运行的 KikuLink 的音频流，效果与**重置音频延迟**相同。
 
 ## 设置文件 {#settings-files}
 
-- BlueCaster 在 `profiles.json` 中为每台设备保存一个条目：设备的编解码器、各编解码器的设置以及该设备的编解码器顺序。在该文件中，条目名为“*设备* | *编解码器*”。窗口和托盘菜单只显示设备名称。
+- KikuLink 在 `profiles.json` 中为每台设备保存一个条目：设备的编解码器、各编解码器的设置以及该设备的编解码器顺序。在该文件中，条目名为“*设备* | *编解码器*”。窗口和托盘菜单只显示设备名称。
 - `settings.json` 保存应用设置，例如**避开 Wi-Fi 信道**保存为 `"afh"`。
-- **随 Windows 启动**是 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` 下名为 `BlueCaster` 的值。其数据为 `"<folder>\bluecaster-core.exe"`；开启**在托盘中启动**时，后面会加上 `--background`。如需手动关闭此设置，删除该值即可。
+- **随 Windows 启动**是 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` 下名为 `KikuLink` 的值。其数据为 `"<folder>\kikulink-core.exe"`；开启**在托盘中启动**时，后面会加上 `--background`。如需手动关闭此设置，删除该值即可。

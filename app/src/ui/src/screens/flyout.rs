@@ -2,7 +2,7 @@
 //! As Home's card (issue #86): the ring, and beside it the device chooser
 //! in the title's place, battery and state (and headset mode in developer
 //! mode), the codec (chosen right there) and link quality;
-//! then the volume, the big Connect / Disconnect with "Open BlueCaster" beside it. No close
+//! then the volume, the big Connect / Disconnect with "Open KikuLink" beside it. No close
 //! button: the flyout hides on Escape and when it loses the focus. Its
 //! window is as tall as the page (issue #86: no empty space), so the page
 //! keeps its natural height (flyout_window.rs measures it).
@@ -218,7 +218,7 @@ impl Flyout {
         )
     }
 
-    /// "Open BlueCaster" beside Connect, as tall as it: no row of its own
+    /// "Open KikuLink" beside Connect, as tall as it: no row of its own
     /// (issue #86)
     fn actions(&self, cx: &App) -> Div {
         let p = cx.palette();
@@ -296,7 +296,7 @@ impl Flyout {
     }
 
     /// Only when there is something to show: an update, or "Open
-    /// BlueCaster" with no Connect beside it
+    /// KikuLink" with no Connect beside it
     fn footer(update: bool, open: bool) -> Div {
         div()
             .flex()

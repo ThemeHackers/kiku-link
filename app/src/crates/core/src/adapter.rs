@@ -51,7 +51,7 @@ pub fn scan(probe_winusb: bool) -> (Vec<Adapter>, usize) {
         .into_iter()
         .filter_map(|d| {
             // The shared radio's controller for Windows (USB/IP): Windows'
-            // own, never BlueCaster's to take
+            // own, never KikuLink's to take
             if (d.vid, d.pid) == hci_transport::shared::VIRTUAL_CONTROLLER_USB_ID {
                 return None;
             }
@@ -100,13 +100,13 @@ pub fn scan(probe_winusb: bool) -> (Vec<Adapter>, usize) {
 }
 
 /// A USB device Windows cannot read while no adapter is on WinUSB, after a
-/// stack of BlueCaster ran on one: most likely that adapter, its chip hung
+/// stack of KikuLink ran on one: most likely that adapter, its chip hung
 /// (issue #86, after a crash). Only a power cycle brings it back.
 pub fn hung_adapter(unreadable: usize, winusb_present: bool, used_before: bool) -> bool {
     unreadable > 0 && !winusb_present && used_before
 }
 
-/// A stack of BlueCaster ran on an adapter of this PC at some time (it
+/// A stack of KikuLink ran on an adapter of this PC at some time (it
 /// remembered the controller's HCI version)
 pub fn used_before(dir: &Path) -> bool {
     load_caps(dir).values().any(|c| c.hci_version.is_some())
@@ -258,7 +258,7 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
         );
         if chip_name.is_none() && settings.bt_chip_fw_stem.is_empty() {
             tracing::warn!(
-                "chip 0x{pid:04X} is not in BlueCaster's chip table: choose its firmware on the Adapter screen (Firmware), else no firmware file is checked or prepared for it"
+                "chip 0x{pid:04X} is not in KikuLink's chip table: choose its firmware on the Adapter screen (Firmware), else no firmware file is checked or prepared for it"
             );
         }
         config.realtek_pid = pid;
@@ -523,7 +523,7 @@ fn write_caps(dir: &Path, caps: &BTreeMap<String, AdapterCaps>) {
     }
 }
 
-/// What BlueCaster learnt about an adapter when a stack ran on it
+/// What KikuLink learnt about an adapter when a stack ran on it
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct AdapterCaps {
     /// LE Audio's isochronous channels (issue #86)
@@ -533,7 +533,7 @@ struct AdapterCaps {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     address: Option<String>,
     /// The HCI version the controller reports (Bluetooth core version)
-    /// under a stack of BlueCaster, with the firmware it loaded
+    /// under a stack of KikuLink, with the firmware it loaded
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hci_version: Option<u8>,
     /// The HCI version Windows' Bluetooth read, with the firmware its
@@ -544,7 +544,7 @@ struct AdapterCaps {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     windows_name: Option<String>,
     /// The Bluetooth SIG company ID the controller reports (its chip's
-    /// maker), as Windows' Bluetooth or a stack of BlueCaster read it
+    /// maker), as Windows' Bluetooth or a stack of KikuLink read it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     company: Option<u16>,
     /// The app version Broadcom's patch failed with on it (bt-host's
@@ -626,7 +626,7 @@ pub fn save_address(dir: &Path, vid: u16, pid: u16, address: &str) {
 }
 
 /// The HCI version the controller on this VID:PID reported, as a stack of
-/// BlueCaster running on it read it
+/// KikuLink running on it read it
 pub fn hci_version(dir: &Path, vid: u16, pid: u16) -> Option<u8> {
     load_caps(dir).get(&caps_key(vid, pid)).and_then(|c| c.hci_version)
 }
@@ -672,8 +672,8 @@ pub fn windows_hci_version(dir: &Path, vid: u16, pid: u16) -> Option<u8> {
 }
 
 /// What Windows' Bluetooth tells about the adapter while it runs it: its
-/// name, the address a stack of BlueCaster would read, and the version of
-/// the firmware Windows' driver loaded (kept apart from BlueCaster's own)
+/// name, the address a stack of KikuLink would read, and the version of
+/// the firmware Windows' driver loaded (kept apart from KikuLink's own)
 pub fn save_windows_radio(dir: &Path, vid: u16, pid: u16, name: &str, address: Option<&str>, hci_version: Option<u8>) {
     let mut caps = load_caps(dir);
     let entry = caps.entry(caps_key(vid, pid)).or_default();
@@ -698,7 +698,7 @@ pub fn save_windows_radio(dir: &Path, vid: u16, pid: u16, name: &str, address: O
 }
 
 /// The HCI version the Adapters screen shows: the one of the firmware that
-/// runs the adapter. On WinUSB that is what BlueCaster's stack read after
+/// runs the adapter. On WinUSB that is what KikuLink's stack read after
 /// loading its firmware; under Windows' Bluetooth what Windows reads now.
 /// `radio` is Windows' radio of the device, or what Windows stored on the
 /// device node (issue #427: it stays after the move to WinUSB, with the
@@ -805,7 +805,7 @@ mod tests {
 
     #[test]
     fn le_audio_remembered_per_adapter() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-caps-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-caps-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(le_audio(&dir, 0x0BDA, 0xA729), None);
         save_le_audio(&dir, 0x0BDA, 0xA729, false);
@@ -836,7 +836,7 @@ mod tests {
     #[test]
     fn broadcom_patch_marks_are_kept_per_adapter() {
         use bt_host::broadcom::PatchMarks;
-        let dir = std::env::temp_dir().join(format!("bluecaster-bcm-marks-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-bcm-marks-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         save_hci_version(&dir, 0x0B05, 0x17CB, 6);
         let marks = BroadcomPatchMarks { dir: dir.clone() };
@@ -890,11 +890,11 @@ mod tests {
 
     #[test]
     fn shown_version_is_the_running_firmwares() {
-        // WinUSB: BlueCaster's read (linux-firmware 5.1) over the 5.4 Windows'
+        // WinUSB: KikuLink's read (linux-firmware 5.1) over the 5.4 Windows'
         // driver left on the device node, and the other way round
         assert_eq!(shown_hci_version(true, Some(13), Some(10), Some(13)), Some(10));
         assert_eq!(shown_hci_version(true, Some(10), Some(13), None), Some(13));
-        // No stack of BlueCaster ran it yet
+        // No stack of KikuLink ran it yet
         assert_eq!(shown_hci_version(true, None, None, Some(13)), Some(13));
         // Windows' Bluetooth runs it
         assert_eq!(shown_hci_version(false, Some(13), Some(10), None), Some(13));

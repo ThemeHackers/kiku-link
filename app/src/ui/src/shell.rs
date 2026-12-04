@@ -66,7 +66,7 @@ impl MainWindow {
             }
             // "Minimize to System Tray": the tray icon is the core's, so
             // minimizing only has to take the window off the taskbar. The
-            // core says once that BlueCaster still runs in the tray (closing
+            // core says once that KikuLink still runs in the tray (closing
             // the window does the same, in windows.rs)
             let to_tray = this.core.read(cx).snap().is_some_and(|s| s.settings.minimize_to_tray);
             if to_tray && win_sys::window::is_minimized(windows::hwnd(window)) {

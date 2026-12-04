@@ -102,7 +102,7 @@ impl App for ServerApp {
     fn on_wake(&mut self, _s: &Stack) {}
     fn on_timer(&mut self, _s: &Stack, _id: u32) {}
     fn on_att_read(&mut self, _s: &Stack, _con: u16, _handle: u16, _offset: u16) -> Result<Vec<u8>, u8> {
-        Ok(b"BlueCaster".to_vec())
+        Ok(b"KikuLink".to_vec())
     }
     fn on_att_write(&mut self, _s: &Stack, _w: &AttWriteRequest) -> u8 {
         0

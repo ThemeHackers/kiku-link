@@ -272,7 +272,7 @@ pub struct DevicePickerProps {
     /// With on_connect: the address being connected (its button spins, the
     /// others wait)
     pub connecting: Option<String>,
-    /// With on_connect: no connection now (another BlueCaster holds the adapter)
+    /// With on_connect: no connection now (another KikuLink holds the adapter)
     pub connect_disabled: bool,
     /// With on_connect: the saved devices stand in a list of their own, each
     /// with its state before its icon (issue #86)

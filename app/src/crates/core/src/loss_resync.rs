@@ -27,7 +27,7 @@ const MIN_PACKETS: u64 = 100;
 
 #[derive(Debug)]
 pub(crate) struct LossResync {
-    /// [`DEFAULT_LOSS_PCT`] or BLUECASTER_RESYNC_LOSS_PCT; 0 = off
+    /// [`DEFAULT_LOSS_PCT`] or KIKULINK_RESYNC_LOSS_PCT; 0 = off
     pct: u32,
     /// (when, packets lost, packets made) over the last [`WINDOW`]
     samples: VecDeque<(Instant, u64, u64)>,
@@ -51,9 +51,9 @@ impl LossResync {
     }
 
     /// [`DEFAULT_LOSS_PCT`], or the environment variable
-    /// BLUECASTER_RESYNC_LOSS_PCT (1-100; 0 turns the restart off)
+    /// KIKULINK_RESYNC_LOSS_PCT (1-100; 0 turns the restart off)
     pub(crate) fn from_env() -> LossResync {
-        let pct = std::env::var("BLUECASTER_RESYNC_LOSS_PCT")
+        let pct = std::env::var("KIKULINK_RESYNC_LOSS_PCT")
             .ok()
             .and_then(|v| v.trim().parse::<u32>().ok())
             .unwrap_or(DEFAULT_LOSS_PCT);

@@ -156,7 +156,7 @@ bt_chip_pid: number, bt_chip_fw_stem: string,
  */
 realtek_custom_firmware: boolean, 
 /**
- * The adapter BlueCaster uses when several are on WinUSB: its
+ * The adapter KikuLink uses when several are on WinUSB: its
  * AdapterInfo::instance_id; empty: automatic (the first one found).
  * A change restarts Bluetooth (at once when idle).
  */
@@ -197,7 +197,7 @@ le_audio_low_latency: boolean,
  */
 auto_codec: boolean, 
 /**
- * Developer mode: keyboards and mice through BlueCaster (experimental,
+ * Developer mode: keyboards and mice through KikuLink (experimental,
  * issue #413), in force while developer_mode is on. settings.set can
  * only turn it off; hid.enable turns it on.
  */

@@ -148,7 +148,7 @@ impl Channels {
         };
         let service = bt_host::uuid_str(&uuid);
         if bt_host::is_voice_service(&uuid) {
-            // BlueCaster's own headset microphone link
+            // KikuLink's own headset microphone link
             let e = err("rfcomm.service_reserved", "ipc.error.rfcomm_service_reserved");
             return answer_open(&self.out, &self.client, id, &service, started, Err(e));
         }

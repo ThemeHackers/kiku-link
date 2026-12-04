@@ -14,7 +14,7 @@ import type { Settings } from "./Settings";
 
 export type ClientMessage = { "type": "hello", protocol: number, 
 /**
- * "bluecaster-ui/2.0.0"
+ * "kikulink-ui/2.0.0"
  */
 client: string, } | { "type": "request", id: number, } & ({ "method": "state.snapshot" } | { "method": "stream.start", "params": { profile: string, } } | { "method": "stream.stop" } | { "method": "stream.start_custom", "params": { device: string, device_name?: string | null, codec: string, quality: string, sample_rate?: number | null, bit_depth?: number | null, source: string, source_id?: string | null, source_name?: string | null, max_media_payload?: number | null, abr?: boolean | null, 
 /**

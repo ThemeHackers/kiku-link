@@ -17,7 +17,7 @@ use session_host::capture::CaptureHost;
 use session_host::render::{RenderHost, RenderTarget};
 use session_host::{AgentCheck, Hub, HubConfig, LaunchConfig, RemoteHost};
 
-const EXE: &str = env!("CARGO_BIN_EXE_bluecaster-core");
+const EXE: &str = env!("CARGO_BIN_EXE_kikulink-core");
 const WAIT: Duration = Duration::from_secs(40);
 
 static SEQ: AtomicU32 = AtomicU32::new(0);
@@ -94,7 +94,7 @@ fn the_started_agent_is_accepted_and_its_channels_are_handles() {
     let launch = LaunchConfig {
         exe: EXE.into(),
         args: vec!["--agent".into(), "--child".into()],
-        env: vec![("BLUECASTER_INSTANCE".into(), inst.clone())],
+        env: vec![("KIKULINK_INSTANCE".into(), inst.clone())],
     };
     let check = AgentCheck { exe: exe_path(), core_session: own_session() };
     let hub = Hub::start(HubConfig { agent_check: Some(check), ..HubConfig::new(pipe, Some(launch)) }).unwrap();
@@ -125,7 +125,7 @@ fn the_started_agent_is_accepted_and_its_channels_are_handles() {
     // with the right program and instance
     let mut by_hand = Command::new(EXE)
         .args(["--agent", "--child"])
-        .env("BLUECASTER_INSTANCE", &inst)
+        .env("KIKULINK_INSTANCE", &inst)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -162,7 +162,7 @@ fn log_text(root: &Path) -> String {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("bluecaster-svcsess-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("kikulink-svcsess-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
@@ -186,7 +186,7 @@ fn agent_pid(log: &str, nth: usize) -> Option<u32> {
 fn ui_answers(inst: &str) -> bool {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
-        let pipe = format!(r"\\.\pipe\bluecaster-service-{inst}");
+        let pipe = format!(r"\\.\pipe\kikulink-service-{inst}");
         let Ok(p) = win_sys::pipe_peer::open_client(&pipe) else { return false };
         let (mut rd, mut wr) = tokio::io::split(p);
         let hello = ipc::ClientMessage::Hello { protocol: ipc::PROTOCOL_VERSION, client: "session-test".into() };
@@ -212,7 +212,7 @@ fn ui_answers(inst: &str) -> bool {
 fn a_service_core_waits_for_a_sign_in_then_takes_the_users_data() {
     let inst = instance("sess");
     let user = temp("user");
-    let service = temp("service").join("BlueCaster");
+    let service = temp("service").join("KikuLink");
     let sessions = temp("sessions");
     std::fs::create_dir_all(user.join("devices")).unwrap();
     std::fs::create_dir_all(&sessions).unwrap();
@@ -225,9 +225,9 @@ fn a_service_core_waits_for_a_sign_in_then_takes_the_users_data() {
         Command::new(EXE)
             .args(["--headless", "--test-shell", "--service-data"])
             .arg(&service)
-            .env("BLUECASTER_INSTANCE", &inst)
-            .env("BLUECASTER_CONFIG_DIR", &user)
-            .env("BLUECASTER_TEST_SESSIONS", &file)
+            .env("KIKULINK_INSTANCE", &inst)
+            .env("KIKULINK_CONFIG_DIR", &user)
+            .env("KIKULINK_TEST_SESSIONS", &file)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -281,7 +281,7 @@ fn a_service_core_waits_for_a_sign_in_then_takes_the_users_data() {
 fn the_service_entry_refuses_an_ordinary_start() {
     let status = Command::new(EXE)
         .arg("--service")
-        .env("BLUECASTER_INSTANCE", instance("entry"))
+        .env("KIKULINK_INSTANCE", instance("entry"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

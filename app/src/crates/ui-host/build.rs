@@ -1,10 +1,10 @@
 //! The updater's public key, built into the program (update.rs): from
-//! BLUECASTER_UPDATER_PUBKEY, the .pub file's path or its content, as
+//! KIKULINK_UPDATER_PUBKEY, the .pub file's path or its content, as
 //! installer/build-release.ps1 sets it for a signed release. Without it the
 //! in-app update stays off ("unsigned").
 
 fn main() {
-    const VAR: &str = "BLUECASTER_UPDATER_PUBKEY";
+    const VAR: &str = "KIKULINK_UPDATER_PUBKEY";
     println!("cargo:rerun-if-env-changed={VAR}");
     let value = std::env::var(VAR).unwrap_or_default();
     let value = value.trim();
@@ -21,5 +21,5 @@ fn main() {
     if key.contains(['\r', '\n']) {
         panic!("{VAR}: not a Tauri updater public key (one base64 line)");
     }
-    println!("cargo:rustc-env=BLUECASTER_UPDATER_PUBKEY_BUILT={key}");
+    println!("cargo:rustc-env=KIKULINK_UPDATER_PUBKEY_BUILT={key}");
 }

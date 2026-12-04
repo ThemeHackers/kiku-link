@@ -25,7 +25,7 @@ const RTP_HEADER_SIZE: usize = 12;
 /// windows from it
 pub const ABR_INTERVAL_MS: u32 = 100;
 
-/// ABR thresholds in packets for BlueCaster's 64-slot send queue (v1): critical,
+/// ABR thresholds in packets for KikuLink's 64-slot send queue (v1): critical,
 /// dangerous trend, safety for HQ / SQ. libldac's defaults (6, 4, 2) suit
 /// Android's shallower queue.
 const ABR_THRESHOLDS: (u32, u32, u32) = (12, 8, 4);
@@ -33,7 +33,7 @@ const ABR_THRESHOLDS: (u32, u32, u32) = (12, 8, 4);
 /// Send queue depth (packets) up to which libldac's ABR is told the queue
 /// is empty, as `sbc::ABR_UP_DEPTH`. libldac raises the quality only after
 /// 0.5 s windows in which every depth was 0, as Android's queue reads on a
-/// good link. The encode thread looks at BlueCaster's queue right after
+/// good link. The encode thread looks at KikuLink's queue right after
 /// its round, when the packets just encoded may still wait for the
 /// controller: one such packet in a window kept the quality from ever
 /// going back up (#575).

@@ -2,17 +2,17 @@
 
 The sinks get a microphone with emu_le_audio_sink.py --mic (le_audio/mic.py:
 Source PAC 16 / 32 kHz 10 ms, a source ASE, a 1 kHz tone at half scale);
-run_test.py runs BlueCaster with --headset-mic --mic-output <out>/mic.wav for
+run_test.py runs KikuLink with --headset-mic --mic-output <out>/mic.wav for
 cases tagged 'mic'. The playback direction is checked as in every case
 (sent = received, the test tone); the checks here are the microphone's:
 
-  - BlueCaster planned the source direction ("LE Audio: microphone: LC3 ...")
+  - KikuLink planned the source direction ("LE Audio: microphone: LC3 ...")
     with the expected preset, wrote Receiver Start Ready and, when stopping,
     Receiver Stop Ready
   - the SDUs the headset sent ("microphone: sent N SDUs" in sink.log) are
-    the ones in BlueCaster's capture (bluecaster_decode: "Mic SDUs", no
+    the ones in KikuLink's capture (kikulink_decode: "Mic SDUs", no
     problems on either side)
-  - mic.wav: mono at the microphone's rate, as many frames as BlueCaster's
+  - mic.wav: mono at the microphone's rate, as many frames as KikuLink's
     decoder put out ("LE Audio: microphone: N frames out ..."), which is
     what arrived less the jitter buffer's prefill (2) within a small
     tolerance; few frames concealed, none late
@@ -52,10 +52,10 @@ CASES = [
     Case('mic-stereo', 'stereo', STEREO, sink_args=['--mic'], tags=('mic',)),
     Case('mic-earbuds', 'earbuds', EARBUDS, sink_args=['--mic', '1'], tags=('mic',)),
     Case('mic-mono-16k', 'mono', r'LC3 16000 Hz 10 ms 40 octets, 1 channel\(s\) over 1 CIS', tones=MONO_TONES,
-         sink_args=['--mic', '--mic-rates', '16000'], bluecaster_args=['--le-preset', '16_2_1'], tags=('mic',)),
-    Case('mic-rate-16k', 'stereo', STEREO_16K, sink_args=['--mic'], bluecaster_args=['--mic-rate', '16000'],
+         sink_args=['--mic', '--mic-rates', '16000'], kikulink_args=['--le-preset', '16_2_1'], tags=('mic',)),
+    Case('mic-rate-16k', 'stereo', STEREO_16K, sink_args=['--mic'], kikulink_args=['--mic-rate', '16000'],
          tags=('mic',)),
-    Case('mic-stereo-agent', 'stereo', STEREO, sink_args=['--mic'], bluecaster_args=['--session-agent'],
+    Case('mic-stereo-agent', 'stereo', STEREO, sink_args=['--mic'], kikulink_args=['--session-agent'],
          tags=('mic',)),
 ]
 
@@ -71,10 +71,10 @@ EXPECTED = {
 AGENT_LINES = ('voice render: the microphone output runs in the session agent (32000 Hz)',
                '[agent] render: channel opened (1 open)', '[agent] render: channel closed')
 
-PREFILL = 2            # BlueCaster's jitter buffer (pipeline le_rx PREFILL_SDUS)
-# SDUs that arrive after BlueCaster's Disable (before the source ASE left
+PREFILL = 2            # KikuLink's jitter buffer (pipeline le_rx PREFILL_SDUS)
+# SDUs that arrive after KikuLink's Disable (before the source ASE left
 # Streaming) are in its capture but not decoded
-SDU_TOLERANCE = 3      # SDUs the headset sent that may not be in BlueCaster's capture (in flight at the end)
+SDU_TOLERANCE = 3      # SDUs the headset sent that may not be in KikuLink's capture (in flight at the end)
 MAX_CONCEALED = 2
 TONE_HZ, TONE_AMP = 1000.0, 0.5
 BLOCK_S = 0.1
@@ -84,7 +84,7 @@ MIC_OUT = re.compile(r'LE Audio: microphone: (\d+) frames out \((\d+) decoded, (
                      r'(\d+) late, (\d+) resyncs, (\d+) errors')
 
 
-def bluecaster_args(case, out):
+def kikulink_args(case, out):
     """run_test.py adds these for a microphone case"""
     if 'mic' not in case.tags:
         return []
@@ -124,7 +124,7 @@ def check_wav(path, rate, frames_out, frame_samples):
     if (ch, width, wrate) != (1, 2, rate):
         return [f'mic.wav: {ch} ch, {8 * width} bit, {wrate} Hz (expected mono 16-bit {rate} Hz)'], ''
     if frames_out is not None and n != frames_out * frame_samples:
-        failures.append(f'mic.wav has {n} samples, BlueCaster put out {frames_out} frames of {frame_samples}')
+        failures.append(f'mic.wav has {n} samples, KikuLink put out {frames_out} frames of {frame_samples}')
     samples = [v / 32768.0 for v in struct.unpack(f'<{n}h', raw)]
     good, bad = tone_blocks(samples, rate)
     blocks = n // int(rate * BLOCK_S)
@@ -148,7 +148,7 @@ def check_wav(path, rate, frames_out, frame_samples):
 
 
 def report_mics(report):
-    """(SDUs, result ok) per microphone of a bluecaster_decode report"""
+    """(SDUs, result ok) per microphone of a kikulink_decode report"""
     text = (report or {}).get('text', '')
     sdus = [int(x) for x in re.findall(r'^  Mic SDUs      : (\d+)', text, re.M)]
     ok = re.findall(r'^  Mic result    : (OK|\d+ kind)', text, re.M)
@@ -159,47 +159,47 @@ def check(case, ctx):
     if 'mic' not in case.tags:
         return []
     failures = []
-    log = ctx['bluecaster_log']
+    log = ctx['kikulink_log']
     sink_log = ctx['sink_log']
     preset, rate, mic_cis = EXPECTED[case.name]
     m = re.search(r'LE Audio: microphone: LC3 (\d+) kHz 10 ms (\d+) octets \(\d+ kbps\), (\d+) ch over (\d+) CIS, '
                   r'(\S+)', log)
     if not m:
-        failures.append('BlueCaster did not plan the microphone ("LE Audio: microphone: LC3 ...")')
+        failures.append('KikuLink did not plan the microphone ("LE Audio: microphone: LC3 ...")')
     elif (int(m.group(1)) * 1000, m.group(5), int(m.group(4))) != (rate, preset, mic_cis):
         failures.append(f'microphone planned as {m.group(0)} (expected {preset}, {rate} Hz, {mic_cis} CIS)')
     # Without an explicit preset, the sinks take the microphone's one
-    if ('--le-preset' in case.bluecaster_args) == (FOLLOW in log):
-        failures.append(f'bluecaster.log: "{FOLLOW}..." ' + ('missing' if FOLLOW not in log else 'with --le-preset'))
-    if '--session-agent' in case.bluecaster_args:
-        failures += [f'bluecaster.log: "{line}" missing' for line in AGENT_LINES if line not in log]
+    if ('--le-preset' in case.kikulink_args) == (FOLLOW in log):
+        failures.append(f'kikulink.log: "{FOLLOW}..." ' + ('missing' if FOLLOW not in log else 'with --le-preset'))
+    if '--session-agent' in case.kikulink_args:
+        failures += [f'kikulink.log: "{line}" missing' for line in AGENT_LINES if line not in log]
     elif 'voice render:' in log:
-        failures.append('bluecaster.log: the microphone went through a session agent without --session-agent')
+        failures.append('kikulink.log: the microphone went through a session agent without --session-agent')
     for step in ('Receiver Start Ready ASE', 'Receiver Stop Ready ASE'):
         if step not in log:
-            failures.append(f'BlueCaster did not write {step.split(" ASE")[0]}')
+            failures.append(f'KikuLink did not write {step.split(" ASE")[0]}')
 
     sent = sum(int(x) for x in re.findall(r'microphone: sent (\d+) SDUs', sink_log))
     if not sent:
         failures.append('the headset sent no microphone SDUs (sink.log)')
-    at_bluecaster, ok_bc = report_mics(ctx.get('sent'))
+    at_kikulink, ok_bc = report_mics(ctx.get('sent'))
     at_sink, ok_sink = report_mics(ctx.get('received'))
-    if len(at_bluecaster) != mic_cis or len(at_sink) != mic_cis:
-        failures.append(f'microphone streams: {len(at_bluecaster)} in BlueCaster\'s capture, {len(at_sink)} in the '
+    if len(at_kikulink) != mic_cis or len(at_sink) != mic_cis:
+        failures.append(f'microphone streams: {len(at_kikulink)} in KikuLink\'s capture, {len(at_sink)} in the '
                         f'sink\'s (expected {mic_cis})')
     if any(x != 'OK' for x in ok_bc + ok_sink):
-        failures.append('bluecaster_decode found problems in a microphone stream (see the reports)')
-    received = sum(at_bluecaster)
-    # (one more may reach BlueCaster: the SDU written as the ASE left Streaming)
+        failures.append('kikulink_decode found problems in a microphone stream (see the reports)')
+    received = sum(at_kikulink)
+    # (one more may reach KikuLink: the SDU written as the ASE left Streaming)
     if sent and not -1 <= sent - received <= SDU_TOLERANCE:
-        failures.append(f'the headset sent {sent} microphone SDUs, {received} reached BlueCaster')
+        failures.append(f'the headset sent {sent} microphone SDUs, {received} reached KikuLink')
     if not 0 <= sum(at_sink) - sent <= 1:   # one SDU may go out while the ASE leaves Streaming
         failures.append(f'sink capture has {sum(at_sink)} microphone SDUs, the sink logged {sent}')
 
     out = MIC_OUT.search(log)
     frames_out = None
     if not out:
-        failures.append('no "LE Audio: microphone: N frames out" statistics in bluecaster.log')
+        failures.append('no "LE Audio: microphone: N frames out" statistics in kikulink.log')
     else:
         frames_out, decoded, concealed, sdus, late, resyncs, errors = (int(x) for x in out.groups())
         # The capture also holds SDUs still in flight when the stream stopped, and the jitter buffer keeps
@@ -207,7 +207,7 @@ def check(case, ctx):
         if not 0 <= received - sdus <= SDU_TOLERANCE + PREFILL:
             failures.append(f'the decode thread got {sdus} microphone SDUs of {received} in the capture')
         if not 0 <= sdus - frames_out <= PREFILL:
-            failures.append(f'BlueCaster decoded {frames_out} microphone frames of {sdus} SDUs it received')
+            failures.append(f'KikuLink decoded {frames_out} microphone frames of {sdus} SDUs it received')
         if concealed > MAX_CONCEALED or late or resyncs or errors:
             failures.append(f'microphone: {concealed} concealed, {late} late, {resyncs} resyncs, {errors} errors')
     wav_failures, desc = check_wav(os.path.join(ctx['out'], 'mic.wav'), rate, frames_out, rate // 100)

@@ -221,7 +221,7 @@ impl GattServer {
         let appearance = self.add_char(AttUuid::Uuid16(UUID_CHR_APPEARANCE), ATT_PROPERTY_READ, 0, 0, None, None);
         self.core_values.insert(appearance, vec![0x80, 0x00]);
         // GATT: Service Changed (the DB never changes while connected;
-        // indicated to bonded clients after an BlueCaster update changed it),
+        // indicated to bonded clients after a KikuLink update changed it),
         // then the Database Hash (static value, filled in by start()). Keep
         // this layout: the handles up to the Service Changed CCC must stay
         // the same in every version, check_stored_client_configs() relies
@@ -320,7 +320,7 @@ impl GattServer {
         }
         let cccs = self.attrs.values().filter(|a| matches!(a, Attr::Ccc { .. })).count();
         if cccs * stack.le_device_db_max_count() > ccc_slots() as usize {
-            // BLUECASTER_GATT_SERVER_CCCS (btstack_config.h) is behind
+            // KIKULINK_GATT_SERVER_CCCS (btstack_config.h) is behind
             tracing::warn!("LE Audio: GATT server: {cccs} CCCs, not room for those of every bonded client");
         }
         self.compute_db_hash(stack);
@@ -350,7 +350,7 @@ impl GattServer {
 
     /// Before att_server_init(): the CCC values BTstack stored for bonded
     /// clients belong to the database with the stored hash. Another
-    /// database (an BlueCaster update added or moved characteristics, or a
+    /// database (a KikuLink update added or moved characteristics, or a
     /// version from before the Database Hash, which stored no hash): drop
     /// them - BTstack would replay them on the old handles - and remember
     /// which clients had Service Changed indications on, to tell them on
@@ -576,7 +576,7 @@ mod tests {
     #[test]
     fn handles_follow_att_db_util() {
         let mut s = GattServer::new();
-        s.build_base("BlueCaster");
+        s.build_base("KikuLink");
         // GAP 1, name 2/3, appearance 4/5, GATT 6, Service Changed 7/8 +
         // CCC 9, Database Hash 10/11
         assert_eq!(s.service_changed, 8);
@@ -590,14 +590,14 @@ mod tests {
         assert_eq!(b.end_service(), 17);
         assert_eq!(s.owner(16), Some(3));
         assert_eq!(s.owner(8), None);
-        assert_eq!(s.read_own(0x40, 3), Some(b"BlueCaster".to_vec()));
+        assert_eq!(s.read_own(0x40, 3), Some(b"KikuLink".to_vec()));
         assert_eq!(s.read_own(0x40, 16), None);
     }
 
     #[test]
     fn ccc_and_prepared_writes() {
         let mut s = GattServer::new();
-        s.build_base("BlueCaster");
+        s.build_base("KikuLink");
         let h =
             s.builder(0).add_characteristic(AttUuid::Uuid16(0x2BA4), ATT_PROPERTY_WRITE | ATT_PROPERTY_NOTIFY, 1, 1);
         s.started = true;

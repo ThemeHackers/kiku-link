@@ -18,14 +18,14 @@ pub struct FlyoutParts {
     pub battery: bool,
     /// As on Home: the volume while a device is in use
     pub volume: bool,
-    /// Connect is shown, with "Open BlueCaster" beside it
+    /// Connect is shown, with "Open KikuLink" beside it
     pub actions: bool,
     /// The capture sign: the capture source is chosen in the main window
     pub capture: bool,
     /// An update is available: the footer leads to Settings
     pub update: bool,
     /// Only when there is something to show: an update, or "Open
-    /// BlueCaster" with no Connect beside it
+    /// KikuLink" with no Connect beside it
     pub footer: bool,
 }
 
@@ -126,7 +126,7 @@ mod tests {
         snap
     }
 
-    // The flyout: Open BlueCaster beside Connect, not in
+    // The flyout: Open KikuLink beside Connect, not in
     // a row of its own (issue #86)
     #[test]
     fn open_goes_beside_connect_with_no_footer() {

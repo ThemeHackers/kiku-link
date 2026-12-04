@@ -1,4 +1,4 @@
-//! The messages between bluecaster-core.exe (server) and the UI (client).
+//! The messages between kikulink-core.exe (server) and the UI (client).
 //!
 //! 1. The client sends [`ClientMessage::Hello`]; a different major protocol
 //!    version is answered with [`ServerMessage::Reject`].
@@ -82,7 +82,7 @@ pub enum AdapterStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum DriverKind {
-    /// WinUSB: usable by BlueCaster
+    /// WinUSB: usable by KikuLink
     Winusb,
     /// Windows' Bluetooth driver: the adapter is Windows'
     Bluetooth,
@@ -116,7 +116,7 @@ pub struct AdapterInfo {
     /// page): firmware.invalid
     #[serde(default)]
     pub firmware_invalid: Option<String>,
-    /// BlueCaster can fetch those files from linux-firmware
+    /// KikuLink can fetch those files from linux-firmware
     /// (adapter.download_firmware)
     #[serde(default)]
     pub firmware_download: bool,
@@ -152,7 +152,7 @@ pub struct AdapterInfo {
     #[serde(default)]
     pub bt_version: Option<String>,
     /// Device Manager's name for the radio while Windows' Bluetooth runs it
-    /// ("Realtek Bluetooth 5.3 Adapter"), remembered for when BlueCaster has it
+    /// ("Realtek Bluetooth 5.3 Adapter"), remembered for when KikuLink has it
     /// on WinUSB; else the product name the device itself reports ("TP-Link
     /// UB500 Adapter"), not the driver's generic "WinUSB Device"; None if
     /// neither is known
@@ -195,7 +195,7 @@ pub struct AdapterState {
     pub status: AdapterStatus,
     pub adapters: Vec<AdapterInfo>,
     pub error: Option<Msg>,
-    /// The adapter BlueCaster uses has LE Audio's isochronous channels: the
+    /// The adapter KikuLink uses has LE Audio's isochronous channels: the
     /// running stack's, else the first WinUSB adapter's remembered
     /// AdapterInfo::le_audio. None: not known yet (the UI then offers no LE
     /// Audio)
@@ -207,11 +207,11 @@ pub struct AdapterState {
     #[serde(default)]
     pub rom_firmware: bool,
     /// No adapter on WinUSB, but a USB device Windows cannot read, after
-    /// BlueCaster used an adapter: most likely that adapter with its chip
+    /// KikuLink used an adapter: most likely that adapter with its chip
     /// hung, back only after a power cycle (issue #86)
     #[serde(default)]
     pub hung: bool,
-    /// A radio Windows' own Bluetooth runs beside the adapter BlueCaster uses:
+    /// A radio Windows' own Bluetooth runs beside the adapter KikuLink uses:
     /// the two may interfere (issue #86). None: no such radio
     #[ts(optional = nullable)]
     #[serde(default)]
@@ -343,7 +343,7 @@ pub struct NearbyLeDevice {
     pub connectable: bool,
 }
 
-/// The adapter BlueCaster uses (AdapterState::active): what its entry in
+/// The adapter KikuLink uses (AdapterState::active): what its entry in
 /// `adapters` tells, without the device's instance ID or address
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 
@@ -591,7 +591,7 @@ pub struct SbcDeviceCaps {
     pub max_bitpool: u32,
 }
 
-/// What a device's endpoint of one codec lists (bluecaster_core::CodecDeviceCaps)
+/// What a device's endpoint of one codec lists (kikulink_core::CodecDeviceCaps)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 
 pub struct CodecDeviceCaps {
@@ -1435,7 +1435,7 @@ pub struct DevOverrides {
 }
 
 /// Developer mode's override of one vendor's protocol
-/// (bluecaster_core::vendor::Override)
+/// (kikulink_core::vendor::Override)
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct VendorOverride {
@@ -1455,7 +1455,7 @@ pub enum VendorMode {
     Never,
 }
 
-/// A vendor whose earbuds BlueCaster speaks to over their own protocol
+/// A vendor whose earbuds KikuLink speaks to over their own protocol
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct VendorInfo {
     /// Key of its overrides (Settings.dev_vendors)
@@ -1465,7 +1465,7 @@ pub struct VendorInfo {
     pub options: Vec<String>,
 }
 
-/// Developer > Debug (bluecaster_core::settings::DevDebug)
+/// Developer > Debug (kikulink_core::settings::DevDebug)
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct DevDebug {
@@ -1484,7 +1484,7 @@ pub struct DevDebug {
     /// 12345678 9ABCDEF0": request type, request, register, value); empty:
     /// none
     pub mtk_register: String,
-    /// Restore original driver hands Windows BlueCaster's LE keys too, for
+    /// Restore original driver hands Windows KikuLink's LE keys too, for
     /// the devices Windows keeps LE keys of (issue #86)
     pub le_keys_to_windows: bool,
     /// LE Audio CIG: max transport latency C->P / P->C in ms; 0: as planned
@@ -1513,7 +1513,7 @@ pub struct DevDebug {
     pub le_mic_retry_same_link: bool,
 }
 
-/// Developer mode's logging (bluecaster_core::settings::DevLog), in force while
+/// Developer mode's logging (kikulink_core::settings::DevLog), in force while
 /// developer_mode is on
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
@@ -1677,7 +1677,7 @@ pub struct Settings {
     /// Windows driver's (AdapterInfo::firmware_driver)
     #[serde(default)]
     pub realtek_custom_firmware: bool,
-    /// The adapter BlueCaster uses when several are on WinUSB: its
+    /// The adapter KikuLink uses when several are on WinUSB: its
     /// AdapterInfo::instance_id; empty: automatic (the first one found).
     /// A change restarts Bluetooth (at once when idle).
     #[serde(default)]
@@ -1711,7 +1711,7 @@ pub struct Settings {
     /// each with the codec chosen for it (read when the next stream starts)
     #[serde(default = "yes")]
     pub auto_codec: bool,
-    /// Developer mode: keyboards and mice through BlueCaster (experimental,
+    /// Developer mode: keyboards and mice through KikuLink (experimental,
     /// issue #413), in force while developer_mode is on. settings.set can
     /// only turn it off; hid.enable turns it on.
     #[serde(default)]
@@ -1791,7 +1791,7 @@ pub struct Snapshot {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub verbose: Option<VerboseState>,
-    /// Crash reports of BlueCaster's own processes the user has not dismissed
+    /// Crash reports of KikuLink's own processes the user has not dismissed
     /// yet (diag.crashes_seen), newest first
     #[serde(default)]
     pub crashes: Vec<CrashReport>,
@@ -1841,13 +1841,13 @@ pub struct Snapshot {
 }
 
 /// A crash report (logs\crash\<process>-<stamp>.txt): a panic or a crash
-/// of bluecaster-core.exe or bluecaster.exe
+/// of kikulink-core.exe or kikulink.exe
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 
 pub struct CrashReport {
-    /// "bluecaster-core-20261022-012338-512": the file without .txt
+    /// "kikulink-core-20261022-012338-512": the file without .txt
     pub name: String,
-    /// "bluecaster-core" or "bluecaster-ui"
+    /// "kikulink-core" or "kikulink-ui"
     pub process: String,
     /// Local time, "2026-10-22 01:23:38"
     pub time: String,
@@ -1858,7 +1858,7 @@ pub struct CrashReport {
     pub text: String,
 }
 
-/// Verbose logging (diag.set_verbose): BlueCaster's own modules log at `level`
+/// Verbose logging (diag.set_verbose): KikuLink's own modules log at `level`
 /// until `until_ms`, then back to info by themselves
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 
@@ -2615,12 +2615,12 @@ pub enum Method {
     /// here may conflict with it, issue #86)
     #[serde(rename = "device.windows_paired")]
     DeviceWindowsPaired,
-    /// -> DevicePairing: what BlueCaster keeps of a classic device's pairing
+    /// -> DevicePairing: what KikuLink keeps of a classic device's pairing
     /// (developer mode only)
     #[serde(rename = "device.pairing")]
     DevicePairing { address: String },
     /// -> ServiceList: the services a classic device lists, asked over the
-    /// connection BlueCaster has to it, else the list from its last
+    /// connection KikuLink has to it, else the list from its last
     /// connection; `le_audio` true: the GATT services its LE Audio entry had
     /// at its last connection
     #[serde(rename = "device.services")]
@@ -2648,7 +2648,7 @@ pub enum Method {
         #[serde(default)]
         addresses: Option<Vec<String>>,
     },
-    /// -> KeysComparison (developer mode): BlueCaster's pairing keys against
+    /// -> KeysComparison (developer mode): KikuLink's pairing keys against
     /// the ones Windows keeps for the adapter with the Bluetooth address
     /// `adapter` (one administrator prompt; numbers only)
     #[serde(rename = "dev.compare_windows_keys")]
@@ -3091,7 +3091,7 @@ pub enum Method {
     /// rfcomm.timeout.
     #[serde(rename = "rfcomm.close")]
     RfcommClose { channel_id: u32 },
-    /// Keyboards and mice through BlueCaster (experimental, developer mode,
+    /// Keyboards and mice through KikuLink (experimental, developer mode,
     /// feature "hid-host"): a new code the user has to type into hid.enable,
     /// valid for 120 s and once -> HidCode
     #[serde(rename = "hid.code")]
@@ -3154,7 +3154,7 @@ pub enum Method {
     AppQuitForUpdate,
     /// The user's Exit in service mode, where the core keeps running:
     /// streaming stops, the UI closes (event ui_close) and the tray icon
-    /// goes until BlueCaster is started again -> null. Keyboards and mice
+    /// goes until KikuLink is started again -> null. Keyboards and mice
     /// keep working. Without service mode the same as app.quit.
     #[serde(rename = "app.close")]
     AppClose,
@@ -3511,9 +3511,9 @@ pub struct ReceiverState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 
 pub struct DevicePairing {
-    /// The link key BlueCaster keeps, None when it has none (not paired)
+    /// The link key KikuLink keeps, None when it has none (not paired)
     pub link_key: Option<LinkKeyInfo>,
-    /// The LE keys BlueCaster has of the device (derived from the link key
+    /// The LE keys KikuLink has of the device (derived from the link key
     /// while LE Audio and developer mode are on, issue #86), None when it
     /// has none or no stack with LE Audio runs
     pub le_keys: Option<LeKeysInfo>,
@@ -3521,7 +3521,7 @@ pub struct DevicePairing {
     pub le_keys_missing: Option<LeKeysMissing>,
 }
 
-/// Why BlueCaster has no LE keys of a classic device (issue #86)
+/// Why KikuLink has no LE keys of a classic device (issue #86)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum LeKeysMissing {
@@ -3533,7 +3533,7 @@ pub enum LeKeysMissing {
     Asking,
     /// The link is not encrypted with Secure Connections
     NotSecure,
-    /// The device opened the connection; only one BlueCaster opens asks
+    /// The device opened the connection; only one KikuLink opens asks
     DeviceLed,
     /// The device does not support it
     NoSupport,
@@ -3609,12 +3609,12 @@ pub struct WindowsPairedDevice {
 /// How many devices' keys agree, for one kind of key
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct KeyCounts {
-    /// The same in BlueCaster and Windows
+    /// The same in KikuLink and Windows
     pub same: u32,
     /// Both have keys of the device, but not the same
     pub differ: u32,
-    /// Only BlueCaster has keys of the device
-    pub only_bluecaster: u32,
+    /// Only KikuLink has keys of the device
+    pub only_kikulink: u32,
     /// Only Windows has keys of the device (for this adapter)
     pub only_windows: u32,
 }
@@ -3640,7 +3640,7 @@ pub struct KeysComparison {
     pub adapter_found: bool,
     /// Link keys
     pub classic: KeyCounts,
-    /// LE keys; None: BlueCaster's could not be read
+    /// LE keys; None: KikuLink's could not be read
     #[ts(optional = nullable)]
     pub le: Option<KeyCounts>,
     /// The values of the adapter's key in Windows (its own, not the devices')
@@ -3658,8 +3658,8 @@ pub struct WindowsImport {
     pub adapter_found: bool,
     /// The addresses whose keys were taken
     pub imported: Vec<String>,
-    /// The addresses BlueCaster has a key for already: it stays (the device
-    /// was paired with BlueCaster after Windows, Windows' key is an old one)
+    /// The addresses KikuLink has a key for already: it stays (the device
+    /// was paired with KikuLink after Windows, Windows' key is an old one)
     pub kept: Vec<String>,
     /// The audio devices among `imported` that were added to the saved
     /// devices, with Windows' names
@@ -3822,7 +3822,7 @@ pub struct HidCode {
 pub enum ClientMessage {
     Hello {
         protocol: u32,
-        /// "bluecaster-ui/2.0.0"
+        /// "kikulink-ui/2.0.0"
         client: String,
     },
     Request {
@@ -3838,7 +3838,7 @@ pub enum ClientMessage {
 pub enum ServerMessage {
     Welcome {
         protocol: u32,
-        /// "bluecaster-core/2.0.0"
+        /// "kikulink-core/2.0.0"
         server: String,
         /// Additions to the protocol this core has ([`FEATURES`]): a client
         /// checks for one before using it. Absent from older cores.

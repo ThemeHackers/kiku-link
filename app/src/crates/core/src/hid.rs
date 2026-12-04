@@ -1,9 +1,9 @@
-//! Keyboards and mice through BlueCaster (experimental, developer mode;
+//! Keyboards and mice through KikuLink (experimental, developer mode;
 //! issue #413).
 //!
 //! Dangerous: the input exists only while this process runs and its stack
 //! is up. If the only keyboard and mouse of the PC are connected this way
-//! and BlueCaster stops, crashes or is not started yet (sign-in screen),
+//! and KikuLink stops, crashes or is not started yet (sign-in screen),
 //! the user has no input at all. So turning it on takes more than a
 //! setting: developer mode, a code the core hands out and the user types
 //! back, and two statements the user confirms ([`Service::hid_confirm`]).
@@ -156,7 +156,7 @@ impl HidState {
             .and_then(|s| Ok((win_sys::hid_guard::Guard::spawn(&exe, None, &s, None)?, s)));
         match started {
             Ok((process, section)) => {
-                tracing::info!("keyboards and mice: guard started (releases held keys if BlueCaster stops)");
+                tracing::info!("keyboards and mice: guard started (releases held keys if KikuLink stops)");
                 let section = Arc::new(section);
                 *guard = Some(HidGuard { section: section.clone(), process });
                 Some(section)
@@ -974,7 +974,7 @@ impl Service {
         let handed = self.inner.hid.code.lock().unwrap_or_else(|e| e.into_inner()).take();
         match handed {
             Some((c, at)) if at.elapsed() <= CODE_VALID && c == code.trim() => {
-                tracing::warn!("keyboards and mice through BlueCaster: confirmed by the user, turning on");
+                tracing::warn!("keyboards and mice through KikuLink: confirmed by the user, turning on");
                 // hid.enable's own self-test follows: the one of a stack
                 // start would only run beside it
                 self.inner.hid.start_tested.store(true, Ordering::Release);
@@ -1182,10 +1182,10 @@ impl Service {
         }
         if on {
             tracing::warn!(
-                "keyboards and mice through BlueCaster turned ON (experimental): their input stops whenever BlueCaster or its Bluetooth stops"
+                "keyboards and mice through KikuLink turned ON (experimental): their input stops whenever KikuLink or its Bluetooth stops"
             );
         } else {
-            tracing::info!("keyboards and mice through BlueCaster turned off");
+            tracing::info!("keyboards and mice through KikuLink turned off");
             // Now, whatever the stack is busy with: no more input
             if let Some(host) = self.host().filter(|h| h.hid_enabled()) {
                 host.hid_set_devices(Vec::new(), Vec::new());

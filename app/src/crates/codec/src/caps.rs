@@ -130,7 +130,7 @@ const SSC_CONFIG_DEFAULT: u8 = SSC_SR_44100 | SSC_UNLIMITED;
 //   +2..+5 audio location (LE; Bluetooth audio location bits), +6 frame
 //   durations (0x01 2.5 ms, 0x02 5, 0x04 10, 0x08 20, 0x10 40), +7..+8
 //   bit rate (LE, units of 1024 bps; 0 = no limit)
-// BlueCaster offers and configures the main direction only: stereo (2
+// KikuLink offers and configures the main direction only: stereo (2
 // channels, 1 coupled stream, front left + right) or mono, 10 or 20 ms.
 const OPUS05_INFO_LEN: usize = 24;
 const OPUS05_MAIN: usize = 6;
@@ -406,7 +406,7 @@ pub fn endpoint_kind(kind: CodecKind) -> CodecKind {
 // FastStream (PipeWire a2dp-codec-caps.h, a2dp_faststream_t): 8 bytes, byte
 // 6 direction (0x01 sink = music to the headset, 0x02 source = voice back),
 // byte 7 low nibble the sink rates (0x02 44.1k, 0x01 48k), high nibble the
-// source rate (0x2 16k). BlueCaster offers and configures the sink direction
+// source rate (0x2 16k). KikuLink offers and configures the sink direction
 // only.
 const FASTSTREAM_INFO_LEN: usize = 8;
 const FASTSTREAM_DIRECTION_SINK: u8 = 0x01;
@@ -1214,7 +1214,7 @@ impl RemoteCaps {
 
     /// These capabilities with `kind`'s settings no longer held to what the
     /// sink lists (its codec card's "Show only supported options" off, issue
-    /// #86): every rate and bit depth BlueCaster has for it, no largest bit
+    /// #86): every rate and bit depth KikuLink has for it, no largest bit
     /// rate or bitpool, SBC's whole frame setup. aptX Adaptive keeps its 96
     /// kHz to an R2 sink (an R1 bitstream has none), Opus has nothing to
     /// widen. SSC gets every mode. The sink may refuse what it did not list.
@@ -1259,8 +1259,8 @@ impl RemoteCaps {
     /// These capabilities with `kind` usable even though the sink does not
     /// list it (a codec chosen on its card that the device does not offer,
     /// issue #86): it is taken to list what
-    /// BlueCaster offers itself, and the SET_CONFIGURATION goes to the SEP
-    /// that has the codec in a form BlueCaster does not use, else to any SEP
+    /// KikuLink offers itself, and the SET_CONFIGURATION goes to the SEP
+    /// that has the codec in a form KikuLink does not use, else to any SEP
     /// (SBC's first). None without an encoder for it or a SEP to ask.
     pub fn forcing(&self, kind: CodecKind) -> Option<RemoteCaps> {
         if !kind.available() {
@@ -1678,7 +1678,7 @@ impl RemoteCaps {
             }
             CodecKind::Opus05 => {
                 // The rate is not in the configuration: 48 kHz is the one
-                // PipeWire lists first and the only one BlueCaster encodes
+                // PipeWire lists first and the only one KikuLink encodes
                 if sample_rate != 48000 {
                     return Err(ConfigError::SampleRate(kind, sample_rate));
                 }
@@ -1719,7 +1719,7 @@ pub fn nearest_rate(listed: &[u32], source: u32) -> u32 {
     below(&same).or_else(|| above(&same)).or_else(|| above(&other)).or_else(|| below(&other)).unwrap_or(source)
 }
 
-/// The SSC modes among `caps` that BlueCaster streams: the two 16-bit
+/// The SSC modes among `caps` that KikuLink streams: the two 16-bit
 /// rates, HiFi, and UHQ unless the sink asks not to be sent it
 fn ssc_modes(caps: u8) -> u8 {
     let uhq = if caps & SSC_NO_UHQ == 0 { SSC_UHQ } else { 0 };
@@ -1940,7 +1940,7 @@ mod tests {
         let sbc = caps.unlisted(CodecKind::Sbc);
         assert_eq!(sbc.sbc_max_bitpool(), u8::MAX);
         assert_eq!(sbc.listed_sample_rates(CodecKind::Sbc), vec![44100, 48000]);
-        // The configuration still keeps to what BlueCaster encodes
+        // The configuration still keeps to what KikuLink encodes
         assert_eq!(sbc.sbc_bitpool_range(SBC_MAX_BITPOOL).1, SBC_MAX_BITPOOL);
     }
 
@@ -3130,7 +3130,7 @@ mod tests {
         assert_eq!(request(&no_uhq, 96000, 24), Err(ConfigError::SampleRate(kind, 96000)));
         assert_eq!(no_uhq.unlisted(kind).listed_sample_rates(kind), vec![44100, 48000, 96000]);
 
-        // Unusable: no mode BlueCaster streams (the old 96 kHz mode alone), too short
+        // Unusable: no mode KikuLink streams (the old 96 kHz mode alone), too short
         for info in [ssc_info(0x80), ssc_info(0x09), ssc_info(0x3E)[..6].to_vec()] {
             let mut c = RemoteCaps::default();
             assert!(matches!(c.add_vendor(3, &info), VendorCapability::Ignored(CodecKind::Ssc, _)), "{info:02X?}");

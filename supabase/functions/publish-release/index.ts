@@ -1,7 +1,7 @@
-// Secure BlueCaster Release Publisher Edge Function.
+// Secure KikuLink Release Publisher Edge Function.
 //
 // Keeps `SUPABASE_SERVICE_ROLE_KEY` strictly server-side and protects publishing
-// with HMAC-SHA256 request signing (`BLUECASTER_PUBLISH_TOKEN` never travels on
+// with HMAC-SHA256 request signing (`KIKULINK_PUBLISH_TOKEN` never travels on
 // the wire) + +-5 minute replay protection + strict artifact/SemVer validation.
 //
 // Two-step flow (avoids Edge Function body/RAM limits for large .exe binaries):
@@ -30,7 +30,7 @@ import {
   verifySignedRequest,
 } from "./logic.ts";
 
-const DEFAULT_BUCKET = "bluecaster-releases";
+const DEFAULT_BUCKET = "kikulink-releases";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -61,10 +61,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")?.replace(/\/+$/, "");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const publishToken = Deno.env.get("BLUECASTER_PUBLISH_TOKEN") ?? "";
-  const bucket = (Deno.env.get("BLUECASTER_RELEASE_BUCKET") ?? DEFAULT_BUCKET).trim();
+  const publishToken = Deno.env.get("KIKULINK_PUBLISH_TOKEN") ?? "";
+  const bucket = (Deno.env.get("KIKULINK_RELEASE_BUCKET") ?? DEFAULT_BUCKET).trim();
   const publicBase = (
-    Deno.env.get("BLUECASTER_UPDATE_BASE_URL") ??
+    Deno.env.get("KIKULINK_UPDATE_BASE_URL") ??
     `${supabaseUrl}/storage/v1/object/public/${bucket}`
   ).replace(/\/+$/, "");
 

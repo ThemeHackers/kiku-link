@@ -1,4 +1,4 @@
-//! Keyboards and mice through BlueCaster (experimental, developer mode,
+//! Keyboards and mice through KikuLink (experimental, developer mode,
 //! issue #413): the Developer section with its switch and devices, the
 //! question before turning it off, and the banner over every screen while
 //! it is on. Turning it on goes through hid_enable_dialog.rs.

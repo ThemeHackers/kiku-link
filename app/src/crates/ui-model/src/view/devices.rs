@@ -194,7 +194,7 @@ pub fn windows_paired<S: AsRef<str>>(paired: &[S], address: &str) -> bool {
 
 // ---- ImportPairings -----------------------------------------------------------
 
-/// What Windows paired through the adapter that BlueCaster has not saved
+/// What Windows paired through the adapter that KikuLink has not saved
 pub fn unsaved_windows(windows: &[WindowsPairedDevice], devices: &[Device]) -> Vec<WindowsPairedDevice> {
     let saved: Vec<String> = devices.iter().filter(|d| d.saved).map(|d| d.address.to_uppercase()).collect();
     windows.iter().filter(|d| !saved.contains(&d.address.to_uppercase())).cloned().collect()

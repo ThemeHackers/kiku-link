@@ -4,27 +4,27 @@ layout: default
 nav_order: 1
 ---
 
-# BlueCaster
+# KikuLink
 
-> **Community-modified fork.** These docs cover the modified build at
-> [ThemeHackers/BlueCaster](https://github.com/ThemeHackers/BlueCaster). The original project by
-> Seiya Funaoka is at [SeiyaFunaokaJP/BlueCaster](https://github.com/SeiyaFunaokaJP/BlueCaster).
+> **Community-modified fork.** These docs cover KikuLink, a community-modified fork of
+> BlueCaster by Seiya Funaoka ([original project](https://github.com/SeiyaFunaokaJP/BlueCaster)).
+> The build is maintained at [ThemeHackers/kiku-link](https://github.com/ThemeHackers/kiku-link).
 > References to old issues and pull requests point to the original repository.
 {: .note }
 
 Advanced Bluetooth Audio Transmitter for Windows, with full codec support.
 {: .fs-6 .fw-300 }
 
-BlueCaster streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **aptX Adaptive** to your headphones and earbuds. Windows doesn't support any of these codecs on its own.
+KikuLink streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **aptX Adaptive** to your headphones and earbuds. Windows doesn't support any of these codecs on its own.
 
 - **Works with the Bluetooth you already have.** Use an inexpensive USB dongle, or the built-in Intel, Realtek or MediaTek Bluetooth on many laptops. One click gives the adapter back to Windows.
 - **A headset mic that stays out of the way.** The mic turns on only while an app is recording, so music keeps full quality the rest of the time. Noise suppression is built in.
-- **No extra tools needed.** BlueCaster sets up the adapter right in the app.
+- **No extra tools needed.** KikuLink sets up the adapter right in the app.
 
-![BlueCaster's Codecs screen, streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its card above Windows Quick Settings](images/app_sample.png)
+![KikuLink's Codecs screen, streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its card above Windows Quick Settings](images/app_sample.png)
 
 [Get Started](setup){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[GitHub](https://github.com/ThemeHackers/BlueCaster){: .btn .fs-5 .mb-4 .mb-md-0 }
+[GitHub](https://github.com/ThemeHackers/kiku-link){: .btn .fs-5 .mb-4 .mb-md-0 }
 
 ---
 
@@ -48,11 +48,11 @@ BlueCaster streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **
 | LC3 (LE Audio) 🧪 | 32--124 kbps per channel | 16/24/32/48 kHz | 16 bit | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps per channel | 32/48 kHz | 16 bit | ~30 ms |
 
-Latency values are typical figures, not measured with BlueCaster.
+Latency values are typical figures, not measured with KikuLink.
 
 ### Codec Support by Platform (Sending to Headphones)
 
-| Codec | Windows 10 built-in | Windows 11 built-in | Ubuntu built-in (PipeWire) | **BlueCaster** (Windows 10 / 11) |
+| Codec | Windows 10 built-in | Windows 11 built-in | Ubuntu built-in (PipeWire) | **KikuLink** (Windows 10 / 11) |
 |:------|:-------------------:|:-------------------:|:--------------------------:|:----------------------------:|
 | LHDC V5 | ❌ | ❌ | ❌ | ✅ |
 | LDAC | ❌ | ❌ | ✅ | ✅ |
@@ -69,10 +69,10 @@ Latency values are typical figures, not measured with BlueCaster.
 | SSC (Samsung's codec for Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 developer mode ([details](advanced#ssc)) |
 | LC3 (LE Audio) | ❌ | ✅ with LE Audio hardware | ✅ | 🧪 developer mode ([details](usage#le-audio)) |
 
-✅ supported · 🧪 experimental · ❌ not supported. "Built-in" means the OS's own Bluetooth audio, without BlueCaster. The Ubuntu column shows Ubuntu 26.04.
+✅ supported · 🧪 experimental · ❌ not supported. "Built-in" means the OS's own Bluetooth audio, without KikuLink. The Ubuntu column shows Ubuntu 26.04.
 
 {: .note }
-**Only need classic aptX?** Windows already supports classic aptX, so you don't need BlueCaster for it.
+**Only need classic aptX?** Windows already supports classic aptX, so you don't need KikuLink for it.
 
 ### Codec notes
 
@@ -90,7 +90,7 @@ Latency values are typical figures, not measured with BlueCaster.
 
 ## Audio Capture Modes
 
-| Mode | What BlueCaster sends | Use Case |
+| Mode | What KikuLink sends | Use Case |
 |:-----|:------------|:---------|
 | **Default device** | All sound from the default playback device | Simple setup: every sound goes to the headphones |
 | **Virtual Device** | A virtual audio device such as VB-CABLE or VoiceMeeter | Send some apps to Bluetooth and keep the rest on speakers |
@@ -131,7 +131,7 @@ flowchart TD
     usb -.-> hp["Headphones"]
 ```
 
-BlueCaster bypasses the Windows Bluetooth stack: [BTstack](https://github.com/bluekitchen/btstack) controls the USB adapter directly through WinUSB. Closing the window does not stop the audio ([Architecture](architecture)).
+KikuLink bypasses the Windows Bluetooth stack: [BTstack](https://github.com/bluekitchen/btstack) controls the USB adapter directly through WinUSB. Closing the window does not stop the audio ([Architecture](architecture)).
 
 ## More
 

@@ -31,8 +31,8 @@ nav_order: 3
 ## 快速构建 {#quick-build}
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/BlueCaster.git
-cd BlueCaster
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+cd KikuLink
 pwsh ./build.ps1
 ```
 
@@ -42,9 +42,9 @@ pwsh ./build.ps1
 
 | 程序 | 作用 |
 |:--------|:-----|
-| `bluecaster-core.exe` | 常驻核心：蓝牙、音频、托盘。`bluecaster-core.exe --cli` 可在不打开窗口的情况下串流 |
-| `bluecaster.exe` | 窗口 |
-| `bluecaster-driver.exe` | 以提升权限运行、负责分配 / 恢复 WinUSB 驱动程序的辅助程序 |
+| `kikulink-core.exe` | 常驻核心：蓝牙、音频、托盘。`kikulink-core.exe --cli` 可在不打开窗口的情况下串流 |
+| `kikulink.exe` | 窗口 |
+| `kikulink-driver.exe` | 以提升权限运行、负责分配 / 恢复 WinUSB 驱动程序的辅助程序 |
 
 {: .note }
 请将这三个程序放在同一个文件夹中。
@@ -62,7 +62,7 @@ pwsh ./build.ps1
 **不使用脚本构建**（即 `build.ps1` 运行的命令）：
 
 ```bash
-cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
+cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 ```
 
 ## 如果克隆时没有使用 `--recursive`
@@ -77,14 +77,14 @@ git submodule update --init --recursive
 ## 项目结构 {#project-structure}
 
 ```
-BlueCaster/
+KikuLink/
 ├── app/
 │   ├── src/
-│   │   ├── core/           bluecaster-core.exe: resident core, tray, IPC server, --cli
-│   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
-│   │   ├── driver/         bluecaster-driver.exe: WinUSB assign / restore (elevated)
+│   │   ├── core/           kikulink-core.exe: resident core, tray, IPC server, --cli
+│   │   ├── ui/             kikulink.exe: the window and the tray flyout (GPUI)
+│   │   ├── driver/         kikulink-driver.exe: WinUSB assign / restore (elevated)
 │   │   └── crates/         Libraries: btstack-sys, hci-transport, bt-host, codec, the codec -sys crates,
-│   │                       pipeline, audio-capture, win-sys, core (bluecaster-core), ipc, le-audio, lc3-sys,
+│   │                       pipeline, audio-capture, win-sys, core (kikulink-core), ipc, le-audio, lc3-sys,
 │   │                       aptx-adaptive (aptX Adaptive encoder), ui-model and ui-host (the window's logic)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
@@ -101,9 +101,9 @@ BlueCaster/
 │   ├── opus/               libopus (Opus encoder)
 │   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
 └── tools/
-    ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
+    ├── a2dp_decode/        kikulink_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    └── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    └── linux_sink/         kikulink_sink: measuring A2DP receiver on Linux (Python, Bumble)
 ```
 
 ## 测试 {#tests}
@@ -119,13 +119,13 @@ python tools/check_lang.py
 
 ### 在没有核心和适配器的情况下查看页面
 
-设置以下环境变量后启动 `bluecaster.exe`：
+设置以下环境变量后启动 `kikulink.exe`：
 
 | 变量 | 作用 |
 |:---------|:-------|
-| `BLUECASTER_UI_DEMO` | 一个 JSON 文件的路径，该文件包含核心状态的快照。文件格式见 `app/src/ui/src/demo.rs` |
-| `BLUECASTER_UI_ROUTE` | 打开某个页面 |
-| `BLUECASTER_UI_SIZE` | 设置窗口大小 |
+| `KIKULINK_UI_DEMO` | 一个 JSON 文件的路径，该文件包含核心状态的快照。文件格式见 `app/src/ui/src/demo.rs` |
+| `KIKULINK_UI_ROUTE` | 打开某个页面 |
+| `KIKULINK_UI_SIZE` | 设置窗口大小 |
 
 ## 发布包 {#release-packages}
 
@@ -135,7 +135,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 该脚本会将以下文件写入 `target/dist`：
 
-- 安装程序（`BlueCaster-<version>-win64-setup.exe`）
+- 安装程序（`KikuLink-<version>-win64-setup.exe`）
 - 便携版 zip
 - 符号 zip（`.pdb` 文件，用于崩溃转储）
 - 更新程序清单
@@ -146,7 +146,7 @@ pwsh installer/build-release.ps1 -Arch x64
 
 ## 无硬件测试（tools/emu） {#emu}
 
-`tools/emu` 在同一台 PC 上把 BlueCaster 的每种编解码器串流到虚拟蓝牙接收端，无需适配器或耳机。
+`tools/emu` 在同一台 PC 上把 KikuLink 的每种编解码器串流到虚拟蓝牙接收端，无需适配器或耳机。
 
 - 只能在 Windows 上运行。
 - 需要 **Python 3.11 或更高版本**。
@@ -156,31 +156,31 @@ pwsh installer/build-release.ps1 -Arch x64
 python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # once: the decoder tool
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p bluecaster-core-exe
+cargo build --release -p kikulink-core-exe
 python tools/emu/run_test.py                        # every codec and negotiation case
 ```
 
 ### 工作原理
 
 1. `emu_sink.py` 在进程内链路上运行两个 [Bumble](https://github.com/google/bumble) 虚拟控制器。
-   - BlueCaster 通过 H4 over TCP（`127.0.0.1`）连接其中一个控制器。
+   - KikuLink 通过 H4 over TCP（`127.0.0.1`）连接其中一个控制器。
    - Bumble A2DP 接收端使用另一个控制器，并记录自身的 HCI 通信。
    - 该接收端提供 SBC（支持 SBC XQ）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive 和 SSC。
-2. `run_test.py` 针对每种编解码器，使用开发选项运行 `bluecaster-core.exe --cli`：
+2. `run_test.py` 针对每种编解码器，使用开发选项运行 `kikulink-core.exe --cli`：
    - `--hci-tcp`：使用虚拟控制器代替 WinUSB
    - `--test-tone`：以左 1 kHz / 右 1.5 kHz 的测试音代替系统音频
    - `--duration`
    - `--hci-capture`
-   - 环境变量 `BLUECASTER_CONFIG_DIR` 让 BlueCaster 使用单独的设置文件夹，因此与虚拟接收端配对不会影响你真实的链接密钥。
-3. 随后用 `bluecaster_decode` 检查两份 HCI 捕获（接收端一侧使用 `--received`）。
+   - 环境变量 `KIKULINK_CONFIG_DIR` 让 KikuLink 使用单独的设置文件夹，因此与虚拟接收端配对不会影响你真实的链接密钥。
+3. 随后用 `kikulink_decode` 检查两份 HCI 捕获（接收端一侧使用 `--received`）。
 
 ### 通过条件
 
 满足以下所有条件，该编解码器才算通过测试：
 
 - 协商结果是所请求的编解码器
-- `bluecaster_decode` 在发送端和接收端都没有发现问题
-- 接收端收到了 BlueCaster 发送的每个媒体数据包和帧，并且至少发送了所请求音频时长的 90%
+- `kikulink_decode` 在发送端和接收端都没有发现问题
+- 接收端收到了 KikuLink 发送的每个媒体数据包和帧，并且至少发送了所请求音频时长的 90%
 - 两端解码后的音频完全相同，并且与测试音一致（LDAC、LHDC V5 和 aptX Adaptive 除外，因为它们没有开源解码器）
 
 ### 选项
@@ -193,22 +193,22 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 | `--scan [case ...]` | 改为运行设备扫描用例（`eir`、`name-request`） |
 | `--link [case ...]` | 改为运行链路用例（`disconnect`、`device-link`、`device-a2dp`、`device-stream`、`restart-on-link`） |
 | `--duration <s>` | 每种编解码器的串流秒数（默认 5） |
-| `--max-packet <bytes>` | 传递给 BlueCaster（最大媒体数据包大小，请参阅[使用方法](usage)） |
-| `--bluecaster <exe>` | 要测试的核心（默认 `target/release/bluecaster-core.exe`） |
-| `--decoder <exe>` | 解码工具（默认 `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`） |
+| `--max-packet <bytes>` | 传递给 KikuLink（最大媒体数据包大小，请参阅[使用方法](usage)） |
+| `--kikulink <exe>` | 要测试的核心（默认 `target/release/kikulink-core.exe`） |
+| `--decoder <exe>` | 解码工具（默认 `<build-dir>/a2dp_decode/<config>/kikulink_decode.exe`） |
 | `--build-dir <dir>`、`--config <cfg>` | 解码工具的构建位置（默认 `build`、`Release`） |
 | `--base-port <port>` | 第一个 TCP 端口（默认 9101；LE Audio 用例使用 +100）；同时运行多个测试时请更改此端口 |
 | `--out <dir>` | 输出文件夹（默认 `tools/emu/out`） |
 
 ### 结果
 
-- 每种编解码器的捕获文件（`bluecaster.pklg`、`sink.pklg`）、日志、`bluecaster_decode` 报告和解码后的 WAV 文件都保存在 `tools/emu/out/<codec>/` 中。
+- 每种编解码器的捕获文件（`kikulink.pklg`、`sink.pklg`）、日志、`kikulink_decode` 报告和解码后的 WAV 文件都保存在 `tools/emu/out/<codec>/` 中。
 - 所有编解码器都通过时，退出代码为 0。
 
 {: .note }
 虚拟链路不经过无线电。该测试检查编码、分包、AVDTP / L2CAP 信令以及与独立蓝牙堆栈（Bumble）的互操作性，但不检查无线环境、真实硬件上的时序，以及真实耳机如何播放音频。
 
-Bumble 软件包仅为测试工具，不属于 BlueCaster（请参阅 THIRD_PARTY_LICENSES.md）。
+Bumble 软件包仅为测试工具，不属于 KikuLink（请参阅 THIRD_PARTY_LICENSES.md）。
 
 ### Linux 接收器（emu_vhci.py）
 
@@ -240,6 +240,6 @@ Bumble 软件包仅为测试工具，不属于 BlueCaster（请参阅 THIRD_PART
 | GPUI、Rust crate | Cargo | `Cargo.lock` | MIT / Apache-2.0 等（见发布包中的 `licenses/third-party/rust-crates.txt`） |
 
 {: .warning }
-由于链接了 BTstack，你自行构建的任何 BlueCaster 都只能出于个人、非商业目的使用和再分发，即使 BlueCaster 源代码本身采用 Apache-2.0 或 MIT 双重许可。
+由于链接了 BTstack，你自行构建的任何 KikuLink 都只能出于个人、非商业目的使用和再分发，即使 KikuLink 源代码本身采用 Apache-2.0 或 MIT 双重许可。
 
-完整的许可证详情请参阅 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)。
+完整的许可证详情请参阅 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)。

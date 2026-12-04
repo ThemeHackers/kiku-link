@@ -1,13 +1,13 @@
 [package]
-name = "bluecaster-core"
-description = "BlueCaster's core: the streaming state machine, Bluetooth stack lifecycle, profiles, settings, devices"
+name = "kikulink-core"
+description = "KikuLink's core: the streaming state machine, Bluetooth stack lifecycle, profiles, settings, devices"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [lib]
-name = "bluecaster_core"
+name = "kikulink_core"
 
 [dependencies]
 bt-host.workspace = true

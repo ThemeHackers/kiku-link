@@ -1,16 +1,16 @@
-"""A database that changes between links, for BlueCaster's kept services.
+"""A database that changes between links, for KikuLink's kept services.
 
 Bumble's Generic Attribute service has a Database Hash (Core 5.1 GATT
 Caching) on every sink already. With --gatt-change the first sink adds a
 service when its first link goes down, which changes the hash: on the
-reconnect BlueCaster must discover again and see the new service. It logs
+reconnect KikuLink must discover again and see the new service. It logs
 
   GATT <sink>: database changed (service 0xFFF0 added)
 
 With --empty-db-hash the Database Hash reads as an empty value (as some
-earbuds answer): BlueCaster keeps the services because of Service Changed.
+earbuds answer): KikuLink keeps the services because of Service Changed.
 With --gatt-change as well, the sink indicates Service Changed on the
-reconnect as soon as BlueCaster subscribes to it, and logs
+reconnect as soon as KikuLink subscribes to it, and logs
 
   GATT <sink>: Service Changed indicated
 """
@@ -23,7 +23,7 @@ from bumble import gatt
 
 log = logging.getLogger('emu_le_audio')
 
-ADDED = gatt.UUID.from_16_bits(0xFFF0, 'BlueCaster test service')
+ADDED = gatt.UUID.from_16_bits(0xFFF0, 'KikuLink test service')
 
 
 def add_arguments(parser):

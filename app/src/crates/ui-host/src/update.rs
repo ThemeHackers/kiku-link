@@ -10,7 +10,7 @@
 //! 3. wait until the core has exited (stream stopped, adapter released),
 //!    without starting it again or ending this process on its Bye;
 //! 4. run the installer (Inno Setup, `/UPDATE /SILENT`: progress only, no
-//!    questions); this process exits. The installer starts bluecaster.exe again,
+//!    questions); this process exits. The installer starts kikulink.exe again,
 //!    which starts the core.
 //!
 //! Only an installed copy with an updater key updates itself. The portable
@@ -42,14 +42,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection::{Host, HostEvent, lock};
 
-/// Default Supabase Storage Public Bucket URL hosting BlueCaster releases.
-/// Override at build time with `BLUECASTER_UPDATE_BASE_URL` (matches
-/// `bluecaster-core`'s `update::DEFAULT_UPDATE_BASE_URL`).
+/// Default Supabase Storage Public Bucket URL hosting KikuLink releases.
+/// Override at build time with `KIKULINK_UPDATE_BASE_URL` (matches
+/// `kikulink-core`'s `update::DEFAULT_UPDATE_BASE_URL`).
 const DEFAULT_UPDATE_BASE_URL: &str =
-    "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases";
+    "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases";
 
 fn update_base_url() -> &'static str {
-    match option_env!("BLUECASTER_UPDATE_BASE_URL") {
+    match option_env!("KIKULINK_UPDATE_BASE_URL") {
         Some(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/'),
         _ => DEFAULT_UPDATE_BASE_URL,
     }
@@ -72,19 +72,19 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(3);
 /// Stopping a stream and resetting the adapter takes a few seconds
 const CORE_EXIT_TIMEOUT: Duration = Duration::from_secs(20);
 /// The updater key built into this program: installer/build-release.ps1
-/// sets BLUECASTER_UPDATER_PUBKEY for a signed release (build.rs); empty
+/// sets KIKULINK_UPDATER_PUBKEY for a signed release (build.rs); empty
 /// in other builds
-const PUBKEY: &str = env!("BLUECASTER_UPDATER_PUBKEY_BUILT");
+const PUBKEY: &str = env!("KIKULINK_UPDATER_PUBKEY_BUILT");
 /// The installer's command line, as tauri-plugin-updater built it for an
 /// NSIS setup.exe in "basicUi" mode (`/UPDATE`, none of NSIS's own options)
 /// with our arguments. Inno Setup's /SILENT is NSIS's passive mode;
-/// BlueCaster.iss starts bluecaster.exe again after an /UPDATE, so no
+/// KikuLink.iss starts kikulink.exe again after an /UPDATE, so no
 /// /R /ARGS (restart_after_install off)
 const INSTALLER_ARGS: &str = "/UPDATE /SILENT /NORESTART";
 /// The product name (Tauri's productName), in the installer's temporary
 /// file names as the plugin named them
-const APP_NAME: &str = "BlueCaster";
-const USER_AGENT: &str = concat!("bluecaster-ui/", env!("CARGO_PKG_VERSION"));
+const APP_NAME: &str = "KikuLink";
+const USER_AGENT: &str = concat!("kikulink-ui/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -130,7 +130,7 @@ fn has_pubkey() -> bool {
     !PUBKEY.trim().is_empty()
 }
 
-/// Installed by the Inno Setup installer (installer/BlueCaster.iss), which
+/// Installed by the Inno Setup installer (installer/KikuLink.iss), which
 /// leaves its uninstaller here
 fn installed() -> bool {
     std::env::current_exe().map(|e| e.with_file_name("unins000.exe").is_file()).unwrap_or(false)
@@ -173,7 +173,7 @@ impl Host {
 
     fn update_failed(&self, code: &str, detail: impl ToString) {
         let detail = detail.to_string();
-        eprintln!("bluecaster: update failed ({code}): {detail}");
+        eprintln!("kikulink: update failed ({code}): {detail}");
         // The code only: the detail may name a path or an address
         tracing::warn!("update failed ({code})");
         self.set_phase(Phase::Failed { code: code.into(), detail });
@@ -191,7 +191,7 @@ impl Host {
             Phase::Idle | Phase::Failed { .. } => {}
         }
         if !is_allowed_manifest_url(&manifest_url) {
-            return Err(format!("not a manifest of BlueCaster's releases: {manifest_url}"));
+            return Err(format!("not a manifest of KikuLink's releases: {manifest_url}"));
         }
         let url: reqwest::Url = manifest_url.parse().map_err(|e| format!("{manifest_url}: {e}"))?;
         self.set_phase(Phase::Downloading { version: String::new(), downloaded: 0, total: None });
@@ -431,7 +431,7 @@ async fn install(host: &Arc<Host>) -> Result<bool, Failure> {
     let start = Instant::now();
     while win_sys::single_instance::is_held(&ipc::core_mutex_name()) {
         if start.elapsed() >= CORE_EXIT_TIMEOUT {
-            return Err(("update.core_running", "bluecaster-core.exe did not exit".into()));
+            return Err(("update.core_running", "kikulink-core.exe did not exit".into()));
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
@@ -474,7 +474,7 @@ fn run_installer(ready: &Ready) -> Result<(), String> {
     // it was (the process ends without dropping it)
     let path = file.into_temp_path();
     win_sys::shell::run(&path, INSTALLER_ARGS).map_err(|e| e.to_string())?;
-    tracing::info!("update: installer started; bluecaster exiting");
+    tracing::info!("update: installer started; kikulink exiting");
     std::process::exit(0);
 }
 
@@ -539,11 +539,11 @@ mod tests {
         "platforms": {
             "windows-x86_64": {
                 "signature": "c2ln",
-                "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v3.0.5/BlueCaster-3.0.5-win64-setup.exe"
+                "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v3.0.5/KikuLink-3.0.5-win64-setup.exe"
             },
             "windows-aarch64": {
                 "signature": "YXJt",
-                "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v3.0.5/BlueCaster-3.0.5-arm64-setup.exe"
+                "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v3.0.5/KikuLink-3.0.5-arm64-setup.exe"
             }
         }
     }"#;
@@ -621,7 +621,7 @@ mod tests {
         assert!(!is_allowed_manifest_url(&format!("{base}/v3.0.6/latest.json?x=1")));
         assert!(!is_allowed_manifest_url("https://example.invalid/v3.0.6/latest.json"));
         assert!(!is_allowed_manifest_url(
-            "https://github.com/SeiyaFunaokaJP/BlueCaster/releases/download/v3.0.6/latest.json"
+            "https://github.com/example/other/releases/download/v3.0.6/latest.json"
         ));
 
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();

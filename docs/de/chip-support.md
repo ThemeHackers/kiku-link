@@ -7,7 +7,7 @@ nav_order: 3.5
 
 # Unterstützung für Chips hinzufügen
 
-BlueCaster steuert den Bluetooth-Adapter direkt (WinUSB). BlueCaster muss daher selbst erledigen, was sonst der Windows-Treiber des Herstellers tut, damit der Adapter funktioniert. Bei vielen Chips heißt das: bei jedem Start eine Firmware laden.
+KikuLink steuert den Bluetooth-Adapter direkt (WinUSB). KikuLink muss daher selbst erledigen, was sonst der Windows-Treiber des Herstellers tut, damit der Adapter funktioniert. Bei vielen Chips heißt das: bei jedem Start eine Firmware laden.
 
 | Hersteller | Unterstützt | Noch nicht auf der Hardware getestet | Noch kein Loader |
 |:--|:--|:--|:--|
@@ -38,13 +38,13 @@ Das Konzept dahinter und die offenen Punkte stehen in der [Entwicklernotiz](../c
 ## Was Sie brauchen
 
 - Den Adapter, angeschlossen an einen PC mit Windows 10 / 11
-- BlueCaster 2.0.2 oder neuer (für die folgenden Schritte genügt die App)
+- KikuLink 3.0 oder neuer (für die folgenden Schritte genügt die App)
 - Um den Loader zu schreiben: eine Build-Umgebung wie unter [Bauen](building) beschrieben sowie [USBPcap](https://desowin.org/usbpcap/) mit [Wireshark](https://www.wireshark.org/), um mitzuschneiden, was der Windows-Treiber tut
 
-## Schritt 1: Den Adapter an BlueCaster übergeben
+## Schritt 1: Den Adapter an KikuLink übergeben
 
 1. **Einstellungen > Entwicklermodus**: einschalten
-2. **Adapter**: Klicken Sie auf der Karte des Adapters auf **Durch WinUSB-Treiber ersetzen** (Windows fragt nach Administratorrechten). Bei einem Chip, den BlueCaster noch nicht verwenden kann, ist diese Schaltfläche nur im Entwicklermodus aktiv.
+2. **Adapter**: Klicken Sie auf der Karte des Adapters auf **Durch WinUSB-Treiber ersetzen** (Windows fragt nach Administratorrechten). Bei einem Chip, den KikuLink noch nicht verwenden kann, ist diese Schaltfläche nur im Entwicklermodus aktiv.
 3. Steht auf der Karte **Neu einstecken oder Windows neu starten**, folgen Sie diesem Hinweis.
 
 {: .warning }
@@ -56,7 +56,7 @@ Die Chip-Abfrage speichert einen Bericht darüber, was der Chip über sich selbs
 
 1. Klicken Sie auf der Karte des Adapters im Bereich **Firmware** auf **Chip-Infos lesen**.
 2. Während die Abfrage läuft, hält der Bluetooth-Stack kurz an.
-3. Der Explorer zeigt den Bericht: `probe-<date>_<time>.json` in `logs\probe\` im Einstellungsordner (`%APPDATA%\BlueCaster`). Die 10 neuesten Berichte werden aufbewahrt.
+3. Der Explorer zeigt den Bericht: `probe-<date>_<time>.json` in `logs\probe\` im Einstellungsordner (`%APPDATA%\KikuLink`). Die 10 neuesten Berichte werden aufbewahrt.
 
 ### Was die Abfrage liest
 
@@ -82,10 +82,10 @@ Der Bericht hält außerdem fest:
 Verwenden Sie die VID:PID oder Instanz-ID des Adapters (die Adapterkarte zeigt beide an):
 
 ```bat
-"%LOCALAPPDATA%\BlueCaster\bluecaster-core.exe" --cli -u 0e8d:7961 --probe
+"%LOCALAPPDATA%\KikuLink\kikulink-core.exe" --cli -u 0e8d:7961 --probe
 ```
 
-Beenden Sie BlueCaster vorher über den Infobereich. Nur ein Programm kann den Adapter gleichzeitig nutzen.
+Beenden Sie KikuLink vorher über den Infobereich. Nur ein Programm kann den Adapter gleichzeitig nutzen.
 
 ### Einen Bericht senden
 
@@ -96,7 +96,7 @@ Nach **Chip-Infos lesen** zeigt die Karte des Adapters die gelesenen Daten und e
 
 Ist der Bericht für das Issue zu lang, bleibt das Feld **Probe report** leer, und der Explorer zeigt stattdessen die Datei. Ziehen Sie die Datei in dieses Feld; ohne sie erstellt GitHub das Issue nicht.
 
-- Die Berichte liegen in `%APPDATA%\BlueCaster\logs\probe`. Der neueste hat das jüngste Datum im Namen.
+- Die Berichte liegen in `%APPDATA%\KikuLink\logs\probe`. Der neueste hat das jüngste Datum im Namen.
 - Ein Bericht enthält die Bluetooth-Adresse und den Namen des Adapters. Über Ihre Kopfhörer enthält er nichts.
 - Ein **Diagnosepaket** (Seite **Diagnose**) mit eingeschlossenen HCI-Mitschnitten enthält die Abfrageberichte ebenfalls, unter `probe/`.
 
@@ -125,12 +125,12 @@ In dieser Reihenfolge:
 - **Bulk-OUT**-Daten vor dem ersten HCI Reset: Manche Chips nehmen die Firmware über die ACL-Pipe entgegen.
 - **Woher die Datei stammt**: Vergleichen Sie die gesendeten Daten mit diesen Dateien:
   - den Dateien im Ordner des Treibers (Geräte-Manager > Treiberdetails, oder `C:\Windows\System32\DriverStore\FileRepository\`)
-  - den Dateien des Chips in [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) (`mediatek/`, `qca/`). Diese dürfen weitergegeben werden, und BlueCaster-Nutzer können sie herunterladen.
+  - den Dateien des Chips in [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/) (`mediatek/`, `qca/`). Diese dürfen weitergegeben werden, und KikuLink-Nutzer können sie herunterladen.
 
 Notieren Sie jede Pause, die der Treiber zwischen den Schritten einlegt (siehe Zeitstempel der Aufzeichnung). Ein Chip, der gerade zurückgesetzt wird, antwortet nicht.
 
 {: .warning }
-Arbeiten Sie mit Aufzeichnungen, Abfrageberichten und Herstellerdokumentation. Kopieren Sie keinen GPL-Code und orientieren Sie sich nicht eng daran, etwa an den Linux-Kernel-Treibern `btmtk` oder `btqca`: BlueCaster steht unter Apache-2.0 oder MIT, und ein davon abgeleiteter Loader könnte nicht aufgenommen werden.
+Arbeiten Sie mit Aufzeichnungen, Abfrageberichten und Herstellerdokumentation. Kopieren Sie keinen GPL-Code und orientieren Sie sich nicht eng daran, etwa an den Linux-Kernel-Treibern `btmtk` oder `btqca`: KikuLink steht unter Apache-2.0 oder MIT, und ein davon abgeleiteter Loader könnte nicht aufgenommen werden.
 
 ## Ohne Build ausprobieren: Chip-Skripte {#chip-scripts}
 
@@ -147,7 +147,7 @@ Bevor Sie einen Loader schreiben, probieren Sie den mitgeschnittenen Ablauf mit 
 4. Klicken Sie auf **Ausführen**. Die Antwort auf jede Zeile erscheint darunter.
 5. **Bericht anzeigen** öffnet `script-<date>_<time>.json` in `logs\probe\`. Der Bericht enthält auch das Skript.
 
-Über die Befehlszeile: `bluecaster-core --cli -u <adapter> --script <file>`.
+Über die Befehlszeile: `kikulink-core --cli -u <adapter> --script <file>`.
 
 ### Skriptzeilen
 
@@ -178,7 +178,7 @@ upload-bulk patch.bin fc09 01      # dasselbe über die Bulk-OUT-Pipe
 - **Laufen ohne Rückfrage**: nur Anfragen, die bekanntermaßen nur lesen. Das sind die Standard-HCI-Lesebefehle (informative und Statusparameter, Read Local Name, die LE-Lesebefehle), Standard-USB-Deskriptoranfragen, `wait`, `expect` und `bootloader`.
 - **Laufen nur, wenn Sie es erlauben**: ein Skript mit einer anderen Zeile. Klicken Sie unter der Liste dieser Zeilen auf **Ausführen erlauben**, oder verwenden Sie `--allow-writes` in der Befehlszeile.
 - **Laufen nie**: Herstellerbefehle, die Speicher beschreiben können, dessen Inhalt ein Chip auch nach dem Aus- und Wiedereinschalten behält, egal was Sie erlauben. Sie stehen in `denied_opcodes` in `app/src/crates/bt-host/src/chips.rs` (bisher BCCMD von CSR).
-- Der Bootloader-Modus ist von Anfang an eingeschaltet. Beim Schließen des Adapters danach sendet BlueCaster daher kein HCI Reset.
+- Der Bootloader-Modus ist von Anfang an eingeschaltet. Beim Schließen des Adapters danach sendet KikuLink daher kein HCI Reset.
 - In den RAM eines Chips geladene Firmware ist nach erneutem Einstecken wieder weg.
 
 ## Schritt 4: Den Loader schreiben
@@ -188,8 +188,8 @@ Ab hier sind Pfade relativ zum Wurzelverzeichnis des Repositorys. Drei Crates si
 | Crate (Paket) | Ordner | Inhalt |
 |:--|:--|:--|
 | `bt-host` | `app/src/crates/bt-host` | Der Bluetooth-Host: Loader, die Abfrage, Chip-Erkennung |
-| `bluecaster-core` (Bibliothek) | `app/src/crates/core` | Einstellungen und Adapter: welcher Loader läuft |
-| `bluecaster-core-exe` | `app/src/core` | Das Dienstprogramm (`bluecaster-core.exe`): die Anfragen des Fensters, Hinweise zu Adaptern |
+| `kikulink-core` (Bibliothek) | `app/src/crates/core` | Einstellungen und Adapter: welcher Loader läuft |
+| `kikulink-core-exe` | `app/src/core` | Das Dienstprogramm (`kikulink-core.exe`): die Anfragen des Fensters, Hinweise zu Adaptern |
 
 Die letzten beiden haben „core“ im Namen. `cargo -p` erwartet die oben genannten Paketnamen.
 
@@ -242,7 +242,7 @@ Hilfsfunktionen, damit ein Loader keine Bytes von Hand zerlegen muss:
 
 **Firmwaredateien**: Der Loader erhält einen `FileReader` und fragt ihn nach einem **Dateinamen ohne Ordner** (`"BT_RAM_CODE_MT7961_1_2_hdr.bin"`). Die App sucht an zwei Stellen, so wie linux-firmware die Dateien anordnet:
 
-- im Firmware-Ordner (`%APPDATA%\BlueCaster\firmware`)
+- im Firmware-Ordner (`%APPDATA%\KikuLink\firmware`)
 - in dessen Unterordner für den Hersteller (`firmware\mediatek\`). Schritt 6 legt diesen Unterordner fest.
 
 ### Muster
@@ -377,7 +377,7 @@ Gehen Sie wie bei Intel vor (suchen Sie nach `intel_loader`):
 ### Dokumentation
 
 13. Die Chiptabelle in `docs/setup.md` und `docs/*/setup.md` (alle Sprachen): eine Zeile wie die von Intel.
-    - Die Zeile nennt die abgedeckten Chips, die Firmwaredateien und wohin sie gehören: der Firmware-Ordner (`%APPDATA%\BlueCaster\firmware`) oder sein Unterordner `<vendor>`.
+    - Die Zeile nennt die abgedeckten Chips, die Firmwaredateien und wohin sie gehören: der Firmware-Ordner (`%APPDATA%\KikuLink\firmware`) oder sein Unterordner `<vendor>`.
     - Nennen Sie die Schaltflächen des Fensters so, wie die jeweilige `app/lang/*.json` sie hat: `ui.nav.adapter` für die Seite Adapter, `firmware.open_folder` für die Schaltfläche, die diesen Ordner öffnet.
     - Ganzer Hersteller: aus der Zeile „Not supported“ entfernen. Einige Chips: den Hersteller dort lassen und die weiterhin nicht unterstützten Chips nennen.
     - Ergänzen Sie den Hersteller im Satz am Anfang des Abschnitts Firmware („Intel-, MediaTek-MT79xx-, Qualcomm- und Broadcom-Adapter benötigen eventuell eigene Firmwaredateien“).
@@ -386,19 +386,19 @@ Gehen Sie wie bei Intel vor (suchen Sie nach `intel_loader`):
 
 ## Schritt 7: Am Adapter ausprobieren
 
-1. Bauen Sie im Wurzelverzeichnis des Repositorys: `cargo build --release -p bluecaster-core-exe`.
+1. Bauen Sie im Wurzelverzeichnis des Repositorys: `cargo build --release -p kikulink-core-exe`.
 2. Beenden Sie die installierte App (über ihr Symbol im Infobereich).
 3. Starten Sie den Kern über die Befehlszeile mit einer HCI-Aufzeichnung:
 
    ```bat
-   target\release\bluecaster-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
+   target\release\kikulink-core.exe --cli -u 0e8d:7961 --scan 5 --hci-capture loader.pklg
    ```
 
 4. Lesen Sie das Protokoll: Es zeigt jeden Schritt. `loader.pklg` öffnet sich in Wireshark und zeigt jeden Befehl, jedes Event und jeden Control Transfer in der richtigen Reihenfolge.
 5. Ziehen Sie den Adapter ab (oder fahren Sie den PC herunter) und versuchen Sie es erneut. Der Download muss bei einem kalten Chip funktionieren und darf nichts tun, wenn die Firmware bereits läuft.
 
 {: .note }
-Sind mehrere Adapter auf WinUSB, bevorzugt BlueCaster einen Realtek-Adapter und wendet dessen Chip-Einrichtung an, selbst mit `-u`. Stellen Sie **Adapter > Bluetooth-Chip** auf **Nicht Realtek** oder testen Sie nur mit Ihrem Adapter auf WinUSB.
+Sind mehrere Adapter auf WinUSB, bevorzugt KikuLink einen Realtek-Adapter und wendet dessen Chip-Einrichtung an, selbst mit `-u`. Stellen Sie **Adapter > Bluetooth-Chip** auf **Nicht Realtek** oder testen Sie nur mit Ihrem Adapter auf WinUSB.
 
 Testen Sie dann mit dem Fenster:
 

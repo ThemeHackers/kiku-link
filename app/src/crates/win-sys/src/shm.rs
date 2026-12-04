@@ -386,7 +386,7 @@ mod tests {
     }
 
     fn name(what: &str) -> String {
-        format!(r"Local\BlueCaster_test_shm_{what}_{}", std::process::id())
+        format!(r"Local\KikuLink_test_shm_{what}_{}", std::process::id())
     }
 
     #[test]

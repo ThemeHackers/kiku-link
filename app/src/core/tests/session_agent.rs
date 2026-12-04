@@ -1,7 +1,7 @@
-//! The session agent as the real program (`bluecaster-core.exe --agent`),
+//! The session agent as the real program (`kikulink-core.exe --agent`),
 //! with this test as its core: the pipe, the hello, the devices group, PCM
 //! both ways, an agent killed and replaced, the agent's log in the core's.
-//! Each test uses its own instance (BLUECASTER_INSTANCE), so its own pipe.
+//! Each test uses its own instance (KIKULINK_INSTANCE), so its own pipe.
 //! Only processes these tests start are ended.
 
 use std::os::windows::process::CommandExt;
@@ -18,7 +18,7 @@ use session_host::{Hub, HubConfig, LaunchConfig, RemoteHost};
 
 /// Console programs started from a test get no terminal window
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const EXE: &str = env!("CARGO_BIN_EXE_bluecaster-core");
+const EXE: &str = env!("CARGO_BIN_EXE_kikulink-core");
 const WAIT: Duration = Duration::from_secs(10);
 
 static SEQ: AtomicU32 = AtomicU32::new(0);
@@ -35,7 +35,7 @@ fn instance() -> (String, String) {
 fn agent(instance: &str) -> Child {
     Command::new(EXE)
         .arg("--agent")
-        .env("BLUECASTER_INSTANCE", instance)
+        .env("KIKULINK_INSTANCE", instance)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -64,7 +64,7 @@ fn hub(pipe: &str, launch_instance: Option<&str>) -> Arc<Hub> {
     let launch = launch_instance.map(|i| LaunchConfig {
         exe: EXE.into(),
         args: vec!["--agent".into(), "--child".into()],
-        env: vec![("BLUECASTER_INSTANCE".into(), i.into())],
+        env: vec![("KIKULINK_INSTANCE".into(), i.into())],
     });
     Hub::start(HubConfig::new(pipe.to_string(), launch)).unwrap()
 }
@@ -294,7 +294,7 @@ fn the_media_session_and_media_keys_go_through_the_agent() {
     const RESULT_MEDIA_PLAYER_INACTIVE: u8 = 0x03;
     const PLAYING: u8 = 0x01;
     const PAUSED: u8 = 0x02;
-    const PLAYER: &str = "BlueCaster test player";
+    const PLAYER: &str = "KikuLink test player";
     let lines = agent_lines();
     let logged = |line: &str| lines.lock().unwrap().iter().filter(|l| *l == line).count();
     let (inst, pipe) = instance();
@@ -402,7 +402,7 @@ fn a_test_agent_keeps_run_values_in_memory_and_runs_nothing_elevated() {
     let launch = LaunchConfig {
         exe: EXE.into(),
         args: vec!["--agent".into(), "--child".into(), "--test-shell".into()],
-        env: vec![("BLUECASTER_INSTANCE".into(), inst.clone())],
+        env: vec![("KIKULINK_INSTANCE".into(), inst.clone())],
     };
     let hub = Hub::start(HubConfig::new(pipe, Some(launch))).unwrap();
     let ready = Arc::new(AtomicU32::new(0));
@@ -415,19 +415,19 @@ fn a_test_agent_keeps_run_values_in_memory_and_runs_nothing_elevated() {
     let host = RemoteHost::new(hub.clone());
     hub.wait_agent(WAIT).expect("the hub starts an agent");
     // Never the user's registry: the test agent's store starts empty
-    assert_eq!(host.autostart_get("BlueCaster"), Ok(None));
-    let core = r#""C:\BlueCaster\bluecaster-core.exe" --background"#;
-    host.autostart_set("BlueCaster", core).unwrap();
-    assert_eq!(host.autostart_get("BlueCaster").unwrap().as_deref(), Some(core));
-    assert_eq!(host.autostart_remove("BlueCaster"), Ok(true));
-    assert!(host.autostart_get("OneDrive").is_err(), "only BlueCaster's values");
-    assert!(host.autostart_set("BlueCaster", r#""C:\x\other.exe""#).is_err(), "only the core's command line");
+    assert_eq!(host.autostart_get("KikuLink"), Ok(None));
+    let core = r#""C:\KikuLink\kikulink-core.exe" --background"#;
+    host.autostart_set("KikuLink", core).unwrap();
+    assert_eq!(host.autostart_get("KikuLink").unwrap().as_deref(), Some(core));
+    assert_eq!(host.autostart_remove("KikuLink"), Ok(true));
+    assert!(host.autostart_get("OneDrive").is_err(), "only KikuLink's values");
+    assert!(host.autostart_set("KikuLink", r#""C:\x\other.exe""#).is_err(), "only the core's command line");
     let refused = host.driver_helper(&["list".to_string()]);
     assert!(matches!(refused, Err(ElevatedError::Failed(_))), "{refused:?}");
     // The shell: a new connection asks for its tray
     wait_for("the shell's ready", || ready.load(Ordering::Relaxed) == 1);
     let model = TrayModel {
-        tooltip: "BlueCaster".into(),
+        tooltip: "KikuLink".into(),
         items: vec![TrayItem::Item { id: "exit".into(), label: "Exit".into(), enabled: true }],
     };
     assert!(host.show_tray(&model));
@@ -454,22 +454,22 @@ fn log_text(config: &std::path::Path) -> String {
     text
 }
 
-/// `bluecaster-core.exe --headless` as a UI sees it: a test instance of its
-/// own (BLUECASTER_INSTANCE, a temp settings folder), its child agent with
+/// `kikulink-core.exe --headless` as a UI sees it: a test instance of its
+/// own (KIKULINK_INSTANCE, a temp settings folder), its child agent with
 /// the test shell; the UI's pipe gives the snapshot, the agent shows the
 /// tray, and `--quit` ends both
 #[test]
 #[cfg_attr(not(debug_assertions), ignore = "--test-shell exists in debug builds only")]
 fn a_headless_core_serves_the_ui_and_its_agent_shows_the_tray() {
     let inst = format!("headless-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed));
-    let config = std::env::temp_dir().join(format!("bluecaster-{inst}"));
+    let config = std::env::temp_dir().join(format!("kikulink-{inst}"));
     let _ = std::fs::remove_dir_all(&config);
     std::fs::create_dir_all(&config).unwrap();
     // No update check from a test
     std::fs::write(config.join("settings.json"), r#"{"check_updates_on_startup": false}"#).unwrap();
     let with_instance = |c: &mut Command| {
-        c.env("BLUECASTER_INSTANCE", &inst)
-            .env("BLUECASTER_CONFIG_DIR", &config)
+        c.env("KIKULINK_INSTANCE", &inst)
+            .env("KIKULINK_CONFIG_DIR", &config)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -479,7 +479,7 @@ fn a_headless_core_serves_the_ui_and_its_agent_shows_the_tray() {
     with_instance(&mut cmd);
     let mut core = cmd.spawn().expect("the headless core starts");
     let sid = win_sys::pipe::current_user_sid().unwrap();
-    let pipe = format!(r"\\.\pipe\bluecaster-{sid}-{inst}");
+    let pipe = format!(r"\\.\pipe\kikulink-{sid}-{inst}");
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let (welcome, snapshot) = rt.block_on(async {
         use tokio::net::windows::named_pipe::ClientOptions;
@@ -575,7 +575,7 @@ fn volume_and_the_process_watch_go_through_the_agent_read_only() {
     let me = std::env::current_exe().unwrap();
     let exe = me.file_name().unwrap().to_str().unwrap();
     assert_eq!(host.find_process(exe), Some(std::process::id()));
-    assert_eq!(host.find_process("no-such-app-bluecaster.exe"), None);
+    assert_eq!(host.find_process("no-such-app-kikulink.exe"), None);
     assert!(!host.process_exited(std::process::id()));
     // A process watched until it exits: the agent's event
     let mut child = Command::new("cmd")
@@ -629,8 +629,8 @@ fn the_agent_holds_the_output_mute_and_gives_it_up_with_its_core() {
     let fake_agent = |instance: &str| {
         Command::new(EXE)
             .arg("--agent")
-            .env("BLUECASTER_INSTANCE", instance)
-            .env("BLUECASTER_TEST_FAKE_VOLUME", "1")
+            .env("KIKULINK_INSTANCE", instance)
+            .env("KIKULINK_TEST_FAKE_VOLUME", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

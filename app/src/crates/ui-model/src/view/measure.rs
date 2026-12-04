@@ -12,7 +12,7 @@ pub const WAV_RATES: [u32; 6] = [16_000, 24_000, 32_000, 44_100, 48_000, 96_000]
 pub const WAV_SECONDS: [u32; 5] = [5, 10, 30, 60, 120];
 pub const WAV_DEFAULT_RATE: u32 = 48_000;
 pub const WAV_DEFAULT_SECONDS: u32 = 30;
-/// The folder for WAV files in the user's BlueCaster folder
+/// The folder for WAV files in the user's KikuLink folder
 pub const WAV_FOLDER: &str = "measurements";
 
 /// The kinds, by name, in the order the picker shows

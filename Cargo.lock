@@ -733,7 +733,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "bluecaster-core"
+name = "kikulink-core"
 version = "3.0.7"
 dependencies = [
  "audio-capture",
@@ -763,12 +763,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "bluecaster-core-exe"
+name = "kikulink-core-exe"
 version = "3.0.7"
 dependencies = [
  "audio-capture",
  "base64 0.22.1",
- "bluecaster-core",
+ "kikulink-core",
  "bt-host",
  "codec",
  "crc32fast",
@@ -797,7 +797,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "bluecaster-driver"
+name = "kikulink-driver"
 version = "3.0.7"
 dependencies = [
  "embed-resource",
@@ -809,7 +809,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "bluecaster-ui"
+name = "kikulink-ui"
 version = "3.0.7"
 dependencies = [
  "embed-resource",

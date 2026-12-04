@@ -1409,7 +1409,7 @@ impl Inner {
     /// #86). So is a link that came up moments ago ([`FRESH_LINK`]): a codec
     /// chosen right after connecting. An older link left from the stream
     /// that just ended does not count. Also kept while a keyboard or mouse
-    /// is connected through BlueCaster: losing input for the reconnection
+    /// is connected through KikuLink: losing input for the reconnection
     /// is worse than the stutter.
     pub fn host_for_stream(self: &Arc<Self>, device: [u8; 6]) -> Result<Arc<BtHost>, Msg> {
         let old = self.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -2643,7 +2643,7 @@ impl Service {
 
     /// The chip probe (bt_host::probe) on the adapter `instance_id` (None:
     /// the one a stack would open): read commands only, for adapters
-    /// BlueCaster cannot bring up yet. The stack stops first; the next use
+    /// KikuLink cannot bring up yet. The stack stops first; the next use
     /// starts a new one.
     pub fn probe_adapter(&self, instance_id: Option<String>) -> Result<bt_host::probe::ProbeReport, Msg> {
         self.end_wait_for_device();
@@ -3047,7 +3047,7 @@ mod tests {
 
     #[test]
     fn a_scan_saves_the_other_side_of_a_saved_device() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-twins-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-twins-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(crate::paths::devices_dir(&dir)).unwrap();
         crate::devices::save(&dir, "AA:BB:CC:DD:EE:01", "Buds").unwrap();
@@ -3076,7 +3076,7 @@ mod tests {
     }
 
     fn service() -> Service {
-        let dir = std::env::temp_dir().join(format!("bluecaster-service-restart-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-service-restart-{}", std::process::id()));
         let opts = ServiceOptions {
             config_dir: dir,
             hci_tcp: None,
@@ -3593,7 +3593,7 @@ mod tests {
         );
         // An LE Audio device saved under the same address: the keyboard
         // entry is not taken as its classic side
-        let dir = std::env::temp_dir().join(format!("bluecaster-hid-twins-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-hid-twins-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(crate::paths::devices_dir(&dir)).unwrap();
         crate::devices::save_le(&dir, "00:A2:D0:00:00:05", "Buds").unwrap();

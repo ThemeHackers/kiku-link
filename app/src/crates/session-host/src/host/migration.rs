@@ -6,7 +6,7 @@
 //! [`Item::ALL`] in the user's folder, decrypts the secret ones and sends
 //! their content; the core checks each as untrusted, encrypts the secrets
 //! for its own account and records that the move ran
-//! (bluecaster_core::service_data).
+//! (kikulink_core::service_data).
 //!
 //! Only what [`Item`] names crosses: the request has no paths, and the
 //! agent cannot offer anything else (an unknown item fails to decode).
@@ -59,7 +59,7 @@ impl Item {
         Item::WindowsLeKeys,
     ];
 
-    /// Its place below the folder, `/`-separated (bluecaster_core::paths
+    /// Its place below the folder, `/`-separated (kikulink_core::paths
     /// has the same layout; its tests compare the two)
     pub fn relative_path(self) -> &'static str {
         match self {

@@ -27,18 +27,18 @@ nav_order: 1.5
 - 安裝程式會解除安裝 v1，但保留設定資料夾。
 - 已（透過 Zadig）安裝 WinUSB 的介面卡會維持不變。
 - 如果先前開啟了 **隨 Windows 啟動**，Windows 現在會改為啟動新版本。
-- v2 第一次啟動時，會先把 v1 的設定複製到 `%APPDATA%\BlueCaster\backup\v1\`，再讀取這些設定。
+- v2 第一次啟動時，會先把 v1 的設定複製到 `%APPDATA%\KikuLink\backup\v1\`，再讀取這些設定。
 - 如果使用 WinUSB 的介面卡全都是以 v1 設定的，解除安裝程式沒有這些介面卡的記錄。此時 **還原原本的藍牙驅動程式** 預設為關閉。
 
 ## 從 2.0.x（A2DP Windows Bridge）升級 {#from-2x}
 
-BlueCaster 3.0.0 是 A2DP Windows Bridge 的新名稱。直接在已安裝的 2.0.x 上執行安裝程式即可。安裝程式會自動移除舊版本，並保留您的設定。
+BlueCaster 3.0.0 是 A2DP Windows Bridge 的新名稱。KikuLink 是由社群修改的 BlueCaster 3.0.x 分支，其安裝程式沿用相同的 2.0.x 升級方式：直接在已安裝的 2.0.x 上執行。安裝程式會自動移除舊版本並保留您的設定。
 
-- 「開始」功能表項目與 **隨 Windows 啟動** 項目都會改名為「BlueCaster」。
-- 3.0.0 第一次啟動時，會把 `%APPDATA%\A2DPWB` 資料夾重新命名為 `%APPDATA%\BlueCaster`，並將檔案整理到子資料夾中（請參閱 [設定與檔案](architecture#settings-and-files)）。
+- 「開始」功能表項目與 **隨 Windows 啟動** 項目都會改名為「KikuLink」。
+- KikuLink 第一次啟動時，會把 `%APPDATA%\A2DPWB` 資料夾重新命名為 `%APPDATA%\KikuLink`，並將檔案整理到子資料夾中（請參閱 [設定與檔案](architecture#settings-and-files)）。
 - `backup\v2\` 保留了 2.0.x 設定與配對的副本。若要改回 2.0.2，請把這些檔案複製回 `%APPDATA%\A2DPWB`。
 - 在重新配對之前，耳機可能仍會顯示舊的藍牙名稱「A2DPWB」。
-- 3.0.0 更改了核心的具名管道名稱。與核心通訊的工具必須使用新的名稱（請參閱 [整合 (IPC)](integration)）。
+- 3.0 改名時也更改了核心的具名管道名稱。與核心通訊的工具必須使用新的名稱（請參閱 [整合 (IPC)](integration)）。
 
 ## 舊版的設定 {#usage-earlier}
 
@@ -86,13 +86,13 @@ v2 會讀取 v1 儲存的連結金鑰，因此與 v1 配對過的耳機不需重
 - **ASUS BT400**：在 v1（1.0.12–1.0.17）、Windows 10 22H2 上回報。
 - **「MA530」介面卡**：在 v1.0.9 上回報。**UGREEN 藍牙 5.4 與 6.0 接收器**：在 2.0.1 上回報。
 - **Grado GW100x**：1.0.9 沒有 aptX Adaptive 編碼器，因此傳送傳統 aptX。
-- **LHDC V5**：首次在 v1.1.1-beta.1 上確認可在 1000 kbps / 192 kHz 下運作（[#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)）。v2 使用相同的編碼器。
-- **aptX Adaptive**：首次在 2.0.2-beta.6 上以 EarFun Air Pro 4+ 確認 48 kHz 可正常運作（[#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)）。
+- **LHDC V5**：首次在 v1.1.1-beta.1 上確認可在 1000 kbps / 192 kHz 下運作（upstream #50）。v2 使用相同的編碼器。
+- **aptX Adaptive**：首次在 2.0.2-beta.6 上以 EarFun Air Pro 4+ 確認 48 kHz 可正常運作（upstream #86）。
 - **OPPO Enco Free4**：2.0.2-beta.18 的一次性 Hi-Res 要求尚未在這副耳機上確認。
 - **Huawei FreeBuds Pro 4**：在 1.0.16 上只提供 SBC 與 AAC。之後的版本在選擇 LDAC 時，會把耳機切換到「音質優先」模式。
 - **Huawei FreeBuds Neo**：在 2.0.1 上只提供 SBC 與 AAC。自 2.0.2-beta.13 起，LDAC 即可使用。
 - **EDIFIER W820NB**：LDAC 在 1.0.16 上失敗。修正已隨 1.0.17 推出，但尚未確認。
-- **EncoDeck**：耳機設定的 RFCOMM 轉送需要 BlueCaster 2.0.2-beta.10 以上。
+- **EncoDeck**：耳機設定的 RFCOMM 轉送需要 A2DP Windows Bridge 2.0.2-beta.10 以上。
 
 ## 目前為止的無線問題回報 {#wireless-reports}
 
@@ -113,7 +113,7 @@ v2 會讀取 v1 儲存的連結金鑰，因此與 v1 配對過的耳機不需重
 |:--|:--|:--|
 | **環境**：無線電、擺放位置、其他裝置 | 約三分之一 | 同一通道上的 2.4 GHz Wi-Fi、介面卡旁的電競滑鼠接收器、第二個使用中的藍牙介面卡、雙重連線與執行中的專用 App、真無線耳塞式耳機上沒有餘裕的位元率、小型耳塞式耳機的微弱訊號、其實是存下來的網頁的韌體檔案 |
 | **耳機**：耳機向電腦提供哪些項目 | 約四分之一 | 只有在 Huawei 的音質模式下才提供 LDAC、LHDC V5 被耳機本身的模式限制在 400 kbps、透過 OPPO 的通訊協定設定 Hi-Res、為手機保留的編解碼器 |
-| **應用程式**：BlueCaster 的錯誤，皆已修正 | 不到一半 | 使用虛擬音訊線時音訊以快於即時的速度傳送、「中斷連線 > 連線」後卡頓、睡眠或多次重新啟動後藍牙堆疊過時、中斷連線後仍保留連結、主動連線的耳機被誤判為金鑰錯誤、編解碼器快取隱藏了 LDAC、無法辨識的介面卡（某款晶片、某個 USB 類別、尚未生效的驅動程式繫結） |
+| **應用程式**：KikuLink 的錯誤，皆已修正 | 不到一半 | 使用虛擬音訊線時音訊以快於即時的速度傳送、「中斷連線 > 連線」後卡頓、睡眠或多次重新啟動後藍牙堆疊過時、中斷連線後仍保留連結、主動連線的耳機被誤判為金鑰錯誤、編解碼器快取隱藏了 LDAC、無法辨識的介面卡（某款晶片、某個 USB 類別、尚未生效的驅動程式繫結） |
 
 值得注意的幾點：
 

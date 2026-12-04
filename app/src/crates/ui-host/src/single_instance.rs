@@ -1,16 +1,14 @@
-//! One bluecaster.exe per user session. A second launch (the tray icon, the
+//! One kikulink.exe per user session. A second launch (the tray icon, the
 //! Start menu, the core opening the flyout) forwards what it was asked to
 //! show (`--flyout`, `--quick-settings`, or nothing: the main window) to
 //! the running one and exits.
 //!
-//! The running instance holds a named mutex (session-local, `<identifier>-sim`:
-//! the name the Tauri window of 3.0.x took from its single-instance plugin,
-//! so that a 3.0.x window and this one exclude each other, and the installer
-//! finds either) and serves a Named Pipe of its own, open only to
-//! this user (and SYSTEM), named after the user and the session. A second
-//! launch hands the foreground right it got from the user's click to the
-//! running one (so that its window can come to the front), sends its
-//! arguments over the pipe and waits for the answer.
+//! The running instance holds a named mutex (session-local, `<identifier>-sim`)
+//! and serves a Named Pipe of its own, open only to this user (and SYSTEM),
+//! named after the user and the session. A second launch hands the foreground
+//! right it got from the user's click to the running one (so that its window
+//! can come to the front), sends its arguments over the pipe and waits for the
+//! answer.
 
 use std::io::ErrorKind;
 use std::time::{Duration, Instant};
@@ -21,11 +19,11 @@ use tokio::sync::{mpsc, oneshot};
 use win_sys::single_instance::SingleInstance;
 
 /// The installed app's identifier: the AppUserModelID of its windows and of
-/// the installer's shortcuts (installer/BlueCaster.iss AppUserModelId)
-pub const IDENTIFIER: &str = "io.github.seiyafunaokajp.bluecaster";
+/// the installer's shortcuts (installer/KikuLink.iss AppUserModelId)
+pub const IDENTIFIER: &str = "io.github.themehackers.kikulink";
 /// Development: another identifier, so that a development build runs beside
 /// the installed app
-pub const IDENTIFIER_ENV: &str = "BLUECASTER_UI_IDENTIFIER";
+pub const IDENTIFIER_ENV: &str = "KIKULINK_UI_IDENTIFIER";
 /// How long a second launch waits for the running one to take its arguments
 const FORWARD_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a second launch looks for the running one's pipe (it may be
@@ -157,13 +155,13 @@ pub fn acquire_with(identifier: &str, launch: Launch) -> Instance {
         }
         match forward(&pipe, launch) {
             Ok(()) => {
-                tracing::info!("another bluecaster runs; {launch:?} forwarded to it");
+                tracing::info!("another kikulink runs; {launch:?} forwarded to it");
                 return Instance::Secondary;
             }
             // Starting (no pipe yet), busy, or exiting (the mutex goes next)
             Err(e) if retry(&e) && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
             Err(e) => {
-                tracing::warn!("another bluecaster runs but did not take {launch:?} ({:?})", e.kind());
+                tracing::warn!("another kikulink runs but did not take {launch:?} ({:?})", e.kind());
                 return Instance::Secondary;
             }
         }
@@ -333,7 +331,7 @@ mod tests {
     /// exit; once the first has gone, the next launch runs itself
     #[test]
     fn a_second_launch_forwards_to_the_first() {
-        let id = format!("bluecaster-test-ui-host-si-{}", std::process::id());
+        let id = format!("kikulink-test-ui-host-si-{}", std::process::id());
         let Instance::Primary(mut first) = acquire_with(&id, Launch::Main) else {
             panic!("the first launch runs");
         };

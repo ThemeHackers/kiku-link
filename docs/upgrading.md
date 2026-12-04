@@ -26,18 +26,18 @@ Run the installer over v1. Profiles, headphone pairings and firmware files carry
 - The installer uninstalls v1 but keeps the settings folder.
 - An adapter that already has WinUSB (from Zadig) keeps it.
 - If **Start with Windows** was on, Windows now starts the new version.
-- On first start, v2 copies the v1 settings to `%APPDATA%\BlueCaster\backup\v1\` before reading them.
+- On first start, v2 copies the v1 settings to `%APPDATA%\KikuLink\backup\v1\` before reading them.
 - If the only adapters on WinUSB were set up with v1, the uninstaller has no record of them. **Restore the original Bluetooth driver** is then off by default.
 
 ## Upgrading from 2.0.x (A2DP Windows Bridge) {#from-2x}
 
-BlueCaster 3.0.0 is the new name of A2DP Windows Bridge. Run the installer over the installed 2.0.x. The installer removes the old version automatically and keeps your settings.
+BlueCaster 3.0.0 was the new name of A2DP Windows Bridge. KikuLink is a community-modified fork of BlueCaster 3.0.x, and its installer handles the same upgrade from 2.0.x: run it over the installed 2.0.x, and it removes the old version automatically and keeps your settings.
 
-- The Start menu entry and the **Start with Windows** entry are renamed to "BlueCaster".
-- On first start, 3.0.0 renames the folder `%APPDATA%\A2DPWB` to `%APPDATA%\BlueCaster` and sorts the files into subfolders (see [Settings and Files](architecture#settings-and-files)).
+- The Start menu entry and the **Start with Windows** entry are renamed to "KikuLink".
+- On first start, the app renames the folder `%APPDATA%\A2DPWB` to `%APPDATA%\KikuLink` and sorts the files into subfolders (see [Settings and Files](architecture#settings-and-files)).
 - `backup\v2\` keeps a copy of the 2.0.x settings and pairings. To go back to 2.0.2, copy those files back to `%APPDATA%\A2DPWB`.
 - The headphones may keep showing the old Bluetooth name "A2DPWB" until you pair them again.
-- 3.0.0 renamed the core's named pipe. Tools that talk to the core must use the new name (see [Integration (IPC)](integration)).
+- The 3.0 rename also changed the core's named pipe. Tools that talk to the core must use the new name (see [Integration (IPC)](integration)).
 
 ## Settings from Earlier Versions {#usage-earlier}
 
@@ -85,13 +85,13 @@ v2 reads the link keys that v1 saved, so headphones paired with v1 reconnect wit
 - **ASUS BT400**: reported on v1 (1.0.12–1.0.17) under Windows 10 22H2.
 - **"MA530" adapter**: reported on v1.0.9. **UGREEN Bluetooth 5.4 and 6.0 dongles**: reported on 2.0.1.
 - **Grado GW100x**: 1.0.9 had no aptX Adaptive encoder and sent classic aptX.
-- **LHDC V5**: first confirmed at 1000 kbps / 192 kHz on v1.1.1-beta.1 ([#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)). v2 uses the same encoder.
-- **aptX Adaptive**: first confirmed on an EarFun Air Pro 4+ at 48 kHz on 2.0.2-beta.6 ([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)).
+- **LHDC V5**: first confirmed at 1000 kbps / 192 kHz on v1.1.1-beta.1 (upstream #50). v2 uses the same encoder.
+- **aptX Adaptive**: first confirmed on an EarFun Air Pro 4+ at 48 kHz on 2.0.2-beta.6 (upstream #86).
 - **OPPO Enco Free4**: the one-time Hi-Res request in 2.0.2-beta.18 is not yet confirmed on these earbuds.
 - **Huawei FreeBuds Pro 4**: offered only SBC and AAC on 1.0.16. Later versions switch them to "sound quality first" mode when LDAC is chosen.
 - **Huawei FreeBuds Neo**: offered only SBC and AAC on 2.0.1. LDAC has worked since 2.0.2-beta.13.
 - **EDIFIER W820NB**: LDAC failed on 1.0.16. A fix shipped in 1.0.17 but is not confirmed yet.
-- **EncoDeck**: the RFCOMM passthrough for earbud settings needs BlueCaster 2.0.2-beta.10 or later.
+- **EncoDeck**: the RFCOMM passthrough for earbud settings needs A2DP Windows Bridge 2.0.2-beta.10 or later.
 
 ## Wireless reports so far {#wireless-reports}
 
@@ -112,7 +112,7 @@ Every wireless-related report so far, grouped by its eventual cause.
 |:--|:--|:--|
 | **Environment**: the radio, the placement, another device | About a third | 2.4 GHz Wi-Fi on the same channels, a gaming-mouse receiver next to the adapter, a second active Bluetooth adapter, dual connection and a running companion app, a bit rate without headroom on true-wireless earbuds, a weak signal from small earbuds, a firmware file that was a saved web page |
 | **Headphones**: what they offer a PC | About a quarter | LDAC only after Huawei's sound-quality mode, LHDC V5 limited to 400 kbps by the headphones' own mode, Hi-Res set over OPPO's protocol, a codec held for the phone |
-| **App**: a bug in BlueCaster, all fixed | Under half | Audio sent faster than real time with a virtual cable, stutter after Disconnect > Connect, a stale Bluetooth stack after sleep or many restarts, the link kept after Disconnect, headphones that connect first mistaken for a wrong key, a codec cache that hid LDAC, adapters not recognized (a chip, a USB class, a driver binding that was not live yet) |
+| **App**: a bug in KikuLink, all fixed | Under half | Audio sent faster than real time with a virtual cable, stutter after Disconnect > Connect, a stale Bluetooth stack after sleep or many restarts, the link kept after Disconnect, headphones that connect first mistaken for a wrong key, a codec cache that hid LDAC, adapters not recognized (a chip, a USB class, a driver binding that was not live yet) |
 
 What stands out:
 

@@ -1,19 +1,19 @@
 //! A core that only shows a saved state, for looking at the screens without
-//! a core: `BLUECASTER_UI_DEMO=<file.json>`. The file is a snapshot (the
+//! a core: `KIKULINK_UI_DEMO=<file.json>`. The file is a snapshot (the
 //! "state" of a snapshot message), or `{"state": <snapshot>, "answers":
 //! {"<method>": <result>, ...}}` with the answers of other requests; a
 //! request without one fails, but `shared_radio.scan`, which finds three
-//! sample peripherals in developer mode. `BLUECASTER_UI_ROUTE=<route>` opens that screen
+//! sample peripherals in developer mode. `KIKULINK_UI_ROUTE=<route>` opens that screen
 //! ("codecs", "adapter/afh", "setup", or "flyout" for the tray flyout); the
 //! window then opens without taking the focus, and
-//! `BLUECASTER_UI_SIZE=<width>x<height>` sets its size. With a route set,
-//! three more open one part of a screen: `BLUECASTER_UI_SETUP_STEP=<n>` the
-//! setup's step n (0 is the first), `BLUECASTER_UI_DIAG_TAB=<tab>` that tab
+//! `KIKULINK_UI_SIZE=<width>x<height>` sets its size. With a route set,
+//! three more open one part of a screen: `KIKULINK_UI_SETUP_STEP=<n>` the
+//! setup's step n (0 is the first), `KIKULINK_UI_DIAG_TAB=<tab>` that tab
 //! of Diagnostics ("radio", "sharing", "capture", "mic", "flow", "log"),
-//! `BLUECASTER_UI_DEV_TAB=<tab>` that tab of Developer ("auracast", "tws",
+//! `KIKULINK_UI_DEV_TAB=<tab>` that tab of Developer ("auracast", "tws",
 //! "measure", ...), and
-//! `BLUECASTER_UI_DIAG_SCAN=1` starts the Wi-Fi scan of Diagnostics > Radio.
-//! `BLUECASTER_UI_DEMO_CALLS=<file>` writes every request to that file.
+//! `KIKULINK_UI_DIAG_SCAN=1` starts the Wi-Fi scan of Diagnostics > Radio.
+//! `KIKULINK_UI_DEMO_CALLS=<file>` writes every request to that file.
 
 use std::sync::Arc;
 
@@ -30,43 +30,43 @@ pub struct Demo {
 
 /// The screen to open and the window's size, for looking at one screen
 pub fn route() -> Option<String> {
-    std::env::var("BLUECASTER_UI_ROUTE").ok()
+    std::env::var("KIKULINK_UI_ROUTE").ok()
 }
 
 pub fn size() -> Option<(f32, f32)> {
-    let text = std::env::var("BLUECASTER_UI_SIZE").ok()?;
+    let text = std::env::var("KIKULINK_UI_SIZE").ok()?;
     let (w, h) = text.split_once('x')?;
     Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
 }
 
-/// A variable that only counts together with `BLUECASTER_UI_ROUTE`
+/// A variable that only counts together with `KIKULINK_UI_ROUTE`
 fn with_route(name: &str) -> Option<String> {
     route().and_then(|_| std::env::var(name).ok())
 }
 
 /// The setup's step to open on
 pub fn setup_step() -> Option<usize> {
-    with_route("BLUECASTER_UI_SETUP_STEP")?.parse().ok()
+    with_route("KIKULINK_UI_SETUP_STEP")?.parse().ok()
 }
 
 /// The Diagnostics tab to open on
 pub fn diag_tab() -> Option<String> {
-    with_route("BLUECASTER_UI_DIAG_TAB")
+    with_route("KIKULINK_UI_DIAG_TAB")
 }
 
 /// The Developer tab to open on
 pub fn dev_tab() -> Option<String> {
-    with_route("BLUECASTER_UI_DEV_TAB")
+    with_route("KIKULINK_UI_DEV_TAB")
 }
 
 /// Diagnostics > Radio scans for Wi-Fi at once
 pub fn diag_scan() -> bool {
-    with_route("BLUECASTER_UI_DIAG_SCAN").is_some()
+    with_route("KIKULINK_UI_DIAG_SCAN").is_some()
 }
 
-/// The demo core of the file `BLUECASTER_UI_DEMO` names, if set and readable
+/// The demo core of the file `KIKULINK_UI_DEMO` names, if set and readable
 pub fn from_env() -> Option<Arc<dyn Transport>> {
-    let path = std::env::var_os("BLUECASTER_UI_DEMO")?;
+    let path = std::env::var_os("KIKULINK_UI_DEMO")?;
     let text = std::fs::read_to_string(&path).map_err(|e| tracing::error!("the demo state does not open: {e}")).ok()?;
     let mut file: Value = serde_json::from_str(&text).map_err(|e| tracing::error!("the demo state: {e}")).ok()?;
     let answers = match file.get_mut("answers").map(Value::take) {
@@ -103,10 +103,10 @@ fn shared_radio_scan(snapshot: &Value) -> Result<Value, ErrorInfo> {
 }
 
 /// Appends each request as one JSON line to the file
-/// `BLUECASTER_UI_DEMO_CALLS` names, so a test can see what a press sent
+/// `KIKULINK_UI_DEMO_CALLS` names, so a test can see what a press sent
 fn record_call(method: &str, params: Option<&Value>) {
     use std::io::Write;
-    let Some(path) = std::env::var_os("BLUECASTER_UI_DEMO_CALLS") else { return };
+    let Some(path) = std::env::var_os("KIKULINK_UI_DEMO_CALLS") else { return };
     let line = serde_json::json!({ "method": method, "params": params });
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "{line}");

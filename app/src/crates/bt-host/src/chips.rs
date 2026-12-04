@@ -686,7 +686,7 @@ pub const QUALCOMM_AR30XX: &[(u16, u16)] = &[
     (0x1690, 0x0765),
     (0x5160, 0x30B0),
 ];
-/// BlueCaster can bring this adapter up: its vendor needs no loader or has one
+/// KikuLink can bring this adapter up: its vendor needs no loader or has one
 /// for every chip, or the chip is in [`LOADER_CHIPS`] (or [`QUALCOMM_AR30XX`])
 pub fn chip_supported(vendor: ChipVendor, vid: u16, pid: u16) -> bool {
     supported_in(LOADER_CHIPS, vendor, vid, pid)
@@ -694,7 +694,7 @@ pub fn chip_supported(vendor: ChipVendor, vid: u16, pid: u16) -> bool {
 }
 
 /// Tag shown after one adapter's name: "unsupported" for a chip whose
-/// loader BlueCaster lacks, else none
+/// loader KikuLink lacks, else none
 pub fn chip_support_tag(vendor: ChipVendor, vid: u16, pid: u16) -> Option<&'static str> {
     (!chip_supported(vendor, vid, pid)).then_some("unsupported")
 }
@@ -832,7 +832,7 @@ pub fn is_bluetooth_vendor_vid(vid: u16, pid: u16) -> bool {
 }
 
 /// Name for a Bluetooth SIG company ID from HCI Read Local / Remote Version
-/// (None if not one BlueCaster lists): adapter chips, and the chip makers and
+/// (None if not one KikuLink lists): adapter chips, and the chip makers and
 /// brands found in headphones
 pub fn company_name(company_id: u16) -> Option<&'static str> {
     Some(match company_id {
@@ -902,7 +902,7 @@ pub fn company_name(company_id: u16) -> Option<&'static str> {
 
 /// The adapter's name in the list: "RTL8761BU (0x2357:0x0604)" for a known
 /// Realtek chip, "Intel (0x8087:0x0033)" for another known vendor (with
-/// " [unsupported]" for a chip BlueCaster has no loader for), else
+/// " [unsupported]" for a chip KikuLink has no loader for), else
 /// "0x1234:0x5678"
 pub fn display_name(vid: u16, pid: u16, realtek_pid: Option<u16>, vendor: ChipVendor) -> String {
     if let Some(chip) = realtek_pid.and_then(realtek_chip_name) {

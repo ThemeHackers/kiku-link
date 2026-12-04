@@ -19,34 +19,34 @@ nav_order: 1
 ## 前提条件
 
 - **Windows 10 / 11**（x64 或 ARM64）
-- **供 BlueCaster 使用的 USB 蓝牙适配器。** 最好使用单独的适配器。USB 类型的内置适配器也可以，但这样 Windows 就没有自己的蓝牙可用了（请参阅[第 2 步](#winusb)）。
+- **供 KikuLink 使用的 USB 蓝牙适配器。** 最好使用单独的适配器。USB 类型的内置适配器也可以，但这样 Windows 就没有自己的蓝牙可用了（请参阅[第 2 步](#winusb)）。
 
-BlueCaster 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Zadig](#zadig)。
+KikuLink 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Zadig](#zadig)。
 
-## 安装 BlueCaster
+## 安装 KikuLink
 
-每个[发布版本](https://github.com/ThemeHackers/BlueCaster/releases)提供两种形式，内含文件相同。
+每个[发布版本](https://github.com/ThemeHackers/kiku-link/releases)提供两种形式，内含文件相同。
 
 | | 安装程序 | 便携版 |
 |:--|:--|:--|
-| 文件（x64） | `BlueCaster-<version>-win64-setup.exe` | `BlueCaster-<version>-win64-portable.zip` |
-| 文件（ARM64） | `BlueCaster-<version>-arm64-setup.exe` | `BlueCaster-<version>-arm64-portable.zip` |
-| 启动方式 | “开始”菜单项 **BlueCaster** | 解压到任意位置，运行 `bluecaster.exe` |
+| 文件（x64） | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
+| 文件（ARM64） | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| 启动方式 | “开始”菜单项 **KikuLink** | 解压到任意位置，运行 `kikulink.exe` |
 | 更新 | **设置 > 更新 > 立即更新** | 应用只会提示有可用更新 |
-| 程序位置 | `%LOCALAPPDATA%\BlueCaster\` | 解压到的位置 |
+| 程序位置 | `%LOCALAPPDATA%\KikuLink\` | 解压到的位置 |
 
 - 安装程序无需管理员权限，并会添加卸载程序。
-- 便携版需要把 `bluecaster.exe`、`bluecaster-core.exe` 和 `bluecaster-driver.exe` 放在同一个文件夹中。
-- 两种形式都将设置、配置文件、链接密钥和固件保存在 `%APPDATA%\BlueCaster` 中，因此可以在两者之间切换。
+- 便携版需要把 `kikulink.exe`、`kikulink-core.exe` 和 `kikulink-driver.exe` 放在同一个文件夹中。
+- 两种形式都将设置、配置文件、链接密钥和固件保存在 `%APPDATA%\KikuLink` 中，因此可以在两者之间切换。
 
 {: .warning }
-卸载时会删除 `%APPDATA%\BlueCaster`，除非你关闭**删除用户数据**。
+卸载时会删除 `%APPDATA%\KikuLink`，除非你关闭**删除用户数据**。
 
 要从 v1 或 2.0.x（A2DP Windows Bridge）升级？直接运行安装程序覆盖旧版本即可。设置和配对都会沿用（[详情](upgrading#from-v1)）。
 
 ## 第 1 步：首次运行设置 {#first-run}
 
-插入 USB 蓝牙适配器并启动 BlueCaster。**设置向导**分四步，带你完成首次连接。
+插入 USB 蓝牙适配器并启动 KikuLink。**设置向导**分四步，带你完成首次连接。
 
 - 还没有音频设备，或者没有使用 WinUSB 的适配器时，向导会自动打开。
 - **稍后设置**会跳过剩余步骤。**设置 > 运行设置向导**可再次打开向导。
@@ -61,13 +61,13 @@ BlueCaster 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Za
 **准备此适配器**会把适配器的驱动程序替换为 WinUSB（[第 2 步](#winusb)），并下载该适配器所需的 Realtek 固件（[固件](#firmware)）。Windows 会请求管理员权限。
 
 {: .warning }
-BlueCaster 使用该适配器期间，Windows 通过它配对的设备（例如键盘或鼠标）在 Windows 中无法使用。**准备此适配器**会先列出这些设备，单击**取消**可让它们继续工作。自带 USB 接收器的设备不受影响。
+KikuLink 使用该适配器期间，Windows 通过它配对的设备（例如键盘或鼠标）在 Windows 中无法使用。**准备此适配器**会先列出这些设备，单击**取消**可让它们继续工作。自带 USB 接收器的设备不受影响。
 
 ### 3. 查找音频设备
 
 1. 让音频设备进入配对模式。扫描会自动开始。
 2. 单击设备旁边的**连接**，或输入地址后单击**使用**。
-3. BlueCaster 会保存该设备并连接，编解码器设为“自动”（设备支持的最佳编解码器）。
+3. KikuLink 会保存该设备并连接，编解码器设为“自动”（设备支持的最佳编解码器）。
 
 - **添加设备**会断开当前设备，并扫描下一台设备。
 - **导入 Windows 的配对**会导入 Windows 通过此适配器配对过的设备（[第 3 步](#headphones)）。
@@ -83,10 +83,10 @@ BlueCaster 使用该适配器期间，Windows 通过它配对的设备（例如�
 | VB-CABLE | 耳机的麦克风 | **安装**会下载并安装 VB-Audio 的安装包（1.3 MB） |
 
 - 如果安装 VB-CABLE 时没有出现管理员权限提示，请重启 Windows。
-- BlueCaster 发现新的音频线时，设为**默认设备**的设备会改用该音频线。
+- KikuLink 发现新的音频线时，设为**默认设备**的设备会改用该音频线。
 
 {: .note }
-两种音频线都是 VB-Audio 的捐赠软件（[vb-cable.com](https://vb-cable.com/)）。BlueCaster 不附带 VB-CABLE，捐款归 VB-Audio 所有。公司和其他组织每次安装都需要购买许可证（[许可](https://vb-audio.com/Services/licensing.htm)）。
+两种音频线都是 VB-Audio 的捐赠软件（[vb-cable.com](https://vb-cable.com/)）。KikuLink 不附带 VB-CABLE，捐款归 VB-Audio 所有。公司和其他组织每次安装都需要购买许可证（[许可](https://vb-audio.com/Services/licensing.htm)）。
 
 ### 4. 常规设置
 
@@ -94,7 +94,7 @@ BlueCaster 使用该适配器期间，Windows 通过它配对的设备（例如�
 
 ## 第 2 步：为适配器分配 WinUSB {#winusb}
 
-BlueCaster 通过 WinUSB（Windows 自带的通用 USB 驱动程序）直接控制适配器。使用**专用适配器**，内置蓝牙在 Windows 中就能继续使用。
+KikuLink 通过 WinUSB（Windows 自带的通用 USB 驱动程序）直接控制适配器。使用**专用适配器**，内置蓝牙在 Windows 中就能继续使用。
 
 设置向导中的**准备此适配器**会自动完成这一步。如需手动操作：
 
@@ -105,22 +105,22 @@ BlueCaster 通过 WinUSB（Windows 自带的通用 USB 驱动程序）直接控�
 如果驱动程序一行显示**请重新插拔或重启 Windows**，请拔下适配器后重新插入（内置适配器请重启 Windows）。在此之前，连接会失败，并显示 `failed to initialize WinUSB (error 50)`。
 
 {: .warning }
-适配器使用 WinUSB 期间，Windows 自带的蓝牙无法使用它。如果把内置适配器交给 BlueCaster，在恢复其驱动程序之前，**这台 PC 将完全无法使用 Windows 蓝牙**（鼠标、键盘和其他音频设备都无法使用）。
+适配器使用 WinUSB 期间，Windows 自带的蓝牙无法使用它。如果把内置适配器交给 KikuLink，在恢复其驱动程序之前，**这台 PC 将完全无法使用 Windows 蓝牙**（鼠标、键盘和其他音频设备都无法使用）。
 
 ### 把适配器交还给 Windows
 
 **适配器**页面上的**恢复原始驱动程序**会把适配器交还给 Windows 蓝牙。
 
 - Windows 一次只使用一个蓝牙适配器。如果另一个适配器正在使用，请在设备管理器中禁用它，然后重新插拔此适配器。
-- Windows 曾通过此适配器配对的耳机，无需重新配对即可在 Windows 中连接。BlueCaster 会把新密钥交给 Windows。
+- Windows 曾通过此适配器配对的耳机，无需重新配对即可在 Windows 中连接。KikuLink 会把新密钥交给 Windows。
 - LE 设备（LE Audio）需要在 Windows 中重新配对。开发者模式下也可以尝试转移 LE 密钥（[高级](advanced#developer-debug)）。
 
 ### 卸载时
 
 | 选项 | 作用 | 默认 |
 |:--|:--|:--|
-| **恢复原来的蓝牙驱动程序** | 恢复 BlueCaster 分配过 WinUSB 的所有适配器 | 开启 |
-| **删除用户数据** | 删除 `%APPDATA%\BlueCaster` 中的设置、编解码器、配对和固件 | 开启 |
+| **恢复原来的蓝牙驱动程序** | 恢复 KikuLink 分配过 WinUSB 的所有适配器 | 开启 |
+| **删除用户数据** | 删除 `%APPDATA%\KikuLink` 中的设置、编解码器、配对和固件 | 开启 |
 | **移除 VB-CABLE** | 已安装 VB-CABLE 时显示 | 关闭，因为其他应用也可能在使用 |
 | **移除 Hi-Fi Cable** | 已安装 Hi-Fi Cable 时显示 | 关闭，因为其他应用也可能在使用 |
 
@@ -137,7 +137,7 @@ BlueCaster 通过 WinUSB（Windows 自带的通用 USB 驱动程序）直接控�
 
 ### 在设备管理器中手动操作 {#device-manager}
 
-如果 BlueCaster 的列表中没有该适配器，或者**适配器**页面上的按钮执行失败，请使用设备管理器（右键单击**开始**）。这两项操作都需要管理员权限。
+如果 KikuLink 的列表中没有该适配器，或者**适配器**页面上的按钮执行失败，请使用设备管理器（右键单击**开始**）。这两项操作都需要管理员权限。
 
 **替换为 WinUSB 驱动程序**
 
@@ -145,7 +145,7 @@ BlueCaster 通过 WinUSB（Windows 自带的通用 USB 驱动程序）直接控�
 2. 右键单击适配器 > **更新驱动程序** > **浏览我的电脑以查找驱动程序** > **让我从计算机上的可用驱动程序列表中选取**。
 3. 如果 Windows 询问设备类型，请选择**通用串行总线设备**。
 4. 取消勾选**显示兼容硬件**，厂商和型号都选择 **WinUsb 设备**，单击**下一页**并确认。
-5. 重启 BlueCaster，或重新打开**适配器**页面。
+5. 重启 KikuLink，或重新打开**适配器**页面。
 
 **恢复原来的驱动程序**
 
@@ -192,19 +192,19 @@ Windows 通过此适配器配对过的耳机可以保留这些配对。
 | **无需 Realtek 文件** | 芯片设为**非 Realtek** |
 | **未找到固件** | 缺少文件。状态会列出文件名 |
 
-**下载固件**会从 linux-firmware（kernel.org）下载文件，校验后保存到固件文件夹。这些文件不属于 BlueCaster，只在你要求时才会下载。
+**下载固件**会从 linux-firmware（kernel.org）下载文件，校验后保存到固件文件夹。这些文件不属于 KikuLink，只在你要求时才会下载。
 
 ### 手动下载
 
 1. **打开下载页面**会打开 [linux-firmware/rtl_bt](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)。下载与芯片对应的固件和配置 `.bin` 文件（如 `rtl8761bu_fw.bin` 和 `rtl8761bu_config.bin`）。
-2. **打开固件文件夹**会打开 `%APPDATA%\BlueCaster\firmware`。把这两个文件放进去。
+2. **打开固件文件夹**会打开 `%APPDATA%\KikuLink\firmware`。把这两个文件放进去。
 
 {: .note }
 这些 Realtek 专有文件来自 linux-firmware 项目。再分发条款请参阅 [WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE)。
 
 ### 装有 Realtek Windows 驱动程序时的 RTL8761B
 
-如果已安装 Realtek 的 Windows 驱动程序，RTL8761B 适配器（如 TP-Link UB500）无需下载固件。BlueCaster 会使用该驱动程序的固件。
+如果已安装 Realtek 的 Windows 驱动程序，RTL8761B 适配器（如 TP-Link UB500）无需下载固件。KikuLink 会使用该驱动程序的固件。
 
 如需改为加载固件文件夹中的文件，请在该适配器的固件区域中选择**使用自定义固件**。选择**使用驱动程序的固件**即可切换回来。
 
@@ -225,7 +225,7 @@ Windows 通过此适配器配对过的耳机可以保留这些配对。
 
 ### 蓝牙芯片设置
 
-**适配器**页面上的**蓝牙芯片**列表决定 BlueCaster 是否上传 Realtek 固件：
+**适配器**页面上的**蓝牙芯片**列表决定 KikuLink 是否上传 Realtek 固件：
 
 | 选项 | 含义 |
 |:-------|:--------|
@@ -263,16 +263,16 @@ Windows 通过此适配器配对过的耳机可以保留这些配对。
 
 ### 在多个适配器之间选择
 
-BlueCaster 会使用找到的第一个使用 WinUSB 的适配器。要使用另一个适配器，请在**适配器**页面上该适配器的卡片中单击**使用此适配器**。
+KikuLink 会使用找到的第一个使用 WinUSB 的适配器。要使用另一个适配器，请在**适配器**页面上该适配器的卡片中单击**使用此适配器**。
 
 ### Broadcom 详情 {#broadcom-details}
 
-- 如果装有 Broadcom 的 Windows 驱动程序，BlueCaster 会上传该驱动程序中的补丁。固件文件夹中的 PatchRAM `.hcd` 文件优先。
-- 如果补丁上传失败，BlueCaster 会请你重新插拔适配器，之后不再上传补丁。
+- 如果装有 Broadcom 的 Windows 驱动程序，KikuLink 会上传该驱动程序中的补丁。固件文件夹中的 PatchRAM `.hcd` 文件优先。
+- 如果补丁上传失败，KikuLink 会请你重新插拔适配器，之后不再上传补丁。
 - 驱动程序的补丁尚未在实际硬件上测试。
 
 ### Intel 详情 {#intel-details}
 
 - 冷启动后，适配器需要日志中列出的 `ibt-*.sfi` 和 `ibt-*.ddc` 文件。
-- 如果装有 Intel 的 Windows 驱动程序，BlueCaster 会从中读取这些文件。否则，请将 linux-firmware `intel/` 中的文件放入固件文件夹。
+- 如果装有 Intel 的 Windows 驱动程序，KikuLink 会从中读取这些文件。否则，请将 linux-firmware `intel/` 中的文件放入固件文件夹。
 - 7260 / 3160 / 7265 / 3165 / 3168 无需文件。

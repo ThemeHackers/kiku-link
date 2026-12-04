@@ -252,7 +252,7 @@ impl Setup {
                 let on = chosen.as_deref() == Some(a.instance_id.as_str());
                 let ok = adapter_supported(&a);
                 let id = a.instance_id.clone();
-                // One BlueCaster cannot use is listed, not chosen (issue #86)
+                // One KikuLink cannot use is listed, not chosen (issue #86)
                 div()
                     .when(i > 0, |d| d.border_t_1().border_color(p.border))
                     .when(on, |d| d.bg(p.surface_2))
@@ -305,7 +305,7 @@ impl Setup {
     // One explanation and one button (issue #86: the driver and firmware
     // choices were intimidating): it switches the adapter to WinUSB and
     // downloads its firmware when it needs some. The separate steps stay on
-    // the Adapters screen. Firmware BlueCaster cannot fetch still has the
+    // the Adapters screen. Firmware KikuLink cannot fetch still has the
     // manual way.
 
     fn start(&mut self, a: AdapterInfo, window: &mut Window, cx: &mut Context<Self>) {
@@ -947,7 +947,7 @@ impl Setup {
     }
 }
 
-/// The adapter's name and what BlueCaster can do with it (issue #86): Device
+/// The adapter's name and what KikuLink can do with it (issue #86): Device
 /// Manager's name with the chip as the title, its IDs and the driver below,
 /// and a green "Supported" or red "Not supported" tag
 fn adapter_line(a: &AdapterInfo, dim: bool, cx: &App) -> Div {

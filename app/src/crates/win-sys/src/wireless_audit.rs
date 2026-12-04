@@ -6,7 +6,7 @@
 //! detects co-located transmitters attached to Windows via SetupAPI + ConfigMgr
 //! (USB hub topology, USB 3.0 xHCI root hubs, known 2.4 GHz dongle VID/PIDs and
 //! HID/audio descriptors) alongside active Windows Bluetooth radios and 2.4 GHz
-//! Wi-Fi interfaces, so BlueCaster can warn about physical interference sources
+//! Wi-Fi interfaces, so KikuLink can warn about physical interference sources
 //! and recommend channel-avoidance settings.
 
 use std::ffi::c_void;
@@ -30,13 +30,13 @@ use crate::usb_adapters::{self, UsbDevice};
 pub enum ReceiverKind {
     /// A proprietary 2.4 GHz USB receiver / dongle (mouse, keyboard, headset, gamepad)
     Dongle24Ghz,
-    /// Another active Windows Bluetooth radio running beside BlueCaster's adapter
+    /// Another active Windows Bluetooth radio running beside KikuLink's adapter
     BluetoothRadio,
     /// A USB 3.0 SuperSpeed hub/port radiating 2.4 GHz broadband noise near the adapter
     Usb3Interference,
 }
 
-/// Estimated interference risk to BlueCaster's 2.4 GHz Bluetooth audio link
+/// Estimated interference risk to KikuLink's 2.4 GHz Bluetooth audio link
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InterferenceRisk {
     Low,
@@ -52,7 +52,7 @@ pub struct DetectedReceiver {
     pub vid: u16,
     pub pid: u16,
     pub kind: ReceiverKind,
-    /// Plugged into the same USB hub as BlueCaster's Bluetooth adapter
+    /// Plugged into the same USB hub as KikuLink's Bluetooth adapter
     pub same_hub_as_bt: bool,
     /// Attached to a USB 3.0 SuperSpeed root hub / bus
     pub on_usb3: bool,
@@ -65,7 +65,7 @@ pub struct DetectedReceiver {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WirelessAuditReport {
     pub receivers: Vec<DetectedReceiver>,
-    /// Whether BlueCaster's active/preferred Bluetooth adapter sits on a USB 3.0 root hub
+    /// Whether KikuLink's active/preferred Bluetooth adapter sits on a USB 3.0 root hub
     pub bt_adapter_usb3: bool,
     /// Connected 2.4 GHz Wi-Fi channels (1-14) on this PC
     pub wifi_connected_24ghz: Vec<u8>,
@@ -74,7 +74,7 @@ pub struct WirelessAuditReport {
 }
 
 /// Inspects USB devices, Windows Bluetooth radios, and connected Wi-Fi channels.
-/// `active_bt_instance_id` is the USB instance ID of the adapter BlueCaster uses
+/// `active_bt_instance_id` is the USB instance ID of the adapter KikuLink uses
 /// (if known), used to detect shared USB hubs and USB 3.0 proximity.
 pub fn audit(active_bt_instance_id: Option<&str>) -> WirelessAuditReport {
     let bt_topo = active_bt_instance_id.map(usb_topology);
@@ -139,7 +139,7 @@ pub fn audit(active_bt_instance_id: Option<&str>) -> WirelessAuditReport {
         }
     }
 
-    // 3. Flag if BlueCaster's own Bluetooth adapter sits directly on a USB 3.0 root hub
+    // 3. Flag if KikuLink's own Bluetooth adapter sits directly on a USB 3.0 root hub
     if bt_adapter_usb3 {
         receivers.push(DetectedReceiver {
             name: "USB 3.0 Root Hub".into(),

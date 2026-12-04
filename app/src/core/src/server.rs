@@ -125,12 +125,12 @@ fn service_caller(
     Ok(caller)
 }
 
-/// Service mode's version rule for a hello `name`: BlueCaster's own UI
-/// ("bluecaster-ui/<version>") must be the service's `own` version. Other
+/// Service mode's version rule for a hello `name`: KikuLink's own UI
+/// ("kikulink-ui/<version>") must be the service's `own` version. Other
 /// clients (the elevated helper runs from the service folder itself, pipe
 /// clients of other authors) are not asked.
 fn ui_version_reject(name: &str, own: &str) -> Option<&'static str> {
-    let version = name.strip_prefix("bluecaster-ui/")?;
+    let version = name.strip_prefix("kikulink-ui/")?;
     ipc::service_state::version_reject(own, version)
 }
 
@@ -181,16 +181,16 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
         None => tracing::info!("IPC: {client} connected"),
     }
     lock_clients().push(client.clone());
-    // Service mode: BlueCaster's window started again after an Exit brings
+    // Service mode: KikuLink's window started again after an Exit brings
     // the tray icon back
-    if caller.is_some() && client.starts_with("bluecaster-ui/") {
+    if caller.is_some() && client.starts_with("kikulink-ui/") {
         crate::headless::user_returned();
     }
     write_frame(
         &mut wr,
         &ServerMessage::Welcome {
             protocol: PROTOCOL_VERSION,
-            server: format!("bluecaster-core/{}", env!("CARGO_PKG_VERSION")),
+            server: format!("kikulink-core/{}", env!("CARGO_PKG_VERSION")),
             features: ipc::FEATURES.iter().map(|f| f.to_string()).collect(),
         },
     )
@@ -340,7 +340,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
     result
 }
 
-/// The clients connected now, by their hello's name ("bluecaster-ui/2.0.2",
+/// The clients connected now, by their hello's name ("kikulink-ui/2.0.2",
 /// "encodeck/1.14.0"), for the diagnostics
 static CLIENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -413,12 +413,12 @@ mod tests {
     #[test]
     fn a_ui_of_another_version_is_told_which_side_is_older() {
         use ipc::service_state::{APP_OLDER_THAN_SERVICE, SERVICE_NEEDS_UPDATE};
-        assert_eq!(ui_version_reject("bluecaster-ui/3.0.3", "3.0.3"), None);
-        assert_eq!(ui_version_reject("bluecaster-ui/3.0.4", "3.0.3"), Some(SERVICE_NEEDS_UPDATE));
-        assert_eq!(ui_version_reject("bluecaster-ui/3.0.2", "3.0.3"), Some(APP_OLDER_THAN_SERVICE));
-        assert_eq!(ui_version_reject("bluecaster-ui/x", "3.0.3"), Some(APP_OLDER_THAN_SERVICE));
+        assert_eq!(ui_version_reject("kikulink-ui/3.0.3", "3.0.3"), None);
+        assert_eq!(ui_version_reject("kikulink-ui/3.0.4", "3.0.3"), Some(SERVICE_NEEDS_UPDATE));
+        assert_eq!(ui_version_reject("kikulink-ui/3.0.2", "3.0.3"), Some(APP_OLDER_THAN_SERVICE));
+        assert_eq!(ui_version_reject("kikulink-ui/x", "3.0.3"), Some(APP_OLDER_THAN_SERVICE));
         // Not the UI: not asked
-        assert_eq!(ui_version_reject("bluecaster-request/3.0.2", "3.0.3"), None);
+        assert_eq!(ui_version_reject("kikulink-request/3.0.2", "3.0.3"), None);
         assert_eq!(ui_version_reject("encodeck/1.14.0", "3.0.3"), None);
     }
 
@@ -427,9 +427,9 @@ mod tests {
     fn serves_the_new_and_the_old_name() {
         use tokio::net::windows::named_pipe::ClientOptions;
         let pid = std::process::id();
-        let dir = std::env::temp_dir().join(format!("bluecaster-server-names-{pid}"));
+        let dir = std::env::temp_dir().join(format!("kikulink-server-names-{pid}"));
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -437,12 +437,12 @@ mod tests {
             usb: Default::default(),
         };
         let state = CoreState::new(
-            Arc::new(bluecaster_core::Service::new(options, tx)),
+            Arc::new(kikulink_core::Service::new(options, tx)),
             Box::new(|_| {}),
             Box::new(|| {}),
             Box::new(|_| {}),
         );
-        let name = format!(r"\\.\pipe\bluecaster-test-server-{pid}");
+        let name = format!(r"\\.\pipe\kikulink-test-server-{pid}");
         let old_name = format!(r"\\.\pipe\a2dpwb-test-server-{pid}");
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         rt.block_on(async {
@@ -477,9 +477,9 @@ mod tests {
     fn service_mode_checks_each_client() {
         use tokio::net::windows::named_pipe::ClientOptions;
         let pid = std::process::id();
-        let dir = std::env::temp_dir().join(format!("bluecaster-server-service-{pid}"));
+        let dir = std::env::temp_dir().join(format!("kikulink-server-service-{pid}"));
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -487,12 +487,12 @@ mod tests {
             usb: Default::default(),
         };
         let state = CoreState::new(
-            Arc::new(bluecaster_core::Service::new(options, tx)),
+            Arc::new(kikulink_core::Service::new(options, tx)),
             Box::new(|_| {}),
             Box::new(|| {}),
             Box::new(|_| {}),
         );
-        let name = format!(r"\\.\pipe\bluecaster-test-service-rules-{pid}");
+        let name = format!(r"\\.\pipe\kikulink-test-service-rules-{pid}");
         let identity = |elevated: bool, session_id: u32| win_sys::pipe_peer::ClientIdentity {
             pid,
             session_id,

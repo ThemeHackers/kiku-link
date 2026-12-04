@@ -7,16 +7,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use bluecaster_core::default_input::{DefaultInput, Want as InputWant};
-use bluecaster_core::diag::AudioRates;
-use bluecaster_core::matrix_mix::{self, Target};
-use bluecaster_core::media_eq::{self, MediaEq};
-use bluecaster_core::paths;
-use bluecaster_core::profiles::{self, Profile as CoreProfile};
-use bluecaster_core::receiver::{self, ReceiverClient};
-use bluecaster_core::settings::Settings as CoreSettings;
-use bluecaster_core::vendor;
-use bluecaster_core::{
+use kikulink_core::default_input::{DefaultInput, Want as InputWant};
+use kikulink_core::diag::AudioRates;
+use kikulink_core::matrix_mix::{self, Target};
+use kikulink_core::media_eq::{self, MediaEq};
+use kikulink_core::paths;
+use kikulink_core::profiles::{self, Profile as CoreProfile};
+use kikulink_core::receiver::{self, ReceiverClient};
+use kikulink_core::settings::Settings as CoreSettings;
+use kikulink_core::vendor;
+use kikulink_core::{
     CodecStopKind, LeStreamDetails, ScannedDevice, Service, ServiceEvent, SourceRequest, StreamRequest,
     StreamState as CoreStreamState, VolumeSync, devices, le_sets,
 };
@@ -138,20 +138,20 @@ pub struct CoreState {
     starting_broadcast: Mutex<Option<String>>,
     /// The last stream.start_broadcast that started (auracast.last_start),
     /// read from its files once (the outer None: not read yet; see
-    /// bluecaster_core::auracast_last)
+    /// kikulink_core::auracast_last)
     last_broadcast: Mutex<Option<Option<Method>>>,
     /// The source the stream played before measure.play put the test
     /// signal in its place, and the stream's profile: measure.play off
     /// gives it back to a stream of that profile
     measure_back: Mutex<Option<(Option<String>, SourceRequest)>>,
     /// measure.record's recording device (the output of Measurements)
-    measure_recorder: Mutex<Option<bluecaster_core::measure::Recorder>>,
+    measure_recorder: Mutex<Option<kikulink_core::measure::Recorder>>,
     /// Measurements: the output device the signal also plays on
-    measure_second: Mutex<Option<bluecaster_core::measure::SecondOutput>>,
+    measure_second: Mutex<Option<kikulink_core::measure::SecondOutput>>,
     /// auracast.receivers' devices as read last, and when
     receiver_candidates: Mutex<Option<(Instant, Vec<ipc::AuracastReceiverCandidate>)>>,
     /// The Auracast assistants of the broadcast running (its receivers)
-    assistants: Mutex<Option<bluecaster_core::auracast_assist::Assistants>>,
+    assistants: Mutex<Option<kikulink_core::auracast_assist::Assistants>>,
     /// The message a microphone note replaced (a codec's fallback reason),
     /// back once the note is out of date
     mic_note_over: Mutex<Option<Msg>>,
@@ -180,7 +180,7 @@ pub struct CoreState {
     balloon: Box<dyn Fn(BalloonRequest) + Send + Sync>,
 }
 
-pub fn msg(m: &bluecaster_core::Msg) -> Msg {
+pub fn msg(m: &kikulink_core::Msg) -> Msg {
     Msg { key: m.key.to_string(), args: m.args.clone() }
 }
 
@@ -362,12 +362,12 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     let beside = (!p.le_audio).then(|| bt_host::parse_addr(&p.hearing_aid_beside)).flatten();
     c.hearing_aid_beside = beside.map(|a| bt_host::addr_str(&a)).unwrap_or_default();
     c.hearing_aid_delay_ms =
-        if beside.is_some() { p.hearing_aid_delay_ms.min(bluecaster_core::asha::MAX_DELAY_MS) } else { 0 };
+        if beside.is_some() { p.hearing_aid_delay_ms.min(kikulink_core::asha::MAX_DELAY_MS) } else { 0 };
     c.hearing_aid_volume =
-        if beside.is_some() { p.hearing_aid_volume.min(0) } else { bluecaster_core::asha::DEFAULT_VOLUME };
+        if beside.is_some() { p.hearing_aid_volume.min(0) } else { kikulink_core::asha::DEFAULT_VOLUME };
     c.le_low_latency = p.le_low_latency;
     c.le_swap_channels = p.le_swap_channels;
-    c.le_alone_channel = bluecaster_core::le_channels::saved_key(&p.le_alone_channel);
+    c.le_alone_channel = kikulink_core::le_channels::saved_key(&p.le_alone_channel);
     // Normalized: anything but "on" / "auto" is "off"
     c.headset_mic = HeadsetMic::parse(&p.headset_mic).as_str().into();
     c.mic_device_id = p.mic_device_id.clone();
@@ -375,7 +375,7 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.mic_muted = p.mic_muted;
     c.mic_default_input = p.mic_default_input;
     // A call codec not known reads as none chosen
-    c.voice_codec = bluecaster_core::VoiceCodec::from_name(&p.voice_codec).map_or(String::new(), |v| v.name().into());
+    c.voice_codec = kikulink_core::VoiceCodec::from_name(&p.voice_codec).map_or(String::new(), |v| v.name().into());
     c.mic_rate = p.mic_rate;
     c.mic_processing = clamp_mic_processing(p.mic_processing);
     c.sbc_bitpool = p.sbc_bitpool;
@@ -537,7 +537,7 @@ fn hifi_cable(devices: &[audio_capture::DeviceInfo]) -> Option<&audio_capture::D
 /// it sets (the shared radio among it), the chip, its firmware and radio
 /// settings, the receiver host.
 /// Not the adapter to use (or the Auracast adapter): a choice among the
-/// adapters an administrator already gave to BlueCaster.
+/// adapters an administrator already gave to KikuLink.
 pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
     let m = merge_settings(base, s);
     m.debug_mode != base.debug_mode
@@ -567,17 +567,17 @@ pub(crate) fn test_ipc_profile() -> Profile {
 
 /// The shared radio's list as the UI sent it: valid addresses ("XX:..",
 /// upper case) once each, at most SHARED_RADIO_MAX_PEERS
-fn shared_radio_peers(list: &[SharedRadioPeer]) -> Vec<bluecaster_core::settings::SharedPeer> {
-    let mut peers: Vec<bluecaster_core::settings::SharedPeer> = Vec::new();
+fn shared_radio_peers(list: &[SharedRadioPeer]) -> Vec<kikulink_core::settings::SharedPeer> {
+    let mut peers: Vec<kikulink_core::settings::SharedPeer> = Vec::new();
     for p in list {
         let Some(addr) = bt_host::parse_addr(p.address.trim()) else { continue };
         let address = bt_host::addr_str(&addr).to_uppercase();
         if peers.iter().any(|q| q.address == address) {
             continue;
         }
-        peers.push(bluecaster_core::settings::SharedPeer { address, name: p.name.trim().to_owned() });
+        peers.push(kikulink_core::settings::SharedPeer { address, name: p.name.trim().to_owned() });
     }
-    peers.truncate(bluecaster_core::settings::SHARED_RADIO_MAX_PEERS);
+    peers.truncate(kikulink_core::settings::SHARED_RADIO_MAX_PEERS);
     peers
 }
 
@@ -686,7 +686,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
             (!o.is_default()).then(|| (id.clone(), o))
         })
         .collect();
-    c.dev_log = bluecaster_core::settings::DevLog {
+    c.dev_log = kikulink_core::settings::DevLog {
         keep_days: s.dev_log.keep_days,
         day_cap_mb: s.dev_log.day_cap_mb,
         always_verbose: match s.dev_log.always_verbose {
@@ -697,7 +697,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         health_every_interval: s.dev_log.health_every_interval,
     }
     .clamped();
-    c.dev_debug = bluecaster_core::settings::DevDebug {
+    c.dev_debug = kikulink_core::settings::DevDebug {
         mtk_iso_bulk: s.dev_debug.mtk_iso_bulk,
         mtk_iso_pad: s.dev_debug.mtk_iso_pad.min(hci_transport::iso_intr::PAD_MAX as u16),
         mtk_command: s.dev_debug.mtk_command.trim().to_string(),
@@ -726,7 +726,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.hearing_aids = s.hearing_aids;
     c.le_audio_low_latency = s.le_audio_low_latency;
     c.auto_codec = s.auto_codec;
-    // Keyboards and mice through BlueCaster: only hid.enable turns them on
+    // Keyboards and mice through KikuLink: only hid.enable turns them on
     // (issue #413). Developer mode off turns them off for good, so that
     // turning it on again later does not bring them back unasked.
     c.hid_host = base.hid_host && s.hid_host && c.debug_mode;
@@ -735,7 +735,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c
 }
 
-fn to_ipc_hid_devices(list: Vec<bluecaster_core::HidDevice>) -> Vec<ipc::HidDevice> {
+fn to_ipc_hid_devices(list: Vec<kikulink_core::HidDevice>) -> Vec<ipc::HidDevice> {
     list.into_iter()
         .map(|d| ipc::HidDevice { address: d.address, name: d.name, connected: d.connected, le: d.le })
         .collect()
@@ -779,7 +779,7 @@ fn to_ipc_hid_health(service: &Service) -> Option<ipc::HidHealth> {
 }
 
 /// A Msg error of crate::hid ("error.hid.off") with its code ("hid.off")
-fn hid_err(m: &bluecaster_core::Msg) -> ErrorInfo {
+fn hid_err(m: &kikulink_core::Msg) -> ErrorInfo {
     ErrorInfo { code: m.key.strip_prefix("error.").unwrap_or(m.key).to_string(), message: msg(m) }
 }
 
@@ -814,7 +814,7 @@ fn vendor_note(vendor: ChipVendor, vid: u16, pid: u16) -> Option<Msg> {
 /// Device Manager's "Windows cannot start this device until it restarts"
 const CM_PROB_NEED_RESTART: u32 = 14;
 
-/// LE Audio of the adapter BlueCaster uses (AdapterState::le_audio): the
+/// LE Audio of the adapter KikuLink uses (AdapterState::le_audio): the
 /// running stack's, else what a stack found out on the first WinUSB adapter
 fn le_audio_now(running: Option<bool>, adapters: &[AdapterInfo]) -> Option<bool> {
     running.or_else(|| adapters.iter().find(|a| a.driver == DriverKind::Winusb).and_then(|a| a.le_audio))
@@ -868,7 +868,7 @@ fn adapter_chip(vendor: ChipVendor, realtek_pid: Option<u16>, settings: &CoreSet
 }
 
 /// The devices paired in Windows' Bluetooth (its list is one for all its
-/// radios): what BlueCaster adds may then be taken by both
+/// radios): what KikuLink adds may then be taken by both
 fn windows_paired() -> Vec<String> {
     match win_sys::bt_paired::paired_devices() {
         Ok(list) => {
@@ -881,7 +881,7 @@ fn windows_paired() -> Vec<String> {
     }
 }
 
-/// A radio Windows' Bluetooth has switched on while BlueCaster has an adapter of
+/// A radio Windows' Bluetooth has switched on while KikuLink has an adapter of
 /// its own (WinUSB): Windows' list of paired devices is one for all radios
 fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
     if !adapters.iter().any(|a| a.driver == DriverKind::Winusb) {
@@ -899,7 +899,7 @@ fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
 /// The adapters, and whether one seems hung (AdapterState::hung)
 fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo>, bool) {
     let radios = win_sys::bt_radios::radios();
-    let (adapters, unreadable) = bluecaster_core::adapter::scan(false);
+    let (adapters, unreadable) = kikulink_core::adapter::scan(false);
     let list: Vec<AdapterInfo> = adapters
         .into_iter()
         .map(|a| {
@@ -907,7 +907,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
             // for when it is on WinUSB (issue #86). A radio it cannot be asked
             // on or that is not running (a vendor's driver, a MediaTek
             // composite device) may still have what Windows' stack stored on
-            // its device node: also for an adapter BlueCaster does not support
+            // its device node: also for an adapter KikuLink does not support
             let radio = radios
                 .iter()
                 .find(|r| r.on_device(&a.device.instance_id))
@@ -925,7 +925,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                 })
                 .or_else(|| win_sys::bt_radios::device_radio(&a.device.instance_id));
             if let Some(r) = &radio {
-                bluecaster_core::adapter::save_windows_radio(
+                kikulink_core::adapter::save_windows_radio(
                     config_dir,
                     a.device.vid,
                     a.device.pid,
@@ -934,7 +934,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                     r.hci_version,
                 );
                 if let Some(c) = r.manufacturer {
-                    bluecaster_core::adapter::save_company(config_dir, a.device.vid, a.device.pid, c);
+                    kikulink_core::adapter::save_company(config_dir, a.device.vid, a.device.pid, c);
                 }
             }
             // A chip its USB ID does not tell, by the company ID its
@@ -942,7 +942,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
             let company = radio
                 .as_ref()
                 .and_then(|r| r.manufacturer)
-                .or_else(|| bluecaster_core::adapter::company(config_dir, a.device.vid, a.device.pid));
+                .or_else(|| kikulink_core::adapter::company(config_dir, a.device.vid, a.device.pid));
             let vendor = chips::vendor_with_company(a.vendor, company);
             let display_name = if vendor == a.vendor {
                 a.display_name.clone()
@@ -964,7 +964,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
             // firmware: the folder's files as before.
             let driver_fw = files
                 .as_ref()
-                .and_then(|(fw, _)| bluecaster_core::adapter::realtek_driver_firmware(fw))
+                .and_then(|(fw, _)| kikulink_core::adapter::realtek_driver_firmware(fw))
                 .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
             let from_driver = driver_fw.is_some() && !settings.realtek_custom_firmware;
             if let Some(name) = driver_fw.as_ref().filter(|_| from_driver) {
@@ -982,39 +982,39 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                 driver_service: a.device.driver.service.clone(),
                 realtek_chip: a.realtek_pid.and_then(chips::realtek_chip_name).map(str::to_owned),
                 firmware_present: check.as_ref().map(|c| c.present),
-                firmware_download: files.as_ref().is_some_and(|(f, _)| bluecaster_core::firmware::available(f)),
+                firmware_download: files.as_ref().is_some_and(|(f, _)| kikulink_core::firmware::available(f)),
                 firmware_files: file_names,
                 firmware_from_driver: from_driver,
                 firmware_driver: driver_fw.is_some(),
                 firmware_invalid: check.and_then(|c| c.invalid_file),
                 vendor_note: vendor_note(vendor, a.device.vid, a.device.pid),
                 restart_needed: a.device.problem_code == Some(CM_PROB_NEED_RESTART),
-                le_audio: bluecaster_core::adapter::le_audio(config_dir, a.device.vid, a.device.pid),
+                le_audio: kikulink_core::adapter::le_audio(config_dir, a.device.vid, a.device.pid),
                 // What Windows' radio of this very device reads now, else
-                // what it or a stack of BlueCaster read when one ran it (kept per
+                // what it or a stack of KikuLink read when one ran it (kept per
                 // VID:PID), else a Realtek adapter's USB serial: an adapter
                 // neither ran yet (Windows uses one radio only, the second
                 // one tells nothing) still shows it (issue #86)
                 address: radio
                     .as_ref()
                     .and_then(|r| r.address.clone())
-                    .or_else(|| bluecaster_core::adapter::address(config_dir, a.device.vid, a.device.pid))
-                    .or_else(|| bluecaster_core::adapter::serial_address(a.vendor, &a.device.instance_id)),
-                // The running firmware's: on WinUSB BlueCaster's own read
+                    .or_else(|| kikulink_core::adapter::address(config_dir, a.device.vid, a.device.pid))
+                    .or_else(|| kikulink_core::adapter::serial_address(a.vendor, &a.device.instance_id)),
+                // The running firmware's: on WinUSB KikuLink's own read
                 // (issue #427: the firmware it loaded, not Windows' driver's)
-                bt_version: bluecaster_core::adapter::shown_hci_version(
+                bt_version: kikulink_core::adapter::shown_hci_version(
                     driver == DriverKind::Winusb,
                     radio.as_ref().and_then(|r| r.hci_version),
-                    bluecaster_core::adapter::hci_version(config_dir, a.device.vid, a.device.pid),
-                    bluecaster_core::adapter::windows_hci_version(config_dir, a.device.vid, a.device.pid),
+                    kikulink_core::adapter::hci_version(config_dir, a.device.vid, a.device.pid),
+                    kikulink_core::adapter::windows_hci_version(config_dir, a.device.vid, a.device.pid),
                 )
-                .and_then(bluecaster_core::adapter::bt_core_version)
+                .and_then(kikulink_core::adapter::bt_core_version)
                 .map(str::to_owned),
-                // An adapter already on WinUSB when BlueCaster came to know
+                // An adapter already on WinUSB when KikuLink came to know
                 // radios: the device's own product string, as Device
                 // Manager shows it (the WinUSB INF only names it "WinUSB
                 // Device", in Windows' language)
-                windows_name: bluecaster_core::adapter::windows_name(config_dir, a.device.vid, a.device.pid).or_else(
+                windows_name: kikulink_core::adapter::windows_name(config_dir, a.device.vid, a.device.pid).or_else(
                     || {
                         a.device
                             .bus_reported_name
@@ -1028,10 +1028,10 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
         })
         .collect();
     let hung = unreadable > 0
-        && bluecaster_core::adapter::hung_adapter(
+        && kikulink_core::adapter::hung_adapter(
             unreadable,
             list.iter().any(|a| a.driver == DriverKind::Winusb),
-            bluecaster_core::adapter::used_before(config_dir),
+            kikulink_core::adapter::used_before(config_dir),
         );
     (list, hung)
 }
@@ -1077,7 +1077,7 @@ fn warn_invalid_firmware(config_dir: &Path, invalid: &[(String, String)]) {
 fn saved_devices(
     config_dir: &Path,
     scanned: &[Device],
-    codecs: &BTreeMap<String, bluecaster_core::KnownCodecs>,
+    codecs: &BTreeMap<String, kikulink_core::KnownCodecs>,
 ) -> Vec<Device> {
     let saved = devices::load(config_dir).into_iter().chain(devices::load_le(config_dir));
     let mut list: Vec<Device> = saved
@@ -1099,7 +1099,7 @@ fn saved_devices(
         })
         .collect();
     // A saved hearing aid is known by its profile
-    let aids: Vec<String> = bluecaster_core::profiles::load(config_dir)
+    let aids: Vec<String> = kikulink_core::profiles::load(config_dir)
         .into_iter()
         .filter(|p| p.hearing_aid)
         .map(|p| p.device_address)
@@ -1153,7 +1153,7 @@ fn saved_devices(
 /// Saved LE Audio entries that are members of one coordinated set (two
 /// earbuds saved as two devices) become one entry: the one with the user's
 /// profiles or volume stays, else the one saved first, and the others'
-/// profiles and volume move to it (bluecaster_core::le_sets). Returns how
+/// profiles and volume move to it (kikulink_core::le_sets). Returns how
 /// many entries went, the profiles when they changed (not saved yet), and
 /// whether `settings` (the saved volumes) changed.
 fn merge_le_set_entries(
@@ -1223,7 +1223,7 @@ const LE_CODEC: &str = "LC3";
 const LE_SCANNING_KEY: &str = "status.le_scanning";
 
 /// StreamInfo.le of an LE Audio (experimental) stream
-fn to_ipc_sbc_caps(c: bluecaster_core::SbcDeviceCaps) -> ipc::SbcDeviceCaps {
+fn to_ipc_sbc_caps(c: kikulink_core::SbcDeviceCaps) -> ipc::SbcDeviceCaps {
     ipc::SbcDeviceCaps {
         sample_rates: c.sample_rates,
         channel_modes: c.channel_modes,
@@ -1236,7 +1236,7 @@ fn to_ipc_sbc_caps(c: bluecaster_core::SbcDeviceCaps) -> ipc::SbcDeviceCaps {
 }
 
 /// The codec details as the IPC sends them (the same fields)
-fn to_ipc_codec_details(d: bluecaster_core::CodecDetails) -> ipc::CodecDetails {
+fn to_ipc_codec_details(d: kikulink_core::CodecDetails) -> ipc::CodecDetails {
     ipc::CodecDetails {
         mtu: d.mtu,
         rtp: d.rtp,
@@ -1356,7 +1356,7 @@ pub fn remote_chip(d: &bt_host::LinkDetails) -> Option<ipc::RemoteChip> {
         company: v.map(|v| {
             chips::company_name(v.company_id).map_or_else(|| format!("0x{:04X}", v.company_id), str::to_owned)
         }),
-        version: v.and_then(|v| bluecaster_core::adapter::bt_core_version(v.lmp_version)).map(str::to_owned),
+        version: v.and_then(|v| kikulink_core::adapter::bt_core_version(v.lmp_version)).map(str::to_owned),
         lmp_version: v.map(|v| v.lmp_version),
         lmp_subversion: v.map(|v| v.lmp_subversion),
         features: d.remote_features.map(|f| ipc::RemoteChipFeatures {
@@ -1373,7 +1373,7 @@ pub fn remote_chip(d: &bt_host::LinkDetails) -> Option<ipc::RemoteChip> {
 
 /// The A2DP link's state and readings (None without the link)
 pub fn link_details(d: &bt_host::LinkDetails) -> Option<ipc::LinkDetails> {
-    use bluecaster_core::link::slots_ms;
+    use kikulink_core::link::slots_ms;
     if d.central.is_none() && d.mode.is_none() {
         return None;
     }
@@ -1402,7 +1402,7 @@ fn convert<T: serde::Serialize, U: serde::de::DeserializeOwned>(v: &T) -> Option
     serde_json::to_value(v).ok().and_then(|j| serde_json::from_value(j).ok())
 }
 
-fn to_ipc_source(s: &bluecaster_core::SourceInfo) -> SourceInfo {
+fn to_ipc_source(s: &kikulink_core::SourceInfo) -> SourceInfo {
     SourceInfo { kind: s.kind.to_string(), name: s.name.clone(), waiting: s.waiting }
 }
 
@@ -1503,9 +1503,9 @@ pub fn broadcast_quality(
     method: &str,
 ) -> Result<(&'static str, Option<&'static str>, bt_host::BroadcastLatency), ErrorInfo> {
     let preset_of = |q: &str| match q.trim().to_ascii_lowercase().as_str() {
-        "" | "hq" => Ok(bluecaster_core::BROADCAST_PRESET_HQ),
-        "mq" => Ok(bluecaster_core::BROADCAST_PRESET_MQ),
-        "sq" => Ok(bluecaster_core::BROADCAST_PRESET_SQ),
+        "" | "hq" => Ok(kikulink_core::BROADCAST_PRESET_HQ),
+        "mq" => Ok(kikulink_core::BROADCAST_PRESET_MQ),
+        "sq" => Ok(kikulink_core::BROADCAST_PRESET_SQ),
         // the other broadcast settings by name (48 kHz at 124 or 80 kbps
         // per channel, 16 kHz)
         "48_6" => Ok("48_6_2"),
@@ -1593,19 +1593,19 @@ const ASSISTANT_STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(
 fn assistant_jobs(
     b: &BroadcastStream,
     req: &StreamRequest,
-) -> Result<Vec<bluecaster_core::auracast_assist::Job>, ErrorInfo> {
+) -> Result<Vec<kikulink_core::auracast_assist::Job>, ErrorInfo> {
     let layout = req.le.as_ref().and_then(|l| l.broadcast.as_ref()).map(|b| b.layout).unwrap_or_default();
     let bad = |r: &ipc::BroadcastReceiver, why: &str| {
         bad_request("stream.bad_receiver", "stream.start_broadcast", format!("{}: {why}", r.address))
     };
-    let mut jobs: Vec<bluecaster_core::auracast_assist::Job> = Vec::with_capacity(b.receivers.len());
+    let mut jobs: Vec<kikulink_core::auracast_assist::Job> = Vec::with_capacity(b.receivers.len());
     for r in &b.receivers {
         if bt_host::parse_addr(r.address.trim()).is_none() {
             return Err(bad(r, "not an address"));
         }
-        let job = bluecaster_core::auracast_assist::job_for(layout, &r.address, &r.name, &r.channels, b.code.clone())
+        let job = kikulink_core::auracast_assist::job_for(layout, &r.address, &r.name, &r.channels, b.code.clone())
             .map_err(|why| bad(r, &why))?;
-        let job = bluecaster_core::auracast_assist::Job { leave: b.leave_receivers, ..job };
+        let job = kikulink_core::auracast_assist::Job { leave: b.leave_receivers, ..job };
         if jobs.iter().any(|j| j.address == job.address) {
             return Err(bad(r, "listed twice"));
         }
@@ -1649,7 +1649,7 @@ const RECEIVER_CANDIDATES_KEPT: std::time::Duration = std::time::Duration::from_
 
 /// auracast.receivers; `candidates` as read from the saved devices
 fn auracast_receivers(candidates: Vec<ipc::AuracastReceiverCandidate>) -> ipc::AuracastReceivers {
-    use bluecaster_core::auracast_assist as assist;
+    use kikulink_core::auracast_assist as assist;
     ipc::AuracastReceivers {
         candidates,
         live: assist::receivers()
@@ -1741,7 +1741,7 @@ fn effective_volume_sync(global: bool, _profile: VolumeSync) -> VolumeSync {
 /// This program (the service folder's core) must never be written there.
 fn apply_autostart(enabled: bool, minimized: bool) -> Result<(), String> {
     use win_sys::autostart::{VALUE_NAME, command_line};
-    if bluecaster_core::paths::service_mode() {
+    if kikulink_core::paths::service_mode() {
         tracing::info!("start with Windows: left as it is in service mode");
         return Ok(());
     }
@@ -1763,7 +1763,7 @@ enum AutostartFix {
     Remove,
 }
 
-use bluecaster_core::compat::OLD_CORE_EXE;
+use kikulink_core::compat::OLD_CORE_EXE;
 
 /// The Run value's program is named `name` (any folder, any case)
 fn runs(command: Option<&str>, name: &str) -> bool {
@@ -1787,7 +1787,7 @@ struct AutostartPlan {
 
 /// The Run values at start. `old`, under v1's and 2.0.x's value name, is
 /// taken over when it names a core (2.0.x's a2dpwb-core.exe or a
-/// bluecaster-core.exe, any folder) or v1 (A2DPWB.exe), and `replaces_v1`
+/// kikulink-core.exe, any folder) or v1 (A2DPWB.exe), and `replaces_v1`
 /// (not a development instance): ours is written when on (unless it names
 /// another copy of the core that exists), and the old one is deleted. An
 /// old value naming any other program is left alone. Ours: see
@@ -1801,7 +1801,7 @@ fn autostart_plan(
 ) -> AutostartPlan {
     let fix = autostart_fix(ours, enabled, replaces_v1, &exists);
     let takes_old = replaces_v1
-        && [bluecaster_core::compat::V1_EXE, OLD_CORE_EXE, "bluecaster-core.exe"].iter().any(|n| runs(old, n));
+        && [kikulink_core::compat::V1_EXE, OLD_CORE_EXE, "kikulink-core.exe"].iter().any(|n| runs(old, n));
     if !takes_old {
         return AutostartPlan { ours: fix, remove_old: false };
     }
@@ -1809,7 +1809,7 @@ fn autostart_plan(
         return AutostartPlan { ours: fix, remove_old: true };
     }
     // On: ours names this core afterwards, or another copy that exists
-    let ours_is_core = runs(ours, "bluecaster-core.exe");
+    let ours_is_core = runs(ours, "kikulink-core.exe");
     match fix {
         AutostartFix::Keep if ours_is_core => AutostartPlan { ours: AutostartFix::Keep, remove_old: true },
         // Another program under our name: neither is ours to change
@@ -1825,7 +1825,7 @@ fn autostart_plan(
 /// is taken over as by an update when `replaces_v1`: pointed at this core,
 /// or removed when the setting is off, so that v1 does not start at logon.
 /// Otherwise it is written only when on and missing, empty, or naming a
-/// bluecaster-core.exe that does not `exist` any more. Any other program is
+/// kikulink-core.exe that does not `exist` any more. Any other program is
 /// not ours to replace.
 fn autostart_fix(
     current: Option<&str>,
@@ -1835,7 +1835,7 @@ fn autostart_fix(
 ) -> AutostartFix {
     let program = current.and_then(win_sys::autostart::program_of);
     let named = |name: &str| program.as_ref().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case(name));
-    if replaces_v1 && named(bluecaster_core::compat::V1_EXE) {
+    if replaces_v1 && named(kikulink_core::compat::V1_EXE) {
         return if enabled { AutostartFix::Write } else { AutostartFix::Remove };
     }
     if !enabled {
@@ -1843,7 +1843,7 @@ fn autostart_fix(
     }
     match &program {
         None => AutostartFix::Write,
-        Some(p) if named("bluecaster-core.exe") && !exists(p) => AutostartFix::Write,
+        Some(p) if named("kikulink-core.exe") && !exists(p) => AutostartFix::Write,
         Some(_) => AutostartFix::Keep,
     }
 }
@@ -1893,8 +1893,8 @@ fn codec_params(codec: &str, kbps: u32, sample_rate: u32, bits: u32, abr: bool) 
 /// codec's values are the negotiated ones, known once it is set up.
 fn connected_balloon(lang: &str, device: Option<&str>, stream: &StreamStatus) -> Option<BalloonRequest> {
     let i = stream.info.as_ref()?;
-    let tr = |key: &str, default: &str| bluecaster_core::messages::translate(lang, key, default);
-    let printf = bluecaster_core::messages::format_printf;
+    let tr = |key: &str, default: &str| kikulink_core::messages::translate(lang, key, default);
+    let printf = kikulink_core::messages::format_printf;
     let title = match device.filter(|d| !d.is_empty()) {
         Some(d) => printf(&tr("notify.connected", "%s connected"), &[d.to_string()]),
         None => tr("status.connected", "Connected"),
@@ -1918,7 +1918,7 @@ fn connected_balloon(lang: &str, device: Option<&str>, stream: &StreamStatus) ->
     Some(BalloonRequest { title, text: lines.join("\n"), url: None })
 }
 
-/// The tray icon's tooltip while streaming: "BlueCaster - Streaming (WH-1000XM4)"
+/// The tray icon's tooltip while streaming: "KikuLink - Streaming (WH-1000XM4)"
 /// and one line each for the codec and the battery
 fn tray_tooltip(base: &str, device: Option<&str>, lines: &[String]) -> String {
     let mut t = match device.filter(|d| !d.is_empty()) {
@@ -1951,7 +1951,7 @@ fn codec_label(lang: &str, key: &str) -> String {
         "ssc" => "codec.ssc",
         _ => return key.to_string(),
     };
-    bluecaster_core::messages::translate(lang, label, key)
+    kikulink_core::messages::translate(lang, label, key)
 }
 
 /// The few words that say why the stream stopped over its codec: "LDAC is
@@ -1965,14 +1965,14 @@ fn codec_stop_text(lang: &str, stop: &ipc::CodecStop) -> String {
         ipc::CodecStopKind::InUse => ("status.codec_stop_in_use", "%s is in use"),
         ipc::CodecStopKind::Refused => ("status.codec_stop_refused", "%s was refused"),
     };
-    let template = bluecaster_core::messages::translate(lang, key, default);
-    bluecaster_core::messages::format_printf(&template, &[codec_label(lang, &stop.codec)])
+    let template = kikulink_core::messages::translate(lang, key, default);
+    kikulink_core::messages::format_printf(&template, &[codec_label(lang, &stop.codec)])
 }
 
 /// The headset microphone's line in the tray tooltip: "Voice: mSBC"
 /// (StreamStatus.voice codec key)
 fn voice_line(lang: &str, codec: &str) -> String {
-    let tr = |key: &str, default: &str| bluecaster_core::messages::translate(lang, key, default);
+    let tr = |key: &str, default: &str| kikulink_core::messages::translate(lang, key, default);
     let name = match codec {
         "cvsd" => tr("codec.cvsd", "CVSD"),
         "msbc" => tr("codec.msbc", "mSBC"),
@@ -1980,7 +1980,7 @@ fn voice_line(lang: &str, codec: &str) -> String {
         "lc3" => "LC3".to_string(),
         other => other.to_string(),
     };
-    bluecaster_core::messages::format_printf(&tr("status.voice_codec", "Voice: %s"), &[name])
+    kikulink_core::messages::format_printf(&tr("status.voice_codec", "Voice: %s"), &[name])
 }
 
 /// A tray menu item: the device, its LE Audio entry tagged as in the
@@ -2327,14 +2327,14 @@ fn new_default_input() -> DefaultInput {
 /// No capture endpoints (tests)
 struct NoInputs;
 
-impl bluecaster_core::default_input::InputEndpoints for NoInputs {
-    fn default_input(&self, _: bluecaster_core::default_input::Role) -> Option<String> {
+impl kikulink_core::default_input::InputEndpoints for NoInputs {
+    fn default_input(&self, _: kikulink_core::default_input::Role) -> Option<String> {
         None
     }
     fn capture_side(&self, _: &str) -> Option<String> {
         None
     }
-    fn set_default_input(&self, _: &str, _: bluecaster_core::default_input::Role) -> bool {
+    fn set_default_input(&self, _: &str, _: kikulink_core::default_input::Role) -> bool {
         false
     }
 }
@@ -2466,7 +2466,7 @@ fn same_after_auto_toggle(
     stream: &StreamStatus,
     p: &CoreProfile,
     auto_now: bool,
-    known: Option<&bluecaster_core::stream::KnownCodecs>,
+    known: Option<&kikulink_core::stream::KnownCodecs>,
     own_settings: bool,
 ) -> bool {
     let (Some(info), Some(known)) = (stream.info.as_ref(), known) else {
@@ -2513,7 +2513,7 @@ impl CoreState {
         balloon: Box<dyn Fn(BalloonRequest) + Send + Sync>,
     ) -> Arc<CoreState> {
         let dir = service.config_dir().to_path_buf();
-        bluecaster_core::measure::load(&dir);
+        kikulink_core::measure::load(&dir);
         let mut settings = service.settings();
         // Two earbuds of one set saved as two devices (a set learned in an
         // earlier session, or kept with their bonds): one entry
@@ -2576,7 +2576,7 @@ impl CoreState {
             hid_rolled_back: to_ipc_hid_rolled_back(&service),
             hid_health: to_ipc_hid_health(&service),
             wireless_audit: None,
-            vendors: bluecaster_core::vendor::VENDORS
+            vendors: kikulink_core::vendor::VENDORS
                 .iter()
                 .map(|v| ipc::VendorInfo {
                     id: v.id.into(),
@@ -2629,12 +2629,12 @@ impl CoreState {
     fn remember_broadcast(&self, f: impl FnOnce(&mut Option<Method>)) {
         let config = self.config_dir();
         let mut slot = self.last_broadcast.lock().unwrap_or_else(|e| e.into_inner());
-        let last = slot.get_or_insert_with(|| bluecaster_core::auracast_last::load(&config));
+        let last = slot.get_or_insert_with(|| kikulink_core::auracast_last::load(&config));
         let before = last.clone();
         f(last);
         if *last != before
             && let Some(m) = last.as_ref()
-            && let Err(e) = bluecaster_core::auracast_last::save(&config, m)
+            && let Err(e) = kikulink_core::auracast_last::save(&config, m)
         {
             tracing::warn!("Auracast: last broadcast not saved ({e})");
         }
@@ -2777,7 +2777,7 @@ impl CoreState {
         self.publish(Event::AudioEndpoints(n));
     }
 
-    /// USB instance ID of BlueCaster's active or preferred Bluetooth adapter,
+    /// USB instance ID of KikuLink's active or preferred Bluetooth adapter,
     /// used to detect shared USB hubs and USB 3.0 noise proximity
     pub fn active_bt_instance_id(&self) -> Option<String> {
         let (_, snap) = self.snapshot();
@@ -2884,9 +2884,9 @@ impl CoreState {
         let lang = s.settings.language.clone();
         let streaming = s.stream.state == StreamState::Streaming;
         let base = if streaming {
-            bluecaster_core::messages::translate(&lang, "tray.tooltip_streaming", "BlueCaster - Connected")
+            kikulink_core::messages::translate(&lang, "tray.tooltip_streaming", "KikuLink - Connected")
         } else {
-            bluecaster_core::messages::translate(&lang, "tray.tooltip_idle", "BlueCaster - Idle")
+            kikulink_core::messages::translate(&lang, "tray.tooltip_idle", "KikuLink - Idle")
         };
         // The streamed profile's device (v1)
         let device = streamed_device(&s);
@@ -2903,14 +2903,14 @@ impl CoreState {
                 lines.push(voice_line(&lang, &v.codec));
             }
             if let Some(b) = s.stream.battery {
-                let template = bluecaster_core::messages::translate(&lang, "ui.home.battery", "Battery %d%%");
-                lines.push(bluecaster_core::messages::format_printf(&template, &[b.to_string()]));
+                let template = kikulink_core::messages::translate(&lang, "ui.home.battery", "Battery %d%%");
+                lines.push(kikulink_core::messages::format_printf(&template, &[b.to_string()]));
             }
             tray_tooltip(&base, device, &lines)
         } else {
             base
         };
-        let le = bluecaster_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
+        let le = kikulink_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
         let mut shown = tray_profiles(&s.profiles, s.settings.le_audio_experimental && s.settings.developer_mode);
         if s.settings.device_order != "added" {
             tray_by_name(&mut shown, &s.devices);
@@ -3242,7 +3242,7 @@ impl CoreState {
     pub(crate) fn reload_from_disk(&self) {
         let settings = self.service.reload_saved();
         crate::logging::set_dev(&settings.log());
-        bluecaster_core::crossfeed::apply(settings.crossfeed());
+        kikulink_core::crossfeed::apply(settings.crossfeed());
         self.publish(Event::Settings(to_ipc_settings(&settings)));
         let legacy = settings.legacy_max_media_payload();
         let profiles: Vec<Profile> =
@@ -3464,7 +3464,7 @@ impl CoreState {
     fn save_settings(&self, s: CoreSettings) -> Result<(), ErrorInfo> {
         s.save(&self.config_dir()).map_err(|_| err("settings.save_failed", "error.settings_save"))?;
         crate::logging::set_dev(&s.log());
-        bluecaster_core::crossfeed::apply(s.crossfeed());
+        kikulink_core::crossfeed::apply(s.crossfeed());
         let ui = to_ipc_settings(&s);
         let hid_on = s.hid_host();
         self.service.set_settings(s);
@@ -3620,7 +3620,7 @@ impl CoreState {
         if auto.is_some() && p.codec != "auto" {
             tracing::debug!(
                 "profile {}: codec {} chosen, Auto-select streams Auto",
-                bluecaster_core::diag::quoted(&p.name),
+                kikulink_core::diag::quoted(&p.name),
                 p.codec
             );
         }
@@ -3642,9 +3642,9 @@ impl CoreState {
         if headset_mic.is_on() {
             tracing::debug!(
                 "profile {}: headset microphone ({}) to {}",
-                bluecaster_core::diag::quoted(&p.name),
+                kikulink_core::diag::quoted(&p.name),
                 headset_mic.as_str(),
-                bluecaster_core::diag::quoted(&p.mic_device_name)
+                kikulink_core::diag::quoted(&p.mic_device_name)
             );
         }
         // Classic devices: the session switches to the voice link once
@@ -3684,7 +3684,7 @@ impl CoreState {
             old.stop();
         }
         let Some(id) = device else { return Ok(None) };
-        let rec = bluecaster_core::measure::Recorder::open(id).map_err(|e| {
+        let rec = kikulink_core::measure::Recorder::open(id).map_err(|e| {
             tracing::warn!("measurements: the recorder does not open: {e}");
             ErrorInfo {
                 code: "measure.record_failed".into(),
@@ -3702,8 +3702,8 @@ impl CoreState {
         let mut o = self.measure_second.lock().unwrap_or_else(|e| e.into_inner());
         *o = None;
         let Some(id) = device else { return Ok(None) };
-        let signal = bluecaster_core::measure::signal().unwrap_or_default();
-        let out = bluecaster_core::measure::SecondOutput::open(id, signal).map_err(|e| {
+        let signal = kikulink_core::measure::signal().unwrap_or_default();
+        let out = kikulink_core::measure::SecondOutput::open(id, signal).map_err(|e| {
             tracing::warn!("measurements: second output: {e}");
             ErrorInfo {
                 code: "measure.second_failed".into(),
@@ -3740,8 +3740,8 @@ impl CoreState {
         let profile = self.snapshot().1.stream.profile;
         // The "source" signal: the stream's own source (given back if the
         // tone took its place) through the channel options
-        let signal = bluecaster_core::measure::signal().unwrap_or_default();
-        let own = on && signal.kind == bluecaster_core::measure::Kind::Source;
+        let signal = kikulink_core::measure::signal().unwrap_or_default();
+        let own = on && signal.kind == kikulink_core::measure::Kind::Source;
         let tone_on = on && !own;
         // Kept for another stream (another profile): not this one's
         let kept = back.clone().filter(|(p, _)| *p == profile).map(|(_, s)| s);
@@ -3778,10 +3778,10 @@ impl CoreState {
         let jobs = assistant_jobs(b, &req)?;
         req.mute_output = settings.mutes_output();
         if let Some(level) = b.volume {
-            bluecaster_core::broadcast_volume::set_level(level);
+            kikulink_core::broadcast_volume::set_level(level);
         }
         if let Some(follow) = b.follow_volume {
-            bluecaster_core::broadcast_volume::set_follow(follow);
+            kikulink_core::broadcast_volume::set_follow(follow);
         }
         tracing::info!("broadcast \"{}\": quality {}, source {}", b.name, b.quality, req.source);
         self.begin_stream(req, None);
@@ -3798,7 +3798,7 @@ impl CoreState {
         {
             return list.clone();
         }
-        let list: Vec<_> = bluecaster_core::auracast_assist::candidates(&self.config_dir())
+        let list: Vec<_> = kikulink_core::auracast_assist::candidates(&self.config_dir())
             .into_iter()
             .map(|c| ipc::AuracastReceiverCandidate { address: c.address, name: c.name, bass: c.bass })
             .collect();
@@ -3808,8 +3808,8 @@ impl CoreState {
 
     /// The assistants of a new broadcast (none: the receivers listed are
     /// cleared); those of one before are told to stop
-    fn start_assistants(&self, jobs: Vec<bluecaster_core::auracast_assist::Job>) {
-        use bluecaster_core::auracast_assist::Assistants;
+    fn start_assistants(&self, jobs: Vec<kikulink_core::auracast_assist::Job>) {
+        use kikulink_core::auracast_assist::Assistants;
         let mut slot = self.assistants.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(old) = slot.take() {
             old.signal_stop();
@@ -3820,7 +3820,7 @@ impl CoreState {
         let service = self.service.clone();
         // The log names the receivers by number, not by address
         let addresses: Vec<String> = jobs.iter().map(|j| j.address.clone()).collect();
-        let out: bluecaster_core::auracast_assist::Out =
+        let out: kikulink_core::auracast_assist::Out =
             Arc::new(move |line: &str| tracing::info!("{}", assistant_log_line(line, &addresses)));
         *slot = Some(Assistants::start(move || service.host(), jobs, out));
     }
@@ -3852,8 +3852,8 @@ impl CoreState {
         let saved =
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
         media_eq::apply(saved.as_ref().map(|p| &p.media_eq));
-        bluecaster_core::crossfeed::apply(self.service.settings().crossfeed());
-        bluecaster_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
+        kikulink_core::crossfeed::apply(self.service.settings().crossfeed());
+        kikulink_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,
             message: Msg::new("status.initializing"),
@@ -3979,9 +3979,9 @@ impl CoreState {
         // on (also when it starts again below)
         if restart_after_save(&s.stream, &key) {
             media_eq::apply(Some(&in_order.media_eq));
-            bluecaster_core::le_channels::apply(in_order.le_channels());
+            kikulink_core::le_channels::apply(in_order.le_channels());
             // The hearing aid beside it takes its volume and delay in place
-            bluecaster_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
+            kikulink_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
         }
         // The profile in use starts again with what was saved (v1),
         // but for another source, which needs nothing of the link
@@ -3995,7 +3995,7 @@ impl CoreState {
             Some(HeadsetChange::InPlace) => {
                 tracing::info!(
                     "profile {} saved while in use: headset microphone {} in place",
-                    bluecaster_core::diag::quoted(&key),
+                    kikulink_core::diag::quoted(&key),
                     in_order.headset_mic_mode().as_str()
                 );
                 // The session refuses an output that would feed the
@@ -4038,35 +4038,35 @@ impl CoreState {
             if named_in_place {
                 tracing::info!(
                     "profile {} saved while in use as {}: it names the codec it streams with, the stream stays",
-                    bluecaster_core::diag::quoted(&key),
-                    bluecaster_core::diag::quoted(&profile.name)
+                    kikulink_core::diag::quoted(&key),
+                    kikulink_core::diag::quoted(&profile.name)
                 );
                 self.rename_stream_profile(&profile.name);
             } else if unlisted_in_place {
                 tracing::info!(
                     "profile {} saved while in use: the stream stays as it is",
-                    bluecaster_core::diag::quoted(&key)
+                    kikulink_core::diag::quoted(&key)
                 );
             } else if bitpools_in_place {
-                tracing::debug!("profile {} saved while in use: new bitpools", bluecaster_core::diag::quoted(&key));
+                tracing::debug!("profile {} saved while in use: new bitpools", kikulink_core::diag::quoted(&key));
             } else if in_place {
                 tracing::info!(
                     "profile {} saved while in use: its source changes in place",
-                    bluecaster_core::diag::quoted(&key)
+                    kikulink_core::diag::quoted(&key)
                 );
             } else {
                 tracing::info!(
                     "profile {} saved while in use: it starts again as {}",
-                    bluecaster_core::diag::quoted(&key),
-                    bluecaster_core::diag::quoted(&profile.name)
+                    kikulink_core::diag::quoted(&key),
+                    kikulink_core::diag::quoted(&profile.name)
                 );
                 self.restart_profile(&profile.name)?;
             }
         } else if reconnect_after_codec_stop(&s.stream, &key, before.as_ref(), &in_order) {
             tracing::info!(
                 "profile {} saved after its codec stopped the stream: connecting again as {}",
-                bluecaster_core::diag::quoted(&key),
-                bluecaster_core::diag::quoted(&profile.name)
+                kikulink_core::diag::quoted(&key),
+                kikulink_core::diag::quoted(&profile.name)
             );
             self.start_profile(&profile.name)?;
         }
@@ -4077,8 +4077,8 @@ impl CoreState {
     /// Audio. Nothing without a stream.
     fn request_volume(&self, volume: u8) {
         // A broadcast's level: its receivers have no volume of ours
-        if bluecaster_core::broadcast_volume::live() {
-            bluecaster_core::broadcast_volume::set_level(volume);
+        if kikulink_core::broadcast_volume::live() {
+            kikulink_core::broadcast_volume::set_level(volume);
             return;
         }
         if let Some(h) = self.service.host() {
@@ -4152,7 +4152,7 @@ impl CoreState {
     /// Settings > Shortcut keys: registers the stream restart key saved, or
     /// none (crate::resync_hotkey). A service core has no desktop for it.
     pub fn apply_resync_hotkey(&self) {
-        if bluecaster_core::paths::service_mode() {
+        if kikulink_core::paths::service_mode() {
             return;
         }
         let spec = self.service.settings().resync_hotkey.clone();
@@ -4161,7 +4161,7 @@ impl CoreState {
 
     /// Start with Windows: at start the Run value of v1 and 2.0.x
     /// ("A2DPWB") is taken over when it names v1 or a core (when
-    /// `replaces_v1`), and ours ("BlueCaster") is written when it is missing
+    /// `replaces_v1`), and ours ("KikuLink") is written when it is missing
     /// or names a copy of the core that is gone (the program moved). One
     /// naming another copy of the core that exists (the installed copy while
     /// a test build runs) is left alone; the settings toggle still writes
@@ -4173,7 +4173,7 @@ impl CoreState {
         use win_sys::autostart::{OLD_VALUE_NAME, VALUE_NAME};
         // Service mode: the Run value belongs to the per-user core
         // (apply_autostart)
-        if bluecaster_core::paths::service_mode() {
+        if kikulink_core::paths::service_mode() {
             return;
         }
         let s = self.service.settings();
@@ -4215,7 +4215,7 @@ impl CoreState {
     // ---- Tray balloons ------------------------------------------------------
 
     fn tr(&self, key: &str, default: &str) -> String {
-        bluecaster_core::messages::translate(&self.service.settings().language, key, default)
+        kikulink_core::messages::translate(&self.service.settings().language, key, default)
     }
 
     // ---- Crash reports -------------------------------------------------------
@@ -4253,7 +4253,7 @@ impl CoreState {
         // already (issue #86: the name three times)
         (self.balloon)(BalloonRequest {
             title: String::new(),
-            text: self.tr("tray.minimized_hint", "BlueCaster is still running in the system tray."),
+            text: self.tr("tray.minimized_hint", "KikuLink is still running in the system tray."),
             url: None,
         });
         s.other.insert(TRAY_HINT_SHOWN.into(), Value::Bool(true));
@@ -4280,14 +4280,14 @@ impl CoreState {
     /// The streamed headphones' battery went low: a balloon, once per
     /// connection ([`battery_low_alert`])
     fn battery_low(&self, s: &Snapshot, level: u8, low: u8) {
-        let device = streamed_device(s).unwrap_or("BlueCaster");
+        let device = streamed_device(s).unwrap_or("KikuLink");
         tracing::info!("battery: {device} at {level}%, below {low}%: balloon");
         let template = self.tr("notify.battery_low", "%s: battery low (%d%%)");
         // No title: Windows heads the notification with the app's name
         // already (issue #86: the name three times)
         (self.balloon)(BalloonRequest {
             title: String::new(),
-            text: bluecaster_core::messages::format_printf(&template, &[device.to_string(), level.to_string()]),
+            text: kikulink_core::messages::format_printf(&template, &[device.to_string(), level.to_string()]),
             url: None,
         });
     }
@@ -4343,7 +4343,7 @@ impl CoreState {
     fn announce_update(&self, u: &UpdateState) {
         let Some(a) = &u.available else { return };
         let text = self
-            .tr("update.balloon", "BlueCaster %s is available. Click here to open the download page.")
+            .tr("update.balloon", "KikuLink %s is available. Click here to open the download page.")
             .replacen("%s", &a.version, 1);
         (self.balloon)(BalloonRequest {
             title: self.tr("update.available_title", "Update Available"),
@@ -4812,12 +4812,12 @@ impl CoreState {
             }
             Method::AuracastSetFollowVolume { follow } => {
                 self.developer_only()?;
-                bluecaster_core::broadcast_volume::set_follow(follow);
+                kikulink_core::broadcast_volume::set_follow(follow);
                 Ok(Value::Bool(follow && self.service.broadcast_follows()))
             }
             Method::AuracastFollowVolume => {
                 self.developer_only()?;
-                Ok(Value::Bool(bluecaster_core::broadcast_volume::follows()))
+                Ok(Value::Bool(kikulink_core::broadcast_volume::follows()))
             }
             Method::AuracastLastStart => {
                 self.developer_only()?;
@@ -4827,18 +4827,18 @@ impl CoreState {
             }
             Method::MeasureSignal => {
                 self.developer_only()?;
-                Ok(Value::String(bluecaster_core::measure::signal().unwrap_or_default().to_string()))
+                Ok(Value::String(kikulink_core::measure::signal().unwrap_or_default().to_string()))
             }
             Method::MeasureSetSignal { signal } => {
                 self.developer_only()?;
                 let chosen = match signal.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                     Some(text) => Some(
-                        bluecaster_core::measure::Signal::parse(text)
+                        kikulink_core::measure::Signal::parse(text)
                             .map_err(|e| bad_request("measure.bad_signal", "measure.set_signal", e))?,
                     ),
                     None => None,
                 };
-                bluecaster_core::measure::choose(&self.config_dir(), chosen).map_err(|e| {
+                kikulink_core::measure::choose(&self.config_dir(), chosen).map_err(|e| {
                     tracing::warn!("measurements: test signal not saved: {e}");
                     err("measure.save_failed", "error.settings_save")
                 })?;
@@ -4847,7 +4847,7 @@ impl CoreState {
                 // tone again: the new signal; the source: its options)
                 if self.measure_playing() {
                     let tone = self.service.streaming_source() == Some(SourceRequest::TestTone);
-                    let own = chosen.is_some_and(|s| s.kind == bluecaster_core::measure::Kind::Source);
+                    let own = chosen.is_some_and(|s| s.kind == kikulink_core::measure::Kind::Source);
                     if tone && !own {
                         self.service.change_source(SourceRequest::TestTone);
                     } else if let Err(e) = self.measure_play(true) {
@@ -4860,7 +4860,7 @@ impl CoreState {
                 if let Some(id) = second {
                     let _ = self.measure_second(Some(&id));
                 }
-                Ok(Value::String(bluecaster_core::measure::signal().unwrap_or_default().to_string()))
+                Ok(Value::String(kikulink_core::measure::signal().unwrap_or_default().to_string()))
             }
             Method::MeasurePlaying => {
                 self.developer_only()?;
@@ -5072,7 +5072,7 @@ impl CoreState {
                                 tracing::info!(
                                     "Auto-select {}: profile {} streams the same, no restart",
                                     if settings.auto_codec { "on" } else { "off" },
-                                    bluecaster_core::diag::quoted(&p.name)
+                                    kikulink_core::diag::quoted(&p.name)
                                 );
                             }
                             restart_for_auto(&s.stream, p) && !same
@@ -5093,7 +5093,7 @@ impl CoreState {
                         if let Some(p) = after_stop {
                             tracing::info!(
                                 "Auto-select on after the codec stopped profile {}: connecting again",
-                                bluecaster_core::diag::quoted(&p.name)
+                                kikulink_core::diag::quoted(&p.name)
                             );
                             me.start_profile(&p.name.clone())?;
                         } else if let Some(p) = in_use.filter(restart) {
@@ -5102,7 +5102,7 @@ impl CoreState {
                                 if settings.auto_codec { "on" } else { "off" },
                                 if settings.volume_sync { "on" } else { "off" },
                                 if settings.mute_output { "on" } else { "off" },
-                                bluecaster_core::diag::quoted(&p.name)
+                                kikulink_core::diag::quoted(&p.name)
                             );
                             me.restart_profile(&p.name.clone())?;
                         } else if let Some(p) = in_use.filter(|p| auto_toggled && !p.le_audio && mic_choice_matters(p))
@@ -5118,7 +5118,7 @@ impl CoreState {
                                 tracing::info!(
                                     "Auto-select {}: the call codec of profile {} changes, it starts again",
                                     if settings.auto_codec { "on" } else { "off" },
-                                    bluecaster_core::diag::quoted(&p.name)
+                                    kikulink_core::diag::quoted(&p.name)
                                 );
                                 me.restart_profile(&p.name.clone())?;
                             }
@@ -5131,7 +5131,7 @@ impl CoreState {
                         if let Some(name) = s.stream.profile.clone().filter(|_| streams_developer_codec(&s.stream)) {
                             tracing::info!(
                                 "developer mode off: profile {} streams a codec of developer mode, starts again",
-                                bluecaster_core::diag::quoted(&name)
+                                kikulink_core::diag::quoted(&name)
                             );
                             me.restart_profile(&name)?;
                         }
@@ -5145,9 +5145,9 @@ impl CoreState {
                         // pairing gave a classic link key, gets its classic
                         // side, listed and connecting over classic
                         if !me.service.settings().le_audio() {
-                            let keys = bluecaster_core::paths::link_keys_file(&me.config_dir());
+                            let keys = kikulink_core::paths::link_keys_file(&me.config_dir());
                             let keys = bt_host::link_keys::FileLinkKeyStore::open(&keys);
-                            if bluecaster_core::devices::save_classic_sides(&me.config_dir(), keys.entries()) > 0 {
+                            if kikulink_core::devices::save_classic_sides(&me.config_dir(), keys.entries()) > 0 {
                                 me.refresh_devices();
                             }
                         }
@@ -5164,7 +5164,7 @@ impl CoreState {
                             let mut next = le_switched_profile(&list, p, le_on);
                             // An LE Audio side saved (a scan found it) without
                             // its profile yet: one from the classic one
-                            let le_saved = bluecaster_core::devices::load_le(&me.config_dir())
+                            let le_saved = kikulink_core::devices::load_le(&me.config_dir())
                                 .iter()
                                 .any(|d| d.address.eq_ignore_ascii_case(&p.device_address));
                             if le_on && next == p.name && !p.le_audio && le_saved {
@@ -5178,7 +5178,7 @@ impl CoreState {
                             tracing::info!(
                                 "LE Audio {}: Bluetooth starts again, profile {} connects",
                                 if le_on { "on" } else { "off" },
-                                bluecaster_core::diag::quoted(&next)
+                                kikulink_core::diag::quoted(&next)
                             );
                             me.service.restart_adapter();
                             me.publish_adapter_stopped();
@@ -5247,22 +5247,22 @@ impl CoreState {
                         error: None,
                         ..s.adapter
                     }));
-                    let summary = bluecaster_core::probe_report::summary_line(&report);
+                    let summary = kikulink_core::probe_report::summary_line(&report);
                     // The service's log names no device
-                    if bluecaster_core::paths::service_mode() {
+                    if kikulink_core::paths::service_mode() {
                         tracing::info!("chip probe: {summary}");
                     } else {
                         tracing::info!("chip probe of {instance_id}: {summary}");
                     }
                     let version = env!("CARGO_PKG_VERSION");
                     let path =
-                        bluecaster_core::probe_report::save(&me.config_dir(), &report, Some(&instance_id), version)
+                        kikulink_core::probe_report::save(&me.config_dir(), &report, Some(&instance_id), version)
                             .map_err(|e| {
                                 tracing::warn!("chip probe: the report could not be saved: {e}");
                                 err("adapter.probe_failed", "error.probe_save")
                             })?;
                     let report =
-                        bluecaster_core::probe_report::to_json(&report, Some(&instance_id), version).to_string();
+                        kikulink_core::probe_report::to_json(&report, Some(&instance_id), version).to_string();
                     // Service mode: the user's copy (the core's folder is
                     // protected)
                     let saved = std::fs::read(&path).unwrap_or_default();
@@ -5289,7 +5289,7 @@ impl CoreState {
                         Err(_) => return Err(invalid("error.script_invalid", &check.errors)),
                     };
                     let total = parsed.lines.len();
-                    let on = if bluecaster_core::paths::service_mode() {
+                    let on = if kikulink_core::paths::service_mode() {
                         String::new()
                     } else {
                         format!(" on {instance_id}")
@@ -5310,7 +5310,7 @@ impl CoreState {
                         None => format!("{} of {total} lines done", report.steps.len()),
                     };
                     let version = env!("CARGO_PKG_VERSION");
-                    let path = bluecaster_core::probe_report::save_script(
+                    let path = kikulink_core::probe_report::save_script(
                         &me.config_dir(),
                         &report,
                         &script,
@@ -5353,14 +5353,14 @@ impl CoreState {
             }
             Method::AdapterDownloadFirmware { file } => {
                 blocking(Box::new(move |me| {
-                    if !bluecaster_core::firmware::available(&file) {
+                    if !kikulink_core::firmware::available(&file) {
                         return Err(bad_request(
                             "firmware.no_download",
                             "adapter.download_firmware",
                             format!("no download for {file}"),
                         ));
                     }
-                    if let Err(e) = bluecaster_core::firmware::download(&paths::firmware_dir(&me.config_dir()), &file) {
+                    if let Err(e) = kikulink_core::firmware::download(&paths::firmware_dir(&me.config_dir()), &file) {
                         tracing::warn!("firmware download failed: {e}");
                         return Err(err("firmware.download_failed", "firmware.download_failed"));
                     }
@@ -5608,7 +5608,7 @@ impl CoreState {
                             me.service.mic_test_end();
                             return Err(err("mic_test.not_streaming", "error.mic_test_not_streaming"));
                         };
-                        tracing::info!("mic test: {} starts again with voice", bluecaster_core::diag::quoted(&name));
+                        tracing::info!("mic test: {} starts again with voice", kikulink_core::diag::quoted(&name));
                         if let Err(e) = me.restart_profile(&name) {
                             me.service.mic_test_end();
                             return Err(e);
@@ -5715,7 +5715,7 @@ impl CoreState {
                 Ok(Value::Null)
             }
             Method::AppRunAsAdmin { call } => {
-                let service = bluecaster_core::paths::service_mode();
+                let service = kikulink_core::paths::service_mode();
                 blocking(Box::new(move |me| crate::rules::run_as_admin(&call, &**me, service))).await
             }
             Method::AppQuitForUpdate => match self.service.state() {
@@ -5734,7 +5734,7 @@ impl CoreState {
     /// Asks GitHub for a newer release (blocking) and publishes the result;
     /// Err (update.failed) when it could not ask, and the state says so too
     pub fn check_update(&self) -> Result<UpdateState, ErrorInfo> {
-        use bluecaster_core::update;
+        use kikulink_core::update;
         let (_, s) = self.snapshot();
         self.publish(Event::Update(UpdateState { checking: true, ..s.update.clone() }));
         let channel = self.service.settings().update_channel();
@@ -5768,7 +5768,7 @@ impl CoreState {
 
     /// The automatic check: at most once a day (recorded before asking, as v1)
     pub fn check_update_if_due(self: &Arc<Self>) {
-        use bluecaster_core::update;
+        use kikulink_core::update;
         let tx = self.service.settings_tx();
         let mut s = self.service.settings();
         let today = update::today();
@@ -5815,7 +5815,7 @@ mod tests {
 
     #[test]
     fn shared_radio_peers_are_valid_addresses_once_each() {
-        use bluecaster_core::settings::{SHARED_RADIO_MAX_PEERS, SharedPeer};
+        use kikulink_core::settings::{SHARED_RADIO_MAX_PEERS, SharedPeer};
         let peer = |a: &str| SharedRadioPeer { address: a.into(), name: " Xbox ".into() };
         let list =
             shared_radio_peers(&[peer(" ac:8e:bd:28:83:a3 "), peer("AC:8E:BD:28:83:A3"), peer("not an address")]);
@@ -5944,9 +5944,9 @@ mod tests {
     #[test]
     fn auracast_set_quality_reads_the_quality_as_a_start_does() {
         let q = broadcast_quality("48_6", Some("sq"), Some("low"), "auracast.set_quality").unwrap();
-        assert_eq!(q, ("48_6_2", Some(bluecaster_core::BROADCAST_PRESET_SQ), bt_host::BroadcastLatency::Low));
+        assert_eq!(q, ("48_6_2", Some(kikulink_core::BROADCAST_PRESET_SQ), bt_host::BroadcastLatency::Low));
         let q = broadcast_quality("hq", None, None, "auracast.set_quality").unwrap();
-        assert_eq!(q, (bluecaster_core::BROADCAST_PRESET_HQ, None, bt_host::BroadcastLatency::Normal));
+        assert_eq!(q, (kikulink_core::BROADCAST_PRESET_HQ, None, bt_host::BroadcastLatency::Normal));
         let code = |q, r, l| broadcast_quality(q, r, l, "auracast.set_quality").map_err(|e| e.code).err();
         assert_eq!(code("best", None, None).as_deref(), Some("stream.bad_quality"));
         assert_eq!(code("hq", Some("best"), None).as_deref(), Some("stream.bad_quality"));
@@ -6051,11 +6051,11 @@ mod tests {
 
     /// This PC's adapters as the Adapters screen lists them, with nothing
     /// remembered yet (a fresh config folder; read-only otherwise): cargo
-    /// test -p bluecaster-core-exe list_adapter_infos -- --ignored --nocapture
+    /// test -p kikulink-core-exe list_adapter_infos -- --ignored --nocapture
     #[test]
     #[ignore = "reads this PC's USB devices and Bluetooth radios"]
     fn list_adapter_infos() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-adapter-infos-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-adapter-infos-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (list, hung) = adapter_infos(&dir, &CoreSettings::default());
         println!("hung adapter: {hung}");
@@ -6095,17 +6095,17 @@ mod tests {
         assert_eq!(tray_codec_line("SBC", 328, 44100, 16, false), "SBC 328 kbps | 44.1 kHz | 16-bit");
         assert_eq!(tray_codec_line("LC3", 320, 48000, 0, false), "LC3 320 kbps | 48 kHz");
         assert_eq!(
-            tray_tooltip("BlueCaster - Connected", Some("WH-1000XM4"), &[ldac.clone(), "Battery 80%".into()]),
-            "BlueCaster - Connected (WH-1000XM4)\nLDAC 990 kbps | 96 kHz | 24-bit | ABR\nBattery 80%"
+            tray_tooltip("KikuLink - Connected", Some("WH-1000XM4"), &[ldac.clone(), "Battery 80%".into()]),
+            "KikuLink - Connected (WH-1000XM4)\nLDAC 990 kbps | 96 kHz | 24-bit | ABR\nBattery 80%"
         );
         assert_eq!(
-            tray_tooltip("BlueCaster - Connected", None, &[ldac]),
-            "BlueCaster - Connected\nLDAC 990 kbps | 96 kHz | 24-bit | ABR"
+            tray_tooltip("KikuLink - Connected", None, &[ldac]),
+            "KikuLink - Connected\nLDAC 990 kbps | 96 kHz | 24-bit | ABR"
         );
-        assert_eq!(tray_tooltip("BlueCaster - Connected", Some(""), &[]), "BlueCaster - Connected");
+        assert_eq!(tray_tooltip("KikuLink - Connected", Some(""), &[]), "KikuLink - Connected");
         assert_eq!(
-            tray_tooltip("BlueCaster - Connected", Some("AA:BB:CC:DD:EE:FF"), &[]),
-            "BlueCaster - Connected (AA:BB:CC:DD:EE:FF)"
+            tray_tooltip("KikuLink - Connected", Some("AA:BB:CC:DD:EE:FF"), &[]),
+            "KikuLink - Connected (AA:BB:CC:DD:EE:FF)"
         );
         // AAC's variable bit rate, as the UI calls it
         assert_eq!(tray_codec_line("AAC", 320, 48000, 16, true), "AAC 320 kbps | 48 kHz | 16-bit | VBR");
@@ -6171,9 +6171,9 @@ mod tests {
 
     #[test]
     fn a_connection_is_announced_once_with_its_negotiated_codec() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-announce-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-announce-{}", std::process::id()));
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -6188,9 +6188,9 @@ mod tests {
             Box::new(|| {}),
             Box::new(move |b| sink.lock().unwrap().push(b)),
         );
-        let event = |st| state.on_service_event(ServiceEvent::State(st, bluecaster_core::Msg::new("status.ready")));
+        let event = |st| state.on_service_event(ServiceEvent::State(st, kikulink_core::Msg::new("status.ready")));
         let info = |kbps| {
-            state.on_service_event(ServiceEvent::StreamInfo(bluecaster_core::StreamInfo {
+            state.on_service_event(ServiceEvent::StreamInfo(kikulink_core::StreamInfo {
                 codec: "LDAC".into(),
                 bitrate_kbps: kbps,
                 sample_rate: 96000,
@@ -6205,7 +6205,7 @@ mod tests {
                 bitrate_capped: false,
                 hi_res_set: false,
                 low_latency: false,
-                source: bluecaster_core::SourceInfo { kind: "tone", name: String::new(), waiting: false },
+                source: kikulink_core::SourceInfo { kind: "tone", name: String::new(), waiting: false },
                 details: None,
             }))
         };
@@ -6513,7 +6513,7 @@ mod tests {
         };
         let mut req = classic.to_request(1000).unwrap();
         set_mic_codec(&mut req, &classic, false);
-        assert_eq!(req.voice_codec, Some(bluecaster_core::VoiceCodec::Cvsd));
+        assert_eq!(req.voice_codec, Some(kikulink_core::VoiceCodec::Cvsd));
         set_mic_codec(&mut req, &classic, true);
         assert_eq!(req.voice_codec, None);
         assert!(mic_choice_matters(&classic));
@@ -6584,9 +6584,9 @@ mod tests {
                 "status.codec_stop_in_use",
                 "status.codec_stop_refused",
             ] {
-                let text = bluecaster_core::messages::translate(lang, key, "");
+                let text = kikulink_core::messages::translate(lang, key, "");
                 assert!(
-                    text.contains("%s") && text != bluecaster_core::messages::translate("en", key, ""),
+                    text.contains("%s") && text != kikulink_core::messages::translate("en", key, ""),
                     "{lang} {key}"
                 );
             }
@@ -6595,9 +6595,9 @@ mod tests {
 
     #[test]
     fn the_codec_that_stopped_the_stream_reaches_its_status() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-codec-stop-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-codec-stop-{}", std::process::id()));
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -6612,7 +6612,7 @@ mod tests {
             Box::new(|| {}),
             Box::new(|_| {}),
         );
-        let refused = bluecaster_core::Msg::codec_stop(
+        let refused = kikulink_core::Msg::codec_stop(
             "error.codec_unsupported_refused",
             codec::CodecKind::Ldac,
             CodecStopKind::Unsupported,
@@ -6620,7 +6620,7 @@ mod tests {
         *state.starting_profile.lock().unwrap() = Some("EarFun | LDAC".into());
         state.on_service_event(ServiceEvent::State(
             CoreStreamState::Connecting,
-            bluecaster_core::Msg::new("status.ready"),
+            kikulink_core::Msg::new("status.ready"),
         ));
         state.on_service_event(ServiceEvent::State(CoreStreamState::Error, refused.clone()));
         let s = state.snapshot().1.stream;
@@ -6634,12 +6634,12 @@ mod tests {
         // The next connection clears it; other errors carry none
         state.on_service_event(ServiceEvent::State(
             CoreStreamState::Connecting,
-            bluecaster_core::Msg::new("status.ready"),
+            kikulink_core::Msg::new("status.ready"),
         ));
         assert_eq!(state.snapshot().1.stream.codec_stop, None);
         state.on_service_event(ServiceEvent::State(
             CoreStreamState::Error,
-            bluecaster_core::Msg::new("error.reconnect_failed"),
+            kikulink_core::Msg::new("error.reconnect_failed"),
         ));
         let s = state.snapshot().1.stream;
         assert_eq!(s.codec_stop, None);
@@ -6775,7 +6775,7 @@ mod tests {
 
     #[test]
     fn auto_select_on_or_off_keeps_a_stream_that_would_stay_the_same() {
-        use bluecaster_core::stream::KnownCodecs;
+        use kikulink_core::stream::KnownCodecs;
         let profile = |codec: &str| CoreProfile { name: "WH".into(), codec: codec.into(), ..CoreProfile::default() };
         let streaming = |codec: &str| StreamStatus {
             state: StreamState::Streaming,
@@ -6829,11 +6829,11 @@ mod tests {
         // issue #86: the Hi-Fi Cable alone at first, VB-CABLE installed later
         // (its setup makes it the Windows default output): the sound ended
         // up on VB-CABLE and the microphone on the Hi-Fi Cable
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-cables-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-cables-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -6877,11 +6877,11 @@ mod tests {
     fn a_cable_installed_after_the_setup_takes_the_microphone() {
         // issue #86: set up with a monitor's HDMI alone; VB-CABLE installed
         // later became the sound, with no microphone
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-cable-later-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-cable-later-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -7022,11 +7022,11 @@ mod tests {
                             continue;
                         }
                         n += 1;
-                        let dir = std::env::temp_dir().join(format!("bluecaster-matrix-{}-{n}", std::process::id()));
+                        let dir = std::env::temp_dir().join(format!("kikulink-matrix-{}-{n}", std::process::id()));
                         let _ = std::fs::remove_dir_all(&dir);
                         std::fs::create_dir_all(&dir).unwrap();
                         let (tx, _rx) = std::sync::mpsc::channel();
-                        let options = bluecaster_core::ServiceOptions {
+                        let options = kikulink_core::ServiceOptions {
                             config_dir: dir.clone(),
                             hci_tcp: None,
                             capture: bt_host::HciCapture::new(),
@@ -7151,9 +7151,9 @@ mod tests {
 
     #[test]
     fn switching_profiles_keeps_the_new_profile() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-switch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-switch-{}", std::process::id()));
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -7162,7 +7162,7 @@ mod tests {
         };
         let state =
             CoreState::new(Arc::new(Service::new(options, tx)), Box::new(|_| {}), Box::new(|| {}), Box::new(|_| {}));
-        let event = |st| state.on_service_event(ServiceEvent::State(st, bluecaster_core::Msg::new("status.ready")));
+        let event = |st| state.on_service_event(ServiceEvent::State(st, kikulink_core::Msg::new("status.ready")));
         // stream.start of B while A streams: the core says Connecting (B),
         // then A's session ends (Idle) and B's starts
         *state.starting_profile.lock().unwrap() = Some("B".into());
@@ -7177,9 +7177,9 @@ mod tests {
 
     #[test]
     fn a_microphone_that_opens_drops_why_it_did_not_before() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-micnote-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-micnote-{}", std::process::id()));
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -7189,7 +7189,7 @@ mod tests {
         let state =
             CoreState::new(Arc::new(Service::new(options, tx)), Box::new(|_| {}), Box::new(|| {}), Box::new(|_| {}));
         let say = |key| {
-            state.on_service_event(ServiceEvent::State(CoreStreamState::Streaming, bluecaster_core::Msg::new(key)))
+            state.on_service_event(ServiceEvent::State(CoreStreamState::Streaming, kikulink_core::Msg::new(key)))
         };
         let key = || state.snapshot().1.stream.message.key;
         let voice = |on: bool| {
@@ -7317,9 +7317,9 @@ mod tests {
 
     #[test]
     fn live_codec_updates_only_a_streaming_snapshot() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-live-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-live-{}", std::process::id()));
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -7376,7 +7376,7 @@ mod tests {
         assert_eq!(r.codec, Some(codec::CodecKind::Ldac));
         assert_eq!(r.quality, codec::Quality::Standard);
         assert_eq!(r.source, SourceRequest::TestTone);
-        assert_eq!(r.volume_sync, bluecaster_core::VolumeSync::Off);
+        assert_eq!(r.volume_sync, kikulink_core::VolumeSync::Off);
         assert!(!r.codec_fallback);
         assert_eq!(r.max_media_payload, 679);
         assert_eq!((r.sample_rate, r.bit_depth), (None, None));
@@ -7501,7 +7501,7 @@ mod tests {
     fn autostart_fix_takes_over_v1_and_leaves_other_programs_alone() {
         use AutostartFix::{Keep, Remove, Write};
         let present = |p: &std::path::Path| {
-            [r"C:\A2DP-Windows-Bridge\build\dist\A2DPWB.exe", r"C:\Program Files\BlueCaster\bluecaster-core.exe"]
+            [r"C:\A2DP-Windows-Bridge\build\dist\A2DPWB.exe", r"C:\Program Files\KikuLink\kikulink-core.exe"]
                 .contains(&p.to_str().unwrap())
         };
         let fix = |current, enabled| autostart_fix(current, enabled, true, present);
@@ -7510,11 +7510,11 @@ mod tests {
         assert_eq!(fix(Some(""), true), Write);
         assert_eq!(fix(None, false), Keep);
         // A copy of the core that is gone (moved or uninstalled): written
-        assert_eq!(fix(Some(r#""D:\old\bluecaster-core.exe" --background"#), true), Write);
-        assert_eq!(fix(Some(r#""D:\old\BlueCaster-Core.EXE""#), true), Write);
+        assert_eq!(fix(Some(r#""D:\old\kikulink-core.exe" --background"#), true), Write);
+        assert_eq!(fix(Some(r#""D:\old\KikuLink-Core.EXE""#), true), Write);
         // Another existing copy of v2: kept (a test build must not take it)
-        assert_eq!(fix(Some(r#""C:\Program Files\BlueCaster\bluecaster-core.exe""#), true), Keep);
-        assert_eq!(fix(Some(r#""C:\Program Files\BlueCaster\bluecaster-core.exe""#), false), Keep);
+        assert_eq!(fix(Some(r#""C:\Program Files\KikuLink\kikulink-core.exe""#), true), Keep);
+        assert_eq!(fix(Some(r#""C:\Program Files\KikuLink\kikulink-core.exe""#), false), Keep);
         // v1, existing or not: taken over as by an update
         let v1 = r#""C:\A2DP-Windows-Bridge\build\dist\A2DPWB.exe" --minimized"#;
         assert_eq!(fix(Some(v1), true), Write);
@@ -7532,8 +7532,8 @@ mod tests {
     #[test]
     fn autostart_takes_over_the_old_value_of_a_core_or_v1() {
         use AutostartFix::{Keep, Remove, Write};
-        let installed = r#""C:\Program Files\BlueCaster\bluecaster-core.exe" --background"#;
-        let present = |p: &std::path::Path| p.to_str() == Some(r"C:\Program Files\BlueCaster\bluecaster-core.exe");
+        let installed = r#""C:\Program Files\KikuLink\kikulink-core.exe" --background"#;
+        let present = |p: &std::path::Path| p.to_str() == Some(r"C:\Program Files\KikuLink\kikulink-core.exe");
         let plan = |ours, old, enabled| autostart_plan(ours, old, enabled, true, present);
         let p = |ours, remove_old| AutostartPlan { ours, remove_old };
         let old_core = r#""C:\Users\u\AppData\Local\Programs\A2DP Windows Bridge\a2dpwb-core.exe" --background"#;
@@ -7541,11 +7541,11 @@ mod tests {
         assert_eq!(plan(None, Some(old_core), true), p(Write, true));
         assert_eq!(plan(Some(""), Some(r"D:\x\A2DPWB-Core.EXE"), true), p(Write, true));
         // ... also over a gone copy of ours
-        assert_eq!(plan(Some(r#""D:\gone\bluecaster-core.exe""#), Some(old_core), true), p(Write, true));
+        assert_eq!(plan(Some(r#""D:\gone\kikulink-core.exe""#), Some(old_core), true), p(Write, true));
         // ... ours already names an existing core: kept, the old one removed
         assert_eq!(plan(Some(installed), Some(old_core), true), p(Keep, true));
-        // An old value naming a bluecaster-core.exe (any folder)
-        assert_eq!(plan(None, Some(r#""E:\bc\bluecaster-core.exe""#), true), p(Write, true));
+        // An old value naming a kikulink-core.exe (any folder)
+        assert_eq!(plan(None, Some(r#""E:\bc\kikulink-core.exe""#), true), p(Write, true));
         // Off: the old one removed, ours as the setting says
         assert_eq!(plan(None, Some(old_core), false), p(Keep, true));
         assert_eq!(plan(Some(installed), Some(old_core), false), p(Keep, true));
@@ -7610,7 +7610,7 @@ mod tests {
 
     #[test]
     fn an_earbud_lists_the_other_addresses_of_its_set() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-set-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-set-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         devices::save(&dir, "C0:00:00:00:00:01", "Buds").unwrap();
         devices::save_le(&dir, "C0:00:00:00:00:01", "Buds").unwrap();
@@ -7625,7 +7625,7 @@ mod tests {
 
     #[test]
     fn devices_carry_their_codecs() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-dev-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-dev-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         devices::save(&dir, "AA:BB:CC:DD:EE:FF", "Phones").unwrap();
         let scanned = vec![Device {
@@ -7645,7 +7645,7 @@ mod tests {
             set_addresses: Vec::new(),
         }];
         let mut codecs = BTreeMap::new();
-        let sbc = bluecaster_core::SbcDeviceCaps {
+        let sbc = kikulink_core::SbcDeviceCaps {
             sample_rates: vec![44100, 48000],
             channel_modes: vec!["joint_stereo".into()],
             blocks: vec![8, 16],
@@ -7656,10 +7656,10 @@ mod tests {
         };
         codecs.insert(
             "AA:BB:CC:DD:EE:FF".to_string(),
-            bluecaster_core::KnownCodecs {
+            kikulink_core::KnownCodecs {
                 keys: vec!["sbc".to_string(), "ldac".to_string()],
                 sbc: Some(sbc),
-                caps: vec![bluecaster_core::CodecDeviceCaps {
+                caps: vec![kikulink_core::CodecDeviceCaps {
                     codec: "ldac".into(),
                     sample_rates: vec![44100, 48000],
                     ..Default::default()
@@ -7852,7 +7852,7 @@ mod tests {
 
     #[test]
     fn le_audio_devices_are_their_own_entries() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-le-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-le-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // A dual-mode headset saved as both kinds
@@ -7899,7 +7899,7 @@ mod tests {
         let mut codecs = BTreeMap::new();
         codecs.insert(
             "AA:BB:CC:DD:EE:FF".to_string(),
-            bluecaster_core::KnownCodecs { keys: vec!["sbc".to_string()], ..Default::default() },
+            kikulink_core::KnownCodecs { keys: vec!["sbc".to_string()], ..Default::default() },
         );
         let list = saved_devices(&dir, &scanned, &codecs);
         let kinds: Vec<(&str, bool, bool)> = list.iter().map(|d| (d.name.as_str(), d.le_audio, d.saved)).collect();
@@ -7922,7 +7922,7 @@ mod tests {
     /// list the audio screens use, also when a saved device has their address
     #[test]
     fn le_keyboards_and_mice_stay_out_of_the_audio_devices() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-hid-le-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-hid-le-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         devices::save(&dir, "AA:BB:CC:DD:EE:FF", "Phones").unwrap();
@@ -7965,7 +7965,7 @@ mod tests {
     /// A removed device stayed on Home and Codecs for a while
     #[test]
     fn forgetting_takes_a_device_off_the_lists_at_once() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-forget-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-forget-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // A dual-mode headset (both kinds), LE Audio earbuds alone, another device
@@ -7988,7 +7988,7 @@ mod tests {
         ];
         profiles::save(&dir, &list).unwrap();
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -8037,7 +8037,7 @@ mod tests {
 
     fn state_in(dir: &Path) -> Arc<CoreState> {
         let (tx, _rx) = std::sync::mpsc::channel();
-        let options = bluecaster_core::ServiceOptions {
+        let options = kikulink_core::ServiceOptions {
             config_dir: dir.to_path_buf(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
@@ -8051,7 +8051,7 @@ mod tests {
     /// (set known from before) or once a connection learns the set
     #[test]
     fn earbuds_of_one_set_become_one_saved_device() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-sets-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-sets-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(paths::devices_dir(&dir)).unwrap();
         let (left, right, other) = ("C0:00:00:00:00:01", "C0:00:00:00:00:02", "00:A2:D0:00:00:33");
@@ -8114,7 +8114,7 @@ mod tests {
     /// device's
     #[test]
     fn a_profile_for_another_member_goes_to_the_saved_device() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-set-profile-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-set-profile-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(paths::devices_dir(&dir)).unwrap();
         let (left, right) = ("C0:00:00:00:00:11", "C0:00:00:00:00:12");
@@ -8157,7 +8157,7 @@ mod tests {
         assert!(le.low_latency);
         assert_eq!(le.summary, d.summary);
         assert_eq!(LE_CODEC, "LC3");
-        assert_eq!(bluecaster_core::Msg::new(LE_SCANNING_KEY).key, "status.le_scanning");
+        assert_eq!(kikulink_core::Msg::new(LE_SCANNING_KEY).key, "status.le_scanning");
     }
 
     #[test]
@@ -8232,7 +8232,7 @@ mod tests {
 
     #[test]
     fn adapter_and_button_events_reach_the_clients() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-adapter-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-adapter-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let state = state_in(&dir);
@@ -8352,7 +8352,7 @@ mod tests {
     /// microphone's
     #[test]
     fn tool_changes_save_the_profile() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-state-tool-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-state-tool-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(paths::devices_dir(&dir)).unwrap();
         let p = tool_test_profile();

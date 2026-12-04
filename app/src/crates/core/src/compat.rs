@@ -1,5 +1,5 @@
 //! The names A2DP Windows Bridge (A2DPWB: v1, and v2 up to 2.0.x) used
-//! before the rename to BlueCaster (3.0.0) that must survive for a while:
+//! before the 3.0.0 rename that must survive for a while:
 //! to find, stop, read or take over what an older version left on a PC, and
 //! for third-party IPC clients written for 2.0.x. All in one place so that
 //! they can be removed together; each says when.
@@ -9,7 +9,7 @@
 
 /// v1's program (wxWidgets GUI). The core asks a running v1 to exit and
 /// takes over its Run value. Keep while v1 users may still update to
-/// BlueCaster (6–12 months after 3.0.0).
+/// the current app (6–12 months after 3.0.0).
 pub const V1_EXE: &str = "A2DPWB.exe";
 
 /// 2.0.x's core program, named in an old Run value the core takes over.
@@ -35,7 +35,7 @@ pub use ipc::OLD_CORE_MUTEX;
 pub use ipc::OLD_PIPE_PREFIX;
 
 /// 2.0.x's development variables `A2DPWB_INSTANCE` and `A2DPWB_CONFIG_DIR`,
-/// read when the `BLUECASTER_*` ones are not set (EncoDeck's probe sets
+/// read when the `KIKULINK_*` ones are not set (EncoDeck's probe sets
 /// them for test instances). Can be removed 6–12 months after 3.0.0.
 pub use crate::paths::OLD_CONFIG_DIR_VAR;
 pub use ipc::OLD_INSTANCE_VAR;

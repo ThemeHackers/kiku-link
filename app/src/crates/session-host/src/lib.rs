@@ -6,7 +6,7 @@
 //!
 //! - [`LocalHost`] (the default): in this process, as before.
 //! - [`RemoteHost`] ([`use_session_agent`]): in the session agent, a
-//!   second process (`bluecaster-core.exe --agent`) in the user's session,
+//!   second process (`kikulink-core.exe --agent`) in the user's session,
 //!   reached over a named pipe that the core serves ([`Hub`]). Today both
 //!   run as the same user; later the core becomes a Windows service.
 //!
@@ -171,19 +171,19 @@ pub fn hub() -> Option<&'static Arc<Hub>> {
 }
 
 /// The agent pipe of this user and instance:
-/// `\\.\pipe\bluecaster-agent-<user SID><instance suffix>`
+/// `\\.\pipe\kikulink-agent-<user SID><instance suffix>`
 pub fn pipe_name() -> std::io::Result<String> {
     Ok(pipe_name_for(&win_sys::pipe::current_user_sid()?, &ipc::instance_suffix()))
 }
 
 pub fn pipe_name_for(user_sid: &str, instance_suffix: &str) -> String {
-    format!(r"\\.\pipe\bluecaster-agent-{user_sid}{instance_suffix}")
+    format!(r"\\.\pipe\kikulink-agent-{user_sid}{instance_suffix}")
 }
 
 /// The service's agent pipe, one name for every user (service mode):
-/// `\\.\pipe\bluecaster-service-agent<instance suffix>`
+/// `\\.\pipe\kikulink-service-agent<instance suffix>`
 pub fn service_pipe_name() -> String {
-    format!(r"\\.\pipe\bluecaster-service-agent{}", ipc::instance_suffix())
+    format!(r"\\.\pipe\kikulink-service-agent{}", ipc::instance_suffix())
 }
 
 /// Selects the session agent for this process: serves the pipe, starts the
@@ -221,9 +221,9 @@ mod tests {
 
     #[test]
     fn pipe_names() {
-        assert_eq!(pipe_name_for("S-1-5-21-1", ""), r"\\.\pipe\bluecaster-agent-S-1-5-21-1");
-        assert_eq!(pipe_name_for("S-1-5-21-1", "-dev"), r"\\.\pipe\bluecaster-agent-S-1-5-21-1-dev");
-        assert!(pipe_name().unwrap().starts_with(r"\\.\pipe\bluecaster-agent-S-1-"));
+        assert_eq!(pipe_name_for("S-1-5-21-1", ""), r"\\.\pipe\kikulink-agent-S-1-5-21-1");
+        assert_eq!(pipe_name_for("S-1-5-21-1", "-dev"), r"\\.\pipe\kikulink-agent-S-1-5-21-1-dev");
+        assert!(pipe_name().unwrap().starts_with(r"\\.\pipe\kikulink-agent-S-1-"));
     }
 
     #[test]

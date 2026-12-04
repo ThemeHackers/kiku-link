@@ -8,17 +8,17 @@ nav_order: 2.7
 # 連携（IPC）
 {: .no_toc }
 
-サードパーティのツールは、BlueCaster のコアと通信して次のことができます。
+サードパーティのツールは、KikuLink のコアと通信して次のことができます。
 
 - ストリームの状態の表示
 - プロファイルの開始と停止
 - 音量の設定
-- BlueCaster の Bluetooth リンクを通した、ヘッドホン自身のサービスの利用
+- KikuLink の Bluetooth リンクを通した、ヘッドホン自身のサービスの利用
 
 こうしたツールは[連携するツール](works-with)に載せています。
 
 {: .warning }
-> プロトコルは、バージョン間で変わる可能性があります。仕様の正となるのは [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/BlueCaster/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) と、そこから生成した [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/src/crates/ipc/bindings) の TypeScript の型です。このページではその使い方を説明しており、すべてのフィールドは挙げていません。
+> プロトコルは、バージョン間で変わる可能性があります。仕様の正となるのは [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) と、そこから生成した [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/src/crates/ipc/bindings) の TypeScript の型です。このページではその使い方を説明しており、すべてのフィールドは挙げていません。
 
 ## 目次
 {: .no_toc .text-delta }
@@ -28,33 +28,33 @@ nav_order: 2.7
 
 ## 接続 {#connecting}
 
-コア（`bluecaster-core.exe`）は、ウィンドウを開いているかどうかにかかわらず、BlueCaster の実行中は常に動いています。コアは、実行しているユーザー用の名前付きパイプで待ち受けます。
+コア（`kikulink-core.exe`）は、ウィンドウを開いているかどうかにかかわらず、KikuLink の実行中は常に動いています。コアは、実行しているユーザー用の名前付きパイプで待ち受けます。
 
 ```
-\\.\pipe\bluecaster-<user SID>
+\\.\pipe\kikulink-<user SID>
 ```
 
 - `<user SID>` はログオンしているユーザーの SID 文字列（`S-1-5-21-...`）で、`whoami /user` などで確認できます。
 - コアとパイプはユーザーごとにあります。パイプの DACL はそのユーザーだけを許可し、リモートのクライアントは拒否します。
 - パイプはバイトモードです。
-- 複数のクライアントが同時に接続できます（BlueCaster のウィンドウもその 1 つです）。どのクライアントも同じ状態とイベントを受け取ります。
+- 複数のクライアントが同時に接続できます（KikuLink のウィンドウもその 1 つです）。どのクライアントも同じ状態とイベントを受け取ります。
 - コアが動いているかどうかは、コアの mutex ではなくパイプで確認してください。パイプがなければ、コアは動いていません。
-- `BLUECASTER_INSTANCE=<name>` を付けて起動した開発ビルドは、代わりに `\\.\pipe\bluecaster-<SID>-<name>` で待ち受けます。そのため、インストール済みの BlueCaster と同時に動かせます。
+- `KIKULINK_INSTANCE=<name>` を付けて起動した開発ビルドは、代わりに `\\.\pipe\kikulink-<SID>-<name>` で待ち受けます。そのため、インストール済みの KikuLink と同時に動かせます。
 
 {: .note }
-2.0.x までは、パイプの名前は `\\.\pipe\a2dpwb-<user SID>` でした。BlueCaster 3.0.0 は **両方** の名前で待ち受け、古い名前でも 3.0.0 のリリース後少なくとも 6 か月は待ち受けます。クライアントはまず `bluecaster-<user SID>` を試し、見つからなければ古い名前を使ってください。プロトコルのバージョンは 1 のままです。
+2.0.x までは、パイプの名前は `\\.\pipe\a2dpwb-<user SID>` でした。KikuLink は **両方** の名前で待ち受け、古い名前でも 3.0.0 のリリース後少なくとも 6 か月は待ち受けます。クライアントはまず `kikulink-<user SID>` を試し、見つからなければ古い名前を使ってください。プロトコルのバージョンは 1 のままです。
 
 ### サービスのパイプ {#the-service-pipe}
 
-BlueCaster サービスは、サインイン画面で Bluetooth のキーボードとマウスを使えるようにする、開発者モードの試作機能です。サービスをインストールした PC では、コアは Windows サービスとして動きます。この場合、ユーザーごとのパイプはありません。代わりに、コアはすべてのユーザーに共通のパイプを 1 つ提供します。
+KikuLink サービスは、サインイン画面で Bluetooth のキーボードとマウスを使えるようにする、開発者モードの試作機能です。サービスをインストールした PC では、コアは Windows サービスとして動きます。この場合、ユーザーごとのパイプはありません。代わりに、コアはすべてのユーザーに共通のパイプを 1 つ提供します。
 
 ```
-\\.\pipe\bluecaster-service
+\\.\pipe\kikulink-service
 ```
 
 #### パイプを見つけて開く {#finding-and-opening-the-pipe}
 
-- まず `bluecaster-<user SID>` を試し、見つからなければ `bluecaster-service` を試してください。
+- まず `kikulink-<user SID>` を試し、見つからなければ `kikulink-service` を試してください。
 - サービスは古い名前のパイプを提供しません。
 - フレーム、ハンドシェイク、リクエストは、どちらのパイプでも同じです。
 - パイプは `GENERIC_READ | FILE_WRITE_DATA` だけで開いてください。パイプのモードを変える場合は、`FILE_WRITE_ATTRIBUTES` を加えます。
@@ -64,14 +64,14 @@ BlueCaster サービスは、サインイン画面で Bluetooth のキーボー�
 
 #### 接続先を確認する {#checking-the-server}
 
-接続先が本当に BlueCaster かどうかは、パイプのサーバープロセス ID（`GetNamedPipeServerProcessId`）と `BlueCaster` サービスのプロセス ID（`QueryServiceStatusEx`）を比べて確認してください。サービスが停止している間は、別のプログラムが同じ名前のパイプを作成できます。
+接続先が本当に KikuLink かどうかは、パイプのサーバープロセス ID（`GetNamedPipeServerProcessId`）と `KikuLink` サービスのプロセス ID（`QueryServiceStatusEx`）を比べて確認してください。サービスが停止している間は、別のプログラムが同じ名前のパイプを作成できます。
 
 #### 動作が異なるリクエスト {#requests-that-behave-differently}
 
 | エラー | 返るとき | 対処 |
 |:--|:--|:--|
-| `ipc.needs_admin` | 開発者モード、アダプターのドライバー、キーボードとマウスの追加など、PC 全体に関わる変更のリクエスト。ツールから管理者の承認を与えることはできない | BlueCaster のウィンドウで変更するよう、ユーザーに依頼する。BlueCaster のウィンドウが Windows に承認を求める |
-| `ipc.not_in_service` | コアがサービスとして動いているときの一部のリクエスト。`app.quit` もその 1 つ（キーボードとマウスを使えるように、サービスは動き続ける必要があるため） | 代わりに `app.close` を使う。`app.close` はストリーミングを止め、BlueCaster のウィンドウとトレイのアイコンを閉じる |
+| `ipc.needs_admin` | 開発者モード、アダプターのドライバー、キーボードとマウスの追加など、PC 全体に関わる変更のリクエスト。ツールから管理者の承認を与えることはできない | KikuLink のウィンドウで変更するよう、ユーザーに依頼する。KikuLink のウィンドウが Windows に承認を求める |
+| `ipc.not_in_service` | コアがサービスとして動いているときの一部のリクエスト。`app.quit` もその 1 つ（キーボードとマウスを使えるように、サービスは動き続ける必要があるため） | 代わりに `app.close` を使う。`app.close` はストリーミングを止め、KikuLink のウィンドウとトレイのアイコンを閉じる |
 
 ### フレーム {#frames}
 
@@ -91,7 +91,7 @@ BlueCaster サービスは、サインイン画面で Bluetooth のキーボー�
    `client` には任意の名前とバージョンを指定します。この値はコアのログに記録されます。
 2. コアは `welcome` で応答します。プロトコルのバージョンが違う場合や hello がない場合は、`reject` で応答してパイプを閉じます。
    ```json
-   {"type": "welcome", "protocol": 1, "server": "bluecaster-core/2.0.2-beta.12", "features": ["rfcomm"]}
+   {"type": "welcome", "protocol": 1, "server": "kikulink-core/2.0.2-beta.12", "features": ["rfcomm"]}
    {"type": "reject", "reason": "protocol 2 not supported (core speaks 1)"}
    ```
 3. コアは状態全体を含む `snapshot` を送り、その後は `event` を送ります。
@@ -101,7 +101,7 @@ BlueCaster サービスは、サインイン画面で Bluetooth のキーボー�
 ```mermaid
 sequenceDiagram
     participant C as クライアント
-    participant B as bluecaster-core
+    participant B as kikulink-core
     C->>B: hello (protocol 1)
     alt プロトコルが一致
         B-->>C: welcome (features)
@@ -145,7 +145,7 @@ sequenceDiagram
 
 ### 使用中のアダプター {#the-active-adapter}
 
-`adapter.active` は、BlueCaster が使用中の USB アダプターです。アダプターを開いていないとき（最初のスキャンや接続の前、Bluetooth の再起動中）は `null` になります。
+`adapter.active` は、KikuLink が使用中の USB アダプターです。アダプターを開いていないとき（最初のスキャンや接続の前、Bluetooth の再起動中）は `null` になります。
 
 ```json
 "active": {"display_name": "RTL8761BU (0x2357:0x0604)", "windows_name": "TP-Link UB500 Adapter", "vid": 9047, "pid": 1540, "vendor": "Realtek", "chip": "RTL8761BU", "bt_version": "5.1"}
@@ -184,7 +184,7 @@ sequenceDiagram
 ```
 
 - `code` はプログラム向けの値です（`adapter.driver_missing`、`app.streaming`、...）。
-- `message` は BlueCaster の言語ファイル（[`app/lang`](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/app/lang)）の翻訳キーと printf 形式の引数です。状態に含まれるステータスのテキストも同じ形式です。
+- `message` は KikuLink の言語ファイル（[`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/lang)）の翻訳キーと printf 形式の引数です。状態に含まれるステータスのテキストも同じ形式です。
 - ツールは、言語ファイルでキーを引いても、コードに応じて独自のテキストを表示しても構いません。
 
 ### メソッド {#methods}
@@ -216,7 +216,7 @@ sequenceDiagram
 
 #### 注意して使うメソッド {#use-with-care}
 
-BlueCaster のウィンドウが使う次のメソッドは、ツールでは注意して使ってください。
+KikuLink のウィンドウが使う次のメソッドは、ツールでは注意して使ってください。
 
 - `profile.save` / `profile.delete`
 - `settings.set`: 設定を **すべて** 置き換えます。最新の `settings` に変更を加えて送ってください。一部だけのオブジェクトは決して送らないでください。
@@ -240,7 +240,7 @@ BlueCaster のウィンドウが使う次のメソッドは、ツールでは注
 
 ## RFCOMM パススルー {#rfcomm-passthrough}
 
-`welcome.features` に `"rfcomm"` があるとき（2.0.2-beta.10 以降）に使えます。RFCOMM パススルーを使うと、ツールは BlueCaster の既存のリンクを通して、ヘッドホン自身の RFCOMM サービス（メーカーの操作アプリ: バッテリー、ノイズコントロール、EQ）を利用できます。BlueCaster 経由で接続したヘッドホンは、Windows 自身からは見えません。
+`welcome.features` に `"rfcomm"` があるとき（2.0.2-beta.10 以降）に使えます。RFCOMM パススルーを使うと、ツールは KikuLink の既存のリンクを通して、ヘッドホン自身の RFCOMM サービス（メーカーの操作アプリ: バッテリー、ノイズコントロール、EQ）を利用できます。KikuLink 経由で接続したヘッドホンは、Windows 自身からは見えません。
 
 ### チャネルを開く {#opening-a-channel}
 
@@ -250,7 +250,7 @@ BlueCaster のウィンドウが使う次のメソッドは、ツールでは注
 - `uuid` は 128 ビットの完全な UUID か、Bluetooth のベース UUID 上の 16 ビットの `"xxxx"` です。
 - ほかの open の処理を待つ場合も、応答は 20 秒以内に返ります。少なくとも 25 秒は待ってください。
 - エラー: `rfcomm.not_connected`、`rfcomm.service_not_found`、`rfcomm.service_reserved`、`rfcomm.open_failed`、`rfcomm.busy`。
-- ヘッドセットとハンズフリーのサービス（`1108`、`1112`、`111E`、`111F`）は、どちらの UUID の形式で指定しても `rfcomm.service_reserved` で拒否されます。BlueCaster がヘッドセットマイクに使うためです。
+- ヘッドセットとハンズフリーのサービス（`1108`、`1112`、`111E`、`111F`）は、どちらの UUID の形式で指定しても `rfcomm.service_reserved` で拒否されます。KikuLink がヘッドセットマイクに使うためです。
 - RFCOMM パススルーには Classic（A2DP）の接続が必要です。LE Audio で接続したデバイスでは、`rfcomm.open` は常に `rfcomm.not_connected` を返します。
 
 ### 送信と受信 {#sending-and-receiving}
@@ -293,20 +293,20 @@ BlueCaster のウィンドウが使う次のメソッドは、ツールでは注
 | `le_audio` | LE Audio のヘッドホンから届いたイベントでは `true` |
 
 - ヘッドホンは、再生中かどうかを自分で判断して `play` か `pause` を送ります。この判断は最新でないことがあります。再生と一時停止を切り替えるだけなら、両方を同じように扱ってください。
-- BlueCaster は、再生/一時停止、次へ、前へ、停止をこれまでどおりメディアキーとして Windows に渡します。ツールがボタンを自分で処理する場合は、**オーディオデバイス > オーディオデバイスのボタンで再生を操作** をオフにするようユーザーに案内してください。この設定がオフでもイベントは届きます。
+- KikuLink は、再生/一時停止、次へ、前へ、停止をこれまでどおりメディアキーとして Windows に渡します。ツールがボタンを自分で処理する場合は、**オーディオデバイス > オーディオデバイスのボタンで再生を操作** をオフにするようユーザーに案内してください。この設定がオフでもイベントは届きます。
 
 ## 簡易操作 {#quick-controls}
 
 `welcome.features` に `"tool_controls"` があるときに使えます。どのメソッドも設定を 1 つだけ変えるので、ツールがプロファイル全体を送る必要はありません。
 
 {: .warning }
-**BlueCaster 3.1 までは試験的な機能です。** フィードバックに応じて、メソッド名やパラメーターが変わることがあります。互換性のない変更では、`"tool_controls"` を新しい機能名に置き換えます。これにより、ツールはコアが対応しているバージョンを判別できます。
+**KikuLink 3.1 までは試験的な機能です。** フィードバックに応じて、メソッド名やパラメーターが変わることがあります。互換性のない変更では、`"tool_controls"` を新しい機能名に置き換えます。これにより、ツールはコアが対応しているバージョンを判別できます。
 
 ### すべての簡易操作に共通 {#for-every-quick-control}
 
 - `name` は保存済みのプロファイルの名前です。省略すると、ストリーミング中のプロファイルが対象になります。何もストリーミングしていなければ、アクティブなプロファイルが対象です。
 - 存在しない名前を指定すると `profile.not_found` が返ります。
-- 変更はプロファイルに保存され、BlueCaster のウィンドウで変えたときと同じようにストリームに反映されます。すべてのクライアントに `profiles` イベントが届きます。
+- 変更はプロファイルに保存され、KikuLink のウィンドウで変えたときと同じようにストリームに反映されます。すべてのクライアントに `profiles` イベントが届きます。
 - 今と同じ値を送っても何も変わりません。
 
 ### マイク {#microphone}
@@ -336,10 +336,10 @@ BlueCaster のウィンドウが使う次のメソッドは、ツールでは注
 - **新しいフィールド。** コアは、状態やイベントに今後もフィールドを追加します。
   - 不明なフィールドは無視し、それを理由にメッセージを拒否しないでください。
   - イベントの種類も同じように追加されます。知らない `kind` のイベントは読み飛ばしてください。
-- **3.0.0 での名前の変更**（[#193](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/193)）:
-  - パイプは `\\.\pipe\bluecaster-<SID>` になります。まず `bluecaster-<SID>` を試し、見つからなければ `a2dpwb-<SID>` を使ってください。
+- **パイプと mutex の名前**（upstream #193）:
+  - パイプは `\\.\pipe\kikulink-<SID>` です。まず `kikulink-<SID>` を試し、見つからなければ `a2dpwb-<SID>` を使ってください。
   - コアは 3.0.0 のリリース後も少なくとも 6 か月は、同じプロトコルで `\\.\pipe\a2dpwb-<SID>` でも待ち受けます。廃止する際は、事前にリリースノートで告知します。
-  - コアの mutex は `Local\BlueCaster_Core` になります。同じ期間は `Local\A2DPWB_v2_Core` も保持し、両方の廃止は同時に告知します。
+  - コアの mutex は `Local\KikuLink_Core` です。同じ期間は `Local\A2DPWB_v2_Core` も保持し、両方の廃止は同時に告知します。
 
 ## 例 {#example}
 
@@ -350,7 +350,7 @@ import json, struct, subprocess
 
 sid = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"],
                      capture_output=True, text=True).stdout.strip().split(",")[1].strip('"')
-pipe = open(rf"\\.\pipe\bluecaster-{sid}", "r+b", buffering=0)
+pipe = open(rf"\\.\pipe\kikulink-{sid}", "r+b", buffering=0)
 
 def send(msg):
     b = json.dumps(msg).encode()
@@ -383,4 +383,4 @@ while True:
         break
 ```
 
-インストール済みの BlueCaster に影響を与えずにツールを試すには、`BLUECASTER_INSTANCE` と `BLUECASTER_CONFIG_DIR` を設定して開発ビルドを実行し（[ビルド](building)を参照）、そのパイプに接続してください。
+インストール済みの KikuLink に影響を与えずにツールを試すには、`KIKULINK_INSTANCE` と `KIKULINK_CONFIG_DIR` を設定して開発ビルドを実行し（[ビルド](building)を参照）、そのパイプに接続してください。

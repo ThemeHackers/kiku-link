@@ -1,15 +1,15 @@
-//! bluecaster-driver.exe: puts a USB Bluetooth adapter on Windows' WinUSB driver
+//! kikulink-driver.exe: puts a USB Bluetooth adapter on Windows' WinUSB driver
 //! and back (win-sys::driver), for the core service and the UI.
 //!
 //! ```text
-//! bluecaster-driver list [--all] [--out <file>]
-//! bluecaster-driver state <instance-id> [--out <file>]
-//! bluecaster-driver assign <instance-id> [--progress <file>] [--out <file>]
-//! bluecaster-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--out <file>]
-//! bluecaster-driver restore --records <dir> [--unrecorded] [--out <file>]
-//! bluecaster-driver unrecorded --records <dir> [--out <file>]
-//! bluecaster-driver windows-keys <radio-address> [--out <file>]
-//! bluecaster-driver remove-cable <setup> [--hifi] [--out <file>]
+//! kikulink-driver list [--all] [--out <file>]
+//! kikulink-driver state <instance-id> [--out <file>]
+//! kikulink-driver assign <instance-id> [--progress <file>] [--out <file>]
+//! kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--out <file>]
+//! kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
+//! kikulink-driver unrecorded --records <dir> [--out <file>]
+//! kikulink-driver windows-keys <radio-address> [--out <file>]
+//! kikulink-driver remove-cable <setup> [--hifi] [--out <file>]
 //! ```
 //!
 //! The result is one JSON object on stdout (and in `--out`), logs go to
@@ -22,7 +22,7 @@
 //! devices paired with it. It needs administrator rights too; the keys go to
 //! stdout and `--out` only, never to the log.
 //!
-//! `restore --keys <file>` first writes BlueCaster's link keys from that file
+//! `restore --keys <file>` first writes KikuLink's link keys from that file
 //! (`{"radio": "<address>", "keys": [{"address", "key"}]}`) to Windows,
 //! for the devices Windows paired with that radio too, while the adapter is
 //! still on WinUSB: Windows' Bluetooth reads them when the radio starts, so
@@ -103,14 +103,14 @@ mod exit {
 }
 
 const USAGE: &str = "usage:
-  bluecaster-driver list [--all] [--out <file>]
-  bluecaster-driver state <instance-id> [--out <file>]
-  bluecaster-driver assign <instance-id> [--progress <file>] [--out <file>]
-  bluecaster-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--out <file>]
-  bluecaster-driver restore --records <dir> [--unrecorded] [--out <file>]
-  bluecaster-driver unrecorded --records <dir> [--out <file>]
-  bluecaster-driver windows-keys <radio-address> [--out <file>]
-  bluecaster-driver remove-cable <setup> [--hifi] [--out <file>]
+  kikulink-driver list [--all] [--out <file>]
+  kikulink-driver state <instance-id> [--out <file>]
+  kikulink-driver assign <instance-id> [--progress <file>] [--out <file>]
+  kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--out <file>]
+  kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
+  kikulink-driver unrecorded --records <dir> [--out <file>]
+  kikulink-driver windows-keys <radio-address> [--out <file>]
+  kikulink-driver remove-cable <setup> [--hifi] [--out <file>]
 every command: [--log <file>] [--verbose]";
 
 #[derive(Debug, PartialEq)]
@@ -180,7 +180,7 @@ fn main() -> ExitCode {
     let (log, verbose, argv) = log_args(std::env::args().skip(1).collect());
     init_logging(log.as_deref(), verbose);
     tracing::info!(
-        "bluecaster-driver {} ({}), elevated {}: {}",
+        "kikulink-driver {} ({}), elevated {}: {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::ARCH,
         win_sys::elevation::is_elevated(),
@@ -592,7 +592,7 @@ fn restore(instance_id: &str, previous: Option<&str>, keys: Option<&std::path::P
     }
 }
 
-/// BlueCaster's keys from the file of `restore --keys`
+/// KikuLink's keys from the file of `restore --keys`
 #[derive(Debug, Default)]
 struct KeysToWrite {
     link: Vec<win_sys::bt_keys::WindowsLinkKey>,
@@ -611,7 +611,7 @@ fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     Some(out)
 }
 
-/// The file of `restore --keys`: the radio, BlueCaster's link keys and, if
+/// The file of `restore --keys`: the radio, KikuLink's link keys and, if
 /// asked for, its LE keys as Windows keeps them (`windows-keys`' format)
 fn parse_keys(path: &std::path::Path) -> Result<([u8; 6], KeysToWrite), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -737,8 +737,8 @@ fn plan_record(text: &str) -> RecordPlan {
     let Some(instance_id) = value.get("instance_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
         return RecordPlan::Skip { reason: "not_a_record", remove: false };
     };
-    // The adapter was on WinUSB (Zadig's, or another tool's) before BlueCaster
-    // was asked to assign it: nothing of BlueCaster's to undo
+    // The adapter was on WinUSB (Zadig's, or another tool's) before KikuLink
+    // was asked to assign it: nothing of KikuLink's to undo
     if value.get("already_winusb").and_then(Value::as_bool) == Some(true) {
         return RecordPlan::Skip { reason: "winusb_before", remove: true };
     }
@@ -1001,7 +1001,7 @@ struct StateJson {
     driver: DriverJson,
     problem_code: Option<u32>,
     interface_guids: Vec<String>,
-    bluecaster_interface: bool,
+    kikulink_interface: bool,
 }
 
 impl From<&DriverState> for StateJson {
@@ -1013,7 +1013,7 @@ impl From<&DriverState> for StateJson {
             driver: DriverJson::from(&s.driver),
             problem_code: s.problem_code,
             interface_guids: s.interface_guids.clone(),
-            bluecaster_interface: s.has_bluecaster_interface(),
+            kikulink_interface: s.has_kikulink_interface(),
         }
     }
 }
@@ -1182,7 +1182,7 @@ mod tests {
 
     #[test]
     fn the_stage_file_is_what_the_core_reads() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-driver-stage-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-driver-stage-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("driver-progress.json");
         // No --progress: nothing is written
@@ -1209,11 +1209,11 @@ mod tests {
 
     #[test]
     fn log_options_come_out_first() {
-        let argv: Vec<String> = ["assign", "--log", r"C:\l\bluecaster-driver.log", "X", "--verbose", "--out", "o.json"]
+        let argv: Vec<String> = ["assign", "--log", r"C:\l\kikulink-driver.log", "X", "--verbose", "--out", "o.json"]
             .map(String::from)
             .into();
         let (log, verbose, rest) = log_args(argv);
-        assert_eq!(log, Some(PathBuf::from(r"C:\l\bluecaster-driver.log")));
+        assert_eq!(log, Some(PathBuf::from(r"C:\l\kikulink-driver.log")));
         assert!(verbose);
         assert_eq!(rest, ["assign", "X", "--out", "o.json"]);
         let (log, verbose, _) = log_args(vec!["list".into()]);
@@ -1276,9 +1276,9 @@ mod tests {
         assert!(args(&["list", "--force"]).is_err());
         assert!(args(&["format"]).is_err());
         assert_eq!(
-            args(&["restore", "--records", r"C:\u\BlueCaster\driver", "--out", "o.json"]).unwrap(),
+            args(&["restore", "--records", r"C:\u\KikuLink\driver", "--out", "o.json"]).unwrap(),
             Args {
-                command: Command::RestoreRecords { dir: PathBuf::from(r"C:\u\BlueCaster\driver"), unrecorded: false },
+                command: Command::RestoreRecords { dir: PathBuf::from(r"C:\u\KikuLink\driver"), unrecorded: false },
                 out: Some(PathBuf::from("o.json")),
                 progress: None
             }
@@ -1341,7 +1341,7 @@ mod tests {
         let (code, v) = restore_records(std::path::Path::new(r"Z:\no\such\folder"), false);
         assert_eq!(code, exit::OK);
         assert_eq!(v["adapters"].as_array().unwrap().len(), 0);
-        let dir = std::env::temp_dir().join(format!("bluecaster_driver_records_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink_driver_records_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.json"), r#"{"instance_id":"USB\\X","already_winusb":true}"#).unwrap();
         std::fs::write(dir.join("b.json"), "not json").unwrap();
@@ -1380,7 +1380,7 @@ mod tests {
 
     #[test]
     fn previous_from_file() {
-        let path = std::env::temp_dir().join(format!("bluecaster_driver_prev_{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("kikulink_driver_prev_{}.json", std::process::id()));
         // With a BOM, as PowerShell's Out-File writes it
         std::fs::write(&path, "\u{FEFF}{\"inf_name\":\"bth.inf\",\"version\":\"10.0.1\",\"service\":\"BTHUSB\"}")
             .unwrap();

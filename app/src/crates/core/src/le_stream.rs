@@ -1428,7 +1428,7 @@ pub fn broadcast_config(le: &LeRequest) -> Result<BroadcastConfig, String> {
 /// receivers and phone assistants that know it find it again after a
 /// restart; another PC broadcasting the same name gets another
 pub fn broadcast_id_of(computer: &str, name: &str, code: &str, layout: broadcast::BroadcastLayout) -> u32 {
-    broadcast::stable_broadcast_id(&format!("BlueCaster\0{computer}\0{name}\0{code}\0{}", layout.as_str()))
+    broadcast::stable_broadcast_id(&format!("KikuLink\0{computer}\0{name}\0{code}\0{}", layout.as_str()))
 }
 
 /// Set-ups of a broadcast after its adapter stopped working: a reset or
@@ -2456,7 +2456,7 @@ mod tests {
 
     #[test]
     fn a_wav_microphone_is_written_through_the_voice_link() {
-        let path = std::env::temp_dir().join(format!("bluecaster-le-mic-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("kikulink-le-mic-{}.wav", std::process::id()));
         let (_producer, consumer) = rtrb::RingBuffer::new(8);
         let rx = LeRxHandle {
             consumer,

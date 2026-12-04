@@ -27,18 +27,18 @@ Ejecute el instalador sobre la v1. Los perfiles, los emparejamientos con los aur
 - El instalador desinstala la v1, pero conserva la carpeta de configuración.
 - Un adaptador que ya tiene WinUSB (instalado con Zadig) lo conserva.
 - Si **Iniciar con Windows** estaba activado, Windows inicia ahora la versión nueva.
-- En su primer inicio, la v2 copia la configuración de la v1 en `%APPDATA%\BlueCaster\backup\v1\` antes de leerla.
+- En su primer inicio, la v2 copia la configuración de la v1 en `%APPDATA%\KikuLink\backup\v1\` antes de leerla.
 - Si los únicos adaptadores con WinUSB se configuraron con la v1, el desinstalador no tiene registro de ellos. **Restaurar el controlador Bluetooth original** aparece entonces desactivada de forma predeterminada.
 
 ## Actualizar desde la 2.0.x (A2DP Windows Bridge) {#from-2x}
 
-BlueCaster 3.0.0 es el nuevo nombre de A2DP Windows Bridge. Ejecute el instalador sobre la 2.0.x instalada. El instalador quita automáticamente la versión anterior y conserva la configuración.
+BlueCaster 3.0.0 fue el nuevo nombre de A2DP Windows Bridge. KikuLink es un fork de BlueCaster 3.0.x modificado por la comunidad, y su instalador realiza la misma actualización desde la 2.0.x: ejecútelo sobre la 2.0.x instalada. Quita automáticamente la versión anterior y conserva la configuración.
 
-- La entrada del menú Inicio y la de **Iniciar con Windows** pasan a llamarse «BlueCaster».
-- En el primer inicio, la 3.0.0 cambia el nombre de la carpeta `%APPDATA%\A2DPWB` a `%APPDATA%\BlueCaster` y ordena los archivos en subcarpetas (consulte [Configuración y archivos](architecture#settings-and-files)).
+- La entrada del menú Inicio y la de **Iniciar con Windows** pasan a llamarse «KikuLink».
+- En el primer inicio, KikuLink cambia el nombre de la carpeta `%APPDATA%\A2DPWB` a `%APPDATA%\KikuLink` y ordena los archivos en subcarpetas (consulte [Configuración y archivos](architecture#settings-and-files)).
 - `backup\v2\` guarda una copia de la configuración y los emparejamientos de la 2.0.x. Para volver a la 2.0.2, copie esos archivos de nuevo en `%APPDATA%\A2DPWB`.
 - Los auriculares pueden seguir mostrando el antiguo nombre Bluetooth «A2DPWB» hasta que los vuelva a emparejar.
-- La 3.0.0 cambió el nombre de la canalización con nombre del núcleo. Las herramientas que se comunican con el núcleo deben usar el nombre nuevo (consulte [Integración (IPC)](integration)).
+- El cambio de nombre de la 3.0 también cambió el nombre de la canalización con nombre del núcleo. Las herramientas que se comunican con el núcleo deben usar el nombre nuevo (consulte [Integración (IPC)](integration)).
 
 ## Configuración de versiones anteriores {#usage-earlier}
 
@@ -86,13 +86,13 @@ La v2 lee las claves de enlace que guardó la v1, así que los auriculares empar
 - **ASUS BT400**: informado en la v1 (1.0.12–1.0.17) con Windows 10 22H2.
 - **Adaptador «MA530»**: informado en la v1.0.9. **Llaves UGREEN Bluetooth 5.4 y 6.0**: informadas en la 2.0.1.
 - **Grado GW100x**: la 1.0.9 no tenía codificador aptX Adaptive y enviaba aptX clásico.
-- **LHDC V5**: se confirmó por primera vez a 1000 kbps / 192 kHz en la v1.1.1-beta.1 ([#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50)). La v2 usa el mismo codificador.
-- **aptX Adaptive**: se confirmó por primera vez con unos EarFun Air Pro 4+ a 48 kHz en la 2.0.2-beta.6 ([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)).
+- **LHDC V5**: se confirmó por primera vez a 1000 kbps / 192 kHz en la v1.1.1-beta.1 (upstream #50). La v2 usa el mismo codificador.
+- **aptX Adaptive**: se confirmó por primera vez con unos EarFun Air Pro 4+ a 48 kHz en la 2.0.2-beta.6 (upstream #86).
 - **OPPO Enco Free4**: la petición única de Hi-Res de la 2.0.2-beta.18 aún no se ha confirmado con estos auriculares.
 - **Huawei FreeBuds Pro 4**: en la 1.0.16 solo ofrecían SBC y AAC. Las versiones posteriores los pasan al modo «prioridad a la calidad de sonido» cuando se elige LDAC.
 - **Huawei FreeBuds Neo**: en la 2.0.1 solo ofrecían SBC y AAC. LDAC funciona desde la 2.0.2-beta.13.
 - **EDIFIER W820NB**: LDAC fallaba en la 1.0.16. La 1.0.17 incluyó una corrección, pero aún no se ha confirmado.
-- **EncoDeck**: el paso directo RFCOMM para los ajustes de los auriculares requiere BlueCaster 2.0.2-beta.10 o posterior.
+- **EncoDeck**: el paso directo RFCOMM para los ajustes de los auriculares requiere A2DP Windows Bridge 2.0.2-beta.10 o posterior.
 
 ## Informes sobre el lado inalámbrico hasta ahora {#wireless-reports}
 
@@ -113,7 +113,7 @@ Todos los informes sobre el lado inalámbrico recibidos hasta ahora, agrupados s
 |:--|:--|:--|
 | **Entorno**: la radio, la colocación, otro dispositivo | Alrededor de un tercio | Wi-Fi de 2.4 GHz en los mismos canales, un receptor de ratón gaming junto al adaptador, un segundo adaptador Bluetooth activo, conexión doble y una app complementaria en ejecución, una tasa de bits sin margen en auriculares true wireless, una señal débil de unos auriculares de botón pequeños, un archivo de firmware que era una página web guardada |
 | **Auriculares**: lo que ofrecen a un PC | Alrededor de un cuarto | LDAC solo tras el modo de calidad de sonido de Huawei, LHDC V5 limitado a 400 kbps por el modo propio de los auriculares, Hi-Res configurado por el protocolo de OPPO, un códec reservado para el teléfono |
-| **Aplicación**: un error de BlueCaster, todos corregidos | Menos de la mitad | Audio enviado más rápido que en tiempo real con un cable virtual, tirones tras Desconectar > Conectar, una pila Bluetooth obsoleta tras la suspensión o muchos reinicios, el enlace mantenido tras Desconectar, auriculares que inician la conexión tomados por una clave incorrecta, una caché de códecs que ocultaba LDAC, adaptadores no reconocidos (un chip, una clase USB, una vinculación de controlador que aún no estaba activa) |
+| **Aplicación**: un error de KikuLink, todos corregidos | Menos de la mitad | Audio enviado más rápido que en tiempo real con un cable virtual, tirones tras Desconectar > Conectar, una pila Bluetooth obsoleta tras la suspensión o muchos reinicios, el enlace mantenido tras Desconectar, auriculares que inician la conexión tomados por una clave incorrecta, una caché de códecs que ocultaba LDAC, adaptadores no reconocidos (un chip, una clase USB, una vinculación de controlador que aún no estaba activa) |
 
 Lo que destaca:
 

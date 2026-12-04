@@ -18,13 +18,13 @@ nav_order: 2
 
 ## Das Fenster
 
-Das Fenster zeigt Ihre Geräte, und Sie wählen dort deren Codecs und Einstellungen. Starten Sie **BlueCaster** über das Startmenü oder mit `bluecaster.exe`.
+Das Fenster zeigt Ihre Geräte, und Sie wählen dort deren Codecs und Einstellungen. Starten Sie **KikuLink** über das Startmenü oder mit `kikulink.exe`.
 
 - Das Menü links führt zu den Seiten: Start, Codecs, Audiogeräte, Adapter, Diagnose, Einstellungen und Info. In einem schmalen Fenster zeigt das Menü nur Symbole.
 - Der Entwicklermodus fügt weitere Seiten hinzu (siehe [Erweiterte Funktionen und Entwicklermodus](advanced)).
 
 {: .note }
-Wenn Sie das Fenster schließen, endet das Streaming nicht. Das Fenster ist nur eine Ansicht von `bluecaster-core.exe`, das im Hintergrund weiterläuft (siehe [Infobereich und Flyout](#tray)).
+Wenn Sie das Fenster schließen, endet das Streaming nicht. Das Fenster ist nur eine Ansicht von `kikulink-core.exe`, das im Hintergrund weiterläuft (siehe [Infobereich und Flyout](#tray)).
 
 ### Start
 
@@ -74,13 +74,13 @@ Bei ausgeschalteter automatischer Auswahl wählen Sie mit einem Klick auf eine K
 - Die Wahl wird sofort gespeichert, und ein streamendes Gerät verbindet sich mit dem neuen Codec neu. Die nächste Wahl wartet, bis das Gerät wieder verbunden ist.
 - Sie können auch eine Karte wählen, die das Gerät nicht unterstützt. Lehnt das Gerät den Codec ab, endet die Verbindung mit einer Fehlermeldung. Wählen Sie eine andere Karte, oder schalten Sie die automatische Auswahl ein.
 - Beendet der Codec eine Verbindung, nennen Start, die Seitenleiste und der Infobereich die Ursache in wenigen Worten, z. B. *LDAC nicht unterstützt*.
-- Bietet das Gerät einen gewählten Codec später nicht mehr an (etwa weil Ohrhörer auf einen anderen Codec umgestellt wurden), verwendet BlueCaster die erste Karte in der Reihenfolge des Geräts, die das Gerät unterstützt (siehe [Ausdrücklich gewählter Codec wird nicht angeboten](#codec-fallback)).
+- Bietet das Gerät einen gewählten Codec später nicht mehr an (etwa weil Ohrhörer auf einen anderen Codec umgestellt wurden), verwendet KikuLink die erste Karte in der Reihenfolge des Geräts, die das Gerät unterstützt (siehe [Ausdrücklich gewählter Codec wird nicht angeboten](#codec-fallback)).
 
 #### Codec-Reihenfolge {#codec-order}
 
 - Ziehen Sie die Karten eines Geräts, um seine Codecs in Ihre eigene Reihenfolge zu bringen. Bei ausgeschalteter automatischer Auswahl geht es auch mit Alt und einer Pfeiltaste auf einer Karte.
-- BlueCaster verwendet die erste unterstützte Karte für die automatische Auswahl, für ein Gerät ohne gewählten Codec und anstelle eines gewählten Codecs, den das Gerät nicht unterstützt.
-- FastStream verwendet BlueCaster nur, wenn Sie es wählen, egal wo seine Karte steht.
+- KikuLink verwendet die erste unterstützte Karte für die automatische Auswahl, für ein Gerät ohne gewählten Codec und anstelle eines gewählten Codecs, den das Gerät nicht unterstützt.
+- FastStream verwendet KikuLink nur, wenn Sie es wählen, egal wo seine Karte steht.
 - **Codec-Reihenfolge zurücksetzen** stellt die Standardreihenfolge wieder her.
 
 #### Einstellungen je Codec {#codec-settings}
@@ -119,33 +119,33 @@ Der Entwicklermodus fügt weitere Codec-Optionen hinzu, etwa den Frame-Aufbau vo
 
 OPPO-Ohrhörer können LHDC V5 mit höherer Bitrate streamen, sobald Hi-Res eingeschaltet ist.
 
-- Streamt LHDC V5 an OPPO-Ohrhörer, die eine Spitzenbitrate aufführen, bittet BlueCaster sie einmal, Hi-Res einzuschalten. Das gilt nicht mit der Qualität **Niedrig** oder mit ABR.
+- Streamt LHDC V5 an OPPO-Ohrhörer, die eine Spitzenbitrate aufführen, bittet KikuLink sie einmal, Hi-Res einzuschalten. Das gilt nicht mit der Qualität **Niedrig** oder mit ABR.
 - Die Ohrhörer verbinden sich dafür einmal neu, und Start zeigt an, wenn Hi-Res ihre Bitrate erhöht hat.
-- Hat Hi-Res die Bitrate nicht erhöht, schaltet BlueCaster Hi-Res wieder aus.
+- Hat Hi-Res die Bitrate nicht erhöht, schaltet KikuLink Hi-Res wieder aus.
 
 #### Anrufcodecs {#call-codecs}
 
 Solange das Mikrofon eines klassischen Geräts geöffnet ist, zeigen die Karten statt der Musikcodecs die Anrufcodecs: LC3 (32 kHz), mSBC (16 kHz) und CVSD (8 kHz).
 
 - Bei automatischer Auswahl wählt die Anrufverbindung den besten Codec, den beide Seiten unterstützen.
-- Bei ausgeschalteter automatischer Auswahl wählen Sie mit einem Klick auf eine Karte den Anrufcodec. Unterstützen die Kopfhörer ihn nicht, verwendet BlueCaster den nächstniedrigeren.
+- Bei ausgeschalteter automatischer Auswahl wählen Sie mit einem Klick auf eine Karte den Anrufcodec. Unterstützen die Kopfhörer ihn nicht, verwendet KikuLink den nächstniedrigeren.
 - Schließt sich das Mikrofon, kehren die Musikkarten zurück.
 
 Solange das Mikrofon eines LE-Audio-Geräts geöffnet ist, erscheint eine Karte **Mikrofon** (LC3, mono). Bei ausgeschalteter automatischer Auswahl stellt ihr **...** die Abtastrate des Mikrofons ein. Eine Änderung der Rate verbindet das Gerät neu.
 
 ### Audiogeräte {#audio-devices}
 
-Audiogeräte listet die Kopfhörer und Lautsprecher auf, an die BlueCaster streamen kann, jeweils mit eigenen Einstellungen.
+Audiogeräte listet die Kopfhörer und Lautsprecher auf, an die KikuLink streamen kann, jeweils mit eigenen Einstellungen.
 
 #### Gerät hinzufügen {#adding-a-device}
 
 1. Versetzen Sie die Kopfhörer in den Kopplungsmodus.
-2. Klicken Sie unter **Audiogerät hinzufügen** auf **Geräte suchen**. BlueCaster sucht 30 Sekunden lang nach Geräten in der Nähe.
-3. Klicken Sie neben dem Gerät auf **Hinzufügen**. BlueCaster speichert das Gerät und verbindet es.
+2. Klicken Sie unter **Audiogerät hinzufügen** auf **Geräte suchen**. KikuLink sucht 30 Sekunden lang nach Geräten in der Nähe.
+3. Klicken Sie neben dem Gerät auf **Hinzufügen**. KikuLink speichert das Gerät und verbindet es.
 
 - Findet die Suche ein Gerät nicht, geben Sie seine Adresse unter **Manuell:** ein und klicken Sie auf **Hinzufügen**.
-- Kopfhörer sehen den Adapter unter dem Namen Ihres Computers mit BlueCaster dahinter, z. B. *Taro-PC (BlueCaster)*.
-- Hat Windows das Gerät bereits gekoppelt, fragt BlueCaster zuerst nach. Eine Kopplung über diesen Adapter lässt sich übernehmen (siehe [Kopplungen aus Windows übernehmen](#import-pairings)).
+- Kopfhörer sehen den Adapter unter dem Namen Ihres Computers mit KikuLink dahinter, z. B. *Taro-PC (KikuLink)*.
+- Hat Windows das Gerät bereits gekoppelt, fragt KikuLink zuerst nach. Eine Kopplung über diesen Adapter lässt sich übernehmen (siehe [Kopplungen aus Windows übernehmen](#import-pairings)).
 
 {: .warning }
 Beim Entfernen eines Geräts werden auch seine Einstellungen und seine Kopplung gelöscht. Das Gerät muss dann neu gekoppelt werden, bevor es sich verbinden kann.
@@ -154,7 +154,7 @@ Beim Entfernen eines Geräts werden auch seine Einstellungen und seine Kopplung 
 
 | Einstellung | Funktion |
 |:------------|:---------|
-| **Ausgabequelle** | Der Ton, den BlueCaster an das Gerät sendet (siehe [Ausgabequelle](#output-source)) |
+| **Ausgabequelle** | Der Ton, den KikuLink an das Gerät sendet (siehe [Ausgabequelle](#output-source)) |
 | **Equalizer** | Ein parametrischer EQ für dieses Gerät (siehe [Equalizer](#equalizer)) |
 | **Eingangsquelle** | Das Mikrofon der Kopfhörer (siehe [Eingangsquelle](#input-source)) |
 
@@ -167,7 +167,7 @@ Beim Entfernen eines Geräts werden auch seine Einstellungen und seine Kopplung 
 
 **Eingangsquelle** schickt das Mikrofon der Kopfhörer an Windows, für Anrufe und Sprachchat.
 
-- BlueCaster spielt das Mikrofon in ein virtuelles Audiokabel wie VB-CABLE.
+- KikuLink spielt das Mikrofon in ein virtuelles Audiokabel wie VB-CABLE.
 - Die Liste nennt jedes Kabel nach der Seite, von der Apps aufnehmen (*CABLE Output* bei VB-CABLE). Wählen Sie diese in Ihren Apps als Mikrofon.
 - Solange das Gerät verbunden ist, ist dieses Kabel das Windows-Standardmikrofon. Wird das Gerät getrennt, kehrt der vorherige Standard zurück.
 
@@ -218,8 +218,8 @@ Ist ein Kabel installiert, spielt das Mikrofon eines neuen Geräts hinein: zuers
 | Keines, mit dem Ton eines Monitors oder Fernsehers und einer Soundkarte | Dem Monitor oder Fernseher | Die Soundkarte, auf **Aus** gestellt |
 
 - *CABLE Input* und *CABLE Output* sind die beiden Enden eines Kabels. Für eine virtuelle Ausgabequelle und das Mikrofon brauchen Sie also zwei Kabel: das Hi-Fi Cable für den Ton und VB-CABLE für das Mikrofon (siehe [Virtuelle Kabel](#virtual-cables)).
-- Installieren Sie später ein Kabel, richtet BlueCaster die Geräte neu ein, die es automatisch eingerichtet hat. Eine selbst gewählte Ausgabequelle oder ein selbst gewähltes Mikrofon bleibt unverändert.
-- Die Liste **Eingangsquelle** lässt das Kabel weg, das BlueCaster aufnimmt, und die Liste **Ausgabequelle** das Kabel, in das das Mikrofon spielt.
+- Installieren Sie später ein Kabel, richtet KikuLink die Geräte neu ein, die es automatisch eingerichtet hat. Eine selbst gewählte Ausgabequelle oder ein selbst gewähltes Mikrofon bleibt unverändert.
+- Die Liste **Eingangsquelle** lässt das Kabel weg, das KikuLink aufnimmt, und die Liste **Ausgabequelle** das Kabel, in das das Mikrofon spielt.
 
 Warnungen unter **Eingangsquelle**:
 
@@ -241,7 +241,7 @@ Warnungen unter **Eingangsquelle**:
 | Punkte in einer Datei speichern | **Exportieren**: im Format von Equalizer APO, das auch AutoEq und viele andere EQ-Apps verwenden |
 
 - Änderungen gelten während des Streamings, ohne neue Verbindung.
-- Damit Anhebungen nicht übersteuern, senkt BlueCaster den Pegel um die größte Anhebung der Kurve. Wenn Sie ein Band anheben, wird daher der Rest leiser, nicht dieses Band lauter.
+- Damit Anhebungen nicht übersteuern, senkt KikuLink den Pegel um die größte Anhebung der Kurve. Wenn Sie ein Band anheben, wird daher der Rest leiser, nicht dieses Band lauter.
 
 #### Alle Audiogeräte {#all-audio-devices}
 
@@ -274,7 +274,7 @@ Diagnose zeigt, wie gut die Verbindung läuft, und sammelt, was ein Fehlerberich
 
 1. Wählen Sie unter **Ausführliche Protokollierung** **Detailliert (debug)** oder **Alles (trace, 1 Stunde)**.
 2. Stellen Sie das Problem nach.
-3. Klicken Sie unter **Diagnosepaket** auf **Speichern…**, und wählen Sie, ob HCI-Mitschnitte enthalten sein sollen. BlueCaster speichert eine einzelne `.zip`-Datei mit den Protokollen, Absturzberichten, Systeminformationen, Einstellungen (nie die Verbindungsschlüssel) und dem HCI-Flugschreiber.
+3. Klicken Sie unter **Diagnosepaket** auf **Speichern…**, und wählen Sie, ob HCI-Mitschnitte enthalten sein sollen. KikuLink speichert eine einzelne `.zip`-Datei mit den Protokollen, Absturzberichten, Systeminformationen, Einstellungen (nie die Verbindungsschlüssel) und dem HCI-Flugschreiber.
 4. Klicken Sie auf **Auf GitHub melden**, um einen neuen Fehlerbericht zu öffnen, in dem die Diagnoseinformationen bereits eingetragen sind. Ziehen Sie das Paket hinein.
 
 - Debug bleibt 24 Stunden eingeschaltet, auch über Neustarts hinweg, und schaltet sich dann automatisch aus.
@@ -285,7 +285,7 @@ Lassen Sie HCI-Mitschnitte aus, sofern Sie nicht darum gebeten wurden. HCI-Mitsc
 
 #### Ständige Aufzeichnung {#always-recorded}
 
-BlueCaster zeichnet außerdem ständig einige Daten auf, damit sich auch ein Problem, das nur einmal aufgetreten ist, noch untersuchen lässt:
+KikuLink zeichnet außerdem ständig einige Daten auf, damit sich auch ein Problem, das nur einmal aufgetreten ist, noch untersuchen lässt:
 
 - **HCI-Flugschreiber**: die letzten Minuten des Bluetooth-Verkehrs, ohne Kopplungsschlüssel. Sie werden in `logs\hci\` gespeichert, sobald ein Stream fehlschlägt oder eine Verbindung abbricht. Die neuesten 10 Dateien bleiben erhalten.
 - **Absturzberichte**: ein Minidump und eine Textdatei in `logs\crash\`. Die neuesten 5 pro Programm bleiben erhalten.
@@ -298,22 +298,22 @@ Adapter zeigt Ihre USB-Bluetooth-Adapter und richtet deren Treiber und Firmware 
 #### Adapterliste {#adapter-list}
 
 - Jeder Adapter zeigt Chip, Adresse, USB-ID, Bluetooth-Version, **Treiber** und **Firmware**. Die Liste aktualisiert sich, wenn Sie einen Adapter ein- oder ausstecken.
-- **Treiber** ist **Originaltreiber** (der von Windows oder vom Hersteller installierte) oder **WinUSB-Treiber** (der, den BlueCaster verwendet).
-- Die meisten Adapter zeigen Adresse und Bluetooth-Version, sobald das Bluetooth von Windows oder BlueCaster sie verwendet hat. Realtek-Adapter zeigen ihre Adresse von Anfang an.
+- **Treiber** ist **Originaltreiber** (der von Windows oder vom Hersteller installierte) oder **WinUSB-Treiber** (der, den KikuLink verwendet).
+- Die meisten Adapter zeigen Adresse und Bluetooth-Version, sobald das Bluetooth von Windows oder KikuLink sie verwendet hat. Realtek-Adapter zeigen ihre Adresse von Anfang an.
 
 #### Treiber und Firmware {#adapter-driver-firmware}
 
 - **Durch WinUSB-Treiber ersetzen** / **Originaltreiber wiederherstellen** (siehe [Einrichtung](setup#winusb)). Windows fragt jedes Mal nach Administratorrechten.
-- Beim Wiederherstellen erhält Windows außerdem die neueren Kopplungen von BlueCaster für die Geräte, die Windows über diesen Adapter gekoppelt hatte. Diese Geräte verbinden sich in Windows dann ohne erneutes Koppeln.
+- Beim Wiederherstellen erhält Windows außerdem die neueren Kopplungen von KikuLink für die Geräte, die Windows über diesen Adapter gekoppelt hatte. Diese Geräte verbinden sich in Windows dann ohne erneutes Koppeln.
 - **Bluetooth-Chip** bietet **Firmware herunterladen**, **Downloadseite öffnen** und **Firmware-Ordner öffnen** (siehe [Firmware](setup#firmware)). Adapter anderer Hersteller zeigen, woher ihre Firmware kommt, etwa **Aus dem Treiber von MediaTek** oder **Nicht nötig**.
 - Ein Realtek-Adapter, dessen Firmware aus dem Windows-Treiber von Realtek kommt, zeigt **Eigene Firmware verwenden**. Mit **Firmware des Treibers verwenden** wechseln Sie zurück.
 
 {: .note }
 **Einschränkung:** Beim Wiederherstellen werden keine LE-Schlüssel nach Windows kopiert. Ein Gerät, das Windows über LE nutzt (LE Audio), muss in Windows neu gekoppelt werden. Im Entwicklermodus lässt sich das Kopieren der LE-Schlüssel ausprobieren (siehe [Debug](advanced#developer-debug)).
 
-#### Adapter, die BlueCaster nicht verwenden kann {#unsupported-adapters}
+#### Adapter, die KikuLink nicht verwenden kann {#unsupported-adapters}
 
-Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek und Qualcomm), behält seinen Treiber. Seine Schaltflächen für WinUSB und Firmware sind deaktiviert. Im Entwicklermodus können Sie ihm trotzdem WinUSB zuweisen und die Angaben des Chips für einen Bericht auslesen (siehe [Chip](advanced#developer-chip)).
+Ein Adapter, den KikuLink nicht verwenden kann (einige Modelle von MediaTek und Qualcomm), behält seinen Treiber. Seine Schaltflächen für WinUSB und Firmware sind deaktiviert. Im Entwicklermodus können Sie ihm trotzdem WinUSB zuweisen und die Angaben des Chips für einen Bericht auslesen (siehe [Chip](advanced#developer-chip)).
 
 #### Bluetooth und WLAN {#adapter-bluetooth-wifi}
 
@@ -337,7 +337,7 @@ Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek un
 | Updates | **Nach Updates suchen**, **Beim Start nach Updates suchen**, **Vorabversionen bei der Updatesuche einbeziehen**, **Jetzt aktualisieren** (siehe [Updates](#updates)) |
 | Erweitert | **Entwicklermodus** (siehe [Erweiterte Funktionen und Entwicklermodus](advanced#developer-mode)), **Einstellungsordner öffnen**, **Einrichtung ausführen** |
 
-**BlueCaster beenden** steht ganz unten. **Info** zeigt die Version, die Lizenzen und den Dialog der virtuellen Audiokabel.
+**KikuLink beenden** steht ganz unten. **Info** zeigt die Version, die Lizenzen und den Dialog der virtuellen Audiokabel.
 
 ### Einrichtung beim ersten Start
 
@@ -349,10 +349,10 @@ Der **Einrichtungsassistent** öffnet sich beim ersten Start, bis Sie ihn einmal
 
 ## Infobereich und Flyout {#tray}
 
-BlueCaster läuft im Infobereich weiter, mit oder ohne Fenster.
+KikuLink läuft im Infobereich weiter, mit oder ohne Fenster.
 
-- **Linksklick** auf das Symbol im Infobereich öffnet das Flyout: das Gerät und seinen Zustand, **Verbinden** / **Trennen**, die Lautstärke, die Geräteauswahl, den Codec, die Verbindungsqualität und **BlueCaster öffnen**. Mit Esc oder einem Klick an eine andere Stelle blenden Sie das Flyout aus.
-- **Rechtsklick** öffnet das Menü: **BlueCaster öffnen**, die ersten 10 Geräte (ein Klick verbindet das Gerät), beim Streamen an AirPods die Modi der **Geräuschkontrolle**, **Trennen** und **Beenden**.
+- **Linksklick** auf das Symbol im Infobereich öffnet das Flyout: das Gerät und seinen Zustand, **Verbinden** / **Trennen**, die Lautstärke, die Geräteauswahl, den Codec, die Verbindungsqualität und **KikuLink öffnen**. Mit Esc oder einem Klick an eine andere Stelle blenden Sie das Flyout aus.
+- **Rechtsklick** öffnet das Menü: **KikuLink öffnen**, die ersten 10 Geräte (ein Klick verbindet das Gerät), beim Streamen an AirPods die Modi der **Geräuschkontrolle**, **Trennen** und **Beenden**.
 
 ### Wo sich das Flyout öffnet {#flyout-position}
 
@@ -367,36 +367,36 @@ BlueCaster läuft im Infobereich weiter, mit oder ohne Fenster.
 ### Minimieren und Schließen {#tray-minimize}
 
 - Ist **Einstellungen > In den Infobereich minimieren** eingeschaltet (Standard), blendet das Minimieren oder Schließen das Fenster nur in den Infobereich aus. Das Streaming läuft weiter.
-- Ist die Einstellung aus, wird das Fenster in die Taskleiste minimiert, und Schließen beendet BlueCaster.
-- **Beenden** im Menü des Infobereichs oder **Einstellungen > BlueCaster beenden** stoppt das Streaming, gibt den Adapter frei und beendet BlueCaster vollständig.
+- Ist die Einstellung aus, wird das Fenster in die Taskleiste minimiert, und Schließen beendet KikuLink.
+- **Beenden** im Menü des Infobereichs oder **Einstellungen > KikuLink beenden** stoppt das Streaming, gibt den Adapter frei und beendet KikuLink vollständig.
 
 ## Mit Windows starten {#autostart}
 
-**Einstellungen > Mit Windows starten** startet BlueCaster bei der Anmeldung.
+**Einstellungen > Mit Windows starten** startet KikuLink bei der Anmeldung.
 
 - Ist **Im Infobereich starten** eingeschaltet, erscheint nur das Symbol im Infobereich.
 - Ist **Im Infobereich starten** aus (Standard), öffnet sich das Hauptfenster.
 
 ## Einstellungsordner {#settings-folder}
 
-BlueCaster speichert seine Einstellungen, gespeicherten Geräte, Kopplungen und Protokolle in `%AppData%\BlueCaster` (**Einstellungen > Einstellungsordner öffnen**). So verwenden Sie einen anderen Ordner, etwa einen, den mehrere Windows-Installationen auf demselben PC gemeinsam nutzen:
+KikuLink speichert seine Einstellungen, gespeicherten Geräte, Kopplungen und Protokolle in `%AppData%\KikuLink` (**Einstellungen > Einstellungsordner öffnen**). So verwenden Sie einen anderen Ordner, etwa einen, den mehrere Windows-Installationen auf demselben PC gemeinsam nutzen:
 
-1. Beenden Sie BlueCaster (**Einstellungen > BlueCaster beenden**).
-2. Um Ihre aktuellen Einstellungen zu behalten, kopieren Sie den gesamten Inhalt von `%AppData%\BlueCaster` in den neuen Ordner.
-3. Öffnen Sie über das Startmenü **Umgebungsvariablen für dieses Konto bearbeiten**. Fügen Sie eine Variable namens `BLUECASTER_CONFIG_DIR` hinzu, und geben Sie als Wert den Ordner ein, zum Beispiel `D:\BlueCaster`.
-4. Melden Sie sich ab und wieder an, und starten Sie BlueCaster.
+1. Beenden Sie KikuLink (**Einstellungen > KikuLink beenden**).
+2. Um Ihre aktuellen Einstellungen zu behalten, kopieren Sie den gesamten Inhalt von `%AppData%\KikuLink` in den neuen Ordner.
+3. Öffnen Sie über das Startmenü **Umgebungsvariablen für dieses Konto bearbeiten**. Fügen Sie eine Variable namens `KIKULINK_CONFIG_DIR` hinzu, und geben Sie als Wert den Ordner ein, zum Beispiel `D:\KikuLink`.
+4. Melden Sie sich ab und wieder an, und starten Sie KikuLink.
 
 - Geben Sie in jeder Installation den Pfad so ein, wie diese Installation ihn sieht: Laufwerksbuchstaben können sich unterscheiden.
 - Installationen mit demselben Bluetooth-Adapter teilen auch die Kopplungen.
 
 {: .warning }
-Führen Sie BlueCaster nicht gleichzeitig in zwei Installationen mit demselben Ordner aus.
+Führen Sie KikuLink nicht gleichzeitig in zwei Installationen mit demselben Ordner aus.
 
 ## CLI-Modus {#cli-mode}
 
-`bluecaster-core.exe --cli` streamt aus einer Konsole und nutzt denselben Kern wie das Fenster.
+`kikulink-core.exe --cli` streamt aus einer Konsole und nutzt denselben Kern wie das Fenster.
 
-- Beenden Sie BlueCaster vorher (Infobereich > **Beenden**), denn nur ein Programm kann den Adapter gleichzeitig verwenden.
+- Beenden Sie KikuLink vorher (Infobereich > **Beenden**), denn nur ein Programm kann den Adapter gleichzeitig verwenden.
 - Die CLI liest die Einstellungen der gespeicherten Geräte nicht. Sie übergeben alles als Optionen.
 - Alle Optionen, auch die für Tests, finden Sie unter [Alle Optionen](advanced#all-options).
 
@@ -404,7 +404,7 @@ Führen Sie BlueCaster nicht gleichzeitig in zwei Installationen mit demselben O
 
 ```bash
 # Besten Codec automatisch wählen
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF
 ```
 
 Strg+C beendet das Streaming. Die CLI gibt Zustand, Codec und Bitrate aus und am Ende die gesendeten und verworfenen Pakete.
@@ -412,17 +412,17 @@ Strg+C beendet das Streaming. Die CLI gibt Zustand, Codec und Bitrate aus und am
 ### Codec-Auswahl
 
 ```bash
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac      # LDAC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxhd    # aptX HD
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxll    # aptX Low Latency
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptx      # aptX
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aac       # AAC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # Opus 05 von PipeWire (zu PipeWire-Senken)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, der Codec von Samsung für Galaxy Buds
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 für 96 kHz)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac      # LDAC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxhd    # aptX HD
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxll    # aptX Low Latency
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptx      # aptX
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aac       # AAC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c sbc       # SBC
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5    # LHDC V5
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus      # Opus (48 kHz, 256 kbps)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c opus05    # Opus 05 von PipeWire (zu PipeWire-Senken)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ssc       # SSC, der Codec von Samsung für Galaxy Buds
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 kHz; --rate 96000 für 96 kHz)
 ```
 
 `-c auto` (Standard) verwendet die Reihenfolge der automatischen Auswahl. Bieten die Kopfhörer den angeforderten Codec nicht an, bricht die CLI mit einem Fehler ab. Fügen Sie `--fallback` hinzu, um wie die App stattdessen den besten angebotenen Codec zu verwenden.
@@ -430,15 +430,15 @@ bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad    # aptX Adaptive (48 
 ### Qualität
 
 ```bash
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q hq   # Hoch, 990 kbps (Standard)
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q sq   # Mittel, 660 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q mq   # Niedrig, 330 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q hq   # Hoch, 990 kbps (Standard)
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q sq   # Mittel, 660 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c ldac -q mq   # Niedrig, 330 kbps
 
 # LHDC V5: hq 1000 / mhq 900 / sq 500 / mq 400 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5 -q sq   # Mittel, 500 kbps
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c lhdcv5 -q sq   # Mittel, 500 kbps
 
 # aptX Adaptive: hq 427 / ll 265 kbps
-bluecaster-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad -q ll   # Niedrige Latenz
+kikulink-core.exe --cli -d AA:BB:CC:DD:EE:FF -c aptxad -q ll   # Niedrige Latenz
 ```
 
 Die übrigen Codecs haben keine Qualitätseinstellung. Hat ein Codec die gewählte Stufe nicht, läuft er als `hq`.
@@ -462,7 +462,7 @@ Versetzen Sie die Kopfhörer vorher in den Kopplungsmodus.
 
 ```bash
 # Geräte in der Nähe, gefunden mit dem USB-Adapter (10 Sekunden; --scan 20 für länger)
-bluecaster-core.exe --cli --scan
+kikulink-core.exe --cli --scan
 ```
 
 ## Aufnahmemodi {#capture-modes}
@@ -487,7 +487,7 @@ flowchart TD
     apps["Apps"] --> out["Ausgabegerät<br>(Lautsprecher, HDMI-Fernseher, ...)"]
     apps --> virt["Virtuelles Gerät<br>(VB-CABLE, ...)"]
     out --> there["Spielt auch dort"]
-    out -.->|"Windows-Standard /<br>ein Soundgerät"| bc["BlueCaster"]
+    out -.->|"Windows-Standard /<br>ein Soundgerät"| bc["KikuLink"]
     virt -.->|"Virtuelles Gerät"| bc
     apps -.->|"Anwendung:<br>nur eine App"| bc
     bc --> hp["Bluetooth-Kopfhörer"]
@@ -498,12 +498,12 @@ Die Aufnahme von **Windows-Standard** kopiert den Ton, der Ton wird also auch au
 
 ### Windows-Standardausgabe während der Verbindung {#default-output-while-connected}
 
-Mit einem virtuellen Gerät oder einem Soundgerät macht BlueCaster das ausgewählte Gerät während des Streamings zur Windows-Standardausgabe. So geben Apps darauf wieder, ohne dass Sie Windows-Einstellungen ändern müssen.
+Mit einem virtuellen Gerät oder einem Soundgerät macht KikuLink das ausgewählte Gerät während des Streamings zur Windows-Standardausgabe. So geben Apps darauf wieder, ohne dass Sie Windows-Einstellungen ändern müssen.
 
-- Endet das Streaming, stellt BlueCaster das vorherige Standardgerät wieder her.
-- Das Standardkommunikationsgerät (von Telefonie-Apps verwendet) ändert BlueCaster nicht.
+- Endet das Streaming, stellt KikuLink das vorherige Standardgerät wieder her.
+- Das Standardkommunikationsgerät (von Telefonie-Apps verwendet) ändert KikuLink nicht.
 - Manche Apps spielen weiter auf dem vorherigen Gerät, bis sie neu gestartet werden.
-- Wird BlueCaster unerwartet beendet, stellen Sie das Standardgerät in den Soundeinstellungen von Windows zurück.
+- Wird KikuLink unerwartet beendet, stellen Sie das Standardgerät in den Soundeinstellungen von Windows zurück.
 
 ### Virtuelle Kabel {#virtual-cables}
 
@@ -521,17 +521,17 @@ Beide Kabel sind Donationware von VB-Audio ([vb-cable.com](https://vb-cable.com/
 
 Ein freier Ausgang, etwa der HDMI-Ton eines Monitors, kann ein virtuelles Kabel ersetzen.
 
-- BlueCaster nimmt auf, was das gewählte Gerät wiedergibt, und macht das Gerät während des Streamings zur Windows-Standardausgabe.
-- Fehlt das Gerät beim Verbinden (ausgesteckt oder deaktiviert), sendet BlueCaster stattdessen **Windows-Standard**, und der Verbindungsstatus weist darauf hin.
+- KikuLink nimmt auf, was das gewählte Gerät wiedergibt, und macht das Gerät während des Streamings zur Windows-Standardausgabe.
+- Fehlt das Gerät beim Verbinden (ausgesteckt oder deaktiviert), sendet KikuLink stattdessen **Windows-Standard**, und der Verbindungsstatus weist darauf hin.
 
 {: .note }
-Steht die Abtastrate auf Automatisch, fordert BlueCaster bei Windows 48 kHz an (oder eine andere Rate, die die Kopfhörer aufführen), und Windows rechnet um. Das **Standardformat** in den Soundeinstellungen von Windows müssen Sie nicht ändern. Für LDAC mit 96 kHz wählen Sie 96 kHz in den Einstellungen des Codecs.
+Steht die Abtastrate auf Automatisch, fordert KikuLink bei Windows 48 kHz an (oder eine andere Rate, die die Kopfhörer aufführen), und Windows rechnet um. Das **Standardformat** in den Soundeinstellungen von Windows müssen Sie nicht ändern. Für LDAC mit 96 kHz wählen Sie 96 kHz in den Einstellungen des Codecs.
 
 ### Exklusiver Modus {#exclusive-mode}
 
-Eine Anwendung, die im exklusiven Modus wiedergibt („WASAPI Exclusive“), umgeht den Windows-Mixer. BlueCaster kann diesen Ton dann nicht vom Gerät aufnehmen.
+Eine Anwendung, die im exklusiven Modus wiedergibt („WASAPI Exclusive“), umgeht den Windows-Mixer. KikuLink kann diesen Ton dann nicht vom Gerät aufnehmen.
 
-- Bei einem virtuellen Kabel nimmt BlueCaster stattdessen die Aufnahmeseite des Kabels auf (*CABLE Output*) und wechselt zurück, sobald die Anwendung das Kabel freigibt.
+- Bei einem virtuellen Kabel nimmt KikuLink stattdessen die Aufnahmeseite des Kabels auf (*CABLE Output*) und wechselt zurück, sobald die Anwendung das Kabel freigibt.
 - Die meisten Soundgeräte haben keine Aufnahmeseite. Solange die Anwendung das Gerät belegt, kommt bei den Kopfhörern kein Ton an, und Start weist darauf hin.
 
 Um das zu vermeiden, stellen Sie die Anwendung auf den freigegebenen Modus um, oder:
@@ -549,8 +549,8 @@ Der Modus Anwendung sendet den Ton einer einzelnen App, etwa eines Musikplayers,
 3. Wählen Sie die App.
 
 - Untergeordnete Prozesse der App sind eingeschlossen, daher funktionieren auch Browser.
-- Die App muss nicht laufen. BlueCaster beginnt zu senden, sobald die App startet, und nimmt die App nach einem Neustart wieder auf.
-- Die App spielt auch weiterhin auf ihrem eigenen Ausgabegerät. Um sie nur auf den Kopfhörern zu hören, schalten Sie dieses Ausgabegerät stumm. Das ändert nichts an dem, was BlueCaster aufnimmt.
+- Die App muss nicht laufen. KikuLink beginnt zu senden, sobald die App startet, und nimmt die App nach einem Neustart wieder auf.
+- Die App spielt auch weiterhin auf ihrem eigenen Ausgabegerät. Um sie nur auf den Kopfhörern zu hören, schalten Sie dieses Ausgabegerät stumm. Das ändert nichts an dem, was KikuLink aufnimmt.
 - Der Regler der App im Lautstärkemixer von Windows ändert den Pegel, der an die Kopfhörer gesendet wird. Gesamtlautstärke und Lautstärketasten tun das nicht (mit **Windows-Lautstärke-Sync** ändern sie stattdessen die Lautstärke der Kopfhörer).
 - Unter Windows 10 vor Version 2004 zeigt das Verbinden einen Fehler, der Sie bittet, eine andere Ausgabequelle zu wählen.
 
@@ -562,7 +562,7 @@ Schalten Sie die App nicht im Lautstärkemixer von Windows stumm, sonst erhalten
 Während des Streamings stellt der Regler **Lautstärke** auf Start und im Flyout die Lautstärke direkt an den Kopfhörern ein. Der Ton behält so seine volle Auflösung.
 
 - Der Regler braucht AVRCP Absolute Volume an den Kopfhörern. Sonst ist er deaktiviert.
-- Bei Lautstärke 0 sendet BlueCaster Stille, denn viele Kopfhörer spielen bei ihrer niedrigsten Lautstärke noch leise.
+- Bei Lautstärke 0 sendet KikuLink Stille, denn viele Kopfhörer spielen bei ihrer niedrigsten Lautstärke noch leise.
 - Der Regler folgt den Lautstärketasten und der Touch-Bedienung der Kopfhörer.
 - Die Lautstärke jedes Geräts wird gespeichert und beim Verbinden wiederhergestellt.
 
@@ -582,7 +582,7 @@ Während des Streamings stellt der Regler **Lautstärke** auf Start und im Flyou
 
 ### Kopfhörertasten {#headphone-buttons}
 
-Die Tasten der Kopfhörer für Wiedergabe/Pause, nächsten und vorherigen Titel und Stopp steuern während des Streamings die Wiedergabe auf dem PC. BlueCaster gibt sie als Medientasten an Windows weiter, und diese gehen an die App, die in der Mediensteuerung von Windows angezeigt wird.
+Die Tasten der Kopfhörer für Wiedergabe/Pause, nächsten und vorherigen Titel und Stopp steuern während des Streamings die Wiedergabe auf dem PC. KikuLink gibt sie als Medientasten an Windows weiter, und diese gehen an die App, die in der Mediensteuerung von Windows angezeigt wird.
 
 - Wiedergabe und Pause wirken beide als Windows-Taste Wiedergabe/Pause.
 - Vor- und Zurückspulen haben keine Medientaste in Windows und werden ignoriert.
@@ -602,7 +602,7 @@ Eine systemweite Effekt-App (ein Equalizer, ein Klangverbesserer, eine App für 
 - Im Modus Anwendung dient das Ausgabegerät der Effekt-App nur als Ziel. Damit der PC still bleibt, wählen Sie eine Ausgabe, die niemand hört (z. B. den HDMI-Ton eines Monitors), oder schalten Sie dieses Gerät stumm. Das Gerät muss aktiviert und angeschlossen sein.
 - Ist das virtuelle Gerät der Effekt-App die Windows-Standardausgabe, senkt seine Lautstärke auch das ab, was die Effekt-App empfängt. Schalten Sie **Windows-Lautstärke-Sync** aus, und verwenden Sie stattdessen die Lautstärke der Kopfhörer.
 
-#### Warum BlueCaster kein eigenes virtuelles Ausgabegerät hat {#no-virtual-device}
+#### Warum KikuLink kein eigenes virtuelles Ausgabegerät hat {#no-virtual-device}
 
 Damit Bluetooth-Kopfhörer als Ausgabegerät in Windows erscheinen, wäre ein Audiotreiber im Kernelmodus nötig. Ein Fehler in einem solchen Treiber kann Windows zum Absturz bringen. Außerdem lädt Windows nur Treiber, die Microsoft signiert hat, und dafür sind ein Firmenkonto und ein teures Zertifikat nötig. Der Modus Anwendung oder ein kostenloses virtuelles Gerät wie VB-CABLE erfüllt denselben Zweck.
 
@@ -624,13 +624,13 @@ Damit Bluetooth-Kopfhörer als Ausgabegerät in Windows erscheinen, wäre ein Au
 
 ## aptX-Familie und aptX Adaptive {#aptx-compatibility}
 
-BlueCaster kodiert drei aptX-Codecs mit [libopenaptx](https://github.com/pali/libopenaptx). Für aptX Adaptive verwendet BlueCaster den Encoder von [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (siehe [aptX-Adaptive-Encoder](advanced#aptx-adaptive-encoder)).
+KikuLink kodiert drei aptX-Codecs mit [libopenaptx](https://github.com/pali/libopenaptx). Für aptX Adaptive verwendet KikuLink den Encoder von [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (siehe [aptX-Adaptive-Encoder](advanced#aptx-adaptive-encoder)).
 
 {: .warning }
 **aptX HD und aptX Low Latency** bestehen Round-Trip-Tests (Kodieren/Dekodieren), wurden aber noch nicht mit echten Kopfhörern geprüft.
 
 {: .note }
-**Nur klassisches aptX nötig?** Windows 10 unterstützt klassisches aptX bereits in seinem integrierten Bluetooth-Stack. Dafür brauchen Sie BlueCaster also nicht.
+**Nur klassisches aptX nötig?** Windows 10 unterstützt klassisches aptX bereits in seinem integrierten Bluetooth-Stack. Dafür brauchen Sie KikuLink also nicht.
 
 | Codec | Vendor ID / Codec ID | RTP-Header | Status |
 |:------|:---------------------|:-----------|:-------|
@@ -642,7 +642,7 @@ BlueCaster kodiert drei aptX-Codecs mit [libopenaptx](https://github.com/pali/li
 ### aptX Adaptive {#aptx-adaptive}
 
 {: .note }
-aptX Adaptive ist mit echten Kopfhörern bei 48 kHz und 96 kHz bestätigt ([#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86)). [Rückmeldungen willkommen](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/11).
+aptX Adaptive ist mit echten Kopfhörern bei 48 kHz und 96 kHz bestätigt (upstream #86). [Rückmeldungen willkommen](https://github.com/ThemeHackers/kiku-link/issues/new/choose).
 
 - **Format**: 48 kHz Stereo, 24 Bit. Automatisch streamt 48 kHz.
 - **96 kHz**: nur in Hoch, wenn Sie es in den Einstellungen des Codecs wählen (CLI `--rate 96000`). Die Einstellungen bieten 96 kHz nur bei Kopfhörern an, die es aufführen (aptX Adaptive R2).
@@ -660,7 +660,7 @@ aptX Adaptive ist mit echten Kopfhörern bei 48 kHz und 96 kHz bestätigt ([#86]
 Kopfhörer führen jeden Codec getrennt auf, daher kann aptX Adaptive innerhalb des Codecs nicht auf klassisches aptX zurückfallen.
 
 - **Die Kopfhörer führen zusätzlich klassisches aptX auf**: Die automatische Auswahl nimmt aptX Adaptive, das höher steht. Klassisches aptX wird verwendet, wenn Sie es wählen.
-- **Die Kopfhörer führen nur aptX Adaptive auf**: Wählen Sie aptX, weicht BlueCaster auf den besten angebotenen Codec aus, meist aptX Adaptive selbst.
+- **Die Kopfhörer führen nur aptX Adaptive auf**: Wählen Sie aptX, weicht KikuLink auf den besten angebotenen Codec aus, meist aptX Adaptive selbst.
 
 ### Ausdrücklich gewählter Codec wird nicht angeboten {#codec-fallback}
 
@@ -669,8 +669,8 @@ Kopfhörer führen jeden Codec getrennt auf, daher kann aptX Adaptive innerhalb 
 | App (**Codecs**, Automatisch aus) | Verbindet mit dem ersten Codec in der Reihenfolge des Geräts, den die Kopfhörer anbieten. Das Codec-Abzeichen zeigt kurz, welcher Codec stattdessen verwendet wird und warum |
 | CLI (`-c <codec>`) | Bricht mit einem Fehler ab („Das Gerät unterstützt ... nicht“). Fügen Sie `--fallback` hinzu, um wie die App auszuweichen, oder verwenden Sie `-c auto` |
 
-- Beispiel: Ist Opus gewählt und bieten die Kopfhörer aptX Adaptive, aptX, AAC und SBC an, verwendet BlueCaster aptX Adaptive, nicht aptX.
-- Haben Sie eine Karte gewählt, als die Kopfhörer den Codec nicht anboten, fordert BlueCaster ihn trotzdem an, ohne Ausweichen. Lehnen die Kopfhörer ihn ab, endet die Verbindung mit einem Fehler.
+- Beispiel: Ist Opus gewählt und bieten die Kopfhörer aptX Adaptive, aptX, AAC und SBC an, verwendet KikuLink aptX Adaptive, nicht aptX.
+- Haben Sie eine Karte gewählt, als die Kopfhörer den Codec nicht anboten, fordert KikuLink ihn trotzdem an, ohne Ausweichen. Lehnen die Kopfhörer ihn ab, endet die Verbindung mit einem Fehler.
 
 ```mermaid
 ---
@@ -697,12 +697,12 @@ Ein Codec kann fehlen, weil die Kopfhörer zusätzlich mit einem Smartphone oder
 
 - Ein PC, dessen eingebautes Bluetooth noch mit den Kopfhörern gekoppelt ist, zählt ebenfalls als anderes Gerät.
 - Sony-Kopfhörer wie der WH-1000XM4 bieten kein LDAC an, solange **Gleichzeitig mit 2 Geräten verbinden** eingeschaltet ist. Schalten Sie es in der App Sony Sound Connect aus. Einige Modelle, etwa der WH-1000XM6, unterstützen LDAC zusammen mit Multipoint.
-- Die App der Kopfhörer braucht eine eigene Verbindung, vom Smartphone oder vom eingebauten Bluetooth dieses PCs. Solange diese Verbindung besteht, dauern Codec-Wechsel womöglich länger oder schlagen fehl. [EncoDeck](works-with) verwendet stattdessen die Verbindung von BlueCaster.
+- Die App der Kopfhörer braucht eine eigene Verbindung, vom Smartphone oder vom eingebauten Bluetooth dieses PCs. Solange diese Verbindung besteht, dauern Codec-Wechsel womöglich länger oder schlagen fehl. [EncoDeck](works-with) verwendet stattdessen die Verbindung von KikuLink.
 
 ### Abtastrate
 
 - aptX, aptX HD und aptX LL unterstützen nur 44,1 kHz und 48 kHz.
-- BlueCaster wählt eine Rate, die die Kopfhörer aufführen, und Windows rechnet die Aufnahme um. Für aptX müssen Sie die Soundeinstellungen von Windows nicht ändern.
+- KikuLink wählt eine Rate, die die Kopfhörer aufführen, und Windows rechnet die Aufnahme um. Für aptX müssen Sie die Soundeinstellungen von Windows nicht ändern.
 
 ### Prüfen, was Ihre Kopfhörer anbieten
 
@@ -713,15 +713,15 @@ capability discovery complete (LDAC=false aptX HD=false aptX LL=false aptX=true 
 ```
 
 - `aptX=true`: Klassisches aptX ist verfügbar, auch wenn zusätzlich `aptX Adaptive=true` gilt.
-- `aptX Adaptive=true [not usable]`: Die Kopfhörer bieten aptX Adaptive ohne 48 kHz Stereo an, das BlueCaster braucht.
-- `remote vendor codec ... - unsupported`: ein Hersteller-Codec, den BlueCaster nicht implementiert.
+- `aptX Adaptive=true [not usable]`: Die Kopfhörer bieten aptX Adaptive ohne 48 kHz Stereo an, das KikuLink braucht.
+- `remote vendor codec ... - unsupported`: ein Hersteller-Codec, den KikuLink nicht implementiert.
 
 {: .note }
 Die Protokolldateien im Einstellungsordner sind nicht maskiert. Prüfen Sie sie, bevor Sie eine an einen Bericht anhängen.
 
 ## Verbindungsqualität und AFH {#link-quality}
 
-**Diagnose > Verbindungsqualität** zeigt, was BlueCaster während des Streamings sendet. Start und das Flyout fassen das als Gut, Mittel oder Schwach zusammen, oder als PC ausgelastet, wenn die Verbindung in Ordnung ist, der PC aber Audio verworfen hat.
+**Diagnose > Verbindungsqualität** zeigt, was KikuLink während des Streamings sendet. Start und das Flyout fassen das als Gut, Mittel oder Schwach zusammen, oder als PC ausgelastet, wenn die Verbindung in Ordnung ist, der PC aber Audio verworfen hat.
 
 | Wert | Bedeutung |
 |:-----|:----------|
@@ -730,11 +730,11 @@ Die Protokolldateien im Einstellungsordner sind nicht maskiert. Prüfen Sie sie,
 | **Signal zum Idealwert** | Der RSSI relativ zum Idealbereich des Controllers: 0 = gut, negativ = zu schwach |
 | AFH | Auf wie vielen der 79 Bluetooth-Kanäle die Verbindung springt |
 
-**Diagnose kopieren** zählt außerdem Lücken, in denen Windows Audio ausgelassen hat, bevor BlueCaster es erhielt. Ein dort gezählter Aussetzer liegt nicht an der Verbindung.
+**Diagnose kopieren** zählt außerdem Lücken, in denen Windows Audio ausgelassen hat, bevor KikuLink es erhielt. Ein dort gezählter Aussetzer liegt nicht an der Verbindung.
 
 ### WLAN-Kanäle meiden {#avoid-wifi}
 
-Bluetooth meidet belegte Kanäle automatisch (AFH), erfährt von WLAN aber nur über Fehler. BlueCaster teilt dem Adapter deshalb zusätzlich mit, welche Kanäle er meiden soll. Das stellen Sie unter **WLAN-Kanäle meiden** auf der Seite **Adapter** ein, oder im CLI-Modus mit `--afh`:
+Bluetooth meidet belegte Kanäle automatisch (AFH), erfährt von WLAN aber nur über Fehler. KikuLink teilt dem Adapter deshalb zusätzlich mit, welche Kanäle er meiden soll. Das stellen Sie unter **WLAN-Kanäle meiden** auf der Seite **Adapter** ein, oder im CLI-Modus mit `--afh`:
 
 | Einstellung | Gemiedene Kanäle |
 |:------------|:-----------------|
@@ -761,7 +761,7 @@ Was Sie hören, hinkt dem PC um die Summe mehrerer Verzögerungen hinterher. Der
 ### Gemeldete Verzögerung und Lippensynchronität {#lip-sync}
 
 - **Diagnose > Verbindungsqualität** zeigt die Verzögerung, die ein Gerät meldet, als **Gerätelatenz (gemeldet)**. Ein Gerät ohne Delay Reporting zeigt einen Strich.
-- Android und das integrierte Bluetooth von Windows verzögern das Video um diesen Betrag. Mit BlueCaster geben Apps den Ton an ein Kabel oder ein anderes Ausgabegerät aus, das die Verzögerung der Kopfhörer nicht kennt. Ein Videoplayer zeigt das Bild daher vor dem Ton.
+- Android und das integrierte Bluetooth von Windows verzögern das Video um diesen Betrag. Mit KikuLink geben Apps den Ton an ein Kabel oder ein anderes Ausgabegerät aus, das die Verzögerung der Kopfhörer nicht kennt. Ein Videoplayer zeigt das Bild daher vor dem Ton.
 - Stellen Sie im Videoplayer die Audioverzögerung oder den Audio-Offset auf die gemeldete Verzögerung ein, oder probieren Sie Werte, bis die Lippensynchronität stimmt.
 - Bei Spielen hilft das nicht. Eine niedrigere Bitrate lässt manche Geräte weniger puffern: LDAC Mittel oder Niedrig, aptX Adaptive LL, aptX LL.
 
@@ -769,8 +769,8 @@ Was Sie hören, hinkt dem PC um die Summe mehrerer Verzögerungen hinterher. Der
 
 Manche Kopfhörer behalten nach einer schwachen Verbindung eine zusätzliche Verzögerung, bis sie sich neu verbinden.
 
-- BlueCaster verwirft Audio, das die Kopfhörer nicht innerhalb von 100 ms erreicht hat. Verspätetes Audio verursacht so einen kurzen Aussetzer statt einer anhaltenden Verzögerung.
-- Geht bei einer schwachen Verbindung viel Audio verloren, startet BlueCaster den Stream automatisch neu, sobald sich die Verbindung erholt hat. Der Ton setzt kurz aus, danach spielen die Kopfhörer mit ihrer normalen Verzögerung weiter.
+- KikuLink verwirft Audio, das die Kopfhörer nicht innerhalb von 100 ms erreicht hat. Verspätetes Audio verursacht so einen kurzen Aussetzer statt einer anhaltenden Verzögerung.
+- Geht bei einer schwachen Verbindung viel Audio verloren, startet KikuLink den Stream automatisch neu, sobald sich die Verbindung erholt hat. Der Ton setzt kurz aus, danach spielen die Kopfhörer mit ihrer normalen Verzögerung weiter.
 - Die Verzögerung kann auch bei guter Verbindung zum PC wachsen, etwa wenn ein Ohrhörer weit vom anderen entfernt ist. Um diese Verzögerung zu beseitigen, drücken Sie die Tastenkombination, die unter **Einstellungen > Tastenkombinationen > Audioverzögerung zurücksetzen** eingestellt ist.
 
 ### Limit der Sendewarteschlange {#send-queue-limit}
@@ -779,12 +779,12 @@ Im Entwicklermodus lässt sich einstellen, wie lange ein Paket warten darf, bevo
 
 ## Kopplungen aus Windows übernehmen {#import-pairings}
 
-**Kopplungen aus Windows übernehmen** im Geräteschritt der Einrichtung übernimmt die Kopplungen, die Windows für einen Adapter gespeichert hatte, bevor er auf WinUSB umgestellt wurde. Kopfhörer, die über diesen Adapter mit Windows gekoppelt wurden, verbinden sich dann ohne erneutes Koppeln mit BlueCaster.
+**Kopplungen aus Windows übernehmen** im Geräteschritt der Einrichtung übernimmt die Kopplungen, die Windows für einen Adapter gespeichert hatte, bevor er auf WinUSB umgestellt wurde. Kopfhörer, die über diesen Adapter mit Windows gekoppelt wurden, verbinden sich dann ohne erneutes Koppeln mit KikuLink.
 
-- Die Schaltfläche erscheint, wenn Windows über den Adapter ein Gerät gekoppelt hat, das BlueCaster nicht gespeichert hat. Die Liste zeigt diese Geräte, alle angehakt.
+- Die Schaltfläche erscheint, wenn Windows über den Adapter ein Gerät gekoppelt hat, das KikuLink nicht gespeichert hat. Die Liste zeigt diese Geräte, alle angehakt.
 - Windows fragt nach Administratorrechten, da nur das System diese Schlüssel lesen darf.
 - Übernommene Kopfhörer werden unter den Namen aus Windows gespeichert und lassen sich sofort verbinden. Ihre LE-Schlüssel werden für LE Audio mit übernommen.
-- Ein Gerät, für das BlueCaster bereits einen Schlüssel hat, behält seinen eigenen.
+- Ein Gerät, für das KikuLink bereits einen Schlüssel hat, behält seinen eigenen.
 - Geräte, die Windows gekoppelt hat, sind meist nicht im Kopplungsmodus, daher zeigt die Suche sie nicht. Die Übernahme funktioniert ohne Kopplungsmodus.
 - Kopplungen, die Windows mit einem anderen Adapter erstellt hat, etwa dem eingebauten Bluetooth des PCs, funktionieren nicht, da eine Kopplung zum Adapter gehört.
 
@@ -792,7 +792,7 @@ Die Kopplungsschlüssel und die Dienste eines Geräts finden Sie unter seiner Ma
 
 ## LE Audio (experimentell) {#le-audio}
 
-BlueCaster kann auch an LE-Audio-Kopfhörer und -Ohrhörer streamen (LC3), mit Headset-Lautstärke, Medientasten, beiden Ohrhörern eines Paars und einem Modus mit niedriger Latenz für Gaming-Headsets.
+KikuLink kann auch an LE-Audio-Kopfhörer und -Ohrhörer streamen (LC3), mit Headset-Lautstärke, Medientasten, beiden Ohrhörern eines Paars und einem Modus mit niedriger Latenz für Gaming-Headsets.
 
 {: .warning }
 LE Audio ist **experimentell** und nur im Entwicklermodus verfügbar. Getestet wurde es an einem Adapter (MediaTek MT7925), mit bekannten Problemen, und mit einem Bluetooth-Emulator. Verwenden Sie zum normalen Hören klassisches Bluetooth-Audio.
@@ -814,10 +814,10 @@ Für die Befehlszeile siehe [LE-Audio-Optionen](advanced#le-audio-cli).
 
 ## Updates {#updates}
 
-BlueCaster prüft GitHub Releases höchstens einmal am Tag auf neue Versionen (**Einstellungen > Beim Start nach Updates suchen**). **Vorabversionen bei der Updatesuche einbeziehen** bietet auch Betaversionen an.
+KikuLink prüft GitHub Releases höchstens einmal am Tag auf neue Versionen (**Einstellungen > Beim Start nach Updates suchen**). **Vorabversionen bei der Updatesuche einbeziehen** bietet auch Betaversionen an.
 
 - Eine neue Version zeigt einen Dialog mit den Neuerungen, **Jetzt aktualisieren** und **Später**. Mit **Später** bleibt das Update bis zur nächsten Version in den Einstellungen verfügbar.
-- **Jetzt aktualisieren** lädt das signierte Update herunter. Ist ein Audiogerät verbunden, wartet BlueCaster, bis das Gerät getrennt ist. Dann installiert BlueCaster die neue Version und startet automatisch neu.
+- **Jetzt aktualisieren** lädt das signierte Update herunter. Ist ein Audiogerät verbunden, wartet KikuLink, bis das Gerät getrennt ist. Dann installiert KikuLink die neue Version und startet automatisch neu.
 - Eine portable Kopie bietet stattdessen **Download-Seite öffnen**.
 
 ## Fehlerbehebung
@@ -828,7 +828,7 @@ Bei Ton, der aussetzt oder stottert, einer fehlschlagenden Verbindung oder einer
 
 | Meldung | Lösung |
 |:--|:--|
-| „BlueCaster konnte nicht starten“ | Der Kern fehlt oder konnte nicht gestartet werden. Installieren Sie BlueCaster erneut, oder entpacken Sie das portable ZIP erneut |
+| „KikuLink konnte nicht starten“ | Der Kern fehlt oder konnte nicht gestartet werden. Installieren Sie KikuLink erneut, oder entpacken Sie das portable ZIP erneut |
 | „Versionskonflikt“ | Fenster und Kern stammen aus verschiedenen Versionen. Installieren Sie das neueste Release |
 
 ### Zuweisen oder Wiederherstellen des Treibers schlägt fehl
@@ -845,33 +845,33 @@ Bei Ton, der aussetzt oder stottert, einer fehlschlagenden Verbindung oder einer
 
 ### Der Bluetooth-Adapter reagiert nicht {#adapter-no-answer}
 
-Antwortet der Adapter auch nach einem zweiten Versuch nicht, zeigt BlueCaster „Der Bluetooth-Adapter reagiert nicht“ an.
+Antwortet der Adapter auch nach einem zweiten Versuch nicht, zeigt KikuLink „Der Bluetooth-Adapter reagiert nicht“ an.
 
 1. Ziehen Sie den Adapter ab und stecken Sie ihn wieder ein.
-2. Versuchen Sie es erneut, oder klicken Sie auf **Bluetooth neu starten**. BlueCaster müssen Sie nicht neu starten.
+2. Versuchen Sie es erneut, oder klicken Sie auf **Bluetooth neu starten**. KikuLink müssen Sie nicht neu starten.
 
 ### Windows kann den Bluetooth-Adapter nicht lesen {#adapter-hung}
 
-Beendet sich BlueCaster unerwartet, während der Adapter beschäftigt ist, kann sein Chip hängen bleiben. Der Geräte-Manager zeigt dann „Unbekanntes USB-Gerät (Fehler beim Anfordern einer Gerätebeschreibung)“, und BlueCaster zeigt „Windows kann den Bluetooth-Adapter nicht lesen“ an. Der Chip erholt sich erst, wenn er stromlos wird:
+Beendet sich KikuLink unerwartet, während der Adapter beschäftigt ist, kann sein Chip hängen bleiben. Der Geräte-Manager zeigt dann „Unbekanntes USB-Gerät (Fehler beim Anfordern einer Gerätebeschreibung)“, und KikuLink zeigt „Windows kann den Bluetooth-Adapter nicht lesen“ an. Der Chip erholt sich erst, wenn er stromlos wird:
 
 - Ein USB-Adapter: abziehen und wieder einstecken.
 - Ein eingebauter Adapter: Halten Sie die **Umschalttaste** gedrückt, während Sie **Herunterfahren** wählen, und schalten Sie den PC dann wieder ein. Ein Neustart lässt den Chip unter Strom.
 
 ### Kopplungsprobleme nach einem Update
 
-Haben Sie die Kopfhörer mit einer älteren BlueCaster-Version gekoppelt und verbinden sie sich nicht mehr:
+Haben Sie die Kopfhörer mit einer älteren KikuLink-Version gekoppelt und verbinden sie sich nicht mehr:
 
-1. Entfernen Sie die BlueCaster-Kopplung an den Kopfhörern (siehe die Anleitung der Kopfhörer).
+1. Entfernen Sie die KikuLink-Kopplung an den Kopfhörern (siehe die Anleitung der Kopfhörer).
 2. Koppeln Sie erneut.
 
 ### Zeitüberschreitungen beim Verbinden {#connection-timeouts}
 
-- Läuft ein Verbindungsversuch in eine Zeitüberschreitung, können Sie es einfach erneut versuchen, ohne BlueCaster neu zu starten.
+- Läuft ein Verbindungsversuch in eine Zeitüberschreitung, können Sie es einfach erneut versuchen, ohne KikuLink neu zu starten.
 - Achten Sie darauf, dass die Kopfhörer eingeschaltet, in Reichweite und nicht mit einem anderen Gerät verbunden sind.
 
 #### Automatische Wiederholungen {#connection-retries}
 
-BlueCaster versucht eine fehlgeschlagene Verbindung bis zu 3-mal erneut. Erkennen die Kopfhörer die Kopplung nicht mehr, koppelt BlueCaster neu. Die Fehlermeldung sagt dann, was passiert ist:
+KikuLink versucht eine fehlgeschlagene Verbindung bis zu 3-mal erneut. Erkennen die Kopfhörer die Kopplung nicht mehr, koppelt KikuLink neu. Die Fehlermeldung sagt dann, was passiert ist:
 
 | Meldung | Bedeutung |
 |:--|:--|
@@ -892,5 +892,5 @@ Im Protokoll bedeutet `signaling connection failed (0x66)`, dass die Kopfhörer 
 
 #### Erneut verbinden {#reconnecting}
 
-- BlueCaster stellt eine abgebrochene Verbindung automatisch wieder her (bis zu 10 Versuche), auch nach dem Aufwachen des PCs aus dem Energiesparmodus.
-- Schalten Sie **Audiogeräte > Automatisch wieder verbinden** aus, wenn Sie die Kopfhörer zwischen PC und Smartphone wechseln, indem Sie sie aus- und wieder einschalten. BlueCaster gibt dann nach einer abgebrochenen Verbindung den Adapter frei. Mit **Verbinden** auf Start verbinden Sie sie wieder.
+- KikuLink stellt eine abgebrochene Verbindung automatisch wieder her (bis zu 10 Versuche), auch nach dem Aufwachen des PCs aus dem Energiesparmodus.
+- Schalten Sie **Audiogeräte > Automatisch wieder verbinden** aus, wenn Sie die Kopfhörer zwischen PC und Smartphone wechseln, indem Sie sie aus- und wieder einschalten. KikuLink gibt dann nach einer abgebrochenen Verbindung den Adapter frei. Mit **Verbinden** auf Start verbinden Sie sie wieder.

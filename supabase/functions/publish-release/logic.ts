@@ -111,13 +111,13 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Validates that `fileName` is an expected BlueCaster artifact for `version`. */
+/** Validates that `fileName` is an expected KikuLink artifact for `version`. */
 export function isAllowedReleaseFile(version: string, fileName: string): boolean {
   if (!fileName || fileName.includes("/") || fileName.includes("\\") || fileName.includes("..")) {
     return false;
   }
   if (fileName === "latest.json") return true;
-  const re = new RegExp(`^BlueCaster-${escapeRegExp(version)}-${ARCH_RE}-${ASSET_SUFFIX_RE}$`);
+  const re = new RegExp(`^KikuLink-${escapeRegExp(version)}-${ARCH_RE}-${ASSET_SUFFIX_RE}$`);
   return re.test(fileName);
 }
 
@@ -196,7 +196,7 @@ export async function verifySignedRequest(
   nowUnixSec: number = Math.floor(Date.now() / 1000),
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   if (!secret || secret.length < 16) {
-    return { ok: false, status: 500, error: "Server BLUECASTER_PUBLISH_TOKEN is not configured" };
+    return { ok: false, status: 500, error: "Server KIKULINK_PUBLISH_TOKEN is not configured" };
   }
   if (!timestampHeader || !signatureHeader) {
     return { ok: false, status: 401, error: "Missing x-publish-timestamp or x-publish-signature" };

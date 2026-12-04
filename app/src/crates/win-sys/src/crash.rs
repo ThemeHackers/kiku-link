@@ -35,7 +35,7 @@ const SIGABRT: i32 = 22;
 struct Target {
     dir: PathBuf,
     prefix: String,
-    /// "bluecaster-core 2.0.2", the first line of the text file
+    /// "kikulink-core 2.0.2", the first line of the text file
     about: String,
 }
 
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn keeps_the_newest_reports() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-crash-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-crash-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for i in 0..KEEP + 2 {
             let stem = format!("x-20261021-1200{i:02}-000");
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     #[ignore = "ends its process; run by an_invalid_parameter_writes_a_report"]
     fn invalid_parameter_child() {
-        let Some(dir) = std::env::var_os("BLUECASTER_CRASH_TEST_DIR") else { return };
+        let Some(dir) = std::env::var_os("KIKULINK_CRASH_TEST_DIR") else { return };
         unsafe extern "C" {
             fn fclose(file: *mut core::ffi::c_void) -> i32;
         }
@@ -253,7 +253,7 @@ mod tests {
     /// Issue #86: fclose(NULL) in BTstack ended the core without a report
     #[test]
     fn an_invalid_parameter_writes_a_report() {
-        let dir = std::env::temp_dir().join(format!("bluecaster-invalid-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink-invalid-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         // The test program is a console program: no terminal window
         let status = std::os::windows::process::CommandExt::creation_flags(
@@ -261,7 +261,7 @@ mod tests {
             0x0800_0000,
         )
         .args(["--exact", "crash::tests::invalid_parameter_child", "--ignored", "--nocapture"])
-        .env("BLUECASTER_CRASH_TEST_DIR", &dir)
+        .env("KIKULINK_CRASH_TEST_DIR", &dir)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     #[ignore = "run by writes_a_dump_of_this_process in a process of its own"]
     fn dump_child() {
-        let Some(path) = std::env::var_os("BLUECASTER_DUMP_TEST_PATH") else { return };
+        let Some(path) = std::env::var_os("KIKULINK_DUMP_TEST_PATH") else { return };
         assert!(write_dump(Path::new(&path), std::ptr::null()));
     }
 
@@ -293,13 +293,13 @@ mod tests {
     /// so the dump is written by a child that runs this one test only
     #[test]
     fn writes_a_dump_of_this_process() {
-        let path = std::env::temp_dir().join(format!("bluecaster-dump-{}.dmp", std::process::id()));
+        let path = std::env::temp_dir().join(format!("kikulink-dump-{}.dmp", std::process::id()));
         let status = std::os::windows::process::CommandExt::creation_flags(
             &mut std::process::Command::new(std::env::current_exe().unwrap()),
             0x0800_0000,
         )
         .args(["--exact", "crash::tests::dump_child", "--ignored", "--test-threads=1"])
-        .env("BLUECASTER_DUMP_TEST_PATH", &path)
+        .env("KIKULINK_DUMP_TEST_PATH", &path)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()

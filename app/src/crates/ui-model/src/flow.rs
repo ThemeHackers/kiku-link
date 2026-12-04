@@ -267,7 +267,7 @@ const RULES: &[Rule] = &[
     // audio_capture's own "audio capture: loopback of ..." describes the
     // source; the stream's "audio capture: ..." is the failure
     rule_for(Step::Capture, "audio_capture", N::Prefix("audio capture: "), A::Detail, D::After),
-    rule_for(Step::Capture, "bluecaster_core::stream", N::Prefix("audio capture: "), A::Failed, D::After),
+    rule_for(Step::Capture, "kikulink_core::stream", N::Prefix("audio capture: "), A::Failed, D::After),
     rule(Step::Capture, N::Text("capturing app "), A::Detail, D::After),
     rule(Step::Capture, N::Prefix("capture: "), A::Done, D::After),
     rule(Step::Config, N::Text("codec configured"), A::Running, D::After),
@@ -572,27 +572,27 @@ mod tests {
         let mut at = |time_ms: u64, target: &str, message: &str| {
             f.feed(&line_at(time_ms, target, message, LogLevel::Info));
         };
-        at(1, "bluecaster_core::stream", "stream: device 58:18:62:02:7A:D7 codec LDAC");
+        at(1, "kikulink_core::stream", "stream: device 58:18:62:02:7A:D7 codec LDAC");
         at(2, "bt_host", "HCI ready after 69 ms");
         at(3, "bt_host", "connecting to 58:18:62:02:7A:D7");
         at(4, "bt_host", "signaling connection established (cid 0x0041, handle 0x0001)");
-        at(5, "bluecaster_core::stream", "codec selected: LDAC");
+        at(5, "kikulink_core::stream", "codec selected: LDAC");
         at(6, "audio_capture::loopback", "audio capture: loopback of \"CABLE Input\": mix 96000 Hz 2 ch 32 bit");
-        at(7, "bluecaster_core::stream", "capture: 96000 Hz, 2 channel(s), F32 -> 2 channel(s)");
+        at(7, "kikulink_core::stream", "capture: 96000 Hz, 2 channel(s), F32 -> 2 channel(s)");
         at(8, "bt_host::app", "stream established (local 1, remote 3, mtu 895)");
-        at(9, "bluecaster_core::service", "state Streaming: Streaming");
+        at(9, "kikulink_core::service", "state Streaming: Streaming");
         assert_eq!(f.session.as_ref().unwrap().steps[Step::Capture].status, StepStatus::Done);
 
         let mut at = |time_ms: u64, target: &str, message: &str| {
             f.feed(&line_at(time_ms, target, message, LogLevel::Warn));
         };
-        at(20, "bluecaster_core::stream", "connection lost, reconnecting");
+        at(20, "kikulink_core::stream", "connection lost, reconnecting");
         at(21, "bt_host", "reconnecting to 58:18:62:02:7A:D7");
         at(40, "bt_host::app", "signaling connection failed (0x67)");
         at(40, "bt_host::app", "stream establishment failed (0x67)");
-        at(40, "bluecaster_core::stream", "reconnect attempt 1 failed");
+        at(40, "kikulink_core::stream", "reconnect attempt 1 failed");
         at(43, "bt_host", "reconnecting to 58:18:62:02:7A:D7");
-        at(44, "bluecaster_core::stream", "reconnected on attempt 2");
+        at(44, "kikulink_core::stream", "reconnected on attempt 2");
         let s = f.session.as_ref().unwrap();
         assert_eq!(s.steps[Step::Connect].status, StepStatus::Done);
         assert_eq!(s.steps[Step::Config].status, StepStatus::Done);
@@ -606,7 +606,7 @@ mod tests {
         let mut at = |time_ms: u64, target: &str, message: &str| {
             f.feed(&line_at(time_ms, target, message, LogLevel::Info));
         };
-        at(1, "bluecaster_core::stream", "stream: device AA:BB:CC:DD:EE:FF");
+        at(1, "kikulink_core::stream", "stream: device AA:BB:CC:DD:EE:FF");
         at(2, "bt_host", "connecting to AA:BB:CC:DD:EE:FF");
         at(3, "bt_host::app", "signaling connection failed (0x04)");
         at(4, "bt_host", "connection attempt 1/3 failed (PageTimeout), trying again");

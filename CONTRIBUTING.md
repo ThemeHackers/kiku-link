@@ -1,18 +1,17 @@
-# Contributing to BlueCaster
+# Contributing to KikuLink
 
-Thank you for your interest in contributing to BlueCaster!
+Thank you for your interest in contributing to KikuLink!
 
-> **Community-modified fork:** this repository is a modified version of BlueCaster,
-> maintained at [ThemeHackers/BlueCaster](https://github.com/ThemeHackers/BlueCaster).
-> The original project by Seiya Funaoka is at
-> [SeiyaFunaokaJP/BlueCaster](https://github.com/SeiyaFunaokaJP/BlueCaster).
+> **Community-modified fork:** KikuLink is a community-modified fork of BlueCaster by
+> Seiya Funaoka ([original project](https://github.com/SeiyaFunaokaJP/BlueCaster)).
+> This build is maintained at [ThemeHackers/kiku-link](https://github.com/ThemeHackers/kiku-link).
 
 ## Bug Reports & Feature Requests
 
-Feel free to [open an issue](https://github.com/ThemeHackers/BlueCaster/issues/new/choose) — you'll find a few simple forms there:
+Feel free to [open an issue](https://github.com/ThemeHackers/kiku-link/issues/new/choose) — you'll find a few simple forms there:
 
 - **Bug report**: Something isn't working right.
-- **Device compatibility report**: How BlueCaster works with your adapter and headphones. "It just works" reports are welcome too!
+- **Device compatibility report**: How KikuLink works with your adapter and headphones. "It just works" reports are welcome too!
 - **Feature request**: Ideas big or small.
 
 You don't need to fill in every field. Rough reports are fine, and I'll ask if I need more details.
@@ -21,7 +20,7 @@ For connection problems, **Copy Diagnostics** on the **Diagnostics** screen puts
 
 ## Building from Source
 
-For detailed setup instructions, see the [documentation](https://github.com/ThemeHackers/BlueCaster/tree/develop-v3.x/docs).
+For detailed setup instructions, see the [documentation](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/docs).
 
 ### Quick Start
 
@@ -36,9 +35,9 @@ For detailed setup instructions, see the [documentation](https://github.com/Them
 **Build:**
 
 ```bash
-git clone --recursive https://github.com/ThemeHackers/BlueCaster.git
-cd BlueCaster
-cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
+git clone --recursive https://github.com/ThemeHackers/kiku-link.git
+cd KikuLink
+cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 ```
 
 **Before a pull request:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (the window's tests included); `pwsh ./build.ps1 -Test` builds and runs them all (with `cargo fmt --check`), plus `python tools/check_lang.py`.
@@ -50,20 +49,20 @@ Development happens on the latest `develop-v*` branch (currently `develop-v3.x`)
 1. Fork the repository
 2. Create a feature branch from the latest `develop-v*` branch:
    ```bash
-   git remote add upstream https://github.com/ThemeHackers/BlueCaster.git
+   git remote add upstream https://github.com/ThemeHackers/kiku-link.git
    git fetch upstream
    git checkout -b feature/my-feature upstream/develop-v3.x
    ```
 3. Commit your changes (`git commit -m "Add my feature"`)
 4. Push to the branch (`git push origin feature/my-feature`)
-5. Open a [Pull Request](https://github.com/ThemeHackers/BlueCaster/pulls) against that same `develop-v*` branch
+5. Open a [Pull Request](https://github.com/ThemeHackers/kiku-link/pulls) against that same `develop-v*` branch
 
 Learning from GPL-licensed sources follows the
 [clean-room policy](docs/clean-room.md).
 
 ## License
 
-BlueCaster is dual-licensed under the [Apache License 2.0](LICENSE-APACHE) or the
+KikuLink is dual-licensed under the [Apache License 2.0](LICENSE-APACHE) or the
 [MIT License](LICENSE-MIT), at the user's option. Unless you explicitly state
 otherwise, any contribution you submit is provided under the same dual license
 (`Apache-2.0 OR MIT`), without any additional terms or conditions.

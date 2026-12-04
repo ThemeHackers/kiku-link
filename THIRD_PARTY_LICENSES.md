@@ -1,12 +1,12 @@
 # Third-Party Licenses
 
-This document lists all third-party components in BlueCaster 2.x,
+This document lists all third-party components in KikuLink 3.x,
 along with their license information and compliance obligations.
 
 > **Important — non-commercial use only for the binaries**
 >
-> The BlueCaster source code is dual-licensed under Apache-2.0 or MIT. The distributed
-> `bluecaster-core.exe` includes BTstack, and BlueCaster is distributed only as the set of its
+> The KikuLink source code is dual-licensed under Apache-2.0 or MIT. The distributed
+> `kikulink-core.exe` includes BTstack, and KikuLink is distributed only as the set of its
 > programs, so the release may only be used and redistributed for personal,
 > non-commercial purposes. See [§4 BTstack](#4-btstack-bluetooth-stack).
 
@@ -19,47 +19,47 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 
 | Component | Pinned version | License (SPDX) | Copyright | Usage | In |
 |-----------|----------------|----------------|-----------|-------|----|
-| libldac (AOSP) | `android-15.0.0_r36-4-geeee1a3` (commit `eeee1a3`) | Apache-2.0 | Sony Corporation | LDAC audio encoding | `bluecaster-core.exe` |
-| libopenaptx | 0.2.0 (tag `0.2.0`, commit `2459ed4`) | LGPL-2.1-or-later | Aurelien Jacobs, Pali Rohár | aptX / aptX HD / aptX LL audio encoding (decoding in `bluecaster_decode`, §14) | `bluecaster-core.exe` |
-| fdk-aac | `v3.0.0` (commit `a68a51a`) | FDK-AAC | Fraunhofer-Gesellschaft | AAC-LC audio encoding (decoding in `bluecaster_decode`, §14) | `bluecaster-core.exe` |
-| BTstack | `v1.8.3-39-g9edb5d82e` (master, commit `9edb5d82e`) | LicenseRef-BTstack (BSD-3-Clause-style **with a non-commercial clause**) | BlueKitchen GmbH; Matthias Ringwald | User-mode Bluetooth stack | `bluecaster-core.exe` |
-| Bluedroid SBC encoder, ported to Rust | ported from BTstack `9edb5d82e` (`3rd-party/bluedroid/encoder/`) | Apache-2.0 | Broadcom Corporation | SBC audio encoding (`app/src/crates/codec/src/sbc/`) | `bluecaster-core.exe` |
-| Bluedroid SBC encoder and decoder (C, bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/bluedroid/`) | Apache-2.0 | Broadcom Corporation; The Android Open Source Project; Open Interface North America, Inc. | mSBC voice codec of the headset microphone, §5 | `bluecaster-core.exe` |
-| rijndael (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/rijndael/`) | Public domain | Philip J. Erdelsky | AES (used by BTstack) | `bluecaster-core.exe` |
-| tinydir (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/tinydir/`) | BSD-2-Clause | tinydir authors | Directory listing in BTstack's Broadcom chipset driver | `bluecaster-core.exe` |
-| liblc3 (lc3-google, bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/lc3-google/`) | Apache-2.0 | Google LLC | LC3 encoding for the experimental LE Audio support (decoding in `bluecaster_decode`, §14), §17 | `bluecaster-core.exe` |
-| micro-ecc (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/micro-ecc/`) | BSD-2-Clause | Kenneth MacKay | P-256 for LE Secure Connections (experimental LE Audio), §18 | `bluecaster-core.exe` |
-| LHDC-V5-Encoder (C port of the AOSP LHDC V5 encoder) | commit `3f9d198` | Apache-2.0; `src/lhdcv5_fft.c` BSD-3-Clause | The Android Open Source Project; Mark Borgerding (KISS FFT) | LHDC V5 audio encoding, §8 | `bluecaster-core.exe` |
-| libopus | 1.6.1 (tag `v1.6.1`, commit `22244de`) | BSD-3-Clause | Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | Opus audio encoding (decoding in `bluecaster_decode`, §14), §16 | `bluecaster-core.exe` |
-| SSC encoder (samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | William Ho; Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo (parts from libopus 1.1) | SSC (Samsung Scalable / Seamless Codec) audio encoding, developer mode only (decoding in `bluecaster_decode`, §14), §24 | `bluecaster-core.exe` |
-| aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding (experimental), §19 | `bluecaster-core.exe` |
-| HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality mode (`app/src/crates/core/src/vendor/huawei.rs`), §20 | `bluecaster-core.exe` |
-| LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`app/src/crates/core/src/vendor/oppo.rs`), §21 | `bluecaster-core.exe` |
-| SpanDSP G.722 encoder, ported to Rust | `g722_encode.c` 1.14 (2006) | Public domain | Steve Underwood; CMU (Chengxiang Lu, Alex Hauptmann) | G.722 encoding for ASHA hearing aids (proof of concept, `app/src/crates/codec/src/g722.rs`), §23 | `bluecaster-core.exe` |
-| Rust crates (GPUI, tokio, serde, windows, nusb, wasapi, tray-icon, ...) | `Cargo.lock` | Apache-2.0, MIT and other permissive licenses; MPL-2.0 for one (§9) | their authors | Everything written in Rust that is not BlueCaster's own | all three programs |
-| Fluent UI System Icons | as copied into `app/src/ui/src/ui/icons.rs` | MIT | Microsoft Corporation | Icons of the window | `bluecaster.exe` |
-| Lucide icons (bundled in the `gpui-kit-assets` crate) | Lucide 1.43.0, as in `gpui-kit-assets` 0.11.0 | ISC; the icons derived from Feather also MIT | Lucide Icons and Contributors; Cole Bemis (Feather) | Icons of the window's standard controls (§10) | `bluecaster.exe` |
+| libldac (AOSP) | `android-15.0.0_r36-4-geeee1a3` (commit `eeee1a3`) | Apache-2.0 | Sony Corporation | LDAC audio encoding | `kikulink-core.exe` |
+| libopenaptx | 0.2.0 (tag `0.2.0`, commit `2459ed4`) | LGPL-2.1-or-later | Aurelien Jacobs, Pali Rohár | aptX / aptX HD / aptX LL audio encoding (decoding in `kikulink_decode`, §14) | `kikulink-core.exe` |
+| fdk-aac | `v3.0.0` (commit `a68a51a`) | FDK-AAC | Fraunhofer-Gesellschaft | AAC-LC audio encoding (decoding in `kikulink_decode`, §14) | `kikulink-core.exe` |
+| BTstack | `v1.8.3-39-g9edb5d82e` (master, commit `9edb5d82e`) | LicenseRef-BTstack (BSD-3-Clause-style **with a non-commercial clause**) | BlueKitchen GmbH; Matthias Ringwald | User-mode Bluetooth stack | `kikulink-core.exe` |
+| Bluedroid SBC encoder, ported to Rust | ported from BTstack `9edb5d82e` (`3rd-party/bluedroid/encoder/`) | Apache-2.0 | Broadcom Corporation | SBC audio encoding (`app/src/crates/codec/src/sbc/`) | `kikulink-core.exe` |
+| Bluedroid SBC encoder and decoder (C, bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/bluedroid/`) | Apache-2.0 | Broadcom Corporation; The Android Open Source Project; Open Interface North America, Inc. | mSBC voice codec of the headset microphone, §5 | `kikulink-core.exe` |
+| rijndael (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/rijndael/`) | Public domain | Philip J. Erdelsky | AES (used by BTstack) | `kikulink-core.exe` |
+| tinydir (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/tinydir/`) | BSD-2-Clause | tinydir authors | Directory listing in BTstack's Broadcom chipset driver | `kikulink-core.exe` |
+| liblc3 (lc3-google, bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/lc3-google/`) | Apache-2.0 | Google LLC | LC3 encoding for the experimental LE Audio support (decoding in `kikulink_decode`, §14), §17 | `kikulink-core.exe` |
+| micro-ecc (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/micro-ecc/`) | BSD-2-Clause | Kenneth MacKay | P-256 for LE Secure Connections (experimental LE Audio), §18 | `kikulink-core.exe` |
+| LHDC-V5-Encoder (C port of the AOSP LHDC V5 encoder) | commit `3f9d198` | Apache-2.0; `src/lhdcv5_fft.c` BSD-3-Clause | The Android Open Source Project; Mark Borgerding (KISS FFT) | LHDC V5 audio encoding, §8 | `kikulink-core.exe` |
+| libopus | 1.6.1 (tag `v1.6.1`, commit `22244de`) | BSD-3-Clause | Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | Opus audio encoding (decoding in `kikulink_decode`, §14), §16 | `kikulink-core.exe` |
+| SSC encoder (samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | William Ho; Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo (parts from libopus 1.1) | SSC (Samsung Scalable / Seamless Codec) audio encoding, developer mode only (decoding in `kikulink_decode`, §14), §24 | `kikulink-core.exe` |
+| aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding (experimental), §19 | `kikulink-core.exe` |
+| HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality mode (`app/src/crates/core/src/vendor/huawei.rs`), §20 | `kikulink-core.exe` |
+| LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`app/src/crates/core/src/vendor/oppo.rs`), §21 | `kikulink-core.exe` |
+| SpanDSP G.722 encoder, ported to Rust | `g722_encode.c` 1.14 (2006) | Public domain | Steve Underwood; CMU (Chengxiang Lu, Alex Hauptmann) | G.722 encoding for ASHA hearing aids (proof of concept, `app/src/crates/codec/src/g722.rs`), §23 | `kikulink-core.exe` |
+| Rust crates (GPUI, tokio, serde, windows, nusb, wasapi, tray-icon, ...) | `Cargo.lock` | Apache-2.0, MIT and other permissive licenses; MPL-2.0 for one (§9) | their authors | Everything written in Rust that is not KikuLink's own | all three programs |
+| Fluent UI System Icons | as copied into `app/src/ui/src/ui/icons.rs` | MIT | Microsoft Corporation | Icons of the window | `kikulink.exe` |
+| Lucide icons (bundled in the `gpui-kit-assets` crate) | Lucide 1.43.0, as in `gpui-kit-assets` 0.11.0 | ISC; the icons derived from Feather also MIT | Lucide Icons and Contributors; Cole Bemis (Feather) | Icons of the window's standard controls (§10) | `kikulink.exe` |
 | Windows SDK / Windows APIs | (build machine) | Microsoft EULA | Microsoft Corporation | System APIs (WASAPI, WinUSB, SetupAPI, ...) | all three programs |
 
-`bluecaster-driver.exe` contains only Rust code (BlueCaster's own and the crates of §9).
+`kikulink-driver.exe` contains only Rust code (KikuLink's own and the crates of §9).
 
 ---
 
 ## What ships in the release
 
-The installer (`BlueCaster-<version>-win64-setup.exe`) installs, and the portable zip
-(`BlueCaster-<version>-win64-portable.zip`) contains, the same files
-(`installer/build-release.ps1` collects them). The three programs are in the install folder (`%LOCALAPPDATA%\BlueCaster\`); everything else below is in its `licenses` folder, in `licenses/bluecaster/` (BlueCaster's own) and `licenses/third-party/` (the components):
+The installer (`KikuLink-<version>-win64-setup.exe`) installs, and the portable zip
+(`KikuLink-<version>-win64-portable.zip`) contains, the same files
+(`installer/build-release.ps1` collects them). The three programs are in the install folder (`%LOCALAPPDATA%\KikuLink\`); everything else below is in its `licenses` folder, in `licenses/kikulink/` (KikuLink's own) and `licenses/third-party/` (the components):
 
 | File | Contents |
 |------|----------|
-| `bluecaster.exe` | The window (GPUI, with the Fluent UI System Icons and the Lucide icons it draws) |
-| `bluecaster-core.exe` | The resident core (BTstack and all codec libraries statically linked) |
-| `bluecaster-driver.exe` | The elevated WinUSB assignment helper |
-| `licenses/README.txt` | What is in the `licenses` folder, and where to get the complete corresponding source: the BlueCaster commit and the exact commits of every submodule |
-| `licenses/bluecaster/LICENSE` | License notice for the BlueCaster source code (`Apache-2.0 OR MIT`) |
-| `licenses/bluecaster/LICENSE-APACHE` | Apache License 2.0 text (BlueCaster source code option 1) |
-| `licenses/bluecaster/LICENSE-MIT` | MIT License text (BlueCaster source code option 2) |
+| `kikulink.exe` | The window (GPUI, with the Fluent UI System Icons and the Lucide icons it draws) |
+| `kikulink-core.exe` | The resident core (BTstack and all codec libraries statically linked) |
+| `kikulink-driver.exe` | The elevated WinUSB assignment helper |
+| `licenses/README.txt` | What is in the `licenses` folder, and where to get the complete corresponding source: the KikuLink commit and the exact commits of every submodule |
+| `licenses/kikulink/LICENSE` | License notice for the KikuLink source code (`Apache-2.0 OR MIT`) |
+| `licenses/kikulink/LICENSE-APACHE` | Apache License 2.0 text (KikuLink source code option 1) |
+| `licenses/kikulink/LICENSE-MIT` | MIT License text (KikuLink source code option 2) |
 | `licenses/third-party/THIRD_PARTY_LICENSES.md` | This document |
 | `licenses/third-party/BTstack-LICENSE.txt` | BTstack license (`extern/btstack/LICENSE`) |
 | `licenses/third-party/libldac-LICENSE.txt` | libldac license (Apache-2.0 text, `extern/libldac/LICENSE`) |
@@ -80,7 +80,7 @@ The installer (`BlueCaster-<version>-win64-setup.exe`) installs, and the portabl
 The tinydir (§7) and KISS FFT (§8) notices have no file of their own; their
 license texts are reproduced in this document.
 
-The installer itself is built with Inno Setup (`installer/BlueCaster.iss`,
+The installer itself is built with Inno Setup (`installer/KikuLink.iss`,
 Inno Setup License, permissive). Its uninstaller removes the files above.
 
 Not distributed:
@@ -88,13 +88,13 @@ Not distributed:
 - **Realtek Bluetooth firmware** — proprietary Realtek binaries from the
   linux-firmware project ("Redistributable", LICENCE.rtlwifi_firmware.txt).
   Neither the programs, the installer nor this repository contain them. The
-  user downloads the files: through the download page BlueCaster links to, or
+  user downloads the files: through the download page KikuLink links to, or
   with **Download Firmware**, where the user's PC fetches them from
   kernel.org at a pinned linux-firmware commit after the user confirms
   (`app/src/crates/core/src/firmware.rs`). See
   [linux-firmware WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE).
 - **Zadig** — not bundled; the documentation only links to <https://zadig.akeo.ie/>.
-  BlueCaster assigns WinUSB with Windows' own SetupAPI and inbox `winusb.inf`, not
+  KikuLink assigns WinUSB with Windows' own SetupAPI and inbox `winusb.inf`, not
   with libwdi.
 - **Microsoft Visual C++ runtime** — the programs link the MSVC runtime
   statically (§11), so no runtime DLL is shipped and the Visual C++
@@ -142,7 +142,7 @@ Verbatim contents of `extern/libldac/NOTICE` (shipped as `licenses/third-party/l
 The NOTICE says "Taking the certification process is required to use LDAC in
 your products." It does not distinguish commercial and non-commercial use.
 **It has not been verified whether (or how) Sony's certification process
-applies to a free, non-commercial application such as BlueCaster.** BlueCaster has not
+applies to a free, non-commercial application such as KikuLink.** KikuLink has not
 gone through Sony's LDAC certification.
 
 ---
@@ -160,7 +160,7 @@ gone through Sony's LDAC certification.
 > **Do not update this submodule to 0.2.1 or later.** Starting with 0.2.1,
 > libopenaptx is licensed under GPL-3.0-or-later with additional usage
 > restrictions in its README. That is not compatible with the other libraries
-> linked into BlueCaster (e.g. fdk-aac, BTstack). Version 0.2.0 is the last
+> linked into KikuLink (e.g. fdk-aac, BTstack). Version 0.2.0 is the last
 > LGPL-2.1+ release; its encoder code is identical to 0.2.1 apart from the
 > license headers. Releases up to and including v1.0.4 were mistakenly built
 > with 0.2.1.
@@ -205,26 +205,26 @@ Redistribution and use in source and binary forms are permitted without payment
 of copyright license fees, provided that:
 
 - The complete text of the license is retained in the documentation and/or other
-  materials provided with binary redistributions (BlueCaster ships it as
+  materials provided with binary redistributions (KikuLink ships it as
   `licenses/third-party/fdk-aac-NOTICE.txt`)
 - "You must make available free of charge copies of the complete source code of
   the FDK AAC Codec and your modifications thereto to recipients of copies in
   binary form." (The exact fdk-aac commit is listed in `licenses/README.txt` and is
-  available from the BlueCaster repository's submodule at the release tag.)
+  available from the KikuLink repository's submodule at the release tag.)
 - The name of Fraunhofer may not be used to endorse or promote products derived
   from the library without prior written permission
 - No copyright license fees may be charged for anyone to use, copy or distribute
   the FDK AAC Codec or modifications thereto
 - Modified versions must carry prominent notices stating the change and its date,
   and must be called "Third-Party Modified Version of the Fraunhofer FDK AAC
-  Codec Library for Android" (BlueCaster does not modify fdk-aac)
+  Codec Library for Android" (KikuLink does not modify fdk-aac)
 
 ### Patent Notice (section 3, "NO PATENT LICENSE")
 
 The fdk-aac license grants **no** express or implied license to any patent
 claims, including Fraunhofer's, and states: "You may use this FDK AAC Codec
 software or modifications thereto only for purposes that are authorized by
-appropriate patent licenses." BlueCaster does not hold an AAC patent license;
+appropriate patent licenses." KikuLink does not hold an AAC patent license;
 obtaining any required AAC patent license (e.g. via Via Licensing, as named in
 the NOTICE, or from the patent owners) is the user's responsibility.
 
@@ -245,8 +245,8 @@ the NOTICE, or from the patent owners) is the user's responsibility.
   microphone also the voice codec glue of `src/classic/` (`btstack_sbc_bluedroid.c`,
   `btstack_sbc_plc.c`, `btstack_cvsd_plc.c`) and the Bluedroid SBC encoder and
   decoder in `3rd-party/bluedroid` (§5).
-  `btstack_config.h` and the C glue `csrc/shim.c` in that crate are BlueCaster's own.
-  BTstack's HCI transport is BlueCaster's own Rust crate `hci-transport` (USB through
+  `btstack_config.h` and the C glue `csrc/shim.c` in that crate are KikuLink's own.
+  BTstack's HCI transport is KikuLink's own Rust crate `hci-transport` (USB through
   `nusb`); BTstack's `hci_transport_h2_winusb.c` is not used
 - **License**: BTstack License (BSD-3-Clause-style with a non-commercial clause);
   commercial licenses are available separately from BlueKitchen GmbH
@@ -265,11 +265,11 @@ adds clause 4 (quoted verbatim from `extern/btstack/LICENSE`):
 The license file ends with: "Please inquire about commercial licensing options
 at contact@bluekitchen-gmbh.com".
 
-### Consequence for BlueCaster
+### Consequence for KikuLink
 
-**The BlueCaster source code is dual-licensed under Apache-2.0 or MIT. The distributed
-`bluecaster-core.exe` includes BTstack, and the window and the driver helper are only
-distributed together with it, so the BlueCaster release may only be used and
+**The KikuLink source code is dual-licensed under Apache-2.0 or MIT. The distributed
+`kikulink-core.exe` includes BTstack, and the window and the driver helper are only
+distributed together with it, so the KikuLink release may only be used and
 redistributed for personal, non-commercial purposes.** Any commercial use requires
 a commercial BTstack license from BlueKitchen GmbH.
 
@@ -295,7 +295,7 @@ a commercial BTstack license from BlueKitchen GmbH.
 - **License**: Apache License 2.0 (per the C file headers)
 - **Copyright**: Copyright (C) 1999-2012 Broadcom Corporation
 - **SPDX**: `Apache-2.0`
-- **Usage**: SBC encoding in `bluecaster-core.exe`
+- **Usage**: SBC encoding in `kikulink-core.exe`
 
 The Rust port is a derivative work of the Apache-2.0 encoder, not of BTstack;
 the BTstack license does not apply to it. The original C encoder
@@ -304,9 +304,9 @@ the BTstack license does not apply to it. The original C encoder
 Android Open Source Project and Copyright 2002-2007 Open Interface North
 America, Inc.) are compiled unmodified into `btstack-sys` as the mSBC voice
 codec of the headset microphone (with BTstack's glue `btstack_sbc_bluedroid.c`
-and its packet loss concealment, §4), so they are in `bluecaster-core.exe`.
+and its packet loss concealment, §4), so they are in `kikulink-core.exe`.
 The test that compares the Rust port bit for bit (`btstack-sys` feature
-`sbc-reference`) uses the same C encoder. `bluecaster_decode` (§14) also uses the
+`sbc-reference`) uses the same C encoder. `kikulink_decode` (§14) also uses the
 decoder. No NOTICE file is present in `3rd-party/bluedroid/`.
 
 ### Obligations
@@ -402,7 +402,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   `SPDX-License-Identifier: BSD-3-Clause`.
 - **SPDX**: `Apache-2.0 AND BSD-3-Clause`
 - **Usage**: LHDC V5 audio encoding. Not linked into
-  `bluecaster_decode`.
+  `kikulink_decode`.
 
 ### License Texts
 
@@ -448,7 +448,7 @@ POSSIBILITY OF SUCH DAMAGE.
   repository has no NOTICE file
 - Reproduce the KISS FFT copyright notice and BSD-3-Clause conditions with
   binary distributions (above)
-- Mark modified files with prominent notices if changes are made (BlueCaster
+- Mark modified files with prominent notices if changes are made (KikuLink
   compiles the sources unmodified)
 
 ### Trademark, Patents and Certification
@@ -458,7 +458,7 @@ LHDC is a codec of Savitech Corp., promoted by the Hi-Res Wireless Audio
 contributions of the code's licensors (here Google) and grants no trademark
 rights; the port's README notes that codec licensing / certification
 requirements should be checked before shipping a commercial product that
-advertises LHDC support. BlueCaster is a free, non-commercial application and has
+advertises LHDC support. KikuLink is a free, non-commercial application and has
 not been certified by Savitech or HWA. Its LHDC V5 support is an
 interoperability feature.
 
@@ -467,7 +467,7 @@ interoperability feature.
 ## 9. Rust Crates
 
 - **Where**: all three programs. The crates and their exact versions are in
-  `Cargo.lock`; BlueCaster's own crates (`app/src/crates/*`, `app/src/core`,
+  `Cargo.lock`; KikuLink's own crates (`app/src/crates/*`, `app/src/core`,
   `app/src/ui`, `app/src/driver`) are `Apache-2.0 OR MIT` (§13),
   except the vendored `app/src/crates/aptx-adaptive` (§19) and
   `app/src/crates/nusb` (below)
@@ -514,10 +514,10 @@ authoritative list for that release.
   binaries: `licenses/third-party/rust-crates.txt`
 - **MPL-2.0** (§3.2): the source code of the MPL-covered files must be
   available to recipients of the binaries, and they must be told how to get it.
-  BlueCaster uses these crates unmodified, at the versions in `Cargo.lock`; their
+  KikuLink uses these crates unmodified, at the versions in `Cargo.lock`; their
   source is on crates.io and in the repositories listed in `rust-crates.txt`,
-  and `licenses/README.txt` points to the BlueCaster commit whose `Cargo.lock` pins them. The
-  MPL does not extend to BlueCaster's own code
+  and `licenses/README.txt` points to the KikuLink commit whose `Cargo.lock` pins them. The
+  MPL does not extend to KikuLink's own code
 
 ---
 
@@ -529,7 +529,7 @@ files of their own.
 
 | Component | Version | License | Copyright | Shipped as |
 |-----------|---------|---------|-----------|------------|
-| [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | the icons copied into `app/src/ui/src/ui/icons.rs` (`@fluentui/svg-icons` 1.1.344) | MIT | Copyright (c) 2020 Microsoft Corporation | `licenses/third-party/fluentui-system-icons.txt`; also named in **Settings > About BlueCaster** |
+| [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | the icons copied into `app/src/ui/src/ui/icons.rs` (`@fluentui/svg-icons` 1.1.344) | MIT | Copyright (c) 2020 Microsoft Corporation | `licenses/third-party/fluentui-system-icons.txt`; also named in **Settings > About KikuLink** |
 | [Lucide](https://github.com/lucide-icons/lucide) | 1.43.0, the default component icons that `gpui-kit-assets` 0.11.0 embeds | ISC; the icons derived from [Feather](https://github.com/feathericons/feather) also MIT | Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis | `licenses/third-party/lucide-LICENSE.txt` |
 
 ### Obligations
@@ -537,7 +537,7 @@ files of their own.
 - Include the license texts and copyright notices with the binaries (shipped
   as listed above)
 
-The application icon is BlueCaster's own (the v1 icon).
+The application icon is KikuLink's own (the v1 icon).
 
 ---
 
@@ -598,7 +598,7 @@ for details.
 
 ## 13. Project License
 
-The BlueCaster project code itself (excluding third-party libraries) is licensed
+The KikuLink project code itself (excluding third-party libraries) is licensed
 under **either the Apache License 2.0 or the MIT License, at your option**
 (SPDX `Apache-2.0 OR MIT`). See [`LICENSE`](LICENSE),
 [`LICENSE-APACHE`](LICENSE-APACHE) and [`LICENSE-MIT`](LICENSE-MIT) in the
@@ -609,15 +609,15 @@ Versions up to and including v1.0.18-beta.2 were released under the MIT
 License only; those releases remain available under MIT.
 
 The distributed programs are combined works that also contain the components
-listed above. Because `bluecaster-core.exe` includes BTstack, the BlueCaster release may
+listed above. Because `kikulink-core.exe` includes BTstack, the KikuLink release may
 only be used and redistributed for personal, non-commercial purposes.
 
 ---
 
-## 14. Developer tool: bluecaster_decode
+## 14. Developer tool: kikulink_decode
 
-`tools/a2dp_decode/` builds `bluecaster_decode.exe`, which checks and decodes the
-media stream recorded in an BlueCaster HCI capture. It is a developer tool:
+`tools/a2dp_decode/` builds `kikulink_decode.exe`, which checks and decodes the
+media stream recorded in a KikuLink HCI capture. It is a developer tool:
 **it is not part of the release** and is only built from source
 (its own CMake project, `tools/a2dp_decode/CMakeLists.txt`).
 
@@ -642,31 +642,31 @@ It does not link libldac either. LDAC frame headers are parsed by the tool's
 own code, based on the frame header layout (sync word, sampling rate, channel
 config, frame length, frame status). No libldac code is copied.
 
-If you redistribute an `bluecaster_decode.exe` binary, the obligations of §3
+If you redistribute an `kikulink_decode.exe` binary, the obligations of §3
 (fdk-aac: license text, source code offer, no patent license; AAC decoding
 may also need a patent license), §2 (libopenaptx: LGPL-2.1 text, prominent
 notice, relinking via the source at the same commit) and §5 (Apache-2.0
 text, notices), §17 (liblc3: Apache-2.0 text, Copyright 2022 Google LLC),
 §16 (libopus: the BSD-3-Clause notice) and §24 (SSC decoder: the BSD-3-Clause
-notices) apply, in the same way as for `bluecaster-core.exe`.
+notices) apply, in the same way as for `kikulink-core.exe`.
 
 ---
 
 ## 15. Test environment: tools/emu and tools/linux_sink (Python)
 
-`tools/emu/` runs `bluecaster-core.exe --cli` against a virtual Bluetooth sink, and
+`tools/emu/` runs `kikulink-core.exe --cli` against a virtual Bluetooth sink, and
 `tools/linux_sink/` is a measuring A2DP receiver run on a second PC (see
 [docs/building.md](docs/building.md) and [docs/usage.md](docs/usage.md)).
 Both are test tooling only:
 
-- **Nothing from them is linked into or shipped with the BlueCaster programs** or
-  the release. BlueCaster only talks to them over the network: to the virtual
+- **Nothing from them is linked into or shipped with the KikuLink programs** or
+  the release. KikuLink only talks to them over the network: to the virtual
   controller over TCP (development CLI option `--hci-tcp`) and to the
   receiver's statistics over TCP / UDP (JSON).
 - `tools/linux_sink/requirements.txt` (installed by `setup.sh`) holds the same pinned set for
   `tools/linux_sink/.venv` (git-ignored; verified: `pip freeze` of it equals
   the pinned set, Bumble 0.0.234 on Python 3.14 / Linux). On Linux,
-  `bluecaster_sink.py` also loads the distribution's libsbc, libfreeaptx and
+  `kikulink_sink.py` also loads the distribution's libsbc, libfreeaptx and
   libfdk-aac at run time if installed (ctypes, see below); they are not part
   of this repository.
 - The packages are **not included in this repository**. `setup_env.py`
@@ -675,7 +675,7 @@ Both are test tooling only:
   that local environment.
 - The repository's own tools/emu and tools/linux_sink scripts are
   `Apache-2.0 OR MIT` (§13). `emu_sink.py` and `emu_vhci.py` subclass Bumble's `Controller`, and
-  `bluecaster_sink.py` uses Bumble's API, without copying Bumble code.
+  `kikulink_sink.py` uses Bumble's API, without copying Bumble code.
 
 This is the complete set that `setup_env.py` installs (`pip freeze` of
 `tools/emu/.venv` equals `requirements.txt`). It follows Bumble 0.0.234's own
@@ -716,10 +716,10 @@ versions.
 
 #### Libraries tools/linux_sink loads at run time
 
-`bluecaster_sink.py` decodes the received audio with the Linux distribution's
+`kikulink_sink.py` decodes the received audio with the Linux distribution's
 shared libraries when they are installed (ctypes); without them it only
 checks frame headers. They are neither in this repository nor shipped with
-BlueCaster; the script works with whichever version the distribution provides.
+KikuLink; the script works with whichever version the distribution provides.
 Licenses were verified for these versions (Ubuntu 26.04):
 
 | Library | Version checked | License (SPDX) | Determined from | Used for |
@@ -742,7 +742,7 @@ When changing `requirements.txt`, re-check and update this table.
 - **Usage**: Opus audio encoding for Android's A2DP Opus vendor codec. The
   crate `opus-sys` compiles its floating-point C sources (the lists in its
   `*.mk` files; no DNN features) unmodified and links them statically into
-  `bluecaster-core.exe`. `bluecaster_decode` links its decoder (§14).
+  `kikulink-core.exe`. `kikulink_decode` links its decoder (§14).
 
 ### License Text
 
@@ -786,7 +786,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - Reproduce the copyright notice, the conditions and the disclaimer with
   binary distributions (shipped as `licenses/third-party/opus-COPYING.txt`, and above)
 - Do not use the names of the Internet Society, IETF, IETF Trust or the
-  contributors to endorse or promote BlueCaster
+  contributors to endorse or promote KikuLink
 
 ### Patents
 
@@ -794,7 +794,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 the Xiph.Org Foundation, Microsoft Corporation and Broadcom Corporation
 (IETF IPR declarations 1524, 1914 and 1526; `LICENSE_PLEASE_READ.txt` lists
 further declarations). These licenses come with the conditions stated in the
-declarations themselves (e.g. a defensive termination clause); BlueCaster adds
+declarations themselves (e.g. a defensive termination clause); KikuLink adds
 no terms of its own.
 
 ---
@@ -809,10 +809,10 @@ no terms of its own.
 - **SPDX**: `Apache-2.0`
 - **Usage**: LC3 encoding for the experimental LE Audio support (off by
   default). The crate `lc3-sys` compiles all of `src/*.c` unmodified and links
-  them statically into `bluecaster-core.exe`; `src/lc3.c` is compiled through a
+  them statically into `kikulink-core.exe`; `src/lc3.c` is compiled through a
   generated wrapper that only drops its `dllexport` (so that the executable
   exports no `lc3_*` functions). BTstack's `btstack_lc3_google.c` glue is not
-  used. LC3 decoding in `bluecaster_decode` (§14)
+  used. LC3 decoding in `kikulink_decode` (§14)
 
 No NOTICE file is present.
 
@@ -837,7 +837,7 @@ Bluetooth product is covered by Bluetooth qualification (§12).
 - **SPDX**: `BSD-2-Clause`
 - **Usage**: P-256 key generation and Diffie-Hellman for LE Secure
   Connections pairing (BTstack `ENABLE_MICRO_ECC_P256`), compiled unmodified by
-  `app/src/crates/btstack-sys/build.rs` into `bluecaster-core.exe`; used only by
+  `app/src/crates/btstack-sys/build.rs` into `kikulink-core.exe`; used only by
   the experimental LE Audio support
 
 ### Obligations
@@ -857,7 +857,7 @@ Bluetooth product is covered by Bluetooth qualification (§12).
 - **Copyright**: Copyright (c) 2026 Prateek Mittal (AKS-Logic)
 - **SPDX**: `MIT`
 - **Usage**: aptX Adaptive encoding (experimental; R1 and R2 sinks, 48 kHz
-  stereo), compiled as a Rust crate into `bluecaster-core.exe`
+  stereo), compiled as a Rust crate into `kikulink-core.exe`
 
 ### License Text
 
@@ -1025,7 +1025,7 @@ No obligations. The authors are named here and in the source file.
 - **Usage**: SSC (Samsung Scalable Codec / Samsung Seamless Codec) audio
   encoding, offered in developer mode only. The crate `ssc-sys` compiles the
   9 C sources in `src/` unmodified and links them statically into
-  `bluecaster-core.exe`. `bluecaster_decode` links the decoder copy in
+  `kikulink-core.exe`. `kikulink_decode` links the decoder copy in
   `tests/decoder` (§14).
 
 ### License Text
@@ -1120,7 +1120,7 @@ https://datatracker.ietf.org/ipr/1526/
   binary distributions (shipped as `licenses/third-party/ssc-enc-LICENSE.txt`,
   and above)
 - Do not use the names of the copyright holder, of the Internet Society,
-  IETF or IETF Trust, or of the contributors to endorse or promote BlueCaster
+  IETF or IETF Trust, or of the contributors to endorse or promote KikuLink
 
 ### Origin, Patents and Trademarks
 
@@ -1134,7 +1134,7 @@ The royalty-free patent licenses that `LICENSE` cites (IETF IPR declarations
 1524, 1914 and 1526) were granted for Opus. SSC is a bitstream of its own,
 so whether they extend to it is not established, and BSD-3-Clause grants no
 patent license. Samsung, Galaxy and Galaxy Buds are trademarks of Samsung
-Electronics Co., Ltd. BlueCaster is not affiliated with or endorsed by
+Electronics Co., Ltd. KikuLink is not affiliated with or endorsed by
 Samsung, and its SSC support has not been certified by Samsung. SSC support
 is an interoperability feature.
 
@@ -1144,7 +1144,7 @@ is an interoperability feature.
 
 | Component | License | Compatible with Apache-2.0 / MIT? | Notes |
 |-----------|---------|---------------------|-------|
-| BlueCaster (project) | Apache-2.0 OR MIT | — | Project license (dual; user chooses) |
+| KikuLink (project) | Apache-2.0 OR MIT | — | Project license (dual; user chooses) |
 | libldac | Apache-2.0 | Yes | Permissive; NOTICE must accompany binaries |
 | LHDC-V5-Encoder | Apache-2.0 AND BSD-3-Clause | Yes | Permissive; KISS FFT notice reproduced in §8 |
 | libopus | BSD-3-Clause | Yes | Permissive; notice shipped as `licenses/third-party/opus-COPYING.txt` (§16) |
@@ -1154,7 +1154,7 @@ is an interoperability feature.
 | Bluedroid SBC encoder and decoder (C, mSBC voice) | Apache-2.0 | Yes | Permissive |
 | libopenaptx | LGPL-2.1+ | Yes (with care) | Must allow library replacement / relinking. Apache-2.0 is compatible with (L)GPL v3, which "or later" permits |
 | fdk-aac | FDK AAC License | Yes | Source of fdk-aac must be offered free of charge; no patent license |
-| BTstack | LicenseRef-BTstack | Source: yes / Binary: **restricts it** | Non-commercial clause 4 applies to the distributed `bluecaster-core.exe` and with it the release; commercial license from BlueKitchen |
+| BTstack | LicenseRef-BTstack | Source: yes / Binary: **restricts it** | Non-commercial clause 4 applies to the distributed `kikulink-core.exe` and with it the release; commercial license from BlueKitchen |
 | rijndael | Public domain | Yes | — |
 | tinydir | BSD-2-Clause | Yes | Permissive; notice reproduced in §7 |
 | liblc3 | Apache-2.0 | Yes | Permissive (§17) |
@@ -1167,19 +1167,19 @@ is an interoperability feature.
 ### LGPL Compliance Notes
 
 **libopenaptx** (LGPL-2.1+) is the only LGPL component, and it is **statically
-linked** into `bluecaster-core.exe` (crate `openaptx-sys`). BlueCaster addresses
+linked** into `kikulink-core.exe` (crate `openaptx-sys`). KikuLink addresses
 LGPL-2.1 §6 as follows:
 
 1. **License text** — the installer and the portable zip ship the LGPL-2.1 text
    as `licenses/third-party/libopenaptx-LGPL-2.1.txt`, next to the programs.
 2. **Prominent notice** — this document, shipped with every copy, states that
    libopenaptx (© 2017 Aurelien Jacobs, © 2018-2020 Pali Rohár) is used and
-   that it is covered by the LGPL. **Settings > About BlueCaster** links to the
+   that it is covered by the LGPL. **Settings > About KikuLink** links to the
    third-party licenses.
-3. **Relinking** — the complete corresponding source of BlueCaster (Apache-2.0 OR MIT) and of
-   every library, including libopenaptx, is available from the BlueCaster GitHub
+3. **Relinking** — the complete corresponding source of KikuLink (Apache-2.0 OR MIT) and of
+   every library, including libopenaptx, is available from the KikuLink GitHub
    repository at the release's commit together with its submodules and
    `Cargo.lock`. `licenses/README.txt` lists the exact commits. With it, a user can
-   rebuild `bluecaster-core.exe` against a modified libopenaptx (the `openaptx-sys`
+   rebuild `kikulink-core.exe` against a modified libopenaptx (the `openaptx-sys`
    crate compiles `extern/libopenaptx/openaptx.c`). The source is offered from
    the same place (GitHub) as the binary, in the sense of LGPL-2.1 §6(d).
