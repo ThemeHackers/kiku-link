@@ -306,7 +306,7 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
         // Whether this copy updates itself
         let phase = host::state(cx).read(cx).update.clone();
         let can_install = matches!(phase, UpdatePhase::Idle | UpdatePhase::Failed { .. });
-        let (manifest, url, url2) = (u.manifest_url.clone(), u.url.clone(), u.url.clone());
+        let manifest = u.manifest_url.clone();
         // Closed in any way, it was answered: it shows again only for a newer release
         let (v1, v2, v3) = (u.version.clone(), u.version.clone(), u.version.clone());
         let footer = DialogFooter::new()
@@ -314,24 +314,16 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
                 crate::ui_state::set_update_later(&v1);
                 window.close_dialog(cx);
             }))
-            .child(
-                ui::button(
-                    "dialog-confirm",
-                    t(if can_install { "ui.update.install" } else { "ui.settings.open_download" }),
-                    ButtonKind::Strong,
-                )
-                .on_click(move |_, window, cx| {
-                    crate::ui_state::set_update_later(&v2);
-                    window.close_dialog(cx);
-                    if can_install {
-                        // Settings shows the download and the install
+            .when(can_install, |footer| {
+                footer.child(ui::button("dialog-confirm", t("ui.update.install"), ButtonKind::Strong).on_click(
+                    move |_, window, cx| {
+                        crate::ui_state::set_update_later(&v2);
+                        window.close_dialog(cx);
                         app::navigate(RouteName::Settings, cx);
                         host::update_install(&manifest, cx);
-                    } else {
-                        host::open_url(&url, cx);
-                    }
-                }),
-            );
+                    },
+                ))
+            });
         let notes = (!u.notes.trim().is_empty()).then(|| {
             div().flex().flex_col().gap(theme::S1).children(note_lines(&u.notes).into_iter().map(|l| {
                 div()
@@ -346,15 +338,7 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
             .flex_col()
             .gap(theme::S3)
             .child(div().child(ui::text(t!("ui.settings.update_available", &u.version, &current))))
-            .children(notes)
-            .child(
-                div().flex().child(
-                    Button::new("release-notes")
-                        .link()
-                        .label(t("ui.update.release_notes"))
-                        .on_click(move |_, _, cx| host::open_url(&url2, cx)),
-                ),
-            );
+            .children(notes);
         dialog
             .width(ui::dialog::width(window, cx))
             .title(ui::text(t("update.available_title")))

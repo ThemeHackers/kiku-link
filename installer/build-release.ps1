@@ -409,7 +409,7 @@ if ($signing) {
 $channelMeta = [ordered]@{
     version      = $version
     tag          = "v$version"
-    url          = "$repoUrl/releases/tag/v$version"
+    url          = "$downloadBase/v$version/latest.json"
     manifest_url = "$downloadBase/v$version/latest.json"
     prerelease   = ($version -like '*-*')
     notes        = $inAppNotes

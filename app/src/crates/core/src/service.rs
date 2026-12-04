@@ -3377,7 +3377,6 @@ mod tests {
         s.inner.waiting_for_device();
         s.inner.done_waiting_for_device(true);
         assert_eq!(s.restart_adapter(), Some(request()));
-        // Disconnect
         s.disconnect();
         assert_eq!(s.restart_adapter(), None);
     }

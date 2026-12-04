@@ -31,7 +31,6 @@ import {
 } from "./logic.ts";
 
 const DEFAULT_BUCKET = "bluecaster-releases";
-const DEFAULT_RELEASES_PAGE = "https://github.com/ThemeHackers/BlueCaster/releases";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -215,12 +214,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // 3. Build canonical channel manifest server-side
-    const releasePage =
-      typeof payload.url === "string" && isAllowedHttpsUrl(payload.url.trim())
-        ? payload.url.trim()
-        : DEFAULT_RELEASES_PAGE;
-    const prerelease = (parseSemVer(version)?.pre.length ?? 0) > 0;
     const manifestUrl = `${publicBase}/${tag}/latest.json`;
+    const releasePage = manifestUrl;
+    const prerelease = (parseSemVer(version)?.pre.length ?? 0) > 0;
     const channelJson = JSON.stringify(
       {
         version,

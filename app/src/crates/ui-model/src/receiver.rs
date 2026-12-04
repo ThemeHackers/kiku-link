@@ -996,7 +996,6 @@ mod tests {
             }
         );
 
-        // Stop
         stop_measurement(&mut m);
         run(&mut m, Some(&arriving), &idle(), 4000);
         assert!(!m.measuring);

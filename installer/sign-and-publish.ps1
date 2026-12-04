@@ -182,7 +182,13 @@ Assert-True (Test-Path -LiteralPath $manifestPath -PathType Leaf) "No ${manifest
 $manifest = Get-Content -Raw $manifestPath | ConvertFrom-Json -AsHashtable
 Assert-True ([string]$manifest.version -eq $version) "latest.json says $($manifest.version), the workspace says $version"
 $platforms = $manifest.platforms
-Assert-True ($null -ne $platforms.PSObject.Properties[$platform]) "latest.json has no $platform entry"
+# -AsHashtable gives a dictionary (its keys are not PSObject properties)
+$hasPlatform = if ($platforms -is [System.Collections.IDictionary]) {
+    $platforms.Contains([string]$platform)
+} else {
+    $null -ne $platforms.PSObject.Properties[$platform]
+}
+Assert-True $hasPlatform "latest.json has no $platform entry"
 $entry = $platforms[$platform]
 Assert-True (-not [string]::IsNullOrWhiteSpace([string]$entry.signature)) "latest.json has no signature for $platform"
 Assert-True (([string]$entry.url).StartsWith("$PublicBase/$tag/")) "latest.json points outside $PublicBase/$tag/: $($entry.url)"

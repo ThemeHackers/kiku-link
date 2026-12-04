@@ -703,7 +703,6 @@ impl Adapter {
             .child(div().flex().flex_col().flex_1().min_w_0().gap(px(2.)).child(title).child(ids))
             .when_some(use_button, |d, b| d.child(div().flex_none().child(b)));
 
-        // The driver box
         let driver_box = adapter_box(cx)
             .child(
                 box_heading(t("ui.adapter.driver"))
@@ -749,7 +748,6 @@ impl Adapter {
                 }
             });
 
-        // The firmware box
         let firmware_box = adapter_box(cx)
             .id(key_id("firmware-box", id))
             .when(chip_at == Some(i), |d| d.anchor_scroll(Some(self.firmware_anchor.clone())))

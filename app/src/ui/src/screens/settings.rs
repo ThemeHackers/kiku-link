@@ -12,7 +12,6 @@ use gpui_kit::{
 };
 use ipc::{Method, Msg, Settings as CoreSettings, Snapshot, UpdateState};
 use ui_model::i18n::{LANGUAGES, t, tm};
-use ui_model::links::LINKS;
 use ui_model::t;
 
 use crate::app::{self, NoticeKind};
@@ -391,8 +390,7 @@ impl Settings {
             .when_some(failed, |d, message| d.child(update_check_failed(message, cx)))
             .when_some(update.available.as_ref(), |d, u| {
                 let can_install = matches!(phase, UpdatePhase::Idle | UpdatePhase::Failed { .. });
-                let unavailable = matches!(phase, UpdatePhase::Unavailable { .. });
-                let (manifest, url) = (u.manifest_url.clone(), u.url.clone());
+                let manifest = u.manifest_url.clone();
                 let mb = |bytes: u64| format!("{:.1}", bytes as f64 / 1_048_576.);
                 let progress = match &phase {
                     UpdatePhase::Unavailable { reason: UpdateUnavailable::Portable } => t("ui.update.portable"),
@@ -416,23 +414,13 @@ impl Settings {
                     .gap(theme::S1)
                     .child(t!("ui.settings.update_available", &u.version, &update.current_version))
                     .when(!progress.is_empty(), |d| d.child(ui::hint(progress, cx)));
-                let actions = ui::inline()
-                    .when(can_install, |d| {
-                        d.child(
-                            ui::button("install-update", t("ui.update.install"), ButtonKind::Strong)
-                                .icon(icon(IconName::ArrowSync))
-                                .on_click(move |_, _, cx| host::update_install(&manifest, cx)),
-                        )
-                    })
-                    .child(
-                        ui::button(
-                            "open-download",
-                            t("ui.settings.open_download"),
-                            if unavailable { ButtonKind::Strong } else { ButtonKind::Default },
-                        )
-                        .icon(icon(IconName::Open))
-                        .on_click(move |_, _, cx| host::open_url(&url, cx)),
-                    );
+                let actions = ui::inline().when(can_install, |d| {
+                    d.child(
+                        ui::button("install-update", t("ui.update.install"), ButtonKind::Strong)
+                            .icon(icon(IconName::ArrowSync))
+                            .on_click(move |_, _, cx| host::update_install(&manifest, cx)),
+                    )
+                });
                 d.child(ui::banner(
                     BannerKind::Info,
                     Some(t("update.available_title").into()),
@@ -627,15 +615,13 @@ impl Render for Settings {
     }
 }
 
-/// A failed update check (update.error) and the way out: the releases page
+/// A failed update check (update.error). The server is checked directly;
+/// no GitHub release page is opened or offered as a fallback.
 pub fn update_check_failed(message: &Msg, cx: &App) -> impl IntoElement + use<> {
     let text = tm(Some(message));
     let text = if text.is_empty() { t("update.error") } else { text };
     let body: AnyElement = div().child(text).into_any_element();
-    let open = ui::button("open-releases", t("ui.update.open_releases"), ButtonKind::Default)
-        .icon(icon(IconName::Open))
-        .on_click(|_, _, cx| host::open_url(LINKS.releases, cx));
-    ui::banner(BannerKind::Error, Some(t("update.check").into()), Some(body), Some(open.into_any_element()), None, cx)
+    ui::banner(BannerKind::Error, Some(t("update.check").into()), Some(body), None, None, cx)
 }
 
 #[cfg(test)]

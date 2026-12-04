@@ -34,9 +34,8 @@ use crate::settings::Settings;
 /// Override at build time with `BLUECASTER_UPDATE_BASE_URL` (e.g. a custom domain).
 pub const DEFAULT_UPDATE_BASE_URL: &str =
     "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases";
-/// Releases page: fallback link when a channel entry has no `url` or the
-/// update server is unreachable
-pub const RELEASES_PAGE: &str = "https://github.com/ThemeHackers/BlueCaster/releases";
+/// Supabase object URL fallback when a channel entry has no `url`.
+/// This is filled from `manifest_url` in `release_of`, never from GitHub.
 
 /// Channel JSONs are ~1 kB; 1 MB leaves ample headroom
 const MAX_RESPONSE: u64 = 1 << 20;
@@ -153,12 +152,8 @@ fn trim_notes(text: &str) -> String {
 }
 
 fn release_of(j: &Value) -> Option<Release> {
-    let raw_tag = j
-        .get("tag")
-        .or_else(|| j.get("tag_name"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let raw_tag =
+        j.get("tag").or_else(|| j.get("tag_name")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let raw_version = j.get("version").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
 
     let (tag, version) = match (raw_tag, raw_version) {
@@ -172,13 +167,16 @@ fn release_of(j: &Value) -> Option<Release> {
     };
 
     let parsed = parse_version(&version)?;
+    let fallback_url = manifest_url(&tag);
     let url = j
-        .get("url")
+        .get("manifest_url")
+        .or_else(|| j.get("url"))
         .or_else(|| j.get("html_url"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|u| !u.is_empty())
-        .unwrap_or(RELEASES_PAGE)
+        .filter(|u| u.starts_with(update_base_url()))
+        .unwrap_or(&fallback_url)
         .to_string();
     let prerelease = j.get("prerelease").and_then(Value::as_bool).unwrap_or(!parsed.pre.is_empty());
 
@@ -250,17 +248,13 @@ fn get(url: &str) -> Result<String, UpdateError> {
         .into();
     let started = std::time::Instant::now();
     tracing::debug!("update check: GET {url}");
-    let mut response = agent
-        .get(url)
-        .header("Accept", "application/json")
-        .call()
-        .map_err(|e| {
-            tracing::debug!("update check: request failed after {} ms: {e}", started.elapsed().as_millis());
-            match e {
-                ureq::Error::StatusCode(code) => UpdateError::Status(code),
-                e => UpdateError::Http(e.to_string()),
-            }
-        })?;
+    let mut response = agent.get(url).header("Accept", "application/json").call().map_err(|e| {
+        tracing::debug!("update check: request failed after {} ms: {e}", started.elapsed().as_millis());
+        match e {
+            ureq::Error::StatusCode(code) => UpdateError::Status(code),
+            e => UpdateError::Http(e.to_string()),
+        }
+    })?;
     tracing::debug!("update check: status {} in {} ms", response.status(), started.elapsed().as_millis());
     let body = response
         .body_mut()
@@ -410,7 +404,7 @@ mod tests {
         let json = r#"{
             "version": "3.0.6",
             "tag": "v3.0.6",
-            "url": "https://github.com/ThemeHackers/BlueCaster/releases/tag/v3.0.6",
+            "manifest_url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v3.0.6/latest.json",
             "prerelease": false,
             "notes": "- Real-time Wireless Guard\r\n- Faster AFH switching"
         }"#;
@@ -420,32 +414,20 @@ mod tests {
             Release {
                 version: "3.0.6".into(),
                 tag: "v3.0.6".into(),
-                url: "https://github.com/ThemeHackers/BlueCaster/releases/tag/v3.0.6".into(),
+                url: "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v3.0.6/latest.json".into(),
                 prerelease: false,
                 notes: "- Real-time Wireless Guard\n- Faster AFH switching".into(),
             }
         );
-        assert_eq!(
-            channel_url(Channel::Stable),
-            format!("{}/channels/stable.json", update_base_url())
-        );
-        assert_eq!(
-            channel_url(Channel::Beta),
-            format!("{}/channels/beta.json", update_base_url())
-        );
-        assert_eq!(
-            channel_url(Channel::Alpha),
-            format!("{}/channels/alpha.json", update_base_url())
-        );
-        assert_eq!(
-            manifest_url(&r.tag),
-            format!("{}/v3.0.6/latest.json", update_base_url())
-        );
+        assert_eq!(channel_url(Channel::Stable), format!("{}/channels/stable.json", update_base_url()));
+        assert_eq!(channel_url(Channel::Beta), format!("{}/channels/beta.json", update_base_url()));
+        assert_eq!(channel_url(Channel::Alpha), format!("{}/channels/alpha.json", update_base_url()));
+        assert_eq!(manifest_url(&r.tag), format!("{}/v3.0.6/latest.json", update_base_url()));
         assert!(manifest_url(&r.tag).starts_with(DEFAULT_UPDATE_BASE_URL));
-        // Version only (no tag, no url): tag derived as v<version>, url falls back to RELEASES_PAGE
+        // Version only (no tag, no url): tag derived as v<version>, url falls back to the S3 manifest
         let minimal = parse_channel(r#"{"version":"3.0.7"}"#).unwrap();
         assert_eq!(minimal.tag, "v3.0.7");
-        assert_eq!(minimal.url, RELEASES_PAGE);
+        assert_eq!(minimal.url, manifest_url(&minimal.tag));
         assert!(!minimal.prerelease);
         // Invalid payloads rejected
         assert!(parse_channel(r#"{"message":"Not Found"}"#).is_err());
@@ -463,7 +445,14 @@ mod tests {
             {"tag_name":"v1.1.0","html_url":"u110","draft":false,"prerelease":false}
         ]"#;
         let r = parse_list(json, false).unwrap();
-        assert_eq!((r.version.as_str(), r.url.as_str(), r.prerelease), ("2.0.0-beta.10", "u10", true));
+        assert_eq!(
+            (r.version.as_str(), r.url.as_str(), r.prerelease),
+            (
+                "2.0.0-beta.10",
+                "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/bluecaster-releases/v2.0.0-beta.10/latest.json",
+                true
+            )
+        );
 
         // The release outranks its pre-releases
         let json = r#"[{"tag_name":"v2.0.0-rc.1","prerelease":true},{"tag_name":"v2.0.0","prerelease":false}]"#;

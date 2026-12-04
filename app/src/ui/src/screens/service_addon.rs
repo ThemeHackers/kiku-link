@@ -19,7 +19,6 @@ use gpui_kit::{
     Render, RenderOnce, Styled as _, Task, Window, div, px,
 };
 use ui_model::i18n::t;
-use ui_model::links::LINKS;
 use ui_model::t;
 use ui_model::view::about::{
     ServiceButton, ServiceKind, SetupOutcome, service_buttons, service_state_text, setup_error,
@@ -394,11 +393,4 @@ pub fn newer_notice(version: &str, app: &str, cx: &App) -> impl IntoElement + us
         .child(title(t("ui.service.newer_title")))
         .child(para(t("ui.service.newer_body")))
         .children(versions(app, version, cx))
-        .child(
-            ui::inline().justify_center().child(
-                ui::button("open-download", t("ui.settings.open_download"), ButtonKind::Strong)
-                    .icon(icon(IconName::Open))
-                    .on_click(|_, _, cx| host::open_url(LINKS.releases, cx)),
-            ),
-        )
 }
