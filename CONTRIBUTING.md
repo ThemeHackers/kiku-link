@@ -40,7 +40,7 @@ cd KikuLink
 cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 ```
 
-**Before a pull request:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (the window's tests included); `pwsh ./build.ps1 -Test` builds and runs them all (with `cargo fmt --check`), plus `python tools/check_lang.py`.
+**Before a pull request:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (the window's tests included); `pwsh ./build.ps1 -Test` builds and runs them all (with `cargo fmt --check`), plus `python tools/check_lang.py`. There is no hosted CI: run these checks locally before every pull request.
 
 ## Pull Requests
 

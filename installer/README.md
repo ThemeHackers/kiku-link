@@ -261,8 +261,9 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
      release instead (the public repository's Releases are not limited by the
      1 GB bucket), or archive them in an R2/B2 bucket.
 
-  In GitHub Actions (`.github/workflows/release.yml`, currently disabled until explicitly enabled),
-  set `KIKULINK_PUBLISH_TOKEN` as a Repository Secret to publish via the same Edge Function.
+  Releases are built and published from a local machine only (the GitHub Actions workflows were
+  removed): `sign-and-publish.ps1` reads the key, its password and the publish token from the
+  DPAPI files under `%USERPROFILE%\.kikulink` and publishes through the same Edge Function.
 - The portable copy (no `unins000.exe` next to `kikulink.exe`) and builds without a key only
   open the release page.
 

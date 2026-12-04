@@ -747,7 +747,7 @@ KikuLink's controller (H4 over TCP) and one or two sinks on a Bumble
    ```
 
 - `--le-audio` without names runs all 51 cases.
-- CI runs them after the A2DP set (`.github/workflows/ci.yml`, emulator job).
+- There is no hosted CI: run them locally after the A2DP set (build it and run the A2DP cases with `pwsh ./build.ps1 -Emu`).
 - Each case gets its own config folder
   (`KIKULINK_CONFIG_DIR=<out>/le-<case>/config`), so nothing touches
   `%APPDATA%\KikuLink`.

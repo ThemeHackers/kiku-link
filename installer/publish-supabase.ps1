@@ -170,13 +170,27 @@ function Invoke-PublishFunction([hashtable]$Payload) {
     }
 }
 
-# Repacks a zip with LZMA (smaller than Deflate) into another zip, keeping the
-# entry names. Windows' bsdtar writes the archive; no extra tools are needed.
-function New-LzmaZip([string]$SourceZip, [string]$DestinationZip) {
-    $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
-    if (-not $tar) {
-        throw 'tar.exe not found; cannot repack the symbols zip'
+# The tar that writes a zip with LZMA: Windows' own bsdtar (System32\tar.exe).
+# The GNU tar that Git for Windows puts on PATH when PowerShell is started from
+# Git Bash reads zips but cannot write them and has no --options, so it must not
+# be picked up: prefer System32, then any bsdtar on PATH. KIKULINK_TAR overrides.
+function Find-Bsdtar {
+    $candidates = @()
+    if ($env:KIKULINK_TAR) { $candidates += $env:KIKULINK_TAR }
+    $candidates += (Join-Path $env:SystemRoot 'System32\tar.exe')
+    $candidates += @(Get-Command tar -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+    foreach ($candidate in $candidates) {
+        if (-not $candidate -or -not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        $version = (& $candidate --version 2>&1 | Out-String)
+        if ($LASTEXITCODE -eq 0 -and $version -match 'bsdtar') { return $candidate }
     }
+    throw 'no bsdtar found (Windows ships one as %SystemRoot%\System32\tar.exe): cannot repack the symbols zip with LZMA. Set $env:KIKULINK_TAR to a bsdtar, or publish with -SkipSymbols.'
+}
+
+# Repacks a zip with LZMA (smaller than Deflate) into another zip, keeping the
+# entry names. bsdtar writes the archive; no extra tools are needed.
+function New-LzmaZip([string]$SourceZip, [string]$DestinationZip) {
+    $tar = Find-Bsdtar
     $work = Join-Path ([IO.Path]::GetTempPath()) ("kikulink-repack-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     try {
@@ -188,11 +202,11 @@ function New-LzmaZip([string]$SourceZip, [string]$DestinationZip) {
             throw "no files in $SourceZip"
         }
         Remove-Item -LiteralPath $DestinationZip -Force -ErrorAction SilentlyContinue
-        & $tar.Source -a -cf $DestinationZip --options zip:compression=lzma -C $work @entries
+        & $tar -a -cf $DestinationZip --options zip:compression=lzma -C $work @entries
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $DestinationZip -PathType Leaf)) {
             throw "tar failed to create $DestinationZip (exit code $LASTEXITCODE)"
         }
-        $packed = @(& $tar.Source -tf $DestinationZip)
+        $packed = @(& $tar -tf $DestinationZip)
         if ($LASTEXITCODE -ne 0) {
             throw "tar failed to list $DestinationZip"
         }
