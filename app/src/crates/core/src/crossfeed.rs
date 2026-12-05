@@ -18,6 +18,8 @@ pub fn handle() -> CrossfeedHandle {
 pub fn settings(preset: ipc::Crossfeed) -> Option<CrossfeedSettings> {
     match preset {
         ipc::Crossfeed::Off => None,
+        ipc::Crossfeed::VeryStrong => Some(CrossfeedSettings::VERY_STRONG),
+        ipc::Crossfeed::Strong => Some(CrossfeedSettings::STRONG),
         ipc::Crossfeed::Default => Some(CrossfeedSettings::DEFAULT),
         ipc::Crossfeed::ChuMoy => Some(CrossfeedSettings::CHU_MOY),
         ipc::Crossfeed::JanMeier => Some(CrossfeedSettings::JAN_MEIER),
@@ -48,6 +50,7 @@ mod tests {
     fn presets() {
         assert_eq!(settings(ipc::Crossfeed::Off), None);
         assert_eq!(settings(ipc::Crossfeed::JanMeier).map(|s| (s.cut_hz, s.feed_tenths_db)), Some((650, 95)));
+        assert_eq!(settings(ipc::Crossfeed::VeryStrong).map(|s| (s.cut_hz, s.feed_tenths_db)), Some((1000, 20)));
         let on = ipc::CrossfeedSetting { enabled: true, preset: ipc::Crossfeed::ChuMoy };
         // In force only in developer mode, and only while on
         assert_eq!(in_force(Some(&on), false), ipc::Crossfeed::Off);

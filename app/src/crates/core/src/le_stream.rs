@@ -493,6 +493,25 @@ fn apply_debug(request: &mut LeStreamRequest, d: &LeDebug) {
     }
 }
 
+/// The log line of a stream that failed with the sinks apart from the
+/// microphone (BtHost::le_duplex_failed), before it is tried the usual way
+pub fn duplex_failed_line(why: &str) -> String {
+    format!("the stream with the Game context next to the microphone failed ({why}): trying the usual configuration")
+}
+
+/// LC3 manual's Game context: the headphones at `sink` with the Game
+/// context next to the microphone at exactly `mic` (Conversational), as a
+/// whole or not at all. None: `mic` is not a preset.
+pub fn manual_game_duplex(sink: &str, mic: &str) -> Option<le_audio::plan::DuplexSinks> {
+    let source_rate = le_audio::presets::PresetTable::new().find(mic)?.sampling_hz;
+    Some(le_audio::plan::DuplexSinks {
+        presets: vec![sink.to_owned()],
+        contexts: le_audio::defs::CONTEXT_GAME,
+        source_rate,
+        source_preset: Some(mic.to_owned()),
+    })
+}
+
 pub(crate) fn stream_request(le: &LeRequest) -> (LeStreamRequest, bool) {
     let mut request = LeStreamRequest::default();
     if let Some(p) = &le.preset {
@@ -643,6 +662,12 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let (mut call_request, _) =
         stream_request(&LeRequest { preferred_preset: le.preferred_call_preset.clone(), ..le.clone() });
     call_request.conversational = true;
+    if req.developer_codecs
+        && le.call_game
+        && let (Some(sink), Some(mic)) = (&le.preferred_call_preset, &le.preferred_mic_preset)
+    {
+        call_request.duplex_sinks = manual_game_duplex(sink, mic);
+    }
     // Auto: the microphone only while an app records from its output (the
     // classic stream's watcher), the stream set up again on the same links
     let mut auto_watch = (le.headset_mic == bt_host::HeadsetMic::Auto).then(crate::voice::AutoWatch::default);
@@ -665,10 +690,15 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     }
     tracing::debug!("le stream: stream request {request:?}, low latency {low_latency}");
     tracing::debug!("le stream: with the microphone {call_request:?}");
+    // A stream with the sinks apart from the microphone (the Game context
+    // next to a 16 kHz microphone) failed: the usual configuration from
+    // then on, where the sinks follow the microphone
+    let duplex_refused = std::cell::Cell::new(false);
     // The request without or with the microphone
     let ask = |mic: bool| -> LeStreamRequest {
         let mut r = if mic { call_request.clone() } else { request.clone() };
         r.conversational = mic;
+        r.duplex_refused = duplex_refused.get();
         r
     };
     host.le_set_low_latency(low_latency);
@@ -700,7 +730,33 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         tracing::debug!("le stream: connected {ids:?} in {} ms, starting the stream", t.elapsed().as_millis());
         let t = Instant::now();
         let mut asked = ask(mic_live.get() && !mic_refused.get());
+        let mut ids = ids;
         let mut r = host.le_start_stream(ids.clone(), asked.clone(), &le_silence_set);
+        // On a new link: right after the refused CIS, EarFun earbuds left
+        // ASE 2 in Enabling on the same link, while a fresh connection
+        // streamed every time (issue #86). Developer > Debug can keep the
+        // link, to compare.
+        let new_link = |ids: Vec<LeDeviceId>| -> Result<Vec<LeDeviceId>, Msg> {
+            if le_debug.retry_same_link {
+                return Ok(ids);
+            }
+            host.le_disconnect_all();
+            connect_devices(&host, &devices, &others, skip, &req.device_name, &stopped)
+        };
+        // The Game context next to the microphone failed: the microphone
+        // stays, with the usual configuration (issue #743)
+        if let Err(e) = &r
+            && host.le_duplex_failed()
+            && how != SetUp::Rejoin
+            && !stopped()
+        {
+            tracing::warn!("LE Audio: {}", duplex_failed_line(e));
+            host.le_stop_stream();
+            duplex_refused.set(true);
+            asked = ask(true);
+            ids = new_link(ids)?;
+            r = host.le_start_stream(ids.clone(), asked.clone(), &le_silence_set);
+        }
         if let Err(e) = &r
             && asked.conversational
             && how != SetUp::Rejoin
@@ -710,16 +766,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             host.le_stop_stream();
             mic_refused.set(true);
             asked = ask(false);
-            // On a new link: right after the refused CIS, EarFun earbuds
-            // left ASE 2 in Enabling on the same link, while a fresh
-            // connection streamed every time (issue #86). Developer > Debug
-            // can keep the link, to compare.
-            let ids = if le_debug.retry_same_link {
-                ids
-            } else {
-                host.le_disconnect_all();
-                connect_devices(&host, &devices, &others, skip, &req.device_name, &stopped)?
-            };
+            ids = new_link(ids)?;
             r = host.le_start_stream(ids, asked, &le_silence_set);
         }
         let r = r.map_err(|e| {
@@ -744,7 +791,18 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let stream_to = |ids: Vec<LeDeviceId>| -> Result<LeStreamStarted, Msg> {
         host.le_set_member_wait(Some(Duration::ZERO));
         let asked = ask(mic_live.get() && !mic_refused.get());
-        host.le_start_stream(ids, asked, &le_silence_set).map_err(|e| {
+        let mut r = host.le_start_stream(ids.clone(), asked, &le_silence_set);
+        // (on the same links, as everything here)
+        if let Err(e) = &r
+            && host.le_duplex_failed()
+            && !stopped()
+        {
+            tracing::warn!("LE Audio: {}", duplex_failed_line(e));
+            host.le_stop_stream();
+            duplex_refused.set(true);
+            r = host.le_start_stream(ids, ask(true), &le_silence_set);
+        }
+        r.map_err(|e| {
             host.le_stop_stream();
             Msg::with("error.le_audio_stream", &[&e])
         })

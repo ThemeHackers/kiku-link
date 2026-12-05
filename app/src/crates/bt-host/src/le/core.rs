@@ -329,6 +329,9 @@ pub(crate) struct LeShared {
     pub low_latency: AtomicBool,
     /// Set once when a device or CIS of the running stream was lost
     pub stream_lost: AtomicBool,
+    /// The last stream start failed with the sinks apart from the
+    /// microphone (LeStreamRequest::duplex_sinks)
+    pub duplex_failed: AtomicBool,
     /// Members of the stream's coordinated sets that were not found or
     /// went down: the stream plays on the others (CSIP prepare_group)
     pub set_members_missing: AtomicU32,

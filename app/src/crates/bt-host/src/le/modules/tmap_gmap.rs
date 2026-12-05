@@ -28,10 +28,11 @@
 //!   PAC records allow and falls back to the media presets behind them.
 //!   Otherwise (a device without GMAP) the BAP low-latency presets ("_1",
 //!   [`low_latency_first`]) go ahead of the media presets, Media context.
-//!   With the microphone chosen at 16 kHz and Game available on every
-//!   sink, [`GAME_DUPLEX_PRESET_ORDER`] is offered as well: 48 kHz playback
-//!   with the Game context next to the Conversational microphone, which
-//!   plan_stream takes only as a whole ([`DuplexSinks`]).
+//!   With the microphone in the stream and Game available on every sink,
+//!   [`GAME_DUPLEX_PRESET_ORDER`] is offered as well: 48 kHz playback with
+//!   the Game context next to the Conversational microphone at 16 kHz,
+//!   which plan_stream takes only as a whole ([`DuplexSinks`]; not with
+//!   another rate chosen for the microphone).
 //!   A conversational request (the headset microphone) of a low-latency
 //!   group whose UGTs all have the Source feature puts the "_gs" presets
 //!   first for the microphone ([`GMAP_SOURCE_PRESET_ORDER`]), with the Game
@@ -236,6 +237,8 @@ fn game_duplex_sinks(sinks: &[u16]) -> Option<DuplexSinks> {
     game.then(|| DuplexSinks {
         presets: GAME_DUPLEX_PRESET_ORDER.iter().map(|s| s.to_string()).collect(),
         contexts: CONTEXT_GAME,
+        source_rate: GAME_DUPLEX_SOURCE_HZ,
+        source_preset: None,
     })
 }
 
@@ -500,9 +503,12 @@ impl LeGroupHooks for TmapGmapHooks {
             // Still low latency, the BAP way: every BAP sink takes the "_1"
             // presets (issue #86: EarFun earbuds have no GMAP role)
             request.preset_order = low_latency_first(&request.preset_order);
-            // LC3 LL with an explicit 16 kHz mic can use Game playback
-            // on sinks that advertise the context without a GMAP role.
-            if request.conversational && request.source_rate == Some(GAME_DUPLEX_SOURCE_HZ) {
+            // LC3 LL with the microphone can use Game playback on sinks
+            // that advertise the context without a GMAP role (issue #743:
+            // without a rate chosen for the microphone too, the Codecs
+            // page has none to choose with LC3 LL). Not after a stream
+            // with it failed.
+            if request.conversational && !request.duplex_refused {
                 // Available Sink Contexts of the devices with a sink ASE
                 let ids = devices.to_vec();
                 let sinks = host
@@ -694,6 +700,7 @@ mod tests {
     fn game_duplex_needs_game_on_every_sink() {
         let duplex = game_duplex_sinks(&[CONTEXT_GAME | CONTEXT_MEDIA, CONTEXT_GAME]).unwrap();
         assert_eq!((duplex.presets, duplex.contexts), (vec!["48_5_1".to_string(), "48_3_1".to_string()], CONTEXT_GAME));
+        assert_eq!(duplex.source_rate, 16000);
         assert_eq!(game_duplex_sinks(&[CONTEXT_GAME, CONTEXT_MEDIA | CONTEXT_CONVERSATIONAL]), None);
         // No device with a sink ASE, or nothing reported
         assert_eq!(game_duplex_sinks(&[]), None);

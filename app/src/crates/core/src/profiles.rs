@@ -212,6 +212,9 @@ pub struct Profile {
     /// runs; empty: they follow the microphone (Auto)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub le_call_preset: String,
+    /// Use the Game context for manual LE playback while the microphone runs.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub le_call_game: bool,
     /// LE Audio: the microphone's preset chosen on that card; empty: Auto
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub le_mic_preset: String,
@@ -337,6 +340,7 @@ impl Default for Profile {
             le_low_latency: false,
             le_preset: String::new(),
             le_call_preset: String::new(),
+            le_call_game: false,
             le_mic_preset: String::new(),
             le_swap_channels: false,
             le_alone_channel: String::new(),
@@ -838,6 +842,7 @@ impl Profile {
                 low_latency: self.le_low_latency,
                 preferred_preset: (!self.le_preset.is_empty()).then(|| self.le_preset.clone()),
                 preferred_call_preset: (!self.le_call_preset.is_empty()).then(|| self.le_call_preset.clone()),
+                call_game: !self.le_preset.is_empty() && self.le_call_game,
                 // LC3 manual's only: LC3 and LC3 LL take the microphone as
                 // the headphones offer it
                 preferred_mic_preset: (!self.le_preset.is_empty() && !self.le_mic_preset.is_empty())

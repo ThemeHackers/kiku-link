@@ -393,6 +393,7 @@ impl BtHost {
             return Err(why.into());
         }
         self.le.stream_lost.store(false, Ordering::Release);
+        self.le.duplex_failed.store(false, Ordering::Release);
         self.le.set_members_missing.store(0, Ordering::Release);
         self.le.stream_dropped.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let hooks = self.le.hooks();
@@ -426,6 +427,8 @@ impl BtHost {
                 return Err(why);
             }
         };
+
+        let duplex = request.planned_duplex(&plan);
 
         // The jitter buffer, with the silence for underruns (one SDU per CIS
         // with a sink direction)
@@ -489,6 +492,7 @@ impl BtHost {
                 "timeout".into()
             };
             tracing::error!("LE Audio: stream setup failed: {reason}");
+            self.le.duplex_failed.store(duplex, Ordering::Release);
             self.le_stop_stream();
             return Err(reason);
         }
@@ -663,6 +667,14 @@ impl BtHost {
     /// session stops and sets the stream up again)
     pub fn le_stream_lost(&self) -> bool {
         self.le.stream_lost.swap(false, Ordering::AcqRel)
+    }
+
+    /// The last le_start_stream failed while setting up the sinks apart from
+    /// the microphone (LeStreamRequest::duplex_sinks, e.g. the Game context
+    /// next to a 16 kHz microphone): the same request with `duplex_refused`
+    /// is worth another try
+    pub fn le_duplex_failed(&self) -> bool {
+        self.le.duplex_failed.load(Ordering::Acquire)
     }
 
     /// Devices of the running stream that went away while the others play

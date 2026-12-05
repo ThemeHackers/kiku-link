@@ -194,6 +194,7 @@ En tant que récepteur A2DP, PipeWire décode Opus 05 depuis la 0.3.57 et l'Opus
 En mode développeur, chaque appareil de **Périphériques audio** a un réglage **Crossfeed** sous **Égaliseur**. Le casque se rapproche du son d'enceintes : sous la fréquence du préréglage, chaque oreille entend aussi un peu de l'autre canal.
 
 - Les préréglages sont ceux de bs2b : **Par défaut** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) et **Jan Meier** (650 Hz, 9,5 dB).
+- **Très fort** (1000 Hz, 2 dB) et **Fort** (700 Hz, 3 dB) ajoutent davantage de l'autre canal que tous les préréglages de bs2b.
 - Le volet propose un interrupteur **Crossfeed** pour l'appareil utilisé. Si vous le désactivez, le préréglage est conservé.
 - Le crossfeed ne s'applique qu'aux flux stéréo. Un changement s'applique immédiatement, même pendant la lecture.
 

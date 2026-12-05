@@ -194,6 +194,7 @@ Como receptor A2DP, o PipeWire decodifica o Opus 05 desde a versão 0.3.57 e o O
 No modo de desenvolvedor, cada dispositivo em **Dispositivos de áudio** tem a configuração **Crossfeed** abaixo de **Equalizador**. Com ela, os fones soam mais como alto-falantes: abaixo da frequência da predefinição, cada ouvido também recebe um pouco do outro canal.
 
 - As predefinições vêm do bs2b: **Padrão** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) e **Jan Meier** (650 Hz, 9,5 dB).
+- **Muito forte** (1000 Hz, 2 dB) e **Forte** (700 Hz, 3 dB) misturam mais do outro canal do que qualquer predefinição do bs2b.
 - O painel suspenso tem uma opção **Crossfeed** para o dispositivo em uso. Desativar essa opção mantém a predefinição.
 - O crossfeed só afeta transmissões estéreo. As alterações são aplicadas imediatamente, mesmo durante a reprodução.
 

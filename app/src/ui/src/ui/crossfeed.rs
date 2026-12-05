@@ -15,6 +15,8 @@ use crate::ui::{self, Choice, dialog};
 fn choices() -> Vec<Choice<Crossfeed>> {
     vec![
         Choice::new(Crossfeed::Off, t("ui.dev.crossfeed_off")),
+        Choice::new(Crossfeed::VeryStrong, t("ui.dev.crossfeed_very_strong")),
+        Choice::new(Crossfeed::Strong, t("ui.dev.crossfeed_strong")),
         Choice::new(Crossfeed::Default, t("ui.dev.crossfeed_default")),
         Choice::new(Crossfeed::ChuMoy, t("ui.dev.crossfeed_chu_moy")),
         Choice::new(Crossfeed::JanMeier, t("ui.dev.crossfeed_jan_meier")),

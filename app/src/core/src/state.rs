@@ -268,6 +268,7 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         le_low_latency: p.le_low_latency,
         le_preset: p.le_preset.clone(),
         le_call_preset: p.le_call_preset.clone(),
+        le_call_game: p.le_call_game,
         le_mic_preset: p.le_mic_preset.clone(),
         le_swap_channels: p.le_swap_channels,
         le_alone_channel: p.le_alone_channel.clone(),
@@ -385,6 +386,7 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.le_low_latency = p.le_low_latency;
     c.le_preset = if p.le_audio { p.le_preset.trim().to_owned() } else { String::new() };
     c.le_call_preset = if p.le_audio { p.le_call_preset.trim().to_owned() } else { String::new() };
+    c.le_call_game = p.le_audio && p.le_call_game;
     c.le_mic_preset = if p.le_audio { p.le_mic_preset.trim().to_owned() } else { String::new() };
     c.le_swap_channels = p.le_swap_channels;
     c.le_alone_channel = bluecaster_core::le_channels::saved_key(&p.le_alone_channel);
@@ -3012,6 +3014,7 @@ impl CoreState {
             le_low_latency: false,
             le_preset: String::new(),
             le_call_preset: String::new(),
+            le_call_game: false,
             le_mic_preset: String::new(),
             codec_settings: Default::default(),
             codec_order: Vec::new(),

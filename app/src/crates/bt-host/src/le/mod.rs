@@ -130,6 +130,8 @@ pub struct LeRequest {
     /// The profile's preset of the headphones while the microphone runs:
     /// tried first, then the usual order; None: they follow the microphone
     pub preferred_call_preset: Option<String>,
+    /// Request Game playback alongside the manually configured microphone.
+    pub call_game: bool,
     /// The profile's microphone preset: tried first, then the usual order
     pub preferred_mic_preset: Option<String>,
     /// GMAP low-latency presets for a gaming headset (setting

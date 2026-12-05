@@ -194,6 +194,7 @@ LHDC V5 ayarlarındaki **Hi-Res'i yeniden iste**, cihazın bildirdiklerini ve Bl
 Geliştirici modunda **Ses cihazları** ekranındaki her cihazın **Ekolayzer** altında bir **Crossfeed** ayarı bulunur. Bu ayar, kulaklığın sesini hoparlörlere daha çok benzetir: Ön ayarın frekansının altında her kulak diğer kanalı da biraz duyar.
 
 - Ön ayarlar bs2b'den alınmıştır: **Varsayılan** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) ve **Jan Meier** (650 Hz, 9,5 dB).
+- **Çok güçlü** (1000 Hz, 2 dB) ve **Güçlü** (700 Hz, 3 dB), diğer kanalı tüm bs2b ön ayarlarından daha fazla karıştırır.
 - Açılır panelde, kullanılan cihaz için bir **Crossfeed** anahtarı bulunur. Anahtar kapatıldığında ön ayar korunur.
 - Crossfeed yalnızca stereo akışları etkiler. Değişiklikler oynatma sırasında bile hemen uygulanır.
 

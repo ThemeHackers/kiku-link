@@ -34,6 +34,8 @@ pub fn side_gain(low: f64, high: f64, split: f64, f: f64) -> f64 {
 pub fn crossfeed_params(c: Crossfeed) -> Option<(f64, f64)> {
     match c {
         Crossfeed::Off => None,
+        Crossfeed::VeryStrong => Some((1000.0, 2.0)),
+        Crossfeed::Strong => Some((700.0, 3.0)),
         Crossfeed::Default => Some((700.0, 4.5)),
         Crossfeed::ChuMoy => Some((700.0, 6.0)),
         Crossfeed::JanMeier => Some((650.0, 9.5)),
@@ -55,6 +57,8 @@ pub fn crossfeed_as_width(c: Crossfeed) -> Option<(f64, f64)> {
 pub fn crossfeed_key(c: Crossfeed) -> &'static str {
     match c {
         Crossfeed::Off => "ui.dev.crossfeed_off",
+        Crossfeed::VeryStrong => "ui.dev.crossfeed_very_strong",
+        Crossfeed::Strong => "ui.dev.crossfeed_strong",
         Crossfeed::Default => "ui.dev.crossfeed_default",
         Crossfeed::ChuMoy => "ui.dev.crossfeed_chu_moy",
         Crossfeed::JanMeier => "ui.dev.crossfeed_jan_meier",
