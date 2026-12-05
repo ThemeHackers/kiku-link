@@ -255,6 +255,9 @@ pub(crate) mod mock {
             hearing_aid_delay_ms: 0,
             hearing_aid_volume: -20,
             le_low_latency: false,
+            le_preset: String::new(),
+            le_call_preset: String::new(),
+            le_mic_preset: String::new(),
             le_swap_channels: false,
             le_alone_channel: String::new(),
             headset_mic: "off".into(),
@@ -276,6 +279,9 @@ pub(crate) mod mock {
             codec_settings: Default::default(),
             codec_order: Vec::new(),
             media_eq: MediaEq::default(),
+            call_mic_processing: Default::default(),
+            call_media_eq: Default::default(),
+            crossfeed: ipc::CrossfeedSetting::default(),
         }
     }
 
@@ -295,6 +301,8 @@ pub(crate) mod mock {
             codecs: Vec::new(),
             sbc: None,
             codec_caps: Vec::new(),
+            le_presets: Vec::new(),
+            le_mic_presets: Vec::new(),
             codecs_on_request: Vec::new(),
             le_audio: false,
             le_audio_set: false,

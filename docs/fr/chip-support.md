@@ -367,7 +367,7 @@ Faites comme Intel (cherchez `intel_loader`) :
 10. `app/src/core/src/state.rs`, `vendor_note()` : une branche avec une nouvelle clé `firmware.vendor_<vendor>`, sortie de la branche `MediaTek | Qualcomm`, et son test.
     - Avant cette branche, la fonction renvoie `firmware.vendor_unsupported` pour les puces que `chip_supported` refuse : les autres puces du fabricant gardent ainsi cette note.
     - L'écran **Adaptateur** propose WinUSB à tout adaptateur dont la note n'est pas `firmware.vendor_unsupported`.
-11. `app/lang/*.json` (les 10 langues, à la même ligne dans chacune) : la nouvelle clé, sur le modèle de celle d'Intel ("Intel adapter. …").
+11. `app/lang/*.json` (les 12 langues, à la même ligne dans chacune) : la nouvelle clé, sur le modèle de celle d'Intel ("Intel adapter. …").
     - Quand le texte nomme un bouton ou un dossier, reprenez les termes de cette langue dans le même fichier (le bouton du dossier du firmware est `firmware.open_folder`).
     - Tout le fabricant : retirez son nom de `firmware.vendor_unsupported`.
     - Certaines puces : laissez le nom, car les autres puces du fabricant affichent encore ce texte.

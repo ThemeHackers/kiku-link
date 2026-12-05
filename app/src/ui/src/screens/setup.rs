@@ -45,7 +45,7 @@ use ui_model::view::setup::{
 use crate::app::{self, RouteName};
 use crate::core::Core;
 use crate::host;
-use crate::screens::adapter::{adapter_ids, adapter_ids_hint, adapter_name, adapter_supported, driver_text, tag};
+use crate::screens::adapter::{adapter_ids, adapter_ids_hint, adapter_supported, driver_text, shown_name, tag};
 use crate::screens::settings::{battery_low_choice, theme_choice};
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::cable_notes::cable_notes;
@@ -266,7 +266,7 @@ impl Setup {
                             .py(theme::S2)
                             .checked(on)
                             .disabled(!ok)
-                            .accessibility_label(adapter_name(&a))
+                            .accessibility_label(shown_name(&a, cx))
                             .on_click(cx.listener(move |this, _: &bool, _, cx| {
                                 this.chosen = Some(id.clone());
                                 cx.notify();
@@ -973,7 +973,7 @@ fn adapter_line(a: &AdapterInfo, dim: bool, cx: &App) -> Div {
                 .flex_1()
                 .min_w_0()
                 .when(dim, |d| d.opacity(0.6))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(adapter_name(a)))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(shown_name(a, cx)))
                 .child(ids_line),
         )
         .child(tag(

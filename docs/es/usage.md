@@ -307,6 +307,7 @@ Adaptador muestra sus adaptadores Bluetooth USB y configura su controlador y su 
 - Al restaurar, BlueCaster pasa también a Windows sus emparejamientos más recientes de los dispositivos que Windows había emparejado a través de este adaptador. Así, esos dispositivos se conectan en Windows sin volver a emparejarlos.
 - **Chip Bluetooth** tiene **Descargar firmware**, **Abrir página de descarga** y **Abrir carpeta de firmware** (consulte [Firmware](setup#firmware)). Los adaptadores de otros fabricantes muestran de dónde viene su firmware, como **Del controlador de MediaTek** o **No necesario**.
 - Un adaptador Realtek cuyo firmware procede del controlador de Windows de Realtek muestra **Usar firmware personalizado**. **Usar el firmware del controlador** deshace el cambio.
+- Si el firmware procede del controlador de Windows del fabricante, el cuadro **Firmware** muestra el nombre del archivo y la versión del controlador.
 
 {: .note }
 **Limitación:** al restaurar no se pasan las claves LE a Windows. Un dispositivo que Windows usa por LE (LE Audio) tendrá que volver a emparejarse en Windows. El modo de desarrollador permite intentar copiar las claves LE (consulte [Depuración](advanced#developer-debug)).

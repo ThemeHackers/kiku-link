@@ -22,9 +22,9 @@ fn v1_schema() -> u32 {
     1
 }
 /// The languages of app/lang
-pub const LANGUAGES: [&str; 10] = ["en", "ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru"];
+pub const LANGUAGES: [&str; 12] = ["en", "ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru", "tr", "pt-BR"];
 
-/// One of LANGUAGES for a BCP 47 name ("ja-JP", "zh-Hant-HK", "pt-BR"):
+/// One of LANGUAGES for a BCP 47 name ("ja-JP", "zh-Hant-HK", "it-IT"):
 /// None when the app has no strings for it
 pub fn app_language_for(tag: &str) -> Option<&'static str> {
     let tag = tag.trim().to_ascii_lowercase().replace('_', "-");
@@ -42,6 +42,10 @@ pub fn app_language_for(tag: &str) -> Option<&'static str> {
             rest.iter().any(|r| matches!(*r, "tw" | "hk" | "mo"))
         };
         return Some(if traditional { "zh-TW" } else { "zh-CN" });
+    }
+    if primary == "pt" {
+        // The only Portuguese the app has, for every region
+        return Some("pt-BR");
     }
     LANGUAGES.iter().copied().find(|l| *l == primary)
 }
@@ -101,6 +105,67 @@ pub struct SharedPeer {
     /// As it advertised when it was added (may be empty)
     #[serde(default)]
     pub name: String,
+}
+
+/// Both modes: a device's choices ([`Settings::device_modes`])
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct DeviceModes {
+    /// The mode it connects in first: [`LE_MODE_CLASSIC`] or [`LE_MODE_LE`]
+    /// ("": LE Audio)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub default: String,
+    /// Classic not used: neither first nor as the fallback
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub classic_off: bool,
+    /// LE Audio not used
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub le_off: bool,
+    /// Codec keys Home's codec list leaves out ("sbc", "aac", "lc3_ll",
+    /// ...); Auto and the fallback still take them
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub codecs_off: Vec<String>,
+    /// All of the device's playback EQs off (both sides', the call codecs'
+    /// own), their settings kept
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub eq_off: bool,
+}
+
+impl DeviceModes {
+    /// The side is used (`le`: LE Audio, else classic)
+    pub fn side_on(&self, le: bool) -> bool {
+        if le { !self.le_off } else { !self.classic_off }
+    }
+
+    /// The side it connects in first, the other one off or not: LE Audio
+    /// unless classic is chosen, or LE Audio is off
+    pub fn first_le(&self) -> bool {
+        if self.le_off {
+            return false;
+        }
+        if self.classic_off {
+            return true;
+        }
+        self.default != LE_MODE_CLASSIC
+    }
+}
+
+/// [`Settings::le_mode`]: classic devices only
+pub const LE_MODE_CLASSIC: &str = "classic";
+/// [`Settings::le_mode`]: LE Audio when available
+pub const LE_MODE_LE: &str = "le";
+/// [`Settings::le_mode`]: both, one entry per device
+pub const LE_MODE_BOTH: &str = "both";
+
+/// The mode `le_mode` names, else the one `le_audio_experimental` meant
+pub fn le_mode_of(le_mode: &str, le_audio_experimental: bool) -> &'static str {
+    match le_mode {
+        LE_MODE_CLASSIC => LE_MODE_CLASSIC,
+        LE_MODE_LE => LE_MODE_LE,
+        LE_MODE_BOTH => LE_MODE_BOTH,
+        _ if le_audio_experimental => LE_MODE_LE,
+        _ => LE_MODE_CLASSIC,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -218,9 +283,10 @@ pub struct Settings {
     /// the Output and Input Source lists offer every output, the 16-channel
     /// cable and the other side's cable too (only with debug_mode on)
     pub all_audio_devices: bool,
-    /// Developer > "Crossfeed" (off by default, issue #699): in force only
-    /// with debug_mode on ([`Settings::crossfeed`])
-    pub crossfeed: ipc::Crossfeed,
+    /// 3.0.5-beta.11's one crossfeed for every device (issue #699): read
+    /// once into each profile by [`crate::migrate::prepare`], not written
+    #[serde(rename = "crossfeed", skip_serializing)]
+    pub legacy_crossfeed: ipc::Crossfeed,
     /// Developer > "Keyboard and mouse through BlueCaster" (experimental,
     /// dangerous; issue #413): in force only with debug_mode on
     /// ([`Settings::hid_host`]). Only crate::hid's confirmation turns it on.
@@ -268,6 +334,12 @@ pub struct Settings {
     /// `adapter_id` for the next scan or connection; empty: the same as
     /// everything else
     pub auracast_adapter_id: String,
+    /// Adapters > "Hide devices that are not Bluetooth adapters" (on by
+    /// default): the adapter list leaves out USB devices that only look
+    /// like one (a dock's Billboard Device on WinUSB, a chip's debug
+    /// interface with its own driver); off, the looser rules of before
+    /// show them too, in case an adapter is left out (adapter::scan)
+    pub adapter_filter: bool,
 
     /// AFH host channel classification: "auto", "off" or Wi-Fi channels "6,11"
     #[serde(default = "default_afh")]
@@ -283,6 +355,20 @@ pub struct Settings {
     /// available" (issue #86): off for new settings since 3.0.0-beta.4;
     /// settings that have it on keep it (on since 2.0.1, schema 3).
     pub le_audio_experimental: bool,
+    /// Adapters > the Bluetooth mode of audio devices (experimental, with
+    /// LE Audio): "classic" | "le" (LE Audio when available, the device's
+    /// LE side only) | "both" (one entry for both sides, a default mode and
+    /// the other as a fallback). "": from `le_audio_experimental` (on: "le").
+    /// Saved with `le_audio_experimental` kept in step (on unless "classic").
+    pub le_mode: String,
+    /// Both modes (`le_mode` "both"): each device's choices, by its address
+    /// in capitals; absent: LE Audio first, both modes and every codec used
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub device_modes: BTreeMap<String, DeviceModes>,
+    /// The user's own names of adapters: by the adapter's address in
+    /// capitals, or its Windows instance ID while the address is unknown
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub adapter_labels: BTreeMap<String, String>,
     /// Hearing aids (ASHA, a proof of concept): BTstack starts with
     /// Bluetooth LE for them, with or without LE Audio. Adapters > "Use
     /// hearing aids" (discussion #584); off for new settings.
@@ -364,6 +450,10 @@ pub struct DevDebug {
     /// The LE Audio microphone's preset ("32_2_1"), taken as it is; empty:
     /// as planned
     pub le_mic_preset: String,
+    /// The LE Audio media preset ("32_2_2"), taken as it is, without low
+    /// latency; empty: as planned (issue #86: does the SDU size or the
+    /// microphone's direction make an MT7925 start at once?)
+    pub le_media_preset: String,
     /// A stream with the microphone that failed is retried without it on
     /// the same link instead of a new one
     pub le_mic_retry_same_link: bool,
@@ -462,7 +552,7 @@ impl Default for Settings {
             mute_output: false,
             volume_mixer: false,
             all_audio_devices: false,
-            crossfeed: ipc::Crossfeed::Off,
+            legacy_crossfeed: ipc::Crossfeed::Off,
             hid_host: false,
             debug_mode: false,
             shared_radio_enabled: false,
@@ -481,7 +571,11 @@ impl Default for Settings {
             remote_sink: String::new(),
             last_profile: String::new(),
             le_audio_experimental: false,
+            le_mode: String::new(),
+            device_modes: BTreeMap::new(),
+            adapter_labels: BTreeMap::new(),
             hearing_aids: false,
+            adapter_filter: true,
             le_audio_low_latency: false,
             auto_codec: true,
             max_media_payload: None,
@@ -577,7 +671,19 @@ impl Settings {
     /// LE Audio in force: its setting counts only in developer mode (issue
     /// #86: off for everyone else until a later version)
     pub fn le_audio(&self) -> bool {
-        self.le_audio_experimental && self.debug_mode
+        self.le_mode_chosen() != LE_MODE_CLASSIC && self.debug_mode
+    }
+
+    /// The mode chosen: [`LE_MODE_CLASSIC`], [`LE_MODE_LE`] or
+    /// [`LE_MODE_BOTH`] (`le_mode`, else from `le_audio_experimental`)
+    pub fn le_mode_chosen(&self) -> &'static str {
+        le_mode_of(&self.le_mode, self.le_audio_experimental)
+    }
+
+    /// Both modes in force (developer mode): one entry per device, its
+    /// default mode first, the other one when that fails
+    pub fn dual_mode(&self) -> bool {
+        self.le_mode_chosen() == LE_MODE_BOTH && self.debug_mode
     }
 
     /// Hearing aids in force: only in developer mode, as LE Audio
@@ -597,11 +703,6 @@ impl Settings {
         let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
         (self.debug_mode && self.shared_radio_enabled && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
             .then(|| (self.shared_radio_adapter.clone(), peers))
-    }
-
-    /// The crossfeed in force: off outside developer mode
-    pub fn crossfeed(&self) -> ipc::Crossfeed {
-        if self.debug_mode { self.crossfeed } else { ipc::Crossfeed::Off }
     }
 
     /// Whether a stream mutes the default output device
@@ -685,11 +786,14 @@ mod tests {
         assert_eq!(app_language_for("zh-Hant-TW"), Some("zh-TW"));
         assert_eq!(app_language_for("uk-UA"), Some("uk"));
         assert_eq!(app_language_for("ru-RU"), Some("ru"));
-        assert_eq!(app_language_for("pt-BR"), None);
+        assert_eq!(app_language_for("tr-TR"), Some("tr"));
+        assert_eq!(app_language_for("pt-BR"), Some("pt-BR"));
+        assert_eq!(app_language_for("pt-PT"), Some("pt-BR"));
+        assert_eq!(app_language_for("it-IT"), None);
         assert_eq!(app_language_for(""), None);
         let tags = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(pick_language(&tags(&["pt-BR", "fr-FR", "en-US"])), "fr");
-        assert_eq!(pick_language(&tags(&["pt-BR"])), "en");
+        assert_eq!(pick_language(&tags(&["it-IT", "fr-FR", "en-US"])), "fr");
+        assert_eq!(pick_language(&tags(&["it-IT"])), "en");
         assert_eq!(pick_language(&[]), "en");
         // A file without the key gets one of them
         let s: Settings = serde_json::from_str("{}").unwrap();

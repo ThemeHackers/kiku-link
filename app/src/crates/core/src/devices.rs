@@ -218,6 +218,48 @@ pub fn save_codecs(dir: &Path, codecs: &BTreeMap<String, KnownCodecs>) -> std::i
     std::fs::write(paths::device_codecs_file(dir), text)
 }
 
+/// The LC3 presets an LE Audio device allowed at its last stream (its PAC
+/// records): the sinks', the microphone's
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LePresets {
+    #[serde(default)]
+    pub sinks: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mics: Vec<String>,
+}
+
+static LE_PRESETS_FILE: Mutex<()> = Mutex::new(());
+
+/// device_le_presets.json, by upper-case address
+pub fn load_le_presets(dir: &Path) -> BTreeMap<String, LePresets> {
+    let _g = LE_PRESETS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::read_to_string(paths::device_le_presets_file(dir))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// Keeps what an LE Audio device allowed (nothing when it said nothing)
+pub fn keep_le_presets(dir: &Path, address: &str, sinks: Vec<String>, mics: Vec<String>) {
+    if sinks.is_empty() {
+        return;
+    }
+    let mut all = load_le_presets(dir);
+    let _g = LE_PRESETS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let new = LePresets { sinks, mics };
+    if all.get(&address.to_uppercase()) == Some(&new) {
+        return;
+    }
+    all.insert(address.to_uppercase(), new);
+    let saved = serde_json::to_string_pretty(&all).map_err(std::io::Error::other).and_then(|t| {
+        std::fs::create_dir_all(paths::devices_dir(dir))
+            .and_then(|_| std::fs::write(paths::device_le_presets_file(dir), t))
+    });
+    if let Err(e) = saved {
+        tracing::warn!("cannot save the LE Audio presets of {address}: {e}");
+    }
+}
+
 /// The services each classic device listed in SDP at its last connection,
 /// by upper-case address (device_services.json): what its Services tag
 /// shows while it is not connected (issue #86)

@@ -3,9 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use ipc::{
-    Crossfeed, DevDebug, DevLog, DevOverrides, KeyCounts, Settings, VendorMode, VendorOverride, WindowsValueName,
-};
+use ipc::{DevDebug, DevLog, DevOverrides, KeyCounts, Settings, VendorMode, VendorOverride, WindowsValueName};
 
 use crate::codecs::{PACKET_MAX, PACKET_MIN};
 
@@ -29,6 +27,10 @@ pub const MIC_PRESETS: [&str; 16] = [
     "16_1_1", "16_2_1", "24_1_1", "24_2_1", "32_1_1", "32_2_1", "48_1_1", "48_2_1", "16_2_2", "24_2_2", "32_2_2",
     "48_2_2", "32_1_gs", "32_2_gs", "48_1_gs", "48_2_gs",
 ];
+
+/// The media presets Developer > Debug offers (le-audio presets.rs)
+pub const MEDIA_PRESETS: [&str; 10] =
+    ["16_2_2", "24_2_2", "32_2_2", "48_2_2", "48_4_2", "48_6_2", "32_2_1", "48_2_1", "48_4_1", "48_6_1"];
 
 /// When vendors' protocols are used, in the order the select lists them
 pub const VENDOR_MODES: [VendorMode; 3] = [VendorMode::Auto, VendorMode::Always, VendorMode::Never];
@@ -85,7 +87,6 @@ pub fn vendor_with_option(
 pub fn all_default(s: &Settings) -> bool {
     !s.volume_mixer
         && !s.all_audio_devices
-        && s.crossfeed == Crossfeed::Off
         && !s.vb_cable_note_hidden
         && !s.hifi_cable_note_hidden
         && s.dev_overrides == no_overrides()
@@ -98,7 +99,6 @@ pub fn all_default(s: &Settings) -> bool {
 pub fn reset_all(s: &mut Settings) {
     s.volume_mixer = false;
     s.all_audio_devices = false;
-    s.crossfeed = Crossfeed::Off;
     s.vb_cable_note_hidden = false;
     s.hifi_cable_note_hidden = false;
     s.dev_overrides = no_overrides();
@@ -270,6 +270,7 @@ mod tests {
         assert_eq!(le_number("  ", 15), None);
         assert_eq!(le_number("99", 15), Some(15));
         assert_eq!(MIC_PRESETS.len(), 16);
+        assert_eq!(MEDIA_PRESETS.len(), 10);
     }
 
     #[test]
@@ -308,7 +309,6 @@ mod tests {
         s.dev_debug.le_rtn_p_to_c = Some(0);
         s.dev_log.keep_days = 365;
         s.volume_mixer = true;
-        s.crossfeed = Crossfeed::ChuMoy;
         s.dev_vendors = vendor_with_mode(&BTreeMap::new(), "oppo", VendorMode::Never);
         assert!(!all_default(&s));
         reset_all(&mut s);

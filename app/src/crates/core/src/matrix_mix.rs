@@ -8,12 +8,14 @@
 //! without restarting.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use ipc::{AuracastMix, AuracastMixPreset, AuracastMixState, AuracastSub};
+use pipeline::eq::EqSettings;
 use pipeline::mix::{
-    CROSSOVER_DEFAULT_HZ, FULL_RANGE_DEFAULT, INPUTS, MixHandle, MixSettings, Outputs, auto_matrix, effective_matrix,
-    present_columns,
+    CROSSOVER_DEFAULT_HZ, EqGroup, FULL_RANGE_DEFAULT, INPUTS, MixHandle, MixSettings, Outputs, WIDTH_SPLIT_DEFAULT_HZ,
+    auto_matrix, effective_matrix, present_columns,
 };
 use serde::{Deserialize, Serialize};
 
@@ -137,9 +139,19 @@ fn live(target: Target) -> Option<Live> {
     *live_slot(target).lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Developer mode as the last stream to a device found it
+static DEVELOPER: AtomicBool = AtomicBool::new(false);
+
+/// Developer mode is on or off, told as a stream to a device starts: the
+/// TWS mixer stays out of the streams started outside it
+pub fn set_developer(on: bool) {
+    DEVELOPER.store(on, Ordering::Relaxed);
+}
+
 /// TWS: the mixer for a stream to a device starting now, when turned on
+/// and in developer mode (where its settings are)
 pub fn tws_for_stream(dir: &Path) -> Option<MixHandle> {
-    load(Target::Tws, dir).enabled.then(|| handle(Target::Tws))
+    (DEVELOPER.load(Ordering::Relaxed) && load(Target::Tws, dir).enabled).then(|| handle(Target::Tws))
 }
 
 /// A file that cannot be read is put aside as <name>.json.bad, so the next
@@ -192,8 +204,21 @@ pub fn settings(m: &AuracastMix) -> MixSettings {
         delay_ms,
         invert: flags(&m.invert),
         crossover_hz: if m.crossover_hz > 0.0 { m.crossover_hz } else { CROSSOVER_DEFAULT_HZ },
+        sub_crossover_hz: (m.sub_crossover_hz > 0.0).then_some(m.sub_crossover_hz),
         mains_full_range: m.mains_full_range,
         full_range: if m.full_range.is_empty() { FULL_RANGE_DEFAULT } else { flags(&m.full_range) },
+        width: std::array::from_fn(|i| m.width.get(i).copied().unwrap_or(1.0)),
+        width_rear: (!m.width_rear.is_empty())
+            .then(|| std::array::from_fn(|i| m.width_rear.get(i).copied().unwrap_or(1.0))),
+        width_split_hz: if m.width_split_hz > 0.0 { m.width_split_hz } else { WIDTH_SPLIT_DEFAULT_HZ },
+        width_rear_split_hz: (m.width_rear_split_hz > 0.0).then_some(m.width_rear_split_hz),
+        eq: [
+            eq_settings(Some(&m.eq_front)),
+            eq_settings(m.eq_rear.as_ref()),
+            eq_settings(m.eq_center.as_ref()),
+            eq_settings(Some(&m.eq_sub)),
+        ],
+        eq_as_front: [false, m.eq_rear.is_none(), m.eq_center.is_none(), false],
         solo_in: inputs(&m.solo_in),
         mute_in: inputs(&m.mute_in),
         solo_out: flags(&m.solo_out),
@@ -214,13 +239,32 @@ pub fn to_ipc(s: &MixSettings) -> AuracastMix {
         delay_ms: s.delay_ms.to_vec(),
         invert: s.invert.to_vec(),
         crossover_hz: s.crossover_hz,
+        sub_crossover_hz: s.sub_crossover_hz.unwrap_or(0.0),
         mains_full_range: s.mains_full_range,
         full_range: s.full_range.to_vec(),
+        width: s.width.to_vec(),
+        width_rear: s.width_rear.map(|w| w.to_vec()).unwrap_or_default(),
+        width_split_hz: s.width_split_hz,
+        width_rear_split_hz: s.width_rear_split_hz.unwrap_or(0.0),
+        eq_front: eq_ipc(&s.eq[EqGroup::Front.index()]),
+        eq_rear: (!s.eq_as_front[EqGroup::Rear.index()]).then(|| eq_ipc(&s.eq[EqGroup::Rear.index()])),
+        eq_center: (!s.eq_as_front[EqGroup::Center.index()]).then(|| eq_ipc(&s.eq[EqGroup::Center.index()])),
+        eq_sub: eq_ipc(&s.eq[EqGroup::Sub.index()]),
         solo_in: s.solo_in.to_vec(),
         mute_in: s.mute_in.to_vec(),
         solo_out: s.solo_out.to_vec(),
         mute_out: s.mute_out.to_vec(),
     }
+}
+
+/// An output's equalizer as the encode thread takes it (none: off)
+fn eq_settings(eq: Option<&ipc::MediaEq>) -> EqSettings {
+    eq.map_or(EqSettings::OFF, |e| crate::media_eq::MediaEq::from_ipc(e).settings())
+}
+
+/// An output's equalizer as the UI gets it
+fn eq_ipc(s: &EqSettings) -> ipc::MediaEq {
+    crate::media_eq::MediaEq { enabled: s.enabled, bands: s.bands().to_vec() }.to_ipc()
 }
 
 fn rows(m: &pipeline::mix::Matrix) -> Vec<Vec<f32>> {
@@ -354,6 +398,8 @@ mod tests {
         let s = MixSettings {
             delay_ms: [1.25, 0.0, 600.0, 0.0],
             invert: [false, true, false, false],
+            width: [0.5, 1.5],
+            width_split_hz: 500.0,
             ..Default::default()
         };
         let m = to_ipc(&s);
@@ -362,6 +408,32 @@ mod tests {
         let back = settings(&m);
         assert_eq!(back.delay_ms, [1.25, 0.0, 500.0, 0.0]);
         assert_eq!(back.invert, s.invert);
+        assert_eq!((back.width, back.width_split_hz), ([0.5, 1.5], 500.0));
+        assert_eq!((back.width_rear, back.sub_crossover_hz), (None, None));
+        // The rear's width, the subwoofer's cut and the equalizers
+        let eq = ipc::MediaEq {
+            enabled: true,
+            bands: vec![ipc::EqPoint { frequency: 60.0, gain: -6.0, q: 2.0, band_type: ipc::EqBandType::Peaking }],
+        };
+        let apart = AuracastMix {
+            width_rear: vec![1.5, 0.5],
+            sub_crossover_hz: 120.0,
+            width_rear_split_hz: 900.0,
+            eq_rear: Some(eq.clone()),
+            eq_sub: eq.clone(),
+            ..m.clone()
+        };
+        let s2 = settings(&apart);
+        assert_eq!((s2.width_rear, s2.sub_crossover_hz), (Some([1.5, 0.5]), Some(120.0)));
+        assert_eq!(s2.rear_split_hz(), 900.0);
+        assert_eq!(s2.eq_as_front, [false, false, true, false]);
+        let back = to_ipc(&s2);
+        assert_eq!((back.eq_rear, back.eq_center, back.eq_sub), (Some(eq.clone()), None, eq));
+        assert_eq!((back.width_rear, back.sub_crossover_hz), (vec![1.5, 0.5], 120.0));
+        assert_eq!(back.width_rear_split_hz, 900.0);
+        // An older file without the width: as it is
+        let old = AuracastMix::default();
+        assert_eq!((settings(&old).width, settings(&old).width_split_hz), ([1.0, 1.0], 300.0));
         // Short rows: the rest at 0
         let short = AuracastMix { matrix: vec![vec![1.0]], ..Default::default() };
         assert_eq!(settings(&short).matrix[0][..2], [1.0, 0.0]);
@@ -439,10 +511,15 @@ mod tests {
         let st = state(Target::Tws, &dir, Some(2), None, None);
         assert!(!st.enabled && !st.rear);
         assert!(st.presets.iter().any(|p| p.name == "mono"));
+        set_developer(true);
         assert!(tws_for_stream(&dir).is_none());
         set_tws_enabled(&dir, true).unwrap();
         assert!(state(Target::Tws, &dir, None, None, None).enabled);
         assert!(tws_for_stream(&dir).is_some());
+        // Outside developer mode no stream takes it, turned on or not
+        set_developer(false);
+        assert!(tws_for_stream(&dir).is_none());
+        set_developer(true);
         save_preset(Target::Tws, &dir, "Mine", &to_ipc(&MixSettings::default())).unwrap();
         // In its own file: the Auracast mixer keeps its own
         assert!(crate::paths::tws_mix_file(&dir).exists());

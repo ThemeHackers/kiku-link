@@ -233,6 +233,9 @@ pub(crate) struct HostApp {
     /// The adapter whose own LE bonds file this run uses (set once HCI init
     /// read its address)
     le_bonds_adapter: Option<[u8; 6]>,
+    /// The adapter whose own link key file this run uses (set once HCI
+    /// init read its address; crate::link_keys)
+    link_keys_adapter: Option<[u8; 6]>,
     /// The next radio reading is RSSI (else the AFH map). Its own toggle: a
     /// classification sent on a tick must not always skip the same reading
     read_rssi_next: bool,
@@ -375,6 +378,7 @@ impl HostApp {
             afh_history: Default::default(),
             afh_history_handle: None,
             le_bonds_adapter: None,
+            link_keys_adapter: None,
             read_rssi_next: true,
             link: LinkTracker::default(),
             media_acl: None,
@@ -708,6 +712,9 @@ impl HostApp {
             self.le.is_some(),
             self.setup.virtual_controller
         );
+        // The shared file until the adapter's address is read, then the
+        // adapter's own (use_adapter_link_keys)
+        self.link_keys_adapter = None;
         match &self.setup.link_key_file {
             Some(file) => stack.set_link_key_store(Some(Box::new(FileLinkKeyStore::open(file)))),
             None => stack.set_link_key_store(None),
@@ -1540,6 +1547,7 @@ impl HostApp {
                         for (o, b) in local.iter_mut().zip(p[6..12].iter().rev()) {
                             *o = *b;
                         }
+                        self.use_adapter_link_keys(stack, local);
                         self.use_adapter_bonds(stack, local);
                     }
                     self.shared.update(|s| {
@@ -1981,6 +1989,32 @@ impl HostApp {
             Err(e) => {
                 tracing::warn!("LE bond forgotten: another adapter's bonds file cannot be changed ({})", e.kind())
             }
+        }
+    }
+
+    /// Drops `addr`'s link key from the files the running stack does not
+    /// hold: the shared one and the other adapters' ones
+    pub(crate) fn forget_link_key_in_other_files(&self, addr: &[u8; 6]) {
+        let Some(shared) = self.setup.link_key_file.as_deref() else { return };
+        let held = self.link_keys_adapter.map(|local| crate::link_keys::adapter_file(shared, &local));
+        crate::link_keys::forget_except(shared, Some(held.as_deref().unwrap_or(shared)), addr);
+    }
+
+    /// The adapter in use, once HCI init read its address (its link keys
+    /// and LE bonds are its own files from then on)
+    pub(crate) fn adapter_address(&self) -> Option<[u8; 6]> {
+        self.link_keys_adapter
+    }
+
+    /// HCI init read the adapter's address: its own link keys from now on
+    /// (once per run; a later Read BD_ADDR is a probe)
+    fn use_adapter_link_keys(&mut self, stack: &Stack, local: [u8; 6]) {
+        if self.link_keys_adapter.is_some() {
+            return;
+        }
+        self.link_keys_adapter = Some(local);
+        if let Some(file) = &self.setup.link_key_file {
+            stack.set_link_key_store(Some(Box::new(FileLinkKeyStore::open_for_adapter(file, &local))));
         }
     }
 
@@ -3262,6 +3296,7 @@ fn read_firmware_file(dir: &Path, vendor_dir: &str, name: &str) -> Option<Vec<u8
     [dir.join(name), dir.join(vendor_dir).join(name)].iter().find_map(|path| match std::fs::read(path) {
         Ok(data) => {
             tracing::debug!("firmware file {}: {} bytes", path.display(), data.len());
+            crate::driver_files::note_folder_file();
             Some(data)
         }
         Err(_) => None,

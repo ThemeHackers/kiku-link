@@ -1,6 +1,7 @@
-//! Developer > Crossfeed (issue #699): one setting for every stereo
-//! stream. The encode threads share one [`CrossfeedHandle`], so a change
-//! applies to the stream running at once.
+//! Crossfeed (issue #699): each device profile's own (`crossfeed` in
+//! profiles.json), in force only in developer mode. The encode threads share
+//! one [`CrossfeedHandle`]: the profile that starts streaming sets it, and a
+//! change saved while it streams applies at once.
 
 use std::sync::LazyLock;
 
@@ -23,8 +24,15 @@ pub fn settings(preset: ipc::Crossfeed) -> Option<CrossfeedSettings> {
     }
 }
 
-/// The crossfeed from now on ([`crate::settings::Settings::crossfeed`])
-pub fn apply(preset: ipc::Crossfeed) {
+/// What plays for a profile's crossfeed (None: a stream without a profile)
+/// with developer mode on or off
+pub fn in_force(c: Option<&ipc::CrossfeedSetting>, developer: bool) -> ipc::Crossfeed {
+    c.filter(|_| developer).and_then(ipc::CrossfeedSetting::in_force).unwrap_or(ipc::Crossfeed::Off)
+}
+
+/// The stream's crossfeed from now on
+pub fn apply(c: Option<&ipc::CrossfeedSetting>, developer: bool) {
+    let preset = in_force(c, developer);
     let settings = settings(preset);
     if HANDLE.get() != settings {
         tracing::info!("crossfeed: {preset:?}");
@@ -40,12 +48,38 @@ mod tests {
     fn presets() {
         assert_eq!(settings(ipc::Crossfeed::Off), None);
         assert_eq!(settings(ipc::Crossfeed::JanMeier).map(|s| (s.cut_hz, s.feed_tenths_db)), Some((650, 95)));
-        let s = crate::settings::Settings { crossfeed: ipc::Crossfeed::ChuMoy, ..Default::default() };
-        // In force only in developer mode
-        assert_eq!(s.crossfeed(), ipc::Crossfeed::Off);
-        let dev = crate::settings::Settings { debug_mode: true, ..s };
-        assert_eq!(dev.crossfeed(), ipc::Crossfeed::ChuMoy);
-        let json = serde_json::to_string(&dev).unwrap();
-        assert!(json.contains("\"crossfeed\":\"chu_moy\""), "{json}");
+        let on = ipc::CrossfeedSetting { enabled: true, preset: ipc::Crossfeed::ChuMoy };
+        // In force only in developer mode, and only while on
+        assert_eq!(in_force(Some(&on), false), ipc::Crossfeed::Off);
+        assert_eq!(in_force(Some(&on), true), ipc::Crossfeed::ChuMoy);
+        assert_eq!(in_force(None, true), ipc::Crossfeed::Off);
+        let off = ipc::CrossfeedSetting { enabled: false, ..on };
+        assert_eq!(in_force(Some(&off), true), ipc::Crossfeed::Off);
+        // A preset never chosen plays as Default
+        let unset = ipc::CrossfeedSetting { enabled: true, preset: ipc::Crossfeed::Off };
+        assert_eq!(in_force(Some(&unset), true), ipc::Crossfeed::Default);
+    }
+
+    #[test]
+    fn saved_in_the_profile_only_when_set() {
+        let p = crate::profiles::Profile::default();
+        assert!(serde_json::to_value(&p).unwrap().get("crossfeed").is_none());
+        let on = crate::profiles::Profile {
+            crossfeed: ipc::CrossfeedSetting { enabled: true, preset: ipc::Crossfeed::JanMeier },
+            ..p.clone()
+        };
+        let json = serde_json::to_value(&on).unwrap();
+        assert_eq!(json["crossfeed"], serde_json::json!({"enabled": true, "preset": "jan_meier"}));
+        let back: crate::profiles::Profile = serde_json::from_value(json).unwrap();
+        assert_eq!(back.crossfeed, on.crossfeed);
+        assert!(p.only_live_processing_differs(&on));
+    }
+
+    /// 3.0.5-beta.11's setting for every device is read, never written
+    #[test]
+    fn legacy_setting_is_read_not_written() {
+        let s: crate::settings::Settings = serde_json::from_str(r#"{"crossfeed":"chu_moy"}"#).unwrap();
+        assert_eq!(s.legacy_crossfeed, ipc::Crossfeed::ChuMoy);
+        assert!(!serde_json::to_string(&s).unwrap().contains("crossfeed"));
     }
 }

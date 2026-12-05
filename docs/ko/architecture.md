@@ -393,7 +393,7 @@ Windows Audio Session API로 오디오를 실시간 캡처합니다.
 | LDAC | libldac (AOSP) | 330/660/990 kbps | 높음/중간/낮음 (HQ/SQ/MQ) 모드, ABR |
 | aptX Adaptive | aptx-adaptive (AKS-Logic/aptx-adaptive-linux의 순수 Rust 인코더, MIT) | 높음 427 kbps, 저지연 265 kbps (R2 싱크: 270). ABR은 364/318 (R2: 270/204)까지 낮춤 | 48 kHz 스테레오(선택했고 R2 싱크가 96 kHz를 알리면 높음에서 96 kHz: 646/340/255 kbps), 24비트. 미디어 패킷당 코덱 패킷 하나, BlueCaster 자체 RTP 헤더. 높음에서 ABR. 자동은 LHDC V5와 LDAC 다음으로 선택 |
 | Opus | libopus 1.6.1 | 256 kbps (스테레오, 모노는 절반) | Android의 A2DP Opus: 48 kHz, 20 ms 프레임(싱크가 10 ms만 지원하면 10 ms), 미디어 페이로드에 맞춘 상한이 있는 constrained VBR, 패킷당 프레임 하나, 1바이트 미디어 페이로드 헤더, RTP 헤더 |
-| SSC | ssc-enc (오픈 소스 SSC 인코더, libopus 1.1의 CELT 기반) | 192 kbps (96 kHz: 584). ABR은 128/88 (96 kHz: 291/152)까지 낮춤. 무제한 플래그가 없는 싱크로는 최대 128 | Samsung Scalable / Seamless Codec, 개발자 모드 전용: 44.1/48 kHz 16비트, 48 kHz 24비트, 96 kHz 24비트, 스테레오. 864샘플 프레임, 비트레이트를 알리는 4바이트 헤더. 패킷당 프레임 하나(291 kbps와 152 kbps에서는 둘), 미디어 페이로드 헤더 없음, RTP 헤더 |
+| SSC | ssc-enc (오픈 소스 SSC 인코더, libopus 1.1의 CELT 기반) | 192 kbps (96 kHz: 584). ABR은 128/88 (96 kHz: 291/152)까지 낮춤. 무제한 플래그가 없는 싱크로는 최대 128 | Samsung Scalable / Seamless Codec, 개발자 모드 전용: 44.1/48 kHz 16비트, 48 kHz 24비트, 96 kHz 24비트, 스테레오. 864샘플 프레임, 비트레이트를 알리는 4바이트 헤더. 패킷당 프레임 하나(291 kbps와 152 kbps에서는 둘), 미디어 페이로드 헤더 없음, RTP 헤더(타임스탬프는 패킷 수를 셈) |
 | aptX HD | libopenaptx | 576 kbps | 24비트 입력, 고정 비트레이트, RTP 헤더 |
 | aptX | libopenaptx | 352/384 kbps (44.1/48 kHz) | 16비트 스테레오, RTP 헤더 없음 |
 | aptX LL | libopenaptx | 352 kbps | 약 32 ms 지연, RTP 헤더 없음, 패킷 ≤ 약 7.5 ms |

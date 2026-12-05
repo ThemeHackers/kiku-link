@@ -11,8 +11,8 @@
 //! values, so the tests can give any.
 
 use ipc::{
-    AudioDevice, CodecValues, Device, HeadsetMicMode, MediaEq, Method, MicProcessing, Profile, Settings, Snapshot,
-    StreamState, StreamStatus,
+    AudioDevice, CodecValues, Device, DeviceModes, HeadsetMicMode, MediaEq, Method, MicProcessing, Profile, Settings,
+    Snapshot, StreamState, StreamStatus,
 };
 
 use crate::codecs::{
@@ -147,6 +147,9 @@ pub fn new_profile() -> Profile {
         hearing_aid_volume: -20,
         // LE Audio: LC3 unless LC3 LL is chosen (issue #86)
         le_low_latency: false,
+        le_preset: String::new(),
+        le_call_preset: String::new(),
+        le_mic_preset: String::new(),
         // LE Audio: the channels as planned; an earbud alone plays mono
         le_swap_channels: false,
         le_alone_channel: String::new(),
@@ -169,6 +172,9 @@ pub fn new_profile() -> Profile {
         codec_settings: Default::default(),
         codec_order: Vec::new(),
         media_eq: MediaEq::default(),
+        call_mic_processing: Default::default(),
+        call_media_eq: Default::default(),
+        crossfeed: ipc::CrossfeedSetting::default(),
     }
 }
 
@@ -230,7 +236,25 @@ pub fn name_order(a: (&str, &str), b: (&str, &str)) -> std::cmp::Ordering {
 /// LE Audio in force: its setting counts only in developer mode (issue
 /// #86), as the core has it
 pub fn le_audio_on(s: &Settings) -> bool {
-    s.le_audio_experimental && s.developer_mode
+    le_mode(s) != "classic" && s.developer_mode
+}
+
+/// The Bluetooth mode of audio devices: "classic" | "le" | "both"
+/// (Settings.le_mode, else from le_audio_experimental), as the core has it
+pub fn le_mode(s: &Settings) -> &'static str {
+    match s.le_mode.as_str() {
+        "classic" => "classic",
+        "le" => "le",
+        "both" => "both",
+        _ if s.le_audio_experimental => "le",
+        _ => "classic",
+    }
+}
+
+/// Both modes in force (developer mode): one entry per device with a
+/// classic and an LE Audio side
+pub fn dual_mode_on(s: &Settings) -> bool {
+    le_mode(s) == "both" && s.developer_mode
 }
 
 /// Hearing aids in force: their own setting, only in developer mode, as
@@ -243,7 +267,8 @@ pub fn hearing_aids_on(s: &Settings) -> bool {
 /// (the setting device_order); LE Audio entries only with LE Audio on,
 /// hearing aids only with hearing aids on.
 pub fn audio_entries(snap: &Snapshot) -> Vec<AudioEntry> {
-    let mut listed = listed_devices(&snap.devices, le_audio_on(&snap.settings), hearing_aids_on(&snap.settings));
+    let listed = listed_devices(&snap.devices, le_audio_on(&snap.settings), hearing_aids_on(&snap.settings));
+    let mut listed = first_sides(listed, &snap.devices, &snap.settings, side_in_use(snap));
     if devices_by_name(&snap.settings) {
         listed.sort_by(|a, b| name_order((&a.name, &a.address), (&b.name, &b.address)));
     }
@@ -259,6 +284,25 @@ pub fn audio_entries(snap: &Snapshot) -> Vec<AudioEntry> {
             device: d,
         })
         .collect()
+}
+
+/// The Codecs page's entries: as `audio_entries`, but a device saved on
+/// both sides gives two, classic first, then LE Audio, whichever mode is
+/// in force (every codec's settings stay at hand)
+pub fn codecs_entries(snap: &Snapshot) -> Vec<AudioEntry> {
+    let list = audio_entries(snap);
+    let mut out = Vec::with_capacity(list.len());
+    for e in list {
+        let both = !e.device.hearing_aid && has_both_sides(&snap.devices, &e.address);
+        match (both, side_entry(snap, &e, false), side_entry(snap, &e, true)) {
+            (true, Some(c), Some(l)) => {
+                out.push(c);
+                out.push(l);
+            }
+            _ => out.push(e),
+        }
+    }
+    out
 }
 
 /// A list's entry by its key, kept for a moment after it left the list
@@ -701,6 +745,91 @@ pub fn listed_devices(devices: &[Device], le_audio: bool, aids: bool) -> Vec<Dev
         out.retain(|d| !(d.le_audio && d.hearing_aid));
     }
     out
+}
+
+/// Both modes (Settings.le_mode "both"): a device with both sides, listed
+/// as its LE Audio side by [`listed_devices`], shows the side it connects
+/// in first ([`first_le`]); the rest as listed
+pub fn first_sides(
+    listed: Vec<Device>,
+    devices: &[Device],
+    s: &Settings,
+    in_use: Option<(String, bool)>,
+) -> Vec<Device> {
+    if !dual_mode_on(s) {
+        return listed;
+    }
+    listed
+        .into_iter()
+        .map(|d| {
+            // The side streaming now (the other one after a fallback, say)
+            // before the one it connects in first
+            let le = match &in_use {
+                Some((a, le)) if a.eq_ignore_ascii_case(&d.address) => *le,
+                _ => first_le(&device_modes(s, &d.address)),
+            };
+            if !d.le_audio || d.hearing_aid || le {
+                return d;
+            }
+            let Some(c) = twin_of(devices, &d.address, true) else { return d };
+            Device {
+                name: if c.name.is_empty() { d.name.clone() } else { c.name.clone() },
+                saved: d.saved || c.saved,
+                audio: true,
+                rssi: d.rssi.or(c.rssi),
+                ..c.clone()
+            }
+        })
+        .collect()
+}
+
+/// The device (address) and side (LE Audio or not) streaming now, while a
+/// stream runs
+pub fn side_in_use(snap: &Snapshot) -> Option<(String, bool)> {
+    if snap.stream.state == StreamState::Idle {
+        return None;
+    }
+    let name = snap.stream.profile.as_deref()?;
+    let p = snap.profiles.iter().find(|p| p.name == name)?;
+    Some((p.device_address.clone(), p.le_audio))
+}
+
+/// Both modes: the device's choices (Settings.device_modes), the defaults
+/// when it has none
+pub fn device_modes(s: &Settings, address: &str) -> DeviceModes {
+    s.device_modes.get(&address.trim().to_uppercase()).cloned().unwrap_or_default()
+}
+
+/// Both modes: the device connects over LE Audio first (as the core's
+/// DeviceModes::first_le): unless classic is chosen, or LE Audio is off
+pub fn first_le(m: &DeviceModes) -> bool {
+    if m.le_off {
+        return false;
+    }
+    m.classic_off || m.default != "classic"
+}
+
+/// The entry of `entry`'s device on the side `le_audio` (itself when it
+/// is that side): None when the device has no such side
+pub fn side_entry(snap: &Snapshot, entry: &AudioEntry, le_audio: bool) -> Option<AudioEntry> {
+    if entry.le_audio == le_audio {
+        return Some(entry.clone());
+    }
+    let d = twin_of(&snap.devices, &entry.address, entry.le_audio)?;
+    Some(AudioEntry {
+        key: device_key(&d.address, d.le_audio),
+        address: d.address.to_uppercase(),
+        name: entry.name.clone(),
+        le_audio,
+        profile: device_profile(snap.into(), &d.address, le_audio).cloned(),
+        device: Device { name: entry.name.clone(), saved: true, ..d.clone() },
+    })
+}
+
+/// Both modes: the device has both sides saved or found (classic and LE
+/// Audio, same address)
+pub fn has_both_sides(devices: &[Device], address: &str) -> bool {
+    twin_of(devices, address, true).is_some() && twin_of(devices, address, false).is_some()
 }
 
 /// The device's entry of the other kind (classic / LE Audio), same address

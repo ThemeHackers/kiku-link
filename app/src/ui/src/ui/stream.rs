@@ -27,7 +27,7 @@ use ipc::{
     AdapterInfo, DiagInfo, DiagInfoParams, ErrorInfo, Method, Msg, NoiseMode, Profile, StreamState, StreamStatus,
     WindowsPairedDevice,
 };
-use ui_model::format::{kbps, khz, percent_to_volume, volume_percent};
+use ui_model::format::{frame_ms, kbps, khz, percent_to_volume, volume_percent};
 use ui_model::i18n::{t, tm};
 use ui_model::links::{BugReport, bug_report_url};
 use ui_model::profile::AudioEntry;
@@ -251,7 +251,9 @@ static UNMUTED_PERCENT: Mutex<Option<u32>> = Mutex::new(None);
 const UNMUTE_DEFAULT: u32 = 30;
 
 /// The volume of the device in use; `off`: a device not connected, whose
-/// card keeps the slider disabled so the cards stay alike (issue #86).
+/// card keeps the slider disabled so the cards stay alike (issue #86); or,
+/// with a [`VolumeControl::with_preset`] level, the level the next stream
+/// starts at, set on the slider (a broadcast's).
 /// The speaker mutes and unmutes, as Windows' does (issue #86): volume 0 on
 /// the headphones, then the volume from before.
 pub struct VolumeControl {
@@ -263,6 +265,9 @@ pub struct VolumeControl {
     last_sent: Option<Instant>,
     pending: Option<Task<()>>,
     release: Option<Task<()>>,
+    /// While off: the level (0..127) to start the next stream at; it
+    /// follows the stream's while one runs. None: disabled while off.
+    preset: Option<u8>,
 }
 
 impl VolumeControl {
@@ -288,7 +293,19 @@ impl VolumeControl {
             }
         })
         .detach();
-        VolumeControl { off, slider, held: None, last_sent: None, pending: None, release: None }
+        VolumeControl { off, slider, held: None, last_sent: None, pending: None, release: None, preset: None }
+    }
+
+    /// Settable while off, starting at `level` (0..127): see [`Self::preset`]
+    pub fn with_preset(mut self, level: u8) -> VolumeControl {
+        self.preset = Some(level.min(127));
+        self
+    }
+
+    /// The level the next stream starts at (the last set, or the running
+    /// stream's)
+    pub fn preset(&self) -> Option<u8> {
+        self.preset
     }
 
     /// The card's device is (no longer) the one connected
@@ -300,7 +317,7 @@ impl VolumeControl {
     }
 
     fn volume(&self, cx: &App) -> Option<u8> {
-        if self.off { None } else { app::core(cx).read(cx).snap().and_then(|s| s.stream.volume) }
+        if self.off { self.preset } else { app::core(cx).read(cx).snap().and_then(|s| s.stream.volume) }
     }
 
     fn shown(&self, cx: &App) -> u32 {
@@ -308,6 +325,12 @@ impl VolumeControl {
     }
 
     fn send(&mut self, pct: u32, cx: &mut Context<Self>) {
+        // Off, with a preset: kept for the next stream, nothing goes out
+        if self.off && self.preset.is_some() {
+            self.preset = Some(percent_to_volume(pct).min(127) as u8);
+            cx.notify();
+            return;
+        }
         // At most ten requests a second while dragging, and the final value
         self.pending = None;
         // The executor's clock: the wall clock, and the test clock in tests
@@ -347,6 +370,13 @@ impl VolumeControl {
 impl Render for VolumeControl {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.palette();
+        // The running stream's level is where the next one starts
+        if !self.off
+            && self.preset.is_some()
+            && let Some(v) = self.volume(cx)
+        {
+            self.preset = Some(v);
+        }
         let disabled = self.volume(cx).is_none();
         let shown = self.shown(cx);
         if self.held.is_none() && self.slider.read(cx).value().end().round() as u32 != shown {
@@ -544,6 +574,9 @@ pub struct CodecBadge {
     pub pill: bool,
     /// On a device's card: the chooser and the details end on one line
     pub stretch: bool,
+    /// Before the details' box, on its line (the card's EQ button, above
+    /// the microphone's button, so both boxes start at one edge)
+    pub lead: Option<AnyElement>,
 }
 
 /// The codec in two lines (issue #86): its name, then what it runs with in
@@ -586,20 +619,23 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
             d.child(div().min_w_0().truncate().text_size(theme::FS_SMALL).text_color(p.text_2).child(note))
         });
 
+    let lead = opts.lead.is_some();
     let mut badge = div()
         .flex()
         .flex_wrap()
         .items_center()
-        .gap_x(theme::S2)
+        // Beside the EQ button: as tight as the microphone's box below it
+        .gap_x(if lead { theme::S1 } else { theme::S2 })
         .max_w_full()
-        .text_size(theme::FS_SMALL)
+        // As the microphone's box below it (12 px)
+        .text_size(if lead { px(12.) } else { theme::FS_SMALL })
         .text_color(p.text_2)
         // As wide as its words first: what is beside it goes below it before
         // the words wrap (German, Korean)
         .when(opts.stretch, |d| d.flex_grow(1.))
         .when(!opts.pill, |d| {
             d.min_h(px(24.))
-                .px(theme::S2)
+                .px(if lead { px(6.) } else { theme::S2 })
                 .border_1()
                 .border_color(p.border_strong)
                 .rounded(theme::RADIUS)
@@ -614,6 +650,9 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
     if !opts.compact {
         badge = badge
             .child(div().child(format!("{} kHz", khz(i.sample_rate))))
+            // LE Audio: the LC3 frame, beside the microphone's (one ISO
+            // interval when they match)
+            .children(i.le.as_ref().and_then(|le| frame_ms(le.frame_us)).map(|f| div().child(f)))
             .when(i.bits > 0, |d| d.child(div().child(t(&format!("bitdepth.{}", i.bits)))));
     }
     // Last, as in the sidebar's line (issue #86)
@@ -634,13 +673,29 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
         .flex()
         .flex_wrap()
         .items_center()
+        // Beside a lead button as the microphone's button is beside its box
         .gap_x(theme::S3)
         .gap_y(theme::S1)
         .min_w_0()
         .max_w_full()
         .when(opts.stretch, |d| d.w_full())
-        .child(badge)
-        .children(opts.aside);
+        .map(|d| match opts.lead {
+            // The button and the box on one line, as the microphone's are:
+            // the box narrows (its words wrap inside it) rather than going
+            // under the button
+            Some(lead) => d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S2)
+                    .flex_grow(1.)
+                    .min_w_0()
+                    .child(div().flex_none().child(lead))
+                    .child(badge.flex_1().min_w_0().when(paused, |b| b.opacity(0.45))),
+            ),
+            None => d.child(badge.when(paused, |b| b.opacity(0.45))),
+        })
+        .children(opts.aside.map(|a| div().when(paused, |d| d.opacity(0.45)).child(a)));
 
     let slow_line = (slow.is_some() && !paused).then(|| {
         div()
@@ -672,8 +727,9 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
                     .rounded(theme::RADIUS)
                     .bg(p.surface_2)
             })
-            .when(paused, |d| d.opacity(0.45))
-            .child(name)
+            // Paused for the call link: the codec dimmed, the EQ button
+            // beside it not (it works as ever)
+            .child(name.when(paused, |d| d.opacity(0.45)))
             .child(line)
             .children(slow_line)
             .into_any_element(),
@@ -696,7 +752,10 @@ pub fn mic_badge(id: impl Into<ElementId>, profile: Option<&Profile>, cx: &App) 
         Some(v) => vec![
             div().child(voice_codec_name(&v.codec)).into_any_element(),
             div().child(format!("{} kHz", khz(v.rate))).into_any_element(),
-        ],
+        ]
+        .into_iter()
+        .chain(frame_ms(v.frame_us).map(|f| div().child(f).into_any_element()))
+        .collect(),
         None => vec![div().child(model::mic_idle_text(profile, snap.settings.developer_mode)).into_any_element()],
     };
     Some(
@@ -705,15 +764,21 @@ pub fn mic_badge(id: impl Into<ElementId>, profile: Option<&Profile>, cx: &App) 
             .flex()
             .flex_1()
             .items_center()
-            .gap_x(theme::S2)
+            // Tight, so "Mic: LC3 32 kHz" fits beside the EQ and microphone
+            // buttons on Home's narrow card
+            .gap_x(theme::S1)
             .min_w_0()
             .min_h(px(24.))
-            .px(theme::S2)
+            .px(px(6.))
+            // Beside the EQ and microphone buttons the row can be narrow:
+            // what does not fit is cut, not drawn past the card
+            .overflow_hidden()
+            .whitespace_nowrap()
             .border_1()
             .border_color(p.border_strong)
             .rounded(theme::RADIUS)
             .bg(p.surface_2)
-            .text_size(theme::FS_SMALL)
+            .text_size(px(12.))
             .text_color(if voice.is_some() { p.text } else { p.text_2 })
             .when(voice.is_none(), |d| d.opacity(0.55))
             .when(voice.is_some(), |d| d.tooltip(tip(t("ui.headset_mic_quality"))))
@@ -775,40 +840,67 @@ pub fn headset_chip(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
     let saving = mic_saving(&entry.key);
     let entry = entry.clone();
     let muted = chip.muted;
-    Some(
-        Button::new(id)
-            .ghost()
-            .xsmall()
-            .icon(icon(name).xsmall().text_color(color))
-            .accessibility_label(chip.action)
-            .tooltip(chip.title)
-            .w(px(24.))
-            .h(px(20.))
-            .rounded_full()
-            .border_1()
-            .border_color(line)
-            .when(chip.waiting, |b| b.border_dashed())
-            .disabled(saving)
-            .on_click(move |_, _, cx| {
-                set_mic_saving(&entry.key, true);
-                let task = save_headset_mic(&entry, !muted, cx);
-                let key = entry.key.clone();
-                cx.spawn(async move |cx: &mut AsyncApp| {
-                    task.await;
-                    set_mic_saving(&key, false);
-                    redraw(cx);
-                })
-                .detach();
-                cx.refresh_windows();
+    // A right click opens the adjustments of the microphone in use (as the
+    // EQ button's opens its editor)
+    let tip = t!("ui.headset_mic_right_click", chip.title.as_str());
+    let e2 = entry.clone();
+    let button = Button::new(id)
+        .ghost()
+        .xsmall()
+        .icon(icon(name).xsmall().text_color(color))
+        .accessibility_label(chip.action)
+        .tooltip(tip)
+        .w(px(24.))
+        .h(px(20.))
+        .rounded_full()
+        .border_1()
+        .border_color(line)
+        .when(chip.waiting, |b| b.border_dashed())
+        .disabled(saving)
+        .on_click(move |_, _, cx| {
+            set_mic_saving(&entry.key, true);
+            let task = save_headset_mic(&entry, !muted, cx);
+            let key = entry.key.clone();
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                task.await;
+                set_mic_saving(&key, false);
+                redraw(cx);
             })
+            .detach();
+            cx.refresh_windows();
+        });
+    Some(
+        div()
+            .id(SharedString::from(format!("headset-chip-box-{}", e2.key)))
+            .flex_none()
+            .on_mouse_down(gpui_kit::MouseButton::Right, move |_, window, cx| {
+                crate::ui::mic_processing::open_in_use(&e2, window, cx)
+            })
+            .child(button)
             .into_any_element(),
     )
 }
 
 /// The microphone's button and its line below the codec (Home's card, the
-/// flyout, the navigation's block; issue #86)
+/// flyout; issue #86). The EQ button is on the codec's line there
+/// ([`CodecBadge::lead`]): the two boxes start at one edge and are as wide.
+/// None without a microphone.
 pub fn mic_row(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
-    mic_row_with(entry, theme::S2, px(0.), cx)
+    let core = app::core(cx);
+    if !mic_shown(core.read(cx).snap()?, entry.profile.as_ref()) {
+        return None;
+    }
+    let id: SharedString = format!("mic-badge-{}", entry.key).into();
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(theme::S2)
+            .min_w_0()
+            .children(headset_chip(entry, cx))
+            .children(mic_badge(id, entry.profile.as_ref(), cx))
+            .into_any_element(),
+    )
 }
 
 /// The navigation's block: the button hangs out to the left, under the
@@ -820,10 +912,9 @@ pub fn mic_row_under_dot(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
 
 fn mic_row_with(entry: &AudioEntry, gap: gpui_kit::Pixels, shift: gpui_kit::Pixels, cx: &App) -> Option<AnyElement> {
     let core = app::core(cx);
-    if !mic_shown(core.read(cx).snap()?, entry.profile.as_ref()) {
-        return None;
-    }
+    let mic = mic_shown(core.read(cx).snap()?, entry.profile.as_ref());
     let id: SharedString = format!("mic-badge-{}", entry.key).into();
+    // The device's equalizers at one click, before the microphone's button
     Some(
         div()
             .flex()
@@ -831,8 +922,8 @@ fn mic_row_with(entry: &AudioEntry, gap: gpui_kit::Pixels, shift: gpui_kit::Pixe
             .gap(gap)
             .ml(shift)
             .min_w_0()
-            .children(headset_chip(entry, cx))
-            .children(mic_badge(id, entry.profile.as_ref(), cx))
+            .child(crate::ui::media_eq::eq_chip(entry, cx))
+            .when(mic, |d| d.children(headset_chip(entry, cx)).children(mic_badge(id, entry.profile.as_ref(), cx)))
             .into_any_element(),
     )
 }
@@ -905,8 +996,15 @@ impl Render for QualityIndicator {
     }
 }
 
+/// The sparkline's figure: the mean bit rate of this long, shown anew
+/// once this long has passed (the samples come every 250 ms and jump)
+const SHOWN_RATE_MS: u64 = 3_000;
+
 /// Bandwidth over the last minute, while the view is on screen
-pub struct LinkSparkline;
+pub struct LinkSparkline {
+    /// The figure shown, and the sample time it was taken at
+    shown: Option<(u64, i64)>,
+}
 
 impl LinkSparkline {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> LinkSparkline {
@@ -917,16 +1015,33 @@ impl LinkSparkline {
             }
         })
         .detach();
-        LinkSparkline
+        LinkSparkline { shown: None }
     }
 }
 
 impl Render for LinkSparkline {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.palette();
-        let values: Vec<Option<f64>> =
-            app::core(cx).read(cx).store.link().iter().map(|s| Some(kbps(s.bytes_per_second))).collect();
-        let latest = values.last().copied().flatten().map(|v| v.round() as i64);
+        let core = app::core(cx);
+        let samples: Vec<(u64, f64)> =
+            core.read(cx).store.link().iter().map(|s| (s.time_ms, kbps(s.bytes_per_second))).collect();
+        let values: Vec<Option<f64>> = samples.iter().map(|(_, v)| Some(*v)).collect();
+        // The mean of the last 3 s, taken anew every 3 s (also once there
+        // is a sample after none, or the samples started over)
+        let last = samples.last().map(|(t, _)| *t);
+        let due = match (self.shown, last) {
+            (_, None) => true,
+            (None, Some(_)) => true,
+            (Some((at, _)), Some(t)) => t < at || t >= at + SHOWN_RATE_MS,
+        };
+        if due {
+            self.shown = last.map(|t| {
+                let recent: Vec<f64> =
+                    samples.iter().filter(|(at, _)| at + SHOWN_RATE_MS > t).map(|(_, v)| *v).collect();
+                (t, (recent.iter().sum::<f64>() / recent.len().max(1) as f64).round() as i64)
+            });
+        }
+        let latest = self.shown.map(|(_, v)| v);
         let text = latest.map_or("–".to_owned(), |v| format!("{v} kbps"));
         div()
             .id("link-mini")
@@ -957,7 +1072,7 @@ pub fn fix_icon(fix: &FixAction) -> IconName {
         FixAction::Adapter | FixAction::AdapterFirmware => IconName::UsbStick,
         FixAction::FirmwarePage(_) => IconName::Open,
         FixAction::RestartAdapter => IconName::ArrowReset,
-        FixAction::Retry(_) => IconName::ArrowSync,
+        FixAction::Retry(_) | FixAction::Repair { .. } => IconName::ArrowSync,
         FixAction::Codecs => IconName::Headphones,
         FixAction::Devices => IconName::Bluetooth,
         FixAction::Diagnostics => IconName::Pulse,
@@ -1012,7 +1127,56 @@ pub fn run_fix(fix: &FixAction, window: &mut Window, cx: &mut App) -> Task<()> {
             app::navigate(RouteName::Diagnostics, cx);
             Task::ready(())
         }
+        FixAction::Repair { address, le_audio, profile } => {
+            repair_dialog(address.clone(), *le_audio, profile.clone(), window, cx);
+            Task::ready(())
+        }
     }
+}
+
+/// Asks, then pairs the profile's device again: its keys go
+/// (device.repair), then the profile starts and its connection pairs anew
+/// (the device in pairing mode is what the notice asks for). The start is
+/// asked for only once the keys are gone: the core runs requests side by
+/// side, and a start beside the repair connected with the old keys or was
+/// stopped by it. A failure shows as a notice.
+fn repair_dialog(address: String, le_audio: bool, profile: String, window: &mut Window, cx: &mut App) {
+    let name = profile.clone();
+    dialog::ask(
+        Question::new(t("ui.device.repair")).confirm(t("ui.device.repair")),
+        move |_, _| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S2)
+                .child(div().font_weight(FontWeight::BOLD).child(name.clone()))
+                .child(div().child(t("ui.device.repair_confirm")))
+                .into_any_element()
+        },
+        move |_, cx| {
+            let forget = app::run(
+                app::request::<serde_json::Value>(
+                    Method::DeviceRepair { address: address.clone(), le_audio: le_audio.then_some(true) },
+                    cx,
+                ),
+                cx,
+            );
+            let profile = profile.clone();
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                if forget.await.is_none() {
+                    return;
+                }
+                let start = cx.update(|cx| {
+                    app::notify(t("ui.device.repair_connecting"), NoticeKind::Info, cx);
+                    app::run(app::request::<serde_json::Value>(Method::StreamStart { profile }, cx), cx)
+                });
+                start.await;
+            })
+            .detach();
+        },
+        window,
+        cx,
+    );
 }
 
 /// The core's diagnostic info, masked, without its fence ("" when it does

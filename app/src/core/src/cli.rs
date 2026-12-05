@@ -2275,6 +2275,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
         &source,
         started,
         host.stats().clone(),
+        bluecaster_core::LeAudioTo::Device,
         None,
         None,
         None,

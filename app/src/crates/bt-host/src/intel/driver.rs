@@ -264,13 +264,15 @@ pub fn from_driver_in(windows: &Path, req: &Request) -> Option<Vec<u8>> {
         let package = path.parent().map(driver_files::file_name).unwrap_or_default();
         if found.exact {
             tracing::info!("intel: {:?} read from Intel's driver ({package}), {} bytes", req.kind, found.data.len());
+            driver_files::note_driver_file(&driver_files::file_name(&path), &path);
             return Some(found.data);
         }
         if by_prefix.is_none() {
-            by_prefix = Some((package, found.data));
+            by_prefix = Some((package, found.data, path));
         }
     }
-    let (package, data) = by_prefix?;
+    let (package, data, path) = by_prefix?;
+    driver_files::note_driver_file(&driver_files::file_name(&path), &path);
     tracing::info!(
         "intel: {:?} read from Intel's driver ({package}), {} bytes; only the chip's IDs matched",
         req.kind,

@@ -20,6 +20,8 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("zh-TW", "繁體中文"),
     ("uk", "Українська"),
     ("ru", "Русский"),
+    ("tr", "Türkçe"),
+    ("pt-BR", "Português (Brasil)"),
 ];
 
 fn source(code: &str) -> Option<&'static str> {
@@ -34,6 +36,8 @@ fn source(code: &str) -> Option<&'static str> {
         "zh-TW" => include_str!("../../../../lang/zh-TW.json"),
         "uk" => include_str!("../../../../lang/uk.json"),
         "ru" => include_str!("../../../../lang/ru.json"),
+        "tr" => include_str!("../../../../lang/tr.json"),
+        "pt-BR" => include_str!("../../../../lang/pt-BR.json"),
         _ => return None,
     })
 }

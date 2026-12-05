@@ -367,7 +367,7 @@ Intel と同じように行います（`intel_loader` で検索してくださ�
 10. `app/src/core/src/state.rs` の `vendor_note()`: `MediaTek | Qualcomm` のアームから外して、新しいキー `firmware.vendor_<vendor>` のアームを作り、そのテストも追加します。
     - この関数は、`chip_supported` が受け入れないチップには、そのアームより前で `firmware.vendor_unsupported` を返します。そのため、ベンダーのほかのチップの表示は変わりません。
     - アダプター画面は、説明が `firmware.vendor_unsupported` でないすべてのアダプターに WinUSB を勧めます。
-11. `app/lang/*.json`（全 10 言語、それぞれ同じ行）: 新しいキーを追加します。Intel のキー（「Intel アダプター。…」）にならってください。
+11. `app/lang/*.json`（全 12 言語、それぞれ同じ行）: 新しいキーを追加します。Intel のキー（「Intel アダプター。…」）にならってください。
     - ボタンやフォルダーの名前を書くときは、同じファイルにあるその言語の表記を使います（ファームウェアフォルダーを開くボタンは `firmware.open_folder`）。
     - ベンダー全体の場合: `firmware.vendor_unsupported` からそのベンダー名を外します。
     - 一部のチップの場合: ベンダーのほかのチップがまだその文を表示するので、そのまま残します。

@@ -335,6 +335,9 @@ pub(crate) struct LeShared {
     /// How long CSIP prepare_group looks for the members of a set not
     /// connected (None: its own time; zero: not at all)
     pub set_member_wait: Mutex<Option<std::time::Duration>>,
+    /// The presets the last planned group's PAC records allow: sinks',
+    /// microphone's ([`le_audio::plan::supported_presets`])
+    pub supported_presets: Mutex<(Vec<String>, Vec<String>)>,
     /// Devices of the running stream that lost their link or CIS while
     /// the others play on
     pub stream_dropped: Mutex<Vec<LeDeviceId>>,
@@ -1425,6 +1428,7 @@ impl<'a> LeCtx<'a> {
     fn link_up(&mut self, dev: LeDeviceId, handle: u16, addr: LeAddr) {
         let hid = self.hid_listed(&addr.addr);
         let bare = self.core.connect.as_ref().is_some_and(|c| c.device == dev && c.bare);
+        let stored_keys = self.has_bond(&addr);
         let Some(d) = self.device_mut(dev) else { return };
         d.bare = bare;
         d.acl = handle;
@@ -1438,9 +1442,10 @@ impl<'a> LeCtx<'a> {
         d.ready = false;
         d.services.clear();
         let shown = d.shown();
-        // A device whose identity is known has a bond: encryption with the
-        // stored keys; otherwise pairing
-        let keys = if d.identity_known { "with the stored keys" } else { "by pairing" };
+        // A device whose identity is known, or one with stored keys for its
+        // (public) address, has a bond: encryption with the stored keys;
+        // otherwise pairing
+        let keys = if d.identity_known || stored_keys { "with the stored keys" } else { "by pairing" };
         let interval =
             self.stack.le_connection_interval(handle).map(|i| format!(", interval {} ms", f32::from(i) * 1.25));
         tracing::info!(
@@ -1509,6 +1514,13 @@ impl<'a> LeCtx<'a> {
             tracing::info!("LE: a keyboard or mouse connected by itself ({n} connected)");
         }
         self.link_up(dev, handle, addr);
+    }
+
+    /// Whether SM has stored keys for this identity address (an LE bond)
+    fn has_bond(&self, addr: &LeAddr) -> bool {
+        (0..self.stack.le_device_db_max_count())
+            .filter_map(|i| self.stack.le_device_db_info(i))
+            .any(|e| e.addr == addr.addr && e.addr_type == addr.addr_type)
     }
 
     /// Whether a device on the list has an LE bond with an IRK: one that may
@@ -1780,9 +1792,11 @@ impl<'a> LeCtx<'a> {
         let cache_file = self.core.gatt_cache_file.clone().filter(|_| !hid);
         // Service Changed alone tells a bonded device of changes made
         // while it was away; one filed under its public address only (SM
-        // learned no identity) may not be bonded, so its kept services
-        // count only with a Database Hash to check them against
-        let bonded = self.device(id).is_some_and(|d| d.identity_known);
+        // learned no identity) is bonded when SM has keys for that address
+        // (issue #86: EarFun earbuds with keys from Windows were discovered
+        // again on every connection, 3.5 s), else its kept services count
+        // only with a Database Hash to check them against
+        let bonded = self.device(id).is_some_and(|d| d.identity_known || self.has_bond(&d.addr));
         let cached = cache_file.clone().zip(d_identity(self, id)).and_then(|(file, (addr, kind))| {
             let db = super::gatt_cache::load(&file, &addr)?;
             (db.address_type == kind
@@ -2299,6 +2313,8 @@ impl<'a> LeCtx<'a> {
             });
         }
         let (packet_length, packet_count) = self.iso_buffers();
+        *self.core.shared.supported_presets.lock().unwrap_or_else(|e| e.into_inner()) =
+            le_audio::plan::supported_presets(&devs, self.presets());
         let plan = plan_stream(&devs, request, self.presets(), IsoLimits { packet_length, packet_count });
         tracing::debug!(
             "LE Audio: plan for devices {:?} ({request:?}, ISO {packet_count} x {packet_length}): {plan:?}",

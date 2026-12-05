@@ -27,7 +27,7 @@ Herramientas para probar dispositivos, ajustar el enlace y comprobar lo que env�
 
 - la pantalla [Desarrollador](#developer)
 - la **Estructura de las tramas** de SBC en los ajustes del códec (consulte [Opciones de códec](#developer-codec-options))
-- los códecs **Opus (PipeWire)** y **SSC (Samsung)**
+- los códecs **Opus (PipeWire)** y **SSC**
 - las claves de emparejamiento en la etiqueta **Servicios** de **Dispositivos de audio** (consulte [Servicios y claves de emparejamiento](#shared-pairing))
 - **Leer datos del chip** en **Adaptador** (consulte [Chip](#developer-chip))
 - LE Audio (consulte [LE Audio](usage#le-audio))
@@ -42,7 +42,6 @@ La pantalla **Desarrollador** sirve para probar dispositivos y resolver problema
 | Ajuste | Qué hace | Predeterminado |
 |:-------|:---------|:---------------|
 | **Usar el mezclador de volumen** | Activa la pantalla **Mezclador de volumen**, la lista de aplicaciones del panel desplegable y el silencio de la salida (consulte [Mezclador de volumen y silencio de la salida](#volume-mixer)). No se recomienda: VB-CABLE es una forma mejor de mantener el PC en silencio | Desactivado |
-| **Crossfeed** | Los auriculares suenan más como altavoces: por debajo de la frecuencia del ajuste, cada oído oye también un poco del otro canal. Los ajustes son los de bs2b: Predeterminado (700 Hz, 4,5 dB), Chu Moy (700 Hz, 6 dB) y Jan Meier (650 Hz, 9,5 dB). Solo para transmisiones estéreo. Los cambios se aplican al instante | Desactivado |
 | **Mostrar todos los dispositivos de audio en las listas de fuentes** | **Origen de salida** y **Origen de entrada**, en **Dispositivos de audio**, ofrecen todos los dispositivos, incluso los que no son adecuados (consulte [Todos los dispositivos de audio en las listas de fuentes](#every-audio-device)) | Desactivado |
 | **Ocultar el aviso de dispositivos de audio virtuales** | Quita el aviso de que falta un cable de VB-Audio (consulte [Cables virtuales](usage#virtual-cables)) | Desactivado |
 | **Incluir versiones alfa al buscar actualizaciones** | Ofrece también versiones alfa: compilaciones entre dos betas, por ejemplo con compatibilidad con chips nuevos, que salen más a menudo y se prueban menos | Activado en las versiones alfa |
@@ -163,12 +162,12 @@ Opus 05 es el códec de fabricante Opus A2DP propio de PipeWire (ID de fabricant
 
 Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de Android (`opus_g`) desde la 1.2.0. Ninguno de los dos códecs se ha probado aún con BlueCaster.
 
-### SSC (Samsung) {#ssc}
+### SSC {#ssc}
 
-- La tarjeta **SSC (Samsung)** es el códec de Samsung para los Galaxy Buds. SSC significa Samsung Scalable Codec; Samsung llama Samsung Seamless Codec a los modos de 24 bits.
+- La tarjeta **SSC** es el códec de Samsung para los Galaxy Buds. SSC significa Samsung Scalable Codec; Samsung llama Samsung Seamless Codec a los modos de 24 bits.
 - La tarjeta solo aparece en el modo de desarrollador.
 - BlueCaster solo usa SSC si lo elige, esté donde esté su tarjeta. Sin el modo de desarrollador, SSC no se usa aunque esté elegido.
-- SSC aún no se ha probado con unos Galaxy Buds. SSC supera la prueba de extremo a extremo con un receptor virtual: la transmisión decodificada coincide con el tono de prueba.
+- SSC funciona con los Galaxy Buds 2 (consulte [Hardware verificado](hardware#headphones)). Los demás modelos de Galaxy Buds aún no se han probado.
 
 | Frecuencia de muestreo | Profundidad de bits | Tasa de bits | Con ABR |
 |:--|:--|:--|:--|
@@ -180,6 +179,8 @@ Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de And
 - A 44,1 y 48 kHz, SSC funciona a 128 kbps si los auriculares no anuncian 192 kbps.
 - **ABR** baja la tasa de bits cuando el enlace está congestionado y la vuelve a subir cuando el enlace se recupera. Los teléfonos Galaxy hacen lo mismo.
 - En la línea de comandos, use `-c ssc`. Añada `--rate 96000` para 96 kHz.
+- 192 kbps es la tasa de bits más alta a 44,1 y 48 kHz. Solo el modo de 96 kHz la supera, y solo con auriculares que anuncian ese modo.
+- Los Galaxy Buds 2 anuncian 44,1 y 48 kHz a 16 bits y 48 kHz a 24 bits, pero ningún modo de 96 kHz. Por eso, con estos auriculares SSC funciona a 48 kHz, 24 bits y 192 kbps.
 - BlueCaster no está afiliado a Samsung, y Samsung no ha certificado la compatibilidad de BlueCaster con SSC.
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
@@ -187,6 +188,14 @@ Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de And
 **Volver a pedir Hi-Res**, en los ajustes de LHDC V5, olvida lo que anunció el dispositivo y que BlueCaster ya se lo pidió. La siguiente conexión vuelve a pedirlo (consulte [OPPO Hi-Res](usage#oppo-hi-res)).
 
 ## Opciones de los dispositivos de audio {#developer-audio-options}
+
+### Crossfeed {#crossfeed}
+
+En el modo de desarrollador, cada dispositivo de **Dispositivos de audio** tiene el ajuste **Crossfeed** debajo de **Ecualizador**. Con esto, los auriculares suenan más como altavoces: por debajo de la frecuencia del ajuste, cada oído oye también un poco del otro canal.
+
+- Los ajustes preestablecidos son los de bs2b: **Predeterminado** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) y **Jan Meier** (650 Hz, 9,5 dB).
+- El panel desplegable tiene un interruptor **Crossfeed** para el dispositivo en uso. Al desactivarlo, se conserva el ajuste preestablecido.
+- Crossfeed solo funciona en transmisiones estéreo. Los cambios se aplican al instante, incluso durante la reproducción.
 
 ### Dispositivos predeterminados de Windows {#developer-default-devices}
 

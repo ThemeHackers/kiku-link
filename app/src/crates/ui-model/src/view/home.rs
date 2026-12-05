@@ -200,6 +200,51 @@ pub fn card_press(snap: &Snapshot, entry: &AudioEntry) -> CardPress {
 // The codec chosen on the card (Home's CodecPicker, also in the flyout)
 // ---------------------------------------------------------------------------
 
+/// Both modes: the card's codec list ([`dual_picker`])
+#[derive(Debug, Clone)]
+pub struct DualPicker {
+    /// The classic side's entry
+    pub classic: AudioEntry,
+    /// The LE Audio side's entry
+    pub le: AudioEntry,
+    /// The codec shown chosen: the side the entry shows, its codec ("lc3",
+    /// "lc3_ll" for LE Audio); None: not known yet
+    pub value: Option<String>,
+    /// The classic codecs to choose from (as [`codec_picker`]), without
+    /// those turned off for the device
+    pub classic_choices: Vec<String>,
+    /// LE Audio's: "lc3", "lc3_ll", without those turned off
+    pub le_choices: Vec<String>,
+}
+
+/// LE Audio's codec cards on a device's list (both modes)
+pub const LE_CHOICES: [&str; 3] = ["lc3", "lc3_ll", "lc3_manual"];
+
+/// Both modes (Settings.le_mode "both"): the codecs of a device with both
+/// sides in one list, classic and LE Audio apart, a codec of the other side
+/// switching the mode (the core connects that way). None: not both modes,
+/// a hearing aid, or a device with one side.
+pub fn dual_picker(snap: &Snapshot, entry: &AudioEntry) -> Option<DualPicker> {
+    if !crate::profile::dual_mode_on(&snap.settings) || entry.device.hearing_aid {
+        return None;
+    }
+    let classic = crate::profile::side_entry(snap, entry, false)?;
+    let le = crate::profile::side_entry(snap, entry, true)?;
+    let modes = crate::profile::device_modes(&snap.settings, &entry.address);
+    let off = &modes.codecs_off;
+    let picker = codec_picker(snap, &classic);
+    let classic_choices: Vec<String> =
+        if modes.classic_off { Vec::new() } else { picker.choices.into_iter().filter(|c| !off.contains(c)).collect() };
+    let le_choices: Vec<String> = if modes.le_off {
+        Vec::new()
+    } else {
+        LE_CHOICES.iter().filter(|c| !off.iter().any(|o| o == *c)).map(|c| c.to_string()).collect()
+    };
+    let card = le.profile.as_ref().map_or("lc3", crate::le_presets::card_of);
+    let value = if entry.le_audio { Some(card.to_owned()) } else { picker.value };
+    Some(DualPicker { classic, le, value, classic_choices, le_choices })
+}
+
 /// What the card's codec list shows
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodecPicker {

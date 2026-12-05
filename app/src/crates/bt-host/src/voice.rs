@@ -396,6 +396,24 @@ impl Voice {
         self.tx = None;
         self.rx = None;
         let acl = self.sco.map(|(_, acl)| acl).or(self.opening)?;
+        // Asked for and never came: where BTstack's AG stands (a WH-CH530
+        // opened it once, then every later one stayed waiting to send)
+        if self.sco.is_none()
+            && let Some(s) = stack.hfp_ag_send_state(acl)
+        {
+            tracing::info!(
+                "HFP: the audio connection never came: AG state {}, codecs state {}, command {}, OK pending {}, audio asked {}, RFCOMM can send {}, ACL can send {}, HCI buffer taken {}, response pending {}",
+                s[0],
+                s[1],
+                s[2],
+                s[3],
+                s[4],
+                s[5],
+                s[6],
+                s[7],
+                s[8]
+            );
+        }
         let status = stack.hfp_ag_audio_release(acl);
         tracing::info!("HFP: closing the audio connection (0x{status:02x})");
         if status != 0 {

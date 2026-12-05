@@ -46,7 +46,7 @@ use super::mic_processing::{MicProcessingSave, MicProcessingSource, mic_processi
 use super::{Choice, IconName, icon};
 use crate::app;
 use crate::core::Core;
-use crate::theme::{self, ActivePalette as _};
+use crate::theme;
 
 pub use crate::screens::codecs::save_headset_mic;
 
@@ -60,17 +60,47 @@ pub struct InputSourceProps {
     pub auto_switch_device: Option<bool>,
 }
 
+/// Which part of the input side a view shows: each goes in a line of its
+/// own beside the output side's (DeviceSettings)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputPart {
+    /// Its label, the microphone's output and mode, the notes under them
+    Source,
+    /// Windows' default input while connected
+    DefaultInput,
+    /// Microphone adjustments
+    Processing,
+}
+
+/// A save of the input side is on its way. Its lines share it: each save
+/// starts from the profile as last told, so two at once would undo one
+/// another
+#[derive(Default)]
+pub struct InputBusy(bool);
+
 pub struct InputSource {
     core: Entity<Core>,
     props: InputSourceProps,
-    busy: bool,
+    part: InputPart,
+    busy: Entity<InputBusy>,
 }
 
 impl InputSource {
-    pub fn new(props: InputSourceProps, cx: &mut Context<Self>) -> InputSource {
+    pub fn new(
+        props: InputSourceProps,
+        part: InputPart,
+        busy: Entity<InputBusy>,
+        cx: &mut Context<Self>,
+    ) -> InputSource {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
-        InputSource { core, props, busy: false }
+        cx.observe(&busy, |_, _, cx| cx.notify()).detach();
+        InputSource { core, props, part, busy }
+    }
+
+    /// The device has an input side to show
+    pub fn shown(&self, cx: &App) -> bool {
+        self.view(cx).is_some()
     }
 
     /// The parent's device, outputs or source changed
@@ -93,8 +123,14 @@ impl InputSource {
     /// without a profile)
     fn save(&mut self, patch: impl FnOnce(&mut Profile) + 'static, cx: &mut Context<Self>) -> Task<bool> {
         let Some(v) = self.view(cx) else { return Task::ready(false) };
-        self.busy = true;
-        cx.notify();
+        if self.busy.read(cx).0 {
+            return Task::ready(false);
+        }
+        let busy = self.busy.clone();
+        busy.update(cx, |b, cx| {
+            b.0 = true;
+            cx.notify();
+        });
         let (id, name) = (v.shown.mic_device_id.clone(), v.shown.mic_device_name.clone());
         let task = save_headset_mic(
             &v.entry,
@@ -105,10 +141,10 @@ impl InputSource {
             },
             cx,
         );
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
             let ok = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
+            busy.update(cx, |b, cx| {
+                b.0 = false;
                 cx.notify();
             });
             ok
@@ -152,8 +188,7 @@ impl Render for InputSource {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(v) = self.view(cx) else { return div() };
         let Some(settings) = self.core.read(cx).snap().map(|s| s.settings.clone()) else { return div() };
-        let p = *cx.palette();
-        let busy = self.busy;
+        let busy = self.busy.read(cx).0;
         let off = v.mode == HeadsetMode::Off;
         let options: Vec<Choice<String>> = v
             .options
@@ -197,45 +232,55 @@ impl Render for InputSource {
         let source: MicProcessingSource = Rc::new(move |cx: &App| {
             let this = weak.upgrade()?;
             let this = this.read(cx);
-            this.view(cx).map(|v| (v.shown.mic_processing, v.mode == HeadsetMode::Off || this.busy))
+            this.view(cx).map(|v| (v.shown.mic_processing, v.mode == HeadsetMode::Off || this.busy.read(cx).0))
         });
         let weak = cx.entity().downgrade();
         let on_change: MicProcessingSave = Rc::new(move |value: MicProcessing, cx: &mut App| {
             weak.update(cx, |this, cx| this.save(move |p| p.mic_processing = value, cx))
                 .unwrap_or_else(|_| Task::ready(false))
         });
+        match self.part {
+            InputPart::Source => {}
+            InputPart::DefaultInput => {
+                return div().when(app::devices_switch_shown(Some(&settings)), |d| {
+                    d.child(super::first_row(super::toggle(
+                        "mic-default-input",
+                        SharedString::from(t("capture.mic_default_input")),
+                        None,
+                        v.shown.mic_default_input,
+                        busy,
+                        cx.listener(|this, on: &bool, _, cx| {
+                            let on = *on;
+                            this.save(move |p| p.mic_default_input = on, cx).detach();
+                        }),
+                        cx,
+                    )))
+                });
+            }
+            InputPart::Processing => {
+                // Its text in line with the other column's (the line pads
+                // its own text)
+                return div().mx(-theme::S2).child(mic_processing_row(
+                    "mic-processing",
+                    &processing,
+                    off,
+                    source,
+                    on_change,
+                    cx,
+                ));
+            }
+        }
         div()
             .flex()
             .flex_col()
             .gap(theme::S3)
-            .mx(-theme::S4)
-            .px(theme::S4)
-            .pt(theme::S3)
-            .border_t_1()
-            .border_color(p.border)
-            .child(div().child(t("capture.input_source")))
+            .child(super::label_hint(t("capture.input_source"), t("ui.headset_mic_quality"), cx))
             .child(pick)
-            .child(super::hint(t("ui.headset_mic_quality"), cx))
             .when(v.no_output, |d| d.child(field_warn(t("ui.headset_mic_no_output"), false, cx)))
             .when(v.loops, |d| d.child(field_warn(t("capture.mic_loop_here"), true, cx)))
             .when_some(v.hifi_rates, |d, (play, rec)| {
                 d.child(field_warn(t!("capture.hifi_rates_differ", play, rec), true, cx))
             })
             .when(v.plays_default, |d| d.child(field_warn(t("capture.mic_is_default_output"), true, cx)))
-            .when(app::devices_switch_shown(Some(&settings)), |d| {
-                d.child(super::toggle(
-                    "mic-default-input",
-                    SharedString::from(t("capture.mic_default_input")),
-                    None,
-                    v.shown.mic_default_input,
-                    busy,
-                    cx.listener(|this, on: &bool, _, cx| {
-                        let on = *on;
-                        this.save(move |p| p.mic_default_input = on, cx).detach();
-                    }),
-                    cx,
-                ))
-            })
-            .child(mic_processing_row("mic-processing", &processing, off, source, on_change, cx))
     }
 }

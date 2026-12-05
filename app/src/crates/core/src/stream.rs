@@ -875,6 +875,19 @@ fn source_format(opened: &Option<(DeviceSource, Capture)>, rate: u32) -> Format 
         .map_or(Format { sample_rate: rate, channels: 2, sample_format: SampleFormat::F32 }, |(_, c)| c.format())
 }
 
+/// The speakers of what [`open_source`] opened (dwChannelMask; 0 = the
+/// usual ones of the channel count, as for application capture)
+fn source_mask(opened: &Option<(DeviceSource, Capture)>) -> u32 {
+    opened.as_ref().map_or(0, |(_, c)| c.channel_mask())
+}
+
+/// Whether a source's new format or speakers need the pipeline anew. A
+/// mask not stated is the usual one of the channel count, so application
+/// capture and a stereo device count as the same
+fn source_changed(old: (Format, u32), new: (Format, u32)) -> bool {
+    old.0 != new.0 || !pipeline::mix::same_speakers(usize::from(new.0.channels), old.1, new.1)
+}
+
 /// Starts what [`open_source`] opened, into the running pipeline
 fn start_source(
     opened: Option<(DeviceSource, Capture)>,
@@ -914,7 +927,7 @@ fn restart_pipeline(
     pipeline: &mut Option<Pipeline>,
     kind: CodecKind,
     encoder_config: &EncoderConfig,
-    format: Format,
+    (format, mask): (Format, u32),
     channels: u32,
     input: &SharedInput,
     host: &BtHost,
@@ -929,7 +942,7 @@ fn restart_pipeline(
             return Err(Msg::new("error.encoder_init"));
         }
     };
-    let (p, new_input) = start_pipeline(encoder, format, channels, encoder_config.mtu, sink, host);
+    let (p, new_input) = start_pipeline(encoder, format, mask, channels, encoder_config.mtu, sink, host);
     if let Ok(mut i) = input.0.lock() {
         *i = new_input;
     }
@@ -1652,10 +1665,22 @@ fn source_mix(source: &SourceRequest) -> Option<audio_capture::MixFormat> {
     }
 }
 
-/// Starts the encode thread; ABR as the encoder runs it
+/// Clears what the TWS mixer shows of a classic stream's capture when the
+/// stream ends ([`start_pipeline`] sets it)
+struct TwsLive;
+
+impl Drop for TwsLive {
+    fn drop(&mut self) {
+        crate::matrix_mix::set_live(crate::matrix_mix::Target::Tws, None);
+    }
+}
+
+/// Starts the encode thread; ABR as the encoder runs it (and the TWS
+/// matrix mixer when it is on)
 fn start_pipeline(
     encoder: Box<dyn Encoder>,
     format: Format,
+    mask: u32,
     channels: u32,
     mtu: u16,
     sink: MediaSink,
@@ -1667,6 +1692,18 @@ fn start_pipeline(
     if hold {
         tracing::info!("encode at send time: audio waits unencoded while the send queue is backed up (developer mode)");
     }
+    // The TWS matrix mixer (developer mode), when turned on: with two
+    // outputs, for the source's channels as their count has them
+    let mix = crate::matrix_mix::tws_for_stream(&crate::paths::config_dir());
+    crate::matrix_mix::set_live(
+        crate::matrix_mix::Target::Tws,
+        mix.as_ref().map(|_| crate::matrix_mix::Live {
+            channels: usize::from(format.channels),
+            mask,
+            rear: false,
+            sub: ipc::AuracastSub::None,
+        }),
+    );
     Pipeline::start(
         PipelineConfig {
             encoder,
@@ -1683,6 +1720,8 @@ fn start_pipeline(
             })),
             media_eq: Some(crate::media_eq::handle()),
             crossfeed: Some(crate::crossfeed::handle()),
+            mix,
+            channel_mask: mask,
         },
         sink,
         host.stats().clone(),
@@ -1698,6 +1737,7 @@ struct A2dpSide<'a> {
     active: &'a mut ActiveSource,
     input: &'a SharedInput,
     input_format: &'a mut Format,
+    input_mask: &'a mut u32,
     info: &'a mut StreamInfo,
     source: &'a SourceRequest,
     kind: CodecKind,
@@ -1725,6 +1765,7 @@ impl crate::voice::A2dp for A2dpSide<'_> {
         }
         let opened = open_source(self.source, self.rate)?;
         let format = source_format(&opened, self.rate);
+        let mask = source_mask(&opened);
         let Some(sink) = self.host.take_media_sink() else { return Err(Msg::new("error.encode_thread")) };
         let encoder = match codec::create(self.kind, self.encoder_config) {
             Ok(e) => e,
@@ -1735,11 +1776,13 @@ impl crate::voice::A2dp for A2dpSide<'_> {
             }
         };
         self.info.bitrate_kbps = encoder.bitrate_kbps();
-        let (p, new_input) = start_pipeline(encoder, format, self.channels, self.encoder_config.mtu, sink, self.host);
+        let (p, new_input) =
+            start_pipeline(encoder, format, mask, self.channels, self.encoder_config.mtu, sink, self.host);
         if let Ok(mut i) = self.input.0.lock() {
             *i = new_input;
         }
         *self.pipeline = Some(p);
+        *self.input_mask = mask;
         if format != *self.input_format {
             tracing::debug!("voice: capture format {:?} -> {format:?}", *self.input_format);
             *self.input_format = format;
@@ -2154,6 +2197,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         }
     };
     let format = source_format(&opened, preferred);
+    let mask = source_mask(&opened);
     let channels = (format.channels as u32).min(2);
     tracing::info!(
         "capture: {} Hz, {} channel(s), {:?} -> {channels} channel(s)",
@@ -2365,7 +2409,11 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         host.disconnect();
         return inner.notify(StreamState::Error, Msg::new("error.encode_thread"));
     };
-    let (pipeline, input) = start_pipeline(encoder, format, channels, mtu, sink, &host);
+    // The TWS mixer in developer mode only; what it shows of the capture
+    // goes when the stream does
+    crate::matrix_mix::set_developer(inner.developer());
+    let _tws_live = TwsLive;
+    let (pipeline, input) = start_pipeline(encoder, format, mask, channels, mtu, sink, &host);
     let input = SharedInput(Arc::new(Mutex::new(input)));
     let Some(mut active) = start_source(opened, &source, preferred, &input) else {
         if let Some(s) = pipeline.stop() {
@@ -2424,6 +2472,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // with other channels or samples (the rate is the stream's, converted
     // by Windows)
     let mut input_format = format;
+    let mut input_mask = mask;
     let mut reopen_ticks = 0u32;
     let mut side_ticks = 0u32;
     let mut lost_for_good = false;
@@ -2521,13 +2570,24 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 }
             };
             let new_format = source_format(&opened, format.sample_rate);
-            if new_format != input_format {
-                tracing::debug!("audio source: format {input_format:?} -> {new_format:?}, starting the pipeline anew");
+            let new_mask = source_mask(&opened);
+            if source_changed((input_format, input_mask), (new_format, new_mask)) {
+                tracing::debug!(
+                    "audio source: format {input_format:?} (mask 0x{input_mask:x}) -> {new_format:?} (mask 0x{new_mask:x}), starting the pipeline anew"
+                );
                 input_format = new_format;
+                input_mask = new_mask;
                 info.source_channels = new_format.channels as u32;
                 info.source_bits = (new_format.sample_format.bytes_per_sample() * 8) as u32;
-                let renewed =
-                    restart_pipeline(&mut pipeline, kind, &encoder_config, input_format, channels, &input, &host);
+                let renewed = restart_pipeline(
+                    &mut pipeline,
+                    kind,
+                    &encoder_config,
+                    (input_format, input_mask),
+                    channels,
+                    &input,
+                    &host,
+                );
                 if let Err(m) = renewed {
                     inner.notify(StreamState::Error, m);
                     lost_for_good = true;
@@ -2592,7 +2652,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 encoder_config.mtu,
                 format.sample_rate,
             )));
-            let (p, new_input) = start_pipeline(encoder, input_format, channels, encoder_config.mtu, sink, &host);
+            let (p, new_input) =
+                start_pipeline(encoder, input_format, input_mask, channels, encoder_config.mtu, sink, &host);
             if let Ok(mut i) = input.0.lock() {
                 *i = new_input;
             }
@@ -2647,9 +2708,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 // The recording side stops before the device starts again
                 dev.detach();
                 let new_format = capture.format();
-                if new_format != input_format {
+                let new_mask = capture.channel_mask();
+                if source_changed((input_format, input_mask), (new_format, new_mask)) {
                     tracing::info!(
-                        "audio capture: format {} Hz {} ch {:?} -> {} Hz {} ch {:?}, starting the pipeline anew",
+                        "audio capture: format {} Hz {} ch {:?} (mask 0x{input_mask:x}) -> {} Hz {} ch {:?} (mask 0x{new_mask:x}), starting the pipeline anew",
                         input_format.sample_rate,
                         input_format.channels,
                         input_format.sample_format,
@@ -2658,10 +2720,18 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                         new_format.sample_format
                     );
                     input_format = new_format;
+                    input_mask = new_mask;
                     info.source_channels = new_format.channels as u32;
                     info.source_bits = (new_format.sample_format.bytes_per_sample() * 8) as u32;
-                    let renewed =
-                        restart_pipeline(&mut pipeline, kind, &encoder_config, input_format, channels, &input, &host);
+                    let renewed = restart_pipeline(
+                        &mut pipeline,
+                        kind,
+                        &encoder_config,
+                        (input_format, input_mask),
+                        channels,
+                        &input,
+                        &host,
+                    );
                     if let Err(m) = renewed {
                         inner.notify(StreamState::Error, m);
                         lost_for_good = true;
@@ -2692,6 +2762,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 active: &mut active,
                 input: &input,
                 input_format: &mut input_format,
+                input_mask: &mut input_mask,
                 info: &mut info,
                 source: &current_source,
                 kind,
@@ -2720,6 +2791,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             match open_source(&current_source, format.sample_rate) {
                 Ok(opened) => {
                     input_format = source_format(&opened, format.sample_rate);
+                    input_mask = source_mask(&opened);
                     if let Some(a) = start_source(opened, &current_source, format.sample_rate, &input) {
                         active = a;
                     }
@@ -3016,7 +3088,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             set_queue_max_wait(&host, &encoder_config.peer);
             info.details =
                 Some(Box::new(codec_details(kind, &config, &r.remote, &*encoder, r.mtu, format.sample_rate)));
-            let (p, new_input) = start_pipeline(encoder, input_format, channels, r.mtu, sink, &host);
+            let (p, new_input) = start_pipeline(encoder, input_format, input_mask, channels, r.mtu, sink, &host);
             if let Ok(mut i) = input.0.lock() {
                 *i = new_input;
             }

@@ -491,6 +491,7 @@ mod tests {
             address: None,
             bt_version: None,
             windows_name: None,
+            driver_firmware: None,
         }
     }
 

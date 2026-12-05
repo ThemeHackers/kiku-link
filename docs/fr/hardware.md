@@ -48,7 +48,7 @@ Vous avez essayé un autre matériel ? Dites-le-nous dans une [issue](https://gi
 
 Tant que BlueCaster utilise un adaptateur intégré, Windows n'a plus de Bluetooth. Les adaptateurs Qualcomm n'ont encore fait l'objet d'aucun rapport. Voir [Adaptateurs recommandés](setup#adapters).
 
-## Casques
+## Casques {#headphones}
 
 | Casque | Adaptateur | Codecs | Remarques | Version | Source |
 |:--|:--|:--|:--|:--|:--|
@@ -56,6 +56,7 @@ Tant que BlueCaster utilise un adaptateur intégré, Windows n'a plus de Bluetoo
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps, 48 kHz / 24 bit | Windows 10 22H2 | 1.0.12, 1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | RTL8852BU intégré | ✅ LDAC 990 kbps, 48 kHz / 24 bit (aucun paquet perdu en 5 minutes) | Désactivez LE Audio sur le casque. Utilisez le mode d'association pour la première connexion | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Sony ULT WEAR (WH-ULT900N) | Intel 9560 intégré | ✅ LDAC 990 kbps, 48 kHz / 24 bit | ABR désactivé | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
+| Samsung Galaxy Buds 2 | Intel AX211 intégré | ✅ SSC 192 kbps, 48 kHz / 24 bit · ✅ AAC · ✅ SBC | SSC nécessite le mode développeur. Les écouteurs n'annoncent pas de mode 96 kHz | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Grado GW100x | « MA530 » | ✅ aptX | aptX Adaptive pas encore testé | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | Casque LHDC V5 (modèle non indiqué) | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | Réglez l'application du casque sur le mode 192 kHz. Le mode 96 kHz n'accepte que 400 kbps | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |
@@ -70,7 +71,7 @@ Tant que BlueCaster utilise un adaptateur intégré, Windows n'a plus de Bluetoo
 
 ## Pas encore vérifié
 
-- **Codecs sur de vrais casques** : aptX HD, aptX Low Latency, Opus, Opus 05, SSC, FastStream
+- **Codecs sur de vrais casques** : aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
 - **LE Audio** (expérimental, mode développeur) : pas encore fiable sur les adaptateurs physiques
 - **Windows sur ARM64**, et **Windows 10 avec la v2 ou ultérieure**
 

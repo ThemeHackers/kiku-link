@@ -22,6 +22,16 @@ pub fn khz(hz: u32) -> String {
     if k.fract() == 0.0 { format!("{}", k as u32) } else { format!("{k:.1}") }
 }
 
+/// An LC3 frame duration in ms: "7.5 ms", "10 ms"; None for 0 (not
+/// reported)
+pub fn frame_ms(us: u32) -> Option<String> {
+    if us == 0 {
+        return None;
+    }
+    let ms = us as f64 / 1000.0;
+    Some(if ms.fract() == 0.0 { format!("{} ms", ms as u32) } else { format!("{ms:.1} ms") })
+}
+
 /// Core uptime in ms as h:mm:ss.mmm
 pub fn clock(ms: u64) -> String {
     let h = ms / 3_600_000;

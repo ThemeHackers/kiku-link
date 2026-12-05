@@ -151,9 +151,12 @@ fn keys_for_windows(state: &CoreState, instance_id: &str) -> Option<PathBuf> {
     let (_, s) = state.snapshot();
     let radio = s.adapter.adapters.iter().find(|a| a.instance_id == instance_id)?.address.clone()?;
     let config = state.config_dir();
-    let store = bt_host::link_keys::FileLinkKeyStore::open(&bluecaster_core::paths::link_keys_file(&config));
-    let keys: Vec<Value> = store
-        .entries()
+    // That adapter's own keys (bt_host::link_keys)
+    let entries = bt_host::link_keys::entries_for_adapter(
+        &bluecaster_core::paths::link_keys_file(&config),
+        bt_host::parse_addr(&radio).as_ref(),
+    );
+    let keys: Vec<Value> = entries
         .iter()
         .map(|e| serde_json::json!({ "address": bt_host::addr_str(&e.addr), "key": hex(&e.key) }))
         .collect();
@@ -319,9 +322,12 @@ pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Val
         .collect();
     let windows_le: KeyList = list("le_keys").iter().filter_map(le_entry).collect();
     let config = state.config_dir();
-    let store = bt_host::link_keys::FileLinkKeyStore::open(&bluecaster_core::paths::link_keys_file(&config));
+    let entries = bt_host::link_keys::entries_for_adapter(
+        &bluecaster_core::paths::link_keys_file(&config),
+        bt_host::parse_addr(&radio).as_ref(),
+    );
     let ours_classic: KeyList =
-        store.entries().iter().map(|e| (bt_host::addr_str(&e.addr).to_uppercase(), hex(&e.key))).collect();
+        entries.iter().map(|e| (bt_host::addr_str(&e.addr).to_uppercase(), hex(&e.key))).collect();
     let le = stored_le_bonds(&config, &radio).map(|bonds| {
         let ours: KeyList = le_keys_for_windows(&bonds).iter().filter_map(le_entry).collect();
         count_keys(&ours, &windows_le)

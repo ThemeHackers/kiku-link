@@ -184,6 +184,7 @@ impl Flyout {
                         aside: Some(self.quality.clone().into_any_element()),
                         picker: entry.map(|e| codec_picker(e, cx)),
                         stretch: true,
+                        lead: entry.map(|e| crate::ui::media_eq::eq_chip(e, cx)),
                         ..CodecBadge::default()
                     },
                     cx,
@@ -217,6 +218,18 @@ impl Flyout {
                         .children(entry.and_then(|e| mic_row(e, cx))),
                 ),
         )
+    }
+
+    /// The crossfeed of the device in use on or off (developer mode; no
+    /// Auracast broadcast)
+    fn crossfeed(&self, cx: &App) -> Option<AnyElement> {
+        let snap = self.core.read(cx).snap()?;
+        if snap.stream.broadcast.is_some() && stream_active(snap.stream.state) {
+            return None;
+        }
+        let entries = audio_entries(snap);
+        let entry = entry_of(&entries, current_profile(snap))?;
+        crate::ui::crossfeed::flyout_switch(entry, cx)
     }
 
     /// "Open BlueCaster" beside Connect, as tall as it: no row of its own
@@ -368,6 +381,7 @@ impl Render for Flyout {
                 if parts.volume {
                     body.push(self.volume.clone().into_any_element());
                 }
+                body.extend(self.crossfeed(cx));
                 body.push(self.actions(cx).into_any_element());
             } else {
                 body.push(ui::muted(t("profile.empty"), cx).into_any_element());

@@ -392,6 +392,7 @@ pub(super) fn from_windows_driver(name: &str, windows: &std::path::Path) -> Opti
         let data = std::fs::read(path).ok()?;
         patch_body(&data).ok()?;
         tracing::info!("mediatek: {name} from MediaTek's driver, {} bytes", data.len());
+        crate::driver_files::note_driver_file(name, path);
         Some(data)
     })
 }

@@ -344,3 +344,92 @@ fn says_hi_res_was_turned_on_until_dismissed() {
     bar.update(&snap);
     assert!(bar.shown(&snap));
 }
+
+/// Both modes: the XM5 saved on both sides, LE Audio first by default
+fn dual() -> Snapshot {
+    let mut snap = snapshot();
+    snap.settings.developer_mode = true;
+    snap.settings.le_audio_experimental = true;
+    snap.settings.le_mode = "both".into();
+    snap.devices.push(Device { name: "WH-1000XM5".into(), saved: true, le_audio: true, ..sample_device(XM5) });
+    snap
+}
+
+fn xm5(snap: &Snapshot) -> AudioEntry {
+    audio_entries(snap).into_iter().find(|e| e.address == XM5).unwrap()
+}
+
+#[test]
+fn both_modes_list_both_sides_codecs_on_home() {
+    let snap = dual();
+    let entry = xm5(&snap);
+    assert!(entry.le_audio, "LE Audio is the mode to start in");
+    let d = dual_picker(&snap, &entry).unwrap();
+    assert!(!d.classic_choices.is_empty());
+    assert_eq!(d.le_choices, ["lc3", "lc3_ll", "lc3_manual"]);
+    assert_eq!(d.value.as_deref(), Some("lc3"));
+    // Not in Both modes: no such list
+    let mut le = snap.clone();
+    le.settings.le_mode = "le".into();
+    assert!(dual_picker(&le, &entry).is_none());
+}
+
+#[test]
+fn both_modes_show_the_side_that_streams_after_a_fallback() {
+    // LE Audio first, but the classic side streams (LE Audio failed)
+    let mut snap = dual();
+    let classic = Profile { le_audio: false, device_address: XM5.into(), ..sample_profile() };
+    snap.profiles = vec![classic.clone()];
+    snap.stream = StreamStatus {
+        state: StreamState::Streaming,
+        message: msg("status.connected", &[]),
+        profile: Some(classic.name.clone()),
+        ..StreamStatus::default()
+    };
+    let entry = xm5(&snap);
+    assert!(!entry.le_audio, "the side in use, not the one to start in");
+    assert_eq!(entry.profile.map(|p| p.name), Some(classic.name));
+    // Stopped: the side to start in again
+    snap.stream.state = StreamState::Idle;
+    assert!(xm5(&snap).le_audio);
+}
+
+#[test]
+fn both_modes_leave_out_a_mode_or_codec_turned_off() {
+    let mut snap = dual();
+    let modes = ipc::DeviceModes {
+        default: "classic".into(),
+        le_off: false,
+        classic_off: false,
+        codecs_off: vec!["lc3_ll".into()],
+        ..Default::default()
+    };
+    snap.settings.device_modes.insert(XM5.into(), modes);
+    let entry = xm5(&snap);
+    assert!(!entry.le_audio, "classic chosen as the mode to start in");
+    let d = dual_picker(&snap, &entry).unwrap();
+    assert_eq!(d.le_choices, ["lc3", "lc3_manual"]);
+    snap.settings.device_modes.get_mut(XM5).unwrap().le_off = true;
+    let d = dual_picker(&snap, &xm5(&snap)).unwrap();
+    assert!(d.le_choices.is_empty());
+}
+
+#[test]
+fn both_modes_give_the_codecs_page_both_sides() {
+    let snap = dual();
+    let list: Vec<(String, bool)> = crate::profile::codecs_entries(&snap)
+        .into_iter()
+        .filter(|e| e.address == XM5)
+        .map(|e| (e.address, e.le_audio))
+        .collect();
+    assert_eq!(list, [(XM5.to_owned(), false), (XM5.to_owned(), true)]);
+    // LE Audio only, or classic only: both sides' settings still
+    for mode in ["le", "classic"] {
+        let mut s = snap.clone();
+        s.settings.le_mode = mode.into();
+        s.settings.le_audio_experimental = mode == "le";
+        let sides: Vec<bool> =
+            crate::profile::codecs_entries(&s).into_iter().filter(|e| e.address == XM5).map(|e| e.le_audio).collect();
+        assert_eq!(sides, [false, true], "{mode}");
+    }
+}

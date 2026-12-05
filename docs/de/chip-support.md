@@ -367,7 +367,7 @@ Gehen Sie wie bei Intel vor (suchen Sie nach `intel_loader`):
 10. `app/src/core/src/state.rs`, `vendor_note()`: ein Zweig mit einem neuen Schlüssel `firmware.vendor_<vendor>`, herausgelöst aus dem Zweig `MediaTek | Qualcomm`, und sein Test.
     - Vor diesem Zweig antwortet die Funktion für Chips, die `chip_supported` ablehnt, mit `firmware.vendor_unsupported`. So behalten die anderen Chips des Herstellers diesen Hinweis.
     - Die Seite Adapter bietet WinUSB jedem Adapter an, dessen Hinweis nicht `firmware.vendor_unsupported` ist.
-11. `app/lang/*.json` (alle 10 Sprachen, dieselbe Zeile in jeder): der neue Schlüssel, wie der von Intel („Intel adapter. …“).
+11. `app/lang/*.json` (alle 12 Sprachen, dieselbe Zeile in jeder): der neue Schlüssel, wie der von Intel („Intel adapter. …“).
     - Wo der Text eine Schaltfläche oder einen Ordner nennt, verwenden Sie die Wörter der jeweiligen Sprache aus derselben Datei (die Schaltfläche des Firmware-Ordners ist `firmware.open_folder`).
     - Ganzer Hersteller: seinen Namen aus `firmware.vendor_unsupported` entfernen.
     - Einige Chips: den Namen dort stehen lassen, da die anderen Chips des Herstellers diesen Text weiterhin zeigen.

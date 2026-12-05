@@ -56,6 +56,7 @@ BlueCaster が内蔵アダプターを使っている間は、Windows の Blueto
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps、48 kHz / 24 bit | Windows 10 22H2 | 1.0.12、1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18)、[#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | 内蔵 RTL8852BU | ✅ LDAC 990 kbps、48 kHz / 24 bit（5 分間、パケット損失 0） | ヘッドホンの LE Audio はオフにする。最初の接続にはペアリングモードを使う | 2.0.1、2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Sony ULT WEAR (WH-ULT900N) | 内蔵 Intel 9560 | ✅ LDAC 990 kbps、48 kHz / 24 bit | ABR オフ | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
+| Samsung Galaxy Buds 2 | 内蔵 Intel AX211 | ✅ SSC 192 kbps、48 kHz / 24 bit · ✅ AAC · ✅ SBC | SSC には開発者モードが必要。イヤホンは 96 kHz のモードを提示しない | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B（0BDA:A729） | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1、2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Grado GW100x | 「MA530」 | ✅ aptX | aptX Adaptive は未検証 | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | LHDC V5 対応ヘッドホン（機種不明） | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | ヘッドホンのアプリで 192 kHz モードにする。96 kHz モードでは 400 kbps しか受け付けない | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |
@@ -70,7 +71,7 @@ BlueCaster が内蔵アダプターを使っている間は、Windows の Blueto
 
 ## まだ検証していないもの {#not-verified-yet}
 
-- **実際のヘッドホンでのコーデック**: aptX HD、aptX Low Latency、Opus、Opus 05、SSC、FastStream
+- **実際のヘッドホンでのコーデック**: aptX HD、aptX Low Latency、Opus、Opus 05、FastStream
 - **LE Audio**（実験的、開発者モード）: 実際のアダプターではまだ安定して動作しません
 - **ARM64 版 Windows** と **v2 以降での Windows 10**
 

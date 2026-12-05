@@ -35,6 +35,11 @@ sbc: SbcDeviceCaps | null,
  */
 codec_caps: Array<CodecDeviceCaps>, 
 /**
+ * LE Audio: the LC3 presets it allowed at its last stream (its PAC
+ * records), the sinks' and the microphone's; empty while not known
+ */
+le_presets: Array<string>, le_mic_presets: Array<string>, 
+/**
  * Codec keys the device may offer only once chosen, whatever `codecs`
  * says: the UI keeps them choosable (issue #30)
  */

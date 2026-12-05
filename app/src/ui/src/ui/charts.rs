@@ -441,10 +441,12 @@ impl RenderOnce for TimeChart {
             .font_weight(FontWeight::SEMIBOLD)
             .flex_none()
             .child(self.title.clone());
-        let head = div().flex().justify_between().items_baseline().gap(theme::S2).child(title).when(!multi, |d| {
+        let head = div().flex().flex_wrap().items_baseline().gap_x(theme::S2).child(title).when(!multi, |d| {
             d.child(
                 div()
-                    // A long value wraps under itself instead of leaving the card
+                    // A value too long to sit beside the title moves to its
+                    // own line, whole, instead of breaking beside it
+                    .ml_auto()
                     .min_w_0()
                     .text_right()
                     .text_size(theme::FS_LARGE)

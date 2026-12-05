@@ -48,7 +48,7 @@ nav_order: 2.5
 
 BlueCaster 使用內建介面卡時，Windows 無法使用藍牙。Qualcomm 介面卡目前還沒有回報。請參閱 [建議的介面卡](setup#adapters)。
 
-## 耳機
+## 耳機 {#headphones}
 
 | 耳機 | 介面卡 | 編解碼器 | 備註 | 版本 | 來源 |
 |:--|:--|:--|:--|:--|:--|
@@ -56,6 +56,7 @@ BlueCaster 使用內建介面卡時，Windows 無法使用藍牙。Qualcomm 介�
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps、48 kHz / 24 位元 | Windows 10 22H2 | 1.0.12、1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18)、[#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | 內建 RTL8852BU | ✅ LDAC 990 kbps、48 kHz / 24 位元（5 分鐘內沒有遺失封包） | 請關閉耳機的 LE Audio。第一次連線時請使用配對模式 | 2.0.1、2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Sony ULT WEAR (WH-ULT900N) | 內建 Intel 9560 | ✅ LDAC 990 kbps、48 kHz / 24 位元 | ABR 關閉 | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
+| Samsung Galaxy Buds 2 | 內建 Intel AX211 | ✅ SSC 192 kbps、48 kHz / 24 位元 · ✅ AAC · ✅ SBC | SSC 需要開啟開發人員模式。耳機未列出 96 kHz 模式 | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1、2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Grado GW100x | 「MA530」 | ✅ aptX | 尚未測試 aptX Adaptive | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | LHDC V5 耳機（未提供型號） | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | 請在耳機的 App 中設為 192 kHz 模式。96 kHz 模式只允許 400 kbps | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |
@@ -70,7 +71,7 @@ BlueCaster 使用內建介面卡時，Windows 無法使用藍牙。Qualcomm 介�
 
 ## 尚未驗證
 
-- **實際耳機上的編解碼器**：aptX HD、aptX Low Latency、Opus、Opus 05、SSC、FastStream
+- **實際耳機上的編解碼器**：aptX HD、aptX Low Latency、Opus、Opus 05、FastStream
 - **LE Audio**（實驗性，開發人員模式）：在實體介面卡上尚無法穩定運作
 - **ARM64 版 Windows**，以及 **搭配 v2 以上版本的 Windows 10**
 

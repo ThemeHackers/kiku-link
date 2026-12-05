@@ -695,6 +695,12 @@ impl BtHost {
         self.le.set_members_missing.fetch_add(n, Ordering::AcqRel);
     }
 
+    /// The presets the last planned stream's devices allow (their PAC
+    /// records): the sinks', the microphone's; empty before any
+    pub fn le_supported_presets(&self) -> (Vec<String>, Vec<String>) {
+        self.le.supported_presets.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// Counters of the running (or last) stream
     pub fn le_stream_stats(&self) -> LeStreamStats {
         *self.le.stats.lock().unwrap_or_else(|e| e.into_inner())

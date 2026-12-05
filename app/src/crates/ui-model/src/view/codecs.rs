@@ -390,14 +390,14 @@ pub const VOICE_CARDS: [FixedCard; 3] = [
     fixed("cvsd", "codec.cvsd", (1, 4, 5), Some(8000), Some(64)),
 ];
 
-/// The LE Audio microphone: LC3, one channel, at the rate it runs at
-pub const LE_MIC_CARD: FixedCard =
-    FixedCard { no_bit_rate: true, ..fixed("lc3_mic", "codec.lc3", (3, 4, 4), None, None) };
-
 /// LE Audio's: LC3 as the device offers it best (the default), or its low
-/// latency configuration (the profile's le_low_latency)
-pub const LE_CARDS: [FixedCard; 2] =
-    [fixed("lc3", "codec.lc3", (4, 3, 4), None, None), fixed("lc3_ll", "codec.lc3_ll", (3, 5, 3), None, None)];
+/// latency configuration (the profile's le_low_latency), or a preset
+/// chosen by hand (the profile's le_preset)
+pub const LE_CARDS: [FixedCard; 3] = [
+    fixed("lc3", "codec.lc3", (4, 3, 4), None, None),
+    fixed("lc3_ll", "codec.lc3_ll", (3, 5, 3), None, None),
+    fixed("lc3_manual", "codec.lc3_manual", (4, 4, 4), None, None),
+];
 
 /// A hearing aid's (ASHA, a proof of concept): G.722 at 16 kHz, 64 kbit/s
 /// for each one, nothing to choose
@@ -428,26 +428,6 @@ pub fn fixed_values(card: &FixedCard, picked: &str, info: Option<&StreamInfo>) -
         rate.map_or_else(|| "—".to_owned(), |r| format!("{r} Hz")),
         kbps.map_or_else(|| "—".to_owned(), |k| format!("{k} kbps")),
     )
-}
-
-/// The LE Audio microphone's rates to choose between: Auto with the one it
-/// takes, then each the headphones allow (one chosen they no longer allow
-/// stays, marked); None while not known or only one
-pub fn mic_rate_options(value: u32, rates: &[u32]) -> Option<Vec<Opt<u32>>> {
-    if rates.len() < 2 {
-        return None;
-    }
-    let label = |hz: u32| format!("{hz} Hz");
-    let mut listed = rates.to_vec();
-    if value != 0 && !rates.contains(&value) {
-        listed.push(value);
-    }
-    let mut out = vec![Opt { value: 0, label: t!("codec.auto_value", label(rates[0])) }];
-    out.extend(listed.into_iter().map(|hz| Opt {
-        value: hz,
-        label: if rates.contains(&hz) { label(hz) } else { t!("ui.profile.sbc_not_offered", label(hz)) },
-    }));
-    Some(out)
 }
 
 // ---- a codec's "..." dialog --------------------------------------------------------

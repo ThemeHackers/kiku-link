@@ -124,6 +124,14 @@ pub struct LeRequest {
     /// Try only this preset (`--le-preset`, e.g. "48_2_2"); None: the
     /// default order
     pub preset: Option<String>,
+    /// The profile's preset (the LC3 manual card): tried first, then the
+    /// usual order; None: the usual order
+    pub preferred_preset: Option<String>,
+    /// The profile's preset of the headphones while the microphone runs:
+    /// tried first, then the usual order; None: they follow the microphone
+    pub preferred_call_preset: Option<String>,
+    /// The profile's microphone preset: tried first, then the usual order
+    pub preferred_mic_preset: Option<String>,
     /// GMAP low-latency presets for a gaming headset (setting
     /// le_audio_low_latency, `--le-low-latency`)
     pub low_latency: bool,

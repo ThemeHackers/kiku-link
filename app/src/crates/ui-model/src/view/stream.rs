@@ -596,6 +596,13 @@ pub enum FixAction {
     Codecs,
     Devices,
     Diagnostics,
+    /// The device did not take its saved pairing: device.repair forgets
+    /// its keys, then stream.start with the profile pairs it anew
+    Repair {
+        address: String,
+        le_audio: bool,
+        profile: String,
+    },
 }
 
 impl FixAction {
@@ -611,10 +618,14 @@ impl FixAction {
             FixAction::Codecs => "ui.nav.codecs",
             FixAction::Devices => "ui.nav.devices",
             FixAction::Diagnostics => "ui.nav.diagnostics",
+            FixAction::Repair { .. } => "ui.device.repair",
         })
     }
 }
 
+/// The device turned down the saved pairing (another adapter's, or it
+/// forgot it): its fix pairs it again
+const REPAIR_KEYS: [&str; 2] = ["error.le_audio_pairing_lost", "error.connect_auth_failed"];
 const RETRY_KEYS: [&str; 7] = [
     "error.connect_no_answer",
     "error.connect_link_lost",
@@ -671,6 +682,12 @@ pub fn fix_for(snap: &Snapshot, code: Option<&str>, key: &str) -> FixAction {
     }
     if key == "error.btstack_no_answer" || key.starts_with("error.btstack_crash") {
         return FixAction::RestartAdapter;
+    }
+    // Its pairing is no longer the device's: pair it again right here
+    if REPAIR_KEYS.contains(&key)
+        && let Some(p) = current_profile(snap)
+    {
+        return FixAction::Repair { address: p.device_address.clone(), le_audio: p.le_audio, profile: p.name.clone() };
     }
     if RETRY_KEYS.contains(&key)
         && let Some(p) = current_profile(snap)

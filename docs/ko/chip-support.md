@@ -367,7 +367,7 @@ Intel과 같은 방식으로 합니다(`intel_loader`로 검색).
 10. `app/src/core/src/state.rs`, `vendor_note()`: `MediaTek | Qualcomm` arm에서 분리해 새 키 `firmware.vendor_<vendor>`를 쓰는 arm과 그 테스트를 추가합니다.
     - 이 함수는 그 arm보다 앞에서 `chip_supported`가 거부하는 칩에 `firmware.vendor_unsupported`를 돌려줍니다. 그래서 벤더의 다른 칩은 그 문구를 유지합니다.
     - 어댑터 화면은 안내 문구가 `firmware.vendor_unsupported`가 아닌 모든 어댑터에 WinUSB 할당을 제공합니다.
-11. `app/lang/*.json`(10개 언어 모두, 각 파일의 같은 줄): Intel의 키처럼("Intel 어댑터. …") 새 키를 추가합니다.
+11. `app/lang/*.json`(12개 언어 모두, 각 파일의 같은 줄): Intel의 키처럼("Intel 어댑터. …") 새 키를 추가합니다.
     - 버튼이나 폴더 이름이 나오면 같은 파일에 있는 그 언어의 표현을 쓰세요(펌웨어 폴더 버튼은 `firmware.open_folder`).
     - 벤더 전체: `firmware.vendor_unsupported`에서 벤더 이름을 뺍니다.
     - 일부 칩: 벤더의 다른 칩이 여전히 그 문구를 표시하므로 이름을 그대로 둡니다.

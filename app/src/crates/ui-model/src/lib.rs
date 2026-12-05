@@ -11,6 +11,7 @@ pub mod eq;
 pub mod flow;
 pub mod format;
 pub mod i18n;
+pub mod le_presets;
 pub mod links;
 pub mod linkstats;
 pub mod logview;

@@ -626,6 +626,11 @@ pub struct Unicast {
     /// Devices that rejected the Enable metadata: (device, fallback level)
     /// they got Enable again with (enable_metadata_level)
     enable_fallback: Vec<(u32, u8)>,
+    /// Config Codec waits for a planned ASE still Releasing from the stream
+    /// before (servers may take seconds, longer than the stop's Release
+    /// step: the SOUNDPEATS Air6 Pro's ASE 1 3.3-6.7 s); written to then,
+    /// such an ASE rejects it (response 0x04, invalid transition)
+    waiting_release: bool,
 }
 
 /// Plainer Enable metadata levels after a rejection (enable_ases)
@@ -806,10 +811,27 @@ impl Unicast {
             None => env.disarm(UnicastTimer::Refresh),
         }
         tracing::info!("LE Audio: unicast: {}", p.name());
+        self.waiting_release = false;
         let Some(plan) = self.plan.clone() else { return };
 
         match p {
             Phase::ConfigCodec => {
+                let releasing: Vec<String> = plan
+                    .ases()
+                    .iter()
+                    .filter(|a| connected(env, a.device_id))
+                    .filter(|a| ase_of(env, a).is_some_and(|x| x.state == AseState::Releasing))
+                    .map(|a| format!("device {} ASE {}", a.device_id, a.ase_id))
+                    .collect();
+                if !releasing.is_empty() {
+                    tracing::info!(
+                        "LE Audio: {} still Releasing from the last stream: Config Codec waits for it",
+                        releasing.join(", ")
+                    );
+                    self.waiting_release = true;
+                    env.arm(UnicastTimer::Refresh, REFRESH_MS);
+                    return;
+                }
                 for (dev, cis) in by_device(&plan) {
                     if !connected(env, dev) {
                         self.fail(env, "a device is not connected");
@@ -1505,7 +1527,7 @@ impl Unicast {
     /// that did not reach the state the step waits for
     pub fn on_refresh(&mut self, env: &mut dyn UnicastEnv) {
         let Some(plan) = self.plan.clone() else { return };
-        let Some(ms) = refresh_ms(self.phase) else { return };
+        let Some(ms) = refresh_ms(self.phase).or(self.waiting_release.then_some(REFRESH_MS)) else { return };
         let done: fn(AseState) -> bool = match self.phase {
             Phase::WaitStreaming => |s| s == AseState::Streaming,
             Phase::Disable => |s| !matches!(s, AseState::Enabling | AseState::Streaming | AseState::Disabling),
@@ -1595,8 +1617,19 @@ impl Unicast {
             _ => {}
         }
         let Some(plan) = &self.plan else { return };
+        // Config Codec once no planned ASE is Releasing any more
+        if self.phase == Phase::ConfigCodec
+            && self.waiting_release
+            && all_ases(env, plan, false, |s| s != AseState::Releasing)
+        {
+            tracing::info!("LE Audio: the ASEs are released: Config Codec");
+            self.enter(env, Phase::ConfigCodec);
+            return;
+        }
         let next = match self.phase {
-            Phase::ConfigCodec if all_ases(env, plan, false, |s| s == AseState::CodecConfigured) => {
+            Phase::ConfigCodec
+                if !self.waiting_release && all_ases(env, plan, false, |s| s == AseState::CodecConfigured) =>
+            {
                 Some(Phase::CreateCig)
             }
             Phase::ConfigQos if all_ases(env, plan, false, |s| s == AseState::QosConfigured) => Some(Phase::Enable),
@@ -2060,6 +2093,25 @@ mod tests {
         let o = outcome.clone();
         u.start(env, earbuds_plan(), Box::new(move |r| *o.borrow_mut() = Some(r)));
         outcome
+    }
+
+    #[test]
+    fn config_codec_waits_for_an_ase_still_releasing() {
+        let mut env = Fake::new(vec![device(0, 0x40, &[1], CONTEXT_MEDIA), device(1, 0x41, &[1], CONTEXT_MEDIA)]);
+        env.set_state(0, 1, AseState::Releasing);
+        let mut u = Unicast::default();
+        let _outcome = start(&mut u, &mut env);
+        // Device 0's ASE is still Releasing: nothing written yet
+        assert!(env.take().iter().all(|l| !l.starts_with("Config Codec")));
+        u.on_refresh(&mut env);
+        assert_eq!(env.take(), ["read ASE 1 dev 0"]);
+        // Released (the server caches its codec): Config Codec for both
+        env.set_state(0, 1, AseState::CodecConfigured);
+        u.on_ase_update(&mut env, LeDeviceId(0), 1);
+        assert_eq!(env.take(), ["Config Codec dev 0 [01, 01]", "Config Codec dev 1 [01, 01]"]);
+        // and the stream goes on from there
+        both(&mut u, &mut env, AseState::CodecConfigured);
+        assert_eq!(u.phase, Phase::CreateCig);
     }
 
     /// Up to Streaming

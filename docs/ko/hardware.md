@@ -48,7 +48,7 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자의 테
 
 BlueCaster가 내장 어댑터를 사용하는 동안에는 Windows에서 Bluetooth를 쓸 수 없습니다. Qualcomm 어댑터는 아직 보고가 없습니다. [권장 어댑터](setup#adapters)를 참고하세요.
 
-## 헤드폰
+## 헤드폰 {#headphones}
 
 | 헤드폰 | 어댑터 | 코덱 | 참고 | 버전 | 출처 |
 |:--|:--|:--|:--|:--|:--|
@@ -56,6 +56,7 @@ BlueCaster가 내장 어댑터를 사용하는 동안에는 Windows에서 Blueto
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps, 48 kHz / 24비트 | Windows 10 22H2 | 1.0.12, 1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | 내장 RTL8852BU | ✅ LDAC 990 kbps, 48 kHz / 24비트(5분간 손실 패킷 없음) | 헤드폰의 LE Audio를 끄세요. 처음 연결할 때는 페어링 모드를 사용하세요 | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Sony ULT WEAR (WH-ULT900N) | 내장 Intel 9560 | ✅ LDAC 990 kbps, 48 kHz / 24비트 | ABR 끔 | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
+| Samsung Galaxy Buds 2 | 내장 Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24비트 · ✅ AAC · ✅ SBC | SSC는 개발자 모드에서만 쓸 수 있음. 이어폰이 96 kHz 모드를 알리지 않음 | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | Grado GW100x | "MA530" | ✅ aptX | aptX Adaptive는 아직 시험하지 않음 | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
 | LHDC V5 헤드폰 (모델 미상) | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | 헤드폰 앱에서 192 kHz 모드로 설정하세요. 96 kHz 모드에서는 400 kbps까지만 받음 | 1.1.1-beta.1 | [#50](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/50) |
@@ -70,7 +71,7 @@ BlueCaster가 내장 어댑터를 사용하는 동안에는 Windows에서 Blueto
 
 ## 아직 검증되지 않음
 
-- **실제 헤드폰에서의 코덱**: aptX HD, aptX Low Latency, Opus, Opus 05, SSC, FastStream
+- **실제 헤드폰에서의 코덱**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
 - **LE Audio** (실험적, 개발자 모드): 실제 어댑터에서는 아직 불안정
 - **ARM64용 Windows**와 **Windows 10에서의 v2 이상**
 

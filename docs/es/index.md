@@ -40,7 +40,7 @@ BlueCaster transmite códecs Hi-Fi como **LDAC@96 kHz**, **LHDC V5@192 kHz** y *
 | SBC | hasta ~345 kbps | 44.1/48 kHz | 16 bits | ~150 ms |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bits | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bits | -- |
-| SSC (Samsung) | 192 kbps (96 kHz: 584), con ABR baja hasta 88 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bits | -- |
+| SSC | 192 kbps (96 kHz: 584), con ABR baja hasta 88 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bits | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps por canal | 16/24/32/48 kHz | 16 bits | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps por canal | 32/48 kHz | 16 bits | ~30 ms |
 
@@ -79,10 +79,10 @@ Los valores de latencia son cifras típicas, no medidas con BlueCaster.
 | Opus | Opus A2DP de Android, 48 kHz, 256 kbps estéreo. Automático lo coloca detrás de aptX Adaptive |
 | SBC XQ | Confirmado con unos Sony WH-1000XM4 (552 kbps). Si los auriculares lo rechazan, BlueCaster usa SBC |
 | FastStream | Solo música. Automático nunca lo elige |
-| SSC (Samsung) | Para los Galaxy Buds. Solo en modo de desarrollador. Automático nunca lo elige |
+| SSC | Para los Galaxy Buds. Confirmado con unos Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps). Solo en modo de desarrollador. Automático nunca lo elige |
 
 {: .warning }
-**aptX HD, aptX Low Latency, Opus, Opus 05, SSC y FastStream** aún no se han probado con auriculares reales.
+**aptX HD, aptX Low Latency, Opus, Opus 05 y FastStream** aún no se han probado con auriculares reales.
 
 ## Modos de captura de audio
 
@@ -104,7 +104,7 @@ Con **Dispositivo predeterminado**, el sonido también se sigue oyendo por los a
 - **Calidad del enlace y opción para evitar canales Wi-Fi** ([Uso](usage#link-quality))
 - **Actualizaciones automáticas** que esperan a que se desconecte el dispositivo de audio ([Uso](usage#updates))
 - **Diagnóstico** para informes de errores
-- **10 idiomas**: inglés, japonés, chino simplificado / tradicional, coreano, alemán, francés, español, ucraniano y ruso
+- **12 idiomas**: inglés, japonés, chino simplificado / tradicional, coreano, alemán, francés, español, ucraniano, ruso, turco y portugués de Brasil
 - **LE Audio** (experimental, modo de desarrollador) ([Uso](usage#le-audio))
 
 ## Cómo funciona

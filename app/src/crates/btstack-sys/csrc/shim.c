@@ -614,6 +614,26 @@ uint8_t bluecaster_hfp_ag_remote_codecs(uint16_t acl_handle, uint8_t *out, uint8
     return n;
 }
 
+/* Why the HFP AG on `acl_handle` sends nothing (diagnostics, an audio
+ * connection that never came): out[0] state, [1] codecs state, [2] command,
+ * [3] ok pending, [4] establish audio connection, [5] RFCOMM can send,
+ * [6] ACL can send, [7] HCI packet buffer taken, [8] response pending for
+ * command. 0 without such a connection, else the bytes written (9). */
+uint8_t bluecaster_hfp_ag_send_state(uint16_t acl_handle, uint8_t *out, uint8_t max) {
+    hfp_connection_t *c = get_hfp_connection_context_for_acl_handle(acl_handle, HFP_ROLE_AG);
+    if (c == NULL || max < 9) return 0;
+    out[0] = (uint8_t)c->state;
+    out[1] = (uint8_t)c->codecs_state;
+    out[2] = (uint8_t)c->command;
+    out[3] = c->ok_pending;
+    out[4] = c->establish_audio_connection;
+    out[5] = c->rfcomm_cid != 0 && rfcomm_can_send_packet_now(c->rfcomm_cid) ? 1 : 0;
+    out[6] = hci_can_send_acl_packet_now(c->acl_handle) ? 1 : 0;
+    out[7] = hci_is_packet_buffer_reserved() ? 1 : 0;
+    out[8] = (uint8_t)c->response_pending_for_command;
+    return 9;
+}
+
 /* The voice codecs the AG offers from now on (HFP codec ids, in its
  * preference order, at most 3). BTstack suggests the first one the
  * headphones listed and CVSD when none is. Without voice (CVSD only, for

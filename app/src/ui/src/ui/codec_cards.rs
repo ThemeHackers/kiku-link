@@ -100,6 +100,8 @@ pub struct CardState {
     pub dragging: bool,
     /// It has the keyboard focus
     pub focused: bool,
+    /// A check beside its settings button (Codecs: shown on Home)
+    pub corner_check: bool,
 }
 
 pub type Act = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -202,7 +204,12 @@ pub fn card_face(spec: &CardSpec, state: CardState, cx: &App) -> Div {
         .rounded(theme::RADIUS)
         .bg(if state.selected { p.surface_2 } else { p.surface })
         // Room for the settings button in the corner
-        .child(div().pr(px(28.)).font_weight(FontWeight::SEMIBOLD).child(spec.name.clone()))
+        .child(
+            div()
+                .pr(px(if state.corner_check { 60. } else { 28. }))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(spec.name.clone()),
+        )
         .when_some(state.support, |d, s| d.child(div().flex().flex_wrap().gap(theme::S1).child(support_tag(s, cx))))
         .when_some(spec.bars, |d, b| d.child(bars(b, state.selected, cx)))
 }

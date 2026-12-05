@@ -88,7 +88,13 @@ pub fn picker_devices(snap: &Snapshot, classic_only: bool, saved_only: bool, pai
     let le = le_audio_on(&snap.settings) && !classic_only;
     let aids = hearing_aids_on(&snap.settings) && !classic_only;
     let le_audio = le_listed(snap, classic_only);
-    let all: Vec<Device> = sort_devices(&listed_devices(&snap.devices, le, aids), devices_by_name(&snap.settings))
+    let listed = crate::profile::first_sides(
+        listed_devices(&snap.devices, le, aids),
+        &snap.devices,
+        &snap.settings,
+        crate::profile::side_in_use(snap),
+    );
+    let all: Vec<Device> = sort_devices(&listed, devices_by_name(&snap.settings))
         .into_iter()
         .filter(|d| !d.le_audio || le_audio || d.hearing_aid)
         .collect();
@@ -709,7 +715,8 @@ pub fn input_source_view(
     source: OutputSource<'_>,
     all: bool,
 ) -> Option<InputSourceView> {
-    let entry = audio_entries(snap).into_iter().find(|e| e.key == key)?;
+    // Both sides of a device: the one not in force too (Codecs shows it)
+    let entry = crate::profile::codecs_entries(snap).into_iter().find(|e| e.key == key)?;
     let developer = snap.settings.developer_mode;
     // Not another device's Output Source made the default while it streams
     let default_output = own_default_output(devices, ProfilesView::from(snap));

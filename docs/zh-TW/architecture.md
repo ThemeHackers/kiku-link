@@ -393,7 +393,7 @@ sequenceDiagram
 | LDAC | libldac (AOSP) | 330/660/990 kbps | 高/中/低（HQ/SQ/MQ）模式、ABR |
 | aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux 的純 Rust 編碼器，MIT） | 高 427 kbps、低延遲 265 kbps（R2 接收端：270）；ABR 降至 364/318（R2：270/204） | 48 kHz 立體聲（選擇 96 kHz 時，對列出 96 kHz 的 R2 接收端於高品質使用 96 kHz：646/340/255 kbps）、24 位元；每個媒體封包一個編解碼器封包，前面加上 BlueCaster 自己的 RTP 標頭；高品質時使用 ABR；「自動」將它排在 LHDC V5 與 LDAC 之後 |
 | Opus | libopus 1.6.1 | 256 kbps（立體聲；單聲道為一半） | Android 的 A2DP Opus：48 kHz、20 ms 訊框（接收端只支援 10 ms 時使用 10 ms）、以媒體酬載大小為上限的受限 VBR、每個封包一個訊框、1 位元組媒體酬載標頭、RTP 標頭 |
-| SSC | ssc-enc（開放原始碼的 SSC 編碼器，以 libopus 1.1 的 CELT 為基礎） | 192 kbps（96 kHz：584）；ABR 降至 128/88（96 kHz：291/152）；接收端未設定「不限位元率」旗標時，最高 128 | Samsung Scalable / Seamless Codec，僅限開發人員模式：44.1/48 kHz 16 位元、48 kHz 24 位元、96 kHz 24 位元，立體聲；每個訊框 864 個樣本，帶有標示位元率的 4 位元組標頭；每個封包一個訊框（291 與 152 kbps 時為兩個）、沒有媒體酬載標頭、RTP 標頭 |
+| SSC | ssc-enc（開放原始碼的 SSC 編碼器，以 libopus 1.1 的 CELT 為基礎） | 192 kbps（96 kHz：584）；ABR 降至 128/88（96 kHz：291/152）；接收端未設定「不限位元率」旗標時，最高 128 | Samsung Scalable / Seamless Codec，僅限開發人員模式：44.1/48 kHz 16 位元、48 kHz 24 位元、96 kHz 24 位元，立體聲；每個訊框 864 個樣本，帶有標示位元率的 4 位元組標頭；每個封包一個訊框（291 與 152 kbps 時為兩個）、沒有媒體酬載標頭、RTP 標頭的時間戳記以封包為單位計數 |
 | aptX HD | libopenaptx | 576 kbps | 24 位元輸入、固定位元率、RTP 標頭 |
 | aptX | libopenaptx | 352/384 kbps (44.1/48 kHz) | 16 位元立體聲、無 RTP 標頭 |
 | aptX LL | libopenaptx | 352 kbps | 約 32 ms 延遲、無 RTP 標頭、封包 ≤ 約 7.5 ms |
