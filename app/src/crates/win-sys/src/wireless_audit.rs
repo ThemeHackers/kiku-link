@@ -725,16 +725,25 @@ mod tests {
         let dongle = usb(r"USB\VID_2357&PID_0604\5&2F0C1E3F&0&2", 0x2357, 0x0604, BT_CLASS, DriverKind::WinUsb);
         assert!(other_bluetooth_adapter(&dongle, false));
         // Windows' own driver, its radio off or not managed by Windows here
-        assert!(other_bluetooth_adapter(&usb(r"USB\VID_0BDA&PID_8771\1", 0x0BDA, 0x8771, BT_CLASS, DriverKind::Bluetooth), false));
+        assert!(other_bluetooth_adapter(
+            &usb(r"USB\VID_0BDA&PID_8771\1", 0x0BDA, 0x8771, BT_CLASS, DriverKind::Bluetooth),
+            false
+        ));
         // A radio Windows runs is 2's report, not a second adapter
         assert!(!other_bluetooth_adapter(&dongle, true));
         // Wired devices, Wi-Fi NICs and 2.4 GHz receivers are not adapters
-        assert!(!other_bluetooth_adapter(&usb(r"USB\VID_1A2C&PID_4224\6", 0x1A2C, 0x4224, &[], DriverKind::Other), false));
+        assert!(!other_bluetooth_adapter(
+            &usb(r"USB\VID_1A2C&PID_4224\6", 0x1A2C, 0x4224, &[], DriverKind::Other),
+            false
+        ));
         assert!(!other_bluetooth_adapter(
             &usb(r"USB\VID_2357&PID_0111\7", 0x2357, 0x0111, &["USB\\Class_FF&SubClass_FF&Prot_FF"], DriverKind::Other),
             false
         ));
-        assert!(!other_bluetooth_adapter(&usb(r"USB\VID_046D&PID_C52B\8", 0x046D, 0xC52B, &[], DriverKind::Other), false));
+        assert!(!other_bluetooth_adapter(
+            &usb(r"USB\VID_046D&PID_C52B\8", 0x046D, 0xC52B, &[], DriverKind::Other),
+            false
+        ));
         // Other makers' adapters: a composite dongle whose own node says nothing
         // (Bluetooth + audio, MediaTek's 0E8D:7925 style)
         let mut composite = usb(r"USB\VID_0E8D&PID_7925\A", 0x0E8D, 0x7925, &["USB\\COMPOSITE"], DriverKind::Other);

@@ -682,11 +682,7 @@ impl MediaEqEditor {
     fn apply_ai_eq(&mut self, cx: &mut Context<Self>) {
         let Some(pending) = self.ai_pending.take() else { return };
         let count = pending.bands.len();
-        self.ai_note = Some(if pending.notes.is_empty() {
-            t!("eq.ai_applied", count)
-        } else {
-            pending.notes
-        });
+        self.ai_note = Some(if pending.notes.is_empty() { t!("eq.ai_applied", count) } else { pending.notes });
         self.ai_error = None;
         self.selected = None;
         self.commit(MediaEq { enabled: true, bands: pending.bands }, cx);
@@ -993,21 +989,18 @@ impl Render for MediaEqEditor {
             .when_some(self.ai_error.clone(), |d, err| {
                 d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(ui::text(err)))
             })
-            .when_some(measured, |d, (takes, band)| {
-                d.child(ui::hint(t!("eq.ai_measured", takes, band), cx))
-            })
+            .when_some(measured, |d, (takes, band)| d.child(ui::hint(t!("eq.ai_measured", takes, band), cx)))
             .when_some(ai_pending, |d, (count, boost, warnings)| {
                 d.child(
                     div()
                         .flex()
                         .flex_col()
                         .gap(theme::S1)
-                        .child(
-                            div()
-                                .text_size(theme::FS_SMALL)
-                                .text_color(p.text_2)
-                                .child(ui::text(t!("eq.ai_preview", count, format!("{boost:.1}")))),
-                        )
+                        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(t!(
+                            "eq.ai_preview",
+                            count,
+                            format!("{boost:.1}")
+                        ))))
                         .children(warnings.into_iter().map(|(key, value)| {
                             div().text_size(theme::FS_SMALL).text_color(p.warn_text).child(t!(key, value))
                         }))
@@ -1016,9 +1009,8 @@ impl Render for MediaEqEditor {
                                 .flex()
                                 .gap(theme::S2)
                                 .child(
-                                    ui::button("eq-ai-apply", t("eq.ai_apply"), ButtonKind::Strong).on_click(
-                                        cx.listener(|this, _: &ClickEvent, _, cx| this.apply_ai_eq(cx)),
-                                    ),
+                                    ui::button("eq-ai-apply", t("eq.ai_apply"), ButtonKind::Strong)
+                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.apply_ai_eq(cx))),
                                 )
                                 .child(
                                     ui::button("eq-ai-discard", t("eq.ai_discard"), ButtonKind::Subtle)

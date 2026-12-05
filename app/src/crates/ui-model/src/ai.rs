@@ -781,7 +781,6 @@ pub fn build_diagnostics_prompt(ctx: &DiagAiContext<'_>, lang: &str) -> PromptPa
         let _ = writeln!(report, "- No link samples yet (nothing streamed since the app started)");
     }
 
-
     // 4. Radio / 2.4 GHz Interference & Wireless Guard
     let aps_slice = ctx.wifi_aps.unwrap_or(&[]);
     let collision = analyze_collisions(ctx.link_samples, aps_slice, ctx.wireless_audit, ctx.afh_policy);
@@ -1140,6 +1139,79 @@ fn normalize_filter_line(raw: &str) -> Option<String> {
     Some(out)
 }
 
+/// Builds a focused LM Studio prompt for one telemetry assessment:
+/// pipeline discontinuity (capture gaps from Windows Audio Stack) and
+/// coexistence (2.4 GHz radio contention). The model receives the
+/// programmatic findings plus the raw numbers, then ranks causes and
+/// proposes concrete KikuLink settings to change.
+pub fn build_telemetry_prompt(
+    assessment: &crate::telemetry::TelemetryAssessment,
+    lang: &str,
+    mask: bool,
+) -> PromptPair {
+    let system = format!(
+        "You are a senior Bluetooth audio pipeline and 2.4 GHz RF coexistence \
+         engineer reviewing KikuLink telemetry.\n\
+         {}\n\
+         Rules:\n\
+         - Ground every claim in a number from the assessment. Never invent \
+          a value, device capability, or event.\n\
+         - Separate measured findings from inference. Rank competing causes \
+          with confidence (high / medium / low), supporting evidence and \
+          contradicting evidence.\n\
+         - Prefer the smallest fix that addresses the shared cause, and name \
+          the exact KikuLink control (buffer preset, codec / bitrate / ABR, \
+          Wireless Guard, AFH policy, USB port, dongle placement) plus the \
+          metric it should move.\n\
+         - Do not restate the telemetry and do not pad. 250-450 words.\n\
+         Structure the answer in Markdown with exactly these sections:\n\
+         ## Verdict - the single most likely root cause and confidence.\n\
+         ## Findings - up to 5 bullets, each a quoted number plus what it rules in or out.\n\
+         ## Ranked causes - 1 to 3 numbered causes with confidence and evidence.\n\
+         ## Fix plan - ordered steps, each naming the exact KikuLink control \
+         and the metric it should move.\n\
+         ## Next check - the measurement or setting change that confirms or \
+         rejects the top cause.",
+        crate::ai::language_instruction(lang)
+    );
+
+    let mut report = String::with_capacity(2048);
+    let _ = writeln!(report, "Overall health: {} ({})", assessment.health.label(), assessment.summary);
+
+    if assessment.pipeline_discontinuous {
+        let _ = writeln!(report, "\n## Audio Pipeline Discontinuity (capture side)");
+        let _ = writeln!(report, "- Windows Audio Stack is dropping captured frames: the encoder may starve.");
+    } else {
+        let _ = writeln!(
+            report,
+            "\n## Audio Pipeline Discontinuity (capture side)\n- None detected: capture is continuous."
+        );
+    }
+
+    if assessment.coexistence_issue {
+        let _ = writeln!(report, "\n## Coexistence (2.4 GHz radio contention)");
+        let _ = writeln!(report, "- Neighbouring Wi-Fi, Bluetooth or USB 3.x devices are contending for airtime.");
+    } else {
+        let _ = writeln!(report, "\n## Coexistence (2.4 GHz radio contention)\n- None detected: airtime is clear.");
+    }
+
+    if assessment.findings.is_empty() {
+        let _ = writeln!(report, "\n## Findings\n- None above the warn threshold.");
+    } else {
+        let _ = writeln!(report, "\n## Findings");
+        for f in &assessment.findings {
+            let sev = if f.severity == crate::telemetry::IssueSeverity::Bad { "BAD" } else { "WARN" };
+            let _ = writeln!(report, "- [{sev}] {} ({}): {} — {}. Fix: {}", f.key, f.cause_key, f.value, f.key, f.fix);
+        }
+    }
+
+    if mask {
+        report = crate::format::mask_identifiers(&report);
+    }
+
+    PromptPair { system, user: report }
+}
+
 /// Extracts Equalizer APO filter bands and trailing explanatory notes from an
 /// LM Studio reply.
 pub fn extract_ai_eq_bands(reply: &str) -> Result<AiEqResult, EqImportError> {
@@ -1264,10 +1336,7 @@ mod tests {
 
     #[test]
     fn check_ai_eq_keeps_a_small_curve_quiet() {
-        let bands = vec![
-            point(EqBandType::Peaking, 100.0, 3.0, 1.0),
-            point(EqBandType::Peaking, 3_000.0, -2.0, 1.2),
-        ];
+        let bands = vec![point(EqBandType::Peaking, 100.0, 3.0, 1.0), point(EqBandType::Peaking, 3_000.0, -2.0, 1.2)];
         let check = check_ai_eq(&bands, None);
         assert!(check.warnings.is_empty(), "{:?}", check.warnings);
         assert!((check.max_boost_db - 3.0).abs() < 0.3, "{}", check.max_boost_db);
@@ -1275,9 +1344,8 @@ mod tests {
 
     #[test]
     fn check_ai_eq_drops_points_past_the_maximum() {
-        let bands: Vec<EqPoint> = (0..MAX_POINTS + 3)
-            .map(|i| point(EqBandType::Peaking, 100.0 + i as f64 * 500.0, 0.0, 1.0))
-            .collect();
+        let bands: Vec<EqPoint> =
+            (0..MAX_POINTS + 3).map(|i| point(EqBandType::Peaking, 100.0 + i as f64 * 500.0, 0.0, 1.0)).collect();
         let check = check_ai_eq(&bands, None);
         assert_eq!(check.bands.len(), MAX_POINTS);
         assert!(check.warnings.iter().any(|(k, v)| *k == "eq.ai_clamped" && v == "3"), "{:?}", check.warnings);

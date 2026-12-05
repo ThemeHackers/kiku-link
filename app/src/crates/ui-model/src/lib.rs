@@ -25,4 +25,5 @@ pub mod sbc;
 pub mod series;
 pub mod store;
 pub mod subscription;
+pub mod telemetry;
 pub mod view;
