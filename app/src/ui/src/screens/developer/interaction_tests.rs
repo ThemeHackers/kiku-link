@@ -127,3 +127,20 @@ fn the_tws_tab_reads_the_earbuds_mixer_while_it_is_shown(cx: &mut TestAppContext
     tab(&mut h, cx, w, &d, Tab::App);
     assert!(cx.read(|cx| d.read(cx).tws.is_none()));
 }
+
+#[gpui_kit::test]
+fn showing_unsupported_features_rewrites_the_state_and_off_reads_the_cores_again(cx: &mut TestAppContext) {
+    let (mut h, _, _) = open(cx);
+    let le_audio = |cx: &TestAppContext| cx.read(|cx| app::core(cx).read(cx).snap().unwrap().adapter.le_audio);
+    let before = le_audio(cx);
+    assert_ne!(before, Some(true));
+    let asked = h.calls("state.snapshot").len();
+    cx.update(|cx| app::core(cx).update(cx, |core, cx| core.assume_supported(true, cx)));
+    h.settle(cx);
+    assert_eq!(le_audio(cx), Some(true));
+    assert_eq!(h.calls("state.snapshot").len(), asked);
+    cx.update(|cx| app::core(cx).update(cx, |core, cx| core.assume_supported(false, cx)));
+    h.settle(cx);
+    assert_eq!(h.calls("state.snapshot").len(), asked + 1);
+    assert_eq!(le_audio(cx), before);
+}

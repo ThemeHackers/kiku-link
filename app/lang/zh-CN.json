@@ -632,6 +632,8 @@
   "ui.dev.keys_no_windows": "Windows 没有此适配器的密钥。",
   "ui.dev.keys_le_values": "Windows 的 LE 值：%s",
   "ui.dev.keys_radio_values": "Windows 的适配器值：%s",
+  "ui.dev.window_section": "窗口",
+  "ui.dev.assume_supported": "显示不支持的功能",
   "ui.dev.auracast_intro": "广播音频，附近的耳机和音箱可以加入收听。",
   "ui.dev.auracast_adapter": "适配器",
   "ui.dev.auracast_adapter_current": "使用当前适配器",

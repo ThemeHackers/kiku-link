@@ -632,6 +632,8 @@
   "ui.dev.keys_no_windows": "Windows n'a aucune clé pour cet adaptateur.",
   "ui.dev.keys_le_values": "Valeurs LE de Windows : %s",
   "ui.dev.keys_radio_values": "Valeurs de l'adaptateur dans Windows : %s",
+  "ui.dev.window_section": "Fenêtre",
+  "ui.dev.assume_supported": "Afficher les fonctionnalités non prises en charge",
   "ui.dev.auracast_intro": "Diffuse un son que les écouteurs et enceintes à proximité peuvent rejoindre.",
   "ui.dev.auracast_adapter": "Adaptateur",
   "ui.dev.auracast_adapter_current": "Utiliser l'adaptateur actuel",

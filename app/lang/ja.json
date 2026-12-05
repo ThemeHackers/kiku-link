@@ -632,6 +632,8 @@
   "ui.dev.keys_no_windows": "Windows はこのアダプターのキーを持っていません。",
   "ui.dev.keys_le_values": "Windows の LE の値: %s",
   "ui.dev.keys_radio_values": "Windows のアダプターの値: %s",
+  "ui.dev.window_section": "ウィンドウ",
+  "ui.dev.assume_supported": "非対応の機能も表示する",
   "ui.dev.auracast_intro": "近くのイヤホンやスピーカーが参加できる音声を配信します。",
   "ui.dev.auracast_adapter": "アダプター",
   "ui.dev.auracast_adapter_current": "現在のアダプターを使う",

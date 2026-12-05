@@ -313,8 +313,11 @@ impl Developer {
     fn app_tab(&self, s: &CoreSettings, cx: &mut Context<Self>) -> Div {
         let reset = ui::button("dev-reset-all", t("ui.dev.reset_all"), ButtonKind::Default)
             .icon(icon(IconName::ArrowReset))
-            .disabled(all_default(s))
-            .on_click(|_, _, cx| app::save_settings(reset_all, cx));
+            .disabled(all_default(s) && !self.core.read(cx).store.assume_supported())
+            .on_click(|_, _, cx| {
+                app::save_settings(reset_all, cx);
+                app::core(cx).update(cx, |core, cx| core.set_assume_supported(false, cx));
+            });
         tab_panel()
             .child(ui::section(t("ui.nav.mixer"), None, cx).child(ui::toggle(
                 "dev-volume-mixer",
@@ -829,7 +832,8 @@ impl Developer {
 
     fn debug_tab(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Div {
         let d = snap.settings.dev_debug.clone();
-        let active = d != no_debug();
+        let assume = self.core.read(cx).store.assume_supported();
+        let active = d != no_debug() || assume;
         let toggle =
             |id: &'static str, key: &str, value: bool, disabled: bool, set: fn(&mut CoreSettings, bool), cx: &App| {
                 ui::toggle(
@@ -969,6 +973,18 @@ impl Developer {
                     ))
                     .children(self.keys_compare(snap, cx)),
             )
+            .child(ui::section(t("ui.dev.window_section"), None, cx).child(ui::toggle(
+                "dev-assume-supported",
+                t("ui.dev.assume_supported"),
+                None,
+                assume,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::core(cx).update(cx, |core, cx| core.set_assume_supported(v, cx));
+                },
+                cx,
+            )))
     }
 
     /// The adapters the comparison can be run for, and the one chosen

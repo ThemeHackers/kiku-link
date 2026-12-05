@@ -86,6 +86,12 @@ fn mic(name: &str) -> bool {
     name.ends_with("_1") || name.ends_with("_gs")
 }
 
+/// Every preset for the music and for the microphone
+pub fn all() -> (Vec<&'static str>, Vec<&'static str>) {
+    let pick = |keep: fn(&str) -> bool| PRESETS.iter().filter(|p| keep(p.name)).map(|p| p.name).collect();
+    (pick(sink), pick(mic))
+}
+
 /// The presets offered for the music and for the microphone: those the
 /// device allowed at its last stream, else all of them (not known yet)
 pub fn choices(device: &Device) -> (Vec<&'static str>, Vec<&'static str>, bool) {
