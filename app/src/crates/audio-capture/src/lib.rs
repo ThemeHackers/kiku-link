@@ -396,7 +396,26 @@ pub struct Running {
 
 impl Running {
     /// Stop and join the capture thread
-    pub fn stop(self) {}
+    pub fn stop(mut self) {
+        self.shutdown();
+    }
+
+    /// Stops the thread, then the agent's channel (also from `Drop`)
+    fn shutdown(&mut self) {
+        self.shared.stop.store(true, Ordering::Release);
+        if let Some(t) = self.thread.take() {
+            let started = std::time::Instant::now();
+            // The thread notices within one period (<= 100 ms)
+            let _ = t.join();
+            tracing::debug!(
+                "audio capture: thread joined in {} ms, ended {:?}",
+                started.elapsed().as_millis(),
+                self.shared.end_reason.get()
+            );
+        }
+        // Then the agent's channel (its capture stops there)
+        drop(self.remote.take());
+    }
 
     /// The source went away (app exited, device removed/invalidated); the
     /// thread has finished and nothing more will be delivered
@@ -452,19 +471,7 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::Release);
-        if let Some(t) = self.thread.take() {
-            let started = std::time::Instant::now();
-            // The thread notices within one period (≤ 100 ms)
-            let _ = t.join();
-            tracing::debug!(
-                "audio capture: thread joined in {} ms, ended {:?}",
-                started.elapsed().as_millis(),
-                self.shared.end_reason.get()
-            );
-        }
-        // Then the agent's channel (its capture stops there)
-        drop(self.remote.take());
+        self.shutdown();
     }
 }
 

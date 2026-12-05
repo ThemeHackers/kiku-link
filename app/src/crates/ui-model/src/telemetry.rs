@@ -221,9 +221,13 @@ pub fn assess(samples: &[LinkSample], fallback_rate: Option<u32>) -> TelemetryAs
     });
 
     let summary = match health {
-        TelemetryHealth::Healthy => "Streaming healthy".to_owned(),
-        TelemetryHealth::Degraded => format!("Degraded: {} issue(s)", findings.len()),
-        TelemetryHealth::AtRisk => format!("At risk: {} issue(s)", findings.len()),
+        TelemetryHealth::Healthy => crate::i18n::t("telemetry.summary.healthy"),
+        TelemetryHealth::Degraded => {
+            crate::i18n::tf("telemetry.summary.degraded", &[crate::i18n::Arg::from(findings.len())])
+        }
+        TelemetryHealth::AtRisk => {
+            crate::i18n::tf("telemetry.summary.at_risk", &[crate::i18n::Arg::from(findings.len())])
+        }
     };
 
     TelemetryAssessment { health, findings, summary, pipeline_discontinuous, coexistence_issue }
@@ -233,7 +237,7 @@ fn default_assessment() -> TelemetryAssessment {
     TelemetryAssessment {
         health: TelemetryHealth::Healthy,
         findings: Vec::new(),
-        summary: "No telemetry yet".to_owned(),
+        summary: crate::i18n::t("telemetry.summary.none"),
         pipeline_discontinuous: false,
         coexistence_issue: false,
     }

@@ -116,10 +116,16 @@ impl CaptureInput {
     /// Captured audio (whole frames of the pipeline's input format). Dropped
     /// and counted when the encoder fell behind and the ring is full.
     pub fn push(&mut self, data: &[u8]) {
-        let frames = (data.len() / self.frame_bytes) as u64;
-        self.stats.capture_frames.fetch_add(frames, Ordering::Relaxed);
-        if !self.write(data) {
-            self.stats.capture_dropped_frames.fetch_add(frames, Ordering::Relaxed);
+        // Whole frames only: a trailing partial frame would leave the ring
+        // misaligned for every reader after it
+        let Some(frames) = data.len().checked_div(self.frame_bytes) else { return };
+        if frames == 0 {
+            return;
+        }
+        let whole = frames * self.frame_bytes;
+        self.stats.capture_frames.fetch_add(frames as u64, Ordering::Relaxed);
+        if !self.write(&data[..whole]) {
+            self.stats.capture_dropped_frames.fetch_add(frames as u64, Ordering::Relaxed);
             self.control.overflows.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -793,6 +799,9 @@ fn convert_round(
     pcm16: &mut Vec<i16>,
     pcm32: &mut Vec<i32>,
 ) {
+    if in_ch == 0 || out_ch == 0 || sample.bytes() == 0 {
+        return;
+    }
     let Stages { mut mixer, xf, eq } = stages;
     if mixer.is_none() && xf.is_none() && eq.is_none() {
         match fmt {

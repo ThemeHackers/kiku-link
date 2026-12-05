@@ -54,8 +54,8 @@ pub const LINKS: Links = Links {
     firmware_broadcom: "https://github.com/winterheart/broadcom-bt-firmware",
     releases: concat!(repo!(), "/releases"),
     issues: concat!(repo!(), "/issues/new/choose"),
-    // Sponsorships go to the original author, whose work this build is based on
-    sponsor: "https://github.com/sponsors/SeiyaFunaokaJP",
+    // Sponsorships go to this build's maintainer; the original project is `original` above
+    sponsor: "https://github.com/sponsors/ThemeHackers",
     vb_cable: "https://vb-audio.com/Cable/",
     vb_cable_home: "https://vb-cable.com/",
     vb_audio_home: "https://vb-audio.com/",

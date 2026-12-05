@@ -1201,7 +1201,14 @@ pub fn build_telemetry_prompt(
         let _ = writeln!(report, "\n## Findings");
         for f in &assessment.findings {
             let sev = if f.severity == crate::telemetry::IssueSeverity::Bad { "BAD" } else { "WARN" };
-            let _ = writeln!(report, "- [{sev}] {} ({}): {} — {}. Fix: {}", f.key, f.cause_key, f.value, f.key, f.fix);
+            let _ = writeln!(
+                report,
+                "- [{sev}] {} ({}): {}. Fix: {}",
+                english_text(&Msg::new(f.key)),
+                english_text(&Msg::new(f.cause_key)),
+                f.value,
+                f.fix
+            );
         }
     }
 

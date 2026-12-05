@@ -54,8 +54,10 @@ pub struct Packetizer {
 pub fn max_raw(kind: CodecKind, mtu: u16, sample_rate: u32) -> usize {
     let mtu = mtu as usize;
     match kind {
-        CodecKind::Sbc | CodecKind::SbcXq | CodecKind::Ldac | CodecKind::Opus | CodecKind::Opus05 => mtu - 1,
-        CodecKind::LhdcV5 => mtu - 2,
+        CodecKind::Sbc | CodecKind::SbcXq | CodecKind::Ldac | CodecKind::Opus | CodecKind::Opus05 => {
+            mtu.saturating_sub(1)
+        }
+        CodecKind::LhdcV5 => mtu.saturating_sub(2),
         // The encoder's RTP header and one codec packet
         CodecKind::AptxAdaptive => (mtu + RTP_HEADER_SIZE).min(MAX_MEDIA_PACKET_SIZE),
         // No RTP header, no media payload header: three 72-byte frames
