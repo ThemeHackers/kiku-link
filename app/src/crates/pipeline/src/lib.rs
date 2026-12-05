@@ -163,6 +163,17 @@ impl CaptureInput {
         true
     }
 
+    /// Audio the pipeline this one replaces never encoded, put in first as if
+    /// it had just been captured (it is counted as captured already): a
+    /// restart keeps playing instead of starting with an empty ring
+    pub fn carry(&mut self, audio: &[u8]) {
+        let n = audio.len().min(self.producer.slots());
+        let n = n - n % self.frame_bytes;
+        if n > 0 {
+            self.write(&audio[..n]);
+        }
+    }
+
     pub fn frame_bytes(&self) -> usize {
         self.frame_bytes
     }
@@ -199,7 +210,7 @@ impl Control {
 /// A running encode thread. Stopping it returns the media sink.
 pub struct Pipeline {
     control: Arc<Control>,
-    thread: Option<JoinHandle<MediaSink>>,
+    thread: Option<JoinHandle<(MediaSink, Vec<u8>)>>,
     kind: CodecKind,
     bitrate_kbps: u32,
 }
@@ -269,18 +280,25 @@ impl Pipeline {
 
     /// Stops and joins the encode thread
     pub fn stop(mut self) -> Option<MediaSink> {
-        self.stop_thread()
+        self.stop_thread().map(|(sink, _)| sink)
     }
 
-    fn stop_thread(&mut self) -> Option<MediaSink> {
+    /// Stops and joins the encode thread, keeping the captured audio it never
+    /// encoded: the pipeline replacing this one can play it ([`CaptureInput::carry`]),
+    /// so a restart (a bitpool change) is not a gap
+    pub fn stop_keeping_audio(mut self) -> (Option<MediaSink>, Vec<u8>) {
+        self.stop_thread().map_or((None, Vec::new()), |(sink, audio)| (Some(sink), audio))
+    }
+
+    fn stop_thread(&mut self) -> Option<(MediaSink, Vec<u8>)> {
         let t = self.thread.take()?;
         self.control.stop.store(true, Ordering::Release);
         t.thread().unpark();
-        let sink = t.join().ok();
-        if sink.is_none() {
+        let stopped = t.join().ok();
+        if stopped.is_none() {
             tracing::debug!("pipeline: the encode thread panicked");
         }
-        sink
+        stopped
     }
 }
 
@@ -313,6 +331,14 @@ fn live_codec(encoder: &dyn Encoder) -> LiveCodec {
 
 /// How often the encode thread reports capture ring overflows (v1)
 const OVERFLOW_REPORT_INTERVAL: Duration = Duration::from_secs(5);
+
+/// The audio the capture ring may hold before the encode thread drops the
+/// oldest of it. Past this a hiccup's stale audio is never played out: the
+/// delay would stay (the ring's own hundreds of ms of it) and the ring would
+/// then drop the newest capture instead, round after round.
+const MAX_BACKLOG_MS: u64 = 150;
+/// What it keeps after such a catch-up (an encode round is ~10 ms)
+const KEEP_BACKLOG_MS: u64 = 40;
 
 /// The ABR step of one round. Only while the stream is started: a queue
 /// nothing drains (suspended, reconnecting) says nothing about the radio.
@@ -402,7 +428,7 @@ fn encode_thread(
     mut ring: rtrb::Consumer<u8>,
     mut sink: MediaSink,
     control: &Control,
-) -> MediaSink {
+) -> (MediaSink, Vec<u8>) {
     let PipelineConfig {
         mut encoder,
         input,
@@ -581,6 +607,26 @@ fn encode_thread(
                 continue;
             }
         }
+        // A round that ran long (a codec spike, the thread descheduled) left
+        // the ring holding stale audio: drop the oldest down to a short
+        // backlog, so the hiccup is one gap instead of a delay that stays.
+        // Only while the link plays it: before that the ring is just filling.
+        if !hold && sink.is_streaming() {
+            let limit = frames_in(Duration::from_millis(MAX_BACKLOG_MS), input.sample_rate);
+            if available > limit {
+                let keep = frames_in(Duration::from_millis(KEEP_BACKLOG_MS), input.sample_rate);
+                let skip = available - keep;
+                if let Ok(chunk) = ring.read_chunk(skip * frame_bytes) {
+                    chunk.commit_all();
+                }
+                window.caught_up += skip as u64;
+                tracing::debug!(
+                    "encode thread: {skip} frames dropped to catch up ({available} were waiting, {} kept)",
+                    keep
+                );
+                available = keep;
+            }
+        }
         if available == 0 {
             if sink.is_streaming() {
                 window.empty_waits += 1;
@@ -704,9 +750,22 @@ fn encode_thread(
         }
     }
     sink.stats().held_ms.store(0, Ordering::Relaxed);
-    tracing::debug!("encode thread: stopped at timestamp {timestamp}, {encode_errors} encode errors");
+    // Captured and never encoded: handed to the pipeline replacing this one
+    let left = ring.slots();
+    let mut carried = vec![0u8; left];
+    if left > 0
+        && let Ok(chunk) = ring.read_chunk(left)
+    {
+        let (a, b) = chunk.as_slices();
+        carried[..a.len()].copy_from_slice(a);
+        carried[a.len()..left].copy_from_slice(b);
+        chunk.commit_all();
+    }
+    tracing::debug!(
+        "encode thread: stopped at timestamp {timestamp}, {encode_errors} encode errors, {left} bytes handed on"
+    );
     sink.stats().set_live_codec(None);
-    sink
+    (sink, carried)
 }
 
 /// What a round goes through between the capture and the encoder (each
@@ -839,6 +898,8 @@ struct RoundStats {
     max_backlog: usize,
     /// Wakeups that found no audio while the stream was started
     empty_waits: u64,
+    /// Frames dropped to bring a backlog down to [`KEEP_BACKLOG_MS`]
+    caught_up: u64,
     queue_min: u32,
     queue_max: u32,
     encode_total: Duration,
@@ -855,6 +916,7 @@ impl RoundStats {
             backlog_rounds: 0,
             max_backlog: 0,
             empty_waits: 0,
+            caught_up: 0,
             queue_min: u32::MAX,
             queue_max: 0,
             encode_total: Duration::ZERO,
@@ -881,7 +943,7 @@ impl RoundStats {
         tracing::debug!(
             "encode thread: last {:.1} s: {} rounds, {} frames, {} packets, encode avg {} us max {} us, \
              queue {}..{} (now {}), {} behind rounds (max {} frames waiting), {} empty waits while streaming, \
-             streaming {}, {} kbps; totals \
+             {} frames dropped to catch up, streaming {}, {} kbps; totals \
              {} queue drops, {} capture frames dropped, {} encode errors, timestamp {timestamp}",
             self.since.elapsed().as_secs_f64(),
             self.rounds,
@@ -895,6 +957,7 @@ impl RoundStats {
             self.backlog_rounds,
             self.max_backlog,
             self.empty_waits,
+            self.caught_up,
             sink.is_streaming(),
             encoder.bitrate_kbps(),
             stats.queue_drops.load(Ordering::Relaxed),
@@ -1287,6 +1350,109 @@ mod tests {
         assert!(pushed(&mut input));
         assert!(calls.loud.load(Ordering::Relaxed) > 0);
         assert!(pipeline.stop().is_some());
+    }
+
+    #[test]
+    fn a_long_round_drops_the_oldest_backlog_instead_of_playing_it_late() {
+        // A codec spike (30 ms a block here) leaves the ring holding stale
+        // audio; playing it would add its delay to every later round
+        let stats = Arc::new(LinkStats::default());
+        let (sink, _consumer, streaming) = bt_host::media::detached_queue(stats.clone());
+        streaming.store(true, Ordering::Release);
+        let kept = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let input = InputFormat { sample_rate: 48000, channels: 2, sample: SampleType::I16 };
+        let config = PipelineConfig {
+            encoder: Box::new(Slow(Duration::from_millis(30), kept.clone())),
+            input,
+            channels: 2,
+            mtu: 600,
+            abr: false,
+            buffer: BufferPreset::Stable,
+            hold: false,
+            mute: None,
+            media_eq: None,
+            crossfeed: None,
+            mix: None,
+            channel_mask: 0,
+        };
+        let (pipeline, mut capture) = Pipeline::start(config, sink, stats.clone());
+        // 480 ms captured as fast as it comes (a stalled capture thread)
+        let audio = vec![0u8; 480 * input.frame_bytes()];
+        for _ in 0..48 {
+            capture.push(&audio);
+        }
+        std::thread::sleep(Duration::from_millis(600));
+        let played = kept.lock().unwrap().len() / 2;
+        assert!(played > 0, "nothing was played");
+        assert!(played < 48 * 480, "{played} frames: the backlog was played late, not dropped");
+        // The ring had the room: this is not an overflow of the capture
+        assert_eq!(stats.capture_dropped_frames.load(Ordering::Relaxed), 0);
+        assert!(pipeline.stop().is_some());
+    }
+
+    #[test]
+    fn carried_audio_plays_before_new_capture() {
+        // A pipeline replacing another (a bitpool change) gets what the old
+        // one never encoded, so the restart is not a gap
+        let stats = Arc::new(LinkStats::default());
+        let (sink, _consumer, _streaming) = bt_host::media::detached_queue(stats.clone());
+        let kept = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let input = InputFormat { sample_rate: 48000, channels: 2, sample: SampleType::I32 };
+        let config = PipelineConfig {
+            encoder: Box::new(Recorder(PcmFormat::I32, kept.clone())),
+            input,
+            channels: 2,
+            mtu: 600,
+            abr: false,
+            buffer: BufferPreset::Stable,
+            hold: false,
+            mute: None,
+            media_eq: None,
+            crossfeed: None,
+            mix: None,
+            channel_mask: 0,
+        };
+        let (pipeline, mut capture) = Pipeline::start(config, sink, stats);
+        let audio = test_audio(input, 256);
+        capture.carry(&audio);
+        let want: Vec<i64> =
+            audio.chunks_exact(4).map(|b| i64::from(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))).collect();
+        let until = Instant::now() + Duration::from_secs(5);
+        while kept.lock().unwrap().len() < want.len() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(*kept.lock().unwrap(), want, "the carried audio did not come first");
+        assert!(pipeline.stop().is_some());
+    }
+
+    /// An encoder that takes its time, keeping what it got (a codec spike)
+    struct Slow(Duration, Arc<std::sync::Mutex<Vec<i64>>>);
+
+    impl Encoder for Slow {
+        fn kind(&self) -> CodecKind {
+            CodecKind::Sbc
+        }
+        fn pcm_format(&self) -> PcmFormat {
+            PcmFormat::I16
+        }
+        fn pcm_frames_per_encode(&self) -> usize {
+            128
+        }
+        fn max_output_bytes(&self) -> usize {
+            16
+        }
+        fn encode(&mut self, pcm: Pcm<'_>, out: &mut [u8]) -> Result<Encoded, EncoderError> {
+            std::thread::sleep(self.0);
+            if let Pcm::I16(s) = pcm {
+                let mut kept = self.1.lock().unwrap();
+                kept.extend(s.iter().map(|&v| i64::from(v)));
+            }
+            out[0] = 0;
+            Ok(Encoded { bytes: 1, frames: 1 })
+        }
+        fn bitrate_kbps(&self) -> u32 {
+            0
+        }
     }
 
     /// Keeps every sample it is given (16 or 32-bit as asked)

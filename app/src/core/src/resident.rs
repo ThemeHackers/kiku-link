@@ -478,13 +478,11 @@ const WIRELESS_POLL_INTERVAL: Duration = Duration::from_secs(3);
 /// time:
 /// - Instant PnP notifications (`CM_Register_Notification`) for USB devices,
 ///   USB hubs, and Windows Bluetooth radios
-/// - Lightweight 3 s check for 2.4 GHz Wi-Fi channel changes (triggers
-///   immediate BR/EDR + BLE AFH re-classification) and Bluetooth radio toggles
+/// - The whole audit again every 3 s, so a change no notification reported
+///   (a hub's removal taking its subtree, a driver that sends none) still
+///   shows up, and 2.4 GHz Wi-Fi channel changes re-classify AFH at once
 pub(crate) fn watch_wireless_environment(state: &Arc<CoreState>) {
-    let initial = state.refresh_wireless_audit();
-    let mut last_wifi = initial.wifi_connected_24ghz;
-    let mut last_bt_on = win_sys::bt_radios::switched_on();
-    let mut last_active_bt = state.active_bt_instance_id();
+    let _ = state.refresh_wireless_audit();
 
     let (tx, rx) = mpsc::channel::<()>();
     let watch = match win_sys::wireless_audit::WirelessDeviceWatch::new(move || {
@@ -506,35 +504,19 @@ pub(crate) fn watch_wireless_environment(state: &Arc<CoreState>) {
 
     loop {
         match rx.recv_timeout(WIRELESS_POLL_INTERVAL) {
+            // A PnP change: the burst of interface events settles first
             Ok(()) => {
                 while rx.recv_timeout(WIRELESS_SETTLE).is_ok() {}
                 tracing::debug!("wireless watch: USB/Bluetooth PnP change detected");
-                let report = state.refresh_wireless_audit();
-                last_wifi = report.wifi_connected_24ghz;
-                last_bt_on = win_sys::bt_radios::switched_on();
-                last_active_bt = state.active_bt_instance_id();
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                let wifi = win_sys::wlan::survey().map(|s| s.connected_channels_24ghz()).unwrap_or_default();
-                let bt_on = win_sys::bt_radios::switched_on();
-                let active_bt = state.active_bt_instance_id();
-                if wifi != last_wifi || bt_on != last_bt_on || active_bt != last_active_bt {
-                    tracing::debug!(
-                        "wireless watch: environment changed (wifi {:?} -> {:?}, bt_on {:?} -> {:?}, active_bt changed {})",
-                        last_wifi,
-                        wifi,
-                        last_bt_on,
-                        bt_on,
-                        active_bt != last_active_bt
-                    );
-                    let report = state.refresh_wireless_audit();
-                    last_wifi = report.wifi_connected_24ghz;
-                    last_bt_on = bt_on;
-                    last_active_bt = active_bt;
-                }
-            }
+            // Nothing reported: the audit still runs, as a safety net for the
+            // notifications a hub, a driver or a WSL session can swallow
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
+        // Publishes only a report that changed (and re-classifies AFH when the
+        // 2.4 GHz Wi-Fi channels did)
+        state.refresh_wireless_audit();
     }
 }
 

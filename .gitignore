@@ -61,6 +61,9 @@ Thumbs.db
 .DS_Store
 Desktop.ini
 
+# Local deployment and database state
+.netlify/
+
 # AI assistants (local only)
 .claude/
 CLAUDE.md

@@ -123,12 +123,10 @@ impl HeatMapPanel {
                 this.scanning = false;
                 match result {
                     Ok(list) => update_shared(cx, |s| s.radar.ingest(&list)),
-                    Err(e) => {
-                        if e.code == "adapter.init_failed" {
-                            this.auto_scan = false;
-                        }
-                        update_shared(cx, |s| s.radar_error = Some(app::error_text(&e)));
-                    }
+                    // A failed round says why and waits for the next one: the
+                    // switch stays as the user set it (the adapter may come
+                    // back, the radio may be free again)
+                    Err(e) => update_shared(cx, |s| s.radar_error = Some(app::error_text(&e))),
                 }
                 if this.auto_scan {
                     this.schedule_auto_scan(cx);
@@ -1006,5 +1004,21 @@ mod tests {
         // Undo removes the sample
         h.on(cx, w, |window, cx| window.click("room-undo", cx));
         assert_eq!(cx.read(|cx| shared(cx).room_map.samples.len()), 0);
+    }
+
+    /// A round that failed (a stack that could not start, the radio busy)
+    /// shows the error and waits for the next one: the continuous scan is the
+    /// user's choice, so it does not switch itself off under their hand
+    #[gpui_kit::test]
+    fn a_failed_survey_keeps_the_continuous_scan_on(cx: &mut TestAppContext) {
+        let mut h = Harness::start(cx, snapshot());
+        h.answer("diag.bt_survey", Answer::Err("adapter.init_failed".into()));
+        let (w, panel) = h.open_sized(cx, (960., 1000.), |window, cx| cx.new(|cx| HeatMapPanel::new(window, cx)));
+
+        h.on(cx, w, |window, cx| window.click("bt-radar-auto", cx));
+        assert_eq!(h.calls("diag.bt_survey").len(), 1, "the switch started a scan");
+        assert!(cx.read(|cx| panel.read(cx).auto_scan), "the switch stays on after a failed round");
+        assert!(cx.read(|cx| shared(cx).radar_error.is_some()), "the error is shown");
+        assert!(cx.read(|cx| panel.read(cx).auto_task.is_some()), "the next round is scheduled");
     }
 }
