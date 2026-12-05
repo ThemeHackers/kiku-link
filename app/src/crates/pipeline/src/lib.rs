@@ -1415,8 +1415,7 @@ mod tests {
         let (pipeline, mut capture) = Pipeline::start(config, sink, stats);
         let audio = test_audio(input, 256);
         capture.carry(&audio);
-        let want: Vec<i64> =
-            audio.chunks_exact(4).map(|b| i64::from(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))).collect();
+        let want: Vec<i64> = audio.as_chunks::<4>().0.iter().map(|b| i64::from(i32::from_le_bytes(*b))).collect();
         let until = Instant::now() + Duration::from_secs(5);
         while kept.lock().unwrap().len() < want.len() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));

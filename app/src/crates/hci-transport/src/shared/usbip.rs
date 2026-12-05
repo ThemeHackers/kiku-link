@@ -83,8 +83,9 @@ fn string_descriptor(n: usize) -> Option<Vec<u8>> {
 /// The exported device as USB/IP lists it (big endian)
 fn device_record() -> Vec<u8> {
     let (vid, pid) = VIRTUAL_CONTROLLER_USB_ID;
+    let path = b"/local/kikulink";
     let mut r = vec![0u8; 256];
-    r[..17].copy_from_slice(b"/local/kikulink");
+    r[..path.len()].copy_from_slice(path);
     let mut bus = [0u8; 32];
     bus[..BUSID.len()].copy_from_slice(BUSID.as_bytes());
     r.extend_from_slice(&bus);

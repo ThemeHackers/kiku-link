@@ -398,9 +398,22 @@ if ($signing) {
             platforms = [ordered]@{}
         }
     }
+    # Per-artifact hashes/sizes so the website (kikulink.html) can show the
+    # current values without a manual edit; the Tauri updater ignores the extras.
+    $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+    $zipName = [IO.Path]::GetFileName($zip)
+    $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    $symbolsName = [IO.Path]::GetFileName($symbols)
+    $symbolsHash = if (Test-Path -LiteralPath $symbols) { (Get-FileHash -LiteralPath $symbols -Algorithm SHA256).Hash } else { '' }
+    $symbolsSize = if (Test-Path -LiteralPath $symbols) { (Get-Item -LiteralPath $symbols).Length } else { 0 }
     $manifest.platforms[$platform] = [ordered]@{
         signature = (Get-Content -Raw "$setup.sig").Trim()
         url       = "$downloadBase/v$version/$setupName"
+        sha256    = $setupHash
+        size      = (Get-Item -LiteralPath $setup).Length
+        portable  = [ordered]@{ url = "$downloadBase/v$version/$zipName"; sha256 = $zipHash; size = (Get-Item -LiteralPath $zip).Length }
+        symbols   = [ordered]@{ url = "$downloadBase/v$version/$symbolsName"; sha256 = $symbolsHash; size = $symbolsSize }
+        sig       = [ordered]@{ url = "$downloadBase/v$version/$setupName.sig"; size = (Get-Item -LiteralPath "$setup.sig").Length }
     }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $manifestPath
 }

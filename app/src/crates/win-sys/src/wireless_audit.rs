@@ -196,6 +196,9 @@ pub struct WirelessDeviceWatch {
 // SAFETY: `handles` are only unregistered in Drop (CM_Unregister_Notification is
 // thread-safe) and `callback` wraps an `Arc<dyn Fn() + Send + Sync>`.
 unsafe impl Send for WirelessDeviceWatch {}
+// SAFETY: `handles` are only read in Drop (CM_Unregister_Notification is
+// thread-safe) and `callback` wraps an `Arc<dyn Fn() + Send + Sync>`, so
+// `&WirelessDeviceWatch` is safe to share across threads.
 unsafe impl Sync for WirelessDeviceWatch {}
 
 impl WirelessDeviceWatch {

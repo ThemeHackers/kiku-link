@@ -1404,7 +1404,7 @@ mod tests {
                 0x18,
                 PBP_HIGH_QUALITY,
                 0, // PBP, no metadata
-                16
+                14
             ]
         );
         assert_eq!(adv[14], AD_BROADCAST_NAME);

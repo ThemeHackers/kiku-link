@@ -34,8 +34,6 @@ use crate::settings::Settings;
 /// Override at build time with `KIKULINK_UPDATE_BASE_URL` (e.g. a custom domain).
 pub const DEFAULT_UPDATE_BASE_URL: &str =
     "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases";
-/// Supabase object URL fallback when a channel entry has no `url`.
-/// This is filled from `manifest_url` in `release_of`, never from GitHub.
 
 /// Channel JSONs are ~1 kB; 1 MB leaves ample headroom
 const MAX_RESPONSE: u64 = 1 << 20;
@@ -151,6 +149,8 @@ fn trim_notes(text: &str) -> String {
     }
 }
 
+/// Parses a release entry. When the channel entry has no `url`, the object URL
+/// is filled from `manifest_url` (never from GitHub).
 fn release_of(j: &Value) -> Option<Release> {
     let raw_tag =
         j.get("tag").or_else(|| j.get("tag_name")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());

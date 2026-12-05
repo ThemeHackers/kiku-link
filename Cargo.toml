@@ -75,10 +75,8 @@ ui-host = { path = "app/src/crates/ui-host" }
 cc = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-crossbeam-channel = "0.5"
 rtrb = "0.3"
 socket2 = "0.6"
-arc-swap = "1.7"
 thiserror = "2"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
