@@ -1836,6 +1836,7 @@ impl DeviceCodecs {
                         )
                         .into_any_element()
                     };
+                    let context_view = weak.clone();
                     let heading = |title: &str, hint: &str| {
                         div()
                             .flex()
@@ -1869,6 +1870,30 @@ impl DeviceCodecs {
                             ),
                             cx,
                         ))
+                        .when(snap.settings.developer_mode, |d| {
+                            d.child(ui::field(
+                                t("ui.codecs.le_playback_context"),
+                                Some(t("ui.codecs.le_playback_context_hint").into()),
+                                None,
+                                ui::select_labelled(
+                                    "le-playback-context",
+                                    t("ui.codecs.le_playback_context"),
+                                    &shown.le_call_game,
+                                    vec![
+                                        Choice::new(false, t("ui.codecs.le_mic_auto")),
+                                        Choice::new(true, t("ui.codecs.le_playback_context_game")),
+                                    ],
+                                    locked,
+                                    move |game: &bool, _, cx| {
+                                        let game = *game;
+                                        let _ = context_view.update(cx, |this, cx| {
+                                            this.save_le(move |p, _| p.le_call_game = game, cx);
+                                        });
+                                    },
+                                ),
+                                cx,
+                            ))
+                        })
                         .children(mic_preset)
                         .children(call.take())
                         .child(ui::hint(

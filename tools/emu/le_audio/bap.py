@@ -18,6 +18,9 @@ S seconds after the LE connection (then all, notified), so Enable has to
 wait for it. --reject-enable: every Enable is rejected with Unspecified
 Error (0x0E) in QoS Configured, as Pixel Buds Pro 2 did while their classic
 link was up: the CIG is set but no CIS was ever created.
+--reject-game-enable: only an Enable with the Game context is rejected that
+way (a headset that has Game available but does not take it next to its
+microphone).
 """
 
 import asyncio
@@ -56,6 +59,8 @@ def add_arguments(parser):
                         help='no available sink context until SECONDS after the LE connection')
     parser.add_argument('--reject-enable', action='store_true',
                         help='reject every Enable with Unspecified Error (0x0E)')
+    parser.add_argument('--reject-game-enable', action='store_true',
+                        help='reject an Enable with the Game context with Unspecified Error (0x0E)')
 
 
 def patch_release(sink, ascs, ase, wait_for_cis):
@@ -113,6 +118,25 @@ def reject_enable(sink, ase):
     return (AseResponseCode.UNSPECIFIED_ERROR, AseReasonCode.NONE)
 
 
+def streaming_contexts(metadata):
+    """Streaming Audio Contexts (LTV type 0x02) of Enable's metadata, 0 without"""
+    at = 0
+    while at + 1 < len(metadata):
+        length, kind = metadata[at], metadata[at + 1]
+        if kind == 0x02 and length >= 3:
+            return int.from_bytes(metadata[at + 2:at + 4], 'little')
+        at += 1 + length
+    return 0
+
+
+def reject_game_enable(sink, ase, enable, metadata):
+    """--reject-game-enable: Enable with the Game context refused"""
+    if streaming_contexts(bytes(metadata)) & int(ContextType.GAME):
+        log.info('%s: rejecting Enable of ASE %d with the Game context (--reject-game-enable)', sink.name, ase.ase_id)
+        return (AseResponseCode.UNSPECIFIED_ERROR, AseReasonCode.NONE)
+    return enable(metadata)
+
+
 def configure_sink(sink, args):
     device = sink.device
     record = PacRecord(
@@ -167,6 +191,9 @@ def configure_sink(sink, args):
         patch_release(sink, ascs, ase, getattr(args, 'ascs_release_waits_for_cis', False))
         if getattr(args, 'reject_enable', False):
             ase.on_enable = lambda metadata, ase=ase: reject_enable(sink, ase)
+        elif getattr(args, 'reject_game_enable', False):
+            ase.on_enable = lambda metadata, ase=ase, enable=ase.on_enable: reject_game_enable(
+                sink, ase, enable, metadata)
 
     # ASCS: general announcement, available sink contexts, no metadata;
     # CAS: general announcement

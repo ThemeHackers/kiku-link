@@ -149,6 +149,7 @@ pub fn new_profile() -> Profile {
         le_low_latency: false,
         le_preset: String::new(),
         le_call_preset: String::new(),
+        le_call_game: false,
         le_mic_preset: String::new(),
         // LE Audio: the channels as planned; an earbud alone plays mono
         le_swap_channels: false,

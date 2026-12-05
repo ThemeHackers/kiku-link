@@ -1225,6 +1225,9 @@ pub struct Profile {
     /// runs; "": they follow the microphone (Auto)
     #[serde(default)]
     pub le_call_preset: String,
+    /// Use the Game context for manual LE playback while the microphone runs.
+    #[serde(default)]
+    pub le_call_game: bool,
     /// LE Audio: the microphone's preset chosen on that card; "": Auto
     #[serde(default)]
     pub le_mic_preset: String,
@@ -1658,8 +1661,9 @@ impl Default for DevLog {
 }
 
 /// A crossfeed preset (issue #699): how much of each channel the other ear
-/// hears, for headphones. The presets are bs2b's: the cut frequency and how
-/// far under the channel's own the other one arrives below it.
+/// hears, for headphones: the cut frequency and how far under the channel's
+/// own the other one arrives below it. Default, ChuMoy and JanMeier are
+/// bs2b's; Strong and VeryStrong are stronger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum Crossfeed {
@@ -1669,6 +1673,10 @@ pub enum Crossfeed {
     Off,
     /// 700 Hz, 4.5 dB
     Default,
+    /// 700 Hz, 3 dB
+    Strong,
+    /// 1000 Hz, 2 dB
+    VeryStrong,
     /// 700 Hz, 6 dB
     ChuMoy,
     /// 650 Hz, 9.5 dB

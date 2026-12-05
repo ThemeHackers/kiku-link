@@ -2,7 +2,8 @@
 
 /**
  * A crossfeed preset (issue #699): how much of each channel the other ear
- * hears, for headphones. The presets are bs2b's: the cut frequency and how
- * far under the channel's own the other one arrives below it.
+ * hears, for headphones: the cut frequency and how far under the channel's
+ * own the other one arrives below it. Default, ChuMoy and JanMeier are
+ * bs2b's; Strong and VeryStrong are stronger.
  */
-export type Crossfeed = "off" | "default" | "chu_moy" | "jan_meier";
+export type Crossfeed = "off" | "default" | "strong" | "very_strong" | "chu_moy" | "jan_meier";

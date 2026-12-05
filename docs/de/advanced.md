@@ -194,6 +194,7 @@ Als A2DP-Senke dekodiert PipeWire Opus 05 seit 0.3.57 und das Opus von Android (
 Im Entwicklermodus hat jedes Gerät unter **Audiogeräte** die Einstellung **Crossfeed** unter **Equalizer**. Kopfhörer klingen dann mehr nach Lautsprechern: Unterhalb der Frequenz der Voreinstellung hört jedes Ohr auch etwas vom anderen Kanal.
 
 - Die Voreinstellungen stammen von bs2b: **Standard** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) und **Jan Meier** (650 Hz, 9,5 dB).
+- **Sehr stark** (1000 Hz, 2 dB) und **Stark** (700 Hz, 3 dB) mischen mehr vom anderen Kanal bei als jede bs2b-Voreinstellung.
 - Im Flyout gibt es einen Schalter **Crossfeed** für das verwendete Gerät. Beim Ausschalten bleibt die Voreinstellung erhalten.
 - Crossfeed wirkt nur bei Stereo-Streams. Änderungen werden sofort übernommen, auch während der Wiedergabe.
 

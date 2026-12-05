@@ -143,6 +143,7 @@ pub fn choose_card(p: &mut Profile, id: &str, device: &Device) {
             p.le_low_latency = id == "lc3_ll";
             p.le_preset.clear();
             p.le_call_preset.clear();
+            p.le_call_game = false;
             // LC3 and LC3 LL: the microphone as the headphones offer it
             p.le_mic_preset.clear();
             p.mic_rate = 0;

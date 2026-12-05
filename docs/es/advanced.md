@@ -194,6 +194,7 @@ Como receptor A2DP, PipeWire decodifica Opus 05 desde la 0.3.57 y el Opus de And
 En el modo de desarrollador, cada dispositivo de **Dispositivos de audio** tiene el ajuste **Crossfeed** debajo de **Ecualizador**. Con esto, los auriculares suenan más como altavoces: por debajo de la frecuencia del ajuste, cada oído oye también un poco del otro canal.
 
 - Los ajustes preestablecidos son los de bs2b: **Predeterminado** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) y **Jan Meier** (650 Hz, 9,5 dB).
+- **Muy fuerte** (1000 Hz, 2 dB) y **Fuerte** (700 Hz, 3 dB) mezclan más del otro canal que cualquier ajuste preestablecido de bs2b.
 - El panel desplegable tiene un interruptor **Crossfeed** para el dispositivo en uso. Al desactivarlo, se conserva el ajuste preestablecido.
 - Crossfeed solo funciona en transmisiones estéreo. Los cambios se aplican al instante, incluso durante la reproducción.
 

@@ -105,6 +105,9 @@ LE Audio (experimental, LC3 over LE isochronous channels):
   --le-device <address> another device of the group (e.g. the second earbud)
   --le-preset <name>    use only this BAP configuration (e.g. 48_2_2, 16_2_1)
   --le-low-latency      GMAP low latency (7.5 / 10 ms frames) for a gaming headset
+  --le-game-mic <name>  with --le-preset and the microphone: the Game context
+                        for playback next to this microphone preset (e.g.
+                        16_1_1); the usual configuration when that fails
   --le-scan [seconds]   list the LE Audio devices nearby and exit
   --le-probe [address]  list every LE advertiser nearby with its advertising
                         data; with an address, connect to it, list its GATT
@@ -408,6 +411,8 @@ struct LeArgs {
     /// --le-device: more devices of the group (after -d)
     devices: Vec<String>,
     preset: Option<String>,
+    /// --le-game-mic: the microphone preset of LC3 manual's Game context
+    game_mic: Option<String>,
     sim_volume: Option<String>,
     low_latency: bool,
     /// --le-scan [seconds]
@@ -455,6 +460,10 @@ impl LeArgs {
             request.preset_order = vec![p.clone()];
             // An explicit preset is the sinks' one, microphone or not
             request.sinks_follow_microphone = false;
+            // (planned only with the microphone in the stream)
+            if let Some(mic) = &self.game_mic {
+                request.duplex_sinks = kikulink_core::manual_game_duplex(p, mic);
+            }
         }
         let low_latency = self.low_latency && self.preset.is_none();
         let note =
@@ -711,6 +720,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 a.le.devices.push(value(&mut it, "--le-device")?);
             }
             "--le-preset" => a.le.preset = Some(value(&mut it, "--le-preset")?),
+            "--le-game-mic" => a.le.game_mic = Some(value(&mut it, "--le-game-mic")?),
             "--le-sim-volume" => a.le.sim_volume = Some(value(&mut it, "--le-sim-volume")?),
             "--le-low-latency" => a.le.low_latency = true,
             "--le-scan" => {
@@ -2068,7 +2078,19 @@ fn le_setup(
 ) -> Result<bt_host::LeStreamStarted, String> {
     // (a failed connection printed why)
     let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
-    host.le_start_stream(ids, request.clone(), &kikulink_core::le_silence_set)
+    let r = host.le_start_stream(ids, request.clone(), &kikulink_core::le_silence_set);
+    // The Game context next to the microphone failed: the usual
+    // configuration on a new link, as the app does
+    let Err(e) = &r else { return r };
+    if !host.le_duplex_failed() {
+        return r;
+    }
+    tracing::warn!("LE Audio: {}", kikulink_core::duplex_failed_line(e));
+    host.le_stop_stream();
+    host.le_disconnect_all();
+    let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
+    let usual = bt_host::LeStreamRequest { duplex_refused: true, ..request.clone() };
+    host.le_start_stream(ids, usual, &kikulink_core::le_silence_set)
 }
 
 /// The LE Audio source of the command line: the test tone, a virtual
@@ -2836,6 +2858,19 @@ mod tests {
 
         let (_, low_latency, note) = parse(&args("--cli --le-audio")).unwrap().le.request();
         assert!(!low_latency && note.is_none());
+    }
+
+    #[test]
+    fn le_game_mic_needs_le_preset() {
+        let a = parse(&args("--cli --le-audio --le-preset 48_5_1 --le-game-mic 16_1_1")).unwrap();
+        let duplex = a.le.request().0.duplex_sinks.unwrap();
+        assert_eq!(duplex.presets, ["48_5_1"]);
+        assert_eq!((duplex.source_rate, duplex.source_preset.as_deref()), (16000, Some("16_1_1")));
+        // Not a preset, or no --le-preset
+        let a = parse(&args("--cli --le-audio --le-preset 48_5_1 --le-game-mic x")).unwrap();
+        assert_eq!(a.le.request().0.duplex_sinks, None);
+        let a = parse(&args("--cli --le-audio --le-game-mic 16_1_1")).unwrap();
+        assert_eq!(a.le.request().0.duplex_sinks, None);
     }
 
     #[test]

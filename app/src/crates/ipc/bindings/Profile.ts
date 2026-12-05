@@ -95,6 +95,8 @@ le_preset: string,
  * runs; "": they follow the microphone (Auto)
  */
 le_call_preset: string, 
+/** Use the Game context for manual LE playback while the microphone runs. */
+le_call_game: boolean,
 /**
  * LE Audio: the microphone's preset chosen on that card; "": Auto
  */

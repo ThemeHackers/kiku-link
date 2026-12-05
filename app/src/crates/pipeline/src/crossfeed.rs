@@ -42,6 +42,10 @@ pub struct CrossfeedSettings {
 }
 
 impl CrossfeedSettings {
+    /// Stronger than bs2b's presets: 1000 Hz, 2 dB
+    pub const VERY_STRONG: CrossfeedSettings = CrossfeedSettings { cut_hz: 1000, feed_tenths_db: 20 };
+    /// Stronger than bs2b's presets: 700 Hz, 3 dB
+    pub const STRONG: CrossfeedSettings = CrossfeedSettings { cut_hz: 700, feed_tenths_db: 30 };
     /// bs2b's default: 700 Hz, 4.5 dB
     pub const DEFAULT: CrossfeedSettings = CrossfeedSettings { cut_hz: 700, feed_tenths_db: 45 };
     /// Chu Moy's: 700 Hz, 6 dB
@@ -232,7 +236,13 @@ mod tests {
     fn feed_level_below_the_cut() {
         for rate in [44_100u32, 48_000, 96_000] {
             let r = f64::from(rate);
-            for s in [CrossfeedSettings::DEFAULT, CrossfeedSettings::CHU_MOY, CrossfeedSettings::JAN_MEIER] {
+            for s in [
+                CrossfeedSettings::VERY_STRONG,
+                CrossfeedSettings::STRONG,
+                CrossfeedSettings::DEFAULT,
+                CrossfeedSettings::CHU_MOY,
+                CrossfeedSettings::JAN_MEIER,
+            ] {
                 let mut p = on(s, rate);
                 // Past the fade-in
                 let frames = rate as usize;
@@ -245,8 +255,11 @@ mod tests {
                 let mut p = on(s, rate);
                 let mut high = tone(r, 10_000.0, frames, 0.5, 0.0);
                 p.process(&mut high);
+                // First order: far above the cut the feed falls as cut / f
+                let r_feed = 10f64.powf(-want / 20.0);
+                let expected = db(r_feed / (1.0 + r_feed) * f64::from(s.cut_hz) / 10_000.0);
                 let leak = db(peak(&high, 1, frames / 2) / 0.5);
-                assert!(leak < -30.0, "{rate} Hz, {s:?}: {leak:.1} dB at 10 kHz");
+                assert!(leak < expected + 1.0 && leak < -25.0, "{rate} Hz, {s:?}: {leak:.1} dB at 10 kHz");
                 let own = db(peak(&high, 0, frames / 2) / 0.5);
                 assert!(own.abs() < 0.5, "{rate} Hz, {s:?}: own side {own:.2} dB at 10 kHz");
             }
