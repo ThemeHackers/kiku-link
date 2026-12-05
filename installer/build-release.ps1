@@ -87,13 +87,18 @@ function Invoke-Checked([string]$what, [scriptblock]$cmd) {
     if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" }
 }
 
+function Write-Stage([string]$text) {
+    Write-Host ''
+    Write-Host "==> $text" -ForegroundColor Cyan
+}
+
 # --- Version: the workspace's (every program takes version.workspace) ---
 $cargoToml = Get-Content -Raw (Join-Path $repo 'Cargo.toml')
 if ($cargoToml -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') {
     throw 'no [workspace.package] version in Cargo.toml'
 }
 $version = $Matches[1]
-Write-Host "KikuLink $version for $Arch ($triple)"
+Write-Host "KikuLink $version | $Arch ($triple)" -ForegroundColor Cyan
 
 # --- Updater keys (from the environment, never from the repository) ---
 $signing = [bool]($env:TAURI_SIGNING_PRIVATE_KEY -or $env:TAURI_SIGNING_PRIVATE_KEY_PATH)
@@ -186,6 +191,7 @@ if (-not $iscc) {
 # shell would otherwise make an unsigned build install updates. Both cases
 # rebuild the window when the key changes (build.rs: rerun-if-env-changed).
 $release = Join-Path $repo "target/$triple/release"
+Write-Stage 'Build programs'
 if ($SkipBuild) {
     foreach ($exe in 'kikulink.exe', 'kikulink-core.exe', 'kikulink-driver.exe') {
         if (-not (Test-Path -LiteralPath (Join-Path $release $exe) -PathType Leaf)) {
@@ -198,18 +204,26 @@ if ($SkipBuild) {
     $savedUpdateBase = $env:KIKULINK_UPDATE_BASE_URL
     $env:KIKULINK_UPDATER_PUBKEY = if ($signing) { $pubkey } else { $null }
     $env:KIKULINK_UPDATE_BASE_URL = $downloadBase
+    $previousProgress = $env:CARGO_TERM_PROGRESS_WHEN
+    $env:CARGO_TERM_PROGRESS_WHEN = 'never'
     try {
         Invoke-Checked 'cargo build' {
             cargo build --release --locked --manifest-path (Join-Path $repo 'Cargo.toml') --target $triple `
                 -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
         }
     } finally {
+        if ($null -eq $previousProgress) {
+            Remove-Item Env:CARGO_TERM_PROGRESS_WHEN -ErrorAction SilentlyContinue
+        } else {
+            $env:CARGO_TERM_PROGRESS_WHEN = $previousProgress
+        }
         $env:KIKULINK_UPDATER_PUBKEY = $savedPubkey
         $env:KIKULINK_UPDATE_BASE_URL = $savedUpdateBase
     }
 }
 
 # --- Licence documents (licenses\ next to the programs, also in the zip) ---
+Write-Stage 'Collect license files'
 $ext = Join-Path $repo 'extern'
 $aptxLicense = Get-Content -Raw (Join-Path $ext 'libopenaptx/COPYING')
 if ($aptxLicense -notmatch 'GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1') {
@@ -309,6 +323,7 @@ terms of each component; third-party\rust-crates.txt lists the Rust crates.
 "@ | Set-Content -Encoding utf8NoBOM (Join-Path $licDir 'README.txt')
 
 # --- The package: the portable zip's folder, which the installer installs ---
+Write-Stage 'Package portable archive'
 $pkgName = "KikuLink-$version"
 $pkgDir = Join-Path $stage $pkgName
 New-Item -ItemType Directory -Force $pkgDir | Out-Null
@@ -340,6 +355,7 @@ if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $pkgDir -DestinationPath $zip
 
 # --- The installer ---
+Write-Stage 'Compile installer'
 $setupName = "KikuLink-$version-$archName-setup.exe"
 $setup = Join-Path $OutDir $setupName
 # VERSIONINFO takes numbers only: 2.0.2-beta.5 -> 2.0.2
@@ -357,6 +373,7 @@ Invoke-Checked 'ISCC' {
 # The tool reads the key and its password from the TAURI_SIGNING_*
 # variables itself. It is built for this machine, not for $triple. ---
 if ($signing) {
+    Write-Stage 'Sign and verify installer'
     $signTool = @('run', '--quiet', '--locked', '--manifest-path', (Join-Path $repo 'Cargo.toml'), '-p', 'sign-update', '--')
     Remove-Item -LiteralPath "$setup.sig" -ErrorAction SilentlyContinue
     Invoke-Checked 'sign-update sign' { cargo @signTool sign --app-version $version $setup }
@@ -368,6 +385,7 @@ if ($signing) {
 }
 
 # --- Symbols: the crash reports' minidumps (logs\crash) open with them ---
+Write-Stage 'Package debug symbols'
 $pdbs = 'kikulink', 'kikulink_core', 'kikulink_driver' | ForEach-Object { Join-Path $release "$_.pdb" } |
     Where-Object { Test-Path $_ }
 $symbols = Join-Path $OutDir "$pkgName-$archName-symbols.zip"
@@ -375,6 +393,7 @@ if (Test-Path $symbols) { Remove-Item -Force $symbols }
 if ($pdbs) { Compress-Archive -Path $pdbs -DestinationPath $symbols }
 
 # --- Updater manifest (one per release; arm64 is added to x64's) ---
+Write-Stage 'Write update manifest'
 $defaultNotesFile = Join-Path $PSScriptRoot "release-notes/v$version.md"
 $resolvedNotesFile = if ($NotesFile) { $NotesFile } elseif (Test-Path -LiteralPath $defaultNotesFile) { $defaultNotesFile } else { $null }
 $rawNotes = if ($resolvedNotesFile) { Get-Content -Raw -LiteralPath $resolvedNotesFile } else { '' }
@@ -430,7 +449,12 @@ $channelMeta = [ordered]@{
 $channelMetaPath = Join-Path $OutDir 'channel-release.json'
 $channelMeta | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $channelMetaPath
 
-Write-Host ''
-Write-Host 'Release files:'
-Get-ChildItem $OutDir -File | Where-Object { $_.Name -like "KikuLink-$version-*" -or $_.Name -in @('latest.json', 'channel-release.json') } |
-    ForEach-Object { Write-Host ("  {0}  ({1:N1} MB)" -f $_.Name, ($_.Length / 1MB)) }
+Write-Stage 'Release artifacts'
+$releaseFiles = @(Get-ChildItem -LiteralPath $OutDir -File |
+    Where-Object { $_.Name -like "KikuLink-$version-*" -or $_.Name -in @('latest.json', 'channel-release.json') } |
+    Sort-Object Name)
+$totalMb = ($releaseFiles | Measure-Object -Property Length -Sum).Sum / 1MB
+foreach ($file in $releaseFiles) {
+    Write-Host ("  {0,-55} {1,8:N1} MB" -f $file.Name, ($file.Length / 1MB))
+}
+Write-Host ("Created {0} file(s), {1:N1} MB total -> {2}" -f $releaseFiles.Count, $totalMb, $OutDir) -ForegroundColor Green

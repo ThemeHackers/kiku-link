@@ -94,7 +94,8 @@ if ($GenerateToken) {
     }
     $newToken = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
     Save-ProtectedToken -PlainToken $newToken -Path $TokenFile
-    Write-Host "Saved new 256-bit publish token (DPAPI-encrypted) to: $TokenFile"
+    Write-Host "`n==> Publish token ready" -ForegroundColor Cyan
+    Write-Host "Saved 256-bit token (DPAPI-encrypted) to: $TokenFile" -ForegroundColor Green
     Write-Host ''
     Write-Host 'Next, set this secret on your Supabase project once:'
     Write-Host "  supabase secrets set KIKULINK_PUBLISH_TOKEN=$newToken"
@@ -111,7 +112,8 @@ if ($SaveToken) {
         [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
     }
     Save-ProtectedToken -PlainToken $plain -Path $TokenFile
-    Write-Host "Saved publish token (DPAPI-encrypted) to: $TokenFile"
+    Write-Host "`n==> Publish token ready" -ForegroundColor Cyan
+    Write-Host "Saved token (DPAPI-encrypted) to: $TokenFile" -ForegroundColor Green
     return
 }
 
@@ -278,8 +280,8 @@ if ($fileNames.Count -eq 0) {
     throw "No uploadable release file found in $DistDir."
 }
 
-Write-Host "Publishing KikuLink $tag via Edge Function ($FunctionUrl)"
-Write-Host "  Requesting signed upload URLs for $($fileNames.Count) file(s)..."
+Write-Host "`n==> Upload KikuLink $tag" -ForegroundColor Cyan
+Write-Host "Requesting signed upload URLs for $($fileNames.Count) file(s)..."
 
 try {
     $signResp = Invoke-PublishFunction @{
@@ -292,7 +294,7 @@ try {
     foreach ($u in $signResp.uploads) {
         $local = $fileMap[$u.name]
         $mb = '{0:N1}' -f ($local.Length / 1MB)
-        Write-Host "  Uploading $($u.name) ($mb MB) -> $($u.path)"
+        Write-Host ("  Uploading {0,-55} {1,7} MB" -f $u.name, $mb) -ForegroundColor DarkGray
         $putHeaders = @{
             'cache-control' = [string]$u.cacheControl
             'x-upsert'      = 'true'
@@ -316,13 +318,13 @@ try {
 $shouldPromote = -not $NoPromote -and $hasLatestJson
 if (-not $shouldPromote) {
     $reason = if ($NoPromote) { '-NoPromote' } else { 'no latest.json (unsigned build)' }
-    Write-Host ''
-    Write-Host "Uploaded KikuLink $tag to Supabase Storage (channels not promoted: $reason)."
-    Write-Host "  Files: $($fileNames -join ', ')"
+    Write-Host "`nUploaded KikuLink $tag to Supabase Storage." -ForegroundColor Green
+    Write-Host "Channels not promoted: $reason"
+    Write-Host "Files: $($fileNames.Count)"
     return
 }
 
-Write-Host '  Verifying artifacts & promoting channel manifests on server...'
+Write-Host "`n==> Verify artifacts and promote channels" -ForegroundColor Cyan
 $promoteResp = Invoke-PublishFunction @{
     action        = 'promote'
     version       = $version
@@ -333,8 +335,7 @@ $promoteResp = Invoke-PublishFunction @{
     forceChannels = [bool]$ForceChannels
 }
 
-Write-Host ''
-Write-Host "Published KikuLink $($promoteResp.tag)!"
+Write-Host "`nPublished KikuLink $($promoteResp.tag)!" -ForegroundColor Green
 if ($promoteResp.updatedChannels -and $promoteResp.updatedChannels.Count -gt 0) {
     Write-Host "  Updated channels: $($promoteResp.updatedChannels -join ', ')"
 }
@@ -349,7 +350,7 @@ Write-Host "  Public manifest: $($promoteResp.manifestUrl)"
 # release just published or one a channel still points at. A pruning failure
 # must not turn a successful publish into a failed command.
 if ($KeepVersions -gt 0) {
-    Write-Host "  Pruning old releases (keeping the newest $KeepVersions plus channel-referenced)..."
+    Write-Host "`n==> Prune old releases (keep $KeepVersions plus channel-referenced)" -ForegroundColor Cyan
     try {
         $pruneResp = Invoke-PublishFunction @{
             action  = 'prune'

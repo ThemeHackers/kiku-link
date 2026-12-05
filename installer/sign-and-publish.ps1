@@ -174,7 +174,8 @@ if (Test-Path -LiteralPath $pwDpapi -PathType Leaf) {
 }
 $env:KIKULINK_UPDATER_PUBKEY = $PubFile
 
-Write-Host "KikuLink $version ($Arch) -> $OutDir"
+Write-Host "`n==> Build KikuLink $version | $Arch" -ForegroundColor Cyan
+Write-Host "Output: $OutDir"
 & (Join-Path $PSScriptRoot 'build-release.ps1') -Arch $Arch -OutDir $OutDir -Repo $Repo
 
 $manifestPath = Join-Path $OutDir 'latest.json'
@@ -193,8 +194,7 @@ $entry = $platforms[$platform]
 Assert-True (-not [string]::IsNullOrWhiteSpace([string]$entry.signature)) "latest.json has no signature for $platform"
 Assert-True (([string]$entry.url).StartsWith("$PublicBase/$tag/")) "latest.json points outside $PublicBase/$tag/: $($entry.url)"
 
-Write-Host ''
-Write-Host 'Publishing through the publish-release Edge Function...'
+Write-Host "`n==> Publish release" -ForegroundColor Cyan
 & (Join-Path $PSScriptRoot 'publish-supabase.ps1') -DistDir $OutDir
 
 # Read the result back from the public bucket: what users' update check sees.
@@ -210,15 +210,15 @@ $channels = if (-not $prerelease) { @('stable', 'beta', 'alpha') }
     else { @('beta', 'alpha') }
 $verificationNonce = [guid]::NewGuid().ToString('N')
 $noCacheHeaders = @{ 'Cache-Control' = 'no-cache, no-store'; Pragma = 'no-cache' }
-Write-Host ''
-Write-Host "Reading back $($channels.Count) channel pointer(s): $($channels -join ', ')"
+Write-Host "`n==> Verify published release" -ForegroundColor Cyan
+Write-Host "Checking $($channels.Count) channel pointer(s)..."
 foreach ($ch in $channels) {
     $channelUrl = "$PublicBase/channels/$ch.json"
     $published = Invoke-RestMethod -Uri "${channelUrl}?verify=$verificationNonce" -Headers $noCacheHeaders -TimeoutSec 60
     Assert-True ([string]$published.version -eq $version) "channels/$ch.json says $($published.version), not ${version}"
     Assert-True ([string]$published.manifest_url -eq $manifestUrl) "channels/$ch.json points at $($published.manifest_url)"
     Assert-True ([bool]$published.prerelease -eq $prerelease) "channels/$ch.json says prerelease=$($published.prerelease)"
-    Write-Host "  ${ch}: $version"
+    Write-Host "  OK  ${ch}: $version" -ForegroundColor Green
 }
 
 $remote = Invoke-RestMethod -Uri "${manifestUrl}?verify=$verificationNonce" -Headers $noCacheHeaders -TimeoutSec 60
@@ -230,8 +230,10 @@ Assert-True ([string]$remoteEntry.signature -eq [string]$entry.signature) "$mani
 $head = Invoke-WebRequest -Method Head -Uri ([string]$remoteEntry.url) -TimeoutSec 180
 Assert-True ($head.StatusCode -eq 200) "$($remoteEntry.url) answered $($head.StatusCode)"
 
-Write-Host ''
-Write-Host "Published KikuLink $version ($platform)"
-Write-Host "  channels: $(($channels | ForEach-Object { "$PublicBase/channels/$_.json" }) -join ' ')"
+Write-Host "`nPublished KikuLink $version ($platform)" -ForegroundColor Green
+Write-Host 'Channels:'
+foreach ($ch in $channels) {
+    Write-Host "  $PublicBase/channels/$ch.json"
+}
 Write-Host "  manifest: $manifestUrl"
 Write-Host "  setup:    $($remoteEntry.url)"
