@@ -14,7 +14,7 @@
 
 ![KikuLink's Codecs screen, streaming LDAC 990 kbps / 96 kHz to Sony WH-1000XM4, with its card above Windows Quick Settings](docs/images/app_sample.png)
 
-**[Download](https://github.com/ThemeHackers/kiku-link/releases)** (installer `-setup.exe` or `-portable.zip`) | **[Documentation](https://github.com/ThemeHackers/kiku-link/tree/main/docs)**
+**[Download](https://dashsecurity.kpltgroup.com/kikulink)** (installer `-setup.exe` or `-portable.zip`) | **[Documentation](https://github.com/ThemeHackers/kiku-link/tree/main/docs)**
 
 ## Codecs
 
