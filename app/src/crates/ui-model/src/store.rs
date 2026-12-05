@@ -62,6 +62,10 @@ pub struct Store {
     /// and the event, for the [`Store::begin_resync`] that follows
     gap: Option<(Option<u64>, u64, Event)>,
     next_token: u64,
+    /// Developer > Debug's "Show unsupported features" is on
+    assume_supported: bool,
+    /// `snap` was rewritten for it ([`crate::view::preview`])
+    assumed: bool,
 }
 
 impl Store {
@@ -88,6 +92,34 @@ impl Store {
             self.logs_cleared_at = Some(last.time_ms);
         }
         self.logs.clear();
+    }
+
+    /// Developer > Debug's "Show unsupported features" (developer mode
+    /// only): the state shows everything as supported from now on -> whether
+    /// the snapshot is to be asked for ([`Store::begin_resync`]), to show
+    /// the core's own again
+    pub fn set_assume_supported(&mut self, on: bool) -> bool {
+        self.assume_supported = on;
+        self.assume()
+    }
+
+    /// The switch is on (it counts in developer mode only)
+    pub fn assume_supported(&self) -> bool {
+        self.assume_supported
+    }
+
+    /// Rewrites the state while the switch counts -> whether a state
+    /// rewritten before now has to come from the core again
+    fn assume(&mut self) -> bool {
+        match &mut self.snap {
+            Some(snap) if self.assume_supported && snap.settings.developer_mode => {
+                crate::view::preview::assume_supported(snap);
+                self.assumed = true;
+                false
+            }
+            Some(_) => std::mem::take(&mut self.assumed),
+            None => false,
+        }
     }
 
     /// A snapshot is to be asked for -> its token for [`Store::finish_resync`];
@@ -129,6 +161,8 @@ impl Store {
                 }
             }
         }
+        self.assumed = false;
+        self.assume();
         true
     }
 
@@ -142,6 +176,8 @@ impl Store {
                 self.pending = None;
                 self.snap = Some(*state);
                 self.rev = Some(rev);
+                self.assumed = false;
+                self.assume();
                 Applied { change: Change::State, resync: false }
             }
             ServerMessage::Event { rev, event } => self.apply_event(rev, *event),
@@ -197,6 +233,8 @@ impl Store {
         }
         self.rev = Some(rev);
         let changed = self.apply_state(ev);
+        // Developer mode went off with parts rewritten: the core's own again
+        let resync = resync | (changed && self.assume());
         Applied { change: if changed { Change::State } else { Change::Nothing }, resync }
     }
 
@@ -612,6 +650,60 @@ mod tests {
         send(&mut s, event(4, json!({"kind": "capture", "value": null})));
         assert_eq!(snap(&s).capture, None);
         assert_eq!(s.rev, Some(4));
+    }
+
+    fn developer(on: bool) -> Value {
+        let mut settings = snapshot_json()["settings"].clone();
+        settings["developer_mode"] = json!(on);
+        json!({"kind": "settings", "value": settings})
+    }
+
+    fn adapter_without_le_audio() -> Value {
+        json!({"kind": "adapter", "value": {"status": "ready", "adapters": [], "le_audio": false}})
+    }
+
+    #[test]
+    fn shows_everything_as_supported_in_developer_mode_only() {
+        let mut s = Store::new();
+        assert!(!s.set_assume_supported(true));
+        send(&mut s, snapshot_msg(1, sample_snapshot()));
+        // Not in developer mode: the core's own state
+        assert_eq!(snap(&s).adapter.le_audio, None);
+        assert!(!send(&mut s, event(2, developer(true))));
+        assert_eq!(snap(&s).adapter.le_audio, Some(true));
+        assert!(snap(&s).devices[0].codecs.iter().any(|c| c == "ldac"));
+        // A part the core sends anew is rewritten too
+        assert!(!send(&mut s, event(3, adapter_without_le_audio())));
+        assert_eq!(snap(&s).adapter.le_audio, Some(true));
+    }
+
+    #[test]
+    fn asks_for_the_cores_state_again_once_nothing_is_assumed_any_more() {
+        let mut s = Store::new();
+        s.set_assume_supported(true);
+        let mut state = sample_snapshot();
+        state.settings.developer_mode = true;
+        send(&mut s, snapshot_msg(1, state.clone()));
+        assert_eq!(snap(&s).adapter.le_audio, Some(true));
+        // Developer mode goes off: the rewritten parts are stale
+        assert!(send(&mut s, event(2, developer(false))));
+        let token = s.next_token;
+        state.settings.developer_mode = false;
+        assert!(s.finish_resync(token, Some(state.clone())));
+        assert_eq!(snap(&s).adapter.le_audio, None);
+        assert!(snap(&s).devices[0].codecs.is_empty());
+        // Nothing rewritten since: the next event asks for nothing
+        assert!(!send(&mut s, event(3, scanning(true))));
+
+        // The switch itself: on rewrites at once, off asks for the snapshot
+        state.settings.developer_mode = true;
+        send(&mut s, snapshot_msg(4, state.clone()));
+        assert!(s.set_assume_supported(false));
+        assert!(!s.set_assume_supported(false));
+        send(&mut s, snapshot_msg(5, state));
+        assert_eq!(snap(&s).adapter.le_audio, None);
+        assert!(!s.set_assume_supported(true));
+        assert_eq!(snap(&s).adapter.le_audio, Some(true));
     }
 
     #[test]

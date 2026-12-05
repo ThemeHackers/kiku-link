@@ -634,6 +634,8 @@
   "ui.dev.keys_no_windows": "Windows hat keine Schlüssel für diesen Adapter.",
   "ui.dev.keys_le_values": "LE-Werte von Windows: %s",
   "ui.dev.keys_radio_values": "Adapterwerte von Windows: %s",
+  "ui.dev.window_section": "Fenster",
+  "ui.dev.assume_supported": "Nicht unterstützte Funktionen anzeigen",
   "ui.dev.auracast_intro": "Sendet Audio, das Ohrhörer und Lautsprecher in der Nähe empfangen können.",
   "ui.dev.auracast_adapter": "Adapter",
   "ui.dev.auracast_adapter_current": "Aktuellen Adapter verwenden",

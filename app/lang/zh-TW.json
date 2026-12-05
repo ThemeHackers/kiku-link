@@ -634,6 +634,8 @@
   "ui.dev.keys_no_windows": "Windows 沒有此介面卡的金鑰。",
   "ui.dev.keys_le_values": "Windows 的 LE 值：%s",
   "ui.dev.keys_radio_values": "Windows 的介面卡值：%s",
+  "ui.dev.window_section": "視窗",
+  "ui.dev.assume_supported": "顯示不支援的功能",
   "ui.dev.auracast_intro": "廣播音訊，讓附近的耳機和喇叭加入收聽。",
   "ui.dev.auracast_adapter": "介面卡",
   "ui.dev.auracast_adapter_current": "使用目前的介面卡",

@@ -106,9 +106,11 @@ async fn answer<R: DeserializeOwned>(rx: oneshot::Receiver<Result<Value, ErrorIn
 
 impl Core {
     pub fn new(transport: Arc<dyn Transport>) -> Core {
+        let mut store = Store::new();
+        store.set_assume_supported(crate::ui_state::assume_supported());
         Core {
             conn: ConnStatus::Connecting,
-            store: Store::new(),
+            store,
             flow: None,
             transport,
             next_want: 0,
@@ -125,6 +127,22 @@ impl Core {
     /// The state, once the core answered
     pub fn snap(&self) -> Option<&Snapshot> {
         self.store.snap.as_ref()
+    }
+
+    /// Developer > Debug's "Show unsupported features": the screens show
+    /// everything as supported (`ui_model::view::preview`), also after the
+    /// next start
+    pub fn set_assume_supported(&mut self, on: bool, cx: &mut Context<Self>) {
+        crate::ui_state::set_assume_supported(on);
+        self.assume_supported(on, cx);
+    }
+
+    /// As [`Core::set_assume_supported`], for this run only
+    pub(crate) fn assume_supported(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.store.set_assume_supported(on) {
+            self.resync(cx);
+        }
+        cx.notify();
     }
 
     pub fn connected(&self) -> bool {

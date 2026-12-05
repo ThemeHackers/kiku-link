@@ -632,6 +632,8 @@
   "ui.dev.keys_no_windows": "O Windows não possui chaves para este adaptador.",
   "ui.dev.keys_le_values": "Valores LE do Windows: %s",
   "ui.dev.keys_radio_values": "Valores do adaptador no Windows: %s",
+  "ui.dev.window_section": "Janela",
+  "ui.dev.assume_supported": "Mostrar recursos incompatíveis",
   "ui.dev.auracast_intro": "Transmite áudio que fones e alto-falantes próximos podem receber.",
   "ui.dev.auracast_adapter": "Adaptador",
   "ui.dev.auracast_adapter_current": "Usar o adaptador atual",

@@ -634,6 +634,8 @@
   "ui.dev.keys_no_windows": "У Windows нет ключей для этого адаптера.",
   "ui.dev.keys_le_values": "Значения LE в Windows: %s",
   "ui.dev.keys_radio_values": "Значения адаптера в Windows: %s",
+  "ui.dev.window_section": "Окно",
+  "ui.dev.assume_supported": "Показывать неподдерживаемые функции",
   "ui.dev.auracast_intro": "Транслирует звук, к которому могут подключиться наушники и колонки поблизости.",
   "ui.dev.auracast_adapter": "Адаптер",
   "ui.dev.auracast_adapter_current": "Использовать текущий",

@@ -1,7 +1,8 @@
 //! What the window remembers across starts that is no setting of the core:
 //! the release whose update dialog was answered ("Later"), "Show only
-//! supported codecs" on Codecs, and Home's bar about another Bluetooth
-//! adapter, once dismissed. They are `ui-state.json` in the signed-in
+//! supported codecs" on Codecs, Home's bar about another Bluetooth
+//! adapter, once dismissed, and Developer > Debug's "Show unsupported
+//! features". They are `ui-state.json` in the signed-in
 //! user's own KikuLink folder (`%APPDATA%\KikuLink`, or
 //! KIKULINK_CONFIG_DIR for a test instance). That folder stays the user's also while the core runs as a
 //! Windows service (whose own data folder this process may not write to).
@@ -27,6 +28,8 @@ const UPDATE_LATER: &str = "update_later";
 const HIDE_UNSUPPORTED: &str = "codecs_hide_unsupported";
 /// Home's bar about another active Bluetooth adapter, dismissed for good
 const OTHER_RADIO_DISMISSED: &str = "other_radio_dismissed";
+/// Developer > Debug's "Show unsupported features"
+const ASSUME_SUPPORTED: &str = "assume_supported";
 
 /// The values, and where they are kept (None: in memory only)
 struct Store {
@@ -140,6 +143,15 @@ pub fn other_radio_dismissed() -> bool {
 
 pub fn set_other_radio_dismissed() {
     set(OTHER_RADIO_DISMISSED, Value::from(true));
+}
+
+/// Developer > Debug's "Show unsupported features" (off unless turned on)
+pub fn assume_supported() -> bool {
+    get(ASSUME_SUPPORTED).and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+pub fn set_assume_supported(on: bool) {
+    set(ASSUME_SUPPORTED, Value::from(on));
 }
 
 #[cfg(test)]
