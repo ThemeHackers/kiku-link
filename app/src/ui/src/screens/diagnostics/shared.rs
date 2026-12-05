@@ -61,6 +61,10 @@ pub struct DiagShared {
     /// Local 2.4 GHz wireless receiver & hub interference audit
     pub wireless_audit: Option<WirelessAudit>,
     pub audit_error: Option<String>,
+    /// Current step message while the audit is running (e.g. "Scanning USB...")
+    pub audit_progress: Option<String>,
+    /// Wall-clock ms when the current audit started, for elapsed-time display
+    pub audit_started_ms: Option<i64>,
     // The Heat Map tab's
     /// Smoothed Bluetooth proximity radar tracker
     pub radar: RadarTracker,
@@ -88,6 +92,8 @@ impl Default for DiagShared {
             band_filter: BandFilter::default(),
             wireless_audit: None,
             audit_error: None,
+            audit_progress: None,
+            audit_started_ms: None,
             radar: RadarTracker::default(),
             radar_error: None,
             radar_duration: 5,

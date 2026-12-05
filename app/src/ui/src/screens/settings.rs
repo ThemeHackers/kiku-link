@@ -21,6 +21,7 @@ use crate::theme;
 use crate::ui::ai;
 use crate::ui::dialog::{self, Question};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
+use std::path::{Path, PathBuf};
 
 /// The theme, here and on the setup's last step
 pub fn theme_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
@@ -565,6 +566,7 @@ impl Settings {
             ))
             // A core that runs as a service keeps its folder protected
             .when(!snap.service_mode, |d| {
+                let config_dir = config_dir.clone();
                 d.child(
                     ui::setting_row(cx)
                         .child(
@@ -583,6 +585,18 @@ impl Settings {
                         ),
                 )
             })
+            .when(!snap.service_mode, |d| {
+                let config_dir = config_dir.clone();
+                d.child(
+                    ui::setting_row(cx).child(div().child(t("ui.settings.clear_cache"))).child(
+                        ui::button("clear-cache", t("ui.settings.clear_cache_button"), ButtonKind::Default)
+                            .icon(icon(IconName::Wrench))
+                            .on_click(move |_, window, cx| {
+                                Self::clear_cache(window, cx, PathBuf::from(config_dir.clone()))
+                            }),
+                    ),
+                )
+            })
             .child(
                 ui::setting_row(cx).child(div().child(t("ui.setup.title"))).child(
                     ui::button("run-setup", t("ui.settings.run_setup"), ButtonKind::Default)
@@ -591,6 +605,97 @@ impl Settings {
                 ),
             )
     }
+
+    fn clear_cache(window: &mut Window, cx: &mut App, config_dir: PathBuf) {
+        dialog::ask(
+            dialog::Question::new(t("ui.settings.clear_cache_title"))
+                .confirm(t("ui.settings.clear_cache_confirm"))
+                .cancel(t("ui.settings.clear_cache_cancel"))
+                .danger()
+                .warn(),
+            |_, _| div().child(t("ui.settings.clear_cache_body")).into_any_element(),
+            move |_, cx| {
+                let dir = config_dir.clone();
+                cx.spawn(async move |cx: &mut AsyncApp| {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| clear_cache_dirs(&dir)));
+                    match result {
+                        Ok(Ok(deleted)) => {
+                            cx.update(|cx| {
+                                app::notify(t!("ui.settings.clear_cache_done", deleted), NoticeKind::Info, cx)
+                            });
+                        }
+                        Ok(Err(e)) => {
+                            cx.update(|cx| app::notify(e.to_string(), NoticeKind::Error, cx));
+                        }
+                        Err(_) => {
+                            cx.update(|cx| app::notify(t("ui.settings.clear_cache_failed"), NoticeKind::Error, cx));
+                        }
+                    }
+                })
+                .detach();
+            },
+            window,
+            cx,
+        );
+    }
+}
+
+/// Deletes cache directories and files under `config_dir`, keeping user
+/// data (settings, pairings, devices, adapters, backups). Returns how many
+/// entries were deleted.
+fn clear_cache_dirs(config_dir: &Path) -> std::io::Result<u64> {
+    let mut deleted: u64 = 0;
+
+    let cache_entries = ["logs", "firmware", "pairing/le_gatt_cache.txt"];
+
+    for entry in cache_entries {
+        let path = config_dir.join(entry);
+        if path.is_dir() {
+            let n = remove_dir_count(&path)?;
+            deleted += n;
+            std::fs::remove_dir_all(&path)?;
+        } else if path.is_file() {
+            std::fs::remove_file(&path)?;
+            deleted += 1;
+        }
+    }
+
+    // Clear subdirectories of logs (old day folders, hci, crash, probe,
+    // bundles) but keep the logs dir itself
+    if let Ok(entries) = std::fs::read_dir(config_dir.join("logs")) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                let n = remove_dir_count(&path)?;
+                deleted += n;
+                let _ = std::fs::remove_dir_all(&path);
+            }
+        }
+    }
+
+    let driver_progress = config_dir.join("adapters/driver-progress.json");
+    if driver_progress.is_file() {
+        std::fs::remove_file(&driver_progress)?;
+        deleted += 1;
+    }
+
+    Ok(deleted)
+}
+
+/// Counts files recursively under `dir` (not the dir itself)
+fn remove_dir_count(dir: &Path) -> std::io::Result<u64> {
+    let mut n: u64 = 0;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                n += remove_dir_count(&path)?;
+            } else {
+                n += 1;
+            }
+        }
+    }
+    Ok(n)
 }
 
 impl Render for Settings {

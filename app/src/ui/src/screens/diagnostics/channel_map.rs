@@ -70,21 +70,42 @@ impl ChannelMap {
 
     fn run_audit(&mut self, cx: &mut Context<Self>) {
         self.audit_busy = true;
-        update_shared(cx, |s| s.audit_error = None);
+        let started_ms =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        update_shared(cx, |s| {
+            s.audit_error = None;
+            s.audit_progress = Some(t("ui.radio.audit_starting"));
+            s.audit_started_ms = Some(started_ms);
+        });
         cx.notify();
         let task = app::request::<WirelessAudit>(Method::DiagWirelessAudit, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.audit_busy = false;
+                update_shared(cx, |s| {
+                    s.audit_progress = None;
+                    s.audit_started_ms = None;
+                });
                 match result {
                     Ok(report) => update_shared(cx, |s| s.wireless_audit = Some(report)),
-                    Err(e) => update_shared(cx, |s| s.audit_error = Some(app::error_text(&e))),
+                    Err(e) => update_shared(cx, |s| {
+                        s.audit_error = Some(app::error_text(&e));
+                    }),
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn cancel_audit(&mut self, cx: &mut Context<Self>) {
+        self.audit_busy = false;
+        update_shared(cx, |s| {
+            s.audit_progress = None;
+            s.audit_started_ms = None;
+        });
+        cx.notify();
     }
 
     fn run_scan(&mut self, cx: &mut Context<Self>) {
@@ -293,9 +314,12 @@ impl Render for ChannelMap {
             &collision,
             audit.as_ref(),
             audit_error.as_deref(),
+            state.audit_progress.as_deref(),
+            state.audit_started_ms,
             self.audit_busy,
             is_live,
             cx.listener(|this, _, _, cx| this.run_audit(cx)),
+            cx.listener(|this, _, _, cx| this.cancel_audit(cx)),
             cx,
         );
 
@@ -372,13 +396,17 @@ impl Render for ChannelMap {
 }
 
 /// Wireless Receiver & 2.4 GHz Channel Collision Guard card
+#[allow(clippy::too_many_arguments)]
 fn wireless_guard_card(
     collision: &ui_model::radio::CollisionAnalysis,
     audit: Option<&WirelessAudit>,
     audit_error: Option<&str>,
+    audit_progress: Option<&str>,
+    audit_started_ms: Option<i64>,
     busy: bool,
     is_live: bool,
     on_refresh: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    on_cancel: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Div {
     let p = *cx.palette();
@@ -392,6 +420,13 @@ fn wireless_guard_card(
         .map(|a| a.wifi_connected_24ghz.iter().map(u8::to_string).collect::<Vec<_>>().join(", "))
         .unwrap_or_default();
     let live_color = status_text(Status::Good, &p);
+
+    // Elapsed seconds since audit started
+    let elapsed_s = audit_started_ms.map(|started| {
+        let now =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        (now - started) / 1000
+    });
 
     let mut card = group(cx)
         .child(
@@ -427,11 +462,26 @@ fn wireless_guard_card(
                         }),
                 )
                 .child(
-                    ui::button("wireless-audit-scan", t("ui.radio.audit_scan"), ButtonKind::Default)
-                        .icon(icon(IconName::ArrowSync))
-                        .loading(busy)
-                        .disabled(busy)
-                        .on_click(on_refresh),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme::S2)
+                        .when(busy, |d| {
+                            d.child(
+                                ui::button("wireless-audit-cancel", t("ui.radio.audit_cancel"), ButtonKind::Subtle)
+                                    .icon(icon(IconName::Dismiss))
+                                    .on_click(on_cancel),
+                            )
+                        })
+                        .when(!busy, |d| {
+                            d.child(
+                                ui::button("wireless-audit-scan", t("ui.radio.audit_scan"), ButtonKind::Default)
+                                    .icon(icon(IconName::ArrowSync))
+                                    .loading(busy)
+                                    .disabled(busy)
+                                    .on_click(on_refresh),
+                            )
+                        }),
                 ),
         )
         .child(
@@ -458,6 +508,27 @@ fn wireless_guard_card(
                 )
                 .child(gauge(Some(f64::from(collision.congestion_pct) / 100.0), Some(collision.status), cx)),
         )
+        .when_some(audit_progress, |d, msg| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S2)
+                    .child(div().w(px(16.)).h(px(16.)).rounded(px(99.)).bg(p.surface_2))
+                    .child(ui::muted(msg, cx))
+                    .when_some(elapsed_s, |d, secs| d.child(ui::muted(format!("{}s", secs), cx))),
+            )
+        })
+        .when_some(elapsed_s.filter(|_| audit_progress.is_none() && busy), |d, secs| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S2)
+                    .child(div().w(px(16.)).h(px(16.)).rounded(px(99.)).bg(p.surface_2))
+                    .child(ui::muted(t!("ui.radio.audit_running", secs), cx)),
+            )
+        })
         .when_some(recommended, |d, rec| {
             let rec_btn = rec.clone();
             d.child(ui::banner(

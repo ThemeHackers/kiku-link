@@ -1501,7 +1501,7 @@ fn winusb_go(a: AdapterInfo, mode: WinusbMode, on_close: OnWinusbClose, cx: &mut
                     // Windows loads WinUSB only after a replug or a restart
                     // (issue #81); an adapter the core cannot see yet (a port
                     // reset that has not brought it back) needs one too
-                    let restart = list.iter().find(|x| x.instance_id == id).map_or(true, |x| x.restart_needed);
+                    let restart = list.iter().find(|x| x.instance_id == id).is_none_or(|x| x.restart_needed);
                     cx.update(|cx| {
                         if restart {
                             app::notify(t!("ui.adapter.assigned_restart", &a.display_name), NoticeKind::Error, cx);
