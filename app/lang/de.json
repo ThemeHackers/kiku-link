@@ -1868,5 +1868,12 @@
   "eq.ai_placeholder": "Beschreiben Sie den gewünschten Klang (z. B. tiefer Bass, klare Stimmen, sanfte Höhen)…",
   "eq.ai_generate": "EQ erzeugen",
   "eq.ai_applied": "%zu von der KI erzeugte EQ-Bänder angewendet.",
-  "eq.ai_no_filters": "Die Antwort des Modells enthielt keine gültigen Equalizer-APO-Filterzeilen. Versuchen Sie ein anderes Modell oder einen anderen Prompt."
+  "eq.ai_no_filters": "Die Antwort des Modells enthielt keine gültigen Equalizer-APO-Filterzeilen. Versuchen Sie ein anderes Modell oder einen anderen Prompt.",
+  "eq.ai_apply": "Anwenden",
+  "eq.ai_discard": "Verwerfen",
+  "eq.ai_preview": "%zu Bänder, max. Anhebung %s dB (der Preamp senkt den Pegel um so viel)",
+  "eq.ai_warn_boost": "Die Kurve hebt um %s dB an: der Preamp senkt alles andere um so viel.",
+  "eq.ai_warn_band": "Anhebung über %s, wo das gemessene Band endet und der Codec abfällt.",
+  "eq.ai_clamped": "%zu Bänder lagen außerhalb der Bereiche von KikuLink und wurden angepasst.",
+  "eq.ai_measured": "Basiert auf Ihrer letzten Messung (%zu Analysen, Band %s)."
 }

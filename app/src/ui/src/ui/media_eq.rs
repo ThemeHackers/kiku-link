@@ -38,7 +38,7 @@ use gpui_kit::{
     Window, anchored, canvas, deferred, div, point, px, relative,
 };
 use ipc::{Device, EqBandType, EqPoint, MediaEq, Method, StreamState};
-use ui_model::ai::{build_eq_prompt, extract_ai_eq_bands};
+use ui_model::ai::{build_eq_prompt, check_ai_eq, extract_ai_eq_bands};
 use ui_model::eq::{
     BAND_TYPES, DEFAULT_POINTS, EqImportError, EqPresetId, GRAPH_RATE, MAX_POINTS, eq_apo_text, has_q,
     is_default_points, max_boost_db, parse_eq_apo_text, response_curve, with_type,
@@ -286,6 +286,15 @@ pub enum EqTarget {
     Mixer(WeakEntity<AuracastMixer>, MixEq),
 }
 
+/// A checked AI curve waiting for the user: it is applied only on Apply, so a
+/// model reply can never change what the headphones play on its own
+struct AiPending {
+    bands: Vec<EqPoint>,
+    notes: String,
+    max_boost_db: f64,
+    warnings: Vec<(&'static str, String)>,
+}
+
 /// The editor in the dialog (`MediaEqEditor`): a device's EQ by its key, a
 /// call codec's own or a broadcast output's
 pub struct MediaEqEditor {
@@ -303,6 +312,7 @@ pub struct MediaEqEditor {
     ai_busy: bool,
     ai_note: Option<String>,
     ai_error: Option<String>,
+    ai_pending: Option<AiPending>,
     ai_task: Option<Task<()>>,
     graph: Entity<EqGraph>,
     fields: Vec<NumberField>,
@@ -376,6 +386,7 @@ impl MediaEqEditor {
             ai_busy: false,
             ai_note: None,
             ai_error: None,
+            ai_pending: None,
             ai_task: None,
             graph,
             fields,
@@ -611,10 +622,13 @@ impl MediaEqEditor {
         let device_name = entry.device.name.clone();
         let current = shown_bands(&self.eq(cx));
         let (base_url, model, lang) = ai::settings_config(cx);
-        let pair = build_eq_prompt(&prompt_text, &device_name, &current, &lang);
+        // The Measurements run's figures (another screen) shape the request
+        let facts = ui::measure_facts::get(cx);
+        let pair = build_eq_prompt(&prompt_text, &device_name, &current, facts.as_ref(), &lang);
         self.ai_busy = true;
         self.ai_error = None;
         self.ai_note = None;
+        self.ai_pending = None;
         cx.notify();
 
         let call = host::lm_studio_chat(
@@ -635,12 +649,20 @@ impl MediaEqEditor {
                 match outcome {
                     Ok(reply) => match extract_ai_eq_bands(&reply.content) {
                         Ok(res) => {
-                            let count = res.bands.len();
-                            this.selected = None;
+                            // Checked with the equations the core plays:
+                            // nothing is applied until the user accepts it
+                            let check = check_ai_eq(&res.bands, facts.as_ref());
                             this.export_error = None;
-                            this.ai_note =
-                                Some(if res.notes.is_empty() { t!("eq.ai_applied", count) } else { res.notes });
-                            this.commit(MediaEq { enabled: true, bands: res.bands }, cx);
+                            if check.bands.is_empty() {
+                                this.ai_error = Some(t("eq.ai_no_filters"));
+                            } else {
+                                this.ai_pending = Some(AiPending {
+                                    bands: check.bands,
+                                    notes: res.notes,
+                                    max_boost_db: check.max_boost_db,
+                                    warnings: check.warnings,
+                                });
+                            }
                         }
                         Err(EqImportError::NoFilters) => {
                             this.ai_error = Some(t("eq.ai_no_filters"));
@@ -653,6 +675,27 @@ impl MediaEqEditor {
                 cx.notify();
             });
         }));
+    }
+
+    /// The checked curve the user accepted: applied and saved as any other
+    /// change of the curve
+    fn apply_ai_eq(&mut self, cx: &mut Context<Self>) {
+        let Some(pending) = self.ai_pending.take() else { return };
+        let count = pending.bands.len();
+        self.ai_note = Some(if pending.notes.is_empty() {
+            t!("eq.ai_applied", count)
+        } else {
+            pending.notes
+        });
+        self.ai_error = None;
+        self.selected = None;
+        self.commit(MediaEq { enabled: true, bands: pending.bands }, cx);
+    }
+
+    /// The checked curve the user turned down: nothing is saved
+    fn discard_ai_eq(&mut self, cx: &mut Context<Self>) {
+        self.ai_pending = None;
+        cx.notify();
     }
 
     fn field(&mut self, kind: FieldKind) -> &mut NumberField {
@@ -903,6 +946,12 @@ impl Render for MediaEqEditor {
         };
 
         let ai_prompt_empty = self.ai_prompt.read(cx).value().trim().is_empty();
+        // What the model proposed, checked, waiting for Apply
+        let ai_pending = self.ai_pending.as_ref().map(|p| (p.bands.len(), p.max_boost_db, p.warnings.clone()));
+        // The measurement the request will be shaped against
+        let measured = ui::measure_facts::get(cx)
+            .filter(|f| f.is_useful())
+            .and_then(|f| f.band_text().map(|band| (f.takes, band)));
         let ai_box = div()
             .flex()
             .flex_col()
@@ -943,6 +992,40 @@ impl Render for MediaEqEditor {
             })
             .when_some(self.ai_error.clone(), |d, err| {
                 d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(ui::text(err)))
+            })
+            .when_some(measured, |d, (takes, band)| {
+                d.child(ui::hint(t!("eq.ai_measured", takes, band), cx))
+            })
+            .when_some(ai_pending, |d, (count, boost, warnings)| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S1)
+                        .child(
+                            div()
+                                .text_size(theme::FS_SMALL)
+                                .text_color(p.text_2)
+                                .child(ui::text(t!("eq.ai_preview", count, format!("{boost:.1}")))),
+                        )
+                        .children(warnings.into_iter().map(|(key, value)| {
+                            div().text_size(theme::FS_SMALL).text_color(p.warn_text).child(t!(key, value))
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(theme::S2)
+                                .child(
+                                    ui::button("eq-ai-apply", t("eq.ai_apply"), ButtonKind::Strong).on_click(
+                                        cx.listener(|this, _: &ClickEvent, _, cx| this.apply_ai_eq(cx)),
+                                    ),
+                                )
+                                .child(
+                                    ui::button("eq-ai-discard", t("eq.ai_discard"), ButtonKind::Subtle)
+                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.discard_ai_eq(cx))),
+                                ),
+                        ),
+                )
             });
 
         // The device's equalizers all off (DeviceModes.eq_off): this one

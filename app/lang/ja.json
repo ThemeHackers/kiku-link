@@ -1868,5 +1868,12 @@
   "eq.ai_placeholder": "希望する音を説明してください（例：重低音、クリアなボーカル、滑らかな高音）…",
   "eq.ai_generate": "EQ を生成",
   "eq.ai_applied": "AI が生成した %zu 個の EQ バンドを適用しました。",
-  "eq.ai_no_filters": "モデルの応答に有効な Equalizer APO フィルター行が含まれていませんでした。別のモデルかプロンプトをお試しください。"
+  "eq.ai_no_filters": "モデルの応答に有効な Equalizer APO フィルター行が含まれていませんでした。別のモデルかプロンプトをお試しください。",
+  "eq.ai_apply": "適用",
+  "eq.ai_discard": "破棄",
+  "eq.ai_preview": "%zu バンド · 最大ブースト %s dB（プリンプはその分全体を下げます）",
+  "eq.ai_warn_boost": "曲線が %s dB ブーストしています。プリンプはその分ほかの帯域を下げます。",
+  "eq.ai_warn_band": "%s より上をブーストしていますが、そこは測定した帯域の外でコーデックが減衰します。",
+  "eq.ai_clamped": "%zu 個のバンドが KikuLink の範囲外だったため調整しました。",
+  "eq.ai_measured": "前回の測定に基づきます（%zu 回の分析、帯域 %s）。"
 }

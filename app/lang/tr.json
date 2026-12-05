@@ -1868,5 +1868,12 @@
   "eq.ai_placeholder": "Describe desired sound (e.g. deep bass, clear vocals, smooth treble)...",
   "eq.ai_generate": "Generate EQ",
   "eq.ai_applied": "Applied %zu AI-generated EQ bands.",
-  "eq.ai_no_filters": "The model reply did not include valid Equalizer APO filter lines. Try another model or prompt."
+  "eq.ai_no_filters": "The model reply did not include valid Equalizer APO filter lines. Try another model or prompt.",
+  "eq.ai_apply": "Uygula",
+  "eq.ai_discard": "Vazgeç",
+  "eq.ai_preview": "%zu bant, en yüksek yükseltme %s dB (ön yükseltici seviyeyi bu kadar düşürür)",
+  "eq.ai_warn_boost": "Eğri %s dB yükseltiyor: ön yükseltici geri kalan her şeyi bu kadar düşürür.",
+  "eq.ai_warn_band": "%s üzerinde yükseltme var; ölçülen bant orada bitiyor ve kodek zayıflatıyor.",
+  "eq.ai_clamped": "%zu bant KikuLink aralığının dışındaydı ve ayarlandı.",
+  "eq.ai_measured": "Son ölçümünüze göre (%zu analiz, bant %s)."
 }

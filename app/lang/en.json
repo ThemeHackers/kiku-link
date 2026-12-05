@@ -1868,5 +1868,12 @@
   "eq.ai_placeholder": "Describe desired sound (e.g. deep bass, clear vocals, smooth treble)...",
   "eq.ai_generate": "Generate EQ",
   "eq.ai_applied": "Applied %zu AI-generated EQ bands.",
-  "eq.ai_no_filters": "The model reply did not include valid Equalizer APO filter lines. Try another model or prompt."
+  "eq.ai_no_filters": "The model reply did not include valid Equalizer APO filter lines. Try another model or prompt.",
+  "eq.ai_apply": "Apply",
+  "eq.ai_discard": "Discard",
+  "eq.ai_preview": "%zu bands, max boost %s dB (the preamp lowers the level by that much)",
+  "eq.ai_warn_boost": "The curve boosts %s dB: the preamp lowers everything else by that much.",
+  "eq.ai_warn_band": "Boosts above %s, where the measured band ends and the codec rolls off.",
+  "eq.ai_clamped": "%zu band(s) were outside KikuLink's ranges and were adjusted.",
+  "eq.ai_measured": "Based on your last measurement (%zu analyses, band %s)."
 }

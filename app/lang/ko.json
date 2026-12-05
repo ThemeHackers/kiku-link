@@ -1868,5 +1868,12 @@
   "eq.ai_placeholder": "원하는 소리를 설명하세요(예: 깊은 저음, 맑은 보컬, 부드러운 고음)…",
   "eq.ai_generate": "EQ 생성",
   "eq.ai_applied": "AI가 만든 EQ 밴드 %zu개를 적용했습니다.",
-  "eq.ai_no_filters": "모델 응답에 올바른 Equalizer APO 필터 줄이 없습니다. 다른 모델이나 프롬프트를 사용해 보세요."
+  "eq.ai_no_filters": "모델 응답에 올바른 Equalizer APO 필터 줄이 없습니다. 다른 모델이나 프롬프트를 사용해 보세요.",
+  "eq.ai_apply": "적용",
+  "eq.ai_discard": "버리기",
+  "eq.ai_preview": "%zu개 밴드, 최대 부스트 %s dB (프리앰프가 그만큼 전체 음량을 낮춥니다)",
+  "eq.ai_warn_boost": "곡선이 %s dB 부스트합니다. 프리앰프가 나머지 전체를 그만큼 낮춥니다.",
+  "eq.ai_warn_band": "%s 이상을 부스트합니다. 측정된 대역이 끝나고 코덱이 감쇠하는 구간입니다.",
+  "eq.ai_clamped": "%zu개 밴드가 KikuLink 범위를 벗어나 조정되었습니다.",
+  "eq.ai_measured": "마지막 측정을 기준으로 합니다(%zu회 분석, 대역 %s)."
 }

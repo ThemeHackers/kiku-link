@@ -306,8 +306,10 @@ impl Diagnostics {
             model,
             system: prompt.system,
             user: prompt.user,
-            temperature: 0.3,
-            max_tokens: 1024,
+            // Root-cause analysis: keep sampling low and give the longer,
+            // evidence-per-section answer room to finish
+            temperature: 0.2,
+            max_tokens: 2048,
         };
         ai::open_analysis_dialog(t("ai.diag_title"), Some(t!("ai.diag_subtitle", t(tab_key))), req, window, cx);
     }

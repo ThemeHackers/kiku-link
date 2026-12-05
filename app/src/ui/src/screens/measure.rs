@@ -29,7 +29,7 @@ use ipc::{
     StreamState,
 };
 use test_signal::{Channels, Signal};
-use ui_model::ai::build_measure_prompt;
+use ui_model::ai::{MeasureFacts, build_measure_prompt};
 use ui_model::i18n::t;
 use ui_model::t;
 use ui_model::view::measure::{
@@ -52,6 +52,9 @@ use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
 /// How often the spectrum is asked for
 const SPECTRUM_EVERY: Duration = Duration::from_millis(100);
+
+/// How often the figures the AI EQ generator reads are refreshed
+const FACTS_EVERY: Duration = Duration::from_secs(1);
 
 /// How the spectrum is analysed: kept while the app runs (the tab is made
 /// again each time it opens)
@@ -135,6 +138,8 @@ pub struct Measure {
     recorder_ms: Entity<InputState>,
     /// The last WAV saved (its path), or why it was not
     saved: Option<Result<String, String>>,
+    /// When the figures behind the AI EQ generator were last refreshed
+    facts_at: Instant,
 }
 
 impl Measure {
@@ -190,6 +195,7 @@ impl Measure {
             logged_at: Instant::now(),
             recorder_ms,
             saved: None,
+            facts_at: Instant::now(),
         };
         // The form starts as the core's signal
         let task = app::request::<String>(Method::MeasureSignal, cx);
@@ -333,6 +339,9 @@ impl Measure {
             self.follow_settings(cx);
             if a.input.is_some() {
                 self.summary.take(&a);
+                if self.facts_at.elapsed() >= FACTS_EVERY {
+                    self.publish_facts(cx);
+                }
             }
             if self.summary.takes > 0 && self.logged_at.elapsed() >= LOG_EVERY {
                 self.log_summary(cx);
@@ -421,6 +430,8 @@ impl Measure {
     /// The averages and the held difference from now on; the log gets the
     /// last summary and the settings with `why`
     fn restart(&mut self, why: &str, settings: Vec<String>, cx: &mut Context<Self>) {
+        // Under new settings the old figures do not describe this stream
+        ui::measure_facts::set(cx, None);
         if self.summary.takes > 0 {
             self.log_summary(cx);
         }
@@ -440,6 +451,21 @@ impl Measure {
         let line =
             summary_log_line(&self.summary, codec_band(&st).as_ref(), self.recorder_delay(cx), analysis().edge_db);
         append_log(vec![format!("summary: {line}")], cx);
+    }
+
+    /// The figures the AI EQ generator (another screen) shapes a curve against:
+    /// the summary's own, which stream they came from, and the codec's band
+    fn publish_facts(&mut self, cx: &mut Context<Self>) {
+        self.facts_at = Instant::now();
+        let st = app::core(cx).read(cx).snap().map(|s| s.stream.clone()).unwrap_or_default();
+        let mut facts = MeasureFacts::from_summary(&self.summary, analysis().edge_db);
+        facts.seconds = self.summary_since.elapsed().as_secs_f64();
+        facts.codec_high_hz = codec_band(&st).map(|c| f64::from(c.high_hz));
+        facts.setup = st
+            .info
+            .as_ref()
+            .map(|i| format!("{} {} Hz {} ch {} kbps", i.codec, i.sample_rate, i.channels, i.bitrate_kbps));
+        ui::measure_facts::set(cx, Some(facts));
     }
 
     /// The recorder's delay typed in (0 when none or no number)
@@ -463,8 +489,8 @@ impl Measure {
             model,
             system: prompt.system,
             user: prompt.user,
-            temperature: 0.3,
-            max_tokens: 1024,
+            temperature: 0.2,
+            max_tokens: 2048,
         };
         ai::open_analysis_dialog(t("ai.measure_title"), None, req, window, cx);
     }

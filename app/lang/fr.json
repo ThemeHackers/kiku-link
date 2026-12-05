@@ -1868,5 +1868,12 @@
   "eq.ai_placeholder": "Décrivez le son souhaité (par ex. basses profondes, voix claires, aigus doux)…",
   "eq.ai_generate": "Générer l'EQ",
   "eq.ai_applied": "%zu bandes d'EQ générées par l'IA appliquées.",
-  "eq.ai_no_filters": "La réponse du modèle ne contenait pas de lignes de filtre Equalizer APO valides. Essayez un autre modèle ou une autre consigne."
+  "eq.ai_no_filters": "La réponse du modèle ne contenait pas de lignes de filtre Equalizer APO valides. Essayez un autre modèle ou une autre consigne.",
+  "eq.ai_apply": "Appliquer",
+  "eq.ai_discard": "Ignorer",
+  "eq.ai_preview": "%zu bandes, gain max %s dB (le préampli baisse le niveau d'autant)",
+  "eq.ai_warn_boost": "La courbe amplifie de %s dB : le préampli baisse tout le reste d'autant.",
+  "eq.ai_warn_band": "Amplification au-dessus de %s, là où la bande mesurée s'arrête et où le codec atténue.",
+  "eq.ai_clamped": "%zu bandes étaient hors des plages de KikuLink et ont été ajustées.",
+  "eq.ai_measured": "D'après votre dernière mesure (%zu analyses, bande %s)."
 }

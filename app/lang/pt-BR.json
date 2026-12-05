@@ -1868,5 +1868,12 @@
   "eq.ai_placeholder": "Describe desired sound (e.g. deep bass, clear vocals, smooth treble)...",
   "eq.ai_generate": "Generate EQ",
   "eq.ai_applied": "Applied %zu AI-generated EQ bands.",
-  "eq.ai_no_filters": "The model reply did not include valid Equalizer APO filter lines. Try another model or prompt."
+  "eq.ai_no_filters": "The model reply did not include valid Equalizer APO filter lines. Try another model or prompt.",
+  "eq.ai_apply": "Aplicar",
+  "eq.ai_discard": "Descartar",
+  "eq.ai_preview": "%zu bandas, reforço máx. %s dB (o pré-amplificador baixa o nível nessa medida)",
+  "eq.ai_warn_boost": "A curva reforça %s dB: o pré-amplificador baixa todo o resto nessa medida.",
+  "eq.ai_warn_band": "Reforço acima de %s, onde a banda medida termina e o codec atenua.",
+  "eq.ai_clamped": "%zu bandas estavam fora das faixas do KikuLink e foram ajustadas.",
+  "eq.ai_measured": "Com base na sua última medição (%zu análises, banda %s)."
 }

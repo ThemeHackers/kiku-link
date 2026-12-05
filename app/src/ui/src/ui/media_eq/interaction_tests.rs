@@ -599,6 +599,8 @@ fn ai_eq_generator_applies_filters_and_enables_eq(cx: &mut TestAppContext) {
         prompt_input.update(cx, |s, cx| s.set_value("deep warm bass".to_owned(), window, cx));
     });
     h.on(cx, w, |window, cx| window.click("eq-ai-generate", cx));
+    assert_eq!(saves(&h), 0, "a reply is checked first: nothing is saved before Apply");
+    h.on(cx, w, |window, cx| window.click("eq-ai-apply", cx));
     assert_eq!(saves(&h), 1, "AI EQ should persist profile");
     assert_eq!(h.last_saved()["media_eq"]["enabled"], true, "AI EQ should auto-enable EQ");
     assert_eq!(h.calls("media_eq.preview").len(), 1, "AI EQ should preview immediately on active stream");

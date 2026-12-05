@@ -1868,5 +1868,12 @@
   "eq.ai_placeholder": "描述想要的聲音（例如：低沉低音、清晰人聲、柔和高音）…",
   "eq.ai_generate": "產生 EQ",
   "eq.ai_applied": "已套用 %zu 個 AI 產生的 EQ 頻段。",
-  "eq.ai_no_filters": "模型回覆中沒有有效的 Equalizer APO 濾波器行。請換一個模型或提示。"
+  "eq.ai_no_filters": "模型回覆中沒有有效的 Equalizer APO 濾波器行。請換一個模型或提示。",
+  "eq.ai_apply": "套用",
+  "eq.ai_discard": "捨棄",
+  "eq.ai_preview": "%zu 個頻段,最大提升 %s dB(預增益會把整體音量降低這麼多)",
+  "eq.ai_warn_boost": "曲線提升了 %s dB:預增益會把其餘部分降低同樣的量。",
+  "eq.ai_warn_band": "在 %s 以上提升,但那裡已超出實測頻帶,編解碼器會衰減。",
+  "eq.ai_clamped": "%zu 個頻段超出 KikuLink 的範圍,已調整。",
+  "eq.ai_measured": "依據上次測量(%zu 次分析,頻帶 %s)。"
 }
