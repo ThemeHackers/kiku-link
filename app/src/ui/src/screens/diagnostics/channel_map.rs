@@ -511,13 +511,18 @@ fn receiver_row(r: &WirelessReceiver, cx: &App) -> Div {
         InterferenceRisk::Low => (Status::Good, t("ui.radio.risk_low")),
     };
     let color = status_text(status, p);
+    // A second adapter plugged in beside KikuLink's, not a radio Windows runs
+    let plugged_in = r.reason == "usb_bluetooth_adapter";
     let kind_label = match r.kind {
         WirelessReceiverKind::Dongle24ghz => t("ui.radio.kind_dongle"),
+        WirelessReceiverKind::BluetoothRadio if plugged_in => t("ui.radio.kind_bt_adapter"),
         WirelessReceiverKind::BluetoothRadio => t("ui.radio.kind_bt_radio"),
         WirelessReceiverKind::Usb3Interference => t("ui.radio.kind_usb3"),
     };
     let advice = if r.same_hub_as_bt && r.kind == WirelessReceiverKind::Dongle24ghz {
         t("ui.radio.advice_same_hub")
+    } else if plugged_in {
+        t("ui.radio.advice_bt_adapter")
     } else {
         match r.kind {
             WirelessReceiverKind::Dongle24ghz => t("ui.radio.advice_dongle"),
@@ -560,10 +565,14 @@ fn receiver_row(r: &WirelessReceiver, cx: &App) -> Div {
                         .items_center()
                         .gap(theme::S2)
                         .min_w_0()
-                        .child(div().text_color(color).child(icon(match r.kind {
-                            WirelessReceiverKind::Dongle24ghz => IconName::UsbStick,
-                            WirelessReceiverKind::BluetoothRadio => IconName::Bluetooth,
-                            WirelessReceiverKind::Usb3Interference => IconName::Warning,
+                        .child(div().text_color(color).child(icon(if plugged_in {
+                            IconName::UsbStick
+                        } else {
+                            match r.kind {
+                                WirelessReceiverKind::Dongle24ghz => IconName::UsbStick,
+                                WirelessReceiverKind::BluetoothRadio => IconName::Bluetooth,
+                                WirelessReceiverKind::Usb3Interference => IconName::Warning,
+                            }
                         })))
                         .child(
                             div().text_size(theme::FS_SMALL).font_weight(FontWeight::SEMIBOLD).child(r.name.clone()),

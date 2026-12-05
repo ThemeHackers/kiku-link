@@ -568,9 +568,28 @@ pub enum StreamState {
 #[derive(Clone)]
 struct SharedInput(Arc<Mutex<CaptureInput>>);
 
+/// How many times a capture callback tries the input lock before it gives
+/// up: the stream thread holds it for a moment when it swaps the ring of a
+/// restarted pipeline, and giving up at once lost the whole callback's audio
+const INPUT_LOCK_TRIES: u32 = 32;
+
+impl SharedInput {
+    /// The input, spinning that moment for it (short enough for a capture
+    /// thread: a swap drops a ring and stores another)
+    fn input(&self) -> Option<std::sync::MutexGuard<'_, CaptureInput>> {
+        (0..INPUT_LOCK_TRIES).find_map(|_| match self.0.try_lock() {
+            Ok(input) => Some(input),
+            Err(_) => {
+                std::hint::spin_loop();
+                None
+            }
+        })
+    }
+}
+
 impl Sink for SharedInput {
     fn audio(&mut self, data: &[u8], _frames: usize, format: Format) {
-        if let Ok(mut input) = self.0.try_lock() {
+        if let Some(mut input) = self.input() {
             input.push(data);
         }
         // Hearing aids beside this stream (bimodal, a proof of concept)
@@ -578,14 +597,14 @@ impl Sink for SharedInput {
     }
 
     fn silence(&mut self, frames: usize, format: Format) {
-        if let Ok(mut input) = self.0.try_lock() {
+        if let Some(mut input) = self.input() {
             input.push_silence(frames);
         }
         crate::asha::tap_silence(frames, format);
     }
 
     fn discontinuity(&mut self, lost_frames: Option<u64>) {
-        if let Ok(mut input) = self.0.try_lock() {
+        if let Some(mut input) = self.input() {
             input.discontinuity(lost_frames);
         }
     }
@@ -2626,7 +2645,12 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         } else if let Some(b) = inner.take_bitpool_change() {
             encoder_req.set_bitpools(b);
             encoder_config.peer = peer_params(&host, &remote, kind, channels, &encoder_req);
-            let sink = pipeline.take().and_then(Pipeline::stop);
+            // The audio waiting in the old ring plays in the new one: the
+            // slider is not heard as a gap (only the encoder changes)
+            let (sink, carried) = match pipeline.take() {
+                Some(p) => p.stop_keeping_audio(),
+                None => (None, Vec::new()),
+            };
             let Some(sink) = sink else {
                 inner.notify(StreamState::Error, Msg::new("error.encode_thread"));
                 lost_for_good = true;
@@ -2652,8 +2676,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 encoder_config.mtu,
                 format.sample_rate,
             )));
-            let (p, new_input) =
+            let (p, mut new_input) =
                 start_pipeline(encoder, input_format, input_mask, channels, encoder_config.mtu, sink, &host);
+            new_input.carry(&carried);
             if let Ok(mut i) = input.0.lock() {
                 *i = new_input;
             }

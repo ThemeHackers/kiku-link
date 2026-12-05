@@ -77,11 +77,25 @@ impl Ring {
         Ring { rate: 0, frames: Vec::new(), pos: 0, total: 0, at_us: 0 }
     }
 
-    /// Ready for frames at `rate` (emptied when it changes)
+    /// Ready for frames at `rate` (emptied when it changes). The room is
+    /// taken once and reused, and the old frames are hidden rather than
+    /// zeroed ([`total`] restarts at 0, every frame is overwritten before it
+    /// counts): no allocation or 2 MiB memset on an encode or capture thread
     fn ready(&mut self, rate: u32) {
-        if self.rate != rate || self.frames.len() != KEPT {
-            *self = Ring { rate, frames: vec![[0.0; 2]; KEPT], pos: 0, total: 0, at_us: 0 };
+        if self.rate == rate && self.frames.len() == KEPT {
+            return;
         }
+        self.frames.resize(KEPT, [0.0; 2]);
+        self.rate = rate;
+        self.pos = 0;
+        self.total = 0;
+        self.at_us = 0;
+    }
+
+    /// The room for [`KEPT`] frames, taken now ([`keep_samples`], on the
+    /// window's thread); [`ready`] then finds it there
+    fn prepare(&mut self) {
+        self.frames.resize(KEPT, [0.0; 2]);
     }
 
     fn push(&mut self, f: [f32; 2]) {
@@ -141,6 +155,13 @@ pub fn transform_on() -> bool {
 /// Keep the samples for a while (the window asks for the spectrum)
 pub fn keep_samples() {
     KEEP_UNTIL_US.store(now_us() + KEEP_HOLD_US, Ordering::Relaxed);
+    // Both rings' 2 MiB are taken here, on the window's thread, so the first
+    // frame an encode or a capture thread keeps only writes into them
+    for ring in [&INPUT, &OUTPUT] {
+        if let Ok(mut m) = ring.try_lock() {
+            m.prepare();
+        }
+    }
 }
 
 fn keeping() -> bool {

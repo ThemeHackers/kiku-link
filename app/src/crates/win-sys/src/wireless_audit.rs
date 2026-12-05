@@ -82,41 +82,50 @@ pub fn audit(active_bt_instance_id: Option<&str>) -> WirelessAuditReport {
     let bt_adapter_usb3 = bt_topo.as_ref().is_some_and(|t| t.on_usb3);
 
     let mut receivers = Vec::new();
+    let win_radios = crate::bt_radios::radios();
 
-    // 1. Scan present USB devices for 2.4 GHz wireless peripheral dongles
+    // 1. Scan present USB devices: a 2.4 GHz wireless peripheral dongle, or a
+    // second Bluetooth adapter (one KikuLink is not streaming through: its own
+    // WinUSB, a vendor's, or one Windows' stack left alone). Placed before the
+    // radios so a device Windows runs as a radio is taken by 2, not here.
     if let Ok(devices) = usb_adapters::enumerate(false) {
         for dev in &devices {
             if active_bt_instance_id.is_some_and(|id| id.eq_ignore_ascii_case(&dev.instance_id)) {
                 continue;
             }
-            if let Some((vendor, reason)) = classify_usb_24ghz_receiver(dev) {
-                let topo = usb_topology(&dev.instance_id);
-                let same_hub =
-                    bt_hub.as_deref().zip(topo.parent_hub.as_deref()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
-                let risk = if same_hub {
-                    InterferenceRisk::High
-                } else if topo.on_usb3 {
-                    InterferenceRisk::Medium
-                } else {
-                    InterferenceRisk::Low
-                };
-                receivers.push(DetectedReceiver {
-                    name: dev.display_name().to_owned(),
-                    vendor: vendor.to_owned(),
-                    vid: dev.vid,
-                    pid: dev.pid,
-                    kind: ReceiverKind::Dongle24Ghz,
-                    same_hub_as_bt: same_hub,
-                    on_usb3: topo.on_usb3,
-                    risk,
-                    reason: reason.to_owned(),
+            let run_by_windows = win_radios.iter().any(|r| r.on_device(&dev.instance_id));
+            let found = classify_usb_24ghz_receiver(dev)
+                .map(|(vendor, reason)| (vendor, reason, ReceiverKind::Dongle24Ghz))
+                .or_else(|| {
+                    other_bluetooth_adapter(dev, run_by_windows)
+                        .then(|| (bt_vendor(dev), "usb_bluetooth_adapter", ReceiverKind::BluetoothRadio))
                 });
-            }
+            let Some((vendor, reason, kind)) = found else { continue };
+            let topo = usb_topology(&dev.instance_id);
+            let same_hub =
+                bt_hub.as_deref().zip(topo.parent_hub.as_deref()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
+            let risk = if same_hub {
+                InterferenceRisk::High
+            } else if topo.on_usb3 {
+                InterferenceRisk::Medium
+            } else {
+                InterferenceRisk::Low
+            };
+            receivers.push(DetectedReceiver {
+                name: dev.display_name().to_owned(),
+                vendor: vendor.to_owned(),
+                vid: dev.vid,
+                pid: dev.pid,
+                kind,
+                same_hub_as_bt: same_hub,
+                on_usb3: topo.on_usb3,
+                risk,
+                reason: reason.to_owned(),
+            });
         }
     }
 
     // 2. Check for another active Bluetooth radio managed by Windows
-    let win_radios = crate::bt_radios::radios();
     let switched_on = crate::bt_radios::switched_on().unwrap_or(true);
     let mut other_bt_active = false;
     for r in &win_radios {
@@ -311,6 +320,34 @@ fn usb_topology(instance_id: &str) -> UsbTopology {
         cur = parent;
     }
     UsbTopology { parent_hub, on_usb3 }
+}
+
+/// The device says it is a Bluetooth adapter, whatever driver owns it (a
+/// WinUSB one included, which is why `classify_usb_24ghz_receiver` skips it and
+/// `bt_radios` cannot see it): Windows' Bluetooth class or driver, the standard
+/// class (E0/01/01), the vendor class some chips report instead (FF/01/01, the
+/// Broadcom/CSR and several Realtek dongles), or a composite dongle with such a
+/// function (Bluetooth + audio, Bluetooth + HID).
+fn bluetooth_adapter_marks(dev: &UsbDevice) -> bool {
+    let vendor_class = |c: &usb_adapters::UsbClass| *c == usb_adapters::UsbClass::VENDOR_BLUETOOTH;
+    dev.says_bluetooth()
+        || dev.usb_class == Some(usb_adapters::UsbClass::VENDOR_BLUETOOTH)
+        || dev.function_classes.contains(&usb_adapters::UsbClass::BLUETOOTH)
+        || dev.function_classes.iter().any(vendor_class)
+}
+
+/// A USB device that is a Bluetooth adapter of its own beside KikuLink's: it
+/// says Bluetooth and Windows' stack does not run it as a radio, which 2 below
+/// reports (`run_by_windows`)
+fn other_bluetooth_adapter(dev: &UsbDevice, run_by_windows: bool) -> bool {
+    !run_by_windows && bluetooth_adapter_marks(dev) && !dev.other_class()
+}
+
+/// The maker to show for a second Bluetooth adapter: its INF's, unless that is
+/// KikuLink's own (`WinUsb Device`), which says nothing about the maker
+fn bt_vendor(dev: &UsbDevice) -> &str {
+    let maker = dev.manufacturer.trim();
+    if maker.is_empty() || maker.eq_ignore_ascii_case("WinUsb Device") { "Bluetooth" } else { maker }
 }
 
 /// Identifies a non-Bluetooth USB device that is very likely a 2.4 GHz wireless
@@ -562,6 +599,8 @@ fn vendor_name_for_vid(vid: u16) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::driver::DriverKind;
+    use crate::usb_adapters::UsbClass;
 
     #[test]
     fn recognizes_known_wireless_dongles_and_ignores_bluetooth() {
@@ -656,6 +695,60 @@ mod tests {
             None
         );
         assert_eq!(classify_vid_pid_name(0x0BDA, 0x8771, "Realtek Bluetooth 5.3 Adapter", "Realtek"), None);
+    }
+
+    fn usb(instance_id: &str, vid: u16, pid: u16, compatible: &[&str], driver: DriverKind) -> UsbDevice {
+        UsbDevice {
+            instance_id: instance_id.into(),
+            device_path: String::new(),
+            vid,
+            pid,
+            name: "USB Composite Device".into(),
+            bus_reported_name: None,
+            manufacturer: "TP-Link".into(),
+            hardware_ids: Vec::new(),
+            compatible_ids: compatible.iter().map(|id| (*id).to_owned()).collect(),
+            usb_class: None,
+            function_classes: Vec::new(),
+            driver: Default::default(),
+            driver_kind: driver,
+            problem_code: None,
+            probe: None,
+        }
+    }
+
+    #[test]
+    fn a_second_bluetooth_adapter_is_counted_and_the_one_in_use_is_not() {
+        const BT_CLASS: &[&str] = &["USB\\Class_E0&SubClass_01&Prot_01"];
+        // A UB500 KikuLink gave its own driver (the driver says WinUSB, the
+        // compatible ID still says Bluetooth)
+        let dongle = usb(r"USB\VID_2357&PID_0604\5&2F0C1E3F&0&2", 0x2357, 0x0604, BT_CLASS, DriverKind::WinUsb);
+        assert!(other_bluetooth_adapter(&dongle, false));
+        // Windows' own driver, its radio off or not managed by Windows here
+        assert!(other_bluetooth_adapter(&usb(r"USB\VID_0BDA&PID_8771\1", 0x0BDA, 0x8771, BT_CLASS, DriverKind::Bluetooth), false));
+        // A radio Windows runs is 2's report, not a second adapter
+        assert!(!other_bluetooth_adapter(&dongle, true));
+        // Wired devices, Wi-Fi NICs and 2.4 GHz receivers are not adapters
+        assert!(!other_bluetooth_adapter(&usb(r"USB\VID_1A2C&PID_4224\6", 0x1A2C, 0x4224, &[], DriverKind::Other), false));
+        assert!(!other_bluetooth_adapter(
+            &usb(r"USB\VID_2357&PID_0111\7", 0x2357, 0x0111, &["USB\\Class_FF&SubClass_FF&Prot_FF"], DriverKind::Other),
+            false
+        ));
+        assert!(!other_bluetooth_adapter(&usb(r"USB\VID_046D&PID_C52B\8", 0x046D, 0xC52B, &[], DriverKind::Other), false));
+        // Other makers' adapters: a composite dongle whose own node says nothing
+        // (Bluetooth + audio, MediaTek's 0E8D:7925 style)
+        let mut composite = usb(r"USB\VID_0E8D&PID_7925\A", 0x0E8D, 0x7925, &["USB\\COMPOSITE"], DriverKind::Other);
+        composite.function_classes = vec![UsbClass::BLUETOOTH];
+        assert!(other_bluetooth_adapter(&composite, false));
+        // ... and one of the vendor class (FF/01/01) a Broadcom/CSR or Realtek
+        // dongle reports instead of the Bluetooth class
+        let mut vendor = usb(r"USB\VID_0A12&PID_0001\B", 0x0A12, 0x0001, &[], DriverKind::WinUsb);
+        vendor.usb_class = Some(UsbClass::VENDOR_BLUETOOTH);
+        assert!(other_bluetooth_adapter(&vendor, false));
+        // A chip's vendor-class debug function (Android's ADB on it) is not one
+        let mut adb = usb(r"USB\VID_0A12&PID_4000\C", 0x0A12, 0x4000, &[], DriverKind::Other);
+        adb.usb_class = Some(UsbClass { class: 0xFF, subclass: 0x42, protocol: 0x01 });
+        assert!(!other_bluetooth_adapter(&adb, false));
     }
 
     #[test]
