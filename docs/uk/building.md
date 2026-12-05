@@ -242,4 +242,4 @@ python tools/emu/run_test.py                        # every codec and negotiatio
 {: .warning }
 Оскільки BTstack скомпоновано з програмою, будь-яку зібрану вами копію KikuLink можна використовувати й поширювати лише в особистих некомерційних цілях, хоча сам вихідний код KikuLink поширюється за подвійною ліцензією Apache-2.0 або MIT.
 
-Повні відомості про ліцензії див. у [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md).
+Повні відомості про ліцензії див. у [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md).

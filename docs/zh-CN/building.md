@@ -242,4 +242,4 @@ Bumble 软件包仅为测试工具，不属于 KikuLink（请参阅 THIRD_PARTY_
 {: .warning }
 由于链接了 BTstack，你自行构建的任何 KikuLink 都只能出于个人、非商业目的使用和再分发，即使 KikuLink 源代码本身采用 Apache-2.0 或 MIT 双重许可。
 
-完整的许可证详情请参阅 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)。
+完整的许可证详情请参阅 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md)。

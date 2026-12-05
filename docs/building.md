@@ -241,4 +241,4 @@ The Bumble packages are test tooling only and are not part of KikuLink (see THIR
 {: .warning }
 Because BTstack is linked in, any KikuLink you build may only be used and redistributed for personal, non-commercial purposes, even though the KikuLink source code itself is dual-licensed under Apache-2.0 or MIT.
 
-See [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md) for full license details.
+See [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md) for full license details.

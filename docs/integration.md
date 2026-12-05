@@ -17,7 +17,7 @@ A third-party tool can talk to the KikuLink core to:
 Tools that do this are listed on [Works With](works-with).
 
 {: .warning }
-> The protocol may still change between versions. The source of truth is [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) and the TypeScript types generated from it in [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/src/crates/ipc/bindings). This page explains how to use them; it does not list every field.
+> The protocol may still change between versions. The source of truth is [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs) and the TypeScript types generated from it in [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings). This page explains how to use them; it does not list every field.
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -183,7 +183,7 @@ When the core shuts down, it sends the event `bye` and closes the pipe.
 ```
 
 - `code` is meant for programs (`adapter.driver_missing`, `app.streaming`, ...).
-- `message` is a translation key from KikuLink's language files ([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/lang)) with printf-style arguments, like the status texts in the state.
+- `message` is a translation key from KikuLink's language files ([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/main/app/lang)) with printf-style arguments, like the status texts in the state.
 - A tool can look up the key there, or show its own text for the code.
 
 ### Methods

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks! This report is what a contributor needs to add support for your adapter's chip ([Adding Chip Support](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/chip-support.md)).
+        Thanks! This report is what a contributor needs to add support for your adapter's chip ([Adding Chip Support](https://github.com/ThemeHackers/kiku-link/blob/main/docs/chip-support.md)).
         After **Read chip info** (Adapters screen, developer mode), **Report on GitHub** fills in most of this form, usually including the probe report.
 
   - type: dropdown

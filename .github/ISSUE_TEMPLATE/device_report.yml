@@ -86,5 +86,5 @@ body:
     attributes:
       label: Notes
       description: |
-        Dropouts, latency, stability, sample rate, impressions — anything you noticed. For dropouts, the checks in [Dropouts and Connection Problems](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/wireless.md) tell the radio from the app.
+        Dropouts, latency, stability, sample rate, impressions — anything you noticed. For dropouts, the checks in [Dropouts and Connection Problems](https://github.com/ThemeHackers/kiku-link/blob/main/docs/wireless.md) tell the radio from the app.
         Logs are welcome. **Diagnostics → Copy Diagnostics** masks Bluetooth addresses; files from the log folder are not masked.

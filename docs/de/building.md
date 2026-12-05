@@ -242,4 +242,4 @@ Die Bumble-Pakete sind reine Testwerkzeuge und nicht Teil von KikuLink (siehe TH
 {: .warning }
 Da BTstack eingebunden ist, darf jeder KikuLink-Build, den Sie erstellen, nur für private, nicht kommerzielle Zwecke verwendet und weitergegeben werden. Das gilt, obwohl der Quellcode von KikuLink selbst wahlweise unter Apache-2.0 oder MIT steht.
 
-Die vollständigen Lizenzangaben finden Sie in [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md).
+Die vollständigen Lizenzangaben finden Sie in [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md).

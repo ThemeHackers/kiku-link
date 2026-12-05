@@ -39,7 +39,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Sound drops out, stutters, or the connection is unstable?** Most such reports so far were the radio, not the app: another radio next to the adapter, a second connection of the headphones, or a bit rate the link cannot carry. [Dropouts and connection problems](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/wireless.md) explains each check. Please try them first if you can, and tick what you tried below.
+        **Sound drops out, stutters, or the connection is unstable?** Most such reports so far were the radio, not the app: another radio next to the adapter, a second connection of the headphones, or a bit rate the link cannot carry. [Dropouts and connection problems](https://github.com/ThemeHackers/kiku-link/blob/main/docs/wireless.md) explains each check. Please try them first if you can, and tick what you tried below.
 
   - type: checkboxes
     id: checked

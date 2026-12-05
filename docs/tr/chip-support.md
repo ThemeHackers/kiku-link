@@ -425,6 +425,6 @@ python tools/check_lang.py
 
 Pull request'te:
 
-- Pull request'i güncel `develop-v*` dalını temel alarak açın.
+- Pull request'i güncel `dev-main` dalını temel alarak açın.
 - Hangi bağdaştırıcıları (ürün, VID:PID, yonga) soğuk ve sıcak başlangıçta test ettiğinizi belirtin ve bir yoklama raporu ile bir indirmenin HCI kaydını ekleyin.
 - Yükleyicideki bilgilerin nereden geldiğini belirtin.

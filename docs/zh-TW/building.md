@@ -242,4 +242,4 @@ Bumble 套件只是測試工具，不屬於 KikuLink（請參閱 THIRD_PARTY_LIC
 {: .warning }
 由於連結了 BTstack，即使 KikuLink 原始碼本身採用 Apache-2.0 或 MIT 雙重授權，您自行建置的 KikuLink 也只能為個人、非商業目的使用與再散布。
 
-完整的授權細節請參閱 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)。
+完整的授權細節請參閱 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md)。

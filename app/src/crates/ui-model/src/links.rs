@@ -45,8 +45,8 @@ pub struct Links {
 pub const LINKS: Links = Links {
     repo: REPO,
     original: "https://github.com/SeiyaFunaokaJP/BlueCaster",
-    setup_guide: concat!(repo!(), "/blob/develop-v3.x/docs/setup.md"),
-    chip_scripts: "https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs/chip-support.md#chip-scripts",
+    setup_guide: concat!(repo!(), "/blob/main/docs/setup.md"),
+    chip_scripts: "https://github.com/ThemeHackers/kiku-link/blob/main/docs/chip-support.md#chip-scripts",
     firmware_realtek: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt",
     firmware_intel: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/intel",
     firmware_media_tek: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/mediatek",

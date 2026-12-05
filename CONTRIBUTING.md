@@ -20,7 +20,7 @@ For connection problems, **Copy Diagnostics** on the **Diagnostics** screen puts
 
 ## Building from Source
 
-For detailed setup instructions, see the [documentation](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/docs).
+For detailed setup instructions, see the [documentation](https://github.com/ThemeHackers/kiku-link/tree/main/docs).
 
 ### Quick Start
 
@@ -44,18 +44,18 @@ cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 
 ## Pull Requests
 
-Development happens on the latest `develop-v*` branch (currently `develop-v3.x`), not on `main`.
+Development happens on `dev-main`. The protected `main` branch is reserved for releases.
 
 1. Fork the repository
-2. Create a feature branch from the latest `develop-v*` branch:
+2. Create a feature branch from `dev-main`:
    ```bash
    git remote add upstream https://github.com/ThemeHackers/kiku-link.git
    git fetch upstream
-   git checkout -b feature/my-feature upstream/develop-v3.x
+   git checkout -b feature/my-feature upstream/dev-main
    ```
 3. Commit your changes (`git commit -m "Add my feature"`)
 4. Push to the branch (`git push origin feature/my-feature`)
-5. Open a [Pull Request](https://github.com/ThemeHackers/kiku-link/pulls) against that same `develop-v*` branch
+5. Open a [Pull Request](https://github.com/ThemeHackers/kiku-link/pulls) against `dev-main`
 
 Learning from GPL-licensed sources follows the
 [clean-room policy](docs/clean-room.md).

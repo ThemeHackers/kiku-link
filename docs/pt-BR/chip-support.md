@@ -425,6 +425,6 @@ O `pwsh ./build.ps1 -Test` executa tudo.
 
 No pull request:
 
-- Use como base o branch `develop-v*` atual.
+- Use como base o branch `dev-main` atual.
 - Informe quais adaptadores você testou (produto, VID:PID, chip), com partida a frio e a quente, e anexe um relatório de sondagem e a captura HCI de um download.
 - Informe de onde vêm as informações do carregador.

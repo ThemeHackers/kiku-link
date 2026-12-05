@@ -18,7 +18,7 @@ nav_order: 2.7
 Инструменты, которые это делают, перечислены на странице [Совместимые инструменты](works-with).
 
 {: .warning }
-> Протокол ещё может меняться от версии к версии. Точное описание протокола — [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs) и сгенерированные из него типы TypeScript в [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/src/crates/ipc/bindings). Эта страница объясняет, как ими пользоваться, но не перечисляет все поля.
+> Протокол ещё может меняться от версии к версии. Точное описание протокола — [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs) и сгенерированные из него типы TypeScript в [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings). Эта страница объясняет, как ими пользоваться, но не перечисляет все поля.
 
 ## Содержание
 {: .no_toc .text-delta }
@@ -184,7 +184,7 @@ sequenceDiagram
 ```
 
 - `code` предназначен для программ (`adapter.driver_missing`, `app.streaming`, ...).
-- `message` — ключ перевода из языковых файлов KikuLink ([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/lang)) с аргументами в стиле printf, как и тексты состояния в снимке.
+- `message` — ключ перевода из языковых файлов KikuLink ([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/main/app/lang)) с аргументами в стиле printf, как и тексты состояния в снимке.
 - Инструмент может найти ключ там или показать для кода свой текст.
 
 ### Методы {#methods}

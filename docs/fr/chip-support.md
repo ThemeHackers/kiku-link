@@ -425,6 +425,6 @@ python tools/check_lang.py
 
 Dans la pull request :
 
-- Basez-la sur la branche `develop-v*` actuelle.
+- Basez-la sur la branche `dev-main` actuelle.
 - Indiquez les adaptateurs testés (produit, VID:PID, puce), à froid et à chaud, et joignez un rapport de sonde et la capture HCI d'un téléchargement.
 - Indiquez d'où viennent les informations du chargeur.

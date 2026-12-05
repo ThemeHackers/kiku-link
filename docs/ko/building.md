@@ -242,4 +242,4 @@ Bumble 패키지는 테스트 도구일 뿐 KikuLink에 포함되지 않습니�
 {: .warning }
 KikuLink 소스 코드 자체는 Apache-2.0 또는 MIT 이중 라이선스입니다. 하지만 BTstack이 링크되므로 직접 빌드한 KikuLink도 개인적·비상업적 목적으로만 사용하고 재배포할 수 있습니다.
 
-전체 라이선스 정보는 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)를 참고하세요.
+전체 라이선스 정보는 [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md)를 참고하세요.

@@ -242,4 +242,4 @@ Bumble のパッケージはテスト用のツールで、KikuLink には含ま�
 {: .warning }
 BTstack をリンクしているため、自分でビルドした KikuLink も、個人的かつ非商用の目的でのみ使用・再配布できます。KikuLink のソースコード自体が Apache-2.0 / MIT のデュアルライセンスであっても同じです。
 
-ライセンスの詳細は [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md) を参照してください。
+ライセンスの詳細は [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md) を参照してください。

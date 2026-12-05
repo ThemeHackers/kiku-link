@@ -21,7 +21,7 @@ callouts:
 
 footer_content: >-
   KikuLink is a community-modified fork of BlueCaster by Seiya Funaoka (<a href="https://github.com/SeiyaFunaokaJP/BlueCaster">original project</a>), maintained at <a href="https://github.com/ThemeHackers/kiku-link">ThemeHackers/kiku-link</a>.
-  KikuLink source code is dual-licensed under <a href="https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE">Apache-2.0 or MIT</a>. The distributed programs include BTstack (in kikulink-core.exe) and may only be used for personal, non-commercial purposes (<a href="https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md">third-party licenses</a>).
+  KikuLink source code is dual-licensed under <a href="https://github.com/ThemeHackers/kiku-link/blob/main/LICENSE">Apache-2.0 or MIT</a>. The distributed programs include BTstack (in kikulink-core.exe) and may only be used for personal, non-commercial purposes (<a href="https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md">third-party licenses</a>).
 
 plugins:
   - jekyll-remote-theme

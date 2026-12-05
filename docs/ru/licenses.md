@@ -11,16 +11,16 @@ KikuLink распространяется по двойной лицензии: 
 
 Тексты лицензий:
 
-- [LICENSE](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE)
-- [LICENSE-APACHE](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE-APACHE)
-- [LICENSE-MIT](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE-MIT)
+- [LICENSE](https://github.com/ThemeHackers/kiku-link/blob/main/LICENSE)
+- [LICENSE-APACHE](https://github.com/ThemeHackers/kiku-link/blob/main/LICENSE-APACHE)
+- [LICENSE-MIT](https://github.com/ThemeHackers/kiku-link/blob/main/LICENSE-MIT)
 
 {: .warning }
 Распространяемый `kikulink-core.exe` содержит [BTstack](https://github.com/bluekitchen/btstack), лицензия которого разрешает использование и распространение только в **личных некоммерческих целях**. KikuLink распространяется только целиком, как единый набор программ, поэтому это ограничение действует для всего выпуска. Коммерческие лицензии можно получить у BlueKitchen GmbH.
 
 ## Сторонние компоненты
 
-Все сторонние компоненты перечислены в файле **[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)**.
+Все сторонние компоненты перечислены в файле **[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md)**.
 
 - **Компоненты**: BTstack, libldac, libopenaptx, fdk-aac, кодировщик LHDC V5, libopus, кодировщик SSC, кодировщик aptX Adaptive, крейты Rust, GPUI и другие.
 - **Для каждого компонента**: зафиксированная версия, лицензия, обязательства, а также сведения о патентах, товарных знаках и сертификации.

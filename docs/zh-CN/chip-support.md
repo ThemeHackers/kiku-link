@@ -425,6 +425,6 @@ python tools/check_lang.py
 
 在 pull request 中：
 
-- 基于当前的 `develop-v*` 分支。
+- 基于当前的 `dev-main` 分支。
 - 说明测试过哪些适配器（产品、VID:PID、芯片），包括冷启动和热启动，并附上一份探测报告和一次下载的 HCI 抓包。
 - 说明加载程序中各项事实的来源。

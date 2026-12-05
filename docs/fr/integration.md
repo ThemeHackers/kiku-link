@@ -18,7 +18,7 @@ Un outil tiers peut communiquer avec le cœur de KikuLink pour :
 Les outils qui le font sont listés sur la page [Compatible avec](works-with).
 
 {: .warning }
-> Le protocole peut encore changer d'une version à l'autre. La référence est [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs), avec les types TypeScript qui en sont générés dans [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/src/crates/ipc/bindings). Cette page explique comment les utiliser ; elle ne liste pas tous les champs.
+> Le protocole peut encore changer d'une version à l'autre. La référence est [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs), avec les types TypeScript qui en sont générés dans [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings). Cette page explique comment les utiliser ; elle ne liste pas tous les champs.
 
 ## Table des matières
 {: .no_toc .text-delta }
@@ -184,7 +184,7 @@ Quand le cœur s'arrête, il envoie l'événement `bye` et ferme le canal.
 ```
 
 - `code` est destiné aux programmes (`adapter.driver_missing`, `app.streaming`, ...).
-- `message` est une clé de traduction des fichiers de langue de KikuLink ([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/lang)) avec des arguments de style printf, comme les textes d'état contenus dans l'état.
+- `message` est une clé de traduction des fichiers de langue de KikuLink ([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/main/app/lang)) avec des arguments de style printf, comme les textes d'état contenus dans l'état.
 - Un outil peut chercher la clé dans ces fichiers, ou afficher son propre texte selon le code.
 
 ### Méthodes {#methods}

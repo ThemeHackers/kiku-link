@@ -425,6 +425,6 @@ python tools/check_lang.py
 
 在 pull request 中：
 
-- 以目前的 `develop-v*` 分支為基礎。
+- 以目前的 `dev-main` 分支為基礎。
 - 說明您測試了哪些介面卡（產品、VID:PID、晶片），以及冷啟動與暖啟動的情況，並附上一份探測報告與一次下載的 HCI 擷取。
 - 說明載入程式中的資訊來自何處。

@@ -425,6 +425,6 @@ python tools/check_lang.py
 
 En el pull request:
 
-- Báselo en la rama `develop-v*` actual.
+- Báselo en la rama `dev-main` actual.
 - Indique qué adaptadores probó (producto, VID:PID, chip), en frío y en caliente, y adjunte un informe de sondeo y la captura HCI de una descarga.
 - Indique de dónde proceden los datos del cargador.

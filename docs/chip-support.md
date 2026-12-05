@@ -424,6 +424,6 @@ python tools/check_lang.py
 
 In the pull request:
 
-- Base it on the current `develop-v*` branch.
+- Base it on the current `dev-main` branch.
 - Say which adapters you tested (product, VID:PID, chip), cold start and warm, and attach a probe report and the HCI capture of a download.
 - Say where the facts in the loader come from.

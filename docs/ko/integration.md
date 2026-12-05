@@ -18,7 +18,7 @@ nav_order: 2.7
 이런 기능을 쓰는 도구는 [함께 쓰는 도구](works-with)에 정리되어 있습니다.
 
 {: .warning }
-> 프로토콜은 버전에 따라 아직 바뀔 수 있습니다. 정확한 정의는 [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/app/src/crates/ipc/src/protocol.rs)와, 여기서 생성한 [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/src/crates/ipc/bindings)의 TypeScript 타입을 기준으로 합니다. 이 페이지는 사용법을 설명할 뿐, 모든 필드를 나열하지는 않습니다.
+> 프로토콜은 버전에 따라 아직 바뀔 수 있습니다. 정확한 정의는 [`app/src/crates/ipc/src/protocol.rs`](https://github.com/ThemeHackers/kiku-link/blob/main/app/src/crates/ipc/src/protocol.rs)와, 여기서 생성한 [`app/src/crates/ipc/bindings`](https://github.com/ThemeHackers/kiku-link/tree/main/app/src/crates/ipc/bindings)의 TypeScript 타입을 기준으로 합니다. 이 페이지는 사용법을 설명할 뿐, 모든 필드를 나열하지는 않습니다.
 
 ## 목차
 {: .no_toc .text-delta }
@@ -184,7 +184,7 @@ sequenceDiagram
 ```
 
 - `code`는 프로그램에서 판별하는 용도입니다(`adapter.driver_missing`, `app.streaming`, ...).
-- `message`는 상태에 들어 있는 상태 텍스트와 마찬가지로 KikuLink 언어 파일([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/develop-v3.x/app/lang))의 번역 키와 printf 형식 인수로 되어 있습니다.
+- `message`는 상태에 들어 있는 상태 텍스트와 마찬가지로 KikuLink 언어 파일([`app/lang`](https://github.com/ThemeHackers/kiku-link/tree/main/app/lang))의 번역 키와 printf 형식 인수로 되어 있습니다.
 - 도구는 언어 파일에서 키를 찾아 쓰거나, 코드별로 자체 텍스트를 표시하면 됩니다.
 
 ### 메서드 {#methods}

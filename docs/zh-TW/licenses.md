@@ -11,16 +11,16 @@ KikuLink 採用 **Apache License 2.0** 或 **MIT License** 雙重授權，可任
 
 授權條文：
 
-- [LICENSE](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE)
-- [LICENSE-APACHE](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE-APACHE)
-- [LICENSE-MIT](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/LICENSE-MIT)
+- [LICENSE](https://github.com/ThemeHackers/kiku-link/blob/main/LICENSE)
+- [LICENSE-APACHE](https://github.com/ThemeHackers/kiku-link/blob/main/LICENSE-APACHE)
+- [LICENSE-MIT](https://github.com/ThemeHackers/kiku-link/blob/main/LICENSE-MIT)
 
 {: .warning }
 發佈的 `kikulink-core.exe` 包含 [BTstack](https://github.com/bluekitchen/btstack)，BTstack 的授權只允許為 **個人、非商業目的** 使用與再散布。KikuLink 只以整套程式的形式散布，因此這項限制適用於整個發行版本。如需商業授權，請洽 BlueKitchen GmbH。
 
 ## 第三方元件
 
-**[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md)** 列出了所有第三方元件。
+**[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md)** 列出了所有第三方元件。
 
 - **元件**：BTstack、libldac、libopenaptx、fdk-aac、LHDC V5 編碼器、libopus、SSC 編碼器、aptX Adaptive 編碼器、Rust crate、GPUI 等。
 - **每個元件**：固定版本、授權、義務，以及專利、商標與認證說明。

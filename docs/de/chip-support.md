@@ -425,6 +425,6 @@ python tools/check_lang.py
 
 Im Pull Request:
 
-- Basieren Sie ihn auf dem aktuellen Branch `develop-v*`.
+- Basieren Sie ihn auf dem aktuellen Branch `dev-main`.
 - Nennen Sie die getesteten Adapter (Produkt, VID:PID, Chip), Kalt- und Warmstart, und hängen Sie einen Abfragebericht und die HCI-Aufzeichnung eines Downloads an.
 - Nennen Sie, woher die Angaben im Loader stammen.

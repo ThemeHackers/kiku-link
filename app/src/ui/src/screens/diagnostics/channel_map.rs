@@ -31,7 +31,7 @@ use crate::theme::{self, ActivePalette as _, Palette};
 use crate::ui::charts::{Mark, ViewBox, gauge, plot, status_text};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
-const DOCS: &str = "https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/docs";
+const DOCS: &str = "https://github.com/ThemeHackers/kiku-link/blob/main/docs";
 
 // The drawing: 10 units per MHz, 2400-2490 MHz
 const X0: f64 = 2400.0;

@@ -242,4 +242,4 @@ Los paquetes de Bumble son solo herramientas de prueba y no forman parte de Kiku
 {: .warning }
 Como BTstack se enlaza en el programa, cualquier KikuLink que compile solo puede usarse y redistribuirse con fines personales y no comerciales, aunque el código fuente de KikuLink en sí tenga licencia dual Apache-2.0 o MIT.
 
-Encontrará todos los detalles de las licencias en [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/develop-v3.x/THIRD_PARTY_LICENSES.md).
+Encontrará todos los detalles de las licencias en [THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md).
