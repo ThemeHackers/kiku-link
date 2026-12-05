@@ -276,7 +276,7 @@ keeps BlueCaster's Inno Setup AppId (`{C7A109ED-…}`). A new installation goes 
 keeps its folder. The setup uninstalls the 2.0.x versions first, and the app takes their settings
 over at its first start. Settings from BlueCaster 3.0.x are not imported.
 
-- Installs for the current user (no administrator rights), in 12 languages, into
+- Installs for the current user (no administrator rights), in 13 languages, into
   `%LOCALAPPDATA%\KikuLink`. Every run writes a log, `%TEMP%\Setup Log <date> #<n>.txt`.
   Up to BlueCaster 3.0.4 the setup also installed the WebView2 Runtime where it was missing. The
   window no longer needs it.
