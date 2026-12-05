@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [开发者](#developer)页面
 - 编解码器设置中的 SBC **帧结构**（请参阅[编解码器选项](#developer-codec-options)）
-- **Opus (PipeWire)** 和 **SSC (Samsung)** 编解码器
+- **Opus (PipeWire)** 和 **SSC** 编解码器
 - **音频设备**上**服务**标记中的配对密钥（请参阅[服务与配对密钥](#shared-pairing)）
 - **适配器**上的**读取芯片信息**（请参阅[芯片](#developer-chip)）
 - LE Audio（请参阅 [LE Audio](usage#le-audio)）
@@ -42,7 +42,6 @@ nav_order: 2.3
 | 设置 | 作用 | 默认 |
 |:--------|:-------------|:--------|
 | **使用音量合成器** | 开启**音量合成器**页面、浮出窗口中的应用列表和输出静音（请参阅[音量合成器与输出静音](#volume-mixer)）。不推荐使用：要让电脑不发声，VB-CABLE 是更好的办法 | 关 |
-| **交叉馈送 (Crossfeed)** | 让耳机听起来更像音箱：在预设频率以下，每只耳朵也会听到少量另一声道的声音。预设取自 bs2b：默认 (700 Hz, 4.5 dB)、Chu Moy (700 Hz, 6 dB)、Jan Meier (650 Hz, 9.5 dB)。仅用于立体声串流。更改会立即生效 | 关闭 |
 | **在源列表中显示所有音频设备** | **音频设备**页面上的**输出源**和**输入源**会列出所有设备，包括不适用的设备（请参阅[在源列表中显示所有音频设备](#every-audio-device)） | 关 |
 | **隐藏虚拟音频设备警告** | 隐藏缺少 VB-Audio 线缆的警告（请参阅[虚拟线缆](usage#virtual-cables)） | 关 |
 | **检查更新时包括 Alpha 版本** | 也会提示 Alpha 版本：在两个 beta 版本之间发布的构建（例如带有新的芯片支持），发布更频繁，测试较少 | Alpha 版本中开启 |
@@ -163,12 +162,12 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 
 作为 A2DP 接收端，PipeWire 自 0.3.57 起可以解码 Opus 05，自 1.2.0 起可以解码 Android 的 Opus（`opus_g`）。这两种编解码器都尚未与 KikuLink 一起测试过。
 
-### SSC (Samsung) {#ssc}
+### SSC {#ssc}
 
-- **SSC (Samsung)** 卡片是三星用于 Galaxy Buds 的编解码器。SSC 是 Samsung Scalable Codec 的缩写。三星把 24 位模式称为 Samsung Seamless Codec。
+- **SSC** 卡片是三星用于 Galaxy Buds 的编解码器。SSC 是 Samsung Scalable Codec 的缩写。三星把 24 位模式称为 Samsung Seamless Codec。
 - 该卡片仅在开发者模式下显示。
 - SSC 无论排在哪里，都只在被选择时使用。关闭开发者模式后，即使已选择 SSC 也不会使用。
-- SSC 尚未在 Galaxy Buds 上测试过。SSC 通过了针对虚拟接收端的端到端测试：解码出的音频与测试音一致。
+- SSC 可以在 Galaxy Buds 2 上播放（参见[已验证的硬件](hardware#headphones)）。其他 Galaxy Buds 型号尚未测试。
 
 | 采样率 | 位深度 | 比特率 | 开启 ABR 时 |
 |:--|:--|:--|:--|
@@ -180,6 +179,8 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 - 在 44.1 kHz 和 48 kHz 下，如果耳塞没有列出 192 kbps，SSC 以 128 kbps 运行。
 - **ABR** 会在连接拥塞时降低比特率，并在连接恢复后重新提高比特率。Galaxy 手机也是这样做的。
 - 在命令行中，使用 `-c ssc`。需要 96 kHz 时，再加上 `--rate 96000`。
+- 在 44.1 kHz 和 48 kHz 下，192 kbps 是最高比特率。只有 96 kHz 模式的比特率更高，而且只有列出 96 kHz 模式的耳塞才能使用。
+- Galaxy Buds 2 列出了 16 位的 44.1 kHz 和 48 kHz，以及 24 位的 48 kHz，但没有列出 96 kHz 模式。因此，SSC 在 Galaxy Buds 2 上以 48 kHz、24 位、192 kbps 运行。
 - KikuLink 与三星没有关联，KikuLink 的 SSC 支持也未经三星认证。
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
@@ -187,6 +188,14 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 LHDC V5 设置中的**重新请求 Hi-Res**会清除设备列出的内容和已请求的记录，下次连接时会再次请求（请参阅 [OPPO Hi-Res](usage#oppo-hi-res)）。
 
 ## 音频设备选项 {#developer-audio-options}
+
+### 交叉馈送 (Crossfeed) {#crossfeed}
+
+在开发者模式下，**音频设备**中每个设备的**均衡器**下方都有**交叉馈送 (Crossfeed)** 设置。它让耳机听起来更像音箱：在预设频率以下，每只耳朵也会听到少量另一声道的声音。
+
+- 预设来自 bs2b：**默认** (700 Hz, 4.5 dB)、**Chu Moy** (700 Hz, 6 dB)、**Jan Meier** (650 Hz, 9.5 dB)。
+- 浮出窗口中有当前设备的**交叉馈送 (Crossfeed)** 开关。关闭后预设会保留。
+- 交叉馈送仅适用于立体声音频流。更改会立即生效，播放时也是如此。
 
 ### Windows 默认设备 {#developer-default-devices}
 

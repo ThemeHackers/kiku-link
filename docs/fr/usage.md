@@ -307,6 +307,7 @@ Adaptateur affiche vos adaptateurs Bluetooth USB et configure leur pilote et leu
 - La restauration transmet aussi à Windows les associations plus récentes de KikuLink, pour les appareils que Windows avait associés via cet adaptateur. Ces appareils se connectent alors dans Windows sans nouvelle association.
 - **Puce Bluetooth** propose **Télécharger le firmware**, **Ouvrir la page de téléchargement** et **Ouvrir le dossier du firmware** (voir [Firmware](setup#firmware)). Les adaptateurs d'autres fabricants indiquent l'origine de leur firmware, comme **Du pilote de MediaTek** ou **Inutile**.
 - Un adaptateur Realtek dont le firmware vient du pilote Windows de Realtek affiche **Utiliser un firmware personnalisé**. **Utiliser le firmware du pilote** permet de revenir en arrière.
+- Si le firmware provient du pilote Windows du fabricant, le cadre **Firmware** affiche le nom du fichier et la version du pilote.
 
 {: .note }
 **Limitation :** la restauration ne transmet pas les clés LE à Windows. Un appareil que Windows utilise en LE (LE Audio) doit être associé de nouveau dans Windows. Le mode développeur permet d'essayer de copier les clés LE (voir [Débogage](advanced#developer-debug)).

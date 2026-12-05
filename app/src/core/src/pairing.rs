@@ -15,12 +15,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use kikulink_core::paths;
 use bt_host::ServicesError;
 use bt_host::link_keys::FileLinkKeyStore;
 use ipc::{
     DevicePairing, DeviceService, ErrorInfo, LeKeysInfo, LeKeysMissing, LinkKeyInfo, Msg, ServiceList, WindowsImport,
 };
+use kikulink_core::paths;
 use serde_json::Value;
 
 use crate::state::CoreState;
@@ -319,7 +319,8 @@ fn import_le_keys(state: &CoreState, result: &Value, same_pairing: &[[u8; 6]], p
 /// device.import_windows_pairings (not developer mode only since issue #86:
 /// it only reads Windows' keys, after an administrator prompt)
 pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[String]>) -> Result<Value, ErrorInfo> {
-    let radio = bt_host::addr_str(&address(adapter)?);
+    let radio_addr = address(adapter)?;
+    let radio = bt_host::addr_str(&radio_addr);
     // The devices ticked in the setup's list (issue #86)
     let only: Option<Vec<[u8; 6]>> = only.map(|list| list.iter().map(|a| address(a)).collect()).transpose()?;
     let (code, result) = crate::driver::run(&state.config_dir(), &["windows-keys", &radio])?;
@@ -337,7 +338,10 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
         .filter(|(a, _)| only.as_ref().is_none_or(|o| o.contains(a)))
         .collect();
     let dir = state.config_dir();
-    let have: Vec<([u8; 6], [u8; 16])> = link_keys(&dir).entries().iter().map(|e| (e.addr, e.key)).collect();
+    // That adapter's keys (each adapter has its own, bt_host::link_keys)
+    let shared = kikulink_core::paths::link_keys_file(&dir);
+    let have: Vec<([u8; 6], [u8; 16])> =
+        bt_host::link_keys::entries_for_adapter(&shared, Some(&radio_addr)).iter().map(|e| (e.addr, e.key)).collect();
     let (mut imported, mut kept) = (Vec::new(), Vec::new());
     // The devices whose key now is Windows' (taken now or before): Windows'
     // LE keys of them come from the same pairing
@@ -355,7 +359,7 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
         let stored = match &host {
             Some(h) => h.store_link_key(addr, key, WINDOWS_KEY_TYPE),
             None => {
-                bt_host::link_keys::store(&kikulink_core::paths::link_keys_file(&dir), &addr, &key, WINDOWS_KEY_TYPE);
+                bt_host::link_keys::store_for_adapter(&shared, Some(&radio_addr), &addr, &key, WINDOWS_KEY_TYPE);
                 true
             }
         };
@@ -393,8 +397,7 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
 fn add_audio_devices(state: &Arc<CoreState>, instance_id: &str, with_key: &[String]) -> Vec<String> {
     let windows = win_sys::bt_paired::paired_through(instance_id);
     let dir = state.config_dir();
-    let saved: Vec<String> =
-        kikulink_core::devices::load(&dir).into_iter().map(|d| d.address.to_uppercase()).collect();
+    let saved: Vec<String> = kikulink_core::devices::load(&dir).into_iter().map(|d| d.address.to_uppercase()).collect();
     let mut added = Vec::new();
     for d in windows.iter().filter(|d| d.is_a2dp_sink()) {
         let address = bt_host::addr_str(&d.address);

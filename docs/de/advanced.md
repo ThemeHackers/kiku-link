@@ -27,7 +27,7 @@ Werkzeuge, um Geräte zu testen, die Verbindung abzustimmen und zu prüfen, was 
 
 - die Seite [Entwickler](#developer)
 - den SBC-**Frame-Aufbau** in den Codec-Einstellungen (siehe [Codec-Optionen](#developer-codec-options))
-- die Codecs **Opus (PipeWire)** und **SSC (Samsung)**
+- die Codecs **Opus (PipeWire)** und **SSC**
 - die Kopplungsschlüssel unter der Markierung **Dienste** bei **Audiogeräte** (siehe [Dienste und Kopplungsschlüssel](#shared-pairing))
 - **Chip-Infos lesen** unter **Adapter** (siehe [Chip](#developer-chip))
 - LE Audio (siehe [LE Audio](usage#le-audio))
@@ -42,7 +42,6 @@ Die Seite **Entwickler** dient zum Testen von Geräten und zur Fehlersuche. Manc
 | Einstellung | Funktion | Standard |
 |:------------|:---------|:---------|
 | **Lautstärkemixer verwenden** | Schaltet die Seite **Lautstärkemixer**, die App-Liste im Flyout und die Stummschaltung der Ausgabe ein (siehe [Lautstärkemixer und Stummschaltung der Ausgabe](#volume-mixer)). Nicht empfohlen: Mit VB-CABLE bleibt der PC zuverlässiger stumm | Aus |
-| **Crossfeed** | Kopfhörer klingen mehr nach Lautsprechern: Unterhalb der Frequenz der Voreinstellung hört jedes Ohr auch etwas vom anderen Kanal. Die Voreinstellungen stammen von bs2b: Standard (700 Hz, 4,5 dB), Chu Moy (700 Hz, 6 dB) und Jan Meier (650 Hz, 9,5 dB). Nur für Stereo-Streams. Eine Änderung wirkt sofort | Aus |
 | **Alle Audiogeräte in den Quelllisten anzeigen** | **Ausgabequelle** und **Eingangsquelle** unter **Audiogeräte** bieten jedes Gerät an, auch ungeeignete (siehe [Alle Audiogeräte in den Quelllisten](#every-audio-device)) | Aus |
 | **Warnung zu virtuellen Audiogeräten ausblenden** | Entfernt die Warnung, dass ein Kabel von VB-Audio fehlt (siehe [Virtuelle Kabel](usage#virtual-cables)) | Aus |
 | **Alphaversionen bei der Updatesuche einbeziehen** | Bietet auch Alphaversionen an: Builds zwischen zwei Betas, etwa mit neuer Chip-Unterstützung, die häufiger erscheinen und weniger getestet sind | In Alpha-Builds an |
@@ -163,12 +162,12 @@ Opus 05 ist der eigene A2DP-Opus-Herstellercodec von PipeWire (Vendor ID 0x00000
 
 Als A2DP-Senke dekodiert PipeWire Opus 05 seit 0.3.57 und das Opus von Android (`opus_g`) seit 1.2.0. Keiner der beiden Codecs wurde bisher mit KikuLink getestet.
 
-### SSC (Samsung) {#ssc}
+### SSC {#ssc}
 
-- Die Karte **SSC (Samsung)** ist der Codec von Samsung für Galaxy Buds. SSC steht für Samsung Scalable Codec; Samsung nennt die 24-Bit-Modi Samsung Seamless Codec.
+- Die Karte **SSC** ist der Codec von Samsung für Galaxy Buds. SSC steht für Samsung Scalable Codec; Samsung nennt die 24-Bit-Modi Samsung Seamless Codec.
 - Die Karte erscheint nur im Entwicklermodus.
 - SSC verwendet KikuLink nur, wenn Sie es wählen, egal wo seine Karte steht. Ohne Entwicklermodus wird SSC auch gewählt nicht verwendet.
-- SSC wurde noch nicht mit Galaxy Buds getestet. SSC besteht den End-to-End-Test gegen eine virtuelle Senke: Der dekodierte Stream entspricht dem Testton.
+- SSC funktioniert mit Galaxy Buds 2 (siehe [Geprüfte Hardware](hardware#headphones)). Andere Galaxy-Buds-Modelle wurden noch nicht getestet.
 
 | Abtastrate | Bittiefe | Bitrate | Mit ABR |
 |:--|:--|:--|:--|
@@ -180,6 +179,8 @@ Als A2DP-Senke dekodiert PipeWire Opus 05 seit 0.3.57 und das Opus von Android (
 - Bei 44,1 und 48 kHz läuft SSC mit 128 kbps, wenn die Ohrhörer 192 kbps nicht aufführen.
 - **ABR** senkt die Bitrate, wenn die Verbindung überlastet ist, und erhöht sie wieder, sobald sich die Verbindung erholt. Galaxy-Smartphones machen es genauso.
 - In der Befehlszeile wählen Sie SSC mit `-c ssc`. Für 96 kHz fügen Sie `--rate 96000` hinzu.
+- 192 kbps ist die höchste Bitrate bei 44,1 und 48 kHz. Höher geht nur der 96-kHz-Modus, und nur mit Ohrhörern, die diesen Modus aufführen.
+- Galaxy Buds 2 führen 44,1 und 48 kHz mit 16 Bit und 48 kHz mit 24 Bit auf, aber keinen 96-kHz-Modus. SSC läuft mit diesen Ohrhörern deshalb mit 48 kHz, 24 Bit und 192 kbps.
 - KikuLink steht in keiner Verbindung zu Samsung, und Samsung hat die SSC-Unterstützung von KikuLink nicht zertifiziert.
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
@@ -187,6 +188,14 @@ Als A2DP-Senke dekodiert PipeWire Opus 05 seit 0.3.57 und das Opus von Android (
 **Erneut nach Hi-Res fragen** in den Einstellungen von LHDC V5 vergisst, was das Gerät aufgeführt hat und dass KikuLink schon gefragt hat. Die nächste Verbindung fragt dann erneut (siehe [OPPO Hi-Res](usage#oppo-hi-res)).
 
 ## Optionen für Audiogeräte {#developer-audio-options}
+
+### Crossfeed {#crossfeed}
+
+Im Entwicklermodus hat jedes Gerät unter **Audiogeräte** die Einstellung **Crossfeed** unter **Equalizer**. Kopfhörer klingen dann mehr nach Lautsprechern: Unterhalb der Frequenz der Voreinstellung hört jedes Ohr auch etwas vom anderen Kanal.
+
+- Die Voreinstellungen stammen von bs2b: **Standard** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) und **Jan Meier** (650 Hz, 9,5 dB).
+- Im Flyout gibt es einen Schalter **Crossfeed** für das verwendete Gerät. Beim Ausschalten bleibt die Voreinstellung erhalten.
+- Crossfeed wirkt nur bei Stereo-Streams. Änderungen werden sofort übernommen, auch während der Wiedergabe.
 
 ### Windows-Standardgeräte {#developer-default-devices}
 

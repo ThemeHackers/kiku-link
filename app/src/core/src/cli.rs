@@ -43,13 +43,13 @@ macro_rules! out {
     }};
 }
 
-use kikulink_core::{
-    HeadsetMic, Service, ServiceEvent, ServiceOptions, SourceRequest, StreamRequest, StreamState, VolumeSync,
-};
 use bt_host::HciCapture;
 use bt_host::media::clamp_media_payload_limit;
 use codec::{CodecKind, Quality};
 use hci_transport::UsbSelector;
+use kikulink_core::{
+    HeadsetMic, Service, ServiceEvent, ServiceOptions, SourceRequest, StreamRequest, StreamState, VolumeSync,
+};
 use win_sys::bt_paired::{self, PairedDevice};
 
 const USAGE: &str = "\
@@ -620,9 +620,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--mic-output" => a.mic_output = Some(value(&mut it, "--mic-output")?),
             "--voice-codec" => {
                 let v = value(&mut it, "--voice-codec")?;
-                a.voice_codec = Some(
-                    kikulink_core::VoiceCodec::from_name(&v).ok_or("--voice-codec takes cvsd, msbc or lc3_swb")?,
-                );
+                a.voice_codec =
+                    Some(kikulink_core::VoiceCodec::from_name(&v).ok_or("--voice-codec takes cvsd, msbc or lc3_swb")?);
             }
             "--mic-gain" => {
                 let v = value(&mut it, "--mic-gain")?;
@@ -2275,6 +2274,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
         &source,
         started,
         host.stats().clone(),
+        kikulink_core::LeAudioTo::Device,
         None,
         None,
         None,

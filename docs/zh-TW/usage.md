@@ -307,6 +307,7 @@ KikuLink 也會持續記錄部分資料，即使問題只發生過一次，事�
 - 還原時，對於 Windows 曾透過此介面卡配對的裝置，KikuLink 也會將較新的配對複製到 Windows。這些裝置在 Windows 中不需重新配對即可連線。
 - **藍牙晶片** 提供 **下載韌體**、**開啟下載頁面** 與 **開啟韌體資料夾**（請參閱 [韌體](setup#firmware)）。其他廠商的介面卡會顯示韌體的來源，例如 **來自 MediaTek 的驅動程式** 或 **不需要**。
 - 韌體來自 Realtek Windows 驅動程式的 Realtek 介面卡會顯示 **使用自訂韌體**。選取 **使用驅動程式的韌體** 即可切換回來。
+- 韌體來自廠商的 Windows 驅動程式時，**韌體** 會顯示檔案名稱與驅動程式版本。
 
 {: .note }
 **限制：**還原時不會將 LE 金鑰複製到 Windows。Windows 透過 LE（LE Audio）使用的裝置，必須在 Windows 中重新配對。開發人員模式可以嘗試複製 LE 金鑰（請參閱 [偵錯](advanced#developer-debug)）。

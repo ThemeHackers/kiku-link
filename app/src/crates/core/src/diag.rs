@@ -2212,10 +2212,7 @@ mod tests {
         // A user's folder in a path without a drive: the name as 'x's,
         // one per character
         let m = mask_identifiers;
-        assert_eq!(
-            m(r"\Users\Taro Yamada\AppData\Roaming\KikuLink"),
-            r"\Users\xxxxxxxxxxx\AppData\Roaming\KikuLink"
-        );
+        assert_eq!(m(r"\Users\Taro Yamada\AppData\Roaming\KikuLink"), r"\Users\xxxxxxxxxxx\AppData\Roaming\KikuLink");
         assert_eq!(m(r"\Users\山田太郎\AppData"), r"\Users\xxxx\AppData");
         assert_eq!(m(r"/users/taro/x.txt"), r"/users/xxxx/x.txt");
         // Nobody's folders, and "Users" elsewhere
@@ -2238,10 +2235,7 @@ mod tests {
         );
         assert_eq!(m("user S-1-5-21-1-2-3-500, then"), "user <sid>, then");
         // An instance suffix after it (ipc::instance_suffix)
-        assert_eq!(
-            m(r"S-1-5-21-1-2-3-1001\x and kikulink-S-1-5-21-1-2-3-1001-dev"),
-            r"<sid>\x and kikulink-<sid>-dev"
-        );
+        assert_eq!(m(r"S-1-5-21-1-2-3-1001\x and kikulink-S-1-5-21-1-2-3-1001-dev"), r"<sid>\x and kikulink-<sid>-dev");
         // Well-known SIDs, the start of one, a longer word
         assert_eq!(m("S-1-5-18 S-1-5-32-544 S-1-5-21- S-1-"), "S-1-5-18 S-1-5-32-544 S-1-5-21- S-1-");
         assert_eq!(m("xS-1-5-21-1-2-3-4 S-1-5-21-1-2-3-4x"), "xS-1-5-21-1-2-3-4 S-1-5-21-1-2-3-4x");

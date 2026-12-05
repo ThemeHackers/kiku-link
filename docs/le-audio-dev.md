@@ -609,11 +609,16 @@ Details:
   full and then keeps it full, one completion per SDU sent.
   - On an MT7925 (issue #86) that held 12 SDUs, about 100 ms, for the rest
     of the stream.
-  - Every 2 s each CIS's fewest SDUs left after a completion are compared
-    with what the stream needs: the lead (2), the burst number and one more.
+  - Every 2 s each CIS's fewest SDUs ahead after a completion (in the
+    controller and waiting for room there) are compared with what the
+    stream needs: the lead (2), the burst number and one more.
   - 3 or more above it on every CIS in 2 windows in a row: every CIS leaves
-    out the excess, the same SDUs, so they stay in line ("SDUs stood in the
-    controller"). At most 3 times a stream.
+    out the excess from the next SDU on, by sequence number, so they stay
+    in line ("SDUs stood in the controller or waited"). Waiting SDUs go
+    first, then ones not made yet. At most 3 times a stream.
+  - Counting only the controller's queue and leaving out SDUs not made yet
+    kept the delay: the SDUs waiting behind a full queue refilled it (issue
+    #86, beta.12: 120 ms after the first trim).
 - **Waiting SDUs**: a CIS without room keeps its SDUs waiting and sends them
   once completions make room.
   - An SDU is dropped ("late") only when its interval plus a wait budget has
@@ -624,6 +629,11 @@ Details:
     during a 50-100 ms pause.
   - A CIS that never completes keeps at most budget / interval + 3 SDUs
     waiting.
+  - An SDU that another CIS sent already is not dropped: it goes late, for
+    another budget at most. The controller plays SDUs as they come, so a
+    CIS that drops one SDU more than the others plays a frame ahead of them
+    for the rest of the stream. On an MT7925 that started late, left and
+    right ended up 3 to 4 frames apart (issue #86).
   - A late run loop timer makes the missed intervals at once, skipping only
     those already past the budget.
 - **Refused sends**: BTstack's single HCI packet buffer is often taken (the
@@ -632,11 +642,16 @@ Details:
   goes again on `HCI_EVENT_TRANSPORT_PACKET_SENT`.
 - **Watchdog**: a CIS without a completion for 2 s while SDUs wait in the
   controller is stalled ("CIS 0x....: no SDU completed for 2 s").
+  - On a MediaTek controller, a CIS waits up to 6 s for its first
+    completion. An MT7925 completed the first SDU of a stream without a
+    microphone 0.1 to 2 s after the first send, and the starts that
+    reached 2 s were set up again, which cost more than the wait (issue
+    #86).
   - All CIS stalled: the stream is reported lost and set up again.
   - Some CIS stalled: the others play on, with `LeStreamStats::cis_stalled`
     and `status.le_no_audio`.
-  - A CIS stalled from the start has the session set the stream up again
-    once.
+  - A CIS stalled from the start (within 8 s) has the session set the
+    stream up again once.
 - **Logs**:
   - every LE CIS Established: "CIS 0x.... parameters: NSE, BN, FT, max PDU,
     ISO interval, transport latency, PHY";

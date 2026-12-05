@@ -683,6 +683,51 @@ impl Drop for BroadcastGuard {
     }
 }
 
+/// Writes the re-pair backups to their file (none: the file goes): `1` or
+/// `0` for due, then the backup's line
+fn save_repairs(file: &std::path::Path, kept: &[RepairBackup]) {
+    if kept.is_empty() {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                tracing::warn!("re-pair: cannot remove the backup file: {e}");
+            }
+            _ => {}
+        }
+        return;
+    }
+    let text: String = kept.iter().map(|b| format!("{} {}\n", u8::from(b.due), b.keys.to_line())).collect();
+    if let Err(e) = win_sys::dpapi::write_secret(file, text.as_bytes()) {
+        tracing::error!("re-pair: cannot write the backup file: {e}");
+    }
+}
+
+/// The re-pair backups a run before left in their file
+fn load_repairs(file: &std::path::Path) -> Vec<RepairBackup> {
+    let kept: Vec<RepairBackup> = win_sys::dpapi::read_secret(file)
+        .map(|bytes| {
+            String::from_utf8_lossy(&bytes)
+                .lines()
+                .filter_map(|l| {
+                    let (due, line) = l.split_once(' ')?;
+                    Some(RepairBackup { keys: bt_host::PairingBackup::from_line(line)?, due: due == "1" })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if !kept.is_empty() {
+        tracing::info!("re-pair: {} backup(s) wait for their device's connection", kept.len());
+    }
+    kept
+}
+
+/// The keys a re-pair took out of one device
+struct RepairBackup {
+    keys: bt_host::PairingBackup,
+    /// The device's connection after the re-pair failed: the keys go back
+    /// as soon as a stack on their adapter takes them
+    due: bool,
+}
+
 pub(crate) struct Inner {
     opts: ServiceOptions,
     pub settings: Mutex<Settings>,
@@ -758,6 +803,14 @@ pub(crate) struct Inner {
     turned_off: AtomicBool,
     /// The source the running A2DP session changes to at its next tick
     source_change: Mutex<Option<SourceRequest>>,
+    /// The keys a re-pair took out ([`Service::repair_pairing`]): put back
+    /// when the device's next connection fails, dropped once it streams
+    /// ([`Inner::settle_repair`]). Also in a file (crate::paths::
+    /// repair_backup_file), so they outlast the app closing or crashing.
+    repair_backup: Arc<Mutex<Vec<RepairBackup>>>,
+    /// The devices of the session started last (an LE Audio set: every
+    /// member): the ones its state is about
+    session_devices: Mutex<Vec<[u8; 6]>>,
     /// The LE request (another quality or latency) the running broadcast
     /// changes to at its next tick ([`Service::change_broadcast`])
     broadcast_change: Mutex<Option<bt_host::LeRequest>>,
@@ -894,12 +947,86 @@ impl Inner {
         // for a refusal by a setting, which sent nothing (a tester's clicks
         // on a refused device saved 7 and pushed the useful ones out)
         let refusal = matches!(msg.key, "error.le_audio_disabled" | "error.le_audio_developer");
-        if matches!(state, StreamState::Error | StreamState::Reconnecting) && !refusal {
+        self.settle_repair(state, refusal);
+        // A microphone that did not open (playback goes on): what went over
+        // the air too
+        let mic_failed = msg.key == "status.headset_mic_failed";
+        if (matches!(state, StreamState::Error | StreamState::Reconnecting) || mic_failed) && !refusal {
             let dir = crate::paths::recorder_dir(&self.opts.config_dir);
             let what = format!("{state:?}-{}", msg.key.trim_start_matches("error."));
             self.opts.capture.save_recent(&dir, &crate::paths::local_stamp(), &what, false);
         }
         let _ = self.events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::State(state, msg));
+    }
+
+    /// A re-pair's keys after the connection of its device that followed
+    /// it: it streams, the pairing anew worked (its keys stay); it failed,
+    /// the old keys go back where no new ones came. Another device's
+    /// session leaves them alone, and so does a refusal by a setting
+    /// (nothing was tried). Keys that cannot go back now (no stack, no
+    /// answer, another adapter) are kept and tried again at the next
+    /// state. On a thread of its own: the stack's thread may be the one
+    /// telling the state.
+    fn settle_repair(&self, state: StreamState, refusal: bool) {
+        let mut kept = self.repair_backup.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.is_empty() {
+            return;
+        }
+        let session = self.session_devices.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let file = crate::paths::repair_backup_file(&self.opts.config_dir);
+        match state {
+            StreamState::Streaming => {
+                let before = kept.len();
+                kept.retain(|b| !session.contains(&b.keys.addr));
+                if kept.len() != before {
+                    tracing::info!("re-pair: the connection after it streams; the old keys are dropped");
+                    save_repairs(&file, &kept);
+                }
+            }
+            StreamState::Error if !refusal => {
+                let mut failed = false;
+                for b in kept.iter_mut().filter(|b| !b.due && session.contains(&b.keys.addr)) {
+                    b.due = true;
+                    failed = true;
+                }
+                if failed {
+                    save_repairs(&file, &kept);
+                }
+            }
+            _ => {}
+        }
+        if !kept.iter().any(|b| b.due) {
+            return;
+        }
+        // Not waited for: whoever starts or stops the stack may be the one
+        // telling the state
+        let host = match self.host.try_lock() {
+            Ok(slot) => slot.clone(),
+            Err(_) => return,
+        };
+        let Some(host) = host else {
+            tracing::warn!("re-pair: no stack runs to put the old keys back; kept for the next one");
+            return;
+        };
+        let (due, rest): (Vec<RepairBackup>, Vec<RepairBackup>) = kept.drain(..).partition(|b| b.due);
+        *kept = rest;
+        drop(kept);
+        let store = self.repair_backup.clone();
+        std::thread::spawn(move || {
+            for b in due {
+                if host.restore_pairing(&b.keys).is_some() {
+                    continue;
+                }
+                tracing::warn!("re-pair: the old keys could not be put back now; kept for the next try");
+                let mut kept = store.lock().unwrap_or_else(|e| e.into_inner());
+                // A re-pair asked for since then has the device's keys
+                if !kept.iter().any(|k| k.keys.addr == b.keys.addr) {
+                    kept.push(b);
+                }
+            }
+            // The file had them until here: a crash meanwhile tries again
+            save_repairs(&file, &store.lock().unwrap_or_else(|e| e.into_inner()));
+        });
     }
 
     /// The settings folder (devices, profiles, pairings)
@@ -1001,7 +1128,7 @@ impl Inner {
     /// when none is chosen and none was opened yet, or with a virtual
     /// controller)
     pub(crate) fn wanted_adapter_present(&self) -> bool {
-        self.opts.hci_tcp.is_some() || crate::adapter::chosen_present(&self.broadcast_adapter())
+        self.opts.hci_tcp.is_some() || crate::adapter::chosen_present(&self.broadcast_adapter(), self.adapter_filter())
     }
 
     /// The Auracast adapter is set and not there: a broadcast would go on
@@ -1014,7 +1141,12 @@ impl Inner {
             let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
             if s.debug_mode { s.auracast_adapter_id.trim().to_string() } else { String::new() }
         };
-        !id.is_empty() && !crate::adapter::chosen_present(&id)
+        !id.is_empty() && !crate::adapter::chosen_present(&id, self.adapter_filter())
+    }
+
+    /// Settings::adapter_filter
+    fn adapter_filter(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter
     }
 
     /// The broadcast's stack is up: the adapter it opened is the one a
@@ -1213,6 +1345,8 @@ impl Inner {
             && let Some((vid, pid)) = hci_transport::usb::last_opened()
         {
             crate::adapter::save_le_audio(&self.opts.config_dir, vid, pid, capable);
+            // The firmware its loader read, for the Adapters page (#86)
+            crate::adapter::save_loaded_firmware(&self.opts.config_dir, vid, pid, &bt_host::loaded_firmware());
             // The address comes with the controller's answer, a moment after
             // init; a Realtek adapter's version once its download was read
             // back (issue #427: the first read is the ROM code's)
@@ -1813,6 +1947,7 @@ fn apply_dev_overrides(settings: &Settings) {
     bt_host::set_realign_off(debug.le_realign_off);
     crate::le_stream::set_debug(crate::le_stream::LeDebug {
         mic_preset: debug.le_mic_preset.clone(),
+        media_preset: debug.le_media_preset.clone(),
         retry_same_link: debug.le_mic_retry_same_link,
     });
 }
@@ -1835,6 +1970,7 @@ impl Service {
         }
         apply_dev_overrides(&settings);
         let codecs = crate::devices::load_codecs(&opts.config_dir);
+        let repairs = load_repairs(&crate::paths::repair_backup_file(&opts.config_dir));
         let inner = Arc::new(Inner {
             opts,
             settings: Mutex::new(settings),
@@ -1871,6 +2007,8 @@ impl Service {
             waiting: AtomicBool::new(false),
             turned_off: AtomicBool::new(false),
             source_change: Mutex::new(None),
+            repair_backup: Arc::new(Mutex::new(repairs)),
+            session_devices: Mutex::new(Vec::new()),
             broadcast_change: Mutex::new(None),
             source_kept: Mutex::new(None),
             bitpool_change: Mutex::new(None),
@@ -2281,6 +2419,12 @@ impl Service {
         self.inner.mic_test.status()
     }
 
+    /// The running microphone with `p` for now (a Bypass), not kept for
+    /// the stream's next start as [`Service::set_mic_processing`] is
+    pub fn preview_mic_processing(&self, p: ipc::MicProcessing) {
+        self.inner.apply_mic_processing(&p);
+    }
+
     /// Other processing for the headset microphone: the running microphone
     /// (classic or LE Audio) takes it with its next samples, and a stream
     /// started again for the same request keeps it
@@ -2355,11 +2499,28 @@ impl Service {
                 *last = None;
             }
         }
+        if !le_audio {
+            let mut known = self.inner.codecs.lock().unwrap_or_else(|e| e.into_inner());
+            if known.remove(&address.to_uppercase()).is_some()
+                && let Err(e) = crate::devices::save_codecs(&self.inner.opts.config_dir, &known)
+            {
+                tracing::warn!("cannot save the devices' codecs: {e}");
+            }
+        }
+        self.forget_pairing(addr, le_audio);
+    }
+
+    /// Drops the pairing keys of `addr` (`le_audio`: its LE bond and SIRK,
+    /// and a link key from its LE pairing unless its classic entry is
+    /// saved; else its link key): its next connection pairs anew. What is
+    /// saved of it otherwise stays.
+    pub fn forget_pairing(&self, addr: [u8; 6], le_audio: bool) {
+        let address = bt_host::addr_str(&addr);
         if le_audio {
             // A link key from its LE pairing (issue #86) goes with it unless
             // its classic entry is still saved and connects with that key
             let dir = &self.inner.opts.config_dir;
-            if !crate::devices::load(dir).iter().any(|d| d.address.eq_ignore_ascii_case(address)) {
+            if !crate::devices::load(dir).iter().any(|d| d.address.eq_ignore_ascii_case(&address)) {
                 self.forget_link_key_only(addr);
             }
             // Its LE bond too: nothing reconnects it, and adding it again
@@ -2375,18 +2536,38 @@ impl Service {
             }
             return;
         }
-        {
-            let mut known = self.inner.codecs.lock().unwrap_or_else(|e| e.into_inner());
-            if known.remove(&address.to_uppercase()).is_some()
-                && let Err(e) = crate::devices::save_codecs(&self.inner.opts.config_dir, &known)
-            {
-                tracing::warn!("cannot save the devices' codecs: {e}");
-            }
-        }
         // A running stack holds the keys in memory and writes them in full
         if !self.host().is_some_and(|h| h.forget_link_key(addr)) {
             bt_host::link_keys::forget(&crate::paths::link_keys_file(&self.inner.opts.config_dir), &addr);
         }
+    }
+
+    /// Takes the pairing keys of `members` out of the adapter in use (a
+    /// stack starts for it if none runs), to pair anew at the next
+    /// connection; the keys stay in memory and go back if that connection
+    /// fails ([`Inner::settle_repair`]). The other adapters' keys stay. As
+    /// in [`Service::forget_pairing`], an LE Audio entry's link key stays
+    /// while its classic entry is saved and connects with that key. How
+    /// many devices had keys.
+    pub fn repair_pairing(&self, members: &[[u8; 6]], le_audio: bool) -> Result<usize, Msg> {
+        let host = self.le_host()?;
+        let classic_saved = if le_audio { crate::devices::load(&self.inner.opts.config_dir) } else { Vec::new() };
+        let mut taken = Vec::new();
+        for m in members {
+            let address = bt_host::addr_str(m);
+            let link_key = !classic_saved.iter().any(|d| d.address.eq_ignore_ascii_case(&address));
+            match host.take_pairing(*m, link_key, le_audio) {
+                Some(b) if !b.is_empty() => taken.push(RepairBackup { keys: b, due: false }),
+                Some(_) => {}
+                None => return Err(Msg::new("error.btstack_no_answer")),
+            }
+        }
+        let n = taken.len();
+        let mut kept = self.inner.repair_backup.lock().unwrap_or_else(|e| e.into_inner());
+        kept.retain(|b| !members.contains(&b.keys.addr));
+        kept.extend(taken);
+        save_repairs(&crate::paths::repair_backup_file(&self.inner.opts.config_dir), &kept);
+        Ok(n)
     }
 
     /// Drops `addr`'s link key alone (its LE keys stay with its LE Audio
@@ -2578,6 +2759,11 @@ impl Service {
         self.inner.unlisted_keeps.lock().unwrap_or_else(|e| e.into_inner()).take();
         self.inner.apply_mic_processing(&req.mic_processing);
         *self.last_request.lock().unwrap_or_else(|e| e.into_inner()) = Some(req.clone());
+        {
+            let mut devices = self.inner.session_devices.lock().unwrap_or_else(|e| e.into_inner());
+            *devices = vec![req.device];
+            devices.extend(req.le.iter().flat_map(|le| le.extra_devices.iter().copied()));
+        }
         self.inner.turned_off.store(false, Ordering::Release);
         self.inner.stop.store(false, Ordering::Release);
         self.inner.running.store(true, Ordering::Release);
@@ -2683,6 +2869,15 @@ impl Service {
             _ => self.inner.ensure_host()?,
         };
         host.le_survey(seconds).ok_or_else(|| Msg::new("error.shared_scan_busy"))
+    }
+
+    /// The stack for work beside whatever runs (a re-pair takes the keys
+    /// out of it): the running session's, else the stack it starts
+    pub fn le_host(&self) -> Result<Arc<BtHost>, Msg> {
+        match self.host() {
+            Some(h) if self.is_running() => Ok(h),
+            _ => self.inner.ensure_host(),
+        }
     }
 
     /// Inquiry for nearby (classic) devices
@@ -3086,6 +3281,43 @@ mod tests {
         };
         let (tx, _rx) = std::sync::mpsc::channel();
         Service::new(opts, tx)
+    }
+
+    #[test]
+    fn a_repair_backup_waits_for_its_own_device() {
+        let s = service();
+        let (x, y) = ([0x11; 6], [0x22; 6]);
+        let kept = |s: &Service| -> Vec<([u8; 6], bool)> {
+            s.inner.repair_backup.lock().unwrap().iter().map(|b| (b.keys.addr, b.due)).collect()
+        };
+        s.inner
+            .repair_backup
+            .lock()
+            .unwrap()
+            .push(RepairBackup { keys: bt_host::PairingBackup::of_link_key(x, None, [7; 16], 4), due: false });
+        // Another device's session, streaming or failing, leaves it alone
+        *s.inner.session_devices.lock().unwrap() = vec![y];
+        s.inner.notify(StreamState::Streaming, Msg::new("status.ready"));
+        s.inner.notify(StreamState::Error, Msg::new("error.connect_no_answer"));
+        assert_eq!(kept(&s), [(x, false)]);
+        // Its own device: a refusal by a setting tried nothing
+        *s.inner.session_devices.lock().unwrap() = vec![x];
+        s.inner.notify(StreamState::Error, Msg::new("error.le_audio_disabled"));
+        assert_eq!(kept(&s), [(x, false)]);
+        // Its connection failed and no stack runs: kept, to go back later
+        s.inner.notify(StreamState::Error, Msg::new("error.connect_auth_failed"));
+        assert_eq!(kept(&s), [(x, true)]);
+        s.inner.notify(StreamState::Idle, Msg::new("status.ready"));
+        assert_eq!(kept(&s), [(x, true)]);
+        // In its file too: the app's next run has it
+        let file = crate::paths::repair_backup_file(&s.inner.opts.config_dir);
+        assert!(win_sys::dpapi::is_encrypted(&std::fs::read(&file).unwrap()));
+        let read: Vec<([u8; 6], bool)> = load_repairs(&file).iter().map(|b| (b.keys.addr, b.due)).collect();
+        assert_eq!(read, [(x, true)]);
+        // It streams: the pairing anew worked, the old keys are dropped
+        s.inner.notify(StreamState::Streaming, Msg::new("status.ready"));
+        assert!(kept(&s).is_empty());
+        assert!(!file.exists());
     }
 
     #[test]

@@ -20,7 +20,7 @@ use ui_model::i18n::t;
 use ui_model::links::LINKS;
 use ui_model::view::adapter::script_runnable;
 
-use super::adapter::adapter_name;
+use super::adapter::shown_name;
 use crate::app;
 use crate::core::Core;
 use crate::host;
@@ -206,7 +206,7 @@ impl Render for ChipTools {
         }
         let current = self.current(cx);
         let this = cx.weak_entity();
-        let choices = adapters.iter().map(|a| Choice::new(a.instance_id.clone(), adapter_name(a))).collect();
+        let choices = adapters.iter().map(|a| Choice::new(a.instance_id.clone(), shown_name(a, cx))).collect();
         let select = ui::select("chip-adapter", &current, choices, false, move |id: &String, _, cx| {
             let id = id.clone();
             let _ = this.update(cx, |this, cx| {

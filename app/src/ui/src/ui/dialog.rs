@@ -154,12 +154,18 @@ const QUESTION_WIDTH: Pixels = px(560.);
 /// page's width less its padding, at most [`MAX_WIDTH`]; without a page, the
 /// window's width less the same margin
 pub fn width(window: &Window, cx: &App) -> Pixels {
+    page_inner_width(window, cx).min(MAX_WIDTH)
+}
+
+/// The room a page's cards have: the page's width less its padding;
+/// without a page, the window's width less the same margin
+pub fn page_inner_width(window: &Window, cx: &App) -> Pixels {
     let viewport = window.viewport_size().width;
     let page = cx
         .try_global::<PageWidths>()
         .and_then(|p| p.0.get(&window.window_handle().window_id()).copied())
         .unwrap_or(viewport);
-    (page.min(viewport) - theme::S6 * 2.).min(MAX_WIDTH).max(px(0.))
+    (page.min(viewport) - theme::S6 * 2.).max(px(0.))
 }
 
 /// Opens the dialog. `question` and `body` run again whenever the dialog is

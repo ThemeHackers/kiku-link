@@ -1,4 +1,4 @@
-﻿; KikuLink installer (Inno Setup 7.1.0)
+; KikuLink installer (Inno Setup 7.1.0)
 ; SPDX-License-Identifier: Apache-2.0 OR MIT
 ;
 ; Built by installer/build-release.ps1 from the unpacked portable package, so
@@ -207,6 +207,8 @@ Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: "zhtw"; MessagesFile: "compiler:Languages\ChineseTraditional.isl"
 Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
+Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [CustomMessages]
 en.OtherRunning=KikuLink or A2DP Windows Bridge is still running (v1, or a copy that Setup could not close). Exit it (right-click its tray icon > Exit), then click Retry.%n%nCancel stops the installation.
@@ -219,6 +221,8 @@ zhcn.OtherRunning=KikuLink 或 A2DP Windows Bridge 仍在运行（v1，或安装
 zhtw.OtherRunning=KikuLink 或 A2DP Windows Bridge 仍在執行（v1，或安裝程式無法關閉的副本）。請以滑鼠右鍵按一下其系統匣圖示並選擇「結束」，然後按一下「重試」。%n%n按一下「取消」將停止安裝。
 uk.OtherRunning=KikuLink або A2DP Windows Bridge ще працює (v1 або копія, яку програма встановлення не змогла закрити). Закрийте програму (клацніть правою кнопкою її значок в області сповіщень > «Вийти»), потім натисніть «Повторити».%n%n«Скасувати» зупиняє встановлення.
 ru.OtherRunning=KikuLink или A2DP Windows Bridge всё ещё работает (v1 или копия, которую программа установки не смогла закрыть). Закройте программу (щёлкните правой кнопкой её значок в области уведомлений > «Выход»), затем нажмите «Повтор».%n%n«Отмена» прекращает установку.
+tr.OtherRunning=KikuLink veya A2DP Windows Bridge hâlâ çalışıyor (v1 ya da Kurulum'un kapatamadığı bir kopya). Uygulamayı kapatın (bildirim alanı simgesine sağ tıklayıp Çıkış'ı seçin), ardından Yeniden dene'ye tıklayın.%n%nİptal, kurulumu durdurur.
+ptbr.OtherRunning=O KikuLink ou o A2DP Windows Bridge ainda está em execução (v1, ou uma cópia que o instalador não conseguiu fechar). Feche o programa (clique com o botão direito no ícone na área de notificação > Sair) e clique em Repetir.%n%nClique em Cancelar para interromper a instalação.
 
 en.V1Left=A2DP Windows Bridge v1 could not be uninstalled. You can remove it later in Settings > Apps; your settings, pairings and firmware stay in either case.
 ja.V1Left=A2DP Windows Bridge v1 をアンインストールできませんでした。あとで「設定」>「アプリ」から削除できます。設定、ペアリング、ファームウェアはどちらの場合も残ります。
@@ -230,6 +234,8 @@ zhcn.V1Left=无法卸载 A2DP Windows Bridge v1。您可以稍后在“设置”
 zhtw.V1Left=無法解除安裝 A2DP Windows Bridge v1。您可以稍後在「設定」>「應用程式」中將其移除；無論如何，您的設定、配對和韌體都會保留。
 uk.V1Left=Не вдалося видалити A2DP Windows Bridge v1. Її можна видалити пізніше в розділі «Параметри» > «Програми»; ваші налаштування, сполучення та мікропрограми збережуться в будь-якому разі.
 ru.V1Left=Не удалось удалить A2DP Windows Bridge v1. Её можно удалить позже в разделе «Параметры» > «Приложения»; ваши настройки, сопряжения и прошивки сохранятся в любом случае.
+tr.V1Left=A2DP Windows Bridge v1 kaldırılamadı. Uygulamayı daha sonra Ayarlar > Uygulamalar bölümünden kaldırabilirsiniz. Ayarlarınız, eşleştirmeleriniz ve üretici yazılımınız her durumda korunur.
+ptbr.V1Left=Não foi possível desinstalar o A2DP Windows Bridge v1. Você pode removê-lo mais tarde em Configurações > Aplicativos. Suas configurações, pareamentos e firmware são mantidos de qualquer forma.
 
 en.V2Left=The previous version, A2DP Windows Bridge 2.0.x, could not be uninstalled. You can remove it later in Settings > Apps; clear "%1" there to keep your settings, pairings and firmware.
 ja.V2Left=以前のバージョン（A2DP Windows Bridge 2.0.x）をアンインストールできませんでした。あとで「設定」>「アプリ」から削除できます。設定、ペアリング、ファームウェアを残すには、そのとき「%1」のチェックを外してください。
@@ -241,6 +247,8 @@ zhcn.V2Left=无法卸载以前的版本（A2DP Windows Bridge 2.0.x）。您可�
 zhtw.V2Left=無法解除安裝先前的版本（A2DP Windows Bridge 2.0.x）。您可以稍後在「設定」>「應用程式」中將其移除；若要保留您的設定、配對和韌體，請在那時取消勾選「%1」。
 uk.V2Left=Не вдалося видалити попередню версію, A2DP Windows Bridge 2.0.x. Її можна видалити пізніше в розділі «Параметри» > «Програми»; щоб зберегти налаштування, сполучення та мікропрограми, зніміть там позначку «%1».
 ru.V2Left=Не удалось удалить предыдущую версию, A2DP Windows Bridge 2.0.x. Её можно удалить позже в разделе «Параметры» > «Приложения»; чтобы сохранить настройки, сопряжения и прошивки, снимите там флажок «%1».
+tr.V2Left=Önceki sürüm (A2DP Windows Bridge 2.0.x) kaldırılamadı. Bu sürümü daha sonra Ayarlar > Uygulamalar bölümünden kaldırabilirsiniz. Ayarlarınızı, eşleştirmelerinizi ve üretici yazılımınızı korumak için orada "%1" seçeneğinin işaretini kaldırın.
+ptbr.V2Left=Não foi possível desinstalar a versão anterior, A2DP Windows Bridge 2.0.x. Você pode removê-la mais tarde em Configurações > Aplicativos. Ao fazer isso, desmarque “%1” para manter suas configurações, pareamentos e firmware.
 
 en.UninstallChoices=Uninstall options
 ja.UninstallChoices=アンインストールのオプション
@@ -252,6 +260,8 @@ zhcn.UninstallChoices=卸载选项
 zhtw.UninstallChoices=解除安裝選項
 uk.UninstallChoices=Параметри видалення
 ru.UninstallChoices=Параметры удаления
+tr.UninstallChoices=Kaldırma seçenekleri
+ptbr.UninstallChoices=Opções de desinstalação
 
 en.UninstallChoicesLabel=Choose what is removed together with %1.
 ja.UninstallChoicesLabel=%1 と一緒に元に戻すもの、削除するものを選んでください。
@@ -263,6 +273,8 @@ zhcn.UninstallChoicesLabel=选择随 %1 一起移除的内容。
 zhtw.UninstallChoicesLabel=選擇隨 %1 一起移除的內容。
 uk.UninstallChoicesLabel=Виберіть, що видалити разом із %1.
 ru.UninstallChoicesLabel=Выберите, что удалить вместе с %1.
+tr.UninstallChoicesLabel=%1 ile birlikte nelerin kaldırılacağını seçin.
+ptbr.UninstallChoicesLabel=Escolha o que será removido junto com o %1.
 
 en.UninstallButton=&Uninstall
 ja.UninstallButton=アンインストール(&U)
@@ -274,6 +286,8 @@ zhcn.UninstallButton=卸载(&U)
 zhtw.UninstallButton=解除安裝(&U)
 uk.UninstallButton=&Видалити
 ru.UninstallButton=&Удалить
+tr.UninstallButton=&Kaldır
+ptbr.UninstallButton=&Desinstalar
 
 en.RestoreChoice=Restore the original Bluetooth driver
 ja.RestoreChoice=元の Bluetooth ドライバーに戻す
@@ -285,6 +299,8 @@ zhcn.RestoreChoice=恢复原来的蓝牙驱动程序
 zhtw.RestoreChoice=還原原本的藍牙驅動程式
 uk.RestoreChoice=Відновити початковий драйвер Bluetooth
 ru.RestoreChoice=Восстановить исходный драйвер Bluetooth
+tr.RestoreChoice=Orijinal Bluetooth sürücüsünü geri yükle
+ptbr.RestoreChoice=Restaurar o driver Bluetooth original
 
 en.RestoreChoiceText=Removes the WinUSB driver and restores the Bluetooth adapter to Windows (administrator access is required).
 ja.RestoreChoiceText=WinUSB ドライバーを外し、Bluetooth アダプターを Windows に戻します。Windows が管理者の許可を求めます。
@@ -296,6 +312,8 @@ zhcn.RestoreChoiceText=移除 WinUSB 驱动程序，将蓝牙适配器还给 Win
 zhtw.RestoreChoiceText=移除 WinUSB 驅動程式，將藍牙介面卡交還給 Windows。Windows 會要求系統管理員權限。
 uk.RestoreChoiceText=Видаляє драйвер WinUSB і повертає адаптер Bluetooth до Windows (потрібні права адміністратора).
 ru.RestoreChoiceText=Удаляет драйвер WinUSB и возвращает адаптер Bluetooth в Windows (требуются права администратора).
+tr.RestoreChoiceText=WinUSB sürücüsünü kaldırır ve Bluetooth bağdaştırıcısını Windows'a geri verir (yönetici erişimi gerekir).
+ptbr.RestoreChoiceText=Remove o driver WinUSB e devolve o adaptador Bluetooth ao Windows. O Windows pedirá permissão de administrador.
 
 en.RestoreChoiceUnrecordedText=The original driver was not recorded: removes WinUSB from the Bluetooth adapters on it and lets Windows choose their driver (administrator access is required).
 ja.RestoreChoiceUnrecordedText=元のドライバーの記録がありません。WinUSB になっている Bluetooth アダプターから WinUSB を外し、ドライバーは Windows が選びます。Windows が管理者の許可を求めます。
@@ -307,6 +325,8 @@ zhcn.RestoreChoiceUnrecordedText=没有原来驱动程序的记录：从使用 W
 zhtw.RestoreChoiceUnrecordedText=沒有原本驅動程式的記錄：從使用 WinUSB 的藍牙介面卡移除 WinUSB，由 Windows 選擇驅動程式。Windows 會要求系統管理員權限。
 uk.RestoreChoiceUnrecordedText=Початковий драйвер не записано: видаляє WinUSB з адаптерів Bluetooth, які його використовують, і дає Windows вибрати драйвер (потрібні права адміністратора).
 ru.RestoreChoiceUnrecordedText=Исходный драйвер не записан: удаляет WinUSB с адаптеров Bluetooth, которые его используют, и даёт Windows выбрать драйвер (требуются права администратора).
+tr.RestoreChoiceUnrecordedText=Orijinal sürücü kaydedilmemiş: WinUSB kullanan Bluetooth bağdaştırıcılarından WinUSB kaldırılır ve sürücüyü Windows seçer (yönetici erişimi gerekir).
+ptbr.RestoreChoiceUnrecordedText=O driver original não foi registrado. Remove o WinUSB dos adaptadores Bluetooth que o usam e deixa o Windows escolher o driver. O Windows pedirá permissão de administrador.
 
 en.DeleteChoice=Delete user data
 ja.DeleteChoice=ユーザーデータを削除する
@@ -318,6 +338,8 @@ zhcn.DeleteChoice=删除用户数据
 zhtw.DeleteChoice=刪除使用者資料
 uk.DeleteChoice=Видалити дані користувача
 ru.DeleteChoice=Удалить данные пользователя
+tr.DeleteChoice=Kullanıcı verilerini sil
+ptbr.DeleteChoice=Excluir dados do usuário
 
 en.DeleteChoiceText=Deletes settings, codecs, device pairings and downloaded firmware (%1).
 ja.DeleteChoiceText=設定、コーデック、デバイスのペアリング、ダウンロードしたファームウェアを削除します（%1）。
@@ -329,6 +351,8 @@ zhcn.DeleteChoiceText=删除设置、编解码器、设备配对和已下载的�
 zhtw.DeleteChoiceText=刪除設定、編解碼器、裝置配對和已下載的韌體（%1）。
 uk.DeleteChoiceText=Видаляє налаштування, кодеки, сполучення пристроїв і завантажені мікропрограми (%1).
 ru.DeleteChoiceText=Удаляет настройки, кодеки, сопряжения устройств и загруженные прошивки (%1).
+tr.DeleteChoiceText=Ayarları, codec'leri, cihaz eşleştirmelerini ve indirilen üretici yazılımını siler (%1).
+ptbr.DeleteChoiceText=Exclui configurações, codecs, pareamentos de dispositivos e firmware baixado (%1).
 
 en.RemoveCableChoice=Remove %1
 ja.RemoveCableChoice=%1 を削除する
@@ -340,6 +364,8 @@ zhcn.RemoveCableChoice=移除 %1
 zhtw.RemoveCableChoice=移除 %1
 uk.RemoveCableChoice=Видалити %1
 ru.RemoveCableChoice=Удалить %1
+tr.RemoveCableChoice=Kaldır: %1
+ptbr.RemoveCableChoice=Remover o %1
 
 en.RemoveCableChoiceText=Other apps may use it too. Windows asks for administrator access.
 ja.RemoveCableChoiceText=ほかのアプリも使っていることがあります。Windows が管理者の許可を求めます。
@@ -351,6 +377,8 @@ zhcn.RemoveCableChoiceText=其他应用也可能在使用它。Windows 会请求
 zhtw.RemoveCableChoiceText=其他應用程式也可能在使用它。Windows 會要求系統管理員權限。
 uk.RemoveCableChoiceText=Ним можуть користуватися й інші програми. Windows запитає права адміністратора.
 ru.RemoveCableChoiceText=Им могут пользоваться и другие приложения. Windows запросит права администратора.
+tr.RemoveCableChoiceText=Başka uygulamalar da bu sanal kabloyu kullanıyor olabilir. Windows yönetici erişimi ister.
+ptbr.RemoveCableChoiceText=Outros aplicativos também podem usá-lo. O Windows pedirá permissão de administrador.
 
 en.RemoveCableFailed=%1 could not be removed. Close the apps that use it, remove it in Settings > Apps, then restart Windows.
 ja.RemoveCableFailed=%1 を削除できませんでした。使っているアプリを閉じてから「設定 > アプリ」で削除し、Windows を再起動してください。
@@ -362,6 +390,8 @@ zhcn.RemoveCableFailed=无法移除 %1。请关闭正在使用它的应用，在
 zhtw.RemoveCableFailed=無法移除 %1。請關閉正在使用它的應用程式，在「設定 > 應用程式」中移除它，然後重新啟動 Windows。
 uk.RemoveCableFailed=Не вдалося видалити %1. Закрийте програми, які ним користуються, видаліть його в розділі «Параметри» > «Програми», потім перезавантажте Windows.
 ru.RemoveCableFailed=Не удалось удалить %1. Закройте приложения, которые им пользуются, удалите его в разделе «Параметры» > «Приложения», затем перезагрузите Windows.
+tr.RemoveCableFailed=%1 kaldırılamadı. Kabloyu kullanan uygulamaları kapatın, kabloyu Ayarlar > Uygulamalar bölümünden kaldırın, ardından Windows'u yeniden başlatın.
+ptbr.RemoveCableFailed=Não foi possível remover o %1. Feche os aplicativos que o usam, remova-o em Configurações > Aplicativos e reinicie o Windows.
 
 ; The service add-on (keyboards and mice) on the uninstall page (RemoveService)
 en.ServiceChoice=Remove the KikuLink service
@@ -374,6 +404,8 @@ zhcn.ServiceChoice=移除 KikuLink 服务
 zhtw.ServiceChoice=移除 KikuLink 服務
 uk.ServiceChoice=Видалити службу KikuLink
 ru.ServiceChoice=Удалить службу KikuLink
+tr.ServiceChoice=KikuLink hizmetini kaldır
+ptbr.ServiceChoice=Remover o serviço do KikuLink
 
 en.ServiceChoiceText=Bluetooth keyboards and mice connected through KikuLink will stop working. Windows asks for administrator access.
 ja.ServiceChoiceText=KikuLink 経由で接続している Bluetooth キーボードとマウスは使えなくなります。Windows が管理者の許可を求めます。
@@ -385,6 +417,8 @@ zhcn.ServiceChoiceText=通过 KikuLink 连接的蓝牙键盘和鼠标将停止�
 zhtw.ServiceChoiceText=透過 KikuLink 連線的藍牙鍵盤和滑鼠將停止運作。Windows 會要求系統管理員權限。
 uk.ServiceChoiceText=Клавіатури й миші Bluetooth, підключені через KikuLink, перестануть працювати. Windows запитає права адміністратора.
 ru.ServiceChoiceText=Клавиатуры и мыши Bluetooth, подключённые через KikuLink, перестанут работать. Windows запросит права администратора.
+tr.ServiceChoiceText=KikuLink üzerinden bağlanan Bluetooth klavye ve fareler çalışmayı durdurur. Windows yönetici erişimi ister.
+ptbr.ServiceChoiceText=Teclados e mouses Bluetooth conectados pelo KikuLink deixarão de funcionar. O Windows pedirá permissão de administrador.
 
 en.ServiceRemoveFailed=The KikuLink service could not be removed, so KikuLink was not uninstalled. Uninstall KikuLink again and choose Yes when Windows asks for administrator access.
 ja.ServiceRemoveFailed=KikuLink サービスを削除できなかったため、アンインストールを中止しました。何も削除されていません。もう一度アンインストールし、Windows が管理者の許可を求めたら「はい」を選んでください。
@@ -396,6 +430,8 @@ zhcn.ServiceRemoveFailed=无法移除 KikuLink 服务，因此卸载已停止，
 zhtw.ServiceRemoveFailed=無法移除 KikuLink 服務，因此解除安裝已停止，未移除任何內容。請再次解除安裝 KikuLink，並在 Windows 要求系統管理員權限時選擇「是」。
 uk.ServiceRemoveFailed=Не вдалося видалити службу KikuLink, тому видалення зупинено й нічого не видалено. Видаліть KikuLink ще раз і виберіть «Так», коли Windows запитає права адміністратора.
 ru.ServiceRemoveFailed=Не удалось удалить службу KikuLink, поэтому удаление остановлено и ничего не удалено. Удалите KikuLink ещё раз и выберите «Да», когда Windows запросит права администратора.
+tr.ServiceRemoveFailed=KikuLink hizmeti kaldırılamadığı için KikuLink kaldırılmadı. KikuLink''ı yeniden kaldırın ve Windows yönetici erişimi istediğinde Evet''i seçin.
+ptbr.ServiceRemoveFailed=Não foi possível remover o serviço do KikuLink, por isso a desinstalação foi interrompida e nada foi removido. Desinstale o KikuLink novamente e escolha Sim quando o Windows pedir permissão de administrador.
 
 en.RestoreFailed=The adapter could not be given back to Windows completely: it may be unplugged, or Windows chose WinUSB again. Plug it in, right-click it in Device Manager, choose Uninstall device, then unplug and replug it (see "By hand in Device Manager" in the setup guide).
 ja.RestoreFailed=アダプターを Windows に戻しきれませんでした。アダプターが抜かれているか、Windows がまた WinUSB を選んだ可能性があります。アダプターを挿した状態でデバイス マネージャーを開き、アダプターを右クリックして「デバイスのアンインストール」を選んでから、抜いて挿し直してください（セットアップガイドの「デバイス マネージャーで手動で行う」を参照）。
@@ -407,6 +443,8 @@ zhcn.RestoreFailed=未能将适配器完全还给 Windows：适配器可能已�
 zhtw.RestoreFailed=無法將介面卡完全交還給 Windows：介面卡可能已拔除，或 Windows 再次選擇了 WinUSB。請插入介面卡，在裝置管理員中以滑鼠右鍵按一下它，選擇「解除安裝裝置」，然後拔除並重新插入（請參閱設定指南中的「在裝置管理員中手動操作」）。
 uk.RestoreFailed=Не вдалося повністю повернути адаптер до Windows: можливо, його від'єднано або Windows знову вибрала WinUSB. Під'єднайте адаптер, клацніть його правою кнопкою в диспетчері пристроїв, виберіть «Видалити пристрій», потім від'єднайте й під'єднайте його знову (див. «Вручну в диспетчері пристроїв» у посібнику з налаштування).
 ru.RestoreFailed=Не удалось полностью вернуть адаптер в Windows: возможно, он отключён или Windows снова выбрала WinUSB. Подключите адаптер, щёлкните его правой кнопкой в диспетчере устройств, выберите «Удалить устройство», затем отключите и снова подключите его (см. «Вручную в диспетчере устройств» в руководстве по настройке).
+tr.RestoreFailed=Bağdaştırıcı Windows'a tamamen geri verilemedi: bağdaştırıcı takılı olmayabilir veya Windows yeniden WinUSB'yi seçmiş olabilir. Bağdaştırıcıyı takın, Aygıt Yöneticisi'nde sağ tıklayıp Cihazı kaldır'ı seçin, ardından çıkarıp yeniden takın (kurulum kılavuzundaki "Aygıt Yöneticisi'nde el ile" bölümüne bakın).
+ptbr.RestoreFailed=Não foi possível devolver o adaptador totalmente ao Windows. O adaptador pode estar desconectado, ou o Windows escolheu o WinUSB de novo. Conecte o adaptador, clique nele com o botão direito no Gerenciador de Dispositivos e escolha Desinstalar dispositivo. Depois, desconecte e reconecte o adaptador (consulte “Manualmente no Gerenciador de Dispositivos” no guia de configuração).
 
 ; The Start Menu task, beside Setup's own CreateDesktopIcon (worded as each
 ; language's CreateDesktopIcon)
@@ -420,6 +458,8 @@ zhcn.CreateStartMenuIcon=创建开始菜单快捷方式(&S)
 zhtw.CreateStartMenuIcon=建立開始功能表圖示(&S)
 uk.CreateStartMenuIcon=Створити ярлик у меню «&Пуск»
 ru.CreateStartMenuIcon=Создать ярлык в меню «&Пуск»
+tr.CreateStartMenuIcon=&Başlat menüsü kısayolu oluştur
+ptbr.CreateStartMenuIcon=Criar um atalho no &Menu Iniciar
 
 ; The app's language code (app/lang, settings.rs LANGUAGES) of each one
 en.AppLanguage=en
@@ -432,6 +472,8 @@ zhcn.AppLanguage=zh-CN
 zhtw.AppLanguage=zh-TW
 uk.AppLanguage=uk
 ru.AppLanguage=ru
+tr.AppLanguage=tr
+ptbr.AppLanguage=pt-BR
 
 ; The Ready page, when an earlier version is uninstalled first (ReadyNote)
 en.OldVersionsText=Setup first uninstalls the earlier versions found on this PC (%1). Your settings, device pairings and firmware are kept.
@@ -444,6 +486,8 @@ zhcn.OldVersionsText=安装程序会先卸载此电脑上的早期版本（%1）
 zhtw.OldVersionsText=安裝程式會先解除安裝此電腦上的舊版本（%1）。您的設定、裝置配對和韌體都會保留。
 uk.OldVersionsText=Спочатку програма встановлення видалить попередні версії, знайдені на цьому ПК (%1). Ваші налаштування, сполучення пристроїв і мікропрограми збережуться.
 ru.OldVersionsText=Сначала программа установки удалит предыдущие версии, найденные на этом ПК (%1). Ваши настройки, сопряжения устройств и прошивки сохранятся.
+tr.OldVersionsText=Kurulum önce bu bilgisayarda bulunan eski sürümleri kaldırır (%1). Ayarlarınız, cihaz eşleştirmeleriniz ve üretici yazılımınız korunur.
+ptbr.OldVersionsText=Primeiro, o instalador desinstala as versões anteriores encontradas neste computador (%1). Suas configurações, pareamentos de dispositivos e firmware são mantidos.
 
 en.OldV1=A2DP Windows Bridge v1
 ja.OldV1=A2DP Windows Bridge v1
@@ -455,6 +499,8 @@ zhcn.OldV1=A2DP Windows Bridge v1
 zhtw.OldV1=A2DP Windows Bridge v1
 uk.OldV1=A2DP Windows Bridge v1
 ru.OldV1=A2DP Windows Bridge v1
+tr.OldV1=A2DP Windows Bridge v1
+ptbr.OldV1=A2DP Windows Bridge v1
 
 en.OldNsis=A2DP Windows Bridge 2.0.0 to 2.0.2-beta.5
 ja.OldNsis=A2DP Windows Bridge 2.0.0 から 2.0.2-beta.5 まで
@@ -466,6 +512,8 @@ zhcn.OldNsis=A2DP Windows Bridge 2.0.0 至 2.0.2-beta.5
 zhtw.OldNsis=A2DP Windows Bridge 2.0.0 至 2.0.2-beta.5
 uk.OldNsis=A2DP Windows Bridge від 2.0.0 до 2.0.2-beta.5
 ru.OldNsis=A2DP Windows Bridge с 2.0.0 по 2.0.2-beta.5
+tr.OldNsis=A2DP Windows Bridge 2.0.0 - 2.0.2-beta.5
+ptbr.OldNsis=A2DP Windows Bridge 2.0.0 a 2.0.2-beta.5
 
 en.OldV2=A2DP Windows Bridge 2.0.x
 ja.OldV2=A2DP Windows Bridge 2.0.x
@@ -477,6 +525,8 @@ zhcn.OldV2=A2DP Windows Bridge 2.0.x
 zhtw.OldV2=A2DP Windows Bridge 2.0.x
 uk.OldV2=A2DP Windows Bridge 2.0.x
 ru.OldV2=A2DP Windows Bridge 2.0.x
+tr.OldV2=A2DP Windows Bridge 2.0.x
+ptbr.OldV2=A2DP Windows Bridge 2.0.x
 
 en.OldSep=,%_
 ja.OldSep=、
@@ -488,6 +538,8 @@ zhcn.OldSep=、
 zhtw.OldSep=、
 uk.OldSep=,%_
 ru.OldSep=,%_
+tr.OldSep=,%_
+ptbr.OldSep=,%_
 
 ; An update's wording (UpdateWording), in place of Setup's installation messages
 en.UpdateTitle=Update - %1
@@ -500,6 +552,8 @@ zhcn.UpdateTitle=更新 - %1
 zhtw.UpdateTitle=更新 - %1
 uk.UpdateTitle=Оновлення — %1
 ru.UpdateTitle=Обновление — %1
+tr.UpdateTitle=Güncelleştirme - %1
+ptbr.UpdateTitle=Atualização - %1
 
 en.UpdateButton=&Update
 ja.UpdateButton=アップデート(&U)
@@ -511,6 +565,8 @@ zhcn.UpdateButton=更新(&U)
 zhtw.UpdateButton=更新(&U)
 uk.UpdateButton=&Оновити
 ru.UpdateButton=&Обновить
+tr.UpdateButton=&Güncelleştir
+ptbr.UpdateButton=&Atualizar
 
 en.UpdateReady=Ready to Update
 ja.UpdateReady=アップデート準備完了
@@ -522,6 +578,8 @@ zhcn.UpdateReady=准备更新
 zhtw.UpdateReady=準備更新
 uk.UpdateReady=Усе готово до оновлення
 ru.UpdateReady=Всё готово к обновлению
+tr.UpdateReady=Güncelleştirmeye hazır
+ptbr.UpdateReady=Pronto para Atualizar
 
 en.UpdateReadyLabel1=Setup is now ready to begin updating %1 on your computer.
 ja.UpdateReadyLabel1=%1 のアップデートを開始する準備ができました。
@@ -533,6 +591,8 @@ zhcn.UpdateReadyLabel1=安装程序现在准备开始更新您电脑上的 %1。
 zhtw.UpdateReadyLabel1=安裝程式現在準備開始更新您電腦上的 %1。
 uk.UpdateReadyLabel1=Програма готова розпочати оновлення %1 на вашому комп'ютері.
 ru.UpdateReadyLabel1=Программа установки готова начать обновление %1 на вашем компьютере.
+tr.UpdateReadyLabel1=Kurulum, bilgisayarınızdaki %1 uygulamasını güncelleştirmeye hazır.
+ptbr.UpdateReadyLabel1=O instalador está pronto para começar a atualizar o %1 no seu computador.
 
 en.UpdateReadyLabel2=Click Update to continue with the update, or click Back if you want to review or change any settings.
 ja.UpdateReadyLabel2=アップデートを続行するには「アップデート」を、設定を確認または変更するには「戻る」をクリックしてください。
@@ -544,6 +604,8 @@ zhcn.UpdateReadyLabel2=单击“更新”继续更新，或单击“上一步”
 zhtw.UpdateReadyLabel2=按一下「更新」繼續更新，或按一下「上一步」檢視或變更設定。
 uk.UpdateReadyLabel2=Натисніть «Оновити» для продовження оновлення, або «Назад», якщо ви бажаєте переглянути або змінити налаштування.
 ru.UpdateReadyLabel2=Нажмите «Обновить», чтобы продолжить, или «Назад», если вы хотите просмотреть или изменить настройки.
+tr.UpdateReadyLabel2=Güncelleştirmeye devam etmek için Güncelleştir'e, ayarları gözden geçirmek veya değiştirmek için Geri'ye tıklayın.
+ptbr.UpdateReadyLabel2=Clique em Atualizar para continuar com a atualização ou clique em Voltar se quiser revisar ou alterar alguma configuração.
 
 en.UpdatePreparing=Preparing to Update
 ja.UpdatePreparing=アップデートの準備中
@@ -555,6 +617,8 @@ zhcn.UpdatePreparing=正在准备更新
 zhtw.UpdatePreparing=正在準備更新
 uk.UpdatePreparing=Підготовка до оновлення
 ru.UpdatePreparing=Подготовка к обновлению
+tr.UpdatePreparing=Güncelleştirme hazırlanıyor
+ptbr.UpdatePreparing=Preparando para Atualizar
 
 en.UpdatePreparingDesc=Setup is preparing to update %1 on your computer.
 ja.UpdatePreparingDesc=%1 をアップデートする準備をしています。
@@ -566,6 +630,8 @@ zhcn.UpdatePreparingDesc=安装程序正在准备更新您电脑上的 %1。
 zhtw.UpdatePreparingDesc=安裝程式正在準備更新您電腦上的 %1。
 uk.UpdatePreparingDesc=Програма встановлення готується до оновлення %1 на вашому комп'ютері.
 ru.UpdatePreparingDesc=Программа установки подготавливается к обновлению %1 на вашем компьютере.
+tr.UpdatePreparingDesc=Kurulum, bilgisayarınızdaki %1 uygulamasını güncelleştirmeye hazırlanıyor.
+ptbr.UpdatePreparingDesc=O instalador está se preparando para atualizar o %1 no seu computador.
 
 en.UpdateInstalling=Updating
 ja.UpdateInstalling=アップデート中
@@ -577,6 +643,8 @@ zhcn.UpdateInstalling=正在更新
 zhtw.UpdateInstalling=正在更新
 uk.UpdateInstalling=Оновлення
 ru.UpdateInstalling=Обновление
+tr.UpdateInstalling=Güncelleştiriliyor
+ptbr.UpdateInstalling=Atualizando
 
 en.UpdateInstallingLabel=Please wait while Setup updates %1 on your computer.
 ja.UpdateInstallingLabel=%1 をアップデートしています。しばらくお待ちください。
@@ -588,6 +656,8 @@ zhcn.UpdateInstallingLabel=安装程序正在更新您电脑上的 %1，请稍�
 zhtw.UpdateInstallingLabel=安裝程式正在更新您電腦上的 %1，請稍候。
 uk.UpdateInstallingLabel=Будь ласка, зачекайте, поки %1 оновиться на вашому комп'ютері.
 ru.UpdateInstallingLabel=Пожалуйста, подождите, пока %1 обновится на вашем компьютере.
+tr.UpdateInstallingLabel=Kurulum bilgisayarınızdaki %1 uygulamasını güncelleştirirken lütfen bekleyin.
+ptbr.UpdateInstallingLabel=Aguarde enquanto o instalador atualiza o %1 no seu computador.
 
 en.UpdateFinishedHeading=%1 has been updated
 ja.UpdateFinishedHeading=%1 のアップデートが完了しました
@@ -599,6 +669,8 @@ zhcn.UpdateFinishedHeading=%1 已更新
 zhtw.UpdateFinishedHeading=%1 已更新
 uk.UpdateFinishedHeading=%1 оновлено
 ru.UpdateFinishedHeading=Программа %1 обновлена
+tr.UpdateFinishedHeading=%1 güncelleştirildi
+ptbr.UpdateFinishedHeading=O %1 foi atualizado
 
 en.UpdateFinishedLabel=Setup has finished updating %1 on your computer to version %2.
 ja.UpdateFinishedLabel=%1 をバージョン %2 にアップデートしました。
@@ -610,6 +682,8 @@ zhcn.UpdateFinishedLabel=安装程序已将您电脑上的 %1 更新到版本 %2
 zhtw.UpdateFinishedLabel=安裝程式已將您電腦上的 %1 更新至版本 %2。
 uk.UpdateFinishedLabel=Оновлення %1 на вашому комп'ютері до версії %2 завершено.
 ru.UpdateFinishedLabel=Программа %1 на вашем компьютере обновлена до версии %2.
+tr.UpdateFinishedLabel=Kurulum, bilgisayarınızdaki %1 uygulamasını %2 sürümüne güncelleştirdi.
+ptbr.UpdateFinishedLabel=O instalador terminou de atualizar o %1 no seu computador para a versão %2.
 
 [Tasks]
 ; Both checked; an update keeps the previous choice (UsePreviousTasks), an
@@ -806,10 +880,10 @@ var
   I, W, Code: Integer;
 begin
   { The [Languages] above, each in its own language }
-  Names := ['en', 'ja', 'de', 'fr', 'es', 'ko', 'zhcn', 'zhtw', 'uk', 'ru'];
+  Names := ['en', 'ja', 'de', 'fr', 'es', 'ko', 'zhcn', 'zhtw', 'uk', 'ru', 'tr', 'ptbr'];
   { Their AppLanguage }
-  Codes := ['en', 'ja', 'de', 'fr', 'es', 'ko', 'zh-CN', 'zh-TW', 'uk', 'ru'];
-  Captions := ['English', '日本語', 'Deutsch', 'Français', 'Español', '한국어', '简体中文', '繁體中文', 'Українська', 'Русский'];
+  Codes := ['en', 'ja', 'de', 'fr', 'es', 'ko', 'zh-CN', 'zh-TW', 'uk', 'ru', 'tr', 'pt-BR'];
+  Captions := ['English', '日本語', 'Deutsch', 'Français', 'Español', '한국어', '简体中文', '繁體中文', 'Українська', 'Русский', 'Türkçe', 'Português (Brasil)'];
   Form := CreateCustomForm(320, 80, False, False);
   try
     Form.Caption := SetupMessage(msgSelectLanguageTitle);

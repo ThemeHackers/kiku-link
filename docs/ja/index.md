@@ -40,7 +40,7 @@ KikuLink は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** など�
 | SBC | 最大約 345 kbps | 44.1/48 kHz | 16 bit | 約 150 ms |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
-| SSC (Samsung) | 192 kbps（96 kHz: 584）、ABR で 88 まで（96 kHz: 152） | 44.1/48/96 kHz | 16/24 bit | -- |
+| SSC | 192 kbps（96 kHz: 584）、ABR で 88 まで（96 kHz: 152） | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3（LE Audio） 🧪 | 1 チャネルあたり 32--124 kbps | 16/24/32/48 kHz | 16 bit | 約 140 ms |
 | LC3 LL（LE Audio GMAP） 🧪 | 1 チャネルあたり 64--96 kbps | 32/48 kHz | 16 bit | 約 30 ms |
 
@@ -79,10 +79,10 @@ KikuLink は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** など�
 | Opus | Android の A2DP Opus。48 kHz、ステレオ 256 kbps。自動選択では aptX Adaptive の次 |
 | SBC XQ | Sony WH-1000XM4 で確認済み（552 kbps）。ヘッドホンが拒否した場合は SBC で接続 |
 | FastStream | 音楽のみ。自動選択では選ばれない |
-| SSC (Samsung) | Galaxy Buds 向け。開発者モードのみ。自動選択では選ばれない |
+| SSC | Galaxy Buds 向け。Galaxy Buds 2 で確認済み（48 kHz、24 bit、192 kbps）。開発者モードのみ。自動選択では選ばれない |
 
 {: .warning }
-**aptX HD・aptX Low Latency・Opus・Opus 05・SSC・FastStream** は、実際のヘッドホンではまだ検証していません。
+**aptX HD・aptX Low Latency・Opus・Opus 05・FastStream** は、実際のヘッドホンではまだ検証していません。
 
 ## オーディオキャプチャモード
 
@@ -104,7 +104,7 @@ KikuLink は、**LDAC@96 kHz**、**LHDC V5@192 kHz**、**aptX Adaptive** など�
 - **通信品質と Wi-Fi チャネルの回避**（[使い方](usage#link-quality)）
 - **自動更新**: オーディオデバイスが切断されるまで待ってから更新（[使い方](usage#updates)）
 - **診断**: 不具合報告用
-- **10 言語**: 英語、日本語、中国語（簡体字 / 繁体字）、韓国語、ドイツ語、フランス語、スペイン語、ウクライナ語、ロシア語
+- **12 言語**: 英語、日本語、中国語（簡体字 / 繁体字）、韓国語、ドイツ語、フランス語、スペイン語、ウクライナ語、ロシア語、トルコ語、ポルトガル語（ブラジル）
 - **LE Audio**（実験的、開発者モード）（[使い方](usage#le-audio)）
 
 ## 動作の仕組み

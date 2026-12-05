@@ -709,6 +709,26 @@ impl VoiceLink {
         self.app_checked = Instant::now();
         let (sink, mut consumer) = UplinkSink::new(rate, UPLINK_CAPACITY_MS);
         consumer.set_tap(self.tap.clone());
+        // The playback EQ on what the headphones play during the call, as
+        // A2DP's and LE Audio's encode threads have it (the device's, or the
+        // call codec's own)
+        let mut eq = pipeline::eq::EqProcessor::new(crate::media_eq::handle(), rate, 1);
+        let mut buf = vec![0f32; (rate as usize / 50).max(1)];
+        consumer.set_process(Box::new(move |samples: &mut [i16]| {
+            if !eq.active() {
+                return;
+            }
+            for chunk in samples.chunks_mut(buf.len()) {
+                let b = &mut buf[..chunk.len()];
+                for (f, &s) in b.iter_mut().zip(chunk.iter()) {
+                    *f = f32::from(s) / 32768.0;
+                }
+                eq.process(b);
+                for (s, &f) in chunk.iter_mut().zip(b.iter()) {
+                    *s = (f * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+                }
+            }
+        }));
         // The Measurements spectrum shows what goes to the voice codec
         let mut keeper = pipeline::measure::Keeper::new(pipeline::measure::Side::Input);
         consumer.set_watch(Box::new(move |rate, samples| keeper.keep_mono(rate, samples)));
@@ -841,6 +861,7 @@ impl VoiceLink {
             link: "hfp".into(),
             rate: codec.rate(),
             mic_device_id: self.target.device_id().to_string(),
+            frame_us: 0,
         })
     }
 

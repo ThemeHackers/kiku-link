@@ -367,7 +367,7 @@ cargo test -p bt-host
 10. `app/src/core/src/state.rs` 的 `vendor_note()`：從 `MediaTek | Qualcomm` 分支中拆出一個使用新鍵 `firmware.vendor_<vendor>` 的分支，並加入測試。
     - 在這個分支之前，函式會對 `chip_supported` 拒絕的晶片傳回 `firmware.vendor_unsupported`，因此該廠商的其他晶片仍會顯示原本的說明。
     - **介面卡** 畫面會為說明不是 `firmware.vendor_unsupported` 的每張介面卡提供 WinUSB。
-11. `app/lang/*.json`（全部 10 種語言，每個檔案的同一行）：新增鍵，比照 Intel 的鍵（「Intel 介面卡。…」）。
+11. `app/lang/*.json`（全部 12 種語言，每個檔案的同一行）：新增鍵，比照 Intel 的鍵（「Intel 介面卡。…」）。
     - 提到按鈕或資料夾時，請使用同一檔案中該語言的用語（韌體資料夾的按鈕為 `firmware.open_folder`）。
     - 整個廠商：從 `firmware.vendor_unsupported` 中移除廠商名稱。
     - 部分晶片：保留名稱，因為該廠商的其他晶片仍會顯示這段文字。

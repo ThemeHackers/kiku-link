@@ -15,7 +15,7 @@ differ: number,
 /**
  * Only KikuLink has keys of the device
  */
-only_kikulink: number,
+only_kikulink: number, 
 /**
  * Only Windows has keys of the device (for this adapter)
  */

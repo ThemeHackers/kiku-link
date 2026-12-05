@@ -41,13 +41,7 @@ unsafe extern "C" {
     fn kikulink_msbc_decoder_free(decoder: *mut c_void);
 
     fn kikulink_cvsd_plc_new() -> *mut c_void;
-    fn kikulink_cvsd_plc_process(
-        plc: *mut c_void,
-        bad_frame: c_int,
-        input: *mut i16,
-        num_samples: u16,
-        out: *mut i16,
-    );
+    fn kikulink_cvsd_plc_process(plc: *mut c_void, bad_frame: c_int, input: *mut i16, num_samples: u16, out: *mut i16);
     fn kikulink_cvsd_plc_stats(plc: *mut c_void, good: *mut u32, bad: *mut u32);
     fn kikulink_cvsd_plc_free(plc: *mut c_void);
 }
@@ -152,9 +146,7 @@ impl MsbcDecoder {
     pub fn stats(&self) -> MsbcStats {
         let mut s = MsbcStats::default();
         // SAFETY: live decoder; four valid u32 out pointers
-        unsafe {
-            kikulink_msbc_decoder_stats(self.0.as_ptr(), &mut s.good, &mut s.bad, &mut s.zero, &mut s.overflow)
-        };
+        unsafe { kikulink_msbc_decoder_stats(self.0.as_ptr(), &mut s.good, &mut s.bad, &mut s.zero, &mut s.overflow) };
         s
     }
 }

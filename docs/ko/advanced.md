@@ -27,7 +27,7 @@ nav_order: 2.3
 
 - [개발자](#developer) 화면
 - 코덱 설정의 SBC **프레임 구성**([코덱 옵션](#developer-codec-options) 참조)
-- **Opus (PipeWire)** 코덱과 **SSC (Samsung)** 코덱
+- **Opus (PipeWire)** 코덱과 **SSC** 코덱
 - **오디오 장치**의 **서비스** 태그에 있는 페어링 키([서비스와 페어링 키](#shared-pairing) 참조)
 - **어댑터**의 **칩 정보 읽기**([칩](#developer-chip) 참조)
 - LE Audio([LE Audio](usage#le-audio) 참조)
@@ -42,7 +42,6 @@ nav_order: 2.3
 | 설정 | 기능 | 기본값 |
 |:-----|:-----|:-------|
 | **볼륨 믹서 사용** | **볼륨 믹서** 화면, 플라이아웃의 앱 목록, 출력 음소거를 추가합니다([볼륨 믹서와 출력 음소거](#volume-mixer) 참조). 권장하지 않습니다. PC 스피커를 조용히 하려면 VB-CABLE이 더 좋은 방법입니다 | 꺼짐 |
-| **크로스피드** | 헤드폰 소리를 스피커에 가깝게 만듭니다. 프리셋 주파수보다 낮은 소리에서는 각 귀에 반대쪽 채널 소리가 조금 들립니다. 프리셋은 bs2b의 값입니다: 기본값(700Hz, 4.5dB), Chu Moy(700Hz, 6dB), Jan Meier(650Hz, 9.5dB). 스테레오 스트림에만 적용됩니다. 변경 사항은 바로 적용됩니다 | 끔 |
 | **소스 목록에 모든 오디오 장치 표시** | **오디오 장치**의 **출력 소스**와 **입력 소스**에 맞지 않는 장치까지 모든 장치가 나타납니다([소스 목록의 모든 오디오 장치](#every-audio-device) 참조) | 꺼짐 |
 | **가상 오디오 장치 경고 숨기기** | VB-Audio 케이블이 없을 때의 경고를 숨깁니다([가상 케이블](usage#virtual-cables) 참조) | 꺼짐 |
 | **업데이트 확인 시 알파 버전 포함** | 알파 릴리스도 제안합니다. 알파는 베타 사이에 나오는 빌드(예: 새 칩 지원)로, 더 자주 나오지만 테스트는 덜 되어 있습니다 | 알파 빌드에서는 켜짐 |
@@ -163,12 +162,12 @@ Opus 05는 PipeWire 고유의 A2DP Opus 벤더 코덱입니다(벤더 ID 0x00000
 
 PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Opus(`opus_g`)를 디코딩합니다. 두 코덱 모두 KikuLink로는 아직 시험하지 않았습니다.
 
-### SSC (Samsung) {#ssc}
+### SSC {#ssc}
 
-- **SSC (Samsung)** 카드는 Galaxy Buds용 Samsung 코덱입니다. SSC는 Samsung Scalable Codec의 약자입니다. Samsung은 24비트 모드를 Samsung Seamless Codec이라고 부릅니다.
+- **SSC** 카드는 Galaxy Buds용 Samsung 코덱입니다. SSC는 Samsung Scalable Codec의 약자입니다. Samsung은 24비트 모드를 Samsung Seamless Codec이라고 부릅니다.
 - 이 카드는 개발자 모드에서만 표시됩니다.
 - SSC는 어느 위치에 있든 직접 골랐을 때만 사용됩니다. 개발자 모드가 꺼져 있으면 골라도 사용되지 않습니다.
-- SSC는 아직 Galaxy Buds로 시험하지 않았습니다. 가상 싱크를 상대로 한 엔드투엔드 테스트는 통과했으며, 디코딩한 스트림이 테스트 톤과 일치합니다.
+- SSC는 Galaxy Buds 2에서 재생됩니다([검증된 하드웨어](hardware#headphones) 참고). 다른 Galaxy Buds 모델은 아직 시험하지 않았습니다.
 
 | 샘플링 속도 | 비트 심도 | 비트레이트 | ABR 사용 시 |
 |:--|:--|:--|:--|
@@ -180,6 +179,8 @@ PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Op
 - 44.1 kHz와 48 kHz에서는 이어폰이 192 kbps를 알리지 않으면 SSC가 128 kbps로 동작합니다.
 - **ABR**은 연결이 혼잡하면 비트레이트를 낮추고, 연결이 회복되면 다시 높입니다. Galaxy 휴대폰도 같은 방식으로 동작합니다.
 - 명령줄에서는 `-c ssc`를 사용합니다. 96 kHz로 보내려면 `--rate 96000`을 추가하세요.
+- 44.1 kHz와 48 kHz에서는 192 kbps가 가장 높은 비트레이트입니다. 192 kbps를 넘는 것은 96 kHz 모드뿐이며, 96 kHz 모드를 알리는 이어폰에서만 쓸 수 있습니다.
+- Galaxy Buds 2는 16비트 44.1 kHz와 48 kHz, 24비트 48 kHz를 알리지만 96 kHz 모드는 알리지 않습니다. 그래서 Galaxy Buds 2에서는 SSC가 48 kHz, 24비트, 192 kbps로 동작합니다.
 - KikuLink는 Samsung과 제휴 관계가 없으며, KikuLink의 SSC 지원은 Samsung의 인증을 받지 않았습니다.
 
 ### OPPO Hi-Res {#oppo-hi-res-again}
@@ -187,6 +188,14 @@ PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Op
 LHDC V5 설정의 **Hi-Res 다시 요청**을 누르면 장치가 알린 내용과 이미 요청한 기록을 잊습니다. 그러면 다음 연결 때 다시 요청합니다([OPPO Hi-Res](usage#oppo-hi-res) 참조).
 
 ## 오디오 장치 옵션 {#developer-audio-options}
+
+### 크로스피드 {#crossfeed}
+
+개발자 모드에서는 **오디오 장치**의 각 장치에서 **이퀄라이저** 아래에 **크로스피드** 설정이 있습니다. 헤드폰 소리가 스피커에 가까워집니다. 프리셋 주파수보다 낮은 소리에서는 각 귀에 반대쪽 채널 소리가 조금 들립니다.
+
+- 프리셋은 bs2b에서 가져왔습니다: **기본값**(700Hz, 4.5dB), **Chu Moy**(700Hz, 6dB), **Jan Meier**(650Hz, 9.5dB).
+- 플라이아웃에는 사용 중인 장치의 **크로스피드** 스위치가 있습니다. 꺼도 프리셋은 유지됩니다.
+- 크로스피드는 스테레오 스트림에만 적용됩니다. 변경 사항은 재생 중에도 바로 적용됩니다.
 
 ### Windows 기본 장치 {#developer-default-devices}
 

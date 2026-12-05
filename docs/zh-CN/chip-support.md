@@ -367,7 +367,7 @@ cargo test -p bt-host
 10. `app/src/core/src/state.rs` 的 `vendor_note()`：从 `MediaTek | Qualcomm` 分支中拆出一个使用新键 `firmware.vendor_<vendor>` 的分支，并添加测试。
     - 对于 `chip_supported` 拒绝的芯片，该函数会在该分支之前返回 `firmware.vendor_unsupported`，因此该厂商的其他芯片仍保留该说明。
     - 适配器页面会为说明不是 `firmware.vendor_unsupported` 的所有适配器提供 WinUSB。
-11. `app/lang/*.json`（全部 10 种语言，每个文件中位于同一行）：新键，写法参照 Intel 的那条（“Intel 适配器。…”）。
+11. `app/lang/*.json`（全部 12 种语言，每个文件中位于同一行）：新键，写法参照 Intel 的那条（“Intel 适配器。…”）。
     - 其中提到按钮或文件夹时，使用同一文件中该语言自己的措辞（固件文件夹的按钮是 `firmware.open_folder`）。
     - 整个厂商：把它的名称从 `firmware.vendor_unsupported` 中去掉。
     - 部分芯片：保留在那里，因为该厂商的其他芯片仍会显示这段文字。

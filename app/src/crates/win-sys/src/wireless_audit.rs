@@ -194,11 +194,8 @@ impl WirelessDeviceWatch {
     /// Bluetooth radios. `on_change` runs on a Windows thread-pool thread and
     /// must return quickly (e.g. send on a channel).
     pub fn new(on_change: impl Fn() + Send + Sync + 'static) -> Result<WirelessDeviceWatch, String> {
-        let classes: [GUID; 3] = [
-            GUID_DEVINTERFACE_USB_DEVICE,
-            GUID_DEVINTERFACE_USB_HUB,
-            GUID_BTHPORT_DEVICE_INTERFACE,
-        ];
+        let classes: [GUID; 3] =
+            [GUID_DEVINTERFACE_USB_DEVICE, GUID_DEVINTERFACE_USB_HUB, GUID_BTHPORT_DEVICE_INTERFACE];
         let callback = Box::into_raw(Box::new(WatchCallback { on_change: Arc::new(on_change) }));
         let mut handles = Vec::with_capacity(classes.len());
         for class_guid in classes {

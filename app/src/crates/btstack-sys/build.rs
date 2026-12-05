@@ -478,9 +478,7 @@ fn patch_l2cap_media_flush(source: &mut String) {
         source,
         FILE,
         free,
-        &format!(
-            "{free}    kikulink_l2cap_set_flushable(channel->local_cid, false); /* KikuLink: patched_l2cap */\n"
-        ),
+        &format!("{free}    kikulink_l2cap_set_flushable(channel->local_cid, false); /* KikuLink: patched_l2cap */\n"),
     );
 }
 

@@ -40,7 +40,7 @@ KikuLink 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 與 **aptX Adaptive** 等 
 | SBC | 最高約 345 kbps | 44.1/48 kHz | 16 bit | 約 150 ms |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
-| SSC (Samsung) | 192 kbps（96 kHz：584），ABR 最低降至 88（96 kHz：152） | 44.1/48/96 kHz | 16/24 bit | -- |
+| SSC | 192 kbps（96 kHz：584），ABR 最低降至 88（96 kHz：152） | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3（LE Audio） 🧪 | 每聲道 32--124 kbps | 16/24/32/48 kHz | 16 bit | 約 140 ms |
 | LC3 LL（LE Audio GMAP） 🧪 | 每聲道 64--96 kbps | 32/48 kHz | 16 bit | 約 30 ms |
 
@@ -79,10 +79,10 @@ KikuLink 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 與 **aptX Adaptive** 等 
 | Opus | Android 的 A2DP Opus，48 kHz、256 kbps 立體聲。「自動」會把它排在 aptX Adaptive 之後 |
 | SBC XQ | 已用 Sony WH-1000XM4 確認（552 kbps）。耳機拒絕時改用 SBC |
 | FastStream | 僅限音樂。「自動」不會選擇它 |
-| SSC (Samsung) | 用於 Galaxy Buds。僅限開發人員模式。「自動」不會選擇它 |
+| SSC | 用於 Galaxy Buds。已用 Galaxy Buds 2 確認（48 kHz、24 位元、192 kbps）。僅限開發人員模式。「自動」不會選擇它 |
 
 {: .warning }
-**aptX HD、aptX Low Latency、Opus、Opus 05、SSC 與 FastStream** 尚未在實際耳機上測試。
+**aptX HD、aptX Low Latency、Opus、Opus 05 與 FastStream** 尚未在實際耳機上測試。
 
 ## 音訊擷取模式
 
@@ -104,7 +104,7 @@ KikuLink 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 與 **aptX Adaptive** 等 
 - **連線品質與避開 Wi-Fi 通道**（[使用方式](usage#link-quality)）
 - **自動更新**：等到音訊裝置中斷連線後才更新（[使用方式](usage#updates)）
 - **診斷**：供錯誤回報使用
-- **10 種語言**：英文、日文、簡體中文、繁體中文、韓文、德文、法文、西班牙文、烏克蘭文、俄文
+- **12 種語言**：英文、日文、簡體中文、繁體中文、韓文、德文、法文、西班牙文、烏克蘭文、俄文、土耳其文、葡萄牙文（巴西）
 - **LE Audio**（實驗性，開發人員模式）（[使用方式](usage#le-audio)）
 
 ## 運作方式

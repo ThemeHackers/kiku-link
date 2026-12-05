@@ -37,9 +37,8 @@
 //! Auto-select they show what the link took (a call codec card clicked
 //! offers to turn Auto-select off); off, a call codec card is chosen (the
 //! profile's voice_codec: the best the link may use, the next lower one the
-//! headphones list otherwise), and the LE Audio microphone's "..." chooses
-//! its rate among those the headphones allow (the profile's mic_rate, 0 =
-//! Auto). The choice stays in the profile while Auto-select is on. The
+//! headphones list otherwise); the LE Audio microphone's preset is in LC3
+//! manual's "...". The choice stays in the profile while Auto-select is on. The
 //! microphone stays mono. The call codec cards say which the headphones
 //! list (CVSD always) while the unsupported ones show. While the call link
 //! opens again with another codec (A2DP in between) or the LE Audio stream
@@ -66,8 +65,8 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Div, DragMoveEvent, Entity, FocusHandle, FontWeight, Global,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, canvas, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Role, ScrollAnchor, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, canvas, div, px,
 };
 use ipc::{AudioDevice, MediaEq, Method, Profile, StreamState};
 use ui_model::codecs::{
@@ -75,15 +74,16 @@ use ui_model::codecs::{
     sbc_caps_for_settings,
 };
 use ui_model::i18n::t;
+use ui_model::le_presets;
 use ui_model::profile::{
-    AudioEntry, EntryByKey, audio_entries, capture_device, followed_name, known_codec_caps, normalize_profile,
+    AudioEntry, EntryByKey, capture_device, codecs_entries, followed_name, known_codec_caps, normalize_profile,
 };
 use ui_model::sbc::known_sbc_caps;
 use ui_model::t;
 use ui_model::view::codecs::{
-    FixedCard, LE_CARDS, LE_MIC_CARD, MicView, REOPEN_WAIT_MS, SAVE_DELAY_MS, SETTLE_MAX_MS, SETTLE_MIN_MS, call_cards,
-    chosen_profile, device_cards, fixed_values, forced_for, mic_rate_options, mic_view, moved_by, only_bitpools,
-    order_keys, placed, shown_in_default_order, shown_profile, values_of,
+    FixedCard, LE_CARDS, MicView, REOPEN_WAIT_MS, SAVE_DELAY_MS, SETTLE_MAX_MS, SETTLE_MIN_MS, call_cards,
+    chosen_profile, device_cards, fixed_values, forced_for, mic_view, moved_by, only_bitpools, order_keys, placed,
+    shown_in_default_order, shown_profile, values_of,
 };
 use ui_model::view::stream::{entry_state, state_label};
 
@@ -100,8 +100,14 @@ use crate::ui::codec_cards::{
 };
 use crate::ui::device_picker::tag;
 use crate::ui::dialog::{self, Question};
+use crate::ui::mic_processing::{
+    MicProcessingBypass, MicProcessingSave, MicProcessingSource, mic_processing_row_bypass,
+};
 use crate::ui::stream::{dot, state_colors};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::switch::Switch;
 
 // ---- saving a device's profile ----------------------------------------------------
 
@@ -159,8 +165,19 @@ pub fn save_mic_codec(entry: &AudioEntry, patch: impl FnOnce(&mut Profile), cx: 
 }
 
 /// Saves a device's playback EQ (Audio Devices). A stream of it takes the
-/// change in place. True once saved.
+/// change in place. One for the device: its other side's saved profile
+/// (classic or LE Audio) takes it too, so switching sides keeps the sound.
+/// True once saved.
 pub fn save_media_eq(entry: &AudioEntry, eq: MediaEq, cx: &App) -> Task<bool> {
+    let other = app::core(cx)
+        .read(cx)
+        .snap()
+        .and_then(|s| ui_model::profile::side_entry(s, entry, !entry.le_audio))
+        .filter(|o| o.profile.as_ref().is_some_and(|p| p.media_eq != eq));
+    if let Some(o) = other {
+        let eq = eq.clone();
+        save_entry(&o, move |p| p.media_eq = eq, cx).detach();
+    }
     let task = save_entry(entry, move |p| p.media_eq = eq, cx);
     cx.spawn(async move |_: &mut AsyncApp| task.await.is_some())
 }
@@ -287,6 +304,21 @@ pub struct Codecs {
     /// comes back (changed in Windows meanwhile)
     audio_devices: Rc<Vec<AudioDevice>>,
     audio_key: String,
+    /// The page's scrolling, and the card of the device in use (else the
+    /// one used last), scrolled to once the page opens
+    scroll: ScrollHandle,
+    anchor: ScrollAnchor,
+    scroll_pending: bool,
+    drawn: bool,
+}
+
+/// The device the Codecs page opens at: the one streaming, else the one
+/// used last (its address)
+pub(crate) fn focus_address(snap: &ipc::Snapshot) -> Option<String> {
+    ui_model::profile::side_in_use(snap).map(|(a, _)| a).or_else(|| {
+        let name = snap.active_profile.as_deref()?;
+        snap.profiles.iter().find(|p| p.name == name).map(|p| p.device_address.clone())
+    })
 }
 
 impl Codecs {
@@ -309,7 +341,17 @@ impl Codecs {
             }
         })
         .detach();
-        let mut this = Codecs { core, sections: Vec::new(), audio_devices: Rc::new(Vec::new()), audio_key };
+        let scroll = ScrollHandle::new();
+        let mut this = Codecs {
+            core,
+            sections: Vec::new(),
+            audio_devices: Rc::new(Vec::new()),
+            audio_key,
+            anchor: ScrollAnchor::for_handle(scroll.clone()),
+            scroll,
+            scroll_pending: true,
+            drawn: false,
+        };
         this.load_devices(cx);
         this.sync(cx);
         this
@@ -333,7 +375,7 @@ impl Codecs {
     /// One section per saved device, kept by its key
     fn sync(&mut self, cx: &mut Context<Self>) {
         let Some(snap) = self.core.read(cx).snap() else { return };
-        let keys: Vec<String> = audio_entries(snap).into_iter().map(|e| e.key).collect();
+        let keys: Vec<String> = codecs_entries(snap).into_iter().map(|e| e.key).collect();
         if keys.iter().eq(self.sections.iter().map(|(k, _)| k)) {
             return;
         }
@@ -376,7 +418,7 @@ impl Codecs {
 }
 
 impl Render for Codecs {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(auto) = self.core.read(cx).snap().map(|s| s.settings.auto_codec) else {
             return div().into_any_element();
         };
@@ -403,13 +445,426 @@ impl Render for Codecs {
                 cx.listener(|this, v: &bool, _, cx| this.set_hide(*v, cx)),
                 cx,
             ));
-        let page = ui::page("codecs", t("ui.nav.codecs")).child(options);
+        // The Bluetooth mode (as on Adapters): what the cards below are for
+        let snap_now = self.core.read(cx).snap().cloned();
+        let options = match snap_now.as_ref().and_then(crate::screens::adapter::le_mode_pick) {
+            Some(pick) => options.child(
+                ui::setting_row(cx)
+                    .child(div().flex_1().min_w_0().child(ui::text(t("ui.adapter.le_mode"))))
+                    .child(div().flex_none().child(pick)),
+            ),
+            None => options,
+        };
+        let page = ui::page("codecs", t("ui.nav.codecs")).scroll(self.scroll.clone()).child(options);
         if self.sections.is_empty() {
-            page.child(Self::empty(cx)).into_any_element()
-        } else {
-            page.children(self.sections.iter().map(|(_, s)| s.clone())).into_any_element()
+            return page.child(Self::empty(cx)).into_any_element();
+        }
+        // A device saved on both sides: one card, its name once, the classic
+        // part and the LE Audio part in it
+        let Some(snap) = self.core.read(cx).snap().cloned() else { return page.into_any_element() };
+        let entries = codecs_entries(&snap);
+        let entry = |key: &str| entries.iter().find(|e| e.key == key);
+        let focus = if self.scroll_pending { focus_address(&snap) } else { None };
+        let is_focus =
+            |key: &str| focus.as_ref().zip(entry(key)).is_some_and(|(f, e)| e.address.eq_ignore_ascii_case(f));
+        // The item the page scrolls to (none for the first: the page's top
+        // shows it)
+        let mut focus_at = None;
+        let mut items: Vec<AnyElement> = Vec::new();
+        let mut i = 0;
+        while i < self.sections.len() {
+            let (key, section) = &self.sections[i];
+            if focus_at.is_none() && is_focus(key) {
+                focus_at = Some(items.len());
+            }
+            let pair = self.sections.get(i + 1).and_then(|(k2, s2)| {
+                let (a, b) = (entry(key)?, entry(k2)?);
+                (!a.le_audio && b.le_audio && a.address == b.address).then(|| (a, b, s2.clone()))
+            });
+            match pair {
+                Some((a, b, le)) => {
+                    let state = [entry_state(&snap, a), entry_state(&snap, b)]
+                        .into_iter()
+                        .find(|s| *s != StreamState::Idle && *s != StreamState::Error)
+                        .unwrap_or(StreamState::Idle);
+                    items.push(
+                        ui::card(cx)
+                            .min_w_0()
+                            .child(device_head(
+                                key,
+                                &a.name,
+                                &device_macs(&[a, b]),
+                                state,
+                                {
+                                    // The side in use first: its EQ turns on when none is
+                                    let first = if ui_model::profile::first_le(&ui_model::profile::device_modes(
+                                        &snap.settings,
+                                        &a.address,
+                                    )) {
+                                        b
+                                    } else {
+                                        a
+                                    };
+                                    Some(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap(theme::S4)
+                                            .child(eq_head(&[a, b], first, cx))
+                                            .children(start_in(&snap, a, cx))
+                                            .into_any_element(),
+                                    )
+                                },
+                                cx,
+                            ))
+                            .child(section.clone())
+                            .child(le)
+                            .into_any_element(),
+                    );
+                    i += 2;
+                }
+                None => {
+                    items.push(section.clone().into_any_element());
+                    i += 1;
+                }
+            }
+        }
+        if self.scroll_pending {
+            match focus_at.filter(|&at| at > 0) {
+                Some(at) => {
+                    let item = std::mem::replace(&mut items[at], div().into_any_element());
+                    items[at] = div()
+                        .id("codecs-focus")
+                        .min_w_0()
+                        .anchor_scroll(Some(self.anchor.clone()))
+                        .child(item)
+                        .into_any_element();
+                    if self.drawn {
+                        self.scroll_pending = false;
+                        self.anchor.scroll_to(window, cx);
+                    } else {
+                        cx.on_next_frame(window, |_, _, cx| cx.notify());
+                    }
+                }
+                None => self.scroll_pending = false,
+            }
+        }
+        self.drawn = true;
+        page.children(items).into_any_element()
+    }
+}
+
+/// The LE Audio microphone's presets (Auto first) for its card. The core
+/// takes a microphone preset of the music's frame duration first (one ISO
+/// interval: the music's with the microphone, the call's preset else the
+/// one without it), so the others are greyed out with why; Auto music
+/// follows the microphone: every one goes.
+fn mic_preset_choices(shown: &Profile, device: &ipc::Device) -> Vec<Choice<String>> {
+    let (_, mics, _) = le_presets::choices(device);
+    // Auto ("") for the headphones with the microphone: they follow it,
+    // whatever its frame
+    let sink_frame = le_presets::find(&shown.le_call_preset).map(|p| p.frame_us);
+    let other = sink_frame.is_some_and(|f| mics.iter().any(|n| le_presets::find(n).is_some_and(|p| p.frame_us == f)));
+    let mut v = vec![Choice::new(String::new(), t("ui.codecs.le_mic_auto"))];
+    for n in mics {
+        let label = preset_label(n);
+        let frame = le_presets::find(n).map(|p| p.frame_us);
+        v.push(match sink_frame.filter(|f| other && frame.is_some_and(|x| x != *f)) {
+            Some(f) => {
+                let note = t!("ui.codecs.le_mic_other_frame", ui_model::format::frame_ms(f).unwrap_or_default());
+                Choice::new(n.to_string(), format!("{label} ({note})")).disabled(true)
+            }
+            None => Choice::new(n.to_string(), label),
+        });
+    }
+    v
+}
+
+/// An LC3 preset as the LC3 manual card lists it: "48 kHz, 10 ms,
+/// 124 kbps, music (48_6_2)"
+fn preset_label(name: &str) -> String {
+    match le_presets::find(name) {
+        Some(p) => format!("{} \u{b7} {} ({name})", p.label(), t(p.kind_key())),
+        None => name.to_owned(),
+    }
+}
+
+/// Both modes: the mode a device saved on both sides connects in first
+/// (the other one when that fails); a mode turned off cannot be chosen
+fn start_in(snap: &ipc::Snapshot, e: &AudioEntry, cx: &App) -> Option<AnyElement> {
+    if !ui_model::profile::dual_mode_on(&snap.settings) {
+        return None;
+    }
+    let modes = ui_model::profile::device_modes(&snap.settings, &e.address);
+    let value: &'static str = if ui_model::profile::first_le(&modes) { "le" } else { "classic" };
+    let choices = vec![
+        Choice::new("classic", t("ui.adapter.le_mode_classic")).disabled(modes.classic_off),
+        Choice::new("le", t("ui.adapter.le_mode_le")).disabled(modes.le_off),
+    ];
+    let address = e.address.clone();
+    Some(
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(theme::S2)
+            .child(div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(t("ui.codecs.start_in")))
+            .child(ui::segmented(
+                SharedString::from(format!("start-in-{address}")),
+                &value,
+                choices,
+                move |v: &&'static str, _, cx| {
+                    let (v, address) = (v.to_string(), address.clone());
+                    app::save_settings(
+                        move |s| s.device_modes.entry(address.clone()).or_default().default = v.clone(),
+                        cx,
+                    );
+                },
+            ))
+            .into_any_element(),
+    )
+}
+
+/// The device's equalizers at once (its header): a switch over all of them
+/// (both sides', the call codecs' own), with the ones set beside it
+fn eq_head(entries: &[&AudioEntry], first: &AudioEntry, cx: &App) -> AnyElement {
+    let p = *cx.palette();
+    let both = entries.len() > 1;
+    let mut set: Vec<String> = Vec::new();
+    for e in entries {
+        let Some(pr) = &e.profile else { continue };
+        if pr.media_eq.enabled {
+            set.push(if both {
+                t(if e.le_audio { "ui.adapter.le_mode_le" } else { "ui.adapter.le_mode_classic" })
+            } else {
+                t("ui.codecs.section_music")
+            });
+        }
+        set.extend(pr.call_media_eq.iter().filter(|(_, q)| q.enabled).map(|(c, _)| t(&format!("codec.{c}"))));
+    }
+    let off = crate::ui::media_eq::eq_off(&first.address, cx);
+    let summary = if set.is_empty() { t("ui.codecs.eq_none") } else { set.join(", ") };
+    let first = first.clone();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(theme::S2)
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_3).child(summary))
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("eq.title")))
+        .child(
+            Switch::new(SharedString::from(format!("eq-device-{}", first.key)))
+                .small()
+                .checked(!off)
+                .accessibility_label(t("ui.codecs.eq_device"))
+                .tooltip(t("ui.codecs.eq_device"))
+                .on_change(move |v: &bool, window, cx| {
+                    crate::ui::media_eq::turn_device_eq(&first, *v, window, cx);
+                }),
+        )
+        .into_any_element()
+}
+
+/// The addresses of a device's entries (both sides, the other earbuds of
+/// its set), once each
+fn device_macs(entries: &[&AudioEntry]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for e in entries {
+        for a in std::iter::once(&e.address).chain(e.device.set_addresses.iter()) {
+            let a = a.to_uppercase();
+            if !a.is_empty() && !out.contains(&a) {
+                out.push(a);
+            }
         }
     }
+    out
+}
+
+/// A call codec's dialog: its own microphone adjustments and playback EQ
+/// while the microphone runs with it; switched off (the default), the
+/// device's apply, shown greyed out
+fn call_section(weak: WeakEntity<DeviceCodecs>, card: &'static str, e: &AudioEntry, shown: &Profile, cx: &App) -> Div {
+    type Edit = Box<dyn FnOnce(&mut Profile)>;
+    type Save = Rc<dyn Fn(Edit, &mut App) -> Task<bool>>;
+    let save: Save = {
+        let weak = weak.clone();
+        Rc::new(move |edit: Edit, cx: &mut App| {
+            let Some(e) = weak.upgrade().and_then(|t| t.read(cx).current.clone()) else { return Task::ready(false) };
+            save_headset_mic(&e, edit, cx)
+        })
+    };
+    let own_mic = shown.call_mic_processing.get(card).copied();
+    let own_eq = shown.call_media_eq.get(card).cloned();
+    let address = e.address.clone();
+    let s = save.clone();
+    let mic_toggle = ui::toggle(
+        "call-mic-own",
+        t("ui.codecs.call_own_mic"),
+        None,
+        own_mic.is_some(),
+        false,
+        move |on: &bool, _, cx| {
+            let on = *on;
+            s(
+                Box::new(move |p: &mut Profile| {
+                    // Own adjustments are on (no second switch to turn)
+                    if on {
+                        p.call_mic_processing
+                            .insert(card.to_owned(), ipc::MicProcessing { enabled: true, ..p.mic_processing });
+                    } else {
+                        p.call_mic_processing.remove(card);
+                    }
+                }),
+                cx,
+            )
+            .detach();
+        },
+        cx,
+    );
+    let w = weak.clone();
+    let source: MicProcessingSource = Rc::new(move |cx: &App| {
+        let e = w.upgrade()?.read(cx).current.clone()?;
+        let p = shown_profile(app::core(cx).read(cx).snap()?, &e);
+        Some((p.call_mic_processing.get(card).copied().unwrap_or(p.mic_processing), false))
+    });
+    let s = save.clone();
+    let on_change: MicProcessingSave = Rc::new(move |v: ipc::MicProcessing, cx: &mut App| {
+        s(
+            Box::new(move |p: &mut Profile| {
+                p.call_mic_processing.insert(card.to_owned(), v);
+            }),
+            cx,
+        )
+    });
+    // Bypass: the microphone without them for now, while it runs with
+    // this codec; back as saved when switched off or the dialog closes
+    let w = weak.clone();
+    let bypass: MicProcessingBypass = Rc::new(move |on: bool, cx: &mut App| {
+        let Some(e) = w.upgrade().and_then(|t| t.read(cx).current.clone()) else { return };
+        let Some(snap) = app::core(cx).read(cx).snap() else { return };
+        let p = shown_profile(snap, &e);
+        let here = snap.stream.voice.as_ref().is_some_and(|v| le_presets::call_card(&p, v) == card);
+        if on && !here {
+            return;
+        }
+        let processing = on.then_some(ipc::MicProcessing { enabled: false, ..p.mic_processing });
+        app::request::<serde_json::Value>(Method::MicProcessingPreview { name: p.name, processing }, cx).detach();
+    });
+    let mic_row = mic_processing_row_bypass(
+        "call-mic-processing",
+        &own_mic.unwrap_or(shown.mic_processing),
+        own_mic.is_none(),
+        source,
+        on_change,
+        bypass,
+        cx,
+    );
+    let s = save;
+    let eq_toggle = ui::toggle(
+        "call-eq-own",
+        t("ui.codecs.call_own_eq"),
+        None,
+        own_eq.is_some(),
+        false,
+        move |on: &bool, _, cx| {
+            let on = *on;
+            // Turned on, the device's equalizers are on again too
+            if on {
+                crate::ui::media_eq::set_eq_off(&address, false, cx);
+            }
+            s(
+                Box::new(move |p: &mut Profile| {
+                    // An own EQ is on, from the device's points (or the
+                    // default ones)
+                    if on {
+                        p.call_media_eq.insert(card.to_owned(), ui_model::view::media_eq::toggled(&p.media_eq, true));
+                    } else {
+                        p.call_media_eq.remove(card);
+                    }
+                }),
+                cx,
+            )
+            .detach();
+        },
+        cx,
+    );
+    let eq_on = own_eq.as_ref().unwrap_or(&shown.media_eq).enabled;
+    let key = e.key.clone();
+    let eq_row = ui::nav_line(
+        "call-eq",
+        t("eq.title"),
+        t(if eq_on { "ui.state_on" } else { "ui.state_off" }),
+        own_eq.is_none(),
+        move |_, window, cx| crate::ui::media_eq::open_call_editor(key.clone(), card, window, cx),
+        cx,
+    );
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::S2)
+        .pt(theme::S3)
+        .border_t_1()
+        .border_color(cx.palette().border)
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(t("ui.codecs.call_own")))
+        .child(ui::hint(t("ui.codecs.call_own_hint"), cx))
+        .child(mic_toggle)
+        .child(div().mx(-theme::S2).child(mic_row))
+        .child(eq_toggle)
+        .child(div().mx(-theme::S2).child(eq_row))
+}
+
+/// The device's name and address in a card's header: what is beside them
+/// goes to the next line when less is left
+const HEAD_NAME_MIN: f32 = 260.;
+
+/// A device's line above its codecs: the dot of its activity, its name and
+/// its addresses, `extra` on the right
+fn device_head(key: &str, name: &str, macs: &[String], state: StreamState, extra: Option<AnyElement>, cx: &App) -> Div {
+    let p = *cx.palette();
+    // Which device is in use (issue #86 round 8), as the sidebar's dot;
+    // never red here, it looked like recording (issue #86)
+    let state = if state == StreamState::Error { StreamState::Idle } else { state };
+    let name = if name.is_empty() { t("device.name_unknown") } else { name.to_owned() };
+    div()
+        .flex()
+        // A narrow window: the summary, the EQ and "Connect first with" go
+        // under the name instead of over it
+        .flex_wrap()
+        .items_center()
+        .gap(theme::S3)
+        // A line between the device and its codecs
+        .pb(theme::S3)
+        .border_b_1()
+        .border_color(p.border)
+        .child(
+            div()
+                .id(SharedString::from(format!("dot-{key}")))
+                .role(Role::Image)
+                .aria_label(state_label(state))
+                .tooltip(crate::ui::stream::tip(state_label(state)))
+                .child(dot(state_colors(state, &p).0).size(px(10.))),
+        )
+        .child(div().flex_none().text_color(p.text_2).child(icon(IconName::Headphones).size(px(24.))))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap_x(theme::S2)
+                .flex_1()
+                // As wide as a name and its address need before what is
+                // beside it wraps
+                .min_w(px(HEAD_NAME_MIN))
+                // A long name ends in "…" instead of running over the EQ
+                .child(
+                    div().min_w_0().truncate().text_size(theme::FS_LARGE).font_weight(FontWeight::SEMIBOLD).child(name),
+                )
+                .when(!macs.is_empty(), |d| {
+                    d.child(div().text_color(p.text_2).child(format!("({})", macs.join(", "))))
+                }),
+        )
+        .children(extra)
 }
 
 // ---- one device -------------------------------------------------------------------
@@ -446,8 +901,6 @@ pub struct DeviceCodecs {
     reopening: Option<Reopening>,
     reopen_timer: Option<Task<()>>,
     went_down: bool,
-    /// The rates the headphones allow, kept while the stream is set up again
-    last_mic_rates: Vec<u32>,
     last_auto: Option<bool>,
     // ---- the device's order (issue #86 round 8) ----
     /// The device's order while it is being dragged (None: the saved one)
@@ -462,6 +915,8 @@ pub struct DeviceCodecs {
     /// A card's smallest width in the language shown (card_min_w), as of the
     /// last draw
     card_min_w: f32,
+    /// While the classic row is drawn: grids as wide as their cards
+    fixed_grid: bool,
 }
 
 impl DeviceCodecs {
@@ -488,7 +943,6 @@ impl DeviceCodecs {
             reopening: None,
             reopen_timer: None,
             went_down: false,
-            last_mic_rates: Vec::new(),
             last_auto: None,
             drag_order: None,
             last_order: Vec::new(),
@@ -497,6 +951,7 @@ impl DeviceCodecs {
             focus: HashMap::new(),
             grid_width: Rc::new(Cell::new(0.)),
             card_min_w: 152.,
+            fixed_grid: false,
         };
         this.on_core(cx);
         this
@@ -512,7 +967,7 @@ impl DeviceCodecs {
     fn on_core(&mut self, cx: &mut Context<Self>) {
         let core = self.core.clone();
         let Some(snap) = core.read(cx).snap() else { return };
-        let Some(e) = self.entry.get(&audio_entries(snap)).cloned() else { return };
+        let Some(e) = self.entry.get(&codecs_entries(snap)).cloned() else { return };
         let shown = shown_profile(snap, &e);
         // A saved order replaces the one dragged
         if shown.codec_order != self.last_order {
@@ -530,14 +985,11 @@ impl DeviceCodecs {
                 self.end_reopen();
             }
         }
-        if !mic.mic_rates.is_empty() {
-            self.last_mic_rates = mic.mic_rates.clone();
-        }
         // Auto-select switched while the microphone runs with a codec chosen:
         // it opens again (Auto's or the one chosen, as the core)
         let auto = snap.settings.auto_codec;
         if self.last_auto.is_some_and(|a| a != auto) {
-            let chosen = if e.le_audio { shown.mic_rate != 0 } else { !shown.voice_codec.is_empty() };
+            let chosen = !e.le_audio && !shown.voice_codec.is_empty();
             if mic.up(e.le_audio) && chosen {
                 self.await_reopen(mic.call_codec.clone().unwrap_or_default(), mic.le_mic_rate.unwrap_or(0), cx);
             }
@@ -580,7 +1032,7 @@ impl DeviceCodecs {
         app::core(cx)
             .read(cx)
             .snap()
-            .and_then(|s| audio_entries(s).into_iter().find(|e| e.key == key))
+            .and_then(|s| codecs_entries(s).into_iter().find(|e| e.key == key))
             .unwrap_or_else(|| fallback.clone())
     }
 
@@ -762,7 +1214,7 @@ impl DeviceCodecs {
 
     /// The microphone's codec chosen (issue #86): the call link (or the LE
     /// stream) opens again with it
-    fn save_mic(&mut self, voice_codec: Option<String>, mic_rate: Option<u32>, cx: &mut Context<Self>) {
+    fn save_mic(&mut self, voice_codec: Option<String>, cx: &mut Context<Self>) {
         let core = self.core.clone();
         let Some(snap) = core.read(cx).snap() else { return };
         let Some(e) = self.current.clone() else { return };
@@ -780,9 +1232,6 @@ impl DeviceCodecs {
                     move |p| {
                         if let Some(c) = voice_codec {
                             p.voice_codec = c;
-                        }
-                        if let Some(r) = mic_rate {
-                            p.mic_rate = r;
                         }
                     },
                     cx,
@@ -805,19 +1254,54 @@ impl DeviceCodecs {
         cx.notify();
     }
 
-    fn save_low_latency(&mut self, on: bool, cx: &mut Context<Self>) {
+    /// LE Audio: the LC3, LC3 LL or LC3 manual card chosen
+    fn save_le_card(&mut self, id: &'static str, cx: &mut Context<Self>) {
         let core = self.core.clone();
         let Some(snap) = core.read(cx).snap() else { return };
         let Some(e) = self.current.clone() else { return };
-        if e.profile.is_some() && shown_profile(snap, &e).le_low_latency == on {
+        if e.profile.is_some() && le_presets::card_of(&shown_profile(snap, &e)) == id {
             return;
         }
+        self.save_le(move |p, d| le_presets::choose_card(p, id, d), cx);
+    }
+
+    /// LE Audio, the LC3 manual card: a preset chosen ("": Auto, for the
+    /// headphones with the microphone and for the microphone). `which`:
+    /// "music" (without the microphone), "call" (the headphones with it),
+    /// "mic"
+    fn save_le_preset(&mut self, which: &'static str, name: String, cx: &mut Context<Self>) {
+        self.save_le(
+            move |p, _| {
+                match which {
+                    // The microphone's card: the music's card stays; the
+                    // preset sets the rate (the older rate choice goes)
+                    "mic" => {
+                        p.le_mic_preset = name.clone();
+                        p.mic_rate = 0;
+                    }
+                    "call" => {
+                        p.le_low_latency = false;
+                        p.le_call_preset = name.clone();
+                    }
+                    _ => {
+                        p.le_low_latency = false;
+                        p.le_preset = name.clone();
+                    }
+                }
+            },
+            cx,
+        );
+    }
+
+    fn save_le(&mut self, edit: impl Fn(&mut Profile, &ipc::Device) + 'static, cx: &mut Context<Self>) {
+        let Some(e) = self.current.clone() else { return };
         self.busy = true;
         let key = self.key.clone();
         let task = self.queued(
             Box::new(move |cx: &mut App| {
                 let e = Self::fresh(&key, &e, cx);
-                save_entry(&e, move |p| p.le_low_latency = on, cx)
+                let device = e.device.clone();
+                save_entry(&e, move |p| edit(p, &device), cx)
             }),
             cx,
         );
@@ -915,51 +1399,104 @@ impl DeviceCodecs {
     // ---- drawing ----
 
     fn head(&self, e: &AudioEntry, state: StreamState, cx: &App) -> Div {
-        let p = *cx.palette();
-        // Which device is in use (issue #86 round 8), as the sidebar's dot;
-        // never red here, it looked like recording (issue #86)
-        let state = if state == StreamState::Error { StreamState::Idle } else { state };
-        let name = if e.name.is_empty() { t("device.name_unknown") } else { e.name.clone() };
+        // No "Paired": that is the Audio Devices page's (issue #86); LE
+        // Audio: that tag alone
+        let tags = div()
+            .flex()
+            .gap(theme::S1)
+            .when(e.device.audio && !e.le_audio, |d| d.child(tag(t("device.tag_audio"), cx)))
+            .when(e.le_audio, |d| d.child(tag(t(ui_model::view::devices::le_tag(&e.device)), cx)));
+        let extra = div().flex().items_center().gap(theme::S4).child(eq_head(&[e], e, cx)).child(tags);
+        device_head(&self.key, &e.name, &device_macs(&[e]), state, Some(extra.into_any_element()), cx)
+    }
+
+    /// A part of a device saved on both sides: "Classic Bluetooth" or "LE
+    /// Audio", with its switch in Both modes (its tag otherwise)
+    fn part_head(&self, snap: &ipc::Snapshot, e: &AudioEntry, cx: &App) -> Div {
+        let label = t(if e.le_audio { "ui.adapter.le_mode_le" } else { "ui.adapter.le_mode_classic" });
+        let right: AnyElement = if ui_model::profile::dual_mode_on(&snap.settings) {
+            let modes = ui_model::profile::device_modes(&snap.settings, &e.address);
+            let (on, other_on) =
+                if e.le_audio { (!modes.le_off, !modes.classic_off) } else { (!modes.classic_off, !modes.le_off) };
+            let (le, address) = (e.le_audio, e.address.clone());
+            ui::check(
+                SharedString::from(format!("use-{}", self.key)),
+                t(if le { "ui.codecs.use_le" } else { "ui.codecs.use_classic" }),
+                on,
+                on && !other_on,
+                move |v: &bool, _, cx| {
+                    let (off, address) = (!*v, address.clone());
+                    app::save_settings(
+                        move |s| {
+                            let m = s.device_modes.entry(address.clone()).or_default();
+                            if le {
+                                m.le_off = off;
+                            } else {
+                                m.classic_off = off;
+                            }
+                        },
+                        cx,
+                    );
+                },
+            )
+            .into_any_element()
+        } else if e.le_audio {
+            tag(t(ui_model::view::devices::le_tag(&e.device)), cx).into_any_element()
+        } else {
+            tag(t("device.tag_audio"), cx).into_any_element()
+        };
         div()
             .flex()
             .items_center()
+            .justify_between()
             .gap(theme::S3)
-            // A line between the device and its codecs
-            .pb(theme::S3)
-            .border_b_1()
-            .border_color(p.border)
-            .child(
-                div()
-                    .id(SharedString::from(format!("dot-{}", self.key)))
-                    .role(Role::Image)
-                    .aria_label(state_label(state))
-                    .tooltip(crate::ui::stream::tip(state_label(state)))
-                    .child(dot(state_colors(state, &p).0).size(px(10.))),
-            )
-            .child(div().flex_none().text_color(p.text_2).child(icon(IconName::Headphones).size(px(24.))))
-            .child(
-                div().flex().flex_col().flex_1().min_w_0().child(
-                    div()
-                        .text_size(theme::FS_LARGE)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(name),
-                ),
-            )
-            // No "Paired": that is the Audio Devices page's (issue #86); LE
-            // Audio: that tag alone
-            .child(
-                div()
-                    .flex()
-                    .gap(theme::S1)
-                    .when(e.device.audio && !e.le_audio, |d| d.child(tag(t("device.tag_audio"), cx)))
-                    .when(e.le_audio, |d| d.child(tag(t(ui_model::view::devices::le_tag(&e.device)), cx))),
-            )
+            .child(div().text_size(theme::FS_BODY).font_weight(FontWeight::SEMIBOLD).child(label))
+            .child(right)
+    }
+
+    /// A card's check beside its settings button: the device's Home card
+    /// offers the codec
+    fn home_check(&self, snap: &ipc::Snapshot, e: &AudioEntry, id: &'static str) -> AnyElement {
+        let off = ui_model::profile::device_modes(&snap.settings, &e.address).codecs_off;
+        let on = !off.iter().any(|c| c == id);
+        let address = e.address.clone();
+        let tip_text = t("ui.codecs.on_home_tip");
+        div()
+            .id(SharedString::from(format!("home-{}-{id}", self.key)))
+            .absolute()
+            .top(theme::S1)
+            .right(px(36.))
+            .h(px(28.))
+            .flex()
+            .items_center()
+            .occlude()
+            .tooltip(crate::ui::stream::tip(tip_text.clone()))
+            .child(Checkbox::new(SharedString::from(format!("home-check-{}-{id}", self.key))).checked(on).on_change(
+                move |v: &bool, _, cx| {
+                    let (on, address) = (*v, address.clone());
+                    app::save_settings(
+                        move |s| {
+                            let m = s.device_modes.entry(address.clone()).or_default();
+                            m.codecs_off.retain(|c| c != id);
+                            if !on {
+                                m.codecs_off.push(id.to_owned());
+                            }
+                        },
+                        cx,
+                    );
+                },
+            ))
+            .into_any_element()
     }
 
     /// The grid of cards, its columns as wide as `.codec-grid` makes them
     fn grid(&self, cells: Vec<AnyElement>, cx: &mut Context<Self>) -> Div {
+        // The classic row (music beside the calls): as many columns as cards,
+        // the width measured on the row
+        if self.fixed_grid {
+            let n = cells.len().clamp(1, usize::from(self.cols()));
+            return div().grid().grid_cols(n as u16).gap(theme::S2).w(self.cards_width(n)).children(cells);
+        }
         let width = self.grid_width.clone();
         let id = cx.entity_id();
         let w = self.grid_width.get();
@@ -984,6 +1521,37 @@ impl DeviceCodecs {
                 .size_full(),
             )
             .child(div().grid().grid_cols(cols).gap(theme::S2).children(cells))
+    }
+
+    /// Columns of cards the measured width takes
+    fn cols(&self) -> u16 {
+        let w = self.grid_width.get();
+        if w > 0. { (((w + 8.) / (self.card_min_w + 8.)).floor() as u16).max(1) } else { 3 }
+    }
+
+    /// `n` cards side by side with their gaps
+    fn cards_width(&self, n: usize) -> Pixels {
+        let n = n.max(1) as f32;
+        px(f32::from(self.cell_width()) * n + 8. * (n - 1.))
+    }
+
+    /// Measures the width the cards have (`grid_width`)
+    fn measure(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = self.grid_width.clone();
+        let id = cx.entity_id();
+        canvas(
+            move |bounds, window, cx| {
+                let w = f32::from(bounds.size.width);
+                if (w - width.get()).abs() > 0.5 {
+                    width.set(w);
+                    cx.notify(id);
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
     }
 
     fn cell_width(&self) -> Pixels {
@@ -1015,6 +1583,7 @@ impl DeviceCodecs {
                 orderable: true,
                 dragging: self.dragging == Some(id),
                 focused: !locked && !auto && focus.is_focused(window),
+                corner_check: true,
             };
             let (w1, w2, w3, w4) = (weak.clone(), weak.clone(), weak.clone(), weak.clone());
             let actions = CardActions {
@@ -1079,6 +1648,7 @@ impl DeviceCodecs {
                     cx.new(|_| d)
                 });
             }
+            cell = cell.child(self.home_check(snap, e, id));
             cells.push(cell.into_any_element());
         }
         let reset = view.reset;
@@ -1126,16 +1696,25 @@ impl DeviceCodecs {
     ) -> Div {
         let locked = self.locked(cx);
         let weak = cx.entity().downgrade();
+        let snap = self.core.read(cx).snap().cloned();
+        let le_entry = self.current.clone().filter(|e| e.le_audio && group == "main");
         let cells = cards
             .iter()
             .map(|(c, support)| {
                 let card = *c;
                 let spec = CardSpec { id: c.id, name: t(c.label).into(), bars: Some(c.bars) };
+                let check = match (&snap, &le_entry) {
+                    (Some(s), Some(e)) if ui_model::view::home::LE_CHOICES.contains(&c.id) => {
+                        Some(self.home_check(s, e, c.id))
+                    }
+                    _ => None,
+                };
                 let state = CardState {
                     selected: picked == c.id,
                     disabled: locked,
                     read_only: read_only || pick.is_none(),
                     support: *support,
+                    corner_check: check.is_some(),
                     ..CardState::default()
                 };
                 let (pick, on_locked) = (pick.clone(), on_locked.clone());
@@ -1166,6 +1745,7 @@ impl DeviceCodecs {
                     None,
                     cx,
                 )
+                .children(check)
                 .into_any_element()
             })
             .collect();
@@ -1173,21 +1753,18 @@ impl DeviceCodecs {
     }
 
     /// The card a fixed group shows chosen
-    fn fixed_picked(&self, snap: &ipc::Snapshot, e: &AudioEntry, card: &FixedCard) -> String {
+    fn fixed_picked(&self, snap: &ipc::Snapshot, e: &AudioEntry) -> String {
         let shown = shown_profile(snap, e);
-        if card.id == LE_MIC_CARD.id {
-            return card.id.to_owned();
-        }
         if e.le_audio {
-            return if shown.le_low_latency { "lc3_ll" } else { "lc3" }.to_owned();
+            return le_presets::card_of(&shown).to_owned();
         }
         let mic = mic_view(snap, e);
         mic.call_codec.or_else(|| self.reopening.as_ref().map(|r| r.to.clone())).unwrap_or_default()
     }
 
     /// A read-only card's "...": as an A2DP codec's settings, read only, with
-    /// the same descriptions (issue #86); the LE Audio microphone's rate is
-    /// chosen there with Auto-select off
+    /// the same descriptions (issue #86); LC3 manual's holds the presets,
+    /// the microphone's among them
     fn open_fixed(weak: WeakEntity<Self>, card: FixedCard, window: &mut Window, cx: &mut App) {
         let title = t!("ui.profile.codec_settings", t(card.label));
         dialog::ask(
@@ -1197,10 +1774,7 @@ impl DeviceCodecs {
                 let this = this.read(cx);
                 let Some(snap) = this.core.read(cx).snap() else { return div().into_any_element() };
                 let Some(e) = this.current.as_ref() else { return div().into_any_element() };
-                let mic = mic_view(snap, e);
-                let rate_shown = mic.le_mic_rate.or_else(|| this.reopening.as_ref().map(|r| r.rate).filter(|r| *r > 0));
-                let card = if card.id == LE_MIC_CARD.id { FixedCard { rate: rate_shown, ..card } } else { card };
-                let picked = this.fixed_picked(snap, e, &card);
+                let picked = this.fixed_picked(snap, e);
                 // LE Audio's rate and bit rate are the stream's, while it plays
                 let st = &snap.stream;
                 let info = st.info.as_ref().filter(|_| {
@@ -1208,32 +1782,104 @@ impl DeviceCodecs {
                 });
                 let (rate, kbps) = fixed_values(&card, &picked, info);
                 let shown = shown_profile(snap, e);
-                let rates = if mic.mic_rates.is_empty() && this.reopening.is_some() {
-                    this.last_mic_rates.clone()
-                } else {
-                    mic.mic_rates.clone()
-                };
-                let choice = (card.id == LE_MIC_CARD.id && !snap.settings.auto_codec)
-                    .then(|| mic_rate_options(shown.mic_rate, &rates))
-                    .flatten();
                 let locked = this.locked(cx);
-                let mono = card.id == LE_MIC_CARD.id || !e.le_audio;
-                let w = weak.clone();
-                let rate_control: AnyElement = match choice {
-                    Some(options) => ui::select_labelled(
-                        "mic-rate",
-                        t("connection.sample_rate"),
-                        &shown.mic_rate,
-                        options.into_iter().map(|o| Choice::new(o.value, o.label)).collect(),
-                        locked,
-                        move |r: &u32, _, cx| {
-                            let r = *r;
-                            let _ = w.update(cx, |this, cx| this.save_mic(None, Some(r), cx));
-                        },
+                let mono = !e.le_audio;
+                // A call codec's (an LE card's too) own microphone
+                // adjustments and EQ, on its card
+                let mut call = (le_presets::CALL_CARDS.contains(&card.id) && !e.device.hearing_aid)
+                    .then(|| call_section(weak.clone(), card.id, e, &shown, cx));
+                // LE Audio's microphone: its preset (rate and frame), Auto
+                // first; LC3 manual's only (LC3 and LC3 LL take it as the
+                // headphones offer it)
+                let mic_preset = (card.id == "lc3_manual" && !e.device.hearing_aid).then(|| {
+                    let w = weak.clone();
+                    ui::field(
+                        t("ui.codecs.le_from_mic"),
+                        Some(t("ui.codecs.le_from_mic_hint").into()),
+                        None,
+                        ui::select_labelled(
+                            "le-mic-preset",
+                            t("ui.codecs.le_from_mic"),
+                            &shown.le_mic_preset,
+                            mic_preset_choices(&shown, &e.device),
+                            locked,
+                            move |n: &String, _, cx| {
+                                let n = n.clone();
+                                let _ = w.update(cx, |this, cx| this.save_le_preset("mic", n, cx));
+                            },
+                        ),
+                        cx,
                     )
-                    .into_any_element(),
-                    None => value_box(rate, cx).into_any_element(),
-                };
+                });
+                // LC3 manual: the presets without and with the microphone,
+                // the microphone's own
+                let manual = (card.id == "lc3_manual").then(|| {
+                    let (sinks, _, known) = le_presets::choices(&e.device);
+                    let options = |names: &[&'static str], auto: Option<&str>| -> Vec<Choice<String>> {
+                        let mut v: Vec<Choice<String>> =
+                            auto.map(|a| Choice::new(String::new(), t(a))).into_iter().collect();
+                        v.extend(names.iter().map(|n| Choice::new(n.to_string(), preset_label(n))));
+                        v
+                    };
+                    let select = |id: &'static str, value: String, choices, which: &'static str| -> AnyElement {
+                        let w = weak.clone();
+                        ui::select_labelled(
+                            id,
+                            t(if which == "call" { "ui.codecs.le_with_mic" } else { "ui.codecs.le_no_mic" }),
+                            &value,
+                            choices,
+                            locked,
+                            move |n: &String, _, cx| {
+                                let n = n.clone();
+                                let _ = w.update(cx, |this, cx| this.save_le_preset(which, n, cx));
+                            },
+                        )
+                        .into_any_element()
+                    };
+                    let heading = |title: &str, hint: &str| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme::S1)
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(t(title)))
+                            .child(ui::hint(t(hint), cx))
+                    };
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S3)
+                        .child(heading("ui.codecs.le_no_mic", "ui.codecs.le_no_mic_hint"))
+                        .child(ui::field(
+                            t("ui.codecs.le_to_headphones"),
+                            Some(t("ui.codecs.le_to_headphones_hint").into()),
+                            None,
+                            select("le-preset", shown.le_preset.clone(), options(&sinks, None), "music"),
+                            cx,
+                        ))
+                        .child(heading("ui.codecs.le_with_mic", "ui.codecs.le_with_mic_hint"))
+                        .child(ui::field(
+                            t("ui.codecs.le_to_headphones"),
+                            Some(t("ui.codecs.le_call_hint").into()),
+                            None,
+                            select(
+                                "le-call-preset",
+                                shown.le_call_preset.clone(),
+                                options(&sinks, Some("ui.codecs.le_call_auto")),
+                                "call",
+                            ),
+                            cx,
+                        ))
+                        .children(mic_preset)
+                        .children(call.take())
+                        .child(ui::hint(
+                            t(if known { "ui.codecs.le_preset_hint" } else { "ui.codecs.le_preset_unknown" }),
+                            cx,
+                        ))
+                });
+                if let Some(m) = manual {
+                    return m.into_any_element();
+                }
+                let rate_control = value_box(rate, cx).into_any_element();
                 div()
                     .flex()
                     .flex_col()
@@ -1272,6 +1918,7 @@ impl DeviceCodecs {
                             cx,
                         ))
                     })
+                    .children(call)
                     .into_any_element()
             },
             |_, _| {},
@@ -1282,7 +1929,6 @@ impl DeviceCodecs {
 
     /// The LE Audio cards, or the call codecs while the call link is open
     fn microphone(&mut self, snap: &ipc::Snapshot, e: &AudioEntry, cx: &mut Context<Self>) -> Div {
-        let p = *cx.palette();
         let auto = snap.settings.auto_codec;
         let mic: MicView = mic_view(snap, e);
         let shown = shown_profile(snap, e);
@@ -1294,11 +1940,11 @@ impl DeviceCodecs {
             Rc::new(|_, _, _| {})
         } else if e.le_audio {
             Rc::new(move |id, _, cx| {
-                let _ = w.update(cx, |this, cx| this.save_low_latency(id == "lc3_ll", cx));
+                let _ = w.update(cx, |this, cx| this.save_le_card(id, cx));
             })
         } else {
             Rc::new(move |id, _, cx| {
-                let _ = w.update(cx, |this, cx| this.save_mic(Some(id.to_owned()), None, cx));
+                let _ = w.update(cx, |this, cx| this.save_mic(Some(id.to_owned()), cx));
             })
         };
         let w = weak.clone();
@@ -1306,7 +1952,7 @@ impl DeviceCodecs {
             let w = w.clone();
             ask_auto_off(
                 Rc::new(move |_, cx| {
-                    let _ = w.update(cx, |this, cx| this.save_mic(Some(id.to_owned()), None, cx));
+                    let _ = w.update(cx, |this, cx| this.save_mic(Some(id.to_owned()), cx));
                 }),
                 window,
                 cx,
@@ -1323,7 +1969,7 @@ impl DeviceCodecs {
         let picked = if hearing_aid {
             "g722".to_owned()
         } else if e.le_audio {
-            if shown.le_low_latency { "lc3_ll".to_owned() } else { "lc3".to_owned() }
+            le_presets::card_of(&shown).to_owned()
         } else {
             mic.call_codec.clone().or_else(|| self.reopening.as_ref().map(|r| r.to.clone())).unwrap_or_default()
         };
@@ -1333,37 +1979,14 @@ impl DeviceCodecs {
         let read_only = !e.le_audio && auto;
         let group = self.fixed_cards("main", &cards, &picked, read_only, Some(pick), Some(on_locked), cx);
         let le_support = snap.adapter.le_audio;
-        // The LE Audio microphone while it runs: its rate in its "..."
-        let mic_rate = mic
-            .le_mic_rate
-            .or_else(|| if e.le_audio { self.reopening.as_ref().map(|r| r.rate).filter(|r| *r > 0) } else { None });
-        let mic_cards = mic_rate.map(|rate| {
-            let card = FixedCard { rate: Some(rate), ..LE_MIC_CARD };
-            self.fixed_cards("mic", &[(card, None)], LE_MIC_CARD.id, true, None, None, cx)
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::S3)
-            .child(group)
-            .when(e.le_audio && le_support != Some(true), |d| {
-                let text = if le_support == Some(false) {
-                    t("ui.profile.le_audio_unsupported")
-                } else {
-                    t("ui.profile.le_audio_unchecked")
-                };
-                d.child(ui::banner(BannerKind::Warn, None, Some(div().child(text).into_any_element()), None, None, cx))
-            })
-            .when_some(mic_cards, |d, cards| {
-                d.child(
-                    div()
-                        .text_size(theme::FS_BODY)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text_2)
-                        .child(t("ui.diag.mic_title")),
-                )
-                .child(cards)
-            })
+        div().flex().flex_col().gap(theme::S3).child(group).when(e.le_audio && le_support != Some(true), |d| {
+            let text = if le_support == Some(false) {
+                t("ui.profile.le_audio_unsupported")
+            } else {
+                t("ui.profile.le_audio_unchecked")
+            };
+            d.child(ui::banner(BannerKind::Warn, None, Some(div().child(text).into_any_element()), None, None, cx))
+        })
     }
 }
 
@@ -1384,12 +2007,63 @@ impl Render for DeviceCodecs {
         let snap = &snap;
         let Some(e) = self.current.clone() else { return div() };
         let state = entry_state(snap, &e);
-        let mic = mic_view(snap, &e);
-        // The call link (HFP) open: its codecs instead of the music ones,
-        // which do not play meanwhile (issue #86)
-        let call_open = !e.le_audio && (mic.call_codec.is_some() || self.reopening.is_some());
-        let body =
-            if !e.le_audio && !call_open { self.music(snap, &e, window, cx) } else { self.microphone(snap, &e, cx) };
+        // A device saved on both sides: a part of the device's card (Codecs
+        // draws its name once above both parts)
+        let part = codecs_entries(snap).iter().any(|x| x.address == e.address && x.le_audio != e.le_audio);
+        // LE Audio (and a hearing aid): its cards, the microphone's settings
+        // in LC3 manual's
+        let body = if e.le_audio {
+            self.microphone(snap, &e, cx)
+        } else {
+            // The music codecs (A2DP) on the left, the call codecs (HFP) on
+            // the right, below them when the row is too narrow
+            let text_2 = cx.palette().text_2;
+            let heading = move |key: &str| div().text_size(theme::FS_SMALL).text_color(text_2).child(t(key));
+            self.fixed_grid = true;
+            let (music, calls, n_music, n_calls, keys) = {
+                let music = self.music(snap, &e, window, cx);
+                let calls = self.microphone(snap, &e, cx);
+                let n_music =
+                    device_cards(snap, &e, hide(), snap.settings.auto_codec, self.drag_order.as_deref()).cards.len();
+                let mic = mic_view(snap, &e);
+                let n_calls = call_cards(&mic.listed_calls, mic.call_codec.as_deref(), hide()).len();
+                (music, calls, n_music, n_calls, ("ui.codecs.section_music", "ui.codecs.section_calls"))
+            };
+            self.fixed_grid = false;
+            let cols = usize::from(self.cols());
+            // The music block takes the room the calls leave (its hints on one
+            // line), at least its cards' width; the calls only theirs
+            let block = |key: &str, n: usize, body: Div, grow: bool| {
+                let w = self.cards_width(n.clamp(1, cols));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S2)
+                    .map(|d| if grow { d.flex_1().min_w(w) } else { d.flex_none().w(w) })
+                    .child(heading(key))
+                    .child(body)
+            };
+            let measure = self.measure(cx);
+            div().relative().w_full().child(measure).child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(block(keys.0, n_music, music, true))
+                    .child(block(keys.1, n_calls, calls, false)),
+            )
+        };
+        if part {
+            return div()
+                .flex()
+                .flex_col()
+                .gap(theme::S3)
+                .pt(theme::S3)
+                .when(e.le_audio, |d| d.border_t_1().border_color(cx.palette().border))
+                .child(self.part_head(snap, &e, cx))
+                .child(body);
+        }
         ui::card(cx).min_w_0().child(self.head(&e, state, cx)).child(body)
     }
 }

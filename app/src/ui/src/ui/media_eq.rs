@@ -18,7 +18,7 @@
 //! highest boost and limits what still goes over, so the curve's shape is
 //! what changes, not the loudness.
 //!
-//! Use: [`media_eq_settings`] (the line on a device, the editor in a dialog);
+//! Use: [`media_eq_button`] (the button on a device, the editor in a dialog);
 //! [`MediaEqEditor`] and [`EqGraph`] are the views inside it. The rules are
 //! ui_model::view::media_eq.
 
@@ -29,7 +29,6 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput, NumberInputEvent, StepAction};
 use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AccessibleAction, Anchor, App, AppContext as _, AsyncApp, Bounds, ClickEvent, Context, CursorStyle, DismissEvent,
@@ -45,8 +44,9 @@ use ui_model::eq::{
     is_default_points, max_boost_db, parse_eq_apo_text, response_curve, with_type,
 };
 use ui_model::i18n::t;
-use ui_model::profile::{AudioEntry, audio_entries, device_key};
+use ui_model::profile::{AudioEntry, device_key};
 use ui_model::t;
+use ui_model::view::auracast::MixEq;
 use ui_model::view::media_eq::{
     self as rules, EXPORT_NAME, EqKey, EqPresetChoice, FREQ_FIELD, GAIN_FIELD, GRID_DB, GRID_F, H, KeyAction,
     PLOT_BOTTOM, PLOT_LEFT, PLOT_RIGHT, PLOT_TOP, PREVIEW_MS, Q_FIELD, W, add_at, db_axis_label, eq_controls,
@@ -56,35 +56,161 @@ use ui_model::view::media_eq::{
 
 use crate::app;
 use crate::host::{self, LmStudioRequest};
+use crate::screens::auracast_mixer::AuracastMixer;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::ai;
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, ButtonKind, Choice, IconName, dialog, icon, menu_choice, menu_command};
 
-/// A line saying whether the playback EQ is on, with the editor in a dialog
-/// (`MediaEqSettings`)
-pub fn media_eq_settings<'a>(device: &Device, cx: &'a App) -> impl IntoElement + use<'a> {
+/// Whether the playback EQ is on, as a button that opens the editor in a
+/// dialog ("Equalizer: Off ›"), for a line with other settings of the device
+pub fn media_eq_button(device: &Device, cx: &App) -> gpui_kit::component::button::Button {
     let key = device_key(&device.address, device.le_audio);
-    let subtitle = if device.name.is_empty() { device.address.clone() } else { device.name.clone() };
-    let on = entry_of(&key, cx).and_then(|e| e.profile).is_some_and(|p| p.media_eq.enabled);
-    ui::nav_row(
-        ("media-eq", ui_model_key_hash(&key)),
-        t("eq.title"),
-        t(if on { "ui.state_on" } else { "ui.state_off" }),
-        false,
-        move |_, window, cx| {
-            let key = key.clone();
-            let editor = cx.new(|cx| MediaEqEditor::new(key, window, cx));
-            dialog::ask(
-                dialog::Question::new(t("eq.title")).subtitle(subtitle.clone()),
-                move |_, _| editor.clone().into_any_element(),
-                |_, _| {},
-                window,
-                cx,
-            );
-        },
+    let on = entry_of(&key, cx)
+        .is_some_and(|e| e.profile.as_ref().is_some_and(|p| p.media_eq.enabled) && !eq_off(&e.address, cx));
+    let label = format!("{}: {}", t("eq.title"), t(if on { "ui.state_on" } else { "ui.state_off" }));
+    ui::button(("media-eq", ui_model_key_hash(&key)), label, ButtonKind::Default)
+        .icon(icon(IconName::ChevronRight))
+        .on_click(move |_, window, cx| open_editor(key.clone(), window, cx))
+}
+
+/// The editor of the device's EQ (its key) in a dialog
+pub fn open_editor(key: String, window: &mut Window, cx: &mut App) {
+    let editor = cx.new(|cx| MediaEqEditor::new(key, window, cx));
+    dialog::ask(
+        dialog::Question::new(t("eq.title")),
+        move |_, _| editor.clone().into_any_element(),
+        |_, _| {},
+        window,
         cx,
-    )
+    );
+}
+
+/// The editor of a call codec's own EQ (the device's key, the call codec
+/// card) in a dialog
+pub fn open_call_editor(key: String, card: &'static str, window: &mut Window, cx: &mut App) {
+    let editor = cx.new(|cx| MediaEqEditor::for_target(EqTarget::Call(key, card), window, cx));
+    // Whose it is: "Equalizer · CVSD · While the microphone is on"
+    let title = format!("{} \u{b7} {} \u{b7} {}", t("eq.title"), t(&format!("codec.{card}")), t("ui.codecs.call_own"));
+    dialog::ask(dialog::Question::new(title), move |_, _| editor.clone().into_any_element(), |_, _| {}, window, cx);
+}
+
+// ---- a device's equalizers all at once (DeviceModes.eq_off) -----------------------
+
+/// Any of the profile's equalizers is on: its side's or a call codec's own
+pub fn eq_set(p: &ipc::Profile) -> bool {
+    p.media_eq.enabled || p.call_media_eq.values().any(|e| e.enabled)
+}
+
+/// The device's equalizers are all switched off
+pub fn eq_off(address: &str, cx: &App) -> bool {
+    let core = app::core(cx);
+    core.read(cx).snap().is_some_and(|s| ui_model::profile::device_modes(&s.settings, address).eq_off)
+}
+
+/// Switches all of a device's equalizers off or on (saved only when it
+/// changes)
+pub fn set_eq_off(address: &str, off: bool, cx: &mut App) {
+    if eq_off(address, cx) == off {
+        return;
+    }
+    let address = address.trim().to_uppercase();
+    app::save_settings(move |s| s.device_modes.entry(address.clone()).or_default().eq_off = off, cx);
+}
+
+/// The device's equalizers on or off at once; turned on with none set, the
+/// side's in use (`entry`) is turned on and its editor opens
+pub fn turn_device_eq(entry: &AudioEntry, on: bool, window: &mut Window, cx: &mut App) {
+    set_eq_off(&entry.address, !on, cx);
+    if !on || entry.profile.as_ref().is_some_and(eq_set) {
+        return;
+    }
+    let eq = entry.profile.as_ref().map(|p| p.media_eq.clone()).unwrap_or_default();
+    save_media_eq(entry, toggled(&eq, true), cx).detach();
+    open_editor(entry.key.clone(), window, cx);
+}
+
+/// "EQ" drawn as the microphone's icon is (20 px grid, strokes as its
+/// lines), crossed out as MicOff is while the device's equalizers are off:
+/// the line with a gap cut around it
+fn eq_icon(off: bool) -> gpui_kit::component::Icon {
+    let letters = "<path d='M3.5 5.5v9M3.5 5.5h4M3.5 10h3.5M3.5 14.5h4'/>        <ellipse cx='13' cy='10' rx='3.25' ry='4.5'/><path d='M14 12.75 16.75 15.5'/>";
+    let svg = if off {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'>             <mask id='m'><rect width='20' height='20' fill='white'/>             <path d='M2.5 2.5 17.5 17.5' stroke='black' stroke-width='3'/></mask>             <g fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' mask='url(#m)'>{letters}</g>             <path d='M2.5 2.5 17.5 17.5' stroke='black' stroke-width='1' stroke-linecap='round'/></svg>"
+        )
+    } else {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'>             <g fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round'>{letters}</g></svg>"
+        )
+    };
+    gpui_kit::component::Icon::default().data(svg.as_bytes())
+}
+
+/// Home's "EQ" button before the microphone's, in its style: lit while the
+/// device's equalizers play, crossed out while they are off. A click turns
+/// them all off, or on again; a right click opens the editor of the one in
+/// use (a call codec's own while the microphone runs with it).
+pub fn eq_chip(entry: &AudioEntry, cx: &App) -> gpui_kit::AnyElement {
+    use gpui_kit::component::Sizable as _;
+    use gpui_kit::component::button::{Button, ButtonVariants as _};
+    let p = *cx.palette();
+    let off = eq_off(&entry.address, cx);
+    let on = !off && entry.profile.as_ref().is_some_and(eq_set);
+    let (line, color) = if on { (p.accent_fill, p.accent_fill) } else { (p.border_strong, p.text_2) };
+    let title = t(if on { "ui.eq_chip_on" } else { "ui.eq_chip_off" });
+    let (e1, e2) = (entry.clone(), entry.clone());
+    div()
+        .id(gpui_kit::SharedString::from(format!("eq-chip-box-{}", entry.key)))
+        .flex_none()
+        .on_mouse_down(gpui_kit::MouseButton::Right, move |_, window, cx| open_in_use(&e2, window, cx))
+        .child(
+            Button::new(gpui_kit::SharedString::from(format!("eq-chip-{}", entry.key)))
+                .ghost()
+                .xsmall()
+                .icon(eq_icon(off).xsmall().text_color(color))
+                .accessibility_label(title.clone())
+                .tooltip(title)
+                .w(px(24.))
+                .h(px(20.))
+                .rounded_full()
+                .border_1()
+                .border_color(line)
+                .on_click(move |_, window, cx| {
+                    turn_device_eq(&e1, !on, window, cx);
+                    cx.refresh_windows();
+                }),
+        )
+        .into_any_element()
+}
+
+/// The editor of the EQ for `entry` now: while the microphone runs, the
+/// call codec's own (turned on from the side's EQ if it had none, so a
+/// change there never touches the music's), else its side's
+fn open_in_use(entry: &AudioEntry, window: &mut Window, cx: &mut App) {
+    let core = app::core(cx);
+    let card = core.read(cx).snap().and_then(|s| {
+        let p = entry.profile.as_ref()?;
+        let card = ui_model::le_presets::call_card(p, s.stream.voice.as_ref()?);
+        ui_model::le_presets::CALL_CARDS.iter().copied().find(|k| *k == card)
+    });
+    let Some(card) = card else {
+        open_editor(entry.key.clone(), window, cx);
+        return;
+    };
+    let own = entry.profile.as_ref().is_some_and(|p| p.call_media_eq.contains_key(card));
+    if !own {
+        crate::screens::codecs::save_headset_mic(
+            entry,
+            move |p| {
+                p.call_media_eq.insert(card.to_owned(), toggled(&p.media_eq, true));
+            },
+            cx,
+        )
+        .detach();
+    }
+    set_eq_off(&entry.address, false, cx);
+    open_call_editor(entry.key.clone(), card, window, cx);
 }
 
 /// A stable number for an element id from a device key
@@ -95,7 +221,8 @@ fn ui_model_key_hash(key: &str) -> usize {
 fn entry_of(key: &str, cx: &App) -> Option<AudioEntry> {
     let core = app::core(cx);
     let snap = core.read(cx).snap()?;
-    audio_entries(snap).into_iter().find(|e| e.key == key)
+    // Both sides of a device: the one not in force too (Codecs shows it)
+    ui_model::profile::codecs_entries(snap).into_iter().find(|e| e.key == key)
 }
 
 // ---- saving (screens/codecs.rs save_media_eq) ------------------------------------
@@ -147,9 +274,22 @@ struct NumberField {
     synced: Option<String>,
 }
 
-/// The editor in the dialog (`MediaEqEditor`): the device's EQ by its key
+/// Whose EQ an editor shows and saves
+#[derive(Clone)]
+pub enum EqTarget {
+    /// A device entry's, by its key (ui_model::profile::device_key)
+    Device(String),
+    /// A call codec's own while the microphone runs (Profile.call_media_eq):
+    /// the device entry's key, the call codec card
+    Call(String, &'static str),
+    /// One of a broadcast's outputs (the Auracast mixer's; heard at once)
+    Mixer(WeakEntity<AuracastMixer>, MixEq),
+}
+
+/// The editor in the dialog (`MediaEqEditor`): a device's EQ by its key, a
+/// call codec's own or a broadcast output's
 pub struct MediaEqEditor {
-    key: String,
+    target: EqTarget,
     /// What is shown while a change is on its way (dragged, or saved and not
     /// back in the profile yet)
     draft: Option<MediaEq>,
@@ -157,6 +297,8 @@ pub struct MediaEqEditor {
     last_preview: Option<Instant>,
     pending_preview: Option<Task<()>>,
     export_error: Option<String>,
+    /// A call codec's own EQ heard without it for now (nothing saved)
+    bypassed: bool,
     ai_prompt: Entity<InputState>,
     ai_busy: bool,
     ai_note: Option<String>,
@@ -170,8 +312,24 @@ pub struct MediaEqEditor {
 impl MediaEqEditor {
     /// The editor of the device entry `key` (ui_model::profile::device_key)
     pub fn new(key: String, window: &mut Window, cx: &mut Context<Self>) -> MediaEqEditor {
+        MediaEqEditor::for_target(EqTarget::Device(key), window, cx)
+    }
+
+    pub fn for_target(target: EqTarget, window: &mut Window, cx: &mut Context<Self>) -> MediaEqEditor {
         let core = app::core(cx);
         let mut subs = vec![cx.observe(&core, |_, _, cx| cx.notify())];
+        // A Bypass left on ends with the dialog
+        subs.push(cx.on_release(|this: &mut Self, cx: &mut App| {
+            if this.bypassed {
+                let eq = this.saved(cx);
+                this.preview_now(eq, cx);
+            }
+        }));
+        if let EqTarget::Mixer(m, _) = &target
+            && let Some(m) = m.upgrade()
+        {
+            subs.push(cx.observe(&m, |_, _, cx| cx.notify()));
+        }
         let graph = cx.new(|cx| EqGraph::new(window, cx));
         subs.push(cx.subscribe_in(&graph, window, |this: &mut Self, _, ev: &EqGraphEvent, _, cx| match ev {
             EqGraphEvent::Select(i) => {
@@ -207,12 +365,13 @@ impl MediaEqEditor {
             fields.push(NumberField { kind, input, synced: None });
         }
         MediaEqEditor {
-            key,
+            target,
             draft: None,
             selected: None,
             last_preview: None,
             pending_preview: None,
             export_error: None,
+            bypassed: false,
             ai_prompt,
             ai_busy: false,
             ai_note: None,
@@ -225,11 +384,45 @@ impl MediaEqEditor {
     }
 
     fn entry(&self, cx: &App) -> Option<AudioEntry> {
-        entry_of(&self.key, cx)
+        match &self.target {
+            EqTarget::Device(key) | EqTarget::Call(key, _) => entry_of(key, cx),
+            EqTarget::Mixer(..) => None,
+        }
+    }
+
+    /// The mixer's settings (a broadcast output's EQ)
+    fn mix(&self, cx: &App) -> Option<(ipc::AuracastMix, MixEq)> {
+        let EqTarget::Mixer(m, g) = &self.target else { return None };
+        Some((m.upgrade()?.read(cx).state()?.mix.clone(), *g))
+    }
+
+    /// There is somewhere to save it (a device's profile; a broadcast
+    /// output's own, not the fronts' it follows)
+    fn can_save(&self, cx: &App) -> bool {
+        match &self.target {
+            EqTarget::Device(_) | EqTarget::Call(..) => self.entry(cx).is_some(),
+            EqTarget::Mixer(..) => self.mix(cx).is_some_and(|(mix, g)| !g.as_front(&mix)),
+        }
     }
 
     fn saved(&self, cx: &App) -> MediaEq {
-        self.entry(cx).and_then(|e| e.profile).map(|p| p.media_eq).unwrap_or_default()
+        match &self.target {
+            EqTarget::Device(_) => self.entry(cx).and_then(|e| e.profile).map(|p| p.media_eq).unwrap_or_default(),
+            EqTarget::Call(_, card) => self
+                .entry(cx)
+                .and_then(|e| e.profile)
+                .map(|p| p.call_media_eq.get(*card).cloned().unwrap_or(p.media_eq))
+                .unwrap_or_default(),
+            EqTarget::Mixer(..) => self.mix(cx).map(|(mix, g)| g.get(&mix)).unwrap_or_default(),
+        }
+    }
+
+    /// A broadcast output's EQ to the mixer (heard at once, saved with it)
+    fn to_mixer(&self, eq: MediaEq, cx: &mut Context<Self>) -> bool {
+        let EqTarget::Mixer(m, g) = &self.target else { return false };
+        let g = *g;
+        let _ = m.update(cx, |m, cx| m.change_eq(g, eq, cx));
+        true
     }
 
     fn eq(&self, cx: &App) -> MediaEq {
@@ -242,10 +435,31 @@ impl MediaEqEditor {
         self.pending_preview = None;
         // The executor's clock: the wall clock, and the test clock in tests
         self.last_preview = Some(cx.background_executor().now());
-        let (Some(p), Some(d)) = (self.entry(cx).and_then(|e| e.profile), self.draft.clone()) else { return };
+        if let Some(d) = self.draft.clone()
+            && self.to_mixer(d, cx)
+        {
+            return;
+        }
+        if let Some(d) = self.draft.clone()
+            && !self.bypassed
+        {
+            self.preview_now(d, cx);
+        }
+    }
+
+    /// Plays `eq` on the device's stream now, nothing saved (a call codec's
+    /// while the microphone runs with it)
+    fn preview_now(&self, eq: MediaEq, cx: &mut App) {
+        let (Some(p), d) = (self.entry(cx).and_then(|e| e.profile), eq) else { return };
         let core = app::core(cx);
         let Some(snap) = core.read(cx).snap() else { return };
         if snap.stream.profile.as_deref() != Some(p.name.as_str()) || snap.stream.state == StreamState::Idle {
+            return;
+        }
+        // A call codec's EQ is heard while the microphone runs with it
+        if let EqTarget::Call(_, card) = &self.target
+            && snap.stream.voice.as_ref().is_none_or(|v| ui_model::le_presets::call_card(&p, v) != *card)
+        {
             return;
         }
         app::request::<serde_json::Value>(Method::MediaEqPreview { name: p.name, eq: d }, cx).detach();
@@ -272,11 +486,26 @@ impl MediaEqEditor {
         // Apply immediately on the active stream while profile.save persists it
         self.send_preview(cx);
         cx.notify();
+        if self.to_mixer(next.clone(), cx) {
+            return;
+        }
         let Some(e) = self.entry(cx) else {
             self.draft = None;
             return;
         };
-        let task = save_media_eq(&e, next, cx);
+        let task = match &self.target {
+            EqTarget::Call(_, card) => {
+                let card = *card;
+                crate::screens::codecs::save_headset_mic(
+                    &e,
+                    move |p| {
+                        p.call_media_eq.insert(card.to_owned(), next);
+                    },
+                    cx,
+                )
+            }
+            _ => save_media_eq(&e, next, cx),
+        };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if !task.await {
                 let _ = this.update(cx, |this, cx| {
@@ -498,7 +727,7 @@ fn eq_field(label: String, cx: &App) -> Div {
 
 impl Render for MediaEqEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_entry = self.entry(cx).is_some();
+        let has_entry = self.can_save(cx);
         let saved = self.saved(cx);
         if self.draft.as_ref() == Some(&saved) {
             self.draft = None;
@@ -716,7 +945,44 @@ impl Render for MediaEqEditor {
                 d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(ui::text(err)))
             });
 
-        let enabled = eq.enabled;
+        // The device's equalizers all off (DeviceModes.eq_off): this one
+        // shows off too, and turning it on turns them on again
+        let enabled = eq.enabled && !self.entry(cx).is_some_and(|e| eq_off(&e.address, cx));
+        // A call codec's own EQ is on: a Bypass to hear it without
+        let switch = if matches!(self.target, EqTarget::Call(..)) {
+            ui::toggle(
+                "eq-bypass",
+                t("ui.bypass"),
+                Some(t("ui.bypass_hint").into()),
+                self.bypassed,
+                false,
+                cx.listener(|this, v: &bool, _, cx| {
+                    this.bypassed = *v;
+                    let eq = if *v { MediaEq { enabled: false, ..this.eq(cx) } } else { this.eq(cx) };
+                    this.preview_now(eq, cx);
+                    cx.notify();
+                }),
+                cx,
+            )
+        } else {
+            ui::toggle(
+                "eq-enable",
+                t("eq.enable"),
+                None,
+                enabled,
+                !c.toggle,
+                cx.listener(|this, v: &bool, _, cx| {
+                    // A new EQ starts with the default points; turned on,
+                    // the device's equalizers are on again too
+                    let next = toggled(&this.eq(cx), *v);
+                    if *v && let Some(e) = this.entry(cx) {
+                        set_eq_off(&e.address, false, cx);
+                    }
+                    this.commit(next, cx);
+                }),
+                cx,
+            )
+        };
         div()
             .flex()
             .flex_col()
@@ -729,24 +995,7 @@ impl Render for MediaEqEditor {
                     .justify_between()
                     .gap(theme::S3)
                     .min_h(px(36.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(theme::S3)
-                            .child(
-                                Switch::new("eq-enable")
-                                    .checked(enabled)
-                                    .disabled(!c.toggle)
-                                    .accessibility_label(t("eq.enable"))
-                                    .on_change(cx.listener(|this, v: &bool, _, cx| {
-                                        // A new EQ starts with the default points
-                                        let next = toggled(&this.eq(cx), *v);
-                                        this.commit(next, cx);
-                                    })),
-                            )
-                            .child(div().child(ui::text(t("eq.enable")))),
-                    )
+                    .child(switch)
                     .child(
                         div()
                             .flex()

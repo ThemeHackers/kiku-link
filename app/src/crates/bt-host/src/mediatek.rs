@@ -814,6 +814,7 @@ pub fn from_windows_driver(name: &str) -> Option<Vec<u8>> {
                 crate::driver_files::file_name(path),
                 file.len()
             );
+            crate::driver_files::note_driver_file(name, path);
             Some(file)
         })
         .or_else(|| mt7663::from_windows_driver(name, &windows))

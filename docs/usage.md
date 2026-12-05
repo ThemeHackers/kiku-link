@@ -306,6 +306,7 @@ Adapters shows your USB Bluetooth adapters, and sets up their driver and firmwar
 - Restoring also copies KikuLink's newer pairings to Windows, for the devices Windows had paired through this adapter. These devices then connect in Windows without pairing again.
 - **Bluetooth Chip** has **Download Firmware**, **Open Download Page** and **Open Firmware Folder** (see [Firmware](setup#firmware)). Adapters from other vendors show where their firmware comes from, such as **From MediaTek's driver** or **Not needed**.
 - A Realtek adapter whose firmware comes from Realtek's Windows driver shows **Use custom firmware**. **Use the driver's firmware** switches back.
+- When the firmware comes from the vendor's Windows driver, **Firmware** shows the file name and the driver version.
 
 {: .note }
 **Limitation:** restoring does not copy LE keys to Windows. A device that Windows uses over LE (LE Audio) must be paired again in Windows. Developer mode can try copying the LE keys (see [Debug](advanced#developer-debug)).
@@ -803,7 +804,7 @@ What it needs:
 
 How to use it:
 
-1. In developer mode, turn on **Use LE Audio when available (experimental)** on **Adapters**. Bluetooth restarts, and a connected device reconnects.
+1. In developer mode, set **Bluetooth mode** on **Adapters** to **LE Audio**. Bluetooth restarts and connected devices reconnect. **Both** lists each device once and tries the other mode if the default mode can't connect.
 2. Scan for devices on **Audio Devices**. LE Audio devices have an **LE Audio** tag, and a pair of earbuds is an **LE Audio set**: pick either earbud. Headphones that also support classic audio are listed once.
 3. On **Codecs**, choose **LC3** (the default) or **LC3 LL**: shorter frames, for gaming headsets. Only sound devices and virtual devices can be captured.
 4. **Input Source** also sends the earbuds' microphone to the PC.

@@ -23,8 +23,8 @@
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use kikulink_core::{Service, ServiceOptions};
 use bt_host::HciCapture;
+use kikulink_core::{Service, ServiceOptions};
 use session_host::shell::{BalloonModel, ToCore, TrayItem, TrayModel, UiPage};
 
 use crate::state::{BalloonRequest, CoreState, TrayView};

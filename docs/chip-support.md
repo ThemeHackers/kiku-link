@@ -37,7 +37,7 @@ The [developer note](chip-bringup-dev) covers the design behind this and what is
 ## What you need
 
 - The adapter, plugged into a Windows 10 / 11 PC
-- KikuLink 3.0 or later (the steps below only need the app)
+- KikuLink 2.0.2 or later (the steps below only need the app)
 - To write the loader: a build setup as in [Building](building), and [USBPcap](https://desowin.org/usbpcap/) with [Wireshark](https://www.wireshark.org/) to record what Windows' own driver does
 
 ## Step 1: Give the adapter to KikuLink
@@ -366,7 +366,7 @@ Do this as Intel does (search for `intel_loader`):
 10. `app/src/core/src/state.rs`, `vendor_note()`: an arm with a new key `firmware.vendor_<vendor>`, taken out of the `MediaTek | Qualcomm` arm, and its test.
     - Before that arm, the function returns `firmware.vendor_unsupported` for chips that `chip_supported` rejects, so the vendor's other chips keep that note.
     - The Adapters screen offers WinUSB to every adapter whose note is not `firmware.vendor_unsupported`.
-11. `app/lang/*.json` (all 11 languages, same line in each): the new key, like the Intel one ("Intel adapter. …").
+11. `app/lang/*.json` (all 12 languages, same line in each): the new key, like the Intel one ("Intel adapter. …").
     - Where the text names a button or folder, use that language's own words from the same file (the firmware folder's button is `firmware.open_folder`).
     - Whole vendor: take its name out of `firmware.vendor_unsupported`.
     - Some chips: leave the name there, as the vendor's other chips still show that text.

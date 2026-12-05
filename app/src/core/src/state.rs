@@ -7,6 +7,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use bt_host::chips::{self, ChipVendor};
+use bt_host::{HeadsetMic, LinkStats};
+use ipc::{
+    AdapterInfo, AdapterState, AdapterStatus, AudioApp, AudioDevice, CaptureState, DevLog, DevOverrides, Device,
+    DiagInfo, DriverKind, ErrorInfo, Event, FirmwareFile, InterferenceRisk, LeStreamInfo, LinkTotals, LoaderStatus,
+    Method, MixerApp, Msg, NearbyBtDevice, NearbyLeDevice, OtherRadio, ProbeResult, Profile, ReceiverConnection,
+    ReceiverState, ScriptCheck, ScriptResult, Settings, SettingsApplied, SharedRadioLink, SharedRadioPeer,
+    SharedRadioStatus, SharedRadioTransit, Snapshot, SourceInfo, StreamState, StreamStatus, UpdateState,
+    WifiAccessPoint, WindowsPairedDevice, WirelessAudit, WirelessReceiver, WirelessReceiverKind,
+};
 use kikulink_core::default_input::{DefaultInput, Want as InputWant};
 use kikulink_core::diag::AudioRates;
 use kikulink_core::matrix_mix::{self, Target};
@@ -19,16 +29,6 @@ use kikulink_core::vendor;
 use kikulink_core::{
     CodecStopKind, LeStreamDetails, ScannedDevice, Service, ServiceEvent, SourceRequest, StreamRequest,
     StreamState as CoreStreamState, VolumeSync, devices, le_sets,
-};
-use bt_host::chips::{self, ChipVendor};
-use bt_host::{HeadsetMic, LinkStats};
-use ipc::{
-    AdapterInfo, AdapterState, AdapterStatus, AudioApp, AudioDevice, CaptureState, DevLog, DevOverrides, Device,
-    DiagInfo, DriverKind, ErrorInfo, Event, FirmwareFile, InterferenceRisk, LeStreamInfo, LinkTotals, LoaderStatus,
-    Method, MixerApp, Msg, NearbyBtDevice, NearbyLeDevice, OtherRadio, ProbeResult, Profile, ReceiverConnection,
-    ReceiverState, ScriptCheck, ScriptResult, Settings, SettingsApplied, SharedRadioLink, SharedRadioPeer,
-    SharedRadioStatus, SharedRadioTransit, Snapshot, SourceInfo, StreamState, StreamStatus, UpdateState,
-    WifiAccessPoint, WindowsPairedDevice, WirelessAudit, WirelessReceiver, WirelessReceiverKind,
 };
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -117,6 +117,15 @@ pub struct TrayView {
     pub noise: Option<ipc::NoiseMode>,
 }
 
+/// Both modes: a session's fallback to the device's other mode
+#[derive(Debug, Default)]
+struct Fallback {
+    /// The session streamed (a later failure is not the connection's)
+    streamed: bool,
+    /// The fallback ran since the stream was asked for
+    tried: bool,
+}
+
 pub struct CoreState {
     snapshot: Mutex<(u64, Snapshot)>,
     events: broadcast::Sender<(u64, Arc<Event>)>,
@@ -166,6 +175,9 @@ pub struct CoreState {
     /// The session starting is the profile in use started again with what
     /// was saved ([`CoreState::restart_profile`]): no balloon for it
     quiet_connect: AtomicBool,
+    /// Both modes: what the session's fallback to the device's other mode
+    /// knows ([`CoreState::fall_back`])
+    fallback: Mutex<Fallback>,
     /// Set by [`CoreState::restart_profile`] for the [`CoreState::begin_stream`]
     /// it calls
     restarting: AtomicBool,
@@ -255,6 +267,9 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         hearing_aid_delay_ms: p.hearing_aid_delay_ms,
         hearing_aid_volume: p.hearing_aid_volume,
         le_low_latency: p.le_low_latency,
+        le_preset: p.le_preset.clone(),
+        le_call_preset: p.le_call_preset.clone(),
+        le_mic_preset: p.le_mic_preset.clone(),
         le_swap_channels: p.le_swap_channels,
         le_alone_channel: p.le_alone_channel.clone(),
         headset_mic: p.headset_mic.clone(),
@@ -276,6 +291,9 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         codec_settings: p.codec_settings.iter().map(|(c, v)| (c.clone(), to_ipc_codec_values(v))).collect(),
         codec_order: p.codec_order.clone(),
         media_eq: p.media_eq.to_ipc(),
+        call_mic_processing: p.call_mic_processing.clone(),
+        call_media_eq: p.call_media_eq.iter().map(|(c, e)| (c.clone(), e.to_ipc())).collect(),
+        crossfeed: p.crossfeed,
     }
 }
 
@@ -366,6 +384,9 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.hearing_aid_volume =
         if beside.is_some() { p.hearing_aid_volume.min(0) } else { kikulink_core::asha::DEFAULT_VOLUME };
     c.le_low_latency = p.le_low_latency;
+    c.le_preset = if p.le_audio { p.le_preset.trim().to_owned() } else { String::new() };
+    c.le_call_preset = if p.le_audio { p.le_call_preset.trim().to_owned() } else { String::new() };
+    c.le_mic_preset = if p.le_audio { p.le_mic_preset.trim().to_owned() } else { String::new() };
     c.le_swap_channels = p.le_swap_channels;
     c.le_alone_channel = kikulink_core::le_channels::saved_key(&p.le_alone_channel);
     // Normalized: anything but "on" / "auto" is "off"
@@ -376,7 +397,9 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.mic_default_input = p.mic_default_input;
     // A call codec not known reads as none chosen
     c.voice_codec = kikulink_core::VoiceCodec::from_name(&p.voice_codec).map_or(String::new(), |v| v.name().into());
-    c.mic_rate = p.mic_rate;
+    // No longer chosen (LC3 manual's microphone preset sets the rate): one
+    // an older version saved goes with the next save
+    c.mic_rate = 0;
     c.mic_processing = clamp_mic_processing(p.mic_processing);
     c.sbc_bitpool = p.sbc_bitpool;
     c.sbcxq_bitpool = p.sbcxq_bitpool;
@@ -400,6 +423,9 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     // SSC too, which Auto and the fallback never take); the UI sends none for
     // the default order; aptX Adaptive LL's card has its own place
     c.media_eq = MediaEq::from_ipc(&p.media_eq);
+    c.call_mic_processing = p.call_mic_processing.iter().map(|(k, m)| (k.clone(), clamp_mic_processing(*m))).collect();
+    c.call_media_eq = p.call_media_eq.iter().map(|(k, e)| (k.clone(), MediaEq::from_ipc(e))).collect();
+    c.crossfeed = p.crossfeed;
     c.codec_order = Vec::new();
     let keys = p.codec_order.iter().filter_map(|k| {
         if k.eq_ignore_ascii_case(profiles::APTXAD_LL_CARD) {
@@ -443,7 +469,6 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         mute_output: s.mute_output,
         volume_mixer: s.volume_mixer,
         all_audio_devices: s.all_audio_devices,
-        crossfeed: s.crossfeed,
         developer_mode: s.debug_mode,
         shared_radio_enabled: s.shared_radio_enabled,
         shared_radio_adapter: s.shared_radio_adapter.clone(),
@@ -507,6 +532,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_buffer_margin: s.dev_debug.le_buffer_margin,
             le_realign_off: s.dev_debug.le_realign_off,
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
+            le_media_preset: s.dev_debug.le_media_preset.clone(),
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
         },
         bt_chip_pid: s.bt_chip_pid,
@@ -514,9 +540,26 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         realtek_custom_firmware: s.realtek_custom_firmware,
         adapter_id: s.adapter_id.clone(),
         auracast_adapter_id: s.auracast_adapter_id.clone(),
+        adapter_filter: s.adapter_filter,
         afh: s.afh.clone(),
         remote_sink: s.remote_sink.clone(),
         le_audio_experimental: s.le_audio_experimental,
+        le_mode: s.le_mode_chosen().to_owned(),
+        device_modes: s
+            .device_modes
+            .iter()
+            .map(|(a, m)| {
+                let m = ipc::DeviceModes {
+                    default: m.default.clone(),
+                    classic_off: m.classic_off,
+                    le_off: m.le_off,
+                    codecs_off: m.codecs_off.clone(),
+                    eq_off: m.eq_off,
+                };
+                (a.clone(), m)
+            })
+            .collect(),
+        adapter_labels: s.adapter_labels.clone(),
         hearing_aids: s.hearing_aids,
         le_audio_low_latency: s.le_audio_low_latency,
         auto_codec: s.auto_codec,
@@ -640,7 +683,6 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.mute_output = s.mute_output;
     c.volume_mixer = s.volume_mixer;
     c.all_audio_devices = s.all_audio_devices;
-    c.crossfeed = s.crossfeed;
     c.debug_mode = s.developer_mode;
     c.shared_radio_enabled = s.shared_radio_enabled;
     c.shared_radio_adapter.clone_from(&s.shared_radio_adapter);
@@ -713,6 +755,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
         le_realign_off: s.dev_debug.le_realign_off,
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
+        le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
     };
     c.bt_chip_pid = s.bt_chip_pid;
@@ -720,9 +763,39 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.realtek_custom_firmware = s.realtek_custom_firmware;
     c.adapter_id = s.adapter_id.trim().to_string();
     c.auracast_adapter_id = s.auracast_adapter_id.trim().to_string();
+    c.adapter_filter = s.adapter_filter;
     c.afh = s.afh.clone();
     c.remote_sink = s.remote_sink.clone();
     c.le_audio_experimental = s.le_audio_experimental;
+    // The mode decides; an older client sends only the flag (""), or the
+    // mode as it was with the flag changed: the flag decides then
+    let was = base.le_mode_chosen();
+    let flag_only = s.le_mode == was && s.le_audio_experimental != (was != kikulink_core::settings::LE_MODE_CLASSIC);
+    let mode = if flag_only { "" } else { s.le_mode.as_str() };
+    c.le_mode = kikulink_core::settings::le_mode_of(mode, s.le_audio_experimental).to_owned();
+    c.le_audio_experimental = c.le_mode != kikulink_core::settings::LE_MODE_CLASSIC;
+    c.device_modes = s
+        .device_modes
+        .iter()
+        .map(|(a, m)| {
+            let m = kikulink_core::settings::DeviceModes {
+                default: m.default.clone(),
+                classic_off: m.classic_off,
+                le_off: m.le_off,
+                codecs_off: m.codecs_off.clone(),
+                eq_off: m.eq_off,
+            };
+            (a.trim().to_uppercase(), m)
+        })
+        .filter(|(_, m)| *m != kikulink_core::settings::DeviceModes::default())
+        .collect();
+    // An empty name is Windows' again: not kept
+    c.adapter_labels = s
+        .adapter_labels
+        .iter()
+        .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+        .filter(|(k, v)| !k.is_empty() && !v.is_empty())
+        .collect();
     c.hearing_aids = s.hearing_aids;
     c.le_audio_low_latency = s.le_audio_low_latency;
     c.auto_codec = s.auto_codec;
@@ -899,7 +972,7 @@ fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
 /// The adapters, and whether one seems hung (AdapterState::hung)
 fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo>, bool) {
     let radios = win_sys::bt_radios::radios();
-    let (adapters, unreadable) = kikulink_core::adapter::scan(false);
+    let (adapters, unreadable) = kikulink_core::adapter::scan(false, settings.adapter_filter);
     let list: Vec<AdapterInfo> = adapters
         .into_iter()
         .map(|a| {
@@ -962,11 +1035,19 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
             // Realtek's Windows driver's firmware comes first, with no config
             // file (issue #86): no download is asked for then. Custom
             // firmware: the folder's files as before.
-            let driver_fw = files
-                .as_ref()
-                .and_then(|(fw, _)| kikulink_core::adapter::realtek_driver_firmware(fw))
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+            let driver_path = files.as_ref().and_then(|(fw, _)| kikulink_core::adapter::realtek_driver_firmware(fw));
+            let driver_fw = driver_path.as_ref().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
             let from_driver = driver_fw.is_some() && !settings.realtek_custom_firmware;
+            // The driver's firmware and its version (issue #86): Realtek's
+            // as found now, other vendors' as their loader last read it
+            let driver_firmware = match (&driver_fw, &driver_path) {
+                (Some(name), Some(path)) if from_driver => Some(ipc::DriverFirmware {
+                    files: vec![name.clone()],
+                    version: bt_host::driver_package_version(path),
+                }),
+                _ if driver_fw.is_some() => None,
+                _ => kikulink_core::adapter::driver_firmware(config_dir, a.device.vid, a.device.pid),
+            };
             if let Some(name) = driver_fw.as_ref().filter(|_| from_driver) {
                 check = Some(chips::FirmwareCheck { present: true, invalid_file: None });
                 file_names = vec![name.clone()];
@@ -1024,6 +1105,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                             .map(str::to_owned)
                     },
                 ),
+                driver_firmware,
             }
         })
         .collect();
@@ -1090,6 +1172,8 @@ fn saved_devices(
             codecs: Vec::new(),
             sbc: None,
             codec_caps: Vec::new(),
+            le_presets: Vec::new(),
+            le_mic_presets: Vec::new(),
             codecs_on_request: Vec::new(),
             le_audio: d.le_audio,
             le_audio_set: false,
@@ -1119,6 +1203,14 @@ fn saved_devices(
                 }
             }
             None => list.push(s.clone()),
+        }
+    }
+    // The LC3 presets each LE Audio device allowed at its last stream
+    let le_presets = devices::load_le_presets(config_dir);
+    for d in list.iter_mut().filter(|d| d.le_audio) {
+        if let Some(p) = le_presets.get(&d.address.to_uppercase()) {
+            d.le_presets = p.sinks.clone();
+            d.le_mic_presets = p.mics.clone();
         }
     }
     for d in list.iter_mut().filter(|d| !d.le_audio) {
@@ -1198,6 +1290,8 @@ fn scanned_device(d: &ScannedDevice) -> Device {
         codecs: Vec::new(),
         sbc: None,
         codec_caps: Vec::new(),
+        le_presets: Vec::new(),
+        le_mic_presets: Vec::new(),
         codecs_on_request: Vec::new(),
         le_audio: d.le_audio,
         le_audio_set: d.le_audio_set,
@@ -1800,8 +1894,8 @@ fn autostart_plan(
     exists: impl Fn(&std::path::Path) -> bool,
 ) -> AutostartPlan {
     let fix = autostart_fix(ours, enabled, replaces_v1, &exists);
-    let takes_old = replaces_v1
-        && [kikulink_core::compat::V1_EXE, OLD_CORE_EXE, "kikulink-core.exe"].iter().any(|n| runs(old, n));
+    let takes_old =
+        replaces_v1 && [kikulink_core::compat::V1_EXE, OLD_CORE_EXE, "kikulink-core.exe"].iter().any(|n| runs(old, n));
     if !takes_old {
         return AutostartPlan { ours: fix, remove_old: false };
     }
@@ -2364,13 +2458,11 @@ fn set_headset_mic(req: &mut StreamRequest, mode: HeadsetMic, mic_device_id: &st
 }
 
 /// The microphone's codec chosen into a profile's request, with Auto-select
-/// (`auto_select`) off: the best call codec (classic), the microphone's rate
-/// (LE Audio). Auto-select on: Auto for both, the choice stays saved.
+/// (`auto_select`) off: the best call codec (classic; LE Audio's microphone
+/// goes by its card and LC3 manual's preset). Auto-select on: Auto, the
+/// choice stays saved.
 fn set_mic_codec(req: &mut StreamRequest, p: &CoreProfile, auto_select: bool) {
     req.voice_codec = p.voice_codec_in_force(auto_select);
-    if let Some(le) = req.le.as_mut().filter(|le| le.broadcast.is_none()) {
-        le.mic_rate = p.mic_rate_in_force(auto_select);
-    }
 }
 
 /// What a save that changed only the headset mode, the microphone output or
@@ -2394,12 +2486,10 @@ fn is_mic_note(key: &str) -> bool {
 }
 
 /// Whether the microphone's codec chosen on a profile matters to its stream:
-/// headset mode in force and a call codec (classic) or microphone rate (LE
-/// Audio) chosen. Auto-select turned on or off then changes what it uses.
+/// headset mode in force and a call codec chosen (classic). Auto-select
+/// turned on or off then changes what it uses.
 fn mic_choice_matters(p: &CoreProfile) -> bool {
-    p.headset_mic_mode().is_on()
-        && !p.mic_device_id.is_empty()
-        && if p.le_audio { p.mic_rate != 0 } else { !p.voice_codec.is_empty() }
+    p.headset_mic_mode().is_on() && !p.mic_device_id.is_empty() && !p.le_audio && !p.voice_codec.is_empty()
 }
 
 /// The save changed only `headset_mic` / `mic_device_*` / the microphone's
@@ -2608,6 +2698,7 @@ impl CoreState {
             connect_announce: AtomicBool::new(false),
             battery_deadline: Mutex::new(None),
             quiet_connect: AtomicBool::new(false),
+            fallback: Mutex::new(Fallback::default()),
             restarting: AtomicBool::new(false),
             default_input: new_default_input(),
             cables_came: Mutex::new(None),
@@ -2796,11 +2887,7 @@ impl CoreState {
                 (!chosen.is_empty()).then(|| chosen.to_owned())
             })
             .or_else(|| {
-                snap.adapter
-                    .adapters
-                    .iter()
-                    .find(|a| a.driver == DriverKind::Winusb)
-                    .map(|a| a.instance_id.clone())
+                snap.adapter.adapters.iter().find(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone())
             })
     }
 
@@ -2940,6 +3027,114 @@ impl CoreState {
         true
     }
 
+    /// Both modes (Settings::dual_mode): a connection in the device's first
+    /// mode that fails before it streams is tried once in its other mode,
+    /// when that one is used (Settings::device_modes). Asked from every
+    /// state change of the service; a stream asked for again (stream.start)
+    /// and a connection after one that streamed may fall back again.
+    fn fall_back(self: &Arc<Self>, state: CoreStreamState) {
+        let mut f = self.fallback.lock().unwrap_or_else(|e| e.into_inner());
+        match state {
+            CoreStreamState::Connecting => f.streamed = false,
+            // A session that streamed is over as an attempt: a later
+            // connection that fails may fall back again, however it starts
+            CoreStreamState::Streaming => {
+                f.streamed = true;
+                f.tried = false;
+            }
+            CoreStreamState::Reconnecting => f.streamed = true,
+            CoreStreamState::Error if !f.streamed && !f.tried => {
+                let Some(other) = self.other_mode_profile() else { return };
+                f.tried = true;
+                drop(f);
+                tracing::info!(
+                    "both modes: the connection failed before it streamed; trying the other mode ({})",
+                    kikulink_core::diag::quoted(&other)
+                );
+                let me = self.clone();
+                std::thread::spawn(move || {
+                    // Not remembered: the next connection starts in the
+                    // device's first mode again
+                    if let Err(e) = me.start_profile_as(&other, false) {
+                        tracing::warn!("both modes: the other mode did not start: {}", e.message.key);
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// Both modes: the profile of the active profile's device in its other
+    /// mode (made from the active one when it has none), when the device
+    /// is saved that way and the other mode is used; None otherwise
+    fn other_mode_profile(&self) -> Option<String> {
+        let settings = self.service.settings();
+        if !settings.dual_mode() {
+            return None;
+        }
+        let name = self.snapshot().1.active_profile?;
+        let dir = self.config_dir();
+        let mut list = profiles::load(&dir);
+        let p = list.iter().find(|p| p.name == name)?.clone();
+        if p.hearing_aid {
+            return None;
+        }
+        let address = p.device_address.trim().to_uppercase();
+        let le = !p.le_audio;
+        let modes = settings.device_modes.get(&address).cloned().unwrap_or_default();
+        if !modes.side_on(le) {
+            return None;
+        }
+        let saved = if le { kikulink_core::devices::load_le(&dir) } else { kikulink_core::devices::load(&dir) };
+        if !saved.iter().any(|d| d.address.eq_ignore_ascii_case(&address)) {
+            return None;
+        }
+        if let Some(o) = list.iter().find(|o| o.le_audio == le && o.device_address.eq_ignore_ascii_case(&address)) {
+            return Some(o.name.clone());
+        }
+        // Its first connection that way: the device's settings, its codec Auto
+        let base = if p.device_name.is_empty() { address.clone() } else { p.device_name.clone() };
+        let mut name = if le { format!("{base} LE Audio") } else { base };
+        while list.iter().any(|o| o.name == name) {
+            name.push('+');
+        }
+        let other = CoreProfile {
+            name: name.clone(),
+            le_audio: le,
+            codec: "auto".into(),
+            le_low_latency: false,
+            le_preset: String::new(),
+            le_call_preset: String::new(),
+            le_mic_preset: String::new(),
+            codec_settings: Default::default(),
+            codec_order: Vec::new(),
+            ..p
+        };
+        list.push(other);
+        // Published too: the window shows the side that streams by its profile
+        let active = self.snapshot().1.active_profile;
+        if let Err(e) = self.save_profiles(&list, active) {
+            tracing::warn!("both modes: the other mode's profile not saved: {}", e.message.key);
+            return None;
+        }
+        Some(name)
+    }
+
+    /// The device's equalizers are all switched off (Settings.device_modes)
+    fn eq_off(&self, address: &str) -> bool {
+        self.service.settings().device_modes.get(&address.trim().to_uppercase()).is_some_and(|m| m.eq_off)
+    }
+
+    /// The stream's profile's playback EQ and microphone processing for
+    /// its voice link as it is now ([`CoreProfile::call_sound`])
+    fn apply_call_sound(&self, stream: &StreamStatus) {
+        let Some(name) = stream.profile.as_deref() else { return };
+        let Some(p) = profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name) else { return };
+        let (eq, mic) = p.call_sound(stream.voice.as_ref());
+        media_eq::apply((!self.eq_off(&p.device_address)).then_some(&eq));
+        self.service.set_mic_processing(mic);
+    }
+
     /// A service event (from its thread)
     pub fn on_service_event(self: &Arc<Self>, e: ServiceEvent) {
         let (_, s) = self.snapshot();
@@ -2980,6 +3175,7 @@ impl CoreState {
                         CodecStopKind::Refused => ipc::CodecStopKind::Refused,
                     },
                 });
+                self.fall_back(state);
                 // A new connection may warn about its battery again
                 if matches!(state, CoreStreamState::Idle | CoreStreamState::Error | CoreStreamState::Connecting) {
                     self.battery_warned.store(false, Ordering::Release);
@@ -3206,6 +3402,12 @@ impl CoreState {
             }
             ServiceEvent::Battery(v) => self.battery_level(&s, &mut stream, v),
         }
+        // The microphone opened, closed or changed its codec: that call
+        // codec's own EQ and processing, or the device's again
+        let call = |v: &Option<ipc::VoiceStatus>| v.as_ref().map(|v| (v.codec.clone(), v.link.clone()));
+        if call(&s.stream.voice) != call(&stream.voice) {
+            self.apply_call_sound(&stream);
+        }
         self.publish(Event::Stream(stream));
         self.announce_connected();
         if devices_changed {
@@ -3242,7 +3444,7 @@ impl CoreState {
     pub(crate) fn reload_from_disk(&self) {
         let settings = self.service.reload_saved();
         crate::logging::set_dev(&settings.log());
-        kikulink_core::crossfeed::apply(settings.crossfeed());
+        self.apply_crossfeed();
         self.publish(Event::Settings(to_ipc_settings(&settings)));
         let legacy = settings.legacy_max_media_payload();
         let profiles: Vec<Profile> =
@@ -3345,6 +3547,41 @@ impl CoreState {
         // Published again only if a scan changed the list meanwhile
         self.refresh_devices();
         Ok(Value::Null)
+    }
+
+    /// device.repair: the pairing keys of the device (every member of its
+    /// coordinated set) go, its name, profiles and settings stay; a session
+    /// with it ends first (its keys are in use) -> how many of its
+    /// addresses had keys on the adapter in use
+    fn repair_device(&self, address: &str, le_audio: bool) -> Result<Value, ErrorInfo> {
+        let Some(addr) = bt_host::parse_addr(address) else {
+            return Err(err("device.invalid_address", "error.invalid_address_format"));
+        };
+        let mut members = vec![addr];
+        if le_audio && let Some(group) = self.service.known_le_sets().group_of(address) {
+            members.extend(group.iter().filter_map(|m| bt_host::parse_addr(m)).filter(|m| *m != addr));
+        }
+        let (_, s) = self.snapshot();
+        let list = profiles::load(&self.config_dir());
+        let of_it = |p: &CoreProfile| {
+            p.le_audio == le_audio && bt_host::parse_addr(&p.device_address).is_some_and(|a| members.contains(&a))
+        };
+        let streaming = s.stream.profile.as_ref().is_some_and(|n| list.iter().any(|p| p.name == *n && of_it(p)));
+        if streaming && s.stream.state != StreamState::Idle {
+            self.service.disconnect_for(self.service.ticket());
+        }
+        // On this adapter only, kept until the next connection: back if it
+        // fails
+        let had = self
+            .service
+            .repair_pairing(&members, le_audio)
+            .map_err(|m| ErrorInfo { code: "device.repair_failed".into(), message: msg(&m) })?;
+        tracing::info!(
+            "device {}: pairing taken out ({had} of {} address(es) had keys); the next connection pairs anew",
+            bt_host::addr_str(&addr),
+            members.len()
+        );
+        Ok(Value::from(had))
     }
 
     /// The virtual cables taken into use (issue #86): once one came after it
@@ -3464,16 +3701,29 @@ impl CoreState {
     fn save_settings(&self, s: CoreSettings) -> Result<(), ErrorInfo> {
         s.save(&self.config_dir()).map_err(|_| err("settings.save_failed", "error.settings_save"))?;
         crate::logging::set_dev(&s.log());
-        kikulink_core::crossfeed::apply(s.crossfeed());
         let ui = to_ipc_settings(&s);
         let hid_on = s.hid_host();
         self.service.set_settings(s);
+        // Developer mode on / off: the crossfeed of the profile in use
+        self.apply_crossfeed();
         self.publish(Event::Settings(ui));
         // Turned off: the keyboards and mice found are out of date
         if !hid_on && !self.snapshot().1.hid_candidates.is_empty() {
             self.publish(Event::HidCandidates(Vec::new()));
         }
         Ok(())
+    }
+
+    /// The crossfeed of the profile streaming (none without one), as the
+    /// settings say now: developer mode on or off
+    fn apply_crossfeed(&self) {
+        let (_, s) = self.snapshot();
+        let saved = s
+            .stream
+            .profile
+            .as_deref()
+            .and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
+        kikulink_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
     }
 
     /// The Bluetooth LE keyboards and mice of a scan; published if they
@@ -3497,9 +3747,17 @@ impl CoreState {
     }
 
     fn set_active_profile(&self, name: Option<String>) {
+        self.set_active_profile_as(name, true);
+    }
+
+    /// The profile in use, published; `remember`: also the one the next
+    /// start of the app connects (Settings.last_profile). Not so for a
+    /// fallback to a device's other mode ([`CoreState::fall_back`])
+    fn set_active_profile_as(&self, name: Option<String>, remember: bool) {
         let tx = self.service.settings_tx();
         let mut s = self.service.settings();
         if let Some(n) = &name
+            && remember
             && s.last_profile != *n
         {
             s.last_profile = n.clone();
@@ -3609,6 +3867,12 @@ impl CoreState {
 
     /// Starts streaming a profile (tray and UI)
     pub fn start_profile(&self, name: &str) -> Result<(), ErrorInfo> {
+        self.start_profile_as(name, true)
+    }
+
+    /// [`CoreState::start_profile`]; `remember`: the profile is the one the
+    /// next start of the app connects
+    fn start_profile_as(&self, name: &str, remember: bool) -> Result<(), ErrorInfo> {
         let dir = self.config_dir();
         let settings = self.service.settings();
         let list = profiles::load(&dir);
@@ -3655,7 +3919,7 @@ impl CoreState {
         set_headset_mic(&mut req, headset_mic, &p.mic_device_id);
         // The microphone's codec chosen, as the codec: only with Auto-select off
         set_mic_codec(&mut req, p, settings.auto_codec);
-        self.set_active_profile(Some(name.to_string()));
+        self.set_active_profile_as(Some(name.to_string()), remember);
         self.begin_stream(req, Some(name.to_string()));
         Ok(())
     }
@@ -3851,8 +4115,8 @@ impl CoreState {
         // stream without one)
         let saved =
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
-        media_eq::apply(saved.as_ref().map(|p| &p.media_eq));
-        kikulink_core::crossfeed::apply(self.service.settings().crossfeed());
+        media_eq::apply(saved.as_ref().filter(|p| !self.eq_off(&p.device_address)).map(|p| &p.media_eq));
+        kikulink_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
         kikulink_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,
@@ -3939,7 +4203,11 @@ impl CoreState {
         // The playback EQ and the microphone's processing (one or
         // both): the running stream takes them in place
         let live_only = pos.is_some_and(|i| list[i].only_live_processing_differs(&merged));
-        let processing_only = live_only && pos.is_some_and(|i| list[i].mic_processing != merged.mic_processing);
+        let processing_only = live_only
+            && pos.is_some_and(|i| {
+                list[i].mic_processing != merged.mic_processing
+                    || list[i].call_mic_processing != merged.call_mic_processing
+            });
         let kept_only = live_only
             || pos.is_some_and(|i| {
                 list[i].only_kept_settings_differ(&merged) || list[i].only_default_input_differs(&merged)
@@ -3977,8 +4245,11 @@ impl CoreState {
         self.refresh_devices();
         // The stream of this profile plays its EQ as saved from now
         // on (also when it starts again below)
+        // (a call codec's own while the microphone runs with it)
+        let (call_eq, call_mic) = in_order.call_sound(s.stream.voice.as_ref());
         if restart_after_save(&s.stream, &key) {
-            media_eq::apply(Some(&in_order.media_eq));
+            media_eq::apply((!self.eq_off(&in_order.device_address)).then_some(&call_eq));
+            kikulink_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().debug_mode);
             kikulink_core::le_channels::apply(in_order.le_channels());
             // The hearing aid beside it takes its volume and delay in place
             kikulink_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
@@ -3986,7 +4257,7 @@ impl CoreState {
         // The profile in use starts again with what was saved (v1),
         // but for another source, which needs nothing of the link
         if processing_only && restart_after_save(&s.stream, &key) {
-            self.service.set_mic_processing(in_order.mic_processing);
+            self.service.set_mic_processing(call_mic);
         }
         let order_keeps_codec = order_only && !restart_for_order(&s.stream, &in_order, auto_select);
         let headset = headset_change(&s.stream, before.as_ref(), &in_order);
@@ -4501,7 +4772,11 @@ impl CoreState {
                 self.refresh_crashes();
                 Ok(json(&self.snapshot().1))
             }
-            Method::StreamStart { profile } => self.start_profile(&profile).map(|()| Value::Null),
+            Method::StreamStart { profile } => {
+                // Asked for: its fallback may run again
+                self.fallback.lock().unwrap_or_else(|e| e.into_inner()).tried = false;
+                self.start_profile(&profile).map(|()| Value::Null)
+            }
             Method::StreamStartCustom {
                 device,
                 device_name,
@@ -4731,6 +5006,9 @@ impl CoreState {
             }
             Method::DeviceForget { address, le_audio } => {
                 blocking(Box::new(move |me| me.forget_device(&address, le_audio == Some(true)))).await
+            }
+            Method::DeviceRepair { address, le_audio } => {
+                blocking(Box::new(move |me| me.repair_device(&address, le_audio == Some(true)))).await
             }
             Method::DeviceForgetCodecs { address } => {
                 if bt_host::parse_addr(&address).is_none() {
@@ -4980,9 +5258,23 @@ impl CoreState {
                 })?;
                 Ok(json(&matrix_mix::state(Target::Tws, &dir, None, None, None)))
             }
-            Method::MediaEqPreview { name, eq } => {
+            Method::MicProcessingPreview { name, processing } => {
                 let (_, s) = self.snapshot();
                 if restart_after_save(&s.stream, &name) {
+                    match processing {
+                        Some(p) => self.service.preview_mic_processing(clamp_mic_processing(p)),
+                        None => self.apply_call_sound(&s.stream),
+                    }
+                }
+                Ok(Value::Null)
+            }
+            Method::MediaEqPreview { name, eq } => {
+                let (_, s) = self.snapshot();
+                let off = profiles::load(&self.config_dir())
+                    .into_iter()
+                    .find(|p| p.name == name)
+                    .is_some_and(|p| self.eq_off(&p.device_address));
+                if restart_after_save(&s.stream, &name) && !off {
                     media_eq::apply(Some(&MediaEq::from_ipc(&eq)));
                 }
                 Ok(Value::Null)
@@ -5013,10 +5305,18 @@ impl CoreState {
                     let hotkey_changed = base.resync_hotkey != merged.resync_hotkey;
                     let le_toggled = base.le_audio() != merged.le_audio();
                     let auto_toggled = base.auto_codec != merged.auto_codec;
+                    let filter_toggled = base.adapter_filter != merged.adapter_filter;
                     let developer_off = base.debug_mode && !merged.debug_mode;
                     let developer_toggled = base.debug_mode != merged.debug_mode;
                     let sync_toggled =
                         base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
+                    // A device's equalizers switched off or on: the stream's
+                    // as it should be now
+                    let eq_toggled = base.device_modes.iter().filter(|(_, m)| m.eq_off).map(|(a, _)| a).ne(merged
+                        .device_modes
+                        .iter()
+                        .filter(|(_, m)| m.eq_off)
+                        .map(|(a, _)| a));
                     {
                         // Merged again into the settings as they are now:
                         // another change may have been saved since `base`
@@ -5027,8 +5327,16 @@ impl CoreState {
                     if chip {
                         me.reload_adapter();
                     }
+                    // The adapter list is the one of the old rules
+                    if filter_toggled {
+                        me.refresh_adapters();
+                    }
                     if hotkey_changed {
                         me.apply_resync_hotkey();
+                    }
+                    if eq_toggled {
+                        let (_, s) = me.snapshot();
+                        me.apply_call_sound(&s.stream);
                     }
                     // Developer mode on / off: a classic stream of a profile
                     // saved as On switches between On and Auto in place
@@ -5261,8 +5569,7 @@ impl CoreState {
                                 tracing::warn!("chip probe: the report could not be saved: {e}");
                                 err("adapter.probe_failed", "error.probe_save")
                             })?;
-                    let report =
-                        kikulink_core::probe_report::to_json(&report, Some(&instance_id), version).to_string();
+                    let report = kikulink_core::probe_report::to_json(&report, Some(&instance_id), version).to_string();
                     // Service mode: the user's copy (the core's folder is
                     // protected)
                     let saved = std::fs::read(&path).unwrap_or_default();
@@ -5289,11 +5596,8 @@ impl CoreState {
                         Err(_) => return Err(invalid("error.script_invalid", &check.errors)),
                     };
                     let total = parsed.lines.len();
-                    let on = if kikulink_core::paths::service_mode() {
-                        String::new()
-                    } else {
-                        format!(" on {instance_id}")
-                    };
+                    let on =
+                        if kikulink_core::paths::service_mode() { String::new() } else { format!(" on {instance_id}") };
                     tracing::info!("chip script{on}: {total} lines, {} that may change the chip", check.writes.len());
                     let report = me
                         .service
@@ -5472,9 +5776,7 @@ impl CoreState {
                 }))
                 .await
             }
-            Method::DiagWirelessAudit => {
-                blocking(Box::new(|me| Ok(json(&me.refresh_wireless_audit())))).await
-            }
+            Method::DiagWirelessAudit => blocking(Box::new(|me| Ok(json(&me.refresh_wireless_audit())))).await,
             Method::DiagBtSurvey { seconds } => {
                 let secs = seconds.clamp(2, 15);
                 blocking(Box::new(move |me| {
@@ -5892,6 +6194,7 @@ mod tests {
             address: None,
             bt_version: None,
             windows_name: None,
+            driver_firmware: None,
         }
     }
 
@@ -6277,6 +6580,8 @@ mod tests {
             codecs: Vec::new(),
             sbc: None,
             codec_caps: Vec::new(),
+            le_presets: Vec::new(),
+            le_mic_presets: Vec::new(),
             codecs_on_request: Vec::new(),
             le_audio,
             le_audio_set: false,
@@ -6441,6 +6746,39 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(old.mic_processing, ipc::MicProcessing::default());
+        assert!(old.call_mic_processing.is_empty() && old.call_media_eq.is_empty());
+    }
+
+    #[test]
+    fn a_devices_equalizers_switched_off_round_trip() {
+        let base = CoreSettings::default();
+        let mut s = to_ipc_settings(&base);
+        s.device_modes.insert("aa:bb:cc:dd:ee:ff".into(), ipc::DeviceModes { eq_off: true, ..Default::default() });
+        let merged = merge_settings(&base, &s);
+        assert!(merged.device_modes["AA:BB:CC:DD:EE:FF"].eq_off);
+        assert!(to_ipc_settings(&merged).device_modes["AA:BB:CC:DD:EE:FF"].eq_off);
+        // Written only when off
+        let json = serde_json::to_value(kikulink_core::settings::DeviceModes::default()).unwrap();
+        assert!(json.get("eq_off").is_none());
+    }
+
+    #[test]
+    fn call_codecs_own_settings_round_trip_and_are_clamped() {
+        let core =
+            CoreProfile { name: "WH".into(), device_address: "00:11:22:33:44:55".into(), ..CoreProfile::default() };
+        let mut p = to_ipc_profile(&core, 679);
+        p.call_mic_processing
+            .insert("msbc".into(), ipc::MicProcessing { enabled: true, gain_db: 40, suppression: 50, gate_db: -60 });
+        p.call_media_eq.insert("lc3".into(), ipc::MediaEq { enabled: true, bands: Vec::new() });
+        let merged = merge_profile(Some(&core), &p);
+        assert_eq!(merged.call_mic_processing["msbc"].gain_db, 24);
+        assert!(merged.call_media_eq["lc3"].enabled);
+        let back = to_ipc_profile(&merged, 679);
+        assert_eq!(back.call_media_eq, p.call_media_eq);
+        assert_eq!(back.call_mic_processing["msbc"], merged.call_mic_processing["msbc"]);
+        // Taken in place by a running stream
+        let unchanged = merge_profile(Some(&core), &to_ipc_profile(&core, 679));
+        assert!(unchanged.only_live_processing_differs(&merged));
     }
 
     #[test]
@@ -6519,14 +6857,14 @@ mod tests {
         assert!(mic_choice_matters(&classic));
         assert!(!mic_choice_matters(&CoreProfile { voice_codec: String::new(), ..classic.clone() }));
         assert!(!mic_choice_matters(&CoreProfile { headset_mic: "off".into(), ..classic.clone() }));
-        // LE Audio: the microphone's rate
+        // LE Audio: a rate an older version saved is not asked for, and
+        // goes with the next save
         let le = CoreProfile { le_audio: true, mic_rate: 16000, ..classic };
         let mut req = le.to_request(1000).unwrap();
         set_mic_codec(&mut req, &le, false);
-        assert_eq!((req.voice_codec, req.le.as_ref().unwrap().mic_rate), (None, Some(16000)));
-        set_mic_codec(&mut req, &le, true);
-        assert_eq!(req.le.as_ref().unwrap().mic_rate, None);
-        assert!(mic_choice_matters(&le));
+        assert_eq!((req.voice_codec, req.le.as_ref().unwrap().mic_rate), (None, None));
+        assert!(!mic_choice_matters(&le));
+        assert_eq!(merge_profile(Some(&le), &to_ipc_profile(&le, 1000)).mic_rate, 0);
         // The UI's value as saved: a call codec not known is none chosen
         let saved = merge_profile(None, &Profile { voice_codec: "lc3".into(), ..to_ipc_profile(&le, 1000) });
         assert_eq!(saved.voice_codec, "");
@@ -6577,7 +6915,7 @@ mod tests {
         assert_eq!(codec_stop_text("en", &stop("opus05", ipc::CodecStopKind::Refused)), "Opus (PipeWire) was refused");
         assert_eq!(codec_stop_text("ja", &stop("ldac", ipc::CodecStopKind::Unsupported)), "LDAC 非対応");
         // Every language has all four
-        for lang in ["ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru"] {
+        for lang in ["ja", "de", "fr", "es", "ko", "zh-CN", "zh-TW", "uk", "ru", "tr", "pt-BR"] {
             for key in [
                 "status.codec_stop_unsupported",
                 "status.codec_stop_settings_unsupported",
@@ -7188,9 +7526,8 @@ mod tests {
         };
         let state =
             CoreState::new(Arc::new(Service::new(options, tx)), Box::new(|_| {}), Box::new(|| {}), Box::new(|_| {}));
-        let say = |key| {
-            state.on_service_event(ServiceEvent::State(CoreStreamState::Streaming, kikulink_core::Msg::new(key)))
-        };
+        let say =
+            |key| state.on_service_event(ServiceEvent::State(CoreStreamState::Streaming, kikulink_core::Msg::new(key)));
         let key = || state.snapshot().1.stream.message.key;
         let voice = |on: bool| {
             state.on_service_event(ServiceEvent::Voice(on.then(|| ipc::VoiceStatus {
@@ -7198,6 +7535,7 @@ mod tests {
                 link: "hfp".into(),
                 rate: 16000,
                 mic_device_id: "{other}".into(),
+                frame_us: 0,
             })))
         };
         say("status.connected_fallback_developer");
@@ -7637,6 +7975,8 @@ mod tests {
             codecs: Vec::new(),
             sbc: None,
             codec_caps: Vec::new(),
+            le_presets: Vec::new(),
+            le_mic_presets: Vec::new(),
             codecs_on_request: Vec::new(),
             le_audio: false,
             le_audio_set: false,
@@ -7822,7 +8162,13 @@ mod tests {
         let on = Settings { le_audio_experimental: true, le_audio_low_latency: true, ..ui };
         let merged = merge_settings(&base, &on);
         assert!(merged.le_audio_experimental && merged.le_audio_low_latency);
-        assert_eq!(to_ipc_settings(&merged), on);
+        // The flag alone changed (an older client): the mode follows it
+        assert_eq!(to_ipc_settings(&merged), Settings { le_mode: "le".into(), ..on.clone() });
+        // The mode chosen decides
+        let both = Settings { le_mode: "both".into(), ..on.clone() };
+        assert_eq!(merge_settings(&base, &both).le_mode, "both");
+        let off = Settings { le_mode: "le".into(), le_audio_experimental: false, ..on.clone() };
+        assert!(!merge_settings(&merged, &off).le_audio_experimental, "turned off from LE");
 
         // The output mute: off by default
         assert!(!to_ipc_settings(&base).mute_output);
@@ -7831,7 +8177,7 @@ mod tests {
 
         // Windows Volume Sync for every device: on by default
         assert!(to_ipc_settings(&base).volume_sync);
-        let no_sync = Settings { volume_sync: false, ..on };
+        let no_sync = Settings { volume_sync: false, le_mode: "le".into(), ..on };
         let merged = merge_settings(&base, &no_sync);
         assert!(!merged.volume_sync);
         assert_eq!(to_ipc_settings(&merged), no_sync);

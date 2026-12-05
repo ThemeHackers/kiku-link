@@ -1,18 +1,21 @@
-//! Developer > TWS: the matrix mixer of an LE Audio stream to a device's
-//! two outputs (FL FR; tws.*). Off until turned on, then a stream started
+//! Developer > TWS: the matrix mixer of a stream to a device's two outputs
+//! (FL FR; tws.*), LE Audio or Classic (A2DP). Off until turned on, then a stream started
 //! from then on takes it instead of the fixed downmix; while one runs with
 //! it, a change is heard at once. The device's own channel settings (Audio
-//! Devices) apply after it.
+//! Devices) apply after it. Above it, the signal chain as blocks (see
+//! [`crate::ui::signal_chain`]).
 
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div,
 };
 use ipc::StreamState;
+use ui_model::i18n::t;
 
 use crate::app;
 use crate::core::Core;
 use crate::screens::auracast_mixer::{AuracastMixer, MixTarget};
 use crate::theme;
+use crate::ui;
 
 pub struct Tws {
     core: Entity<Core>,
@@ -37,13 +40,20 @@ impl Tws {
     /// change is heard at once)
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let live = self.core.read(cx).snap().is_some_and(|s| s.stream.state == StreamState::Streaming);
-        self.mixer.update(cx, |m, cx| m.set_props(Some((false, ipc::AuracastSub::None, live)), window, cx));
+        self.mixer.update(cx, |m, cx| m.set_props((false, ipc::AuracastSub::None, live), window, cx));
     }
 }
 
 impl Render for Tws {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let section = self.mixer.update(cx, |m, cx| m.section(Vec::new(), cx));
-        div().flex().flex_col().gap(theme::S4).children(section)
+        let chain = ui::signal_chain::signal_chain(
+            self.mixer.read(cx).state(),
+            self.core.read(cx).snap(),
+            self.mixer.downgrade(),
+            cx,
+        );
+        let chain = ui::section(t("ui.dev.chain"), None, cx).child(ui::hint(t("ui.dev.chain_hint"), cx)).child(chain);
+        div().flex().flex_col().gap(theme::S4).child(chain).children(section)
     }
 }

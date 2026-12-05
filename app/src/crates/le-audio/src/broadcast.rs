@@ -1216,10 +1216,7 @@ mod tests {
         assert_eq!((p.preset.sampling_hz, p.preset.rtn), (48000, RTN_MANY_BIS));
         let g = groups(&c);
         assert_eq!(g.len(), 1);
-        assert_eq!(
-            (g[0].name.as_str(), g[0].bis.clone(), g[0].subgroup_bis()),
-            ("KikuLink test", 0..4, vec![0b1111])
-        );
+        assert_eq!((g[0].name.as_str(), g[0].bis.clone(), g[0].subgroup_bis()), ("KikuLink test", 0..4, vec![0b1111]));
         assert_eq!(group_preset(&c, &g[0]).name, "48_4_2");
         // The BASE: one subgroup of four BIS
         let base = group_base_ad(&p, &g[0]);
@@ -1305,10 +1302,7 @@ mod tests {
         );
         let g = groups(&c);
         let names: Vec<_> = g.iter().map(|g| (g.name.as_str(), g.bis.clone())).collect();
-        assert_eq!(
-            names,
-            [("KikuLink test Front", 0..2), ("KikuLink test RL", 2..3), ("KikuLink test RR", 3..4)]
-        );
+        assert_eq!(names, [("KikuLink test Front", 0..2), ("KikuLink test RL", 2..3), ("KikuLink test RR", 3..4)]);
         // The front's BASE: one subgroup of two BIS
         let base = base(&group_plan(&p, &g[0]));
         assert_eq!(base[3..5], [1, 2]);
@@ -1326,14 +1320,8 @@ mod tests {
         assert_eq!(sources, [(1, 0, ChannelSource::Left), (1, 0, ChannelSource::Right)]);
         let g = groups(&c);
         assert_eq!(g.len(), 2);
-        assert_eq!(
-            (g[0].big_handle, g[0].sid, g[0].name.as_str(), g[0].bis.clone()),
-            (0, 1, "KikuLink test L", 0..1)
-        );
-        assert_eq!(
-            (g[1].big_handle, g[1].sid, g[1].name.as_str(), g[1].bis.clone()),
-            (1, 2, "KikuLink test R", 1..2)
-        );
+        assert_eq!((g[0].big_handle, g[0].sid, g[0].name.as_str(), g[0].bis.clone()), (0, 1, "KikuLink test L", 0..1));
+        assert_eq!((g[1].big_handle, g[1].sid, g[1].name.as_str(), g[1].bis.clone()), (1, 2, "KikuLink test R", 1..2));
         assert_eq!((g[0].broadcast_id, g[1].broadcast_id), (0x123456, 0x123457));
         // Each announces its own name and ID, and a BASE of one mono BIS
         let adv = group_adv_data(&c, &g[1]);

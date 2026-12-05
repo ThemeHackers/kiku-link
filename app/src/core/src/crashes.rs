@@ -10,9 +10,9 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use ipc::CrashReport;
 use kikulink_core::paths;
 use kikulink_core::settings::Settings;
-use ipc::CrashReport;
 use serde_json::Value;
 
 const SEEN_KEY: &str = "crash_seen";

@@ -246,9 +246,7 @@ impl Stack {
     /// Answers HID_SUBEVENT_INCOMING_CONNECTION
     pub fn hid_host_accept(&self, hid_cid: u16, accept: bool) -> u8 {
         // SAFETY: on the BTstack thread after hid_host_init.
-        unsafe {
-            if accept { ffi::kikulink_hid_host_accept(hid_cid) } else { ffi::kikulink_hid_host_decline(hid_cid) }
-        }
+        unsafe { if accept { ffi::kikulink_hid_host_accept(hid_cid) } else { ffi::kikulink_hid_host_decline(hid_cid) } }
     }
 
     pub fn hid_host_disconnect(&self, hid_cid: u16) {
@@ -450,6 +448,17 @@ impl Stack {
         let status = unsafe { ffi::kikulink_hfp_ag_audio_connect(acl) };
         tracing::debug!(target: "btstack", "hfp_ag_audio_connect acl 0x{acl:04X}: 0x{status:02X}");
         status
+    }
+
+    /// Why the HFP AG on `acl` sends nothing, for the log: its state,
+    /// codecs state, command, OK pending, audio connection asked for,
+    /// RFCOMM / ACL can send, HCI packet buffer taken, response pending.
+    /// None without a service level connection.
+    pub fn hfp_ag_send_state(&self, acl: u16) -> Option<[u8; 9]> {
+        let mut out = [0u8; 9];
+        // SAFETY: on the BTstack thread after hfp_ag_init; `out` holds 9.
+        let n = unsafe { ffi::kikulink_hfp_ag_send_state(acl, out.as_mut_ptr(), out.len() as u8) };
+        (n as usize == out.len()).then_some(out)
     }
 
     /// Closes the HFP audio connection; HFP_SUBEVENT_AUDIO_CONNECTION_RELEASED

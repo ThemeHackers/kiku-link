@@ -852,7 +852,7 @@ fn the_call_link_shows_on_the_device_streaming_only() {
     streaming(&mut snap, "WH-1000XM5 (LDAC)", "LDAC");
     snap.stream.voice_codecs = vec!["msbc".into(), "cvsd".into()];
     snap.stream.voice =
-        Some(ipc::VoiceStatus { codec: "msbc".into(), link: "hfp".into(), rate: 16000, mic_device_id: String::new() });
+        Some(ipc::VoiceStatus { codec: "msbc".into(), link: "hfp".into(), rate: 16000, ..Default::default() });
     let mic = mic_view(&snap, &entry(&snap, XM5));
     assert_eq!(mic.call_codec.as_deref(), Some("msbc"));
     assert!(mic.up(false));
@@ -862,24 +862,8 @@ fn the_call_link_shows_on_the_device_streaming_only() {
 }
 
 #[test]
-fn the_le_audio_microphones_rate_is_chosen_among_those_the_headphones_allow() {
-    let options = mic_rate_options(0, &[32000, 16000]).expect("a choice");
-    let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
-    assert_eq!(labels, [t!("codec.auto_value", "32000 Hz").as_str(), "32000 Hz", "16000 Hz"]);
-    // One chosen they no longer allow stays, marked
-    let options = mic_rate_options(24000, &[32000, 16000]).expect("a choice");
-    assert_eq!(options.last().map(|o| o.label.clone()), Some(t!("ui.profile.sbc_not_offered", "24000 Hz")));
-    // Nothing to choose: one rate, or none known
-    assert!(mic_rate_options(0, &[32000]).is_none());
-    // No bit rate shown, the rate the microphone runs at
-    let mic = FixedCard { rate: Some(32000), ..LE_MIC_CARD };
-    assert!(mic.no_bit_rate);
-    assert_eq!(fixed_values(&mic, "lc3_mic", None).0, "32000 Hz");
-}
-
-#[test]
 fn le_audio_has_lc3_and_its_low_latency_card_their_rates_the_streams() {
-    assert_eq!(LE_CARDS.map(|c| c.id), ["lc3", "lc3_ll"]);
+    assert_eq!(LE_CARDS.map(|c| c.id), ["lc3", "lc3_ll", "lc3_manual"]);
     assert_eq!(t(LE_CARDS[1].label), "LC3 LL");
     let info = info("LC3", 124);
     assert_eq!(fixed_values(&LE_CARDS[0], "lc3", Some(&info)), ("48000 Hz".into(), "124 kbps".into()));

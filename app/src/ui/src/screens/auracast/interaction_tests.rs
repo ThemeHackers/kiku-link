@@ -58,6 +58,8 @@ fn starts_a_device_broadcast_with_its_id_name_and_follow(cx: &mut TestAppContext
     let start = h.calls("stream.start_broadcast");
     assert_eq!(start.len(), 1);
     assert_eq!(start[0]["source"], "output");
+    // At the level on the slider, set before the broadcast (full at first)
+    assert_eq!(start[0]["volume"], 127);
     assert_eq!(start[0]["source_id"], SPEAKERS);
     assert_eq!(start[0]["source_name"], "Speakers (Realtek(R) Audio)");
     assert_eq!(start[0]["follow_volume"], true);
@@ -126,4 +128,25 @@ fn the_follow_switch_shows_what_the_core_keeps(cx: &mut TestAppContext) {
     assert!(choices(&view, cx).follow);
     // Read, not sent back
     assert!(h.calls("auracast.set_follow_volume").is_empty());
+}
+
+/// The form's lines share their first two columns: the quality's list and
+/// the source's start at the same place and are as wide as a column
+#[gpui_kit::test]
+fn the_forms_first_columns_line_up(cx: &mut TestAppContext) {
+    let (mut h, w, _view) = open(cx, false);
+    h.settle(cx);
+    let (quality, latency, source) = h.on(cx, w, |window, _| {
+        (
+            window.find("auracast-quality").bounds(),
+            window.find("auracast-latency").bounds(),
+            window.find("auracast-source").bounds(),
+        )
+    });
+    assert_eq!(quality.left(), source.left(), "{quality:?} {source:?}");
+    // As wide as a column, to the rounding of a pixel
+    for b in [quality, latency, source] {
+        assert!((b.size.width - crate::ui::CELL_COLUMN).abs() <= gpui_kit::px(1.), "{b:?}");
+    }
+    assert!(latency.left() > quality.right());
 }

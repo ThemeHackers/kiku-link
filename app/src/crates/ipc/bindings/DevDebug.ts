@@ -63,6 +63,10 @@ le_realign_off: boolean,
  */
 le_mic_preset: string, 
 /**
+ * The LE Audio media preset, taken as it is; empty: as planned
+ */
+le_media_preset: string, 
+/**
  * A stream with the microphone that failed is retried without it on
  * the same link
  */

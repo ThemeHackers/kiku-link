@@ -39,10 +39,10 @@ use std::sync::mpsc::{self, Receiver, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ipc::{LogLevel, LogLine, VerboseState};
 use kikulink_core::diag::{ConnectionFlow, LogEntry};
 use kikulink_core::paths::{self, DayLogFile, LogFile};
 use kikulink_core::settings::{DevLog, LOG_DAY_CAP_MB, LOG_KEEP_DAYS};
-use ipc::{LogLevel, LogLine, VerboseState};
 use tracing::field::{Field, Visit};
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::Layer;

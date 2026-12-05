@@ -44,7 +44,7 @@ fn open(cx: &mut TestAppContext) -> (Harness, AnyWindowHandle, Entity<AuracastMi
         cx.new(|_| Host { mixer })
     });
     let mixer = cx.read(|cx| host.read(cx).mixer.clone());
-    h.on(cx, w, |window, cx| mixer.update(cx, |m, cx| m.set_props(Some((true, AuracastSub::None, false)), window, cx)));
+    h.on(cx, w, |window, cx| mixer.update(cx, |m, cx| m.set_props((true, AuracastSub::None, false), window, cx)));
     (h, w, mixer)
 }
 
@@ -108,9 +108,7 @@ fn a_field_being_typed_into_keeps_its_text_when_the_state_comes_again(cx: &mut T
     type_into(&mut h, cx, w, &center, "-1");
     // The mixer is read again (the broadcast's rear changed)
     h.answer("auracast.mix", Answer::Ok(mix_state(true, -9.0)));
-    h.on(cx, w, |window, cx| {
-        mixer.update(cx, |m, cx| m.set_props(Some((false, AuracastSub::None, false)), window, cx))
-    });
+    h.on(cx, w, |window, cx| mixer.update(cx, |m, cx| m.set_props((false, AuracastSub::None, false), window, cx)));
     assert_eq!(shown(&mixer, cx, MixField::Center), "-1");
     // The other fields show the new state
     assert_eq!(shown(&mixer, cx, MixField::Surround), "0");
@@ -134,9 +132,7 @@ fn open_tws(cx: &mut TestAppContext) -> (Harness, AnyWindowHandle, Entity<Auraca
         cx.new(|_| Host { mixer })
     });
     let mixer = cx.read(|cx| host.read(cx).mixer.clone());
-    h.on(cx, w, |window, cx| {
-        mixer.update(cx, |m, cx| m.set_props(Some((false, AuracastSub::None, false)), window, cx))
-    });
+    h.on(cx, w, |window, cx| mixer.update(cx, |m, cx| m.set_props((false, AuracastSub::None, false), window, cx)));
     (h, w, mixer)
 }
 
@@ -186,7 +182,7 @@ fn on_page(cx: &mut TestAppContext, width: f32) -> (Harness, AnyWindowHandle, gp
         cx.new(|_| PageHost { mixer })
     });
     let mixer = cx.read(|cx| host.read(cx).mixer.clone());
-    h.on(cx, w, |window, cx| mixer.update(cx, |m, cx| m.set_props(Some((true, AuracastSub::None, false)), window, cx)));
+    h.on(cx, w, |window, cx| mixer.update(cx, |m, cx| m.set_props((true, AuracastSub::None, false), window, cx)));
     h.settle(cx);
     let edge = h.on(cx, w, |window, _| window.find("mix-save").bounds()).right();
     (h, w, edge)
@@ -217,4 +213,59 @@ fn a_grid_wider_than_the_card_scrolls_sideways(cx: &mut TestAppContext) {
     h.on(cx, w, |window, cx| crate::testing::wheel_at(window, over, -20., cx));
     let after = last_column(&mut h, cx, w);
     assert!(after.right() <= edge, "scrolled into view: {after:?}, edge {edge:?}");
+}
+
+/// The broadcast's signal chain of the mixer's state, in a window of its own
+struct ChainHost {
+    mixer: Entity<AuracastMixer>,
+}
+
+impl Render for ChainHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let st = self.mixer.read(cx).state().cloned();
+        let weak = self.mixer.downgrade();
+        crate::ui::page("page", "Page")
+            .children(st.map(|st| crate::ui::signal_chain::auracast_chain(&st, weak, None, cx)))
+    }
+}
+
+/// 2.1: the blocks of every row stand in the same columns, the matrix over
+/// the first, the result over the others; the subwoofer's row (no width)
+/// keeps its outputs under the front's
+#[gpui_kit::test]
+fn the_chains_blocks_line_up_in_columns(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    let mut h = Harness::start(cx, snapshot());
+    let mut st = mix_state(true, -3.0);
+    st["sub"] = json!("stereo");
+    h.answer("auracast.mix", Answer::Ok(st));
+    let (w, host) = h.open_sized(cx, (1400., 900.), |window, cx| {
+        let mixer = cx.new(|cx| AuracastMixer::new(window, cx));
+        cx.new(|cx| {
+            cx.observe(&mixer, |_, _, cx| cx.notify()).detach();
+            ChainHost { mixer }
+        })
+    });
+    let mixer = cx.read(|cx| host.read(cx).mixer.clone());
+    h.on(cx, w, |window, cx| mixer.update(cx, |m, cx| m.set_props((true, AuracastSub::Stereo, false), window, cx)));
+    h.settle(cx);
+    let (front, sub) = (MixEq::Front as usize, MixEq::Sub as usize);
+    let b = |h: &mut Harness, cx: &mut TestAppContext, id: gpui_kit::ElementId| {
+        h.on(cx, w, |window, _| window.find(id).bounds())
+    };
+    let matrix = b(&mut h, cx, "chain-mix-matrix".into());
+    let eq = [b(&mut h, cx, ("chain-mix-eq", front).into()), b(&mut h, cx, ("chain-mix-eq", sub).into())];
+    let cut =
+        [b(&mut h, cx, ("chain-mix-crossover", front).into()), b(&mut h, cx, ("chain-mix-crossover", sub).into())];
+    let out = [b(&mut h, cx, ("chain-mix-output", front).into()), b(&mut h, cx, ("chain-mix-output", sub).into())];
+    let width = b(&mut h, cx, ("chain-mix-width", front).into());
+    let near = |a: gpui_kit::Pixels, b: gpui_kit::Pixels| (a - b).abs() <= px(1.);
+    assert!(near(matrix.left(), eq[0].left()) && near(matrix.right(), eq[0].right()), "{matrix:?} {:?}", eq[0]);
+    for col in [eq, cut, out] {
+        assert!(near(col[0].left(), col[1].left()) && near(col[0].right(), col[1].right()), "{col:?}");
+    }
+    // Equal columns
+    for x in [cut[0], width, out[0]] {
+        assert!(near(x.size.width, eq[0].size.width), "{x:?} {:?}", eq[0]);
+    }
 }

@@ -416,8 +416,13 @@ fn the_headset_chip_shows_auto_waiting_linked_and_muted() {
     assert_eq!(mic_idle_text(&snap.profiles[0], false), "Auto");
 
     let mut linked = snap.clone();
-    linked.stream.voice =
-        Some(VoiceStatus { codec: "msbc".into(), link: "hfp".into(), rate: 16000, mic_device_id: "{cable}".into() });
+    linked.stream.voice = Some(VoiceStatus {
+        codec: "msbc".into(),
+        link: "hfp".into(),
+        rate: 16000,
+        mic_device_id: "{cable}".into(),
+        frame_us: 0,
+    });
     let chip = headset_chip(&linked, &audio_entries(&linked)[0]).unwrap();
     assert!(chip.on && chip.linked && !chip.waiting);
     assert_eq!(chip.title, "Disable microphone (mSBC)");
@@ -457,6 +462,11 @@ fn an_error_leads_to_its_fix() {
     let snap = snapshot();
     assert_eq!(fix_for(&snap, None, "error.connect_no_answer"), FixAction::Retry("WH-1000XM5 (LDAC)".into()));
     assert_eq!(fix_for(&snap, None, "error.codec_not_supported"), FixAction::Codecs);
+    // The device turned the saved pairing down: pairing again, not a retry
+    let p = &snap.profiles[0];
+    let repair = FixAction::Repair { address: p.device_address.clone(), le_audio: p.le_audio, profile: p.name.clone() };
+    assert_eq!(fix_for(&snap, None, "error.connect_auth_failed"), repair);
+    assert_eq!(fix_for(&snap, None, "error.le_audio_pairing_lost"), repair);
     assert_eq!(fix_for(&snap, None, "error.no_app_selected"), FixAction::Devices);
     assert_eq!(fix_for(&snap, None, "error.btstack_crash_x"), FixAction::RestartAdapter);
     assert_eq!(fix_for(&snap, None, "firmware.rom_running"), FixAction::AdapterFirmware);

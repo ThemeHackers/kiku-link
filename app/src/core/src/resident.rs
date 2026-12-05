@@ -8,9 +8,9 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use kikulink_core::{Service, ServiceOptions};
 use bt_host::HciCapture;
 use ipc::{AclPacket, EncodeLoad, Event, IsoCounters, LinkCounters, LinkSample, LinkTotals, VoiceRxCounters};
+use kikulink_core::{Service, ServiceOptions};
 
 use crate::state::{link_details, remote_chip};
 use tao::event::{Event as TaoEvent, StartCause};

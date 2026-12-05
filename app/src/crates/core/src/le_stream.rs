@@ -77,8 +77,9 @@ const MEMBER_WAIT: Duration = Duration::from_secs(3);
 /// member joins
 const MEMBER_WAIT_RECONNECT: Duration = Duration::from_secs(1);
 /// A CIS stalled within this of the start never got audio through: the
-/// stream is set up again once
-const STALLED_START: Duration = Duration::from_secs(5);
+/// stream is set up again once (a MediaTek controller waits up to 6 s for
+/// a CIS's first completion, bt_host's STALL_FIRST_MS_MEDIATEK)
+const STALLED_START: Duration = Duration::from_secs(8);
 /// A member that left this recently may still advertise on its way off
 const JUST_LEFT: Duration = Duration::from_secs(5);
 /// How long the rest of a set is looked for when its last earbud left,
@@ -195,6 +196,16 @@ pub struct LeAudioPath {
     channel_mask: u32,
 }
 
+/// Where a stream's audio goes: what it passes on the way differs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeAudioTo {
+    /// A device (earbuds, headphones): with the crossfeed
+    Device,
+    /// A broadcast: without a matrix, with the fronts' EQ and width of its
+    /// settings after the downmix
+    Broadcast,
+}
+
 impl LeAudioPath {
     /// The capture source for `source` (application capture is not
     /// supported with LE Audio: error.le_audio_capture before this)
@@ -212,14 +223,16 @@ impl LeAudioPath {
         }
     }
 
-    /// Starts capture and encoding for the stream `started` (`mix`: the
-    /// broadcast's matrix mixer, else the fixed downmix; `gain`: the
+    /// Starts capture and encoding for the stream `started` (`to`: a
+    /// device or a broadcast; `mix`: the matrix mixer, else the fixed
+    /// downmix; `gain`: the
     /// broadcast's volume, else the audio as it comes; `channels`: the
     /// device's channel settings, else as planned)
     pub fn start(
         source: &SourceRequest,
         started: &LeStreamStarted,
         stats: Arc<LinkStats>,
+        to: LeAudioTo,
         mix: Option<pipeline::mix::MixHandle>,
         gain: Option<pipeline::gain::GainHandle>,
         channels: Option<pipeline::channels::ChannelsHandle>,
@@ -244,7 +257,12 @@ impl LeAudioPath {
                 channel_mask,
                 buffer: BufferPreset::Standard,
                 media_eq: Some(crate::media_eq::handle()),
-                crossfeed: Some(crate::crossfeed::handle()),
+                // A stream to a device only: a broadcast has none
+                crossfeed: (to == LeAudioTo::Device).then(crate::crossfeed::handle),
+                // A broadcast without a matrix: the fronts' EQ and width of
+                // the broadcast's settings after the downmix
+                stereo_post: (to == LeAudioTo::Broadcast && mix.is_none())
+                    .then(|| crate::matrix_mix::handle(crate::matrix_mix::Target::Auracast)),
                 mix,
                 gain,
                 channels,
@@ -331,6 +349,7 @@ pub struct LeMicPath {
     output: Option<MicOutput>,
     target: MicTarget,
     rate: u32,
+    frame_us: u32,
 }
 
 impl LeMicPath {
@@ -338,12 +357,13 @@ impl LeMicPath {
     /// it, through the processing `dsp` asks for
     pub fn start(rx: LeRxHandle, target: &MicTarget, dsp: voice_link::MicDsp) -> Result<LeMicPath, String> {
         let rate = rx.sample_rate;
+        let frame_us = rx.frame_us;
         let mut output = MicOutput::open(target, rate)?;
         let mut producer = output.producer().ok_or("the microphone output has no producer")?;
         producer.set_processing(dsp, rate);
         let pipeline = LeRxPipeline::start(rx, Box::new(ProducerOut(producer)))?;
         tracing::info!("LE Audio: microphone to {target} at {rate} Hz");
-        Ok(LeMicPath { pipeline: Some(pipeline), output: Some(output), target: target.clone(), rate })
+        Ok(LeMicPath { pipeline: Some(pipeline), output: Some(output), target: target.clone(), rate, frame_us })
     }
 
     /// The microphone's sampling rate
@@ -362,6 +382,7 @@ impl LeMicPath {
             link: "le".into(),
             rate: self.rate,
             mic_device_id: self.target.device_id().to_string(),
+            frame_us: self.frame_us,
         }
     }
 
@@ -443,12 +464,14 @@ pub fn le_mic_target(
 pub(crate) struct LeDebug {
     /// The microphone's preset, taken as it is; empty: as planned
     pub mic_preset: String,
+    /// The media preset, taken as it is (no low latency); empty: as planned
+    pub media_preset: String,
     /// The retry without the microphone stays on the same link
     pub retry_same_link: bool,
 }
 
 static LE_DEBUG: std::sync::Mutex<LeDebug> =
-    std::sync::Mutex::new(LeDebug { mic_preset: String::new(), retry_same_link: false });
+    std::sync::Mutex::new(LeDebug { mic_preset: String::new(), media_preset: String::new(), retry_same_link: false });
 
 pub(crate) fn set_debug(d: LeDebug) {
     *LE_DEBUG.lock().unwrap_or_else(|e| e.into_inner()) = d;
@@ -458,11 +481,15 @@ fn debug() -> LeDebug {
     LE_DEBUG.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Developer > Debug's microphone preset into the request
+/// Developer > Debug's presets into the request
 fn apply_debug(request: &mut LeStreamRequest, d: &LeDebug) {
     if !d.mic_preset.is_empty() {
         request.source_preset_order = vec![d.mic_preset.clone()];
         request.source_preset_exact = true;
+    }
+    if !d.media_preset.is_empty() {
+        request.preset_order = vec![d.media_preset.clone()];
+        request.sinks_follow_microphone = false;
     }
 }
 
@@ -473,10 +500,21 @@ pub(crate) fn stream_request(le: &LeRequest) -> (LeStreamRequest, bool) {
         // An explicit preset is the sinks' one, microphone or not
         request.sinks_follow_microphone = false;
     }
+    // The profile's own preset: first, the usual ones after it
+    let preferred = le.preset.is_none().then_some(le.preferred_preset.as_ref()).flatten();
+    if let Some(p) = preferred {
+        request.preset_order.retain(|x| x != p);
+        request.preset_order.insert(0, p.clone());
+        request.sinks_follow_microphone = false;
+    }
+    if let Some(p) = &le.preferred_mic_preset {
+        request.source_preset_order.retain(|x| x != p);
+        request.source_preset_order.insert(0, p.clone());
+    }
     request.conversational = le.headset_mic == bt_host::HeadsetMic::On;
     request.source_rate = le.mic_rate;
-    // The profile's choice (or --le-low-latency); an explicit preset wins
-    let low_latency = le.low_latency && le.preset.is_none();
+    // The profile's choice (or --le-low-latency); a preset chosen wins
+    let low_latency = le.low_latency && le.preset.is_none() && preferred.is_none();
     (request, low_latency)
 }
 
@@ -601,6 +639,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     }
     let mut mic_note = mic_note;
     let (mut request, low_latency) = stream_request(&le);
+    // With the microphone: the headphones' own preset for it
+    let (mut call_request, _) =
+        stream_request(&LeRequest { preferred_preset: le.preferred_call_preset.clone(), ..le.clone() });
+    call_request.conversational = true;
     // Auto: the microphone only while an app records from its output (the
     // classic stream's watcher), the stream set up again on the same links
     let mut auto_watch = (le.headset_mic == bt_host::HeadsetMic::Auto).then(crate::voice::AutoWatch::default);
@@ -615,10 +657,20 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     };
     let le_debug = debug();
     apply_debug(&mut request, &le_debug);
+    apply_debug(&mut call_request, &le_debug);
+    // A media preset from Developer > Debug is taken as it is
+    let low_latency = low_latency && le_debug.media_preset.is_empty();
     if le_debug != LeDebug::default() {
         tracing::info!("LE Audio: Developer > Debug: {le_debug:?}");
     }
     tracing::debug!("le stream: stream request {request:?}, low latency {low_latency}");
+    tracing::debug!("le stream: with the microphone {call_request:?}");
+    // The request without or with the microphone
+    let ask = |mic: bool| -> LeStreamRequest {
+        let mut r = if mic { call_request.clone() } else { request.clone() };
+        r.conversational = mic;
+        r
+    };
     host.le_set_low_latency(low_latency);
     let mut devices = vec![req.device];
     devices.extend(le.extra_devices.iter().copied());
@@ -647,8 +699,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         let ids = connect_devices(&host, &devices, &others, skip, &req.device_name, &stopped)?;
         tracing::debug!("le stream: connected {ids:?} in {} ms, starting the stream", t.elapsed().as_millis());
         let t = Instant::now();
-        let mut asked = request.clone();
-        asked.conversational = mic_live.get() && !mic_refused.get();
+        let mut asked = ask(mic_live.get() && !mic_refused.get());
         let mut r = host.le_start_stream(ids.clone(), asked.clone(), &le_silence_set);
         if let Err(e) = &r
             && asked.conversational
@@ -658,7 +709,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             tracing::warn!("LE Audio: the stream with the microphone failed ({e}): trying without it");
             host.le_stop_stream();
             mic_refused.set(true);
-            asked.conversational = false;
+            asked = ask(false);
             // On a new link: right after the refused CIS, EarFun earbuds
             // left ASE 2 in Enabling on the same link, while a fresh
             // connection streamed every time (issue #86). Developer > Debug
@@ -692,8 +743,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // for or connected
     let stream_to = |ids: Vec<LeDeviceId>| -> Result<LeStreamStarted, Msg> {
         host.le_set_member_wait(Some(Duration::ZERO));
-        let mut asked = request.clone();
-        asked.conversational = mic_live.get() && !mic_refused.get();
+        let asked = ask(mic_live.get() && !mic_refused.get());
         host.le_start_stream(ids, asked, &le_silence_set).map_err(|e| {
             host.le_stop_stream();
             Msg::with("error.le_audio_stream", &[&e])
@@ -726,11 +776,13 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut switch_default_again = false;
     // The TWS matrix mixer (developer mode), when turned on: from the
     // stream's start on, its cells followed while it runs
+    crate::matrix_mix::set_developer(inner.developer());
     let tws_mix = crate::matrix_mix::tws_for_stream(inner.config_dir());
     let mut audio = match LeAudioPath::start(
         &source,
         &started,
         host.stats().clone(),
+        LeAudioTo::Device,
         tws_mix.clone(),
         None,
         Some(crate::le_channels::handle()),
@@ -754,6 +806,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             // or its link went down)
             inner.notify(StreamState::Streaming, note.cloned().unwrap_or_else(|| set_status(&host, started, &[], 0)));
             let details = LeStreamDetails::of(started);
+            let (sinks, mics) = host.le_supported_presets();
+            crate::devices::keep_le_presets(inner.config_dir(), &addr, sinks, mics);
             let plan = &started.status.plan;
             let channels = plan.channel_count() as u32;
             let rate = plan.preset.sampling_hz;
@@ -848,6 +902,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                         s,
                         &started,
                         host.stats().clone(),
+                        LeAudioTo::Device,
                         tws_mix.clone(),
                         None,
                         Some(crate::le_channels::handle()),
@@ -1137,6 +1192,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                         &source,
                         &started,
                         host.stats().clone(),
+                        LeAudioTo::Device,
                         tws_mix.clone(),
                         None,
                         Some(crate::le_channels::handle()),
@@ -1297,6 +1353,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             &source,
             &started,
             host.stats().clone(),
+            LeAudioTo::Device,
             tws_mix.clone(),
             None,
             Some(crate::le_channels::handle()),
@@ -1602,7 +1659,15 @@ fn broadcast_once(
     // volume and mute it follows)
     let mut volume = crate::broadcast_volume::Session::new(source, req.mutes_output(source));
     let gain = Some(crate::broadcast_volume::gain());
-    let mut audio = match LeAudioPath::start(source, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+    let mut audio = match LeAudioPath::start(
+        source,
+        &started,
+        host.stats().clone(),
+        LeAudioTo::Broadcast,
+        mix.clone(),
+        gain.clone(),
+        None,
+    ) {
         Ok(a) => a,
         Err(e) => {
             tracing::error!("Auracast: audio capture: {e}");
@@ -1709,7 +1774,15 @@ fn broadcast_once(
                             break;
                         }
                     }
-                    match LeAudioPath::start(source, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+                    match LeAudioPath::start(
+                        source,
+                        &started,
+                        host.stats().clone(),
+                        LeAudioTo::Broadcast,
+                        mix.clone(),
+                        gain.clone(),
+                        None,
+                    ) {
                         Ok(a) => audio = a,
                         Err(e) => {
                             tracing::error!("Auracast: audio capture after the new configuration: {e}");
@@ -1729,7 +1802,15 @@ fn broadcast_once(
             // the same queue (silence goes out in between)
             tracing::info!("Auracast: source {:?} -> {:?}", source, next);
             audio.stop_now();
-            match LeAudioPath::start(&next, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+            match LeAudioPath::start(
+                &next,
+                &started,
+                host.stats().clone(),
+                LeAudioTo::Broadcast,
+                mix.clone(),
+                gain.clone(),
+                None,
+            ) {
                 Ok(a) => {
                     audio = a;
                     *source = next;
@@ -1737,7 +1818,15 @@ fn broadcast_once(
                 }
                 Err(e) => {
                     tracing::error!("Auracast: audio capture of the new source: {e}");
-                    match LeAudioPath::start(source, &started, host.stats().clone(), mix.clone(), gain.clone(), None) {
+                    match LeAudioPath::start(
+                        source,
+                        &started,
+                        host.stats().clone(),
+                        LeAudioTo::Broadcast,
+                        mix.clone(),
+                        gain.clone(),
+                        None,
+                    ) {
                         Ok(a) => {
                             audio = a;
                             // The request says the new source: back to this one
@@ -2161,7 +2250,14 @@ fn connect_devices(
                     if e == bt_host::LE_NO_LINK && seen && attempt < LINK_TRIES && !stopped() {
                         continue;
                     }
-                    return Err(Msg::with("error.le_audio_connect", &[&e]));
+                    // The device does not take the saved keys (paired with
+                    // another adapter, or reset): pairing again is the way
+                    let key = if e.starts_with("encryption failed") {
+                        "error.le_audio_pairing_lost"
+                    } else {
+                        "error.le_audio_connect"
+                    };
+                    return Err(Msg::with(key, &[&e]));
                 }
             }
         }
@@ -2264,8 +2360,17 @@ mod tests {
         let (mut r, _) = stream_request(&le);
         apply_debug(&mut r, &LeDebug::default());
         assert!(!r.source_preset_exact);
-        apply_debug(&mut r, &LeDebug { mic_preset: "32_2_1".into(), retry_same_link: false });
+        apply_debug(&mut r, &LeDebug { mic_preset: "32_2_1".into(), ..LeDebug::default() });
         assert_eq!((r.source_preset_order.as_slice(), r.source_preset_exact), (&["32_2_1".to_string()][..], true));
+    }
+
+    #[test]
+    fn a_developer_media_preset_is_taken_as_it_is() {
+        let (mut r, _) = stream_request(&LeRequest::default());
+        assert!(r.sinks_follow_microphone);
+        apply_debug(&mut r, &LeDebug { media_preset: "32_2_2".into(), ..LeDebug::default() });
+        assert_eq!(r.preset_order, ["32_2_2"]);
+        assert!(!r.sinks_follow_microphone);
     }
 
     #[test]
@@ -2286,6 +2391,7 @@ mod tests {
             "error.le_audio_developer",
             "error.le_audio_capture",
             "error.le_audio_unavailable",
+            "error.le_audio_pairing_lost",
         ] {
             assert_ne!(Msg::new(key).english(), key);
         }
@@ -2401,6 +2507,26 @@ mod tests {
         // The microphone's rate chosen
         let le = LeRequest { headset_mic: bt_host::HeadsetMic::On, mic_rate: Some(16000), ..LeRequest::default() };
         assert_eq!(stream_request(&le).0.source_rate, Some(16000));
+    }
+
+    #[test]
+    fn a_preset_chosen_by_hand_comes_first_then_the_usual_ones() {
+        let le = LeRequest {
+            preferred_preset: Some("48_4_2".into()),
+            preferred_mic_preset: Some("16_2_1".into()),
+            low_latency: true,
+            ..LeRequest::default()
+        };
+        let (r, ll) = stream_request(&le);
+        assert!(!ll, "the preset chosen wins over LC3 LL");
+        assert_eq!(r.preset_order, ["48_4_2", "48_6_2", "48_2_2", "32_2_2", "24_2_2", "16_2_2"]);
+        assert!(!r.sinks_follow_microphone);
+        assert_eq!(r.source_preset_order[0], "16_2_1");
+        assert_eq!(r.source_preset_order.iter().filter(|p| *p == "16_2_1").count(), 1);
+        assert!(!r.source_preset_exact);
+        // --le-preset wins over the profile's
+        let (r, _) = stream_request(&LeRequest { preset: Some("24_2_2".into()), ..le });
+        assert_eq!(r.preset_order, ["24_2_2"]);
     }
 
     #[test]

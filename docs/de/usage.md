@@ -307,6 +307,7 @@ Adapter zeigt Ihre USB-Bluetooth-Adapter und richtet deren Treiber und Firmware 
 - Beim Wiederherstellen erhält Windows außerdem die neueren Kopplungen von KikuLink für die Geräte, die Windows über diesen Adapter gekoppelt hatte. Diese Geräte verbinden sich in Windows dann ohne erneutes Koppeln.
 - **Bluetooth-Chip** bietet **Firmware herunterladen**, **Downloadseite öffnen** und **Firmware-Ordner öffnen** (siehe [Firmware](setup#firmware)). Adapter anderer Hersteller zeigen, woher ihre Firmware kommt, etwa **Aus dem Treiber von MediaTek** oder **Nicht nötig**.
 - Ein Realtek-Adapter, dessen Firmware aus dem Windows-Treiber von Realtek kommt, zeigt **Eigene Firmware verwenden**. Mit **Firmware des Treibers verwenden** wechseln Sie zurück.
+- Kommt die Firmware aus dem Windows-Treiber des Herstellers, zeigt das Feld **Firmware** den Dateinamen und die Treiberversion.
 
 {: .note }
 **Einschränkung:** Beim Wiederherstellen werden keine LE-Schlüssel nach Windows kopiert. Ein Gerät, das Windows über LE nutzt (LE Audio), muss in Windows neu gekoppelt werden. Im Entwicklermodus lässt sich das Kopieren der LE-Schlüssel ausprobieren (siehe [Debug](advanced#developer-debug)).

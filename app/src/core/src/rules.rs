@@ -19,9 +19,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use kikulink_core::settings::Settings as CoreSettings;
 use ipc::access::{ADMIN_DECLINED, Access, NEEDS_ADMIN, NOT_IN_SERVICE, access};
 use ipc::{ErrorInfo, Method, Msg};
+use kikulink_core::settings::Settings as CoreSettings;
 use serde_json::Value;
 
 use crate::state::err;

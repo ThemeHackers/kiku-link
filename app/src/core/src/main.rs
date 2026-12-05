@@ -264,7 +264,10 @@ pub(crate) fn diag_text(state: &state::CoreState, mask: bool) -> String {
     let flow = hub.flow();
     let lines = hub.recent();
     let log: Vec<_> = lines.iter().map(logging::entry).collect();
-    let adapters: Vec<String> = kikulink_core::adapter::adapters(false).iter().map(diag::adapter_line).collect();
+    let adapters: Vec<String> = kikulink_core::adapter::adapters(false, state.service.settings().adapter_filter)
+        .iter()
+        .map(diag::adapter_line)
+        .collect();
     let settings = state.service.settings();
     let profile = s
         .active_profile
@@ -445,6 +448,7 @@ mod tests {
             address: None,
             bt_version: None,
             windows_name: None,
+            driver_firmware: None,
         };
         let csr = ipc::AdapterInfo { display_name: "CSR8510".into(), firmware_present: None, ..a.clone() };
         let intel = ipc::AdapterInfo {

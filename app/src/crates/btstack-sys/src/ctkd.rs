@@ -196,6 +196,61 @@ impl Stack {
         self.le_keys_of_classic(addr).ok_or_else(|| outcome_of(addr))
     }
 
+    /// The LE bonds of the identity `addr` with their keys (to put back with
+    /// [`Stack::restore_le_bond`]); none without LE
+    pub fn le_bonds_of(&self, addr: &[u8; 6]) -> Vec<ImportedLeBond> {
+        (0..self.le_device_db_max_count())
+            .filter_map(|i| {
+                let e = self.le_device_db_info(i).filter(|e| e.addr == *addr)?;
+                let k = self.le_device_db_encryption(i)?;
+                Some(ImportedLeBond {
+                    identity_addr_type: e.addr_type,
+                    identity_addr: e.addr,
+                    irk: e.irk,
+                    ltk: k.ltk,
+                    key_size: k.key_size,
+                    ediv: k.ediv,
+                    rand: k.rand,
+                    authenticated: k.authenticated,
+                    secure_connection: k.secure_connection,
+                })
+            })
+            .collect()
+    }
+
+    /// Puts an LE bond back ([`Stack::le_bonds_of`] gave it): BTstack's
+    /// device database and its TLV store have it again. False without LE or
+    /// room.
+    pub fn restore_le_bond(&self, bond: &ImportedLeBond) -> bool {
+        if !self.le_initialized() {
+            return false;
+        }
+        let (mut addr, mut irk, mut ltk, mut rand) = (bond.identity_addr, bond.irk, bond.ltk, bond.rand);
+        // SAFETY: on the BTstack thread after le_init; the buffers have the
+        // sizes BTstack reads (6, 16, 8, 16 bytes) and are copied.
+        let index =
+            unsafe { ffi::le_device_db_add(c_int::from(bond.identity_addr_type), addr.as_mut_ptr(), irk.as_mut_ptr()) };
+        let Ok(index) = usize::try_from(index) else {
+            tracing::warn!(target: "le", "the LE bond of {} could not be put back: no room", addr_str(&addr));
+            return false;
+        };
+        // SAFETY: as above; index is the slot le_device_db_add returned.
+        unsafe {
+            ffi::le_device_db_encryption_set(
+                index as c_int,
+                bond.ediv,
+                rand.as_mut_ptr(),
+                ltk.as_mut_ptr(),
+                c_int::from(bond.key_size),
+                c_int::from(bond.authenticated),
+                0,
+                c_int::from(bond.secure_connection),
+            );
+        }
+        tracing::info!(target: "le", "the LE bond of {} put back", addr_str(&addr));
+        true
+    }
+
     /// Adds the LE bond `bond` of the classic device `classic` (keys taken
     /// from Windows) as SM would after CTKD. A device that has LE keys
     /// already keeps them (they are the newer ones). Needs LE (SM).
@@ -500,13 +555,7 @@ fn from_le_decision(why: c_int, addr_type: u8, key_type: i32, existing: Option<i
 /// derived from it (`key` in HCI order, valid when `why` is 0) for the
 /// device's identity address
 #[unsafe(no_mangle)]
-extern "C" fn kikulink_rs_ctkd_from_le(
-    why: c_int,
-    addr_type: c_int,
-    addr: *const u8,
-    key: *const u8,
-    key_type: c_int,
-) {
+extern "C" fn kikulink_rs_ctkd_from_le(why: c_int, addr_type: c_int, addr: *const u8, key: *const u8, key_type: c_int) {
     guard((), || {
         if addr.is_null() || key.is_null() {
             return;

@@ -44,7 +44,7 @@ KikuLink streams Hi-Fi codecs like **LDAC@96 kHz**, **LHDC V5@192 kHz** and **ap
 | SBC | up to ~345 kbps | 44.1/48 kHz | 16 bit | ~150 ms |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
-| SSC (Samsung) | 192 kbps (96 kHz: 584), ABR down to 88 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bit | -- |
+| SSC | 192 kbps (96 kHz: 584), ABR down to 88 (96 kHz: 152) | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps per channel | 16/24/32/48 kHz | 16 bit | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps per channel | 32/48 kHz | 16 bit | ~30 ms |
 
@@ -83,10 +83,10 @@ Latency values are typical figures, not measured with KikuLink.
 | Opus | Android's A2DP Opus, 48 kHz, 256 kbps stereo. Auto ranks it below aptX Adaptive |
 | SBC XQ | Confirmed with a Sony WH-1000XM4 (552 kbps). Falls back to SBC if the headphones refuse it |
 | FastStream | Music only. Auto never picks it |
-| SSC (Samsung) | For Galaxy Buds. Developer mode only. Auto never picks it |
+| SSC | For Galaxy Buds. Confirmed with Galaxy Buds 2 (48 kHz, 24-bit, 192 kbps). Developer mode only. Auto never picks it |
 
 {: .warning }
-**aptX HD, aptX Low Latency, Opus, Opus 05, SSC and FastStream** have not yet been tested with real headphones.
+**aptX HD, aptX Low Latency, Opus, Opus 05 and FastStream** have not yet been tested with real headphones.
 
 ## Audio Capture Modes
 
@@ -108,7 +108,7 @@ With **Default device**, the sound also keeps playing on the PC's speakers. See 
 - **Link quality and Wi-Fi channel avoidance** ([Usage](usage#link-quality))
 - **Automatic updates** that wait until the audio device disconnects ([Usage](usage#updates))
 - **Diagnostics** for bug reports
-- **11 languages**: English, Japanese, Simplified / Traditional Chinese, Korean, German, French, Spanish, Ukrainian, Russian and Thai
+- **12 languages**: English, Japanese, Simplified / Traditional Chinese, Korean, German, French, Spanish, Ukrainian, Russian, Turkish and Brazilian Portuguese
 - **LE Audio** (experimental, developer mode) ([Usage](usage#le-audio))
 
 ## How It Works

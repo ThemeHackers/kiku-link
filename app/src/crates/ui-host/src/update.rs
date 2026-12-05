@@ -620,9 +620,7 @@ mod tests {
         assert!(!is_allowed_manifest_url(&format!("{base}/v3.0.6/sub/latest.json")));
         assert!(!is_allowed_manifest_url(&format!("{base}/v3.0.6/latest.json?x=1")));
         assert!(!is_allowed_manifest_url("https://example.invalid/v3.0.6/latest.json"));
-        assert!(!is_allowed_manifest_url(
-            "https://github.com/example/other/releases/download/v3.0.6/latest.json"
-        ));
+        assert!(!is_allowed_manifest_url("https://github.com/example/other/releases/download/v3.0.6/latest.json"));
 
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let (host, _rx) = crate::connection::tests_support::host(rt.handle().clone());

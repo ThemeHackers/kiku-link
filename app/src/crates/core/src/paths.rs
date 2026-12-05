@@ -344,6 +344,11 @@ pub fn le_sets_file(config: &Path) -> PathBuf {
     devices_dir(config).join("le_audio_sets.txt")
 }
 
+/// The LC3 presets each LE Audio device allowed at its last stream
+pub fn device_le_presets_file(config: &Path) -> PathBuf {
+    devices_dir(config).join("device_le_presets.json")
+}
+
 pub fn device_codecs_file(config: &Path) -> PathBuf {
     devices_dir(config).join("device_codecs.json")
 }
@@ -374,6 +379,12 @@ pub fn le_bonds_file(config: &Path) -> PathBuf {
 /// Windows user (the rest of it is in [`auracast_last_file`])
 pub fn auracast_code_file(config: &Path) -> PathBuf {
     pairing_dir(config).join("auracast_code.bin")
+}
+
+/// The keys a re-pair took out until the device's next connection settled
+/// them (Service::repair_pairing), encrypted for the Windows user
+pub fn repair_backup_file(config: &Path) -> PathBuf {
+    pairing_dir(config).join("repair_backup.txt")
 }
 
 /// LE keys taken from Windows until a stack with LE adds them (issue #86)

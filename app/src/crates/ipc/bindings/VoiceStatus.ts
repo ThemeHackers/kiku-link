@@ -19,4 +19,9 @@ rate: number,
 /**
  * Microphone output device in use (id), empty while not rendering
  */
-mic_device_id: string, };
+mic_device_id: string, 
+/**
+ * LC3 frame duration of an LE Audio microphone (7500 / 10000 us); 0
+ * for the classic call link and from an older core
+ */
+frame_us: number, };

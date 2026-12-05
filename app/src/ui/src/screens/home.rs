@@ -491,7 +491,12 @@ impl Render for DeviceCard {
             .live
             .then(|| {
                 codec_badge(
-                    CodecBadge { picker: Some(codec_picker(&entry, cx)), stretch: true, ..CodecBadge::default() },
+                    CodecBadge {
+                        picker: Some(codec_picker(&entry, cx)),
+                        stretch: true,
+                        lead: Some(crate::ui::media_eq::eq_chip(&entry, cx)),
+                        ..CodecBadge::default()
+                    },
                     cx,
                 )
             })
@@ -582,8 +587,17 @@ fn codec_saving(key: &str, on: Option<bool>) -> bool {
 /// profile.save in the core). An LE Audio device has LC3 only.
 pub fn codec_picker(entry: &AudioEntry, cx: &App) -> AnyElement {
     let p = *cx.palette();
+    if let Some(snap) = app::core(cx).read(cx).snap()
+        && let Some(dual) = model::dual_picker(snap, entry)
+    {
+        return dual_codec_picker(entry, dual, cx);
+    }
+    if entry.le_audio && !entry.device.hearing_aid {
+        return le_codec_picker(entry, cx);
+    }
     if entry.le_audio {
-        // LC3 is its only codec: a value, not a list that cannot open (issue #86)
+        // G.722 is a hearing aid's only codec: a value, not a list that
+        // cannot open (issue #86)
         return div()
             .w_full()
             .h(px(32.))
@@ -594,13 +608,19 @@ pub fn codec_picker(entry: &AudioEntry, cx: &App) -> AnyElement {
             .border_color(p.border)
             .rounded(theme::RADIUS)
             .font_weight(FontWeight::SEMIBOLD)
-            .child(t(if entry.device.hearing_aid { "codec.g722" } else { "ui.codec.lc3" }))
+            .child(t("codec.g722"))
             .into_any_element();
     }
     let Some(snap) = app::core(cx).read(cx).snap() else { return div().into_any_element() };
     let picker = model::codec_picker(snap, entry);
-    let mut choices: Vec<ui::Choice<Option<String>>> =
-        picker.choices.iter().map(|id| ui::Choice::new(Some(id.clone()), t(codec_spec(id).label))).collect();
+    // Those unticked on Codecs left out (the one shown stays)
+    let off = ui_model::profile::device_modes(&snap.settings, &entry.address).codecs_off;
+    let mut choices: Vec<ui::Choice<Option<String>>> = picker
+        .choices
+        .iter()
+        .filter(|id| !off.contains(id) || picker.value.as_ref() == Some(*id))
+        .map(|id| ui::Choice::new(Some(id.clone()), t(codec_spec(id).label)))
+        .collect();
     if picker.value.is_none() {
         choices.insert(0, ui::Choice::new(None, t("ui.codec.none")).disabled(true));
     }
@@ -624,6 +644,182 @@ pub fn codec_picker(entry: &AudioEntry, cx: &App) -> AnyElement {
             },
         ))
         .into_any_element()
+}
+
+/// LE Audio: LC3, LC3 LL or LC3 with a preset chosen on Codecs; saved on
+/// the device's profile (a stream running starts again with it)
+fn le_codec_picker(entry: &AudioEntry, cx: &App) -> AnyElement {
+    let Some(snap) = app::core(cx).read(cx).snap() else { return div().into_any_element() };
+    let shown = ui_model::view::codecs::shown_profile(snap, entry);
+    let value = ui_model::le_presets::card_of(&shown);
+    let label = |id: &str| match id {
+        "lc3_ll" => t("codec.lc3_ll"),
+        "lc3_manual" => t("codec.lc3_manual"),
+        _ => t("ui.codec.lc3"),
+    };
+    let off = ui_model::profile::device_modes(&snap.settings, &entry.address).codecs_off;
+    let choices = model::LE_CHOICES
+        .iter()
+        .filter(|id| *id == &value || !off.iter().any(|o| o == *id))
+        .map(|id| ui::Choice::new(*id, label(id)))
+        .collect();
+    let busy = codec_saving(&entry.key, None) || settling(cx);
+    let entry = entry.clone();
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .min_w_0()
+        .child(ui::select_labelled(
+            SharedString::from(format!("codec-{}", entry.key)),
+            t("quality.codec"),
+            &value,
+            choices,
+            busy,
+            move |id: &&'static str, _, cx| choose_le(&entry, id, cx),
+        ))
+        .into_any_element()
+}
+
+fn choose_le(entry: &AudioEntry, id: &'static str, cx: &mut App) {
+    let Some(snap) = app::core(cx).read(cx).snap().cloned() else { return };
+    if ui_model::le_presets::card_of(&ui_model::view::codecs::shown_profile(&snap, entry)) == id {
+        return;
+    }
+    let running = model::codec_restarts(&snap, entry);
+    codec_saving(&entry.key, Some(true));
+    cx.refresh_windows();
+    let entry = entry.clone();
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let device = entry.device.clone();
+        let ok = cx
+            .update(|cx| {
+                crate::screens::codecs::save_entry(
+                    &entry,
+                    move |p| ui_model::le_presets::choose_card(p, id, &device),
+                    cx,
+                )
+            })
+            .await
+            .is_some();
+        codec_saving(&entry.key, Some(false));
+        cx.update(|cx| {
+            if ok && running {
+                settle(cx);
+            }
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+/// Both modes: the classic codecs, then LE Audio's, under their mode's
+/// name; one of the other side's switches the device's default mode and,
+/// while it streams, connects it that way
+fn dual_codec_picker(entry: &AudioEntry, dual: model::DualPicker, cx: &App) -> AnyElement {
+    let classic_group: SharedString = t("ui.adapter.le_mode_classic").into();
+    let le_group: SharedString = t("ui.adapter.le_mode_le").into();
+    let mut choices: Vec<ui::Choice<Option<String>>> = dual
+        .classic_choices
+        .iter()
+        .map(|id| ui::Choice::new(Some(id.clone()), t(codec_spec(id).label)).group(classic_group.clone()))
+        .collect();
+    choices.extend(dual.le_choices.iter().map(|id| {
+        let label = match id.as_str() {
+            "lc3_ll" => "codec.lc3_ll",
+            "lc3_manual" => "codec.lc3_manual",
+            _ => "ui.codec.lc3",
+        };
+        ui::Choice::new(Some(id.clone()), t(label)).group(le_group.clone())
+    }));
+    if dual.value.is_none() {
+        choices.insert(0, ui::Choice::new(None, t("ui.codec.none")).disabled(true));
+    }
+    let busy = codec_saving(&entry.key, None) || settling(cx);
+    let (entry, value) = (entry.clone(), dual.value.clone());
+    let dual = Rc::new(dual);
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .min_w_0()
+        .child(ui::select_labelled(
+            SharedString::from(format!("codec-{}", entry.key)),
+            t("quality.codec"),
+            &value,
+            choices,
+            busy,
+            move |id: &Option<String>, _, cx| {
+                if let Some(id) = id {
+                    choose_dual(&entry, &dual, id, cx);
+                }
+            },
+        ))
+        .into_any_element()
+}
+
+/// Both modes: a codec chosen on the card. The same side: as [`choose`].
+/// The other side: its codec saved there, the device's default mode
+/// switched, and the stream (if this device streams) started that way.
+fn choose_dual(entry: &AudioEntry, dual: &model::DualPicker, id: &str, cx: &mut App) {
+    let le = model::LE_CHOICES.contains(&id);
+    if le == entry.le_audio && !le {
+        return choose(entry, id, cx);
+    }
+    let Some(snap) = app::core(cx).read(cx).snap().cloned() else { return };
+    let running = model::codec_restarts(&snap, entry);
+    let side = if le { dual.le.clone() } else { dual.classic.clone() };
+    let address = entry.address.clone();
+    codec_saving(&entry.key, Some(true));
+    cx.refresh_windows();
+    let (entry, id) = (entry.clone(), id.to_owned());
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let saved = if le {
+            let device = side.device.clone();
+            let card = model::LE_CHOICES.into_iter().find(|c| *c == id).unwrap_or("lc3");
+            cx.update(|cx| {
+                crate::screens::codecs::save_entry(
+                    &side,
+                    move |p| ui_model::le_presets::choose_card(p, card, &device),
+                    cx,
+                )
+            })
+            .await
+        } else {
+            cx.update(|cx| choose_codec(&side, &id, None, None, false, cx)).await
+        };
+        // The mode it connects in first, for the next connection too
+        let mode = if le { "le" } else { "classic" };
+        let set = cx.update(|cx| {
+            app::apply_settings(
+                move |s| {
+                    let m = s.device_modes.entry(address.clone()).or_default();
+                    m.default = mode.to_owned();
+                },
+                cx,
+            )
+        });
+        let ok = saved.is_some() && set.await.is_some();
+        // The other side starts in place of this one
+        if ok
+            && running
+            && le != entry.le_audio
+            && let Some(name) = saved
+        {
+            let start = cx.update(|cx| {
+                app::run(app::request::<serde_json::Value>(Method::StreamStart { profile: name }, cx), cx)
+            });
+            let _ = start.await;
+        }
+        codec_saving(&entry.key, Some(false));
+        cx.update(|cx| {
+            if ok && running {
+                settle(cx);
+            }
+            cx.refresh_windows();
+        });
+    })
+    .detach();
 }
 
 /// A codec chosen on the card

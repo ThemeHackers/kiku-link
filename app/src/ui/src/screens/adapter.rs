@@ -33,8 +33,8 @@ use ui_model::t;
 use ui_model::view::adapter::{
     AfhMode, Tone, UseButton, adapter_use_button, afh_avoided, afh_channels_bad, afh_mode, afh_shown, afh_strictness,
     assign_enabled, assign_hint, chip_card, chip_hint, chip_setting, chosen_missing, custom_firmware, detected_chip,
-    driver_firmware, is_active_adapter, is_chosen_adapter, le_audio_toggle_shown, loader_line, parse_afh_channels,
-    show_choice, status_text, status_tone, vendor_box,
+    driver_firmware, driver_firmware_line, is_active_adapter, is_chosen_adapter, le_audio_toggle_shown, loader_line,
+    parse_afh_channels, set_adapter_label, show_choice, status_text, status_tone, vendor_box,
 };
 use ui_model::view::shared_radio::{
     SHARED_RADIO_MAX_PEERS, SHARED_SCAN_SECONDS, adapter_choices, adapter_ok, can_add_found, can_add_typed, found_line,
@@ -44,7 +44,8 @@ use ui_model::view::shared_radio::{
 use ui_model::view::stream::hidden_by_hung;
 // Other screens use these (Setup, Auracast, the chip tools)
 pub use ui_model::view::adapter::{
-    ADAPTER_POLL_MS, adapter_ids, adapter_ids_hint, adapter_name, adapter_supported, driver_text, usable_first,
+    ADAPTER_POLL_MS, adapter_ids, adapter_ids_hint, adapter_name, adapter_supported, adapter_title, driver_text,
+    usable_first,
 };
 
 use crate::app::{self, AdapterSection, AppState, NoticeKind, RouteName};
@@ -55,7 +56,55 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::stream::{
     WinusbMode, adapter_hung, error_panel, firmware_download, firmware_folder_button, winusb_dialog,
 };
-use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
+use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, dialog, icon};
+
+/// The adapter's name to show: the user's own (Settings.adapter_labels),
+/// else Windows' ([`adapter_name`])
+pub fn shown_name(a: &AdapterInfo, cx: &App) -> String {
+    match app::core(cx).read(cx).snap() {
+        Some(snap) => adapter_title(a, &snap.settings),
+        None => adapter_name(a),
+    }
+}
+
+/// A dialog to give the adapter a name of its own (two can share Windows'
+/// name, "Bluetooth Controller"); empty puts Windows' back
+fn open_rename(a: AdapterInfo, window: &mut Window, cx: &mut App) {
+    let current = app::core(cx)
+        .read(cx)
+        .snap()
+        .and_then(|s| ui_model::view::adapter::adapter_label(&a, &s.settings).map(str::to_owned))
+        .unwrap_or_default();
+    let windows = adapter_name(&a);
+    let input = cx.new(|cx| {
+        let mut s = InputState::new(window, cx).placeholder(windows.clone());
+        s.set_value(current, window, cx);
+        s
+    });
+    let (field, value) = (input.clone(), input.clone());
+    let hint: SharedString = t!("ui.adapter.rename_hint", windows).into();
+    dialog::ask(
+        dialog::Question::new(t("ui.adapter.rename")).confirm(t("modal.save")),
+        move |_, cx| {
+            ui::field_stacked(
+                t("ui.adapter.rename_label"),
+                Some(hint.clone()),
+                None,
+                Input::new(&field).aria_label(t("ui.adapter.rename_label")),
+                cx,
+            )
+            .into_any_element()
+        },
+        move |_, cx| {
+            let label = value.read(cx).value().to_string();
+            let a = a.clone();
+            app::save_settings(move |s| set_adapter_label(s, &a, &label), cx);
+        },
+        window,
+        cx,
+    );
+    input.update(cx, |s, cx| s.focus(window, cx));
+}
 
 /// An element id from a stable key (an adapter's instance ID)
 fn key_id(prefix: &str, key: &str) -> ElementId {
@@ -190,6 +239,33 @@ pub struct Adapter {
     route_arg: Option<AdapterSection>,
     drawn: bool,
     _poll: Task<()>,
+}
+
+/// Bluetooth mode of audio devices: classic, LE Audio, or both with a
+/// fallback (developer mode, an adapter with LE Audio); the Adapters page
+/// and Codecs show it
+pub fn le_mode_pick(snap: &Snapshot) -> Option<AnyElement> {
+    if !le_audio_toggle_shown(&snap.adapter, snap.settings.developer_mode) {
+        return None;
+    }
+    let modes = ["classic", "le", "both"]
+        .into_iter()
+        .map(|m| ui::Choice::new(m.to_owned(), t(&format!("ui.adapter.le_mode_{m}"))))
+        .collect();
+    let chosen = ui_model::profile::le_mode(&snap.settings).to_owned();
+    Some(
+        ui::segmented("le-mode", &chosen, modes, |m: &String, _, cx| {
+            let m = m.clone();
+            app::save_settings(
+                move |s| {
+                    s.le_audio_experimental = m != "classic";
+                    s.le_mode = m;
+                },
+                cx,
+            );
+        })
+        .into_any_element(),
+    )
 }
 
 impl Adapter {
@@ -638,8 +714,28 @@ impl Adapter {
         let fw_text = tf(fw.key, &fw.args.iter().flatten().map(|a| Arg::from(a.as_str())).collect::<Vec<_>>());
         let driver_fw = driver_firmware(a, s, adapter.rom_firmware);
 
-        // Device Manager's name; the USB device's own on hover
-        let device_name = a.device_name.clone();
+        // The user's own name, else Device Manager's; the USB device's own
+        // (and Windows' under the user's) on hover
+        let title_text = adapter_title(a, s);
+        let device_name = match ui_model::view::adapter::adapter_label(a, s) {
+            Some(_) => {
+                let windows = t!("ui.adapter.windows_name", adapter_name(a));
+                if a.device_name.is_empty() {
+                    windows
+                } else {
+                    format!(
+                        "{windows}
+{}",
+                        a.device_name
+                    )
+                }
+            }
+            None => a.device_name.clone(),
+        };
+        let rename_label = format!("{}: {title_text}", t("ui.adapter.rename"));
+        let to_rename = a.clone();
+        let rename = ui::icon_button(key_id("rename", id), IconName::Edit, rename_label)
+            .on_click(move |_, window, cx| open_rename(to_rename.clone(), window, cx));
         let name = div()
             .id(key_id("adapter-name", id))
             .font_family(theme::FONT_DISPLAY)
@@ -647,7 +743,7 @@ impl Adapter {
             .font_weight(FontWeight::SEMIBOLD)
             .min_w_0()
             .max_w_full()
-            .child(adapter_name(a))
+            .child(title_text)
             .when(!device_name.is_empty(), |d| {
                 d.tooltip(move |window, cx| Tooltip::new(device_name.clone()).build(window, cx))
             });
@@ -657,6 +753,7 @@ impl Adapter {
             .items_center()
             .gap(theme::S2)
             .child(name)
+            .child(rename)
             .when(active, |d| {
                 d.child(tag(key_id("active", id), t("ui.adapter.active"), Some(TagStatus::Good), None, cx))
             })
@@ -765,6 +862,18 @@ impl Adapter {
                         ))
                     }),
             )
+            // The vendor's driver's firmware and the driver's version (#86)
+            .when_some(driver_firmware_line(a), |d, line| {
+                d.child(
+                    div()
+                        .id(key_id("driver-firmware-line", id))
+                        .font_family(theme::FONT_MONO)
+                        .text_color(p.text_2)
+                        .min_w_0()
+                        .max_w_full()
+                        .child(line),
+                )
+            })
             // The chip setting is one for all adapters: with the one it applies to
             .when(!driver_fw, |d| {
                 if vendor_box(a, s) {
@@ -880,24 +989,34 @@ impl Adapter {
         }
     }
 
+    /// Whether the list leaves out USB devices that only look like an
+    /// adapter; off, in case it leaves out an adapter
+    fn filter_toggle(snap: &Snapshot, cx: &App) -> Div {
+        ui::card(cx).child(ui::first_row(ui::toggle(
+            "adapter-filter",
+            t("ui.adapter.filter"),
+            Some(t("ui.adapter.filter_hint").into()),
+            snap.settings.adapter_filter,
+            false,
+            |v, _, cx| {
+                let v = *v;
+                app::save_settings(move |s| s.adapter_filter = v, cx);
+            },
+            cx,
+        )))
+    }
+
     /// LE Audio for the whole stack, as Windows has it (issue #86), and
     /// hearing aids, which need Bluetooth LE but not LE Audio (discussion
     /// #584); both in developer mode
     fn le_audio_toggle(snap: &Snapshot, cx: &App) -> Option<Div> {
         let mut rows = Vec::new();
-        if le_audio_toggle_shown(&snap.adapter, snap.settings.developer_mode) {
-            rows.push(ui::toggle(
-                "le-audio",
-                t("ui.adapter.le_audio"),
-                None,
-                snap.settings.le_audio_experimental,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.le_audio_experimental = v, cx);
-                },
-                cx,
-            ));
+        if let Some(pick) = le_mode_pick(snap) {
+            rows.push(
+                ui::setting_row(cx)
+                    .child(div().flex_1().min_w_0().child(ui::text(t("ui.adapter.le_mode"))))
+                    .child(div().flex_none().child(pick)),
+            );
         }
         if snap.settings.developer_mode {
             rows.push(ui::toggle(
@@ -1295,6 +1414,7 @@ impl Render for Adapter {
                 page = page.child(self.adapter_card(&snap, a, i, chip_at, cx));
             }
         }
+        page = page.child(Adapter::filter_toggle(&snap, cx));
         // No adapter to put it with: on its own, to choose the chip beforehand
         if chip_at.is_none() {
             page = page.child(self.chip_section(&snap, None, cx));

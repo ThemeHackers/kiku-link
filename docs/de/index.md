@@ -40,7 +40,7 @@ KikuLink streamt Hi-Fi-Codecs wie **LDAC@96 kHz**, **LHDC V5@192 kHz** und **apt
 | SBC | bis ca. 345 kbps | 44,1/48 kHz | 16 Bit | ~150 ms |
 | FastStream | 198/216 kbps | 44,1/48 kHz | 16 Bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 Bit | -- |
-| SSC (Samsung) | 192 kbps (96 kHz: 584), mit ABR herunter bis 88 (96 kHz: 152) | 44,1/48/96 kHz | 16/24 Bit | -- |
+| SSC | 192 kbps (96 kHz: 584), mit ABR herunter bis 88 (96 kHz: 152) | 44,1/48/96 kHz | 16/24 Bit | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps pro Kanal | 16/24/32/48 kHz | 16 Bit | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps pro Kanal | 32/48 kHz | 16 Bit | ~30 ms |
 
@@ -79,10 +79,10 @@ Die Latenzwerte sind typische Werte und wurden nicht mit KikuLink gemessen.
 | Opus | A2DP-Opus von Android, 48 kHz, 256 kbps Stereo. Bei automatischer Auswahl hinter aptX Adaptive |
 | SBC XQ | Mit einem Sony WH-1000XM4 bestätigt (552 kbps). Lehnen die Kopfhörer es ab, verwendet KikuLink normales SBC |
 | FastStream | Nur Musik. Die automatische Auswahl wählt es nie |
-| SSC (Samsung) | Für Galaxy Buds. Nur im Entwicklermodus. Die automatische Auswahl wählt es nie |
+| SSC | Für Galaxy Buds. Mit Galaxy Buds 2 bestätigt (48 kHz, 24 Bit, 192 kbps). Nur im Entwicklermodus. Die automatische Auswahl wählt es nie |
 
 {: .warning }
-**aptX HD, aptX Low Latency, Opus, Opus 05, SSC und FastStream** sind noch nicht mit echten Kopfhörern geprüft.
+**aptX HD, aptX Low Latency, Opus, Opus 05 und FastStream** sind noch nicht mit echten Kopfhörern geprüft.
 
 ## Aufnahmemodi
 
@@ -104,7 +104,7 @@ Mit **Standardgerät** spielt der Ton auch weiter über die Lautsprecher des PCs
 - **Verbindungsqualität und Meiden von WLAN-Kanälen** ([Verwendung](usage#link-quality))
 - **Automatische Updates**, die warten, bis das Audiogerät getrennt ist ([Verwendung](usage#updates))
 - **Diagnose** für Fehlerberichte
-- **10 Sprachen**: Englisch, Japanisch, vereinfachtes / traditionelles Chinesisch, Koreanisch, Deutsch, Französisch, Spanisch, Ukrainisch und Russisch
+- **12 Sprachen**: Englisch, Japanisch, vereinfachtes / traditionelles Chinesisch, Koreanisch, Deutsch, Französisch, Spanisch, Ukrainisch, Russisch, Türkisch und brasilianisches Portugiesisch
 - **LE Audio** (experimentell, Entwicklermodus) ([Verwendung](usage#le-audio))
 
 ## Funktionsweise

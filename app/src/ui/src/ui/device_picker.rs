@@ -24,8 +24,8 @@ use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Div, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, WeakEntity,
-    Window, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollAnchor, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div, px,
 };
 use ipc::{AudioDevice, Device, Method, Snapshot, StreamState, WindowsPairedDevice};
 use ui_model::format::parse_address;
@@ -249,6 +249,22 @@ pub type PairedState = Rc<dyn Fn(&Device, &App) -> AnyElement>;
 /// What runs once Windows' pairing is not in the way
 type Go = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// The tallest the list of found devices gets in the card to add one
+/// before it scrolls ([`DevicePicker::add_card`])
+const FOUND_MAX_H: f32 = 240.;
+/// The least of it: a device and the start of the next
+pub const FOUND_MIN_H: f32 = 80.;
+/// What the card to add devices takes beside that list, with the page's
+/// footer around it: its title, the scan line, the address field
+const ADD_CARD_REST: f32 = 240.;
+
+/// How tall the list of found devices may get in a window `window_h` high:
+/// the card stays at the bottom of the page ([`super::Page::footer`]), so
+/// it leaves half the window to the saved devices above it
+fn found_max_h(window_h: gpui_kit::Pixels) -> gpui_kit::Pixels {
+    (window_h * 0.5 - px(ADD_CARD_REST)).clamp(px(FOUND_MIN_H), px(FOUND_MAX_H))
+}
+
 /// What the owner sets; [`DevicePicker::set_props`] changes it
 #[derive(Clone, Default)]
 pub struct DevicePickerProps {
@@ -286,6 +302,9 @@ pub struct DevicePickerProps {
     /// The first-run setup: the scan starts by itself and goes on until a
     /// device connects, Stop is pressed or the step is left (issue #86)
     pub continuous: bool,
+    /// With manage: the card to add devices is not in the list; the owner
+    /// shows it ([`DevicePicker::add_card`], Audio Devices: at the bottom)
+    pub add_apart: bool,
 }
 
 pub struct DevicePicker {
@@ -306,6 +325,13 @@ pub struct DevicePicker {
     /// settings of one device showed on, and were saved into, the next one
     /// once the core's list changed order)
     settings: HashMap<String, Entity<DeviceSettings>>,
+    /// With manage: the saved list scrolls once to the device in use, else
+    /// the one used last (the owner's page scrolls with the anchor's handle)
+    focus: Option<ScrollAnchor>,
+    drawn: bool,
+    /// The card to add devices lists the saved devices the scan found too
+    /// (marked): whether one is in the list already, or is not found
+    show_saved: bool,
 }
 
 impl DevicePicker {
@@ -348,6 +374,9 @@ impl DevicePicker {
             new_name,
             rename_tried: false,
             settings: HashMap::new(),
+            focus: None,
+            drawn: false,
+            show_saved: false,
         };
         if start {
             this.scan(cx);
@@ -684,6 +713,147 @@ impl DevicePicker {
         .detach();
     }
 
+    fn open_forget(&mut self, d: &Device, window: &mut Window, cx: &mut Context<Self>) {
+        let (weak, weak_confirm) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let device = d.clone();
+        let shown = d.clone();
+        ask_busy(
+            Question::new(t("modal.confirm_title")).confirm(t("ui.device.forget")).danger(),
+            move |cx| weak.upgrade().is_some_and(|e| e.read(cx).busy),
+            move |_, cx| {
+                let p = *cx.palette();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S2)
+                    .child(div().child(t("ui.device.forget_confirm")))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(theme::S2)
+                            .child(
+                                div().min_w_0().max_w_full().font_weight(FontWeight::BOLD).child(device_label(&shown)),
+                            )
+                            .child(
+                                div().font_family(theme::FONT_MONO).text_color(p.text_2).child(shown.address.clone()),
+                            )
+                            .when(shown.le_audio, |d| d.child(tag(t(ui_model::view::devices::le_tag(&shown)), cx))),
+                    )
+                    .into_any_element()
+            },
+            move |window, cx| {
+                let device = device.clone();
+                let _ = weak_confirm.update(cx, |this, cx| this.forget(device, window, cx));
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn open_repair(&mut self, d: &Device, window: &mut Window, cx: &mut Context<Self>) {
+        let (weak, weak_confirm) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let device = d.clone();
+        let label = device_label(d);
+        ask_busy(
+            Question::new(t("ui.device.repair")).confirm(t("ui.device.repair")),
+            move |cx| weak.upgrade().is_some_and(|e| e.read(cx).busy),
+            move |_, _| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S2)
+                    .child(div().font_weight(FontWeight::BOLD).child(label.clone()))
+                    .child(div().child(t("ui.device.repair_confirm")))
+                    .into_any_element()
+            },
+            move |window, cx| {
+                let device = device.clone();
+                let _ = weak_confirm.update(cx, |this, cx| this.repair(device, window, cx));
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Its pairing keys go (its name and settings stay): the next connection
+    /// pairs anew
+    fn repair(&mut self, d: Device, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        cx.notify();
+        let task = app::run(
+            app::request::<serde_json::Value>(
+                Method::DeviceRepair { address: d.address.clone(), le_audio: d.le_audio.then_some(true) },
+                cx,
+            ),
+            cx,
+        );
+        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+            // How many of its addresses had keys on this adapter
+            let removed = task.await.map(|v| v.as_u64().unwrap_or(0));
+            let _ = cx.update(|window, cx| {
+                window.close_dialog(cx);
+                // The keys are gone (or there were none here): what is left
+                // to do (the pairing itself shows on the next connection)
+                if let Some(removed) = removed {
+                    let text = if removed > 0 { t("ui.device.repair_done") } else { t("ui.device.repair_none") };
+                    app::notify(text, app::NoticeKind::Info, cx);
+                }
+                let _ = this.update(cx, |this, cx| {
+                    this.busy = false;
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn forget(&mut self, d: Device, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        cx.notify();
+        // Both sides of a dual-mode device (issue #86)
+        let twin = self
+            .core
+            .read(cx)
+            .snap()
+            .and_then(|s| twin_of(&s.devices, &d.address, d.le_audio).filter(|t| t.saved).cloned());
+        let address = d.address.clone();
+        let forget = move |le: bool, cx: &App| {
+            app::run(
+                app::request::<serde_json::Value>(
+                    Method::DeviceForget { address: address.clone(), le_audio: le.then_some(true) },
+                    cx,
+                ),
+                cx,
+            )
+        };
+        let first = forget(d.le_audio, cx);
+        let le_twin = twin.map(|t| t.le_audio);
+        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+            first.await;
+            if let Some(le) = le_twin
+                && let Ok(task) = cx.update(|_, cx| forget(le, cx))
+            {
+                task.await;
+            }
+            let _ = cx.update(|window, cx| {
+                window.close_dialog(cx);
+                let _ = this.update(cx, |this, cx| {
+                    this.busy = false;
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
     // ---- Drawing ----------------------------------------------------------------
 
     /// One device's row; on the Audio Devices screen a saved one has its
@@ -723,14 +893,20 @@ impl DevicePicker {
                 .text_size(theme::FS_SMALL)
                 .on_click(move |_, window, cx| super::pairing_dialog::open(&d, window, cx))
         };
+        // A saved device the scan found, among the found ones: marked, its
+        // actions are on its own entry
+        let found_saved = d.saved && prefix == "f";
         let tags = div()
             .flex()
             .flex_wrap()
             .justify_end()
             .items_center()
             .gap(theme::S1)
-            .when(d.saved && !self.props.saved_only, |x| x.child(services))
-            .when(d.saved, |x| x.child(tag(t("device.tag_saved"), cx)))
+            .when(d.saved && !self.props.saved_only && !found_saved, |x| x.child(services))
+            .when(d.saved && !found_saved, |x| x.child(tag(t("device.tag_saved"), cx)))
+            .when(found_saved, |x| {
+                x.child(tag(t("ui.devices.tag_added"), cx).border_color(p.bad_line).text_color(p.bad_text))
+            })
             .when_some(kind_tag(d), |x, k| x.child(tag(k, cx)))
             .when_some(d.rssi.filter(|_| !has_paired), |x, rssi| x.child(tag(format!("{rssi} dBm"), cx)));
         let actions = div().flex().items_center().gap(theme::S1);
@@ -772,15 +948,19 @@ impl DevicePicker {
                         })),
                 )
             })
-            .when(d.saved && !self.props.saved_only, |x| {
-                let (edit, forget) = (d.clone(), d.clone());
+            .when(d.saved && !self.props.saved_only && !found_saved, |x| {
+                let (edit, repair, forget) = (d.clone(), d.clone(), d.clone());
                 x.child(
                     icon_button("edit", IconName::Edit, format!("{}: {label}", t("device.edit_name")))
                         .on_click(cx.listener(move |this, _, window, cx| this.open_rename(&edit, window, cx))),
                 )
                 .child(
+                    icon_button("repair", IconName::ArrowSync, format!("{}: {label}", t("ui.device.repair")))
+                        .on_click(cx.listener(move |this, _, window, cx| this.open_repair(&repair, window, cx))),
+                )
+                .child(
                     icon_button("forget", IconName::Delete, format!("{}: {label}", t("ui.device.forget")))
-                        .on_click(move |_, window, cx| confirm_forget(&forget, window, cx)),
+                        .on_click(cx.listener(move |this, _, window, cx| this.open_forget(&forget, window, cx))),
                 )
             });
         let (a, n, le) = (d.address.clone(), d.name.clone(), d.le_audio);
@@ -792,6 +972,7 @@ impl DevicePicker {
             .px(theme::S3)
             .py(theme::S2)
             .when(chosen, |x| x.bg(p.surface_2).border_l_2().border_color(p.accent_fill))
+            .when(found_saved, |x| x.border_l_2().border_color(p.bad))
             .when(!d.audio, |x| x.opacity(0.6))
             .when(picking, |x| {
                 x.child(
@@ -844,13 +1025,43 @@ impl DevicePicker {
                 .icon(icon(if scanning { IconName::Stop } else { IconName::Search }))
                 .on_click(cx.listener(|this, _, window, cx| this.scan_clicked(window, cx)))
         };
+        // Beside Scan on Audio Devices: the Bluetooth mode (classic, LE
+        // Audio, both; as on Adapters and Codecs) decides what it finds
+        let mode = (self.props.manage && !self.props.saved_only)
+            .then(|| crate::screens::adapter::le_mode_pick(snap))
+            .flatten()
+            .map(|pick| div().id("scan-le-mode").child(pick));
+        // Beside Scan in the card to add devices: the saved devices it found
+        // too
+        let show_saved = (self.props.manage && !self.props.saved_only).then(|| {
+            super::check(
+                "show-saved",
+                t("ui.devices.show_saved"),
+                self.show_saved,
+                false,
+                cx.listener(|this, v: &bool, _, cx| {
+                    this.show_saved = *v;
+                    cx.notify();
+                }),
+            )
+        });
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap(theme::S3)
             .child(div().text_color(cx.palette().text_2).child(text))
-            .child(action)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(theme::S4)
+                    .children(mode)
+                    .children(show_saved)
+                    .child(action),
+            )
     }
 
     fn manual_field(&self, cx: &mut Context<Self>) -> Div {
@@ -917,6 +1128,12 @@ impl DevicePicker {
         )
     }
 
+    /// The saved list scrolls `anchor`'s page to the device in use (else
+    /// the one used last) once it is drawn
+    pub fn scroll_to_focus(&mut self, anchor: ScrollAnchor) {
+        self.focus = Some(anchor);
+    }
+
     /// The Audio Devices screen (issue #86): the saved devices, each with
     /// its settings, then a card to add one (scan, or the address by hand).
     /// The saved ones are those Home and Codecs show (LE Audio entries on an
@@ -933,8 +1150,15 @@ impl DevicePicker {
         // One device, one entry (issue #86): its settings view goes by its key
         let keys: Vec<String> = saved.iter().map(|d| device_key(&d.address, d.le_audio)).collect();
         self.settings.retain(|k, _| keys.contains(k));
+        // The entry to scroll to: none for the first (the page shows it)
+        let focus = self.focus.as_ref().and_then(|_| crate::screens::codecs::focus_address(snap));
+        let focus_at = focus.and_then(|f| {
+            saved.iter().position(|d| {
+                d.address.eq_ignore_ascii_case(&f) || d.set_addresses.iter().any(|a| a.eq_ignore_ascii_case(&f))
+            })
+        });
         let mut entries = Vec::new();
-        for (d, key) in saved.iter().zip(&keys) {
+        for (at, (d, key)) in saved.iter().zip(&keys).enumerate() {
             let settings = self.props.settings.then(|| {
                 let view = self
                     .settings
@@ -944,16 +1168,30 @@ impl DevicePicker {
                 view.update(cx, |s, _| s.set_device(d.clone()));
                 view
             });
+            let anchor = self.focus.clone().filter(|_| focus_at == Some(at) && at > 0);
             entries.push(
                 div()
+                    .id(SharedString::from(format!("saved-{key}")))
                     .border_1()
                     .border_color(p.border)
                     .rounded(theme::RADIUS)
                     .bg(p.surface)
+                    .when_some(anchor, |x, a| x.anchor_scroll(Some(a)))
                     .child(self.row(d, "s", cx))
                     .when_some(settings, |x, s| x.child(s)),
             );
         }
+        if let Some(anchor) = self.focus.clone() {
+            match focus_at.filter(|&at| at > 0) {
+                Some(_) if self.drawn => {
+                    self.focus = None;
+                    anchor.scroll_to(window, cx);
+                }
+                Some(_) => cx.on_next_frame(window, |_, _, cx| cx.notify()),
+                None => self.focus = None,
+            }
+        }
+        self.drawn = true;
         let saved_list = div().flex().flex_col().gap(theme::S3).map(|x| {
             if entries.is_empty() {
                 x.child(Self::empty_line(t("ui.devices.none_saved"), cx))
@@ -961,10 +1199,26 @@ impl DevicePicker {
                 x.children(entries)
             }
         });
-        let found: Vec<Device> =
-            picker_devices(snap, self.props.classic_only, false, false).into_iter().filter(|d| !d.saved).collect();
+        if self.props.add_apart {
+            return div().flex().flex_col().gap(theme::S4).child(saved_list);
+        }
+        let add = self.add_card(snap, window, cx);
+        div().flex().flex_col().gap(theme::S4).child(saved_list).child(add)
+    }
+
+    /// The card to add devices: a scan and what it found, an address typed
+    /// in. The found list scrolls past a few lines, fewer in a low window
+    /// ([`found_max_h`]): the card may stay at the bottom of the page.
+    pub fn add_card(&mut self, snap: &Snapshot, window: &Window, cx: &mut Context<Self>) -> Div {
+        let p = *cx.palette();
+        // The saved ones the scan found too while asked (rssi: seen by it)
+        let found: Vec<Device> = picker_devices(snap, self.props.classic_only, false, false)
+            .into_iter()
+            .filter(|d| !d.saved || (self.show_saved && d.rssi.is_some()))
+            .collect();
         let rows: Vec<AnyElement> = found.iter().map(|d| self.row(d, "f", cx)).collect();
-        let add = super::card(cx)
+        let list = self.list("found", rows, cx);
+        super::card(cx)
             .child(
                 div()
                     .text_size(theme::FS_SMALL)
@@ -973,7 +1227,15 @@ impl DevicePicker {
                     .child(t("ui.devices.add_title")),
             )
             .child(self.head(snap, found.len(), cx))
-            .when(!found.is_empty(), |x| x.child(self.list("found", rows, cx)))
+            .when(!found.is_empty(), |x| {
+                x.child(
+                    div()
+                        .id("found-scroll")
+                        .max_h(found_max_h(window.viewport_size().height))
+                        .overflow_y_scroll()
+                        .child(list),
+                )
+            })
             .when(found.is_empty() && snap.scanning, |x| {
                 x.child(self.list(
                     "found",
@@ -981,8 +1243,7 @@ impl DevicePicker {
                     cx,
                 ))
             })
-            .child(self.manual_field(cx));
-        div().flex().flex_col().gap(theme::S4).child(saved_list).child(add)
+            .child(self.manual_field(cx))
     }
 }
 

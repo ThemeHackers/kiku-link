@@ -65,13 +65,14 @@ impl fmt::Display for Msg {
     }
 }
 
-/// Text of `key` in `lang` (en, ja, de, fr, es, ko, zh-CN, zh-TW, uk, ru, th), English
+/// Text of `key` in `lang` (en, ja, de, fr, es, ko, zh-CN, zh-TW, uk, ru, th, tr, pt-BR),
+/// English
 /// when it has no translation, `default` when not even English has it. For
 /// the few texts the core shows itself (tray menu, notifications).
 pub fn translate(lang: &str, key: &str, default: &str) -> String {
     static LANGS: OnceLock<HashMap<&'static str, HashMap<String, String>>> = OnceLock::new();
     let langs = LANGS.get_or_init(|| {
-        let files: [(&str, &str); 10] = [
+        let files: [(&str, &str); 12] = [
             ("ja", include_str!("../../../../../app/lang/ja.json")),
             ("de", include_str!("../../../../../app/lang/de.json")),
             ("fr", include_str!("../../../../../app/lang/fr.json")),
@@ -82,6 +83,8 @@ pub fn translate(lang: &str, key: &str, default: &str) -> String {
             ("uk", include_str!("../../../../../app/lang/uk.json")),
             ("ru", include_str!("../../../../../app/lang/ru.json")),
             ("th", include_str!("../../../../../app/lang/th.json")),
+            ("tr", include_str!("../../../../../app/lang/tr.json")),
+            ("pt-BR", include_str!("../../../../../app/lang/pt-BR.json")),
         ];
         files.iter().map(|(l, text)| (*l, serde_json::from_str(text).unwrap_or_default())).collect()
     });
@@ -172,7 +175,10 @@ mod tests {
     /// argument, so the ones after them still get theirs
     #[test]
     fn a_percent_that_starts_no_placeholder_stays() {
-        assert_eq!(format_printf("Over about 80%, dropouts become likely", &[]), "Over about 80%, dropouts become likely");
+        assert_eq!(
+            format_printf("Over about 80%, dropouts become likely", &[]),
+            "Over about 80%, dropouts become likely"
+        );
         assert_eq!(format_printf("Radio time over 80%", &[]), "Radio time over 80%");
         assert_eq!(format_printf("%zu%% of %s", &["80".into(), "test".into()]), "80% of test");
         assert_eq!(

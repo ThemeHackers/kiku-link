@@ -29,6 +29,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dsp::biquad::{Biquad, Coeffs};
+
+use crate::eq::{EqHandle, EqProcessor, EqSettings};
 use le_audio::plan::ChannelSource;
 
 use crate::le::speaker::*;
@@ -57,6 +59,14 @@ pub const CENTER_DEFAULT_DB: f32 = -3.0;
 pub const LFE_DEFAULT_DB: f32 = -6.0;
 /// The outputs auto sends the LFE to unless set: the fronts
 pub const FULL_RANGE_DEFAULT: [bool; LANES] = [true, true, false, false];
+/// The rear's and the centre's equalizers are the front's unless set apart
+pub const EQ_AS_FRONT_DEFAULT: [bool; 4] = [false, true, true, false];
+/// Stereo width: at most twice the difference between the sides
+pub const WIDTH_MAX: f32 = 2.0;
+/// Stereo width: where the low width gives way to the high one (Hz)
+pub const WIDTH_SPLIT_MIN_HZ: f32 = 100.0;
+pub const WIDTH_SPLIT_MAX_HZ: f32 = 2000.0;
+pub const WIDTH_SPLIT_DEFAULT_HZ: f32 = 300.0;
 
 /// What the four outputs (lanes) of a broadcast feed
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +86,24 @@ pub enum Outputs {
     Center,
 }
 
+/// The equalizers of a broadcast's outputs: the fronts', the rear's, the
+/// centre's (3.1) and the subwoofer's (2.1, 3.1)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqGroup {
+    Front,
+    Rear,
+    Center,
+    Sub,
+}
+
+impl EqGroup {
+    pub const ALL: [EqGroup; 4] = [EqGroup::Front, EqGroup::Rear, EqGroup::Center, EqGroup::Sub];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// What a lane is to the crossover
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Band {
@@ -91,6 +119,18 @@ impl Outputs {
     /// A subwoofer layout (the crossover runs)
     pub fn has_sub(self) -> bool {
         matches!(self, Outputs::Sub | Outputs::SubMono | Outputs::Center)
+    }
+
+    /// Each lane's equalizer (None: the lane is unused)
+    pub fn eq_groups(self) -> [Option<EqGroup>; LANES] {
+        use EqGroup::*;
+        match self {
+            Outputs::Front => [Some(Front), Some(Front), None, None],
+            Outputs::Rear => [Some(Front), Some(Front), Some(Rear), Some(Rear)],
+            Outputs::Sub => [Some(Front), Some(Front), Some(Sub), Some(Sub)],
+            Outputs::SubMono => [Some(Front), Some(Front), None, Some(Sub)],
+            Outputs::Center => [Some(Front), Some(Front), Some(Center), Some(Sub)],
+        }
     }
 
     fn bands(self) -> [Band; LANES] {
@@ -148,14 +188,31 @@ pub struct MixSettings {
     pub delay_ms: [f32; LANES],
     /// Per output: polarity inverted
     pub invert: [bool; LANES],
-    /// 2.1: where the subwoofer takes over (Hz)
+    /// 2.1: where the subwoofer takes over (Hz): the fronts' high pass,
+    /// and the subwoofer's low pass unless `sub_crossover_hz`
     pub crossover_hz: f32,
+    /// 2.1: the subwoofer's low pass apart from the fronts' high pass (Hz);
+    /// None: at `crossover_hz` (the two sum flat only there)
+    pub sub_crossover_hz: Option<f32>,
     /// 2.1: the fronts play the full range (no high pass), for speakers
     /// with a low end of their own
     pub mains_full_range: bool,
     /// Auto without a subwoofer: per output, the LFE goes to it (at
     /// `lfe_db`)
     pub full_range: [bool; LANES],
+    /// Stereo width of each pair of outputs (FL FR, and RL RR when they are
+    /// the rear speakers) after the matrix, below and above
+    /// `width_split_hz`: 1 as it is, 0 mono, up to [`WIDTH_MAX`] wider
+    pub width: [f32; 2],
+    /// The rear pair's (RL RR) width; None: as the front's
+    pub width_rear: Option<[f32; 2]>,
+    pub width_split_hz: f32,
+    /// The rear pair's split while its width is its own; None: the front's
+    pub width_rear_split_hz: Option<f32>,
+    /// The outputs' equalizers by [`EqGroup`]; the rear's and the centre's
+    /// are the front's while `eq_as_front` says so
+    pub eq: [EqSettings; 4],
+    pub eq_as_front: [bool; 4],
     /// Listening tests: only the soloed inputs (columns) and outputs (rows)
     /// are heard when any is, the muted ones never
     pub solo_in: [bool; INPUTS],
@@ -176,8 +233,15 @@ impl Default for MixSettings {
             delay_ms: [0.0; LANES],
             invert: [false; LANES],
             crossover_hz: CROSSOVER_DEFAULT_HZ,
+            sub_crossover_hz: None,
             mains_full_range: false,
             full_range: FULL_RANGE_DEFAULT,
+            width: [1.0; 2],
+            width_rear: None,
+            width_split_hz: WIDTH_SPLIT_DEFAULT_HZ,
+            width_rear_split_hz: None,
+            eq: [EqSettings::OFF; 4],
+            eq_as_front: EQ_AS_FRONT_DEFAULT,
             solo_in: [false; INPUTS],
             mute_in: [false; INPUTS],
             solo_out: [false; LANES],
@@ -205,7 +269,41 @@ impl MixSettings {
             *d = fin(*d, 0.0, MAX_DELAY_MS, 0.0);
         }
         self.crossover_hz = fin(self.crossover_hz, CROSSOVER_MIN_HZ, CROSSOVER_MAX_HZ, CROSSOVER_DEFAULT_HZ);
+        self.sub_crossover_hz =
+            self.sub_crossover_hz.map(|f| fin(f, CROSSOVER_MIN_HZ, CROSSOVER_MAX_HZ, self.crossover_hz));
+        for w in self.width.iter_mut().chain(self.width_rear.iter_mut().flatten()) {
+            *w = fin(*w, 0.0, WIDTH_MAX, 1.0);
+        }
+        self.width_split_hz = fin(self.width_split_hz, WIDTH_SPLIT_MIN_HZ, WIDTH_SPLIT_MAX_HZ, WIDTH_SPLIT_DEFAULT_HZ);
+        self.width_rear_split_hz =
+            self.width_rear_split_hz.map(|f| fin(f, WIDTH_SPLIT_MIN_HZ, WIDTH_SPLIT_MAX_HZ, self.width_split_hz));
         self
+    }
+
+    /// The stereo width is other than "as it is" (of either pair)
+    pub fn width_set(&self) -> bool {
+        self.width != [1.0; 2] || self.width_rear.is_some_and(|w| w != [1.0; 2])
+    }
+
+    /// The rear pair's width in force
+    pub fn rear_width(&self) -> [f32; 2] {
+        self.width_rear.unwrap_or(self.width)
+    }
+
+    /// The rear pair's split in force (Hz): its own only while its width
+    /// is its own
+    pub fn rear_split_hz(&self) -> f32 {
+        self.width_rear.and(self.width_rear_split_hz).unwrap_or(self.width_split_hz)
+    }
+
+    /// The subwoofer's low pass in force (Hz)
+    pub fn sub_cut_hz(&self) -> f32 {
+        self.sub_crossover_hz.unwrap_or(self.crossover_hz)
+    }
+
+    /// The equalizer in force of `g`
+    pub fn eq_of(&self, g: EqGroup) -> EqSettings {
+        if self.eq_as_front[g.index()] { self.eq[EqGroup::Front.index()] } else { self.eq[g.index()] }
     }
 
     /// Any input or output soloed or muted
@@ -283,6 +381,12 @@ pub fn unused_speakers(channels: usize, mask: u32) -> u32 {
         .take(channels)
         .filter(|&&bit| bit != 0 && bit != BACK_CENTER && speaker_column(bit).is_none())
         .fold(0, |all, bit| all | bit)
+}
+
+/// Whether two masks name the same speakers for a source of `channels`
+/// (0, or a mask with too few bits, is the usual one of the count)
+pub fn same_speakers(channels: usize, a: u32, b: u32) -> bool {
+    speakers(channels, a) == speakers(channels, b)
 }
 
 /// The columns the source has (a back centre speaker counts as the back
@@ -518,6 +622,152 @@ pub struct Mixer {
     cap: usize,
     /// 2.1: per lane, the crossover's two sections (none: the lane as it is)
     crossover: [Option<[Biquad; 2]>; LANES],
+    /// Stereo width (see [`Width`])
+    width: Width,
+    /// Per lane: its group, the equalizer the settings go to and its
+    /// processor (one channel)
+    eq: [Option<(EqGroup, EqHandle, EqProcessor)>; LANES],
+    /// One lane's samples at a time for its equalizer
+    eq_scratch: Vec<f32>,
+    /// The settings in force leave a stereo stream as the fronts are (see
+    /// [`Mixer::transparent`])
+    plain: bool,
+    /// The caller left the mixer out of the last round
+    bypassed: bool,
+}
+
+/// The samples a lane's equalizer takes at a time
+const EQ_SCRATCH: usize = 256;
+
+/// The stereo width of the pairs of lanes, after the matrix and before the
+/// delays: the difference between the sides (S of M/S) is split by a
+/// first-order low pass, each part scaled by its width, and the pair made
+/// again. Mono content (S = 0) passes as it is; a pair wider than it was is
+/// turned down by `gain` so that a side alone cannot go over full scale.
+#[derive(Clone, Copy)]
+struct Width {
+    /// Per pair, below and above the split (1: as it is; both 1: the pair
+    /// is not touched)
+    w: [[f32; 2]; 2],
+    /// Per pair: the level that keeps a wider pair under full scale
+    gain: [f32; 2],
+    /// Per pair: the low pass's coefficient
+    a: [f32; 2],
+    /// Per pair: the low pass's state
+    low: [f32; 2],
+    /// The pairs it applies to: FL FR, and RL RR when they are speakers
+    pairs: usize,
+}
+
+impl Width {
+    fn set(&mut self, s: &MixSettings, rate: f32, outputs: Outputs) {
+        if !s.width_set() {
+            // Off: as it is, bit for bit
+            *self = Width { w: [[1.0; 2]; 2], gain: [1.0; 2], a: self.a, low: [0.0; 2], pairs: self.pairs };
+            return;
+        }
+        self.w = [s.width, s.rear_width()];
+        for (g, w) in self.gain.iter_mut().zip(&self.w) {
+            let widest = w[0].max(w[1]);
+            *g = if widest > 1.0 { 2.0 / (1.0 + widest) } else { 1.0 };
+        }
+        let coef = |hz: f32| 1.0 - (-2.0 * std::f32::consts::PI * hz / rate).exp();
+        self.a = [coef(s.width_split_hz), coef(s.rear_split_hz())];
+        self.pairs = if outputs == Outputs::Rear { 2 } else { 1 };
+    }
+
+    #[inline]
+    fn apply(&mut self, s: &mut [f32; LANES]) {
+        for p in 0..self.pairs {
+            if self.w[p] == [1.0; 2] {
+                continue;
+            }
+            let (l, r) = (s[2 * p], s[2 * p + 1]);
+            let (mid, side) = (0.5 * (l + r), 0.5 * (l - r));
+            let low = &mut self.low[p];
+            *low += self.a[p] * (side - *low);
+            let side = self.w[p][0] * *low + self.w[p][1] * (side - *low);
+            s[2 * p] = (mid + side) * self.gain[p];
+            s[2 * p + 1] = (mid - side) * self.gain[p];
+        }
+    }
+}
+
+/// A stereo, mono or split broadcast (no matrix): after the fixed downmix,
+/// the fronts' EQ and stereo width of the broadcast's settings. The width
+/// is left out for a mono broadcast (its side is gone anyway).
+pub struct StereoPost {
+    handle: MixHandle,
+    seen: u64,
+    rate: f32,
+    with_width: bool,
+    width: Width,
+    eq_handle: EqHandle,
+    eq: EqProcessor,
+}
+
+impl StereoPost {
+    /// For two lanes at `rate` (Hz). Allocates.
+    pub fn new(handle: MixHandle, rate: u32, with_width: bool) -> StereoPost {
+        let eq_handle = EqHandle::default();
+        let mut p = StereoPost {
+            handle,
+            seen: u64::MAX,
+            rate: rate.max(1) as f32,
+            with_width,
+            width: Width { w: [[1.0; 2]; 2], gain: [1.0; 2], a: [0.0; 2], low: [0.0; 2], pairs: 1 },
+            eq: EqProcessor::new(eq_handle.clone(), rate.max(1), 2),
+            eq_handle,
+        };
+        p.refresh();
+        p
+    }
+
+    /// Takes changed settings (unless the control side holds them now)
+    pub fn refresh(&mut self) {
+        let version = self.handle.version();
+        if version == self.seen {
+            return;
+        }
+        let Some(s) = self.handle.try_get() else { return };
+        self.seen = version;
+        let s = MixSettings { width_rear: None, ..s };
+        if self.with_width {
+            self.width.set(&s, self.rate, Outputs::Front);
+        }
+        self.eq_handle.set(s.eq_of(EqGroup::Front));
+        tracing::debug!(
+            "{} (no matrix): stereo width {:.0} % below {} Hz, {:.0} % above{}",
+            self.handle.name(),
+            s.width[0] * 100.0,
+            s.width_split_hz,
+            s.width[1] * 100.0,
+            if self.with_width { "" } else { " (not used: mono)" }
+        );
+    }
+
+    /// The EQ changes the audio now (the caller goes block by block then)
+    pub fn eq_active(&mut self) -> bool {
+        self.eq.active()
+    }
+
+    /// The EQ over a block of interleaved stereo, in place
+    pub fn eq_block(&mut self, buf: &mut [f32]) {
+        self.eq.process(buf);
+    }
+
+    /// The width of one frame (lanes 0 and 1)
+    #[inline]
+    pub fn post(&mut self, s: &mut [f32; LANES]) {
+        if self.with_width {
+            self.width.apply(s);
+        }
+    }
+
+    /// Drops the width's filter state (an old stream's)
+    pub fn reset(&mut self) {
+        self.width.low = [0.0; 2];
+    }
 }
 
 impl Mixer {
@@ -545,6 +795,16 @@ impl Mixer {
             pos: 0,
             cap,
             crossover: [None; LANES],
+            width: Width { w: [[1.0; 2]; 2], gain: [1.0; 2], a: [0.0; 2], low: [0.0; 2], pairs: 1 },
+            eq: std::array::from_fn(|l| {
+                outputs.eq_groups()[l].map(|g| {
+                    let h = EqHandle::default();
+                    (g, h.clone(), EqProcessor::new(h, rate.max(1), 1))
+                })
+            }),
+            eq_scratch: vec![0.0; EQ_SCRATCH],
+            plain: false,
+            bypassed: false,
         };
         m.refresh();
         m
@@ -569,8 +829,23 @@ impl Mixer {
             self.sign[l] = if s.invert[l] { -1.0 } else { 1.0 };
         }
         self.set_crossover(&s);
+        self.width.set(&s, self.rate, self.outputs);
+        for (g, h, _) in self.eq.iter().flatten() {
+            h.set(s.eq_of(*g));
+        }
+        // The first output is the first input and the second the second
+        // (a mono source's only one), neither delayed, inverted or widened
+        let right = 1.min(self.channels.saturating_sub(1));
+        self.plain = self.outputs == Outputs::Front
+            && [0, right]
+                .iter()
+                .zip(&self.gains)
+                .all(|(&from, lane)| lane.iter().enumerate().all(|(i, &g)| g == if i == from { 1.0 } else { 0.0 }))
+            && self.delay[..2] == [0.0; 2]
+            && self.sign[..2] == [1.0; 2]
+            && self.width.w[0] == [1.0; 2];
         tracing::debug!(
-            "{}: {} matrix {:?}{}, delays {:?} ms, inverted {:?}{}",
+            "{}: {} matrix {:?}{}, delays {:?} ms, inverted {:?}{}{}",
             self.handle.name(),
             if s.auto { "auto" } else { "manual" },
             m,
@@ -584,9 +859,24 @@ impl Mixer {
             if !self.outputs.has_sub() {
                 String::new()
             } else if s.mains_full_range {
-                format!(", crossover {} Hz (the subwoofer only, the fronts full range)", s.crossover_hz)
+                format!(", crossover {} Hz (the subwoofer only, the fronts full range)", s.sub_cut_hz())
+            } else if s.sub_cut_hz() != s.crossover_hz {
+                format!(", crossover: the fronts from {} Hz, the subwoofer to {} Hz", s.crossover_hz, s.sub_cut_hz())
             } else {
                 format!(", crossover {} Hz", s.crossover_hz)
+            },
+            if s.width_set() {
+                format!(
+                    ", stereo width {:.0} % below {} Hz, {:.0} % above (rear {:.0} % below {} Hz, {:.0} %)",
+                    s.width[0] * 100.0,
+                    s.width_split_hz,
+                    s.width[1] * 100.0,
+                    s.rear_width()[0] * 100.0,
+                    s.rear_split_hz(),
+                    s.rear_width()[1] * 100.0
+                )
+            } else {
+                String::new()
             }
         );
     }
@@ -597,9 +887,10 @@ impl Mixer {
         if !self.outputs.has_sub() {
             return;
         }
-        let (rate, f) = (f64::from(self.rate), f64::from(s.crossover_hz));
+        let rate = f64::from(self.rate);
         let q = std::f64::consts::FRAC_1_SQRT_2;
-        let (low, high) = (Coeffs::low_pass(rate, f, q), Coeffs::high_pass(rate, f, q));
+        let low = Coeffs::low_pass(rate, f64::from(s.sub_cut_hz()), q);
+        let high = Coeffs::high_pass(rate, f64::from(s.crossover_hz), q);
         for (x, band) in self.crossover.iter_mut().zip(self.outputs.bands()) {
             let c = match band {
                 Band::Full => None,
@@ -625,9 +916,10 @@ impl Mixer {
         std::array::from_fn(|lane| ch.iter().zip(&self.gains[lane]).map(|(x, g)| x * g).sum())
     }
 
-    /// Delay and polarity of one frame of lanes, in place
+    /// Stereo width, delay and polarity of one frame of lanes, in place
     #[inline]
     pub fn post(&mut self, s: &mut [f32; LANES]) {
+        self.width.apply(s);
         let (pos, cap) = (self.pos, self.cap);
         for (l, x) in s.iter_mut().enumerate() {
             let line = &mut self.lines[l];
@@ -651,6 +943,60 @@ impl Mixer {
         self.pos = (pos + 1) % cap;
     }
 
+    /// What the outputs feed (two: a pair of headphones or earbuds)
+    pub fn outputs(&self) -> Outputs {
+        self.outputs
+    }
+
+    /// Whether the two outputs are the source's fronts untouched now (the
+    /// matrix, the delays, the polarity and the width change nothing), so
+    /// that a stereo stream's caller can leave the mixer out of this round
+    /// and convert the samples directly (takes changed settings first: call
+    /// [`Mixer::refresh`] before). The delay lines are not written while it
+    /// is left out: they are emptied when it comes back in.
+    pub fn transparent(&mut self) -> bool {
+        if self.bypassed && !self.plain {
+            self.reset();
+        }
+        self.bypassed = self.plain;
+        self.plain
+    }
+
+    /// Whether an output's equalizer changes the audio now (takes changed
+    /// settings first: call [`Mixer::refresh`] before)
+    pub fn eq_active(&mut self) -> bool {
+        let mut any = false;
+        for (_, _, p) in self.eq.iter_mut().flatten() {
+            any |= p.active();
+        }
+        any
+    }
+
+    /// The outputs' equalizers over a block of `lanes` interleaved lanes
+    /// (as the mixer made them), in place
+    pub fn eq_block(&mut self, buf: &mut [f32], lanes: usize) {
+        let n = buf.len() / lanes.max(1);
+        for (l, slot) in self.eq.iter_mut().enumerate().take(lanes) {
+            let Some((_, _, p)) = slot.as_mut() else { continue };
+            if !p.active() {
+                continue;
+            }
+            let mut f0 = 0;
+            while f0 < n {
+                let m = (n - f0).min(EQ_SCRATCH);
+                let scratch = &mut self.eq_scratch[..m];
+                for (i, x) in scratch.iter_mut().enumerate() {
+                    *x = buf[(f0 + i) * lanes + l];
+                }
+                p.process(scratch);
+                for (i, x) in scratch.iter().enumerate() {
+                    buf[(f0 + i) * lanes + l] = *x;
+                }
+                f0 += m;
+            }
+        }
+    }
+
     /// Drops the delayed audio (an old stream's)
     pub fn reset(&mut self) {
         for line in &mut self.lines {
@@ -660,6 +1006,7 @@ impl Mixer {
         for b in self.crossover.iter_mut().flatten().flatten() {
             b.reset();
         }
+        self.width.low = [0.0; 2];
     }
 }
 
@@ -669,6 +1016,216 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 2e-3
+    }
+
+    /// A stereo source through a stereo mixer with `width`: the lanes of
+    /// `frames` (L, R) after `post`
+    fn widened(width: [f32; 2], frames: &[(f32, f32)]) -> Vec<[f32; LANES]> {
+        let h = MixHandle::named("test");
+        h.set(MixSettings { width, ..MixSettings::default() });
+        let mut m = Mixer::new(h, 2, 0x3, Outputs::Front, 48000);
+        frames
+            .iter()
+            .map(|&(l, r)| {
+                let mut s = m.apply(&[l, r]);
+                m.post(&mut s);
+                s
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stereo_width_narrows_widens_and_leaves_mono_alone() {
+        let frames: Vec<(f32, f32)> = (0..48000).map(|i| ((i as f32 * 0.37).sin() * 0.5, 0.1)).collect();
+        // As it is: bit for bit
+        let same = widened([1.0, 1.0], &frames);
+        assert!(same.iter().zip(&frames).all(|(s, &(l, r))| s[0] == l && s[1] == r));
+        // 0: mono
+        let mono = widened([0.0, 0.0], &frames);
+        assert!(mono.iter().zip(&frames).all(|(s, &(l, r))| close(s[0], (l + r) / 2.0) && close(s[1], s[0])));
+        // Mono content passes as it is when narrowed
+        let centre: Vec<(f32, f32)> =
+            (0..4800).map(|i| ((i as f32 * 0.1).sin() * 0.5, (i as f32 * 0.1).sin() * 0.5)).collect();
+        let out = widened([0.5, 0.0], &centre);
+        assert!(out.iter().zip(&centre).all(|(s, &(l, _))| close(s[0], l) && close(s[1], l)));
+        // A steady difference (DC) is all below the split: the low width
+        // takes it, the high one not
+        let dc = vec![(0.3, -0.3); 48000];
+        let low_only = widened([0.0, 2.0], &dc);
+        let last = low_only.last().unwrap();
+        assert!(close(last[0], 0.0) && close(last[1], 0.0), "{last:?}");
+        // Wider: the difference grows, the level comes down so one side
+        // alone stays within full scale
+        let left = vec![(1.0, 0.0); 48000];
+        let wide = widened([2.0, 2.0], &left);
+        let last = wide.last().unwrap();
+        assert!(close(last[0], 1.0) && close(last[1], -1.0 / 3.0), "{last:?}");
+    }
+
+    /// A stereo mixer that changes nothing says so, and no longer once a
+    /// cell, a delay, the polarity or the width does; back in after having
+    /// been left out, it plays nothing of the audio from before
+    #[test]
+    fn a_mixer_that_changes_nothing_is_transparent() {
+        let h = MixHandle::default();
+        let mut m = Mixer::new(h.clone(), 2, 0x3, Outputs::Front, 48_000);
+        assert!(m.transparent());
+        // 5.1 folds the centre in: not the fronts alone
+        assert!(!Mixer::new(h.clone(), 6, 0x3f, Outputs::Front, 48_000).transparent());
+        let changes = [
+            MixSettings { width: [0.5, 1.0], ..MixSettings::default() },
+            MixSettings { invert: [false, true, false, false], ..MixSettings::default() },
+            MixSettings { delay_ms: [0.0, 1.0, 0.0, 0.0], ..MixSettings::default() },
+            MixSettings { mute_in: [false, true, false, false, false, false, false, false], ..MixSettings::default() },
+        ];
+        for s in changes {
+            h.set(s);
+            m.refresh();
+            assert!(!m.transparent(), "{s:?}");
+        }
+        // Delayed audio from before the mixer was left out is not heard
+        h.set(MixSettings { delay_ms: [10.0, 0.0, 0.0, 0.0], ..MixSettings::default() });
+        m.refresh();
+        assert!(!m.transparent());
+        for _ in 0..4800 {
+            let mut s = m.apply(&[0.5, 0.5]);
+            m.post(&mut s);
+        }
+        h.set(MixSettings::default());
+        m.refresh();
+        assert!(m.transparent());
+        h.set(MixSettings { delay_ms: [10.0, 0.0, 0.0, 0.0], ..MixSettings::default() });
+        m.refresh();
+        assert!(!m.transparent());
+        let mut s = m.apply(&[0.0, 0.0]);
+        m.post(&mut s);
+        assert_eq!(s[0], 0.0);
+    }
+
+    /// The rear pair takes a width of its own, the front as it is stays
+    /// bit for bit
+    #[test]
+    fn the_rear_width_apart_from_the_front() {
+        let h = MixHandle::default();
+        let s = MixSettings { auto: false, matrix: [[0.0; INPUTS]; LANES], ..MixSettings::default() };
+        let mut matrix = s.matrix;
+        // FL FR to the fronts, BL BR (columns 4 and 5) to the rear
+        for (row, col) in matrix.iter_mut().zip([0, 1, 4, 5]) {
+            row[col] = 1.0;
+        }
+        h.set(MixSettings { matrix, width_rear: Some([0.0, 0.0]), ..s });
+        let mut m = Mixer::new(h, 4, 0x33, Outputs::Rear, 48_000);
+        for i in 0..4800 {
+            let x = (i as f32 * 0.37).sin() * 0.5;
+            let mut out = m.apply(&[x, 0.1, x, 0.1]);
+            m.post(&mut out);
+            assert_eq!((out[0], out[1]), (x, 0.1));
+            assert!(close(out[2], (x + 0.1) / 2.0) && close(out[3], out[2]), "{out:?}");
+        }
+    }
+
+    /// The rear pair splits at a frequency of its own only while its width
+    /// is its own
+    #[test]
+    fn the_rear_split_apart_from_the_front() {
+        let s = MixSettings { width_split_hz: 300.0, width_rear_split_hz: Some(800.0), ..MixSettings::default() };
+        assert_eq!(s.rear_split_hz(), 300.0);
+        let s = MixSettings { width_rear: Some([0.5, 1.5]), ..s };
+        assert_eq!(s.rear_split_hz(), 800.0);
+        let s = MixSettings { width_rear_split_hz: Some(1.0e6), ..s }.held();
+        assert_eq!(s.rear_split_hz(), WIDTH_SPLIT_MAX_HZ);
+        let mut w = Width { w: [[1.0; 2]; 2], gain: [1.0; 2], a: [0.0; 2], low: [0.0; 2], pairs: 1 };
+        w.set(&MixSettings { width_rear_split_hz: Some(800.0), ..s }, 48_000.0, Outputs::Rear);
+        assert!(w.a[1] > w.a[0] * 2.0, "{:?}", w.a);
+    }
+
+    /// No matrix: the width acts on the downmix's pair, bit for bit when
+    /// "as it is", not at all for a mono broadcast; the fronts' EQ comes on
+    #[test]
+    fn the_stereo_post_widens_and_equalizes() {
+        let h = MixHandle::default();
+        let mut p = StereoPost::new(h.clone(), 48_000, true);
+        assert!(!p.eq_active());
+        let mut s = [0.5, 0.1, 0.0, 0.0];
+        p.post(&mut s);
+        assert_eq!(s, [0.5, 0.1, 0.0, 0.0]);
+        h.set(MixSettings { width: [0.0, 0.0], ..MixSettings::default() });
+        p.refresh();
+        for _ in 0..4800 {
+            let mut s = [0.5, 0.1, 0.0, 0.0];
+            p.post(&mut s);
+            assert!(close(s[0], 0.3) && close(s[1], 0.3), "{s:?}");
+        }
+        let mut mono = StereoPost::new(h.clone(), 48_000, false);
+        let mut s = [0.5, 0.1, 0.0, 0.0];
+        mono.post(&mut s);
+        assert_eq!(s, [0.5, 0.1, 0.0, 0.0]);
+        let mut eq = [EqSettings::OFF; 4];
+        eq[EqGroup::Front.index()] = EqSettings::new(true, &[dsp::EqBand::peaking(1000.0, -6.0, 1.0)]);
+        h.set(MixSettings { eq, ..MixSettings::default() });
+        p.refresh();
+        assert!(p.eq_active());
+    }
+
+    /// The subwoofer's low pass apart from the fronts' high pass
+    #[test]
+    fn the_subwoofer_cut_apart_from_the_fronts() {
+        let s = MixSettings { crossover_hz: 80.0, sub_crossover_hz: Some(200.0), ..MixSettings::default() };
+        assert_eq!(s.sub_cut_hz(), 200.0);
+        assert_eq!(MixSettings::default().sub_cut_hz(), CROSSOVER_DEFAULT_HZ);
+        // 150 Hz: under the sub's cut (passes), over the fronts' (passes)
+        let tone = |hz: f32| -> [f32; LANES] {
+            let h = MixHandle::default();
+            h.set(s);
+            let mut m = Mixer::new(h, 2, 0x3, Outputs::Sub, 48_000);
+            let mut peak = [0.0f32; LANES];
+            for i in 0..48_000 {
+                let x = (2.0 * std::f32::consts::PI * hz * i as f32 / 48_000.0).sin() * 0.5;
+                let mut out = m.apply(&[x, x]);
+                m.post(&mut out);
+                if i > 24_000 {
+                    for (p, o) in peak.iter_mut().zip(out) {
+                        *p = p.max(o.abs());
+                    }
+                }
+            }
+            peak
+        };
+        let p = tone(150.0);
+        assert!(p[0] > 0.3 && p[2] > 0.15, "{p:?}");
+        // 500 Hz: the sub well under it
+        let p = tone(500.0);
+        assert!(p[0] > 0.4 && p[2] < 0.05, "{p:?}");
+    }
+
+    /// Each output's equalizer acts on its lanes only: the rear's (set
+    /// apart) leaves the fronts bit for bit; as the front, it follows it
+    #[test]
+    fn the_outputs_equalizers_by_group() {
+        let band = [dsp::EqBand::peaking(1000.0, -12.0, 1.0)];
+        let mut eq = [EqSettings::OFF; 4];
+        eq[EqGroup::Rear.index()] = EqSettings::new(true, &band);
+        let h = MixHandle::default();
+        h.set(MixSettings { eq, eq_as_front: [false; 4], ..MixSettings::default() });
+        let mut m = Mixer::new(h.clone(), 4, 0x33, Outputs::Rear, 48_000);
+        m.refresh();
+        assert!(m.eq_active());
+        let tone: Vec<f32> = (0..4800)
+            .flat_map(|i| {
+                let x = (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48_000.0).sin() * 0.5;
+                [x; LANES]
+            })
+            .collect();
+        let mut buf = tone.clone();
+        m.eq_block(&mut buf, LANES);
+        let peak =
+            |b: &[f32], l: usize| b.as_chunks::<LANES>().0.iter().skip(2400).map(|f| f[l].abs()).fold(0.0, f32::max);
+        assert_eq!(peak(&buf, 0), peak(&tone, 0));
+        assert!(peak(&buf, 2) < 0.2, "{}", peak(&buf, 2));
+        // The rear as the front (off): nothing runs
+        h.set(MixSettings { eq, ..MixSettings::default() });
+        m.refresh();
+        assert!(!m.eq_active());
     }
 
     #[test]
@@ -794,6 +1351,9 @@ mod tests {
         assert!(close(out[0], 0.5) && close(out[1], 0.5) && out[2] == 0.0, "{out:?}");
         // A top speaker has no column
         assert_eq!(unused_speakers(3, 0x1003), 0x1000);
+        // A mask not stated is the usual one of the count
+        assert!(same_speakers(2, 0, 0x3) && same_speakers(6, 0, 0x3F));
+        assert!(!same_speakers(6, 0x3F, 0x60F));
     }
 
     #[test]

@@ -421,10 +421,7 @@ mod tests {
             session: 1,
             identity: Identity::User,
         };
-        assert_eq!(
-            command_line(&l),
-            r#""C:\Program Files\KikuLink\kikulink-core.exe" --agent --pipe "\\.\pipe\x y""#
-        );
+        assert_eq!(command_line(&l), r#""C:\Program Files\KikuLink\kikulink-core.exe" --agent --pipe "\\.\pipe\x y""#);
     }
 
     #[test]

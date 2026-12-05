@@ -40,7 +40,7 @@ KikuLink diffuse des codecs Hi-Fi comme **LDAC@96 kHz**, **LHDC V5@192 kHz** et 
 | SBC | jusqu'à ~345 kbps | 44.1/48 kHz | 16 bit | ~150 ms |
 | FastStream | 198/216 kbps | 44.1/48 kHz | 16 bit | -- |
 | Opus 05 | 256 kbps | 48 kHz | 16 bit | -- |
-| SSC (Samsung) | 192 kbps (96 kHz : 584), l'ABR descend jusqu'à 88 (96 kHz : 152) | 44.1/48/96 kHz | 16/24 bit | -- |
+| SSC | 192 kbps (96 kHz : 584), l'ABR descend jusqu'à 88 (96 kHz : 152) | 44.1/48/96 kHz | 16/24 bit | -- |
 | LC3 (LE Audio) 🧪 | 32--124 kbps par canal | 16/24/32/48 kHz | 16 bit | ~140 ms |
 | LC3 LL (LE Audio GMAP) 🧪 | 64--96 kbps par canal | 32/48 kHz | 16 bit | ~30 ms |
 
@@ -79,10 +79,10 @@ Les latences sont des valeurs typiques, non mesurées avec KikuLink.
 | Opus | Opus A2DP d'Android, 48 kHz, 256 kbps en stéréo. Auto le place après aptX Adaptive |
 | SBC XQ | Confirmé avec un Sony WH-1000XM4 (552 kbps). Repasse en SBC si le casque le refuse |
 | FastStream | Musique uniquement. Auto ne le choisit jamais |
-| SSC (Samsung) | Pour les Galaxy Buds. En mode développeur uniquement. Auto ne le choisit jamais |
+| SSC | Pour les Galaxy Buds. Confirmé avec des Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps). En mode développeur uniquement. Auto ne le choisit jamais |
 
 {: .warning }
-**aptX HD, aptX Low Latency, Opus, Opus 05, SSC et FastStream** n'ont pas encore été testés avec un vrai casque.
+**aptX HD, aptX Low Latency, Opus, Opus 05 et FastStream** n'ont pas encore été testés avec un vrai casque.
 
 ## Modes de capture audio
 
@@ -104,7 +104,7 @@ Avec **Périphérique par défaut**, le son continue aussi d'être joué sur les
 - **Qualité de liaison et évitement des canaux Wi-Fi** ([Utilisation](usage#link-quality))
 - **Mises à jour automatiques**, installées une fois l'appareil audio déconnecté ([Utilisation](usage#updates))
 - **Diagnostic** pour les rapports de bug
-- **10 langues** : anglais, japonais, chinois simplifié / traditionnel, coréen, allemand, français, espagnol, ukrainien et russe
+- **12 langues** : anglais, japonais, chinois simplifié / traditionnel, coréen, allemand, français, espagnol, ukrainien, russe, turc et portugais du Brésil
 - **LE Audio** (expérimental, mode développeur) ([Utilisation](usage#le-audio))
 
 ## Fonctionnement

@@ -54,6 +54,11 @@
 //! files go into a folder per day, and the leftovers of interrupted writes
 //! go. A v1 folder gets the v1 step and then this one, in one start.
 //!
+//! 3.0.5-beta.11 had one crossfeed setting for every device; later builds
+//! keep it in each profile (issue #699). A preset chosen there goes once
+//! into every profile that has no crossfeed of its own
+//! ([`crossfeed_into_profiles`]), and settings.json is saved without it.
+//!
 //! At every start, the profiles are folded into one per device
 //! ([`profiles::consolidate`]: the Codecs screen keeps one); the
 //! first time that changes anything, profiles.json is copied as it was to
@@ -131,6 +136,8 @@ pub struct Report {
     pub profiles_folded: usize,
     /// Schema 8's sub folders were made by this call
     pub relaid_out: bool,
+    /// Profiles that got 3.0.5-beta.11's crossfeed for every device
+    pub crossfeed_seeded: usize,
 }
 
 /// schema_version of the settings file: None without a readable file, 1 for
@@ -192,7 +199,37 @@ pub fn prepare(dir: &Path) -> Report {
     // After v1's files were backed up as they were
     crate::paths::move_loose_firmware(dir);
     report.profiles_folded = consolidate_profiles(dir);
+    report.crossfeed_seeded = crossfeed_into_profiles(dir);
     report
+}
+
+/// 3.0.5-beta.11's crossfeed for every device into each profile without one
+/// of its own (see the module documentation); how many got it
+fn crossfeed_into_profiles(dir: &Path) -> usize {
+    let mut settings = Settings::load(dir);
+    if settings.legacy_crossfeed == ipc::Crossfeed::Off {
+        return 0;
+    }
+    let preset = settings.legacy_crossfeed;
+    let mut list = profiles::load(dir);
+    let mut seeded = 0;
+    for p in list.iter_mut().filter(|p| p.crossfeed == ipc::CrossfeedSetting::default()) {
+        p.crossfeed = ipc::CrossfeedSetting { enabled: true, preset };
+        seeded += 1;
+    }
+    if seeded > 0
+        && let Err(e) = profiles::save(dir, &list)
+    {
+        // The setting stays in settings.json for the next start
+        tracing::error!("crossfeed: cannot save {}: {e}", profiles::path(dir).display());
+        return 0;
+    }
+    settings.legacy_crossfeed = ipc::Crossfeed::Off;
+    if let Err(e) = settings.save(dir) {
+        tracing::error!("crossfeed: cannot save {}: {e}", Settings::path(dir).display());
+    }
+    tracing::info!("crossfeed {preset:?} for every device: given to {seeded} profile(s)");
+    seeded
 }
 
 /// One profile per device (see the module documentation); how many were
@@ -623,6 +660,7 @@ mod tests {
                 schema_written: true,
                 profiles_folded: 0,
                 relaid_out: true,
+                crossfeed_seeded: 0,
             }
         );
         // The backup has v1's files as they were, without v2's logs
@@ -704,6 +742,33 @@ mod tests {
         assert!(s.device_options.is_none());
         assert!(read_json(&Settings::path(dir)).get("device_options").is_none());
         assert!(read_json(&Settings::path(dir)).get("remember_volume").is_none());
+    }
+
+    /// 3.0.5-beta.11's crossfeed for every device goes into each profile
+    /// without one of its own, once
+    #[test]
+    fn crossfeed_for_every_device_goes_into_the_profiles() {
+        let t = TempDir::new("crossfeed");
+        let dir = &t.0;
+        std::fs::write(Settings::path(dir), r#"{"schema_version":8,"crossfeed":"jan_meier"}"#).unwrap();
+        let own = profiles::Profile {
+            name: "B".into(),
+            device_address: "11:22:33:44:55:66".into(),
+            crossfeed: ipc::CrossfeedSetting { enabled: false, preset: ipc::Crossfeed::ChuMoy },
+            ..profiles::Profile::default()
+        };
+        let none = profiles::Profile { name: "A".into(), device_address: "AA:BB:CC:DD:EE:FF".into(), ..own.clone() };
+        let none = profiles::Profile { crossfeed: ipc::CrossfeedSetting::default(), ..none };
+        profiles::save(dir, &[none, own.clone()]).unwrap();
+        let r = prepare(dir);
+        assert_eq!(r.crossfeed_seeded, 1);
+        let list = profiles::load(dir);
+        let a = list.iter().find(|p| p.name == "A").unwrap();
+        assert_eq!(a.crossfeed, ipc::CrossfeedSetting { enabled: true, preset: ipc::Crossfeed::JanMeier });
+        let b = list.iter().find(|p| p.name == "B").unwrap();
+        assert_eq!(b.crossfeed, own.crossfeed);
+        assert!(read_json(&Settings::path(dir)).get("crossfeed").is_none());
+        assert_eq!(prepare(dir).crossfeed_seeded, 0);
     }
 
     #[test]

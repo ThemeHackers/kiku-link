@@ -32,9 +32,9 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use ipc::DiagBundle;
 use kikulink_core::diag::{Masker, quoted};
 use kikulink_core::paths;
-use ipc::DiagBundle;
 
 use crate::state::CoreState;
 use crate::zip::ZipWriter;

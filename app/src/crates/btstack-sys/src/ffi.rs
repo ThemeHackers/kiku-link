@@ -36,6 +36,7 @@ unsafe extern "C" {
     pub fn kikulink_hfp_ag_audio_connect(acl_handle: u16) -> u8;
     pub fn kikulink_hfp_ag_audio_release(acl_handle: u16) -> u8;
     pub fn kikulink_hfp_ag_remote_codecs(acl_handle: u16, out: *mut u8, max: u8) -> u8;
+    pub fn kikulink_hfp_ag_send_state(acl_handle: u16, out: *mut u8, max: u8) -> u8;
     pub fn kikulink_hfp_ag_set_codecs(acl_handle: u16, codecs: *const u8, codecs_nr: u8) -> u8;
     pub fn kikulink_hfp_ag_set_speaker_gain(acl_handle: u16, gain: u8) -> u8;
     pub fn kikulink_hfp_ag_set_microphone_gain(acl_handle: u16, gain: u8) -> u8;
@@ -260,13 +261,7 @@ unsafe extern "C" {
     pub fn kikulink_gatt_discover_characteristics(con: u16, start: u16, end: u16) -> u8;
     pub fn kikulink_gatt_read_long_value(con: u16, value_handle: u16) -> u8;
     pub fn kikulink_gatt_read_by_type(con: u16, start: u16, end: u16, uuid16: u16) -> u8;
-    pub fn kikulink_gatt_write_value(
-        con: u16,
-        value_handle: u16,
-        value: *const u8,
-        len: u16,
-        long_write: c_int,
-    ) -> u8;
+    pub fn kikulink_gatt_write_value(con: u16, value_handle: u16, value: *const u8, len: u16, long_write: c_int) -> u8;
     pub fn kikulink_gatt_write_without_response(con: u16, value_handle: u16, value: *const u8, len: u16) -> u8;
     #[allow(clippy::too_many_arguments)]
     pub fn kikulink_gatt_write_client_configuration(
