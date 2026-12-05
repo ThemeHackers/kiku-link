@@ -214,14 +214,14 @@ Write-Host ''
 Write-Host "Reading back $($channels.Count) channel pointer(s): $($channels -join ', ')"
 foreach ($ch in $channels) {
     $channelUrl = "$PublicBase/channels/$ch.json"
-    $published = Invoke-RestMethod -Uri "$channelUrl?verify=$verificationNonce" -Headers $noCacheHeaders -TimeoutSec 60
+    $published = Invoke-RestMethod -Uri "${channelUrl}?verify=$verificationNonce" -Headers $noCacheHeaders -TimeoutSec 60
     Assert-True ([string]$published.version -eq $version) "channels/$ch.json says $($published.version), not ${version}"
     Assert-True ([string]$published.manifest_url -eq $manifestUrl) "channels/$ch.json points at $($published.manifest_url)"
     Assert-True ([bool]$published.prerelease -eq $prerelease) "channels/$ch.json says prerelease=$($published.prerelease)"
     Write-Host "  ${ch}: $version"
 }
 
-$remote = Invoke-RestMethod -Uri "$manifestUrl?verify=$verificationNonce" -Headers $noCacheHeaders -TimeoutSec 60
+$remote = Invoke-RestMethod -Uri "${manifestUrl}?verify=$verificationNonce" -Headers $noCacheHeaders -TimeoutSec 60
 Assert-True ([string]$remote.version -eq $version) "$manifestUrl says $($remote.version)"
 $remoteEntry = $remote.platforms.PSObject.Properties[$platform].Value
 Assert-True ($null -ne $remoteEntry) "$manifestUrl has no $platform entry"
