@@ -207,7 +207,7 @@ pub fn card_face(spec: &CardSpec, state: CardState, cx: &App) -> Div {
         .gap(theme::S2)
         .map(|d| if state.focused { d.p(px(11.)).border_2().border_color(p.focus) } else { d.p(theme::S3).border_1() })
         .when(!state.focused, |d| d.border_color(if state.selected { p.accent_fill } else { p.border }))
-        .rounded(theme::RADIUS)
+        .rounded(p.radius)
         .bg(if state.selected { p.surface_2 } else { p.surface })
         // Room for the settings button in the corner
         .child(div().pr(px(28.)).font_weight(FontWeight::SEMIBOLD).child(spec.name.clone()))

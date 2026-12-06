@@ -153,6 +153,7 @@ struct Fallback {
 
 pub struct CoreState {
     snapshot: Mutex<(u64, Snapshot)>,
+    profiles_io: Mutex<()>,
     events: broadcast::Sender<(u64, Arc<Event>)>,
     pub service: Arc<Service>,
     /// Clients subscribed to link samples
@@ -532,6 +533,9 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
     Settings {
         language: s.language.clone(),
         theme: s.theme.clone(),
+        ui_style: s.ui_style.clone(),
+        glass_backdrop: s.glass_backdrop.clone(),
+        glass_tone: s.glass_tone.clone(),
         start_with_windows: s.start_with_windows,
         start_minimized: s.start_minimized,
         minimize_to_tray: s.minimize_to_tray,
@@ -824,6 +828,9 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     let mut c = base.clone();
     c.language = s.language.clone();
     c.theme = s.theme.clone();
+    c.ui_style = kikulink_core::settings::normalize_ui_style(&s.ui_style).into();
+    c.glass_backdrop = kikulink_core::settings::normalize_glass_backdrop(&s.glass_backdrop).into();
+    c.glass_tone = kikulink_core::settings::normalize_glass_tone(&s.glass_tone).into();
     c.start_with_windows = s.start_with_windows;
     c.start_minimized = s.start_minimized;
     c.minimize_to_tray = s.minimize_to_tray;
@@ -2875,6 +2882,7 @@ impl CoreState {
         let (events, _) = broadcast::channel(256);
         let state = Arc::new(CoreState {
             snapshot: Mutex::new((0, snapshot)),
+            profiles_io: Mutex::new(()),
             events,
             service,
             link_subscribers: AtomicUsize::new(0),
@@ -2965,7 +2973,7 @@ impl CoreState {
             self.signal_alert(rssi);
         }
         let mut input = None;
-        let rev = {
+        {
             let mut g = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
             let s = &mut g.1;
             if matches!(event, Event::Stream(_) | Event::Profiles { .. } | Event::Settings(_)) {
@@ -3020,12 +3028,13 @@ impl CoreState {
                 }
             }
             g.0 += 1;
-            g.0
-        };
+            // Send under the snapshot lock so broadcast revisions stay strictly
+            // ordered against concurrent publishers and apply_live_codec.
+            let _ = self.events.send((g.0, Arc::new(event)));
+        }
         if let Some(want) = input {
             self.default_input.follow(want);
         }
-        let _ = self.events.send((rev, Arc::new(event)));
         self.update_tray();
     }
 
@@ -3291,6 +3300,7 @@ impl CoreState {
             return None;
         }
         let dir = self.config_dir();
+        let _io = self.profiles_io.lock().unwrap_or_else(|e| e.into_inner());
         let mut list = profiles::load(&dir);
         let p = list.iter().find(|p| p.name == name)?.clone();
         if p.hearing_aid {
@@ -3679,17 +3689,20 @@ impl CoreState {
         let dir = self.config_dir();
         let _tx = self.service.settings_tx();
         let mut settings = self.service.settings();
-        let (_, list, volumes) = merge_le_set_entries(&dir, &self.service.known_le_sets(), &mut settings);
-        if let Some(list) = list {
-            let (_, s) = self.snapshot();
-            let active = s.active_profile.filter(|a| list.iter().any(|p| &p.name == a));
-            if self.save_profiles(&list, active).is_err() {
-                tracing::warn!("devices: saving the profiles of merged entries failed");
+        {
+            let _io = self.profiles_io.lock().unwrap_or_else(|e| e.into_inner());
+            let (_, list, volumes) = merge_le_set_entries(&dir, &self.service.known_le_sets(), &mut settings);
+            if let Some(list) = list {
+                let (_, s) = self.snapshot();
+                let active = s.active_profile.filter(|a| list.iter().any(|p| &p.name == a));
+                if self.save_profiles(&list, active).is_err() {
+                    tracing::warn!("devices: saving the profiles of merged entries failed");
+                }
             }
-        }
-        if volumes {
-            let _ = settings.save(&dir);
-            self.service.set_settings(settings);
+            if volumes {
+                let _ = settings.save(&dir);
+                self.service.set_settings(settings);
+            }
         }
         // The addresses of the set too
         self.refresh_devices();
@@ -3711,7 +3724,7 @@ impl CoreState {
     /// (issue #86: the tray still could, with the profile left behind)
     fn forget_device(&self, address: &str, le_audio: bool) -> Result<Value, ErrorInfo> {
         let dir = self.config_dir();
-        let mut list = profiles::load(&dir);
+        let list = profiles::load(&dir);
         // An LE Audio device of a coordinated set: every member goes (both
         // earbuds of a pair are one device)
         let mut members = vec![address.to_uppercase()];
@@ -3737,10 +3750,16 @@ impl CoreState {
             le_sets::forget(&dir, address);
             tracing::info!("device forgotten with the other {} member(s) of its coordinated set", members.len() - 1);
         }
-        let gone: Vec<String> = list.iter().filter(|p| of_it(p)).map(|p| p.name.clone()).collect();
-        list.retain(|p| !of_it(p));
-        let active = s.active_profile.filter(|a| !gone.contains(a));
-        self.save_profiles(&list, active)?;
+        let gone = {
+            let _io = self.profiles_io.lock().unwrap_or_else(|e| e.into_inner());
+            let mut list = profiles::load(&dir);
+            let (_, s) = self.snapshot();
+            let gone: Vec<String> = list.iter().filter(|p| of_it(p)).map(|p| p.name.clone()).collect();
+            list.retain(|p| !of_it(p));
+            let active = s.active_profile.filter(|a| !gone.contains(a));
+            self.save_profiles(&list, active)?;
+            gone
+        };
         // Off every list now (Home, Codecs, the sidebar): what
         // follows may wait for the stack (up to seconds per entry)
         self.refresh_devices();
@@ -3828,6 +3847,7 @@ impl CoreState {
         let (vb_missing, hifi_missing) = (now.vb.is_none(), now.hifi.is_none());
         let came = (!vb_missing && !was.vb) || (!hifi_missing && !was.hifi);
         let flags_changed = (vb_missing, hifi_missing) != (s.awaiting_vb_cable, s.awaiting_hifi_cable);
+        let _io = self.profiles_io.lock().unwrap_or_else(|e| e.into_inner());
         let mut list = profiles::load(&self.config_dir());
         let (_, snap) = self.snapshot();
         // The profile streaming now, as it was
@@ -3881,6 +3901,7 @@ impl CoreState {
             if let Err(e) = self.save_profiles(&list, active) {
                 tracing::warn!("cables: profiles not saved: {}", e.code);
             }
+            drop(_io);
             // The stream follows its profile (issue #86: it went on
             // capturing the cable its microphone had just been given): the
             // source first, the session refuses a microphone that loops
@@ -4090,12 +4111,29 @@ impl CoreState {
 
     /// [`CoreState::start_profile`]; `remember`: the profile is the one the
     /// next start of the app connects
-    fn start_profile_as(&self, name: &str, remember: bool) -> Result<(), ErrorInfo> {
+    fn load_profile_for_start(&self, name: &str) -> Result<(Vec<CoreProfile>, CoreProfile), ErrorInfo> {
         let dir = self.config_dir();
+        let list = {
+            let _io = self.profiles_io.lock().unwrap_or_else(|e| e.into_inner());
+            profiles::load(&dir)
+        };
+        let Some(p) = list.iter().find(|p| p.name == name).cloned() else {
+            let saved: Vec<String> = list.iter().map(|p| kikulink_core::diag::quoted(&p.name)).collect();
+            tracing::warn!(
+                "stream.start: profile {} not found among {} saved profile(s): [{}]",
+                kikulink_core::diag::quoted(name),
+                list.len(),
+                saved.join(", ")
+            );
+            return Err(err("profile.not_found", "error.profile_not_found"));
+        };
+        Ok((list, p))
+    }
+
+    fn start_profile_as(&self, name: &str, remember: bool) -> Result<(), ErrorInfo> {
         let settings = self.service.settings();
-        let list = profiles::load(&dir);
-        let p =
-            list.iter().find(|p| p.name == name).ok_or_else(|| err("profile.not_found", "error.profile_not_found"))?;
+        let (_, p) = self.load_profile_for_start(name)?;
+        let p = &p;
         // Both modes on an adapter known to have no LE Audio: the device's
         // classic side at once, not after the LE Audio attempt times out
         if p.le_audio
@@ -4407,69 +4445,76 @@ impl CoreState {
             return Err(err("profile.invalid", "error.invalid_address_format"));
         }
         let dir = self.config_dir();
-        let mut list = profiles::load(&dir);
         let key = original_name.as_deref().unwrap_or(&profile.name).to_string();
-        let pos = list.iter().position(|p| p.name == key);
-        let mut merged = merge_profile(pos.map(|i| &list[i]), profile);
-        if pos.is_none() {
-            default_mic_output(&mut merged, &self.snapshot().1.stream, &list);
-        }
-        let known = if merged.le_audio { devices::load_le(&dir) } else { devices::load(&dir) };
-        // Another earbud of a saved set is that saved device: its
-        // profile is the saved device's, no second entry
-        if merged.le_audio
-            && let Some(d) = self.service.known_le_sets().saved_entry(&merged.device_address, &known)
-            && !d.address.eq_ignore_ascii_case(&merged.device_address)
-        {
-            tracing::info!("profile: a member of a saved coordinated set, saved for the set's device");
-            merged.device_address = d.address.clone();
-        }
-        let before = pos.map(|i| list[i].clone());
-        // Only the device's codec order changed (its cards dragged):
-        // the stream goes on unless the order changes its codec
-        let order_only = pos.is_some_and(|i| {
-            list[i].codec_order != merged.codec_order
-                && CoreProfile { codec_order: merged.codec_order.clone(), ..list[i].clone() } == merged
-        });
-        let auto_select = self.service.settings().auto_codec;
-        // Settings of a codec not in use: nothing the stream uses
-        // The playback EQ and the microphone's processing (one or
-        // both): the running stream takes them in place
-        let live_only = pos.is_some_and(|i| list[i].only_live_processing_differs(&merged));
-        let processing_only = live_only
-            && pos.is_some_and(|i| {
-                list[i].mic_processing != merged.mic_processing
-                    || list[i].call_mic_processing != merged.call_mic_processing
-            });
-        let kept_only = live_only
-            || pos.is_some_and(|i| {
-                list[i].only_kept_settings_differ(&merged) || list[i].only_default_input_differs(&merged)
-            });
-        let in_order = merged.clone();
-        // The profile's device joins the saved ones of its kind (as
-        // a connection saves it)
-        let address = merged.device_address.clone();
-        if !known.iter().any(|d| d.address == address) {
-            let r = if merged.le_audio {
-                devices::save_le(&dir, &address, &merged.device_name)
-            } else {
-                devices::save(&dir, &address, &merged.device_name)
-            };
-            if let Err(e) = r {
-                tracing::warn!("cannot save the device {address}: {e}");
+        let (before, in_order, order_only, kept_only, processing_only, renamed_active, s) = {
+            let _io = self.profiles_io.lock().unwrap_or_else(|e| e.into_inner());
+            let mut list = profiles::load(&dir);
+            let pos = list
+                .iter()
+                .position(|p| p.name == key)
+                .or_else(|| (key != profile.name).then(|| list.iter().position(|p| p.name == profile.name)).flatten());
+            let mut merged = merge_profile(pos.map(|i| &list[i]), profile);
+            if pos.is_none() {
+                default_mic_output(&mut merged, &self.snapshot().1.stream, &list);
             }
-        }
-        match pos {
-            Some(i) => list[i] = merged,
-            None => list.push(merged),
-        }
-        let (_, s) = self.snapshot();
-        let renamed_active = s.active_profile.as_deref() == Some(key.as_str()) && key != profile.name;
-        let active = match s.active_profile {
-            Some(a) if a == key => Some(profile.name.clone()),
-            other => other.or(Some(profile.name.clone())),
+            let known = if merged.le_audio { devices::load_le(&dir) } else { devices::load(&dir) };
+            // Another earbud of a saved set is that saved device: its
+            // profile is the saved device's, no second entry
+            if merged.le_audio
+                && let Some(d) = self.service.known_le_sets().saved_entry(&merged.device_address, &known)
+                && !d.address.eq_ignore_ascii_case(&merged.device_address)
+            {
+                tracing::info!("profile: a member of a saved coordinated set, saved for the set's device");
+                merged.device_address = d.address.clone();
+            }
+            let before = pos.map(|i| list[i].clone());
+            // Only the device's codec order changed (its cards dragged):
+            // the stream goes on unless the order changes its codec
+            let order_only = pos.is_some_and(|i| {
+                list[i].codec_order != merged.codec_order
+                    && CoreProfile { codec_order: merged.codec_order.clone(), ..list[i].clone() } == merged
+            });
+            // Settings of a codec not in use: nothing the stream uses
+            // The playback EQ and the microphone's processing (one or
+            // both): the running stream takes them in place
+            let live_only = pos.is_some_and(|i| list[i].only_live_processing_differs(&merged));
+            let processing_only = live_only
+                && pos.is_some_and(|i| {
+                    list[i].mic_processing != merged.mic_processing
+                        || list[i].call_mic_processing != merged.call_mic_processing
+                });
+            let kept_only = live_only
+                || pos.is_some_and(|i| {
+                    list[i].only_kept_settings_differ(&merged) || list[i].only_default_input_differs(&merged)
+                });
+            let in_order = merged.clone();
+            // The profile's device joins the saved ones of its kind (as
+            // a connection saves it)
+            let address = merged.device_address.clone();
+            if !known.iter().any(|d| d.address == address) {
+                let r = if merged.le_audio {
+                    devices::save_le(&dir, &address, &merged.device_name)
+                } else {
+                    devices::save(&dir, &address, &merged.device_name)
+                };
+                if let Err(e) = r {
+                    tracing::warn!("cannot save the device {address}: {e}");
+                }
+            }
+            match pos {
+                Some(i) => list[i] = merged,
+                None => list.push(merged),
+            }
+            let (_, s) = self.snapshot();
+            let renamed_active = s.active_profile.as_deref() == Some(key.as_str()) && key != profile.name;
+            let active = match s.active_profile.clone() {
+                Some(a) if a == key => Some(profile.name.clone()),
+                other => other.or(Some(profile.name.clone())),
+            };
+            self.save_profiles(&list, active)?;
+            (before, in_order, order_only, kept_only, processing_only, renamed_active, s)
         };
-        self.save_profiles(&list, active)?;
+        let auto_select = self.service.settings().auto_codec;
         // A renamed active profile (its name follows the codec chosen
         // on the Codecs screen) stays the one remembered
         if renamed_active {
@@ -5663,6 +5708,7 @@ impl CoreState {
                 Ok(Value::Null)
             }
             Method::ProfileDelete { name } => {
+                let _io = self.profiles_io.lock().unwrap_or_else(|e| e.into_inner());
                 let mut list = profiles::load(&self.config_dir());
                 list.retain(|p| p.name != name);
                 let (_, s) = self.snapshot();
@@ -5868,29 +5914,37 @@ impl CoreState {
                             }
                         }
                         let (_, s) = me.snapshot();
-                        let list = profiles::load(&me.config_dir());
-                        let in_use = s
-                            .stream
-                            .profile
-                            .as_deref()
-                            .filter(|n| restart_after_save(&s.stream, n))
-                            .and_then(|n| list.iter().find(|p| p.name == n));
-                        if let Some(p) = in_use {
-                            let le_on = me.service.settings().le_audio();
-                            let mut next = le_switched_profile(&list, p, le_on);
-                            // An LE Audio side saved (a scan found it) without
-                            // its profile yet: one from the classic one
-                            let le_saved = kikulink_core::devices::load_le(&me.config_dir())
-                                .iter()
-                                .any(|d| d.address.eq_ignore_ascii_case(&p.device_address));
-                            if le_on && next == p.name && !p.le_audio && le_saved {
-                                let made = le_side_profile(&list, p);
-                                next = made.name.clone();
-                                let mut all = list.clone();
-                                all.push(made);
-                                let active = s.active_profile.clone();
-                                me.save_profiles(&all, active)?;
+                        let next_profile = {
+                            let _io = me.profiles_io.lock().unwrap_or_else(|e| e.into_inner());
+                            let list = profiles::load(&me.config_dir());
+                            let in_use = s
+                                .stream
+                                .profile
+                                .as_deref()
+                                .filter(|n| restart_after_save(&s.stream, n))
+                                .and_then(|n| list.iter().find(|p| p.name == n));
+                            if let Some(p) = in_use {
+                                let le_on = me.service.settings().le_audio();
+                                let mut next = le_switched_profile(&list, p, le_on);
+                                // An LE Audio side saved (a scan found it) without
+                                // its profile yet: one from the classic one
+                                let le_saved = kikulink_core::devices::load_le(&me.config_dir())
+                                    .iter()
+                                    .any(|d| d.address.eq_ignore_ascii_case(&p.device_address));
+                                if le_on && next == p.name && !p.le_audio && le_saved {
+                                    let made = le_side_profile(&list, p);
+                                    next = made.name.clone();
+                                    let mut all = list.clone();
+                                    all.push(made);
+                                    let active = s.active_profile.clone();
+                                    me.save_profiles(&all, active)?;
+                                }
+                                Some((le_on, next))
+                            } else {
+                                None
                             }
+                        };
+                        if let Some((le_on, next)) = next_profile {
                             tracing::info!(
                                 "LE Audio {}: Bluetooth starts again, profile {} connects",
                                 if le_on { "on" } else { "off" },
@@ -6559,10 +6613,7 @@ impl CoreState {
                 if primary_id.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&id_trimmed)) {
                     return Err(err("secondary.busy_adapter", "error.secondary_busy_adapter"));
                 }
-                let list = profiles::load(&self.config_dir());
-                let Some(prof) = list.into_iter().find(|p| p.name == profile) else {
-                    return Err(err("profile.not_found", "error.profile_not_found"));
-                };
+                let (_, prof) = self.load_profile_for_start(&profile)?;
                 if bt_host::parse_addr(&prof.device_address).is_none() {
                     return Err(err("profile.invalid_address", "error.invalid_address"));
                 }
@@ -9466,5 +9517,76 @@ mod tests {
         assert_eq!(ev2, Some(None));
         assert_eq!(a.active_rule_eq, None);
         assert_eq!(ll2, Some(false));
+    }
+
+    #[test]
+    fn publish_emits_strictly_monotonic_revisions_under_concurrency() {
+        let dir = std::env::temp_dir().join(format!("kikulink-publish-order-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(paths::devices_dir(&dir)).unwrap();
+        let state = state_in(&dir);
+        let mut rx = state.subscribe();
+
+        std::thread::scope(|s| {
+            for t in 0..4u32 {
+                let st = Arc::clone(&state);
+                s.spawn(move || {
+                    for i in 0..25u32 {
+                        match (t + i) % 3 {
+                            0 => {
+                                let name = format!("Headphones {t}-{i}");
+                                let mut p = tool_test_profile();
+                                p.name = name.clone();
+                                st.publish(Event::Profiles { profiles: vec![p], active_profile: Some(name) });
+                            }
+                            1 => st.publish(Event::Devices(Vec::new())),
+                            _ => st.publish(Event::Scanning(i % 2 == 0)),
+                        }
+                    }
+                });
+            }
+        });
+
+        let mut last_rev = 0u64;
+        let mut count = 0usize;
+        while let Ok((rev, _)) = rx.try_recv() {
+            assert!(rev > last_rev, "non-monotonic broadcast revision: prev={last_rev}, got={rev}");
+            last_rev = rev;
+            count += 1;
+        }
+        assert_eq!(count, 100);
+        assert_eq!(state.snapshot().0, last_rev);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_profile_deduplicates_name_and_load_for_start_finds_saved() {
+        let dir = std::env::temp_dir().join(format!("kikulink-save-dedup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(paths::devices_dir(&dir)).unwrap();
+        let state = state_in(&dir);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+
+        let p = tool_test_profile();
+        rt.block_on(state.handle(Method::ProfileSave { profile: Box::new(p.clone()), original_name: None })).unwrap();
+
+        // Missing profile yields profile.not_found cleanly.
+        let err = state.load_profile_for_start("Not Saved").unwrap_err();
+        assert_eq!((err.code.as_str(), err.message.key.as_str()), ("profile.not_found", "error.profile_not_found"));
+
+        // Saving with a stale original_name when profile.name already exists updates in place without duplicating.
+        let mut updated = p.clone();
+        updated.quality = "sq".into();
+        rt.block_on(
+            state.handle(Method::ProfileSave { profile: Box::new(updated), original_name: Some("Stale Name".into()) }),
+        )
+        .unwrap();
+
+        let loaded = profiles::load(&dir);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].quality, "sq");
+        let (_, found) = state.load_profile_for_start(&p.name).unwrap();
+        assert_eq!(found.name, p.name);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

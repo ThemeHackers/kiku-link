@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, Context, FocusHandle, Focusable, Global,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
-    WindowOptions, canvas, div, point, px, size,
+    StatefulInteractiveElement as _, Styled as _, Window, WindowBounds, WindowKind, WindowOptions, canvas, div, point,
+    px, size,
 };
 use tokio::sync::mpsc;
 use win_sys::quick_settings::Panels;
@@ -141,13 +141,14 @@ fn create(cx: &mut App) -> bool {
         is_resizable: false,
         is_minimizable: false,
         is_movable: false,
-        window_background: WindowBackgroundAppearance::Opaque,
+        window_background: crate::windows::initial_background(cx),
         ..Default::default()
     };
     let mut native_handle = 0;
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         native_handle = hwnd(window);
         native::round_corners(native_handle);
+        crate::windows::configure_window(window, native_handle, cx);
         cx.new(|cx| FlyoutRoot::new(window, cx))
     });
     match opened {

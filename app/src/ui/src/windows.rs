@@ -9,6 +9,7 @@
 //! window gets the setup's (the smaller one) and win-sys raises it to the
 //! normal minimum outside the setup.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
@@ -20,7 +21,7 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::app::{self, Route};
 use crate::shell::MainWindow;
-use crate::theme::ActivePalette as _;
+use crate::theme::{ActivePalette as _, GlassBackdrop};
 
 /// Exit after no window has been open this long
 const HIDDEN_EXIT_AFTER: Duration = Duration::from_secs(180);
@@ -36,6 +37,14 @@ const MAIN_MIN_HEIGHT: f32 = 520.;
 /// The icon resource build.rs embeds app.ico as
 const ICON_RESOURCE: u16 = 101;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AppliedBackdrop {
+    Opaque,
+    Win11Mica,
+    Win11Acrylic,
+    LegacyBlurred,
+}
+
 #[derive(Default)]
 struct Windows {
     main: Option<AnyWindowHandle>,
@@ -44,6 +53,8 @@ struct Windows {
     main_bounds: Option<WindowBounds>,
     /// The main window's bounds while the setup has it
     before_setup: Option<WindowBounds>,
+    /// Last applied DWM/GPUI backdrop per HWND to avoid redundant transitions
+    backdrops: HashMap<isize, AppliedBackdrop>,
 }
 
 impl Global for Windows {}
@@ -56,6 +67,35 @@ fn windows(cx: &mut App) -> &mut Windows {
 /// would show the desktop through it, so there the windows stay opaque.
 pub fn mica_supported() -> bool {
     windows_version::OsVersion::current().build >= 22000
+}
+
+/// Whether Windows supports the requested Liquid Glass backdrop right now.
+pub fn glass_backdrop_available(_backdrop: GlassBackdrop) -> bool {
+    windows_version::OsVersion::current().build >= 17763 && win_sys::window::transparency_enabled()
+}
+
+fn target_backdrop(cx: &App) -> AppliedBackdrop {
+    let p = cx.palette();
+    if !p.glass || !glass_backdrop_available(p.backdrop) {
+        return AppliedBackdrop::Opaque;
+    }
+    if windows_version::OsVersion::current().build >= 22621 {
+        match p.backdrop {
+            GlassBackdrop::Mica => AppliedBackdrop::Win11Mica,
+            GlassBackdrop::Acrylic => AppliedBackdrop::Win11Acrylic,
+        }
+    } else {
+        AppliedBackdrop::LegacyBlurred
+    }
+}
+
+/// Initial GPUI `WindowBackgroundAppearance` matching the active theme.
+pub fn initial_background(cx: &App) -> WindowBackgroundAppearance {
+    match target_backdrop(cx) {
+        AppliedBackdrop::Opaque => WindowBackgroundAppearance::Opaque,
+        AppliedBackdrop::Win11Mica | AppliedBackdrop::Win11Acrylic => WindowBackgroundAppearance::MicaBackdrop,
+        AppliedBackdrop::LegacyBlurred => WindowBackgroundAppearance::Blurred,
+    }
 }
 
 /// A window's Win32 handle (0 when it has none)
@@ -81,20 +121,66 @@ pub fn none_shown(cx: &mut App) -> bool {
         .all(|handle| handle.update(cx, |_, window, _| win_sys::window::is_minimized(hwnd(window))).unwrap_or(false))
 }
 
-/// The title bars follow the app's theme, not Windows' own
-fn theme_title_bar(hwnd: isize, cx: &App) {
-    let p = cx.palette();
+/// Applies dark/light title bar, caption blending, and DWM backdrop to one window.
+pub fn configure_window(window: &Window, hwnd: isize, cx: &mut App) {
+    if hwnd == 0 {
+        return;
+    }
+    let p = *cx.palette();
     win_sys::window::set_dark_title_bar(hwnd, p.dark);
-    // In the window's own colour (issue #86): one surface with the screens
-    let bg: gpui_kit::Rgba = p.bg.into();
-    let channel = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
-    win_sys::window::set_caption_color(hwnd, (channel(bg.r), channel(bg.g), channel(bg.b)));
+
+    let want = target_backdrop(cx);
+    let prev = windows(cx).backdrops.insert(hwnd, want);
+    if prev != Some(want) {
+        match want {
+            AppliedBackdrop::Opaque => {
+                let _ = win_sys::window::set_system_backdrop(hwnd, win_sys::window::SystemBackdrop::None);
+                window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+            }
+            AppliedBackdrop::Win11Mica => {
+                if prev == Some(AppliedBackdrop::LegacyBlurred) {
+                    window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+                }
+                window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+                let _ = win_sys::window::set_system_backdrop(hwnd, win_sys::window::SystemBackdrop::Mica);
+            }
+            AppliedBackdrop::Win11Acrylic => {
+                if prev == Some(AppliedBackdrop::LegacyBlurred) {
+                    window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+                }
+                window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+                let _ = win_sys::window::set_system_backdrop(hwnd, win_sys::window::SystemBackdrop::Acrylic);
+            }
+            AppliedBackdrop::LegacyBlurred => {
+                let _ = win_sys::window::set_system_backdrop(hwnd, win_sys::window::SystemBackdrop::None);
+                window.set_background_appearance(WindowBackgroundAppearance::Blurred);
+            }
+        }
+    }
+
+    if matches!(want, AppliedBackdrop::Win11Mica | AppliedBackdrop::Win11Acrylic) {
+        let _ = win_sys::window::reset_caption_color(hwnd);
+    } else {
+        // Classic / fallback: title bar matches the window's opaque canvas
+        let bg: gpui_kit::Rgba = p.bg.into();
+        let channel = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+        win_sys::window::set_caption_color(hwnd, (channel(bg.r), channel(bg.g), channel(bg.b)));
+    }
 }
 
 pub fn apply_theme(cx: &mut App) {
-    for handle in cx.windows() {
-        let _ = handle.update(cx, |_, window, cx| theme_title_bar(hwnd(window), cx));
+    let handles = cx.windows();
+    let mut alive = Vec::with_capacity(handles.len());
+    for handle in handles {
+        let _ = handle.update(cx, |_, window, cx| {
+            let h = hwnd(window);
+            if h != 0 {
+                alive.push(h);
+                configure_window(window, h, cx);
+            }
+        });
     }
+    windows(cx).backdrops.retain(|h, _| alive.contains(h));
 }
 
 /// Shows the main window; `route` opens that screen
@@ -125,14 +211,14 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
         window_bounds: Some(bounds),
         titlebar: Some(TitlebarOptions { title: Some("KikuLink".into()), ..Default::default() }),
         window_min_size: Some(size(px(SETUP_WIDTH), px(MAIN_MIN_HEIGHT))),
-        window_background: WindowBackgroundAppearance::Opaque,
+        window_background: initial_background(cx),
         focus,
         ..Default::default()
     };
     let mut main_hwnd = 0;
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         main_hwnd = hwnd(window);
-        theme_title_bar(main_hwnd, cx);
+        configure_window(window, main_hwnd, cx);
         // The title bar and taskbar icons at their own sizes from the .ico
         // (issue #86: one image shrunk is a blue square at 100 % scaling)
         if !win_sys::app_icon::set_window_icons(main_hwnd, ICON_RESOURCE) {

@@ -20,7 +20,7 @@ use crate::core::Core;
 use crate::host::{
     self, HostState, LM_STUDIO_DEFAULT_URL, UninstallOutcome, UninstallPlan, UpdatePhase, UpdateUnavailable,
 };
-use crate::theme;
+use crate::theme::{self, GlassBackdrop, GlassTone, UiStyle};
 use crate::ui::ai;
 use crate::ui::dialog::{self, Question};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
@@ -40,6 +40,78 @@ pub fn theme_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
         |v: &String, _, cx| {
             let v = v.clone();
             app::save_settings(move |s| s.theme = v, cx);
+        },
+    ))
+}
+
+/// Visual surface style: Liquid Glass (v0.3.0 default) vs Classic Windows 11
+fn ui_style_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
+    let current = match UiStyle::parse(&settings.ui_style) {
+        UiStyle::Classic => "classic",
+        UiStyle::Glass => "glass",
+    }
+    .to_owned();
+    let choices = vec![
+        Choice::new("glass".to_owned(), t("ui.settings.style_glass")),
+        Choice::new("classic".to_owned(), t("ui.settings.style_classic")),
+    ];
+    ui::setting_row(cx).child(div().child(t("ui.settings.ui_style"))).child(ui::segmented(
+        "ui-style",
+        &current,
+        choices,
+        |v: &String, _, cx| {
+            let v = v.clone();
+            app::save_settings(move |s| s.ui_style = v, cx);
+        },
+    ))
+}
+
+/// Window backdrop material in Liquid Glass mode: Acrylic vs Mica
+fn glass_backdrop_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
+    let backdrop = GlassBackdrop::parse(&settings.glass_backdrop);
+    let current = match backdrop {
+        GlassBackdrop::Acrylic => "acrylic",
+        GlassBackdrop::Mica => "mica",
+    }
+    .to_owned();
+    let choices = vec![
+        Choice::new("acrylic".to_owned(), t("ui.settings.backdrop_acrylic")),
+        Choice::new("mica".to_owned(), t("ui.settings.backdrop_mica")),
+    ];
+    let available = crate::windows::glass_backdrop_available(backdrop);
+    let hint =
+        if available { t("ui.settings.glass_backdrop_hint") } else { t("ui.settings.glass_backdrop_unavailable") };
+    ui::setting_row(cx).child(ui::label_hint(t("ui.settings.glass_backdrop"), hint, cx)).child(ui::segmented(
+        "glass-backdrop",
+        &current,
+        choices,
+        |v: &String, _, cx| {
+            let v = v.clone();
+            app::save_settings(move |s| s.glass_backdrop = v, cx);
+        },
+    ))
+}
+
+/// Glass colour tint preset in Liquid Glass mode: Neutral / Deep Ocean / Neon Cyan
+fn glass_tone_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
+    let current = match GlassTone::parse(&settings.glass_tone) {
+        GlassTone::Neutral => "neutral",
+        GlassTone::Ocean => "ocean",
+        GlassTone::Cyan => "cyan",
+    }
+    .to_owned();
+    let choices = vec![
+        Choice::new("neutral".to_owned(), t("ui.settings.tone_neutral")),
+        Choice::new("ocean".to_owned(), t("ui.settings.tone_ocean")),
+        Choice::new("cyan".to_owned(), t("ui.settings.tone_cyan")),
+    ];
+    ui::setting_row(cx).child(div().child(t("ui.settings.glass_tone"))).child(ui::segmented(
+        "glass-tone",
+        &current,
+        choices,
+        |v: &String, _, cx| {
+            let v = v.clone();
+            app::save_settings(move |s| s.glass_tone = v, cx);
         },
     ))
 }
@@ -290,6 +362,10 @@ impl Settings {
                 cx,
             ))
             .child(theme_choice(s, cx))
+            .child(ui_style_choice(s, cx))
+            .when(UiStyle::parse(&s.ui_style) == UiStyle::Glass, |sec| {
+                sec.child(glass_backdrop_choice(s, cx)).child(glass_tone_choice(s, cx))
+            })
             .child(device_order_choice(s, cx))
     }
 

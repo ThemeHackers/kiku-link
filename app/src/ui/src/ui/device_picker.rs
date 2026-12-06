@@ -123,8 +123,10 @@ pub fn save_with_profile(
         profile.hearing_aid =
             s.devices.iter().any(|d| d.le_audio && d.hearing_aid && d.address.eq_ignore_ascii_case(&address));
         profile.name = profile_name.clone();
-        let save = Method::ProfileSave { profile: Box::new(normalize_profile(&profile)), original_name: None };
-        run_ok(save, cx).await.then_some(profile_name)
+        let saved_profile = normalize_profile(&profile);
+        let saved_name = saved_profile.name.clone();
+        let save = Method::ProfileSave { profile: Box::new(saved_profile), original_name: None };
+        run_ok(save, cx).await.then_some(saved_name)
     })
 }
 
@@ -153,8 +155,10 @@ async fn classic_profile(address: &str, saved: &str, audio: Option<&SetupAudio>,
     profile.name = profile_name.clone();
     profile.device_address = address.to_owned();
     profile.device_name = saved.to_owned();
-    let save = Method::ProfileSave { profile: Box::new(normalize_profile(&profile)), original_name: None };
-    run_ok(save, cx).await.then_some(profile_name)
+    let saved_profile = normalize_profile(&profile);
+    let saved_name = saved_profile.name.clone();
+    let save = Method::ProfileSave { profile: Box::new(saved_profile), original_name: None };
+    run_ok(save, cx).await.then_some(saved_name)
 }
 
 /// Asks to forget a saved device (and both sides of a dual-mode one), then

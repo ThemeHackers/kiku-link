@@ -41,6 +41,7 @@ app/src/ui/src-tauri/
 *.swp
 *~
 .temp/
+.dev/
 
 # Python (tools/emu, tools/linux_sink)
 .venv/

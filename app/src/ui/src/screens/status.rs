@@ -102,7 +102,7 @@ fn device_pill(entry: Option<&AudioEntry>, index: usize, collapsed: bool, cx: &A
         .gap(theme::S2)
         .border_1()
         .border_color(p.border)
-        .rounded(theme::RADIUS)
+        .rounded(p.radius)
         .bg(p.surface)
         .text_color(p.text)
         .cursor_pointer()

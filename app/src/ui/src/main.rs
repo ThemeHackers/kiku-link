@@ -68,7 +68,7 @@ fn main() {
         gpui_kit::init(cx);
         theme::register_fonts(cx);
         let (transport, backend, events): (Arc<dyn Transport>, _, _) = match demo {
-            Some(demo) => (demo, None, None),
+            Some((demo, events)) => (demo, None, Some(events)),
             None => {
                 let (backend, events) = ui_host::start();
                 (Arc::new(host::Connection(backend.clone())), Some(backend), Some(events))
@@ -78,7 +78,7 @@ fn main() {
         let core = cx.new(|_| Core::new(transport));
         app::init(core.clone(), cx);
         host::init(backend, cx);
-        theme::apply(theme::ThemeSetting::System, cx);
+        theme::apply_appearance(theme::Appearance::default(), cx);
         core.update(cx, |core, cx| core.on_status(status, cx));
 
         if let Some(mut events) = events {

@@ -15,17 +15,21 @@
 //! `KIKULINK_UI_DIAG_SCAN=1` starts the Wi-Fi scan of Diagnostics > Radio.
 //! `KIKULINK_UI_DEMO_CALLS=<file>` writes every request to that file.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
-use ipc::{ErrorInfo, Msg, Snapshot};
+use ipc::{ErrorInfo, Event, Msg, Profile, ServerMessage, Settings, Snapshot};
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
+use ui_host::HostEvent;
 
 use crate::core::{ConnStatus, Transport};
 
 pub struct Demo {
-    snapshot: Value,
+    snapshot: Mutex<Value>,
     answers: serde_json::Map<String, Value>,
+    events: Option<mpsc::UnboundedSender<HostEvent>>,
+    rev: AtomicU64,
 }
 
 /// The screen to open and the window's size, for looking at one screen
@@ -65,7 +69,7 @@ pub fn diag_scan() -> bool {
 }
 
 /// The demo core of the file `KIKULINK_UI_DEMO` names, if set and readable
-pub fn from_env() -> Option<Arc<dyn Transport>> {
+pub fn from_env() -> Option<(Arc<dyn Transport>, mpsc::UnboundedReceiver<HostEvent>)> {
     let path = std::env::var_os("KIKULINK_UI_DEMO")?;
     let text = std::fs::read_to_string(&path).map_err(|e| tracing::error!("the demo state does not open: {e}")).ok()?;
     let mut file: Value = serde_json::from_str(&text).map_err(|e| tracing::error!("the demo state: {e}")).ok()?;
@@ -78,7 +82,8 @@ pub fn from_env() -> Option<Arc<dyn Transport>> {
         tracing::error!("the demo state is no snapshot: {e}");
         return None;
     }
-    Some(Arc::new(Demo { snapshot, answers }))
+    let (tx, rx) = mpsc::unbounded_channel();
+    Some((Arc::new(Demo { snapshot: Mutex::new(snapshot), answers, events: Some(tx), rev: AtomicU64::new(0) }), rx))
 }
 
 /// What `shared_radio.scan` finds without an answer in the file: three
@@ -113,6 +118,73 @@ fn record_call(method: &str, params: Option<&Value>) {
     }
 }
 
+impl Demo {
+    fn emit(&self, event: Event) {
+        let Some(tx) = &self.events else { return };
+        let rev = self.rev.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(value) = serde_json::to_value(ServerMessage::Event { rev, event: Box::new(event) }) {
+            let _ = tx.send(HostEvent::Message(value));
+        }
+    }
+
+    fn apply_settings_set(&self, params: Option<&Value>) -> Result<Value, ErrorInfo> {
+        let Some(next) = params.and_then(|p| p.get("settings")).cloned() else {
+            return Err(ErrorInfo { code: "demo.bad_params".into(), message: Msg::new("") });
+        };
+        let parsed: Settings = serde_json::from_value(next.clone())
+            .map_err(|_| ErrorInfo { code: "demo.bad_params".into(), message: Msg::new("") })?;
+        if let Ok(mut snap) = self.snapshot.lock() {
+            snap["settings"] = next;
+        }
+        self.emit(Event::Settings(parsed));
+        Ok(json!({ "le_audio_deferred": false }))
+    }
+
+    fn apply_profile_save(&self, params: Option<&Value>) -> Result<Value, ErrorInfo> {
+        let Some(next) = params.and_then(|p| p.get("profile")).cloned() else {
+            return Err(ErrorInfo { code: "demo.bad_params".into(), message: Msg::new("") });
+        };
+        let parsed: Profile = serde_json::from_value(next.clone())
+            .map_err(|_| ErrorInfo { code: "demo.bad_params".into(), message: Msg::new("") })?;
+        let mut emitted = None;
+        if let Ok(mut snap) = self.snapshot.lock() {
+            let arr = snap["profiles"].as_array_mut();
+            if let Some(list) = arr {
+                if let Some(pos) = list.iter().position(|x| x.get("name").and_then(Value::as_str) == Some(&parsed.name))
+                {
+                    list[pos] = next;
+                } else {
+                    list.push(next);
+                }
+            }
+            if let Ok(profiles) = serde_json::from_value::<Vec<Profile>>(snap["profiles"].clone()) {
+                let active_profile = snap["active_profile"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+                emitted = Some(Event::Profiles { profiles, active_profile });
+            }
+        }
+        if let Some(ev) = emitted {
+            self.emit(ev);
+        }
+        Ok(Value::Null)
+    }
+
+    fn apply_profile_active(&self, params: Option<&Value>) -> Result<Value, ErrorInfo> {
+        let name = params.and_then(|p| p.get("name")).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let mut emitted = None;
+        if let Ok(mut snap) = self.snapshot.lock() {
+            snap["active_profile"] = Value::String(name.clone());
+            if let Ok(profiles) = serde_json::from_value::<Vec<Profile>>(snap["profiles"].clone()) {
+                let active_profile = (!name.is_empty()).then_some(name);
+                emitted = Some(Event::Profiles { profiles, active_profile });
+            }
+        }
+        if let Some(ev) = emitted {
+            self.emit(ev);
+        }
+        Ok(Value::Null)
+    }
+}
+
 impl Transport for Demo {
     fn status(&self) -> ConnStatus {
         ConnStatus::Connected { server: "demo".into() }
@@ -122,13 +194,19 @@ impl Transport for Demo {
         record_call(&method, params.as_ref());
         let (tx, rx) = oneshot::channel();
         let answer = match method.as_str() {
-            "state.snapshot" => Ok(self.snapshot.clone()),
+            "state.snapshot" => Ok(self.snapshot.lock().map(|s| s.clone()).unwrap_or(Value::Null)),
             "diag.subscribe" => Ok(Value::Null),
             // No lines unless the file gives some
             "diag.recent_logs" => Ok(self.answers.get("diag.recent_logs").cloned().unwrap_or(Value::Array(Vec::new()))),
             other => match self.answers.get(other) {
                 Some(answer) => Ok(answer.clone()),
-                None if other == "shared_radio.scan" => shared_radio_scan(&self.snapshot),
+                None if other == "settings.set" => self.apply_settings_set(params.as_ref()),
+                None if other == "profile.save" => self.apply_profile_save(params.as_ref()),
+                None if other == "profile.set_active" => self.apply_profile_active(params.as_ref()),
+                None if other == "shared_radio.scan" => {
+                    let snap = self.snapshot.lock().map(|s| s.clone()).unwrap_or(Value::Null);
+                    shared_radio_scan(&snap)
+                }
                 None if other == "diag.wireless_audit" => Ok(json!({
                     "receivers": [
                         {
@@ -171,8 +249,42 @@ mod tests {
         snapshot["settings"]["developer_mode"] = json!(true);
         let found: Vec<ipc::NearbyLeDevice> = serde_json::from_value(shared_radio_scan(&snapshot).unwrap()).unwrap();
         assert_eq!(found.len(), 3);
-        let demo = Demo { snapshot, answers: Default::default() };
+        let demo =
+            Demo { snapshot: Mutex::new(snapshot), answers: Default::default(), events: None, rev: AtomicU64::new(0) };
         let mut rx = demo.call("shared_radio.scan".into(), Some(json!({"seconds": 8})));
         assert!(matches!(rx.try_recv(), Ok(Ok(Value::Array(list))) if list.len() == 3));
+    }
+
+    #[test]
+    fn demo_settings_set_updates_snapshot_and_emits_event() {
+        let snapshot = crate::testing::snapshot();
+        let (tx, mut events) = mpsc::unbounded_channel();
+        let demo = Demo {
+            snapshot: Mutex::new(snapshot.clone()),
+            answers: Default::default(),
+            events: Some(tx),
+            rev: AtomicU64::new(0),
+        };
+        let mut next = serde_json::from_value::<Snapshot>(snapshot).unwrap().settings;
+        next.ui_style = "glass".into();
+        next.glass_tone = "cyan".into();
+        let mut rx = demo.call("settings.set".into(), Some(json!({ "settings": next })));
+        assert!(rx.try_recv().unwrap().is_ok());
+        assert_eq!(demo.snapshot.lock().unwrap()["settings"]["glass_tone"], "cyan");
+        let HostEvent::Message(msg) = events.try_recv().unwrap() else { panic!("expected event") };
+        let ServerMessage::Event { event, .. } = serde_json::from_value(msg).unwrap() else {
+            panic!("expected ServerMessage::Event")
+        };
+        let Event::Settings(s) = *event else { panic!("expected Settings event") };
+        assert_eq!(s.glass_tone, "cyan");
+    }
+
+    #[test]
+    fn dev_snapshot_fixture_is_valid_snapshot() {
+        let raw = include_str!("../../../../tools/dev-snapshot.json");
+        let parsed: Snapshot = serde_json::from_str(raw).expect("tools/dev-snapshot.json parses as Snapshot");
+        assert_eq!(parsed.settings.ui_style, "glass");
+        assert_eq!(parsed.settings.glass_backdrop, "acrylic");
+        assert_eq!(parsed.settings.glass_tone, "neutral");
     }
 }

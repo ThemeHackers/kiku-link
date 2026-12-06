@@ -69,8 +69,25 @@ fn default_device_order() -> String {
     "name".into()
 }
 
+pub const UI_STYLE_CLASSIC: &str = "classic";
+pub const UI_STYLE_GLASS: &str = "glass";
+pub const GLASS_BACKDROP_ACRYLIC: &str = "acrylic";
+pub const GLASS_BACKDROP_MICA: &str = "mica";
+pub const GLASS_TONE_NEUTRAL: &str = "neutral";
+pub const GLASS_TONE_OCEAN: &str = "ocean";
+pub const GLASS_TONE_CYAN: &str = "cyan";
+
 fn default_theme() -> String {
     "system".into()
+}
+fn default_ui_style() -> String {
+    UI_STYLE_GLASS.into()
+}
+fn default_glass_backdrop() -> String {
+    GLASS_BACKDROP_ACRYLIC.into()
+}
+fn default_glass_tone() -> String {
+    GLASS_TONE_NEUTRAL.into()
 }
 fn default_battery_low() -> u8 {
     20
@@ -190,6 +207,15 @@ pub struct Settings {
     pub language: String,
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// Visual style: "glass" (Liquid Glass, default) or "classic" (opaque Windows 11).
+    #[serde(default = "default_ui_style")]
+    pub ui_style: String,
+    /// Window backdrop material in Liquid Glass mode: "acrylic" or "mica".
+    #[serde(default = "default_glass_backdrop")]
+    pub glass_backdrop: String,
+    /// Glass color tint in Liquid Glass mode: "neutral", "ocean", or "cyan".
+    #[serde(default = "default_glass_tone")]
+    pub glass_tone: String,
 
     pub start_with_windows: bool,
     pub start_minimized: bool,
@@ -590,12 +616,40 @@ pub fn normalize_theme(theme: &str) -> &'static str {
     }
 }
 
+/// "classic" or "glass" (Liquid Glass); anything else is glass (v0.3.0 default)
+pub fn normalize_ui_style(style: &str) -> &'static str {
+    match style {
+        UI_STYLE_CLASSIC => UI_STYLE_CLASSIC,
+        _ => UI_STYLE_GLASS,
+    }
+}
+
+/// "acrylic" or "mica"; anything else is acrylic
+pub fn normalize_glass_backdrop(backdrop: &str) -> &'static str {
+    match backdrop {
+        GLASS_BACKDROP_MICA => GLASS_BACKDROP_MICA,
+        _ => GLASS_BACKDROP_ACRYLIC,
+    }
+}
+
+/// "neutral", "ocean", or "cyan"; anything else is neutral
+pub fn normalize_glass_tone(tone: &str) -> &'static str {
+    match tone {
+        GLASS_TONE_OCEAN => GLASS_TONE_OCEAN,
+        GLASS_TONE_CYAN => GLASS_TONE_CYAN,
+        _ => GLASS_TONE_NEUTRAL,
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             schema_version: SCHEMA_VERSION,
             language: default_language(),
             theme: default_theme(),
+            ui_style: default_ui_style(),
+            glass_backdrop: default_glass_backdrop(),
+            glass_tone: default_glass_tone(),
             start_with_windows: false,
             start_minimized: false,
             minimize_to_tray: true,
@@ -710,6 +764,9 @@ impl Settings {
                     );
                 }
                 s.theme = normalize_theme(&s.theme).into();
+                s.ui_style = normalize_ui_style(&s.ui_style).into();
+                s.glass_backdrop = normalize_glass_backdrop(&s.glass_backdrop).into();
+                s.glass_tone = normalize_glass_tone(&s.glass_tone).into();
                 s.other.remove("mute_output");
                 // No longer a choice (issue #86)
                 s.other.remove("remember_volume");
@@ -1200,6 +1257,35 @@ mod tests {
 
         std::fs::write(Settings::path(&dir), r#"{"schema_version":5,"experimental_codecs":false}"#).unwrap();
         assert!(Settings::load(&dir).other.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn liquid_glass_settings_default_and_normalize() {
+        let def = Settings::default();
+        assert_eq!(def.ui_style, UI_STYLE_GLASS);
+        assert_eq!(def.glass_backdrop, GLASS_BACKDROP_ACRYLIC);
+        assert_eq!(def.glass_tone, GLASS_TONE_NEUTRAL);
+
+        let dir = std::env::temp_dir().join(format!("kikulink-glass-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(Settings::path(&dir), r#"{"ui_style":"classic","glass_backdrop":"mica","glass_tone":"cyan"}"#)
+            .unwrap();
+        let loaded = Settings::load(&dir);
+        assert_eq!(loaded.ui_style, UI_STYLE_CLASSIC);
+        assert_eq!(loaded.glass_backdrop, GLASS_BACKDROP_MICA);
+        assert_eq!(loaded.glass_tone, GLASS_TONE_CYAN);
+
+        // Unknown values safely fall back to Liquid Glass defaults
+        std::fs::write(
+            Settings::path(&dir),
+            r#"{"ui_style":"unknown","glass_backdrop":"invalid","glass_tone":"amber"}"#,
+        )
+        .unwrap();
+        let fallback = Settings::load(&dir);
+        assert_eq!(fallback.ui_style, UI_STYLE_GLASS);
+        assert_eq!(fallback.glass_backdrop, GLASS_BACKDROP_ACRYLIC);
+        assert_eq!(fallback.glass_tone, GLASS_TONE_NEUTRAL);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

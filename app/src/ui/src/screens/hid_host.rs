@@ -235,7 +235,7 @@ fn passkey_frame(cx: &App) -> Div {
         .p(theme::S3)
         .border_1()
         .border_color(cx.palette().accent_fill)
-        .rounded(theme::RADIUS)
+        .rounded(cx.palette().radius)
 }
 
 /// While a keyboard being added pairs: the number the user types on it
@@ -323,8 +323,9 @@ pub fn hid_rolled_back_block(
 
 /// `.hid-list`: framed rows, a line between them
 fn hid_list(rows: Vec<AnyElement>, cx: &App) -> Div {
-    let border = cx.palette().border;
-    div().flex().flex_col().border_1().border_color(border).rounded(theme::RADIUS).children(
+    let p = cx.palette();
+    let border = p.border;
+    div().flex().flex_col().border_1().border_color(border).rounded(p.radius).children(
         rows.into_iter()
             .enumerate()
             .map(move |(i, r)| div().when(i > 0, |d| d.border_t_1().border_color(border)).child(r)),

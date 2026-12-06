@@ -4,10 +4,12 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-    DwmSetWindowAttribute,
+    DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_CAPTION_COLOR,
+    DWMWA_COLOR_DEFAULT, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
@@ -17,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
     SystemParametersInfoW, WM_GETMINMAXINFO, WM_NCDESTROY, WS_EX_NOACTIVATE,
 };
+use windows::core::w;
 
 /// A rectangle on the desktop (physical pixels, for a DPI-aware process)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +79,68 @@ pub fn set_caption_color(hwnd: isize, (r, g, b): (u8, u8, u8)) -> bool {
         DwmSetWindowAttribute(handle(hwnd), DWMWA_CAPTION_COLOR, (&value as *const u32).cast(), size_of::<u32>() as u32)
     };
     result.is_ok()
+}
+
+/// Restores Windows' default caption colour so a DWM backdrop (Mica or
+/// Acrylic) shows through the title bar as well.
+pub fn reset_caption_color(hwnd: isize) -> bool {
+    let value: u32 = DWMWA_COLOR_DEFAULT;
+    // SAFETY: same as `set_caption_color`; DWMWA_COLOR_DEFAULT resets the
+    // title bar to Windows' backdrop.
+    let result = unsafe {
+        DwmSetWindowAttribute(handle(hwnd), DWMWA_CAPTION_COLOR, (&value as *const u32).cast(), size_of::<u32>() as u32)
+    };
+    result.is_ok()
+}
+
+/// System-rendered backdrop material on Windows 11 (22H2+, build 22621).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemBackdrop {
+    None,
+    Mica,
+    Acrylic,
+}
+
+/// Applies `DWMWA_SYSTEMBACKDROP_TYPE` on Windows 11 (22H2+); returns false on
+/// older Windows versions where DWM rejects the attribute.
+pub fn set_system_backdrop(hwnd: isize, backdrop: SystemBackdrop) -> bool {
+    let kind: DWM_SYSTEMBACKDROP_TYPE = match backdrop {
+        SystemBackdrop::None => DWMSBT_NONE,
+        SystemBackdrop::Mica => DWMSBT_MAINWINDOW,
+        SystemBackdrop::Acrylic => DWMSBT_TRANSIENTWINDOW,
+    };
+    let value: i32 = kind.0;
+    // SAFETY: the attribute takes a DWM_SYSTEMBACKDROP_TYPE (i32, 4 bytes) read
+    // during the call; an unsupported OS or invalid handle simply fails.
+    let result = unsafe {
+        DwmSetWindowAttribute(
+            handle(hwnd),
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&value as *const i32).cast(),
+            size_of::<i32>() as u32,
+        )
+    };
+    result.is_ok()
+}
+
+/// Whether Windows' "Transparency effects" setting is enabled for the user
+/// (defaults to true when absent so a clean profile still uses glass).
+pub fn transparency_enabled() -> bool {
+    let mut value: u32 = 1;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: reads one DWORD into `value` of size 4 bytes from HKCU.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("EnableTransparency"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    status.is_err() || value != 0
 }
 
 /// Rounds the corners of a window without a frame, as Windows 11 rounds
@@ -265,4 +330,18 @@ unsafe extern "system" fn min_size_proc(
         _ => {}
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dwm_helpers_reject_null_hwnd_cleanly() {
+        assert!(!set_system_backdrop(0, SystemBackdrop::None));
+        assert!(!set_system_backdrop(0, SystemBackdrop::Mica));
+        assert!(!set_system_backdrop(0, SystemBackdrop::Acrylic));
+        assert!(!reset_caption_color(0));
+        let _ = transparency_enabled();
+    }
 }

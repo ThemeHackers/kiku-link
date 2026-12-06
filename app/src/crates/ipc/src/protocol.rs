@@ -1532,6 +1532,18 @@ fn device_order_by_name() -> String {
     "name".into()
 }
 
+fn ui_style_glass() -> String {
+    "glass".into()
+}
+
+fn glass_backdrop_acrylic() -> String {
+    "acrylic".into()
+}
+
+fn glass_tone_neutral() -> String {
+    "neutral".into()
+}
+
 fn headset_mic_off() -> String {
     "off".into()
 }
@@ -1783,6 +1795,15 @@ pub struct Settings {
     pub language: String,
     /// system, light, dark
     pub theme: String,
+    /// Visual style: "glass" (Liquid Glass) or "classic" (opaque Windows 11)
+    #[serde(default = "ui_style_glass")]
+    pub ui_style: String,
+    /// Glass window backdrop material: "acrylic" or "mica"
+    #[serde(default = "glass_backdrop_acrylic")]
+    pub glass_backdrop: String,
+    /// Glass color tint: "neutral", "ocean", or "cyan"
+    #[serde(default = "glass_tone_neutral")]
+    pub glass_tone: String,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,
@@ -2656,6 +2677,8 @@ pub struct ButtonPress {
 /// One part of the state changed, or a subscribed stream produced data
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+// `Event::Settings` is sent rarely on settings change; keeping it unboxed matches `ClientMessage`
+#[allow(clippy::large_enum_variant)]
 pub enum Event {
     Adapter(AdapterState),
     Devices(Vec<Device>),

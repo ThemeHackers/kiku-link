@@ -773,4 +773,60 @@ mod tests {
         );
         assert_eq!(snap(&s).active_app_rule.as_deref(), Some("cs2.exe"));
     }
+
+    #[test]
+    fn profile_events_stay_consistent_across_resync() {
+        let mut s = Store::new();
+        send(&mut s, snapshot_msg(1, sample_snapshot()));
+        // A gap triggers resync while new profile & device events keep arriving.
+        assert!(s.on_message(event(3, json!({"kind": "devices", "value": []}))).resync);
+        let token = s.begin_resync().unwrap();
+        let saved_profile = json!({
+            "name": "iSuper | Auto",
+            "device_address": "11:22:33:44:55:66",
+            "device_name": "iSuper",
+            "codec": "auto",
+            "quality": "hq",
+            "abr": false,
+            "codec_fallback": true,
+            "sample_rate": 0,
+            "bit_depth": 0,
+            "capture_mode": "loopback",
+            "audio_device_id": "",
+            "audio_device_name": "",
+            "auto_switch_device": true,
+            "app_exe": "",
+            "app_name": "",
+            "volume_sync": "auto",
+            "volume_device_id": "",
+            "volume_device_name": "",
+            "max_media_payload": 1023,
+            "le_audio": false,
+            "hearing_aid": false,
+            "le_low_latency": false,
+            "headset_mic": "off",
+            "mic_device_id": "",
+            "mic_device_name": "",
+            "mic_muted": false,
+            "mic_default_input": false,
+            "voice_codec": ""
+        });
+        send(
+            &mut s,
+            event(
+                4,
+                json!({"kind": "profiles", "value": {"profiles": [saved_profile], "active_profile": "iSuper | Auto"}}),
+            ),
+        );
+        send(&mut s, event(5, json!({"kind": "scanning", "value": false})));
+
+        // Even if StateSnapshot was taken at rev 2 before rev 4 arrived, replaying
+        // buffered events keeps the saved profile and active_profile intact.
+        let stale = sample_snapshot();
+        assert!(s.finish_resync(token, Some(stale)));
+        assert_eq!(snap(&s).profiles.len(), 1);
+        assert_eq!(snap(&s).profiles[0].name, "iSuper | Auto");
+        assert_eq!(snap(&s).active_profile.as_deref(), Some("iSuper | Auto"));
+        assert_eq!(s.rev, Some(5));
+    }
 }

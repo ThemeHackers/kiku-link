@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use ui_model::i18n::{self, t, tm};
 
 use crate::core::Core;
-use crate::theme::{self, ThemeSetting};
+use crate::theme::{self, Appearance, GlassBackdrop, GlassTone, ThemeSetting, UiStyle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RouteName {
@@ -165,22 +165,32 @@ pub fn init(core: Entity<Core>, cx: &mut App) {
     cx.set_global(Globals { core, state });
 }
 
-/// Language and theme come from the core's settings, applied here once for
-/// every window (the main window and the flyout alike)
+/// Language and appearance come from the core's settings, applied here once
+/// for every window (the main window and the flyout alike)
 fn follow_settings(core: &Entity<Core>, cx: &mut App) {
-    let (mut language, mut theme_name) = (String::new(), String::new());
+    let mut language = String::new();
+    let mut appearance = (String::new(), String::new(), String::new(), String::new());
     cx.observe(core, move |core, cx| {
         let Some(s) = core.read(cx).snap().map(|s| &s.settings) else { return };
-        let (new_language, new_theme) = (s.language.clone(), s.theme.clone());
+        let new_language = s.language.clone();
+        let next = (s.theme.clone(), s.ui_style.clone(), s.glass_backdrop.clone(), s.glass_tone.clone());
         if new_language != language {
             language = new_language;
             if i18n::set_language(&language) {
                 cx.refresh_windows();
             }
         }
-        if new_theme != theme_name {
-            theme_name = new_theme;
-            theme::apply(ThemeSetting::parse(&theme_name), cx);
+        if next != appearance {
+            appearance = next;
+            theme::apply_appearance(
+                Appearance {
+                    theme: ThemeSetting::parse(&appearance.0),
+                    style: UiStyle::parse(&appearance.1),
+                    backdrop: GlassBackdrop::parse(&appearance.2),
+                    tone: GlassTone::parse(&appearance.3),
+                },
+                cx,
+            );
         }
     })
     .detach();

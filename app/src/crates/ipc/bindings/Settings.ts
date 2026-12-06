@@ -12,7 +12,19 @@ export type Settings = { language: string,
 /**
  * system, light, dark
  */
-theme: string, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
+theme: string, 
+/**
+ * Visual style: "glass" (Liquid Glass) or "classic" (opaque Windows 11)
+ */
+ui_style: string, 
+/**
+ * Glass window backdrop material: "acrylic" or "mica"
+ */
+glass_backdrop: string, 
+/**
+ * Glass color tint: "neutral", "ocean", or "cyan"
+ */
+glass_tone: string, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
 /**
  * A click on the tray icon opens the main window, not the flyout
  */

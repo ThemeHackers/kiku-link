@@ -1440,11 +1440,20 @@ pub fn load_counted(dir: &Path) -> (Vec<Profile>, usize) {
 }
 
 pub fn save(dir: &Path, profiles: &[Profile]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
     let file = ProfilesFile { profiles: profiles.to_vec(), other: BTreeMap::new() };
     let text = serde_json::to_string_pretty(&file).map_err(std::io::Error::other)?;
-    let tmp = path(dir).with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
+    let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path(dir).with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
+    if let Err(e) = std::fs::write(&tmp, text) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     let r = std::fs::rename(&tmp, path(dir));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
     tracing::debug!("profiles: saved {} profile(s) to {}: {r:?}", profiles.len(), path(dir).display());
     r
 }

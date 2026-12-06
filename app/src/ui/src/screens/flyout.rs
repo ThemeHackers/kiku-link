@@ -243,7 +243,7 @@ impl Flyout {
                     .flex_none()
                     .w(px(52.))
                     .h(px(52.))
-                    .rounded(theme::RADIUS_CARD)
+                    .rounded(p.radius_card)
                     .border_1()
                     .border_color(p.border)
                     .bg(p.surface)
@@ -295,7 +295,7 @@ impl Flyout {
             .p(theme::S2)
             .border_1()
             .border_color(p.bad_line)
-            .rounded(theme::RADIUS)
+            .rounded(p.radius)
             .text_size(theme::FS_SMALL)
             .child(
                 div()
@@ -345,7 +345,7 @@ impl Render for Flyout {
             .p(theme::S4)
             .border_1()
             .border_color(p.border)
-            .rounded(theme::RADIUS_CARD)
+            .rounded(p.radius_card)
             .bg(p.bg)
             .overflow_hidden();
         let seen = {

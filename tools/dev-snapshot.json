@@ -1,0 +1,131 @@
+{
+  "adapter": {
+    "status": "ready",
+    "adapters": [
+      {
+        "instance_id": "USB\\VID_0BDA&PID_A725\\DEV",
+        "vid": 3034,
+        "pid": 42789,
+        "display_name": "RTL8761BU (Dev Sandbox)",
+        "device_name": "Bluetooth 5.3 USB Adapter (Dev Sandbox)",
+        "vendor": "Realtek",
+        "driver": "winusb",
+        "driver_service": "WinUSB",
+        "realtek_chip": null,
+        "firmware_present": true,
+        "firmware_files": [],
+        "le_audio": true
+      }
+    ],
+    "le_audio": true
+  },
+  "devices": [
+    {
+      "address": "AC:8E:BD:28:83:A3",
+      "name": "WH-1000XM5 (Dev)",
+      "saved": true,
+      "audio": true,
+      "le_audio": true,
+      "le_audio_set": true
+    },
+    {
+      "address": "F4:4E:FD:10:22:33",
+      "name": "Studio Buds LE (Dev)",
+      "saved": true,
+      "audio": true,
+      "le_audio": true,
+      "le_audio_set": true
+    }
+  ],
+  "scanning": false,
+  "stream": {
+    "state": "streaming",
+    "message": {
+      "key": "status.streaming",
+      "args": []
+    },
+    "profile": "WH-1000XM5 (Dev)",
+    "info": {
+      "codec": "LDAC",
+      "bitrate_kbps": 990,
+      "sample_rate": 96000,
+      "channels": 2,
+      "source_sample_rate": 96000,
+      "source_channels": 2,
+      "source_bits": 32,
+      "requested_codec": null,
+      "requested_in_use": true
+    },
+    "volume": 82,
+    "battery": 85
+  },
+  "profiles": [
+    {
+      "name": "WH-1000XM5 (Dev)",
+      "device_address": "AC:8E:BD:28:83:A3",
+      "device_name": "WH-1000XM5 (Dev)",
+      "codec": "ldac",
+      "quality": "hq",
+      "abr": false,
+      "codec_fallback": true,
+      "sample_rate": 96000,
+      "bit_depth": 24,
+      "capture_mode": "loopback",
+      "audio_device_id": "",
+      "audio_device_name": "Speakers (Dev Sandbox)",
+      "auto_switch_device": true,
+      "app_exe": "",
+      "app_name": "",
+      "volume_sync": "auto",
+      "volume_device_id": "",
+      "volume_device_name": "",
+      "max_media_payload": 0
+    },
+    {
+      "name": "Studio Buds LE (Dev)",
+      "device_address": "F4:4E:FD:10:22:33",
+      "device_name": "Studio Buds LE (Dev)",
+      "le_audio": true,
+      "codec": "lc3",
+      "quality": "hq",
+      "abr": false,
+      "codec_fallback": true,
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "capture_mode": "loopback",
+      "audio_device_id": "",
+      "audio_device_name": "Speakers (Dev Sandbox)",
+      "auto_switch_device": true,
+      "app_exe": "",
+      "app_name": "",
+      "volume_sync": "auto",
+      "volume_device_id": "",
+      "volume_device_name": "",
+      "max_media_payload": 0
+    }
+  ],
+  "active_profile": "WH-1000XM5 (Dev)",
+  "settings": {
+    "language": "th",
+    "theme": "system",
+    "ui_style": "glass",
+    "glass_backdrop": "acrylic",
+    "glass_tone": "neutral",
+    "start_with_windows": false,
+    "start_minimized": false,
+    "minimize_to_tray": true,
+    "check_updates_on_startup": false,
+    "include_prereleases": true,
+    "media_keys": false,
+    "developer_mode": false,
+    "bt_chip_pid": 0,
+    "bt_chip_fw_stem": "",
+    "afh": "auto",
+    "remote_sink": "auto"
+  },
+  "update": {
+    "checking": false,
+    "current_version": "0.3.0-beta.1"
+  },
+  "config_dir": ""
+}

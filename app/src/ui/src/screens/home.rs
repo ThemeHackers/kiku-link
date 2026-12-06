@@ -291,7 +291,7 @@ impl Render for Home {
                                 .border_1()
                                 .border_dashed()
                                 .border_color(p.border_strong)
-                                .rounded(theme::RADIUS_CARD)
+                                .rounded(p.radius_card)
                                 .text_color(p.text_2)
                                 .on_click(|_, _, cx| app::navigate(RouteName::Devices, cx)),
                         )
@@ -583,7 +583,7 @@ impl DeviceCard {
 
     fn press(&mut self, cx: &mut Context<Self>) {
         let Some(snap) = app::core(cx).read(cx).snap().cloned() else { return };
-        let Some((entry, _)) = self.card(cx) else { return };
+        let Some(entry) = audio_entries(&snap).into_iter().find(|e| e.key == self.key) else { return };
         self.busy = true;
         cx.notify();
         let task = connect_entry(card_press(&snap, &entry), &entry, cx);

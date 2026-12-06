@@ -209,21 +209,24 @@ impl MainWindow {
                         .gap(theme::S3)
                         .h(px(36.))
                         .px(theme::S3)
-                        .rounded(theme::RADIUS)
+                        .rounded(p.radius)
                         .cursor_pointer()
                         .text_color(if on { p.text } else { p.text_2 })
                         .when(on, |d| {
-                            d.bg(p.surface_2).font_weight(FontWeight::SEMIBOLD).child(
-                                // Windows' selection mark at the item's left
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .top(px(9.))
-                                    .bottom(px(9.))
-                                    .w(px(3.))
-                                    .rounded(px(2.))
-                                    .bg(p.accent_fill),
-                            )
+                            d.bg(p.surface_2)
+                                .when(p.glass, |d| d.border_1().border_color(p.border))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(
+                                    // Windows' selection mark at the item's left
+                                    div()
+                                        .absolute()
+                                        .left_0()
+                                        .top(px(9.))
+                                        .bottom(px(9.))
+                                        .w(px(3.))
+                                        .rounded(px(2.))
+                                        .bg(p.accent_fill),
+                                )
                         })
                         .hover(|s| s.bg(p.surface_2).text_color(p.text))
                         .on_click(cx.listener(move |_, _, _, cx| app::navigate(name, cx)))
@@ -364,10 +367,11 @@ pub fn notice_line(cx: &App) -> impl IntoElement + use<> {
                 .px(theme::S4)
                 .py(theme::S2)
                 .mx(theme::S4)
-                .bg(p.surface)
+                .bg(p.card_floating)
                 .border_1()
                 .border_color(line)
-                .rounded(theme::RADIUS)
+                .rounded(p.radius)
+                .when(p.glass, |d| d.shadow(theme::floating_shadows(p)))
                 .child(div().text_color(color).child(icon(name)))
                 .child(n.text),
         )
