@@ -21,8 +21,8 @@ Switches combine (e.g. -Debug -Test -Emu); -Release takes only -Test and -Arch.
 Steps:
   - `cargo build [--release] -p kikulink-core-exe -p kikulink-driver -p kikulink-ui`
     (kikulink-ui is the window, app/src/ui).
-  - -Test: cargo fmt --check, clippy -D warnings, cargo test --workspace,
-    python tools/check_lang.py.
+  - -Test: tools/check_identity.ps1, cargo fmt --check, clippy -D warnings,
+    cargo test --workspace, python tools/check_lang.py.
   - -Decoder (also -Emu): configures and builds tools/a2dp_decode (Release)
     in build/a2dp_decode with cmake from PATH, or else the CMake bundled with
     Visual Studio (found with vswhere).
@@ -137,6 +137,8 @@ if ($Decoder -or $Emu) {
 # --- Checks (as CI and CONTRIBUTING.md) ---
 if ($Test) {
     $manifest = Join-Path $repo 'Cargo.toml'
+    Write-Step 'KikuLink identity: tools/check_identity.ps1'
+    Invoke-Checked 'check_identity.ps1' { & (Join-Path $repo 'tools/check_identity.ps1') }
     Write-Step 'cargo fmt --check'
     Invoke-Checked 'cargo fmt' { cargo fmt --all --check --manifest-path $manifest }
     Write-Step 'cargo clippy -D warnings'
