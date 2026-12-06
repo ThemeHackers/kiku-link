@@ -1470,6 +1470,7 @@
   "error.device_forget": "The device could not be removed from the list",
   "error.device_rename": "The device could not be renamed",
   "error.autostart": "Start with Windows could not be changed",
+  "error.hotkey_register": "Could not register shortcut key %s (already in use or invalid).",
   "error.capture_start": "The HCI capture could not be started",
   "error.probe_save": "The chip info could not be saved",
   "error.script_invalid": "The script has errors:\n%s",

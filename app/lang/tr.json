@@ -1462,6 +1462,7 @@
   "error.device_forget": "Cihaz listeden kaldırılamadı",
   "error.device_rename": "Cihazın adı değiştirilemedi",
   "error.autostart": "Windows ile başlatma ayarı değiştirilemedi",
+  "error.hotkey_register": "Kısayol tuşu %s kaydedilemedi (zaten kullanımda veya geçersiz).",
   "error.capture_start": "HCI yakalaması başlatılamadı",
   "error.probe_save": "Yonga bilgileri kaydedilemedi",
   "error.script_invalid": "Betikte hatalar var:\n%s",

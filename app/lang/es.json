@@ -1470,6 +1470,7 @@
   "error.device_forget": "No se pudo quitar el dispositivo de la lista",
   "error.device_rename": "No se pudo cambiar el nombre del dispositivo",
   "error.autostart": "No se pudo cambiar el inicio con Windows",
+  "error.hotkey_register": "No se pudo registrar el atajo %s (ya está en uso o no es válido).",
   "error.capture_start": "No se pudo iniciar la captura HCI",
   "error.probe_save": "No se pudieron guardar los datos del chip",
   "error.script_invalid": "El script tiene errores:\n%s",

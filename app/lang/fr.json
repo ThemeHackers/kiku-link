@@ -1470,6 +1470,7 @@
   "error.device_forget": "L'appareil n'a pas pu être retiré de la liste",
   "error.device_rename": "L'appareil n'a pas pu être renommé",
   "error.autostart": "Le démarrage avec Windows n'a pas pu être modifié",
+  "error.hotkey_register": "Impossible d'enregistrer le raccourci %s (déjà utilisé ou invalide).",
   "error.capture_start": "La capture HCI n'a pas pu être démarrée",
   "error.probe_save": "Impossible d'enregistrer les infos de la puce",
   "error.script_invalid": "Le script contient des erreurs :\n%s",

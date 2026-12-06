@@ -1462,6 +1462,7 @@
   "error.device_forget": "Não foi possível remover o dispositivo da lista",
   "error.device_rename": "Não foi possível renomear o dispositivo",
   "error.autostart": "Não foi possível alterar a opção Iniciar com o Windows",
+  "error.hotkey_register": "Não foi possível registrar o atalho %s (já em uso ou inválido).",
   "error.capture_start": "Não foi possível iniciar a captura HCI",
   "error.probe_save": "Não foi possível salvar as informações do chip",
   "error.script_invalid": "O script contém erros:\n%s",

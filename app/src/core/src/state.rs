@@ -5668,6 +5668,16 @@ impl CoreState {
                         .iter()
                         .filter(|(_, m)| m.eq_off)
                         .map(|(a, _)| a));
+                    if hotkey_changed {
+                        let failed = crate::hotkeys::apply_settings(me, &merged);
+                        if !failed.is_empty() {
+                            let _ = crate::hotkeys::apply_settings(me, &base);
+                            return Err(ErrorInfo {
+                                code: "settings.hotkey_failed".into(),
+                                message: Msg { key: "error.hotkey_register".into(), args: vec![failed.join(", ")] },
+                            });
+                        }
+                    }
                     {
                         // Merged again into the settings as they are now:
                         // another change may have been saved since `base`
@@ -5681,9 +5691,6 @@ impl CoreState {
                     // The adapter list is the one of the old rules
                     if filter_toggled {
                         me.refresh_adapters();
-                    }
-                    if hotkey_changed {
-                        me.apply_resync_hotkey();
                     }
                     if eq_toggled {
                         let (_, s) = me.snapshot();

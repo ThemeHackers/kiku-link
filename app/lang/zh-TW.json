@@ -1470,6 +1470,7 @@
   "error.device_forget": "無法從清單中移除該裝置",
   "error.device_rename": "無法重新命名該裝置",
   "error.autostart": "無法變更「隨 Windows 啟動」設定",
+  "error.hotkey_register": "無法註冊快捷鍵 %s（已被佔用或無效）。",
   "error.capture_start": "無法開始 HCI 擷取",
   "error.probe_save": "無法儲存晶片資訊",
   "error.script_invalid": "指令碼有錯誤：\n%s",

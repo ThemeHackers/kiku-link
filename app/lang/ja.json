@@ -1470,6 +1470,7 @@
   "error.device_forget": "デバイスを一覧から削除できませんでした",
   "error.device_rename": "デバイスの名前を変更できませんでした",
   "error.autostart": "Windows と同時に起動する設定を変更できませんでした",
+  "error.hotkey_register": "ショートカットキー %s を登録できませんでした（他のアプリで使用中か無効です）。",
   "error.capture_start": "HCI キャプチャを開始できませんでした",
   "error.probe_save": "チップ情報を保存できませんでした",
   "error.script_invalid": "スクリプトに誤りがあります:\n%s",

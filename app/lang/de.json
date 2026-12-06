@@ -1470,6 +1470,7 @@
   "error.device_forget": "Das Gerät konnte nicht aus der Liste entfernt werden",
   "error.device_rename": "Das Gerät konnte nicht umbenannt werden",
   "error.autostart": "„Mit Windows starten“ konnte nicht geändert werden",
+  "error.hotkey_register": "Tastenkürzel %s konnte nicht registriert werden (bereits belegt oder ungültig).",
   "error.capture_start": "Die HCI-Aufzeichnung konnte nicht gestartet werden",
   "error.probe_save": "Die Chip-Infos konnten nicht gespeichert werden",
   "error.script_invalid": "Das Skript enthält Fehler:\n%s",

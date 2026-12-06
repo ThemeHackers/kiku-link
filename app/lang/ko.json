@@ -1470,6 +1470,7 @@
   "error.device_forget": "목록에서 장치를 제거하지 못했습니다",
   "error.device_rename": "장치 이름을 바꾸지 못했습니다",
   "error.autostart": "Windows 시작 시 실행 설정을 변경하지 못했습니다",
+  "error.hotkey_register": "단축키 %s을(를) 등록할 수 없습니다(이미 사용 중이거나 잘못되었습니다).",
   "error.capture_start": "HCI 캡처를 시작하지 못했습니다",
   "error.probe_save": "칩 정보를 저장할 수 없습니다",
   "error.script_invalid": "스크립트에 오류가 있습니다:\n%s",
