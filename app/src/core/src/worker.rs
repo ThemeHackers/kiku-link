@@ -471,4 +471,72 @@ mod tests {
         let back: WorkerCmd = serde_json::from_str(&s).unwrap();
         assert!(matches!(back, WorkerCmd::Volume { volume: 65 }));
     }
+
+    #[test]
+    fn worker_manager_tracks_updates_and_clean_exit() {
+        let mgr = WorkerManager::default();
+        assert!(mgr.list().is_empty());
+
+        let spawn_exit = |code: &str| -> Child {
+            Command::new("cmd")
+                .args(["/C", "exit", code])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .unwrap()
+        };
+
+        let mk_info = |id: &str| SecondaryStream {
+            id: id.into(),
+            adapter_id: format!("usb-{id}"),
+            adapter_name: "Adapter".into(),
+            profile_name: "Headphones".into(),
+            device_address: "AA:BB:CC:DD:EE:FF".into(),
+            device_name: "Buds".into(),
+            codec: "LDAC".into(),
+            state: "connecting".into(),
+            volume: 100,
+            bitrate_kbps: None,
+            error: None,
+        };
+
+        let (tx1, _rx1) = mpsc::channel();
+        let (tx2, _rx2) = mpsc::channel();
+        {
+            let mut g = mgr.workers.lock().unwrap();
+            g.insert("sec-2".into(), WorkerEntry { info: mk_info("sec-2"), tx: tx2, child: spawn_exit("1") });
+            g.insert("sec-1".into(), WorkerEntry { info: mk_info("sec-1"), tx: tx1, child: spawn_exit("0") });
+        }
+
+        // list() stays sorted by id.
+        let listed = mgr.list();
+        assert_eq!(listed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), vec!["sec-1", "sec-2"]);
+
+        // update_status() keeps existing codec when new codec string is empty.
+        let updated = mgr.update_status("sec-1", "streaming".into(), String::new(), Some(990), 80, None).unwrap();
+        let sec1 = updated.iter().find(|s| s.id == "sec-1").unwrap();
+        assert_eq!(sec1.codec, "LDAC");
+        assert_eq!(sec1.bitrate_kbps, Some(990));
+        assert_eq!(sec1.volume, 80);
+
+        // Wait briefly for both trivial cmd processes to finish before remove_finished().
+        for _ in 0..40 {
+            let done = {
+                let mut g = mgr.workers.lock().unwrap();
+                g.values_mut().all(|e| matches!(e.child.try_wait(), Ok(Some(_))))
+            };
+            if done {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+
+        let after = mgr.remove_finished();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].id, "sec-2");
+        assert_eq!(after[0].state, "error");
+        assert!(after[0].error.as_deref().is_some_and(|e| e.starts_with("exited with ")));
+    }
 }

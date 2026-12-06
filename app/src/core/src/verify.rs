@@ -11,47 +11,43 @@ use crate::state::CoreState;
 
 const BENCH_PHASE_SECS: u32 = 15;
 
-/// Executes automated host & hardware readiness probes for field verification.
-pub fn run_hardware_verify(state: &CoreState) -> VerifyReport {
-    let (_, snap) = state.snapshot();
-    let settings = state.service.settings();
+struct VerifyInput<'a> {
+    winusb_count: usize,
+    chosen_adapter: &'a str,
+    usb3_warn: bool,
+    hub_warn: bool,
+    hid_enabled: bool,
+    hid_device_count: usize,
+    hid_blocked: u64,
+    hid_prof: Option<(u64, f32, f32, f32)>,
+    streaming: bool,
+    codec: Option<&'a str>,
+    pkts: u64,
+    drops: u64,
+    secondary_count: usize,
+}
+
+fn build_verify_checks(inp: VerifyInput<'_>) -> Vec<VerifyCheck> {
     let mut checks = Vec::new();
 
     // 1. WinUSB Adapter readiness
-    let winusb_count = snap.adapter.adapters.iter().filter(|a| a.driver == DriverKind::Winusb).count();
-    let chosen_adapter = snap
-        .adapter
-        .active
-        .as_ref()
-        .map(|a| a.display_name.clone())
-        .or_else(|| {
-            snap.adapter
-                .adapters
-                .iter()
-                .find(|a| a.instance_id == settings.adapter_id || a.driver == DriverKind::Winusb)
-                .map(|a| if a.display_name.is_empty() { a.device_name.clone() } else { a.display_name.clone() })
-        })
-        .unwrap_or_else(|| "None".into());
     checks.push(VerifyCheck {
         id: "adapter_winusb".into(),
         name: "Primary Bluetooth Adapter (WinUSB)".into(),
-        status: if winusb_count > 0 { "pass" } else { "fail" }.into(),
-        detail: if winusb_count > 0 {
-            format!("{winusb_count} WinUSB adapter(s) ready (active: {chosen_adapter})")
+        status: if inp.winusb_count > 0 { "pass" } else { "fail" }.into(),
+        detail: if inp.winusb_count > 0 {
+            format!("{} WinUSB adapter(s) ready (active: {})", inp.winusb_count, inp.chosen_adapter)
         } else {
             "No WinUSB Bluetooth adapter detected".into()
         },
     });
 
     // 2. USB topology & 2.4 GHz co-existence
-    let audit = snap.wireless_audit.as_ref();
-    let usb3_warn = audit.is_some_and(|w| w.bt_adapter_usb3);
-    let hub_warn = audit.is_some_and(|w| w.receivers.iter().any(|r| r.same_hub_as_bt));
     checks.push(VerifyCheck {
         id: "usb_coexistence".into(),
         name: "USB Port & 2.4 GHz Interference Audit".into(),
-        status: if !usb3_warn && !hub_warn { "pass" } else { "warn" }.into(),
-        detail: match (usb3_warn, hub_warn) {
+        status: if !inp.usb3_warn && !inp.hub_warn { "pass" } else { "warn" }.into(),
+        detail: match (inp.usb3_warn, inp.hub_warn) {
             (false, false) => "No USB 3.0 noise or shared-hub 2.4 GHz receiver conflict detected".into(),
             (true, true) => "Adapter on USB 3.0 root hub AND shares hub with 2.4 GHz dongle".into(),
             (true, false) => {
@@ -62,46 +58,41 @@ pub fn run_hardware_verify(state: &CoreState) -> VerifyReport {
     });
 
     // 3. HID Host + Mouse Latency Health
-    let hid_on = settings.hid_host;
-    let hid_prof = state.service.hid_profiler();
-    let hid_ok = state.service.hid_counts();
-    let blocked = hid_ok.as_ref().map_or(0, |c| c.blocked);
     checks.push(VerifyCheck {
         id: "hid_latency".into(),
         name: "HID Host & Mouse Interval Health".into(),
-        status: if !hid_on {
+        status: if !inp.hid_enabled {
             "warn"
-        } else if blocked == 0 {
+        } else if inp.hid_blocked == 0 {
             "pass"
         } else {
             "warn"
         }
         .into(),
-        detail: match hid_prof {
-            Some(p) if p.reports > 0 => format!(
-                "{} reports | avg {:.1} ms, p99 {:.1} ms, max {:.1} ms ({} blocked)",
-                p.reports, p.avg_ms, p.p99_ms, p.max_ms, blocked
+        detail: match inp.hid_prof {
+            Some((reports, avg_ms, p99_ms, max_ms)) if reports > 0 => format!(
+                "{reports} reports | avg {avg_ms:.1} ms, p99 {p99_ms:.1} ms, max {max_ms:.1} ms ({} blocked)",
+                inp.hid_blocked
             ),
-            _ if hid_on => {
-                format!("HID host enabled ({} device(s)); move BT mouse to sample latency", snap.hid_devices.len())
+            _ if inp.hid_enabled => {
+                format!("HID host enabled ({} device(s)); move BT mouse to sample latency", inp.hid_device_count)
             }
             _ => "HID host disabled in Settings".into(),
         },
     });
 
     // 4. Primary Stream & Packet Drops
-    let stats = state.service.stats();
-    let pkts = stats.packets_sent.load(Ordering::Relaxed);
-    let drops = stats.queue_drops.load(Ordering::Relaxed) + stats.controller_flushes.load(Ordering::Relaxed);
-    let drop_pct = if pkts > 0 { drops as f64 * 100.0 / pkts as f64 } else { 0.0 };
+    let drop_pct = if inp.pkts > 0 { inp.drops as f64 * 100.0 / inp.pkts as f64 } else { 0.0 };
     checks.push(VerifyCheck {
         id: "audio_stream".into(),
         name: "Primary Audio Stream & Drop Rate".into(),
-        status: if snap.stream.state == StreamState::Streaming && drop_pct < 1.0 { "pass" } else { "warn" }.into(),
-        detail: if snap.stream.state == StreamState::Streaming {
+        status: if inp.streaming && drop_pct < 1.0 { "pass" } else { "warn" }.into(),
+        detail: if inp.streaming {
             format!(
-                "Streaming {} | {pkts} packets, {drops} drops ({drop_pct:.2}%)",
-                snap.stream.info.as_ref().map(|i| i.codec.as_str()).unwrap_or("active")
+                "Streaming {} | {} packets, {} drops ({drop_pct:.2}%)",
+                inp.codec.unwrap_or("active"),
+                inp.pkts,
+                inp.drops
             )
         } else {
             "Idle (start streaming to verify live packet loss and USB timing)".into()
@@ -112,11 +103,11 @@ pub fn run_hardware_verify(state: &CoreState) -> VerifyReport {
     checks.push(VerifyCheck {
         id: "multi_adapter".into(),
         name: "Multi-Adapter Secondary Hardware".into(),
-        status: if winusb_count >= 2 { "pass" } else { "warn" }.into(),
-        detail: if winusb_count >= 2 {
+        status: if inp.winusb_count >= 2 { "pass" } else { "warn" }.into(),
+        detail: if inp.winusb_count >= 2 {
             format!(
-                "{winusb_count} WinUSB adapters available ({} active secondary stream(s))",
-                snap.secondary_streams.len()
+                "{} WinUSB adapters available ({} active secondary stream(s))",
+                inp.winusb_count, inp.secondary_count
             )
         } else {
             "Only 1 WinUSB adapter found; attach a 2nd Bluetooth dongle to verify concurrent multi-adapter audio".into()
@@ -137,6 +128,50 @@ pub fn run_hardware_verify(state: &CoreState) -> VerifyReport {
         detail:
             "Move Bluetooth mouse in circles during high-bitrate audio; verify p99 <= 15 ms in HID Latency Profiler"
                 .into(),
+    });
+
+    checks
+}
+
+/// Executes automated host & hardware readiness probes for field verification.
+pub fn run_hardware_verify(state: &CoreState) -> VerifyReport {
+    let (_, snap) = state.snapshot();
+    let settings = state.service.settings();
+    let winusb_count = snap.adapter.adapters.iter().filter(|a| a.driver == DriverKind::Winusb).count();
+    let chosen_adapter = snap
+        .adapter
+        .active
+        .as_ref()
+        .map(|a| a.display_name.clone())
+        .or_else(|| {
+            snap.adapter
+                .adapters
+                .iter()
+                .find(|a| a.instance_id == settings.adapter_id || a.driver == DriverKind::Winusb)
+                .map(|a| if a.display_name.is_empty() { a.device_name.clone() } else { a.display_name.clone() })
+        })
+        .unwrap_or_else(|| "None".into());
+    let audit = snap.wireless_audit.as_ref();
+    let hid_prof = state.service.hid_profiler().map(|p| (p.reports, p.avg_ms, p.p99_ms, p.max_ms));
+    let blocked = state.service.hid_counts().map_or(0, |c| c.blocked);
+    let stats = state.service.stats();
+    let pkts = stats.packets_sent.load(Ordering::Relaxed);
+    let drops = stats.queue_drops.load(Ordering::Relaxed) + stats.controller_flushes.load(Ordering::Relaxed);
+
+    let checks = build_verify_checks(VerifyInput {
+        winusb_count,
+        chosen_adapter: &chosen_adapter,
+        usb3_warn: audit.is_some_and(|w| w.bt_adapter_usb3),
+        hub_warn: audit.is_some_and(|w| w.receivers.iter().any(|r| r.same_hub_as_bt)),
+        hid_enabled: settings.hid_host,
+        hid_device_count: snap.hid_devices.len(),
+        hid_blocked: blocked,
+        hid_prof,
+        streaming: snap.stream.state == StreamState::Streaming,
+        codec: snap.stream.info.as_ref().map(|i| i.codec.as_str()),
+        pkts,
+        drops,
+        secondary_count: snap.secondary_streams.len(),
     });
 
     VerifyReport { timestamp_ms: unix_ms(), adapter: chosen_adapter, checks }
@@ -309,5 +344,109 @@ impl AfhBenchmark {
             total_drops: end_drops.saturating_sub(base_drops),
             avg_usb_ms: if samples > 0 { (sum_depth / f64::from(samples)) as f32 } else { 0.0 },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn status_of<'a>(checks: &'a [VerifyCheck], id: &str) -> &'a str {
+        checks.iter().find(|c| c.id == id).map(|c| c.status.as_str()).expect("check id missing")
+    }
+
+    #[test]
+    fn verify_checks_report_failures_warnings_and_passes() {
+        let idle = build_verify_checks(VerifyInput {
+            winusb_count: 0,
+            chosen_adapter: "None",
+            usb3_warn: true,
+            hub_warn: true,
+            hid_enabled: false,
+            hid_device_count: 0,
+            hid_blocked: 0,
+            hid_prof: None,
+            streaming: false,
+            codec: None,
+            pkts: 0,
+            drops: 0,
+            secondary_count: 0,
+        });
+        assert_eq!(idle.len(), 7);
+        assert_eq!(status_of(&idle, "adapter_winusb"), "fail");
+        assert_eq!(status_of(&idle, "usb_coexistence"), "warn");
+        assert_eq!(status_of(&idle, "hid_latency"), "warn");
+        assert_eq!(status_of(&idle, "audio_stream"), "warn");
+        assert_eq!(status_of(&idle, "multi_adapter"), "warn");
+        assert_eq!(status_of(&idle, "manual_walk_test"), "manual");
+        assert_eq!(status_of(&idle, "manual_mouse_drag"), "manual");
+
+        let ready = build_verify_checks(VerifyInput {
+            winusb_count: 2,
+            chosen_adapter: "ASUS BT600",
+            usb3_warn: false,
+            hub_warn: false,
+            hid_enabled: true,
+            hid_device_count: 1,
+            hid_blocked: 0,
+            hid_prof: Some((120, 7.5, 11.2, 14.0)),
+            streaming: true,
+            codec: Some("LDAC"),
+            pkts: 1000,
+            drops: 2,
+            secondary_count: 1,
+        });
+        assert_eq!(status_of(&ready, "adapter_winusb"), "pass");
+        assert_eq!(status_of(&ready, "usb_coexistence"), "pass");
+        assert_eq!(status_of(&ready, "hid_latency"), "pass");
+        assert_eq!(status_of(&ready, "audio_stream"), "pass");
+        assert_eq!(status_of(&ready, "multi_adapter"), "pass");
+    }
+
+    #[test]
+    fn verify_checks_flag_high_packet_drop_rate() {
+        let high_drops = build_verify_checks(VerifyInput {
+            winusb_count: 1,
+            chosen_adapter: "UB500",
+            usb3_warn: false,
+            hub_warn: false,
+            hid_enabled: true,
+            hid_device_count: 0,
+            hid_blocked: 3,
+            hid_prof: None,
+            streaming: true,
+            codec: Some("aptX"),
+            pkts: 100,
+            drops: 5,
+            secondary_count: 0,
+        });
+        assert_eq!(status_of(&high_drops, "audio_stream"), "warn");
+        assert_eq!(status_of(&high_drops, "hid_latency"), "warn");
+    }
+
+    #[test]
+    fn afh_benchmark_stop_resets_running_phase_only() {
+        let bench = AfhBenchmark::default();
+        assert_eq!(bench.status().phase, "idle");
+        assert!(!bench.status().running);
+
+        {
+            let mut g = bench.inner.lock().unwrap();
+            g.state.running = true;
+            g.state.phase = "auto".into();
+            g.state.remaining_s = 20;
+        }
+        bench.stop_signal();
+        let st = bench.status();
+        assert!(!st.running);
+        assert_eq!(st.phase, "idle");
+        assert_eq!(st.remaining_s, 0);
+
+        {
+            let mut g = bench.inner.lock().unwrap();
+            g.state.phase = "done".into();
+        }
+        bench.stop_signal();
+        assert_eq!(bench.status().phase, "done");
     }
 }

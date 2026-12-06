@@ -34,18 +34,23 @@ fn save_balance(entry: &AudioEntry, bal: ChannelBalance, cx: &mut App) {
     }
 }
 
+fn pan_steps_for(current: i8) -> Vec<i8> {
+    let mut vals: Vec<i8> = PAN_STEPS.to_vec();
+    if !vals.contains(&current) {
+        vals.push(current);
+        vals.sort();
+    }
+    vals
+}
+
 /// Audio Devices: L/R balance, mono downmix, and L/R swap row for `device`.
 pub fn device_row(device: &Device, cx: &App) -> Option<AnyElement> {
     let key = device_key(&device.address, device.le_audio);
     let snap = app::core(cx).read(cx).snap()?;
     let entry = audio_entries(snap).into_iter().find(|e| e.key == key)?;
     let cur = entry.profile.as_ref().map(|p| p.channel_balance).unwrap_or_default();
-    let mut vals: Vec<i8> = PAN_STEPS.to_vec();
-    if !vals.contains(&cur.balance) {
-        vals.push(cur.balance);
-        vals.sort();
-    }
-    let choices: Vec<Choice<i8>> = vals.into_iter().map(|v| Choice::new(v, pan_label(v))).collect();
+    let choices: Vec<Choice<i8>> =
+        pan_steps_for(cur.balance).into_iter().map(|v| Choice::new(v, pan_label(v))).collect();
     let addr = entry.address.clone();
     let e_pan = entry.clone();
     let e_mono = entry.clone();
@@ -106,4 +111,18 @@ pub fn device_row(device: &Device, cx: &App) -> Option<AnyElement> {
         });
 
     Some(el.into_any_element())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pan_steps_and_labels_include_custom_offsets() {
+        assert_eq!(pan_steps_for(0), PAN_STEPS);
+        assert_eq!(pan_steps_for(-35), vec![-100, -50, -35, -25, 0, 25, 50, 100]);
+        assert_eq!(pan_label(-50), "L 50%");
+        assert_eq!(pan_label(100), "R 100%");
+        assert!(!pan_label(0).is_empty());
+    }
 }
