@@ -1,9 +1,10 @@
-//! Turning on keyboards and mice through BlueCaster (experimental, issue
-//! #413). Dangerous: their input exists only while BlueCaster runs, so the
+//! Turning on Developer > Features > Peripherals (keyboards and mice
+//! through BlueCaster, issue #413, and Share with Windows). Dangerous: the
+//! keyboards' and mice's input exists only while BlueCaster runs, so the
 //! dialog asks for more than a click. Both statements ticked, the core's
 //! code typed back (no paste), and a wait of HID_WAIT_SECONDS, so that the
-//! risks are on screen long enough to be read. The core checks the code
-//! and the statements again (hid.enable).
+//! risks are on screen long enough to be read. Once it is on, Tools >
+//! Peripherals turns keyboards and mice on without asking again.
 
 use std::time::Duration;
 
@@ -14,8 +15,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    App, AppContext as _, AsyncApp, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, Styled as _,
+    Subscription, Task, WeakEntity, Window, div, px,
 };
 use ipc::{HidCode, Method};
 use ui_model::i18n::t;
@@ -38,13 +39,12 @@ pub struct HidEnableDialog {
     risk: bool,
     left: u32,
     error: Option<String>,
-    busy: bool,
     _timer: Task<()>,
     _subs: Vec<Subscription>,
 }
 
 /// Opens the dialog
-pub fn open_hid_enable_dialog(window: &mut Window, cx: &mut App) {
+pub fn open_peripherals_dialog(window: &mut Window, cx: &mut App) {
     let state = cx.new(|cx| HidEnableDialog::new(window, cx));
     window.open_dialog(cx, move |dialog, window, cx| {
         let dialog = dialog.width(ui::dialog::width(window, cx));
@@ -89,7 +89,6 @@ impl HidEnableDialog {
             risk: false,
             left: HID_WAIT_SECONDS,
             error: None,
-            busy: false,
             _timer: timer,
             _subs: subs,
         };
@@ -128,62 +127,37 @@ impl HidEnableDialog {
         })
     }
 
+    /// The code typed back: the feature on; a wrong one needs a new code
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready(cx) || self.busy {
+        if !self.ready(cx) {
             return;
         }
-        self.busy = true;
-        self.error = None;
+        if self.code.as_deref() == Some(digits(&self.typed(cx)).as_str()) {
+            app::save_settings(|s| s.dev_features.peripherals = true, cx);
+            window.close_dialog(cx);
+            return;
+        }
+        self.error = Some(t("error.hid.wrong_code"));
+        self.input.update(cx, |i, cx| i.set_value("", window, cx));
+        self.fetch_code(cx);
         cx.notify();
-        let task = app::request::<serde_json::Value>(
-            Method::HidEnable {
-                code: digits(&self.typed(cx)),
-                other_input_at_hand: self.other_input,
-                risk_understood: self.risk,
-            },
-            cx,
-        );
-        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-            let r = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.busy = false;
-                match r {
-                    Ok(_) => window.close_dialog(cx),
-                    // A code counts once: a wrong or expired one needs a new one
-                    Err(e) => {
-                        this.error = Some(app::error_text(&e));
-                        this.input.update(cx, |i, cx| i.set_value("", window, cx));
-                        this.fetch_code(cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// The dialog around the state: its title, body and buttons, drawn again
     /// whenever the state changes
     fn build(state: &Entity<Self>, dialog: Dialog, cx: &mut App) -> Dialog {
         let s = state.read(cx);
-        let (busy, left, ready) = (s.busy, s.left, s.ready(cx));
+        let (left, ready) = (s.left, s.ready(cx));
         let confirm_label = if left > 0 { t!("ui.dev.hid_enable_wait", left) } else { t("ui.dev.hid_enable_confirm") };
         let cancel = ui::button("dialog-cancel", t("modal.cancel"), ButtonKind::Default)
-            .disabled(busy)
             .on_click(|_, window, cx| window.close_dialog(cx));
-        let confirm =
-            ui::button("dialog-confirm", confirm_label, ButtonKind::Danger).loading(busy).disabled(!ready).on_click({
-                let state = state.clone();
-                move |_, window, cx| state.update(cx, |this, cx| this.confirm(window, cx))
-            });
-        let busy_now = state.clone();
+        let confirm = ui::button("dialog-confirm", confirm_label, ButtonKind::Danger).disabled(!ready).on_click({
+            let state = state.clone();
+            move |_, window, cx| state.update(cx, |this, cx| this.confirm(window, cx))
+        });
         dialog
             .title(warn_title(t("ui.dev.hid_enable_title"), cx))
             .close_button(false)
-            .keyboard(!busy)
-            .overlay_closable(!busy)
-            // While the confirmed request runs the dialog stays
-            .on_cancel(move |_, _, cx| !busy_now.read(cx).busy)
             // Enter confirms through the code field only (once ready), or
             // presses the focused button; it never closes the dialog by itself
             .on_ok(|_, _, cx| {

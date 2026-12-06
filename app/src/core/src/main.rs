@@ -264,7 +264,7 @@ pub(crate) fn diag_text(state: &state::CoreState, mask: bool) -> String {
     let flow = hub.flow();
     let lines = hub.recent();
     let log: Vec<_> = lines.iter().map(logging::entry).collect();
-    let adapters: Vec<String> = bluecaster_core::adapter::adapters(false, state.service.settings().adapter_filter)
+    let adapters: Vec<String> = bluecaster_core::adapter::adapters(false, state.service.settings().adapter_filter_on())
         .iter()
         .map(diag::adapter_line)
         .collect();

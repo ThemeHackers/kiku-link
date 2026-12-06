@@ -242,7 +242,7 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     // The stack is not running yet (start and restart shut the old one
     // down first): the probe reads interface 0 of each WinUSB adapter, as
     // v1 did before opening one, and tells one another program holds
-    let present = adapters(true, settings.adapter_filter);
+    let present = adapters(true, settings.adapter_filter_on());
     let winusb: Vec<&Adapter> =
         present.iter().filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb).collect();
     tracing::debug!(

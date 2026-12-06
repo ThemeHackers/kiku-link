@@ -53,7 +53,7 @@ With AFH on Auto, BlueCaster tells the adapter to avoid this PC's 2.4 GHz Wi-Fi 
 
 1. Find the router's channel on its admin page, or with a Wi-Fi analyzer app.
 2. If the channel changes on its own, set a fixed channel on the router.
-3. Enter the channel under **Adapters > Avoid Wi-Fi channels > Manual**, for example `6` or `11`.
+3. Enter the channel under **Adapters > Radio > Avoid Wi-Fi channels > Manual**, for example `6` or `11`.
 
 In one report, this cut LDAC 990 kbps losses from about 1,700 packets in 5 minutes to 33 in 15 minutes. See [Link Quality and AFH](usage#link-quality).
 

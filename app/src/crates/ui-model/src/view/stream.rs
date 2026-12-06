@@ -717,7 +717,7 @@ pub fn error_copy_text(message: &Msg, code: Option<&str>) -> String {
 /// Errors with a cause on the user's side (the device off or out of range,
 /// pairing, the adapter's setup, a choice the profile lacks): their fix is
 /// the answer, a bug report would only say "it does not connect"
-const USER_SIDE_ERRORS: [&str; 26] = [
+const USER_SIDE_ERRORS: [&str; 25] = [
     "error.connect_no_answer",
     "error.connect_link_lost",
     "error.connect_refused",
@@ -731,7 +731,6 @@ const USER_SIDE_ERRORS: [&str; 26] = [
     "error.codec_sep_in_use",
     "error.no_compatible_codec",
     "error.le_audio_disabled",
-    "error.le_audio_developer",
     "error.le_audio_unavailable",
     "error.le_audio_connect",
     "error.le_audio_capture",

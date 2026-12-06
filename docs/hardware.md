@@ -56,7 +56,7 @@ While BlueCaster uses a built-in adapter, Windows has no Bluetooth. No reports f
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps, 48 kHz / 24 bit | Windows 10 22H2 | 1.0.12, 1.0.15 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27) |
 | Sony WH-1000XM6 | Built-in RTL8852BU | ✅ LDAC 990 kbps, 48 kHz / 24 bit (no packet loss in 5 minutes) | Turn LE Audio off on the headphones. Use pairing mode for the first connection | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Sony ULT WEAR (WH-ULT900N) | Built-in Intel 9560 | ✅ LDAC 990 kbps, 48 kHz / 24 bit | ABR off | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
-| Samsung Galaxy Buds 2 | Built-in Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24 bit · ✅ AAC · ✅ SBC | SSC needs developer mode. The earbuds list no 96 kHz mode | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
+| Samsung Galaxy Buds 2 | Built-in Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24 bit · ✅ AAC · ✅ SBC | The earbuds list no 96 kHz mode | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | EarFun Air Pro 4 | Built-in RTL8922A (0BDA:D922) | ✅ LC3 LL (192/248 kbps @ 48 kHz stereo + LC3 16 kHz mic) · ✅ LC3 · ✅ LDAC · ✅ AAC · ✅ aptX · ✅ aptX Adaptive · ✅ aptX Adaptive LL · ✅ SBC · ✅ SBC XQ | With the microphone on, LC3 LL plays at 48 kHz and records at 16 kHz | 3.0.5-beta.13 | [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686), [#730](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/730), [#731](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/731) |
 | Grado GW100x | "MA530" | ✅ aptX | aptX Adaptive not yet tested | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
@@ -73,7 +73,7 @@ While BlueCaster uses a built-in adapter, Windows has no Bluetooth. No reports f
 ## Not verified yet
 
 - **Codecs on real headphones**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
-- **LE Audio** (experimental, developer mode): not reliable on real adapters yet
+- **LE Audio** (experimental): not reliable on real adapters yet
 - **Windows on ARM64**, and **Windows 10 with v2 or later**
 
 See also [How BlueCaster is tested](advanced#test-equipment).

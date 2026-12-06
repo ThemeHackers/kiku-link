@@ -318,7 +318,8 @@ Um adaptador que o BlueCaster não pode usar (alguns modelos MediaTek e Qualcomm
 
 #### Bluetooth e Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Evitar canais Wi-Fi**: Automático, Desativado ou Manual (consulte [Evitar canais Wi-Fi](#avoid-wifi)).
+- **Evitar canais Wi-Fi**, na guia **Rádio**: Automático, Desativado ou Manual (consulte [Evitar canais Wi-Fi](#avoid-wifi)).
+- Abaixo disso, a guia **Rádio** mostra o mesmo mapa de canais de **Diagnóstico > Rádio** (consulte [A guia Rádio](advanced#radio-tab)).
 - **Pilha Bluetooth**: o estado do Bluetooth e o botão **Reiniciar Bluetooth**.
 
 #### Dois adaptadores {#two-adapters}
@@ -735,7 +736,7 @@ Os arquivos de registro na pasta de configurações não ocultam nenhum dado. Re
 
 ### Evitar canais Wi-Fi {#avoid-wifi}
 
-O Bluetooth evita canais ocupados automaticamente (AFH), mas só descobre o Wi-Fi a partir de erros. O BlueCaster também informa ao adaptador quais canais evitar. Defina isso em **Evitar canais Wi-Fi** na tela **Adaptadores** ou com `--afh` no modo CLI:
+O Bluetooth evita canais ocupados automaticamente (AFH), mas só descobre o Wi-Fi a partir de erros. O BlueCaster também informa ao adaptador quais canais evitar. Defina isso em **Adaptadores > Rádio > Evitar canais Wi-Fi** ou com `--afh` no modo CLI:
 
 | Configuração | Canais evitados |
 |:-------------|:----------------|
@@ -796,7 +797,7 @@ As chaves de pareamento e os serviços que um dispositivo oferece ficam na etiqu
 O BlueCaster também pode transmitir para fones de ouvido LE Audio (LC3), com volume no headset, botões de mídia, os dois fones de um par e um modo de baixa latência para headsets de jogos.
 
 {: .warning }
-O LE Audio é **experimental** e só está disponível no modo de desenvolvedor. Ele foi testado em um adaptador (MediaTek MT7925), com problemas conhecidos, e em um emulador Bluetooth. Use o áudio Bluetooth clássico para ouvir no dia a dia.
+O LE Audio é **experimental**. Ele foi testado em um adaptador (MediaTek MT7925), com problemas conhecidos, e em um emulador Bluetooth. Use o áudio Bluetooth clássico para ouvir no dia a dia.
 
 O que é necessário:
 
@@ -805,11 +806,17 @@ O que é necessário:
 
 Como usar:
 
-1. No modo de desenvolvedor, ative **Usar LE Audio quando disponível (experimental)** na tela **Adaptadores**. O Bluetooth reinicia, e um dispositivo conectado se reconecta.
-2. Busque dispositivos em **Dispositivos de áudio**. Dispositivos LE Audio têm a etiqueta **LE Audio**, e um par de fones aparece como **Conjunto LE Audio**: escolha qualquer um dos dois fones. Fones que também suportam o áudio clássico aparecem uma única vez.
-3. Em **Codecs**, escolha **LC3** (o padrão) ou **LC3 LL**: quadros mais curtos, para headsets de jogos. Só é possível capturar dispositivos de som e dispositivos virtuais.
-4. A **Fonte de entrada** também envia o microfone dos fones ao PC.
-5. Em **Dispositivos de áudio**, **Trocar esquerdo e direito** inverte os canais. Para fones intra-auriculares, **Um fone em uso** define o que um fone reproduz enquanto o outro está no estojo: os dois canais mixados (o padrão), o canal esquerdo ou direito, ou o próprio lado.
+1. Busque dispositivos em **Dispositivos de áudio**. Dispositivos LE Audio têm a etiqueta **LE Audio**, e um par de fones aparece como **Conjunto LE Audio**: escolha qualquer um dos dois fones. Fones que também suportam o áudio clássico aparecem uma única vez.
+2. Em **Codecs**, escolha **LC3** (o padrão) ou **LC3 LL**: quadros mais curtos, para headsets de jogos. Só é possível capturar dispositivos de som e dispositivos virtuais.
+3. A **Fonte de entrada** também envia o microfone dos fones ao PC.
+4. Em **Dispositivos de áudio**, **Trocar esquerdo e direito** inverte os canais. Para fones intra-auriculares, **Um fone em uso** define o que um fone reproduz enquanto o outro está no estojo: os dois canais mixados (o padrão), o canal esquerdo ou direito, ou o próprio lado.
+
+Para fones que também suportam o áudio clássico, o cabeçalho do dispositivo na tela **Codecs** define como eles se conectam:
+
+- **Ambos** (padrão): o primeiro cartão define se o dispositivo se conecta primeiro por Bluetooth clássico ou por LE Audio. Se não conseguir, o BlueCaster tenta a outra opção.
+- **Clássico** ou **LE Audio**: o dispositivo se conecta só dessa forma. A tela Codecs mostra só os cartões dessa conexão.
+
+Com um adaptador sem suporte a LE Audio, todos os dispositivos se conectam por Bluetooth clássico. Quando o BlueCaster já detectou isso, os dispositivos se conectam por Bluetooth clássico na hora, sem tentar o LE Audio antes.
 
 Para a linha de comando, consulte [Opções de LE Audio](advanced#le-audio-cli).
 

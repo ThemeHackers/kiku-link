@@ -318,7 +318,8 @@ Un adaptador que BlueCaster no puede usar (algunos modelos de MediaTek y Qualcom
 
 #### Bluetooth y Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Evitar canales Wi-Fi**: Automático, Desactivado o Manual (consulte [Evitar canales Wi-Fi](#avoid-wifi)).
+- **Evitar canales Wi-Fi**, en la pestaña **Radio**: Automático, Desactivado o Manual (consulte [Evitar canales Wi-Fi](#avoid-wifi)).
+- Debajo, la pestaña **Radio** muestra el mismo mapa de canales que **Diagnóstico > Radio** (consulte [La pestaña Radio](advanced#radio-tab)).
 - **Pila Bluetooth**: el estado de Bluetooth, y **Reiniciar Bluetooth**.
 
 #### Dos adaptadores {#two-adapters}
@@ -735,7 +736,7 @@ Los archivos de registro de la carpeta de configuración no ocultan nada. Revís
 
 ### Evitar canales Wi-Fi {#avoid-wifi}
 
-Bluetooth evita automáticamente los canales ocupados (AFH), pero solo detecta el Wi-Fi a través de los errores. Por eso BlueCaster indica además al adaptador qué canales debe evitar. Configúrelo en **Evitar canales Wi-Fi**, en **Adaptador**, o con `--afh` en el modo CLI:
+Bluetooth evita automáticamente los canales ocupados (AFH), pero solo detecta el Wi-Fi a través de los errores. Por eso BlueCaster indica además al adaptador qué canales debe evitar. Configúrelo en **Adaptador > Radio > Evitar canales Wi-Fi** o con `--afh` en el modo CLI:
 
 | Ajuste | Canales evitados |
 |:-------|:-----------------|
@@ -796,7 +797,7 @@ Las claves de emparejamiento y los servicios que ofrece un dispositivo están en
 BlueCaster también puede transmitir a auriculares LE Audio (LC3), con el volumen de los auriculares, los botones multimedia, los dos auriculares de un par y un modo de baja latencia para auriculares gaming.
 
 {: .warning }
-LE Audio es **experimental** y solo está disponible en el modo de desarrollador. Se ha probado en un adaptador (MediaTek MT7925), con problemas conocidos, y con un emulador de Bluetooth. Para el uso diario, use el audio Bluetooth clásico.
+LE Audio es **experimental**. Se ha probado en un adaptador (MediaTek MT7925), con problemas conocidos, y con un emulador de Bluetooth. Para el uso diario, use el audio Bluetooth clásico.
 
 Qué se necesita:
 
@@ -805,11 +806,17 @@ Qué se necesita:
 
 Cómo usarlo:
 
-1. En el modo de desarrollador, active **Usar LE Audio cuando esté disponible (experimental)** en **Adaptador**. Bluetooth se reinicia, y un dispositivo conectado se reconecta.
-2. Busque dispositivos en **Dispositivos de audio**. Los dispositivos LE Audio llevan la etiqueta **LE Audio**, y un par de auriculares aparece como **Conjunto LE Audio**: elija cualquiera de los dos. Los auriculares que también admiten audio clásico aparecen una sola vez.
-3. En **Códecs**, elija **LC3** (la predeterminada) o **LC3 LL**: tramas más cortas, para auriculares gaming. Solo se pueden capturar dispositivos de sonido y dispositivos virtuales.
-4. **Origen de entrada** envía también el micrófono de los auriculares al PC.
-5. En **Dispositivos de audio**, **Intercambiar izquierda y derecha** intercambia los canales. Con un par de auriculares, **Un solo auricular en uso** establece lo que reproduce un auricular mientras el otro está en su estuche: ambos canales mezclados (el valor predeterminado), el canal izquierdo o el derecho, o su propio lado.
+1. Busque dispositivos en **Dispositivos de audio**. Los dispositivos LE Audio llevan la etiqueta **LE Audio**, y un par de auriculares aparece como **Conjunto LE Audio**: elija cualquiera de los dos. Los auriculares que también admiten audio clásico aparecen una sola vez.
+2. En **Códecs**, elija **LC3** (la predeterminada) o **LC3 LL**: tramas más cortas, para auriculares gaming. Solo se pueden capturar dispositivos de sonido y dispositivos virtuales.
+3. **Origen de entrada** envía también el micrófono de los auriculares al PC.
+4. En **Dispositivos de audio**, **Intercambiar izquierda y derecha** intercambia los canales. Con un par de auriculares, **Un solo auricular en uso** establece lo que reproduce un auricular mientras el otro está en su estuche: ambos canales mezclados (el valor predeterminado), el canal izquierdo o el derecho, o su propio lado.
+
+En los auriculares que también admiten audio clásico, el encabezado del dispositivo en **Códecs** establece cómo se conectan:
+
+- **Ambos** (predeterminado): la primera tarjeta decide si el dispositivo se conecta primero por Bluetooth clásico o por LE Audio. Si falla, BlueCaster prueba con la otra opción.
+- **Clásico** o **LE Audio**: el dispositivo solo se conecta de esa forma. Códecs muestra solo las tarjetas de esa conexión.
+
+Con un adaptador que no admite LE Audio, todos los dispositivos se conectan por Bluetooth clásico. Cuando BlueCaster ya lo ha detectado, los dispositivos se conectan por Bluetooth clásico de inmediato, sin probar antes LE Audio.
 
 Para la línea de comandos, consulte [Opciones de LE Audio](advanced#le-audio-cli).
 

@@ -33,7 +33,11 @@ pub const SHARING_GAP_MS: f64 = 3000.0;
 /// Sharing runs, or starts with the next classic connection: developer
 /// mode, sharing on and peripherals listed
 pub fn sharing_on(s: &Settings) -> bool {
-    s.developer_mode && s.shared_radio_enabled && !s.shared_radio_peers.is_empty()
+    s.developer_mode
+        && s.dev_features.peripherals
+        && s.shared_radio_enabled
+        && !s.shared_radio_adapter.is_empty()
+        && !s.shared_radio_peers.is_empty()
 }
 
 /// The shared radio transport is currently running (not stopped)
@@ -46,7 +50,7 @@ pub fn sharing_running(status: Option<&SharedRadioStatus>) -> bool {
 /// the switch off applies on the next connection, so live stats stay until it
 /// actually stops)
 pub fn sharing_tab_shown(s: &Settings, status: Option<&SharedRadioStatus>) -> bool {
-    s.developer_mode && (sharing_on(s) || sharing_running(status))
+    s.developer_mode && s.dev_features.peripherals && (sharing_on(s) || sharing_running(status))
 }
 
 /// Adapter > Share with Windows (experimental): set up in developer mode,
@@ -122,9 +126,6 @@ pub fn shared_radio_banner(s: &Settings, status: Option<&SharedRadioStatus>) -> 
         }
         _ => match status.and_then(|r| r.error.as_deref()).filter(|e| !e.is_empty()) {
             Some(error) => banner(BannerTone::Error, "ui.adapter.shared_state_failed", Some(error.to_owned())),
-            None if s.le_audio_experimental || s.hearing_aids => {
-                banner(BannerTone::Warn, "ui.adapter.shared_state_blocked", Some(t("ui.adapter.shared_blocked_le")))
-            }
             None if s.hid_host => {
                 banner(BannerTone::Warn, "ui.adapter.shared_state_blocked", Some(t("ui.adapter.shared_blocked_hid")))
             }
@@ -439,6 +440,7 @@ mod tests {
             shared_radio_enabled: true,
             shared_radio_adapter: "8087:0033".into(),
             shared_radio_peers: vec![peer("AC:8E:BD:28:83:A3", "Xbox"), peer("F3:11:22:33:44:55", "")],
+            dev_features: ipc::DevFeatures::ALL_ON,
             ..settings()
         }
     }
@@ -539,13 +541,10 @@ mod tests {
         let failed = b(&SharedRadioStatus { error: Some("usbip.exe not found".into()), ..status("stopped", vec![]) });
         assert_eq!((failed.tone, failed.text.as_deref()), (BannerTone::Error, Some("usbip.exe not found")));
         assert_eq!(b(&status("stopped", vec![])).tone, BannerTone::Info);
-        // LE Audio or hearing aids on: warn instead of claiming it starts next
-        let le_blocked = shared_radio_banner(&Settings { le_audio_experimental: true, ..sharing() }, None).unwrap();
-        assert_eq!((le_blocked.tone, le_blocked.title.as_str()), (BannerTone::Warn, "Paused"));
-        assert_eq!(le_blocked.text, Some(t("ui.adapter.shared_blocked_le")));
-        let ha_blocked = shared_radio_banner(&Settings { hearing_aids: true, ..sharing() }, None).unwrap();
-        assert_eq!((ha_blocked.tone, ha_blocked.title.as_str()), (BannerTone::Warn, "Paused"));
-        // Keyboards and mice on: the same, naming their switch
+        // LE Audio and hearing aids give way to sharing: not paused for them
+        let le = shared_radio_banner(&Settings { le_audio_experimental: true, hearing_aids: true, ..sharing() }, None);
+        assert_eq!(le.unwrap().tone, BannerTone::Info);
+        // Keyboards and mice on: paused, naming their switch
         let hid_blocked = shared_radio_banner(&Settings { hid_host: true, ..sharing() }, None).unwrap();
         assert_eq!((hid_blocked.tone, hid_blocked.title.as_str()), (BannerTone::Warn, "Paused"));
         assert_eq!(hid_blocked.text, Some(t("ui.adapter.shared_blocked_hid")));

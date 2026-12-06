@@ -195,22 +195,23 @@ pub fn prepare(dir: &Path) -> Report {
     if let Some(note) = paths::take_folder_note() {
         tracing::info!("{note}");
     }
+    // Read before a schema step saves the settings, which drops it
+    let legacy_crossfeed = Settings::load(dir).legacy_crossfeed;
     let mut report = prepare_settings(dir);
     // After v1's files were backed up as they were
     crate::paths::move_loose_firmware(dir);
     report.profiles_folded = consolidate_profiles(dir);
-    report.crossfeed_seeded = crossfeed_into_profiles(dir);
+    report.crossfeed_seeded = crossfeed_into_profiles(dir, legacy_crossfeed);
     report
 }
 
 /// 3.0.5-beta.11's crossfeed for every device into each profile without one
 /// of its own (see the module documentation); how many got it
-fn crossfeed_into_profiles(dir: &Path) -> usize {
-    let mut settings = Settings::load(dir);
-    if settings.legacy_crossfeed == ipc::Crossfeed::Off {
+fn crossfeed_into_profiles(dir: &Path, preset: ipc::Crossfeed) -> usize {
+    if preset == ipc::Crossfeed::Off {
         return 0;
     }
-    let preset = settings.legacy_crossfeed;
+    let mut settings = Settings::load(dir);
     let mut list = profiles::load(dir);
     let mut seeded = 0;
     for p in list.iter_mut().filter(|p| p.crossfeed == ipc::CrossfeedSetting::default()) {
@@ -347,6 +348,8 @@ fn prepare_settings(dir: &Path) -> Report {
     if !relayout(dir, &mut report) {
         return report;
     }
+    // Schema 9's Bluetooth mode
+    set_le_mode(&mut settings);
     if schema_before.is_some() {
         match settings.save(dir) {
             Ok(()) => report.schema_written = true,
@@ -429,6 +432,26 @@ fn drop_forgotten(dir: &Path, settings: &mut Settings) {
     }
 }
 
+/// Schema 9: Both for everyone, as the Bluetooth mode is gone (written
+/// for older versions, which read it)
+fn set_le_mode(settings: &mut Settings) {
+    if settings.le_mode != crate::settings::LE_MODE_BOTH {
+        tracing::info!("settings: Bluetooth mode {:?} -> both", settings.le_mode);
+    }
+    settings.le_mode = crate::settings::LE_MODE_BOTH.to_owned();
+    settings.le_audio_experimental = true;
+}
+
+/// Schema 10: Share with Windows, turned on before Developer > Features >
+/// Peripherals existed, stays on: Peripherals is turned on with it, without
+/// the confirmation it asks for now
+fn keep_sharing(settings: &mut Settings) {
+    if settings.shared_radio_enabled && !settings.dev_features.peripherals {
+        settings.dev_features.peripherals = true;
+        tracing::info!("settings: Share with Windows is on, so Peripherals is turned on");
+    }
+}
+
 /// The schema steps after v2's first one, for a folder v2 already used
 fn upgrade_v2(dir: &Path, report: &mut Report) {
     let mut settings = Settings::load(dir);
@@ -457,6 +480,14 @@ fn upgrade_v2(dir: &Path, report: &mut Report) {
     // 7: what forgetting a device left behind
     if report.schema_before.is_some_and(|n| n < 7) {
         drop_forgotten(dir, &mut settings);
+    }
+    // 9: LE Audio out of developer mode, the Bluetooth mode gone: Both
+    if report.schema_before.is_some_and(|n| n < 9) {
+        set_le_mode(&mut settings);
+    }
+    // 10: Share with Windows in use keeps working
+    if report.schema_before.is_some_and(|n| n < 10) {
+        keep_sharing(&mut settings);
     }
     match settings.save(dir) {
         Ok(()) => report.schema_written = true,
@@ -694,6 +725,45 @@ mod tests {
         let r = prepare(dir);
         assert_eq!(r, Report { schema_before: Some(SCHEMA_VERSION), ..Report::default() });
         assert!(std::fs::read_to_string(b.join("link_keys.txt")).unwrap().starts_with("AA:BB"));
+    }
+
+    /// Schema 9: Both for everyone, whatever mode was there
+    #[test]
+    fn every_settings_file_gets_both_modes() {
+        let t = TempDir::new("schema9");
+        let dir = &t.0;
+        std::fs::create_dir_all(dir).unwrap();
+        let mode = |json: &str| {
+            std::fs::write(Settings::path(dir), json).unwrap();
+            prepare(dir);
+            let s = Settings::load(dir);
+            assert!(s.le_audio_experimental);
+            s.le_mode
+        };
+        for old in [
+            r#"{"schema_version":8,"le_audio_experimental":false}"#,
+            r#"{"schema_version":8,"debug_mode":true,"le_audio_experimental":true}"#,
+            r#"{"schema_version":8,"le_mode":"classic","le_audio_experimental":false}"#,
+            r#"{"schema_version":8,"le_mode":"le","le_audio_experimental":true}"#,
+        ] {
+            assert_eq!(mode(old), "both", "{old}");
+        }
+    }
+
+    #[test]
+    fn sharing_in_use_keeps_working_through_peripherals() {
+        let t = TempDir::new("schema10");
+        let dir = &t.0;
+        std::fs::create_dir_all(dir).unwrap();
+        let peripherals = |json: &str| {
+            std::fs::write(Settings::path(dir), json).unwrap();
+            prepare(dir);
+            Settings::load(dir).dev_features.peripherals
+        };
+        assert!(peripherals(r#"{"schema_version":8,"debug_mode":true,"shared_radio_enabled":true}"#));
+        assert!(!peripherals(r#"{"schema_version":8,"debug_mode":true,"shared_radio_enabled":false}"#));
+        // Already at 10: the switch as it is (turned off by the user)
+        assert!(!peripherals(r#"{"schema_version":10,"debug_mode":true,"shared_radio_enabled":true}"#));
     }
 
     #[test]
@@ -1178,7 +1248,7 @@ mod tests {
     #[test]
     fn a_newer_schema_is_not_touched() {
         let t = TempDir::new("newer");
-        let text = r#"{"schema_version":9,"language":"fr"}"#;
+        let text = r#"{"schema_version":11,"language":"fr"}"#;
         std::fs::write(Settings::path(&t.0), text).unwrap();
         let r = prepare(&t.0);
         assert!(!r.from_v1);

@@ -62,8 +62,8 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅ (yalnızca müzik, siz seçtiğinizde) |
 | Opus 05 (PipeWire'ın kendi Opus'u) | ❌ | ❌ | ✅ (yalnızca PipeWire cihazlarına) | ✅ (geliştirici modu, [ayrıntılar](advanced#opus-05)) |
-| SSC (Samsung'un Galaxy Buds codec'i) | ❌ | ❌ | ❌ | 🧪 geliştirici modu ([ayrıntılar](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ LE Audio donanımıyla | ✅ | 🧪 geliştirici modu ([ayrıntılar](usage#le-audio)) |
+| SSC (Samsung'un Galaxy Buds codec'i) | ❌ | ❌ | ❌ | 🧪 (siz seçtiğinizde, [ayrıntılar](advanced#ssc)) |
+| LC3 (LE Audio) | ❌ | ✅ LE Audio donanımıyla | ✅ | 🧪 ([ayrıntılar](usage#le-audio)) |
 
 ✅ desteklenir · 🧪 deneysel · ❌ desteklenmez. "Yerleşik", BlueCaster olmadan işletim sisteminin kendi Bluetooth ses desteği anlamına gelir. Ubuntu sütunu Ubuntu 26.04'ü gösterir.
 
@@ -79,7 +79,7 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 | Opus | Android'in A2DP Opus'u, 48 kHz, 256 kbps stereo. Otomatik bu codec'i aptX Adaptive'in altına koyar |
 | SBC XQ | Sony WH-1000XM4 ile doğrulandı (552 kbps). Kulaklık reddederse SBC'ye geri döner |
 | FastStream | Yalnızca müzik. Otomatik bu codec'i hiçbir zaman seçmez |
-| SSC | Galaxy Buds için. Galaxy Buds 2 ile doğrulandı (48 kHz, 24 bit, 192 kbps). Yalnızca geliştirici modunda. Otomatik bu codec'i hiçbir zaman seçmez |
+| SSC | Galaxy Buds için. Galaxy Buds 2 ile doğrulandı (48 kHz, 24 bit, 192 kbps). Otomatik bu codec'i hiçbir zaman seçmez |
 
 {: .warning }
 **aptX HD, aptX Low Latency, Opus, Opus 05 ve FastStream** henüz gerçek kulaklıklarla test edilmedi.
@@ -105,7 +105,7 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 - Ses cihazının bağlantısı kesilene kadar bekleyen **otomatik güncelleştirmeler** ([Güncelleştirmeler](usage#updates))
 - Hata raporları için **Tanılama**
 - **12 dil**: İngilizce, Japonca, Basitleştirilmiş / Geleneksel Çince, Korece, Almanca, Fransızca, İspanyolca, Ukraynaca, Rusça, Türkçe ve Brezilya Portekizcesi
-- **LE Audio** (deneysel, geliştirici modu) ([LE Audio](usage#le-audio))
+- **LE Audio** (deneysel) ([LE Audio](usage#le-audio))
 
 ## Nasıl çalışır?
 

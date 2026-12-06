@@ -12,6 +12,7 @@
 //! adapter, v1 running) are in `ui/stream.rs`; [`codec_picker`] is here
 //! (the flyout shows it too).
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -263,13 +264,15 @@ impl Render for Home {
             // A lone card does not stretch over the page (issue #86)
             if offers_add(&entries) {
                 items.push(
+                    // A tile at the top of the row, not as high as the card
+                    // beside it
                     cell()
+                        .self_start()
                         .mb(theme::S4)
                         .child(
                             ui::button("home-add", t("ui.home.add_device"), ButtonKind::Subtle)
-                                .flex_1()
                                 .w_full()
-                                .min_h(px(64.))
+                                .h(px(64.))
                                 .p(theme::S4)
                                 // An empty place, not a card: dashed and unfilled
                                 .icon(icon(IconName::Add))
@@ -326,6 +329,34 @@ pub struct DeviceCard {
     volume: Entity<VolumeControl>,
     /// The link quality while it streams
     link: Option<(Entity<QualityIndicator>, Entity<LinkSparkline>)>,
+    /// The card's width as last drawn: a narrow card has a smaller ring
+    width: Rc<Cell<f32>>,
+    /// The name's line width as last drawn: the whole name on hover only
+    /// when the line cuts it
+    name_width: Rc<Cell<f32>>,
+}
+
+/// Below this width the card's ring is smaller, leaving the name and codec
+/// more room
+const NARROW_CARD: f32 = 440.;
+
+/// The card's name is wider than its line (`line`, measured; 0: not yet),
+/// so the line cuts it
+fn name_cut(name: &str, size: gpui_kit::Pixels, line: f32, window: &Window) -> bool {
+    if line <= 0. {
+        return false;
+    }
+    let font = gpui_kit::Font { weight: FontWeight::SEMIBOLD, ..gpui_kit::font(theme::FONT_DISPLAY) };
+    let run = gpui_kit::TextRun {
+        len: name.len(),
+        font,
+        color: gpui_kit::Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    f32::from(window.text_system().layout_line(SharedString::from(name.to_owned()), size, &[run], None).width)
+        > line + 0.5
 }
 
 impl DeviceCard {
@@ -338,8 +369,16 @@ impl DeviceCard {
             cx.notify();
         })
         .detach();
-        let mut this =
-            DeviceCard { entry: EntryByKey::new(key.clone()), key, on_error, busy: false, volume, link: None };
+        let mut this = DeviceCard {
+            entry: EntryByKey::new(key.clone()),
+            key,
+            on_error,
+            busy: false,
+            volume,
+            link: None,
+            width: Rc::default(),
+            name_width: Rc::default(),
+        };
         let live = this.card(cx).is_some_and(|(_, c)| c.live);
         this.volume.update(cx, |v, cx| v.set_off(!live, cx));
         this
@@ -419,13 +458,14 @@ impl Render for DeviceCard {
         }
 
         let (dot_color, text_color) = state_colors(card.state, &p);
+        let narrow = self.width.get() > 0. && self.width.get() < NARROW_CARD;
         let ring = ring_sized(
             SharedString::from(format!("ring-{key}")),
             card.state,
             if card.live { stream.volume } else { None },
-            88.,
+            if narrow { 64. } else { 88. },
             false,
-            icon(IconName::Headphones).size(px(35.)),
+            icon(IconName::Headphones).size(px(if narrow { 26. } else { 35. })),
             cx,
         );
         // Earbuds that report each bud and the case (AirPods), and their
@@ -437,18 +477,22 @@ impl Render for DeviceCard {
         let earbuds = (has_buds || noise.is_some())
             .then(|| div().flex().flex_col().gap(theme::S3).min_w_0().children(buds).children(noise));
         // The device, battery and state, the codec; the sidebar shows the same
+        let name_size = px(22.);
         let name = div()
             .id(SharedString::from(format!("name-{key}")))
+            .relative()
             .font_family(theme::FONT_DISPLAY)
-            .text_size(px(22.))
+            .text_size(name_size)
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(relative(1.2))
-            .line_clamp(2)
-            .text_ellipsis()
+            .truncate()
             .min_w_0()
+            .child(ui::measure_width(self.name_width.clone(), cx.entity_id()))
             .child(card.name.clone())
-            // The whole name on hover when two lines cut it
-            .when(card.name.chars().count() > 36, |d| d.tooltip(tip(card.name.clone())));
+            // The whole name on hover when the line cuts it
+            .when(name_cut(&card.name, name_size, self.name_width.get(), window), |d| {
+                d.tooltip(tip(card.name.clone()))
+            });
         let state_line = div()
             .flex()
             .flex_wrap()
@@ -515,8 +559,9 @@ impl Render for DeviceCard {
             .child(name)
             .child(state_line)
             .children(codec)
-            // Close under the codec's details, as their two lines are (issue #86)
-            .children(mic.map(|m| div().mt(theme::S1 - theme::S2).child(m)))
+            // Under the codec's details, the card's gap between the EQ and
+            // microphone buttons
+            .children(mic)
             .children(waiting);
 
         let link = self.link.as_ref().map(|(quality, spark)| {
@@ -531,18 +576,22 @@ impl Render for DeviceCard {
         });
 
         let button = connect_button(SharedString::from(format!("connect-{key}")), card.state, card.running, true)
-            .h(px(44.))
+            .h(px(36.))
             .rounded(theme::RADIUS)
-            .text_size(theme::FS_LARGE)
+            .text_size(theme::FS_BODY)
             .loading(self.busy)
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.press(cx)));
 
+        let measure = ui::measure_width(self.width.clone(), cx.entity_id());
+
         ui::card(cx)
+            .relative()
             .h_full()
-            .p(theme::S5)
+            .gap(theme::S2)
             .min_w_0()
-            .child(div().flex().items_center().gap(theme::S4).min_w_0().child(ring).child(info))
+            .child(measure)
+            .child(div().flex().items_center().gap(theme::S3).min_w_0().child(ring).child(info))
             .children(earbuds)
             .child(self.volume.clone())
             .children(link)
@@ -635,15 +684,13 @@ pub fn codec_picker(entry: &AudioEntry, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// LE Audio: LC3, LC3 LL or LC3 with a preset chosen on Codecs; saved on
-/// the device's profile (a stream running starts again with it)
+/// LE Audio: LC3 or LC3 LL; saved on the device's profile (a stream running starts again with it)
 fn le_codec_picker(entry: &AudioEntry, cx: &App) -> AnyElement {
     let Some(snap) = app::core(cx).read(cx).snap() else { return div().into_any_element() };
     let shown = ui_model::view::codecs::shown_profile(snap, entry);
     let value = ui_model::le_presets::card_of(&shown);
     let label = |id: &str| match id {
         "lc3_ll" => t("codec.lc3_ll"),
-        "lc3_manual" => t("codec.lc3_manual"),
         _ => t("ui.codec.lc3"),
     };
     let off = ui_model::profile::device_modes(&snap.settings, &entry.address).codecs_off;
@@ -680,14 +727,9 @@ fn choose_le(entry: &AudioEntry, id: &'static str, cx: &mut App) {
     cx.refresh_windows();
     let entry = entry.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let device = entry.device.clone();
         let ok = cx
             .update(|cx| {
-                crate::screens::codecs::save_entry(
-                    &entry,
-                    move |p| ui_model::le_presets::choose_card(p, id, &device),
-                    cx,
-                )
+                crate::screens::codecs::save_entry(&entry, move |p| ui_model::le_presets::choose_card(p, id), cx)
             })
             .await
             .is_some();
@@ -714,11 +756,7 @@ fn dual_codec_picker(entry: &AudioEntry, dual: model::DualPicker, cx: &App) -> A
         .map(|id| ui::Choice::new(Some(id.clone()), t(codec_spec(id).label)).group(classic_group.clone()))
         .collect();
     choices.extend(dual.le_choices.iter().map(|id| {
-        let label = match id.as_str() {
-            "lc3_ll" => "codec.lc3_ll",
-            "lc3_manual" => "codec.lc3_manual",
-            _ => "ui.codec.lc3",
-        };
+        let label = if id == "lc3_ll" { "codec.lc3_ll" } else { "ui.codec.lc3" };
         ui::Choice::new(Some(id.clone()), t(label)).group(le_group.clone())
     }));
     if dual.value.is_none() {
@@ -750,7 +788,7 @@ fn dual_codec_picker(entry: &AudioEntry, dual: model::DualPicker, cx: &App) -> A
 /// Both modes: a codec chosen on the card. The same side: as [`choose`].
 /// The other side: its codec saved there, the device's default mode
 /// switched, and the stream (if this device streams) started that way.
-fn choose_dual(entry: &AudioEntry, dual: &model::DualPicker, id: &str, cx: &mut App) {
+pub(crate) fn choose_dual(entry: &AudioEntry, dual: &model::DualPicker, id: &str, cx: &mut App) {
     let le = model::LE_CHOICES.contains(&id);
     if le == entry.le_audio && !le {
         return choose(entry, id, cx);
@@ -764,14 +802,9 @@ fn choose_dual(entry: &AudioEntry, dual: &model::DualPicker, id: &str, cx: &mut 
     let (entry, id) = (entry.clone(), id.to_owned());
     cx.spawn(async move |cx: &mut AsyncApp| {
         let saved = if le {
-            let device = side.device.clone();
             let card = model::LE_CHOICES.into_iter().find(|c| *c == id).unwrap_or("lc3");
             cx.update(|cx| {
-                crate::screens::codecs::save_entry(
-                    &side,
-                    move |p| ui_model::le_presets::choose_card(p, card, &device),
-                    cx,
-                )
+                crate::screens::codecs::save_entry(&side, move |p| ui_model::le_presets::choose_card(p, card), cx)
             })
             .await
         } else {

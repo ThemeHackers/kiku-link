@@ -266,10 +266,6 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         hearing_aid_delay_ms: p.hearing_aid_delay_ms,
         hearing_aid_volume: p.hearing_aid_volume,
         le_low_latency: p.le_low_latency,
-        le_preset: p.le_preset.clone(),
-        le_call_preset: p.le_call_preset.clone(),
-        le_call_game: p.le_call_game,
-        le_mic_preset: p.le_mic_preset.clone(),
         le_swap_channels: p.le_swap_channels,
         le_alone_channel: p.le_alone_channel.clone(),
         headset_mic: p.headset_mic.clone(),
@@ -384,10 +380,6 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.hearing_aid_volume =
         if beside.is_some() { p.hearing_aid_volume.min(0) } else { bluecaster_core::asha::DEFAULT_VOLUME };
     c.le_low_latency = p.le_low_latency;
-    c.le_preset = if p.le_audio { p.le_preset.trim().to_owned() } else { String::new() };
-    c.le_call_preset = if p.le_audio { p.le_call_preset.trim().to_owned() } else { String::new() };
-    c.le_call_game = p.le_audio && p.le_call_game;
-    c.le_mic_preset = if p.le_audio { p.le_mic_preset.trim().to_owned() } else { String::new() };
     c.le_swap_channels = p.le_swap_channels;
     c.le_alone_channel = bluecaster_core::le_channels::saved_key(&p.le_alone_channel);
     // Normalized: anything but "on" / "auto" is "off"
@@ -471,6 +463,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         volume_mixer: s.volume_mixer,
         all_audio_devices: s.all_audio_devices,
         developer_mode: s.debug_mode,
+        dev_features: s.dev_features,
         shared_radio_enabled: s.shared_radio_enabled,
         shared_radio_adapter: s.shared_radio_adapter.clone(),
         shared_radio_peers: s
@@ -534,6 +527,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_realign_off: s.dev_debug.le_realign_off,
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
             le_media_preset: s.dev_debug.le_media_preset.clone(),
+            le_game_context: s.dev_debug.le_game_context,
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
         },
         bt_chip_pid: s.bt_chip_pid,
@@ -587,6 +581,7 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.dev_vendors != base.dev_vendors
         || m.dev_log != base.dev_log
         || m.dev_debug != base.dev_debug
+        || m.dev_features != base.dev_features
         || m.bt_chip_pid != base.bt_chip_pid
         || m.bt_chip_fw_stem != base.bt_chip_fw_stem
         || m.realtek_custom_firmware != base.realtek_custom_firmware
@@ -683,6 +678,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.volume_mixer = s.volume_mixer;
     c.all_audio_devices = s.all_audio_devices;
     c.debug_mode = s.developer_mode;
+    c.dev_features = s.dev_features;
     c.shared_radio_enabled = s.shared_radio_enabled;
     c.shared_radio_adapter.clone_from(&s.shared_radio_adapter);
     c.shared_radio_peers = shared_radio_peers(&s.shared_radio_peers);
@@ -755,6 +751,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_realign_off: s.dev_debug.le_realign_off,
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
         le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
+        le_game_context: s.dev_debug.le_game_context,
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
     };
     c.bt_chip_pid = s.bt_chip_pid;
@@ -765,14 +762,10 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.adapter_filter = s.adapter_filter;
     c.afh = s.afh.clone();
     c.remote_sink = s.remote_sink.clone();
-    c.le_audio_experimental = s.le_audio_experimental;
-    // The mode decides; an older client sends only the flag (""), or the
-    // mode as it was with the flag changed: the flag decides then
-    let was = base.le_mode_chosen();
-    let flag_only = s.le_mode == was && s.le_audio_experimental != (was != bluecaster_core::settings::LE_MODE_CLASSIC);
-    let mode = if flag_only { "" } else { s.le_mode.as_str() };
-    c.le_mode = bluecaster_core::settings::le_mode_of(mode, s.le_audio_experimental).to_owned();
-    c.le_audio_experimental = c.le_mode != bluecaster_core::settings::LE_MODE_CLASSIC;
+    // Always Both: the Bluetooth mode is gone (what a client sends is not
+    // taken)
+    c.le_mode = bluecaster_core::settings::LE_MODE_BOTH.to_owned();
+    c.le_audio_experimental = true;
     c.device_modes = s
         .device_modes
         .iter()
@@ -969,7 +962,7 @@ fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
 /// The adapters, and whether one seems hung (AdapterState::hung)
 fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo>, bool) {
     let radios = win_sys::bt_radios::radios();
-    let (adapters, unreadable) = bluecaster_core::adapter::scan(false, settings.adapter_filter);
+    let (adapters, unreadable) = bluecaster_core::adapter::scan(false, settings.adapter_filter_on());
     let list: Vec<AdapterInfo> = adapters
         .into_iter()
         .map(|a| {
@@ -2328,6 +2321,7 @@ fn audio_device(d: audio_capture::DeviceInfo) -> AudioDevice {
         is_display: d.is_display,
         capture_name: d.capture_name,
         capture_rate: d.capture_rate,
+        capture_is_default: d.capture_is_default,
     }
 }
 
@@ -2907,7 +2901,7 @@ impl CoreState {
             base
         };
         let le = bluecaster_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
-        let mut shown = tray_profiles(&s.profiles, s.settings.le_audio_experimental && s.settings.developer_mode);
+        let mut shown = tray_profiles(&s.profiles, true);
         if s.settings.device_order != "added" {
             tray_by_name(&mut shown, &s.devices);
         }
@@ -2977,11 +2971,17 @@ impl CoreState {
     /// mode (made from the active one when it has none), when the device
     /// is saved that way and the other mode is used; None otherwise
     fn other_mode_profile(&self) -> Option<String> {
+        let name = self.snapshot().1.active_profile?;
+        self.other_mode_of(&name)
+    }
+
+    /// Both modes: the profile of `name`'s device in its other mode, as
+    /// [`Self::other_mode_profile`]
+    fn other_mode_of(&self, name: &str) -> Option<String> {
         let settings = self.service.settings();
         if !settings.dual_mode() {
             return None;
         }
-        let name = self.snapshot().1.active_profile?;
         let dir = self.config_dir();
         let mut list = profiles::load(&dir);
         let p = list.iter().find(|p| p.name == name)?.clone();
@@ -3012,10 +3012,6 @@ impl CoreState {
             le_audio: le,
             codec: "auto".into(),
             le_low_latency: false,
-            le_preset: String::new(),
-            le_call_preset: String::new(),
-            le_call_game: false,
-            le_mic_preset: String::new(),
             codec_settings: Default::default(),
             codec_order: Vec::new(),
             ..p
@@ -3633,7 +3629,7 @@ impl CoreState {
             .profile
             .as_deref()
             .and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
-        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
+        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().crossfeed());
     }
 
     /// The Bluetooth LE keyboards and mice of a scan; published if they
@@ -3778,6 +3774,20 @@ impl CoreState {
         let list = profiles::load(&dir);
         let p =
             list.iter().find(|p| p.name == name).ok_or_else(|| err("profile.not_found", "error.profile_not_found"))?;
+        // Both modes on an adapter known to have no LE Audio: the device's
+        // classic side at once, not after the LE Audio attempt times out
+        if p.le_audio
+            && !p.hearing_aid
+            && self.snapshot().1.adapter.le_audio == Some(false)
+            && let Some(classic) = self.other_mode_of(name)
+        {
+            tracing::info!(
+                "both modes: the adapter has no LE Audio; {} connects over classic ({})",
+                bluecaster_core::diag::quoted(name),
+                bluecaster_core::diag::quoted(&classic)
+            );
+            return self.start_profile_as(&classic, remember);
+        }
         // Auto-select for every device: Auto in the device's order, whatever
         // codec the profile chose
         let auto = (settings.auto_codec && !p.le_audio).then(|| p.as_auto());
@@ -3793,7 +3803,7 @@ impl CoreState {
             .unwrap_or(p)
             .to_request(settings.legacy_max_media_payload())
             .map_err(|_| err("profile.invalid_address", "error.invalid_address"))?;
-        req.developer_codecs = settings.debug_mode;
+        req.developer_codecs = settings.developer_codecs();
         req.source = settings.source_in_force(req.source);
         req.volume_sync = effective_volume_sync(settings.volume_sync, req.volume_sync);
         req.mute_output = settings.mutes_output();
@@ -3828,7 +3838,7 @@ impl CoreState {
     pub fn start_custom(&self, c: &CustomStream) -> Result<(), ErrorInfo> {
         let settings = self.service.settings();
         let mut req = custom_request(c, settings.legacy_max_media_payload())?;
-        req.developer_codecs = settings.debug_mode;
+        req.developer_codecs = settings.developer_codecs();
         req.mute_output = settings.mutes_output();
         tracing::info!("custom stream to {}: codec {}, source {}", c.device, c.codec, req.source);
         self.begin_stream(req, None);
@@ -4016,7 +4026,7 @@ impl CoreState {
         let saved =
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
         media_eq::apply(saved.as_ref().filter(|p| !self.eq_off(&p.device_address)).map(|p| &p.media_eq));
-        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
+        bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().crossfeed());
         bluecaster_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,
@@ -4149,7 +4159,7 @@ impl CoreState {
         let (call_eq, call_mic) = in_order.call_sound(s.stream.voice.as_ref());
         if restart_after_save(&s.stream, &key) {
             media_eq::apply((!self.eq_off(&in_order.device_address)).then_some(&call_eq));
-            bluecaster_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().debug_mode);
+            bluecaster_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().crossfeed());
             bluecaster_core::le_channels::apply(in_order.le_channels());
             // The hearing aid beside it takes its volume and delay in place
             bluecaster_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
@@ -5205,8 +5215,8 @@ impl CoreState {
                     let hotkey_changed = base.resync_hotkey != merged.resync_hotkey;
                     let le_toggled = base.le_audio() != merged.le_audio();
                     let auto_toggled = base.auto_codec != merged.auto_codec;
-                    let filter_toggled = base.adapter_filter != merged.adapter_filter;
-                    let developer_off = base.debug_mode && !merged.debug_mode;
+                    let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
+                    let developer_off = base.developer_codecs() && !merged.developer_codecs();
                     let developer_toggled = base.debug_mode != merged.debug_mode;
                     let sync_toggled =
                         base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
@@ -5338,7 +5348,7 @@ impl CoreState {
                         let (_, s) = me.snapshot();
                         if let Some(name) = s.stream.profile.clone().filter(|_| streams_developer_codec(&s.stream)) {
                             tracing::info!(
-                                "developer mode off: profile {} streams a codec of developer mode, starts again",
+                                "developer codecs off: profile {} streams a codec of developer mode, starts again",
                                 bluecaster_core::diag::quoted(&name)
                             );
                             me.restart_profile(&name)?;
@@ -5434,7 +5444,7 @@ impl CoreState {
                     // stack, with the same profile (issue #86)
                     if let Some(mut req) = again {
                         let settings = me.service.settings();
-                        req.developer_codecs = settings.debug_mode;
+                        req.developer_codecs = settings.developer_codecs();
                         let profile = me.starting_profile.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         me.begin_stream(req, profile);
                     }
@@ -6198,6 +6208,7 @@ mod tests {
             is_display: false,
             capture_name: None,
             capture_rate: None,
+            capture_is_default: false,
         };
         let list = [
             dev("spk", "Speakers (Realtek(R) Audio)", false),
@@ -7030,6 +7041,7 @@ mod tests {
             is_display: name.contains("NVIDIA"),
             capture_name: None,
             capture_rate: None,
+            capture_is_default: false,
         }
     }
 
@@ -8027,20 +8039,19 @@ mod tests {
         assert_eq!((stored.mic_device_id.as_str(), stored.mic_device_name.as_str()), ("{cable}", "CABLE Input"));
         assert_eq!(to_ipc_profile(&stored, 679), mic);
 
-        let base = CoreSettings::default();
+        // New settings: Both modes, GMAP low latency off
+        assert_eq!(to_ipc_settings(&CoreSettings::default()).le_mode, "both");
+        let base = CoreSettings { le_mode: "classic".into(), le_audio_experimental: false, ..CoreSettings::default() };
         let ui = to_ipc_settings(&base);
-        // LE Audio off by default (issue #86: Adapters' switch), GMAP low latency off
         assert!(!ui.le_audio_experimental && !ui.le_audio_low_latency);
         let on = Settings { le_audio_experimental: true, le_audio_low_latency: true, ..ui };
         let merged = merge_settings(&base, &on);
         assert!(merged.le_audio_experimental && merged.le_audio_low_latency);
-        // The flag alone changed (an older client): the mode follows it
-        assert_eq!(to_ipc_settings(&merged), Settings { le_mode: "le".into(), ..on.clone() });
-        // The mode chosen decides
-        let both = Settings { le_mode: "both".into(), ..on.clone() };
-        assert_eq!(merge_settings(&base, &both).le_mode, "both");
-        let off = Settings { le_mode: "le".into(), le_audio_experimental: false, ..on.clone() };
-        assert!(!merge_settings(&merged, &off).le_audio_experimental, "turned off from LE");
+        // Always Both: a mode or the flag from a client is not taken
+        assert_eq!(merged.le_mode, "both");
+        let off = Settings { le_mode: "classic".into(), le_audio_experimental: false, ..on.clone() };
+        let merged = merge_settings(&merged, &off);
+        assert!(merged.le_mode == "both" && merged.le_audio_experimental);
 
         // The output mute: off by default
         assert!(!to_ipc_settings(&base).mute_output);
@@ -8049,7 +8060,7 @@ mod tests {
 
         // Windows Volume Sync for every device: on by default
         assert!(to_ipc_settings(&base).volume_sync);
-        let no_sync = Settings { volume_sync: false, le_mode: "le".into(), ..on };
+        let no_sync = Settings { volume_sync: false, le_mode: "both".into(), ..on };
         let merged = merge_settings(&base, &no_sync);
         assert!(!merged.volume_sync);
         assert_eq!(to_ipc_settings(&merged), no_sync);

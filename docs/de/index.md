@@ -62,8 +62,8 @@ Die Latenzwerte sind typische Werte und wurden nicht mit BlueCaster gemessen.
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅ (nur Musik, nur bei ausdrücklicher Auswahl) |
 | Opus 05 (eigenes Opus von PipeWire) | ❌ | ❌ | ✅ (nur zu PipeWire-Geräten) | ✅ (Entwicklermodus, [Details](advanced#opus-05)) |
-| SSC (Codec von Samsung für Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 Entwicklermodus ([Details](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ mit LE-Audio-Hardware | ✅ | 🧪 Entwicklermodus ([Details](usage#le-audio)) |
+| SSC (Codec von Samsung für Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 (nur bei ausdrücklicher Auswahl, [Details](advanced#ssc)) |
+| LC3 (LE Audio) | ❌ | ✅ mit LE-Audio-Hardware | ✅ | 🧪 ([Details](usage#le-audio)) |
 
 ✅ unterstützt · 🧪 experimentell · ❌ nicht unterstützt. „Integriert“ bedeutet das Bluetooth-Audio des Betriebssystems ohne BlueCaster. Die Ubuntu-Spalte zeigt Ubuntu 26.04.
 
@@ -79,7 +79,7 @@ Die Latenzwerte sind typische Werte und wurden nicht mit BlueCaster gemessen.
 | Opus | A2DP-Opus von Android, 48 kHz, 256 kbps Stereo. Bei automatischer Auswahl hinter aptX Adaptive |
 | SBC XQ | Mit einem Sony WH-1000XM4 bestätigt (552 kbps). Lehnen die Kopfhörer es ab, verwendet BlueCaster normales SBC |
 | FastStream | Nur Musik. Die automatische Auswahl wählt es nie |
-| SSC | Für Galaxy Buds. Mit Galaxy Buds 2 bestätigt (48 kHz, 24 Bit, 192 kbps). Nur im Entwicklermodus. Die automatische Auswahl wählt es nie |
+| SSC | Für Galaxy Buds. Mit Galaxy Buds 2 bestätigt (48 kHz, 24 Bit, 192 kbps). Die automatische Auswahl wählt es nie |
 
 {: .warning }
 **aptX HD, aptX Low Latency, Opus, Opus 05 und FastStream** sind noch nicht mit echten Kopfhörern geprüft.
@@ -105,7 +105,7 @@ Mit **Standardgerät** spielt der Ton auch weiter über die Lautsprecher des PCs
 - **Automatische Updates**, die warten, bis das Audiogerät getrennt ist ([Verwendung](usage#updates))
 - **Diagnose** für Fehlerberichte
 - **12 Sprachen**: Englisch, Japanisch, vereinfachtes / traditionelles Chinesisch, Koreanisch, Deutsch, Französisch, Spanisch, Ukrainisch, Russisch, Türkisch und brasilianisches Portugiesisch
-- **LE Audio** (experimentell, Entwicklermodus) ([Verwendung](usage#le-audio))
+- **LE Audio** (experimentell) ([Verwendung](usage#le-audio))
 
 ## Funktionsweise
 

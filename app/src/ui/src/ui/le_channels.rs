@@ -1,5 +1,6 @@
-//! An LE Audio device's channels on Audio Devices: left and right swapped,
-//! and, for a member of a set, what an earbud plays while the other one is
+//! A device's channels on Audio Devices: left and right swapped (classic
+//! and LE Audio), and, for a member of an LE Audio set, what an earbud
+//! plays while the other one is
 //! gone (Auto: its own side, as planned; Left; Right; Mono, the default). Kept in its
 //! profile (`le_swap_channels`, `le_alone_channel`); a stream of it takes a
 //! change in place, from the next frame.
@@ -7,7 +8,7 @@
 use gpui_kit::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div};
 use ipc::{Device, Profile};
 use ui_model::i18n::t;
-use ui_model::profile::{AudioEntry, audio_entries, device_key};
+use ui_model::profile::{AudioEntry, audio_entries, device_key, dual_mode_on, twin_of};
 
 use super::Choice;
 use crate::app;
@@ -76,50 +77,99 @@ fn in_set(device: &Device) -> bool {
     device.le_audio_set || !device.set_addresses.is_empty()
 }
 
-/// The settings of an LE Audio device (what an earbud alone plays only for
-/// a member of a set), each for one line with others; none for a classic one
-pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
-    if !device.le_audio {
-        return Vec::new();
+/// In Both modes, the other side of `device` (its classic or LE Audio
+/// entry of the same address)
+fn other_side(device: &Device, cx: &App) -> Option<Device> {
+    let snap = app::core(cx).read(cx).snap()?;
+    if !dual_mode_on(&snap.settings) {
+        return None;
     }
+    twin_of(&snap.devices, &device.address, device.le_audio).cloned()
+}
+
+/// The device's channel settings for its dialog: the crossfeed (developer
+/// mode), left and right swapped (classic and LE Audio; in Both modes saved
+/// for both sides, the one that streams takes it), and what an earbud alone
+/// plays (an LE Audio set only)
+pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
     let key = device_key(&device.address, device.le_audio);
+    let other = other_side(device, cx);
+    let le = if device.le_audio { Some(device.clone()) } else { other.clone() };
+    let le_key = le.as_ref().map(|d| device_key(&d.address, true));
     let profile = entry_of(&key, cx).and_then(|e| e.profile);
+    let le_profile = le_key.as_ref().and_then(|k| entry_of(k, cx)).and_then(|e| e.profile);
     let swapped = profile.as_ref().is_some_and(|p| p.le_swap_channels);
-    let alone = AloneChannel::of(profile.as_ref());
+    let alone = AloneChannel::of(le_profile.as_ref());
     let swap = {
-        let key = key.clone();
-        super::check("le-swap-channels", t("ui.profile.le_swap_channels"), swapped, false, move |v: &bool, _, cx| {
-            let v = *v;
-            save(&key, move |p| p.le_swap_channels = v, cx);
-        })
+        let keys: Vec<String> =
+            std::iter::once(key.clone()).chain(other.as_ref().map(|d| device_key(&d.address, d.le_audio))).collect();
+        super::toggle(
+            "le-swap-channels",
+            t("ui.profile.le_swap_channels"),
+            None,
+            swapped,
+            false,
+            move |v: &bool, _, cx| {
+                let v = *v;
+                for k in &keys {
+                    save(k, move |p| p.le_swap_channels = v, cx);
+                }
+            },
+            cx,
+        )
     };
+    let key = le_key.unwrap_or(key);
     let choices = AloneChannel::ALL.iter().map(|&c| Choice::new(c, c.label())).collect();
-    let alone_select = super::select_labelled(
-        "le-alone-channel",
-        t("ui.profile.le_alone_channel"),
-        &alone,
-        choices,
-        false,
-        move |v: &AloneChannel, _, cx| {
-            let v = *v;
-            save(&key, move |p| p.le_alone_channel = v.saved().to_owned(), cx);
-        },
-    );
-    // Only a set has an earbud that can be left alone; its hint after the
-    // label, as the sources' (read by everyone: a tooltip on text shows
-    // under a mouse only)
-    let alone_field = in_set(device).then(|| {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(theme::S2)
-            .gap_y(theme::S1)
-            .child(super::label_hint(t("ui.profile.le_alone_channel"), t("ui.profile.le_alone_channel_hint"), cx))
-            .child(div().min_w(gpui_kit::px(170.)).child(alone_select.into_any_element()))
-            .into_any_element()
+    // Only a set has an earbud that can be left alone
+    let alone_field = le.as_ref().is_some_and(in_set).then(|| {
+        super::field(
+            t("ui.profile.le_alone_channel"),
+            Some(t("ui.profile.le_alone_channel_hint").into()),
+            None,
+            div().w(gpui_kit::px(170.)).child(super::select_labelled(
+                "le-alone-channel",
+                t("ui.profile.le_alone_channel"),
+                &alone,
+                choices,
+                false,
+                move |v: &AloneChannel, _, cx| {
+                    let v = *v;
+                    save(&key, move |p| p.le_alone_channel = v.saved().to_owned(), cx);
+                },
+            )),
+            cx,
+        )
+        .into_any_element()
     });
-    std::iter::once(swap.into_any_element()).chain(alone_field).collect()
+    super::crossfeed::device_field(device, cx)
+        .into_iter()
+        .chain(std::iter::once(swap.into_any_element()))
+        .chain(alone_field)
+        .collect()
+}
+
+/// Audio Devices: the device's other settings (crossfeed, channels) as a
+/// line that opens them in a dialog, beside the microphone adjustments'
+/// line; no value (there are too many to sum up)
+pub fn channels_line(device: &Device, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let d = device.clone();
+    super::nav_line(
+        "device-more-settings",
+        t("ui.profile.more_settings"),
+        "",
+        false,
+        move |_, window, cx| {
+            let d = d.clone();
+            super::dialog::ask(
+                super::dialog::Question::new(t("ui.profile.more_settings")),
+                move |_, cx| div().flex().flex_col().gap(theme::S3).children(le_channels(&d, cx)).into_any_element(),
+                |_, _| {},
+                window,
+                cx,
+            );
+        },
+        cx,
+    )
 }
 
 #[cfg(test)]
@@ -176,7 +226,10 @@ mod tests {
         let key = device_key(ADDR, true);
         cx.update(|cx| {
             assert!(!le_channels(&le_device(true), cx).is_empty());
-            assert!(le_channels(&le_device(false), cx).is_empty());
+            // A classic device swaps its channels too; no earbud left alone.
+            // The crossfeed (developer mode) is the device's whichever side
+            // is shown: here the LE Audio side's profile
+            assert_eq!(le_channels(&le_device(false), cx).len(), 2);
             save(&key, |p| p.le_swap_channels = true, cx);
         });
         h.settle(cx);

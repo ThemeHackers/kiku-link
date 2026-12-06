@@ -155,9 +155,21 @@ fn device_pill(entry: Option<&AudioEntry>, index: usize, collapsed: bool, cx: &A
                 .child(div().min_w_0().max_w_full().text_color(st_text).child(model::pill_state_text(snap, state))),
         )
         // The codec, then its details below it, as on Home and in the tray (issue #86)
+        // As Home's card: the EQ's button leads the codec's line, the
+        // microphone's its own line; the buttons under the state's dot
         .when(info, |d| {
-            d.children(stream::codec_badge(CodecBadge { pill: true, ..CodecBadge::default() }, cx))
-                .children(entry.and_then(|e| stream::mic_row_under_dot(e, cx)))
+            let under_dot = |el: AnyElement| div().ml(px(-26.)).min_w_0().child(el);
+            let codec = stream::codec_badge(CodecBadge { pill: true, ..CodecBadge::default() }, cx).map(|badge| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S2)
+                    .min_w_0()
+                    .children(entry.map(|e| crate::ui::media_eq::eq_chip(e, cx)))
+                    .child(div().flex_1().min_w_0().child(badge))
+                    .into_any_element()
+            });
+            d.children(codec.map(under_dot)).children(entry.and_then(|e| stream::mic_row(e, cx)).map(under_dot))
         });
     block.items_start().py(theme::S2).px(theme::S3).child(div().pt(px(1.)).child(open)).child(text).into_any_element()
 }
@@ -339,11 +351,13 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
     });
 }
 
-/// The notices above every screen: input devices, a crash, an update
+/// The notices above every screen: input devices (in full on Home, one
+/// line on the others), a crash, an update
 pub fn app_notices(cx: &App) -> impl IntoElement + use<> {
     let core = app::core(cx);
     let hid = core.read(cx).snap().is_some_and(|s| hid_on(Some(&s.settings)));
-    let hid = hid.then(|| crate::screens::hid_host::hid_notice(cx).into_any_element());
+    let home = app::state(cx).read(cx).route.name == app::RouteName::Home;
+    let hid = hid.then(|| crate::screens::hid_host::hid_notice(home, cx).into_any_element());
     let notices: Vec<AnyElement> = [hid, crash_notice(cx)].into_iter().flatten().collect();
     update_notice(cx);
     div().when(!notices.is_empty(), |d| {
@@ -353,7 +367,8 @@ pub fn app_notices(cx: &App) -> impl IntoElement + use<> {
             .w_full()
             .max_w(px(1152.))
             .mx_auto()
-            .px(theme::S6)
+            // As wide as the page's cards
+            .px(theme::S5)
             .pt(theme::S4)
             .children(notices)
     })

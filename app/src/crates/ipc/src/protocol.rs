@@ -1198,20 +1198,6 @@ pub struct Profile {
     /// by default: LC3); other headsets get the media configuration either way
     #[serde(default)]
     pub le_low_latency: bool,
-    /// LE Audio: the preset chosen on the LC3 manual card, tried first;
-    /// "": Auto
-    #[serde(default)]
-    pub le_preset: String,
-    /// LE Audio: the headphones' preset on that card while the microphone
-    /// runs; "": they follow the microphone (Auto)
-    #[serde(default)]
-    pub le_call_preset: String,
-    /// Use the Game context for manual LE playback while the microphone runs.
-    #[serde(default)]
-    pub le_call_game: bool,
-    /// LE Audio: the microphone's preset chosen on that card; "": Auto
-    #[serde(default)]
-    pub le_mic_preset: String,
     /// LE Audio: left and right swapped; a change takes effect while it
     /// streams
     #[serde(default)]
@@ -1253,7 +1239,7 @@ pub struct Profile {
     #[serde(default)]
     pub voice_codec: String,
     /// LE Audio: the microphone's sampling rate older versions let choose
-    /// (Hz). No longer used: `le_mic_preset` sets the rate. The core saves 0.
+    /// (Hz). No longer used. The core saves 0.
     #[serde(default)]
     pub mic_rate: u32,
     /// The headset microphone's processing (all off by default); a change
@@ -1261,7 +1247,7 @@ pub struct Profile {
     #[serde(default)]
     pub mic_processing: MicProcessing,
     /// The call codecs' own microphone processing, by call codec card
-    /// ("cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll", "lc3_manual"): taken
+    /// ("cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll"): taken
     /// while that codec carries the microphone; none: `mic_processing`
     #[serde(default)]
     pub call_mic_processing: std::collections::BTreeMap<String, MicProcessing>,
@@ -1610,6 +1596,9 @@ pub struct DevDebug {
     pub le_mic_preset: String,
     /// The LE Audio media preset, taken as it is; empty: as planned
     pub le_media_preset: String,
+    /// Both presets with the Game context next to the microphone
+    #[serde(default)]
+    pub le_game_context: bool,
     /// A stream with the microphone that failed is retried without it on
     /// the same link
     pub le_mic_retry_same_link: bool,
@@ -1639,6 +1628,55 @@ impl Default for DevLog {
     fn default() -> Self {
         DevLog { keep_days: 7, day_cap_mb: 100, always_verbose: None, health_every_interval: false }
     }
+}
+
+/// Developer > Features: which experimental features developer mode shows
+/// (bluecaster_core::settings::DevFeatures). Each counts only while
+/// developer_mode is on; a feature turned off is neither shown nor in force,
+/// its own settings are kept. All off until turned on (absent: off).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct DevFeatures {
+    /// Each device's crossfeed (Audio Devices, the flyout)
+    pub crossfeed: bool,
+    /// Tools > Peripherals (keyboards and mice, Share with Windows): turned
+    /// on through a confirmation that asks for more than a click
+    pub peripherals: bool,
+    /// The AFH blend modes (Adapters > AFH)
+    pub afh_blend: bool,
+    /// The codecs of developer mode (Opus 05)
+    pub developer_codecs: bool,
+    /// The pairing keys in a device's pairing dialog
+    pub pairing_keys: bool,
+    /// Developer > Tools > Chip, and WinUSB for adapters BlueCaster cannot use
+    pub chip_tools: bool,
+    /// Developer > Tools > Receiver test
+    pub receiver_test: bool,
+    /// Developer > Tools > Auracast
+    pub auracast: bool,
+    /// Developer > Tools > TWS
+    pub tws: bool,
+    /// Developer > Tools > Measure
+    pub measure: bool,
+    /// The Services button of a device on Audio Devices
+    pub services: bool,
+}
+
+impl DevFeatures {
+    /// Every feature on
+    pub const ALL_ON: DevFeatures = DevFeatures {
+        crossfeed: true,
+        peripherals: true,
+        afh_blend: true,
+        developer_codecs: true,
+        pairing_keys: true,
+        chip_tools: true,
+        receiver_test: true,
+        auracast: true,
+        tws: true,
+        measure: true,
+        services: true,
+    };
 }
 
 /// A crossfeed preset (issue #699): how much of each channel the other ear
@@ -1775,6 +1813,9 @@ pub struct Settings {
     /// Developer > Debug: experiments for one adapter's transport
     #[serde(default)]
     pub dev_debug: DevDebug,
+    /// Developer > Features: the experimental features developer mode shows
+    #[serde(default)]
+    pub dev_features: DevFeatures,
     /// 0 = auto, a Realtek PID, 0xFFFE = not Realtek
     pub bt_chip_pid: u16,
     pub bt_chip_fw_stem: String,
@@ -3322,6 +3363,9 @@ pub struct AudioDevice {
     /// or no recording side)
     #[serde(default)]
     pub capture_rate: Option<u32>,
+    /// That recording side is Windows' default input (Console role)
+    #[serde(default)]
+    pub capture_is_default: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

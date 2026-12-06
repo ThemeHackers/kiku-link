@@ -67,6 +67,10 @@ le_mic_preset: string,
  */
 le_media_preset: string, 
 /**
+ * Both presets with the Game context next to the microphone
+ */
+le_game_context: boolean, 
+/**
  * A stream with the microphone that failed is retried without it on
  * the same link
  */

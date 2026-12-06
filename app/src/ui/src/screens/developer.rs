@@ -1,7 +1,10 @@
-//! Developer (shown while developer mode is on): the chip tools (ChipTools),
-//! the peer receiver test, an Auracast broadcast (Auracast), the earbuds'
-//! matrix mixer (Tws),
-//! overrides of the codec and the media path for finding out why a sink stays
+//! Developer (shown while developer mode is on). Features first: which
+//! experimental features developer mode shows and runs, one switch each, by
+//! group (ui_model::view::developer::feature_groups). Then Codecs, Tools
+//! (keyboards and mice, an Auracast broadcast, the earbuds' matrix mixer,
+//! the peer receiver test, the chip tools, measurements; each one turned
+//! off in Features is left out), Logging and Debug.
+//! Codecs: overrides of the codec and the media path for finding out why a sink stays
 //! silent (issue #87; read when the next stream is set up), each saved
 //! device's max media packet size (issue #86), when vendors' own protocols
 //! are used (issue #237: kept by vendor id, the vendors as the core lists
@@ -24,9 +27,9 @@ use ui_model::i18n::t;
 use ui_model::profile::{audio_entries, normalize_profile, profiles_of};
 use ui_model::t;
 use ui_model::view::developer::{
-    MEDIA_PRESETS, MIC_PRESETS, VENDOR_MODES, all_default, commit_bitrate, commit_day_cap, commit_iso_queue,
-    commit_keep_days, commit_pad, commit_queue_wait, default_log, hex_text, key_count_args, le_number, no_debug,
-    no_overrides, packet_commit, packet_valid, reset_all, value_names, vendor_mode_key, vendor_of, vendor_with_mode,
+    FeatureItem, Tool, VENDOR_MODES, all_default, commit_day_cap, commit_iso_queue, commit_keep_days, commit_pad,
+    commit_queue_wait, default_log, feature_groups, hex_text, key_count_args, le_number, no_debug, no_overrides,
+    packet_commit, packet_valid, reset_all, tools, value_names, vendor_mode_key, vendor_of, vendor_with_mode,
     vendor_with_option, vendors_active, zero_empty,
 };
 
@@ -35,26 +38,38 @@ use crate::core::Core;
 use crate::host;
 use crate::screens::auracast::Auracast;
 use crate::screens::chip_tools::ChipTools;
-use crate::screens::hid_host::HidSection;
+use crate::screens::hid_enable_dialog::open_peripherals_dialog;
+use crate::screens::hid_host::{HidSection, hid_off_dialog_then};
 use crate::screens::measure::Measure;
 use crate::screens::receiver_test::ReceiverTest;
 use crate::screens::tws::Tws;
 use crate::theme;
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
-// The app's own settings apart from the codec and media path (issue #86)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
-    App,
-    Receiver,
-    Auracast,
-    Tws,
+    /// The experimental features developer mode shows
+    Features,
+    /// The codec and media path's overrides, and the vendors'
+    Codecs,
+    Tools,
+    Logging,
+    Debug,
+}
+
+/// The part of Codecs shown
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CodecPart {
     Overrides,
     Vendors,
-    Logging,
-    Chip,
-    Measure,
-    Debug,
+}
+
+/// The part of Debug shown
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DebugPart {
+    Mediatek,
+    LeAudio,
+    Keys,
 }
 
 /// A text field bound to a setting: shows the saved value, saves what is
@@ -62,7 +77,6 @@ enum Tab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Num {
     QueueWait,
-    AacBitrate,
     MtkPad,
     MtkCommand,
     MtkRegister,
@@ -77,9 +91,8 @@ enum Num {
 }
 
 impl Num {
-    const ALL: [Num; 13] = [
+    const ALL: [Num; 12] = [
         Num::QueueWait,
-        Num::AacBitrate,
         Num::MtkPad,
         Num::MtkCommand,
         Num::MtkRegister,
@@ -98,7 +111,6 @@ impl Num {
         let (o, d, l) = (&s.dev_overrides, &s.dev_debug, &s.dev_log);
         match self {
             Num::QueueWait => zero_empty(o.queue_max_wait_ms.into()),
-            Num::AacBitrate => zero_empty(o.aac_bitrate_kbps.into()),
             Num::MtkPad => zero_empty(d.mtk_iso_pad.into()),
             Num::MtkCommand => d.mtk_command.clone(),
             Num::MtkRegister => d.mtk_register.clone(),
@@ -118,8 +130,6 @@ impl Num {
         let (o, d, l) = (&mut s.dev_overrides, &mut s.dev_debug, &mut s.dev_log);
         let le = |max| le_number(text, max);
         match self {
-            // The bit rate commits when the field is left, so typing does not restart anything
-            Num::AacBitrate => o.aac_bitrate_kbps = commit_bitrate(text),
             // The send queue limit too; empty = the default
             Num::QueueWait => o.queue_max_wait_ms = commit_queue_wait(text),
             Num::MtkPad => d.mtk_iso_pad = commit_pad(text),
@@ -140,7 +150,6 @@ impl Num {
     fn placeholder(self) -> Option<String> {
         match self {
             Num::QueueWait => Some(t("ui.dev.queue_wait_auto")),
-            Num::AacBitrate => Some(t("ui.dev.aac_bitrate_auto")),
             Num::MtkPad => Some("342".into()),
             Num::MtkQueue => Some("12".into()),
             Num::LeLatencyCToP | Num::LeLatencyPToC | Num::LeRtnCToP | Num::LeRtnPToC => Some(t("codec.auto")),
@@ -167,11 +176,21 @@ struct PacketField {
 pub struct Developer {
     core: Entity<Core>,
     tab: Tab,
+    /// The Tools page of the navigation: the tools alone
+    tools_page: bool,
+    codec_part: CodecPart,
+    /// The group of Features shown (its title's key)
+    feature_group: &'static str,
+    debug_part: DebugPart,
+    /// The tool chosen on Tools (another one shows while it is turned off)
+    tool: Tool,
     fields: Vec<(Num, Entity<InputState>)>,
     packets: HashMap<String, PacketField>,
     note: Entity<InputState>,
     marked: Option<u64>,
     hid: Entity<HidSection>,
+    /// Share with Windows, under the keyboards and mice
+    shared_radio: Entity<crate::screens::shared_radio::SharedRadio>,
     receiver: Option<Entity<ReceiverTest>>,
     auracast: Option<Entity<Auracast>>,
     tws: Option<Entity<Tws>>,
@@ -225,14 +244,21 @@ impl Developer {
             }
         }));
         let hid = cx.new(|cx| HidSection::new(window, cx));
+        let shared_radio = cx.new(|cx| crate::screens::shared_radio::SharedRadio::new(window, cx));
         let mut this = Developer {
             core,
-            tab: Tab::App,
+            tab: Tab::Features,
+            tools_page: false,
+            codec_part: CodecPart::Overrides,
+            feature_group: "ui.dev.group_audio",
+            debug_part: DebugPart::Mediatek,
+            tool: Tool::Hid,
             fields,
             packets: HashMap::new(),
             note,
             marked: None,
             hid,
+            shared_radio,
             receiver: None,
             auracast: None,
             tws: None,
@@ -246,18 +272,26 @@ impl Developer {
         this.sync_packets(window, cx);
         // For looking at one screen: open another tab first
         if let Some(name) = crate::demo::dev_tab() {
-            let tab = match name.as_str() {
-                "overrides" => Tab::Overrides,
-                "vendors" => Tab::Vendors,
-                "logging" => Tab::Logging,
-                "receiver" => Tab::Receiver,
-                "auracast" => Tab::Auracast,
-                "tws" => Tab::Tws,
-                "chip" => Tab::Chip,
-                "measure" => Tab::Measure,
-                "debug" => Tab::Debug,
-                _ => Tab::App,
+            let tool = |t| (Tab::Tools, Some(t));
+            let (tab, tool) = match name.as_str() {
+                "codecs" | "overrides" => (Tab::Codecs, None),
+                "vendors" => {
+                    this.codec_part = CodecPart::Vendors;
+                    (Tab::Codecs, None)
+                }
+                "logging" => (Tab::Logging, None),
+                "debug" => (Tab::Debug, None),
+                "tools" | "hid" => tool(Tool::Hid),
+                "receiver" => tool(Tool::Receiver),
+                "auracast" => tool(Tool::Auracast),
+                "tws" => tool(Tool::Tws),
+                "chip" => tool(Tool::Chip),
+                "measure" => tool(Tool::Measure),
+                _ => (Tab::Features, None),
             };
+            if let Some(t) = tool {
+                this.tool = t;
+            }
             this.select_tab(tab, window, cx);
         }
         this
@@ -297,87 +331,171 @@ impl Developer {
         app::save_settings(move |settings| n.commit(&text, settings), cx);
     }
 
+    /// The navigation's Tools page (developer mode)
+    pub fn tools_page(window: &mut Window, cx: &mut Context<Self>) -> Developer {
+        let mut this = Developer::new(window, cx);
+        this.tab = Tab::Tools;
+        this.tools_page = true;
+        this.sync_tool(window, cx);
+        this
+    }
+
     fn select_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
-        // A tab's part lives while it is shown
-        self.receiver = (tab == Tab::Receiver).then(|| cx.new(|cx| ReceiverTest::new(window, cx)));
-        self.auracast = (tab == Tab::Auracast).then(|| cx.new(|cx| Auracast::new(window, cx)));
-        self.tws = (tab == Tab::Tws).then(|| cx.new(|cx| Tws::new(window, cx)));
-        self.chip = (tab == Tab::Chip).then(|| cx.new(|cx| ChipTools::new(window, cx)));
-        self.measure = (tab == Tab::Measure).then(|| cx.new(|cx| Measure::new(window, cx)));
+        self.sync_tool(window, cx);
         cx.notify();
     }
 
-    // ---- App settings ----
+    fn select_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
+        self.tool = tool;
+        self.sync_tool(window, cx);
+        cx.notify();
+    }
 
-    fn app_tab(&self, s: &CoreSettings, cx: &mut Context<Self>) -> Div {
+    /// The tool shown: the one chosen while Features has it on, else the
+    /// first one; none while Features has none on
+    fn shown_tool(&self, cx: &App) -> Option<Tool> {
+        let offered = self.settings(cx).map(|s| tools(&s)).unwrap_or_default();
+        if offered.contains(&self.tool) { Some(self.tool) } else { offered.first().copied() }
+    }
+
+    /// A tool's part lives while it is shown
+    fn sync_tool(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = (self.tab == Tab::Tools).then(|| self.shown_tool(cx)).flatten();
+        let wants = |t: Tool| shown == Some(t);
+        if wants(Tool::Receiver) != self.receiver.is_some() {
+            self.receiver = wants(Tool::Receiver).then(|| cx.new(|cx| ReceiverTest::new(window, cx)));
+        }
+        if wants(Tool::Auracast) != self.auracast.is_some() {
+            self.auracast = wants(Tool::Auracast).then(|| cx.new(|cx| Auracast::new(window, cx)));
+        }
+        if wants(Tool::Tws) != self.tws.is_some() {
+            self.tws = wants(Tool::Tws).then(|| cx.new(|cx| Tws::new(window, cx)));
+        }
+        if wants(Tool::Chip) != self.chip.is_some() {
+            self.chip = wants(Tool::Chip).then(|| cx.new(|cx| ChipTools::new(window, cx)));
+        }
+        if wants(Tool::Measure) != self.measure.is_some() {
+            self.measure = wants(Tool::Measure).then(|| cx.new(|cx| Measure::new(window, cx)));
+        }
+    }
+
+    // ---- Features ----
+
+    fn features_tab(&self, s: &CoreSettings, cx: &mut Context<Self>) -> Div {
+        let assume = self.core.read(cx).store.assume_supported();
         let reset = ui::button("dev-reset-all", t("ui.dev.reset_all"), ButtonKind::Default)
             .icon(icon(IconName::ArrowReset))
-            .disabled(all_default(s) && !self.core.read(cx).store.assume_supported())
+            .disabled(all_default(s) && !assume)
             .on_click(|_, _, cx| {
                 app::save_settings(reset_all, cx);
                 app::core(cx).update(cx, |core, cx| core.set_assume_supported(false, cx));
             });
+        let all = feature_groups();
+        let shown = all.iter().find(|g| g.title == self.feature_group).map_or("ui.dev.group_audio", |g| g.title);
+        let pick = ui::segmented(
+            "dev-feature-group",
+            &shown,
+            all.iter().map(|g| Choice::new(g.title, t(g.title))).collect(),
+            cx.listener(|this, g: &&'static str, _, cx| {
+                this.feature_group = g;
+                cx.notify();
+            }),
+        );
+        let groups = all.into_iter().filter(|g| g.title == shown).map(|g| {
+            let rows = g.items.into_iter().map(|FeatureItem::Setting(f)| {
+                let peripherals = f.id == "dev-feature-peripherals";
+                ui::toggle(
+                    f.id,
+                    t(f.label),
+                    f.hint.map(|h| t(h).into()),
+                    (f.get)(s),
+                    false,
+                    move |v, window, cx| {
+                        let v = *v;
+                        if peripherals {
+                            peripherals_switch(v, window, cx);
+                        } else {
+                            app::save_settings(move |s| (f.set)(s, v), cx);
+                        }
+                    },
+                    cx,
+                )
+            });
+            feature_group(rows, cx)
+        });
         tab_panel()
-            .child(ui::section(t("ui.nav.mixer"), None, cx).child(ui::toggle(
-                "dev-volume-mixer",
-                t("ui.dev.volume_mixer"),
-                Some(t("ui.dev.volume_mixer_hint").into()),
-                s.volume_mixer,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.volume_mixer = v, cx);
-                },
-                cx,
-            )))
             .child(
-                ui::section(t("ui.nav.devices"), None, cx)
-                    .child(ui::toggle(
-                        "dev-all-audio-devices",
-                        t("ui.dev.all_audio_devices"),
-                        None,
-                        s.all_audio_devices,
-                        false,
-                        |v, _, cx| {
-                            let v = *v;
-                            app::save_settings(move |s| s.all_audio_devices = v, cx);
-                        },
-                        cx,
-                    ))
-                    .child(ui::toggle(
-                        "dev-hide-cable-warning",
-                        t("ui.dev.hide_cable_warning"),
-                        None,
-                        s.vb_cable_note_hidden || s.hifi_cable_note_hidden,
-                        false,
-                        |v, _, cx| {
-                            let v = *v;
-                            app::save_settings(
-                                move |s| {
-                                    s.vb_cable_note_hidden = v;
-                                    s.hifi_cable_note_hidden = v;
-                                },
-                                cx,
-                            );
-                        },
-                        cx,
-                    )),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S4)
+                    .child(div().flex_1().min_w_0().child(ui::hint(t("ui.dev.features_hint"), cx)))
+                    .child(div().flex_none().child(reset)),
             )
-            .child(ui::section(t("update.check"), None, cx).child(ui::toggle(
-                "dev-include-alphas",
-                t("ui.dev.include_alphas"),
-                None,
-                s.include_alphas,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.include_alphas = v, cx);
-                },
-                cx,
-            )))
-            .child(self.hid.clone())
-            .child(div().flex().child(reset))
+            .child(div().flex().child(pick))
+            .children(groups)
+    }
+
+    // ---- Tools ----
+
+    fn tools_tab(&self, s: &CoreSettings, cx: &mut Context<Self>) -> Div {
+        let Some(shown) = self.shown_tool(cx) else { return tab_panel() };
+        let label = |tool: Tool| match tool {
+            Tool::Hid => t("ui.dev.peripherals_tab"),
+            Tool::Auracast => t("ui.dev.auracast"),
+            Tool::Tws => t("ui.dev.tws"),
+            Tool::Receiver => t("receiver.title"),
+            Tool::Chip => t("ui.dev.chip"),
+            Tool::Measure => t("ui.dev.measure"),
+        };
+        let choices = tools(s).into_iter().map(|tool| Choice::new(tool, label(tool))).collect();
+        let pick = ui::segmented(
+            "dev-tool",
+            &shown,
+            choices,
+            cx.listener(|this, tool: &Tool, window, cx| this.select_tool(*tool, window, cx)),
+        );
+        let part: AnyElement = match shown {
+            // Peripherals: BlueCaster's own keyboards and mice, then Windows'
+            // (sharing)
+            Tool::Hid => div()
+                .flex()
+                .flex_col()
+                .gap(theme::S4)
+                .child(self.hid.clone())
+                .child(self.shared_radio.clone())
+                .into_any_element(),
+            Tool::Receiver => self.receiver.clone().map_or_else(|| div().into_any_element(), |r| r.into_any_element()),
+            Tool::Auracast => self.auracast.clone().map_or_else(|| div().into_any_element(), |a| a.into_any_element()),
+            Tool::Tws => self.tws.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
+            Tool::Chip => self.chip.clone().map_or_else(|| div().into_any_element(), |c| c.into_any_element()),
+            Tool::Measure => self.measure.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
+        };
+        tab_panel().child(div().flex().child(pick)).child(part)
+    }
+
+    // ---- Codecs ----
+
+    fn codecs_tab(&self, snap: &Snapshot, window: &Window, cx: &mut Context<Self>) -> Div {
+        let parts = vec![
+            Choice::new(CodecPart::Overrides, t("ui.dev.codec_settings")),
+            Choice::new(CodecPart::Vendors, t("ui.dev.vendors")),
+        ];
+        let pick = ui::segmented(
+            "dev-codec-part",
+            &self.codec_part,
+            parts,
+            cx.listener(|this, part: &CodecPart, _, cx| {
+                this.codec_part = *part;
+                cx.notify();
+            }),
+        );
+        let part = match self.codec_part {
+            CodecPart::Overrides => self.overrides_tab(snap, window, cx),
+            CodecPart::Vendors => self.vendors_tab(snap, cx),
+        };
+        tab_panel().child(div().flex().child(pick)).child(part)
     }
 
     // ---- Codec settings ----
@@ -406,6 +524,8 @@ impl Developer {
         };
         tab_panel()
             .child(intro_banner(active, "ui.dev.intro", cx))
+            // One codec's own overrides are in its settings on Codecs
+            .child(ui::hint(t("ui.dev.codec_own_hint"), cx))
             .child(
                 ui::section(t("ui.nav.codecs"), None, cx)
                     .child(toggle(
@@ -430,14 +550,6 @@ impl Developer {
                         None,
                         o.ignore_sink_max,
                         |s, v| s.dev_overrides.ignore_sink_max = v,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-abr-extended",
-                        "ui.dev.abr_extended",
-                        Some("ui.dev.abr_extended_hint"),
-                        o.abr_extended,
-                        |s, v| s.dev_overrides.abr_extended = v,
                         cx,
                     )),
             )
@@ -492,48 +604,6 @@ impl Developer {
                 |s, v| s.dev_overrides.auto_mic_tick_poll = v,
                 cx,
             )))
-            .child(
-                ui::section("AAC", None, cx)
-                    .child(toggle(
-                        "dev-aac-latm-v0",
-                        "ui.dev.aac_latm_v0",
-                        Some("ui.dev.aac_latm_v0_hint"),
-                        o.aac_latm_v0,
-                        |s, v| s.dev_overrides.aac_latm_v0 = v,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-aac-config-bitrate0",
-                        "ui.dev.aac_config_bitrate0",
-                        Some("ui.dev.aac_config_bitrate0_hint"),
-                        o.aac_config_bitrate0,
-                        |s, v| s.dev_overrides.aac_config_bitrate0 = v,
-                        cx,
-                    ))
-                    .child(self.num_field(
-                        Num::AacBitrate,
-                        "ui.dev.aac_bitrate",
-                        Some("ui.dev.aac_bitrate_hint"),
-                        false,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-aac-no-peak",
-                        "ui.dev.aac_no_peak",
-                        None,
-                        o.aac_no_peak,
-                        |s, v| s.dev_overrides.aac_no_peak = v,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-aac-no-afterburner",
-                        "ui.dev.aac_no_afterburner",
-                        None,
-                        o.aac_no_afterburner,
-                        |s, v| s.dev_overrides.aac_no_afterburner = v,
-                        cx,
-                    )),
-            )
     }
 
     /// A field bound to a setting, its label and hint on the left
@@ -832,8 +902,7 @@ impl Developer {
 
     fn debug_tab(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Div {
         let d = snap.settings.dev_debug.clone();
-        let assume = self.core.read(cx).store.assume_supported();
-        let active = d != no_debug() || assume;
+        let active = d != no_debug();
         let toggle =
             |id: &'static str, key: &str, value: bool, disabled: bool, set: fn(&mut CoreSettings, bool), cx: &App| {
                 ui::toggle(
@@ -849,142 +918,134 @@ impl Developer {
                     cx,
                 )
             };
-        let presets = std::iter::once(Choice::new(String::new(), t("codec.auto")))
-            .chain(MIC_PRESETS.iter().map(|p| Choice::new((*p).to_owned(), *p)))
-            .collect();
-        let media_presets = std::iter::once(Choice::new(String::new(), t("codec.auto")))
-            .chain(MEDIA_PRESETS.iter().map(|p| Choice::new((*p).to_owned(), *p)))
-            .collect();
+        // The window's own, not saved
+        let assume = ui::toggle(
+            "dev-assume-supported",
+            t("ui.dev.assume_supported"),
+            None,
+            self.core.read(cx).store.assume_supported(),
+            false,
+            |v, _, cx| {
+                let v = *v;
+                app::core(cx).update(cx, |core, cx| core.set_assume_supported(v, cx));
+            },
+            cx,
+        );
+        let parts = vec![
+            Choice::new(DebugPart::Mediatek, t("ui.dev.mtk_section")),
+            Choice::new(DebugPart::LeAudio, t("ui.dev.le_section")),
+            Choice::new(DebugPart::Keys, t("ui.dev.keys_section")),
+        ];
+        let pick = ui::segmented(
+            "dev-debug-part",
+            &self.debug_part,
+            parts,
+            cx.listener(|this, part: &DebugPart, _, cx| {
+                this.debug_part = *part;
+                cx.notify();
+            }),
+        );
+        let part = self.debug_part;
         tab_panel()
             .child(intro_banner(active, "ui.dev.debug_intro", cx))
-            .child(
-                ui::section(t("ui.dev.mtk_section"), None, cx)
-                    .child(toggle(
-                        "dev-mtk-iso-bulk",
-                        "ui.dev.mtk_iso_bulk",
-                        d.mtk_iso_bulk,
-                        false,
-                        |s, v| s.dev_debug.mtk_iso_bulk = v,
-                        cx,
-                    ))
-                    .child(self.num_field(Num::MtkPad, "ui.dev.mtk_iso_pad", None, d.mtk_iso_bulk, cx))
-                    .child(self.num_field(
-                        Num::MtkCommand,
-                        "ui.dev.mtk_command",
-                        Some("ui.dev.mtk_command_hint"),
-                        false,
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-mtk-command-before-reset",
-                        "ui.dev.mtk_command_before_reset",
-                        d.mtk_command_before_reset,
-                        d.mtk_command.is_empty(),
-                        |s, v| s.dev_debug.mtk_command_before_reset = v,
-                        cx,
-                    ))
-                    .child(self.num_field(
-                        Num::MtkRegister,
-                        "ui.dev.mtk_register",
-                        Some("ui.dev.mtk_register_hint"),
-                        false,
-                        cx,
-                    ))
-                    .child(self.num_field(Num::MtkQueue, "ui.dev.mtk_iso_queue", None, false, cx)),
-            )
+            .child(ui::card(cx).child(ui::first_row(assume)))
+            .child(div().flex().child(pick))
+            .when(part == DebugPart::Mediatek, |x| {
+                x.child(
+                    ui::section(t("ui.dev.mtk_section"), None, cx)
+                        .child(toggle(
+                            "dev-mtk-iso-bulk",
+                            "ui.dev.mtk_iso_bulk",
+                            d.mtk_iso_bulk,
+                            false,
+                            |s, v| s.dev_debug.mtk_iso_bulk = v,
+                            cx,
+                        ))
+                        .child(self.num_field(Num::MtkPad, "ui.dev.mtk_iso_pad", None, d.mtk_iso_bulk, cx))
+                        .child(self.num_field(
+                            Num::MtkCommand,
+                            "ui.dev.mtk_command",
+                            Some("ui.dev.mtk_command_hint"),
+                            false,
+                            cx,
+                        ))
+                        .child(toggle(
+                            "dev-mtk-command-before-reset",
+                            "ui.dev.mtk_command_before_reset",
+                            d.mtk_command_before_reset,
+                            d.mtk_command.is_empty(),
+                            |s, v| s.dev_debug.mtk_command_before_reset = v,
+                            cx,
+                        ))
+                        .child(self.num_field(
+                            Num::MtkRegister,
+                            "ui.dev.mtk_register",
+                            Some("ui.dev.mtk_register_hint"),
+                            false,
+                            cx,
+                        ))
+                        .child(self.num_field(Num::MtkQueue, "ui.dev.mtk_iso_queue", None, false, cx)),
+                )
+            })
             // LE Audio stream experiments: the CIG's latency, RTN and packing,
             // the microphone preset, where the retry without the microphone
             // runs. Empty fields keep what BlueCaster plans.
-            .child(
-                ui::section(t("ui.dev.le_section"), None, cx)
-                    .child(ui::hint(t("ui.dev.le_section_hint"), cx))
-                    .child(self.num_field(Num::LeLatencyCToP, "ui.dev.le_latency_c_to_p", None, false, cx))
-                    .child(self.num_field(Num::LeLatencyPToC, "ui.dev.le_latency_p_to_c", None, false, cx))
-                    .child(self.num_field(Num::LeRtnCToP, "ui.dev.le_rtn_c_to_p", None, false, cx))
-                    .child(self.num_field(Num::LeRtnPToC, "ui.dev.le_rtn_p_to_c", None, false, cx))
-                    .child(toggle(
-                        "dev-le-interleaved",
-                        "ui.dev.le_interleaved",
-                        d.le_interleaved,
-                        false,
-                        |s, v| s.dev_debug.le_interleaved = v,
-                        cx,
-                    ))
-                    .child(self.num_field(
-                        Num::LeBufferMargin,
-                        "ui.dev.le_buffer_margin",
-                        Some("ui.dev.le_buffer_margin_hint"),
-                        false,
-                        cx,
-                    ))
-                    // On unless turned off: saved as le_realign_off
-                    .child(toggle(
-                        "dev-le-realign",
-                        "ui.dev.le_realign",
-                        !d.le_realign_off,
-                        false,
-                        |s, v| s.dev_debug.le_realign_off = !v,
-                        cx,
-                    ))
-                    .child(ui::field(
-                        t("ui.dev.le_media_preset"),
-                        None,
-                        None,
-                        ui::select(
-                            "dev-le-media-preset",
-                            &d.le_media_preset,
-                            media_presets,
+            .when(part == DebugPart::LeAudio, |x| {
+                x.child(
+                    ui::section(t("ui.dev.le_section"), None, cx)
+                        .child(ui::hint(t("ui.dev.le_section_hint"), cx))
+                        .child(self.num_field(Num::LeLatencyCToP, "ui.dev.le_latency_c_to_p", None, false, cx))
+                        .child(self.num_field(Num::LeLatencyPToC, "ui.dev.le_latency_p_to_c", None, false, cx))
+                        .child(self.num_field(Num::LeRtnCToP, "ui.dev.le_rtn_c_to_p", None, false, cx))
+                        .child(self.num_field(Num::LeRtnPToC, "ui.dev.le_rtn_p_to_c", None, false, cx))
+                        .child(toggle(
+                            "dev-le-interleaved",
+                            "ui.dev.le_interleaved",
+                            d.le_interleaved,
                             false,
-                            |v: &String, _, cx| {
-                                let v = v.clone();
-                                app::save_settings(move |s| s.dev_debug.le_media_preset = v, cx);
-                            },
-                        ),
-                        cx,
-                    ))
-                    .child(ui::field(
-                        t("ui.dev.le_mic_preset"),
-                        None,
-                        None,
-                        ui::select("dev-le-mic-preset", &d.le_mic_preset, presets, false, |v: &String, _, cx| {
-                            let v = v.clone();
-                            app::save_settings(move |s| s.dev_debug.le_mic_preset = v, cx);
-                        }),
-                        cx,
-                    ))
-                    .child(toggle(
-                        "dev-le-mic-retry",
-                        "ui.dev.le_mic_retry_same_link",
-                        d.le_mic_retry_same_link,
-                        false,
-                        |s, v| s.dev_debug.le_mic_retry_same_link = v,
-                        cx,
-                    )),
-            )
-            .child(
-                ui::section(t("ui.dev.keys_section"), None, cx)
-                    .child(toggle(
-                        "dev-le-keys-to-windows",
-                        "ui.dev.le_keys_to_windows",
-                        d.le_keys_to_windows,
-                        false,
-                        |s, v| s.dev_debug.le_keys_to_windows = v,
-                        cx,
-                    ))
-                    .children(self.keys_compare(snap, cx)),
-            )
-            .child(ui::section(t("ui.dev.window_section"), None, cx).child(ui::toggle(
-                "dev-assume-supported",
-                t("ui.dev.assume_supported"),
-                None,
-                assume,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::core(cx).update(cx, |core, cx| core.set_assume_supported(v, cx));
-                },
-                cx,
-            )))
+                            |s, v| s.dev_debug.le_interleaved = v,
+                            cx,
+                        ))
+                        .child(self.num_field(
+                            Num::LeBufferMargin,
+                            "ui.dev.le_buffer_margin",
+                            Some("ui.dev.le_buffer_margin_hint"),
+                            false,
+                            cx,
+                        ))
+                        // On unless turned off: saved as le_realign_off
+                        .child(toggle(
+                            "dev-le-realign",
+                            "ui.dev.le_realign",
+                            !d.le_realign_off,
+                            false,
+                            |s, v| s.dev_debug.le_realign_off = !v,
+                            cx,
+                        ))
+                        .child(toggle(
+                            "dev-le-mic-retry",
+                            "ui.dev.le_mic_retry_same_link",
+                            d.le_mic_retry_same_link,
+                            false,
+                            |s, v| s.dev_debug.le_mic_retry_same_link = v,
+                            cx,
+                        )),
+                )
+            })
+            .when(part == DebugPart::Keys, |x| {
+                x.child(
+                    ui::section(t("ui.dev.keys_section"), None, cx)
+                        .child(toggle(
+                            "dev-le-keys-to-windows",
+                            "ui.dev.le_keys_to_windows",
+                            d.le_keys_to_windows,
+                            false,
+                            |s, v| s.dev_debug.le_keys_to_windows = v,
+                            cx,
+                        ))
+                        .children(self.keys_compare(snap, cx)),
+                )
+            })
     }
 
     /// The adapters the comparison can be run for, and the one chosen
@@ -1096,6 +1157,12 @@ fn tab_panel() -> Div {
     div().flex().flex_col().gap(theme::S4)
 }
 
+/// A group of Features: its small heading, then its switches
+fn feature_group(rows: impl Iterator<Item = Div>, cx: &App) -> Div {
+    // The first line without its top border, as other cards
+    ui::card(cx).children(rows.enumerate().map(|(i, r)| if i == 0 { ui::first_row(r) } else { r }))
+}
+
 /// A tab's intro, a warning while anything on it is changed
 fn intro_banner(active: bool, intro: &str, cx: &App) -> gpui_kit::Stateful<Div> {
     if active {
@@ -1108,28 +1175,22 @@ fn intro_banner(active: bool, intro: &str, cx: &App) -> gpui_kit::Stateful<Div> 
 impl Render for Developer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
+        // A tool turned off in Features while it was shown: the first one
+        self.sync_tool(window, cx);
+        if self.tools_page {
+            return ui::page("tools", t("ui.dev.tools")).child(self.tools_tab(&snap.settings, cx)).into_any_element();
+        }
         let tabs = vec![
-            Choice::new(Tab::App, t("ui.dev.app_settings")).icon(IconName::Settings),
-            Choice::new(Tab::Overrides, t("ui.dev.codec_settings")).icon(IconName::Wrench),
-            Choice::new(Tab::Vendors, t("ui.dev.vendors")).icon(IconName::Headphones),
+            Choice::new(Tab::Features, t("ui.dev.features")).icon(IconName::Settings),
+            Choice::new(Tab::Codecs, t("ui.nav.codecs")).icon(IconName::Wrench),
             Choice::new(Tab::Logging, t("ui.dev.logging")).icon(IconName::Record),
-            Choice::new(Tab::Receiver, t("receiver.title")).icon(IconName::Beaker),
-            Choice::new(Tab::Auracast, t("ui.dev.auracast")).icon(IconName::Pulse),
-            Choice::new(Tab::Tws, t("ui.dev.tws")).icon(IconName::Headphones),
-            Choice::new(Tab::Chip, t("ui.dev.chip")).icon(IconName::UsbStick),
-            Choice::new(Tab::Measure, t("ui.dev.measure")).icon(IconName::Flash),
             Choice::new(Tab::Debug, t("ui.dev.debug")).icon(IconName::Layer),
         ];
         let panel: AnyElement = match self.tab {
-            Tab::App => self.app_tab(&snap.settings, cx).into_any_element(),
-            Tab::Overrides => self.overrides_tab(&snap, window, cx).into_any_element(),
-            Tab::Vendors => self.vendors_tab(&snap, cx).into_any_element(),
+            Tab::Features => self.features_tab(&snap.settings, cx).into_any_element(),
+            Tab::Codecs => self.codecs_tab(&snap, window, cx).into_any_element(),
+            Tab::Tools => self.tools_tab(&snap.settings, cx).into_any_element(),
             Tab::Logging => self.logging_tab(&snap, cx).into_any_element(),
-            Tab::Receiver => self.receiver.clone().map_or_else(|| div().into_any_element(), |r| r.into_any_element()),
-            Tab::Auracast => self.auracast.clone().map_or_else(|| div().into_any_element(), |a| a.into_any_element()),
-            Tab::Tws => self.tws.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
-            Tab::Chip => self.chip.clone().map_or_else(|| div().into_any_element(), |c| c.into_any_element()),
-            Tab::Measure => self.measure.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
             Tab::Debug => self.debug_tab(&snap, cx).into_any_element(),
         };
         ui::page("developer", t("ui.nav.developer"))
@@ -1146,3 +1207,17 @@ impl Render for Developer {
 
 #[cfg(test)]
 mod interaction_tests;
+
+/// Developer > Features > Peripherals: on after the confirmation of
+/// keyboards and mice; off at once, through the question of keyboards and
+/// mice while they are on (they go off with it)
+fn peripherals_switch(on: bool, window: &mut Window, cx: &mut App) {
+    let off = || app::save_settings(|s| s.dev_features.peripherals = false, cx);
+    if on {
+        open_peripherals_dialog(window, cx);
+    } else if ui_model::view::hid::hid_on(app::core(cx).read(cx).snap().map(|s| &s.settings)) {
+        hid_off_dialog_then(|cx| app::save_settings(|s| s.dev_features.peripherals = false, cx), window, cx);
+    } else {
+        off();
+    }
+}

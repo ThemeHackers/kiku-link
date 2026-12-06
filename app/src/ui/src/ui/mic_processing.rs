@@ -41,9 +41,9 @@ pub type MicProcessingSave = Rc<dyn Fn(MicProcessing, &mut App) -> Task<bool>>;
 /// true, with it again on false (and when the dialog closes); nothing saved
 pub type MicProcessingBypass = Rc<dyn Fn(bool, &mut App)>;
 
-/// A line saying whether the processing is on, with the dialog behind it,
-/// under a hairline
-/// (`off`: the microphone is Off, the line disabled)
+/// A line saying whether the processing is on, with the dialog behind it
+/// (`off`: the microphone is Off, the line disabled); the caller draws the
+/// hairline above it
 pub fn mic_processing_row(
     id: impl Into<ElementId>,
     value: &MicProcessing,
@@ -51,8 +51,8 @@ pub fn mic_processing_row(
     source: MicProcessingSource,
     on_change: MicProcessingSave,
     cx: &App,
-) -> gpui_kit::Div {
-    ui::nav_rule(processing_row(id, value, off, source, on_change, None, cx), cx)
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    processing_row(id, value, off, source, on_change, None, cx)
 }
 
 /// As [`mic_processing_row`] for a call codec's own processing: no on/off
@@ -371,7 +371,7 @@ impl Render for MicProcessingControls {
         let slider_off = sliders_disabled(&p, disabled);
         let this = cx.entity().downgrade();
         if self.bypass.is_some() {
-            let mut out = div().flex().flex_col().child(ui::toggle(
+            let mut out = div().flex().flex_col().gap(theme::S3).child(ui::toggle(
                 "mic-processing-bypass",
                 t("ui.bypass"),
                 Some(t("ui.bypass_hint").into()),
@@ -395,7 +395,7 @@ impl Render for MicProcessingControls {
             }
             return out;
         }
-        let mut out = div().flex().flex_col().child(ui::toggle(
+        let mut out = div().flex().flex_col().gap(theme::S3).child(ui::toggle(
             "mic-processing-enable",
             t("ui.mic_processing_enable"),
             None,

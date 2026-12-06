@@ -946,7 +946,7 @@ impl Inner {
         // What went over the air before a failure or a lost connection; not
         // for a refusal by a setting, which sent nothing (a tester's clicks
         // on a refused device saved 7 and pushed the useful ones out)
-        let refusal = matches!(msg.key, "error.le_audio_disabled" | "error.le_audio_developer");
+        let refusal = msg.key == "error.le_audio_disabled";
         self.settle_repair(state, refusal);
         // A microphone that did not open (playback goes on): what went over
         // the air too
@@ -1144,9 +1144,9 @@ impl Inner {
         !id.is_empty() && !crate::adapter::chosen_present(&id, self.adapter_filter())
     }
 
-    /// Settings::adapter_filter
+    /// Settings::adapter_filter as it applies (outside developer mode: on)
     fn adapter_filter(&self) -> bool {
-        self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter_on()
     }
 
     /// The broadcast's stack is up: the adapter it opened is the one a
@@ -1905,7 +1905,7 @@ pub struct Service {
 /// The saved AFH policy, as a stack runs it: the experimental "blend-*"
 /// only in developer mode (the CLI's --afh is taken as given)
 fn afh_policy(settings: &Settings) -> &str {
-    bt_host::afh::effective_policy(&settings.afh, settings.debug_mode)
+    bt_host::afh::effective_policy(&settings.afh, settings.afh_blend())
 }
 
 /// The developer overrides (and the health log's interval) count only while
@@ -1948,6 +1948,7 @@ fn apply_dev_overrides(settings: &Settings) {
     crate::le_stream::set_debug(crate::le_stream::LeDebug {
         mic_preset: debug.le_mic_preset.clone(),
         media_preset: debug.le_media_preset.clone(),
+        game_context: debug.le_game_context,
         retry_same_link: debug.le_mic_retry_same_link,
     });
 }
@@ -3194,7 +3195,12 @@ mod tests {
 
     #[test]
     fn afh_blend_runs_only_in_developer_mode() {
-        let s = |afh: &str, debug_mode| Settings { afh: afh.into(), debug_mode, ..Default::default() };
+        let s = |afh: &str, debug_mode| Settings {
+            afh: afh.into(),
+            debug_mode,
+            dev_features: ipc::DevFeatures::ALL_ON,
+            ..Default::default()
+        };
         assert_eq!(afh_policy(&s("blend-medium", true)), "blend-medium");
         assert_eq!(afh_policy(&s("blend-medium", false)), "auto");
         assert_eq!(afh_policy(&s("6,11", false)), "6,11");

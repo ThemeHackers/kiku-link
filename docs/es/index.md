@@ -62,8 +62,8 @@ Los valores de latencia son cifras típicas, no medidas con BlueCaster.
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅ (solo música, si lo elige) |
 | Opus 05 (Opus propio de PipeWire) | ❌ | ❌ | ✅ (solo hacia dispositivos PipeWire) | ✅ (modo de desarrollador, [detalles](advanced#opus-05)) |
-| SSC (códec de Samsung para los Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 modo de desarrollador ([detalles](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ con hardware LE Audio | ✅ | 🧪 modo de desarrollador ([detalles](usage#le-audio)) |
+| SSC (códec de Samsung para los Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 (si lo elige, [detalles](advanced#ssc)) |
+| LC3 (LE Audio) | ❌ | ✅ con hardware LE Audio | ✅ | 🧪 ([detalles](usage#le-audio)) |
 
 ✅ compatible · 🧪 experimental · ❌ no compatible. «Integrado» es el audio Bluetooth propio del sistema operativo, sin BlueCaster. La columna de Ubuntu corresponde a Ubuntu 26.04.
 
@@ -79,7 +79,7 @@ Los valores de latencia son cifras típicas, no medidas con BlueCaster.
 | Opus | Opus A2DP de Android, 48 kHz, 256 kbps estéreo. Automático lo coloca detrás de aptX Adaptive |
 | SBC XQ | Confirmado con unos Sony WH-1000XM4 (552 kbps). Si los auriculares lo rechazan, BlueCaster usa SBC |
 | FastStream | Solo música. Automático nunca lo elige |
-| SSC | Para los Galaxy Buds. Confirmado con unos Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps). Solo en modo de desarrollador. Automático nunca lo elige |
+| SSC | Para los Galaxy Buds. Confirmado con unos Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps). Automático nunca lo elige |
 
 {: .warning }
 **aptX HD, aptX Low Latency, Opus, Opus 05 y FastStream** aún no se han probado con auriculares reales.
@@ -105,7 +105,7 @@ Con **Dispositivo predeterminado**, el sonido también se sigue oyendo por los a
 - **Actualizaciones automáticas** que esperan a que se desconecte el dispositivo de audio ([Uso](usage#updates))
 - **Diagnóstico** para informes de errores
 - **12 idiomas**: inglés, japonés, chino simplificado / tradicional, coreano, alemán, francés, español, ucraniano, ruso, turco y portugués de Brasil
-- **LE Audio** (experimental, modo de desarrollador) ([Uso](usage#le-audio))
+- **LE Audio** (experimental) ([Uso](usage#le-audio))
 
 ## Cómo funciona
 

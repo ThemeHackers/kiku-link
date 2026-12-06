@@ -21,6 +21,7 @@ pub mod receiver_test;
 pub mod service_addon;
 pub mod settings;
 pub mod setup;
+pub mod shared_radio;
 pub mod status;
 pub mod tws;
 
@@ -34,6 +35,7 @@ pub fn open(name: RouteName, window: &mut Window, cx: &mut App) -> AnyView {
         RouteName::Settings => cx.new(|cx| settings::Settings::new(window, cx)).into(),
         RouteName::Adapter => cx.new(|cx| adapter::Adapter::new(window, cx)).into(),
         RouteName::Developer => cx.new(|cx| developer::Developer::new(window, cx)).into(),
+        RouteName::Tools => cx.new(|cx| developer::Developer::tools_page(window, cx)).into(),
         RouteName::About => cx.new(|cx| about::About::new(window, cx)).into(),
         RouteName::Mixer => cx.new(|cx| mixer::Mixer::new(window, cx)).into(),
         RouteName::Diagnostics => cx.new(|cx| diagnostics::Diagnostics::new(window, cx)).into(),

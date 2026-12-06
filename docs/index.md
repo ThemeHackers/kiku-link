@@ -60,8 +60,8 @@ Latency values are typical figures, not measured with BlueCaster.
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅ (music only, when you choose it) |
 | Opus 05 (PipeWire's own Opus) | ❌ | ❌ | ✅ (to PipeWire devices only) | ✅ (developer mode, [details](advanced#opus-05)) |
-| SSC (Samsung's codec for Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 developer mode ([details](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ with LE Audio hardware | ✅ | 🧪 developer mode ([details](usage#le-audio)) |
+| SSC (Samsung's codec for Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 (when you choose it, [details](advanced#ssc)) |
+| LC3 (LE Audio) | ❌ | ✅ with LE Audio hardware | ✅ | 🧪 ([details](usage#le-audio)) |
 
 ✅ supported · 🧪 experimental · ❌ not supported. "Built-in" means the OS's own Bluetooth audio, without BlueCaster. The Ubuntu column shows Ubuntu 26.04.
 
@@ -77,7 +77,7 @@ Latency values are typical figures, not measured with BlueCaster.
 | Opus | Android's A2DP Opus, 48 kHz, 256 kbps stereo. Auto ranks it below aptX Adaptive |
 | SBC XQ | Confirmed with a Sony WH-1000XM4 (552 kbps). Falls back to SBC if the headphones refuse it |
 | FastStream | Music only. Auto never picks it |
-| SSC | For Galaxy Buds. Confirmed with Galaxy Buds 2 (48 kHz, 24-bit, 192 kbps). Developer mode only. Auto never picks it |
+| SSC | For Galaxy Buds. Confirmed with Galaxy Buds 2 (48 kHz, 24-bit, 192 kbps). Auto never picks it |
 
 {: .warning }
 **aptX HD, aptX Low Latency, Opus, Opus 05 and FastStream** have not yet been tested with real headphones.
@@ -103,7 +103,7 @@ With **Default device**, the sound also keeps playing on the PC's speakers. See 
 - **Automatic updates** that wait until the audio device disconnects ([Usage](usage#updates))
 - **Diagnostics** for bug reports
 - **12 languages**: English, Japanese, Simplified / Traditional Chinese, Korean, German, French, Spanish, Ukrainian, Russian, Turkish and Brazilian Portuguese
-- **LE Audio** (experimental, developer mode) ([Usage](usage#le-audio))
+- **LE Audio** (experimental) ([Usage](usage#le-audio))
 
 ## How It Works
 

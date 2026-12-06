@@ -27,7 +27,7 @@ pub const FS_SMALL: Pixels = px(13.);
 pub const FS_BODY: Pixels = px(15.);
 pub const FS_LARGE: Pixels = px(17.);
 pub const FS_TITLE: Pixels = px(21.);
-pub const FS_PAGE: Pixels = px(30.);
+pub const FS_PAGE: Pixels = px(26.);
 
 /// Spacing (the 4 px grid: --s1 .. --s8)
 pub const S1: Pixels = px(4.);

@@ -1720,6 +1720,8 @@ fn start_pipeline(
             })),
             media_eq: Some(crate::media_eq::handle()),
             crossfeed: Some(crate::crossfeed::handle()),
+            // The profile's Swap L/R, as on LE Audio (one stream at a time)
+            swap: Some(crate::le_channels::handle()),
             mix,
             channel_mask: mask,
         },

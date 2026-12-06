@@ -54,7 +54,7 @@ Com o AFH em Automático, o BlueCaster instrui o adaptador a evitar o canal do W
 
 1. Descubra o canal na página de administração do roteador ou com um app analisador de Wi-Fi.
 2. Se o canal mudar automaticamente, defina um canal fixo no roteador.
-3. Insira o canal em **Adaptadores > Evitar canais Wi-Fi > Manual**, por exemplo `6` ou `11`.
+3. Insira o canal em **Adaptadores > Rádio > Evitar canais Wi-Fi > Manual**, por exemplo `6` ou `11`.
 
 Em um dos relatos, essa mudança reduziu as perdas do LDAC a 990 kbps de cerca de 1.700 pacotes em 5 minutos para 33 em 15 minutos. Consulte [Qualidade da conexão e AFH](usage#link-quality).
 

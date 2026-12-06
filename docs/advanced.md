@@ -26,10 +26,9 @@ Tools for testing devices, tuning the link and checking what BlueCaster sends. M
 
 - the [Developer](#developer) screen
 - the SBC **Frame setup** in the codec settings (see [Codec options](#developer-codec-options))
-- the **Opus (PipeWire)** and **SSC** codecs
+- the **Opus (PipeWire)** codec
 - the pairing keys under the **Services** tag on **Audio Devices** (see [Services and Pairing Keys](#shared-pairing))
 - **Read chip info** on **Adapters** (see [Chip](#developer-chip))
-- LE Audio (see [LE Audio](usage#le-audio))
 - more details in the log
 
 ## Developer {#developer}
@@ -164,8 +163,7 @@ As an A2DP sink, PipeWire has decoded Opus 05 since 0.3.57 and Android's Opus (`
 ### SSC {#ssc}
 
 - The **SSC** card is Samsung's codec for Galaxy Buds. SSC stands for Samsung Scalable Codec; Samsung calls the 24-bit modes Samsung Seamless Codec.
-- The card appears in developer mode only.
-- BlueCaster uses SSC only when you choose it, wherever its card is. Without developer mode, SSC is not used even when chosen.
+- BlueCaster uses SSC only when you choose it, wherever its card is.
 - SSC plays on Galaxy Buds 2 (see [Verified Hardware](hardware#headphones)). Other Galaxy Buds models have not been tested yet.
 
 | Sample rate | Bit depth | Bit rate | With ABR |

@@ -158,7 +158,7 @@ pub fn picked_codec<O: AsRef<str>>(snap: &Snapshot, entry: &AudioEntry, auto_all
     let codec = card_of(&p.codec, &p.quality).to_owned();
     // Outside developer mode its codecs are left out, as the core does: one
     // chosen is used as one the device does not offer, never asked for anyway
-    let developer = snap.settings.developer_mode;
+    let developer = crate::view::developer::developer_codecs(&snap.settings);
     let known = offered_codecs(known_codecs(&snap.devices, &entry.address), developer);
     let blocked = !developer && developer_only(&codec);
     // One it may offer once chosen stays chosen (issue #30)
@@ -219,6 +219,9 @@ pub struct CardView {
     pub selected: bool,
     /// Its tag (None: untagged)
     pub support: Option<CodecSupport>,
+    /// Hidden by the user (DeviceModes.codecs_off): left out on Home,
+    /// tagged here
+    pub hidden: bool,
 }
 
 /// A device's music codec cards (DeviceCodecs)
@@ -248,9 +251,11 @@ pub fn device_cards(
     let shown = shown_profile(snap, entry);
     let order: Vec<&'static str> = drag_order.map(<[_]>::to_vec).unwrap_or_else(|| card_order(&shown.codec_order));
     let picked = picked_codec(snap, entry, auto_all, &order);
+    let off = crate::profile::device_modes(&snap.settings, &entry.address).codecs_off;
     // Opus 05's and SSC's cards only in developer mode (issue #86); hidden,
-    // they keep their place in the order
-    let ids: Vec<&'static str> = offered_codecs(&order, snap.settings.developer_mode)
+    // they keep their place in the order. The codecs the user hid stay,
+    // tagged: Home leaves them out, this page is the way back.
+    let ids: Vec<&'static str> = offered_codecs(&order, crate::view::developer::developer_codecs(&snap.settings))
         .into_iter()
         .filter(|id| codec_shown(id, picked.as_deref(), known, hide, on_request))
         .collect();
@@ -266,6 +271,7 @@ pub fn device_cards(
                 selected: picked.as_deref() == Some(id),
                 // Only supported codecs shown: no "Supported" tag on each
                 support: if hide && support == CodecSupport::Offered { None } else { Some(support) },
+                hidden: hidden_by_user(&off, id),
             }
         })
         .collect();
@@ -309,6 +315,20 @@ pub fn moved_by(
     let to = usize::try_from(at as i64 + i64::from(by)).ok()?;
     let over = shown.get(to)?;
     Some((placed(order, id, over), to + 1))
+}
+
+/// Both modes: the LE Audio cards are a block before or after the classic
+/// ones, and the side first is the one the device connects with first.
+/// Alt+arrow on `le_card`'s card at the end of its side (`by` -1 or 1):
+/// Some(LE Audio first) when it moves past the other side, else None.
+pub fn side_moved(le_first: bool, le_card: bool, by: i32) -> Option<bool> {
+    // Moving toward the other side, which is ahead (-1) or behind (1)
+    let other_ahead = le_first != le_card;
+    match (by < 0, other_ahead) {
+        (true, true) => Some(le_card),
+        (false, false) => Some(!le_card),
+        _ => None,
+    }
 }
 
 // ---- the microphone's codec (issue #86) ---------------------------------------
@@ -391,17 +411,46 @@ pub const VOICE_CARDS: [FixedCard; 3] = [
 ];
 
 /// LE Audio's: LC3 as the device offers it best (the default), or its low
-/// latency configuration (the profile's le_low_latency), or a preset
-/// chosen by hand (the profile's le_preset)
-pub const LE_CARDS: [FixedCard; 3] = [
-    fixed("lc3", "codec.lc3", (4, 3, 4), None, None),
-    fixed("lc3_ll", "codec.lc3_ll", (3, 5, 3), None, None),
-    fixed("lc3_manual", "codec.lc3_manual", (4, 4, 4), None, None),
-];
+/// latency configuration (the profile's le_low_latency). A preset chosen
+/// by hand is a developer override in their settings.
+pub const LE_CARDS: [FixedCard; 2] =
+    [fixed("lc3", "codec.lc3", (4, 3, 4), None, None), fixed("lc3_ll", "codec.lc3_ll", (3, 5, 3), None, None)];
 
 /// A hearing aid's (ASHA, a proof of concept): G.722 at 16 kHz, 64 kbit/s
 /// for each one, nothing to choose
 pub const HEARING_AID_CARDS: [FixedCard; 1] = [fixed("g722", "codec.g722", (2, 3, 4), Some(16000), Some(64))];
+
+/// The user hid the codec's card (DeviceModes.codecs_off, which Home's
+/// codec list leaves out too)
+pub fn hidden_by_user(off: &[String], id: &str) -> bool {
+    off.iter().any(|c| c == id)
+}
+
+/// LE Audio's cards, each with whether the user hid it (tagged here, left
+/// out on Home)
+pub fn le_cards(off: &[String]) -> Vec<(FixedCard, bool)> {
+    LE_CARDS.iter().map(|c| (*c, hidden_by_user(off, c.id))).collect()
+}
+
+/// A device saved on both sides, its cards in one list: the LE Audio side
+/// is the one shown chosen (streaming now, else the one it connects in
+/// first, as Home's list has it)
+pub fn le_side_chosen(snap: &Snapshot, address: &str) -> bool {
+    use crate::profile::{device_modes, dual_mode_on, first_le, le_mode, side_in_use};
+    match side_in_use(snap) {
+        Some((a, le)) if a.eq_ignore_ascii_case(address) => le,
+        _ if dual_mode_on(&snap.settings) => first_le(&device_modes(&snap.settings, address)),
+        _ => le_mode(&snap.settings) == "le",
+    }
+}
+
+/// A classic device's call codec cards are shown: while its microphone is
+/// used (headset mode Auto or On, `headset_mic`: Profile.headset_mic) or
+/// its call link is open, and always with developer mode's "Show
+/// unsupported features" (`show_all`)
+pub fn calls_shown(headset_mic: &str, call_open: bool, show_all: bool) -> bool {
+    show_all || call_open || crate::profile::headset_mode(headset_mic, true) != crate::profile::HeadsetMode::Off
+}
 
 /// The call codec cards shown and their tags: the one the link uses, those
 /// the headphones list (CVSD always: every headset has it), and with `hide`
@@ -1001,7 +1050,7 @@ pub fn settings_view(v: &CodecChoice, props: &SettingsProps) -> SettingsView {
 
     SettingsView {
         title: t!("ui.profile.codec_settings", &name),
-        listed: listed.then(|| (t!("ui.profile.codec_options_listed", props.device_name), !v.unlisted_options)),
+        listed: listed.then(|| (t("ui.profile.codec_options_listed"), !v.unlisted_options)),
         quality,
         rate,
         depth,

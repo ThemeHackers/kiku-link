@@ -218,7 +218,7 @@ pub struct DualPicker {
 }
 
 /// LE Audio's codec cards on a device's list (both modes)
-pub const LE_CHOICES: [&str; 3] = ["lc3", "lc3_ll", "lc3_manual"];
+pub const LE_CHOICES: [&str; 2] = ["lc3", "lc3_ll"];
 
 /// Both modes (Settings.le_mode "both"): the codecs of a device with both
 /// sides in one list, classic and LE Audio apart, a codec of the other side
@@ -261,7 +261,7 @@ pub struct CodecPicker {
 /// Auto-select off, which is turned back on on Codecs. An LE Audio device
 /// has LC3 only (no list: the window shows the name).
 pub fn codec_picker(snap: &Snapshot, entry: &AudioEntry) -> CodecPicker {
-    let developer = snap.settings.developer_mode;
+    let developer = crate::view::developer::developer_codecs(&snap.settings);
     let auto_all = snap.settings.auto_codec;
     let codec = entry_codec(snap, entry);
     let order = picker_order(entry, auto_all);

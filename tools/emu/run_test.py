@@ -515,8 +515,7 @@ NEGOTIATION = {
     # identity address kept (CTKD_CASES); the next connection, from a sink
     # that lists SMP over BR/EDR only from then on; none from a sink without
     # it, one that refuses or one that never answers; with developer mode
-    # off or LE Audio off too (the keys do not depend on LE Audio: SM
-    # alone, nothing of LE Audio set up); the stream as always
+    # off too (LE Audio runs for everyone); the stream as always
     'ctkd': ('sbc', CTKD_SINK, 'sbc', ['--sessions', '2']),
     'ctkd-next-connection': ('sbc', CTKD_SINK + ['--ctkd-from', '2', '--ctkd-public-identity'], 'sbc',
                              ['--sessions', '3']),
@@ -524,7 +523,6 @@ NEGOTIATION = {
     'ctkd-refused': ('sbc', CTKD_SINK + ['--ctkd-refuse'], 'sbc', []),
     'ctkd-silent': ('sbc', CTKD_SINK + ['--ctkd-silent'], 'sbc', []),
     'ctkd-developer-off': ('sbc', CTKD_SINK, 'sbc', []),
-    'ctkd-le-off': ('sbc', CTKD_SINK, 'sbc', []),
     # The capture in the session agent (--session-agent, or its first name
     # --capture-agent: the test tone made there, its PCM through shared
     # memory, requests over the agent pipe): the decoded tone shows it
@@ -581,7 +579,6 @@ DEV_SETTINGS = {
     'ctkd-refused': CTKD_ON,
     'ctkd-silent': CTKD_ON,
     'ctkd-developer-off': {'debug_mode': False, 'le_audio_experimental': True},
-    'ctkd-le-off': {'debug_mode': True, 'le_audio_experimental': False},
 }
 QUALITY_ON, QUALITY_OFF = 'Huawei control: 2BA2 010101', 'Huawei control: 2BA2 010100'
 HI_RES_ON, HI_RES_OFF, HI_RES_CODEC = 'OPPO control: 0403 1801', 'OPPO control: 0403 1800', 'OPPO control: 041A 080100'
@@ -709,14 +706,10 @@ LOG_CHECKS = {
                     # first and the next connection asks again (NotAsked)
                     ('bluecaster.log', f'CTKD: no LE keys from {SINK_ADDRESS} (', 1)],
     'ctkd-developer-off': [('bluecaster.log', CTKD_GIVEN, 1), ('sink.log', 'CTKD: keys LTK', 1),
-                           ('bluecaster.log', 'LE keys: initializing', True),
-                           ('bluecaster.log', 'LE Audio: initializing', False)],
-    'ctkd-le-off': [('bluecaster.log', CTKD_GIVEN, 1), ('sink.log', 'CTKD: keys LTK', 1),
-                    ('bluecaster.log', 'LE keys: initializing', True),
-                    ('bluecaster.log', 'LE Audio: initializing', False)],
+                           ('bluecaster.log', 'LE Audio: initializing', True)],
 }
 # Cases whose LE keys BlueCaster keeps must equal the sink's (ctkd_check)
-CTKD_CASES = {'ctkd', 'ctkd-next-connection', 'ctkd-developer-off', 'ctkd-le-off'}
+CTKD_CASES = {'ctkd', 'ctkd-next-connection', 'ctkd-developer-off'}
 TONES = ((1000.0, 0.5), (1500.0, 0.5))  # (frequency, amplitude) per channel, as --test-tone
 # The EQ points (Hz, dB, Q; peaking) of the NEGOTIATION cases that turn it on
 EQ_POINTS = {'sbc-eq': [(1500.0, -6.0, 2.0)], 'aac-eq': [(1000.0, 6.0, 4.0)], 'aptxhd-eq': [(1000.0, 6.0, 4.0)]}

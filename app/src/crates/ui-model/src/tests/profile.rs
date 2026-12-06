@@ -163,6 +163,7 @@ fn device(name: &str, is_virtual: bool, is_default: bool) -> AudioDevice {
         mix_bits: None,
         capture_name: None,
         capture_rate: None,
+        capture_is_default: false,
     }
 }
 

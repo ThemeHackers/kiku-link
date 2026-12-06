@@ -62,8 +62,8 @@ Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅ (musique uniquement, si vous le choisissez) |
 | Opus 05 (Opus propre à PipeWire) | ❌ | ❌ | ✅ (uniquement vers des appareils PipeWire) | ✅ (mode développeur, [détails](advanced#opus-05)) |
-| SSC (codec de Samsung pour les Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 mode développeur ([détails](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ avec du matériel LE Audio | ✅ | 🧪 mode développeur ([détails](usage#le-audio)) |
+| SSC (codec de Samsung pour les Galaxy Buds) | ❌ | ❌ | ❌ | 🧪 (si vous le choisissez, [détails](advanced#ssc)) |
+| LC3 (LE Audio) | ❌ | ✅ avec du matériel LE Audio | ✅ | 🧪 ([détails](usage#le-audio)) |
 
 ✅ pris en charge · 🧪 expérimental · ❌ non pris en charge. « Natif » désigne l'audio Bluetooth propre au système, sans BlueCaster. La colonne Ubuntu correspond à Ubuntu 26.04.
 
@@ -79,7 +79,7 @@ Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
 | Opus | Opus A2DP d'Android, 48 kHz, 256 kbps en stéréo. Auto le place après aptX Adaptive |
 | SBC XQ | Confirmé avec un Sony WH-1000XM4 (552 kbps). Repasse en SBC si le casque le refuse |
 | FastStream | Musique uniquement. Auto ne le choisit jamais |
-| SSC | Pour les Galaxy Buds. Confirmé avec des Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps). En mode développeur uniquement. Auto ne le choisit jamais |
+| SSC | Pour les Galaxy Buds. Confirmé avec des Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps). Auto ne le choisit jamais |
 
 {: .warning }
 **aptX HD, aptX Low Latency, Opus, Opus 05 et FastStream** n'ont pas encore été testés avec un vrai casque.
@@ -105,7 +105,7 @@ Avec **Périphérique par défaut**, le son continue aussi d'être joué sur les
 - **Mises à jour automatiques**, installées une fois l'appareil audio déconnecté ([Utilisation](usage#updates))
 - **Diagnostic** pour les rapports de bug
 - **12 langues** : anglais, japonais, chinois simplifié / traditionnel, coréen, allemand, français, espagnol, ukrainien, russe, turc et portugais du Brésil
-- **LE Audio** (expérimental, mode développeur) ([Utilisation](usage#le-audio))
+- **LE Audio** (expérimental) ([Utilisation](usage#le-audio))
 
 ## Fonctionnement
 

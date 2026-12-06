@@ -199,9 +199,9 @@ fn a_device_never_connected_shows_sbc_alone_until_every_codec_is_shown() {
     assert_eq!(new.cards[0].support, None);
     let all = cards(&snap, NEW, false);
     assert!(ids(&all).contains(&"aac") && ids(&all).contains(&"ldac"));
-    // Opus 05 and SSC only in developer mode
-    assert_eq!(all.cards.len(), CARD_ORDER.len() - 2);
-    assert!(!ids(&all).contains(&"opus05") && !ids(&all).contains(&"ssc"));
+    // Opus 05 only in developer mode; SSC for everyone
+    assert_eq!(all.cards.len(), CARD_ORDER.len() - 1);
+    assert!(!ids(&all).contains(&"opus05") && ids(&all).contains(&"ssc"));
 }
 
 #[test]
@@ -273,6 +273,7 @@ fn shows_pipewires_opus_only_in_developer_mode_one_chosen_falls_back_without_it(
     assert!(!ids(&off).contains(&"opus05"));
     assert_eq!(off.picked.as_deref(), Some("ldac"));
     snap.settings.developer_mode = true;
+    snap.settings.dev_features = ipc::DevFeatures::ALL_ON;
     let on = cards(&snap, XM5, false);
     assert!(ids(&on).contains(&"opus05"));
     assert_eq!(on.picked.as_deref(), Some("opus05"));
@@ -427,7 +428,7 @@ fn offers_what_the_device_does_not_list_once_its_supported_options_are_not_the_o
     let p = props(&snap, d, d.sbc.as_ref());
     let mut v = open(&snap, MOTO, "lhdcv5");
     let view = settings_view(&v, &p);
-    assert_eq!(view.listed, Some((t!("ui.profile.codec_options_listed", "moto buds+"), true)));
+    assert_eq!(view.listed, Some((t("ui.profile.codec_options_listed"), true)));
     let not_96 = t!("ui.profile.sbc_not_offered", "96000 Hz");
     assert!(!labels(&view.rate).contains(&not_96));
     assert!(apply_change(&mut v, Change::Unlisted(true), &p));
@@ -489,7 +490,7 @@ fn opening_alone_changes_nothing() {
     let d = device(&snap, XM5);
     assert_eq!(
         settings_view(&v, &props(&snap, d, d.sbc.as_ref())).listed,
-        Some((t!("ui.profile.codec_options_listed", "WH-1000XM5"), true))
+        Some((t("ui.profile.codec_options_listed"), true))
     );
 }
 
@@ -862,9 +863,72 @@ fn the_call_link_shows_on_the_device_streaming_only() {
 
 #[test]
 fn le_audio_has_lc3_and_its_low_latency_card_their_rates_the_streams() {
-    assert_eq!(LE_CARDS.map(|c| c.id), ["lc3", "lc3_ll", "lc3_manual"]);
+    assert_eq!(LE_CARDS.map(|c| c.id), ["lc3", "lc3_ll"]);
     assert_eq!(t(LE_CARDS[1].label), "LC3 LL");
     let info = info("LC3", 124);
     assert_eq!(fixed_values(&LE_CARDS[0], "lc3", Some(&info)), ("48000 Hz".into(), "124 kbps".into()));
     assert_eq!(fixed_values(&LE_CARDS[1], "lc3", Some(&info)), ("—".into(), "—".into()));
+}
+
+#[test]
+fn codecs_the_user_hid_stay_on_codecs_tagged_with_only_supported_ones_shown() {
+    let mut snap = snapshot();
+    let modes = ipc::DeviceModes { codecs_off: vec!["aac".into(), "ldac".into()], ..Default::default() };
+    snap.settings.device_modes.insert(XM5.into(), modes);
+    // Only supported codecs shown: the hidden ones stay, marked (the only
+    // way back to them; Home leaves them out)
+    let wh = cards(&snap, XM5, true);
+    assert_eq!(ids(&wh), ["ldac", "aac", "sbc"]);
+    assert!(wh.cards[0].hidden && wh.cards[1].hidden && !wh.cards[2].hidden);
+    // Every codec shown: the same
+    let all = cards(&snap, XM5, false);
+    assert!(all.cards.iter().any(|c| c.id == "aac" && c.hidden));
+    // The order stays the default one: no Reset
+    assert!(!wh.reset);
+}
+
+#[test]
+fn le_audio_cards_the_user_hid_stay_tagged() {
+    let off = vec!["lc3_ll".to_owned()];
+    let shown = le_cards(&off).iter().map(|(c, h)| (c.id, *h)).collect::<Vec<_>>();
+    assert_eq!(shown, [("lc3", false), ("lc3_ll", true)]);
+}
+
+#[test]
+fn call_codecs_show_while_the_microphone_is_used() {
+    assert!(!calls_shown("off", false, false));
+    assert!(calls_shown("auto", false, false));
+    assert!(calls_shown("on", false, false));
+    // Unknown reads as Off
+    assert!(!calls_shown("", false, false));
+    // The call link open, or developer mode's "Show unsupported features"
+    assert!(calls_shown("off", true, false));
+    assert!(calls_shown("off", false, true));
+}
+
+#[test]
+fn a_device_on_both_sides_shows_the_side_streaming_else_the_one_it_starts_in_chosen() {
+    let mut snap = snapshot();
+    snap.settings.developer_mode = true;
+    snap.settings.le_mode = "both".into();
+    // LE Audio first unless classic is chosen
+    assert!(le_side_chosen(&snap, XM5));
+    let modes = ipc::DeviceModes { default: "classic".into(), ..Default::default() };
+    snap.settings.device_modes.insert(XM5.into(), modes);
+    assert!(!le_side_chosen(&snap, XM5));
+}
+
+#[test]
+fn a_card_moved_past_the_other_side_puts_its_side_first() {
+    // Classic first: an LE card moved back goes first, forward stays
+    assert_eq!(side_moved(false, true, -1), Some(true));
+    assert_eq!(side_moved(false, true, 1), None);
+    // A classic card moved forward goes after LE Audio
+    assert_eq!(side_moved(false, false, 1), Some(true));
+    assert_eq!(side_moved(false, false, -1), None);
+    // LE Audio first: the mirror
+    assert_eq!(side_moved(true, false, -1), Some(false));
+    assert_eq!(side_moved(true, true, 1), Some(false));
+    assert_eq!(side_moved(true, true, -1), None);
+    assert_eq!(side_moved(true, false, 1), None);
 }

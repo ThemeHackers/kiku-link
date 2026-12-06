@@ -6,10 +6,11 @@
 use std::collections::BTreeSet;
 
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AsyncApp, Context, Div, FontWeight, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window,
-    div, px, relative,
+    App, AsyncApp, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, WeakEntity, Window, div, px, relative,
 };
 use ipc::{LinkSample, Method, StreamState, WifiAccessPoint};
 use ui_model::i18n::{lang, t};
@@ -245,8 +246,15 @@ impl Render for ChannelMap {
                 ),
             );
 
-        let scan_card = developer.then(|| {
-            group(cx)
+        let p2 = p;
+        let scan_part = developer.then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S3)
+                .pt(theme::S3)
+                .border_t_1()
+                .border_color(p2.border)
                 .child(
                     div()
                         .flex()
@@ -299,7 +307,9 @@ impl Render for ChannelMap {
                 })
         });
 
-        div().flex().flex_col().gap(theme::S4).child(map).child(tips).children(scan_card)
+        // The scan in the channels' box, below the band it is drawn over;
+        // the tips last
+        div().flex().flex_col().gap(theme::S4).child(map.children(scan_part)).child(tips)
     }
 }
 
@@ -329,12 +339,15 @@ fn scan_table(rows: &[&WifiAccessPoint], cx: &App) -> Div {
                 .child(cell(t("ui.radio.channel"), false))
                 .child(cell(t("ui.radio.signal"), false)),
         )
-        .children(rows.iter().map(|ap| {
-            let name = if ap.ssid.is_empty() { t("ui.radio.hidden") } else { ap.ssid.clone() };
-            line()
-                .child(cell(name, ap.ssid.is_empty()))
-                .child(cell(format!("{} GHz", band_of(ap.mhz).as_str()), false))
-                .child(cell(ap.channel.to_string(), false))
-                .child(cell(format!("{} dBm", ap.rssi), false))
-        }))
+        // Many networks: the rows scroll under the header
+        .child(div().id("wifi-scan-rows").flex().flex_col().max_h(px(240.)).overflow_y_scrollbar().children(
+            rows.iter().map(|ap| {
+                let name = if ap.ssid.is_empty() { t("ui.radio.hidden") } else { ap.ssid.clone() };
+                line()
+                    .child(cell(name, ap.ssid.is_empty()))
+                    .child(cell(format!("{} GHz", band_of(ap.mhz).as_str()), false))
+                    .child(cell(ap.channel.to_string(), false))
+                    .child(cell(format!("{} dBm", ap.rssi), false))
+            }),
+        ))
 }

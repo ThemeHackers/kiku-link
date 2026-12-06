@@ -318,7 +318,8 @@ BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcom
 
 #### Bluetooth ve Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Wi-Fi kanallarından kaçın**: Otomatik, Kapalı veya El ile (bkz. [Wi-Fi kanallarından kaçınma](#avoid-wifi)).
+- **Radyo** sekmesindeki **Wi-Fi kanallarından kaçın**: Otomatik, Kapalı veya El ile (bkz. [Wi-Fi kanallarından kaçınma](#avoid-wifi)).
+- **Radyo** sekmesi bunun altında **Tanılama > Radyo** ile aynı kanal haritasını gösterir (bkz. [Radyo sekmesi](advanced#radio-tab)).
 - **Bluetooth yığını**: Bluetooth'un durumu ve **Bluetooth'u yeniden başlat**.
 
 #### İki bağdaştırıcı {#two-adapters}
@@ -735,7 +736,7 @@ Ayarlar klasöründeki günlük dosyaları maskelenmez. Bir günlük dosyasını
 
 ### Wi-Fi kanallarından kaçınma {#avoid-wifi}
 
-Bluetooth yoğun kanallardan otomatik olarak kaçınır (AFH), ancak Wi-Fi'yi yalnızca hatalardan öğrenir. BlueCaster ayrıca bağdaştırıcıya hangi kanallardan kaçınacağını bildirir. Kaçınılacak kanalları **Bağdaştırıcılar** ekranındaki **Wi-Fi kanallarından kaçın** ayarıyla veya CLI modunda `--afh` ile ayarlayın:
+Bluetooth yoğun kanallardan otomatik olarak kaçınır (AFH), ancak Wi-Fi'yi yalnızca hatalardan öğrenir. BlueCaster ayrıca bağdaştırıcıya hangi kanallardan kaçınacağını bildirir. Kaçınılacak kanalları **Bağdaştırıcılar > Radyo** altındaki **Wi-Fi kanallarından kaçın** ayarıyla veya CLI modunda `--afh` ile ayarlayın:
 
 | Ayar | Kaçınılan kanallar |
 |:-----|:-------------------|
@@ -796,7 +797,7 @@ Eşleştirme anahtarları ve cihazın sunduğu hizmetler, cihazın **Hizmetler**
 BlueCaster, LE Audio kulaklıklara ve kulak içi kulaklıklara da (LC3) akış yapabilir: kulaklık seti ses düzeyi, medya düğmeleri, bir çiftin iki kulaklığı ve oyun kulaklık setleri için düşük gecikme modu desteklenir.
 
 {: .warning }
-LE Audio **deneyseldir** ve yalnızca geliştirici modunda kullanılabilir. LE Audio bir bağdaştırıcıda (MediaTek MT7925) bilinen sorunlarla ve bir Bluetooth öykünücüsüne karşı test edilmiştir. Günlük dinleme için klasik Bluetooth sesini kullanın.
+LE Audio **deneyseldir**. Bir bağdaştırıcıda (MediaTek MT7925) bilinen sorunlarla ve bir Bluetooth öykünücüsünde test edilmiştir. Günlük dinleme için klasik Bluetooth sesini kullanın.
 
 Gerekenler:
 
@@ -805,11 +806,17 @@ Gerekenler:
 
 Kullanımı:
 
-1. Geliştirici modunda **Bağdaştırıcılar** ekranındaki **Mümkünse LE Audio kullan (deneysel)** ayarını açın. Bluetooth yeniden başlar ve bağlı bir cihaz yeniden bağlanır.
-2. **Ses cihazları** ekranında cihazları tarayın. LE Audio cihazlarında **LE Audio** etiketi bulunur ve bir çift kulak içi kulaklık **LE Audio seti** olarak gösterilir: Kulaklıklardan birini seçin. Klasik sesi de destekleyen kulaklıklar bir kez listelenir.
-3. **Codec'ler** ekranında **LC3** (varsayılan) veya oyun kulaklık setleri için daha kısa çerçeveler kullanan **LC3 LL** seçeneğini belirleyin. Yalnızca ses cihazları ve sanal cihazlar yakalanabilir.
-4. **Giriş kaynağı**, kulaklıkların mikrofonunu da bilgisayara gönderir.
-5. **Ses cihazları** ekranında **Sol ve sağı değiştir** kanalların yerini değiştirir. Kulak içi kulaklıklarda **Tek kulaklık kullanımda**, diğer kulaklık kutusundayken tek kulaklığın ne çalacağını belirler: iki kanalın karışımı (varsayılan), sol veya sağ kanal ya da kendi tarafının kanalı.
+1. **Ses cihazları** ekranında cihazları tarayın. LE Audio cihazlarında **LE Audio** etiketi bulunur ve bir çift kulak içi kulaklık **LE Audio seti** olarak gösterilir: Kulaklıklardan birini seçin. Klasik sesi de destekleyen kulaklıklar bir kez listelenir.
+2. **Codec'ler** ekranında **LC3** (varsayılan) veya oyun kulaklık setleri için daha kısa çerçeveler kullanan **LC3 LL** seçeneğini belirleyin. Yalnızca ses cihazları ve sanal cihazlar yakalanabilir.
+3. **Giriş kaynağı**, kulaklıkların mikrofonunu da bilgisayara gönderir.
+4. **Ses cihazları** ekranında **Sol ve sağı değiştir** kanalların yerini değiştirir. Kulak içi kulaklıklarda **Tek kulaklık kullanımda**, diğer kulaklık kutusundayken tek kulaklığın ne çalacağını belirler: iki kanalın karışımı (varsayılan), sol veya sağ kanal ya da kendi tarafının kanalı.
+
+**Codec'ler** ekranındaki cihaz başlığı, klasik sesi de destekleyen kulaklıkların nasıl bağlanacağını belirler:
+
+- **İkisi de** (varsayılan): İlk kart, cihazın önce klasik Bluetooth ile mi yoksa LE Audio ile mi bağlanacağını belirler. Bağlantı kurulamazsa BlueCaster diğerini dener.
+- **Klasik** veya **LE Audio**: Cihaz yalnızca bu yolla bağlanır. Codec'ler ekranı yalnızca bu bağlantının kartlarını gösterir.
+
+LE Audio desteklemeyen bir bağdaştırıcıda tüm cihazlar klasik Bluetooth ile bağlanır. BlueCaster bağdaştırıcının LE Audio desteklemediğini zaten biliyorsa, cihazlar önce LE Audio'yu denemeden hemen klasik Bluetooth ile bağlanır.
 
 Komut satırı için bkz. [LE Audio seçenekleri](advanced#le-audio-cli).
 

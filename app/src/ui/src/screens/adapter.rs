@@ -1,6 +1,7 @@
 //! Adapter: the USB Bluetooth adapters with their driver and firmware,
-//! WinUSB assign / restore, the chip for the firmware, sharing BLE
-//! peripherals with Windows (developer mode), and AFH.
+//! WinUSB assign / restore, the chip for the firmware, and AFH with the
+//! channel map. (Sharing BLE peripherals with Windows is on Tools >
+//! Peripherals: screens::shared_radio.)
 //!
 //! The rules (order, names, which controls a card shows) are in
 //! ui_model::view::adapter, tested there; this file draws them.
@@ -19,10 +20,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollAnchor, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, WindowVisibility, div, px,
 };
-use ipc::{
-    AdapterInfo, DiagInfo, DiagInfoParams, DriverKind, FirmwareFile, Method, NearbyLeDevice, ProbeResult, Settings,
-    Snapshot,
-};
+use ipc::{AdapterInfo, DiagInfo, DiagInfoParams, DriverKind, FirmwareFile, Method, ProbeResult, Snapshot};
 use ui_model::chips::{
     AdapterFirmware, ChipLabels, ChipStatus, LoaderOutcome, TagStatus, VendorFirmware, adapter_firmware_tag,
     build_chip_options, chip_status, loader_outcome, vendor_firmware,
@@ -33,14 +31,10 @@ use ui_model::t;
 use ui_model::view::adapter::{
     AfhMode, Tone, UseButton, adapter_use_button, afh_avoided, afh_channels_bad, afh_mode, afh_shown, afh_strictness,
     assign_enabled, assign_hint, chip_card, chip_hint, chip_setting, chosen_missing, custom_firmware, detected_chip,
-    driver_firmware, driver_firmware_line, is_active_adapter, is_chosen_adapter, le_audio_toggle_shown, loader_line,
-    parse_afh_channels, set_adapter_label, show_choice, status_text, status_tone, vendor_box,
+    driver_firmware, driver_firmware_line, is_active_adapter, is_chosen_adapter, loader_line, parse_afh_channels,
+    set_adapter_label, show_choice, status_text, status_tone, vendor_box,
 };
-use ui_model::view::shared_radio::{
-    SHARED_RADIO_MAX_PEERS, SHARED_SCAN_SECONDS, adapter_choices, adapter_ok, can_add_found, can_add_typed, found_line,
-    found_title, is_listed, link_for, listed_nearby, peer_line, peer_title, peers_full, peers_heading,
-    selected_adapter, shared_radio_banner, shared_radio_shown, unique_choices, with_peer, without_peer,
-};
+use ui_model::view::developer::feature;
 use ui_model::view::stream::hidden_by_hung;
 // Other screens use these (Setup, Auracast, the chip tools)
 pub use ui_model::view::adapter::{
@@ -51,7 +45,6 @@ pub use ui_model::view::adapter::{
 use crate::app::{self, AdapterSection, AppState, NoticeKind, RouteName};
 use crate::core::{Core, CoreEvent, WantKind};
 use crate::host;
-use crate::screens::diagnostics::sharing_panel::sharing_banner;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::stream::{
     WinusbMode, adapter_hung, error_panel, firmware_download, firmware_folder_button, winusb_dialog,
@@ -107,7 +100,7 @@ fn open_rename(a: AdapterInfo, window: &mut Window, cx: &mut App) {
 }
 
 /// An element id from a stable key (an adapter's instance ID)
-fn key_id(prefix: &str, key: &str) -> ElementId {
+pub(crate) fn key_id(prefix: &str, key: &str) -> ElementId {
     ElementId::Name(SharedString::from(format!("{prefix}-{key}")))
 }
 
@@ -144,29 +137,6 @@ pub fn tag(
     match title.filter(|t| !t.is_empty()) {
         Some(title) => d.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx)).into_any_element(),
         None => d.into_any_element(),
-    }
-}
-
-/// Share with Windows: a change of its settings, with the adapter it opens
-/// (the first on WinUSB until one is chosen: the core needs one)
-fn save_shared(patch: impl FnOnce(&mut Settings), cx: &App) {
-    let Some(snap) = app::core(cx).read(cx).snap() else { return };
-    let adapter = selected_adapter(&snap.settings, &adapter_choices(&snap.adapter.adapters));
-    app::save_settings(
-        move |s| {
-            s.shared_radio_adapter = adapter;
-            patch(s);
-        },
-        cx,
-    );
-}
-
-/// Share with Windows: a peripheral added to the end of the list (nothing
-/// when it is listed already or the list is full)
-fn add_shared_peer(address: String, name: String, cx: &App) {
-    let Some(peers) = app::core(cx).read(cx).snap().map(|s| s.settings.shared_radio_peers.clone()) else { return };
-    if let Some(next) = with_peer(&peers, &address, &name) {
-        save_shared(move |s| s.shared_radio_peers = next, cx);
     }
 }
 
@@ -220,6 +190,9 @@ pub struct Adapter {
     // The last probe of each adapter (instance ID): its summary and the
     // report to send stay on the card
     probed: HashMap<String, ProbeResult>,
+    /// Adapter cards folded or unfolded by hand (instance ID); the others
+    /// fold when another adapter is the one in use
+    folded: HashMap<String, bool>,
     // The *_fw.bin files in the settings folder: chips the table lacks
     files: Vec<FirmwareFile>,
     afh_input: Entity<InputState>,
@@ -228,12 +201,15 @@ pub struct Adapter {
     /// The placeholder last given to the channels box (its mode)
     afh_placeholder: Option<bool>,
     /// Share with Windows: the address box, the scan running, what it found
-    shared_input: Entity<InputState>,
-    shared_scanning: bool,
-    shared_found: Option<Vec<NearbyLeDevice>>,
     scroll: ScrollHandle,
     afh_anchor: ScrollAnchor,
     firmware_anchor: ScrollAnchor,
+    /// The tab shown: the adapters, or the radio (settings for all of
+    /// Bluetooth and the channel map)
+    tab: AdapterTab,
+    /// Diagnostics' channel map, while the radio tab shows (it asks the
+    /// core for the link's samples)
+    channel_map: Option<Entity<crate::screens::diagnostics::channel_map::ChannelMap>>,
     /// The section to bring into view once the page is laid out
     scroll_to: Option<AdapterSection>,
     route_arg: Option<AdapterSection>,
@@ -241,34 +217,36 @@ pub struct Adapter {
     _poll: Task<()>,
 }
 
-/// Bluetooth mode of audio devices: classic, LE Audio, or both with a
-/// fallback (developer mode, an adapter with LE Audio); the Adapters page
-/// and Codecs show it
-pub fn le_mode_pick(snap: &Snapshot) -> Option<AnyElement> {
-    if !le_audio_toggle_shown(&snap.adapter, snap.settings.developer_mode) {
-        return None;
+/// The tabs of Adapters: the adapters (as many as are plugged in), and the
+/// radio: the settings for all of Bluetooth, which would otherwise sit
+/// below them, and Diagnostics' channel map
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdapterTab {
+    Adapters,
+    Bluetooth,
+}
+
+impl AdapterTab {
+    /// The tab a section of the route is on
+    fn of(section: AdapterSection) -> AdapterTab {
+        match section {
+            AdapterSection::Afh => AdapterTab::Bluetooth,
+            AdapterSection::Firmware => AdapterTab::Adapters,
+        }
     }
-    let modes = ["classic", "le", "both"]
-        .into_iter()
-        .map(|m| ui::Choice::new(m.to_owned(), t(&format!("ui.adapter.le_mode_{m}"))))
-        .collect();
-    let chosen = ui_model::profile::le_mode(&snap.settings).to_owned();
-    Some(
-        ui::segmented("le-mode", &chosen, modes, |m: &String, _, cx| {
-            let m = m.clone();
-            app::save_settings(
-                move |s| {
-                    s.le_audio_experimental = m != "classic";
-                    s.le_mode = m;
-                },
-                cx,
-            );
-        })
-        .into_any_element(),
-    )
 }
 
 impl Adapter {
+    /// Shows a tab
+    pub fn select_tab(&mut self, tab: AdapterTab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        // The channel map asks for the link's samples only while it shows
+        if tab == AdapterTab::Adapters {
+            self.channel_map = None;
+        }
+        cx.notify();
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Adapter {
         let core = app::core(cx);
         let state = app::state(cx);
@@ -289,14 +267,20 @@ impl Adapter {
             if route.name == RouteName::Adapter && route.arg != this.route_arg {
                 this.route_arg = route.arg;
                 this.scroll_to = route.arg;
+                if let Some(section) = route.arg {
+                    this.tab = AdapterTab::of(section);
+                }
                 cx.notify();
             }
         })
         .detach();
 
-        let (afh, developer) =
-            core.read(cx).snap().map(|s| (s.settings.afh.clone(), s.settings.developer_mode)).unwrap_or_default();
-        let manual = afh_mode(&afh, developer) == AfhMode::Manual;
+        let (afh, blend) = core
+            .read(cx)
+            .snap()
+            .map(|s| (s.settings.afh.clone(), feature(&s.settings, |f| f.afh_blend)))
+            .unwrap_or_default();
+        let manual = afh_mode(&afh, blend) == AfhMode::Manual;
         let afh_input = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe_in(&afh_input, window, |this: &mut Adapter, input, ev: &InputEvent, _, cx| match ev {
             InputEvent::Change if this.afh_manual => {
@@ -304,14 +288,6 @@ impl Adapter {
                 cx.notify();
             }
             InputEvent::Blur | InputEvent::PressEnter { .. } if this.afh_manual => this.save_channels(cx),
-            _ => {}
-        })
-        .detach();
-
-        let shared_input = cx.new(|cx| InputState::new(window, cx).placeholder("00:11:22:33:44:55"));
-        cx.subscribe_in(&shared_input, window, |this: &mut Adapter, _, ev: &InputEvent, window, cx| match ev {
-            InputEvent::Change => cx.notify(),
-            InputEvent::PressEnter { .. } => this.add_typed_peer(window, cx),
             _ => {}
         })
         .detach();
@@ -346,17 +322,17 @@ impl Adapter {
             listing: false,
             probing: false,
             probed: HashMap::new(),
+            folded: HashMap::new(),
             files: Vec::new(),
             afh_input,
             afh_channels: if manual { afh } else { String::new() },
             afh_manual: manual,
             afh_placeholder: None,
-            shared_input,
-            shared_scanning: false,
-            shared_found: None,
             afh_anchor: ScrollAnchor::for_handle(scroll.clone()),
             firmware_anchor: ScrollAnchor::for_handle(scroll.clone()),
             scroll,
+            tab: route_arg.map_or(AdapterTab::Adapters, AdapterTab::of),
+            channel_map: None,
             scroll_to: route_arg,
             route_arg,
             drawn: false,
@@ -493,174 +469,6 @@ impl Adapter {
         cx.notify();
     }
 
-    /// Share with Windows: a scan for BLE advertisers beside the classic stack
-    fn scan_shared(&mut self, cx: &mut Context<Self>) {
-        if self.shared_scanning {
-            return;
-        }
-        self.shared_scanning = true;
-        cx.notify();
-        let method = Method::SharedRadioScan { seconds: SHARED_SCAN_SECONDS };
-        let task = app::run(app::request::<Vec<NearbyLeDevice>>(method, cx), cx);
-        cx.spawn(async move |this: WeakEntity<Adapter>, cx: &mut AsyncApp| {
-            let found = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.shared_scanning = false;
-                if let Some(found) = found {
-                    this.shared_found = Some(listed_nearby(found));
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// The typed address added to the list, and the box emptied; nothing
-    /// while it is no address, listed already or the list is full
-    fn add_typed_peer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.shared_input.read(cx).value().to_string();
-        let addable = self.core.read(cx).snap().is_some_and(|s| can_add_typed(&s.settings.shared_radio_peers, &typed));
-        if addable {
-            add_shared_peer(typed, String::new(), cx);
-            self.shared_input.update(cx, |s, cx| s.set_value("", window, cx));
-        }
-    }
-
-    /// Share with Windows (experimental), in developer mode on a WinUSB
-    /// adapter: on or off, the adapter, the BLE peripherals Windows may use
-    /// on it (found by a scan, or typed), and where the shared radio is
-    fn shared_radio_section(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Option<Div> {
-        let s = &snap.settings;
-        let peers = &s.shared_radio_peers;
-        let choices = adapter_choices(&snap.adapter.adapters);
-        if !shared_radio_shown(s.developer_mode, !choices.is_empty(), peers.len()) {
-            return None;
-        }
-        let p = *cx.palette();
-        let selected = selected_adapter(s, &choices);
-        let full = peers_full(peers);
-        let status = snap.adapter.shared_radio.as_ref();
-
-        let toggle = ui::toggle(
-            "shared-radio",
-            t("ui.adapter.shared_on"),
-            Some(t("ui.adapter.shared_hint").into()),
-            s.shared_radio_enabled,
-            !s.shared_radio_enabled && !adapter_ok(&choices, &selected),
-            |v, _, cx| {
-                let v = *v;
-                save_shared(move |s| s.shared_radio_enabled = v, cx);
-            },
-            cx,
-        );
-        // The saved adapter, also while it is not on WinUSB (unplugged)
-        let mut options: Vec<Choice<String>> =
-            unique_choices(&choices).into_iter().map(|c| Choice::new(c.value, c.label)).collect();
-        if !selected.is_empty() && !options.iter().any(|c| c.value.eq_ignore_ascii_case(&selected)) {
-            options.push(Choice::new(selected.clone(), selected.clone()));
-        }
-        let adapter_select = ui::select("shared-adapter", &selected, options, false, |v: &String, _, cx| {
-            let v = v.clone();
-            save_shared(move |s| s.shared_radio_adapter = v, cx);
-        });
-        let scan = ui::button(
-            "shared-scan",
-            if self.shared_scanning { t("ui.adapter.shared_scanning") } else { t("ui.adapter.shared_scan") },
-            ButtonKind::Default,
-        )
-        .icon(icon(IconName::Search))
-        .loading(self.shared_scanning)
-        .disabled(self.shared_scanning || full)
-        .on_click(cx.listener(|this, _, _, cx| this.scan_shared(cx)));
-        let line = |text: String| {
-            div().text_size(theme::FS_SMALL).text_color(p.text_2).font_family(theme::FONT_MONO).child(text)
-        };
-        let entry = |title: String, under: String| {
-            div().flex().flex_col().flex_1().min_w_0().child(div().child(ui::text(title))).child(line(under))
-        };
-        let listed = peers.iter().map(|peer| {
-            let address = peer.address.clone();
-            ui::row().child(entry(peer_title(peer), peer_line(peer, link_for(status, &peer.address)))).child(
-                ui::icon_button(
-                    key_id("shared-remove", &peer.address),
-                    IconName::Delete,
-                    t!("ui.adapter.shared_remove", peer_title(peer)),
-                )
-                .on_click(move |_, _, cx| {
-                    let address = address.clone();
-                    save_shared(move |s| s.shared_radio_peers = without_peer(&s.shared_radio_peers, &address), cx);
-                }),
-            )
-        });
-        let found = self.shared_found.as_ref().map(|found| {
-            if found.is_empty() {
-                return ui::hint(t("ui.adapter.shared_found_none"), cx);
-            }
-            div().flex().flex_col().child(ui::hint(t("ui.adapter.shared_found"), cx)).children(found.iter().map(|d| {
-                let added = is_listed(peers, &d.address);
-                let (address, name) = (d.address.clone(), d.name.clone());
-                ui::row().child(entry(found_title(d), found_line(d))).child(
-                    ui::button(
-                        key_id("shared-add", &d.address),
-                        if added { t("ui.adapter.shared_added") } else { t("ui.adapter.shared_add") },
-                        ButtonKind::Default,
-                    )
-                    .icon(icon(if added { IconName::Checkmark } else { IconName::Add }))
-                    .disabled(!can_add_found(peers, d))
-                    .on_click(move |_, _, cx| add_shared_peer(address.clone(), name.clone(), cx)),
-                )
-            }))
-        });
-        let typed = self.shared_input.read(cx).value().to_string();
-        let typed_error = (!typed.trim().is_empty() && ui_model::format::parse_address(&typed).is_none())
-            .then(|| t("error.invalid_address_format").into());
-        let typed_field = ui::field_stacked(
-            t("ui.adapter.shared_peer"),
-            None,
-            typed_error,
-            div()
-                .flex()
-                .items_center()
-                .gap(theme::S2)
-                .child(
-                    div().w(px(240.)).child(
-                        Input::new(&self.shared_input)
-                            .font_family(theme::FONT_MONO)
-                            .aria_label(t("ui.adapter.shared_peer")),
-                    ),
-                )
-                .child(
-                    ui::button("shared-add-typed", t("ui.adapter.shared_add"), ButtonKind::Default)
-                        .icon(icon(IconName::Add))
-                        .disabled(!can_add_typed(peers, &typed))
-                        .on_click(cx.listener(|this, _, window, cx| this.add_typed_peer(window, cx))),
-                ),
-            cx,
-        );
-
-        Some(
-            ui::section(t("ui.adapter.shared_radio"), None, cx)
-                .child(toggle)
-                .children(shared_radio_banner(s, status).map(|b| sharing_banner(b, cx)))
-                .child(ui::field(t("ui.adapter.shared_adapter"), None, None, adapter_select, cx))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(theme::S3)
-                        .pt(theme::S2)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(peers_heading(peers)))
-                        .child(scan),
-                )
-                .when(peers.is_empty(), |d| d.child(ui::hint(t("ui.adapter.shared_none"), cx)))
-                .child(div().flex().flex_col().children(listed))
-                .when(full, |d| d.child(ui::hint(t!("ui.adapter.shared_full", SHARED_RADIO_MAX_PEERS), cx)))
-                .children(found)
-                .child(typed_field),
-        )
-    }
-
     fn head() -> Div {
         div()
             .flex()
@@ -707,14 +515,12 @@ impl Adapter {
         let p = *cx.palette();
         let s = &snap.settings;
         let adapter = &snap.adapter;
-        let developer = s.developer_mode;
         let chosen = s.adapter_id.clone();
         let id = a.instance_id.as_str();
         let active = is_active_adapter(a, adapter.active.as_ref());
         let drv = driver_text(a.driver);
         let fw = adapter_firmware_tag(&AdapterFirmware::from(a), &chip_setting(s), adapter.loader.as_ref());
         let fw_text = tf(fw.key, &fw.args.iter().flatten().map(|a| Arg::from(a.as_str())).collect::<Vec<_>>());
-        let driver_fw = driver_firmware(a, s, adapter.rom_firmware);
 
         // The user's own name, else Device Manager's; the USB device's own
         // (and Windows' under the user's) on hover
@@ -734,6 +540,12 @@ impl Adapter {
             }
             None => a.device_name.clone(),
         };
+        let winusb = a.driver == DriverKind::Winusb;
+        let firmware_needed = winusb && fw.status != TagStatus::Good;
+        // Open by default: an adapter on the WinUSB driver, or the first
+        // one while none is (where setup starts)
+        let open = winusb || (i == 0 && !adapter.adapters.iter().any(|x| x.driver == DriverKind::Winusb));
+        let folded = *self.folded.get(id).unwrap_or(&!open);
         let rename_label = format!("{}: {title_text}", t("ui.adapter.rename"));
         let to_rename = a.clone();
         let rename = ui::icon_button(key_id("rename", id), IconName::Edit, rename_label)
@@ -749,13 +561,23 @@ impl Adapter {
             .when(!device_name.is_empty(), |d| {
                 d.tooltip(move |window, cx| Tooltip::new(device_name.clone()).build(window, cx))
             });
-        let title = div()
+        let title = div().flex().flex_wrap().items_center().gap(theme::S2).child(name).child(rename);
+        let ids_hint = adapter_ids_hint(a);
+        let ids = div()
+            .id(key_id("adapter-ids", id))
+            .font_family(theme::FONT_MONO)
+            .text_color(p.text_2)
+            .child(adapter_ids(a))
+            .when_some(ids_hint, |d, h| d.tooltip(move |window, cx| Tooltip::new(h.clone()).build(window, cx)));
+        // Top right: the driver's state, and the firmware's while it needs
+        // doing (the boxes in the body show the rest)
+        // In use or chosen above, the driver's state (and the firmware's)
+        // below, on the right: the name keeps its line
+        let states = div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(theme::S2)
-            .child(name)
-            .child(rename)
+            .flex_col()
+            .items_end()
+            .gap(theme::S1)
             .when(active, |d| {
                 d.child(tag(key_id("active", id), t("ui.adapter.active"), Some(TagStatus::Good), None, cx))
             })
@@ -767,14 +589,17 @@ impl Adapter {
                     Some(t("ui.adapter.chosen_hint")),
                     cx,
                 ))
+            })
+            .child(tag(
+                key_id("sum-driver", id),
+                drv.text.clone(),
+                Some(drv.status),
+                Some(a.driver_service.clone()),
+                cx,
+            ))
+            .when(firmware_needed, |d| {
+                d.child(tag(key_id("sum-firmware", id), fw_text.clone(), Some(fw.status), None, cx))
             });
-        let ids_hint = adapter_ids_hint(a);
-        let ids = div()
-            .id(key_id("adapter-ids", id))
-            .font_family(theme::FONT_MONO)
-            .text_color(p.text_2)
-            .child(adapter_ids(a))
-            .when_some(ids_hint, |d, h| d.tooltip(move |window, cx| Tooltip::new(h.clone()).build(window, cx)));
 
         // Which adapter BlueCaster opens
         let use_button = show_choice(&adapter.adapters, &chosen)
@@ -794,13 +619,59 @@ impl Adapter {
                     .on_click(|_, _, cx| Adapter::choose_adapter(String::new(), cx)),
             });
 
+        let fold = {
+            let key = id.to_owned();
+            ui::icon_button(
+                key_id("fold", id),
+                if folded { IconName::ChevronRight } else { IconName::ChevronDown },
+                t(if folded { "ui.adapter.expand" } else { "ui.adapter.collapse" }),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.folded.insert(key.clone(), !folded);
+                cx.notify();
+            }))
+        };
         let head = div()
             .flex()
-            .items_start()
+            .items_center()
             .gap(theme::S3)
-            .child(div().flex_none().mt(px(2.)).text_color(p.text_2).child(icon(IconName::UsbStick).size(px(24.))))
-            .child(div().flex().flex_col().flex_1().min_w_0().gap(px(2.)).child(title).child(ids))
+            .child(div().flex_none().child(fold))
+            .child(div().flex_none().text_color(p.text_2).child(icon(IconName::UsbStick).size(px(24.))))
+            // The name and the IDs under it, as a device's on Audio Devices
+            .child(div().flex().flex_col().flex_1().min_w_0().child(title).child(ids))
+            .child(div().flex_none().child(states))
             .when_some(use_button, |d, b| d.child(div().flex_none().child(b)));
+
+        // Open: the driver box and the firmware box
+        let (driver_box, firmware_box) = self.adapter_boxes(snap, a, i, chip_at, true, cx);
+        ui::card(cx)
+            // The adapter BlueCaster has open
+            .when(active, |d| d.border_color(p.accent_fill))
+            .child(head)
+            .when(!folded, |d| d.child(driver_box).child(firmware_box))
+    }
+
+    /// An adapter's driver box and firmware box. `anchored`: the firmware
+    /// box is the one Adapters > Firmware scrolls to.
+    fn adapter_boxes(
+        &self,
+        snap: &Snapshot,
+        a: &AdapterInfo,
+        i: usize,
+        chip_at: Option<usize>,
+        anchored: bool,
+        cx: &mut Context<Self>,
+    ) -> (Div, gpui_kit::Stateful<Div>) {
+        let p = *cx.palette();
+        let s = &snap.settings;
+        let adapter = &snap.adapter;
+        // WinUSB for an adapter BlueCaster cannot use: for the chip tools
+        let chip_tools = feature(s, |f| f.chip_tools);
+        let id = a.instance_id.as_str();
+        let drv = driver_text(a.driver);
+        let fw = adapter_firmware_tag(&AdapterFirmware::from(a), &chip_setting(s), adapter.loader.as_ref());
+        let fw_text = tf(fw.key, &fw.args.iter().flatten().map(|a| Arg::from(a.as_str())).collect::<Vec<_>>());
+        let driver_fw = driver_firmware(a, s, adapter.rom_firmware);
 
         // The driver box
         let driver_box = adapter_box(cx)
@@ -839,19 +710,19 @@ impl Adapter {
                     d.child(
                         ui::button(key_id("assign", id), t("ui.adapter.assign_winusb"), ButtonKind::Strong)
                             .icon(icon(IconName::Shield))
-                            .disabled(!assign_enabled(a, developer))
+                            .disabled(!assign_enabled(a, chip_tools))
                             .on_click(move |_, window, cx| {
                                 winusb_dialog(target.clone(), WinusbMode::Assign, |_, _| {}, window, cx)
                             }),
                     )
-                    .child(ui::hint(assign_hint(a, developer), cx))
+                    .child(ui::hint(assign_hint(a, chip_tools), cx))
                 }
             });
 
         // The firmware box
         let firmware_box = adapter_box(cx)
             .id(key_id("firmware-box", id))
-            .when(chip_at == Some(i), |d| d.anchor_scroll(Some(self.firmware_anchor.clone())))
+            .when(anchored && chip_at == Some(i), |d| d.anchor_scroll(Some(self.firmware_anchor.clone())))
             .child(
                 box_heading(t("ui.adapter.firmware"))
                     .child(tag(key_id("firmware", id), fw_text, Some(fw.status), None, cx))
@@ -864,26 +735,35 @@ impl Adapter {
                             Some(t("firmware.rom_status")),
                             cx,
                         ))
+                    })
+                    // The vendor's driver's firmware file and the driver's
+                    // version (#86), on hover
+                    .when_some(driver_firmware_line(a), |d, line| {
+                        let line = SharedString::from(line);
+                        d.child(
+                            div()
+                                .id(key_id("driver-firmware-line", id))
+                                .aria_label(line.clone())
+                                .text_color(p.text_2)
+                                .child(icon(IconName::Info).small())
+                                .tooltip(move |window, cx| Tooltip::new(line.clone()).build(window, cx)),
+                        )
                     }),
             )
-            // The vendor's driver's firmware and the driver's version (#86)
-            .when_some(driver_firmware_line(a), |d, line| {
-                d.child(
-                    div()
-                        .id(key_id("driver-firmware-line", id))
-                        .font_family(theme::FONT_MONO)
-                        .text_color(p.text_2)
-                        .min_w_0()
-                        .max_w_full()
-                        .child(line),
-                )
-            })
             // The chip setting is one for all adapters: with the one it applies to
             .when(!driver_fw, |d| {
                 if vendor_box(a, s) {
                     d.children(vendor_firmware_box(snap, a, cx))
                 } else if chip_at == Some(i) {
-                    d.child(self.chip_section(snap, Some(a), cx))
+                    // Back to the driver's firmware: on the row of the
+                    // firmware's buttons
+                    let back = custom_firmware(a, s).then(|| {
+                        ui::button(key_id("driver-firmware", id), t("ui.adapter.driver_firmware"), ButtonKind::Default)
+                            .icon(icon(IconName::ArrowReset))
+                            .on_click(|_, _, cx| app::save_settings(|s| s.realtek_custom_firmware = false, cx))
+                            .into_any_element()
+                    });
+                    d.child(self.chip_section(snap, Some(a), back, cx))
                 } else {
                     d
                 }
@@ -896,7 +776,7 @@ impl Adapter {
                         .on_click(|_, _, cx| app::save_settings(|s| s.realtek_custom_firmware = true, cx)),
                 )
             })
-            .when(custom_firmware(a, s), |d| {
+            .when(custom_firmware(a, s) && !(chip_at == Some(i) && !vendor_box(a, s)), |d| {
                 d.child(
                     ui::button(key_id("driver-firmware", id), t("ui.adapter.driver_firmware"), ButtonKind::Default)
                         .icon(icon(IconName::ArrowReset))
@@ -915,7 +795,7 @@ impl Adapter {
                 )
                 .child(ui::hint(t("firmware.vendor_unsupported"), cx))
             })
-            .when(developer && a.driver == DriverKind::Winusb, |d| {
+            .when(chip_tools && a.driver == DriverKind::Winusb, |d| {
                 let target = a.clone();
                 let probe = ui::button(key_id("probe", id), t("ui.adapter.probe"), ButtonKind::Default)
                     .icon(icon(IconName::Search))
@@ -930,20 +810,34 @@ impl Adapter {
                             .on_click(move |_, _, cx| Adapter::report_chip(&target, &r, version.clone(), cx));
                     (summary, report)
                 });
-                d.child(probe).when_some(probed, |d, (summary, report)| d.child(ui::hint(summary, cx)).child(report))
+                // Apart from the firmware's own controls, under a line
+                let (summary, report) = probed.unzip();
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S2)
+                        .w_full()
+                        .pt(theme::S3)
+                        .border_t_1()
+                        .border_color(p.border)
+                        .child(ui::inline().child(probe).children(report))
+                        .children(summary.map(|s| ui::hint(s, cx))),
+                )
             });
-
-        ui::card(cx)
-            // The adapter BlueCaster has open
-            .when(active, |d| d.border_color(p.accent_fill))
-            .child(head)
-            .child(div().flex().flex_wrap().gap(theme::S3).child(driver_box).child(firmware_box))
+        (driver_box, firmware_box)
     }
 
     /// v1 FirmwareDialog: the chip choice and the firmware state of that chip.
     /// In the adapter's firmware box (`adapter`), which has the heading; on
     /// its own section without
-    fn chip_section(&self, snap: &Snapshot, adapter: Option<&AdapterInfo>, cx: &mut Context<Self>) -> AnyElement {
+    fn chip_section(
+        &self,
+        snap: &Snapshot,
+        adapter: Option<&AdapterInfo>,
+        extra: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let s = &snap.settings;
         let adapters = &snap.adapter.adapters;
         let choice = build_chip_options(
@@ -977,6 +871,7 @@ impl Adapter {
                         ))
                     })
                     .children(firmware_folder_button("chip-firmware-folder", ButtonKind::Subtle, cx))
+                    .children(extra)
                     .child(
                         ui::button("setup-guide", t("ui.setup.guide"), ButtonKind::Subtle)
                             .icon(icon(IconName::Open))
@@ -993,54 +888,6 @@ impl Adapter {
         }
     }
 
-    /// Whether the list leaves out USB devices that only look like an
-    /// adapter; off, in case it leaves out an adapter
-    fn filter_toggle(snap: &Snapshot, cx: &App) -> Div {
-        ui::card(cx).child(ui::first_row(ui::toggle(
-            "adapter-filter",
-            t("ui.adapter.filter"),
-            Some(t("ui.adapter.filter_hint").into()),
-            snap.settings.adapter_filter,
-            false,
-            |v, _, cx| {
-                let v = *v;
-                app::save_settings(move |s| s.adapter_filter = v, cx);
-            },
-            cx,
-        )))
-    }
-
-    /// LE Audio for the whole stack, as Windows has it (issue #86), and
-    /// hearing aids, which need Bluetooth LE but not LE Audio (discussion
-    /// #584); both in developer mode
-    fn le_audio_toggle(snap: &Snapshot, cx: &App) -> Option<Div> {
-        let mut rows = Vec::new();
-        if let Some(pick) = le_mode_pick(snap) {
-            rows.push(
-                ui::setting_row(cx)
-                    .child(div().flex_1().min_w_0().child(ui::text(t("ui.adapter.le_mode"))))
-                    .child(div().flex_none().child(pick)),
-            );
-        }
-        if snap.settings.developer_mode {
-            rows.push(ui::toggle(
-                "hearing-aids",
-                t("ui.adapter.hearing_aids"),
-                Some(t("ui.adapter.hearing_aids_hint").into()),
-                snap.settings.hearing_aids,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.hearing_aids = v, cx);
-                },
-                cx,
-            ));
-        }
-        let mut rows = rows.into_iter();
-        let first = rows.next()?;
-        Some(ui::card(cx).child(ui::first_row(first)).children(rows))
-    }
-
     fn afh_section(
         &mut self,
         snap: &Snapshot,
@@ -1048,11 +895,11 @@ impl Adapter {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let afh = snap.settings.afh.as_str();
-        let developer = snap.settings.developer_mode;
+        let blend = feature(&snap.settings, |f| f.afh_blend);
         // "blend-mild" / "-medium" / "-strong": experimental, developer mode
         // only; without it the stack runs Auto, and so it shows
         let strictness = afh_strictness(afh).unwrap_or("medium").to_owned();
-        let mode = afh_mode(afh, developer);
+        let mode = afh_mode(afh, blend);
         let manual = self.afh_manual;
         let bad = afh_channels_bad(manual, &self.afh_channels);
         // Auto: the Wi-Fi channels the running stack avoids now (empty while none
@@ -1080,7 +927,7 @@ impl Adapter {
             Choice::new(AfhMode::Off, t("receiver.afh_off")),
             Choice::new(AfhMode::Manual, t("receiver.afh_manual")),
         ];
-        if developer {
+        if blend {
             modes.push(Choice::new(AfhMode::Blend, t("receiver.afh_blend")));
         }
         let this = cx.weak_entity();
@@ -1167,8 +1014,6 @@ fn adapter_box(cx: &App) -> Div {
         .items_start()
         .gap(theme::S3)
         .p(theme::S3)
-        .flex_1()
-        .flex_basis(px(256.))
         .min_w_0()
         .border_1()
         .border_color(cx.palette().border)
@@ -1402,7 +1247,25 @@ impl Render for Adapter {
                 |d, m| d.child(error_panel("adapter-error", None, m, None, cx)),
             );
 
-        if adapter.adapters.is_empty() {
+        let tabs = vec![
+            Choice::new(AdapterTab::Adapters, t("ui.nav.adapter")),
+            Choice::new(AdapterTab::Bluetooth, t("ui.diag.tab_radio")),
+        ];
+        page = page.child(ui::tab_bar(
+            "adapter-tabs",
+            &self.tab,
+            tabs,
+            cx.listener(|this, tab: &AdapterTab, _, cx| this.select_tab(*tab, cx)),
+        ));
+        if self.tab == AdapterTab::Bluetooth {
+            let map = self
+                .channel_map
+                .get_or_insert_with(|| {
+                    cx.new(|cx| crate::screens::diagnostics::channel_map::ChannelMap::new(window, cx))
+                })
+                .clone();
+            page = page.child(self.afh_section(&snap, window, cx)).child(map);
+        } else if adapter.adapters.is_empty() {
             if !adapter.hung {
                 page = page.child(ui::banner(
                     BannerKind::Warn,
@@ -1418,15 +1281,12 @@ impl Render for Adapter {
                 page = page.child(self.adapter_card(&snap, a, i, chip_at, cx));
             }
         }
-        page = page.child(Adapter::filter_toggle(&snap, cx));
-        // No adapter to put it with: on its own, to choose the chip beforehand
-        if chip_at.is_none() {
-            page = page.child(self.chip_section(&snap, None, cx));
+        if self.tab == AdapterTab::Adapters {
+            // No adapter to put it with: on its own, to choose the chip beforehand
+            if chip_at.is_none() {
+                page = page.child(self.chip_section(&snap, None, None, cx));
+            }
         }
-        let page = page
-            .children(self.shared_radio_section(&snap, cx))
-            .children(Adapter::le_audio_toggle(&snap, cx))
-            .child(self.afh_section(&snap, window, cx));
         // The section of the route in view, once the page has been laid out
         if let Some(section) = self.scroll_to {
             if self.drawn {

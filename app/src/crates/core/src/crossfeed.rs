@@ -83,6 +83,6 @@ mod tests {
     fn legacy_setting_is_read_not_written() {
         let s: crate::settings::Settings = serde_json::from_str(r#"{"crossfeed":"chu_moy"}"#).unwrap();
         assert_eq!(s.legacy_crossfeed, ipc::Crossfeed::ChuMoy);
-        assert!(!serde_json::to_string(&s).unwrap().contains("crossfeed"));
+        assert!(serde_json::to_value(&s).unwrap().get("crossfeed").is_none());
     }
 }

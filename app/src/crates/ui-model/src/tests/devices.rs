@@ -24,6 +24,7 @@ fn audio_device(id: &str, name: &str, is_default: bool, is_virtual: bool) -> Aud
         mix_bits: None,
         capture_name: None,
         capture_rate: None,
+        capture_is_default: false,
     }
 }
 
@@ -351,4 +352,23 @@ fn asks_for_the_services_again_while_another_query_runs() {
     assert!(retry_services("device.busy", 2));
     assert!(!retry_services("device.busy", 0));
     assert!(!retry_services("device.not_connected", 5));
+}
+
+#[test]
+fn the_default_switch_is_greyed_out_where_it_has_nothing_to_do() {
+    // Free unless the device is the default already
+    assert_eq!(default_switch(false, false, false), DefaultSwitch::Free);
+    assert_eq!(default_switch(false, true, true), DefaultSwitch::Free);
+    // The default already, by Windows or another device
+    assert_eq!(default_switch(true, false, false), DefaultSwitch::Already);
+    assert_eq!(default_switch(true, true, false), DefaultSwitch::Already);
+    assert_eq!(default_switch(true, false, true), DefaultSwitch::Already);
+    // Made the default by this device's own stream: the switch can undo it
+    assert_eq!(default_switch(true, true, true), DefaultSwitch::Free);
+    // The output side by its source
+    assert_eq!(output_default_switch("virtual", false, true, false), DefaultSwitch::Free);
+    assert_eq!(output_default_switch("output", true, false, false), DefaultSwitch::Already);
+    assert_eq!(output_default_switch("app", true, true, true), DefaultSwitch::App);
+    assert_eq!(output_default_switch("loopback", false, false, false), DefaultSwitch::Already);
+    assert_eq!(output_default_switch("", false, true, true), DefaultSwitch::Already);
 }

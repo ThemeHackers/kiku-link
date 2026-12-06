@@ -1586,6 +1586,7 @@ mod tests {
             mix_bits: None,
             capture_name: None,
             capture_rate: None,
+            capture_is_default: false,
         }
     }
 

@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "audio-capture"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "pcm-link",
  "serde",
@@ -734,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "bluecaster-core"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "audio-capture",
  "bt-host",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "bluecaster-core-exe"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "audio-capture",
  "base64 0.22.1",
@@ -798,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "bluecaster-driver"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "embed-resource",
  "serde",
@@ -810,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "bluecaster-ui"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "embed-resource",
  "gpui-kit",
@@ -864,7 +864,7 @@ dependencies = [
 
 [[package]]
 name = "bt-host"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "btstack-sys",
  "codec",
@@ -878,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "btstack-sys"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "cc",
  "extern-version",
@@ -1183,7 +1183,7 @@ dependencies = [
 
 [[package]]
 name = "codec"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "aptx-adaptive",
  "btstack-sys",
@@ -1780,7 +1780,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "dsp"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "nnnoiseless",
  "serde",
@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "extern-version"
-version = "3.0.6"
+version = "3.1.0"
 
 [[package]]
 name = "fastrand"
@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "fdkaac-sys"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "cc",
  "codec",
@@ -3805,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "hci-transport"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "btstack-sys",
  "nusb",
@@ -3849,7 +3849,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hid-input"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
@@ -4295,7 +4295,7 @@ dependencies = [
 
 [[package]]
 name = "input-helper"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "hid-input",
  "tokio",
@@ -4347,7 +4347,7 @@ dependencies = [
 
 [[package]]
 name = "ipc"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4642,14 +4642,14 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lc3-sys"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "ldac-sys"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "cc",
  "extern-version",
@@ -4657,7 +4657,7 @@ dependencies = [
 
 [[package]]
 name = "le-audio"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "tracing",
 ]
@@ -4670,7 +4670,7 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "lhdcv5-sys"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "cc",
  "extern-version",
@@ -5928,7 +5928,7 @@ dependencies = [
 
 [[package]]
 name = "openaptx-sys"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "cc",
  "extern-version",
@@ -5948,7 +5948,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "opus-sys"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "cc",
  "extern-version",
@@ -6080,7 +6080,7 @@ dependencies = [
 
 [[package]]
 name = "pcm-link"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6243,7 +6243,7 @@ checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
 name = "pipeline"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "bt-host",
  "codec",
@@ -7650,7 +7650,7 @@ dependencies = [
 
 [[package]]
 name = "session-host"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "audio-capture",
  "ipc",
@@ -7722,7 +7722,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sign-update"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "base64 0.22.1",
  "minisign",
@@ -7899,7 +7899,7 @@ dependencies = [
 
 [[package]]
 name = "ssc-sys"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "cc",
  "extern-version",
@@ -8285,7 +8285,7 @@ dependencies = [
 
 [[package]]
 name = "test-signal"
-version = "3.0.6"
+version = "3.1.0"
 
 [[package]]
 name = "thiserror"
@@ -8830,7 +8830,7 @@ dependencies = [
 
 [[package]]
 name = "ui-host"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "base64 0.22.1",
  "ipc",
@@ -8851,7 +8851,7 @@ dependencies = [
 
 [[package]]
 name = "ui-model"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "chrono",
  "ipc",
@@ -9110,7 +9110,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voice-link"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "audio-capture",
  "btstack-sys",
@@ -9622,7 +9622,7 @@ dependencies = [
 
 [[package]]
 name = "win-sys"
-version = "3.0.6"
+version = "3.1.0"
 dependencies = [
  "nusb",
  "thiserror 2.0.21",

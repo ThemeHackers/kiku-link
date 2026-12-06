@@ -9,6 +9,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -30,6 +31,7 @@ use ui_model::view::codecs::{
 #[allow(unused_imports)]
 pub use ui_model::view::codecs::bitpool_range;
 
+use super::codec_dev::{self, SettingsTab};
 use super::dialog::{self, Question};
 use super::{ButtonKind, Choice, IconName, icon};
 use crate::app;
@@ -100,8 +102,12 @@ pub struct CardState {
     pub dragging: bool,
     /// It has the keyboard focus
     pub focused: bool,
-    /// A check beside its settings button (Codecs: shown on Home)
-    pub corner_check: bool,
+    /// Hidden by the user (its settings' "Hide this codec"), shown anyway
+    /// (every codec shown, or the one chosen)
+    pub hidden: bool,
+    /// One of its developer overrides is set: its settings button in the
+    /// warning colour
+    pub overridden: bool,
 }
 
 pub type Act = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -204,13 +210,17 @@ pub fn card_face(spec: &CardSpec, state: CardState, cx: &App) -> Div {
         .rounded(theme::RADIUS)
         .bg(if state.selected { p.surface_2 } else { p.surface })
         // Room for the settings button in the corner
-        .child(
-            div()
-                .pr(px(if state.corner_check { 60. } else { 28. }))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(spec.name.clone()),
-        )
-        .when_some(state.support, |d, s| d.child(div().flex().flex_wrap().gap(theme::S1).child(support_tag(s, cx))))
+        .child(div().pr(px(28.)).font_weight(FontWeight::SEMIBOLD).child(spec.name.clone()))
+        .when(state.support.is_some() || state.hidden, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(theme::S1)
+                    .when_some(state.support, |d, s| d.child(support_tag(s, cx)))
+                    .when(state.hidden, |d| d.child(super::device_picker::tag(t("ui.codecs.hidden_tag"), cx))),
+            )
+        })
         .when_some(spec.bars, |d, b| d.child(bars(b, state.selected, cx)))
 }
 
@@ -289,8 +299,10 @@ pub fn codec_card(
     // A gear in a button of its own, as Windows shows an item's settings:
     // three dots read as a menu, and without an outline as no button at all
     let label = t!("ui.profile.codec_settings", name.to_string());
+    let gear = icon(IconName::Settings);
+    let gear = if state.overridden { gear.text_color(cx.palette().warn_text) } else { gear };
     let more = gpui_kit::component::button::Button::new(SharedString::from(format!("{id}-more")))
-        .icon(icon(IconName::Settings))
+        .icon(gear)
         .accessibility_label(label.clone())
         .tooltip(label)
         .small()
@@ -356,6 +368,8 @@ pub struct SettingsInput {
     /// Turning "Show only supported options" off asks first (until accepted
     /// once, for every device and codec)
     pub warn_unlisted: bool,
+    /// The codecs the user hid (DeviceModes.codecs_off)
+    pub codecs_off: Vec<String>,
 }
 
 impl SettingsInput {
@@ -385,6 +399,8 @@ pub type SettingsChange = Rc<dyn Fn(CodecChoice, &mut App)>;
 /// to (the profile's codec_settings); each change goes to `on_change` at once
 /// (issue #86: no OK or Cancel).
 pub struct CodecSettings {
+    /// The card whose settings these are
+    card: &'static str,
     v: CodecChoice,
     source: SettingsSource,
     on_change: SettingsChange,
@@ -392,10 +408,20 @@ pub struct CodecSettings {
     slider: Entity<SliderState>,
     /// The slider's range and handles as last set
     slider_at: (u32, u32, u32, u32),
+    /// The tab shown (developer mode: the codec's own overrides)
+    tab: SettingsTab,
+    /// AAC's encoder bit rate override, kept so what is typed stays
+    aac_bitrate: Option<Entity<InputState>>,
 }
 
 impl CodecSettings {
-    fn new(start: CodecChoice, source: SettingsSource, on_change: SettingsChange, cx: &mut Context<Self>) -> Self {
+    fn new(
+        card: &'static str,
+        start: CodecChoice,
+        source: SettingsSource,
+        on_change: SettingsChange,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
         let slider = cx.new(|_| SliderState::new().min(0.).max(1.).step(1.).default_value((0., 1.)));
@@ -416,7 +442,17 @@ impl CodecSettings {
             }
         })
         .detach();
-        CodecSettings { v: start, source, on_change, on_close: None, slider, slider_at: (0, 0, 0, 0) }
+        CodecSettings {
+            card,
+            v: start,
+            source,
+            on_change,
+            on_close: None,
+            slider,
+            slider_at: (0, 0, 0, 0),
+            tab: SettingsTab::default(),
+            aac_bitrate: None,
+        }
     }
 
     fn change(&mut self, change: Change, cx: &mut Context<Self>) {
@@ -517,12 +553,47 @@ impl Render for CodecSettings {
         if let Some(bp) = &view.bitpool {
             self.sync_slider(bp, window, cx);
         }
+        // Developer mode: the codec's own overrides in a tab of their own
+        let settings = app::core(cx).read(cx).snap().map(|s| s.settings.clone());
+        let weak = cx.entity().downgrade();
+        let tabs = settings.as_ref().and_then(|s| {
+            codec_dev::tabs(
+                self.card,
+                self.tab,
+                s,
+                move |tab, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.tab = tab;
+                        cx.notify();
+                    });
+                },
+                cx,
+            )
+        });
+        if self.tab == SettingsTab::Developer
+            && tabs.is_some()
+            && let Some(s) = &settings
+        {
+            return div().flex().flex_col().gap(theme::S3).children(tabs).child(codec_dev::panel(
+                self.card,
+                s,
+                self.aac_bitrate.as_ref(),
+                cx,
+            ));
+        }
         let warn = input.warn_unlisted;
         let address = input.address.clone();
+        let hide = hide_toggle(&input.address, self.card, input.codecs_off.iter().any(|c| c == self.card), cx);
+        // Under the tabs' own line: no second line above the first row
+        let hide = if tabs.is_some() { super::first_row(hide) } else { hide };
         div()
+            .children(tabs)
             .flex()
             .flex_col()
             .gap(theme::S3)
+            // First, as in the LE Audio cards' dialogs (away from their
+            // microphone settings)
+            .child(hide)
             // What the device listed, or everything the codec has (issue #86:
             // the user's choice, the device may refuse it)
             .when_some(view.listed.clone(), |d, (label, on)| {
@@ -683,6 +754,33 @@ impl Render for CodecSettings {
     }
 }
 
+/// A codec's "Hide this codec" (DeviceModes.codecs_off, for the device at
+/// `address`): Home's codec list leaves it out; Codecs shows it tagged
+pub fn hide_toggle(address: &str, card: &'static str, hidden: bool, cx: &App) -> Div {
+    let address = address.trim().to_uppercase();
+    super::toggle(
+        "codec-hide",
+        t("ui.codecs.hide_codec"),
+        Some(t("ui.codecs.hide_codec_hint").into()),
+        hidden,
+        false,
+        move |v: &bool, _, cx| {
+            let (hide, address) = (*v, address.clone());
+            app::save_settings(
+                move |s| {
+                    let m = s.device_modes.entry(address.clone()).or_default();
+                    m.codecs_off.retain(|c| c != card);
+                    if hide {
+                        m.codecs_off.push(card.to_owned());
+                    }
+                },
+                cx,
+            );
+        },
+        cx,
+    )
+}
+
 impl CodecSettings {
     /// The SBC / SBC XQ bitpool as one slider with two handles (issue #86):
     /// the lowest bitpool (the SET_CONFIGURATION's minimum and the floor of
@@ -733,9 +831,30 @@ pub fn open_codec_settings(
     let kept = ui_model::profile::kept_for(profile, card);
     let start = settings_start(card, profile, kept, &input.props());
     let title = settings_view(&start, &input.props()).title;
+    // AAC's bit rate override (developer mode): a field, committed when it
+    // is left, so typing restarts nothing
+    let aac_bitrate = (card == "aac").then(|| {
+        let kbps = app::core(cx).read(cx).snap().map_or(0, |s| s.settings.dev_overrides.aac_bitrate_kbps);
+        cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(if kbps == 0 { String::new() } else { kbps.to_string() })
+                .placeholder(t("ui.dev.aac_bitrate_auto"))
+                .validate(|s, _| s.chars().all(|c| c.is_ascii_digit()))
+        })
+    });
     let entity = cx.new(|cx| {
-        let mut s = CodecSettings::new(start, source, on_change, cx);
+        let mut s = CodecSettings::new(card, start, source, on_change, cx);
         s.on_close = Some(Box::new(on_close));
+        if let Some(input) = &aac_bitrate {
+            cx.subscribe(input, |_, input, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    let kbps = ui_model::view::developer::commit_bitrate(&input.read(cx).value());
+                    app::save_settings(move |s| s.dev_overrides.aac_bitrate_kbps = kbps, cx);
+                }
+            })
+            .detach();
+        }
+        s.aac_bitrate = aac_bitrate;
         s
     });
     dialog::ask(Question::new(title), move |_, _| entity.clone().into_any_element(), |_, _| {}, window, cx);

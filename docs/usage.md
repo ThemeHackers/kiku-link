@@ -317,7 +317,8 @@ An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its d
 
 #### Bluetooth and Wi-Fi {#adapter-bluetooth-wifi}
 
-- **Avoid Wi-Fi channels**: Auto, Off or Manual (see [Avoiding Wi-Fi channels](#avoid-wifi)).
+- **Avoid Wi-Fi channels**, on the **Radio** tab: Auto, Off or Manual (see [Avoiding Wi-Fi channels](#avoid-wifi)).
+- Below that, the **Radio** tab shows the same channel map as **Diagnostics > Radio** (see [The Radio tab](advanced#radio-tab)).
 - **Bluetooth stack**: the state of Bluetooth, and **Restart Bluetooth**.
 
 #### Two adapters {#two-adapters}
@@ -734,7 +735,7 @@ The log files in the settings folder are not masked. Check them before attaching
 
 ### Avoiding Wi-Fi channels {#avoid-wifi}
 
-Bluetooth avoids busy channels automatically (AFH), but it learns about Wi-Fi only from errors. BlueCaster also tells the adapter which channels to avoid. Set this under **Avoid Wi-Fi channels** on **Adapters**, or with `--afh` in CLI mode:
+Bluetooth avoids busy channels automatically (AFH), but it learns about Wi-Fi only from errors. BlueCaster also tells the adapter which channels to avoid. Set this under **Avoid Wi-Fi channels** on **Adapters > Radio**, or with `--afh` in CLI mode:
 
 | Setting | Channels avoided |
 |:--------|:-----------------|
@@ -795,7 +796,7 @@ The pairing keys and the services a device offers are under its **Services** tag
 BlueCaster can also stream to LE Audio headphones and earbuds (LC3), with headset volume, media buttons, both earbuds of a pair and a low-latency mode for gaming headsets.
 
 {: .warning }
-LE Audio is **experimental** and available only in developer mode. It has been tested on one adapter (MediaTek MT7925), with known problems, and against a Bluetooth emulator. Use classic Bluetooth audio for everyday listening.
+LE Audio is **experimental**. It has been tested on one adapter (MediaTek MT7925), with known problems, and against a Bluetooth emulator. Use classic Bluetooth audio for everyday listening.
 
 What it needs:
 
@@ -804,11 +805,17 @@ What it needs:
 
 How to use it:
 
-1. In developer mode, set **Bluetooth mode** on **Adapters** to **LE Audio**. Bluetooth restarts and connected devices reconnect. **Both** lists each device once and tries the other mode if the default mode can't connect.
-2. Scan for devices on **Audio Devices**. LE Audio devices have an **LE Audio** tag, and a pair of earbuds is an **LE Audio set**: pick either earbud. Headphones that also support classic audio are listed once.
-3. On **Codecs**, choose **LC3** (the default) or **LC3 LL**: shorter frames, for gaming headsets. Only sound devices and virtual devices can be captured.
-4. **Input Source** also sends the earbuds' microphone to the PC.
-5. On **Audio Devices**, **Swap left and right** swaps the channels. For earbuds, **One earbud in use** sets what one earbud plays while the other is in its case: both channels mixed (the default), the left or right channel, or its own side.
+1. Scan for devices on **Audio Devices**. LE Audio devices have an **LE Audio** tag, and a pair of earbuds is an **LE Audio set**: pick either earbud. Headphones that also support classic audio are listed once.
+2. On **Codecs**, choose **LC3** (the default) or **LC3 LL**: shorter frames, for gaming headsets. Only sound devices and virtual devices can be captured.
+3. **Input Source** also sends the earbuds' microphone to the PC.
+4. On **Audio Devices**, **Swap left and right** swaps the channels. For earbuds, **One earbud in use** sets what one earbud plays while the other is in its case: both channels mixed (the default), the left or right channel, or its own side.
+
+For headphones that also support classic audio, the device's header on **Codecs** sets how they connect:
+
+- **Both** (the default): the first card decides whether the device connects over classic Bluetooth or LE Audio first. If that fails, BlueCaster tries the other one.
+- **Classic** or **LE Audio**: the device connects only that way. Codecs shows only the cards for that connection.
+
+With an adapter that does not support LE Audio, every device connects over classic Bluetooth. Once BlueCaster has detected this, devices connect over classic Bluetooth right away, without trying LE Audio first.
 
 For the command line, see [LE Audio options](advanced#le-audio-cli).
 

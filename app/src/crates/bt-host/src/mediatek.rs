@@ -146,6 +146,17 @@ const POLL_INTERVAL_MS: u32 = 1;
 /// coarse, so the clock decides too ([`WMT_TIMEOUT_MS`])
 const MAX_POLLS: u32 = 3000;
 const WMT_TIMEOUT_MS: u128 = 3000;
+/// A WMT event read that failed (no answer on the control pipe within the
+/// transport's timeout) is repeated this many times, [`READ_RETRY_MS`]
+/// apart, before the download counts as failed: an MT7922 went silent for
+/// longer than one read near the end of a cold download (#674)
+const READ_RETRIES: u32 = 3;
+const READ_RETRY_MS: u32 = 100;
+/// The longest the failed reads of one command can have taken: the answer's
+/// own time limit starts after them
+fn failed_ms(failed: u32) -> u128 {
+    u128::from(failed) * u128::from(COMMAND_TIMEOUT_MS + READ_RETRY_MS)
+}
 /// Read Local Version sends: the first event after a restart can get lost
 const VERSION_TRIES: u8 = 2;
 /// "In progress" answers to a section query before giving up, one every
@@ -303,6 +314,8 @@ enum State {
         what: Wmt,
         polls: u32,
         since: Instant,
+        /// Reads that failed, of [`READ_RETRIES`]
+        failed: u32,
     },
     /// Waiting before the next step (a section in progress, the settle
     /// time): the timer moves on
@@ -369,8 +382,24 @@ impl Loader {
 
     /// Sends a WMT command and starts reading its event
     fn send(&mut self, what: Wmt, command: Vec<u8>) -> Vec<Action> {
-        self.state = State::Waiting { what, polls: 0, since: Instant::now() };
+        self.state = State::Waiting { what, polls: 0, since: Instant::now(), failed: 0 };
         vec![Action::Command(command), Action::UsbControl(read_wmt_event())]
+    }
+
+    /// Where the download stands, for the log: counts only
+    fn position(&self, what: Wmt) -> String {
+        let sections = self.sections.len();
+        match what {
+            Wmt::Query(index) => format!("query of section {} of {sections}", index + 1),
+            Wmt::Chunk => format!(
+                "section {} of {sections}, command {} of {}",
+                self.current + 1,
+                self.next_chunk,
+                self.chunks.len()
+            ),
+            Wmt::Setup => "MT6639 setup".to_owned(),
+            Wmt::FuncOn => "Bluetooth on".to_owned(),
+        }
     }
 
     fn query(&mut self, section: usize) -> Vec<Action> {
@@ -572,9 +601,9 @@ impl Loader {
 
     /// A WMT event read returned: the event, or nothing yet
     fn on_poll(&mut self, data: Vec<u8>) -> Vec<Action> {
-        let State::Waiting { what, polls, since } = self.state else { return Vec::new() };
+        let State::Waiting { what, polls, since, failed } = self.state else { return Vec::new() };
         if data.first().is_none_or(|&b| b == 0) {
-            if polls >= MAX_POLLS || since.elapsed().as_millis() > WMT_TIMEOUT_MS {
+            if polls >= MAX_POLLS || since.elapsed().as_millis() > WMT_TIMEOUT_MS + failed_ms(failed) {
                 return self.finish(Err(LoadError::Timeout(match what {
                     Wmt::Query(_) => "section query",
                     Wmt::Chunk => "download",
@@ -582,7 +611,7 @@ impl Loader {
                     Wmt::FuncOn => "Bluetooth on",
                 })));
             }
-            self.state = State::Waiting { what, polls: polls + 1, since };
+            self.state = State::Waiting { what, polls: polls + 1, since, failed };
             if polls < QUICK_POLLS {
                 return vec![Action::UsbControl(read_wmt_event())];
             }
@@ -719,7 +748,22 @@ impl ChipLoader for Loader {
                 if matches!(self.state, State::Idle | State::Done | State::Version { .. } | State::Pause { .. }) {
                     return Vec::new();
                 }
-                tracing::warn!("mediatek: USB control transfer failed: {e}");
+                let at = self.started.elapsed().as_millis();
+                if let State::Waiting { what, polls, since, failed } = self.state {
+                    let position = self.position(what);
+                    tracing::warn!(
+                        "mediatek: USB control transfer failed: {e} ({position}, {at} ms after the start, read {} of {})",
+                        failed + 1,
+                        READ_RETRIES + 1
+                    );
+                    if failed < READ_RETRIES {
+                        // The command went out: only its answer is read again
+                        self.state = State::Waiting { what, polls, since, failed: failed + 1 };
+                        return vec![Action::Timer(READ_RETRY_MS)];
+                    }
+                } else {
+                    tracing::warn!("mediatek: USB control transfer failed: {e} ({at} ms after the start)");
+                }
                 self.finish(Err(LoadError::Host("a USB control transfer to the chip failed")))
             }
         }
@@ -867,6 +911,10 @@ mod tests {
         empty_reads: u32,
         /// Never answers a WMT command
         silent: bool,
+        /// The answer to the last chunk of the last section: this many
+        /// reads fail first
+        failed_reads: u32,
+        last_chunk: bool,
         /// Read Local Version answers lost on the way
         lost_versions: u32,
         /// WMT events not read yet
@@ -894,6 +942,8 @@ mod tests {
                 busy: 0,
                 empty_reads: 2,
                 silent: false,
+                failed_reads: 0,
+                last_chunk: false,
                 lost_versions: 0,
                 pending: Vec::new(),
                 empty_left: 0,
@@ -964,6 +1014,7 @@ mod tests {
                     assert_eq!(flag == FLAG_FIRST, first, "flag 1 only on the first chunk");
                     assert!(data.len() <= CHUNK);
                     self.received[section].extend_from_slice(data);
+                    self.last_chunk = flag == FLAG_LAST;
                     self.answer(op, 0, &[]);
                 }
                 (op, flag) if (op, flag) == (MT6639_SETUP.0, MT6639_SETUP.1) => {
@@ -997,6 +1048,10 @@ mod tests {
                     self.flavor.clone().map(|v| v.to_le_bytes().to_vec())
                 }
                 (REQUEST_WMT_EVENT, WMT_EVENT_VALUE, 0, ControlData::In(WMT_EVENT_MAX)) => {
+                    if self.last_chunk && self.failed_reads > 0 {
+                        self.failed_reads -= 1;
+                        return Err("Cancelled".into());
+                    }
                     if self.empty_left > 0 {
                         self.empty_left -= 1;
                         return Ok(Vec::new());
@@ -1209,6 +1264,28 @@ mod tests {
     fn a_silent_chip_times_out() {
         let r = run(&mut Chip { silent: true, ..Chip::new() }, files(&[10]));
         assert_eq!(r.result, Err(LoadError::Timeout("section query")));
+    }
+
+    /// #674: an MT7922 did not answer the read after a chunk in time
+    #[test]
+    fn a_failed_event_read_is_repeated() {
+        let mut chip = Chip { failed_reads: READ_RETRIES, ..Chip::new() };
+        let r = run(&mut chip, files(&[600]));
+        assert_eq!(r.result, Ok(Outcome::Loaded { firmware: NAME.into(), detail: None }));
+        assert!(chip.bluetooth_on);
+        // Each chunk sent once: only the read is repeated
+        assert_eq!(chip.received[0].len(), 600);
+        let undisturbed = run(&mut Chip::new(), files(&[600]));
+        assert_eq!(r.timers.len(), undisturbed.timers.len() + READ_RETRIES as usize);
+        assert_eq!(r.commands.len(), undisturbed.commands.len());
+    }
+
+    #[test]
+    fn event_reads_that_keep_failing_end_the_download() {
+        let mut chip = Chip { failed_reads: READ_RETRIES + 1, ..Chip::new() };
+        let r = run(&mut chip, files(&[600]));
+        assert!(matches!(r.result, Err(LoadError::Host(_))), "{:?}", r.result);
+        assert!(!chip.bluetooth_on);
     }
 
     #[test]

@@ -1,7 +1,7 @@
-//! The keyboards-and-mice dialog's gate, driven as a user does: both boxes
-//! ticked, the code typed (never pasted, six characters at most), the wait
-//! over; Enter and the button confirm only then, and nothing closes it while
-//! the request runs (the old UI's hidHost.test.tsx is the spec).
+//! The Peripherals dialog's gate, driven as a user does: both boxes ticked,
+//! the code typed (never pasted, six characters at most), the wait over;
+//! Enter and the button confirm only then (the old UI's hidHost.test.tsx is
+//! the spec).
 
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, ClipboardItem, ElementId, TestAppContext};
@@ -51,6 +51,11 @@ fn dialog_open(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle) -> 
     h.on(cx, w, |window, cx| window.has_active_dialog(cx))
 }
 
+/// Peripherals turned on in the saved settings
+fn turned_on(h: &Harness) -> bool {
+    h.calls("settings.set").iter().any(|p| p["settings"]["dev_features"]["peripherals"] == json!(true))
+}
+
 fn confirm_enabled(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle) -> bool {
     h.on(cx, w, |window, _| window.find("dialog-confirm").disabled() != Some(true))
 }
@@ -86,7 +91,7 @@ fn waits_for_both_statements_the_code_and_the_countdown(cx: &mut TestAppContext)
     assert!(!confirm_enabled(&mut h, cx, w));
     focus_code(&mut h, cx, w, &state);
     h.on(cx, w, |window, cx| window.press("enter", cx));
-    assert!(h.calls("hid.enable").is_empty());
+    assert!(!turned_on(&h));
     cx.executor().advance_clock(Duration::from_secs(u64::from(HID_WAIT_SECONDS) - 1));
     h.settle(cx);
     assert!(!confirm_enabled(&mut h, cx, w));
@@ -95,12 +100,10 @@ fn waits_for_both_statements_the_code_and_the_countdown(cx: &mut TestAppContext)
     h.settle(cx);
     assert_eq!(cx.read(|cx| state.read(cx).left), 0);
     assert!(confirm_enabled(&mut h, cx, w));
-    h.answer("hid.enable", Answer::Ok(serde_json::Value::Null));
     focus_code(&mut h, cx, w, &state);
     h.on(cx, w, |window, cx| window.press("enter", cx));
-    let sent = h.calls("hid.enable");
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0], json!({"code": CODE, "other_input_at_hand": true, "risk_understood": true}));
+    assert!(turned_on(&h));
+    assert!(h.calls("hid.enable").is_empty(), "keyboards and mice stay as they are");
     assert!(!dialog_open(&mut h, cx, w));
 }
 
@@ -132,7 +135,7 @@ fn stays_shut_with_a_box_unticked_or_the_code_short(cx: &mut TestAppContext) {
     assert_eq!(typed(&state, cx).chars().count(), 6);
     assert!(!confirm_enabled(&mut h, cx, w));
     h.on(cx, w, |window, cx| window.press("enter", cx));
-    assert!(h.calls("hid.enable").is_empty());
+    assert!(!turned_on(&h));
     assert!(dialog_open(&mut h, cx, w));
 }
 
@@ -148,39 +151,27 @@ fn a_box_unticked_again_shuts_the_gate(cx: &mut TestAppContext) {
     assert!(!confirm_enabled(&mut h, cx, w));
     focus_code(&mut h, cx, w, &state);
     h.on(cx, w, |window, cx| window.press("enter", cx));
-    assert!(h.calls("hid.enable").is_empty());
+    assert!(!turned_on(&h));
 }
 
 #[gpui_kit::test]
-fn nothing_closes_it_while_the_request_runs_and_a_wrong_code_needs_a_new_one(cx: &mut TestAppContext) {
+fn a_wrong_code_needs_a_new_one(cx: &mut TestAppContext) {
     let (mut h, w, state) = open(cx);
     wait_out(&mut h, cx);
     tick_both(&mut h, cx, w);
     focus_code(&mut h, cx, w, &state);
-    h.on(cx, w, |window, cx| window.input(CODE, cx));
-    h.answer("hid.enable", Answer::Hold);
+    h.on(cx, w, |window, cx| window.input("111111", cx));
     h.on(cx, w, |window, cx| window.click("dialog-confirm", cx));
-    assert_eq!(h.calls("hid.enable").len(), 1);
-    // Busy: Escape, Cancel and Enter again do nothing
-    h.on(cx, w, |window, cx| window.press("escape", cx));
-    assert!(dialog_open(&mut h, cx, w));
-    assert_eq!(h.on(cx, w, |window, _| window.find("dialog-cancel").disabled()), Some(true));
-    h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
-    assert!(dialog_open(&mut h, cx, w));
-    focus_code(&mut h, cx, w, &state);
-    h.on(cx, w, |window, cx| window.press("enter", cx));
-    assert_eq!(h.calls("hid.enable").len(), 1);
-    // A wrong code: its error, the field emptied, a new code asked for
-    h.release(cx, "hid.enable", Err("hid.wrong_code"));
+    // Its error, the field emptied, a new code asked for
     assert!(dialog_open(&mut h, cx, w));
     assert!(cx.read(|cx| state.read(cx).error.is_some()));
     assert_eq!(typed(&state, cx), "");
     assert_eq!(h.calls("hid.code").len(), 2);
     assert!(!confirm_enabled(&mut h, cx, w));
-    // Not busy any more: Escape closes it, nothing turned on
+    // Escape closes it, nothing turned on
     h.on(cx, w, |window, cx| window.press("escape", cx));
     assert!(!dialog_open(&mut h, cx, w));
-    assert_eq!(h.calls("hid.enable").len(), 1);
+    assert!(!turned_on(&h));
 }
 
 #[gpui_kit::test]
@@ -192,7 +183,7 @@ fn a_reopened_dialog_starts_over(cx: &mut TestAppContext) {
     h.on(cx, w, |window, cx| window.input(CODE, cx));
     h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
     assert!(!dialog_open(&mut h, cx, w));
-    h.on(cx, w, open_hid_enable_dialog);
+    h.on(cx, w, open_peripherals_dialog);
     assert!(dialog_open(&mut h, cx, w));
     // The first one may still be fading out: the second's button
     let second = ElementId::NamedInteger("dialog-instance".into(), 1);

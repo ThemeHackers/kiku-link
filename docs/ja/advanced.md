@@ -27,10 +27,9 @@ nav_order: 2.3
 
 - [開発者](#developer)画面
 - コーデックの設定の SBC の **フレーム設定**（[コーデックのオプション](#developer-codec-options)を参照）
-- コーデック **Opus (PipeWire)** と **SSC**
+- コーデック **Opus (PipeWire)**
 - **オーディオデバイス** の **サービス** タグのペアリングキー（[サービスとペアリングキー](#shared-pairing)を参照）
 - **アダプター** の **チップ情報を読む**（[チップ](#developer-chip)を参照）
-- LE Audio（[LE Audio](usage#le-audio)を参照）
 - より詳しいログ
 
 ## 開発者 {#developer}
@@ -165,8 +164,7 @@ A2DP シンクとしての PipeWire は、Opus 05 を 0.3.57 から、Android �
 ### SSC {#ssc}
 
 - **SSC** のカードは、Galaxy Buds 向けの Samsung のコーデックです。SSC は Samsung Scalable Codec の略です。Samsung は 24 ビットのモードを Samsung Seamless Codec と呼んでいます。
-- このカードは開発者モードでだけ表示されます。
-- SSC は、どこに置いても、選んだときにだけ使います。開発者モードがオフのときは、選んでいても SSC は使いません。
+- SSC は、どこに置いても、選んだときにだけ使います。
 - SSC は Galaxy Buds 2 で再生できます（[検証済みの機器](hardware#headphones)を参照）。Galaxy Buds のほかの機種は、まだ確認していません。
 
 | サンプルレート | ビット深度 | ビットレート | ABR がオンのとき |
