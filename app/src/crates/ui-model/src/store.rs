@@ -267,6 +267,9 @@ impl Store {
             }
             Event::HidHealth(v) => snap.hid_health = v,
             Event::WirelessAudit(v) => snap.wireless_audit = Some(v),
+            Event::SecondaryStreams(v) => snap.secondary_streams = v,
+            Event::HciPipe(v) => snap.hci_pipe = v,
+            Event::ActiveAppRule(v) => snap.active_app_rule = v,
             _ => return false,
         }
         true
@@ -744,5 +747,30 @@ mod tests {
         assert_eq!(snap(&s).wireless_audit.as_ref().unwrap().wifi_connected_24ghz, vec![6]);
         assert!(snap(&s).wireless_audit.as_ref().unwrap().bt_adapter_usb3);
         assert_eq!(s.rev, Some(2));
+    }
+
+    #[test]
+    fn applies_secondary_streams_hci_pipe_and_app_rule_events() {
+        let mut s = Store::new();
+        send(&mut s, snapshot_msg(1, sample_snapshot()));
+        let sec = json!([{
+            "id": "sec-1", "adapter_id": "USB\\2", "adapter_name": "Dongle 2",
+            "profile_name": "Buds", "device_address": "11:22:33:44:55:66",
+            "device_name": "Buds", "codec": "LDAC", "state": "streaming",
+            "volume": 85, "bitrate_kbps": 990, "error": null
+        }]);
+        assert_eq!(s.on_message(event(2, json!({"kind": "secondary_streams", "value": sec}))).change, Change::State);
+        assert_eq!(snap(&s).secondary_streams.len(), 1);
+        assert_eq!(snap(&s).secondary_streams[0].bitrate_kbps, Some(990));
+        assert_eq!(
+            s.on_message(event(3, json!({"kind": "hci_pipe", "value": r"\\.\pipe\kikulink_hci_1"}))).change,
+            Change::State
+        );
+        assert_eq!(snap(&s).hci_pipe.as_deref(), Some(r"\\.\pipe\kikulink_hci_1"));
+        assert_eq!(
+            s.on_message(event(4, json!({"kind": "active_app_rule", "value": "cs2.exe"}))).change,
+            Change::State
+        );
+        assert_eq!(snap(&s).active_app_rule.as_deref(), Some("cs2.exe"));
     }
 }

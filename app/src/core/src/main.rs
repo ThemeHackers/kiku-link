@@ -19,13 +19,13 @@ mod crashes;
 mod driver;
 mod handover;
 mod headless;
+mod hotkeys;
 mod logging;
 mod pairing;
 mod quit;
 mod request;
 mod resident;
 mod resync;
-mod resync_hotkey;
 mod rfcomm;
 mod rules;
 mod server;
@@ -34,6 +34,8 @@ mod service_setup;
 mod state;
 mod uninstall;
 mod vb_cable;
+mod verify;
+mod worker;
 mod zip;
 
 fn main() {
@@ -66,6 +68,10 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some(uninstall::UNINSTALL_CLEAN_ARG) {
         std::process::exit(uninstall::run(&args[1..]));
+    }
+    // Secondary multi-adapter audio worker process
+    if args.first().map(String::as_str) == Some(worker::STREAM_WORKER_ARG) {
+        std::process::exit(worker::run_worker(&args[1..]));
     }
     if args.iter().any(|a| a == "--quit") {
         // Neither logs nor the settings folder: only the running core's

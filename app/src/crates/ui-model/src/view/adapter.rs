@@ -52,6 +52,22 @@ pub fn is_chosen_adapter(a: &AdapterInfo, chosen: &str) -> bool {
     !chosen.is_empty() && a.instance_id.to_lowercase() == chosen.to_lowercase()
 }
 
+/// WinUSB Bluetooth adapters available for secondary concurrent streams
+/// (excluding the adapter currently owned/selected by the primary stream).
+pub fn secondary_adapters(snap: &ipc::Snapshot) -> Vec<&AdapterInfo> {
+    let chosen = snap.settings.adapter_id.trim();
+    let primary_id: Option<&str> = if !chosen.is_empty() {
+        Some(chosen)
+    } else {
+        snap.adapter.adapters.iter().find(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.as_str())
+    };
+    snap.adapter
+        .adapters
+        .iter()
+        .filter(|a| a.driver == DriverKind::Winusb && primary_id.is_none_or(|p| !a.instance_id.eq_ignore_ascii_case(p)))
+        .collect()
+}
+
 /// The adapter button on a card ([`adapter_use_button`])
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UseButton {

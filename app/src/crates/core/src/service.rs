@@ -827,6 +827,12 @@ pub(crate) struct Inner {
     /// options it supports" off / on ([`Service::change_unlisted`]); None
     /// while none is set up
     unlisted_keeps: Mutex<Option<[bool; 2]>>,
+    /// Explicit adapter override set by `--stream-worker` for multi-adapter concurrency
+    adapter_override: Mutex<Option<String>>,
+    /// Global or app-rule low-latency override applied immediately to LE Audio and Classic A2DP send queue
+    pub(crate) low_latency_override: AtomicBool,
+    /// Baseline Classic A2DP `queue_max_wait_ms` when low-latency override is off
+    pub(crate) normal_queue_max_wait_ms: std::sync::atomic::AtomicU32,
 }
 
 impl Inner {
@@ -865,6 +871,22 @@ impl Inner {
 
     pub fn stop_requested(&self) -> bool {
         self.stop.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn apply_low_latency_to(&self, on: bool, host: Option<&BtHost>) {
+        self.low_latency_override.store(on, Ordering::Release);
+        if let Some(h) = host {
+            h.le_set_low_latency(on);
+            if codec::dev::overrides().queue_max_wait_ms == 0 {
+                let wait = if on {
+                    crate::stream::GLOBAL_LL_QUEUE_MAX_WAIT_MS
+                } else {
+                    self.normal_queue_max_wait_ms.load(Ordering::Relaxed)
+                };
+                h.stats().queue_max_wait_ms.store(wait, Ordering::Relaxed);
+                tracing::info!("low latency {}: send queue wait {} ms", if on { "on" } else { "off" }, wait);
+            }
+        }
     }
 
     pub fn take_source_change(&self) -> Option<SourceRequest> {
@@ -908,6 +930,7 @@ impl Inner {
 
     /// Headset mode's voice link carries audio (Some) or no longer
     pub fn voice_status(&self, status: Option<ipc::VoiceStatus>) {
+        crate::ducking::set_mic_active(status.is_some());
         let _ = self.events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::Voice(status));
     }
 
@@ -1106,9 +1129,13 @@ impl Inner {
         self.le_active() != self.le_wanted() || self.asha_active() != self.asha_wanted()
     }
 
-    /// The adapter the next stack opens first: the Auracast adapter while a
-    /// broadcast wants the stack, else the adapter to use
+    /// The adapter the next stack opens first: the explicit worker override if
+    /// set, else the Auracast adapter while a broadcast wants the stack, else
+    /// the adapter configured in settings
     fn wanted_adapter(&self) -> String {
+        if let Some(id) = self.adapter_override.lock().unwrap_or_else(|e| e.into_inner()).as_deref() {
+            return id.to_string();
+        }
         let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
         crate::adapter::adapter_for(&s, self.broadcast.load(Ordering::Acquire)).to_string()
     }
@@ -1228,11 +1255,18 @@ impl Inner {
         c.battery = true;
         // Keyboards and mice (experimental, developer mode; issue #413)
         c.hid = self.hid_config();
-        // Headset microphone: the session's request, or the developer
-        // CLI's --headset-mic-toggle
+        // Headset microphone: the session's request, the developer CLI's
+        // --headset-mic-toggle, or (when HID keeps the stack running before a
+        // stream connects) a saved classic profile with headset mode enabled so
+        // connecting the headset does not have to restart BTstack and drop HID.
+        let saved_classic_voice = c.hid.is_some()
+            && crate::profiles::load(&self.opts.config_dir)
+                .iter()
+                .any(|p| !p.le_audio && p.headset_mic_mode().is_on() && !p.mic_device_id.is_empty());
         c.voice = self.voice_wanted.load(Ordering::Acquire)
             || self.voice_offered.load(Ordering::Acquire)
-            || self.mic_test.needs_voice();
+            || self.mic_test.needs_voice()
+            || saved_classic_voice;
         // The computer's name, as Windows' own Bluetooth (issue #86)
         c.local_name = bt_host::local_name(&win_sys::computer::computer_name().unwrap_or_default());
         // The Adapters screen shows a loader's progress while the adapter
@@ -1914,7 +1948,10 @@ fn afh_policy(settings: &Settings) -> &str {
 /// Audio on, where SM is set up).
 fn apply_dev_overrides(settings: &Settings) {
     bt_host::set_ctkd(true);
-    codec::dev::set_overrides(if settings.debug_mode { settings.dev_overrides } else { Default::default() });
+    let mut overrides = if settings.debug_mode { settings.dev_overrides } else { Default::default() };
+    overrides.match_source = settings.match_source || overrides.match_source;
+    codec::dev::set_overrides(overrides);
+    crate::ducking::configure(settings.mic_ducking_enabled, settings.mic_ducking_percent);
     crate::vendor::set_overrides(if settings.debug_mode { settings.dev_vendors.clone() } else { Default::default() });
     crate::health::set_every_interval(settings.log().health_every_interval);
     // Developer > Debug, read when the adapter opens next
@@ -1971,6 +2008,7 @@ impl Service {
         apply_dev_overrides(&settings);
         let codecs = crate::devices::load_codecs(&opts.config_dir);
         let repairs = load_repairs(&crate::paths::repair_backup_file(&opts.config_dir));
+        let low_latency = settings.le_audio_low_latency;
         let inner = Arc::new(Inner {
             opts,
             settings: Mutex::new(settings),
@@ -2014,6 +2052,13 @@ impl Service {
             bitpool_change: Mutex::new(None),
             resync_request: AtomicBool::new(false),
             unlisted_keeps: Mutex::new(None),
+            adapter_override: Mutex::new(None),
+            low_latency_override: AtomicBool::new(low_latency),
+            normal_queue_max_wait_ms: std::sync::atomic::AtomicU32::new(if bt_host::media_flush_ms() > 0 {
+                100
+            } else {
+                0
+            }),
         });
         // Without a window, also while only the tray runs
         let weak = Arc::downgrade(&inner);
@@ -2077,6 +2122,60 @@ impl Service {
         &self.inner.opts.capture
     }
 
+    /// Replaces the adapter override for `--stream-worker`.
+    pub fn set_adapter_override(&self, adapter_id: Option<String>) {
+        *self.inner.adapter_override.lock().unwrap_or_else(|e| e.into_inner()) =
+            adapter_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    }
+
+    /// Applies low-latency mode immediately to the running host:
+    /// toggles LE Audio GMAP (`le_set_low_latency`) and caps Classic A2DP send
+    /// queue wait to 50 ms (restoring baseline when off) unless Developer Mode
+    /// forced a custom `queue_max_wait_ms`.
+    pub fn apply_low_latency(&self, on: bool) {
+        let host = self.host();
+        self.inner.apply_low_latency_to(on, host.as_deref());
+    }
+
+    /// Live HID latency & interval profiler metrics, if a host stack is up.
+    pub fn hid_profiler(&self) -> Option<bt_host::HidProfilerSnapshot> {
+        self.host().map(|h| h.hid_profiler())
+    }
+
+    /// Resets HID latency profiler counters.
+    pub fn hid_profiler_reset(&self) {
+        if let Some(h) = self.host() {
+            h.hid_profiler_reset();
+        }
+    }
+
+    /// Active LE HID connection interval in milliseconds, if connected and known.
+    pub fn hid_le_interval_ms(&self) -> Option<f32> {
+        self.host().and_then(|h| h.hid_le_interval_ms())
+    }
+
+    /// Requests a 7.5 ms low-latency connection interval update on connected LE HID.
+    pub fn hid_request_le_interval(&self, addr: Option<[u8; 6]>) -> Result<usize, u8> {
+        let Some(h) = self.host() else { return Err(0x0C) };
+        h.hid_request_le_interval(addr, 0x0006)
+    }
+
+    /// Opens the live Wireshark `.pklg` HCI pipe on this service's capture.
+    pub fn hci_pipe_start(&self) -> std::io::Result<String> {
+        let name = format!(r"\\.\pipe\kikulink_hci_{}", std::process::id());
+        self.inner.opts.capture.start_pipe(&name)
+    }
+
+    /// Stops the live Wireshark `.pklg` HCI pipe.
+    pub fn hci_pipe_stop(&self) {
+        self.inner.opts.capture.stop_pipe();
+    }
+
+    /// Returns the active live HCI pipe path, if any.
+    pub fn hci_pipe_name(&self) -> Option<String> {
+        self.inner.opts.capture.pipe_name()
+    }
+
     /// Replaces the settings (saved by the caller) and applies what affects
     /// a running stack.
     ///
@@ -2099,10 +2198,17 @@ impl Service {
         let media_keys = settings.media_keys;
         let afh = self.inner.opts.afh.clone().unwrap_or_else(|| afh_policy(&settings).to_owned());
         let old = std::mem::replace(&mut *self.inner.settings.lock().unwrap_or_else(|e| e.into_inner()), settings);
-        let (new_le, new_asha, sharing_changed) = {
+        let (new_le, new_asha, sharing_changed, new_ll, dev_q) = {
             let s = self.inner.settings.lock().unwrap_or_else(|e| e.into_inner());
-            (s.le_audio(), s.hearing_aids(), old.shared_radio() != s.shared_radio())
+            (
+                s.le_audio(),
+                s.hearing_aids(),
+                old.shared_radio() != s.shared_radio(),
+                s.le_audio_low_latency,
+                if s.debug_mode { s.dev_overrides.queue_max_wait_ms } else { 0 },
+            )
         };
+        let old_dev_q = if old.debug_mode { old.dev_overrides.queue_max_wait_ms } else { 0 };
         // The shared radio is a transport of its own: the stack starts anew
         // for the next connection
         if sharing_changed {
@@ -2123,6 +2229,12 @@ impl Service {
         if let Some(h) = &host {
             h.set_media_keys(media_keys);
             h.set_afh_policy(&afh);
+        }
+        if old.le_audio_low_latency != new_ll {
+            self.inner.apply_low_latency_to(new_ll, host.as_deref());
+        } else if old_dev_q != dev_q {
+            let cur = self.inner.low_latency_override.load(Ordering::Acquire);
+            self.inner.apply_low_latency_to(cur, host.as_deref());
         }
         let changed = if old.le_audio() != new_le {
             Some(("LE Audio", new_le))
@@ -2240,6 +2352,7 @@ impl Service {
     /// Disconnect (the window, the tray): the session stops, and a
     /// Bluetooth restart does not connect it again (issue #86)
     pub fn disconnect(&self) {
+        crate::ducking::set_mic_active(false);
         let _control = self.control.lock().unwrap_or_else(|e| e.into_inner());
         self.forget_session();
         self.stop_session();
@@ -3270,17 +3383,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn service() -> Service {
-        let dir = std::env::temp_dir().join(format!("kikulink-service-restart-{}", std::process::id()));
+    struct TestService {
+        service: Service,
+        dir: PathBuf,
+    }
+
+    impl std::ops::Deref for TestService {
+        type Target = Service;
+
+        fn deref(&self) -> &Self::Target {
+            &self.service
+        }
+    }
+
+    impl Drop for TestService {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn service() -> TestService {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("kikulink-service-restart-{}-{n}", std::process::id()));
         let opts = ServiceOptions {
-            config_dir: dir,
+            config_dir: dir.clone(),
             hci_tcp: None,
             capture: bt_host::HciCapture::new(),
             afh: None,
             usb: Default::default(),
         };
         let (tx, _rx) = std::sync::mpsc::channel();
-        Service::new(opts, tx)
+        TestService { service: Service::new(opts, tx), dir }
     }
 
     #[test]
@@ -3348,7 +3482,7 @@ mod tests {
     }
 
     #[test]
-    fn the_output_mute_takes_developer_mode_and_spares_the_test_tone() {
+    fn the_output_mute_requires_mixer_and_spares_the_test_tone() {
         let settings = |debug_mode, volume_mixer, mute_output| crate::settings::Settings {
             debug_mode,
             volume_mixer,
@@ -3357,8 +3491,9 @@ mod tests {
         };
         assert!(settings(true, true, true).mutes_output());
         assert!(!settings(true, true, false).mutes_output());
-        assert!(!settings(false, true, true).mutes_output());
-        // The mixer turned off in Developer takes the mute with it
+        assert!(settings(false, true, true).mutes_output());
+        // The mixer turned off takes the mute with it
+        assert!(!settings(false, false, true).mutes_output());
         assert!(!settings(true, false, true).mutes_output());
 
         let req = StreamRequest { mute_output: true, ..request() };
@@ -4065,5 +4200,62 @@ mod tests {
         assert!(p.suspending());
         p.end_suspend();
         assert!(!p.suspending() && !p.stale());
+    }
+
+    #[test]
+    fn hid_stack_starts_with_voice_when_saved_classic_profile_uses_headset_mic() {
+        let dir = std::env::temp_dir().join(format!("kl-hid-voice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let service = Service::new(
+            ServiceOptions {
+                config_dir: dir.clone(),
+                hci_tcp: None,
+                capture: HciCapture::new(),
+                afh: None,
+                usb: UsbSelector::default(),
+            },
+            tx,
+        );
+        // Turn on HID host via CLI config (dry run, no external guard/helper spawned)
+        service.set_hid_cli(vec![[0x00, 0x11, 0x22, 0x33, 0x44, 0x55]], Vec::new(), true);
+        // No saved profile with headset_mic -> voice stays off
+        assert!(!service.inner.host_config(false, false, false).voice);
+        // Save a classic profile with headset_mic = auto and a mic device id -> voice turns on upfront
+        let profile = crate::profiles::Profile {
+            name: "Headset".into(),
+            device_address: "AA:BB:CC:DD:EE:FF".into(),
+            headset_mic: "auto".into(),
+            mic_device_id: "{cable-1}".into(),
+            ..Default::default()
+        };
+        crate::profiles::save(&dir, &[profile]).unwrap();
+        assert!(service.inner.host_config(false, false, false).voice);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_low_latency_sets_and_restores_override() {
+        let dir = std::env::temp_dir().join(format!("kl-ll-override-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let service = Service::new(
+            ServiceOptions {
+                config_dir: dir.clone(),
+                hci_tcp: None,
+                capture: HciCapture::new(),
+                afh: None,
+                usb: UsbSelector::default(),
+            },
+            tx,
+        );
+        assert!(!service.inner.low_latency_override.load(Ordering::Acquire));
+        service.apply_low_latency(true);
+        assert!(service.inner.low_latency_override.load(Ordering::Acquire));
+        service.apply_low_latency(false);
+        assert!(!service.inner.low_latency_override.load(Ordering::Acquire));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

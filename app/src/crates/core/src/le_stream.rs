@@ -259,12 +259,13 @@ impl LeAudioPath {
                 media_eq: Some(crate::media_eq::handle()),
                 // A stream to a device only: a broadcast has none
                 crossfeed: (to == LeAudioTo::Device).then(crate::crossfeed::handle),
+                balance: (to == LeAudioTo::Device).then(crate::balance::handle),
                 // A broadcast without a matrix: the fronts' EQ and width of
                 // the broadcast's settings after the downmix
                 stereo_post: (to == LeAudioTo::Broadcast && mix.is_none())
                     .then(|| crate::matrix_mix::handle(crate::matrix_mix::Target::Auracast)),
                 mix,
-                gain,
+                gain: gain.or_else(|| (to == LeAudioTo::Device).then(crate::ducking::handle)),
                 channels,
             },
             started.sink.clone(),

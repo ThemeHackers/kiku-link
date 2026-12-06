@@ -1,0 +1,474 @@
+//! Multi-Adapter Secondary Streams via isolated `kikulink-core --stream-worker`
+//! child processes. Each worker owns one secondary WinUSB Bluetooth adapter and
+//! runs an independent `btstack` instance at full bitrate.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::time::Duration;
+
+use bt_host::HciCapture;
+use ipc::{ErrorInfo, Event, Msg, SecondaryStream};
+use kikulink_core::{Service, ServiceEvent, ServiceOptions, StreamState, VolumeSync};
+use serde::{Deserialize, Serialize};
+
+use crate::state::CoreState;
+
+pub const STREAM_WORKER_ARG: &str = "--stream-worker";
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+enum WorkerCmd {
+    Volume { volume: u8 },
+    Stop,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct WorkerStatus {
+    state: String,
+    codec: String,
+    bitrate_kbps: Option<u32>,
+    volume: u8,
+    error: Option<String>,
+}
+
+struct WorkerEntry {
+    info: SecondaryStream,
+    tx: mpsc::Sender<WorkerCmd>,
+    child: Child,
+}
+
+#[derive(Default)]
+pub struct WorkerManager {
+    next_id: AtomicU64,
+    workers: Mutex<HashMap<String, WorkerEntry>>,
+}
+
+impl Drop for WorkerManager {
+    fn drop(&mut self) {
+        self.shutdown_all_inner();
+    }
+}
+
+impl WorkerManager {
+    pub fn list(&self) -> Vec<SecondaryStream> {
+        let mut list: Vec<SecondaryStream> =
+            self.workers.lock().unwrap_or_else(|e| e.into_inner()).values().map(|e| e.info.clone()).collect();
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        list
+    }
+
+    pub fn shutdown_all(&self) {
+        self.shutdown_all_inner();
+    }
+
+    fn shutdown_all_inner(&self) {
+        let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+        for (_, mut entry) in guard.drain() {
+            let _ = entry.tx.send(WorkerCmd::Stop);
+            let _ = entry.child.kill();
+            let _ = entry.child.wait();
+        }
+    }
+}
+
+pub struct SecondaryStartRequest {
+    pub adapter_id: String,
+    pub adapter_name: String,
+    pub profile_name: String,
+    pub device_address: String,
+    pub device_name: String,
+    pub codec: String,
+    pub match_source: bool,
+    pub developer_codecs: bool,
+}
+
+impl WorkerManager {
+    pub fn start(&self, state: &Arc<CoreState>, req: SecondaryStartRequest) -> Result<SecondaryStream, ErrorInfo> {
+        let SecondaryStartRequest {
+            adapter_id,
+            adapter_name,
+            profile_name,
+            device_address,
+            device_name,
+            codec,
+            match_source,
+            developer_codecs,
+        } = req;
+        {
+            let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+            guard.retain(|_, w| !(w.info.adapter_id.eq_ignore_ascii_case(&adapter_id) && w.info.state == "error"));
+            if guard.values().any(|w| w.info.adapter_id.eq_ignore_ascii_case(&adapter_id)) {
+                return Err(ErrorInfo {
+                    code: "secondary.busy_adapter".into(),
+                    message: Msg::new("error.secondary_busy_adapter"),
+                });
+            }
+        }
+        let exe = std::env::current_exe().map_err(|e| ErrorInfo {
+            code: "secondary.spawn_failed".into(),
+            message: Msg { key: "error.secondary_spawn_failed".into(), args: vec![e.to_string()] },
+        })?;
+        let config_dir = state.config_dir();
+        let mut cmd = Command::new(exe);
+        cmd.arg(STREAM_WORKER_ARG)
+            .arg("--config-dir")
+            .arg(&config_dir)
+            .arg("--adapter-id")
+            .arg(&adapter_id)
+            .arg("--profile")
+            .arg(&profile_name);
+        if match_source {
+            cmd.arg("--match-source");
+        }
+        if developer_codecs {
+            cmd.arg("--dev-codecs");
+        }
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+        let mut child = cmd.spawn().map_err(|e| ErrorInfo {
+            code: "secondary.spawn_failed".into(),
+            message: Msg { key: "error.secondary_spawn_failed".into(), args: vec![e.to_string()] },
+        })?;
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take();
+        let id = format!("sec-{}", self.next_id.fetch_add(1, Ordering::Relaxed) + 1);
+        let info = SecondaryStream {
+            id: id.clone(),
+            adapter_id,
+            adapter_name,
+            profile_name,
+            device_address,
+            device_name,
+            codec,
+            state: "connecting".into(),
+            volume: 100,
+            bitrate_kbps: None,
+            error: None,
+        };
+        let (tx, rx) = mpsc::channel::<WorkerCmd>();
+        if let Some(mut pipe) = stdin {
+            std::thread::Builder::new()
+                .name(format!("sec-in-{id}"))
+                .spawn(move || {
+                    while let Ok(c) = rx.recv() {
+                        if let Ok(line) = serde_json::to_string(&c)
+                            && (writeln!(pipe, "{line}").is_err() || pipe.flush().is_err())
+                        {
+                            break;
+                        }
+                        if matches!(c, WorkerCmd::Stop) {
+                            break;
+                        }
+                    }
+                })
+                .ok();
+        }
+        {
+            self.workers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.clone(), WorkerEntry { info: info.clone(), tx, child });
+        }
+        let snapshot = self.list();
+        state.publish(Event::SecondaryStreams(snapshot));
+
+        if let Some(out) = stdout {
+            let weak: Weak<CoreState> = Arc::downgrade(state);
+            let id_r = id.clone();
+            std::thread::Builder::new()
+                .name(format!("sec-out-{id}"))
+                .spawn(move || {
+                    let reader = BufReader::new(out);
+                    for line in reader.lines().map_while(Result::ok) {
+                        let Ok(status) = serde_json::from_str::<WorkerStatus>(&line) else { continue };
+                        let Some(st) = weak.upgrade() else { break };
+                        st.update_secondary_status(
+                            &id_r,
+                            status.state,
+                            status.codec,
+                            status.bitrate_kbps,
+                            status.volume,
+                            status.error,
+                        );
+                    }
+                    if let Some(st) = weak.upgrade() {
+                        st.remove_secondary_worker(&id_r);
+                    }
+                })
+                .ok();
+        }
+        Ok(info)
+    }
+
+    pub fn update_status(
+        &self,
+        id: &str,
+        state: String,
+        codec: String,
+        bitrate_kbps: Option<u32>,
+        volume: u8,
+        error: Option<String>,
+    ) -> Option<Vec<SecondaryStream>> {
+        let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = guard.get_mut(id)?;
+        entry.info.state = state;
+        if !codec.is_empty() {
+            entry.info.codec = codec;
+        }
+        entry.info.bitrate_kbps = bitrate_kbps;
+        entry.info.volume = volume;
+        entry.info.error = error;
+        let mut list: Vec<SecondaryStream> = guard.values().map(|e| e.info.clone()).collect();
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        Some(list)
+    }
+
+    pub fn set_volume(&self, state: &CoreState, id: &str, volume: u8) -> bool {
+        let vol = volume.min(100);
+        let list = {
+            let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(entry) = guard.get_mut(id) else { return false };
+            entry.info.volume = vol;
+            let _ = entry.tx.send(WorkerCmd::Volume { volume: vol });
+            let mut list: Vec<SecondaryStream> = guard.values().map(|e| e.info.clone()).collect();
+            list.sort_by(|a, b| a.id.cmp(&b.id));
+            list
+        };
+        state.publish(Event::SecondaryStreams(list));
+        true
+    }
+
+    pub fn stop(&self, state: &CoreState, id: &str) -> bool {
+        let removed = {
+            let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+            guard.remove(id)
+        };
+        let Some(mut entry) = removed else { return false };
+        let _ = entry.tx.send(WorkerCmd::Stop);
+        std::thread::spawn(move || {
+            for _ in 0..30 {
+                if let Ok(Some(_)) = entry.child.try_wait() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let _ = entry.child.kill();
+            let _ = entry.child.wait();
+        });
+        state.publish(Event::SecondaryStreams(self.list()));
+        true
+    }
+
+    pub fn remove_finished(&self) -> Vec<SecondaryStream> {
+        let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+        let mut finished = Vec::new();
+        for (id, entry) in guard.iter_mut() {
+            if let Ok(Some(status)) = entry.child.try_wait() {
+                if entry.info.state == "error" {
+                    continue;
+                }
+                if !status.success() {
+                    entry.info.state = "error".into();
+                    entry.info.error = Some(format!("exited with {status}"));
+                } else {
+                    finished.push(id.clone());
+                }
+            }
+        }
+        for id in finished {
+            guard.remove(&id);
+        }
+        let mut list: Vec<SecondaryStream> = guard.values().map(|e| e.info.clone()).collect();
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        list
+    }
+}
+
+fn emit(status: &WorkerStatus) {
+    if let Ok(line) = serde_json::to_string(status) {
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "{line}");
+        let _ = out.flush();
+    }
+}
+
+/// Entry point for `kikulink-core.exe --stream-worker`.
+pub fn run_worker(args: &[String]) -> i32 {
+    let arg_val = |flag: &str| -> Option<String> {
+        let i = args.iter().position(|a| a == flag)?;
+        args.get(i + 1).cloned()
+    };
+    let Some(config_str) = arg_val("--config-dir") else { return 2 };
+    let Some(adapter_id) = arg_val("--adapter-id") else { return 2 };
+    let Some(profile_name) = arg_val("--profile") else { return 2 };
+    let match_source = args.iter().any(|a| a == "--match-source");
+    let dev_codecs = args.iter().any(|a| a == "--dev-codecs");
+
+    let config_dir = PathBuf::from(config_str);
+    let mut settings = kikulink_core::settings::Settings::load(&config_dir);
+    let legacy = settings.legacy_max_media_payload();
+    let Some(profile) = kikulink_core::profiles::load(&config_dir).into_iter().find(|p| p.name == profile_name) else {
+        emit(&WorkerStatus {
+            state: "error".into(),
+            codec: String::new(),
+            bitrate_kbps: None,
+            volume: 100,
+            error: Some("Profile not found".into()),
+        });
+        return 1;
+    };
+    let Ok(mut req) = profile.to_request(legacy) else {
+        emit(&WorkerStatus {
+            state: "error".into(),
+            codec: String::new(),
+            bitrate_kbps: None,
+            volume: 100,
+            error: Some("Invalid Bluetooth address".into()),
+        });
+        return 1;
+    };
+    // Secondary streams must not hijack global Windows defaults, mute the
+    // speaker, or fight the primary stream's headset mic cable.
+    req.mute_output = false;
+    req.volume_sync = VolumeSync::Off;
+    req.headset_mic = kikulink_core::HeadsetMic::Off;
+    req.mic_output = None;
+    req.developer_codecs = dev_codecs;
+    if let kikulink_core::SourceRequest::VirtualDevice { ref mut auto_switch, .. }
+    | kikulink_core::SourceRequest::OutputDevice { ref mut auto_switch, .. } = req.source
+    {
+        *auto_switch = false;
+    }
+
+    settings.hid_host = false;
+    settings.shared_radio_enabled = false;
+    settings.match_source = match_source;
+
+    let (ev_tx, ev_rx) = mpsc::channel();
+    let service = Arc::new(Service::new(
+        ServiceOptions { config_dir, hci_tcp: None, capture: HciCapture::new(), afh: None, usb: Default::default() },
+        ev_tx,
+    ));
+    service.set_settings(settings);
+    service.set_adapter_override(Some(adapter_id));
+    kikulink_core::media_eq::apply(profile.media_eq.enabled.then_some(&profile.media_eq));
+    kikulink_core::balance::apply(Some(&profile.channel_balance));
+    kikulink_core::ducking::configure(false, 100);
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_in = Arc::clone(&stop);
+    let volume_state = Arc::new(std::sync::atomic::AtomicU8::new(100));
+    let vol_in = Arc::clone(&volume_state);
+    let svc_in = Arc::clone(&service);
+    std::thread::Builder::new()
+        .name("worker-stdin".into())
+        .spawn(move || {
+            let stdin = std::io::stdin().lock();
+            for line in BufReader::new(stdin).lines().map_while(Result::ok) {
+                if let Ok(cmd) = serde_json::from_str::<WorkerCmd>(&line) {
+                    match cmd {
+                        WorkerCmd::Volume { volume } => {
+                            let v = volume.min(100);
+                            vol_in.store(v, Ordering::Release);
+                            kikulink_core::ducking::configure(v < 100, v);
+                            kikulink_core::ducking::set_mic_active(v < 100);
+                            let avrcp = ((u16::from(v) * 127) / 100) as u8;
+                            if let Some(h) = svc_in.host()
+                                && (svc_in.le_stream().is_none() || !h.le_request_volume(avrcp))
+                            {
+                                h.request_volume(avrcp);
+                            }
+                        }
+                        WorkerCmd::Stop => break,
+                    }
+                }
+            }
+            stop_in.store(true, Ordering::Release);
+        })
+        .ok();
+
+    let svc_run = Arc::clone(&service);
+    let ticket = service.ticket();
+    std::thread::Builder::new()
+        .name("worker-stream".into())
+        .spawn(move || svc_run.start_streaming_for(req, ticket))
+        .ok();
+
+    let mut cur = WorkerStatus {
+        state: "connecting".into(),
+        codec: profile.codec.clone(),
+        bitrate_kbps: None,
+        volume: 100,
+        error: None,
+    };
+    emit(&cur);
+
+    let mut started_streaming = false;
+    while !stop.load(Ordering::Acquire) {
+        match ev_rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(ServiceEvent::State(st, msg)) => {
+                cur.state = match st {
+                    StreamState::Connecting => "connecting".into(),
+                    StreamState::Streaming => {
+                        started_streaming = true;
+                        "streaming".into()
+                    }
+                    StreamState::Reconnecting => "connecting".into(),
+                    StreamState::Idle => {
+                        if started_streaming {
+                            break;
+                        }
+                        "connecting".into()
+                    }
+                    StreamState::Error => {
+                        cur.error = Some(msg.key.to_string());
+                        "error".into()
+                    }
+                };
+                cur.volume = volume_state.load(Ordering::Acquire);
+                emit(&cur);
+                if cur.state == "error" {
+                    break;
+                }
+            }
+            Ok(ServiceEvent::StreamInfo(info)) => {
+                cur.codec = info.codec;
+                cur.bitrate_kbps = (info.bitrate_kbps > 0).then_some(info.bitrate_kbps);
+                cur.volume = volume_state.load(Ordering::Acquire);
+                emit(&cur);
+            }
+            Ok(_) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let v = volume_state.load(Ordering::Acquire);
+                if v != cur.volume {
+                    cur.volume = v;
+                    emit(&cur);
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+
+    service.disconnect();
+    service.shutdown();
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_protocol_round_trips() {
+        let v = WorkerCmd::Volume { volume: 65 };
+        let s = serde_json::to_string(&v).unwrap();
+        assert_eq!(s, r#"{"cmd":"volume","volume":65}"#);
+        let back: WorkerCmd = serde_json::from_str(&s).unwrap();
+        assert!(matches!(back, WorkerCmd::Volume { volume: 65 }));
+    }
+}

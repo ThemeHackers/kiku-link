@@ -91,6 +91,17 @@ pub fn digits(typed: &str) -> String {
     typed.chars().filter(char::is_ascii_digit).collect()
 }
 
+/// Categorizes HID mouse/keyboard latency p99 into `"smooth"`, `"fair"`, or `"laggy"`.
+pub fn hid_profiler_tier(stats: &ipc::HidProfilerStats) -> &'static str {
+    if stats.p99_ms <= 15.0 {
+        "smooth"
+    } else if stats.p99_ms <= 30.0 {
+        "fair"
+    } else {
+        "laggy"
+    }
+}
+
 /// What the enable dialog has from the user
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnableInputs<'a> {
@@ -232,5 +243,12 @@ mod tests {
         assert_eq!(passkey_name("aa:bb:cc:dd:ee:01", &list), "Desk keyboard");
         assert_eq!(passkey_name("AA:BB:CC:DD:EE:02", &list), "AA:BB:CC:DD:EE:02");
         assert_eq!(name_or("", "X"), "X");
+    }
+
+    #[test]
+    fn profiler_tiers() {
+        assert_eq!(hid_profiler_tier(&ipc::HidProfilerStats { p99_ms: 8.0, ..Default::default() }), "smooth");
+        assert_eq!(hid_profiler_tier(&ipc::HidProfilerStats { p99_ms: 24.0, ..Default::default() }), "fair");
+        assert_eq!(hid_profiler_tier(&ipc::HidProfilerStats { p99_ms: 42.0, ..Default::default() }), "laggy");
     }
 }

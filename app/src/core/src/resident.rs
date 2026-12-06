@@ -618,8 +618,9 @@ pub fn run(args: &[String]) -> i32 {
     };
     // A missing Run value, v1's, or one naming a copy of the core that is gone
     state.refresh_autostart(replaces_v1);
-    // Settings > Shortcut keys
+    // Settings > Shortcut keys and low-latency mode
     state.apply_resync_hotkey();
+    state.service.apply_low_latency(state.service.settings().le_audio_low_latency);
     {
         let state = state.clone();
         std::thread::Builder::new()
@@ -633,6 +634,13 @@ pub fn run(args: &[String]) -> i32 {
             .name("wireless-watch".into())
             .spawn(move || watch_wireless_environment(&state))
             .expect("spawning the wireless watch thread");
+    }
+    {
+        let state = state.clone();
+        std::thread::Builder::new()
+            .name("automation-watch".into())
+            .spawn(move || crate::state::watch_automation(&state))
+            .expect("spawning the automation watch thread");
     }
     {
         let state = state.clone();

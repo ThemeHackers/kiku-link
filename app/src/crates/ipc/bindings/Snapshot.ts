@@ -9,6 +9,7 @@ import type { HidHealth } from "./HidHealth";
 import type { HidPasskey } from "./HidPasskey";
 import type { HidRolledBack } from "./HidRolledBack";
 import type { Profile } from "./Profile";
+import type { SecondaryStream } from "./SecondaryStream";
 import type { Settings } from "./Settings";
 import type { StreamStatus } from "./StreamStatus";
 import type { UpdateState } from "./UpdateState";
@@ -108,4 +109,16 @@ service_mode: boolean,
  * risk, active Windows Bluetooth radios, and connected 2.4 GHz Wi-Fi
  * channels, updated in real time on USB/radio PnP and Wi-Fi channel changes.
  */
-wireless_audit?: WirelessAudit | null, };
+wireless_audit?: WirelessAudit | null, 
+/**
+ * Active secondary multi-adapter streams spawned via `kikulink-core --stream-worker`
+ */
+secondary_streams: Array<SecondaryStream>, 
+/**
+ * Named Pipe path for live Wireshark HCI packet streaming, when active
+ */
+hci_pipe?: string | null, 
+/**
+ * Executable name of the currently matching Auto-Profile rule, if any
+ */
+active_app_rule?: string | null, };

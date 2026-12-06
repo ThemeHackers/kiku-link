@@ -206,5 +206,11 @@ mod tests {
         AuracastMixState::export_all(&cfg).unwrap();
         AuracastReceivers::export_all(&cfg).unwrap();
         BroadcastReceiver::export_all(&cfg).unwrap();
+        ChannelBalance::export_all(&cfg).unwrap();
+        AppRule::export_all(&cfg).unwrap();
+        SecondaryStream::export_all(&cfg).unwrap();
+        HidProfilerStats::export_all(&cfg).unwrap();
+        VerifyReport::export_all(&cfg).unwrap();
+        AfhBenchmarkState::export_all(&cfg).unwrap();
     }
 }

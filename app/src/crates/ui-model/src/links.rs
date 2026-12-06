@@ -63,11 +63,25 @@ pub const LINKS: Links = Links {
     hifi_cable: "https://vb-audio.com/Cable/#DownloadASIOBridge",
 };
 
-/// The third-party licences of this version (a development build has no
-/// licenses folder next to it): the release tag's copy, not the main
-/// branch's, which may list other components
-pub fn third_party_url(version: &str) -> String {
-    format!("{REPO}/blob/v{version}/THIRD_PARTY_LICENSES.md")
+/// The third-party licences online (a development build has no licenses
+/// folder next to it): points to `main` so beta or untagged builds (such as
+/// `0.2.1-beta`) do not hit a 404 on a non-existent release tag
+pub fn third_party_url(_version: &str) -> String {
+    format!("{REPO}/blob/main/THIRD_PARTY_LICENSES.md")
+}
+
+/// Languages with translated documentation under `docs/<lang>/` on `main`
+const DOCS_LANGS: &[&str] = &["de", "es", "fr", "ja", "ko", "pt-BR", "ru", "tr", "uk", "zh-CN", "zh-TW"];
+
+/// Dropouts and connection problems checklist on `main`
+/// (`docs/[<lang>/]wireless.md#checklist`): falls back to English when the
+/// UI language has no translated `docs/` folder (such as `th`)
+pub fn wireless_docs_url(lang: &str) -> String {
+    if DOCS_LANGS.contains(&lang) {
+        format!("{REPO}/blob/main/docs/{lang}/wireless.md#checklist")
+    } else {
+        format!("{REPO}/blob/main/docs/wireless.md#checklist")
+    }
 }
 
 /// A query string as URLSearchParams builds it (keys in the order first set)
@@ -453,11 +467,35 @@ mod tests {
     }
 
     #[test]
-    fn links_the_third_party_licences_of_the_release_tag() {
+    fn links_the_third_party_licences_on_main() {
+        assert_eq!(
+            third_party_url("0.2.1-beta"),
+            "https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md"
+        );
         assert_eq!(
             third_party_url("2.0.0-alpha.1"),
-            "https://github.com/ThemeHackers/kiku-link/blob/v2.0.0-alpha.1/THIRD_PARTY_LICENSES.md"
+            "https://github.com/ThemeHackers/kiku-link/blob/main/THIRD_PARTY_LICENSES.md"
         );
+    }
+
+    #[test]
+    fn wireless_docs_fall_back_to_english_when_untranslated() {
+        assert_eq!(
+            wireless_docs_url("en"),
+            "https://github.com/ThemeHackers/kiku-link/blob/main/docs/wireless.md#checklist"
+        );
+        assert_eq!(
+            wireless_docs_url("th"),
+            "https://github.com/ThemeHackers/kiku-link/blob/main/docs/wireless.md#checklist"
+        );
+        assert_eq!(
+            wireless_docs_url("ja"),
+            "https://github.com/ThemeHackers/kiku-link/blob/main/docs/ja/wireless.md#checklist"
+        );
+        let docs = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../docs"));
+        for code in DOCS_LANGS {
+            assert!(docs.join(code).join("wireless.md").is_file(), "docs/{code}/wireless.md missing");
+        }
     }
 
     const INFO: &str = "```text\nKikuLink diagnostics - 2026-10-22\nVersion      : 2.0.3\nOS           : Windows build 26100 (x86_64)\n```\n";

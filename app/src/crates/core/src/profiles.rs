@@ -294,8 +294,15 @@ pub struct Profile {
     /// when not the default)
     #[serde(skip_serializing_if = "crossfeed_is_default")]
     pub crossfeed: ipc::CrossfeedSetting,
+    /// Stereo L/R pan balance, mono downmix, and channel swap
+    #[serde(default, skip_serializing_if = "balance_is_default")]
+    pub channel_balance: ipc::ChannelBalance,
     #[serde(flatten)]
     pub other: BTreeMap<String, serde_json::Value>,
+}
+
+fn balance_is_default(b: &ipc::ChannelBalance) -> bool {
+    *b == ipc::ChannelBalance::default()
 }
 
 impl Default for Profile {
@@ -358,6 +365,7 @@ impl Default for Profile {
             media_eq: MediaEq::default(),
             call_media_eq: BTreeMap::new(),
             crossfeed: ipc::CrossfeedSetting::default(),
+            channel_balance: ipc::ChannelBalance::default(),
             other: BTreeMap::new(),
         }
     }
@@ -664,6 +672,7 @@ impl Profile {
             && Profile {
                 media_eq: new.media_eq.clone(),
                 crossfeed: new.crossfeed,
+                channel_balance: new.channel_balance,
                 mic_processing: new.mic_processing,
                 call_media_eq: new.call_media_eq.clone(),
                 call_mic_processing: new.call_mic_processing.clone(),

@@ -216,6 +216,18 @@ pub struct Settings {
     /// as "ctrl+alt+r"; empty: none (the default)
     #[serde(default)]
     pub resync_hotkey: String,
+    /// Global hotkey to connect or disconnect the active profile
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub connect_hotkey: String,
+    /// Global hotkey to toggle low-latency mode
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub low_latency_hotkey: String,
+    /// Global hotkey to cycle playback EQ presets
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub eq_cycle_hotkey: String,
+    /// Global hotkey to toggle headset microphone mute
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mic_mute_hotkey: String,
     /// The first-run setup was finished or skipped (issue #86): the window
     /// opens it by itself only before that, not each time no device is
     /// saved. A file written before this key is a folder in use already:
@@ -423,6 +435,21 @@ pub struct Settings {
     /// Preferred LM Studio model id; empty auto-selects the first loaded model
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub lm_studio_model: String,
+    /// Promoted end-user toggle: match sample rate & bit depth to Windows output
+    #[serde(default)]
+    pub match_source: bool,
+    /// Auto-disconnect active stream after N minutes of continuous silence (0 = off)
+    #[serde(default)]
+    pub idle_disconnect_minutes: u16,
+    /// Smoothly duck playback volume while headset microphone is active
+    #[serde(default)]
+    pub mic_ducking_enabled: bool,
+    /// Playback volume kept while ducking is active (0..=100; default 50)
+    #[serde(default = "default_mic_ducking_percent")]
+    pub mic_ducking_percent: u8,
+    /// Per-application automatic EQ / low-latency rules while streaming
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_rules: Vec<ipc::AppRule>,
 
     /// Keys of other versions, kept as they are
     #[serde(flatten)]
@@ -540,6 +567,10 @@ impl DevLog {
     }
 }
 
+fn default_mic_ducking_percent() -> u8 {
+    50
+}
+
 /// "dark", "light" or "system"; anything else is dark, as v1 read it
 pub fn normalize_theme(theme: &str) -> &'static str {
     match theme {
@@ -564,6 +595,10 @@ impl Default for Settings {
             notify_connected: true,
             battery_low_percent: default_battery_low(),
             resync_hotkey: String::new(),
+            connect_hotkey: String::new(),
+            low_latency_hotkey: String::new(),
+            eq_cycle_hotkey: String::new(),
+            mic_mute_hotkey: String::new(),
             setup_done: false,
             check_updates_on_startup: true,
             last_update_check: String::new(),
@@ -616,6 +651,11 @@ impl Default for Settings {
             max_media_payload: None,
             lm_studio_url: String::new(),
             lm_studio_model: String::new(),
+            match_source: false,
+            idle_disconnect_minutes: 0,
+            mic_ducking_enabled: false,
+            mic_ducking_percent: default_mic_ducking_percent(),
+            app_rules: Vec::new(),
             other: BTreeMap::new(),
         }
     }
@@ -742,16 +782,15 @@ impl Settings {
             .then(|| (self.shared_radio_adapter.clone(), peers))
     }
 
-    /// Whether a stream mutes the default output device
+    /// Whether a stream mutes the default output device (promoted to regular settings)
     pub fn mutes_output(&self) -> bool {
-        self.mute_output && self.volume_mixer && self.debug_mode
+        self.mute_output && self.volume_mixer
     }
 
     /// A profile's "Set as Windows default output/input while connected"
-    /// in force: as stored in developer mode, on for everyone else (issue
-    /// #86: apps without an output picker and the microphone need them)
+    /// in force (promoted to regular settings; respects the stored choice)
     pub fn default_device_switch(&self, stored: bool) -> bool {
-        stored || !self.debug_mode
+        stored
     }
 
     /// A profile's source with the default output switch in force
@@ -863,21 +902,23 @@ mod tests {
     }
 
     #[test]
-    fn default_device_switch_counts_only_in_developer_mode() {
+    fn default_device_switch_and_mixer_mute_respect_stored_for_all_users() {
         use crate::stream::SourceRequest;
         let off = || SourceRequest::VirtualDevice { id: "{x}".into(), name: "CABLE".into(), auto_switch: false };
         let out_off =
             || SourceRequest::OutputDevice { id: "{spk}".into(), name: "Speakers".into(), auto_switch: false };
         let mut s = Settings::default();
-        assert!(s.default_device_switch(false));
-        assert_eq!(s.source_in_force(off()).default_switch(), Some("{x}"));
-        assert_eq!(s.source_in_force(out_off()).default_switch(), Some("{spk}"));
-        assert_eq!(s.source_in_force(SourceRequest::SystemLoopback), SourceRequest::SystemLoopback);
-        s.debug_mode = true;
         assert!(!s.default_device_switch(false));
         assert!(s.default_device_switch(true));
         assert_eq!(s.source_in_force(off()), off());
         assert_eq!(s.source_in_force(out_off()), out_off());
+        assert_eq!(s.source_in_force(SourceRequest::SystemLoopback), SourceRequest::SystemLoopback);
+        s.volume_mixer = true;
+        s.mute_output = true;
+        assert!(s.mutes_output());
+        s.debug_mode = true;
+        assert!(s.mutes_output());
+        assert!(!s.default_device_switch(false));
     }
 
     #[test]

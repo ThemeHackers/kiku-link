@@ -286,6 +286,7 @@ mod tests {
             Method::AudioInstallVbCable,
             Method::AudioUninstallCable { hifi: false },
             Method::DiagCaptureStart,
+            Method::DiagHciPipeStart,
             Method::DiagBundle(None),
             Method::ReceiverConnect { target: "auto".into() },
             Method::HidEnable { code: "1".into(), other_input_at_hand: true, risk_understood: true },

@@ -1147,6 +1147,10 @@ const ADAPTER_STOPPED: &str = "the Bluetooth adapter stopped working";
 /// The capture rate a profile's Auto sample rate asks for (issue #86)
 const AUTO_SAMPLE_RATE: u32 = 48000;
 
+/// How long a packet may wait in the send queue when global/app-rule Low Latency
+/// is enabled on a Classic A2DP stream (matches `codec::dev::QUEUE_WAIT_MIN`).
+pub(crate) const GLOBAL_LL_QUEUE_MAX_WAIT_MS: u32 = 50;
+
 /// How long a packet may wait in the send queue with LHDC V5 low latency
 /// (20 packets of 5 ms; normal waits stay under 30 ms; issue #543): a
 /// backed-up link costs a short gap instead of ~300 ms of delay that stays
@@ -1175,13 +1179,13 @@ fn resync_stream(host: &BtHost, why: &str) {
 }
 
 /// Sets how long a packet may wait in the send queue for an encoder set up
-/// with `peer`: developer mode's limit, else LL_QUEUE_MAX_WAIT_MS with LHDC
-/// V5 low latency, else FLUSH_QUEUE_MAX_WAIT_MS with media flush on, else the
-/// queue's default (0)
-fn set_queue_max_wait(host: &BtHost, peer: &PeerParams) {
+/// with `peer`: developer mode's limit, else 50 ms when global/app low latency
+/// is on, else LL_QUEUE_MAX_WAIT_MS with LHDC V5 low latency, else
+/// FLUSH_QUEUE_MAX_WAIT_MS with media flush on, else the queue's default (0).
+fn set_queue_max_wait(host: &BtHost, peer: &PeerParams, inner: &crate::service::Inner) {
     let dev = codec::dev::overrides().queue_max_wait_ms;
     let flush = bt_host::media_flush_ms() > 0;
-    let wait = if dev > 0 {
+    let base = if dev > 0 {
         dev
     } else if peer.lhdcv5_low_latency {
         LL_QUEUE_MAX_WAIT_MS
@@ -1190,9 +1194,20 @@ fn set_queue_max_wait(host: &BtHost, peer: &PeerParams) {
     } else {
         0
     };
+    inner.normal_queue_max_wait_ms.store(base, std::sync::atomic::Ordering::Relaxed);
+    let global_ll = inner.low_latency_override.load(std::sync::atomic::Ordering::Acquire);
+    let wait = if dev > 0 {
+        dev
+    } else if global_ll {
+        GLOBAL_LL_QUEUE_MAX_WAIT_MS
+    } else {
+        base
+    };
     host.stats().queue_max_wait_ms.store(wait, std::sync::atomic::Ordering::Relaxed);
     if dev > 0 {
         tracing::info!("send queue: packets dropped after {wait} ms (developer mode)");
+    } else if global_ll {
+        tracing::info!("send queue: packets dropped after {wait} ms (low-latency mode)");
     } else if peer.lhdcv5_low_latency {
         tracing::info!("send queue: packets dropped after {wait} ms (LHDC V5 low latency)");
     } else if wait > 0 {
@@ -1739,6 +1754,8 @@ fn start_pipeline(
             })),
             media_eq: Some(crate::media_eq::handle()),
             crossfeed: Some(crate::crossfeed::handle()),
+            balance: Some(crate::balance::handle()),
+            gain: Some(crate::ducking::handle()),
             mix,
             channel_mask: mask,
         },
@@ -2142,7 +2159,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let matched = mix.map(|m| remote.match_sample_rate(kind, m.rate));
     if let (Some(m), Some(r)) = (mix, matched) {
         tracing::info!(
-            "codec: matching the source (developer mode): {} Hz, {}-bit; {r} Hz of {:?} listed",
+            "codec: matching the source: {} Hz, {}-bit; {r} Hz of {:?} listed",
             m.rate,
             m.bits,
             remote.listed_sample_rates(kind)
@@ -2496,7 +2513,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut side_ticks = 0u32;
     let mut lost_for_good = false;
     let mut discontinuities = DiscontinuityLog::default();
-    set_queue_max_wait(&host, &encoder_config.peer);
+    set_queue_max_wait(&host, &encoder_config.peer, inner);
     let mut health = StreamHealth::start(host.stats().clone(), format.sample_rate, active.health());
     let mut resync = crate::loss_resync::LossResync::from_env();
     if resync.pct() > 0 {
@@ -3110,7 +3127,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             info.bitrate_capped = encoder.bitrate_capped();
             info.abr = encoder.abr_active() || vbr;
             info.low_latency = encoder_config.peer.lhdcv5_low_latency;
-            set_queue_max_wait(&host, &encoder_config.peer);
+            set_queue_max_wait(&host, &encoder_config.peer, inner);
             info.details =
                 Some(Box::new(codec_details(kind, &config, &r.remote, &*encoder, r.mtu, format.sample_rate)));
             let (p, new_input) = start_pipeline(encoder, input_format, input_mask, channels, r.mtu, sink, &host);

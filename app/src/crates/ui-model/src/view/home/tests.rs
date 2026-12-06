@@ -76,6 +76,9 @@ fn snapshot() -> Snapshot {
         hid_health: None,
         service_mode: false,
         wireless_audit: None,
+        secondary_streams: Vec::new(),
+        hci_pipe: None,
+        active_app_rule: None,
     }
 }
 

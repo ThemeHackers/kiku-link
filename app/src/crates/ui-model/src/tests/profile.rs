@@ -528,3 +528,12 @@ fn does_not_guess_without_them() {
     assert_eq!(app_capture_support_from(Some("macOS"), Some("14.0.0")), AppCaptureSupport::Unknown);
     assert_eq!(app_capture_support_from(Some("Windows"), Some("")), AppCaptureSupport::Unknown);
 }
+
+#[test]
+fn mic_presets_map_and_match_round_trip() {
+    assert_eq!(matching_mic_preset(&mic_preset_values(MicPreset::Natural)), MicPreset::Natural);
+    assert_eq!(matching_mic_preset(&mic_preset_values(MicPreset::Gaming)), MicPreset::Gaming);
+    assert_eq!(matching_mic_preset(&mic_preset_values(MicPreset::Meeting)), MicPreset::Meeting);
+    let custom = MicProcessing { enabled: true, gain_db: 2, suppression: 50, gate_db: -50 };
+    assert_eq!(matching_mic_preset(&custom), MicPreset::Custom);
+}

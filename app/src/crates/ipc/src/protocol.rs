@@ -27,12 +27,20 @@ use ts_rs::TS;
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// The Welcome's `features`: "rfcomm" for rfcomm.open / send / close and
-/// their events (2.0.2), "media_button" for the [`Event::MediaButton`]
-/// events (after 3.0.2), "tool_controls" for profile.set_headset_mic,
-/// profile.set_mic_muted, profile.set_media_eq and stream.volume_step
-/// (after 3.0.3), "hid-host" for the hid.* methods and the
-/// [`Event::HidDevices`] events (experimental, issue #413)
-pub const FEATURES: &[&str] = &["rfcomm", "media_button", "tool_controls", "hid-host", "stream_resync"];
+/// [`FEATURES`] clients check: `"rfcomm"`, `"media_button"`, `"tool_controls"`,
+/// `"hid-host"`, `"stream_resync"`, `"multi_adapter"`, `"app_rules"`,
+/// `"hid_profiler"`, `"verify"`.
+pub const FEATURES: &[&str] = &[
+    "rfcomm",
+    "media_button",
+    "tool_controls",
+    "hid-host",
+    "stream_resync",
+    "multi_adapter",
+    "app_rules",
+    "hid_profiler",
+    "verify",
+];
 
 /// The largest step of `stream.volume_step`, either way: the whole AVRCP
 /// range (0..127)
@@ -1336,6 +1344,37 @@ pub struct Profile {
     /// streams takes effect without reconnecting
     #[serde(default)]
     pub crossfeed: CrossfeedSetting,
+    /// Stereo L/R pan balance, mono downmix, and L/R channel swap
+    #[serde(default)]
+    pub channel_balance: ChannelBalance,
+}
+
+/// Stereo balance, mono downmix, and channel swap per device profile.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct ChannelBalance {
+    /// -100 (left only) to +100 (right only); 0 = centered
+    pub balance: i8,
+    /// Downmix stereo (L+R)/2 into both channels
+    pub mono: bool,
+    /// Swap left and right channels
+    pub swap_lr: bool,
+}
+
+/// Per-application automatic EQ / low-latency profile switching rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct AppRule {
+    /// Lowercase executable filename (e.g. "valorant.exe")
+    pub app_exe: String,
+    /// Friendly display name
+    pub app_name: String,
+    /// EQ preset index (0..=5) to apply automatically while app is active
+    #[ts(optional = nullable)]
+    pub eq_preset: Option<u32>,
+    /// Optional low-latency preference while this app is active
+    #[ts(optional = nullable)]
+    pub low_latency: Option<bool>,
 }
 
 /// A device's crossfeed (issue #699): on or off, and the preset (kept while
@@ -1717,6 +1756,18 @@ pub struct Settings {
     /// as "ctrl+alt+r"; empty: none (an older core has none)
     #[serde(default)]
     pub resync_hotkey: String,
+    /// Global hotkey to connect or disconnect the active profile
+    #[serde(default)]
+    pub connect_hotkey: String,
+    /// Global hotkey to toggle low-latency mode
+    #[serde(default)]
+    pub low_latency_hotkey: String,
+    /// Global hotkey to cycle through playback EQ presets
+    #[serde(default)]
+    pub eq_cycle_hotkey: String,
+    /// Global hotkey to mute/unmute the headset microphone
+    #[serde(default)]
+    pub mic_mute_hotkey: String,
     /// The first-run setup was finished or skipped: the window opens it by
     /// itself only before that (a client that sends none: true)
     #[serde(default = "yes")]
@@ -1882,6 +1933,21 @@ pub struct Settings {
     /// Preferred LM Studio model id; empty automatically uses the first loaded model
     #[serde(default)]
     pub lm_studio_model: String,
+    /// Promoted end-user toggle: match sample rate and bit depth to Windows output
+    #[serde(default)]
+    pub match_source: bool,
+    /// Auto-disconnect active stream after N minutes of continuous silence (0 = off)
+    #[serde(default)]
+    pub idle_disconnect_minutes: u16,
+    /// Smoothly attenuate playback while the headset microphone is active
+    #[serde(default)]
+    pub mic_ducking_enabled: bool,
+    /// Playback gain kept while mic ducking is active (percent 0..=100; default 50)
+    #[serde(default = "default_mic_ducking_percent")]
+    pub mic_ducking_percent: u8,
+    /// Per-app automatic EQ / low-latency switching rules
+    #[serde(default)]
+    pub app_rules: Vec<AppRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
@@ -1997,6 +2063,17 @@ pub struct Snapshot {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub wireless_audit: Option<WirelessAudit>,
+    /// Active secondary multi-adapter streams spawned via `kikulink-core --stream-worker`
+    #[serde(default)]
+    pub secondary_streams: Vec<SecondaryStream>,
+    /// Named Pipe path for live Wireshark HCI packet streaming, when active
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub hci_pipe: Option<String>,
+    /// Executable name of the currently matching Auto-Profile rule, if any
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub active_app_rule: Option<String>,
 }
 
 /// A crash report (logs\crash\<process>-<stamp>.txt): a panic or a crash
@@ -2583,6 +2660,12 @@ pub enum Event {
     /// Co-located 2.4 GHz wireless receivers, Bluetooth radios, or connected
     /// 2.4 GHz Wi-Fi channels changed (state, wireless_audit)
     WirelessAudit(WirelessAudit),
+    /// Secondary multi-adapter streams changed (state, secondary_streams)
+    SecondaryStreams(Vec<SecondaryStream>),
+    /// Live HCI pipe opened or closed (state, hci_pipe)
+    HciPipe(Option<String>),
+    /// Active Auto-Profile app rule changed (state, active_app_rule)
+    ActiveAppRule(Option<String>),
     /// The core is shutting down
     Bye,
     /// Service mode: the user chose Exit (app.close, the tray). The UI
@@ -3070,6 +3153,12 @@ pub enum Method {
     /// -> SettingsApplied (the settings come back as an event too)
     #[serde(rename = "settings.set")]
     SettingsSet { settings: Box<Settings> },
+    /// Every setting back to its default (Settings > Reset settings): the
+    /// interface language and the finished setup stay, and a running
+    /// stream stops first. Profiles, pairings and devices are kept.
+    /// -> SettingsApplied (also as an event)
+    #[serde(rename = "settings.reset")]
+    SettingsReset,
     /// -> AdapterInfo[] (also as an event)
     #[serde(rename = "adapter.list")]
     AdapterList,
@@ -3340,6 +3429,54 @@ pub enum Method {
     /// administrator), and the call's own.
     #[serde(rename = "app.run_as_admin")]
     AppRunAsAdmin { call: Box<Method> },
+    /// Sets a profile's stereo balance, mono downmix, and L/R swap live -> Profile
+    #[serde(rename = "profile.set_channel_balance")]
+    ProfileSetChannelBalance {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        name: Option<String>,
+        channel_balance: ChannelBalance,
+    },
+    /// Opens an outbound `.pklg` Named Pipe for live Wireshark packet capture -> String
+    #[serde(rename = "diag.hci_pipe_start")]
+    DiagHciPipeStart,
+    /// Stops the live HCI Named Pipe -> null
+    #[serde(rename = "diag.hci_pipe_stop")]
+    DiagHciPipeStop,
+    /// -> HidProfilerStats (live polling rate, intervals, histogram, LE conn interval)
+    #[serde(rename = "hid.profiler")]
+    HidProfiler,
+    /// Resets HID latency profiler counters -> null
+    #[serde(rename = "hid.profiler_reset")]
+    HidProfilerReset,
+    /// Requests a 7.5 ms low-latency connection interval update on connected LE HID -> null
+    #[serde(rename = "hid.request_low_latency")]
+    HidRequestLowLatency {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        address: Option<String>,
+    },
+    /// Starts a concurrent secondary stream worker on another WinUSB adapter -> SecondaryStream
+    #[serde(rename = "secondary.start")]
+    SecondaryStart { profile: String, adapter_id: String },
+    /// Stops a running secondary stream worker -> null
+    #[serde(rename = "secondary.stop")]
+    SecondaryStop { id: String },
+    /// Updates playback volume (0-100) on a secondary stream worker -> null
+    #[serde(rename = "secondary.volume")]
+    SecondaryVolume { id: String, volume: u8 },
+    /// Runs automated hardware & software readiness probes for developer verification -> VerifyReport
+    #[serde(rename = "dev.verify_hardware")]
+    DevVerifyHardware,
+    /// Starts the automated AFH Auto vs Blend Medium A/B benchmark -> AfhBenchmarkState
+    #[serde(rename = "dev.afh_benchmark_start")]
+    DevAfhBenchmarkStart,
+    /// Stops the AFH A/B benchmark early -> AfhBenchmarkState
+    #[serde(rename = "dev.afh_benchmark_stop")]
+    DevAfhBenchmarkStop,
+    /// -> AfhBenchmarkState
+    #[serde(rename = "dev.afh_benchmark_status")]
+    DevAfhBenchmarkStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -3913,6 +4050,89 @@ pub struct HidStatus {
     pub counts: Option<HidCounts>,
 }
 
+/// Live HID report rate and inter-report latency profiler metrics (`hid.profiler`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
+#[serde(default)]
+pub struct HidProfilerStats {
+    pub reports: u64,
+    pub rate_hz: f32,
+    pub avg_ms: f32,
+    pub p99_ms: f32,
+    pub max_ms: f32,
+    /// Buckets: [<= 10 ms, 10..=20 ms, 20..=40 ms, > 40 ms]
+    pub buckets: Vec<u64>,
+    #[ts(optional = nullable)]
+    pub le_interval_ms: Option<f32>,
+}
+
+/// One concurrent secondary stream running on an additional Bluetooth adapter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SecondaryStream {
+    pub id: String,
+    pub adapter_id: String,
+    pub adapter_name: String,
+    pub profile_name: String,
+    pub device_address: String,
+    pub device_name: String,
+    pub codec: String,
+    /// "connecting" | "streaming" | "stopping" | "error"
+    pub state: String,
+    pub volume: u8,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub bitrate_kbps: Option<u32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// One automated or checklist item in `VerifyReport`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct VerifyCheck {
+    pub id: String,
+    pub name: String,
+    /// "pass" | "warn" | "fail" | "manual"
+    pub status: String,
+    pub detail: String,
+}
+
+/// Automated + manual real-hardware verification suite result (`dev.verify_hardware`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+#[serde(default)]
+pub struct VerifyReport {
+    pub timestamp_ms: u64,
+    pub adapter: String,
+    pub checks: Vec<VerifyCheck>,
+}
+
+/// Aggregate metrics recorded during one phase of the AFH A/B benchmark.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
+#[serde(default)]
+pub struct AfhBenchmarkResult {
+    pub mode: String,
+    pub samples: u32,
+    pub avg_gap_ms: f32,
+    pub max_gap_ms: f32,
+    pub total_drops: u64,
+    pub avg_usb_ms: f32,
+}
+
+/// Automated AFH Auto vs Blend Medium benchmark status (`dev.afh_benchmark_status`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
+#[serde(default)]
+pub struct AfhBenchmarkState {
+    pub running: bool,
+    /// "idle" | "auto" | "blend_medium" | "done" | "error"
+    pub phase: String,
+    pub remaining_s: u32,
+    #[ts(optional = nullable)]
+    pub auto_result: Option<AfhBenchmarkResult>,
+    #[ts(optional = nullable)]
+    pub blend_result: Option<AfhBenchmarkResult>,
+    #[ts(optional = nullable)]
+    pub error: Option<String>,
+}
+
 /// A keyboard or mouse being added, until its input reaches Windows
 /// (Snapshot.hid_checks)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -4050,6 +4270,10 @@ fn default_hearing_aid_volume() -> i8 {
 
 fn default_signal_threshold() -> i32 {
     -70
+}
+
+fn default_mic_ducking_percent() -> u8 {
+    50
 }
 
 fn default_eq_preset() -> u32 {
@@ -4360,6 +4584,9 @@ mod tests {
             hid_health: None,
             service_mode: false,
             wireless_audit: None,
+            secondary_streams: Vec::new(),
+            hci_pipe: None,
+            active_app_rule: None,
         })
         .unwrap();
         snap.as_object_mut().unwrap().remove("le_scanning");
@@ -4526,5 +4753,23 @@ mod tests {
                 capture_lost: 960,
             }
         );
+    }
+
+    #[test]
+    fn promoted_and_multi_link_methods_round_trip() {
+        let m = |j: serde_json::Value| serde_json::from_value::<Method>(j).unwrap();
+        let bal = ChannelBalance { balance: -25, mono: true, swap_lr: true };
+        let req = Method::ProfileSetChannelBalance { name: Some("Headphones".into()), channel_balance: bal };
+        assert_eq!(m(serde_json::to_value(&req).unwrap()), req);
+        assert_eq!(
+            m(serde_json::json!({"method": "secondary.start", "params": {"profile": "P", "adapter_id": "USB\\1"}})),
+            Method::SecondaryStart { profile: "P".into(), adapter_id: "USB\\1".into() }
+        );
+        assert_eq!(
+            m(serde_json::json!({"method": "hid.request_low_latency", "params": {}})),
+            Method::HidRequestLowLatency { address: None }
+        );
+        assert_eq!(m(serde_json::json!({"method": "dev.verify_hardware"})), Method::DevVerifyHardware);
+        assert_eq!(m(serde_json::json!({"method": "diag.hci_pipe_start"})), Method::DiagHciPipeStart);
     }
 }

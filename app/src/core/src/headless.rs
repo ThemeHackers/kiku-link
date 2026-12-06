@@ -514,6 +514,15 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
             .spawn(move || crate::resident::watch_wireless_environment(&state))
             .expect("spawning the wireless watch thread");
     }
+    state.apply_resync_hotkey();
+    state.service.apply_low_latency(state.service.settings().le_audio_low_latency);
+    {
+        let state = state.clone();
+        std::thread::Builder::new()
+            .name("automation-watch".into())
+            .spawn(move || crate::state::watch_automation(&state))
+            .expect("spawning the automation watch thread");
+    }
     {
         let state = state.clone();
         std::thread::Builder::new()

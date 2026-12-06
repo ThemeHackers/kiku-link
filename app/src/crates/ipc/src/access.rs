@@ -81,9 +81,10 @@ pub fn access(m: &Method) -> Access {
         | Method::ProfileSetActive { .. } => Open,
         // For tools: a switch of a saved profile, by its name. No path, no
         // device, nothing an ordinary client could not set with the window
-        Method::ProfileSetHeadsetMic { .. } | Method::ProfileSetMicMuted { .. } | Method::ProfileSetMediaEq { .. } => {
-            Open
-        }
+        Method::ProfileSetHeadsetMic { .. }
+        | Method::ProfileSetMicMuted { .. }
+        | Method::ProfileSetMediaEq { .. }
+        | Method::ProfileSetChannelBalance { .. } => Open,
         // Developer mode only, as stream.start_broadcast: the mix of a
         // broadcast, its source and whether its volume follows Windows
         Method::AuracastMixGet { .. }
@@ -107,6 +108,9 @@ pub fn access(m: &Method) -> Access {
         | Method::MeasureRecord { .. }
         | Method::MeasureSecondOutput { .. }
         | Method::AuracastReceivers => Open,
+        // Back to the defaults: it turns things off and never on, and it
+        // leaves pairings, devices and profiles alone
+        Method::SettingsReset => Open,
         // Developer mode and what it sets, the chip and firmware settings
         Method::SettingsSet { .. } => Depends,
         Method::AdapterList
@@ -132,9 +136,9 @@ pub fn access(m: &Method) -> Access {
         // Log lines hold counts and states only
         Method::DiagSubscribe { .. } => Open,
         // HCI captures hold link keys and typed input
-        Method::DiagCaptureStart | Method::DiagBundle(_) => Admin,
+        Method::DiagCaptureStart | Method::DiagHciPipeStart | Method::DiagBundle(_) => Admin,
         // Stopping is always safe
-        Method::DiagCaptureStop => Open,
+        Method::DiagCaptureStop | Method::DiagHciPipeStop => Open,
         // Unmasked: addresses, names, the user name, serial numbers
         Method::DiagInfo(_) => Depends,
         Method::DiagWifiScan
@@ -180,6 +184,15 @@ pub fn access(m: &Method) -> Access {
         Method::AppClose => Open,
         // The call inside must be one that needs an administrator
         Method::AppRunAsAdmin { .. } => Open,
+        // HID profiler & low-latency LE parameter request
+        Method::HidProfiler | Method::HidProfilerReset | Method::HidRequestLowLatency { .. } => Open,
+        // Multi-adapter secondary streams
+        Method::SecondaryStart { .. } | Method::SecondaryStop { .. } | Method::SecondaryVolume { .. } => Open,
+        // Developer verification runner & AFH A/B benchmark
+        Method::DevVerifyHardware
+        | Method::DevAfhBenchmarkStart
+        | Method::DevAfhBenchmarkStop
+        | Method::DevAfhBenchmarkStatus => Open,
     }
 }
 

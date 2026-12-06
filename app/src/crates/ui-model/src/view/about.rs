@@ -243,9 +243,9 @@ mod tests {
 
     #[test]
     fn licenses_online_in_a_development_build() {
-        assert_eq!(licenses(Some("C:\\x".into()), "3.0.4"), Licenses::Folder("C:\\x".into()));
+        assert_eq!(licenses(Some("C:\\x".into()), "0.2.1-beta"), Licenses::Folder("C:\\x".into()));
         assert!(
-            matches!(licenses(None, "3.0.4"), Licenses::Online(u) if u.ends_with("/v3.0.4/THIRD_PARTY_LICENSES.md"))
+            matches!(licenses(None, "0.2.1-beta"), Licenses::Online(u) if u.ends_with("/blob/main/THIRD_PARTY_LICENSES.md"))
         );
     }
 

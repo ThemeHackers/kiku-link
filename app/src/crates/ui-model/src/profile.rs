@@ -176,6 +176,7 @@ pub fn new_profile() -> Profile {
         call_mic_processing: Default::default(),
         call_media_eq: Default::default(),
         crossfeed: ipc::CrossfeedSetting::default(),
+        channel_balance: ipc::ChannelBalance::default(),
     }
 }
 
@@ -920,6 +921,36 @@ pub fn app_capture_support_from(platform: Option<&str>, platform_version: Option
     let Ok(major) = digits.parse::<i64>() else { return AppCaptureSupport::Unknown };
     let major = if neg { -major } else { major };
     if major >= 10 { AppCaptureSupport::Yes } else { AppCaptureSupport::No }
+}
+
+/// 1-click headset microphone DSP presets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicPreset {
+    Natural,
+    Gaming,
+    Meeting,
+    Custom,
+}
+
+pub fn mic_preset_values(preset: MicPreset) -> MicProcessing {
+    match preset {
+        MicPreset::Natural => MIC_PROCESSING_OFF,
+        MicPreset::Gaming => MicProcessing { enabled: true, gain_db: 4, suppression: 65, gate_db: -48 },
+        MicPreset::Meeting => MicProcessing { enabled: true, gain_db: 6, suppression: 85, gate_db: -42 },
+        MicPreset::Custom => MIC_PROCESSING_OFF,
+    }
+}
+
+pub fn matching_mic_preset(p: &MicProcessing) -> MicPreset {
+    if !p.enabled {
+        MicPreset::Natural
+    } else if *p == mic_preset_values(MicPreset::Gaming) {
+        MicPreset::Gaming
+    } else if *p == mic_preset_values(MicPreset::Meeting) {
+        MicPreset::Meeting
+    } else {
+        MicPreset::Custom
+    }
 }
 
 /// stream.start_custom for the core's test tone (left 1 kHz, right

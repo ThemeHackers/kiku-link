@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bt_host::chips::{self, ChipVendor};
 use bt_host::{HeadsetMic, LinkStats};
@@ -214,9 +214,60 @@ pub struct CoreState {
     /// When a cable last came and which were there before it
     /// ([`CoreState::watch_cables`], for [`CABLES_SETTLE`])
     cables_came: Mutex<Option<(Instant, profiles::CableSet)>>,
+    /// Concurrent secondary multi-adapter stream workers (`kikulink-core --stream-worker`)
+    workers: Arc<crate::worker::WorkerManager>,
+    /// Automated AFH Auto vs Blend Medium A/B benchmark runner
+    afh_bench: Arc<crate::verify::AfhBenchmark>,
+    /// Runtime state for idle auto-disconnect and per-app auto-profile rules
+    automation: Mutex<AutomationState>,
     tray: Box<dyn Fn(TrayView) + Send + Sync>,
     quit: Box<dyn Fn() + Send + Sync>,
     balloon: Box<dyn Fn(BalloonRequest) + Send + Sync>,
+}
+
+#[derive(Default)]
+struct AutomationState {
+    last_capture_frames: u64,
+    last_audio_at: Option<Instant>,
+    active_rule_exe: Option<String>,
+    active_rule_eq: Option<u32>,
+    active_rule_ll: Option<bool>,
+}
+
+fn step_app_rule(
+    a: &mut AutomationState,
+    fg: Option<&str>,
+    streaming: bool,
+    settings: &CoreSettings,
+) -> (Option<Option<String>>, Option<bool>) {
+    let matched = if streaming {
+        fg.and_then(|exe| settings.app_rules.iter().find(|r| r.app_exe.eq_ignore_ascii_case(exe)))
+    } else {
+        None
+    };
+    let next_exe = matched.map(|r| r.app_exe.clone());
+    if next_exe == a.active_rule_exe {
+        return (None, None);
+    }
+    a.active_rule_exe = next_exe.clone();
+    a.active_rule_eq = matched.and_then(|r| r.eq_preset);
+    let next_ll = matched.and_then(|r| r.low_latency);
+    let ll_change = if next_ll != a.active_rule_ll {
+        a.active_rule_ll = next_ll;
+        Some(next_ll.unwrap_or(settings.le_audio_low_latency))
+    } else {
+        None
+    };
+    (Some(next_exe), ll_change)
+}
+
+pub(crate) fn next_eq_preset(cur: u32) -> u32 {
+    if cur >= 5 { 0 } else { cur + 1 }
+}
+
+/// Background loop polling idle auto-disconnect and per-app auto-profile rules.
+pub fn watch_automation(state: &Arc<CoreState>) {
+    state.watch_automation_loop();
 }
 
 pub fn msg(m: &kikulink_core::Msg) -> Msg {
@@ -322,6 +373,7 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         call_mic_processing: p.call_mic_processing.clone(),
         call_media_eq: p.call_media_eq.iter().map(|(c, e)| (c.clone(), e.to_ipc())).collect(),
         crossfeed: p.crossfeed,
+        channel_balance: p.channel_balance,
     }
 }
 
@@ -455,6 +507,11 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.call_mic_processing = p.call_mic_processing.iter().map(|(k, m)| (k.clone(), clamp_mic_processing(*m))).collect();
     c.call_media_eq = p.call_media_eq.iter().map(|(k, e)| (k.clone(), MediaEq::from_ipc(e))).collect();
     c.crossfeed = p.crossfeed;
+    c.channel_balance = ipc::ChannelBalance {
+        balance: p.channel_balance.balance.clamp(-100, 100),
+        mono: p.channel_balance.mono,
+        swap_lr: p.channel_balance.swap_lr,
+    };
     c.codec_order = Vec::new();
     let keys = p.codec_order.iter().filter_map(|k| {
         if k.eq_ignore_ascii_case(profiles::APTXAD_LL_CARD) {
@@ -484,6 +541,10 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         notify_connected: s.notify_connected,
         battery_low_percent: s.battery_low_percent,
         resync_hotkey: s.resync_hotkey.clone(),
+        connect_hotkey: s.connect_hotkey.clone(),
+        low_latency_hotkey: s.low_latency_hotkey.clone(),
+        eq_cycle_hotkey: s.eq_cycle_hotkey.clone(),
+        mic_mute_hotkey: s.mic_mute_hotkey.clone(),
         setup_done: s.setup_done,
         check_updates_on_startup: s.check_updates_on_startup,
         include_prereleases: s.include_prereleases,
@@ -599,6 +660,11 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         hid_host: s.hid_host,
         lm_studio_url: s.lm_studio_url.clone(),
         lm_studio_model: s.lm_studio_model.clone(),
+        match_source: s.match_source,
+        idle_disconnect_minutes: s.idle_disconnect_minutes,
+        mic_ducking_enabled: s.mic_ducking_enabled,
+        mic_ducking_percent: s.mic_ducking_percent,
+        app_rules: s.app_rules.clone(),
     }
 }
 
@@ -629,6 +695,35 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.shared_radio_enabled != base.shared_radio_enabled
         || m.shared_radio_adapter != base.shared_radio_adapter
         || m.shared_radio_peers != base.shared_radio_peers
+}
+
+/// The settings of a reset (Settings > Reset settings, `settings.reset`):
+/// the defaults, but for the interface language and the finished setup,
+/// which stay (the same language reads the result, and no wizard follows
+/// the reset). A remembered volume, a device's mode, an adapter's name and
+/// any key of another version go with the rest.
+pub(crate) fn reset_settings(base: &CoreSettings) -> CoreSettings {
+    CoreSettings { language: base.language.clone(), setup_done: base.setup_done, ..CoreSettings::default() }
+}
+
+/// Whether a settings change must build the Bluetooth stack again: what the
+/// stack, the adapter list or the LE Audio modes read of them
+fn radio_settings_changed(base: &CoreSettings, now: &CoreSettings) -> bool {
+    base.debug_mode != now.debug_mode
+        || base.adapter_filter != now.adapter_filter
+        || base.le_audio() != now.le_audio()
+        || base.le_mode != now.le_mode
+        || base.hearing_aids != now.hearing_aids
+        || base.afh != now.afh
+        || base.bt_chip_pid != now.bt_chip_pid
+        || base.bt_chip_fw_stem != now.bt_chip_fw_stem
+        || base.realtek_custom_firmware != now.realtek_custom_firmware
+        || base.shared_radio_enabled != now.shared_radio_enabled
+        || base.shared_radio_adapter != now.shared_radio_adapter
+        || base.shared_radio_peers != now.shared_radio_peers
+        || base.adapter_id != now.adapter_id
+        || base.auracast_adapter_id != now.auracast_adapter_id
+        || base.hid_host() != now.hid_host()
 }
 
 #[cfg(test)]
@@ -702,6 +797,10 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.notify_connected = s.notify_connected;
     c.battery_low_percent = s.battery_low_percent;
     c.resync_hotkey = s.resync_hotkey.clone();
+    c.connect_hotkey = s.connect_hotkey.clone();
+    c.low_latency_hotkey = s.low_latency_hotkey.clone();
+    c.eq_cycle_hotkey = s.eq_cycle_hotkey.clone();
+    c.mic_mute_hotkey = s.mic_mute_hotkey.clone();
     c.setup_done = s.setup_done;
     c.check_updates_on_startup = s.check_updates_on_startup;
     c.include_prereleases = s.include_prereleases;
@@ -848,6 +947,21 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.hid_host = base.hid_host && s.hid_host && c.debug_mode;
     c.lm_studio_url = s.lm_studio_url.trim().to_string();
     c.lm_studio_model = s.lm_studio_model.trim().to_string();
+    c.match_source = s.match_source;
+    c.idle_disconnect_minutes = s.idle_disconnect_minutes.min(240);
+    c.mic_ducking_enabled = s.mic_ducking_enabled;
+    c.mic_ducking_percent = s.mic_ducking_percent.min(100);
+    c.app_rules = s
+        .app_rules
+        .iter()
+        .filter(|r| !r.app_exe.trim().is_empty())
+        .map(|r| ipc::AppRule {
+            app_exe: r.app_exe.trim().to_ascii_lowercase(),
+            app_name: r.app_name.trim().to_string(),
+            eq_preset: r.eq_preset.map(|p| p.min(5)),
+            low_latency: r.low_latency,
+        })
+        .collect();
     c
 }
 
@@ -2262,6 +2376,13 @@ fn tool_media_eq(p: &Profile, enabled: bool) -> Option<Profile> {
     Some(Profile { media_eq: eq, ..p.clone() })
 }
 
+/// profile.set_channel_balance: updates `p.channel_balance` clamped cleanly.
+fn tool_channel_balance(p: &Profile, balance: ipc::ChannelBalance) -> Option<Profile> {
+    let clamped =
+        ipc::ChannelBalance { balance: balance.balance.clamp(-100, 100), mono: balance.mono, swap_lr: balance.swap_lr };
+    if p.channel_balance == clamped { None } else { Some(Profile { channel_balance: clamped, ..p.clone() }) }
+}
+
 /// stream.volume_step: the volume `delta` away from the one the headphones
 /// last reported, within 0..127. Errors stream.bad_volume_step (beyond
 /// ±[`ipc::MAX_VOLUME_STEP`]), stream.volume_unknown (not streaming, or no
@@ -2436,9 +2557,8 @@ fn default_cable(devices: &[audio_capture::DeviceInfo]) -> Option<&audio_capture
 /// microphone output's recording side while a device whose profile asks for
 /// it (headset mode Auto or On, muted or not, an output chosen) is
 /// connected; kept while it connects (again), released once disconnected.
-/// The profile's switch counts only in developer mode (`developer_mode`),
-/// on for everyone else (issue #86).
-fn default_input_want(stream: &StreamStatus, profiles: &[Profile], developer_mode: bool) -> InputWant {
+/// Respects `profile.mic_default_input` for all users.
+fn default_input_want(stream: &StreamStatus, profiles: &[Profile], _developer_mode: bool) -> InputWant {
     match stream.state {
         StreamState::Connecting | StreamState::Reconnecting => InputWant::Keep,
         StreamState::Idle | StreamState::Error => InputWant::Release,
@@ -2446,11 +2566,7 @@ fn default_input_want(stream: &StreamStatus, profiles: &[Profile], developer_mod
             .profile
             .as_ref()
             .and_then(|name| profiles.iter().find(|p| &p.name == name))
-            .filter(|p| {
-                (p.mic_default_input || !developer_mode)
-                    && !p.mic_device_id.is_empty()
-                    && HeadsetMic::parse(&p.headset_mic).is_on()
-            })
+            .filter(|p| p.mic_default_input && !p.mic_device_id.is_empty() && HeadsetMic::parse(&p.headset_mic).is_on())
             .map_or(InputWant::Release, |p| InputWant::Switch(p.mic_device_id.clone())),
     }
 }
@@ -2709,6 +2825,9 @@ impl CoreState {
             hid_rolled_back: to_ipc_hid_rolled_back(&service),
             hid_health: to_ipc_hid_health(&service),
             wireless_audit: None,
+            secondary_streams: Vec::new(),
+            hci_pipe: service.hci_pipe_name(),
+            active_app_rule: None,
             vendors: kikulink_core::vendor::VENDORS
                 .iter()
                 .map(|v| ipc::VendorInfo {
@@ -2746,6 +2865,9 @@ impl CoreState {
             restarting: AtomicBool::new(false),
             default_input: new_default_input(),
             cables_came: Mutex::new(None),
+            workers: Arc::new(crate::worker::WorkerManager::default()),
+            afh_bench: Arc::new(crate::verify::AfhBenchmark::default()),
+            automation: Mutex::new(AutomationState::default()),
             tray,
             quit,
             balloon,
@@ -2846,6 +2968,9 @@ impl CoreState {
                 }
                 Event::HidHealth(h) => s.hid_health = h.clone(),
                 Event::WirelessAudit(w) => s.wireless_audit = Some(w.clone()),
+                Event::SecondaryStreams(list) => s.secondary_streams = list.clone(),
+                Event::HciPipe(p) => s.hci_pipe = p.clone(),
+                Event::ActiveAppRule(r) => s.active_app_rule = r.clone(),
                 // Not state: no revision
                 Event::Link(_)
                 | Event::Log(_)
@@ -4169,6 +4294,7 @@ impl CoreState {
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
         media_eq::apply(self.game_eq(saved.as_ref()).as_ref());
         kikulink_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
+        kikulink_core::balance::apply(saved.as_ref().map(|p| &p.channel_balance));
         kikulink_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,
@@ -4302,6 +4428,7 @@ impl CoreState {
         if restart_after_save(&s.stream, &key) {
             media_eq::apply((!self.eq_off(&in_order.device_address)).then_some(&call_eq));
             kikulink_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().debug_mode);
+            kikulink_core::balance::apply(Some(&in_order.channel_balance));
             kikulink_core::le_channels::apply(in_order.le_channels());
             // The hearing aid beside it takes its volume and delay in place
             kikulink_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
@@ -4467,19 +4594,117 @@ impl CoreState {
     }
 
     pub fn quit(&self) {
+        self.afh_bench.stop_signal();
+        self.workers.shutdown_all();
+        self.service.hci_pipe_stop();
         self.default_input.release_now();
         self.publish(Event::Bye);
         (self.quit)();
     }
 
-    /// Settings > Shortcut keys: registers the stream restart key saved, or
-    /// none (crate::resync_hotkey). A service core has no desktop for it.
-    pub fn apply_resync_hotkey(&self) {
-        if kikulink_core::paths::service_mode() {
-            return;
+    /// Settings > Shortcut keys: registers all configured system-wide hotkeys
+    /// (crate::hotkeys). A service core has no desktop for them.
+    pub fn apply_resync_hotkey(self: &Arc<Self>) {
+        crate::hotkeys::apply(self);
+    }
+
+    pub fn update_secondary_status(
+        &self,
+        id: &str,
+        state: String,
+        codec: String,
+        bitrate_kbps: Option<u32>,
+        volume: u8,
+        error: Option<String>,
+    ) {
+        if let Some(list) = self.workers.update_status(id, state, codec, bitrate_kbps, volume, error) {
+            self.publish(Event::SecondaryStreams(list));
         }
-        let spec = self.service.settings().resync_hotkey.clone();
-        crate::resync_hotkey::apply(&spec, &self.service);
+    }
+
+    pub fn remove_secondary_worker(&self, id: &str) {
+        let _ = id;
+        let list = self.workers.remove_finished();
+        self.publish(Event::SecondaryStreams(list));
+    }
+
+    pub fn hotkey_toggle_connect(&self) {
+        let (_, s) = self.snapshot();
+        if matches!(s.stream.state, StreamState::Idle | StreamState::Error) {
+            if let Some(name) = s.active_profile {
+                let _ = self.start_profile(&name);
+            }
+        } else {
+            self.stop();
+        }
+    }
+
+    pub fn hotkey_toggle_low_latency(&self) {
+        let _tx = self.service.settings_tx();
+        let mut s = self.service.settings();
+        s.le_audio_low_latency = !s.le_audio_low_latency;
+        let next = s.le_audio_low_latency;
+        if self.save_settings(s).is_ok() {
+            self.service.apply_low_latency(next);
+            tracing::info!("hotkey: low latency {}", if next { "on" } else { "off" });
+        }
+    }
+
+    pub fn hotkey_cycle_eq(self: &Arc<Self>) {
+        let _tx = self.service.settings_tx();
+        let mut s = self.service.settings();
+        let next = next_eq_preset(s.eq_preset);
+        s.eq_preset = next;
+        s.eq_enabled = next != 0;
+        if self.save_settings(s).is_ok() {
+            self.apply_saved_eq();
+            tracing::info!("hotkey: EQ preset {next}");
+        }
+    }
+
+    pub fn hotkey_toggle_mic_mute(self: &Arc<Self>) {
+        let (_, s) = self.snapshot();
+        if let Some(name) = s.stream.profile.or(s.active_profile) {
+            let _ = self.save_tool_change(Some(name), true, |p| tool_mic_muted(p, !p.mic_muted));
+        }
+    }
+
+    pub fn poll_automation(&self) {
+        let settings = self.service.settings();
+        let streaming = self.with_snapshot(|s| s.stream.state == StreamState::Streaming);
+        let frames = self.service.stats().capture_frames.load(Ordering::Relaxed);
+        let fg = if streaming && !settings.app_rules.is_empty() { win_sys::process::foreground_exe() } else { None };
+        let mut stop_now = false;
+        let (eq_rule_change, ll_change) = {
+            let mut a = self.automation.lock().unwrap_or_else(|e| e.into_inner());
+            if !streaming || settings.idle_disconnect_minutes == 0 {
+                a.last_audio_at = None;
+                a.last_capture_frames = frames;
+            } else if a.last_audio_at.is_none() || frames > a.last_capture_frames {
+                a.last_capture_frames = frames;
+                a.last_audio_at = Some(Instant::now());
+            } else if a
+                .last_audio_at
+                .is_some_and(|t| t.elapsed() >= Duration::from_secs(u64::from(settings.idle_disconnect_minutes) * 60))
+            {
+                a.last_audio_at = None;
+                stop_now = true;
+            }
+
+            step_app_rule(&mut a, fg.as_deref(), streaming, &settings)
+        };
+
+        if stop_now {
+            tracing::info!("idle auto-disconnect: {} min continuous silence", settings.idle_disconnect_minutes);
+            self.stop();
+        }
+        if let Some(rule_exe) = eq_rule_change {
+            if let Some(ll) = ll_change {
+                self.service.apply_low_latency(ll);
+            }
+            self.apply_saved_eq();
+            self.publish(Event::ActiveAppRule(rule_exe));
+        }
     }
 
     /// Start with Windows: at start the Run value of v1 and 2.0.x
@@ -4620,6 +4845,9 @@ impl CoreState {
     fn game_eq(&self, profile: Option<&CoreProfile>) -> Option<MediaEq> {
         let settings = self.service.settings();
         let own = profile.filter(|p| !self.eq_off(&p.device_address)).map(|p| &p.media_eq);
+        if let Some(preset) = self.automation.lock().unwrap_or_else(|e| e.into_inner()).active_rule_eq {
+            return eq_for(own, preset != 0, preset);
+        }
         eq_for(own, settings.eq_enabled, settings.eq_preset)
     }
 
@@ -5005,6 +5233,9 @@ impl CoreState {
             }
             Method::ProfileSetMediaEq { name, enabled } => {
                 self.save_tool_change(name, false, |p| Ok(tool_media_eq(p, enabled)))
+            }
+            Method::ProfileSetChannelBalance { name, channel_balance } => {
+                self.save_tool_change(name, false, |p| Ok(tool_channel_balance(p, channel_balance)))
             }
             Method::DeviceScan { seconds } => {
                 blocking(Box::new(move |me| {
@@ -5399,7 +5630,19 @@ impl CoreState {
                         })?;
                     }
                     let chip = chip_changed(&base, &merged);
-                    let hotkey_changed = base.resync_hotkey != merged.resync_hotkey;
+                    let hotkey_changed = (
+                        &base.resync_hotkey,
+                        &base.connect_hotkey,
+                        &base.low_latency_hotkey,
+                        &base.eq_cycle_hotkey,
+                        &base.mic_mute_hotkey,
+                    ) != (
+                        &merged.resync_hotkey,
+                        &merged.connect_hotkey,
+                        &merged.low_latency_hotkey,
+                        &merged.eq_cycle_hotkey,
+                        &merged.mic_mute_hotkey,
+                    );
                     let le_toggled = base.le_audio() != merged.le_audio();
                     let auto_toggled = base.auto_codec != merged.auto_codec;
                     let filter_toggled = base.adapter_filter != merged.adapter_filter;
@@ -5600,6 +5843,64 @@ impl CoreState {
                     // while the stack is in use otherwise (v1's deferred text)
                     let le_audio_deferred = le_toggled && me.service.le_audio_deferred();
                     Ok(json(&SettingsApplied { le_audio_deferred }))
+                }))
+                .await
+            }
+            // Settings > Reset settings: every setting back to its default.
+            // The interface language and the finished setup stay; the stream
+            // stops first, as what it was told came from the settings
+            Method::SettingsReset => {
+                blocking(Box::new(|me| {
+                    let base = me.service.settings();
+                    let reset = reset_settings(&base);
+                    if !matches!(me.with_snapshot(|s| s.stream.state), StreamState::Idle | StreamState::Error) {
+                        tracing::info!("settings reset: the stream stops first");
+                        me.stop();
+                    }
+                    if (reset.start_with_windows, reset.start_minimized)
+                        != (base.start_with_windows, base.start_minimized)
+                    {
+                        apply_autostart(reset.start_with_windows, reset.start_minimized).map_err(|e| {
+                            tracing::warn!("start with Windows: {e}");
+                            err("settings.autostart_failed", "error.autostart")
+                        })?;
+                    }
+                    let hotkey_changed = (
+                        &base.resync_hotkey,
+                        &base.connect_hotkey,
+                        &base.low_latency_hotkey,
+                        &base.eq_cycle_hotkey,
+                        &base.mic_mute_hotkey,
+                    ) != (
+                        &reset.resync_hotkey,
+                        &reset.connect_hotkey,
+                        &reset.low_latency_hotkey,
+                        &reset.eq_cycle_hotkey,
+                        &reset.mic_mute_hotkey,
+                    );
+                    let radio_changed = radio_settings_changed(&base, &reset);
+                    let eq_changed = base.eq_enabled != reset.eq_enabled
+                        || base.eq_preset != reset.eq_preset
+                        || base.device_modes.values().any(|m| m.eq_off);
+                    {
+                        let _tx = me.service.settings_tx();
+                        me.save_settings(reset)?;
+                    }
+                    if radio_changed {
+                        me.refresh_adapters();
+                        me.service.restart_adapter();
+                        me.publish_adapter_stopped();
+                    }
+                    if hotkey_changed {
+                        me.apply_resync_hotkey();
+                    }
+                    if eq_changed {
+                        let (_, s) = me.snapshot();
+                        me.apply_call_sound(&s.stream);
+                        me.apply_saved_eq();
+                    }
+                    tracing::info!("settings reset: every setting back to its default");
+                    Ok(json(&SettingsApplied { le_audio_deferred: false }))
                 }))
                 .await
             }
@@ -6133,6 +6434,121 @@ impl CoreState {
                     Ok(Value::Null)
                 }
             },
+            Method::DiagHciPipeStart => {
+                let name = self.service.hci_pipe_start().map_err(|e| {
+                    tracing::warn!("live HCI pipe failed: {e}");
+                    err("diag.hci_pipe_failed", "error.settings_save")
+                })?;
+                self.publish(Event::HciPipe(Some(name.clone())));
+                Ok(Value::String(name))
+            }
+            Method::DiagHciPipeStop => {
+                self.service.hci_pipe_stop();
+                self.publish(Event::HciPipe(None));
+                Ok(Value::Null)
+            }
+            Method::HidProfiler => {
+                let snap = self.service.hid_profiler().unwrap_or_default();
+                let le_interval_ms = self.service.hid_le_interval_ms();
+                Ok(json(&ipc::HidProfilerStats {
+                    reports: snap.reports,
+                    rate_hz: snap.rate_hz,
+                    avg_ms: snap.avg_ms,
+                    p99_ms: snap.p99_ms,
+                    max_ms: snap.max_ms,
+                    buckets: snap.buckets.to_vec(),
+                    le_interval_ms,
+                }))
+            }
+            Method::HidProfilerReset => {
+                self.service.hid_profiler_reset();
+                Ok(Value::Null)
+            }
+            Method::HidRequestLowLatency { address } => {
+                let parsed = match address {
+                    Some(ref a) => Some(
+                        bt_host::parse_addr(a).ok_or_else(|| err("hid.bad_address", "error.invalid_address_format"))?,
+                    ),
+                    None => None,
+                };
+                self.service.hid_request_le_interval(parsed).map_err(|e| {
+                    tracing::warn!("HID low-latency interval request failed (0x{e:02X})");
+                    err("hid.low_latency_failed", "error.hid_connect_failed")
+                })?;
+                Ok(Value::Null)
+            }
+            Method::SecondaryStart { profile, adapter_id } => {
+                let id_trimmed = adapter_id.trim().to_string();
+                let (_, snap) = self.snapshot();
+                let Some(adapter) = snap
+                    .adapter
+                    .adapters
+                    .iter()
+                    .find(|a| a.instance_id.eq_ignore_ascii_case(&id_trimmed) && a.driver == DriverKind::Winusb)
+                else {
+                    return Err(err("secondary.bad_adapter", "error.adapter_not_found"));
+                };
+                let settings = self.service.settings();
+                let primary_id = if !settings.adapter_id.trim().is_empty() {
+                    Some(settings.adapter_id.trim().to_string())
+                } else {
+                    snap.adapter.adapters.iter().find(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone())
+                };
+                if primary_id.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&id_trimmed)) {
+                    return Err(err("secondary.busy_adapter", "error.secondary_busy_adapter"));
+                }
+                let list = profiles::load(&self.config_dir());
+                let Some(prof) = list.into_iter().find(|p| p.name == profile) else {
+                    return Err(err("profile.not_found", "error.profile_not_found"));
+                };
+                if bt_host::parse_addr(&prof.device_address).is_none() {
+                    return Err(err("profile.invalid_address", "error.invalid_address"));
+                }
+                let adapter_label = if adapter.display_name.is_empty() {
+                    adapter.device_name.clone()
+                } else {
+                    adapter.display_name.clone()
+                };
+                let started = self.workers.start(
+                    self,
+                    crate::worker::SecondaryStartRequest {
+                        adapter_id: adapter.instance_id.clone(),
+                        adapter_name: adapter_label,
+                        profile_name: prof.name.clone(),
+                        device_address: prof.device_address.clone(),
+                        device_name: prof.device_name.clone(),
+                        codec: prof.codec.clone(),
+                        match_source: settings.match_source
+                            || (settings.debug_mode && settings.dev_overrides.match_source),
+                        developer_codecs: settings.debug_mode,
+                    },
+                )?;
+                Ok(json(&started))
+            }
+            Method::SecondaryStop { id } => {
+                let _ = self.workers.stop(self, &id);
+                Ok(Value::Null)
+            }
+            Method::SecondaryVolume { id, volume } => {
+                let _ = self.workers.set_volume(self, &id, volume);
+                Ok(Value::Null)
+            }
+            Method::DevVerifyHardware => {
+                blocking(Box::new(|me| Ok(json(&crate::verify::run_hardware_verify(me))))).await
+            }
+            Method::DevAfhBenchmarkStart => Ok(json(&self.afh_bench.start(self))),
+            Method::DevAfhBenchmarkStop => {
+                self.afh_bench.stop_signal();
+                Ok(json(&self.afh_bench.status()))
+            }
+            Method::DevAfhBenchmarkStatus => Ok(json(&self.afh_bench.status())),
+        }
+    }
+
+    pub fn watch_automation_loop(&self) {
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            self.poll_automation();
         }
     }
 
@@ -6925,13 +7341,10 @@ mod tests {
         ] {
             assert_eq!(want(StreamState::Streaming, &off), InputWant::Release);
         }
-        // Outside developer mode the switch is on whatever the profile says
+        // Promoted: mic_default_input respects the stored choice outside developer mode too
         let off = Profile { mic_default_input: false, ..p.clone() };
         let streaming = stream(StreamState::Streaming);
-        assert_eq!(
-            default_input_want(&streaming, std::slice::from_ref(&off), false),
-            InputWant::Switch("{cable}".into())
-        );
+        assert_eq!(default_input_want(&streaming, std::slice::from_ref(&off), false), InputWant::Release);
         // Turning it alone keeps the stream going
         let off = CoreProfile { mic_default_input: false, ..core.clone() };
         assert!(core.only_default_input_differs(&off));
@@ -8648,6 +9061,41 @@ mod tests {
         assert!(intel.display_name.contains("0x8087:0x0033"), "{}", intel.display_name);
     }
 
+    /// Settings > Reset settings: the defaults, but for the interface
+    /// language and the finished setup; what the reset is not about stays
+    /// saved in its own file (pairings, devices, profiles)
+    #[test]
+    fn a_reset_goes_back_to_the_defaults() {
+        let mut base = CoreSettings {
+            language: "th".into(),
+            setup_done: true,
+            debug_mode: true,
+            hid_host: true,
+            eq_enabled: true,
+            eq_preset: 3,
+            resync_hotkey: "ctrl+alt+r".into(),
+            theme: "dark".into(),
+            le_mode: "le".into(),
+            start_with_windows: true,
+            ..CoreSettings::default()
+        };
+        base.saved_volumes.insert("00:11:22:33:44:55".into(), 90);
+        base.device_modes.insert("00:11:22:33:44:55".into(), Default::default());
+        base.adapter_labels.insert("00:11:22:33:44:55".into(), "Desk".into());
+        base.other.insert("migrated".into(), serde_json::json!(true));
+
+        let reset = reset_settings(&base);
+        let defaults = CoreSettings::default();
+        assert_eq!(reset, CoreSettings { language: "th".into(), setup_done: true, ..defaults.clone() });
+        assert!(!reset.debug_mode && !reset.hid_host() && !reset.eq_enabled && reset.eq_preset == 0);
+        assert!(reset.resync_hotkey.is_empty() && reset.theme == defaults.theme);
+        assert!(reset.saved_volumes.is_empty() && reset.device_modes.is_empty());
+        assert!(reset.adapter_labels.is_empty() && reset.other.is_empty());
+        // The stack reads them: it is built again after a reset
+        assert!(radio_settings_changed(&base, &reset));
+        assert!(!radio_settings_changed(&base, &base));
+    }
+
     /// settings.set can turn keyboards and mice off, never on; developer
     /// mode off turns them off for good (issue #413)
     #[test]
@@ -8887,6 +9335,73 @@ mod tests {
         assert!(saved.media_eq.enabled && saved.mic_muted);
         assert_eq!(state.snapshot().1.profiles[0].media_eq.bands.len(), 10);
         assert_eq!(profiles_events(&mut events), 1);
+
+        let bal = ipc::ChannelBalance { balance: -30, mono: true, swap_lr: true };
+        assert_eq!(call(Method::ProfileSetChannelBalance { name: None, channel_balance: bal }).unwrap(), Value::Null);
+        assert_eq!(state.snapshot().1.profiles[0].channel_balance, bal);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn promoted_settings_merge_and_reset_cleanly() {
+        let base = CoreSettings {
+            debug_mode: false,
+            match_source: false,
+            volume_mixer: false,
+            mute_output: false,
+            ..CoreSettings::default()
+        };
+        let mut ui = to_ipc_settings(&base);
+        ui.match_source = true;
+        ui.volume_mixer = true;
+        ui.mute_output = true;
+        ui.idle_disconnect_minutes = 15;
+        ui.mic_ducking_enabled = true;
+        ui.mic_ducking_percent = 35;
+        ui.app_rules = vec![ipc::AppRule {
+            app_exe: " CS2.EXE ".into(),
+            app_name: "CS2".into(),
+            eq_preset: Some(9),
+            low_latency: Some(true),
+        }];
+        let merged = merge_settings(&base, &ui);
+        assert!(merged.match_source && merged.mutes_output());
+        assert_eq!(merged.idle_disconnect_minutes, 15);
+        assert!(merged.mic_ducking_enabled && merged.mic_ducking_percent == 35);
+        assert_eq!(merged.app_rules[0].app_exe, "cs2.exe");
+        assert_eq!(merged.app_rules[0].eq_preset, Some(5));
+        assert!(!admin_settings_change(&base, &ui));
+
+        let reset = reset_settings(&merged);
+        assert!(!reset.match_source && !reset.mutes_output());
+        assert_eq!(reset.idle_disconnect_minutes, 0);
+        assert!(reset.app_rules.is_empty());
+    }
+
+    #[test]
+    fn app_rules_apply_and_restore_eq_and_low_latency() {
+        let mut s = CoreSettings { le_audio_low_latency: false, ..CoreSettings::default() };
+        s.app_rules.push(ipc::AppRule {
+            app_exe: "cs2.exe".into(),
+            app_name: "CS2".into(),
+            eq_preset: Some(3),
+            low_latency: Some(true),
+        });
+        let mut a = AutomationState::default();
+
+        // Focusing matched game applies rule EQ and enables low latency.
+        let (ev, ll) = step_app_rule(&mut a, Some("cs2.exe"), true, &s);
+        assert_eq!(ev, Some(Some("cs2.exe".into())));
+        assert_eq!(a.active_rule_eq, Some(3));
+        assert_eq!(ll, Some(true));
+
+        // Staying in game changes nothing.
+        assert_eq!(step_app_rule(&mut a, Some("cs2.exe"), true, &s), (None, None));
+
+        // Alt-tabbing out restores default low latency and clears rule EQ override.
+        let (ev2, ll2) = step_app_rule(&mut a, Some("chrome.exe"), true, &s);
+        assert_eq!(ev2, Some(None));
+        assert_eq!(a.active_rule_eq, None);
+        assert_eq!(ll2, Some(false));
     }
 }
