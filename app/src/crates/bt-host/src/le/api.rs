@@ -929,6 +929,25 @@ impl BtHost {
         self.le.low_latency.load(Ordering::Acquire)
     }
 
+    /// Minimum active LE HID connection interval in milliseconds, if an LE
+    /// keyboard or mouse is connected and its interval is known.
+    pub fn hid_le_interval_ms(&self) -> Option<f32> {
+        self.le_run(Duration::from_millis(500), |ctx| {
+            ctx.hid_le_intervals().into_iter().filter_map(|(_, _, ms)| ms).min_by(f32::total_cmp)
+        })
+        .flatten()
+    }
+
+    /// Requests a low-latency LE connection parameter update (7.5 ms = 6 units)
+    /// for connected LE HID peripherals.
+    pub fn hid_request_le_interval(&self, addr: Option<[u8; 6]>, interval_units: u16) -> Result<usize, u8> {
+        if !self.le_core_on {
+            return Err(btstack_sys::consts::ERROR_CODE_COMMAND_DISALLOWED);
+        }
+        self.le_run(RUN_TIMEOUT, move |ctx| ctx.hid_request_le_interval(addr, interval_units))
+            .unwrap_or(Err(btstack_sys::consts::ERROR_CODE_COMMAND_DISALLOWED))
+    }
+
     // ---- for the modules' worker hooks (v1 Core::run / call / post) ----
 
     /// Runs `f` on the BTstack thread and waits for its result; None if

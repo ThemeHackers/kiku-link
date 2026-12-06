@@ -223,6 +223,89 @@ pub(crate) struct DeviceDecoder {
     pub decoder: Option<Decoder>,
 }
 
+/// Snapshot of decoded HID input interval and rate metrics.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HidProfilerSnapshot {
+    pub reports: u64,
+    pub rate_hz: f32,
+    pub avg_ms: f32,
+    pub p99_ms: f32,
+    pub max_ms: f32,
+    /// Buckets: [<= 10 ms, 10..=20 ms, 20..=40 ms, > 40 ms].
+    pub buckets: [u64; 4],
+}
+
+const PROFILER_WINDOW: usize = 256;
+const PROFILER_MAX_ACTIVE_US: u128 = 250_000;
+
+#[derive(Default)]
+struct ProfilerState {
+    reports: u64,
+    last_at: Option<std::time::Instant>,
+    intervals_us: std::collections::VecDeque<u32>,
+    buckets: [u64; 4],
+}
+
+/// Tracks inter-report HID input intervals across Classic and BLE links.
+#[derive(Default)]
+pub struct HidProfiler {
+    inner: std::sync::Mutex<ProfilerState>,
+}
+
+impl HidProfiler {
+    pub fn record_now(&self) {
+        self.record_at(std::time::Instant::now());
+    }
+
+    pub fn record_at(&self, now: std::time::Instant) {
+        let mut s = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        s.reports += 1;
+        if let Some(prev) = s.last_at.replace(now) {
+            let us = now.saturating_duration_since(prev).as_micros();
+            if us <= PROFILER_MAX_ACTIVE_US {
+                let us = us as u32;
+                if s.intervals_us.len() >= PROFILER_WINDOW {
+                    s.intervals_us.pop_front();
+                }
+                s.intervals_us.push_back(us);
+                let bucket = match us {
+                    0..=10_000 => 0,
+                    10_001..=20_000 => 1,
+                    20_001..=40_000 => 2,
+                    _ => 3,
+                };
+                s.buckets[bucket] += 1;
+            }
+        }
+    }
+
+    pub fn snapshot(&self) -> HidProfilerSnapshot {
+        self.snapshot_at(std::time::Instant::now())
+    }
+
+    pub fn snapshot_at(&self, now: std::time::Instant) -> HidProfilerSnapshot {
+        let s = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if s.intervals_us.is_empty() {
+            return HidProfilerSnapshot { reports: s.reports, buckets: s.buckets, ..HidProfilerSnapshot::default() };
+        }
+        let mut sorted: Vec<u32> = s.intervals_us.iter().copied().collect();
+        sorted.sort_unstable();
+        let sum: u64 = sorted.iter().map(|&v| u64::from(v)).sum();
+        let avg_ms = (sum as f64 / sorted.len() as f64 / 1000.0) as f32;
+        let max_ms = (*sorted.last().unwrap_or(&0) as f64 / 1000.0) as f32;
+        let p99_idx = ((sorted.len() * 99) / 100).min(sorted.len() - 1);
+        let p99_ms = (sorted[p99_idx] as f64 / 1000.0) as f32;
+        let active = s.last_at.is_some_and(|t| now.saturating_duration_since(t) <= std::time::Duration::from_secs(1));
+        let rate_hz = if active && avg_ms > 0.0 { 1000.0 / avg_ms } else { 0.0 };
+        HidProfilerSnapshot { reports: s.reports, rate_hz, avg_ms, p99_ms, max_ms, buckets: s.buckets }
+    }
+
+    pub fn reset(&self) {
+        let mut s = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        *s = ProfilerState::default();
+    }
+}
+
 /// The engine both HID transports share (on the BTstack thread)
 pub(crate) type SharedHid = Rc<RefCell<HidEngine>>;
 
@@ -233,6 +316,7 @@ pub(crate) struct HidEngine {
     /// LE devices allowed
     pub le: Vec<LeAddr>,
     counters: Arc<HidCounters>,
+    profiler: Arc<HidProfiler>,
     events: Sender<HostEvent>,
     descriptor_dir: Option<PathBuf>,
     /// Connected now, both kinds
@@ -249,7 +333,17 @@ pub(crate) struct HidEngine {
 }
 
 impl HidEngine {
+    #[cfg(test)]
     pub fn new(config: Option<&HidConfig>, counters: Arc<HidCounters>, events: Sender<HostEvent>) -> SharedHid {
+        Self::new_shared(config, counters, Arc::default(), events)
+    }
+
+    pub fn new_shared(
+        config: Option<&HidConfig>,
+        counters: Arc<HidCounters>,
+        profiler: Arc<HidProfiler>,
+        events: Sender<HostEvent>,
+    ) -> SharedHid {
         let c = config.cloned().unwrap_or_default();
         let sink = sink_for(&c);
         Rc::new(RefCell::new(HidEngine {
@@ -257,6 +351,7 @@ impl HidEngine {
             classic: c.devices,
             le: c.le_devices,
             counters,
+            profiler,
             events,
             descriptor_dir: c.descriptor_dir,
             connected: Vec::new(),
@@ -380,6 +475,7 @@ impl HidEngine {
         };
         let events = report(decoder);
         if !events.is_empty() {
+            self.profiler.record_now();
             self.pass(Some(from), &events);
         }
     }
@@ -865,5 +961,28 @@ mod tests {
         // Without the hook nothing is sent
         let plain = HidEngine::new(Some(&HidConfig { dry_run: true, ..HidConfig::default() }), Arc::default(), tx);
         assert_eq!(plain.borrow().leds(), None);
+    }
+
+    #[test]
+    fn hid_profiler_tracks_rate_p99_and_buckets() {
+        use std::time::{Duration, Instant};
+        let profiler = HidProfiler::default();
+        let base = Instant::now();
+        profiler.record_at(base);
+        // 8 ms (<= 10 ms bucket) x3 + 15 ms (10..=20) + 30 ms (20..=40) + 55 ms (> 40)
+        let offsets = [8, 16, 24, 39, 69, 124];
+        for ms in offsets {
+            profiler.record_at(base + Duration::from_millis(ms));
+        }
+        // Long idle pause (> 250 ms) is ignored in latency histogram/avg
+        profiler.record_at(base + Duration::from_millis(124 + 500));
+        let snap = profiler.snapshot_at(base + Duration::from_millis(650));
+        assert_eq!(snap.reports, 8);
+        assert_eq!(snap.buckets, [3, 1, 1, 1]);
+        assert!((snap.max_ms - 55.0).abs() < 0.01);
+        assert!(snap.avg_ms > 19.0 && snap.avg_ms < 22.0);
+        assert!(snap.rate_hz > 40.0);
+        profiler.reset();
+        assert_eq!(profiler.snapshot_at(base), HidProfilerSnapshot::default());
     }
 }

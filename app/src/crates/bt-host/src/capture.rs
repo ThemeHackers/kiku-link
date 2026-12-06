@@ -223,10 +223,29 @@ struct AvdtpChannel {
     remote_cid: u16,
 }
 
+struct PipeHandle {
+    name: String,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    tx: std::sync::mpsc::SyncSender<Vec<u8>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for PipeHandle {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(t) = self.thread.take()
+            && t.thread().id() != std::thread::current().id()
+        {
+            let _ = t.join();
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     file: Option<File>,
     path: PathBuf,
+    pipe: Option<PipeHandle>,
     /// Connection setup records per ACL handle, with their number
     setup: Vec<(u16, u64, Vec<u8>)>,
     /// Flight recorder: the last records
@@ -367,6 +386,78 @@ impl HciCapture {
         HciCapture::default()
     }
 
+    /// Opens an outbound `.pklg` Named Pipe (e.g. `\\.\pipe\kikulink_hci_<pid>`)
+    /// so external tools like Wireshark can read live HCI traffic.
+    pub fn start_pipe(&self, name: &str) -> std::io::Result<String> {
+        let server = win_sys::pipe::SyncPipeServer::create(name)?;
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(512);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_t = Arc::clone(&stop);
+        let state_t = Arc::clone(&self.state);
+        let pipe_name = name.to_string();
+        let thread = std::thread::Builder::new().name("hci-pipe".into()).spawn(move || {
+            while !stop_t.load(Ordering::Acquire) {
+                match server.accept_poll(&stop_t) {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(e) => {
+                        tracing::warn!("hci pipe accept failed: {e}");
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        continue;
+                    }
+                }
+                let setup_recs: Vec<Vec<u8>> = {
+                    let s = state_t.lock().unwrap_or_else(|e| e.into_inner());
+                    s.setup.iter().map(|(_, _, r)| r.clone()).collect()
+                };
+                while rx.try_recv().is_ok() {}
+                let mut ok = true;
+                for rec in setup_recs {
+                    if server.write_all(&rec, &stop_t).is_err() {
+                        ok = false;
+                        break;
+                    }
+                }
+                while ok && !stop_t.load(Ordering::Acquire) {
+                    match rx.recv_timeout(std::time::Duration::from_millis(50)) {
+                        Ok(rec) => {
+                            if server.write_all(&rec, &stop_t).is_err() {
+                                break;
+                            }
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+                server.disconnect();
+            }
+        })?;
+        let prev = {
+            let mut s = self.lock();
+            s.pipe.replace(PipeHandle { name: pipe_name.clone(), stop, tx, thread: Some(thread) })
+        };
+        drop(prev);
+        tracing::info!("HCI live pipe started at {pipe_name}");
+        Ok(pipe_name)
+    }
+
+    /// Stops the live HCI Named Pipe if active.
+    pub fn stop_pipe(&self) {
+        let prev = {
+            let mut s = self.lock();
+            s.pipe.take()
+        };
+        if let Some(p) = prev {
+            tracing::info!("HCI live pipe stopped ({})", p.name);
+            drop(p);
+        }
+    }
+
+    /// Pipe path while [`HciCapture::start_pipe`] is active.
+    pub fn pipe_name(&self) -> Option<String> {
+        self.lock().pipe.as_ref().map(|p| p.name.clone())
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -385,7 +476,7 @@ impl HciCapture {
         } else {
             s.recent.push(seq, pl_type, &without_keys(packet_type, packet));
         }
-        if setup.is_none() && s.file.is_none() {
+        if setup.is_none() && s.file.is_none() && s.pipe.is_none() {
             return;
         }
         let rec = record(pl_type, packet);
@@ -393,6 +484,9 @@ impl HciCapture {
             && f.write_all(&rec).is_ok()
         {
             self.bytes.fetch_add(rec.len() as u64, Ordering::Relaxed);
+        }
+        if let Some(p) = s.pipe.as_ref() {
+            let _ = p.tx.try_send(rec.clone());
         }
         if let Some(handle) = setup
             && s.setup.len() < MAX_SETUP_RECORDS
@@ -743,5 +837,26 @@ mod tests {
         // A media packet is no setup packet
         cap.log_packet(HCI_ACL_DATA_PACKET, false, &acl(0x51, &[0x80, 0x60, 0, 1]));
         assert_eq!(cap.lock().setup.len(), before);
+    }
+
+    #[test]
+    fn live_pipe_receives_setup_and_live_pklg_packets() {
+        use std::io::Read;
+        let cap = HciCapture::new();
+        // Setup event before pipe opens (Connection Complete handle 0x0001)
+        cap.log_packet(HCI_EVENT_PACKET, true, &[0x03, 11, 0, 0x01, 0x00, 1, 2, 3, 4, 5, 6, 1, 0]);
+        let pipe = format!(r"\\.\pipe\kikulink-test-hci-live-{}", std::process::id());
+        assert_eq!(cap.start_pipe(&pipe).unwrap(), pipe);
+        assert_eq!(cap.pipe_name().as_deref(), Some(pipe.as_str()));
+        let mut reader = std::fs::OpenOptions::new().read(true).open(&pipe).unwrap();
+        // Wait briefly for server to finish pushing setup record, then log a live HCI event
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        cap.log_packet(HCI_EVENT_PACKET, true, &[0x0E, 4, 1, 0x03, 0x0C, 0]);
+        let mut buf = [0u8; 64];
+        let n = reader.read(&mut buf).unwrap();
+        assert!(n >= 13, "expected at least one .pklg record, got {n} bytes");
+        drop(reader);
+        cap.stop_pipe();
+        assert_eq!(cap.pipe_name(), None);
     }
 }

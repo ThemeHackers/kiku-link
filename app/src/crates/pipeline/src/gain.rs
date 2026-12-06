@@ -75,6 +75,11 @@ impl GainRamp {
         }
     }
 
+    /// True when both the current ramped value and target equal 1.0.
+    pub fn is_unity(&self) -> bool {
+        self.current == 1.0 && self.target == 1.0
+    }
+
     /// Straight to the gain asked for (a new stream: nothing to ramp from)
     pub fn reset(&mut self) {
         self.refresh();

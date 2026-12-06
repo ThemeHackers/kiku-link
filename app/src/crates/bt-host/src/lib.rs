@@ -154,7 +154,7 @@ impl PairingBackup {
 pub use capture::HciCapture;
 pub use driver_files::{LoadedFirmware, loaded_firmware, package_version as driver_package_version};
 pub use events::{addr_str, parse_addr};
-pub use hid::{HidConfig, HidCounters, HidEvent, Passkey};
+pub use hid::{HidConfig, HidCounters, HidEvent, HidProfilerSnapshot, Passkey};
 pub use l2cap::{L2capAccept, L2capCloseReason, L2capError, L2capEvent, L2capOpened, L2capReply, L2capSink};
 pub use le::api::{LE_NO_ANSWER, LE_NO_LINK};
 pub use le::bap::{CigOverrides, set_buffer_margin, set_cig_overrides, set_realign_off};
@@ -650,6 +650,7 @@ pub struct BtHost {
     /// Hearing aids (HostConfig::asha)
     asha_on: bool,
     hid_counters: Arc<HidCounters>,
+    hid_profiler: Arc<hid::HidProfiler>,
     /// Where the HID host's input goes (with hid_on)
     hid_sink: Option<Arc<dyn hid_input::sink::InputSink>>,
     /// What the LE worker API reads without a round trip
@@ -800,6 +801,8 @@ impl BtHost {
         let le_core_on = le_on || hid_on || asha_on;
         let hid_counters = Arc::new(HidCounters::default());
         let hid_counters_app = hid_counters.clone();
+        let hid_profiler = Arc::new(hid::HidProfiler::default());
+        let hid_profiler_app = hid_profiler.clone();
         let le_shared = Arc::new(le::core::LeShared::default());
         tracing::debug!(
             "host start: transport {:?}, realtek pid 0x{:04X} files {:?}, intel loader {}, mediatek loader {}, qualcomm loader {}, atheros loader {}, realtek driver chip {:04X?}, broadcom {:04X?}, payload limit {}, le audio {}, battery {}",
@@ -868,7 +871,8 @@ impl BtHost {
                         if hid.is_some() && le_audio.is_none() && !asha {
                             stack.set_address_resolution_hidden(false);
                         }
-                        let hid_engine = hid::HidEngine::new(hid.as_ref(), hid_counters_app, hid_events);
+                        let hid_engine =
+                            hid::HidEngine::new_shared(hid.as_ref(), hid_counters_app, hid_profiler_app, hid_events);
                         // HFP audio: HCI init's SCO commands (flow control,
                         // erroneous data reporting) only for a stack with voice
                         if voice {
@@ -1036,6 +1040,7 @@ impl BtHost {
             hid_on,
             asha_on,
             hid_counters,
+            hid_profiler,
             hid_sink,
             le: le_shared,
         };
@@ -2262,6 +2267,16 @@ impl BtHost {
     /// What the HID host did so far (counts only)
     pub fn hid_counters(&self) -> &Arc<HidCounters> {
         &self.hid_counters
+    }
+
+    /// Snapshot of HID report intervals & polling rate across connected devices.
+    pub fn hid_profiler(&self) -> HidProfilerSnapshot {
+        self.hid_profiler.snapshot()
+    }
+
+    /// Resets HID latency profiler counters.
+    pub fn hid_profiler_reset(&self) {
+        self.hid_profiler.reset();
     }
 
     /// The keyboards and mice that may connect from now on, classic and LE;

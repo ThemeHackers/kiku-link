@@ -17,6 +17,7 @@ use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     QueryFullProcessImageNameW, WaitForSingleObject,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{PCWSTR, PWSTR, s, w};
 
 /// One running process, from a Toolhelp snapshot
@@ -217,6 +218,24 @@ pub fn windows_build() -> u32 {
     }
     tracing::debug!("process: Windows {}.{} build {}", vi.dwMajorVersion, vi.dwMinorVersion, vi.dwBuildNumber);
     vi.dwBuildNumber
+}
+
+/// Lowercase executable file name (e.g. `"cs2.exe"`) of the current
+/// foreground window process, or `None` if unavailable.
+pub fn foreground_exe() -> Option<String> {
+    // SAFETY: GetForegroundWindow takes no pointers and returns null HWND if none.
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return None;
+    }
+    let mut pid = 0u32;
+    // SAFETY: `hwnd` is non-null and `pid` is a valid out pointer.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if pid == 0 {
+        return None;
+    }
+    let path = image_path(pid)?;
+    std::path::Path::new(&path).file_name().and_then(|n| n.to_str()).map(|s| s.to_ascii_lowercase())
 }
 
 #[cfg(test)]

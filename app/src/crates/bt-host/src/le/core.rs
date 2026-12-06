@@ -1749,6 +1749,39 @@ impl<'a> LeCtx<'a> {
         self.finish_connect(dev, false);
     }
 
+    /// Active LE HID connection intervals in milliseconds.
+    pub(crate) fn hid_le_intervals(&self) -> Vec<(LeAddr, u16, Option<f32>)> {
+        self.core
+            .devices
+            .iter()
+            .filter(|d| d.hid && d.connected())
+            .map(|d| (d.addr, d.acl, self.stack.le_connection_interval(d.acl).map(|u| f32::from(u) * 1.25)))
+            .collect()
+    }
+
+    /// Requests a connection interval update (1.25 ms units, min 6 = 7.5 ms)
+    /// for all connected LE HID devices (or the matching `addr`).
+    pub(crate) fn hid_request_le_interval(&self, addr: Option<[u8; 6]>, interval_units: u16) -> Result<usize, u8> {
+        let units = interval_units.max(0x0006);
+        let mut count = 0usize;
+        let mut last_err = 0u8;
+        for d in self.core.devices.iter().filter(|d| d.hid && d.connected()) {
+            if let Some(target) = addr
+                && d.addr.addr != target
+                && d.peer_addr.addr != target
+            {
+                continue;
+            }
+            let r = self.stack.le_update_connection(d.acl, units, CONNECT_LATENCY, CONNECT_SUPERVISION_TIMEOUT, 0);
+            if r == ERROR_CODE_SUCCESS {
+                count += 1;
+            } else {
+                last_err = r;
+            }
+        }
+        if count == 0 && last_err != 0 { Err(last_err) } else { Ok(count) }
+    }
+
     fn finish_connect(&mut self, dev: LeDeviceId, ok: bool) {
         if self.core.connect.as_ref().is_none_or(|c| c.device != dev) {
             return;

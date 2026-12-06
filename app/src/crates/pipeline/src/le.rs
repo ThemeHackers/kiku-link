@@ -605,6 +605,8 @@ pub struct LeEncoder {
     xf_was_on: bool,
     /// The mixer's equalizers of the outputs were on (for the log)
     out_eq_was_on: bool,
+    /// Stereo channel balance / mono / swap; None: neutral
+    balance: Option<crate::balance::BalanceProcessor>,
     /// The broadcast's volume, last before resampling; None: none
     gain: Option<crate::gain::GainRamp>,
     /// A round's copy for Developer > Measurements (grown once while used)
@@ -711,6 +713,7 @@ impl LeEncoder {
             xf_was_on: false,
             out_eq_was_on: false,
             measured: Vec::new(),
+            balance: None,
             gain: None,
         })
     }
@@ -834,6 +837,11 @@ impl LeEncoder {
         self
     }
 
+    pub fn with_balance(mut self, handle: crate::balance::BalanceHandle) -> LeEncoder {
+        self.balance = Some(crate::balance::BalanceProcessor::new(handle));
+        self
+    }
+
     /// The volume of `handle` applied to the audio (the broadcast's),
     /// followed while the stream runs
     pub fn with_gain(mut self, handle: crate::gain::GainHandle) -> LeEncoder {
@@ -901,10 +909,13 @@ impl LeEncoder {
             self.out_eq_was_on = out_eq_on;
             tracing::debug!("LE encode thread: the outputs' EQ {}", if out_eq_on { "on" } else { "off" });
         }
+        if let Some(b) = self.balance.as_mut() {
+            b.refresh();
+        }
         if let Some(g) = self.gain.as_mut() {
             g.refresh();
         }
-        let Self { mix, mixer, stereo, resampler, frame, eq, eq_buf, xf, gain, .. } = self;
+        let Self { mix, mixer, stereo, resampler, frame, eq, eq_buf, xf, balance, gain, .. } = self;
         let lanes = mix.lanes();
         if eq_on || xf_on || out_eq_on {
             // In blocks: mixed to the lanes, through the crossfeed and
@@ -943,6 +954,9 @@ impl LeEncoder {
                     if let Some(p) = stereo.as_mut() {
                         p.post(&mut all);
                     }
+                    if let Some(b) = balance.as_ref() {
+                        b.apply_lanes(&mut all);
+                    }
                     if let Some(g) = gain.as_mut() {
                         g.apply(&mut all);
                     }
@@ -965,6 +979,9 @@ impl LeEncoder {
                 };
                 if let Some(p) = stereo.as_mut() {
                     p.post(&mut s);
+                }
+                if let Some(b) = balance.as_ref() {
+                    b.apply_lanes(&mut s);
                 }
                 if let Some(g) = gain.as_mut() {
                     g.apply(&mut s);
@@ -1015,7 +1032,9 @@ pub struct LePipelineConfig {
     /// Crossfeed, before the EQ, while it is on and the stream is stereo;
     /// None: none
     pub crossfeed: Option<crate::crossfeed::CrossfeedHandle>,
-    /// The broadcast's volume (Auracast); None: the audio as it comes
+    /// Stereo balance, mono downmix, and L/R swap; None: neutral
+    pub balance: Option<crate::balance::BalanceHandle>,
+    /// The broadcast's volume (Auracast) or ducking gain; None: the audio as it comes
     pub gain: Option<crate::gain::GainHandle>,
     /// The device's channel settings (a stream to a device); None: as
     /// planned, an earbud alone gets the mono mix
@@ -1047,6 +1066,7 @@ impl LePipeline {
             buffer,
             media_eq,
             crossfeed,
+            balance,
             gain,
             channels,
         } = config;
@@ -1062,6 +1082,9 @@ impl LePipeline {
         }
         if let Some(h) = crossfeed {
             encoder = encoder.with_crossfeed(h);
+        }
+        if let Some(h) = balance {
+            encoder = encoder.with_balance(h);
         }
         if let Some(h) = gain {
             encoder = encoder.with_gain(h);
@@ -1686,6 +1709,7 @@ mod tests {
             buffer: BufferPreset::Standard,
             media_eq: None,
             crossfeed: None,
+            balance: None,
             gain: None,
             channels: None,
         };
@@ -1714,6 +1738,7 @@ mod tests {
             buffer: BufferPreset::Standard,
             media_eq: None,
             crossfeed: None,
+            balance: None,
             gain: None,
             channels: None,
         };
