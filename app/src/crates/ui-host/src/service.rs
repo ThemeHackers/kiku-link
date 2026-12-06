@@ -211,11 +211,18 @@ async fn setup(host: &Host, action: &str, remove_data: bool) -> Result<SetupResu
     let outcome = tokio::task::spawn_blocking(move || run_setup(action))
         .await
         .unwrap_or_else(|e| Outcome::NotStarted { detail: e.to_string() });
+    let mut quit_sent = false;
+    if action == Action::Install && outcome == Outcome::Done && !host.service() {
+        // The service is already starting: release the user core's WinUSB
+        // handle right away instead of waiting on another SCM query first.
+        let _ = host.call("main", "app.quit", None).await;
+        quit_sent = true;
+    }
     let route = current_async().await?;
     // Added (running or still starting) or gone: the other core serves next
     let added = route != Route::NotAdded;
     let switched = outcome == Outcome::Done && host.service() != added;
-    if switched && !host.service() {
+    if switched && !host.service() && !quit_sent {
         // Added: the user's own core hands the adapter to the service and
         // exits; the window connects to the service next
         let _ = host.call("main", "app.quit", None).await;

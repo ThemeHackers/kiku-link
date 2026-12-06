@@ -142,6 +142,11 @@ const SCO_OUT_SLOTS: usize = 20;
 /// Set-interface retries on a busy device, and the pause between them
 const SCO_ALT_TRIES: u32 = 10;
 const SCO_ALT_RETRY: std::time::Duration = std::time::Duration::from_millis(10);
+/// Retries when claiming interface 0 fails with ERROR_ACCESS_DENIED (5) or Busy
+/// while an exiting KikuLink instance (e.g. user core handing off to the
+/// Windows service) is still releasing its exclusive WinUSB handle.
+const CLAIM_BUSY_RETRIES: u32 = 12;
+const CLAIM_BUSY_RETRY_WAIT: Duration = Duration::from_millis(200);
 /// The longest SCO packet: header and a 255-byte payload
 const SCO_OUT_SLOT_LEN: usize = 3 + 255;
 /// Consecutive failed SCO reads after which the thread logs a warning
@@ -1219,6 +1224,13 @@ fn device_gone(e: &TransferError) -> bool {
     matches!(e, TransferError::Disconnected | TransferError::Unknown(22) | TransferError::Unknown(6))
 }
 
+/// Interface 0 is temporarily held by another handle (Win32 ERROR_ACCESS_DENIED
+/// / ERROR_SHARING_VIOLATION, e.g. user core exiting during service handoff)
+fn claim_busy(e: &nusb::Error) -> bool {
+    matches!(e.kind(), nusb::ErrorKind::Busy | nusb::ErrorKind::PermissionDenied)
+        || matches!(e.os_error(), Some(5 | 32))
+}
+
 /// The descriptors Windows keeps for the device (no I/O), with one line per
 /// interface setting
 fn descriptors(device: &Device) -> UsbDescriptors {
@@ -1267,22 +1279,23 @@ impl HciBackend for UsbTransport {
         let mut last_error = String::new();
         let mut opened = None;
         tracing::debug!("USB: opening an adapter ({:?})", self.selector);
-        for info in self.find()? {
-            let (vid, pid) = (info.vendor_id(), info.product_id());
-            tracing::debug!(
-                "USB: trying {vid:04X}:{pid:04X} {} (bus {:?}, port chain {:?}, driver {:?})",
-                info.instance_id().to_string_lossy(),
-                info.bus_id(),
-                info.port_chain(),
-                info.driver()
-            );
-            let attempt =
-                info.open().wait().map_err(|e| format!("cannot open {vid:04X}:{pid:04X}: {e}")).and_then(|device| {
-                    log_layout(&device);
-                    let interface = device
-                        .claim_interface(0)
-                        .wait()
-                        .map_err(|e| {
+        for round in 0..=CLAIM_BUSY_RETRIES {
+            let mut saw_busy = false;
+            for info in self.find()? {
+                let (vid, pid) = (info.vendor_id(), info.product_id());
+                tracing::debug!(
+                    "USB: trying {vid:04X}:{pid:04X} {} (bus {:?}, port chain {:?}, driver {:?})",
+                    info.instance_id().to_string_lossy(),
+                    info.bus_id(),
+                    info.port_chain(),
+                    info.driver()
+                );
+                let mut busy = false;
+                let attempt =
+                    info.open().wait().map_err(|e| format!("cannot open {vid:04X}:{pid:04X}: {e}")).and_then(|device| {
+                        log_layout(&device);
+                        let interface = device.claim_interface(0).wait().map_err(|e| {
+                            busy = claim_busy(&e);
                             // Seen right after WinUSB was assigned while
                             // Windows still had the old driver loaded (issue
                             // #81: "failed to initialize WinUSB (error 50)")
@@ -1290,20 +1303,34 @@ impl HciBackend for UsbTransport {
                                 "cannot claim interface 0 of {vid:04X}:{pid:04X}: {e} (if WinUSB was just assigned: replug the adapter or restart Windows)"
                             )
                         })?;
-                    let endpoints = hci_endpoints(&interface)
-                        .ok_or_else(|| format!("{vid:04X}:{pid:04X} lacks the HCI event / ACL endpoints"))?;
-                    Ok((device, interface, endpoints))
-                });
-            match attempt {
-                Ok(o) => {
-                    opened = Some((info, o));
-                    break;
-                }
-                Err(e) => {
-                    tracing::warn!(target: "hci", "USB: {e}; trying the next adapter, if any");
-                    last_error = e;
+                        let endpoints = hci_endpoints(&interface)
+                            .ok_or_else(|| format!("{vid:04X}:{pid:04X} lacks the HCI event / ACL endpoints"))?;
+                        Ok((device, interface, endpoints))
+                    });
+                match attempt {
+                    Ok(o) => {
+                        opened = Some((info, o));
+                        break;
+                    }
+                    Err(e) => {
+                        if busy && round < CLAIM_BUSY_RETRIES {
+                            saw_busy = true;
+                            tracing::debug!(
+                                "USB: interface 0 of {vid:04X}:{pid:04X} busy ({}/{}), waiting for handle release",
+                                round + 1,
+                                CLAIM_BUSY_RETRIES
+                            );
+                        } else {
+                            tracing::warn!(target: "hci", "USB: {e}; trying the next adapter, if any");
+                        }
+                        last_error = e;
+                    }
                 }
             }
+            if opened.is_some() || !saw_busy || round == CLAIM_BUSY_RETRIES {
+                break;
+            }
+            std::thread::sleep(CLAIM_BUSY_RETRY_WAIT);
         }
         let Some((info, (device, interface, (event_addr, acl_in_addr, acl_out_addr)))) = opened else {
             return Err(last_error);

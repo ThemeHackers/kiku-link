@@ -9,7 +9,8 @@
 
 use std::cell::Cell;
 use std::mem::ManuallyDrop;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -35,6 +36,18 @@ const WINDOW_CLASS: &str = "ControlCenterWindow";
 const PANELS: [&str; 2] = ["MediaTransportControls", "ControlCenterRegion"];
 
 static ON_OPEN: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+/// Windows 11 emits a short burst of EVENT_SYSTEM_FOREGROUND notifications for
+/// ControlCenterWindow each time Quick Settings open or refocus.
+const OPEN_DEBOUNCE: Duration = Duration::from_millis(500);
+static LAST_OPEN: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn should_fire_open(last: &mut Option<Instant>, now: Instant) -> bool {
+    if last.is_some_and(|prev| now.saturating_duration_since(prev) < OPEN_DEBOUNCE) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
 
 fn is_quick_settings(hwnd: HWND) -> bool {
     let mut name = [0u16; 32];
@@ -63,6 +76,7 @@ fn open_window() -> Option<HWND> {
 unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
     if is_quick_settings(hwnd)
         && let Some(on_open) = ON_OPEN.get()
+        && should_fire_open(&mut LAST_OPEN.lock().unwrap_or_else(|e| e.into_inner()), Instant::now())
     {
         on_open();
     }
@@ -306,5 +320,16 @@ mod tests {
         assert_eq!(union(&[tiles, empty, media]), Some(Panels { left: 3282, top: 1281, right: 3822, bottom: 2070 }));
         assert_eq!(union(&[tiles]), Some(Panels { left: 3282, top: 1566, right: 3822, bottom: 2070 }));
         assert_eq!(union(&[empty]), None);
+    }
+
+    #[test]
+    fn quick_settings_open_bursts_are_debounced() {
+        let t0 = Instant::now();
+        let mut last = None;
+        assert!(should_fire_open(&mut last, t0));
+        assert!(!should_fire_open(&mut last, t0 + Duration::from_millis(90)));
+        assert!(!should_fire_open(&mut last, t0 + Duration::from_millis(499)));
+        assert!(should_fire_open(&mut last, t0 + Duration::from_millis(500)));
+        assert!(!should_fire_open(&mut last, t0 + Duration::from_millis(650)));
     }
 }

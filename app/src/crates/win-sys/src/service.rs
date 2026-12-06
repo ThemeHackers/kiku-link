@@ -26,9 +26,9 @@ use windows::Win32::System::Services::{
     SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, SERVICE_CONFIG_PRESHUTDOWN_INFO, SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO,
     SERVICE_CONFIG_SERVICE_SID_INFO, SERVICE_CONTROL_STOP, SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DESCRIPTIONW,
     SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONS_FLAG, SERVICE_FAILURE_ACTIONSW, SERVICE_PRESHUTDOWN_INFO,
-    SERVICE_QUERY_STATUS, SERVICE_REQUIRED_PRIVILEGES_INFOW, SERVICE_SID_INFO, SERVICE_STATUS,
-    SERVICE_STATUS_CURRENT_STATE, SERVICE_STATUS_HANDLE, SERVICE_STOP, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW,
-    SERVICE_WIN32_OWN_PROCESS, SetServiceStatus, StartServiceCtrlDispatcherW,
+    SERVICE_QUERY_STATUS, SERVICE_REQUIRED_PRIVILEGES_INFOW, SERVICE_SID_INFO, SERVICE_START_PENDING, SERVICE_STATUS,
+    SERVICE_STATUS_CURRENT_STATE, SERVICE_STATUS_HANDLE, SERVICE_STOP, SERVICE_STOP_PENDING, SERVICE_STOPPED,
+    SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS, SetServiceStatus, StartServiceCtrlDispatcherW,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -570,34 +570,11 @@ fn configure(service: &Sc, c: &InstallConfig) -> io::Result<()> {
 /// Stops the service `name` (waits up to `wait`) and removes it. Needs an
 /// administrator. Ok(false): it was not installed.
 pub fn uninstall(name: &str, wait: Duration) -> io::Result<bool> {
-    const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
-    const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
-    // SAFETY: local manager, default database.
-    let scm = Sc(unsafe { OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) }.map_err(io_err)?);
-    let n = wide(name);
-    // SAFETY: NUL-terminated name.
-    let service = match unsafe {
-        OpenServiceW(scm.0, PCWSTR(n.as_ptr()), SERVICE_STOP | SERVICE_QUERY_STATUS | 0x0001_0000 /* DELETE */)
-    } {
-        Ok(h) => Sc(h),
-        Err(e) if (e.code().0 & 0xFFFF) == ERROR_SERVICE_DOES_NOT_EXIST => return Ok(false),
-        Err(e) => return Err(io_err(e)),
-    };
-    let mut status = SERVICE_STATUS::default();
-    // SAFETY: an open service handle with SERVICE_STOP; valid out pointer.
-    match unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut status) } {
+    let Some(service) = open_service(name, SERVICE_STOP | SERVICE_QUERY_STATUS | DELETE)? else { return Ok(false) };
+    match stop_handle(service.0, wait) {
         Ok(()) => {}
-        Err(e) if (e.code().0 & 0xFFFF) == ERROR_SERVICE_NOT_ACTIVE => {}
-        Err(e) => return Err(io_err(e)),
-    }
-    let deadline = std::time::Instant::now() + wait;
-    loop {
-        // SAFETY: an open handle with SERVICE_QUERY_STATUS; valid out pointer.
-        unsafe { QueryServiceStatus(service.0, &mut status) }.map_err(io_err)?;
-        if status.dwCurrentState == SERVICE_STOPPED || std::time::Instant::now() >= deadline {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(250));
+        Err(e) if e.kind() == io::ErrorKind::TimedOut => {}
+        Err(e) => return Err(e),
     }
     // SAFETY: an open handle with DELETE. The service goes once every
     // handle to it is closed.
@@ -607,10 +584,83 @@ pub fn uninstall(name: &str, wait: Duration) -> io::Result<bool> {
 
 // --- Control (the service set-up tool) ----------------------------------------
 
-const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
-const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
+const ERROR_INVALID_SERVICE_CONTROL: i32 = 1052;
 const ERROR_SERVICE_ALREADY_RUNNING: i32 = 1056;
+const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
+const ERROR_SERVICE_CANNOT_ACCEPT_CTRL: i32 = 1061;
+const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
 const DELETE: u32 = 0x0001_0000;
+const STOP_POLL: Duration = Duration::from_millis(100);
+
+/// ControlService(STOP) returns 1052 (controls accepted does not include STOP)
+/// or 1061 (cannot accept controls right now) while a service is still in
+/// START_PENDING or STOP_PENDING: transient while stopping.
+fn stop_retryable_error(code: i32) -> bool {
+    matches!(code, ERROR_INVALID_SERVICE_CONTROL | ERROR_SERVICE_CANNOT_ACCEPT_CTRL)
+}
+
+/// Polls `query` and sends `send_stop` until `SERVICE_STOPPED` or `deadline`.
+/// Waits through `START_PENDING` and `STOP_PENDING`, and retries transient
+/// 1052 / 1061 errors from `ControlService(STOP)`.
+fn stop_loop(
+    deadline: std::time::Instant,
+    poll: Duration,
+    mut query: impl FnMut() -> io::Result<SERVICE_STATUS_CURRENT_STATE>,
+    mut send_stop: impl FnMut() -> io::Result<SERVICE_STATUS_CURRENT_STATE>,
+    mut sleep: impl FnMut(Duration),
+) -> io::Result<()> {
+    let mut stop_sent = false;
+    loop {
+        let state = query()?;
+        if state == SERVICE_STOPPED {
+            return Ok(());
+        }
+        if state == SERVICE_START_PENDING {
+            // If the service restarted into START_PENDING, stop must be sent
+            // once it finishes starting
+            stop_sent = false;
+        } else if !stop_sent && state != SERVICE_STOP_PENDING {
+            match send_stop() {
+                Ok(after) if after == SERVICE_STOPPED => return Ok(()),
+                Ok(_) => stop_sent = true,
+                Err(e) if e.raw_os_error() == Some(ERROR_SERVICE_NOT_ACTIVE) => {
+                    stop_sent = true;
+                    continue;
+                }
+                Err(e) if e.raw_os_error().is_some_and(stop_retryable_error) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the service did not stop"));
+        }
+        sleep(poll.min(deadline.saturating_duration_since(now)));
+    }
+}
+
+/// Stops an open service handle (`SERVICE_STOP | SERVICE_QUERY_STATUS`) and
+/// waits up to `wait` until it reports `SERVICE_STOPPED`.
+fn stop_handle(service: SC_HANDLE, wait: Duration) -> io::Result<()> {
+    let deadline = std::time::Instant::now() + wait;
+    stop_loop(
+        deadline,
+        STOP_POLL,
+        || {
+            let mut status = SERVICE_STATUS::default();
+            // SAFETY: an open handle with SERVICE_QUERY_STATUS; valid out pointer.
+            unsafe { QueryServiceStatus(service, &mut status) }.map_err(io_err)?;
+            Ok(status.dwCurrentState)
+        },
+        || {
+            let mut status = SERVICE_STATUS::default();
+            // SAFETY: an open handle with SERVICE_STOP; valid out pointer.
+            unsafe { ControlService(service, SERVICE_CONTROL_STOP, &mut status) }.map_err(io_err)?;
+            Ok(status.dwCurrentState)
+        },
+        std::thread::sleep,
+    )
+}
 
 /// Opens the service `name` with `access`; None when there is none
 fn open_service(name: &str, access: u32) -> io::Result<Option<Sc>> {
@@ -648,25 +698,8 @@ pub fn start(name: &str) -> io::Result<()> {
 /// stopped. Ok(false): there is no such service. Needs an administrator.
 pub fn stop(name: &str, wait: Duration) -> io::Result<bool> {
     let Some(service) = open_service(name, SERVICE_STOP | SERVICE_QUERY_STATUS)? else { return Ok(false) };
-    let mut status = SERVICE_STATUS::default();
-    // SAFETY: an open service handle with SERVICE_STOP; valid out pointer.
-    match unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut status) } {
-        Ok(()) => {}
-        Err(e) if (e.code().0 & 0xFFFF) == ERROR_SERVICE_NOT_ACTIVE => {}
-        Err(e) => return Err(io_err(e)),
-    }
-    let deadline = std::time::Instant::now() + wait;
-    loop {
-        // SAFETY: an open handle with SERVICE_QUERY_STATUS; valid out pointer.
-        unsafe { QueryServiceStatus(service.0, &mut status) }.map_err(io_err)?;
-        if status.dwCurrentState == SERVICE_STOPPED {
-            return Ok(true);
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "the service did not stop"));
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
+    stop_handle(service.0, wait)?;
+    Ok(true)
 }
 
 /// Changes only the service's program and arguments (lpBinaryPathName).
@@ -841,6 +874,82 @@ mod tests {
     fn a_service_that_does_not_exist_does_not_exist() {
         let name = format!("KikuLink-test-none-{}", std::process::id());
         assert!(!exists(&name).unwrap());
+    }
+
+    #[test]
+    fn stop_waits_through_start_pending_and_transient_1052_1061() {
+        use std::collections::VecDeque;
+        use windows::Win32::System::Services::SERVICE_RUNNING;
+
+        // Starts in START_PENDING, moves to RUNNING, ControlService hits 1052
+        // then 1061 transiently, then succeeds and transitions to STOPPED
+        let mut states = VecDeque::from([
+            SERVICE_START_PENDING,
+            SERVICE_START_PENDING,
+            SERVICE_RUNNING,
+            SERVICE_RUNNING,
+            SERVICE_RUNNING,
+            SERVICE_STOP_PENDING,
+            SERVICE_STOPPED,
+        ]);
+        let mut controls = VecDeque::from([
+            Err(io::Error::from_raw_os_error(ERROR_INVALID_SERVICE_CONTROL)),
+            Err(io::Error::from_raw_os_error(ERROR_SERVICE_CANNOT_ACCEPT_CTRL)),
+            Ok(SERVICE_STOP_PENDING),
+        ]);
+        let mut sent = 0usize;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        stop_loop(
+            deadline,
+            Duration::from_millis(1),
+            || Ok(states.pop_front().unwrap_or(SERVICE_STOPPED)),
+            || {
+                sent += 1;
+                controls.pop_front().unwrap()
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(sent, 3);
+        assert!(states.is_empty());
+        assert!(controls.is_empty());
+
+        // Already stopped: never sends STOP
+        let mut sent = 0usize;
+        stop_loop(
+            deadline,
+            Duration::from_millis(1),
+            || Ok(SERVICE_STOPPED),
+            || {
+                sent += 1;
+                Ok(SERVICE_STOPPED)
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(sent, 0);
+
+        // Non-retryable error (e.g. ERROR_ACCESS_DENIED = 5) fails immediately
+        let err = stop_loop(
+            deadline,
+            Duration::from_millis(1),
+            || Ok(SERVICE_RUNNING),
+            || Err(io::Error::from_raw_os_error(5)),
+            |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(5));
+
+        // Stuck in START_PENDING past deadline times out cleanly
+        let err = stop_loop(
+            std::time::Instant::now(),
+            Duration::from_millis(1),
+            || Ok(SERVICE_START_PENDING),
+            || unreachable!("should not send stop during START_PENDING"),
+            |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
     }
 
     #[test]

@@ -18,6 +18,7 @@
 //! comes back with the next core's model.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -170,22 +171,49 @@ fn installed_ui_ok(ui: &Path) -> Result<(), &'static str> {
     policy.admits(&check_path(ui).map_err(|_| "its signature is not readable")?)
 }
 
+static LAST_UI_WARNING: Mutex<Option<String>> = Mutex::new(None);
+
+/// Logs the first occurrence (or a new failure reason) at WARN and suppresses
+/// identical repeats to DEBUG until the UI is found again.
+fn should_warn_ui_issue(last: &mut Option<String>, key: &str) -> bool {
+    if last.as_deref() == Some(key) {
+        return false;
+    }
+    *last = Some(key.to_owned());
+    true
+}
+
 /// The UI's program: next to this program, or for the service's agent the
 /// user's per-user installation (checked: [`installed_ui_ok`])
 fn ui_program() -> Option<PathBuf> {
     let own = std::env::current_exe().ok()?;
     let service_core = win_sys::service_files::service_core().ok();
     match ui_source(&own, service_core.as_deref(), registered_install_folder) {
-        Some(UiSource::Beside(ui)) => Some(ui),
+        Some(UiSource::Beside(ui)) => {
+            *LAST_UI_WARNING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            Some(ui)
+        }
         Some(UiSource::Installed(ui)) => match installed_ui_ok(&ui) {
-            Ok(()) => Some(ui),
+            Ok(()) => {
+                *LAST_UI_WARNING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                Some(ui)
+            }
             Err(why) => {
-                tracing::warn!("shell: the installed UI is not used: {why}");
+                let key = format!("{}:{why}", ui.display());
+                if should_warn_ui_issue(&mut LAST_UI_WARNING.lock().unwrap_or_else(|e| e.into_inner()), &key) {
+                    tracing::warn!("shell: the installed UI is not used: {why}");
+                } else {
+                    tracing::debug!("shell: the installed UI is not used: {why}");
+                }
                 None
             }
         },
         None => {
-            tracing::warn!("shell: no installed UI is registered for this user");
+            if should_warn_ui_issue(&mut LAST_UI_WARNING.lock().unwrap_or_else(|e| e.into_inner()), "unregistered") {
+                tracing::warn!("shell: no installed UI is registered for this user");
+            } else {
+                tracing::debug!("shell: no installed UI is registered for this user");
+            }
             None
         }
     }
@@ -342,5 +370,16 @@ mod tests {
     fn the_local_host_has_no_tray() {
         assert!(!LocalHost.show_tray(&TrayModel::default()));
         assert!(!LocalHost.show_balloon(&BalloonModel { title: String::new(), text: "x".into(), url: None }));
+    }
+
+    #[test]
+    fn repeated_missing_ui_warnings_are_deduplicated() {
+        let mut last = None;
+        assert!(should_warn_ui_issue(&mut last, "path:not there"));
+        assert!(!should_warn_ui_issue(&mut last, "path:not there"));
+        assert!(should_warn_ui_issue(&mut last, "path:not a plain file"));
+        assert!(!should_warn_ui_issue(&mut last, "path:not a plain file"));
+        last = None;
+        assert!(should_warn_ui_issue(&mut last, "path:not there"));
     }
 }
