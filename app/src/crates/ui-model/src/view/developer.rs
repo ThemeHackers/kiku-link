@@ -183,16 +183,6 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                 ),
             ],
         },
-        FeatureGroup {
-            title: "ui.dev.group_updates",
-            items: vec![switch(
-                "dev-include-alphas",
-                "ui.dev.include_alphas",
-                None,
-                |s| s.include_alphas,
-                |s, v| s.include_alphas = v,
-            )],
-        },
     ]
 }
 
@@ -552,6 +542,7 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), count, "ids are unique");
+        assert!(!ids.contains(&"dev-include-alphas"), "alpha update toggle must stay hidden");
         // Every flag of DevFeatures has its switch
         let mut s = settings();
         for g in &groups {

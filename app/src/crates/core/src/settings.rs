@@ -750,17 +750,12 @@ impl Settings {
         r
     }
 
-    /// The releases an update check offers: alphas in developer mode only,
-    /// and they bring the pre-releases with them
+    /// The releases an update check offers: Beta when pre-releases are
+    /// enabled, otherwise Stable. `include_alphas` stays in settings.json for
+    /// older versions, while KikuLink ships Stable and Beta channels only.
     pub fn update_channel(&self) -> crate::update::Channel {
         use crate::update::Channel;
-        if self.include_alphas && self.debug_mode {
-            Channel::Alpha
-        } else if self.include_prereleases {
-            Channel::Beta
-        } else {
-            Channel::Stable
-        }
+        if self.include_prereleases { Channel::Beta } else { Channel::Stable }
     }
 
     /// LE Audio in force: always, but while Windows sharing is set up
@@ -1103,19 +1098,19 @@ mod tests {
     }
 
     #[test]
-    fn alphas_only_in_developer_mode() {
+    fn update_channel_uses_stable_or_beta_only() {
         use crate::update::Channel;
         let alpha = crate::update::is_alpha(env!("CARGO_PKG_VERSION"));
         assert_eq!(Settings::default().include_alphas, alpha);
         let mut s: Settings = serde_json::from_str(r#"{"include_prereleases":false,"include_alphas":true}"#).unwrap();
         assert_eq!(s.update_channel(), Channel::Stable);
+        s.debug_mode = true;
+        assert_eq!(s.update_channel(), Channel::Stable);
         s.include_prereleases = true;
         assert_eq!(s.update_channel(), Channel::Beta);
-        s.debug_mode = true;
-        assert_eq!(s.update_channel(), Channel::Alpha);
-        s.include_prereleases = false;
-        assert_eq!(s.update_channel(), Channel::Alpha);
         s.include_alphas = false;
+        assert_eq!(s.update_channel(), Channel::Beta);
+        s.include_prereleases = false;
         assert_eq!(s.update_channel(), Channel::Stable);
     }
 
