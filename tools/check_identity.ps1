@@ -1,0 +1,176 @@
+#requires -Version 5.1
+<#
+    Checks that the fork's public identity is still KikuLink.
+
+    KikuLink is built from dev-main, which regularly merges upstream-main
+    (the BlueCaster source). An upstream merge can bring BlueCaster names,
+    paths and identifiers back by accident. This check fails when that
+    happens in the places that decide what the installer, the settings
+    folder, the service and the single-instance window are called.
+
+    It is run by tools/check.ps1 and by build.ps1 -Test.
+
+    Usage:
+      pwsh tools/check_identity.ps1
+#>
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$repo = Split-Path -Parent $PSScriptRoot
+$failures = New-Object 'System.Collections.Generic.List[string]'
+$checks = 0
+$cache = @{}
+
+function Get-RepoText {
+    param([Parameter(Mandatory)][string]$RelativePath)
+
+    if ($cache.ContainsKey($RelativePath)) {
+        return $cache[$RelativePath]
+    }
+    $path = Join-Path $repo $RelativePath
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        [void]$failures.Add("missing file: $RelativePath")
+        $cache[$RelativePath] = $null
+        return $null
+    }
+    $text = [System.IO.File]::ReadAllText($path)
+    $cache[$RelativePath] = $text
+    return $text
+}
+
+function Assert-Pattern {
+    param(
+        [Parameter(Mandatory)][string]$RelativePath,
+        [Parameter(Mandatory)][string]$Pattern,
+        [Parameter(Mandatory)][string]$Description
+    )
+
+    $script:checks++
+    $text = Get-RepoText $RelativePath
+    if ($null -eq $text) {
+        return
+    }
+    if (-not [regex]::IsMatch($text, $Pattern, [System.Text.RegularExpressions.RegexOptions]::Multiline)) {
+        [void]$failures.Add("${RelativePath}: expected $Description")
+    }
+}
+
+function Assert-NoPattern {
+    param(
+        [Parameter(Mandatory)][string]$RelativePath,
+        [Parameter(Mandatory)][string]$Pattern,
+        [Parameter(Mandatory)][string]$Description
+    )
+
+    $script:checks++
+    $text = Get-RepoText $RelativePath
+    if ($null -eq $text) {
+        return
+    }
+    if ([regex]::IsMatch($text, $Pattern, [System.Text.RegularExpressions.RegexOptions]::Multiline)) {
+        [void]$failures.Add("${RelativePath}: found $Description")
+    }
+}
+
+function Assert-NoBlueCasterConstant {
+    param([Parameter(Mandatory)][string]$RelativePath)
+
+    $script:checks++
+    $text = Get-RepoText $RelativePath
+    if ($null -eq $text) {
+        return
+    }
+    $lineNumber = 0
+    foreach ($line in ($text -split "`r?`n")) {
+        $lineNumber++
+        if ($line -match '\bpub\s+const\b' -and $line -match 'BlueCaster|bluecaster') {
+            [void]$failures.Add("${RelativePath}:${lineNumber}: active constant uses the BlueCaster identity: $($line.Trim())")
+        }
+    }
+}
+
+# The installer decides the program folder, the Apps entry, the shortcuts,
+# the Run value and the settings folder's language key.
+$installer = 'installer/KikuLink.iss'
+Assert-Pattern $installer '^#define\s+AppName\s+"KikuLink"\s*$' 'AppName "KikuLink"'
+Assert-Pattern $installer '^#define\s+AppExe\s+"kikulink\.exe"\s*$' 'AppExe "kikulink.exe"'
+Assert-Pattern $installer '^#define\s+CoreExe\s+"kikulink-core\.exe"\s*$' 'CoreExe "kikulink-core.exe"'
+Assert-Pattern $installer '^#define\s+DriverExe\s+"kikulink-driver\.exe"\s*$' 'DriverExe "kikulink-driver.exe"'
+Assert-Pattern $installer '^#define\s+AppUserModelId\s+"io\.github\.themehackers\.kikulink"\s*$' 'AppUserModelId "io.github.themehackers.kikulink"'
+Assert-Pattern $installer '^#define\s+OldAppIdentifier\s+"io\.github\.seiyafunaokajp\.bluecaster"\s*$' 'the old WebView2 identifier, kept for cleanup'
+Assert-Pattern $installer '^#define\s+AppGuid\s+"C7A109ED-F618-4214-8186-E4472C3BDD10"\s*$' 'the 3.0.x AppId (must never change)'
+Assert-Pattern $installer '^AppId=\{\{\{#AppGuid\}\}\s*$' 'AppId={{{#AppGuid}}'
+Assert-Pattern $installer '^\s*#define\s+OutputBaseFilename\s+"KikuLink-' 'release files named KikuLink-...'
+Assert-Pattern $installer '^#define\s+RepoUrl\s+"https://github\.com/ThemeHackers/kiku-link"\s*$' 'RepoUrl of the fork'
+Assert-Pattern $installer '^DefaultDirName=\{code:DefaultDir\}\s*$' 'DefaultDirName={code:DefaultDir}'
+Assert-Pattern $installer '^DefaultGroupName=\{#[A-Za-z]+\}\s*$' 'DefaultGroupName from an AppName define'
+Assert-Pattern $installer "Result := ExpandConstant\('\{localappdata\}\\{#AppName\}'\);" 'DefaultDir returns {localappdata}\{#AppName}'
+Assert-Pattern $installer "^\s*LanguageKey\s*=\s*'Software\\KikuLink';\s*$" "LanguageKey = 'Software\KikuLink'"
+Assert-Pattern $installer "^\s*OldLanguageKey\s*=\s*'Software\\A2DPWB';\s*$" "OldLanguageKey = 'Software\A2DPWB'"
+Assert-Pattern $installer 'Local\\KikuLink_Core' 'the KikuLink core mutex'
+Assert-NoPattern $installer '^#define\s+AppName\s+"BlueCaster"\s*$' 'AppName "BlueCaster"'
+Assert-NoPattern $installer '^#define\s+AppExe\s+"bluecaster\.exe"\s*$' 'AppExe "bluecaster.exe"'
+Assert-NoPattern $installer '^\s*DefaultDirName\s*=.*BlueCaster' 'DefaultDirName pointing at BlueCaster'
+Assert-NoPattern $installer '^\s*AppMutexes\s*=.*BlueCaster' 'a BlueCaster mutex in AppMutexes'
+
+$oldInstaller = Join-Path $repo 'installer/BlueCaster.iss'
+$checks++
+if (Test-Path -LiteralPath $oldInstaller) {
+    [void]$failures.Add('installer/BlueCaster.iss exists: the fork installer must stay installer/KikuLink.iss')
+}
+
+Assert-Pattern 'installer/build-release.ps1' 'installer/KikuLink\.iss' 'installer/KikuLink.iss'
+Assert-NoPattern 'installer/build-release.ps1' 'BlueCaster\.iss' 'a reference to BlueCaster.iss'
+Assert-Pattern 'installer/about.hbs' 'KikuLink \(kikulink\.exe, kikulink-core\.exe, kikulink-driver\.exe\)' 'the KikuLink license overview'
+
+# The app writes these names to %APPDATA%, the service manager, HKCU and
+# the window's single-instance mutex.
+Assert-Pattern 'app/src/crates/core/src/paths.rs' '^pub const FOLDER_NAME: &str = "KikuLink";\s*$' 'FOLDER_NAME = "KikuLink"'
+Assert-Pattern 'app/src/crates/core/src/paths.rs' '^pub const OLD_FOLDER_NAME: &str = "A2DPWB";\s*$' 'OLD_FOLDER_NAME = "A2DPWB"'
+Assert-Pattern 'app/src/crates/core/src/paths.rs' '^pub const OLD_CONFIG_DIR_VAR: &str = "A2DPWB_CONFIG_DIR";\s*$' 'OLD_CONFIG_DIR_VAR = "A2DPWB_CONFIG_DIR"'
+Assert-Pattern 'app/src/crates/ipc/src/access.rs' '^pub const SERVICE_NAME: &str = "KikuLink";\s*$' 'SERVICE_NAME = "KikuLink"'
+Assert-Pattern 'app/src/crates/win-sys/src/autostart.rs' '^pub const VALUE_NAME: &str = "KikuLink";\s*$' 'the Run value name "KikuLink"'
+Assert-Pattern 'app/src/crates/win-sys/src/locale.rs' 'pub const REGISTRY_KEY: &str\s*=\s*r"Software\\KikuLink";' "REGISTRY_KEY = Software\KikuLink"
+Assert-Pattern 'app/src/crates/win-sys/src/locale.rs' 'pub const OLD_REGISTRY_KEY: &str\s*=\s*r"Software\\A2DPWB";' "OLD_REGISTRY_KEY = Software\A2DPWB"
+Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const SERVICE_FOLDER_NAME: &str = "KikuLink Service";\s*$' 'SERVICE_FOLDER_NAME = "KikuLink Service"'
+Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const CORE_EXE: &str = "kikulink-core\.exe";\s*$' 'the service core name'
+Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const DRIVER_EXE: &str = "kikulink-driver\.exe";\s*$' 'the service driver name'
+Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const UI_EXE: &str = "kikulink\.exe";\s*$' 'the window program name'
+Assert-Pattern 'app/src/crates/ui-host/src/single_instance.rs' '^pub const IDENTIFIER: &str = "io\.github\.themehackers\.kikulink";\s*$' 'the window identifier'
+Assert-Pattern 'app/src/crates/ui-host/src/update.rs' '^const APP_NAME: &str = "KikuLink";\s*$' 'the updater product name'
+Assert-Pattern 'app/src/crates/ui-host/src/update.rs' 'concat!\("kikulink-ui/"' 'the updater user agent'
+Assert-Pattern 'app/src/crates/ui-host/src/webview_data.rs' '^pub const LEGACY_IDENTIFIER: &str = "io\.github\.seiyafunaokajp\.bluecaster";\s*$' 'the old WebView2 identifier, kept for cleanup'
+
+# No active constant in these files may use the old name. Comments and the
+# old A2DPWB compatibility names are allowed; the legacy WebView2 cleanup is
+# the one deliberate "bluecaster" constant (checked above).
+$activeIdentityFiles = @(
+    'app/src/crates/core/src/paths.rs',
+    'app/src/crates/core/src/compat.rs',
+    'app/src/crates/ipc/src/access.rs',
+    'app/src/crates/win-sys/src/autostart.rs',
+    'app/src/crates/win-sys/src/locale.rs',
+    'app/src/crates/win-sys/src/service_files.rs',
+    'app/src/crates/ui-host/src/single_instance.rs',
+    'app/src/crates/ui-host/src/update.rs'
+)
+foreach ($file in $activeIdentityFiles) {
+    Assert-NoBlueCasterConstant $file
+}
+
+if ($failures.Count -gt 0) {
+    Write-Host ''
+    Write-Host 'KikuLink identity check failed:' -ForegroundColor Red
+    foreach ($failure in $failures) {
+        Write-Host "  - $failure" -ForegroundColor Red
+    }
+    Write-Host ''
+    Write-Host 'An upstream merge probably brought BlueCaster names back. Restore the fork identity before committing.' -ForegroundColor Yellow
+    exit 1
+}
+
+Write-Host ("KikuLink identity is intact ({0} checks)." -f $checks) -ForegroundColor Green
+exit 0
