@@ -6,6 +6,9 @@ export const MAX_FILES_PER_RELEASE = 12;
 export const MAX_IN_APP_NOTES_CHARS = 1000;
 export const MAX_PRUNE_KEEP = 20;
 
+export const ALL_CHANNELS = ["stable", "beta", "alpha"] as const;
+export type ReleaseChannel = (typeof ALL_CHANNELS)[number];
+
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const RELEASE_TAG_RE = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const ARCH_RE = "(?:win64|arm64)";
@@ -17,6 +20,18 @@ export interface ParsedSemVer {
   patch: number;
   pre: string[];
 }
+
+export interface ReleaseIndexEntry {
+  version: string;
+  tag: string;
+  channel: ReleaseChannel;
+  prerelease: boolean;
+  pub_date?: string;
+  manifest_url: string;
+  notes: string;
+}
+
+export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export function parseSemVer(input: string): ParsedSemVer | null {
   const clean = input.trim().replace(/^[vV]/, "").split("+", 1)[0];
@@ -45,6 +60,7 @@ export function compareSemVer(a: string, b: string): number {
   if (va.pre.length === 0 && vb.pre.length === 0) return 0;
   if (va.pre.length === 0) return 1;
   if (vb.pre.length === 0) return -1;
+
   const len = Math.min(va.pre.length, vb.pre.length);
   for (let i = 0; i < len; i++) {
     const pa = va.pre[i];
@@ -53,9 +69,7 @@ export function compareSemVer(a: string, b: string): number {
     const ia = /^\d+$/.test(pa);
     const ib = /^\d+$/.test(pb);
     if (ia && ib) {
-      const na = Number.parseInt(pa, 10);
-      const nb = Number.parseInt(pb, 10);
-      return na < nb ? -1 : 1;
+      return Number.parseInt(pa, 10) < Number.parseInt(pb, 10) ? -1 : 1;
     }
     if (ia) return -1;
     if (ib) return 1;
@@ -64,17 +78,47 @@ export function compareSemVer(a: string, b: string): number {
   return va.pre.length === vb.pre.length ? 0 : va.pre.length < vb.pre.length ? -1 : 1;
 }
 
-export function isAlpha(version: string): boolean {
-  const v = parseSemVer(version);
-  return v !== null && v.pre.some((id) => id.toLowerCase() === "alpha");
+function hasAlphaId(parsed: ParsedSemVer): boolean {
+  return parsed.pre.some((id) => id.toLowerCase() === "alpha");
 }
 
-export function channelsForVersion(version: string): Array<"stable" | "beta" | "alpha"> {
-  const v = parseSemVer(version);
-  if (!v) return [];
-  if (isAlpha(version)) return ["alpha"];
-  if (v.pre.length > 0) return ["beta", "alpha"];
-  return ["stable", "beta", "alpha"];
+export function isAlpha(version: string): boolean {
+  const parsed = parseSemVer(version);
+  return parsed !== null && hasAlphaId(parsed);
+}
+
+export function isPrerelease(version: string): boolean {
+  const parsed = parseSemVer(version);
+  return parsed !== null && parsed.pre.length > 0;
+}
+
+export function primaryChannelForVersion(version: string): ReleaseChannel {
+  const parsed = parseSemVer(version);
+  if (!parsed || parsed.pre.length === 0) return "stable";
+  return hasAlphaId(parsed) ? "alpha" : "beta";
+}
+
+export function channelsForVersion(version: string): ReleaseChannel[] {
+  const parsed = parseSemVer(version);
+  if (!parsed) return [];
+  if (hasAlphaId(parsed)) return ["alpha"];
+  if (parsed.pre.length > 0) return ["beta", "alpha"];
+  return [...ALL_CHANNELS];
+}
+
+export function validateVersionAndTag(
+  version: unknown,
+  tag: unknown,
+): ValidationResult<{ version: string; tag: string }> {
+  if (typeof version !== "string" || !parseSemVer(version)) {
+    return { ok: false, error: "Invalid SemVer `version`" };
+  }
+  const cleanVer = version.trim().replace(/^[vV]/, "");
+  const expectedTag = `v${cleanVer}`;
+  if (typeof tag !== "string" || tag.trim() !== expectedTag) {
+    return { ok: false, error: `Tag must match ${expectedTag}` };
+  }
+  return { ok: true, value: { version: cleanVer, tag: expectedTag } };
 }
 
 /** True for a release folder name such as `v3.0.7` or `v3.0.7-beta.2`. */
@@ -89,6 +133,18 @@ export function releaseTagsFromListing(names: readonly string[]): string[] {
     if (isReleaseTag(name)) tags.add(name);
   }
   return [...tags].sort((a, b) => compareSemVer(b.slice(1), a.slice(1)));
+}
+
+/** Deduplicates release index entries by tag and sorts newest-first. */
+export function sortReleaseIndexEntries(entries: readonly ReleaseIndexEntry[]): ReleaseIndexEntry[] {
+  const byTag = new Map<string, ReleaseIndexEntry>();
+  for (const entry of entries) {
+    if (!isReleaseTag(entry.tag) || !parseSemVer(entry.version)) continue;
+    if (!byTag.has(entry.tag)) {
+      byTag.set(entry.tag, entry);
+    }
+  }
+  return [...byTag.values()].sort((a, b) => compareSemVer(b.version, a.version));
 }
 
 /**
@@ -121,6 +177,32 @@ export function isAllowedReleaseFile(version: string, fileName: string): boolean
   return re.test(fileName);
 }
 
+/** Validates and deduplicates a `files` / `expectedFiles` payload field. */
+export function validateReleaseFileList(
+  raw: unknown,
+  version: string,
+  fieldName: string,
+): ValidationResult<string[]> {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_FILES_PER_RELEASE) {
+    return {
+      ok: false,
+      error: `${fieldName} must contain 1..${MAX_FILES_PER_RELEASE} entries`,
+    };
+  }
+  const files: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string" || !isAllowedReleaseFile(version, item)) {
+      return { ok: false, error: `Disallowed file name in ${fieldName}: ${String(item)}` };
+    }
+    if (!seen.has(item)) {
+      seen.add(item);
+      files.push(item);
+    }
+  }
+  return { ok: true, value: files };
+}
+
 export function contentTypeForFile(fileName: string): string {
   if (fileName.endsWith(".json")) return "application/json";
   if (fileName.endsWith(".sig")) return "text/plain; charset=utf-8";
@@ -139,15 +221,6 @@ export function sanitizeNotes(raw: unknown): string {
   const chars = Array.from(normalized);
   if (chars.length <= MAX_IN_APP_NOTES_CHARS) return normalized;
   return `${chars.slice(0, MAX_IN_APP_NOTES_CHARS).join("").trimEnd()}…`;
-}
-
-export function isAllowedHttpsUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 export function hexToBytes(hex: string): Uint8Array | null {
@@ -201,10 +274,11 @@ export async function verifySignedRequest(
   if (!timestampHeader || !signatureHeader) {
     return { ok: false, status: 401, error: "Missing x-publish-timestamp or x-publish-signature" };
   }
-  if (!/^\d{9,12}$/.test(timestampHeader.trim())) {
+  const tsTrimmed = timestampHeader.trim();
+  if (!/^\d{9,12}$/.test(tsTrimmed)) {
     return { ok: false, status: 401, error: "Invalid timestamp format" };
   }
-  const ts = Number.parseInt(timestampHeader.trim(), 10);
+  const ts = Number.parseInt(tsTrimmed, 10);
   if (Math.abs(nowUnixSec - ts) > MAX_CLOCK_SKEW_SECONDS) {
     return { ok: false, status: 401, error: "Request timestamp expired or clock skew too large" };
   }

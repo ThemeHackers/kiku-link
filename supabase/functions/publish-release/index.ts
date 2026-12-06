@@ -4,33 +4,66 @@
 // with HMAC-SHA256 request signing (`KIKULINK_PUBLISH_TOKEN` never travels on
 // the wire) + +-5 minute replay protection + strict artifact/SemVer validation.
 //
-// Two-step flow (avoids Edge Function body/RAM limits for large .exe binaries):
-//   1. POST { action: "sign", version, tag, files }
-//      -> returns short-lived Signed Upload URLs for `v<ver>/<file>` only.
-//   2. Client streams each file via HTTP PUT directly to its Signed Upload URL.
-//   3. POST { action: "promote", version, tag, url, notes, expectedFiles, forceChannels }
-//      -> verifies every file exists in `v<ver>/`, validates `latest.json`,
-//         checks SemVer precedence, and atomically updates `channels/*.json`.
+// Actions (all POST with signed JSON body <= 64 KB):
+//   - "sign"    : issue short-lived Signed Upload URLs for `v<ver>/<file>`.
+//   - "promote" : verify uploaded artifacts + `latest.json`, update eligible
+//                 `channels/{stable,beta,alpha}.json`, and rebuild `channels/releases.json`.
+//   - "prune"   : delete old `v<SemVer>/` folders past `keep` (protecting active
+//                 channel pointers) and rebuild `channels/releases.json`.
 
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
-  MAX_FILES_PER_RELEASE,
+  ALL_CHANNELS,
   MAX_PRUNE_KEEP,
+  type ReleaseIndexEntry,
   cacheControlSecondsForFile,
   channelsForVersion,
   compareSemVer,
   contentTypeForFile,
-  isAllowedHttpsUrl,
-  isAllowedReleaseFile,
+  isPrerelease,
   isReleaseTag,
   parseSemVer,
+  primaryChannelForVersion,
   releaseTagsFromListing,
   sanitizeNotes,
   selectTagsToDelete,
+  sortReleaseIndexEntries,
+  validateReleaseFileList,
+  validateVersionAndTag,
   verifySignedRequest,
 } from "./logic.ts";
 
 const DEFAULT_BUCKET = "kikulink-releases";
+const RELEASE_INDEX_PATH = "channels/releases.json";
+const MAX_BODY_BYTES = 65_536;
+const CHANNEL_CACHE_SECONDS = "60";
+const REMOVE_BATCH_SIZE = 100;
+
+type StorageBucket = ReturnType<SupabaseClient["storage"]["from"]>;
+
+interface EnvConfig {
+  supabaseUrl: string;
+  serviceRoleKey: string;
+  publishToken: string;
+  bucket: string;
+  publicBase: string;
+}
+
+interface ActionContext {
+  env: EnvConfig;
+  storage: StorageBucket;
+  version: string;
+  tag: string;
+}
+
+interface LatestManifest {
+  version?: unknown;
+  pub_date?: unknown;
+  notes?: unknown;
+  platforms?: Record<string, { url?: unknown; signature?: unknown }>;
+}
+
+const textEncoder = new TextEncoder();
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -42,16 +75,339 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function validateVersionAndTag(version: unknown, tag: unknown): { version: string; tag: string } | string {
-  if (typeof version !== "string" || !parseSemVer(version)) {
-    return "Invalid SemVer `version`";
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function loadEnv(): EnvConfig | null {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL")?.replace(/\/+$/, "");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) return null;
+
+  const bucket = (Deno.env.get("KIKULINK_RELEASE_BUCKET") ?? DEFAULT_BUCKET).trim();
+  const publicBase = (
+    Deno.env.get("KIKULINK_UPDATE_BASE_URL") ??
+    `${supabaseUrl}/storage/v1/object/public/${bucket}`
+  ).replace(/\/+$/, "");
+
+  return {
+    supabaseUrl,
+    serviceRoleKey,
+    publishToken: Deno.env.get("KIKULINK_PUBLISH_TOKEN") ?? "",
+    bucket,
+    publicBase,
+  };
+}
+
+async function downloadJson<T>(storage: StorageBucket, path: string): Promise<T | null> {
+  const { data: blob } = await storage.download(path);
+  if (!blob) return null;
+  try {
+    return JSON.parse(await blob.text()) as T;
+  } catch {
+    return null;
   }
-  const cleanVer = version.trim().replace(/^[vV]/, "");
-  const expectedTag = `v${cleanVer}`;
-  if (typeof tag !== "string" || tag.trim() !== expectedTag) {
-    return `Tag must match ${expectedTag}`;
+}
+
+async function uploadJson(
+  storage: StorageBucket,
+  path: string,
+  value: unknown,
+  cacheControl = CHANNEL_CACHE_SECONDS,
+): Promise<string | null> {
+  const body = `${JSON.stringify(value, null, 2)}\n`;
+  const { error } = await storage.upload(path, textEncoder.encode(body), {
+    contentType: "application/json",
+    cacheControl,
+    upsert: true,
+  });
+  return error ? error.message : null;
+}
+
+async function validateLatestManifest(
+  storage: StorageBucket,
+  tag: string,
+  version: string,
+  publicBase: string,
+): Promise<Response | null> {
+  const { data: blob, error: dlErr } = await storage.download(`${tag}/latest.json`);
+  if (dlErr || !blob) {
+    return jsonResponse({ error: `Failed to read ${tag}/latest.json: ${dlErr?.message ?? "unknown"}` }, 500);
   }
-  return { version: cleanVer, tag: expectedTag };
+
+  let latestObj: LatestManifest;
+  try {
+    const parsed = JSON.parse(await blob.text());
+    if (!isPlainObject(parsed)) {
+      return jsonResponse({ error: `${tag}/latest.json must be a JSON object` }, 400);
+    }
+    latestObj = parsed as LatestManifest;
+  } catch {
+    return jsonResponse({ error: `${tag}/latest.json is not valid JSON` }, 400);
+  }
+
+  if (typeof latestObj.version !== "string" || compareSemVer(latestObj.version, version) !== 0) {
+    return jsonResponse(
+      { error: `${tag}/latest.json version (${String(latestObj.version)}) does not match ${version}` },
+      400,
+    );
+  }
+
+  const platforms = isPlainObject(latestObj.platforms) ? latestObj.platforms : null;
+  const entries = platforms ? Object.entries(platforms) : [];
+  if (entries.length === 0) {
+    return jsonResponse({ error: `${tag}/latest.json has no platform entries` }, 400);
+  }
+
+  const expectedPrefix = `${publicBase}/${tag}/`;
+  for (const [plat, info] of entries) {
+    if (typeof info?.url !== "string" || !info.url.startsWith(expectedPrefix)) {
+      return jsonResponse(
+        { error: `${tag}/latest.json platform ${plat} url must start with ${expectedPrefix}` },
+        400,
+      );
+    }
+    if (typeof info?.signature !== "string" || info.signature.trim().length === 0) {
+      return jsonResponse({ error: `${tag}/latest.json platform ${plat} has no signature` }, 400);
+    }
+  }
+  return null;
+}
+
+async function rebuildReleaseIndex(
+  storage: StorageBucket,
+  bucket: string,
+  publicBase: string,
+  notesOverride: ReadonlyMap<string, string> = new Map(),
+): Promise<{ count: number; error?: string }> {
+  // Preserve previously curated notes when re-indexing older releases.
+  const existingNotes = new Map<string, string>();
+  const prevIndex = await downloadJson<{ releases?: unknown }>(storage, RELEASE_INDEX_PATH);
+  if (Array.isArray(prevIndex?.releases)) {
+    for (const item of prevIndex.releases) {
+      if (isPlainObject(item) && typeof item.tag === "string" && typeof item.notes === "string" && item.notes.trim()) {
+        existingNotes.set(item.tag, sanitizeNotes(item.notes));
+      }
+    }
+  }
+
+  const { data: rootEntries, error: rootErr } = await storage.list("", { limit: 1000 });
+  if (rootErr) {
+    return { count: 0, error: `Failed to list bucket ${bucket}: ${rootErr.message}` };
+  }
+
+  const tags = releaseTagsFromListing((rootEntries ?? []).map((entry) => entry.name)).slice(0, MAX_PRUNE_KEEP);
+  const resolved = await Promise.all(
+    tags.map(async (tag): Promise<ReleaseIndexEntry | null> => {
+      const latestObj = await downloadJson<LatestManifest>(storage, `${tag}/latest.json`);
+      if (!latestObj) return null;
+
+      const ver = typeof latestObj.version === "string" && parseSemVer(latestObj.version)
+        ? latestObj.version.trim().replace(/^[vV]/, "")
+        : tag.slice(1);
+      const manifestNotes = typeof latestObj.notes === "string" && latestObj.notes.trim() ? latestObj.notes : "";
+      const notes = sanitizeNotes(notesOverride.get(tag) || manifestNotes || existingNotes.get(tag) || "");
+      const pubDate = typeof latestObj.pub_date === "string" && latestObj.pub_date.trim()
+        ? latestObj.pub_date.trim()
+        : undefined;
+
+      return {
+        version: ver,
+        tag,
+        channel: primaryChannelForVersion(ver),
+        prerelease: isPrerelease(ver),
+        ...(pubDate ? { pub_date: pubDate } : {}),
+        manifest_url: `${publicBase}/${tag}/latest.json`,
+        notes,
+      };
+    }),
+  );
+
+  const releases = sortReleaseIndexEntries(resolved.filter((item): item is ReleaseIndexEntry => item !== null));
+  const upErr = await uploadJson(storage, RELEASE_INDEX_PATH, {
+    generated_at: new Date().toISOString(),
+    releases,
+  });
+  if (upErr) {
+    return { count: releases.length, error: `Failed to update ${RELEASE_INDEX_PATH}: ${upErr}` };
+  }
+  return { count: releases.length };
+}
+
+async function handleSign(ctx: ActionContext, payload: Record<string, unknown>): Promise<Response> {
+  const checked = validateReleaseFileList(payload.files, ctx.version, "files");
+  if (!checked.ok) {
+    return jsonResponse({ error: checked.error }, 400);
+  }
+
+  const uploads = [];
+  for (const name of checked.value) {
+    const objectPath = `${ctx.tag}/${name}`;
+    const { data, error } = await ctx.storage.createSignedUploadUrl(objectPath, { upsert: true });
+    if (error || !data?.signedUrl) {
+      return jsonResponse(
+        { error: `Failed to create signed upload URL for ${objectPath}: ${error?.message ?? "unknown"}` },
+        500,
+      );
+    }
+    const signedUrl = data.signedUrl.startsWith("http")
+      ? data.signedUrl
+      : new URL(data.signedUrl, `${ctx.env.supabaseUrl}/storage/v1/`).toString();
+    uploads.push({
+      name,
+      path: objectPath,
+      signedUrl,
+      token: data.token,
+      contentType: contentTypeForFile(name),
+      cacheControl: `max-age=${cacheControlSecondsForFile(name)}`,
+    });
+  }
+
+  return jsonResponse({ ok: true, bucket: ctx.env.bucket, version: ctx.version, tag: ctx.tag, uploads });
+}
+
+async function handlePromote(ctx: ActionContext, payload: Record<string, unknown>): Promise<Response> {
+  const checked = validateReleaseFileList(payload.expectedFiles, ctx.version, "expectedFiles");
+  if (!checked.ok) {
+    return jsonResponse({ error: checked.error }, 400);
+  }
+  const expectedFiles = checked.value;
+
+  // 1. Confirm every expected artifact actually exists in `<bucket>/<tag>/`
+  const { data: listed, error: listErr } = await ctx.storage.list(ctx.tag, { limit: 100 });
+  if (listErr) {
+    return jsonResponse({ error: `Failed to verify uploaded files: ${listErr.message}` }, 500);
+  }
+  const present = new Set((listed ?? []).map((entry) => entry.name));
+  const missing = expectedFiles.filter((name) => !present.has(name));
+  if (missing.length > 0) {
+    return jsonResponse(
+      { error: `Cannot promote ${ctx.tag}: missing uploaded file(s): ${missing.join(", ")}` },
+      409,
+    );
+  }
+
+  // 2. If `latest.json` was uploaded, validate its version, platform URLs, and signatures
+  if (expectedFiles.includes("latest.json")) {
+    const invalidResp = await validateLatestManifest(ctx.storage, ctx.tag, ctx.version, ctx.env.publicBase);
+    if (invalidResp) return invalidResp;
+  }
+
+  // 3. Build canonical channel manifest server-side
+  const manifestUrl = `${ctx.env.publicBase}/${ctx.tag}/latest.json`;
+  const cleanNotes = sanitizeNotes(payload.notes);
+  const channelManifest = {
+    version: ctx.version,
+    tag: ctx.tag,
+    url: manifestUrl,
+    manifest_url: manifestUrl,
+    prerelease: isPrerelease(ctx.version),
+    notes: cleanNotes,
+  };
+
+  // 4. Update eligible channel pointers with SemVer downgrade protection
+  const forceChannels = payload.forceChannels === true;
+  const updatedChannels: string[] = [];
+  const skippedChannels: Array<{ channel: string; currentVersion: string }> = [];
+
+  for (const ch of channelsForVersion(ctx.version)) {
+    const chPath = `channels/${ch}.json`;
+    if (!forceChannels) {
+      const existing = await downloadJson<{ version?: unknown }>(ctx.storage, chPath);
+      if (typeof existing?.version === "string" && compareSemVer(ctx.version, existing.version) < 0) {
+        skippedChannels.push({ channel: ch, currentVersion: existing.version });
+        continue;
+      }
+    }
+
+    const upErr = await uploadJson(ctx.storage, chPath, channelManifest);
+    if (upErr) {
+      return jsonResponse({ error: `Failed to update ${chPath}: ${upErr}` }, 500);
+    }
+    updatedChannels.push(ch);
+  }
+
+  const indexResult = await rebuildReleaseIndex(
+    ctx.storage,
+    ctx.env.bucket,
+    ctx.env.publicBase,
+    new Map([[ctx.tag, cleanNotes]]),
+  );
+
+  return jsonResponse({
+    ok: true,
+    version: ctx.version,
+    tag: ctx.tag,
+    manifestUrl,
+    updatedChannels,
+    skippedChannels,
+    releaseIndexUrl: `${ctx.env.publicBase}/${RELEASE_INDEX_PATH}`,
+    releaseIndexCount: indexResult.count,
+    ...(indexResult.error ? { releaseIndexError: indexResult.error } : {}),
+  });
+}
+
+async function handlePrune(ctx: ActionContext, payload: Record<string, unknown>): Promise<Response> {
+  const keep = typeof payload.keep === "number" ? payload.keep : Number.NaN;
+  if (!Number.isInteger(keep) || keep < 1 || keep > MAX_PRUNE_KEEP) {
+    return jsonResponse({ error: `keep must be an integer between 1 and ${MAX_PRUNE_KEEP}` }, 400);
+  }
+
+  const { data: rootEntries, error: rootErr } = await ctx.storage.list("", { limit: 1000 });
+  if (rootErr) {
+    return jsonResponse({ error: `Failed to list bucket ${ctx.env.bucket}: ${rootErr.message}` }, 500);
+  }
+  const tags = releaseTagsFromListing((rootEntries ?? []).map((entry) => entry.name));
+
+  // Protect the release just published plus every tag still referenced by a channel pointer.
+  const protectedTags = new Set<string>([ctx.tag]);
+  const channelPointers = await Promise.all(
+    ALL_CHANNELS.map((ch) => downloadJson<{ tag?: unknown }>(ctx.storage, `channels/${ch}.json`)),
+  );
+  for (const manifest of channelPointers) {
+    if (typeof manifest?.tag === "string" && isReleaseTag(manifest.tag)) {
+      protectedTags.add(manifest.tag);
+    }
+  }
+
+  const deleteTags = selectTagsToDelete(tags, keep, [...protectedTags]);
+  const deletedTags: string[] = [];
+  const failedTags: Array<{ tag: string; error: string }> = [];
+  let deletedFiles = 0;
+
+  for (const oldTag of deleteTags) {
+    const { data: listed, error: listErr } = await ctx.storage.list(oldTag, { limit: 1000 });
+    if (listErr) {
+      failedTags.push({ tag: oldTag, error: listErr.message });
+      continue;
+    }
+    const paths = (listed ?? []).map((entry) => `${oldTag}/${entry.name}`);
+    let failed = false;
+    for (let i = 0; i < paths.length; i += REMOVE_BATCH_SIZE) {
+      const chunk = paths.slice(i, i + REMOVE_BATCH_SIZE);
+      const { error: rmErr } = await ctx.storage.remove(chunk);
+      if (rmErr) {
+        failedTags.push({ tag: oldTag, error: rmErr.message });
+        failed = true;
+        break;
+      }
+      deletedFiles += chunk.length;
+    }
+    if (!failed) deletedTags.push(oldTag);
+  }
+
+  const indexResult = await rebuildReleaseIndex(ctx.storage, ctx.env.bucket, ctx.env.publicBase);
+
+  return jsonResponse({
+    ok: failedTags.length === 0,
+    keptTags: tags.filter((candidate) => !deletedTags.includes(candidate)),
+    protectedTags: [...protectedTags].filter(isReleaseTag),
+    deletedTags,
+    deletedFiles,
+    failedTags,
+    releaseIndexCount: indexResult.count,
+    ...(indexResult.error ? { releaseIndexError: indexResult.error } : {}),
+  });
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -59,27 +415,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL")?.replace(/\/+$/, "");
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const publishToken = Deno.env.get("KIKULINK_PUBLISH_TOKEN") ?? "";
-  const bucket = (Deno.env.get("KIKULINK_RELEASE_BUCKET") ?? DEFAULT_BUCKET).trim();
-  const publicBase = (
-    Deno.env.get("KIKULINK_UPDATE_BASE_URL") ??
-    `${supabaseUrl}/storage/v1/object/public/${bucket}`
-  ).replace(/\/+$/, "");
-
-  if (!supabaseUrl || !serviceRoleKey) {
+  const env = loadEnv();
+  if (!env) {
     return jsonResponse({ error: "Supabase server environment is not configured" }, 500);
   }
 
-  // Keep JSON control payloads small (< 64 KB); binaries upload via Signed Upload URLs
   const rawBody = await req.text();
-  if (rawBody.length > 65_536) {
+  if (rawBody.length > MAX_BODY_BYTES) {
     return jsonResponse({ error: "Payload too large" }, 413);
   }
 
   const auth = await verifySignedRequest(
-    publishToken,
+    env.publishToken,
     req.headers.get("x-publish-timestamp"),
     req.headers.get("x-publish-signature"),
     rawBody,
@@ -88,269 +435,39 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse({ error: auth.error }, auth.status);
   }
 
-  let payload: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    payload = JSON.parse(rawBody);
+    parsed = JSON.parse(rawBody);
   } catch {
     return jsonResponse({ error: "Invalid JSON body" }, 400);
   }
-
-  const action = payload.action;
-  const vt = validateVersionAndTag(payload.version, payload.tag);
-  if (typeof vt === "string") {
-    return jsonResponse({ error: vt }, 400);
+  if (!isPlainObject(parsed)) {
+    return jsonResponse({ error: "Request body must be a JSON object" }, 400);
   }
-  const { version, tag } = vt;
 
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
+  const vt = validateVersionAndTag(parsed.version, parsed.tag);
+  if (!vt.ok) {
+    return jsonResponse({ error: vt.error }, 400);
+  }
+
+  const supabase = createClient(env.supabaseUrl, env.serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const ctx: ActionContext = {
+    env,
+    storage: supabase.storage.from(env.bucket),
+    version: vt.value.version,
+    tag: vt.value.tag,
+  };
 
-  // ---- Action 1: Issue short-lived Signed Upload URLs ----
-  if (action === "sign") {
-    const rawFiles = payload.files;
-    if (!Array.isArray(rawFiles) || rawFiles.length === 0 || rawFiles.length > MAX_FILES_PER_RELEASE) {
-      return jsonResponse({ error: `files must contain 1..${MAX_FILES_PER_RELEASE} entries` }, 400);
-    }
-    const files: string[] = [];
-    const seen = new Set<string>();
-    for (const item of rawFiles) {
-      if (typeof item !== "string" || !isAllowedReleaseFile(version, item)) {
-        return jsonResponse({ error: `Disallowed release file name: ${String(item)}` }, 400);
-      }
-      if (!seen.has(item)) {
-        seen.add(item);
-        files.push(item);
-      }
-    }
-
-    const uploads = [];
-    for (const name of files) {
-      const objectPath = `${tag}/${name}`;
-      const { data, error } = await supabase.storage.from(bucket).createSignedUploadUrl(objectPath, {
-        upsert: true,
-      });
-      if (error || !data?.signedUrl) {
-        return jsonResponse(
-          { error: `Failed to create signed upload URL for ${objectPath}: ${error?.message ?? "unknown"}` },
-          500,
-        );
-      }
-      const signedUrl = data.signedUrl.startsWith("http")
-        ? data.signedUrl
-        : new URL(data.signedUrl, `${supabaseUrl}/storage/v1/`).toString();
-      uploads.push({
-        name,
-        path: objectPath,
-        signedUrl,
-        token: data.token,
-        contentType: contentTypeForFile(name),
-        cacheControl: `max-age=${cacheControlSecondsForFile(name)}`,
-      });
-    }
-
-    return jsonResponse({ ok: true, bucket, version, tag, uploads });
+  switch (parsed.action) {
+    case "sign":
+      return await handleSign(ctx, parsed);
+    case "promote":
+      return await handlePromote(ctx, parsed);
+    case "prune":
+      return await handlePrune(ctx, parsed);
+    default:
+      return jsonResponse({ error: `Unknown action: ${String(parsed.action)}` }, 400);
   }
-
-  // ---- Action 2: Verify uploaded artifacts & atomically promote channels ----
-  if (action === "promote") {
-    const rawExpected = payload.expectedFiles;
-    if (!Array.isArray(rawExpected) || rawExpected.length === 0 || rawExpected.length > MAX_FILES_PER_RELEASE) {
-      return jsonResponse({ error: "expectedFiles must be a non-empty list of uploaded files" }, 400);
-    }
-    const expectedFiles: string[] = [];
-    for (const item of rawExpected) {
-      if (typeof item !== "string" || !isAllowedReleaseFile(version, item)) {
-        return jsonResponse({ error: `Disallowed expected file name: ${String(item)}` }, 400);
-      }
-      expectedFiles.push(item);
-    }
-
-    // 1. Confirm every expected artifact actually exists in `<bucket>/<tag>/`
-    const { data: listed, error: listErr } = await supabase.storage.from(bucket).list(tag, { limit: 100 });
-    if (listErr) {
-      return jsonResponse({ error: `Failed to verify uploaded files: ${listErr.message}` }, 500);
-    }
-    const present = new Set((listed ?? []).map((entry) => entry.name));
-    const missing = expectedFiles.filter((name) => !present.has(name));
-    if (missing.length > 0) {
-      return jsonResponse(
-        { error: `Cannot promote ${tag}: missing uploaded file(s): ${missing.join(", ")}` },
-        409,
-      );
-    }
-
-    // 2. If `latest.json` was uploaded, validate its version & platform URLs
-    if (expectedFiles.includes("latest.json")) {
-      const { data: blob, error: dlErr } = await supabase.storage.from(bucket).download(`${tag}/latest.json`);
-      if (dlErr || !blob) {
-        return jsonResponse({ error: `Failed to read ${tag}/latest.json: ${dlErr?.message ?? "unknown"}` }, 500);
-      }
-      let latestObj: { version?: unknown; platforms?: Record<string, { url?: unknown; signature?: unknown }> };
-      try {
-        latestObj = JSON.parse(await blob.text());
-      } catch {
-        return jsonResponse({ error: `${tag}/latest.json is not valid JSON` }, 400);
-      }
-      if (typeof latestObj.version !== "string" || compareSemVer(latestObj.version, version) !== 0) {
-        return jsonResponse(
-          { error: `${tag}/latest.json version (${String(latestObj.version)}) does not match ${version}` },
-          400,
-        );
-      }
-      const platforms = latestObj.platforms ?? {};
-      const expectedPrefix = `${publicBase}/${tag}/`;
-      for (const [plat, info] of Object.entries(platforms)) {
-        if (typeof info?.url !== "string" || !info.url.startsWith(expectedPrefix)) {
-          return jsonResponse(
-            { error: `${tag}/latest.json platform ${plat} url must start with ${expectedPrefix}` },
-            400,
-          );
-        }
-        if (typeof info?.signature !== "string" || info.signature.trim().length === 0) {
-          return jsonResponse({ error: `${tag}/latest.json platform ${plat} has no signature` }, 400);
-        }
-      }
-    }
-
-    // 3. Build canonical channel manifest server-side
-    const manifestUrl = `${publicBase}/${tag}/latest.json`;
-    const releasePage = manifestUrl;
-    const prerelease = (parseSemVer(version)?.pre.length ?? 0) > 0;
-    const channelJson = JSON.stringify(
-      {
-        version,
-        tag,
-        url: releasePage,
-        manifest_url: manifestUrl,
-        prerelease,
-        notes: sanitizeNotes(payload.notes),
-      },
-      null,
-      2,
-    ) + "\n";
-
-    // 4. Update eligible channel pointers with SemVer downgrade protection
-    const forceChannels = payload.forceChannels === true;
-    const channels = channelsForVersion(version);
-    const updatedChannels: string[] = [];
-    const skippedChannels: Array<{ channel: string; currentVersion: string }> = [];
-
-    for (const ch of channels) {
-      const chPath = `channels/${ch}.json`;
-      if (!forceChannels) {
-        const { data: existingBlob } = await supabase.storage.from(bucket).download(chPath);
-        if (existingBlob) {
-          try {
-            const existing = JSON.parse(await existingBlob.text());
-            if (typeof existing?.version === "string" && compareSemVer(version, existing.version) < 0) {
-              skippedChannels.push({ channel: ch, currentVersion: existing.version });
-              continue;
-            }
-          } catch {
-            // Unreadable existing manifest -> replace it
-          }
-        }
-      }
-
-      const { error: upErr } = await supabase.storage.from(bucket).upload(
-        chPath,
-        new TextEncoder().encode(channelJson),
-        {
-          contentType: "application/json",
-          cacheControl: "60",
-          upsert: true,
-        },
-      );
-      if (upErr) {
-        return jsonResponse({ error: `Failed to update ${chPath}: ${upErr.message}` }, 500);
-      }
-      updatedChannels.push(ch);
-    }
-
-    return jsonResponse({
-      ok: true,
-      version,
-      tag,
-      manifestUrl,
-      updatedChannels,
-      skippedChannels,
-    });
-  }
-
-  // ---- Action 3: Delete old release folders (storage retention) ----
-  // Keeps the newest `keep` releases, plus the release just published and any
-  // tag a channel still points at. Only `v<SemVer>/` folders are considered, so
-  // `channels/` and other objects are never touched.
-  if (action === "prune") {
-    const keepRaw = payload.keep;
-    const keep = typeof keepRaw === "number" ? keepRaw : Number.NaN;
-    if (!Number.isInteger(keep) || keep < 1 || keep > MAX_PRUNE_KEEP) {
-      return jsonResponse({ error: `keep must be an integer between 1 and ${MAX_PRUNE_KEEP}` }, 400);
-    }
-
-    const { data: rootEntries, error: rootErr } = await supabase.storage
-      .from(bucket)
-      .list("", { limit: 1000 });
-    if (rootErr) {
-      return jsonResponse({ error: `Failed to list bucket ${bucket}: ${rootErr.message}` }, 500);
-    }
-    const tags = releaseTagsFromListing((rootEntries ?? []).map((entry) => entry.name));
-
-    // A channel pointer must never dangle: protect the tags it still serves,
-    // even when they are older than the newest `keep` releases.
-    const protectedTags = new Set<string>([tag]);
-    for (const channel of ["stable", "beta", "alpha"]) {
-      const { data: blob } = await supabase.storage.from(bucket).download(`channels/${channel}.json`);
-      if (!blob) continue;
-      try {
-        const manifest = JSON.parse(await blob.text());
-        if (typeof manifest?.tag === "string" && isReleaseTag(manifest.tag)) {
-          protectedTags.add(manifest.tag);
-        }
-      } catch {
-        // A malformed pointer is not a reason to delete its release.
-      }
-    }
-
-    const deleteTags = selectTagsToDelete(tags, keep, [...protectedTags]);
-    const deletedTags: string[] = [];
-    const failedTags: Array<{ tag: string; error: string }> = [];
-    let deletedFiles = 0;
-
-    for (const oldTag of deleteTags) {
-      const { data: listed, error: listErr } = await supabase.storage
-        .from(bucket)
-        .list(oldTag, { limit: 1000 });
-      if (listErr) {
-        failedTags.push({ tag: oldTag, error: listErr.message });
-        continue;
-      }
-      const paths = (listed ?? []).map((entry) => `${oldTag}/${entry.name}`);
-      let failed = false;
-      // The Storage API accepts a bounded number of paths per remove call.
-      for (let i = 0; i < paths.length; i += 100) {
-        const chunk = paths.slice(i, i + 100);
-        const { error: rmErr } = await supabase.storage.from(bucket).remove(chunk);
-        if (rmErr) {
-          failedTags.push({ tag: oldTag, error: rmErr.message });
-          failed = true;
-          break;
-        }
-        deletedFiles += chunk.length;
-      }
-      if (!failed) deletedTags.push(oldTag);
-    }
-
-    return jsonResponse({
-      ok: failedTags.length === 0,
-      keptTags: tags.filter((candidate) => !deletedTags.includes(candidate)),
-      protectedTags: [...protectedTags].filter(isReleaseTag),
-      deletedTags,
-      deletedFiles,
-      failedTags,
-    });
-  }
-
-  return jsonResponse({ error: `Unknown action: ${String(action)}` }, 400);
 });

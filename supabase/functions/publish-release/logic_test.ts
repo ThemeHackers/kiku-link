@@ -4,11 +4,16 @@ import {
   hmacSha256,
   isAllowedReleaseFile,
   isAlpha,
+  isPrerelease,
   isReleaseTag,
   parseSemVer,
+  primaryChannelForVersion,
   releaseTagsFromListing,
   sanitizeNotes,
   selectTagsToDelete,
+  sortReleaseIndexEntries,
+  validateReleaseFileList,
+  validateVersionAndTag,
   verifySignedRequest,
 } from "./logic.ts";
 
@@ -29,12 +34,19 @@ Deno.test("semver parsing and channel mapping", () => {
   assert(isAlpha("3.0.6-alpha.1"), "alpha detected");
   assert(isAlpha("3.0.6-beta.2.alpha.1"), "nested alpha detected");
   assert(!isAlpha("3.0.6-beta.2"), "beta is not alpha");
+  assert(!isPrerelease("3.0.6"), "stable is not prerelease");
+  assert(isPrerelease("3.0.6-beta.2"), "beta is prerelease");
   assert(JSON.stringify(channelsForVersion("3.0.6")) === JSON.stringify(["stable", "beta", "alpha"]), "stable channels");
   assert(JSON.stringify(channelsForVersion("3.0.6-beta.1")) === JSON.stringify(["beta", "alpha"]), "beta channels");
   assert(JSON.stringify(channelsForVersion("3.0.6-alpha.1")) === JSON.stringify(["alpha"]), "alpha channels");
 });
 
-Deno.test("release filename allowlist blocks arbitrary paths", () => {
+Deno.test("version/tag and file list validation deduplicate and reject bad inputs", () => {
+  const validVt = validateVersionAndTag("0.2.1-beta", "v0.2.1-beta");
+  assert(validVt.ok && validVt.value.version === "0.2.1-beta" && validVt.value.tag === "v0.2.1-beta", "valid pair");
+  assert(!validateVersionAndTag("0.2.1", "v0.2.0").ok, "mismatched tag rejected");
+  assert(!validateVersionAndTag("../bad", "v../bad").ok, "invalid semver rejected");
+
   assert(isAllowedReleaseFile("3.0.6", "latest.json"), "latest.json allowed");
   assert(isAllowedReleaseFile("3.0.6", "KikuLink-3.0.6-win64-setup.exe"), "win64 setup allowed");
   assert(isAllowedReleaseFile("3.0.6", "KikuLink-3.0.6-arm64-setup.exe.sig"), "arm64 sig allowed");
@@ -42,6 +54,15 @@ Deno.test("release filename allowlist blocks arbitrary paths", () => {
   assert(!isAllowedReleaseFile("3.0.6", "KikuLink-3.0.5-win64-setup.exe"), "mismatched version rejected");
   assert(!isAllowedReleaseFile("3.0.6", "../channels/stable.json"), "traversal rejected");
   assert(!isAllowedReleaseFile("3.0.6", "evil.exe"), "arbitrary exe rejected");
+
+  const list = validateReleaseFileList(
+    ["latest.json", "KikuLink-3.0.6-win64-setup.exe", "latest.json"],
+    "3.0.6",
+    "files",
+  );
+  assert(list.ok && list.value.length === 2, "duplicate file names collapsed");
+  assert(!validateReleaseFileList([], "3.0.6", "files").ok, "empty file list rejected");
+  assert(!validateReleaseFileList(["evil.exe"], "3.0.6", "expectedFiles").ok, "disallowed file rejected");
 });
 
 Deno.test("HMAC-SHA256 request verification enforces signature and replay window", async () => {
@@ -53,7 +74,7 @@ Deno.test("HMAC-SHA256 request verification enforces signature and replay window
   const ok = await verifySignedRequest(secret, String(now), sig, body, now + 30);
   assert(ok.ok, "valid signature within 5 min succeeds");
 
-  const tampered = await verifySignedRequest(secret, String(now), sig, body + " ", now + 10);
+  const tampered = await verifySignedRequest(secret, String(now), sig, `${body} `, now + 10);
   assert(!tampered.ok && tampered.status === 401, "tampered body rejected");
 
   const expired = await verifySignedRequest(secret, String(now - 301), sig, body, now);
@@ -87,4 +108,49 @@ Deno.test("release pruning keeps newest tags and channel-referenced releases", (
   assert(JSON.stringify(keepThree) === JSON.stringify(["v3.0.5-beta.1"]), "older beta is deleted");
 
   assert(selectTagsToDelete(["v3.0.7"], 3, []).length === 0, "nothing to delete");
+});
+
+Deno.test("release index entries infer primary channel and sort newest-first", () => {
+  assert(primaryChannelForVersion("0.2.0") === "stable", "stable primary channel");
+  assert(primaryChannelForVersion("0.2.1-beta") === "beta", "beta primary channel");
+  assert(primaryChannelForVersion("0.2.1-alpha.1") === "alpha", "alpha primary channel");
+
+  const sorted = sortReleaseIndexEntries([
+    {
+      version: "0.1.0",
+      tag: "v0.1.0",
+      channel: "stable",
+      prerelease: false,
+      manifest_url: "https://example.com/v0.1.0/latest.json",
+      notes: "",
+    },
+    {
+      version: "0.2.1-beta",
+      tag: "v0.2.1-beta",
+      channel: "beta",
+      prerelease: true,
+      manifest_url: "https://example.com/v0.2.1-beta/latest.json",
+      notes: "",
+    },
+    {
+      version: "0.2.0",
+      tag: "v0.2.0",
+      channel: "stable",
+      prerelease: false,
+      manifest_url: "https://example.com/v0.2.0/latest.json",
+      notes: "",
+    },
+    {
+      version: "0.2.0",
+      tag: "v0.2.0",
+      channel: "stable",
+      prerelease: false,
+      manifest_url: "https://example.com/v0.2.0/latest.json",
+      notes: "dup",
+    },
+  ]);
+  assert(
+    JSON.stringify(sorted.map((r) => r.tag)) === JSON.stringify(["v0.2.1-beta", "v0.2.0", "v0.1.0"]),
+    "deduplicated and sorted newest-first",
+  );
 });
