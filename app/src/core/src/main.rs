@@ -32,6 +32,7 @@ mod server;
 mod service_host;
 mod service_setup;
 mod state;
+mod uninstall;
 mod vb_cable;
 mod zip;
 
@@ -62,6 +63,9 @@ fn main() {
     // removing it (`--install-service`, `--uninstall-service`)
     if let Some(code) = service_host::dispatch(&args) {
         std::process::exit(code);
+    }
+    if args.first().map(String::as_str) == Some(uninstall::UNINSTALL_CLEAN_ARG) {
+        std::process::exit(uninstall::run(&args[1..]));
     }
     if args.iter().any(|a| a == "--quit") {
         // Neither logs nor the settings folder: only the running core's

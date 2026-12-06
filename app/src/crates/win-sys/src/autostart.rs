@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS,
-    REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
-    RegSetValueExW,
+    REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW,
+    RegQueryValueExW, RegSetValueExW,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -68,6 +68,24 @@ pub fn remove(value_name: &str) -> windows::core::Result<bool> {
     let r = remove_in(RUN_KEY, value_name);
     tracing::debug!("autostart: remove HKCU\\{RUN_KEY}\\{value_name}: {r:?} (true: it was there)");
     r
+}
+
+/// Removes Task Manager's StartupApproved\Run state for `value_name`;
+/// Ok(false) if there was none.
+pub fn remove_startup_approved(value_name: &str) -> windows::core::Result<bool> {
+    remove_in(STARTUP_APPROVED_KEY, value_name)
+}
+
+/// Recursively deletes `subkey` under HKEY_CURRENT_USER; Ok(false) if it did
+/// not exist.
+pub fn hkcu_delete_tree(subkey: &str) -> windows::core::Result<bool> {
+    // SAFETY: predefined HKEY_CURRENT_USER root and NUL-terminated subkey.
+    let err = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(subkey)) };
+    if err == ERROR_FILE_NOT_FOUND {
+        return Ok(false);
+    }
+    check(err)?;
+    Ok(true)
 }
 
 /// `"C:\path\kikulink.exe" --minimized`: the program path quoted (it may
@@ -320,5 +338,16 @@ mod tests {
     fn reading_the_real_run_entry_works() {
         // Read-only: whatever is (or is not) registered, the call succeeds
         get(VALUE_NAME).unwrap();
+    }
+
+    #[test]
+    fn delete_tree_removes_nested_hkcu_keys() {
+        let subkey = format!(r"Software\KikuLink_test_tree_{}", std::process::id());
+        let child = format!(r"{subkey}\Nested");
+        set_in(&child, "Val", "hello").unwrap();
+        assert_eq!(get_in(&child, "Val").unwrap().as_deref(), Some("hello"));
+        assert!(hkcu_delete_tree(&subkey).unwrap());
+        assert!(!hkcu_delete_tree(&subkey).unwrap());
+        assert_eq!(get_in(&child, "Val").unwrap(), None);
     }
 }

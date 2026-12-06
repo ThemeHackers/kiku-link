@@ -1683,7 +1683,7 @@ var
 begin
   RestoreChosen := False;
   RestoreUnrecorded := False;
-  DeleteData := False;
+  DeleteData := HasParam('/CLEAN');
   VbCableSetup := '';
   HiFiSetup := '';
   HasService := ServiceInstalled;
@@ -2000,6 +2000,8 @@ begin
         end;
         CloseCore(ExpandConstant('{app}'));
         WaitForAppExit;
+        if CheckForMutexes(AppMutexes) then
+          EndAppWindows;
         if RestoreChosen then
           RestoreDrivers
         else if CanRestoreDrivers or RestoreUnrecorded then

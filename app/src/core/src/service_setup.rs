@@ -754,6 +754,32 @@ impl Setup<'_> {
     }
 }
 
+/// `%ProgramData%\KikuLink`, where the Windows service keeps its data
+pub(crate) fn service_data_dir() -> Option<PathBuf> {
+    win_sys::service::program_data_dir().ok().map(|d| d.join(kikulink_core::paths::FOLDER_NAME))
+}
+
+/// Stops and removes the KikuLink Windows service and its Program Files
+/// folder, leaving [`service_data_dir`] intact until the caller finishes
+/// reading driver records from it.
+pub(crate) fn remove_service_only() -> Result<(), Failure> {
+    let target = win_sys::service_files::service_folder()
+        .map_err(|e| fail(EXIT_FAILED, format!("Program Files is not known: {}", io_kind(&e))))?;
+    let say = |s: &str| println!("{s}");
+    let setup = Setup {
+        source: PathBuf::new(),
+        target,
+        data: None,
+        policy: Policy::Unchecked,
+        verifier: &Authenticode,
+        scm: &RealScm,
+        folder: &ProtectedFolder,
+        in_use: IN_USE_WAIT,
+        say: &say,
+    };
+    setup.remove(false)
+}
+
 /// `--service-setup ...` (and stage 4's `--install-service` /
 /// `--uninstall-service`): the exit code
 pub fn run(args: &[String]) -> i32 {
@@ -786,7 +812,7 @@ pub fn run(args: &[String]) -> i32 {
             return EXIT_FAILED;
         }
     };
-    let data = win_sys::service::program_data_dir().ok().map(|d| d.join("KikuLink"));
+    let data = service_data_dir();
     // Removing copies nothing: no signatures needed
     let policy = match action {
         Action::Remove { .. } => Policy::Unchecked,

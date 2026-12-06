@@ -19,6 +19,7 @@ pub mod recovery;
 pub mod service;
 pub mod shell;
 pub mod single_instance;
+pub mod uninstall;
 pub mod update;
 pub mod webview_data;
 

@@ -784,10 +784,7 @@ fn read_records(dir: &std::path::Path) -> Result<Vec<(PathBuf, RecordPlan)>, (u8
 /// read through WinUSB. Not `looks_like_bluetooth`, which takes any WinUSB
 /// device: a device put on WinUSB for something else is not ours to touch.
 fn winusb_bluetooth(d: &UsbDevice) -> bool {
-    d.driver_kind == driver::DriverKind::WinUsb
-        && (d.has_bluetooth_compat_id()
-            || d.usb_class == Some(usb_adapters::UsbClass::BLUETOOTH)
-            || d.winusb_bluetooth().is_some())
+    d.is_winusb_bluetooth()
 }
 
 /// Of the Bluetooth adapters on WinUSB, those no record gives back

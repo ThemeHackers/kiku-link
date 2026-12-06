@@ -20,7 +20,7 @@ const MAX_PACK: u64 = 8 << 20;
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// 64-bit Windows: x64, and ARM64 through emulation (the pack has the ARM64
 /// driver)
-const SETUP: &str = "VBCABLE_Setup_x64.exe";
+use win_sys::vb_cable::{SETUP_EXE as SETUP, hifi_remover, vb_cable_remover};
 /// How long the new outputs may take to show up after the setup ends
 const APPEAR_WAIT: Duration = Duration::from_secs(10);
 
@@ -146,66 +146,6 @@ fn run(setup: &Path) -> Result<(), ErrorInfo> {
     Ok(())
 }
 
-/// VB-Audio's uninstall entries, as the KikuLink uninstaller reads them
-/// (installer/KikuLink.iss: RemoveCables). VB-CABLE's setup registers
-/// itself in the 64-bit view. The Hi-Fi Cable comes on its own (its key) or
-/// with ASIO Bridge (32-bit view: the package's setup, which removes both;
-/// the Hi-Fi Cable's own setup is in its folder, or in VB\CABLEHiFi)
-const VB_CABLE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\VB:VBCABLE {87459874-1236-4469}";
-const HIFI_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\VB:VBHIFI {87459874-1236-4469}";
-const ASIO_BRIDGE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\VB:ASIOBridge {17359A74-1236-5467}";
-
-/// The program of an UninstallString: the quoted path, else the string up
-/// to ".exe"
-fn program_of(command: &str) -> Option<PathBuf> {
-    let s = command.trim();
-    let path = match s.strip_prefix('"') {
-        Some(rest) => rest.split('"').next().unwrap_or(rest).to_string(),
-        None => match s.to_ascii_lowercase().find(".exe") {
-            Some(i) => s[..i + 4].to_string(),
-            None => s.to_string(),
-        },
-    };
-    let path = PathBuf::from(path);
-    path.is_file().then_some(path)
-}
-
-fn uninstall_entry(key: &str, view_32: bool) -> Option<PathBuf> {
-    program_of(&win_sys::autostart::hklm_string(key, "UninstallString", view_32)?)
-}
-
-/// The Hi-Fi Cable's driver file is in place
-fn hifi_driver_installed() -> bool {
-    let dir = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| r"C:\Windows".into());
-    std::fs::read_dir(dir.join(r"System32\drivers")).is_ok_and(|list| {
-        list.flatten().any(|f| {
-            let n = f.file_name().to_string_lossy().to_lowercase();
-            n.starts_with("vbaudio_hfvaio") && n.ends_with(".sys")
-        })
-    })
-}
-
-fn hifi_remover() -> Option<PathBuf> {
-    if !hifi_driver_installed() {
-        return None;
-    }
-    // The package it came in: a full removal, as from Windows' installed
-    // apps (issue #86)
-    let bridge = uninstall_entry(ASIO_BRIDGE_KEY, true);
-    if bridge.is_some() {
-        return bridge;
-    }
-    if let Some(p) = uninstall_entry(HIFI_KEY, false) {
-        return Some(p);
-    }
-    let pf = std::env::var_os("ProgramW6432")
-        .or_else(|| std::env::var_os("ProgramFiles"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| r"C:\Program Files".into());
-    let copy = pf.join(r"VB\CABLEHiFi").join(SETUP);
-    copy.is_file().then_some(copy)
-}
-
 fn listed(hifi: bool) -> bool {
     session_host::devices::render_devices().is_ok_and(|list| {
         list.iter().any(|d| {
@@ -228,7 +168,7 @@ fn listed(hifi: bool) -> bool {
 pub fn uninstall(config: &Path, hifi: bool) -> Result<bool, ErrorInfo> {
     let name = if hifi { "Hi-Fi Cable" } else { "VB-CABLE" };
     let failed = || err("vb_cable.uninstall_failed", "error.vb_cable_uninstall_failed");
-    let setup = if hifi { hifi_remover() } else { uninstall_entry(VB_CABLE_KEY, false) };
+    let setup = if hifi { hifi_remover() } else { vb_cable_remover() };
     let Some(setup) = setup else {
         tracing::warn!("{name}: no setup found to remove it");
         return Err(failed());

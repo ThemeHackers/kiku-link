@@ -169,6 +169,15 @@ impl UsbDevice {
             || self.winusb_bluetooth().is_some()
     }
 
+    /// Bluetooth adapter currently bound to WinUSB (identified by its
+    /// compatible IDs, USB class, or probed interface 0).
+    pub fn is_winusb_bluetooth(&self) -> bool {
+        self.driver_kind == DriverKind::WinUsb
+            && (self.has_bluetooth_compat_id()
+                || self.usb_class == Some(UsbClass::BLUETOOTH)
+                || self.winusb_bluetooth().is_some())
+    }
+
     /// The device says it is something else: its class (or, composite,
     /// every function's) is one no Bluetooth adapter has (audio, HID,
     /// storage, a phone's MTP or ADB, ...). A chip maker's VID alone then
