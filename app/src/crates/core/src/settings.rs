@@ -94,6 +94,16 @@ fn default_alphas() -> bool {
     crate::update::is_alpha(env!("CARGO_PKG_VERSION"))
 }
 
+pub use ipc::SIGNAL_ALERT_THRESHOLDS;
+
+fn default_signal_threshold() -> i32 {
+    -70
+}
+
+fn default_eq_preset() -> u32 {
+    0
+}
+
 /// The shared radio's peripherals: Windows' connections go to these, at
 /// most this many listed
 pub const SHARED_RADIO_MAX_PEERS: usize = 8;
@@ -234,6 +244,18 @@ pub struct Settings {
     /// released, so headphones turned off can go to a phone instead.
     #[serde(default = "default_true")]
     pub auto_reconnect: bool,
+    /// Enable automatic alerts when Bluetooth signal strength becomes weak
+    #[serde(default)]
+    pub signal_alert_enabled: bool,
+    /// Signal strength threshold for auto alerts (dBm; -70: moderate, -80: weak, -90: very weak)
+    #[serde(default = "default_signal_threshold")]
+    pub signal_alert_threshold: i32,
+    /// Enable EQ/game audio presets
+    #[serde(default)]
+    pub eq_enabled: bool,
+    /// EQ preset for audio devices (0=default, 1=FPS, 2=RPG, 3=MOBA, 4=Music, 5=Movie)
+    #[serde(default = "default_eq_preset")]
+    pub eq_preset: u32,
     /// No VB-Cable when last looked: once it is there, it is taken into use
     /// one time (issue #86; the core's watch_cables)
     pub awaiting_vb_cable: bool,
@@ -549,6 +571,10 @@ impl Default for Settings {
             include_alphas: default_alphas(),
             media_keys: true,
             auto_reconnect: true,
+            signal_alert_enabled: false,
+            signal_alert_threshold: default_signal_threshold(),
+            eq_enabled: false,
+            eq_preset: default_eq_preset(),
             awaiting_vb_cable: false,
             awaiting_hifi_cable: false,
             vb_cable_note_hidden: false,

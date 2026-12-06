@@ -70,6 +70,48 @@ impl MediaEq {
     }
 }
 
+/// A game preset's points (1 FPS, 2 RPG, 3 MOBA, 4 Music, 5 Movie), as the
+/// settings choose it; 0 and anything else: the profile's own EQ
+pub fn preset(preset: u32) -> Option<MediaEq> {
+    let bands: Vec<EqBand> = match preset {
+        1 => vec![
+            EqBand::peaking(120.0, 2.0, 1.0),
+            EqBand::peaking(1_000.0, 1.0, 1.0),
+            EqBand::peaking(3_000.0, 3.0, 1.0),
+            EqBand::peaking(8_000.0, 2.0, 1.0),
+        ],
+        2 => vec![
+            EqBand::peaking(60.0, 4.0, 1.0),
+            EqBand::peaking(250.0, 2.0, 1.0),
+            EqBand::peaking(1_000.0, 0.0, 1.0),
+            EqBand::peaking(4_000.0, 2.0, 1.0),
+            EqBand::peaking(12_000.0, 1.0, 1.0),
+        ],
+        3 => vec![
+            EqBand::peaking(100.0, 2.0, 1.0),
+            EqBand::peaking(500.0, -1.0, 1.0),
+            EqBand::peaking(2_000.0, 3.0, 1.0),
+            EqBand::peaking(5_000.0, 2.0, 1.0),
+        ],
+        4 => vec![
+            EqBand::peaking(60.0, 3.0, 1.0),
+            EqBand::peaking(250.0, 1.0, 1.0),
+            EqBand::peaking(1_000.0, 0.0, 1.0),
+            EqBand::peaking(4_000.0, -1.0, 1.0),
+            EqBand::peaking(12_000.0, 2.0, 1.0),
+        ],
+        5 => vec![
+            EqBand::peaking(40.0, 4.0, 1.0),
+            EqBand::peaking(200.0, 2.0, 1.0),
+            EqBand::peaking(1_000.0, 1.0, 1.0),
+            EqBand::peaking(3_000.0, 2.0, 1.0),
+            EqBand::peaking(10_000.0, -2.0, 1.0),
+        ],
+        _ => return None,
+    };
+    Some(MediaEq { enabled: true, bands })
+}
+
 static HANDLE: LazyLock<EqHandle> = LazyLock::new(EqHandle::default);
 
 /// The EQ the encode threads read
@@ -116,5 +158,22 @@ mod tests {
             bands: vec![ipc::EqPoint { frequency: 5.0, gain: 40.0, q: 0.0, band_type: ipc::EqBandType::Peaking }],
         };
         assert_eq!(MediaEq::from_ipc(&wild).bands, [EqBand::peaking(20.0, 12.0, 0.1)]);
+    }
+
+    #[test]
+    fn presets_are_on_with_points_and_held_to_the_eq_ranges() {
+        assert!(preset(0).is_none());
+        assert!(preset(6).is_none());
+        for p in 1..=5 {
+            let eq = preset(p).unwrap();
+            assert!(eq.enabled, "preset {p}");
+            assert!(!eq.bands.is_empty(), "preset {p}");
+            let settings = eq.settings();
+            assert!(settings.enabled, "preset {p}");
+            assert_eq!(settings.bands().len(), eq.bands.len(), "preset {p}");
+            assert_eq!(MediaEq::from_ipc(&eq.to_ipc()), eq, "preset {p}");
+        }
+        // Two presets are not one
+        assert_ne!(preset(1), preset(2));
     }
 }

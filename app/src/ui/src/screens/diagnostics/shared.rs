@@ -190,6 +190,9 @@ pub struct Link {
     pub times: Rc<[f64]>,
     pub stream: StreamStatus,
     pub developer: bool,
+    pub signal_alert_enabled: bool,
+    pub eq_enabled: bool,
+    pub eq_preset: u32,
     /// Capture drops in ms after the stream stopped: the last known rate
     pub rate: u32,
     reset: Option<LinkBaseline>,
@@ -200,15 +203,35 @@ impl Link {
         let core = app::core(cx).read(cx);
         let samples: Vec<LinkSample> = core.store.link().iter().cloned().collect();
         let times: Rc<[f64]> = samples.iter().map(|s| s.time_ms as f64).collect();
-        let (stream, developer) =
-            core.snap().map(|s| (s.stream.clone(), s.settings.developer_mode)).unwrap_or_default();
+        let (stream, developer, signal_alert_enabled, eq_enabled, eq_preset) = core
+            .snap()
+            .map(|s| {
+                (
+                    s.stream.clone(),
+                    s.settings.developer_mode,
+                    s.settings.signal_alert_enabled,
+                    s.settings.eq_enabled,
+                    s.settings.eq_preset,
+                )
+            })
+            .unwrap_or_default();
         let rate = samples
             .iter()
             .rev()
             .find_map(|s| s.source_rate.filter(|&r| r != 0))
             .or_else(|| stream.info.as_ref().map(|i| i.source_sample_rate))
             .unwrap_or(0);
-        Link { samples, times, stream, developer, rate, reset: shared(cx).reset_base }
+        Link {
+            samples,
+            times,
+            stream,
+            developer,
+            signal_alert_enabled,
+            eq_enabled,
+            eq_preset,
+            rate,
+            reset: shared(cx).reset_base,
+        }
     }
 
     pub fn streaming(&self) -> bool {

@@ -1684,8 +1684,10 @@ pub enum Crossfeed {
 }
 
 /// Application settings the UI edits
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// The signal strengths the weak-signal alert can watch (dBm)
+pub const SIGNAL_ALERT_THRESHOLDS: [i32; 3] = [-70, -80, -90];
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Settings {
     pub language: String,
     /// system, light, dark
@@ -1731,6 +1733,18 @@ pub struct Settings {
     /// Off: the session ends and the adapter is released.
     #[serde(default = "yes")]
     pub auto_reconnect: bool,
+    /// Enable automatic alerts when Bluetooth signal strength becomes weak
+    #[serde(default)]
+    pub signal_alert_enabled: bool,
+    /// Signal strength threshold for auto alerts (dBm; -70: moderate, -80: weak, -90: very weak)
+    #[serde(default = "default_signal_threshold")]
+    pub signal_alert_threshold: i32,
+    /// Enable EQ/game audio presets
+    #[serde(default)]
+    pub eq_enabled: bool,
+    /// EQ preset for audio devices (0=default, 1=FPS, 2=RPG, 3=MOBA, 4=Music, 5=Movie)
+    #[serde(default = "default_eq_preset")]
+    pub eq_preset: u32,
     /// The suggestion to install VB-CABLE was closed: Settings still offers it
     #[serde(default)]
     pub vb_cable_note_hidden: bool,
@@ -4032,6 +4046,14 @@ pub enum ServerMessage {
 /// Profile.hearing_aid_volume of a profile saved without it
 fn default_hearing_aid_volume() -> i8 {
     -20
+}
+
+fn default_signal_threshold() -> i32 {
+    -70
+}
+
+fn default_eq_preset() -> u32 {
+    0
 }
 
 #[cfg(test)]

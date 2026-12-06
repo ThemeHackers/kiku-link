@@ -82,6 +82,31 @@ fn battery_low_alert(warned: &mut bool, level: u8, low: u8) -> bool {
     false
 }
 
+/// How far above the alert threshold the signal must come back before
+/// the weak-signal balloon can be shown again
+const SIGNAL_REARM_MARGIN: i32 = 5;
+
+/// Whether a link sample shows the weak-signal balloon: once when the
+/// strength is at or below `threshold`, again only after it was back
+/// [`SIGNAL_REARM_MARGIN`] above. `warned` is cleared when alerts are off.
+fn signal_alert_due(warned: &mut bool, rssi: i32, threshold: i32) -> bool {
+    if rssi >= threshold + SIGNAL_REARM_MARGIN {
+        *warned = false;
+        return false;
+    }
+    if rssi <= threshold && !*warned {
+        *warned = true;
+        return true;
+    }
+    false
+}
+
+/// The EQ a stream takes: the game preset while it is on, else the
+/// profile's own (None: off)
+fn eq_for(profile: Option<&MediaEq>, enabled: bool, preset: u32) -> Option<MediaEq> {
+    if enabled && preset > 0 { media_eq::preset(preset) } else { profile.cloned() }
+}
+
 /// The streamed profile's device: its name, else its address
 fn streamed_device(s: &Snapshot) -> Option<&str> {
     s.stream.profile.as_ref().and_then(|n| s.profiles.iter().find(|p| &p.name == n)).map(|p| device_name(&s.devices, p))
@@ -166,6 +191,8 @@ pub struct CoreState {
     mic_note_over: Mutex<Option<Msg>>,
     /// The low-battery balloon was shown for this connection
     battery_warned: AtomicBool,
+    /// The weak-signal balloon was shown since the signal was last strong
+    signal_warned: AtomicBool,
     /// A new connection started: its balloon is shown once it streams with
     /// the codec settled (not after a reconnect of the same connection)
     connect_announce: AtomicBool,
@@ -463,6 +490,10 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         include_alphas: s.include_alphas,
         media_keys: s.media_keys,
         auto_reconnect: s.auto_reconnect,
+        signal_alert_enabled: s.signal_alert_enabled,
+        signal_alert_threshold: s.signal_alert_threshold,
+        eq_enabled: s.eq_enabled,
+        eq_preset: s.eq_preset,
         vb_cable_note_hidden: s.vb_cable_note_hidden,
         hifi_cable_note_hidden: s.hifi_cable_note_hidden,
         cables_dialog_shown: s.cables_dialog_shown,
@@ -677,6 +708,16 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.include_alphas = s.include_alphas;
     c.media_keys = s.media_keys;
     c.auto_reconnect = s.auto_reconnect;
+    c.signal_alert_enabled = s.signal_alert_enabled;
+    // Only the strengths the alerts offer: an old or hand-edited value
+    // falls back to the default, not to a threshold the UI cannot show
+    c.signal_alert_threshold = if kikulink_core::settings::SIGNAL_ALERT_THRESHOLDS.contains(&s.signal_alert_threshold) {
+        s.signal_alert_threshold
+    } else {
+        kikulink_core::settings::SIGNAL_ALERT_THRESHOLDS[0]
+    };
+    c.eq_enabled = s.eq_enabled;
+    c.eq_preset = s.eq_preset.min(5);
     c.vb_cable_note_hidden = s.vb_cable_note_hidden;
     c.hifi_cable_note_hidden = s.hifi_cable_note_hidden;
     c.cables_dialog_shown = s.cables_dialog_shown;
@@ -2697,6 +2738,7 @@ impl CoreState {
             assistants: Mutex::new(None),
             mic_note_over: Mutex::new(None),
             battery_warned: AtomicBool::new(false),
+            signal_warned: AtomicBool::new(false),
             connect_announce: AtomicBool::new(false),
             battery_deadline: Mutex::new(None),
             quiet_connect: AtomicBool::new(false),
@@ -2758,6 +2800,13 @@ impl CoreState {
 
     /// Applies an event to the snapshot and sends it to the clients
     pub fn publish(&self, event: Event) {
+        // The link samples carry the weak-signal alerts (one balloon per
+        // crossing of the threshold)
+        if let Event::Link(sample) = &event
+            && let Some(rssi) = sample.rssi
+        {
+            self.signal_alert(rssi);
+        }
         let mut input = None;
         let rev = {
             let mut g = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
@@ -4118,7 +4167,7 @@ impl CoreState {
         // stream without one)
         let saved =
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
-        media_eq::apply(saved.as_ref().filter(|p| !self.eq_off(&p.device_address)).map(|p| &p.media_eq));
+        media_eq::apply(self.game_eq(saved.as_ref()).as_ref());
         kikulink_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().debug_mode);
         kikulink_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
@@ -4562,6 +4611,51 @@ impl CoreState {
         (self.balloon)(BalloonRequest {
             title: String::new(),
             text: kikulink_core::messages::format_printf(&template, &[device.to_string(), level.to_string()]),
+            url: None,
+        });
+    }
+
+    /// The stream's EQ as the settings choose it now: the game preset while
+    /// it is on, else the profile's own
+    fn game_eq(&self, profile: Option<&CoreProfile>) -> Option<MediaEq> {
+        let settings = self.service.settings();
+        let own = profile.filter(|p| !self.eq_off(&p.device_address)).map(|p| &p.media_eq);
+        eq_for(own, settings.eq_enabled, settings.eq_preset)
+    }
+
+    /// Applies the EQ of the profile in use (after the EQ settings changed
+    /// while it streams)
+    fn apply_saved_eq(&self) {
+        let (_, s) = self.snapshot();
+        let profile = s
+            .stream
+            .profile
+            .as_deref()
+            .and_then(|n| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == n));
+        media_eq::apply(self.game_eq(profile.as_ref()).as_ref());
+    }
+
+    /// A weak link's balloon, once per crossing of the alert threshold
+    fn signal_alert(&self, rssi: i8) {
+        let settings = self.service.settings();
+        if !settings.signal_alert_enabled {
+            self.signal_warned.store(false, Ordering::Release);
+            return;
+        }
+        let mut warned = self.signal_warned.load(Ordering::Acquire);
+        let due = signal_alert_due(&mut warned, i32::from(rssi), settings.signal_alert_threshold);
+        self.signal_warned.store(warned, Ordering::Release);
+        if !due {
+            return;
+        }
+        let device =
+            self.with_snapshot(|s| streamed_device(s).map(str::to_owned)).unwrap_or_else(|| "KikuLink".to_owned());
+        tracing::info!("signal: {device} at {rssi} dBm, at or below {} dBm: balloon", settings.signal_alert_threshold);
+        let template = self.tr("notify.signal_weak", "%s: signal weak (%d dBm)");
+        // No title: Windows heads the notification with the app's name
+        (self.balloon)(BalloonRequest {
+            title: String::new(),
+            text: kikulink_core::messages::format_printf(&template, &[device, rssi.to_string()]),
             url: None,
         });
     }
@@ -5313,6 +5407,7 @@ impl CoreState {
                     let developer_toggled = base.debug_mode != merged.debug_mode;
                     let sync_toggled =
                         base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
+                    let eq_changed = base.eq_enabled != merged.eq_enabled || base.eq_preset != merged.eq_preset;
                     // A device's equalizers switched off or on: the stream's
                     // as it should be now
                     let eq_toggled = base.device_modes.iter().filter(|(_, m)| m.eq_off).map(|(a, _)| a).ne(merged
@@ -5340,6 +5435,11 @@ impl CoreState {
                     if eq_toggled {
                         let (_, s) = me.snapshot();
                         me.apply_call_sound(&s.stream);
+                    }
+                    // The game EQ on / off or its preset chosen: the
+                    // stream takes it from its next block of audio
+                    if eq_changed {
+                        me.apply_saved_eq();
                     }
                     // Developer mode on / off: a classic stream of a profile
                     // saved as On switches between On and Auto in place
@@ -8577,6 +8677,44 @@ mod tests {
         ui.hid_host = true;
         let again = merge_settings(&merged, &ui);
         assert!(again.debug_mode && !again.hid_host && !again.hid_host());
+    }
+
+    #[test]
+    fn weak_signal_alerts_arm_once_and_rearm_above_the_threshold() {
+        let mut warned = false;
+        assert!(!signal_alert_due(&mut warned, -60, -70));
+        assert!(signal_alert_due(&mut warned, -72, -70));
+        assert!(!signal_alert_due(&mut warned, -75, -70));
+        // Back above the threshold, but not clear of the margin: still warned
+        assert!(!signal_alert_due(&mut warned, -68, -70));
+        // Clear of it: rearmed without a balloon
+        assert!(!signal_alert_due(&mut warned, -65, -70));
+        assert!(signal_alert_due(&mut warned, -70, -70));
+        // Already warned: the same low strength does not repeat it
+        assert!(!signal_alert_due(&mut warned, -90, -90));
+        let mut fresh = false;
+        assert!(signal_alert_due(&mut fresh, -90, -90));
+    }
+
+    #[test]
+    fn the_game_eq_preset_applies_only_while_it_is_on() {
+        let own = media_eq::preset(2).unwrap();
+        assert_eq!(eq_for(Some(&own), false, 3), Some(own.clone()));
+        assert_eq!(eq_for(Some(&own), true, 0), Some(own.clone()));
+        assert_eq!(eq_for(Some(&own), true, 2), Some(own.clone()));
+        assert!(eq_for(Some(&own), true, 3).is_some_and(|e| e != own));
+        assert!(eq_for(None, true, 3).is_some());
+        assert_eq!(eq_for(None, false, 3), None);
+    }
+
+    #[test]
+    fn settings_hold_the_signal_threshold_to_the_offered_ones() {
+        let base = CoreSettings::default();
+        let mut ui = to_ipc_settings(&base);
+        ui.signal_alert_threshold = -75;
+        assert_eq!(merge_settings(&base, &ui).signal_alert_threshold, -70);
+        ui.signal_alert_threshold = -90;
+        assert_eq!(merge_settings(&base, &ui).signal_alert_threshold, -90);
     }
 
     #[test]

@@ -6,9 +6,6 @@ import type { DeviceModes } from "./DeviceModes";
 import type { SharedRadioPeer } from "./SharedRadioPeer";
 import type { VendorOverride } from "./VendorOverride";
 
-/**
- * Application settings the UI edits
- */
 export type Settings = { language: string, 
 /**
  * system, light, dark
@@ -61,6 +58,22 @@ media_keys: boolean,
  * Off: the session ends and the adapter is released.
  */
 auto_reconnect: boolean, 
+/**
+ * Enable automatic alerts when Bluetooth signal strength becomes weak
+ */
+signal_alert_enabled: boolean, 
+/**
+ * Signal strength threshold for auto alerts (dBm; -70: moderate, -80: weak, -90: very weak)
+ */
+signal_alert_threshold: number, 
+/**
+ * Enable EQ/game audio presets
+ */
+eq_enabled: boolean, 
+/**
+ * EQ preset for audio devices (0=default, 1=FPS, 2=RPG, 3=MOBA, 4=Music, 5=Movie)
+ */
+eq_preset: number, 
 /**
  * The suggestion to install VB-CABLE was closed: Settings still offers it
  */

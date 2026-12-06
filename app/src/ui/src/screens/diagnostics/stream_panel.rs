@@ -221,7 +221,41 @@ impl Render for StreamPanel {
                     row(t("quality.sink_delay"), sink_delay_text(live.as_ref()), None, None, cx),
                 ]
                 .into_iter()
-                .chain(developer.then(|| row(t("ui.diag.encode_load"), encode_text(live.as_ref()), None, None, cx))),
+                .chain(developer.then(|| row(t("ui.diag.encode_load"), encode_text(live.as_ref()), None, None, cx)))
+                // Not developer-only: these say what the new settings do
+                .chain(std::iter::once(row(
+                    t("ui.diag.signal_alert"),
+                    if !link.signal_alert_enabled {
+                        t("ui.diag.signal_disabled")
+                    } else {
+                        sending
+                            .as_ref()
+                            .and_then(|s| s.rssi)
+                            .map(|rssi| t!("ui.diag.signal_value", rssi))
+                            .unwrap_or_else(|| t("ui.diag.signal_unknown"))
+                    },
+                    None,
+                    None,
+                    cx,
+                )))
+                .chain(std::iter::once(row(
+                    t("ui.diag.eq_preset"),
+                    if !link.eq_enabled {
+                        t("ui.diag.eq_disabled")
+                    } else {
+                        match link.eq_preset {
+                            1 => t("ui.diag.eq_preset_1"),
+                            2 => t("ui.diag.eq_preset_2"),
+                            3 => t("ui.diag.eq_preset_3"),
+                            4 => t("ui.diag.eq_preset_4"),
+                            5 => t("ui.diag.eq_preset_5"),
+                            _ => t("ui.diag.eq_preset_0"),
+                        }
+                    },
+                    None,
+                    None,
+                    cx,
+                ))),
             ));
 
         let mut cards = vec![send];

@@ -10,7 +10,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, WeakEntity, Window, div, px,
 };
-use ipc::{Method, Msg, Settings as CoreSettings, Snapshot, UpdateState};
+use ipc::{Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings, Snapshot, UpdateState};
 use ui_model::i18n::{LANGUAGES, t, tm};
 use ui_model::t;
 
@@ -82,6 +82,17 @@ pub fn battery_low_choice(settings: &CoreSettings, cx: &App) -> impl IntoElement
         ),
         cx,
     )
+}
+
+fn eq_preset_label(preset: u32) -> String {
+    match preset {
+        1 => t("ui.diag.eq_preset_1"),
+        2 => t("ui.diag.eq_preset_2"),
+        3 => t("ui.diag.eq_preset_3"),
+        4 => t("ui.diag.eq_preset_4"),
+        5 => t("ui.diag.eq_preset_5"),
+        _ => t("ui.diag.eq_preset_0"),
+    }
 }
 
 /// The keys offered for the stream restart (Settings > Shortcut keys); one
@@ -372,6 +383,78 @@ impl Settings {
                 cx,
             ))
             .child(battery_low_choice(s, cx))
+    }
+
+    /// Weak-signal alerts and the game audio EQ (both apply to the stream,
+    /// so they are general settings, not an audio device's)
+    fn sound_and_alerts(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+        let threshold = if SIGNAL_ALERT_THRESHOLDS.contains(&s.signal_alert_threshold) {
+            s.signal_alert_threshold
+        } else {
+            SIGNAL_ALERT_THRESHOLDS[0]
+        };
+        let thresholds: Vec<Choice<i32>> =
+            SIGNAL_ALERT_THRESHOLDS.iter().map(|v| Choice::new(*v, t!("ui.diag.signal_value", *v))).collect();
+        let presets: Vec<Choice<u32>> = (0..=5).map(|p| Choice::new(p, eq_preset_label(p))).collect();
+        ui::section(t("ui.settings.sound_and_alerts"), None, cx)
+            .child(ui::toggle(
+                "signal-alert-enabled",
+                t("settings.signal_alert_enabled"),
+                Some(t("settings.signal_alert_enabled_hint").into()),
+                s.signal_alert_enabled,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.signal_alert_enabled = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::field(
+                t("settings.signal_alert_threshold"),
+                None,
+                None,
+                ui::select_labelled(
+                    "signal-alert-threshold",
+                    t("settings.signal_alert_threshold"),
+                    &threshold,
+                    thresholds,
+                    !s.signal_alert_enabled,
+                    |v: &i32, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.signal_alert_threshold = v, cx);
+                    },
+                ),
+                cx,
+            ))
+            .child(ui::toggle(
+                "eq-enabled",
+                t("settings.eq_enabled"),
+                Some(t("settings.eq_enabled_hint").into()),
+                s.eq_enabled,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.eq_enabled = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::field(
+                t("settings.eq_preset"),
+                None,
+                None,
+                ui::select_labelled(
+                    "eq-preset",
+                    t("settings.eq_preset"),
+                    &s.eq_preset,
+                    presets,
+                    !s.eq_enabled,
+                    |v: &u32, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.eq_preset = v, cx);
+                    },
+                ),
+                cx,
+            ))
     }
 
     fn shortcuts(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
@@ -705,6 +788,7 @@ impl Render for Settings {
             .child(self.appearance(&snap.settings, cx))
             .child(self.startup(&snap, cx))
             .child(self.notifications(&snap.settings, cx))
+            .child(self.sound_and_alerts(&snap.settings, cx))
             .child(self.shortcuts(&snap.settings, cx))
             .child(self.updates(&snap, cx))
             .child(self.ai_assistant(&snap.settings, window, cx))
