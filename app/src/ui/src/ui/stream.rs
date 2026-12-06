@@ -390,7 +390,6 @@ impl Render for VolumeControl {
             .flex()
             .items_center()
             .gap(theme::S3)
-            .py(theme::S2)
             .px(theme::S1)
             .text_color(p.text_2)
             .when(disabled, |d| d.opacity(0.55))
@@ -421,13 +420,29 @@ impl Render for VolumeControl {
 pub fn battery_level(id: impl Into<ElementId>, percent: Option<u8>, sub: bool, cx: &App) -> AnyElement {
     let p = cx.palette();
     let level = model::battery_level(percent);
+    let number = if percent.is_some() { format!("{level}%") } else { "?".to_owned() };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(theme::S2)
+        .child(battery_symbol(percent, cx))
+        .child(div().when(sub, |d| d.text_color(p.text_2)).child(number))
+        .when(percent.is_none(), |d| d.tooltip(tip(t("ui.home.battery_refused_tip"))))
+        .into_any_element()
+}
+
+/// The small battery alone, filled and coloured with `percent`
+fn battery_symbol(percent: Option<u8>, cx: &App) -> Div {
+    let p = cx.palette();
+    let level = model::battery_level(percent);
     let color = match model::battery_tone(percent) {
         BatteryTone::Unknown => p.text_2,
         BatteryTone::Bad => p.bad,
         BatteryTone::Warn => p.warn,
         BatteryTone::Good => p.good,
     };
-    let symbol = div()
+    div()
         .flex()
         .flex_none()
         .items_center()
@@ -441,43 +456,45 @@ pub fn battery_level(id: impl Into<ElementId>, percent: Option<u8>, sub: bool, c
                 .border_color(color.opacity(0.7))
                 .child(div().h_full().w(px(15. * f32::from(level) / 100.)).rounded(px(1.5)).bg(color)),
         )
-        .child(div().w(px(2.)).h(px(5.)).rounded_r(px(1.)).bg(color.opacity(0.7)));
-    let number = if percent.is_some() { format!("{level}%") } else { "?".to_owned() };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(theme::S2)
-        .child(symbol)
-        .child(div().when(sub, |d| d.text_color(p.text_2)).child(number))
-        .when(percent.is_none(), |d| d.tooltip(tip(t("ui.home.battery_refused_tip"))))
-        .into_any_element()
+        .child(div().w(px(2.)).h(px(5.)).rounded_r(px(1.)).bg(color.opacity(0.7)))
 }
 
 /// Earbuds that report each bud and the case (AirPods): "Left 80%
 /// Right 75% Case 30%", a bolt beside the ones charging; None: the one
 /// battery shows
-pub fn bud_batteries(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
+pub fn bud_batteries(_key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
     let parts = model::bud_parts(s);
     if parts.is_empty() {
         return None;
     }
     let p = *cx.palette();
+    // One battery in front, as low as the lower bud (not the case: it
+    // charges them)
+    let lowest =
+        s.buds.as_ref().and_then(|b| [b.left, b.right].into_iter().flatten().map(|x| x.percent.min(100)).min());
     Some(
         div()
             .flex()
             .flex_wrap()
             .items_center()
             // Close lines when they wrap (#595)
-            .gap_x(theme::S4)
+            .gap_x(theme::S3)
             .gap_y(theme::S1)
-            .children(parts.into_iter().enumerate().map(|(i, part)| {
+            .child(battery_symbol(lowest, cx))
+            // The number alone, coloured when low: three batteries fit one
+            // line of a narrow card
+            .children(parts.into_iter().map(|part| {
+                let color = match model::battery_tone(Some(part.percent)) {
+                    BatteryTone::Bad => p.bad_text,
+                    BatteryTone::Warn => p.warn_text,
+                    BatteryTone::Good | BatteryTone::Unknown => p.text,
+                };
                 div()
                     .flex()
                     .items_center()
                     .gap(theme::S1)
                     .child(div().text_color(p.text_2).child(part.label))
-                    .child(battery_level(SharedString::from(format!("bud-{key}-{i}")), Some(part.percent), false, cx))
+                    .child(div().text_color(color).child(format!("{}%", model::battery_level(Some(part.percent)))))
                     .when(part.charging, |d| d.child(icon(IconName::Flash).xsmall().text_color(p.good)))
             }))
             .into_any_element(),
@@ -811,6 +828,11 @@ fn save_headset_mic(entry: &AudioEntry, mic_muted: bool, cx: &App) -> Task<bool>
     crate::screens::codecs::save_headset_mic(entry, move |p| p.mic_muted = mic_muted, cx)
 }
 
+/// The size of the EQ and microphone buttons beside the codec's and the
+/// microphone's boxes: as high as the boxes, wide enough to hit
+pub const CHIP_W: gpui_kit::Pixels = px(28.);
+pub const CHIP_H: gpui_kit::Pixels = px(24.);
+
 /// The headset microphone's mute at one click (Home's card and the
 /// flyout): a microphone icon, crossed out while muted, which closes the
 /// microphone link as Off does and keeps the mode chosen on Audio Devices
@@ -851,8 +873,8 @@ pub fn headset_chip(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
         .icon(icon(name).xsmall().text_color(color))
         .accessibility_label(chip.action)
         .tooltip(tip)
-        .w(px(24.))
-        .h(px(20.))
+        .w(CHIP_W)
+        .h(CHIP_H)
         .rounded_full()
         .border_1()
         .border_color(line)
@@ -900,31 +922,6 @@ pub fn mic_row(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
             .min_w_0()
             .children(headset_chip(entry, cx))
             .children(mic_badge(id, entry.profile.as_ref(), cx))
-            .into_any_element(),
-    )
-}
-
-/// The navigation's block: the button hangs out to the left, under the
-/// state's dot, so the line starts where the codec's box does
-pub fn mic_row_under_dot(entry: &AudioEntry, cx: &App) -> Option<AnyElement> {
-    // The dot's button (16) and the gap to the text (8), less the row's own gap
-    mic_row_with(entry, px(2.), px(-26.), cx)
-}
-
-fn mic_row_with(entry: &AudioEntry, gap: gpui_kit::Pixels, shift: gpui_kit::Pixels, cx: &App) -> Option<AnyElement> {
-    let core = app::core(cx);
-    let mic = mic_shown(core.read(cx).snap()?, entry.profile.as_ref());
-    let id: SharedString = format!("mic-badge-{}", entry.key).into();
-    // The device's equalizers at one click, before the microphone's button
-    Some(
-        div()
-            .flex()
-            .items_center()
-            .gap(gap)
-            .ml(shift)
-            .min_w_0()
-            .child(crate::ui::media_eq::eq_chip(entry, cx))
-            .when(mic, |d| d.children(headset_chip(entry, cx)).children(mic_badge(id, entry.profile.as_ref(), cx)))
             .into_any_element(),
     )
 }

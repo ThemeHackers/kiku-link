@@ -56,7 +56,7 @@ nav_order: 2.5
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps, 48 kHz / 24 бит | Windows 10 22H2 | 1.0.12, 1.0.15 | [#18](https://github.com/ThemeHackers/kiku-link/issues/18), [#27](https://github.com/ThemeHackers/kiku-link/issues/27) |
 | Sony WH-1000XM6 | Встроенный RTL8852BU | ✅ LDAC 990 kbps, 48 kHz / 24 бит (5 минут без потерянных пакетов) | Выключите LE Audio на наушниках. Для первого подключения нужен режим сопряжения | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/ThemeHackers/kiku-link/issues/81) |
 | Sony ULT WEAR (WH-ULT900N) | Встроенный Intel 9560 | ✅ LDAC 990 kbps, 48 kHz / 24 бит | ABR выключен | 3.0.5-beta.10 | [#602](https://github.com/ThemeHackers/kiku-link/issues/602) |
-| Samsung Galaxy Buds 2 | Встроенный Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24 бит · ✅ AAC · ✅ SBC | Для SSC нужен режим разработчика. Наушники не сообщают режим 96 kHz | 3.0.5-beta.11 | [#700](https://github.com/ThemeHackers/kiku-link/issues/700) |
+| Samsung Galaxy Buds 2 | Встроенный Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24 бит · ✅ AAC · ✅ SBC | Наушники не сообщают режим 96 kHz | 3.0.5-beta.11 | [#700](https://github.com/ThemeHackers/kiku-link/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/ThemeHackers/kiku-link/issues/86) |
 | Grado GW100x | «MA530» | ✅ aptX | aptX Adaptive пока не проверен | 1.0.9 | [#9](https://github.com/ThemeHackers/kiku-link/issues/9) |
 | Наушники с LHDC V5 (модель не указана) | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | Переключите приложение наушников в режим 192 kHz. В режиме 96 kHz доступно только 400 kbps | 1.1.1-beta.1 | [#50](https://github.com/ThemeHackers/kiku-link/issues/50) |
@@ -72,7 +72,7 @@ nav_order: 2.5
 ## Ещё не проверено
 
 - **Кодеки на реальных наушниках**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
-- **LE Audio** (экспериментально, режим разработчика): на реальных адаптерах пока работает ненадёжно
+- **LE Audio** (экспериментально): на реальных адаптерах пока работает ненадёжно
 - **Windows на ARM64** и **Windows 10 с v2 и новее**
 
 См. также [Как тестируется KikuLink](advanced#test-equipment).

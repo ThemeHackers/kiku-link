@@ -207,6 +207,22 @@ fn adapter_name(file: &Path) -> Option<String> {
     Some(format!("le_bonds_{}", adapter.to_ascii_uppercase()))
 }
 
+/// A service added again over the data an earlier one left (removed
+/// without its data): the move runs again with the next agent, and the
+/// user's files replace the old ones, because the user has worked in their
+/// own folder since. Files the user has no copy of stay, and so do the
+/// keyboard and mouse list and the elevated helpers' inputs, which the
+/// move never takes. Nothing to do while the move has not run.
+pub fn move_again(root: &Path) -> std::io::Result<bool> {
+    if !root.join(MARKER).exists() {
+        return Ok(false);
+    }
+    let record = serde_json::json!({ "version": 1, "existing": [] });
+    write(&root.join(PENDING), false, record.to_string().as_bytes())?;
+    std::fs::remove_file(root.join(MARKER))?;
+    Ok(true)
+}
+
 /// What the agent sent: the files of its list, then each adapter's LE bonds
 #[derive(Default)]
 pub struct Collected {
@@ -676,6 +692,44 @@ mod tests {
         // Once moved, nothing is recorded again
         note_pending(root).unwrap();
         assert!(!root.join(PENDING).exists());
+    }
+
+    #[test]
+    fn a_service_added_again_takes_the_users_files_again() {
+        let t = TempDir::new("again");
+        let root = &t.0;
+        // Nothing moved yet: nothing to do
+        assert!(!move_again(root).unwrap());
+        migrate(root, || Ok(sample())).unwrap();
+        // The service's own file the user has no copy of
+        std::fs::write(
+            paths::devices_dir(root).join("hid_devices.txt"),
+            "kept
+",
+        )
+        .unwrap();
+        assert!(move_again(root).unwrap());
+        assert!(!root.join(MARKER).exists());
+        // Its next start records nothing over it
+        note_pending(root).unwrap();
+        let newer = vec![
+            data(Item::Settings, br#"{"language":"fr"}"#),
+            data(
+                Item::Devices,
+                b"00:A2:D0:00:00:03|Newer
+",
+            ),
+            Entry { item: Item::Profiles, found: Found::Missing },
+        ];
+        let out = migrate(root, || Ok(newer)).unwrap();
+        assert_eq!((out.taken, out.kept, out.replaced), (2, 0, 2));
+        let s: serde_json::Value = serde_json::from_slice(&std::fs::read(paths::settings_file(root)).unwrap()).unwrap();
+        assert_eq!(s["language"], "fr", "the user's settings since then");
+        assert!(std::fs::read_to_string(paths::devices_file(root)).unwrap().contains("Newer"));
+        // What the user has no copy of stays
+        assert!(std::fs::read_to_string(root.join("profiles.json")).unwrap().contains("p1"));
+        assert!(paths::devices_dir(root).join("hid_devices.txt").exists());
+        assert!(root.join(MARKER).is_file());
     }
 
     #[test]

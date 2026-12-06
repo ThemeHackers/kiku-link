@@ -27,10 +27,9 @@ Des outils pour tester des appareils, régler la liaison et vérifier ce que Kik
 
 - l'écran [Développeur](#developer)
 - la **Structure des trames** SBC dans les réglages du codec (voir [Options des codecs](#developer-codec-options))
-- les codecs **Opus (PipeWire)** et **SSC**
+- le codec **Opus (PipeWire)**
 - les clés d'association de l'étiquette **Services** dans **Périphériques audio** (voir [Services et clés d'association](#shared-pairing))
 - **Lire les infos de la puce** dans **Adaptateur** (voir [Puce](#developer-chip))
-- LE Audio (voir [LE Audio](usage#le-audio))
 - plus de détails dans le journal
 
 ## Développeur {#developer}
@@ -165,8 +164,7 @@ En tant que récepteur A2DP, PipeWire décode Opus 05 depuis la 0.3.57 et l'Opus
 ### SSC {#ssc}
 
 - La carte **SSC** correspond au codec de Samsung pour les Galaxy Buds. SSC signifie Samsung Scalable Codec ; Samsung appelle les modes 24 bits Samsung Seamless Codec.
-- La carte ne s'affiche qu'en mode développeur.
-- KikuLink n'utilise SSC que si vous le choisissez, quelle que soit la place de sa carte. Sans le mode développeur, SSC n'est pas utilisé, même s'il est choisi.
+- KikuLink n'utilise SSC que si vous le choisissez, quelle que soit la place de sa carte.
 - SSC fonctionne avec les Galaxy Buds 2 (voir [Matériel vérifié](hardware#headphones)). Les autres modèles de Galaxy Buds n'ont pas encore été testés.
 
 | Fréquence d'échantillonnage | Profondeur de bits | Débit | Avec ABR |

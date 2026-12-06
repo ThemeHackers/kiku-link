@@ -11,6 +11,7 @@ pub mod capture_picker;
 pub mod charts;
 pub mod codec_cards;
 pub mod codec_details;
+pub mod codec_dev;
 pub mod crossfeed;
 pub mod device_picker;
 pub mod device_settings;
@@ -104,11 +105,20 @@ pub struct Choice<T> {
     /// A select's choices with the same group (next to each other) go under
     /// one heading
     pub group: Option<SharedString>,
+    /// What is wrong with it: shown on it in `.1`'s colour, the text as its
+    /// tooltip, in the list and on the list's button once chosen
+    pub warn: Option<(SharedString, gpui_kit::Hsla)>,
 }
 
 impl<T> Choice<T> {
     pub fn new(value: T, label: impl Into<SharedString>) -> Choice<T> {
-        Choice { value, label: label.into(), icon: None, disabled: false, group: None }
+        Choice { value, label: label.into(), icon: None, disabled: false, group: None, warn: None }
+    }
+
+    /// Marks it wrong: `text` says why, the entry in `color`
+    pub fn warn(mut self, text: impl Into<SharedString>, color: gpui_kit::Hsla) -> Self {
+        self.warn = Some((text.into(), color));
+        self
     }
 
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -175,7 +185,9 @@ fn select_named<T: Clone + PartialEq + 'static>(
     wide: bool,
     on_change: impl Fn(&T, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let current = choices.iter().find(|c| c.value == *value).map(|c| c.label.clone()).unwrap_or_default();
+    let chosen = choices.iter().find(|c| c.value == *value);
+    let current = chosen.map(|c| c.label.clone()).unwrap_or_default();
+    let warn = chosen.and_then(|c| c.warn.clone());
     let name = label.map(|l| if current.is_empty() { l } else { format!("{l}: {current}").into() });
     let value = value.clone();
     let on_change = Rc::new(on_change);
@@ -183,6 +195,12 @@ fn select_named<T: Clone + PartialEq + 'static>(
     // tell assistive technology that the list can be pressed
     let button = Button::new(id).label(current).dropdown_caret(true).disabled(disabled).on_click(|_, _, _| {});
     let button = if wide { button.w_full() } else { button };
+    // What is wrong with the one chosen: in its colour, why as its tooltip
+    // (no line of its own under the list to widen or move the page)
+    let button = match warn {
+        Some((why, color)) => button.text_color(color).tooltip(why),
+        None => button,
+    };
     let button = match name {
         Some(name) => button.accessibility_label(name),
         None => button,
@@ -206,7 +224,7 @@ fn select_named<T: Clone + PartialEq + 'static>(
             }
             let (v, on_change) = (c.value.clone(), on_change.clone());
             let chosen = c.value == value;
-            let mut item = menu_choice(c.label.clone(), chosen, c.disabled);
+            let mut item = menu_choice_warn(c.label.clone(), chosen, c.disabled, c.warn.clone());
             if let Some(i) = c.icon {
                 item = item.icon(icon(i));
             }
@@ -231,9 +249,20 @@ fn select_named<T: Clone + PartialEq + 'static>(
 /// A menu entry that is one of several options, `chosen` with a check mark;
 /// add `.icon(..)` and `.on_click(..)`
 pub fn menu_choice(label: SharedString, chosen: bool, disabled: bool) -> PopupMenuItem {
+    menu_choice_warn(label, chosen, disabled, None)
+}
+
+/// A [`menu_choice`] marked wrong: in `warn`'s colour, its text the tooltip
+pub fn menu_choice_warn(
+    label: SharedString,
+    chosen: bool,
+    disabled: bool,
+    warn: Option<(SharedString, gpui_kit::Hsla)>,
+) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
         div()
             .id("choice")
+            .when_some(warn.clone(), |d, (why, color)| d.text_color(color).tooltip(stream::tip(why)))
             .test_support()
             .role(Role::MenuItemRadio)
             .aria_label(label.clone())
@@ -360,9 +389,34 @@ pub fn frame_drawn() -> impl IntoElement {
     canvas(|_, _, _| {}, |_, _, _, _| IDS_GIVEN.with(|ids| ids.borrow_mut().clear())).absolute().size_0()
 }
 
+/// Measures the width of its parent (put it in absolutely, at full size)
+/// into `width`, and draws `view` again when that width changed. The view
+/// is told after the frame: a notify or refresh while a frame is drawn is
+/// lost, which left a grid on its fallback column count until something
+/// else drew the window again.
+pub fn measure_width(width: Rc<Cell<f32>>, view: gpui_kit::EntityId) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| {
+            let w = f32::from(bounds.size.width);
+            if (w - width.get()).abs() > 0.5 {
+                width.set(w);
+                window.on_next_frame(move |window, cx| {
+                    cx.notify(view);
+                    window.refresh();
+                });
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
 /// Secondary text under a label or in a card (`.hint`)
 pub fn hint(s: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(text(s))
+    // min_w_0: a long hint in a wrapping line wraps itself rather than
+    // running over what is beside the line
+    div().min_w_0().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(text(s))
 }
 
 /// A section's label with its hint right after it, in one line that
@@ -374,6 +428,8 @@ pub fn label_hint(label: impl Into<SharedString>, hint_text: impl Into<SharedStr
         .items_baseline()
         .gap_x(theme::S3)
         .child(div().child(text(label)))
+        // Narrower than the hint, the line puts it under the label and
+        // wraps it there
         .child(hint(hint_text, cx))
 }
 
@@ -398,15 +454,29 @@ pub fn row() -> Div {
 }
 
 /// A setting's line in a card: a [`row`] with a hairline above it from edge
-/// to edge of the card, as the lines of Windows' Settings
+/// to edge of the card, as the lines of Windows' Settings. It pulls itself
+/// up by part of the card's gap: the hairline then has as much room above
+/// it (the gap's rest) as below it (its padding), a line with a switch
+/// 44 px from hairline to hairline.
 pub fn setting_row(cx: &App) -> Div {
-    row().mx(-theme::S4).px(theme::S4).pt(theme::S3).min_h(px(52.)).border_t_1().border_color(cx.palette().border)
+    row()
+        .mx(-CARD_PAD)
+        .mt(SETTING_PULL)
+        .px(CARD_PAD)
+        .pt(theme::S2)
+        .min_h(px(36.))
+        .border_t_1()
+        .border_color(cx.palette().border)
 }
+
+/// How far a [`setting_row`] or [`setting_cells`] moves up into the card's
+/// gap: what is left of the gap is as much as the padding under its hairline
+const SETTING_PULL: Pixels = px(-4.);
 
 /// A setting's line that is the first thing in its card (a card without a
 /// heading): without the hairline, which would double the card's edge
 pub fn first_row(line: Div) -> Div {
-    line.border_t_0().pt_0().min_h(px(40.))
+    line.border_t_0().mt_0().pt_0().min_h(px(36.))
 }
 
 /// A line's label and hint; `read`: the label is read out too (a switch
@@ -496,9 +566,10 @@ pub fn setting_cells(cx: &App) -> Div {
         .items_start()
         .gap_x(theme::S6)
         .gap_y(theme::S3)
-        .mx(-theme::S4)
-        .px(theme::S4)
-        .pt(theme::S3)
+        .mx(-CARD_PAD)
+        .mt(SETTING_PULL)
+        .px(CARD_PAD)
+        .pt(theme::S2)
         .border_t_1()
         .border_color(cx.palette().border)
 }
@@ -559,8 +630,9 @@ pub fn nav_line(
     row()
         .id(id)
         // A button for assistive technology, named "<label>: <value>"
+        // ("<label>" without a value)
         .role(gpui_kit::Role::Button)
-        .aria_label(SharedString::from(format!("{label}: {value}")))
+        .aria_label(if value.is_empty() { label.clone() } else { SharedString::from(format!("{label}: {value}")) })
         .flex_1()
         .px(theme::S2)
         .rounded(theme::RADIUS)
@@ -578,11 +650,8 @@ pub fn nav_line(
         )
 }
 
-/// A line (as [`nav_line`]) under a hairline across the card: a line of its own
-pub fn nav_rule(line: impl IntoElement, cx: &App) -> Div {
-    let p = cx.palette();
-    div().flex().mx(-theme::S4).px(theme::S2).pt(theme::S3).border_t_1().border_color(p.border).child(line)
-}
+/// A card's padding; a line from edge to edge of the card goes this far out
+pub const CARD_PAD: Pixels = theme::S3;
 
 /// A card (`.card`): children one below the other
 pub fn card(cx: &App) -> Div {
@@ -591,7 +660,7 @@ pub fn card(cx: &App) -> Div {
         .flex()
         .flex_col()
         .gap(theme::S3)
-        .p(theme::S4)
+        .p(CARD_PAD)
         .bg(p.surface)
         .border_1()
         .border_color(p.border)
@@ -620,7 +689,7 @@ pub fn section(title: impl Into<SharedString>, actions: Option<AnyElement>, cx: 
 
 /// A screen: its heading, then its cards, scrolling as one
 pub fn page(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Page {
-    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None, footer: None }
+    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None }
 }
 
 /// What [`page`] makes; add the cards with `.child(..)`
@@ -630,7 +699,6 @@ pub struct Page {
     title: SharedString,
     children: Vec<AnyElement>,
     scroll: Option<ScrollHandle>,
-    footer: Option<AnyElement>,
 }
 
 impl Page {
@@ -638,12 +706,6 @@ impl Page {
     /// instead of one the page keeps
     pub fn scroll(mut self, handle: ScrollHandle) -> Self {
         self.scroll = Some(handle);
-        self
-    }
-
-    /// A part kept at the bottom of the page, the rest scrolling above it
-    pub fn footer(mut self, footer: impl IntoElement) -> Self {
-        self.footer = Some(footer.into_any_element());
         self
     }
 }
@@ -661,16 +723,6 @@ impl RenderOnce for Page {
             Some(s) => s,
             None => window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone(),
         };
-        let footer = self.footer.map(|f| {
-            div()
-                .flex_none()
-                .px(theme::S6)
-                .pt(theme::S3)
-                .pb(theme::S4)
-                .border_t_1()
-                .border_color(cx.palette().border)
-                .child(f)
-        });
         let body = div()
             .relative()
             .flex_1()
@@ -681,8 +733,9 @@ impl RenderOnce for Page {
                     .size_full()
                     .flex()
                     .flex_col()
-                    .gap(theme::S4)
-                    .p(theme::S6)
+                    .gap(theme::S3)
+                    .px(theme::S6)
+                    .py(theme::S4)
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
                     .child(reveal_presses(&scroll))
@@ -696,7 +749,7 @@ impl RenderOnce for Page {
                     .children(self.children),
             )
             .vertical_scrollbar(&scroll);
-        div().size_full().flex().flex_col().child(body).children(footer)
+        div().size_full().flex().flex_col().child(body)
     }
 }
 
@@ -806,12 +859,7 @@ pub fn banner(
     cx: &App,
 ) -> Stateful<Div> {
     let p = cx.palette();
-    let (name, line, text) = match kind {
-        BannerKind::Info => (IconName::Info, p.border_strong, p.text_2),
-        BannerKind::Warn => (IconName::Warning, p.warn_line, p.warn_text),
-        BannerKind::Error => (IconName::ErrorCircle, p.bad_line, p.bad_text),
-        BannerKind::Good => (IconName::CheckmarkCircle, p.good_line, p.good_text),
-    };
+    let (name, line, text) = banner_colors(kind, p);
     // An error is told at once, the others as a status when they appear; the
     // title names it (a banner without one is read by its text)
     let words = title.clone().unwrap_or_default();
@@ -839,6 +887,37 @@ pub fn banner(
         .when_some(on_dismiss, |d, (id, f)| {
             d.child(icon_button(id, IconName::Dismiss, ui_model::i18n::t("modal.close")).on_click(f))
         })
+}
+
+/// A [`banner`] in one line: its icon, its title and one button at the
+/// right (a notice told in full elsewhere)
+#[allow(dead_code)]
+pub fn banner_line(kind: BannerKind, title: SharedString, action: AnyElement, cx: &App) -> Stateful<Div> {
+    let p = cx.palette();
+    let (name, line, text) = banner_colors(kind, p);
+    alert(child_id("banner", &title), title.clone(), kind == BannerKind::Error)
+        .flex()
+        .items_center()
+        .gap(theme::S3)
+        .px(theme::S3)
+        .py(theme::S1)
+        .bg(p.surface)
+        .border_1()
+        .border_color(line)
+        .rounded(theme::RADIUS_CARD)
+        .child(div().text_color(text).child(icon(name)))
+        .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(div().flex_none().child(action))
+}
+
+/// A banner's icon, its edge's colour and its icon's colour
+fn banner_colors(kind: BannerKind, p: &theme::Palette) -> (IconName, gpui_kit::Hsla, gpui_kit::Hsla) {
+    match kind {
+        BannerKind::Info => (IconName::Info, p.border_strong, p.text_2),
+        BannerKind::Warn => (IconName::Warning, p.warn_line, p.warn_text),
+        BannerKind::Error => (IconName::ErrorCircle, p.bad_line, p.bad_text),
+        BannerKind::Good => (IconName::CheckmarkCircle, p.good_line, p.good_text),
+    }
 }
 
 /// What changes when Windows' audio devices change (a cable installed by

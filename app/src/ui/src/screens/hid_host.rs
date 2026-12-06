@@ -1,7 +1,9 @@
 //! Keyboards and mice through KikuLink (experimental, developer mode,
 //! issue #413): the Developer section with its switch and devices, the
 //! question before turning it off, and the banner over every screen while
-//! it is on. Turning it on goes through hid_enable_dialog.rs.
+//! it is on. Its switch turns them on at once: the confirmation was given
+//! when Developer > Features > Peripherals was turned on
+//! (hid_enable_dialog.rs).
 //!
 //! A device being added stays only once its input reaches Windows: the
 //! core counts down (Snapshot.hid_checks) and removes it when no input
@@ -26,7 +28,6 @@ use ui_model::view::hid::{check_left, hid_candidates, hid_check_hint, hid_on, hi
 
 use crate::app;
 use crate::core::Core;
-use crate::screens::hid_enable_dialog::open_hid_enable_dialog;
 use crate::screens::service_addon::ServiceRow;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::dialog::{self, Question};
@@ -77,19 +78,45 @@ pub(crate) fn warn_dialog(
 
 /// Asks before turning it off: the mouse in hand may be one of them
 pub fn hid_off_dialog(window: &mut Window, cx: &mut App) {
+    hid_off_dialog_then(|_| {}, window, cx);
+}
+
+/// The question before turning keyboards and mice off; `then` runs once
+/// they are off
+pub(crate) fn hid_off_dialog_then(then: impl Fn(&mut App) + 'static, window: &mut Window, cx: &mut App) {
+    let then = std::rc::Rc::new(then);
     warn_dialog(
         t("ui.dev.hid_off_title"),
         t("ui.dev.hid_off_text"),
         t("ui.dev.hid_off_confirm"),
-        |cx| {
+        move |cx| {
             let off = app::run(app::request::<serde_json::Value>(Method::HidDisable, cx), cx);
-            cx.spawn(async move |_: &mut AsyncApp| {
-                off.await;
+            let then = then.clone();
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                if off.await.is_some() {
+                    cx.update(|cx| then(cx));
+                }
             })
         },
         window,
         cx,
     );
+}
+
+/// Keyboards and mice on: the confirmation was given when Developer >
+/// Features > Peripherals was turned on, so the core gets a fresh code
+/// with both statements
+fn hid_enable(cx: &mut App) {
+    let code = app::run(app::request::<ipc::HidCode>(Method::HidCode, cx), cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let Some(code) = code.await else { return };
+        let on = cx.update(|cx| {
+            let method = Method::HidEnable { code: code.code, other_input_at_hand: true, risk_understood: true };
+            app::run(app::request::<serde_json::Value>(method, cx), cx)
+        });
+        on.await;
+    })
+    .detach();
 }
 
 /// Compact warning badge in the sidebar above the devices while HID host is on;
@@ -172,11 +199,12 @@ impl Render for HidSection {
                 Some(hint.into()),
                 on,
                 false,
-                |v, window, cx| {
+                // Confirmed when Peripherals was turned on in Features
+                |v, _, cx| {
                     if *v {
-                        open_hid_enable_dialog(window, cx);
+                        hid_enable(cx);
                     } else {
-                        hid_off_dialog(window, cx);
+                        app::run(app::request::<serde_json::Value>(Method::HidDisable, cx), cx).detach();
                     }
                 },
                 cx,

@@ -404,11 +404,10 @@ pub fn parse_afh_channels(s: &str) -> Option<String> {
     Some(nums.iter().map(u8::to_string).collect::<Vec<_>>().join(","))
 }
 
-/// LE Audio for the whole stack, as Windows has it (issue #86): only in
-/// developer mode, and when an adapter is known to have LE Audio's
-/// isochronous channels
-pub fn le_audio_toggle_shown(adapter: &AdapterState, developer: bool) -> bool {
-    developer && (adapter.le_audio == Some(true) || adapter.adapters.iter().any(|a| a.le_audio == Some(true)))
+/// LE Audio for the whole stack, as Windows has it (issue #86): when an
+/// adapter is known to have LE Audio's isochronous channels
+pub fn le_audio_toggle_shown(adapter: &AdapterState) -> bool {
+    adapter.le_audio == Some(true) || adapter.adapters.iter().any(|a| a.le_audio == Some(true))
 }
 
 /// AFH's mode as the section shows it
@@ -769,15 +768,14 @@ mod tests {
     // ---- the LE Audio switch ----
 
     #[test]
-    fn le_audio_switch_in_developer_mode_when_an_adapter_supports_it() {
+    fn le_audio_switch_when_an_adapter_supports_it() {
         let mut a =
             AdapterState { adapters: vec![AdapterInfo { le_audio: Some(true), ..realtek() }], ..Default::default() };
-        assert!(le_audio_toggle_shown(&a, true));
-        assert!(!le_audio_toggle_shown(&a, false));
+        assert!(le_audio_toggle_shown(&a));
         a.adapters[0].le_audio = Some(false);
-        assert!(!le_audio_toggle_shown(&a, true));
+        assert!(!le_audio_toggle_shown(&a));
         a.le_audio = Some(true);
-        assert!(le_audio_toggle_shown(&a, true));
+        assert!(le_audio_toggle_shown(&a));
     }
 
     // ---- AFH ----

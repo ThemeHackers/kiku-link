@@ -1,14 +1,12 @@
 //! Audio Devices' layout: a device's output and input side by side where
-//! the page has room for both, and the card to add devices at the bottom
-//! leaving the saved devices their share of a low window.
+//! the page has room for both, and adding devices from a button.
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 use serde_json::json;
 
 use super::Devices;
 use crate::testing::{Harness, device, profile, snapshot};
-use crate::ui::device_picker::FOUND_MIN_H;
 
 const ADDR: &str = "0A:00:00:00:00:03";
 
@@ -50,14 +48,12 @@ fn output_and_input_stack_without_room_for_both(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_add_card_leaves_the_saved_devices_room_in_the_smallest_window(cx: &mut TestAppContext) {
+fn adding_devices_is_a_button_not_a_card(cx: &mut TestAppContext) {
     // The smallest main window (780 x 520) less its title bar, the
     // navigation closed; a scan that found more than fits
     let (mut h, w) = open(cx, (728., 488.), 8);
-    // Scan is in the card's head, the address field's button under the
-    // found devices: between them the list, the field's label and the gaps
-    let (scan, add) = h.on(cx, w, |window, _| (window.find("scan").bounds(), window.find("use-address").bounds()));
-    assert!(add.top() - scan.bottom() <= px(FOUND_MIN_H + 60.), "the found devices scroll: {scan:?} {add:?}");
-    assert!(add.bottom() <= px(488.), "the whole card is in the window: {add:?}");
-    assert!(scan.top() >= px(488. * 0.4), "the saved devices keep their share: {scan:?}");
+    let (add, scan) =
+        h.on(cx, w, |window, _| (window.try_find("devices-add").is_some(), window.try_find("scan").is_some()));
+    assert!(add, "the page has the button that opens the dialog");
+    assert!(!scan, "the scan is in the dialog only");
 }

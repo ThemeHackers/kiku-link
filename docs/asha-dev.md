@@ -36,11 +36,13 @@ Sound quality:
 
 ## In the window
 
-Hearing aids have their own switch. They need Bluetooth LE, but not LE Audio.
+Hearing aids have no switch of their own. KikuLink uses them only in
+developer mode, where it finds them by their advertising. Hearing aids need
+Bluetooth LE but not LE Audio, so the adapter does not need LE Audio support.
+While Windows sharing is set up, hearing aids are off (see
+[Windows BLE sharing](shared-radio-dev)).
 
-1. Turn on **Developer mode** in Settings, then **Use hearing aids
-   (experimental)** on Adapters. LE Audio can stay off, and the adapter
-   does not need to support LE Audio.
+1. Turn on **Developer mode** in Settings.
 2. Turn off Bluetooth on the phone. A hearing aid advertises only while it
    is not connected to a phone.
 3. Scan on Audio Devices. A hearing aid is listed with the tag **Hearing
@@ -81,8 +83,7 @@ The status line shows what the hearing aid is doing:
 - **Connected. The hearing aid is playing too.**
 - **Connected. The hearing aid was not found.** KikuLink keeps searching
   every 5 seconds.
-- **Connected. To use the hearing aid, turn on "Use hearing aids
-  (experimental)" on Adapters.**
+- **Connected. To use the hearing aid, turn on developer mode in Settings.**
 
 ## From the command line
 
@@ -134,7 +135,7 @@ that is paired with a phone may need to be put in pairing mode.
 | Hearing aids in a scan (`hearing_aid_entries`) | `app/src/crates/core/src/service.rs` |
 | The hearing aid for the other ear on a device's card | `app/src/ui/src/ui/hearing_aid.rs` |
 | `--asha` options | `app/src/core/src/cli.rs` |
-| The hearing aid switch (`Settings::hearing_aids`, `HostConfig::asha`) | `app/src/crates/core/src/settings.rs`, `app/src/crates/bt-host/src/lib.rs` |
+| When hearing aids are on: developer mode, no Windows sharing (`Settings::hearing_aids()`, `HostConfig::asha`) | `app/src/crates/core/src/settings.rs`, `app/src/crates/bt-host/src/lib.rs` |
 
 ### Saved settings
 

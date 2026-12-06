@@ -318,7 +318,8 @@ Ein Adapter, den KikuLink nicht verwenden kann (einige Modelle von MediaTek und 
 
 #### Bluetooth und WLAN {#adapter-bluetooth-wifi}
 
-- **WLAN-Kanäle meiden**: Automatisch, Aus oder Manuell (siehe [WLAN-Kanäle meiden](#avoid-wifi)).
+- **WLAN-Kanäle meiden**, auf der Registerkarte **Funk**: Automatisch, Aus oder Manuell (siehe [WLAN-Kanäle meiden](#avoid-wifi)).
+- Darunter zeigt die Registerkarte **Funk** dieselbe Kanalkarte wie **Diagnose > Funk** (siehe [Der Funk-Tab](advanced#radio-tab)).
 - **Bluetooth-Stack**: der Zustand von Bluetooth und **Bluetooth neu starten**.
 
 #### Zwei Adapter {#two-adapters}
@@ -735,7 +736,7 @@ Die Protokolldateien im Einstellungsordner sind nicht maskiert. Prüfen Sie sie,
 
 ### WLAN-Kanäle meiden {#avoid-wifi}
 
-Bluetooth meidet belegte Kanäle automatisch (AFH), erfährt von WLAN aber nur über Fehler. KikuLink teilt dem Adapter deshalb zusätzlich mit, welche Kanäle er meiden soll. Das stellen Sie unter **WLAN-Kanäle meiden** auf der Seite **Adapter** ein, oder im CLI-Modus mit `--afh`:
+Bluetooth meidet belegte Kanäle automatisch (AFH), erfährt von WLAN aber nur über Fehler. KikuLink teilt dem Adapter deshalb zusätzlich mit, welche Kanäle er meiden soll. Das stellen Sie unter **Adapter > Funk > WLAN-Kanäle meiden** ein oder im CLI-Modus mit `--afh`:
 
 | Einstellung | Gemiedene Kanäle |
 |:------------|:-----------------|
@@ -796,7 +797,7 @@ Die Kopplungsschlüssel und die Dienste eines Geräts finden Sie unter seiner Ma
 KikuLink kann auch an LE-Audio-Kopfhörer und -Ohrhörer streamen (LC3), mit Headset-Lautstärke, Medientasten, beiden Ohrhörern eines Paars und einem Modus mit niedriger Latenz für Gaming-Headsets.
 
 {: .warning }
-LE Audio ist **experimentell** und nur im Entwicklermodus verfügbar. Getestet wurde es an einem Adapter (MediaTek MT7925), mit bekannten Problemen, und mit einem Bluetooth-Emulator. Verwenden Sie zum normalen Hören klassisches Bluetooth-Audio.
+LE Audio ist **experimentell**. Getestet wurde es an einem Adapter (MediaTek MT7925), mit bekannten Problemen, und mit einem Bluetooth-Emulator. Verwenden Sie zum normalen Hören klassisches Bluetooth-Audio.
 
 Voraussetzungen:
 
@@ -805,11 +806,17 @@ Voraussetzungen:
 
 So verwenden Sie es:
 
-1. Schalten Sie im Entwicklermodus **LE Audio verwenden, wenn verfügbar (experimentell)** unter **Adapter** ein. Bluetooth startet neu, und ein verbundenes Gerät verbindet sich neu.
-2. Suchen Sie unter **Audiogeräte** nach Geräten. LE-Audio-Geräte tragen die Markierung **LE Audio**, ein Ohrhörerpaar die Markierung **LE-Audio-Set**: Wählen Sie einen der beiden Ohrhörer. Kopfhörer, die auch klassisches Audio unterstützen, erscheinen nur einmal.
-3. Wählen Sie unter **Codecs** **LC3** (Standard) oder **LC3 LL**: kürzere Frames, für Gaming-Headsets. Aufnehmen lassen sich nur Soundgeräte und virtuelle Geräte.
-4. **Eingangsquelle** schickt auch das Mikrofon der Ohrhörer an den PC.
-5. Unter **Audiogeräte** vertauscht **Links und rechts tauschen** die Kanäle. Bei Ohrhörern legt **Ein Ohrhörer in Gebrauch** fest, was ein einzelner Ohrhörer spielt, solange der andere im Etui ist: beide Kanäle gemischt (Standard), den linken oder rechten Kanal oder seine eigene Seite.
+1. Suchen Sie unter **Audiogeräte** nach Geräten. LE-Audio-Geräte tragen die Markierung **LE Audio**, ein Ohrhörerpaar die Markierung **LE-Audio-Set**: Wählen Sie einen der beiden Ohrhörer. Kopfhörer, die auch klassisches Audio unterstützen, erscheinen nur einmal.
+2. Wählen Sie unter **Codecs** **LC3** (Standard) oder **LC3 LL**: kürzere Frames, für Gaming-Headsets. Aufnehmen lassen sich nur Soundgeräte und virtuelle Geräte.
+3. **Eingangsquelle** schickt auch das Mikrofon der Ohrhörer an den PC.
+4. Unter **Audiogeräte** vertauscht **Links und rechts tauschen** die Kanäle. Bei Ohrhörern legt **Ein Ohrhörer in Gebrauch** fest, was ein einzelner Ohrhörer spielt, solange der andere im Etui ist: beide Kanäle gemischt (Standard), den linken oder rechten Kanal oder seine eigene Seite.
+
+Bei Kopfhörern, die auch klassisches Audio unterstützen, legt die Kopfzeile des Geräts unter **Codecs** fest, wie sie sich verbinden:
+
+- **Beide** (Standard): Die erste Karte bestimmt, ob sich das Gerät zuerst über klassisches Bluetooth oder über LE Audio verbindet. Schlägt das fehl, versucht KikuLink die andere Verbindungsart.
+- **Klassisch** oder **LE Audio**: Das Gerät verbindet sich nur auf diese Weise. Codecs zeigt dann nur die Karten dieser Verbindungsart.
+
+Mit einem Adapter ohne LE-Audio-Unterstützung verbinden sich alle Geräte über klassisches Bluetooth. Sobald KikuLink das erkannt hat, verbinden sich die Geräte sofort über klassisches Bluetooth, ohne zuerst LE Audio zu versuchen.
 
 Für die Befehlszeile siehe [LE-Audio-Optionen](advanced#le-audio-cli).
 

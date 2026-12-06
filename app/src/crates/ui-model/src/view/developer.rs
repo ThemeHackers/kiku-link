@@ -3,13 +3,274 @@
 
 use std::collections::BTreeMap;
 
-use ipc::{DevDebug, DevLog, DevOverrides, KeyCounts, Settings, VendorMode, VendorOverride, WindowsValueName};
+use ipc::{
+    DevDebug, DevFeatures, DevLog, DevOverrides, KeyCounts, Settings, VendorMode, VendorOverride, WindowsValueName,
+};
 
 use crate::codecs::{PACKET_MAX, PACKET_MIN};
+
+/// A feature of Developer > Features in force: developer mode on and the
+/// feature's switch on
+pub fn feature(s: &Settings, on: impl FnOnce(&DevFeatures) -> bool) -> bool {
+    s.developer_mode && on(&s.dev_features)
+}
+
+/// The codecs of developer mode (Opus 05, Samsung SSC) offered, as the core
+/// has it
+pub fn developer_codecs(s: &Settings) -> bool {
+    feature(s, |f| f.developer_codecs)
+}
+
+/// A switch of Developer > Features bound to a setting
+#[derive(Clone, Copy)]
+pub struct FeatureSwitch {
+    /// The switch's element id
+    pub id: &'static str,
+    /// Language keys of its label and hint
+    pub label: &'static str,
+    pub hint: Option<&'static str>,
+    pub get: fn(&Settings) -> bool,
+    pub set: fn(&mut Settings, bool),
+}
+
+/// One line of Developer > Features
+#[derive(Clone, Copy)]
+pub enum FeatureItem {
+    Setting(FeatureSwitch),
+}
+
+/// A group of Developer > Features under its heading (a language key)
+pub struct FeatureGroup {
+    pub title: &'static str,
+    pub items: Vec<FeatureItem>,
+}
+
+const fn switch(
+    id: &'static str,
+    label: &'static str,
+    hint: Option<&'static str>,
+    get: fn(&Settings) -> bool,
+    set: fn(&mut Settings, bool),
+) -> FeatureItem {
+    FeatureItem::Setting(FeatureSwitch { id, label, hint, get, set })
+}
+
+/// Developer > Features: every experimental feature of developer mode by
+/// group. A switch of a feature with a setting of its own is that setting
+/// (also shown where the feature is); the others say whether the feature
+/// shows and runs at all (Settings.dev_features).
+pub fn feature_groups() -> Vec<FeatureGroup> {
+    vec![
+        FeatureGroup {
+            title: "ui.dev.group_audio",
+            items: vec![
+                switch(
+                    "dev-volume-mixer",
+                    "ui.dev.volume_mixer",
+                    Some("ui.dev.volume_mixer_hint"),
+                    |s| s.volume_mixer,
+                    |s, v| s.volume_mixer = v,
+                ),
+                switch(
+                    "dev-all-audio-devices",
+                    "ui.dev.all_audio_devices",
+                    None,
+                    |s| s.all_audio_devices,
+                    |s, v| s.all_audio_devices = v,
+                ),
+                switch(
+                    "dev-feature-crossfeed",
+                    "ui.dev.crossfeed",
+                    None,
+                    |s| s.dev_features.crossfeed,
+                    |s, v| s.dev_features.crossfeed = v,
+                ),
+                switch(
+                    "dev-hide-cable-warning",
+                    "ui.dev.hide_cable_warning",
+                    None,
+                    |s| s.vb_cable_note_hidden || s.hifi_cable_note_hidden,
+                    |s, v| {
+                        s.vb_cable_note_hidden = v;
+                        s.hifi_cable_note_hidden = v;
+                    },
+                ),
+            ],
+        },
+        FeatureGroup {
+            title: "ui.dev.group_bluetooth",
+            items: vec![
+                switch(
+                    "dev-feature-afh-blend",
+                    "ui.dev.feature_afh_blend",
+                    None,
+                    |s| s.dev_features.afh_blend,
+                    |s, v| s.dev_features.afh_blend = v,
+                ),
+                switch(
+                    "dev-adapter-filter",
+                    "ui.adapter.show_others",
+                    Some("ui.adapter.show_others_hint"),
+                    |s| !s.adapter_filter,
+                    |s, v| s.adapter_filter = !v,
+                ),
+            ],
+        },
+        FeatureGroup {
+            title: "ui.nav.codecs",
+            items: vec![switch(
+                "dev-feature-developer-codecs",
+                "ui.dev.feature_developer_codecs",
+                None,
+                |s| s.dev_features.developer_codecs,
+                |s, v| s.dev_features.developer_codecs = v,
+            )],
+        },
+        FeatureGroup {
+            title: "ui.dev.tools",
+            items: vec![
+                // Turned on through the confirmation of keyboards and mice
+                // (screens::developer)
+                switch(
+                    "dev-feature-peripherals",
+                    "ui.dev.peripherals_tab",
+                    Some("ui.dev.feature_peripherals_hint"),
+                    |s| s.dev_features.peripherals,
+                    |s, v| s.dev_features.peripherals = v,
+                ),
+                switch(
+                    "dev-feature-services",
+                    "ui.dev.feature_services",
+                    None,
+                    |s| s.dev_features.services,
+                    |s, v| s.dev_features.services = v,
+                ),
+                switch(
+                    "dev-feature-pairing-keys",
+                    "ui.dev.feature_pairing_keys",
+                    None,
+                    |s| s.dev_features.pairing_keys,
+                    |s, v| s.dev_features.pairing_keys = v,
+                ),
+                switch(
+                    "dev-feature-auracast",
+                    "ui.dev.auracast",
+                    None,
+                    |s| s.dev_features.auracast,
+                    |s, v| s.dev_features.auracast = v,
+                ),
+                switch("dev-feature-tws", "ui.dev.tws", None, |s| s.dev_features.tws, |s, v| s.dev_features.tws = v),
+                switch(
+                    "dev-feature-receiver-test",
+                    "receiver.title",
+                    None,
+                    |s| s.dev_features.receiver_test,
+                    |s, v| s.dev_features.receiver_test = v,
+                ),
+                switch(
+                    "dev-feature-chip-tools",
+                    "ui.dev.feature_chip_tools",
+                    None,
+                    |s| s.dev_features.chip_tools,
+                    |s, v| s.dev_features.chip_tools = v,
+                ),
+                switch(
+                    "dev-feature-measure",
+                    "ui.dev.measure",
+                    None,
+                    |s| s.dev_features.measure,
+                    |s, v| s.dev_features.measure = v,
+                ),
+            ],
+        },
+        FeatureGroup {
+            title: "ui.dev.group_updates",
+            items: vec![switch(
+                "dev-include-alphas",
+                "ui.dev.include_alphas",
+                None,
+                |s| s.include_alphas,
+                |s, v| s.include_alphas = v,
+            )],
+        },
+    ]
+}
+
+/// A tool of Developer > Tools
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    /// Keyboards and mice: always there (their own switch turns them on)
+    Hid,
+    Auracast,
+    Tws,
+    Receiver,
+    Chip,
+    Measure,
+}
+
+/// The tools Developer > Tools offers, in their order: those turned on in
+/// Features
+pub fn tools(s: &Settings) -> Vec<Tool> {
+    let f = &s.dev_features;
+    [
+        // Also while keyboards and mice are on from before Peripherals
+        // existed: their devices stay reachable
+        (Tool::Hid, f.peripherals || s.hid_host),
+        (Tool::Auracast, f.auracast),
+        (Tool::Tws, f.tws),
+        (Tool::Receiver, f.receiver_test),
+        (Tool::Chip, f.chip_tools),
+        (Tool::Measure, f.measure),
+    ]
+    .into_iter()
+    .filter_map(|(t, on)| on.then_some(t))
+    .collect()
+}
 
 /// Developer > Codec settings with nothing overridden
 pub fn no_overrides() -> DevOverrides {
     DevOverrides::default()
+}
+
+/// A codec's own developer overrides: a tab of its settings on Codecs
+/// (developer mode), not a section of Developer > Codecs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodecOverrides {
+    /// AAC's encoder and LATM switches
+    Aac,
+    /// LDAC's and LHDC V5's faster ABR
+    Abr,
+    /// LE Audio: the media and microphone presets taken as they are
+    Le,
+}
+
+/// The overrides of the codec card `card`, if it has any
+pub fn codec_overrides(card: &str) -> Option<CodecOverrides> {
+    match card {
+        "aac" => Some(CodecOverrides::Aac),
+        "ldac" | "lhdcv5" => Some(CodecOverrides::Abr),
+        "lc3" | "lc3_ll" => Some(CodecOverrides::Le),
+        _ => None,
+    }
+}
+
+/// One of the overrides of `card` is set (its settings button and tab
+/// show it): only in developer mode, where the tab is
+pub fn codec_overridden(card: &str, s: &Settings) -> bool {
+    let (o, d) = (&s.dev_overrides, &s.dev_debug);
+    s.developer_mode
+        && match codec_overrides(card) {
+            Some(CodecOverrides::Aac) => {
+                o.aac_latm_v0
+                    || o.aac_config_bitrate0
+                    || o.aac_bitrate_kbps != 0
+                    || o.aac_no_peak
+                    || o.aac_no_afterburner
+            }
+            Some(CodecOverrides::Abr) => o.abr_extended,
+            Some(CodecOverrides::Le) => !d.le_media_preset.trim().is_empty() || !d.le_mic_preset.trim().is_empty(),
+            None => false,
+        }
 }
 
 /// Developer > Debug: experiments for one adapter's transport (issue #86)
@@ -231,6 +492,76 @@ mod tests {
             "afh": "auto", "remote_sink": ""
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_codec_shows_its_own_overrides_set_in_developer_mode_only() {
+        let mut s = settings();
+        assert!(["aac", "ldac", "lhdcv5", "lc3", "lc3_ll"].iter().all(|c| !codec_overridden(c, &s)));
+        assert_eq!(codec_overrides("sbc"), None);
+        s.dev_overrides.aac_bitrate_kbps = 256;
+        s.dev_debug.le_media_preset = "48_4_1".into();
+        assert!(codec_overridden("aac", &s) && codec_overridden("lc3", &s) && codec_overridden("lc3_ll", &s));
+        assert!(!codec_overridden("ldac", &s), "another codec's override");
+        s.dev_overrides.abr_extended = true;
+        assert!(codec_overridden("ldac", &s) && codec_overridden("lhdcv5", &s));
+        s.developer_mode = false;
+        assert!(!codec_overridden("aac", &s));
+    }
+
+    #[test]
+    fn features_are_off_until_turned_on_and_count_only_in_developer_mode() {
+        // A file without the switches: every feature off, no tool
+        let mut s = settings();
+        assert_eq!(s.dev_features, DevFeatures::default());
+        assert!(!developer_codecs(&s) && !feature(&s, |f| f.crossfeed || f.pairing_keys));
+        assert!(tools(&s).is_empty());
+        // Keyboards and mice on from before: their page stays
+        s.hid_host = true;
+        assert_eq!(tools(&s), [Tool::Hid]);
+        s.hid_host = false;
+        s.dev_features = DevFeatures::ALL_ON;
+        assert!(developer_codecs(&s) && feature(&s, |f| f.crossfeed && f.pairing_keys));
+        assert_eq!(tools(&s), [Tool::Hid, Tool::Auracast, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::Measure]);
+        s.dev_features.developer_codecs = false;
+        s.dev_features.auracast = false;
+        s.dev_features.measure = false;
+        assert!(!developer_codecs(&s));
+        assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip]);
+        s.dev_features = DevFeatures::ALL_ON;
+        s.developer_mode = false;
+        assert!(!developer_codecs(&s) && !feature(&s, |f| f.crossfeed));
+    }
+
+    #[test]
+    fn each_feature_switch_reads_what_it_writes() {
+        let groups = feature_groups();
+        let mut ids = Vec::new();
+        for g in &groups {
+            for item in &g.items {
+                let FeatureItem::Setting(f) = item;
+                let mut s = settings();
+                for v in [true, false, true] {
+                    (f.set)(&mut s, v);
+                    assert_eq!((f.get)(&s), v, "{}", f.id);
+                }
+                ids.push(f.id);
+            }
+        }
+        let count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "ids are unique");
+        // Every flag of DevFeatures has its switch
+        let mut s = settings();
+        for g in &groups {
+            for item in &g.items {
+                let FeatureItem::Setting(f) = item;
+                (f.set)(&mut s, false);
+            }
+        }
+        let off = serde_json::to_value(s.dev_features).unwrap();
+        assert!(off.as_object().unwrap().values().all(|v| v == false), "{off}");
     }
 
     #[test]

@@ -27,10 +27,9 @@ Cihazları test etmek, bağlantıda ince ayar yapmak ve KikuLink'ın ne gönderd
 
 - [Geliştirici](#developer) ekranı
 - Codec ayarlarında SBC **Çerçeve ayarları** (bkz. [Codec seçenekleri](#developer-codec-options))
-- **Opus (PipeWire)** ve **SSC** codec'leri
+- **Opus (PipeWire)** codec'i
 - **Ses cihazları** ekranındaki **Hizmetler** etiketinin altında eşleştirme anahtarları (bkz. [Hizmetler ve eşleştirme anahtarları](#shared-pairing))
 - **Bağdaştırıcılar** ekranında **Yonga bilgilerini oku** (bkz. [Yonga](#developer-chip))
-- LE Audio (bkz. [LE Audio](usage#le-audio))
 - Günlükte daha fazla ayrıntı
 
 ## Geliştirici {#developer}
@@ -165,8 +164,7 @@ PipeWire, A2DP alıcısı olarak Opus 05'i 0.3.57 sürümünden, Android'in Opus
 ### SSC {#ssc}
 
 - **SSC** kartı, Samsung'un Galaxy Buds için geliştirdiği codec'tir. SSC, Samsung Scalable Codec'in kısaltmasıdır; Samsung 24 bit modlara Samsung Seamless Codec adını verir.
-- Kart yalnızca geliştirici modunda görünür.
-- KikuLink, kartı nerede olursa olsun SSC'yi yalnızca siz seçtiğinizde kullanır. Geliştirici modu kapalıyken SSC seçilmiş olsa bile kullanılmaz.
+- KikuLink, kartı nerede olursa olsun SSC'yi yalnızca siz seçtiğinizde kullanır.
 - SSC, Galaxy Buds 2'de çalışır (bkz. [Doğrulanmış donanım](hardware#headphones)). Diğer Galaxy Buds modelleri henüz test edilmemiştir.
 
 | Örnekleme hızı | Bit derinliği | Bit hızı | ABR ile |

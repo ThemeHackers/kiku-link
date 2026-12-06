@@ -177,8 +177,10 @@ pub const STALL_MS: u32 = 2000;
 /// may wait for one (issue #86: an MT7925 completed the first SDU of a
 /// stream without a microphone 0.1 to 2 s after the first send, spread up
 /// to the 2 s limit; the starts that reached it were set up again, which
-/// cost more than the wait)
-pub const STALL_FIRST_MS_MEDIATEK: u32 = 6000;
+/// cost more than the wait. Later, on the same adapter, 7 of 16 such starts
+/// took 0.7 to 7.8 s, and the three given up at 6 s completed 0.9 to 1.8 s
+/// after that. Streams with a microphone always completed at once.)
+pub const STALL_FIRST_MS_MEDIATEK: u32 = 10_000;
 
 /// How long a CIS may go without a completion: [`STALL_MS`], or
 /// [`STALL_FIRST_MS_MEDIATEK`] before the first one on a MediaTek controller
@@ -2495,7 +2497,7 @@ mod tests {
 
     #[test]
     fn a_mediatek_cis_waits_longer_for_its_first_completion() {
-        assert_eq!(stall_ms(true, 0), 6000);
+        assert_eq!(stall_ms(true, 0), 10_000);
         assert_eq!(stall_ms(true, 1), STALL_MS);
         assert_eq!(stall_ms(false, 0), STALL_MS);
     }

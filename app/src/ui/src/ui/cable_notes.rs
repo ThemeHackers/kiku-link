@@ -174,28 +174,26 @@ impl Render for CableRow {
                 .on_click(move |_, _, cx| host::open_url(page, cx))
                 .into_any_element(),
         });
+        // Its name, what it is for and its state, the buttons at the right;
+        // the origin under them, the whole width
+        let use_for = t(if self.hifi { "cables.for_sound" } else { "cables.for_mic" });
         div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(theme::S4)
-            .gap_y(theme::S2)
+            .flex_col()
+            .gap(theme::S1)
             .child(
                 div()
-                    .flex_1()
-                    .min_w(px(16. * 14.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(theme::S2)
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
-                            .children(tag),
-                    )
-                    .child(origin(id, origin_text, origin_url, cx)),
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(theme::S2)
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+                    .child(div().text_color(p.text_2).child(use_for))
+                    .children(tag)
+                    .child(div().flex_1())
+                    .child(div().flex().flex_wrap().items_center().justify_end().gap(theme::S2).children(buttons)),
             )
-            .child(div().flex().flex_wrap().items_center().justify_end().gap(theme::S2).children(buttons))
+            .child(origin(id, origin_text, origin_url, cx))
             .when(self.restart, |d| {
                 d.child(
                     div()

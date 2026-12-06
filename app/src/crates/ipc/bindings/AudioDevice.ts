@@ -34,4 +34,8 @@ capture_name: string | null,
  * The sample rate Windows runs that recording side at (None: not known
  * or no recording side)
  */
-capture_rate: number | null, };
+capture_rate: number | null, 
+/**
+ * That recording side is Windows' default input (Console role)
+ */
+capture_is_default: boolean, };

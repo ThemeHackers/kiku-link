@@ -243,3 +243,109 @@ fn aptx_adaptives_own_dialog_offers_source_timing_too(cx: &mut TestAppContext) {
     let b = h.on(cx, w, |window, _| window.find("codec-source-timed").bounds());
     assert!(b.size.width > px(0.));
 }
+
+fn shown(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) -> bool {
+    let id = SharedString::from(id.to_owned());
+    h.on(cx, w, |window, _| window.try_find(id).is_some())
+}
+
+#[gpui_kit::test]
+fn hide_this_codec_in_its_settings_keeps_its_card_here(cx: &mut TestAppContext) {
+    let (mut h, w, _view) = open(cx, false, "sbc");
+    assert!(shown(&mut h, cx, w, &format!("codec-{ADDR}-aac-more")));
+    h.on(cx, w, |window, cx| window.click(SharedString::from(format!("codec-{ADDR}-aac-more")), cx));
+    h.on(cx, w, |window, cx| window.click("codec-hide", cx));
+    h.settle(cx);
+    let saved = h.calls("settings.set").last().map(|p| p["settings"].clone()).expect("settings were saved");
+    assert_eq!(saved["device_modes"][ADDR]["codecs_off"], json!(["aac"]));
+    h.on(cx, w, |window, cx| window.press("escape", cx));
+    h.settle(cx);
+    // Only the supported codecs shown: the card hidden stays (tagged; Home
+    // leaves it out), the way back to it
+    assert!(shown(&mut h, cx, w, &format!("codec-{ADDR}-aac-more")));
+    assert!(shown(&mut h, cx, w, &format!("codec-{ADDR}-sbc-more")));
+}
+
+#[gpui_kit::test]
+fn a_codec_with_overrides_of_its_own_has_a_developer_tab_in_developer_mode(cx: &mut TestAppContext) {
+    for (developer, card, tabs) in [(true, "aac", true), (true, "sbc", false), (false, "aac", false)] {
+        let mut s = state(false, "sbc");
+        s["settings"]["developer_mode"] = json!(developer);
+        let mut h = Harness::start(cx, s);
+        h.answer("audio.devices", Answer::Ok(json!([])));
+        let (w, _view) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Codecs::new(window, cx)));
+        h.on(cx, w, |window, cx| window.click(SharedString::from(format!("codec-{ADDR}-{card}-more")), cx));
+        assert_eq!(shown(&mut h, cx, w, "codec-settings-tabs"), tabs, "{card}, developer mode {developer}");
+    }
+}
+
+#[gpui_kit::test]
+fn call_codecs_show_only_while_the_microphone_is_used(cx: &mut TestAppContext) {
+    let cvsd = format!("fixed-{ADDR}-main-cvsd-more");
+    for (mode, calls) in [("off", false), ("auto", true)] {
+        let mut s = state(false, "sbc");
+        s["profiles"][0]["headset_mic"] = json!(mode);
+        let mut h = Harness::start(cx, s);
+        h.answer("audio.devices", Answer::Ok(json!([])));
+        let (w, _view) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Codecs::new(window, cx)));
+        assert_eq!(shown(&mut h, cx, w, &cvsd), calls, "headset mode {mode}");
+    }
+}
+
+/// Both modes: the test buds saved on both sides, connecting with `first`
+/// first
+fn open_both(cx: &mut TestAppContext, first: &str) -> (Harness, AnyWindowHandle, Entity<Codecs>) {
+    let mut s = state(false, "sbc");
+    s["settings"]["developer_mode"] = json!(true);
+    s["settings"]["le_mode"] = json!("both");
+    s["settings"]["device_modes"] = json!({ ADDR: { "default": first } });
+    let classic = s["devices"][0].clone();
+    let mut le = classic.clone();
+    le["le_audio"] = json!(true);
+    le["codecs"] = json!([]);
+    le["codec_caps"] = json!([]);
+    s["devices"] = json!([classic, le]);
+    let mut le_profile = profile("Test Buds | LC3", ADDR, "Test Buds", json!({}));
+    le_profile["le_audio"] = json!(true);
+    s["profiles"].as_array_mut().unwrap().push(le_profile);
+    let mut h = Harness::start(cx, s);
+    h.answer("audio.devices", Answer::Ok(json!([])));
+    let (w, view) = h.open_sized(cx, (1400., 1400.), |window, cx| cx.new(|cx| Codecs::new(window, cx)));
+    (h, w, view)
+}
+
+#[gpui_kit::test]
+fn in_both_modes_the_first_cards_side_connects_first(cx: &mut TestAppContext) {
+    let (mut h, w, view) = open_both(cx, "classic");
+    let lc3 = format!("fixed-{ADDR}/le-main-lc3-more");
+    let sbc = format!("codec-{ADDR}-sbc-more");
+    let x = |h: &mut Harness, cx: &mut TestAppContext, id: &str| {
+        let id = SharedString::from(id.to_owned());
+        h.on(cx, w, |window, _| window.find(id).bounds().origin.x)
+    };
+    // Classic first: the LE Audio cards after the classic ones
+    assert!(x(&mut h, cx, &lc3) > x(&mut h, cx, &sbc));
+    // An LE Audio card moved back past the classic cards: LE Audio first
+    let s = section(&view, cx);
+    h.on(cx, w, |_, cx| s.update(cx, |s, cx| s.move_by("lc3", -1, cx)));
+    h.settle(cx);
+    let saved = h.calls("settings.set").last().map(|p| p["settings"].clone()).expect("settings were saved");
+    assert_eq!(saved["device_modes"][ADDR]["default"], "le");
+    assert!(x(&mut h, cx, &lc3) < x(&mut h, cx, &sbc));
+    // Moved on, within LE Audio's side: nothing changes
+    let calls = h.calls("settings.set").len();
+    h.on(cx, w, |_, cx| s.update(cx, |s, cx| s.move_by("lc3", -1, cx)));
+    h.settle(cx);
+    assert_eq!(h.calls("settings.set").len(), calls);
+    // A classic card dragged over an LE Audio card and let go: classic first
+    h.on(cx, w, |_, cx| {
+        s.update(cx, |s, cx| {
+            s.drag_over("sbc", "lc3_ll", cx);
+            s.end_drag(cx);
+        })
+    });
+    h.settle(cx);
+    let saved = h.calls("settings.set").last().map(|p| p["settings"].clone()).expect("settings were saved");
+    assert_eq!(saved["device_modes"][ADDR]["default"], "classic");
+    assert!(x(&mut h, cx, &lc3) > x(&mut h, cx, &sbc));
+}

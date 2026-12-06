@@ -2519,21 +2519,21 @@ mod tests {
         assert!(text.contains("DA:71:13"));
         assert!(text.contains("  (none selected - receiver measurement or not connected)\n"));
         assert!(text.contains("[Stream]\n  not streaming\n"));
-        // LE Audio (experimental): off and no LE stack, no section
+        // LE Audio off (Windows sharing set up) and no LE stack, no section
         let mut off_settings = settings.clone();
-        off_settings.le_audio_experimental = false;
+        off_settings.debug_mode = true;
+        off_settings.dev_features = ipc::DevFeatures::ALL_ON;
+        off_settings.shared_radio_enabled = true;
+        off_settings.shared_radio_adapter = "8087:0033".into();
+        off_settings.shared_radio_peers =
+            vec![crate::settings::SharedPeer { address: "AC:8E:BD:28:83:A3".into(), name: String::new() }];
         input.settings = &off_settings;
         let text = diag_text(&input);
         assert!(!text.contains("[LE Audio"));
 
-        // The setting counts in developer mode only
+        // On without developer mode too
         let mut le_settings = settings.clone();
-        le_settings.le_audio_experimental = true;
         le_settings.debug_mode = false;
-        let outside = le_settings.clone();
-        input.settings = &outside;
-        assert!(!diag_text(&input).contains("[LE Audio"));
-        le_settings.debug_mode = true;
         input.settings = &le_settings;
         let text = diag_text(&input);
         assert!(text.contains(
@@ -2562,6 +2562,7 @@ mod tests {
                 last_error: 0,
                 sink_locations: 3,
                 sink_ases: 2,
+                has_ascs: true,
                 pacs: String::new(),
                 source_locations: 1,
                 source_ases: 1,

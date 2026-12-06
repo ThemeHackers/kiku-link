@@ -27,10 +27,9 @@ nav_order: 2.3
 
 - [개발자](#developer) 화면
 - 코덱 설정의 SBC **프레임 구성**([코덱 옵션](#developer-codec-options) 참조)
-- **Opus (PipeWire)** 코덱과 **SSC** 코덱
+- **Opus (PipeWire)** 코덱
 - **오디오 장치**의 **서비스** 태그에 있는 페어링 키([서비스와 페어링 키](#shared-pairing) 참조)
 - **어댑터**의 **칩 정보 읽기**([칩](#developer-chip) 참조)
-- LE Audio([LE Audio](usage#le-audio) 참조)
 - 더 자세한 로그
 
 ## 개발자 {#developer}
@@ -165,8 +164,7 @@ PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Op
 ### SSC {#ssc}
 
 - **SSC** 카드는 Galaxy Buds용 Samsung 코덱입니다. SSC는 Samsung Scalable Codec의 약자입니다. Samsung은 24비트 모드를 Samsung Seamless Codec이라고 부릅니다.
-- 이 카드는 개발자 모드에서만 표시됩니다.
-- SSC는 어느 위치에 있든 직접 골랐을 때만 사용됩니다. 개발자 모드가 꺼져 있으면 골라도 사용되지 않습니다.
+- SSC는 어느 위치에 있든 직접 골랐을 때만 사용됩니다.
 - SSC는 Galaxy Buds 2에서 재생됩니다([검증된 하드웨어](hardware#headphones) 참고). 다른 Galaxy Buds 모델은 아직 시험하지 않았습니다.
 
 | 샘플링 속도 | 비트 심도 | 비트레이트 | ABR 사용 시 |

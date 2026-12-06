@@ -62,8 +62,8 @@ KikuLink 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** 等 
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅（仅音乐，需手动选择） |
 | Opus 05（PipeWire 自有的 Opus） | ❌ | ❌ | ✅（仅限 PipeWire 设备） | ✅（开发者模式，[详情](advanced#opus-05)） |
-| SSC（三星用于 Galaxy Buds 的编解码器） | ❌ | ❌ | ❌ | 🧪 开发者模式（[详情](advanced#ssc)） |
-| LC3（LE Audio） | ❌ | ✅ 需要支持 LE Audio 的硬件 | ✅ | 🧪 开发者模式（[详情](usage#le-audio)） |
+| SSC（三星用于 Galaxy Buds 的编解码器） | ❌ | ❌ | ❌ | 🧪（需手动选择，[详情](advanced#ssc)） |
+| LC3（LE Audio） | ❌ | ✅ 需要支持 LE Audio 的硬件 | ✅ | 🧪（[详情](usage#le-audio)） |
 
 ✅ 支持 · 🧪 实验性 · ❌ 不支持。“内置”指不使用 KikuLink 时操作系统自带的蓝牙音频。Ubuntu 一列为 Ubuntu 26.04。
 
@@ -79,7 +79,7 @@ KikuLink 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** 等 
 | Opus | Android 的 A2DP Opus，48 kHz，256 kbps 立体声。“自动”把它排在 aptX Adaptive 之后 |
 | SBC XQ | 已用 Sony WH-1000XM4 确认（552 kbps）。耳机拒绝时会改用 SBC |
 | FastStream | 仅音乐。“自动”从不选择它 |
-| SSC | 用于 Galaxy Buds。已用 Galaxy Buds 2 确认（48 kHz、24-bit、192 kbps）。仅限开发者模式。“自动”从不选择它 |
+| SSC | 用于 Galaxy Buds。已用 Galaxy Buds 2 确认（48 kHz、24-bit、192 kbps）。“自动”从不选择它 |
 
 {: .warning }
 **aptX HD、aptX Low Latency、Opus、Opus 05 和 FastStream** 尚未在真实耳机上测试。
@@ -105,7 +105,7 @@ KikuLink 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 和 **aptX Adaptive** 等 
 - **自动更新**，等音频设备断开连接后再进行（[使用方法](usage#updates)）
 - **诊断**，用于错误报告
 - **12 种语言**：英语、日语、简体中文、繁体中文、韩语、德语、法语、西班牙语、乌克兰语、俄语、土耳其语和巴西葡萄牙语
-- **LE Audio**（实验性，开发者模式）（[使用方法](usage#le-audio)）
+- **LE Audio**（实验性）（[使用方法](usage#le-audio)）
 
 ## 工作原理
 

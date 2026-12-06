@@ -51,6 +51,8 @@ pub struct DeviceInfo {
     pub capture_name: Option<String>,
     /// The sample rate Windows runs that recording side at
     pub capture_rate: Option<u32>,
+    /// That recording side is Windows' default input (Console role)
+    pub capture_is_default: bool,
 }
 
 /// Active render endpoints, in Windows' order
@@ -79,6 +81,7 @@ pub fn render_devices() -> Result<Vec<DeviceInfo>, CaptureError> {
             adapter_name,
             capture_name: None,
             capture_rate: None,
+            capture_is_default: false,
         });
     }
     let ids: Vec<String> = out.iter().map(|d| d.id.clone()).collect();
@@ -90,6 +93,7 @@ pub fn render_devices() -> Result<Vec<DeviceInfo>, CaptureError> {
             let side = side.unwrap_or_default();
             d.capture_name = side.name;
             d.capture_rate = side.rate;
+            d.capture_is_default = side.is_default;
         }),
         Err(e) => tracing::debug!("audio devices: capture sides not read: HRESULT 0x{:08x}", e.code().0 as u32),
     }
@@ -142,6 +146,7 @@ pub fn capture_devices() -> Result<Vec<DeviceInfo>, CaptureError> {
             name,
             capture_name: None,
             capture_rate: None,
+            capture_is_default: false,
         });
     }
     tracing::debug!("audio devices: {} active capture endpoints, default {default_id:?}", out.len());

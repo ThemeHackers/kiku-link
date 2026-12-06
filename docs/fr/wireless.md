@@ -54,7 +54,7 @@ Avec l'AFH sur Auto, KikuLink indique à l'adaptateur d'éviter le canal Wi-Fi 2
 
 1. Trouvez le canal du routeur sur sa page d'administration, ou avec une application d'analyse Wi-Fi.
 2. Si le canal change automatiquement, fixez un canal dans le routeur.
-3. Saisissez le canal sous **Adaptateur > Éviter les canaux Wi-Fi > Manuel**, par exemple `6` ou `11`.
+3. Saisissez le canal sous **Adaptateur > Radio > Éviter les canaux Wi-Fi > Manuel**, par exemple `6` ou `11`.
 
 Dans un rapport, les pertes en LDAC 990 kbps sont passées d'environ 1 700 paquets en 5 minutes à 33 en 15 minutes. Voir [Qualité de liaison et AFH](usage#link-quality).
 

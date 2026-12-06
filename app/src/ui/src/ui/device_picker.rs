@@ -16,7 +16,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -328,6 +327,9 @@ pub struct DevicePicker {
     /// With manage: the saved list scrolls once to the device in use, else
     /// the one used last (the owner's page scrolls with the anchor's handle)
     focus: Option<ScrollAnchor>,
+    /// With manage: saved devices folded or unfolded by hand (their key);
+    /// the others show their settings when in use, else used last
+    saved_folded: HashMap<String, bool>,
     drawn: bool,
     /// The card to add devices lists the saved devices the scan found too
     /// (marked): whether one is in the list already, or is not found
@@ -375,6 +377,7 @@ impl DevicePicker {
             rename_tried: false,
             settings: HashMap::new(),
             focus: None,
+            saved_folded: HashMap::new(),
             drawn: false,
             show_saved: false,
         };
@@ -442,6 +445,13 @@ impl DevicePicker {
     fn stop_scan(&mut self, cx: &mut Context<Self>) {
         self.stopped = true;
         app::send(Method::DeviceScanStop, cx);
+    }
+
+    /// Stops a scan that runs (the dialog it was started in closed)
+    pub fn stop_scanning(&mut self, cx: &mut Context<Self>) {
+        if self.scanning(cx) {
+            self.stop_scan(cx);
+        }
     }
 
     fn scan_clicked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -858,7 +868,9 @@ impl DevicePicker {
 
     /// One device's row; on the Audio Devices screen a saved one has its
     /// settings below it
-    fn row(&self, d: &Device, prefix: &str, cx: &mut Context<Self>) -> AnyElement {
+    /// `fold`: the fold button, and whether the entry is folded; the name
+    /// folds and unfolds it too
+    fn row(&self, d: &Device, prefix: &str, fold: Option<(AnyElement, bool)>, cx: &mut Context<Self>) -> AnyElement {
         let p = *cx.palette();
         let key = device_key(&d.address, d.le_audio);
         let label = device_label(d);
@@ -869,11 +881,20 @@ impl DevicePicker {
         let mut addresses = vec![d.address.clone()];
         // Every address of a set: both earbuds'
         addresses.extend(d.set_addresses.iter().cloned());
+        let folded = fold.as_ref().map(|f| f.1);
         let text = div()
+            .id("name")
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
+            .when_some(folded, |x, folded| {
+                let key = key.clone();
+                x.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                    this.saved_folded.insert(key.clone(), !folded);
+                    cx.notify();
+                }))
+            })
             .child(div().font_weight(FontWeight::SEMIBOLD).line_clamp(2).text_ellipsis().child(label.clone()))
             .child(
                 div()
@@ -884,30 +905,43 @@ impl DevicePicker {
             );
         let services = {
             let d = d.clone();
-            Button::new("services")
-                .label(t("ui.pairing.services"))
-                .small()
-                .outline()
-                .rounded(px(999.))
-                .h(px(24.))
-                .text_size(theme::FS_SMALL)
+            icon_button("services", IconName::Info, format!("{}: {label}", t("ui.pairing.services")))
                 .on_click(move |_, window, cx| super::pairing_dialog::open(&d, window, cx))
         };
+        // Developer > Features > Services
+        let services_on =
+            self.core.read(cx).snap().is_some_and(|s| ui_model::view::developer::feature(&s.settings, |f| f.services));
         // A saved device the scan found, among the found ones: marked, its
         // actions are on its own entry
         let found_saved = d.saved && prefix == "f";
+        // Audio Devices' own list: every device there is a paired audio
+        // device, so only LE Audio and hearing aids are worth a tag
+        let listed = self.props.manage && d.saved && !found_saved;
+        // A device saved on both sides is one card here, not an LE Audio
+        // device: Codecs says which sides it uses
+        let two_sided = listed && {
+            let core = self.core.read(cx);
+            core.snap().is_some_and(|s| ui_model::profile::has_both_sides(&s.devices, &d.address))
+        };
+        let kind = kind_tag(d).filter(|_| (!listed || d.le_audio) && !two_sided);
+        // Both kinds for a device with both sides, whatever the Classic / LE
+        // Audio / Both choice (it picks what a scan looks for)
+        let both_sides = !listed && !d.hearing_aid && {
+            let core = self.core.read(cx);
+            core.snap().is_some_and(|s| ui_model::profile::has_both_sides(&s.devices, &d.address))
+        };
         let tags = div()
             .flex()
             .flex_wrap()
             .justify_end()
             .items_center()
             .gap(theme::S1)
-            .when(d.saved && !self.props.saved_only && !found_saved, |x| x.child(services))
-            .when(d.saved && !found_saved, |x| x.child(tag(t("device.tag_saved"), cx)))
+            .when(d.saved && !found_saved && !listed, |x| x.child(tag(t("device.tag_saved"), cx)))
             .when(found_saved, |x| {
                 x.child(tag(t("ui.devices.tag_added"), cx).border_color(p.bad_line).text_color(p.bad_text))
             })
-            .when_some(kind_tag(d), |x, k| x.child(tag(k, cx)))
+            .when(both_sides, |x| x.child(tag(t("device.tag_audio"), cx)).child(tag(t("device.tag_le_audio"), cx)))
+            .when_some(kind.filter(|_| !both_sides), |x, k| x.child(tag(k, cx)))
             .when_some(d.rssi.filter(|_| !has_paired), |x, rssi| x.child(tag(format!("{rssi} dBm"), cx)));
         let actions = div().flex().items_center().gap(theme::S1);
         let actions = if let (Some(connect), false) = (self.props.on_connect.clone(), has_paired) {
@@ -950,18 +984,19 @@ impl DevicePicker {
             })
             .when(d.saved && !self.props.saved_only && !found_saved, |x| {
                 let (edit, repair, forget) = (d.clone(), d.clone(), d.clone());
-                x.child(
-                    icon_button("edit", IconName::Edit, format!("{}: {label}", t("device.edit_name")))
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_rename(&edit, window, cx))),
-                )
-                .child(
-                    icon_button("repair", IconName::ArrowSync, format!("{}: {label}", t("ui.device.repair")))
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_repair(&repair, window, cx))),
-                )
-                .child(
-                    icon_button("forget", IconName::Delete, format!("{}: {label}", t("ui.device.forget")))
-                        .on_click(cx.listener(move |this, _, window, cx| this.open_forget(&forget, window, cx))),
-                )
+                x.when(services_on, |x| x.child(services))
+                    .child(
+                        icon_button("edit", IconName::Edit, format!("{}: {label}", t("device.edit_name")))
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_rename(&edit, window, cx))),
+                    )
+                    .child(
+                        icon_button("repair", IconName::ArrowSync, format!("{}: {label}", t("ui.device.repair")))
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_repair(&repair, window, cx))),
+                    )
+                    .child(
+                        icon_button("forget", IconName::Delete, format!("{}: {label}", t("ui.device.forget")))
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_forget(&forget, window, cx))),
+                    )
             });
         let (a, n, le) = (d.address.clone(), d.name.clone(), d.le_audio);
         div()
@@ -974,6 +1009,7 @@ impl DevicePicker {
             .when(chosen, |x| x.bg(p.surface_2).border_l_2().border_color(p.accent_fill))
             .when(found_saved, |x| x.border_l_2().border_color(p.bad))
             .when(!d.audio, |x| x.opacity(0.6))
+            .when_some(fold, |x, f| x.child(div().flex_none().child(f.0)))
             .when(picking, |x| {
                 x.child(
                     Radio::new("pick")
@@ -1025,12 +1061,6 @@ impl DevicePicker {
                 .icon(icon(if scanning { IconName::Stop } else { IconName::Search }))
                 .on_click(cx.listener(|this, _, window, cx| this.scan_clicked(window, cx)))
         };
-        // Beside Scan on Audio Devices: the Bluetooth mode (classic, LE
-        // Audio, both; as on Adapters and Codecs) decides what it finds
-        let mode = (self.props.manage && !self.props.saved_only)
-            .then(|| crate::screens::adapter::le_mode_pick(snap))
-            .flatten()
-            .map(|pick| div().id("scan-le-mode").child(pick));
         // Beside Scan in the card to add devices: the saved devices it found
         // too
         let show_saved = (self.props.manage && !self.props.saved_only).then(|| {
@@ -1052,16 +1082,7 @@ impl DevicePicker {
             .justify_between()
             .gap(theme::S3)
             .child(div().text_color(cx.palette().text_2).child(text))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(theme::S4)
-                    .children(mode)
-                    .children(show_saved)
-                    .child(action),
-            )
+            .child(div().flex().flex_wrap().items_center().gap(theme::S4).children(show_saved).child(action))
     }
 
     fn manual_field(&self, cx: &mut Context<Self>) -> Div {
@@ -1150,16 +1171,40 @@ impl DevicePicker {
         // One device, one entry (issue #86): its settings view goes by its key
         let keys: Vec<String> = saved.iter().map(|d| device_key(&d.address, d.le_audio)).collect();
         self.settings.retain(|k, _| keys.contains(k));
-        // The entry to scroll to: none for the first (the page shows it)
-        let focus = self.focus.as_ref().and_then(|_| crate::screens::codecs::focus_address(snap));
-        let focus_at = focus.and_then(|f| {
-            saved.iter().position(|d| {
-                d.address.eq_ignore_ascii_case(&f) || d.set_addresses.iter().any(|a| a.eq_ignore_ascii_case(&f))
+        // The device in use, else the one used last
+        let open = crate::screens::codecs::focus_address(snap);
+        let is_open = |d: &Device| {
+            open.as_ref().is_some_and(|f| {
+                d.address.eq_ignore_ascii_case(f) || d.set_addresses.iter().any(|a| a.eq_ignore_ascii_case(f))
             })
-        });
+        };
+        // The entry to scroll to: none for the first (the page shows it)
+        let focus_at = self.focus.as_ref().and_then(|_| saved.iter().position(is_open));
+        // Only that device's settings show (the first's without one)
+        let open_any = saved.iter().any(is_open);
+        let can_fold = self.props.settings;
+        self.saved_folded.retain(|k, _| keys.contains(k));
         let mut entries = Vec::new();
         for (at, (d, key)) in saved.iter().zip(&keys).enumerate() {
-            let settings = self.props.settings.then(|| {
+            let folded =
+                can_fold && *self.saved_folded.get(key).unwrap_or(&(if open_any { !is_open(d) } else { at > 0 }));
+            let fold = can_fold
+                .then(|| {
+                    let key = key.clone();
+                    let label = device_label(d);
+                    icon_button(
+                        "fold",
+                        if folded { IconName::ChevronRight } else { IconName::ChevronDown },
+                        format!("{}: {label}", t(if folded { "ui.adapter.expand" } else { "ui.adapter.collapse" })),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.saved_folded.insert(key.clone(), !folded);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+                })
+                .map(|f| (f, folded));
+            let settings = (self.props.settings && !folded).then(|| {
                 let view = self
                     .settings
                     .entry(key.clone())
@@ -1177,7 +1222,7 @@ impl DevicePicker {
                     .rounded(theme::RADIUS)
                     .bg(p.surface)
                     .when_some(anchor, |x, a| x.anchor_scroll(Some(a)))
-                    .child(self.row(d, "s", cx))
+                    .child(self.row(d, "s", fold, cx))
                     .when_some(settings, |x, s| x.child(s)),
             );
         }
@@ -1202,23 +1247,8 @@ impl DevicePicker {
         if self.props.add_apart {
             return div().flex().flex_col().gap(theme::S4).child(saved_list);
         }
-        let add = self.add_card(snap, window, cx);
-        div().flex().flex_col().gap(theme::S4).child(saved_list).child(add)
-    }
-
-    /// The card to add devices: a scan and what it found, an address typed
-    /// in. The found list scrolls past a few lines, fewer in a low window
-    /// ([`found_max_h`]): the card may stay at the bottom of the page.
-    pub fn add_card(&mut self, snap: &Snapshot, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = *cx.palette();
-        // The saved ones the scan found too while asked (rssi: seen by it)
-        let found: Vec<Device> = picker_devices(snap, self.props.classic_only, false, false)
-            .into_iter()
-            .filter(|d| !d.saved || (self.show_saved && d.rssi.is_some()))
-            .collect();
-        let rows: Vec<AnyElement> = found.iter().map(|d| self.row(d, "f", cx)).collect();
-        let list = self.list("found", rows, cx);
-        super::card(cx)
+        let add = super::card(cx)
             .child(
                 div()
                     .text_size(theme::FS_SMALL)
@@ -1226,6 +1256,26 @@ impl DevicePicker {
                     .text_color(p.text_2)
                     .child(t("ui.devices.add_title")),
             )
+            .child(self.add_card(snap, window, cx));
+        div().flex().flex_col().gap(theme::S4).child(saved_list).child(add)
+    }
+
+    /// What adds devices: a scan and what it found, an address typed in.
+    /// The found list scrolls past a few lines, fewer in a low window
+    /// ([`found_max_h`]).
+    pub fn add_card(&mut self, snap: &Snapshot, window: &Window, cx: &mut Context<Self>) -> Div {
+        // The saved ones the scan found too while asked (rssi: seen by it)
+        let found: Vec<Device> = picker_devices(snap, self.props.classic_only, false, false)
+            .into_iter()
+            .filter(|d| !d.saved || (self.show_saved && d.rssi.is_some()))
+            .collect();
+        let rows: Vec<AnyElement> = found.iter().map(|d| self.row(d, "f", None, cx)).collect();
+        let list = self.list("found", rows, cx);
+        // In a dialog, which has the title
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S3)
             .child(self.head(snap, found.len(), cx))
             .when(!found.is_empty(), |x| {
                 x.child(
@@ -1254,7 +1304,7 @@ impl Render for DevicePicker {
         let paired_rows: Vec<AnyElement> = if self.props.paired.is_some() {
             paired_list(&snap.devices, ui_model::profile::devices_by_name(&snap.settings))
                 .iter()
-                .map(|d| self.row(d, "p", cx))
+                .map(|d| self.row(d, "p", None, cx))
                 .collect()
         } else {
             Vec::new()
@@ -1291,7 +1341,7 @@ impl Render for DevicePicker {
                 let key = if self.props.saved_only { "ui.devices.saved_empty" } else { "connection.no_devices" };
                 vec![Self::empty_line(t(key), cx).into_any_element()]
             } else {
-                shown.iter().map(|d| self.row(d, "", cx)).collect()
+                shown.iter().map(|d| self.row(d, "", None, cx)).collect()
             };
             root = root.child(self.list("devices", rows, cx));
         }

@@ -54,7 +54,7 @@ Con AFH en Automático, KikuLink indica al adaptador que evite el canal de la Wi
 
 1. Averigüe el canal del router en su página de administración o con una app de análisis Wi-Fi.
 2. Si el canal cambia automáticamente, fije un canal en el router.
-3. Escriba el canal en **Adaptador > Evitar canales Wi-Fi > Manual**, por ejemplo `6` u `11`.
+3. Escriba el canal en **Adaptador > Radio > Evitar canales Wi-Fi > Manual**, por ejemplo `6` u `11`.
 
 En un informe, esto redujo las pérdidas de LDAC 990 kbps de unos 1.700 paquetes en 5 minutos a 33 en 15 minutos. Consulte [Calidad del enlace y AFH](usage#link-quality).
 

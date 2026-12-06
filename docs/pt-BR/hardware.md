@@ -56,7 +56,7 @@ Enquanto o KikuLink usa um adaptador integrado, o Windows fica sem Bluetooth. Ai
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps, 48 kHz / 24 bits | Windows 10 22H2 | 1.0.12, 1.0.15 | [#18](https://github.com/ThemeHackers/kiku-link/issues/18), [#27](https://github.com/ThemeHackers/kiku-link/issues/27) |
 | Sony WH-1000XM6 | RTL8852BU integrado | ✅ LDAC 990 kbps, 48 kHz / 24 bits (nenhum pacote perdido em 5 minutos) | Desative o LE Audio nos fones. Na primeira conexão, coloque os fones no modo de pareamento | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/ThemeHackers/kiku-link/issues/81) |
 | Sony ULT WEAR (WH-ULT900N) | Intel 9560 integrado | ✅ LDAC 990 kbps, 48 kHz / 24 bits | ABR desativado | 3.0.5-beta.10 | [#602](https://github.com/ThemeHackers/kiku-link/issues/602) |
-| Samsung Galaxy Buds 2 | Intel AX211 integrado | ✅ SSC 192 kbps, 48 kHz / 24 bits · ✅ AAC · ✅ SBC | O SSC requer o modo de desenvolvedor. Os fones não oferecem nenhum modo de 96 kHz | 3.0.5-beta.11 | [#700](https://github.com/ThemeHackers/kiku-link/issues/700) |
+| Samsung Galaxy Buds 2 | Intel AX211 integrado | ✅ SSC 192 kbps, 48 kHz / 24 bits · ✅ AAC · ✅ SBC | Os fones não oferecem nenhum modo de 96 kHz | 3.0.5-beta.11 | [#700](https://github.com/ThemeHackers/kiku-link/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/ThemeHackers/kiku-link/issues/86) |
 | Grado GW100x | "MA530" | ✅ aptX | O aptX Adaptive ainda não foi testado | 1.0.9 | [#9](https://github.com/ThemeHackers/kiku-link/issues/9) |
 | Fones LHDC V5 (modelo não informado) | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | No aplicativo dos fones, escolha o modo de 192 kHz. O modo de 96 kHz só permite 400 kbps | 1.1.1-beta.1 | [#50](https://github.com/ThemeHackers/kiku-link/issues/50) |
@@ -72,7 +72,7 @@ Enquanto o KikuLink usa um adaptador integrado, o Windows fica sem Bluetooth. Ai
 ## Ainda não verificado
 
 - **Codecs com fones de ouvido reais**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
-- **LE Audio** (experimental, modo de desenvolvedor): ainda não é confiável com adaptadores reais
+- **LE Audio** (experimental): ainda não é confiável com adaptadores reais
 - **Windows em ARM64** e **Windows 10 com a v2 ou posterior**
 
 Consulte também [Como o KikuLink é testado](advanced#test-equipment).

@@ -94,6 +94,9 @@ pub struct PipelineConfig {
     /// Crossfeed, before the EQ, while it is on and the stream is stereo;
     /// None: none
     pub crossfeed: Option<crossfeed::CrossfeedHandle>,
+    /// Left and right swapped (the profile's "Swap L/R"), last before
+    /// encoding, while the stream is stereo; None: as they are
+    pub swap: Option<channels::ChannelsHandle>,
     /// The matrix mixer (Developer > TWS) instead of keeping the front
     /// left and right, with two outputs: the matrix first, then the
     /// crossfeed and the EQ, then its stereo width, delays and polarity;
@@ -450,6 +453,7 @@ fn encode_thread(
         mute,
         media_eq,
         crossfeed,
+        swap,
         mix,
         channel_mask,
         balance,
@@ -460,6 +464,7 @@ fn encode_thread(
     let kind = encoder.kind();
     let fmt = encoder.pcm_format();
     let out_ch = channels.clamp(1, 2) as usize;
+    let swap = swap.filter(|_| out_ch == 2);
     let in_ch = input.channels as usize;
     let frame_bytes = input.frame_bytes();
     let per_encode = encoder.pcm_frames_per_encode();
@@ -704,7 +709,13 @@ fn encode_thread(
             (!g.is_unity()).then_some(g)
         });
         let stages = Stages { mixer: mixer_now, xf: xf_now, eq: eq_now, balance: bal_now, gain: duck_now };
+        let (from16, from32) = (pcm16.len(), pcm32.len());
         convert_round(raw, input.sample, in_ch, out_ch, fmt, stages, &mut eq_buf, &mut dither, &mut pcm16, &mut pcm32);
+        // Left and right swapped: the frames this round appended
+        if swap.as_ref().is_some_and(|h| h.get().swap) {
+            pcm16[from16..].as_chunks_mut::<2>().0.iter_mut().for_each(|f| f.swap(0, 1));
+            pcm32[from32..].as_chunks_mut::<2>().0.iter_mut().for_each(|f| f.swap(0, 1));
+        }
 
         let queue_before = sink.depth() + held_packets;
         let timed = tracing::enabled!(tracing::Level::DEBUG);
@@ -1120,6 +1131,7 @@ mod tests {
             mute: None,
             media_eq: None,
             crossfeed: None,
+            swap: None,
             mix: None,
             channel_mask: 0,
             balance: None,
@@ -1186,6 +1198,7 @@ mod tests {
             mute: None,
             media_eq: None,
             crossfeed: None,
+            swap: None,
             mix: None,
             channel_mask: 0,
             balance: None,
@@ -1212,6 +1225,7 @@ mod tests {
             mute: None,
             media_eq: None,
             crossfeed: None,
+            swap: None,
             mix: None,
             channel_mask: 0,
             balance: None,
@@ -1288,6 +1302,7 @@ mod tests {
             mute: None,
             media_eq: None,
             crossfeed: None,
+            swap: None,
             mix: None,
             channel_mask: 0,
             balance: None,
@@ -1375,6 +1390,7 @@ mod tests {
             })),
             media_eq: None,
             crossfeed: None,
+            swap: None,
             mix: None,
             channel_mask: 0,
             balance: None,
@@ -1418,6 +1434,7 @@ mod tests {
             mute: None,
             media_eq: None,
             crossfeed: None,
+            swap: None,
             mix: None,
             channel_mask: 0,
             balance: None,
@@ -1457,6 +1474,7 @@ mod tests {
             mute: None,
             media_eq: None,
             crossfeed: None,
+            swap: None,
             mix: None,
             channel_mask: 0,
             balance: None,
@@ -1560,6 +1578,19 @@ mod tests {
         crossfeed: Option<crossfeed::CrossfeedHandle>,
         mix: Option<mix::MixHandle>,
     ) -> Vec<i64> {
+        encoded_all(audio, input, fmt, media_eq, crossfeed, mix, None)
+    }
+
+    /// [`encoded_mixed`] with the channels' swap too
+    fn encoded_all(
+        audio: &[u8],
+        input: InputFormat,
+        fmt: PcmFormat,
+        media_eq: Option<eq::EqHandle>,
+        crossfeed: Option<crossfeed::CrossfeedHandle>,
+        mix: Option<mix::MixHandle>,
+        swap: Option<channels::ChannelsHandle>,
+    ) -> Vec<i64> {
         let stats = Arc::new(LinkStats::default());
         let (sink, _consumer, _streaming) = bt_host::media::detached_queue(stats.clone());
         let kept = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1574,6 +1605,7 @@ mod tests {
             mute: None,
             media_eq,
             crossfeed,
+            swap,
             mix,
             channel_mask: 0,
             balance: None,
@@ -1708,6 +1740,25 @@ mod tests {
         assert!(r > 0.0 && l < 0.5 * 32767.0);
         let feed = 20.0 * (l / r).log10();
         assert!((feed - 4.5).abs() < 0.5, "feed {feed:.2} dB");
+    }
+
+    /// Swap L/R off leaves the audio as it is; on, each frame's left and
+    /// right trade places, for 16 and 32-bit encoders
+    #[test]
+    fn swapped_channels_at_the_encoder() {
+        let input = InputFormat { sample_rate: 48_000, channels: 2, sample: SampleType::F32 };
+        let audio = test_audio(input, 4800);
+        let h = channels::ChannelsHandle::default();
+        for fmt in [PcmFormat::I16, PcmFormat::I32] {
+            let plain = encoded_through(&audio, input, fmt, None);
+            h.set(channels::Channels::default());
+            assert_eq!(plain, encoded_all(&audio, input, fmt, None, None, None, Some(h.clone())), "{fmt:?}");
+            h.set(channels::Channels { swap: true, ..channels::Channels::default() });
+            let swapped = encoded_all(&audio, input, fmt, None, None, None, Some(h.clone()));
+            let back: Vec<i64> = swapped.as_chunks::<2>().0.iter().flat_map(|f| [f[1], f[0]]).collect();
+            assert_eq!(plain, back, "{fmt:?}");
+            assert_ne!(plain, swapped);
+        }
     }
 
     /// What the encoder gets with one point at +1 dB against what it gets

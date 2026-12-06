@@ -187,10 +187,10 @@ mod tests {
     #[test]
     fn the_adapter_has_le_audio() {
         let mut snap = snapshot();
-        assert!(!le_audio_toggle_shown(&snap.adapter, true));
+        assert!(!le_audio_toggle_shown(&snap.adapter));
         assume_supported(&mut snap);
         assert_eq!(snap.adapter.le_audio, Some(true));
-        assert!(le_audio_toggle_shown(&snap.adapter, true));
+        assert!(le_audio_toggle_shown(&snap.adapter));
     }
 
     #[test]

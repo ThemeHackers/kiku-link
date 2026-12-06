@@ -6,10 +6,11 @@
 use std::collections::BTreeSet;
 
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AsyncApp, Context, Div, FontWeight, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window,
-    div, px, relative,
+    App, AsyncApp, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, WeakEntity, Window, div, px, relative,
 };
 use ipc::{
     InterferenceRisk, LinkSample, Method, StreamState, WifiAccessPoint, WirelessAudit, WirelessReceiver,
@@ -218,6 +219,7 @@ impl Render for ChannelMap {
         let core = app::core(cx).read(cx);
         let snap = core.snap();
         let current_afh = snap.map(|s| s.settings.afh.clone()).unwrap_or_default();
+        let developer = snap.is_some_and(|s| s.settings.developer_mode);
         let samples: Vec<LinkSample> = core.store.link().iter().cloned().collect();
         // The last reading while audio is sent
         let sample: Option<LinkSample> =
@@ -342,53 +344,71 @@ impl Render for ChannelMap {
                 ),
             );
 
-        let scan_card = group(cx)
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .gap(theme::S3)
-                    .child(heading(t("ui.radio.scan_title")))
-                    .child(
-                        ui::button("wifi-scan", t("ui.radio.scan"), ButtonKind::Default)
-                            .icon(icon(IconName::Search))
-                            .loading(self.busy)
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, _, cx| this.run_scan(cx))),
-                    ),
-            )
-            .child(ui::muted(t("ui.radio.scan_notice"), cx))
-            .when_some(scan_error, |d, e| {
-                d.child(ui::banner(BannerKind::Error, None, Some(div().child(e).into_any_element()), None, None, cx))
-            })
-            .when_some(scan, |d, list| {
-                if list.is_empty() {
-                    return d.child(ui::muted(t("ui.radio.scan_none"), cx));
-                }
-                let rows = shown(&list, filter);
-                d.child(div().flex().child(ui::segmented(
-                    "wifi-band",
-                    &filter,
-                    vec![
-                        Choice::new(BandFilter::G2_4, "2.4 GHz"),
-                        Choice::new(BandFilter::G5, "5 GHz"),
-                        Choice::new(BandFilter::G6, "6 GHz"),
-                        Choice::new(BandFilter::All, t("ui.radio.band_all")),
-                    ],
-                    |v: &BandFilter, _, cx| {
-                        let v = *v;
-                        update_shared(cx, |s| s.band_filter = v);
-                    },
-                )))
-                .child(if rows.is_empty() {
-                    ui::muted(t(scan_empty_key(filter)), cx)
-                } else {
-                    scan_table(&rows, cx)
+        let p2 = p;
+        let scan_part = developer.then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S3)
+                .pt(theme::S3)
+                .border_t_1()
+                .border_color(p2.border)
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .items_center()
+                        .gap(theme::S3)
+                        .child(heading(t("ui.radio.scan_title")))
+                        .child(
+                            ui::button("wifi-scan", t("ui.radio.scan"), ButtonKind::Default)
+                                .icon(icon(IconName::Search))
+                                .loading(self.busy)
+                                .disabled(self.busy)
+                                .on_click(cx.listener(|this, _, _, cx| this.run_scan(cx))),
+                        ),
+                )
+                .child(ui::muted(t("ui.radio.scan_notice"), cx))
+                .when_some(scan_error, |d, e| {
+                    d.child(ui::banner(
+                        BannerKind::Error,
+                        None,
+                        Some(div().child(e).into_any_element()),
+                        None,
+                        None,
+                        cx,
+                    ))
                 })
-            });
+                .when_some(scan, |d, list| {
+                    if list.is_empty() {
+                        return d.child(ui::muted(t("ui.radio.scan_none"), cx));
+                    }
+                    let rows = shown(&list, filter);
+                    d.child(div().flex().child(ui::segmented(
+                        "wifi-band",
+                        &filter,
+                        vec![
+                            Choice::new(BandFilter::G2_4, "2.4 GHz"),
+                            Choice::new(BandFilter::G5, "5 GHz"),
+                            Choice::new(BandFilter::G6, "6 GHz"),
+                            Choice::new(BandFilter::All, t("ui.radio.band_all")),
+                        ],
+                        |v: &BandFilter, _, cx| {
+                            let v = *v;
+                            update_shared(cx, |s| s.band_filter = v);
+                        },
+                    )))
+                    .child(if rows.is_empty() {
+                        ui::muted(t(scan_empty_key(filter)), cx)
+                    } else {
+                        scan_table(&rows, cx)
+                    })
+                })
+        });
 
-        div().flex().flex_col().gap(theme::S4).child(map).child(collision_card).child(scan_card).child(tips)
+        // The scan in the channels' box, below the band it is drawn over;
+        // the Wireless Guard card next, and the tips last
+        div().flex().flex_col().gap(theme::S4).child(map.children(scan_part)).child(collision_card).child(tips)
     }
 }
 
@@ -688,14 +708,17 @@ fn scan_table(rows: &[&WifiAccessPoint], cx: &App) -> Div {
                 .child(cell(t("ui.radio.channel"), false))
                 .child(cell(t("ui.radio.signal"), false)),
         )
-        .children(rows.iter().map(|ap| {
-            let name = if ap.ssid.is_empty() { t("ui.radio.hidden") } else { ap.ssid.clone() };
-            line()
-                .child(cell(name, ap.ssid.is_empty()))
-                .child(cell(format!("{} GHz", band_of(ap.mhz).as_str()), false))
-                .child(cell(ap.channel.to_string(), false))
-                .child(cell(format!("{} dBm", ap.rssi), false))
-        }))
+        // Many networks: the rows scroll under the header
+        .child(div().id("wifi-scan-rows").flex().flex_col().max_h(px(240.)).overflow_y_scrollbar().children(
+            rows.iter().map(|ap| {
+                let name = if ap.ssid.is_empty() { t("ui.radio.hidden") } else { ap.ssid.clone() };
+                line()
+                    .child(cell(name, ap.ssid.is_empty()))
+                    .child(cell(format!("{} GHz", band_of(ap.mhz).as_str()), false))
+                    .child(cell(ap.channel.to_string(), false))
+                    .child(cell(format!("{} dBm", ap.rssi), false))
+            }),
+        ))
 }
 
 #[cfg(test)]

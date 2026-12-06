@@ -109,7 +109,7 @@ pub fn choices(device: &Device) -> (Vec<&'static str>, Vec<&'static str>, bool) 
 /// The call codec cards with their own microphone adjustments and EQ
 /// (Profile.call_mic_processing, call_media_eq): the classic voice codecs,
 /// then LE Audio's cards
-pub const CALL_CARDS: [&str; 6] = ["cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll", "lc3_manual"];
+pub const CALL_CARDS: [&str; 5] = ["cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll"];
 
 /// The call codec card a voice link uses (as the core's
 /// Profile::call_card): the classic link's codec, LE Audio's card
@@ -117,44 +117,16 @@ pub fn call_card(p: &Profile, voice: &ipc::VoiceStatus) -> String {
     if voice.link == "le" { card_of(p).to_owned() } else { voice.codec.clone() }
 }
 
-/// The LE card a profile has chosen: "lc3_manual" with a preset of its
-/// own, "lc3_ll" with GMAP low latency, else "lc3"
+/// The LE card a profile has chosen: "lc3_ll" with GMAP low latency, else
+/// "lc3". A fixed preset is a developer override, not a card of its own.
 pub fn card_of(p: &Profile) -> &'static str {
-    if !p.le_preset.is_empty() {
-        "lc3_manual"
-    } else if p.le_low_latency {
-        "lc3_ll"
-    } else {
-        "lc3"
-    }
+    if p.le_low_latency { "lc3_ll" } else { "lc3" }
 }
 
-/// `p` with the LE card `id` chosen; LC3 manual keeps its preset, else
-/// starts from the best one the device allows (as Auto's order)
-pub fn choose_card(p: &mut Profile, id: &str, device: &Device) {
-    match id {
-        "lc3_manual" => {
-            p.le_low_latency = false;
-            if p.le_preset.is_empty() {
-                let (sinks, _, _) = choices(device);
-                p.le_preset = ["48_6_2", "48_4_2", "48_2_2", "32_2_2", "24_2_2", "16_2_2"]
-                    .into_iter()
-                    .find(|n| sinks.contains(n))
-                    .or_else(|| sinks.first().copied())
-                    .unwrap_or("48_2_2")
-                    .to_owned();
-            }
-        }
-        _ => {
-            p.le_low_latency = id == "lc3_ll";
-            p.le_preset.clear();
-            p.le_call_preset.clear();
-            p.le_call_game = false;
-            // LC3 and LC3 LL: the microphone as the headphones offer it
-            p.le_mic_preset.clear();
-            p.mic_rate = 0;
-        }
-    }
+/// `p` with the LE card `id` chosen
+pub fn choose_card(p: &mut Profile, id: &str) {
+    p.le_low_latency = id == "lc3_ll";
+    p.mic_rate = 0;
 }
 
 #[cfg(test)]
@@ -187,16 +159,11 @@ mod tests {
     }
 
     #[test]
-    fn the_manual_card_starts_from_the_best_preset_allowed() {
-        let mut d = sample_device("AC:80:0A:12:34:56");
-        d.le_presets = vec!["48_2_2".into(), "48_4_2".into()];
-        let mut p = Profile { le_low_latency: true, ..sample_profile() };
-        choose_card(&mut p, "lc3_manual", &d);
-        assert_eq!((p.le_preset.as_str(), p.le_low_latency, card_of(&p)), ("48_4_2", false, "lc3_manual"));
-        p.le_preset = "48_2_2".into();
-        choose_card(&mut p, "lc3_manual", &d);
-        assert_eq!(p.le_preset, "48_2_2", "kept");
-        choose_card(&mut p, "lc3_ll", &d);
-        assert_eq!((p.le_preset.as_str(), card_of(&p)), ("", "lc3_ll"));
+    fn a_card_chosen_sets_low_latency_only() {
+        let mut p = Profile { mic_rate: 16000, ..sample_profile() };
+        choose_card(&mut p, "lc3_ll");
+        assert_eq!((p.le_low_latency, p.mic_rate, card_of(&p)), (true, 0, "lc3_ll"));
+        choose_card(&mut p, "lc3");
+        assert_eq!((p.le_low_latency, card_of(&p)), (false, "lc3"));
     }
 }

@@ -13,13 +13,24 @@ BTstack session and WinUSB adapter as A2DP.
 
 - **Experimental**: used only for a device's LE Audio entry, or with
   `--le-audio` in CLI mode.
-- **Developer mode only** since issue #86. `Settings::le_audio` combines the
-  setting and `debug_mode`. The Adapters switch is shown only in developer
-  mode.
-- **Off switch**: `le_audio_experimental` in `settings.json` (on by default, no
-  switch in the window) turns LE Audio off altogether. With the setting off,
-  only SM and the bonds file are set up, to hold the LE keys of classic
-  devices (see [LE Audio off](#le-audio-off)).
+- **Mode per device.** Adapters has no Classic / LE Audio / Both setting
+  any more: the global mode is always Both (`Settings::le_mode_chosen`). A
+  device with a classic and an LE Audio side has one entry, and its Codecs
+  header has a **Classic** / **LE Audio** / **Both** selector
+  (`Settings::device_modes`, `classic_off` / `le_off`). With **Both**, the
+  default, the device's first codec card decides which side connects first,
+  and the other side is the fallback. **Classic** or **LE Audio** uses only
+  that side, and Codecs hides the other side's cards.
+- On an adapter known to have no LE Audio (`adapter.le_audio ==
+  Some(false)`), starting a device's LE Audio side starts its classic side at
+  once instead of waiting for the LE Audio attempt to fail
+  (`CoreState::other_mode_of`).
+- `Settings::le_audio` is on unless Windows sharing is set up
+  (`Settings::shared_radio`, see [Windows BLE sharing](shared-radio-dev)).
+- **Off**: only while Windows sharing is set up. `le_audio_experimental` in
+  `settings.json` is written on and no longer read. With LE Audio off, only SM
+  and the bonds file are set up, to hold the LE keys of classic devices (see
+  [LE Audio off](#le-audio-off)).
 - **Verified** only against the Bumble emulator (`tools/emu`), not yet with
   real headphones or a real 5.2 controller.
 
@@ -381,7 +392,11 @@ database is fixed once att_server runs.
   every channel carries the downmix.
 - One CIG: id 1, or another id while BTstack still holds id 1.
 - CIS in plan order, at most `MAX_CIS` (4).
-- The presentation delay is clamped to every ASE's range.
+- The presentation delay is clamped to every ASE's range. With LC3 LL, a
+  low-latency preset (Target_Latency low, such as `48_6_1`) asks its sinks
+  for at most 10 ms, GMAP's value, where BAP's presets name 40 ms, and not
+  less than the lowest delay its sink ASEs prefer. A preset chosen by hand
+  (the LC3 cards' developer override) keeps its own delay.
 - The max transport latency is capped by the servers' preference.
 - Framed ISO is used when an ASE cannot do unframed.
 
@@ -642,15 +657,17 @@ Details:
   goes again on `HCI_EVENT_TRANSPORT_PACKET_SENT`.
 - **Watchdog**: a CIS without a completion for 2 s while SDUs wait in the
   controller is stalled ("CIS 0x....: no SDU completed for 2 s").
-  - On a MediaTek controller, a CIS waits up to 6 s for its first
+  - On a MediaTek controller, a CIS waits up to 10 s for its first
     completion. An MT7925 completed the first SDU of a stream without a
     microphone 0.1 to 2 s after the first send, and the starts that
     reached 2 s were set up again, which cost more than the wait (issue
-    #86).
+    #86). With a 6 s wait, 7 of 16 such starts took 0.7 to 7.8 s, and the
+    three given up at 6 s completed 0.9 to 1.8 s later. Streams with a
+    microphone (a CIS with both directions) completed at once every time.
   - All CIS stalled: the stream is reported lost and set up again.
   - Some CIS stalled: the others play on, with `LeStreamStats::cis_stalled`
     and `status.le_no_audio`.
-  - A CIS stalled from the start (within 8 s) has the session set the
+  - A CIS stalled from the start (within 12 s) has the session set the
     stream up again once.
 - **Logs**:
   - every LE CIS Established: "CIS 0x.... parameters: NSE, BN, FT, max PDU,
@@ -899,6 +916,15 @@ A case runs `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   feature), the BAP low-latency presets go first instead (`48_6_1, 48_4_1,
   48_2_1, 32_2_1, 24_2_1, 16_2_1`, at most 20 ms on the radio), with the
   Media context.
+- **Game context next to the microphone, chosen by hand** (issue #743): in
+  developer mode, the LC3 and LC3 LL settings' Developer tab has a media
+  preset, a microphone preset and **Game audio with the microphone**.
+  With both presets set and the switch on, a stream with the microphone
+  asks for the media preset with the Game context and the microphone
+  preset with Conversational (`le_stream::manual_game_duplex`, the same as
+  the CLI's `--le-preset` with `--le-game-mic`). If a sink lacks Game or
+  refuses the combination, the usual configuration follows. Emulator case:
+  `mic-manual-game` (CLI).
 
 ### BAS (Battery Service client, `bas.rs`)
 
@@ -922,8 +948,9 @@ as an assistant.
 - **CLI**: `--cli --auracast <name> [--auracast-code <code>] [--auracast-mono
   | --auracast-split] [--le-preset 24_2_2]`. This goes through the same
   service path (`state::broadcast_request`, `le_stream::run_broadcast`).
-- **Requirements**: LE Audio on (`le_audio_experimental`, else
-  error.le_audio_disabled), and an adapter with ISO buffers and the
+- **Requirements**: LE Audio on (`Settings::le_audio`, off only while
+  Windows sharing is set up, else error.le_audio_disabled), and an adapter
+  with ISO buffers and the
   Isochronous Broadcaster feature.
 - Home does not show a running broadcast. Starting a device's stream replaces
   it.
@@ -1369,8 +1396,8 @@ broadcasts).
 
 ## LE Audio off
 
-Users with the setting off get no LE Audio. LE itself stays up, to hold the
-LE keys of classic devices (issue #86).
+While Windows sharing is set up there is no LE Audio. LE itself stays up, to
+hold the LE keys of classic devices (issue #86).
 
 - **LE keys.** The service always sets `HostConfig.le_keys`.
   - LE is not hidden, and BTstack runs its normal HCI init for a dual-mode
@@ -1381,7 +1408,8 @@ LE keys of classic devices (issue #86).
     (`btstack-sys/src/ctkd.rs`), just as Windows and Linux get them from
     headphones without LE Audio.
   - Forgetting the device deletes them (`BtHost::forget_link_key`).
-  - Emulator cases: `ctkd-developer-off` and `ctkd-le-off`.
+  - Emulator: no case covers this mode (it needs Windows sharing). `ctkd`
+    and `ctkd-developer-off` cover the keys with LE Audio on.
 - **LE hidden.** A BtHost with neither `le_keys` nor `le_audio` (tests,
   tools) keeps LE hidden, the default for every run.
   - `btstack-sys/src/transport.rs` clears LE Supported (Controller) in Read

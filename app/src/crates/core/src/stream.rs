@@ -1756,6 +1756,8 @@ fn start_pipeline(
             crossfeed: Some(crate::crossfeed::handle()),
             balance: Some(crate::balance::handle()),
             gain: Some(crate::ducking::handle()),
+            // The profile's Swap L/R, as on LE Audio (one stream at a time)
+            swap: Some(crate::le_channels::handle()),
             mix,
             channel_mask: mask,
         },

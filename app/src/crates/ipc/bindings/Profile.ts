@@ -87,24 +87,6 @@ hearing_aid_volume: number,
  */
 le_low_latency: boolean, 
 /**
- * LE Audio: the preset chosen on the LC3 manual card, tried first;
- * "": Auto
- */
-le_preset: string, 
-/**
- * LE Audio: the headphones' preset on that card while the microphone
- * runs; "": they follow the microphone (Auto)
- */
-le_call_preset: string, 
-/**
- * Use the Game context for manual LE playback while the microphone runs.
- */
-le_call_game: boolean, 
-/**
- * LE Audio: the microphone's preset chosen on that card; "": Auto
- */
-le_mic_preset: string, 
-/**
  * LE Audio: left and right swapped; a change takes effect while it
  * streams
  */
@@ -154,7 +136,7 @@ mic_default_input: boolean,
 voice_codec: string, 
 /**
  * LE Audio: the microphone's sampling rate older versions let choose
- * (Hz). No longer used: `le_mic_preset` sets the rate. The core saves 0.
+ * (Hz). No longer used. The core saves 0.
  */
 mic_rate: number, 
 /**
@@ -164,7 +146,7 @@ mic_rate: number,
 mic_processing: MicProcessing, 
 /**
  * The call codecs' own microphone processing, by call codec card
- * ("cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll", "lc3_manual"): taken
+ * ("cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll"): taken
  * while that codec carries the microphone; none: `mic_processing`
  */
 call_mic_processing: { [key in string]: MicProcessing }, 

@@ -232,7 +232,6 @@ pub const CODECS: &[CodecSpec] = &[
         abr: true,
         hi_res: true,
         rates: Some(&[0, 44100, 48000, 96000]),
-        developer: true,
         ..BASE
     },
 ];
@@ -1331,11 +1330,11 @@ mod tests {
 
     #[test]
     fn offers_pipewires_opus_only_in_developer_mode() {
-        assert_eq!(CODECS.iter().filter(|c| developer_only(c.id)).map(|c| c.id).collect::<Vec<_>>(), ["opus05", "ssc"]);
+        assert_eq!(CODECS.iter().filter(|c| developer_only(c.id)).map(|c| c.id).collect::<Vec<_>>(), ["opus05"]);
         assert_eq!(offered_codecs(&CARD_ORDER, true), CARD_ORDER);
         assert_eq!(
             offered_codecs(&CARD_ORDER, false),
-            CARD_ORDER.into_iter().filter(|c| *c != "opus05" && *c != "ssc").collect::<Vec<_>>()
+            CARD_ORDER.into_iter().filter(|c| *c != "opus05").collect::<Vec<_>>()
         );
         // Unknown keys are not dropped
         assert_eq!(offered_codecs(&["sbc", "lc3"], false), ["sbc", "lc3"]);

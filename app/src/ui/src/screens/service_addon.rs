@@ -3,7 +3,7 @@
 //! too. Without it the feature works as before, in ordinary windows only.
 //! Adding, updating and removing run the set-up tool as administrator
 //! (Windows' own prompt; ui_host::service). Adding the service does not
-//! turn keyboards and mice on: HidEnableDialog still does that.
+//! turn keyboards and mice on: their switch on Tools > Peripherals does that.
 //!
 //! The window reaches the Developer screen only while a core serves it, so
 //! "stopped" and "needs an update" show on the connection screen instead

@@ -152,7 +152,10 @@ pub fn snapshot() -> Value {
             "bt_chip_pid": 0,
             "bt_chip_fw_stem": "",
             "afh": "auto",
-            "remote_sink": "auto"
+            "remote_sink": "auto",
+            // Every feature on: they count only in developer mode, which
+            // tests turn on
+            "dev_features": serde_json::to_value(ipc::DevFeatures::ALL_ON).unwrap()
         },
         "update": {"checking": false, "current_version": "3.0.4"},
         "config_dir": ""

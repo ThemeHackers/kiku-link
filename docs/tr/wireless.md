@@ -54,7 +54,7 @@ AFH Otomatik olarak ayarlıyken KikuLink, bağdaştırıcıya bu bilgisayarın 2
 
 1. Yönlendiricinin kanalını yönetim sayfasında veya bir Wi-Fi analiz uygulamasıyla bulun.
 2. Kanal kendiliğinden değişiyorsa yönlendiricide sabit bir kanal ayarlayın.
-3. Kanalı **Bağdaştırıcılar > Wi-Fi kanallarından kaçın > El ile** altına girin, örneğin `6` veya `11`.
+3. Kanalı **Bağdaştırıcılar > Radyo > Wi-Fi kanallarından kaçın > El ile** altına girin, örneğin `6` veya `11`.
 
 Bir bildirimde bu ayar, LDAC 990 kbps kayıplarını 5 dakikada yaklaşık 1.700 paketten 15 dakikada 33 pakete düşürdü. Bkz. [Bağlantı kalitesi ve AFH](usage#link-quality).
 

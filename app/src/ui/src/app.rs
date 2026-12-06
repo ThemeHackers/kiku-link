@@ -19,6 +19,7 @@ pub enum RouteName {
     Diagnostics,
     Mixer,
     Developer,
+    Tools,
     Adapter,
     Settings,
     About,
@@ -26,13 +27,14 @@ pub enum RouteName {
 }
 
 impl RouteName {
-    pub const ALL: [RouteName; 10] = [
+    pub const ALL: [RouteName; 11] = [
         RouteName::Home,
         RouteName::Codecs,
         RouteName::Devices,
         RouteName::Diagnostics,
         RouteName::Mixer,
         RouteName::Developer,
+        RouteName::Tools,
         RouteName::Adapter,
         RouteName::Settings,
         RouteName::About,
@@ -47,6 +49,7 @@ impl RouteName {
             RouteName::Diagnostics => "diagnostics",
             RouteName::Mixer => "mixer",
             RouteName::Developer => "developer",
+            RouteName::Tools => "tools",
             RouteName::Adapter => "adapter",
             RouteName::Settings => "settings",
             RouteName::About => "about",

@@ -30,23 +30,25 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task,
-    WeakEntity, Window, div, px,
+    App, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Task, WeakEntity, Window,
+    div, px,
 };
 use ipc::{AudioDevice, Device, MicProcessing, Profile};
 use ui_model::i18n::t;
 use ui_model::profile::HeadsetMode;
 use ui_model::t;
-use ui_model::view::devices::{InputSourceView, MicPatch, OutputSource, choose_mode, input_source_view};
+use ui_model::view::devices::{
+    InputSourceView, MicPatch, OutputSource, choose_mode, default_switch as default_state, input_source_view,
+};
 
 use std::rc::Rc;
 
-use super::device_settings::field_warn;
+use super::device_settings::{default_switch, field_warn, streaming_here, trailing};
 use super::mic_processing::{MicProcessingSave, MicProcessingSource, mic_processing_row};
 use super::{Choice, IconName, icon};
 use crate::app;
 use crate::core::Core;
-use crate::theme;
+use crate::theme::{self, ActivePalette as _};
 
 pub use crate::screens::codecs::save_headset_mic;
 
@@ -64,10 +66,9 @@ pub struct InputSourceProps {
 /// own beside the output side's (DeviceSettings)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputPart {
-    /// Its label, the microphone's output and mode, the notes under them
+    /// Its label, the microphone's output, mode and Default switch, the
+    /// note under them
     Source,
-    /// Windows' default input while connected
-    DefaultInput,
     /// Microphone adjustments
     Processing,
 }
@@ -190,6 +191,19 @@ impl Render for InputSource {
         let Some(settings) = self.core.read(cx).snap().map(|s| s.settings.clone()) else { return div() };
         let busy = self.busy.read(cx).0;
         let off = v.mode == HeadsetMode::Off;
+        // What is wrong with the device chosen: it in red, why as its
+        // tooltip, rather than lines under the list
+        let mut wrong: Vec<String> = Vec::new();
+        if v.loops {
+            wrong.push(t("capture.mic_loop_here"));
+        }
+        if let Some((play, rec)) = v.hifi_rates {
+            wrong.push(t!("capture.hifi_rates_differ", play, rec));
+        }
+        if v.plays_default {
+            wrong.push(t("capture.mic_is_default_output"));
+        }
+        let red = cx.palette().bad_text;
         let options: Vec<Choice<String>> = v
             .options
             .iter()
@@ -197,6 +211,15 @@ impl Render for InputSource {
                 let mut c = Choice::new(o.value.clone(), o.label.clone()).disabled(o.disabled);
                 if let Some(g) = &o.group {
                     c = c.group(g.clone());
+                }
+                if o.value == v.chosen && !wrong.is_empty() {
+                    c = c.warn(
+                        wrong.join(
+                            "
+",
+                        ),
+                        red,
+                    );
                 }
                 c
             })
@@ -220,12 +243,35 @@ impl Render for InputSource {
                 busy || off,
                 cx.listener(|this, id: &String, _, cx| this.choose(id, cx)),
             )))
-            .child(super::segmented(
-                "mic-mode",
-                &v.mode,
-                modes,
-                cx.listener(|this, m: &HeadsetMode, _, cx| this.choose_mode(*m, cx)),
-            ));
+            // What follows the list wraps as one, as the output's does
+            .child(
+                trailing()
+                    .child(super::segmented(
+                        "mic-mode",
+                        &v.mode,
+                        modes,
+                        cx.listener(|this, m: &HeadsetMode, _, cx| this.choose_mode(*m, cx)),
+                    ))
+                    // Windows' default input while connected, beside the
+                    // device that becomes it (developer mode; on for
+                    // everyone else)
+                    .when(app::devices_switch_shown(Some(&settings)), |d| {
+                        let on = v.shown.mic_default_input;
+                        let is_default = self.props.devices.iter().any(|x| x.id == v.chosen && x.capture_is_default);
+                        let streaming = self.core.read(cx).snap().is_some_and(|s| streaming_here(s, &v.entry.address));
+                        d.child(default_switch(
+                            "mic-default-input",
+                            default_state(is_default, on, streaming),
+                            on,
+                            busy,
+                            t("capture.mic_default_input"),
+                            cx.listener(|this, on: &bool, _, cx| {
+                                let on = *on;
+                                this.save(move |p| p.mic_default_input = on, cx).detach();
+                            }),
+                        ))
+                    }),
+            );
         let processing = v.shown.mic_processing;
         // The processing's dialog reads it again whenever the core changes
         let weak = cx.entity().downgrade();
@@ -241,26 +287,10 @@ impl Render for InputSource {
         });
         match self.part {
             InputPart::Source => {}
-            InputPart::DefaultInput => {
-                return div().when(app::devices_switch_shown(Some(&settings)), |d| {
-                    d.child(super::first_row(super::toggle(
-                        "mic-default-input",
-                        SharedString::from(t("capture.mic_default_input")),
-                        None,
-                        v.shown.mic_default_input,
-                        busy,
-                        cx.listener(|this, on: &bool, _, cx| {
-                            let on = *on;
-                            this.save(move |p| p.mic_default_input = on, cx).detach();
-                        }),
-                        cx,
-                    )))
-                });
-            }
             InputPart::Processing => {
-                // Its text in line with the other column's (the line pads
-                // its own text)
-                return div().mx(-theme::S2).child(mic_processing_row(
+                // Its text in line with the lines above it (the line pads
+                // its own text for its hover), inside the half
+                return div().flex().mx(-theme::S2).child(mic_processing_row(
                     "mic-processing",
                     &processing,
                     off,
@@ -277,11 +307,6 @@ impl Render for InputSource {
             .child(super::label_hint(t("capture.input_source"), t("ui.headset_mic_quality"), cx))
             .child(pick)
             .when(v.no_output, |d| d.child(field_warn(t("ui.headset_mic_no_output"), false, cx)))
-            .when(v.loops, |d| d.child(field_warn(t("capture.mic_loop_here"), true, cx)))
-            .when_some(v.hifi_rates, |d, (play, rec)| {
-                d.child(field_warn(t!("capture.hifi_rates_differ", play, rec), true, cx))
-            })
-            .when(v.plays_default, |d| d.child(field_warn(t("capture.mic_is_default_output"), true, cx)))
             .when(!off && !v.no_output && !v.loops, |d| {
                 d.child(
                     div().flex().items_center().justify_between().gap(theme::S2).child(

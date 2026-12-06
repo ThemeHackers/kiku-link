@@ -370,12 +370,8 @@ fn both_modes_list_both_sides_codecs_on_home() {
     assert!(entry.le_audio, "LE Audio is the mode to start in");
     let d = dual_picker(&snap, &entry).unwrap();
     assert!(!d.classic_choices.is_empty());
-    assert_eq!(d.le_choices, ["lc3", "lc3_ll", "lc3_manual"]);
+    assert_eq!(d.le_choices, ["lc3", "lc3_ll"]);
     assert_eq!(d.value.as_deref(), Some("lc3"));
-    // Not in Both modes: no such list
-    let mut le = snap.clone();
-    le.settings.le_mode = "le".into();
-    assert!(dual_picker(&le, &entry).is_none());
 }
 
 #[test]
@@ -412,7 +408,7 @@ fn both_modes_leave_out_a_mode_or_codec_turned_off() {
     let entry = xm5(&snap);
     assert!(!entry.le_audio, "classic chosen as the mode to start in");
     let d = dual_picker(&snap, &entry).unwrap();
-    assert_eq!(d.le_choices, ["lc3", "lc3_manual"]);
+    assert_eq!(d.le_choices, ["lc3"]);
     snap.settings.device_modes.get_mut(XM5).unwrap().le_off = true;
     let d = dual_picker(&snap, &xm5(&snap)).unwrap();
     assert!(d.le_choices.is_empty());

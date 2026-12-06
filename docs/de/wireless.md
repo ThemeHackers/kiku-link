@@ -54,7 +54,7 @@ Steht AFH auf Automatisch, weist KikuLink den Adapter an, den 2,4-GHz-WLAN-Kanal
 
 1. Ermitteln Sie den Kanal des Routers auf seiner Verwaltungsseite oder mit einer WLAN-Analyse-App.
 2. Wechselt der Kanal von selbst, legen Sie im Router einen festen Kanal fest.
-3. Tragen Sie den Kanal unter **Adapter > WLAN-Kanäle meiden > Manuell** ein, zum Beispiel `6` oder `11`.
+3. Tragen Sie den Kanal unter **Adapter > Funk > WLAN-Kanäle meiden > Manuell** ein, zum Beispiel `6` oder `11`.
 
 In einem Bericht sanken die Verluste bei LDAC 990 kbps damit von etwa 1.700 Paketen in 5 Minuten auf 33 in 15 Minuten. Siehe [Verbindungsqualität und AFH](usage#link-quality).
 

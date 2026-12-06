@@ -14,9 +14,9 @@ use ui_model::i18n::t;
 use crate::app;
 use crate::core::Core;
 use crate::theme::{self, ActivePalette as _};
-use crate::ui;
 use crate::ui::cable_notes::cable_notes;
 use crate::ui::device_picker::{DevicePicker, DevicePickerProps};
+use crate::ui::{self, ButtonKind, IconName, icon};
 
 pub struct Devices {
     core: Entity<Core>,
@@ -28,7 +28,7 @@ pub struct Devices {
     /// The page's scrolling: the picker scrolls it once to the device in
     /// use, else the one used last
     scroll: ScrollHandle,
-    /// The picker's card to add devices, kept at the bottom of the page
+    /// Adding devices, shown in a dialog
     add: Entity<AddDevices>,
 }
 
@@ -82,6 +82,22 @@ impl Devices {
         let mut this = Devices { core, devices: None, audio_key, picker, scroll, add };
         this.load(cx);
         this
+    }
+
+    /// Scanning for devices and adding one, in a dialog; closed, a scan
+    /// still running stops (as the picker's Stop does)
+    fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let add = self.add.clone();
+        let picker = self.picker.downgrade();
+        ui::dialog::ask(
+            ui::dialog::Question::new(t("ui.devices.add_title")).on_cancel(move |_, cx| {
+                let _ = picker.update(cx, |p, cx| p.stop_scanning(cx));
+            }),
+            move |_, _| add.clone().into_any_element(),
+            |_, _| {},
+            window,
+            cx,
+        );
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -161,7 +177,14 @@ impl Render for Devices {
             }))
             .child(all_devices(&settings, cx))
             .child(self.picker.clone())
-            .footer(self.add.clone())
+            // The page's width, its text in the middle
+            .child(
+                ui::button("devices-add", t("ui.home.add_device"), ButtonKind::Default)
+                    .icon(icon(IconName::Add))
+                    .w_full()
+                    .h(gpui_kit::px(40.))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),
+            )
             .into_any_element()
     }
 }

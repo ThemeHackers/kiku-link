@@ -1305,8 +1305,6 @@ impl RemoteCaps {
         self.opus05_frames = 0;
         self.opus05_bitrate = 0;
         self.opus05_bidi = false;
-        self.ssc = None;
-        self.ssc_caps = 0;
         self.ignored.retain(|(k, _)| !k.developer_only());
         debug_assert!(CodecKind::ALL.iter().all(|&k| !k.developer_only() || !self.has(k)));
         self
@@ -3157,7 +3155,7 @@ mod tests {
     fn developer_codecs_left_out_as_not_offered() {
         use CodecKind::*;
         let developer: Vec<_> = CodecKind::ALL.into_iter().filter(|k| k.developer_only()).collect();
-        assert_eq!(developer, [Opus05, Ssc]);
+        assert_eq!(developer, [Opus05]);
         let mut caps = RemoteCaps::default();
         caps.add_sbc(1);
         caps.add_vendor(2, &pipewire_opus05(2, 0x1F, 0, 0));
@@ -3167,10 +3165,10 @@ mod tests {
         let mut buds = RemoteCaps::default();
         buds.add_sbc(1);
         buds.add_vendor(2, &ssc_info(0x3E));
-        // Never Auto's choice, and gone outside developer mode
+        // SSC: never Auto's choice, and kept outside developer mode
         assert_eq!(choose(&buds, None, true).unwrap().kind, Sbc);
         let buds = buds.without_developer_codecs();
-        assert!(!buds.has(Ssc) && buds.ssc_caps == 0 && buds.has(Sbc));
+        assert!(buds.has(Ssc) && buds.ssc_caps != 0 && buds.has(Sbc));
         assert!(without.ignored.is_empty());
         assert_eq!(choose(&without, None, true).unwrap().kind, Sbc);
     }

@@ -56,7 +56,7 @@ KikuLink yerleşik bir bağdaştırıcıyı kullanırken Windows'ta Bluetooth ku
 | Sony WH-1000XM4 | ASUS BT400 | ✅ LDAC 990 kbps, 48 kHz / 24 bit | Windows 10 22H2 | 1.0.12, 1.0.15 | [#18](https://github.com/ThemeHackers/kiku-link/issues/18), [#27](https://github.com/ThemeHackers/kiku-link/issues/27) |
 | Sony WH-1000XM6 | Yerleşik RTL8852BU | ✅ LDAC 990 kbps, 48 kHz / 24 bit (5 dakikada hiç paket kaybı yok) | Kulaklıkta LE Audio'yu kapatın. İlk bağlantı için eşleştirme modunu kullanın | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/ThemeHackers/kiku-link/issues/81) |
 | Sony ULT WEAR (WH-ULT900N) | Yerleşik Intel 9560 | ✅ LDAC 990 kbps, 48 kHz / 24 bit | ABR kapalı | 3.0.5-beta.10 | [#602](https://github.com/ThemeHackers/kiku-link/issues/602) |
-| Samsung Galaxy Buds 2 | Yerleşik Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24 bit · ✅ AAC · ✅ SBC | SSC için geliştirici modu gerekir. Kulak içi kulaklık 96 kHz modu bildirmiyor | 3.0.5-beta.11 | [#700](https://github.com/ThemeHackers/kiku-link/issues/700) |
+| Samsung Galaxy Buds 2 | Yerleşik Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24 bit · ✅ AAC · ✅ SBC | Kulak içi kulaklık 96 kHz modu bildirmiyor | 3.0.5-beta.11 | [#700](https://github.com/ThemeHackers/kiku-link/issues/700) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/ThemeHackers/kiku-link/issues/86) |
 | Grado GW100x | "MA530" | ✅ aptX | aptX Adaptive henüz test edilmedi | 1.0.9 | [#9](https://github.com/ThemeHackers/kiku-link/issues/9) |
 | LHDC V5 kulaklık (model belirtilmedi) | RTL8761B | ✅ LHDC V5 1000 kbps / 192 kHz | Kulaklığın uygulamasında 192 kHz modunu seçin. 96 kHz modunda yalnızca 400 kbps kullanılabilir | 1.1.1-beta.1 | [#50](https://github.com/ThemeHackers/kiku-link/issues/50) |
@@ -72,7 +72,7 @@ KikuLink yerleşik bir bağdaştırıcıyı kullanırken Windows'ta Bluetooth ku
 ## Henüz doğrulanmayanlar
 
 - **Gerçek kulaklıklarda codec'ler**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
-- **LE Audio** (deneysel, geliştirici modu): gerçek bağdaştırıcılarda henüz güvenilir çalışmıyor
+- **LE Audio** (deneysel): gerçek bağdaştırıcılarda henüz güvenilir çalışmıyor
 - **ARM64 üzerinde Windows** ve **v2 veya sonrasıyla Windows 10**
 
 Ayrıca bkz. [Test donanımı](advanced#test-equipment).

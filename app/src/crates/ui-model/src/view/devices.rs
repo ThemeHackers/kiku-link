@@ -169,6 +169,38 @@ pub fn device_label(d: &Device) -> String {
     if d.name.is_empty() { t("device.name_unknown") } else { d.name.clone() }
 }
 
+/// How a "Default" switch beside a device list on Audio Devices shows
+/// (developer mode): Windows' default output or input while connected
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DefaultSwitch {
+    /// It can be switched, showing the saved choice
+    Free,
+    /// Greyed out and on: Windows has that device as its default already
+    Already,
+    /// Greyed out and off: an app's sound leaves Windows' default output as
+    /// it is
+    App,
+}
+
+/// The switch beside a device list: `is_default` the chosen device is
+/// Windows' default now, `on` the saved choice, `streaming` this device
+/// streams now. A default this device's own stream made stays switchable,
+/// so that the switch can undo it.
+pub fn default_switch(is_default: bool, on: bool, streaming: bool) -> DefaultSwitch {
+    if is_default && !(on && streaming) { DefaultSwitch::Already } else { DefaultSwitch::Free }
+}
+
+/// [`default_switch`] for the output side, by its capture mode: System
+/// Loopback's source is Windows' default output already, an app's sound
+/// never changes it
+pub fn output_default_switch(capture_mode: &str, is_default: bool, on: bool, streaming: bool) -> DefaultSwitch {
+    match capture_mode {
+        "virtual" | "output" => default_switch(is_default, on, streaming),
+        "app" => DefaultSwitch::App,
+        _ => DefaultSwitch::Already,
+    }
+}
+
 /// The tag of a row's kind: LE Audio (a set or not), else Audio for an
 /// audio device, else none
 pub fn kind_tag(d: &Device) -> Option<String> {

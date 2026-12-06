@@ -18,7 +18,7 @@
 //! highest boost and limits what still goes over, so the curve's shape is
 //! what changes, not the loudness.
 //!
-//! Use: [`media_eq_button`] (the button on a device, the editor in a dialog);
+//! Use: [`media_eq_line`] (the line on a device, the editor in a dialog);
 //! [`MediaEqEditor`] and [`EqGraph`] are the views inside it. The rules are
 //! ui_model::view::media_eq.
 
@@ -62,16 +62,20 @@ use crate::ui::ai;
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, ButtonKind, Choice, IconName, dialog, icon, menu_choice, menu_command};
 
-/// Whether the playback EQ is on, as a button that opens the editor in a
-/// dialog ("Equalizer: Off ›"), for a line with other settings of the device
-pub fn media_eq_button(device: &Device, cx: &App) -> gpui_kit::component::button::Button {
+/// Whether the playback EQ is on, as a line that opens the editor in a
+/// dialog ("Equalizer  Off ›"), as the microphone adjustments' line
+pub fn media_eq_line(device: &Device, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
     let key = device_key(&device.address, device.le_audio);
     let on = entry_of(&key, cx)
         .is_some_and(|e| e.profile.as_ref().is_some_and(|p| p.media_eq.enabled) && !eq_off(&e.address, cx));
-    let label = format!("{}: {}", t("eq.title"), t(if on { "ui.state_on" } else { "ui.state_off" }));
-    ui::button(("media-eq", ui_model_key_hash(&key)), label, ButtonKind::Default)
-        .icon(icon(IconName::ChevronRight))
-        .on_click(move |_, window, cx| open_editor(key.clone(), window, cx))
+    ui::nav_line(
+        ("media-eq", ui_model_key_hash(&key)),
+        t("eq.title"),
+        t(if on { "ui.state_on" } else { "ui.state_off" }),
+        false,
+        move |_, window, cx| open_editor(key.clone(), window, cx),
+        cx,
+    )
 }
 
 /// The editor of the device's EQ (its key) in a dialog
@@ -171,8 +175,8 @@ pub fn eq_chip(entry: &AudioEntry, cx: &App) -> gpui_kit::AnyElement {
                 .icon(eq_icon(off).xsmall().text_color(color))
                 .accessibility_label(title.clone())
                 .tooltip(title)
-                .w(px(24.))
-                .h(px(20.))
+                .w(crate::ui::stream::CHIP_W)
+                .h(crate::ui::stream::CHIP_H)
                 .rounded_full()
                 .border_1()
                 .border_color(line)

@@ -208,7 +208,10 @@ fn keys_fold(state: &Entity<PairingState>, open: bool, cx: &App) -> impl IntoEle
 fn body(state: &Entity<PairingState>, cx: &App) -> AnyElement {
     let s = state.read(cx);
     let p = *cx.palette();
-    let keys_of = app::core(cx).read(cx).snap().is_some_and(|s| s.settings.developer_mode);
+    let keys_of = app::core(cx)
+        .read(cx)
+        .snap()
+        .is_some_and(|s| ui_model::view::developer::feature(&s.settings, |f| f.pairing_keys));
     let le = s.device.le_audio;
     let hint = |text: String| super::hint(text, cx);
     let keys = keys_of.then(|| {

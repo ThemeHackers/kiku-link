@@ -62,8 +62,8 @@ KikuLink는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-Fi
 | SBC | ✅ | ✅ | ✅ | ✅ |
 | FastStream | ❌ | ❌ | ✅ | ✅ (음악 전용, 직접 선택한 경우만) |
 | Opus 05 (PipeWire 자체 Opus) | ❌ | ❌ | ✅ (PipeWire 장치로만) | ✅ (개발자 모드, [자세히](advanced#opus-05)) |
-| SSC (Galaxy Buds용 Samsung 코덱) | ❌ | ❌ | ❌ | 🧪 개발자 모드 ([자세히](advanced#ssc)) |
-| LC3 (LE Audio) | ❌ | ✅ LE Audio 하드웨어에서 | ✅ | 🧪 개발자 모드 ([자세히](usage#le-audio)) |
+| SSC (Galaxy Buds용 Samsung 코덱) | ❌ | ❌ | ❌ | 🧪 (직접 선택한 경우만, [자세히](advanced#ssc)) |
+| LC3 (LE Audio) | ❌ | ✅ LE Audio 하드웨어에서 | ✅ | 🧪 ([자세히](usage#le-audio)) |
 
 ✅ 지원 · 🧪 실험적 · ❌ 미지원. "기본"은 KikuLink 없이 OS에 내장된 Bluetooth 오디오를 쓰는 경우입니다. Ubuntu 열은 Ubuntu 26.04 기준입니다.
 
@@ -79,7 +79,7 @@ KikuLink는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-Fi
 | Opus | Android의 A2DP Opus, 48 kHz, 256 kbps 스테레오입니다. 자동 선택에서는 aptX Adaptive 다음 순위입니다 |
 | SBC XQ | Sony WH-1000XM4(552 kbps)로 확인했습니다. 헤드폰이 거부하면 일반 SBC로 전환합니다 |
 | FastStream | 음악 전용입니다. 자동 선택으로는 쓰이지 않습니다 |
-| SSC | Galaxy Buds용입니다. Galaxy Buds 2(48 kHz, 24비트, 192 kbps)로 확인했습니다. 개발자 모드에서만 쓸 수 있습니다. 자동 선택으로는 쓰이지 않습니다 |
+| SSC | Galaxy Buds용입니다. Galaxy Buds 2(48 kHz, 24비트, 192 kbps)로 확인했습니다. 자동 선택으로는 쓰이지 않습니다 |
 
 {: .warning }
 **aptX HD, aptX Low Latency, Opus, Opus 05, FastStream**은 아직 실제 헤드폰으로 시험하지 않았습니다.
@@ -105,7 +105,7 @@ KikuLink는 **LDAC@96 kHz**, **LHDC V5@192 kHz**, **aptX Adaptive** 같은 Hi-Fi
 - 오디오 장치 연결이 끊길 때까지 기다리는 **자동 업데이트** ([사용법](usage#updates))
 - 버그 보고용 **진단**
 - **12개 언어**: 영어, 일본어, 중국어 간체, 중국어 번체, 한국어, 독일어, 프랑스어, 스페인어, 우크라이나어, 러시아어, 튀르키예어, 포르투갈어(브라질)
-- **LE Audio** (실험적, 개발자 모드) ([사용법](usage#le-audio))
+- **LE Audio** (실험적) ([사용법](usage#le-audio))
 
 ## 작동 방식
 
