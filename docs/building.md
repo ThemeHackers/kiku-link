@@ -108,11 +108,14 @@ KikuLink/
 ## Tests
 
 ```bash
+pwsh tools/check_identity.ps1
 cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
+
+`tools/check_identity.ps1` fails if an upstream merge brought BlueCaster names back into the installer, the settings folder, the service or the window identifier. It also enforces the unchanged 3.0.x AppId.
 
 `cargo test --workspace` also tests the window. `ui-model` holds the screens' rules, the translations and the formatting, and needs no window to run.
 

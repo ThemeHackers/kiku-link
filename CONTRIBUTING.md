@@ -40,7 +40,9 @@ cd KikuLink
 cargo build --release -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
 ```
 
-**Before a pull request:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (the window's tests included); `pwsh ./build.ps1 -Test` builds and runs them all (with `cargo fmt --check`), plus `python tools/check_lang.py`. There is no hosted CI: run these checks locally before every pull request.
+**Before a pull request:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (the window's tests included); `pwsh ./build.ps1 -Test` builds and runs them all (with `cargo fmt --check`), plus `python tools/check_lang.py` and `tools/check_identity.ps1`. There is no hosted CI: run these checks locally before every pull request.
+
+`tools/check_identity.ps1` fails if an upstream merge brought BlueCaster names back into the installer, settings folder, service or window identifier.
 
 ## Pull Requests
 
@@ -56,6 +58,10 @@ Development happens on `dev-main`. The protected `main` branch is reserved for r
 3. Commit your changes (`git commit -m "Add my feature"`)
 4. Push to the branch (`git push origin feature/my-feature`)
 5. Open a [Pull Request](https://github.com/ThemeHackers/kiku-link/pulls) against `dev-main`
+
+## Upstream merges
+
+`upstream-main` keeps the original BlueCaster names. Merge it into `dev-main` (never directly into `main`), resolve conflicts in favor of the KikuLink identity, then run `pwsh tools/check_identity.ps1`. The installer's AppId `{C7A109ED-...}` must never change.
 
 Learning from GPL-licensed sources follows the
 [clean-room policy](docs/clean-room.md).

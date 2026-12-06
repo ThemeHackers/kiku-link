@@ -539,13 +539,14 @@ Everything is stored in the settings folder, `%APPDATA%\KikuLink`, or the folder
 
 ### Other folders
 
-- **Program folder**: `%LOCALAPPDATA%\KikuLink\`. Holds the three programs, the uninstaller and `licenses\` (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`).
+- **Program folder**: `%LOCALAPPDATA%\KikuLink\`. Holds the three programs, the uninstaller and `licenses\` (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`). An installation upgraded from BlueCaster 3.0.x keeps that installation's folder, `%LOCALAPPDATA%\BlueCaster\`, because the installer keeps the 3.0.x AppId and reuses the previous folder.
 - **Firmware download cache**: `%TEMP%\kikulink-cache`.
 
 ### Upgrading from earlier versions
 
 - Files from v1 and 2.0.x keep their formats.
 - 2.0.x used `%APPDATA%\A2DPWB`. 3.0.0 renames that folder on its first start and sorts the files into the folders above.
+- An installation upgraded from BlueCaster 3.0.x keeps its program folder (`%LOCALAPPDATA%\BlueCaster`). Settings from BlueCaster 3.0.x are not imported; KikuLink uses `%APPDATA%\KikuLink`.
 
 ## Build System
 

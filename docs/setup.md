@@ -38,10 +38,17 @@ Each [release](https://github.com/ThemeHackers/kiku-link/releases) comes in two 
 - The portable version needs `kikulink.exe`, `kikulink-core.exe` and `kikulink-driver.exe` in one folder.
 - Both keep settings, profiles, link keys and firmware in `%APPDATA%\KikuLink`, so you can switch between them.
 
+{: .note }
+If KikuLink updates an existing BlueCaster 3.0.x installation, it keeps that installation's folder,
+`%LOCALAPPDATA%\BlueCaster\`. The files inside are KikuLink. See
+[Upgrading from BlueCaster 3.0.x](upgrading#from-3x).
+
 {: .warning }
 Uninstalling deletes `%APPDATA%\KikuLink` unless you turn **Delete user data** off.
 
 Upgrading from v1 or 2.0.x (A2DP Windows Bridge)? Run the installer over the old version. Your settings and pairings carry over ([details](upgrading#from-v1)).
+
+Upgrading from BlueCaster 3.0.x? The installer updates it in place, keeps `%LOCALAPPDATA%\BlueCaster`, and does not import BlueCaster 3.0.x settings ([details](upgrading#from-3x)).
 
 ## Step 1: First-Run Setup {#first-run}
 

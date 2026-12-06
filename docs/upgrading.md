@@ -39,6 +39,35 @@ BlueCaster 3.0.0 was the new name of A2DP Windows Bridge. KikuLink is a communit
 - The headphones may keep showing the old Bluetooth name "A2DPWB" until you pair them again.
 - The 3.0 rename also changed the core's named pipe. Tools that talk to the core must use the new name (see [Integration (IPC)](integration)).
 
+## Upgrading from BlueCaster 3.0.x {#from-3x}
+
+KikuLink is a community-modified fork of BlueCaster 3.0.x and keeps its Inno Setup AppId. Windows
+therefore treats the KikuLink installer as an update of an installed BlueCaster 3.0.x, not as a new
+product.
+
+- **The program folder keeps the old name.** An existing installation is updated in place, so the
+  programs stay in `%LOCALAPPDATA%\BlueCaster\`. This is expected; the files inside are KikuLink
+  (`kikulink.exe`, `kikulink-core.exe`, `kikulink-driver.exe`). A new installation, with no earlier
+  BlueCaster 3.0.x, goes to `%LOCALAPPDATA%\KikuLink\`.
+- **Settings are not imported.** KikuLink reads and writes `%APPDATA%\KikuLink`. Profiles, codecs,
+  pairings and firmware from BlueCaster 3.0.x are not copied. If `%APPDATA%\BlueCaster` remains from
+  the old version, KikuLink does not read it or delete it.
+- **The Apps entry and the uninstaller are KikuLink's.** Settings > Apps shows KikuLink. Its
+  uninstaller removes the KikuLink programs. **Delete user data** is on by default, so turn it off to
+  keep `%APPDATA%\KikuLink` (settings, profiles, pairings and firmware).
+- **To get `%LOCALAPPDATA%\KikuLink`:** uninstall KikuLink (with **Delete user data** off), then
+  install again. The new installation has no previous KikuLink/BlueCaster registration and goes to
+  the KikuLink folder. Do not rename or move `%LOCALAPPDATA%\BlueCaster` by hand: the uninstaller,
+  the shortcuts, the Run value and future updates store that path.
+- **Leftovers from BlueCaster 3.0.x:** the old installer's
+  `HKCU\Software\BlueCaster\SetupLanguage` value is not read by KikuLink and may remain; it is safe to
+  delete. The old WebView2 data folder
+  `%LOCALAPPDATA%\io.github.seiyafunaokajp.bluecaster` is removed by KikuLink on first start, or by
+  the uninstaller when **Delete user data** is on.
+- **Release tooling:** `%USERPROFILE%\.bluecaster` was the release scripts' state folder before the
+  rename. It is not part of the installed app. The current scripts use `%USERPROFILE%\.kikulink`;
+  remove `.bluecaster` only after confirming the current key and publish token there.
+
 ## Settings from Earlier Versions {#usage-earlier}
 
 ### Profiles and codec settings {#profiles-merge}

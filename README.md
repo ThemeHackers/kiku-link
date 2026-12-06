@@ -44,7 +44,7 @@ Windows loads only kernel drivers signed through Microsoft, and that requires an
 
 ## Setup
 
-1. **Install**: run `KikuLink-<version>-win64-setup.exe` (`-arm64-setup.exe` on ARM64; no administrator rights needed), or extract the portable zip and run `kikulink.exe`. Installing over v1 or A2DP Windows Bridge 2.0.x replaces the old version and keeps its settings, pairings and firmware.
+1. **Install**: run `KikuLink-<version>-win64-setup.exe` (`-arm64-setup.exe` on ARM64; no administrator rights needed), or extract the portable zip and run `kikulink.exe`. A new installation goes to `%LOCALAPPDATA%\KikuLink`. Installing over v1 or A2DP Windows Bridge 2.0.x replaces the old version and keeps its settings, pairings and firmware. Installing over BlueCaster 3.0.x updates it in place and keeps its program folder (`%LOCALAPPDATA%\BlueCaster`); BlueCaster 3.0.x settings are not imported. See [Upgrading](https://github.com/ThemeHackers/kiku-link/blob/main/docs/upgrading.md#from-3x).
 2. **Plug in the adapter.**
 3. **Follow the first-run setup**: choose the adapter and press **Set up this adapter**. KikuLink assigns WinUSB to the adapter (Windows asks for administrator permission) and downloads any firmware a Realtek adapter needs. Then press **Connect** next to your headphones.
 4. After that, connect from **Home** or the tray icon.

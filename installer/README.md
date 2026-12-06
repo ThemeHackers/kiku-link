@@ -22,6 +22,23 @@ Attach all of them to the GitHub release `v<ver>` (`gh release create v<ver> ...
 pre-release). The version comes from `version` in `Cargo.toml` (`[workspace.package]`), and
 the tag must be `v` + that version.
 
+### Fork identity check
+
+`dev-main` regularly merges `upstream-main`, which still calls the project BlueCaster. The fork's
+names are easy to lose in a conflict. Before committing a merge or building a release, run:
+
+```powershell
+pwsh tools/check_identity.ps1
+```
+
+It fails if the installer, the settings folder, the service or the window identifier has gone back
+to BlueCaster, and it enforces the unchanged 3.0.x AppId `{C7A109ED-...}`. `build.ps1 -Test` and
+`tools/check.ps1` run it as part of the normal checks.
+
+The release scripts keep their state in `%USERPROFILE%\.kikulink`. `%USERPROFILE%\.bluecaster` was
+the state folder before the rename; the current scripts do not read it. Remove it only after the
+current updater key and publish token in `.kikulink` have been verified.
+
 ### Alphas
 
 An alpha (for example a chip loader that wants testers soon) is a version with an `alpha`
@@ -187,6 +204,8 @@ Before publishing, run these checks on a test PC or virtual machine with a spare
 keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../docs/hid-host-dev.md),
 "Test plan".
 
+- [ ] **Identity**: `pwsh tools/check_identity.ps1` passes (installer, settings folder, service and
+      window names are KikuLink; the 3.0.x AppId is unchanged).
 - [ ] **Signatures**: in the zip, the three programs show the same signer under **Properties >
       Digital Signatures**, with a time stamp.
 - [ ] **Add**: install the previous release, add the service (developer mode, **Developer >
@@ -209,6 +228,9 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
   overridable at build time with `KIKULINK_UPDATE_BASE_URL`):
   - `channels/stable.json`, `channels/beta.json`, `channels/alpha.json` — lightweight per-channel
     pointers (`version`, `tag`, `url`, `manifest_url`, `prerelease`, `notes`).
+  - `channels/releases.json` — newest-first index of every release currently hosted in the bucket
+    (rebuilt automatically by `publish-release` on `promote` and `prune`, used by the website's
+    previous-versions archive).
   - `v<ver>/latest.json` — Tauri-compatible updater manifest listing `windows-x86_64` and
     `windows-aarch64` download URLs and Minisign signatures.
   - `v<ver>/KikuLink-<ver>-<arch>-setup.exe` (and `.sig`, portable `.zip`; the
@@ -273,8 +295,11 @@ Up to 2.0.x the app was A2DP Windows Bridge (A2DPWB). BlueCaster 3.0.0 was the n
 A2DP Windows Bridge, and KikuLink is a community-modified fork of BlueCaster 3.0.x. KikuLink
 keeps BlueCaster's Inno Setup AppId (`{C7A109ED-…}`). A new installation goes to
 `%LOCALAPPDATA%\KikuLink`; an existing BlueCaster 3.0.x installation is updated in place and
-keeps its folder. The setup uninstalls the 2.0.x versions first, and the app takes their settings
-over at its first start. Settings from BlueCaster 3.0.x are not imported.
+keeps its folder, `%LOCALAPPDATA%\BlueCaster`. This is expected: the files inside are KikuLink. To
+get `%LOCALAPPDATA%\KikuLink`, uninstall KikuLink first (with **Delete user data** off) and install
+again; do not rename the old folder by hand, because the uninstaller, shortcuts, Run value and
+updates store that path. The setup uninstalls the 2.0.x versions first, and the app takes their
+settings over at its first start. Settings from BlueCaster 3.0.x are not imported.
 
 - Installs for the current user (no administrator rights), in 13 languages, into
   `%LOCALAPPDATA%\KikuLink`. Every run writes a log, `%TEMP%\Setup Log <date> #<n>.txt`.
@@ -285,6 +310,10 @@ over at its first start. Settings from BlueCaster 3.0.x are not imported.
   `/VERYSILENT`, `/P` and `/LANG=`. Setup writes it to `HKCU\Software\KikuLink`, value
   `SetupLanguage`, which the core uses while its settings have no language yet. A silent update
   from 2.0.x (its in-app update) keeps 2.0.x's choice there; 2.0.x's `HKCU\Software\A2DPWB` goes.
+- The old installer's `HKCU\Software\BlueCaster\SetupLanguage` is not read by KikuLink and is not
+  removed here; it is safe to delete. The old WebView2 data folder
+  `%LOCALAPPDATA%\io.github.seiyafunaokajp.bluecaster` is removed by the app on first start, or by
+  the uninstaller when **Delete user data** is on.
 - Tasks: a Start menu shortcut and a desktop icon, both checked; an update keeps the previous
   choice (from 2.0.x too).
 - Closes a running core with `kikulink-core.exe --quit` (stream stopped, adapter released),
