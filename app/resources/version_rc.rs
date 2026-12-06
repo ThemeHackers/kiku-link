@@ -25,11 +25,11 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "Seiya Funaoka"
+            VALUE "CompanyName", "ThemeHackers"
             VALUE "FileDescription", "{description}"
             VALUE "FileVersion", "{version}"
             VALUE "InternalName", "{file}"
-            VALUE "LegalCopyright", "Copyright (c) Seiya Funaoka. Apache-2.0 OR MIT."
+            VALUE "LegalCopyright", "Copyright (c) 2026 ThemeHackers. Based on BlueCaster (c) Seiya Funaoka. Apache-2.0 OR MIT."
             VALUE "OriginalFilename", "{file}"
             VALUE "ProductName", "KikuLink"
             VALUE "ProductVersion", "{version}"
