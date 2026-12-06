@@ -4,7 +4,7 @@
 //! milliseconds. The core keeps cumulative counters only; the baselines are
 //! the view's.
 
-use ipc::{IsoCounters, LeStreamInfo, LinkCounters, LinkSample, LinkTotals};
+use ipc::{IsoCounters, LeStreamInfo, LinkCounters, LinkSample, LinkTotals, StreamState, StreamStatus};
 
 use crate::series::to_fixed;
 
@@ -204,6 +204,43 @@ pub fn ms_fine(v: f64) -> String {
     if v < 20. && v.fract().abs() > 1e-9 { format!("{v:.1} ms") } else { format!("{} ms", v.round()) }
 }
 
+/// Live Classic A2DP latency estimate from the core's active sample (ms).
+/// Excludes Windows capture path latency before KikuLink reads the audio.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClassicLatency {
+    pub total: f64,
+    pub queue: f64,
+    pub backlog: f64,
+    /// Headphone playout delay reported via AVDTP Delay Reporting, if supported.
+    pub device: Option<f64>,
+}
+
+/// Computes live Classic A2DP latency components (`queue_ms` + `controller_backlog_ms` +
+/// optional AVDTP `sink_delay_ms`). Returns `None` for LE Audio or HFP call streams.
+pub fn classic_latency(s: Option<&LinkSample>) -> Option<ClassicLatency> {
+    let s = s?;
+    if s.iso.is_some() || s.voice == Some(true) {
+        return None;
+    }
+    let queue = f64::from(s.queue_ms?);
+    let backlog = s.controller_backlog_ms.unwrap_or(0.0);
+    let device = s.sink_delay_ms;
+    Some(ClassicLatency { total: queue + backlog + device.unwrap_or(0.0), queue, backlog, device })
+}
+
+/// Unified live latency summary `(total_ms, includes_device_delay)` for Home and flyout badges.
+pub fn stream_latency_ms(stream: &StreamStatus, sample: Option<&LinkSample>) -> Option<(f64, bool)> {
+    if stream.state != StreamState::Streaming || stream.voice.as_ref().is_some_and(|v| v.link == "hfp") {
+        return None;
+    }
+    if stream.info.as_ref().is_some_and(|i| i.le.is_some()) {
+        le_latency(stream.info.as_ref().and_then(|i| i.le.as_ref()), sample.and_then(|s| s.iso.as_ref()))
+            .map(|l| (l.total, true))
+    } else {
+        classic_latency(sample).map(|c| (c.total, c.device.is_some()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,6 +282,28 @@ mod tests {
         assert_eq!(l.total, 92.5);
         assert_eq!(le_latency(Some(&le(10000, 0, 0)), Some(&iso(4, None))), None);
         assert_eq!(le_latency(None, Some(&iso(4, None))), None);
+    }
+
+    #[test]
+    fn classic_and_unified_stream_latency_compute_reported_and_host_totals() {
+        let classic = LinkSample {
+            queue_ms: Some(18),
+            controller_backlog_ms: Some(4.5),
+            sink_delay_ms: Some(120.0),
+            ..Default::default()
+        };
+        let c = classic_latency(Some(&classic)).unwrap();
+        assert_eq!((c.queue, c.backlog, c.device), (18.0, 4.5, Some(120.0)));
+        assert!((c.total - 142.5).abs() < 1e-9);
+
+        let stream = StreamStatus { state: StreamState::Streaming, ..StreamStatus::default() };
+        assert_eq!(stream_latency_ms(&stream, Some(&classic)), Some((142.5, true)));
+
+        let no_dev = LinkSample { queue_ms: Some(12), controller_backlog_ms: Some(2.0), ..Default::default() };
+        assert_eq!(stream_latency_ms(&stream, Some(&no_dev)), Some((14.0, false)));
+
+        let voice = LinkSample { voice: Some(true), ..classic };
+        assert_eq!(classic_latency(Some(&voice)), None);
     }
 
     fn sample(total: LinkTotals, start: LinkTotals) -> LinkSample {

@@ -12,12 +12,15 @@
 
 use std::rc::Rc;
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window, div};
-use ipc::LinkSample;
+use gpui_kit::{
+    AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window, div,
+};
+use ipc::{LinkSample, Method};
 use ui_model::format::kbps;
 use ui_model::i18n::t;
-use ui_model::linkstats::{drops_per_sample, le_latency, ms_fine, percent};
+use ui_model::linkstats::{classic_latency, drops_per_sample, le_latency, ms_fine, percent};
 use ui_model::t;
 use ui_model::view::charts::Status;
 use ui_model::view::diagnostics::{
@@ -27,9 +30,11 @@ use ui_model::view::diagnostics::{
 use ui_model::view::stream::QUALITY_QUEUE_BACKLOG_MS;
 
 use super::shared::{DASH, Link, group, groups, heading, link_charts, loss_card, not_streaming, row, rows, want_link};
+use crate::app::{self, NoticeKind};
 use crate::theme;
 use crate::ui::charts::{ChartGroup, ChartHover, ChartRef, ChartSeries, RefKind, TimeChart};
 use crate::ui::codec_details::codec_details_card;
+use crate::ui::{self, ButtonKind, IconName, icon};
 
 /// The microphone since the call link's samples began (the window shown)
 struct Mic {
@@ -77,12 +82,30 @@ fn drop_status(v: f64) -> Status {
 
 pub struct StreamPanel {
     hover: Entity<ChartHover>,
+    resyncing: bool,
 }
 
 impl StreamPanel {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> StreamPanel {
         want_link(cx);
-        StreamPanel { hover: ChartGroup::hover_for(cx) }
+        StreamPanel { hover: ChartGroup::hover_for(cx), resyncing: false }
+    }
+
+    fn resync(&mut self, cx: &mut Context<Self>) {
+        self.resyncing = true;
+        cx.notify();
+        let task = app::run(app::request::<serde_json::Value>(Method::StreamResync, cx), cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let ok = task.await.is_some();
+            let _ = this.update(cx, |this, cx| {
+                this.resyncing = false;
+                if ok {
+                    app::notify(t("ui.stream.resynced"), NoticeKind::Info, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
@@ -202,9 +225,48 @@ impl Render for StreamPanel {
         }
 
         let queue_st = live.as_ref().map(queue_status);
+        let can_resync = link.streaming() && link.le().is_none();
+        let send_header = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(theme::S2)
+            .child(heading(t("quality.section_send")))
+            .when(can_resync, |d| {
+                d.child(
+                    ui::button("stream-resync", t("ui.settings.resync_key"), ButtonKind::Default)
+                        .icon(icon(IconName::ArrowSync))
+                        .tooltip(t("ui.settings.resync_key_hint"))
+                        .loading(self.resyncing)
+                        .disabled(self.resyncing)
+                        .on_click(cx.listener(|this, _, _, cx| this.resync(cx))),
+                )
+            });
+        let classic_lat = (link.le().is_none() && voice.is_none()).then(|| classic_latency(live.as_ref())).flatten();
+        let classic_parts = classic_lat.map(|c| {
+            let text = match c.device {
+                Some(dev) => t!("ui.diag.classic_latency_parts", ms_fine(c.queue), ms_fine(c.backlog), ms_fine(dev)),
+                None => t!("ui.diag.classic_latency_parts_no_dev", ms_fine(c.queue), ms_fine(c.backlog)),
+            };
+            crate::ui::hint(text, cx).into_any_element()
+        });
+        let classic_st = classic_lat.and_then(|c| {
+            if c.device.is_some() {
+                if c.total < 150.0 {
+                    Some(Status::Good)
+                } else if c.total < 250.0 {
+                    Some(Status::Warn)
+                } else {
+                    Some(Status::Bad)
+                }
+            } else {
+                queue_st
+            }
+        });
         let send = group(cx)
             .child(rows([row(t("quality.codec"), codec_text(&link.stream), None, None, cx)]))
-            .child(heading(t("quality.section_send")))
+            .child(send_header)
             .child(rows(
                 [
                     row(
@@ -221,6 +283,15 @@ impl Render for StreamPanel {
                     row(t("quality.sink_delay"), sink_delay_text(live.as_ref()), None, None, cx),
                 ]
                 .into_iter()
+                .chain((link.le().is_none() && voice.is_none()).then(|| {
+                    row(
+                        t("ui.diag.iso_latency"),
+                        classic_lat.map_or(DASH.into(), |c| t!("ui.diag.iso_latency_value", c.total.round() as i64)),
+                        classic_st,
+                        classic_parts,
+                        cx,
+                    )
+                }))
                 .chain(developer.then(|| row(t("ui.diag.encode_load"), encode_text(live.as_ref()), None, None, cx)))
                 // Not developer-only: these say what the new settings do
                 .chain(std::iter::once(row(
@@ -256,7 +327,8 @@ impl Render for StreamPanel {
                     None,
                     cx,
                 ))),
-            ));
+            ))
+            .when(classic_lat.is_some(), |d| d.child(crate::ui::hint(t("ui.diag.classic_latency_hint"), cx)));
 
         let mut cards = vec![send];
         // What the A2DP codec runs with and what the device offered
@@ -384,5 +456,37 @@ impl Render for StreamPanel {
             .when_some(not_streaming(&link, cx), |d, n| d.child(n))
             .child(link_charts(&link, &self.hover, charts))
             .child(groups(cards))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::testing::{Answer, Harness, snapshot};
+
+    #[gpui_kit::test]
+    fn resync_button_shows_for_classic_a2dp_stream_and_sends_request(cx: &mut TestAppContext) {
+        let mut snap = snapshot();
+        snap["stream"]["state"] = json!("streaming");
+        let mut h = Harness::start(cx, snap);
+        h.answer("stream.resync", Answer::Ok(Value::Null));
+        let (w, _) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| StreamPanel::new(window, cx)));
+
+        h.on(cx, w, |window, cx| window.click("stream-resync", cx));
+        h.settle(cx);
+        assert_eq!(h.calls("stream.resync").len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn resync_button_hidden_when_idle(cx: &mut TestAppContext) {
+        let mut h = Harness::start(cx, snapshot());
+        let (w, _) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| StreamPanel::new(window, cx)));
+        h.on(cx, w, |window, _| {
+            assert!(window.try_find("stream-resync").is_none());
+        });
     }
 }

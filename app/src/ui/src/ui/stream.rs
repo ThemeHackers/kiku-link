@@ -30,6 +30,7 @@ use ipc::{
 use ui_model::format::{frame_ms, kbps, khz, percent_to_volume, volume_percent};
 use ui_model::i18n::{t, tm};
 use ui_model::links::{BugReport, bug_report_url};
+use ui_model::linkstats::stream_latency_ms;
 use ui_model::profile::AudioEntry;
 use ui_model::t;
 use ui_model::view::stream::{self as model, BatteryTone, FixAction, QualityStatus};
@@ -949,6 +950,10 @@ fn quality_now(cx: &App) -> Option<LinkQuality> {
 pub fn quality_indicator(cx: &App) -> AnyElement {
     let p = *cx.palette();
     let q = quality_now(cx);
+    let latency = {
+        let core = app::core(cx).read(cx);
+        core.snap().and_then(|snap| stream_latency_ms(&snap.stream, core.store.link().back()))
+    };
     let label = quality_label(q.as_ref());
     let (st, st_text) = match q.as_ref().map(|q| q.status) {
         Some(QualityStatus::Good) => (p.good, p.good_text),
@@ -960,6 +965,7 @@ pub fn quality_indicator(cx: &App) -> AnyElement {
     div()
         .id("quality")
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(theme::S2)
         .text_size(theme::FS_SMALL)
@@ -969,6 +975,25 @@ pub fn quality_indicator(cx: &App) -> AnyElement {
             div().w(px(3.)).h(px(14. * f32::from(n) / 4.)).rounded(px(1.)).bg(if level >= n { st } else { p.surface_3 })
         })))
         .child(label)
+        .when_some(latency, |d, (ms, has_device)| {
+            d.child(
+                div()
+                    .id("quality-latency")
+                    .px(px(6.))
+                    .py(px(1.))
+                    .rounded(theme::RADIUS)
+                    .bg(p.surface_2)
+                    .border_1()
+                    .border_color(p.border)
+                    .text_color(p.text_2)
+                    .tooltip(tip(if has_device {
+                        t("ui.home.latency_tip_full")
+                    } else {
+                        t("ui.home.latency_tip_host")
+                    }))
+                    .child(t!("ui.home.latency_ms", ms.round() as i64)),
+            )
+        })
         .into_any_element()
 }
 

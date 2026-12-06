@@ -16,6 +16,7 @@ use ipc::{
     WirelessReceiverKind,
 };
 use ui_model::i18n::{lang, t};
+use ui_model::links::wireless_docs_url;
 use ui_model::radio::{
     BLE_CHANNELS, BT_CHANNELS, BT_FIRST_MHZ, WIFI_CLEAR_CHANNELS, WIFI_HALF_WIDTH_MHZ, analyze_collisions, ap_level,
     busiest_wifi_channel, channels_in_use, parse_wifi_channels, wifi_center_mhz, wifi_covers,
@@ -30,8 +31,6 @@ use crate::host;
 use crate::theme::{self, ActivePalette as _, Palette};
 use crate::ui::charts::{Mark, ViewBox, gauge, plot, status_text};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
-
-const DOCS: &str = "https://github.com/ThemeHackers/kiku-link/blob/main/docs";
 
 // The drawing: 10 units per MHz, 2400-2490 MHz
 const X0: f64 = 2400.0;
@@ -323,10 +322,7 @@ impl Render for ChannelMap {
             cx,
         );
 
-        let docs_url = format!(
-            "{DOCS}/{}wireless.md#checklist",
-            if lang() == "en" { String::new() } else { format!("{}/", lang()) }
-        );
+        let docs_url = wireless_docs_url(lang());
         let tips = group(cx)
             .child(heading(t("ui.radio.tips")))
             .child(
@@ -362,6 +358,7 @@ impl Render for ChannelMap {
                             .on_click(cx.listener(|this, _, _, cx| this.run_scan(cx))),
                     ),
             )
+            .child(ui::muted(t("ui.radio.scan_notice"), cx))
             .when_some(scan_error, |d, e| {
                 d.child(ui::banner(BannerKind::Error, None, Some(div().child(e).into_any_element()), None, None, cx))
             })

@@ -1,18 +1,30 @@
-//! A synchronized view of recent stream health, with per-minute summary stats.
+//! A synchronized view of recent stream health, with per-minute summary stats
+//! and programmatic telemetry assessment (pipeline discontinuity & 2.4 GHz
+//! coexistence) plus focused LM Studio diagnosis.
 
-use gpui_kit::{Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window, div};
+use gpui_kit::component::{Disableable as _, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
+};
+use ui_model::ai::build_telemetry_prompt;
 use ui_model::i18n::t;
 use ui_model::linkstats::drops_per_sample;
 use ui_model::series::{capture_drops_per_sample, capture_lost_per_sample};
+use ui_model::telemetry::{self, IssueSeverity, TelemetryAssessment, TelemetryFinding, TelemetryHealth};
 use ui_model::view::charts::Status;
 use ui_model::view::diagnostics::{
     PerformanceSummary, capture_ms_text, count_text, ms_text, pct_text, performance_summary,
 };
 use ui_model::view::stream::QUALITY_QUEUE_BACKLOG_MS;
 
-use super::shared::{DASH, Link, group, heading, link_charts, rows, want_link};
+use super::shared::{DASH, Link, group, heading, link_charts, rows, shared, want_link};
+use crate::host::LmStudioRequest;
 use crate::theme::{self, ActivePalette as _};
+use crate::ui::ai;
 use crate::ui::charts::{ChartGroup, ChartHover, ChartRef, ChartSeries, RefKind, TimeChart};
+use crate::ui::{self, ButtonKind, IconName, icon};
 
 pub struct AnalysisPanel {
     hover: Entity<ChartHover>,
@@ -23,6 +35,126 @@ impl AnalysisPanel {
         want_link(cx);
         AnalysisPanel { hover: ChartGroup::hover_for(cx) }
     }
+
+    fn diagnose_telemetry(&self, assessment: TelemetryAssessment, window: &mut Window, cx: &mut Context<Self>) {
+        let (base_url, model, lang) = ai::settings_config(cx);
+        let prompt = build_telemetry_prompt(&assessment, &lang, shared(cx).mask);
+        let req = LmStudioRequest {
+            base_url,
+            model,
+            system: prompt.system,
+            user: prompt.user,
+            temperature: 0.2,
+            max_tokens: 2048,
+        };
+        ai::open_analysis_dialog(t("telemetry.ai_title"), Some(assessment.summary), req, window, cx);
+    }
+}
+
+fn telemetry_check_tile(id: &'static str, label: String, detected: bool, severe: bool, cx: &App) -> impl IntoElement {
+    let p = *cx.palette();
+    let (status_key, status_icon, color, border) = if detected {
+        if severe {
+            ("telemetry.status.detected", IconName::ErrorCircle, p.bad_text, p.bad_line)
+        } else {
+            ("telemetry.status.detected", IconName::Warning, p.warn_text, p.warn_line)
+        }
+    } else {
+        ("telemetry.status.clear", IconName::CheckmarkCircle, p.good_text, p.border)
+    };
+    let status = t(status_key);
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(format!("{label}: {status}"))
+        .flex_1()
+        .min_w(px(200.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme::S2)
+        .px(theme::S3)
+        .py(theme::S2)
+        .bg(p.surface_2)
+        .border_1()
+        .border_color(border)
+        .rounded(theme::RADIUS)
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(label)))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::S1)
+                .text_size(theme::FS_SMALL)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color)
+                .child(div().flex_none().child(icon(status_icon).small()))
+                .child(ui::text(status)),
+        )
+        .test_support()
+}
+
+fn telemetry_finding_row(f: &TelemetryFinding, cx: &App) -> impl IntoElement {
+    let p = *cx.palette();
+    let (row_icon, title_color, border_color, badge_key) = match f.severity {
+        IssueSeverity::Bad => (IconName::ErrorCircle, p.bad_text, p.bad_line, "telemetry.severity.bad"),
+        IssueSeverity::Warn => (IconName::Warning, p.warn_text, p.warn_line, "telemetry.severity.warn"),
+    };
+    let badge_bg = theme::mix(p.surface_2, title_color, 0.16);
+    div()
+        .id(f.key)
+        .role(Role::Group)
+        .aria_label(t(f.key))
+        .flex()
+        .flex_col()
+        .gap(theme::S1)
+        .px(theme::S3)
+        .py(theme::S2)
+        .bg(p.surface_2)
+        .border_1()
+        .border_color(border_color)
+        .rounded(theme::RADIUS)
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_x(theme::S3)
+                .gap_y(theme::S1)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(theme::S2)
+                        .min_w_0()
+                        .child(div().flex_none().text_color(title_color).child(icon(row_icon).small()))
+                        .child(
+                            div()
+                                .text_size(theme::FS_SMALL)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(title_color)
+                                .child(ui::text(t(f.key))),
+                        )
+                        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::mono(f.value.clone()))),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(theme::RADIUS)
+                        .bg(badge_bg)
+                        .text_size(theme::FS_SMALL)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(title_color)
+                        .child(ui::text(t(badge_key))),
+                ),
+        )
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(t(f.cause_key))))
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_3).child(ui::text(t(f.fix_key))))
+        .test_support()
 }
 
 fn queue_status(ms: u32) -> Status {
@@ -116,6 +248,9 @@ impl Render for AnalysisPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let link = Link::read(cx);
         let rate = link.rate;
+        let fallback_rate_opt = (rate > 0).then_some(rate);
+        let assessment = telemetry::assess(&link.samples, fallback_rate_opt);
+        let has_telemetry = !link.samples.is_empty();
         let summary = performance_summary(&link.samples, Some(rate));
         let fallback_rate = rate;
         let encoder_drops: Vec<Option<f64>> =
@@ -178,8 +313,115 @@ impl Render for AnalysisPanel {
             .format_value(|v, _| pct_text(v)),
         ];
 
-        let history_note =
-            div().text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(t("diag.analysis.caveat"));
+        let p = *cx.palette();
+        let (health_icon, health_color, card_border) = if !has_telemetry {
+            (IconName::Info, p.text_2, p.border)
+        } else {
+            match assessment.health {
+                TelemetryHealth::Healthy => (IconName::CheckmarkCircle, p.good_text, p.good_line),
+                TelemetryHealth::Degraded => (IconName::Warning, p.warn_text, p.warn_line),
+                TelemetryHealth::AtRisk => (IconName::ErrorCircle, p.bad_text, p.bad_line),
+            }
+        };
+        let ai_assessment = assessment.clone();
+        let ai_button = ui::button("telemetry-ai-analyze", t("telemetry.ai_button"), ButtonKind::Default)
+            .icon(icon(IconName::Beaker))
+            .disabled(!has_telemetry)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.diagnose_telemetry(ai_assessment.clone(), window, cx);
+            }));
+        let telemetry_header = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(theme::S2)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(theme::S2)
+                    .child(div().flex_none().text_color(health_color).child(icon(health_icon)))
+                    .child(heading(t("telemetry.title")))
+                    .when(has_telemetry, |d| {
+                        let badge_label = t(assessment.health.badge_key());
+                        d.child(
+                            div()
+                                .id("telemetry-health-badge")
+                                .role(Role::Group)
+                                .aria_label(badge_label.clone())
+                                .px(theme::S2)
+                                .py(px(2.))
+                                .rounded(theme::RADIUS)
+                                .bg(theme::mix(p.surface, health_color, 0.14))
+                                .text_size(theme::FS_SMALL)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(health_color)
+                                .child(ui::text(badge_label))
+                                .test_support(),
+                        )
+                    }),
+            )
+            .child(ai_button);
+        let pipeline_severe = assessment.findings.iter().any(|f| {
+            f.severity == IssueSeverity::Bad
+                && matches!(f.key, "telemetry.pipeline_discontinuous" | "telemetry.capture_lost_audio")
+        });
+        let coexistence_severe = assessment.findings.iter().any(|f| {
+            f.severity == IssueSeverity::Bad
+                && matches!(
+                    f.key,
+                    "telemetry.coexistence_airtime"
+                        | "telemetry.coexistence_queue_backlog"
+                        | "telemetry.coexistence_packet_loss"
+                )
+        });
+        let telemetry_card = group(cx)
+            .id("telemetry-card")
+            .role(Role::Group)
+            .aria_label(assessment.summary.clone())
+            .border_color(card_border)
+            .child(telemetry_header)
+            .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(assessment.summary.clone())))
+            .when(has_telemetry, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(theme::S2)
+                        .child(telemetry_check_tile(
+                            "telemetry-pipeline-status",
+                            t("telemetry.check.pipeline"),
+                            assessment.pipeline_discontinuous,
+                            pipeline_severe,
+                            cx,
+                        ))
+                        .child(telemetry_check_tile(
+                            "telemetry-coexistence-status",
+                            t("telemetry.check.coexistence"),
+                            assessment.coexistence_issue,
+                            coexistence_severe,
+                            cx,
+                        )),
+                )
+            })
+            .when(!assessment.findings.is_empty(), |d| {
+                d.child(
+                    div()
+                        .id("telemetry-findings")
+                        .role(Role::Group)
+                        .aria_label(t("telemetry.title"))
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S2)
+                        .children(assessment.findings.iter().map(|f| telemetry_finding_row(f, cx)))
+                        .test_support(),
+                )
+            })
+            .test_support();
+
+        let history_note = div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("diag.analysis.caveat"));
         let summary_card = group(cx)
             .child(heading(t("diag.analysis.summary")))
             .child(div().mt(theme::S2).child(t("diag.analysis.window")))
@@ -191,12 +433,170 @@ impl Render for AnalysisPanel {
         let summary_card = summary_card.child(summary_content);
 
         let performance_note =
-            div().text_size(theme::FS_SMALL).text_color(cx.palette().text_3).child(t("diag.analysis.synced_charts"));
+            div().text_size(theme::FS_SMALL).text_color(p.text_3).child(t("diag.analysis.synced_charts"));
 
-        div().flex().flex_col().gap(theme::S4).child(summary_card).child(performance_note).child(link_charts(
-            &link,
-            &self.hover,
-            charts,
-        ))
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S4)
+            .child(telemetry_card)
+            .child(summary_card)
+            .child(performance_note)
+            .child(link_charts(&link, &self.hover, charts))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use serde_json::json;
+    use ui_model::t;
+
+    use super::*;
+    use crate::host;
+    use crate::testing::{Harness, snapshot};
+
+    fn streaming_snapshot() -> serde_json::Value {
+        let mut snap = snapshot();
+        snap["stream"]["state"] = json!("streaming");
+        snap
+    }
+
+    #[gpui_kit::test]
+    fn telemetry_card_reports_health_findings_and_triggers_ai_diagnosis(cx: &mut TestAppContext) {
+        let seen_user = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let seen_clone = seen_user.clone();
+        let _guard = host::mock_lm_studio(
+            None,
+            Some(Box::new(move |req| {
+                *seen_clone.lock().unwrap() = req.user.clone();
+                Ok(host::LmStudioReply {
+                    model: "qwen2.5-7b-instruct".into(),
+                    content: "## Verdict\nPipeline discontinuity and 2.4 GHz congestion.".into(),
+                })
+            })),
+        );
+
+        let mut h = Harness::start(cx, streaming_snapshot());
+        let (w, _) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| AnalysisPanel::new(window, cx)));
+
+        // Empty telemetry: summary says no telemetry yet, no status tiles or findings
+        h.on(cx, w, |window, _| {
+            assert_eq!(window.find("telemetry-card").label(), Some(t("telemetry.summary.none").as_str()));
+            assert!(window.try_find("telemetry-health-badge").is_none());
+            assert!(window.try_find("telemetry-findings").is_none());
+        });
+
+        // Push a baseline sample, then a degraded/at-risk sample with capture gaps and high airtime
+        let zero_totals = json!({
+            "packets": 0,
+            "bytes": 0,
+            "dropped": 0,
+            "capture_frames": 0,
+            "capture_dropped": 0,
+            "capture_discontinuities": 0,
+            "capture_lost": 0
+        });
+        h.event(
+            cx,
+            json!({
+                "kind": "link",
+                "value": {
+                    "time_ms": 10000,
+                    "afh_avoided": "",
+                    "bytes_per_second": 120000.0,
+                    "packets_per_second": 100.0,
+                    "queue_depth": 1,
+                    "queue_ms": 15,
+                    "dropped": 0,
+                    "capture_dropped": 0,
+                    "capture_discontinuities": 0,
+                    "capture_lost": 0,
+                    "airtime": 0.30,
+                    "source_rate": 48000,
+                    "counters": {
+                        "total": {
+                            "packets": 1000,
+                            "bytes": 0,
+                            "dropped": 0,
+                            "capture_frames": 1000,
+                            "capture_dropped": 0,
+                            "capture_discontinuities": 0,
+                            "capture_lost": 0
+                        },
+                        "stream_start": zero_totals,
+                        "stream_starts": 1
+                    }
+                }
+            }),
+        );
+        h.event(
+            cx,
+            json!({
+                "kind": "link",
+                "value": {
+                    "time_ms": 60000,
+                    "afh_avoided": "",
+                    "bytes_per_second": 120000.0,
+                    "packets_per_second": 100.0,
+                    "queue_depth": 10,
+                    "queue_ms": 220,
+                    "dropped": 0,
+                    "capture_dropped": 0,
+                    "capture_discontinuities": 12,
+                    "capture_lost": 0,
+                    "airtime": 0.90,
+                    "source_rate": 48000,
+                    "counters": {
+                        "total": {
+                            "packets": 2000,
+                            "bytes": 0,
+                            "dropped": 0,
+                            "capture_frames": 2000,
+                            "capture_dropped": 0,
+                            "capture_discontinuities": 12,
+                            "capture_lost": 0
+                        },
+                        "stream_start": zero_totals,
+                        "stream_starts": 1
+                    }
+                }
+            }),
+        );
+
+        h.on(cx, w, |window, _| {
+            assert_eq!(window.find("telemetry-health-badge").label(), Some(t("telemetry.health.at_risk").as_str()));
+            assert_eq!(
+                window.find("telemetry-pipeline-status").label(),
+                Some(format!("{}: {}", t("telemetry.check.pipeline"), t("telemetry.status.detected")).as_str())
+            );
+            assert_eq!(
+                window.find("telemetry-coexistence-status").label(),
+                Some(format!("{}: {}", t("telemetry.check.coexistence"), t("telemetry.status.detected")).as_str())
+            );
+            assert!(window.try_find("telemetry-findings").is_some());
+            assert_eq!(
+                window.find("telemetry.pipeline_discontinuous").label(),
+                Some(t("telemetry.pipeline_discontinuous").as_str())
+            );
+            assert_eq!(
+                window.find("telemetry.coexistence_airtime").label(),
+                Some(t("telemetry.coexistence_airtime").as_str())
+            );
+        });
+
+        // Clicking telemetry AI button calls build_telemetry_prompt and opens the AI dialog
+        h.on(cx, w, |window, cx| window.click("telemetry-ai-analyze", cx));
+        h.on(cx, w, |window, _| {
+            assert_eq!(
+                window.find("ai-analysis-result").label(),
+                Some(t!("ai.model_used", "qwen2.5-7b-instruct").as_str())
+            );
+        });
+        let sent = seen_user.lock().unwrap().clone();
+        assert!(sent.contains("Overall health: at_risk"));
+        assert!(sent.contains("Audio Pipeline Discontinuity"));
+        assert!(sent.contains("Coexistence (2.4 GHz radio contention)"));
     }
 }

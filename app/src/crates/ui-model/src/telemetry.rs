@@ -42,7 +42,9 @@ pub struct TelemetryFinding {
     pub severity: IssueSeverity,
     /// The measured value, formatted for display.
     pub value: String,
-    /// Concrete fix the user can apply in KikuLink.
+    /// Translation key for the concrete fix shown in the UI.
+    pub fix_key: &'static str,
+    /// Concrete English fix sent to the AI prompt.
     pub fix: &'static str,
 }
 
@@ -121,7 +123,8 @@ pub fn assess(samples: &[LinkSample], fallback_rate: Option<u32>) -> TelemetryAs
             cause_key: "telemetry.cause.capture_gaps",
             severity: sev,
             value: gaps.to_string(),
-            fix: "Raise the buffer preset (Developer > Buffer) or close other audio apps; Windows is dropping captured frames.",
+            fix_key: "telemetry.fix.capture_gaps",
+            fix: "Close competing audio apps or check the capture source in Audio Devices; Windows is dropping captured frames.",
         });
     }
     if let Some(lost_ms) = stats.capture_lost_ms
@@ -134,7 +137,8 @@ pub fn assess(samples: &[LinkSample], fallback_rate: Option<u32>) -> TelemetryAs
             cause_key: "telemetry.cause.capture_lost",
             severity: sev,
             value: format!("{:.1} ms", lost_ms),
-            fix: "Switch to a less exclusive capture source or raise the buffer preset; Windows is not delivering all captured audio.",
+            fix_key: "telemetry.fix.capture_lost",
+            fix: "Switch to a non-exclusive capture source in Audio Devices or turn off Windows audio enhancements.",
         });
     }
     if let Some(dropped) = stats.capture_dropped_frames
@@ -146,7 +150,8 @@ pub fn assess(samples: &[LinkSample], fallback_rate: Option<u32>) -> TelemetryAs
             cause_key: "telemetry.cause.encoder_starved",
             severity: sev,
             value: dropped.to_string(),
-            fix: "The encoder could not keep up: lower codec quality or bitrate, or raise the buffer preset.",
+            fix_key: "telemetry.fix.encoder_starved",
+            fix: "Lower codec quality or bitrate in Codecs, or close heavy background workloads so the encoder can keep up.",
         });
     }
 
@@ -161,7 +166,8 @@ pub fn assess(samples: &[LinkSample], fallback_rate: Option<u32>) -> TelemetryAs
             cause_key: "telemetry.cause.radio_congestion",
             severity: sev,
             value: format!("{:.0}%", p95),
-            fix: "Move the Bluetooth dongle away from the Wi-Fi router, use a USB 2.0 port, or enable Wireless Guard / AFH in Developer settings.",
+            fix_key: "telemetry.fix.radio_congestion",
+            fix: "Move the Bluetooth adapter away from Wi-Fi routers and USB 3.x ports, or run Wireless Guard and adjust AFH in Diagnostics > Radio.",
         });
     }
     if let Some(p95) = stats.queue_p95_ms
@@ -174,7 +180,8 @@ pub fn assess(samples: &[LinkSample], fallback_rate: Option<u32>) -> TelemetryAs
             cause_key: "telemetry.cause.queue_backlog",
             severity: sev,
             value: format!("{:.0} ms", p95),
-            fix: "The radio cannot send packets fast enough: lower codec bitrate, enable ABR, or move away from other 2.4 GHz devices.",
+            fix_key: "telemetry.fix.queue_backlog",
+            fix: "Lower codec bitrate, turn on Adaptive Bitrate (ABR) in Codecs, or move away from 2.4 GHz interference.",
         });
     }
     if let Some(peak) = stats.encoder_load_peak_pct
@@ -186,7 +193,8 @@ pub fn assess(samples: &[LinkSample], fallback_rate: Option<u32>) -> TelemetryAs
             cause_key: "telemetry.cause.encoder_busy",
             severity: sev,
             value: format!("{:.0}%", peak),
-            fix: "Encoder is near its frame budget: lower codec quality or switch to a lighter codec (SBC, Opus).",
+            fix_key: "telemetry.fix.encoder_busy",
+            fix: "Lower codec quality in Codecs or switch to a lighter codec (such as SBC or Opus).",
         });
     }
     if let Some(loss) = stats.loss_pct
@@ -199,7 +207,8 @@ pub fn assess(samples: &[LinkSample], fallback_rate: Option<u32>) -> TelemetryAs
             cause_key: "telemetry.cause.air_loss",
             severity: sev,
             value: format!("{:.1}%", loss),
-            fix: "Packets are being damaged on the air: move closer to the headphones, change the Bluetooth channel, or enable AFH.",
+            fix_key: "telemetry.fix.air_loss",
+            fix: "Move closer to the headphones, reduce 2.4 GHz interference, or check AFH in Diagnostics > Radio.",
         });
     }
 
@@ -253,6 +262,15 @@ impl TelemetryHealth {
             TelemetryHealth::Healthy => "healthy",
             TelemetryHealth::Degraded => "degraded",
             TelemetryHealth::AtRisk => "at_risk",
+        }
+    }
+
+    /// Translation key for the status badge shown in the UI.
+    pub fn badge_key(self) -> &'static str {
+        match self {
+            TelemetryHealth::Healthy => "telemetry.health.healthy",
+            TelemetryHealth::Degraded => "telemetry.health.degraded",
+            TelemetryHealth::AtRisk => "telemetry.health.at_risk",
         }
     }
 }
@@ -364,5 +382,46 @@ mod tests {
         let a = assess(&[], None);
         assert_eq!(a.health, TelemetryHealth::Healthy);
         assert_eq!(a.summary, "No telemetry yet");
+    }
+
+    #[test]
+    fn health_badge_keys_and_finding_fix_keys_translate() {
+        for h in [TelemetryHealth::Healthy, TelemetryHealth::Degraded, TelemetryHealth::AtRisk] {
+            let key = h.badge_key();
+            assert_ne!(crate::i18n::t(key), key, "missing translation for {key}");
+        }
+        let s1 = sample_with_capture_gaps(0, 0, 0, 10_000);
+        let s2 = LinkSample {
+            time_ms: 60_000,
+            airtime: 0.90,
+            queue_ms: Some(250),
+            encode: Some(Box::new(ipc::EncodeLoad { load: 0.90, avg_us: 0.0, max_us: 0.0 })),
+            dropped: 40,
+            capture_discontinuities: Some(20),
+            capture_lost: Some(15_000),
+            capture_dropped: 100,
+            counters: Some(ipc::LinkCounters {
+                total: ipc::LinkTotals {
+                    packets: 1000,
+                    bytes: 0,
+                    dropped: 40,
+                    capture_frames: 1000,
+                    capture_dropped: 100,
+                    capture_discontinuities: 20,
+                    capture_lost: 15_000,
+                },
+                stream_start: ipc::LinkTotals::default(),
+                stream_starts: 1,
+            }),
+            source_rate: Some(48_000),
+            ..Default::default()
+        };
+        let a = assess(&[s1, s2], None);
+        assert_eq!(a.findings.len(), 7);
+        for f in &a.findings {
+            assert_ne!(crate::i18n::t(f.key), f.key, "missing translation for {}", f.key);
+            assert_ne!(crate::i18n::t(f.cause_key), f.cause_key, "missing translation for {}", f.cause_key);
+            assert_ne!(crate::i18n::t(f.fix_key), f.fix_key, "missing translation for {}", f.fix_key);
+        }
     }
 }
