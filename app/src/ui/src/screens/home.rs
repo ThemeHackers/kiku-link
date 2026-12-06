@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Mutex;
 
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -33,7 +34,7 @@ use ui_model::view::home::{
     firmware_bar, home_error, offers_add, other_radio_text, request_error_key,
 };
 
-use crate::app::{self, AdapterSection, Route, RouteName};
+use crate::app::{self, AdapterSection, NoticeKind, Route, RouteName};
 use crate::core::Core;
 use crate::screens::codecs::{choose_codec, settle, settling};
 use crate::theme::{self, ActivePalette as _};
@@ -160,6 +161,9 @@ pub struct Home {
     /// A card per device, by key: a device keeps its card (its volume, its
     /// link quality) across updates
     cards: Vec<Entity<DeviceCard>>,
+    /// Selected secondary WinUSB adapter and profile for concurrent playback
+    sec_adapter: Option<String>,
+    sec_profile: Option<String>,
 }
 
 impl Home {
@@ -179,8 +183,15 @@ impl Home {
             cx.notify();
         })
         .detach();
-        let mut this =
-            Home { core: core.clone(), req_error: None, req_error_key, hi_res: HiResBar::default(), cards: Vec::new() };
+        let mut this = Home {
+            core: core.clone(),
+            req_error: None,
+            req_error_key,
+            hi_res: HiResBar::default(),
+            cards: Vec::new(),
+            sec_adapter: None,
+            sec_profile: None,
+        };
         if let Some(snap) = core.read(cx).snap().cloned() {
             this.sync_cards(&snap, window, cx);
         }
@@ -308,7 +319,182 @@ impl Render for Home {
             .children(other_radio(&snap, cx))
             .children(hi_res)
             .child(devices)
+            .children(self.secondary_section(&snap, cx))
             .into_any_element()
+    }
+}
+
+impl Home {
+    fn secondary_section(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let sec_adapters = ui_model::view::adapter::secondary_adapters(snap);
+        if sec_adapters.is_empty() && snap.secondary_streams.is_empty() {
+            return None;
+        }
+        let free_adapters: Vec<_> = sec_adapters
+            .into_iter()
+            .filter(|a| !snap.secondary_streams.iter().any(|s| s.adapter_id.eq_ignore_ascii_case(&a.instance_id)))
+            .collect();
+        let chosen_adapter = self
+            .sec_adapter
+            .as_deref()
+            .filter(|id| free_adapters.iter().any(|a| a.instance_id == *id))
+            .map(str::to_owned)
+            .or_else(|| free_adapters.first().map(|a| a.instance_id.clone()));
+        let chosen_profile = self
+            .sec_profile
+            .as_deref()
+            .filter(|name| snap.profiles.iter().any(|p| p.name == *name))
+            .map(str::to_owned)
+            .or_else(|| {
+                snap.profiles
+                    .iter()
+                    .find(|p| snap.active_profile.as_deref() != Some(p.name.as_str()))
+                    .or_else(|| snap.profiles.first())
+                    .map(|p| p.name.clone())
+            });
+
+        let mut sec =
+            ui::section(t("ui.home.secondary_title"), None, cx).child(ui::muted(t("ui.home.secondary_hint"), cx));
+        for st in &snap.secondary_streams {
+            let id_stop = st.id.clone();
+            let id_down = st.id.clone();
+            let id_up = st.id.clone();
+            let vol = st.volume;
+            let codec_text = match st.bitrate_kbps {
+                Some(k) => format!("{} ({k} kbps)", st.codec),
+                None => st.codec.clone(),
+            };
+            sec = sec.child(
+                ui::card(cx)
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(theme::S3)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(format!("{} — {} ({})", st.device_name, st.adapter_name, st.state)),
+                            )
+                            .child(ui::muted(format!("{codec_text} · Vol {vol}%"), cx))
+                            .when_some(st.error.as_ref(), |d, err| d.child(ui::muted(err.clone(), cx))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(theme::S2)
+                            .child(ui::button(format!("sec-vol-down-{}", st.id), "-10%", ButtonKind::Default).on_click(
+                                move |_, _, cx| {
+                                    app::send(
+                                        Method::SecondaryVolume { id: id_down.clone(), volume: vol.saturating_sub(10) },
+                                        cx,
+                                    );
+                                },
+                            ))
+                            .child(ui::button(format!("sec-vol-up-{}", st.id), "+10%", ButtonKind::Default).on_click(
+                                move |_, _, cx| {
+                                    app::send(
+                                        Method::SecondaryVolume {
+                                            id: id_up.clone(),
+                                            volume: vol.saturating_add(10).min(100),
+                                        },
+                                        cx,
+                                    );
+                                },
+                            ))
+                            .child(
+                                ui::button(
+                                    format!("sec-stop-{}", st.id),
+                                    t("ui.stream.disconnect"),
+                                    ButtonKind::Danger,
+                                )
+                                .on_click(move |_, _, cx| {
+                                    app::send(Method::SecondaryStop { id: id_stop.clone() }, cx);
+                                }),
+                            ),
+                    ),
+            );
+        }
+
+        if !free_adapters.is_empty() && !snap.profiles.is_empty() {
+            let adapter_choices: Vec<ui::Choice<String>> = free_adapters
+                .iter()
+                .map(|a| {
+                    let label = if a.display_name.is_empty() { a.device_name.clone() } else { a.display_name.clone() };
+                    ui::Choice::new(a.instance_id.clone(), label)
+                })
+                .collect();
+            let profile_choices: Vec<ui::Choice<String>> = snap
+                .profiles
+                .iter()
+                .map(|p| ui::Choice::new(p.name.clone(), format!("{} ({})", p.name, p.device_name)))
+                .collect();
+            let sel_adapter = chosen_adapter.clone().unwrap_or_default();
+            let sel_profile = chosen_profile.clone().unwrap_or_default();
+            let start_adapter = chosen_adapter.clone();
+            let start_profile = chosen_profile.clone();
+
+            sec = sec.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_end()
+                    .gap(theme::S3)
+                    .child(ui::field(
+                        t("ui.home.secondary_adapter"),
+                        None,
+                        None,
+                        ui::select_labelled(
+                            "secondary-adapter",
+                            t("ui.home.secondary_adapter"),
+                            &sel_adapter,
+                            adapter_choices,
+                            false,
+                            cx.listener(|this, v: &String, _, cx| {
+                                this.sec_adapter = Some(v.clone());
+                                cx.notify();
+                            }),
+                        ),
+                        cx,
+                    ))
+                    .child(ui::field(
+                        t("ui.home.secondary_profile"),
+                        None,
+                        None,
+                        ui::select_labelled(
+                            "secondary-profile",
+                            t("ui.home.secondary_profile"),
+                            &sel_profile,
+                            profile_choices,
+                            false,
+                            cx.listener(|this, v: &String, _, cx| {
+                                this.sec_profile = Some(v.clone());
+                                cx.notify();
+                            }),
+                        ),
+                        cx,
+                    ))
+                    .child(
+                        ui::button("secondary-start", t("ui.home.secondary_start"), ButtonKind::Strong)
+                            .disabled(start_adapter.is_none() || start_profile.is_none())
+                            .on_click(move |_, _, cx| {
+                                if let (Some(profile), Some(adapter_id)) =
+                                    (start_profile.clone(), start_adapter.clone())
+                                {
+                                    app::send(Method::SecondaryStart { profile, adapter_id }, cx);
+                                }
+                            }),
+                    ),
+            );
+        }
+
+        Some(sec.into_any_element())
     }
 }
 
@@ -323,6 +509,7 @@ pub struct DeviceCard {
     entry: EntryByKey,
     on_error: OnError,
     busy: bool,
+    resyncing: bool,
     /// Its own volume while it is the one in use, disabled on the others
     volume: Entity<VolumeControl>,
     /// The link quality while it streams
@@ -339,8 +526,15 @@ impl DeviceCard {
             cx.notify();
         })
         .detach();
-        let mut this =
-            DeviceCard { entry: EntryByKey::new(key.clone()), key, on_error, busy: false, volume, link: None };
+        let mut this = DeviceCard {
+            entry: EntryByKey::new(key.clone()),
+            key,
+            on_error,
+            busy: false,
+            resyncing: false,
+            volume,
+            link: None,
+        };
         let live = this.card(cx).is_some_and(|(_, c)| c.live);
         this.volume.update(cx, |v, cx| v.set_off(!live, cx));
         this
@@ -370,6 +564,23 @@ impl DeviceCard {
             if let Err(e) = result {
                 cx.update(|cx| on_error(e, cx));
             }
+        })
+        .detach();
+    }
+
+    fn resync(&mut self, cx: &mut Context<Self>) {
+        self.resyncing = true;
+        cx.notify();
+        let task = app::run(app::request::<serde_json::Value>(Method::StreamResync, cx), cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let ok = task.await.is_some();
+            let _ = this.update(cx, |this, cx| {
+                this.resyncing = false;
+                if ok {
+                    app::notify(t("ui.stream.resynced"), NoticeKind::Info, cx);
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -549,6 +760,33 @@ impl Render for DeviceCard {
             .disabled(self.busy)
             .on_click(cx.listener(|this, _, _, cx| this.press(cx)));
 
+        // Classic A2DP streams can reset built-up playout delay without disconnecting
+        let can_resync = card.state == StreamState::Streaming
+            && !entry.le_audio
+            && stream.info.as_ref().is_none_or(|i| i.le.is_none());
+        let actions = if can_resync {
+            let resync = Button::new(SharedString::from(format!("resync-{key}")))
+                .icon(icon(IconName::ArrowSync))
+                .h(px(44.))
+                .w(px(44.))
+                .flex_none()
+                .rounded(theme::RADIUS)
+                .accessibility_label(t("ui.settings.resync_key"))
+                .tooltip(format!("{}\n{}", t("ui.settings.resync_key"), t("ui.settings.resync_key_hint")))
+                .loading(self.resyncing)
+                .disabled(self.busy || self.resyncing)
+                .on_click(cx.listener(|this, _, _, cx| this.resync(cx)));
+            div()
+                .mt_auto()
+                .flex()
+                .items_center()
+                .gap(theme::S2)
+                .child(div().flex_1().min_w_0().child(button))
+                .child(resync)
+        } else {
+            div().mt_auto().child(button)
+        };
+
         ui::card(cx)
             .h_full()
             .p(theme::S5)
@@ -557,7 +795,7 @@ impl Render for DeviceCard {
             .children(earbuds)
             .child(self.volume.clone())
             .children(link)
-            .child(div().mt_auto().child(button))
+            .child(actions)
             .into_any_element()
     }
 }

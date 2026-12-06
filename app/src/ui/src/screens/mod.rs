@@ -23,6 +23,7 @@ pub mod settings;
 pub mod setup;
 pub mod status;
 pub mod tws;
+pub mod verify;
 
 use gpui_kit::{AnyView, App, AppContext as _, Window};
 

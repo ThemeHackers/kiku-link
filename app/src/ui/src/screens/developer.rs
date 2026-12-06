@@ -39,6 +39,7 @@ use crate::screens::hid_host::HidSection;
 use crate::screens::measure::Measure;
 use crate::screens::receiver_test::ReceiverTest;
 use crate::screens::tws::Tws;
+use crate::screens::verify::VerifyTab;
 use crate::theme;
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 
@@ -55,6 +56,7 @@ enum Tab {
     Chip,
     Measure,
     Debug,
+    Verify,
 }
 
 /// A text field bound to a setting: shows the saved value, saves what is
@@ -177,6 +179,7 @@ pub struct Developer {
     tws: Option<Entity<Tws>>,
     chip: Option<Entity<ChipTools>>,
     measure: Option<Entity<Measure>>,
+    verify: Option<Entity<VerifyTab>>,
     keys_chosen: Option<String>,
     keys_busy: bool,
     keys_result: Option<KeysComparison>,
@@ -238,6 +241,7 @@ impl Developer {
             tws: None,
             chip: None,
             measure: None,
+            verify: None,
             keys_chosen: None,
             keys_busy: false,
             keys_result: None,
@@ -256,6 +260,7 @@ impl Developer {
                 "chip" => Tab::Chip,
                 "measure" => Tab::Measure,
                 "debug" => Tab::Debug,
+                "verify" => Tab::Verify,
                 _ => Tab::App,
             };
             this.select_tab(tab, window, cx);
@@ -305,6 +310,7 @@ impl Developer {
         self.tws = (tab == Tab::Tws).then(|| cx.new(|cx| Tws::new(window, cx)));
         self.chip = (tab == Tab::Chip).then(|| cx.new(|cx| ChipTools::new(window, cx)));
         self.measure = (tab == Tab::Measure).then(|| cx.new(|cx| Measure::new(window, cx)));
+        self.verify = (tab == Tab::Verify).then(|| cx.new(VerifyTab::new));
         cx.notify();
     }
 
@@ -1120,6 +1126,7 @@ impl Render for Developer {
             Choice::new(Tab::Chip, t("ui.dev.chip")).icon(IconName::UsbStick),
             Choice::new(Tab::Measure, t("ui.dev.measure")).icon(IconName::Flash),
             Choice::new(Tab::Debug, t("ui.dev.debug")).icon(IconName::Layer),
+            Choice::new(Tab::Verify, t("ui.dev.verify_tab")).icon(IconName::CheckmarkCircle),
         ];
         let panel: AnyElement = match self.tab {
             Tab::App => self.app_tab(&snap.settings, cx).into_any_element(),
@@ -1132,6 +1139,7 @@ impl Render for Developer {
             Tab::Chip => self.chip.clone().map_or_else(|| div().into_any_element(), |c| c.into_any_element()),
             Tab::Measure => self.measure.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
             Tab::Debug => self.debug_tab(&snap, cx).into_any_element(),
+            Tab::Verify => self.verify.clone().map_or_else(|| div().into_any_element(), |v| v.into_any_element()),
         };
         ui::page("developer", t("ui.nav.developer"))
             .child(ui::tab_bar(

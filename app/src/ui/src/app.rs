@@ -238,10 +238,10 @@ pub fn send(method: Method, cx: &App) {
 
 // ---- Settings ------------------------------------------------------------------
 
-/// The Volume Mixer (screen, flyout list, output mute): Developer > Volume
-/// Mixer on, in developer mode (issue #86)
+/// The Volume Mixer (screen, flyout list, output mute): available whenever
+/// Settings > Volume Mixer is enabled.
 pub fn mixer_shown(s: Option<&Settings>) -> bool {
-    s.is_some_and(|s| s.developer_mode && s.volume_mixer)
+    s.is_some_and(|s| s.volume_mixer)
 }
 
 /// The Output and Input Source lists offer every device (each output, the
@@ -251,12 +251,10 @@ pub fn all_audio_devices(s: Option<&Settings>) -> bool {
     s.is_some_and(|s| s.developer_mode && s.all_audio_devices)
 }
 
-/// A device's "Set as Windows default output/input while connected" in
-/// force: shown and as saved in developer mode, on for everyone else (issue
-/// #86: apps without an output picker and the microphone need them; the
-/// core does the same)
-pub fn devices_switch_shown(s: Option<&Settings>) -> bool {
-    s.is_some_and(|s| s.developer_mode)
+/// A device's "Set as Windows default output/input while connected" switch is
+/// promoted to all end users (respects each device/profile's stored setting).
+pub fn devices_switch_shown(_s: Option<&Settings>) -> bool {
+    true
 }
 
 /// A capture mode the default output switch applies to: a virtual or a
@@ -265,8 +263,8 @@ pub fn switchable_source(mode: &str) -> bool {
     mode == "virtual" || mode == "output"
 }
 
-pub fn default_device_switch(s: Option<&Settings>, saved: Option<bool>) -> bool {
-    saved != Some(false) || !devices_switch_shown(s)
+pub fn default_device_switch(_s: Option<&Settings>, saved: Option<bool>) -> bool {
+    saved != Some(false)
 }
 
 /// Changes some settings: the core takes the whole object and sends it back

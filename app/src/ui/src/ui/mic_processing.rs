@@ -22,6 +22,7 @@ use gpui_kit::{
 };
 use ipc::MicProcessing;
 use ui_model::i18n::t;
+use ui_model::profile::{MicPreset, matching_mic_preset, mic_preset_values};
 use ui_model::view::mic_processing::{
     MIC_GAIN_RANGE, MIC_GATE_RANGE, MIC_SUPPRESSION_RANGE, MicSetting, gain_text, gate_shown, gate_text,
     mic_processing_on, slider_shown, sliders_disabled, suppression_text, with_setting,
@@ -395,7 +396,24 @@ impl Render for MicProcessingControls {
             }
             return out;
         }
-        let mut out = div().flex().flex_col().child(ui::toggle(
+        let preset = matching_mic_preset(&p);
+        let this_p = cx.entity().downgrade();
+        let presets_row = ui::setting_row(cx).child(div().child(t("ui.mic_presets"))).child(ui::segmented(
+            "mic-preset",
+            &preset,
+            vec![
+                ui::Choice::new(MicPreset::Natural, t("ui.mic_preset_natural")),
+                ui::Choice::new(MicPreset::Gaming, t("ui.mic_preset_gaming")),
+                ui::Choice::new(MicPreset::Meeting, t("ui.mic_preset_meeting")),
+            ],
+            move |m: &MicPreset, _, cx| {
+                let target = mic_preset_values(*m);
+                let _ = this_p.update(cx, |this, cx| {
+                    (this.on_change)(target, cx).detach();
+                });
+            },
+        ));
+        let mut out = div().flex().flex_col().child(presets_row).child(ui::toggle(
             "mic-processing-enable",
             t("ui.mic_processing_enable"),
             None,

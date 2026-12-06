@@ -14,8 +14,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, Context, Div, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Task, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, AsyncApp, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
+    TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use ipc::{Device, HidCheck, HidCounts, HidDevice, HidPasskey, HidRolledBack, HidStatus, Method};
 use ui_model::i18n::t;
@@ -327,6 +328,8 @@ pub struct HidDevices {
     working: Option<String>,
     scanned: bool,
     checks: Vec<SeenCheck>,
+    profiler: Option<ipc::HidProfilerStats>,
+    ll_busy: bool,
     _counts: Task<()>,
     _ticker: Task<()>,
 }
@@ -339,14 +342,25 @@ impl HidDevices {
             cx.notify();
         })
         .detach();
-        // The counts, now and every COUNTS_EVERY_MS while on screen
+        // The counts and latency profiler, now and every COUNTS_EVERY_MS while on screen
         let counts = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
-                let Ok(task) = this.update(cx, |_, cx| app::request::<HidStatus>(Method::HidStatus, cx)) else { break };
-                let counts = task.await.ok().and_then(|s| s.counts);
+                let Ok((t_status, t_prof)) = this.update(cx, |_, cx| {
+                    (
+                        app::request::<HidStatus>(Method::HidStatus, cx),
+                        app::request::<ipc::HidProfilerStats>(Method::HidProfiler, cx),
+                    )
+                }) else {
+                    break;
+                };
+                let status_res = t_status.await;
+                let prof_res = t_prof.await;
+                let counts = status_res.ok().and_then(|s| s.counts);
+                let profiler = prof_res.ok();
                 if this
                     .update(cx, |this, cx| {
                         this.counts = counts;
+                        this.profiler = profiler;
                         cx.notify();
                     })
                     .is_err()
@@ -376,6 +390,8 @@ impl HidDevices {
             working: None,
             scanned: false,
             checks: Vec::new(),
+            profiler: None,
+            ll_busy: false,
             _counts: counts,
             _ticker: ticker,
         };
@@ -620,7 +636,80 @@ impl Render for HidDevices {
                 d.child(ui::hint(t("ui.dev.hid_found_none"), cx))
             })
             .when_some(self.counts, |d, c| {
-                d.child(ui::hint(t!("ui.dev.hid_counts", c.reports, c.injected, c.blocked), cx))
+                d.child(ui::hint(t!("ui.dev.hid_counts", c.reports, c.injected, c.blocked), cx)).when(
+                    c.undecoded > 0 || c.refused > 0,
+                    |d| {
+                        let issues = t!("ui.dev.hid_issues", c.undecoded, c.refused);
+                        d.child(
+                            div()
+                                .id("hid-issues")
+                                .role(Role::Group)
+                                .aria_label(issues.clone())
+                                .text_size(theme::FS_SMALL)
+                                .text_color(cx.palette().warn_text)
+                                .child(issues)
+                                .test_support(),
+                        )
+                    },
+                )
+            })
+            .when_some(self.profiler.as_ref(), |d, prof| {
+                let tier = ui_model::view::hid::hid_profiler_tier(prof);
+                let le_txt = prof.le_interval_ms.map(|ms| format!(" · LE {ms:.1} ms")).unwrap_or_default();
+                let buckets = format!(
+                    "<=10ms: {} | 10-20ms: {} | 20-40ms: {} | >40ms: {}",
+                    prof.buckets.first().copied().unwrap_or(0),
+                    prof.buckets.get(1).copied().unwrap_or(0),
+                    prof.buckets.get(2).copied().unwrap_or(0),
+                    prof.buckets.get(3).copied().unwrap_or(0),
+                );
+                d.child(
+                    ui::card(cx)
+                        .gap(theme::S1)
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
+                            "{} ({tier}) — {:.0} Hz · avg {:.1} ms · p99 {:.1} ms · max {:.1} ms{le_txt}",
+                            t("ui.dev.hid_profiler"),
+                            prof.rate_hz,
+                            prof.avg_ms,
+                            prof.p99_ms,
+                            prof.max_ms,
+                        )))
+                        .child(ui::muted(buckets, cx))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(theme::S2)
+                                .child(
+                                    ui::button("hid-prof-reset", t("ui.dev.hid_profiler_reset"), ButtonKind::Default)
+                                        .on_click(|_, _, cx| app::send(Method::HidProfilerReset, cx)),
+                                )
+                                .child(
+                                    ui::button("hid-req-75ms", t("ui.dev.hid_request_75ms"), ButtonKind::Default)
+                                        .loading(self.ll_busy)
+                                        .disabled(self.ll_busy)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.ll_busy = true;
+                                            cx.notify();
+                                            let task = app::run(
+                                                app::request::<serde_json::Value>(
+                                                    Method::HidRequestLowLatency { address: None },
+                                                    cx,
+                                                ),
+                                                cx,
+                                            );
+                                            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                                                task.await;
+                                                let _ = this.update(cx, |this, cx| {
+                                                    this.ll_busy = false;
+                                                    cx.notify();
+                                                });
+                                            })
+                                            .detach();
+                                        })),
+                                ),
+                        ),
+                )
             })
             .into_any_element()
     }

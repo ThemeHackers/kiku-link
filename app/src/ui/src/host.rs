@@ -14,6 +14,7 @@ pub use ui_host::lm_studio::{
     LmStudioError,
 };
 use ui_host::service::{Outcome, Route};
+use ui_host::uninstall::{UninstallOutcome as HostUninstallOutcome, UninstallPlan as HostUninstallPlan};
 use ui_host::update::Phase;
 
 use crate::app::{self, NoticeKind};
@@ -380,6 +381,103 @@ pub fn service_setup(action: ServiceAction, remove_data: bool, cx: &App) -> Task
             },
             Ok(Err(detail)) => not_started(detail),
             Err(_) => not_started(String::new()),
+        }
+    })
+}
+
+/// What clean uninstallation would remove on this PC.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UninstallPlan {
+    pub installed: bool,
+    pub service_installed: bool,
+    pub drivers_to_restore: bool,
+    pub has_cables: bool,
+}
+
+impl UninstallPlan {
+    pub fn needs_elevation(self, remove_cables: bool) -> bool {
+        self.service_installed || self.drivers_to_restore || (remove_cables && self.has_cables)
+    }
+}
+
+impl From<HostUninstallPlan> for UninstallPlan {
+    fn from(p: HostUninstallPlan) -> Self {
+        UninstallPlan {
+            installed: p.installed,
+            service_installed: p.service_installed,
+            drivers_to_restore: p.drivers_to_restore,
+            has_cables: p.has_cables,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UninstallOutcome {
+    Done { portable: bool },
+    Declined,
+    Failed { code: u32 },
+    NotStarted { detail: String },
+}
+
+#[cfg(test)]
+type UninstallPlanMock = Box<dyn Fn() -> UninstallPlan + Send + Sync>;
+#[cfg(test)]
+type CleanUninstallMock = Box<dyn Fn(bool) -> UninstallOutcome + Send + Sync>;
+
+#[cfg(test)]
+static UNINSTALL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(test)]
+static UNINSTALL_PLAN_MOCK: std::sync::Mutex<Option<UninstallPlanMock>> = std::sync::Mutex::new(None);
+#[cfg(test)]
+static CLEAN_UNINSTALL_MOCK: std::sync::Mutex<Option<CleanUninstallMock>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+pub struct UninstallMockGuard {
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl Drop for UninstallMockGuard {
+    fn drop(&mut self) {
+        *UNINSTALL_PLAN_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *CLEAN_UNINSTALL_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+#[cfg(test)]
+pub fn mock_uninstall(plan: Option<UninstallPlanMock>, run: Option<CleanUninstallMock>) -> UninstallMockGuard {
+    let lock = UNINSTALL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    *UNINSTALL_PLAN_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = plan;
+    *CLEAN_UNINSTALL_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = run;
+    UninstallMockGuard { _lock: lock }
+}
+
+pub fn uninstall_plan(cx: &App) -> Task<UninstallPlan> {
+    #[cfg(test)]
+    if let Some(mock) = UNINSTALL_PLAN_MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Task::ready(mock());
+    }
+    let Some(host) = backend(cx) else { return Task::ready(UninstallPlan::default()) };
+    let rx = host.uninstall_plan();
+    cx.background_spawn(async move { rx.await.map(Into::into).unwrap_or_default() })
+}
+
+pub fn clean_uninstall(remove_cables: bool, cx: &App) -> Task<UninstallOutcome> {
+    #[cfg(test)]
+    if let Some(mock) = CLEAN_UNINSTALL_MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Task::ready(mock(remove_cables));
+    }
+    let Some(host) = backend(cx) else {
+        return Task::ready(UninstallOutcome::NotStarted { detail: String::new() });
+    };
+    let rx = host.clean_uninstall(remove_cables);
+    cx.background_spawn(async move {
+        match rx.await {
+            Ok(HostUninstallOutcome::Done { portable }) => UninstallOutcome::Done { portable },
+            Ok(HostUninstallOutcome::Declined) => UninstallOutcome::Declined,
+            Ok(HostUninstallOutcome::Failed { code }) => UninstallOutcome::Failed { code },
+            Ok(HostUninstallOutcome::NotStarted { detail }) => UninstallOutcome::NotStarted { detail },
+            Err(_) => UninstallOutcome::NotStarted { detail: String::new() },
         }
     })
 }

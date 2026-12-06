@@ -282,5 +282,20 @@ impl Render for InputSource {
                 d.child(field_warn(t!("capture.hifi_rates_differ", play, rec), true, cx))
             })
             .when(v.plays_default, |d| d.child(field_warn(t("capture.mic_is_default_output"), true, cx)))
+            .when(!off && !v.no_output && !v.loops, |d| {
+                d.child(
+                    div().flex().items_center().justify_between().gap(theme::S2).child(
+                        super::button(
+                            format!("mic-check-{}", self.props.device.address),
+                            t("ui.mic_check_open"),
+                            super::ButtonKind::Default,
+                        )
+                        .on_click(|_, _, cx| {
+                            crate::screens::diagnostics::shared::update_shared(cx, |s| s.requested_tab = Some("mic"));
+                            app::navigate(crate::app::RouteName::Diagnostics, cx);
+                        }),
+                    ),
+                )
+            })
     }
 }

@@ -4,19 +4,22 @@
 //! are chosen per profile.)
 
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
-use ipc::{Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings, Snapshot, UpdateState};
+use ipc::{Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings, SettingsApplied, Snapshot, UpdateState};
 use ui_model::i18n::{LANGUAGES, t, tm};
 use ui_model::t;
 
 use crate::app::{self, NoticeKind};
 use crate::core::Core;
-use crate::host::{self, HostState, LM_STUDIO_DEFAULT_URL, UpdatePhase, UpdateUnavailable};
+use crate::host::{
+    self, HostState, LM_STUDIO_DEFAULT_URL, UninstallOutcome, UninstallPlan, UpdatePhase, UpdateUnavailable,
+};
 use crate::theme;
 use crate::ui::ai;
 use crate::ui::dialog::{self, Question};
@@ -95,9 +98,12 @@ fn eq_preset_label(preset: u32) -> String {
     }
 }
 
-/// The keys offered for the stream restart (Settings > Shortcut keys); one
-/// saved by hand that is not among them is offered too
+/// Key choices offered per hotkey action; any custom value saved by hand is included too.
 const RESYNC_KEYS: &[&str] = &["ctrl+alt+r", "ctrl+alt+s", "ctrl+shift+f9", "ctrl+alt+f12"];
+const CONNECT_KEYS: &[&str] = &["ctrl+alt+c", "ctrl+alt+k", "ctrl+shift+c"];
+const LOW_LATENCY_KEYS: &[&str] = &["ctrl+alt+l", "ctrl+shift+l", "ctrl+alt+g"];
+const EQ_CYCLE_KEYS: &[&str] = &["ctrl+alt+e", "ctrl+shift+e", "ctrl+alt+q"];
+const MIC_MUTE_KEYS: &[&str] = &["ctrl+alt+m", "ctrl+shift+m", "ctrl+alt+n"];
 
 /// "ctrl+alt+r" as shown: "Ctrl+Alt+R"
 fn key_label(spec: &str) -> String {
@@ -113,30 +119,28 @@ fn key_label(spec: &str) -> String {
         .join("+")
 }
 
-/// The stream restart key (stream.resync): none or one of [`RESYNC_KEYS`]
-fn resync_key_choice(settings: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
-    let mut keys: Vec<&str> = RESYNC_KEYS.to_vec();
-    let saved = settings.resync_hotkey.as_str();
-    if !saved.is_empty() && !keys.contains(&saved) {
-        keys.push(saved);
+fn hotkey_choice<F: Fn(String, &mut App) + 'static>(
+    id: &'static str,
+    title: String,
+    hint: String,
+    current: &str,
+    defaults: &[&str],
+    on_pick: F,
+    cx: &App,
+) -> impl IntoElement + use<F> {
+    let mut keys: Vec<&str> = defaults.to_vec();
+    if !current.is_empty() && !keys.contains(&current) {
+        keys.push(current);
     }
     let mut choices = vec![Choice::new(String::new(), t("ui.settings.resync_key_none"))];
     choices.extend(keys.into_iter().map(|k| Choice::new(k.to_owned(), key_label(k))));
     ui::field(
-        t("ui.settings.resync_key"),
-        Some(t("ui.settings.resync_key_hint").into()),
+        title.clone(),
+        Some(hint.into()),
         None,
-        ui::select_labelled(
-            "resync-key",
-            t("ui.settings.resync_key"),
-            &settings.resync_hotkey,
-            choices,
-            false,
-            |v: &String, _, cx| {
-                let v = v.clone();
-                app::save_settings(move |s| s.resync_hotkey = v, cx);
-            },
-        ),
+        ui::select_labelled(id, title, &current.to_string(), choices, false, move |v: &String, _, cx| {
+            on_pick(v.clone(), cx);
+        }),
         cx,
     )
 }
@@ -157,6 +161,10 @@ pub struct Settings {
     lm_models: Vec<String>,
     lm_testing: bool,
     lm_status: Option<Result<usize, String>>,
+    uninstall_loading: bool,
+    rule_exe: Entity<InputState>,
+    rule_eq: u32,
+    rule_ll: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -166,6 +174,7 @@ impl Settings {
         let host = host::state(cx);
         let mut subs = vec![cx.observe(&core, |_, _, cx| cx.notify()), cx.observe(&host, |_, _, cx| cx.notify())];
         let lm_url = cx.new(|cx| InputState::new(window, cx).placeholder(LM_STUDIO_DEFAULT_URL));
+        let rule_exe = cx.new(|cx| InputState::new(window, cx).placeholder("cs2.exe"));
         subs.push(cx.subscribe_in(&lm_url, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.save_lm_url(cx);
@@ -179,6 +188,10 @@ impl Settings {
             lm_models: Vec::new(),
             lm_testing: false,
             lm_status: None,
+            uninstall_loading: false,
+            rule_exe,
+            rule_eq: 1,
+            rule_ll: true,
             _subs: subs,
         }
     }
@@ -396,7 +409,102 @@ impl Settings {
         let thresholds: Vec<Choice<i32>> =
             SIGNAL_ALERT_THRESHOLDS.iter().map(|v| Choice::new(*v, t!("ui.diag.signal_value", *v))).collect();
         let presets: Vec<Choice<u32>> = (0..=5).map(|p| Choice::new(p, eq_preset_label(p))).collect();
+        let duck_levels: Vec<Choice<u8>> =
+            [25u8, 50, 75].into_iter().map(|p| Choice::new(p, t!("ui.settings.ducking_level", p))).collect();
+        let idle_choices: Vec<Choice<u16>> = [0u16, 5, 10, 15, 30, 60]
+            .into_iter()
+            .map(|m| {
+                let label = if m == 0 {
+                    t("ui.settings.idle_disconnect_off")
+                } else {
+                    t!("ui.settings.idle_disconnect_min", m)
+                };
+                Choice::new(m, label)
+            })
+            .collect();
         ui::section(t("ui.settings.sound_and_alerts"), None, cx)
+            .child(ui::toggle(
+                "volume-mixer",
+                t("ui.settings.volume_mixer"),
+                Some(t("ui.settings.volume_mixer_hint").into()),
+                s.volume_mixer,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.volume_mixer = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "mute-output",
+                t("ui.settings.mute_output"),
+                Some(t("ui.settings.mute_output_hint").into()),
+                s.mute_output,
+                !s.volume_mixer,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.mute_output = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "match-source",
+                t("ui.settings.match_source"),
+                Some(t("ui.settings.match_source_hint").into()),
+                s.match_source,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.match_source = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "mic-ducking",
+                t("ui.settings.mic_ducking"),
+                Some(t("ui.settings.mic_ducking_hint").into()),
+                s.mic_ducking_enabled,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.mic_ducking_enabled = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::field(
+                t("ui.settings.ducking_percent"),
+                None,
+                None,
+                ui::select_labelled(
+                    "ducking-percent",
+                    t("ui.settings.ducking_percent"),
+                    &s.mic_ducking_percent,
+                    duck_levels,
+                    !s.mic_ducking_enabled,
+                    |v: &u8, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.mic_ducking_percent = v, cx);
+                    },
+                ),
+                cx,
+            ))
+            .child(ui::field(
+                t("ui.settings.idle_disconnect"),
+                Some(t("ui.settings.idle_disconnect_hint").into()),
+                None,
+                ui::select_labelled(
+                    "idle-disconnect",
+                    t("ui.settings.idle_disconnect"),
+                    &s.idle_disconnect_minutes,
+                    idle_choices,
+                    false,
+                    |v: &u16, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.idle_disconnect_minutes = v, cx);
+                    },
+                ),
+                cx,
+            ))
             .child(ui::toggle(
                 "signal-alert-enabled",
                 t("settings.signal_alert_enabled"),
@@ -458,7 +566,141 @@ impl Settings {
     }
 
     fn shortcuts(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
-        ui::section(t("ui.settings.shortcuts"), None, cx).child(resync_key_choice(s, cx))
+        ui::section(t("ui.settings.shortcuts"), None, cx)
+            .child(hotkey_choice(
+                "resync-key",
+                t("ui.settings.resync_key"),
+                t("ui.settings.resync_key_hint"),
+                &s.resync_hotkey,
+                RESYNC_KEYS,
+                |v, cx| app::save_settings(move |s| s.resync_hotkey = v, cx),
+                cx,
+            ))
+            .child(hotkey_choice(
+                "connect-key",
+                t("ui.settings.connect_key"),
+                t("ui.settings.connect_key_hint"),
+                &s.connect_hotkey,
+                CONNECT_KEYS,
+                |v, cx| app::save_settings(move |s| s.connect_hotkey = v, cx),
+                cx,
+            ))
+            .child(hotkey_choice(
+                "low-latency-key",
+                t("ui.settings.low_latency_key"),
+                t("ui.settings.low_latency_key_hint"),
+                &s.low_latency_hotkey,
+                LOW_LATENCY_KEYS,
+                |v, cx| app::save_settings(move |s| s.low_latency_hotkey = v, cx),
+                cx,
+            ))
+            .child(hotkey_choice(
+                "eq-cycle-key",
+                t("ui.settings.eq_cycle_key"),
+                t("ui.settings.eq_cycle_key_hint"),
+                &s.eq_cycle_hotkey,
+                EQ_CYCLE_KEYS,
+                |v, cx| app::save_settings(move |s| s.eq_cycle_hotkey = v, cx),
+                cx,
+            ))
+            .child(hotkey_choice(
+                "mic-mute-key",
+                t("ui.settings.mic_mute_key"),
+                t("ui.settings.mic_mute_key_hint"),
+                &s.mic_mute_hotkey,
+                MIC_MUTE_KEYS,
+                |v, cx| app::save_settings(move |s| s.mic_mute_hotkey = v, cx),
+                cx,
+            ))
+    }
+
+    fn app_rules(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let eq_choices: Vec<Choice<u32>> = (0..=5).map(|p| Choice::new(p, eq_preset_label(p))).collect();
+        let mut sec =
+            ui::section(t("ui.settings.app_rules"), None, cx).child(ui::muted(t("ui.settings.app_rules_hint"), cx));
+        if let Some(active) = snap.active_app_rule.as_ref() {
+            sec = sec.child(ui::muted(t!("ui.settings.app_rule_active", active), cx));
+        }
+        for (idx, rule) in snap.settings.app_rules.iter().enumerate() {
+            let eq_txt = rule.eq_preset.map(eq_preset_label).unwrap_or_else(|| "-".into());
+            let ll_txt = if rule.low_latency == Some(true) {
+                format!(" · {}", t("ui.settings.app_rule_ll"))
+            } else {
+                String::new()
+            };
+            sec = sec.child(
+                ui::setting_row(cx).child(div().child(format!("{} — {eq_txt}{ll_txt}", rule.app_exe))).child(
+                    ui::button(format!("app-rule-del-{idx}"), t("ui.delete"), ButtonKind::Default).on_click(
+                        move |_, _, cx| {
+                            app::save_settings(
+                                move |s| {
+                                    if idx < s.app_rules.len() {
+                                        s.app_rules.remove(idx);
+                                    }
+                                },
+                                cx,
+                            );
+                        },
+                    ),
+                ),
+            );
+        }
+        let add_eq = self.rule_eq;
+        let add_ll = self.rule_ll;
+        sec.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_end()
+                .gap(theme::S2)
+                .child(div().w(px(180.)).child(Input::new(&self.rule_exe)))
+                .child(ui::select_labelled(
+                    "rule-eq-preset",
+                    t("settings.eq_preset"),
+                    &self.rule_eq,
+                    eq_choices,
+                    false,
+                    cx.listener(|this, v: &u32, _, cx| {
+                        this.rule_eq = *v;
+                        cx.notify();
+                    }),
+                ))
+                .child(ui::toggle(
+                    "rule-low-latency",
+                    t("ui.settings.app_rule_ll"),
+                    None,
+                    self.rule_ll,
+                    false,
+                    cx.listener(|this, v: &bool, _, cx| {
+                        this.rule_ll = *v;
+                        cx.notify();
+                    }),
+                    cx,
+                ))
+                .child(ui::button("app-rule-add", t("ui.add"), ButtonKind::Default).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        let exe = this.rule_exe.read(cx).value().trim().to_ascii_lowercase();
+                        if exe.is_empty() {
+                            return;
+                        }
+                        this.rule_exe.update(cx, |s, cx| s.set_value("", window, cx));
+                        let eq = Some(add_eq);
+                        let ll = Some(add_ll);
+                        app::save_settings(
+                            move |s| {
+                                s.app_rules.retain(|r| !r.app_exe.eq_ignore_ascii_case(&exe));
+                                s.app_rules.push(ipc::AppRule {
+                                    app_name: exe.clone(),
+                                    app_exe: exe,
+                                    eq_preset: eq,
+                                    low_latency: ll,
+                                });
+                            },
+                            cx,
+                        );
+                    },
+                ))),
+        )
     }
 
     fn updates(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -632,7 +874,7 @@ impl Settings {
             .children(status_banner)
     }
 
-    fn advanced(&self, snap: &Snapshot, cx: &App) -> impl IntoElement + use<> {
+    fn advanced(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let config_dir = snap.config_dir.clone();
         ui::section(t("ui.settings.advanced"), None, cx)
             .child(ui::toggle(
@@ -680,6 +922,25 @@ impl Settings {
                     ),
                 )
             })
+            // Every setting back to its default, in one go (the cache is
+            // its own button above)
+            .child(
+                ui::setting_row(cx)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(t("ui.settings.reset_all"))
+                            .child(ui::hint(t("ui.settings.reset_all_hint"), cx)),
+                    )
+                    .child(
+                        ui::button("reset-settings", t("ui.settings.reset_all_button"), ButtonKind::Danger)
+                            .icon(icon(IconName::ArrowReset))
+                            .on_click(|_, window, cx| Settings::reset_all(window, cx)),
+                    ),
+            )
             .child(
                 ui::setting_row(cx).child(div().child(t("ui.setup.title"))).child(
                     ui::button("run-setup", t("ui.settings.run_setup"), ButtonKind::Default)
@@ -687,6 +948,162 @@ impl Settings {
                         .on_click(|_, _, cx| app::state(cx).update(cx, |s, cx| s.set_setup_active(true, cx))),
                 ),
             )
+            .child(
+                ui::setting_row(cx)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(t("ui.settings.uninstall"))
+                            .child(ui::hint(t("ui.settings.uninstall_hint"), cx)),
+                    )
+                    .child(
+                        ui::button("uninstall-app", t("ui.settings.uninstall_button"), ButtonKind::Danger)
+                            .icon(icon(IconName::Delete))
+                            .loading(self.uninstall_loading)
+                            .disabled(self.uninstall_loading)
+                            .on_click(cx.listener(|this, _, window, cx| this.open_uninstall(window, cx))),
+                    ),
+            )
+    }
+
+    fn open_uninstall(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.uninstall_loading {
+            return;
+        }
+        self.uninstall_loading = true;
+        cx.notify();
+        let task = host::uninstall_plan(cx);
+        let weak = cx.weak_entity();
+        window
+            .spawn(cx, async move |cx: &mut AsyncWindowContext| {
+                let plan = task.await;
+                let _ = cx.update(|window, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.uninstall_loading = false;
+                        cx.notify();
+                    });
+                    Self::show_uninstall_dialog(plan, window, cx);
+                });
+            })
+            .detach();
+    }
+
+    fn show_uninstall_dialog(plan: UninstallPlan, window: &mut Window, cx: &mut App) {
+        let remove_cables = cx.new(|_| false);
+        let busy = cx.new(|_| false);
+        let question = {
+            let (remove_cables, busy) = (remove_cables.clone(), busy.clone());
+            move |_: &mut Window, cx: &mut App| {
+                let mut q = dialog::Question::new(t("ui.settings.uninstall_title"))
+                    .confirm(t("ui.settings.uninstall_confirm"))
+                    .cancel(t("ui.settings.clear_cache_cancel"))
+                    .danger()
+                    .warn()
+                    .busy(*busy.read(cx));
+                if plan.needs_elevation(*remove_cables.read(cx)) {
+                    q = q.confirm_icon(IconName::Shield);
+                }
+                q
+            }
+        };
+        let body = {
+            let (remove_cables, busy) = (remove_cables.clone(), busy.clone());
+            move |_: &mut Window, cx: &mut App| {
+                let text = if plan.installed {
+                    t("ui.settings.uninstall_body")
+                } else {
+                    t("ui.settings.uninstall_portable_body")
+                };
+                let checked = *remove_cables.read(cx);
+                let is_busy = *busy.read(cx);
+                let cables = remove_cables.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S3)
+                    .child(text)
+                    .when(plan.has_cables, |d| {
+                        d.child(ui::check(
+                            "uninstall-remove-cables",
+                            t("ui.settings.uninstall_cables"),
+                            checked,
+                            is_busy,
+                            move |v, _, cx| {
+                                let v = *v;
+                                cables.update(cx, |c, cx| {
+                                    *c = v;
+                                    cx.notify();
+                                });
+                            },
+                        ))
+                    })
+                    .into_any_element()
+            }
+        };
+        let on_confirm = move |window: &mut Window, cx: &mut App| {
+            if *busy.read(cx) {
+                return;
+            }
+            busy.update(cx, |b, cx| {
+                *b = true;
+                cx.notify();
+            });
+            let cables = *remove_cables.read(cx);
+            let task = host::clean_uninstall(cables, cx);
+            let busy = busy.clone();
+            window
+                .spawn(cx, async move |cx: &mut AsyncWindowContext| {
+                    let outcome = task.await;
+                    let _ = cx.update(|window, cx| {
+                        busy.update(cx, |b, cx| {
+                            *b = false;
+                            cx.notify();
+                        });
+                        window.close_dialog(cx);
+                        match outcome {
+                            UninstallOutcome::Done { .. } => {}
+                            UninstallOutcome::Declined => {
+                                app::notify(t("ui.settings.uninstall_declined"), NoticeKind::Info, cx);
+                            }
+                            UninstallOutcome::Failed { code } => {
+                                app::notify(t!("ui.settings.uninstall_failed_code", code), NoticeKind::Error, cx);
+                            }
+                            UninstallOutcome::NotStarted { detail } => {
+                                let msg = if detail.is_empty() { t("ui.settings.uninstall_failed") } else { detail };
+                                app::notify(msg, NoticeKind::Error, cx);
+                            }
+                        }
+                    });
+                })
+                .detach();
+        };
+        dialog::show(question, body, on_confirm, window, cx);
+    }
+
+    /// Settings > Reset settings: every setting back to its default. The
+    /// profiles, pairings and devices are files of their own and stay.
+    fn reset_all(window: &mut Window, cx: &mut App) {
+        dialog::ask(
+            dialog::Question::new(t("ui.settings.reset_all_title"))
+                .confirm(t("ui.settings.reset_all_confirm"))
+                .cancel(t("ui.settings.clear_cache_cancel"))
+                .danger()
+                .warn(),
+            |_, _| div().child(t("ui.settings.reset_all_body")).into_any_element(),
+            |_, cx| {
+                let reset = app::request::<Option<SettingsApplied>>(Method::SettingsReset, cx);
+                cx.spawn(async move |cx: &mut AsyncApp| match reset.await {
+                    Ok(_) => cx.update(|cx| app::notify(t("ui.settings.reset_all_done"), NoticeKind::Info, cx)),
+                    Err(e) => cx.update(|cx| app::notify(app::error_text(&e), NoticeKind::Error, cx)),
+                })
+                .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     fn clear_cache(window: &mut Window, cx: &mut App, config_dir: PathBuf) {
@@ -789,6 +1206,7 @@ impl Render for Settings {
             .child(self.startup(&snap, cx))
             .child(self.notifications(&snap.settings, cx))
             .child(self.sound_and_alerts(&snap.settings, cx))
+            .child(self.app_rules(&snap, cx))
             .child(self.shortcuts(&snap.settings, cx))
             .child(self.updates(&snap, cx))
             .child(self.ai_assistant(&snap.settings, window, cx))
@@ -828,7 +1246,7 @@ mod tests {
             None,
         );
         let mut h = Harness::start(cx, snapshot());
-        let (w, view) = h.open_sized(cx, (900., 1500.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+        let (w, view) = h.open_sized(cx, (900., 3600.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
         h.on(cx, w, |window, cx| window.click("lm-studio-test", cx));
         cx.read(|cx| {
             let s = view.read(cx);
@@ -836,5 +1254,43 @@ mod tests {
             assert_eq!(s.lm_status, Some(Ok(2)));
             assert_eq!(s.lm_models, vec!["qwen2.5-7b-instruct", "gemma-3-12b-it"]);
         });
+    }
+
+    #[gpui_kit::test]
+    fn uninstall_dialog_opens_toggles_cables_and_calls_clean_uninstall(cx: &mut TestAppContext) {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        let removed_cables = Arc::new(AtomicBool::new(false));
+        let called = Arc::new(AtomicBool::new(false));
+        let _guard = host::mock_uninstall(
+            Some(Box::new(|| UninstallPlan {
+                installed: true,
+                service_installed: false,
+                drivers_to_restore: false,
+                has_cables: true,
+            })),
+            Some(Box::new({
+                let removed_cables = Arc::clone(&removed_cables);
+                let called = Arc::clone(&called);
+                move |cables| {
+                    called.store(true, Ordering::SeqCst);
+                    removed_cables.store(cables, Ordering::SeqCst);
+                    UninstallOutcome::Declined
+                }
+            })),
+        );
+        let mut h = Harness::start(cx, snapshot());
+        let (w, _view) = h.open_sized(cx, (900., 4200.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+        h.on(cx, w, |window, cx| window.click("uninstall-app", cx));
+        h.settle(cx);
+        h.on(cx, w, |window, cx| window.click("uninstall-remove-cables", cx));
+        h.settle(cx);
+        h.on(cx, w, |window, cx| window.click("dialog-confirm", cx));
+        h.settle(cx);
+        assert!(called.load(Ordering::SeqCst));
+        assert!(removed_cables.load(Ordering::SeqCst));
     }
 }

@@ -426,8 +426,8 @@ impl Render for DeviceSettings {
         // right halves
         let input = input_source.read(cx).shown(cx);
         let right = |view: Entity<InputSource>| input.then(|| half(true).child(view));
-        // Developer mode's crossfeed: a line of the output side, as the
-        // hearing aid beside it
+        // Channel balance / mono / swap for all users; crossfeed & hearing aid beside
+        let balance = super::balance::device_row(&self.device, cx).map(|b| half(false).child(b));
         let crossfeed = super::crossfeed::device_row(&self.device, cx).map(|c| half(false).child(c));
         let beside = super::hearing_aid::beside(&self.device, cx).map(|h| half(false).child(h));
         div()
@@ -436,6 +436,7 @@ impl Render for DeviceSettings {
             .children(line(Some(output), right(input_source)))
             .children(line(auto_switch.map(|a| half(false).child(a)), right(default_input).filter(|_| switches)))
             .children(line(Some(half(false).child(sound)), right(processing)))
+            .children(line(balance, None))
             .children(line(crossfeed, None))
             .children(line(beside, None))
     }

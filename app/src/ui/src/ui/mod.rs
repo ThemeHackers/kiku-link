@@ -5,6 +5,7 @@
 //! [`banner`], [`nav_line`] and [`help_tip`].
 
 pub mod ai;
+pub mod balance;
 pub mod cable_notes;
 pub mod capture_picker;
 pub mod charts;
