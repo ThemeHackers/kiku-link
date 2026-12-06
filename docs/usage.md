@@ -333,10 +333,12 @@ An adapter KikuLink cannot use (some MediaTek and Qualcomm models) keeps its dri
 |:--------|:---------|
 | Appearance | Language, theme (System / Light / Dark) |
 | Startup | **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray)) |
-| Keyboard shortcuts | **Reset audio delay**: **None** (the default), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** or **Ctrl+Alt+F12**. The shortcut works in every app, including games (see [Delay that grows](#growing-delay)) |
+| Keyboard shortcuts | **Reset audio delay**, **Connect / Disconnect**, **Toggle Low Latency**, **Cycle EQ Preset** and **Toggle Mic Mute**. Each shortcut works globally (including full-screen games); if a combination is already held by another app, KikuLink shows an error notice and preserves the previous binding |
+| Audio & App Rules | **Mic Auto-Ducking** (ducks playback volume while the mic is active), **Idle Auto-Disconnect**, **Signal Alerts**, **Global EQ** and **Per-App Rules** (automatically switch EQ preset or low-latency mode when a target executable is focused) |
+| Multi-Adapter Audio | On **Home** (when 2+ WinUSB adapters are attached), **Multi-Adapter Audio** streams to another headset concurrently with independent per-stream volume (`-10%` / `+10%`) and applies that profile's saved EQ and channel balance on connect |
 | Notifications | **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
-| Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
-| Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup** |
+| Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks** (`Beta` channel), **Update now** (see [Updates](#updates)) |
+| Advanced & Uninstall | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup**, **Reset All Settings** and **Clean Uninstall** (removes the service, restores WinUSB drivers, and cleans registry/cable/cache leftovers; CLI: `--uninstall-clean`, installer: `/CLEAN`) |
 
 **Quit KikuLink** is at the bottom. **About** shows the version, the licenses and the virtual audio cables' dialog.
 
@@ -791,12 +793,12 @@ Developer mode can change how long a packet may wait before it is dropped (see [
 
 The pairing keys and the services a device offers are under its **Services** tag (see [Services and Pairing Keys](advanced#shared-pairing)).
 
-## LE Audio (experimental) {#le-audio}
+## LE Audio {#le-audio}
 
-KikuLink can also stream to LE Audio headphones and earbuds (LC3), with headset volume, media buttons, both earbuds of a pair and a low-latency mode for gaming headsets.
+KikuLink can also stream to LE Audio headphones and earbuds (**LC3** / **LC3 LL** and **Game** mode with microphone), with headset volume, media buttons and both earbuds of a pair.
 
-{: .warning }
-LE Audio is **experimental**. It has been tested on one adapter (MediaTek MT7925), with known problems, and against a Bluetooth emulator. Use classic Bluetooth audio for everyday listening.
+{: .note }
+LE Audio reliability depends on your USB adapter's ISO support and firmware; if an adapter does not support ISO channels cleanly, switch that headset back to **Classic** in the **Codecs** header.
 
 What it needs:
 
@@ -821,7 +823,7 @@ For the command line, see [LE Audio options](advanced#le-audio-cli).
 
 ## Updates {#updates}
 
-KikuLink checks GitHub Releases for new versions, at most once a day (**Settings > Check for Updates on Startup**). **Include Pre-releases in Update Checks** also offers beta releases.
+KikuLink checks the configured release channel (`Stable`, or `Beta` when **Include Pre-releases in Update Checks** is enabled) on Supabase Storage (`kikulink-releases`) at most once a day (**Settings > Check for Updates on Startup**).
 
 - A new version shows a dialog with what is new, **Update now** and **Later**. **Later** keeps the update in Settings until the next version comes out.
 - **Update now** downloads the signed update. If an audio device is connected, KikuLink waits until the device disconnects. KikuLink then installs the new version and restarts automatically.

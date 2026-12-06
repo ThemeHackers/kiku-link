@@ -55,18 +55,18 @@ See the [Setup guide](https://github.com/ThemeHackers/kiku-link/blob/main/docs/s
 
 ## Features
 
-- **Codec choice**: uses the best codec your headphones support, or the one you choose; ABR for LHDC V5, LDAC and aptX Adaptive
-- **LE Audio (experimental)**: LC3 to LE Audio headphones and earbuds with a Bluetooth 5.2 adapter. LE Audio does not work reliably on real adapters yet, including the MediaTek MT7925 ([details](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#le-audio))
+- **Codec choice & Multi-Adapter**: uses the best codec your headphones support, or the one you choose (including **SSC** and **LE Audio**); ABR for LHDC V5, LDAC, aptX Adaptive, SBC and SSC; concurrent **Multi-Adapter** secondary audio streaming with independent volume
+- **LE Audio**: LC3 and LC3 LL (including **Game** context with microphone) to LE Audio headphones and earbuds with an ISO-capable Bluetooth 5.2+ adapter, plus per-device **Classic / LE Audio / Both** connection modes ([details](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#le-audio))
 - **Auracast broadcast (experimental, developer mode only)**: LC3 to any number of Auracast receivers, as stereo, mono, left / right as two broadcasts, or a **matrix** of four speakers (front and rear, each stereo or one broadcast per speaker) from a multichannel source, with a live mixer (gains, presets, delay, polarity) and front and rear rates of their own. One broadcast per speaker needs an adapter that runs more than two BIGs: the ASUS BT600 runs two; an **nRF5340 DK** with the firmware in [tools/nrf5340-hci](tools/nrf5340-hci/README.md) runs four ([details](docs/le-audio-dev.md))
-- **Capture**: all system audio, a virtual audio device (e.g. VB-CABLE), or one application
-- **Runs in the tray**: keeps streaming when the window is closed, and reconnects after a dropped link or sleep
-- **Driver setup in the app**: switches the adapter to WinUSB and back without Zadig; headphones that Windows paired through the adapter connect without pairing again
+- **Capture, App Rules & DSP**: capture all system audio, a virtual audio device (e.g. VB-CABLE), or one application; configure per-app EQ / low-latency rules, stereo L/R channel balance, mono downmix, 16-band parametric EQ, and Crossfeed
+- **Runs in the tray & Global Hotkeys**: keeps streaming when the window is closed, reconnects after a dropped link or sleep, and supports configurable system-wide hotkeys (`Reset audio delay`, `Connect / Disconnect`, `Toggle Low Latency`, `Cycle EQ Preset`, `Toggle Mic Mute`)
+- **Driver setup & Clean Uninstall**: switches the adapter to WinUSB and back without Zadig, imports Windows pairings, and supports clean uninstallation (`--uninstall-clean` / installer `/CLEAN`) to restore drivers and remove leftover files
 - **Headphone controls**: volume sync and play / pause / next / previous
-- **Diagnostics**: link quality, AFH (avoids your Wi-Fi channels), connection flow, log, HCI capture
+- **Diagnostics & Telemetry AI**: link quality, live Classic/LE latency indicators, AFH (including automated A/B benchmark) & Wireless Guard collision audit, Bluetooth radar & room heat map, LM Studio AI diagnosis, connection flow, log, live `.pklg` HCI capture pipe, and HID latency profiler
 - **Command line**: `kikulink-core.exe --cli` ([CLI Mode](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#cli-mode))
-- **Updates**: checks daily and installs updates automatically
+- **Updates**: checks daily on `Stable` or `Beta` channels (with Minisign signature verification) and installs updates automatically
 - **13 languages**: English, Japanese, Chinese (Simplified / Traditional), Korean, German, French, Spanish, Ukrainian, Russian, Thai, Turkish, Brazilian Portuguese
-- **Headset microphone**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with gain, noise suppression and a noise gate. In **Auto** mode, the microphone turns on only while an app is recording. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#codecs))
+- **Headset microphone & Auto-Ducking**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with mic presets, gain, noise suppression, noise gate, and automatic mic ducking. In **Auto** mode, the microphone turns on only while an app is recording. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#codecs))
 - **Works with** third-party apps such as earbud control apps: [Works With](https://github.com/ThemeHackers/kiku-link/blob/main/docs/works-with.md) (not supported by this project)
 
 ## Building
