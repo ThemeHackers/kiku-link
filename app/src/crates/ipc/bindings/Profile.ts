@@ -86,6 +86,24 @@ hearing_aid_volume: number,
  */
 le_low_latency: boolean, 
 /**
+ * LE Audio: these headphones' preset (the LC3 cards' Developer tab),
+ * tried first; "": Auto
+ */
+le_preset: string, 
+/**
+ * LE Audio: the headphones' preset while the microphone
+ * runs; "": they follow the microphone (Auto)
+ */
+le_call_preset: string, 
+/**
+ * The Game context for `le_call_preset` next to `le_mic_preset`
+ */
+le_call_game: boolean, 
+/**
+ * LE Audio: these headphones' microphone preset; "": Auto
+ */
+le_mic_preset: string, 
+/**
  * LE Audio: left and right swapped; a change takes effect while it
  * streams
  */

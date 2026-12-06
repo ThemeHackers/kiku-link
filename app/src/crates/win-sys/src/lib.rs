@@ -33,6 +33,7 @@ pub mod pipe;
 pub mod pipe_peer;
 pub mod power;
 pub mod process;
+pub mod qos;
 pub mod quick_settings;
 pub mod service;
 pub mod service_files;

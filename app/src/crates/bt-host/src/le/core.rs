@@ -1133,9 +1133,12 @@ impl<'a> LeCtx<'a> {
 
     /// le_find: an advertiser matching `want` (the address itself, one
     /// whose RPA resolves to it, or to the identity `want` resolves to)
+    /// Of several advertisers of one device, the best one: its LE Audio
+    /// services advertised, then a name (Sony's WF-1000XM6 also advertises
+    /// from a nameless address whose services are its app's only)
     pub(crate) fn find_match(&mut self, want: LeAddr) -> Option<LeScanResult> {
         let want_identity = self.resolved_identity(&want.addr);
-        let mut found = None;
+        let mut found: Option<LeScanResult> = None;
         for i in 0..self.core.scan_results.len() {
             if self.core.scan_results[i].identity.is_none() {
                 let a = self.core.scan_results[i].addr.addr;
@@ -1145,16 +1148,21 @@ impl<'a> LeCtx<'a> {
             let matches = r.addr.addr == want.addr
                 || r.identity
                     .is_some_and(|id| id.addr == want.addr || want_identity.is_some_and(|w| w.addr == id.addr));
-            if matches && (!r.name.is_empty() || !r.scan_rsp.is_empty() || r.le_audio) {
-                if r.addr.addr != want.addr {
-                    tracing::info!(
-                        "LE Audio: {want} advertises as {} now (identity {})",
-                        r.addr,
-                        r.identity.map(|i| i.to_string()).unwrap_or_default()
-                    );
-                }
+            if matches
+                && (!r.name.is_empty() || !r.scan_rsp.is_empty() || r.le_audio)
+                && found.as_ref().is_none_or(|f| advert_rank(r) >= advert_rank(f))
+            {
                 found = Some(r.clone());
             }
+        }
+        if let Some(r) = &found
+            && r.addr.addr != want.addr
+        {
+            tracing::info!(
+                "LE Audio: {want} advertises as {} now (identity {})",
+                r.addr,
+                r.identity.map(|i| i.to_string()).unwrap_or_default()
+            );
         }
         found
     }
@@ -2506,6 +2514,17 @@ fn poll_disconnected(ctx: &mut LeCtx<'_>, id: LeDeviceId, ticks: u32, done: LeDo
     ctx.run_after(20, Box::new(move |ctx| poll_disconnected(ctx, id, ticks + 1, done)));
 }
 
+/// How well an advertiser of a device stands for its LE Audio side
+/// (find_match takes the highest, the latest of equals): 2 its LE Audio
+/// services advertised, 1 a name, 0 neither
+fn advert_rank(r: &LeScanResult) -> u8 {
+    let services = r
+        .uuids16
+        .iter()
+        .any(|u| matches!(*u, UUID_SERVICE_ASCS | UUID_SERVICE_PACS | UUID_SERVICE_TMAS | UUID_SERVICE_GMAS));
+    if services { 2 } else { u8::from(!r.name.trim().is_empty()) }
+}
+
 /// The report's data into `r`: advertising data or scan response, the
 /// parts of chained extended data joined
 fn take_report(res: &mut LeScanResult, r: &events::AdvReport<'_>) {
@@ -3259,6 +3278,18 @@ fn service_list(services: &[GattService]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_advertiser_with_le_audio_services_stands_for_the_device() {
+        // WF-1000XM6: a named address with ASCS / PACS, and a nameless one
+        // (its app's services only) that a module still marks LE Audio
+        let nameless = LeScanResult { le_audio: true, ..LeScanResult::default() };
+        let named = LeScanResult { name: "WF-1000XM6".into(), ..LeScanResult::default() };
+        let audio = LeScanResult { uuids16: vec![UUID_SERVICE_ASCS], ..LeScanResult::default() };
+        assert!(advert_rank(&audio) > advert_rank(&named));
+        assert!(advert_rank(&named) > advert_rank(&nameless));
+        assert_eq!(advert_rank(&LeScanResult { name: "  ".into(), ..LeScanResult::default() }), 0);
+    }
 
     #[test]
     fn the_service_list_names_16_bit_uuids_short_and_128_bit_ones_in_full() {

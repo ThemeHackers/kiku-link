@@ -487,6 +487,16 @@ pub(crate) fn service_hosts_core(state: &ipc::service_state::ServiceState, test_
     !test_instance && matches!(state, ipc::service_state::ServiceState::Installed { .. })
 }
 
+/// Windows does not throttle the core (win_sys::qos): as a service it
+/// would otherwise get too little CPU time for its USB traffic, and audio
+/// would drop out
+pub(crate) fn run_at_full_speed() {
+    match win_sys::qos::run_at_full_speed() {
+        Ok(()) => tracing::info!("power throttling: off for this process"),
+        Err(e) => tracing::warn!("power throttling: could not be turned off: {e}"),
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     let background = args.iter().any(|a| a == "--background" || a == "--minimized");
     // The service and a per-user core never share the adapter. The Run
@@ -497,6 +507,7 @@ pub fn run(args: &[String]) -> i32 {
         tracing::info!("the service is installed: this core does not start");
         return EXIT_SERVICE_HOSTS;
     }
+    run_at_full_speed();
     let _instance = match win_sys::single_instance::SingleInstance::acquire(&ipc::core_mutex_name()) {
         Ok(Some(g)) => g,
         Ok(None) => {

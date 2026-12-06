@@ -266,6 +266,10 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         hearing_aid_delay_ms: p.hearing_aid_delay_ms,
         hearing_aid_volume: p.hearing_aid_volume,
         le_low_latency: p.le_low_latency,
+        le_preset: p.le_preset.clone(),
+        le_call_preset: p.le_call_preset.clone(),
+        le_call_game: p.le_call_game,
+        le_mic_preset: p.le_mic_preset.clone(),
         le_swap_channels: p.le_swap_channels,
         le_alone_channel: p.le_alone_channel.clone(),
         headset_mic: p.headset_mic.clone(),
@@ -380,6 +384,10 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.hearing_aid_volume =
         if beside.is_some() { p.hearing_aid_volume.min(0) } else { bluecaster_core::asha::DEFAULT_VOLUME };
     c.le_low_latency = p.le_low_latency;
+    c.le_preset = if p.le_audio { p.le_preset.trim().to_owned() } else { String::new() };
+    c.le_call_preset = if p.le_audio { p.le_call_preset.trim().to_owned() } else { String::new() };
+    c.le_call_game = p.le_audio && p.le_call_game;
+    c.le_mic_preset = if p.le_audio { p.le_mic_preset.trim().to_owned() } else { String::new() };
     c.le_swap_channels = p.le_swap_channels;
     c.le_alone_channel = bluecaster_core::le_channels::saved_key(&p.le_alone_channel);
     // Normalized: anything but "on" / "auto" is "off"
@@ -569,13 +577,17 @@ fn hifi_cable(devices: &[audio_capture::DeviceInfo]) -> Option<&audio_capture::D
 }
 
 /// Service mode (crate::rules): whether settings.set with `s` changes
-/// anything only an elevated client may change: developer mode and what
-/// it sets (the shared radio among it), the chip, its firmware and radio
-/// settings, the receiver host.
+/// anything only an elevated client may change: developer mode itself and
+/// what reaches past the stream (the adapter's transport and raw commands,
+/// keys handed to Windows, logging, vendor protocols, the tools that show
+/// keys or install drivers, the shared radio), the chip, its firmware and
+/// radio settings, the receiver host.
 /// Not the adapter to use (or the Auracast adapter): a choice among the
-/// adapters an administrator already gave to BlueCaster.
+/// adapters an administrator already gave to BlueCaster. Not developer
+/// mode's overrides of the codec and the stream ([`stream_only_dev`]):
+/// they change only what BlueCaster plays, as the user's own settings do.
 pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
-    let m = merge_settings(base, s);
+    let m = stream_only_dev(base, merge_settings(base, s));
     m.debug_mode != base.debug_mode
         || m.dev_overrides != base.dev_overrides
         || m.dev_vendors != base.dev_vendors
@@ -590,6 +602,35 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.shared_radio_enabled != base.shared_radio_enabled
         || m.shared_radio_adapter != base.shared_radio_adapter
         || m.shared_radio_peers != base.shared_radio_peers
+}
+
+/// `m` with the developer settings that change only the codec and the
+/// stream taken from `base`, so that admin_settings_change does not count
+/// them: the codec overrides, LE Audio's stream parameters and presets, and
+/// the features that only show a screen or shape the sound. A field not
+/// named here counts, so a new one needs an administrator until it is
+/// added.
+fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
+    m.dev_overrides = base.dev_overrides;
+    let (d, b) = (&mut m.dev_debug, &base.dev_debug);
+    d.le_latency_c_to_p_ms = b.le_latency_c_to_p_ms;
+    d.le_latency_p_to_c_ms = b.le_latency_p_to_c_ms;
+    d.le_rtn_c_to_p = b.le_rtn_c_to_p;
+    d.le_rtn_p_to_c = b.le_rtn_p_to_c;
+    d.le_interleaved = b.le_interleaved;
+    d.le_buffer_margin = b.le_buffer_margin;
+    d.le_realign_off = b.le_realign_off;
+    d.le_mic_preset.clone_from(&b.le_mic_preset);
+    d.le_media_preset.clone_from(&b.le_media_preset);
+    d.le_game_context = b.le_game_context;
+    d.le_mic_retry_same_link = b.le_mic_retry_same_link;
+    let (f, b) = (&mut m.dev_features, &base.dev_features);
+    f.crossfeed = b.crossfeed;
+    f.developer_codecs = b.developer_codecs;
+    f.tws = b.tws;
+    f.measure = b.measure;
+    f.services = b.services;
+    m
 }
 
 #[cfg(test)]
@@ -3012,6 +3053,10 @@ impl CoreState {
             le_audio: le,
             codec: "auto".into(),
             le_low_latency: false,
+            le_preset: String::new(),
+            le_call_preset: String::new(),
+            le_call_game: false,
+            le_mic_preset: String::new(),
             codec_settings: Default::default(),
             codec_order: Vec::new(),
             ..p
