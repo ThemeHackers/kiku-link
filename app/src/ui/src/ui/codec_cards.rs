@@ -578,6 +578,7 @@ impl Render for CodecSettings {
                 self.card,
                 s,
                 self.aac_bitrate.as_ref(),
+                None,
                 cx,
             ));
         }

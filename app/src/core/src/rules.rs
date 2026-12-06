@@ -352,7 +352,11 @@ mod tests {
         let admin_only: Vec<(&str, Method)> = vec![
             ("developer mode", settings_call(|x| x.developer_mode = true)),
             ("dev_debug", settings_call(|x| x.dev_debug.mtk_command = "01 02".into())),
-            ("dev_overrides", settings_call(|x| x.dev_overrides.rtp_marker = !x.dev_overrides.rtp_marker)),
+            ("dev_debug register", settings_call(|x| x.dev_debug.mtk_register = "40 02 1 2".into())),
+            ("LE keys to Windows", settings_call(|x| x.dev_debug.le_keys_to_windows = true)),
+            ("peripherals", settings_call(|x| x.dev_features.peripherals = true)),
+            ("pairing keys", settings_call(|x| x.dev_features.pairing_keys = true)),
+            ("chip tools", settings_call(|x| x.dev_features.chip_tools = true)),
             ("dev_log", settings_call(|x| x.dev_log.keep_days += 1)),
             ("custom firmware", settings_call(|x| x.realtek_custom_firmware = !x.realtek_custom_firmware)),
             ("chip", settings_call(|x| x.bt_chip_pid = 0x1234)),
@@ -373,6 +377,42 @@ mod tests {
             assert_eq!(code(check(&PLAIN, call, &s)).as_deref(), Some(NEEDS_ADMIN), "{what}");
             assert_eq!(check(&ADMIN, call, &s), Ok(()), "{what}");
         }
+        // Developer mode's overrides of the codec and the stream: they
+        // change only what KikuLink plays, so no prompt each time
+        let stream_only: Vec<(&str, Method)> = vec![
+            ("dev_overrides", settings_call(|x| x.dev_overrides.rtp_marker = !x.dev_overrides.rtp_marker)),
+            ("ABR", settings_call(|x| x.dev_overrides.abr_extended = true)),
+            ("AAC bit rate", settings_call(|x| x.dev_overrides.aac_bitrate_kbps = 256)),
+            (
+                "LE presets and Game",
+                settings_call(|x| {
+                    x.dev_debug.le_media_preset = "48_5_1".into();
+                    x.dev_debug.le_mic_preset = "16_1_1".into();
+                    x.dev_debug.le_game_context = true;
+                }),
+            ),
+            ("CIG", settings_call(|x| x.dev_debug.le_latency_c_to_p_ms = 20)),
+            ("LE buffer", settings_call(|x| x.dev_debug.le_buffer_margin = Some(2))),
+            (
+                "sound and screens",
+                settings_call(|x| {
+                    x.dev_features.crossfeed = true;
+                    x.dev_features.developer_codecs = true;
+                    x.dev_features.tws = true;
+                    x.dev_features.measure = true;
+                    x.dev_features.services = true;
+                }),
+            ),
+        ];
+        for (what, call) in &stream_only {
+            assert_eq!(check(&PLAIN, call, &s), Ok(()), "{what}");
+        }
+        // One of them next to one that needs an administrator: the prompt
+        let both = settings_call(|x| {
+            x.dev_debug.le_media_preset = "48_5_1".into();
+            x.dev_debug.mtk_command = "01 02".into();
+        });
+        assert_eq!(code(check(&PLAIN, &both, &s)).as_deref(), Some(NEEDS_ADMIN));
         // Developer mode on already: the same settings sent again pass
         let on = Fake { settings: CoreSettings { debug_mode: true, ..CoreSettings::default() }, listed: Vec::new() };
         assert_eq!(check(&PLAIN, &settings_call(|x| x.developer_mode = true), &on), Ok(()));

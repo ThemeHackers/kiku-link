@@ -18,7 +18,7 @@ use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, ElementId, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Task, WeakEntity, Window, div, px,
+    Subscription, Task, WeakEntity, Window, div,
 };
 use ipc::MicProcessing;
 use ui_model::i18n::t;
@@ -339,30 +339,30 @@ impl MicProcessingControls {
         let pal = *cx.palette();
         let dim = |on: gpui_kit::Hsla| if disabled { pal.disabled_text } else { on };
         let label = which.label();
-        ui::setting_row(cx)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
-                    .child(div().text_color(dim(pal.text)).child(label.clone()))
-                    .when_some(which.hint(), |d, h| {
-                        d.child(div().text_size(theme::FS_SMALL).text_color(dim(pal.text_2)).child(h))
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(theme::S3)
-                    .w(px(288.))
-                    .child(div().flex_1().child(Slider::new(&s.state).disabled(disabled).accessibility_label(label)))
-                    .child(
-                        div().min_w(px(56.)).flex().justify_end().text_color(dim(pal.text_2)).child(which.text(shown)),
-                    ),
-            )
+        // The label over the slider and its value: the dialog may be narrow
+        // (opened from Home), and a slider of a fixed width beside the
+        // label left the label no room
+        ui::setting_row(cx).child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(theme::S1)
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .justify_between()
+                        .gap(theme::S3)
+                        .child(div().min_w_0().text_color(dim(pal.text)).child(label.clone()))
+                        .child(div().flex_none().text_color(dim(pal.text_2)).child(which.text(shown))),
+                )
+                .when_some(which.hint(), |d, h| {
+                    d.child(div().text_size(theme::FS_SMALL).text_color(dim(pal.text_2)).child(h))
+                })
+                .child(Slider::new(&s.state).disabled(disabled).accessibility_label(label)),
+        )
     }
 }
 

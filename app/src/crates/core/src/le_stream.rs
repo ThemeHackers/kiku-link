@@ -489,6 +489,17 @@ fn debug() -> LeDebug {
     LE_DEBUG.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The presets every device takes, less those the headphones' profile sets
+/// for themselves (`media`: theirs for this request, `mic`: their
+/// microphone's)
+fn device_first(d: &LeDebug, media: Option<&String>, mic: Option<&String>) -> LeDebug {
+    LeDebug {
+        media_preset: if media.is_some() { String::new() } else { d.media_preset.clone() },
+        mic_preset: if mic.is_some() { String::new() } else { d.mic_preset.clone() },
+        ..d.clone()
+    }
+}
+
 /// Developer > Debug's presets into the request
 fn apply_debug(request: &mut LeStreamRequest, d: &LeDebug) {
     if !d.mic_preset.is_empty() {
@@ -511,9 +522,9 @@ pub fn duplex_failed_line(why: &str) -> String {
     format!("the stream with the Game context next to the microphone failed ({why}): trying the usual configuration")
 }
 
-/// The CLI's `--le-preset` with a Game microphone: the headphones at
-/// `sink` with the Game context next to the microphone at exactly `mic`
-/// (Conversational), as a whole or not at all. None: `mic` is not a preset.
+/// LC3 manual's Game context: the headphones at `sink` with the Game
+/// context next to the microphone at exactly `mic` (Conversational), as a
+/// whole or not at all. None: `mic` is not a preset.
 pub fn manual_game_duplex(sink: &str, mic: &str) -> Option<le_audio::plan::DuplexSinks> {
     let source_rate = le_audio::presets::PresetTable::new().find(mic)?.sampling_hz;
     Some(le_audio::plan::DuplexSinks {
@@ -531,10 +542,21 @@ pub(crate) fn stream_request(le: &LeRequest) -> (LeStreamRequest, bool) {
         // An explicit preset is the sinks' one, microphone or not
         request.sinks_follow_microphone = false;
     }
+    // The profile's own preset: first, the usual ones after it
+    let preferred = le.preset.is_none().then_some(le.preferred_preset.as_ref()).flatten();
+    if let Some(p) = preferred {
+        request.preset_order.retain(|x| x != p);
+        request.preset_order.insert(0, p.clone());
+        request.sinks_follow_microphone = false;
+    }
+    if let Some(p) = &le.preferred_mic_preset {
+        request.source_preset_order.retain(|x| x != p);
+        request.source_preset_order.insert(0, p.clone());
+    }
     request.conversational = le.headset_mic == bt_host::HeadsetMic::On;
     request.source_rate = le.mic_rate;
     // The profile's choice (or --le-low-latency); a preset chosen wins
-    let low_latency = le.low_latency && le.preset.is_none();
+    let low_latency = le.low_latency && le.preset.is_none() && preferred.is_none();
     (request, low_latency)
 }
 
@@ -577,6 +599,20 @@ impl LeAutoMic {
 /// Service: whatever it advertises, it is not an LE Audio device
 fn no_le_audio(devices: &[bt_host::LeDeviceInfo], addr: [u8; 6]) -> bool {
     devices.iter().any(|d| d.addr.addr == addr && d.ready && !d.has_ascs)
+}
+
+/// The LE Audio side of `address` goes: its services were read without the
+/// Audio Stream Control Service, and it never streamed (no PAC records kept
+/// from a stream). A device that streamed is kept: some show their LE Audio
+/// services only on one of their advertising addresses (Sony's WF-1000XM6:
+/// a nameless second address has the app's services only)
+fn drop_le_side(
+    devices: &[bt_host::LeDeviceInfo],
+    addr: [u8; 6],
+    address: &str,
+    streamed: &std::collections::BTreeMap<String, crate::devices::LePresets>,
+) -> bool {
+    no_le_audio(devices, addr) && streamed.get(&address.to_uppercase()).is_none_or(|p| p.sinks.is_empty())
 }
 
 /// Why a session refuses an LE request before BTstack is touched
@@ -664,9 +700,16 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     }
     let mut mic_note = mic_note;
     let (mut request, low_latency) = stream_request(&le);
-    // With the microphone
-    let mut call_request = request.clone();
+    // With the microphone: the headphones' own preset for it
+    let (mut call_request, _) =
+        stream_request(&LeRequest { preferred_preset: le.preferred_call_preset.clone(), ..le.clone() });
     call_request.conversational = true;
+    if req.developer_codecs
+        && le.call_game
+        && let (Some(sink), Some(mic)) = (&le.preferred_call_preset, &le.preferred_mic_preset)
+    {
+        call_request.duplex_sinks = manual_game_duplex(sink, mic);
+    }
     // Auto: the microphone only while an app records from its output (the
     // classic stream's watcher), the stream set up again on the same links
     let mut auto_watch = (le.headset_mic == bt_host::HeadsetMic::Auto).then(crate::voice::AutoWatch::default);
@@ -680,8 +723,13 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         })
     };
     let le_debug = debug();
-    apply_debug(&mut request, &le_debug);
-    apply_debug(&mut call_request, &le_debug);
+    // The headphones' own presets (their profile) win over the ones every
+    // device takes (the LC3 cards' Developer tab)
+    apply_debug(&mut request, &device_first(&le_debug, le.preferred_preset.as_ref(), le.preferred_mic_preset.as_ref()));
+    apply_debug(
+        &mut call_request,
+        &device_first(&le_debug, le.preferred_call_preset.as_ref(), le.preferred_mic_preset.as_ref()),
+    );
     // A media preset from Developer > Debug is taken as it is
     let low_latency = low_latency && le_debug.media_preset.is_empty();
     if le_debug != LeDebug::default() {
@@ -815,12 +863,17 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             // Its services read, and no Audio Stream Control Service: not
             // an LE Audio device (a classic headset's LE side for its app,
             // saved as one): that side is removed; both modes go on with
-            // the classic side
-            if no_le_audio(&host.le_devices(), req.device) {
+            // the classic side. One that streamed before is kept.
+            let le_devices = host.le_devices();
+            if drop_le_side(&le_devices, req.device, &addr, &crate::devices::load_le_presets(inner.config_dir())) {
                 tracing::info!("LE Audio: {addr} has no LE Audio service; its LE Audio side is removed");
                 if let Err(e) = crate::devices::remove_le(inner.config_dir(), &addr) {
                     tracing::warn!("LE Audio: removing the LE Audio side: {e}");
                 }
+            } else if no_le_audio(&le_devices, req.device) {
+                tracing::info!(
+                    "LE Audio: {addr} showed no LE Audio service this time, but it streamed before: its LE Audio side is kept"
+                );
             }
             host.le_disconnect_all();
             return if stopped() { ready() } else { inner.notify(StreamState::Error, m) };
@@ -2484,6 +2537,16 @@ mod tests {
         // Another device
         assert!(!no_le_audio(&[d(true, false)], [0; 6]));
         assert!(!no_le_audio(&[], addr));
+        // Read without ASCS: dropped unless it streamed before (PAC
+        // records kept), as a WF-1000XM6 met on its nameless address
+        let address = "58:18:62:02:7A:D7";
+        let mut streamed = std::collections::BTreeMap::new();
+        assert!(drop_le_side(&[d(true, false)], addr, address, &streamed));
+        streamed.insert(address.into(), crate::devices::LePresets { sinks: vec![], mics: vec![] });
+        assert!(drop_le_side(&[d(true, false)], addr, address, &streamed));
+        streamed.insert(address.into(), crate::devices::LePresets { sinks: vec!["48_4_2".into()], mics: vec![] });
+        assert!(!drop_le_side(&[d(true, false)], addr, &address.to_lowercase(), &streamed));
+        assert!(!drop_le_side(&[d(true, true)], addr, address, &std::collections::BTreeMap::new()));
     }
 
     #[test]
@@ -2620,12 +2683,22 @@ mod tests {
     }
 
     #[test]
-    fn a_preset_given_wins_over_low_latency() {
-        let le = LeRequest { low_latency: true, ..LeRequest::default() };
-        assert!(stream_request(&le).1);
-        // --le-preset: only it, and no LC3 LL
-        let (r, ll) = stream_request(&LeRequest { preset: Some("24_2_2".into()), ..le });
-        assert!(!ll);
+    fn a_preset_chosen_by_hand_comes_first_then_the_usual_ones() {
+        let le = LeRequest {
+            preferred_preset: Some("48_4_2".into()),
+            preferred_mic_preset: Some("16_2_1".into()),
+            low_latency: true,
+            ..LeRequest::default()
+        };
+        let (r, ll) = stream_request(&le);
+        assert!(!ll, "the preset chosen wins over LC3 LL");
+        assert_eq!(r.preset_order, ["48_4_2", "48_6_2", "48_2_2", "32_2_2", "24_2_2", "16_2_2"]);
+        assert!(!r.sinks_follow_microphone);
+        assert_eq!(r.source_preset_order[0], "16_2_1");
+        assert_eq!(r.source_preset_order.iter().filter(|p| *p == "16_2_1").count(), 1);
+        assert!(!r.source_preset_exact);
+        // --le-preset wins over the profile's
+        let (r, _) = stream_request(&LeRequest { preset: Some("24_2_2".into()), ..le });
         assert_eq!(r.preset_order, ["24_2_2"]);
     }
 

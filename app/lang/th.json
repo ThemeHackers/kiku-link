@@ -582,6 +582,7 @@
   "ui.service.add_headphones": "หูฟังของคุณเชื่อมต่อผ่านบริการ",
   "ui.service.remove_title": "ลบบริการ KikuLink หรือไม่?",
   "ui.service.remove_text": "แป้นพิมพ์และเมาส์จะหยุดทำงานบนหน้าจอลงชื่อเข้าใช้และในหน้าต่างผู้ดูแลระบบ",
+  "ui.service.unneeded": "การรองรับแป้นพิมพ์และเมาส์ปิดอยู่ ดังนั้นจึงไม่จำเป็นต้องใช้บริการนี้อีกต่อไป",
   "ui.service.remove_data": "ลบการตั้งค่าและการจับคู่ของบริการด้วย",
   "ui.service.failed": "บริการ KikuLink ไม่สามารถเปลี่ยนแปลงได้ (ข้อผิดพลาด %u)",
   "ui.service.not_started": "KikuLink ไม่สามารถเริ่มการตั้งค่าบริการได้",
@@ -2042,5 +2043,10 @@
   "ui.codecs.hide_codec_hint": "นำโคเดกนี้ออกจากรายการโคเดกบนหน้าแรก",
   "ui.codecs.dev_hint": "ค่าเขียนทับสำหรับนักพัฒนา การเปลี่ยนแปลงจะมีผลเมื่อเริ่มสตรีมครั้งถัดไป",
   "ui.codecs.dev_le_hint": "พรีเซ็ตเหล่านี้ใช้กับทั้ง LC3 และ LC3 LL",
+  "ui.codecs.dev_le_device_hint": "พรีเซ็ตเหล่านี้จะถูกบันทึกไว้ในโปรไฟล์ของอุปกรณ์นี้ และใช้แทนค่าสำหรับทุกอุปกรณ์",
+  "ui.codecs.dev_le_device_title": "เฉพาะ %s",
+  "ui.codecs.dev_le_device_call_preset": "พรีเซ็ตสื่อขณะใช้ไมโครโฟน",
+  "ui.codecs.dev_le_all_hint": "สำหรับอุปกรณ์ที่ไม่มีพรีเซ็ตเฉพาะของตัวเอง",
+  "ui.codecs.dev_le_all_title": "อุปกรณ์ LE Audio ทั้งหมด",
   "ui.codecs.hidden_tag": "ซ่อนอยู่"
 }

@@ -15,15 +15,17 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, RenderOnce, Styled as _, Task, Window, div, px,
+    AnyWindowHandle, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, FontWeight, IntoElement,
+    ParentElement as _, Render, RenderOnce, Styled as _, Task, Window, div, px,
 };
 use ui_model::i18n::t;
 use ui_model::t;
 use ui_model::view::about::{
     ServiceButton, ServiceKind, SetupOutcome, service_buttons, service_state_text, setup_error,
 };
+use ui_model::view::hid::hid_on;
 
+use crate::app;
 use crate::host::{self, ServiceAction, ServiceOutcome, ServiceState};
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::dialog::{self, Question};
@@ -100,6 +102,8 @@ impl ServiceSetup {
 enum Ask {
     Add,
     Remove,
+    /// Removing, offered because keyboards and mice are off
+    Unneeded,
 }
 
 /// Asks before adding (what the service means for this PC) or removing
@@ -115,7 +119,9 @@ fn ask(ask: Ask, setup: Entity<ServiceSetup>, on_end: Rc<dyn Fn(&mut App)>, wind
             let on_end = on_end.clone();
             let q = match ask {
                 Ask::Add => Question::new(t("ui.service.add_title")).confirm(t("ui.service.add")),
-                Ask::Remove => Question::new(t("ui.service.remove_title")).warn().confirm(t("ui.service.remove")),
+                Ask::Remove | Ask::Unneeded => {
+                    Question::new(t("ui.service.remove_title")).warn().confirm(t("ui.service.remove"))
+                }
             };
             q.confirm_icon(IconName::Shield).busy(setup.read(cx).busy).on_cancel(move |_, cx| on_end(cx))
         }
@@ -132,9 +138,10 @@ fn ask(ask: Ask, setup: Entity<ServiceSetup>, on_end: Rc<dyn Fn(&mut App)>, wind
                     .gap(theme::S3)
                     .child(t("ui.service.add_all_users"))
                     .child(t("ui.service.add_headphones")),
-                Ask::Remove => {
+                Ask::Remove | Ask::Unneeded => {
                     let data = data.clone();
-                    div().flex().flex_col().gap(theme::S3).child(t("ui.service.remove_text")).child(ui::check(
+                    let text = if ask == Ask::Unneeded { "ui.service.unneeded" } else { "ui.service.remove_text" };
+                    div().flex().flex_col().gap(theme::S3).child(t(text)).child(ui::check(
                         "service-remove-data",
                         t("ui.service.remove_data"),
                         remove_data,
@@ -159,7 +166,7 @@ fn ask(ask: Ask, setup: Entity<ServiceSetup>, on_end: Rc<dyn Fn(&mut App)>, wind
         }
         let task = match ask {
             Ask::Add => ServiceSetup::run(&setup, ServiceAction::Install, false, cx),
-            Ask::Remove => ServiceSetup::run(&setup, ServiceAction::Remove, *data.read(cx), cx),
+            Ask::Remove | Ask::Unneeded => ServiceSetup::run(&setup, ServiceAction::Remove, *data.read(cx), cx),
         };
         let on_end = on_end.clone();
         window
@@ -173,6 +180,24 @@ fn ask(ask: Ask, setup: Entity<ServiceSetup>, on_end: Rc<dyn Fn(&mut App)>, wind
             .detach();
     };
     dialog::show(question, body, on_confirm, window, cx);
+}
+
+/// Keyboards and mice were turned off: the service is there for them alone,
+/// so its removal is offered while it is added (the row's own question,
+/// with the reason). Headphones then connect without the service again.
+pub fn offer_removal(window: AnyWindowHandle, cx: &mut App) {
+    let state = host::service_state(cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let state = state.await;
+        if !service_buttons(kind(&state)).1 {
+            return;
+        }
+        let _ = window.update(cx, |_, window, cx| {
+            let setup = cx.new(|_| ServiceSetup { state: Some(state), busy: false, error: None });
+            ask(Ask::Unneeded, setup, Rc::new(|_| {}), window, cx);
+        });
+    })
+    .detach();
 }
 
 /// Developer > keyboards and mice: the optional service, by what it gives
@@ -190,6 +215,8 @@ impl ServiceRow {
             s
         });
         cx.observe(&setup, |_, _, cx| cx.notify()).detach();
+        // The row says when the service is not needed: keyboards and mice off
+        cx.observe(&app::core(cx), |_, _, cx| cx.notify()).detach();
         ServiceRow { setup, adding: false, removing: false }
     }
 
@@ -197,7 +224,7 @@ impl ServiceRow {
     fn open(&mut self, which: Ask, window: &mut Window, cx: &mut Context<Self>) {
         match which {
             Ask::Add => self.adding = true,
-            Ask::Remove => self.removing = true,
+            Ask::Remove | Ask::Unneeded => self.removing = true,
         }
         cx.notify();
         let weak = cx.weak_entity();
@@ -219,6 +246,7 @@ impl Render for ServiceRow {
         let (busy, k) = (s.busy, kind(state));
         let error = (!self.adding && !self.removing).then(|| s.error.clone()).flatten();
         let (first, remove) = service_buttons(k);
+        let unneeded = remove && !hid_on(app::core(cx).read(cx).snap().map(|s| &s.settings));
         let p = cx.palette();
         let setup = self.setup.clone();
         ui::setting_row(cx)
@@ -231,6 +259,7 @@ impl Render for ServiceRow {
                     .gap(px(2.))
                     .child(t("ui.service.row"))
                     .child(ui::hint(t(service_state_text(k)), cx))
+                    .when(unneeded, |d| d.child(ui::hint(t("ui.service.unneeded"), cx)))
                     .when_some(error, |d, e| d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(e))),
             )
             .child(

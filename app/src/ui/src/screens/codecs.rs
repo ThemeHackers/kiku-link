@@ -1834,7 +1834,7 @@ impl DeviceCodecs {
                         .flex_col()
                         .gap(theme::S3)
                         .children(tabs)
-                        .child(codec_dev::panel(card.id, &snap.settings, None, cx))
+                        .child(codec_dev::panel(card.id, &snap.settings, None, Some(e), cx))
                         .into_any_element();
                 }
                 let picked = this.fixed_picked(snap, e);

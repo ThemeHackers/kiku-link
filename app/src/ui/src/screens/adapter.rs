@@ -198,8 +198,6 @@ pub struct Adapter {
     afh_input: Entity<InputState>,
     afh_channels: String,
     afh_manual: bool,
-    /// The placeholder last given to the channels box (its mode)
-    afh_placeholder: Option<bool>,
     /// Share with Windows: the address box, the scan running, what it found
     scroll: ScrollHandle,
     afh_anchor: ScrollAnchor,
@@ -327,7 +325,6 @@ impl Adapter {
             afh_input,
             afh_channels: if manual { afh } else { String::new() },
             afh_manual: manual,
-            afh_placeholder: None,
             afh_anchor: ScrollAnchor::for_handle(scroll.clone()),
             firmware_anchor: ScrollAnchor::for_handle(scroll.clone()),
             scroll,
@@ -907,17 +904,12 @@ impl Adapter {
         // One box for the channels (issue #86): Auto shows what it chose, Off
         // nothing, both read only; Manual takes the user's
         let shown = afh_shown(manual, &self.afh_channels, mode, &avoided);
-        let placeholder_changed = self.afh_placeholder != Some(manual);
-        self.afh_placeholder = Some(manual);
         self.afh_input.update(cx, |input, cx| {
             // What the user is typing is never put back while the box has the
             // keyboard: it shows the box's own text again once it is left
             let editing = manual && input.focus_handle(cx).is_focused(window);
             if !editing && input.value().as_ref() != shown {
                 input.set_value(shown.clone(), window, cx);
-            }
-            if placeholder_changed {
-                input.set_placeholder(if manual { "6,11" } else { "" }, window, cx);
             }
         });
 

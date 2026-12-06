@@ -409,6 +409,7 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
         tracing::error!("headless: {} is a test switch of debug builds", crate::agent::TEST_SESSIONS_VAR);
         return 2;
     }
+    crate::resident::run_at_full_speed();
     let _instance = match win_sys::single_instance::SingleInstance::acquire(&ipc::core_mutex_name()) {
         Ok(Some(g)) => g,
         Ok(None) => {

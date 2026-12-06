@@ -203,6 +203,22 @@ pub struct Profile {
     /// that had LC3 LL now has LC3.
     #[serde(default, skip_serializing_if = "is_false")]
     pub le_low_latency: bool,
+    /// LE Audio: these headphones' preset ("48_4_1"), set in the LC3
+    /// cards' Developer tab: tried first, the usual ones after it; empty:
+    /// Auto (written only when chosen). Taken by LC3 and LC3 LL.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub le_preset: String,
+    /// LE Audio: the headphones' preset while the microphone runs; empty:
+    /// they follow the microphone (Auto)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub le_call_preset: String,
+    /// The Game context for `le_call_preset` next to `le_mic_preset`
+    /// (developer codecs only)
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub le_call_game: bool,
+    /// LE Audio: these headphones' microphone preset; empty: Auto
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub le_mic_preset: String,
     /// LE Audio: left and right swapped (written only when on); a change
     /// takes effect while it streams
     #[serde(default, skip_serializing_if = "is_false")]
@@ -243,7 +259,8 @@ pub struct Profile {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub voice_codec: String,
     /// LE Audio: the microphone's sampling rate older versions let choose
-    /// (Hz). Read from their profiles and no longer used. A save writes 0.
+    /// (Hz). Read from their profiles and no longer used: the microphone
+    /// preset sets the rate (`le_mic_preset`). A save writes 0.
     #[serde(skip_serializing_if = "is_zero_u32")]
     pub mic_rate: u32,
     /// The microphone's gain, noise suppression and gate (written only when
@@ -329,6 +346,10 @@ impl Default for Profile {
             hearing_aid_delay_ms: 0,
             hearing_aid_volume: crate::asha::DEFAULT_VOLUME,
             le_low_latency: false,
+            le_preset: String::new(),
+            le_call_preset: String::new(),
+            le_call_game: false,
+            le_mic_preset: String::new(),
             le_swap_channels: false,
             le_alone_channel: String::new(),
             headset_mic: headset_off(),
@@ -820,8 +841,14 @@ impl Profile {
             max_media_payload: clamp_media_payload_limit(
                 self.max_media_payload.unwrap_or(legacy_max_media_payload) as u32
             ),
-            le: (self.le_audio && !self.hearing_aid)
-                .then(|| bt_host::LeRequest { low_latency: self.le_low_latency, ..bt_host::LeRequest::default() }),
+            le: (self.le_audio && !self.hearing_aid).then(|| bt_host::LeRequest {
+                low_latency: self.le_low_latency,
+                preferred_preset: (!self.le_preset.is_empty()).then(|| self.le_preset.clone()),
+                preferred_call_preset: (!self.le_call_preset.is_empty()).then(|| self.le_call_preset.clone()),
+                call_game: !self.le_call_preset.is_empty() && self.le_call_game,
+                preferred_mic_preset: (!self.le_mic_preset.is_empty()).then(|| self.le_mic_preset.clone()),
+                ..bt_host::LeRequest::default()
+            }),
             asha: self.asha_request(),
             // Whoever starts the stream decides (an output chosen, the
             // app's start_profile)
@@ -1453,6 +1480,9 @@ mod tests {
         p.le_low_latency = true;
         assert_eq!(p.call_card(&voice("lc3", "le")), "lc3_ll");
         assert_eq!(p.call_sound(Some(&voice("lc3", "le"))), (lc3_eq, device_mic));
+        // A preset of its own keeps the card's sound
+        p.le_preset = "48_2_1".into();
+        assert_eq!(p.call_card(&voice("lc3", "le")), "lc3_ll");
         // Changed alone, they are taken in place; written only when set
         let before = Profile::default();
         assert!(before.only_live_processing_differs(&p.clone_with_calls_of(&before)));

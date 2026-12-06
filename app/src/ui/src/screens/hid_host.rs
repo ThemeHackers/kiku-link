@@ -28,7 +28,7 @@ use ui_model::view::hid::{check_left, hid_candidates, hid_check_hint, hid_on, hi
 
 use crate::app;
 use crate::core::Core;
-use crate::screens::service_addon::ServiceRow;
+use crate::screens::service_addon::{self, ServiceRow};
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::dialog::{self, Question};
 use crate::ui::{self, ButtonKind, IconName, icon};
@@ -82,9 +82,10 @@ pub fn hid_off_dialog(window: &mut Window, cx: &mut App) {
 }
 
 /// The question before turning keyboards and mice off; `then` runs once
-/// they are off
+/// they are off, and the service's removal is offered when it is added
 pub(crate) fn hid_off_dialog_then(then: impl Fn(&mut App) + 'static, window: &mut Window, cx: &mut App) {
     let then = std::rc::Rc::new(then);
+    let handle = window.window_handle();
     warn_dialog(
         t("ui.dev.hid_off_title"),
         t("ui.dev.hid_off_text"),
@@ -94,7 +95,10 @@ pub(crate) fn hid_off_dialog_then(then: impl Fn(&mut App) + 'static, window: &mu
             let then = then.clone();
             cx.spawn(async move |cx: &mut AsyncApp| {
                 if off.await.is_some() {
-                    cx.update(|cx| then(cx));
+                    cx.update(|cx| {
+                        then(cx);
+                        service_addon::offer_removal(handle, cx);
+                    });
                 }
             })
         },
@@ -200,11 +204,18 @@ impl Render for HidSection {
                 on,
                 false,
                 // Confirmed when Peripherals was turned on in Features
-                |v, _, cx| {
+                |v, window, cx| {
                     if *v {
                         hid_enable(cx);
                     } else {
-                        app::run(app::request::<serde_json::Value>(Method::HidDisable, cx), cx).detach();
+                        let off = app::run(app::request::<serde_json::Value>(Method::HidDisable, cx), cx);
+                        let handle = window.window_handle();
+                        cx.spawn(async move |cx: &mut AsyncApp| {
+                            if off.await.is_some() {
+                                cx.update(|cx| service_addon::offer_removal(handle, cx));
+                            }
+                        })
+                        .detach();
                     }
                 },
                 cx,
