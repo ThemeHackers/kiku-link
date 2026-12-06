@@ -11,16 +11,14 @@
 use std::cell::Cell;
 use std::f64::consts::TAU;
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AsyncApp, Bounds, ClickEvent, Context, CursorStyle, Div, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, StatefulInteractiveElement as _,
-    Styled as _, Task, WeakEntity, Window, div, px, relative,
+    Styled as _, Window, div, px, relative,
 };
-use ipc::{Method, NearbyBtDevice};
 use ui_model::format::mask_identifiers;
 use ui_model::heatmap::{
     ProximityZone, RADAR_GRID, RADAR_RINGS_M, ROOM_GRID_H, ROOM_GRID_W, RadarDevice, RoomPreset, RoomSample,
@@ -30,7 +28,9 @@ use ui_model::i18n::t;
 use ui_model::t;
 use ui_model::view::charts::Status;
 
-use super::shared::{Link, group, heading, mask, shared, update_shared, want_link};
+use super::shared::{
+    Link, group, heading, mask, run_radar_scan, set_radar_auto_scan, shared, update_shared, want_link,
+};
 use crate::app::{self, NoticeKind};
 use crate::host;
 use crate::theme::{self, ActivePalette as _, Palette};
@@ -79,13 +79,8 @@ const ROOM_PAD_B: f64 = 28.0;
 const ROOM_PLOT_W: f64 = ROOM_W - ROOM_PAD_L - ROOM_PAD_R;
 const ROOM_PLOT_H: f64 = ROOM_H - ROOM_PAD_T - ROOM_PAD_B;
 
-const AUTO_SCAN_WAIT: Duration = Duration::from_secs(6);
-
 pub struct HeatMapPanel {
     mode: HeatMapMode,
-    scanning: bool,
-    auto_scan: bool,
-    auto_task: Option<Task<()>>,
     selected_addr: Option<String>,
     room_tool: RoomTool,
     manual_signal: ManualSignal,
@@ -98,63 +93,11 @@ impl HeatMapPanel {
         cx.observe_global::<super::shared::DiagShared>(|_, cx| cx.notify()).detach();
         HeatMapPanel {
             mode: HeatMapMode::Radar,
-            scanning: false,
-            auto_scan: false,
-            auto_task: None,
             selected_addr: None,
             room_tool: RoomTool::RecordPoint,
             manual_signal: ManualSignal::Strong,
             room_bounds: Rc::new(Cell::new(Bounds::default())),
         }
-    }
-
-    fn run_scan(&mut self, cx: &mut Context<Self>) {
-        if self.scanning {
-            return;
-        }
-        let seconds = shared(cx).radar_duration;
-        self.scanning = true;
-        update_shared(cx, |s| s.radar_error = None);
-        cx.notify();
-        let task = app::request::<Vec<NearbyBtDevice>>(Method::DiagBtSurvey { seconds }, cx);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.scanning = false;
-                match result {
-                    Ok(list) => update_shared(cx, |s| s.radar.ingest(&list)),
-                    // A failed round says why and waits for the next one: the
-                    // switch stays as the user set it (the adapter may come
-                    // back, the radio may be free again)
-                    Err(e) => update_shared(cx, |s| s.radar_error = Some(app::error_text(&e))),
-                }
-                if this.auto_scan {
-                    this.schedule_auto_scan(cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn set_auto_scan(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.auto_scan = on;
-        self.auto_task = None;
-        if on && !self.scanning {
-            self.run_scan(cx);
-        }
-        cx.notify();
-    }
-
-    fn schedule_auto_scan(&mut self, cx: &mut Context<Self>) {
-        self.auto_task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(AUTO_SCAN_WAIT).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.auto_scan && !this.scanning {
-                    this.run_scan(cx);
-                }
-            });
-        }));
     }
 
     fn on_room_click(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
@@ -217,6 +160,8 @@ impl HeatMapPanel {
         let counts = state.radar.zone_counts();
         let grid = state.radar.thermal_grid();
         let duration = state.radar_duration;
+        let scanning = state.radar_scanning;
+        let auto_scan = state.radar_auto_scan;
         let radar_error = state.radar_error.clone();
         let scans_completed = state.radar.scans_completed;
         let hide_addr = mask(cx);
@@ -250,9 +195,9 @@ impl HeatMapPanel {
                             .child(
                                 ui::button("bt-radar-scan", t("ui.heatmap.scan"), ButtonKind::Strong)
                                     .icon(icon(IconName::Search))
-                                    .loading(self.scanning)
-                                    .disabled(self.scanning)
-                                    .on_click(cx.listener(|this, _, _, cx| this.run_scan(cx))),
+                                    .loading(scanning)
+                                    .disabled(scanning)
+                                    .on_click(|_, _, cx| run_radar_scan(cx)),
                             )
                             .child(
                                 ui::button("bt-radar-clear", t("ui.heatmap.clear"), ButtonKind::Default)
@@ -269,9 +214,9 @@ impl HeatMapPanel {
                 "bt-radar-auto",
                 t("ui.heatmap.auto_scan"),
                 Some(t("ui.heatmap.auto_scan_hint").into()),
-                self.auto_scan,
+                auto_scan,
                 false,
-                cx.listener(|this, v: &bool, _, cx| this.set_auto_scan(*v, cx)),
+                |v: &bool, _, cx| set_radar_auto_scan(*v, cx),
                 cx,
             ))
             .when_some(radar_error, |d, e| {
@@ -1013,12 +958,34 @@ mod tests {
     fn a_failed_survey_keeps_the_continuous_scan_on(cx: &mut TestAppContext) {
         let mut h = Harness::start(cx, snapshot());
         h.answer("diag.bt_survey", Answer::Err("adapter.init_failed".into()));
-        let (w, panel) = h.open_sized(cx, (960., 1000.), |window, cx| cx.new(|cx| HeatMapPanel::new(window, cx)));
+        let (w, _panel) = h.open_sized(cx, (960., 1000.), |window, cx| cx.new(|cx| HeatMapPanel::new(window, cx)));
 
         h.on(cx, w, |window, cx| window.click("bt-radar-auto", cx));
         assert_eq!(h.calls("diag.bt_survey").len(), 1, "the switch started a scan");
-        assert!(cx.read(|cx| panel.read(cx).auto_scan), "the switch stays on after a failed round");
+        assert!(cx.read(|cx| shared(cx).radar_auto_scan), "the switch stays on after a failed round");
         assert!(cx.read(|cx| shared(cx).radar_error.is_some()), "the error is shown");
-        assert!(cx.read(|cx| panel.read(cx).auto_task.is_some()), "the next round is scheduled");
+        assert!(cx.read(super::super::shared::has_radar_auto_task), "the next round is scheduled");
+    }
+
+    #[gpui_kit::test]
+    fn continuous_scan_survives_dropping_and_reopening_the_panel(cx: &mut TestAppContext) {
+        let mut h = Harness::start(cx, snapshot());
+        h.answer("diag.bt_survey", Answer::Ok(json!([])));
+        let (w1, panel1) = h.open_sized(cx, (960., 1000.), |window, cx| cx.new(|cx| HeatMapPanel::new(window, cx)));
+
+        h.on(cx, w1, |window, cx| window.click("bt-radar-auto", cx));
+        assert!(cx.read(|cx| shared(cx).radar_auto_scan));
+        assert!(cx.read(super::super::shared::has_radar_auto_task));
+
+        // Simulate leaving the Diagnostics Heat Map screen/tab and later coming back.
+        drop(panel1);
+        let (w2, _panel2) = h.open_sized(cx, (960., 1000.), |window, cx| cx.new(|cx| HeatMapPanel::new(window, cx)));
+        assert!(cx.read(|cx| shared(cx).radar_auto_scan));
+        assert!(cx.read(super::super::shared::has_radar_auto_task));
+
+        // Toggling off in the new panel cancels the background schedule cleanly.
+        h.on(cx, w2, |window, cx| window.click("bt-radar-auto", cx));
+        assert!(!cx.read(|cx| shared(cx).radar_auto_scan));
+        assert!(!cx.read(super::super::shared::has_radar_auto_task));
     }
 }

@@ -159,8 +159,12 @@ impl Diagnostics {
             connected,
             jump_wait: None,
         };
-        // For looking at one screen: open another tab first
-        if let Some(name) = crate::demo::diag_tab() {
+        // For looking at one screen (demo env var or one-shot jump like Mic Check): open another tab first
+        let requested = shared(cx).requested_tab;
+        if requested.is_some() {
+            update_shared(cx, |s| s.requested_tab = None);
+        }
+        if let Some(name) = requested.map(str::to_owned).or_else(crate::demo::diag_tab) {
             let tab = match name.as_str() {
                 "analysis" => Tab::Analysis,
                 "radio" => Tab::Radio,
@@ -622,7 +626,7 @@ impl Diagnostics {
         card.test_support().into_any_element()
     }
 
-    fn head(&self, recording: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn head(&self, recording: bool, hci_pipe: Option<&str>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = *cx.palette();
         let mask = shared(cx).mask;
         let capture = ui::button(
@@ -635,6 +639,30 @@ impl Diagnostics {
         .disabled(self.cap_busy)
         .when(recording, |b| b.text_color(p.bad_text).border_color(p.bad_text))
         .on_click(cx.listener(|this, _, _, cx| this.toggle_capture(cx)));
+        let pipe_open = hci_pipe.is_some();
+        let pipe_copy_val = hci_pipe.map(str::to_owned);
+        let pipe_btn = ui::button(
+            "hci-pipe",
+            if pipe_open { t("ui.diag.hci_pipe_stop") } else { t("ui.diag.hci_pipe_start") },
+            ButtonKind::Default,
+        )
+        .icon(icon(if pipe_open { IconName::Stop } else { IconName::Pulse }))
+        .when(pipe_open, |b| b.text_color(p.bad_text).border_color(p.bad_text))
+        .on_click(move |_, _, cx| {
+            if pipe_open {
+                app::send(Method::DiagHciPipeStop, cx);
+            } else {
+                let task = app::request::<String>(Method::DiagHciPipeStart, cx);
+                cx.spawn(async move |cx: &mut AsyncApp| match task.await {
+                    Ok(path) => cx.update(|cx| {
+                        host::copy_text(path.clone(), cx);
+                        app::notify(t!("ui.diag.hci_pipe_copied", path), NoticeKind::Info, cx);
+                    }),
+                    Err(e) => cx.update(|cx| app::notify(app::error_text(&e), NoticeKind::Error, cx)),
+                })
+                .detach();
+            }
+        });
         div()
             .flex()
             // Actions too long for the title's line (German) go below it
@@ -663,6 +691,17 @@ impl Diagnostics {
                         }),
                     ))
                     .child(capture)
+                    .child(pipe_btn)
+                    .when_some(pipe_copy_val, |d, path| {
+                        d.child(
+                            ui::button("hci-pipe-copy", t("ui.diag.hci_pipe_copy"), ButtonKind::Default)
+                                .icon(icon(IconName::Copy))
+                                .on_click(move |_, _, cx| {
+                                    host::copy_text(path.clone(), cx);
+                                    app::notify(t("ui.diag.copied"), NoticeKind::Info, cx);
+                                }),
+                        )
+                    })
                     .child(
                         ui::button("copy-diag", t("dbgc.copy_diag"), ButtonKind::Default)
                             .icon(icon(IconName::Copy))
@@ -804,12 +843,9 @@ impl Diagnostics {
 
 impl Render for Diagnostics {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some((recording, sharing)) = self
-            .core
-            .read(cx)
-            .snap()
-            .map(|s| (s.capture.is_some(), sharing_tab_shown(&s.settings, s.adapter.shared_radio.as_ref())))
-        else {
+        let Some((recording, hci_pipe, sharing)) = self.core.read(cx).snap().map(|s| {
+            (s.capture.is_some(), s.hci_pipe.clone(), sharing_tab_shown(&s.settings, s.adapter.shared_radio.as_ref()))
+        }) else {
             return div().into_any_element();
         };
         let this = cx.entity().downgrade();
@@ -828,7 +864,7 @@ impl Render for Diagnostics {
             Choice::new(Tab::Flow, t("dbgc.section_flow")).icon(IconName::CheckmarkCircle),
             Choice::new(Tab::Log, t("dbgc.section_log")).icon(IconName::PeopleList),
         ]);
-        let head = self.head(recording, cx);
+        let head = self.head(recording, hci_pipe.as_deref(), cx);
         let report = self.report_card(cx);
         let capture = self.capture_line(cx);
         // The analysis of the live sample: a sample left from the last stream

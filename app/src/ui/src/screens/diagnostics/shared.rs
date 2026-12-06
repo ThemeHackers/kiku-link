@@ -5,16 +5,17 @@
 
 use std::rc::Rc;
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, BorrowAppContext as _, Context, Div, Entity, FontWeight, Global, ParentElement as _, SharedString,
-    Styled as _, div, px,
+    AnyElement, App, AsyncApp, BorrowAppContext as _, Context, Div, Entity, FontWeight, Global, ParentElement as _,
+    SharedString, Styled as _, Task, div, px,
 };
 use ipc::{
-    CaptureState, DiagBundle, LeStreamInfo, LinkSample, SharedRadioStatus, StreamState, StreamStatus, WifiAccessPoint,
-    WirelessAudit,
+    CaptureState, DiagBundle, LeStreamInfo, LinkSample, Method, NearbyBtDevice, SharedRadioStatus, StreamState,
+    StreamStatus, WifiAccessPoint, WirelessAudit,
 };
 use ui_model::heatmap::{RadarTracker, RoomHeatMap};
 use ui_model::i18n::t;
@@ -70,8 +71,13 @@ pub struct DiagShared {
     pub radar: RadarTracker,
     pub radar_error: Option<String>,
     pub radar_duration: u32,
+    pub radar_scanning: bool,
+    pub radar_auto_scan: bool,
+    radar_auto_task: Option<Task<()>>,
     /// Walk-test room signal coverage heat map
     pub room_map: RoomHeatMap,
+    /// One-shot tab jump requested before navigating to Diagnostics (e.g., Mic check)
+    pub requested_tab: Option<&'static str>,
     // The Sharing tab's
     /// The shared radio's last two minutes of reports
     pub sharing: SharingHistory,
@@ -97,13 +103,81 @@ impl Default for DiagShared {
             radar: RadarTracker::default(),
             radar_error: None,
             radar_duration: 5,
+            radar_scanning: false,
+            radar_auto_scan: false,
+            radar_auto_task: None,
             room_map: RoomHeatMap::default(),
+            requested_tab: None,
             sharing: SharingHistory::default(),
         }
     }
 }
 
 impl Global for DiagShared {}
+
+const RADAR_AUTO_SCAN_WAIT: Duration = Duration::from_secs(6);
+
+/// Starts one proximity radar BLE survey (no-op if one is already running).
+pub fn run_radar_scan(cx: &mut App) {
+    if shared(cx).radar_scanning {
+        return;
+    }
+    let seconds = shared(cx).radar_duration;
+    update_shared(cx, |s| {
+        s.radar_scanning = true;
+        s.radar_error = None;
+    });
+    let task = app::request::<Vec<NearbyBtDevice>>(Method::DiagBtSurvey { seconds }, cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let result = task.await;
+        cx.update(|cx| {
+            update_shared(cx, |s| {
+                s.radar_scanning = false;
+                match result {
+                    Ok(list) => s.radar.ingest(&list),
+                    // A failed round says why and waits for the next one: the
+                    // switch stays as the user set it (the adapter may come
+                    // back, the radio may be free again)
+                    Err(e) => s.radar_error = Some(app::error_text(&e)),
+                }
+            });
+            if shared(cx).radar_auto_scan {
+                schedule_radar_auto_scan(cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// Toggles continuous 6 s BLE proximity scanning across the whole window
+/// (kept running even while switching Diagnostics tabs or other menus).
+pub fn set_radar_auto_scan(on: bool, cx: &mut App) {
+    let was_scanning = shared(cx).radar_scanning;
+    update_shared(cx, |s| {
+        s.radar_auto_scan = on;
+        s.radar_auto_task = None;
+    });
+    if on && !was_scanning {
+        run_radar_scan(cx);
+    }
+}
+
+#[cfg(test)]
+pub fn has_radar_auto_task(cx: &App) -> bool {
+    shared(cx).radar_auto_task.is_some()
+}
+
+fn schedule_radar_auto_scan(cx: &mut App) {
+    let task = cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(RADAR_AUTO_SCAN_WAIT).await;
+        cx.update(|cx| {
+            if shared(cx).radar_auto_scan && !shared(cx).radar_scanning {
+                run_radar_scan(cx);
+            }
+        });
+    });
+    update_shared(cx, |s| s.radar_auto_task = Some(task));
+}
 
 static DEFAULT: LazyLock<DiagShared> = LazyLock::new(DiagShared::default);
 
