@@ -1072,7 +1072,7 @@ def run_codec(args, codec, port):
                 rc = subprocess.run(
                     [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS,
                      '-c', cli_codec, '--test-tone', '--duration', str(args.duration),
-                     '--hci-capture', src_capture] + bluecaster_args
+                     '--hci-capture-keep', 'audio', '--hci-capture', src_capture] + bluecaster_args
                     + (['--max-packet', str(args.max_packet)] if args.max_packet else []),
                     stdout=log, stderr=subprocess.STDOUT, env=env, timeout=args.duration + 90).returncode
             except subprocess.TimeoutExpired:
@@ -1187,7 +1187,7 @@ def run_le_case(args, case, port):
         for a in ([] if case.first_address_only else addresses[1:]):
             cmd += ['--le-device', a]
         duration = case.duration or args.duration
-        cmd += ['--test-tone', '--duration', str(duration), '--hci-capture', src_capture] + case.bluecaster_args
+        cmd += ['--test-tone', '--duration', str(duration), '--hci-capture-keep', 'audio', '--hci-capture', src_capture] + case.bluecaster_args
         cmd += le_audio_tests.mic.bluecaster_args(case, out)   # --headset-mic --mic-output <out>/mic.wav
         with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
@@ -1384,7 +1384,7 @@ def run_auracast_case(args, case, port):
             env.pop(knob, None)
         cmd = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--auracast', le_audio_tests.auracast.NAME,
                '--test-tone', '--duration', str(duration),
-               '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + case.bluecaster_args
+               '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + case.bluecaster_args
         if case.code:
             cmd += ['--auracast-code', case.code]
         with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
@@ -1719,7 +1719,7 @@ def run_le_pairing_case(args, case, port):
                 keys_after.append(link_keys_of(config))
                 continue
             cmd = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '--test-tone',
-                   '--duration', '3', '--hci-capture', os.path.join(out, f'bluecaster-{n}-{kind}.pklg')]
+                   '--duration', '3', '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, f'bluecaster-{n}-{kind}.pklg')]
             cmd += ['--le-audio'] if kind == 'le' else ['-c', 'sbc']
             with open(os.path.join(out, f'bluecaster-{n}-{kind}.log'), 'w', encoding='utf-8', errors='replace') as log:
                 try:
@@ -1810,7 +1810,7 @@ def run_scan_case(args, case, port):
         try:
             r = subprocess.run(
                 [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--scan', str(SCAN_SECONDS),
-                 '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + SCAN_LE_CASES.get(case, []),
+                 '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + SCAN_LE_CASES.get(case, []),
                 capture_output=True, text=True, encoding='utf-8', errors='replace', env=env,
                 timeout=SCAN_SECONDS + 60)
             rc, text = r.returncode, r.stdout + r.stderr
@@ -2099,7 +2099,7 @@ def run_link_case(args, case, port):
             proc = subprocess.Popen(
                 [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS]
                 + ([] if '-c' in bluecaster_args else ['-c', 'sbc'])
-                + ['--test-tone', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + bluecaster_args,
+                + ['--test-tone', '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + bluecaster_args,
                 stdout=log, stderr=subprocess.STDOUT, env=env)
             thread = None
             if client:
@@ -2280,7 +2280,7 @@ def run_voice_case(args, case, port):
             try:
                 rc = subprocess.run(
                     [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '-c', 'sbc',
-                     '--test-tone', '--duration', str(duration), '--hci-capture', src_capture]
+                     '--test-tone', '--duration', str(duration), '--hci-capture-keep', 'audio', '--hci-capture', src_capture]
                     + headset + ['--mic-output', mic_wav],
                     stdout=log, stderr=subprocess.STDOUT, env=env, timeout=duration + 90).returncode
             except subprocess.TimeoutExpired:
@@ -2688,7 +2688,7 @@ def run_hid_case(args, case, port, out=None, config=None):
     try:
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=config or os.path.join(out, 'config'), BLUECASTER_LOG='debug')
         rc, text = run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
-                            '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + mode,
+                            '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + mode,
                            env, seconds + 60, passkey_file)
         with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
             f.write(text)
@@ -2862,7 +2862,7 @@ def run_core(args, out, port, mode, emu_args, seconds):
     try:
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
         rc, text = run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
-                            '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + mode,
+                            '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + mode,
                            env, seconds + 60, passkey_file)
         with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
             f.write(text)
@@ -3040,7 +3040,7 @@ def run_hid_confirm_case(args, case, port):
         try:
             env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
             rc, text = run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
-                                '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + mode,
+                                '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + mode,
                                env, HID_SECONDS + 60)
             with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8') as f:
                 f.write(text)

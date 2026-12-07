@@ -965,6 +965,8 @@
   "ui.dev.log_trace_warn": "Trace, her HCI ve medya paketini günlüğe yazar: günlük boyut sınırına kadar saatte yüzlerce MB.",
   "ui.dev.log_health": "10 saniyede bir akış durumu",
   "ui.dev.log_health_hint": "Yalnızca ilk dakikayı değil, akışın tamamını günlüğe yazar.",
+  "ui.dev.capture_audio": "HCI yakalamalarında sesi koru",
+  "ui.dev.capture_private": "HCI yakalamalarında adresleri, anahtarları ve girişleri koru",
   "ui.dev.mark": "İşaret",
   "ui.dev.mark_note": "Not",
   "ui.dev.mark_hint": "Bu anı günlükte işaretler; örneğin takılmalar başladığında.",

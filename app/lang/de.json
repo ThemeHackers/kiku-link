@@ -965,6 +965,8 @@
   "ui.dev.log_trace_warn": "Mit trace wird jedes HCI- und Medienpaket protokolliert: Hunderte MB pro Stunde, bis zur täglichen Größenbegrenzung.",
   "ui.dev.log_health": "Stream-Zustand alle 10 Sekunden",
   "ui.dev.log_health_hint": "Protokolliert den ganzen Stream, nicht nur die erste Minute.",
+  "ui.dev.capture_audio": "Audio in HCI-Aufzeichnungen behalten",
+  "ui.dev.capture_private": "Adressen, Schlüssel und Eingaben in HCI-Aufzeichnungen behalten",
   "ui.dev.mark": "Markierung",
   "ui.dev.mark_note": "Notiz",
   "ui.dev.mark_hint": "Markiert diesen Zeitpunkt im Protokoll, z. B. wenn Aussetzer beginnen.",

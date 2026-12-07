@@ -449,8 +449,10 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
     if service_mode && let Err(e) = bluecaster_core::service_data::note_pending(&config_dir) {
         tracing::warn!("migration: the folder's files were not recorded ({})", e.kind());
     }
+    let capture = HciCapture::new();
+    crate::know_saved_names(&capture, &config_dir);
     let service = Arc::new(Service::new(
-        ServiceOptions { config_dir, hci_tcp: None, capture: HciCapture::new(), afh: None, usb: Default::default() },
+        ServiceOptions { config_dir, hci_tcp: None, capture, afh: None, usb: Default::default() },
         tx,
     ));
     // Keyboards and mice: through the input helper (as SYSTEM on every

@@ -102,7 +102,7 @@ def run_case(rt, args, case, port):
         cli_args = [a.replace('{aid}', first_aid) for a in cli_args]
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
         rc, text = rt.run_cli([args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}',
-                               '--hci-capture', os.path.join(out, 'bluecaster.pklg'), '--test-tone',
+                               '--hci-capture-keep', 'audio', '--hci-capture', os.path.join(out, 'bluecaster.pklg'), '--test-tone',
                                '--duration', str(seconds)] + cli_args, env, seconds + 90)
         if case in AGAIN and rc == 0:
             again_args = [a for a in cli_args if a not in ('--asha-volume', str(VOLUME))]

@@ -250,7 +250,7 @@ impl Render for Home {
                 .child(
                     ui::button("home-add-first", t("ui.home.add_device"), ButtonKind::Strong)
                         .icon(icon(IconName::Add))
-                        .on_click(|_, _, cx| app::navigate(RouteName::Devices, cx)),
+                        .on_click(|_, _, cx| app::add_device(cx)),
                 )
                 .into_any_element()
         } else {
@@ -281,7 +281,7 @@ impl Render for Home {
                                 .border_color(p.border_strong)
                                 .rounded(theme::RADIUS_CARD)
                                 .text_color(p.text_2)
-                                .on_click(|_, _, cx| app::navigate(RouteName::Devices, cx)),
+                                .on_click(|_, _, cx| app::add_device(cx)),
                         )
                         .into_any_element(),
                 );

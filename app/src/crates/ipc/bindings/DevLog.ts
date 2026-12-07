@@ -23,4 +23,14 @@ always_verbose?: LogLevel | null,
 /**
  * The stream health line every 10 s for the whole stream
  */
-health_every_interval: boolean, };
+health_every_interval: boolean, 
+/**
+ * An HCI capture started by hand keeps the audio (media, SCO and ISO
+ * payloads; otherwise zeroed, their lengths kept)
+ */
+capture_audio: boolean, 
+/**
+ * An HCI capture started by hand keeps Bluetooth addresses, device
+ * names, pairing keys, and keyboard and mouse input (otherwise masked)
+ */
+capture_private: boolean, };

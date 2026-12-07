@@ -268,6 +268,10 @@ A maioria dos fones não consegue mostrar qual codec está em uso. Com uma captu
 - **Diagnóstico > Iniciar captura HCI** / **Parar captura HCI** grava um registro de pacotes HCI: `hci_<date>_<time>.pklg`, na raiz da pasta de configurações.
 - O registro contém a negociação do codec e todos os pacotes de mídia enviados.
 - No modo CLI, `--hci-capture <file.pklg>` grava toda a execução.
+- Por padrão, a captura é mascarada. Ela não contém áudio, endereços Bluetooth, nomes de dispositivos, chaves de emparelhamento nem entradas de teclado e mouse. O tamanho dos pacotes e os tempos são mantidos.
+- **Salvar pacote de diagnóstico** inclui as capturas mascaradas.
+- Para manter o áudio para o `bluecaster_decode`, ative **Desenvolvedor > Registro de eventos > Manter o áudio nas capturas HCI** antes de iniciar a captura. No modo CLI, adicione `--hci-capture-keep audio`.
+- **Manter endereços, chaves e entradas nas capturas HCI** mantém também os nomes de dispositivos. Uma captura gravada com uma dessas duas opções ativada não entra no pacote de diagnóstico.
 - Você pode iniciar uma captura antes de conectar ou durante a transmissão.
 - Se você iniciar a captura durante uma conexão, o BlueCaster grava primeiro os pacotes de estabelecimento da conexão que guardou (estabelecimento do canal L2CAP e sinalização AVDTP, incluindo a negociação do codec). Assim, o arquivo ainda pode ser analisado.
 - O Diagnóstico mostra o caminho do arquivo durante a gravação e depois que ela termina.
@@ -545,6 +549,7 @@ Consulte [Compilação](building#emu).
 | `--wait-off` | Desligar os fones não encerra a execução |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | Ativa o equalizador com estes pontos; tipo `peak`, `lowshelf`, `highshelf`, `highpass` ou `lowpass` |
 | `--hci-capture <file.pklg>` | Captura HCI de toda a execução |
+| `--hci-capture-keep <what>` | O que a captura mantém: `audio`, `private` (endereços, nomes, chaves, entradas) ou `all` |
 
 ### Executar sem --cli {#without-cli}
 

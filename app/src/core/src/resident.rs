@@ -537,6 +537,7 @@ pub fn run(args: &[String]) -> i32 {
 
     let (tx, rx) = mpsc::channel();
     let capture = HciCapture::new();
+    crate::know_saved_names(&capture, &bluecaster_core::paths::config_dir());
     // Now that the 2.0.x core and v1 have been stopped: moves their folder
     // if the first call (main, before the log) had to leave it. This
     // process holds their mutexes itself now, which the check would take

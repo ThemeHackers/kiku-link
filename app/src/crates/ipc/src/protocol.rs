@@ -1636,11 +1636,24 @@ pub struct DevLog {
     pub always_verbose: Option<LogLevel>,
     /// The stream health line every 10 s for the whole stream
     pub health_every_interval: bool,
+    /// An HCI capture started by hand keeps the audio (media, SCO and ISO
+    /// payloads; otherwise zeroed, their lengths kept)
+    pub capture_audio: bool,
+    /// An HCI capture started by hand keeps Bluetooth addresses, device
+    /// names, pairing keys, and keyboard and mouse input (otherwise masked)
+    pub capture_private: bool,
 }
 
 impl Default for DevLog {
     fn default() -> Self {
-        DevLog { keep_days: 7, day_cap_mb: 100, always_verbose: None, health_every_interval: false }
+        DevLog {
+            keep_days: 7,
+            day_cap_mb: 100,
+            always_verbose: None,
+            health_every_interval: false,
+            capture_audio: false,
+            capture_private: false,
+        }
     }
 }
 
@@ -2094,7 +2107,7 @@ pub struct DiagBundle {
 pub struct DiagBundleParams {
     /// Bluetooth addresses (<addr-N>), device names (<device-N>), USB serial
     /// numbers and the Windows user name masked in the text files (default
-    /// true; HCI captures keep the addresses)
+    /// true; the HCI captures in a bundle are masked ones either way)
     #[ts(optional = nullable)]
     #[serde(default)]
     pub mask: Option<bool>,

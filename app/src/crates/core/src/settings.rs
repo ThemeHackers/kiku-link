@@ -491,6 +491,11 @@ pub struct DevLog {
     /// The stream health line every 10 s for the whole stream, not only in
     /// its first minute (issue #84: comparing sessions)
     pub health_every_interval: bool,
+    /// An HCI capture started by hand keeps the audio
+    pub capture_audio: bool,
+    /// An HCI capture started by hand keeps Bluetooth addresses, device
+    /// names, pairing keys, and keyboard and mouse input
+    pub capture_private: bool,
 }
 
 impl Default for DevLog {
@@ -500,6 +505,8 @@ impl Default for DevLog {
             day_cap_mb: LOG_DAY_CAP_MB,
             always_verbose: String::new(),
             health_every_interval: false,
+            capture_audio: false,
+            capture_private: false,
         }
     }
 }
@@ -515,6 +522,8 @@ impl DevLog {
                 _ => String::new(),
             },
             health_every_interval: self.health_every_interval,
+            capture_audio: self.capture_audio,
+            capture_private: self.capture_private,
         }
     }
 }

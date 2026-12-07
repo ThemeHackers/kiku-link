@@ -325,6 +325,15 @@ pub(crate) fn diag_text(state: &state::CoreState, mask: bool) -> String {
     })
 }
 
+/// The saved devices' names, for the HCI capture to mask wherever they
+/// appear (it learns the others from the packets that name a device)
+pub(crate) fn know_saved_names(capture: &bt_host::HciCapture, config: &std::path::Path) {
+    let profiles = bluecaster_core::profiles::load(config);
+    let devices = bluecaster_core::devices::load(config).into_iter().chain(bluecaster_core::devices::load_le(config));
+    let names: Vec<String> = profiles.into_iter().map(|p| p.device_name).chain(devices.map(|d| d.name)).collect();
+    capture.know_names(names.iter().map(String::as_str));
+}
+
 /// The adapters' own addresses, as remembered (`<adapter>` in masked text)
 pub(crate) fn adapter_addresses(adapters: &[ipc::AdapterInfo]) -> Vec<String> {
     adapters.iter().filter_map(|a| a.address.clone()).collect()

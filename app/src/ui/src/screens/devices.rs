@@ -70,6 +70,13 @@ impl Devices {
             }
         })
         .detach();
+        // "Add device" on another screen leads here with the dialog open:
+        // asked for before this screen was made, or while it shows
+        cx.observe_in(&app::state(cx), window, |this, _, window, cx| this.open_asked_add(window, cx)).detach();
+        let me = cx.weak_entity();
+        window.defer(cx, move |window, cx| {
+            let _ = me.update(cx, |this, cx| this.open_asked_add(window, cx));
+        });
         let props = DevicePickerProps { manage: true, settings: true, add_apart: true, ..Default::default() };
         let scroll = ScrollHandle::new();
         let anchor = ScrollAnchor::for_handle(scroll.clone());
@@ -98,6 +105,12 @@ impl Devices {
             window,
             cx,
         );
+    }
+
+    fn open_asked_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if app::state(cx).update(cx, |s, _| s.take_add_device()) {
+            self.open_add(window, cx);
+        }
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {

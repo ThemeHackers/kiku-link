@@ -267,6 +267,10 @@ Most headphones cannot show which codec is in use. An HCI capture lets you check
 - **Diagnostics > Start HCI Capture** / **Stop HCI Capture** records an HCI packet log: `hci_<date>_<time>.pklg`, at the top of the settings folder.
 - The log holds the codec negotiation and every media packet sent.
 - In CLI mode, `--hci-capture <file.pklg>` records the whole run.
+- A capture is masked by default. It holds no audio, Bluetooth addresses, device names, pairing keys, or keyboard and mouse input. Packet sizes and timing are kept.
+- **Save Diagnostic Bundle** includes masked captures.
+- To keep the audio for `bluecaster_decode`, turn on **Developer > Logging > Keep audio in HCI captures** before you start the capture. In CLI mode, add `--hci-capture-keep audio`.
+- **Keep addresses, keys and input in HCI captures** also keeps device names. A capture recorded with either switch on is left out of the diagnostic bundle.
 - You can start a capture before connecting or while already streaming.
 - If you start it during a connection, BlueCaster first writes the connection setup packets it remembered (L2CAP channel setup and AVDTP signaling, including the codec negotiation). The file can then still be analysed.
 - Diagnostics shows the file path while it records and after it stops.
@@ -544,6 +548,7 @@ See [Building](building#emu).
 | `--wait-off` | Turning the headphones off does not end the run |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | The Equalizer on with these points; type `peak`, `lowshelf`, `highshelf`, `highpass` or `lowpass` |
 | `--hci-capture <file.pklg>` | HCI capture of the whole run |
+| `--hci-capture-keep <what>` | What the capture keeps: `audio`, `private` (addresses, names, keys, input) or `all` |
 
 ### Running without --cli {#without-cli}
 

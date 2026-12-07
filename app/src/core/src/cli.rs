@@ -229,7 +229,11 @@ Keyboards and mice (experimental):
 
 Development / testing:
   --hci-tcp <host:port> H4 over TCP to a virtual controller (tools/emu)
-  --hci-capture <path>  HCI capture (.pklg) of the whole run
+  --hci-capture <path>  HCI capture (.pklg) of the whole run: no audio, addresses,
+                        device names, pairing keys or keyboard and mouse input
+  --hci-capture-keep <what>
+                        What the capture keeps: audio, private (addresses,
+                        names, keys, input) or all
   --test-tone           1 kHz left / 1.5 kHz right at 48 kHz instead of capture
   --test-tone-quad      the test tone in four channels (front left / right,
                         back left / right: 500, 750, 1000, 1500 Hz), channel
@@ -341,6 +345,7 @@ struct Args {
     allow_writes: bool,
     hci_tcp: Option<String>,
     hci_capture: Option<PathBuf>,
+    hci_capture_keep: bt_host::CaptureKeep,
     test_tone: bool,
     /// --test-tone-quad: the test tone in four channels
     test_tone_quad: bool,
@@ -511,6 +516,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         allow_writes: false,
         hci_tcp: None,
         hci_capture: None,
+        hci_capture_keep: bt_host::CaptureKeep::default(),
         test_tone: false,
         test_tone_quad: false,
         test_signal: None,
@@ -673,6 +679,14 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--allow-writes" => a.allow_writes = true,
             "--hci-tcp" => a.hci_tcp = Some(value(&mut it, "--hci-tcp")?),
             "--hci-capture" => a.hci_capture = Some(value(&mut it, "--hci-capture")?.into()),
+            "--hci-capture-keep" => {
+                a.hci_capture_keep = match value(&mut it, "--hci-capture-keep")?.as_str() {
+                    "audio" => bt_host::CaptureKeep { audio: true, private: false },
+                    "private" => bt_host::CaptureKeep { audio: false, private: true },
+                    "all" => bt_host::CaptureKeep { audio: true, private: true },
+                    _ => return Err("--hci-capture-keep takes audio, private or all".into()),
+                }
+            }
             "--test-tone" => a.test_tone = true,
             "--test-tone-quad" => {
                 a.test_tone = true;
@@ -919,6 +933,8 @@ pub fn run(args: &[String]) -> i32 {
         (None, None) => outln!("Transport: USB (WinUSB)"),
     }
     let capture = HciCapture::new();
+    capture.set_keep(a.hci_capture_keep);
+    crate::know_saved_names(&capture, &bluecaster_core::paths::config_dir());
     if let Some(path) = &a.hci_capture
         && let Err(e) = capture.start(path)
     {

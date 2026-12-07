@@ -113,7 +113,10 @@ impl Flyout {
             .child(
                 ui::button("fly-add-device", t("ui.home.add_device"), ButtonKind::Strong)
                     .icon(icon(IconName::Add))
-                    .on_click(|_, _, cx| open_main(Some("devices"), cx)),
+                    .on_click(|_, _, cx| {
+                        app::add_device(cx);
+                        open_main(None, cx);
+                    }),
             )
     }
 

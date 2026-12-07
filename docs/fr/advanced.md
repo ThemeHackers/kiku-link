@@ -268,6 +268,10 @@ La plupart des casques ne peuvent pas indiquer quel codec est utilisé. Une capt
 - **Diagnostic > Démarrer la capture HCI** / **Arrêter la capture HCI** enregistre un journal de paquets HCI : `hci_<date>_<time>.pklg`, à la racine du dossier des paramètres.
 - Ce journal contient la négociation du codec et chaque paquet média envoyé.
 - En mode CLI, `--hci-capture <file.pklg>` enregistre toute l'exécution.
+- Par défaut, la capture est masquée. Elle ne contient ni audio, ni adresses Bluetooth, ni noms d'appareils, ni clés d'appairage, ni saisies au clavier ou à la souris. La taille des paquets et les horodatages sont conservés.
+- **Enregistrer le paquet de diagnostic** inclut les captures masquées.
+- Pour conserver l'audio pour `bluecaster_decode`, activez **Développeur > Journalisation > Conserver l’audio dans les captures HCI** avant de démarrer la capture. En mode CLI, ajoutez `--hci-capture-keep audio`.
+- **Conserver les adresses, les clés et les saisies dans les captures HCI** conserve aussi les noms d'appareils. Une capture enregistrée avec l'une de ces deux options activée n'est pas incluse dans le paquet de diagnostic.
 - Vous pouvez démarrer une capture avant la connexion ou pendant une diffusion.
 - Si vous la démarrez pendant une connexion, BlueCaster écrit d'abord les paquets d'établissement de connexion qu'il a mémorisés (établissement des canaux L2CAP et signalisation AVDTP, y compris la négociation du codec). Le fichier reste ainsi analysable.
 - Diagnostic affiche le chemin du fichier pendant l'enregistrement et après son arrêt.
@@ -545,6 +549,7 @@ Voir [Compilation](building#emu).
 | `--wait-off` | Éteindre le casque ne met pas fin à l'exécution |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | L'égaliseur activé avec ces points ; type `peak`, `lowshelf`, `highshelf`, `highpass` ou `lowpass` |
 | `--hci-capture <file.pklg>` | Capture HCI de toute l'exécution |
+| `--hci-capture-keep <what>` | Ce que la capture conserve : `audio`, `private` (adresses, noms, clés, saisies) ou `all` |
 
 ### Sans --cli {#without-cli}
 

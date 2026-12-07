@@ -875,6 +875,30 @@ impl Developer {
                             app::save_settings(move |s| s.dev_log.health_every_interval = v, cx);
                         },
                         cx,
+                    ))
+                    .child(ui::toggle(
+                        "dev-capture-audio",
+                        t("ui.dev.capture_audio"),
+                        None,
+                        l.capture_audio,
+                        false,
+                        |v, _, cx| {
+                            let v = *v;
+                            app::save_settings(move |s| s.dev_log.capture_audio = v, cx);
+                        },
+                        cx,
+                    ))
+                    .child(ui::toggle(
+                        "dev-capture-private",
+                        t("ui.dev.capture_private"),
+                        None,
+                        l.capture_private,
+                        false,
+                        |v, _, cx| {
+                            let v = *v;
+                            app::save_settings(move |s| s.dev_log.capture_private = v, cx);
+                        },
+                        cx,
                     )),
             )
             .child(

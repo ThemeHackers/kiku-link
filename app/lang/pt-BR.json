@@ -965,6 +965,8 @@
   "ui.dev.log_trace_warn": "Trace registra todos os pacotes HCI e de mídia: centenas de MB por hora, até o limite diário de tamanho.",
   "ui.dev.log_health": "Estado da transmissão a cada 10 segundos",
   "ui.dev.log_health_hint": "Registra toda a transmissão, não apenas o primeiro minuto.",
+  "ui.dev.capture_audio": "Manter o áudio nas capturas HCI",
+  "ui.dev.capture_private": "Manter endereços, chaves e entradas nas capturas HCI",
   "ui.dev.mark": "Marcador",
   "ui.dev.mark_note": "Nota",
   "ui.dev.mark_hint": "Marca este momento no registro, por exemplo, quando começam os engasgos.",

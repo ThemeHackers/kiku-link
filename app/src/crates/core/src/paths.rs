@@ -319,7 +319,7 @@ pub fn tws_mix_file(config: &Path) -> PathBuf {
 }
 
 /// A capture started by hand (diagnostics): `hci_<stamp>.pklg` at the top
-/// of the folder (it keeps the pairing keys, so it is never in a bundle)
+/// of the folder (in a bundle if it is a masked one)
 pub fn capture_file(config: &Path, stamp: &str) -> PathBuf {
     config.join(format!("hci_{stamp}.pklg"))
 }

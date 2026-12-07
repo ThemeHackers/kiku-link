@@ -2,6 +2,7 @@
 //! setup shows), Tab walks the navigation and then the screen's controls in
 //! order, Enter and Space follow a navigation link.
 
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 use serde_json::json;
@@ -207,4 +208,24 @@ fn enter_and_space_follow_a_navigation_link(cx: &mut TestAppContext) {
         window.press("space", cx);
     });
     assert_eq!(route(cx), RouteName::Home);
+}
+
+#[gpui_kit::test]
+fn homes_add_device_opens_the_dialog_on_devices(cx: &mut TestAppContext) {
+    let (mut h, w) = open(cx, RouteName::Home);
+    let button =
+        h.on(cx, w, |window, _| ["home-add-first", "home-add"].into_iter().find(|id| window.try_find(*id).is_some()));
+    let button = button.expect("Home offers to add a device");
+    assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+    h.on(cx, w, |window, cx| window.click(button, cx));
+    assert_eq!(route(cx), RouteName::Devices);
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "the dialog is open at once");
+    assert!(h.on(cx, w, |window, _| window.try_find("scan").is_some()), "with the scan in it");
+    // Asked for once: leaving and coming back opens nothing
+    h.on(cx, w, |window, cx| window.close_dialog(cx));
+    cx.update(|cx| app::navigate(RouteName::Home, cx));
+    h.settle(cx);
+    cx.update(|cx| app::navigate(RouteName::Devices, cx));
+    h.settle(cx);
+    assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
 }

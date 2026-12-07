@@ -268,6 +268,10 @@ La mayoría de los auriculares no pueden mostrar qué códec está en uso. Una c
 - **Diagnóstico > Iniciar captura HCI** / **Detener captura HCI** graba un registro de paquetes HCI: `hci_<date>_<time>.pklg`, en la raíz de la carpeta de configuración.
 - El registro contiene la negociación del códec y todos los paquetes multimedia enviados.
 - En el modo CLI, `--hci-capture <file.pklg>` graba toda la ejecución.
+- De forma predeterminada, la captura está enmascarada. No contiene audio, direcciones Bluetooth, nombres de dispositivos, claves de emparejamiento ni entradas de teclado y ratón. Se conservan el tamaño de los paquetes y los tiempos.
+- **Guardar paquete de diagnóstico** incluye las capturas enmascaradas.
+- Para conservar el audio para `bluecaster_decode`, active **Desarrollador > Registro > Conservar el audio en las capturas HCI** antes de iniciar la captura. En el modo CLI, añada `--hci-capture-keep audio`.
+- **Conservar direcciones, claves y entradas en las capturas HCI** conserva también los nombres de dispositivos. Una captura grabada con cualquiera de los dos interruptores activado no se incluye en el paquete de diagnóstico.
 - Puede iniciar una captura antes de conectar o durante la transmisión.
 - Si la inicia durante una conexión, BlueCaster escribe primero los paquetes de establecimiento de la conexión que tiene guardados (establecimiento del canal L2CAP y señalización AVDTP, incluida la negociación del códec). Así, el archivo se puede analizar igualmente.
 - Diagnóstico muestra la ruta del archivo mientras graba y después de detener la captura.
@@ -545,6 +549,7 @@ Consulte [Compilación](building#emu).
 | `--wait-off` | Apagar los auriculares no termina la ejecución |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | El ecualizador activado con estos puntos; tipo `peak`, `lowshelf`, `highshelf`, `highpass` o `lowpass` |
 | `--hci-capture <file.pklg>` | Captura HCI de toda la ejecución |
+| `--hci-capture-keep <what>` | Lo que conserva la captura: `audio`, `private` (direcciones, nombres, claves, entradas) o `all` |
 
 ### Ejecutar sin --cli {#without-cli}
 

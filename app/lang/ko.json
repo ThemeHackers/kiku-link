@@ -965,6 +965,8 @@
   "ui.dev.log_trace_warn": "trace는 모든 HCI 및 미디어 패킷을 기록합니다. 일일 크기 제한에 도달할 때까지 시간당 수백 MB가 기록됩니다.",
   "ui.dev.log_health": "10초마다 스트림 상태 기록",
   "ui.dev.log_health_hint": "처음 1분뿐 아니라 스트림 전체를 기록합니다.",
+  "ui.dev.capture_audio": "HCI 캡처에 오디오 유지",
+  "ui.dev.capture_private": "HCI 캡처에 주소, 키, 입력 유지",
   "ui.dev.mark": "마커",
   "ui.dev.mark_note": "메모",
   "ui.dev.mark_hint": "지금 이 시점을 로그에 표시합니다(예: 끊김이 시작될 때).",

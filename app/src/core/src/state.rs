@@ -517,6 +517,8 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
                 _ => None,
             },
             health_every_interval: s.dev_log.health_every_interval,
+            capture_audio: s.dev_log.capture_audio,
+            capture_private: s.dev_log.capture_private,
         },
         dev_debug: ipc::DevDebug {
             mtk_iso_bulk: s.dev_debug.mtk_iso_bulk,
@@ -773,6 +775,8 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
             _ => String::new(),
         },
         health_every_interval: s.dev_log.health_every_interval,
+        capture_audio: s.dev_log.capture_audio,
+        capture_private: s.dev_log.capture_private,
     }
     .clamped();
     c.dev_debug = bluecaster_core::settings::DevDebug {
@@ -4623,6 +4627,9 @@ impl CoreState {
             return Ok(capture_shown(&p));
         }
         let path = paths::capture_file(&self.config_dir(), &local_stamp());
+        // Masked unless developer mode says what to keep
+        let log = self.service.settings().log();
+        capture.set_keep(bt_host::CaptureKeep { audio: log.capture_audio, private: log.capture_private });
         capture.start(&path).map_err(|_| err("diag.capture_failed", "error.capture_start"))?;
         let path = capture_shown(&path);
         self.publish(Event::Capture(Some(CaptureState {

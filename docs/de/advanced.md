@@ -268,6 +268,10 @@ Die meisten Kopfhörer können nicht anzeigen, welcher Codec verwendet wird. Mit
 - **Diagnose > HCI-Aufzeichnung starten** / **HCI-Aufzeichnung beenden** zeichnet ein HCI-Paketprotokoll auf: `hci_<date>_<time>.pklg`, direkt im Einstellungsordner.
 - Das Protokoll enthält die Codec-Aushandlung und jedes gesendete Medienpaket.
 - Im CLI-Modus zeichnet `--hci-capture <file.pklg>` den gesamten Lauf auf.
+- Eine Aufzeichnung ist standardmäßig maskiert. Sie enthält kein Audio, keine Bluetooth-Adressen, Gerätenamen oder Kopplungsschlüssel und keine Tastatur- oder Mauseingaben. Paketgrößen und Zeitverhalten bleiben erhalten.
+- **Diagnosepaket speichern** enthält auch maskierte Aufzeichnungen.
+- Um das Audio für `bluecaster_decode` zu behalten, schalten Sie vor dem Start der Aufzeichnung **Entwickler > Protokollierung > Audio in HCI-Aufzeichnungen behalten** ein. Im CLI-Modus fügen Sie `--hci-capture-keep audio` hinzu.
+- **Adressen, Schlüssel und Eingaben in HCI-Aufzeichnungen behalten** behält auch die Gerätenamen. Eine Aufzeichnung, die mit einem der beiden Schalter erstellt wurde, kommt nicht in das Diagnosepaket.
 - Sie können eine Aufzeichnung vor dem Verbinden oder während des Streamings starten.
 - Starten Sie die Aufzeichnung während einer Verbindung, schreibt BlueCaster zuerst die gemerkten Pakete des Verbindungsaufbaus (L2CAP-Kanalaufbau und AVDTP-Signalisierung, einschließlich der Codec-Aushandlung). So lässt sich die Datei trotzdem auswerten.
 - Die Diagnose zeigt den Dateipfad während der Aufzeichnung und nach dem Beenden.
@@ -545,6 +549,7 @@ Siehe [Bauen](building#emu).
 | `--wait-off` | Ausschalten der Kopfhörer beendet den Lauf nicht |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | Der Equalizer, eingeschaltet mit diesen Punkten; Typ `peak`, `lowshelf`, `highshelf`, `highpass` oder `lowpass` |
 | `--hci-capture <file.pklg>` | HCI-Aufzeichnung des gesamten Laufs |
+| `--hci-capture-keep <what>` | Was die Aufzeichnung behält: `audio`, `private` (Adressen, Namen, Schlüssel, Eingaben) oder `all` |
 
 ### Ohne --cli {#without-cli}
 

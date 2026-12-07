@@ -115,12 +115,26 @@ pub struct AppState {
     pub notice: Option<Notice>,
     /// The first-run setup is on screen
     pub setup_active: bool,
+    /// Another screen asked for Devices' dialog to add a device: Devices
+    /// opens it and takes this back
+    add_device: bool,
     notice_timer: Option<Task<()>>,
 }
 
 impl AppState {
     pub fn new() -> AppState {
-        AppState { route: RouteName::Home.into(), notice: None, setup_active: false, notice_timer: None }
+        AppState {
+            route: RouteName::Home.into(),
+            notice: None,
+            setup_active: false,
+            add_device: false,
+            notice_timer: None,
+        }
+    }
+
+    /// Whether the dialog to add a device was asked for, once
+    pub fn take_add_device(&mut self) -> bool {
+        std::mem::take(&mut self.add_device)
     }
 
     pub fn navigate(&mut self, route: impl Into<Route>, cx: &mut Context<Self>) {
@@ -203,6 +217,15 @@ pub fn state(cx: &App) -> Entity<AppState> {
 pub fn navigate(route: impl Into<Route>, cx: &mut App) {
     let route = route.into();
     state(cx).update(cx, |s, cx| s.navigate(route, cx));
+}
+
+/// Devices, with its dialog to add a device open
+pub fn add_device(cx: &mut App) {
+    state(cx).update(cx, |s, cx| {
+        s.add_device = true;
+        s.route = RouteName::Devices.into();
+        cx.notify();
+    });
 }
 
 /// Shows the transient notice ("Copied", a button's error)

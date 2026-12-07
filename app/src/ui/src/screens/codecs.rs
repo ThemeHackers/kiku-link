@@ -96,7 +96,7 @@ use ui_model::view::stream::{entry_state, state_label};
 #[allow(unused_imports)]
 pub use ui_model::view::codecs::{codec_shown, picked_codec, restarting, streaming_codec};
 
-use crate::app::{self, RouteName};
+use crate::app;
 use crate::core::Core;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::codec_cards::{
@@ -426,7 +426,7 @@ impl Codecs {
             .child(
                 ui::button("add-device", t("ui.home.add_device"), ButtonKind::Strong)
                     .icon(icon(IconName::Add))
-                    .on_click(|_, _, cx| app::navigate(RouteName::Devices, cx)),
+                    .on_click(|_, _, cx| app::add_device(cx)),
             )
     }
 }

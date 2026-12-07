@@ -268,6 +268,10 @@ BlueCaster beklenmedik şekilde kapanırsa cihaz sessiz kalır. Sesi Windows'tan
 - **Tanılama > HCI yakalamayı başlat** / **HCI yakalamayı durdur**, bir HCI paket günlüğü kaydeder: Ayarlar klasörünün en üst düzeyinde `hci_<date>_<time>.pklg`.
 - Günlük, codec anlaşmasını ve gönderilen her medya paketini içerir.
 - CLI modunda `--hci-capture <file.pklg>` çalışmanın tamamını kaydeder.
+- Yakalama varsayılan olarak maskelenir. Ses, Bluetooth adresleri, cihaz adları, eşleştirme anahtarları ve klavye ile fare girişleri yakalamada yer almaz. Paket boyutları ve zamanlama korunur.
+- **Tanılama paketini kaydet**, maskelenmiş yakalamaları içerir.
+- Sesi `bluecaster_decode` için korumak üzere, yakalamayı başlatmadan önce **Geliştirici > Günlük kaydı > HCI yakalamalarında sesi koru** seçeneğini açın. CLI modunda `--hci-capture-keep audio` ekleyin.
+- **HCI yakalamalarında adresleri, anahtarları ve girişleri koru** cihaz adlarını da korur. Bu iki seçenekten biri açıkken kaydedilen yakalama tanılama paketine eklenmez.
 - Yakalamayı bağlanmadan önce veya akış sürerken başlatabilirsiniz.
 - Yakalamayı bir bağlantı sırasında başlatırsanız BlueCaster önce hatırladığı bağlantı kurulum paketlerini yazar (L2CAP kanal kurulumu ve codec anlaşması dahil AVDTP sinyalleşmesi). Böylece dosya yine de çözümlenebilir.
 - Tanılama, kayıt sırasında ve kayıt durduktan sonra dosya yolunu gösterir.
@@ -545,6 +549,7 @@ Bkz. [Derleme](building#emu).
 | `--wait-off` | Kulaklığın kapatılması çalışmayı sonlandırmaz |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | Ekolayzeri bu noktalarla açar; tür `peak`, `lowshelf`, `highshelf`, `highpass` veya `lowpass` |
 | `--hci-capture <file.pklg>` | Çalışmanın tamamının HCI yakalaması |
+| `--hci-capture-keep <what>` | Yakalamanın koruduğu veriler: `audio`, `private` (adresler, adlar, anahtarlar, girişler) veya `all` |
 
 ### --cli olmadan çalıştırma {#without-cli}
 

@@ -965,6 +965,8 @@
   "ui.dev.log_trace_warn": "Trace logs every HCI and media packet: hundreds of MB an hour, up to the daily size limit.",
   "ui.dev.log_health": "Stream health every 10 seconds",
   "ui.dev.log_health_hint": "Logs the whole stream, not just the first minute.",
+  "ui.dev.capture_audio": "Keep audio in HCI captures",
+  "ui.dev.capture_private": "Keep addresses, keys and input in HCI captures",
   "ui.dev.mark": "Marker",
   "ui.dev.mark_note": "Note",
   "ui.dev.mark_hint": "Marks this moment in the log, e.g. when stuttering starts.",
