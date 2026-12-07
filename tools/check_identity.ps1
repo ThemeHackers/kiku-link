@@ -9,8 +9,8 @@
     folder, the service and the single-instance window are called.
 
     It also fails when the old name is left anywhere in the app's Rust
-    sources, TypeScript bindings or doc comments, apart from the legacy
-    identifiers and the licence credit listed below.
+    sources, TypeScript bindings, doc comments or translation files, apart
+    from the legacy identifiers and the licence credit listed below.
 
     It is run by tools/check.ps1 and by build.ps1 -Test.
 
@@ -102,6 +102,7 @@ function Assert-NoBlueCasterConstant {
 function Assert-NoBlueCasterName {
     param(
         [Parameter(Mandatory)][string[]]$Roots,
+        [string[]]$Include = @('*.rs', '*.ts'),
         [string[]]$AllowedPaths = @()
     )
 
@@ -112,7 +113,7 @@ function Assert-NoBlueCasterName {
             [void]$failures.Add("missing folder: $root")
             continue
         }
-        foreach ($file in Get-ChildItem -LiteralPath $fullRoot -Recurse -File -Include '*.rs', '*.ts') {
+        foreach ($file in Get-ChildItem -LiteralPath $fullRoot -Recurse -File -Include $Include) {
             $relative = $file.FullName.Substring($repo.Length + 1).Replace('\', '/')
             if ($AllowedPaths -contains $relative) {
                 continue
@@ -121,7 +122,7 @@ function Assert-NoBlueCasterName {
             foreach ($line in [System.IO.File]::ReadAllLines($file.FullName)) {
                 $lineNumber++
                 if ($line -match '(?i)bluecaster') {
-                    [void]$failures.Add("${relative}:${lineNumber}: code or doc comment uses the BlueCaster name: $($line.Trim())")
+                    [void]$failures.Add("${relative}:${lineNumber}: the BlueCaster name appears here: $($line.Trim())")
                 }
             }
         }
@@ -207,6 +208,10 @@ $legacyBlueCasterPaths = @(
     'app/src/crates/ui-model/src/links.rs'
 )
 Assert-NoBlueCasterName -Roots @('app/src', 'app/resources') -AllowedPaths $legacyBlueCasterPaths
+
+# The strings the window shows are where the name leaked last time (the Help
+# page's fork notice), so every translation file gets the same sweep.
+Assert-NoBlueCasterName -Roots @('app/lang') -Include @('*.json')
 
 if ($failures.Count -gt 0) {
     Write-Host ''

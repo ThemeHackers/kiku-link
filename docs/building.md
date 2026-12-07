@@ -115,7 +115,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
 ```
 
-`tools/check_identity.ps1` fails if an upstream merge brought BlueCaster names back into the installer, the settings folder, the service or the window identifier, or anywhere in the app's Rust sources, TypeScript bindings or doc comments (the legacy WebView2 identifier, the copyright line and the link to the original project are the only exceptions). It also enforces the unchanged 3.0.x AppId.
+`tools/check_identity.ps1` fails if an upstream merge brought BlueCaster names back into the installer, the settings folder, the service or the window identifier, or anywhere in the app's Rust sources, TypeScript bindings, doc comments or the `app/lang` translations (the legacy WebView2 identifier, the copyright line and the link to the original project are the only exceptions). It also enforces the unchanged 3.0.x AppId.
 
 `cargo test --workspace` also tests the window. `ui-model` holds the screens' rules, the translations and the formatting, and needs no window to run.
 
