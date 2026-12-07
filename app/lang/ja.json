@@ -169,7 +169,7 @@
   "help.full_name": "KikuLink",
   "help.github": "GitHub",
   "help.author": "原作者: Seiya Funaoka · 改変: ThemeHackers",
-  "help.fork_notice": "KikuLink はコミュニティによって改変された BlueCaster のフォークです。オリジナルのプロジェクトは github.com/SeiyaFunaokaJP/BlueCaster にあります。",
+  "help.fork_notice": "KikuLink はコミュニティによって改変されたフォークです。オリジナルプロジェクトのクレジットとリンクは下にあります。",
   "help.original_project": "オリジナルプロジェクト",
   "help.version": "バージョン",
   "help.sponsor": "❤️ スポンサー",

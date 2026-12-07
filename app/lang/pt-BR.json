@@ -1689,7 +1689,7 @@
   "error.hid.connect_failed": "O teclado ou mouse não se conectou. Coloque-o em modo de pareamento e tente novamente.",
   "error.hid.restart_pending": "Teclados e mouses não podem se conectar durante a transmissão de áudio. Pare a transmissão e tente novamente.",
   "error.hid.le_unavailable": "Este adaptador Bluetooth não é compatível com teclados e mouses Bluetooth LE.",
-  "help.fork_notice": "KikuLink is a community-modified fork of BlueCaster. The original project is at github.com/SeiyaFunaokaJP/BlueCaster.",
+  "help.fork_notice": "KikuLink é um fork modificado pela comunidade. O projeto original está creditado e vinculado abaixo.",
   "help.original_project": "Original project",
   "ui.adapter.stage_title": "Working on the driver:",
   "ui.adapter.stage_disconnecting": "Disconnecting Windows' Bluetooth devices",

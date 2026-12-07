@@ -1689,7 +1689,7 @@
   "error.hid.connect_failed": "Klavye veya fare bağlanmadı. Cihazı eşleştirme moduna alıp yeniden deneyin.",
   "error.hid.restart_pending": "Ses akışı sürerken klavye ve fareler bağlanamaz. Akışı durdurup yeniden deneyin.",
   "error.hid.le_unavailable": "Bu Bluetooth bağdaştırıcısı Bluetooth LE klavye ve fareleri desteklemiyor.",
-  "help.fork_notice": "KikuLink is a community-modified fork of BlueCaster. The original project is at github.com/SeiyaFunaokaJP/BlueCaster.",
+  "help.fork_notice": "KikuLink, topluluk tarafından değiştirilmiş bir çatallamadır. Orijinal proje aşağıda belirtilmiş ve bağlantılanmıştır.",
   "help.original_project": "Original project",
   "ui.adapter.stage_title": "Working on the driver:",
   "ui.adapter.stage_disconnecting": "Disconnecting Windows' Bluetooth devices",
