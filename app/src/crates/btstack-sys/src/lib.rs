@@ -177,6 +177,20 @@ pub trait LinkKeyStore {
     fn take_replaced(&mut self, _addr: &[u8; 6]) -> Option<([u8; 16], i32)> {
         None
     }
+    /// Marks `addr`'s stored key as derived from an LE pairing
+    /// ([`crate::ctkd`]); a key [`put`](Self::put) later is not
+    fn mark_from_le(&mut self, _addr: &[u8; 6]) {}
+    /// Whether `addr`'s stored key is one an LE pairing derived
+    fn is_from_le(&mut self, _addr: &[u8; 6]) -> bool {
+        false
+    }
+    /// Remembers that `addr` turned down the key an LE pairing derived:
+    /// later LE pairings leave its classic key alone
+    fn refuse_from_le(&mut self, _addr: &[u8; 6]) {}
+    /// Whether `addr` turned down a key an LE pairing derived
+    fn refuses_from_le(&mut self, _addr: &[u8; 6]) -> bool {
+        false
+    }
 }
 
 /// Keeps BTstack's LE TLV (the LE bonds of le_device_db_tlv, the GATT

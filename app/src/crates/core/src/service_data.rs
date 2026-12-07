@@ -109,6 +109,10 @@ pub const CLASSIFICATION: &[DataFile] = &[
     // le_audio_bonds.tlv is, which gets no new bonds once an adapter has
     // its own file (session_host::migration::AdapterLeBonds)
     f(ADAPTER_LE_BONDS, Place::Machine, Moved::Yes),
+    // The devices that turned down a key their LE pairing derived: learned
+    // again from one failed connection (before ADAPTER_LINK_KEYS, which
+    // would otherwise match it)
+    f("pairing/link_keys_refused.txt", Place::Machine, Moved::No),
     f(ADAPTER_LINK_KEYS, Place::Machine, Moved::No),
     f("pairing/le_audio_csip.txt", Place::Machine, Moved::Yes),
     f("pairing/windows_le_keys.txt", Place::Machine, Moved::Yes),
@@ -592,6 +596,8 @@ mod tests {
         let adapter = bt_host::le_bond_file::adapter_file(&item_path(r, Item::LeBonds), &[0xA1; 6]);
         assert_eq!(rel(r, &adapter), format!("{ADAPTER_LE_BONDS}A1A1A1A1A1A1.tlv"));
         assert_eq!(classify(&rel(r, &adapter)).unwrap().moved, Moved::Yes);
+        // The devices that turned a derived key down stay with the user
+        assert_eq!(classify("pairing/link_keys_refused.txt").unwrap().moved, Moved::No);
         assert_eq!(
             session_host::migration::adapter_of_le_bonds_file(adapter.file_name().unwrap().to_str().unwrap()),
             Some("A1A1A1A1A1A1".into())

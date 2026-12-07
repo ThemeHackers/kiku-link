@@ -45,6 +45,12 @@ le_presets: Array<string>, le_mic_presets: Array<string>,
  */
 codecs_on_request: Array<string>, 
 /**
+ * Codec keys among `codecs` the device does not list but streams with:
+ * one asked for anyway that played for a while, or one the user marked;
+ * never one it lists now (issue #86)
+ */
+codecs_assumed: Array<string>, 
+/**
  * An LE Audio entry (experimental; le_audio_devices.txt and the LE
  * scan). A dual-mode device has two entries with the same address, a
  * classic one and an LE Audio one: address and this flag identify an

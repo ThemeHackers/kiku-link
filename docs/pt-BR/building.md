@@ -158,6 +158,7 @@ cmake -S tools/a2dp_decode -B build/a2dp_decode     # uma vez: a ferramenta de d
 cmake --build build/a2dp_decode --config Release
 cargo build --release -p kikulink-core-exe
 python tools/emu/run_test.py                        # todos os codecs e casos de negociação
+python tools/emu/run_test.py --jobs 8               # o mesmo, mas 8 casos por vez
 ```
 
 ### Como funciona {#how-it-works}

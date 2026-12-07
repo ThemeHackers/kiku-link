@@ -1025,6 +1025,22 @@ impl Stack {
         });
     }
 
+    /// After a failed classic authentication: when `addr`'s stored key is
+    /// one an LE pairing derived, the device is remembered as turning such
+    /// keys down (JBL Tour Pro 3 agree to it over LE, then refuse it over
+    /// BR/EDR) and true is returned
+    pub fn refuse_link_key_from_le(&self, addr: &[u8; 6]) -> bool {
+        LINK_KEYS.with(|s| {
+            let mut s = s.borrow_mut();
+            let Some(s) = s.as_mut() else { return false };
+            let from_le = s.is_from_le(addr);
+            if from_le {
+                s.refuse_from_le(addr);
+            }
+            from_le
+        })
+    }
+
     /// Puts back the classic key an LE pairing replaced for `addr`
     /// ([`LinkKeyStore::keep_replaced`]); false when none was kept
     pub fn restore_replaced_link_key(&self, addr: &[u8; 6]) -> bool {

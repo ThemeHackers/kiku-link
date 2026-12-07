@@ -370,6 +370,10 @@ pub struct SettingsInput {
     pub warn_unlisted: bool,
     /// The codecs the user hid (DeviceModes.codecs_off)
     pub codecs_off: Vec<String>,
+    /// The device's codec keys (Device.codecs) and those among them it
+    /// does not list but streams with (Device.codecs_assumed)
+    pub codecs: Vec<String>,
+    pub codecs_assumed: Vec<String>,
 }
 
 impl SettingsInput {
@@ -595,6 +599,11 @@ impl Render for CodecSettings {
             // First, as in the LE Audio cards' dialogs (away from their
             // microphone settings)
             .child(hide)
+            // A codec the device does not list but streams with (issue #86:
+            // Sony WF-1000XM6 take LDAC unlisted in their LE Audio mode)
+            .when_some(ui_model::profile::assumed_switch(self.card, &input.codecs, &input.codecs_assumed), |d, on| {
+                d.child(assumed_toggle(&input.address, self.card, on, cx))
+            })
             // What the device listed, or everything the codec has (issue #86:
             // the user's choice, the device may refuse it)
             .when_some(view.listed.clone(), |d, (label, on)| {
@@ -777,6 +786,27 @@ pub fn hide_toggle(address: &str, card: &'static str, hidden: bool, cx: &App) ->
                 },
                 cx,
             );
+        },
+        cx,
+    )
+}
+
+/// A codec's "Works with this device" (Device.codecs_assumed): the device
+/// does not list it, but its next connection takes it as listed (Home's
+/// list and Auto have it). The core sets it by itself once the codec, asked
+/// for anyway, has played for a while, and clears it when the device
+/// refuses it.
+pub fn assumed_toggle(address: &str, card: &'static str, on: bool, cx: &App) -> Div {
+    let address = address.trim().to_uppercase();
+    let codec = ui_model::codecs::codec_key(card).to_owned();
+    super::toggle(
+        "codec-assumed",
+        t("ui.codecs.assumed_codec"),
+        Some(t("ui.codecs.assumed_codec_hint").into()),
+        on,
+        false,
+        move |v: &bool, _, cx| {
+            app::send(Method::DeviceCodecAssumed { address: address.clone(), codec: codec.clone(), on: *v }, cx);
         },
         cx,
     )

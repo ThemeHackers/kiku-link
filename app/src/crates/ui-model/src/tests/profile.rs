@@ -538,3 +538,22 @@ fn mic_presets_map_and_match_round_trip() {
     let custom = MicProcessing { enabled: true, gain_db: 2, suppression: 50, gate_db: -50 };
     assert_eq!(matching_mic_preset(&custom), MicPreset::Custom);
 }
+
+#[test]
+fn a_codec_streamed_with_but_not_listed_has_its_switch() {
+    let listed: Vec<String> = ["sbc", "aac", "ldac"].map(String::from).to_vec();
+    let assumed: Vec<String> = vec!["ldac".into()];
+    let none: Vec<String> = Vec::new();
+    // Sony WF-1000XM6: LDAC not listed, streamed with
+    assert_eq!(assumed_switch("ldac", &listed, &assumed), Some(true));
+    // Listed by the device: nothing to mark
+    assert_eq!(assumed_switch("aac", &listed, &assumed), None);
+    assert_eq!(assumed_switch("sbc", &listed, &none), None);
+    // Not listed: can be marked
+    assert_eq!(assumed_switch("aptxadll", &listed, &none), Some(false));
+    // aptX Adaptive LL is aptX Adaptive's: listed with it
+    let adaptive: Vec<String> = ["sbc", "aptxad"].map(String::from).to_vec();
+    assert_eq!(assumed_switch("aptxadll", &adaptive, &none), None);
+    // Never connected: not known yet
+    assert_eq!(assumed_switch("ldac", &none, &none), None);
+}

@@ -472,6 +472,13 @@ extern "C" fn kikulink_rs_ctkd_note(addr: *const u8, what: c_int) {
 // device's address with Just Works could otherwise take over its classic
 // link. That key is dropped instead (the device replaced it, so it is
 // wrong), and the classic side pairs again on its next connection.
+//
+// Some devices agree to the key over LE and still turn it down over BR/EDR
+// (JBL Tour Pro 3: Authentication Failure on every classic connection, and
+// no new pairing outside pairing mode). The key is marked as derived when
+// stored; when a classic authentication with it fails, the device is
+// remembered (LinkKeyStore::refuse_from_le), and its later LE pairings
+// store no derived key: its classic key, from a classic pairing, stays.
 
 /// What sm.c says of an LE bonding (kikulink_rs_ctkd_from_le `why`)
 const FROM_LE_DERIVED: c_int = 0;
@@ -498,6 +505,8 @@ pub(crate) enum FromLe {
     NotAgreed,
     /// Derived, but the identity address is not public
     NotPublic,
+    /// Derived, but the device turned such a key down before
+    Refused,
     /// Not derived for another reason
     NotDerived,
 }
@@ -513,6 +522,9 @@ impl FromLe {
             FromLe::NotSecure => "not derived (LE legacy pairing)",
             FromLe::NotAgreed => "not derived (the device does not distribute one)",
             FromLe::NotPublic => "derived but not stored (the identity address is not public)",
+            FromLe::Refused => {
+                "derived but not stored (the device turned such a key down before; its classic key stays)"
+            }
             FromLe::NotDerived => "not derived",
         }
     }
@@ -527,8 +539,9 @@ fn authenticated(key_type: i32) -> bool {
 
 /// What to do with the link key of an LE bonding: `why` as sm.c says it,
 /// the identity address type, the derived key's type, the type of the
-/// link key stored for that address now
-fn from_le_decision(why: c_int, addr_type: u8, key_type: i32, existing: Option<i32>) -> FromLe {
+/// link key stored for that address now, whether the device turned a
+/// derived key down before
+fn from_le_decision(why: c_int, addr_type: u8, key_type: i32, existing: Option<i32>, refused: bool) -> FromLe {
     match why {
         FROM_LE_DERIVED => {}
         FROM_LE_NOT_SECURE => return FromLe::NotSecure,
@@ -543,6 +556,9 @@ fn from_le_decision(why: c_int, addr_type: u8, key_type: i32, existing: Option<i
     }
     if !matches!(addr_type, BD_ADDR_TYPE_LE_PUBLIC | BD_ADDR_TYPE_LE_PUBLIC_IDENTITY) {
         return FromLe::NotPublic;
+    }
+    if refused {
+        return FromLe::Refused;
     }
     match existing {
         None => FromLe::Stored,
@@ -566,9 +582,10 @@ extern "C" fn kikulink_rs_ctkd_from_le(why: c_int, addr_type: c_int, addr: *cons
             std::ptr::copy_nonoverlapping(addr, a.as_mut_ptr(), 6);
             std::ptr::copy_nonoverlapping(key, k.as_mut_ptr(), 16);
         }
-        let older = crate::LINK_KEYS.with(|s| s.borrow_mut().as_mut().and_then(|s| s.get(&a)));
+        let (older, refused) = crate::LINK_KEYS
+            .with(|s| s.borrow_mut().as_mut().map_or((None, false), |s| (s.get(&a), s.refuses_from_le(&a))));
         let outcome =
-            from_le_decision(why, u8::try_from(addr_type).unwrap_or(u8::MAX), key_type, older.map(|(_, t)| t));
+            from_le_decision(why, u8::try_from(addr_type).unwrap_or(u8::MAX), key_type, older.map(|(_, t)| t), refused);
         crate::LINK_KEYS.with(|s| {
             let mut s = s.borrow_mut();
             let Some(s) = s.as_mut() else { return };
@@ -582,8 +599,12 @@ extern "C" fn kikulink_rs_ctkd_from_le(why: c_int, addr_type: c_int, addr: *cons
                         s.keep_replaced(&a, &older, older_type);
                     }
                     s.put(&a, &k, key_type);
+                    s.mark_from_le(&a);
                 }
-                FromLe::Stored => s.put(&a, &k, key_type),
+                FromLe::Stored => {
+                    s.put(&a, &k, key_type);
+                    s.mark_from_le(&a);
+                }
                 FromLe::Dropped => s.delete(&a),
                 _ => {}
             }
@@ -604,24 +625,28 @@ mod tests {
         const PUBLIC: u8 = BD_ADDR_TYPE_LE_PUBLIC;
         let d = from_le_decision;
         // Derived for a public identity: stored, or in place of the older key
-        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, None), FromLe::Stored);
-        assert_eq!(d(FROM_LE_DERIVED, BD_ADDR_TYPE_LE_PUBLIC_IDENTITY, AUTH, None), FromLe::Stored);
-        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, Some(4)), FromLe::Replaced);
-        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, Some(UNAUTH)), FromLe::Replaced);
-        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, AUTH, Some(AUTH)), FromLe::Replaced);
-        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, AUTH, Some(UNAUTH)), FromLe::Replaced);
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, None, false), FromLe::Stored);
+        assert_eq!(d(FROM_LE_DERIVED, BD_ADDR_TYPE_LE_PUBLIC_IDENTITY, AUTH, None, false), FromLe::Stored);
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, Some(4), false), FromLe::Replaced);
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, Some(UNAUTH), false), FromLe::Replaced);
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, AUTH, Some(AUTH), false), FromLe::Replaced);
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, AUTH, Some(UNAUTH), false), FromLe::Replaced);
         // Never an unauthenticated key over an authenticated one
-        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, Some(AUTH)), FromLe::Dropped);
-        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, Some(5)), FromLe::Dropped);
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, Some(AUTH), false), FromLe::Dropped);
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, Some(5), false), FromLe::Dropped);
         // A random identity names no classic device
-        assert_eq!(d(FROM_LE_DERIVED, 1, UNAUTH, None), FromLe::NotPublic);
-        assert_eq!(d(FROM_LE_DERIVED, 3, UNAUTH, Some(UNAUTH)), FromLe::NotPublic);
+        assert_eq!(d(FROM_LE_DERIVED, 1, UNAUTH, None, false), FromLe::NotPublic);
+        assert_eq!(d(FROM_LE_DERIVED, 3, UNAUTH, Some(UNAUTH), false), FromLe::NotPublic);
         // Nothing derived: nothing stored, whatever is stored stays
-        assert_eq!(d(FROM_LE_NOT_AGREED, PUBLIC, 0xFFFF, Some(UNAUTH)), FromLe::NotAgreed);
-        assert_eq!(d(FROM_LE_NOT_SECURE, PUBLIC, 0xFFFF, None), FromLe::NotSecure);
-        assert_eq!(d(3, PUBLIC, 0xFFFF, None), FromLe::NotDerived);
+        assert_eq!(d(FROM_LE_NOT_AGREED, PUBLIC, 0xFFFF, Some(UNAUTH), false), FromLe::NotAgreed);
+        assert_eq!(d(FROM_LE_NOT_SECURE, PUBLIC, 0xFFFF, None, false), FromLe::NotSecure);
+        assert_eq!(d(3, PUBLIC, 0xFFFF, None, false), FromLe::NotDerived);
+        // A device that turned a derived key down keeps its classic key
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, Some(UNAUTH), true), FromLe::Refused);
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, UNAUTH, None, true), FromLe::Refused);
+        assert_eq!(d(FROM_LE_NOT_AGREED, PUBLIC, 0xFFFF, None, true), FromLe::NotAgreed);
         // Only a P-256 key type counts as derived
-        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, 0xFFFF, None), FromLe::NotDerived);
+        assert_eq!(d(FROM_LE_DERIVED, PUBLIC, 0xFFFF, None, false), FromLe::NotDerived);
     }
 
     #[test]

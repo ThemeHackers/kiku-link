@@ -1173,6 +1173,8 @@ impl DeviceCodecs {
             address: e.address.clone(),
             warn_unlisted: !s.unlisted_options_warned,
             codecs_off: ui_model::profile::device_modes(s, &e.address).codecs_off,
+            codecs: ui_model::profile::known_codecs(&snap.devices, &e.address).to_vec(),
+            codecs_assumed: ui_model::profile::codecs_assumed(&snap.devices, &e.address).to_vec(),
             profile: p,
         })
     }

@@ -572,6 +572,31 @@ pub fn known_codecs<'a>(devices: &'a [Device], address: &str) -> &'a [String] {
     classic_device(devices, address).map(|d| d.codecs.as_slice()).unwrap_or_default()
 }
 
+/// The codec keys among a device's codecs it does not list but streams with
+/// (Device.codecs_assumed)
+pub fn codecs_assumed<'a>(devices: &'a [Device], address: &str) -> &'a [String] {
+    classic_device(devices, address).map(|d| d.codecs_assumed.as_slice()).unwrap_or_default()
+}
+
+/// A codec card's "Works with this device" switch: on when the device
+/// streams with it without listing it (`assumed`), off when it does not
+/// list it, None when it lists it (nothing to mark) or its codecs are not
+/// known yet. SBC is every device's.
+pub fn assumed_switch<S: AsRef<str>>(card: &str, codecs: &[S], assumed: &[S]) -> Option<bool> {
+    let key = crate::codecs::codec_key(card);
+    let has = |l: &[S]| l.iter().any(|c| c.as_ref() == key);
+    if card == "auto" || key == "sbc" || codecs.is_empty() {
+        return None;
+    }
+    if has(assumed) {
+        Some(true)
+    } else if has(codecs) {
+        None
+    } else {
+        Some(false)
+    }
+}
+
 /// The codec keys a device may offer only once chosen (issue #30)
 pub fn codecs_on_request<'a>(devices: &'a [Device], address: &str) -> &'a [String] {
     classic_device(devices, address).map(|d| d.codecs_on_request.as_slice()).unwrap_or_default()

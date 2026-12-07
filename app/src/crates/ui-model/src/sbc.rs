@@ -306,6 +306,7 @@ pub(crate) mod mock {
             le_presets: Vec::new(),
             le_mic_presets: Vec::new(),
             codecs_on_request: Vec::new(),
+            codecs_assumed: Vec::new(),
             le_audio: false,
             le_audio_set: false,
             hid_le: None,
