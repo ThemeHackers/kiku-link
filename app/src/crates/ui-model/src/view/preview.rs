@@ -59,6 +59,7 @@ fn le_sides(snap: &mut Snapshot) {
                 sbc: None,
                 codec_caps: Vec::new(),
                 codecs_on_request: Vec::new(),
+                codecs_assumed: Vec::new(),
                 ..d.clone()
             };
             snap.devices.insert(i + 1, le);
@@ -101,6 +102,7 @@ fn device(d: &mut Device) {
     }
     d.codecs = CODECS.iter().map(|c| c.id).filter(|id| *id != "auto").map(str::to_owned).collect();
     d.codecs_on_request.clear();
+    d.codecs_assumed.clear();
     // No list: nothing is left out. aptX Adaptive's 96 kHz is the one
     // setting offered only when listed
     d.sbc = None;

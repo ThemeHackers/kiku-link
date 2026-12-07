@@ -158,6 +158,7 @@ cmake -S tools/a2dp_decode -B build/a2dp_decode     # una vez: la herramienta de
 cmake --build build/a2dp_decode --config Release
 cargo build --release -p bluecaster-core-exe
 python tools/emu/run_test.py                        # todos los códecs y casos de negociación
+python tools/emu/run_test.py --jobs 8               # lo mismo, pero 8 casos a la vez
 ```
 
 ### Cómo funciona {#how-it-works}

@@ -25,6 +25,11 @@
 //! device, whichever adapter made it: the adapter files write their keys
 //! through to it, and what reads keys without an adapter (the device list,
 //! the copy to the service) reads it.
+//!
+//! A key an LE pairing derived on an adapter (`crate::ctkd` in btstack-sys)
+//! is marked `derived` in that adapter's file, the line's fourth word as
+//! `copied` is, until a classic pairing replaces it. The shared file keeps
+//! three words per line: older builds and the service's copy read it.
 
 use std::path::{Path, PathBuf};
 
@@ -34,6 +39,12 @@ use btstack_sys::LinkKeyStore;
 const MAX_LINK_KEYS: usize = 32;
 /// The classic keys LE pairings replaced (issue #671), beside the link keys
 const REPLACED_FILE: &str = "link_keys_replaced.txt";
+/// The devices that turned down the key an LE pairing derived
+/// ([`LinkKeyStore::refuse_from_le`]), beside the shared file: one
+/// `XX-XX-XX-XX-XX-XX` per line, no keys in it. A device's own behaviour,
+/// so one file for every adapter; forgetting the device clears it
+/// ([`forget_except`]). Not taken to the service: learned again there.
+const REFUSED_FILE: &str = "link_keys_refused.txt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkKeyEntry {
@@ -51,12 +62,18 @@ pub struct FileLinkKeyStore {
     /// shared file (another adapter may have made it), not from a pairing
     /// on this adapter
     copied: Vec<[u8; 6]>,
+    /// An adapter's file: the devices whose key an LE pairing on this
+    /// adapter derived (never a copied one)
+    derived: Vec<[u8; 6]>,
 }
 
 /// The fourth word of a line in an adapter's file whose key was copied
 /// from the shared file (older builds read three words and only the
 /// shared file)
 const COPIED: &str = "copied";
+/// The fourth word of a line in an adapter's file whose key an LE pairing
+/// on that adapter derived
+const DERIVED: &str = "derived";
 
 /// The link key file of the adapter with the public address `local`
 /// (display order), beside the shared file `shared`: `link_keys.txt` ->
@@ -118,18 +135,20 @@ impl FileLinkKeyStore {
 
     fn load(file: &Path) -> FileLinkKeyStore {
         let path = file.to_path_buf();
-        let lines: Vec<(LinkKeyEntry, bool)> = win_sys::dpapi::read_secret(&path)
+        let lines: Vec<(LinkKeyEntry, Option<String>)> = win_sys::dpapi::read_secret(&path)
             .map(|bytes| {
                 String::from_utf8_lossy(&bytes)
                     .lines()
-                    .filter_map(|l| Some((parse_line(l)?, l.split_whitespace().nth(3) == Some(COPIED))))
+                    .filter_map(|l| Some((parse_line(l)?, l.split_whitespace().nth(3).map(str::to_string))))
                     .take(MAX_LINK_KEYS)
                     .collect()
             })
             .unwrap_or_default();
-        let copied = lines.iter().filter(|(_, c)| *c).map(|(e, _)| e.addr).collect();
+        let marked =
+            |mark: &str| lines.iter().filter(|(_, m)| m.as_deref() == Some(mark)).map(|(e, _)| e.addr).collect();
+        let (copied, derived) = (marked(COPIED), marked(DERIVED));
         let entries = lines.into_iter().map(|(e, _)| e).collect();
-        FileLinkKeyStore { path, entries, shared: None, copied }
+        FileLinkKeyStore { path, entries, shared: None, copied, derived }
     }
 
     /// The keys of the adapter with the public address `local`: its own
@@ -145,6 +164,8 @@ impl FileLinkKeyStore {
             let mut store = FileLinkKeyStore::open(shared);
             store.path = path;
             store.copied = store.entries.iter().map(|e| e.addr).collect();
+            // Another adapter's derived key is no key this one derived
+            store.derived.clear();
             store.save();
             tracing::info!("link keys: the first start on this adapter: its keys start as a copy of the shared file");
             store
@@ -176,10 +197,16 @@ impl FileLinkKeyStore {
         let mut text = String::from("# BTstack link key database \u{2014} do not edit while app is running\n");
         for e in &self.entries {
             let line = format_entry(e);
-            if self.copied.contains(&e.addr) {
-                text.push_str(&format!("{} {COPIED}\n", line.trim_end()));
+            let mark = if self.copied.contains(&e.addr) {
+                Some(COPIED)
+            } else if self.derived.contains(&e.addr) {
+                Some(DERIVED)
             } else {
-                text.push_str(&line);
+                None
+            };
+            match mark {
+                Some(m) => text.push_str(&format!("{} {m}\n", line.trim_end())),
+                None => text.push_str(&line),
             }
         }
         if let Err(e) = win_sys::dpapi::write_secret(&self.path, text.as_bytes()) {
@@ -196,13 +223,60 @@ pub fn forget(file: &Path, addr: &[u8; 6]) {
 }
 
 /// [`forget`], but the file `held` (the one a running stack holds and
-/// deletes from itself) is left alone
+/// deletes from itself) is left alone. The device is no longer remembered
+/// as turning down derived keys either: forgotten, BlueCaster knows
+/// nothing of it (a factory reset also fails with the stored key).
 pub fn forget_except(file: &Path, held: Option<&Path>, addr: &[u8; 6]) {
     for f in std::iter::once(file.to_path_buf()).chain(adapter_files(file)) {
         if Some(f.as_path()) != held {
             FileLinkKeyStore::open(&f).delete(addr);
         }
     }
+    set_refused(file, addr, false);
+}
+
+/// The devices of [`REFUSED_FILE`] beside the shared file `shared`
+fn refused(shared: &Path) -> Vec<[u8; 6]> {
+    std::fs::read_to_string(shared.with_file_name(REFUSED_FILE))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| crate::events::parse_addr(l.split_whitespace().next()?))
+        .collect()
+}
+
+/// Adds `addr` to or takes it out of [`REFUSED_FILE`] beside the shared
+/// file `shared`; the file is written only on a change
+fn set_refused(shared: &Path, addr: &[u8; 6], on: bool) {
+    let mut list = refused(shared);
+    if list.contains(addr) == on {
+        return;
+    }
+    list.retain(|a| a != addr);
+    if on {
+        list.push(*addr);
+    }
+    let text: String = list
+        .iter()
+        .map(|a| {
+            let a: Vec<String> = a.iter().map(|b| format!("{b:02X}")).collect();
+            format!("{}\n", a.join("-"))
+        })
+        .collect();
+    let path = shared.with_file_name(REFUSED_FILE);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&path, text) {
+        tracing::error!("link keys: cannot write {REFUSED_FILE}: {e}");
+    }
+}
+
+/// Whether a failed classic authentication says the device turned the
+/// stored key down ([`LinkKeyStore::refuse_from_le`]): not when that key
+/// encrypted the link or the authentication collided with the device's own
+/// (#602), which a second try may still hit; the device took the key
+pub(crate) fn key_turned_down(collision: bool, encrypted: bool) -> bool {
+    !(collision || encrypted)
 }
 
 /// Stores `addr`'s key in the file of the adapter with the public address
@@ -236,8 +310,10 @@ impl LinkKeyStore for FileLinkKeyStore {
     }
 
     fn put(&mut self, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
-        // This adapter's own key from now on
+        // This adapter's own key from now on, from a classic pairing (ctkd
+        // marks a derived one after this)
         self.copied.retain(|a| a != addr);
+        self.derived.retain(|a| a != addr);
         match self.entries.iter_mut().find(|e| &e.addr == addr) {
             Some(e) => {
                 e.key = *key;
@@ -247,6 +323,7 @@ impl LinkKeyStore for FileLinkKeyStore {
                 if self.entries.len() >= MAX_LINK_KEYS {
                     let oldest = self.entries.remove(0);
                     self.copied.retain(|a| *a != oldest.addr);
+                    self.derived.retain(|a| *a != oldest.addr);
                 }
                 self.entries.push(LinkKeyEntry { addr: *addr, key: *key, key_type });
             }
@@ -265,6 +342,7 @@ impl LinkKeyStore for FileLinkKeyStore {
         if !gone.is_empty() {
             let was_copied = self.copied.contains(addr);
             self.copied.retain(|a| a != addr);
+            self.derived.retain(|a| a != addr);
             self.entries.retain(|e| &e.addr != addr);
             self.save();
             tracing::info!("link keys: deleted the key of {}", crate::events::addr_str(addr));
@@ -299,6 +377,33 @@ impl LinkKeyStore for FileLinkKeyStore {
         self.remove_replaced(addr).map(|e| (e.key, e.key_type))
     }
 
+    fn mark_from_le(&mut self, addr: &[u8; 6]) {
+        // An adapter's own file only: the shared file keeps three words
+        if self.shared.is_none() || self.copied.contains(addr) || !self.entries.iter().any(|e| &e.addr == addr) {
+            return;
+        }
+        if !self.derived.contains(addr) {
+            self.derived.push(*addr);
+            self.save();
+        }
+    }
+
+    fn is_from_le(&mut self, addr: &[u8; 6]) -> bool {
+        self.derived.contains(addr) && !self.copied.contains(addr) && self.entries.iter().any(|e| &e.addr == addr)
+    }
+
+    fn refuse_from_le(&mut self, addr: &[u8; 6]) {
+        let Some(shared) = self.shared.as_deref() else { return };
+        set_refused(shared, addr, true);
+        tracing::info!(
+            "link keys: a device turned down the key its LE pairing gave: its later LE pairings leave its classic key alone"
+        );
+    }
+
+    fn refuses_from_le(&mut self, addr: &[u8; 6]) -> bool {
+        refused(self.shared.as_deref().unwrap_or(&self.path)).contains(addr)
+    }
+
     fn at(&self, index: usize) -> Option<([u8; 6], [u8; 16], i32)> {
         self.entries.get(index).map(|e| (e.addr, e.key, e.key_type))
     }
@@ -307,6 +412,100 @@ impl LinkKeyStore for FileLinkKeyStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The lines of a link key file, decrypted
+    fn lines_of(file: &Path) -> Vec<String> {
+        let bytes = win_sys::dpapi::read_secret(file).unwrap();
+        String::from_utf8_lossy(&bytes).lines().filter(|l| !l.starts_with('#')).map(str::to_string).collect()
+    }
+
+    #[test]
+    fn a_derived_key_is_marked_in_its_adapters_file_only() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-lk-derived-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let shared = dir.join("link_keys.txt");
+        let dev = [1, 2, 3, 4, 5, 6];
+        let (a, b) = ([0xA1; 6], [0xB2; 6]);
+        // An LE pairing on adapter A derives the key
+        let mut on_a = FileLinkKeyStore::open_for_adapter(&shared, &a);
+        assert!(!on_a.is_from_le(&dev));
+        on_a.put(&dev, &[1; 16], 7);
+        on_a.mark_from_le(&dev);
+        assert!(on_a.is_from_le(&dev));
+        // The fourth word of A's line; A's file opened again reads it
+        assert_eq!(lines_of(&adapter_file(&shared, &a)), [format!("01-02-03-04-05-06 {} 7 derived", "01".repeat(16))]);
+        assert!(FileLinkKeyStore::open_for_adapter(&shared, &a).is_from_le(&dev));
+        // The shared file keeps three words per line
+        assert!(lines_of(&shared).iter().all(|l| l.split_whitespace().count() == 3));
+        // Adapter B's first start copies the key: copied, never derived
+        let mut on_b = FileLinkKeyStore::open_for_adapter(&shared, &b);
+        assert!(!on_b.is_from_le(&dev));
+        on_b.mark_from_le(&dev);
+        assert!(!on_b.is_from_le(&dev));
+        assert!(lines_of(&adapter_file(&shared, &b))[0].ends_with(" copied"));
+        // A classic pairing on B leaves A's mark alone
+        on_b.put(&dev, &[2; 16], 4);
+        assert!(!on_b.is_from_le(&dev));
+        assert!(FileLinkKeyStore::open_for_adapter(&shared, &a).is_from_le(&dev));
+        assert!(lines_of(&shared).iter().all(|l| l.split_whitespace().count() == 3));
+        // A classic pairing on A clears it; so does deleting the key
+        on_a.put(&dev, &[3; 16], 4);
+        assert!(!on_a.is_from_le(&dev));
+        on_a.mark_from_le(&dev);
+        on_a.delete(&dev);
+        on_a.put(&dev, &[3; 16], 4);
+        assert!(!on_a.is_from_le(&dev));
+        // Without an adapter (the shared file itself) nothing is marked
+        let mut plain = FileLinkKeyStore::open(&shared);
+        plain.mark_from_le(&dev);
+        assert!(!plain.is_from_le(&dev));
+        assert!(lines_of(&shared).iter().all(|l| l.split_whitespace().count() == 3));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_refusal_holds_for_every_adapter_until_the_device_is_forgotten() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-lk-refused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let shared = dir.join("link_keys.txt");
+        let (dev, other) = ([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1]);
+        let (a, b) = ([0xA1; 6], [0xB2; 6]);
+        let mut on_a = FileLinkKeyStore::open_for_adapter(&shared, &a);
+        on_a.put(&dev, &[1; 16], 7);
+        on_a.mark_from_le(&dev);
+        on_a.refuse_from_le(&dev);
+        on_a.refuse_from_le(&other);
+        assert!(on_a.refuses_from_le(&dev));
+        // No keys in the file, beside the shared one; every adapter reads it
+        assert_eq!(
+            std::fs::read_to_string(dir.join(REFUSED_FILE)).unwrap(),
+            "01-02-03-04-05-06
+06-05-04-03-02-01
+"
+        );
+        assert!(FileLinkKeyStore::open_for_adapter(&shared, &b).refuses_from_le(&dev));
+        assert!(FileLinkKeyStore::open(&shared).refuses_from_le(&dev));
+        // A classic pairing, or the key dropped (ctkd's Dropped, pairing
+        // again), leaves it
+        on_a.put(&dev, &[2; 16], 4);
+        on_a.delete(&dev);
+        assert!(on_a.refuses_from_le(&dev));
+        // Forgetting the device clears it, with a stack running or not
+        forget_except(&shared, Some(&adapter_file(&shared, &a)), &dev);
+        assert!(!on_a.refuses_from_le(&dev));
+        assert!(on_a.refuses_from_le(&other));
+        forget(&shared, &other);
+        assert!(!on_a.refuses_from_le(&other));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_key_that_encrypted_the_link_or_collided_was_not_turned_down() {
+        assert!(key_turned_down(false, false));
+        assert!(!key_turned_down(true, false));
+        assert!(!key_turned_down(false, true));
+        assert!(!key_turned_down(true, true));
+    }
 
     #[test]
     fn a_replaced_key_is_kept_once_and_goes_with_the_device() {

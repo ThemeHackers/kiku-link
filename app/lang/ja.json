@@ -1563,6 +1563,8 @@
   "ui.eq_chip_off": "クリックでこのデバイスのイコライザーをオンにし、右クリックで編集します。",
   "ui.codecs.hide_codec": "このコーデックを非表示にする",
   "ui.codecs.hide_codec_hint": "ホームのコーデック一覧に表示されなくなります。",
+  "ui.codecs.assumed_codec": "このデバイスで使用可能",
+  "ui.codecs.assumed_codec_hint": "ホームのコーデック一覧に表示され、自動選択の対象になります。",
   "ui.codecs.dev_hint": "開発者向けの上書き設定です。次にストリームを開始したときから反映されます。",
   "ui.codecs.dev_le_hint": "これらのプリセットは LC3 と LC3 LL の両方に適用されます。",
   "ui.codecs.dev_le_device_hint": "このデバイスのプロファイルに保存され、すべてのデバイス用のプリセットより優先されます。",

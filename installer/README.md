@@ -22,6 +22,34 @@ Attach all of them to the GitHub release `v<ver>` (`gh release create v<ver> ...
 pre-release). The version comes from `version` in `Cargo.toml` (`[workspace.package]`), and
 the tag must be `v` + that version.
 
+### Building on GitHub Actions
+
+The `release` workflow (`.github/workflows/release.yml`) builds the same files on GitHub, except
+the `.sig` files and `latest.json`. The updater's private key stays on the release machine.
+
+1. In **Actions > release > Run workflow**, pick the release branch. Each architecture runs
+   `build-release.ps1 -Step Programs`, then `-Step Package`. A code signing service fits between
+   the two (see [Code signing](#code-signing-authenticode)).
+2. Download the files into an empty folder:
+
+   ```powershell
+   gh run download <run id> --dir target/dist-v<ver>
+   Move-Item target/dist-v<ver>/release-*/* target/dist-v<ver>
+   ```
+
+3. Sign the installers for the updater and write `latest.json`, with the keys set as in
+   [Updater signing keys](#updater-signing-keys):
+
+   ```powershell
+   pwsh installer/build-release.ps1 -Arch x64 -Step Updater -OutDir target/dist-v<ver> -NotesFile <notes>
+   pwsh installer/build-release.ps1 -Arch arm64 -Step Updater -OutDir target/dist-v<ver> -NotesFile <notes>
+   ```
+
+   Before signing, the Updater step checks that `bluecaster.exe` in the portable zip carries the
+   public key. The workflow takes that key from the repository variable
+   `BLUECASTER_UPDATER_PUBKEY` (the `.pub` file's content). Without the variable, the build's
+   in-app update stays off, and the Updater step stops.
+
 ### Alphas
 
 An alpha (for example a chip loader that wants testers soon) is a version with an `alpha`

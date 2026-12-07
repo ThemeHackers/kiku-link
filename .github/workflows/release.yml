@@ -1,0 +1,92 @@
+# BlueCaster: the release files, built on GitHub Actions from the commit it is
+# started on (Actions > release > Run workflow, on a release branch). It runs
+# installer/build-release.ps1 in two steps, Programs and Package, so that a
+# code signing service can sign the programs in between. The updater's private
+# key stays on the release machine: there, the Updater step signs the
+# downloaded installer and writes latest.json (installer/README.md).
+name: release
+
+on:
+  workflow_dispatch:
+  # Checks this file and the build script on a pull request that changes them
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "installer/build-release.ps1"
+      - "installer/BlueCaster.iss"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # installer/BlueCaster.iss requires this version
+  INNO_SETUP_URL: https://github.com/jrsoftware/issrc/releases/download/is-7_1_0/innosetup-7.1.0-x64.exe
+  INNO_SETUP_SHA256: 0362a383ed217d4c4239b5933866dd96d3eb2102737da92f80f6057a4b40df2f
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    # Both on x64, as on the release machine: ARM64 is cross-compiled
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      # opus-sys takes libopus's version from `git describe` of the
+      # submodule; the shallow checkout has no tags
+      - name: Tags of extern/opus
+        run: git -C extern/opus fetch --depth 1 --tags origin
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
+      # No build cache: every release builds from a clean tree
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.8.2
+      - name: Inno Setup 7.1.0
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest $env:INNO_SETUP_URL -OutFile $exe
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash
+          if ($hash -ne $env:INNO_SETUP_SHA256) { throw "Inno Setup installer hash $hash does not match" }
+          $dir = Join-Path $env:RUNNER_TEMP 'InnoSetup'
+          Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS', "/DIR=$dir" -Wait
+          $iscc = Join-Path $dir 'ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "no $iscc" }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+      - name: Programs
+        shell: pwsh
+        env:
+          # The public key only (a repository variable): the window then
+          # accepts updates signed with the private key, which never comes
+          # here. Without it the build's in-app update stays off.
+          BLUECASTER_UPDATER_PUBKEY: ${{ vars.BLUECASTER_UPDATER_PUBKEY }}
+        run: pwsh installer/build-release.ps1 -Arch ${{ matrix.arch }} -Step Programs -OutDir dist
+      # Code signing goes here: the programs in dist/stage-<arch>/BlueCaster-<version>/
+      # must all be signed with one certificate and a time stamp before the
+      # Package step, which checks that (installer/README.md, Code signing)
+      - name: Package
+        shell: pwsh
+        run: pwsh installer/build-release.ps1 -Arch ${{ matrix.arch }} -Step Package -OutDir dist
+      # The installer's own signature would go here, before the Updater step
+      # signs it on the release machine
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.arch }}
+          path: |
+            dist/BlueCaster-*-setup.exe
+            dist/BlueCaster-*-portable.zip
+            dist/BlueCaster-*-symbols.zip
+          if-no-files-found: error
+          retention-days: 30

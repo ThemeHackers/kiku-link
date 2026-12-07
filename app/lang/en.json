@@ -1563,6 +1563,8 @@
   "ui.eq_chip_off": "Click to turn on this device's equalizers, right-click to edit them.",
   "ui.codecs.hide_codec": "Hide this codec",
   "ui.codecs.hide_codec_hint": "Removes this codec from Home's codec list.",
+  "ui.codecs.assumed_codec": "Works with this device",
+  "ui.codecs.assumed_codec_hint": "Adds this codec to Home's codec list and lets Auto choose it.",
   "ui.codecs.dev_hint": "Developer overrides. Changes take effect the next time a stream starts.",
   "ui.codecs.dev_le_hint": "These presets apply to both LC3 and LC3 LL.",
   "ui.codecs.dev_le_device_hint": "These presets are saved in this device's profile and replace the ones for every device.",

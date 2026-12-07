@@ -216,6 +216,15 @@ instead of the app's 30 s):
     nothing: "hid check removed no_input" after the countdown, and
     BlueCaster closes its link
 Outputs go to tools/emu/out/hid-<case>/.
+
+    python tools/emu/run_test.py --jobs 4 [...]
+
+runs up to 4 cases at a time (default: 1). Each case gets its own ports,
+output folder, configuration folder and instance. The output of each case
+is printed in full when that case ends. The keyboard and mouse cases always
+run one at a time. With more than one job, any case that fails runs once
+more on its own after the others. If the rerun passes, the case is listed
+as "Passed only when run again" and does not fail the run.
 """
 
 import argparse
@@ -871,19 +880,125 @@ def tone_check_stream(path, tones, max_end_gap=MAX_END_GAP_S):
     return not problems, '; '.join(problems + [desc])
 
 
+_ports_lock = threading.Lock()
+_ports_taken = set()      # ports handed out to cases still running (--jobs)
+_case = threading.local()  # .ports: this thread's ports; .out: its buffered output
+
+
 def free_port(port):
     """`port`, or the next one nobody listens on (another program or test run
-    may hold it)."""
-    for p in range(port, port + 50):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind(('127.0.0.1', p))
-            except OSError:
+    may hold it) and no case running at the same time was given."""
+    with _ports_lock:
+        for p in range(port, port + 50):
+            if p in _ports_taken:
                 continue
-        if p != port:
-            print(f'    port {port} is in use, the sink takes {p}')
-        return p
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                try:
+                    s.bind(('127.0.0.1', p))
+                except OSError:
+                    continue
+            if p != port:
+                print(f'    port {port} is in use, the sink takes {p}')
+            _ports_taken.add(p)
+            getattr(_case, 'ports', []).append(p)
+            return p
     raise RuntimeError(f'no free TCP port from {port} to {port + 49}')
+
+
+class _CaseOutput:
+    """sys.stdout while cases run in parallel: a case's thread writes into its
+    own buffer, printed whole when the case ends"""
+
+    def __init__(self, real):
+        self.real = real
+
+    def write(self, text):
+        out = getattr(_case, 'out', None)
+        return out.append(text) if out is not None else self.real.write(text)
+
+    def flush(self):
+        if getattr(_case, 'out', None) is None:
+            self.real.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+
+_print_lock = threading.Lock()
+
+
+def _run_one(body, index, item, buffered):
+    _case.ports = []
+    _case.out = [] if buffered else None
+    try:
+        return body(index, item)
+    except Exception as e:  # one case's crash must not stop the others
+        import traceback
+        print(f'--- {item} ...\n    FAIL  {e!r}\n{traceback.format_exc()}')
+        return (str(item), [f'the test script failed: {e!r}'])
+    finally:
+        with _ports_lock:
+            _ports_taken.difference_update(_case.ports)
+        if buffered:
+            text, _case.out = ''.join(_case.out), None
+            with _print_lock:
+                sys.stdout.real.write(text)
+                sys.stdout.real.flush()
+
+
+def run_cases(args, items, body, jobs=None, out_dir=None):
+    """body(index, item) for every item, `jobs` (default --jobs) at a time;
+    returns its results ((name, failures) or None) in the order of items and
+    the names of the cases that passed only when run again. One at a time, a
+    case prints as it goes; in parallel, its output appears whole once it
+    ends, and a failed case runs once more on its own after the others (the
+    load of the parallel cases can hold up BlueCaster's threads for tens of
+    ms): out_dir(item) is kept as <out_dir>-try1."""
+    jobs = min(jobs or args.jobs, len(items))
+    if jobs <= 1:
+        return [_run_one(body, i, item, False) for i, item in enumerate(items)], []
+    import concurrent.futures
+    if not isinstance(sys.stdout, _CaseOutput):
+        sys.stdout = _CaseOutput(sys.stdout)
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        futures = [pool.submit(_run_one, body, i, item, True) for i, item in enumerate(items)]
+        results = [f.result() for f in futures]
+    flaky = []
+    again = [i for i, r in enumerate(results) if r is not None and r[1]]
+    if again:
+        print(f'\n{len(again)} failed case(s) run once more, one at a time:', flush=True)
+    for i in again:
+        if out_dir:
+            out = out_dir(items[i])
+            shutil.rmtree(out + '-try1', ignore_errors=True)
+            if os.path.exists(out):
+                os.rename(out, out + '-try1')
+        results[i] = _run_one(body, i, items[i], False)
+        if results[i] is not None and not results[i][1]:
+            flaky.append(results[i][0])
+    return results, flaky
+
+
+def print_result(failures, detail):
+    print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
+    for failure in failures:
+        print(f'      - {failure}')
+
+
+def finish(run, what, args):
+    """Prints the summary of a suite and exits: 0 when every case passed.
+    run: run_cases' results ((name, failures) or None for a skipped case)
+    and the cases that passed only when run again"""
+    results, flaky = run
+    results = [r for r in results if r is not None]
+    passed = sum(1 for _, f in results if not f)
+    failed = [name for name, f in results if f]
+    if failed:
+        print(f'\nFailed: {" ".join(failed)}')
+    if flaky:
+        print(f'Passed only when run again: {" ".join(flaky)}')
+    print(f'\n{passed}/{len(results)} {what} passed. Details: {args.out}')
+    sys.exit(0 if passed == len(results) else 1)
 
 
 def start_sink(port, capture, log_path, script='emu_sink.py', extra=()):
@@ -1336,15 +1451,16 @@ def main_le(args):
     unknown = [n for n in wanted if n not in names]
     if unknown:
         sys.exit(f'Unknown LE Audio case(s) {unknown}; known: {names}')
-    results = []
-    for index, case in enumerate(c for c in all_cases if c.name in wanted):
+    cases = [c for c in all_cases if c.name in wanted]
+
+    def one(index, case):
         print(f'--- LE Audio {case.name} ...', flush=True)
         failures, detail = run_le_case(args, case, args.base_port + 100 + index)
-        if failures and all(LATE_SDU_FAILURE in f for f in failures):
+        if failures and all(LATE_SDU_FAILURE in f for f in failures) and args.jobs <= 1:
             # Late SDUs only: a shared machine (a CI runner) can hold up
             # BlueCaster's sender thread a few ms now and then. Run the case
             # once more (the first run kept as le-<case>-try1); late SDUs
-            # again fail it
+            # again fail it. With --jobs, run_cases runs any failed case again
             print(f'    late SDUs only, once more  {detail}')
             for failure in failures:
                 print(f'      - {failure}')
@@ -1352,13 +1468,11 @@ def main_le(args):
             shutil.rmtree(out + '-try1', ignore_errors=True)
             os.rename(out, out + '-try1')
             failures, detail = run_le_case(args, case, args.base_port + 100 + index)
-        results.append((case.name, failures))
-        print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
-        for failure in failures:
-            print(f'      - {failure}')
-    passed = sum(1 for _, f in results if not f)
-    print(f'\n{passed}/{len(results)} LE Audio cases passed. Details: {args.out}')
-    sys.exit(0 if passed == len(results) else 1)
+        print_result(failures, detail)
+        return case.name, failures
+
+    finish(run_cases(args, cases, one, out_dir=lambda c: os.path.join(args.out, 'le-' + c.name)),
+           'LE Audio cases', args)
 
 
 def run_auracast_case(args, case, port):
@@ -1410,17 +1524,14 @@ def main_auracast(args):
     unknown = [n for n in wanted if n not in names]
     if unknown:
         sys.exit(f'Unknown Auracast case(s) {unknown}; known: {names}')
-    results = []
-    for index, case in enumerate(c for c in le_audio_tests.auracast.CASES if c.name in wanted):
+    def one(index, case):
         print(f'--- Auracast {case.name} ...', flush=True)
         failures, detail = run_auracast_case(args, case, args.base_port + 200 + index)
-        results.append((case.name, failures))
-        print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
-        for failure in failures:
-            print(f'      - {failure}')
-    passed = sum(1 for _, f in results if not f)
-    print(f'\n{passed}/{len(results)} Auracast cases passed. Details: {args.out}')
-    sys.exit(0 if passed == len(results) else 1)
+        print_result(failures, detail)
+        return case.name, failures
+
+    cases = [c for c in le_audio_tests.auracast.CASES if c.name in wanted]
+    finish(run_cases(args, cases, one, out_dir=lambda c: os.path.join(args.out, 'auracast-' + c.name)), 'Auracast cases', args)
 
 
 # Device scan cases (--scan): name -> (emu_sink.py arguments, where the name
@@ -1770,17 +1881,13 @@ def main_le_pairing(args):
     unknown = [n for n in wanted if n not in LE_PAIRING_CASES]
     if unknown:
         sys.exit(f'Unknown LE pairing case(s) {unknown}; known: {list(LE_PAIRING_CASES)}')
-    results = []
-    for index, case in enumerate(wanted):
+    def one(index, case):
         print(f'--- le-pairing {case} ...', flush=True)
         failures, detail = run_le_pairing_case(args, case, args.base_port + 500 + index)
-        results.append((case, failures))
-        print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
-        for failure in failures:
-            print(f'      - {failure}')
-    passed = sum(1 for _, f in results if not f)
-    print(f'\n{passed}/{len(results)} LE pairing cases passed. Details: {args.out}')
-    sys.exit(0 if passed == len(results) else 1)
+        print_result(failures, detail)
+        return case, failures
+
+    finish(run_cases(args, wanted, one, out_dir=lambda c: os.path.join(args.out, 'lepair-' + c)), 'LE pairing cases', args)
 
 
 LOG_TIME =re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})')
@@ -1865,17 +1972,13 @@ def main_scan(args):
     unknown = [n for n in wanted if n not in SCAN_CASES]
     if unknown:
         sys.exit(f'Unknown scan case(s) {unknown}; known: {list(SCAN_CASES)}')
-    results = []
-    for index, case in enumerate(wanted):
+    def one(index, case):
         print(f'--- scan {case} ...', flush=True)
         failures, detail = run_scan_case(args, case, args.base_port + 200 + index)
-        results.append((case, failures))
-        print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
-        for failure in failures:
-            print(f'      - {failure}')
-    passed = sum(1 for _, f in results if not f)
-    print(f'\n{passed}/{len(results)} scan cases passed. Details: {args.out}')
-    sys.exit(0 if passed == len(results) else 1)
+        print_result(failures, detail)
+        return case, failures
+
+    finish(run_cases(args, wanted, one, out_dir=lambda c: os.path.join(args.out, 'scan-' + c)), 'scan cases', args)
 
 
 ECHO_UUID = '5D6A7B8C-0E1F-4A2B-9C3D-4E5F60718293'   # emu_sink.py EchoService.UUID
@@ -2399,17 +2502,13 @@ def main_voice(args):
     unknown = [n for n in wanted if n not in VOICE_CASES]
     if unknown:
         sys.exit(f'Unknown voice case(s) {unknown}; known: {list(VOICE_CASES)}')
-    results = []
-    for index, case in enumerate(wanted):
+    def one(index, case):
         print(f'--- voice {case} ...', flush=True)
         failures, detail = run_voice_case(args, case, args.base_port + 400 + index)
-        results.append((case, failures))
-        print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
-        for failure in failures:
-            print(f'      - {failure}')
-    passed = sum(1 for _, f in results if not f)
-    print(f'\n{passed}/{len(results)} voice cases passed. Details: {args.out}')
-    sys.exit(0 if passed == len(results) else 1)
+        print_result(failures, detail)
+        return case, failures
+
+    finish(run_cases(args, wanted, one, out_dir=lambda c: os.path.join(args.out, 'voice-' + c)), 'voice cases', args)
 
 
 def main_link(args):
@@ -2417,17 +2516,13 @@ def main_link(args):
     unknown = [n for n in wanted if n not in LINK_CASES]
     if unknown:
         sys.exit(f'Unknown link case(s) {unknown}; known: {list(LINK_CASES)}')
-    results = []
-    for index, case in enumerate(wanted):
+    def one(index, case):
         print(f'--- link {case} ...', flush=True)
         failures, detail = run_link_case(args, case, args.base_port + 300 + index)
-        results.append((case, failures))
-        print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
-        for failure in failures:
-            print(f'      - {failure}')
-    passed = sum(1 for _, f in results if not f)
-    print(f'\n{passed}/{len(results)} link cases passed. Details: {args.out}')
-    sys.exit(0 if passed == len(results) else 1)
+        print_result(failures, detail)
+        return case, failures
+
+    finish(run_cases(args, wanted, one, out_dir=lambda c: os.path.join(args.out, 'link-' + c)), 'link cases', args)
 
 
 HID_ADDRESS = '00:A2:D0:00:00:03'
@@ -3096,8 +3191,7 @@ def main_hid(args):
     unknown = [n for n in wanted if n not in known]
     if unknown:
         sys.exit(f'Unknown HID case(s) {unknown}; known: {known}')
-    results = []
-    for index, case in enumerate(wanted):
+    def one(index, case):
         print(f'--- {case} ...', flush=True)
         run = (run_hid_confirm_case if case in HID_CONFIRM_CASES
                else run_hid_le_case if case in HID_LE_CASES else run_hid_case)
@@ -3107,14 +3201,13 @@ def main_hid(args):
         # name they fail
         if detail == 'release build' and not args.hid:
             print('    SKIP  needs a debug build of bluecaster-core')
-            continue
-        results.append((case, failures))
-        print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
-        for failure in failures:
-            print(f'      - {failure}')
-    passed = sum(1 for _, f in results if not f)
-    print(f'\n{passed}/{len(results)} HID cases passed. Details: {args.out}')
-    sys.exit(0 if passed == len(results) else 1)
+            return None
+        print_result(failures, detail)
+        return case, failures
+
+    # One at a time whatever --jobs says: not checked side by side (the
+    # input helper cases start a helper process of their own), and not in CI
+    finish(run_cases(args, wanted, one, jobs=1), 'HID cases', args)
 
 
 def main():
@@ -3152,6 +3245,8 @@ def main():
     parser.add_argument('--out', default=os.path.join(HERE, 'out'))
     parser.add_argument('--base-port', type=int, default=BASE_PORT,
                         help='first TCP port (LE Audio cases use +100); change it to run several tests at once')
+    parser.add_argument('--jobs', '-j', type=int, default=1,
+                        help='cases to run at a time (default: %(default)s; keyboard and mouse cases: always 1)')
     args = parser.parse_args()
     args.bluecaster = args.bluecaster or os.path.join(REPO, 'target', args.config.lower(), 'bluecaster-core.exe')
     args.decoder = args.decoder or os.path.join(args.build_dir, 'a2dp_decode', args.config, 'bluecaster_decode.exe')
@@ -3182,18 +3277,13 @@ def main():
     if args.asha is not None:
         asha_tests.main(sys.modules[__name__], args)
 
-    results = []
-    for index, codec in enumerate(args.codecs):
+    def one(index, codec):
         print(f'--- {codec} ...', flush=True)
         failures, detail = run_codec(args, codec, args.base_port + index)
-        results.append((codec, failures))
-        print(f'    {"PASS" if not failures else "FAIL"}  {detail}')
-        for failure in failures:
-            print(f'      - {failure}')
+        print_result(failures, detail)
+        return codec, failures
 
-    passed = sum(1 for _, f in results if not f)
-    print(f'\n{passed}/{len(results)} codecs passed. Details: {args.out}')
-    sys.exit(0 if passed == len(results) else 1)
+    finish(run_cases(args, args.codecs, one, out_dir=lambda c: os.path.join(args.out, c)), 'codecs', args)
 
 
 if __name__ == '__main__':

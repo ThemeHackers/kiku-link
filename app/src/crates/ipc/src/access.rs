@@ -67,7 +67,8 @@ pub fn access(m: &Method) -> Access {
         | Method::DeviceForget { .. }
         | Method::DeviceRepair { .. }
         | Method::DeviceRename { .. }
-        | Method::DeviceForgetCodecs { .. } => Open,
+        | Method::DeviceForgetCodecs { .. }
+        | Method::DeviceCodecAssumed { .. } => Open,
         // Returns link keys
         Method::DevicePairing { .. }
         // Driver flows: the driver helper, Windows' keys

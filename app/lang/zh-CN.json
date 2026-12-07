@@ -1562,6 +1562,8 @@
   "ui.eq_chip_off": "单击开启此设备的均衡器，右键单击进行编辑。",
   "ui.codecs.hide_codec": "隐藏此编解码器",
   "ui.codecs.hide_codec_hint": "不再显示在“主页”的编解码器列表中。",
+  "ui.codecs.assumed_codec": "此设备可用",
+  "ui.codecs.assumed_codec_hint": "显示在“主页”的编解码器列表中，“自动”也可能选用。",
   "ui.codecs.dev_hint": "开发者覆盖设置。下次开始串流时生效。",
   "ui.codecs.dev_le_hint": "这些预设同时适用于 LC3 和 LC3 LL。",
   "ui.codecs.dev_le_device_hint": "这些预设保存在此设备的配置文件中，优先于所有设备的通用预设。",

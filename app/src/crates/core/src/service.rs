@@ -1721,6 +1721,8 @@ impl Inner {
         if codecs.vendor.is_none() {
             codecs.vendor = known.get(&addr.to_uppercase()).and_then(|k| k.vendor.clone());
         }
+        // Not listed, so never in what it offers now
+        codecs.assumed = known.get(&addr.to_uppercase()).map(|k| k.assumed.clone()).unwrap_or_default();
         if known.get(&addr.to_uppercase()) == Some(&codecs) {
             return;
         }
@@ -1799,6 +1801,32 @@ impl Inner {
     pub fn hi_res_asked(&self, addr: &str) -> bool {
         let known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
         known.get(&addr.to_uppercase()).is_some_and(|k| k.hi_res_asked)
+    }
+
+    /// The codecs a device streams with but does not list
+    /// ([`stream::KnownCodecs::assumed`])
+    pub fn assumed_codecs(&self, addr: &str) -> Vec<codec::CodecKind> {
+        let known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
+        known
+            .get(&addr.to_uppercase())
+            .map(|k| k.assumed.iter().filter_map(|c| codec::CodecKind::from_key(c)).collect())
+            .unwrap_or_default()
+    }
+
+    /// A codec the device does not list taken as listed from now on (`on`),
+    /// or no longer ([`stream::KnownCodecs::set_assumed`]). Whether it
+    /// changed: never for a device with no record.
+    pub fn set_assumed(&self, addr: &str, kind: codec::CodecKind, on: bool) -> bool {
+        let mut known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = known.get_mut(&addr.to_uppercase()) else {
+            return false;
+        };
+        if !entry.set_assumed(kind, on) {
+            return false;
+        }
+        tracing::info!("codecs: {} {} as listed", kind.name(), if on { "taken" } else { "no longer taken" });
+        self.save_codecs(&known);
+        true
     }
 
     pub fn set_hi_res_asked(&self, addr: &str) {
@@ -2674,6 +2702,12 @@ impl Service {
     /// The coordinated sets known ([`Inner::known_le_sets`])
     pub fn known_le_sets(&self) -> crate::le_sets::KnownSets {
         self.inner.known_le_sets(self.host().as_deref())
+    }
+
+    /// A codec the device does not list taken as listed, or no longer
+    /// ([`Inner::set_assumed`]); whether it changed
+    pub fn set_assumed(&self, address: &str, kind: codec::CodecKind, on: bool) -> bool {
+        self.inner.set_assumed(address, kind, on)
     }
 
     /// Forgets what a device offered, and that it was asked for Hi-Res: its

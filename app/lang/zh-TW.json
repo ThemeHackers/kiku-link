@@ -1562,6 +1562,8 @@
   "ui.eq_chip_off": "按一下開啟此裝置的等化器，按右鍵進行編輯。",
   "ui.codecs.hide_codec": "隱藏此編解碼器",
   "ui.codecs.hide_codec_hint": "不再顯示於「首頁」的編解碼器清單中。",
+  "ui.codecs.assumed_codec": "此裝置可用",
+  "ui.codecs.assumed_codec_hint": "顯示於「首頁」的編解碼器清單中，「自動」也可能選用。",
   "ui.codecs.dev_hint": "開發人員覆寫設定。變更會在下次開始串流時生效。",
   "ui.codecs.dev_le_hint": "這些預設同時適用於 LC3 與 LC3 LL。",
   "ui.codecs.dev_le_device_hint": "這些預設儲存在此裝置的設定檔中，優先於所有裝置的通用預設。",

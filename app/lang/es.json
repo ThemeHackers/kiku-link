@@ -1562,6 +1562,8 @@
   "ui.eq_chip_off": "Haz clic para activar los ecualizadores de este dispositivo; clic derecho para editarlos.",
   "ui.codecs.hide_codec": "Ocultar este códec",
   "ui.codecs.hide_codec_hint": "El códec deja de aparecer en la lista de códecs de Inicio.",
+  "ui.codecs.assumed_codec": "Funciona con este dispositivo",
+  "ui.codecs.assumed_codec_hint": "El códec aparece en la lista de códecs de Inicio y Automático puede elegirlo.",
   "ui.codecs.dev_hint": "Anulaciones para desarrolladores. Los cambios se aplican la próxima vez que se inicie una transmisión.",
   "ui.codecs.dev_le_hint": "Estos preajustes se aplican a LC3 y a LC3 LL.",
   "ui.codecs.dev_le_device_hint": "Estos preajustes se guardan en el perfil de este dispositivo y sustituyen a los de todos los dispositivos.",

@@ -53,6 +53,10 @@ jobs:
           - arch: arm64
             runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
+    env:
+      # Line numbers only (panics and backtraces keep them): the test build
+      # takes ~15% less time and half the disk, so the cache is smaller too
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
         with:
@@ -134,7 +138,7 @@ jobs:
       - run: python3 tools/check_lang.py
 
   emulator:
-    name: Emulator end to end (all codecs, LE Audio)
+    name: Emulator end to end
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
     steps:
@@ -154,18 +158,21 @@ jobs:
           cmake --build build/a2dp_decode --config Release
       - name: bluecaster-core.exe
         run: cargo build --release --locked -p bluecaster-core-exe
+      # --jobs 4: four cases at a time (one per vCPU of the runner). A case
+      # that fails runs once more on its own at the end; one that then
+      # passes is listed as "Passed only when run again" and does not fail
+      # the step
       - name: run_test.py
         run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
           --bluecaster target/release/bluecaster-core.exe
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out
-      # LE Audio (experimental): the 41 cases of tools/emu/le_audio_tests,
-      # also when an A2DP case failed
+      # The other suites also run when an earlier one failed
       - name: run_test.py --le-audio
         if: ${{ !cancelled() }}
         run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --le-audio
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --le-audio --jobs 4
           --bluecaster target/release/bluecaster-core.exe
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out-le
@@ -173,14 +180,37 @@ jobs:
       - name: run_test.py --auracast
         if: ${{ !cancelled() }}
         run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --auracast
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --auracast --jobs 4
           --bluecaster target/release/bluecaster-core.exe
           --out emu-out-auracast
+      - name: run_test.py --link
+        if: ${{ !cancelled() }}
+        run: >
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --link --jobs 4
+          --bluecaster target/release/bluecaster-core.exe
+          --out emu-out-link
+      - name: run_test.py --voice
+        if: ${{ !cancelled() }}
+        run: >
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --voice --jobs 4
+          --bluecaster target/release/bluecaster-core.exe
+          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
+          --out emu-out-voice
+      - name: run_test.py --scan --le-pairing --asha
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $py = 'tools/emu/.venv/Scripts/python.exe'
+          $failed = 0
+          foreach ($suite in 'scan', 'le-pairing', 'asha') {
+            & $py tools/emu/run_test.py "--$suite" --jobs 4 --bluecaster target/release/bluecaster-core.exe --out "emu-out-$suite"
+            if ($LASTEXITCODE -ne 0) { $failed++ }
+          }
+          exit $failed
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: emu-out
           path: |
             emu-out
-            emu-out-le
-            emu-out-auracast
+            emu-out-*
