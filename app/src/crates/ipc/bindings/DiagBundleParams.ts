@@ -4,7 +4,7 @@ export type DiagBundleParams = {
 /**
  * Bluetooth addresses (<addr-N>), device names (<device-N>), USB serial
  * numbers and the Windows user name masked in the text files (default
- * true; HCI captures keep the addresses)
+ * true; the HCI captures in a bundle are masked ones either way)
  */
 mask?: boolean | null, 
 /**

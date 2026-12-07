@@ -965,6 +965,8 @@
   "ui.dev.log_trace_warn": "trace 会记录每个 HCI 和媒体数据包：每小时数百 MB，直到每日大小上限。",
   "ui.dev.log_health": "每 10 秒记录串流状态",
   "ui.dev.log_health_hint": "记录整个串流过程，而不只是第一分钟。",
+  "ui.dev.capture_audio": "在 HCI 捕获中保留音频",
+  "ui.dev.capture_private": "在 HCI 捕获中保留地址、密钥和输入",
   "ui.dev.mark": "标记",
   "ui.dev.mark_note": "备注",
   "ui.dev.mark_hint": "在日志中标记此刻，例如开始断续时。",

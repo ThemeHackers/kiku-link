@@ -965,6 +965,8 @@
   "ui.dev.log_trace_warn": "trace はすべての HCI / メディアパケットを記録します。1 時間で数百 MB になり、1 日のサイズ上限まで書き込みます。",
   "ui.dev.log_health": "ストリーム状態を 10 秒ごとに記録",
   "ui.dev.log_health_hint": "最初の 1 分だけでなく、ストリーム全体を記録します。",
+  "ui.dev.capture_audio": "HCI キャプチャに音声を残す",
+  "ui.dev.capture_private": "HCI キャプチャにアドレス、キー、入力を残す",
   "ui.dev.mark": "マーカー",
   "ui.dev.mark_note": "メモ",
   "ui.dev.mark_hint": "この時点をログに記録します（途切れが始まったときなど）。",

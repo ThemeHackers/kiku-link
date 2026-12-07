@@ -463,6 +463,9 @@ pub struct LeCore {
     /// Keyboards and mice (issue #413): the list and what classic and LE
     /// share; None: no HID
     hid: Option<SharedHid>,
+    /// The HCI capture, told which values it must not hold
+    /// ([`LeCtx::hide_values`])
+    pub(crate) capture: crate::HciCapture,
     /// The LE keyboards and mice the controller connects to in the
     /// background ([`LeCtx::refresh_background`]); empty: not running
     background: Vec<LeAddr>,
@@ -564,6 +567,12 @@ impl<'a> LeCtx<'a> {
     /// The GATT client queue (never call BTstack's gatt_client directly)
     pub fn gatt(&mut self) -> &mut GattClient {
         &mut self.core.gatt
+    }
+
+    /// The values of these characteristics on the link `con` stay out of
+    /// HCI captures: a keyboard's or mouse's reports, a key
+    pub fn hide_values(&self, con: u16, handles: impl IntoIterator<Item = u16>) {
+        self.core.capture.hide_att_values(con, handles);
     }
 
     /// The PC's GATT server at run time (notify / indicate / CCC state)
@@ -2890,6 +2899,7 @@ impl LeCore {
             audio,
             asha,
             hid,
+            capture: crate::HciCapture::new(),
             background: Vec::new(),
             hid_blocked: Vec::new(),
             hid_watch: false,
@@ -3039,6 +3049,7 @@ impl LeCore {
                 self.modules[i] = Some(m);
             }
         }
+        self.capture.hide_local_att_values(self.server.private_values.iter().copied());
         self.server.start(stack);
         self.shared.initialized.store(true, Ordering::Release);
     }

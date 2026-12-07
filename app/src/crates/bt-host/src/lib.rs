@@ -151,7 +151,7 @@ impl PairingBackup {
         self.link_key.is_none() && self.le_bonds.is_empty()
     }
 }
-pub use capture::HciCapture;
+pub use capture::{HciCapture, Keep as CaptureKeep, MASKED_NOTE};
 pub use driver_files::{LoadedFirmware, loaded_firmware, package_version as driver_package_version};
 pub use events::{addr_str, parse_addr};
 pub use hid::{HidConfig, HidCounters, HidEvent, HidProfilerSnapshot, Passkey};
@@ -891,7 +891,7 @@ impl BtHost {
                         });
                         let le = le_config.map(|cfg| {
                             let poster = le::core::LePoster::new(le_jobs, remote);
-                            le::core::LeCore::new(
+                            let mut core = le::core::LeCore::new(
                                 cfg,
                                 le_shared,
                                 controls.clone(),
@@ -902,7 +902,9 @@ impl BtHost {
                                 audio,
                                 asha,
                                 hid.as_ref().map(|_| hid_engine.clone()),
-                            )
+                            );
+                            core.capture = capture.clone();
+                            core
                         });
                         capture.reset_tracking();
                         let logger = capture.clone();

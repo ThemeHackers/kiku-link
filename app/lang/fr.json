@@ -965,6 +965,8 @@
   "ui.dev.log_trace_warn": "Le niveau trace journalise chaque paquet HCI et média : des centaines de Mo par heure, jusqu'à la taille maximale par jour.",
   "ui.dev.log_health": "État du flux toutes les 10 secondes",
   "ui.dev.log_health_hint": "Journalise tout le flux, pas seulement la première minute.",
+  "ui.dev.capture_audio": "Conserver l’audio dans les captures HCI",
+  "ui.dev.capture_private": "Conserver les adresses, les clés et les saisies dans les captures HCI",
   "ui.dev.mark": "Marqueur",
   "ui.dev.mark_note": "Note",
   "ui.dev.mark_hint": "Marque ce moment dans le journal, par ex. au début des saccades.",

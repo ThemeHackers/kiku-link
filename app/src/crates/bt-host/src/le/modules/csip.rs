@@ -792,6 +792,8 @@ impl LeModule for CsipModule {
             );
             ctx.gatt().subscribe(con, &lock, false, None);
         }
+        // A key: not for an HCI capture
+        ctx.hide_values(con, [sirk]);
         let rc = self.st.clone();
         ctx.gatt().read(
             con,
