@@ -8,6 +8,10 @@
     happens in the places that decide what the installer, the settings
     folder, the service and the single-instance window are called.
 
+    It also fails when the old name is left anywhere in the app's Rust
+    sources, TypeScript bindings or doc comments, apart from the legacy
+    identifiers and the licence credit listed below.
+
     It is run by tools/check.ps1 and by build.ps1 -Test.
 
     Usage:
@@ -92,6 +96,38 @@ function Assert-NoBlueCasterConstant {
     }
 }
 
+# Walks the app's sources for the old name, in code and in doc comments: an
+# upstream merge has brought it back in a capture note, a temp-file prefix and
+# the decoder's name in the docs, none of which the checks above look at.
+function Assert-NoBlueCasterName {
+    param(
+        [Parameter(Mandatory)][string[]]$Roots,
+        [string[]]$AllowedPaths = @()
+    )
+
+    $script:checks++
+    foreach ($root in $Roots) {
+        $fullRoot = Join-Path $repo $root
+        if (-not (Test-Path -LiteralPath $fullRoot -PathType Container)) {
+            [void]$failures.Add("missing folder: $root")
+            continue
+        }
+        foreach ($file in Get-ChildItem -LiteralPath $fullRoot -Recurse -File -Include '*.rs', '*.ts') {
+            $relative = $file.FullName.Substring($repo.Length + 1).Replace('\', '/')
+            if ($AllowedPaths -contains $relative) {
+                continue
+            }
+            $lineNumber = 0
+            foreach ($line in [System.IO.File]::ReadAllLines($file.FullName)) {
+                $lineNumber++
+                if ($line -match '(?i)bluecaster') {
+                    [void]$failures.Add("${relative}:${lineNumber}: code or doc comment uses the BlueCaster name: $($line.Trim())")
+                }
+            }
+        }
+    }
+}
+
 # The installer decides the program folder, the Apps entry, the shortcuts,
 # the Run value and the settings folder's language key.
 $installer = 'installer/KikuLink.iss'
@@ -160,6 +196,17 @@ $activeIdentityFiles = @(
 foreach ($file in $activeIdentityFiles) {
     Assert-NoBlueCasterConstant $file
 }
+
+# Nothing in the app's sources may carry the old name, in code or in a doc
+# comment. Three places keep it on purpose: the WebView2 identifier the 3.0.x
+# window left behind (asserted above), the copyright line the licence needs,
+# and the link to the original project the About page shows.
+$legacyBlueCasterPaths = @(
+    'app/src/crates/ui-host/src/webview_data.rs',
+    'app/resources/version_rc.rs',
+    'app/src/crates/ui-model/src/links.rs'
+)
+Assert-NoBlueCasterName -Roots @('app/src', 'app/resources') -AllowedPaths $legacyBlueCasterPaths
 
 if ($failures.Count -gt 0) {
     Write-Host ''
