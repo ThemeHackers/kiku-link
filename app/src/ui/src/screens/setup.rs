@@ -36,6 +36,7 @@ use ui_model::i18n::t;
 use ui_model::links::{LINKS, firmware_url};
 use ui_model::profile::device_key;
 use ui_model::t;
+use ui_model::view::adapter::dual_adapter_recommendation;
 use ui_model::view::setup::{
     DEVICE_STEP, HEADING_KEYS, LAST, STEP_KEYS, after_assign, can_next, chosen_adapter, classic_entries, driver_plan,
     firmware_to_download, heading_shown, losing_devices, paired_label, scan_resumes, stream_running, supported_first,
@@ -241,6 +242,7 @@ impl Setup {
         let p = *cx.palette();
         let adapters = &snap.adapter.adapters;
         let chosen = self.adapter(cx).map(|a| a.instance_id);
+        let dual_rec = dual_adapter_recommendation(adapters, &snap.settings);
         let list = if adapters.is_empty() {
             (!snap.adapter.hung).then(|| {
                 let body = div().child(t("ui.adapter.none_hint")).into_any_element();
@@ -289,15 +291,61 @@ impl Setup {
                     .into_any_element(),
             )
         };
-        div().flex().flex_col().gap(theme::S4).children(adapter_hung(cx)).children(list).child(
-            div().flex().child(
-                ui::button("setup-refresh", t("ui.adapter.refresh"), ButtonKind::Default)
-                    .icon(icon(IconName::ArrowSync))
-                    .loading(self.refreshing)
-                    .disabled(self.refreshing)
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-            ),
-        )
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S4)
+            .children(adapter_hung(cx))
+            .when_some(dual_rec, |d, rec| {
+                let kind = if rec.conflict_on_winusb { BannerKind::Warn } else { BannerKind::Info };
+                let title = t(if rec.conflict_on_winusb {
+                    "ui.adapter.dual_conflict_title"
+                } else {
+                    "ui.adapter.dual_detected_title"
+                });
+                let body = if rec.windows_hid_count > 0 {
+                    let other = rec.windows_adapter_name.clone().unwrap_or_else(|| "Windows".to_owned());
+                    t!("ui.adapter.dual_body_hid", rec.dedicated_name.as_str(), other, rec.windows_hid_count)
+                } else {
+                    t!("ui.adapter.dual_body_clean", rec.dedicated_name.as_str())
+                };
+                let rec_id = rec.dedicated_id.clone();
+                let picked = chosen.as_deref() == Some(rec.dedicated_id.as_str());
+                let action = (!picked).then(|| {
+                    ui::inline()
+                        .child(
+                            ui::button(
+                                "setup-pick-recommended",
+                                t!("ui.adapter.dual_use_btn", rec.dedicated_name.as_str()),
+                                ButtonKind::Default,
+                            )
+                            .icon(icon(IconName::Checkmark))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.chosen = Some(rec_id.clone());
+                                cx.notify();
+                            })),
+                        )
+                        .into_any_element()
+                });
+                d.child(ui::banner(
+                    kind,
+                    Some(title.into()),
+                    Some(div().child(body).into_any_element()),
+                    action,
+                    None,
+                    cx,
+                ))
+            })
+            .children(list)
+            .child(
+                div().flex().child(
+                    ui::button("setup-refresh", t("ui.adapter.refresh"), ButtonKind::Default)
+                        .icon(icon(IconName::ArrowSync))
+                        .loading(self.refreshing)
+                        .disabled(self.refreshing)
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+                ),
+            )
     }
 
     // ---- Step 2: driver and firmware ----------------------------------------------
@@ -976,6 +1024,15 @@ fn adapter_line(a: &AdapterInfo, dim: bool, cx: &App) -> Div {
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(shown_name(a, cx)))
                 .child(ids_line),
         )
+        .when(a.windows_paired_hid > 0, |d| {
+            d.child(tag(
+                ElementId::Name(format!("win-hid-{}", a.instance_id).into()),
+                t!("ui.adapter.windows_hid", a.windows_paired_hid),
+                Some(TagStatus::Warn),
+                Some(t("ui.adapter.windows_hid_hint")),
+                cx,
+            ))
+        })
         .child(tag(
             ElementId::Name(format!("support-{}", a.instance_id).into()),
             t(if ok { "ui.setup.supported" } else { "ui.adapter.firmware_unsupported" }),

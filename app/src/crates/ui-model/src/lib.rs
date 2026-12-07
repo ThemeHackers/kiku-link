@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ai;
+pub mod autoeq;
 pub mod chips;
 pub mod codecdetails;
 pub mod codecs;

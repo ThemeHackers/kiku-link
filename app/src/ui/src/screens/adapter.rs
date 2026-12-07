@@ -31,8 +31,8 @@ use ui_model::t;
 use ui_model::view::adapter::{
     AfhMode, Tone, UseButton, adapter_use_button, afh_avoided, afh_channels_bad, afh_mode, afh_shown, afh_strictness,
     assign_enabled, assign_hint, chip_card, chip_hint, chip_setting, chosen_missing, custom_firmware, detected_chip,
-    driver_firmware, driver_firmware_line, is_active_adapter, is_chosen_adapter, loader_line, parse_afh_channels,
-    set_adapter_label, show_choice, status_text, status_tone, vendor_box,
+    driver_firmware, driver_firmware_line, dual_adapter_recommendation, is_active_adapter, is_chosen_adapter,
+    loader_line, parse_afh_channels, set_adapter_label, show_choice, status_text, status_tone, vendor_box,
 };
 use ui_model::view::developer::feature;
 use ui_model::view::stream::hidden_by_hung;
@@ -46,6 +46,7 @@ use crate::app::{self, AdapterSection, AppState, NoticeKind, RouteName};
 use crate::core::{Core, CoreEvent, WantKind};
 use crate::host;
 use crate::theme::{self, ActivePalette as _};
+use crate::ui::dialog::Question;
 use crate::ui::stream::{
     WinusbMode, adapter_hung, error_panel, firmware_download, firmware_folder_button, winusb_dialog,
 };
@@ -373,6 +374,28 @@ impl Adapter {
         app::save_settings(move |s| s.adapter_id = adapter_id, cx);
     }
 
+    fn restore_recorded(cx: &mut App) {
+        let task = app::request::<serde_json::Value>(Method::AdapterRestoreRecorded, cx);
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            let res = task.await;
+            cx.update(|cx| match res {
+                Ok(_) => app::notify(t("ui.adapter.restore_recorded_done"), NoticeKind::Info, cx),
+                Err(e) => app::notify(app::error_text(&e), NoticeKind::Error, cx),
+            });
+        })
+        .detach();
+    }
+
+    fn confirm_restore_recorded(window: &mut Window, cx: &mut App) {
+        dialog::ask(
+            Question::new(t("ui.adapter.restore_recorded_title")).confirm(t("ui.adapter.restore_recorded")),
+            |_, _| div().child(t("ui.adapter.restore_recorded_body")).into_any_element(),
+            |_, cx| Adapter::restore_recorded(cx),
+            window,
+            cx,
+        );
+    }
+
     fn probe(&mut self, a: &AdapterInfo, cx: &mut Context<Self>) {
         self.probing = true;
         cx.notify();
@@ -466,7 +489,7 @@ impl Adapter {
         cx.notify();
     }
 
-    fn head() -> Div {
+    fn head(recorded_drivers: u32) -> Div {
         div()
             .flex()
             .items_center()
@@ -481,11 +504,26 @@ impl Adapter {
                     .child(t("ui.nav.adapter")),
             )
             .child(
-                div().flex().flex_wrap().gap(theme::S2).child(
-                    ui::button("adapter-restart", t("ui.adapter.restart"), ButtonKind::Default)
-                        .icon(icon(IconName::ArrowReset))
-                        .on_click(|_, _, cx| app::send(Method::AdapterRestart, cx)),
-                ),
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(theme::S2)
+                    .when(recorded_drivers > 0, |d| {
+                        d.child(
+                            ui::button(
+                                "adapter-restore-all",
+                                t!("ui.adapter.restore_recorded_btn", recorded_drivers),
+                                ButtonKind::Default,
+                            )
+                            .icon(icon(IconName::Shield))
+                            .on_click(|_, window, cx| Adapter::confirm_restore_recorded(window, cx)),
+                        )
+                    })
+                    .child(
+                        ui::button("adapter-restart", t("ui.adapter.restart"), ButtonKind::Default)
+                            .icon(icon(IconName::ArrowReset))
+                            .on_click(|_, _, cx| app::send(Method::AdapterRestart, cx)),
+                    ),
             )
     }
 
@@ -596,6 +634,24 @@ impl Adapter {
             ))
             .when(firmware_needed, |d| {
                 d.child(tag(key_id("sum-firmware", id), fw_text.clone(), Some(fw.status), None, cx))
+            })
+            .when(a.windows_paired_hid > 0, |d| {
+                d.child(tag(
+                    key_id("win-hid", id),
+                    t!("ui.adapter.windows_hid", a.windows_paired_hid),
+                    Some(if winusb { TagStatus::Bad } else { TagStatus::Warn }),
+                    Some(t("ui.adapter.windows_hid_hint")),
+                    cx,
+                ))
+            })
+            .when_some(a.le_audio, |d, ready| {
+                d.child(tag(
+                    key_id("le-iso", id),
+                    t(if ready { "ui.adapter.le_iso_ready" } else { "ui.adapter.le_iso_unsupported" }),
+                    Some(if ready { TagStatus::Good } else { TagStatus::Warn }),
+                    Some(t(if ready { "ui.adapter.le_iso_ready_hint" } else { "ui.adapter.le_iso_unsupported_hint" })),
+                    cx,
+                ))
             });
 
         // Which adapter KikuLink opens
@@ -1170,6 +1226,9 @@ impl Render for Adapter {
         // The card the chip choice goes in; none for an adapter KikuLink cannot
         // use, the choice then stands on its own below the cards
         let chip_at = chip_card(&sorted);
+        let dual_rec = dual_adapter_recommendation(&adapter.adapters, &snap.settings);
+        let unattached_recorded =
+            adapter.recorded_drivers > 0 && !adapter.adapters.iter().any(|a| a.driver == DriverKind::Winusb);
 
         let mut page = div()
             .id("adapter")
@@ -1182,8 +1241,88 @@ impl Render for Adapter {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .child(ui::reveal_presses(&self.scroll))
-            .child(Adapter::head())
+            .child(Adapter::head(adapter.recorded_drivers))
             .child(Adapter::stack_line(&snap, cx))
+            .when(unattached_recorded, |d| {
+                d.child(ui::banner(
+                    BannerKind::Warn,
+                    Some(t!("ui.adapter.recorded_recovery_title", adapter.recorded_drivers).into()),
+                    Some(div().child(t("ui.adapter.recorded_recovery_body")).into_any_element()),
+                    Some(
+                        ui::inline()
+                            .child(
+                                ui::button(
+                                    "restore-recorded-banner",
+                                    t("ui.adapter.restore_recorded"),
+                                    ButtonKind::Strong,
+                                )
+                                .icon(icon(IconName::Shield))
+                                .on_click(|_, window, cx| Adapter::confirm_restore_recorded(window, cx)),
+                            )
+                            .into_any_element(),
+                    ),
+                    None,
+                    cx,
+                ))
+            })
+            .when_some(dual_rec, |d, rec| {
+                let kind = if rec.conflict_on_winusb {
+                    BannerKind::Warn
+                } else if !rec.dedicated_selected || rec.dedicated_needs_winusb {
+                    BannerKind::Info
+                } else {
+                    BannerKind::Good
+                };
+                let title = t(if rec.conflict_on_winusb {
+                    "ui.adapter.dual_conflict_title"
+                } else {
+                    "ui.adapter.dual_detected_title"
+                });
+                let body = if rec.windows_hid_count > 0 {
+                    let other = rec.windows_adapter_name.clone().unwrap_or_else(|| "Windows".to_owned());
+                    t!("ui.adapter.dual_body_hid", rec.dedicated_name.as_str(), other, rec.windows_hid_count)
+                } else {
+                    t!("ui.adapter.dual_body_clean", rec.dedicated_name.as_str())
+                };
+                let rec_id = rec.dedicated_id.clone();
+                let assign_target = rec
+                    .dedicated_needs_winusb
+                    .then(|| adapter.adapters.iter().find(|a| a.instance_id == rec.dedicated_id).cloned())
+                    .flatten();
+                let actions = (!rec.dedicated_selected || assign_target.is_some()).then(|| {
+                    ui::inline()
+                        .when(!rec.dedicated_selected, |row| {
+                            let id = rec_id.clone();
+                            row.child(
+                                ui::button(
+                                    "dual-use-dedicated",
+                                    t!("ui.adapter.dual_use_btn", rec.dedicated_name.as_str()),
+                                    ButtonKind::Default,
+                                )
+                                .icon(icon(IconName::Checkmark))
+                                .on_click(move |_, _, cx| Adapter::choose_adapter(id.clone(), cx)),
+                            )
+                        })
+                        .when_some(assign_target, |row, target| {
+                            row.child(
+                                ui::button("dual-assign-winusb", t("ui.adapter.assign_winusb"), ButtonKind::Strong)
+                                    .icon(icon(IconName::Shield))
+                                    .on_click(move |_, window, cx| {
+                                        winusb_dialog(target.clone(), WinusbMode::Assign, |_, _| {}, window, cx)
+                                    }),
+                            )
+                        })
+                        .into_any_element()
+                });
+                d.child(ui::banner(
+                    kind,
+                    Some(title.into()),
+                    Some(div().child(body).into_any_element()),
+                    actions,
+                    None,
+                    cx,
+                ))
+            })
             .when(chosen_missing(&adapter.adapters, &chosen), |d| {
                 d.child(ui::banner(
                     BannerKind::Warn,

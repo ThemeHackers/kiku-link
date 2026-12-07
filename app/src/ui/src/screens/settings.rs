@@ -18,7 +18,8 @@ use ui_model::t;
 use crate::app::{self, NoticeKind};
 use crate::core::Core;
 use crate::host::{
-    self, HostState, LM_STUDIO_DEFAULT_URL, UninstallOutcome, UninstallPlan, UpdatePhase, UpdateUnavailable,
+    self, HostState, LLAMA_CPP_BASE_URL, LM_STUDIO_DEFAULT_URL, OLLAMA_BASE_URL, UninstallOutcome, UninstallPlan,
+    UpdatePhase, UpdateUnavailable,
 };
 use crate::theme::{self, GlassBackdrop, GlassTone, UiStyle};
 use crate::ui::ai;
@@ -230,6 +231,10 @@ pub struct Settings {
     host: Entity<HostState>,
     lm_url: Entity<InputState>,
     lm_url_synced: Option<String>,
+    lm_model: Entity<InputState>,
+    lm_model_synced: Option<String>,
+    lm_api_key: Entity<InputState>,
+    lm_api_key_synced: Option<String>,
     lm_models: Vec<String>,
     lm_testing: bool,
     lm_status: Option<Result<usize, String>>,
@@ -246,10 +251,26 @@ impl Settings {
         let host = host::state(cx);
         let mut subs = vec![cx.observe(&core, |_, _, cx| cx.notify()), cx.observe(&host, |_, _, cx| cx.notify())];
         let lm_url = cx.new(|cx| InputState::new(window, cx).placeholder(LM_STUDIO_DEFAULT_URL));
+        let lm_model = cx.new(|cx| InputState::new(window, cx).placeholder("qwen2.5:7b / llama3.2"));
+        let lm_api_key = cx.new(|cx| {
+            let mut state = InputState::new(window, cx).placeholder("sk-... / bearer token");
+            state.set_masked(true, window, cx);
+            state
+        });
         let rule_exe = cx.new(|cx| InputState::new(window, cx).placeholder("cs2.exe"));
         subs.push(cx.subscribe_in(&lm_url, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.save_lm_url(cx);
+            }
+        }));
+        subs.push(cx.subscribe_in(&lm_model, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.save_lm_model(cx);
+            }
+        }));
+        subs.push(cx.subscribe_in(&lm_api_key, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.save_lm_api_key(cx);
             }
         }));
         Settings {
@@ -257,6 +278,10 @@ impl Settings {
             host,
             lm_url,
             lm_url_synced: None,
+            lm_model,
+            lm_model_synced: None,
+            lm_api_key,
+            lm_api_key_synced: None,
             lm_models: Vec::new(),
             lm_testing: false,
             lm_status: None,
@@ -277,13 +302,44 @@ impl Settings {
         }
     }
 
+    fn save_lm_model(&mut self, cx: &mut Context<Self>) {
+        let trimmed = self.lm_model.read(cx).value().trim().to_owned();
+        let saved = self.core.read(cx).snap().map(|s| s.settings.lm_studio_model.clone()).unwrap_or_default();
+        self.lm_model_synced = Some(trimmed.clone());
+        if trimmed != saved {
+            app::save_settings(move |s| s.lm_studio_model = trimmed, cx);
+        }
+    }
+
+    fn save_lm_api_key(&mut self, cx: &mut Context<Self>) {
+        let trimmed = self.lm_api_key.read(cx).value().trim().to_owned();
+        let saved = self.core.read(cx).snap().map(|s| s.settings.lm_studio_api_key.clone()).unwrap_or_default();
+        self.lm_api_key_synced = Some(trimmed.clone());
+        if trimmed != saved {
+            app::save_settings(move |s| s.lm_studio_api_key = trimmed, cx);
+        }
+    }
+
+    fn set_lm_preset(&mut self, url: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let next = url.to_owned();
+        self.lm_url.update(cx, |state, cx| state.set_value(next.clone(), window, cx));
+        self.lm_url_synced = Some(next.clone());
+        self.lm_models.clear();
+        self.lm_status = None;
+        app::save_settings(move |s| s.lm_studio_url = next, cx);
+        cx.notify();
+    }
+
     fn test_lm_studio(&mut self, cx: &mut Context<Self>) {
         self.save_lm_url(cx);
+        self.save_lm_model(cx);
+        self.save_lm_api_key(cx);
         let url = self.lm_url.read(cx).value().trim().to_owned();
+        let api_key = self.lm_api_key.read(cx).value().trim().to_owned();
         self.lm_testing = true;
         self.lm_status = None;
         cx.notify();
-        let task = host::lm_studio_models(url, cx);
+        let task = host::lm_studio_models(url, api_key, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let outcome = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -427,6 +483,28 @@ impl Settings {
                 },
                 cx,
             ))
+            .child({
+                let supported = app::core(cx).read(cx).supports("auto_restore_driver");
+                let hint = if supported {
+                    t("settings.auto_restore_driver_hint")
+                } else if snap.service_mode {
+                    t("settings.auto_restore_driver_service_update_hint")
+                } else {
+                    t("settings.auto_restore_driver_core_update_hint")
+                };
+                ui::toggle(
+                    "auto-restore-driver",
+                    t("settings.auto_restore_driver"),
+                    Some(hint.into()),
+                    s.auto_restore_driver,
+                    !supported,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.auto_restore_driver = v, cx);
+                    },
+                    cx,
+                )
+            })
             // Off the tray icon, the icon's click opens the main window.
             // Quick Settings are Windows 11's, as Mica is
             .child(ui::field(
@@ -869,11 +947,43 @@ impl Settings {
             self.lm_url.update(cx, |state, cx| state.set_value(val.clone(), window, cx));
             self.lm_url_synced = Some(val);
         }
+        if self.lm_model_synced.as_deref() != Some(s.lm_studio_model.as_str()) {
+            let val = s.lm_studio_model.clone();
+            self.lm_model.update(cx, |state, cx| state.set_value(val.clone(), window, cx));
+            self.lm_model_synced = Some(val);
+        }
+        if self.lm_api_key_synced.as_deref() != Some(s.lm_studio_api_key.as_str()) {
+            let val = s.lm_studio_api_key.clone();
+            self.lm_api_key.update(cx, |state, cx| state.set_value(val.clone(), window, cx));
+            self.lm_api_key_synced = Some(val);
+        }
         let test = ui::button("lm-studio-test", t("ui.settings.ai_test"), ButtonKind::Default)
             .icon(icon(IconName::ArrowSync))
             .loading(self.lm_testing)
             .disabled(self.lm_testing)
             .on_click(cx.listener(|this, _, _, cx| this.test_lm_studio(cx)));
+
+        let preset_row = ui::inline()
+            .child(
+                ui::button("lm-preset-lmstudio", "LM Studio", ButtonKind::Subtle)
+                    .on_click(cx.listener(|this, _, window, cx| this.set_lm_preset(LM_STUDIO_DEFAULT_URL, window, cx))),
+            )
+            .child(
+                ui::button("lm-preset-ollama", "Ollama", ButtonKind::Subtle)
+                    .on_click(cx.listener(|this, _, window, cx| this.set_lm_preset(OLLAMA_BASE_URL, window, cx))),
+            )
+            .child(
+                ui::button("lm-preset-llamacpp", "llama.cpp", ButtonKind::Subtle)
+                    .on_click(cx.listener(|this, _, window, cx| this.set_lm_preset(LLAMA_CPP_BASE_URL, window, cx))),
+            );
+
+        let url_control = div()
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap(theme::S1)
+            .child(Input::new(&self.lm_url).aria_label(t("ui.settings.ai_url")).w(px(280.)))
+            .child(preset_row);
 
         let mut model_choices = vec![Choice::new(String::new(), t("ai.model_auto"))];
         if !s.lm_studio_model.is_empty() && !self.lm_models.iter().any(|m| m == &s.lm_studio_model) {
@@ -884,9 +994,11 @@ impl Settings {
         }
         let model_control = div()
             .flex()
+            .flex_wrap()
             .items_center()
+            .justify_end()
             .gap(theme::S2)
-            .child(div().min_w(px(220.)).child(ui::select_labelled(
+            .child(div().min_w(px(180.)).child(ui::select_labelled(
                 "lm-studio-model",
                 t("ui.settings.ai_model"),
                 &s.lm_studio_model,
@@ -897,6 +1009,7 @@ impl Settings {
                     app::save_settings(move |s| s.lm_studio_model = v, cx);
                 },
             )))
+            .child(Input::new(&self.lm_model).aria_label(t("ui.settings.ai_model_custom")).w(px(160.)))
             .child(
                 ui::icon_button("lm-studio-refresh", IconName::ArrowSync, t("ui.settings.ai_refresh"))
                     .disabled(self.lm_testing)
@@ -933,11 +1046,12 @@ impl Settings {
 
         ui::section(t("ui.settings.ai"), Some(test.into_any_element()), cx)
             .child(ui::hint(t("ui.settings.ai_hint"), cx))
+            .child(ui::field(t("ui.settings.ai_url"), Some(t("ui.settings.ai_url_hint").into()), None, url_control, cx))
             .child(ui::field(
-                t("ui.settings.ai_url"),
-                Some(t("ui.settings.ai_url_hint").into()),
+                t("ui.settings.ai_key"),
+                Some(t("ui.settings.ai_key_hint").into()),
                 None,
-                Input::new(&self.lm_url).aria_label(t("ui.settings.ai_url")).w(px(280.)),
+                Input::new(&self.lm_api_key).mask_toggle().aria_label(t("ui.settings.ai_key")).w(px(280.)),
                 cx,
             ))
             .child(ui::field(
@@ -1318,11 +1432,18 @@ mod tests {
     #[gpui_kit::test]
     fn lm_studio_settings_tests_connection_and_populates_models(cx: &mut TestAppContext) {
         let _guard = host::mock_lm_studio(
-            Some(Box::new(|_| Ok(vec!["qwen2.5-7b-instruct".into(), "gemma-3-12b-it".into()]))),
+            Some(Box::new(|url, key| {
+                assert_eq!(url, OLLAMA_BASE_URL);
+                assert_eq!(key, "sk-local-test");
+                Ok(vec!["qwen2.5-7b-instruct".into(), "gemma-3-12b-it".into()])
+            })),
             None,
         );
-        let mut h = Harness::start(cx, snapshot());
+        let mut s = snapshot();
+        s["settings"]["lm_studio_api_key"] = serde_json::json!("sk-local-test");
+        let mut h = Harness::start(cx, s);
         let (w, view) = h.open_sized(cx, (900., 3600.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+        h.on(cx, w, |window, cx| window.click("lm-preset-ollama", cx));
         h.on(cx, w, |window, cx| window.click("lm-studio-test", cx));
         cx.read(|cx| {
             let s = view.read(cx);

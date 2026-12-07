@@ -201,7 +201,10 @@ fn timeout_for(method: &str, params: &Value) -> Duration {
         | "settings.set"
         | "receiver.discover"
         | "receiver.connect"
-        | "receiver.disconnect" => Duration::from_secs(30),
+        | "receiver.disconnect"
+        | "app.cleanup_orphans"
+        | "app.terminate_process"
+        | "secondary.restart" => Duration::from_secs(30),
         _ => Duration::from_secs(5),
     }
 }

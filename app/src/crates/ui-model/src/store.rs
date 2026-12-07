@@ -66,6 +66,9 @@ pub struct Store {
     assume_supported: bool,
     /// `snap` was rewritten for it ([`crate::view::preview`])
     assumed: bool,
+    /// Features advertised by the connected core's `Welcome`, or `None` before
+    /// `Welcome` / in offline tests
+    features: Option<HashSet<String>>,
 }
 
 impl Store {
@@ -106,6 +109,16 @@ impl Store {
     /// The switch is on (it counts in developer mode only)
     pub fn assume_supported(&self) -> bool {
         self.assume_supported
+    }
+
+    /// Whether the connected core advertises `feature` in `Welcome.features`
+    /// (`true` when no `Welcome` has been seen yet, as in tests or demo mode)
+    pub fn supports(&self, feature: &str) -> bool {
+        self.features.as_ref().is_none_or(|f| f.contains(feature))
+    }
+
+    pub fn clear_features(&mut self) {
+        self.features = None;
     }
 
     /// Rewrites the state while the switch counts -> whether a state
@@ -170,6 +183,10 @@ impl Store {
         // Only the message right before begin_resync counts
         self.gap = None;
         match m {
+            ServerMessage::Welcome { features, .. } => {
+                self.features = Some(features.into_iter().collect());
+                Applied { change: Change::Nothing, resync: false }
+            }
             // The core's own snapshot (after Hello, or when this client fell
             // behind) has its true revision: a requested one is not needed
             ServerMessage::Snapshot { rev, state } => {
@@ -209,6 +226,7 @@ impl Store {
             }
             Event::Bye => {
                 self.snap = None;
+                self.features = None;
                 return only(Change::State);
             }
             // The window closes (the shell ends this process); not state.
@@ -828,5 +846,29 @@ mod tests {
         assert_eq!(snap(&s).profiles[0].name, "iSuper | Auto");
         assert_eq!(snap(&s).active_profile.as_deref(), Some("iSuper | Auto"));
         assert_eq!(s.rev, Some(5));
+    }
+
+    #[test]
+    fn welcome_features_gate_supports_and_clear_on_bye() {
+        let mut s = Store::new();
+        assert!(s.supports("auto_restore_driver"));
+
+        let welcome_old =
+            ServerMessage::Welcome { protocol: 1, server: "core 0.3.0-beta.1".into(), features: vec!["rfcomm".into()] };
+        let applied = s.on_message(welcome_old);
+        assert_eq!(applied.change, Change::Nothing);
+        assert!(!s.supports("auto_restore_driver"));
+        assert!(s.supports("rfcomm"));
+
+        s.on_message(ServerMessage::Event { rev: 1, event: Box::new(Event::Bye) });
+        assert!(s.supports("auto_restore_driver"));
+
+        let welcome_new = ServerMessage::Welcome {
+            protocol: 1,
+            server: "core 0.3.0-beta.1".into(),
+            features: ipc::FEATURES.iter().map(|f| (*f).to_string()).collect(),
+        };
+        s.on_message(welcome_new);
+        assert!(s.supports("auto_restore_driver"));
     }
 }

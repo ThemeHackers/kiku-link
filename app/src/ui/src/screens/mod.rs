@@ -17,6 +17,7 @@ pub mod home;
 pub mod measure;
 pub mod mixer;
 pub mod placeholder;
+pub mod processes;
 pub mod receiver_test;
 pub mod service_addon;
 pub mod settings;
@@ -40,6 +41,7 @@ pub fn open(name: RouteName, window: &mut Window, cx: &mut App) -> AnyView {
         RouteName::About => cx.new(|cx| about::About::new(window, cx)).into(),
         RouteName::Mixer => cx.new(|cx| mixer::Mixer::new(window, cx)).into(),
         RouteName::Diagnostics => cx.new(|cx| diagnostics::Diagnostics::new(window, cx)).into(),
+        RouteName::Processes => cx.new(|cx| processes::Processes::new(window, cx)).into(),
         RouteName::Home => cx.new(|cx| home::Home::new(window, cx)).into(),
         RouteName::Devices => cx.new(|cx| devices::Devices::new(window, cx)).into(),
         RouteName::Codecs => cx.new(|cx| codecs::Codecs::new(window, cx)).into(),

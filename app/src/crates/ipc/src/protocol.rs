@@ -29,7 +29,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// The Welcome's `features`: "rfcomm" for rfcomm.open / send / close and
 /// [`FEATURES`] clients check: `"rfcomm"`, `"media_button"`, `"tool_controls"`,
 /// `"hid-host"`, `"stream_resync"`, `"multi_adapter"`, `"app_rules"`,
-/// `"hid_profiler"`, `"verify"`.
+/// `"hid_profiler"`, `"verify"`, `"auto_restore_driver"`.
 pub const FEATURES: &[&str] = &[
     "rfcomm",
     "media_button",
@@ -40,6 +40,8 @@ pub const FEATURES: &[&str] = &[
     "app_rules",
     "hid_profiler",
     "verify",
+    "auto_restore_driver",
+    "process_manager",
 ];
 
 /// The largest step of `stream.volume_step`, either way: the whole AVRCP
@@ -171,6 +173,13 @@ pub struct AdapterInfo {
     /// driver firmware, as found now; None if it comes from elsewhere
     #[serde(default)]
     pub driver_firmware: Option<DriverFirmware>,
+    /// Non-audio devices (mice, keyboards, gamepads) Windows paired through
+    /// this adapter; used for Dual-Adapter Smart Detection
+    #[serde(default)]
+    pub windows_paired_hid: u32,
+    /// Audio devices Windows paired through this adapter
+    #[serde(default)]
+    pub windows_paired_audio: u32,
 }
 
 /// Firmware from a vendor's Windows driver ([`AdapterInfo::driver_firmware`])
@@ -260,6 +269,10 @@ pub struct AdapterState {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub shared_radio: Option<SharedRadioStatus>,
+    /// Number of WinUSB driver assignment backup records stored on disk
+    /// (adapters that can be restored in one step)
+    #[serde(default)]
+    pub recorded_drivers: u32,
 }
 
 /// Where the shared radio is (AdapterState::shared_radio)
@@ -2002,13 +2015,19 @@ pub struct Settings {
     /// only turn it off; hid.enable turns it on.
     #[serde(default)]
     pub hid_host: bool,
-    /// Local LM Studio OpenAI-compatible server base URL; empty uses
+    /// Local OpenAI-compatible AI server base URL; empty uses
     /// `http://127.0.0.1:1234`
     #[serde(default)]
     pub lm_studio_url: String,
-    /// Preferred LM Studio model id; empty automatically uses the first loaded model
+    /// Preferred OpenAI-compatible AI model id; empty automatically uses the first loaded model
     #[serde(default)]
     pub lm_studio_model: String,
+    /// Optional Bearer API key for OpenAI-compatible servers / proxies (redacted from diagnostics)
+    #[serde(default)]
+    pub lm_studio_api_key: String,
+    /// Automatically restore recorded WinUSB adapters back to Windows Bluetooth on clean exit
+    #[serde(default)]
+    pub auto_restore_driver: bool,
     /// Promoted end-user toggle: match sample rate and bit depth to Windows output
     #[serde(default)]
     pub match_source: bool,
@@ -2024,6 +2043,15 @@ pub struct Settings {
     /// Per-app automatic EQ / low-latency switching rules
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
+    /// OS scheduling priority class for KikuLink core and worker processes
+    #[serde(default)]
+    pub process_priority: ProcessPriority,
+    /// Disable Windows Power Throttling (EcoQoS) for KikuLink core and worker processes
+    #[serde(default = "default_process_true")]
+    pub disable_power_throttling: bool,
+    /// Minutes after hiding the UI window before the UI auto-exits (0 = never auto-exit)
+    #[serde(default = "default_ui_idle_exit_minutes")]
+    pub ui_idle_exit_minutes: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
@@ -3246,6 +3274,10 @@ pub enum Method {
     /// Back to the previous driver (UAC prompt) -> AdapterInfo[]
     #[serde(rename = "adapter.restore_driver")]
     AdapterRestoreDriver { instance_id: String },
+    /// Restores every adapter recorded in `adapters/driver` back to its
+    /// previous Windows driver in a single UAC prompt -> AdapterInfo[]
+    #[serde(rename = "adapter.restore_recorded")]
+    AdapterRestoreRecorded,
     /// -> WindowsPairedDevice[]: every device Windows' Bluetooth paired
     /// through the adapter with this instance ID (classic and LE, audio or
     /// not, each once; the ones that are not audio first): what stops
@@ -3297,6 +3329,11 @@ pub enum Method {
     /// Windows may need a restart first)
     #[serde(rename = "audio.uninstall_cable")]
     AudioUninstallCable { hifi: bool },
+    /// Automatically routes a profile's (or all eligible saved profiles')
+    /// headset microphone to an installed virtual cable (`VB-CABLE` /
+    /// `Hi-Fi Cable`) and turns Smart Auto-Mic (`auto`) on -> bool
+    #[serde(rename = "audio.auto_configure_mic")]
+    AudioAutoConfigureMic { name: Option<String> },
     /// -> MixerApp[]
     #[serde(rename = "audio.mixer")]
     AudioMixer,
@@ -3555,6 +3592,21 @@ pub enum Method {
     /// -> AfhBenchmarkState
     #[serde(rename = "dev.afh_benchmark_status")]
     DevAfhBenchmarkStatus,
+    /// Live inventory of KikuLink processes and Windows service state -> AppProcessesReport
+    #[serde(rename = "app.processes")]
+    AppProcesses,
+    /// Cleanly restarts the resident user-mode core process (keeping UI open) -> null
+    #[serde(rename = "app.restart_core")]
+    AppRestartCore,
+    /// Terminates orphaned KikuLink processes (never primary core/UI/service) -> ProcessCleanupResult
+    #[serde(rename = "app.cleanup_orphans")]
+    AppCleanupOrphans,
+    /// Terminates a non-primary KikuLink process by PID -> ProcessCleanupResult
+    #[serde(rename = "app.terminate_process")]
+    AppTerminateProcess { pid: u32 },
+    /// Restarts a concurrent secondary stream worker on its configured adapter -> SecondaryStream
+    #[serde(rename = "secondary.restart")]
+    SecondaryRestart { id: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -4344,6 +4396,129 @@ pub enum ServerMessage {
     },
 }
 
+/// OS scheduling priority class for KikuLink core and stream worker processes
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ProcessPriority {
+    BelowNormal,
+    #[default]
+    Normal,
+    AboveNormal,
+    High,
+}
+
+/// Functional role of an observed KikuLink process
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ProcessRole {
+    Core,
+    CoreService,
+    Ui,
+    StreamWorker,
+    SessionAgent,
+    HidGuard,
+    InputHelper,
+    RequestHelper,
+    ServiceSetup,
+    Orphan,
+}
+
+/// Live telemetry & metadata for a single running KikuLink process
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AppProcessInfo {
+    pub pid: u32,
+    pub parent_pid: u32,
+    pub exe_name: String,
+    pub role: ProcessRole,
+    pub is_primary: bool,
+    pub is_orphan: bool,
+    pub can_terminate: bool,
+    pub can_restart: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub worker_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub adapter_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub session_id: Option<u32>,
+    pub threads: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable, type = "number | null")]
+    pub working_set_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable, type = "number | null")]
+    pub private_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub cpu_percent: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable, type = "number | null")]
+    pub cpu_time_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable, type = "number | null")]
+    pub uptime_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub priority: Option<ProcessPriority>,
+    /// Whether Windows Power Throttling (EcoQoS) is disabled for this process
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub power_throttling_disabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub image_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub args_summary: Option<String>,
+}
+
+/// Detailed Windows Service status for KikuLink
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ServiceStatusInfo {
+    pub installed: bool,
+    /// not_installed | stopped | start_pending | stop_pending | running | continue_pending | pause_pending | paused
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub pid: Option<u32>,
+    pub start_type: String,
+    pub service_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub binary_path: Option<String>,
+    pub running_as_service: bool,
+}
+
+/// Snapshot of all KikuLink processes, service status, and summary totals
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AppProcessesReport {
+    #[ts(type = "number")]
+    pub timestamp_ms: u64,
+    pub core_pid: u32,
+    pub service_mode: bool,
+    pub service: ServiceStatusInfo,
+    pub processes: Vec<AppProcessInfo>,
+    #[ts(type = "number")]
+    pub total_working_set_bytes: u64,
+    pub total_cpu_percent: f64,
+    pub orphan_count: u32,
+}
+
+/// Result of cleaning up orphaned KikuLink processes or terminating a process
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProcessCleanupResult {
+    pub terminated_pids: Vec<u32>,
+    pub failed_pids: Vec<u32>,
+}
+
 /// Profile.hearing_aid_volume of a profile saved without it
 fn default_hearing_aid_volume() -> i8 {
     -20
@@ -4359,6 +4534,14 @@ fn default_mic_ducking_percent() -> u8 {
 
 fn default_eq_preset() -> u32 {
     0
+}
+
+fn default_process_true() -> bool {
+    true
+}
+
+fn default_ui_idle_exit_minutes() -> u32 {
+    3
 }
 
 #[cfg(test)]

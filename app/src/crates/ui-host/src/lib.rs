@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod autoeq;
 pub mod connection;
 pub mod lm_studio;
 pub mod logging;

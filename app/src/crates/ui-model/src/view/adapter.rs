@@ -477,6 +477,60 @@ pub fn afh_shown(manual: bool, channels: &str, mode: AfhMode, avoided: &str) -> 
     }
 }
 
+/// Smart recommendation for PCs with two or more Bluetooth adapters (e.g. an
+/// onboard controller running Windows mice/keyboards plus a dedicated USB dongle
+/// for KikuLink audio).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DualAdapterRecommendation {
+    pub dedicated_id: String,
+    pub dedicated_name: String,
+    pub dedicated_needs_winusb: bool,
+    pub dedicated_selected: bool,
+    pub windows_adapter_name: Option<String>,
+    pub windows_hid_count: u32,
+    pub conflict_on_winusb: bool,
+}
+
+/// Detects dual/multi-adapter setups and identifies which adapter should be
+/// dedicated to KikuLink so Windows keyboards, mice, and controllers stay
+/// connected on the other adapter.
+pub fn dual_adapter_recommendation(list: &[AdapterInfo], s: &Settings) -> Option<DualAdapterRecommendation> {
+    if list.len() < 2 {
+        return None;
+    }
+    let mut candidates: Vec<&AdapterInfo> = list.iter().filter(|a| adapter_supported(a)).collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    // Prefer a clean adapter with no Windows paired HID peripherals, then Realtek USB dongles,
+    // then one already on WinUSB if equally clean.
+    candidates.sort_by_key(|a| (a.windows_paired_hid > 0, a.driver != DriverKind::Winusb, a.realtek_chip.is_none()));
+    let dedicated = candidates[0];
+    let others: Vec<&AdapterInfo> = list.iter().filter(|a| a.instance_id != dedicated.instance_id).collect();
+    if others.is_empty() {
+        return None;
+    }
+    let windows_hid_count: u32 = others.iter().map(|a| a.windows_paired_hid).sum();
+    let windows_adapter = others
+        .iter()
+        .max_by_key(|a| (a.windows_paired_hid, a.driver == DriverKind::Bluetooth, !adapter_supported(a)))
+        .copied();
+    let conflict_on_winusb = dedicated.driver != DriverKind::Winusb
+        && others.iter().any(|a| a.driver == DriverKind::Winusb && a.windows_paired_hid > 0);
+    let winusb_count = list.iter().filter(|a| a.driver == DriverKind::Winusb).count();
+    let dedicated_selected = is_chosen_adapter(dedicated, &s.adapter_id)
+        || (s.adapter_id.trim().is_empty() && dedicated.driver == DriverKind::Winusb && winusb_count == 1);
+    Some(DualAdapterRecommendation {
+        dedicated_id: dedicated.instance_id.clone(),
+        dedicated_name: adapter_title(dedicated, s),
+        dedicated_needs_winusb: dedicated.driver != DriverKind::Winusb,
+        dedicated_selected,
+        windows_adapter_name: windows_adapter.map(|a| adapter_title(a, s)),
+        windows_hid_count,
+        conflict_on_winusb,
+    })
+}
+
 /// Chip tools: the checked script can run: no error, no line the vendor
 /// refuses, and lines that may change the chip only when allowed
 pub fn script_runnable(check: Option<&ScriptCheck>, allow_writes: bool) -> bool {
@@ -513,6 +567,8 @@ mod tests {
             bt_version: None,
             windows_name: None,
             driver_firmware: None,
+            windows_paired_hid: 0,
+            windows_paired_audio: 0,
         }
     }
 
@@ -842,5 +898,34 @@ mod tests {
         assert!(line.ends_with("26.40.3.69"), "{line}");
         assert_eq!(driver_firmware_line(&fw(&["a.dfu", "b.bin"], None)).as_deref(), Some("a.dfu, b.bin"));
         assert_eq!(driver_firmware_line(&fw(&[], Some("1.0"))), None);
+    }
+
+    #[test]
+    fn dual_adapter_recommends_clean_dongle_over_hid_controller() {
+        let mut onboard = AdapterInfo {
+            instance_id: "USB\\VID_8087&PID_0033\\ONBOARD".into(),
+            driver: DriverKind::Bluetooth,
+            windows_paired_hid: 2,
+            ..intel()
+        };
+        let dongle = AdapterInfo {
+            instance_id: "USB\\VID_2357&PID_0604\\DONGLE".into(),
+            driver: DriverKind::Bluetooth,
+            windows_paired_hid: 0,
+            ..realtek()
+        };
+        let s = settings();
+        // Single adapter -> None
+        assert_eq!(dual_adapter_recommendation(std::slice::from_ref(&onboard), &s), None);
+        // Two adapters -> recommends clean Realtek dongle while keeping onboard for 2 HID devices
+        let rec = dual_adapter_recommendation(&[onboard.clone(), dongle.clone()], &s).unwrap();
+        assert_eq!(rec.dedicated_id, dongle.instance_id);
+        assert!(rec.dedicated_needs_winusb);
+        assert_eq!(rec.windows_hid_count, 2);
+        assert!(!rec.conflict_on_winusb);
+        // If onboard was accidentally placed on WinUSB while clean dongle wasn't -> flags conflict
+        onboard.driver = DriverKind::Winusb;
+        let rec = dual_adapter_recommendation(&[onboard, dongle], &s).unwrap();
+        assert!(rec.conflict_on_winusb);
     }
 }

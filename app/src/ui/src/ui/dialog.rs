@@ -252,6 +252,7 @@ pub fn show(
         let dialog = dialog
             .width(if question { wide.min(QUESTION_WIDTH) } else { wide })
             .when(question, |d| d.centered())
+            .when(!question, |d| d.margin_top(px(20.)))
             .title(head)
             .close_button(false)
             // Escape, the backdrop: as Cancel

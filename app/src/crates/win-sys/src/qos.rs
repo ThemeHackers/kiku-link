@@ -13,10 +13,12 @@
 //! (ProcessPowerThrottling with the control bits set and the state bits
 //! clear), which also keeps the timer resolution it asks for.
 
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessInformation, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-    PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
-    PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
+    GetCurrentProcess, GetCurrentProcessId, GetProcessInformation, OpenProcess,
+    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+    PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
+    PROCESS_QUERY_LIMITED_INFORMATION, ProcessPowerThrottling, SetProcessInformation,
 };
 
 /// The throttling kinds this process opts out of
@@ -29,6 +31,12 @@ const STATE_SIZE: u32 = std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as
 /// 10 does not know the timer bit: the execution speed alone is tried then.
 pub fn run_at_full_speed() -> windows::core::Result<()> {
     set(CONTROL).or_else(|_| set(PROCESS_POWER_THROTTLING_EXECUTION_SPEED))
+}
+
+/// Returns Windows' power-throttling decision for the calling process back to
+/// OS defaults (ControlMask = 0, StateMask = 0).
+pub fn restore_default_throttling() -> windows::core::Result<()> {
+    set(0)
 }
 
 fn set(control: u32) -> windows::core::Result<()> {
@@ -52,19 +60,43 @@ fn set(control: u32) -> windows::core::Result<()> {
 /// (control bits, state bits) as set for the calling process; (0, 0) while
 /// Windows decides by itself
 pub fn power_throttling() -> windows::core::Result<(u32, u32)> {
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    read_throttling_handle(unsafe { GetCurrentProcess() })
+}
+
+/// (control bits, state bits) for any accessible process `pid`.
+pub fn process_power_throttling(pid: u32) -> Option<(u32, u32)> {
+    // SAFETY: GetCurrentProcessId takes no pointers.
+    if pid == unsafe { GetCurrentProcessId() } {
+        return power_throttling().ok();
+    }
+    // SAFETY: plain call; closed immediately after reading.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let res = read_throttling_handle(handle).ok();
+    // SAFETY: `handle` was opened above and is closed once here.
+    let _ = unsafe { CloseHandle(handle) };
+    res
+}
+
+/// True when `ProcessPowerThrottling` explicitly disables execution-speed throttling.
+pub fn is_throttling_disabled(control: u32, state: u32) -> bool {
+    (control & PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0 && (state & PROCESS_POWER_THROTTLING_EXECUTION_SPEED) == 0
+}
+
+/// True when `ProcessPowerThrottling` explicitly forces EcoQoS execution-speed throttling.
+pub fn is_throttling_forced(control: u32, state: u32) -> bool {
+    (control & PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0 && (state & PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0
+}
+
+fn read_throttling_handle(handle: HANDLE) -> windows::core::Result<(u32, u32)> {
     let mut state = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
         ControlMask: 0,
         StateMask: 0,
     };
-    // SAFETY: as in `set`; Windows writes at most STATE_SIZE bytes.
+    // SAFETY: `state` is a valid PROCESS_POWER_THROTTLING_STATE of STATE_SIZE bytes.
     unsafe {
-        GetProcessInformation(
-            GetCurrentProcess(),
-            ProcessPowerThrottling,
-            std::ptr::from_mut(&mut state).cast(),
-            STATE_SIZE,
-        )?;
+        GetProcessInformation(handle, ProcessPowerThrottling, std::ptr::from_mut(&mut state).cast(), STATE_SIZE)?;
     }
     Ok((state.ControlMask, state.StateMask))
 }
@@ -79,5 +111,15 @@ mod tests {
         let (control, state) = power_throttling().expect("ProcessPowerThrottling is read");
         assert_ne!(control & PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0, "the execution speed is under our control");
         assert_eq!(state, 0, "nothing is throttled");
+        assert!(is_throttling_disabled(control, state));
+        assert!(!is_throttling_forced(control, state));
+
+        let by_pid = process_power_throttling(std::process::id()).expect("read own pid throttling");
+        assert_eq!(by_pid, (control, state));
+
+        restore_default_throttling().expect("restore default throttling");
+        let (control_after, state_after) = power_throttling().expect("read restored throttling");
+        assert_eq!((control_after, state_after), (0, 0));
+        assert!(!is_throttling_disabled(control_after, state_after));
     }
 }

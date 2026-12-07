@@ -98,3 +98,61 @@ fn auto_takes_no_typing(cx: &mut TestAppContext) {
     assert!(saved_afh(&h).is_empty());
     assert_eq!(cx.read(|cx| a.read(cx).afh_input.read(cx).value().to_string()), "");
 }
+
+#[gpui_kit::test]
+fn dual_adapter_banner_lets_user_pick_dedicated_dongle(cx: &mut TestAppContext) {
+    struct Framed(Entity<Adapter>);
+    impl Render for Framed {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone()).child(crate::ui::frame_drawn())
+        }
+    }
+    let mut s = snapshot();
+    s["settings"]["adapter_id"] = json!("USB\\VID_8087&PID_0033\\1");
+    s["adapter"]["adapters"] = json!([
+        {
+            "instance_id": "USB\\VID_8087&PID_0033\\1",
+            "vid": 0x8087,
+            "pid": 0x0033,
+            "display_name": "Intel (0x8087:0x0033)",
+            "device_name": "Intel Wireless Bluetooth",
+            "vendor": "Intel",
+            "driver": "bluetooth",
+            "driver_service": "BTHUSB",
+            "firmware_files": [],
+            "firmware_download": true,
+            "restart_needed": false,
+            "windows_paired_hid": 2,
+            "windows_paired_audio": 0
+        },
+        {
+            "instance_id": "USB\\VID_2357&PID_0604\\2",
+            "vid": 0x2357,
+            "pid": 0x0604,
+            "display_name": "RTL8761BU (0x2357:0x0604)",
+            "device_name": "TP-Link UB500",
+            "vendor": "Realtek",
+            "driver": "winusb",
+            "driver_service": "WinUSB",
+            "realtek_chip": "8761bu",
+            "firmware_present": true,
+            "firmware_files": ["rtl8761bu_fw.bin", "rtl8761bu_config.bin"],
+            "firmware_download": true,
+            "restart_needed": false,
+            "windows_paired_hid": 0,
+            "windows_paired_audio": 0
+        }
+    ]);
+    let mut h = Harness::start(cx, s);
+    let (w, _) = h.open_sized(cx, (1000., 1400.), |window, cx| {
+        let a = cx.new(|cx| Adapter::new(window, cx));
+        cx.new(|_| Framed(a))
+    });
+    h.on(cx, w, |window, cx| window.click("dual-use-dedicated", cx));
+    let saved: Vec<String> = h
+        .calls("settings.set")
+        .iter()
+        .map(|p| p["settings"]["adapter_id"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(saved, ["USB\\VID_2357&PID_0604\\2"]);
+}

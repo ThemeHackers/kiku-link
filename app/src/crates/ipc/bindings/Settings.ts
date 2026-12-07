@@ -5,6 +5,7 @@ import type { DevFeatures } from "./DevFeatures";
 import type { DevLog } from "./DevLog";
 import type { DevOverrides } from "./DevOverrides";
 import type { DeviceModes } from "./DeviceModes";
+import type { ProcessPriority } from "./ProcessPriority";
 import type { SharedRadioPeer } from "./SharedRadioPeer";
 import type { VendorOverride } from "./VendorOverride";
 
@@ -270,14 +271,22 @@ adapter_filter: boolean,
  */
 hid_host: boolean, 
 /**
- * Local LM Studio OpenAI-compatible server base URL; empty uses
+ * Local OpenAI-compatible AI server base URL; empty uses
  * `http://127.0.0.1:1234`
  */
 lm_studio_url: string, 
 /**
- * Preferred LM Studio model id; empty automatically uses the first loaded model
+ * Preferred OpenAI-compatible AI model id; empty automatically uses the first loaded model
  */
 lm_studio_model: string, 
+/**
+ * Optional Bearer API key for OpenAI-compatible servers / proxies (redacted from diagnostics)
+ */
+lm_studio_api_key: string, 
+/**
+ * Automatically restore recorded WinUSB adapters back to Windows Bluetooth on clean exit
+ */
+auto_restore_driver: boolean, 
 /**
  * Promoted end-user toggle: match sample rate and bit depth to Windows output
  */
@@ -297,4 +306,16 @@ mic_ducking_percent: number,
 /**
  * Per-app automatic EQ / low-latency switching rules
  */
-app_rules: Array<AppRule>, };
+app_rules: Array<AppRule>, 
+/**
+ * OS scheduling priority class for KikuLink core and worker processes
+ */
+process_priority: ProcessPriority, 
+/**
+ * Disable Windows Power Throttling (EcoQoS) for KikuLink core and worker processes
+ */
+disable_power_throttling: boolean, 
+/**
+ * Minutes after hiding the UI window before the UI auto-exits (0 = never auto-exit)
+ */
+ui_idle_exit_minutes: number, };

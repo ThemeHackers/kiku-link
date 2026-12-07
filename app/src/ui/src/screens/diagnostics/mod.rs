@@ -275,7 +275,7 @@ impl Diagnostics {
             Tab::Flow => ("flow", "dbgc.section_flow"),
             Tab::Log => ("log", "dbgc.section_log"),
         };
-        let (base_url, model, lang) = ai::settings_config(cx);
+        let ai_cfg = ai::settings_config(cx);
         let link = self::shared::Link::read(cx);
         let (adapter, afh_policy, live_audit, logs, flow) = {
             let core = self.core.read(cx);
@@ -303,11 +303,12 @@ impl Diagnostics {
                 logs: &logs,
                 mask: s.mask,
             },
-            &lang,
+            &ai_cfg.lang,
         );
         let req = LmStudioRequest {
-            base_url,
-            model,
+            base_url: ai_cfg.base_url,
+            api_key: ai_cfg.api_key,
+            model: ai_cfg.model,
             system: prompt.system,
             user: prompt.user,
             // Root-cause analysis: keep sampling low and give the longer,

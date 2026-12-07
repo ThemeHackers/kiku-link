@@ -14,6 +14,10 @@ use tokio::sync::oneshot;
 
 /// Default LM Studio local server base URL
 pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:1234";
+/// Default Ollama OpenAI-compatible local server base URL
+pub const OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
+/// Default llama.cpp (`llama-server`) local server base URL
+pub const LLAMA_CPP_BASE_URL: &str = "http://127.0.0.1:8080";
 
 const USER_AGENT: &str = concat!("kikulink-ui/", env!("CARGO_PKG_VERSION"));
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
@@ -25,6 +29,8 @@ const CHAT_TIMEOUT: Duration = Duration::from_secs(120);
 pub struct ChatRequest {
     /// Server base URL (empty defaults to [`DEFAULT_BASE_URL`])
     pub base_url: String,
+    /// Optional Bearer API key for OpenAI-compatible endpoints / proxies
+    pub api_key: String,
     /// Model id (empty auto-selects the first loaded chat model from `/v1/models`)
     pub model: String,
     pub system: String,
@@ -93,6 +99,17 @@ pub fn normalize_base_url(raw: &str) -> Result<String, LmStudioError> {
         return Err(LmStudioError::InvalidUrl(trimmed.to_owned()));
     }
     Ok(base)
+}
+
+/// Normalizes an optional API key (trims whitespace and strips an accidental
+/// leading `Bearer ` prefix).
+pub fn normalize_api_key(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("bearer ") {
+        trimmed[7..].trim().to_owned()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 /// True when `url` points to the local loopback interface (`127.0.0.1`,
@@ -262,10 +279,15 @@ fn extract_error_detail(status: u16, body: &str) -> LmStudioError {
     LmStudioError::HttpStatus { status, detail }
 }
 
-async fn fetch_models_async(base: &str) -> Result<Vec<String>, LmStudioError> {
+async fn fetch_models_async(base: &str, api_key: &str) -> Result<Vec<String>, LmStudioError> {
     let client = build_client(base, MODELS_TIMEOUT)?;
     let url = format!("{base}/v1/models");
-    let resp = client.get(&url).send().await.map_err(|e| LmStudioError::Unreachable(e.to_string()))?;
+    let token = normalize_api_key(api_key);
+    let mut req = client.get(&url);
+    if !token.is_empty() {
+        req = req.header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let resp = req.send().await.map_err(|e| LmStudioError::Unreachable(e.to_string()))?;
     let status = resp.status();
     let body = resp.text().await.map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
     if !status.is_success() {
@@ -281,7 +303,7 @@ async fn chat_async(req: ChatRequest) -> Result<ChatReply, LmStudioError> {
         if !trimmed.is_empty() {
             trimmed.to_owned()
         } else {
-            let models = fetch_models_async(&base).await?;
+            let models = fetch_models_async(&base, &req.api_key).await?;
             pick_default_model(&models).ok_or(LmStudioError::NoModelLoaded)?
         }
     };
@@ -299,13 +321,12 @@ async fn chat_async(req: ChatRequest) -> Result<ChatReply, LmStudioError> {
         stream: false,
     };
     let json = serde_json::to_string(&payload).map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
-    let resp = client
-        .post(&url)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(json)
-        .send()
-        .await
-        .map_err(|e| LmStudioError::Unreachable(e.to_string()))?;
+    let token = normalize_api_key(&req.api_key);
+    let mut http_req = client.post(&url).header(reqwest::header::CONTENT_TYPE, "application/json");
+    if !token.is_empty() {
+        http_req = http_req.header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let resp = http_req.body(json).send().await.map_err(|e| LmStudioError::Unreachable(e.to_string()))?;
     let status = resp.status();
     let body = resp.text().await.map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
     if !status.is_success() {
@@ -314,12 +335,12 @@ async fn chat_async(req: ChatRequest) -> Result<ChatReply, LmStudioError> {
     parse_chat_json(&body, &model)
 }
 
-/// Fetches the list of models loaded in LM Studio (`GET /v1/models`).
-pub fn list_models(base_url: String) -> oneshot::Receiver<Result<Vec<String>, LmStudioError>> {
+/// Fetches the list of models loaded in an OpenAI-compatible server (`GET /v1/models`).
+pub fn list_models(base_url: String, api_key: String) -> oneshot::Receiver<Result<Vec<String>, LmStudioError>> {
     let (tx, rx) = oneshot::channel();
     crate::connection::runtime_handle().spawn(async move {
         let result = match normalize_base_url(&base_url) {
-            Ok(base) => fetch_models_async(&base).await,
+            Ok(base) => fetch_models_async(&base, &api_key).await,
             Err(e) => Err(e),
         };
         let _ = tx.send(result);
@@ -392,5 +413,14 @@ mod tests {
 
         let err = extract_error_detail(404, r#"{"error":{"message":"No models loaded. Please load a model."}}"#);
         assert_eq!(err, LmStudioError::NoModelLoaded);
+    }
+
+    #[test]
+    fn normalize_api_key_strips_bearer_and_ollama_urls_work() {
+        assert_eq!(normalize_api_key("  Bearer sk-test  "), "sk-test");
+        assert_eq!(normalize_api_key("sk-plain"), "sk-plain");
+        assert_eq!(normalize_api_key("   "), "");
+        assert_eq!(normalize_base_url("http://127.0.0.1:11434/v1").unwrap(), OLLAMA_BASE_URL);
+        assert_eq!(normalize_base_url("http://127.0.0.1:8080/v1/").unwrap(), LLAMA_CPP_BASE_URL);
     }
 }

@@ -77,31 +77,40 @@ pub enum Action {
     Install,
     Update,
     Remove { data: bool },
+    Start,
+    Stop,
+    Restart,
 }
 
 impl Action {
-    /// The window's words: "install", "update", "remove"; the data goes
+    /// The window's words: "install", "update", "remove", "start", "stop", "restart"; the data goes
     /// only with a removal
     pub fn parse(action: &str, remove_data: bool) -> Result<Action, String> {
         match (action, remove_data) {
             ("install", false) => Ok(Action::Install),
             ("update", false) => Ok(Action::Update),
             ("remove", data) => Ok(Action::Remove { data }),
-            ("install" | "update", true) => Err("only a removal deletes the data".into()),
+            ("start", false) => Ok(Action::Start),
+            ("stop", false) => Ok(Action::Stop),
+            ("restart", false) => Ok(Action::Restart),
+            ("install" | "update" | "start" | "stop" | "restart", true) => {
+                Err("only a removal deletes the data".into())
+            }
             _ => Err(format!("unknown service action {action:?}")),
         }
     }
 
-    /// Whether the action fits the service's state: adding only when there
-    /// is none, updating only an older or stopped one (never a newer one
-    /// back to this version), removing any
+    /// Whether the action fits the service's state
     pub fn allowed(self, route: &Route) -> Result<(), String> {
+        let installed_state =
+            matches!(route, Route::NeedsUpdate { .. } | Route::Stopped { .. } | Route::Running { .. });
         let ok = match self {
             Action::Install => *route == Route::NotAdded,
-            Action::Update => {
-                matches!(route, Route::NeedsUpdate { .. } | Route::Stopped { .. } | Route::Running { .. })
-            }
+            Action::Update => installed_state,
             Action::Remove { .. } => *route != Route::NotAdded,
+            Action::Start => matches!(route, Route::Stopped { .. } | Route::NeedsUpdate { .. }),
+            Action::Stop => matches!(route, Route::Running { .. } | Route::Stopped { .. } | Route::NeedsUpdate { .. }),
+            Action::Restart => installed_state,
         };
         if ok { Ok(()) } else { Err(format!("not with the service's state {route:?}")) }
     }
@@ -113,6 +122,9 @@ impl Action {
             Action::Update => vec!["--service-setup", "update"],
             Action::Remove { data: false } => vec!["--service-setup", "remove"],
             Action::Remove { data: true } => vec!["--service-setup", "remove", "--remove-data"],
+            Action::Start => vec!["--service-setup", "start"],
+            Action::Stop => vec!["--service-setup", "stop"],
+            Action::Restart => vec!["--service-setup", "restart"],
         }
     }
 }
@@ -221,10 +233,11 @@ async fn setup(host: &Host, action: &str, remove_data: bool) -> Result<SetupResu
     let route = current_async().await?;
     // Added (running or still starting) or gone: the other core serves next
     let added = route != Route::NotAdded;
-    let switched = outcome == Outcome::Done && host.service() != added;
-    if switched && !host.service() && !quit_sent {
-        // Added: the user's own core hands the adapter to the service and
-        // exits; the window connects to the service next
+    let keep_alive = matches!(action, Action::Start | Action::Stop | Action::Restart) && outcome == Outcome::Done;
+    let switched = outcome == Outcome::Done && (host.service() != added || keep_alive);
+    if outcome == Outcome::Done && matches!(action, Action::Install | Action::Start) && !host.service() && !quit_sent {
+        // Added or started: the user's own core hands the adapter to the
+        // service and exits; the window connects to the service next
         let _ = host.call("main", "app.quit", None).await;
     } else if !switched {
         // Nothing to connect to again: a later Bye ends the window as usual
@@ -317,7 +330,7 @@ mod tests {
         assert_eq!(Action::parse("remove", true).unwrap().args(), ["--service-setup", "remove", "--remove-data"]);
         assert!(Action::parse("install", true).is_err());
         assert!(Action::parse("update", true).is_err());
-        assert!(Action::parse("start", false).is_err());
+        assert!(Action::parse("pause", false).is_err());
         assert!(Action::parse("--install-service", false).is_err());
     }
 
@@ -371,9 +384,31 @@ mod tests {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         use crate::connection::tests_support::{block_on, host};
         let (host, _rx) = host(rt.handle().clone());
-        let answer = block_on(host.service_setup("start".into(), false));
+        let answer = block_on(host.service_setup("pause".into(), false));
         assert!(answer.unwrap().is_err());
         let answer = block_on(host.service_setup("install".into(), true));
         assert!(answer.unwrap().is_err());
+        let answer = block_on(host.service_setup("restart".into(), true));
+        assert!(answer.unwrap().is_err());
+    }
+
+    #[test]
+    fn start_stop_and_restart_actions_parse_and_check_route() {
+        assert_eq!(Action::parse("start", false), Ok(Action::Start));
+        assert_eq!(Action::parse("stop", false), Ok(Action::Stop));
+        assert_eq!(Action::parse("restart", false), Ok(Action::Restart));
+        assert_eq!(Action::Start.args(), vec!["--service-setup", "start"]);
+        assert_eq!(Action::Stop.args(), vec!["--service-setup", "stop"]);
+        assert_eq!(Action::Restart.args(), vec!["--service-setup", "restart"]);
+
+        let stopped = Route::Stopped { version: "3.0.4".into() };
+        let running = Route::Running { version: "3.0.4".into() };
+        assert!(Action::Start.allowed(&Route::NotAdded).is_err());
+        assert!(Action::Stop.allowed(&Route::NotAdded).is_err());
+        assert!(Action::Restart.allowed(&Route::NotAdded).is_err());
+        assert!(Action::Start.allowed(&stopped).is_ok());
+        assert!(Action::Start.allowed(&running).is_err());
+        assert!(Action::Stop.allowed(&running).is_ok());
+        assert!(Action::Restart.allowed(&running).is_ok());
     }
 }

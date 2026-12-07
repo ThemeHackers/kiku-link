@@ -17,13 +17,14 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::{self, IconName, icon};
 use crate::windows;
 
-const NAV: [(RouteName, IconName, &str); 10] = [
+const NAV: [(RouteName, IconName, &str); 11] = [
     (RouteName::Home, IconName::Home, "ui.nav.home"),
     (RouteName::Codecs, IconName::Headphones, "ui.nav.codecs"),
     (RouteName::Devices, IconName::Bluetooth, "ui.nav.devices"),
     (RouteName::Adapter, IconName::UsbStick, "ui.nav.adapter"),
     (RouteName::Mixer, IconName::Speaker2, "ui.nav.mixer"),
     (RouteName::Diagnostics, IconName::Pulse, "ui.nav.diagnostics"),
+    (RouteName::Processes, IconName::WindowApps, "ui.nav.processes"),
     (RouteName::Settings, IconName::Settings, "ui.nav.settings"),
     (RouteName::About, IconName::Info, "ui.nav.about"),
     // Shown in developer mode only: last, out of the way

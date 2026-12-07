@@ -106,6 +106,9 @@ pub enum Action {
     Install,
     Update,
     Remove { data: bool },
+    Start,
+    Stop,
+    Restart,
 }
 
 /// The arguments after `--service-setup`
@@ -115,6 +118,9 @@ pub fn parse(args: &[String]) -> Result<Action, String> {
         Some("install") => Action::Install,
         Some("update") => Action::Update,
         Some("remove") => Action::Remove { data: false },
+        Some("start") => Action::Start,
+        Some("stop") => Action::Stop,
+        Some("restart") => Action::Restart,
         Some(other) => return Err(format!("unknown action {other}")),
         None => return Err("an action is needed".into()),
     };
@@ -513,6 +519,9 @@ pub trait Scm {
     fn create(&self, config: &InstallConfig) -> io::Result<()>;
     fn set_command_line(&self, command_line: &str) -> io::Result<()>;
     fn start(&self) -> io::Result<()>;
+    fn start_wait(&self) -> io::Result<()> {
+        self.start()
+    }
     /// Stops and waits; false: there is no service
     fn stop(&self) -> io::Result<bool>;
     /// false: there is no service
@@ -539,6 +548,9 @@ impl Scm for RealScm {
     }
     fn start(&self) -> io::Result<()> {
         win_sys::service::start(ipc::access::SERVICE_NAME)
+    }
+    fn start_wait(&self) -> io::Result<()> {
+        win_sys::service::start_and_wait(ipc::access::SERVICE_NAME, Duration::from_secs(15))
     }
     fn stop(&self) -> io::Result<bool> {
         win_sys::service::stop(ipc::access::SERVICE_NAME, STOP_WAIT)
@@ -756,11 +768,39 @@ impl Setup<'_> {
         Ok(())
     }
 
+    /// Starts an installed Windows service and waits for it to report running.
+    pub fn start_service(&self) -> Result<(), Failure> {
+        if self.scm.command_line().map_err(|e| fail(EXIT_SERVICE_FAILED, io_kind(&e)))?.is_none() {
+            return Err(fail(EXIT_NOT_INSTALLED, "the service is not installed"));
+        }
+        self.scm.start_wait().map_err(|e| fail(EXIT_SERVICE_FAILED, io_kind(&e)))?;
+        (self.say)("the service was started");
+        Ok(())
+    }
+
+    /// Stops the installed Windows service if it is present.
+    pub fn stop_service(&self) -> Result<(), Failure> {
+        if !self.scm.stop().map_err(|e| fail(EXIT_SERVICE_FAILED, io_kind(&e)))? {
+            return Err(fail(EXIT_NOT_INSTALLED, "the service is not installed"));
+        }
+        (self.say)("the service was stopped");
+        Ok(())
+    }
+
+    /// Restarts the installed Windows service cleanly.
+    pub fn restart_service(&self) -> Result<(), Failure> {
+        self.stop_service()?;
+        self.start_service()
+    }
+
     pub fn run(&self, action: Action) -> Result<(), Failure> {
         match action {
             Action::Install => self.install(),
             Action::Update => self.update(),
             Action::Remove { data } => self.remove(data),
+            Action::Start => self.start_service(),
+            Action::Stop => self.stop_service(),
+            Action::Restart => self.restart_service(),
         }
     }
 }
@@ -798,7 +838,7 @@ pub fn run(args: &[String]) -> i32 {
     let action = match parse(args) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("{e}\nusage: {SETUP_ARG} install|update|remove [{REMOVE_DATA_ARG}]");
+            eprintln!("{e}\nusage: {SETUP_ARG} install|update|remove [{REMOVE_DATA_ARG}]|start|stop|restart");
             return EXIT_ARGS;
         }
     };
@@ -824,9 +864,9 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     let data = service_data_dir();
-    // Removing copies nothing: no signatures needed
+    // Removing and runtime start/stop/restart copy no files: no signatures needed
     let policy = match action {
-        Action::Remove { .. } => Policy::Unchecked,
+        Action::Remove { .. } | Action::Start | Action::Stop | Action::Restart => Policy::Unchecked,
         _ => match win_sys::authenticode::own_signature() {
             Ok(own) => Policy::from_own(&own),
             Err(e) => {
@@ -870,6 +910,10 @@ mod tests {
         assert_eq!(parse(&a(&["update"])), Ok(Action::Update));
         assert_eq!(parse(&a(&["remove"])), Ok(Action::Remove { data: false }));
         assert_eq!(parse(&a(&["remove", "--remove-data"])), Ok(Action::Remove { data: true }));
+        assert_eq!(parse(&a(&["start"])), Ok(Action::Start));
+        assert_eq!(parse(&a(&["stop"])), Ok(Action::Stop));
+        assert_eq!(parse(&a(&["restart"])), Ok(Action::Restart));
+        assert!(parse(&a(&["start", "extra"])).is_err());
         assert!(parse(&a(&["install", "--remove-data"])).is_err());
         assert!(parse(&a(&["remove", "--remove-data", "x"])).is_err());
         assert!(parse(&a(&[])).is_err());
@@ -1364,5 +1408,26 @@ mod tests {
         let mut s = setup(&d, &scm, &v, Policy::Unchecked);
         s.target = d.src();
         assert_eq!(s.install().unwrap_err().code, EXIT_WRONG_FOLDER);
+    }
+
+    #[test]
+    fn start_stop_and_restart_actions_use_scm() {
+        let d = Dirs::new("lifecycle");
+        let scm = FakeScm::default();
+        let v = FakeVerifier(Signature::Unsigned);
+        let s = setup(&d, &scm, &v, Policy::Unchecked);
+
+        // Missing service returns EXIT_NOT_INSTALLED.
+        assert_eq!(s.run(Action::Start).unwrap_err().code, EXIT_NOT_INSTALLED);
+        assert_eq!(s.run(Action::Stop).unwrap_err().code, EXIT_NOT_INSTALLED);
+        assert_eq!(s.run(Action::Restart).unwrap_err().code, EXIT_NOT_INSTALLED);
+
+        *scm.command_line.borrow_mut() = Some("kikulink-core.exe --service".into());
+        scm.calls.borrow_mut().clear();
+
+        s.run(Action::Start).unwrap();
+        s.run(Action::Stop).unwrap();
+        s.run(Action::Restart).unwrap();
+        assert_eq!(*scm.calls.borrow(), vec!["start", "stop", "stop", "start"]);
     }
 }

@@ -281,6 +281,7 @@ mod tests {
             Method::DevCompareWindowsKeys { adapter: addr() },
             Method::AdapterAssignWinusb { instance_id: "x".into() },
             Method::AdapterRestoreDriver { instance_id: "x".into() },
+            Method::AdapterRestoreRecorded,
             Method::AdapterProbe { instance_id: "x".into() },
             Method::AdapterRunScript { instance_id: "x".into(), script: String::new(), allow_writes: false },
             Method::AudioInstallVbCable,
@@ -315,6 +316,7 @@ mod tests {
             Method::HidCode,
             // The user's Exit: the service runs on
             Method::AppClose,
+            Method::AudioAutoConfigureMic { name: None },
         ];
         for call in &open {
             assert_eq!(check(&PLAIN, call, &s), Ok(()), "{call:?}");
@@ -343,6 +345,8 @@ mod tests {
         let ordinary = settings_call(|x| {
             x.media_keys = !x.media_keys;
             x.auto_reconnect = !x.auto_reconnect;
+            x.auto_restore_driver = !x.auto_restore_driver;
+            x.lm_studio_api_key = "sk-local".into();
             x.language = "ja".into();
             // Among the adapters an administrator gave to KikuLink
             x.adapter_id = "USB/VID_0001&PID_0002/1".into();
@@ -584,5 +588,11 @@ mod tests {
         assert!(run_as_admin(&Method::HidDisable, &s, true).is_err());
         assert!(run_as_admin(&Method::AudioInstallVbCable, &s, false).is_err());
         assert_eq!(run_as_admin(&Method::AppQuit, &s, true).unwrap_err().code, NOT_IN_SERVICE);
+        assert_eq!(run_as_admin(&Method::AppRestartCore, &s, true).unwrap_err().code, NOT_IN_SERVICE);
+        assert_eq!(check(&PLAIN, &Method::AppProcesses, &s), Ok(()));
+        assert_eq!(check(&PLAIN, &Method::SecondaryRestart { id: "sec-1".into() }, &s), Ok(()));
+        assert_eq!(code(check(&PLAIN, &Method::AppCleanupOrphans, &s)).as_deref(), Some(NEEDS_ADMIN));
+        assert_eq!(code(check(&PLAIN, &Method::AppTerminateProcess { pid: 99 }, &s)).as_deref(), Some(NEEDS_ADMIN));
+        assert_eq!(check(&ADMIN, &Method::AppCleanupOrphans, &s), Ok(()));
     }
 }

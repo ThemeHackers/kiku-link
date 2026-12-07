@@ -18,6 +18,7 @@ use gpui_kit::{
 use ipc::{AudioDevice, AuracastReceiverCandidate, AuracastReceiverStatus, AuracastReceivers, Method, StreamStatus};
 use ui_model::i18n::t;
 use ui_model::t;
+use ui_model::view::adapter::{adapter_title, is_active_adapter};
 use ui_model::view::auracast::{
     Arrangement, Channels, Choices, DeviceNames, Latency, MAX_BIGS, PairMode, Quality, ReceiverPick, SOURCE_SETTLE_MS,
     Session, SingleLayout, Source, SourceParams, arrangements, auracast_adapter_choices, followable, receiver_options,
@@ -574,6 +575,12 @@ impl Render for Auracast {
         // are on WinUSB, or while one is chosen (to go back to the current one)
         let chosen = snap.settings.auracast_adapter_id.clone();
         let adapters = &snap.adapter.adapters;
+        let target_adapter = if chosen.trim().is_empty() {
+            adapters.iter().find(|a| is_active_adapter(a, snap.adapter.active.as_ref()))
+        } else {
+            adapters.iter().find(|a| a.instance_id.eq_ignore_ascii_case(chosen.trim()))
+        };
+        let iso_unsupported = target_adapter.filter(|a| a.le_audio == Some(false));
         let adapter = show_adapter(adapters, &chosen).then(|| {
             let (value, options) = auracast_adapter_choices(adapters, &chosen, &snap.settings.adapter_labels);
             ui::cell(
@@ -626,6 +633,20 @@ impl Render for Auracast {
         let this = cx.entity().downgrade();
         let this_follow = this.clone();
         let form = ui::section(t("ui.dev.auracast"), Some(start.into_any_element()), cx)
+            .when_some(iso_unsupported, |d, a| {
+                d.child(ui::banner(
+                    crate::ui::BannerKind::Warn,
+                    Some(t("ui.dev.auracast_no_iso").into()),
+                    Some(
+                        div()
+                            .child(t!("ui.dev.auracast_no_iso_hint", adapter_title(a, &snap.settings)))
+                            .into_any_element(),
+                    ),
+                    None,
+                    None,
+                    cx,
+                ))
+            })
             // Where it goes: the adapter, the name and the password
             .child(
                 ui::setting_cells(cx)

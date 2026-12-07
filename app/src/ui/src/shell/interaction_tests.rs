@@ -62,7 +62,7 @@ fn focused(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle) -> Stri
 fn tab_walks_the_navigation_then_every_setting_in_order(cx: &mut TestAppContext) {
     let (mut h, w) = open(cx, RouteName::Settings);
     let mut seen = Vec::new();
-    for _ in 0..60 {
+    for _ in 0..68 {
         h.on(cx, w, |window, cx| window.press("tab", cx));
         seen.push(focused(&mut h, cx, w));
     }
@@ -193,6 +193,11 @@ fn tab_reaches_every_control_of_diagnostics(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn tab_reaches_every_control_of_processes(cx: &mut TestAppContext) {
+    check_tab_round(RouteName::Processes, cx);
+}
+
+#[gpui_kit::test]
 fn enter_and_space_follow_a_navigation_link(cx: &mut TestAppContext) {
     let (mut h, w) = open(cx, RouteName::Settings);
     // Home's link, then Codecs'
@@ -274,4 +279,516 @@ fn hid_warning_badge_shows_in_sidebar_and_opens_turn_off_dialog(cx: &mut TestApp
     assert!(badge.bottom() <= pill.top(), "expected badge above device pill: {badge:?} vs {pill:?}");
     h.on(cx, w, |window, cx| window.click("hid-notice-off", cx));
     assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+}
+
+fn open_main(
+    cx: &mut TestAppContext,
+    route: RouteName,
+    mut edit: impl FnMut(&mut serde_json::Value),
+) -> (Harness, AnyWindowHandle) {
+    let mut s = snapshot();
+    s["settings"]["setup_done"] = json!(true);
+    s["settings"]["cables_dialog_shown"] = json!(true);
+    edit(&mut s);
+    let mut h = Harness::start(cx, s);
+    h.answer("audio.devices", Answer::Ok(json!([])));
+    h.answer("audio.apps", Answer::Ok(json!([])));
+    cx.update(|cx| {
+        crate::bind_shortcuts(cx);
+        app::navigate(route, cx);
+    });
+    let (w, _) = h.open_sized(cx, (960., 640.), |window, cx| cx.new(|cx| MainWindow::new(window, cx)));
+    (h, w)
+}
+
+#[gpui_kit::test]
+fn new_feature_media_eq_autoeq_and_ai_fit_and_open_inside_960x640_dialog(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::px;
+
+    let _autoeq_guard = crate::host::mock_autoeq(
+        Some(Box::new(|_| Ok("- [Test Phones](./oratory1990/over-ear/Test%20Phones) by oratory1990\n".into()))),
+        Some(Box::new(|_, _| Ok("Preamp: -3.0 dB\nFilter 1: ON PK Fc 100 Hz Gain 3.0 dB Q 0.71\n".into()))),
+    );
+    let key = ui_model::profile::device_key(ADDR, false);
+    let (mut h, w) = open_main(cx, RouteName::Devices, |s| {
+        s["devices"] = json!([device(ADDR, "Test Phones")]);
+        s["profiles"] = json!([profile("Test Phones | Auto", ADDR, "Test Phones", json!({}))]);
+        s["active_profile"] = json!("Test Phones | Auto");
+    });
+    h.on(cx, w, move |window, cx| crate::ui::media_eq::open_editor(key, window, cx));
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "open_editor should open dialog");
+
+    let (viewport, toggle_bounds, ai_bounds, reset_bounds) = h.on(cx, w, |window, _| {
+        (
+            window.viewport_size(),
+            window.find("eq-autoeq-toggle").bounds(),
+            window.find("eq-ai-generate").bounds(),
+            window.find("eq-reset").bounds(),
+        )
+    });
+    assert!(
+        toggle_bounds.bottom() <= viewport.height,
+        "eq-autoeq-toggle clipped below 640px window! toggle={toggle_bounds:?}, viewport={viewport:?}"
+    );
+    assert!(
+        ai_bounds.bottom() <= viewport.height,
+        "eq-ai-generate clipped below 640px window! ai={ai_bounds:?}, viewport={viewport:?}"
+    );
+    assert!(
+        reset_bounds.bottom() <= viewport.height,
+        "eq-reset clipped below 640px window! reset={reset_bounds:?}, viewport={viewport:?}"
+    );
+
+    // Expanded AutoEq search drawer + results stay inside the 640px viewport
+    h.on(cx, w, |window, cx| window.click("eq-autoeq-toggle", cx));
+    h.settle(cx);
+    let (refresh_bounds, pick_bounds) = h.on(cx, w, |window, _| {
+        assert!(window.try_find("eq-autoeq-refresh").is_some(), "eq-autoeq-toggle did not open browser");
+        assert!(window.try_find("autoeq-pick-0").is_some(), "AutoEq results did not appear");
+        (window.find("eq-autoeq-refresh").bounds(), window.find("autoeq-pick-0").bounds())
+    });
+    assert!(
+        refresh_bounds.bottom() <= viewport.height && refresh_bounds.origin.y >= px(0.),
+        "eq-autoeq-refresh outside 640px viewport: {refresh_bounds:?} in {viewport:?}"
+    );
+    assert!(
+        pick_bounds.bottom() <= viewport.height && pick_bounds.origin.y >= px(0.),
+        "autoeq-pick-0 outside 640px viewport: {pick_bounds:?} in {viewport:?}"
+    );
+
+    // Clicking autoeq-pick-0 loads preview and scrolls Apply into view
+    h.on(cx, w, |window, cx| window.click("autoeq-pick-0", cx));
+    h.settle(cx);
+    let apply_bounds = h.on(cx, w, |window, _| {
+        assert!(window.try_find("eq-ai-apply").is_some(), "autoeq-pick-0 did not open preview");
+        window.find("eq-ai-apply").bounds()
+    });
+    assert!(
+        apply_bounds.bottom() <= viewport.height && apply_bounds.origin.y >= px(0.),
+        "eq-ai-apply outside 640px viewport: {apply_bounds:?} in {viewport:?}"
+    );
+    h.on(cx, w, |window, cx| window.click("eq-ai-apply", cx));
+    assert!(!h.calls("profile.save").is_empty(), "eq-ai-apply should save AutoEq profile");
+    drop(_autoeq_guard);
+
+    // Local AI prompt + Generate also stays inside the 640px viewport and applies cleanly
+    let _ai_guard = crate::host::mock_lm_studio(
+        None,
+        Some(Box::new(|_| {
+            Ok(crate::host::LmStudioReply {
+                model: "llama-3.2".into(),
+                content: "Filter 1: ON PK Fc 1000 Hz Gain +2.0 dB Q 1.0\nAI boost".into(),
+            })
+        })),
+    );
+    assert!(h.on(cx, w, |window, _| window.try_find("eq-ai-generate").is_some()));
+    // Focus prompt input (by Tab from eq-enable or pressing prompt bounds) and test AI generate -> apply
+    let prompt_at = h.on(cx, w, |window, _| {
+        let btn = window.find("eq-ai-generate").bounds();
+        gpui_kit::point(btn.origin.x - px(40.), btn.center().y)
+    });
+    h.on(cx, w, |window, cx| {
+        crate::testing::click_at(window, prompt_at, cx);
+        window.input("punchy vocal boost", cx);
+    });
+    h.on(cx, w, |window, cx| window.click("eq-ai-generate", cx));
+    h.settle(cx);
+    let ai_apply_bounds = h.on(cx, w, |window, _| {
+        assert!(window.try_find("eq-ai-apply").is_some(), "eq-ai-generate did not show Apply inside dialog");
+        window.find("eq-ai-apply").bounds()
+    });
+    assert!(
+        ai_apply_bounds.bottom() <= viewport.height && ai_apply_bounds.origin.y >= px(0.),
+        "AI eq-ai-apply outside 640px viewport: {ai_apply_bounds:?} in {viewport:?}"
+    );
+    h.on(cx, w, |window, cx| window.click("eq-ai-apply", cx));
+}
+
+#[gpui_kit::test]
+fn new_feature_settings_ai_test_and_sidebar_tools_developer_open(cx: &mut TestAppContext) {
+    let _guard = crate::host::mock_lm_studio(Some(Box::new(|_, _| Ok(vec!["qwen2.5-7b".into()]))), None);
+    let (mut h, w) = open_main(cx, RouteName::Settings, |s| {
+        s["settings"]["developer_mode"] = json!(true);
+    });
+    for _ in 0..24 {
+        if h.on(cx, w, |window, _| window.find("lm-studio-refresh").visible()) {
+            break;
+        }
+        h.on(cx, w, |window, cx| {
+            crate::testing::wheel_at(window, gpui_kit::point(gpui_kit::px(500.), gpui_kit::px(300.)), -4., cx)
+        });
+    }
+    h.on(cx, w, |window, cx| window.click("lm-studio-refresh", cx));
+    h.settle(cx);
+    assert!(h.on(cx, w, |window, _| window.find("lm-studio-refresh").visible()));
+
+    // Verify Developer and Tools nav entries in sidebar both open when navigated
+    cx.update(|cx| app::navigate(RouteName::Tools, cx));
+    h.settle(cx);
+    assert_eq!(route(cx), RouteName::Tools);
+    cx.update(|cx| app::navigate(RouteName::Developer, cx));
+    h.settle(cx);
+    assert_eq!(route(cx), RouteName::Developer);
+}
+
+#[gpui_kit::test]
+fn new_feature_adapter_restore_and_dual_buttons_open_dialogs(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+
+    let (mut h, w) = open_main(cx, RouteName::Adapter, |s| {
+        s["adapter"]["recorded_drivers"] = json!(1);
+        s["adapter"]["unattached_recorded"] = json!(1);
+        s["adapter"]["adapters"] = json!([
+            {
+                "instance_id": "USB\\VID_0001",
+                "display_name": "Intel Wireless Bluetooth",
+                "device_name": "Intel Wireless Bluetooth",
+                "vid": 32903,
+                "pid": 51,
+                "driver": "winusb",
+                "driver_service": "WinUSB",
+                "firmware_files": [],
+                "active": false,
+                "windows_paired_hid": 2,
+                "bluetooth": true,
+                "vendor": "Intel",
+                "usb_speed": "Full",
+                "recorded_driver": true
+            },
+            {
+                "instance_id": "USB\\VID_0BDA&PID_8771",
+                "display_name": "TP-Link UB500",
+                "device_name": "TP-Link UB500",
+                "vid": 3034,
+                "pid": 34673,
+                "driver": "bluetooth",
+                "driver_service": "BTHUSB",
+                "firmware_files": [],
+                "realtek_chip": "RTL8761BU",
+                "active": false,
+                "windows_paired_hid": 0,
+                "bluetooth": true,
+                "vendor": "Realtek",
+                "usb_speed": "Full",
+                "recorded_driver": false
+            }
+        ]);
+    });
+    h.answer("adapter.restore_recorded", Answer::Ok(json!([])));
+    h.answer("adapter.assign_winusb", Answer::Ok(json!([])));
+
+    assert!(h.on(cx, w, |window, _| window.try_find("adapter-restore-all").is_some()));
+    h.on(cx, w, |window, cx| window.click("adapter-restore-all", cx));
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "adapter-restore-all must open confirm dialog");
+    h.on(cx, w, |window, cx| window.click("dialog-confirm", cx));
+    assert_eq!(h.calls("adapter.restore_recorded").len(), 1);
+
+    h.on(cx, w, |window, cx| window.click("dual-use-dedicated", cx));
+    assert_eq!(
+        h.calls("settings.set").last().unwrap()["settings"]["adapter_id"],
+        json!("USB\\VID_0BDA&PID_8771"),
+        "dual-use-dedicated must save recommended dedicated adapter"
+    );
+
+    h.on(cx, w, |window, cx| window.click("dual-assign-winusb", cx));
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "dual-assign-winusb must open confirm dialog");
+    h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
+
+    // When no WinUSB adapter is attached yet, restore-recorded-banner also shows and opens confirm dialog
+    h.edit(cx, |s| {
+        s["adapter"]["adapters"][0]["driver"] = json!("bluetooth");
+    });
+    h.on(cx, w, |window, cx| window.click("restore-recorded-banner", cx));
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "restore-recorded-banner must open confirm dialog");
+    h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
+}
+
+#[gpui_kit::test]
+fn new_feature_settings_presets_and_auto_restore_work(cx: &mut TestAppContext) {
+    use gpui_kit::{point, px};
+
+    let (mut h, w) = open_main(cx, RouteName::Settings, |_| {});
+    // Scroll down until auto-restore-driver is visible inside 960x640
+    for _ in 0..10 {
+        if h.on(cx, w, |window, _| window.find("auto-restore-driver").visible()) {
+            break;
+        }
+        h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), -3., cx));
+    }
+    h.on(cx, w, |window, cx| window.click("auto-restore-driver", cx));
+    assert_eq!(h.calls("settings.set").last().unwrap()["settings"]["auto_restore_driver"], json!(true));
+
+    for _ in 0..20 {
+        if h.on(cx, w, |window, _| window.find("lm-preset-ollama").visible()) {
+            break;
+        }
+        h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), -4., cx));
+    }
+    h.on(cx, w, |window, cx| window.click("lm-preset-ollama", cx));
+    assert_eq!(
+        h.calls("settings.set").last().unwrap()["settings"]["lm_studio_url"],
+        json!(crate::host::OLLAMA_BASE_URL)
+    );
+    h.on(cx, w, |window, cx| window.click("lm-preset-llamacpp", cx));
+    assert_eq!(
+        h.calls("settings.set").last().unwrap()["settings"]["lm_studio_url"],
+        json!(crate::host::LLAMA_CPP_BASE_URL)
+    );
+    h.on(cx, w, |window, cx| window.click("lm-preset-lmstudio", cx));
+    assert_eq!(
+        h.calls("settings.set").last().unwrap()["settings"]["lm_studio_url"],
+        json!(crate::host::LM_STUDIO_DEFAULT_URL)
+    );
+}
+
+#[gpui_kit::test]
+fn auto_restore_driver_requires_welcome_feature(cx: &mut TestAppContext) {
+    use gpui_kit::{point, px};
+
+    let (mut h, w) = open_main(cx, RouteName::Settings, |s| {
+        s["service_mode"] = json!(true);
+    });
+    h.core.update(cx, |core, cx| {
+        core.on_message(
+            ipc::ServerMessage::Welcome {
+                protocol: 1,
+                server: "core 0.3.0-beta.1".into(),
+                features: vec!["rfcomm".into()],
+            },
+            cx,
+        );
+    });
+    h.settle(cx);
+    for _ in 0..10 {
+        if h.on(cx, w, |window, _| window.find("auto-restore-driver").visible()) {
+            break;
+        }
+        h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), -3., cx));
+    }
+    assert_eq!(h.on(cx, w, |window, _| window.find("auto-restore-driver").disabled()), Some(true));
+    h.on(cx, w, |window, cx| window.click("auto-restore-driver", cx));
+    assert!(h.calls("settings.set").is_empty());
+
+    h.core.update(cx, |core, cx| {
+        core.on_message(
+            ipc::ServerMessage::Welcome {
+                protocol: 1,
+                server: "core 0.3.0-beta.1".into(),
+                features: ipc::FEATURES.iter().map(|f| (*f).to_string()).collect(),
+            },
+            cx,
+        );
+    });
+    h.settle(cx);
+    assert_ne!(h.on(cx, w, |window, _| window.find("auto-restore-driver").disabled()), Some(true));
+    h.on(cx, w, |window, cx| window.click("auto-restore-driver", cx));
+    assert_eq!(h.calls("settings.set").last().unwrap()["settings"]["auto_restore_driver"], json!(true));
+}
+
+#[gpui_kit::test]
+fn new_feature_developer_features_switches_and_peripherals_dialog_work(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+
+    let (mut h, w) = open_main(cx, RouteName::Developer, |s| {
+        s["settings"]["developer_mode"] = json!(true);
+        s["settings"]["dev_features"]["peripherals"] = json!(false);
+    });
+    // Switch Features sub-tab to Tools (index 3)
+    let tools_tab = h.on(cx, w, |window, _| {
+        window
+            .elements()
+            .into_iter()
+            .find(|e| {
+                let p = format!("{:?}", e.path());
+                p.contains("\"dev-feature-group\"") && p.contains("Integer(3)")
+            })
+            .map(|e| e.bounds().center())
+            .expect("Tools subtab under dev-feature-group")
+    });
+    h.on(cx, w, |window, cx| crate::testing::click_at(window, tools_tab, cx));
+    assert!(h.on(cx, w, |window, _| window.try_find("dev-feature-auracast").is_some()));
+
+    h.on(cx, w, |window, cx| window.click("dev-feature-auracast", cx));
+    assert_eq!(h.calls("settings.set").last().unwrap()["settings"]["dev_features"]["auracast"], json!(false));
+
+    h.answer("hid.code", Answer::Ok(json!("1234")));
+    h.on(cx, w, |window, cx| window.click("dev-feature-peripherals", cx));
+    assert!(
+        h.on(cx, w, |window, cx| window.has_active_dialog(cx)),
+        "dev-feature-peripherals should open confirmation dialog"
+    );
+    h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
+}
+
+#[gpui_kit::test]
+fn new_feature_devices_auto_mic_buttons_work(cx: &mut TestAppContext) {
+    let mut s = snapshot();
+    s["settings"]["setup_done"] = json!(true);
+    s["settings"]["cables_dialog_shown"] = json!(true);
+    s["devices"] = json!([device(ADDR, "Test Phones")]);
+    s["profiles"] = json!([profile("Test Phones | Auto", ADDR, "Test Phones", json!({"headset_mic": "auto"}))]);
+    s["active_profile"] = json!("Test Phones | Auto");
+    let mut h = Harness::start(cx, s);
+    h.answer(
+        "audio.devices",
+        Answer::Ok(json!([
+            {"id": "spk-1", "name": "Speakers", "is_default": true, "vb_cable": false, "hifi_cable": false, "capture_is_default": false}
+        ])),
+    );
+    h.answer("audio.apps", Answer::Ok(json!([])));
+    h.answer("audio.install_vb_cable", Answer::Ok(json!(true)));
+    h.answer("audio.auto_configure_mic", Answer::Ok(json!(true)));
+    cx.update(|cx| {
+        crate::bind_shortcuts(cx);
+        app::navigate(RouteName::Devices, cx);
+    });
+    let (w, _) = h.open_sized(cx, (960., 640.), |window, cx| cx.new(|cx| MainWindow::new(window, cx)));
+    h.settle(cx);
+
+    let setup_id = SharedString::from(format!("auto-mic-setup-{ADDR}"));
+    assert!(h.on(cx, w, |window, _| window.try_find(setup_id.clone()).is_some()), "auto-mic-setup should exist");
+    // Scroll if needed
+    for _ in 0..8 {
+        if h.on(cx, w, |window, _| window.find(setup_id.clone()).visible()) {
+            break;
+        }
+        h.on(cx, w, |window, cx| {
+            crate::testing::wheel_at(window, gpui_kit::point(gpui_kit::px(500.), gpui_kit::px(300.)), -3., cx)
+        });
+    }
+    h.on(cx, w, |window, cx| window.click(setup_id, cx));
+    h.settle(cx);
+    assert_eq!(h.calls("audio.install_vb_cable").len(), 1);
+    assert_eq!(h.calls("audio.auto_configure_mic").len(), 1);
+}
+
+#[gpui_kit::test]
+fn new_feature_devices_auto_configure_mic_button_works(cx: &mut TestAppContext) {
+    let mut s = snapshot();
+    s["settings"]["setup_done"] = json!(true);
+    s["settings"]["cables_dialog_shown"] = json!(true);
+    s["devices"] = json!([device(ADDR, "Test Phones")]);
+    s["profiles"] = json!([profile("Test Phones | Auto", ADDR, "Test Phones", json!({"headset_mic": "off"}))]);
+    s["active_profile"] = json!("Test Phones | Auto");
+    let mut h = Harness::start(cx, s);
+    h.answer(
+        "audio.devices",
+        Answer::Ok(json!([
+            {"id": "spk-1", "name": "Speakers", "is_default": true, "vb_cable": false, "hifi_cable": false, "capture_is_default": false},
+            {"id": "vb-1", "name": "CABLE Input (VB-Audio Virtual Cable)", "is_default": false, "vb_cable": true, "hifi_cable": false, "capture_is_default": false}
+        ])),
+    );
+    h.answer("audio.apps", Answer::Ok(json!([])));
+    h.answer("audio.auto_configure_mic", Answer::Ok(json!(true)));
+    cx.update(|cx| {
+        crate::bind_shortcuts(cx);
+        app::navigate(RouteName::Devices, cx);
+    });
+    let (w, _) = h.open_sized(cx, (960., 640.), |window, cx| cx.new(|cx| MainWindow::new(window, cx)));
+    h.settle(cx);
+
+    let cfg_id = SharedString::from(format!("auto-mic-configure-{ADDR}"));
+    assert!(h.on(cx, w, |window, _| window.try_find(cfg_id.clone()).is_some()), "auto-mic-configure should exist");
+    for _ in 0..8 {
+        if h.on(cx, w, |window, _| window.find(cfg_id.clone()).visible()) {
+            break;
+        }
+        h.on(cx, w, |window, cx| {
+            crate::testing::wheel_at(window, gpui_kit::point(gpui_kit::px(500.), gpui_kit::px(300.)), -3., cx)
+        });
+    }
+    h.on(cx, w, |window, cx| window.click(cfg_id, cx));
+    h.settle(cx);
+    assert_eq!(h.calls("audio.auto_configure_mic").len(), 1);
+}
+
+#[gpui_kit::test]
+fn new_feature_setup_dual_adapter_pick_recommended_works(cx: &mut TestAppContext) {
+    let mut s = snapshot();
+    s["settings"]["setup_done"] = json!(false);
+    s["adapter"]["adapters"] = json!([
+        {
+            "instance_id": "USB\\VID_0001",
+            "display_name": "Intel Wireless Bluetooth",
+            "device_name": "Intel Wireless Bluetooth",
+            "vid": 32903,
+            "pid": 51,
+            "driver": "winusb",
+            "driver_service": "WinUSB",
+            "firmware_files": [],
+            "active": false,
+            "windows_paired_hid": 2,
+            "bluetooth": true,
+            "vendor": "Intel",
+            "usb_speed": "Full",
+            "recorded_driver": false
+        },
+        {
+            "instance_id": "USB\\VID_0BDA&PID_8771",
+            "display_name": "TP-Link UB500",
+            "device_name": "TP-Link UB500",
+            "vid": 3034,
+            "pid": 34673,
+            "driver": "bluetooth",
+            "driver_service": "BTHUSB",
+            "firmware_files": [],
+            "realtek_chip": "RTL8761BU",
+            "active": false,
+            "windows_paired_hid": 0,
+            "bluetooth": true,
+            "vendor": "Realtek",
+            "usb_speed": "Full",
+            "recorded_driver": false
+        }
+    ]);
+    let mut h = Harness::start(cx, s);
+    h.answer("audio.devices", Answer::Ok(json!([])));
+    cx.update(|cx| app::navigate(RouteName::Setup, cx));
+    let (w, _) = h.open_sized(cx, (760., 640.), |window, cx| cx.new(|cx| MainWindow::new(window, cx)));
+    // Step 0 is the Adapter step: dual-adapter banner renders setup-pick-recommended immediately
+    assert!(
+        h.on(cx, w, |window, _| window.try_find("setup-pick-recommended").is_some()),
+        "setup-pick-recommended must render on dual-adapter step"
+    );
+    h.on(cx, w, |window, cx| window.click("setup-pick-recommended", cx));
+    // Picking recommended selects it so the button disappears
+    assert!(h.on(cx, w, |window, _| window.try_find("setup-pick-recommended").is_none()));
+}
+
+#[gpui_kit::test]
+fn new_feature_developer_tabs_and_tools_all_open_via_clicks(cx: &mut TestAppContext) {
+    let (mut h, w) = open_main(cx, RouteName::Developer, |s| {
+        s["settings"]["developer_mode"] = json!(true);
+    });
+    // Cycle through Features sub-tabs (0..=3)
+    for idx in 0..=3 {
+        let tab_pos = h.on(cx, w, |window, _| {
+            window
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    let p = format!("{:?}", e.path());
+                    p.contains("\"dev-feature-group\"") && p.contains(&format!("Integer({idx})"))
+                })
+                .map(|e| e.bounds().center())
+                .unwrap_or_else(|| panic!("dev-feature-group tab {idx} missing"))
+        });
+        h.on(cx, w, |window, cx| crate::testing::click_at(window, tab_pos, cx));
+    }
+    // Cycle through top Developer tabs (Features, Codecs, Vendors, Logging, Debug)
+    for idx in 0..=4 {
+        let tab_pos = h.on(cx, w, |window, _| {
+            window
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    let p = format!("{:?}", e.path());
+                    p.contains("\"developer-tabs\"") && p.contains(&format!("Integer({idx})"))
+                })
+                .map(|e| e.bounds().center())
+                .unwrap_or_else(|| panic!("developer-tabs tab {idx} missing"))
+        });
+        h.on(cx, w, |window, cx| crate::testing::click_at(window, tab_pos, cx));
+    }
 }

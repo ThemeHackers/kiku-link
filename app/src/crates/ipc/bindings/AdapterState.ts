@@ -53,4 +53,9 @@ active?: ActiveAdapter | null,
  * Adapter > Share with Windows (experimental): where the shared radio
  * is; None before it first started in this session
  */
-shared_radio?: SharedRadioStatus | null, };
+shared_radio?: SharedRadioStatus | null, 
+/**
+ * Number of WinUSB driver assignment backup records stored on disk
+ * (adapters that can be restored in one step)
+ */
+recorded_drivers: number, };

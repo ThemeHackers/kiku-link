@@ -1097,10 +1097,16 @@ impl UsbTransport {
 }
 
 const MEDIATEK_VID: u16 = 0x0E8D;
+const ACTIONS_ATS2851: (u16, u16) = (0x10D7, 0xB012);
 
 /// A MediaTek controller: MediaTek's VID, or a module the selector lists
 fn is_mediatek(selector: &UsbSelector, vid: u16, pid: u16) -> bool {
     vid == MEDIATEK_VID || selector.mediatek.contains(&(vid, pid))
+}
+
+/// Controllers whose USB data toggle can desync if a running pipe is cleared
+fn keeps_toggle_on_clear(selector: &UsbSelector, vid: u16, pid: u16) -> bool {
+    is_mediatek(selector, vid, pid) || (vid, pid) == ACTIONS_ATS2851
 }
 
 /// GET_STATUS of an endpoint: halted, or no answer
@@ -1352,11 +1358,12 @@ impl HciBackend for UsbTransport {
         );
         // A halted endpoint or a data toggle left from an earlier session
         // keeps the controller from answering HCI Reset
-        // A MediaTek controller seems to keep its data toggle on a clear: a
-        // clear of a running pipe cost the first event after a restart
-        // (#86). Its pipes are cleared only when halted.
+        // MediaTek and Actions ATS2851 controllers seem to keep their data
+        // toggle on a clear: a clear of a running pipe cost the first event
+        // after a restart (#86). Their pipes are cleared only when halted.
         let mediatek = is_mediatek(&self.selector, vid, pid);
-        let keep = |addr: u8| mediatek && !halted(&interface, addr);
+        let preserve_toggle = keeps_toggle_on_clear(&self.selector, vid, pid);
+        let keep = |addr: u8| preserve_toggle && !halted(&interface, addr);
         for (name, r) in [
             ("event", (!keep(event_addr)).then(|| event_in.clear_halt().wait())),
             ("ACL in", (!keep(acl_in_addr)).then(|| acl_in.clear_halt().wait())),
@@ -2296,6 +2303,14 @@ mod tests {
         // Foxconn's VID is on other makers' chips too
         assert!(!is_mediatek(&sel, 0x0489, 0xE0C7));
         assert!(!is_mediatek(&UsbSelector::default(), 0x0489, 0xE0D8));
+    }
+
+    #[test]
+    fn keeps_toggle_for_mediatek_and_actions_ats2851() {
+        let sel = UsbSelector::default();
+        assert!(keeps_toggle_on_clear(&sel, 0x0E8D, 0x7925));
+        assert!(keeps_toggle_on_clear(&sel, 0x10D7, 0xB012));
+        assert!(!keeps_toggle_on_clear(&sel, 0x0A12, 0x0001));
     }
 
     #[test]

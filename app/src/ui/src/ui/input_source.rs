@@ -28,12 +28,13 @@
 //! The choices and warnings are worked out in ui_model::view::devices
 //! (input_source_view).
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Task, WeakEntity, Window,
     div, px,
 };
-use ipc::{AudioDevice, Device, MicProcessing, Profile};
+use ipc::{AudioDevice, Device, Method, MicProcessing, Profile};
 use ui_model::i18n::t;
 use ui_model::profile::HeadsetMode;
 use ui_model::t;
@@ -183,6 +184,108 @@ impl InputSource {
         )
         .detach();
     }
+
+    fn auto_configure_mic(&mut self, cx: &mut Context<Self>) {
+        let Some(v) = self.view(cx) else { return };
+        if self.busy.read(cx).0 {
+            return;
+        }
+        if let Some(prof) = v.entry.profile.as_ref() {
+            let name = prof.name.clone();
+            let busy = self.busy.clone();
+            busy.update(cx, |b, cx| {
+                b.0 = true;
+                cx.notify();
+            });
+            let task = app::request::<bool>(Method::AudioAutoConfigureMic { name: Some(name) }, cx);
+            cx.spawn(async move |_, cx: &mut AsyncApp| {
+                let res = task.await;
+                busy.update(cx, |b, cx| {
+                    b.0 = false;
+                    cx.notify();
+                });
+                cx.update(|cx| match res {
+                    Ok(true) => app::notify(t("ui.headset_mic_auto_configured"), app::NoticeKind::Info, cx),
+                    Ok(false) => app::notify(t("ui.headset_mic_no_output"), app::NoticeKind::Error, cx),
+                    Err(e) => app::notify(app::error_text(&e), app::NoticeKind::Error, cx),
+                });
+            })
+            .detach();
+        } else {
+            let task = self.save(
+                |p| {
+                    p.headset_mic = "auto".into();
+                    p.mic_muted = false;
+                },
+                cx,
+            );
+            cx.spawn(async move |_, cx: &mut AsyncApp| {
+                if task.await {
+                    cx.update(|cx| app::notify(t("ui.headset_mic_auto_configured"), app::NoticeKind::Info, cx));
+                }
+            })
+            .detach();
+        }
+    }
+
+    fn install_and_auto_configure(&mut self, cx: &mut Context<Self>) {
+        let Some(v) = self.view(cx) else { return };
+        if self.busy.read(cx).0 {
+            return;
+        }
+        let busy = self.busy.clone();
+        busy.update(cx, |b, cx| {
+            b.0 = true;
+            cx.notify();
+        });
+        let entry = v.entry.clone();
+        let profile_name = entry.profile.as_ref().map(|p| p.name.clone());
+        let install = app::request::<bool>(Method::AudioInstallVbCable, cx);
+        cx.spawn(async move |_, cx: &mut AsyncApp| {
+            let installed = install.await;
+            match installed {
+                Ok(true) => {
+                    if let Some(name) = profile_name {
+                        let _ = cx
+                            .update(|cx| app::request::<bool>(Method::AudioAutoConfigureMic { name: Some(name) }, cx))
+                            .await;
+                    } else {
+                        let created = cx
+                            .update(|cx| {
+                                save_headset_mic(
+                                    &entry,
+                                    |p| {
+                                        p.headset_mic = "auto".into();
+                                        p.mic_muted = false;
+                                    },
+                                    cx,
+                                )
+                            })
+                            .await;
+                        if created {
+                            let _ = cx
+                                .update(|cx| app::request::<bool>(Method::AudioAutoConfigureMic { name: None }, cx))
+                                .await;
+                        }
+                    }
+                    cx.update(|cx| {
+                        app::notify(t("ui.headset_mic_auto_configured"), app::NoticeKind::Info, cx);
+                    });
+                }
+                Ok(false) => {
+                    cx.update(|cx| app::notify(t("cables.restart"), app::NoticeKind::Info, cx));
+                }
+                Err(e) => {
+                    cx.update(|cx| app::notify(app::error_text(&e), app::NoticeKind::Error, cx));
+                }
+            }
+            busy.update(cx, |b, cx| {
+                b.0 = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
 }
 
 impl Render for InputSource {
@@ -306,7 +409,36 @@ impl Render for InputSource {
             .gap(theme::S3)
             .child(super::label_hint(t("capture.input_source"), t("ui.headset_mic_quality"), cx))
             .child(pick)
-            .when(v.no_output, |d| d.child(field_warn(t("ui.headset_mic_no_output"), false, cx)))
+            .when(v.no_output, |d| {
+                d.child(field_warn(t("ui.headset_mic_no_output"), false, cx)).child(
+                    div().flex().items_center().gap(theme::S2).child(
+                        super::button(
+                            format!("auto-mic-setup-{}", self.props.device.address),
+                            t("ui.headset_mic_install_auto"),
+                            super::ButtonKind::Strong,
+                        )
+                        .icon(icon(IconName::ArrowDownload))
+                        .loading(busy)
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, _, cx| this.install_and_auto_configure(cx))),
+                    ),
+                )
+            })
+            .when(!v.no_output && (off || v.chosen.is_empty() || v.loops || v.plays_default), |d| {
+                d.child(
+                    div().flex().items_center().gap(theme::S2).child(
+                        super::button(
+                            format!("auto-mic-configure-{}", self.props.device.address),
+                            t("ui.headset_mic_auto_configure"),
+                            super::ButtonKind::Default,
+                        )
+                        .icon(icon(IconName::Mic))
+                        .loading(busy)
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, _, cx| this.auto_configure_mic(cx))),
+                    ),
+                )
+            })
             .when(!off && !v.no_output && !v.loops, |d| {
                 d.child(
                     div().flex().items_center().justify_between().gap(theme::S2).child(

@@ -17,6 +17,7 @@ pub enum RouteName {
     Codecs,
     Devices,
     Diagnostics,
+    Processes,
     Mixer,
     Developer,
     Tools,
@@ -27,11 +28,12 @@ pub enum RouteName {
 }
 
 impl RouteName {
-    pub const ALL: [RouteName; 11] = [
+    pub const ALL: [RouteName; 12] = [
         RouteName::Home,
         RouteName::Codecs,
         RouteName::Devices,
         RouteName::Diagnostics,
+        RouteName::Processes,
         RouteName::Mixer,
         RouteName::Developer,
         RouteName::Tools,
@@ -47,6 +49,7 @@ impl RouteName {
             RouteName::Codecs => "codecs",
             RouteName::Devices => "devices",
             RouteName::Diagnostics => "diagnostics",
+            RouteName::Processes => "processes",
             RouteName::Mixer => "mixer",
             RouteName::Developer => "developer",
             RouteName::Tools => "tools",
@@ -309,6 +312,7 @@ mod tests {
     fn routes() {
         assert_eq!(parse_route("#/adapter/afh"), Route { name: RouteName::Adapter, arg: Some(AdapterSection::Afh) });
         assert_eq!(parse_route("settings"), RouteName::Settings.into());
+        assert_eq!(parse_route("processes"), RouteName::Processes.into());
         assert_eq!(parse_route("#/profiles"), RouteName::Codecs.into());
         assert_eq!(parse_route("nowhere"), RouteName::Home.into());
         assert_eq!(parse_route("home/afh"), RouteName::Home.into());

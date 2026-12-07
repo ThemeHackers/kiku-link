@@ -460,13 +460,19 @@ pub struct Settings {
     #[serde(skip_serializing)]
     pub max_media_payload: Option<i64>,
 
-    /// Local LM Studio OpenAI-compatible server base URL; empty defaults to
+    /// Local OpenAI-compatible AI server base URL; empty defaults to
     /// `http://127.0.0.1:1234`
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub lm_studio_url: String,
-    /// Preferred LM Studio model id; empty auto-selects the first loaded model
+    /// Preferred OpenAI-compatible model id; empty auto-selects the first loaded model
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub lm_studio_model: String,
+    /// Optional API key for OpenAI-compatible endpoints (never exported in diagnostics)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lm_studio_api_key: String,
+    /// Automatically restore recorded WinUSB adapters back to Windows Bluetooth on exit
+    #[serde(default)]
+    pub auto_restore_driver: bool,
     /// Promoted end-user toggle: match sample rate & bit depth to Windows output
     #[serde(default)]
     pub match_source: bool,
@@ -482,6 +488,15 @@ pub struct Settings {
     /// Per-application automatic EQ / low-latency rules while streaming
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub app_rules: Vec<ipc::AppRule>,
+    /// OS scheduling priority class for KikuLink core and worker processes
+    #[serde(default)]
+    pub process_priority: ipc::ProcessPriority,
+    /// Disable Windows Power Throttling (EcoQoS) on core and worker processes
+    #[serde(default = "default_true")]
+    pub disable_power_throttling: bool,
+    /// Minutes after hiding the UI window before the UI auto-exits (0 = stay resident in tray)
+    #[serde(default = "default_ui_idle_exit_minutes")]
+    pub ui_idle_exit_minutes: u32,
 
     /// Keys of other versions, kept as they are
     #[serde(flatten)]
@@ -607,6 +622,15 @@ fn default_mic_ducking_percent() -> u8 {
     50
 }
 
+pub fn default_ui_idle_exit_minutes() -> u32 {
+    3
+}
+
+/// Clamps the UI idle auto-exit timeout to a safe range (`0..=240` minutes; `0` = stay in tray).
+pub fn normalize_ui_idle_exit_minutes(minutes: u32) -> u32 {
+    minutes.min(240)
+}
+
 /// "dark", "light" or "system"; anything else is dark, as v1 read it
 pub fn normalize_theme(theme: &str) -> &'static str {
     match theme {
@@ -716,11 +740,16 @@ impl Default for Settings {
             max_media_payload: None,
             lm_studio_url: String::new(),
             lm_studio_model: String::new(),
+            lm_studio_api_key: String::new(),
+            auto_restore_driver: false,
             match_source: false,
             idle_disconnect_minutes: 0,
             mic_ducking_enabled: false,
             mic_ducking_percent: default_mic_ducking_percent(),
             app_rules: Vec::new(),
+            process_priority: ipc::ProcessPriority::default(),
+            disable_power_throttling: true,
+            ui_idle_exit_minutes: default_ui_idle_exit_minutes(),
             other: BTreeMap::new(),
         }
     }
@@ -767,6 +796,7 @@ impl Settings {
                 s.ui_style = normalize_ui_style(&s.ui_style).into();
                 s.glass_backdrop = normalize_glass_backdrop(&s.glass_backdrop).into();
                 s.glass_tone = normalize_glass_tone(&s.glass_tone).into();
+                s.ui_idle_exit_minutes = normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
                 s.other.remove("mute_output");
                 // No longer a choice (issue #86)
                 s.other.remove("remember_volume");
@@ -1286,6 +1316,27 @@ mod tests {
         assert_eq!(fallback.ui_style, UI_STYLE_GLASS);
         assert_eq!(fallback.glass_backdrop, GLASS_BACKDROP_ACRYLIC);
         assert_eq!(fallback.glass_tone, GLASS_TONE_NEUTRAL);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn process_settings_default_and_clamp() {
+        let def = Settings::default();
+        assert_eq!(def.process_priority, ipc::ProcessPriority::Normal);
+        assert!(def.disable_power_throttling);
+        assert_eq!(def.ui_idle_exit_minutes, 3);
+
+        let dir = std::env::temp_dir().join(format!("kikulink-proc-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            Settings::path(&dir),
+            r#"{"process_priority":"high","disable_power_throttling":false,"ui_idle_exit_minutes":999}"#,
+        )
+        .unwrap();
+        let loaded = Settings::load(&dir);
+        assert_eq!(loaded.process_priority, ipc::ProcessPriority::High);
+        assert!(!loaded.disable_power_throttling);
+        assert_eq!(loaded.ui_idle_exit_minutes, 240);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

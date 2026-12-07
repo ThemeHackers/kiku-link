@@ -494,6 +494,8 @@ mod tests {
             bt_version: None,
             windows_name: None,
             driver_firmware: None,
+            windows_paired_hid: 0,
+            windows_paired_audio: 0,
         }
     }
 

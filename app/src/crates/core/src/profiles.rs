@@ -1142,6 +1142,44 @@ pub fn fill_mic_outputs(list: &mut [Profile], cables: &Cables, default_output_id
     changed
 }
 
+/// Automatically routes a target profile (or all saved profiles when `target_name` is `None`)
+/// to an installed virtual cable (`VB-CABLE` / `Hi-Fi Cable`) and enables Smart Auto-Mic (`"auto"`)
+/// if headset mic was `"off"`. Returns `(changed_count, cable_available)`.
+pub fn auto_configure_mic(
+    list: &mut [Profile],
+    cables: &Cables,
+    default_output_id: &str,
+    target_name: Option<&str>,
+) -> (usize, bool) {
+    let mut changed = 0;
+    let mut any_cable = cables.vb.is_some() || cables.hifi.is_some();
+    for p in list.iter_mut() {
+        if target_name.is_some_and(|t| p.name != t) {
+            continue;
+        }
+        let Some(cable) = cables.mic_for(&p.source(), default_output_id).cloned() else {
+            continue;
+        };
+        any_cable = true;
+        let was_off = HeadsetMic::parse(&p.headset_mic) == HeadsetMic::Off;
+        let current_is_cable =
+            !p.mic_device_id.is_empty() && (is_vb_cable(&p.mic_device_name, true) || is_hifi_cable(&p.mic_device_name));
+        let mut modified = false;
+        if p.mic_device_id.is_empty() || (!current_is_cable && target_name.is_some()) {
+            give_mic(p, &cable);
+            modified = true;
+        }
+        if was_off && (target_name.is_some() || modified) {
+            p.headset_mic = "auto".into();
+            modified = true;
+        }
+        if modified {
+            changed += 1;
+        }
+    }
+    (changed, any_cable)
+}
+
 /// The sound the rules give with the cables there
 #[derive(Clone, Copy)]
 enum Sound<'a> {

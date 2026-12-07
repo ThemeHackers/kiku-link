@@ -694,6 +694,33 @@ pub fn start(name: &str) -> io::Result<()> {
     }
 }
 
+/// Starts the service `name` and waits up to `wait` until it reports `SERVICE_RUNNING`.
+pub fn start_and_wait(name: &str, wait: Duration) -> io::Result<()> {
+    use windows::Win32::System::Services::{SERVICE_RUNNING, SERVICE_START, StartServiceW};
+    let service =
+        open_service(name, SERVICE_START | SERVICE_QUERY_STATUS)?.ok_or_else(|| io::Error::from_raw_os_error(1060))?;
+    // SAFETY: an open handle with SERVICE_START; no arguments.
+    match unsafe { StartServiceW(service.0, None) } {
+        Ok(()) => {}
+        Err(e) if (e.code().0 & 0xFFFF) == ERROR_SERVICE_ALREADY_RUNNING => {}
+        Err(e) => return Err(io_err(e)),
+    }
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        let mut status = SERVICE_STATUS::default();
+        // SAFETY: an open handle with SERVICE_QUERY_STATUS; valid out pointer.
+        unsafe { QueryServiceStatus(service.0, &mut status) }.map_err(io_err)?;
+        if status.dwCurrentState == SERVICE_RUNNING {
+            return Ok(());
+        }
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the service did not start"));
+        }
+        std::thread::sleep(STOP_POLL.min(deadline.saturating_duration_since(now)));
+    }
+}
+
 /// Stops the service `name` and waits up to `wait` until it reports
 /// stopped. Ok(false): there is no such service. Needs an administrator.
 pub fn stop(name: &str, wait: Duration) -> io::Result<bool> {

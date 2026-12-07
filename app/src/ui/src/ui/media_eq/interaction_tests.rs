@@ -611,3 +611,35 @@ fn ai_eq_generator_applies_filters_and_enables_eq(cx: &mut TestAppContext) {
     assert!((bands[0].gain - 4.0).abs() < 0.1);
     assert!(cx.read(|cx| e.read(cx).ai_note.as_deref() == Some("Warm deep bass with crisp vocals.")));
 }
+
+#[gpui_kit::test]
+fn autoeq_browser_loads_profile_and_applies(cx: &mut TestAppContext) {
+    let _guard = host::mock_autoeq(
+        Some(Box::new(|_| {
+            Ok("- [Test Phones](./oratory1990/over-ear/Test%20Phones) by oratory1990\n\
+                - [HD 650](./oratory1990/over-ear/Sennheiser%20HD%20650) by oratory1990\n"
+                .into())
+        })),
+        Some(Box::new(|rel, url| {
+            assert_eq!(rel, "oratory1990/over-ear/Test%20Phones");
+            assert!(url.ends_with("/Test%20Phones/Test%20Phones%20ParametricEQ.txt"));
+            Ok("Preamp: -4.2 dB\n\
+                Filter 1: ON PK Fc 105 Hz Gain 4.2 dB Q 0.71\n\
+                Filter 2: ON PK Fc 3000 Hz Gain 2.0 dB Q 1.40\n"
+                .into())
+        })),
+    );
+    let (mut h, w, e) = open(cx, json!({"enabled": false, "bands": []}), true);
+    h.on(cx, w, |window, cx| window.click("eq-autoeq-toggle", cx));
+    assert!(cx.read(|cx| e.read(cx).autoeq_open));
+    assert_eq!(cx.read(|cx| e.read(cx).autoeq_query.read(cx).value().to_string()), "Test Phones");
+    h.on(cx, w, |window, cx| window.click("autoeq-pick-0", cx));
+    assert_eq!(saves(&h), 0, "AutoEq profile previews first before Apply");
+    h.on(cx, w, |window, cx| window.click("eq-ai-apply", cx));
+    assert_eq!(saves(&h), 1, "Apply persists AutoEq profile");
+    assert_eq!(h.last_saved()["media_eq"]["enabled"], true);
+    let bands = saved_bands(&h);
+    assert_eq!(bands.len(), 2);
+    assert!((bands[0].frequency - 105.0).abs() < 0.1);
+    assert!((bands[0].gain - 4.2).abs() < 0.1);
+}

@@ -481,12 +481,13 @@ impl Measure {
         let settings = self.settings_lines(cx);
         let summary_line =
             summary_log_line(&self.summary, codec_band(&st).as_ref(), self.recorder_delay(cx), analysis().edge_db);
-        let (base_url, model, lang) = ai::settings_config(cx);
+        let ai_cfg = ai::settings_config(cx);
         let mask = crate::screens::diagnostics::shared::mask(cx);
-        let prompt = build_measure_prompt(&settings, &summary_line, &lang, mask);
+        let prompt = build_measure_prompt(&settings, &summary_line, &ai_cfg.lang, mask);
         let req = LmStudioRequest {
-            base_url,
-            model,
+            base_url: ai_cfg.base_url,
+            api_key: ai_cfg.api_key,
+            model: ai_cfg.model,
             system: prompt.system,
             user: prompt.user,
             temperature: 0.2,

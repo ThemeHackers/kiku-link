@@ -154,6 +154,11 @@ impl Core {
         self.connected() && self.store.snap.is_some()
     }
 
+    /// Whether the connected core supports an IPC capability from `Welcome`
+    pub fn supports(&self, feature: &str) -> bool {
+        self.store.supports(feature)
+    }
+
     /// Sends a request -> its result. The task may be dropped: the request
     /// is sent all the same, only the answer goes nowhere.
     pub fn request<R: DeserializeOwned + Send + 'static>(
@@ -177,8 +182,10 @@ impl Core {
     // ---- From the connection ------------------------------------------------
 
     pub fn on_message(&mut self, m: ServerMessage, cx: &mut Context<Self>) {
+        let is_welcome = matches!(m, ServerMessage::Welcome { .. });
         let applied = self.store.on_message(m);
         match applied.change {
+            Change::Nothing if is_welcome => cx.notify(),
             Change::Nothing => {}
             Change::State => cx.notify(),
             Change::Link => cx.emit(CoreEvent::Link),
@@ -193,6 +200,9 @@ impl Core {
     pub fn on_status(&mut self, status: ConnStatus, cx: &mut Context<Self>) {
         let was = self.connected();
         self.conn = status;
+        if !self.connected() {
+            self.store.clear_features();
+        }
         cx.notify();
         if self.connected() && !was {
             // A window opened after Hello missed the snapshot; on a fresh

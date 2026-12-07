@@ -230,12 +230,132 @@ impl Transport for Demo {
                     {"address": "F3:11:22:33:44:55", "name": "MX Keys", "rssi": -63, "rssi_min": -66, "rssi_max": -60, "samples": 4, "tx_power": -4, "company_id": 0x01DA, "appearance": 0x03C1, "random": true, "connectable": true},
                     {"address": "5A:01:02:03:04:05", "name": "", "rssi": -78, "rssi_min": -82, "rssi_max": -75, "samples": 2, "tx_power": null, "company_id": 0x004C, "appearance": 0, "random": true, "connectable": false}
                 ])),
+                None if other == "app.processes" => {
+                    let snap = self.snapshot.lock().map(|s| s.clone()).unwrap_or(Value::Null);
+                    Ok(demo_processes(&snap))
+                }
+                None if other == "app.cleanup_orphans" => Ok(json!({
+                    "terminated_pids": [24088],
+                    "failed_pids": []
+                })),
+                None if other == "app.terminate_process" => {
+                    let pid = params.as_ref().and_then(|p| p.get("pid")).and_then(Value::as_u64).unwrap_or(0);
+                    Ok(json!({
+                        "terminated_pids": [pid],
+                        "failed_pids": []
+                    }))
+                }
+                None if other == "app.restart_core" => Ok(Value::Null),
+                None if other == "secondary.restart" => {
+                    let id = params.as_ref().and_then(|p| p.get("id")).and_then(Value::as_str).unwrap_or("sec-1");
+                    Ok(json!({
+                        "id": id,
+                        "adapter_id": "USB\\VID_0A12&PID_0001\\2",
+                        "adapter_name": "CSR8510 A10 #2",
+                        "profile_name": "WH-1000XM5 (LDAC)",
+                        "device_address": "11:22:33:44:55:66",
+                        "device_name": "WH-1000XM5",
+                        "codec": "LDAC",
+                        "state": "streaming",
+                        "volume": 100,
+                        "bitrate_kbps": 990,
+                        "error": null
+                    }))
+                }
                 None => Err(ErrorInfo { code: "demo".into(), message: Msg::new("") }),
             },
         };
         let _ = tx.send(answer);
         rx
     }
+}
+
+fn demo_processes(snapshot: &Value) -> Value {
+    let prio = snapshot.pointer("/settings/process_priority").and_then(Value::as_str).unwrap_or("normal");
+    let throttling_off =
+        snapshot.pointer("/settings/disable_power_throttling").and_then(Value::as_bool).unwrap_or(true);
+    json!({
+        "timestamp_ms": 1700000000000u64,
+        "core_pid": 14200,
+        "service_mode": false,
+        "service": {
+            "installed": false,
+            "state": "not_installed",
+            "pid": null,
+            "start_type": "none",
+            "service_name": "KikuLink",
+            "binary_path": null,
+            "running_as_service": false
+        },
+        "processes": [
+            {
+                "pid": 14200,
+                "parent_pid": 1200,
+                "exe_name": "kikulink-core.exe",
+                "role": "core",
+                "is_primary": true,
+                "is_orphan": false,
+                "can_terminate": false,
+                "can_restart": true,
+                "session_id": 1,
+                "threads": 14,
+                "working_set_bytes": 46 * 1024 * 1024,
+                "private_bytes": 28 * 1024 * 1024,
+                "cpu_percent": 1.4,
+                "cpu_time_ms": 18240,
+                "uptime_secs": 3720,
+                "priority": prio,
+                "power_throttling_disabled": throttling_off,
+                "image_path": r"C:\Program Files\KikuLink\kikulink-core.exe",
+                "args_summary": "--background"
+            },
+            {
+                "pid": 15812,
+                "parent_pid": 14200,
+                "exe_name": "kikulink.exe",
+                "role": "ui",
+                "is_primary": true,
+                "is_orphan": false,
+                "can_terminate": false,
+                "can_restart": true,
+                "session_id": 1,
+                "threads": 11,
+                "working_set_bytes": 92 * 1024 * 1024,
+                "private_bytes": 68 * 1024 * 1024,
+                "cpu_percent": 0.6,
+                "cpu_time_ms": 5110,
+                "uptime_secs": 410,
+                "priority": "normal",
+                "power_throttling_disabled": false,
+                "image_path": r"C:\Program Files\KikuLink\kikulink.exe",
+                "args_summary": null
+            },
+            {
+                "pid": 24088,
+                "parent_pid": 99999,
+                "exe_name": "kikulink-core.exe",
+                "role": "orphan",
+                "is_primary": false,
+                "is_orphan": true,
+                "can_terminate": true,
+                "can_restart": false,
+                "session_id": 1,
+                "threads": 4,
+                "working_set_bytes": 14 * 1024 * 1024,
+                "private_bytes": 9 * 1024 * 1024,
+                "cpu_percent": 0.0,
+                "cpu_time_ms": 120,
+                "uptime_secs": 860,
+                "priority": "normal",
+                "power_throttling_disabled": false,
+                "image_path": r"C:\Program Files\KikuLink\kikulink-core.exe",
+                "args_summary": "--stream-worker --adapter-id USB\\OLD --profile OldProfile"
+            }
+        ],
+        "total_working_set_bytes": 152 * 1024 * 1024,
+        "total_cpu_percent": 2.0,
+        "orphan_count": 1
+    })
 }
 
 #[cfg(test)]

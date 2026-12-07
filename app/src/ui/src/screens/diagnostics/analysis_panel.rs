@@ -37,11 +37,12 @@ impl AnalysisPanel {
     }
 
     fn diagnose_telemetry(&self, assessment: TelemetryAssessment, window: &mut Window, cx: &mut Context<Self>) {
-        let (base_url, model, lang) = ai::settings_config(cx);
-        let prompt = build_telemetry_prompt(&assessment, &lang, shared(cx).mask);
+        let ai_cfg = ai::settings_config(cx);
+        let prompt = build_telemetry_prompt(&assessment, &ai_cfg.lang, shared(cx).mask);
         let req = LmStudioRequest {
-            base_url,
-            model,
+            base_url: ai_cfg.base_url,
+            api_key: ai_cfg.api_key,
+            model: ai_cfg.model,
             system: prompt.system,
             user: prompt.user,
             temperature: 0.2,

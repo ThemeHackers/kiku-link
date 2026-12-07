@@ -307,8 +307,9 @@ static TRAY: OnceLock<Arc<Tray>> = OnceLock::new();
 /// Streaming stops, the UI closes (event ui_close) and the tray icon goes
 /// until KikuLink is started again ([`user_returned`]). Keyboards and
 /// mice keep working: their input needs the core, not the UI.
-pub(crate) fn close_for_user(state: &CoreState) {
+pub(crate) fn close_for_user(state: &Arc<CoreState>) {
     tracing::info!("exit: streaming stops and the UI and the tray close; the service keeps running");
+    state.auto_restore_on_exit();
     state.stop();
     state.publish(ipc::Event::UiClose);
     if let Some(t) = TRAY.get() {
@@ -362,9 +363,12 @@ impl TrayCore for Core {
     fn quit(&self) {
         // Service mode: Windows starts and stops the service
         if kikulink_core::paths::service_mode() {
-            self.with(|s| close_for_user(s));
+            self.with(close_for_user);
         } else {
-            self.with(|s| s.quit());
+            self.with(|s| {
+                s.auto_restore_on_exit();
+                s.quit();
+            });
         }
     }
 
@@ -516,7 +520,9 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
             .expect("spawning the wireless watch thread");
     }
     state.apply_resync_hotkey();
-    state.service.apply_low_latency(state.service.settings().le_audio_low_latency);
+    let initial_settings = state.service.settings();
+    state.service.apply_low_latency(initial_settings.le_audio_low_latency);
+    crate::processes::apply_self_tuning(initial_settings.process_priority, initial_settings.disable_power_throttling);
     {
         let state = state.clone();
         std::thread::Builder::new()

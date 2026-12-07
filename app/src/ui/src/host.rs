@@ -11,7 +11,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 pub use ui_host::lm_studio::{
     ChatReply as LmStudioReply, ChatRequest as LmStudioRequest, DEFAULT_BASE_URL as LM_STUDIO_DEFAULT_URL,
-    LmStudioError,
+    LLAMA_CPP_BASE_URL, LmStudioError, OLLAMA_BASE_URL,
 };
 use ui_host::service::{Outcome, Route};
 use ui_host::uninstall::{UninstallOutcome as HostUninstallOutcome, UninstallPlan as HostUninstallPlan};
@@ -80,6 +80,9 @@ pub enum ServiceAction {
     Install,
     Update,
     Remove,
+    Start,
+    Stop,
+    Restart,
 }
 
 /// How a set-up ended
@@ -272,9 +275,13 @@ pub fn open_text_file(cx: &App) -> Task<Result<Option<String>, String>> {
 }
 
 #[cfg(test)]
-type ModelsMock = Box<dyn Fn(&str) -> Result<Vec<String>, LmStudioError> + Send + Sync>;
+type ModelsMock = Box<dyn Fn(&str, &str) -> Result<Vec<String>, LmStudioError> + Send + Sync>;
 #[cfg(test)]
 type ChatMock = Box<dyn Fn(&LmStudioRequest) -> Result<LmStudioReply, LmStudioError> + Send + Sync>;
+#[cfg(test)]
+type AutoEqIndexMock = Box<dyn Fn(bool) -> Result<String, String> + Send + Sync>;
+#[cfg(test)]
+type AutoEqProfileMock = Box<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync>;
 
 #[cfg(test)]
 static LM_STUDIO_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -282,6 +289,10 @@ static LM_STUDIO_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static MODELS_MOCK: std::sync::Mutex<Option<ModelsMock>> = std::sync::Mutex::new(None);
 #[cfg(test)]
 static CHAT_MOCK: std::sync::Mutex<Option<ChatMock>> = std::sync::Mutex::new(None);
+#[cfg(test)]
+static AUTOEQ_INDEX_MOCK: std::sync::Mutex<Option<AutoEqIndexMock>> = std::sync::Mutex::new(None);
+#[cfg(test)]
+static AUTOEQ_PROFILE_MOCK: std::sync::Mutex<Option<AutoEqProfileMock>> = std::sync::Mutex::new(None);
 
 /// RAII test guard that serializes and clears LM Studio mocks across parallel GPUI tests.
 #[cfg(test)]
@@ -294,10 +305,12 @@ impl Drop for LmStudioMockGuard {
     fn drop(&mut self) {
         *MODELS_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *CHAT_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *AUTOEQ_INDEX_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *AUTOEQ_PROFILE_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
-/// Test hook: replaces live LM Studio HTTP calls inside GPUI tests until the guard drops.
+/// Test hook: replaces live OpenAI-compatible HTTP calls inside GPUI tests until the guard drops.
 #[cfg(test)]
 pub fn mock_lm_studio(models: Option<ModelsMock>, chat: Option<ChatMock>) -> LmStudioMockGuard {
     let lock = LM_STUDIO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -306,19 +319,28 @@ pub fn mock_lm_studio(models: Option<ModelsMock>, chat: Option<ChatMock>) -> LmS
     LmStudioMockGuard { _lock: lock }
 }
 
-/// Fetches models loaded in LM Studio (`GET /v1/models`).
-pub fn lm_studio_models(base_url: String, cx: &App) -> Task<Result<Vec<String>, LmStudioError>> {
+/// Test hook: replaces live AutoEq index & profile HTTP calls inside GPUI tests until the guard drops.
+#[cfg(test)]
+pub fn mock_autoeq(index: Option<AutoEqIndexMock>, profile: Option<AutoEqProfileMock>) -> LmStudioMockGuard {
+    let lock = LM_STUDIO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    *AUTOEQ_INDEX_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = index;
+    *AUTOEQ_PROFILE_MOCK.lock().unwrap_or_else(|e| e.into_inner()) = profile;
+    LmStudioMockGuard { _lock: lock }
+}
+
+/// Fetches models loaded in an OpenAI-compatible AI server (`GET /v1/models`).
+pub fn lm_studio_models(base_url: String, api_key: String, cx: &App) -> Task<Result<Vec<String>, LmStudioError>> {
     #[cfg(test)]
     if let Some(mock) = MODELS_MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        return Task::ready(mock(&base_url));
+        return Task::ready(mock(&base_url, &api_key));
     }
-    let rx = ui_host::lm_studio::list_models(base_url);
+    let rx = ui_host::lm_studio::list_models(base_url, api_key);
     cx.background_spawn(async move {
         rx.await.unwrap_or_else(|_| Err(LmStudioError::Unreachable("request cancelled".into())))
     })
 }
 
-/// Sends a chat completion request to LM Studio (`POST /v1/chat/completions`).
+/// Sends a chat completion request (`POST /v1/chat/completions`).
 pub fn lm_studio_chat(req: LmStudioRequest, cx: &App) -> Task<Result<LmStudioReply, LmStudioError>> {
     #[cfg(test)]
     if let Some(mock) = CHAT_MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
@@ -328,6 +350,33 @@ pub fn lm_studio_chat(req: LmStudioRequest, cx: &App) -> Task<Result<LmStudioRep
     cx.background_spawn(async move {
         rx.await.unwrap_or_else(|_| Err(LmStudioError::Unreachable("request cancelled".into())))
     })
+}
+
+/// Fetches (or loads cached) AutoEq `results/INDEX.md` catalog markdown.
+pub fn autoeq_index(force_refresh: bool, cx: &App) -> Task<Result<String, String>> {
+    #[cfg(test)]
+    if let Some(mock) = AUTOEQ_INDEX_MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Task::ready(mock(force_refresh));
+    }
+    let rx = ui_host::autoeq::fetch_index(force_refresh);
+    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("request cancelled".into())) })
+}
+
+/// Fetches (or loads cached) an AutoEq `ParametricEQ.txt` file.
+pub fn autoeq_profile(rel_path: String, url: String, cx: &App) -> Task<Result<String, String>> {
+    #[cfg(test)]
+    if let Some(mock) = AUTOEQ_PROFILE_MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Task::ready(mock(&rel_path, &url));
+    }
+    let rx = ui_host::autoeq::fetch_profile(rel_path, url);
+    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("request cancelled".into())) })
+}
+
+/// Stops the UI process cleanly and schedules an immediate clean relaunch
+/// without touching the core process or Bluetooth stream.
+pub fn restart_ui(cx: &mut App) {
+    ui_host::recovery::schedule_user_relaunch(Vec::new());
+    cx.quit();
 }
 
 /// Puts `text` on the clipboard
@@ -366,6 +415,9 @@ pub fn service_setup(action: ServiceAction, remove_data: bool, cx: &App) -> Task
         ServiceAction::Install => "install",
         ServiceAction::Update => "update",
         ServiceAction::Remove => "remove",
+        ServiceAction::Start => "start",
+        ServiceAction::Stop => "stop",
+        ServiceAction::Restart => "restart",
     };
     let rx = host.service_setup(action.to_owned(), remove_data);
     cx.background_spawn(async move {

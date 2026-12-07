@@ -371,6 +371,7 @@ impl RenderOnce for ServiceConnectionNotice {
         };
         let update = {
             let setup = setup.clone();
+            let action = if self.stopped { ServiceAction::Start } else { ServiceAction::Update };
             ui::button(
                 "service-update",
                 if self.stopped { t("ui.service.start") } else { t("ui.service.update") },
@@ -378,7 +379,7 @@ impl RenderOnce for ServiceConnectionNotice {
             )
             .icon(icon(IconName::Shield))
             .loading(busy)
-            .on_click(move |_, _, cx| ServiceSetup::run(&setup, ServiceAction::Update, false, cx).detach())
+            .on_click(move |_, _, cx| ServiceSetup::run(&setup, action, false, cx).detach())
         };
         let remove = {
             let state = state.clone();

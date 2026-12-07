@@ -13,8 +13,11 @@ use ipc::{AclPacket, EncodeLoad, Event, IsoCounters, LinkCounters, LinkSample, L
 use kikulink_core::{Service, ServiceOptions};
 
 use crate::state::{link_details, remote_chip};
+use std::os::windows::process::CommandExt;
+use std::process::Stdio;
 use tao::event::{Event as TaoEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::platform::run_return::EventLoopExtRunReturn;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use win_sys::notify::{Balloon, BalloonIcon, ClickAction, TrayNotifier};
@@ -30,6 +33,7 @@ enum UserEvent {
     Click,
     QuickSettingsOpened,
     Balloon(BalloonRequest),
+    Restart,
     Quit,
 }
 
@@ -552,7 +556,22 @@ pub(crate) fn run_at_full_speed() {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
     let background = args.iter().any(|a| a == "--background" || a == "--minimized");
+    if let Some(pos) = args.iter().position(|a| a == "--after-restart")
+        && let Some(pid_str) = args.get(pos + 1)
+        && let Ok(old_pid) = pid_str.parse::<u32>()
+    {
+        for _ in 0..200 {
+            let still_running = win_sys::process::processes().is_ok_and(|list| list.iter().any(|p| p.pid == old_pid));
+            if !still_running {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
     // The service and a per-user core never share the adapter. The Run
     // value and the UI's start of this core end here; the service's agent
     // shows the tray instead.
@@ -562,7 +581,7 @@ pub fn run(args: &[String]) -> i32 {
         return EXIT_SERVICE_HOSTS;
     }
     run_at_full_speed();
-    let _instance = match win_sys::single_instance::SingleInstance::acquire(&ipc::core_mutex_name()) {
+    let instance = match win_sys::single_instance::SingleInstance::acquire(&ipc::core_mutex_name()) {
         Ok(Some(g)) => g,
         Ok(None) => {
             // Already running: a start from the shortcut opens the UI
@@ -586,7 +605,7 @@ pub fn run(args: &[String]) -> i32 {
     let replaces_v1 = ipc::instance_suffix().is_empty();
     let v1_guard = if replaces_v1 { replace_v1() } else { None };
     let watches_v1 = replaces_v1 && v1_guard.is_none();
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
     let (tx, rx) = mpsc::channel();
@@ -629,9 +648,17 @@ pub fn run(args: &[String]) -> i32 {
     };
     // A missing Run value, v1's, or one naming a copy of the core that is gone
     state.refresh_autostart(replaces_v1);
-    // Settings > Shortcut keys and low-latency mode
+    // Settings > Shortcut keys and low-latency mode + OS process tuning
     state.apply_resync_hotkey();
-    state.service.apply_low_latency(state.service.settings().le_audio_low_latency);
+    let initial_settings = state.service.settings();
+    state.service.apply_low_latency(initial_settings.le_audio_low_latency);
+    crate::processes::apply_self_tuning(initial_settings.process_priority, initial_settings.disable_power_throttling);
+    {
+        let p = proxy.clone();
+        state.set_restart_handler(Box::new(move || {
+            let _ = p.send_event(UserEvent::Restart);
+        }));
+    }
     {
         let state = state.clone();
         std::thread::Builder::new()
@@ -664,9 +691,12 @@ pub fn run(args: &[String]) -> i32 {
             })
             .expect("spawning the service event thread");
     }
-    {
+    let restart_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let ipc_stop = Arc::new(tokio::sync::Notify::new());
+    let ipc_thread = {
         let state = state.clone();
         let quit = proxy.clone();
+        let ipc_stop_rx = Arc::clone(&ipc_stop);
         std::thread::Builder::new()
             .name("ipc".into())
             .spawn(move || {
@@ -692,14 +722,22 @@ pub fn run(args: &[String]) -> i32 {
                             return;
                         }
                     };
-                    if let Err(e) = crate::server::serve(state, name, old_name).await {
-                        tracing::error!("IPC server: {e}");
-                        let _ = quit.send_event(UserEvent::Quit);
+                    tokio::select! {
+                        r = crate::server::serve(state, name, old_name) => {
+                            if let Err(e) = r {
+                                tracing::error!("IPC server: {e}");
+                                let _ = quit.send_event(UserEvent::Quit);
+                            }
+                        }
+                        _ = ipc_stop_rx.notified() => {
+                            tracing::debug!("IPC server stopping for exit/restart");
+                        }
                     }
                 });
+                rt.shutdown_timeout(Duration::from_millis(200));
             })
-            .expect("spawning the IPC thread");
-    }
+            .expect("spawning the IPC thread")
+    };
     {
         let p = proxy.clone();
         MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
@@ -721,7 +759,10 @@ pub fn run(args: &[String]) -> i32 {
     // Balloons from the tray icon; on this thread (not Send)
     let mut notifier: Option<TrayNotifier> = None;
     let mut view: Option<TrayView> = None;
-    event_loop.run(move |event, _, control_flow| {
+    let mut exiting = false;
+    let restart_loop = Arc::clone(&restart_flag);
+    let ipc_stop_loop = Arc::clone(&ipc_stop);
+    let exit_code = event_loop.run_return(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             TaoEvent::NewEvents(StartCause::Init) => {
@@ -782,7 +823,23 @@ pub fn run(args: &[String]) -> i32 {
             TaoEvent::UserEvent(UserEvent::Menu(id)) => match id.as_str() {
                 "open" => launch_ui(None),
                 "disconnect" => state.stop(),
-                "exit" => state.quit(),
+                "exit" => {
+                    if !exiting {
+                        exiting = true;
+                        let s = state.clone();
+                        if std::thread::Builder::new()
+                            .name("tray-exit".into())
+                            .spawn(move || {
+                                s.auto_restore_on_exit();
+                                s.quit();
+                            })
+                            .is_err()
+                        {
+                            state.auto_restore_on_exit();
+                            state.quit();
+                        }
+                    }
+                }
                 other => {
                     if let Some(mode) = view.as_ref().and_then(|v| noise_mode_of(v, other)) {
                         if !state.service.set_noise_control(mode) {
@@ -798,17 +855,46 @@ pub fn run(args: &[String]) -> i32 {
                     }
                 }
             },
+            TaoEvent::UserEvent(UserEvent::Restart) => {
+                tracing::info!("restarting core process");
+                notifier = None;
+                tray = None;
+                service.shutdown();
+                restart_loop.store(true, std::sync::atomic::Ordering::Release);
+                ipc_stop_loop.notify_waiters();
+                *control_flow = ControlFlow::Exit;
+            }
             TaoEvent::UserEvent(UserEvent::Quit) => {
                 tracing::info!("exiting");
                 notifier = None;
                 tray = None;
                 // Streaming stops and the adapter is released before exit
                 service.shutdown();
+                ipc_stop_loop.notify_waiters();
                 *control_flow = ControlFlow::Exit;
             }
             _ => {}
         }
-    })
+    });
+    let _ = ipc_thread.join();
+    drop(instance);
+    drop(old_core_guard);
+    drop(v1_guard);
+    if restart_flag.load(std::sync::atomic::Ordering::Acquire)
+        && let Ok(exe) = std::env::current_exe()
+    {
+        let pid_str = std::process::id().to_string();
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(["--background", "--after-restart", &pid_str])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        if let Err(e) = cmd.spawn() {
+            tracing::warn!("relaunching core after restart failed: {e}");
+        }
+    }
+    exit_code
 }
 
 #[cfg(test)]

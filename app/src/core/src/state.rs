@@ -216,11 +216,15 @@ pub struct CoreState {
     /// ([`CoreState::watch_cables`], for [`CABLES_SETTLE`])
     cables_came: Mutex<Option<(Instant, profiles::CableSet)>>,
     /// Concurrent secondary multi-adapter stream workers (`kikulink-core --stream-worker`)
-    workers: Arc<crate::worker::WorkerManager>,
+    pub(crate) workers: Arc<crate::worker::WorkerManager>,
     /// Automated AFH Auto vs Blend Medium A/B benchmark runner
     afh_bench: Arc<crate::verify::AfhBenchmark>,
     /// Runtime state for idle auto-disconnect and per-app auto-profile rules
     automation: Mutex<AutomationState>,
+    /// Live process inventory tracker & CPU% delta state
+    pub(crate) processes: crate::processes::ProcessTracker,
+    /// Resident mode restart callback (`UserEvent::Restart`)
+    restart_handler: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     tray: Box<dyn Fn(TrayView) + Send + Sync>,
     quit: Box<dyn Fn() + Send + Sync>,
     balloon: Box<dyn Fn(BalloonRequest) + Send + Sync>,
@@ -666,11 +670,16 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         hid_host: s.hid_host,
         lm_studio_url: s.lm_studio_url.clone(),
         lm_studio_model: s.lm_studio_model.clone(),
+        lm_studio_api_key: s.lm_studio_api_key.clone(),
+        auto_restore_driver: s.auto_restore_driver,
         match_source: s.match_source,
         idle_disconnect_minutes: s.idle_disconnect_minutes,
         mic_ducking_enabled: s.mic_ducking_enabled,
         mic_ducking_percent: s.mic_ducking_percent,
         app_rules: s.app_rules.clone(),
+        process_priority: s.process_priority,
+        disable_power_throttling: s.disable_power_throttling,
+        ui_idle_exit_minutes: s.ui_idle_exit_minutes,
     }
 }
 
@@ -706,6 +715,8 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.shared_radio_enabled != base.shared_radio_enabled
         || m.shared_radio_adapter != base.shared_radio_adapter
         || m.shared_radio_peers != base.shared_radio_peers
+        || m.process_priority != base.process_priority
+        || m.disable_power_throttling != base.disable_power_throttling
 }
 
 /// The settings of a reset (Settings > Reset settings, `settings.reset`):
@@ -744,6 +755,7 @@ fn radio_settings_changed(base: &CoreSettings, now: &CoreSettings) -> bool {
 /// named here counts, so a new one needs an administrator until it is
 /// added.
 fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
+    m.ui_idle_exit_minutes = base.ui_idle_exit_minutes;
     m.dev_overrides = base.dev_overrides;
     let (d, b) = (&mut m.dev_debug, &base.dev_debug);
     d.le_latency_c_to_p_ms = b.le_latency_c_to_p_ms;
@@ -988,6 +1000,8 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.hid_host = base.hid_host && s.hid_host && c.debug_mode;
     c.lm_studio_url = s.lm_studio_url.trim().to_string();
     c.lm_studio_model = s.lm_studio_model.trim().to_string();
+    c.lm_studio_api_key = s.lm_studio_api_key.trim().to_string();
+    c.auto_restore_driver = s.auto_restore_driver;
     c.match_source = s.match_source;
     c.idle_disconnect_minutes = s.idle_disconnect_minutes.min(240);
     c.mic_ducking_enabled = s.mic_ducking_enabled;
@@ -1003,6 +1017,9 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
             low_latency: r.low_latency,
         })
         .collect();
+    c.process_priority = s.process_priority;
+    c.disable_power_throttling = s.disable_power_throttling;
+    c.ui_idle_exit_minutes = kikulink_core::settings::normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
     c
 }
 
@@ -1250,6 +1267,9 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                 check = Some(chips::FirmwareCheck { present: true, invalid_file: None });
                 file_names = vec![name.clone()];
             }
+            let paired = win_sys::bt_paired::devices_through(&a.device.instance_id);
+            let windows_paired_audio = paired.iter().filter(|d| d.is_a2dp_sink()).count() as u32;
+            let windows_paired_hid = paired.len() as u32 - windows_paired_audio;
             AdapterInfo {
                 instance_id: a.device.instance_id.clone(),
                 vid: a.device.vid,
@@ -1304,6 +1324,8 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                     },
                 ),
                 driver_firmware,
+                windows_paired_hid,
+                windows_paired_audio,
             }
         })
         .collect();
@@ -2837,6 +2859,7 @@ impl CoreState {
                 driver_stage: None,
                 active: None,
                 shared_radio: None,
+                recorded_drivers: crate::driver::recorded_count(&dir),
             },
             devices: saved_devices(&dir, &[], &service.device_codecs()),
             scanning: false,
@@ -2911,6 +2934,8 @@ impl CoreState {
             workers: Arc::new(crate::worker::WorkerManager::default()),
             afh_bench: Arc::new(crate::verify::AfhBenchmark::default()),
             automation: Mutex::new(AutomationState::default()),
+            processes: crate::processes::ProcessTracker::default(),
+            restart_handler: Mutex::new(None),
             tray,
             quit,
             balloon,
@@ -4046,6 +4071,7 @@ impl CoreState {
             other_radio,
             hung,
             active,
+            recorded_drivers: crate::driver::recorded_count(&self.config_dir()),
             ..s.adapter
         }));
         (list, change.fixed)
@@ -4700,6 +4726,80 @@ impl CoreState {
         self.default_input.release_now();
         self.publish(Event::Bye);
         (self.quit)();
+    }
+
+    pub fn set_restart_handler(&self, handler: Box<dyn Fn() + Send + Sync>) {
+        *self.restart_handler.lock().unwrap_or_else(|e| e.into_inner()) = Some(handler);
+    }
+
+    pub fn has_restart_handler(&self) -> bool {
+        self.restart_handler.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// Cleanly tears down streams and helpers for an in-place core restart without
+    /// emitting `Event::Bye` or restoring WinUSB drivers.
+    pub fn restart_core_process(&self) -> bool {
+        self.afh_bench.stop_signal();
+        self.workers.shutdown_all();
+        self.service.hci_pipe_stop();
+        self.default_input.release_now();
+        let guard = self.restart_handler.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cb) = guard.as_ref() {
+            cb();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// When `auto_restore_driver` is on, attempts to restore any recorded WinUSB
+    /// adapters back to Windows Bluetooth before closing/quitting.
+    pub(crate) fn auto_restore_on_exit(self: &Arc<Self>) {
+        if !self.service.settings().auto_restore_driver || crate::driver::recorded_count(&self.config_dir()) == 0 {
+            return;
+        }
+        tracing::info!("auto_restore_driver: restoring recorded WinUSB adapters before exit");
+        if let Err(e) = crate::driver::restore_recorded(self) {
+            tracing::warn!("auto_restore_driver: restore did not complete cleanly ({})", e.code);
+        }
+    }
+
+    /// Routes a profile (or all eligible profiles) to an installed virtual audio
+    /// cable and turns Smart Auto-Mic on in one step.
+    fn auto_configure_mic(&self, target_name: Option<&str>) -> bool {
+        let Ok(devices) = session_host::devices::render_devices() else {
+            return false;
+        };
+        let now = cables(&devices);
+        let _io = self.profiles_io.lock().unwrap_or_else(|e| e.into_inner());
+        let mut list = profiles::load(&self.config_dir());
+        let (_, snap) = self.snapshot();
+        let streamed = match snap.stream.state {
+            StreamState::Streaming => snap.stream.profile.as_ref().and_then(|n| list.iter().find(|p| &p.name == n)),
+            _ => None,
+        }
+        .cloned();
+        let default_output = default_output_for_cables(&devices, &snap.stream, &list);
+        let (changed, ready) = profiles::auto_configure_mic(&mut list, &now, default_output, target_name);
+        if changed > 0 {
+            let s = self.service.settings();
+            let active = Some(s.last_profile.clone()).filter(|n| list.iter().any(|p| &p.name == n));
+            if let Err(e) = self.save_profiles(&list, active) {
+                tracing::warn!("audio.auto_configure_mic: profiles not saved: {}", e.code);
+            } else if let Some(was) = streamed
+                && let Some(p) = list.iter().find(|p| p.name == was.name)
+                && (p.mic_device_id.as_str(), p.headset_mic.as_str())
+                    != (was.mic_device_id.as_str(), was.headset_mic.as_str())
+            {
+                let mode = headset_mic_in_force(p, s.debug_mode);
+                let _ = self.service.set_headset_mic(
+                    mode,
+                    mode.is_on().then(|| p.mic_device_id.clone()),
+                    p.voice_codec_in_force(s.auto_codec),
+                );
+            }
+        }
+        ready
     }
 
     /// Settings > Shortcut keys: registers all configured system-wide hotkeys
@@ -5759,6 +5859,8 @@ impl CoreState {
                         .iter()
                         .filter(|(_, m)| m.eq_off)
                         .map(|(a, _)| a));
+                    let proc_tuning_changed = base.process_priority != merged.process_priority
+                        || base.disable_power_throttling != merged.disable_power_throttling;
                     if hotkey_changed {
                         let failed = crate::hotkeys::apply_settings(me, &merged);
                         if !failed.is_empty() {
@@ -5769,12 +5871,17 @@ impl CoreState {
                             });
                         }
                     }
+                    let saved_prio = merged.process_priority;
+                    let saved_qos = merged.disable_power_throttling;
                     {
                         // Merged again into the settings as they are now:
                         // another change may have been saved since `base`
                         let _tx = me.service.settings_tx();
                         let merged = merge_settings(&me.service.settings(), &settings);
                         me.save_settings(merged)?;
+                    }
+                    if proc_tuning_changed {
+                        crate::processes::apply_process_tuning(me, saved_prio, saved_qos);
                     }
                     if chip {
                         me.reload_adapter();
@@ -5998,9 +6105,15 @@ impl CoreState {
                     let eq_changed = base.eq_enabled != reset.eq_enabled
                         || base.eq_preset != reset.eq_preset
                         || base.device_modes.values().any(|m| m.eq_off);
+                    let proc_tuning_changed = base.process_priority != reset.process_priority
+                        || base.disable_power_throttling != reset.disable_power_throttling;
+                    let (reset_prio, reset_qos) = (reset.process_priority, reset.disable_power_throttling);
                     {
                         let _tx = me.service.settings_tx();
                         me.save_settings(reset)?;
+                    }
+                    if proc_tuning_changed {
+                        crate::processes::apply_process_tuning(me, reset_prio, reset_qos);
                     }
                     if radio_changed {
                         me.refresh_adapters();
@@ -6027,6 +6140,7 @@ impl CoreState {
             Method::AdapterRestoreDriver { instance_id } => {
                 blocking(Box::new(move |me| crate::driver::restore(me, &instance_id))).await
             }
+            Method::AdapterRestoreRecorded => blocking(Box::new(crate::driver::restore_recorded)).await,
             Method::AdapterWindowsDevices { instance_id } => {
                 // Only the adapters listed: the ID names a device node to walk
                 if !self.with_snapshot(|s| s.adapter.adapters.iter().any(|a| a.instance_id == instance_id)) {
@@ -6233,6 +6347,9 @@ impl CoreState {
                     Ok(json(&gone))
                 }))
                 .await
+            }
+            Method::AudioAutoConfigureMic { name } => {
+                blocking(Box::new(move |me| Ok(json(&me.auto_configure_mic(name.as_deref()))))).await
             }
             Method::AudioApps => {
                 blocking(Box::new(|_| {
@@ -6524,17 +6641,29 @@ impl CoreState {
                 Ok(Value::Null)
             }
             Method::AppQuit => {
-                self.quit();
-                Ok(Value::Null)
+                blocking(Box::new(|me| {
+                    me.auto_restore_on_exit();
+                    me.quit();
+                    Ok(Value::Null)
+                }))
+                .await
             }
             // Service mode: the core stays (crate::headless)
             Method::AppClose => {
                 if paths::service_mode() {
-                    crate::headless::close_for_user(self);
+                    blocking(Box::new(|me| {
+                        crate::headless::close_for_user(me);
+                        Ok(Value::Null)
+                    }))
+                    .await
                 } else {
-                    self.quit();
+                    blocking(Box::new(|me| {
+                        me.auto_restore_on_exit();
+                        me.quit();
+                        Ok(Value::Null)
+                    }))
+                    .await
                 }
-                Ok(Value::Null)
             }
             Method::AppRunAsAdmin { call } => {
                 let service = kikulink_core::paths::service_mode();
@@ -6642,9 +6771,36 @@ impl CoreState {
                 let _ = self.workers.stop(self, &id);
                 Ok(Value::Null)
             }
+            Method::SecondaryRestart { id } => {
+                blocking(Box::new(move |me| Ok(json(&me.workers.restart(me, &id)?)))).await
+            }
             Method::SecondaryVolume { id, volume } => {
                 let _ = self.workers.set_volume(self, &id, volume);
                 Ok(Value::Null)
+            }
+            Method::AppProcesses => blocking(Box::new(|me| Ok(json(&me.processes.inspect(me))))).await,
+            Method::AppRestartCore => {
+                if paths::service_mode() {
+                    return Err(err(ipc::access::NOT_IN_SERVICE, "error.service_mode"));
+                }
+                if !self.has_restart_handler() {
+                    return Err(err("app.restart_unsupported", "error.restart_unsupported"));
+                }
+                let me = self.clone();
+                std::thread::Builder::new()
+                    .name("core-restart".into())
+                    .spawn(move || {
+                        std::thread::sleep(Duration::from_millis(35));
+                        let _ = me.restart_core_process();
+                    })
+                    .ok();
+                Ok(Value::Null)
+            }
+            Method::AppCleanupOrphans => {
+                blocking(Box::new(|me| Ok(json(&crate::processes::cleanup_orphans(me))))).await
+            }
+            Method::AppTerminateProcess { pid } => {
+                blocking(Box::new(move |me| Ok(json(&crate::processes::terminate_process(me, pid)?)))).await
             }
             Method::DevVerifyHardware => {
                 blocking(Box::new(|me| Ok(json(&crate::verify::run_hardware_verify(me))))).await
@@ -6827,6 +6983,8 @@ mod tests {
             bt_version: None,
             windows_name: None,
             driver_firmware: None,
+            windows_paired_hid: 0,
+            windows_paired_audio: 0,
         }
     }
 
@@ -9490,6 +9648,18 @@ mod tests {
         assert!(!reset.match_source && !reset.mutes_output());
         assert_eq!(reset.idle_disconnect_minutes, 0);
         assert!(reset.app_rules.is_empty());
+
+        // Process priority & power throttling require Admin in service mode;
+        // UI idle-exit minutes stays an Open interactive setting.
+        let mut ui_idle = to_ipc_settings(&base);
+        ui_idle.ui_idle_exit_minutes = 15;
+        assert!(!admin_settings_change(&base, &ui_idle));
+        let mut prio = to_ipc_settings(&base);
+        prio.process_priority = ipc::ProcessPriority::High;
+        assert!(admin_settings_change(&base, &prio));
+        let mut qos = to_ipc_settings(&base);
+        qos.disable_power_throttling = false;
+        assert!(admin_settings_change(&base, &qos));
     }
 
     #[test]

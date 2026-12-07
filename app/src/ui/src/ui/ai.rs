@@ -35,19 +35,37 @@ pub fn error_text(err: &LmStudioError) -> String {
     }
 }
 
-/// Active LM Studio configuration `(base_url, model, ui_language)` from Settings.
-pub fn settings_config(cx: &App) -> (String, String, String) {
+/// Active OpenAI-compatible AI configuration from Settings.
+pub struct AiConfig {
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub lang: String,
+}
+
+/// Active AI endpoint configuration from Settings.
+pub fn settings_config(cx: &App) -> AiConfig {
     let snap = app::core(cx).read(cx).snap();
     let Some(s) = snap.map(|s| &s.settings) else {
-        return (LM_STUDIO_DEFAULT_URL.to_owned(), String::new(), "en".to_owned());
+        return AiConfig {
+            base_url: LM_STUDIO_DEFAULT_URL.to_owned(),
+            api_key: String::new(),
+            model: String::new(),
+            lang: "en".to_owned(),
+        };
     };
-    let url = if s.lm_studio_url.trim().is_empty() {
+    let base_url = if s.lm_studio_url.trim().is_empty() {
         LM_STUDIO_DEFAULT_URL.to_owned()
     } else {
         s.lm_studio_url.trim().to_owned()
     };
     let lang = if s.language.trim().is_empty() { "en".to_owned() } else { s.language.clone() };
-    (url, s.lm_studio_model.trim().to_owned(), lang)
+    AiConfig {
+        base_url,
+        api_key: s.lm_studio_api_key.trim().to_owned(),
+        model: s.lm_studio_model.trim().to_owned(),
+        lang,
+    }
 }
 
 /// Opens a modal dialog that runs `req` against LM Studio and displays the

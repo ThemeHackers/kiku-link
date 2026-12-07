@@ -123,6 +123,7 @@ pub fn access(m: &Method) -> Access {
         | Method::AdapterDownloadFirmware { .. } => Open,
         Method::AdapterAssignWinusb { .. }
         | Method::AdapterRestoreDriver { .. }
+        | Method::AdapterRestoreRecorded
         // Raw commands to the chip
         | Method::AdapterProbe { .. }
         | Method::AdapterRunScript { .. } => Admin,
@@ -130,7 +131,8 @@ pub fn access(m: &Method) -> Access {
         | Method::AudioInputDevices
         | Method::AudioApps
         | Method::AudioMixer
-        | Method::AudioMixerSet { .. } => Open,
+        | Method::AudioMixerSet { .. }
+        | Method::AudioAutoConfigureMic { .. } => Open,
         // Installs or removes a driver
         Method::AudioInstallVbCable | Method::AudioUninstallCable { .. } => Admin,
         // Log lines hold counts and states only
@@ -187,12 +189,19 @@ pub fn access(m: &Method) -> Access {
         // HID profiler & low-latency LE parameter request
         Method::HidProfiler | Method::HidProfilerReset | Method::HidRequestLowLatency { .. } => Open,
         // Multi-adapter secondary streams
-        Method::SecondaryStart { .. } | Method::SecondaryStop { .. } | Method::SecondaryVolume { .. } => Open,
+        Method::SecondaryStart { .. }
+        | Method::SecondaryStop { .. }
+        | Method::SecondaryRestart { .. }
+        | Method::SecondaryVolume { .. } => Open,
         // Developer verification runner & AFH A/B benchmark
         Method::DevVerifyHardware
         | Method::DevAfhBenchmarkStart
         | Method::DevAfhBenchmarkStop
         | Method::DevAfhBenchmarkStatus => Open,
+        // App process inventory and lifecycle management
+        Method::AppProcesses => Open,
+        Method::AppRestartCore => NotInService,
+        Method::AppCleanupOrphans | Method::AppTerminateProcess { .. } => Admin,
     }
 }
 
@@ -450,6 +459,11 @@ mod tests {
         assert_eq!(access(&Method::HidCheckDismiss), Access::Open);
         assert_eq!(access(&Method::SharedRadioScan { seconds: 8 }), Access::Open);
         assert_eq!(access(&Method::AppQuit), Access::NotInService);
+        assert_eq!(access(&Method::AppRestartCore), Access::NotInService);
+        assert_eq!(access(&Method::AppProcesses), Access::Open);
+        assert_eq!(access(&Method::SecondaryRestart { id: "1".into() }), Access::Open);
+        assert_eq!(access(&Method::AppCleanupOrphans), Access::Admin);
+        assert_eq!(access(&Method::AppTerminateProcess { pid: 42 }), Access::Admin);
         assert_eq!(access(&Method::HidConnect { address: String::new() }), Access::Depends);
     }
 

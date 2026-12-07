@@ -30,18 +30,20 @@ pub fn heading_shown(step: usize) -> bool {
 }
 
 /// Usable first (the Adapters screen's order), the unsupported ones last;
-/// with the same driver a Realtek chip goes before the others, so that a
-/// PC's built-in adapter (often Intel) is not the one chosen by default
+/// with the same driver a clean adapter (no Windows paired HID devices) comes
+/// before one that already holds Windows mice/keyboards, and Realtek goes
+/// before others so a PC's built-in adapter (often Intel) is not chosen over
+/// a dedicated USB dongle.
 pub fn supported_first(list: &[AdapterInfo]) -> Vec<AdapterInfo> {
     let usable = usable_first(list);
-    // Stable sort: within usable_first's driver rank, Realtek first, else as listed
+    // Stable sort: within usable_first's driver rank, keep Windows HID adapters out of KikuLink first
     let rank = |a: &AdapterInfo| match a.driver {
         DriverKind::Winusb => 0,
         DriverKind::None => 2,
         _ => 1,
     };
     let mut supported: Vec<AdapterInfo> = usable.iter().filter(|a| adapter_supported(a)).cloned().collect();
-    supported.sort_by_key(|a| (rank(a), a.realtek_chip.is_none()));
+    supported.sort_by_key(|a| (rank(a), a.windows_paired_hid > 0, a.realtek_chip.is_none()));
     supported.extend(usable.into_iter().filter(|a| !adapter_supported(a)));
     supported
 }
@@ -175,6 +177,8 @@ mod tests {
             bt_version: None,
             windows_name: None,
             driver_firmware: None,
+            windows_paired_hid: 0,
+            windows_paired_audio: 0,
         }
     }
 
@@ -345,6 +349,13 @@ mod tests {
         assert!(!scan_resumes(false, true, Connecting));
         assert!(!scan_resumes(false, false, Idle));
         assert!(stream_running(Reconnecting) && stream_running(Streaming) && !stream_running(Error));
+    }
+
+    #[test]
+    fn puts_clean_dedicated_dongle_before_adapter_with_windows_peripherals() {
+        let busy_rtl = AdapterInfo { windows_paired_hid: 2, ..rtl() };
+        let clean_intel = AdapterInfo { instance_id: "intel-clean".into(), ..intel() };
+        assert_eq!(ids(&supported_first(&[busy_rtl, clean_intel])), ["intel-clean", "rtl"]);
     }
 
     #[test]

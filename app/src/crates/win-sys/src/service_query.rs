@@ -16,9 +16,27 @@ use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER,
 use windows::Win32::System::Services::{
     CloseServiceHandle, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW, QueryServiceStatusEx,
     SC_HANDLE, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
-    SERVICE_STATUS_PROCESS,
+    SERVICE_START_PENDING, SERVICE_STATUS_PROCESS, SERVICE_STOP_PENDING, SERVICE_STOPPED,
 };
 use windows::core::PCWSTR;
+
+/// Runtime state reported by the Service Control Manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceRunState {
+    Stopped,
+    StartPending,
+    StopPending,
+    Running,
+    Other,
+}
+
+/// Detailed status of a service from `query_detail`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServiceDetail {
+    NotInstalled,
+    Denied,
+    Found { command_line: String, state: ServiceRunState, pid: Option<u32> },
+}
 
 /// What the manager says of a service
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,8 +70,8 @@ fn os(e: &windows::core::Error) -> Option<u32> {
     (code & 0xFFFF_0000 == 0x8007_0000).then_some(code & 0xFFFF)
 }
 
-/// The service `name` on this PC (read-only queries)
-pub fn query(name: &str) -> io::Result<ServiceInfo> {
+/// Detailed service query including pending states.
+pub fn query_detail(name: &str) -> io::Result<ServiceDetail> {
     let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
     // SAFETY: null machine and database name: the local active database
     let scm =
@@ -63,13 +81,13 @@ pub fn query(name: &str) -> io::Result<ServiceInfo> {
     let service =
         match unsafe { OpenServiceW(scm.0, PCWSTR(wide.as_ptr()), SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS) } {
             Ok(h) => Handle(h),
-            Err(e) if os(&e) == Some(ERROR_SERVICE_DOES_NOT_EXIST.0) => return Ok(ServiceInfo::NotInstalled),
-            Err(e) if os(&e) == Some(ERROR_ACCESS_DENIED.0) => return Ok(ServiceInfo::Denied),
+            Err(e) if os(&e) == Some(ERROR_SERVICE_DOES_NOT_EXIST.0) => return Ok(ServiceDetail::NotInstalled),
+            Err(e) if os(&e) == Some(ERROR_ACCESS_DENIED.0) => return Ok(ServiceDetail::Denied),
             Err(e) => return Err(io::Error::other(e)),
         };
     let command_line = match config_command_line(&service) {
         Ok(c) => c,
-        Err(e) if os(&e) == Some(ERROR_ACCESS_DENIED.0) => return Ok(ServiceInfo::Denied),
+        Err(e) if os(&e) == Some(ERROR_ACCESS_DENIED.0) => return Ok(ServiceDetail::Denied),
         Err(e) => return Err(io::Error::other(e)),
     };
     let mut status = SERVICE_STATUS_PROCESS::default();
@@ -81,11 +99,27 @@ pub fn query(name: &str) -> io::Result<ServiceInfo> {
     // SAFETY: a valid service handle; the buffer and its length as above
     match unsafe { QueryServiceStatusEx(service.0, SC_STATUS_PROCESS_INFO, Some(bytes), &mut needed) } {
         Ok(()) => {}
-        Err(e) if os(&e) == Some(ERROR_ACCESS_DENIED.0) => return Ok(ServiceInfo::Denied),
+        Err(e) if os(&e) == Some(ERROR_ACCESS_DENIED.0) => return Ok(ServiceDetail::Denied),
         Err(e) => return Err(io::Error::other(e)),
     }
-    let running = status.dwCurrentState == SERVICE_RUNNING && status.dwProcessId != 0;
-    Ok(ServiceInfo::Found { command_line, pid: running.then_some(status.dwProcessId) })
+    let state = match status.dwCurrentState {
+        SERVICE_RUNNING => ServiceRunState::Running,
+        SERVICE_STOPPED => ServiceRunState::Stopped,
+        SERVICE_START_PENDING => ServiceRunState::StartPending,
+        SERVICE_STOP_PENDING => ServiceRunState::StopPending,
+        _ => ServiceRunState::Other,
+    };
+    let pid = (state == ServiceRunState::Running && status.dwProcessId != 0).then_some(status.dwProcessId);
+    Ok(ServiceDetail::Found { command_line, state, pid })
+}
+
+/// The service `name` on this PC (read-only queries)
+pub fn query(name: &str) -> io::Result<ServiceInfo> {
+    match query_detail(name)? {
+        ServiceDetail::NotInstalled => Ok(ServiceInfo::NotInstalled),
+        ServiceDetail::Denied => Ok(ServiceInfo::Denied),
+        ServiceDetail::Found { command_line, pid, .. } => Ok(ServiceInfo::Found { command_line, pid }),
+    }
 }
 
 /// QueryServiceConfigW's lpBinaryPathName (the size asked first)

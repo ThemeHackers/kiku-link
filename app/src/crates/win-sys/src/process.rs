@@ -4,18 +4,26 @@
 //! Used by Application capture mode (per-process loopback), which follows an
 //! app by its executable name and attaches again when it is restarted.
 
+use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
-use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{FILETIME, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    QueryFullProcessImageNameW, WaitForSingleObject,
+    ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetCurrentProcessId, GetPriorityClass,
+    GetProcessTimes, HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, OpenProcess, OpenProcessToken, PROCESS_CREATION_FLAGS,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, SetPriorityClass, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{PCWSTR, PWSTR, s, w};
@@ -27,6 +35,59 @@ pub struct ProcessEntry {
     pub parent_pid: u32,
     /// Executable file name, e.g. "player.exe" (no path)
     pub exe: String,
+}
+
+/// Safe subset of Windows process priority classes (never REALTIME).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriorityClass {
+    BelowNormal,
+    Normal,
+    AboveNormal,
+    High,
+}
+
+impl PriorityClass {
+    pub fn to_win32(self) -> PROCESS_CREATION_FLAGS {
+        match self {
+            PriorityClass::BelowNormal => BELOW_NORMAL_PRIORITY_CLASS,
+            PriorityClass::Normal => NORMAL_PRIORITY_CLASS,
+            PriorityClass::AboveNormal => ABOVE_NORMAL_PRIORITY_CLASS,
+            PriorityClass::High => HIGH_PRIORITY_CLASS,
+        }
+    }
+
+    pub fn from_win32(raw: u32) -> Option<Self> {
+        if raw == BELOW_NORMAL_PRIORITY_CLASS.0 {
+            Some(PriorityClass::BelowNormal)
+        } else if raw == NORMAL_PRIORITY_CLASS.0 {
+            Some(PriorityClass::Normal)
+        } else if raw == ABOVE_NORMAL_PRIORITY_CLASS.0 {
+            Some(PriorityClass::AboveNormal)
+        } else if raw == HIGH_PRIORITY_CLASS.0 {
+            Some(PriorityClass::High)
+        } else {
+            None
+        }
+    }
+}
+
+/// Detailed live metrics for one running process.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessDetails {
+    pub pid: u32,
+    pub parent_pid: u32,
+    pub exe: String,
+    pub threads: u32,
+    pub session_id: Option<u32>,
+    pub image_path: Option<String>,
+    pub command_line: Option<String>,
+    pub working_set_bytes: Option<u64>,
+    pub private_bytes: Option<u64>,
+    pub cpu_time_ns: Option<u64>,
+    pub created_unix_ms: Option<u64>,
+    pub priority: Option<PriorityClass>,
+    pub power_throttling: Option<(u32, u32)>,
+    pub elevated: Option<bool>,
 }
 
 /// Wrap a handle the caller owns so that it is closed on drop
@@ -238,6 +299,273 @@ pub fn foreground_exe() -> Option<String> {
     std::path::Path::new(&path).file_name().and_then(|n| n.to_str()).map(|s| s.to_ascii_lowercase())
 }
 
+fn filetime_to_100ns(t: FILETIME) -> u64 {
+    ((t.dwHighDateTime as u64) << 32) | (t.dwLowDateTime as u64)
+}
+
+/// Converts a Windows FILETIME (100ns intervals since 1601-01-01) to Unix epoch milliseconds.
+fn filetime_to_unix_ms(t: FILETIME) -> Option<u64> {
+    const UNIX_EPOCH_IN_100NS: u64 = 116_444_736_000_000_000;
+    filetime_to_100ns(t).checked_sub(UNIX_EPOCH_IN_100NS).map(|v| v / 10_000)
+}
+
+/// Opens `pid` with `PROCESS_QUERY_LIMITED_INFORMATION` (or returns current process handle when `pid == current`).
+fn open_query(pid: u32) -> Option<OwnedHandle> {
+    // SAFETY: plain call; the handle is owned and closed on drop.
+    unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok().map(owned)
+}
+
+fn process_handle_for_query(pid: u32) -> Option<EitherHandle> {
+    // SAFETY: GetCurrentProcessId takes no pointers.
+    if pid == unsafe { GetCurrentProcessId() } {
+        // SAFETY: GetCurrentProcess returns a pseudo-handle that must not be closed.
+        Some(EitherHandle::Pseudo(unsafe { GetCurrentProcess() }))
+    } else {
+        open_query(pid).map(EitherHandle::Owned)
+    }
+}
+
+enum EitherHandle {
+    Pseudo(HANDLE),
+    Owned(OwnedHandle),
+}
+
+impl EitherHandle {
+    fn raw(&self) -> HANDLE {
+        match self {
+            EitherHandle::Pseudo(h) => *h,
+            EitherHandle::Owned(h) => HANDLE(h.as_raw_handle()),
+        }
+    }
+}
+
+fn image_path_handle(process: HANDLE) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    // SAFETY: `buf` is writable for `len` UTF-16 units, and the call writes
+    // the length it used back into `len`.
+    unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) }.ok()?;
+    let len = (len as usize).min(buf.len());
+    Some(String::from_utf16_lossy(&buf[..len]))
+}
+
+fn memory_handle(process: HANDLE) -> Option<(u64, u64)> {
+    let mut counters =
+        PROCESS_MEMORY_COUNTERS_EX { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+    // SAFETY: `PROCESS_MEMORY_COUNTERS` is the prefix of `PROCESS_MEMORY_COUNTERS_EX`
+    // and `cb` is set to the exact size of `PROCESS_MEMORY_COUNTERS_EX`.
+    unsafe {
+        GetProcessMemoryInfo(
+            process,
+            (&raw mut counters).cast::<PROCESS_MEMORY_COUNTERS>(),
+            size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+        )
+    }
+    .ok()?;
+    Some((counters.WorkingSetSize as u64, counters.PrivateUsage as u64))
+}
+
+fn times_handle(process: HANDLE) -> Option<(u64, u64)> {
+    let (mut created, mut exited, mut kernel, mut user) = Default::default();
+    // SAFETY: `process` is a valid queryable handle and all four FILETIME pointers are valid.
+    unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) }.ok()?;
+    let cpu_ns = (filetime_to_100ns(kernel).saturating_add(filetime_to_100ns(user))).saturating_mul(100);
+    let created_ms = filetime_to_unix_ms(created)?;
+    Some((created_ms, cpu_ns))
+}
+
+fn elevated_handle(process: HANDLE) -> Option<bool> {
+    let mut token = HANDLE::default();
+    // SAFETY: `process` is a valid process handle and `token` is closed by `owned`.
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) }.ok()?;
+    let token = owned(token);
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut returned = 0u32;
+    // SAFETY: `token` was opened with TOKEN_QUERY and `elevation` matches `TOKEN_ELEVATION`.
+    let ok = unsafe {
+        GetTokenInformation(
+            HANDLE(token.as_raw_handle()),
+            TokenElevation,
+            Some(std::ptr::from_mut(&mut elevation).cast()),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut returned,
+        )
+    }
+    .is_ok();
+    ok.then_some(elevation.TokenIsElevated != 0)
+}
+
+/// Reads the process command line via `NtQueryInformationProcess(ProcessCommandLineInformation = 60)`
+/// using only `PROCESS_QUERY_LIMITED_INFORMATION`.
+fn command_line_handle(process: HANDLE) -> Option<String> {
+    const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = -1_073_741_820; // 0xC0000004
+    const STATUS_BUFFER_TOO_SMALL: i32 = -1_073_741_789; // 0xC0000023
+    const STATUS_BUFFER_OVERFLOW: i32 = -2_147_483_643; // 0x80000005
+
+    type NtQueryInformationProcessFn = unsafe extern "system" fn(HANDLE, u32, *mut c_void, u32, *mut u32) -> i32;
+
+    #[repr(C)]
+    struct UnicodeString {
+        length: u16,
+        maximum_length: u16,
+        buffer: *const u16,
+    }
+
+    // SAFETY: ntdll.dll is mapped into every process; handle needs no release.
+    let ntdll = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.ok()?;
+    // SAFETY: plain lookup in a loaded module with a NUL-terminated ASCII name.
+    let proc = unsafe { GetProcAddress(ntdll, s!("NtQueryInformationProcess")) }?;
+    // SAFETY: NtQueryInformationProcess matches this exact stdcall/system signature.
+    let query: NtQueryInformationProcessFn = unsafe { core::mem::transmute(proc) };
+
+    let mut needed = 0u32;
+    // SAFETY: zero-length probe writes required byte length into `needed`.
+    let status = unsafe { query(process, PROCESS_COMMAND_LINE_INFORMATION, core::ptr::null_mut(), 0, &mut needed) };
+    if status != STATUS_INFO_LENGTH_MISMATCH
+        && status != STATUS_BUFFER_TOO_SMALL
+        && status != STATUS_BUFFER_OVERFLOW
+        && status != 0
+    {
+        return None;
+    }
+    let words = ((needed as usize).max(size_of::<UnicodeString>())).div_ceil(8).max(64);
+    let mut buf = vec![0u64; words];
+    let byte_len = (buf.len() * 8) as u32;
+    // SAFETY: `buf` is 8-byte aligned and writable for `byte_len` bytes.
+    let status =
+        unsafe { query(process, PROCESS_COMMAND_LINE_INFORMATION, buf.as_mut_ptr().cast(), byte_len, &mut needed) };
+    if status != 0 {
+        return None;
+    }
+    // SAFETY: `buf` starts with a `UNICODE_STRING` written by the kernel.
+    let us = unsafe { &*(buf.as_ptr().cast::<UnicodeString>()) };
+    if us.length == 0 || us.buffer.is_null() {
+        return Some(String::new());
+    }
+    let buf_start = buf.as_ptr() as usize;
+    let buf_end = buf_start + buf.len() * 8;
+    let ptr = us.buffer as usize;
+    let bytes = usize::from(us.length);
+    if ptr < buf_start
+        || ptr > buf_end
+        || !ptr.is_multiple_of(align_of::<u16>())
+        || ptr.checked_add(bytes).is_none_or(|e| e > buf_end)
+    {
+        return None;
+    }
+    // SAFETY: bounds and alignment inside `buf` were just verified above.
+    let slice = unsafe { std::slice::from_raw_parts(us.buffer, bytes / 2) };
+    Some(String::from_utf16_lossy(slice))
+}
+
+/// Command line of `pid`, or None if inaccessible or exited.
+pub fn command_line(pid: u32) -> Option<String> {
+    let h = process_handle_for_query(pid)?;
+    command_line_handle(h.raw())
+}
+
+/// Priority class of `pid`, or None if inaccessible or unknown.
+pub fn get_priority(pid: u32) -> Option<PriorityClass> {
+    let h = process_handle_for_query(pid)?;
+    // SAFETY: `h` is a valid queryable process handle.
+    let raw = unsafe { GetPriorityClass(h.raw()) };
+    if raw == 0 { None } else { PriorityClass::from_win32(raw) }
+}
+
+/// Sets priority class of `pid`.
+pub fn set_priority(pid: u32, priority: PriorityClass) -> windows::core::Result<()> {
+    // SAFETY: GetCurrentProcessId takes no pointers.
+    if pid == unsafe { GetCurrentProcessId() } {
+        return set_current_priority(priority);
+    }
+    // SAFETY: handle is owned and closed by `owned`.
+    let handle = owned(unsafe { OpenProcess(PROCESS_SET_INFORMATION, false, pid) }?);
+    // SAFETY: valid handle with PROCESS_SET_INFORMATION.
+    unsafe { SetPriorityClass(HANDLE(handle.as_raw_handle()), priority.to_win32()) }
+}
+
+/// Sets priority class of the calling process.
+pub fn set_current_priority(priority: PriorityClass) -> windows::core::Result<()> {
+    // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
+    unsafe { SetPriorityClass(GetCurrentProcess(), priority.to_win32()) }
+}
+
+/// Windows session ID of `pid`, or None if unavailable.
+pub fn session_id(pid: u32) -> Option<u32> {
+    let mut session = 0u32;
+    // SAFETY: `session` is a valid out pointer.
+    unsafe { ProcessIdToSessionId(pid, &mut session) }.ok()?;
+    Some(session)
+}
+
+/// Enumerates and inspects all running processes whose executable name matches
+/// any entry in `exe_names` (case-insensitive, e.g. `["kikulink-core.exe", "kikulink.exe"]`).
+pub fn inspect_processes(exe_names: &[&str]) -> windows::core::Result<Vec<ProcessDetails>> {
+    // SAFETY: plain call; the snapshot handle is owned and closed below.
+    let snap = owned(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)? });
+    let snap_handle = HANDLE(snap.as_raw_handle());
+    let mut out = Vec::new();
+    let mut pe = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    // SAFETY: `snap_handle` is a live snapshot handle and `pe` has `dwSize` set.
+    let mut ok = unsafe { Process32FirstW(snap_handle, &mut pe) }.is_ok();
+    while ok {
+        let exe = from_wide_nul(&pe.szExeFile);
+        if exe_names.iter().any(|want| exe.eq_ignore_ascii_case(want)) {
+            let pid = pe.th32ProcessID;
+            let h = process_handle_for_query(pid);
+            let raw = h.as_ref().map(EitherHandle::raw);
+            let (created_unix_ms, cpu_time_ns) = raw.and_then(times_handle).unzip();
+            let (working_set_bytes, private_bytes) = raw.and_then(memory_handle).unzip();
+            let raw_prio = raw.map(|p| {
+                // SAFETY: `p` is a valid queryable process handle.
+                unsafe { GetPriorityClass(p) }
+            });
+            let priority = raw_prio.and_then(PriorityClass::from_win32);
+            out.push(ProcessDetails {
+                pid,
+                parent_pid: pe.th32ParentProcessID,
+                exe,
+                threads: pe.cntThreads,
+                session_id: session_id(pid),
+                image_path: raw.and_then(image_path_handle),
+                command_line: raw.and_then(command_line_handle),
+                working_set_bytes,
+                private_bytes,
+                cpu_time_ns,
+                created_unix_ms,
+                priority,
+                power_throttling: crate::qos::process_power_throttling(pid),
+                elevated: raw.and_then(elevated_handle),
+            });
+        }
+        // SAFETY: as for Process32FirstW above.
+        ok = unsafe { Process32NextW(snap_handle, &mut pe) }.is_ok();
+    }
+    Ok(out)
+}
+
+/// Terminates `pid` and waits up to `wait_ms` for it to exit.
+/// Refuses PID 0 and the current process.
+pub fn terminate_process(pid: u32, wait_ms: u32) -> std::io::Result<()> {
+    // SAFETY: GetCurrentProcessId takes no pointers.
+    if pid == 0 || pid == unsafe { GetCurrentProcessId() } {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "refusing to terminate self or PID 0"));
+    }
+    // SAFETY: handle is owned and closed by `owned`.
+    let handle = owned(
+        unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) }.map_err(std::io::Error::other)?,
+    );
+    let raw = HANDLE(handle.as_raw_handle());
+    // SAFETY: valid handle opened with PROCESS_TERMINATE.
+    unsafe { TerminateProcess(raw, 1) }.map_err(std::io::Error::other)?;
+    if wait_ms > 0 {
+        // SAFETY: valid handle opened with PROCESS_SYNCHRONIZE.
+        let _ = unsafe { WaitForSingleObject(raw, wait_ms) };
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,6 +584,39 @@ mod tests {
         assert!(entry.exe.to_ascii_lowercase().ends_with(".exe"));
         let path = image_path(me).expect("own image path");
         assert!(path.to_ascii_lowercase().ends_with(&entry.exe.to_ascii_lowercase()));
+    }
+
+    #[test]
+    fn inspects_own_process_details() {
+        let me = std::process::id();
+        let path = image_path(me).expect("own image path");
+        let exe = std::path::Path::new(&path).file_name().unwrap().to_str().unwrap().to_owned();
+        let list = inspect_processes(&[&exe]).unwrap();
+        let mine = list.into_iter().find(|p| p.pid == me).expect("own process inspected");
+        assert!(mine.threads >= 1);
+        assert!(mine.working_set_bytes.is_some_and(|b| b > 0));
+        assert!(mine.cpu_time_ns.is_some());
+        assert!(mine.created_unix_ms.is_some_and(|t| t > 1_500_000_000_000));
+        assert!(mine.command_line.is_some());
+        assert!(mine.priority.is_some());
+        assert!(mine.session_id.is_some());
+    }
+
+    #[test]
+    fn priority_round_trip_on_child() {
+        let mut child = std::os::windows::process::CommandExt::creation_flags(
+            std::process::Command::new("cmd").args(["/C", "ping -n 3 127.0.0.1 >NUL"]),
+            0x0800_0000,
+        )
+        .spawn()
+        .unwrap();
+        let pid = child.id();
+        set_priority(pid, PriorityClass::BelowNormal).unwrap();
+        assert_eq!(get_priority(pid), Some(PriorityClass::BelowNormal));
+        set_priority(pid, PriorityClass::Normal).unwrap();
+        assert_eq!(get_priority(pid), Some(PriorityClass::Normal));
+        terminate_process(pid, 2000).unwrap();
+        let _ = child.wait();
     }
 
     #[test]

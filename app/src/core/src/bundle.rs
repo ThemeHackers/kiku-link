@@ -159,7 +159,8 @@ fn add_folder(
     ];
     for path in small {
         if let Ok(s) = std::fs::read_to_string(&path) {
-            zip.add(&zip_name(config, &path), text(s).as_bytes());
+            let content = if path == paths::settings_file(config) { redact_settings(&s) } else { s };
+            zip.add(&zip_name(config, &path), text(content).as_bytes());
         }
     }
     for (_, path) in files_in(&paths::driver_records_dir(config), |n| n.ends_with(".json")) {
@@ -388,9 +389,32 @@ fn system_text(config: &Path) -> String {
     s
 }
 
+/// Redacts local API keys from serialized `settings.json` before attaching it to a diagnostics zip.
+fn redact_settings(raw: &str) -> String {
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return raw.to_owned();
+    };
+    if let Some(obj) = val.as_object_mut()
+        && obj.get("lm_studio_api_key").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty())
+    {
+        obj.insert("lm_studio_api_key".into(), serde_json::Value::String("<redacted>".into()));
+        return serde_json::to_string_pretty(&val).unwrap_or_else(|_| raw.to_owned());
+    }
+    raw.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_api_key_is_redacted_before_zipping() {
+        let redacted = redact_settings(r#"{"language":"th","lm_studio_api_key":"sk-secret-123"}"#);
+        assert!(!redacted.contains("sk-secret-123"));
+        assert!(redacted.contains("<redacted>"));
+        let untouched = r#"{"language":"th"}"#;
+        assert_eq!(redact_settings(untouched), untouched);
+    }
 
     #[test]
     fn a_migrated_folder_goes_in_as_it_is_without_the_secrets() {

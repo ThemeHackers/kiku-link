@@ -482,6 +482,57 @@ pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, Error
     }
 }
 
+fn recorded_instance_ids(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut ids = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && let Ok(v) = serde_json::from_str::<Value>(&text)
+            && let Some(id) = v.get("instance_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+        {
+            ids.push(id.to_owned());
+        }
+    }
+    ids
+}
+
+/// Number of WinUSB driver backup records currently stored in `<config>/adapters/driver/`.
+pub fn recorded_count(config: &Path) -> u32 {
+    let Ok(entries) = std::fs::read_dir(kikulink_core::paths::driver_records_dir(config)) else {
+        return 0;
+    };
+    entries.flatten().filter(|e| e.path().extension().and_then(|ext| ext.to_str()) == Some("json")).count() as u32
+}
+
+/// Restores every adapter recorded in `adapters/driver` back to its previous Windows driver.
+/// When exactly one plugged-in recorded adapter is present, delegates to [`restore`] so KikuLink's
+/// link keys are also synced back to Windows; otherwise runs `restore --records` in a single prompt.
+pub fn restore_recorded(state: &Arc<CoreState>) -> Result<Value, ErrorInfo> {
+    let dir = kikulink_core::paths::driver_records_dir(&state.config_dir());
+    let ids = recorded_instance_ids(&dir);
+    if ids.is_empty() {
+        return Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null));
+    }
+    if ids.len() == 1 && state.snapshot().1.adapter.adapters.iter().any(|a| a.instance_id.eq_ignore_ascii_case(&ids[0]))
+    {
+        return restore(state, &ids[0]);
+    }
+    state.service.release_adapter();
+    let dir_arg = dir.to_string_lossy().into_owned();
+    let (code, _result) = run(&state.config_dir(), &["restore", "--records", &dir_arg])?;
+    let adapters = state.refresh_adapters();
+    state.driver_changed();
+    // Exit 4 means an unplugged adapter kept its record while present ones succeeded.
+    if code != 0 && code != 4 {
+        return Err(err("adapter.driver_failed", "error.driver_failed"));
+    }
+    Ok(serde_json::to_value(adapters).unwrap_or(Value::Null))
+}
+
 /// After a restore that left the adapter on its driver but not working:
 /// the name of another radio Windows' Bluetooth runs. Windows runs one
 /// radio at a time (BTHUSB event 6, the adapter fails with Code 31), so

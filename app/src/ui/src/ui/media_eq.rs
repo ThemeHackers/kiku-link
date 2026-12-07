@@ -29,16 +29,18 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput, NumberInputEvent, StepAction};
 use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AccessibleAction, Anchor, App, AppContext as _, AsyncApp, Bounds, ClickEvent, Context, CursorStyle, DismissEvent,
-    Div, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
-    Role, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity,
-    Window, anchored, canvas, deferred, div, point, px, relative,
+    Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels,
+    Point, Render, Role, ScrollDelta, ScrollEvent, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, WeakEntity, Window, anchored, canvas, deferred, div, point, px, relative,
 };
 use ipc::{Device, EqBandType, EqPoint, MediaEq, Method, StreamState};
 use ui_model::ai::{build_eq_prompt, check_ai_eq, extract_ai_eq_bands};
+use ui_model::autoeq::{self, AutoEqEntry};
 use ui_model::eq::{
     BAND_TYPES, DEFAULT_POINTS, EqImportError, EqPresetId, GRAPH_RATE, MAX_POINTS, eq_apo_text, has_q,
     is_default_points, max_boost_db, parse_eq_apo_text, response_curve, with_type,
@@ -318,6 +320,14 @@ pub struct MediaEqEditor {
     ai_error: Option<String>,
     ai_pending: Option<AiPending>,
     ai_task: Option<Task<()>>,
+    autoeq_query: Entity<InputState>,
+    autoeq_open: bool,
+    autoeq_busy: bool,
+    autoeq_index: Option<Vec<AutoEqEntry>>,
+    autoeq_error: Option<String>,
+    autoeq_task: Option<Task<()>>,
+    scroll: ScrollHandle,
+    scroll_bottom: bool,
     graph: Entity<EqGraph>,
     fields: Vec<NumberField>,
     _subscriptions: Vec<Subscription>,
@@ -358,6 +368,12 @@ impl MediaEqEditor {
             InputEvent::PressEnter { .. } => this.generate_ai_eq(cx),
             _ => {}
         }));
+        let autoeq_query = cx.new(|cx| InputState::new(window, cx).placeholder(t("eq.autoeq_placeholder")));
+        subs.push(cx.subscribe_in(&autoeq_query, window, |this: &mut Self, _, ev: &InputEvent, _, cx| match ev {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } => this.ensure_autoeq_index(false, cx),
+            _ => {}
+        }));
         let mut fields = Vec::new();
         for kind in [FieldKind::Frequency, FieldKind::Gain, FieldKind::Q] {
             // No step of the box's own: the arrow keys and buttons come here
@@ -392,6 +408,14 @@ impl MediaEqEditor {
             ai_error: None,
             ai_pending: None,
             ai_task: None,
+            autoeq_query,
+            autoeq_open: false,
+            autoeq_busy: false,
+            autoeq_index: None,
+            autoeq_error: None,
+            autoeq_task: None,
+            scroll: ScrollHandle::new(),
+            scroll_bottom: false,
             graph,
             fields,
             _subscriptions: subs,
@@ -622,13 +646,19 @@ impl MediaEqEditor {
         if self.ai_busy || prompt_text.is_empty() {
             return;
         }
-        let Some(entry) = self.entry(cx) else { return };
-        let device_name = entry.device.name.clone();
+        if !self.can_save(cx) {
+            return;
+        }
+        let device_name = match (&self.target, self.entry(cx)) {
+            (_, Some(entry)) => entry.device.name,
+            (EqTarget::Mixer(_, g), None) => t(g.key()),
+            _ => return,
+        };
         let current = shown_bands(&self.eq(cx));
-        let (base_url, model, lang) = ai::settings_config(cx);
+        let ai_cfg = ai::settings_config(cx);
         // The Measurements run's figures (another screen) shape the request
-        let facts = ui::measure_facts::get(cx);
-        let pair = build_eq_prompt(&prompt_text, &device_name, &current, facts.as_ref(), &lang);
+        let facts = self.entry(cx).and_then(|_| ui::measure_facts::get(cx));
+        let pair = build_eq_prompt(&prompt_text, &device_name, &current, facts.as_ref(), &ai_cfg.lang);
         self.ai_busy = true;
         self.ai_error = None;
         self.ai_note = None;
@@ -637,8 +667,9 @@ impl MediaEqEditor {
 
         let call = host::lm_studio_chat(
             LmStudioRequest {
-                base_url,
-                model,
+                base_url: ai_cfg.base_url,
+                api_key: ai_cfg.api_key,
+                model: ai_cfg.model,
                 system: pair.system,
                 user: pair.user,
                 temperature: 0.35,
@@ -666,14 +697,17 @@ impl MediaEqEditor {
                                     max_boost_db: check.max_boost_db,
                                     warnings: check.warnings,
                                 });
+                                this.scroll_bottom = true;
                             }
                         }
                         Err(EqImportError::NoFilters) => {
                             this.ai_error = Some(t("eq.ai_no_filters"));
+                            this.scroll_bottom = true;
                         }
                     },
                     Err(e) => {
                         this.ai_error = Some(ai::error_text(&e));
+                        this.scroll_bottom = true;
                     }
                 }
                 cx.notify();
@@ -696,6 +730,104 @@ impl MediaEqEditor {
     fn discard_ai_eq(&mut self, cx: &mut Context<Self>) {
         self.ai_pending = None;
         cx.notify();
+    }
+
+    fn toggle_autoeq(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.autoeq_open = !self.autoeq_open;
+        if self.autoeq_open {
+            self.scroll_bottom = true;
+            if self.autoeq_query.read(cx).value().trim().is_empty()
+                && let Some(entry) = self.entry(cx)
+            {
+                let suggested = autoeq::suggested_autoeq_query(&entry.device.name);
+                if !suggested.is_empty() {
+                    self.autoeq_query.update(cx, |s, cx| s.set_value(suggested, window, cx));
+                }
+            }
+            if self.autoeq_index.is_none() && !self.autoeq_busy {
+                self.ensure_autoeq_index(false, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn ensure_autoeq_index(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
+        if self.autoeq_busy {
+            return;
+        }
+        self.autoeq_busy = true;
+        self.autoeq_error = None;
+        cx.notify();
+        let task = host::autoeq_index(force_refresh, cx);
+        self.autoeq_task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let outcome = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.autoeq_busy = false;
+                match outcome {
+                    Ok(md) => {
+                        let parsed = autoeq::parse_autoeq_index(&md);
+                        if parsed.is_empty() {
+                            this.autoeq_error = Some(t("eq.autoeq_empty_index"));
+                        } else {
+                            this.autoeq_index = Some(parsed);
+                        }
+                    }
+                    Err(e) => {
+                        this.autoeq_error = Some(e);
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    fn select_autoeq(&mut self, entry: AutoEqEntry, cx: &mut Context<Self>) {
+        if self.autoeq_busy || !self.can_save(cx) {
+            return;
+        }
+        self.autoeq_busy = true;
+        self.autoeq_error = None;
+        self.ai_error = None;
+        self.ai_note = None;
+        self.ai_pending = None;
+        cx.notify();
+        let facts = self.entry(cx).and_then(|_| ui::measure_facts::get(cx));
+        let task = host::autoeq_profile(entry.rel_path.clone(), entry.parametric_url.clone(), cx);
+        self.autoeq_task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let outcome = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.autoeq_busy = false;
+                match outcome {
+                    Ok(text) => match parse_eq_apo_text(&text) {
+                        Ok(bands) => {
+                            let check = check_ai_eq(&bands, facts.as_ref());
+                            if check.bands.is_empty() {
+                                this.autoeq_error = Some(t("eq.ai_no_filters"));
+                            } else {
+                                this.autoeq_open = false;
+                                this.export_error = None;
+                                this.ai_pending = Some(AiPending {
+                                    bands: check.bands,
+                                    notes: t!("eq.autoeq_loaded", entry.model, entry.source),
+                                    max_boost_db: check.max_boost_db,
+                                    warnings: check.warnings,
+                                });
+                                this.scroll_bottom = true;
+                            }
+                        }
+                        Err(EqImportError::NoFilters) => {
+                            this.autoeq_error = Some(t("eq.ai_no_filters"));
+                            this.scroll_bottom = true;
+                        }
+                    },
+                    Err(e) => {
+                        this.autoeq_error = Some(e);
+                        this.scroll_bottom = true;
+                    }
+                }
+                cx.notify();
+            });
+        }));
     }
 
     fn field(&mut self, kind: FieldKind) -> &mut NumberField {
@@ -888,8 +1020,7 @@ impl Render for MediaEqEditor {
             .flex_wrap()
             .justify_end()
             .gap(theme::S2)
-            .mt(theme::S1)
-            .pt(theme::S4)
+            .pt(theme::S2)
             .border_t_1()
             .border_color(p.border)
             .child(
@@ -945,6 +1076,13 @@ impl Render for MediaEqEditor {
             None
         };
 
+        let autoeq_query = self.autoeq_query.read(cx).value().trim().to_owned();
+        let autoeq_total = self.autoeq_index.as_ref().map_or(0, Vec::len);
+        let autoeq_matches: Vec<AutoEqEntry> = self
+            .autoeq_index
+            .as_deref()
+            .map(|entries| autoeq::search_autoeq(entries, &autoeq_query, 30).into_iter().cloned().collect())
+            .unwrap_or_default();
         let ai_prompt_empty = self.ai_prompt.read(cx).value().trim().is_empty();
         // What the model proposed, checked, waiting for Apply
         let ai_pending = self.ai_pending.as_ref().map(|p| (p.bands.len(), p.max_boost_db, p.warnings.clone()));
@@ -952,22 +1090,17 @@ impl Render for MediaEqEditor {
         let measured = ui::measure_facts::get(cx)
             .filter(|f| f.is_useful())
             .and_then(|f| f.band_text().map(|band| (f.takes, band)));
-        let ai_box = div()
+        // Compact toolbar combining Local AI prompt + AutoEq catalog browser so
+        // every control fits cleanly in a 960x640 window without clipping.
+        let tools_box = div()
             .flex()
             .flex_col()
             .gap(theme::S2)
-            .p(theme::S3)
+            .p(theme::S2)
             .rounded(theme::RADIUS)
             .bg(p.surface_2)
             .border_1()
             .border_color(p.border)
-            .child(
-                div()
-                    .text_size(theme::FS_SMALL)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text_2)
-                    .child(t("eq.ai_title")),
-            )
             .child(
                 div()
                     .flex()
@@ -985,8 +1118,83 @@ impl Render for MediaEqEditor {
                             .loading(self.ai_busy)
                             .disabled(!has_entry || self.ai_busy || ai_prompt_empty)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.generate_ai_eq(cx))),
+                    )
+                    .child(
+                        ui::button(
+                            "eq-autoeq-toggle",
+                            if self.autoeq_open { t("modal.close") } else { t("eq.autoeq_browse") },
+                            ButtonKind::Default,
+                        )
+                        .icon(icon(IconName::Search))
+                        .loading(self.autoeq_busy && !self.autoeq_open)
+                        .disabled(!has_entry)
+                        .tooltip(t("eq.autoeq_hint"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_autoeq(window, cx))),
                     ),
             )
+            .when(self.autoeq_open, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme::S2)
+                        .pt(theme::S1)
+                        .border_t_1()
+                        .border_color(p.border)
+                        .child(div().flex_1().min_w_0().child(
+                            Input::new(&self.autoeq_query).aria_label(t("eq.autoeq_title")).disabled(!has_entry),
+                        ))
+                        .child(
+                            ui::icon_button("eq-autoeq-refresh", IconName::ArrowSync, t("eq.autoeq_refresh"))
+                                .disabled(!has_entry || self.autoeq_busy)
+                                .on_click(
+                                    cx.listener(|this, _: &ClickEvent, _, cx| this.ensure_autoeq_index(true, cx)),
+                                ),
+                        ),
+                )
+                .when(self.autoeq_busy && self.autoeq_index.is_none(), |d| {
+                    d.child(ui::hint(t("eq.autoeq_loading"), cx))
+                })
+                .when_some(self.autoeq_error.clone(), |d, err| {
+                    d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(ui::text(err)))
+                })
+                .when(autoeq_total > 0, |d| {
+                    if autoeq_matches.is_empty() {
+                        d.child(ui::hint(t!("eq.autoeq_no_match", autoeq_total), cx))
+                    } else {
+                        let shown_count = autoeq_matches.len();
+                        let mut list = div()
+                            .id("eq-autoeq-results")
+                            .flex()
+                            .flex_col()
+                            .max_h(px(120.))
+                            .overflow_y_scrollbar()
+                            .border_1()
+                            .border_color(p.border)
+                            .rounded(theme::RADIUS);
+                        for (i, entry) in autoeq_matches.into_iter().enumerate() {
+                            let chosen = entry.clone();
+                            list = list.child(
+                                div().when(i > 0, |r| r.border_t_1().border_color(p.border)).bg(p.surface).child(
+                                    ui::button(
+                                        ElementId::Name(format!("autoeq-pick-{i}").into()),
+                                        format!("{} ({})", entry.model, entry.source),
+                                        ButtonKind::Subtle,
+                                    )
+                                    .w_full()
+                                    .justify_start()
+                                    .on_click(cx.listener(
+                                        move |this, _: &ClickEvent, _, cx| {
+                                            this.select_autoeq(chosen.clone(), cx);
+                                        },
+                                    )),
+                                ),
+                            );
+                        }
+                        d.child(ui::hint(t!("eq.autoeq_count", shown_count, autoeq_total), cx)).child(list)
+                    }
+                })
+            })
             .when_some(self.ai_note.clone(), |d, note| {
                 d.child(div().text_size(theme::FS_SMALL).text_color(p.good_text).child(ui::text(note)))
             })
@@ -1062,65 +1270,81 @@ impl Render for MediaEqEditor {
                 cx,
             )
         };
+        if self.scroll_bottom {
+            self.scroll_bottom = false;
+            let scroll = self.scroll.clone();
+            window.defer(cx, move |_, _| scroll.scroll_to_bottom());
+        }
+        let max_body_h = (window.viewport_size().height - px(128.)).max(px(260.));
         div()
-            .flex()
-            .flex_col()
-            .gap(theme::S3)
+            .relative()
+            .w_full()
             .child(
                 div()
+                    .id("eq-editor-scroll")
+                    .max_h(max_body_h)
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
                     .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap(theme::S3)
-                    .min_h(px(36.))
-                    .child(switch)
+                    .flex_col()
+                    .gap(theme::S2)
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
-                            .gap(theme::S2)
-                            .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("eq.preset")))
-                            .child(div().min_w(px(196.)).child(ui::select_labelled(
-                                "eq-preset",
-                                t("eq.preset"),
-                                &current_preset,
-                                preset_options,
-                                !c.preset,
-                                cx.listener(|this, v: &EqPresetChoice, _, cx| {
-                                    if let EqPresetChoice::Preset(id) = *v {
-                                        this.apply_preset(id, cx);
-                                    }
-                                }),
-                            ))),
-                    ),
+                            .justify_between()
+                            .gap(theme::S3)
+                            .min_h(px(36.))
+                            .child(switch)
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(theme::S2)
+                                    .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("eq.preset")))
+                                    .child(div().min_w(px(196.)).child(ui::select_labelled(
+                                        "eq-preset",
+                                        t("eq.preset"),
+                                        &current_preset,
+                                        preset_options,
+                                        !c.preset,
+                                        cx.listener(|this, v: &EqPresetChoice, _, cx| {
+                                            if let EqPresetChoice::Preset(id) = *v {
+                                                this.apply_preset(id, cx);
+                                            }
+                                        }),
+                                    ))),
+                            ),
+                    )
+                    .when_some(status_pill, |d, (color, line, msg)| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(theme::S2)
+                                .px(theme::S3)
+                                .py(px(2.))
+                                .rounded(theme::RADIUS)
+                                .bg(p.surface_2)
+                                .border_1()
+                                .border_color(line)
+                                .text_size(theme::FS_SMALL)
+                                .text_color(color)
+                                .child(icon(if streaming_this { IconName::CheckmarkCircle } else { IconName::Info }))
+                                .child(div().flex_1().min_w_0().child(ui::text(msg))),
+                        )
+                    })
+                    .child(self.graph.clone())
+                    .child(ui::hint(t("eq.graph_hint"), cx))
+                    .child(fields)
+                    .child(tools_box)
+                    .child(actions)
+                    .when_some(self.export_error.clone(), |d, e| {
+                        d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(e))
+                    }),
             )
-            .when_some(status_pill, |d, (color, line, msg)| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(theme::S2)
-                        .px(theme::S3)
-                        .py(theme::S1)
-                        .rounded(theme::RADIUS)
-                        .bg(p.surface_2)
-                        .border_1()
-                        .border_color(line)
-                        .text_size(theme::FS_SMALL)
-                        .text_color(color)
-                        .child(icon(if streaming_this { IconName::CheckmarkCircle } else { IconName::Info }))
-                        .child(div().flex_1().min_w_0().child(ui::text(msg))),
-                )
-            })
-            .child(self.graph.clone())
-            .child(ui::hint(t("eq.graph_hint"), cx))
-            .child(fields)
-            .child(ai_box)
-            .child(actions)
-            .when_some(self.export_error.clone(), |d, e| {
-                d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(e))
-            })
+            .vertical_scrollbar(&self.scroll)
     }
 }
 
@@ -1635,7 +1859,7 @@ impl Render for EqGraph {
             .aria_label(t("eq.graph_label"))
             .relative()
             .w_full()
-            .aspect_ratio((W / H) as f32)
+            .h(px(152.))
             .when(dragging, |d| d.cursor(CursorStyle::ClosedHand))
             .when(!self.disabled, |d| {
                 d.on_mouse_down(

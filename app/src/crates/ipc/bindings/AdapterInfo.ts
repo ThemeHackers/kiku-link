@@ -93,4 +93,13 @@ windows_name: string | null,
  * this PC, as its loader last read it (remembered) or, for Realtek's
  * driver firmware, as found now; None if it comes from elsewhere
  */
-driver_firmware: DriverFirmware | null, };
+driver_firmware: DriverFirmware | null, 
+/**
+ * Non-audio devices (mice, keyboards, gamepads) Windows paired through
+ * this adapter; used for Dual-Adapter Smart Detection
+ */
+windows_paired_hid: number, 
+/**
+ * Audio devices Windows paired through this adapter
+ */
+windows_paired_audio: number, };

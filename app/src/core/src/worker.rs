@@ -25,6 +25,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[serde(tag = "cmd", rename_all = "snake_case")]
 enum WorkerCmd {
     Volume { volume: u8 },
+    Tune { priority: ipc::ProcessPriority, disable_power_throttling: bool },
     Stop,
 }
 
@@ -39,6 +40,7 @@ struct WorkerStatus {
 
 struct WorkerEntry {
     info: SecondaryStream,
+    req: SecondaryStartRequest,
     tx: mpsc::Sender<WorkerCmd>,
     child: Child,
 }
@@ -67,6 +69,24 @@ impl WorkerManager {
         self.shutdown_all_inner();
     }
 
+    /// Map of active OS worker PIDs to `(stream_id, adapter_id)`.
+    pub fn process_map(&self) -> HashMap<u32, (String, String)> {
+        self.workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(id, entry)| (entry.child.id(), (id.clone(), entry.info.adapter_id.clone())))
+            .collect()
+    }
+
+    /// Sends OS priority and QoS power throttling updates to all active workers.
+    pub fn tune_all(&self, priority: ipc::ProcessPriority, disable_power_throttling: bool) {
+        let guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+        for entry in guard.values() {
+            let _ = entry.tx.send(WorkerCmd::Tune { priority, disable_power_throttling });
+        }
+    }
+
     fn shutdown_all_inner(&self) {
         let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
         for (_, mut entry) in guard.drain() {
@@ -77,6 +97,7 @@ impl WorkerManager {
     }
 }
 
+#[derive(Clone)]
 pub struct SecondaryStartRequest {
     pub adapter_id: String,
     pub adapter_name: String,
@@ -90,6 +111,7 @@ pub struct SecondaryStartRequest {
 
 impl WorkerManager {
     pub fn start(&self, state: &Arc<CoreState>, req: SecondaryStartRequest) -> Result<SecondaryStream, ErrorInfo> {
+        let saved_req = req.clone();
         let SecondaryStartRequest {
             adapter_id,
             adapter_name,
@@ -134,6 +156,13 @@ impl WorkerManager {
             code: "secondary.spawn_failed".into(),
             message: Msg { key: "error.secondary_spawn_failed".into(), args: vec![e.to_string()] },
         })?;
+        let proc_settings = state.service.settings();
+        if proc_settings.process_priority != ipc::ProcessPriority::Normal {
+            let _ = win_sys::process::set_priority(
+                child.id(),
+                crate::processes::to_win_priority(proc_settings.process_priority),
+            );
+        }
         let stdin = child.stdin.take();
         let stdout = child.stdout.take();
         let id = format!("sec-{}", self.next_id.fetch_add(1, Ordering::Relaxed) + 1);
@@ -172,7 +201,7 @@ impl WorkerManager {
             self.workers
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .insert(id.clone(), WorkerEntry { info: info.clone(), tx, child });
+                .insert(id.clone(), WorkerEntry { info: info.clone(), req: saved_req, tx, child });
         }
         let snapshot = self.list();
         state.publish(Event::SecondaryStreams(snapshot));
@@ -264,6 +293,51 @@ impl WorkerManager {
         true
     }
 
+    /// Stops a secondary worker and waits synchronously for its process to exit so the
+    /// adapter can be reopened cleanly.
+    pub fn stop_and_wait(&self, state: &CoreState, id: &str, timeout: Duration) -> bool {
+        let removed = {
+            let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+            guard.remove(id)
+        };
+        let Some(mut entry) = removed else { return false };
+        let _ = entry.tx.send(WorkerCmd::Stop);
+        let deadline = std::time::Instant::now() + timeout;
+        while std::time::Instant::now() < deadline {
+            if let Ok(Some(_)) = entry.child.try_wait() {
+                state.publish(Event::SecondaryStreams(self.list()));
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let _ = entry.child.kill();
+        let _ = entry.child.wait();
+        state.publish(Event::SecondaryStreams(self.list()));
+        true
+    }
+
+    /// Restarts an active secondary worker with its configured adapter and profile.
+    pub fn restart(&self, state: &Arc<CoreState>, id: &str) -> Result<SecondaryStream, ErrorInfo> {
+        let (req, prev_volume) = {
+            let guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(entry) = guard.get(id) else {
+                return Err(ErrorInfo {
+                    code: "secondary.not_found".into(),
+                    message: Msg::new("error.secondary_not_found"),
+                });
+            };
+            (entry.req.clone(), entry.info.volume)
+        };
+        let _ = self.stop_and_wait(state, id, Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(50));
+        let mut started = self.start(state, req)?;
+        if prev_volume < 100 {
+            let _ = self.set_volume(state, &started.id, prev_volume);
+            started.volume = prev_volume;
+        }
+        Ok(started)
+    }
+
     pub fn remove_finished(&self) -> Vec<SecondaryStream> {
         let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
         let mut finished = Vec::new();
@@ -311,6 +385,7 @@ pub fn run_worker(args: &[String]) -> i32 {
 
     let config_dir = PathBuf::from(config_str);
     let mut settings = kikulink_core::settings::Settings::load(&config_dir);
+    crate::processes::apply_self_tuning(settings.process_priority, settings.disable_power_throttling);
     let legacy = settings.legacy_max_media_payload();
     let Some(profile) = kikulink_core::profiles::load(&config_dir).into_iter().find(|p| p.name == profile_name) else {
         emit(&WorkerStatus {
@@ -383,6 +458,9 @@ pub fn run_worker(args: &[String]) -> i32 {
                             {
                                 h.request_volume(avrcp);
                             }
+                        }
+                        WorkerCmd::Tune { priority, disable_power_throttling } => {
+                            crate::processes::apply_self_tuning(priority, disable_power_throttling);
                         }
                         WorkerCmd::Stop => break,
                     }
@@ -502,12 +580,29 @@ mod tests {
             error: None,
         };
 
+        let mk_req = |id: &str| SecondaryStartRequest {
+            adapter_id: format!("usb-{id}"),
+            adapter_name: "Adapter".into(),
+            profile_name: "Headphones".into(),
+            device_address: "AA:BB:CC:DD:EE:FF".into(),
+            device_name: "Buds".into(),
+            codec: "LDAC".into(),
+            match_source: false,
+            developer_codecs: false,
+        };
+
         let (tx1, _rx1) = mpsc::channel();
         let (tx2, _rx2) = mpsc::channel();
         {
             let mut g = mgr.workers.lock().unwrap();
-            g.insert("sec-2".into(), WorkerEntry { info: mk_info("sec-2"), tx: tx2, child: spawn_exit("1") });
-            g.insert("sec-1".into(), WorkerEntry { info: mk_info("sec-1"), tx: tx1, child: spawn_exit("0") });
+            g.insert(
+                "sec-2".into(),
+                WorkerEntry { info: mk_info("sec-2"), req: mk_req("sec-2"), tx: tx2, child: spawn_exit("1") },
+            );
+            g.insert(
+                "sec-1".into(),
+                WorkerEntry { info: mk_info("sec-1"), req: mk_req("sec-1"), tx: tx1, child: spawn_exit("0") },
+            );
         }
 
         // list() stays sorted by id.

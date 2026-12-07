@@ -212,5 +212,8 @@ mod tests {
         HidProfilerStats::export_all(&cfg).unwrap();
         VerifyReport::export_all(&cfg).unwrap();
         AfhBenchmarkState::export_all(&cfg).unwrap();
+        ProcessPriority::export_all(&cfg).unwrap();
+        AppProcessesReport::export_all(&cfg).unwrap();
+        ProcessCleanupResult::export_all(&cfg).unwrap();
     }
 }

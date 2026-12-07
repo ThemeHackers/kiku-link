@@ -20,8 +20,8 @@ const RESTART_SPAN: Duration = Duration::from_secs(120);
 /// ...and after this many the UI ends instead
 const MAX_RESTARTS: u32 = 2;
 
-/// The arguments and the RESTARTS_ENV value to start again with
-static RELAUNCH: Mutex<Option<(Vec<String>, String)>> = Mutex::new(None);
+/// The arguments and optional RESTARTS_ENV value to start again with
+static RELAUNCH: Mutex<Option<(Vec<String>, Option<String>)>> = Mutex::new(None);
 
 /// Asks for a new kikulink.exe with `args` (`--flyout`, or none for the
 /// main window) once this one has exited ([`relaunch_if_due`]). False when
@@ -39,8 +39,15 @@ pub fn schedule_relaunch(args: Vec<String>) -> bool {
         return false;
     }
     tracing::error!("starting kikulink again ({restarts}/{MAX_RESTARTS})");
-    *RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some((args, format!("{restarts},{first}")));
+    *RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some((args, Some(format!("{restarts},{first}"))));
     true
+}
+
+/// Schedules an explicit user-triggered UI relaunch without incrementing or enforcing
+/// the crash-loop limit.
+pub fn schedule_user_relaunch(args: Vec<String>) {
+    tracing::info!("scheduling UI relaunch");
+    *RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some((args, None));
 }
 
 /// The count and start of the restarts in a row, this one included
@@ -61,8 +68,19 @@ fn next_restart(previous: Option<&str>, now: u64) -> (u32, u64) {
 /// if one is due
 pub fn relaunch_if_due() {
     let Some((args, restarts)) = RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
-    let started = std::env::current_exe()
-        .and_then(|exe| std::process::Command::new(exe).args(&args).env(RESTARTS_ENV, restarts).spawn());
+    let started = std::env::current_exe().and_then(|exe| {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(&args);
+        match restarts {
+            Some(r) => {
+                cmd.env(RESTARTS_ENV, r);
+            }
+            None => {
+                cmd.env_remove(RESTARTS_ENV);
+            }
+        }
+        cmd.spawn()
+    });
     if let Err(e) = started {
         tracing::error!("cannot start kikulink again: {e}");
     }

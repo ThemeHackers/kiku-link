@@ -22,6 +22,7 @@ mod headless;
 mod hotkeys;
 mod logging;
 mod pairing;
+mod processes;
 mod quit;
 mod request;
 mod resident;
@@ -459,6 +460,8 @@ mod tests {
             bt_version: None,
             windows_name: None,
             driver_firmware: None,
+            windows_paired_hid: 0,
+            windows_paired_audio: 0,
         };
         let csr = ipc::AdapterInfo { display_name: "CSR8510".into(), firmware_present: None, ..a.clone() };
         let intel = ipc::AdapterInfo {

@@ -334,16 +334,26 @@ pub fn start_idle_exit(cx: &mut App) {
         let mut hidden_since: Option<Instant> = None;
         loop {
             cx.background_executor().timer(Duration::from_secs(5)).await;
-            let busy = cx.update(|cx| {
+            let (busy, timeout) = cx.update(|cx| {
                 // A downloaded update waits in this process for the stream to end
-                !cx.windows().is_empty() || crate::host::backend(cx).is_some_and(|h| h.update_busy())
+                let busy = !cx.windows().is_empty() || crate::host::backend(cx).is_some_and(|h| h.update_busy());
+                let timeout = app::try_core(cx)
+                    .and_then(|c| c.read(cx).snap().map(|s| s.settings.ui_idle_exit_minutes))
+                    .map_or(Some(HIDDEN_EXIT_AFTER), |mins| {
+                        (mins > 0).then(|| Duration::from_secs(u64::from(mins) * 60))
+                    });
+                (busy, timeout)
             });
+            let Some(timeout) = timeout else {
+                hidden_since = None;
+                continue;
+            };
             if busy {
                 hidden_since = None;
                 continue;
             }
             let since = *hidden_since.get_or_insert_with(Instant::now);
-            if since.elapsed() >= HIDDEN_EXIT_AFTER {
+            if since.elapsed() >= timeout {
                 tracing::info!("no window for a while; exiting");
                 cx.update(|cx| cx.quit());
                 return;

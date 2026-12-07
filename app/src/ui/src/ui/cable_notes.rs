@@ -107,9 +107,14 @@ impl CableRow {
         cx.notify();
         let method =
             if uninstall { Method::AudioUninstallCable { hifi: self.hifi } } else { Method::AudioInstallVbCable };
+        let auto_route = !uninstall && !self.hifi;
         let task = app::request::<bool>(method, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let answer = task.await;
+            if auto_route && matches!(answer, Ok(true)) {
+                let route_task = cx.update(|cx| app::request::<bool>(Method::AudioAutoConfigureMic { name: None }, cx));
+                let _ = route_task.await;
+            }
             let after = cable_after(answer.as_ref().map(|done| *done).map_err(|e| e.code.as_str()), uninstall);
             let error = answer.err().filter(|_| after.notify).map(|e| app::error_text(&e));
             let _ = this.update(cx, |row, cx| {
