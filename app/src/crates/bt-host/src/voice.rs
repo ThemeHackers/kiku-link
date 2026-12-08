@@ -189,10 +189,29 @@ pub fn ag_codecs(max: Option<u8>) -> Vec<u8> {
         .collect()
 }
 
-/// The HFP microphone gain (+VGM, 0..15) given on every voice link: the
-/// highest, as the headphones' own default is often low and nothing else
-/// raises the level on its way to apps (issue #86)
-pub const MIC_GAIN: u8 = 15;
+/// The HFP microphone gain (+VGM, 0..15) a voice link gets when the app
+/// asks for none: the default the HFP examples use (9). The maximum (15)
+/// pinned every link there before, which clipped on headsets whose
+/// microphone is loud (issue #86)
+pub const MIC_GAIN_DEFAULT: u8 = 9;
+
+/// The HFP microphone gain (+VGM, 0..15) for the microphone chain's gain in
+/// dB (-12..24): 0 dB is [`MIC_GAIN_DEFAULT`], below it the headphones' gain
+/// goes down towards 0, above it up towards 15. The chain's own gain still
+/// applies on top; this only keeps the headset from being pinned at its
+/// maximum.
+pub fn mic_gain_from_db(gain_db: i8) -> u8 {
+    let gain = i32::from(gain_db.clamp(-12, 24));
+    let default = i32::from(MIC_GAIN_DEFAULT);
+    let scaled = if gain < 0 {
+        // -12 dB: 0, 0 dB: the default
+        (default * (gain + 12) * 2 + 12) / 24
+    } else {
+        // 0 dB: the default, +24 dB: 15
+        default + ((15 - default) * gain * 2 + 24) / 48
+    };
+    scaled.clamp(0, 15) as u8
+}
 
 /// The volume (AVRCP absolute volume, 0..127) as an HFP speaker gain
 /// (0..15): headphones play the voice link at their HFP gain, not at the
@@ -612,6 +631,26 @@ mod tests {
         assert_eq!([1, 2, 3].map(codec_key), [Some("cvsd"), Some("msbc"), Some("lc3_swb")]);
         assert_eq!(codec_key(0), None);
         assert_eq!(codec_key(9), None);
+    }
+
+    #[test]
+    fn mic_gain_follows_the_chains_gain_around_the_hfp_default() {
+        assert_eq!(MIC_GAIN_DEFAULT, 9);
+        assert_eq!(mic_gain_from_db(-12), 0);
+        assert_eq!(mic_gain_from_db(0), 9);
+        assert_eq!(mic_gain_from_db(24), 15);
+        // Out of the chain's range: clamped
+        assert_eq!(mic_gain_from_db(-100), 0);
+        assert_eq!(mic_gain_from_db(100), 15);
+        // Never pinned at the maximum below full boost
+        assert!(mic_gain_from_db(12) < 15);
+        // Monotonic over the chain's whole range
+        let mut last = 0;
+        for db in -12..=24 {
+            let gain = mic_gain_from_db(db);
+            assert!(gain >= last && gain <= 15, "{db} dB: {gain} after {last}");
+            last = gain;
+        }
     }
 
     #[test]

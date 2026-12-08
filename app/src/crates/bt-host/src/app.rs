@@ -1176,6 +1176,15 @@ impl HostApp {
         tracing::debug!("HFP: speaker gain {gain} for volume {volume} (0x{status:02x})");
     }
 
+    /// While a voice link is open, gives the headphones their microphone's
+    /// HFP gain (+VGM): the one [`crate::BtHost::set_mic_gain`] stored
+    pub fn sync_microphone_gain(&mut self, stack: &Stack) {
+        let Some(acl) = self.voice.audio_acl() else { return };
+        let gain = self.controls.mic_gain.load(Ordering::Acquire).min(15) as u8;
+        let status = stack.hfp_ag_set_microphone_gain(acl, gain);
+        tracing::debug!("HFP: microphone gain {gain} (0x{status:02x})");
+    }
+
     /// AT+VGS: the headphones changed their speaker gain on the voice link
     /// (their buttons): it becomes the volume, so Windows follows and A2DP
     /// comes back at the same level
@@ -2644,13 +2653,9 @@ impl HostApp {
                     let _ = self.events.send(e);
                 }
                 self.sync_speaker_gain(stack, None);
-                // The microphone at full gain: the headphones otherwise keep
-                // their own default, often low (issue #86); Windows' own
-                // Bluetooth sets it too
-                if let Some(acl) = self.voice.audio_acl() {
-                    let status = stack.hfp_ag_set_microphone_gain(acl, crate::voice::MIC_GAIN);
-                    tracing::debug!("HFP: microphone gain {} (0x{status:02x})", crate::voice::MIC_GAIN);
-                }
+                // The microphone gain the app asks for, never the
+                // headphones' maximum on its own (issue #86)
+                self.sync_microphone_gain(stack);
             }
             Some(HFP_SUBEVENT_MICROPHONE_VOLUME) => {
                 if let Some(gain) = u8_at(p, 5) {

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
@@ -772,6 +772,9 @@ pub(crate) struct Inner {
     /// The microphone's processing in force (the request's, changed in
     /// place by [`Service::set_mic_processing`])
     pub mic_dsp: voice_link::MicDsp,
+    /// The HFP microphone gain (0..15) that processing asks for
+    /// ([`crate::voice::hfp_mic_gain`]): given to each voice link
+    hfp_mic_gain: AtomicU32,
     /// The running stack was started with LE Audio
     le_active: AtomicBool,
     /// The running stack was started with hearing aids (ASHA)
@@ -864,6 +867,14 @@ impl Inner {
             );
         }
         self.mic_dsp.set(s);
+        // The headphones' own gain follows the same slider (the chain's
+        // gain on top of it): live on a running link, stored for the next
+        let gain = crate::voice::hfp_mic_gain(p);
+        self.hfp_mic_gain.store(u32::from(gain), Ordering::Release);
+        let host = self.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(h) = host {
+            h.set_mic_gain(gain);
+        }
     }
 
     /// An event for the state machine (the LE stream's headset volume)
@@ -1603,6 +1614,8 @@ impl Inner {
         let t = Instant::now();
         let h = self.start_host()?;
         tracing::debug!("ensure host: stack up in {} ms", t.elapsed().as_millis());
+        // The gain the processing in force asks for, before its first link
+        h.set_mic_gain(self.hfp_mic_gain.load(Ordering::Acquire) as u8);
         *slot = Some(h.clone());
         Ok(h)
     }
@@ -2118,6 +2131,7 @@ impl Service {
             mic_test: Default::default(),
             hid: Default::default(),
             mic_dsp: voice_link::MicDsp::new(),
+            hfp_mic_gain: AtomicU32::new(u32::from(bt_host::voice::MIC_GAIN_DEFAULT)),
             le_active: AtomicBool::new(false),
             asha_active: AtomicBool::new(false),
             asha_cli: AtomicBool::new(false),
@@ -3752,9 +3766,13 @@ mod tests {
         s.set_mic_processing(p);
         let got = s.inner.mic_dsp.get();
         assert_eq!((got.gain_db, got.suppression, got.gate_db), (9.0, 0.5, -50.0));
+        // The headphones' own gain follows the same setting (9 dB -> 11)
+        assert_eq!(s.inner.hfp_mic_gain.load(Ordering::Acquire), 11);
         *s.last_request.lock().unwrap() = Some(request());
         s.set_mic_processing(ipc::MicProcessing::default());
         assert!(!s.inner.mic_dsp.get().is_active());
+        // Off: the HFP default
+        assert_eq!(s.inner.hfp_mic_gain.load(Ordering::Acquire), 9);
         s.set_mic_processing(p);
         assert_eq!(s.last_request.lock().unwrap().as_ref().unwrap().mic_processing, p);
     }

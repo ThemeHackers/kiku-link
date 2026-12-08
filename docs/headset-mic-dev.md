@@ -1375,6 +1375,14 @@ Easy-MIC-Booster (same author, MIT OR Apache-2.0).
 - Off by default.
 - With everything off, the samples are not touched: no float conversion,
   bit-identical (unit tested).
+- **The headphones' own gain**: the same `gain_db` also sets the HFP
+  microphone gain (+VGM, 0..15), so the Gain slider turns the headset's
+  microphone down as well: 0 dB is the HFP default 9, -12 dB is 0 and
+  +24 dB is 15 (`bt_host::voice::mic_gain_from_db`); off keeps the default 9.
+  - `BtHost::set_mic_gain` sends it to the running voice link, and a link
+    opening later gets the stored one as it comes up.
+  - Before this, every link was pinned at `+VGM=15` (the maximum), which
+    made the microphone very loud and clipped on headsets with a loud one.
 
 ### Setting
 

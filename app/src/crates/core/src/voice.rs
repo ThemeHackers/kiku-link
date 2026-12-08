@@ -534,6 +534,14 @@ pub(crate) fn mic_settings(p: &ipc::MicProcessing) -> voice_link::MicSettings {
     .clamped()
 }
 
+/// The HFP microphone gain (0..15) a profile's processing asks for: off,
+/// the HFP default (nothing is processed and the sliders are disabled);
+/// on, the chain's gain in dB around it, so the same Gain slider turns the
+/// headphones' own gain down (or up)
+pub(crate) fn hfp_mic_gain(p: &ipc::MicProcessing) -> u8 {
+    if p.enabled { bt_host::voice::mic_gain_from_db(p.gain_db) } else { bt_host::voice::MIC_GAIN_DEFAULT }
+}
+
 /// `p` into `dsp`, for a microphone outside a [`crate::Service`] (the
 /// developer CLI's LE Audio stream)
 pub fn apply_mic_processing(dsp: &MicDsp, p: &ipc::MicProcessing) {
@@ -1489,6 +1497,20 @@ mod tests {
         assert!(!mic_settings(&ipc::MicProcessing { enabled: false, ..on }).is_active());
         // A gate below its lowest threshold is off
         assert!(!mic_settings(&ipc::MicProcessing { enabled: true, gate_db: -100, ..Default::default() }).is_active());
+    }
+
+    #[test]
+    fn the_gain_slider_also_sets_the_headsets_microphone_gain() {
+        // Off: the HFP default, not the stored gain
+        let off = ipc::MicProcessing { enabled: false, gain_db: -12, ..Default::default() };
+        assert_eq!(hfp_mic_gain(&off), bt_host::voice::MIC_GAIN_DEFAULT);
+        let on = ipc::MicProcessing { enabled: true, gain_db: 0, ..Default::default() };
+        assert_eq!(hfp_mic_gain(&on), bt_host::voice::MIC_GAIN_DEFAULT);
+        assert_eq!(hfp_mic_gain(&ipc::MicProcessing { gain_db: -12, ..on }), 0);
+        assert_eq!(hfp_mic_gain(&ipc::MicProcessing { gain_db: 24, ..on }), 15);
+        // Out of the chain's range: clamped
+        assert_eq!(hfp_mic_gain(&ipc::MicProcessing { gain_db: -100, ..on }), 0);
+        assert_eq!(hfp_mic_gain(&ipc::MicProcessing { gain_db: 100, ..on }), 15);
     }
 
     #[test]
