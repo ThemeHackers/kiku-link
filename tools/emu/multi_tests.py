@@ -6,13 +6,26 @@ emu_sink.py --second-sink; bluecaster-core --cli --also). Each headset's
 capture is decoded on its own (bluecaster_decode --received): its codec, no
 problem found, the tone over the whole stream.
 
+Auto gives the second headset a modest codec (the stream's where it is one,
+else AAC, aptX Adaptive, aptX or SBC at bitpool 35), never SBC XQ, aptX HD
+or LDAC; --also-codec chooses one.
+
 Cases:
-  same          SBC XQ on both (the same endpoint kind on both connections)
-  codecs        SBC on the first, AAC on the second
-  rates         SBC at 44.1 kHz on the first, Opus (48 kHz only) on the
-                second: the second one's audio is resampled
+  same          SBC XQ on both, chosen for the second (the same endpoint
+                kind on both connections)
+  codecs        SBC XQ on the first, AAC by Auto on the second
+  rates         SBC at 44.1 kHz on the first, Opus (48 kHz only) chosen for
+                the second: the second one's audio is resampled
+  auto-modest   AAC on the first; the second lists aptX HD and AAC: Auto
+                takes the stream's AAC, at 192 kbps
+  auto-no-hd    SBC XQ on the first; the second lists LDAC, aptX HD and
+                aptX: Auto takes aptX
+  manual        aptX HD chosen for the second, which lists it: used as chosen
+  switch        the second starts on Auto (AAC) and switches to aptX HD 3 s
+                after joining: it connects again with it, the first plays on
   join-leave    the second joins 2 s into the stream and is removed 4 s
-                later; the first plays on without a gap (SBC XQ on both)
+                later; the first plays on without a gap (SBC XQ on the
+                first, SBC by Auto on the second)
   align         the first reports 150 ms, the second 50 ms: the second gets
                 the audio 100 ms later (its stream starts with 100 ms of
                 silence, sent in real time)
@@ -23,6 +36,9 @@ Cases:
   relay         a phone streams SBC to the A2DP sink tool, and the stream
                 sends what it receives (-m bluetooth) to both headsets: the
                 added headphones' capture tap with Received over Bluetooth
+  own           as sink-tool without the phone, with the stream's own
+                headset added too: refused, it plays its one stream and the
+                second one plays (SBC by Auto)
 """
 
 import copy
@@ -38,18 +54,40 @@ import sink_tests
 HEADSET2 = '00:A2:D0:00:00:05'
 CASES = {
     # case: (core args, first headset's args, second headset's args, first config, second config)
-    'same': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbcxq'),
-    'codecs': (['-c', 'sbc'], [], ['--second-codecs', 'aac'], 'sbc', 'aac'),
-    'rates': (['-c', 'sbc', '--rate', '44100'], [], ['--second-codecs', 'opus'], 'sbc-44k', 'opus'),
+    'same': (['-c', 'sbcxq', '--also-codec', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbcxq'),
+    'codecs': (['-c', 'sbcxq'], [], ['--second-codecs', 'aac'], 'sbcxq', 'aac'),
+    'rates': (['-c', 'sbc', '--rate', '44100', '--also-codec', 'opus'], [], ['--second-codecs', 'opus'], 'sbc-44k',
+              'opus'),
+    'auto-modest': (['-c', 'aac'], [], ['--second-codecs', 'aptxhd', 'aac'], 'aac', 'aac'),
+    'auto-no-hd': (['-c', 'sbcxq'], [], ['--second-codecs', 'ldac', 'aptxhd', 'aptx'], 'sbcxq', 'aptx'),
+    'manual': (['-c', 'sbcxq', '--also-codec', 'aptxhd'], [], ['--second-codecs', 'aptxhd', 'aac'], 'sbcxq',
+               'aptxhd'),
+    'switch': (['-c', 'sbcxq', '--also-codec', 'aptxhd', '--also-codec-at', '3'], [],
+               ['--second-codecs', 'aptxhd', 'aac'], 'sbcxq', 'aptxhd'),
     'join-leave': (['-c', 'sbcxq', '--also-at', '2', '--also-for', '4'], [], ['--second-codecs', 'sbc'], 'sbcxq',
-                   'sbcxq'),
+                   'sbc'),
     'align': (['-c', 'sbcxq'], ['--delay-report', '150'], ['--second-codecs', 'sbc', '--second-delay-report', '50'],
-              'sbcxq', 'sbcxq'),
+              'sbcxq', 'sbc'),
     'align-first': (['-c', 'sbcxq'], ['--delay-report', '50'],
-                    ['--second-codecs', 'sbc', '--second-delay-report', '150'], 'sbcxq', 'sbcxq'),
-    'sink-tool': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbcxq'),
-    'relay': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbcxq'),
+                    ['--second-codecs', 'sbc', '--second-delay-report', '150'], 'sbcxq', 'sbc'),
+    'sink-tool': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbc'),
+    'relay': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbc'),
+    'own': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbc'),
 }
+# What bluecaster.log says of the second headset's codec (Auto's pick, its budget)
+CODEC_LOG = {
+    'same': 'more headphones: SBC XQ (chosen)',
+    'codecs': 'more headphones: AAC (Auto, Modest budget)',
+    'rates': 'more headphones: Opus (chosen)',
+    'auto-modest': 'more headphones: AAC (Auto, Modest budget)',
+    'auto-no-hd': 'more headphones: aptX (Auto, Modest budget)',
+    'manual': 'more headphones: aptX HD (chosen)',
+    'join-leave': 'more headphones: SBC (Auto, Modest budget)',
+    'own': 'more headphones: SBC (Auto, Modest budget)',
+}
+# The second headset's Auto stream before the switch
+SWITCH_FROM = 'aac'
+SWITCH_AT_S = 3
 # The phone's start in the relay case: once both headsets play
 RELAY_DELAY_S = 4.0
 CONFIGS = {
@@ -59,6 +97,8 @@ CONFIGS = {
     'sbcxq': r'SBC 48000 Hz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 2-43$',
     'aac': r'AAC .*48000 Hz',
     'opus': r'Opus .*48000 Hz',
+    'aptx': r'aptX \d',
+    'aptxhd': r'aptX HD \d',
 }
 DURATION = 8
 # How far the measured alignment may be from the 100 ms asked for (packets
@@ -142,6 +182,27 @@ def sbc_arrival_of(capture, sample):
     return None
 
 
+def check_switch(rt, args, out, capture, log_text, expected):
+    """The second headset of the switch case: Auto's stream, then one of
+    the codec chosen after it connected again"""
+    failures = []
+    if not os.path.exists(capture):
+        return ['second: no capture'], '', None
+    r = decode(rt, args, capture, out, 'second')
+    text = rt.read_text(os.path.join(out, 'second_report.txt'))
+    configs = re.findall(r'Configuration : (.*)$', text, re.M)
+    if len(configs) != 2 or not re.match(CONFIGS[SWITCH_FROM], configs[0]) or not re.match(CONFIGS[expected],
+                                                                                            configs[1]):
+        failures.append(f'second: configurations {configs} (expected {SWITCH_FROM}, then {expected})')
+    if not r['result_ok']:
+        failures.extend(f'second: {p}' for p in r['problems'] or ['bluecaster_decode reported problems'])
+    for line in ('more headphones: AAC (Auto, Modest budget)', 'output 1: another codec chosen',
+                 'output 1 connecting again for its codec', 'more headphones: aptX HD (chosen)'):
+        if line not in log_text:
+            failures.append(f'no "{line}" in bluecaster.log')
+    return failures, f'second: {configs}, {r["packets"]} packets', r
+
+
 def run_multi_case(rt, args, case, port):
     out = os.path.join(args.out, 'multi-' + case)
     shutil.rmtree(out, ignore_errors=True)
@@ -170,6 +231,9 @@ def run_multi_case(rt, args, case, port):
             core_args += ['-m', 'bluetooth']
             relayed_s = seconds
             duration = int(RELAY_DELAY_S + seconds + 3)
+    if case == 'own':
+        # The stream's own headset added as well (outputs.add refuses it)
+        core_args = core_args + ['--also', rt.SINK_ADDRESS]
     port = rt.free_port(port)
     sink = rt.start_sink(port, capture1, os.path.join(out, 'sink.log'), extra=extra)
     try:
@@ -194,9 +258,19 @@ def run_multi_case(rt, args, case, port):
         failures.append('the second headset never played')
     f1, d1, r1 = check_headset(rt, args, out, capture1, 'first', first_cfg, 0.9 * duration, relayed_s)
     joined = 4 if case == 'join-leave' else duration - 1.5
-    f2, d2, r2 = check_headset(rt, args, out, capture2, 'second', second_cfg, 0.85 * joined, relayed_s)
+    if case == 'switch':
+        f2, d2, r2 = check_switch(rt, args, out, capture2, log_text, second_cfg)
+    else:
+        f2, d2, r2 = check_headset(rt, args, out, capture2, 'second', second_cfg, 0.85 * joined, relayed_s)
     failures += f1 + f2
     detail = f'{d1} || {d2}'
+    if case in CODEC_LOG and CODEC_LOG[case] not in log_text:
+        failures.append(f'no "{CODEC_LOG[case]}" in bluecaster.log')
+    for never in ('more headphones: aptX HD (Auto', 'more headphones: LDAC (Auto', 'more headphones: SBC XQ (Auto'):
+        if never in log_text:
+            failures.append(f'Auto took a high-rate codec: "{never}"')
+    if case == 'auto-modest' and 'AAC: bit rate limited to 192000 bps' not in log_text:
+        failures.append("the second headset's AAC was not limited to 192 kbps")
     if case == 'join-leave':
         if 'More headphones: 00:A2:D0:00:00:05 removed' not in log_text:
             failures.append('the second headset was not removed')
@@ -227,6 +301,12 @@ def run_multi_case(rt, args, case, port):
             detail += f' | first: longest pause {pause:.3f} s'
             if abs(pause - 0.1) > ALIGN_TOLERANCE_S:
                 failures.append(f'first: longest pause {pause:.3f} s, expected one of 0.1 s')
+    if case == 'own':
+        refused = f"More headphones: {rt.SINK_ADDRESS} not added (the stream's own headphones)"
+        if refused not in log_text:
+            failures.append(f'no "{refused}" in bluecaster.log')
+        if f'More headphones: {rt.SINK_ADDRESS} added' in log_text:
+            failures.append("the stream's own headset was added")
     if case == 'relay':
         more, tool_detail = sink_tests.relay_checks(rt, log_text, sink_log, 'SBC, ', tool_packets)
         if tool_wav and os.path.exists(tool_wav) and os.path.getsize(tool_wav) > 1000:

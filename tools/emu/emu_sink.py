@@ -1387,7 +1387,7 @@ async def main(args):
         target = BLUECASTER2_ADDRESS if args.phone_to_second else BLUECASTER_ADDRESS
         await emu_phone.start_phone(link, controller_class, args.phone, target, args.phone_delay,
                                     args.phone_capture, PacketLoggerSnooper, args.phone_volume_at,
-                                    args.phone_lead_byte, args.phone_clock_ppm)
+                                    args.phone_lead_byte, args.phone_clock_ppm, args.phone_fallback or ())
     if args.second_sink:
         # More headphones: a second headset on its own controller on the same
         # link (emu_headset2.py); its lines start with 'headset2:'
@@ -1408,6 +1408,9 @@ if __name__ == '__main__':
     parser.add_argument('--phone-delay', type=float, default=1.0, metavar='S',
                         help='with --phone: seconds before the phone connects')
     parser.add_argument('--phone-capture', help='with --phone: PacketLogger capture of the phone')
+    parser.add_argument('--phone-fallback', action='append', metavar='REPLAY',
+                        help='with --phone: a replay streamed instead when BlueCaster does not offer the codec of '
+                             "the ones before it (repeatable, as a phone's codec order)")
     parser.add_argument('--phone-volume-at', type=float, metavar='S',
                         help='with --phone: set an absolute volume over AVRCP this many seconds into the stream')
     parser.add_argument('--second-sink', action='store_true',

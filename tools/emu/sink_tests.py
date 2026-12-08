@@ -29,6 +29,11 @@ Cases:
                  stereo) to the LE Audio emulator's broadcast sink: every BIS
                  gets its SDUs, and while the phone sends, a left and a right
                  BIS carry different audio (silence would be the same)
+  opus-not-default
+                 a phone that prefers Google's Opus, then aptX HD: the tool
+                 does not offer Opus by default, the phone streams aptX HD
+  opus-chosen    the same phone with Opus chosen (--sink-codecs): Opus
+Cases with Google's Opus pass --sink-codecs with it (not offered by default).
 
 The tool on a second adapter (a process of its own on a second virtual
 controller, --sink-hci-tcp), beside BlueCaster streaming SBC to the virtual
@@ -81,6 +86,16 @@ CODEC_CASES = {
     # RTP header and the frames of every packet
     'aptxhd-lead': ('aptxhd', 'aptX HD, '),
 }
+# Google's Opus is offered only when chosen: the cases that use it
+WITH_OPUS = ['--sink-codecs', 'sbc,aac,aptx,aptxhd,aptxll,faststream,opus,opus05,ssc']
+# A phone whose codec order is Opus, then aptX HD: the tool's further
+# arguments, the codec it ends on, whether the phone falls back
+PREFER_OPUS_CASES = {
+    'opus-not-default': ([], 'aptX HD, ', True),
+    'opus-chosen': (WITH_OPUS, 'Opus, ', False),
+}
+# The tool's line of the endpoints it offers
+OFFERED = re.compile(r'A2DP sink: on, discoverable for \d+ s, \d+ of \d+ endpoint\(s\): (.*)$', re.M)
 # Cases whose phone sends that byte (emu_sink.py --phone-lead-byte)
 LEAD_BYTE_CASES = {'aptxhd-lead'}
 # BlueCaster to BlueCaster: the codec the first one streams (-c), and the
@@ -103,7 +118,7 @@ RELAY_CASES = {
 RECEIVE_STOPPED = re.compile(r'audio source: Bluetooth receive stopped: (\d+) underruns, (\d+) frames dropped')
 ADAPTER2_CASES = ['adapter2', 'adapter2-cycles', 'adapter2-kill', 'adapter2-exit', 'relay-adapter2']
 CASES = (list(CODEC_CASES) + ['volume', 'concurrent'] + list(B2B_CASES) + list(CLOCK_CASES) + ADAPTER2_CASES
-         + list(RELAY_CASES) + ['relay-auracast', 'relay-auracast-adapter2'])
+         + list(RELAY_CASES) + ['relay-auracast', 'relay-auracast-adapter2'] + list(PREFER_OPUS_CASES))
 # The core's line once the tool runs on the second adapter, with its process
 CHILD_LINE = re.compile(r'^sink: on, discoverable, second adapter process (\d+)$', re.M)
 # How long the second adapter's process may take to end after a stop
@@ -191,14 +206,27 @@ def run_sink_case(rt, args, case, port):
         return run_relay(rt, args, case, out, port)
     if case in ('relay-auracast', 'relay-auracast-adapter2'):
         return run_relay_auracast(rt, args, out, port, adapter2=case.endswith('-adapter2'))
-    codec_case, expected = CODEC_CASES['sbc' if case == 'volume' else case]
-    replay, failures = replay_for(rt, args, case, codec_case, port)
+    core_extra, fallback = [], None
+    if case in PREFER_OPUS_CASES:
+        core_extra, expected, falls_back = PREFER_OPUS_CASES[case]
+        replay, failures = replay_for(rt, args, case, 'opus', port)
+        if not failures:
+            fallback, failures = replay_for(rt, args, case, 'aptxhd', port)
+        # The stream the phone ends up sending
+        codec_case = 'aptxhd' if falls_back else 'opus'
+    else:
+        codec_case, expected = CODEC_CASES['sbc' if case == 'volume' else case]
+        replay, failures = replay_for(rt, args, case, codec_case, port)
+        if codec_case == 'opus':
+            core_extra = WITH_OPUS
     if failures:
         return failures, ''
-    seconds, packets = replay_seconds(replay)
+    seconds, packets = replay_seconds(fallback if fallback and falls_back else replay)
     wav = os.path.join(out, 'sink-out.wav')
     port = rt.free_port(port)
     extra = ['--phone', replay, '--phone-delay', '0', '--phone-capture', os.path.join(out, 'phone.pklg')]
+    if fallback:
+        extra += ['--phone-fallback', fallback]
     if case == 'volume':
         extra += ['--phone-volume-at', str(seconds / 2)]
     if case in LEAD_BYTE_CASES:
@@ -208,7 +236,7 @@ def run_sink_case(rt, args, case, port):
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'))
         cmd = ['--cli', '--hci-tcp', f'127.0.0.1:{port}', '--a2dp-sink', '--sink-output', wav,
                '--duration', str(int(seconds + 2)), '--hci-capture-keep', 'audio',
-               '--hci-capture', os.path.join(out, 'bluecaster.pklg')]
+               '--hci-capture', os.path.join(out, 'bluecaster.pklg')] + core_extra
         with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
                 rc = subprocess.run([args.bluecaster] + cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
@@ -226,7 +254,28 @@ def run_sink_case(rt, args, case, port):
         more, detail = check_volume(rt, log_text, sink_log, wav, packets)
         return failures + more, detail
     more, detail = check_sink(rt, out, log_text, sink_log, expected, packets, wav)
+    if case in PREFER_OPUS_CASES:
+        more += check_offered(log_text, sink_log, opus='opus' in ','.join(core_extra), falls_back=falls_back)
+    elif codec_case != 'opus':
+        more += check_offered(log_text, None, opus=False, falls_back=False)
     return failures + more, detail
+
+
+def check_offered(log_text, sink_log, opus, falls_back):
+    """The tool offered Google's Opus only when chosen (Opus 05 always), and
+    a phone that prefers Opus fell back to its next codec only without it"""
+    failures = []
+    m = OFFERED.search(log_text)
+    offered = m.group(1).split(', ') if m else []
+    if not m:
+        failures.append('no line of the endpoints the tool offers')
+    elif ('Opus' in offered) != opus:
+        failures.append(f'Opus {"offered" if not opus else "not offered"}: {m.group(1)}')
+    elif 'Opus 05' not in offered:
+        failures.append(f'Opus 05 not offered: {m.group(1)}')
+    if sink_log is not None and ('trying the next one' in sink_log) != falls_back:
+        failures.append('the phone fell back to aptX HD' if not falls_back else 'the phone did not fall back')
+    return failures
 
 
 def check_volume(rt, log_text, sink_log, wav, packets):
@@ -488,7 +537,8 @@ def run_b2b(rt, args, case, out, port):
         receiver, receiver_log = start_core(rt, args, out, env2, [
             '--cli', '--hci-tcp', f'127.0.0.1:{port2}', '--a2dp-sink', '--sink-output', wav,
             '--duration', str(args.duration + 1), '--hci-capture-keep', 'audio',
-            '--hci-capture', os.path.join(out, 'receiver.pklg')], name='receiver')
+            '--hci-capture', os.path.join(out, 'receiver.pklg')] + (WITH_OPUS if codec == 'opus' else []),
+            name='receiver')
         deadline = time.time() + 20
         while 'sink: on' not in rt.read_text(os.path.join(out, 'receiver.log')) and time.time() < deadline:
             time.sleep(0.2)

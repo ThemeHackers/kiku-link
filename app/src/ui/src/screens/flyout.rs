@@ -218,6 +218,14 @@ impl Flyout {
                         .child(title)
                         .child(state)
                         .children(codec)
+                        // More headphones (developer mode): where the audio also goes
+                        .children(
+                            broadcast
+                                .is_none()
+                                .then(|| ui_model::view::multi::also_on(snap))
+                                .flatten()
+                                .map(|a| div().min_w_0().text_size(theme::FS_SMALL).text_color(p.text_2).child(a)),
+                        )
                         .children(entry.and_then(|e| mic_row(e, cx))),
                 ),
         )

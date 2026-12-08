@@ -21,6 +21,9 @@ use crate::messages::Msg;
 use crate::settings::Settings;
 use crate::stream::{self, SourceRequest, StreamInfo, StreamRequest, StreamState};
 
+/// [`Service::outputs_add`]'s refusal of the stream's own headphones
+pub const OUTPUT_IS_STREAM: &str = "the stream's own headphones";
+
 /// Wait for the controller to answer when checking a stack before use
 const CONTROLLER_PROBE: Duration = Duration::from_secs(2);
 /// Time for a USB adapter to come back after resume before it is opened
@@ -544,9 +547,10 @@ pub enum ServiceEvent {
     /// LE Audio: a connection learned a coordinated set
     /// (le_audio_sets.txt): saved entries of one set become one
     LeSetLearned,
-    /// The USB adapter (VID, PID) a stack started on, or None: the stack
-    /// stopped (also a stack over TCP, which has no adapter)
-    Adapter(Option<(u16, u16)>),
+    /// The USB adapter (VID, PID) a stack started on and its device
+    /// instance ID (two of one model differ in that only), or None: the
+    /// stack stopped (also a stack over TCP, which has no adapter)
+    Adapter(Option<(u16, u16)>, Option<String>),
     /// A headphone button arrived (for the IPC clients; the media key, if
     /// any, went to Windows already)
     Button(ipc::ButtonPress),
@@ -1311,6 +1315,8 @@ impl Inner {
                 tracing::warn!("the Bluetooth adapter did not answer, opening it again ({attempt}/{attempts})");
             }
             let t = Instant::now();
+            // Not while a free adapter is open to read its address (#786)
+            let _opening = self.opts.hci_tcp.is_none().then(crate::adapter::opening);
             let started = BtHost::start(self.host_config(le_on, asha_on, true), self.stats.clone());
             tracing::debug!(
                 "host start: attempt {attempt}/{attempts} {} after {} ms",
@@ -1358,7 +1364,8 @@ impl Inner {
     /// none
     fn adapter_changed(&self, running: bool) {
         let ids = if running && self.opts.hci_tcp.is_none() { hci_transport::usb::last_opened() } else { None };
-        self.send_event(ServiceEvent::Adapter(ids));
+        let instance = ids.and_then(|_| hci_transport::usb::last_opened_instance());
+        self.send_event(ServiceEvent::Adapter(ids, instance));
     }
 
     /// Remembers whether the adapter the stack opened has LE Audio's
@@ -1370,31 +1377,43 @@ impl Inner {
         if self.opts.hci_tcp.is_none()
             && let Some((vid, pid)) = hci_transport::usb::last_opened()
         {
-            crate::adapter::save_le_audio(&self.opts.config_dir, vid, pid, capable);
+            let instance = hci_transport::usb::last_opened_instance();
             // The firmware its loader read, for the Adapters page (#86)
-            crate::adapter::save_loaded_firmware(&self.opts.config_dir, vid, pid, &bt_host::loaded_firmware());
+            let firmware = bt_host::loaded_firmware();
+            // For its model now; for this very adapter once its address is
+            // read (two of one model each keep their own, issue #786)
+            crate::adapter::save_le_audio(&self.opts.config_dir, vid, pid, None, capable);
+            crate::adapter::save_loaded_firmware(&self.opts.config_dir, vid, pid, None, &firmware);
             // The address comes with the controller's answer, a moment after
             // init; a Realtek adapter's version once its download was read
             // back (issue #427: the first read is the ROM code's)
             let dir = self.opts.config_dir.clone();
             let host = host.clone();
             let _ = std::thread::Builder::new().name("adapter-address".into()).spawn(move || {
-                let mut address_saved = false;
+                let mut address: Option<String> = None;
                 for _ in 0..40 {
-                    if !address_saved && let Some(a) = host.local_address() {
-                        crate::adapter::save_address(&dir, vid, pid, &a);
-                        address_saved = true;
+                    if address.is_none()
+                        && let Some(a) = host.local_address()
+                    {
+                        if let Some(instance) = &instance {
+                            crate::adapter::save_address(&dir, vid, pid, instance, &a);
+                        }
+                        crate::adapter::save_le_audio(&dir, vid, pid, Some(&a), capable);
+                        crate::adapter::save_loaded_firmware(&dir, vid, pid, Some(&a), &firmware);
+                        address = Some(a);
                     }
-                    if address_saved && let Some(v) = host.hci_version() {
-                        crate::adapter::save_hci_version(&dir, vid, pid, v);
+                    if address.is_some()
+                        && let Some(v) = host.hci_version()
+                    {
+                        crate::adapter::save_hci_version(&dir, vid, pid, address.as_deref(), v);
                         if let Some(c) = host.controller_company() {
-                            crate::adapter::save_company(&dir, vid, pid, c);
+                            crate::adapter::save_company(&dir, vid, pid, address.as_deref(), c);
                         }
                         return;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(250));
                 }
-                tracing::debug!("adapter: address saved {address_saved}, no HCI version after 10 s, not saved");
+                tracing::debug!("adapter: address saved {}, no HCI version after 10 s, not saved", address.is_some());
             });
         }
     }
@@ -2296,23 +2315,39 @@ impl Service {
     /// headphones, on the same stack; a new stack ends it.
     /// `place`: on a second adapter the tool runs in a process of its own
     /// ([`crate::sink_child`]), and this core's stack keeps off that
-    /// adapter meanwhile.
-    pub fn sink_start(&self, output: crate::sink::SinkOutput, place: crate::sink::SinkPlace) -> Result<(), Msg> {
+    /// adapter meanwhile. `codecs`: those offered to a source
+    /// ([`codec::caps::sink_codecs`]); others than the running tool's start
+    /// it again.
+    pub fn sink_start(
+        &self,
+        output: crate::sink::SinkOutput,
+        place: crate::sink::SinkPlace,
+        codecs: Vec<codec::CodecKind>,
+    ) -> Result<(), Msg> {
+        let codecs = codec::caps::sink_codecs(&codecs);
         let r = match place {
             crate::sink::SinkPlace::Shared => {
                 let host = self.inner.ensure_host()?;
                 self.inner
                     .sink
-                    .start(host, output, self.inner.event_sender())
+                    .start(host, output, codecs, self.inner.event_sender())
                     .map_err(|e| Msg::with("ipc.error.failed", &[&e]))
             }
             crate::sink::SinkPlace::Adapter(id) => {
-                let spec = self.sink_child_spec(&id)?;
+                let mut spec = self.sink_child_spec(&id)?;
+                spec.codecs = codecs;
                 self.inner.sink.start_child(spec, output, self.inner.event_sender())
             }
         };
         self.inner.send_event(ServiceEvent::Sink);
         r
+    }
+
+    /// The USB adapters (instance IDs) a stack has open or is about to: the
+    /// core's own, and the A2DP sink tool's
+    pub fn adapters_in_use(&self) -> Vec<String> {
+        let own = self.host().and_then(|_| hci_transport::usb::last_opened_instance());
+        own.into_iter().chain(self.inner.sink.own_adapter()).collect()
     }
 
     /// The tool's own process for the adapter `id`: the emulator's second
@@ -2322,7 +2357,7 @@ impl Service {
         use crate::sink_child::{ChildSpec, ChildTransport};
         let config_dir = self.inner.opts.config_dir.clone();
         if let Some(addr) = self.inner.sink_tcp.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            return Ok(ChildSpec { transport: ChildTransport::Tcp(addr), config_dir });
+            return Ok(ChildSpec { transport: ChildTransport::Tcp(addr), config_dir, codecs: Vec::new() });
         }
         // A virtual controller of the emulator: no USB adapter beside it
         if self.inner.opts.hci_tcp.is_some() {
@@ -2334,7 +2369,7 @@ impl Service {
         if headphones.trim().eq_ignore_ascii_case(id) || running.is_some_and(|r| r.eq_ignore_ascii_case(id)) {
             return Err(Msg::new("error.sink_adapter_in_use"));
         }
-        Ok(ChildSpec { transport: ChildTransport::Usb(id.to_string()), config_dir })
+        Ok(ChildSpec { transport: ChildTransport::Usb(id.to_string()), config_dir, codecs: Vec::new() })
     }
 
     /// The emulator's second virtual controller for the tool's own process
@@ -2363,8 +2398,13 @@ impl Service {
 
     /// More headphones (developer mode, [`crate::multi_out`]): `addr` plays
     /// beside the stream from now on, connected while a stream runs. Err
-    /// "full" when the most are added already.
+    /// "full" when the most are added already, [`OUTPUT_IS_STREAM`] for the
+    /// headphones of the session running now (they play already).
     pub fn outputs_add(&self, addr: [u8; 6], name: String) -> Result<(), &'static str> {
+        let running = self.inner.running.load(Ordering::Acquire);
+        if running && self.inner.session_devices.lock().unwrap_or_else(|e| e.into_inner()).contains(&addr) {
+            return Err(OUTPUT_IS_STREAM);
+        }
         let r = self.inner.multi_out.add(addr, name);
         self.inner.send_event(ServiceEvent::Outputs);
         r
@@ -2385,6 +2425,14 @@ impl Service {
     /// A further headphone's developer offset (ms, -500 to 500)
     pub fn outputs_offset(&self, addr: [u8; 6], ms: i32) -> bool {
         let r = self.inner.multi_out.set_offset(addr, ms);
+        self.inner.send_event(ServiceEvent::Outputs);
+        r
+    }
+
+    /// The codec of a further headphone (None: Auto); a stream it plays
+    /// starts again with it
+    pub fn outputs_codec(&self, addr: [u8; 6], codec: Option<codec::CodecKind>) -> bool {
+        let r = self.inner.multi_out.set_codec(addr, codec);
         self.inner.send_event(ServiceEvent::Outputs);
         r
     }
@@ -3460,6 +3508,21 @@ mod tests {
         };
         let (tx, _rx) = std::sync::mpsc::channel();
         Service::new(opts, tx)
+    }
+
+    #[test]
+    fn more_headphones_refuses_the_running_streams_own_headphones() {
+        let s = service();
+        let (own, other) = ([0x11; 6], [0x22; 6]);
+        *s.inner.session_devices.lock().unwrap() = vec![own];
+        s.inner.running.store(true, Ordering::Release);
+        assert_eq!(s.outputs_add(own, String::new()), Err(OUTPUT_IS_STREAM));
+        assert_eq!(s.outputs_add(other, String::new()), Ok(()));
+        // No session running: added, to play beside the next stream to another device
+        s.inner.running.store(false, Ordering::Release);
+        assert_eq!(s.outputs_add(own, String::new()), Ok(()));
+        let added: Vec<[u8; 6]> = s.outputs_status().iter().map(|o| o.addr).collect();
+        assert_eq!(added, [other, own]);
     }
 
     #[test]

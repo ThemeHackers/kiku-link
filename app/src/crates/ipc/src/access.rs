@@ -154,7 +154,8 @@ pub fn access(m: &Method) -> Access {
         Method::SinkStop | Method::SinkStatus => Open,
         // Connects the service to any device the client names
         Method::OutputsAdd { .. } => Admin,
-        Method::OutputsRemove { .. } | Method::OutputsOffset { .. } => Open,
+        // Only headphones added already
+        Method::OutputsRemove { .. } | Method::OutputsOffset { .. } | Method::OutputsCodec { .. } => Open,
         Method::MicTestRecord
         | Method::MicTestStop
         | Method::MicTestPlay

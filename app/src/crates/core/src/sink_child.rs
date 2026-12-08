@@ -76,6 +76,8 @@ pub struct ChildSpec {
     /// The core's data folder: the child keeps its own data in
     /// [`sink_dir`] and reads the firmware folder
     pub config_dir: PathBuf,
+    /// The codecs offered to a source (`--codecs`)
+    pub codecs: Vec<codec::CodecKind>,
 }
 
 /// The child's folder for its own data (pairing)
@@ -234,6 +236,7 @@ impl SinkChild {
             ChildTransport::Tcp(addr) => cmd.arg("--hci-tcp").arg(addr),
         };
         cmd.arg("--config").arg(&spec.config_dir);
+        cmd.arg("--codecs").arg(codec_keys(&spec.codecs));
         if win_sys::dpapi::scope() == win_sys::dpapi::Scope::Service {
             cmd.arg("--service-scope");
         }
@@ -457,15 +460,23 @@ fn split_level(line: &str) -> (tracing::Level, &str) {
 
 // ---- The child ---------------------------------------------------------
 
+/// Codec keys as the child takes them: "sbc,aac"
+fn codec_keys(codecs: &[codec::CodecKind]) -> String {
+    codecs.iter().map(|k| k.key()).collect::<Vec<_>>().join(",")
+}
+
 #[derive(Debug, PartialEq)]
 struct ChildArgs {
     transport: ChildTransport,
     config: PathBuf,
     service_scope: bool,
+    /// Absent: the default ones
+    codecs: Vec<codec::CodecKind>,
 }
 
 fn parse_child(args: &[String]) -> Result<ChildArgs, String> {
     let (mut transport, mut config, mut service_scope) = (None, None, false);
+    let mut codecs = codec::caps::sink_default_codecs();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -473,6 +484,10 @@ fn parse_child(args: &[String]) -> Result<ChildArgs, String> {
             "--hci-tcp" => transport = it.next().map(|v| ChildTransport::Tcp(v.clone())),
             "--config" => config = it.next().map(PathBuf::from),
             "--service-scope" => service_scope = true,
+            "--codecs" => {
+                let keys: Vec<&str> = it.next().map(|v| v.split(',').collect()).unwrap_or_default();
+                codecs = codec::caps::sink_codecs_from_keys(&keys).map_err(|k| format!("unknown codec {k}"))?;
+            }
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -480,6 +495,7 @@ fn parse_child(args: &[String]) -> Result<ChildArgs, String> {
         transport: transport.ok_or("--usb or --hci-tcp missing")?,
         config: config.ok_or("--config missing")?,
         service_scope,
+        codecs,
     })
 }
 
@@ -527,7 +543,8 @@ pub fn run_child(args: &[String]) -> i32 {
         }
     };
     let (tx, rx) = mpsc::sync_channel(QUEUE_PACKETS);
-    let Some(shared) = host.sink_enable(SinkSetup { media: tx, visible: crate::sink::VISIBLE }) else {
+    let setup = SinkSetup { media: tx, visible: crate::sink::VISIBLE, codecs: opts.codecs.clone() };
+    let Some(shared) = host.sink_enable(setup) else {
         tracing::warn!("A2DP sink: the stack did not answer");
         frames.ready(Some(&Msg::new("error.btstack_init")));
         host.shutdown();
@@ -739,6 +756,13 @@ mod tests {
         let a = parse_child(&args(r"--usb USB\VID_0BDA&PID_8771\1 --config C:/x")).unwrap();
         assert_eq!(a.transport, ChildTransport::Usb(r"USB\VID_0BDA&PID_8771\1".into()));
         assert!(!a.service_scope);
+        assert_eq!(a.codecs, codec::caps::sink_default_codecs());
+        let a = parse_child(&args("--hci-tcp x --config C:/x --codecs aac,opus")).unwrap();
+        assert_eq!(a.codecs, vec![codec::CodecKind::Sbc, codec::CodecKind::Aac, codec::CodecKind::Opus]);
+        let all = codec::caps::SINK_CODECS.to_vec();
+        let a = parse_child(&args(&format!("--hci-tcp x --config C:/x --codecs {}", codec_keys(&all)))).unwrap();
+        assert_eq!(a.codecs, all);
+        assert!(parse_child(&args("--hci-tcp x --config C:/x --codecs ldac")).is_err());
         assert!(parse_child(&args("--config C:/x")).is_err());
         assert!(parse_child(&args("--usb x --config C:/x --other")).is_err());
     }

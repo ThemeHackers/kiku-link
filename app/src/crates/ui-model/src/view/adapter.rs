@@ -41,9 +41,11 @@ fn hex4(n: u16) -> String {
 }
 
 /// The adapter BlueCaster has open (AdapterState::active, which the core
-/// takes from this list): the listed one with its VID:PID on WinUSB
-pub fn is_active_adapter(a: &AdapterInfo, active: Option<&ActiveAdapter>) -> bool {
+/// takes from this list): the listed one with its VID:PID on WinUSB, and of
+/// two such the one at `instance` (AdapterState::active_instance)
+pub fn is_active_adapter(a: &AdapterInfo, active: Option<&ActiveAdapter>, instance: Option<&str>) -> bool {
     active.is_some_and(|active| a.vid == active.vid && a.pid == active.pid && a.driver == DriverKind::Winusb)
+        && instance.is_none_or(|i| a.instance_id.eq_ignore_ascii_case(i))
 }
 
 /// Settings::adapter_id names this adapter (any case)
@@ -64,14 +66,19 @@ pub enum UseButton {
 /// The adapter button on a card on WinUSB: "auto" on the chosen one (back
 /// to the first one found), "use" on the others but the one in use while
 /// none is chosen, none on the rest
-pub fn adapter_use_button(a: &AdapterInfo, chosen: &str, active: Option<&ActiveAdapter>) -> Option<UseButton> {
+pub fn adapter_use_button(
+    a: &AdapterInfo,
+    chosen: &str,
+    active: Option<&ActiveAdapter>,
+    instance: Option<&str>,
+) -> Option<UseButton> {
     if a.driver != DriverKind::Winusb {
         return None;
     }
     if is_chosen_adapter(a, chosen) {
         return Some(UseButton::Auto);
     }
-    if chosen.trim().is_empty() && is_active_adapter(a, active) {
+    if chosen.trim().is_empty() && is_active_adapter(a, active, instance) {
         return None;
     }
     Some(UseButton::Use)
@@ -582,20 +589,29 @@ mod tests {
         let intel = winusb("USB\\VID_8087&PID_0033\\2", 0x8087, 0x0033);
         let on = active(0x8087, 0x0033);
         let active = Some(&on);
-        assert!(is_active_adapter(&intel, active));
-        assert!(!is_active_adapter(&rtl, active));
-        assert!(!is_active_adapter(&intel, None));
+        assert!(is_active_adapter(&intel, active, None));
+        assert!(!is_active_adapter(&rtl, active, None));
+        assert!(!is_active_adapter(&intel, None, None));
         // The same VID:PID with Windows' driver is not the one open
-        assert!(!is_active_adapter(&AdapterInfo { driver: DriverKind::Bluetooth, ..intel.clone() }, active));
+        assert!(!is_active_adapter(&AdapterInfo { driver: DriverKind::Bluetooth, ..intel.clone() }, active, None));
+        // Two of one model on WinUSB (issue #786): the one the stack opened
+        let twin = AdapterInfo { instance_id: "USB\\VID_8087&PID_0033\\3".into(), ..intel.clone() };
+        assert!(is_active_adapter(&intel, active, Some("usb\\vid_8087&pid_0033\\2")));
+        assert!(!is_active_adapter(&twin, active, Some("usb\\vid_8087&pid_0033\\2")));
+        assert_eq!(adapter_use_button(&twin, "", active, Some(&intel.instance_id)), Some(UseButton::Use));
+        assert_eq!(adapter_use_button(&intel, "", active, Some(&intel.instance_id)), None);
         assert!(is_chosen_adapter(&intel, "usb\\vid_8087&pid_0033\\2"));
         assert!(!is_chosen_adapter(&intel, ""));
         // Nothing chosen: "use" on all on WinUSB but the one in use
-        assert_eq!(adapter_use_button(&intel, "", active), None);
-        assert_eq!(adapter_use_button(&rtl, "", active), Some(UseButton::Use));
-        assert_eq!(adapter_use_button(&AdapterInfo { driver: DriverKind::Bluetooth, ..rtl.clone() }, "", active), None);
+        assert_eq!(adapter_use_button(&intel, "", active, None), None);
+        assert_eq!(adapter_use_button(&rtl, "", active, None), Some(UseButton::Use));
+        assert_eq!(
+            adapter_use_button(&AdapterInfo { driver: DriverKind::Bluetooth, ..rtl.clone() }, "", active, None),
+            None
+        );
         // One chosen: "auto" on it, "use" on the others
-        assert_eq!(adapter_use_button(&rtl, &rtl.instance_id, active), Some(UseButton::Auto));
-        assert_eq!(adapter_use_button(&intel, &rtl.instance_id, active), Some(UseButton::Use));
+        assert_eq!(adapter_use_button(&rtl, &rtl.instance_id, active, None), Some(UseButton::Auto));
+        assert_eq!(adapter_use_button(&intel, &rtl.instance_id, active, None), Some(UseButton::Use));
         // A chosen adapter that is not on WinUSB is told, with a way back
         assert!(chosen_missing(std::slice::from_ref(&rtl), &intel.instance_id));
         assert!(!chosen_missing(&[rtl.clone(), intel.clone()], &intel.instance_id));

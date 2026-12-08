@@ -514,9 +514,14 @@ impl Adapter {
         let adapter = &snap.adapter;
         let chosen = s.adapter_id.clone();
         let id = a.instance_id.as_str();
-        let active = is_active_adapter(a, adapter.active.as_ref());
+        let active = is_active_adapter(a, adapter.active.as_ref(), adapter.active_instance.as_deref());
         let drv = driver_text(a.driver);
-        let fw = adapter_firmware_tag(&AdapterFirmware::from(a), &chip_setting(s), adapter.loader.as_ref());
+        let fw = adapter_firmware_tag(
+            &AdapterFirmware::from(a),
+            &chip_setting(s),
+            adapter.loader.as_ref(),
+            chip_at == Some(i),
+        );
         let fw_text = tf(fw.key, &fw.args.iter().flatten().map(|a| Arg::from(a.as_str())).collect::<Vec<_>>());
 
         // The user's own name, else Device Manager's; the USB device's own
@@ -600,7 +605,7 @@ impl Adapter {
 
         // Which adapter BlueCaster opens
         let use_button = show_choice(&adapter.adapters, &chosen)
-            .then(|| adapter_use_button(a, &chosen, adapter.active.as_ref()))
+            .then(|| adapter_use_button(a, &chosen, adapter.active.as_ref(), adapter.active_instance.as_deref()))
             .flatten()
             .map(|b| match b {
                 UseButton::Use => {
@@ -666,7 +671,12 @@ impl Adapter {
         let chip_tools = feature(s, |f| f.chip_tools);
         let id = a.instance_id.as_str();
         let drv = driver_text(a.driver);
-        let fw = adapter_firmware_tag(&AdapterFirmware::from(a), &chip_setting(s), adapter.loader.as_ref());
+        let fw = adapter_firmware_tag(
+            &AdapterFirmware::from(a),
+            &chip_setting(s),
+            adapter.loader.as_ref(),
+            chip_at == Some(i),
+        );
         let fw_text = tf(fw.key, &fw.args.iter().flatten().map(|a| Arg::from(a.as_str())).collect::<Vec<_>>());
         let driver_fw = driver_firmware(a, s, adapter.rom_firmware);
 

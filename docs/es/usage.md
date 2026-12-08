@@ -259,9 +259,9 @@ Diagnóstico muestra cómo funciona el enlace y reúne lo que necesita un inform
 
 | Pestaña o herramienta | Qué muestra |
 |:----------------------|:------------|
-| **Calidad del enlace** | Durante la transmisión: tasa de bits, paquetes, descartes, cola de envío, retardo informado, tiempo de radio, señal y canales AFH (consulte [Calidad del enlace y AFH](#link-quality)). Con el micrófono de los auriculares abierto, también el enlace de llamada y una tarjeta **Micrófono** |
+| **Calidad del enlace** | Durante la transmisión: tasa de bits, paquetes descartados, cola de envío, retardo informado, tiempo de radio, señal y canales AFH (consulte [Calidad del enlace y AFH](#link-quality)). Con el micrófono de los auriculares abierto, también el enlace de llamada y una tarjeta **Micrófono** |
 | **Radio** | Cuáles de los 79 canales Bluetooth usa el enlace, con los canales Wi-Fi y consejos para mejorar el enlace (consulte [La pestaña Radio](advanced#radio-tab)) |
-| **Detalles del códec** | Durante la transmisión: la carga útil multimedia y las tramas del códec, y lo que anuncia el dispositivo junto a lo que está en uso |
+| **Detalles del códec** | En el modo de desarrollador, durante la transmisión: la carga útil multimedia y las tramas del códec, y lo que anuncia el dispositivo junto a lo que está en uso |
 | **Micrófono** | Prueba el micrófono de los auriculares de un dispositivo clásico: **Grabar** graba hasta 10 segundos y **Reproducir** reproduce la grabación en los auriculares. Aún no es compatible con LE Audio |
 | **Flujo de conexión** | Las once etapas del último intento de conexión, cada una marcada como OK, Advertencia o Error. **Copiar flujo** copia el flujo |
 | **Registro** | El registro en directo, filtrado por nivel, por texto o por el intento actual. **Abrir la carpeta de registros** abre los archivos de registro, que no ocultan nada |

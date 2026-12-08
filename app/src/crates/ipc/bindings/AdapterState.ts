@@ -44,6 +44,12 @@ loader?: LoaderStatus | null,
  */
 active?: ActiveAdapter | null, 
 /**
+ * AdapterInfo::instance_id of the adapter `active` tells about: two
+ * adapters of one model differ in that only (issue #786). None with
+ * `active`, and from a core that does not tell it.
+ */
+active_instance?: string | null, 
+/**
  * Adapter > Share with Windows (experimental): where the shared radio
  * is; None before it first started in this session
  */

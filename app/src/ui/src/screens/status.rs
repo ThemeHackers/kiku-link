@@ -19,6 +19,7 @@ use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, audio_entries};
 use ui_model::t;
 use ui_model::view::hid::hid_on;
+use ui_model::view::multi;
 use ui_model::view::stream::{self as model, capture_running_text, crash_head, note_lines};
 
 use crate::app::{self, RouteName};
@@ -81,9 +82,13 @@ fn device_pill(entry: Option<&AudioEntry>, index: usize, collapsed: bool, cx: &A
     let core = app::core(cx);
     let Some(snap) = core.read(cx).snap() else { return div().into_any_element() };
     let stream = &snap.stream;
-    let state = model::pill_state(snap, entry);
-    let live = state != StreamState::Idle;
+    // A headphone added in More headphones (developer mode) shows its own
+    // state and codec
+    let added = model::pill_added(snap, entry);
+    let state = added.map_or_else(|| model::pill_state(snap, entry), multi::output_state);
+    let live = state != StreamState::Idle && added.is_none();
     let label = model::pill_label(snap, entry);
+    let also_on = if live { multi::also_on(snap) } else { None };
     let (st, st_text) = state_colors(state, &p);
     // No red dot beside the device's name for an error: it read as recording
     // (issue #86); the red "Error" says it. Collapsed to the dot, it stays.
@@ -152,8 +157,12 @@ fn device_pill(entry: Option<&AudioEntry>, index: usize, collapsed: bool, cx: &A
                 .gap_x(theme::S1)
                 .min_w_0()
                 .children(battery)
-                .child(div().min_w_0().max_w_full().text_color(st_text).child(model::pill_state_text(snap, state))),
+                .child(div().min_w_0().max_w_full().text_color(st_text).child(match added {
+                    Some(o) => multi::output_status(o),
+                    None => model::pill_state_text(snap, state),
+                })),
         )
+        .children(added.and_then(multi::output_codec).map(|c| div().min_w_0().text_color(p.text_2).child(c)))
         // The codec, then its details below it, as on Home and in the tray (issue #86)
         // As Home's card: the EQ's button leads the codec's line, the
         // microphone's its own line; the buttons under the state's dot
@@ -170,7 +179,8 @@ fn device_pill(entry: Option<&AudioEntry>, index: usize, collapsed: bool, cx: &A
                     .into_any_element()
             });
             d.children(codec.map(under_dot)).children(entry.and_then(|e| stream::mic_row(e, cx)).map(under_dot))
-        });
+        })
+        .children(also_on.map(|a| div().min_w_0().text_color(p.text_2).child(a)));
     block.items_start().py(theme::S2).px(theme::S3).child(div().pt(px(1.)).child(open)).child(text).into_any_element()
 }
 

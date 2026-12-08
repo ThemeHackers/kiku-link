@@ -426,6 +426,10 @@ fn connect_entry(press: CardPress, entry: &AudioEntry, cx: &App) -> Task<Result<
             cx.spawn(async move |_: &mut AsyncApp| task.await.map(|_| ()))
         }
         CardPress::Start(profile) => start(profile, cx),
+        CardPress::Remove(address) => {
+            let task = app::request::<serde_json::Value>(Method::OutputsRemove { address }, cx);
+            cx.spawn(async move |_: &mut AsyncApp| task.await.map(|_| ()))
+        }
         CardPress::StartAuto => {
             let saved = choose_codec(entry, "auto", None, None, false, cx);
             cx.spawn(async move |cx: &mut AsyncApp| match saved.await {
@@ -550,6 +554,10 @@ impl Render for DeviceCard {
                 .child(div().flex_none().child(icon(IconName::Warning).small()))
                 .child(div().min_w_0().truncate().child(w.clone()))
         });
+        // More headphones (developer mode): an added headphone's codec, and
+        // on the stream's card where the audio also goes
+        let added_codec = card.added_codec.clone().map(|c| div().min_w_0().text_color(p.text_2).child(c));
+        let also_on = card.also_on.clone().map(|a| div().min_w_0().text_color(p.text_2).child(a));
         let info = div()
             .flex()
             .flex_col()
@@ -558,7 +566,9 @@ impl Render for DeviceCard {
             .gap(theme::S2)
             .child(name)
             .child(state_line)
+            .children(added_codec)
             .children(codec)
+            .children(also_on)
             // Under the codec's details, the card's gap between the EQ and
             // microphone buttons
             .children(mic)
@@ -575,7 +585,14 @@ impl Render for DeviceCard {
                 .child(div().flex_1().min_w_0().child(spark.clone()))
         });
 
-        let button = connect_button(SharedString::from(format!("connect-{key}")), card.state, card.running, true)
+        let button = if card.added {
+            ui::button(SharedString::from(format!("connect-{key}")), card.label.clone(), ButtonKind::Default)
+                .icon(icon(IconName::PlugDisconnected))
+                .w_full()
+        } else {
+            connect_button(SharedString::from(format!("connect-{key}")), card.state, card.running, true)
+        };
+        let button = button
             .h(px(36.))
             .rounded(theme::RADIUS)
             .text_size(theme::FS_BODY)

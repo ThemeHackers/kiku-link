@@ -210,6 +210,22 @@ fn chosen_adapter<'a>(winusb: &[&'a Adapter], id: &str) -> Option<&'a Adapter> {
     winusb.iter().copied().find(|a| a.device.instance_id.eq_ignore_ascii_case(id) && !a.device.in_use())
 }
 
+/// The adapter the transport was told to open (`-u` on the command line: an
+/// instance ID, or a VID:PID for the first such adapter), as
+/// [`chosen_adapter`] finds the settings' one. The outer None: none was
+/// named
+fn named_adapter<'a>(
+    winusb: &[&'a Adapter],
+    instance_id: Option<&str>,
+    vid_pid: Option<(u16, u16)>,
+) -> Option<Option<&'a Adapter>> {
+    if let Some(id) = instance_id {
+        return Some(chosen_adapter(winusb, id));
+    }
+    let vid_pid = vid_pid?;
+    Some(winusb.iter().copied().find(|a| (a.device.vid, a.device.pid) == vid_pid && !a.device.in_use()))
+}
+
 /// The adapter `id` (Settings::adapter_id's form) is on WinUSB and free,
 /// or none is chosen: a stack started now opens that one, not the first
 /// adapter found
@@ -281,8 +297,14 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     // is opened first, and only its chip counts for the Realtek setup and
     // the vendor firmware loaders (an Intel card beside it on WinUSB would
     // otherwise send the Intel bootloader commands to the chosen one)
-    let chosen = chosen_adapter(&winusb, &settings.adapter_id);
-    if !settings.adapter_id.is_empty() && chosen.is_none() {
+    // An adapter named on the command line is the only one the transport
+    // opens: the settings' choice counts for nothing then
+    let named = match &config.transport {
+        TransportConfig::Usb(sel) => named_adapter(&winusb, sel.instance_id.as_deref(), sel.vid_pid),
+        _ => None,
+    };
+    let chosen = named.unwrap_or_else(|| chosen_adapter(&winusb, &settings.adapter_id));
+    if named.is_none() && !settings.adapter_id.is_empty() && chosen.is_none() {
         // Not its instance ID: that ends in the adapter's serial number or
         // address, and logs are sent to others
         tracing::warn!("adapter: the chosen adapter is not on WinUSB or not free: the first one found is used");
@@ -566,7 +588,15 @@ impl AfhSource for WifiAfh {
     }
 }
 
-// ---- What a stack learnt about an adapter (adapter_caps.json) ----
+// ---- What BlueCaster learnt about an adapter (adapter_caps.json) ----
+//
+// One map, three kinds of key:
+// - a Bluetooth address ("E8:48:B8:C8:20:00"): that very adapter
+// - a USB device instance ID: the address of the adapter plugged in there
+//   (`address` only). Two adapters of one model without a USB serial number
+//   differ in nothing else Windows tells (issue #786).
+// - "VVVV:PPPP": the model. What an adapter shows while its address is not
+//   known, and the Broadcom loader's mark.
 
 /// Writes adapter_caps.json (in `adapters\`)
 fn write_caps(dir: &Path, caps: &BTreeMap<String, AdapterCaps>) {
@@ -584,7 +614,9 @@ struct AdapterCaps {
     /// LE Audio's isochronous channels (issue #86)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     le_audio: Option<bool>,
-    /// The adapter's own Bluetooth address
+    /// Under a USB device instance ID: the Bluetooth address of the adapter
+    /// there. Under a VID:PID: the address versions before issue #786 kept
+    /// for the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     address: Option<String>,
     /// The HCI version the controller reports (Bluetooth core version)
@@ -642,6 +674,16 @@ fn caps_key(vid: u16, pid: u16) -> String {
     format!("{vid:04X}:{pid:04X}")
 }
 
+/// The key of a USB device instance ID (Windows compares them without case)
+fn place_key(instance_id: &str) -> String {
+    instance_id.trim().to_ascii_uppercase()
+}
+
+/// The key of a Bluetooth address
+fn address_key(address: &str) -> String {
+    address.trim().to_ascii_uppercase()
+}
+
 fn load_caps(dir: &Path) -> BTreeMap<String, AdapterCaps> {
     std::fs::read_to_string(crate::paths::adapter_caps_file(dir))
         .ok()
@@ -649,86 +691,137 @@ fn load_caps(dir: &Path) -> BTreeMap<String, AdapterCaps> {
         .unwrap_or_default()
 }
 
-/// Whether the adapter with this VID:PID has LE Audio's isochronous
-/// channels, as a stack found out; None if none ran on it yet
-pub fn le_audio(dir: &Path, vid: u16, pid: u16) -> Option<bool> {
-    load_caps(dir).get(&caps_key(vid, pid)).and_then(|c| c.le_audio)
+/// What is remembered about one adapter ([`Known::of`])
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Remembered {
+    /// Its own Bluetooth address, as a stack running on it, Windows'
+    /// Bluetooth or [`read_free_addresses`] read it
+    pub address: Option<String>,
+    /// LE Audio's isochronous channels, as a stack found out; None if none
+    /// ran on it yet
+    pub le_audio: Option<bool>,
+    /// The HCI version its controller reported to a stack of BlueCaster
+    pub hci_version: Option<u8>,
+    /// The HCI version Windows' Bluetooth read when it last ran the adapter
+    pub windows_hci_version: Option<u8>,
+    /// Device Manager's name for its radio when Windows' Bluetooth last ran it
+    pub windows_name: Option<String>,
+    /// The company ID its controller reported (its chip's maker)
+    pub company: Option<u16>,
+    /// The firmware BlueCaster's loader last read from the vendor's Windows
+    /// driver for it
+    pub driver_firmware: Option<ipc::DriverFirmware>,
+}
+
+/// adapter_caps.json as read once, for a whole adapter list
+pub struct Known {
+    caps: BTreeMap<String, AdapterCaps>,
+}
+
+impl Known {
+    pub fn load(dir: &Path) -> Known {
+        Known { caps: load_caps(dir) }
+    }
+
+    /// What is remembered about the adapter at `instance_id`: its own
+    /// values once its address is known, else its model's. `alone`: no
+    /// other present adapter has its VID:PID, so the address an earlier
+    /// version kept for the model is its own.
+    pub fn of(&self, vid: u16, pid: u16, instance_id: &str, alone: bool) -> Remembered {
+        let model = self.caps.get(&caps_key(vid, pid));
+        let address = self
+            .caps
+            .get(&place_key(instance_id))
+            .and_then(|c| c.address.clone())
+            .or_else(|| model.filter(|_| alone).and_then(|c| c.address.clone()));
+        self.with_address(vid, pid, address)
+    }
+
+    /// The same for an adapter whose address was read just now
+    pub fn with_address(&self, vid: u16, pid: u16, address: Option<String>) -> Remembered {
+        let model = self.caps.get(&caps_key(vid, pid));
+        let own = address.as_deref().and_then(|a| self.caps.get(&address_key(a)));
+        fn pick<T>(
+            own: Option<&AdapterCaps>,
+            model: Option<&AdapterCaps>,
+            f: impl Fn(&AdapterCaps) -> Option<T>,
+        ) -> Option<T> {
+            own.and_then(&f).or_else(|| model.and_then(&f))
+        }
+        Remembered {
+            le_audio: pick(own, model, |c| c.le_audio),
+            hci_version: pick(own, model, |c| c.hci_version),
+            windows_hci_version: pick(own, model, |c| c.windows_hci_version),
+            windows_name: pick(own, model, |c| c.windows_name.clone()),
+            company: pick(own, model, |c| c.company),
+            driver_firmware: pick(own, model, |c| c.driver_firmware.clone()),
+            address,
+        }
+    }
+}
+
+/// Remembers the address of the adapter at `instance_id`. The address an
+/// earlier version kept for the whole model goes: it was the last adapter's
+/// a stack ran on, whichever that was.
+pub fn save_address(dir: &Path, vid: u16, pid: u16, instance_id: &str, address: &str) {
+    let mut caps = load_caps(dir);
+    let (place, address) = (place_key(instance_id), address_key(address));
+    let before = caps.clone();
+    // Plugged in elsewhere before: it is here now
+    for (key, c) in caps.iter_mut() {
+        if *key != place && key.contains('\\') && c.address.as_deref() == Some(address.as_str()) {
+            c.address = None;
+        }
+    }
+    caps.retain(|key, c| !(key.contains('\\') && *c == AdapterCaps::default()));
+    caps.entry(place).or_default().address = Some(address);
+    if let Some(model) = caps.get_mut(&caps_key(vid, pid)) {
+        model.address = None;
+    }
+    if caps == before {
+        return;
+    }
+    tracing::debug!("adapter caps: {} address read, saving adapter_caps.json", caps_key(vid, pid));
+    write_caps(dir, &caps);
+}
+
+/// Changes what is remembered about an adapter: its own entry when its
+/// `address` is known, and its model's (what an adapter of this VID:PID
+/// shows before its address is read)
+fn update(dir: &Path, vid: u16, pid: u16, address: Option<&str>, what: &str, change: impl Fn(&mut AdapterCaps)) {
+    let mut caps = load_caps(dir);
+    let before = caps.clone();
+    change(caps.entry(caps_key(vid, pid)).or_default());
+    if let Some(a) = address {
+        change(caps.entry(address_key(a)).or_default());
+    }
+    if caps == before {
+        return;
+    }
+    tracing::debug!("adapter caps: {} {what}, saving adapter_caps.json", caps_key(vid, pid));
+    write_caps(dir, &caps);
 }
 
 /// Remembers what a stack found out about the adapter's LE Audio
-pub fn save_le_audio(dir: &Path, vid: u16, pid: u16, capable: bool) {
-    let mut caps = load_caps(dir);
-    let entry = caps.entry(caps_key(vid, pid)).or_default();
-    if entry.le_audio == Some(capable) {
-        return;
-    }
-    entry.le_audio = Some(capable);
-    tracing::debug!("adapter caps: {} LE Audio {capable}, saving adapter_caps.json", caps_key(vid, pid));
-    write_caps(dir, &caps);
+pub fn save_le_audio(dir: &Path, vid: u16, pid: u16, address: Option<&str>, capable: bool) {
+    update(dir, vid, pid, address, &format!("LE Audio {capable}"), |c| c.le_audio = Some(capable));
 }
 
-/// The adapter's own Bluetooth address, as a stack running on it read it
-pub fn address(dir: &Path, vid: u16, pid: u16) -> Option<String> {
-    load_caps(dir).get(&caps_key(vid, pid)).and_then(|c| c.address.clone())
-}
-
-/// Remembers the adapter's own address
-pub fn save_address(dir: &Path, vid: u16, pid: u16, address: &str) {
-    let mut caps = load_caps(dir);
-    let entry = caps.entry(caps_key(vid, pid)).or_default();
-    if entry.address.as_deref() == Some(address) {
-        return;
-    }
-    entry.address = Some(address.to_owned());
-    tracing::debug!("adapter caps: {} address {address}, saving adapter_caps.json", caps_key(vid, pid));
-    write_caps(dir, &caps);
-}
-
-/// The HCI version the controller on this VID:PID reported, as a stack of
-/// BlueCaster running on it read it
-pub fn hci_version(dir: &Path, vid: u16, pid: u16) -> Option<u8> {
-    load_caps(dir).get(&caps_key(vid, pid)).and_then(|c| c.hci_version)
-}
-
-/// Remembers the controller's HCI version
-pub fn save_hci_version(dir: &Path, vid: u16, pid: u16, version: u8) {
-    let mut caps = load_caps(dir);
-    let entry = caps.entry(caps_key(vid, pid)).or_default();
-    if entry.hci_version == Some(version) {
-        return;
-    }
-    entry.hci_version = Some(version);
-    tracing::debug!("adapter caps: {} HCI version {version}, saving adapter_caps.json", caps_key(vid, pid));
-    write_caps(dir, &caps);
-}
-
-/// The company ID the controller on this VID:PID reported (its chip's maker)
-pub fn company(dir: &Path, vid: u16, pid: u16) -> Option<u16> {
-    load_caps(dir).get(&caps_key(vid, pid)).and_then(|c| c.company)
+/// Remembers the controller's HCI version, as a stack of BlueCaster running
+/// on it read it
+pub fn save_hci_version(dir: &Path, vid: u16, pid: u16, address: Option<&str>, version: u8) {
+    update(dir, vid, pid, address, &format!("HCI version {version}"), |c| c.hci_version = Some(version));
 }
 
 /// Remembers the controller's company ID
-pub fn save_company(dir: &Path, vid: u16, pid: u16, company: u16) {
-    let mut caps = load_caps(dir);
-    let entry = caps.entry(caps_key(vid, pid)).or_default();
-    if entry.company == Some(company) {
-        return;
-    }
-    entry.company = Some(company);
-    tracing::debug!("adapter caps: {} company 0x{company:04X}, saving adapter_caps.json", caps_key(vid, pid));
-    write_caps(dir, &caps);
-}
-
-/// The firmware BlueCaster's loader last read from the vendor's Windows
-/// driver for the adapter with this VID:PID
-pub fn driver_firmware(dir: &Path, vid: u16, pid: u16) -> Option<ipc::DriverFirmware> {
-    load_caps(dir).get(&caps_key(vid, pid)).and_then(|c| c.driver_firmware.clone())
+pub fn save_company(dir: &Path, vid: u16, pid: u16, address: Option<&str>, company: u16) {
+    update(dir, vid, pid, address, &format!("company 0x{company:04X}"), |c| c.company = Some(company));
 }
 
 /// Remembers the firmware a stack's loader read for the adapter: from the
 /// vendor's driver, or none once it read the firmware folder's. A loader
 /// that read nothing (the firmware runs already) leaves it as it was.
-pub fn save_loaded_firmware(dir: &Path, vid: u16, pid: u16, loaded: &bt_host::LoadedFirmware) {
+pub fn save_loaded_firmware(dir: &Path, vid: u16, pid: u16, address: Option<&str>, loaded: &bt_host::LoadedFirmware) {
     let firmware = if !loaded.driver_files.is_empty() {
         Some(ipc::DriverFirmware { files: loaded.driver_files.clone(), version: loaded.driver_version.clone() })
     } else if loaded.folder {
@@ -736,58 +829,98 @@ pub fn save_loaded_firmware(dir: &Path, vid: u16, pid: u16, loaded: &bt_host::Lo
     } else {
         return;
     };
-    let mut caps = load_caps(dir);
-    let entry = caps.entry(caps_key(vid, pid)).or_default();
-    if entry.driver_firmware == firmware {
-        return;
-    }
-    tracing::debug!(
-        "adapter caps: {} driver firmware {:?}, saving adapter_caps.json",
-        caps_key(vid, pid),
-        firmware.as_ref().map(|f| (&f.files, &f.version))
-    );
-    entry.driver_firmware = firmware;
-    write_caps(dir, &caps);
-}
-
-/// Device Manager's name for the adapter's radio, as Windows' Bluetooth
-/// named it when it last ran the adapter
-pub fn windows_name(dir: &Path, vid: u16, pid: u16) -> Option<String> {
-    load_caps(dir).get(&caps_key(vid, pid)).and_then(|c| c.windows_name.clone())
-}
-
-/// The HCI version Windows' Bluetooth read when it last ran the adapter
-pub fn windows_hci_version(dir: &Path, vid: u16, pid: u16) -> Option<u8> {
-    load_caps(dir).get(&caps_key(vid, pid)).and_then(|c| c.windows_hci_version)
+    let what = format!("driver firmware {:?}", firmware.as_ref().map(|f| (&f.files, &f.version)));
+    update(dir, vid, pid, address, &what, |c| c.driver_firmware = firmware.clone());
 }
 
 /// What Windows' Bluetooth tells about the adapter while it runs it: its
-/// name, the address a stack of BlueCaster would read, and the version of
-/// the firmware Windows' driver loaded (kept apart from BlueCaster's own)
-pub fn save_windows_radio(dir: &Path, vid: u16, pid: u16, name: &str, address: Option<&str>, hci_version: Option<u8>) {
-    let mut caps = load_caps(dir);
-    let entry = caps.entry(caps_key(vid, pid)).or_default();
-    let before = entry.clone();
-    if !name.is_empty() {
-        entry.windows_name = Some(name.to_owned());
-    }
-    if let Some(a) = address {
-        entry.address = Some(a.to_owned());
-    }
-    if hci_version.is_some() {
-        entry.windows_hci_version = hci_version;
-    }
-    if *entry == before {
-        return;
-    }
-    tracing::debug!(
-        "adapter caps: {} Windows radio {name:?} {address:?} HCI {hci_version:?}, saving adapter_caps.json",
-        caps_key(vid, pid)
-    );
-    write_caps(dir, &caps);
+/// name and the version of the firmware Windows' driver loaded (kept apart
+/// from BlueCaster's own). The address goes to [`save_address`].
+pub fn save_windows_radio(dir: &Path, vid: u16, pid: u16, address: Option<&str>, name: &str, hci_version: Option<u8>) {
+    update(dir, vid, pid, address, "Windows radio", |c| {
+        if !name.is_empty() {
+            c.windows_name = Some(name.to_owned());
+        }
+        if hci_version.is_some() {
+            c.windows_hci_version = hci_version;
+        }
+    });
 }
 
-/// The HCI version the Adapters screen shows: the one of the firmware that
+// ---- The address of an adapter no stack has open (issue #786) ----
+
+/// Held while a stack opens its adapter, and while
+/// [`read_free_addresses`] has one open: a stack never finds its adapter
+/// taken for that moment
+static OPENING: Mutex<()> = Mutex::new(());
+
+/// See [`OPENING`]: for the whole start of a stack on a USB adapter
+pub fn opening() -> std::sync::MutexGuard<'static, ()> {
+    OPENING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The adapters (instance ID, in capitals) asked for their address since
+/// they were plugged in
+static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// How long an adapter has to answer; one that runs answers in a few ms
+const ADDRESS_ANSWER: Duration = Duration::from_millis(300);
+
+/// A chip that answers with its own address as it is plugged in: its
+/// firmware is in ROM. One a loader of BlueCaster or its Windows driver
+/// brings up first may answer with another address, or not at all.
+fn answers_from_rom(a: &Adapter, company: Option<u16>) -> bool {
+    let vendor = chips::vendor_with_company(a.vendor, company);
+    a.realtek_pid.is_none()
+        && matches!(vendor, ChipVendor::Unknown | ChipVendor::Csr | ChipVendor::Barrot | ChipVendor::Actions)
+}
+
+/// Asks each adapter on WinUSB that nothing has open for its Bluetooth
+/// address, once after it appeared, and remembers the address for its USB
+/// device: two adapters of one model then show their own (issue #786).
+/// `busy`: the adapters a stack has open (instance IDs). Left for the next
+/// call while a stack is starting.
+pub fn read_free_addresses(dir: &Path, present: &[Adapter], busy: &[String]) {
+    let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    asked.retain(|id| present.iter().any(|a| place_key(&a.device.instance_id) == *id));
+    let known = Known::load(dir);
+    let free: Vec<&Adapter> = present
+        .iter()
+        .filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb && !a.device.device_path.is_empty())
+        .filter(|a| !asked.contains(&place_key(&a.device.instance_id)))
+        .filter(|a| !busy.iter().any(|b| b.eq_ignore_ascii_case(&a.device.instance_id)))
+        .filter(|a| {
+            let model = known.with_address(a.device.vid, a.device.pid, None);
+            answers_from_rom(a, model.company)
+        })
+        .collect();
+    if free.is_empty() {
+        return;
+    }
+    let Ok(_opening) = OPENING.try_lock() else {
+        tracing::debug!("adapter: a stack is starting, {} address(es) read later", free.len());
+        return;
+    };
+    for a in free {
+        let (vid, pid) = (a.device.vid, a.device.pid);
+        match win_sys::usb_adapters::read_bd_addr(&a.device.device_path, ADDRESS_ANSWER) {
+            Ok(address) => {
+                // Never the address itself: logs are sent to others
+                tracing::info!("adapter: {vid:04X}:{pid:04X} is not in use, its address was read");
+                save_address(dir, vid, pid, &a.device.instance_id, &bt_host::addr_str(&address));
+            }
+            // Another program has it: asked again later
+            Err(e) if e.starts_with("open failed") => {
+                tracing::debug!("adapter: {vid:04X}:{pid:04X} address not read: {e}");
+                continue;
+            }
+            Err(e) => tracing::info!("adapter: {vid:04X}:{pid:04X} address not read: {e}"),
+        }
+        asked.push(place_key(&a.device.instance_id));
+    }
+}
+
+// The HCI version the Adapters screen shows: the one of the firmware that
 /// runs the adapter. On WinUSB that is what BlueCaster's stack read after
 /// loading its firmware; under Windows' Bluetooth what Windows reads now.
 /// `radio` is Windows' radio of the device, or what Windows stored on the
@@ -952,56 +1085,150 @@ mod tests {
     }
 
     #[test]
+    fn an_adapter_named_on_the_command_line_is_found() {
+        let adapter =
+            |d: UsbDevice, vendor| Adapter { device: d, realtek_pid: None, vendor, display_name: String::new() };
+        let intel = adapter(device(0x8087, 0x0033, None), ChipVendor::Intel);
+        let realtek = adapter(device(0x0BDA, 0x8771, None), ChipVendor::Realtek);
+        let busy =
+            adapter(device(0x0B05, 0x190E, Some(Err("open failed (error 5): taken".into()))), ChipVendor::Realtek);
+        let all = [&intel, &realtek, &busy];
+        let pid = |named: Option<Option<&Adapter>>| named.map(|a| a.map(|a| a.device.pid));
+        // None named: the settings decide
+        assert_eq!(pid(named_adapter(&all, None, None)), None);
+        assert_eq!(pid(named_adapter(&all, Some(r"usb\vid_0bda&pid_8771\1"), None)), Some(Some(0x8771)));
+        assert_eq!(pid(named_adapter(&all, None, Some((0x8087, 0x0033)))), Some(Some(0x0033)));
+        // Named, but another program has it or it is not there: not the
+        // settings' adapter in its place
+        assert_eq!(pid(named_adapter(&all, Some(r"USB\VID_0B05&PID_190E\1"), None)), Some(None));
+        assert_eq!(pid(named_adapter(&all, None, Some((0x1234, 0x5678)))), Some(None));
+    }
+
+    #[test]
     fn le_audio_remembered_per_adapter() {
         let dir = std::env::temp_dir().join(format!("bluecaster-caps-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(le_audio(&dir, 0x0BDA, 0xA729), None);
-        save_le_audio(&dir, 0x0BDA, 0xA729, false);
-        save_le_audio(&dir, 0x8087, 0x0032, true);
-        assert_eq!(le_audio(&dir, 0x0BDA, 0xA729), Some(false));
-        assert_eq!(le_audio(&dir, 0x8087, 0x0032), Some(true));
-        assert_eq!(address(&dir, 0x0BDA, 0xA729), None);
-        save_address(&dir, 0x0BDA, 0xA729, "00:11:22:33:44:55");
-        assert_eq!(address(&dir, 0x0BDA, 0xA729).as_deref(), Some("00:11:22:33:44:55"));
-        assert_eq!(le_audio(&dir, 0x0BDA, 0xA729), Some(false));
+        let rtl = r"USB\VID_0BDA&PID_A729\1";
+        let of = |vid, pid, id: &str| Known::load(&dir).of(vid, pid, id, true);
+        assert_eq!(of(0x0BDA, 0xA729, rtl), Remembered::default());
+        save_le_audio(&dir, 0x0BDA, 0xA729, None, false);
+        save_le_audio(&dir, 0x8087, 0x0032, None, true);
+        assert_eq!(of(0x0BDA, 0xA729, rtl).le_audio, Some(false));
+        assert_eq!(of(0x8087, 0x0032, r"USB\VID_8087&PID_0032\1").le_audio, Some(true));
+        assert_eq!(of(0x0BDA, 0xA729, rtl).address, None);
+        save_address(&dir, 0x0BDA, 0xA729, rtl, "00:11:22:33:44:55");
+        assert_eq!(of(0x0BDA, 0xA729, rtl).address.as_deref(), Some("00:11:22:33:44:55"));
+        assert_eq!(of(0x0BDA, 0xA729, rtl).le_audio, Some(false));
         assert!(std::fs::read_to_string(crate::paths::adapter_caps_file(&dir)).unwrap().contains("\"0BDA:A729\""));
-        assert_eq!(hci_version(&dir, 0x0BDA, 0xA729), None);
+        assert_eq!(of(0x0BDA, 0xA729, rtl).hci_version, None);
         assert!(!used_before(&dir));
-        save_hci_version(&dir, 0x0BDA, 0xA729, 10);
+        save_hci_version(&dir, 0x0BDA, 0xA729, Some("00:11:22:33:44:55"), 10);
         assert!(used_before(&dir));
-        assert_eq!(hci_version(&dir, 0x0BDA, 0xA729), Some(10));
-        assert_eq!(hci_version(&dir, 0x8087, 0x0032), None);
+        assert_eq!(of(0x0BDA, 0xA729, rtl).hci_version, Some(10));
+        assert_eq!(of(0x8087, 0x0032, r"USB\VID_8087&PID_0032\1").hci_version, None);
         // Windows' read, with its driver's firmware, is kept apart (#427)
-        save_windows_radio(&dir, 0x0BDA, 0xA729, "Realtek Bluetooth 5.4 Adapter", None, Some(13));
-        assert_eq!(hci_version(&dir, 0x0BDA, 0xA729), Some(10));
-        assert_eq!(windows_hci_version(&dir, 0x0BDA, 0xA729), Some(13));
+        save_windows_radio(&dir, 0x0BDA, 0xA729, None, "Realtek Bluetooth 5.4 Adapter", Some(13));
+        let known = of(0x0BDA, 0xA729, rtl);
+        assert_eq!((known.hci_version, known.windows_hci_version), (Some(10), Some(13)));
         // The other values stay
-        assert_eq!(address(&dir, 0x0BDA, 0xA729).as_deref(), Some("00:11:22:33:44:55"));
-        assert_eq!(le_audio(&dir, 0x0BDA, 0xA729), Some(false));
+        assert_eq!(known.address.as_deref(), Some("00:11:22:33:44:55"));
+        assert_eq!(known.le_audio, Some(false));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Issue #786: two dongles of one model, no USB serial number
+    #[test]
+    fn two_adapters_of_one_model_keep_their_own() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-caps-twins-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (vid, pid) = (0x0B05, 0x1D70);
+        let (left, right) = (r"USB\VID_0B05&PID_1D70\6&28E8DB3B&0&1", r"USB\VID_0B05&PID_1D70\6&28E8DB3B&0&2");
+        let of = |id: &str, alone| Known::load(&dir).of(vid, pid, id, alone);
+        // What a version before kept for the model: the address of the one
+        // a stack ran on last
+        let old = r#"{"0B05:1D70": {"le_audio": true, "address": "AA:AA:AA:AA:AA:01", "hci_version": 14}}"#;
+        std::fs::create_dir_all(crate::paths::adapters_dir(&dir)).unwrap();
+        std::fs::write(crate::paths::adapter_caps_file(&dir), old).unwrap();
+        // One of them alone: that address is its own. Both: nobody's.
+        assert_eq!(of(left, true).address.as_deref(), Some("AA:AA:AA:AA:AA:01"));
+        assert_eq!(of(left, false).address, None);
+        assert_eq!(of(right, false).address, None);
+        // What the model tells stays for both
+        assert_eq!((of(right, false).le_audio, of(right, false).hci_version), (Some(true), Some(14)));
+
+        // Each one's address read: its own, in any case of the instance ID
+        save_address(&dir, vid, pid, left, "aa:aa:aa:aa:aa:01");
+        save_address(&dir, vid, pid, right, "AA:AA:AA:AA:AA:02");
+        assert_eq!(of(&left.to_lowercase(), false).address.as_deref(), Some("AA:AA:AA:AA:AA:01"));
+        assert_eq!(of(right, false).address.as_deref(), Some("AA:AA:AA:AA:AA:02"));
+        // The model's address is gone: a third one alone is not the first
+        assert_eq!(of(r"USB\VID_0B05&PID_1D70\6&28E8DB3B&0&3", true).address, None);
+
+        // A stack on the right one: its values, not the left one's
+        save_hci_version(&dir, vid, pid, Some("AA:AA:AA:AA:AA:02"), 13);
+        save_le_audio(&dir, vid, pid, Some("AA:AA:AA:AA:AA:02"), false);
+        save_hci_version(&dir, vid, pid, Some("AA:AA:AA:AA:AA:01"), 14);
+        save_le_audio(&dir, vid, pid, Some("AA:AA:AA:AA:AA:01"), true);
+        assert_eq!((of(right, false).hci_version, of(right, false).le_audio), (Some(13), Some(false)));
+        assert_eq!((of(left, false).hci_version, of(left, false).le_audio), (Some(14), Some(true)));
+
+        // Swapped between the two ports: each address is where it was read
+        save_address(&dir, vid, pid, left, "AA:AA:AA:AA:AA:02");
+        assert_eq!(of(left, false).address.as_deref(), Some("AA:AA:AA:AA:AA:02"));
+        assert_eq!(of(right, false).address, None);
+        assert_eq!(of(left, false).hci_version, Some(13));
+        save_address(&dir, vid, pid, right, "AA:AA:AA:AA:AA:01");
+        assert_eq!(of(right, false).hci_version, Some(14));
+        // Moved to a third port: the old place is forgotten
+        let third = r"USB\VID_0B05&PID_1D70\6&28E8DB3B&0&3";
+        save_address(&dir, vid, pid, third, "AA:AA:AA:AA:AA:01");
+        assert_eq!(of(third, false).hci_version, Some(14));
+        let text = std::fs::read_to_string(crate::paths::adapter_caps_file(&dir)).unwrap();
+        assert!(!text.contains("0&2"), "{text}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_rom_chips_are_asked_for_their_address() {
+        let adapter = |vid, pid, vendor, realtek_pid| Adapter {
+            device: device(vid, pid, None),
+            realtek_pid,
+            vendor,
+            display_name: String::new(),
+        };
+        assert!(answers_from_rom(&adapter(0x0B05, 0x1D70, ChipVendor::Unknown, None), None));
+        assert!(answers_from_rom(&adapter(0x0A12, 0x0001, ChipVendor::Csr, None), None));
+        assert!(answers_from_rom(&adapter(0x33FA, 0x0010, ChipVendor::Barrot, None), None));
+        // A loader's chip may answer with its ROM's address, or not at all
+        assert!(!answers_from_rom(&adapter(0x0BDA, 0x8771, ChipVendor::Realtek, Some(0x8771)), None));
+        assert!(!answers_from_rom(&adapter(0x2357, 0x0604, ChipVendor::Unknown, Some(0x8771)), None));
+        for vendor in [ChipVendor::Intel, ChipVendor::MediaTek, ChipVendor::Qualcomm, ChipVendor::Broadcom] {
+            assert!(!answers_from_rom(&adapter(0x1234, 0x5678, vendor, None), None), "{vendor:?}");
+        }
     }
 
     #[test]
     fn driver_firmware_remembered_per_adapter() {
         let dir = std::env::temp_dir().join(format!("bluecaster-driver-fw-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let driver_firmware = |pid| Known::load(&dir).of(0x0E8D, pid, r"USB\VID_0E8D\1", true).driver_firmware;
         let from_driver = bt_host::LoadedFirmware {
             driver_files: vec!["BT_RAM_CODE_MT7925_1_1_hdr.bin".into()],
             driver_version: Some("26.40.3.69".into()),
             folder: false,
         };
-        save_loaded_firmware(&dir, 0x0E8D, 0x7925, &from_driver);
-        let saved = driver_firmware(&dir, 0x0E8D, 0x7925).unwrap();
+        save_loaded_firmware(&dir, 0x0E8D, 0x7925, None, &from_driver);
+        let saved = driver_firmware(0x7925).unwrap();
         assert_eq!(saved.files, ["BT_RAM_CODE_MT7925_1_1_hdr.bin"]);
         assert_eq!(saved.version.as_deref(), Some("26.40.3.69"));
-        assert_eq!(driver_firmware(&dir, 0x0E8D, 0x7922), None);
+        assert_eq!(driver_firmware(0x7922), None);
         // Nothing read (the firmware ran already): kept
-        save_loaded_firmware(&dir, 0x0E8D, 0x7925, &bt_host::LoadedFirmware::default());
-        assert!(driver_firmware(&dir, 0x0E8D, 0x7925).is_some());
+        save_loaded_firmware(&dir, 0x0E8D, 0x7925, None, &bt_host::LoadedFirmware::default());
+        assert!(driver_firmware(0x7925).is_some());
         // The firmware folder's: dropped
         let folder = bt_host::LoadedFirmware { folder: true, ..Default::default() };
-        save_loaded_firmware(&dir, 0x0E8D, 0x7925, &folder);
-        assert_eq!(driver_firmware(&dir, 0x0E8D, 0x7925), None);
+        save_loaded_firmware(&dir, 0x0E8D, 0x7925, None, &folder);
+        assert_eq!(driver_firmware(0x7925), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1010,19 +1237,45 @@ mod tests {
         use bt_host::broadcom::PatchMarks;
         let dir = std::env::temp_dir().join(format!("bluecaster-bcm-marks-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        save_hci_version(&dir, 0x0B05, 0x17CB, 6);
+        let hci_version = || Known::load(&dir).of(0x0B05, 0x17CB, r"USB\VID_0B05&PID_17CB\1", true).hci_version;
+        save_hci_version(&dir, 0x0B05, 0x17CB, None, 6);
         let marks = BroadcomPatchMarks { dir: dir.clone() };
         assert_eq!(marks.failed_with(0x0B05, 0x17CB), None);
         marks.set_failed(0x0B05, 0x17CB, Some("3.0.2"));
         assert_eq!(marks.failed_with(0x0B05, 0x17CB).as_deref(), Some("3.0.2"));
         assert_eq!(marks.failed_with(0x0A5C, 0x21E8), None);
         // The adapter's other values stay; dropping the mark leaves them
-        assert_eq!(hci_version(&dir, 0x0B05, 0x17CB), Some(6));
+        assert_eq!(hci_version(), Some(6));
         marks.set_failed(0x0B05, 0x17CB, None);
         assert_eq!(marks.failed_with(0x0B05, 0x17CB), None);
-        assert_eq!(hci_version(&dir, 0x0B05, 0x17CB), Some(6));
+        assert_eq!(hci_version(), Some(6));
         let text = std::fs::read_to_string(crate::paths::adapter_caps_file(&dir)).unwrap();
         assert!(!text.contains("broadcom_patch_failed"), "{text}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Run by hand with adapters plugged in (opens the free ones for a moment):
+    /// cargo test -p bluecaster-core read_free_adapter_addresses -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn read_free_adapter_addresses() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-caps-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let present = adapters(false, true);
+        read_free_addresses(&dir, &present, &[]);
+        let known = Known::load(&dir);
+        for a in &present {
+            let r = known.of(a.device.vid, a.device.pid, &a.device.instance_id, true);
+            println!(
+                "{:04X}:{:04X} {:?} {} rom {}: address read {}",
+                a.device.vid,
+                a.device.pid,
+                a.device.driver_kind,
+                a.vendor.name(),
+                answers_from_rom(a, None),
+                r.address.is_some()
+            );
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

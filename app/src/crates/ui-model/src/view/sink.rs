@@ -1,6 +1,6 @@
 //! Developer > Tools > A2DP sink: which adapter the tool receives on (the
 //! one of the stream to headphones, or a second one in a process of its
-//! own) and which one headphones use.
+//! own), which one headphones use, and the codecs the tool offers.
 
 use std::collections::BTreeMap;
 
@@ -80,6 +80,42 @@ pub fn headphones_adapter_name(
     }
 }
 
+/// The codecs the tool can offer, as the core's codec::caps::SINK_CODECS:
+/// key (sink.start's `codecs`) and name
+pub const SINK_CODECS: [(&str, &str); 9] = [
+    ("sbc", "SBC"),
+    ("aac", "AAC"),
+    ("aptx", "aptX"),
+    ("aptxhd", "aptX HD"),
+    ("aptxll", "aptX Low Latency"),
+    ("faststream", "FastStream"),
+    ("opus", "Opus"),
+    ("opus05", "Opus 05"),
+    ("ssc", "SSC"),
+];
+
+/// SBC, the codec every A2DP device has: always offered
+pub const SINK_MANDATORY: &str = "sbc";
+
+/// The codecs offered unless chosen otherwise: all but Google's Opus (as
+/// the core's codec::caps::sink_default_codecs)
+pub fn sink_default_codecs() -> Vec<String> {
+    SINK_CODECS.iter().filter(|(k, _)| *k != "opus").map(|(k, _)| k.to_string()).collect()
+}
+
+/// `chosen` with `key` added or taken out: in [`SINK_CODECS`]'s order, SBC
+/// always, unknown keys left out
+pub fn sink_codecs_with(chosen: &[String], key: &str, on: bool) -> Vec<String> {
+    SINK_CODECS
+        .iter()
+        .map(|(k, _)| *k)
+        .filter(|k| {
+            *k == SINK_MANDATORY || if *k == key { on } else { chosen.iter().any(|c| c.eq_ignore_ascii_case(k)) }
+        })
+        .map(str::to_string)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +190,19 @@ mod tests {
         // Not on WinUSB (a race with the list): the stack's own name
         assert_eq!(headphones_adapter_name(&list, "", Some(&active(0x9999)), &labels).as_deref(), Some("UB500"));
         assert_eq!(headphones_adapter_name(&list, "", None, &labels), None);
+    }
+
+    #[test]
+    fn codecs_offered_keep_sbc_and_the_list_order() {
+        let default = sink_default_codecs();
+        assert_eq!(default.len(), SINK_CODECS.len() - 1);
+        assert!(!default.iter().any(|k| k == "opus") && default.iter().any(|k| k == "opus05"));
+        let with_opus = sink_codecs_with(&default, "opus", true);
+        assert_eq!(with_opus.len(), SINK_CODECS.len());
+        assert_eq!(with_opus[6], "opus");
+        assert_eq!(sink_codecs_with(&with_opus, "opus", false), default);
+        // SBC cannot be taken out; unknown keys go
+        assert!(sink_codecs_with(&default, "sbc", false).contains(&"sbc".to_string()));
+        assert_eq!(sink_codecs_with(&["LDAC".into(), "AAC".into()], "ssc", true), ["sbc", "aac", "ssc"]);
     }
 }

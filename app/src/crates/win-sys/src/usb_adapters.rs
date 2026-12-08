@@ -18,6 +18,8 @@
 //!
 //! Also holds the SetupAPI helpers the driver module shares.
 
+use std::time::{Duration, Instant};
+
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_DEVNODE_STATUS_FLAGS, CM_Get_Child, CM_Get_DevNode_PropertyW, CM_Get_DevNode_Status, CM_Get_Sibling, CM_PROB,
     CR_SUCCESS, DIGCF_ALLCLASSES, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, DN_HAS_PROBLEM, HDEVINFO,
@@ -33,9 +35,10 @@ use windows::Win32::Devices::Properties::{
     DEVPKEY_Device_DriverVersion, DEVPROP_TYPE_STRING, DEVPROP_TYPE_STRING_LIST, DEVPROPTYPE,
 };
 use windows::Win32::Devices::Usb::{
-    GUID_DEVINTERFACE_USB_DEVICE, USB_INTERFACE_DESCRIPTOR, USBD_PIPE_TYPE, UsbdPipeTypeBulk, UsbdPipeTypeInterrupt,
-    WINUSB_INTERFACE_HANDLE, WINUSB_PIPE_INFORMATION, WinUsb_Free, WinUsb_Initialize, WinUsb_QueryInterfaceSettings,
-    WinUsb_QueryPipe,
+    GUID_DEVINTERFACE_USB_DEVICE, PIPE_TRANSFER_TIMEOUT, USB_INTERFACE_DESCRIPTOR, USBD_PIPE_TYPE, UsbdPipeTypeBulk,
+    UsbdPipeTypeInterrupt, WINUSB_INTERFACE_HANDLE, WINUSB_PIPE_INFORMATION, WINUSB_SETUP_PACKET,
+    WinUsb_ControlTransfer, WinUsb_FlushPipe, WinUsb_Free, WinUsb_Initialize, WinUsb_QueryInterfaceSettings,
+    WinUsb_QueryPipe, WinUsb_ReadPipe, WinUsb_SetPipePolicy,
 };
 use windows::Win32::Foundation::{
     CloseHandle, DEVPROPKEY, ERROR_INSUFFICIENT_BUFFER, ERROR_NO_MORE_ITEMS, GENERIC_READ, GENERIC_WRITE, HANDLE,
@@ -466,6 +469,123 @@ fn probe_interface(path: &str) -> Result<InterfaceProbe, String> {
     result
 }
 
+/// HCI Read_BD_ADDR (OGF 4, OCF 9), no parameters
+const READ_BD_ADDR: [u8; 3] = [0x09, 0x10, 0x00];
+
+/// The Bluetooth address of a WinUSB adapter no program has open, in the
+/// order it is written ("E8" first): one HCI Read_BD_ADDR and its answer,
+/// no reset and nothing else sent. An adapter that needs its firmware first
+/// may not answer, or answer with its ROM's address: the caller leaves
+/// those out.
+pub fn read_bd_addr(path: &str, timeout: Duration) -> Result<[u8; 6], String> {
+    // SAFETY: NUL-terminated path; the handle is closed on drop.
+    let file = unsafe {
+        CreateFileW(
+            &HSTRING::from(path),
+            (GENERIC_READ | GENERIC_WRITE).0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
+            None,
+        )
+    }
+    .map_err(|e| format!("open failed (error {})", win32_code(&e)))?;
+    let file = OwnedHandle(file);
+    let mut usb = WINUSB_INTERFACE_HANDLE::default();
+    // SAFETY: an open, overlapped handle of a WinUSB device; out pointer.
+    unsafe { WinUsb_Initialize(file.0, &mut usb) }
+        .map_err(|e| format!("WinUsb_Initialize failed (error {})", win32_code(&e)))?;
+    let result = ask_bd_addr(usb, timeout);
+    // SAFETY: initialised above and freed only here (before the file).
+    let _ = unsafe { WinUsb_Free(usb) };
+    result
+}
+
+/// See [`read_bd_addr`]: the command on the control pipe, the answer from
+/// interface 0's interrupt pipe
+fn ask_bd_addr(usb: WINUSB_INTERFACE_HANDLE, timeout: Duration) -> Result<[u8; 6], String> {
+    let mut desc = USB_INTERFACE_DESCRIPTOR::default();
+    // SAFETY: initialised WinUSB handle; out structure.
+    unsafe { WinUsb_QueryInterfaceSettings(usb, 0, &mut desc) }
+        .map_err(|e| format!("interface query failed (error {})", win32_code(&e)))?;
+    let events = (0..desc.bNumEndpoints)
+        .find_map(|i| {
+            let mut pipe = WINUSB_PIPE_INFORMATION::default();
+            // SAFETY: initialised WinUSB handle; index below the count.
+            unsafe { WinUsb_QueryPipe(usb, 0, i, &mut pipe) }.ok()?;
+            (pipe.PipeType == UsbdPipeTypeInterrupt && pipe.PipeId & 0x80 != 0).then_some(pipe.PipeId)
+        })
+        .ok_or("no event pipe")?;
+    // A read ends after this long without data; the command likewise (the
+    // control pipe waits 5 s otherwise)
+    let slice: u32 = 100;
+    for pipe in [0, events] {
+        // SAFETY: initialised WinUSB handle; the value is a u32 as the policy takes.
+        let _ = unsafe { WinUsb_SetPipePolicy(usb, pipe, PIPE_TRANSFER_TIMEOUT, 4, (&raw const slice).cast()) };
+    }
+    // Events left from before the adapter was closed
+    // SAFETY: initialised WinUSB handle and a pipe of it.
+    let _ = unsafe { WinUsb_FlushPipe(usb, events) };
+    let setup = WINUSB_SETUP_PACKET {
+        RequestType: 0x20, // host to device, class, device
+        Request: 0,
+        Value: 0,
+        Index: 0,
+        Length: READ_BD_ADDR.len() as u16,
+    };
+    let mut command = READ_BD_ADDR;
+    let mut sent = 0u32;
+    // SAFETY: initialised WinUSB handle; the buffer and the count outlive the call.
+    unsafe { WinUsb_ControlTransfer(usb, setup, Some(&mut command), Some(&mut sent), None) }
+        .map_err(|e| format!("command not sent (error {})", win32_code(&e)))?;
+    let deadline = Instant::now() + timeout;
+    let mut stream = Vec::new();
+    let mut packet = [0u8; 512];
+    while Instant::now() < deadline {
+        let mut got = 0u32;
+        // SAFETY: as above; a read that times out returns an error.
+        if unsafe { WinUsb_ReadPipe(usb, events, Some(&mut packet), Some(&mut got), None) }.is_err() {
+            continue;
+        }
+        stream.extend_from_slice(&packet[..got as usize]);
+        if let Some(answer) = bd_addr_answer(&mut stream) {
+            return answer.map_err(|status| format!("the controller refused (status 0x{status:02X})"));
+        }
+    }
+    Err("no answer".into())
+}
+
+/// The answer to Read_BD_ADDR in a stream of HCI events: the address, or
+/// the controller's error status; None while it has not come. Whole events
+/// before it are dropped from `stream`, a part of one stays.
+fn bd_addr_answer(stream: &mut Vec<u8>) -> Option<Result<[u8; 6], u8>> {
+    const COMMAND_COMPLETE: u8 = 0x0E;
+    const COMMAND_STATUS: u8 = 0x0F;
+    let opcode = &READ_BD_ADDR[..2];
+    while stream.len() >= 2 && stream.len() >= 2 + stream[1] as usize {
+        let event: Vec<u8> = stream.drain(..2 + stream[1] as usize).collect();
+        let params = &event[2..];
+        match event[0] {
+            // Num_HCI_Command_Packets, opcode, status, address (low byte first)
+            COMMAND_COMPLETE if params.len() >= 4 && &params[1..3] == opcode => {
+                if params[3] != 0 {
+                    return Some(Err(params[3]));
+                }
+                let mut address: [u8; 6] = params.get(4..10)?.try_into().ok()?;
+                address.reverse();
+                return Some(Ok(address));
+            }
+            // Status, Num_HCI_Command_Packets, opcode: a refusal
+            COMMAND_STATUS if params.len() >= 4 && &params[2..4] == opcode && params[0] != 0 => {
+                return Some(Err(params[0]));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The Win32 error code inside an HRESULT_FROM_WIN32 (or the HRESULT)
 pub(crate) fn win32_code(e: &windows::core::Error) -> u32 {
     let hr = e.code().0 as u32;
@@ -722,6 +842,36 @@ impl DevInfoSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run by hand: asks every device on WinUSB (opens the free ones for a
+    /// moment). cargo test -p win-sys asks_winusb_devices -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn asks_winusb_devices_for_their_address() {
+        for d in enumerate(false).unwrap().iter().filter(|d| d.driver_kind == DriverKind::WinUsb) {
+            let t = Instant::now();
+            let answer = read_bd_addr(&d.device_path, Duration::from_millis(300)).map(|_| "an address");
+            println!("{:04X}:{:04X}: {answer:?} after {} ms", d.vid, d.pid, t.elapsed().as_millis());
+        }
+    }
+
+    #[test]
+    fn finds_the_address_among_other_events() {
+        // A vendor event, then the answer in two packets
+        let mut stream = vec![0xFF, 0x02, 0x17, 0x00, 0x0E, 0x0A, 0x01, 0x09, 0x10];
+        assert_eq!(bd_addr_answer(&mut stream), None);
+        assert_eq!(stream, [0x0E, 0x0A, 0x01, 0x09, 0x10]);
+        stream.extend([0x00, 0x00, 0x20, 0xC8, 0xB8, 0x48, 0xE8]);
+        assert_eq!(bd_addr_answer(&mut stream), Some(Ok([0xE8, 0x48, 0xB8, 0xC8, 0x20, 0x00])));
+        // Another command's answer is not it
+        let mut other = vec![0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00];
+        assert_eq!(bd_addr_answer(&mut other), None);
+        assert!(other.is_empty());
+        // Refused: Command Complete with a status, or Command Status
+        assert_eq!(bd_addr_answer(&mut vec![0x0E, 0x04, 0x01, 0x09, 0x10, 0x0C]), Some(Err(0x0C)));
+        assert_eq!(bd_addr_answer(&mut vec![0x0F, 0x04, 0x01, 0x01, 0x09, 0x10]), Some(Err(0x01)));
+        assert_eq!(bd_addr_answer(&mut vec![0x0F, 0x04, 0x00, 0x01, 0x09, 0x10]), None);
+    }
 
     #[test]
     fn vid_pid_from_ids_and_paths() {

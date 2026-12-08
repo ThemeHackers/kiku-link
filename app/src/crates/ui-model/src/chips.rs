@@ -169,6 +169,8 @@ pub struct AdapterFirmware {
     pub vendor_note: Option<Msg>,
     /// None: not known (counts as WinUSB for a missing file's colour)
     pub driver: Option<DriverKind>,
+    /// A stack of BlueCaster ran on it (AdapterInfo::le_audio is known)
+    pub ran: bool,
 }
 
 impl From<&AdapterInfo> for AdapterFirmware {
@@ -183,6 +185,7 @@ impl From<&AdapterInfo> for AdapterFirmware {
             firmware_from_driver: a.firmware_from_driver,
             vendor_note: a.vendor_note.clone(),
             driver: Some(a.driver),
+            ran: a.le_audio.is_some(),
         }
     }
 }
@@ -358,8 +361,14 @@ impl FirmwareTag {
     }
 }
 
-/// See [`FirmwareTag`]
-pub fn adapter_firmware_tag(a: &AdapterFirmware, setting: &ChipSetting, loader: Option<&LoaderStatus>) -> FirmwareTag {
+/// See [`FirmwareTag`]. `chip_here`: the chip choice is on this adapter's
+/// card ([`chip_target_index`])
+pub fn adapter_firmware_tag(
+    a: &AdapterFirmware,
+    setting: &ChipSetting,
+    loader: Option<&LoaderStatus>,
+    chip_here: bool,
+) -> FirmwareTag {
     // Realtek's Windows driver has it (issue #86): as MediaTek's
     if a.firmware_present == Some(true) && a.firmware_from_driver {
         return FirmwareTag {
@@ -394,6 +403,13 @@ pub fn adapter_firmware_tag(a: &AdapterFirmware, setting: &ChipSetting, loader: 
         };
     }
     if a.vendor_note.is_some() || setting.bt_chip_pid == CHIP_NOT_REALTEK {
+        return FirmwareTag::new("ui.adapter.firmware_not_realtek", TagStatus::Good);
+    }
+    // No chip detected and none chosen: no Realtek files are loaded for it.
+    // It may still be a Realtek chip that needs them, so its card asks for
+    // the chip, unless the choice is on another card or a stack already
+    // ran on it as it is (issue #786)
+    if !chip_here || a.ran {
         return FirmwareTag::new("ui.adapter.firmware_not_realtek", TagStatus::Good);
     }
     FirmwareTag::new("ui.adapter.firmware_choose_chip", TagStatus::Warn)
@@ -615,14 +631,17 @@ mod tests {
             args: args.map(|a| a.into_iter().map(str::to_owned).collect()),
             status,
         };
-        assert_eq!(adapter_firmware_tag(&rtl(Some(true)), &s, None), tag("firmware.present", None, TagStatus::Good));
         assert_eq!(
-            adapter_firmware_tag(&rtl(Some(false)), &s, None),
+            adapter_firmware_tag(&rtl(Some(true)), &s, None, true),
+            tag("firmware.present", None, TagStatus::Good)
+        );
+        assert_eq!(
+            adapter_firmware_tag(&rtl(Some(false)), &s, None, true),
             tag("firmware.missing_short", None, TagStatus::Bad)
         );
         // Realtek's Windows driver has it (issue #86): as MediaTek's
         assert_eq!(
-            adapter_firmware_tag(&AdapterFirmware { firmware_from_driver: true, ..rtl(Some(true)) }, &s, None),
+            adapter_firmware_tag(&AdapterFirmware { firmware_from_driver: true, ..rtl(Some(true)) }, &s, None, true),
             tag("ui.adapter.firmware_from_driver", Some(vec!["Realtek"]), TagStatus::Good)
         );
         // Not on WinUSB yet (Windows runs it, or it is disabled): amber
@@ -630,59 +649,72 @@ mod tests {
             adapter_firmware_tag(
                 &AdapterFirmware { driver: Some(DriverKind::Bluetooth), ..rtl(Some(false)) },
                 &s,
-                None
+                None,
+                true
             ),
             tag("firmware.missing_short", None, TagStatus::Warn)
         );
         // Another vendor's: where its firmware comes from (issue #86), how its
         // loader went once one ran on it
         assert_eq!(
-            adapter_firmware_tag(&other("Intel", Some("firmware.vendor_intel")), &s, None).key,
+            adapter_firmware_tag(&other("Intel", Some("firmware.vendor_intel")), &s, None, true).key,
             "ui.adapter.firmware_from_folder"
         );
         let mtk =
             AdapterFirmware { driver: Some(DriverKind::Winusb), ..other("MediaTek", Some("firmware.vendor_mediatek")) };
         assert_eq!(
-            adapter_firmware_tag(&mtk, &s, None),
+            adapter_firmware_tag(&mtk, &s, None, true),
             tag("ui.adapter.firmware_from_driver", Some(vec!["MediaTek"]), TagStatus::Good)
         );
         assert_eq!(
-            adapter_firmware_tag(&mtk, &s, Some(&loader("MediaTek", Some(true)))).key,
+            adapter_firmware_tag(&mtk, &s, Some(&loader("MediaTek", Some(true))), true).key,
             "ui.adapter.firmware_loaded"
         );
         assert_eq!(
-            adapter_firmware_tag(&mtk, &s, Some(&loader("MediaTek", Some(false)))),
+            adapter_firmware_tag(&mtk, &s, Some(&loader("MediaTek", Some(false))), true),
             tag("ui.adapter.firmware_load_failed", None, TagStatus::Bad)
         );
         // Another adapter's loader, or not on WinUSB: not this one's
         assert_eq!(
-            adapter_firmware_tag(&mtk, &s, Some(&loader("Intel", Some(false)))).key,
+            adapter_firmware_tag(&mtk, &s, Some(&loader("Intel", Some(false))), true).key,
             "ui.adapter.firmware_from_driver"
         );
         assert_eq!(
             adapter_firmware_tag(
                 &AdapterFirmware { driver: Some(DriverKind::Bluetooth), ..mtk.clone() },
                 &s,
-                Some(&loader("MediaTek", Some(false)))
+                Some(&loader("MediaTek", Some(false))),
+                true
             )
             .key,
             "ui.adapter.firmware_from_driver"
         );
         assert_eq!(
-            adapter_firmware_tag(&other("CSR", Some("firmware.vendor_csr")), &s, None).key,
+            adapter_firmware_tag(&other("CSR", Some("firmware.vendor_csr")), &s, None, true).key,
             "ui.adapter.firmware_not_needed"
         );
         assert_eq!(
-            adapter_firmware_tag(&other("Qualcomm", Some("firmware.vendor_unsupported")), &s, None),
+            adapter_firmware_tag(&other("Qualcomm", Some("firmware.vendor_unsupported")), &s, None, true),
             tag("ui.adapter.firmware_unsupported", None, TagStatus::Bad)
         );
         assert_eq!(
-            adapter_firmware_tag(&rtl(None), &setting(CHIP_NOT_REALTEK, ""), None).key,
+            adapter_firmware_tag(&rtl(None), &setting(CHIP_NOT_REALTEK, ""), None, true).key,
             "ui.adapter.firmware_not_realtek"
         );
         assert_eq!(
-            adapter_firmware_tag(&other("Unknown", None), &s, None),
+            adapter_firmware_tag(&other("Unknown", None), &s, None, true),
             tag("ui.adapter.firmware_choose_chip", None, TagStatus::Warn)
+        );
+        // Issue #786: not on a card without the chip choice, nor once a
+        // stack ran on the adapter as it is
+        assert_eq!(
+            adapter_firmware_tag(&other("Unknown", None), &s, None, false),
+            tag("ui.adapter.firmware_not_realtek", None, TagStatus::Good)
+        );
+        let ran = AdapterFirmware { ran: true, ..other("Unknown", None) };
+        assert_eq!(
+            adapter_firmware_tag(&ran, &s, None, true),
+            tag("ui.adapter.firmware_not_realtek", None, TagStatus::Good)
         );
     }
 
@@ -695,7 +727,7 @@ mod tests {
             ChipStatus::Invalid { files: rtl_files(), file: "rtl8761bu_fw.bin".to_owned(), download: false }
         );
         assert_eq!(
-            adapter_firmware_tag(&page, &setting(CHIP_AUTO, ""), None),
+            adapter_firmware_tag(&page, &setting(CHIP_AUTO, ""), None, true),
             FirmwareTag { key: "firmware.invalid_short", args: None, status: TagStatus::Bad }
         );
         assert_eq!(

@@ -1540,18 +1540,21 @@ fn picked_rate(remote: &RemoteCaps, kind: CodecKind, preferred: u32, quality: co
 }
 
 /// A further headphone's stream (more headphones, developer mode,
-/// [`crate::multi_out`]): the codec Auto picks from what it lists, at the
-/// stream's capture rate where the codec has it, with the codec settings a
-/// profile on Auto gets. `req` is the stream's; its codec choices are its
-/// own headphones' and not used. Returns the configuration and the encoder
-/// setup without its media payload size.
+/// [`crate::multi_out`]): the codec chosen for it where it lists that one,
+/// else Auto's for several headphones ([`crate::multi_out::auto_codec`]:
+/// a modest one, capped to the budget), at the stream's capture rate where
+/// the codec has it. `req` is the stream's; its codec choices and settings
+/// are its own headphones' and not used. ABR is on where the codec has it.
+/// Returns the configuration, the encoder setup without its media payload
+/// size, and the budget Auto kept to (None: the codec chosen).
 pub(crate) fn extra_codec(
     host: &BtHost,
     req: &StreamRequest,
     remote: &RemoteCaps,
     capture_rate: u32,
     channels: u32,
-) -> Result<(Configuration, EncoderConfig), String> {
+    pick: crate::multi_out::ExtraPick,
+) -> Result<(Configuration, EncoderConfig, Option<crate::multi_out::Budget>), String> {
     let mut req = req.clone();
     req.codec = None;
     req.codec_forced = false;
@@ -1560,9 +1563,24 @@ pub(crate) fn extra_codec(
     req.bit_depth = None;
     req.aptxad_source_timed = false;
     req.lhdcv5_low_latency = false;
+    req.quality = Quality::High;
+    req.sbc = Default::default();
+    req.set_bitpools(Bitpools { sbc: 0, sbcxq: 0, sbc_min: 0, sbcxq_min: 0 });
     let (remote, _) = without_developer_codecs(&req, remote.clone());
-    let kind = remote.best_in(&req.auto_order).ok_or("no codec both sides have")?;
-    let rate = picked_rate(&remote, kind, capture_rate.min(kind.max_sample_rate()), req.quality);
+    let chosen = pick.choice.filter(|&k| k.available() && remote.has(k));
+    if let Some(k) = pick.choice.filter(|_| chosen.is_none()) {
+        tracing::info!("more headphones: {} chosen but not offered by the headphones, Auto instead", k.name());
+    }
+    let (kind, budget) = match chosen {
+        Some(k) => (k, None),
+        None => match crate::multi_out::auto_codec(&remote, pick.primary, pick.budget) {
+            Some(k) => (k, Some(pick.budget)),
+            None => (remote.best_in(&req.auto_order).ok_or("no codec both sides have")?, None),
+        },
+    };
+    // Auto's budget: 48 kHz at most (96 kHz doubles aptX Adaptive's rate)
+    let top = if budget.is_some() { kind.max_sample_rate().min(48000) } else { kind.max_sample_rate() };
+    let rate = picked_rate(&remote, kind, capture_rate.min(top), req.quality);
     let bits: u8 = match kind {
         CodecKind::AptxAdaptive | CodecKind::Ldac | CodecKind::AptxHd => 24,
         CodecKind::Ssc => remote.ssc_bits(rate, false),
@@ -1572,16 +1590,39 @@ pub(crate) fn extra_codec(
     let asks = asks(&req, kind, &remote);
     let config =
         remote.configuration_with(kind, rate, channels, bits, asks, req.sbc_params(kind)).map_err(|e| e.to_string())?;
-    let encoder = EncoderConfig {
+    let mut encoder = EncoderConfig {
         sample_rate: rate,
         channels,
         quality: req.quality.for_codec(kind),
         mtu: 0,
         bits_per_sample: bits,
-        abr: req.abr && matches!(kind, CodecKind::Ldac | CodecKind::LhdcV5 | CodecKind::AptxAdaptive | CodecKind::Ssc),
+        // One radio carries every stream: where the codec can step down when
+        // its queue backs up, it does, whatever the stream's profile says
+        abr: matches!(kind, CodecKind::Ldac | CodecKind::LhdcV5 | CodecKind::AptxAdaptive | CodecKind::Ssc),
         peer: peer_params(host, &remote, kind, channels, &req),
     };
-    Ok((config, encoder))
+    if let Some(b) = budget {
+        match kind {
+            CodecKind::Aac => {
+                let sink = encoder.peer.aac_max_bitrate;
+                encoder.peer.aac_max_bitrate = if sink == 0 { b.aac_bitrate() } else { sink.min(b.aac_bitrate()) };
+            }
+            CodecKind::Sbc => encoder.peer.sbc_bitpool = b.sbc_bitpool(),
+            // Starts at its middle level and steps down from there under ABR
+            CodecKind::AptxAdaptive => encoder.quality = Quality::Standard,
+            _ => {}
+        }
+    }
+    tracing::info!(
+        "more headphones: {} ({})",
+        kind.name(),
+        match budget {
+            Some(b) => format!("Auto, {b:?} budget"),
+            None if chosen.is_some() => "chosen".into(),
+            None => "Auto, no codec within the budget".into(),
+        }
+    );
+    Ok((config, encoder, budget))
 }
 
 fn peer_params(host: &BtHost, remote: &RemoteCaps, kind: CodecKind, channels: u32, req: &StreamRequest) -> PeerParams {
@@ -2699,7 +2740,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // each on its own connection, fed from this capture. Not set up unless
     // its tool is on in developer mode or one was added (the command line).
     let _more_headphones = (inner.multi_output() || inner.multi_out.allowed())
-        .then(|| inner.multi_out.attach(host.clone(), &req, format, inner.event_sender()));
+        .then(|| inner.multi_out.attach(host.clone(), &req, kind, format, inner.event_sender()));
     // What the status says of the hearing aid (None: to be said), and
     // until when another status of this stream stays before it
     let mut shown_beside = None;

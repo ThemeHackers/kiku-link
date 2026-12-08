@@ -625,11 +625,11 @@ impl Stack {
         (seid != 0).then_some(seid)
     }
 
-    /// The sink endpoints in BTstack's list (a remote's DISCOVER sees them)
-    /// or out of it (only while no AVDTP connection uses them)
-    pub fn sink_endpoints_listed(&self, listed: bool) {
-        // SAFETY: on the BTstack thread.
-        unsafe { ffi::bluecaster_sink_endpoints_listed(listed as c_int) };
+    /// The sink endpoint in `slot` in BTstack's list (a remote's DISCOVER
+    /// sees it) or out of it (only while no AVDTP connection uses it)
+    pub fn sink_endpoint_listed(&self, slot: usize, listed: bool) {
+        // SAFETY: on the BTstack thread; the shim checks the slot.
+        unsafe { ffi::bluecaster_sink_endpoint_listed(slot as c_int, listed as c_int) };
     }
 
     /// The source endpoint in `slot` in BTstack's list or out of it (one an
