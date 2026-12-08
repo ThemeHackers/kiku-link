@@ -191,8 +191,9 @@ list, which the background connection uses):
   - hid-le-scan: --hid-scan lists the device as an LE keyboard or mouse;
     the device scan of LE Audio (--scan --le-audio, keyboards and mice off)
     does not list it
-  - hid-le-audio-untouched: keyboards and mice on, LE Audio off: only the
-    HID module runs, the device reads BlueCaster's GATT services and finds
+  - hid-le-audio-untouched: keyboards and mice on, LE Audio off (Share
+    with Windows set up, the only way to turn LE Audio off): only the HID
+    module runs, the device reads BlueCaster's GATT services and finds
     none of LE Audio, no LE Audio advertiser is listed
   - hid-le-leds: a background connection with --hid-leds 5: the lights
     are written to the Output report (Report Reference type 2)
@@ -2931,6 +2932,21 @@ HID_LE_CASES = {
     'hid-le-passkey': (['--passkey-file', PASSKEY_FILE],
                        ['--hid-le-device', HID_LE_ADDRESS, '--hid-connect', HID_LE_ADDRESS]),
 }
+# The settings.json an LE case starts with. LE Audio is on unless Share
+# with Windows is set up (Settings::le_audio). With keyboards and mice on,
+# the core skips the sharing and starts without LE Audio: the one way to
+# have keyboards and mice on with LE Audio off.
+HID_LE_SETTINGS = {
+    'hid-le-audio-untouched': {
+        # Current settings, not v1's: no migration in between
+        'schema_version': 10,
+        'debug_mode': True,
+        'dev_features': {'peripherals': True},
+        'shared_radio_enabled': True,
+        'shared_radio_adapter': '8087:0033',
+        'shared_radio_peers': [{'address': 'AC:8E:BD:28:83:A3', 'name': ''}],
+    },
+}
 # The cases with a second link (the device drops the first one and comes back)
 HID_LE_TWO_LINKS = ('hid-le-reconnect', 'hid-le-privacy', 'hid-le-early-report')
 # The services of LE Audio the PC's GATT server has with it on (PACS, ASCS,
@@ -2969,10 +2985,15 @@ def le_capture(path):
     return counts
 
 
-def run_core(args, out, port, mode, emu_args, seconds):
+def run_core(args, out, port, mode, emu_args, seconds, settings=None):
     """emu_hid_le.py and one bluecaster-core run against it: (exit code,
-    BlueCaster's output, the device's log)"""
+    BlueCaster's output, the device's log). `settings`: the settings.json
+    the core starts with"""
     os.makedirs(out, exist_ok=True)
+    if settings is not None:
+        os.makedirs(os.path.join(out, 'config'), exist_ok=True)
+        with open(os.path.join(out, 'config', 'settings.json'), 'w', encoding='utf-8') as f:
+            json.dump(settings, f)
     port = free_port(port)
     emu_log = os.path.join(out, 'hid.log')
     emu_args, passkey_file = with_passkey_file(emu_args, out)
@@ -3019,7 +3040,7 @@ def run_hid_le_case(args, case, port):
         return failures, f'on: {len(on)} entry, off: {len(off)} entries'
 
     rc, text, emu_text = run_core(args, out, port, ['--hid-test', str(HID_LE_SECONDS)] + cli_args, device_args,
-                                  HID_LE_SECONDS)
+                                  HID_LE_SECONDS, HID_LE_SETTINGS.get(case))
     if rc != 0:
         failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
     cap = le_capture(os.path.join(out, 'bluecaster.pklg'))
@@ -3091,6 +3112,9 @@ def run_hid_le_case(args, case, port):
                     failures.append(f'a private address in a HID line: {line.strip()[:120]}')
                     break
     if case == 'hid-le-audio-untouched':
+        # The precondition: the host started without LE Audio
+        if not re.search(r'host config: .* LE false \(cli ', text):
+            failures.append('LE Audio not off at the start (see "host config" in bluecaster.log)')
         services = re.search(r'hid: host services (.*)', emu_text)
         if services is None:
             failures.append("the device did not read BlueCaster's GATT services (see hid.log)")

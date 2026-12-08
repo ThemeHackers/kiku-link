@@ -2816,9 +2816,12 @@ impl CoreState {
 
     pub fn snapshot(&self) -> (u64, Snapshot) {
         let (rev, mut snap) = self.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        // The countdowns as of now, not as of the last event
+        // The countdowns as of now, not as of the last event. The notice
+        // too, read after them: a device that just left the countdowns
+        // already has its notice.
         if !snap.hid_checks.is_empty() {
             snap.hid_checks = to_ipc_hid_checks(&self.service);
+            snap.hid_rolled_back = to_ipc_hid_rolled_back(&self.service);
         }
         (rev, snap)
     }
