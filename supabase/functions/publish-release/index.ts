@@ -1,17 +1,4 @@
-// Secure KikuLink Release Publisher Edge Function.
-//
-// Keeps `SUPABASE_SERVICE_ROLE_KEY` strictly server-side and protects publishing
-// with HMAC-SHA256 request signing (`KIKULINK_PUBLISH_TOKEN` never travels on
-// the wire) + +-5 minute replay protection + strict artifact/SemVer validation.
-//
-// Actions (all POST with signed JSON body <= 64 KB):
-//   - "sign"    : issue short-lived Signed Upload URLs for `v<ver>/<file>`.
-//   - "promote" : verify uploaded artifacts + `latest.json`, update eligible
-//                 `channels/{stable,beta,alpha}.json`, and rebuild `channels/releases.json`.
-//   - "prune"   : delete old `v<SemVer>/` folders past `keep` (protecting active
-//                 channel pointers) and rebuild `channels/releases.json`.
-
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js";
 import {
   ALL_CHANNELS,
   MAX_PRUNE_KEEP,
@@ -180,7 +167,7 @@ async function rebuildReleaseIndex(
   publicBase: string,
   notesOverride: ReadonlyMap<string, string> = new Map(),
 ): Promise<{ count: number; error?: string }> {
-  // Preserve previously curated notes when re-indexing older releases.
+
   const existingNotes = new Map<string, string>();
   const prevIndex = await downloadJson<{ releases?: unknown }>(storage, RELEASE_INDEX_PATH);
   if (Array.isArray(prevIndex?.releases)) {
@@ -273,7 +260,7 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
   }
   const expectedFiles = checked.value;
 
-  // 1. Confirm every expected artifact actually exists in `<bucket>/<tag>/`
+
   const { data: listed, error: listErr } = await ctx.storage.list(ctx.tag, { limit: 100 });
   if (listErr) {
     return jsonResponse({ error: `Failed to verify uploaded files: ${listErr.message}` }, 500);
@@ -287,13 +274,13 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
     );
   }
 
-  // 2. If `latest.json` was uploaded, validate its version, platform URLs, and signatures
+
   if (expectedFiles.includes("latest.json")) {
     const invalidResp = await validateLatestManifest(ctx.storage, ctx.tag, ctx.version, ctx.env.publicBase);
     if (invalidResp) return invalidResp;
   }
 
-  // 3. Build canonical channel manifest server-side
+
   const manifestUrl = `${ctx.env.publicBase}/${ctx.tag}/latest.json`;
   const cleanNotes = sanitizeNotes(payload.notes);
   const channelManifest = {
@@ -305,7 +292,7 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
     notes: cleanNotes,
   };
 
-  // 4. Update eligible channel pointers with SemVer downgrade protection
+
   const forceChannels = payload.forceChannels === true;
   const updatedChannels: string[] = [];
   const skippedChannels: Array<{ channel: string; currentVersion: string }> = [];
@@ -359,7 +346,7 @@ async function handlePrune(ctx: ActionContext, payload: Record<string, unknown>)
   }
   const tags = releaseTagsFromListing((rootEntries ?? []).map((entry) => entry.name));
 
-  // Protect the release just published plus every tag still referenced by a channel pointer.
+
   const protectedTags = new Set<string>([ctx.tag]);
   const channelPointers = await Promise.all(
     ALL_CHANNELS.map((ch) => downloadJson<{ tag?: unknown }>(ctx.storage, `channels/${ch}.json`)),

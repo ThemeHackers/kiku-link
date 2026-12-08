@@ -1,7 +1,4 @@
-// Pure validation, SemVer comparison, and HMAC-SHA256 verification helpers
-// for the `publish-release` Supabase Edge Function.
-
-export const MAX_CLOCK_SKEW_SECONDS = 300; // +-5 minutes replay window
+export const MAX_CLOCK_SKEW_SECONDS = 300;
 export const MAX_FILES_PER_RELEASE = 12;
 export const MAX_IN_APP_NOTES_CHARS = 1000;
 export const MAX_PRUNE_KEEP = 20;
@@ -121,12 +118,12 @@ export function validateVersionAndTag(
   return { ok: true, value: { version: cleanVer, tag: expectedTag } };
 }
 
-/** True for a release folder name such as `v3.0.7` or `v3.0.7-beta.2`. */
+
 export function isReleaseTag(name: string): boolean {
   return RELEASE_TAG_RE.test(name) && parseSemVer(name) !== null;
 }
 
-/** Newest-first release tags, ignoring channel folders, files, and duplicates. */
+
 export function releaseTagsFromListing(names: readonly string[]): string[] {
   const tags = new Set<string>();
   for (const name of names) {
@@ -135,7 +132,7 @@ export function releaseTagsFromListing(names: readonly string[]): string[] {
   return [...tags].sort((a, b) => compareSemVer(b.slice(1), a.slice(1)));
 }
 
-/** Deduplicates release index entries by tag and sorts newest-first. */
+
 export function sortReleaseIndexEntries(entries: readonly ReleaseIndexEntry[]): ReleaseIndexEntry[] {
   const byTag = new Map<string, ReleaseIndexEntry>();
   for (const entry of entries) {
@@ -147,11 +144,7 @@ export function sortReleaseIndexEntries(entries: readonly ReleaseIndexEntry[]): 
   return [...byTag.values()].sort((a, b) => compareSemVer(b.version, a.version));
 }
 
-/**
- * Old release folders that storage retention may delete: everything after the
- * newest `keep`, except tags still referenced by a channel or the release
- * being published. The caller must pass the current tag in `protectedTags`.
- */
+
 export function selectTagsToDelete(
   tags: readonly string[],
   keep: number,
@@ -167,7 +160,7 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Validates that `fileName` is an expected KikuLink artifact for `version`. */
+
 export function isAllowedReleaseFile(version: string, fileName: string): boolean {
   if (!fileName || fileName.includes("/") || fileName.includes("\\") || fileName.includes("..")) {
     return false;
@@ -177,7 +170,7 @@ export function isAllowedReleaseFile(version: string, fileName: string): boolean
   return re.test(fileName);
 }
 
-/** Validates and deduplicates a `files` / `expectedFiles` payload field. */
+
 export function validateReleaseFileList(
   raw: unknown,
   version: string,
@@ -211,7 +204,7 @@ export function contentTypeForFile(fileName: string): string {
 }
 
 export function cacheControlSecondsForFile(fileName: string): string {
-  // Immutable versioned installers/zips/sigs cached for 1 year; per-tag latest.json for 5 min
+
   return fileName === "latest.json" ? "300" : "31536000";
 }
 
@@ -257,10 +250,7 @@ export async function hmacSha256(secret: string, message: string): Promise<Uint8
   return new Uint8Array(sig);
 }
 
-/**
- * Verifies `x-publish-timestamp` (within +-5 min) and `x-publish-signature`
- * (`HMAC-SHA256(secret, "${timestamp}.${rawBody}")`) in constant time.
- */
+
 export async function verifySignedRequest(
   secret: string,
   timestampHeader: string | null,
