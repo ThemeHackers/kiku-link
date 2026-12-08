@@ -607,6 +607,10 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         glass_backdrop: s.glass_backdrop.clone(),
         glass_tone: s.glass_tone.clone(),
         glass_opacity: s.glass_opacity,
+        island_enabled: s.island_enabled,
+        island_metrics: s.island_metrics.clone(),
+        island_x: s.island_x,
+        island_y: s.island_y,
         start_with_windows: s.start_with_windows,
         start_minimized: s.start_minimized,
         minimize_to_tray: s.minimize_to_tray,
@@ -923,6 +927,10 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.glass_backdrop = kikulink_core::settings::normalize_glass_backdrop(&s.glass_backdrop).into();
     c.glass_tone = kikulink_core::settings::normalize_glass_tone(&s.glass_tone).into();
     c.glass_opacity = kikulink_core::settings::normalize_glass_opacity(s.glass_opacity);
+    c.island_enabled = s.island_enabled;
+    c.island_metrics = kikulink_core::settings::normalize_island_metrics(&s.island_metrics);
+    c.island_x = s.island_x;
+    c.island_y = s.island_y;
     c.start_with_windows = s.start_with_windows;
     c.start_minimized = s.start_minimized;
     c.minimize_to_tray = s.minimize_to_tray;

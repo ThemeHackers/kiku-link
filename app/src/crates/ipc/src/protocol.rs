@@ -1570,6 +1570,9 @@ fn glass_backdrop_acrylic() -> String {
 fn glass_opacity_full() -> u8 {
     100
 }
+fn default_island_metrics() -> Vec<String> {
+    vec!["bitrate".into(), "graph".into()]
+}
 
 fn glass_tone_neutral() -> String {
     "neutral".into()
@@ -1872,6 +1875,19 @@ pub struct Settings {
     /// values let the desktop show through the glass
     #[serde(default = "glass_opacity_full")]
     pub glass_opacity: u8,
+    /// The KikuLink Island: a compact overlay on the desktop with the
+    /// stream's values
+    #[serde(default)]
+    pub island_enabled: bool,
+    /// The values the island shows: "bitrate", "graph", "codec", "battery"
+    #[serde(default = "default_island_metrics")]
+    pub island_metrics: Vec<String>,
+    /// The island's top-left on the desktop in physical pixels; absent: the
+    /// top center of the primary screen
+    #[serde(default)]
+    pub island_x: Option<i32>,
+    #[serde(default)]
+    pub island_y: Option<i32>,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,

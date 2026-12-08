@@ -212,6 +212,13 @@ pub fn set_bounds(hwnd: isize, x: i32, y: i32, width: i32, height: i32) -> bool 
     unsafe { SetWindowPos(handle(hwnd), None, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE).is_ok() }
 }
 
+/// Shows the window without taking the focus (with `set_no_activate` on,
+/// a click on it does not either)
+pub fn show(hwnd: isize) {
+    // SAFETY: only changes whether the window shows; an invalid handle fails
+    let _ = unsafe { ShowWindow(handle(hwnd), SW_SHOW) };
+}
+
 /// Shows the window and brings it to the front, taking the focus
 pub fn show_active(hwnd: isize) {
     // SAFETY: only changes whether the window shows and which one is in

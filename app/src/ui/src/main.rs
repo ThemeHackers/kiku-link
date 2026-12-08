@@ -15,6 +15,7 @@ mod core;
 mod demo;
 mod flyout_window;
 mod host;
+mod island_window;
 mod screens;
 mod shell;
 #[cfg(test)]

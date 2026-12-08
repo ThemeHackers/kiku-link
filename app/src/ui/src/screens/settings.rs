@@ -34,6 +34,14 @@ const OPACITY_MIN: f32 = 40.;
 const OPACITY_MAX: f32 = 100.;
 const OPACITY_STEP: f32 = 5.;
 
+/// The values the KikuLink Island can show, and their labels
+const ISLAND_METRICS: [(&str, &str); 4] = [
+    ("bitrate", "ui.settings.island_bitrate"),
+    ("graph", "ui.settings.island_graph"),
+    ("codec", "ui.settings.island_codec"),
+    ("battery", "ui.settings.island_battery"),
+];
+
 /// The theme, here and on the setup's last step
 pub fn theme_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
     let choices = vec![
@@ -489,6 +497,74 @@ impl Settings {
                 )
                 .child(div().min_w(px(40.)).child(format!("{shown}%"))),
         )
+    }
+
+    /// The KikuLink Island: on or off, what it shows, and back to the top
+    /// center
+    fn island_choice(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+        let metrics = s.island_metrics.clone();
+        let checks = ISLAND_METRICS
+            .iter()
+            .map(|(key, label)| {
+                let key = *key;
+                let on = metrics.iter().any(|m| m == key);
+                let base = metrics.clone();
+                ui::check(format!("island-metric-{key}"), t(label), on, false, move |on, _, cx| {
+                    let mut next = base.clone();
+                    if *on {
+                        if !next.iter().any(|m| m == key) {
+                            next.push(key.to_owned());
+                        }
+                    } else {
+                        next.retain(|m| m != key);
+                    }
+                    app::save_settings(move |s| s.island_metrics = next, cx);
+                })
+            })
+            .collect::<Vec<_>>();
+        ui::section(t("ui.settings.island"), None, cx)
+            .child(ui::toggle(
+                "island-enabled",
+                t("ui.settings.island_enable"),
+                Some(t("ui.settings.island_hint").into()),
+                s.island_enabled,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.island_enabled = v, cx);
+                },
+                cx,
+            ))
+            .when(s.island_enabled, |d| {
+                d.child(ui::field_stacked(
+                    t("ui.settings.island_metrics"),
+                    Some(t("ui.settings.island_metrics_hint").into()),
+                    None,
+                    div().flex().flex_wrap().gap(theme::S2).children(checks),
+                    cx,
+                ))
+                .child(
+                    ui::setting_row(cx)
+                        .child(ui::label_hint(
+                            t("ui.settings.island_opacity"),
+                            t("ui.settings.island_opacity_hint"),
+                            cx,
+                        ))
+                        .child(
+                            ui::button("island-reset", t("ui.settings.island_reset"), ButtonKind::Default).on_click(
+                                |_, _, cx| {
+                                    app::save_settings(
+                                        move |s| {
+                                            s.island_x = None;
+                                            s.island_y = None;
+                                        },
+                                        cx,
+                                    )
+                                },
+                            ),
+                        ),
+                )
+            })
     }
 
     fn appearance(&self, s: &CoreSettings, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
@@ -1484,6 +1560,7 @@ impl Render for Settings {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
         ui::page("settings", t("settings.header"))
             .child(self.appearance(&snap.settings, window, cx))
+            .child(self.island_choice(&snap.settings, cx))
             .child(self.startup(&snap, cx))
             .child(self.notifications(&snap.settings, cx))
             .child(self.sound_and_alerts(&snap.settings, cx))

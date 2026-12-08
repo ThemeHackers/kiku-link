@@ -30,7 +30,21 @@ glass_tone: string,
  * Window opacity in Liquid Glass mode, percent: 100 is solid, lower
  * values let the desktop show through the glass
  */
-glass_opacity: number, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
+glass_opacity: number, 
+/**
+ * The KikuLink Island: a compact overlay on the desktop with the
+ * stream's values
+ */
+island_enabled: boolean, 
+/**
+ * The values the island shows: "bitrate", "graph", "codec", "battery"
+ */
+island_metrics: Array<string>, 
+/**
+ * The island's top-left on the desktop in physical pixels; absent: the
+ * top center of the primary screen
+ */
+island_x: number | null, island_y: number | null, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
 /**
  * A click on the tray icon opens the main window, not the flyout
  */
