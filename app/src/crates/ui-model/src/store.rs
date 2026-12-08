@@ -288,6 +288,8 @@ impl Store {
             Event::SecondaryStreams(v) => snap.secondary_streams = v,
             Event::HciPipe(v) => snap.hci_pipe = v,
             Event::ActiveAppRule(v) => snap.active_app_rule = v,
+            Event::Sink(v) => snap.sink = v,
+            Event::Outputs(v) => snap.outputs = v,
             _ => return false,
         }
         true

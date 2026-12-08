@@ -51,4 +51,14 @@ measure: boolean,
 /**
  * The Services button of a device on Audio Devices
  */
-services: boolean, };
+services: boolean, 
+/**
+ * Developer > Tools > A2DP sink: the PC as a Bluetooth speaker for a
+ * phone or another PC
+ */
+a2dp_sink: boolean, 
+/**
+ * Developer > Tools > More headphones: further headphones play the
+ * stream's audio at the same time
+ */
+multi_output: boolean, };

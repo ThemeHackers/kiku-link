@@ -65,6 +65,19 @@ unsafe extern "C" {
     // ---- shim.c: GAP, SDP, endpoints, configuration ----
     pub fn kikulink_gap_setup(class_of_device: u32, page_timeout: u16, name: *const c_char);
     pub fn kikulink_sdp_register_records(controller_features: u16, target_features: u16);
+    pub fn kikulink_sdp_avrcp_target_features(target_features: u16);
+    // ---- shim.c: A2DP sink tool ----
+    pub fn kikulink_sink_init();
+    pub fn kikulink_sink_set_on(on: c_int);
+    pub fn kikulink_sink_endpoint(slot: c_int, media_codec_type: u8, caps: *const u8, caps_len: u16) -> u8;
+    pub fn kikulink_sink_endpoints_listed(listed: c_int);
+    pub fn kikulink_sdp_a2dp_sink_record(on: c_int);
+    pub fn kikulink_gap_discoverable(on: c_int);
+    pub fn kikulink_gap_class_of_device(class_of_device: u32);
+    pub fn kikulink_avdtp_disconnect(avdtp_cid: u16) -> u8;
+    pub fn kikulink_avrcp_target_volume_changed(avrcp_cid: u16, volume: u8) -> u8;
+    // ---- shim.c: more headphones ----
+    pub fn kikulink_source_endpoint_listed(slot: c_int, listed: c_int) -> c_int;
     pub fn kikulink_create_stream_endpoint(
         slot: c_int,
         media_codec_type: u8,
@@ -116,6 +129,7 @@ unsafe extern "C" {
     pub fn kikulink_cmd_read_failed_contact_counter(con_handle: u16) -> u8;
     pub fn kikulink_cmd_read_clock(con_handle: u16) -> u8;
     pub fn kikulink_cmd_read_link_quality(con_handle: u16) -> u8;
+    pub fn kikulink_cmd_le_read_iso_link_quality(cis_handle: u16) -> u8;
     pub fn kikulink_cmd_read_remote_version(con_handle: u16) -> u8;
     pub fn kikulink_cmd_read_link_supervision_timeout(con_handle: u16) -> u8;
     pub fn kikulink_usable_acl_packet_types() -> u16;
@@ -282,6 +296,7 @@ unsafe extern "C" {
     pub fn kikulink_att_server_request_to_send(con: u16, indication: c_int) -> u8;
 
     // ---- shim.c: CIG / ISO ----
+    pub fn kikulink_set_cig_test(nse: u8, ft: u8);
     #[allow(clippy::too_many_arguments)]
     pub fn kikulink_cig_create(
         cig_id: u8,

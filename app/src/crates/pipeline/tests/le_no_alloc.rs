@@ -92,6 +92,7 @@ fn plan() -> StreamPlan {
             rtn: 13,
             max_transport_latency_ms: 95,
             presentation_delay_us: 40000,
+            vendor: None,
         },
         cig_id: 1,
         phy: 2,

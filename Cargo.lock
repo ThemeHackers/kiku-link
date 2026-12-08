@@ -3,6 +3,19 @@
 version = 4
 
 [[package]]
+name = "a2dp-sink"
+version = "0.3.0"
+dependencies = [
+ "btstack-sys",
+ "codec",
+ "fdkaac-sys",
+ "openaptx-sys",
+ "opus-sys",
+ "ssc-sys",
+ "tracing",
+]
+
+[[package]]
 name = "accesskit"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4499,6 +4512,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 name = "kikulink-core"
 version = "0.3.0"
 dependencies = [
+ "a2dp-sink",
  "audio-capture",
  "bt-host",
  "codec",
@@ -4661,6 +4675,10 @@ version = "0.3.0"
 dependencies = [
  "tracing",
 ]
+
+[[package]]
+name = "le-game-codec"
+version = "0.3.0"
 
 [[package]]
 name = "lebe"
@@ -6249,6 +6267,7 @@ dependencies = [
  "codec",
  "dsp",
  "le-audio",
+ "le-game-codec",
  "proptest",
  "rtrb",
  "tracing",

@@ -358,6 +358,7 @@ impl Render for DeviceSettings {
             listed: self.listed,
             apps: self.apps.as_deref(),
             apps_ok: self.app_support != AppCaptureSupport::No,
+            received: snap.settings.developer_mode,
         };
         let sources: Vec<Choice<String>> =
             device_sources(&shown, lists, app::all_audio_devices(Some(&snap.settings)), &mic_device(entry.as_ref()))

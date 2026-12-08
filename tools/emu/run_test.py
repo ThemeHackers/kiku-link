@@ -42,7 +42,9 @@ kikulink_decode --le-audio on both sides:
     allocation within the PACS locations of the sink it goes to; mic.py: the
     headset microphone of the mic-* cases, run with --headset-mic
     --mic-output <out>/le-<case>/mic.wav)
-Outputs go to tools/emu/out/le-<case>/.
+Outputs go to tools/emu/out/le-<case>/. The case game-mode (Game Mode, vendor
+codec, experimental; le_audio_tests/game_mode.py) also checks the encoder's
+SNR through the decoder.
 
     python tools/emu/run_test.py --asha [case ...]
 
@@ -245,6 +247,8 @@ import time
 import wave
 
 import asha_tests
+import multi_tests
+import sink_tests
 import le_audio_tests
 import le_audio_tests.auracast
 
@@ -952,7 +956,7 @@ def run_cases(args, items, body, jobs=None, out_dir=None):
     the names of the cases that passed only when run again. One at a time, a
     case prints as it goes; in parallel, its output appears whole once it
     ends, and a failed case runs once more on its own after the others (the
-    load of the parallel cases can hold up BlueCaster's threads for tens of
+    load of the parallel cases can hold up KikuLink's threads for tens of
     ms): out_dir(item) is kept as <out_dir>-try1."""
     jobs = min(jobs or args.jobs, len(items))
     if jobs <= 1:
@@ -1607,6 +1611,15 @@ LINK_CASES = {
         ('kikulink.log', r'the headphones connected again.*reconnected on attempt 1', True),
         ('sink.log', r'turned on', True),
     ]),
+    # ...and every authentication of KikuLink's on that link collides
+    # with the device's own (EDIFIER W830NB, issue #775): a new link of
+    # KikuLink's connects on the first attempt
+    'device-link-collision': (['--turn-off-after', '4', '--ssp-host', '--auth-collision'],
+                              ['--duration', '16', '--wait-off'], [
+        ('sink.log', r'turned on.*collision \(0x2A\)', True),
+        ('kikulink.log', r'authentication collided with ours \(0x2A\): reconnecting over a new link'
+                           r'.*reconnected on attempt 1', True),
+    ]),
     'device-a2dp': (['--turn-off-after', '4', '--opens-a2dp'], ['--duration', '16', '--wait-off'], [
         ('kikulink.log', r'connected A2DP itself.*reconnected on attempt 1', True),
         ('kikulink.log', r'closing a leftover AVDTP', False),
@@ -1624,6 +1637,20 @@ LINK_CASES = {
     # Headphones that page the PC after its Disconnect and open A2DP
     # themselves, then end the link when the PC closes that connection (Sony,
     # issue #602): Connect goes over their connection
+    # The device opens A2DP while the PC's connect still waits for the end
+    # of its SDP query, which comes after the PC asked for the first
+    # capabilities on that connection (MediaTek-based LDAC headphones,
+    # 2026-12-08). BTstack sent that request again: every SEP was matched to
+    # the answer of the one before, and LDAC was configured on an SBC
+    # endpoint, which the headphones refused. The emulated sink takes any
+    # configuration, so the SEID is checked: LDAC is the sink's SEP 6.
+    'device-a2dp-during-sdp': (['--opens-a2dp-during-sdp', '0.001'], ['-c', 'ldac', '--duration', '4'], [
+        ('sink.log', r'A2DP opened.*SDP: channel close confirmed late', True),
+        ('kikulink.log', r'nothing sent again', True),
+        ('kikulink.log', r'remote supports AAC \(SEID 2,.*remote supports AAC \(SEID 3,', False),
+        ('kikulink.log', r'remote supports LDAC \(SEID 6,.*codec configured \(local \d+, remote 6\)'
+                           r'.*LDAC: initialized.*state Streaming', True),
+    ]),
     'device-a2dp-idle': (['--pages-after-disconnect', '1', '--ends-link-on-a2dp-close'],
                          ['--duration', '12', '--sessions', '2'], [
         ('kikulink.log', r'Connecting again.*connected A2DP itself, connecting over it.*state Streaming', True),
@@ -3235,6 +3262,12 @@ def main():
     parser.add_argument('--asha', nargs='*', metavar='CASE',
                         help=f'run the hearing aid cases instead ({", ".join(asha_tests.CASES)}; '
                              'default: all of them)')
+    parser.add_argument('--sink', nargs='*', metavar='CASE',
+                        help=f'run the A2DP sink tool cases instead ({", ".join(sink_tests.CASES)}; '
+                             'default: all of them)')
+    parser.add_argument('--multi', nargs='*', metavar='CASE',
+                        help=f'run the more headphones cases instead ({", ".join(multi_tests.CASES)}; '
+                             'default: all of them)')
     parser.add_argument('--duration', type=int, default=5, help='seconds of streaming per codec')
     parser.add_argument('--max-packet', type=int, help='passed to KikuLink --max-packet (default: its own)')
     parser.add_argument('--build-dir', default=os.path.join(REPO, 'build'),
@@ -3276,6 +3309,10 @@ def main():
         main_hid(args)
     if args.asha is not None:
         asha_tests.main(sys.modules[__name__], args)
+    if args.sink is not None:
+        sink_tests.main(sys.modules[__name__], args)
+    if args.multi is not None:
+        multi_tests.main(sys.modules[__name__], args)
 
     def one(index, codec):
         print(f'--- {codec} ...', flush=True)

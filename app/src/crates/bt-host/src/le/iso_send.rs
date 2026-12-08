@@ -113,8 +113,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use btstack_sys::consts::{
-    BTSTACK_ACL_BUFFERS_FULL, ERROR_CODE_COMMAND_DISALLOWED, ERROR_CODE_SUCCESS, HCI_EVENT_NUMBER_OF_COMPLETED_PACKETS,
-    HCI_EVENT_TRANSPORT_PACKET_SENT,
+    BTSTACK_ACL_BUFFERS_FULL, ERROR_CODE_COMMAND_DISALLOWED, ERROR_CODE_SUCCESS, HCI_EVENT_COMMAND_COMPLETE,
+    HCI_EVENT_COMMAND_STATUS, HCI_EVENT_NUMBER_OF_COMPLETED_PACKETS, HCI_EVENT_TRANSPORT_PACKET_SENT,
 };
 use btstack_sys::events::{self, LeCisEstablished};
 use btstack_sys::{HighTimerResolution, Stack};
@@ -352,6 +352,14 @@ pub(crate) trait IsoOut {
     fn send(&self, cis: u16, sequence_number: u16, sdu: &[u8]) -> u8;
     fn timer_start(&self, ms: u32);
     fn timer_stop(&self);
+    /// LE Read ISO Link Quality of a CIS: BTstack's status
+    fn read_iso_link_quality(&self, _cis: u16) -> u8 {
+        0
+    }
+    /// BTstack can send a command now (its packet buffer is free)
+    fn can_send_command(&self) -> bool {
+        true
+    }
 }
 
 impl IsoOut for Stack {
@@ -382,6 +390,71 @@ impl IsoOut for Stack {
     fn timer_stop(&self) {
         Stack::timer_stop(self, TIMER_ISO);
     }
+
+    fn read_iso_link_quality(&self, cis: u16) -> u8 {
+        self.cmd_le_read_iso_link_quality(cis)
+    }
+
+    fn can_send_command(&self) -> bool {
+        self.can_send_command_now()
+    }
+}
+
+/// Tries of an ISO link quality read (ticks and packets sent: about a
+/// second)
+const QUALITY_TRIES: u32 = 600;
+
+/// LE Read ISO Link Quality's opcode
+const LE_READ_ISO_LINK_QUALITY: u16 = 0x2075;
+
+/// The counters of LE Read ISO Link Quality, in its order: Tx UnACKed,
+/// Tx Flushed, Tx Last Subevent, Retransmitted, CRC Error, Rx Unreceived,
+/// Duplicate packets
+type IsoQuality = [u32; 7];
+
+/// The reply: CIS handle and counters (None: another command, or short)
+fn iso_link_quality(packet: &[u8]) -> Option<(u8, u16, IsoQuality)> {
+    // A refusal may come as Command Status (Unknown HCI Command)
+    if packet.first() == Some(&HCI_EVENT_COMMAND_STATUS) && packet.len() >= 6 {
+        if u16::from_le_bytes([packet[4], packet[5]]) != LE_READ_ISO_LINK_QUALITY {
+            return None;
+        }
+        return Some((packet[2].max(1), 0, [0; 7]));
+    }
+    if packet.first() != Some(&HCI_EVENT_COMMAND_COMPLETE) || packet.len() < 6 {
+        return None;
+    }
+    if u16::from_le_bytes([packet[3], packet[4]]) != LE_READ_ISO_LINK_QUALITY {
+        return None;
+    }
+    let status = packet[5];
+    if status != 0 || packet.len() < 36 {
+        let handle = packet.get(6..8).map_or(0, |h| u16::from_le_bytes([h[0], h[1]]));
+        return Some((status.max(1), handle, [0; 7]));
+    }
+    let handle = u16::from_le_bytes([packet[6], packet[7]]);
+    let mut q = [0u32; 7];
+    for (i, v) in q.iter_mut().enumerate() {
+        let o = 8 + i * 4;
+        *v = u32::from_le_bytes([packet[o], packet[o + 1], packet[o + 2], packet[o + 3]]);
+    }
+    Some((0, handle, q))
+}
+
+/// "12 unacked, 3 flushed, 40 sent in the last subevent, 520 retransmitted,
+/// 7 CRC errors, 0 unreceived, 0 duplicates" (the change since `prev`)
+fn iso_quality_line(now: &IsoQuality, prev: Option<&IsoQuality>) -> String {
+    let d = |i: usize| now[i].wrapping_sub(prev.map_or(0, |p| p[i]));
+    format!(
+        "{} unacked, {} flushed, {} sent in the last subevent, {} retransmitted, {} CRC errors, {} unreceived, {} duplicates",
+        d(0),
+        d(1),
+        d(2),
+        d(3),
+        d(4),
+        d(5),
+        d(6)
+    )
 }
 
 /// An SDU waiting for room in the controller
@@ -430,6 +503,8 @@ struct CisOut {
     delays_ms: Vec<u32>,
     /// Completion delays of the alignment window
     align_ms: Vec<u32>,
+    /// The controller's ISO link counters at the last read
+    quality: Option<IsoQuality>,
     /// The next SDUs left out to bring the CIS back in line (or to trim a
     /// standing queue)
     skip: u8,
@@ -456,6 +531,7 @@ impl CisOut {
             window_peak: 0,
             delays_ms: Vec::with_capacity(256),
             align_ms: Vec::with_capacity(512),
+            quality: None,
             skip: 0,
             low: None,
         }
@@ -639,6 +715,15 @@ pub struct IsoSender {
     next_cis: usize,
     last_stats_ms: u32,
     last_health_ms: u32,
+    /// CIS whose ISO link counters are still to be read (one command at a
+    /// time), the one being read, and whether the controller refused them
+    quality_todo: VecDeque<u16>,
+    quality_reading: Option<u16>,
+    quality_off: bool,
+    /// A read was sent in this stream (logged once)
+    quality_asked: bool,
+    /// Tries in a row the read could not be sent
+    quality_busy: u32,
     /// Every CIS stalled: why, until taken
     stall: Option<String>,
     stall_reported: bool,
@@ -836,6 +921,11 @@ impl IsoSender {
         self.trim_settle = 1;
         self.trims = 0;
         self.trim_through = None;
+        self.quality_todo.clear();
+        self.quality_reading = None;
+        self.quality_off = false;
+        self.quality_busy = 0;
+        self.quality_asked = false;
     }
 
     /// A start or an underrun: a CIS may have fallen a frame behind
@@ -994,6 +1084,10 @@ impl IsoSender {
             self.on_cis_established(e);
             return;
         }
+        if let Some((status, handle, q)) = iso_link_quality(packet) {
+            self.on_iso_quality(out, status, handle, q);
+            return;
+        }
         if self.sending && !self.bigs.is_empty() {
             // A BIS send refused while the packet buffer was taken
             if packet.first() == Some(&HCI_EVENT_TRANSPORT_PACKET_SENT) && !self.bis_retry.is_empty() {
@@ -1018,8 +1112,78 @@ impl IsoSender {
                     self.flush(out);
                 }
             }
-            Some(&HCI_EVENT_TRANSPORT_PACKET_SENT) => self.flush(out),
+            Some(&HCI_EVENT_TRANSPORT_PACKET_SENT) => {
+                // The packet buffer is free here, before the next SDU takes it
+                self.read_next_quality(out);
+                self.flush(out);
+            }
             _ => {}
+        }
+    }
+
+    /// A reply to LE Read ISO Link Quality: the change since the last one
+    /// logged, the next CIS read
+    fn on_iso_quality(&mut self, out: &dyn IsoOut, status: u8, handle: u16, q: IsoQuality) {
+        let Some(reading) = self.quality_reading else {
+            return;
+        };
+        // A refusal may come without the handle (Unknown Command)
+        if status == 0 && reading != handle {
+            return;
+        }
+        self.quality_reading = None;
+        if status != 0 {
+            self.quality_off = true;
+            self.quality_todo.clear();
+            tracing::info!("LE Audio: CIS 0x{reading:04X}: ISO link quality not read (status 0x{status:02X})");
+            return;
+        }
+        if let Some(c) = self.cis.iter_mut().find(|c| c.handle == handle) {
+            let since = if c.quality.is_some() {
+                "since the last line"
+            } else {
+                "the controller's totals, earlier links included"
+            };
+            tracing::info!(
+                "LE ISO link quality: CIS 0x{handle:04X} ({since}): {}",
+                iso_quality_line(&q, c.quality.as_ref())
+            );
+            c.quality = Some(q);
+        }
+        self.read_next_quality(out);
+    }
+
+    /// LE Read ISO Link Quality for the next CIS waiting
+    fn read_next_quality(&mut self, out: &dyn IsoOut) {
+        if self.quality_reading.is_some() || self.quality_off {
+            return;
+        }
+        let Some(&handle) = self.quality_todo.front() else {
+            return;
+        };
+        // The packet buffer is BTstack's until an ISO packet is out: tried
+        // again when the transport reports one sent
+        let status = if out.can_send_command() { out.read_iso_link_quality(handle) } else { BTSTACK_ACL_BUFFERS_FULL };
+        if status == 0 {
+            self.quality_todo.pop_front();
+            self.quality_reading = Some(handle);
+            self.quality_busy = 0;
+            if !self.quality_asked {
+                self.quality_asked = true;
+                tracing::info!("LE Audio: CIS 0x{handle:04X}: reading the controller's ISO link quality");
+            }
+            return;
+        }
+        // BTstack had no room for a command: again at the next tick, for
+        // a second at most
+        self.quality_busy += 1;
+        if self.quality_busy >= QUALITY_TRIES {
+            tracing::info!(
+                "LE Audio: CIS 0x{handle:04X}: ISO link quality read not sent in {} tries (0x{status:02X})",
+                self.quality_busy
+            );
+            self.quality_todo.pop_front();
+            self.quality_busy = 0;
         }
     }
 
@@ -1323,6 +1487,9 @@ impl IsoSender {
         while self.produced < due {
             self.produce(now);
         }
+        // Before the SDUs take BTstack's packet buffer again (the last one
+        // is out by now)
+        self.read_next_quality(out);
         self.flush(out);
         // flush() reads the clock again and may set a CIS's progress later
         // than `now`
@@ -1502,6 +1669,16 @@ impl IsoSender {
                 s.overflows,
                 s.send_errors
             );
+            // The controller's view of the same CIS: read one at a time
+            // (a reply that never came is given up here). Only while Game
+            // Mode is allowed (its Developer setting, --le-game-mode or a
+            // replay): other streams send no extra command
+            if let Some(h) = self.quality_reading.take() {
+                tracing::info!("LE Audio: CIS 0x{h:04X}: no answer to the ISO link quality read in 10 s");
+            }
+            if !self.quality_off && super::bap::game_mode() {
+                self.quality_todo = self.cis.iter().filter(|c| c.alive).map(|c| c.handle).collect();
+            }
         }
     }
 
@@ -1831,6 +2008,29 @@ mod tests {
     }
 
     /// Advances the fake clock to `ms` and fires the timer
+    #[test]
+    fn iso_link_quality_reply_is_read_and_logged_as_a_change() {
+        let mut p = vec![HCI_EVENT_COMMAND_COMPLETE, 34, 1, 0x75, 0x20, 0, 0x17, 0x00];
+        for v in [12u32, 3, 40, 520, 7, 0, 0] {
+            p.extend_from_slice(&v.to_le_bytes());
+        }
+        let (status, handle, q) = iso_link_quality(&p).unwrap();
+        assert_eq!((status, handle, q), (0, 0x17, [12, 3, 40, 520, 7, 0, 0]));
+        let prev = [10, 1, 40, 500, 7, 0, 0];
+        assert_eq!(
+            iso_quality_line(&q, Some(&prev)),
+            "2 unacked, 2 flushed, 0 sent in the last subevent, 20 retransmitted, 0 CRC errors, 0 unreceived, 0 duplicates"
+        );
+        // Unknown Command: refused, read no more
+        let refused = [HCI_EVENT_COMMAND_COMPLETE, 4, 1, 0x75, 0x20, 0x01];
+        assert_eq!(iso_link_quality(&refused).map(|r| r.0), Some(1));
+        let status = [HCI_EVENT_COMMAND_STATUS, 4, 0x01, 1, 0x75, 0x20];
+        assert_eq!(iso_link_quality(&status).map(|r| r.0), Some(1));
+        // Another command's Command Complete
+        let other = [HCI_EVENT_COMMAND_COMPLETE, 4, 1, 0x05, 0x14, 0x00];
+        assert!(iso_link_quality(&other).is_none());
+    }
+
     fn at(s: &mut IsoSender, out: &Fake, ms: u32) {
         out.now.set(ms);
         s.on_timer(out);

@@ -328,6 +328,7 @@ const RULES: &[Rule] = &[
     rule(STREAM, Prefix, "audio capture start: ", Step::Audio, A::Failed, D::Whole),
     rule(STREAM, Contains, ", reconnecting", Step::Link, A::Running, D::Whole),
     rule(BT, Prefix, "reconnecting to ", Step::Link, A::Detail, D::Whole),
+    rule(BT, Prefix, "the device's authentication collided with ours", Step::Link, A::Detail, D::Whole),
     rule(STREAM, Prefix, "reconnect attempt ", Step::Link, A::Detail, D::Whole),
     rule(STREAM, Prefix, "reconnected on attempt ", Step::Link, A::Warning, D::Whole),
     // LE Audio (experimental, issue #86: its flow stayed empty), on the
@@ -2022,6 +2023,12 @@ mod tests {
         f.feed(12_999, APP, Level::WARN, "stream establishment failed (0x67)");
         f.feed(13_000, STREAM, Level::WARN, "reconnect attempt 1 failed");
         f.feed(16_000, "bt_host", Level::INFO, "reconnecting to 00:1A:7D:DA:71:13");
+        f.feed(
+            16_100,
+            "bt_host",
+            Level::WARN,
+            "the device's authentication collided with ours (0x2A): reconnecting over a new link",
+        );
         f.feed(16_500, STREAM, Level::INFO, "reconnected on attempt 2");
         // A failed attempt does not touch the first connection's steps
         assert_eq!(status(&f, Step::Connect), StepStatus::Done);

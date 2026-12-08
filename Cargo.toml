@@ -13,9 +13,11 @@ members = [
     "app/src/crates/win-sys",
     "app/src/crates/hci-transport",
     "app/src/crates/codec",
+    "app/src/crates/le-game-codec",
     "app/src/crates/audio-capture",
     "app/src/crates/le-audio",
     "app/src/crates/bt-host",
+    "app/src/crates/a2dp-sink",
     "app/src/crates/pipeline",
     "app/src/crates/core",
     "app/src/crates/ipc",
@@ -51,9 +53,11 @@ extern-version = { path = "app/src/crates/extern-version" }
 hci-transport = { path = "app/src/crates/hci-transport" }
 # Members opt in to codecs: core takes "default", the others only what they use
 codec = { path = "app/src/crates/codec", default-features = false }
+le-game-codec = { path = "app/src/crates/le-game-codec" }
 bt-host = { path = "app/src/crates/bt-host" }
-pipeline = { path = "app/src/crates/pipeline" }
-kikulink-core = { path = "app/src/crates/core" }
+a2dp-sink = { path = "app/src/crates/a2dp-sink" }
+pipeline = { path = "app/src/crates/pipeline", default-features = false }
+kikulink-core = { path = "app/src/crates/core", default-features = false }
 win-sys = { path = "app/src/crates/win-sys" }
 audio-capture = { path = "app/src/crates/audio-capture" }
 ipc = { path = "app/src/crates/ipc" }

@@ -73,9 +73,16 @@ pub fn tabs(
 }
 
 /// An LC3 preset as a list shows it: "48 kHz · 10 ms · 96 kbps · music
-/// (48_4_1)"
+/// (48_4_1)"; Game Mode's note last, after the name ("48 kHz · Game Mode
+/// (game_48) · vendor codec, experimental"): a long line is cut at its end
 pub fn preset_label(name: &str) -> String {
     match le_presets::find(name) {
+        Some(p) if p.note_key().is_some() => format!(
+            "{} \u{b7} {} ({name}) \u{b7} {}",
+            p.label(),
+            t(p.kind_key()),
+            p.note_key().map(t).unwrap_or_default()
+        ),
         Some(p) => format!("{} \u{b7} {} ({name})", p.label(), t(p.kind_key())),
         None => name.to_owned(),
     }
@@ -215,7 +222,27 @@ pub fn panel(
                         app::save_settings(move |s| s.dev_debug.le_game_context = v, cx);
                     },
                     cx,
-                ));
+                ))
+                // Game Mode (vendor codec, experimental): a build with the
+                // le-game-codec feature only
+                .when(cfg!(feature = "le-game-codec"), |el| {
+                    el.child(super::toggle(
+                        "dev-le-game-mode",
+                        t("ui.dev.le_game_mode"),
+                        Some(t("ui.dev.le_game_mode_hint").into()),
+                        d.le_game_mode,
+                        false,
+                        |v: &bool, _, cx| {
+                            let v = *v;
+                            app::save_settings(move |s| s.dev_debug.le_game_mode = v, cx);
+                        },
+                        cx,
+                    ))
+                    // Its flush timeout, next to it: how many ISO intervals a
+                    // frame may be sent in (more: fewer frames lost on air,
+                    // more latency)
+                    .child(game_flush_timeout(d.le_game_flush_timeout, !d.le_game_mode, cx))
+                });
             let body = body.child(super::hint(t("ui.codecs.dev_le_hint"), cx));
             match entry.filter(|e| e.le_audio) {
                 // Theirs, then everyone's: each group under its own title
@@ -235,6 +262,26 @@ pub fn panel(
         }
         None => body,
     }
+}
+
+/// Game Mode's flush timeout: Auto (the default) or 1..=4 ISO intervals
+/// (the latency one adds depends on the form: 5 ms, or 6.25 ms for earbuds
+/// of one channel each, so the choices name the count only)
+fn game_flush_timeout(value: u8, disabled: bool, cx: &App) -> Div {
+    let auto = ipc::LE_GAME_FLUSH_TIMEOUT_DEFAULT.to_string();
+    let choices: Vec<Choice<u8>> = std::iter::once(Choice::new(0u8, t!("ui.dev.le_game_ft_auto", auto)))
+        .chain((1..=4u8).map(|ft| Choice::new(ft, ft.to_string())))
+        .collect();
+    super::field(
+        t("ui.dev.le_game_ft"),
+        Some(t("ui.dev.le_game_ft_hint").into()),
+        None,
+        super::select_labelled("dev-le-game-ft", t("ui.dev.le_game_ft"), &value, choices, disabled, |v: &u8, _, cx| {
+            let v = *v;
+            app::save_settings(move |s| s.dev_debug.le_game_flush_timeout = v, cx);
+        }),
+        cx,
+    )
 }
 
 /// The presets of the headphones of `entry` in LC3's Developer tab, kept in

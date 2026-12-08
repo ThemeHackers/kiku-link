@@ -74,4 +74,14 @@ le_game_context: boolean,
  * A stream with the microphone that failed is retried without it on
  * the same link
  */
-le_mic_retry_same_link: boolean, };
+le_mic_retry_same_link: boolean, 
+/**
+ * Game Mode (vendor codec, experimental) offered to headphones that
+ * list it (a build with the le-game-codec feature only)
+ */
+le_game_mode: boolean, 
+/**
+ * Game Mode's flush timeout C->P in ISO intervals (1..=8); 0: the
+ * default ([`LE_GAME_FLUSH_TIMEOUT_DEFAULT`])
+ */
+le_game_flush_timeout: number, };

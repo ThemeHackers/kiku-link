@@ -24,6 +24,8 @@ pub enum Source {
     Loopback,
     Output(String),
     Input(String),
+    /// What the A2DP sink tool receives
+    Received,
 }
 
 /// A device source's kind
@@ -48,7 +50,7 @@ impl Source {
         match self {
             Source::Output(id) => Some((DeviceKind::Output, id)),
             Source::Input(id) => Some((DeviceKind::Input, id)),
-            Source::Tone | Source::Loopback => None,
+            Source::Tone | Source::Loopback | Source::Received => None,
         }
     }
 }
@@ -83,7 +85,11 @@ pub fn source_params(
     names: &DeviceNames,
 ) -> SourceParams {
     let Some((kind, id)) = source.device() else {
-        let source = if *source == Source::Tone { "tone" } else { "loopback" };
+        let source = match source {
+            Source::Tone => "tone",
+            Source::Received => "bluetooth",
+            _ => "loopback",
+        };
         return SourceParams { source: source.to_owned(), source_id: None, source_name: None };
     };
     let list = if kind == DeviceKind::Output { outputs } else { inputs };
@@ -113,6 +119,7 @@ pub fn source_of_info(info: Option<&SourceInfo>, outputs: &[AudioDevice], inputs
     match info.kind.as_str() {
         "tone" => Some(Source::Tone),
         "loopback" => Some(Source::Loopback),
+        "bluetooth" => Some(Source::Received),
         "output" | "virtual" => named(outputs).map(Source::Output),
         "input" => named(inputs).map(Source::Input),
         _ => None,
@@ -145,8 +152,11 @@ pub fn source_options(
             group: Some(group.clone()),
         }
     };
-    let mut options =
-        vec![plain(Source::Tone, "receiver.source_tone"), plain(Source::Loopback, "receiver.source_system")];
+    let mut options = vec![
+        plain(Source::Tone, "receiver.source_tone"),
+        plain(Source::Loopback, "receiver.source_system"),
+        plain(Source::Received, "capture.bluetooth"),
+    ];
     options.extend(outputs.iter().map(device(Source::Output, t("ui.dev.auracast_outputs"))));
     options.extend(inputs.iter().map(device(Source::Input, t("ui.dev.auracast_inputs"))));
     if !options.iter().any(|o| o.value == *chosen) {
@@ -168,9 +178,10 @@ pub fn source_options(
 }
 
 /// A source whose Windows volume the broadcast can follow (not the tone,
-/// nor a recording device: its recording level is in the audio already)
+/// nor a recording device: its recording level is in the audio already;
+/// nor the received audio, which has no Windows device)
 pub fn followable(s: &Source) -> bool {
-    !matches!(s, Source::Tone | Source::Input(_))
+    !matches!(s, Source::Tone | Source::Input(_) | Source::Received)
 }
 
 /// The broadcast's configuration (BAP broadcast settings, 10 ms frames):
@@ -1536,6 +1547,17 @@ mod tests {
     }
 
     #[test]
+    fn the_received_audio_is_a_source_of_its_own() {
+        let none = DeviceNames::new();
+        let sent = source_params(&Source::Received, &[], &[], &none);
+        assert_eq!((sent.source.as_str(), sent.source_id), ("bluetooth", None));
+        assert!(plays_source(Some(&info("bluetooth", "")), &source_params(&Source::Received, &[], &[], &none)));
+        assert_eq!(source_of_info(Some(&info("bluetooth", "")), &[], &[]), Some(Source::Received));
+        assert!(source_options(&Source::Tone, &[], &[], &none).iter().any(|o| o.value == Source::Received));
+        assert!(!followable(&Source::Received));
+    }
+
+    #[test]
     fn a_source_that_cannot_be_captured_shows_the_one_that_plays() {
         let none = DeviceNames::new();
         let params = |s: &Source| source_params(s, &[], &[], &none);
@@ -1660,14 +1682,20 @@ mod tests {
         let values: Vec<Source> = options.iter().map(|o| o.value.clone()).collect();
         assert_eq!(
             values,
-            [Source::Tone, Source::Loopback, Source::Output("{spk}".into()), Source::Input("{mic}".into())]
+            [
+                Source::Tone,
+                Source::Loopback,
+                Source::Received,
+                Source::Output("{spk}".into()),
+                Source::Input("{mic}".into())
+            ]
         );
-        assert_ne!(options[2].group, options[3].group);
+        assert_ne!(options[3].group, options[4].group);
         let old = Source::Input("{old}".into());
         let names = DeviceNames::from([("{old}".to_owned(), "Headset".to_owned())]);
         let gone = source_options(&old, &outputs, &inputs, &names);
         let last = gone.last().expect("an entry for the device gone");
-        assert_eq!((&last.value, &last.group), (&old, &options[3].group));
+        assert_eq!((&last.value, &last.group), (&old, &options[4].group));
         // By the name it had, never by its id
         assert!(last.label.contains("Headset"));
         let unnamed = source_options(&old, &outputs, &inputs, &none);

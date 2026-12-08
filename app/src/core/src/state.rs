@@ -349,6 +349,23 @@ pub(crate) fn err(code: &str, key: &str) -> ErrorInfo {
 }
 
 /// A request whose parameters do not make sense (ipc.error.bad_request)
+/// More headphones (developer mode) as the clients see them
+fn to_ipc_outputs(service: &Service) -> Vec<ipc::OutputState> {
+    service
+        .outputs_status()
+        .into_iter()
+        .map(|o| ipc::OutputState {
+            address: bt_host::addr_str(&o.addr).to_uppercase(),
+            state: o.phase.key().into(),
+            codec: o.codec,
+            bitrate_kbps: o.bitrate_kbps,
+            reported_ms: o.reported_ms,
+            offset_ms: o.offset_ms,
+            added_ms: o.added_ms,
+        })
+        .collect()
+}
+
 pub(crate) fn bad_request(code: &str, method: &str, why: String) -> ErrorInfo {
     ErrorInfo {
         code: code.into(),
@@ -690,6 +707,8 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
             le_media_preset: s.dev_debug.le_media_preset.clone(),
             le_game_context: s.dev_debug.le_game_context,
+            le_game_mode: s.dev_debug.le_game_mode,
+            le_game_flush_timeout: s.dev_debug.le_game_flush_timeout,
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
         },
         bt_chip_pid: s.bt_chip_pid,
@@ -821,6 +840,8 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.le_mic_preset.clone_from(&b.le_mic_preset);
     d.le_media_preset.clone_from(&b.le_media_preset);
     d.le_game_context = b.le_game_context;
+    d.le_game_mode = b.le_game_mode;
+    d.le_game_flush_timeout = b.le_game_flush_timeout;
     d.le_mic_retry_same_link = b.le_mic_retry_same_link;
     let (f, b) = (&mut m.dev_features, &base.dev_features);
     f.crossfeed = b.crossfeed;
@@ -828,6 +849,9 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     f.tws = b.tws;
     f.measure = b.measure;
     f.services = b.services;
+    // Only shows the screen; turning the tool on needs an administrator
+    // (sink.start)
+    f.a2dp_sink = b.a2dp_sink;
     m
 }
 
@@ -1014,6 +1038,8 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
         le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
         le_game_context: s.dev_debug.le_game_context,
+        le_game_mode: s.dev_debug.le_game_mode,
+        le_game_flush_timeout: s.dev_debug.le_game_flush_timeout.min(8),
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
     };
     c.bt_chip_pid = s.bt_chip_pid;
@@ -1602,6 +1628,15 @@ fn split_scan(found: &[ScannedDevice]) -> (Vec<Device>, Vec<Device>) {
 /// The codec the UI shows for an LE Audio (experimental) stream
 const LE_CODEC: &str = "LC3";
 
+// The window names Game Mode's default flush timeout from the protocol's copy
+const _: () = assert!(ipc::LE_GAME_FLUSH_TIMEOUT_DEFAULT == bt_host::GAME_FLUSH_TIMEOUT_DEFAULT);
+
+/// The codec the UI shows for the core's LE Audio codec name: "LC3" for
+/// "LC3 (LE Audio)", a vendor codec's own name ("Game Mode")
+fn le_codec(core_name: &str) -> String {
+    core_name.strip_suffix(" (LE Audio)").unwrap_or(LE_CODEC).to_owned()
+}
+
 /// The service's state message while a scan's LE Audio part runs
 const LE_SCANNING_KEY: &str = "status.le_scanning";
 
@@ -1841,7 +1876,8 @@ pub struct BroadcastStream {
 
 /// The source of a broadcast (stream.start_broadcast, auracast.set_source):
 /// "tone", "loopback" (also empty), "output" / "virtual" (the loopback of
-/// the output device `id`) or "input" (the recording device `id`). None:
+/// the output device `id`), "input" (the recording device `id`) or
+/// "bluetooth" (what the A2DP sink tool receives). None:
 /// "app", which the broadcast refuses itself (error.le_audio_capture).
 pub fn broadcast_source(
     kind: &str,
@@ -1861,6 +1897,7 @@ pub fn broadcast_source(
     };
     Ok(Some(match kind.as_str() {
         "tone" => SourceRequest::TestTone,
+        "bluetooth" => SourceRequest::Received,
         "" | "loopback" => SourceRequest::SystemLoopback,
         "output" | "virtual" => {
             device("output device")?;
@@ -2944,6 +2981,8 @@ impl CoreState {
             // Where main.rs has the log files written
             log_dir: if service_mode { String::new() } else { paths::log_dir(&dir).display().to_string() },
             service_mode,
+            sink: None,
+            outputs: Vec::new(),
             capture: None,
             // Set by logging::init, first thing in main
             clock_ms: crate::logging::hub().clock(),
@@ -3112,6 +3151,8 @@ impl CoreState {
                 Event::SecondaryStreams(list) => s.secondary_streams = list.clone(),
                 Event::HciPipe(p) => s.hci_pipe = p.clone(),
                 Event::ActiveAppRule(r) => s.active_app_rule = r.clone(),
+                Event::Sink(v) => s.sink = v.clone(),
+                Event::Outputs(v) => s.outputs = v.clone(),
                 // Not state: no revision
                 Event::Link(_)
                 | Event::Log(_)
@@ -3604,7 +3645,7 @@ impl CoreState {
                 // LE Audio (experimental): what the stream was set up with
                 let le = self.service.le_stream().map(|d| to_ipc_le_stream(&d));
                 stream.info = Some(ipc::StreamInfo {
-                    codec: if le.is_some() { LE_CODEC.into() } else { i.codec },
+                    codec: if le.is_some() { le_codec(&i.codec) } else { i.codec },
                     bitrate_kbps: i.bitrate_kbps,
                     sample_rate: i.sample_rate,
                     channels: i.channels,
@@ -3693,6 +3734,22 @@ impl CoreState {
                 let h = to_ipc_hid_health(&self.service);
                 if h != s.hid_health {
                     self.publish(Event::HidHealth(h));
+                }
+                return;
+            }
+            // The A2DP sink tool (developer mode)
+            ServiceEvent::Sink => {
+                let v = self.service.sink_status();
+                if v != s.sink {
+                    self.publish(Event::Sink(v));
+                }
+                return;
+            }
+            // More headphones (developer mode)
+            ServiceEvent::Outputs => {
+                let v = to_ipc_outputs(&self.service);
+                if v != s.outputs {
+                    self.publish(Event::Outputs(v));
                 }
                 return;
             }
@@ -6646,6 +6703,55 @@ impl CoreState {
                 }))
                 .await
             }
+            Method::SinkStart { output, adapter } => {
+                self.developer_only()?;
+                blocking(Box::new(move |me| {
+                    // Beside a stream to headphones: on the same stack, or on
+                    // a second adapter in a process of its own
+                    let output = kikulink_core::sink::SinkOutput::Device(output);
+                    let place = kikulink_core::sink::SinkPlace::from_id(&adapter);
+                    me.service
+                        .sink_start(output, place)
+                        .map_err(|m| ErrorInfo { code: "sink.failed".into(), message: msg(&m) })?;
+                    Ok(json(&me.service.sink_status()))
+                }))
+                .await
+            }
+            Method::SinkStop => {
+                blocking(Box::new(move |me| {
+                    me.service.sink_stop();
+                    Ok(Value::Null)
+                }))
+                .await
+            }
+            Method::SinkStatus => Ok(json(&self.service.sink_status())),
+            Method::OutputsAdd { address } => {
+                self.developer_only()?;
+                if !self.service.settings().multi_output() {
+                    return Err(err("developer.off", "ipc.error.developer_only"));
+                }
+                let addr = bt_host::parse_addr(address.trim())
+                    .ok_or_else(|| bad_request("outputs.address", "outputs.add", format!("\"{address}\"")))?;
+                self.service.outputs_add(addr, String::new()).map_err(|_| err("outputs.full", "ipc.error.failed"))?;
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
+            Method::OutputsRemove { address } => {
+                if let Some(addr) = bt_host::parse_addr(address.trim()) {
+                    blocking(Box::new(move |me| {
+                        me.service.outputs_remove(addr);
+                        Ok(json(&to_ipc_outputs(&me.service)))
+                    }))
+                    .await
+                } else {
+                    Ok(json(&to_ipc_outputs(&self.service)))
+                }
+            }
+            Method::OutputsOffset { address, ms } => {
+                if let Some(addr) = bt_host::parse_addr(address.trim()) {
+                    self.service.outputs_offset(addr, ms);
+                }
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
             Method::ReceiverConnect { target } => {
                 let target = if target.trim().is_empty() { receiver::AUTO.to_string() } else { target.trim().into() };
                 if receiver::split_target(&target).is_none() {
@@ -7251,6 +7357,7 @@ mod tests {
         assert_eq!(source("tone", None, None).unwrap(), SourceRequest::TestTone);
         assert_eq!(source("loopback", None, None).unwrap(), SourceRequest::SystemLoopback);
         assert_eq!(source("", None, None).unwrap(), SourceRequest::SystemLoopback);
+        assert_eq!(source("bluetooth", None, None).unwrap(), SourceRequest::Received);
         let output = SourceRequest::OutputDevice { id: "{spk}".into(), name: "Speakers".into(), auto_switch: false };
         assert_eq!(source("output", Some("{spk}"), Some("Speakers")).unwrap(), output);
         // An older client's virtual device: the same loopback, the default output left alone
@@ -9500,6 +9607,8 @@ mod tests {
         assert!(le.low_latency);
         assert_eq!(le.summary, d.summary);
         assert_eq!(LE_CODEC, "LC3");
+        assert_eq!(le_codec("LC3 (LE Audio)"), "LC3");
+        assert_eq!(le_codec("Game Mode (LE Audio)"), "Game Mode");
         assert_eq!(kikulink_core::Msg::new(LE_SCANNING_KEY).key, "status.le_scanning");
     }
 

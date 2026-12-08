@@ -24,4 +24,5 @@ pub mod processes;
 pub mod receiver_test;
 pub mod setup;
 pub mod shared_radio;
+pub mod sink;
 pub mod stream;
