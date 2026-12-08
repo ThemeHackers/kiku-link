@@ -311,7 +311,6 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
       try {
         existing = JSON.parse(new TextDecoder().decode(previous)) as { version?: unknown };
       } catch {
-        // Preserve the original bytes for rollback, but treat invalid JSON as no current version.
       }
     }
     if (!forceChannels && typeof existing?.version === "string" && compareSemVer(ctx.version, existing.version) < 0) {
@@ -321,8 +320,6 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
     plannedUpdates.push({ channel: ch, path, previous });
   }
 
-  // Storage has no multi-object transaction. Snapshot all affected pointers first,
-  // then compensate in reverse order if any upload fails to avoid mixed channels.
   const attemptedUpdates: typeof plannedUpdates = [];
   for (const planned of plannedUpdates) {
     attemptedUpdates.push(planned);
