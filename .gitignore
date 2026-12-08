@@ -68,7 +68,6 @@ Desktop.ini
 # AI assistants (local only)
 .claude/
 CLAUDE.md
-AGENTS.md
 .cursor/
 .cursorrules
 .cursorignore

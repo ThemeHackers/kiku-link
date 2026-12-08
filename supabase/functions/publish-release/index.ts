@@ -296,22 +296,59 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
   const forceChannels = payload.forceChannels === true;
   const updatedChannels: string[] = [];
   const skippedChannels: Array<{ channel: string; currentVersion: string }> = [];
+  const plannedUpdates: Array<{ channel: string; path: string; previous: Uint8Array | null }> = [];
 
   for (const ch of channelsForVersion(ctx.version)) {
-    const chPath = `channels/${ch}.json`;
-    if (!forceChannels) {
-      const existing = await downloadJson<{ version?: unknown }>(ctx.storage, chPath);
-      if (typeof existing?.version === "string" && compareSemVer(ctx.version, existing.version) < 0) {
-        skippedChannels.push({ channel: ch, currentVersion: existing.version });
-        continue;
-      }
+    const path = `channels/${ch}.json`;
+    const { data: previousBlob, error: snapshotError } = await ctx.storage.download(path);
+    if (snapshotError && snapshotError.statusCode !== "404") {
+      return jsonResponse({ error: `Failed to snapshot ${path}: ${snapshotError.message}` }, 500);
     }
 
-    const upErr = await uploadJson(ctx.storage, chPath, channelManifest);
-    if (upErr) {
-      return jsonResponse({ error: `Failed to update ${chPath}: ${upErr}` }, 500);
+    const previous = previousBlob ? new Uint8Array(await previousBlob.arrayBuffer()) : null;
+    let existing: { version?: unknown } | null = null;
+    if (previous) {
+      try {
+        existing = JSON.parse(new TextDecoder().decode(previous)) as { version?: unknown };
+      } catch {
+        // Preserve the original bytes for rollback, but treat invalid JSON as no current version.
+      }
     }
-    updatedChannels.push(ch);
+    if (!forceChannels && typeof existing?.version === "string" && compareSemVer(ctx.version, existing.version) < 0) {
+      skippedChannels.push({ channel: ch, currentVersion: existing.version });
+      continue;
+    }
+    plannedUpdates.push({ channel: ch, path, previous });
+  }
+
+  // Storage has no multi-object transaction. Snapshot all affected pointers first,
+  // then compensate in reverse order if any upload fails to avoid mixed channels.
+  const attemptedUpdates: typeof plannedUpdates = [];
+  for (const planned of plannedUpdates) {
+    attemptedUpdates.push(planned);
+    const upErr = await uploadJson(ctx.storage, planned.path, channelManifest);
+    if (upErr) {
+      const rollbackErrors: string[] = [];
+      const rolledBackChannels: string[] = [];
+      for (const attempted of [...attemptedUpdates].reverse()) {
+        const rollbackErr = attempted.previous === null
+          ? (await ctx.storage.remove([attempted.path])).error?.message ?? null
+          : (await ctx.storage.upload(attempted.path, attempted.previous, {
+            contentType: "application/json",
+            cacheControl: CHANNEL_CACHE_SECONDS,
+            upsert: true,
+          })).error?.message ?? null;
+        if (rollbackErr) rollbackErrors.push(`${attempted.path}: ${rollbackErr}`);
+        else rolledBackChannels.push(attempted.channel);
+      }
+      return jsonResponse({
+        error: `Failed to update ${planned.path}: ${upErr}`,
+        rollbackAttemptedChannels: attemptedUpdates.map((item) => item.channel),
+        rolledBackChannels,
+        ...(rollbackErrors.length > 0 ? { rollbackErrors } : {}),
+      }, 500);
+    }
+    updatedChannels.push(planned.channel);
   }
 
   const indexResult = await rebuildReleaseIndex(

@@ -1,0 +1,160 @@
+# AGENTS.md — KikuLink Project Development Rules
+
+## Project Branches
+
+| Branch | Description |
+|--------|-------------|
+| `upstream-main` | Upstream source code branch from [BlueCaster](https://github.com/SeiyaFunaokaJP/BlueCaster). Used only to pull upstream code. Never develop directly on this branch. |
+| `dev-main` | Development branch. Used for development, testing, and bug fixing. All feature work and upstream merges land here first. |
+| `main` | Release branch. Protected: never commit or push directly. Changes arrive only through a tested merge from `dev-main`. |
+
+## Important Rules
+
+1. **Never merge code directly from `upstream-main` to `main`.** Upstream changes must go through `dev-main` first.
+2. Test changes on `dev-main`; promote them to `main` only when ready for release.
+3. Build and publish releases from the tested release commit on `main`, following the release workflow below. Do not publish a development build as a production release.
+4. Release storage is **Supabase Storage**, bucket `kikulink-releases` (public object URLs are S3-compatible; this repository does not publish directly to AWS S3).
+5. The updater signing private key is required for an in-app-update-capable release. Keep private keys and publish tokens out of the repository. The publish machine uses DPAPI-protected credentials; the Supabase service-role key stays server-side.
+6. `main` is protected: no direct commits or pushes.
+
+## Development and Release Flow
+
+```
+upstream-main → dev-main → tested merge to main → root release.ps1
+                                                  ├─ build/sign x64 + arm64
+                                                  ├─ upload once to Supabase Storage
+                                                  ├─ promote channel pointers
+                                                  └─ verify public release
+```
+
+- Pull upstream code from BlueCaster into `upstream-main`.
+- Merge `upstream-main` into `dev-main` for development, testing, and bug fixing.
+- Test and review on `dev-main`; merge to `main` when the release is approved.
+- Build artifacts for both architectures from the release commit on `main`.
+- Do not publish an artifact unless the updater manifest and installer signatures validate.
+
+## Release Publishing (Windows / PowerShell 7.2+)
+
+Use the single root entry point, `release.ps1`. It composes the existing scripts rather than duplicating their build/publish logic. The default run builds and signs **both architectures first**, publishes the completed `target/dist` once, then verifies public channel pointers, manifest signatures, and installer URLs. This avoids promoting a release after only one architecture has been built. The script refuses to build/publish a release unless the current Git branch is `main` and the working tree is clean (credential setup modes are allowed from any branch). The Edge Function uses best-effort rollback if a channel pointer update fails; object storage does not provide a multi-file transaction.
+
+### One-time credential setup
+
+1. Put the updater key pair at `%USERPROFILE%\.kikulink\updater.key` and `updater.pub`, then run:
+   ```powershell
+   pwsh ./release.ps1 -ImportUpdaterKey
+   ```
+   The script checks the key pair and stores the private key/password using Windows DPAPI (CurrentUser).
+2. Generate the 256-bit publish token and save it locally with DPAPI:
+   ```powershell
+   pwsh ./release.ps1 -GeneratePublishToken
+   ```
+   Copy the printed token into the Supabase Edge Function secret and deploy/update the function when required:
+   ```powershell
+   supabase link --project-ref nkmtfozqyohlzzrqjzwt
+   supabase secrets set KIKULINK_PUBLISH_TOKEN=<token>
+   supabase functions deploy publish-release
+   ```
+   The token is stored locally as `%USERPROFILE%\.kikulink\publish-token.dpapi`; never commit it. The Supabase service-role key is used only by the Edge Function.
+3. Authenticode signing is separate from updater signing. Set `KIKULINK_SIGN_THUMBPRINT` and `KIKULINK_SIGN_TIMESTAMP_URL` when producing code-signed Windows executables. Without them the build warns and executables are unsigned; this is not the updater signature.
+
+### Publish a release
+
+From the repository root, on the approved release commit on `main`:
+
+```powershell
+pwsh ./release.ps1                         # x64 + arm64, one publish (recommended)
+pwsh ./release.ps1 -Arch x64               # x64 only
+pwsh ./release.ps1 -Arch arm64             # arm64 only
+```
+
+The version and `v<version>` tag come from `[workspace.package].version` in `Cargo.toml`. Both architecture builds write to the same output directory (`target/dist` by default), so `latest.json` is assembled as each target is built. Run the default `both` flow for normal releases. Single-architecture publishing is intended for a deliberate architecture-only release or a follow-up build that reuses the same `-OutDir` and manifest.
+
+Useful options:
+
+- `-OutDir <path>` — use a different shared build/output directory.
+- `-NoPromote` — upload artifacts without changing stable/beta/alpha channel pointers; post-upload verification checks the manifest and artifacts but not channel pointers.
+- `-ForceChannels` — allow the Edge Function to replace channel pointers even if they currently point to a newer version. Use only for an intentional rollback/correction.
+- `-SkipSymbols` — do not upload optional `*-symbols.zip` files.
+- `-KeepVersions <0..20>` — retain this many newest release folders, in addition to releases referenced by channels. Default is **3** to leave headroom in the 1 GB storage plan; `0` disables pruning.
+
+The publish script requests short-lived signed upload URLs from `supabase/functions/publish-release`; the workstation does not need AWS/Supabase service-role credentials. The Edge Function authenticates requests using HMAC-SHA256 and the publish token, validates version/tag and allowed filenames, checks uploaded files and `latest.json`, promotes channel JSON, rebuilds `channels/releases.json`, and prunes old version folders after successful promotion. Supabase Free's 50 MB per-file limit is configurable; oversized symbols archives are recompressed or skipped, while required oversized artifacts fail the publish.
+
+`installer/build-release.ps1` and `installer/publish-supabase.ps1` remain available for focused/manual operations. Prefer `release.ps1` for the normal complete release so build, publish, and verification stay coordinated.
+
+## Technologies Used
+
+- Primary language: Rust (`Cargo.toml`, `Cargo.lock`)
+- Build system: `build.bat` (Windows CMD), `build.ps1` (Windows PowerShell)
+- Release orchestration: root `release.ps1`
+- Installer/package: `installer/` folder
+- Update management and release publisher: `supabase/` folder
+- Additional tools: `tools/`, `extern/`, `compat/` folders
+- App source: `app/` folder
+- Docs: `docs/` folder
+- CI config: `.github/` folder
+
+## Repository Structure
+
+```
+kiku-link/
+├── app/            # Main application source code
+├── compat/         # Compatibility shims and bindings
+├── docs/           # Documentation
+├── extern/         # External dependencies
+├── installer/      # Build, signing, packaging, and Supabase publish scripts
+├── supabase/       # Edge Function and release storage configuration
+├── tools/          # Developer and build helper tools
+├── .github/        # CI/CD workflows
+├── release.ps1     # Root release/build/sign/publish/verify entry point
+├── build.bat       # Windows batch build script
+├── build.ps1       # Windows PowerShell build script
+├── Cargo.toml      # Rust manifest
+├── Cargo.lock      # Locked dependency tree
+└── AGENTS.md       # This file
+```
+
+## Build & Test Commands
+
+- `cargo check` — typecheck without building
+- `cargo build` — build debug artifact
+- `cargo build --release` — build release artifact
+- `cargo test` — run tests
+- `cargo clippy` — run lints
+- `cargo fmt --check` — check formatting
+- `cargo fmt` — apply formatting
+- `tools/check_identity.ps1` — verify KikuLink installer/app identity (AppId, names, service, paths, updater)
+- `tools/check.ps1` — all pull-request checks (identity, fmt, clippy, tests, language files)
+- `build.bat` / `build.ps1` — full Windows build pipeline; `build.ps1 -Test` also runs the pull-request checks
+- `pwsh ./release.ps1 -?` — show release entry-point options; do not run a real publish as a test
+
+## Syncing Upstream (BlueCaster)
+
+1. `git fetch upstream` — fetch latest from BlueCaster
+2. `git checkout upstream-main`
+3. `git merge upstream/<branch>` — merge desired upstream branch into `upstream-main`
+4. `git checkout dev-main`
+5. `git merge upstream-main` — bring upstream changes into development
+6. Test in `dev-main`
+7. When ready for release, merge tested `dev-main` into `main`
+8. Build, sign, publish using `pwsh ./release.ps1` on `main`
+
+## Pull Request & Merge Workflow
+
+1. Create feature/bugfix branch from `dev-main`.
+2. Implement changes, then run `pwsh tools/check.ps1` (identity, fmt, clippy, tests, language files) or `pwsh build.ps1 -Test`.
+3. Open PR targeting `dev-main`.
+4. Review and merge into `dev-main` after tests pass.
+5. When ready for release, merge `dev-main` into `main`.
+6. Publish from `main` using `pwsh ./release.ps1`; do not commit directly to `main`.
+
+## AI Agent Guidelines
+
+- Always check the current branch before modifying code (`git branch --show-current`).
+- Never edit or commit directly to `main` unless it has been tested in `dev-main`.
+- If you need to pull new upstream code, pull it into `upstream-main` first.
+- Before creating a PR or merge, ensure it has been tested in `dev-main`.
+- Run `pwsh tools/check.ps1` before marking code work complete (or `pwsh build.ps1 -Test` for the full build-plus-checks path).
+- Do not change the installer AppId, AppName, AppUserModelId, service name, mutex/pipe identity, or install paths without updating `tools/check_identity.ps1` and the migration notes in `docs/upgrading.md`.
+- Do not commit secrets or keys to the repository.
+- Do not run a real release/publish command unless the user explicitly requested a publish and the correct release branch/credentials are confirmed.
+- Do not skip the `upstream-main → dev-main → main` ordering.

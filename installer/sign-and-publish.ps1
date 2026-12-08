@@ -40,6 +40,7 @@ param(
     [ValidateSet('x64', 'arm64')]
     [string]$Arch = 'x64',
     [string]$OutDir,
+    [switch]$BuildOnly,
     [string]$KeyFile,
     [string]$PubFile,
     [switch]$DeletePlainKey,
@@ -60,7 +61,24 @@ $keyDpapi = Join-Path $stateDir 'updater-key.dpapi'
 $pwDpapi = Join-Path $stateDir 'updater-password.dpapi'
 $pwNone = Join-Path $stateDir 'updater-password.none'
 
+$repoName = $Repo
 $repo = Split-Path $PSScriptRoot -Parent
+if (-not $Import -and -not $BuildOnly) {
+    $branch = (& git -C $repo branch --show-current).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not determine the current Git branch.'
+    }
+    if ($branch -ne 'main') {
+        throw "Release publishing is only allowed from main (current branch: '$branch')."
+    }
+    $worktreeState = @(& git -C $repo status --porcelain --untracked-files=all)
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not verify the Git working tree.'
+    }
+    if ($worktreeState.Count -gt 0) {
+        throw "Release publishing requires a clean working tree. Commit or remove local changes first:`n$($worktreeState -join "`n")"
+    }
+}
 if (-not $OutDir) { $OutDir = Join-Path $repo 'target/dist' }
 $OutDir = [IO.Path]::GetFullPath($OutDir)
 
@@ -176,7 +194,7 @@ $env:KIKULINK_UPDATER_PUBKEY = $PubFile
 
 Write-Host "`n==> Build KikuLink $version | $Arch" -ForegroundColor Cyan
 Write-Host "Output: $OutDir"
-& (Join-Path $PSScriptRoot 'build-release.ps1') -Arch $Arch -OutDir $OutDir -Repo $Repo
+& (Join-Path $PSScriptRoot 'build-release.ps1') -Arch $Arch -OutDir $OutDir -Repo $repoName
 
 $manifestPath = Join-Path $OutDir 'latest.json'
 Assert-True (Test-Path -LiteralPath $manifestPath -PathType Leaf) "No ${manifestPath}: the build was not signed (check the key password)"
@@ -193,6 +211,11 @@ Assert-True $hasPlatform "latest.json has no $platform entry"
 $entry = $platforms[$platform]
 Assert-True (-not [string]::IsNullOrWhiteSpace([string]$entry.signature)) "latest.json has no signature for $platform"
 Assert-True (([string]$entry.url).StartsWith("$PublicBase/$tag/")) "latest.json points outside $PublicBase/$tag/: $($entry.url)"
+
+if ($BuildOnly) {
+    Write-Host "`nBuilt and verified KikuLink $version ($platform); publication deferred." -ForegroundColor Green
+    return
+}
 
 Write-Host "`n==> Publish release" -ForegroundColor Cyan
 & (Join-Path $PSScriptRoot 'publish-supabase.ps1') -DistDir $OutDir

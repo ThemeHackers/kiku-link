@@ -104,14 +104,18 @@ On the release machine:
    `TAURI_SIGNING_PRIVATE_KEY_PATH` also works in place of `TAURI_SIGNING_PRIVATE_KEY`. Without
    a password variable, the tool asks for the password in the console.
 
-`installer/sign-and-publish.ps1` keeps the key out of the shell. Put the pair at
-`%USERPROFILE%\.kikulink\updater.key` and `%USERPROFILE%\.kikulink\updater.pub`, run it once
-with `-Import` (it asks for the password, proves the pair by signing a throw-away file, and stores
-the key and the password DPAPI-encrypted as `updater-key.dpapi` and `updater-password.dpapi` next to
-the publish token), then one command builds, signs and publishes:
+`release.ps1` coordinates release setup and publishing. Put the key pair at
+`%USERPROFILE%\.kikulink\updater.key` and `%USERPROFILE%\.kikulink\updater.pub`, then import it once:
 
 ```powershell
-pwsh installer/sign-and-publish.ps1             # x64; -Arch arm64 builds the other platform
+pwsh ./release.ps1 -ImportUpdaterKey
+```
+
+The key pair is checked and the private key/password are stored with DPAPI. Configure the publish
+token separately as described below. For each release, run:
+
+```powershell
+pwsh ./release.ps1                         # x64 + arm64, publish once
 ```
 
 It stops when `latest.json` is missing, unsigned, made for another version, or pointing outside the
@@ -250,14 +254,15 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
      as a Supabase Edge Function secret, and deploy the function:
 
      ```powershell
-     pwsh installer/publish-supabase.ps1 -GenerateToken
+     pwsh ./release.ps1 -GeneratePublishToken
      supabase link --project-ref nkmtfozqyohlzzrqjzwt
      supabase secrets set KIKULINK_PUBLISH_TOKEN=<printed-token>
      supabase functions deploy publish-release
      ```
 
-  2. On every release, run `pwsh installer/sign-and-publish.ps1` (build, sign and publish in one
-     step, with the key in DPAPI storage). To publish a `target/dist` that is already built:
+  2. On every release, run `pwsh ./release.ps1` from a clean `main` checkout:
+     it builds both architectures, signs, publishes once, and verifies. To publish an
+     already-built `target/dist`:
 
      ```powershell
      pwsh installer/publish-supabase.ps1 -DistDir target/dist
@@ -282,10 +287,10 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
      them out of the bucket and attach the `*-symbols.zip` files to the GitHub
      release instead (the public repository's Releases are not limited by the
      1 GB bucket), or archive them in an R2/B2 bucket.
-
   Releases are built and published from a local machine only (the GitHub Actions workflows were
-  removed): `sign-and-publish.ps1` reads the key, its password and the publish token from the
-  DPAPI files under `%USERPROFILE%\.kikulink` and publishes through the same Edge Function.
+  removed). `release.ps1` coordinates the full release; its child scripts read the updater key,
+  password, and publish token from DPAPI files under `%USERPROFILE%\.kikulink` and publish
+  through the same Edge Function.
 - The portable copy (no `unins000.exe` next to `kikulink.exe`) and builds without a key only
   open the release page.
 

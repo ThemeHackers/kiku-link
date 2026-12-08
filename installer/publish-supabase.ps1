@@ -21,7 +21,7 @@ How it works:
   2. Streams each artifact directly to Supabase Storage via short-lived Signed
      Upload URLs (HTTP PUT, raw binary, immutable cache headers).
   3. Calls `{ action: "promote", ... }` so the Edge Function verifies all files
-     and `latest.json`, then atomically updates `channels/{stable|beta|alpha}.json`.
+     and `latest.json`, then updates `channels/{stable|beta|alpha}.json` with best-effort rollback if a pointer write fails.
 
 The bucket's per-file limit (50 MB on Supabase Free) is handled automatically:
 a *-symbols.zip that is too large is repacked with LZMA, and skipped with a
@@ -46,7 +46,7 @@ param(
     [switch]$NoPromote,
     [switch]$SkipSymbols,
     [ValidateRange(0, 20)]
-    [int]$KeepVersions = $(if ($env:KIKULINK_KEEP_VERSIONS) { [int]$env:KIKULINK_KEEP_VERSIONS } else { 5 }),
+    [int]$KeepVersions = $(if ($env:KIKULINK_KEEP_VERSIONS) { [int]$env:KIKULINK_KEEP_VERSIONS } else { 3 }),
     [long]$MaxUploadBytes = $(if ($env:KIKULINK_MAX_UPLOAD_BYTES) { [long]$env:KIKULINK_MAX_UPLOAD_BYTES } else { 50MB })
 )
 
@@ -118,6 +118,20 @@ if ($SaveToken) {
 }
 
 $repo = Split-Path $PSScriptRoot -Parent
+$branch = (& git -C $repo branch --show-current).Trim()
+if ($LASTEXITCODE -ne 0) {
+    throw 'Could not determine the current Git branch.'
+}
+if ($branch -ne 'main') {
+    throw "Publishing is only allowed from main (current branch: '$branch')."
+}
+$worktreeState = @(& git -C $repo status --porcelain --untracked-files=all)
+if ($LASTEXITCODE -ne 0) {
+    throw 'Could not verify the Git working tree.'
+}
+if ($worktreeState.Count -gt 0) {
+    throw "Publishing requires a clean working tree. Commit or remove local changes first:`n$($worktreeState -join "`n")"
+}
 if (-not $DistDir) { $DistDir = Join-Path $repo 'target/dist' }
 $DistDir = [IO.Path]::GetFullPath($DistDir)
 
