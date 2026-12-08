@@ -458,9 +458,13 @@ fn classify_process(raw: &ProcessDetails, live_pids: &HashSet<u32>, ctx: &Classi
         let active_agent = ctx.agent_pid == Some(raw.pid) || (ctx.service_mode && raw.parent_pid == ctx.core_pid);
         return Classification {
             role: if active_agent { ProcessRole::SessionAgent } else { ProcessRole::Orphan },
-            is_primary: false,
+            // The service keeps one agent for the signed-in session and starts
+            // a new one the moment it goes. It also runs the UAC helper there,
+            // so closing it cuts the reply of its own elevated request (the UI
+            // saw ipc.admin_failed while the agent was in fact replaced).
+            is_primary: active_agent,
             is_orphan: !active_agent,
-            can_terminate: true,
+            can_terminate: !active_agent,
             can_restart: false,
             worker_id: None,
             adapter_id: None,
@@ -698,6 +702,26 @@ mod tests {
         assert_eq!(by_pid[&204].role, ProcessRole::ServiceSetup);
         assert!(!by_pid[&204].can_terminate);
         assert_eq!(by_pid[&205].role, ProcessRole::Orphan);
+    }
+
+    #[test]
+    fn the_session_agent_the_service_runs_is_protected_but_a_stray_one_is_not() {
+        let mut ctx = base_ctx();
+        ctx.service_mode = true;
+        ctx.agent_pid = Some(300);
+        let agent = r#""C:\Program Files\KikuLink Service\kikulink-core.exe" --agent --child --service-pipe"#;
+        let raw = vec![
+            raw_proc(300, 100, "kikulink-core.exe", Some(agent)),
+            raw_proc(301, 4242, "kikulink-core.exe", Some(agent)),
+        ];
+        let tracker = ProcessTracker::default();
+        let report = tracker.build_report(Instant::now(), 1_700_000_060_000, raw, &ctx);
+        let by_pid: HashMap<u32, AppProcessInfo> = report.processes.into_iter().map(|p| (p.pid, p)).collect();
+
+        assert_eq!(by_pid[&300].role, ProcessRole::SessionAgent);
+        assert!(by_pid[&300].is_primary && !by_pid[&300].is_orphan && !by_pid[&300].can_terminate);
+        assert_eq!(by_pid[&301].role, ProcessRole::Orphan);
+        assert!(by_pid[&301].is_orphan && by_pid[&301].can_terminate);
     }
 
     #[test]

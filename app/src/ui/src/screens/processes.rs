@@ -769,7 +769,11 @@ impl Processes {
             );
         }
 
-        if p_info.can_terminate && p_info.worker_id.is_none() {
+        // An older core still reports the running session agent as closable:
+        // the service starts a new one at once, so the button would only ask
+        // for an administrator and then fail to report the replacement
+        let service_agent = p_info.role == ProcessRole::SessionAgent && !p_info.is_orphan;
+        if p_info.can_terminate && p_info.worker_id.is_none() && !service_agent {
             let e_t = entity;
             let exe = p_info.exe_name.clone();
             actions = actions.child(
@@ -781,7 +785,7 @@ impl Processes {
                 .disabled(self.action_busy)
                 .on_click(move |_, window, cx| Processes::confirm_terminate(e_t.clone(), pid, exe.clone(), window, cx)),
             );
-        } else if p_info.is_primary {
+        } else if p_info.is_primary || service_agent {
             actions = actions.child(
                 div()
                     .px(theme::S2)
@@ -893,6 +897,27 @@ mod tests {
             },
             "processes": [
                 {
+                    "pid": 31000,
+                    "parent_pid": 8196,
+                    "exe_name": "kikulink-core.exe",
+                    "role": "session_agent",
+                    "is_primary": false,
+                    "is_orphan": false,
+                    "can_terminate": true,
+                    "can_restart": false,
+                    "session_id": 1,
+                    "threads": 30,
+                    "working_set_bytes": 47000000,
+                    "private_bytes": 30000000,
+                    "cpu_percent": 0.1,
+                    "cpu_time_ms": 900,
+                    "uptime_secs": 686,
+                    "priority": "normal",
+                    "power_throttling_disabled": false,
+                    "image_path": "C:\\Program Files\\KikuLink Service\\kikulink-core.exe",
+                    "args_summary": "--agent --child --service-pipe"
+                },
+                {
                     "pid": 14200,
                     "parent_pid": 1200,
                     "exe_name": "kikulink-core.exe",
@@ -954,6 +979,11 @@ mod tests {
         h.settle(cx);
 
         assert!(h.methods().iter().any(|m| m == "app.processes"));
+
+        // The service's session agent cannot be closed from here: the service
+        // starts another one straight away
+        assert!(h.on(cx, w, |window, _| window.try_find("proc-copy-31000").is_some()));
+        assert!(h.on(cx, w, |window, _| window.try_find("proc-terminate-31000").is_none()));
 
         // Click Clean Up Orphans and verify RPC.
         press_scrolled(&mut h, cx, w, "proc-cleanup-orphans");
