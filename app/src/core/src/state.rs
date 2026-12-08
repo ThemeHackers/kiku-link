@@ -3011,6 +3011,9 @@ impl CoreState {
         {
             self.signal_alert(rssi);
         }
+        // These are what the tray shows: the others would rebuild the same
+        // icon and menu out of a whole read of the state
+        let tray = matches!(&event, Event::Stream(_) | Event::Profiles { .. } | Event::Devices(_) | Event::Settings(_));
         let mut input = None;
         {
             let mut g = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
@@ -3074,7 +3077,9 @@ impl CoreState {
         if let Some(want) = input {
             self.default_input.follow(want);
         }
-        self.update_tray();
+        if tray {
+            self.update_tray();
+        }
     }
 
     /// What an ABR encoder runs at now into the stream info (the sampler, a
@@ -3226,53 +3231,59 @@ impl CoreState {
     }
 
     fn update_tray(&self) {
-        let (_, s) = self.snapshot();
-        let lang = s.settings.language.clone();
-        let streaming = s.stream.state == StreamState::Streaming;
-        let base = if streaming {
-            kikulink_core::messages::translate(&lang, "tray.tooltip_streaming", "KikuLink - Connected")
-        } else {
-            kikulink_core::messages::translate(&lang, "tray.tooltip_idle", "KikuLink - Idle")
-        };
-        // The streamed profile's device (v1)
-        let device = streamed_device(&s);
-        let tooltip = if let Some(stop) = s.stream.codec_stop.as_ref().filter(|_| s.stream.state == StreamState::Error)
-        {
-            // What stopped it, in a few words (issue #86)
-            tray_tooltip(&base, device, &[codec_stop_text(&lang, stop)])
-        } else if streaming {
-            let mut lines = Vec::new();
-            if let Some(i) = &s.stream.info {
-                lines.push(tray_codec_line(&i.codec, i.bitrate_kbps, i.sample_rate, i.bits, i.abr));
+        // Read where the state is: cloning it for the tray made every event
+        // pay for the devices, the profiles and the settings it never shows.
+        // The view is built under the lock (it stays proportional to the
+        // profiles shown) and handed over after it is released.
+        let view = self.with_snapshot(|s| {
+            let lang = s.settings.language.clone();
+            let streaming = s.stream.state == StreamState::Streaming;
+            let base = if streaming {
+                kikulink_core::messages::translate(&lang, "tray.tooltip_streaming", "KikuLink - Connected")
+            } else {
+                kikulink_core::messages::translate(&lang, "tray.tooltip_idle", "KikuLink - Idle")
+            };
+            // The streamed profile's device (v1)
+            let device = streamed_device(s);
+            let tooltip =
+                if let Some(stop) = s.stream.codec_stop.as_ref().filter(|_| s.stream.state == StreamState::Error) {
+                    // What stopped it, in a few words (issue #86)
+                    tray_tooltip(&base, device, &[codec_stop_text(&lang, stop)])
+                } else if streaming {
+                    let mut lines = Vec::new();
+                    if let Some(i) = &s.stream.info {
+                        lines.push(tray_codec_line(&i.codec, i.bitrate_kbps, i.sample_rate, i.bits, i.abr));
+                    }
+                    if let Some(v) = &s.stream.voice {
+                        lines.push(voice_line(&lang, &v.codec));
+                    }
+                    if let Some(b) = s.stream.battery {
+                        let template = kikulink_core::messages::translate(&lang, "ui.home.battery", "Battery %d%%");
+                        lines.push(kikulink_core::messages::format_printf(&template, &[b.to_string()]));
+                    }
+                    tray_tooltip(&base, device, &lines)
+                } else {
+                    base
+                };
+            let le = kikulink_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
+            let mut shown = tray_profiles(&s.profiles, true);
+            if s.settings.device_order != "added" {
+                tray_by_name(&mut shown, &s.devices);
             }
-            if let Some(v) = &s.stream.voice {
-                lines.push(voice_line(&lang, &v.codec));
+            let labels = shown.iter().map(|p| tray_label(device_name(&s.devices, p), p.le_audio, &le)).collect();
+            let buds = s.stream.buds.as_ref().filter(|_| streaming);
+            TrayView {
+                streaming,
+                tooltip,
+                profiles: shown.iter().map(|p| p.name.clone()).collect(),
+                labels,
+                active_profile: s.active_profile.clone(),
+                language: lang,
+                noise_modes: buds.map(|b| b.noise_modes.clone()).unwrap_or_default(),
+                noise: buds.and_then(|b| b.noise),
             }
-            if let Some(b) = s.stream.battery {
-                let template = kikulink_core::messages::translate(&lang, "ui.home.battery", "Battery %d%%");
-                lines.push(kikulink_core::messages::format_printf(&template, &[b.to_string()]));
-            }
-            tray_tooltip(&base, device, &lines)
-        } else {
-            base
-        };
-        let le = kikulink_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
-        let mut shown = tray_profiles(&s.profiles, true);
-        if s.settings.device_order != "added" {
-            tray_by_name(&mut shown, &s.devices);
-        }
-        let labels = shown.iter().map(|p| tray_label(device_name(&s.devices, p), p.le_audio, &le)).collect();
-        let buds = s.stream.buds.as_ref().filter(|_| streaming);
-        (self.tray)(TrayView {
-            streaming,
-            tooltip,
-            profiles: shown.iter().map(|p| p.name.clone()).collect(),
-            labels,
-            active_profile: s.active_profile.clone(),
-            language: lang,
-            noise_modes: buds.map(|b| b.noise_modes.clone()).unwrap_or_default(),
-            noise: buds.and_then(|b| b.noise),
         });
+        (self.tray)(view);
     }
 
     /// A microphone note out of date: the message it replaced comes back

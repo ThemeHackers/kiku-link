@@ -681,7 +681,7 @@ async fn serve_client(hub: Arc<Hub>, mut pipe: NamedPipeServer) {
         None
     };
     if let Some(reason) = reject {
-        let _ = ipc::write_frame(&mut pipe, &Frame::Reject { reason }).await;
+        say_reject(&mut pipe, reason).await;
         return;
     }
     let (peer, rx) = Peer::new();
@@ -691,7 +691,7 @@ async fn serve_client(hub: Arc<Hub>, mut pipe: NamedPipeServer) {
         Ok(g) => g,
         Err(()) => {
             tracing::debug!("session agent: process {pid} waits, another agent is connected");
-            let _ = ipc::write_frame(&mut pipe, &Frame::Reject { reason: RejectReason::Busy }).await;
+            say_reject(&mut pipe, RejectReason::Busy).await;
             return;
         }
     };
@@ -706,6 +706,13 @@ async fn serve_client(hub: Arc<Hub>, mut pipe: NamedPipeServer) {
         _ = wait_stop(&hub) => peer::End::Closed,
     };
     hub.disconnected(generation, &end);
+}
+
+/// Says why before the pipe closes: `write_frame` does not flush, and a close
+/// would drop a reject the client has not read yet
+async fn say_reject(pipe: &mut NamedPipeServer, reason: RejectReason) {
+    let _ = ipc::write_frame(&mut *pipe, &Frame::Reject { reason }).await;
+    let _ = tokio::io::AsyncWriteExt::flush(pipe).await;
 }
 
 async fn wait_stop(hub: &Hub) {

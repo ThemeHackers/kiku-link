@@ -102,22 +102,30 @@ pub enum FrameError {
     Json(#[from] serde_json::Error),
 }
 
-/// Writes one frame: length (u32 LE) and the JSON
+/// Writes one frame: length (u32 LE) and the JSON, in one buffer and one
+/// write. Not flushed: on the server end of a pipe `FlushFileBuffers` does
+/// not return until the client has read the data, so flushing every frame
+/// made each event wait for the client's next read. A connection that ends
+/// right after its last frame flushes once (the core's server,
+/// session-host's hub).
 pub async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, msg: &T) -> Result<(), FrameError> {
-    let json = serde_json::to_vec(msg)?;
-    if json.len() > MAX_FRAME {
-        return Err(FrameError::TooLarge(json.len()));
+    let mut buf = Vec::with_capacity(256);
+    buf.extend_from_slice(&[0; 4]);
+    serde_json::to_writer(&mut buf, msg)?;
+    let len = buf.len() - 4;
+    if len > MAX_FRAME {
+        return Err(FrameError::TooLarge(len));
     }
-    let mut buf = Vec::with_capacity(4 + json.len());
-    buf.extend_from_slice(&(json.len() as u32).to_le_bytes());
-    buf.extend_from_slice(&json);
+    buf[..4].copy_from_slice(&(len as u32).to_le_bytes());
     w.write_all(&buf).await?;
-    w.flush().await?;
     Ok(())
 }
 
-/// Reads one frame; Ok(None) at the end of the stream
-pub async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R) -> Result<Option<T>, FrameError> {
+/// Reads one frame's bytes (the length word taken off); Ok(None) at the end
+/// of the stream. For a caller that parses them itself: a frame it cannot
+/// read still needs its id and method, and reading into `serde_json::Value`
+/// first parsed every request twice
+pub async fn read_frame_raw<R: AsyncRead + Unpin>(r: &mut R) -> Result<Option<Vec<u8>>, FrameError> {
     let mut len = [0u8; 4];
     match r.read_exact(&mut len).await {
         Ok(_) => {}
@@ -130,7 +138,15 @@ pub async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R) ->
     }
     let mut buf = vec![0u8; len];
     r.read_exact(&mut buf).await?;
-    Ok(Some(serde_json::from_slice(&buf)?))
+    Ok(Some(buf))
+}
+
+/// Reads one frame; Ok(None) at the end of the stream
+pub async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R) -> Result<Option<T>, FrameError> {
+    match read_frame_raw(r).await? {
+        Some(buf) => Ok(Some(serde_json::from_slice(&buf)?)),
+        None => Ok(None),
+    }
 }
 
 #[cfg(test)]
@@ -215,5 +231,202 @@ mod tests {
         ProcessPriority::export_all(&cfg).unwrap();
         AppProcessesReport::export_all(&cfg).unwrap();
         ProcessCleanupResult::export_all(&cfg).unwrap();
+    }
+
+    /// The frame coding the core does now, against the way it did it before
+    /// (two buffers on write, two passes on read):
+    /// `cargo test -p ipc bench_frames -- --ignored --nocapture`
+    #[test]
+    #[ignore = "benchmark"]
+    fn bench_frames() {
+        // A response holding a snapshot-sized result, and the request the UI
+        // sends most often
+        let value = serde_json::json!({
+            "devices": (0..8)
+                .map(|i| serde_json::json!({"address": format!("AA:BB:CC:DD:EE:{i:02}"), "name": format!("Device {i}")}))
+                .collect::<Vec<_>>(),
+            "profiles": (0..4)
+                .map(|i| serde_json::json!({"name": format!("Profile {i}"), "codec": "sbc"}))
+                .collect::<Vec<_>>(),
+        });
+        let msg = ServerMessage::Response { id: 1, result: Some(value), error: None };
+        let request = ClientMessage::Request { id: 1, call: Method::AppQuit };
+        const N: u32 = 20_000;
+
+        let old_write = {
+            let started = std::time::Instant::now();
+            for _ in 0..N {
+                let json = serde_json::to_vec(&msg).unwrap();
+                let mut buf = Vec::with_capacity(4 + json.len());
+                buf.extend_from_slice(&(json.len() as u32).to_le_bytes());
+                buf.extend_from_slice(&json);
+                std::hint::black_box(&buf);
+            }
+            started.elapsed() / N
+        };
+        let new_write = {
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            let mut sink: Vec<u8> = Vec::new();
+            let started = std::time::Instant::now();
+            rt.block_on(async {
+                for _ in 0..N {
+                    sink.clear();
+                    write_frame(&mut sink, &msg).await.unwrap();
+                    std::hint::black_box(&sink);
+                }
+            });
+            started.elapsed() / N
+        };
+        let bytes = serde_json::to_vec(&request).unwrap();
+        let old_read = {
+            let started = std::time::Instant::now();
+            for _ in 0..N {
+                let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                let m: ClientMessage = serde_json::from_value(v).unwrap();
+                std::hint::black_box(&m);
+            }
+            started.elapsed() / N
+        };
+        let new_read = {
+            let started = std::time::Instant::now();
+            for _ in 0..N {
+                let m: ClientMessage = serde_json::from_slice(&bytes).unwrap();
+                std::hint::black_box(&m);
+            }
+            started.elapsed() / N
+        };
+        eprintln!(
+            "per frame, N = {N}: write {} -> {}, read {} -> {}",
+            old_write.as_nanos(),
+            new_write.as_nanos(),
+            old_read.as_nanos(),
+            new_read.as_nanos()
+        );
+    }
+
+    /// What a flush after every frame cost on the pipe the core serves
+    /// (Windows: on the server end FlushFileBuffers does not return until
+    /// the client has read the data), against one write per frame:
+    /// `cargo test -p ipc bench_pipe_flush -- --ignored --nocapture`
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "benchmark"]
+    fn bench_pipe_flush() {
+        use std::time::Instant;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::windows::named_pipe::{ClientOptions, ServerOptions};
+
+        const N: u32 = 2_000;
+        // A frame the size of a state event
+        let msg = ServerMessage::Event { rev: 7, event: Box::new(Event::Scanning(true)) };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut bytes = Vec::new();
+        rt.block_on(write_frame(&mut bytes, &msg)).unwrap();
+        let len = bytes.len();
+
+        let per_frame = |flush: bool, name: String| {
+            let bytes = bytes.clone();
+            async move {
+                let mut server = ServerOptions::new().first_pipe_instance(true).create(&name).unwrap();
+                let client_name = name.clone();
+                let client = tokio::spawn(async move {
+                    let mut pipe = loop {
+                        match ClientOptions::new().open(&client_name) {
+                            Ok(p) => break p,
+                            Err(_) => tokio::task::yield_now().await,
+                        }
+                    };
+                    let mut buf = vec![0u8; len];
+                    for _ in 0..N {
+                        pipe.read_exact(&mut buf).await.unwrap();
+                    }
+                });
+                server.connect().await.unwrap();
+                let started = Instant::now();
+                for _ in 0..N {
+                    server.write_all(&bytes).await.unwrap();
+                    if flush {
+                        server.flush().await.unwrap();
+                    }
+                }
+                let per = started.elapsed() / N;
+                client.await.unwrap();
+                per
+            }
+        };
+        let pid = std::process::id();
+        let plain = rt.block_on(per_frame(false, format!(r"\\.\pipe\kikulink-bench-plain-{pid}")));
+        let flushed = rt.block_on(per_frame(true, format!(r"\\.\pipe\kikulink-bench-flush-{pid}")));
+        eprintln!("per frame of {len} B, N = {N}: one write {plain:?}, one write + flush {flushed:?}");
+    }
+
+    /// One request and its answer on the pipe: the request read as it was
+    /// (the length word, then the body) against one read through a buffer:
+    /// `cargo test -p ipc bench_pipe_round_trip --release -- --ignored --nocapture`
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "benchmark"]
+    fn bench_pipe_round_trip() {
+        use std::time::Instant;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::windows::named_pipe::{ClientOptions, ServerOptions};
+
+        const N: u32 = 5_000;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let request = ClientMessage::Request { id: 1, call: Method::StateSnapshot };
+        let reply = ServerMessage::Response { id: 1, result: Some(serde_json::Value::Null), error: None };
+        let mut request_bytes = Vec::new();
+        let mut reply_bytes = Vec::new();
+        rt.block_on(write_frame(&mut request_bytes, &request)).unwrap();
+        rt.block_on(write_frame(&mut reply_bytes, &reply)).unwrap();
+        let request_len = request_bytes.len();
+        let reply_len = reply_bytes.len();
+
+        let rtt = |buffered: bool, name: String| {
+            let request_bytes = request_bytes.clone();
+            let reply_bytes = reply_bytes.clone();
+            async move {
+                let server = ServerOptions::new().first_pipe_instance(true).create(&name).unwrap();
+                let client_name = name.clone();
+                let client = tokio::spawn(async move {
+                    let pipe = loop {
+                        match ClientOptions::new().open(&client_name) {
+                            Ok(p) => break p,
+                            Err(_) => tokio::task::yield_now().await,
+                        }
+                    };
+                    let (mut rd, mut wr) = tokio::io::split(pipe);
+                    let mut answer = vec![0u8; reply_len];
+                    let started = Instant::now();
+                    for _ in 0..N {
+                        wr.write_all(&request_bytes).await.unwrap();
+                        rd.read_exact(&mut answer).await.unwrap();
+                    }
+                    started.elapsed() / N
+                });
+                let mut server = server;
+                server.connect().await.unwrap();
+                if buffered {
+                    let mut rd = BufReader::with_capacity(8 * 1024, server);
+                    for _ in 0..N {
+                        read_frame_raw(&mut rd).await.unwrap();
+                        rd.write_all(&reply_bytes).await.unwrap();
+                    }
+                } else {
+                    for _ in 0..N {
+                        let _: Option<ClientMessage> = read_frame(&mut server).await.unwrap();
+                        server.write_all(&reply_bytes).await.unwrap();
+                    }
+                }
+                client.await.unwrap()
+            }
+        };
+        let pid = std::process::id();
+        let two_reads = rt.block_on(rtt(false, format!(r"\\.\pipe\kikulink-bench-rtt-a-{pid}")));
+        let buffered = rt.block_on(rtt(true, format!(r"\\.\pipe\kikulink-bench-rtt-b-{pid}")));
+        eprintln!(
+            "per request of {request_len} B and its answer of {reply_len} B, N = {N}: \
+             two reads {two_reads:?}, buffered {buffered:?}"
+        );
     }
 }

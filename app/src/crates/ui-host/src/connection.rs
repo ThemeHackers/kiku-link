@@ -406,19 +406,21 @@ impl Host {
         }
     }
 
-    fn on_response(&self, msg: &Value) {
-        #[derive(Deserialize)]
-        struct Response {
-            id: u64,
-            result: Option<Value>,
-            error: Option<ErrorInfo>,
-        }
-        let Ok(r) = serde_json::from_value::<Response>(msg.clone()) else { return };
-        let Some(p) = lock(&self.pending).remove(&r.id) else { return };
-        let result = match r.error {
-            Some(e) => Err(e),
-            None => Ok(r.result.unwrap_or(Value::Null)),
+    /// A response's result moves out of the message instead of being copied
+    /// (a snapshot's answer is a whole state): the message is taken, its
+    /// `result` removed from the map, and only then is the waiter woken
+    fn on_response(&self, mut msg: Value) {
+        let Some(map) = msg.as_object_mut() else { return };
+        let Some(id) = map.remove("id").and_then(|id| id.as_u64()) else { return };
+        let result = match map.remove("error") {
+            Some(error) if !error.is_null() => match serde_json::from_value::<ErrorInfo>(error) {
+                Ok(e) => Err(e),
+                Err(_) => return,
+            },
+            _ => Ok(map.remove("result").unwrap_or(Value::Null)),
         };
+        // Only now: an unreadable message leaves its request to the timeout
+        let Some(p) = lock(&self.pending).remove(&id) else { return };
         let _ = p.send(result);
     }
 
@@ -653,7 +655,9 @@ fn spawn_core() -> Result<(), String> {
 }
 
 async fn session(host: &Host, pipe: NamedPipeClient) -> Ended {
-    let (mut rd, mut wr) = tokio::io::split(pipe);
+    let (rd, mut wr) = tokio::io::split(pipe);
+    // One read syscall for a small message's length word and body
+    let mut rd = tokio::io::BufReader::with_capacity(8 * 1024, rd);
     let hello = ClientMessage::Hello {
         protocol: PROTOCOL_VERSION,
         client: format!("kikulink-ui/{}", env!("CARGO_PKG_VERSION")),
@@ -698,7 +702,7 @@ async fn session(host: &Host, pipe: NamedPipeClient) -> Ended {
                     return Ended::Rejected;
                 }
                 Some("response") => {
-                    host.on_response(&msg);
+                    host.on_response(msg);
                     continue;
                 }
                 _ => {}
@@ -769,6 +773,42 @@ mod tests {
             Status::Rejected { reason: SERVICE_NEEDS_UPDATE.into() }
         );
         assert_eq!(rejected("protocol 2".into(), true), Status::Rejected { reason: "protocol 2".into() });
+    }
+
+    /// A response's result moves out of the message (no copy of a snapshot's
+    /// JSON), an error answer keeps its error, and a message that cannot be
+    /// read leaves its request to the timeout
+    #[test]
+    fn responses_move_their_result_to_the_waiter() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let (host, _rx) = tests_support::host(rt.handle().clone());
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        lock(&host.pending).insert(7, tx);
+        host.on_response(serde_json::json!({
+            "type": "response",
+            "id": 7,
+            "result": { "devices": [1, 2, 3] },
+            "error": null
+        }));
+        let answer = tests_support::block_on(&mut rx).expect("the waiter answers");
+        assert_eq!(answer.unwrap()["devices"][1], 2);
+        assert!(lock(&host.pending).is_empty());
+
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        lock(&host.pending).insert(8, tx);
+        host.on_response(serde_json::json!({
+            "type": "response",
+            "id": 8,
+            "result": null,
+            "error": { "code": "ipc.bad_request", "message": { "key": "k", "args": [] } }
+        }));
+        let answer = tests_support::block_on(&mut rx).expect("the waiter answers");
+        assert_eq!(answer.unwrap_err().code, "ipc.bad_request");
+
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        lock(&host.pending).insert(9, tx);
+        host.on_response(serde_json::json!({ "type": "response", "id": 9, "result": null, "error": 3 }));
+        assert!(lock(&host.pending).contains_key(&9));
     }
 
     #[test]

@@ -48,11 +48,19 @@ pub(crate) enum End {
     Failed(String),
 }
 
+/// Frames queued for the writer at most: a peer that stops taking them (a
+/// stuck agent, or a pipe nobody reads) must not grow the core's memory
+/// without bound. What is offered past it fails as a lost agent's would; the
+/// counters and the log say so.
+const QUEUE_LIMIT: usize = 1024;
+
 #[derive(Debug)]
 pub struct Peer {
     out: mpsc::UnboundedSender<Frame>,
     /// Frames queued and not written yet
     queued: AtomicUsize,
+    /// Frames refused because the queue was at [`QUEUE_LIMIT`]
+    dropped: AtomicUsize,
     pending: Mutex<HashMap<u64, Waiter>>,
     next_id: AtomicU64,
     next_seq: AtomicU64,
@@ -69,6 +77,7 @@ impl Peer {
         let peer = Peer {
             out,
             queued: AtomicUsize::new(0),
+            dropped: AtomicUsize::new(0),
             pending: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             next_seq: AtomicU64::new(1),
@@ -79,6 +88,16 @@ impl Peer {
 
     pub(crate) fn send(&self, frame: Frame) -> bool {
         if self.closed.load(Ordering::Acquire) {
+            return false;
+        }
+        if self.queued.load(Ordering::Relaxed) >= QUEUE_LIMIT {
+            let dropped = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
+            if dropped == 1 || dropped.is_multiple_of(1000) {
+                tracing::warn!(
+                    "session agent: {QUEUE_LIMIT} frames wait to be written, \
+                     {dropped} frame(s) dropped (the agent or its pipe is not reading)"
+                );
+            }
             return false;
         }
         self.queued.fetch_add(1, Ordering::Relaxed);
@@ -179,7 +198,10 @@ pub(crate) async fn run<S>(
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
-    let (mut reader, mut writer) = tokio::io::split(stream);
+    let (reader, mut writer) = tokio::io::split(stream);
+    // A small message's length word and body come in one write: one read
+    // syscall for both instead of two
+    let mut reader = tokio::io::BufReader::with_capacity(8 * 1024, reader);
     let writer_peer = peer.clone();
     let mut writer_task = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {

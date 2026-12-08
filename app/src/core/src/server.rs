@@ -15,13 +15,21 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ipc::{ClientMessage, ErrorInfo, Event, Method, Msg, PROTOCOL_VERSION, ServerMessage, read_frame, write_frame};
+use ipc::{
+    ClientMessage, ErrorInfo, Event, Method, Msg, PROTOCOL_VERSION, ServerMessage, read_frame, read_frame_raw,
+    write_frame,
+};
+use tokio::io::{AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::state::CoreState;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// At the end of a connection: how long the client is given to read the
+/// last frame (a reject, a bye) before the pipe closes
+const END_FLUSH: Duration = Duration::from_secs(5);
 
 /// While the old name cannot be had (a 2.0.x core that did not exit owns
 /// it): tries again this often
@@ -138,12 +146,17 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
     let hello = tokio::time::timeout(HELLO_TIMEOUT, read_frame::<_, ClientMessage>(&mut pipe)).await;
     // After the first read: Windows lets the server read the client's token
     let identity = service.then(|| identify(&pipe));
-    let (mut rd, mut wr) = tokio::io::split(pipe);
+    let (rd, mut wr) = tokio::io::split(pipe);
+    // One read syscall for a frame that came in one write (the length word
+    // and the body of a small message): reading through a buffer instead of
+    // asking the pipe for 4 bytes and then for the body
+    let mut rd = BufReader::with_capacity(8 * 1024, rd);
     let client = match hello {
         Ok(Ok(Some(ClientMessage::Hello { protocol, client }))) => {
             if protocol != PROTOCOL_VERSION {
                 let reason = format!("protocol {protocol} not supported (core speaks {PROTOCOL_VERSION})");
                 write_frame(&mut wr, &ServerMessage::Reject { reason }).await?;
+                flush_end(&mut wr).await;
                 return Ok(());
             }
             client
@@ -151,6 +164,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
         _ => {
             let reason = "expected hello".to_string();
             write_frame(&mut wr, &ServerMessage::Reject { reason }).await?;
+            flush_end(&mut wr).await;
             return Ok(());
         }
     };
@@ -160,6 +174,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
         Some(Err(why)) => {
             tracing::info!("IPC: a client was refused: {why}");
             write_frame(&mut wr, &ServerMessage::Reject { reason: why.to_string() }).await?;
+            flush_end(&mut wr).await;
             return Ok(());
         }
         Some(Ok(c)) => Some(c),
@@ -173,6 +188,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
     {
         tracing::info!("IPC: a client was refused: {why}");
         write_frame(&mut wr, &ServerMessage::Reject { reason: why.to_string() }).await?;
+        flush_end(&mut wr).await;
         return Ok(());
     }
     let client = name.to_string();
@@ -214,8 +230,8 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
     let rfcomm = crate::rfcomm::Channels::new(state.clone(), client.clone(), rfcomm_tx);
     let result = loop {
         tokio::select! {
-            msg = read_frame::<_, serde_json::Value>(&mut rd) => {
-                let msg = match msg.map(|m| m.map(|v| parse(&client, v))) {
+            msg = read_frame_raw(&mut rd) => {
+                let msg = match msg.map(|m| m.map(|buf| parse_frame(&client, &buf))) {
                     Ok(Some(Ok(Frame::Message(m)))) => Ok(Some(*m)),
                     Ok(Some(Ok(Frame::Unreadable(answer)))) => {
                         if let Err(e) = write_frame(&mut wr, &answer).await { break Err(e); }
@@ -302,8 +318,10 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                             _ => true,
                         };
                         if wanted {
-                            let m = ServerMessage::Event { rev, event: Box::new((*event).clone()) };
-                            if let Err(e) = write_frame(&mut wr, &m).await { break Err(e); }
+                            // Serialized from the Arc the state published: the
+                            // message would deep-clone the event for every client
+                            let frame = EventFrame { kind: "event", rev, event: &event };
+                            if let Err(e) = write_frame(&mut wr, &frame).await { break Err(e); }
                         }
                         if matches!(&*event, Event::Bye) { break Ok(()); }
                     }
@@ -320,12 +338,16 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                 rfcomm.written(&q);
             }
             Some(line) = log_rx.recv() => {
-                let (rev, _) = state.snapshot();
+                // The revision alone: a snapshot's clone per log line made
+                // diagnostics logging cost the whole state
+                let rev = state.rev();
                 let m = ServerMessage::Event { rev, event: Box::new(Event::Log(line)) };
                 if let Err(e) = write_frame(&mut wr, &m).await { break Err(e); }
             }
         }
     };
+    // The client reads the last frame (a bye) before the pipe closes
+    flush_end(&mut wr).await;
     drop(log_sub);
     drop(rfcomm);
     set_subscribed(&state.link_subscribers, &mut link, false);
@@ -352,12 +374,42 @@ pub(crate) fn clients() -> Vec<String> {
     lock_clients().clone()
 }
 
+/// Waits (bounded) for the client to read what was written before the pipe
+/// closes: a reject or a bye is the client's only sign of why the
+/// connection ended
+async fn flush_end<W: AsyncWrite + Unpin>(wr: &mut W) {
+    let _ = tokio::time::timeout(END_FLUSH, wr.flush()).await;
+}
+
+/// One event on the wire, byte for byte as `ServerMessage::Event` writes it,
+/// but made from the Arc the state published: a client would otherwise deep
+/// clone every event it is sent (the profiles, the devices)
+#[derive(serde::Serialize)]
+struct EventFrame<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    rev: u64,
+    event: &'a Event,
+}
+
 /// A client's frame after the hello
 enum Frame {
     /// Boxed: a request is far larger than an answer
     Message(Box<ClientMessage>),
     /// A request this core cannot read: the answer to it
     Unreadable(ServerMessage),
+}
+
+/// A frame's bytes as a client's message: one traversal for one this core
+/// knows, and the Value only for one it cannot read (to answer it)
+fn parse_frame(client: &str, buf: &[u8]) -> Result<Frame, serde_json::Error> {
+    match serde_json::from_slice::<ClientMessage>(buf) {
+        Ok(m) => Ok(Frame::Message(Box::new(m))),
+        Err(e) => match serde_json::from_slice::<serde_json::Value>(buf) {
+            Ok(v) => parse(client, v),
+            Err(_) => Err(e),
+        },
+    }
 }
 
 /// A request that does not parse (a method this core does not know, from a
@@ -587,5 +639,76 @@ mod tests {
         assert!(matches!(*m, ClientMessage::Request { id: 9, .. }));
         assert!(parse("t", serde_json::json!({"type": "goodbye"})).is_err());
         assert!(parse("t", serde_json::json!({"type": "request", "method": "x"})).is_err());
+    }
+
+    /// The event frame's bytes are the message's: the client reads the same
+    /// JSON, and the event is not copied for it
+    #[test]
+    fn an_event_frame_is_what_the_client_reads() {
+        for (rev, event) in [(0u64, Event::Verbose(None)), (9, Event::V1Running(false)), (42, Event::Scanning(true))] {
+            let message = ServerMessage::Event { rev, event: Box::new(event.clone()) };
+            let frame = EventFrame { kind: "event", rev, event: &event };
+            assert_eq!(serde_json::to_value(&message).unwrap(), serde_json::to_value(&frame).unwrap(), "{event:?}");
+        }
+    }
+
+    /// A frame read as bytes is the message it holds, and one this core
+    /// cannot read still gets its answer
+    #[test]
+    fn frames_are_read_as_bytes() {
+        let ok = br#"{"type":"request","id":9,"method":"state.snapshot"}"#;
+        let Ok(Frame::Message(m)) = parse_frame("t", ok) else { panic!("not read") };
+        assert!(matches!(*m, ClientMessage::Request { id: 9, .. }));
+        let unknown = br#"{"type":"request","id":7,"method":"future.thing","params":{}}"#;
+        let Ok(Frame::Unreadable(ServerMessage::Response { id: 7, .. })) = parse_frame("t", unknown) else {
+            panic!("not answered")
+        };
+        assert!(parse_frame("t", b"{").is_err());
+    }
+
+    /// What a state read costs now against what it replaced (the full snapshot
+    /// clone a log line and the tray each made):
+    /// `cargo test -p kikulink-core-exe bench_state_paths -- --ignored --nocapture`
+    #[test]
+    #[ignore = "benchmark"]
+    fn bench_state_paths() {
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("kikulink-bench-state-{pid}"));
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let options = kikulink_core::ServiceOptions {
+            config_dir: dir.clone(),
+            hci_tcp: None,
+            capture: bt_host::HciCapture::new(),
+            afh: None,
+            usb: Default::default(),
+        };
+        let state = CoreState::new(
+            Arc::new(kikulink_core::Service::new(options, tx)),
+            Box::new(|_| {}),
+            Box::new(|| {}),
+            Box::new(|_| {}),
+        );
+        const N: u32 = 20_000;
+        let per = |f: &mut dyn FnMut()| {
+            let started = std::time::Instant::now();
+            for _ in 0..N {
+                f();
+            }
+            started.elapsed() / N
+        };
+        let clone = per(&mut || {
+            let _ = state.snapshot();
+        });
+        let rev = per(&mut || {
+            let _ = state.rev();
+        });
+        let read = per(&mut || {
+            let _ = state.with_snapshot(|s| s.stream.state);
+        });
+        eprintln!(
+            "per call, N = {N}: snapshot() (the full clone a log line and the tray made) {clone:?}, \
+             rev() (now) {rev:?}, with_snapshot() (now) {read:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
