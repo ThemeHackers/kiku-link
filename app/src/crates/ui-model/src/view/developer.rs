@@ -181,6 +181,20 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                     |s| s.dev_features.measure,
                     |s, v| s.dev_features.measure = v,
                 ),
+                switch(
+                    "dev-feature-sink",
+                    "ui.dev.sink",
+                    None,
+                    |s| s.dev_features.a2dp_sink,
+                    |s, v| s.dev_features.a2dp_sink = v,
+                ),
+                switch(
+                    "dev-feature-multi",
+                    "ui.dev.multi",
+                    None,
+                    |s| s.dev_features.multi_output,
+                    |s, v| s.dev_features.multi_output = v,
+                ),
             ],
         },
         FeatureGroup {
@@ -206,6 +220,10 @@ pub enum Tool {
     Receiver,
     Chip,
     Measure,
+    /// The A2DP sink: the PC as a Bluetooth speaker
+    Sink,
+    /// More headphones: further headphones play the stream's audio too
+    MoreHeadphones,
 }
 
 /// The tools Developer > Tools offers, in their order: those turned on in
@@ -221,6 +239,8 @@ pub fn tools(s: &Settings) -> Vec<Tool> {
         (Tool::Receiver, f.receiver_test),
         (Tool::Chip, f.chip_tools),
         (Tool::Measure, f.measure),
+        (Tool::Sink, f.a2dp_sink),
+        (Tool::MoreHeadphones, f.multi_output),
     ]
     .into_iter()
     .filter_map(|(t, on)| on.then_some(t))
@@ -522,10 +542,24 @@ mod tests {
         s.hid_host = false;
         s.dev_features = DevFeatures::ALL_ON;
         assert!(developer_codecs(&s) && feature(&s, |f| f.crossfeed && f.pairing_keys));
-        assert_eq!(tools(&s), [Tool::Hid, Tool::Auracast, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::Measure]);
+        assert_eq!(
+            tools(&s),
+            [
+                Tool::Hid,
+                Tool::Auracast,
+                Tool::Tws,
+                Tool::Receiver,
+                Tool::Chip,
+                Tool::Measure,
+                Tool::Sink,
+                Tool::MoreHeadphones
+            ]
+        );
         s.dev_features.developer_codecs = false;
         s.dev_features.auracast = false;
         s.dev_features.measure = false;
+        s.dev_features.a2dp_sink = false;
+        s.dev_features.multi_output = false;
         assert!(!developer_codecs(&s));
         assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip]);
         s.dev_features = DevFeatures::ALL_ON;

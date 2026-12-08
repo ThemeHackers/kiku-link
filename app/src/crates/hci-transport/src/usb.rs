@@ -375,6 +375,9 @@ pub struct UsbSelector {
     /// modules, e.g. Foxconn 0489:E0D8, #674); MediaTek's own VID needs no
     /// entry
     pub mediatek: Vec<(u16, u16)>,
+    /// Instance IDs never opened: the A2DP sink tool's own adapter while
+    /// another process of BlueCaster has it (developer mode)
+    pub excluded: Vec<String>,
 }
 
 impl UsbSelector {
@@ -412,7 +415,9 @@ impl UsbSelector {
     /// The selector picks this device: the named adapter, else any
     /// Bluetooth-class or known one
     fn takes(&self, c: &UsbCandidate) -> bool {
-        if let Some(id) = &self.instance_id {
+        if self.excluded.iter().any(|x| c.instance_id.eq_ignore_ascii_case(x)) {
+            false
+        } else if let Some(id) = &self.instance_id {
             c.instance_id.eq_ignore_ascii_case(id)
         } else if let Some(vp) = self.vid_pid {
             (c.vid, c.pid) == vp
@@ -2258,6 +2263,14 @@ mod tests {
         let id = UsbSelector::from_arg(r"usb\vid_0bda&pid_8771\1").unwrap();
         assert!(id.takes(&usb_candidate(0x0BDA, 0x8771, true, false)));
         assert!(!id.takes(&usb_candidate(0x0BDA, 0x8772, true, false)));
+        // The sink tool's adapter, held by its own process: never, also not
+        // when chosen
+        let excluded = vec![r"usb\vid_0bda&pid_8771\1".to_string()];
+        let other = UsbSelector { excluded: excluded.clone(), ..Default::default() };
+        assert!(!other.takes(&usb_candidate(0x0BDA, 0x8771, true, false)));
+        assert!(other.takes(&usb_candidate(0x0BDA, 0x8772, true, false)));
+        let chosen = UsbSelector { excluded, ..id };
+        assert!(!chosen.takes(&usb_candidate(0x0BDA, 0x8771, true, false)));
     }
 
     #[test]

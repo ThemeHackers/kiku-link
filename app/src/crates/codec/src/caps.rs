@@ -563,6 +563,78 @@ pub fn local_endpoints() -> Vec<LocalEndpoint> {
     eps
 }
 
+/// The codecs the A2DP sink tool decodes (developer mode): one sink
+/// endpoint each. SBC also takes SBC XQ. Not LDAC, LHDC V5 or aptX
+/// Adaptive: there is no decoder for them.
+pub const SINK_CODECS: [CodecKind; 9] = [
+    CodecKind::Sbc,
+    CodecKind::Aac,
+    CodecKind::Aptx,
+    CodecKind::AptxHd,
+    CodecKind::AptxLl,
+    CodecKind::FastStream,
+    CodecKind::Opus,
+    CodecKind::Opus05,
+    CodecKind::Ssc,
+];
+
+/// The A2DP sink tool's endpoints: what a source may configure for each
+/// of [`SINK_CODECS`] built in. `config` is empty: a sink endpoint takes
+/// the source's configuration.
+pub fn sink_endpoints() -> Vec<LocalEndpoint> {
+    let vendor = |kind: CodecKind, vid: u32, cid: u16, len: usize, caps_tail: &[u8]| {
+        let mut caps = vendor_header(vid, cid);
+        caps.extend_from_slice(caps_tail);
+        caps.resize(len, 0);
+        LocalEndpoint { kind, codec_type: CODEC_TYPE_VENDOR, caps, config: Vec::new() }
+    };
+    // Every rate, channel mode, block length, subband count and allocation;
+    // bitpool 2..250 (SBC XQ sends dual channel at high bitpools)
+    let mut eps = vec![LocalEndpoint {
+        kind: CodecKind::Sbc,
+        codec_type: CODEC_TYPE_SBC,
+        caps: vec![0xFF, 0xFF, 2, 250],
+        config: Vec::new(),
+    }];
+    if CodecKind::Aac.available() {
+        // MPEG-2 and MPEG-4 AAC-LC; 8 to 48 kHz (byte 1 0xFF, byte 2 0x80),
+        // mono or stereo (0x0C), VBR, 320 kbps
+        eps.push(LocalEndpoint {
+            kind: CodecKind::Aac,
+            codec_type: CODEC_TYPE_AAC,
+            caps: vec![0xC0, 0xFF, 0x8C, 0x84, 0xE2, 0x00],
+            config: Vec::new(),
+        });
+    }
+    if CodecKind::Aptx.available() {
+        eps.push(vendor(CodecKind::Aptx, APTX_VENDOR_ID, APTX_CODEC_ID, 7, &[APTX_CAPS_ALL]));
+        eps.push(vendor(CodecKind::AptxHd, APTXHD_VENDOR_ID, APTXHD_CODEC_ID, APTXHD_INFO_LEN, &[APTX_CAPS_ALL]));
+        eps.push(vendor(CodecKind::AptxLl, APTXLL_VENDOR_ID, APTXLL_CODEC_ID, APTXLL_INFO_LEN, &[APTX_CAPS_ALL]));
+    }
+    eps.push(vendor(
+        CodecKind::FastStream,
+        FASTSTREAM_VENDOR_ID,
+        FASTSTREAM_CODEC_ID,
+        FASTSTREAM_INFO_LEN,
+        &[FASTSTREAM_DIRECTION_SINK, FASTSTREAM_SINK_44100 | FASTSTREAM_SINK_48000],
+    ));
+    if CodecKind::Opus.available() {
+        eps.push(vendor(CodecKind::Opus, OPUS_VENDOR_ID, OPUS_CODEC_ID, OPUS_INFO_LEN, &[OPUS_CAPS]));
+        let frames = OPUS05_FRAME_10MS | OPUS05_FRAME_20MS;
+        eps.push(vendor(
+            CodecKind::Opus05,
+            OPUS05_VENDOR_ID,
+            OPUS05_CODEC_ID,
+            OPUS05_INFO_LEN,
+            &opus05_direction(2, 0, OPUS05_LOCATION_STEREO, frames, 0),
+        ));
+    }
+    if CodecKind::Ssc.available() {
+        eps.push(vendor(CodecKind::Ssc, SSC_VENDOR_ID, SSC_CODEC_ID, SSC_INFO_LEN, &[SSC_CAPS]));
+    }
+    eps
+}
+
 /// A codec the remote offers on one of its SEPs
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RemoteSep {
@@ -2780,6 +2852,22 @@ mod tests {
         assert_eq!(ep.config, vec![0xE0, 0, 0, 0, 0x01, 0x00, 0x92]);
         // BTstack's static endpoint pool (MAX_NR_AVDTP_STREAM_ENDPOINTS)
         assert!(eps.len() <= 12);
+    }
+
+    #[test]
+    fn sink_endpoints_fit_beside_the_source_and_have_decoders_only() {
+        let sinks = sink_endpoints();
+        // MAX_NR_AVDTP_STREAM_ENDPOINTS: 12 source slots, then the sink's
+        assert!(local_endpoints().len() <= 12 && sinks.len() <= 9);
+        for ep in &sinks {
+            assert!(SINK_CODECS.contains(&ep.kind), "{}", ep.kind);
+            assert!(ep.caps.len() <= 40 && ep.config.is_empty());
+        }
+        for kind in [CodecKind::Ldac, CodecKind::LhdcV5, CodecKind::AptxAdaptive, CodecKind::SbcXq] {
+            assert!(!sinks.iter().any(|e| e.kind == kind), "{kind}");
+        }
+        let sbc = &sinks[0];
+        assert_eq!((sbc.kind, sbc.caps.as_slice()), (CodecKind::Sbc, &[0xFF, 0xFF, 2, 250][..]));
     }
 
     /// PipeWire's opus_05 sink SEP (codec_fill_caps): stereo at front left +

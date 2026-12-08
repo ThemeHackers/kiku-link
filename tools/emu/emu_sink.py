@@ -69,6 +69,9 @@ BLUECASTER_ADDRESS = '00:A2:D0:00:00:01'
 # by it, never by the name.
 VENDOR_DEVICE_IDS = {'huawei': (1, 0x027D, 0x0001), 'oppo': (1, 0x079A, 0x0001), 'airpods': (1, 0x004C, 0x2014)}
 SINK_ADDRESS = '00:A2:D0:00:00:02'
+# A second BlueCaster on the link (--second-port): the A2DP sink tool's
+# BlueCaster to BlueCaster case
+BLUECASTER2_ADDRESS = '00:A2:D0:00:00:04'
 
 log = logging.getLogger('emu_sink')
 
@@ -155,9 +158,21 @@ class EmuController(Controller):
     # controller (--ctkd): a device paired before connects without pairing
     # again. Bumble's controller always pairs anew.
     link_key_request = False
+    # --auth-collision: the address of a device whose own link (it paged
+    # the PC) is up; BlueCaster's authentication on it collides with the
+    # device's (Different Transaction Collision), as EDIFIER W830NB turned
+    # back on (#775)
+    auth_collision_from = None
 
     def on_hci_authentication_requested_command(self, command):
         connection = self.find_classic_connection_by_handle(command.connection_handle)
+        if connection is not None and connection.peer_address == self.auth_collision_from:
+            print('authentication on the link the sink opened: collision (0x2A)', flush=True)
+            self._send_hci_command_status(hci.HCI_COMMAND_STATUS_PENDING, command.op_code)
+            self.send_hci_packet(hci.HCI_Authentication_Complete_Event(
+                status=hci.HCI_ErrorCode.DIFFERENT_TRANSACTION_COLLISION_ERROR,
+                connection_handle=connection.handle))
+            return None
         if not self.link_key_request or connection is None:
             return super().on_hci_authentication_requested_command(command)
         self._send_hci_command_status(hci.HCI_COMMAND_STATUS_PENDING, command.op_code)
@@ -890,7 +905,9 @@ async def main(args):
     bluecaster_controller.disconnect_delay = args.disconnect_delay
     bluecaster_controller.encryption_change_delay = args.encryption_change_delay
     bluecaster_controller.silent_remote_version = args.silent_remote_version
-    if args.dual_mode or args.asha:
+    # --phone: BTstack makes the PC discoverable (inquiry scan) only on a
+    # controller that lists BR/EDR, as a real adapter
+    if args.dual_mode or args.asha or args.phone:
         bluecaster_controller.lmp_features = DUAL_MODE_FEATURES
     sink_controller = controller_class('SINK', link=link, public_address=SINK_ADDRESS)
     if args.ssp_host:
@@ -999,6 +1016,44 @@ async def main(args):
         bluecaster_controller.aes_ccm = sink_controller.aes_ccm = True
         bluecaster_controller.link_key_request = True
         bluecaster_controller.expected_link_key = lambda: sink_link_key['key']
+    if args.opens_a2dp_during_sdp:
+        # The PC's first SDP request (its connect asks for the A2DP record)
+        # is answered, and the sink opens A2DP itself at once; the close of
+        # that SDP channel is confirmed S seconds after the sink answered
+        # the PC's first capabilities request on its connection, as with
+        # MediaTek-based headphones (BTstack then sent that request again)
+        sdp_server = device.sdp_server
+        answer_sdp = sdp_server.on_pdu
+        crossed = []
+
+        def on_sdp_pdu(pdu):
+            answer_sdp(pdu)
+            if crossed:
+                return
+            crossed.append(True)
+            channel = sdp_server.channel
+            confirm_close = channel.on_disconnection_request
+            caps_answered = asyncio.Event()
+
+            def on_close_request(request):
+                async def later():
+                    await caps_answered.wait()
+                    await asyncio.sleep(args.opens_a2dp_during_sdp)
+                    print('SDP: channel close confirmed late, after the first capabilities', flush=True)
+                    confirm_close(request)
+                asyncio.ensure_future(later())
+            channel.on_disconnection_request = on_close_request
+
+            def on_open(protocol):
+                answer_caps = protocol.on_get_all_capabilities_command
+
+                async def first_caps(command):
+                    response = await answer_caps(command)
+                    caps_answered.set()
+                    return response
+                protocol.on_get_all_capabilities_command = first_caps
+            asyncio.ensure_future(open_a2dp(channel.connection, delay=0, on_open=on_open))
+        sdp_server.on_pdu = on_sdp_pdu
     await device.power_on()
     # SMP over BR/EDR (Bumble serves it by default): with --ctkd as from
     # --ctkd-from's connection on (none before, as a device without it),
@@ -1167,16 +1222,24 @@ async def main(args):
         print('turned off', flush=True)
         await connection.disconnect(hci.HCI_REMOTE_DEVICE_TERMINATED_CONNECTION_DUE_TO_POWER_OFF_ERROR)
         await asyncio.sleep(2)
+        if args.auth_collision:
+            bluecaster_controller.auth_collision_from = hci.Address(SINK_ADDRESS, hci.Address.PUBLIC_DEVICE_ADDRESS)
         connection = await device.connect(BLUECASTER_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
         print('turned on', flush=True)
+        if args.auth_collision:
+            def on_disconnection(reason):
+                bluecaster_controller.auth_collision_from = None
+            connection.on('disconnection', on_disconnection)
         if args.opens_a2dp:
             await open_a2dp(connection)
 
-    async def open_a2dp(connection):
+    async def open_a2dp(connection, delay=0.5, on_open=None):
         """A2DP signaling opened by the sink, as headphones just turned on
         open it to the PC they used last"""
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(delay)
         protocol = await Protocol.connect(connection)
+        if on_open:
+            on_open(protocol)
 
         def on_close():
             print('A2DP closed', flush=True)
@@ -1311,6 +1374,27 @@ async def main(args):
         # with 'asha:' (emu_asha.py)
         import emu_asha
         await emu_asha.start_aids(link, [args.asha], args.asha_out, central=bluecaster_controller)
+    if args.second_port:
+        # Another BlueCaster core on the same link, over its own TCP port
+        transport2 = await open_transport(f'tcp-server:127.0.0.1:{args.second_port}')
+        second = controller_class('BlueCaster2', host_source=transport2.source, host_sink=transport2.sink,
+                                  link=link, public_address=BLUECASTER2_ADDRESS)
+        second.lmp_features = DUAL_MODE_FEATURES
+    if args.phone:
+        # A phone streaming to BlueCaster's A2DP sink tool (emu_phone.py),
+        # beside this headset; its lines start with 'phone:'
+        import emu_phone
+        target = BLUECASTER2_ADDRESS if args.phone_to_second else BLUECASTER_ADDRESS
+        await emu_phone.start_phone(link, controller_class, args.phone, target, args.phone_delay,
+                                    args.phone_capture, PacketLoggerSnooper, args.phone_volume_at,
+                                    args.phone_lead_byte, args.phone_clock_ppm)
+    if args.second_sink:
+        # More headphones: a second headset on its own controller on the same
+        # link (emu_headset2.py); its lines start with 'headset2:'
+        import emu_headset2
+        await emu_headset2.start_headset2(
+            link, controller_class, CODEC_NAMES, sink_codec_capabilities(), make_audio_sink_service_sdp_records,
+            args.second_codecs, args.second_delay_report, args.second_capture, PacketLoggerSnooper)
     print(f'READY 127.0.0.1:{args.port} sink={SINK_ADDRESS}', flush=True)
     await asyncio.get_running_loop().create_future()
 
@@ -1319,6 +1403,30 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--port', type=int, default=9001, help='TCP port for BlueCaster (H4)')
     parser.add_argument('--capture', help='PacketLogger capture of the sink HCI traffic')
+    parser.add_argument('--phone', metavar='REPLAY',
+                        help='a phone streaming this replay (emu_phone.py) to the A2DP sink tool of BlueCaster')
+    parser.add_argument('--phone-delay', type=float, default=1.0, metavar='S',
+                        help='with --phone: seconds before the phone connects')
+    parser.add_argument('--phone-capture', help='with --phone: PacketLogger capture of the phone')
+    parser.add_argument('--phone-volume-at', type=float, metavar='S',
+                        help='with --phone: set an absolute volume over AVRCP this many seconds into the stream')
+    parser.add_argument('--second-sink', action='store_true',
+                        help='a second headset (emu_headset2.py) on its own controller on the same link')
+    parser.add_argument('--second-codecs', nargs='+', choices=CODEC_NAMES, metavar='CODEC',
+                        help='with --second-sink: offer only these codecs there')
+    parser.add_argument('--second-delay-report', type=float, metavar='MS',
+                        help='with --second-sink: its Delay Reporting, as --delay-report')
+    parser.add_argument('--second-capture', help='with --second-sink: PacketLogger capture of its HCI traffic')
+    parser.add_argument('--phone-lead-byte', action='store_true',
+                        help='with --phone: a 0x00 byte between the RTP header and the frames of every packet '
+                             '(as a USB aptX HD dongle sends it)')
+    parser.add_argument('--phone-clock-ppm', type=float, default=0.0, metavar='PPM',
+                        help="with --phone: the phone's clock this far off (it sends faster when positive)")
+    parser.add_argument('--second-port', type=int, metavar='PORT',
+                        help=f'a second BlueCaster controller ({BLUECASTER2_ADDRESS}) over this TCP port')
+    parser.add_argument('--phone-to-second', action='store_true',
+                        help='with --phone and --second-port: the phone streams to the second controller '
+                             '(the A2DP sink tool on a second adapter)')
     parser.add_argument('--log-level', default='WARNING')
     parser.add_argument('--asha', choices=['left', 'right'],
                         help='an ASHA hearing aid of this side on the same link (emu_asha.py), for bimodal '
@@ -1327,10 +1435,15 @@ if __name__ == '__main__':
     parser.add_argument('--turn-off-after', type=float, metavar='S',
                         help='S seconds after the first connection, end the link as when turned off, then page BlueCaster')
     parser.add_argument('--opens-a2dp', action='store_true', help='with --turn-off-after, open A2DP after paging')
+    parser.add_argument('--auth-collision', action='store_true',
+                        help="with --turn-off-after, BlueCaster's authentication on the sink's own link collides (0x2A)")
     parser.add_argument('--opens-stream', action='store_true',
                         help='with --opens-a2dp, also configure and open the last stream')
     parser.add_argument('--pages-after-disconnect', type=float, metavar='S',
                         help='S seconds after the PC ends the first link, page it and open A2DP')
+    parser.add_argument('--opens-a2dp-during-sdp', type=float, metavar='S',
+                        help="open A2DP after answering the PC's first SDP request, and confirm the close of "
+                             "its channel S seconds after answering the PC's first capabilities request")
     parser.add_argument('--ends-link-on-a2dp-close', action='store_true',
                         help='end the link when the PC replaces an A2DP connection the sink opened with its own')
     parser.add_argument('--ends-link-on-reopen', action='store_true',

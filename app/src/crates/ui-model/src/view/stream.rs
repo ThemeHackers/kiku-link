@@ -308,6 +308,7 @@ pub enum SourceIcon {
     Speaker2,
     Mic,
     WindowApps,
+    Bluetooth,
 }
 
 /// What a running stream captures, in words
@@ -334,6 +335,8 @@ pub fn source_text(src: &SourceInfo, profile: Option<&Profile>) -> SourceText {
         "output" => device(SourceIcon::Speaker2, or(&src.name, "capture.output")),
         // A recording device (an Auracast broadcast's source)
         "input" => plain(SourceIcon::Mic, or(&src.name, "capture.input")),
+        // What the A2DP sink tool receives (developer mode)
+        "bluetooth" => plain(SourceIcon::Bluetooth, t("capture.bluetooth")),
         "app" => {
             let known = profile
                 .filter(|p| !p.app_exe.is_empty() && p.app_exe.to_lowercase() == src.name.to_lowercase())

@@ -292,6 +292,7 @@ pub fn capture_value(p: &Profile) -> String {
         "virtual" => format!("virtual:{}", p.audio_device_id),
         "output" => format!("output:{}", p.audio_device_id),
         "app" => format!("app:{}", p.app_exe.to_lowercase()),
+        "bluetooth" => "bluetooth".into(),
         _ => "loopback".into(),
     }
 }
@@ -371,6 +372,8 @@ pub fn with_capture(p: &Profile, value: &str, devices: &[AudioDevice], apps: &[A
         device(id, "virtual", &mut out);
     } else if let Some(id) = value.strip_prefix("output:") {
         device(id, "output", &mut out);
+    } else if value == "bluetooth" {
+        out.capture_mode = "bluetooth".into();
     } else if let Some(exe) = value.strip_prefix("app:") {
         out.capture_mode = "app".into();
         if p.app_exe.to_lowercase() != exe {
@@ -436,6 +439,8 @@ pub struct AudioLists<'a> {
     pub apps: Option<&'a [AudioApp]>,
     /// This Windows may capture one app (not known to be too old)
     pub apps_ok: bool,
+    /// What the A2DP sink tool receives is offered (developer mode)
+    pub received: bool,
 }
 
 /// The sound devices (the Windows default first), the virtual devices and
@@ -478,6 +483,11 @@ pub fn device_sources(p: &Profile, lists: AudioLists<'_>, all: bool, mic_id: &st
     out.extend(outputs);
     out.extend(virtual_devices);
     out.extend(apps);
+    // Developer mode: what the A2DP sink tool receives (kept in the list
+    // while chosen)
+    if lists.received || p.capture_mode == "bluetooth" {
+        out.push(ListOption::new("bluetooth", t("capture.bluetooth")));
+    }
     out
 }
 
@@ -487,6 +497,7 @@ pub fn capture_hint(mode: &str) -> String {
         "virtual" => t("capture.hint_virtual"),
         "output" => t("capture.hint_output"),
         "app" => format!("{}\n{}", t("capture.hint_app"), t("capture.app_hint")),
+        "bluetooth" => t("capture.hint_bluetooth"),
         _ => t("capture.hint_loopback"),
     }
 }

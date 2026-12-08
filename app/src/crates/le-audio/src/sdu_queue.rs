@@ -150,6 +150,9 @@ pub struct SduQueue {
     underrun: Option<Underrun>,
     /// The margin over the controller queue; None: PREFILL_EXTRA
     extra: Option<usize>,
+    /// A developer replay sent in place of the audio (crate::replay): its
+    /// sets, one per SDU interval, and the next one
+    feed: Option<(std::sync::Arc<Vec<SduSet>>, usize)>,
 }
 
 impl SduQueue {
@@ -174,6 +177,7 @@ impl SduQueue {
         self.spares.reserve(CAPACITY + SPARE_EXTRA);
         self.spares.extend(std::iter::repeat_n(&silence, CAPACITY + SPARE_EXTRA).cloned());
         self.silence = silence;
+        self.feed = None;
         self.buffering = true;
         // The controller queue takes queue_depth SDU sets at once and the
         // host may run queue_depth + 2 sets ahead of real time: buffer more
@@ -203,10 +207,31 @@ impl SduQueue {
         self.sets.push_back(set);
     }
 
+    /// Sends these sets, one per SDU interval and looping, in place of the
+    /// audio from now on (a vendor codec's developer replay: its frames must
+    /// follow one another, no silence in between); until the next
+    /// [`SduQueue::configure`]
+    pub fn set_feed(&mut self, sets: Vec<SduSet>) {
+        if !sets.is_empty() {
+            self.feed = Some((std::sync::Arc::new(sets), 0));
+        }
+    }
+
     /// BTstack thread: the next set, or None while buffering / empty (an
     /// underrun when audio was flowing: the prefill grows by one up to its
     /// maximum). The caller sends [`SduQueue::silence`] for None.
     pub fn pop(&mut self) -> Option<SduSet> {
+        if self.feed.is_some() {
+            // The audio is not used: the buffer stays empty
+            while let Some(old) = self.sets.pop_front() {
+                self.recycle(old);
+            }
+            let (sets, pos) = self.feed.as_mut()?;
+            let set = sets[*pos % sets.len()].clone();
+            *pos += 1;
+            self.stats.sets_popped += 1;
+            return Some(set);
+        }
         if self.buffering && self.sets.len() >= self.prefill {
             tracing::trace!("SDU queue: prefill of {} reached, sending", self.prefill);
             self.buffering = false;
@@ -557,5 +582,21 @@ mod tests {
         assert!(!g.may_send(14999));
         assert!(g.may_send(15000));
         assert_eq!(SendGuard::new(10000, 4).next_due_us(), 0);
+    }
+
+    #[test]
+    fn a_feed_replaces_the_audio_one_set_per_pop_and_loops() {
+        let mut q = SduQueue::new();
+        q.configure(2, vec![vec![0; 2]]);
+        q.set_feed(vec![vec![vec![1, 1]], vec![vec![2, 2]]]);
+        q.push(vec![vec![9, 9]]);
+        // No prefill, no silence: the feed at once, the audio dropped
+        let got: Vec<u8> = (0..3).map(|_| q.pop().unwrap()[0][0]).collect();
+        assert_eq!(got, [1, 2, 1]);
+        assert_eq!(q.len(), 0);
+        assert_eq!(q.stats().silence_sets, 0);
+        // A new stream: no feed
+        q.configure(2, vec![vec![0; 2]]);
+        assert!(q.pop().is_none());
     }
 }

@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 
 use bt_host::{LeSduSink, LinkStats};
 use codec::lc3::{Lc3ChannelEncoder, Lc3Error, Lc3Params};
+use le_audio::defs::{LOCATION_FRONT_LEFT, LOCATION_FRONT_RIGHT};
 use le_audio::plan::{ChannelSource, StreamPlan};
 use le_audio::sdu_queue::{SduQueue, SduSet};
 
@@ -110,9 +111,15 @@ impl SduLayout {
         let top = plan.top_sampling_hz();
         let preset = plan.sink_cis().map(|c| plan.preset_of(c)).find(|p| p.sampling_hz == top).unwrap_or(&plan.preset);
         let params = lc3(preset);
-        let frame_samples = params.frame_samples().map_err(|e| {
-            format!("LC3 {} Hz, {} us, {} octets: {e}", params.sample_rate, params.frame_us, params.octets)
-        })?;
+        // A vendor codec (a developer replay): any frame duration
+        let vendor = preset.vendor.is_some();
+        let frame_samples = if vendor {
+            (u64::from(params.sample_rate) * u64::from(params.frame_us) / 1_000_000) as usize
+        } else {
+            params.frame_samples().map_err(|e| {
+                format!("LC3 {} Hz, {} us, {} octets: {e}", params.sample_rate, params.frame_us, params.octets)
+            })?
+        };
         // The CIS with a sink direction only (a source-only CIS of a
         // conversational plan carries the microphone the other way)
         if plan.sink_cis().next().is_none() {
@@ -128,7 +135,9 @@ impl SduLayout {
                     own.sample_rate, own.frame_us, params.sample_rate, params.frame_us
                 ));
             }
-            own.frame_samples().map_err(|e| format!("LC3 {} Hz, {} octets: {e}", own.sample_rate, own.octets))?;
+            if !vendor {
+                own.frame_samples().map_err(|e| format!("LC3 {} Hz, {} octets: {e}", own.sample_rate, own.octets))?;
+            }
             let decimate = (top / own.sample_rate) as usize;
             let octets = usize::from(own.octets);
             // SDU order: ascending location bit (the plan lists them so;
@@ -173,6 +182,29 @@ pub fn silence_set(plan: &StreamPlan) -> SduSet {
         }
     };
     let mut set = layout.empty_set();
+    if plan.preset.vendor.is_some() {
+        // A replay's quietest frame (zeros are no valid frame), else the
+        // encoder's silence
+        let Some(r) = le_audio::replay::get() else {
+            if let Some(v) = plan.preset.vendor.filter(|v| v.is_game()) {
+                for ch in &layout.channels {
+                    if let Some(frame) = crate::game::silence(v.joint_stereo, usize::from(ch.params.octets)) {
+                        set[ch.cis][ch.offset..ch.offset + frame.len()].copy_from_slice(&frame);
+                    }
+                }
+            }
+            return set;
+        };
+        {
+            for ch in &layout.channels {
+                let octets = usize::from(ch.params.octets);
+                let frame = r.quietest(usize::from(ch.allocation & LOCATION_FRONT_RIGHT != 0));
+                let n = frame.len().min(octets);
+                set[ch.cis][ch.offset..ch.offset + n].copy_from_slice(&frame[..n]);
+            }
+        }
+        return set;
+    }
     for ch in &layout.channels {
         let octets = usize::from(ch.params.octets);
         let mut frame = vec![0u8; octets];
@@ -478,6 +510,24 @@ struct FrameEncoder {
     alone: Arc<AtomicBool>,
     /// The device's channel settings (swapped, an earbud alone)
     channels: crate::channels::ChannelsHandle,
+    /// A vendor codec's captured frames in place of the encoders
+    replay: Option<le_audio::replay::ReplayCursor>,
+    /// Game Mode (experimental): one encoder per channel slot, each a
+    /// joint-stereo frame of its sides or an earbud's one-channel frame
+    game: Vec<crate::game::Encoder>,
+}
+
+/// The audio of an output that plays `source` (`mono`: the mono mix,
+/// filled by the caller)
+fn lane_of<'a>(lanes: &'a [Vec<f32>; LANES], mono: &'a [f32], source: ChannelSource) -> &'a [f32] {
+    let [l, r, rl, rr] = lanes;
+    match source {
+        ChannelSource::Left => l,
+        ChannelSource::Right => r,
+        ChannelSource::RearLeft | ChannelSource::SubLeft | ChannelSource::Center => rl,
+        ChannelSource::RearRight | ChannelSource::SubRight | ChannelSource::SubMono => rr,
+        ChannelSource::Mono => mono,
+    }
 }
 
 impl FrameEncoder {
@@ -499,6 +549,49 @@ impl FrameEncoder {
             _ => self.layout.empty_set(),
         };
         let started = Instant::now();
+        if let Some(r) = self.replay.as_mut() {
+            for slot in &self.layout.channels {
+                let octets = usize::from(slot.params.octets);
+                let out = &mut set[slot.cis][slot.offset..slot.offset + octets];
+                // Left: the first file, right: the second
+                let frame = r.frame(usize::from(slot.allocation & LOCATION_FRONT_RIGHT != 0));
+                let n = frame.len().min(octets);
+                out[..n].copy_from_slice(&frame[..n]);
+                out[n..].fill(0);
+            }
+            r.advance();
+            self.clock.add(started.elapsed(), u64::from(self.layout.params.frame_us) * 1000);
+            self.sets += 1;
+            sink.push(set);
+            return;
+        }
+        if !self.game.is_empty() {
+            let ns = self.layout.frame_samples;
+            let alone = self.alone.load(Ordering::Relaxed);
+            let channels = self.channels.get();
+            let Self { layout, lanes, mono, game, .. } = self;
+            for (m, (&l, &r)) in mono.iter_mut().zip(lanes[0].iter().zip(&lanes[1])) {
+                *m = 0.5 * (l + r);
+            }
+            for (slot, enc) in layout.channels.iter().zip(game.iter_mut()) {
+                // Both locations: left and right; one side: its audio on both
+                let both = slot.allocation & (LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT)
+                    == LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT;
+                let (left, right) = if both {
+                    (channels.source(ChannelSource::Left, alone), channels.source(ChannelSource::Right, alone))
+                } else {
+                    let s = channels.source(slot.source, alone);
+                    (s, s)
+                };
+                let octets = usize::from(slot.params.octets);
+                let out = &mut set[slot.cis][slot.offset..slot.offset + octets];
+                enc.encode(&lane_of(lanes, mono, left)[..ns], &lane_of(lanes, mono, right)[..ns], out);
+            }
+            self.clock.add(started.elapsed(), u64::from(self.layout.params.frame_us) * 1000);
+            self.sets += 1;
+            sink.push(set);
+            return;
+        }
         let ns = self.layout.frame_samples;
         let alone = self.alone.load(Ordering::Relaxed);
         let channels = self.channels.get();
@@ -590,17 +683,50 @@ impl LeEncoder {
             return Err(format!("capture format {} Hz, {} channels", input.sample_rate, input.channels));
         }
         let layout = SduLayout::from_plan(plan)?;
-        let encoders = layout
-            .channels
-            .iter()
-            .map(|slot| Lc3ChannelEncoder::new(slot.params))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| {
-                format!(
-                    "LE Audio: LC3 encoder configuration failed ({} Hz, {} octets): {e}",
-                    layout.params.sample_rate, layout.params.octets
-                )
-            })?;
+        let mut game = Vec::new();
+        let replay = match plan.preset.vendor {
+            Some(v) => match le_audio::replay::get() {
+                None if v.is_game() => {
+                    game = layout.channels.iter().filter_map(|_| crate::game::encoder(v.joint_stereo)).collect();
+                    if game.is_empty() {
+                        return Err(format!("LE Audio: no {} encoder in this build (le-game-codec feature)", v.name));
+                    }
+                    tracing::warn!(
+                        "LE Audio: {} encoder (experimental: written from observed frames), {} octets per {} us",
+                        v.name,
+                        layout.params.octets,
+                        layout.params.frame_us
+                    );
+                    None
+                }
+                None => return Err(format!("LE Audio: no {} encoder (only a developer replay: --le-replay)", v.name)),
+                Some(r) => {
+                    tracing::info!(
+                        "LE Audio: {} replay of {} captured frames per channel ({} channel file(s)) in place of an encoder",
+                        v.name,
+                        r.channels.first().map_or(0, |c| c.len()),
+                        r.channels.len()
+                    );
+                    Some(le_audio::replay::ReplayCursor::new(r))
+                }
+            },
+            None => None,
+        };
+        let encoders = if plan.preset.vendor.is_some() {
+            Vec::new()
+        } else {
+            layout
+                .channels
+                .iter()
+                .map(|slot| Lc3ChannelEncoder::new(slot.params))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| {
+                    format!(
+                        "LE Audio: LC3 encoder configuration failed ({} Hz, {} octets): {e}",
+                        layout.params.sample_rate, layout.params.octets
+                    )
+                })?
+        };
         let ns = layout.frame_samples;
         let rate = layout.params.sample_rate;
         tracing::info!(
@@ -671,6 +797,8 @@ impl LeEncoder {
                 clock: crate::EncodeClock::default(),
                 alone: Arc::new(AtomicBool::new(false)),
                 channels: crate::channels::ChannelsHandle::default(),
+                replay,
+                game,
             },
             eq: None,
             eq_buf: Vec::new(),
@@ -1167,6 +1295,7 @@ mod tests {
             rtn: 2,
             max_transport_latency_ms: 10,
             presentation_delay_us: 40000,
+            vendor: None,
         }
     }
 
@@ -1299,6 +1428,145 @@ mod tests {
         fn push(&self, set: SduSet) {
             self.0.lock().unwrap().push(set);
         }
+    }
+
+    /// A vendor preset sends the replay's frames, left and right from their
+    /// files, one set per 5 ms of audio, and loops. A joint-stereo CIS
+    /// (both locations) takes one frame.
+    #[test]
+    fn a_vendor_preset_sends_the_replayed_frames() {
+        let _replay = replay_lock();
+        let n = 205;
+        let p = plan(le_audio::presets::game_preset(), vec![cis(1, &[L]), cis(2, &[R])]);
+        let input = InputFormat { sample_rate: 48000, channels: 2, sample: SampleType::F32 };
+        le_audio::replay::set(None);
+        let mut vendor = le_audio::presets::game_preset();
+        vendor.vendor = Some(le_audio::presets::VendorCodec { name: "other", ..le_audio::presets::GAME_CODEC });
+        vendor.vendor.as_mut().unwrap().codec_id[3] = 9;
+        assert!(LeEncoder::new(&plan(vendor, vec![cis(1, &[L])]), input).is_err());
+        let frames = |b: u8| (0..3).map(|i| vec![b + i; n]).collect::<Vec<_>>();
+        le_audio::replay::set(Some(le_audio::replay::VendorReplay { channels: vec![frames(10), frames(20)] }));
+        let mut enc = LeEncoder::new(&p, input).unwrap();
+        le_audio::replay::set(None);
+        assert_eq!(enc.layout().frame_samples, 240);
+        let sink = Collect::default();
+        enc.push(&f32_bytes(&vec![0.0; 2 * 240 * 4]), &sink);
+        let sets = sink.0.lock().unwrap();
+        let firsts: Vec<(u8, u8)> = sets.iter().map(|s| (s[0][0], s[1][0])).collect();
+        assert_eq!(firsts, [(10, 20), (11, 21), (12, 22), (10, 20)]);
+        assert!(sets.iter().all(|s| s[0].len() == n && s[1].len() == n));
+        drop(sets);
+        le_audio::replay::set(Some(le_audio::replay::VendorReplay { channels: vec![frames(10), frames(20)] }));
+        // The quietest frame of each channel (all equal here: the first)
+        assert_eq!(silence_set(&p), vec![vec![10; n], vec![20; n]]);
+        // One CIS with both locations and one file: one frame per SDU
+        let joint = plan(
+            le_audio::presets::game_preset(),
+            vec![cis(1, &[(LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, ChannelSource::Mono)])],
+        );
+        le_audio::replay::set(Some(le_audio::replay::VendorReplay { channels: vec![frames(10)] }));
+        let mut enc = LeEncoder::new(&joint, input).unwrap();
+        let sink = Collect::default();
+        enc.push(&f32_bytes(&vec![0.0; 2 * 240 * 2]), &sink);
+        let sets = sink.0.lock().unwrap();
+        assert_eq!(sets.iter().map(|s| (s.len(), s[0].len(), s[0][0])).collect::<Vec<_>>(), [(1, n, 10), (1, n, 11)]);
+        assert_eq!(silence_set(&joint), vec![vec![10; n]]);
+        le_audio::replay::set(None);
+    }
+
+    /// The tests that set the process-wide replay, one at a time
+    fn replay_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn joint_game_plan() -> StreamPlan {
+        plan(
+            le_audio::presets::game_preset(),
+            vec![cis(1, &[(LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, ChannelSource::Mono)])],
+        )
+    }
+
+    /// Without a replay, Game Mode has its (experimental) encoder in a
+    /// build with the le-game-codec feature: a 1 kHz tone, centred, gives
+    /// joint-stereo blocks; its silence is the encoder's silent frame
+    #[cfg(feature = "le-game-codec")]
+    #[test]
+    fn game_mode_encodes_joint_stereo_blocks() {
+        let _replay = replay_lock();
+        let n = 205;
+        let input = InputFormat { sample_rate: 48000, channels: 2, sample: SampleType::F32 };
+        let joint = joint_game_plan();
+        let game_silence = le_game_codec::silence_frame(5);
+        let p = plan(le_audio::presets::game_preset(), vec![cis(1, &[L]), cis(2, &[R])]);
+        le_audio::replay::set(None);
+        assert_eq!(silence_set(&p), vec![game_silence.clone(); 2]);
+        let mut enc = LeEncoder::new(&joint, input).unwrap();
+        let tone: Vec<f32> = (0..240 * 4)
+            .flat_map(|i| {
+                let x = 0.25 * (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48000.0).sin();
+                [x, x]
+            })
+            .collect();
+        let sink = Collect::default();
+        enc.push(&f32_bytes(&tone), &sink);
+        let sets = sink.0.lock().unwrap();
+        assert!(sets.len() >= 3);
+        for set in sets.iter() {
+            assert_eq!((set.len(), set[0].len()), (1, n));
+            assert!(set[0].chunks(41).all(|b| b[..2] == [0xEE, 0x10]));
+        }
+        assert_ne!(sets[2][0], game_silence);
+        assert_eq!(silence_set(&joint), vec![game_silence]);
+    }
+
+    /// Game Mode's one-channel form (earbuds of one channel each): one
+    /// 108-byte frame per earbud and 300 samples, 12- and 13-step blocks in
+    /// turn, each earbud its own side
+    #[cfg(feature = "le-game-codec")]
+    #[test]
+    fn game_mode_encodes_one_channel_frames_per_earbud() {
+        let _replay = replay_lock();
+        use le_game_codec::mono;
+        let input = InputFormat { sample_rate: 48000, channels: 2, sample: SampleType::F32 };
+        let p = plan(le_audio::presets::game_tws_preset(), vec![cis(1, &[L]), cis(2, &[R])]);
+        le_audio::replay::set(None);
+        assert_eq!(silence_set(&p), vec![mono::silence_frame(); 2]);
+        let mut enc = LeEncoder::new(&p, input).unwrap();
+        assert_eq!(enc.layout().frame_samples, mono::FRAME_SAMPLES);
+        // A tone on the left, nothing on the right
+        let tone: Vec<f32> = (0..300 * 8)
+            .flat_map(|i| [0.25 * (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48000.0).sin(), 0.0])
+            .collect();
+        let sink = Collect::default();
+        enc.push(&f32_bytes(&tone), &sink);
+        let sets = sink.0.lock().unwrap();
+        assert!(sets.len() >= 6);
+        let (mut dl, mut dr) = (mono::Decoder::new(), mono::Decoder::new());
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        for (i, set) in sets.iter().enumerate() {
+            assert_eq!((set.len(), set[0].len(), set[1].len()), (2, mono::FRAME_BYTES, mono::FRAME_BYTES));
+            for sdu in set.iter() {
+                assert!(sdu.chunks(mono::BLOCK_BYTES).all(|b| b[..2] == [0xEE, 0x04 | (i as u8 & 1)]));
+            }
+            assert_eq!(dl.decode(&set[0], &mut left), 0);
+            assert_eq!(dr.decode(&set[1], &mut right), 0);
+        }
+        let rms = |x: &[f32]| (x[600..].iter().map(|v| v * v).sum::<f32>() / (x.len() - 600) as f32).sqrt();
+        assert!(rms(&left) > 0.15 && rms(&right) < 1e-3, "{} {}", rms(&left), rms(&right));
+    }
+
+    /// A build without the le-game-codec feature has no Game Mode encoder:
+    /// the stream fails to start (a replay still works)
+    #[cfg(not(feature = "le-game-codec"))]
+    #[test]
+    fn without_the_feature_game_mode_has_no_encoder() {
+        let _replay = replay_lock();
+        let input = InputFormat { sample_rate: 48000, channels: 2, sample: SampleType::F32 };
+        le_audio::replay::set(None);
+        let err = LeEncoder::new(&joint_game_plan(), input).err().unwrap();
+        assert!(err.contains("le-game-codec feature"), "{err}");
+        assert_eq!(silence_set(&joint_game_plan()), vec![vec![0; 205]]);
     }
 
     /// Mono on: the left and the right CIS carry the mono mix (as a mono

@@ -54,6 +54,7 @@ import os
 import struct
 import sys
 import time
+import types
 
 from bumble import core, hci, ll
 from bumble.link import LocalLink
@@ -233,6 +234,37 @@ class LeEmuController(EmuController):
                 rtn_p_to_c=command.rtn_p_to_c[i],
             )
         return super().on_hci_le_set_cig_parameters_command(command)
+
+    def on_hci_le_set_cig_parameters_test_command(self, command):
+        """LE Set CIG Parameters Test (Vol 4 Part E 7.8.98), which sets a Game
+        Mode CIG (NSE and flush timeout). bumble has no class for it: read
+        from the raw parameters and set up as LE Set CIG Parameters, with the
+        latency and retransmissions the test values stand for."""
+        p = bytes(command.parameters)
+        count = p[14] if len(p) > 14 else 0
+        if len(p) < 15 + 14 * count:
+            self._complete(command, bytes([hci.HCI_ErrorCode.INVALID_COMMAND_PARAMETERS_ERROR]))
+            return
+        iso_interval_ms = int.from_bytes(p[9:11], 'little') * 1.25
+        # Per CIS: ID, NSE, max SDU C->P / P->C, max PDU C->P / P->C, PHYs, BNs
+        cis = [p[15 + 14 * i:29 + 14 * i] for i in range(count)]
+        as_usual = types.SimpleNamespace(
+            cig_id=p[0],
+            sdu_interval_c_to_p=int.from_bytes(p[1:4], 'little'),
+            sdu_interval_p_to_c=int.from_bytes(p[4:7], 'little'),
+            max_transport_latency_c_to_p=math.ceil(p[7] * iso_interval_ms),
+            max_transport_latency_p_to_c=math.ceil(p[8] * iso_interval_ms),
+            cis_id=[c[0] for c in cis],
+            max_sdu_c_to_p=[int.from_bytes(c[2:4], 'little') for c in cis],
+            max_sdu_p_to_c=[int.from_bytes(c[4:6], 'little') for c in cis],
+            rtn_c_to_p=[max(c[1] * p[7] - 1, 0) for c in cis],
+            rtn_p_to_c=[max(c[1] * p[8] - 1, 0) for c in cis],
+        )
+        log.info('LE Set CIG Parameters Test: CIG %d, %d CIS, ISO interval %.2f ms, FT %d / %d, NSE %s',
+                 p[0], count, iso_interval_ms, p[7], p[8], [c[1] for c in cis])
+        result = self.on_hci_le_set_cig_parameters_command(as_usual)
+        self.send_hci_packet(hci.HCI_Command_Complete_Event(
+            num_hci_command_packets=1, command_opcode=command.op_code, return_parameters=result))
 
     def on_hci_le_create_cis_command(self, command):
         handles = list(command.cis_connection_handle)

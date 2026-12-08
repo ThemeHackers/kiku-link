@@ -10,6 +10,12 @@ publish.workspace = true
 name = "bluecaster"
 path = "src/main.rs"
 
+[features]
+default = ["le-game-codec"]
+# Game Mode (vendor codec, experimental): its Developer setting (with
+# bluecaster-core-exe's le-game-codec feature, on by default)
+le-game-codec = []
+
 [build-dependencies]
 embed-resource = "3"
 

@@ -243,8 +243,17 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     // down first): the probe reads interface 0 of each WinUSB adapter, as
     // v1 did before opening one, and tells one another program holds
     let present = adapters(true, settings.adapter_filter_on());
-    let winusb: Vec<&Adapter> =
-        present.iter().filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb).collect();
+    // The A2DP sink tool's own adapter (developer mode) is not this stack's:
+    // its chip counts for nothing here
+    let excluded = match &config.transport {
+        TransportConfig::Usb(sel) => sel.excluded.clone(),
+        _ => Vec::new(),
+    };
+    let winusb: Vec<&Adapter> = present
+        .iter()
+        .filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb)
+        .filter(|a| !excluded.iter().any(|x| a.device.instance_id.eq_ignore_ascii_case(x)))
+        .collect();
     tracing::debug!(
         "adapter: {} present, {} on WinUSB, chip setting pid {:04X} stem {:?} (auto {auto})",
         present.len(),

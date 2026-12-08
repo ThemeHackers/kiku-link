@@ -431,6 +431,45 @@ pub(crate) fn buffer_margin() -> Option<u8> {
     Some(BUFFER_MARGIN.load(std::sync::atomic::Ordering::Acquire)).filter(|&m| m != u8::MAX)
 }
 
+/// Game Mode (vendor codec, experimental) may be planned: set by the core
+/// in a build with its encoder while the Developer setting is on, or for a
+/// developer replay
+static GAME_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Lets the next LE Audio streams offer and plan Game Mode (a device's own
+/// preset only) or not (the default)
+pub fn set_game_mode(on: bool) {
+    GAME_MODE.store(on, std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_game_mode`]'s value
+pub(crate) fn game_mode() -> bool {
+    GAME_MODE.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Game Mode's flush timeout C->P (ISO intervals an SDU may be sent in);
+/// 0: [`GAME_FLUSH_TIMEOUT_DEFAULT`]
+static GAME_FLUSH_TIMEOUT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Game Mode's flush timeout when none is set: 3 intervals (12.5 ms at
+/// 5 ms) kept a BNC500 on a Realtek adapter clean where 1 lost about one
+/// SDU a second
+pub const GAME_FLUSH_TIMEOUT_DEFAULT: u8 = 3;
+
+/// Sets the flush timeout of the next Game Mode CIG (1..=8 intervals; 0:
+/// the default)
+pub fn set_game_flush_timeout(ft: u8) {
+    GAME_FLUSH_TIMEOUT.store(ft.min(8), std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_game_flush_timeout`]'s value, the default for 0
+pub(crate) fn game_flush_timeout() -> u8 {
+    match GAME_FLUSH_TIMEOUT.load(std::sync::atomic::Ordering::Acquire) {
+        0 => GAME_FLUSH_TIMEOUT_DEFAULT,
+        ft => ft,
+    }
+}
+
 /// Developer > Debug: a CIS a frame behind the others is left as it is
 static REALIGN_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -671,6 +710,8 @@ fn enable_ases(env: &mut dyn UnicastEnv, plan: &StreamPlan, ases: &[PlannedAse],
     let src_contexts = plan.source.as_ref().map_or(0, |s| s.contexts);
     let mut metadata = |contexts: u16, what: &str| {
         let (contexts, mut ccids) = match level {
+            // A vendor codec as the reference dongle enables it: no CCID List
+            0 if plan.preset.vendor.is_some() => (contexts, Vec::new()),
             0 => (contexts, env.ccids(contexts)),
             1 => ((if src_contexts != 0 { src_contexts } else { contexts }).isolate_lowest_one(), Vec::new()),
             _ => (CONTEXT_UNSPECIFIED, Vec::new()),
@@ -872,14 +913,14 @@ impl Unicast {
                                     ase_id: a.ase_id,
                                     target_latency: src.preset.target_latency,
                                     target_phy: plan.phy,
-                                    codec_id: [CODING_FORMAT_LC3, 0, 0, 0, 0],
+                                    codec_id: src.preset.codec_id(),
                                     config: source_codec_config_ltvs(&plan, &dir),
                                 },
                                 _ => ConfigCodec {
                                     ase_id: a.ase_id,
                                     target_latency: plan.preset.target_latency,
                                     target_phy: plan.phy,
-                                    codec_id: [CODING_FORMAT_LC3, 0, 0, 0, 0],
+                                    codec_id: plan.preset.codec_id(),
                                     config: codec_config_ltvs(&plan, c),
                                 },
                             }
@@ -1222,7 +1263,26 @@ impl Unicast {
                     rtn_p_to_c: if c.source_ase.is_some() { rtn[1] } else { rtn[0] },
                 })
                 .collect(),
+            test_nse: 0,
+            test_ft: 0,
         };
+        // Game Mode: the CIS's flush timeout set (LE Set CIG Parameters
+        // Test), NSE as the controller's default unless a developer test
+        // asks (BLUECASTER_CIG_NSE)
+        if plan.preset.vendor.is_some() {
+            params.test_ft = game_flush_timeout();
+            params.test_nse =
+                std::env::var("BLUECASTER_CIG_NSE").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
+            tracing::info!(
+                "LE Audio: Game Mode CIG: flush timeout {} interval(s){}",
+                params.test_ft,
+                if params.test_nse > 0 {
+                    format!(", NSE {} (BLUECASTER_CIG_NSE)", params.test_nse)
+                } else {
+                    String::new()
+                }
+            );
+        }
         let mut status = env.cig_create(&params);
         let mut tries = 0;
         while status == ERROR_CODE_ACL_CONNECTION_ALREADY_EXISTS && tries < 3 {

@@ -93,6 +93,12 @@ pub use le_audio::broadcast::{
 /// The codec name the UI shows (v1)
 pub const CODEC_NAME: &str = "LC3 (LE Audio)";
 
+/// The codec name a stream reports: [`CODEC_NAME`], or a vendor codec's
+/// ("Game Mode (LE Audio)")
+fn codec_name(plan: &le_audio::plan::StreamPlan) -> String {
+    plan.preset.vendor.map_or_else(|| CODEC_NAME.into(), |v| format!("{} (LE Audio)", v.name))
+}
+
 /// The silence set of a plan for `BtHost::le_start_stream`: one encoded
 /// silent LC3 SDU per CIS
 pub fn le_silence_set(plan: &StreamPlan) -> SduSet {
@@ -212,6 +218,7 @@ impl LeAudioPath {
     pub(crate) fn capture_source(source: &SourceRequest) -> Result<Source, String> {
         match source {
             SourceRequest::TestTone => Ok(crate::measure::tone_source()),
+            SourceRequest::Received => Ok(Source::Received),
             SourceRequest::SystemLoopback => Ok(Source::SystemLoopback),
             SourceRequest::VirtualDevice { id, .. } if !id.is_empty() => Ok(Source::RenderDevice { id: id.clone() }),
             SourceRequest::VirtualDevice { .. } => Err("no virtual device selected".into()),
@@ -946,8 +953,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             inner.set_le_stream(Some(details));
             inner.mic_rates(plan.source.as_ref().map(|s| s.rates.clone()).unwrap_or_default());
             inner.stream_info(StreamInfo {
-                codec: CODEC_NAME.into(),
-                bitrate_kbps: plan.preset.kbps_per_channel() * channels,
+                codec: codec_name(plan),
+                bitrate_kbps: plan.sink_kbps(),
                 sample_rate: rate,
                 channels,
                 bits: 0,
@@ -2367,6 +2374,12 @@ fn connect_devices(
                     tracing::debug!("le connect: {target} failed after {} ms: {e}", t.elapsed().as_millis());
                     // At another address by now: looked for again
                     if e == bt_host::LE_NO_LINK && seen && attempt < LINK_TRIES && !stopped() {
+                        continue;
+                    }
+                    // Cut while the stored key secured it (the device busy
+                    // closing its classic link, a lost link): the key is
+                    // fine, once more
+                    if e.starts_with(bt_host::LE_SECURING_CUT) && attempt < LINK_TRIES && !stopped() {
                         continue;
                     }
                     // The device does not take the saved keys (paired with

@@ -266,6 +266,8 @@ impl Store {
                 snap.hid_rolled_back = rolled_back;
             }
             Event::HidHealth(v) => snap.hid_health = v,
+            Event::Sink(v) => snap.sink = v,
+            Event::Outputs(v) => snap.outputs = v,
             _ => return false,
         }
         true

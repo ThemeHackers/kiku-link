@@ -16,12 +16,14 @@ pub mod hid_host;
 pub mod home;
 pub mod measure;
 pub mod mixer;
+pub mod more_headphones;
 pub mod placeholder;
 pub mod receiver_test;
 pub mod service_addon;
 pub mod settings;
 pub mod setup;
 pub mod shared_radio;
+pub mod sink;
 pub mod status;
 pub mod tws;
 

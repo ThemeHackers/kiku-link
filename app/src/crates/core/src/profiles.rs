@@ -578,6 +578,9 @@ impl Profile {
                 auto_switch: self.auto_switch_device,
             },
             "app" => SourceRequest::Application { exe: self.app_exe.clone() },
+            // What the A2DP sink tool receives (developer mode; System
+            // Loopback without it, Settings::source_in_force)
+            "bluetooth" => SourceRequest::Received,
             // "loopback", "output" without a device (none chosen: the
             // default output), and v1's legacy "apo"
             _ => SourceRequest::SystemLoopback,
@@ -1592,6 +1595,13 @@ mod tests {
             [("{hifi}", "{vb}"), ("{hifi}", "{vb}"), ("{hifi}", "{vb}"), ("", "{voicemeeter}"), ("", "{vb}")]
         );
         assert_eq!(list[4].capture_mode, "app");
+    }
+
+    #[test]
+    fn the_bluetooth_mode_is_the_received_audio() {
+        let p = Profile { capture_mode: "bluetooth".into(), ..Profile::default() };
+        assert_eq!(p.source(), SourceRequest::Received);
+        assert_eq!(p.source().info().kind, "bluetooth");
     }
 
     #[test]

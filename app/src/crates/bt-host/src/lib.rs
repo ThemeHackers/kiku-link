@@ -34,6 +34,7 @@ pub mod link_keys;
 pub mod media;
 pub mod mediatek;
 mod mtk_debug_steps;
+pub mod outputs;
 pub mod probe;
 pub mod qualcomm;
 pub mod realtek_btnic;
@@ -41,6 +42,7 @@ pub mod rfcomm;
 pub mod script;
 pub mod sdp_services;
 mod shared;
+pub mod sink;
 pub mod stall_watch;
 pub mod stats;
 pub mod voice;
@@ -156,8 +158,11 @@ pub use driver_files::{LoadedFirmware, loaded_firmware, package_version as drive
 pub use events::{addr_str, parse_addr};
 pub use hid::{HidConfig, HidCounters, HidEvent, Passkey};
 pub use l2cap::{L2capAccept, L2capCloseReason, L2capError, L2capEvent, L2capOpened, L2capReply, L2capSink};
-pub use le::api::{LE_NO_ANSWER, LE_NO_LINK};
-pub use le::bap::{CigOverrides, set_buffer_margin, set_cig_overrides, set_realign_off};
+pub use le::api::{LE_NO_ANSWER, LE_NO_LINK, LE_SECURING_CUT};
+pub use le::bap::{
+    CigOverrides, GAME_FLUSH_TIMEOUT_DEFAULT, set_buffer_margin, set_cig_overrides, set_game_flush_timeout,
+    set_game_mode, set_realign_off,
+};
 pub use le::core::LeLinkParams;
 pub use le::gatt_cache as le_gatt_cache;
 pub use le::gatt_client::{GattChar as LeGattChar, GattService as LeGattService};
@@ -547,6 +552,8 @@ pub enum HostEvent {
     VoiceCodecs(Vec<&'static str>),
     /// A keyboard or mouse of the HID host (experimental)
     Hid(HidEvent),
+    /// The A2DP sink tool's state changed ([`BtHost::sink_state`])
+    Sink,
 }
 
 /// Settings and readings shared with the BTstack thread without locks
@@ -599,6 +606,22 @@ pub struct Reconnected {
     pub config: Configuration,
     /// Media payload size of the new stream (RTP header excluded)
     pub mtu: u16,
+}
+
+/// An authentication that failed because it collided with one the device
+/// started (Command Disallowed, LMP transaction collision), not because the
+/// device refused the link key
+fn auth_collision(status: u8) -> bool {
+    use btstack_sys::consts::{
+        ERROR_CODE_COMMAND_DISALLOWED, ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION,
+        ERROR_CODE_LMP_ERROR_TRANSACTION_COLLISION,
+    };
+    matches!(
+        status,
+        ERROR_CODE_COMMAND_DISALLOWED
+            | ERROR_CODE_LMP_ERROR_TRANSACTION_COLLISION
+            | ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -654,6 +677,8 @@ pub struct BtHost {
     hid_sink: Option<Arc<dyn hid_input::sink::InputSink>>,
     /// What the LE worker API reads without a round trip
     le: Arc<le::core::LeShared>,
+    /// More headphones (developer mode): the further headphones' slots
+    outputs: Arc<outputs::OutputsShared>,
 }
 
 /// The transport; `voice` (HostConfig::voice): USB carries SCO over
@@ -764,6 +789,7 @@ impl BtHost {
             None => (None, None),
         };
         let shared = Arc::new(Shared::default());
+        let outputs_shared = Arc::new(outputs::OutputsShared::default());
         let controls = Arc::new(Controls {
             volume: AtomicI32::new(-1),
             volume_request: AtomicI32::new(-1),
@@ -819,6 +845,7 @@ impl BtHost {
         let thread = {
             let (shared, controls, stats) = (shared.clone(), controls.clone(), stats.clone());
             let (le_shared, le_jobs) = (le_shared.clone(), jobs_tx.clone());
+            let outputs_app = outputs_shared.clone();
             let le_events = events_tx.clone();
             let hid_events = events_tx.clone();
             std::thread::Builder::new()
@@ -947,6 +974,7 @@ impl BtHost {
                             afh,
                             le,
                         );
+                        app.outputs = outputs::Outputs::new(outputs_app);
                         // What this start's loader reads (the Adapters page)
                         driver_files::reset_loaded();
                         let backend = backend(&transport, voice, on_shared_radio);
@@ -1040,6 +1068,7 @@ impl BtHost {
             hid_counters,
             hid_sink,
             le: le_shared,
+            outputs: outputs_shared,
         };
         Ok(host)
     }
@@ -1868,10 +1897,6 @@ impl BtHost {
         on_retry: &mut dyn FnMut(u32, u32),
         dropped: &mut Option<([u8; 16], i32)>,
     ) -> Result<RemoteCaps, ConnectFailure> {
-        use btstack_sys::consts::{
-            ERROR_CODE_COMMAND_DISALLOWED, ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION,
-            ERROR_CODE_LMP_ERROR_TRANSACTION_COLLISION,
-        };
         let mut repaired = false;
         let mut collided = false;
         let mut crossed = false;
@@ -1897,14 +1922,7 @@ impl BtHost {
             }
             if err == ConnectFailure::AuthFailed && !repaired {
                 let status = self.target_auth_status();
-                let collision = matches!(
-                    status,
-                    Some(
-                        ERROR_CODE_COMMAND_DISALLOWED
-                            | ERROR_CODE_LMP_ERROR_TRANSACTION_COLLISION
-                            | ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION
-                    )
-                );
+                let collision = status.is_some_and(auth_collision);
                 // The stored key encrypted the link: the device took it, and
                 // the failure came from the link going down (BTstack drops a
                 // link when the device's RFCOMM request reaches the host
@@ -2263,6 +2281,29 @@ impl BtHost {
             let (enabled, acl) = (app.setup.voice, app.hfp_acl);
             app.voice.set_max_codec(s, enabled, acl, max)
         });
+    }
+
+    /// Turns the A2DP sink tool on ([`sink`]): other devices can find the
+    /// PC for `setup.visible`, connect and stream to it; the media packets
+    /// go to `setup.media`. The source's state lives in the returned
+    /// [`sink::SinkShared`]. None when the stack did not answer.
+    pub fn sink_enable(&self, setup: sink::SinkSetup) -> Option<Arc<sink::SinkShared>> {
+        self.call(JOB_TIMEOUT, move |app, s| {
+            let events = app.events.clone();
+            app.sink.enable(s, setup, &events);
+            app.sink.shared.clone()
+        })
+    }
+
+    /// Turns the A2DP sink tool off: a source's connection closes, the
+    /// stack offers what it did before
+    pub fn sink_disable(&self) {
+        self.call(JOB_TIMEOUT, |app, s| app.sink.disable(s, app::CLASS_OF_DEVICE, app::TARGET_FEATURES));
+    }
+
+    /// The A2DP sink tool's state
+    pub fn sink_state(&self) -> Option<sink::SinkState> {
+        self.call(JOB_TIMEOUT, |app, _| app.sink.shared.state())
     }
 
     /// The stack offers HFP audio ([`HostConfig::voice`])
@@ -2696,12 +2737,56 @@ impl BtHost {
         });
         tracing::info!("reconnecting to {}", addr_str(&addr));
         tracing::debug!("reconnect: previous configuration {config:?}");
-        self.release_leftover_avdtp(addr);
-        let Ok(remote) = self.establish_and_wait(addr) else {
-            tracing::warn!("reconnection failed");
-            return Err(ReconnectError::Failed);
+        let remote = match self.establish_again(addr) {
+            Ok(remote) => remote,
+            // Issue #775: on the link headphones turned back on opened, every
+            // authentication of ours collided with theirs (EDIFIER W830NB,
+            // 0x2A three times). A link of our own, as Connect opens, works.
+            Err(ConnectFailure::AuthFailed) if let Some(status) = self.auth_collided() => {
+                tracing::warn!(
+                    "the device's authentication collided with ours (0x{status:02X}): reconnecting over a new link"
+                );
+                self.drop_acl_link(Duration::from_secs(5));
+                for _ in 0..10 {
+                    if self.shared.lock().cancel {
+                        return Err(ReconnectError::Failed);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                match self.establish_again(addr) {
+                    Ok(remote) => remote,
+                    Err(_) => {
+                        tracing::warn!("reconnection failed");
+                        return Err(ReconnectError::Failed);
+                    }
+                }
+            }
+            Err(_) => {
+                tracing::warn!("reconnection failed");
+                return Err(ReconnectError::Failed);
+            }
         };
         self.configure_and_start(remote, &config, rebuild)
+    }
+
+    /// The A2DP connection of a reconnect, over the link to `addr` that is up
+    /// or a new one
+    fn establish_again(&self, addr: [u8; 6]) -> Result<RemoteCaps, ConnectFailure> {
+        self.shared.update(|s| {
+            s.target_acl_handle = s.acl_link_to(&addr);
+            s.target_acl_down_reason = 0;
+            s.target_auth_status = None;
+            s.target_encrypted = false;
+        });
+        self.release_leftover_avdtp(addr);
+        self.establish_and_wait(addr)
+    }
+
+    /// The failed authentication on the link just tried collided with one
+    /// the device started (Command Disallowed, LMP transaction collision):
+    /// the link key is fine. Its HCI status, None for any other failure.
+    fn auth_collided(&self) -> Option<u8> {
+        self.target_auth_status().filter(|&s| auth_collision(s))
     }
 
     /// An A2DP connection the device opened itself, as headphones turned

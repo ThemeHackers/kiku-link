@@ -191,6 +191,7 @@ A codec passes when all of these hold:
 | `--le-audio [case ...]` | Run the LE Audio cases instead (default: all of them) |
 | `--auracast [case ...]` | Run the Auracast cases instead (default: all of them) |
 | `--scan [case ...]` | Run the device scan cases instead (`eir`, `name-request`) |
+| `--sink [case ...]` | Run the A2DP sink tool cases instead: a simulated phone replays each codec's stream to BlueCaster, plus volume, a stream to headphones at the same time, and BlueCaster to BlueCaster |
 | `--link [case ...]` | Run the link cases instead (`disconnect`, `device-link`, `device-a2dp`, `device-stream`, `restart-on-link`) |
 | `--duration <s>` | Seconds of streaming per codec (default 5) |
 | `--max-packet <bytes>` | Passed to BlueCaster (max media packet size, see [Usage](usage)) |

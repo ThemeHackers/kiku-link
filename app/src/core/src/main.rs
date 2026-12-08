@@ -52,6 +52,12 @@ fn main() {
     if args.first().map(String::as_str) == Some(agent::AGENT_ARG) {
         std::process::exit(agent::run(&args[1..]));
     }
+    // The A2DP sink tool on a second adapter (developer mode), started by a
+    // core: logs to its stderr, which that core writes into its own log
+    if args.first().map(String::as_str) == Some(bluecaster_core::sink_child::CHILD_ARG) {
+        logging::init_child();
+        std::process::exit(bluecaster_core::sink_child::run_child(&args[1..]));
+    }
     // Service mode's elevated helper: one request to the service, then
     // exit; neither logs nor the settings folder
     if args.first().map(String::as_str) == Some(request::REQUEST_ARG) {

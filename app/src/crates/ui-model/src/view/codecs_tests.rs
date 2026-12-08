@@ -115,6 +115,8 @@ fn snapshot() -> Snapshot {
         hid_checks: Vec::new(),
         hid_rolled_back: None,
         hid_health: None,
+        sink: None,
+        outputs: Vec::new(),
         service_mode: false,
     }
 }

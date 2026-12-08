@@ -9,8 +9,15 @@ publish.workspace = true
 [lib]
 name = "bluecaster_core"
 
+[features]
+default = ["le-game-codec"]
+# Game Mode (vendor codec, experimental): see bluecaster-core-exe
+le-game-codec = ["pipeline/le-game-codec"]
+
 [dependencies]
 bt-host.workspace = true
+# sink.rs: the A2DP sink tool's decoders (developer mode)
+a2dp-sink.workspace = true
 # LE Audio (experimental): plans, SDU sets, --le-sim-volume, the MCP backend
 le-audio.workspace = true
 hci-transport.workspace = true

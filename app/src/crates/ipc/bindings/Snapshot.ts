@@ -8,8 +8,10 @@ import type { HidDevice } from "./HidDevice";
 import type { HidHealth } from "./HidHealth";
 import type { HidPasskey } from "./HidPasskey";
 import type { HidRolledBack } from "./HidRolledBack";
+import type { OutputState } from "./OutputState";
 import type { Profile } from "./Profile";
 import type { Settings } from "./Settings";
+import type { SinkState } from "./SinkState";
 import type { StreamStatus } from "./StreamStatus";
 import type { UpdateState } from "./UpdateState";
 import type { VendorInfo } from "./VendorInfo";
@@ -94,6 +96,14 @@ hid_rolled_back: HidRolledBack | null,
  * to Windows; None: none ran yet
  */
 hid_health: HidHealth | null, 
+/**
+ * The A2DP sink tool (developer mode), while it is on
+ */
+sink: SinkState | null, 
+/**
+ * More headphones (developer mode): the ones added, in order
+ */
+outputs: Array<OutputState>, 
 /**
  * The core runs as a Windows service: its data folder is protected.
  * `config_dir` and `log_dir` are empty, results name files in the

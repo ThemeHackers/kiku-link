@@ -10,6 +10,13 @@ publish.workspace = true
 name = "bluecaster-core"
 path = "src/main.rs"
 
+[features]
+default = ["le-game-codec"]
+# Game Mode (vendor codec, experimental): the le-game-codec crate's encoder.
+# On by default; the app offers it only while its Developer setting is on
+# (off by default). --no-default-features builds without it
+le-game-codec = ["bluecaster-core/le-game-codec", "pipeline/le-game-codec"]
+
 [dependencies]
 bluecaster-core.workspace = true
 bt-host.workspace = true

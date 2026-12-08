@@ -20,7 +20,10 @@ Error (0x0E) in QoS Configured, as Pixel Buds Pro 2 did while their classic
 link was up: the CIG is set but no CIS was ever created.
 --reject-game-enable: only an Enable with the Game context is rejected that
 way (a headset that has Game available but does not take it next to its
-microphone).
+microphone). --game-codec: a second sink PAC record, Game Mode's vendor
+codec (FF 0A00 0200: 48 kHz, the sink's channel counts, 20-500 octets,
+preferred context Game) as gaming headsets (MR268) list it; BlueCaster
+built with the le-game-codec feature streams it with --le-game-mode.
 """
 
 import asyncio
@@ -61,6 +64,22 @@ def add_arguments(parser):
                         help='reject every Enable with Unspecified Error (0x0E)')
     parser.add_argument('--reject-game-enable', action='store_true',
                         help='reject an Enable with the Game context with Unspecified Error (0x0E)')
+    parser.add_argument('--game-codec', action='store_true',
+                        help="also list Game Mode's vendor codec (FF 0A00 0200) in the sink PACs")
+
+
+def game_codec_record(sink):
+    """Game Mode's sink PAC record (vendor codec FF 0A00 0200) as MR268
+    lists it: LTVs of the standard types, metadata Preferred Audio Contexts
+    Game"""
+    counts = 0
+    for n in sink.channel_counts:
+        counts |= 1 << (n - 1)
+    caps = bytes([0x03, 0x01, 0x80, 0x00,          # sampling frequencies: 48 kHz
+                  0x02, 0x03, counts,              # channel counts
+                  0x05, 0x04, 0x14, 0x00, 0xF4, 0x01])   # octets 20-500
+    return PacRecord.from_bytes(
+        bytes([0xFF, 0x0A, 0x00, 0x02, 0x00, len(caps)]) + caps + bytes([0x04, 0x03, 0x01, 0x08, 0x00]))
 
 
 def patch_release(sink, ascs, ase, wait_for_cis):
@@ -169,7 +188,7 @@ def configure_sink(sink, args):
     pacs = PublishedAudioCapabilitiesService(
         supported_sink_context=CONTEXTS,
         available_sink_context=ContextType.PROHIBITED if later else CONTEXTS,
-        sink_pac=[record],
+        sink_pac=[record] + ([game_codec_record(sink)] if getattr(args, 'game_codec', False) else []),
         sink_audio_locations=AudioLocation(sink.locations),
         **pacs_args,
     )

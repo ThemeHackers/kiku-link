@@ -467,6 +467,13 @@ pub struct DevDebug {
     /// A stream with the microphone that failed is retried without it on
     /// the same link instead of a new one
     pub le_mic_retry_same_link: bool,
+    /// Game Mode (vendor codec, experimental) is offered to headphones that
+    /// list it, as their own preset; only in a build with the le-game-codec
+    /// feature (the setting does nothing otherwise)
+    pub le_game_mode: bool,
+    /// Game Mode's flush timeout C->P: the ISO intervals an SDU may be sent
+    /// in (1..=8); 0: the default (bt_host::GAME_FLUSH_TIMEOUT_DEFAULT)
+    pub le_game_flush_timeout: u8,
 }
 
 impl DevDebug {
@@ -746,6 +753,12 @@ impl Settings {
         self.debug_mode && self.dev_features.developer_codecs
     }
 
+    /// More headphones (Developer > Tools): further headphones may be added
+    /// to a stream
+    pub fn multi_output(&self) -> bool {
+        self.debug_mode && self.dev_features.multi_output
+    }
+
     /// The experimental AFH blend modes run (else they run as Auto)
     pub fn afh_blend(&self) -> bool {
         self.debug_mode && self.dev_features.afh_blend
@@ -764,10 +777,12 @@ impl Settings {
     }
 
     /// A profile's source with the default output switch in force
-    /// ([`Settings::default_device_switch`])
+    /// ([`Settings::default_device_switch`]); the received audio only in
+    /// developer mode (System Loopback without it)
     pub fn source_in_force(&self, source: crate::stream::SourceRequest) -> crate::stream::SourceRequest {
-        use crate::stream::SourceRequest::{OutputDevice, VirtualDevice};
+        use crate::stream::SourceRequest::{OutputDevice, Received, SystemLoopback, VirtualDevice};
         match source {
+            Received if !self.debug_mode => SystemLoopback,
             VirtualDevice { id, name, auto_switch } => {
                 VirtualDevice { id, name, auto_switch: self.default_device_switch(auto_switch) }
             }
@@ -934,6 +949,15 @@ mod tests {
         assert!(s.default_device_switch(true));
         assert_eq!(s.source_in_force(off()), off());
         assert_eq!(s.source_in_force(out_off()), out_off());
+    }
+
+    #[test]
+    fn the_received_audio_is_a_source_only_in_developer_mode() {
+        use crate::stream::SourceRequest;
+        let mut s = Settings::default();
+        assert_eq!(s.source_in_force(SourceRequest::Received), SourceRequest::SystemLoopback);
+        s.debug_mode = true;
+        assert_eq!(s.source_in_force(SourceRequest::Received), SourceRequest::Received);
     }
 
     #[test]

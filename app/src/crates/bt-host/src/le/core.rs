@@ -2276,10 +2276,13 @@ impl<'a> LeCtx<'a> {
                         );
                     }
                     ReencryptionFailure::Transient => {
+                        // BTstack reports any disconnection during the
+                        // procedure as 0x13, its SM timeout as 0x08: no
+                        // word from the device on its key
                         tracing::warn!(
                             "LE Audio: encryption with the stored key did not complete (0x{status:02x}): bond kept"
                         );
-                        self.fail_connect(id, format!("encryption failed (0x{status:02x})"));
+                        self.fail_connect(id, format!("{} (0x{status:02x})", super::api::LE_SECURING_CUT));
                         return;
                     }
                 }
@@ -2333,9 +2336,19 @@ impl<'a> LeCtx<'a> {
             });
         }
         let (packet_length, packet_count) = self.iso_buffers();
+        // Game Mode (vendor codec, experimental) only while allowed (a build
+        // with its encoder and the Developer setting on, or a replay), and
+        // only by name: a device's own preset or --le-preset game_48; never
+        // planned on its own
+        let mut presets = self.presets().clone();
+        if crate::le::bap::game_mode() {
+            for p in le_audio::presets::game_presets() {
+                presets.add(p);
+            }
+        }
         *self.core.shared.supported_presets.lock().unwrap_or_else(|e| e.into_inner()) =
-            le_audio::plan::supported_presets(&devs, self.presets());
-        let plan = plan_stream(&devs, request, self.presets(), IsoLimits { packet_length, packet_count });
+            le_audio::plan::supported_presets(&devs, &presets);
+        let plan = plan_stream(&devs, request, &presets, IsoLimits { packet_length, packet_count });
         tracing::debug!(
             "LE Audio: plan for devices {:?} ({request:?}, ISO {packet_count} x {packet_length}): {plan:?}",
             ids.iter().map(|i| i.0).collect::<Vec<_>>()

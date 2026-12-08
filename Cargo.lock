@@ -3,6 +3,19 @@
 version = 4
 
 [[package]]
+name = "a2dp-sink"
+version = "3.1.3"
+dependencies = [
+ "btstack-sys",
+ "codec",
+ "fdkaac-sys",
+ "openaptx-sys",
+ "opus-sys",
+ "ssc-sys",
+ "tracing",
+]
+
+[[package]]
 name = "accesskit"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -736,6 +749,7 @@ dependencies = [
 name = "bluecaster-core"
 version = "3.1.3"
 dependencies = [
+ "a2dp-sink",
  "audio-capture",
  "bt-host",
  "codec",
@@ -4663,6 +4677,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "le-game-codec"
+version = "3.1.3"
+
+[[package]]
 name = "lebe"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6249,6 +6267,7 @@ dependencies = [
  "codec",
  "dsp",
  "le-audio",
+ "le-game-codec",
  "proptest",
  "rtrb",
  "tracing",

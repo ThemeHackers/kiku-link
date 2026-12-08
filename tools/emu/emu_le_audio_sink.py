@@ -36,6 +36,12 @@ Layouts (--layout):
 link went down); READY then lists their current RPAs, not the public
 (identity) addresses.
 
+--phone REPLAY: a phone (emu_phone.py) streams the replay over A2DP to
+BlueCaster's A2DP sink tool beside the LE Audio side (a broadcast of what it
+receives); its lines start with 'phone:'. With --second-port PORT a second
+BlueCaster controller (classic, for the tool on a second adapter) is served
+over that port; --phone-to-second sends the phone's stream to it.
+
 Run with the Python of the tools/emu virtual environment (see setup_env.py).
 Prints "READY <host:port> sinks=<addr>[,<addr>]" once BlueCaster can connect;
 stops on SIGTERM / Ctrl+C.
@@ -80,16 +86,46 @@ def capture_path(base, index):
     return f'{root}-{index + 1}{ext}'
 
 
+async def start_phone(link, args):
+    """--phone: a phone streaming to BlueCaster's A2DP sink tool"""
+    import emu_phone
+    from emu_sink import BLUECASTER2_ADDRESS, EmuController, PacketLoggerSnooper
+    target = BLUECASTER2_ADDRESS if args.phone_to_second else BLUECASTER_ADDRESS
+    await emu_phone.start_phone(link, EmuController, args.phone, target, args.phone_delay,
+                                args.phone_capture, PacketLoggerSnooper)
+
+
+async def start_second(link, args):
+    """--second-port: a second BlueCaster controller (the A2DP sink tool's
+    own adapter), BR/EDR as a real adapter"""
+    from emu_sink import BLUECASTER2_ADDRESS, DUAL_MODE_FEATURES, EmuController
+    transport2 = await open_transport(f'tcp-server:127.0.0.1:{args.second_port}')
+    second = EmuController('BlueCaster2', host_source=transport2.source, host_sink=transport2.sink,
+                           link=link, public_address=BLUECASTER2_ADDRESS)
+    second.lmp_features = DUAL_MODE_FEATURES
+
+
 async def main(args):
     link = LeLocalLink()
     transport = await open_transport(f'tcp-server:127.0.0.1:{args.port}')
-    (BroadcastController if args.layout.startswith('auracast') else LeEmuController)(
+    bluecaster = (BroadcastController if args.layout.startswith('auracast') else LeEmuController)(
         'BlueCaster',
         host_source=transport.source,
         host_sink=transport.sink,
         link=link,
         public_address=BLUECASTER_ADDRESS,
     )
+    if args.digest_seq is not None:
+        broadcast_sink.DIGEST_SEQ = args.digest_seq
+    if args.second_port:
+        await start_second(link, args)
+    if args.phone:
+        if not args.phone_to_second:
+            # BTstack makes the PC discoverable only on a controller that
+            # lists BR/EDR, as a real adapter
+            from emu_sink import DUAL_MODE_FEATURES
+            bluecaster.lmp_features = DUAL_MODE_FEATURES
+        await start_phone(link, args)
     follow = [' L', ' R'] if args.layout == 'auracast-split' else args.follow
     if args.layout.startswith('auracast') and follow:
         if len(follow) > len(SINK_ADDRESSES):
@@ -145,6 +181,17 @@ if __name__ == '__main__':
                         help='auracast: the Broadcast_Code the sink syncs to the BIG with (UTF-8, at most 16 bytes)')
     parser.add_argument('--follow', nargs='+', metavar='SUFFIX', default=[],
                         help='auracast: one sink per suffix, each following the broadcast whose name ends with it')
+    parser.add_argument('--phone', metavar='REPLAY',
+                        help='a phone streaming this replay (emu_phone.py) to the A2DP sink tool of BlueCaster')
+    parser.add_argument('--phone-delay', type=float, default=1.0, metavar='S',
+                        help='with --phone: seconds before the phone connects')
+    parser.add_argument('--phone-capture', help='with --phone: PacketLogger capture of the phone')
+    parser.add_argument('--second-port', type=int, metavar='PORT',
+                        help='a second BlueCaster controller (classic) over this TCP port')
+    parser.add_argument('--phone-to-second', action='store_true',
+                        help='with --phone and --second-port: the phone streams to the second controller')
+    parser.add_argument('--digest-seq', type=int, metavar='SEQ',
+                        help='auracast: the sequence number of the SDU whose digest each BIS logs (default 300)')
     le_audio.add_arguments(parser)
     bumble.logging.setup_basic_logging(parser.parse_known_args()[0].log_level)
     logging.getLogger('emu_le_audio').setLevel(logging.INFO)

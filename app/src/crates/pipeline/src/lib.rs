@@ -17,6 +17,7 @@ pub mod convert;
 pub mod crossfeed;
 pub mod eq;
 pub mod gain;
+mod game;
 pub mod le;
 pub mod le_rx;
 pub mod measure;
@@ -32,6 +33,7 @@ use bt_host::{LinkStats, LiveCodec, MediaSink};
 use codec::{CodecKind, Encoder, Pcm, PcmFormat};
 
 pub use convert::SampleType;
+pub use game::set_tuning as set_game_tuning;
 use packetizer::Packetizer;
 
 /// Format of the captured audio as it arrives

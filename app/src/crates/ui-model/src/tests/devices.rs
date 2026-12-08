@@ -114,9 +114,23 @@ fn leaves_the_16_channel_cable_and_the_microphones_cable_out_unless_chosen_or_al
 // ---- DeviceSettings: the one list ----
 
 #[test]
+fn the_received_audio_is_offered_in_developer_mode_and_while_chosen() {
+    let list = devices();
+    let lists = |received| AudioLists { devices: Some(&list), listed: true, apps: None, apps_ok: true, received };
+    let has =
+        |p: &Profile, received| device_sources(p, lists(received), false, "").iter().any(|o| o.value == "bluetooth");
+    assert!(!has(&sample_profile(), false));
+    assert!(has(&sample_profile(), true));
+    let chosen = with_capture(&sample_profile(), "bluetooth", &list, &[]);
+    assert_eq!((chosen.capture_mode.as_str(), capture_value(&chosen).as_str()), ("bluetooth", "bluetooth"));
+    assert!(has(&chosen, false));
+    assert_eq!(capture_hint("bluetooth"), t("capture.hint_bluetooth"));
+}
+
+#[test]
 fn lists_the_default_output_first_and_says_when_nothing_plays() {
     let list = devices();
-    let lists = AudioLists { devices: Some(&list), listed: true, apps: Some(&[]), apps_ok: true };
+    let lists = AudioLists { devices: Some(&list), listed: true, apps: Some(&[]), apps_ok: true, received: false };
     let o = device_sources(&sample_profile(), lists, false, "");
     assert_eq!(o[0].value, "loopback");
     assert!(o[0].group.is_none());
@@ -124,11 +138,11 @@ fn lists_the_default_output_first_and_says_when_nothing_plays() {
     assert_eq!((last.value.as_str(), last.disabled), ("app:", true));
     // No virtual device at all: VB-Cable's line, disabled
     let real = vec![audio_device("spk", "Speakers", true, false)];
-    let lists = AudioLists { devices: Some(&real), listed: true, apps: None, apps_ok: true };
+    let lists = AudioLists { devices: Some(&real), listed: true, apps: None, apps_ok: true, received: false };
     let o = device_sources(&sample_profile(), lists, false, "");
     assert!(o.iter().any(|x| x.value == "virtual:" && x.disabled));
     // Not read: no such line
-    let lists = AudioLists { devices: Some(&real), listed: false, apps: None, apps_ok: true };
+    let lists = AudioLists { devices: Some(&real), listed: false, apps: None, apps_ok: true, received: false };
     assert!(!device_sources(&sample_profile(), lists, false, "").iter().any(|x| x.value == "virtual:"));
 }
 

@@ -93,6 +93,14 @@ Turning developer mode off restores the defaults.
 
 Streams to the measuring receiver on another PC, and compares what was sent with what arrived (see [Peer Receiver Test](#receiver)).
 
+### A2DP sink {#developer-sink}
+
+Plays a phone or another PC through this PC, as a Bluetooth speaker does (see [A2DP Sink](#a2dp-sink)).
+
+### More headphones {#developer-more-headphones}
+
+Plays the stream on more headphones at the same time (see [More Headphones](#more-headphones)).
+
 ### Chip {#developer-chip}
 
 - Runs a chip script on an adapter with WinUSB: requests to the chip, typed in or loaded from a file.
@@ -396,6 +404,68 @@ Notes:
 - While the tool runs, the receiver's adapter is not available to that PC's own Bluetooth stack.
 - Discovery uses a UDP broadcast on port 51201, so both PCs must be on the same network segment. Otherwise, enter the address.
 - See `tools/linux_sink/README.md` for all options and the statistics protocol.
+
+## A2DP Sink {#a2dp-sink}
+
+A phone or another PC streams to BlueCaster, and the audio plays on a Windows output.
+
+- Turn on **Developer > Features > A2DP sink**, then turn on **Receive audio** in **Tools > A2DP sink**.
+- For 3 minutes, other devices find the PC as an audio receiver. Pair and connect from the phone. A device that paired before can connect later while the tool is on.
+- Choose the output in the tool. The default output is used otherwise.
+- The phone's volume sets the playback volume (AVRCP absolute volume).
+- The codecs: SBC (with SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 and SSC. BlueCaster has no decoder for LDAC, LHDC V5 or aptX Adaptive, so it doesn't offer them.
+- A stream to headphones keeps running while the tool receives. Both share one adapter's airtime: with a high bit rate codec on both, either stream may stutter. A lower quality for the headphones helps, or a [second adapter](#a2dp-sink-second-adapter).
+- Turning the tool off disconnects the device and makes the PC undiscoverable again. Restarting BlueCaster or Bluetooth turns it off too.
+- The phone's clock never runs exactly at the PC's. BlueCaster plays a little faster or slower to keep the buffer level, without dropping or repeating samples. **Clock correction** shows by how much, in ppm.
+- The tool shows the codec, bit rate, volume, buffer, and counts of lost packets, underruns (audio that came too late) and decoder errors.
+
+From the command line: `bluecaster-core.exe --cli --a2dp-sink`, optionally with `--sink-output <file>.wav` or beside a stream (`-d <address>`).
+
+{: .warning }
+While the tool is on, any nearby device can pair with the PC without a confirmation. Turn it off when you're done.
+
+### Sending the received audio on {#a2dp-sink-relay}
+
+The received audio can be the source of a stream, so a phone plays through BlueCaster to headphones or to an Auracast broadcast. This works for a phone without LE Audio too.
+
+- On **Audio Devices**, choose **Received over Bluetooth** as the device's source. For a broadcast, choose it as the source on the **Auracast** tab.
+- The audio goes to the stream directly, not through a Windows device. While a stream uses it, the PC's output doesn't play it.
+- The stream sends silence while nothing is received, and keeps running.
+- When the phone's sample rate differs from the stream's, BlueCaster converts it. BlueCaster also follows the phone's clock, so the buffer stays at about 80 ms.
+- The audio is decoded and encoded again. The delay adds up: the phone's link, the 80 ms buffer, then the headphones' or the broadcast's own delay.
+- Outside developer mode, a device with this source sends what Windows plays instead.
+- This works with the tool on a [second adapter](#a2dp-sink-second-adapter) too. Receiving and sending then each have a radio of their own.
+
+From the command line: add `-m bluetooth` to `--a2dp-sink -d <address>` or to `--a2dp-sink --auracast <name>`.
+
+### On a second adapter {#a2dp-sink-second-adapter}
+
+Receiving on a second USB adapter gives receiving and the stream to headphones a radio each. The second adapter must use WinUSB.
+
+- Choose the adapter under **Adapter for receiving**. The list appears only while a second adapter is on WinUSB. **Same as for headphones** is the default.
+- **Adapter for headphones** shows the adapter the headphones use.
+- The second adapter runs in a process of its own while the tool is on. BlueCaster's own Bluetooth stays off that adapter until the tool is turned off.
+- A phone pairs with the second adapter separately. These pairings are kept in `sink-adapter\pairing\`, apart from your headphones' pairings.
+- Turning the tool off or exiting BlueCaster ends that process. If the process stops unexpectedly, the tool turns off and the headphones keep playing.
+- Two adapters next to each other still share the 2.4 GHz band. A USB extension cable helps to put some distance between them.
+- This hasn't been tested with two real adapters yet.
+
+From the command line: add `--sink-adapter <instance ID>` to `--a2dp-sink`. The instance ID is the one `-u` takes.
+## More Headphones {#more-headphones}
+
+Windows audio plays on up to 3 more headphones at once, alongside the stream's own headphones (A2DP only).
+
+- Turn on **Developer > Features > More headphones**, then choose **Add** next to the saved headphones you want in **Tools > More headphones**.
+- Added headphones connect whenever a stream is running. They reconnect automatically after being turned off or going out of range. **Remove** disconnects them.
+- Added headphones each use their own codec: the best one they support, as Auto would pick it. They use the stream's sample rate if the codec supports it; otherwise BlueCaster resamples the audio.
+- Added headphones each have their own send queue, ABR and stale-audio drops (see [Stale Audio](#stale-audio)). The stream's own settings (EQ, crossfeed, Swap L/R, volume sync) apply only to the stream's headphones. Headphones you add keep their own volume.
+- **Alignment.** Headphones play each packet a short time after it arrives, and many report this delay (**Device delay** on Diagnostics). BlueCaster sends audio later to headphones with a shorter delay, so all of them play together if their reports are accurate. The tool shows this extra delay as **Sync delay**. If some headphones report the wrong delay, use **Offset** to make them play earlier or later.
+- If added headphones have a longer delay than the stream's own headphones, BlueCaster delays the stream's headphones to match, so their audio pauses once.
+- **Airtime.** One adapter carries every stream. Two streams of SBC or AAC fit on a good link; high bit rate codecs (LDAC, LHDC V5, aptX HD) on two or more headphones may not. A stream that can't keep up drops old audio, and ABR lowers its bit rate if the codec supports ABR. BlueCaster doesn't divide the airtime between the streams.
+- The A2DP sink tool can run at the same time: a phone that connects to the PC goes to the sink tool, and headphones that BlueCaster connects go to the streams.
+- Doesn't work with LE Audio streams. Headset mode (the voice link) pauses the added headphones along with the stream.
+
+From the command line: `bluecaster-core.exe --cli -d <address> --also <address>[,<address>]`, with `--also-at`, `--also-for` and `--also-offset` (see `--help`).
 
 ## Services and Pairing Keys {#shared-pairing}
 

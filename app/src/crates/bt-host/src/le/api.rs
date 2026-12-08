@@ -37,6 +37,9 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(8);
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// [`BtHost::le_connect_within`]: the link did not come up
 pub const LE_NO_LINK: &str = "no answer at that address";
+/// [`BtHost::le_connect_within`]: the link went down (or SM timed out)
+/// while the stored key secured it: the bond is fine, another try may do
+pub const LE_SECURING_CUT: &str = "the link went down while it was being secured";
 /// [`BtHost::le_read`]: the device is gone or gave no answer (not an ATT
 /// error)
 pub const LE_NO_ANSWER: u8 = 0xFF;
@@ -442,6 +445,12 @@ impl BtHost {
             let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
             q.set_prefill_extra(super::bap::buffer_margin());
             q.configure(queue_depth(iso_count, sending).max(1), silence(&plan));
+            // A vendor codec's developer replay: its frames in place of the
+            // audio, one per SDU interval
+            if let Some(feed) = le_audio::replay::feed_for(&plan) {
+                tracing::info!("LE Audio: sending the replay's {} SDU sets in place of the audio", feed.len());
+                q.set_feed(feed);
+            }
         }
         // Those the plan streams to (one gone meanwhile is left out)
         devices.retain(|d| plan.cis.iter().any(|c| c.device_id == d.0));
