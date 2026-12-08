@@ -95,6 +95,21 @@ media_keys: boolean,
  */
 auto_reconnect: boolean, 
 /**
+ * Also page the headphones again after they disconnect and stay paired,
+ * instead of only waiting for them to connect to the PC. Off by default.
+ */
+auto_connect_paired: boolean, 
+/**
+ * The output device that plays when the headphones disconnect: its
+ * Windows endpoint id, empty for none. KikuLink makes it Windows'
+ * default output when the headphones go away.
+ */
+fallback_output_id: string, 
+/**
+ * Its friendly name, for display while the device is missing
+ */
+fallback_output_name: string, 
+/**
  * Enable automatic alerts when Bluetooth signal strength becomes weak
  */
 signal_alert_enabled: boolean, 

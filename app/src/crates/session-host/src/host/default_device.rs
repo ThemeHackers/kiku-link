@@ -85,6 +85,8 @@ pub enum Request {
     /// Makes `id` the default output again; nothing held any more. Reply
     /// as for `switch_render`
     RestoreRender { id: String },
+    /// Drops the held output restore without changing the default device
+    ClearRenderHold,
     /// Reply: `Option<String>`
     DefaultCapture { role: Role },
     /// The recording side of a render endpoint. Reply: `Option<String>`
@@ -117,6 +119,8 @@ pub trait DefaultDeviceHost {
     fn switch_render_default(&self, to: &str, restore: Option<&str>) -> Result<(), CaptureError>;
     /// Makes `id` the default output device again, ending the switch
     fn restore_render_default(&self, id: &str) -> Result<(), CaptureError>;
+    /// Clears any held output restore without changing Windows' default device
+    fn clear_render_hold(&self);
     /// The default input device's ID for `role`
     fn default_capture_device(&self, role: EndpointRole) -> Option<String>;
     /// The capture endpoint paired with the render endpoint `render_id`
@@ -137,6 +141,8 @@ impl DefaultDeviceHost for LocalHost {
     fn restore_render_default(&self, id: &str) -> Result<(), CaptureError> {
         audio_capture::set_default_render_device(id)
     }
+
+    fn clear_render_hold(&self) {}
 
     fn default_capture_device(&self, role: EndpointRole) -> Option<String> {
         audio_capture::default_capture_device(role)
@@ -213,6 +219,12 @@ impl Mirror {
             self.lost_restore = Some(id.to_string());
         }
         unit(r)
+    }
+
+    fn clear_render(&mut self, agent: &dyn Agent) {
+        self.render = None;
+        self.lost_restore = None;
+        let _ = agent.call(&Request::ClearRenderHold);
     }
 
     fn set_capture(&mut self, agent: &dyn Agent, id: &str, role: Role) -> Result<(), CaptureError> {
@@ -335,6 +347,13 @@ impl DefaultDeviceHost for RemoteHost {
         self.mirror(|m, a| m.restore_render(a, id))
     }
 
+    fn clear_render_hold(&self) {
+        let _ = self.mirror(|m, a| {
+            m.clear_render(a);
+            Ok(())
+        });
+    }
+
     fn default_capture_device(&self, role: EndpointRole) -> Option<String> {
         let request = Request::DefaultCapture { role: role.into() };
         HubAgent(&self.hub).call(&request).and_then(decode_reply).unwrap_or_else(|e| {
@@ -375,6 +394,11 @@ pub fn switch_render_default(to: &str, restore: Option<&str>) -> Result<(), Capt
 /// [`DefaultDeviceHost::restore_render_default`] of this process's host
 pub fn restore_render_default(id: &str) -> Result<(), CaptureError> {
     DefaultDeviceHost::restore_render_default(crate::host(), id)
+}
+
+/// [`DefaultDeviceHost::clear_render_hold`] of this process's host
+pub fn clear_render_hold() {
+    DefaultDeviceHost::clear_render_hold(crate::host())
 }
 
 /// A restore of the default output that no agent got yet (the agent was
@@ -543,5 +567,20 @@ mod tests {
         // It got to the agent: no restore left for the next one
         assert!(m.restore_render(&Refuses, "{a}").is_err());
         assert_eq!(m.lost_restore, None);
+    }
+
+    #[test]
+    fn clear_render_drops_held_and_lost_restore() {
+        let mut m = Mirror::default();
+        m.switch_render(&Fake::default(), "{bt}", Some("{speakers}")).unwrap();
+        assert!(m.restore_render(&lost(), "{speakers}").is_err());
+        assert!(m.lost_restore.is_some());
+        let agent = Fake::default();
+        m.clear_render(&agent);
+        assert_eq!(*agent.sent.borrow(), [Request::ClearRenderHold]);
+        assert_eq!(m, Mirror::default());
+        let next = Fake::default();
+        m.resync(&next);
+        assert!(next.sent.borrow().is_empty());
     }
 }

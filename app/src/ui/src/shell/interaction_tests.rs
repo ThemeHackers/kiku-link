@@ -869,3 +869,49 @@ fn opacity_slider_saves_on_release_and_recovers_from_failure(cx: &mut TestAppCon
         "expected palette surface alpha to remain at {before_fail_alpha}, got {surface_alpha}"
     );
 }
+
+#[gpui_kit::test]
+fn devices_fallback_output_shows_missing_name_and_disables_auto_connect_when_reconnect_off(cx: &mut TestAppContext) {
+    let mut s = snapshot();
+    s["settings"]["setup_done"] = json!(true);
+    s["settings"]["cables_dialog_shown"] = json!(true);
+    s["settings"]["fallback_output_id"] = json!("{missing-spk}");
+    s["settings"]["fallback_output_name"] = json!("USB Speakers");
+    s["settings"]["auto_reconnect"] = json!(false);
+    s["settings"]["auto_connect_paired"] = json!(false);
+    let mut h = Harness::start(cx, s);
+    h.answer(
+        "audio.devices",
+        Answer::Ok(json!([{"id": "{spk}", "name": "Realtek Speakers", "is_default": false, "is_virtual": false}])),
+    );
+    cx.update(|cx| {
+        crate::bind_shortcuts(cx);
+        app::navigate(RouteName::Devices, cx);
+    });
+    let (w, _) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| MainWindow::new(window, cx)));
+    h.settle(cx);
+
+    // Disabled while auto_reconnect is off: clicking does not call settings.set
+    assert_eq!(h.on(cx, w, |window, _| window.find("auto-connect-paired").disabled()), Some(true));
+    h.on(cx, w, |window, cx| window.click("auto-connect-paired", cx));
+    h.settle(cx);
+    assert!(h.calls("settings.set").is_empty());
+
+    // Turning auto_reconnect on enables auto-connect-paired
+    h.edit(cx, |s| s["settings"]["auto_reconnect"] = json!(true));
+    assert_eq!(h.on(cx, w, |window, _| window.find("auto-connect-paired").disabled()), None);
+    h.on(cx, w, |window, cx| window.click("auto-connect-paired", cx));
+    h.settle(cx);
+    assert_eq!(h.calls("settings.set").last().unwrap()["settings"]["auto_connect_paired"], json!(true));
+
+    // Selecting a connected fallback output saves both id and name
+    h.on(cx, w, |window, cx| window.click("fallback-output", cx));
+    h.settle(cx);
+    let choice_pos = h.on(cx, w, |window, _| window.within("popup-menu").find_all("choice")[2].bounds().center());
+    h.on(cx, w, |window, cx| crate::testing::click_at(window, choice_pos, cx));
+    h.settle(cx);
+    let calls = h.calls("settings.set");
+    let saved = &calls.last().unwrap()["settings"];
+    assert_eq!(saved["fallback_output_id"], json!("{spk}"));
+    assert_eq!(saved["fallback_output_name"], json!("Realtek Speakers"));
+}

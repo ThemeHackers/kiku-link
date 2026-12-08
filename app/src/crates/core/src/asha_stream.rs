@@ -110,7 +110,7 @@ fn set_up(host: &Arc<BtHost>, req: &StreamRequest, stopped: &dyn Fn() -> bool) -
     host.asha_volume_targets(stream.volume_targets(), volume);
     let default = match req.source.default_switch_device() {
         Some((id, name)) => DefaultDeviceGuard::switch_to(id, name),
-        None => DefaultDeviceGuard(None),
+        None => DefaultDeviceGuard::none(),
     };
     match AshaAudioPath::start(&req.source, &stream, host.stats().clone()) {
         Ok(audio) => Ok(Playing { stream, audio, alone, _default: default }),
@@ -240,10 +240,14 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         }
         // A hearing aid (or the capture) went away
         tracing::warn!("ASHA: the stream was lost");
-        if let Some(p) = playing.take() {
+        let auto_reconnect = inner.auto_reconnect();
+        if let Some(mut p) = playing.take() {
+            if !auto_reconnect {
+                inner.hold_default_for_disconnect(p._default.take_for_disconnect());
+            }
             tear_down(&host, p);
         }
-        if !inner.auto_reconnect() {
+        if !auto_reconnect {
             inner.notify(StreamState::Idle, Msg::new("status.device_off"));
             reported = true;
             break 'session;

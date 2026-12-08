@@ -1018,11 +1018,28 @@ fn restart_pipeline(
     Ok(())
 }
 
+/// Held default-output switch while a stream ran: handed across disconnect
+/// notifications so the core can decide between keeping a user-picked device,
+/// switching to a fallback output, or restoring `restore`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DefaultHold {
+    pub to: String,
+    pub restore: String,
+}
+
 /// Restores the default output device when the session ends (virtual or
 /// output device mode switched it)
-pub(crate) struct DefaultDeviceGuard(pub(crate) Option<String>);
+pub(crate) struct DefaultDeviceGuard(pub(crate) Option<DefaultHold>);
 
 impl DefaultDeviceGuard {
+    pub(crate) const fn none() -> Self {
+        DefaultDeviceGuard(None)
+    }
+
+    pub(crate) fn take_for_disconnect(&mut self) -> Option<DefaultHold> {
+        self.0.take()
+    }
+
     /// Follows the session's source: its device becomes the default output
     /// when it asks for that, keeping the device to restore; any other source
     /// plays through the device from before, restored now. Before the source
@@ -1030,10 +1047,10 @@ impl DefaultDeviceGuard {
     pub(crate) fn follow(&mut self, source: &SourceRequest) {
         match source.default_switch_device() {
             Some((id, name)) => {
-                let keep = self.0.take();
+                let keep = self.0.take().map(|h| h.restore);
                 *self = DefaultDeviceGuard::switch_keeping(id, name, keep);
             }
-            None => *self = DefaultDeviceGuard(None),
+            None => *self = DefaultDeviceGuard::none(),
         }
     }
 
@@ -1068,7 +1085,7 @@ impl DefaultDeviceGuard {
         if let Err(e) = session_host::default_device::switch_render_default(id, restore.as_deref()) {
             tracing::warn!("failed to make {name} the default output device: {e}");
         }
-        DefaultDeviceGuard(restore)
+        DefaultDeviceGuard(restore.map(|restore| DefaultHold { to: id.to_string(), restore }))
     }
 }
 
@@ -1176,14 +1193,26 @@ impl DiscontinuityLog {
 
 impl Drop for DefaultDeviceGuard {
     fn drop(&mut self) {
-        if let Some(id) = self.0.take() {
+        if let Some(hold) = self.0.take() {
             let mut h = handover();
-            let current = h.next.is_some().then(session_host::devices::default_render_device).flatten();
-            let now = h.end(current.as_deref(), id);
-            drop(h);
-            match now {
-                Some(id) => restore_default(&id),
-                None => tracing::debug!("default output: kept for the next session"),
+            if h.next.is_some() {
+                let current = session_host::devices::default_render_device();
+                let now = h.end(current.as_deref(), hold.restore);
+                drop(h);
+                match now {
+                    Some(id) => restore_default(&id),
+                    None => tracing::debug!("default output: kept for the next session"),
+                }
+            } else {
+                drop(h);
+                // If Windows' default output is already a device the user
+                // picked meanwhile, leave it untouched and drop the agent hold
+                if session_host::devices::default_render_device().is_some_and(|cur| cur != hold.to) {
+                    tracing::debug!("default output: already changed manually, leaving it alone");
+                    session_host::default_device::clear_render_hold();
+                } else {
+                    restore_default(&hold.restore);
+                }
             }
         }
     }
@@ -1271,6 +1300,10 @@ const RESTART_ATTEMPTS: u32 = 10;
 /// not answer three pages are not about to (turned off ones are not retried)
 const LINK_LOSS_ATTEMPTS: u32 = 3;
 
+/// With "connect paired headphones again" on: how often the waiting session
+/// pages the headphones while they are gone
+const PAGE_EVERY: Duration = Duration::from_secs(10);
+
 fn reconnect_attempts(restarted: bool) -> u32 {
     if restarted { RESTART_ATTEMPTS } else { LINK_LOSS_ATTEMPTS }
 }
@@ -1335,7 +1368,9 @@ fn device_turned_off(inner: &Inner, host: &BtHost) -> bool {
 /// is announced ([`ServiceEvent::OtherDeviceBack`]): the core starts its
 /// session, which ends this one (issue #86: with two devices, turning on
 /// the other one connected nothing).
-fn wait_for_device(inner: &Inner, host: &BtHost, device: [u8; 6], pipeline: &mut Option<Pipeline>) -> bool {
+/// Returns `(back, paged_back)`: whether the target device reconnected and
+/// whether an active background page brought it back (no extra 3 s sleep needed)
+fn wait_for_device(inner: &Inner, host: &BtHost, device: [u8; 6], pipeline: &mut Option<Pipeline>) -> (bool, bool) {
     inner.waiting_for_device();
     host.device_came_back(device);
     if let Some(p) = pipeline.take()
@@ -1344,6 +1379,11 @@ fn wait_for_device(inner: &Inner, host: &BtHost, device: [u8; 6], pipeline: &mut
         host.return_media_sink(s);
     }
     let t = Instant::now();
+    // Opt-in (Settings::auto_connect_paired): the headphones are paged again
+    // instead of only waited for, so ones that do not connect back by
+    // themselves still return
+    let mut next_page = t + PAGE_EVERY;
+    let mut paged_back = false;
     let back = loop {
         inner.wait_tick(Duration::from_millis(200));
         if inner.stop_requested()
@@ -1353,6 +1393,29 @@ fn wait_for_device(inner: &Inner, host: &BtHost, device: [u8; 6], pipeline: &mut
             || !inner.auto_reconnect()
         {
             break false;
+        }
+        if inner.auto_connect_paired() && Instant::now() >= next_page && host.link_age(device).is_none() {
+            next_page = Instant::now() + PAGE_EVERY;
+            tracing::debug!("device off: paging it again (connect paired is on)");
+            let stop_paging = || {
+                inner.stop_requested()
+                    || inner.power.suspending()
+                    || inner.power.stale()
+                    || host.stalled()
+                    || !inner.auto_reconnect()
+                    || !inner.auto_connect_paired()
+                    || host.has_other_link_came_up(device)
+            };
+            match host.page_device(device, &stop_paging) {
+                Ok(_caps) => {
+                    if !host.has_other_link_came_up(device) {
+                        let _ = host.link_came_up();
+                    }
+                    paged_back = true;
+                    break true;
+                }
+                Err(f) => tracing::debug!("device off: paging failed: {f:?}"),
+            }
         }
         match host.link_came_up() {
             Some(a) if a == device => break true,
@@ -1364,9 +1427,9 @@ fn wait_for_device(inner: &Inner, host: &BtHost, device: [u8; 6], pipeline: &mut
             None => {}
         }
     };
-    tracing::debug!("device off: waited {} s, back {back}", t.elapsed().as_secs());
+    tracing::debug!("device off: waited {} s, back {back}, paged {paged_back}", t.elapsed().as_secs());
     inner.done_waiting_for_device(back);
-    back
+    (back, paged_back)
 }
 
 /// A device saved on Audio Devices (classic)
@@ -2321,7 +2384,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         preferred = picked;
     }
 
-    let mut default_guard = DefaultDeviceGuard(None);
+    let mut default_guard = DefaultDeviceGuard::none();
     // Restored while the headphones are off: switched again when they are back
     let mut switch_default_again = false;
     default_guard.follow(&req.source);
@@ -2980,12 +3043,14 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             // Not connected again by a Bluetooth restart either
             inner.waiting_for_device();
             inner.done_waiting_for_device(false);
+            inner.hold_default_for_disconnect(default_guard.take_for_disconnect());
             inner.notify(StreamState::Idle, Msg::new("status.device_off"));
             lost_for_good = true;
             break;
         }
         // Headphones turned back on: connecting to them is no failure
         let mut back_on = false;
+        let mut paged_back = false;
         let mut restart_why = match check {
             LinkCheck::Fine => continue,
             LinkCheck::Reconnect if device_turned_off(inner, &host) => {
@@ -2993,20 +3058,22 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 // to retry; when they are back on they connect to the PC
                 // and the stream resumes
                 tracing::info!("the headphones were turned off or disconnected themselves");
-                inner.notify(StreamState::Idle, Msg::new("status.device_off"));
                 // Windows plays through the device before (its speakers)
                 // meanwhile, as after Disconnect (#132)
-                if default_guard.0.is_some() {
-                    default_guard = DefaultDeviceGuard(None);
+                if let Some(hold) = default_guard.take_for_disconnect() {
+                    inner.hold_default_for_disconnect(Some(hold));
                     switch_default_again = true;
                 }
+                inner.notify(StreamState::Idle, Msg::new("status.device_off"));
                 output_mute.tick(false);
-                if !wait_for_device(inner, &host, req.device, &mut pipeline) {
+                let (back, paged) = wait_for_device(inner, &host, req.device, &mut pipeline);
+                if !back {
                     lost_for_good = true;
                     break;
                 }
                 tracing::info!("the headphones connected again, resuming");
                 back_on = true;
+                paged_back = paged;
                 None
             }
             LinkCheck::Reconnect => {
@@ -3059,11 +3126,13 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             }
             attempt += 1;
             inner.notify(lost_state, Msg::with("status.reconnect_attempt", &[&attempt, &attempts]));
-            tracing::debug!("reconnect: attempt {attempt}/{attempts} in 3000 ms");
-            // React to a stop within the wait
-            let until = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < until && !stopped() {
-                inner.wait_tick(Duration::from_millis(100));
+            if !(attempt == 1 && paged_back) {
+                tracing::debug!("reconnect: attempt {attempt}/{attempts} in 3000 ms");
+                // React to a stop within the wait
+                let until = Instant::now() + Duration::from_secs(3);
+                while Instant::now() < until && !stopped() {
+                    inner.wait_tick(Duration::from_millis(100));
+                }
             }
             if stopped() {
                 break;
@@ -3171,6 +3240,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 stopped()
             );
             if !stopped() {
+                inner.hold_default_for_disconnect(default_guard.take_for_disconnect());
                 if codec_gone {
                     inner.notify(
                         StreamState::Error,

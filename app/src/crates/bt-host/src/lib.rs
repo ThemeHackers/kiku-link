@@ -197,6 +197,9 @@ const INIT_TIMEOUT: Duration = Duration::from_secs(30);
 const INIT_NO_ANSWER: Duration = Duration::from_secs(5);
 /// Must exceed the HCI page timeout (~20 s)
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// A background auto-connect page waits up to this long before aborting so
+/// user actions or another paired device connecting are not blocked for 30 s
+const BACKGROUND_PAGE_TIMEOUT: Duration = Duration::from_secs(8);
 /// A channel the device accepted and has not configured after this: it
 /// never will (a Sony ULT WEAR answers within 50 ms, or not at all, #602).
 /// The connect starts over on a new link instead of waiting for
@@ -702,6 +705,12 @@ pub fn set_runloop_priority_hook(hook: ThreadPriorityHook) {
 
 fn exe_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_else(|| ".".into())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConnectMode {
+    Foreground,
+    Background,
 }
 
 impl BtHost {
@@ -1530,6 +1539,25 @@ impl BtHost {
 
     /// Connects A2DP signaling to `addr` and discovers its codecs
     pub fn connect(&self, addr: [u8; 6]) -> Result<RemoteCaps, ConnectFailure> {
+        self.connect_with(addr, ConnectMode::Foreground, &|| false)
+    }
+
+    /// Background auto-connect page to `addr` with a shorter wait and
+    /// interruptible polling via `cancelled`, never marking the stack stalled
+    /// merely because the remote headphones are still off
+    pub fn page_device(&self, addr: [u8; 6], cancelled: &dyn Fn() -> bool) -> Result<RemoteCaps, ConnectFailure> {
+        self.connect_with(addr, ConnectMode::Background, cancelled)
+    }
+
+    fn connect_with(
+        &self,
+        addr: [u8; 6],
+        mode: ConnectMode,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<RemoteCaps, ConnectFailure> {
+        if cancelled() {
+            return Err(ConnectFailure::Cancelled);
+        }
         if !self.hci_ready() {
             tracing::debug!("connect {}: HCI not ready", addr_str(&addr));
             return Err(ConnectFailure::Other);
@@ -1554,7 +1582,11 @@ impl BtHost {
             s.cancel = false;
             s.connect_done = None;
         });
-        tracing::info!("connecting to {}", addr_str(&addr));
+        tracing::info!(
+            "{} {}",
+            if mode == ConnectMode::Background { "paging" } else { "connecting to" },
+            addr_str(&addr)
+        );
         let adopted = self.caps_from_device(addr);
         self.shared.update(|s| {
             if adopted.is_none() {
@@ -1565,8 +1597,11 @@ impl BtHost {
         if let Some(remote) = adopted {
             return Ok(remote);
         }
+        if cancelled() {
+            return Err(ConnectFailure::Cancelled);
+        }
         self.release_leftover_avdtp(addr);
-        self.establish_and_wait(addr)
+        self.establish_and_wait_with(addr, mode, cancelled)
     }
 
     /// The capabilities of an A2DP connection the device opened itself, as
@@ -1593,10 +1628,23 @@ impl BtHost {
     }
 
     fn establish_and_wait(&self, addr: [u8; 6]) -> Result<RemoteCaps, ConnectFailure> {
+        self.establish_and_wait_with(addr, ConnectMode::Foreground, &|| false)
+    }
+
+    fn establish_and_wait_with(
+        &self,
+        addr: [u8; 6],
+        mode: ConnectMode,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<RemoteCaps, ConnectFailure> {
         let started = Instant::now();
-        if let Err(f) = self.wait_for_closing_link(addr) {
+        if let Err(f) = self.wait_for_closing_link_until(addr, cancelled) {
             self.set_failure(f);
             return Err(f);
+        }
+        if cancelled() {
+            self.set_failure(ConnectFailure::Cancelled);
+            return Err(ConnectFailure::Cancelled);
         }
         match self.call(JOB_TIMEOUT, move |app, s| app.establish(s, addr)) {
             Some(Ok(())) => {}
@@ -1606,7 +1654,7 @@ impl BtHost {
                 return Err(ConnectFailure::Other);
             }
         }
-        let waited = self.wait_for_connect();
+        let waited = self.wait_for_connect_with(mode, cancelled);
         // An SDP query that never opened its channel leaves it armed
         self.call(Duration::from_secs(2), |_, s| s.secure_next_sdp(None));
         let waited = match waited {
@@ -1624,9 +1672,16 @@ impl BtHost {
         match waited {
             Wait::Done => {}
             w => {
-                let cancelled = w == Wait::Cancelled;
+                let cancelled = w == Wait::Cancelled || cancelled();
                 tracing::warn!("connection {}", if cancelled { "cancelled" } else { "timed out" });
-                let stuck = !cancelled && self.check_stalled(addr);
+                let stuck = if cancelled {
+                    false
+                } else {
+                    match mode {
+                        ConnectMode::Foreground => self.check_stalled(addr),
+                        ConnectMode::Background => self.check_background_stalled(),
+                    }
+                };
                 if !stuck && !cancelled {
                     // An answer that never came (e.g. a lost SDP response)
                     self.set_failure(ConnectFailure::LinkLost);
@@ -1645,7 +1700,11 @@ impl BtHost {
                     started.elapsed().as_millis()
                 );
                 self.abort_pending_connection();
-                let f = if !stuck && !cancelled && self.page_outlived_cancel() { ConnectFailure::Stalled } else { f };
+                let f = if !stuck && !cancelled && mode == ConnectMode::Foreground && self.page_outlived_cancel() {
+                    ConnectFailure::Stalled
+                } else {
+                    f
+                };
                 // Set after the abort, whose failed CONNECTION_ESTABLISHED is
                 // classified as a lost link
                 self.set_failure(f);
@@ -1669,16 +1728,29 @@ impl BtHost {
         Ok(caps)
     }
 
-    /// Waits for the connect to finish, up to CONNECT_TIMEOUT. Err: a channel
-    /// on the target link stalled ([`CONFIG_STALL`]), with its ID and wait.
-    fn wait_for_connect(&self) -> Result<Wait, (u16, Duration)> {
-        const SLICE: Duration = Duration::from_millis(250);
-        let deadline = Instant::now() + CONNECT_TIMEOUT;
+    /// Waits for the connect to finish, up to `CONNECT_TIMEOUT` (or
+    /// `BACKGROUND_PAGE_TIMEOUT` when background paging). Err: a channel on
+    /// the target link stalled ([`CONFIG_STALL`]), with its ID and wait.
+    fn wait_for_connect_with(&self, mode: ConnectMode, cancelled: &dyn Fn() -> bool) -> Result<Wait, (u16, Duration)> {
+        let (timeout, slice) = match mode {
+            ConnectMode::Foreground => (CONNECT_TIMEOUT, Duration::from_millis(250)),
+            ConnectMode::Background => (BACKGROUND_PAGE_TIMEOUT, Duration::from_millis(100)),
+        };
+        let deadline = Instant::now() + timeout;
         loop {
+            if cancelled() {
+                return Ok(Wait::Cancelled);
+            }
             let left = deadline.saturating_duration_since(Instant::now());
-            let w = self.shared.wait(left.min(SLICE), true, |s| s.connect_done.is_some());
-            if w != Wait::TimedOut || left <= SLICE {
+            let w = self.shared.wait(left.min(slice), true, |s| s.connect_done.is_some());
+            if w != Wait::TimedOut {
                 return Ok(w);
+            }
+            if cancelled() {
+                return Ok(Wait::Cancelled);
+            }
+            if left <= slice {
+                return Ok(Wait::TimedOut);
             }
             let handle = self.shared.lock().target_acl_handle;
             if let Some(stall) = handle.and_then(|h| self.shared.l2cap_config_stalled(h, CONFIG_STALL)) {
@@ -1692,10 +1764,10 @@ impl BtHost {
     /// behind it then waits for a link nobody pages, every later connection
     /// queues behind that query, and nothing moves until the device connects
     /// by itself (a session restarted just after its link came up).
-    fn wait_for_closing_link(&self, addr: [u8; 6]) -> Result<(), ConnectFailure> {
+    fn wait_for_closing_link_until(&self, addr: [u8; 6], cancelled: &dyn Fn() -> bool) -> Result<(), ConnectFailure> {
         let deadline = Instant::now() + DISCONNECT_TIMEOUT;
         while self.call(Duration::from_secs(2), move |_, s| s.acl_state(&addr)) == Some(AclState::Closing) {
-            if self.shared.lock().cancel {
+            if self.shared.lock().cancel || cancelled() {
                 return Err(ConnectFailure::Cancelled);
             }
             if Instant::now() >= deadline {
@@ -1765,6 +1837,20 @@ impl BtHost {
         tracing::error!("Bluetooth stack stalled: {why}");
         self.shared.update(|s| s.stalled = true);
         true
+    }
+
+    /// Background page stall check: only marks stalled when the controller
+    /// stops answering HCI commands, never because remote headphones stayed off
+    fn check_background_stalled(&self) -> bool {
+        if self.stalled() {
+            return true;
+        }
+        if !self.controller_responds(Duration::from_secs(2)) {
+            tracing::error!("Bluetooth stack stalled: the controller does not answer HCI commands");
+            self.shared.update(|s| s.stalled = true);
+            return true;
+        }
+        false
     }
 
     /// After the abort of a timed out connection: a page its cancel did not
@@ -2615,6 +2701,12 @@ impl BtHost {
     /// (resets), whichever it is
     pub fn link_came_up(&self) -> Option<[u8; 6]> {
         self.shared.update(|s| std::mem::take(&mut s.acl_up_from))
+    }
+
+    /// Whether another device opened an ACL link to the PC since the last
+    /// [`Self::link_came_up`] check (non-consuming)
+    pub fn has_other_link_came_up(&self, addr: [u8; 6]) -> bool {
+        self.shared.lock().acl_up_from.is_some_and(|a| a != addr)
     }
 
     /// How long the ACL link to `addr` has been up, if it is

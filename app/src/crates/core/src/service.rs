@@ -829,6 +829,8 @@ pub(crate) struct Inner {
     unlisted_keeps: Mutex<Option<[bool; 2]>>,
     /// Explicit adapter override set by `--stream-worker` for multi-adapter concurrency
     adapter_override: Mutex<Option<String>>,
+    /// Held default output switch passed across a disconnect notification
+    disconnect_default: Mutex<Option<stream::DefaultHold>>,
     /// Global or app-rule low-latency override applied immediately to LE Audio and Classic A2DP send queue
     pub(crate) low_latency_override: AtomicBool,
     /// Baseline Classic A2DP `queue_max_wait_ms` when low-latency override is off
@@ -956,6 +958,12 @@ impl Inner {
             self.turned_off.store(false, Ordering::Release);
         }
         self.waiting.store(false, Ordering::Release);
+    }
+
+    /// Passes a session's active default-output hold across a disconnect
+    /// notification so `CoreState` can apply fallback or restore cleanly
+    pub(crate) fn hold_default_for_disconnect(&self, hold: Option<stream::DefaultHold>) {
+        *self.disconnect_default.lock().unwrap_or_else(|e| e.into_inner()) = hold;
     }
 
     /// The state told last
@@ -1723,6 +1731,12 @@ impl Inner {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).auto_reconnect
     }
 
+    /// Whether the headphones are paged again after they disconnect while
+    /// still paired (opt-in: off by default)
+    pub fn auto_connect_paired(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).auto_connect_paired
+    }
+
     pub fn saved_volume(&self, addr: &str) -> Option<u8> {
         let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
         s.saved_volumes.get(&addr.to_uppercase()).and_then(|&v| u8::try_from(v).ok())
@@ -2082,6 +2096,7 @@ impl Service {
             resync_request: AtomicBool::new(false),
             unlisted_keeps: Mutex::new(None),
             adapter_override: Mutex::new(None),
+            disconnect_default: Mutex::new(None),
             low_latency_override: AtomicBool::new(low_latency),
             normal_queue_max_wait_ms: std::sync::atomic::AtomicU32::new(if bt_host::media_flush_ms() > 0 {
                 100
@@ -2864,6 +2879,11 @@ impl Service {
 
     pub fn state(&self) -> StreamState {
         *self.inner.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Takes the default-output hold left when a session disconnected
+    pub fn take_disconnect_default_hold(&self) -> Option<stream::DefaultHold> {
+        self.inner.disconnect_default.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     pub fn is_running(&self) -> bool {

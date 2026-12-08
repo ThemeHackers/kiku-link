@@ -92,6 +92,10 @@ impl<B: Backend> Handler for DefaultDevices<B> {
                 self.render = None;
                 done("restore output", self.backend.set_render(&id))
             }
+            Request::ClearRenderHold => {
+                self.render = None;
+                reply(())
+            }
             Request::DefaultCapture { role } => reply(self.backend.default_capture(role.into())),
             Request::PairedCapture { render } => reply(self.backend.paired_capture(&render)),
             Request::SetCapture { id, role } => done("switch input", self.backend.set_capture(&id, role.into())),
@@ -228,10 +232,14 @@ mod tests {
         h.request(json!({"op": "hold_capture", "apply": false, "hold": null})).unwrap();
         // Switched with nothing to restore (it was the default already)
         h.request(json!({"op": "switch_render", "to": "{bt}", "restore": null})).unwrap();
+        // Held restore cleared without changing the active output
+        h.request(json!({"op": "switch_render", "to": "{bt}", "restore": "{speakers}"})).unwrap();
+        f.0.lock().unwrap().render = Some("{hdmi}".into());
+        h.request(json!({"op": "clear_render_hold"})).unwrap();
         let sets = f.0.lock().unwrap().sets;
         drop(h);
         assert_eq!(f.0.lock().unwrap().sets, sets);
-        assert_eq!(render(&f).as_deref(), Some("{bt}"));
+        assert_eq!(render(&f).as_deref(), Some("{hdmi}"));
     }
 
     #[test]

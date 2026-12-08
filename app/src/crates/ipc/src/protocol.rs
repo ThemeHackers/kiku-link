@@ -1899,6 +1899,18 @@ pub struct Settings {
     /// Off: the session ends and the adapter is released.
     #[serde(default = "yes")]
     pub auto_reconnect: bool,
+    /// Also page the headphones again after they disconnect and stay paired,
+    /// instead of only waiting for them to connect to the PC. Off by default.
+    #[serde(default)]
+    pub auto_connect_paired: bool,
+    /// The output device that plays when the headphones disconnect: its
+    /// Windows endpoint id, empty for none. KikuLink makes it Windows'
+    /// default output when the headphones go away.
+    #[serde(default)]
+    pub fallback_output_id: String,
+    /// Its friendly name, for display while the device is missing
+    #[serde(default)]
+    pub fallback_output_name: String,
     /// Enable automatic alerts when Bluetooth signal strength becomes weak
     #[serde(default)]
     pub signal_alert_enabled: bool,

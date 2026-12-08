@@ -295,6 +295,18 @@ pub struct Settings {
     /// released, so headphones turned off can go to a phone instead.
     #[serde(default = "default_true")]
     pub auto_reconnect: bool,
+    /// Also page the headphones again after they disconnect and stay paired,
+    /// instead of only waiting for them to connect to the PC (off by default)
+    #[serde(default)]
+    pub auto_connect_paired: bool,
+    /// The output device that plays when the headphones disconnect: its
+    /// Windows endpoint id, empty for none. The core makes it Windows'
+    /// default output when the headphones go away.
+    #[serde(default)]
+    pub fallback_output_id: String,
+    /// Its friendly name, for display when the device is missing
+    #[serde(default)]
+    pub fallback_output_name: String,
     /// Enable automatic alerts when Bluetooth signal strength becomes weak
     #[serde(default)]
     pub signal_alert_enabled: bool,
@@ -720,6 +732,9 @@ impl Default for Settings {
             include_alphas: default_alphas(),
             media_keys: true,
             auto_reconnect: true,
+            auto_connect_paired: false,
+            fallback_output_id: String::new(),
+            fallback_output_name: String::new(),
             signal_alert_enabled: false,
             signal_alert_threshold: default_signal_threshold(),
             eq_enabled: false,

@@ -223,6 +223,9 @@ pub struct CoreState {
     automation: Mutex<AutomationState>,
     /// Live process inventory tracker & CPU% delta state
     pub(crate) processes: crate::processes::ProcessTracker,
+    /// Windows default output captured when connecting started (from Idle/Error),
+    /// used to tell a user's manual output pick apart from disconnect fallback
+    baseline_default_output: Mutex<Option<String>>,
     /// Resident mode restart callback (`UserEvent::Restart`)
     restart_handler: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     tray: Box<dyn Fn(TrayView) + Send + Sync>,
@@ -277,6 +280,50 @@ pub fn watch_automation(state: &Arc<CoreState>) {
 
 pub fn msg(m: &kikulink_core::Msg) -> Msg {
     Msg { key: m.key.to_string(), args: m.args.clone() }
+}
+
+/// The headphones went away and the session let them go (not a stream the
+/// user stopped): the fallback output takes over the sound
+fn is_disconnect(m: &kikulink_core::Msg) -> bool {
+    matches!(
+        m.key,
+        "status.device_off" | "status.device_unreachable" | "error.connect_link_lost" | "error.reconnect_failed"
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DisconnectOutputAction {
+    KeepManual { clear_hold: bool },
+    SwitchFallback { to: String, fallback_restore: Option<String> },
+    Restore(String),
+    None,
+}
+
+fn disconnect_output_action(
+    disconnect: bool,
+    fallback_output_id: &str,
+    hold: Option<kikulink_core::DefaultHold>,
+    baseline: Option<&str>,
+    current_default: Option<&str>,
+) -> DisconnectOutputAction {
+    let manual_override = match (&hold, baseline, current_default) {
+        (Some(h), _, Some(cur)) => cur != h.to,
+        (None, Some(base), Some(cur)) => cur != base,
+        _ => false,
+    };
+    if manual_override {
+        return DisconnectOutputAction::KeepManual { clear_hold: hold.is_some() };
+    }
+    if disconnect && !fallback_output_id.is_empty() {
+        return DisconnectOutputAction::SwitchFallback {
+            to: fallback_output_id.to_string(),
+            fallback_restore: hold.map(|h| h.restore),
+        };
+    }
+    match hold {
+        Some(h) => DisconnectOutputAction::Restore(h.restore),
+        None => DisconnectOutputAction::None,
+    }
 }
 
 /// What measure.play does with the stream's source: (the source to play,
@@ -560,6 +607,9 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         include_alphas: s.include_alphas,
         media_keys: s.media_keys,
         auto_reconnect: s.auto_reconnect,
+        auto_connect_paired: s.auto_connect_paired,
+        fallback_output_id: s.fallback_output_id.clone(),
+        fallback_output_name: s.fallback_output_name.clone(),
         signal_alert_enabled: s.signal_alert_enabled,
         signal_alert_threshold: s.signal_alert_threshold,
         eq_enabled: s.eq_enabled,
@@ -866,6 +916,9 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.include_alphas = s.include_alphas;
     c.media_keys = s.media_keys;
     c.auto_reconnect = s.auto_reconnect;
+    c.auto_connect_paired = s.auto_connect_paired;
+    c.fallback_output_id = s.fallback_output_id.clone();
+    c.fallback_output_name = s.fallback_output_name.clone();
     c.signal_alert_enabled = s.signal_alert_enabled;
     // Only the strengths the alerts offer: an old or hand-edited value
     // falls back to the default, not to a threshold the UI cannot show
@@ -2951,6 +3004,7 @@ impl CoreState {
             afh_bench: Arc::new(crate::verify::AfhBenchmark::default()),
             automation: Mutex::new(AutomationState::default()),
             processes: crate::processes::ProcessTracker::default(),
+            baseline_default_output: Mutex::new(None),
             restart_handler: Mutex::new(None),
             tray,
             quit,
@@ -3428,6 +3482,7 @@ impl CoreState {
                 if le_scanning != s.le_scanning {
                     self.publish(Event::LeScanning(le_scanning));
                 }
+                let was = stream.state;
                 stream.state = match state {
                     CoreStreamState::Idle => StreamState::Idle,
                     CoreStreamState::Connecting => StreamState::Connecting,
@@ -3456,6 +3511,18 @@ impl CoreState {
                     },
                 });
                 self.fall_back(state);
+                if matches!(stream.state, StreamState::Connecting)
+                    && matches!(was, StreamState::Idle | StreamState::Error)
+                {
+                    *self.baseline_default_output.lock().unwrap_or_else(|e| e.into_inner()) =
+                        session_host::devices::default_render_device();
+                }
+                if matches!(stream.state, StreamState::Idle | StreamState::Error) {
+                    let baseline = self.baseline_default_output.lock().unwrap_or_else(|e| e.into_inner()).take();
+                    let disconnect = is_disconnect(&m)
+                        && matches!(was, StreamState::Connecting | StreamState::Streaming | StreamState::Reconnecting);
+                    self.finish_disconnect_output(disconnect, baseline.as_deref());
+                }
                 // A new connection may warn about its battery again
                 if matches!(state, CoreStreamState::Idle | CoreStreamState::Error | CoreStreamState::Connecting) {
                     self.battery_warned.store(false, Ordering::Release);
@@ -4154,6 +4221,46 @@ impl CoreState {
                 profile: s.stream.profile,
                 ..StreamStatus::default()
             }));
+        }
+    }
+
+    /// Resolves Windows' default output when a session reaches Idle/Error:
+    /// preserves a manual output choice made meanwhile, otherwise switches to
+    /// `Settings::fallback_output_id` on disconnect or restores `hold.restore`.
+    fn finish_disconnect_output(&self, disconnect: bool, baseline: Option<&str>) {
+        let hold = self.service.take_disconnect_default_hold();
+        let s = self.service.settings();
+        if hold.is_none() && (!disconnect || s.fallback_output_id.is_empty()) {
+            return;
+        }
+        let current = session_host::devices::default_render_device();
+        match disconnect_output_action(disconnect, &s.fallback_output_id, hold, baseline, current.as_deref()) {
+            DisconnectOutputAction::KeepManual { clear_hold } => {
+                tracing::debug!("headphones disconnected: keeping user-selected default output");
+                if clear_hold {
+                    session_host::default_device::clear_render_hold();
+                }
+            }
+            DisconnectOutputAction::SwitchFallback { to, fallback_restore } => {
+                let name = &s.fallback_output_name;
+                match session_host::default_device::switch_render_default(&to, None) {
+                    Ok(()) => tracing::info!("headphones disconnected: output switched to {name:?}"),
+                    Err(e) => {
+                        tracing::warn!("headphones disconnected: could not switch the output to {name:?}: {e}");
+                        if let Some(restore) = fallback_restore
+                            && let Err(re) = session_host::default_device::restore_render_default(&restore)
+                        {
+                            tracing::warn!("could not restore the default output device: {re}");
+                        }
+                    }
+                }
+            }
+            DisconnectOutputAction::Restore(restore) => {
+                if let Err(e) = session_host::default_device::restore_render_default(&restore) {
+                    tracing::warn!("could not restore the default output device: {e}");
+                }
+            }
+            DisconnectOutputAction::None => {}
         }
     }
 
@@ -6954,6 +7061,15 @@ fn local_stamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_lost_headset_fires_the_fallback_output() {
+        assert!(is_disconnect(&kikulink_core::Msg::new("status.device_off")));
+        assert!(is_disconnect(&kikulink_core::Msg::new("error.connect_link_lost")));
+        assert!(is_disconnect(&kikulink_core::Msg::new("error.reconnect_failed")));
+        assert!(!is_disconnect(&kikulink_core::Msg::new("status.ready")));
+        assert!(!is_disconnect(&kikulink_core::Msg::new("status.reconnecting")));
+    }
 
     #[test]
     fn shared_radio_peers_are_valid_addresses_once_each() {
@@ -9851,5 +9967,56 @@ mod tests {
         let (_, found) = state.load_profile_for_start(&p.name).unwrap();
         assert_eq!(found.name, p.name);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disconnect_output_action_handles_manual_override_fallback_and_restore() {
+        let hold = || Some(kikulink_core::DefaultHold { to: "{cable}".into(), restore: "{speakers}".into() });
+
+        // Disconnect with held switch and configured fallback switches directly
+        assert_eq!(
+            disconnect_output_action(true, "{soundbar}", hold(), Some("{speakers}"), Some("{cable}")),
+            DisconnectOutputAction::SwitchFallback {
+                to: "{soundbar}".into(),
+                fallback_restore: Some("{speakers}".into()),
+            }
+        );
+
+        // User picked another output meanwhile (while held) -> preserve manual pick & clear hold
+        assert_eq!(
+            disconnect_output_action(true, "{soundbar}", hold(), Some("{speakers}"), Some("{hdmi}")),
+            DisconnectOutputAction::KeepManual { clear_hold: true }
+        );
+
+        // User picked another output meanwhile (no hold, e.g. Loopback) -> preserve manual pick
+        assert_eq!(
+            disconnect_output_action(true, "{soundbar}", None, Some("{speakers}"), Some("{hdmi}")),
+            DisconnectOutputAction::KeepManual { clear_hold: false }
+        );
+
+        // Disconnect without fallback but with held switch -> restore pre-session output
+        assert_eq!(
+            disconnect_output_action(true, "", hold(), Some("{speakers}"), Some("{cable}")),
+            DisconnectOutputAction::Restore("{speakers}".into())
+        );
+
+        // Non-disconnect end with held switch (e.g. codec error) -> restore pre-session output
+        assert_eq!(
+            disconnect_output_action(false, "{soundbar}", hold(), Some("{speakers}"), Some("{cable}")),
+            DisconnectOutputAction::Restore("{speakers}".into())
+        );
+
+        // Loopback disconnect with unchanged baseline and configured fallback -> switch to fallback
+        assert_eq!(
+            disconnect_output_action(true, "{soundbar}", None, Some("{speakers}"), Some("{speakers}")),
+            DisconnectOutputAction::SwitchFallback { to: "{soundbar}".into(), fallback_restore: None }
+        );
+
+        // status.device_unreachable triggers disconnect fallback
+        assert!(is_disconnect(&kikulink_core::Msg::new("status.device_unreachable")));
+        assert!(is_disconnect(&kikulink_core::Msg::new("status.device_off")));
+        assert!(is_disconnect(&kikulink_core::Msg::new("error.connect_link_lost")));
+        assert!(is_disconnect(&kikulink_core::Msg::new("error.reconnect_failed")));
+        assert!(!is_disconnect(&kikulink_core::Msg::new("status.ready")));
     }
 }

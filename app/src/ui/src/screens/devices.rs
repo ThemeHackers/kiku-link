@@ -129,8 +129,28 @@ impl Devices {
 
 /// The settings shared by every audio device (Settings, saved at once; a
 /// Volume Sync or output mute change starts the profile in use again in the core)
-fn all_devices(s: &Settings, cx: &gpui_kit::App) -> impl IntoElement + use<> {
+fn fallback_output_choices(
+    fallback_id: &str,
+    fallback_name: &str,
+    outputs: Option<&[(String, String)]>,
+) -> Vec<ui::Choice<String>> {
+    let mut fallback_choices = vec![ui::Choice::new(String::new(), t("ui.devices.fallback_none"))];
+    let list = outputs.unwrap_or(&[]);
+    if !fallback_id.is_empty() && !list.iter().any(|(id, _)| id == fallback_id) {
+        let name = if fallback_name.is_empty() { fallback_id.to_string() } else { fallback_name.to_string() };
+        let label = if outputs.is_some() { ui_model::t!("capture.volume_sync_missing", &name) } else { name };
+        fallback_choices.push(ui::Choice::new(fallback_id.to_string(), label));
+    }
+    fallback_choices.extend(list.iter().map(|(id, name)| ui::Choice::new(id.clone(), name.clone())));
+    fallback_choices
+}
+
+fn all_devices(s: &Settings, devices: Option<&[AudioDevice]>, cx: &gpui_kit::App) -> impl IntoElement + use<> {
     let p = *cx.palette();
+    let names: Vec<(String, String)> =
+        devices.unwrap_or_default().iter().map(|d| (d.id.clone(), d.name.clone())).collect();
+    let fallback_choices =
+        fallback_output_choices(&s.fallback_output_id, &s.fallback_output_name, devices.map(|_| names.as_slice()));
     ui::card(cx)
         .child(
             div()
@@ -175,6 +195,46 @@ fn all_devices(s: &Settings, cx: &gpui_kit::App) -> impl IntoElement + use<> {
             },
             cx,
         ))
+        .child(ui::toggle(
+            "auto-connect-paired",
+            t("ui.devices.auto_connect_paired"),
+            Some(t("ui.devices.auto_connect_paired_hint").into()),
+            s.auto_connect_paired,
+            !s.auto_reconnect,
+            |v, _, cx| {
+                let v = *v;
+                app::save_settings(move |s| s.auto_connect_paired = v, cx);
+            },
+            cx,
+        ))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S2)
+                .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("ui.devices.fallback_output")))
+                .child(ui::select_labelled(
+                    "fallback-output",
+                    t("ui.devices.fallback_output"),
+                    &s.fallback_output_id,
+                    fallback_choices,
+                    false,
+                    move |id: &String, _, cx| {
+                        let id = id.clone();
+                        let name = names.iter().find(|(i, _)| i == &id).map(|(_, n)| n.clone()).unwrap_or_default();
+                        app::save_settings(
+                            move |s| {
+                                s.fallback_output_id = id.clone();
+                                s.fallback_output_name = name.clone();
+                            },
+                            cx,
+                        );
+                    },
+                ))
+                .child(
+                    div().text_size(theme::FS_SMALL).text_color(p.text_2).child(t("ui.devices.fallback_output_hint")),
+                ),
+        )
 }
 
 impl Render for Devices {
@@ -188,7 +248,7 @@ impl Render for Devices {
             .child(cable_notes(self.devices.as_deref(), move |cx| {
                 let _ = weak.update(cx, |this, cx| this.load(cx));
             }))
-            .child(all_devices(&settings, cx))
+            .child(all_devices(&settings, self.devices.as_deref(), cx))
             .child(self.picker.clone())
             // The page's width, its text in the middle
             .child(
@@ -204,3 +264,25 @@ impl Render for Devices {
 
 #[cfg(test)]
 mod layout_tests;
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn fallback_output_choices_preserves_missing_device_name() {
+        // While audio devices are still loading, show saved name without "(not connected)"
+        let loading = fallback_output_choices("{missing}", "USB Speakers", None);
+        assert_eq!(loading.len(), 2);
+        assert_eq!(loading[1].value, "{missing}");
+        assert_eq!(loading[1].label, "USB Speakers");
+
+        // Once loaded and absent, mark as not connected
+        let outputs = [("{spk}".into(), "Realtek".into())];
+        let loaded = fallback_output_choices("{missing}", "USB Speakers", Some(&outputs));
+        assert_eq!(loaded.len(), 3);
+        assert_eq!(loaded[1].value, "{missing}");
+        assert_eq!(loaded[1].label, "USB Speakers (not connected)");
+        assert_eq!(loaded[2].value, "{spk}");
+    }
+}

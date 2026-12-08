@@ -48,6 +48,16 @@ fn output_and_input_stack_without_room_for_both(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn reconnecting_paired_headphones_and_the_fallback_output_have_a_place(cx: &mut TestAppContext) {
+    let (mut h, w) = open(cx, (720., 608.), 0);
+    let (reconnect, fallback) = h.on(cx, w, |window, _| {
+        (window.try_find("auto-connect-paired").is_some(), window.try_find("fallback-output").is_some())
+    });
+    assert!(reconnect, "the opt-in reconnect toggle is on the page");
+    assert!(fallback, "the output to play on when the headphones disconnect is chosen here");
+}
+
+#[gpui_kit::test]
 fn adding_devices_is_a_button_not_a_card(cx: &mut TestAppContext) {
     // The smallest main window (780 x 520) less its title bar, the
     // navigation closed; a scan that found more than fits

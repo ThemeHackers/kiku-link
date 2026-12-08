@@ -889,7 +889,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut source = req.source.clone();
     let switch_default = |source: &SourceRequest| match source.default_switch_device() {
         Some((id, name)) => DefaultDeviceGuard::switch_to(id, name),
-        None => DefaultDeviceGuard(None),
+        None => DefaultDeviceGuard::none(),
     };
     let mut default_guard = switch_default(&source);
     // Restored while the headphones are off: switched again when they are back
@@ -1339,6 +1339,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             // Not connected again by a Bluetooth restart either
             inner.waiting_for_device();
             inner.done_waiting_for_device(false);
+            inner.hold_default_for_disconnect(default_guard.take_for_disconnect());
             inner.notify(StreamState::Idle, Msg::new("status.device_off"));
             lost_for_good = true;
             break;
@@ -1371,10 +1372,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         // Another earbud of the set may be out already (they were swapped):
         // the sound goes to it at once
         let others: Vec<[u8; 6]> = members.iter().copied().filter(|a| !just_left(&left, a)).collect();
-        let mut swapped = off && {
-            inner.notify(StreamState::Idle, Msg::new("status.device_off"));
-            !others.is_empty() && host.le_find_any(&others, SWAP_FIND).is_some()
-        };
+        let mut swapped = off && !others.is_empty() && host.le_find_any(&others, SWAP_FIND).is_some();
         if stopped() {
             break;
         }
@@ -1392,10 +1390,11 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 // As the A2DP stream: nothing to retry until they advertise again
                 tracing::info!("the headphones were turned off or disconnected themselves");
                 // Windows plays through the device before meanwhile (#132)
-                if default_guard.0.is_some() {
-                    default_guard = DefaultDeviceGuard(None);
+                if let Some(hold) = default_guard.take_for_disconnect() {
+                    inner.hold_default_for_disconnect(Some(hold));
                     switch_default_again = true;
                 }
+                inner.notify(StreamState::Idle, Msg::new("status.device_off"));
                 output_mute.tick(false);
                 let Some(back) = wait_for_device(inner, &host, &members) else {
                     lost_for_good = true;
@@ -1447,6 +1446,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 break;
             }
             tracing::info!("LE Audio: the earbuds are off again");
+            if let Some(hold) = default_guard.take_for_disconnect() {
+                inner.hold_default_for_disconnect(Some(hold));
+                switch_default_again = true;
+            }
             inner.notify(StreamState::Idle, Msg::new("status.device_off"));
             swapped = false;
             first_wait = RECONNECT_WAIT;
@@ -1455,6 +1458,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         let Some(s) = restored else {
             tracing::debug!("le stream: not restored (stop requested {})", stopped());
             if !stopped() {
+                inner.hold_default_for_disconnect(default_guard.take_for_disconnect());
                 inner.notify(StreamState::Error, Msg::new("error.reconnect_failed"));
                 lost_for_good = true;
             }
