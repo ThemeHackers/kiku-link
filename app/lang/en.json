@@ -1377,6 +1377,8 @@
   "ui.settings.tone_neutral": "Neutral",
   "ui.settings.tone_ocean": "Deep Ocean",
   "ui.settings.tone_cyan": "Neon Cyan",
+  "ui.settings.opacity": "Window opacity",
+  "ui.settings.opacity_hint": "100% is solid; lower values let the desktop show through the glass.",
   "ui.settings.startup": "Startup",
   "ui.settings.start_minimized": "Start in the tray",
   "ui.settings.start_minimized_logon": "Only the tray icon appears when KikuLink starts with Windows.",

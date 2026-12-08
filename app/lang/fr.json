@@ -1377,6 +1377,8 @@
   "ui.settings.tone_neutral": "Neutre",
   "ui.settings.tone_ocean": "Deep Ocean",
   "ui.settings.tone_cyan": "Neon Cyan",
+  "ui.settings.opacity": "Opacité de la fenêtre",
+  "ui.settings.opacity_hint": "100 % est opaque ; des valeurs plus basses laissent voir le bureau à travers le verre.",
   "ui.settings.startup": "Démarrage",
   "ui.settings.start_minimized": "Démarrer dans la zone de notification",
   "ui.settings.start_minimized_logon": "Seule l'icône de la zone de notification apparaît quand KikuLink démarre avec Windows.",

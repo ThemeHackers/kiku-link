@@ -1377,6 +1377,8 @@
   "ui.settings.tone_neutral": "Neutral",
   "ui.settings.tone_ocean": "Deep Ocean",
   "ui.settings.tone_cyan": "Neon Cyan",
+  "ui.settings.opacity": "Fensterdeckkraft",
+  "ui.settings.opacity_hint": "100 % ist undurchsichtig; niedrigere Werte lassen den Desktop durch das Glas scheinen.",
   "ui.settings.startup": "Start",
   "ui.settings.start_minimized": "Im Infobereich starten",
   "ui.settings.start_minimized_logon": "Beim Start von KikuLink mit Windows erscheint nur das Symbol im Infobereich.",

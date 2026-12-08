@@ -111,6 +111,8 @@ pub struct Appearance {
     pub style: UiStyle,
     pub backdrop: GlassBackdrop,
     pub tone: GlassTone,
+    /// Window opacity in Liquid Glass mode, percent: 100 is solid
+    pub opacity: u8,
 }
 
 impl Default for Appearance {
@@ -120,6 +122,7 @@ impl Default for Appearance {
             style: UiStyle::Glass,
             backdrop: GlassBackdrop::Acrylic,
             tone: GlassTone::Neutral,
+            opacity: 100,
         }
     }
 }
@@ -330,7 +333,7 @@ fn glass_tokens(dark: bool, tone: GlassTone) -> GlassTokens {
 impl Palette {
     #[cfg(test)]
     pub fn new(dark: bool, accent: Option<Hsla>) -> Palette {
-        Self::for_appearance(dark, accent, UiStyle::Classic, GlassBackdrop::Acrylic, GlassTone::Neutral, true)
+        Self::for_appearance(dark, accent, UiStyle::Classic, GlassBackdrop::Acrylic, GlassTone::Neutral, true, 100)
     }
 
     pub fn for_appearance(
@@ -340,6 +343,7 @@ impl Palette {
         backdrop: GlassBackdrop,
         tone: GlassTone,
         translucent_window: bool,
+        opacity: u8,
     ) -> Palette {
         let good = hex(0x34d399);
         let warn = hex(0xfbbf24);
@@ -452,6 +456,11 @@ impl Palette {
             }
         };
         let (surf_a, top_a, bot_a, float_a) = if dark { (0.56, 0.62, 0.50, 0.92) } else { (0.72, 0.86, 0.66, 0.94) };
+        // The opacity setting: 100% is solid, lower lets the desktop through
+        let lift = f32::from(opacity.min(100)) / 100.;
+        let veil = |a: f32| a + (1. - a) * lift;
+        let (bg_a, nav_a) = if translucent_window { (veil(bg_a), veil(nav_a)) } else { (1.0, 1.0) };
+        let (surf_a, top_a, bot_a, float_a) = (veil(surf_a), veil(top_a), veil(bot_a), veil(float_a));
         let (s2_a, s3_a) = match (dark, tone) {
             (true, GlassTone::Neutral) => (0.11, 0.18),
             (true, _) => (0.15, 0.24),
@@ -663,8 +672,15 @@ pub fn refresh(cx: &mut App) {
             crate::windows::glass_backdrop_available(appearance.backdrop),
         )
     };
-    let palette =
-        Palette::for_appearance(dark, accent, appearance.style, appearance.backdrop, appearance.tone, translucent);
+    let palette = Palette::for_appearance(
+        dark,
+        accent,
+        appearance.style,
+        appearance.backdrop,
+        appearance.tone,
+        translucent,
+        appearance.opacity,
+    );
     if cx.try_global::<Palette>() == Some(&palette) {
         crate::windows::apply_theme(cx);
         return;
@@ -795,22 +811,27 @@ mod tests {
         assert_eq!(classic.bg.a, 1.0);
 
         let acrylic_neutral =
-            Palette::for_appearance(true, None, UiStyle::Glass, GlassBackdrop::Acrylic, GlassTone::Neutral, true);
+            Palette::for_appearance(true, None, UiStyle::Glass, GlassBackdrop::Acrylic, GlassTone::Neutral, true, 100);
         let mica_ocean =
-            Palette::for_appearance(true, None, UiStyle::Glass, GlassBackdrop::Mica, GlassTone::Ocean, true);
+            Palette::for_appearance(true, None, UiStyle::Glass, GlassBackdrop::Mica, GlassTone::Ocean, true, 60);
         let acrylic_cyan_light =
-            Palette::for_appearance(false, None, UiStyle::Glass, GlassBackdrop::Acrylic, GlassTone::Cyan, true);
+            Palette::for_appearance(false, None, UiStyle::Glass, GlassBackdrop::Acrylic, GlassTone::Cyan, true, 100);
         let opaque_fallback =
-            Palette::for_appearance(true, None, UiStyle::Glass, GlassBackdrop::Acrylic, GlassTone::Ocean, false);
+            Palette::for_appearance(true, None, UiStyle::Glass, GlassBackdrop::Acrylic, GlassTone::Ocean, false, 40);
 
         assert!(acrylic_neutral.glass);
         assert_eq!(acrylic_neutral.radius, RADIUS_GLASS);
         assert_eq!(acrylic_neutral.radius_card, RADIUS_CARD_GLASS);
-        assert!(acrylic_neutral.bg.a < 1.0);
+        // 100% is solid: the default glass is readable over any backdrop
+        assert_eq!(acrylic_neutral.bg.a, 1.0);
+        assert_eq!(acrylic_neutral.surface.a, 1.0);
         assert!(mica_ocean.bg.a < acrylic_neutral.bg.a);
+        assert!(mica_ocean.surface.a < 1.0);
         assert_ne!(acrylic_neutral.accent_fill, mica_ocean.accent_fill);
         assert_ne!(mica_ocean.accent_fill, acrylic_cyan_light.accent_fill);
+        // Without a translucent window the canvas stays opaque
         assert_eq!(opaque_fallback.bg.a, 1.0);
+        assert!(opaque_fallback.surface.a < 1.0);
         assert_ne!(card_shadows(&acrylic_neutral).len(), 0);
         assert!(card_shadows(&classic).is_empty());
     }

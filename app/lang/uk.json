@@ -1377,6 +1377,8 @@
   "ui.settings.tone_neutral": "Нейтральний",
   "ui.settings.tone_ocean": "Deep Ocean",
   "ui.settings.tone_cyan": "Neon Cyan",
+  "ui.settings.opacity": "Непрозорість вікна",
+  "ui.settings.opacity_hint": "100% — повністю непрозоро; менші значення пропускають робочий стіл крізь скло.",
   "ui.settings.startup": "Запуск",
   "ui.settings.start_minimized": "Запускати в області сповіщень",
   "ui.settings.start_minimized_logon": "Коли KikuLink запускається разом із Windows, з'являється лише значок в області сповіщень.",

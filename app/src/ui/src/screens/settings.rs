@@ -6,10 +6,11 @@
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use ipc::{Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings, SettingsApplied, Snapshot, UpdateState};
 use ui_model::i18n::{LANGUAGES, t, tm};
@@ -26,6 +27,12 @@ use crate::ui::ai;
 use crate::ui::dialog::{self, Question};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
 use std::path::{Path, PathBuf};
+
+/// The opacity slider's range, percent: below the minimum the glass is
+/// hard to read
+const OPACITY_MIN: f32 = 40.;
+const OPACITY_MAX: f32 = 100.;
+const OPACITY_STEP: f32 = 5.;
 
 /// The theme, here and on the setup's last step
 pub fn theme_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
@@ -242,6 +249,11 @@ pub struct Settings {
     rule_exe: Entity<InputState>,
     rule_eq: u32,
     rule_ll: bool,
+    /// Window opacity in Liquid Glass mode: the slider, and the value under
+    /// the pointer (saved on release: one request, not one a tick)
+    opacity: Entity<SliderState>,
+    opacity_held: Option<u8>,
+    opacity_pending: Option<u8>,
     _subs: Vec<Subscription>,
 }
 
@@ -249,7 +261,18 @@ impl Settings {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Settings {
         let core = app::core(cx);
         let host = host::state(cx);
-        let mut subs = vec![cx.observe(&core, |_, _, cx| cx.notify()), cx.observe(&host, |_, _, cx| cx.notify())];
+        let mut subs = vec![
+            cx.observe(&core, |this: &mut Self, core, cx| {
+                // The saved opacity lands: stop holding the released one
+                if let Some(pending) = this.opacity_pending
+                    && core.read(cx).snap().is_some_and(|s| s.settings.glass_opacity == pending)
+                {
+                    this.opacity_pending = None;
+                }
+                cx.notify();
+            }),
+            cx.observe(&host, |_, _, cx| cx.notify()),
+        ];
         let lm_url = cx.new(|cx| InputState::new(window, cx).placeholder(LM_STUDIO_DEFAULT_URL));
         let lm_model = cx.new(|cx| InputState::new(window, cx).placeholder("qwen2.5:7b / llama3.2"));
         let lm_api_key = cx.new(|cx| {
@@ -258,6 +281,21 @@ impl Settings {
             state
         });
         let rule_exe = cx.new(|cx| InputState::new(window, cx).placeholder("cs2.exe"));
+        let opacity_value = core.read(cx).snap().map(|s| s.settings.glass_opacity).unwrap_or(100);
+        let opacity = cx.new(|_| {
+            SliderState::new()
+                .min(OPACITY_MIN)
+                .max(OPACITY_MAX)
+                .step(OPACITY_STEP)
+                .default_value(f32::from(opacity_value.clamp(OPACITY_MIN as u8, OPACITY_MAX as u8)))
+        });
+        subs.push(cx.subscribe(&opacity, |this: &mut Self, _, ev: &SliderEvent, cx| match ev {
+            SliderEvent::Change(v) => {
+                this.opacity_held = Some(v.end().round().clamp(OPACITY_MIN, OPACITY_MAX) as u8);
+                cx.notify();
+            }
+            SliderEvent::Release(_) => this.save_opacity(cx),
+        }));
         subs.push(cx.subscribe_in(&lm_url, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.save_lm_url(cx);
@@ -289,6 +327,9 @@ impl Settings {
             rule_exe,
             rule_eq: 1,
             rule_ll: true,
+            opacity,
+            opacity_held: None,
+            opacity_pending: None,
             _subs: subs,
         }
     }
@@ -402,7 +443,55 @@ impl Settings {
         );
     }
 
-    fn appearance(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+    /// Saves the opacity the slider was let go at, if it moved
+    fn save_opacity(&mut self, cx: &mut Context<Self>) {
+        let Some(value) = self.opacity_held.take() else { return };
+        if self.core.read(cx).snap().is_some_and(|s| s.settings.glass_opacity == value) {
+            self.opacity_pending = None;
+            return;
+        }
+        self.opacity_pending = Some(value);
+        let task = app::apply_settings(move |s| s.glass_opacity = value, cx);
+        cx.spawn(async move |this, cx| {
+            let applied = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.opacity_pending == Some(value) && applied.is_none() {
+                    this.opacity_pending = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Window opacity: 100% is solid, and the default
+    fn opacity_choice(&self, s: &CoreSettings, window: &mut Window, cx: &mut App) -> gpui_kit::Div {
+        let saved = s.glass_opacity.clamp(OPACITY_MIN as u8, OPACITY_MAX as u8);
+        let shown = self.opacity_held.or(self.opacity_pending).unwrap_or(saved);
+        // A snapshot that arrives late puts the slider on the saved value
+        if self.opacity_held.is_none()
+            && self.opacity_pending.is_none()
+            && self.opacity.read(cx).value().end().round() as u8 != shown
+        {
+            self.opacity.update(cx, |st, cx| st.set_value(f32::from(shown), window, cx));
+        }
+        ui::setting_row(cx).child(ui::label_hint(t("ui.settings.opacity"), t("ui.settings.opacity_hint"), cx)).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::S2)
+                .w(px(220.))
+                .child(
+                    div()
+                        .id("glass-opacity")
+                        .flex_1()
+                        .child(Slider::new(&self.opacity).accessibility_label(t("ui.settings.opacity"))),
+                )
+                .child(div().min_w(px(40.)).child(format!("{shown}%"))),
+        )
+    }
+
+    fn appearance(&self, s: &CoreSettings, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
         let language =
             if LANGUAGES.iter().any(|(code, _)| *code == s.language) { s.language.clone() } else { "en".into() };
         let languages = LANGUAGES.iter().map(|(code, name)| Choice::new((*code).to_owned(), *name)).collect();
@@ -420,7 +509,9 @@ impl Settings {
             .child(theme_choice(s, cx))
             .child(ui_style_choice(s, cx))
             .when(UiStyle::parse(&s.ui_style) == UiStyle::Glass, |sec| {
-                sec.child(glass_backdrop_choice(s, cx)).child(glass_tone_choice(s, cx))
+                sec.child(glass_backdrop_choice(s, cx))
+                    .child(glass_tone_choice(s, cx))
+                    .child(self.opacity_choice(s, window, cx))
             })
             .child(device_order_choice(s, cx))
     }
@@ -1392,7 +1483,7 @@ impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
         ui::page("settings", t("settings.header"))
-            .child(self.appearance(&snap.settings, cx))
+            .child(self.appearance(&snap.settings, window, cx))
             .child(self.startup(&snap, cx))
             .child(self.notifications(&snap.settings, cx))
             .child(self.sound_and_alerts(&snap.settings, cx))

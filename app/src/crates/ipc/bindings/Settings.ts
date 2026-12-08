@@ -25,7 +25,12 @@ glass_backdrop: string,
 /**
  * Glass color tint: "neutral", "ocean", or "cyan"
  */
-glass_tone: string, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
+glass_tone: string, 
+/**
+ * Window opacity in Liquid Glass mode, percent: 100 is solid, lower
+ * values let the desktop show through the glass
+ */
+glass_opacity: number, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
 /**
  * A click on the tray icon opens the main window, not the flyout
  */

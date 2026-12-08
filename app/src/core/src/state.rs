@@ -540,6 +540,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         ui_style: s.ui_style.clone(),
         glass_backdrop: s.glass_backdrop.clone(),
         glass_tone: s.glass_tone.clone(),
+        glass_opacity: s.glass_opacity,
         start_with_windows: s.start_with_windows,
         start_minimized: s.start_minimized,
         minimize_to_tray: s.minimize_to_tray,
@@ -845,6 +846,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.ui_style = kikulink_core::settings::normalize_ui_style(&s.ui_style).into();
     c.glass_backdrop = kikulink_core::settings::normalize_glass_backdrop(&s.glass_backdrop).into();
     c.glass_tone = kikulink_core::settings::normalize_glass_tone(&s.glass_tone).into();
+    c.glass_opacity = kikulink_core::settings::normalize_glass_opacity(s.glass_opacity);
     c.start_with_windows = s.start_with_windows;
     c.start_minimized = s.start_minimized;
     c.minimize_to_tray = s.minimize_to_tray;
@@ -7602,6 +7604,30 @@ mod tests {
         // Written only when off
         let json = serde_json::to_value(kikulink_core::settings::DeviceModes::default()).unwrap();
         assert!(json.get("eq_off").is_none());
+    }
+
+    #[test]
+    fn glass_opacity_round_trips_and_is_clamped() {
+        let base = CoreSettings::default();
+        let mut s = to_ipc_settings(&base);
+        assert_eq!(s.glass_opacity, 100);
+
+        s.glass_opacity = 55;
+        let merged = merge_settings(&base, &s);
+        assert_eq!(merged.glass_opacity, 55);
+        assert_eq!(to_ipc_settings(&merged).glass_opacity, 55);
+
+        // What stays readable wins over the transmitted value
+        s.glass_opacity = 0;
+        assert_eq!(merge_settings(&base, &s).glass_opacity, kikulink_core::settings::GLASS_OPACITY_MIN);
+        s.glass_opacity = 200;
+        assert_eq!(merge_settings(&base, &s).glass_opacity, 100);
+
+        // An older window that does not send the field leaves it solid
+        let mut old = serde_json::to_value(&s).unwrap();
+        old.as_object_mut().unwrap().remove("glass_opacity");
+        let old: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(old.glass_opacity, 100);
     }
 
     #[test]

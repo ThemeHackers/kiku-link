@@ -1326,6 +1326,8 @@
   "ui.settings.tone_neutral": "โปร่งใสกลาง",
   "ui.settings.tone_ocean": "Deep Ocean",
   "ui.settings.tone_cyan": "Neon Cyan",
+  "ui.settings.opacity": "ความทึบของหน้าต่าง",
+  "ui.settings.opacity_hint": "100% คือทึบสนิท ค่าที่ต่ำลงจะมองเห็นพื้นหลังทะลุผ่านกระจก",
   "ui.settings.startup": "การเริ่มต้นระบบ",
   "ui.settings.start_minimized": "เริ่มในถาด",
   "ui.settings.start_minimized_logon": "เฉพาะไอคอนถาดเท่านั้นที่ปรากฏขึ้นเมื่อ KikuLink เริ่มต้นด้วย Windows",

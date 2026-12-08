@@ -1377,6 +1377,8 @@
   "ui.settings.tone_neutral": "中性",
   "ui.settings.tone_ocean": "Deep Ocean",
   "ui.settings.tone_cyan": "Neon Cyan",
+  "ui.settings.opacity": "窗口不透明度",
+  "ui.settings.opacity_hint": "100% 为不透明；数值越低，桌面越容易透过玻璃显示。",
   "ui.settings.startup": "启动",
   "ui.settings.start_minimized": "在托盘中启动",
   "ui.settings.start_minimized_logon": "KikuLink 随 Windows 启动时只显示托盘图标。",

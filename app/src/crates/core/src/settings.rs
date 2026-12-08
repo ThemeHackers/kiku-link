@@ -86,6 +86,14 @@ fn default_ui_style() -> String {
 fn default_glass_backdrop() -> String {
     GLASS_BACKDROP_ACRYLIC.into()
 }
+/// The lowest window opacity Liquid Glass offers: below it the text is
+/// hard to read over what shows through
+pub const GLASS_OPACITY_MIN: u8 = 40;
+
+fn default_glass_opacity() -> u8 {
+    100
+}
+
 fn default_glass_tone() -> String {
     GLASS_TONE_NEUTRAL.into()
 }
@@ -216,6 +224,10 @@ pub struct Settings {
     /// Glass color tint in Liquid Glass mode: "neutral", "ocean", or "cyan".
     #[serde(default = "default_glass_tone")]
     pub glass_tone: String,
+    /// Window opacity in Liquid Glass mode, percent: 100 is solid (the
+    /// default), lower values let the desktop show through the glass
+    #[serde(default = "default_glass_opacity")]
+    pub glass_opacity: u8,
 
     pub start_with_windows: bool,
     pub start_minimized: bool,
@@ -666,6 +678,10 @@ pub fn normalize_glass_backdrop(backdrop: &str) -> &'static str {
 }
 
 /// "neutral", "ocean", or "cyan"; anything else is neutral
+pub fn normalize_glass_opacity(opacity: u8) -> u8 {
+    opacity.clamp(GLASS_OPACITY_MIN, 100)
+}
+
 pub fn normalize_glass_tone(tone: &str) -> &'static str {
     match tone {
         GLASS_TONE_OCEAN => GLASS_TONE_OCEAN,
@@ -683,6 +699,7 @@ impl Default for Settings {
             ui_style: default_ui_style(),
             glass_backdrop: default_glass_backdrop(),
             glass_tone: default_glass_tone(),
+            glass_opacity: default_glass_opacity(),
             start_with_windows: false,
             start_minimized: false,
             minimize_to_tray: true,
@@ -805,6 +822,7 @@ impl Settings {
                 s.ui_style = normalize_ui_style(&s.ui_style).into();
                 s.glass_backdrop = normalize_glass_backdrop(&s.glass_backdrop).into();
                 s.glass_tone = normalize_glass_tone(&s.glass_tone).into();
+                s.glass_opacity = normalize_glass_opacity(s.glass_opacity);
                 s.ui_idle_exit_minutes = normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
                 s.other.remove("mute_output");
                 // No longer a choice (issue #86)
@@ -1305,6 +1323,7 @@ mod tests {
         assert_eq!(def.ui_style, UI_STYLE_GLASS);
         assert_eq!(def.glass_backdrop, GLASS_BACKDROP_ACRYLIC);
         assert_eq!(def.glass_tone, GLASS_TONE_NEUTRAL);
+        assert_eq!(def.glass_opacity, 100);
 
         let dir = std::env::temp_dir().join(format!("kikulink-glass-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1325,6 +1344,13 @@ mod tests {
         assert_eq!(fallback.ui_style, UI_STYLE_GLASS);
         assert_eq!(fallback.glass_backdrop, GLASS_BACKDROP_ACRYLIC);
         assert_eq!(fallback.glass_tone, GLASS_TONE_NEUTRAL);
+        assert_eq!(fallback.glass_opacity, 100);
+
+        // Out-of-range opacities clamp to what stays readable
+        std::fs::write(Settings::path(&dir), r#"{"glass_opacity":0}"#).unwrap();
+        assert_eq!(Settings::load(&dir).glass_opacity, GLASS_OPACITY_MIN);
+        std::fs::write(Settings::path(&dir), r#"{"glass_opacity":200}"#).unwrap();
+        assert_eq!(Settings::load(&dir).glass_opacity, 100);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

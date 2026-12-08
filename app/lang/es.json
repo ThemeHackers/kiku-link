@@ -1377,6 +1377,8 @@
   "ui.settings.tone_neutral": "Neutro",
   "ui.settings.tone_ocean": "Deep Ocean",
   "ui.settings.tone_cyan": "Neon Cyan",
+  "ui.settings.opacity": "Opacidad de la ventana",
+  "ui.settings.opacity_hint": "100 % es opaco; los valores más bajos dejan ver el escritorio a través del cristal.",
   "ui.settings.startup": "Inicio",
   "ui.settings.start_minimized": "Iniciar en la bandeja",
   "ui.settings.start_minimized_logon": "Solo aparece el icono de la bandeja cuando KikuLink se inicia con Windows.",

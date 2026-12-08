@@ -186,11 +186,12 @@ pub fn init(core: Entity<Core>, cx: &mut App) {
 /// for every window (the main window and the flyout alike)
 fn follow_settings(core: &Entity<Core>, cx: &mut App) {
     let mut language = String::new();
-    let mut appearance = (String::new(), String::new(), String::new(), String::new());
+    let mut appearance = (String::new(), String::new(), String::new(), String::new(), 0u8);
     cx.observe(core, move |core, cx| {
         let Some(s) = core.read(cx).snap().map(|s| &s.settings) else { return };
         let new_language = s.language.clone();
-        let next = (s.theme.clone(), s.ui_style.clone(), s.glass_backdrop.clone(), s.glass_tone.clone());
+        let next =
+            (s.theme.clone(), s.ui_style.clone(), s.glass_backdrop.clone(), s.glass_tone.clone(), s.glass_opacity);
         if new_language != language {
             language = new_language;
             if i18n::set_language(&language) {
@@ -205,6 +206,7 @@ fn follow_settings(core: &Entity<Core>, cx: &mut App) {
                     style: UiStyle::parse(&appearance.1),
                     backdrop: GlassBackdrop::parse(&appearance.2),
                     tone: GlassTone::parse(&appearance.3),
+                    opacity: appearance.4,
                 },
                 cx,
             );

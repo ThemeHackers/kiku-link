@@ -1561,6 +1561,10 @@ fn glass_backdrop_acrylic() -> String {
     "acrylic".into()
 }
 
+fn glass_opacity_full() -> u8 {
+    100
+}
+
 fn glass_tone_neutral() -> String {
     "neutral".into()
 }
@@ -1838,6 +1842,10 @@ pub struct Settings {
     /// Glass color tint: "neutral", "ocean", or "cyan"
     #[serde(default = "glass_tone_neutral")]
     pub glass_tone: String,
+    /// Window opacity in Liquid Glass mode, percent: 100 is solid, lower
+    /// values let the desktop show through the glass
+    #[serde(default = "glass_opacity_full")]
+    pub glass_opacity: u8,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,

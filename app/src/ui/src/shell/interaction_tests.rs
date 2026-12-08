@@ -506,6 +506,22 @@ fn new_feature_adapter_restore_and_dual_buttons_open_dialogs(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+fn glass_opacity_setting_repaints_the_palette(cx: &mut TestAppContext) {
+    use crate::theme::ActivePalette as _;
+
+    let (mut h, _w) = open(cx, RouteName::Settings);
+    assert_eq!(cx.read(|cx| crate::theme::current_appearance(cx).opacity), 100);
+    assert_eq!(cx.read(|cx| cx.palette().surface.a), 1.0);
+
+    cx.update(|cx| app::save_settings(|s| s.glass_opacity = 55, cx));
+    h.settle(cx);
+
+    let (opacity, surface) = cx.read(|cx| (crate::theme::current_appearance(cx).opacity, cx.palette().surface.a));
+    assert_eq!(opacity, 55);
+    assert!(surface < 1.0, "surface stays see-through at 55%: {surface}");
+}
+
+#[gpui_kit::test]
 fn new_feature_settings_presets_and_auto_restore_work(cx: &mut TestAppContext) {
     use gpui_kit::{point, px};
 
@@ -521,7 +537,11 @@ fn new_feature_settings_presets_and_auto_restore_work(cx: &mut TestAppContext) {
     assert_eq!(h.calls("settings.set").last().unwrap()["settings"]["auto_restore_driver"], json!(true));
 
     for _ in 0..20 {
-        if h.on(cx, w, |window, _| window.find("lm-preset-ollama").visible()) {
+        let ready = h.on(cx, w, |window, _| {
+            let el = window.find("lm-preset-ollama");
+            el.visible() && el.bounds().bottom() <= window.viewport_size().height
+        });
+        if ready {
             break;
         }
         h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), -4., cx));
@@ -812,4 +832,40 @@ fn homes_add_device_opens_the_dialog_on_devices(cx: &mut TestAppContext) {
     cx.update(|cx| app::navigate(RouteName::Devices, cx));
     h.settle(cx);
     assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui_kit::test]
+fn opacity_slider_saves_on_release_and_recovers_from_failure(cx: &mut TestAppContext) {
+    use crate::theme::ActivePalette as _;
+    use gpui_kit::{MouseButton, point};
+
+    let (mut h, w) = open(cx, RouteName::Settings);
+    let bounds = h.on(cx, w, |window, _| window.within("glass-opacity").find("slider-bar-container").bounds());
+    let start = point(bounds.left() + bounds.size.width * 0.25, bounds.center().y);
+    let y = bounds.center().y;
+    h.on(cx, w, |window, cx| {
+        crate::testing::press_at(window, start, MouseButton::Left, 1, cx);
+        crate::testing::move_to(window, point(bounds.left() + bounds.size.width * 0.3, y), true, cx);
+        crate::testing::release_at(window, point(bounds.left() + bounds.size.width * 0.3, y), MouseButton::Left, 1, cx);
+    });
+    h.settle(cx);
+    let saved = h.calls("settings.set").last().expect("release saves glass_opacity")["settings"]["glass_opacity"]
+        .as_u64()
+        .unwrap();
+    assert!((40..100).contains(&saved), "expected clamped lowered opacity, got {saved}");
+    let before_fail_alpha = cx.read(|cx| cx.palette().surface.a);
+
+    // Failed settings.set clears opacity_pending cleanly without crashing or changing palette
+    h.answer("settings.set", Answer::Err("failed".into()));
+    let next = point(bounds.left() + bounds.size.width * 0.5, y);
+    h.on(cx, w, |window, cx| {
+        crate::testing::press_at(window, next, MouseButton::Left, 1, cx);
+        crate::testing::release_at(window, next, MouseButton::Left, 1, cx);
+    });
+    h.settle(cx);
+    let surface_alpha = cx.read(|cx| cx.palette().surface.a);
+    assert!(
+        (surface_alpha - before_fail_alpha).abs() < 0.01,
+        "expected palette surface alpha to remain at {before_fail_alpha}, got {surface_alpha}"
+    );
 }

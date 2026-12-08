@@ -1377,6 +1377,8 @@
   "ui.settings.tone_neutral": "Нейтральный",
   "ui.settings.tone_ocean": "Deep Ocean",
   "ui.settings.tone_cyan": "Neon Cyan",
+  "ui.settings.opacity": "Непрозрачность окна",
+  "ui.settings.opacity_hint": "100% — полностью непрозрачно; меньшие значения пропускают рабочий стол сквозь стекло.",
   "ui.settings.startup": "Запуск",
   "ui.settings.start_minimized": "Запускать в области уведомлений",
   "ui.settings.start_minimized_logon": "При запуске вместе с Windows появляется только значок в области уведомлений.",

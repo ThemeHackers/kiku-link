@@ -1377,6 +1377,8 @@
   "ui.settings.tone_neutral": "ニュートラル",
   "ui.settings.tone_ocean": "Deep Ocean",
   "ui.settings.tone_cyan": "Neon Cyan",
+  "ui.settings.opacity": "ウィンドウの不透明度",
+  "ui.settings.opacity_hint": "100% は不透明です。値を下げるとデスクトップが透けて見えます。",
   "ui.settings.startup": "起動",
   "ui.settings.start_minimized": "トレイに最小化して起動",
   "ui.settings.start_minimized_logon": "Windows と一緒に起動したときは、トレイアイコンだけを表示します。",
