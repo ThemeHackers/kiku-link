@@ -70,7 +70,7 @@ unsafe extern "C" {
     pub fn kikulink_sink_init();
     pub fn kikulink_sink_set_on(on: c_int);
     pub fn kikulink_sink_endpoint(slot: c_int, media_codec_type: u8, caps: *const u8, caps_len: u16) -> u8;
-    pub fn kikulink_sink_endpoints_listed(listed: c_int);
+    pub fn kikulink_sink_endpoint_listed(slot: c_int, listed: c_int);
     pub fn kikulink_sdp_a2dp_sink_record(on: c_int);
     pub fn kikulink_gap_discoverable(on: c_int);
     pub fn kikulink_gap_class_of_device(class_of_device: u32);

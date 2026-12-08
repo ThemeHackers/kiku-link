@@ -267,6 +267,12 @@ pub struct AdapterState {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub active: Option<ActiveAdapter>,
+    /// AdapterInfo::instance_id of the adapter `active` tells about: two
+    /// adapters of one model differ in that only (issue #786). None with
+    /// `active`, and from a core that does not tell it.
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub active_instance: Option<String>,
     /// Adapter > Share with Windows (experimental): where the shared radio
     /// is; None before it first started in this session
     #[ts(optional = nullable)]
@@ -3509,14 +3515,22 @@ pub enum Method {
     /// `adapter`: an AdapterInfo::instance_id to receive on a second
     /// adapter, in a process of its own ("" the adapter of the stream to
     /// headphones); another one while on starts the tool again there.
-    /// -> SinkState. Errors developer_only; sink.failed with
-    /// error.sink_adapter_unavailable or error.sink_adapter_in_use.
+    /// `codecs`: the codec keys offered to a source ("sbc", "aac", "aptx",
+    /// "aptxhd", "aptxll", "faststream", "opus", "opus05", "ssc"; SBC
+    /// always); absent: all but "opus". Others while on start the tool
+    /// again with them.
+    /// -> SinkState. Errors developer_only, bad_params (a codec the tool
+    /// does not offer); sink.failed with error.sink_adapter_unavailable or
+    /// error.sink_adapter_in_use.
     #[serde(rename = "sink.start")]
     SinkStart {
         #[serde(default)]
         output: String,
         #[serde(default)]
         adapter: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        codecs: Option<Vec<String>>,
     },
     /// Turns the A2DP sink tool off: a connected device is disconnected,
     /// the PC can no longer be found -> null
@@ -3537,6 +3551,16 @@ pub enum Method {
     /// them -> OutputState[]
     #[serde(rename = "outputs.offset")]
     OutputsOffset { address: String, ms: i32 },
+    /// The codec for them (a key as OutputState.codecs lists them; null or
+    /// "auto": Auto); a stream they play starts again with it ->
+    /// OutputState[]. Errors outputs.codec (unknown key)
+    #[serde(rename = "outputs.codec")]
+    OutputsCodec {
+        address: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        codec: Option<String>,
+    },
     /// The microphone test: records the headset microphone of the classic
     /// stream (the voice link opens for it, the stream first starts again
     /// on a stack without voice) -> MicTestState. Errors
@@ -4010,6 +4034,9 @@ pub struct SinkState {
     /// one of the stream to headphones
     #[serde(default)]
     pub adapter: String,
+    /// The codecs offered to a source (sink.start's `codecs`, as keys)
+    #[serde(default)]
+    pub codecs: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -4035,6 +4062,14 @@ pub struct OutputState {
     pub offset_ms: i32,
     /// How much later it gets the audio to play in step (ms)
     pub added_ms: u32,
+    /// The codec chosen for it ("aac", ...); null: Auto, which `codec`
+    /// shows the result of
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub codec_choice: Option<String>,
+    /// The codecs it lists that can be used (keys), known once it connected
+    #[serde(default)]
+    pub codecs: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------

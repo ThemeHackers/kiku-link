@@ -259,9 +259,9 @@ A tela Diagnóstico mostra o desempenho da conexão e reúne o que um relatório
 
 | Guia ou ferramenta | O que mostra |
 |:-------------------|:-------------|
-| **Qualidade da conexão** | Durante a transmissão: taxa de bits, pacotes, descartes, fila de envio, atraso informado, tempo de rádio, sinal e canais AFH (consulte [Qualidade da conexão e AFH](#link-quality)). Com o microfone do headset aberto, mostra também a conexão de chamada e um cartão **Microfone** |
+| **Qualidade da conexão** | Durante a transmissão: taxa de bits, pacotes descartados, fila de envio, atraso informado, tempo de rádio, sinal e canais AFH (consulte [Qualidade da conexão e AFH](#link-quality)). Com o microfone do headset aberto, mostra também a conexão de chamada e um cartão **Microfone** |
 | **Rádio** | Quais dos 79 canais Bluetooth a conexão usa, com os canais Wi-Fi e dicas para uma conexão mais limpa (consulte [A guia Rádio](advanced#radio-tab)) |
-| **Detalhes do codec** | Durante a transmissão: o payload de mídia e os quadros do codec, e o que o dispositivo anuncia ao lado do que está em uso |
+| **Detalhes do codec** | No modo de desenvolvedor, durante a transmissão: o payload de mídia e os quadros do codec, e o que o dispositivo anuncia ao lado do que está em uso |
 | **Microfone** | Testa o microfone do headset de um dispositivo clássico: **Gravar** grava até 10 segundos, e **Reproduzir** reproduz a gravação nos fones. Ainda não funciona com LE Audio |
 | **Fluxo de conexão** | As onze etapas da última tentativa de conexão, cada uma marcada como OK, Aviso ou Falha. **Copiar fluxo** copia o fluxo |
 | **Registro** | O registro em tempo real, filtrado por nível, por texto ou pela tentativa atual. **Abrir pasta de registros** abre os arquivos de registro, que não ocultam nenhum dado |

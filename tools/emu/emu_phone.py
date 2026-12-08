@@ -139,9 +139,10 @@ def pick_endpoint(endpoints, codec):
 
 
 async def run_phone(device, target, replay, delay=0.0, volume_at=None, volume=64, hold=1.0, lead_byte=False,
-                    clock_ppm=0.0):
+                    clock_ppm=0.0, fallbacks=()):
     """Connects to `target`, pairs, streams the replay to its sink endpoint
-    and closes the stream. `volume_at`: seconds into the stream when an
+    and closes the stream. `fallbacks`: further replays, as a phone's codec
+    order: the first one whose codec `target` offers is streamed. `volume_at`: seconds into the stream when an
     absolute volume (0..127) is set over AVRCP. `lead_byte`: a 0x00 byte
     between the RTP header and the frames of every packet, as a USB aptX HD
     dongle sends it. `clock_ppm`: the phone's clock is that far off (it
@@ -171,6 +172,13 @@ async def run_phone(device, target, replay, delay=0.0, volume_at=None, volume=64
     sinks = sum(1 for e in endpoints if e.tsep == AVDTP_TSEP_SNK)
     print(f'phone: {len(endpoints)} endpoints, {sinks} sink endpoints', flush=True)
     endpoint, config = pick_endpoint(endpoints, codec)
+    for other in fallbacks:
+        if endpoint is not None:
+            break
+        print(f'phone: no sink endpoint for codec {codec.hex()}, trying the next one', flush=True)
+        replay = other
+        codec = bytes.fromhex(replay['codec'])
+        endpoint, config = pick_endpoint(endpoints, codec)
     if endpoint is None:
         print(f'phone: no sink endpoint for codec {codec.hex()}', flush=True)
         return False
@@ -237,16 +245,18 @@ def make_phone(link, controller_class, capture=None, snooper_class=None):
 
 
 async def start_phone(link, controller_class, replay_path, target, delay, capture=None, snooper_class=None,
-                      volume_at=None, lead_byte=False, clock_ppm=0.0):
+                      volume_at=None, lead_byte=False, clock_ppm=0.0, fallback_paths=()):
     """The phone on `link`, streaming to `target` after `delay` seconds (a
     task; prints 'phone: done' or 'phone: failed ...')"""
     device = make_phone(link, controller_class, capture, snooper_class)
     await device.power_on()
     replay = load_replay(replay_path)
+    fallbacks = [load_replay(p) for p in fallback_paths]
 
     async def run():
         try:
-            ok = await run_phone(device, target, replay, delay, volume_at, lead_byte=lead_byte, clock_ppm=clock_ppm)
+            ok = await run_phone(device, target, replay, delay, volume_at, lead_byte=lead_byte, clock_ppm=clock_ppm,
+                                 fallbacks=fallbacks)
             print('phone: done' if ok else 'phone: failed', flush=True)
         except Exception as e:
             print(f'phone: failed {e!r}', flush=True)

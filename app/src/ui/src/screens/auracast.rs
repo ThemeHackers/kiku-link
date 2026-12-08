@@ -576,7 +576,9 @@ impl Render for Auracast {
         let chosen = snap.settings.auracast_adapter_id.clone();
         let adapters = &snap.adapter.adapters;
         let target_adapter = if chosen.trim().is_empty() {
-            adapters.iter().find(|a| is_active_adapter(a, snap.adapter.active.as_ref()))
+            adapters
+                .iter()
+                .find(|a| is_active_adapter(a, snap.adapter.active.as_ref(), snap.adapter.active_instance.as_deref()))
         } else {
             adapters.iter().find(|a| a.instance_id.eq_ignore_ascii_case(chosen.trim()))
         };

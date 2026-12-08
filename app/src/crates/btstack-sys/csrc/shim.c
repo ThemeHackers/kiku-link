@@ -1028,7 +1028,9 @@ int kikulink_source_endpoint_listed(int slot, int listed) {
  * with the next SEID and never reuses one, so creating them anew at each
  * switch would run past SEID 62 after a few. */
 static avdtp_stream_endpoint_t *sink_endpoints[KIKULINK_MAX_ENDPOINTS];
-static int sink_endpoints_listed;
+/* Each one in BTstack's list (DISCOVER lists it) or out of it: the tool
+ * offers only the codecs chosen */
+static uint8_t sink_endpoint_listed[KIKULINK_MAX_ENDPOINTS];
 static uint8_t sdp_a2dp_sink_service[150];
 static uint32_t sdp_a2dp_sink_handle;
 
@@ -1037,7 +1039,7 @@ static int sink_tool_on;
 static void sink_reset(void) {
     sink_tool_on = 0;
     memset(sink_endpoints, 0, sizeof(sink_endpoints));
-    sink_endpoints_listed = 0;
+    memset(sink_endpoint_listed, 0, sizeof(sink_endpoint_listed));
     sdp_a2dp_sink_handle = 0;
     sdp_avrcp_target_handle = 0;
 }
@@ -1104,28 +1106,26 @@ uint8_t kikulink_sink_endpoint(int slot, uint8_t media_codec_type, const uint8_t
     ep->media_codec_configuration_info = endpoint_config[slot];
     ep->media_codec_configuration_len = caps_len; /* sink_config_validator sets the one offered */
     sink_endpoints[slot] = ep;
-    sink_endpoints_listed = 1;
+    sink_endpoint_listed[slot] = 1;
     return seid;
 }
 
-/* The sink endpoints in BTstack's list (DISCOVER lists them) or out of it.
- * Out only while no AVDTP connection uses them. */
-void kikulink_sink_endpoints_listed(int listed) {
+/* The sink endpoint in slot in BTstack's list (DISCOVER lists it) or out of
+ * it. Out only while no AVDTP connection uses it. */
+void kikulink_sink_endpoint_listed(int slot, int listed) {
+    if (slot < 0 || slot >= KIKULINK_MAX_ENDPOINTS) return;
+    avdtp_stream_endpoint_t *ep = sink_endpoints[slot];
     listed = listed ? 1 : 0;
-    if (listed == sink_endpoints_listed) return;
-    for (int i = 0; i < KIKULINK_MAX_ENDPOINTS; i++) {
-        avdtp_stream_endpoint_t *ep = sink_endpoints[i];
-        if (ep == NULL) continue;
-        if (listed) {
-            ep->sep.in_use = 0;
-            ep->state = AVDTP_STREAM_ENDPOINT_IDLE;
-            ep->connection = NULL;
-            btstack_linked_list_add(avdtp_get_stream_endpoints(), (btstack_linked_item_t *)ep);
-        } else {
-            btstack_linked_list_remove(avdtp_get_stream_endpoints(), (btstack_linked_item_t *)ep);
-        }
+    if (ep == NULL || listed == sink_endpoint_listed[slot]) return;
+    if (listed) {
+        ep->sep.in_use = 0;
+        ep->state = AVDTP_STREAM_ENDPOINT_IDLE;
+        ep->connection = NULL;
+        btstack_linked_list_add(avdtp_get_stream_endpoints(), (btstack_linked_item_t *)ep);
+    } else {
+        btstack_linked_list_remove(avdtp_get_stream_endpoints(), (btstack_linked_item_t *)ep);
     }
-    sink_endpoints_listed = listed;
+    sink_endpoint_listed[slot] = (uint8_t)listed;
 }
 
 /* The A2DP sink tool is on: devices may open an AVDTP connection beside an

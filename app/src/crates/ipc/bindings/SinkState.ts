@@ -69,4 +69,8 @@ relaying: boolean,
  * The adapter the tool receives on (sink.start's `adapter`): "" the
  * one of the stream to headphones
  */
-adapter: string, };
+adapter: string, 
+/**
+ * The codecs offered to a source (sink.start's `codecs`, as keys)
+ */
+codecs: Array<string>, };

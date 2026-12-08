@@ -1105,4 +1105,20 @@ mod tests {
             assert!(last.ends_with("µs") || last.ends_with("ms"), "last: {last}");
         });
     }
+    /// The stream, radio and capture tabs draw with the rows everyone sees,
+    /// and with developer mode's rows too
+    #[gpui_kit::test]
+    fn the_link_tabs_draw_with_and_without_developer_mode(cx: &mut TestAppContext) {
+        for developer in [false, true] {
+            let mut snap = snapshot();
+            snap["settings"]["developer_mode"] = json!(developer);
+            let mut h = Harness::start(cx, snap);
+            let (w, d) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| Diagnostics::new(window, cx)));
+            for tab in [Tab::Radio, Tab::Capture, Tab::Stream] {
+                h.on(cx, w, |window, cx| d.update(cx, |d, cx| d.select(tab, window, cx)));
+                assert_eq!(cx.read(|cx| d.read(cx).tab), tab);
+                h.on(cx, w, |_, _| ());
+            }
+        }
+    }
 }

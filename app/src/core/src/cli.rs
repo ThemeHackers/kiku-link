@@ -253,6 +253,10 @@ A2DP sink (developer tool):
   --sink-hci-tcp <host:port>
                         with --a2dp-sink: receive on a second virtual
                         controller (tools/emu) in a process of its own
+  --sink-codecs <codec>[,<codec>]
+                        with --a2dp-sink: offer only these codecs (sbc, aac,
+                        aptx, aptxhd, aptxll, faststream, opus, opus05, ssc;
+                        SBC always). Default: all but opus
 
 More headphones (developer tool):
   --also <address>[,<address>]
@@ -262,6 +266,11 @@ More headphones (developer tool):
   --also-at <s>         join them this many seconds into the stream (default 0)
   --also-for <s>        remove them again after this many seconds of playing
   --also-offset <ms>    play them this much later (-500 to 500)
+  --also-codec <codec>[,<codec>]
+                        their codec (default auto): one for all, or one per
+                        headphone in --also's order
+  --also-codec-at <s>   switch to --also-codec this many seconds after they
+                        join (Auto until then)
 
 Development / testing:
   --hci-tcp <host:port> H4 over TCP to a virtual controller (tools/emu)
@@ -413,6 +422,8 @@ struct Args {
     /// --sink-adapter / --sink-hci-tcp: the tool on a second adapter
     sink_adapter: Option<String>,
     sink_hci_tcp: Option<String>,
+    /// --sink-codecs: the codecs the tool offers (None: the default ones)
+    sink_codecs: Option<Vec<CodecKind>>,
     also: AlsoArgs,
 }
 
@@ -427,6 +438,10 @@ struct AlsoArgs {
     seconds: Option<u64>,
     /// --also-offset (ms)
     offset_ms: i32,
+    /// --also-codec: one for all, or one each (None: Auto)
+    codecs: Vec<Option<CodecKind>>,
+    /// --also-codec-at: seconds after they joined the codecs are set
+    codec_at: Option<u64>,
 }
 
 /// Hearing aids (ASHA, a proof of concept) options
@@ -608,6 +623,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         sink_output: None,
         sink_adapter: None,
         sink_hci_tcp: None,
+        sink_codecs: None,
         also: AlsoArgs::default(),
     };
     let mut it = args.iter().peekable();
@@ -772,8 +788,29 @@ fn parse(args: &[String]) -> Result<Args, String> {
                     .filter(|ms: &i32| ms.abs() <= kikulink_core::multi_out::MAX_OFFSET_MS)
                     .ok_or("--also-offset takes -500 to 500 ms")?
             }
+            "--also-codec" => {
+                for c in value(&mut it, "--also-codec")?.split(',').map(str::trim) {
+                    a.also.codecs.push(if c.eq_ignore_ascii_case("auto") {
+                        None
+                    } else {
+                        Some(CodecKind::from_key(c).ok_or(format!("Unknown codec for --also-codec: {c}"))?)
+                    });
+                }
+            }
+            "--also-codec-at" => {
+                a.also.codec_at =
+                    Some(value(&mut it, "--also-codec-at")?.parse().map_err(|_| "--also-codec-at takes seconds")?)
+            }
             "--sink-adapter" => a.sink_adapter = Some(value(&mut it, "--sink-adapter")?),
             "--sink-hci-tcp" => a.sink_hci_tcp = Some(value(&mut it, "--sink-hci-tcp")?),
+            "--sink-codecs" => {
+                let v = value(&mut it, "--sink-codecs")?;
+                let keys: Vec<&str> = v.split(',').collect();
+                a.sink_codecs = Some(
+                    codec::caps::sink_codecs_from_keys(&keys)
+                        .map_err(|c| format!("Unknown codec for --sink-codecs: {c}"))?,
+                );
+            }
             "--hci-tcp" => a.hci_tcp = Some(value(&mut it, "--hci-tcp")?),
             "--hci-capture" => a.hci_capture = Some(value(&mut it, "--hci-capture")?.into()),
             "--hci-capture-keep" => {
@@ -959,8 +996,16 @@ fn parse(args: &[String]) -> Result<Args, String> {
     if a.hid.confirm.is_some() && a.hid.connect.is_none() {
         return Err("--hid-confirm needs --hid-connect".into());
     }
-    if a.also.devices.is_empty() && (a.also.at != 0 || a.also.seconds.is_some() || a.also.offset_ms != 0) {
-        return Err("--also-at, --also-for and --also-offset need --also".into());
+    if a.also.devices.is_empty()
+        && (a.also.at != 0 || a.also.seconds.is_some() || a.also.offset_ms != 0 || !a.also.codecs.is_empty())
+    {
+        return Err("--also-at, --also-for, --also-offset and --also-codec need --also".into());
+    }
+    if a.also.codecs.len() > 1 && a.also.codecs.len() != a.also.devices.len() {
+        return Err("--also-codec takes one codec, or one for each headphone of --also".into());
+    }
+    if a.also.codec_at.is_some() && a.also.codecs.is_empty() {
+        return Err("--also-codec-at needs --also-codec".into());
     }
     if a.also.devices.len() > kikulink_core::multi_out::MAX_OUTPUTS {
         return Err(format!("--also takes up to {} headphones", kikulink_core::multi_out::MAX_OUTPUTS));
@@ -1404,7 +1449,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     // --a2dp-sink with -d: the sink tool beside the stream
     if a.sink {
-        if let Err(e) = service.sink_start(sink_output(&a), sink_place(&a)) {
+        if let Err(e) = service.sink_start(sink_output(&a), sink_place(&a), sink_codecs(&a)) {
             eoutln!("The A2DP sink did not start: {e}");
             return stop(1);
         }
@@ -1495,6 +1540,8 @@ const SESSION_PAUSE: Duration = Duration::from_secs(3);
 struct AlsoRun {
     added: Option<Instant>,
     removed: bool,
+    /// --also-codec was set
+    coded: bool,
     shown: Vec<String>,
 }
 
@@ -1515,6 +1562,18 @@ impl AlsoRun {
                     }
                     Err(e) => outln!("More headphones: {} not added ({e})", bt_host::addr_str(&d)),
                 }
+            }
+        }
+        if let Some(added) = self.added
+            && !self.coded
+            && !a.also.codecs.is_empty()
+            && added.elapsed() >= Duration::from_secs(a.also.codec_at.unwrap_or(0))
+        {
+            self.coded = true;
+            for (i, &d) in a.also.devices.iter().enumerate() {
+                let codec = a.also.codecs.get(i).or(a.also.codecs.first()).copied().flatten();
+                service.outputs_codec(d, codec);
+                outln!("More headphones: {} codec {}", bt_host::addr_str(&d), codec.map_or("Auto", |k| k.name()));
             }
         }
         if let (Some(added), Some(secs), false) = (self.added, a.also.seconds, self.removed)
@@ -1666,7 +1725,7 @@ fn stream_session(
             // The set is kept with the saved device; merging is the UI core's
             Ok(ServiceEvent::LeSetLearned) => {}
             // Over TCP there is no USB adapter to tell
-            Ok(ServiceEvent::Adapter(_)) => {}
+            Ok(ServiceEvent::Adapter(..)) => {}
             // Keyboards and mice have their own mode (--hid-test)
             Ok(
                 ServiceEvent::HidDevices
@@ -1846,6 +1905,11 @@ fn sink_place(a: &Args) -> kikulink_core::sink::SinkPlace {
     }
 }
 
+/// --sink-codecs, else the tool's default codecs
+fn sink_codecs(a: &Args) -> Vec<CodecKind> {
+    a.sink_codecs.clone().unwrap_or_else(codec::caps::sink_default_codecs)
+}
+
 /// The tool is on (run_test.py waits for this line, and reads the process
 /// id of the second adapter's process)
 fn print_sink_on(service: &Service) {
@@ -1856,7 +1920,7 @@ fn print_sink_on(service: &Service) {
 }
 
 fn sink_run(a: &Args, service: &Service, running: &AtomicBool) -> i32 {
-    if let Err(e) = service.sink_start(sink_output(a), sink_place(a)) {
+    if let Err(e) = service.sink_start(sink_output(a), sink_place(a), sink_codecs(a)) {
         eoutln!("The A2DP sink did not start: {e}");
         return 1;
     }
@@ -2543,7 +2607,7 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
         while service.host().is_none() && Instant::now() < until && running.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(50));
         }
-        if let Err(e) = service.sink_start(sink_output(a), sink_place(a)) {
+        if let Err(e) = service.sink_start(sink_output(a), sink_place(a), sink_codecs(a)) {
             eoutln!("The A2DP sink did not start: {e}");
             code = 1;
         } else {
@@ -2996,6 +3060,16 @@ mod tests {
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn sink_codecs_option() {
+        let a = parse(&args("--cli --a2dp-sink")).unwrap();
+        assert_eq!(sink_codecs(&a), codec::caps::sink_default_codecs());
+        let a = parse(&args("--cli --a2dp-sink --sink-codecs aptxhd,opus")).unwrap();
+        assert_eq!(sink_codecs(&a), [CodecKind::Sbc, CodecKind::AptxHd, CodecKind::Opus]);
+        let err = parse(&args("--cli --a2dp-sink --sink-codecs aac,ldac")).err().unwrap_or_default();
+        assert!(err.contains("ldac"), "{err}");
     }
 
     #[test]
