@@ -195,6 +195,7 @@ impl Transport for Demo {
         let (tx, rx) = oneshot::channel();
         let answer = match method.as_str() {
             "state.snapshot" => Ok(self.snapshot.lock().map(|s| s.clone()).unwrap_or(Value::Null)),
+            "app.ping" => Ok(Value::Null),
             "diag.subscribe" => Ok(Value::Null),
             // No lines unless the file gives some
             "diag.recent_logs" => Ok(self.answers.get("diag.recent_logs").cloned().unwrap_or(Value::Array(Vec::new()))),

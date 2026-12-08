@@ -29,7 +29,8 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// The Welcome's `features`: "rfcomm" for rfcomm.open / send / close and
 /// [`FEATURES`] clients check: `"rfcomm"`, `"media_button"`, `"tool_controls"`,
 /// `"hid-host"`, `"stream_resync"`, `"multi_adapter"`, `"app_rules"`,
-/// `"hid_profiler"`, `"verify"`, `"auto_restore_driver"`.
+/// `"hid_profiler"`, `"verify"`, `"auto_restore_driver"`,
+/// `"process_manager"`, `"app_ping"`.
 pub const FEATURES: &[&str] = &[
     "rfcomm",
     "media_button",
@@ -42,6 +43,8 @@ pub const FEATURES: &[&str] = &[
     "verify",
     "auto_restore_driver",
     "process_manager",
+    // app.ping: the Diagnostics page's end-to-end IPC round trip
+    "app_ping",
 ];
 
 /// The largest step of `stream.volume_step`, either way: the whole AVRCP
@@ -3540,6 +3543,10 @@ pub enum Method {
     /// goes away -> null
     #[serde(rename = "hid.check_dismiss")]
     HidCheckDismiss,
+    /// Answers at once with null: the UI's end-to-end IPC round trip
+    /// (Diagnostics measures the time from this request to its answer)
+    #[serde(rename = "app.ping")]
+    AppPing,
     /// -> UpdateState; error update.failed (update.error) when the check
     /// failed
     #[serde(rename = "app.check_update")]

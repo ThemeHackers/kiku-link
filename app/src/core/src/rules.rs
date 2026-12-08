@@ -303,6 +303,7 @@ mod tests {
         }
         let open = [
             Method::StateSnapshot,
+            Method::AppPing,
             Method::StreamStop,
             Method::HidDisable,
             Method::HidStatus,

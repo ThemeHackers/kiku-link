@@ -108,6 +108,7 @@ impl Transport for Fake {
             }
             None => match method.as_str() {
                 "state.snapshot" => Ok(inner.snapshot.clone()),
+                "app.ping" => Ok(Value::Null),
                 "diag.subscribe" => Ok(Value::Null),
                 "diag.recent_logs" => Ok(json!([])),
                 "profile.save" => {

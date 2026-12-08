@@ -5319,6 +5319,9 @@ impl CoreState {
                 .unwrap_or_else(|_| Err(err("internal", "error.btstack_crash_stream")))
         };
         match method {
+            // The UI's ping: no state is read, so the time it takes is the
+            // round trip itself (Diagnostics)
+            Method::AppPing => Ok(Value::Null),
             Method::StateSnapshot => {
                 // A window that opens after a crash (of itself, or of the
                 // core while it was closed) finds the report

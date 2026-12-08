@@ -180,7 +180,8 @@ pub fn access(m: &Method) -> Access {
         // Only removes a device being added (the way out, as hid.disable);
         // nothing confirms a device but its input reaching Windows
         Method::HidCheckCancel { .. } | Method::HidCheckDismiss => Open,
-        Method::AppCheckUpdate | Method::AppHiddenToTray => Open,
+        // The UI's ping: reads nothing, answers at once
+        Method::AppPing | Method::AppCheckUpdate | Method::AppHiddenToTray => Open,
         // Windows starts and stops a service; the UI's Exit closes the UI
         Method::AppQuit | Method::AppQuitForUpdate => NotInService,
         // The user's Exit: the UI and the tray close, the service runs on
@@ -451,6 +452,7 @@ mod tests {
     #[test]
     fn some_classes() {
         assert_eq!(access(&Method::StateSnapshot), Access::Open);
+        assert_eq!(access(&Method::AppPing), Access::Open);
         assert_eq!(access(&Method::HidCode), Access::Open);
         let enable = Method::HidEnable { code: "1".into(), other_input_at_hand: true, risk_understood: true };
         assert_eq!(access(&enable), Access::Admin);

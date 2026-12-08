@@ -2,6 +2,8 @@
 //! capture and microphone tabs, the verbose logging choice, the Wi-Fi scan's
 //! bands. The screen (app/src/ui: screens/diagnostics) only draws them.
 
+use std::collections::VecDeque;
+
 use chrono::{Local, TimeZone};
 use ipc::{
     LinkDetails, LinkMode, LinkRole, LinkSample, LinkTotals, LogLevel, MicTestState, RemoteChip, StreamState,
@@ -75,6 +77,60 @@ pub fn verbose_help(v: Option<&VerboseState>) -> String {
         Some(v) => t!("ui.diag.verbose_until", until_text(v.until_ms)),
         None => t("ui.diag.verbose_help"),
     }
+}
+
+/// The Diagnostics page's end-to-end IPC ping: the round trips of
+/// `app.ping` as the screen measured them, in microseconds
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IpcPing {
+    samples: VecDeque<u32>,
+    /// Requests that got no answer (the core restarted, the pipe broke)
+    pub failures: u32,
+}
+
+impl IpcPing {
+    /// How many round trips the average, minimum and maximum cover
+    pub const SAMPLES: usize = 20;
+
+    /// One answered round trip
+    pub fn record(&mut self, us: u32) {
+        if self.samples.len() == Self::SAMPLES {
+            self.samples.pop_front();
+        }
+        self.samples.push_back(us);
+    }
+
+    /// One request without an answer
+    pub fn failed(&mut self) {
+        self.failures = self.failures.saturating_add(1);
+    }
+
+    /// The round trip measured last
+    pub fn last(&self) -> Option<u32> {
+        self.samples.back().copied()
+    }
+
+    pub fn avg(&self) -> Option<u32> {
+        if self.samples.is_empty() {
+            return None;
+        }
+        let sum: u64 = self.samples.iter().map(|&us| u64::from(us)).sum();
+        Some((sum / self.samples.len() as u64).min(u64::from(u32::MAX)) as u32)
+    }
+
+    pub fn min(&self) -> Option<u32> {
+        self.samples.iter().copied().min()
+    }
+
+    pub fn max(&self) -> Option<u32> {
+        self.samples.iter().copied().max()
+    }
+}
+
+/// An IPC round trip as the page's figures show it: "412 µs" under a
+/// millisecond, "3.2 ms" from there
+pub fn ping_text(us: u32) -> String {
+    if us < 1000 { format!("{us} µs") } else { format!("{:.1} ms", f64::from(us) / 1000.0) }
 }
 
 // ---- Stream tab ----------------------------------------------------------------
@@ -1536,5 +1592,23 @@ mod tests {
         assert!(f_le.iter().any(|x| x.key == "perf.iso_underruns" && x.severity == IssueSeverity::Bad));
         assert!(f_le.iter().any(|x| x.key == "perf.iso_dropped" && x.severity == IssueSeverity::Warn));
         assert!(f_le.iter().any(|x| x.key == "perf.voice_rx_loss" && x.severity == IssueSeverity::Bad));
+    }
+
+    #[test]
+    fn ipc_ping_keeps_a_rolling_window() {
+        let mut ping = IpcPing::default();
+        assert_eq!((ping.last(), ping.avg(), ping.min(), ping.max()), (None, None, None, None));
+        ping.record(40);
+        ping.record(80);
+        assert_eq!((ping.last(), ping.avg(), ping.min(), ping.max()), (Some(80), Some(60), Some(40), Some(80)));
+        for _ in 0..IpcPing::SAMPLES {
+            ping.record(100);
+        }
+        assert_eq!(ping.last(), Some(100));
+        assert_eq!(ping.min(), Some(100), "the window keeps only the newest round trips");
+        ping.failed();
+        assert_eq!(ping.failures, 1);
+        assert_eq!(ping_text(412), "412 µs");
+        assert_eq!(ping_text(3_200), "3.2 ms");
     }
 }

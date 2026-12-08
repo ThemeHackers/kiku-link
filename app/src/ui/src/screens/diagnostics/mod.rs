@@ -20,6 +20,7 @@ pub mod sharing_panel;
 pub mod stream_panel;
 
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
@@ -38,8 +39,8 @@ use ui_model::linkstats::format_bytes;
 use ui_model::t;
 use ui_model::view::charts::Status;
 use ui_model::view::diagnostics::{
-    Finding, GITHUB_ATTACHMENT_LIMIT, IssueSeverity, PerformanceBreakdown, VerboseChoice, analyze_performance,
-    performance_breakdown, verbose_choice, verbose_help, verbose_level,
+    DASH, Finding, GITHUB_ATTACHMENT_LIMIT, IpcPing, IssueSeverity, PerformanceBreakdown, VerboseChoice,
+    analyze_performance, performance_breakdown, ping_text, verbose_choice, verbose_help, verbose_level,
 };
 use ui_model::view::shared_radio::sharing_tab_shown;
 use ui_model::view::stream::bug_report_for;
@@ -61,6 +62,12 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::ai;
 use crate::ui::dialog::{self, Question};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
+
+/// How often the page pings the core: end to end, through the real pipe
+const PING_EVERY: Duration = Duration::from_secs(1);
+
+/// The Welcome feature of [`Method::AppPing`] (a newer core's)
+const APP_PING: &str = "app_ping";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -86,6 +93,8 @@ pub struct Diagnostics {
     reporting: bool,
     log_view: Entity<LogView>,
     connected: bool,
+    /// The IPC round trips measured while this screen is open
+    ipc_ping: IpcPing,
     jump_wait: Option<Task<()>>,
 }
 
@@ -157,6 +166,7 @@ impl Diagnostics {
             reporting: false,
             log_view,
             connected,
+            ipc_ping: IpcPing::default(),
             jump_wait: None,
         };
         // For looking at one screen (demo env var or one-shot jump like Mic Check): open another tab first
@@ -178,7 +188,51 @@ impl Diagnostics {
             };
             this.select(tab, window, cx);
         }
+        this.start_ping(cx);
         this
+    }
+
+    /// Measures the IPC round trip from this window to the core while the
+    /// screen is open: the answer to app.ping comes back through the real
+    /// pipe, the UI host and this window's executor
+    fn start_ping(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                match this.update(cx, |_, cx| {
+                    let core = app::core(cx);
+                    let core = core.read(cx);
+                    core.connected() && core.supports(APP_PING)
+                }) {
+                    Ok(true) => {}
+                    // An older core: nothing to measure until it restarts
+                    Ok(false) => {
+                        cx.background_executor().timer(PING_EVERY).await;
+                        continue;
+                    }
+                    Err(_) => break,
+                }
+                let started = Instant::now();
+                let Ok(task) = this.update(cx, |_, cx| app::request::<serde_json::Value>(Method::AppPing, cx)) else {
+                    // The screen closed
+                    break;
+                };
+                let answered = task.await.is_ok();
+                let us = started.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
+                let updated = this.update(cx, |this, cx| {
+                    if answered {
+                        this.ipc_ping.record(us);
+                    } else {
+                        this.ipc_ping.failed();
+                    }
+                    cx.notify();
+                });
+                if updated.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(PING_EVERY).await;
+            }
+        })
+        .detach();
     }
 
     /// Opens a tab: its view is made now, the last one's dropped
@@ -627,6 +681,43 @@ impl Diagnostics {
         card.test_support().into_any_element()
     }
 
+    /// The end-to-end IPC ping: the last round trip and the spread of the
+    /// ones before it
+    fn ping_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.core.read(cx).connected() || !self.core.read(cx).supports(APP_PING) {
+            return None;
+        }
+        let figure = |id: &'static str, us: Option<u32>| {
+            let text = us.map_or_else(|| DASH.to_owned(), ping_text);
+            div().id(id).role(Role::Group).aria_label(text.clone()).child(ui::mono(text)).test_support()
+        };
+        Some(
+            ui::section(t("ui.diag.ipc_ping"), None, cx)
+                .id("ipc-ping")
+                .role(Role::Group)
+                .aria_label(t("ui.diag.ipc_ping"))
+                .child(ui::hint(t("ui.diag.ipc_ping_help"), cx))
+                .child(
+                    ui::setting_cells(cx)
+                        .child(ui::cell(t("ui.diag.ipc_last"), None, figure("ipc-ping-last", self.ipc_ping.last()), cx))
+                        .child(ui::cell(t("ui.diag.ipc_avg"), None, figure("ipc-ping-avg", self.ipc_ping.avg()), cx))
+                        .child(ui::cell(t("ui.diag.ipc_min"), None, figure("ipc-ping-min", self.ipc_ping.min()), cx))
+                        .child(ui::cell(t("ui.diag.ipc_max"), None, figure("ipc-ping-max", self.ipc_ping.max()), cx)),
+                )
+                .when(self.ipc_ping.last().is_none(), |d| d.child(ui::hint(t("ui.diag.ipc_waiting"), cx)))
+                .when(self.ipc_ping.failures > 0, |d| {
+                    d.child(
+                        div()
+                            .text_size(theme::FS_SMALL)
+                            .text_color(cx.palette().warn_text)
+                            .child(t!("ui.diag.ipc_failed", self.ipc_ping.failures)),
+                    )
+                })
+                .test_support()
+                .into_any_element(),
+        )
+    }
+
     fn head(&self, recording: bool, hci_pipe: Option<&str>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = *cx.palette();
         let mask = shared(cx).mask;
@@ -866,6 +957,7 @@ impl Render for Diagnostics {
             Choice::new(Tab::Log, t("dbgc.section_log")).icon(IconName::PeopleList),
         ]);
         let head = self.head(recording, hci_pipe.as_deref(), cx);
+        let ping = self.ping_card(cx);
         let report = self.report_card(cx);
         let capture = self.capture_line(cx);
         // The analysis of the live sample: a sample left from the last stream
@@ -885,6 +977,7 @@ impl Render for Diagnostics {
             .p(theme::S6)
             .overflow_y_scrollbar()
             .child(head)
+            .children(ping)
             .child(report)
             .children(capture)
             .child(analysis_card)
@@ -998,5 +1091,18 @@ mod tests {
             );
         });
         assert!(seen_user.lock().unwrap().contains("Active Diagnostics Tab: stream"));
+    }
+
+    #[gpui_kit::test]
+    fn the_ipc_ping_measures_from_the_open_screen(cx: &mut TestAppContext) {
+        let mut h = Harness::start(cx, snapshot());
+        let (w, _) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| Diagnostics::new(window, cx)));
+        assert!(!h.calls("app.ping").is_empty(), "the screen pings the core");
+        h.on(cx, w, |window, _| {
+            assert_eq!(window.find("ipc-ping").label(), Some(t("ui.diag.ipc_ping").as_str()));
+            let last = window.find("ipc-ping-last");
+            let last = last.label().unwrap_or_default();
+            assert!(last.ends_with("µs") || last.ends_with("ms"), "last: {last}");
+        });
     }
 }
