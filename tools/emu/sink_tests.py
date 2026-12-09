@@ -973,7 +973,7 @@ def run_adapter2(rt, args, case, out, port):
     if case == 'diag':
         # The virtual controller answers neither reading (Unknown HCI
         # Command): what can be checked is that both links are read
-        reads = radio_reads(os.path.join(out, 'bluecaster.pklg'))
+        reads = radio_reads(os.path.join(out, 'kikulink.pklg'))
         notes.append(f'RSSI/AFH reads per handle {reads}')
         if len(reads) < 2:
             failures.append(f"RSSI/AFH read on {len(reads)} link(s), expected the headphones' and the phone's")
