@@ -840,16 +840,11 @@ fn upkeep(cx: &mut App) {
     // `ISLAND_AUTO_COLLAPSE_SECONDS` (a live activity's hold ends first, then this).
     // Dragging holds it open; moving the pointer over it restarts the count.
     let auto_collapse_duration = Duration::from_secs(ISLAND_AUTO_COLLAPSE_SECONDS);
+    // Do not auto-collapse while the island window is active (e.g. a dialog is open).
     if island(cx).expanded
         && !island(cx).dragging
         && island(cx).expanded_at.is_some_and(|at| at.elapsed() >= auto_collapse_duration)
-    {
-        {
-            let i = island(cx);
-            i.peeking = false;
-            i.peek_seq = i.peek_seq.wrapping_add(1);
-        }
-        collapse(cx);
+        && island(cx).window.is_some()    {        {            let i = island(cx);            i.peeking = false;            i.peek_seq = i.peek_seq.wrapping_add(1);        }        collapse(cx);
     }
     if fullscreen && !island(cx).hidden_for_fullscreen {
         {
