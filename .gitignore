@@ -65,6 +65,9 @@ Desktop.ini
 # Local deployment and database state
 .netlify/
 
+# Local-only nested checkout for learning (not part of KikuLink)
+/windows-dynamic-island/
+
 # AI assistants (local only)
 .claude/
 CLAUDE.md
