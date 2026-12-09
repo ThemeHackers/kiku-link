@@ -115,6 +115,18 @@ fn default_glass_tone() -> String {
 fn default_battery_low() -> u8 {
     20
 }
+
+fn default_island_peek_time() -> u64 {
+    2600
+}
+
+fn default_island_auto_collapse() -> u64 {
+    4
+}
+
+fn default_island_animation_speed() -> f32 {
+    1.0
+}
 fn default_true() -> bool {
     true
 }
@@ -286,6 +298,15 @@ pub struct Settings {
     /// or 5), 0: never (issue #86)
     #[serde(default = "default_battery_low")]
     pub battery_low_percent: u8,
+    /// Island peek time in milliseconds before auto-collapse (default: 2600)
+    #[serde(default = "default_island_peek_time")]
+    pub island_peek_time: u64,
+    /// Auto-collapse island after this many seconds when expanded and pointer idle (default: 4)
+    #[serde(default = "default_island_auto_collapse")]
+    pub island_auto_collapse: u64,
+    /// Island animation speed multiplier (1.0 = normal, 0.5 = slower, 2.0 = faster) (default: 1.0)
+    #[serde(default = "default_island_animation_speed")]
+    pub island_animation_speed: f32,
     /// The system-wide key that restarts the A2DP stream (stream.resync),
     /// as "ctrl+alt+r"; empty: none (the default)
     #[serde(default)]
@@ -768,6 +789,9 @@ impl Default for Settings {
             device_order: default_device_order(),
             notify_connected: true,
             battery_low_percent: default_battery_low(),
+            island_peek_time: default_island_peek_time(),
+            island_auto_collapse: default_island_auto_collapse(),
+            island_animation_speed: default_island_animation_speed(),
             resync_hotkey: String::new(),
             connect_hotkey: String::new(),
             low_latency_hotkey: String::new(),

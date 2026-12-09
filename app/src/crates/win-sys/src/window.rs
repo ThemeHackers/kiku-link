@@ -355,6 +355,17 @@ pub fn set_round_region(hwnd: isize, width: i32, height: i32, radius: i32) -> bo
     }
 }
 
+/// Removes any window region, restoring the full rectangular shape; Windows'
+/// own frame/corner attributes then decide which corners are rounded.
+pub fn clear_round_region(hwnd: isize) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    // SAFETY: a null region asks Windows to remove the region; an invalid
+    // handle makes the call fail.
+    unsafe { SetWindowRgn(handle(hwnd), None, true) != 0 }
+}
+
 /// The window's DPI (96 = 100 %); None for a handle that is no window
 pub fn dpi(hwnd: isize) -> Option<u32> {
     // SAFETY: GetDpiForWindow takes any handle (0 for one that is not a window)
@@ -762,6 +773,7 @@ mod tests {
         assert!(!enable_transparent_frame(0));
         assert!(!set_round_region(0, 10, 10, 5));
         assert!(!set_round_region(1, 0, 0, 0));
+        assert!(!clear_round_region(0));
         assert!(!disable_round_corners(0));
         assert!(!ensure_topmost(0));
         assert!(!is_visible(0));

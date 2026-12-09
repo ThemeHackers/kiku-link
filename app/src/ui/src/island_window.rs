@@ -59,14 +59,15 @@ const COLLAPSE_DAMPING: f32 = 36.;
 /// The graph's samples: often while it shows, less often while folded
 const SAMPLE_EXPANDED: Duration = Duration::from_millis(700);
 const SAMPLE_FOLDED: Duration = Duration::from_millis(1200);
-/// A live activity keeps the card open this long, and two of them closer
-/// together than this are one (a flapping stream must not open it every time)
-const PEEK_TIME: Duration = Duration::from_millis(2600);
+/// A live activity keeps the card open this long (milliseconds); two of them
+/// closer together than [`PEEK_COOLDOWN`] are one
+const ISLAND_PEEK_TIME_MS: u64 = 2600;
+/// A flapping stream must not open the island every time
 const PEEK_COOLDOWN: Duration = Duration::from_secs(6);
 /// The card folds itself after this long with the pointer idle on it (moving
 /// the pointer over it restarts the count; dragging holds it open). The
 /// pointer leaving folds it sooner, as before.
-const AUTO_COLLAPSE: Duration = Duration::from_secs(4);
+const ISLAND_AUTO_COLLAPSE_SECONDS: u64 = 4;
 
 #[derive(Default)]
 struct Island {
@@ -403,7 +404,12 @@ fn fit_around(hwnd: isize, anchor: Option<(i32, i32)>, (width, height): (f32, f3
     // an opaque buffer, the part of the window outside the pill's own curve
     // is not part of the window, so no frame colour can show there
     let radius = ((height / 2.).min(30.) * scale).round() as i32;
-    native::set_round_region(hwnd, w, h, radius);
+    if !native::set_round_region(hwnd, w, h, radius) {
+        // Do not leave an old or partial hard region hiding transparent pixels;
+        // let DWM apply its native rounded corners instead.
+        let _ = native::clear_round_region(hwnd);
+        let _ = native::round_corners(hwnd);
+    }
 }
 
 /// Places the freshly opened window where it was last dragged when that
@@ -688,7 +694,8 @@ fn peek(cx: &mut App) {
     };
     resize(cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
-        cx.background_executor().timer(PEEK_TIME).await;
+        let peek_duration = Duration::from_millis(ISLAND_PEEK_TIME_MS);
+        cx.background_executor().timer(peek_duration).await;
         cx.update(|cx| {
             let (hovered, dragging) = {
                 let i = cx.default_global::<Island>();
@@ -830,11 +837,12 @@ fn upkeep(cx: &mut App) {
         (i.hwnd, native::fullscreen_app_active(i.hwnd))
     };
     // Auto-collapse: the card has been open with the pointer idle on it for
-    // AUTO_COLLAPSE (a live activity's hold ends first, then this). Dragging
-    // holds it open; moving the pointer over it restarts the count.
+    // `ISLAND_AUTO_COLLAPSE_SECONDS` (a live activity's hold ends first, then this).
+    // Dragging holds it open; moving the pointer over it restarts the count.
+    let auto_collapse_duration = Duration::from_secs(ISLAND_AUTO_COLLAPSE_SECONDS);
     if island(cx).expanded
         && !island(cx).dragging
-        && island(cx).expanded_at.is_some_and(|at| at.elapsed() >= AUTO_COLLAPSE)
+        && island(cx).expanded_at.is_some_and(|at| at.elapsed() >= auto_collapse_duration)
     {
         {
             let i = island(cx);

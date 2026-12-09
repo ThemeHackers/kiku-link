@@ -53,6 +53,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# `-NoProfile` skips user profile hooks; make a rustup-installed Cargo available
+# without requiring the caller to adjust PATH first.
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+    $cargoBin = Join-Path $cargoHome 'bin'
+    if (Test-Path -LiteralPath (Join-Path $cargoBin 'cargo.exe') -PathType Leaf) {
+        $env:PATH = "$cargoBin$([System.IO.Path]::PathSeparator)$env:PATH"
+    }
+}
+
 $repo = Split-Path -Parent $PSScriptRoot
 $devDir = Join-Path $repo '.dev'
 $configDir = Join-Path $devDir 'config'
