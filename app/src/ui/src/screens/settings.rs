@@ -522,6 +522,28 @@ impl Settings {
                 })
             })
             .collect::<Vec<_>>();
+        // Every attached screen, primary first; the stored choice is its
+        // Windows device name, and a screen that is gone falls back to the
+        // primary in the list
+        let displays = win_sys::window::displays();
+        let primary_device = displays.iter().find(|d| d.primary).map(|d| d.device.clone()).unwrap_or_default();
+        let current_display = s
+            .island_display
+            .clone()
+            .filter(|device| displays.iter().any(|d| &d.device == device))
+            .unwrap_or_else(|| primary_device.clone());
+        let display_choices: Vec<Choice<String>> = displays
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let name = if d.primary {
+                    t("ui.settings.island_display_primary")
+                } else {
+                    t!("ui.settings.island_display_n", i + 1)
+                };
+                Choice::new(d.device.clone(), format!("{name} · {}×{}", d.bounds.width(), d.bounds.height()))
+            })
+            .collect();
         ui::section(t("ui.settings.island"), None, cx)
             .child(ui::toggle(
                 "island-enabled",
@@ -536,7 +558,38 @@ impl Settings {
                 cx,
             ))
             .when(s.island_enabled, |d| {
-                d.child(ui::field_stacked(
+                d.child(ui::toggle(
+                    "island-peek",
+                    t("ui.settings.island_peek"),
+                    Some(t("ui.settings.island_peek_hint").into()),
+                    s.island_peek,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.island_peek = v, cx);
+                    },
+                    cx,
+                ))
+                .when(!display_choices.is_empty(), |d| {
+                    d.child(ui::field(
+                        t("ui.settings.island_display"),
+                        Some(t("ui.settings.island_display_hint").into()),
+                        None,
+                        ui::select_labelled(
+                            "island-display",
+                            t("ui.settings.island_display"),
+                            &current_display,
+                            display_choices,
+                            false,
+                            |v: &String, _, cx| {
+                                let v = Some(v.clone());
+                                app::save_settings(move |s| s.island_display = v, cx);
+                            },
+                        ),
+                        cx,
+                    ))
+                })
+                .child(ui::field_stacked(
                     t("ui.settings.island_metrics"),
                     Some(t("ui.settings.island_metrics_hint").into()),
                     None,

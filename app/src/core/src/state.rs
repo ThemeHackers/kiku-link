@@ -608,7 +608,9 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         glass_tone: s.glass_tone.clone(),
         glass_opacity: s.glass_opacity,
         island_enabled: s.island_enabled,
+        island_peek: s.island_peek,
         island_metrics: s.island_metrics.clone(),
+        island_display: s.island_display.clone(),
         island_x: s.island_x,
         island_y: s.island_y,
         start_with_windows: s.start_with_windows,
@@ -928,7 +930,9 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.glass_tone = kikulink_core::settings::normalize_glass_tone(&s.glass_tone).into();
     c.glass_opacity = kikulink_core::settings::normalize_glass_opacity(s.glass_opacity);
     c.island_enabled = s.island_enabled;
+    c.island_peek = s.island_peek;
     c.island_metrics = kikulink_core::settings::normalize_island_metrics(&s.island_metrics);
+    c.island_display = s.island_display.clone();
     c.island_x = s.island_x;
     c.island_y = s.island_y;
     c.start_with_windows = s.start_with_windows;
@@ -7926,6 +7930,45 @@ mod tests {
         old.as_object_mut().unwrap().remove("glass_opacity");
         let old: Settings = serde_json::from_value(old).unwrap();
         assert_eq!(old.glass_opacity, 100);
+    }
+
+    #[test]
+    fn island_peek_round_trips_and_defaults_on() {
+        let base = CoreSettings::default();
+        assert!(base.island_peek);
+        let mut s = to_ipc_settings(&base);
+        assert!(s.island_peek);
+
+        s.island_peek = false;
+        let merged = merge_settings(&base, &s);
+        assert!(!merged.island_peek);
+        assert!(!to_ipc_settings(&merged).island_peek);
+
+        // An older core and an older window both default it on
+        let mut old = serde_json::to_value(&s).unwrap();
+        old.as_object_mut().unwrap().remove("island_peek");
+        let old: Settings = serde_json::from_value(old).unwrap();
+        assert!(old.island_peek);
+        assert!(kikulink_core::settings::Settings::default().island_peek);
+    }
+
+    #[test]
+    fn island_display_round_trips_and_defaults_to_primary() {
+        let base = CoreSettings::default();
+        assert_eq!(base.island_display, None);
+        let mut s = to_ipc_settings(&base);
+        assert_eq!(s.island_display, None);
+
+        s.island_display = Some(r"\\.\DISPLAY2".into());
+        let merged = merge_settings(&base, &s);
+        assert_eq!(merged.island_display.as_deref(), Some(r"\\.\DISPLAY2"));
+        assert_eq!(to_ipc_settings(&merged).island_display.as_deref(), Some(r"\\.\DISPLAY2"));
+
+        // An older core and an older window both leave it on the primary
+        let mut old = serde_json::to_value(&s).unwrap();
+        old.as_object_mut().unwrap().remove("island_display");
+        let old: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(old.island_display, None);
     }
 
     #[test]

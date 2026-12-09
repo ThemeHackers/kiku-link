@@ -1879,9 +1879,17 @@ pub struct Settings {
     /// stream's values
     #[serde(default)]
     pub island_enabled: bool,
+    /// The island opens by itself for a moment when the stream connects,
+    /// disconnects or changes codec (on by default)
+    #[serde(default = "yes")]
+    pub island_peek: bool,
     /// The values the island shows: "bitrate", "graph", "codec", "battery"
     #[serde(default = "default_island_metrics")]
     pub island_metrics: Vec<String>,
+    /// The screen (Windows device name) the island appears on; absent: the
+    /// primary screen, or wherever it was dragged
+    #[serde(default)]
+    pub island_display: Option<String>,
     /// The island's top-left on the desktop in physical pixels; absent: the
     /// top center of the primary screen
     #[serde(default)]

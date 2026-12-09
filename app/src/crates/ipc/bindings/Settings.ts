@@ -37,9 +37,19 @@ glass_opacity: number,
  */
 island_enabled: boolean, 
 /**
+ * The island opens by itself for a moment when the stream connects,
+ * disconnects or changes codec (on by default)
+ */
+island_peek: boolean, 
+/**
  * The values the island shows: "bitrate", "graph", "codec", "battery"
  */
 island_metrics: Array<string>, 
+/**
+ * The screen (Windows device name) the island appears on; absent: the
+ * primary screen, or wherever it was dragged
+ */
+island_display: string | null, 
 /**
  * The island's top-left on the desktop in physical pixels; absent: the
  * top center of the primary screen

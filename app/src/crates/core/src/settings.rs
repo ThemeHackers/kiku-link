@@ -247,9 +247,17 @@ pub struct Settings {
     /// stream's values (off by default)
     #[serde(default)]
     pub island_enabled: bool,
+    /// The island opens by itself for a moment when the stream connects,
+    /// disconnects or changes its codec (on by default)
+    #[serde(default = "default_true")]
+    pub island_peek: bool,
     /// The values the island shows: "bitrate", "graph", "codec", "battery"
     #[serde(default = "default_island_metrics")]
     pub island_metrics: Vec<String>,
+    /// The screen (Windows device name, e.g. `\\.\DISPLAY2`) the island
+    /// appears on; absent: the primary screen, or wherever it was dragged
+    #[serde(default)]
+    pub island_display: Option<String>,
     /// Its top-left on the desktop in physical pixels; absent: top center
     #[serde(default)]
     pub island_x: Option<i32>,
@@ -747,7 +755,9 @@ impl Default for Settings {
             glass_tone: default_glass_tone(),
             glass_opacity: default_glass_opacity(),
             island_enabled: false,
+            island_peek: true,
             island_metrics: default_island_metrics(),
+            island_display: None,
             island_x: None,
             island_y: None,
             start_with_windows: false,

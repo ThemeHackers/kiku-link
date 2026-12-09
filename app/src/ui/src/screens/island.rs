@@ -2,21 +2,33 @@
 //! bit rate; the pointer over it expands it into a card with the bit rate,
 //! a graph of it, the codec and the battery. The values come from the
 //! settings' list (`island_metrics`).
+//!
+//! The look is the Dynamic Island's: an ink-black capsule that the page draws
+//! itself, a centered pill while folded, and a wider card while the pointer
+//! rests on it. The window underneath morphs around the same middle point
+//! (island_window.rs), so the pill grows into the card instead of jumping to
+//! a new place.
+
+use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, App, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rgba};
+use gpui_kit::{
+    Animation, AnimationExt as _, AnyElement, App, Div, FontWeight, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, px, rgba,
+};
 use ipc::StreamState;
 use ui_model::i18n::t;
 
 use crate::island_window;
 use crate::theme;
 
-const TEXT: u32 = 0xF2F6FCFF;
-const MUTED: u32 = 0x9AA7B8FF;
+const TEXT: u32 = 0xF3F7FBFF;
+const MUTED: u32 = 0x94A1B5FF;
 const ACCENT: u32 = 0x67E8F9FF;
 const GOOD: u32 = 0x34D399FF;
 const WARN: u32 = 0xFBBF24FF;
 const BAD: u32 = 0xF87171FF;
+const PILL: u32 = 0xFFFFFF12;
 
 /// The island's page, folded or expanded
 pub fn view(cx: &mut App) -> AnyElement {
@@ -36,80 +48,120 @@ pub fn view(cx: &mut App) -> AnyElement {
         }
     };
     let expanded = island_window::is_expanded(cx);
-    let state_text = state_text(state);
-    let bitrate_text: SharedString = if state == StreamState::Streaming && bitrate > 0 {
-        ui_model::t!("island.kbps", bitrate).into()
-    } else {
-        t("island.no_stream").into()
-    };
-    let battery_text = battery.map(|b| format!("{b}%")).unwrap_or_else(|| "—".into());
-    let codec_text = if codec.is_empty() { "—".to_string() } else { codec };
-    let profile_text = if profile.is_empty() { "KikuLink".to_string() } else { profile };
     let on = |key: &str| metrics.iter().any(|m| m == key);
+    let state_text = state_text(state);
+    let streaming = state == StreamState::Streaming && bitrate > 0;
+    let bitrate_text: SharedString =
+        if streaming { ui_model::t!("island.kbps", bitrate).into() } else { t("island.no_stream").into() };
+    let battery_text: SharedString = battery.map(|b| format!("{b}%")).unwrap_or_else(|| "—".to_owned()).into();
+    let codec_text: SharedString = if codec.is_empty() { "—".into() } else { codec.to_uppercase().into() };
 
     if !expanded {
-        return div()
-            .flex()
-            .items_center()
-            .gap(px(9.))
-            .px(px(11.))
-            .size_full()
-            .child(logo())
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .flex_col()
-                    .gap(px(1.))
-                    .child(text(state_text, 10., rgba(MUTED)))
-                    .child(text(bitrate_text, 12., rgba(TEXT))),
-            )
-            .when(on("battery"), |d| d.child(text(battery_text.clone(), 10., rgba(MUTED))))
-            .child(dot(state))
-            .into_any_element();
+        // The compact pill: a centered brand mark, one value and the state's
+        // colour. It is not a tiny window with a card's layout in it.
+        let value = if on("bitrate") { bitrate_text.clone() } else { state_text.clone() };
+        return fade(
+            "island-pill",
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .px(px(14.))
+                .size_full()
+                .child(logo(13.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .child(text(value, 13., TEXT).font_weight(FontWeight::SEMIBOLD))
+                        .when(on("battery"), |d| d.child(text(battery_text, 10., MUTED))),
+                )
+                .child(dot(state, 7.)),
+        );
     }
 
     let samples = {
         let mut samples = island_window::history(cx);
-        if samples.len() < 18 {
-            let mut zeros = vec![0; 18 - samples.len()];
+        if samples.len() < island_window::GRAPH_SAMPLES {
+            let mut zeros = vec![0; island_window::GRAPH_SAMPLES - samples.len()];
             zeros.extend(samples);
             samples = zeros;
         }
         samples
     };
-    let top = div()
+
+    let header = div()
         .flex()
         .items_center()
         .gap(px(7.))
-        .child(logo())
-        .child(text("KikuLink", 12., rgba(TEXT)))
-        .child(text(profile_text, 10., rgba(MUTED)))
+        .child(logo(14.))
+        .child(text("KikuLink", 11.5, TEXT).font_weight(FontWeight::SEMIBOLD))
+        .when(!profile.is_empty(), |d| d.child(text(profile, 10., MUTED).max_w(px(112.)).truncate()))
         .child(div().flex_1())
-        .child(dot(state))
-        .child(text(state_text, 10., rgba(MUTED)));
-    let main = div()
+        .child(dot(state, 6.))
+        .child(text(state_text.clone(), 10., MUTED));
+
+    let hero = div()
         .flex()
         .items_end()
         .justify_between()
         .w_full()
-        .child(text(bitrate_text, 24., rgba(TEXT)))
-        .when(on("codec"), |d| d.child(text(codec_text, 11., rgba(MUTED))));
-    let footer =
-        div().flex().items_center().gap(px(10.)).when(on("battery"), |d| d.child(text(battery_text, 10., rgba(MUTED))));
-    div()
+        .child(if streaming {
+            div()
+                .flex()
+                .items_baseline()
+                .gap(px(6.))
+                .child(text(bitrate.to_string(), 28., TEXT).font_weight(FontWeight::SEMIBOLD))
+                .child(text("kbps", 10., MUTED))
+                .into_any_element()
+        } else {
+            text(t("island.no_stream"), 16., MUTED).into_any_element()
+        })
+        .when(on("codec"), |d| d.child(codec_badge(codec_text)));
+
+    let footer = div()
+        .flex()
+        .items_center()
+        .justify_end()
+        .h(px(16.))
+        .when(on("battery"), |d| d.child(battery_cell(battery, battery_text.clone())));
+
+    // The values fill the card's middle, so the graph gets the room that is
+    // left rather than the card leaving a hole when it is turned off
+    let body = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .justify_center()
+        .gap(px(8.))
+        .child(hero)
+        .when(on("graph"), |d| d.child(div().flex_1().min_h(px(28.)).child(graph(&samples))));
+
+    let card = div()
         .flex()
         .flex_col()
         .size_full()
-        .px(px(13.))
-        .py(px(10.))
-        .gap(px(6.))
-        .child(top)
-        .child(main)
-        .when(on("graph"), |d| d.child(graph(&samples)))
-        .child(footer)
-        .into_any_element()
+        .px(px(16.))
+        .py(px(13.))
+        .gap(px(7.))
+        .child(header)
+        .child(body)
+        .when(on("battery"), |d| d.child(footer));
+
+    fade("island-card", card)
+}
+
+/// Cross-fades the pill/card content in over the morph, so the text settles
+/// into place instead of popping in while the window is still growing
+fn fade(id: &'static str, el: Div) -> AnyElement {
+    el.with_animation(
+        id,
+        Animation::new(Duration::from_millis(240)).with_easing(|t| 1. - (1. - t).powi(3)),
+        |el, delta| el.opacity(delta),
+    )
+    .into_any_element()
 }
 
 fn state_text(state: StreamState) -> SharedString {
@@ -122,40 +174,77 @@ fn state_text(state: StreamState) -> SharedString {
     }
 }
 
-fn text(value: impl Into<SharedString>, size: f32, color: gpui_kit::Rgba) -> gpui_kit::Div {
-    div().text_size(px(size)).text_color(color).font_family(theme::FONT).child(value.into())
+fn text(value: impl Into<SharedString>, size: f32, color: u32) -> Div {
+    div().text_size(px(size)).text_color(rgba(color)).font_family(theme::FONT).child(value.into())
 }
 
-fn dot(state: StreamState) -> gpui_kit::Div {
+fn dot(state: StreamState, size: f32) -> Div {
     let color = match state {
         StreamState::Streaming => GOOD,
         StreamState::Connecting | StreamState::Reconnecting => WARN,
         StreamState::Error => BAD,
         StreamState::Idle => MUTED,
     };
-    div().w(px(7.)).h(px(7.)).rounded_full().bg(rgba(color))
+    div().w(px(size)).h(px(size)).rounded_full().bg(rgba(color))
 }
 
-fn logo() -> impl IntoElement {
+/// The three bars of KikuLink's mark, sized to the row they sit in
+fn logo(height: f32) -> impl IntoElement {
+    let bar = |h: f32| div().w(px(height / 5.5)).h(px(h)).rounded_full().bg(rgba(ACCENT));
     div()
         .flex()
         .items_end()
-        .gap(px(2.))
-        .h(px(14.))
-        .child(div().w(px(3.)).h(px(7.)).rounded_full().bg(rgba(ACCENT)))
-        .child(div().w(px(3.)).h(px(14.)).rounded_full().bg(rgba(ACCENT)))
-        .child(div().w(px(3.)).h(px(10.)).rounded_full().bg(rgba(ACCENT)))
+        .gap(px(1.5))
+        .h(px(height))
+        .child(bar(height * 0.5))
+        .child(bar(height))
+        .child(bar(height * 0.72))
 }
 
-/// The bit rates' bars, oldest to newest, scaled to the highest
+fn codec_badge(codec: SharedString) -> Div {
+    div()
+        .flex_none()
+        .px(px(8.))
+        .py(px(3.))
+        .rounded(px(999.))
+        .bg(rgba(PILL))
+        .child(text(codec, 10., TEXT).font_weight(FontWeight::SEMIBOLD))
+}
+
+/// A battery chip: the percentage and a small cell that fills with it
+fn battery_cell(level: Option<u8>, label: SharedString) -> Div {
+    let level = level.unwrap_or(0).min(100);
+    let color = if level <= 20 {
+        BAD
+    } else if level <= 40 {
+        WARN
+    } else {
+        GOOD
+    };
+    // A faint track instead of an outline: the fill is the level, the track
+    // is where it has not reached yet
+    let cell = div().w(px(16.)).h(px(8.)).p(px(1.5)).rounded(px(2.5)).bg(rgba(0xFFFFFF14));
+    div().flex().items_center().gap(px(5.)).child(text(label, 10., MUTED)).child(if level == 0 {
+        cell
+    } else {
+        cell.child(div().h_full().w(px(13. * level as f32 / 100.)).rounded(px(1.)).bg(rgba(color)))
+    })
+}
+
+/// The bit rates' bars, oldest to newest, scaled to the highest. The newest
+/// ones are brightest, so the graph reads like a live trace rather than a
+/// block of equal rectangles.
 fn graph(samples: &[u32]) -> impl IntoElement {
     let max = samples.iter().copied().max().unwrap_or(0).max(1);
+    let last = samples.len().saturating_sub(1).max(1) as f32;
     let bars = samples
         .iter()
-        .map(move |&v| {
-            let height = if v == 0 { 2. } else { (v as f32 / max as f32 * 28.).max(3.) };
-            div().flex_1().h(px(height)).rounded(px(1.)).bg(rgba(0x67E8F9CC))
+        .enumerate()
+        .map(move |(i, &v)| {
+            let height = if v == 0 { 2. } else { (v as f32 / max as f32 * 30.).max(3.) };
+            let alpha = 0.28 + 0.72 * (i as f32 / last);
+            div().flex_1().h(px(height)).rounded(px(1.5)).bg(rgba(ACCENT).opacity(alpha))
         })
         .collect::<Vec<_>>();
-    div().flex().items_end().gap(px(2.)).h(px(28.)).w_full().children(bars)
+    div().flex().items_end().gap(px(2.)).h_full().w_full().children(bars)
 }
