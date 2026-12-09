@@ -41,7 +41,7 @@ members = [
 exclude = ["app/src/crates/aptx-adaptive", "app/src/crates/nusb"]
 
 [workspace.package]
-version = "3.1.3"
+version = "3.1.4"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0 OR MIT"
