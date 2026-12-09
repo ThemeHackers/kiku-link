@@ -117,9 +117,9 @@ pub fn main_hwnd(cx: &App) -> isize {
 /// hidden between uses). A window that cannot be asked (it is being updated
 /// right now) counts as shown.
 pub fn none_shown(cx: &mut App) -> bool {
-    cx.windows().into_iter().all(|handle| {
-        handle.update(cx, |_, window, _| win_sys::window::is_minimized(hwnd(window))).unwrap_or(false)
-    })
+    cx.windows()
+        .into_iter()
+        .all(|handle| handle.update(cx, |_, window, _| win_sys::window::is_minimized(hwnd(window))).unwrap_or(false))
 }
 
 /// Applies dark/light title bar, caption blending, and DWM backdrop to one window.
