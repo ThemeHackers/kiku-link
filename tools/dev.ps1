@@ -157,6 +157,21 @@ function Invoke-Checked([string]$Label, [scriptblock]$Cmd) {
     }
 }
 
+function Stop-RepoProcesses {
+    # A dev core or UI left running from an earlier run holds its own executable,
+    # and cargo then cannot replace it: the link step fails with LNK1104 (or an
+    # access denied on the exe). Stop only processes started from this
+    # repository's target folder, never the installed app or its service.
+    $target = Join-Path $repo 'target'
+    $running = Get-CimInstance Win32_Process -Filter "Name LIKE 'kikulink%'" -ErrorAction SilentlyContinue
+    foreach ($p in $running) {
+        if ($p.ExecutablePath -and $p.ExecutablePath.StartsWith($target, [System.StringComparison]::OrdinalIgnoreCase)) {
+            Write-Host "   Stopping stale dev process $($p.Name) (PID $($p.ProcessId))" -ForegroundColor Yellow
+            Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Show-Status {
     Write-Host "KikuLink Dev Environment" -ForegroundColor Cyan
     Write-Host "  Logical CPUs    : $logicalCores"
@@ -175,6 +190,11 @@ function Show-Status {
 }
 
 Ensure-DevDirs
+
+# Every mode but status builds: a dev process left running would block the linker
+if ($Mode -ne 'status') {
+    Stop-RepoProcesses
+}
 
 switch ($Mode) {
     'status' {

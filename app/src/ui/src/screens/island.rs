@@ -92,14 +92,17 @@ pub fn view(cx: &mut App) -> AnyElement {
         samples
     };
 
+    let has_profile = !profile.is_empty();
     let header = div()
         .flex()
         .items_center()
         .gap(px(7.))
         .child(logo(14.))
         .child(text("KikuLink", 11.5, TEXT).font_weight(FontWeight::SEMIBOLD))
-        .when(!profile.is_empty(), |d| d.child(text(profile, 10., MUTED).max_w(px(112.)).truncate()))
-        .child(div().flex_1())
+        // The profile takes whatever room is left and shortens only when it
+        // has to; a fixed cap cut common names far too early
+        .when(has_profile, |d| d.child(text(profile, 10., MUTED).flex_1().min_w(px(0.)).truncate()))
+        .when(!has_profile, |d| d.child(div().flex_1()))
         .child(dot(state, 6.))
         .child(text(state_text.clone(), 10., MUTED));
 
@@ -211,9 +214,13 @@ fn codec_badge(codec: SharedString) -> Div {
         .child(text(codec, 10., TEXT).font_weight(FontWeight::SEMIBOLD))
 }
 
-/// A battery chip: the percentage and a small cell that fills with it
+/// A battery chip: the percentage and a small cell that fills with it. With no
+/// level the label alone says so: an empty track beside it only looks like a
+/// broken badge.
 fn battery_cell(level: Option<u8>, label: SharedString) -> Div {
-    let level = level.unwrap_or(0).min(100);
+    let Some(level) = level.map(|level| level.min(100)) else {
+        return div().flex().items_center().gap(px(5.)).child(text(label, 10., MUTED));
+    };
     let color = if level <= 20 {
         BAD
     } else if level <= 40 {

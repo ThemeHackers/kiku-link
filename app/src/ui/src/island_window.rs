@@ -74,6 +74,7 @@ struct Island {
     hwnd: isize,
     expanded: bool,
     sampling: bool,
+    morphing: bool,
     /// A newer sampling loop supersedes the older one that is still asleep
     sample_seq: u64,
     /// A newer pointer or resize request makes the older timer or frame stop
@@ -131,6 +132,12 @@ pub fn is_expanded(cx: &App) -> bool {
     cx.try_global::<Island>().is_some_and(|i| i.expanded)
 }
 
+/// Whether `hwnd` is the island's own window. Its page draws a transparent
+/// shape, so the theme must not give it an opaque canvas or a backdrop.
+pub fn is_window(hwnd: isize, cx: &App) -> bool {
+    hwnd != 0 && cx.try_global::<Island>().is_some_and(|i| i.hwnd == hwnd)
+}
+
 impl Global for Island {}
 
 fn island(cx: &mut App) -> &mut Island {
@@ -176,6 +183,7 @@ pub fn open(cx: &mut App) -> bool {
     i.hwnd = 0;
     i.shown = false;
     i.sampling = false;
+    i.morphing = false;
     i.sample_seq = i.sample_seq.wrapping_add(1);
     i.anchor = None;
     false
@@ -266,6 +274,7 @@ pub fn hide(cx: &mut App) {
         let i = island(cx);
         let (hwnd, shown) = (i.hwnd, i.shown);
         i.sampling = false;
+        i.morphing = false;
         i.sample_seq = i.sample_seq.wrapping_add(1);
         // Stop a pending hover timer or resize frame from touching a window
         // that is about to go
@@ -304,38 +313,47 @@ fn create(cx: &mut App) -> bool {
         show: false,
         is_resizable: false,
         is_minimizable: false,
-        // The page draws the island's solid face itself
+        // The page paints the pill's rounded face; anything outside it must
+        // show the desktop, not a window colour (an opaque canvas is the
+        // grey border around the island's corners)
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
     let mut native_handle = 0;
+    let mut scale = 1.;
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         native_handle = hwnd(window);
-        // The window's resize frame is painted in the frame colour by DWM (a
-        // gray band along the left, right and bottom edges); the island is a
-        // shape on the desktop, so it has no frame at all
+        // The one scale the page is laid out with; the native sizes below use
+        // the same number, so a window is never a few pixels off its page
+        scale = window.scale_factor();
         native::remove_frame(native_handle);
-        native::round_corners(native_handle);
-        // DWM outlines the invisible frame around the page; without this a
-        // square line floats around the rounded island
+        // No non-client frame at all: the page is the whole window
+        native::install_borderless_client(native_handle);
+        // The page draws the pill's rounded face itself; DWM's own 8 px
+        // rounding would leave its square-ish outline and shadow around it
+        native::disable_round_corners(native_handle);
         native::hide_border(native_handle);
-        // A click on it leaves the focus where it is
+        // Composite the page over the desktop with its own alpha, so the
+        // corners outside the face are the desktop, not a frame colour
+        native::enable_transparent_frame(native_handle);
         native::set_no_activate(native_handle, true);
-        // The page is laid out in logical pixels; `place_new` puts the window
-        // (whose frame is physical) where the settings left it
         window.resize(size(px(width), px(height)));
         cx.new(|cx| IslandRoot::new(window, cx))
     });
     match opened {
         Ok((handle, _)) => {
-            let i = island(cx);
-            i.window = Some(handle);
-            i.hwnd = native_handle;
-            i.size = (width, height);
-            i.shown = false;
-            i.anchor = place_new(native_handle, saved, display, (width, height));
-            // Cut the square window corners off at the pill's round ones
-            native::clip_rounded_client(native_handle, (height / 2.).min(30.));
+            {
+                let i = island(cx);
+                i.window = Some(handle);
+                i.hwnd = native_handle;
+                i.size = (width, height);
+                i.shown = false;
+                i.anchor = place_new(native_handle, saved, display, (width, height), scale);
+                // No margin around the page: the pill's rounded face is the
+                // whole window, and it keeps the page's smooth edge
+                fit_around(native_handle, i.anchor, (width, height), scale);
+            }
+            refresh(cx);
             true
         }
         Err(e) => {
@@ -355,25 +373,37 @@ fn anchor_now(hwnd: isize) -> Option<(i32, i32)> {
     native::outer_rect(hwnd).map(|r| (r.left + r.width() / 2, r.top))
 }
 
-/// Moves the window so that its middle is on `center` and its top edge on
-/// `top`, staying inside the screen's work area
-fn place_around(hwnd: isize, (center, top): (i32, i32)) {
+/// Sizes the window to its page and puts it around the anchor in a single
+/// `SetWindowPos`. The toolkit keeps the old frame's margin around a page it
+/// sizes, and the window paints that margin in its own colour - a grey band
+/// around the island; setting the outer size directly leaves no margin. One
+/// call for both keeps the window from drifting off its anchor between a
+/// resize and a separate move.
+fn fit_around(hwnd: isize, anchor: Option<(i32, i32)>, (width, height): (f32, f32), scale: f32) {
     let Some(rect) = native::outer_rect(hwnd) else { return };
-    let (w, h) = (rect.width(), rect.height());
-    let area = native::work_area_at(center, top).or_else(native::primary_work_area);
-    let (x, y) = match area {
-        Some(a) => {
-            let x = (center - w / 2).clamp(a.left, (a.right - w).max(a.left));
-            let y = top.clamp(a.top, (a.bottom - h).max(a.top));
-            (x, y)
+    let w = (width * scale).round() as i32;
+    let h = (height * scale).round() as i32;
+    let (x, y) = match anchor {
+        Some((center, top)) => {
+            let area = native::work_area_at(center, top).or_else(native::primary_work_area);
+            match area {
+                Some(a) => (
+                    (center - w / 2).clamp(a.left, (a.right - w).max(a.left)),
+                    top.clamp(a.top, (a.bottom - h).max(a.top)),
+                ),
+                None => (center - w / 2, top),
+            }
         }
-        None => (center - w / 2, top),
+        None => (rect.left, rect.top),
     };
-    if x != rect.left || y != rect.top {
-        // Only the place changes: a resize that is still in flight keeps its
-        // size, and the window is not brought to the front
-        native::move_to(hwnd, x, y);
+    if rect.left != x || rect.top != y || rect.width() != w || rect.height() != h {
+        native::set_bounds(hwnd, x, y, w, h);
     }
+    // Last line of defence for the corners: even if the swap chain presents
+    // an opaque buffer, the part of the window outside the pill's own curve
+    // is not part of the window, so no frame colour can show there
+    let radius = ((height / 2.).min(30.) * scale).round() as i32;
+    native::set_round_region(hwnd, w, h, radius);
 }
 
 /// Places the freshly opened window where it was last dragged when that
@@ -387,8 +417,8 @@ fn place_new(
     saved: Option<(i32, i32)>,
     display: Option<String>,
     (width, height): (f32, f32),
+    scale: f32,
 ) -> Option<(i32, i32)> {
-    let scale = native::dpi(hwnd).map_or(1., |dpi| dpi as f32 / 96.);
     let outer = native::outer_rect(hwnd)?;
     let client = native::client_rect(hwnd)?;
     let frame_w = (outer.width() - client.width()).max(0);
@@ -539,15 +569,15 @@ fn morph_step(mut morph: Morph, window: &mut Window, cx: &mut App) {
             morph.from.0 + (morph.target.0 - morph.from.0) * morph.progress,
             morph.from.1 + (morph.target.1 - morph.from.1) * morph.progress,
         );
+        if settled {
+            i.morphing = false;
+        }
     }
     let (width, height) = cx.try_global::<Island>().map_or(morph.from, |i| i.size);
     window.resize(size(px(width), px(height)));
-    if let Some(anchor) = morph.anchor {
-        place_around(morph.hwnd, anchor);
-    }
-    // The window's own square corners would stick out past the card's round
-    // ones; keep its shape clipped to the card as it morphs
-    native::clip_rounded_client(morph.hwnd, (height / 2.).min(30.));
+    // One SetWindowPos for size and place: the window keeps its middle on
+    // the anchor on every frame instead of drifting while it grows
+    fit_around(morph.hwnd, morph.anchor, (width, height), window.scale_factor());
     window.refresh();
     if !settled {
         window.on_next_frame(move |window, cx| morph_step(morph, window, cx));
@@ -571,6 +601,9 @@ fn resize(cx: &mut App) {
     if from == target {
         return;
     }
+    // A morph owns the window's size and place until it settles (or a newer
+    // resize, a hide or an instant resize takes over)
+    island(cx).morphing = true;
     let morph = Morph {
         from,
         target,
@@ -599,6 +632,8 @@ fn resize_now(cx: &mut App) {
     let (hwnd, anchor) = {
         let i = island(cx);
         i.size = (width, height);
+        // This jumps straight to the target: a morph still in flight is over
+        i.morphing = false;
         i.resize_seq = i.resize_seq.wrapping_add(1);
         i.last_resize = Some(Instant::now());
         (i.hwnd, i.anchor)
@@ -606,11 +641,16 @@ fn resize_now(cx: &mut App) {
     let Some(handle) = island(cx).window else { return };
     let _ = handle.update(cx, |_, window, _| {
         window.resize(size(px(width), px(height)));
-        // Same update, before the paint: size and place move together
-        if let Some(anchor) = anchor {
-            place_around(hwnd, anchor);
-        }
-        native::clip_rounded_client(hwnd, (height / 2.).min(30.));
+        // Same update, before the paint: size and place move together in one
+        // SetWindowPos, so the window never drifts from its anchor
+        fit_around(hwnd, anchor, (width, height), window.scale_factor());
+        tracing::debug!(
+            "[island] logical=({width}x{height}) vp={:?} scale={} outer={:?} client={:?}",
+            window.viewport_size(),
+            window.scale_factor(),
+            native::outer_rect(hwnd),
+            native::client_rect(hwnd),
+        );
         window.refresh();
     });
 }
@@ -828,11 +868,18 @@ fn upkeep(cx: &mut App) {
     }
     if !island(cx).hidden_for_fullscreen {
         native::ensure_topmost(hwnd);
-        // Re-assert the borderless, corner-clipped shape: a resize that
-        // landed after the last morph frame can leave the clip a frame old
-        native::hide_border(hwnd);
-        let (_, height) = window_size(cx);
-        native::clip_rounded_client(hwnd, (height / 2.).min(30.));
+        // Re-assert the borderless shape, but never while a morph or a drag
+        // is moving the window: this timer would yank it to its target size
+        // mid-animation and off its anchor
+        if !island(cx).morphing && !island(cx).dragging {
+            native::hide_border(hwnd);
+            let (width, height) = size_now(cx);
+            let anchor = island(cx).anchor;
+            // No window to borrow here: the window's DPI is the scale GPUI
+            // itself tracks from WM_DPICHANGED
+            let scale = native::dpi(hwnd).map_or(1., |d| d as f32 / 96.);
+            fit_around(hwnd, anchor, (width, height), scale);
+        }
     }
 }
 
@@ -858,49 +905,62 @@ impl IslandRoot {
         });
         IslandRoot { saved_at: Instant::now(), _bounds: bounds }
     }
+
+    fn finish_drag(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        island(cx).dragging = false;
+        let hwnd = island(cx).hwnd;
+        island(cx).anchor = anchor_now(hwnd);
+        if island(cx).expanded {
+            island(cx).expanded_at = Some(Instant::now());
+        }
+        self.saved_at = Instant::now();
+        remember_place(cx);
+    }
 }
 
 impl Render for IslandRoot {
     fn render(&mut self, _: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
-        // The page is always laid out at the size it is headed for, and the
-        // window, which morphs around it, clips it: text must not reflow while
-        // the pill becomes the card
         let (target_width, target_height) = size_now(cx);
         let (_, window_height) = window_size(cx);
-        // A capsule while folded, a generous corner once the card has grown
         let radius = (window_height / 2.).min(30.);
+
         div()
             .id("island-root")
             .flex()
             .justify_center()
-            .items_center()
+            // The card grows downward from the top edge (the anchor), so its
+            // header is never cut off by the still-short window
+            .items_start()
             .size_full()
             .rounded(px(radius))
+            // The face fills the whole window, whatever size the morph is at:
+            // a smaller inner box would show a grey frame around it while
+            // folding, and an overshooting spring would expose one while
+            // opening
+            .bg(gpui_kit::rgba(0x000000FF))
             .text_color(gpui_kit::rgba(0xF4F7FCFF))
             .text_size(theme::FS_SMALL)
             .font_family(theme::FONT)
-            // Nothing outside the island's own shape is painted: the window
-            // is a little larger than the pill (the frame its toolkit keeps
-            // around a window), and that margin must show the desktop, not a
-            // face of its own
             .overflow_hidden()
             .on_hover(|hovered, _, cx| hover_changed(*hovered, cx))
-            .on_mouse_move(|_: &MouseMoveEvent, _, cx| {
-                // An active pointer on the card holds it open; resting still
-                // lets the auto-collapse fold it
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                // The system's move loop can swallow the button-up, leaving
+                // `dragging` stuck (and blocking expand/collapse/upkeep); the
+                // first move without the left button ends the drag instead
+                if island(cx).dragging && event.pressed_button != Some(gpui_kit::MouseButton::Left) {
+                    this.finish_drag(cx);
+                }
                 let i = island(cx);
                 if i.expanded {
                     i.expanded_at = Some(Instant::now());
                 }
-            })
+            }))
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     {
                         let i = island(cx);
                         i.dragging = true;
-                        // A hover timer that was about to expand must not
-                        // resize the window in the middle of the drag
                         i.hover_seq = i.hover_seq.wrapping_add(1);
                     }
                     this.saved_at = Instant::now();
@@ -910,29 +970,16 @@ impl Render for IslandRoot {
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    island(cx).dragging = false;
-                    // Where the pointer let go is the new middle
-                    let hwnd = island(cx).hwnd;
-                    island(cx).anchor = anchor_now(hwnd);
-                    // Dropping it restarts the auto-collapse count
-                    if island(cx).expanded {
-                        island(cx).expanded_at = Some(Instant::now());
+                    if island(cx).dragging {
+                        this.finish_drag(cx);
                     }
-                    this.saved_at = Instant::now();
-                    remember_place(cx);
                 }),
             )
             .child(
-                // Solid black, no border and no see-through: the island's own
-                // face in either theme, as on the phone. Edge definition comes
-                // from the shape alone. It is exactly the island's size, so a
-                // larger window does not widen its face.
                 div()
                     .flex_none()
                     .w(px(target_width))
                     .h(px(target_height))
-                    .rounded(px((target_height / 2.).min(30.)))
-                    .bg(gpui_kit::rgba(0x000000FF))
                     .overflow_hidden()
                     .child(screens::island::view(cx)),
             )

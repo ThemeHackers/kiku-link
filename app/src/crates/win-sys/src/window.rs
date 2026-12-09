@@ -6,14 +6,16 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
     DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, CreateRoundRectRgn, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
-    MONITORINFO, MONITORINFOEXW, MonitorFromPoint, MonitorFromWindow, SetWindowRgn,
+    ClientToScreen, CreateRoundRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromPoint, MonitorFromWindow, SetWindowRgn,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
     DefSubclassProc, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, RemoveWindowSubclass,
@@ -21,11 +23,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, MINMAXINFO, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE,
-    SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, WM_GETMINMAXINFO, WM_NCDESTROY, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_MAXIMIZEBOX,
-    WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, MINMAXINFO, SPI_GETWORKAREA,
+    SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+    SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, SystemParametersInfoW, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WS_BORDER,
+    WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_STATICEDGE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::{BOOL, w};
 
@@ -183,44 +186,111 @@ pub fn remove_frame(hwnd: isize) -> bool {
         return false;
     }
     let h = handle(hwnd);
-    let frame = (WS_THICKFRAME.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0) as isize;
-    // SAFETY: reads and writes the window's style, then asks Windows to
-    // recompute the frame from it; an invalid handle makes both fail
+    let frame = (WS_THICKFRAME.0
+        | WS_CAPTION.0
+        | WS_BORDER.0
+        | WS_DLGFRAME.0
+        | WS_SYSMENU.0
+        | WS_MINIMIZEBOX.0
+        | WS_MAXIMIZEBOX.0) as isize;
+    // The extended styles carry edges of their own (a raised or sunken
+    // border, a dialog frame); they are not part of the plain style
+    let ex_frame = (WS_EX_WINDOWEDGE.0 | WS_EX_CLIENTEDGE.0 | WS_EX_DLGMODALFRAME.0 | WS_EX_STATICEDGE.0) as isize;
+    // A tool window stays out of Alt+Tab and the taskbar, as an overlay should
+    let ex_add = WS_EX_TOOLWINDOW.0 as isize;
+    // SAFETY: reads and writes the window's styles, then asks Windows to
+    // recompute the frame from them; an invalid handle makes both fail
     unsafe {
         let style = GetWindowLongPtrW(h, GWL_STYLE);
-        let next = style & !frame;
-        if next == style {
+        let next_style = style & !frame;
+        let ex_style = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let next_ex = (ex_style & !ex_frame) | ex_add;
+
+        if next_style == style && next_ex == ex_style {
             return true;
         }
-        SetWindowLongPtrW(h, GWL_STYLE, next);
+        if next_style != style {
+            SetWindowLongPtrW(h, GWL_STYLE, next_style);
+        }
+        if next_ex != ex_style {
+            SetWindowLongPtrW(h, GWL_EXSTYLE, next_ex);
+        }
         SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
             .is_ok()
     }
 }
 
-/// Clips the window's visible shape to its client area with rounded corners
-/// (`radius` in logical pixels). The window rectangle itself stays square
-/// (the toolkit sizes it that way), so without this the square corners of
-/// the invisible frame stick out past a rounded card drawn inside it -
-/// visible as little square brackets at the four corners. With the region
-/// set, those corners are not part of the window at all. The system takes
-/// ownership of the region. False for a handle that is no window.
-pub fn clip_rounded_client(hwnd: isize, radius: f32) -> bool {
-    let (Some(outer), Some(client)) = (outer_rect(hwnd), client_rect(hwnd)) else {
-        return false;
-    };
-    let scale = dpi(hwnd).map_or(1., |d| d as f32 / 96.);
-    let r = (radius * scale).round().max(0.) as i32;
-    let (left, top) = (client.left - outer.left, client.top - outer.top);
-    let (right, bottom) = (left + client.width(), top + client.height());
-    // SAFETY: the region is built from the window's own rectangles and
-    // handed to the window, which owns it from here on
-    let region = unsafe { CreateRoundRectRgn(left, top, right + 1, bottom + 1, 2 * r, 2 * r) };
-    if region.0.is_null() {
+/// The subclass [`install_borderless_client`] installs (one per window)
+const BORDERLESS_SUBCLASS: usize = 0x4243_424c;
+
+/// Makes the client area the whole window, whatever frame styles Windows or
+/// the toolkit think the window has. Without it a window can keep a few
+/// pixels of non-client frame on its right and bottom: the page is laid out
+/// for the client area, and the missing strip shows as a square cut on one
+/// side of an otherwise rounded shape. Call it on the thread that owns the
+/// window. False when the window could not be subclassed.
+pub fn install_borderless_client(hwnd: isize) -> bool {
+    if hwnd == 0 {
         return false;
     }
-    // SAFETY: with the region installed the window redraws (`true`)
-    unsafe { SetWindowRgn(handle(hwnd), Some(region), true) != 0 }
+    // SAFETY: borderless_proc stays valid for the program's lifetime and uses
+    // no data; installing it again only replaces the entry
+    let ok = unsafe { SetWindowSubclass(handle(hwnd), Some(borderless_proc), BORDERLESS_SUBCLASS, 0) }.as_bool();
+    if ok {
+        // Ask Windows to send WM_NCCALCSIZE again now that the subclass sees it
+        // SAFETY: only asks Windows to recompute this window's frame from its
+        // styles; an invalid handle makes the call fail
+        let _ = unsafe {
+            SetWindowPos(
+                handle(hwnd),
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+        };
+    }
+    ok
+}
+
+/// Answers WM_NCCALCSIZE with "no non-client area at all", then gets out of
+/// the way for every other message
+unsafe extern "system" fn borderless_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _data: usize,
+) -> LRESULT {
+    match msg {
+        // wparam != 0: lparam is NCCALCSIZE_PARAMS; 0 means the client area is
+        // the proposed window rectangle, unchanged
+        WM_NCCALCSIZE if wparam.0 != 0 => return LRESULT(0),
+        WM_NCDESTROY => {
+            // SAFETY: removes this subclass from the window being destroyed
+            let _ = unsafe { RemoveWindowSubclass(hwnd, Some(borderless_proc), id) };
+        }
+        _ => {}
+    }
+    // SAFETY: passes the message on unchanged, as a subclass procedure must
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+/// Lets DWM composite the window with per-pixel alpha, so what the page leaves
+/// unpainted is the desktop instead of a frame colour. Call it after the frame
+/// styles are gone. False for a handle that is no window.
+pub fn enable_transparent_frame(hwnd: isize) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    let _ = set_system_backdrop(hwnd, SystemBackdrop::None);
+    // -1 on every side: extend the frame over the whole window
+    let margins = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+    // SAFETY: reads `margins` during the call; an invalid handle fails
+    unsafe { DwmExtendFrameIntoClientArea(handle(hwnd), &margins).is_ok() }
 }
 
 /// Rounds the corners of a window without a frame, as Windows 11 rounds
@@ -238,6 +308,51 @@ pub fn round_corners(hwnd: isize) -> bool {
         )
     };
     result.is_ok()
+}
+
+/// Turns DWM's own corner rounding (and the shadow and outline that come with
+/// it) off, so a transparent window keeps the shape its page draws itself
+/// instead of a system-rounded rectangle on top of it. False before Windows 11
+/// 22H2 or for a handle that is no window.
+pub fn disable_round_corners(hwnd: isize) -> bool {
+    let value = DWMWCP_DONOTROUND.0;
+    // SAFETY: the attribute takes a DWM_WINDOW_CORNER_PREFERENCE (4 bytes),
+    // read from `value` during the call; an invalid handle fails
+    let result = unsafe {
+        DwmSetWindowAttribute(
+            handle(hwnd),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&value as *const i32).cast(),
+            size_of::<i32>() as u32,
+        )
+    };
+    result.is_ok()
+}
+
+/// Clips the window's visible shape to a rounded rectangle `width` × `height`
+/// with `radius` corners (physical pixels), for when the swap chain cannot be
+/// trusted to carry per-pixel alpha: the corners outside the shape are not
+/// part of the window at all, so no frame colour can show there. The system
+/// takes ownership of the region. False for a handle that is no window or an
+/// empty size.
+pub fn set_round_region(hwnd: isize, width: i32, height: i32, radius: i32) -> bool {
+    if hwnd == 0 || width <= 0 || height <= 0 {
+        return false;
+    }
+    let diameter = (radius * 2).min(width).min(height).max(0);
+    // SAFETY: the region is built from the given size and handed to the
+    // window, which owns it from here on; on failure it is deleted here
+    unsafe {
+        let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+        if rgn.is_invalid() {
+            return false;
+        }
+        if SetWindowRgn(handle(hwnd), Some(rgn), true) == 0 {
+            let _ = DeleteObject(rgn.into());
+            return false;
+        }
+        true
+    }
 }
 
 /// The window's DPI (96 = 100 %); None for a handle that is no window
@@ -459,7 +574,15 @@ pub fn fullscreen_app_active(hwnd: isize) -> bool {
 /// a click on it does not either)
 pub fn show(hwnd: isize) {
     // SAFETY: only changes whether the window shows; an invalid handle fails
-    let _ = unsafe { ShowWindow(handle(hwnd), SW_SHOW) };
+    let _ = unsafe { ShowWindow(handle(hwnd), SW_SHOWNOACTIVATE) };
+}
+
+/// Whether the window is currently visible on screen (not hidden with
+/// [`hide`]; a minimized window still counts as visible, so check
+/// [`is_minimized`] too when asking whether anything shows)
+pub fn is_visible(hwnd: isize) -> bool {
+    // SAFETY: a plain query; an invalid handle answers false
+    unsafe { IsWindowVisible(handle(hwnd)).as_bool() }
 }
 
 /// Shows the window and brings it to the front, taking the focus
@@ -635,8 +758,13 @@ mod tests {
         assert!(!reset_caption_color(0));
         assert!(!hide_border(0));
         assert!(!remove_frame(0));
-        assert!(!clip_rounded_client(0, 8.));
+        assert!(!install_borderless_client(0));
+        assert!(!enable_transparent_frame(0));
+        assert!(!set_round_region(0, 10, 10, 5));
+        assert!(!set_round_region(1, 0, 0, 0));
+        assert!(!disable_round_corners(0));
         assert!(!ensure_topmost(0));
+        assert!(!is_visible(0));
         // At most one screen calls itself primary, whatever is attached
         assert!(displays().iter().filter(|d| d.primary).count() <= 1);
         // The answer depends on what is in front of this machine, so only

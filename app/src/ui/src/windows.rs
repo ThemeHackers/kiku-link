@@ -112,18 +112,25 @@ pub fn main_hwnd(cx: &App) -> isize {
     cx.try_global::<Windows>().map_or(0, |w| if w.main.is_some() { w.main_hwnd } else { 0 })
 }
 
-/// No window of ours shows: none is open, or every one is minimized (the
-/// flyout is removed when it hides). A window that cannot be asked (it is
-/// being updated right now) counts as shown.
+/// No window of ours shows: none is open, or every one is minimized or hidden
+/// (the flyout is removed when it hides, but the island keeps its window
+/// hidden between uses). A window that cannot be asked (it is being updated
+/// right now) counts as shown.
 pub fn none_shown(cx: &mut App) -> bool {
-    cx.windows()
-        .into_iter()
-        .all(|handle| handle.update(cx, |_, window, _| win_sys::window::is_minimized(hwnd(window))).unwrap_or(false))
+    cx.windows().into_iter().all(|handle| {
+        handle.update(cx, |_, window, _| win_sys::window::is_minimized(hwnd(window))).unwrap_or(false)
+    })
 }
 
 /// Applies dark/light title bar, caption blending, and DWM backdrop to one window.
 pub fn configure_window(window: &Window, hwnd: isize, cx: &mut App) {
     if hwnd == 0 {
+        return;
+    }
+    // The island has no title bar and no backdrop: its page is transparent
+    // around the rounded face. An opaque canvas here would paint that margin
+    // as a grey band around the island, so the theme leaves it alone.
+    if crate::island_window::is_window(hwnd, cx) {
         return;
     }
     let p = *cx.palette();
@@ -343,7 +350,7 @@ pub fn start_idle_exit(cx: &mut App) {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             let (busy, timeout) = cx.update(|cx| {
                 // A downloaded update waits in this process for the stream to end
-                let busy = !cx.windows().is_empty() || crate::host::backend(cx).is_some_and(|h| h.update_busy());
+                let busy = !none_shown(cx) || crate::host::backend(cx).is_some_and(|h| h.update_busy());
                 let timeout = app::try_core(cx)
                     .and_then(|c| c.read(cx).snap().map(|s| s.settings.ui_idle_exit_minutes))
                     .map_or(Some(HIDDEN_EXIT_AFTER), |mins| {
