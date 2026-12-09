@@ -31,9 +31,15 @@ use btstack_sys::consts::*;
 use codec::CodecKind;
 
 use crate::events::{addr_at, le16, le24, subevent, u8_at};
+use crate::stats::RemoteFeatures;
 
 /// The BTstack timer that ends the discoverable time
 pub(crate) const TIMER_SINK_VISIBLE: u32 = 12;
+/// The BTstack timer of the source's link readings ([`SinkRadio`])
+pub(crate) const TIMER_SINK_RADIO: u32 = 13;
+/// One reading of the source's link per tick, RSSI and the AFH map in turn
+/// (as the headphones' link: app's AFH tick)
+pub(crate) const RADIO_TICK_MS: u32 = 2500;
 /// Slots of the source's endpoints come first (local_endpoints, at most 12)
 const FIRST_SLOT: usize = 12;
 /// Audio service, rendering service; audio / video, loudspeaker: phones
@@ -75,6 +81,20 @@ pub struct SinkConfig {
     pub info: Vec<u8>,
 }
 
+/// Radio readings of the source's link (its ACL link to this adapter),
+/// read while a source is connected
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SinkRadio {
+    /// BR/EDR RSSI: relative to the golden receive range, not dBm
+    pub rssi: Option<i8>,
+    /// Channels the link hops over (Read AFH Channel Map), and which: bit n
+    /// = channel n (all set while AFH is off)
+    pub afh_in_use: Option<u32>,
+    pub afh_map: Option<[u8; 10]>,
+    /// The source's LMP features (page 0): the packet types it can send
+    pub features: Option<RemoteFeatures>,
+}
+
 /// The tool as the core reads it
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SinkState {
@@ -90,6 +110,8 @@ pub struct SinkState {
     pub volume: Option<u8>,
     /// Counts configurations: packets of an older one are stale
     pub generation: u32,
+    /// The source's link
+    pub radio: SinkRadio,
 }
 
 /// What the BTstack thread and the core share
@@ -99,6 +121,9 @@ pub struct SinkShared {
     /// Media packets received, and those the core's queue had no room for
     pub packets: AtomicU64,
     pub dropped: AtomicU64,
+    /// The bytes of the media packets received (L2CAP payload: RTP and
+    /// media headers included)
+    pub bytes: AtomicU64,
 }
 
 impl SinkShared {
@@ -133,6 +158,12 @@ pub(crate) struct Sink {
     claimed: Vec<u16>,
     /// The one whose source configured an endpoint, 0: none
     avdtp_cid: u16,
+    /// That source's ACL link (its radio readings)
+    acl: Option<u16>,
+    /// The next radio reading is RSSI (else the AFH map)
+    read_rssi_next: bool,
+    /// The source's features were asked for on this link
+    features_asked: bool,
     avrcp_cid: u16,
     /// The endpoint the source configured
     seid: u8,
@@ -211,6 +242,8 @@ impl Sink {
         stack.gap_class_of_device(SINK_CLASS_OF_DEVICE);
         stack.gap_discoverable(true);
         stack.timer_start(TIMER_SINK_VISIBLE, setup.visible.as_millis().min(u32::MAX as u128) as u32);
+        // Half a tick after the headphones' link readings would come
+        stack.timer_start(TIMER_SINK_RADIO, RADIO_TICK_MS / 2);
         let offered: Vec<_> =
             self.slots.iter().filter(|(_, k)| self.codecs.contains(k)).map(|(_, k)| k.to_string()).collect();
         tracing::info!(
@@ -234,6 +267,7 @@ impl Sink {
             return;
         }
         stack.timer_stop(TIMER_SINK_VISIBLE);
+        stack.timer_stop(TIMER_SINK_RADIO);
         stack.sink_set_on(false);
         stack.gap_discoverable(false);
         stack.gap_class_of_device(class_of_device);
@@ -298,11 +332,14 @@ impl Sink {
                 self.seid = 0;
                 tracing::info!("A2DP sink: a source connected (cid 0x{cid:04x})");
                 let remote = addr_at(p, 5);
+                self.acl = le16(p, 11).map(|h| h & 0x0FFF);
+                self.features_asked = false;
                 self.update(|s| {
                     s.remote = remote;
                     s.config = None;
                     s.streaming = false;
                     s.volume = None;
+                    s.radio = SinkRadio::default();
                 });
                 self.notify();
             }
@@ -410,6 +447,7 @@ impl Sink {
                 tracing::info!("A2DP sink: the source disconnected (cid 0x{cid:04x})");
                 self.avdtp_cid = 0;
                 self.seid = 0;
+                self.acl = None;
                 if self.avrcp_cid != 0 {
                     stack.avrcp_disconnect(self.avrcp_cid);
                     self.avrcp_cid = 0;
@@ -419,6 +457,7 @@ impl Sink {
                     s.config = None;
                     s.streaming = false;
                     s.volume = None;
+                    s.radio = SinkRadio::default();
                 });
                 self.notify();
             }
@@ -437,6 +476,7 @@ impl Sink {
             return;
         }
         self.shared.packets.fetch_add(1, Ordering::Relaxed);
+        self.shared.bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
         let generation = self.shared.lock().generation;
         match setup.media.try_send(SinkPacket { generation, data: data.to_vec() }) {
             Ok(()) => {}
@@ -499,10 +539,125 @@ impl Sink {
         }
     }
 
+    /// The source's ACL link while one is connected
+    pub fn acl(&self) -> Option<u16> {
+        self.acl
+    }
+
+    /// The ACL link `handle` went down: no readings of it from now on
+    pub fn link_down(&mut self, handle: u16) {
+        if self.acl == Some(handle) {
+            self.acl = None;
+            self.update(|s| s.radio = SinkRadio::default());
+        }
+    }
+
+    /// The radio tick ([`TIMER_SINK_RADIO`]): one reading of the source's
+    /// link, RSSI and the AFH map in turn, when the controller takes a
+    /// command now (else at the next tick); `features`: the source's, as
+    /// the link details know them. False once the tool is off (the timer
+    /// stops).
+    pub fn radio_tick(&mut self, stack: &Stack, features: Option<RemoteFeatures>) -> bool {
+        if !self.on() {
+            return false;
+        }
+        let Some(handle) = self.acl else { return true };
+        if features.is_some() {
+            self.update(|s| s.radio.features = features);
+        } else if !self.features_asked {
+            // BTstack reads them at connection set-up; asked for once more
+            // in case that answer came before the link was known
+            self.features_asked = true;
+            stack.remote_features_query(handle);
+        }
+        if stack.can_send_command_now() {
+            self.read_rssi_next = !self.read_rssi_next;
+            if self.read_rssi_next {
+                stack.cmd_read_rssi(handle);
+            } else {
+                stack.cmd_read_afh_channel_map(handle);
+            }
+        }
+        true
+    }
+
+    /// A Command Complete of Read RSSI / Read AFH Channel Map (`rp`: its
+    /// return parameters, status and handle first); true when it was a
+    /// reading of the source's link
+    pub fn on_radio(&mut self, opcode: u16, rp: &[u8]) -> bool {
+        let Some(acl) = self.acl else { return false };
+        if le16(rp, 1).map(|h| h & 0x0FFF) != Some(acl) {
+            return false;
+        }
+        let ok = rp.first() == Some(&ERROR_CODE_SUCCESS);
+        match opcode {
+            HCI_OPCODE_READ_RSSI if rp.len() >= 4 => {
+                let rssi = ok.then_some(rp[3] as i8);
+                tracing::trace!("A2DP sink: source's link RSSI {rssi:?}");
+                self.update(|s| s.radio.rssi = rssi);
+            }
+            HCI_OPCODE_READ_AFH_CHANNEL_MAP if rp.len() >= 14 => {
+                // status, handle, mode, map[10]
+                let map = if !ok {
+                    None
+                } else if rp[3] == 1 {
+                    let mut m = [0u8; 10];
+                    m.copy_from_slice(&rp[4..14]);
+                    m[9] &= 0x7F; // bit 79 is reserved
+                    Some(m)
+                } else {
+                    Some(crate::afh::Classification::all_usable().map)
+                };
+                let in_use = map.as_ref().map(|m| crate::afh::count(m) as u32);
+                tracing::trace!("A2DP sink: source's link AFH mode {}, {in_use:?} channels in use", rp[3]);
+                self.update(|s| {
+                    s.radio.afh_in_use = in_use;
+                    s.radio.afh_map = map;
+                });
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// The core reads the state again ([`crate::HostEvent::Sink`])
     fn notify(&self) {
         if let Some(tx) = &self.events {
             let _ = tx.send(crate::HostEvent::Sink);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readings_of_the_source_link_go_to_the_tool() {
+        let mut sink = Sink::default();
+        // RSSI of handle 0x0002: status, handle, value
+        let rssi = [0x00, 0x02, 0x00, 0xFA];
+        assert!(!sink.on_radio(HCI_OPCODE_READ_RSSI, &rssi), "no source connected");
+        sink.acl = Some(0x0002);
+        assert!(sink.on_radio(HCI_OPCODE_READ_RSSI, &rssi));
+        assert_eq!(sink.shared.state().radio.rssi, Some(-6));
+        // The headphones' link (another handle) stays theirs
+        assert!(!sink.on_radio(HCI_OPCODE_READ_RSSI, &[0x00, 0x01, 0x00, 0x05]));
+        // AFH: status, handle, mode 1, the map (40 channels)
+        let mut afh = vec![0x00, 0x02, 0x00, 0x01];
+        afh.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0x80]);
+        assert!(sink.on_radio(HCI_OPCODE_READ_AFH_CHANNEL_MAP, &afh));
+        let radio = sink.shared.state().radio;
+        assert_eq!(radio.afh_in_use, Some(40));
+        assert_eq!(radio.afh_map.map(|m| m[9]), Some(0), "bit 79 is reserved");
+        // A refusal: no reading
+        assert!(sink.on_radio(HCI_OPCODE_READ_RSSI, &[0x12, 0x02, 0x00, 0x00]));
+        assert_eq!(sink.shared.state().radio.rssi, None);
+        // An answer without a handle (Unknown HCI Command) is nobody's here
+        assert!(!sink.on_radio(HCI_OPCODE_READ_RSSI, &[0x01]));
+        // The link went down
+        sink.link_down(0x0002);
+        assert_eq!(sink.shared.state().radio, SinkRadio::default());
+        assert!(!sink.on_radio(HCI_OPCODE_READ_RSSI, &rssi));
     }
 }

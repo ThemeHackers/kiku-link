@@ -96,7 +96,7 @@ impl MoreHeadphones {
             let name = if d.name.is_empty() { d.address.clone() } else { d.name.clone() };
             cards.push(headphone_card(d.address.clone(), name, multi::output(snap, &d.address)));
         }
-        for o in &snap.outputs {
+        for o in multi::added(snap) {
             if !candidates.iter().any(|d| d.address.eq_ignore_ascii_case(&o.address)) {
                 cards.push(headphone_card(o.address.clone(), o.address.clone(), Some(o)));
             }

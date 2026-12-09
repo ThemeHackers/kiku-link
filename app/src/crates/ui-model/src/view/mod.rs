@@ -23,6 +23,7 @@ pub mod multi;
 pub mod preview;
 pub mod processes;
 pub mod receiver_test;
+pub mod receiving;
 pub mod setup;
 pub mod shared_radio;
 pub mod sink;

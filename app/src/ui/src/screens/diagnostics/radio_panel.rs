@@ -271,6 +271,8 @@ impl Render for RadioPanel {
                     .child(crate::ui::hint(t("quality.band_help"), cx)),
             );
         }
+        // The A2DP sink tool's link (developer mode), beside the headphones'
+        cards.extend(super::receiving_panel::receiving_radio_card(&link, cx));
 
         div()
             .flex()

@@ -83,6 +83,8 @@ struct Run {
     reopen: Arc<AtomicBool>,
     /// The codecs offered (others start the tool again)
     codecs: Vec<CodecKind>,
+    /// The stack side's state and counters (the child's, as it reports them)
+    shared: Arc<SinkShared>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -102,6 +104,20 @@ pub struct SinkTool {
     /// The adapter a child is being started on: the core's own stack keeps
     /// off it from the start
     reserved: Mutex<Option<String>>,
+}
+
+/// The tool's reception at one moment ([`SinkTool::reception`])
+#[derive(Debug, Clone)]
+pub struct Reception {
+    /// Media packets and their bytes received since the tool was turned on
+    pub packets: u64,
+    pub bytes: u64,
+    /// The source's link
+    pub radio: bt_host::sink::SinkRadio,
+    /// On the stack of the stream to headphones (not on an adapter of its own)
+    pub same_adapter: bool,
+    /// The state as last reported (about once a second)
+    pub report: ipc::SinkState,
 }
 
 /// Where the tool receives (sink.start's `adapter`)
@@ -275,6 +291,19 @@ impl SinkTool {
         Some(run.report.lock().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
+    /// The tool's reception for a link sample; None while it is off
+    pub fn reception(&self) -> Option<Reception> {
+        let slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
+        let run = slot.as_ref().filter(|r| !r.ended())?;
+        Some(Reception {
+            packets: run.shared.packets.load(Ordering::Relaxed),
+            bytes: run.shared.bytes.load(Ordering::Relaxed),
+            radio: run.shared.state().radio,
+            same_adapter: matches!(run.origin, Origin::Stack(_)),
+            report: run.report.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        })
+    }
+
     /// The tool runs on `host`
     pub fn runs_on(&self, host: &Arc<BtHost>) -> bool {
         let slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
@@ -340,7 +369,7 @@ fn spawn_decode(
         host,
         names,
         adapter,
-        shared,
+        shared: shared.clone(),
         rx,
         stop: stop.clone(),
         report: report.clone(),
@@ -360,7 +389,7 @@ fn spawn_decode(
         bytes: Vec::new(),
     };
     let thread = std::thread::Builder::new().name("sink-decode".into()).spawn(move || decode.run())?;
-    Ok(Run { origin, stop, report, output: out, reopen, codecs, thread: Some(thread) })
+    Ok(Run { origin, stop, report, output: out, reopen, codecs, shared, thread: Some(thread) })
 }
 
 /// Where the source's name comes from

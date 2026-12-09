@@ -54,6 +54,14 @@ headset on the first:
   relay-auracast-adapter2
                    relay-auracast with the tool on a second virtual controller
                    of the LE Audio emulator
+  adapter2-diag    adapter2 with Diagnostics' link samples (diag.subscribe
+                   over --ipc): each carries the tool's reception (bit rate,
+                   counters, buffer, the source's link and its air time,
+                   not counted for the headphones' adapter); the radio
+                   readings of the source's link arrive over the second
+                   adapter's pipe
+  diag             the same with the tool on the headphones' adapter
+                   (concurrent): its air time counted for that adapter
 """
 
 import copy
@@ -116,7 +124,10 @@ RELAY_CASES = {
     'relay-rate': ('sbc', 'sbc', ['--rate', '44100'], 'SBC, '),
 }
 RECEIVE_STOPPED = re.compile(r'audio source: Bluetooth receive stopped: (\d+) underruns, (\d+) frames dropped')
-ADAPTER2_CASES = ['adapter2', 'adapter2-cycles', 'adapter2-kill', 'adapter2-exit', 'relay-adapter2']
+ADAPTER2_CASES = ['adapter2', 'adapter2-cycles', 'adapter2-kill', 'adapter2-exit', 'relay-adapter2', 'adapter2-diag',
+                  'diag']
+# Link samples Diagnostics' check reads while the phone sends (4 a second)
+DIAG_SECONDS = 5
 CASES = (list(CODEC_CASES) + ['volume', 'concurrent'] + list(B2B_CASES) + list(CLOCK_CASES) + ADAPTER2_CASES
          + list(RELAY_CASES) + ['relay-auracast', 'relay-auracast-adapter2'] + list(PREFER_OPUS_CASES))
 # The core's line once the tool runs on the second adapter, with its process
@@ -766,11 +777,104 @@ def drive_exit(rt, core, log_path, instance, out, notes):
     return []
 
 
+def drive_diag(rt, core, log_path, instance, out, notes, same_adapter):
+    """Diagnostics' link samples while the phone sends: the tool's
+    reception in each, its rates and counters, the source's link (RSSI and
+    AFH as the virtual controller answers them, the same as the headphones'
+    link's) and its air time, added to the headphones' adapter only on it"""
+    if not wait_for(log_path, r'A2DP sink: decoding ', 60):
+        return ['the tool decoded nothing']
+    failures, samples = [], []
+    with open(os.path.join(out, 'ipc.log'), 'w', encoding='utf-8') as log:
+        c = rt.IpcClient(instance, 'emu-sink-diag/1', log)
+        try:
+            # Within the phone's stream (about 5 s from the decoder's line)
+            _, error = c.request('diag.subscribe', {'logs': None, 'link': True})
+            if error:
+                return [f'diag.subscribe: {error}']
+            deadline = time.time() + DIAG_SECONDS
+            while time.time() < deadline:
+                try:
+                    v = c.event('link', deadline - time.time())
+                except EOFError:
+                    failures.append('the core closed the pipe while samples were read')
+                    break
+                if v is not None:
+                    samples.append(v)
+        finally:
+            c.close()
+    with open(os.path.join(out, 'link_samples.json'), 'w', encoding='utf-8') as f:
+        json.dump(samples, f, indent=1)
+    rx = [s['sink'] for s in samples if s.get('sink')]
+    notes.append(f'{len(samples)} link samples, {len(rx)} with the reception')
+    if len(samples) < DIAG_SECONDS * 2:
+        failures.append(f'{len(samples)} link samples in {DIAG_SECONDS} s')
+    if len(rx) != len(samples):
+        failures.append(f'{len(samples) - len(rx)} link samples without the reception')
+    if not rx:
+        return failures
+    moving = [k for k in rx if k['packets_per_second'] > 0]
+    if len(moving) < len(rx) // 2:
+        failures.append(f'packets arriving in {len(moving)} of {len(rx)} samples')
+    if moving:
+        kbps = sorted(k['bytes_per_second'] * 8 / 1000 for k in moving)[len(moving) // 2]
+        pps = sorted(k['packets_per_second'] for k in moving)[len(moving) // 2]
+        notes.append(f'reception: median {kbps:.0f} kbps, {pps:.1f} packets/s')
+        if not 100 <= kbps <= 400:
+            failures.append(f'received bit rate {kbps:.0f} kbps (AAC about 256)')
+    if any(k['same_adapter'] != same_adapter for k in rx):
+        failures.append(f'same_adapter not {same_adapter}')
+    last = rx[-1]
+    if last['packets'] <= 0 or last['lost'] or last['errors']:
+        failures.append(f'counters: {last["packets"]} packets, {last["lost"]} lost, {last["errors"]} errors')
+    air = [k for k in moving if k.get('airtime') is not None]
+    if moving and len(air) != len(moving):
+        failures.append(f'air time in {len(air)} of {len(moving)} samples with packets')
+    if air:
+        notes.append(f'air time {air[-1]["airtime"] * 100:.1f} % ({(air[-1].get("acl_packet") or {}).get("name")})')
+        # Only on the headphones' adapter does the reception add to its air time
+        both = [s for s in samples if s.get('sink') and s['packets_per_second'] > 0]
+        notes.append(f'headphones\' air time {both[-1]["airtime"] * 100:.1f} %' if both else 'no headphones\' packets')
+    # The source's link: whatever the virtual controller answers, as for the
+    # headphones' link (both read the same way)
+    rssi = [k['rssi'] for k in rx if k.get('rssi') is not None]
+    afh = [k['afh_in_use'] for k in rx if k.get('afh_in_use') is not None]
+    head_rssi = [s['rssi'] for s in samples if s.get('rssi') is not None]
+    head_afh = [s['afh_in_use'] for s in samples if s.get('afh_in_use') is not None]
+    notes.append(f'source link: RSSI {sorted(set(rssi)) or None}, AFH {sorted(set(afh)) or None}; '
+                 f'headphones\' link: RSSI {sorted(set(head_rssi)) or None}, AFH {sorted(set(head_afh)) or None}')
+    if head_rssi and not rssi:
+        failures.append('no RSSI of the source\'s link, the headphones\' link has one')
+    if head_afh and not afh:
+        failures.append('no AFH reading of the source\'s link, the headphones\' link has one')
+    return failures
+
+
+def radio_reads(capture):
+    """Read RSSI / Read AFH Channel Map commands in an HCI capture
+    (PacketLogger): {connection handle: count}"""
+    try:
+        with open(capture, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return {}
+    reads, i = {}, 0
+    while i + 13 <= len(data):
+        n = struct.unpack('>I', data[i:i + 4])[0]
+        kind, p = data[i + 12], data[i + 13:i + 4 + n]
+        i += 4 + n
+        if kind == 0 and len(p) >= 5 and (p[0] | p[1] << 8) in (0x1405, 0x1406):
+            handle = p[3] | (p[4] & 0x0F) << 8
+            reads[handle] = reads.get(handle, 0) + 1
+    return reads
+
+
 def run_adapter2(rt, args, case, out, port):
     """The tool on a second virtual controller (--sink-hci-tcp, the core
     starts its process) beside the core's SBC stream to the virtual
-    headset on the first"""
-    phone = case in ('adapter2', 'adapter2-kill', 'relay-adapter2')
+    headset on the first (diag: on the headphones' controller)"""
+    second = case != 'diag'
+    phone = case in ('adapter2', 'adapter2-kill', 'relay-adapter2', 'adapter2-diag', 'diag')
     relay = case == 'relay-adapter2'
     replay, packets, seconds = None, None, 0.0
     if phone:
@@ -779,13 +883,15 @@ def run_adapter2(rt, args, case, out, port):
             return failures, ''
         seconds, packets = replay_seconds(replay)
     delay = 4.0
-    duration = int(delay + seconds + 4) if phone else (30 if case == 'adapter2-cycles' else 20)
+    duration = int(delay + seconds + 4 + (DIAG_SECONDS if case.endswith('diag') else 0)) if phone else (30 if case == 'adapter2-cycles' else 20)
     port = rt.free_port(port)
     port2 = rt.free_port(port + 1)
-    sink_extra = ['--second-port', str(port2)]
+    sink_extra = ['--second-port', str(port2)] if second else []
     if phone:
-        sink_extra += ['--phone', replay, '--phone-delay', str(delay), '--phone-to-second',
+        sink_extra += ['--phone', replay, '--phone-delay', str(delay),
                        '--phone-capture', os.path.join(out, 'phone.pklg')]
+        if second:
+            sink_extra.append('--phone-to-second')
     sink = rt.start_sink(port, os.path.join(out, 'sink.pklg'), os.path.join(out, 'sink.log'), extra=sink_extra)
     config = os.path.join(out, 'config')
     os.makedirs(config)
@@ -797,10 +903,12 @@ def run_adapter2(rt, args, case, out, port):
     wav = os.path.join(out, 'sink-out.wav')
     cmd = ['--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', rt.SINK_ADDRESS, '-c', 'sbc', '--test-tone',
            '--duration', str(duration), '--hci-capture-keep', 'audio',
-           '--hci-capture', os.path.join(out, 'kikulink.pklg'), '--sink-hci-tcp', f'127.0.0.1:{port2}']
+           '--hci-capture', os.path.join(out, 'kikulink.pklg')]
+    if second:
+        cmd += ['--sink-hci-tcp', f'127.0.0.1:{port2}']
     if case != 'adapter2-cycles':
         cmd += ['--a2dp-sink', '--sink-output', wav]
-    if case in ('adapter2-cycles', 'adapter2-kill'):
+    if case in ('adapter2-cycles', 'adapter2-kill', 'adapter2-diag', 'diag'):
         cmd += ['--ipc']
     if relay:
         # In place of --test-tone: what the tool receives
@@ -811,7 +919,9 @@ def run_adapter2(rt, args, case, out, port):
     rc = None
     try:
         drive = {'adapter2': drive_plain, 'adapter2-cycles': drive_cycles, 'adapter2-kill': drive_kill,
-                 'adapter2-exit': drive_exit, 'relay-adapter2': drive_plain}[case]
+                 'adapter2-exit': drive_exit, 'relay-adapter2': drive_plain,
+                 'adapter2-diag': lambda *a: drive_plain(*a) + drive_diag(*a, same_adapter=False),
+                 'diag': lambda *a: drive_diag(*a, same_adapter=True)}[case]
         try:
             failures += drive(rt, core, log_path, instance, out, notes)
         except Exception as e:  # the case fails, the processes are still cleaned up
@@ -852,7 +962,7 @@ def run_adapter2(rt, args, case, out, port):
             notes.append(f'headset while the phone sent: {tone}')
     failures += headset
     log_text = rt.read_text(log_path)
-    if 'A2DP sink: on, on the second adapter' not in log_text and case != 'adapter2-cycles':
+    if 'A2DP sink: on, on the second adapter' not in log_text and case not in ('adapter2-cycles', 'diag'):
         failures.append('the tool did not start on the second adapter')
     if relay:
         more, detail = relay_checks(rt, log_text, rt.read_text(os.path.join(out, 'sink.log')), 'AAC, ', packets)
@@ -860,7 +970,14 @@ def run_adapter2(rt, args, case, out, port):
             more.append('the tool wrote its output WAV while relaying')
         failures += [f'phone: {f}' for f in more]
         notes.append(f'phone: {detail}')
-    if case == 'adapter2':
+    if case == 'diag':
+        # The virtual controller answers neither reading (Unknown HCI
+        # Command): what can be checked is that both links are read
+        reads = radio_reads(os.path.join(out, 'bluecaster.pklg'))
+        notes.append(f'RSSI/AFH reads per handle {reads}')
+        if len(reads) < 2:
+            failures.append(f"RSSI/AFH read on {len(reads)} link(s), expected the headphones' and the phone's")
+    if case in ('adapter2', 'adapter2-diag', 'diag'):
         sink_log = rt.read_text(os.path.join(out, 'sink.log'))
         more, detail = check_sink(rt, out, log_text, sink_log, 'AAC, ', packets, wav)
         failures += [f'phone: {f}' for f in more]

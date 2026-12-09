@@ -1125,7 +1125,7 @@ pub fn run(args: &[String]) -> i32 {
     // virtual controller (also for sink.start over --ipc)
     service.set_sink_tcp(a.sink_hci_tcp.clone());
     if a.ipc {
-        serve_ipc(service.clone());
+        serve_ipc(service.clone(), a.sink);
     }
     if !a.eq.is_empty() {
         let eq = kikulink_core::media_eq::MediaEq { enabled: true, bands: a.eq.clone() };
@@ -1761,8 +1761,9 @@ static IPC_STATE: std::sync::OnceLock<Arc<crate::state::CoreState>> = std::sync:
 /// --ipc: the IPC pipe of this test instance, for the run (the emulator's
 /// RFCOMM passthrough and button cases). The state the clients see is not
 /// kept up to date: the service's events stay with the command line, which
-/// passes on only the headphone buttons.
-fn serve_ipc(service: Arc<Service>) {
+/// passes on only the headphone buttons. With `sampler` (--a2dp-sink) the
+/// link samples run too (diag.subscribe link: the sink tool's reception).
+fn serve_ipc(service: Arc<Service>, sampler: bool) {
     let spawned = std::thread::Builder::new().name("ipc".into()).spawn(move || {
         let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
             Ok(rt) => rt,
@@ -1776,6 +1777,9 @@ fn serve_ipc(service: Arc<Service>) {
         let _ = IPC_STATE.set(state.clone());
         let (name, old_name) = (ipc::pipe_name(&sid), ipc::old_pipe_name(&sid));
         outln!("IPC: serving the pipe of instance {}", ipc::instance_suffix().trim_start_matches('-'));
+        if sampler {
+            rt.spawn(crate::resident::sampler(state.clone()));
+        }
         if let Err(e) = rt.block_on(crate::server::serve(state, name, old_name)) {
             eoutln!("IPC server: {e}");
         }

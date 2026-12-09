@@ -419,6 +419,8 @@ A phone or another PC streams to KikuLink, and the audio plays on a Windows outp
 - Turning the tool off disconnects the device and makes the PC undiscoverable again. Restarting KikuLink or Bluetooth turns it off too.
 - The phone's clock never runs exactly at the PC's. KikuLink plays a little faster or slower to keep the buffer level, without dropping or repeating samples. **Clock correction** shows by how much, in ppm.
 - The tool shows the codec, bit rate, volume, buffer, and counts of lost packets, underruns (audio that came too late) and decoder errors.
+- While the tool is on, **Diagnostics > Receiving** charts these over the last minute, so you can see crackle and drift as they happen. The page also charts the phone's link: signal (RSSI), channel hopping (AFH) and how much radio time the received stream uses. Radio time is estimated from the packets that arrive, so it leaves out resent packets.
+- **Diagnostics > Radio** also shows the phone's link in its own **Receiving** card. When the tool uses the headphones' adapter, **Total incl. receiving** adds up the radio time of both streams. Above about 80 %, either stream may stutter.
 
 From the command line: `kikulink-core.exe --cli --a2dp-sink`, optionally with `--sink-output <file>.wav` or beside a stream (`-d <address>`). `--sink-codecs sbc,aac,aptxhd,opus` sets the allowed codecs.
 
@@ -448,6 +450,7 @@ Receiving on a second USB adapter gives receiving and the stream to headphones a
 - The second adapter runs in a process of its own while the tool is on. KikuLink's own Bluetooth stays off that adapter until the tool is turned off.
 - A phone pairs with the second adapter separately. These pairings are kept in `sink-adapter\pairing\`, apart from your headphones' pairings.
 - Turning the tool off or exiting KikuLink ends that process. If the process stops unexpectedly, the tool turns off and the headphones keep playing.
+- **Diagnostics > Receiving** shows the second adapter's link and radio time. That radio time does not count toward the headphones' adapter.
 - Two adapters next to each other still share the 2.4 GHz band. A USB extension cable helps to put some distance between them.
 - This hasn't been tested with two real adapters yet.
 
