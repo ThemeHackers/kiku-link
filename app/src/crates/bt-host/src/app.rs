@@ -1873,6 +1873,7 @@ impl HostApp {
                     false
                 });
                 self.link.disconnected(handle);
+                self.sink.link_down(handle);
                 self.publish_link();
                 if self.media_acl == Some(handle) {
                     self.media_acl = None;
@@ -3025,6 +3026,10 @@ impl HostApp {
 
     fn on_radio_command_complete(&mut self, opcode: u16, p: &[u8]) {
         let rp = p.get(5..).unwrap_or(&[]);
+        // A reading of the A2DP sink tool's source: not the stream's link
+        if self.sink.on_radio(opcode, rp) {
+            return;
+        }
         match opcode {
             HCI_OPCODE_SET_AFH_HOST_CHANNEL_CLASSIFICATION => {
                 if rp.first().is_some_and(|&s| s != ERROR_CODE_SUCCESS) {
@@ -3261,6 +3266,12 @@ impl App for HostApp {
             TIMER_ESCO_WATCH => self.esco_tick(stack),
             TIMER_STALL_WATCH => self.stall_tick(stack),
             crate::sink::TIMER_SINK_VISIBLE => self.sink.visible_timeout(stack),
+            crate::sink::TIMER_SINK_RADIO => {
+                let features = self.sink.acl().and_then(|h| self.link.features(h));
+                if self.sink.radio_tick(stack, features) {
+                    stack.timer_start(crate::sink::TIMER_SINK_RADIO, crate::sink::RADIO_TICK_MS);
+                }
+            }
             TIMER_HID_LEDS => {
                 self.hid_leds_tick(stack);
                 stack.timer_start(TIMER_HID_LEDS, crate::hid::LEDS_TICK_MS);

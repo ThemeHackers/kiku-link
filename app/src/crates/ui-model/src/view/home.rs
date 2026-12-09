@@ -170,7 +170,7 @@ pub fn device_card(snap: &Snapshot, entry: &AudioEntry) -> DeviceCard {
             battery: false,
             dot: true,
             status: multi::output_status(o),
-            label: t("ui.dev.multi_remove"),
+            label: t("ui.dev.multi_stop_here"),
             waiting: None,
             added: true,
             added_codec: multi::output_codec(o),

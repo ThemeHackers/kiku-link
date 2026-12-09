@@ -976,6 +976,22 @@ impl Inner {
         let _ = self.events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::State(state, msg));
     }
 
+    /// More headphones: a headphone added earlier that the session started
+    /// now plays on is no longer an added one. It does not come back when
+    /// the session ends.
+    fn drop_own_outputs(&self) {
+        let session = self.session_devices.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let own: Vec<[u8; 6]> =
+            self.multi_out.status().iter().map(|o| o.addr).filter(|a| session.contains(a)).collect();
+        if own.is_empty() {
+            return;
+        }
+        for addr in own {
+            self.multi_out.remove(addr);
+        }
+        self.send_event(ServiceEvent::Outputs);
+    }
+
     /// A re-pair's keys after the connection of its device that followed
     /// it: it streams, the pairing anew worked (its keys stay); it failed,
     /// the old keys go back where no new ones came. Another device's
@@ -2396,6 +2412,11 @@ impl Service {
         self.inner.sink.status()
     }
 
+    /// The A2DP sink tool's reception (link samples); None while it is off
+    pub fn sink_reception(&self) -> Option<crate::sink::Reception> {
+        self.inner.sink.reception()
+    }
+
     /// More headphones (developer mode, [`crate::multi_out`]): `addr` plays
     /// beside the stream from now on, connected while a stream runs. Err
     /// "full" when the most are added already, [`OUTPUT_IS_STREAM`] for the
@@ -2984,6 +3005,7 @@ impl Service {
             *devices = vec![req.device];
             devices.extend(req.le.iter().flat_map(|le| le.extra_devices.iter().copied()));
         }
+        self.inner.drop_own_outputs();
         self.inner.turned_off.store(false, Ordering::Release);
         self.inner.stop.store(false, Ordering::Release);
         self.inner.running.store(true, Ordering::Release);
@@ -3523,6 +3545,24 @@ mod tests {
         assert_eq!(s.outputs_add(own, String::new()), Ok(()));
         let added: Vec<[u8; 6]> = s.outputs_status().iter().map(|o| o.addr).collect();
         assert_eq!(added, [other, own]);
+    }
+
+    #[test]
+    fn a_headphone_added_leaves_the_list_when_a_session_starts_on_it() {
+        let s = service();
+        let (own, member, other) = ([0x11; 6], [0x12; 6], [0x22; 6]);
+        for addr in [own, member, other] {
+            assert_eq!(s.outputs_add(addr, String::new()), Ok(()));
+        }
+        // The session's device and the other member of its LE Audio set
+        *s.inner.session_devices.lock().unwrap() = vec![own, member];
+        s.inner.drop_own_outputs();
+        let added = |s: &Service| s.outputs_status().iter().map(|o| o.addr).collect::<Vec<_>>();
+        assert_eq!(added(&s), [other]);
+        // Another session: the one left stays, the dropped ones do not come back
+        *s.inner.session_devices.lock().unwrap() = vec![[0x33; 6]];
+        s.inner.drop_own_outputs();
+        assert_eq!(added(&s), [other]);
     }
 
     #[test]

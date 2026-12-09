@@ -127,6 +127,7 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
         window_min_size: Some(size(px(SETUP_WIDTH), px(MAIN_MIN_HEIGHT))),
         window_background: WindowBackgroundAppearance::Opaque,
         focus,
+        show: !crate::demo::hidden(),
         ..Default::default()
     };
     let mut main_hwnd = 0;
@@ -139,6 +140,12 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
             tracing::warn!("[main] window icons not set");
         }
         set_min_size(main_hwnd, setup);
+        // A window that is never shown gets its size only when told
+        if crate::demo::hidden() {
+            // Any size asked for, also one larger than the screen
+            win_sys::window::lift_max_size(main_hwnd);
+            window.resize(size(px(width), px(height)));
+        }
         window.on_window_should_close(cx, |window, cx| {
             main_closing(window, cx);
             true

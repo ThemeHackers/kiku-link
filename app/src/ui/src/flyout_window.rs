@@ -102,7 +102,10 @@ pub fn show(cx: &mut App) {
     native::set_no_activate(hwnd, false);
     place(cx);
     flyout(cx).opened = Some(Instant::now());
-    native::show_active(hwnd);
+    // A picture is drawn from the window without showing it
+    if !crate::demo::hidden() {
+        native::show_active(hwnd);
+    }
     tracing::info!("[flyout] shown");
 }
 

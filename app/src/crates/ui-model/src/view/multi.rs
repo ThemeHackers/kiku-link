@@ -20,7 +20,8 @@ pub fn stream_address(snap: &Snapshot) -> Option<String> {
 /// The saved headphones the tool lists: one per device with a classic side
 /// (the tool streams A2DP; a dual-mode device's LE Audio entry is left out,
 /// as are LE-only devices and hearing aids), in the devices' order. The
-/// stream's own headphones are left out unless they were added before.
+/// stream's own headphones are left out: the core drops them from the
+/// added ones when their stream starts.
 pub fn candidates(snap: &Snapshot) -> Vec<Device> {
     let stream = stream_address(snap);
     let mut out: Vec<Device> = Vec::new();
@@ -31,8 +32,7 @@ pub fn candidates(snap: &Snapshot) -> Vec<Device> {
         if out.iter().any(|o| o.address.eq_ignore_ascii_case(&d.address)) {
             continue;
         }
-        let own = stream.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&d.address));
-        if own && output(snap, &d.address).is_none() {
+        if stream.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&d.address)) {
             continue;
         }
         out.push(d.clone());
@@ -43,6 +43,13 @@ pub fn candidates(snap: &Snapshot) -> Vec<Device> {
 /// The headphone added at `address`, if it is
 pub fn output<'a>(snap: &'a Snapshot, address: &str) -> Option<&'a OutputState> {
     snap.outputs.iter().find(|o| o.address.eq_ignore_ascii_case(address))
+}
+
+/// The headphones added, without the stream's own (an old entry of them is
+/// not an added headphone)
+pub fn added(snap: &Snapshot) -> Vec<&OutputState> {
+    let stream = stream_address(snap);
+    snap.outputs.iter().filter(|o| !stream.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&o.address))).collect()
 }
 
 /// A headphone added that takes part in the stream running now (it plays,

@@ -2295,6 +2295,62 @@ pub struct LinkSample {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub voice_rx: Option<VoiceRxCounters>,
+    /// The A2DP sink tool's reception, while the tool is on (developer
+    /// mode); also without a stream to headphones
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub sink: Option<Box<SinkSample>>,
+}
+
+/// The A2DP sink tool's reception in a link sample: the received stream
+/// and the radio readings of the source's link
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
+pub struct SinkSample {
+    /// Media bytes and packets received per second (L2CAP payload: RTP and
+    /// media headers included)
+    pub bytes_per_second: f64,
+    pub packets_per_second: f64,
+    /// SinkState's counters as last reported (about once a second; since
+    /// the codec was configured): the UI takes differences
+    #[ts(type = "number")]
+    pub packets: u64,
+    #[ts(type = "number")]
+    pub lost: u64,
+    #[ts(type = "number")]
+    pub late: u64,
+    #[ts(type = "number")]
+    pub errors: u64,
+    /// SinkState's buffer and clock correction as last reported
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub buffer_ms: Option<u32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub drift_ppm: Option<i32>,
+    /// The source's link, as LinkSample's: RSSI, channels in use and which
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub rssi: Option<i8>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub afh_in_use: Option<u32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub afh_map: Option<Vec<u8>>,
+    /// Share of the air time the received stream takes, reply slots
+    /// included: an estimate as LinkSample.airtime's, from the packets and
+    /// bytes received on the packet types the source's features allow.
+    /// Retransmissions are not seen. None while nothing arrives.
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub airtime: Option<f64>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub acl_packet: Option<AclPacket>,
+    /// The tool receives on the adapter of the stream to headphones: its
+    /// air time adds to theirs (false: on an adapter of its own)
+    #[serde(default)]
+    pub same_adapter: bool,
 }
 
 /// The connected device's Bluetooth chip, as its controller reports it

@@ -588,6 +588,11 @@ impl LinkTracker {
         }
     }
 
+    /// The remote device's features on the link `handle`, once read
+    pub fn features(&self, handle: u16) -> Option<RemoteFeatures> {
+        self.links.get(&handle).and_then(|a| a.d.remote_features)
+    }
+
     /// Puts the details of `a2dp` (the A2DP link's handle) into the stats;
     /// nothing without it
     pub fn publish(&self, stats: &LinkStats, a2dp: Option<u16>) {

@@ -165,7 +165,7 @@ fn a_headphone_added_in_more_headphones_shows_that_it_plays_and_removes_with_its
     assert!(xb.added && !xb.live && !xb.running);
     assert_eq!(xb.state, StreamState::Streaming);
     assert_eq!(xb.status, "Playing");
-    assert_eq!(xb.label, "Remove");
+    assert_eq!(xb.label, "Stop playing here");
     assert_eq!(xb.added_codec.as_deref(), Some("SBC, 48 kHz, 328 kbps"));
     assert_eq!(press(&snap, "SRS-XB13"), CardPress::Remove(XB13.into()));
     // The stream's card says where the audio also goes
@@ -203,9 +203,11 @@ fn more_headphones_offers_each_classic_device_once_and_not_the_streams_own() {
     let addresses = |snap: &Snapshot| candidates(snap).into_iter().map(|d| d.address).collect::<Vec<_>>();
     assert_eq!(stream_address(&snap).as_deref(), Some(XM5));
     assert_eq!(addresses(&snap), [XB13, MOTO]);
-    // The stream's own headphones added before it started: listed, to be removed
-    snap.outputs = vec![output(XM5, "waiting")];
-    assert_eq!(addresses(&snap), [XM5, XB13, MOTO]);
+    // An entry of the stream's own headphones (the core drops it): not listed
+    snap.outputs = vec![output(XM5, "waiting"), output(MOTO, "playing")];
+    assert_eq!(addresses(&snap), [XB13, MOTO]);
+    let added: Vec<&str> = crate::view::multi::added(&snap).iter().map(|o| o.address.as_str()).collect();
+    assert_eq!(added, [MOTO]);
     // No stream: every classic device
     let mut idle = snap.clone();
     idle.stream = StreamStatus::default();
