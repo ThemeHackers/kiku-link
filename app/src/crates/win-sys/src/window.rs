@@ -22,13 +22,14 @@ use windows::Win32::UI::Shell::{
     SHQueryUserNotificationState, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, MINMAXINFO, SPI_GETWORKAREA,
-    SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-    SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY, WS_BORDER,
-    WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_STATICEDGE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    ANIMATIONINFO, BringWindowToTop, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetClientRect, GetForegroundWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, MINMAXINFO,
+    SPI_GETANIMATION, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, WM_GETMINMAXINFO,
+    WM_NCCALCSIZE, WM_NCDESTROY, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
+    WS_EX_NOACTIVATE, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::{BOOL, w};
 
@@ -375,6 +376,25 @@ pub fn dpi(hwnd: isize) -> Option<u32> {
     }
 }
 
+/// Whether the user allows animation effects (Settings > Accessibility >
+/// Visual effects): a reduced-motion setup gets instant changes instead of
+/// springs and fades. True when the setting cannot be read (animations
+/// stay on, as elsewhere in the app)
+pub fn animations_enabled() -> bool {
+    let mut info = ANIMATIONINFO { cbSize: size_of::<ANIMATIONINFO>() as u32, iMinAnimate: 1 };
+    // SAFETY: ANIMATIONINFO tells SystemParametersInfoW its own size in
+    // cbSize; the call fills iMinAnimate (animations allowed) during it.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETANIMATION,
+            size_of::<ANIMATIONINFO>() as u32,
+            Some((&mut info as *mut ANIMATIONINFO).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    ok.is_ok() && info.iMinAnimate != 0
+}
+
 /// The primary screen without the taskbar
 pub fn primary_work_area() -> Option<Area> {
     let mut r = RECT::default();
@@ -581,6 +601,27 @@ pub fn fullscreen_app_active(hwnd: isize) -> bool {
     }
 }
 
+/// Whether the foreground window belongs to process `pid` (the window
+/// process that owns an overlay): while the app's own window is in front,
+/// the overlay would only cover its controls, so it steps aside until
+/// the user switches to another app. False for pid 0 / no foreground window.
+pub fn foreground_belongs_to(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: plain queries on the foreground window; a null handle (no
+    // foreground window) makes the process-id call fail and leave 0.
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return false;
+        }
+        let mut fg_pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut fg_pid));
+        fg_pid == pid
+    }
+}
+
 /// Shows the window without taking the focus (with `set_no_activate` on,
 /// a click on it does not either)
 pub fn show(hwnd: isize) {
@@ -783,5 +824,8 @@ mod tests {
         // check that a missing window does not panic the queries.
         let _ = fullscreen_app_active(0);
         let _ = transparency_enabled();
+        let _ = animations_enabled();
+        assert!(!foreground_belongs_to(0));
+        let _ = foreground_belongs_to(std::process::id());
     }
 }
