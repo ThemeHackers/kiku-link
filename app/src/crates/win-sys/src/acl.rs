@@ -84,12 +84,27 @@ pub fn create_service_dir(dir: &Path) -> io::Result<()> {
     protect_dir(dir, &service_dir_sddl(&sid))
 }
 
+/// Refuses a `dir` that is itself a link (a junction planted ahead of
+/// the service could otherwise aim the DACL below, and every service
+/// write after it, at some other folder)
+fn refuse_reparse(dir: &Path) -> io::Result<()> {
+    match crate::service_files::is_reparse_point(dir) {
+        Ok(true) => Err(io::Error::new(io::ErrorKind::PermissionDenied, "the folder is a link, refusing to follow it")),
+        Ok(false) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
 /// Creates `dir` with the DACL of `sddl`, or sets it on an existing one
-/// (inherited by its contents)
+/// (inherited by its contents). A `dir` that is a link is refused, so
+/// a junction planted at this path cannot redirect the DACL (and the
+/// service's data) into its target
 pub fn protect_dir(dir: &Path, sddl: &str) -> io::Result<()> {
     if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
+    refuse_reparse(dir)?;
     let sd = Descriptor::from_sddl(sddl)?;
     let path = wide(dir.as_os_str());
     let attrs = SECURITY_ATTRIBUTES {
@@ -105,6 +120,9 @@ pub fn protect_dir(dir: &Path, sddl: &str) -> io::Result<()> {
         Err(e) if e.code() == ERROR_ALREADY_EXISTS.to_hresult() && dir.is_dir() => {}
         Err(e) => return Err(io::Error::other(e)),
     }
+    // Checked again: a link swapped in after the first check must not
+    // receive the DACL either
+    refuse_reparse(dir)?;
     // An existing folder (and its contents) get it too
     let dacl = sd.dacl()?;
     // SAFETY: path is NUL-terminated; dacl points into sd, alive for the
@@ -238,6 +256,28 @@ mod tests {
         create_service_dir(&dir).unwrap();
         assert_eq!(dacl_sddl(&dir).unwrap(), sddl);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_junction_in_the_way_is_refused_and_its_target_untouched() {
+        let base = temp("junction");
+        let target = base.join("target");
+        std::fs::create_dir_all(&target).unwrap();
+        let before = dacl_sddl(&target).unwrap();
+        let link = base.join("data");
+        let link_s = link.to_string_lossy().into_owned();
+        let target_s = target.to_string_lossy().into_owned();
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J", &link_s, &target_s])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        assert!(made, "mklink /J must succeed for this test");
+        assert!(create_service_dir(&link).is_err(), "a junction must be refused");
+        assert_eq!(dacl_sddl(&target).unwrap(), before, "the junction target's DACL is untouched");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
