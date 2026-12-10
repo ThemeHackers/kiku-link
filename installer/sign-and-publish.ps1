@@ -44,6 +44,7 @@ param(
     [string]$KeyFile,
     [string]$PubFile,
     [switch]$DeletePlainKey,
+    [switch]$AllowUnsigned,
     [string]$Repo = 'ThemeHackers/kiku-link',
     [string]$PublicBase = 'https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases'
 )
@@ -77,6 +78,20 @@ if (-not $Import -and -not $BuildOnly) {
     }
     if ($worktreeState.Count -gt 0) {
         throw "Release publishing requires a clean working tree. Commit or remove local changes first:`n$($worktreeState -join "`n")"
+    }
+    # Publishing (this script used directly) needs Authenticode, like
+    # release.ps1: an unsigned release disables the service installer's
+    # same-signer check. -BuildOnly above stays allowed unsigned.
+    if ($AllowUnsigned) {
+        Write-Warning 'Publishing UNSIGNED (no Authenticode): the service installer will not check signer identity. Deliberate use only.'
+    } else {
+        $signThumb = ($env:KIKULINK_SIGN_THUMBPRINT ?? '') -replace '\s', ''
+        if (-not $signThumb) {
+            throw "Authenticode signing is required to publish. Set KIKULINK_SIGN_THUMBPRINT to the thumbprint of a CA-issued code-signing certificate (OV/EV or Azure Trusted Signing) in Cert:\CurrentUser\My and KIKULINK_SIGN_TIMESTAMP_URL (see .env.example), or pass -AllowUnsigned for a deliberate unsigned publish."
+        }
+        if (-not $env:KIKULINK_SIGN_TIMESTAMP_URL) {
+            throw 'KIKULINK_SIGN_TIMESTAMP_URL must be set with KIKULINK_SIGN_THUMBPRINT (signatures need a time stamp).'
+        }
     }
 }
 if (-not $OutDir) { $OutDir = Join-Path $repo 'target/dist' }
