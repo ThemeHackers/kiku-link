@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "Silencia o activa el micrófono manos libres Bluetooth.",
   "ui.settings.app_rules": "Reglas de perfil por aplicación",
   "ui.settings.app_rules_hint": "Cambia el EQ o baja latencia automáticamente cuando la aplicación está activa.",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "Aplicación activa detectada: %s",
   "ui.settings.app_rule_ll": "Baja latencia",
   "ui.diag.classic_latency_parts": "(cola %s, adaptador %s, dispositivo %s)",

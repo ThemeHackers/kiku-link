@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "將藍牙免持麥克風靜音或取消靜音。",
   "ui.settings.app_rules": "依應用程式自動切換規則",
   "ui.settings.app_rules_hint": "當相符的應用程式作用中時自動切換 EQ 或低延遲模式。",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "已符合作用中應用程式：%s",
   "ui.settings.app_rule_ll": "低延遲",
   "ui.diag.classic_latency_parts": "(佇列 %s, 介面卡 %s, 裝置 %s)",

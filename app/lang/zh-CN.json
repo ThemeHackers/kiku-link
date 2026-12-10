@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "静音或取消静音蓝牙免提麦克风。",
   "ui.settings.app_rules": "按应用自动切换规则",
   "ui.settings.app_rules_hint": "当匹配的应用处于前台时自动切换 EQ 或低延迟模式。",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "已匹配活动应用：%s",
   "ui.settings.app_rule_ll": "低延迟",
   "ui.diag.classic_latency_parts": "(队列 %s, 适配器 %s, 设备 %s)",

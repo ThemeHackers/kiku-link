@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "Schaltet das Bluetooth-Freisprechmikrofon stumm oder laut.",
   "ui.settings.app_rules": "Auto-Profil nach App-Regeln",
   "ui.settings.app_rules_hint": "Wechselt EQ oder niedrige Latenz automatisch, sobald die passende App aktiv ist.",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "Aktive App erkannt: %s",
   "ui.settings.app_rule_ll": "Niedrige Latenz",
   "ui.diag.classic_latency_parts": "(Warteschlange %s, Adapter %s, Gerät %s)",

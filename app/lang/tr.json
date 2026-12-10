@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "Bluetooth eller serbest mikrofonun sesini kapatır veya açar.",
   "ui.settings.app_rules": "Uygulamaya Göre Otomatik Profil",
   "ui.settings.app_rules_hint": "Eşleşen uygulama etkinken EQ veya Düşük Gecikmeyi otomatik değiştirir.",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "Eşleşen etkin uygulama: %s",
   "ui.settings.app_rule_ll": "Düşük gecikme",
   "ui.diag.classic_latency_parts": "(kuyruk %s, bağdaştırıcı %s, cihaz %s)",

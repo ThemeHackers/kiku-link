@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "Coupe ou rétablit le son du microphone mains libres Bluetooth.",
   "ui.settings.app_rules": "Règles de profil automatique par app",
   "ui.settings.app_rules_hint": "Bascule automatiquement l'EQ ou la faible latence quand l'application est active.",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "Application active détectée : %s",
   "ui.settings.app_rule_ll": "Faible latence",
   "ui.diag.classic_latency_parts": "(file %s, adaptateur %s, appareil %s)",

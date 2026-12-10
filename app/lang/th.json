@@ -2140,6 +2140,8 @@
   "ui.settings.mic_mute_key_hint": "เปิดหรือปิดเสียงไมโครโฟนแฮนด์ฟรี Bluetooth",
   "ui.settings.app_rules": "กฎเปลี่ยนโปรไฟล์ตามแอปอัตโนมัติ",
   "ui.settings.app_rules_hint": "สลับ EQ หรือโหมดความหน่วงต่ำอัตโนมัติเมื่อเปิดใช้งานแอปที่กำหนด",
+  "ui.settings.app_rule_detect": "ตรวจจับแอปและเกม",
+  "ui.settings.app_rule_browse": "เลือกไฟล์…",
   "ui.settings.app_rule_active": "กำลังทำงานตามกฎแอป: %s",
   "ui.settings.app_rule_ll": "ความหน่วงต่ำ",
   "ui.diag.classic_latency_parts": "(คิวส่ง %s, อะแดปเตอร์ %s, หูฟัง %s)",

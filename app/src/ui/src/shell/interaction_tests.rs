@@ -412,8 +412,14 @@ fn new_feature_settings_ai_test_and_sidebar_tools_developer_open(cx: &mut TestAp
     let (mut h, w) = open_main(cx, RouteName::Settings, |s| {
         s["settings"]["developer_mode"] = json!(true);
     });
-    for _ in 0..24 {
-        if h.on(cx, w, |window, _| window.find("lm-studio-refresh").visible()) {
+    for _ in 0..40 {
+        // Fully inside, like the auto-restore scroll above: the click
+        // lands on the center, which must be inside the viewport too
+        let ready = h.on(cx, w, |window, _| {
+            let el = window.find("lm-studio-refresh");
+            el.visible() && el.bounds().bottom() <= window.viewport_size().height
+        });
+        if ready {
             break;
         }
         h.on(cx, w, |window, cx| {

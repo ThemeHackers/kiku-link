@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "Silencia ou ativa o microfone viva-voz Bluetooth.",
   "ui.settings.app_rules": "Regras de perfil automático por app",
   "ui.settings.app_rules_hint": "Alterna EQ ou baixa latência automaticamente quando o aplicativo está ativo.",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "Aplicativo ativo correspondente: %s",
   "ui.settings.app_rule_ll": "Baixa latência",
   "ui.diag.classic_latency_parts": "(fila %s, adaptador %s, dispositivo %s)",

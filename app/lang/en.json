@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "Mutes or unmutes the Bluetooth hands-free microphone.",
   "ui.settings.app_rules": "Auto-Profile App Rules",
   "ui.settings.app_rules_hint": "Switch EQ or Low Latency automatically when the matching app is active.",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "Matched active app: %s",
   "ui.settings.app_rule_ll": "Low latency",
   "ui.diag.classic_latency_parts": "(queue %s, adapter %s, device %s)",

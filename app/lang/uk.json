@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "Вимикає або вмикає звук мікрофона Bluetooth.",
   "ui.settings.app_rules": "Автоправила профілю за програмами",
   "ui.settings.app_rules_hint": "Автоматично перемикає EQ або низьку затримку, коли активна вибрана програма.",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "Збіг з активною програмою: %s",
   "ui.settings.app_rule_ll": "Низька затримка",
   "ui.diag.classic_latency_parts": "(черга %s, адаптер %s, пристрій %s)",

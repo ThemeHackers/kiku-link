@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "Bluetooth 핸즈프리 마이크를 음소거하거나 해제합니다.",
   "ui.settings.app_rules": "앱별 자동 프로필 규칙",
   "ui.settings.app_rules_hint": "일치하는 앱이 활성화되면 EQ 또는 저지연 모드를 자동으로 전환합니다.",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "활성 앱 일치됨: %s",
   "ui.settings.app_rule_ll": "저지연",
   "ui.diag.classic_latency_parts": "(대기열 %s, 어댑터 %s, 장치 %s)",

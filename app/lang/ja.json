@@ -2155,6 +2155,8 @@
   "ui.settings.mic_mute_key_hint": "Bluetooth ハンズフリーマイクのミュートを切り替えます。",
   "ui.settings.app_rules": "アプリ別自動プロファイル",
   "ui.settings.app_rules_hint": "対象アプリがアクティブなときに EQ や低遅延設定を自動で切り替えます。",
+  "ui.settings.app_rule_detect": "Detect apps & games",
+  "ui.settings.app_rule_browse": "Browse…",
   "ui.settings.app_rule_active": "一致したアクティブアプリ: %s",
   "ui.settings.app_rule_ll": "低遅延",
   "ui.diag.classic_latency_parts": "(キュー %s, アダプター %s, デバイス %s)",
