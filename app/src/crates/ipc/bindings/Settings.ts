@@ -62,7 +62,7 @@ island_x: number | null, island_y: number | null,
 island_hotkey: string, 
 /**
  * The island menu's buttons: action ids in the order chosen, at most
- * 20 (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
+ * the catalog's length (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
  */
 island_menu: Array<string>, 
 /**

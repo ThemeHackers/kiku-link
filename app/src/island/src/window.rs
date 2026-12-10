@@ -244,8 +244,8 @@ fn menu_height(rows: usize) -> f32 {
 }
 
 /// Every button the action menu can hold (Settings.island_menu picks
-/// which of them, in which order, at most 20 — this catalog is the 20)
-pub const MENU_CATALOG: [&str; 20] = [
+/// which of them, in which order — this catalog is all of them)
+pub const MENU_CATALOG: [&str; 18] = [
     "main",
     "diagnostics",
     "settings",
@@ -254,12 +254,10 @@ pub const MENU_CATALOG: [&str; 20] = [
     "processes",
     "flyout",
     "eq_next",
-    "eq_toggle",
     "mic_toggle",
     "disconnect",
     "reconnect",
     "resync",
-    "ll_toggle",
     "output_next",
     "volume_mixer",
     "peek_toggle",
@@ -269,31 +267,36 @@ pub const MENU_CATALOG: [&str; 20] = [
 ];
 
 /// The menu before any settings arrive (the same default the settings
-/// carry: the original seven)
-const DEFAULT_MENU: [&str; 7] = ["main", "diagnostics", "eq_next", "mic_toggle", "disconnect", "output_next", "off"];
+/// carry: the everyday five — Diagnostics and the output cycler are
+/// opt-in from Settings, not defaults)
+const DEFAULT_MENU: [&str; 5] = ["main", "eq_next", "mic_toggle", "disconnect", "off"];
 
 /// Whether a menu button shows in this stream state: the microphone
 /// toggle and disconnect belong to a live stream, reconnect to its
-/// absence, resync to a stream that is up
-fn menu_visible_when(id: &str, state: StreamState) -> bool {
+/// absence, resync to a stream that is up. The island-maintenance
+/// buttons (peek toggle, back-to-top, restart) are developer-mode
+/// only: Settings already owns peek and position for everyone else,
+/// and restarting the island is a diagnostic act
+fn menu_visible_when(id: &str, state: StreamState, developer: bool) -> bool {
     match id {
         "mic_toggle" | "disconnect" => {
             matches!(state, StreamState::Streaming | StreamState::Connecting | StreamState::Reconnecting)
         }
         "reconnect" => matches!(state, StreamState::Idle | StreamState::Error),
         "resync" => matches!(state, StreamState::Streaming | StreamState::Reconnecting),
+        "peek_toggle" | "island_top" | "restart_island" => developer,
         _ => true,
     }
 }
 
 /// The chosen menu buttons that show now, in the chosen order (unknown
 /// or duplicate ids in a hand-edited settings file are dropped)
-fn visible_menu(ids: &[String], state: StreamState) -> Vec<&'static str> {
+fn visible_menu(ids: &[String], state: StreamState, developer: bool) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for id in ids {
         if let Some(known) = MENU_CATALOG.iter().find(|c| **c == id.as_str())
             && !out.contains(known)
-            && menu_visible_when(known, state)
+            && menu_visible_when(known, state, developer)
         {
             out.push(known);
         }
@@ -305,7 +308,7 @@ fn visible_menu(ids: &[String], state: StreamState) -> Vec<&'static str> {
 /// renders them; the card's height counts them)
 pub fn menu_actions(cx: &App) -> Vec<&'static str> {
     match crate::state::snapshot(cx) {
-        Some(s) => visible_menu(&s.settings.island_menu, s.stream.state),
+        Some(s) => visible_menu(&s.settings.island_menu, s.stream.state, s.settings.developer_mode),
         None => DEFAULT_MENU.to_vec(),
     }
 }
@@ -868,8 +871,6 @@ pub fn run_action(id: &str, cx: &mut App) {
         "reconnect" => crate::state::request_stream_start(cx),
         "resync" => crate::state::request_resync(cx),
         "eq_next" => crate::state::cycle_eq_preset(cx),
-        "eq_toggle" => crate::state::save_settings(|s| s.eq_enabled = !s.eq_enabled, cx),
-        "ll_toggle" => crate::state::save_settings(|s| s.le_audio_low_latency = !s.le_audio_low_latency, cx),
         "volume_mixer" => crate::state::save_settings(|s| s.volume_mixer = !s.volume_mixer, cx),
         "peek_toggle" => crate::state::save_settings(|s| s.island_peek = !s.island_peek, cx),
         "island_top" => crate::state::save_settings(
@@ -1884,11 +1885,16 @@ mod tests {
             .map(ToOwned::to_owned)
             .collect();
         // Idle: no microphone toggle or resync (no stream), reconnect shows
-        assert_eq!(visible_menu(&chosen, Idle), ["main", "reconnect", "off"]);
+        assert_eq!(visible_menu(&chosen, Idle, false), ["main", "reconnect", "off"]);
         // Streaming: the toggle and resync show, reconnect does not;
         // the duplicate and the unknown id never reach the menu
-        assert_eq!(visible_menu(&chosen, Streaming), ["main", "mic_toggle", "resync", "off"]);
-        assert_eq!(visible_menu(&chosen, Error), ["main", "reconnect", "off"]);
+        assert_eq!(visible_menu(&chosen, Streaming, false), ["main", "mic_toggle", "resync", "off"]);
+        assert_eq!(visible_menu(&chosen, Error, false), ["main", "reconnect", "off"]);
+        // The island-maintenance buttons are developer mode's alone
+        let maintenance: Vec<String> =
+            ["peek_toggle", "island_top", "restart_island", "off"].into_iter().map(ToOwned::to_owned).collect();
+        assert_eq!(visible_menu(&maintenance, Idle, false), ["off"]);
+        assert_eq!(visible_menu(&maintenance, Idle, true), ["peek_toggle", "island_top", "restart_island", "off"]);
     }
 
     #[test]

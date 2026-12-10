@@ -49,8 +49,8 @@ const ISLAND_METRICS: [(&str, &str); 6] = [
 ];
 
 /// Every button the island's menu can hold, and their labels (the menu
-/// shows the chosen ones, at most twenty — this catalog is the twenty)
-const ISLAND_MENU_BUTTONS: [(&str, &str); 20] = [
+/// shows the chosen ones)
+const ISLAND_MENU_BUTTONS: [(&str, &str); 18] = [
     ("main", "island.menu_main"),
     ("diagnostics", "island.menu_diagnostics"),
     ("settings", "island.menu_settings"),
@@ -59,12 +59,10 @@ const ISLAND_MENU_BUTTONS: [(&str, &str); 20] = [
     ("processes", "island.menu_processes"),
     ("flyout", "island.menu_flyout"),
     ("eq_next", "island.menu_eq_cycle"),
-    ("eq_toggle", "island.menu_eq_toggle"),
     ("mic_toggle", "island.menu_mute_mic"),
     ("disconnect", "island.menu_disconnect"),
     ("reconnect", "island.menu_reconnect"),
     ("resync", "island.menu_resync"),
-    ("ll_toggle", "island.menu_low_latency"),
     ("output_next", "island.menu_output_next"),
     ("volume_mixer", "island.menu_volume_mixer"),
     ("peek_toggle", "island.menu_peek_toggle"),

@@ -112,7 +112,7 @@ pub fn normalize_island_metrics(metrics: &[String]) -> Vec<String> {
 /// The buttons the island's menu can hold, in catalog order (the island
 /// process renders them in the order chosen; see ISLAND_MENU_ACTIONS in
 /// the island crate for what each one does)
-pub const ISLAND_MENU_ACTIONS: [&str; 20] = [
+pub const ISLAND_MENU_ACTIONS: [&str; 18] = [
     "main",
     "diagnostics",
     "settings",
@@ -121,12 +121,10 @@ pub const ISLAND_MENU_ACTIONS: [&str; 20] = [
     "processes",
     "flyout",
     "eq_next",
-    "eq_toggle",
     "mic_toggle",
     "disconnect",
     "reconnect",
     "resync",
-    "ll_toggle",
     "output_next",
     "volume_mixer",
     "peek_toggle",
@@ -135,13 +133,10 @@ pub const ISLAND_MENU_ACTIONS: [&str; 20] = [
     "off",
 ];
 fn default_island_menu() -> Vec<String> {
-    ["main", "diagnostics", "eq_next", "mic_toggle", "disconnect", "output_next", "off"]
-        .into_iter()
-        .map(ToOwned::to_owned)
-        .collect()
+    ["main", "eq_next", "mic_toggle", "disconnect", "off"].into_iter().map(ToOwned::to_owned).collect()
 }
 /// Known buttons only, once each, in the order the user chose them, at
-/// most 20 (the menu's own cap)
+/// most the catalog's length (the menu's own cap)
 pub fn normalize_island_menu(menu: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for m in menu {
