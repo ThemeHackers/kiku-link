@@ -134,10 +134,11 @@ fn stop() {
             let _ = child.wait();
             tracing::info!("[island] stopped (pid {})", child.id());
         }
-        Some(IslandProc::Adopted(pid, _)) => {
+        Some(IslandProc::Adopted(pid, watch)) => {
             // The mutex is released as the process ends; wait for that so a
-            // following spawn is not refused by a still-held mutex
-            match win_sys::process::terminate_process(pid, 3000) {
+            // following spawn is not refused by a still-held mutex. Terminated
+            // through the watch's pinned handle, never by a re-opened PID
+            match watch.terminate(3000) {
                 Ok(()) => tracing::info!("[island] adopted island {pid} stopped"),
                 Err(e) => tracing::warn!("[island] cannot stop adopted island {pid}: {e}"),
             }
@@ -183,6 +184,10 @@ fn running() -> bool {
 /// to adopt
 fn existing_island() -> Option<u32> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    // Only this logon session's island is ours to adopt: an island of
+    // another session (fast user switching) keeps its own screen, and
+    // a same-named process there must not be taken for ours
+    let own_session = win_sys::pipe::process_session_id(std::process::id()).ok()?;
     let same_dir = |path: &str| {
         std::path::Path::new(path)
             .parent()
@@ -194,7 +199,8 @@ fn existing_island() -> Option<u32> {
             if !p.exe.eq_ignore_ascii_case("kikulink-island.exe") {
                 continue;
             }
-            if win_sys::process::image_path(p.pid).is_some_and(|path| same_dir(&path))
+            if win_sys::pipe::process_session_id(p.pid).ok() == Some(own_session)
+                && win_sys::process::image_path(p.pid).is_some_and(|path| same_dir(&path))
                 && (found.is_none_or(|f| p.pid < f))
             {
                 found = Some(p.pid);
@@ -210,7 +216,7 @@ fn spawn() {
     // would flood the log when the program is missing or broken
     let stamp = |started: &Mutex<Option<Instant>>| *lock(started) = Some(Instant::now());
     if let Some(pid) = existing_island() {
-        match ProcessWatch::open(pid) {
+        match ProcessWatch::open_terminable(pid) {
             Some(watch) => {
                 tracing::info!("[island] adopted the running island (pid {pid})");
                 *lock(&CHILD) = Some(IslandProc::Adopted(pid, watch));
