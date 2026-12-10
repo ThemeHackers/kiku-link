@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use ipc::access::ServiceRecord;
 use serde_json::Value;
-use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
+use tokio::net::windows::named_pipe::NamedPipeClient;
 use win_sys::pipe_peer::ServerProcess;
 
 use crate::peer::{self, End, Incoming, Peer};
@@ -221,7 +221,16 @@ fn server_is_ours(pipe: &NamedPipeClient) -> Result<(), &'static str> {
     use std::os::windows::io::AsHandle;
     let server = win_sys::pipe_peer::server_process(pipe.as_handle()).map_err(|_| "the server is not known")?;
     let own_session = win_sys::session_launch::own_session();
-    let own = std::env::current_exe().map_err(|_| "this program is not known")?;
+    // The hub's program: this agent's own normally (core and agent are
+    // one binary), or the one its launcher named (KIKULINK_SERVER_EXE:
+    // a per-user hub that is not this binary, like a test's process,
+    // tells the agent it starts what to expect)
+    let own = std::env::var_os("KIKULINK_SERVER_EXE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::current_exe().unwrap_or_default());
+    if own.as_os_str().is_empty() {
+        return Err("this program is not known");
+    }
     let service_core = win_sys::service_files::service_core().ok();
     let test_instance = !ipc::instance_suffix().is_empty();
     // Asked only for the real service (a read-only query)
@@ -266,19 +275,24 @@ fn server_check(
     Ok(())
 }
 
-fn open(name: &str, service: bool) -> std::io::Result<NamedPipeClient> {
-    if service { win_sys::pipe_peer::open_client(name) } else { ClientOptions::new().open(name) }
+fn open(name: &str, _service: bool) -> std::io::Result<NamedPipeClient> {
+    // Every mode: the client open that asks for READ_CONTROL, which
+    // the server check reads the pipe owner with
+    win_sys::pipe_peer::open_client(name)
 }
 
 async fn connect(name: &str, child: bool, service: bool, since: Instant) -> Option<NamedPipeClient> {
     let mut waiting_logged = false;
     loop {
         match open(name, service) {
-            Ok(c) if service => match server_is_ours(&c) {
+            // Every mode: whoever serves the core's pipe name must be
+            // this program's core (in this session, or the real
+            // service checked as every client checks it). A squatter
+            // with a friendly DACL must not receive the agent's work
+            Ok(c) => match server_is_ours(&c) {
                 Ok(()) => return Some(c),
                 Err(why) => tracing::warn!("session agent: the pipe is not the core's ({why}), not used"),
             },
-            Ok(c) => return Some(c),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(231) => {
                 // No core yet (2), or all instances busy (231)
                 if !waiting_logged {

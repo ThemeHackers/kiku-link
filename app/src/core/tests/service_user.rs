@@ -67,6 +67,8 @@ fn a_file_handed_over_lands_in_the_users_folder() {
         Command::new(EXE)
             .arg("--agent")
             .env("KIKULINK_INSTANCE", &inst)
+            // This test process is the hub the agent connects to
+            .env("KIKULINK_SERVER_EXE", std::env::current_exe().unwrap())
             .env("KIKULINK_CONFIG_DIR", &user)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
