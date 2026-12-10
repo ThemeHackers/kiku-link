@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js";
 import {
   ALL_CHANNELS,
+  MANIFEST_PLATFORMS,
   MAX_PRUNE_KEEP,
   type ReleaseIndexEntry,
   cacheControlSecondsForFile,
@@ -9,6 +10,8 @@ import {
   contentTypeForFile,
   isPrerelease,
   isReleaseTag,
+  manifestPlatformFile,
+  parseExpectedBinding,
   parseSemVer,
   primaryChannelForVersion,
   releaseTagsFromListing,
@@ -23,6 +26,10 @@ import {
 const DEFAULT_BUCKET = "kikulink-releases";
 const RELEASE_INDEX_PATH = "channels/releases.json";
 const MAX_BODY_BYTES = 65_536;
+/// Objects above this size are bound at promote by size only (the
+/// in-app updater minisign-verifies the big installer itself); the
+/// manifest and other small objects are hash-verified here
+const HASH_VERIFY_MAX_BYTES = 2 * 1024 * 1024;
 const CHANNEL_CACHE_SECONDS = "60";
 const REMOVE_BATCH_SIZE = 100;
 
@@ -116,6 +123,7 @@ async function validateLatestManifest(
   tag: string,
   version: string,
   publicBase: string,
+  expectedFiles: ReadonlySet<string>,
 ): Promise<Response | null> {
   const { data: blob, error: dlErr } = await storage.download(`${tag}/latest.json`);
   if (dlErr || !blob) {
@@ -148,9 +156,19 @@ async function validateLatestManifest(
 
   const expectedPrefix = `${publicBase}/${tag}/`;
   for (const [plat, info] of entries) {
-    if (typeof info?.url !== "string" || !info.url.startsWith(expectedPrefix)) {
+    if (!(MANIFEST_PLATFORMS as readonly string[]).includes(plat)) {
+      return jsonResponse({ error: `${tag}/latest.json platform ${plat} is not a known Windows platform` }, 400);
+    }
+    const file = typeof info?.url === "string" ? manifestPlatformFile(info.url, publicBase, tag) : null;
+    if (!file) {
       return jsonResponse(
-        { error: `${tag}/latest.json platform ${plat} url must start with ${expectedPrefix}` },
+        { error: `${tag}/latest.json platform ${plat} url must be a single file under ${expectedPrefix}` },
+        400,
+      );
+    }
+    if (!expectedFiles.has(file)) {
+      return jsonResponse(
+        { error: `${tag}/latest.json platform ${plat} points at ${file}, which is not among the promoted files` },
         400,
       );
     }
@@ -261,12 +279,24 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
   const expectedFiles = checked.value;
 
 
+  // The manifest is part of what is promoted: always, never skipped
+  if (!expectedFiles.includes("latest.json")) {
+    return jsonResponse({ error: `Cannot promote ${ctx.tag}: expectedFiles must include latest.json` }, 400);
+  }
+  // What was uploaded is bound by hash and size, so a tampered or
+  // stale object cannot be promoted under a good manifest (or the
+  // reverse): promotion blesses exactly the bytes the publisher sent
+  const binding = parseExpectedBinding(payload.expectedHashes, payload.expectedSizes, expectedFiles);
+  if (!binding.ok) {
+    return jsonResponse({ error: binding.error }, 400);
+  }
+
   const { data: listed, error: listErr } = await ctx.storage.list(ctx.tag, { limit: 100 });
   if (listErr) {
     return jsonResponse({ error: `Failed to verify uploaded files: ${listErr.message}` }, 500);
   }
-  const present = new Set((listed ?? []).map((entry) => entry.name));
-  const missing = expectedFiles.filter((name) => !present.has(name));
+  const byName = new Map((listed ?? []).map((entry) => [entry.name, entry] as const));
+  const missing = expectedFiles.filter((name) => !byName.has(name));
   if (missing.length > 0) {
     return jsonResponse(
       { error: `Cannot promote ${ctx.tag}: missing uploaded file(s): ${missing.join(", ")}` },
@@ -274,11 +304,49 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
     );
   }
 
-
-  if (expectedFiles.includes("latest.json")) {
-    const invalidResp = await validateLatestManifest(ctx.storage, ctx.tag, ctx.version, ctx.env.publicBase);
-    if (invalidResp) return invalidResp;
+  const mismatched: string[] = [];
+  for (const name of expectedFiles) {
+    const listedSize = (byName.get(name)?.metadata as { size?: unknown } | undefined)?.size;
+    if (typeof listedSize === "number" && listedSize !== binding.value.sizes.get(name)) {
+      mismatched.push(`${name} (size)`);
+    }
   }
+  for (const name of expectedFiles) {
+    const expectedSize = binding.value.sizes.get(name) ?? 0;
+    if (expectedSize > HASH_VERIFY_MAX_BYTES) continue; // bound by size above
+    const { data: blob, error: dlErr } = await ctx.storage.download(`${ctx.tag}/${name}`);
+    if (dlErr || !blob) {
+      return jsonResponse(
+        { error: `Failed to read ${name} for hash verification: ${dlErr?.message ?? "unknown"}` },
+        500,
+      );
+    }
+    const bytes = await blob.arrayBuffer();
+    if (bytes.byteLength !== expectedSize) {
+      mismatched.push(`${name} (size)`);
+      continue;
+    }
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    if (hex !== binding.value.hashes.get(name)) {
+      mismatched.push(`${name} (sha256)`);
+    }
+  }
+  if (mismatched.length > 0) {
+    return jsonResponse(
+      { error: `Cannot promote ${ctx.tag}: uploaded objects do not match the binding: ${mismatched.join(", ")}` },
+      409,
+    );
+  }
+
+  const invalidResp = await validateLatestManifest(
+    ctx.storage,
+    ctx.tag,
+    ctx.version,
+    ctx.env.publicBase,
+    new Set(expectedFiles),
+  );
+  if (invalidResp) return invalidResp;
 
 
   const manifestUrl = `${ctx.env.publicBase}/${ctx.tag}/latest.json`;
@@ -431,6 +499,41 @@ async function handlePrune(ctx: ActionContext, payload: Record<string, unknown>)
   });
 }
 
+/// One signed request, once: its (timestamp, signature) pair is
+/// claimed as a create-only object under nonces/, so a captured
+/// request replayed inside the clock-skew window is refused the
+/// second time. An infra failure of the store fails open (the HMAC
+/// and the short window still apply); an already-claimed nonce is a
+/// replay however it is spelled by the storage layer
+async function claimNonce(storage: StorageBucket, timestamp: string, signature: string): Promise<boolean> {
+  const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(`${timestamp}.${signature}`));
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  const { error } = await storage.upload(`nonces/${hex}`, new Uint8Array(0), {
+    upsert: false,
+    contentType: "application/octet-stream",
+  });
+  if (!error) return true;
+  if (/exists/i.test(error.message)) return false;
+  console.warn(`nonce store unavailable (${error.message}); continuing without replay protection`);
+  return true;
+}
+
+/// Best-effort: drop nonce objects older than the replay window (plus
+/// margin) so the prefix does not grow forever
+async function cleanupNonces(storage: StorageBucket): Promise<void> {
+  try {
+    const { data } = await storage.list("nonces", { limit: 1000 });
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    const stale = (data ?? [])
+      .filter((entry) => entry.created_at && Date.parse(entry.created_at) < cutoff)
+      .map((entry) => `nonces/${entry.name}`)
+      .slice(0, 200);
+    if (stale.length > 0) await storage.remove(stale);
+  } catch {
+    // best effort only
+  }
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== "POST") {
     return jsonResponse({ error: "Method not allowed" }, 405);
@@ -446,12 +549,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse({ error: "Payload too large" }, 413);
   }
 
-  const auth = await verifySignedRequest(
-    env.publishToken,
-    req.headers.get("x-publish-timestamp"),
-    req.headers.get("x-publish-signature"),
-    rawBody,
-  );
+  const tsHeader = req.headers.get("x-publish-timestamp");
+  const sigHeader = req.headers.get("x-publish-signature");
+  const auth = await verifySignedRequest(env.publishToken, tsHeader, sigHeader, rawBody);
   if (!auth.ok) {
     return jsonResponse({ error: auth.error }, auth.status);
   }
@@ -480,6 +580,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     version: vt.value.version,
     tag: vt.value.tag,
   };
+
+  if (!(await claimNonce(ctx.storage, tsHeader ?? "", sigHeader ?? ""))) {
+    return jsonResponse({ error: "This signed request was already processed (replay refused)" }, 401);
+  }
+  await cleanupNonces(ctx.storage);
 
   switch (parsed.action) {
     case "sign":

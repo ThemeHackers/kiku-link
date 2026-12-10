@@ -297,6 +297,12 @@ if ($fileNames.Count -eq 0) {
 Write-Host "`n==> Upload KikuLink $tag" -ForegroundColor Cyan
 Write-Host "Requesting signed upload URLs for $($fileNames.Count) file(s)..."
 
+# Bound to the promote call below: the Edge Function refuses to promote
+# anything whose uploaded bytes do not hash (small files) and size
+# (all files) to what was sent from here
+$expectedHashes = @{}
+$expectedSizes = @{}
+
 try {
     $signResp = Invoke-PublishFunction @{
         action  = 'sign'
@@ -322,6 +328,8 @@ try {
             }
             throw "Upload failed for $($u.name): $detail"
         }
+        $expectedHashes[[string]$u.name] = (Get-FileHash -LiteralPath $local.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $expectedSizes[[string]$u.name] = [long]$local.Length
     }
 } finally {
     foreach ($t in $tempUploads) {
@@ -346,6 +354,8 @@ $promoteResp = Invoke-PublishFunction @{
     url           = [string]$channelMeta.url
     notes         = [string]$channelMeta.notes
     expectedFiles = $fileNames
+    expectedHashes = $expectedHashes
+    expectedSizes = $expectedSizes
     forceChannels = [bool]$ForceChannels
 }
 
