@@ -94,7 +94,7 @@ fn default_glass_opacity() -> u8 {
     100
 }
 /// The values the KikuLink Island offers
-pub const ISLAND_METRICS: [&str; 4] = ["bitrate", "graph", "codec", "battery"];
+pub const ISLAND_METRICS: [&str; 6] = ["bitrate", "graph", "codec", "battery", "latency", "loss"];
 fn default_island_metrics() -> Vec<String> {
     vec!["bitrate".into(), "graph".into()]
 }
@@ -116,17 +116,6 @@ fn default_battery_low() -> u8 {
     20
 }
 
-fn default_island_peek_time() -> u64 {
-    2600
-}
-
-fn default_island_auto_collapse() -> u64 {
-    4
-}
-
-fn default_island_animation_speed() -> f32 {
-    1.0
-}
 fn default_true() -> bool {
     true
 }
@@ -263,7 +252,8 @@ pub struct Settings {
     /// disconnects or changes its codec (on by default)
     #[serde(default = "default_true")]
     pub island_peek: bool,
-    /// The values the island shows: "bitrate", "graph", "codec", "battery"
+    /// The values the island shows: "bitrate", "graph", "codec", "battery",
+    /// "latency", "loss" (the Settings detail presets write these lists)
     #[serde(default = "default_island_metrics")]
     pub island_metrics: Vec<String>,
     /// The screen (Windows device name, e.g. `\\.\DISPLAY2`) the island
@@ -275,6 +265,10 @@ pub struct Settings {
     pub island_x: Option<i32>,
     #[serde(default)]
     pub island_y: Option<i32>,
+    /// Global hotkey that toggles the island's card ("" = none): spec like
+    /// "ctrl+alt+i", registered by the island process itself
+    #[serde(default)]
+    pub island_hotkey: String,
 
     pub start_with_windows: bool,
     pub start_minimized: bool,
@@ -298,15 +292,6 @@ pub struct Settings {
     /// or 5), 0: never (issue #86)
     #[serde(default = "default_battery_low")]
     pub battery_low_percent: u8,
-    /// Island peek time in milliseconds before auto-collapse (default: 2600)
-    #[serde(default = "default_island_peek_time")]
-    pub island_peek_time: u64,
-    /// Auto-collapse island after this many seconds when expanded and pointer idle (default: 4)
-    #[serde(default = "default_island_auto_collapse")]
-    pub island_auto_collapse: u64,
-    /// Island animation speed multiplier (1.0 = normal, 0.5 = slower, 2.0 = faster) (default: 1.0)
-    #[serde(default = "default_island_animation_speed")]
-    pub island_animation_speed: f32,
     /// The system-wide key that restarts the A2DP stream (stream.resync),
     /// as "ctrl+alt+r"; empty: none (the default)
     #[serde(default)]
@@ -781,6 +766,7 @@ impl Default for Settings {
             island_display: None,
             island_x: None,
             island_y: None,
+            island_hotkey: String::new(),
             start_with_windows: false,
             start_minimized: false,
             minimize_to_tray: true,
@@ -789,9 +775,6 @@ impl Default for Settings {
             device_order: default_device_order(),
             notify_connected: true,
             battery_low_percent: default_battery_low(),
-            island_peek_time: default_island_peek_time(),
-            island_auto_collapse: default_island_auto_collapse(),
-            island_animation_speed: default_island_animation_speed(),
             resync_hotkey: String::new(),
             connect_hotkey: String::new(),
             low_latency_hotkey: String::new(),
@@ -912,6 +895,8 @@ impl Settings {
                 s.glass_opacity = normalize_glass_opacity(s.glass_opacity);
                 s.island_metrics = normalize_island_metrics(&s.island_metrics);
                 s.ui_idle_exit_minutes = normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
+                // The island only ever returns to the top center (no edge choice)
+                s.other.remove("island_edge");
                 s.other.remove("mute_output");
                 // No longer a choice (issue #86)
                 s.other.remove("remember_volume");

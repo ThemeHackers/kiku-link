@@ -1573,7 +1573,6 @@ fn glass_opacity_full() -> u8 {
 fn default_island_metrics() -> Vec<String> {
     vec!["bitrate".into(), "graph".into()]
 }
-
 fn glass_tone_neutral() -> String {
     "neutral".into()
 }
@@ -1883,7 +1882,8 @@ pub struct Settings {
     /// disconnects or changes codec (on by default)
     #[serde(default = "yes")]
     pub island_peek: bool,
-    /// The values the island shows: "bitrate", "graph", "codec", "battery"
+    /// The values the island shows: "bitrate", "graph", "codec", "battery",
+    /// "latency", "loss"
     #[serde(default = "default_island_metrics")]
     pub island_metrics: Vec<String>,
     /// The screen (Windows device name) the island appears on; absent: the
@@ -1896,6 +1896,9 @@ pub struct Settings {
     pub island_x: Option<i32>,
     #[serde(default)]
     pub island_y: Option<i32>,
+    /// Global hotkey that toggles the island's card ("" = none)
+    #[serde(default)]
+    pub island_hotkey: String,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,
@@ -4744,6 +4747,7 @@ pub enum ProcessRole {
     Core,
     CoreService,
     Ui,
+    Island,
     StreamWorker,
     SessionAgent,
     HidGuard,

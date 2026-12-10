@@ -613,6 +613,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         island_display: s.island_display.clone(),
         island_x: s.island_x,
         island_y: s.island_y,
+        island_hotkey: s.island_hotkey.clone(),
         start_with_windows: s.start_with_windows,
         start_minimized: s.start_minimized,
         minimize_to_tray: s.minimize_to_tray,
@@ -935,6 +936,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.island_display = s.island_display.clone();
     c.island_x = s.island_x;
     c.island_y = s.island_y;
+    c.island_hotkey = s.island_hotkey.clone();
     c.start_with_windows = s.start_with_windows;
     c.start_minimized = s.start_minimized;
     c.minimize_to_tray = s.minimize_to_tray;

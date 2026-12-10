@@ -42,7 +42,8 @@ island_enabled: boolean,
  */
 island_peek: boolean, 
 /**
- * The values the island shows: "bitrate", "graph", "codec", "battery"
+ * The values the island shows: "bitrate", "graph", "codec", "battery",
+ * "latency", "loss"
  */
 island_metrics: Array<string>, 
 /**
@@ -54,7 +55,11 @@ island_display: string | null,
  * The island's top-left on the desktop in physical pixels; absent: the
  * top center of the primary screen
  */
-island_x: number | null, island_y: number | null, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
+island_x: number | null, island_y: number | null, 
+/**
+ * Global hotkey that toggles the island's card ("" = none)
+ */
+island_hotkey: string, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
 /**
  * A click on the tray icon opens the main window, not the flyout
  */
