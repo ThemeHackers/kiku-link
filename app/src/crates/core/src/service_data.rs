@@ -424,13 +424,60 @@ fn text(data: &[u8]) -> Option<&str> {
     ok.then_some(t)
 }
 
-/// settings.json with the keyboard and mouse feature off and the developer
-/// experiments that reach the adapter or the network reset: those need the
-/// elevated confirmation in the service. Must read as the settings.
+/// settings.json with the keyboard and mouse feature off and the
+/// admin-class settings reset to their defaults: the ones the IPC
+/// rules only let an elevated client change (developer mode and what
+/// it sets, the chip and firmware choices, the shared radio, process
+/// scheduling) plus the experiments that reach the adapter or the
+/// network. The importing user's file must not smuggle those past the
+/// rules into the machine folder; the owner can turn them back on
+/// through the UI's own admin flow. Must read as the settings.
 fn settings(data: &[u8]) -> Option<Vec<u8>> {
     let mut v: serde_json::Value = serde_json::from_slice(data).ok()?;
-    serde_json::from_value::<crate::settings::Settings>(v.clone()).ok()?;
+    let mut s: crate::settings::Settings = serde_json::from_value(v.clone()).ok()?;
+    s.debug_mode = false;
+    s.shared_radio_enabled = false;
+    s.shared_radio_adapter.clear();
+    s.shared_radio_peers.clear();
+    s.dev_overrides = Default::default();
+    s.dev_vendors = Default::default();
+    s.dev_log = Default::default();
+    s.dev_features = Default::default();
+    s.bt_chip_pid = 0;
+    s.bt_chip_fw_stem.clear();
+    s.realtek_custom_firmware = false;
+    s.afh = "auto".into();
+    s.process_priority = Default::default();
+    s.disable_power_throttling = true;
+    let sanitized = serde_json::to_value(&s).ok()?;
     let o = v.as_object_mut()?;
+    // Merge the sanitized admin-class keys back over the file's own,
+    // keeping every other key (including ones of other versions) as is
+    for key in [
+        "debug_mode",
+        "shared_radio_enabled",
+        "shared_radio_adapter",
+        "shared_radio_peers",
+        "dev_overrides",
+        "dev_vendors",
+        "dev_log",
+        "dev_features",
+        "bt_chip_pid",
+        "bt_chip_fw_stem",
+        "realtek_custom_firmware",
+        "afh",
+        "process_priority",
+        "disable_power_throttling",
+    ] {
+        match sanitized.get(key) {
+            Some(val) => {
+                o.insert(key.into(), val.clone());
+            }
+            None => {
+                o.remove(key);
+            }
+        }
+    }
     o.insert("hid_host".into(), serde_json::Value::Bool(false));
     // Raw adapter commands and register writes, the LE keys handed to the
     // elevated helper
@@ -440,12 +487,20 @@ fn settings(data: &[u8]) -> Option<Vec<u8>> {
     serde_json::to_vec_pretty(&v).ok()
 }
 
-/// profiles.json: {"profiles": [objects]}
+/// profiles.json: {"profiles": [objects]} — and no profile whose
+/// microphone output is a .wav file: the service must not inherit a
+/// profile that makes it write one (the IPC rules refuse the same on
+/// profile.save)
 fn profiles(data: &[u8]) -> Option<Vec<u8>> {
     const MAX_PROFILES: usize = 1000;
     let v: serde_json::Value = serde_json::from_slice(data).ok()?;
     let list = v.get("profiles")?.as_array()?;
-    (list.len() <= MAX_PROFILES && list.iter().all(serde_json::Value::is_object)).then(|| data.to_vec())
+    let wav_mic = list.iter().any(|p| {
+        p.get("mic_device_id")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|m| m.trim().to_ascii_lowercase().ends_with(".wav"))
+    });
+    (!wav_mic && list.len() <= MAX_PROFILES && list.iter().all(serde_json::Value::is_object)).then(|| data.to_vec())
 }
 
 /// link_keys.txt rebuilt from its valid lines only ("XX-XX-XX-XX-XX-XX
@@ -645,10 +700,11 @@ mod tests {
         assert_eq!(out.taken, 5);
         assert_eq!(out.refused, 0);
         assert_eq!(out.missing, Item::ALL.len() - 5);
-        // The feature is off and the experiments gone; the rest kept
+        // The feature is off, the experiments gone and the admin-class
+        // settings back at their defaults; the rest kept
         let s: serde_json::Value = serde_json::from_slice(&std::fs::read(paths::settings_file(root)).unwrap()).unwrap();
         assert_eq!(s["hid_host"], false);
-        assert_eq!(s["debug_mode"], true);
+        assert_eq!(s["debug_mode"], false);
         assert_eq!(s["language"], "de");
         assert_eq!(s["remote_sink"], "");
         assert!(s.get("dev_debug").is_none());
