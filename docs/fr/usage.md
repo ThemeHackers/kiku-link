@@ -356,6 +356,7 @@ BlueCaster continue de s'exécuter dans la zone de notification, avec ou sans la
 
 - **Clic gauche** sur l'icône pour ouvrir le volet : l'appareil et son état, **Connecter** / **Déconnecter**, le volume, le sélecteur d'appareil, le codec, la qualité de liaison et **Ouvrir BlueCaster**. Appuyez sur Échap ou cliquez ailleurs pour masquer le volet.
 - **Clic droit** pour le menu : **Ouvrir BlueCaster**, les 10 premiers appareils (cliquez sur un appareil pour le connecter), les modes de **Contrôle du bruit** pendant la diffusion vers des AirPods, **Déconnecter** et **Quitter**.
+- Pendant la diffusion vers un appareil, l'icône de la zone de notification affiche le niveau de batterie de l'appareil sous forme de nombre. Si l'appareil n'indique pas son niveau de batterie, l'icône BlueCaster reste affichée.
 
 ### Où s'ouvre le volet {#flyout-position}
 

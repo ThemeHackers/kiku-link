@@ -103,6 +103,8 @@ REFUSE_CIS = None
 REENCRYPT_FAIL = None
 # --iso-buffers: Total_Num_ISO_Data_Packets of BlueCaster's controller, or None
 ISO_BUFFERS = None
+# --iso-packet-length: ISO_Data_Packet_Length of BlueCaster's controller, or None
+ISO_PACKET_LENGTH = None
 # --completion-delay-ms: seconds between an SDU's delivery and its Number Of
 # Completed Packets on BlueCaster's controller
 COMPLETION_DELAY_S = 0.0
@@ -217,8 +219,11 @@ class LeEmuController(EmuController):
         if self.name in NO_ISO_BUFFERS:
             result.iso_data_packet_length = 0
             result.total_num_iso_data_packets = 0
-        elif ISO_BUFFERS is not None and self.name == 'BlueCaster':
-            result.total_num_iso_data_packets = ISO_BUFFERS
+        elif self.name == 'BlueCaster':
+            if ISO_BUFFERS is not None:
+                result.total_num_iso_data_packets = ISO_BUFFERS
+            if ISO_PACKET_LENGTH is not None:
+                result.iso_data_packet_length = ISO_PACKET_LENGTH
         return result
 
     def on_hci_le_set_cig_parameters_command(self, command):

@@ -545,6 +545,7 @@ Consulte [Compilación](building#emu).
 | `--duration <s>` | Detenerse tras ese número de segundos |
 | `--sessions <n>` | Transmitir n veces seguidas, como Desconectar / Conectar en la aplicación |
 | `--restart` | Con `--sessions`: reiniciar Bluetooth entre sesiones |
+| `--listen-idle` | Antes de la primera sesión, iniciar Bluetooth y esperar a que los auriculares se conecten por sí solos al PC |
 | `--restart-on-link` | Reiniciar la sesión en cuanto su enlace está activo, como ocurre al cambiar un ajuste durante la conexión |
 | `--wait-off` | Apagar los auriculares no termina la ejecución |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | El ecualizador activado con estos puntos; tipo `peak`, `lowshelf`, `highshelf`, `highpass` o `lowpass` |

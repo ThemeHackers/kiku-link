@@ -545,6 +545,7 @@ Siehe [Bauen](building#emu).
 | `--duration <s>` | Nach dieser Anzahl Sekunden beenden |
 | `--sessions <n>` | n-mal hintereinander streamen, wie Trennen / Verbinden in der App |
 | `--restart` | Mit `--sessions`: Bluetooth dazwischen neu starten |
+| `--listen-idle` | Vor der ersten Sitzung Bluetooth starten und warten, bis sich die Kopfhörer von selbst mit dem PC verbinden |
 | `--restart-on-link` | Die Sitzung neu starten, sobald ihre Verbindung steht, wie es eine während des Verbindens geänderte Einstellung tut |
 | `--wait-off` | Ausschalten der Kopfhörer beendet den Lauf nicht |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | Der Equalizer, eingeschaltet mit diesen Punkten; Typ `peak`, `lowshelf`, `highshelf`, `highpass` oder `lowpass` |

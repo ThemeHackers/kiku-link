@@ -1615,6 +1615,15 @@ LINK_CASES = {
     # ...and every authentication of BlueCaster's on that link collides
     # with the device's own (EDIFIER W830NB, issue #775): a new link of
     # BlueCaster's connects on the first attempt
+    # Headphones turned on while nothing streams: the stack kept up for them
+    # takes their link, and their stream starts on it
+    'device-back-idle': (['--pages-first', '2'], ['--duration', '6', '--listen-idle'], [
+        ('bluecaster.log', r'idle: starting BTstack.*Listening while idle: Listening'
+                           r'.*a device connected to the PC while nothing streams'
+                           r'.*The device connected by itself, connecting.*state Streaming', True),
+        ('sink.log', r'paged the PC by itself', True),
+        ('bluecaster.log', r'state Error|did not connect by itself', False),
+    ]),
     'device-link-collision': (['--turn-off-after', '4', '--ssp-host', '--auth-collision'],
                               ['--duration', '16', '--wait-off'], [
         ('sink.log', r'turned on.*collision \(0x2A\)', True),

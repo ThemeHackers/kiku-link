@@ -397,6 +397,7 @@ impl BtHost {
         }
         self.le.stream_lost.store(false, Ordering::Release);
         self.le.duplex_failed.store(false, Ordering::Release);
+        self.le.split_failed.store(false, Ordering::Release);
         self.le.set_members_missing.store(0, Ordering::Release);
         self.le.stream_dropped.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let hooks = self.le.hooks();
@@ -432,6 +433,14 @@ impl BtHost {
         };
 
         let duplex = request.planned_duplex(&plan);
+        // Two CIS to one device: would one do? (asked now, as a failed
+        // start may take the link with it)
+        let split = plan.splits_a_device() && !request.one_cis_per_device && {
+            let (ids, req) = (devices.clone(), LeStreamRequest { one_cis_per_device: true, ..request.clone() });
+            self.le_run(RUN_TIMEOUT, move |ctx| ctx.plan_for(&ids, &req))
+                .and_then(Result::ok)
+                .is_some_and(|one| !one.splits_a_device())
+        };
 
         // The jitter buffer, with the silence for underruns (one SDU per CIS
         // with a sink direction)
@@ -502,6 +511,7 @@ impl BtHost {
             };
             tracing::error!("LE Audio: stream setup failed: {reason}");
             self.le.duplex_failed.store(duplex, Ordering::Release);
+            self.le.split_failed.store(split, Ordering::Release);
             self.le_stop_stream();
             return Err(reason);
         }
@@ -684,6 +694,13 @@ impl BtHost {
     /// is worth another try
     pub fn le_duplex_failed(&self) -> bool {
         self.le.duplex_failed.load(Ordering::Acquire)
+    }
+
+    /// The last le_start_stream failed with a device's two channels over
+    /// two CIS, and a preset fits them into one: the same request with
+    /// `one_cis_per_device` is worth another try
+    pub fn le_split_failed(&self) -> bool {
+        self.le.split_failed.load(Ordering::Acquire)
     }
 
     /// Devices of the running stream that went away while the others play

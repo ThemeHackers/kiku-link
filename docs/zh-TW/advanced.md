@@ -545,6 +545,7 @@ LE 金鑰的來源：
 | `--duration <s>` | 經過指定秒數後停止 |
 | `--sessions <n>` | 連續串流 n 次，相當於在應用程式中中斷連線再連線 |
 | `--restart` | 搭配 `--sessions`：每次之間重新啟動藍牙 |
+| `--listen-idle` | 在第一個工作階段之前啟動藍牙，並等待耳機主動連線到電腦 |
 | `--restart-on-link` | 連結一建立就重新開始工作階段，如同在連線期間變更設定時一樣 |
 | `--wait-off` | 關閉耳機不會結束執行 |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | 以這些點開啟等化器；類型為 `peak`、`lowshelf`、`highshelf`、`highpass` 或 `lowpass` |

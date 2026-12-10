@@ -545,6 +545,7 @@ LE 키를 얻는 방법:
 | `--duration <s>` | 지정한 초가 지나면 중지 |
 | `--sessions <n>` | 앱의 연결 끊기 / 연결처럼 n번 연속 스트리밍 |
 | `--restart` | `--sessions`와 함께: 세션 사이마다 Bluetooth 다시 시작 |
+| `--listen-idle` | 첫 세션 전에 Bluetooth를 시작하고, 헤드폰 쪽에서 PC에 연결할 때까지 대기 |
 | `--restart-on-link` | 링크가 연결되자마자 세션을 다시 시작. 연결 중에 설정을 바꿨을 때와 같음 |
 | `--wait-off` | 헤드폰을 꺼도 실행이 끝나지 않음 |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | 이 포인트로 이퀄라이저를 켬. 유형은 `peak`, `lowshelf`, `highshelf`, `highpass`, `lowpass` |

@@ -1246,12 +1246,36 @@ pub(crate) fn set_queue_max_wait(stats: &bt_host::LinkStats, peer: &PeerParams) 
 /// A new stack (sleep, a stopped adapter): the adapter may take a while to
 /// come back
 const RESTART_ATTEMPTS: u32 = 10;
-/// A link that faded (out of range) on a working stack: headphones that do
-/// not answer three pages are not about to (turned off ones are not retried)
+/// A link that faded (out of range) on a working stack: three pages right
+/// away, for a link that only dropped
 const LINK_LOSS_ATTEMPTS: u32 = 3;
+/// The wait before each attempt of [`LINK_LOSS_ATTEMPTS`]
+const RECONNECT_WAIT: Duration = Duration::from_secs(3);
+/// The waits (seconds) before the pages that follow [`LINK_LOSS_ATTEMPTS`]
+/// for headphones out of range, about 9 minutes in all: back in range, many
+/// do not connect to the PC by themselves. Never for headphones that were
+/// turned off or switched away: those connect by themselves, and a page
+/// would take them from the phone they may be meant for.
+const AWAY_WAITS: [u64; 10] = [15, 30, 60, 60, 60, 60, 60, 60, 60, 60];
 
-fn reconnect_attempts(restarted: bool) -> u32 {
-    if restarted { RESTART_ATTEMPTS } else { LINK_LOSS_ATTEMPTS }
+/// `back_on`: the headphones were turned off and connected again
+fn reconnect_attempts(restarted: bool, back_on: bool) -> u32 {
+    if restarted {
+        RESTART_ATTEMPTS
+    } else if back_on {
+        LINK_LOSS_ATTEMPTS
+    } else {
+        LINK_LOSS_ATTEMPTS + AWAY_WAITS.len() as u32
+    }
+}
+
+/// The wait before `attempt` (counted from 1), as [`reconnect_attempts`]
+fn reconnect_wait(attempt: u32, restarted: bool, back_on: bool) -> Duration {
+    if restarted || back_on {
+        return RECONNECT_WAIT;
+    }
+    let away = attempt.checked_sub(LINK_LOSS_ATTEMPTS + 1).and_then(|i| AWAY_WAITS.get(i as usize));
+    away.map_or(RECONNECT_WAIT, |&s| Duration::from_secs(s))
 }
 
 /// What the streaming loop does about the link
@@ -1289,6 +1313,45 @@ fn check_link(lost: bool, stalled: bool, stale: bool, suspending: bool) -> LinkC
     } else {
         LinkCheck::Fine
     }
+}
+
+/// Headphones turned off: release Windows audio guards, notify Idle
+/// (`status.device_off`), and wait for them to reconnect to the PC.
+fn wait_after_device_off(
+    inner: &Inner,
+    host: &BtHost,
+    device: [u8; 6],
+    pipeline: &mut Option<Pipeline>,
+    default_guard: &mut DefaultDeviceGuard,
+    switch_default_again: &mut bool,
+    output_mute: &mut OutputMute,
+) -> bool {
+    tracing::info!("the headphones were turned off or disconnected themselves");
+    inner.notify(StreamState::Idle, Msg::new("status.device_off"));
+    play_through_windows(default_guard, switch_default_again, output_mute);
+    if !wait_for_device(inner, host, device, pipeline) {
+        return false;
+    }
+    tracing::info!("the headphones connected again, resuming");
+    true
+}
+
+/// Windows plays through the device before (its speakers) while the
+/// headphones are away, as after Disconnect (#132)
+fn play_through_windows(
+    default_guard: &mut DefaultDeviceGuard,
+    switch_default_again: &mut bool,
+    output_mute: &mut OutputMute,
+) {
+    if default_guard.0.is_some() {
+        *default_guard = DefaultDeviceGuard(None);
+        *switch_default_again = true;
+    }
+    output_mute.tick(false);
+}
+
+fn should_wait_for_late_device_off(back_on: bool, restart_why: Option<&str>, lost_to_device: bool) -> bool {
+    !back_on && restart_why.is_none() && lost_to_device
 }
 
 /// The headphones ended the link themselves (turned off). Headphones that
@@ -3059,20 +3122,18 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 // As Windows and Android: the headphones went off, nothing
                 // to retry; when they are back on they connect to the PC
                 // and the stream resumes
-                tracing::info!("the headphones were turned off or disconnected themselves");
-                inner.notify(StreamState::Idle, Msg::new("status.device_off"));
-                // Windows plays through the device before (its speakers)
-                // meanwhile, as after Disconnect (#132)
-                if default_guard.0.is_some() {
-                    default_guard = DefaultDeviceGuard(None);
-                    switch_default_again = true;
-                }
-                output_mute.tick(false);
-                if !wait_for_device(inner, &host, req.device, &mut pipeline) {
+                if !wait_after_device_off(
+                    inner,
+                    &host,
+                    req.device,
+                    &mut pipeline,
+                    &mut default_guard,
+                    &mut switch_default_again,
+                    &mut output_mute,
+                ) {
                     lost_for_good = true;
                     break;
                 }
-                tracing::info!("the headphones connected again, resuming");
                 back_on = true;
                 None
             }
@@ -3096,7 +3157,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             }
         };
         tracing::debug!("reconnect: link check {check:?}, restart reason {restart_why:?}");
-        let (lost_state, lost_msg) = if back_on {
+        let (mut lost_state, lost_msg) = if back_on {
             (StreamState::Connecting, "status.device_back")
         } else {
             (StreamState::Reconnecting, "status.connection_lost")
@@ -3120,20 +3181,72 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 restart_why = Some(why);
             }
             restarted |= restart_why.is_some();
-            let attempts = reconnect_attempts(restarted);
+            let attempts = reconnect_attempts(restarted, back_on);
             if attempt >= attempts {
                 break;
             }
             attempt += 1;
             inner.notify(lost_state, Msg::with("status.reconnect_attempt", &[&attempt, &attempts]));
-            tracing::debug!("reconnect: attempt {attempt}/{attempts} in 3000 ms");
-            // React to a stop within the wait
-            let until = Instant::now() + Duration::from_secs(3);
+            let wait = reconnect_wait(attempt, restarted, back_on);
+            tracing::debug!("reconnect: attempt {attempt}/{attempts} in {} ms", wait.as_millis());
+            // Out of range for a while: nothing is captured or encoded
+            // meanwhile, and Windows plays through its own device
+            let away = wait > RECONNECT_WAIT;
+            if away {
+                if let Some(p) = pipeline.take() {
+                    tracing::info!("the headphones do not answer: trying again for a while, less often");
+                    if let Some(s) = p.stop() {
+                        host.return_media_sink(s);
+                    }
+                }
+                play_through_windows(&mut default_guard, &mut switch_default_again, &mut output_mute);
+                // Only a link that comes up from here on counts
+                host.link_came_up();
+            }
+            // React to a stop (or a late device-off HCI disconnect) within the wait
+            let until = Instant::now() + wait;
             while Instant::now() < until && !stopped() {
+                if should_wait_for_late_device_off(back_on, restart_why, host.lost_to_the_device()) {
+                    break;
+                }
+                if away {
+                    if !inner.auto_reconnect() || inner.power.suspending() {
+                        break;
+                    }
+                    match host.link_came_up() {
+                        // Back in range and connected by themselves
+                        Some(a) if a == req.device => break,
+                        Some(a) if is_saved(inner, a) => inner.other_device_back(a),
+                        _ => {}
+                    }
+                }
                 inner.wait_tick(Duration::from_millis(100));
             }
             if stopped() {
                 break;
+            }
+            if away && !inner.auto_reconnect() {
+                tracing::info!("reconnecting was turned off: the headphones are not tried again");
+                break;
+            }
+            if should_wait_for_late_device_off(back_on, restart_why, host.lost_to_the_device()) {
+                if !wait_after_device_off(
+                    inner,
+                    &host,
+                    req.device,
+                    &mut pipeline,
+                    &mut default_guard,
+                    &mut switch_default_again,
+                    &mut output_mute,
+                ) {
+                    lost_for_good = true;
+                    break;
+                }
+                back_on = true;
+                lost_state = StreamState::Connecting;
+                inner.notify(lost_state, Msg::new("status.device_back"));
+                attempt = 0;
+                continue;
             }
             if inner.power.suspending() {
                 tracing::debug!("reconnect: going to sleep during the wait, attempt {attempt} not counted");
@@ -3428,6 +3541,30 @@ mod tests {
         assert!(needs_auto_reconnect(LinkCheck::Restart(RESUMED)));
         assert!(!needs_auto_reconnect(LinkCheck::Restart(ADAPTER_STOPPED)));
         assert!(!needs_auto_reconnect(LinkCheck::Fine));
+    }
+
+    #[test]
+    fn headphones_out_of_range_are_tried_again_less_often() {
+        // A lost link: three pages 3 s apart, then the slow ones
+        let attempts = reconnect_attempts(false, false);
+        assert_eq!(attempts, 13);
+        let waits: Vec<u64> = (1..=attempts).map(|a| reconnect_wait(a, false, false).as_secs()).collect();
+        assert_eq!(waits, [3, 3, 3, 15, 30, 60, 60, 60, 60, 60, 60, 60, 60]);
+        // Bounded: under ten minutes of waiting
+        assert!(waits.iter().sum::<u64>() < 600);
+        // Headphones turned back on, and a new stack: quick attempts only
+        assert_eq!(reconnect_attempts(false, true), LINK_LOSS_ATTEMPTS);
+        assert_eq!(reconnect_attempts(true, false), RESTART_ATTEMPTS);
+        assert!((1..=20).all(|a| reconnect_wait(a, false, true) == RECONNECT_WAIT));
+        assert!((1..=20).all(|a| reconnect_wait(a, true, false) == RECONNECT_WAIT));
+    }
+
+    #[test]
+    fn late_device_off_only_transitions_before_back_on_or_restart() {
+        assert!(should_wait_for_late_device_off(false, None, true));
+        assert!(!should_wait_for_late_device_off(false, None, false));
+        assert!(!should_wait_for_late_device_off(true, None, true));
+        assert!(!should_wait_for_late_device_off(false, Some(RESUMED), true));
     }
 
     #[test]

@@ -42,6 +42,7 @@ pub mod session_launch;
 pub mod shell;
 pub mod shm;
 pub mod single_instance;
+pub mod tray_badge;
 pub mod usb_adapters;
 pub mod usb_control;
 pub mod usb_isoch;

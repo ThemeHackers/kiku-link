@@ -81,6 +81,8 @@ pub static OEM_TABLE: &[OemChipMapping] = &[
     OemChipMapping { vid: 0x37AD, pid: 0x0600, realtek_pid: 0x8771 },
     // Generic RTL8761B dongles (issues #66, #86: rtl8761bu firmware)
     OemChipMapping { vid: 0x0BDA, pid: 0xA729, realtek_pid: 0x8771 },
+    // The same kind of dongle under 0BDA:A728 (issue #808: RTL8761B ROM in the probe)
+    OemChipMapping { vid: 0x0BDA, pid: 0xA728, realtek_pid: 0x8771 },
     // Realtek's Windows drivers (RtkBtFilter2 18.4021 to 246.4050: its USB ID
     // to chip table; older RtkBtfilter 1.4 to 1.10: its PidVid list): the
     // IDs of the chips above that BTstack's table does not hold

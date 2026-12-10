@@ -545,6 +545,7 @@ LE 密钥的来源：
 | `--duration <s>` | 运行指定秒数后停止 |
 | `--sessions <n>` | 连续串流 n 次，相当于在应用中断开连接 / 连接 |
 | `--restart` | 与 `--sessions` 一起使用：每次之间重新启动蓝牙 |
+| `--listen-idle` | 在第一次会话之前启动蓝牙，并等待耳机主动连接到电脑 |
 | `--restart-on-link` | 链路一建立就重新开始会话，与连接期间更改设置时一样 |
 | `--wait-off` | 耳机关机不会结束运行 |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | 开启均衡器并使用这些点；类型为 `peak`、`lowshelf`、`highshelf`、`highpass` 或 `lowpass` |

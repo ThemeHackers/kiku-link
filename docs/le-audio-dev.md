@@ -390,6 +390,13 @@ database is fixed once att_server runs.
 
 - Left / right audio go to FL / FR only when the group has both. Otherwise
   every channel carries the downmix.
+- Two CIS to one device that fail (`BtHost::le_split_failed`): when the
+  device has a 2-channel ASE and only the SDU did not fit the adapter's
+  ISO packets, the stream is set up again on a new link with
+  `one_cis_per_device`, which takes the first preset whose two channels
+  fit one packet (`48_4_2` with 251 bytes). Two CIS to a WH-CH530 failed
+  with 0x3E on a Realtek adapter. Each start tries two CIS first: the
+  result is not saved.
 - One CIG: id 1, or another id while BTstack still holds id 1.
 - CIS in plan order, at most `MAX_CIS` (4).
 - The presentation delay is clamped to every ASE's range. With LC3 LL, a
@@ -724,6 +731,7 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
 - `--cis-up-after S`: with `--refuse-cis`, the others come up only S seconds
   later.
 - `--iso-buffers N`: ISO buffers of BlueCaster's controller.
+- `--iso-packet-length BYTES`: the ISO packet length that controller reports.
 - `--completion-delay-ms MS`: Number Of Completed Packets MS after delivery,
   with the matching FT in LE CIS Established.
 - `--withhold-completions N`: the Nth CIS never completes while up.
@@ -793,7 +801,7 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
 
 | File | Cases |
 |------|-------|
-| `core.py` | `stereo`, `two-ase`, `earbuds`, `mono-16k`, `link-loss`, `release-cis`, `contexts-later`, `afh`, `no-iso-buffers`, `cis-refused`, `cis-refused-late`, `enable-rejected`, `slow-completions`, `cis-stalled` |
+| `core.py` | `stereo`, `two-ase`, `earbuds`, `mono-16k`, `link-loss`, `release-cis`, `contexts-later`, `afh`, `no-iso-buffers`, `cis-refused`, `cis-refused-late`, `two-cis-refused`, `enable-rejected`, `slow-completions`, `cis-stalled` |
 | `privacy.py` | `privacy-rpa` |
 | `csip.py` | `csip-set`, `csip-encrypted-sirk`, `csip-missing-member`, `csip-both-named`, `csip-link-loss`, `csip-lock-denied`, `csip-no-lock` |
 | `vcp.py` | `vcp-set`, `vcp-remote`, `vcp-change-counter`, `vcp-earbuds`, `vcp-press-during-write`, `vcp-press-before-write` |
@@ -936,7 +944,20 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   device N: remote controller company ..."). A stream that fails this way
   is retried the usual way (`duplex_refused`). In developer mode, the
   Developer tab's **Game audio with the microphone on all chips** drops
-  the Qualcomm condition (`bt_host::set_mic_game_any_chip`).
+  the Qualcomm condition (`bt_host::set_mic_game_any_chip`). The plan
+  keeps it only with both channels over one CIS (`DuplexSinks::one_cis`):
+  a headset with one channel per ASE needs two CIS next to the microphone
+  (Create CIS 0x0D on an Intel adapter) and plays both channels the usual
+  way. Airoha headsets differ, so they stay behind the switch: a WH-CH530
+  plays stereo this way, a WH-1000XM6's microphone stays silent next to
+  the Game context and works with Conversational (PR #809).
+- **Config Codec waits for every ASE's new value** (`codec_pending`): a
+  server that kept the last stream's configuration has its ASEs Codec
+  Configured from the start, with that configuration's preferred latency
+  and RTN. The first ASE's notification alone used to move on to Set CIG
+  Parameters with the other ASEs' old preferences (15 / 8 ms of a 7.5 ms
+  attempt for 10 ms frames: 0x11). A server that sends no new value goes
+  on at the step timeout.
 
 ### BAS (Battery Service client, `bas.rs`)
 
