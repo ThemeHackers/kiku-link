@@ -1923,6 +1923,10 @@ pub struct Settings {
     /// 20 (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
     #[serde(default = "default_island_menu")]
     pub island_menu: Vec<String>,
+    /// Keep the island above every app (fullscreen games and the app's
+    /// own window included) instead of stepping aside for them
+    #[serde(default = "yes")]
+    pub island_always_on_top: bool,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,

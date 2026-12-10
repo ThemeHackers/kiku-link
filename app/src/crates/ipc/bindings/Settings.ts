@@ -64,7 +64,12 @@ island_hotkey: string,
  * The island menu's buttons: action ids in the order chosen, at most
  * 20 (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
  */
-island_menu: Array<string>, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
+island_menu: Array<string>, 
+/**
+ * Keep the island above every app (fullscreen games and the app's
+ * own window included) instead of stepping aside for them
+ */
+island_always_on_top: boolean, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
 /**
  * A click on the tray icon opens the main window, not the flyout
  */

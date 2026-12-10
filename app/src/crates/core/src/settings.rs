@@ -317,6 +317,10 @@ pub struct Settings {
     /// the order chosen, at most 20
     #[serde(default = "default_island_menu")]
     pub island_menu: Vec<String>,
+    /// Keep the island above every app (fullscreen games and the app's
+    /// own window included) instead of stepping aside for them
+    #[serde(default = "default_true")]
+    pub island_always_on_top: bool,
 
     pub start_with_windows: bool,
     pub start_minimized: bool,
@@ -819,6 +823,7 @@ impl Default for Settings {
             island_y: None,
             island_hotkey: String::new(),
             island_menu: default_island_menu(),
+            island_always_on_top: true,
             start_with_windows: false,
             start_minimized: false,
             minimize_to_tray: true,
