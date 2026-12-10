@@ -113,9 +113,8 @@ pub fn main_hwnd(cx: &App) -> isize {
 }
 
 /// No window of ours shows: none is open, or every one is minimized or hidden
-/// (the flyout is removed when it hides, but the island keeps its window
-/// hidden between uses). A window that cannot be asked (it is being updated
-/// right now) counts as shown.
+/// (the flyout is removed when it hides). A window that cannot be asked (it
+/// is being updated right now) counts as shown.
 pub fn none_shown(cx: &mut App) -> bool {
     cx.windows()
         .into_iter()
@@ -125,12 +124,6 @@ pub fn none_shown(cx: &mut App) -> bool {
 /// Applies dark/light title bar, caption blending, and DWM backdrop to one window.
 pub fn configure_window(window: &Window, hwnd: isize, cx: &mut App) {
     if hwnd == 0 {
-        return;
-    }
-    // The island has no title bar and no backdrop: its page is transparent
-    // around the rounded face. An opaque canvas here would paint that margin
-    // as a grey band around the island, so the theme leaves it alone.
-    if crate::island_window::is_window(hwnd, cx) {
         return;
     }
     let p = *cx.palette();

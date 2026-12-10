@@ -15,7 +15,7 @@ mod core;
 mod demo;
 mod flyout_window;
 mod host;
-mod island_window;
+mod island_supervisor;
 mod screens;
 mod shell;
 #[cfg(feature = "ui-shot")]
@@ -129,6 +129,9 @@ fn main() {
     });
 
     tracing::info!("kikulink exiting");
+    // The island is its own process: stop it with this one (it also ends
+    // on its own when the pid it watches goes away, as a backstop)
+    island_supervisor::shutdown();
     // Before a relaunch: the next process must become the first one
     drop(primary);
     ui_host::recovery::relaunch_if_due();
@@ -168,5 +171,9 @@ fn on_launch(launch: Launch, cx: &mut App) {
         Launch::Main => windows::show_main(None, true, cx),
         Launch::Flyout => flyout_window::toggle(cx),
         Launch::QuickSettings => flyout_window::show_with_quick_settings(cx),
+        Launch::Diagnostics => {
+            app::navigate(RouteName::Diagnostics, cx);
+            windows::show_main(None, true, cx);
+        }
     }
 }

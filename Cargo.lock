@@ -4586,6 +4586,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kikulink-island"
+version = "0.4.0-beta.2"
+dependencies = [
+ "gpui-kit",
+ "ipc",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "tracing",
+ "ui-host",
+ "ui-model",
+ "win-sys",
+]
+
+[[package]]
 name = "kikulink-ui"
 version = "0.4.0-beta.2"
 dependencies = [

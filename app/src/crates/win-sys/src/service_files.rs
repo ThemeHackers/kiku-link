@@ -20,6 +20,9 @@ pub const CORE_EXE: &str = "kikulink-core.exe";
 pub const DRIVER_EXE: &str = "kikulink-driver.exe";
 /// The UI, which stays in the user's own installation
 pub const UI_EXE: &str = "kikulink.exe";
+/// The island overlay, likewise the window's own child process in the
+/// user's installation (never the service's)
+pub const ISLAND_EXE: &str = "kikulink-island.exe";
 
 /// The service folder's DACL as SDDL: protected (nothing inherited from
 /// Program Files), full access for SYSTEM and the Administrators, read and

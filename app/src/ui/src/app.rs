@@ -213,7 +213,7 @@ fn follow_settings(core: &Entity<Core>, cx: &mut App) {
                 cx,
             );
         }
-        crate::island_window::sync(&island_settings, cx);
+        crate::island_supervisor::sync(&island_settings);
     })
     .detach();
 }

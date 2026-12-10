@@ -44,6 +44,9 @@ pub enum Launch {
     Flyout,
     /// `--quick-settings`: the flyout above Quick Settings, which just opened
     QuickSettings,
+    /// `--diagnostics`: the main window, on the Diagnostics screen (the
+    /// island's menu asks for it that way)
+    Diagnostics,
 }
 
 impl Launch {
@@ -59,6 +62,7 @@ impl Launch {
             match a.as_ref() {
                 "--quick-settings" => return Launch::QuickSettings,
                 "--flyout" => launch = Launch::Flyout,
+                "--diagnostics" => launch = Launch::Diagnostics,
                 _ => {}
             }
         }
@@ -71,6 +75,7 @@ impl Launch {
             Launch::Main => &[],
             Launch::Flyout => &["--flyout"],
             Launch::QuickSettings => &["--quick-settings"],
+            Launch::Diagnostics => &["--diagnostics"],
         }
     }
 }
@@ -315,8 +320,10 @@ mod tests {
         assert_eq!(Launch::from_args(["--flyout"]), Launch::Flyout);
         assert_eq!(Launch::from_args(["--flyout", "--quick-settings"]), Launch::QuickSettings);
         assert_eq!(Launch::from_args(["--quick-settings", "--flyout"]), Launch::QuickSettings);
+        assert_eq!(Launch::from_args(["--diagnostics"]), Launch::Diagnostics);
+        assert_eq!(Launch::from_args(["--diagnostics", "--quick-settings"]), Launch::QuickSettings);
         assert_eq!(Launch::from_args(["--other"]), Launch::Main);
-        for l in [Launch::Main, Launch::Flyout, Launch::QuickSettings] {
+        for l in [Launch::Main, Launch::Flyout, Launch::QuickSettings, Launch::Diagnostics] {
             assert_eq!(Launch::from_args(l.args()), l);
         }
     }
