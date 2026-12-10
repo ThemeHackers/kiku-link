@@ -82,7 +82,7 @@ if ($AllowUnsigned) {
 } else {
     $signThumb = ($env:KIKULINK_SIGN_THUMBPRINT ?? '') -replace '\s', ''
     if (-not $signThumb) {
-        throw "Authenticode signing is required to publish. Set KIKULINK_SIGN_THUMBPRINT to the thumbprint of a CA-issued code-signing certificate (OV/EV or Azure Trusted Signing) in Cert:\CurrentUser\My and KIKULINK_SIGN_TIMESTAMP_URL (see .env.example), or pass -AllowUnsigned for a deliberate unsigned publish."
+        throw "Authenticode signing is required to publish. Set KIKULINK_SIGN_THUMBPRINT to the thumbprint of your code-signing certificate in Cert:\CurrentUser\My (set-thumbprint.ps1 creates a self-signed one; a CA-issued OV/EV or Azure Artifact Signing certificate is trusted by Windows instead) and KIKULINK_SIGN_TIMESTAMP_URL (see .env.example), or pass -AllowUnsigned for a deliberate unsigned publish."
     }
     if (-not $env:KIKULINK_SIGN_TIMESTAMP_URL) {
         throw 'KIKULINK_SIGN_TIMESTAMP_URL must be set with KIKULINK_SIGN_THUMBPRINT (signatures need a time stamp).'

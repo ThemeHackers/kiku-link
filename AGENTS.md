@@ -55,7 +55,7 @@ Use the single root entry point, `release.ps1`. It composes the existing scripts
    supabase functions deploy publish-release
    ```
    The token is stored locally as `%USERPROFILE%\.kikulink\publish-token.dpapi`; never commit it. The Supabase service-role key is used only by the Edge Function.
-3. Authenticode signing is separate from updater signing. Set `KIKULINK_SIGN_THUMBPRINT` and `KIKULINK_SIGN_TIMESTAMP_URL` when producing code-signed Windows executables. Without them a local build warns and executables are unsigned (this is not the updater signature); publishing refuses to run unsigned unless `-AllowUnsigned` is passed explicitly — an unsigned release disables the service installer's same-signer check on user machines.
+3. Authenticode signing is separate from updater signing. Set `KIKULINK_SIGN_THUMBPRINT` and `KIKULINK_SIGN_TIMESTAMP_URL` when producing code-signed Windows executables. Without them a local build warns and executables are unsigned (this is not the updater signature); publishing refuses to run unsigned unless `-AllowUnsigned` is passed explicitly — an unsigned release disables the service installer's same-signer check on user machines. The configured certificate may be the publisher's own self-signed code-signing certificate (`set-thumbprint.ps1`): the same-signer check accepts it by thumbprint consistency regardless of chain trust, while Windows still treats the chain as untrusted (UAC/SmartScreen warn) until a CA-issued certificate takes over.
 
 ### Publish a release
 

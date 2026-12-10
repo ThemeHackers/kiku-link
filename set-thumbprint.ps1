@@ -11,12 +11,15 @@
     PowerShell session only. Persist them in .env (see .env.example) if
     they should survive new shells.
 
-    A self-signed certificate is for local smoke tests only: the release
-    build requires signatures its verification reports as Valid (true
-    only where this cert is trusted), and on end-user machines the
-    service set-up tool refuses files whose signature chain it cannot
-    validate. Shipped releases need a CA-issued code-signing certificate
-    (or Azure Trusted Signing) with the same thumbprint env vars.
+    A self-signed certificate signs fine and (with this thumbprint in
+    .env) satisfies the publish gate, and the service set-up tool
+    accepts its files fleet-wide by signer consistency (see
+    win_sys::authenticode): every program must carry this same
+    certificate. What it cannot buy is trust: Windows treats the
+    chain as untrusted, so UAC shows an unknown publisher and
+    SmartScreen still warns. For a trusted publisher name without
+    warnings, use a CA-issued code-signing certificate (OV/EV) or
+    Azure Artifact Signing with the same thumbprint env vars.
 #>
 $cert = Get-ChildItem Cert:\CurrentUser\My |
     Where-Object {
@@ -37,4 +40,4 @@ if (-not $env:KIKULINK_SIGN_TIMESTAMP_URL) {
 }
 Write-Host "KIKULINK_SIGN_THUMBPRINT=$($cert.Thumbprint)"
 Write-Host "KIKULINK_SIGN_TIMESTAMP_URL=$env:KIKULINK_SIGN_TIMESTAMP_URL"
-Write-Warning 'Self-signed certificate: signatures verify only where this cert is trusted. Do not ship releases signed with it (the service set-up tool refuses them on user machines); use a CA-issued certificate for releases - see .env.example.'
+Write-Warning 'Self-signed certificate: valid signatures, untrusted chain - UAC/SmartScreen still warn (unknown publisher). The service set-up tool accepts same-signer files by thumbprint consistency. For public trust use a CA-issued certificate - see .env.example.'
