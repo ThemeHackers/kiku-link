@@ -4,9 +4,10 @@ app/resources/app.ico and the window's app-icon.png (About, the setup).
     python app/resources/make_icon.py        (needs Pillow)
 
 tools/update-icon.ps1 does the same job in PowerShell (no Pillow) and
-also replaces icon-source.png from a new artwork file, syncs the
-website icons, and can refresh the Explorer icon cache: prefer it for
-a rebrand. The 16/20px redraws below describe the current artwork
+also replaces icon-source.png from a new artwork file, uploads the
+website icons to the Supabase kikulink-icon bucket, and can refresh
+the Explorer icon cache: prefer it for a rebrand. The 16/20px redraws
+below describe the current artwork
 (purple tile, cyan crystal, white arc band and wave bars); update them
 together with the tile colors when the artwork's motif changes.
 

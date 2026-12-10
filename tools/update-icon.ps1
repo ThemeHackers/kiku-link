@@ -8,27 +8,44 @@
     (the old artwork is replaced). From it this script generates
     app/resources/app.ico (every program embeds it: kikulink.exe,
     kikulink-core.exe, kikulink-driver.exe, kikulink-island.exe) and
-    app/src/ui/resources/app-icon.png (About screen, setup wizard), and -
-    when the sibling themehackers.github.io checkout is present - copies
-    the 256px icon to public/assets/img/kikulink-icon.png and the 180px
-    one to apple-touch-icon.png there. The 16/20px entries are redrawn
-    simplifications (purple tile, crystal, arc band, wave bars - see
-    app/resources/make_icon.py, whose logic this mirrors in PowerShell so
-    no Python/Pillow is needed); 24px and up are downscales of the source.
+    app/src/ui/resources/app-icon.png (About screen, setup wizard).
+
+    The website does not carry the icon locally any more: the KikuLink
+    page loads it from the public Supabase Storage bucket kikulink-icon
+    (kikulink-icon.png at 256px, apple-touch-icon.png at 180px). When a
+    secret key for that project is available (env SUPABASE_SECRET_KEY or
+    -SupabaseSecretKey; treat it like any service credential - rotate it
+    after sharing it), this script uploads both objects (upsert) and
+    verifies the public URLs answer. Without a key it only prints the
+    upload step. The app itself never reads the bucket: its icon comes
+    from app.ico through each program's build.rs.
+
+    The 16/20px entries are redrawn simplifications (purple tile,
+    crystal, arc band, wave bars - see app/resources/make_icon.py, whose
+    logic this mirrors in PowerShell so no Python/Pillow is needed);
+    24px and up are downscales of the source.
 
     After running, rebuild so the programs pick the new icon up
     (build.rs files rerun on app.ico changes):
         cargo build --release -p kikulink-ui -p kikulink-island -p kikulink-core-exe -p kikulink-driver
-    The website files are copied only; commit and push that repo yourself:
-        git -C <website> add public/assets/img/kikulink-icon.png public/assets/img/apple-touch-icon.png
-        git -C <website> commit -m "..." && git -C <website> push
+    For the installed copy (Start menu/desktop shortcut icons, the
+    service folder), rebuild and reinstall the installer package
+    (pwsh ./build.ps1 -Release) - installed exes and shortcuts refresh
+    then. -RefreshCache only refreshes this machine's icon cache.
 
 .PARAMETER Source
     Path to the new artwork (png or jpg). Center-cropped to a square.
 
-.PARAMETER WebsiteDir
-    The themehackers.github.io checkout to sync the web icons into.
-    Default: ../themehackers.github.io beside this repo, when it exists.
+.PARAMETER SupabaseUrl
+    Project URL of the KikuLink Supabase project (default: the releases
+    project the website downloads already use).
+
+.PARAMETER SupabaseBucket
+    Public bucket holding the website icons (default: kikulink-icon).
+
+.PARAMETER SupabaseSecretKey
+    Secret key for uploads to that bucket. Prefer the SUPABASE_SECRET_KEY
+    environment variable over typing it here.
 
 .PARAMETER RefreshCache
     Clear the Windows icon cache and restart Explorer afterwards, so
@@ -42,7 +59,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Source,
-    [string]$WebsiteDir,
+    [string]$SupabaseUrl = 'https://nkmtfozqyohlzzrqjzwt.supabase.co',
+    [string]$SupabaseBucket = 'kikulink-icon',
+    [string]$SupabaseSecretKey = $env:SUPABASE_SECRET_KEY,
     [switch]$RefreshCache
 )
 
@@ -206,6 +225,10 @@ foreach ($s in $sizes) {
     $blobs[$s] = Bmp-ToBytes $bmp
     $bmp.Dispose()
 }
+$appleBmp = Resize-Bmp $square 180
+$applePath = Join-Path $env:TEMP 'kikulink-apple-touch-icon.png'
+$appleBmp.Save($applePath, [System.Drawing.Imaging.ImageFormat]::Png)
+$appleBmp.Dispose()
 $square.Dispose()
 
 $icoPath = Join-Path $repo 'app\resources\app.ico'
@@ -225,22 +248,47 @@ $bw.Flush(); $bw.Dispose(); $fs.Dispose()
 [IO.File]::WriteAllBytes((Join-Path $repo 'app\src\ui\resources\app-icon.png'), $blobs[256])
 "app.ico + app-icon.png regenerated ($((Get-Item $icoPath).Length) bytes)"
 
-# Website sync (copy only; committing that repo stays a separate step)
-if (-not $WebsiteDir) {
-    $sibling = Join-Path (Split-Path $repo -Parent) 'themehackers.github.io'
-    if (Test-Path (Join-Path $sibling 'public\assets\img')) { $WebsiteDir = $sibling }
+# Read the .ico back: header count and entry sizes must cover the set
+$icoBytes = [IO.File]::ReadAllBytes($icoPath)
+$entryCount = [BitConverter]::ToUInt16($icoBytes, 4)
+$entrySizes = @()
+for ($i = 0; $i -lt $entryCount; $i++) {
+    $d = [int]$icoBytes[6 + $i * 16]
+    $entrySizes += $(if ($d -eq 0) { 256 } else { $d })
 }
-if ($WebsiteDir) {
-    $imgDir = Join-Path $WebsiteDir 'public\assets\img'
-    [IO.File]::WriteAllBytes((Join-Path $imgDir 'kikulink-icon.png'), $blobs[256])
-    $srcFull = [System.Drawing.Image]::FromFile($sourcePass)
-    $apple = Resize-Bmp $srcFull 180
-    $srcFull.Dispose()
-    $apple.Save((Join-Path $imgDir 'apple-touch-icon.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-    $apple.Dispose()
-    "website icons synced -> $imgDir (commit them there when ready)"
+if ($entryCount -ne $sizes.Count) { throw "app.ico has $entryCount entries, expected $($sizes.Count)" }
+"app.ico verified: $entryCount entries ($($entrySizes -join ', '))"
+
+# Website icons live in Supabase Storage now (the page loads them from
+# the public bucket); upload both sizes when a secret key is available
+$publicRoot = "$SupabaseUrl/storage/v1/object/public/$SupabaseBucket"
+if ($SupabaseSecretKey) {
+    $uploads = @(
+        @{ Name = 'kikulink-icon.png'; Bytes = $blobs[256] },
+        @{ Name = 'apple-touch-icon.png'; Path = $applePath }
+    )
+    foreach ($u in $uploads) {
+        $tmpFile = $null
+        if ($u.Path) { $tmpFile = $u.Path }
+        else {
+            $tmpFile = Join-Path $env:TEMP $u.Name
+            [IO.File]::WriteAllBytes($tmpFile, $u.Bytes)
+        }
+        $resp = curl.exe -s -X POST "$SupabaseUrl/storage/v1/object/$SupabaseBucket/$($u.Name)" `
+            -H "apikey: $SupabaseSecretKey" -H "Authorization: Bearer $SupabaseSecretKey" `
+            -H 'Content-Type: image/png' -H 'x-upsert: true' --data-binary "@$tmpFile"
+        if ($LASTEXITCODE -ne 0 -or $resp -notmatch '"Key"') { throw "upload of $($u.Name) failed: $resp" }
+        if (-not $u.Path) { Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue }
+        "uploaded $($u.Name) -> $publicRoot/$($u.Name)"
+    }
+    foreach ($n in @('kikulink-icon.png', 'apple-touch-icon.png')) {
+        $probe = curl.exe -s -o NUL -w "%{http_code}" "$publicRoot/$n"
+        if ($probe -ne '200') { throw "public GET of $n answered $probe after upload" }
+    }
+    "website icons live at $publicRoot (no website commit needed for an icon-only change)"
+    Remove-Item $applePath -Force -ErrorAction SilentlyContinue
 } else {
-    "no website checkout found beside the repo; skipped web icons (pass -WebsiteDir to sync)"
+    "no SUPABASE_SECRET_KEY: skipped the bucket upload. The page already points at $publicRoot - upload kikulink-icon.png (256) and apple-touch-icon.png (180) there (or rerun with the env var set)."
 }
 
 if ($RefreshCache) {
@@ -255,3 +303,4 @@ if ($RefreshCache) {
 
 "Done. Rebuild so every program embeds the new icon:"
 "  cargo build --release -p kikulink-ui -p kikulink-island -p kikulink-core-exe -p kikulink-driver"
+"For the installed copy (Start menu/desktop icons): reinstall from a fresh installer build (pwsh ./build.ps1 -Release)."
