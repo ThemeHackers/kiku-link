@@ -18,9 +18,11 @@ then import them once:
 The import asks for the key's password (hidden, no echo), proves the pair on a
 throw-away file with tools/sign-update, and only then stores the key and the
 password DPAPI-encrypted (CurrentUser) as `updater-key.dpapi` and
-`updater-password.dpapi` next to the publish token. With -DeletePlainKey the
-plain `updater.key` is removed afterwards; keep a backup of it offline, without
-it a later key change cannot be undone.
+`updater-password.dpapi` next to the publish token. The plain
+`updater.key` is removed once the DPAPI copy is stored and proven
+(-DeletePlainKey kept for a custom -KeyFile elsewhere); keep a backup
+of it offline, without it a later key change cannot be undone. The
+folder and its DPAPI files get a tightened ACL (this user + SYSTEM).
 
 Every release after that, one command:
 
@@ -52,9 +54,27 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+# The DPAPI files are only as private as their ACL: lock the folder (and
+# each file written) to this user and SYSTEM, inherited protection off,
+# so a copied profile tree still cannot be read by other accounts
+function Set-PrivateAcl([string]$Path) {
+    try {
+        $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $perm = if ((Get-Item -LiteralPath $Path).PSIsContainer) { '(OI)(CI)F' } else { 'F' }
+        & icacls.exe $Path /inheritance:r /grant:r "*${sid}:$perm" "*S-1-5-18:$perm" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed on ${Path}" }
+    } catch {
+        Write-Warning "could not tighten the ACL on ${Path}: $($_.Exception.Message)"
+    }
+}
+
 $stateDir = Join-Path $env:USERPROFILE '.kikulink'
 if (-not (Test-Path -LiteralPath $stateDir -PathType Container)) {
     New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
+}
+Set-PrivateAcl $stateDir
+foreach ($existing in (Get-ChildItem -LiteralPath $stateDir -File -ErrorAction SilentlyContinue)) {
+    Set-PrivateAcl $existing.FullName
 }
 if (-not $KeyFile) { $KeyFile = Join-Path $stateDir 'updater.key' }
 if (-not $PubFile) { $PubFile = Join-Path $stateDir 'updater.pub' }
@@ -100,6 +120,7 @@ $OutDir = [IO.Path]::GetFullPath($OutDir)
 function Save-Dpapi([string]$Plain, [string]$Path) {
     $secure = ConvertTo-SecureString -String $Plain -AsPlainText -Force
     ConvertFrom-SecureString -SecureString $secure | Set-Content -LiteralPath $Path -Encoding ascii
+    Set-PrivateAcl $Path
 }
 
 function Read-Dpapi([string]$Path) {
@@ -177,7 +198,15 @@ if ($Import) {
         Set-Content -LiteralPath $pwNone -Value 'the key has no password' -Encoding ascii
         Remove-Item -LiteralPath $pwDpapi -ErrorAction SilentlyContinue
     }
-    if ($DeletePlainKey) { Remove-Item -LiteralPath $KeyFile }
+    # The proven DPAPI copy is now the key's home: the plain file beside
+    # it would let anyone with the folder sign anywhere. Remove it by
+    # default (a custom -KeyFile elsewhere needs the explicit opt-in)
+    $isDefaultKey = [IO.Path]::GetFullPath($KeyFile) -eq [IO.Path]::GetFullPath((Join-Path $stateDir 'updater.key'))
+    $removedPlain = $false
+    if ($DeletePlainKey -or $isDefaultKey) {
+        Remove-Item -LiteralPath $KeyFile -ErrorAction SilentlyContinue
+        $removedPlain = $true
+    }
     Write-Host ''
     Write-Host "Key pair verified and stored under ${stateDir}:"
     Write-Host "  $(Split-Path $keyDpapi -Leaf)      (DPAPI, CurrentUser)"
@@ -187,7 +216,7 @@ if ($Import) {
         Write-Host "  $(Split-Path $pwNone -Leaf)      (the key has no password)"
     }
     Write-Host "  $(Split-Path $PubFile -Leaf)          the public key read at every build"
-    if ($DeletePlainKey) { Write-Host "Removed the plain key: $KeyFile (keep your offline backup)" }
+    if ($removedPlain) { Write-Host "Removed the plain key: $KeyFile (keep your offline backup)" }
     Write-Host ''
     Write-Host "Release:  pwsh installer/sign-and-publish.ps1 -Arch $Arch"
     return

@@ -53,6 +53,20 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+# Lock the token folder and file to this user and SYSTEM (see
+# sign-and-publish.ps1's copy): DPAPI blobs keep their meaning only
+# while other accounts cannot read them in the first place
+function Set-PrivateAcl([string]$Path) {
+    try {
+        $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $perm = if ((Get-Item -LiteralPath $Path).PSIsContainer) { '(OI)(CI)F' } else { 'F' }
+        & icacls.exe $Path /inheritance:r /grant:r "*${sid}:$perm" "*S-1-5-18:$perm" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed on ${Path}" }
+    } catch {
+        Write-Warning "could not tighten the ACL on ${Path}: $($_.Exception.Message)"
+    }
+}
+
 function Save-ProtectedToken([string]$PlainToken, [string]$Path) {
     $trimmed = $PlainToken.Trim()
     if ($trimmed.Length -lt 16) {
@@ -65,6 +79,8 @@ function Save-ProtectedToken([string]$PlainToken, [string]$Path) {
     $secure = ConvertTo-SecureString -String $trimmed -AsPlainText -Force
     $encrypted = ConvertFrom-SecureString -SecureString $secure
     Set-Content -LiteralPath $Path -Value $encrypted -Encoding ascii
+    if ($dir) { Set-PrivateAcl $dir }
+    Set-PrivateAcl $Path
 }
 
 function Read-ProtectedToken([string]$Path) {
