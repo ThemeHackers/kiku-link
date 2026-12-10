@@ -2006,7 +2006,7 @@
   "ui.settings.ai_url": "Адрес сервера",
   "ui.settings.ai_url_hint": "Базовый URL OpenAI API; пусто = http://127.0.0.1:1234.",
   "ui.settings.ai_model": "Модель",
-  "ui.settings.ai_model_hint": "Выберите найденную модель, введите свой ID или оставьте Авто.",
+  "ui.settings.ai_model_hint": "Выберите модель, о которой сообщил сервер (обновите, чтобы получить список), или «Авто» — первую загруженную модель.",
   "ui.settings.ai_test": "Проверить подключение",
   "ui.settings.ai_refresh": "Обновить список моделей",
   "ai.model_auto": "Auto (первая загруженная модель)",

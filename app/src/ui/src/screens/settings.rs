@@ -559,11 +559,12 @@ pub struct Settings {
     host: Entity<HostState>,
     lm_url: Entity<InputState>,
     lm_url_synced: Option<String>,
-    lm_model: Entity<InputState>,
-    lm_model_synced: Option<String>,
     lm_api_key: Entity<InputState>,
     lm_api_key_synced: Option<String>,
     lm_models: Vec<String>,
+    /// The model list was fetched once for this screen (first render):
+    /// the dropdown then offers what the server reports, no typing
+    lm_models_fetched: bool,
     lm_testing: bool,
     lm_status: Option<Result<usize, String>>,
     uninstall_loading: bool,
@@ -600,7 +601,6 @@ impl Settings {
             cx.observe(&host, |_, _, cx| cx.notify()),
         ];
         let lm_url = cx.new(|cx| InputState::new(window, cx).placeholder(LM_STUDIO_DEFAULT_URL));
-        let lm_model = cx.new(|cx| InputState::new(window, cx).placeholder("qwen2.5:7b / llama3.2"));
         let lm_api_key = cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder("sk-... / bearer token");
             state.set_masked(true, window, cx);
@@ -627,11 +627,6 @@ impl Settings {
                 this.save_lm_url(cx);
             }
         }));
-        subs.push(cx.subscribe_in(&lm_model, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
-            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                this.save_lm_model(cx);
-            }
-        }));
         subs.push(cx.subscribe_in(&lm_api_key, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.save_lm_api_key(cx);
@@ -642,11 +637,10 @@ impl Settings {
             host,
             lm_url,
             lm_url_synced: None,
-            lm_model,
-            lm_model_synced: None,
             lm_api_key,
             lm_api_key_synced: None,
             lm_models: Vec::new(),
+            lm_models_fetched: false,
             lm_testing: false,
             lm_status: None,
             uninstall_loading: false,
@@ -675,15 +669,6 @@ impl Settings {
         }
     }
 
-    fn save_lm_model(&mut self, cx: &mut Context<Self>) {
-        let trimmed = self.lm_model.read(cx).value().trim().to_owned();
-        let saved = self.core.read(cx).snap().map(|s| s.settings.lm_studio_model.clone()).unwrap_or_default();
-        self.lm_model_synced = Some(trimmed.clone());
-        if trimmed != saved {
-            app::save_settings(move |s| s.lm_studio_model = trimmed, cx);
-        }
-    }
-
     fn save_lm_api_key(&mut self, cx: &mut Context<Self>) {
         let trimmed = self.lm_api_key.read(cx).value().trim().to_owned();
         let saved = self.core.read(cx).snap().map(|s| s.settings.lm_studio_api_key.clone()).unwrap_or_default();
@@ -705,7 +690,6 @@ impl Settings {
 
     fn test_lm_studio(&mut self, cx: &mut Context<Self>) {
         self.save_lm_url(cx);
-        self.save_lm_model(cx);
         self.save_lm_api_key(cx);
         let url = self.lm_url.read(cx).value().trim().to_owned();
         let api_key = self.lm_api_key.read(cx).value().trim().to_owned();
@@ -1649,10 +1633,13 @@ impl Settings {
             self.lm_url.update(cx, |state, cx| state.set_value(val.clone(), window, cx));
             self.lm_url_synced = Some(val);
         }
-        if self.lm_model_synced.as_deref() != Some(s.lm_studio_model.as_str()) {
-            let val = s.lm_studio_model.clone();
-            self.lm_model.update(cx, |state, cx| state.set_value(val.clone(), window, cx));
-            self.lm_model_synced = Some(val);
+        // Fetch the server's model list once, on the first render, so
+        // the dropdown below offers real choices straight away (the
+        // refresh button fetches again); never in tests, whose mock
+        // server is driven by explicit clicks
+        if !cfg!(test) && !self.lm_models_fetched && !self.lm_testing {
+            self.lm_models_fetched = true;
+            self.test_lm_studio(cx);
         }
         if self.lm_api_key_synced.as_deref() != Some(s.lm_studio_api_key.as_str()) {
             let val = s.lm_studio_api_key.clone();
@@ -1700,7 +1687,7 @@ impl Settings {
             .items_center()
             .justify_end()
             .gap(theme::S2)
-            .child(div().min_w(px(180.)).child(ui::select_labelled(
+            .child(div().flex_1().min_w(px(180.)).child(ui::select_labelled(
                 "lm-studio-model",
                 t("ui.settings.ai_model"),
                 &s.lm_studio_model,
@@ -1711,7 +1698,6 @@ impl Settings {
                     app::save_settings(move |s| s.lm_studio_model = v, cx);
                 },
             )))
-            .child(Input::new(&self.lm_model).aria_label(t("ui.settings.ai_model_custom")).w(px(160.)))
             .child(
                 ui::icon_button("lm-studio-refresh", IconName::ArrowSync, t("ui.settings.ai_refresh"))
                     .disabled(self.lm_testing)

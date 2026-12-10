@@ -2006,7 +2006,7 @@
   "ui.settings.ai_url": "서버 URL",
   "ui.settings.ai_url_hint": "OpenAI 호환 기본 URL; 비워 두면 http://127.0.0.1:1234 사용",
   "ui.settings.ai_model": "모델",
-  "ui.settings.ai_model_hint": "모델 선택, 직접 입력 또는 자동 선택",
+  "ui.settings.ai_model_hint": "서버가 보고한 모델을 선택하거나(새로고침으로 목록 가져오기), 자동을 선택해 처음 로드된 모델을 사용합니다.",
   "ui.settings.ai_test": "연결 테스트",
   "ui.settings.ai_refresh": "모델 새로 고침",
   "ai.model_auto": "Auto(처음 불러온 모델)",

@@ -2006,7 +2006,7 @@
   "ui.settings.ai_url": "Server URL",
   "ui.settings.ai_url_hint": "URL base compatível com OpenAI; vazio usa http://127.0.0.1:1234.",
   "ui.settings.ai_model": "Model",
-  "ui.settings.ai_model_hint": "Escolha um modelo, digite um ID personalizado ou deixe em Auto.",
+  "ui.settings.ai_model_hint": "Escolha um modelo informado pelo servidor (atualize para obter a lista) ou Automático para o primeiro modelo carregado.",
   "ui.settings.ai_test": "Test connection",
   "ui.settings.ai_refresh": "Refresh models",
   "ai.model_auto": "Auto (first loaded model)",

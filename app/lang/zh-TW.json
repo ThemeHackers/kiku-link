@@ -2006,7 +2006,7 @@
   "ui.settings.ai_url": "伺服器位址",
   "ui.settings.ai_url_hint": "相容 OpenAI 之基底 URL；留空則使用 http://127.0.0.1:1234。",
   "ui.settings.ai_model": "模型",
-  "ui.settings.ai_model_hint": "選擇偵測到的模型、輸入自訂模型 ID，或留空自動選取。",
+  "ui.settings.ai_model_hint": "選擇伺服器回報的模型（重新整理以取得清單），或選擇自動以使用第一個已載入的模型。",
   "ui.settings.ai_test": "測試連線",
   "ui.settings.ai_refresh": "重新整理模型",
   "ai.model_auto": "Auto（第一個已載入模型）",

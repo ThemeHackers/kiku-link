@@ -2006,7 +2006,7 @@
   "ui.settings.ai_url": "サーバー URL",
   "ui.settings.ai_url_hint": "OpenAI互換ベースURL（空欄時は http://127.0.0.1:1234）",
   "ui.settings.ai_model": "モデル",
-  "ui.settings.ai_model_hint": "取得済みモデル選択、任意ID入力、または空欄で自動選択",
+  "ui.settings.ai_model_hint": "サーバーが報告するモデルを選択（更新で一覧を取得）するか、自動で最初に読み込まれたモデルを使用します。",
   "ui.settings.ai_test": "接続をテスト",
   "ui.settings.ai_refresh": "モデルを更新",
   "ai.model_auto": "Auto（最初に読み込まれたモデル）",

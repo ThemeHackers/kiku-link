@@ -1924,7 +1924,7 @@
   "ui.settings.ai_url": "URL เซิร์ฟเวอร์",
   "ui.settings.ai_url_hint": "URL มาตรฐาน OpenAI-compatible; เว้นว่างเพื่อใช้ http://127.0.0.1:1234",
   "ui.settings.ai_model": "โมเดล",
-  "ui.settings.ai_model_hint": "เลือกโมเดลที่พบ พิมพ์ชื่อโมเดลเอง หรือเว้นว่างเพื่อใช้อัตโนมัติ",
+  "ui.settings.ai_model_hint": "เลือกโมเดลที่เซิร์ฟเวอร์รายงาน (กดรีเฟรชเพื่อดึงรายการ) หรืออัตโนมัติเพื่อใช้โมเดลที่โหลดอยู่ตัวแรก",
   "ui.settings.ai_test": "ทดสอบการเชื่อมต่อ",
   "ui.settings.ai_refresh": "รีเฟรชรายชื่อโมเดล",
   "ai.model_auto": "อัตโนมัติ (โมเดลที่โหลดไว้ตัวแรก)",

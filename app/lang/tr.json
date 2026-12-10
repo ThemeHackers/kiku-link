@@ -2006,7 +2006,7 @@
   "ui.settings.ai_url": "Server URL",
   "ui.settings.ai_url_hint": "OpenAI uyumlu temel URL; boş bırakılırsa http://127.0.0.1:1234.",
   "ui.settings.ai_model": "Model",
-  "ui.settings.ai_model_hint": "Model seçin, özel model kimliği yazın veya Otomatik için boş bırakın.",
+  "ui.settings.ai_model_hint": "Sunucunun bildirdiği modeli seçin (listeyi almak için yenileyin) veya otomatik için ilk yüklenen modeli kullanın.",
   "ui.settings.ai_test": "Test connection",
   "ui.settings.ai_refresh": "Refresh models",
   "ai.model_auto": "Auto (first loaded model)",

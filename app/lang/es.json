@@ -2006,7 +2006,7 @@
   "ui.settings.ai_url": "URL del servidor",
   "ui.settings.ai_url_hint": "URL base OpenAI; vacío usa http://127.0.0.1:1234.",
   "ui.settings.ai_model": "Modelo",
-  "ui.settings.ai_model_hint": "Elige un modelo, escribe un ID propio o deja vacío para Auto.",
+  "ui.settings.ai_model_hint": "Elige un modelo que informe el servidor (actualiza para obtener la lista) o Automático para el primer modelo cargado.",
   "ui.settings.ai_test": "Probar la conexión",
   "ui.settings.ai_refresh": "Actualizar modelos",
   "ai.model_auto": "Auto (primer modelo cargado)",
