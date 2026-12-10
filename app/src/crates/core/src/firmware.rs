@@ -233,12 +233,54 @@ fn fetch(agent: &ureq::Agent, source: &Source) -> Result<Vec<u8>, DownloadError>
     Ok(data)
 }
 
-/// Writes through a temporary file, so a failed write leaves no half file
+/// Writes through a temporary file, so a failed write leaves no half
+/// file. The cache lives in the shared temp folder: a linked cache
+/// folder is refused, and the temporary name is unguessable and
+/// created exclusively, so nothing can be planted for the write (or
+/// the rename) to follow
 fn save(dir: &Path, name: &str, data: &[u8]) -> Result<(), DownloadError> {
+    use std::io::Write as _;
     let fail = |e| DownloadError::Save(name.to_string(), e);
+    let linked = |p: &Path| std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    if linked(dir) {
+        return Err(fail(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "the firmware cache folder is a link",
+        )));
+    }
     std::fs::create_dir_all(dir).map_err(fail)?;
-    let tmp = dir.join(format!("{name}.download"));
-    std::fs::write(&tmp, data).map_err(fail)?;
+    if linked(dir) {
+        return Err(fail(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "the firmware cache folder is a link",
+        )));
+    }
+    let mut tmp = PathBuf::new();
+    let mut file = None;
+    for attempt in 0..16u32 {
+        let nanos =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        tmp = dir.join(format!("{name}.download-{}-{nanos}-{attempt}", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => {
+                file = Some(f);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(fail(e)),
+        }
+    }
+    let Some(mut file) = file else {
+        return Err(fail(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "no free temporary name for the cache write",
+        )));
+    };
+    file.write_all(data).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        fail(e)
+    })?;
+    drop(file);
     std::fs::rename(&tmp, dir.join(name)).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         fail(e)
