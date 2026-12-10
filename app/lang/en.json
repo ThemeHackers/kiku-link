@@ -4,6 +4,8 @@
   "island.idle": "Idle",
   "island.connecting": "Connecting",
   "island.streaming": "Streaming",
+  "island.graph_stats": "min %s · avg %s · max %s",
+  "island.kbps_unit": "kbps",
   "island.reconnecting": "Reconnecting",
   "island.error": "Error",
   "island.no_stream": "No stream",

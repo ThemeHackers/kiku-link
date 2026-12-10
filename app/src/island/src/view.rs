@@ -188,7 +188,7 @@ pub fn view(cx: &mut App) -> AnyElement {
                 .items_baseline()
                 .gap(px(6.))
                 .child(text(bitrate.to_string(), 28., TEXT).font_weight(FontWeight::SEMIBOLD))
-                .child(text("kbps", 10., MUTED))
+                .child(text(t("island.kbps_unit"), 10., MUTED))
                 .into_any_element()
         } else {
             text(fallback_text.clone(), 16., MUTED).into_any_element()
@@ -256,7 +256,7 @@ pub fn view(cx: &mut App) -> AnyElement {
                     .child(div().flex_1().min_h(px(20.)).child(graph(&samples, island_window::peak_kbps(cx), 2.)))
                     .child(div().h(px(13.)).when(island_window::hovered(cx), |d| match graph_stats(&samples) {
                         Some((min, avg, max)) => {
-                            d.child(text(format!("min {min} · avg {avg} · max {max}"), 9.5, MUTED))
+                            d.child(text(ui_model::t!("island.graph_stats", min, avg, max), 9.5, MUTED))
                         }
                         None => d,
                     })),

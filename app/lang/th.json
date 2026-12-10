@@ -4,6 +4,8 @@
   "island.idle": "ไม่ได้เชื่อมต่อ",
   "island.connecting": "กำลังเชื่อมต่อ",
   "island.streaming": "กำลังสตรีม",
+  "island.graph_stats": "ต่ำสุด %s · เฉลี่ย %s · สูงสุด %s",
+  "island.kbps_unit": "kbps",
   "island.reconnecting": "กำลังเชื่อมต่อใหม่",
   "island.error": "ผิดพลาด",
   "island.no_stream": "ไม่มีสตรีม",
