@@ -204,6 +204,7 @@ O botão de microfone ao lado da linha:
 | **Ganho** | De -12 a +24 dB. Um limitador evita que o microfone amplificado sature |
 | **Supressão de ruído** | Remove ruídos de fundo constantes, como um ventilador ou um zumbido. Adiciona cerca de 20 ms de atraso |
 | **Noise gate** | Silencia o microfone enquanto o som fica abaixo do nível escolhido |
+| **Compressor** | Equilibra o volume da sua voz: os trechos baixos ficam mais altos e os altos, mais baixos. Quanto maior o valor, mais forte o efeito |
 
 O teste de **Microfone** em **Diagnóstico** grava o microfone do jeito que os aplicativos o ouvem.
 

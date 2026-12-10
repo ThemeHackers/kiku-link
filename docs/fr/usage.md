@@ -204,6 +204,7 @@ Le bouton micro à côté de cette ligne :
 | **Gain** | De -12 à +24 dB. Un limiteur empêche un micro amplifié de saturer |
 | **Réduction du bruit** | Supprime les bruits de fond constants, comme un ventilateur ou un ronflement. Ajoute environ 20 ms de délai |
 | **Noise gate** | Coupe le micro tant qu'il reste sous le niveau choisi |
+| **Compresseur** | Uniformise le volume de votre voix : renforce les passages faibles et atténue les passages forts. Plus la valeur est élevée, plus l'effet est marqué |
 
 Le test **Micro** de **Diagnostic** enregistre le micro tel que les applis l'entendent.
 

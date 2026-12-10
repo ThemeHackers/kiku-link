@@ -496,6 +496,7 @@ fn clamp_mic_processing(p: ipc::MicProcessing) -> ipc::MicProcessing {
         gain_db: p.gain_db.clamp(-12, 24),
         suppression: p.suppression.min(100),
         gate_db: p.gate_db.clamp(ipc::MicProcessing::GATE_OFF_DB, -20),
+        compressor: p.compressor.min(100),
     }
 }
 
@@ -716,6 +717,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
             le_media_preset: s.dev_debug.le_media_preset.clone(),
             le_game_context: s.dev_debug.le_game_context,
+            le_mic_game_any_chip: s.dev_debug.le_mic_game_any_chip,
             le_game_mode: s.dev_debug.le_game_mode,
             le_game_flush_timeout: s.dev_debug.le_game_flush_timeout,
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
@@ -849,6 +851,7 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.le_mic_preset.clone_from(&b.le_mic_preset);
     d.le_media_preset.clone_from(&b.le_media_preset);
     d.le_game_context = b.le_game_context;
+    d.le_mic_game_any_chip = b.le_mic_game_any_chip;
     d.le_game_mode = b.le_game_mode;
     d.le_game_flush_timeout = b.le_game_flush_timeout;
     d.le_mic_retry_same_link = b.le_mic_retry_same_link;
@@ -1054,6 +1057,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
         le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
         le_game_context: s.dev_debug.le_game_context,
+        le_mic_game_any_chip: s.dev_debug.le_mic_game_any_chip,
         le_game_mode: s.dev_debug.le_game_mode,
         le_game_flush_timeout: s.dev_debug.le_game_flush_timeout.min(8),
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
@@ -2648,6 +2652,14 @@ fn reconnect_after_codec_stop(
 /// starts again, as a restart already on its way shows as connecting too.
 fn source_changes_in_place(stream: &StreamStatus, before: Option<&CoreProfile>, saved: &CoreProfile) -> bool {
     stream.state == StreamState::Streaming && !saved.le_audio && before.is_some_and(|b| b.only_source_differs(saved))
+}
+
+/// The save changed only the LC3 choice (LC3 or LC3 LL, the LC3 cards'
+/// presets) of an LE Audio profile streaming: the stream sets it up on the
+/// links it has ([`Service::change_le_codec`]; issue #86: every change
+/// connected again)
+fn le_codec_changes_in_place(stream: &StreamStatus, before: Option<&CoreProfile>, saved: &CoreProfile) -> bool {
+    stream.state == StreamState::Streaming && before.is_some_and(|b| b.only_le_codec_differs(saved))
 }
 
 /// The save named the codec an Auto profile streams with, as a codec card's
@@ -4857,7 +4869,19 @@ impl CoreState {
                 && codec_named_in_place(&s.stream, before.as_ref(), &in_order)
                 && (before.as_ref().is_some_and(|b| b.unlisted_options == in_order.unlisted_options)
                     || self.service.change_unlisted(in_order.unlisted_options));
-            if named_in_place {
+            let le_codec_in_place = !named_in_place
+                && le_codec_changes_in_place(&s.stream, before.as_ref(), &in_order)
+                && in_order
+                    .to_request(self.service.settings().legacy_max_media_payload())
+                    .ok()
+                    .and_then(|r| r.le)
+                    .is_some_and(|le| self.service.change_le_codec(&le));
+            if le_codec_in_place {
+                tracing::info!(
+                    "profile {} saved while in use: another LC3 choice, set up on the same links",
+                    bluecaster_core::diag::quoted(&key)
+                );
+            } else if named_in_place {
                 tracing::info!(
                     "profile {} saved while in use as {}: it names the codec it streams with, the stream stays",
                     kikulink_core::diag::quoted(&key),
@@ -7875,11 +7899,12 @@ mod tests {
             CoreProfile { name: "WH".into(), device_address: "00:11:22:33:44:55".into(), ..CoreProfile::default() };
         let mut p = to_ipc_profile(&core, 679);
         assert_eq!(p.mic_processing, ipc::MicProcessing::default());
-        p.mic_processing = ipc::MicProcessing { enabled: true, gain_db: 40, suppression: 120, gate_db: -127 };
+        p.mic_processing =
+            ipc::MicProcessing { enabled: true, gain_db: 40, suppression: 120, gate_db: -127, compressor: 200 };
         let merged = merge_profile(Some(&core), &p);
         assert_eq!(
             merged.mic_processing,
-            ipc::MicProcessing { enabled: true, gain_db: 24, suppression: 100, gate_db: -80 }
+            ipc::MicProcessing { enabled: true, gain_db: 24, suppression: 100, gate_db: -80, compressor: 100 }
         );
         let unchanged = merge_profile(Some(&core), &to_ipc_profile(&core, 679));
         assert!(unchanged.only_mic_processing_differs(&merged));
@@ -7978,8 +8003,10 @@ mod tests {
         let core =
             CoreProfile { name: "WH".into(), device_address: "00:11:22:33:44:55".into(), ..CoreProfile::default() };
         let mut p = to_ipc_profile(&core, 679);
-        p.call_mic_processing
-            .insert("msbc".into(), ipc::MicProcessing { enabled: true, gain_db: 40, suppression: 50, gate_db: -60 });
+        p.call_mic_processing.insert(
+            "msbc".into(),
+            ipc::MicProcessing { enabled: true, gain_db: 40, suppression: 50, gate_db: -60, compressor: 0 },
+        );
         p.call_media_eq.insert("lc3".into(), ipc::MediaEq { enabled: true, bands: Vec::new() });
         let merged = merge_profile(Some(&core), &p);
         assert_eq!(merged.call_mic_processing["msbc"].gain_db, 24);
@@ -8252,6 +8279,26 @@ mod tests {
         let le = CoreProfile { le_audio: true, ..before.clone() };
         assert!(!source_changes_in_place(&streaming, Some(&le), &CoreProfile { le_audio: true, ..app.clone() }));
         assert!(!source_changes_in_place(&streaming, None, &app));
+    }
+
+    #[test]
+    fn another_lc3_choice_stays_on_the_links_only_while_streaming() {
+        let before = CoreProfile { name: "Buds".into(), le_audio: true, ..CoreProfile::default() };
+        let ll = CoreProfile { le_low_latency: true, ..before.clone() };
+        let stream = |state| StreamStatus { state, profile: Some("Buds".into()), ..StreamStatus::default() };
+        let streaming = stream(StreamState::Streaming);
+        assert!(le_codec_changes_in_place(&streaming, Some(&before), &ll));
+        assert!(le_codec_changes_in_place(&streaming, Some(&ll), &before));
+        // Saved with something else too, a classic profile, a new profile
+        let more = CoreProfile { headset_mic: "on".into(), ..ll.clone() };
+        assert!(!le_codec_changes_in_place(&streaming, Some(&before), &more));
+        let classic = CoreProfile { le_audio: false, ..before.clone() };
+        assert!(!le_codec_changes_in_place(&streaming, Some(&classic), &CoreProfile { le_audio: false, ..ll.clone() }));
+        assert!(!le_codec_changes_in_place(&streaming, None, &ll));
+        // Still connecting (a restart may be on its way)
+        for state in [StreamState::Connecting, StreamState::Reconnecting] {
+            assert!(!le_codec_changes_in_place(&stream(state), Some(&before), &ll));
+        }
     }
 
     #[test]

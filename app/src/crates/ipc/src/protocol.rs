@@ -1433,7 +1433,7 @@ impl CrossfeedSetting {
 
 /// What is done to the headset microphone before apps get it
 /// (Profile.mic_processing): gain, then noise suppression, then the noise
-/// gate; a limiter holds the peaks while any of them is on. The default
+/// gate, then the compressor; a limiter holds the peaks while any of them is on. The default
 /// does nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 pub struct MicProcessing {
@@ -1447,6 +1447,8 @@ pub struct MicProcessing {
     pub suppression: u8,
     /// The gate's threshold in dBFS, up to -20; -80 or lower: off
     pub gate_db: i8,
+    /// How hard the compressor evens out the level: 0 (off) to 100
+    pub compressor: u8,
 }
 
 impl MicProcessing {
@@ -1459,13 +1461,13 @@ impl MicProcessing {
 
     /// Any value away from off (whether or not the switch is on)
     pub fn any_set(&self) -> bool {
-        self.gain_db != 0 || self.suppression > 0 || self.gate_db > Self::GATE_OFF_DB
+        self.gain_db != 0 || self.suppression > 0 || self.gate_db > Self::GATE_OFF_DB || self.compressor > 0
     }
 }
 
 impl Default for MicProcessing {
     fn default() -> Self {
-        MicProcessing { enabled: false, gain_db: 0, suppression: 0, gate_db: Self::GATE_OFF_DB }
+        MicProcessing { enabled: false, gain_db: 0, suppression: 0, gate_db: Self::GATE_OFF_DB, compressor: 0 }
     }
 }
 
@@ -1487,6 +1489,8 @@ impl<'de> Deserialize<'de> for MicProcessing {
             suppression: Option<u8>,
             #[serde(default = "gate_off")]
             gate_db: i8,
+            #[serde(default)]
+            compressor: u8,
         }
         fn gate_off() -> i8 {
             MicProcessing::GATE_OFF_DB
@@ -1497,7 +1501,13 @@ impl<'de> Deserialize<'de> for MicProcessing {
             Some(true) => s.suppression.unwrap_or(100),
             None => s.suppression.unwrap_or(0),
         };
-        let mut p = MicProcessing { enabled: false, gain_db: s.gain_db, suppression, gate_db: s.gate_db };
+        let mut p = MicProcessing {
+            enabled: false,
+            gain_db: s.gain_db,
+            suppression,
+            gate_db: s.gate_db,
+            compressor: s.compressor,
+        };
         p.enabled = s.enabled.unwrap_or_else(|| p.any_set());
         Ok(p)
     }
@@ -1716,6 +1726,10 @@ pub struct DevDebug {
     /// Both presets with the Game context next to the microphone
     #[serde(default)]
     pub le_game_context: bool,
+    /// Without low latency, the Game context next to the microphone for one
+    /// stereo headset of any controller, not only Qualcomm's
+    #[serde(default)]
+    pub le_mic_game_any_chip: bool,
     /// A stream with the microphone that failed is retried without it on
     /// the same link
     pub le_mic_retry_same_link: bool,
@@ -4886,12 +4900,9 @@ mod tests {
         // Switched off: the strength is 0 whatever was saved
         let off =
             read(serde_json::json!({"gain_db": 6, "noise_suppression": false, "suppression": 70, "gate_db": -50}));
-        assert_eq!(off, MicProcessing { enabled: true, gain_db: 6, suppression: 0, gate_db: -50 });
+        assert_eq!(off, MicProcessing { enabled: true, gain_db: 6, suppression: 0, gate_db: -50, compressor: 0 });
         let on = read(serde_json::json!({"noise_suppression": true, "suppression": 70}));
-        assert_eq!(
-            on,
-            MicProcessing { enabled: true, gain_db: 0, suppression: 70, gate_db: MicProcessing::GATE_OFF_DB }
-        );
+        assert_eq!(on, MicProcessing { suppression: 70, enabled: true, ..MicProcessing::default() });
         // Saved before the switch over all of it: on when anything was set
         let nothing =
             read(serde_json::json!({"gain_db": 0, "noise_suppression": false, "suppression": 100, "gate_db": -80}));
@@ -4901,10 +4912,16 @@ mod tests {
         // Without the switch: the strength as saved, none at all is off
         assert_eq!(read(serde_json::json!({"suppression": 40})).suppression, 40);
         assert_eq!(read(serde_json::json!({})), MicProcessing::default());
+        // Saved before the compressor: off; saved with it alone: on
+        assert_eq!(read(serde_json::json!({"enabled": true, "gain_db": 6})).compressor, 0);
+        assert!(read(serde_json::json!({"compressor": 40})).enabled);
         // The switch as saved, off with values kept
-        let now = MicProcessing { enabled: false, gain_db: -3, suppression: 55, gate_db: -40 };
+        let now = MicProcessing { enabled: false, gain_db: -3, suppression: 55, gate_db: -40, compressor: 30 };
         let j = serde_json::to_value(now).unwrap();
-        assert_eq!(j, serde_json::json!({"enabled": false, "gain_db": -3, "suppression": 55, "gate_db": -40}));
+        assert_eq!(
+            j,
+            serde_json::json!({"enabled": false, "gain_db": -3, "suppression": 55, "gate_db": -40, "compressor": 30})
+        );
         assert_eq!(read(j), now);
     }
 

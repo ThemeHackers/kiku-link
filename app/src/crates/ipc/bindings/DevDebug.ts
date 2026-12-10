@@ -71,6 +71,11 @@ le_media_preset: string,
  */
 le_game_context: boolean, 
 /**
+ * Without low latency, the Game context next to the microphone for one
+ * stereo headset of any controller, not only Qualcomm's
+ */
+le_mic_game_any_chip: boolean, 
+/**
  * A stream with the microphone that failed is retried without it on
  * the same link
  */

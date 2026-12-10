@@ -203,6 +203,7 @@ The microphone button beside the line:
 | **Gain** | -12 to +24 dB. A limiter keeps a boosted microphone from clipping |
 | **Noise suppression** | Removes steady background noise such as a fan or hum. Adds about 20 ms of delay |
 | **Noise gate** | Mutes the microphone while it stays below the chosen level |
+| **Compressor** | Evens out your speaking volume: quiet words get louder, loud ones softer. Higher values have a stronger effect |
 
 The **Microphone** test on **Diagnostics** records the microphone as apps hear it.
 

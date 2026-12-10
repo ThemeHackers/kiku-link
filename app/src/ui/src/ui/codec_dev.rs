@@ -223,6 +223,21 @@ pub fn panel(
                     },
                     cx,
                 ))
+                // Without LC3 LL: the Game context next to the microphone
+                // for one stereo headset of any chip, not only Qualcomm's
+                // (issue #799)
+                .child(super::toggle(
+                    "dev-le-mic-game-any-chip",
+                    t("ui.dev.le_mic_game_any_chip"),
+                    Some(t("ui.dev.le_mic_game_any_chip_hint").into()),
+                    d.le_mic_game_any_chip,
+                    false,
+                    |v: &bool, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.dev_debug.le_mic_game_any_chip = v, cx);
+                    },
+                    cx,
+                ))
                 // Game Mode (vendor codec, experimental): a build with the
                 // le-game-codec feature only
                 .when(cfg!(feature = "le-game-codec"), |el| {

@@ -827,6 +827,10 @@ pub(crate) struct Inner {
     /// The LE request (another quality or latency) the running broadcast
     /// changes to at its next tick ([`Service::change_broadcast`])
     broadcast_change: Mutex<Option<bt_host::LeRequest>>,
+    /// The LC3 choice (LC3 or LC3 LL, the profile's presets) the running LE
+    /// Audio stream to headphones changes to at its next tick
+    /// ([`Service::change_le_codec`])
+    le_codec_change: Mutex<Option<bt_host::LeRequest>>,
     /// The source a broadcast went on with after the one it was changed to
     /// could not be captured: the request is put back to it
     /// ([`Service::change_source`], [`Service::restart_adapter`])
@@ -863,11 +867,12 @@ impl Inner {
         let s = crate::voice::mic_settings(p);
         if s != self.mic_dsp.get() {
             tracing::info!(
-                "microphone processing: {}, gain {} dB, noise suppression {}, gate {}",
+                "microphone processing: {}, gain {} dB, noise suppression {}, gate {}, compressor {}",
                 if p.enabled { "on" } else { "off" },
                 p.gain_db,
                 if s.suppresses() { format!("{} %", p.suppression.min(100)) } else { "off".into() },
-                if p.gate_db > ipc::MicProcessing::GATE_OFF_DB { format!("{} dB", p.gate_db) } else { "off".into() }
+                if p.gate_db > ipc::MicProcessing::GATE_OFF_DB { format!("{} dB", p.gate_db) } else { "off".into() },
+                if s.compresses() { format!("{} %", p.compressor.min(100)) } else { "off".into() }
             );
         }
         self.mic_dsp.set(s);
@@ -921,6 +926,10 @@ impl Inner {
 
     pub fn take_source_change(&self) -> Option<SourceRequest> {
         self.source_change.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    pub fn take_le_codec_change(&self) -> Option<bt_host::LeRequest> {
+        self.le_codec_change.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     pub fn take_broadcast_change(&self) -> Option<bt_host::LeRequest> {
@@ -2109,6 +2118,7 @@ fn apply_dev_overrides(settings: &Settings) {
     });
     bt_host::set_buffer_margin(debug.le_buffer_margin);
     bt_host::set_realign_off(debug.le_realign_off);
+    bt_host::set_mic_game_any_chip(debug.le_mic_game_any_chip);
     // Game Mode (vendor codec, experimental): only with its encoder built in
     bt_host::set_game_mode(cfg!(feature = "le-game-codec") && debug.le_game_mode);
     bt_host::set_game_flush_timeout(debug.le_game_flush_timeout);
@@ -2187,6 +2197,7 @@ impl Service {
             repair_backup: Arc::new(Mutex::new(repairs)),
             session_devices: Mutex::new(Vec::new()),
             broadcast_change: Mutex::new(None),
+            le_codec_change: Mutex::new(None),
             source_kept: Mutex::new(None),
             bitpool_change: Mutex::new(None),
             resync_request: AtomicBool::new(false),
@@ -2709,6 +2720,29 @@ impl Service {
         true
     }
 
+    /// The LE Audio stream to headphones running with another LC3 choice
+    /// (`next`'s: LC3 or LC3 LL, the profile's presets): the links stay up,
+    /// the streams are set up again on them (issue #86: every change
+    /// connected again). False when no such stream streams (it connects,
+    /// reconnects, a start or stop is under way): the caller starts it again
+    /// instead.
+    pub fn change_le_codec(&self, next: &bt_host::LeRequest) -> bool {
+        let Ok(_control) = self.control.try_lock() else { return false };
+        if !self.is_running() || self.state() != StreamState::Streaming || self.le_stream().is_none() {
+            return false;
+        }
+        let le = match self.last_request.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            Some(StreamRequest { le: Some(le), .. }) if le.broadcast.is_none() => {
+                crate::le_stream::take_codec_choice(le, next);
+                le.clone()
+            }
+            _ => return false,
+        };
+        *self.inner.le_codec_change.lock().unwrap_or_else(|e| e.into_inner()) = Some(le);
+        self.inner.tick.1.notify_all();
+        true
+    }
+
     /// A change of source the session could not make
     /// ([`Inner::keep_source`]): the request names the source that plays
     fn follow_kept_source(&self) {
@@ -3152,6 +3186,7 @@ impl Service {
         // that ended before it took it
         self.inner.take_source_change();
         self.inner.take_broadcast_change();
+        self.inner.take_le_codec_change();
         self.inner.take_bitpool_change();
         self.inner.take_voice_change();
         self.inner.take_voice_events();
@@ -3864,11 +3899,11 @@ mod tests {
     #[test]
     fn mic_processing_applies_now_and_stays_with_the_request() {
         let s = service();
-        let p = ipc::MicProcessing { enabled: true, gain_db: 9, suppression: 50, gate_db: -50 };
+        let p = ipc::MicProcessing { enabled: true, gain_db: 9, suppression: 50, gate_db: -50, compressor: 40 };
         // Nothing runs: the next microphone takes it
         s.set_mic_processing(p);
         let got = s.inner.mic_dsp.get();
-        assert_eq!((got.gain_db, got.suppression, got.gate_db), (9.0, 0.5, -50.0));
+        assert_eq!((got.gain_db, got.suppression, got.gate_db, got.compressor), (9.0, 0.5, -50.0, 0.4));
         // The headphones' own gain follows the same setting (9 dB -> 11)
         assert_eq!(s.inner.hfp_mic_gain.load(Ordering::Acquire), 11);
         *s.last_request.lock().unwrap() = Some(request());
@@ -4057,6 +4092,60 @@ mod tests {
         assert_eq!(s.inner.take_broadcast_change(), Some(b("24_2_2")));
         let now = s.last_request.lock().unwrap().as_ref().and_then(|r| r.le.clone()).and_then(|l| l.preset);
         assert_eq!(now.as_deref(), Some("24_2_2"));
+    }
+
+    #[test]
+    fn an_le_stream_takes_another_lc3_choice_on_its_links_only_while_it_streams() {
+        let s = service();
+        let mic = bt_host::LeRequest {
+            headset_mic: HeadsetMic::Auto,
+            mic_output: Some("{cable}".into()),
+            ..Default::default()
+        };
+        let ll =
+            bt_host::LeRequest { low_latency: true, preferred_preset: Some("48_2_gr".into()), ..Default::default() };
+        let details = || crate::le_stream::LeStreamDetails {
+            preset: "48_4_2".into(),
+            frame_us: 10_000,
+            octets: 100,
+            cis: 2,
+            devices: 1,
+            low_latency: false,
+            summary: String::new(),
+            presentation_delay_us: 40_000,
+            codec_delay_us: 12_500,
+        };
+        // No session
+        *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(mic.clone()), ..request() });
+        assert!(!s.change_le_codec(&ll));
+        // Connecting
+        s.inner.running.store(true, Ordering::Release);
+        s.inner.notify(StreamState::Connecting, Msg::new("status.initializing"));
+        s.inner.set_le_stream(Some(details()));
+        assert!(!s.change_le_codec(&ll));
+        // Streaming, but over classic (LE Audio turned off): no LE session
+        s.inner.notify(StreamState::Streaming, Msg::new("status.connected"));
+        s.inner.set_le_stream(None);
+        assert!(!s.change_le_codec(&ll));
+        // A classic request and a broadcast: neither
+        s.inner.set_le_stream(Some(details()));
+        *s.last_request.lock().unwrap() = Some(request());
+        assert!(!s.change_le_codec(&ll));
+        let b = bt_host::LeRequest { broadcast: Some(bt_host::LeBroadcast::default()), ..Default::default() };
+        *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(b), ..request() });
+        assert!(!s.change_le_codec(&ll));
+        assert_eq!(s.inner.take_le_codec_change(), None);
+        // A start or stop under way
+        *s.last_request.lock().unwrap() = Some(StreamRequest { le: Some(mic.clone()), ..request() });
+        let control = s.control.lock().unwrap();
+        assert!(!s.change_le_codec(&ll));
+        drop(control);
+        // Streaming: the session takes the choice, the microphone stays,
+        // and a Bluetooth restart connects with the new choice
+        assert!(s.change_le_codec(&ll));
+        let want = bt_host::LeRequest { low_latency: true, preferred_preset: Some("48_2_gr".into()), ..mic };
+        assert_eq!(s.inner.take_le_codec_change(), Some(want.clone()));
+        assert_eq!(s.last_request.lock().unwrap().as_ref().and_then(|r| r.le.clone()), Some(want));
     }
 
     #[test]

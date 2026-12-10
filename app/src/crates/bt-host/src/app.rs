@@ -1715,6 +1715,17 @@ impl HostApp {
                     }
                 });
             }
+            HCI_EVENT_META_GAP => {
+                // An LE link of ours: its remote controller is read (LeCore
+                // keeps the company, issue #799)
+                if let Some(c) = btstack_sys::events::le_connection_complete(p)
+                    && c.status == ERROR_CODE_SUCCESS
+                    && c.role == 0
+                {
+                    self.link.le_connected(c.handle & 0x0FFF, c.peer_addr);
+                    self.send_link_reads(stack);
+                }
+            }
             HCI_EVENT_CONNECTION_COMPLETE => {
                 let (Some(status), Some(handle), Some(addr)) = (u8_at(p, 2), le16(p, 3), addr_at(p, 5)) else {
                     return;

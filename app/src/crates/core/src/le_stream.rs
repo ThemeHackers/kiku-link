@@ -567,6 +567,19 @@ pub(crate) fn stream_request(le: &LeRequest) -> (LeStreamRequest, bool) {
     (request, low_latency)
 }
 
+/// The LC3 choice of `next` (LC3 or LC3 LL, the profile's presets) into the
+/// session's request `le`: what [`Service::change_le_codec`] changes in
+/// place. The devices, the microphone and its output stay the session's.
+///
+/// [`Service::change_le_codec`]: crate::service::Service::change_le_codec
+pub(crate) fn take_codec_choice(le: &mut LeRequest, next: &LeRequest) {
+    le.low_latency = next.low_latency;
+    le.preferred_preset = next.preferred_preset.clone();
+    le.preferred_call_preset = next.preferred_call_preset.clone();
+    le.call_game = next.call_game;
+    le.preferred_mic_preset = next.preferred_mic_preset.clone();
+}
+
 /// How long nobody must record (after [`crate::voice::AutoWatch`]'s own
 /// hold-off) before an LE stream on Auto drops its microphone. Setting the
 /// stream up again is a gap in the sound, so an app that opens the
@@ -706,17 +719,36 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         le.headset_mic = bt_host::HeadsetMic::Off;
     }
     let mut mic_note = mic_note;
-    let (mut request, low_latency) = stream_request(&le);
-    // With the microphone: the headphones' own preset for it
-    let (mut call_request, _) =
-        stream_request(&LeRequest { preferred_preset: le.preferred_call_preset.clone(), ..le.clone() });
-    call_request.conversational = true;
-    if req.developer_codecs
-        && le.call_game
-        && let (Some(sink), Some(mic)) = (&le.preferred_call_preset, &le.preferred_mic_preset)
-    {
-        call_request.duplex_sinks = manual_game_duplex(sink, mic);
-    }
+    let le_debug = debug();
+    // The requests without and with the microphone, and GMAP's low latency
+    // (also for the LC3 choice changed while it streams)
+    let requests = |le: &LeRequest| -> (LeStreamRequest, LeStreamRequest, bool) {
+        let (mut request, low_latency) = stream_request(le);
+        // With the microphone: the headphones' own preset for it
+        let (mut call_request, _) =
+            stream_request(&LeRequest { preferred_preset: le.preferred_call_preset.clone(), ..le.clone() });
+        call_request.conversational = true;
+        if req.developer_codecs
+            && le.call_game
+            && let (Some(sink), Some(mic)) = (&le.preferred_call_preset, &le.preferred_mic_preset)
+        {
+            call_request.duplex_sinks = manual_game_duplex(sink, mic);
+        }
+        // The headphones' own presets (their profile) win over the ones every
+        // device takes (the LC3 cards' Developer tab)
+        apply_debug(
+            &mut request,
+            &device_first(&le_debug, le.preferred_preset.as_ref(), le.preferred_mic_preset.as_ref()),
+        );
+        apply_debug(
+            &mut call_request,
+            &device_first(&le_debug, le.preferred_call_preset.as_ref(), le.preferred_mic_preset.as_ref()),
+        );
+        // A media preset from Developer > Debug is taken as it is
+        let low_latency = low_latency && le_debug.media_preset.is_empty();
+        (request, call_request, low_latency)
+    };
+    let (request, call_request, low_latency) = requests(&le);
     // Auto: the microphone only while an app records from its output (the
     // classic stream's watcher), the stream set up again on the same links
     let mut auto_watch = (le.headset_mic == bt_host::HeadsetMic::Auto).then(crate::voice::AutoWatch::default);
@@ -729,16 +761,6 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             }
         })
     };
-    let le_debug = debug();
-    // The headphones' own presets (their profile) win over the ones every
-    // device takes (the LC3 cards' Developer tab)
-    apply_debug(&mut request, &device_first(&le_debug, le.preferred_preset.as_ref(), le.preferred_mic_preset.as_ref()));
-    apply_debug(
-        &mut call_request,
-        &device_first(&le_debug, le.preferred_call_preset.as_ref(), le.preferred_mic_preset.as_ref()),
-    );
-    // A media preset from Developer > Debug is taken as it is
-    let low_latency = low_latency && le_debug.media_preset.is_empty();
     if le_debug != LeDebug::default() {
         tracing::info!("LE Audio: Developer > Debug: {le_debug:?}");
     }
@@ -748,9 +770,13 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // next to a 16 kHz microphone) failed: the usual configuration from
     // then on, where the sinks follow the microphone
     let duplex_refused = std::cell::Cell::new(false);
+    // Without and with the microphone: another LC3 choice while it streams
+    // replaces them
+    let asks = std::cell::RefCell::new((request, call_request));
     // The request without or with the microphone
     let ask = |mic: bool| -> LeStreamRequest {
-        let mut r = if mic { call_request.clone() } else { request.clone() };
+        let asks = asks.borrow();
+        let mut r = if mic { asks.1.clone() } else { asks.0.clone() };
         r.conversational = mic;
         r.duplex_refused = duplex_refused.get();
         r
@@ -767,7 +793,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mic_refused = std::cell::Cell::new(false);
     // The stream has (or asks for) the microphone now: On always, Auto while
     // an app records
-    let mic_live = std::cell::Cell::new(request.conversational);
+    let mic_live = std::cell::Cell::new(asks.borrow().0.conversational);
     // `skip`: members of the set on their way off, left out (they join later)
     let connect_and_stream = |how: SetUp, skip: &[[u8; 6]]| -> Result<LeStreamStarted, Msg> {
         // (a rejoin keeps the status "earbud back" its caller shows)
@@ -1012,6 +1038,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut stream_at = Instant::now();
     let mut rebuild = false;
     let mut rebuilt = false;
+    // Another LC3 choice waits to be set up on the same links
+    let mut codec_switch = false;
     'session: while !stopped() {
         inner.wait_tick(Duration::from_millis(200));
         if stopped() {
@@ -1221,22 +1249,50 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             let recording = w.poll(le.mic_output.as_deref(), now, Some(&waker));
             switch_mic = auto_mic.switch(mic_live.get(), recording, now);
         }
-        if !lost && !member_back && !rebuild && switch_mic.is_none() {
+        // Another LC3 choice (LC3 or LC3 LL, a preset) saved while it
+        // streams: the requests change now, the streams are set up again on
+        // the same links once nothing else does (a reconnect meanwhile
+        // takes them as they are)
+        if let Some(next) = inner.take_le_codec_change() {
+            tracing::info!(
+                "LE Audio: another LC3 choice: low latency {} -> {}, preset {:?} -> {:?}",
+                le.low_latency,
+                next.low_latency,
+                le.preferred_preset,
+                next.preferred_preset
+            );
+            take_codec_choice(&mut le, &next);
+            let (request, call_request, low_latency) = requests(&le);
+            tracing::debug!("le stream: stream request {request:?}, low latency {low_latency}");
+            *asks.borrow_mut() = (request, call_request);
+            duplex_refused.set(false);
+            host.le_set_low_latency(low_latency);
+            codec_switch = true;
+        }
+        let switch_codec = codec_switch && !lost && !member_back && !rebuild && joining.is_none();
+        if !lost && !member_back && !rebuild && switch_mic.is_none() && !switch_codec {
             continue;
         }
 
         // Set up again with a member back, as it was (a CIS that got no audio
-        // through from the start), or with the microphone added or removed
-        // (Auto, on the same links)
-        if member_back || switch_mic.is_some() || (rebuild && !lost) {
+        // through from the start), with the microphone added or removed
+        // (Auto, on the same links) or with another LC3 choice (on the same
+        // links too)
+        if member_back || switch_mic.is_some() || switch_codec || (rebuild && !lost) {
             rebuild = false;
+            codec_switch = false;
+            if switch_codec {
+                tracing::info!("LE Audio: setting the stream up again with the LC3 choice saved");
+            }
+            // The microphone and the LC3 choice switch without a status:
+            // the stream stays Streaming, as for a short gap
             if let Some(on) = switch_mic {
                 tracing::info!(
                     "LE Audio: auto: setting the stream up again {} the microphone",
                     if on { "with" } else { "without" }
                 );
                 mic_live.set(on);
-            } else {
+            } else if !switch_codec {
                 inner.notify(
                     StreamState::Connecting,
                     Msg::new(if member_back { "status.le_set_member_back" } else { "status.connecting_device" }),
@@ -1252,7 +1308,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             host.le_stop_stream();
             stop_mic(inner, &mut mic);
             // A stall right after a microphone switch may set it up again once
-            rebuilt = !member_back && switch_mic.is_none();
+            rebuilt = !member_back && switch_mic.is_none() && !switch_codec;
             let again = match (member_back, lost) {
                 (true, false) => connect_and_stream(SetUp::Rejoin, &[]),
                 // Nothing plays meanwhile
@@ -1476,7 +1532,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         (lost, shown_lost, let_go) = (false, false, false);
         left.clear();
         stream_at = Instant::now();
-        (rebuild, rebuilt) = (false, false);
+        (rebuild, rebuilt, codec_switch) = (false, false, false);
         tracing::info!("LE Audio stream restored: {}", started.status.summary);
         mic_streams += 1;
         mic = open_mic(inner, &mut started, mic_now(), mic_streams, &mut mic_note);
