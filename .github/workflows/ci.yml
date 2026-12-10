@@ -61,9 +61,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      # The Rust in rust-toolchain.toml, with its components and targets
+      - name: Rust
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       # opus-sys takes libopus's version from `git describe` of the
       # submodule; the shallow checkout has no tags
@@ -145,7 +145,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - uses: dtolnay/rust-toolchain@stable
+      # The Rust in rust-toolchain.toml, with its components and targets
+      - name: Rust
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:

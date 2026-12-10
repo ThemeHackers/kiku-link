@@ -39,16 +39,21 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
+      # Text files keep the repository's line endings, as on the release
+      # machine: the license texts in the release are then the same files
+      - name: Line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      # opus-sys takes libopus's version from `git describe` of the
-      # submodule; the shallow checkout has no tags
-      - name: Tags of extern/opus
-        run: git -C extern/opus fetch --depth 1 --tags origin
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
+      # The submodules' full history and tags: opus-sys takes libopus's
+      # version from `git describe`, and the README in the release lists
+      # each submodule's version (v1.8.3-39-g…), not only its commit
+      - name: Submodule history
+        run: git submodule foreach --recursive "git fetch --quiet --tags --unshallow origin || git fetch --quiet --tags origin"
+      # The Rust in rust-toolchain.toml, with its components and targets
+      - name: Rust
+        run: rustup toolchain install
       # No build cache: every release builds from a clean tree
       - uses: taiki-e/install-action@v2
         with:

@@ -204,6 +204,7 @@ Die Mikrofon-Schaltfläche neben der Zeile:
 | **Verstärkung** | -12 bis +24 dB. Ein Limiter verhindert, dass ein verstärktes Mikrofon übersteuert |
 | **Rauschunterdrückung** | Entfernt gleichmäßige Hintergrundgeräusche wie einen Lüfter oder Brummen. Verzögert das Mikrofon um etwa 20 ms |
 | **Noise Gate** | Schaltet das Mikrofon stumm, solange es unter dem gewählten Pegel bleibt |
+| **Kompressor** | Gleicht die Lautstärke Ihrer Stimme aus: Leises wird lauter, Lautes leiser. Je höher der Wert, desto stärker der Ausgleich |
 
 Der **Mikrofon**-Test unter **Diagnose** nimmt das Mikrofon so auf, wie Apps es hören.
 

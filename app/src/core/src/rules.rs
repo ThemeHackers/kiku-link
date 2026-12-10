@@ -388,6 +388,7 @@ mod tests {
                     x.dev_debug.le_media_preset = "48_5_1".into();
                     x.dev_debug.le_mic_preset = "16_1_1".into();
                     x.dev_debug.le_game_context = true;
+                    x.dev_debug.le_mic_game_any_chip = true;
                 }),
             ),
             ("CIG", settings_call(|x| x.dev_debug.le_latency_c_to_p_ms = 20)),

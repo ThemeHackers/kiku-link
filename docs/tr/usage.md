@@ -204,6 +204,7 @@ Alttaki **Mikrofon ayarlamaları**, mikrofon sesini uygulamalara ulaşmadan önc
 | **Kazanç** | -12 ile +24 dB arası. Bir sınırlayıcı, yükseltilmiş mikrofon sesinin bozulmasını önler |
 | **Gürültü bastırma** | Fan veya uğultu gibi sürekli arka plan gürültüsünü giderir. Yaklaşık 20 ms gecikme ekler |
 | **Gürültü kapısı** | Mikrofon sesi seçilen düzeyin altında kaldığı sürece mikrofonu susturur |
+| **Kompresör** | Sesinizin düzeyini dengeler: alçak sesler yükselir, yüksek sesler alçalır. Değer arttıkça etki güçlenir |
 
 **Tanılama** ekranındaki **Mikrofon** testi, mikrofonu uygulamaların duyduğu şekilde kaydeder.
 

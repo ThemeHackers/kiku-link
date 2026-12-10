@@ -70,7 +70,7 @@ beta copies stop finding the next beta.
 
 Prerequisites:
 
-- Rust with the target (`rustup target add aarch64-pc-windows-msvc`).
+- Rust via rustup. The first build installs the Rust version and the x64 and ARM64 targets set in `rust-toolchain.toml`.
 - The submodules (`git submodule update --init --recursive`).
 - cargo-about (`cargo install cargo-about`).
 - Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`). The script looks

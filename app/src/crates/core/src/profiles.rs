@@ -601,6 +601,22 @@ impl Profile {
         same_source == *new && self.source() != new.source()
     }
 
+    /// `new` is this LE Audio profile with another LC3 choice (LC3 or LC3
+    /// LL, the LC3 cards' presets) and nothing else changed: the stream
+    /// sets it up on the links it has
+    pub fn only_le_codec_differs(&self, new: &Profile) -> bool {
+        let same_choice = Profile {
+            le_low_latency: new.le_low_latency,
+            le_preset: new.le_preset.clone(),
+            le_call_preset: new.le_call_preset.clone(),
+            le_call_game: new.le_call_game,
+            le_mic_preset: new.le_mic_preset.clone(),
+            mic_rate: new.mic_rate,
+            ..self.clone()
+        };
+        self.le_audio && !self.hearing_aid && same_choice == *new && self != new
+    }
+
     /// `new` is this profile with only the settings kept for other codecs
     /// changed: nothing a stream uses
     pub fn only_kept_settings_differ(&self, new: &Profile) -> bool {
@@ -1449,8 +1465,8 @@ mod tests {
 
     #[test]
     fn a_call_codec_takes_its_own_eq_and_processing_while_the_microphone_runs() {
-        let device_mic = ipc::MicProcessing { enabled: true, gain_db: 3, suppression: 0, gate_db: -80 };
-        let cvsd_mic = ipc::MicProcessing { enabled: true, gain_db: 9, suppression: 80, gate_db: -50 };
+        let device_mic = ipc::MicProcessing { enabled: true, gain_db: 3, suppression: 0, gate_db: -80, compressor: 0 };
+        let cvsd_mic = ipc::MicProcessing { enabled: true, gain_db: 9, suppression: 80, gate_db: -50, compressor: 25 };
         let device_eq = MediaEq { enabled: true, bands: Vec::new() };
         let lc3_eq = MediaEq { enabled: false, bands: Vec::new() };
         let mut p = Profile { mic_processing: device_mic, media_eq: device_eq.clone(), ..Profile::default() };
@@ -2413,6 +2429,30 @@ mod tests {
         // A running stream takes them without starting again
         assert!(p.only_live_processing_differs(&set));
         assert!(!p.only_live_processing_differs(&Profile { le_low_latency: true, ..set }));
+    }
+
+    #[test]
+    fn another_lc3_choice_is_set_up_on_the_same_links() {
+        let le = Profile {
+            name: "Buds LE Audio".into(),
+            device_address: "AA:BB:CC:DD:EE:FF".into(),
+            le_audio: true,
+            ..Default::default()
+        };
+        // LC3 <-> LC3 LL, and the LC3 cards' presets
+        let ll = Profile { le_low_latency: true, ..le.clone() };
+        assert!(le.only_le_codec_differs(&ll) && ll.only_le_codec_differs(&le));
+        let preset = Profile { le_preset: "48_6_2".into(), le_mic_preset: "16_2_1".into(), ..le.clone() };
+        assert!(le.only_le_codec_differs(&preset));
+        let game = Profile { le_call_preset: "48_2_gr".into(), le_call_game: true, ..le.clone() };
+        assert!(le.only_le_codec_differs(&game));
+        // Nothing changed, something else too, a classic profile, hearing aids
+        assert!(!le.only_le_codec_differs(&le));
+        assert!(!le.only_le_codec_differs(&Profile { headset_mic: "on".into(), ..ll.clone() }));
+        let classic = Profile { le_audio: false, ..le.clone() };
+        assert!(!classic.only_le_codec_differs(&Profile { le_low_latency: true, ..classic.clone() }));
+        let aid = Profile { hearing_aid: true, ..le.clone() };
+        assert!(!aid.only_le_codec_differs(&Profile { le_low_latency: true, ..aid.clone() }));
     }
 
     #[test]

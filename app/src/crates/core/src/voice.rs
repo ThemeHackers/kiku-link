@@ -530,6 +530,7 @@ pub(crate) fn mic_settings(p: &ipc::MicProcessing) -> voice_link::MicSettings {
         gain_db: f32::from(p.gain_db),
         suppression: f32::from(p.suppression.min(100)) / 100.0,
         gate_db: f32::from(p.gate_db),
+        compressor: f32::from(p.compressor.min(100)) / 100.0,
     }
     .clamped()
 }
@@ -1482,11 +1483,13 @@ mod tests {
     #[test]
     fn a_profiles_mic_processing_reaches_the_chain() {
         assert!(!mic_settings(&ipc::MicProcessing::default()).is_active());
-        let on = ipc::MicProcessing { enabled: true, gain_db: 30, suppression: 250, gate_db: -10 };
+        let on = ipc::MicProcessing { enabled: true, gain_db: 30, suppression: 250, gate_db: -10, compressor: 180 };
         let s = mic_settings(&on);
-        assert_eq!((s.gain_db, s.suppression, s.gate_db), (24.0, 1.0, -20.0));
+        assert_eq!((s.gain_db, s.suppression, s.gate_db, s.compressor), (24.0, 1.0, -20.0, 1.0));
         // Switched off: nothing runs, whatever the values
         assert!(!mic_settings(&ipc::MicProcessing { enabled: false, ..on }).is_active());
+        // The compressor alone runs the chain
+        assert!(mic_settings(&ipc::MicProcessing { enabled: true, compressor: 30, ..Default::default() }).is_active());
         // A gate below its lowest threshold is off
         assert!(!mic_settings(&ipc::MicProcessing { enabled: true, gate_db: -100, ..Default::default() }).is_active());
     }

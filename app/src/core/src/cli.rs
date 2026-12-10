@@ -120,6 +120,9 @@ LE Audio (experimental, LC3 over LE isochronous channels):
   --le-game-mic <name>  with --le-preset and the microphone: the Game context
                         for playback next to this microphone preset (e.g.
                         16_1_1); the usual configuration when that fails
+  --le-mic-game-any-chip  without low latency and with the microphone: the
+                        Game context for one stereo headset of any controller,
+                        not only Qualcomm's
   --le-scan [seconds]   list the LE Audio devices nearby and exit
   --le-probe [address]  list every LE advertiser nearby with its advertising
                         data; with an address, connect to it, list its GATT
@@ -196,6 +199,9 @@ Headset microphone:
   --mic-gain <db>       the microphone's gain (-12 to 24; default 0)
   --mic-noise-suppression
                         suppress noise on the microphone
+  --mic-compressor <percent>
+                        even out the microphone's level (0 to 100; default 0:
+                        off)
 
 Keyboards and mice (experimental):
   --asha <address>[,<address>]
@@ -380,7 +386,8 @@ struct Args {
     mic_rate: Option<u32>,
     /// --eq: the playback EQ's points (empty: off)
     eq: Vec<dsp::EqBand>,
-    /// --mic-gain, --mic-noise-suppression: the microphone's processing
+    /// --mic-gain, --mic-noise-suppression, --mic-compressor: the
+    /// microphone's processing
     mic_processing: ipc::MicProcessing,
     /// --headset-mic-toggle: headset mode on and off at these seconds
     headset_mic_toggle: Option<(u64, u64)>,
@@ -496,6 +503,9 @@ struct LeArgs {
     game_mode: bool,
     /// --le-game-mic: the microphone preset of LC3 manual's Game context
     game_mic: Option<String>,
+    /// --le-mic-game-any-chip: the Game context next to the microphone for
+    /// one stereo headset of any controller (issue #799)
+    mic_game_any_chip: bool,
     sim_volume: Option<String>,
     low_latency: bool,
     /// --le-scan [seconds]
@@ -746,6 +756,12 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 a.mic_processing.suppression = 100;
                 a.mic_processing.enabled = true;
             }
+            "--mic-compressor" => {
+                let v = value(&mut it, "--mic-compressor")?;
+                a.mic_processing.compressor =
+                    v.parse::<u8>().ok().filter(|v| *v <= 100).ok_or("--mic-compressor takes 0 to 100 (percent)")?;
+                a.mic_processing.enabled = true;
+            }
             "--mic-rate" => {
                 let v = value(&mut it, "--mic-rate")?;
                 a.mic_rate = Some(v.parse::<u32>().ok().filter(|&hz| hz > 0).ok_or("--mic-rate takes a rate in Hz")?);
@@ -885,6 +901,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 a.le.game_mode = true;
             }
             "--le-game-mic" => a.le.game_mic = Some(value(&mut it, "--le-game-mic")?),
+            "--le-mic-game-any-chip" => a.le.mic_game_any_chip = true,
             "--le-sim-volume" => a.le.sim_volume = Some(value(&mut it, "--le-sim-volume")?),
             "--le-low-latency" => a.le.low_latency = true,
             "--le-scan" => {
@@ -2716,6 +2733,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
     }
     // Game Mode may be planned for --le-game-mode and a replay only
     bt_host::set_game_mode(le.game_mode || !le.replay.is_empty());
+    bt_host::set_mic_game_any_chip(le.mic_game_any_chip);
     if !le.replay.is_empty() {
         let paths: Vec<&std::path::Path> = le.replay.iter().map(std::path::Path::new).collect();
         // Either form of Game Mode, as the capture's frames say: joint
@@ -3185,6 +3203,9 @@ mod tests {
         let a = parse(&args("--cli --headset-mic --mic-gain 6 --mic-noise-suppression")).unwrap();
         assert_eq!((a.mic_processing.enabled, a.mic_processing.gain_db, a.mic_processing.suppression), (true, 6, 100));
         assert_eq!(parse(&args("--cli --mic-gain 30")).err().as_deref(), Some("--mic-gain takes -12 to 24 (dB)"));
+        let a = parse(&args("--cli --headset-mic --mic-compressor 60")).unwrap();
+        assert_eq!((a.mic_processing.enabled, a.mic_processing.compressor), (true, 60));
+        assert!(parse(&args("--cli --mic-compressor 101")).is_err());
         // The microphone's codec (run_test.py's voice-limit cases)
         let a = parse(&args("--cli --headset-mic --voice-codec msbc --mic-rate 16000")).unwrap();
         assert_eq!((a.voice_codec, a.mic_rate), (Some(bluecaster_core::VoiceCodec::Msbc), Some(16000)));

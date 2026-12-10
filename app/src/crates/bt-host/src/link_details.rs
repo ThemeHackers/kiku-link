@@ -125,6 +125,9 @@ struct Acl {
     /// The piconet clock is read with each poll
     /// ([`LinkTracker::piconet_clock_wanted`])
     clock_wanted: bool,
+    /// An LE link: only its remote version is read. A dual-mode device has
+    /// the same address on its classic link, which address lookups mean.
+    le: bool,
 }
 
 #[derive(Debug, Default)]
@@ -194,7 +197,16 @@ impl LinkTracker {
     pub fn connected(&mut self, stack: &Stack, handle: u16, addr: [u8; 6]) {
         let d =
             LinkDetails { central: stack.acl_role_central(handle), mode: Some(LinkMode::Active), ..Default::default() };
-        self.links.insert(handle, Acl { addr, d, fcc_last: None, sniff_off: false, clock_wanted: false });
+        self.links.insert(handle, Acl { addr, d, fcc_last: None, sniff_off: false, clock_wanted: false, le: false });
+    }
+
+    /// An LE link came up: its remote controller's version is read (LE
+    /// Audio takes Qualcomm headsets apart, issue #799; LeCore keeps the
+    /// answer)
+    pub fn le_connected(&mut self, handle: u16, addr: [u8; 6]) {
+        let d = LinkDetails::default();
+        self.links.insert(handle, Acl { addr, d, fcc_last: None, sniff_off: false, clock_wanted: false, le: true });
+        self.queue(LinkRead::RemoteVersion, handle);
     }
 
     pub fn disconnected(&mut self, handle: u16) {
@@ -216,7 +228,7 @@ impl LinkTracker {
 
     /// A voice link to `addr` is up: sniff as the headphones like it
     pub fn voice_link_started(&mut self, addr: [u8; 6]) {
-        if let Some(handle) = self.links.iter().find(|(_, acl)| acl.addr == addr).map(|(&h, _)| h) {
+        if let Some(handle) = self.links.iter().find(|(_, acl)| acl.addr == addr && !acl.le).map(|(&h, _)| h) {
             self.allow_sniff(handle, true);
         }
     }
@@ -485,6 +497,10 @@ impl LinkTracker {
                     return false;
                 }
                 acl.d.remote_version = Some(RemoteVersion { lmp_version, company_id, lmp_subversion });
+                if acl.le {
+                    // Logged by LeCore, without the address
+                    return false;
+                }
                 tracing::info!(
                     "remote controller of {}: company 0x{company_id:04X} ({}), LMP version {lmp_version}, subversion 0x{lmp_subversion:04X}",
                     addr_str(&acl.addr),
@@ -521,7 +537,9 @@ impl LinkTracker {
                     tracing::debug!("role change of {} failed (0x{status:02X})", addr_str(&addr));
                     return false;
                 }
-                let Some((&handle, acl)) = self.links.iter_mut().find(|(_, a)| a.addr == addr) else { return false };
+                let Some((&handle, acl)) = self.links.iter_mut().find(|(_, a)| a.addr == addr && !a.le) else {
+                    return false;
+                };
                 let central = role == 0;
                 if acl.d.central != Some(central) {
                     acl.d.role_changes += 1;
@@ -629,7 +647,7 @@ mod tests {
     fn tracker_with(handle: u16, addr: [u8; 6]) -> LinkTracker {
         let mut t = LinkTracker::default();
         let d = LinkDetails { central: Some(true), mode: Some(LinkMode::Active), ..Default::default() };
-        t.links.insert(handle, Acl { addr, d, fcc_last: None, sniff_off: false, clock_wanted: false });
+        t.links.insert(handle, Acl { addr, d, fcc_last: None, sniff_off: false, clock_wanted: false, le: false });
         t
     }
 
@@ -860,6 +878,28 @@ mod tests {
         assert_eq!(t.links[&0x0B].d.failed_contacts_stream, 4);
         t.stream_started(Some(0x0B));
         assert_eq!(t.links[&0x0B].d.failed_contacts_stream, 0);
+    }
+
+    #[test]
+    fn an_le_link_has_its_remote_version_read_and_stays_apart() {
+        // A dual-mode headset: its classic link and its LE link, same address
+        let addr = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66];
+        let mut t = tracker_with(0x0B, addr);
+        t.le_connected(0x40, addr);
+        assert_eq!(t.reads.iter().copied().collect::<Vec<_>>(), [(LinkRead::RemoteVersion, 0x40)]);
+        // Kept, not published (the LE core keeps and logs it)
+        let v = [HCI_EVENT_READ_REMOTE_VERSION_INFORMATION_COMPLETE, 8, 0, 0x40, 0, 12, 0x1D, 0x00, 0x34, 0x12];
+        assert!(!t.on_hci(v[0], &v, false));
+        assert_eq!(t.links[&0x40].d.remote_version.unwrap().company_id, 0x001D);
+        assert!(t.links[&0x0B].d.remote_version.is_none());
+        // The address means the classic link
+        let mut r = vec![HCI_EVENT_ROLE_CHANGE, 8, 0];
+        r.extend(addr.iter().rev());
+        r.push(1);
+        assert!(t.on_hci(r[0], &r, true));
+        assert_eq!((t.links[&0x0B].d.central, t.links[&0x40].d.central), (Some(false), None));
+        t.disconnected(0x40);
+        assert!(!t.links.contains_key(&0x40));
     }
 
     #[test]

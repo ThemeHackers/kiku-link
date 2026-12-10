@@ -200,6 +200,9 @@ pub struct LeDevice {
     pub ready: bool,
     /// Why it went down / failed (HCI / ATT / SM)
     pub last_error: u8,
+    /// The remote controller's company (Read Remote Version on this link);
+    /// None until it answers, or if it never does
+    pub remote_company: Option<u16>,
 
     // ---- GATT cache (filled once per connection) ----
     pub services: Vec<GattService>,
@@ -241,6 +244,7 @@ impl LeDevice {
             services_kept: false,
             ready: false,
             last_error: 0,
+            remote_company: None,
             services: Vec::new(),
             sink_pacs: Vec::new(),
             sink_locations: 0,
@@ -1026,6 +1030,18 @@ impl<'a> LeCtx<'a> {
                     }
                 }
             }
+            HCI_EVENT_READ_REMOTE_VERSION_INFORMATION_COMPLETE => {
+                // Sent by the host's link details for each LE link
+                // (issue #799: Qualcomm headsets with the microphone)
+                let le16 = |i: usize| Some(u16::from_le_bytes([*p.get(i)?, *p.get(i + 1)?]));
+                if let (Some(&0), Some(handle), Some(company)) = (p.get(2), le16(3).map(|h| h & 0x0FFF), le16(6))
+                    && let Some(d) = self.core.devices.iter_mut().find(|d| d.acl == handle)
+                {
+                    d.remote_company = Some(company);
+                    let (id, name) = (d.id.0, crate::chips::company_name(company).unwrap_or("unknown"));
+                    tracing::info!("LE Audio: device {id}: remote controller company 0x{company:04X} ({name})");
+                }
+            }
             HCI_EVENT_DISCONNECTION_COMPLETE => {
                 if let Some((_, handle, reason)) = events::disconnection_complete(p) {
                     tracing::debug!(
@@ -1452,6 +1468,7 @@ impl<'a> LeCtx<'a> {
         let Some(d) = self.device_mut(dev) else { return };
         d.bare = bare;
         d.acl = handle;
+        d.remote_company = None;
         d.peer_addr = addr;
         d.hid |= hid;
         d.encrypted = false;

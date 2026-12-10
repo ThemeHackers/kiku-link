@@ -108,7 +108,7 @@ pub fn headset_mode(headset_mic: &str, developer: bool) -> HeadsetMode {
 
 /// The headset microphone's processing all off: the microphone as it comes
 pub const MIC_PROCESSING_OFF: MicProcessing =
-    MicProcessing { enabled: false, gain_db: 0, suppression: 0, gate_db: -80 };
+    MicProcessing { enabled: false, gain_db: 0, suppression: 0, gate_db: -80, compressor: 0 };
 
 pub fn new_profile() -> Profile {
     Profile {

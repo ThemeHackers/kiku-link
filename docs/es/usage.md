@@ -204,6 +204,7 @@ El botón de micrófono junto a la línea:
 | **Ganancia** | De -12 a +24 dB. Un limitador evita que un micrófono amplificado sature |
 | **Supresión de ruido** | Elimina el ruido de fondo constante, como un ventilador o un zumbido. Añade unos 20 ms de retardo |
 | **Puerta de ruido** | Silencia el micrófono mientras se mantiene por debajo del nivel elegido |
+| **Compresor** | Iguala el volumen de su voz: sube lo que suena bajo y atenúa lo que suena fuerte. Cuanto más alto sea el valor, más fuerte es el efecto |
 
 La prueba de **Micrófono** en **Diagnóstico** graba el micrófono tal como lo oyen las aplicaciones.
 
