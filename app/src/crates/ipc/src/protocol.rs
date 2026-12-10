@@ -1583,6 +1583,12 @@ fn glass_opacity_full() -> u8 {
 fn default_island_metrics() -> Vec<String> {
     vec!["bitrate".into(), "graph".into()]
 }
+fn default_island_menu() -> Vec<String> {
+    ["main", "diagnostics", "eq_next", "mic_toggle", "disconnect", "output_next", "off"]
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+}
 fn glass_tone_neutral() -> String {
     "neutral".into()
 }
@@ -1913,6 +1919,10 @@ pub struct Settings {
     /// Global hotkey that toggles the island's card ("" = none)
     #[serde(default)]
     pub island_hotkey: String,
+    /// The island menu's buttons: action ids in the order chosen, at most
+    /// 20 (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
+    #[serde(default = "default_island_menu")]
+    pub island_menu: Vec<String>,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,

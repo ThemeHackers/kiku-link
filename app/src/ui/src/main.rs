@@ -175,5 +175,9 @@ fn on_launch(launch: Launch, cx: &mut App) {
             app::navigate(RouteName::Diagnostics, cx);
             windows::show_main(None, true, cx);
         }
+        Launch::Screen(name) => {
+            app::navigate(app::parse_route(name), cx);
+            windows::show_main(None, true, cx);
+        }
     }
 }

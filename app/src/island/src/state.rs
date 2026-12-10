@@ -393,9 +393,37 @@ pub fn request_mic_muted(muted: bool, cx: &mut App) {
 }
 
 /// Cycles the playback EQ preset (the island menu's Next EQ): settings
-/// carry it, a running stream takes it in place
+/// carry it, a running stream takes it in place. Mirrors the core's
+/// hotkey cycle: preset 0 is EQ off, so enable follows the preset
 pub fn cycle_eq_preset(cx: &mut App) {
-    save_settings(|s| s.eq_preset = (s.eq_preset + 1) % 6, cx);
+    save_settings(
+        |s| {
+            s.eq_preset = if s.eq_preset >= 5 { 0 } else { s.eq_preset + 1 };
+            s.eq_enabled = s.eq_preset != 0;
+        },
+        cx,
+    );
+}
+
+/// Reconnects the active profile's device (the island menu's Reconnect,
+/// while no stream is active): stream.start with its name
+pub fn request_stream_start(cx: &mut App) {
+    let Some(profile) = snapshot(cx).and_then(|s| s.stream.profile.clone().or(s.active_profile)) else { return };
+    let params = match serde_json::to_value(Method::StreamStart { profile }) {
+        Ok(mut value) => value.get_mut("params").map(Value::take),
+        Err(e) => {
+            tracing::warn!("[island] stream.start does not serialize: {e}");
+            None
+        }
+    };
+    if let Some(params) = params {
+        send(cx, "stream.start", Some(params));
+    }
+}
+
+/// Resyncs the running stream's audio (the island menu's Resync)
+pub fn request_resync(cx: &mut App) {
+    send(cx, "stream.resync", None);
 }
 
 /// The fallback output after `current` in the choices ("" = none first,

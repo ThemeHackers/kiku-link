@@ -615,6 +615,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         island_x: s.island_x,
         island_y: s.island_y,
         island_hotkey: s.island_hotkey.clone(),
+        island_menu: s.island_menu.clone(),
         start_with_windows: s.start_with_windows,
         start_minimized: s.start_minimized,
         minimize_to_tray: s.minimize_to_tray,
@@ -940,6 +941,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.island_x = s.island_x;
     c.island_y = s.island_y;
     c.island_hotkey = s.island_hotkey.clone();
+    c.island_menu = kikulink_core::settings::normalize_island_menu(&s.island_menu);
     c.start_with_windows = s.start_with_windows;
     c.start_minimized = s.start_minimized;
     c.minimize_to_tray = s.minimize_to_tray;
@@ -4879,7 +4881,7 @@ impl CoreState {
             if le_codec_in_place {
                 tracing::info!(
                     "profile {} saved while in use: another LC3 choice, set up on the same links",
-                    bluecaster_core::diag::quoted(&key)
+                    kikulink_core::diag::quoted(&key)
                 );
             } else if named_in_place {
                 tracing::info!(

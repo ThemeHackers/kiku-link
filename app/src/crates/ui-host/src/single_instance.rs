@@ -47,6 +47,10 @@ pub enum Launch {
     /// `--diagnostics`: the main window, on the Diagnostics screen (the
     /// island's menu asks for it that way)
     Diagnostics,
+    /// `--settings` / `--codecs` / `--devices` / `--processes`: the main
+    /// window, on that screen (the island's menu asks for those that way;
+    /// the name is a route name, see the UI's parse_route)
+    Screen(&'static str),
 }
 
 impl Launch {
@@ -63,6 +67,10 @@ impl Launch {
                 "--quick-settings" => return Launch::QuickSettings,
                 "--flyout" => launch = Launch::Flyout,
                 "--diagnostics" => launch = Launch::Diagnostics,
+                "--settings" => launch = Launch::Screen("settings"),
+                "--codecs" => launch = Launch::Screen("codecs"),
+                "--devices" => launch = Launch::Screen("devices"),
+                "--processes" => launch = Launch::Screen("processes"),
                 _ => {}
             }
         }
@@ -76,6 +84,11 @@ impl Launch {
             Launch::Flyout => &["--flyout"],
             Launch::QuickSettings => &["--quick-settings"],
             Launch::Diagnostics => &["--diagnostics"],
+            Launch::Screen("settings") => &["--settings"],
+            Launch::Screen("codecs") => &["--codecs"],
+            Launch::Screen("devices") => &["--devices"],
+            Launch::Screen("processes") => &["--processes"],
+            Launch::Screen(_) => &[],
         }
     }
 }
@@ -322,8 +335,19 @@ mod tests {
         assert_eq!(Launch::from_args(["--quick-settings", "--flyout"]), Launch::QuickSettings);
         assert_eq!(Launch::from_args(["--diagnostics"]), Launch::Diagnostics);
         assert_eq!(Launch::from_args(["--diagnostics", "--quick-settings"]), Launch::QuickSettings);
+        assert_eq!(Launch::from_args(["--settings"]), Launch::Screen("settings"));
+        assert_eq!(Launch::from_args(["--codecs"]), Launch::Screen("codecs"));
         assert_eq!(Launch::from_args(["--other"]), Launch::Main);
-        for l in [Launch::Main, Launch::Flyout, Launch::QuickSettings, Launch::Diagnostics] {
+        for l in [
+            Launch::Main,
+            Launch::Flyout,
+            Launch::QuickSettings,
+            Launch::Diagnostics,
+            Launch::Screen("settings"),
+            Launch::Screen("codecs"),
+            Launch::Screen("devices"),
+            Launch::Screen("processes"),
+        ] {
             assert_eq!(Launch::from_args(l.args()), l);
         }
     }

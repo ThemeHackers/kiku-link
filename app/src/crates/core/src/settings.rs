@@ -109,6 +109,50 @@ pub fn normalize_island_metrics(metrics: &[String]) -> Vec<String> {
     out
 }
 
+/// The buttons the island's menu can hold, in catalog order (the island
+/// process renders them in the order chosen; see ISLAND_MENU_ACTIONS in
+/// the island crate for what each one does)
+pub const ISLAND_MENU_ACTIONS: [&str; 20] = [
+    "main",
+    "diagnostics",
+    "settings",
+    "codecs",
+    "devices",
+    "processes",
+    "flyout",
+    "eq_next",
+    "eq_toggle",
+    "mic_toggle",
+    "disconnect",
+    "reconnect",
+    "resync",
+    "ll_toggle",
+    "output_next",
+    "volume_mixer",
+    "peek_toggle",
+    "island_top",
+    "restart_island",
+    "off",
+];
+fn default_island_menu() -> Vec<String> {
+    ["main", "diagnostics", "eq_next", "mic_toggle", "disconnect", "output_next", "off"]
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+}
+/// Known buttons only, once each, in the order the user chose them, at
+/// most 20 (the menu's own cap)
+pub fn normalize_island_menu(menu: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for m in menu {
+        if ISLAND_MENU_ACTIONS.contains(&m.as_str()) && !out.iter().any(|o| o == m) {
+            out.push(m.clone());
+        }
+    }
+    out.truncate(ISLAND_MENU_ACTIONS.len());
+    out
+}
+
 fn default_glass_tone() -> String {
     GLASS_TONE_NEUTRAL.into()
 }
@@ -269,6 +313,10 @@ pub struct Settings {
     /// "ctrl+alt+i", registered by the island process itself
     #[serde(default)]
     pub island_hotkey: String,
+    /// The island menu's buttons: action ids (see ISLAND_MENU_ACTIONS) in
+    /// the order chosen, at most 20
+    #[serde(default = "default_island_menu")]
+    pub island_menu: Vec<String>,
 
     pub start_with_windows: bool,
     pub start_minimized: bool,
@@ -770,6 +818,7 @@ impl Default for Settings {
             island_x: None,
             island_y: None,
             island_hotkey: String::new(),
+            island_menu: default_island_menu(),
             start_with_windows: false,
             start_minimized: false,
             minimize_to_tray: true,
@@ -897,6 +946,7 @@ impl Settings {
                 s.glass_tone = normalize_glass_tone(&s.glass_tone).into();
                 s.glass_opacity = normalize_glass_opacity(s.glass_opacity);
                 s.island_metrics = normalize_island_metrics(&s.island_metrics);
+                s.island_menu = normalize_island_menu(&s.island_menu);
                 s.ui_idle_exit_minutes = normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
                 // The island only ever returns to the top center (no edge choice)
                 s.other.remove("island_edge");

@@ -226,19 +226,83 @@ fn island(cx: &mut App) -> &mut Island {
 
 /// The menu card's height for `rows` action rows (logical pixels): the
 /// card padding, the header, and each row with its gap (the row's own
-/// padding and text line) — a menu longer than the values card grows to fit
+/// padding and text line — budgeted generously, because a fallback
+/// font's taller line (Thai, say) otherwise pushes the last row against
+/// the card's bottom edge) — a menu longer than the values card grows to fit
 fn menu_height(rows: usize) -> f32 {
-    26. + 20. + 7. + rows as f32 * 28. + rows.saturating_sub(1) as f32 * 4.
+    26. + 20. + 7. + rows as f32 * 32. + rows.saturating_sub(1) as f32 * 4.
 }
 
-/// How many rows the action menu shows now: five always (main,
-/// diagnostics, EQ, fallback output, off), plus the microphone toggle and
-/// disconnect while a stream is active (the same rule as the view's)
+/// Every button the action menu can hold (Settings.island_menu picks
+/// which of them, in which order, at most 20 — this catalog is the 20)
+pub const MENU_CATALOG: [&str; 20] = [
+    "main",
+    "diagnostics",
+    "settings",
+    "codecs",
+    "devices",
+    "processes",
+    "flyout",
+    "eq_next",
+    "eq_toggle",
+    "mic_toggle",
+    "disconnect",
+    "reconnect",
+    "resync",
+    "ll_toggle",
+    "output_next",
+    "volume_mixer",
+    "peek_toggle",
+    "island_top",
+    "restart_island",
+    "off",
+];
+
+/// The menu before any settings arrive (the same default the settings
+/// carry: the original seven)
+const DEFAULT_MENU: [&str; 7] = ["main", "diagnostics", "eq_next", "mic_toggle", "disconnect", "output_next", "off"];
+
+/// Whether a menu button shows in this stream state: the microphone
+/// toggle and disconnect belong to a live stream, reconnect to its
+/// absence, resync to a stream that is up
+fn menu_visible_when(id: &str, state: StreamState) -> bool {
+    match id {
+        "mic_toggle" | "disconnect" => {
+            matches!(state, StreamState::Streaming | StreamState::Connecting | StreamState::Reconnecting)
+        }
+        "reconnect" => matches!(state, StreamState::Idle | StreamState::Error),
+        "resync" => matches!(state, StreamState::Streaming | StreamState::Reconnecting),
+        _ => true,
+    }
+}
+
+/// The chosen menu buttons that show now, in the chosen order (unknown
+/// or duplicate ids in a hand-edited settings file are dropped)
+fn visible_menu(ids: &[String], state: StreamState) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for id in ids {
+        if let Some(known) = MENU_CATALOG.iter().find(|c| **c == id.as_str())
+            && !out.contains(known)
+            && menu_visible_when(known, state)
+        {
+            out.push(known);
+        }
+    }
+    out
+}
+
+/// The action menu's buttons as now configured and visible (the view
+/// renders them; the card's height counts them)
+pub fn menu_actions(cx: &App) -> Vec<&'static str> {
+    match crate::state::snapshot(cx) {
+        Some(s) => visible_menu(&s.settings.island_menu, s.stream.state),
+        None => DEFAULT_MENU.to_vec(),
+    }
+}
+
+/// How many rows the action menu shows now (its card's height)
 fn menu_row_count(cx: &App) -> usize {
-    let active = crate::state::snapshot(cx).is_some_and(|s| {
-        matches!(s.stream.state, StreamState::Streaming | StreamState::Connecting | StreamState::Reconnecting)
-    });
-    5 + if active { 2 } else { 0 }
+    menu_actions(cx).len()
 }
 
 /// The island's size now (logical pixels)
@@ -784,8 +848,32 @@ pub fn run_action(id: &str, cx: &mut App) {
     }
     match id {
         "diagnostics" => open_ui(Some("--diagnostics")),
+        "settings" => open_ui(Some("--settings")),
+        "codecs" => open_ui(Some("--codecs")),
+        "devices" => open_ui(Some("--devices")),
+        "processes" => open_ui(Some("--processes")),
+        "flyout" => open_ui(Some("--flyout")),
         "disconnect" => crate::state::request_stream_stop(cx),
+        "reconnect" => crate::state::request_stream_start(cx),
+        "resync" => crate::state::request_resync(cx),
         "eq_next" => crate::state::cycle_eq_preset(cx),
+        "eq_toggle" => crate::state::save_settings(|s| s.eq_enabled = !s.eq_enabled, cx),
+        "ll_toggle" => crate::state::save_settings(|s| s.le_audio_low_latency = !s.le_audio_low_latency, cx),
+        "volume_mixer" => crate::state::save_settings(|s| s.volume_mixer = !s.volume_mixer, cx),
+        "peek_toggle" => crate::state::save_settings(|s| s.island_peek = !s.island_peek, cx),
+        "island_top" => crate::state::save_settings(
+            |s| {
+                s.island_x = None;
+                s.island_y = None;
+            },
+            cx,
+        ),
+        "restart_island" => {
+            // Ending this process is the restart: the supervisor sees the
+            // exit and starts a fresh island (and counts the restart)
+            cx.quit();
+            return;
+        }
         "output_next" => crate::state::cycle_fallback_output(cx),
         "mic_toggle" => {
             let muted = crate::state::snapshot(cx)
@@ -901,7 +989,12 @@ fn morph_step(mut morph: Morph, window: &mut Window, cx: &mut App) {
         }
     }
     let (width, height) = cx.try_global::<Island>().map_or(morph.from, |i| i.size);
-    window.resize(size(px(width), px(height)));
+    // No window.resize here: it makes GPUI resize the swapchain at once,
+    // and a resized swapchain presents one cleared (white) frame before
+    // the next draw — the white flash seen while expanding. fit_around's
+    // native SetWindowPos sizes the window, bounds_changed below syncs
+    // GPUI's viewport to it, and the draw itself resizes the surface to
+    // the viewport before presenting, so no cleared frame ever shows.
     // One SetWindowPos for size and place: the window keeps its middle on
     // the anchor on every frame instead of drifting while it grows
     fit_around(morph.hwnd, morph.anchor, (width, height), window.scale_factor());
@@ -984,9 +1077,9 @@ fn resize_now(cx: &mut App) {
     };
     let Some(handle) = island(cx).window else { return };
     let _ = handle.update(cx, |_, window, cx| {
-        window.resize(size(px(width), px(height)));
-        // Same update, before the paint: size and place move together in one
-        // SetWindowPos, so the window never drifts from its anchor
+        // No window.resize (see morph_step): fit_around's native
+        // SetWindowPos sizes the window in the same update, before the
+        // paint, so size and place move together and no cleared frame shows
         fit_around(hwnd, anchor, (width, height), window.scale_factor());
         // Sync GPUI's viewport to the native size just set: the platform
         // resize this provokes arrives while this update holds the app,
@@ -1723,9 +1816,24 @@ mod tests {
     #[test]
     fn the_menu_card_grows_to_its_rows() {
         // Padding + header + gap, then each row and the gaps between them
-        assert_eq!(menu_height(5), 26. + 20. + 7. + 5. * 28. + 4. * 4.);
-        assert_eq!(menu_height(7), 26. + 20. + 7. + 7. * 28. + 6. * 4.);
+        assert_eq!(menu_height(5), 26. + 20. + 7. + 5. * 32. + 4. * 4.);
+        assert_eq!(menu_height(7), 26. + 20. + 7. + 7. * 32. + 6. * 4.);
         assert!(menu_height(7) > menu_height(5));
+    }
+
+    #[test]
+    fn the_menu_shows_the_chosen_buttons_that_fit_the_stream() {
+        use StreamState::*;
+        let chosen: Vec<String> = ["main", "mic_toggle", "reconnect", "resync", "off", "main", "nope"]
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect();
+        // Idle: no microphone toggle or resync (no stream), reconnect shows
+        assert_eq!(visible_menu(&chosen, Idle), ["main", "reconnect", "off"]);
+        // Streaming: the toggle and resync show, reconnect does not;
+        // the duplicate and the unknown id never reach the menu
+        assert_eq!(visible_menu(&chosen, Streaming), ["main", "mic_toggle", "resync", "off"]);
+        assert_eq!(visible_menu(&chosen, Error), ["main", "reconnect", "off"]);
     }
 
     #[test]

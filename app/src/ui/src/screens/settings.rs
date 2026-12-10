@@ -45,6 +45,31 @@ const ISLAND_METRICS: [(&str, &str); 6] = [
     ("loss", "ui.settings.island_loss"),
 ];
 
+/// Every button the island's menu can hold, and their labels (the menu
+/// shows the chosen ones, at most twenty — this catalog is the twenty)
+const ISLAND_MENU_BUTTONS: [(&str, &str); 20] = [
+    ("main", "island.menu_main"),
+    ("diagnostics", "island.menu_diagnostics"),
+    ("settings", "island.menu_settings"),
+    ("codecs", "island.menu_codecs"),
+    ("devices", "island.menu_devices"),
+    ("processes", "island.menu_processes"),
+    ("flyout", "island.menu_flyout"),
+    ("eq_next", "island.menu_eq_cycle"),
+    ("eq_toggle", "island.menu_eq_toggle"),
+    ("mic_toggle", "island.menu_mute_mic"),
+    ("disconnect", "island.menu_disconnect"),
+    ("reconnect", "island.menu_reconnect"),
+    ("resync", "island.menu_resync"),
+    ("ll_toggle", "island.menu_low_latency"),
+    ("output_next", "island.menu_output_next"),
+    ("volume_mixer", "island.menu_volume_mixer"),
+    ("peek_toggle", "island.menu_peek_toggle"),
+    ("island_top", "island.menu_top_center"),
+    ("restart_island", "island.menu_restart_island"),
+    ("off", "island.menu_off"),
+];
+
 /// The island's detail presets: the `island_metrics` list each one writes
 const ISLAND_PRESETS: [(&str, &[&str]); 3] = [
     ("minimal", &["bitrate"]),
@@ -531,6 +556,28 @@ impl Settings {
             Choice::new("standard".to_owned(), t("ui.settings.island_preset_standard")),
             Choice::new("rich".to_owned(), t("ui.settings.island_preset_rich")),
         ];
+        // The menu's buttons, chosen by hand: the stored island_menu list
+        // itself, in the order its buttons were ticked
+        let menu = s.island_menu.clone();
+        let menu_checks = ISLAND_MENU_BUTTONS
+            .iter()
+            .map(|(key, label)| {
+                let key = *key;
+                let on = menu.iter().any(|m| m == key);
+                let base = menu.clone();
+                ui::check(format!("island-menu-btn-{key}"), t(label), on, false, move |on, _, cx| {
+                    let mut next = base.clone();
+                    if *on {
+                        if !next.iter().any(|m| m == key) && next.len() < ISLAND_MENU_BUTTONS.len() {
+                            next.push(key.to_owned());
+                        }
+                    } else {
+                        next.retain(|m| m != key);
+                    }
+                    app::save_settings(move |s| s.island_menu = next, cx);
+                })
+            })
+            .collect::<Vec<_>>();
         // The per-value switches under the preset: the stored list itself,
         // so a hand-picked combination (battery without codec, say) shows
         // exactly as chosen, and the preset above is only a quick pick
@@ -645,6 +692,13 @@ impl Settings {
                     Some(t("ui.settings.island_metrics_hint").into()),
                     None,
                     div().flex().flex_wrap().gap(theme::S2).children(checks),
+                    cx,
+                ))
+                .child(ui::field_stacked(
+                    t("ui.settings.island_menu"),
+                    Some(t("ui.settings.island_menu_hint").into()),
+                    None,
+                    div().flex().flex_wrap().gap(theme::S2).children(menu_checks),
                     cx,
                 ))
                 .child(hotkey_choice(

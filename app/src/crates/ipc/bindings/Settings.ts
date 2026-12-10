@@ -59,7 +59,12 @@ island_x: number | null, island_y: number | null,
 /**
  * Global hotkey that toggles the island's card ("" = none)
  */
-island_hotkey: string, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
+island_hotkey: string, 
+/**
+ * The island menu's buttons: action ids in the order chosen, at most
+ * 20 (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
+ */
+island_menu: Array<string>, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
 /**
  * A click on the tray icon opens the main window, not the flyout
  */

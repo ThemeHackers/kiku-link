@@ -163,23 +163,12 @@ pub fn view(cx: &mut App) -> AnyElement {
     // window.rs). The quick stream actions live here so a running stream
     // can be steered without opening the window.
     if island_window::actions_open(cx) {
-        let mut items = div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .child(action_row("main", t("island.menu_main")))
-            .child(action_row("diagnostics", t("island.menu_diagnostics")))
-            .child(action_row("eq_next", t("island.menu_eq_cycle")));
-        if matches!(state, StreamState::Streaming | StreamState::Connecting | StreamState::Reconnecting) {
-            items = items.child(action_row(
-                "mic_toggle",
-                t(if mic_muted { "island.menu_unmute_mic" } else { "island.menu_mute_mic" }),
-            ));
-            items = items.child(action_row("disconnect", t("island.menu_disconnect")));
+        // The chosen buttons (Settings.island_menu), in the chosen order:
+        // up to twenty of the catalog, those that fit the stream state
+        let mut items = div().flex().flex_col().gap(px(4.));
+        for id in island_window::menu_actions(cx) {
+            items = items.child(action_row(id, menu_label(id, mic_muted)));
         }
-        items = items
-            .child(action_row("output_next", t("island.menu_output_next")))
-            .child(action_row("off", t("island.menu_off")));
         let card = div().flex().flex_col().size_full().px(px(16.)).py(px(13.)).gap(px(7.)).child(header).child(items);
         return fade("island-card", card);
     }
@@ -383,6 +372,33 @@ fn battery_left_text(mins: u32) -> String {
     }
 }
 
+/// A menu button's words (window.rs has the ids and what they do): the
+/// microphone toggle reads by its current state, the rest are fixed
+fn menu_label(id: &str, mic_muted: bool) -> String {
+    match id {
+        "main" => t("island.menu_main"),
+        "diagnostics" => t("island.menu_diagnostics"),
+        "settings" => t("island.menu_settings"),
+        "codecs" => t("island.menu_codecs"),
+        "devices" => t("island.menu_devices"),
+        "processes" => t("island.menu_processes"),
+        "flyout" => t("island.menu_flyout"),
+        "eq_next" => t("island.menu_eq_cycle"),
+        "eq_toggle" => t("island.menu_eq_toggle"),
+        "mic_toggle" => t(if mic_muted { "island.menu_unmute_mic" } else { "island.menu_mute_mic" }),
+        "disconnect" => t("island.menu_disconnect"),
+        "reconnect" => t("island.menu_reconnect"),
+        "resync" => t("island.menu_resync"),
+        "ll_toggle" => t("island.menu_low_latency"),
+        "output_next" => t("island.menu_output_next"),
+        "volume_mixer" => t("island.menu_volume_mixer"),
+        "peek_toggle" => t("island.menu_peek_toggle"),
+        "island_top" => t("island.menu_top_center"),
+        "restart_island" => t("island.menu_restart_island"),
+        _ => t("island.menu_off"),
+    }
+}
+
 /// One row of the right-click menu: a tap runs its action (window.rs);
 /// the press never starts a drag, the window code leaves clicks to the
 /// rows while the menu is showing
@@ -390,7 +406,7 @@ fn action_row(id: &'static str, label: String) -> impl IntoElement {
     div()
         .id(SharedString::from(format!("island-action-{id}")))
         .px(px(8.))
-        .py(px(6.))
+        .py(px(4.))
         .rounded(px(8.))
         .hover(|d| d.bg(rgba(PILL)))
         .on_mouse_down(MouseButton::Left, move |_, _, cx| island_window::run_action(id, cx))
