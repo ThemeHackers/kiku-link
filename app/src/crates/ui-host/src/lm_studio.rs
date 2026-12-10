@@ -98,6 +98,11 @@ pub fn normalize_base_url(raw: &str) -> Result<String, LmStudioError> {
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err(LmStudioError::InvalidUrl(trimmed.to_owned()));
     }
+    // Plain http only to this machine: the API key and the prompts
+    // would otherwise cross the network unencrypted
+    if parsed.scheme() == "http" && !is_loopback_url(&base) {
+        return Err(LmStudioError::InvalidUrl(trimmed.to_owned()));
+    }
     Ok(base)
 }
 
@@ -132,8 +137,23 @@ fn build_client(base_url: &str, timeout: Duration) -> Result<reqwest::Client, Lm
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
-    let mut builder =
-        reqwest::Client::builder().user_agent(USER_AGENT).connect_timeout(CONNECT_TIMEOUT).timeout(timeout);
+    let mut builder = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(timeout)
+        // A redirect may not downgrade https to http (the key and the
+        // prompt would follow in clear), and redirects are few
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let downgrade =
+                attempt.previous().last().is_some_and(|u| u.scheme() == "https") && attempt.url().scheme() != "https";
+            if downgrade {
+                attempt.error("refusing an https to http redirect")
+            } else if attempt.previous().len() > 5 {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }));
     if is_loopback_url(base_url) {
         builder = builder.no_proxy();
     }
@@ -279,6 +299,22 @@ fn extract_error_detail(status: u16, body: &str) -> LmStudioError {
     LmStudioError::HttpStatus { status, detail }
 }
 
+/// A response body is a models list or a chat reply: a few KiB in
+/// practice. Cap it so a hostile or broken endpoint cannot exhaust
+/// the UI host's memory with an endless body
+const MAX_BODY_BYTES: usize = 2 << 20;
+
+async fn read_capped(mut resp: reqwest::Response) -> Result<String, LmStudioError> {
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| LmStudioError::BadResponse(e.to_string()))? {
+        if buf.len() + chunk.len() > MAX_BODY_BYTES {
+            return Err(LmStudioError::BadResponse("response larger than 2 MiB".into()));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    String::from_utf8(buf).map_err(|e| LmStudioError::BadResponse(e.to_string()))
+}
+
 async fn fetch_models_async(base: &str, api_key: &str) -> Result<Vec<String>, LmStudioError> {
     let client = build_client(base, MODELS_TIMEOUT)?;
     let url = format!("{base}/v1/models");
@@ -289,7 +325,7 @@ async fn fetch_models_async(base: &str, api_key: &str) -> Result<Vec<String>, Lm
     }
     let resp = req.send().await.map_err(|e| LmStudioError::Unreachable(e.to_string()))?;
     let status = resp.status();
-    let body = resp.text().await.map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
+    let body = read_capped(resp).await?;
     if !status.is_success() {
         return Err(extract_error_detail(status.as_u16(), &body));
     }
@@ -328,7 +364,7 @@ async fn chat_async(req: ChatRequest) -> Result<ChatReply, LmStudioError> {
     }
     let resp = http_req.body(json).send().await.map_err(|e| LmStudioError::Unreachable(e.to_string()))?;
     let status = resp.status();
-    let body = resp.text().await.map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
+    let body = read_capped(resp).await?;
     if !status.is_success() {
         return Err(extract_error_detail(status.as_u16(), &body));
     }
@@ -372,6 +408,11 @@ mod tests {
         assert_eq!(normalize_base_url("https://lm.local:8443/api").unwrap(), "https://lm.local:8443/api");
         assert!(matches!(normalize_base_url("ftp://127.0.0.1:1234"), Err(LmStudioError::InvalidUrl(_))));
         assert!(matches!(normalize_base_url("not a url"), Err(LmStudioError::InvalidUrl(_))));
+        // Plain http only to loopback: the bearer key must not cross
+        // the network in clear text
+        assert!(matches!(normalize_base_url("http://192.168.1.50:1234"), Err(LmStudioError::InvalidUrl(_))));
+        assert!(matches!(normalize_base_url("http://example.com:1234"), Err(LmStudioError::InvalidUrl(_))));
+        assert_eq!(normalize_base_url("https://192.168.1.50:8443").unwrap(), "https://192.168.1.50:8443");
     }
 
     #[test]

@@ -834,6 +834,46 @@ fn address_key(addr: &str) -> Option<String> {
     (key.len() == 12 && key.bytes().all(|c| c.is_ascii_hexdigit())).then_some(key)
 }
 
+/// Bearer tokens and `sk-…` API keys (a log line or a settings dump can
+/// carry one): the token after the marker becomes `***`
+fn mask_secrets(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    let tok = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.');
+    while i < b.len() {
+        let sk = i + 3 <= b.len()
+            && &b[i..i + 3] == b"sk-"
+            && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'));
+        let bearer = i + 7 <= b.len() && b[i..i + 7].eq_ignore_ascii_case(b"Bearer ");
+        if sk {
+            let mut j = i + 3;
+            while j < b.len() && tok(b[j]) {
+                j += 1;
+            }
+            if j - (i + 3) >= 8 {
+                out.extend_from_slice(b"***");
+                i = j;
+                continue;
+            }
+        }
+        if bearer {
+            let mut j = i + 7;
+            while j < b.len() && tok(b[j]) {
+                j += 1;
+            }
+            if j - (i + 7) >= 4 {
+                out.extend_from_slice(b"Bearer ***");
+                i = j;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 impl Masker {
     pub fn new() -> Masker {
         Masker::default()
@@ -893,6 +933,7 @@ impl Masker {
         let text = mask_user_paths(&text);
         let text = mask_path_heads(&text);
         let text = mask_sids(&text);
+        let text = mask_secrets(&text);
         let mut b = text.into_bytes();
         // Before the addresses: a serial that is an address is left to them
         mask_usb_serials(&mut b);
@@ -2139,6 +2180,11 @@ mod tests {
         assert_eq!(m.mask("ヘッドホン 00:11:22:33:44:55 接続"), "ヘッドホン <addr-3> 接続");
         assert_eq!(m.mask("ヘッドホン5818623A1B2C接続"), "ヘッドホン<addr-6>接続");
         assert_eq!(m.mask(""), "");
+        // API keys and bearer tokens never survive a mask
+        let mut m = Masker::new();
+        assert_eq!(m.mask("key sk-1234567890abcdef end"), "key *** end");
+        assert_eq!(m.mask("Authorization: Bearer abcdef123456"), "Authorization: Bearer ***");
+        assert_eq!(m.mask("sk-short and disk-12345678"), "sk-short and disk-12345678");
         // The adapter's own address, in any form
         let mut m = Masker::new();
         m.know_adapter("00:e0:4c:00:00:01");

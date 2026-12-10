@@ -93,7 +93,7 @@ pub fn create(state: &CoreState, mask: bool, hci: bool) -> Result<DiagBundle, St
         }
         let _ = std::fs::remove_file(&now);
     }
-    add_folder(&mut zip, &config, &mut text, hci, &mut skipped);
+    add_folder(&mut zip, &config, &mut text, mask, hci, &mut skipped);
     zip.add("README.txt", readme(&stamp, mask, hci, &skipped).as_bytes());
 
     let files = zip.len() as u32;
@@ -126,6 +126,7 @@ fn add_folder(
     zip: &mut ZipWriter,
     config: &Path,
     text: &mut dyn FnMut(String) -> String,
+    mask: bool,
     hci: bool,
     skipped: &mut Vec<String>,
 ) {
@@ -181,6 +182,12 @@ fn add_folder(
     for (name, path) in newest_first(files_in(&paths::crash_dir(config), |_| true)) {
         let zipped = zip_name(config, &path);
         if name.ends_with(".dmp") {
+            // A minidump is raw process memory: it cannot be masked,
+            // so a masked bundle leaves it out (and says so)
+            if mask {
+                skipped.push(format!("{zipped}: minidump left out (cannot be masked)"));
+                continue;
+            }
             if dumps == MAX_DUMPS {
                 skipped.push(format!("{zipped}: older minidump"));
                 continue;
@@ -230,10 +237,16 @@ fn add_folder(
                 zip.add(&format!("logs/hci/{name}"), &data);
             }
         }
-        // Chip probe reports: raw HCI answers with the adapter's address
+        // Chip probe reports: raw HCI answers with the adapter's address,
+        // through the masker when masking (JSON text, like the logs)
         for (name, path) in files_in(&paths::probe_dir(config), |n| n.ends_with(".json")) {
             if let Ok(data) = std::fs::read(path) {
-                zip.add(&format!("probe/{name}"), &data);
+                if mask {
+                    let masked = text(String::from_utf8_lossy(&data).into_owned());
+                    zip.add(&format!("probe/{name}"), masked.as_bytes());
+                } else {
+                    zip.add(&format!("probe/{name}"), &data);
+                }
             }
         }
     }
@@ -484,7 +497,7 @@ mod tests {
 
         let mut zip = ZipWriter::new((2026, 10, 28, 12, 0, 0));
         let mut skipped = Vec::new();
-        add_folder(&mut zip, &config, &mut |s| s, true, &mut skipped);
+        add_folder(&mut zip, &config, &mut |s| s, false, true, &mut skipped);
         let mut names = zip.names();
         names.sort();
         assert_eq!(
@@ -513,7 +526,7 @@ mod tests {
         skipped.clear();
         // Without the HCI captures
         let mut zip = ZipWriter::new((2026, 10, 28, 12, 0, 0));
-        add_folder(&mut zip, &config, &mut |s| s, false, &mut skipped);
+        add_folder(&mut zip, &config, &mut |s| s, false, false, &mut skipped);
         assert!(!zip.names().iter().any(|n| n.contains("hci")));
         let _ = std::fs::remove_dir_all(&config);
     }

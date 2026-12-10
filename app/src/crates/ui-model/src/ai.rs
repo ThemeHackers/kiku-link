@@ -15,7 +15,7 @@ use crate::eq::{
     EqImportError, FREQ_MAX, FREQ_MIN, GAIN_LIMIT, GRAPH_RATE, MAX_POINTS, Q_MAX, Q_MIN, eq_apo_text, eq_response_db,
     held_point, max_boost_db, parse_eq_apo_text,
 };
-use crate::format::mask_identifiers;
+use crate::format::{know_name, mask_identifiers};
 use crate::heatmap::{RadarTracker, RoomHeatMap};
 use crate::i18n::english_text;
 use crate::radio::analyze_collisions;
@@ -624,6 +624,7 @@ pub fn build_diagnostics_prompt(ctx: &DiagAiContext<'_>, lang: &str) -> PromptPa
         );
     }
     if let Some(adapter) = ctx.adapter {
+        know_name(&adapter.display_name);
         let chip = adapter.chip.as_deref().unwrap_or("unknown chip");
         let bt = adapter.bt_version.as_deref().unwrap_or("?");
         let _ = writeln!(
@@ -837,6 +838,8 @@ pub fn build_diagnostics_prompt(ctx: &DiagAiContext<'_>, lang: &str) -> PromptPa
             audit.receivers.len()
         );
         for r in audit.receivers.iter().take(8) {
+            know_name(&r.name);
+            know_name(&r.vendor);
             let _ = writeln!(
                 report,
                 "  - [{} / {}] {} ({}, VID:PID {:04X}:{:04X}, same_hub={}, usb3={}): {}",
@@ -1060,7 +1063,8 @@ pub fn build_eq_prompt(
     let mut user = String::new();
     let _ = writeln!(user, "Target sound request: {}", user_request.trim());
     if !device_name.trim().is_empty() {
-        let _ = writeln!(user, "Headphone / device: {}", device_name.trim());
+        know_name(device_name.trim());
+        let _ = writeln!(user, "Headphone / device: {}", mask_identifiers(device_name.trim()));
     }
     if !current_bands.is_empty() {
         let _ = writeln!(user, "\nCurrent EQ curve:\n{}", eq_apo_text(current_bands).trim());

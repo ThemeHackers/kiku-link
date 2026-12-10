@@ -93,6 +93,20 @@ where
     }
 }
 
+/// A device or adapter name to mask wherever it appears, quoted or not
+/// (AI prompts write names plainly; the quoted-name pass alone would
+/// miss those)
+pub fn know_name(name: &str) {
+    let name = name.trim();
+    if name.chars().count() < 3 {
+        return;
+    }
+    let mut m = MASKER.lock().unwrap_or_else(|e| e.into_inner());
+    if !m.names.iter().any(|n| n == name) {
+        m.names.push(name.to_owned());
+    }
+}
+
 /// Masks what identifies the user, the PC and their devices, as the core's
 /// mask_identifiers: device names in typographic quotes (“...”, how the core
 /// logs them) -> "<device-N>", paths -> "<path>" and the part from the app's
@@ -108,6 +122,46 @@ where
 /// ("5&2C7B4E3&0&2") stay.
 pub fn mask_identifiers(text: &str) -> String {
     MASKER.lock().unwrap_or_else(|e| e.into_inner()).mask(text)
+}
+
+/// Bearer tokens and `sk-…` API keys (the twin of the core's diag
+/// masker): the token after the marker becomes `***`
+fn mask_secrets(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    let tok = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.');
+    while i < b.len() {
+        let sk = i + 3 <= b.len()
+            && &b[i..i + 3] == b"sk-"
+            && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'));
+        let bearer = i + 7 <= b.len() && b[i..i + 7].eq_ignore_ascii_case(b"Bearer ");
+        if sk {
+            let mut j = i + 3;
+            while j < b.len() && tok(b[j]) {
+                j += 1;
+            }
+            if j - (i + 3) >= 8 {
+                out.extend_from_slice(b"***");
+                i = j;
+                continue;
+            }
+        }
+        if bearer {
+            let mut j = i + 7;
+            while j < b.len() && tok(b[j]) {
+                j += 1;
+            }
+            if j - (i + 7) >= 4 {
+                out.extend_from_slice(b"Bearer ***");
+                i = j;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 impl Masker {
@@ -152,15 +206,33 @@ impl Masker {
     /// See [`mask_identifiers`]
     pub fn mask(&mut self, text: &str) -> String {
         let out = self.mask_quoted_names(text);
+        let out = self.mask_known_names(&out);
         let out = mask_user_paths(&out);
         // After the user name: a path that ends in the user's folder keeps that part
         let out = mask_drive_paths(&out);
         let out = mask_sids(&out);
+        let out = mask_secrets(&out);
         // Before the addresses: a serial that is an address is left to them
         let out = mask_usb_serials(&out);
         let out = self.mask_separated(&out, b':');
         let out = self.mask_separated(&out, b'-');
         self.mask_bare(&out)
+    }
+
+    /// Every known name (registered with [`know_name`], learned from
+    /// quoted names), wherever it appears, longest first so a longer
+    /// name wins over a shorter one contained in it
+    fn mask_known_names(&mut self, text: &str) -> String {
+        let mut names: Vec<String> = self.names.clone();
+        names.sort_by_key(|n| std::cmp::Reverse(n.len()));
+        let mut out = text.to_owned();
+        for name in &names {
+            if out.contains(name.as_str()) {
+                let p = self.pseudonym(name);
+                out = out.replace(name.as_str(), &p);
+            }
+        }
+        out
     }
 
     /// A device name as the core logs it: “Taro's AirPods” (one line, up to
@@ -662,6 +734,13 @@ mod tests {
             m("xS-1-5-21-1-2-3-4 S-1-5-21-1-2-3-4x kikulink-S-1-5-21-1-2-3-4-dev"),
             "xS-1-5-21-1-2-3-4 S-1-5-21-1-2-3-4x kikulink-<sid>-dev"
         );
+    }
+
+    #[test]
+    fn masks_api_keys_and_bearer_tokens() {
+        assert_eq!(m("key sk-1234567890abcdef end"), "key *** end");
+        assert_eq!(m("Authorization: Bearer abcdef123456"), "Authorization: Bearer ***");
+        assert_eq!(m("sk-short and disk-12345678"), "sk-short and disk-12345678");
     }
 
     #[test]

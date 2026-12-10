@@ -109,29 +109,11 @@ pub fn normalize_island_metrics(metrics: &[String]) -> Vec<String> {
     out
 }
 
-/// The buttons the island's menu can hold, in catalog order (the island
-/// process renders them in the order chosen; see ISLAND_MENU_ACTIONS in
-/// the island crate for what each one does)
-pub const ISLAND_MENU_ACTIONS: [&str; 18] = [
-    "main",
-    "diagnostics",
-    "settings",
-    "codecs",
-    "devices",
-    "processes",
-    "flyout",
-    "eq_next",
-    "mic_toggle",
-    "disconnect",
-    "reconnect",
-    "resync",
-    "output_next",
-    "volume_mixer",
-    "peek_toggle",
-    "island_top",
-    "restart_island",
-    "off",
-];
+/// The buttons the island's menu can hold, in catalog order (the
+/// island process renders them in the order chosen). The list itself
+/// lives in ipc so the core, the island and the settings screen all
+/// normalize/render/tick against the same catalog
+pub use ipc::ISLAND_MENU_ACTIONS;
 fn default_island_menu() -> Vec<String> {
     ["main", "eq_next", "mic_toggle", "disconnect", "off"].into_iter().map(ToOwned::to_owned).collect()
 }
@@ -963,7 +945,14 @@ impl Settings {
                     s.schema_version,
                     s.other.len()
                 );
-                tracing::trace!("settings: {s:?}");
+                // Not the whole struct: it holds the AI API key
+                tracing::trace!(
+                    "settings: schema {} language {} debug_mode {} profile {}",
+                    s.schema_version,
+                    s.language,
+                    s.debug_mode,
+                    s.last_profile
+                );
                 s
             }
             Err(e) => {
