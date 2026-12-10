@@ -31,6 +31,11 @@ app/src/ui/src-tauri/
 *.sig
 *.pfx
 
+# Local environment (never commit; .env.example is the template)
+.env
+.env.*
+!.env.example
+
 # Logs, captures, temporary files
 *.log
 *.pklg
