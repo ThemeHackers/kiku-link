@@ -204,6 +204,7 @@ Die Mikrofon-Schaltfläche neben der Zeile:
 | **Verstärkung** | -12 bis +24 dB. Ein Limiter verhindert, dass ein verstärktes Mikrofon übersteuert |
 | **Rauschunterdrückung** | Entfernt gleichmäßige Hintergrundgeräusche wie einen Lüfter oder Brummen. Verzögert das Mikrofon um etwa 20 ms |
 | **Noise Gate** | Schaltet das Mikrofon stumm, solange es unter dem gewählten Pegel bleibt |
+| **Kompressor** | Gleicht die Lautstärke Ihrer Stimme aus: Leises wird lauter, Lautes leiser. Je höher der Wert, desto stärker der Ausgleich |
 
 Der **Mikrofon**-Test unter **Diagnose** nimmt das Mikrofon so auf, wie Apps es hören.
 
@@ -259,9 +260,9 @@ Diagnose zeigt, wie gut die Verbindung läuft, und sammelt, was ein Fehlerberich
 
 | Registerkarte oder Werkzeug | Was sie zeigt |
 |:----------------------------|:--------------|
-| **Verbindungsqualität** | Während des Streamings: Bitrate, Pakete, Verwerfungen, Sendewarteschlange, gemeldete Verzögerung, Funkzeit, Signal und AFH-Kanäle (siehe [Verbindungsqualität und AFH](#link-quality)). Bei offenem Headset-Mikrofon auch die Anrufverbindung und eine Karte **Mikrofon** |
+| **Verbindungsqualität** | Während des Streamings: Bitrate, verworfene Pakete, Sendewarteschlange, gemeldete Verzögerung, Funkzeit, Signal und AFH-Kanäle (siehe [Verbindungsqualität und AFH](#link-quality)). Bei offenem Headset-Mikrofon auch die Anrufverbindung und eine Karte **Mikrofon** |
 | **Funk** | Welche der 79 Bluetooth-Kanäle die Verbindung nutzt, dazu die WLAN-Kanäle und Tipps für eine störungsfreiere Verbindung (siehe [Der Funk-Tab](advanced#radio-tab)) |
-| **Codec-Details** | Während des Streamings: Mediennutzdaten und Codec-Frames sowie das, was das Gerät aufführt, neben dem, was verwendet wird |
+| **Codec-Details** | Im Entwicklermodus, während des Streamings: Mediennutzdaten und Codec-Frames sowie das, was das Gerät aufführt, neben dem, was verwendet wird |
 | **Mikrofon** | Testet das Headset-Mikrofon eines klassischen Geräts: **Aufnehmen** nimmt bis zu 10 Sekunden auf, **Abspielen** spielt die Aufnahme auf den Kopfhörern ab. Für LE Audio noch nicht verfügbar |
 | **Verbindungsablauf** | Die elf Phasen des letzten Verbindungsversuchs, jeweils als OK, Warnung oder Fehler markiert. **Ablauf kopieren** kopiert den Ablauf |
 | **Protokoll** | Das Live-Protokoll, gefiltert nach Stufe, nach Text oder auf den aktuellen Versuch. **Protokollordner öffnen** öffnet die Protokolldateien, die nicht maskiert sind |

@@ -1,0 +1,28 @@
+[package]
+name = "kikulink-island"
+description = "kikulink-island.exe: the KikuLink Island overlay process (GPUI), a client of kikulink-core.exe over the user's Named Pipe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "kikulink-island"
+path = "src/main.rs"
+
+[dependencies]
+ipc.workspace = true
+win-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+gpui-kit = { version = "0.11", default-features = false, features = ["component", "assets"] }
+tracing.workspace = true
+ui-model.workspace = true
+ui-host.workspace = true
+raw-window-handle = "0.6"
+
+[build-dependencies]
+embed-resource = "3"
+
+[lints]
+workspace = true

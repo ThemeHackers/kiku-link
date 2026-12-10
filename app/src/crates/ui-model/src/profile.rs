@@ -108,7 +108,7 @@ pub fn headset_mode(headset_mic: &str, developer: bool) -> HeadsetMode {
 
 /// The headset microphone's processing all off: the microphone as it comes
 pub const MIC_PROCESSING_OFF: MicProcessing =
-    MicProcessing { enabled: false, gain_db: 0, suppression: 0, gate_db: -80 };
+    MicProcessing { enabled: false, gain_db: 0, suppression: 0, gate_db: -80, compressor: 0 };
 
 pub fn new_profile() -> Profile {
     Profile {
@@ -955,8 +955,10 @@ pub enum MicPreset {
 pub fn mic_preset_values(preset: MicPreset) -> MicProcessing {
     match preset {
         MicPreset::Natural => MIC_PROCESSING_OFF,
-        MicPreset::Gaming => MicProcessing { enabled: true, gain_db: 4, suppression: 65, gate_db: -48 },
-        MicPreset::Meeting => MicProcessing { enabled: true, gain_db: 6, suppression: 85, gate_db: -42 },
+        MicPreset::Gaming => MicProcessing { enabled: true, gain_db: 4, suppression: 65, gate_db: -48, compressor: 20 },
+        MicPreset::Meeting => {
+            MicProcessing { enabled: true, gain_db: 6, suppression: 85, gate_db: -42, compressor: 40 }
+        }
         MicPreset::Custom => MIC_PROCESSING_OFF,
     }
 }

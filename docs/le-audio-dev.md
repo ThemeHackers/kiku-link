@@ -925,6 +925,18 @@ A case runs `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   the CLI's `--le-preset` with `--le-game-mic`). If a sink lacks Game or
   refuses the combination, the usual configuration follows. Emulator case:
   `mic-manual-game` (CLI).
+- **Game context next to the microphone without low latency** (issue #799):
+  single-device Qualcomm headsets play only the left channel when the
+  2-channel sink ASE has the Conversational context. With low latency off
+  and the microphone on, `adjust_stream_request` asks for `48_5_1, 48_3_1`
+  with the Game context next to the 16 kHz microphone (as LC3 LL does)
+  when the group is one device with both front locations, Game available,
+  and a Qualcomm controller (company 0x001D). The company comes from Read
+  Remote Version on the LE link (`LeDevice::remote_company`, "LE Audio:
+  device N: remote controller company ..."). A stream that fails this way
+  is retried the usual way (`duplex_refused`). In developer mode, the
+  Developer tab's **Game audio with the microphone on all chips** drops
+  the Qualcomm condition (`bt_host::set_mic_game_any_chip`).
 
 ### BAS (Battery Service client, `bas.rs`)
 

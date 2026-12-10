@@ -30,7 +30,46 @@ glass_tone: string,
  * Window opacity in Liquid Glass mode, percent: 100 is solid, lower
  * values let the desktop show through the glass
  */
-glass_opacity: number, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
+glass_opacity: number, 
+/**
+ * The KikuLink Island: a compact overlay on the desktop with the
+ * stream's values
+ */
+island_enabled: boolean, 
+/**
+ * The island opens by itself for a moment when the stream connects,
+ * disconnects or changes codec (on by default)
+ */
+island_peek: boolean, 
+/**
+ * The values the island shows: "bitrate", "graph", "codec", "battery",
+ * "latency", "loss"
+ */
+island_metrics: Array<string>, 
+/**
+ * The screen (Windows device name) the island appears on; absent: the
+ * primary screen, or wherever it was dragged
+ */
+island_display: string | null, 
+/**
+ * The island's top-left on the desktop in physical pixels; absent: the
+ * top center of the primary screen
+ */
+island_x: number | null, island_y: number | null, 
+/**
+ * Global hotkey that toggles the island's card ("" = none)
+ */
+island_hotkey: string, 
+/**
+ * The island menu's buttons: action ids in the order chosen, at most
+ * 20 (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
+ */
+island_menu: Array<string>, 
+/**
+ * Keep the island above every app (fullscreen games and the app's
+ * own window included) instead of stepping aside for them
+ */
+island_always_on_top: boolean, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
 /**
  * A click on the tray icon opens the main window, not the flyout
  */

@@ -9,6 +9,7 @@ use crate::codecs::{CARD_ORDER, card_of, card_order, offered_codecs};
 use crate::i18n::t;
 use crate::profile::{AudioEntry, codecs_on_request, known_codecs};
 use crate::view::codecs::{codec_shown, picked_codec, shown_profile, streaming_codec};
+use crate::view::multi;
 use crate::view::stream::{
     adapter_drivers, entry_name, entry_state, hidden_by_hung, shows_battery, source_text, status_text,
 };
@@ -141,6 +142,13 @@ pub struct DeviceCard {
     pub label: String,
     /// The application it captures is not playing yet, in words
     pub waiting: Option<String>,
+    /// Added in More headphones and taking part in the stream: its button
+    /// removes it, and `added_codec` replaces the codec list
+    pub added: bool,
+    /// The codec and bit rate of an added headphone while it plays
+    pub added_codec: Option<String>,
+    /// The stream's headphones: the added ones that play beside them
+    pub also_on: Option<String>,
 }
 
 /// One device: ring, name, battery and state, codec, volume, link quality
@@ -148,6 +156,27 @@ pub struct DeviceCard {
 pub fn device_card(snap: &Snapshot, entry: &AudioEntry) -> DeviceCard {
     let s = &snap.stream;
     let state = entry_state(snap, entry);
+    // Added in More headphones (developer mode): it plays the stream too,
+    // on a connection of its own
+    if state == StreamState::Idle
+        && let Some(o) = multi::active_output(snap, &entry.address)
+    {
+        let state = multi::output_state(o);
+        return DeviceCard {
+            state,
+            live: false,
+            running: false,
+            name: entry_name(entry).to_owned(),
+            battery: false,
+            dot: true,
+            status: multi::output_status(o),
+            label: t("ui.dev.multi_stop_here"),
+            waiting: None,
+            added: true,
+            added_codec: multi::output_codec(o),
+            also_on: None,
+        };
+    }
     let live = state != StreamState::Idle;
     let running = matches!(state, StreamState::Streaming | StreamState::Connecting | StreamState::Reconnecting);
     let label = t(match state {
@@ -173,6 +202,9 @@ pub fn device_card(snap: &Snapshot, entry: &AudioEntry) -> DeviceCard {
         status,
         label,
         waiting,
+        added: false,
+        added_codec: None,
+        also_on: if live { multi::also_on(snap) } else { None },
     }
 }
 
@@ -186,10 +218,15 @@ pub enum CardPress {
     Start(String),
     /// A device without a profile: Auto is made for it first, then started
     StartAuto,
+    /// Removes a headphone added in More headphones (outputs.remove)
+    Remove(String),
 }
 
 pub fn card_press(snap: &Snapshot, entry: &AudioEntry) -> CardPress {
-    if device_card(snap, entry).running {
+    let card = device_card(snap, entry);
+    if card.added {
+        CardPress::Remove(entry.address.clone())
+    } else if card.running {
         CardPress::Stop
     } else {
         entry.profile.as_ref().map_or(CardPress::StartAuto, |p| CardPress::Start(p.name.clone()))

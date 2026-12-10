@@ -1,0 +1,577 @@
+//! The island process' view of the core: its own connection (ui-host, like
+//! the window process has) and the snapshot store fed by it. The window
+//! code (window.rs) reads the snapshot and saves settings through here,
+//! exactly as it did through the UI process' core entity before the split.
+//!
+//! The island's life follows this connection, not the window process that
+//! spawned it: it ends when the core connection ends (the app quitting),
+//! and runs on beside a closed window otherwise.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui_kit::{App, AsyncApp, Global};
+use ipc::{AudioDevice, LinkSample, Method, ServerMessage, Settings, Snapshot};
+use serde_json::Value;
+use ui_host::Host;
+use ui_model::i18n;
+use ui_model::store::{Change, Store};
+
+pub struct State {
+    store: Store,
+    host: Arc<Host>,
+    language: String,
+    subscribed: bool,
+    /// The media rate of the latest link sample, and when it arrived: the
+    /// live bitrate the island shows (the diagnostics chart's series)
+    live: Option<(u32, Instant)>,
+    /// Cumulative dropped audio at the previous link sample (packets lost
+    /// before the radio, captured frames dropped, frames lost in capture
+    /// gaps): a rise is audible loss, shown as the island's drop dot
+    dropped_last: Option<u64>,
+    /// When the last rise was seen (the dot stays up a few seconds, or a
+    /// quarter-second flash would never be noticed)
+    drops_at: Option<Instant>,
+    /// When the last heavy burst was seen (a rise of HEAVY_DROP_DELTA or
+    /// more in one sample): its dot is red where a light one is amber
+    heavy_drops_at: Option<Instant>,
+    /// The latest playout latency in ms (the device's reported delay, else
+    /// the send queue's oldest wait, else an LE Audio transport latency)
+    latency: Option<(f64, Instant)>,
+    /// (when, dropped total, packets total) per link sample, trimmed to
+    /// LOSS_WINDOW: the loss share the island shows is over this window
+    loss_ring: VecDeque<(Instant, u64, u64)>,
+    /// Packets sent estimated from the rate while a core sends no counters
+    packets_estimate: u64,
+    /// The latest RSSI (dBm); a fall through the alert threshold peeks
+    rssi: Option<i32>,
+    /// (when, level %) battery sightings, trimmed to an hour: the discharge
+    /// rate over the span estimates the time left
+    battery_seen: VecDeque<(Instant, u8)>,
+}
+
+impl Global for State {}
+
+fn state(cx: &mut App) -> &mut State {
+    // Set by init before anything reads it
+    cx.global_mut::<State>()
+}
+
+pub fn init(host: Arc<Host>, cx: &mut App) {
+    cx.set_global(State {
+        store: Store::new(),
+        host,
+        language: String::new(),
+        subscribed: false,
+        live: None,
+        dropped_last: None,
+        drops_at: None,
+        heavy_drops_at: None,
+        latency: None,
+        loss_ring: VecDeque::new(),
+        packets_estimate: 0,
+        rssi: None,
+        battery_seen: VecDeque::new(),
+    });
+}
+
+/// The latest snapshot, once the core answered
+pub fn snapshot(cx: &App) -> Option<Snapshot> {
+    cx.try_global::<State>().and_then(|s| s.store.snap.clone())
+}
+
+/// The live media bitrate in kbps (the latest link sample's, as the
+/// diagnostics stream chart draws it), while samples keep arriving: a
+/// sample seconds old is no longer live, and None lets the caller fall
+/// back to the encoder's configured bitrate
+pub fn live_bitrate_kbps(cx: &App) -> Option<u32> {
+    cx.try_global::<State>()
+        .and_then(|s| s.live)
+        .filter(|(_, at)| at.elapsed() < Duration::from_secs(2))
+        .map(|(kbps, _)| kbps)
+}
+
+/// A link sample's bytes per second as shown: kbps, rounded (0 for a
+/// missing or broken figure)
+fn live_kbps(bytes_per_second: f64) -> u32 {
+    if bytes_per_second.is_finite() && bytes_per_second > 0. {
+        ui_model::format::kbps(bytes_per_second).round() as u32
+    } else {
+        0
+    }
+}
+
+/// How long the drop dot stays up after the last detected loss: long
+/// enough to notice (4 samples a second), short enough to mean "now"
+const DROPS_VISIBLE_FOR: Duration = Duration::from_secs(3);
+
+/// A rise of at least this many dropped units in one sample is a heavy
+/// burst (a red dot); anything smaller is a light one (amber)
+const HEAVY_DROP_DELTA: u64 = 8;
+
+/// Cumulative dropped audio in one sample, as the diagnostics drop graph
+/// counts it (the counters when the core sends them, the plain fields on
+/// an older core): radio drops plus capture drops and capture-gap losses
+fn dropped_total(sample: &LinkSample) -> u64 {
+    match &sample.counters {
+        Some(c) => c.total.dropped + c.total.capture_dropped + c.total.capture_lost,
+        None => sample.dropped + sample.capture_dropped + sample.capture_lost.unwrap_or(0),
+    }
+}
+
+/// Newly dropped audio since the previous sample (0 for the first sample
+/// an island sees, and where a new stream reset the counters)
+fn drop_delta(previous: Option<u64>, total: u64) -> u64 {
+    previous.map_or(0, |p| total.saturating_sub(p))
+}
+
+/// How much the island's drop dot shows right now: nothing lost lately,
+/// a light loss (amber), or a heavy burst (red)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropSeverity {
+    None,
+    Light,
+    Heavy,
+}
+
+/// Whether audio was dropped within DROPS_VISIBLE_FOR, and how badly
+/// (the view reads it; the window repaints on its changes)
+pub fn drops_severity(cx: &App) -> DropSeverity {
+    let Some(s) = cx.try_global::<State>() else { return DropSeverity::None };
+    if s.heavy_drops_at.is_some_and(|at| at.elapsed() < DROPS_VISIBLE_FOR) {
+        DropSeverity::Heavy
+    } else if s.drops_at.is_some_and(|at| at.elapsed() < DROPS_VISIBLE_FOR) {
+        DropSeverity::Light
+    } else {
+        DropSeverity::None
+    }
+}
+
+/// Whether audio was dropped within DROPS_VISIBLE_FOR: any severity counts
+pub fn drops_recent(cx: &App) -> bool {
+    drops_severity(cx) != DropSeverity::None
+}
+
+/// The playout latency a link sample reports, in ms: the device's own
+/// delay report first (packet arrival to heard), then how long the oldest
+/// packet waited in the send queue, then an LE Audio transport latency
+fn latency_ms_of(sample: &LinkSample) -> Option<f64> {
+    let usable = |v: f64| v.is_finite() && v > 0.;
+    if let Some(ms) = sample.sink_delay_ms.filter(|v| usable(*v)) {
+        return Some(ms);
+    }
+    if let Some(ms) = sample.queue_ms.filter(|v| *v > 0) {
+        return Some(f64::from(ms));
+    }
+    sample.iso.as_ref().and_then(|iso| iso.transport_latency_us).map(|us| f64::from(us) / 1000.)
+}
+
+/// The latest playout latency in ms, while samples keep arriving
+pub fn latency_ms(cx: &App) -> Option<f64> {
+    cx.try_global::<State>()
+        .and_then(|s| s.latency)
+        .filter(|(_, at)| at.elapsed() < Duration::from_secs(2))
+        .map(|(ms, _)| ms)
+}
+
+/// How long a window the loss share is measured over
+const LOSS_WINDOW: Duration = Duration::from_secs(10);
+
+/// The loss share (percent) between two (dropped, packets) totals: None
+/// where the span sent too few packets to read as a share yet
+fn window_loss_percent(first: (u64, u64), last: (u64, u64)) -> Option<f64> {
+    let packets = last.1.saturating_sub(first.1);
+    if packets < 50 {
+        return None;
+    }
+    let dropped = last.0.saturating_sub(first.0);
+    Some(dropped as f64 / packets as f64 * 100.)
+}
+
+/// The share of dropped audio over the last LOSS_WINDOW, in percent
+pub fn loss_percent(cx: &App) -> Option<f64> {
+    let s = cx.try_global::<State>()?;
+    let first = s.loss_ring.front()?;
+    let last = s.loss_ring.back()?;
+    window_loss_percent((first.1, first.2), (last.1, last.2))
+}
+
+/// Minutes of battery left at the discharge rate seen since the first
+/// sighting kept: None until the span is long enough to read a rate from
+/// (at least two minutes and a level actually spent)
+fn minutes_left_at_rate(first: (Instant, u8), last: (Instant, u8)) -> Option<u32> {
+    let span_min = last.0.duration_since(first.0).as_secs_f64() / 60.;
+    let spent = i32::from(first.1) - i32::from(last.1);
+    if span_min < 2. || spent <= 0 {
+        return None;
+    }
+    // level / (spent per minute), in minutes
+    Some((f64::from(last.1) * span_min / spent as f64).round() as u32)
+}
+
+/// The battery's estimated minutes left (the card's "~3 h left" figure)
+pub fn battery_minutes_left(cx: &App) -> Option<u32> {
+    let s = cx.try_global::<State>()?;
+    minutes_left_at_rate(*s.battery_seen.front()?, *s.battery_seen.back()?)
+}
+
+/// Whether the app's own window (kikulink.exe, never this island) is the
+/// foreground window: the island steps aside then, instead of covering
+/// the app's own controls (a pill over a maximized settings window)
+pub fn foreground_is_app() -> bool {
+    win_sys::process::foreground_exe().is_some_and(|exe| exe.eq_ignore_ascii_case("kikulink.exe"))
+}
+
+/// Programs whose foreground window the island also steps aside for: a
+/// screen-share or meeting app, where a pill on top is in the way of
+/// every participant. Lowercase executable file names
+const SHARE_APPS: [&str; 6] = ["zoom.exe", "teams.exe", "ms-teams.exe", "obs64.exe", "discord.exe", "webex.exe"];
+
+/// Whether a screen-share/meeting app is in front (see SHARE_APPS)
+pub fn foreground_is_share_app() -> bool {
+    win_sys::process::foreground_exe().is_some_and(|exe| SHARE_APPS.iter().any(|app| exe.eq_ignore_ascii_case(app)))
+}
+
+/// One server message from the connection: into the store, then the island
+/// follows the new snapshot (language, visibility, live activities)
+pub fn on_message(message: ServerMessage, cx: &mut App) {
+    let applied = state(cx).store.on_message(message);
+    if applied.resync {
+        resync(cx);
+    }
+    if matches!(applied.change, Change::Link) {
+        note_link(cx);
+    } else {
+        after_snapshot(cx);
+    }
+}
+
+/// One link sample (4 a second while subscribed): its media rate becomes
+/// the island's live bitrate right away — number and graph alike. The
+/// latency, the loss window, the drop severity and the RSSI follow here too
+fn note_link(cx: &mut App) {
+    let Some(sample) = state(cx).store.link().back().cloned() else { return };
+    let value = live_kbps(sample.bytes_per_second);
+    let now = Instant::now();
+    let total = dropped_total(&sample);
+    let latency = latency_ms_of(&sample);
+    let rssi = sample.rssi.map(i32::from);
+    let s = state(cx);
+    s.live = Some((value, now));
+    let delta = drop_delta(s.dropped_last, total);
+    if delta > 0 {
+        s.drops_at = Some(now);
+        if delta >= HEAVY_DROP_DELTA {
+            s.heavy_drops_at = Some(now);
+        }
+    }
+    s.dropped_last = Some(total);
+    if let Some(ms) = latency {
+        s.latency = Some((ms, now));
+    }
+    // Packets sent since the core started (the loss share's denominator):
+    // the counters when there are any, else the rate summed up
+    let packets = match &sample.counters {
+        Some(c) => c.total.packets,
+        None => {
+            s.packets_estimate += (sample.packets_per_second * 0.25).round().max(0.) as u64;
+            s.packets_estimate
+        }
+    };
+    s.loss_ring.push_back((now, total, packets));
+    while s.loss_ring.len() > 2 && s.loss_ring.front().is_some_and(|(at, _, _)| now.duration_since(*at) > LOSS_WINDOW) {
+        s.loss_ring.pop_front();
+    }
+    s.rssi = rssi;
+    crate::window::note_live_bitrate(value, cx);
+    if let Some(rssi) = rssi {
+        crate::window::note_signal_rssi(rssi, cx);
+    }
+}
+
+/// Asks for a fresh snapshot after a gap in the events (as the window
+/// process' core entity does)
+fn resync(cx: &mut App) {
+    let Some(token) = state(cx).store.begin_resync() else { return };
+    let rx = state(cx).host.request("island", "state.snapshot".to_string(), None);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let snap = match rx.await {
+            Ok(Ok(value)) => serde_json::from_value::<Snapshot>(value).ok(),
+            _ => None,
+        };
+        cx.update(|cx| {
+            if state(cx).store.finish_resync(token, snap) {
+                after_snapshot(cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// The snapshot changed (or arrived): follow its language and sync the
+/// island window from its settings
+fn after_snapshot(cx: &mut App) {
+    let Some(snap) = snapshot(cx) else { return };
+    let settings = snap.settings.clone();
+    // One diag.subscribe for this connection: the link samples (4 a second:
+    // the live bitrate), no logs or receiver traces. The state events
+    // follow the connection either way.
+    if !state(cx).subscribed {
+        state(cx).subscribed = true;
+        // The request goes out inside the call; its answer is not awaited
+        drop(state(cx).host.request(
+            "island",
+            "diag.subscribe".to_string(),
+            Some(serde_json::json!({ "logs": null, "link": true, "receiver": false })),
+        ));
+    }
+    if state(cx).language != settings.language {
+        let language = settings.language.clone();
+        state(cx).language = language.clone();
+        i18n::set_language(&language);
+    }
+    // The battery sighting feeds the time-left estimate and the low
+    // battery peek (a level crossing the alert percent downward)
+    if let Some(level) = snap.stream.battery {
+        let now = Instant::now();
+        let s = state(cx);
+        // Sightings, not a sample per snapshot: only a changed level (or a
+        // minute passed at the same one) extends the span the discharge
+        // rate is read over, so the estimate keeps an hour of history
+        let record = s
+            .battery_seen
+            .back()
+            .is_none_or(|(at, seen)| *seen != level || now.duration_since(*at) >= Duration::from_secs(60));
+        if record {
+            s.battery_seen.push_back((now, level));
+        }
+        while s.battery_seen.front().is_some_and(|(at, _)| now.duration_since(*at) > Duration::from_secs(3600)) {
+            s.battery_seen.pop_front();
+        }
+        while s.battery_seen.len() > 1024 {
+            s.battery_seen.pop_front();
+        }
+        crate::window::note_battery(level, settings.battery_low_percent, cx);
+    }
+    crate::window::sync(&settings, cx);
+}
+
+/// One fire-and-forget request to the core, failures logged (the answer
+/// nobody waits for beyond that)
+fn send(cx: &mut App, wire: &str, params: Option<Value>) {
+    let wire = wire.to_owned();
+    let rx = state(cx).host.request("island", wire.clone(), params);
+    cx.spawn(async move |_| match rx.await {
+        Ok(Err(e)) => tracing::warn!("[island] {wire} failed: {e:?}"),
+        Err(_) => tracing::warn!("[island] {wire}: the core connection went away"),
+        Ok(Ok(_)) => {}
+    })
+    .detach();
+}
+
+/// Disconnects the stream (the island menu's Disconnect): the core
+/// answers, nobody waits for it here beyond logging a failure
+pub fn request_stream_stop(cx: &mut App) {
+    send(cx, "stream.stop", None);
+}
+
+/// Mutes or unmutes the headset microphone (the island menu's toggle):
+/// the active profile's, as on Home
+pub fn request_mic_muted(muted: bool, cx: &mut App) {
+    let name = snapshot(cx).and_then(|s| s.stream.profile.clone().or(s.active_profile));
+    let params = match serde_json::to_value(Method::ProfileSetMicMuted { name, muted }) {
+        Ok(mut value) => value.get_mut("params").map(Value::take),
+        Err(e) => {
+            tracing::warn!("[island] mic request does not serialize: {e}");
+            None
+        }
+    };
+    if let Some(params) = params {
+        send(cx, "profile.set_mic_muted", Some(params));
+    }
+}
+
+/// Cycles the playback EQ preset (the island menu's Next EQ): settings
+/// carry it, a running stream takes it in place. Mirrors the core's
+/// hotkey cycle: preset 0 is EQ off, so enable follows the preset
+pub fn cycle_eq_preset(cx: &mut App) {
+    save_settings(
+        |s| {
+            s.eq_preset = if s.eq_preset >= 5 { 0 } else { s.eq_preset + 1 };
+            s.eq_enabled = s.eq_preset != 0;
+        },
+        cx,
+    );
+}
+
+/// Reconnects the active profile's device (the island menu's Reconnect,
+/// while no stream is active): stream.start with its name
+pub fn request_stream_start(cx: &mut App) {
+    let Some(profile) = snapshot(cx).and_then(|s| s.stream.profile.clone().or(s.active_profile)) else { return };
+    let params = match serde_json::to_value(Method::StreamStart { profile }) {
+        Ok(mut value) => value.get_mut("params").map(Value::take),
+        Err(e) => {
+            tracing::warn!("[island] stream.start does not serialize: {e}");
+            None
+        }
+    };
+    if let Some(params) = params {
+        send(cx, "stream.start", Some(params));
+    }
+}
+
+/// Resyncs the running stream's audio (the island menu's Resync)
+pub fn request_resync(cx: &mut App) {
+    send(cx, "stream.resync", None);
+}
+
+/// The fallback output after `current` in the choices ("" = none first,
+/// then the devices in list order, wrapping): None with no devices
+fn next_fallback(current: &str, devices: &[(String, String)]) -> Option<(String, String)> {
+    if devices.is_empty() {
+        return None;
+    }
+    // "" (none) sits before the first device, as in the devices screen
+    let at = if current.is_empty() { None } else { devices.iter().position(|(id, _)| id == current) };
+    match at {
+        None => Some(devices[0].clone()),
+        Some(i) if i + 1 < devices.len() => Some(devices[i + 1].clone()),
+        Some(_) => Some((String::new(), String::new())),
+    }
+}
+
+/// Moves the fallback output to the next device in the list (the island
+/// menu's Next fallback output): the device list comes from audio.devices
+pub fn cycle_fallback_output(cx: &mut App) {
+    let rx = state(cx).host.request("island", "audio.devices".to_string(), None);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let Ok(Ok(value)) = rx.await else { return };
+        let Ok(devices) = serde_json::from_value::<Vec<AudioDevice>>(value) else { return };
+        let pairs: Vec<(String, String)> = devices.into_iter().map(|d| (d.id, d.name)).collect();
+        cx.update(|cx| {
+            let Some(current) = snapshot(cx).map(|s| s.settings.fallback_output_id) else { return };
+            if let Some((id, name)) = next_fallback(&current, &pairs) {
+                save_settings(
+                    move |s| {
+                        s.fallback_output_id = id;
+                        s.fallback_output_name = name;
+                    },
+                    cx,
+                );
+            }
+        });
+    })
+    .detach();
+}
+
+/// Changes some settings: the whole object goes back to the core
+/// (`settings.set`), whose answer nobody waits for
+pub fn save_settings(patch: impl FnOnce(&mut Settings), cx: &mut App) {
+    let Some(mut settings) = snapshot(cx).map(|s| s.settings) else { return };
+    patch(&mut settings);
+    let params = match serde_json::to_value(Method::SettingsSet { settings: Box::new(settings) }) {
+        Ok(mut value) => value.get_mut("params").map(Value::take),
+        Err(e) => {
+            tracing::warn!("[island] settings request does not serialize: {e}");
+            None
+        }
+    };
+    let Some(params) = params else { return };
+    send(cx, "settings.set", Some(params));
+}
+
+#[cfg(test)]
+mod tests {
+    use ipc::{IsoCounters, LinkCounters, LinkSample, LinkTotals};
+
+    use super::{
+        drop_delta, dropped_total, latency_ms_of, live_kbps, minutes_left_at_rate, next_fallback, window_loss_percent,
+    };
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_link_samples_bytes_read_as_kbps() {
+        // 123750 bytes/s at 8 bits is 990 kbps: an LDAC stream at its target
+        assert_eq!(live_kbps(123_750.0), 990);
+        assert_eq!(live_kbps(41_000.0), 328);
+        assert_eq!(live_kbps(0.0), 0);
+        assert_eq!(live_kbps(-1.0), 0);
+        assert_eq!(live_kbps(f64::NAN), 0);
+        assert_eq!(live_kbps(f64::INFINITY), 0);
+    }
+
+    #[test]
+    fn dropped_audio_counts_every_loss() {
+        // Plain fields (an older core): radio + capture + capture gaps
+        let mut sample = LinkSample { dropped: 5, capture_dropped: 2, capture_lost: Some(1), ..Default::default() };
+        assert_eq!(dropped_total(&sample), 8);
+        // With counters, theirs wins over the plain fields (as diagnostics)
+        sample.counters = Some(LinkCounters {
+            total: LinkTotals { dropped: 10, capture_dropped: 4, capture_lost: 4, ..Default::default() },
+            ..Default::default()
+        });
+        assert_eq!(dropped_total(&sample), 18);
+        assert_eq!(dropped_total(&LinkSample::default()), 0);
+    }
+
+    #[test]
+    fn only_a_rise_is_a_drop() {
+        assert_eq!(drop_delta(None, 500), 0, "the first sample only primes");
+        assert_eq!(drop_delta(Some(500), 503), 3);
+        assert_eq!(drop_delta(Some(500), 500), 0);
+        assert_eq!(drop_delta(Some(500), 2), 0, "a new stream reset the counters");
+    }
+
+    #[test]
+    fn latency_prefers_the_devices_own_report() {
+        let mut sample = LinkSample { sink_delay_ms: Some(121.), queue_ms: Some(9), ..Default::default() };
+        assert_eq!(latency_ms_of(&sample), Some(121.));
+        // No report: the queue wait stands in
+        sample.sink_delay_ms = None;
+        assert_eq!(latency_ms_of(&sample), Some(9.));
+        // LE Audio: the transport latency, converted to ms
+        sample.queue_ms = None;
+        sample.iso = Some(IsoCounters { transport_latency_us: Some(10_000), ..Default::default() });
+        assert_eq!(latency_ms_of(&sample), Some(10.));
+        // Nothing reported anywhere: no figure
+        sample.iso = None;
+        assert_eq!(latency_ms_of(&sample), None);
+        sample.sink_delay_ms = Some(f64::NAN);
+        assert_eq!(latency_ms_of(&sample), None);
+    }
+
+    #[test]
+    fn the_loss_share_is_over_the_window() {
+        // 5 dropped of 1000 sent in the window: half a percent
+        assert_eq!(window_loss_percent((100, 10_000), (105, 11_000)), Some(0.5));
+        // Too few packets to read as a share yet
+        assert_eq!(window_loss_percent((0, 0), (1, 49)), None);
+        // A reset span reads as nothing lost, never negative
+        assert_eq!(window_loss_percent((500, 5_000), (2, 6_000)), Some(0.));
+    }
+
+    #[test]
+    fn battery_time_left_reads_the_discharge_rate() {
+        let t0 = Instant::now();
+        // 80% -> 60% over 60 minutes spends 20: 60% left is 180 minutes
+        assert_eq!(minutes_left_at_rate((t0, 80), (t0 + Duration::from_secs(3600), 60)), Some(180));
+        // Too short a span to read a rate from
+        assert_eq!(minutes_left_at_rate((t0, 80), (t0 + Duration::from_secs(60), 79)), None);
+        // Charging (or a fresh battery report) is no discharge
+        assert_eq!(minutes_left_at_rate((t0, 60), (t0 + Duration::from_secs(3600), 80)), None);
+        assert_eq!(minutes_left_at_rate((t0, 60), (t0 + Duration::from_secs(3600), 60)), None);
+    }
+
+    #[test]
+    fn the_next_fallback_wraps_through_none() {
+        let devices = vec![("a".to_owned(), "A".to_owned()), ("b".to_owned(), "B".to_owned())];
+        // From none: the first device; then down the list; then back to none
+        assert_eq!(next_fallback("", &devices), Some(("a".into(), "A".into())));
+        assert_eq!(next_fallback("a", &devices), Some(("b".into(), "B".into())));
+        assert_eq!(next_fallback("b", &devices), Some((String::new(), String::new())));
+        // A device that is gone: the first of the list again
+        assert_eq!(next_fallback("gone", &devices), Some(("a".into(), "A".into())));
+        assert_eq!(next_fallback("a", &[]), None);
+    }
+}

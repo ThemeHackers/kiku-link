@@ -3,17 +3,21 @@
 //! switch turns it on, the output it plays to, what is connected and the
 //! stream's figures (Snapshot.sink, about once a second while on). While a
 //! stream sends the received audio on (its source is Bluetooth receive),
-//! a line says the output does not play it.
+//! a line says the output does not play it. The codecs offered to a
+//! source are chosen while the tool is off.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    WeakEntity, Window, div,
+    AnyElement, App, AsyncApp, Context, Div, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, WeakEntity, Window, div,
 };
 use ipc::{AudioDevice, Method, SinkState};
 use ui_model::i18n::t;
 use ui_model::t;
-use ui_model::view::sink::{headphones_adapter_name, sink_adapter_choices, sink_adapter_value};
+use ui_model::view::sink::{
+    SINK_CODECS, SINK_MANDATORY, headphones_adapter_name, sink_adapter_choices, sink_adapter_value, sink_codecs_with,
+    sink_default_codecs,
+};
 
 use crate::app;
 use crate::core::Core;
@@ -27,6 +31,8 @@ pub struct Sink {
     output: String,
     /// The adapter to receive on ("" the one of the stream to headphones)
     adapter: String,
+    /// The codecs offered (keys), applied when the tool is turned on
+    codecs: Vec<String>,
     /// A start or stop is under way
     busy: bool,
 }
@@ -36,7 +42,9 @@ impl Sink {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
         let running = core.read(cx).snap().and_then(|s| s.sink.clone()).unwrap_or_default();
-        let this = Sink { core, outputs: Vec::new(), output: running.output, adapter: running.adapter, busy: false };
+        let codecs = if running.codecs.is_empty() { sink_default_codecs() } else { running.codecs };
+        let this =
+            Sink { core, outputs: Vec::new(), output: running.output, adapter: running.adapter, codecs, busy: false };
         let task = app::request::<Vec<AudioDevice>>(Method::AudioDevices, cx);
         cx.spawn(async move |this: WeakEntity<Sink>, cx: &mut AsyncApp| {
             if let Ok(list) = task.await {
@@ -60,7 +68,11 @@ impl Sink {
         self.busy = true;
         cx.notify();
         let method = if on {
-            Method::SinkStart { output: self.output.clone(), adapter: self.adapter.clone() }
+            Method::SinkStart {
+                output: self.output.clone(),
+                adapter: self.adapter.clone(),
+                codecs: Some(self.codecs.clone()),
+            }
         } else {
             Method::SinkStop
         };
@@ -92,6 +104,26 @@ impl Sink {
         cx.notify();
     }
 
+    /// A codec offered or not (only while the tool is off: its endpoints
+    /// are listed when it is turned on)
+    fn set_codec(&mut self, key: &str, on: bool, cx: &mut Context<Self>) {
+        self.codecs = sink_codecs_with(&self.codecs, key, on);
+        cx.notify();
+    }
+
+    fn codec_checks(&self, on: bool, cx: &mut Context<Self>) -> AnyElement {
+        let checks = SINK_CODECS.iter().map(|&(key, name)| {
+            let this = cx.weak_entity();
+            let checked = key == SINK_MANDATORY || self.codecs.iter().any(|c| c == key);
+            let disabled = on || self.busy || key == SINK_MANDATORY;
+            ui::check(SharedString::from(format!("sink-codec-{key}")), name, checked, disabled, move |v, _, cx| {
+                let v = *v;
+                let _ = this.update(cx, |this, cx| this.set_codec(key, v, cx));
+            })
+        });
+        div().flex().flex_wrap().gap_x(theme::S4).gap_y(theme::S2).children(checks).into_any_element()
+    }
+
     fn status_line(s: &SinkState) -> String {
         match (s.connected, s.remote_name.as_deref()) {
             (true, Some(name)) => t!("ui.dev.sink_connected", name),
@@ -100,7 +132,9 @@ impl Sink {
         }
     }
 
-    fn figures(s: &SinkState, cx: &App) -> AnyElement {
+    /// The stream's figures: lines of the card itself (a line takes its
+    /// room from the card's gap)
+    fn figures(s: &SinkState, cx: &App) -> Vec<Div> {
         let dash = || "\u{2013}".to_string();
         let rows: Vec<(String, String)> = vec![
             (t("quality.codec"), s.codec.clone().unwrap_or_else(dash)),
@@ -113,14 +147,9 @@ impl Sink {
             (t("ui.dev.sink_errors"), s.errors.to_string()),
             (t("ui.dev.sink_drift"), s.drift_ppm.map_or_else(dash, |p| format!("{p:+} ppm"))),
         ];
-        div()
-            .flex()
-            .flex_col()
-            .children(
-                rows.into_iter()
-                    .map(|(label, value)| ui::setting_row(cx).child(div().child(label)).child(ui::mono(value))),
-            )
-            .into_any_element()
+        rows.into_iter()
+            .map(|(label, value)| ui::setting_row(cx).child(div().child(label)).child(ui::mono(value)))
+            .collect()
     }
 }
 
@@ -159,30 +188,41 @@ impl Render for Sink {
                 headphones_adapter_name(list, chosen, active, &s.settings.adapter_labels),
             )
         });
-        let adapter = adapters.map(|options| {
+        // With one adapter the list is fixed on it, and the line says what a
+        // second adapter is for
+        let adapter = {
+            let single = adapters.is_none();
+            let hint = single.then(|| SharedString::from(t("ui.dev.sink_adapter_hint")));
+            let options = adapters.unwrap_or_else(|| vec![(String::new(), t("ui.dev.sink_adapter_same"))]);
             let value = sink_adapter_value(&options, &self.adapter);
             let this = cx.weak_entity();
             let choices = options.into_iter().map(|(v, l)| Choice::new(v, l)).collect();
-            let select = ui::select("sink-adapter", &value, choices, self.busy, move |id: &String, _, cx| {
+            let select = ui::select("sink-adapter", &value, choices, self.busy || single, move |id: &String, _, cx| {
                 let id = id.clone();
                 let _ = this.update(cx, |this, cx| this.set_adapter(id, cx));
             });
-            ui::field(t("ui.dev.sink_adapter"), None, None, select, cx)
-        });
+            ui::field(t("ui.dev.sink_adapter"), hint, None, select, cx)
+        };
         let headphones = (!receiving_on.is_empty()).then(|| {
             ui::setting_row(cx)
                 .child(div().child(t("ui.dev.sink_adapter_headphones")))
                 .child(ui::mono(headphones.unwrap_or_else(|| "\u{2013}".to_string())))
         });
+        // While on: the codecs the running tool offers
+        if let Some(s) = state.as_ref().filter(|s| !s.codecs.is_empty()) {
+            self.codecs = s.codecs.clone();
+        }
+        let codecs = ui::field_stacked(t("ui.dev.sink_codecs"), None, None, self.codec_checks(on, cx), cx);
         let section = ui::section(t("ui.dev.sink"), None, cx)
             .child(toggle)
-            .children(adapter)
+            .child(adapter)
             .children(headphones)
             .child(ui::field(t("ui.mixer.output"), None, None, select, cx))
+            .child(codecs)
             .when_some(state.as_ref(), |d, s| {
                 d.child(ui::setting_row(cx).child(div().child(Self::status_line(s))))
                     .when(s.relaying, |d| d.child(ui::setting_row(cx).child(div().child(t("ui.dev.sink_relaying")))))
-                    .when(s.codec.is_some(), |d| d.child(Self::figures(s, cx)))
+                    .when(s.codec.is_some(), |d| d.children(Self::figures(s, cx)))
             });
         let stopped = state
             .as_ref()
@@ -199,6 +239,16 @@ mod tests {
 
     use super::*;
     use crate::testing::{Harness, snapshot};
+
+    #[gpui_kit::test]
+    fn the_adapter_line_shows_with_one_adapter_too(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let mut s = snapshot();
+        s["settings"]["developer_mode"] = json!(true);
+        let mut h = Harness::start(cx, s);
+        let (w, _sink) = h.open_sized(cx, (900., 900.), |window, cx| cx.new(|cx| Sink::new(window, cx)));
+        assert_eq!(h.on(cx, w, |window, _| window.find_all(SharedString::from("sink-adapter")).len()), 1);
+    }
 
     #[gpui_kit::test]
     fn the_switch_starts_with_the_output_chosen_and_the_figures_follow_the_core(cx: &mut TestAppContext) {
@@ -231,5 +281,37 @@ mod tests {
         h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.switch(false, cx)));
         h.settle(cx);
         assert_eq!(h.calls("sink.stop").len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn the_codecs_offered_go_with_the_switch_and_follow_the_running_tool(cx: &mut TestAppContext) {
+        let mut s = snapshot();
+        s["settings"]["developer_mode"] = json!(true);
+        let mut h = Harness::start(cx, s);
+        let (w, sink) = h.open_sized(cx, (900., 900.), |window, cx| cx.new(|cx| Sink::new(window, cx)));
+        // By default all but Google's Opus
+        h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.switch(true, cx)));
+        h.settle(cx);
+        let sent = |h: &Harness| h.calls("sink.start").last().unwrap()["codecs"].clone();
+        let default = json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus05", "ssc"]);
+        assert_eq!(sent(&h), default);
+        // Opus added, SBC cannot be taken out
+        h.on(cx, w, |_, cx| {
+            sink.update(cx, |s, cx| {
+                s.set_codec("opus", true, cx);
+                s.set_codec("sbc", false, cx);
+                s.set_codec("ssc", false, cx);
+            })
+        });
+        h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.switch(true, cx)));
+        h.settle(cx);
+        assert_eq!(sent(&h), json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus", "opus05"]));
+        // On: the screen shows what the running tool offers
+        h.edit(cx, |s| {
+            s["sink"] = json!({"visible": true, "connected": false, "streaming": false, "packets": 0, "lost": 0,
+                "errors": 0, "late": 0, "output": "", "codecs": ["sbc", "aac"]})
+        });
+        h.settle(cx);
+        assert_eq!(cx.read(|cx| sink.read(cx).codecs.clone()), ["sbc", "aac"]);
     }
 }

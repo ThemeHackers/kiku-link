@@ -203,6 +203,7 @@ The microphone button beside the line:
 | **Gain** | -12 to +24 dB. A limiter keeps a boosted microphone from clipping |
 | **Noise suppression** | Removes steady background noise such as a fan or hum. Adds about 20 ms of delay |
 | **Noise gate** | Mutes the microphone while it stays below the chosen level |
+| **Compressor** | Evens out your speaking volume: quiet words get louder, loud ones softer. Higher values have a stronger effect |
 
 The **Microphone** test on **Diagnostics** records the microphone as apps hear it.
 
@@ -258,9 +259,9 @@ Diagnostics shows how the link performs, and collects what a bug report needs.
 
 | Tab or tool | What it shows |
 |:------------|:--------------|
-| **Link Quality** | While streaming: bitrate, packets, drops, send queue, reported delay, radio time, signal and AFH channels (see [Link Quality and AFH](#link-quality)). With the headset microphone open, also the call link and a **Microphone** card |
+| **Link Quality** | While streaming: bitrate, drops, send queue, reported delay, radio time, signal and AFH channels (see [Link Quality and AFH](#link-quality)). With the headset microphone open, also the call link and a **Microphone** card |
 | **Radio** | Which of the 79 Bluetooth channels the link uses, with the Wi-Fi channels and tips for a cleaner link (see [The Radio tab](advanced#radio-tab)) |
-| **Codec details** | While streaming: the media payload and codec frames, and what the device lists next to what is in use |
+| **Codec details** | In developer mode, while streaming: the media payload and codec frames, and what the device lists next to what is in use |
 | **Microphone** | Tests a classic device's headset microphone: **Record** records up to 10 seconds, **Play** plays the recording on the headphones. Not for LE Audio yet |
 | **Connection Flow** | The eleven stages of the latest connection attempt, each marked OK, Warning or Failed. **Copy Flow** copies it |
 | **Log** | The live log, filtered by level, by text, or to the current attempt. **Open log folder** opens the log files, which are not masked |

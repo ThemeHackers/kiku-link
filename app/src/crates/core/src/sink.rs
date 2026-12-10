@@ -31,6 +31,7 @@ use a2dp_sink::{Decoder, StreamFormat};
 use audio_capture::{Format, SampleFormat};
 use bt_host::BtHost;
 use bt_host::sink::{SinkPacket, SinkSetup, SinkShared};
+use codec::CodecKind;
 use session_host::host::render::{RenderChannel, RenderTarget};
 
 use crate::messages::Msg;
@@ -80,6 +81,10 @@ struct Run {
     output: Arc<Mutex<String>>,
     /// Set when the output changed: the channel opens again
     reopen: Arc<AtomicBool>,
+    /// The codecs offered (others start the tool again)
+    codecs: Vec<CodecKind>,
+    /// The stack side's state and counters (the child's, as it reports them)
+    shared: Arc<SinkShared>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -99,6 +104,20 @@ pub struct SinkTool {
     /// The adapter a child is being started on: the core's own stack keeps
     /// off it from the start
     reserved: Mutex<Option<String>>,
+}
+
+/// The tool's reception at one moment ([`SinkTool::reception`])
+#[derive(Debug, Clone)]
+pub struct Reception {
+    /// Media packets and their bytes received since the tool was turned on
+    pub packets: u64,
+    pub bytes: u64,
+    /// The source's link
+    pub radio: bt_host::sink::SinkRadio,
+    /// On the stack of the stream to headphones (not on an adapter of its own)
+    pub same_adapter: bool,
+    /// The state as last reported (about once a second)
+    pub report: ipc::SinkState,
 }
 
 /// Where the tool receives (sink.start's `adapter`)
@@ -150,13 +169,21 @@ impl SinkOutput {
 }
 
 impl SinkTool {
-    /// Turns the tool on with `host` (its stack), or changes the output of
-    /// the one that runs. Err: the stack did not answer.
-    pub fn start(&self, host: Arc<BtHost>, output: SinkOutput, events: Sender<ServiceEvent>) -> Result<(), String> {
+    /// Turns the tool on with `host` (its stack), offering `codecs`, or
+    /// changes the output of the one that runs (other codecs start it
+    /// again). Err: the stack did not answer.
+    pub fn start(
+        &self,
+        host: Arc<BtHost>,
+        output: SinkOutput,
+        codecs: Vec<CodecKind>,
+        events: Sender<ServiceEvent>,
+    ) -> Result<(), String> {
         let _one = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         let mut slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(run) = slot.as_ref()
             && !run.ended()
+            && run.codecs == codecs
             && matches!(&run.origin, Origin::Stack(h) if Arc::ptr_eq(h, &host))
         {
             run.set_output(&output);
@@ -166,8 +193,9 @@ impl SinkTool {
             stop_run(old);
         }
         let (tx, rx) = mpsc::sync_channel(QUEUE_PACKETS);
-        let shared = host.sink_enable(SinkSetup { media: tx, visible: VISIBLE }).ok_or("the stack did not answer")?;
-        let run = spawn_decode(Origin::Stack(host), Names::Stack, shared, rx, output, events)
+        let setup = SinkSetup { media: tx, visible: VISIBLE, codecs: codecs.clone() };
+        let shared = host.sink_enable(setup).ok_or("the stack did not answer")?;
+        let run = spawn_decode(Origin::Stack(host), Names::Stack, shared, rx, output, codecs, events)
             .map_err(|e| format!("cannot start the decode thread: {e}"))?;
         *slot = Some(run);
         Ok(())
@@ -176,7 +204,7 @@ impl SinkTool {
     /// Turns the tool on in a process of its own on the adapter `spec`
     /// names (developer mode: receiving and sending on two radios), or
     /// changes the output of the one that runs there. Err: why the adapter
-    /// did not open.
+    /// did not open. Other codecs ([`ChildSpec::codecs`]) start it again.
     pub fn start_child(&self, spec: ChildSpec, output: SinkOutput, events: Sender<ServiceEvent>) -> Result<(), Msg> {
         let _one = self.starting.lock().unwrap_or_else(|e| e.into_inner());
         let (adapter, usb) = match &spec.transport {
@@ -188,6 +216,7 @@ impl SinkTool {
             if let Some(run) = slot.as_ref()
                 && !run.ended()
                 && run.origin.adapter().eq_ignore_ascii_case(&adapter)
+                && run.codecs == spec.codecs
             {
                 run.set_output(&output);
                 return Ok(());
@@ -212,7 +241,7 @@ impl SinkTool {
         let result = started.and_then(|child| {
             let child = Arc::new(child);
             let origin = Origin::Child { child: child.clone(), adapter, usb };
-            spawn_decode(origin, Names::Child(child), shared, rx, output, events).map_err(|e| {
+            spawn_decode(origin, Names::Child(child), shared, rx, output, spec.codecs.clone(), events).map_err(|e| {
                 tracing::warn!("A2DP sink: cannot start the decode thread: {e}");
                 Msg::new("error.sink_adapter_unavailable")
             })
@@ -262,6 +291,19 @@ impl SinkTool {
         Some(run.report.lock().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
+    /// The tool's reception for a link sample; None while it is off
+    pub fn reception(&self) -> Option<Reception> {
+        let slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
+        let run = slot.as_ref().filter(|r| !r.ended())?;
+        Some(Reception {
+            packets: run.shared.packets.load(Ordering::Relaxed),
+            bytes: run.shared.bytes.load(Ordering::Relaxed),
+            radio: run.shared.state().radio,
+            same_adapter: matches!(run.origin, Origin::Stack(_)),
+            report: run.report.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        })
+    }
+
     /// The tool runs on `host`
     pub fn runs_on(&self, host: &Arc<BtHost>) -> bool {
         let slot = self.run.lock().unwrap_or_else(|e| e.into_inner());
@@ -305,6 +347,7 @@ fn spawn_decode(
     shared: Arc<SinkShared>,
     rx: Receiver<SinkPacket>,
     output: SinkOutput,
+    codecs: Vec<CodecKind>,
     events: Sender<ServiceEvent>,
 ) -> std::io::Result<Run> {
     let stop = Arc::new(AtomicBool::new(false));
@@ -313,6 +356,7 @@ fn spawn_decode(
         visible: true,
         output: output.id(),
         adapter: adapter.clone(),
+        codecs: codecs.iter().map(|k| k.key().to_string()).collect(),
         ..Default::default()
     }));
     let out = Arc::new(Mutex::new(output.id()));
@@ -325,7 +369,7 @@ fn spawn_decode(
         host,
         names,
         adapter,
-        shared,
+        shared: shared.clone(),
         rx,
         stop: stop.clone(),
         report: report.clone(),
@@ -345,7 +389,7 @@ fn spawn_decode(
         bytes: Vec::new(),
     };
     let thread = std::thread::Builder::new().name("sink-decode".into()).spawn(move || decode.run())?;
-    Ok(Run { origin, stop, report, output: out, reopen, thread: Some(thread) })
+    Ok(Run { origin, stop, report, output: out, reopen, codecs, shared, thread: Some(thread) })
 }
 
 /// Where the source's name comes from

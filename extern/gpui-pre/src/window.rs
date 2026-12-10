@@ -2168,20 +2168,49 @@ impl Window {
         }));
         platform_window.on_resize(Box::new({
             let mut cx = cx.to_async();
+            let foreground_executor = cx.foreground_executor().clone();
             move |_, _| {
-                handle
-                    .update(&mut cx, |_, window, cx| window.bounds_changed(cx))
-                    .with_context(|| format!("handling resize for window {:?}", handle.window_id()))
-                    .log_err();
+                if handle.update(&mut cx, |_, window, cx| window.bounds_changed(cx)).is_err() {
+                    // The resize arrived while this window was already being
+                    // updated: window.resize() from inside an update (a
+                    // next-frame callback, say) makes SetWindowPos fire the
+                    // platform's resize callback synchronously on this
+                    // thread, and the update above could not borrow the app.
+                    // Retry on the foreground executor once the current
+                    // update finishes, like the appearance callback below:
+                    // bounds_changed reads the platform size when it runs,
+                    // so viewport_size catches up instead of staying at the
+                    // creation size (and every resize after it is lost).
+                    let mut cx = cx.clone();
+                    foreground_executor
+                        .spawn(async move {
+                            handle
+                                .update(&mut cx, |_, window, cx| window.bounds_changed(cx))
+                                .with_context(|| format!("handling resize for window {:?}", handle.window_id()))
+                                .log_err();
+                        })
+                        .detach();
+                }
             }
         }));
         platform_window.on_moved(Box::new({
             let mut cx = cx.to_async();
+            let foreground_executor = cx.foreground_executor().clone();
             move || {
-                handle
-                    .update(&mut cx, |_, window, cx| window.bounds_changed(cx))
-                    .with_context(|| format!("handling move for window {:?}", handle.window_id()))
-                    .log_err();
+                if handle.update(&mut cx, |_, window, cx| window.bounds_changed(cx)).is_err() {
+                    // Same re-entrancy as on_resize above: a move requested
+                    // from inside an update arrives synchronously while the
+                    // app is already borrowed; retry deferred below.
+                    let mut cx = cx.clone();
+                    foreground_executor
+                        .spawn(async move {
+                            handle
+                                .update(&mut cx, |_, window, cx| window.bounds_changed(cx))
+                                .with_context(|| format!("handling move for window {:?}", handle.window_id()))
+                                .log_err();
+                        })
+                        .detach();
+                }
             }
         }));
         platform_window.on_display_changed(Box::new({

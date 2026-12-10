@@ -193,7 +193,7 @@ if (-not $iscc) {
 $release = Join-Path $repo "target/$triple/release"
 Write-Stage 'Build programs'
 if ($SkipBuild) {
-    foreach ($exe in 'kikulink.exe', 'kikulink-core.exe', 'kikulink-driver.exe') {
+    foreach ($exe in 'kikulink.exe', 'kikulink-core.exe', 'kikulink-driver.exe', 'kikulink-island.exe') {
         if (-not (Test-Path -LiteralPath (Join-Path $release $exe) -PathType Leaf)) {
             throw "-SkipBuild: $exe not found in $release"
         }
@@ -209,7 +209,7 @@ if ($SkipBuild) {
     try {
         Invoke-Checked 'cargo build' {
             cargo build --release --locked --manifest-path (Join-Path $repo 'Cargo.toml') --target $triple `
-                -p kikulink-core-exe -p kikulink-driver -p kikulink-ui
+                -p kikulink-core-exe -p kikulink-driver -p kikulink-ui -p kikulink-island
         }
     } finally {
         if ($null -eq $previousProgress) {
@@ -327,13 +327,13 @@ Write-Stage 'Package portable archive'
 $pkgName = "KikuLink-$version"
 $pkgDir = Join-Path $stage $pkgName
 New-Item -ItemType Directory -Force $pkgDir | Out-Null
-foreach ($name in 'kikulink', 'kikulink-core', 'kikulink-driver') {
+foreach ($name in 'kikulink', 'kikulink-core', 'kikulink-driver', 'kikulink-island') {
     Copy-Item (Join-Path $release "$name.exe") $pkgDir
 }
 # Sign the programs before the zip and the installer pick them up. The
 # service add-on's set-up tool (kikulink-core.exe --service-setup) copies
 # only files signed with the tool's own certificate, and the agent checks
-# the window it starts the same way. All three programs therefore need the
+# the window it starts the same way. All four programs therefore need the
 # same certificate, or the add-on refuses the release.
 if ($signtool) {
     $programs = Get-ChildItem -LiteralPath $pkgDir -Filter '*.exe' | ForEach-Object FullName

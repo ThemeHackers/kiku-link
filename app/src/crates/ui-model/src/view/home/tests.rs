@@ -151,6 +151,75 @@ fn connects_and_disconnects_with_the_devices_own_button() {
     assert_eq!(press(&connecting, "WH-1000XM5"), CardPress::Stop);
 }
 
+fn output(address: &str, state: &str) -> ipc::OutputState {
+    ipc::OutputState {
+        address: address.into(),
+        state: state.into(),
+        codec: (state == "playing").then(|| "SBC, 48 kHz".into()),
+        bitrate_kbps: if state == "playing" { 328 } else { 0 },
+        ..ipc::OutputState::default()
+    }
+}
+
+#[test]
+fn a_headphone_added_in_more_headphones_shows_that_it_plays_and_removes_with_its_button() {
+    let mut snap = with_stream(StreamState::Streaming, "status.connected");
+    snap.outputs = vec![output(XB13, "playing")];
+    let xb = card(&snap, "SRS-XB13");
+    assert!(xb.added && !xb.live && !xb.running);
+    assert_eq!(xb.state, StreamState::Streaming);
+    assert_eq!(xb.status, "Playing");
+    assert_eq!(xb.label, "Stop playing here");
+    assert_eq!(xb.added_codec.as_deref(), Some("SBC, 48 kHz, 328 kbps"));
+    assert_eq!(press(&snap, "SRS-XB13"), CardPress::Remove(XB13.into()));
+    // The stream's card says where the audio also goes
+    let wh = card(&snap, "WH-1000XM5");
+    assert!(!wh.added);
+    assert_eq!(wh.also_on.as_deref(), Some("Also playing on: SRS-XB13"));
+    // Still connecting: not named on the stream's card yet
+    snap.outputs = vec![output(XB13, "connecting")];
+    assert_eq!(card(&snap, "SRS-XB13").status, t("status.connecting"));
+    assert_eq!(card(&snap, "WH-1000XM5").also_on, None);
+    // Without a stream it waits: the card is the usual one, with Connect
+    let mut idle = snapshot();
+    idle.outputs = vec![output(XB13, "waiting")];
+    let xb = card(&idle, "SRS-XB13");
+    assert!(!xb.added);
+    assert_eq!(xb.label, "Connect");
+}
+
+#[test]
+fn more_headphones_offers_each_classic_device_once_and_not_the_streams_own() {
+    use crate::view::multi::{candidates, stream_address};
+    let mut snap = with_stream(StreamState::Streaming, "status.connected");
+    let le = |address: &str, hearing_aid: bool| Device {
+        name: "LE".into(),
+        saved: true,
+        le_audio: true,
+        hearing_aid,
+        ..sample_device(address)
+    };
+    // XB13 is dual-mode (a classic and an LE Audio entry), one LE-only
+    // device and a hearing aid
+    snap.devices.push(le(XB13, false));
+    snap.devices.push(le("11:22:33:44:55:66", false));
+    snap.devices.push(le("22:33:44:55:66:77", true));
+    let addresses = |snap: &Snapshot| candidates(snap).into_iter().map(|d| d.address).collect::<Vec<_>>();
+    assert_eq!(stream_address(&snap).as_deref(), Some(XM5));
+    assert_eq!(addresses(&snap), [XB13, MOTO]);
+    // An entry of the stream's own headphones (the core drops it): not listed
+    snap.outputs = vec![output(XM5, "waiting"), output(MOTO, "playing")];
+    assert_eq!(addresses(&snap), [XB13, MOTO]);
+    let added: Vec<&str> = crate::view::multi::added(&snap).iter().map(|o| o.address.as_str()).collect();
+    assert_eq!(added, [MOTO]);
+    // No stream: every classic device
+    let mut idle = snap.clone();
+    idle.stream = StreamStatus::default();
+    idle.outputs.clear();
+    assert_eq!(stream_address(&idle), None);
+    assert_eq!(addresses(&idle), [XM5, XB13, MOTO]);
+}
+
 #[test]
 fn switches_to_another_device_with_its_connect() {
     let snap = with_stream(StreamState::Streaming, "status.connected");

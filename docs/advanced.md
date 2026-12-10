@@ -414,12 +414,15 @@ A phone or another PC streams to KikuLink, and the audio plays on a Windows outp
 - Choose the output in the tool. The default output is used otherwise.
 - The phone's volume sets the playback volume (AVRCP absolute volume).
 - The codecs: SBC (with SBC XQ), AAC, aptX, aptX HD, aptX LL, FastStream, Opus, Opus 05 and SSC. KikuLink has no decoder for LDAC, LHDC V5 or aptX Adaptive, so it doesn't offer them.
+- **Allowed codecs** sets which codecs the phone can choose. Change them while **Receive audio** is off. SBC is always allowed. Google's Opus is off by default: a Pixel switched between Opus and aptX HD each time playback started, and no sound played.
 - A stream to headphones keeps running while the tool receives. Both share one adapter's airtime: with a high bit rate codec on both, either stream may stutter. A lower quality for the headphones helps, or a [second adapter](#a2dp-sink-second-adapter).
 - Turning the tool off disconnects the device and makes the PC undiscoverable again. Restarting KikuLink or Bluetooth turns it off too.
 - The phone's clock never runs exactly at the PC's. KikuLink plays a little faster or slower to keep the buffer level, without dropping or repeating samples. **Clock correction** shows by how much, in ppm.
 - The tool shows the codec, bit rate, volume, buffer, and counts of lost packets, underruns (audio that came too late) and decoder errors.
+- While the tool is on, **Diagnostics > Receiving** charts these over the last minute, so you can see crackle and drift as they happen. The page also charts the phone's link: signal (RSSI), channel hopping (AFH) and how much radio time the received stream uses. Radio time is estimated from the packets that arrive, so it leaves out resent packets.
+- **Diagnostics > Radio** also shows the phone's link in its own **Receiving** card. When the tool uses the headphones' adapter, **Total incl. receiving** adds up the radio time of both streams. Above about 80 %, either stream may stutter.
 
-From the command line: `kikulink-core.exe --cli --a2dp-sink`, optionally with `--sink-output <file>.wav` or beside a stream (`-d <address>`).
+From the command line: `kikulink-core.exe --cli --a2dp-sink`, optionally with `--sink-output <file>.wav` or beside a stream (`-d <address>`). `--sink-codecs sbc,aac,aptxhd,opus` sets the allowed codecs.
 
 {: .warning }
 While the tool is on, any nearby device can pair with the PC without a confirmation. Turn it off when you're done.
@@ -442,11 +445,12 @@ From the command line: add `-m bluetooth` to `--a2dp-sink -d <address>` or to `-
 
 Receiving on a second USB adapter gives receiving and the stream to headphones a radio each. The second adapter must use WinUSB.
 
-- Choose the adapter under **Adapter for receiving**. The list appears only while a second adapter is on WinUSB. **Same as for headphones** is the default.
+- Choose the adapter under **Adapter for receiving**. **Same as for headphones** is the default. The list cannot be changed while only one adapter is on WinUSB.
 - **Adapter for headphones** shows the adapter the headphones use.
 - The second adapter runs in a process of its own while the tool is on. KikuLink's own Bluetooth stays off that adapter until the tool is turned off.
 - A phone pairs with the second adapter separately. These pairings are kept in `sink-adapter\pairing\`, apart from your headphones' pairings.
 - Turning the tool off or exiting KikuLink ends that process. If the process stops unexpectedly, the tool turns off and the headphones keep playing.
+- **Diagnostics > Receiving** shows the second adapter's link and radio time. That radio time does not count toward the headphones' adapter.
 - Two adapters next to each other still share the 2.4 GHz band. A USB extension cable helps to put some distance between them.
 - This hasn't been tested with two real adapters yet.
 
@@ -457,15 +461,18 @@ Windows audio plays on up to 3 more headphones at once, alongside the stream's o
 
 - Turn on **Developer > Features > More headphones**, then choose **Add** next to the saved headphones you want in **Tools > More headphones**.
 - Added headphones connect whenever a stream is running. They reconnect automatically after being turned off or going out of range. **Remove** disconnects them.
-- Added headphones each use their own codec: the best one they support, as Auto would pick it. They use the stream's sample rate if the codec supports it; otherwise KikuLink resamples the audio.
+- **Codec.** Added headphones each use their own codec. On **Auto**, KikuLink picks a codec with a moderate bit rate so that all streams fit on one adapter: the stream's codec if it's AAC, aptX Adaptive, aptX or SBC and the headphones support it, otherwise the first codec on that list that they support. AAC runs at 192 kbps, SBC at bitpool 35, and aptX Adaptive starts at its middle bit rate with ABR. Auto never picks aptX HD, LDAC, LHDC V5, SBC XQ or Opus for added headphones. The **Codec** list shows what Auto picked. You can choose any codec the headphones support, and KikuLink uses it unchanged. Changing the codec reconnects the headphones.
+- If headphones on Auto keep dropping audio (at least 2% of packets for 15 seconds), KikuLink reconnects them once at a lower bit rate: AAC at 128 kbps or SBC at bitpool 29. They keep that bit rate until the stream ends or you choose another codec.
+- Added headphones use the stream's sample rate if their codec supports it, up to 48 kHz on Auto. Otherwise, KikuLink resamples the audio.
 - Added headphones each have their own send queue, ABR and stale-audio drops (see [Stale Audio](#stale-audio)). The stream's own settings (EQ, crossfeed, Swap L/R, volume sync) apply only to the stream's headphones. Headphones you add keep their own volume.
 - **Alignment.** Headphones play each packet a short time after it arrives, and many report this delay (**Device delay** on Diagnostics). KikuLink sends audio later to headphones with a shorter delay, so all of them play together if their reports are accurate. The tool shows this extra delay as **Sync delay**. If some headphones report the wrong delay, use **Offset** to make them play earlier or later.
 - If added headphones have a longer delay than the stream's own headphones, KikuLink delays the stream's headphones to match, so their audio pauses once.
-- **Airtime.** One adapter carries every stream. Two streams of SBC or AAC fit on a good link; high bit rate codecs (LDAC, LHDC V5, aptX HD) on two or more headphones may not. A stream that can't keep up drops old audio, and ABR lowers its bit rate if the codec supports ABR. KikuLink doesn't divide the airtime between the streams.
+- **Airtime.** One adapter carries every stream. Classic Bluetooth carries about 1 to 1.4 Mbit/s of audio on a good link, and less with interference. Three or four streams of 200 to 380 kbps should fit. High-bit-rate codecs (LDAC, LHDC V5, aptX HD) on two or more headphones may not. A stream that can't keep up drops old audio. If its codec supports ABR, ABR lowers the bit rate. Added headphones always have ABR on. Adding headphones doesn't change the stream's own codec. If that codec uses a high bit rate, choose a lower bit rate on the stream's codec card.
+- Headphones with different codecs may still play slightly apart, even with accurate delay reports. Using the same codec on all of them usually keeps them in closest sync.
 - The A2DP sink tool can run at the same time: a phone that connects to the PC goes to the sink tool, and headphones that KikuLink connects go to the streams.
 - Doesn't work with LE Audio streams. Headset mode (the voice link) pauses the added headphones along with the stream.
 
-From the command line: `kikulink-core.exe --cli -d <address> --also <address>[,<address>]`, with `--also-at`, `--also-for` and `--also-offset` (see `--help`).
+From the command line: `kikulink-core.exe --cli -d <address> --also <address>[,<address>]`, with `--also-at`, `--also-for`, `--also-offset`, `--also-codec` and `--also-codec-at` (see `--help`).
 
 ## Services and Pairing Keys {#shared-pairing}
 

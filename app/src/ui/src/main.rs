@@ -15,8 +15,11 @@ mod core;
 mod demo;
 mod flyout_window;
 mod host;
+mod island_supervisor;
 mod screens;
 mod shell;
+#[cfg(feature = "ui-shot")]
+mod shot;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
@@ -46,6 +49,11 @@ fn main() {
     let log = ui_host::logging::init();
     let launch = Launch::from_args(std::env::args().skip(1));
     let demo = demo::from_env();
+    #[cfg(feature = "ui-shot")]
+    if shot::wanted() && demo.is_none() {
+        eprintln!("ui-shot: KIKULINK_UI_SHOT needs a demo state (KIKULINK_UI_DEMO)");
+        std::process::exit(2);
+    }
     // A second launch (from the tray or the Start menu) only forwards its
     // arguments to the first and ends before anything else starts
     let mut primary = None;
@@ -100,7 +108,8 @@ fn main() {
 
         bind_shortcuts(cx);
 
-        if let Some(route) = demo::route() {
+        // A picture without a route is one of Home
+        if let Some(route) = demo::route().or_else(|| demo::hidden().then(String::new)) {
             // Demo only: "flyout" shows the tray flyout instead of the main window
             if route == "flyout" {
                 flyout_window::show(cx);
@@ -115,13 +124,20 @@ fn main() {
             on_launch(launch, cx);
         }
         windows::start_idle_exit(cx);
+        #[cfg(feature = "ui-shot")]
+        shot::start(cx);
     });
 
     tracing::info!("kikulink exiting");
+    // The island is its own process: stop it with this one (it also ends
+    // on its own when the pid it watches goes away, as a backstop)
+    island_supervisor::shutdown();
     // Before a relaunch: the next process must become the first one
     drop(primary);
     ui_host::recovery::relaunch_if_due();
     drop(log);
+    #[cfg(feature = "ui-shot")]
+    std::process::exit(shot::exit_code());
 }
 
 /// Ctrl+Shift+D opens the diagnostics (v1's Debug Console shortcut), not
@@ -155,5 +171,13 @@ fn on_launch(launch: Launch, cx: &mut App) {
         Launch::Main => windows::show_main(None, true, cx),
         Launch::Flyout => flyout_window::toggle(cx),
         Launch::QuickSettings => flyout_window::show_with_quick_settings(cx),
+        Launch::Diagnostics => {
+            app::navigate(RouteName::Diagnostics, cx);
+            windows::show_main(None, true, cx);
+        }
+        Launch::Screen(name) => {
+            app::navigate(app::parse_route(name), cx);
+            windows::show_main(None, true, cx);
+        }
     }
 }

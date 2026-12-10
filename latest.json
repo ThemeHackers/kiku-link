@@ -1,0 +1,47 @@
+{
+  "version": "0.4.0-beta.1",
+  "notes": null,
+  "pub_date": "2026-12-08T09:39:30Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSNUlMTTgvaVlvRk1XNEcyNGRhWjBWbkwyTnpGT040c2lPZG9zQ2o2NUxaQWZCL05oSkFaMWs1VG15VVJyT0JWVDJ0b0NlSDdLN3pFemhEaEQyb3ZBSzU3Ty81dFFXbFEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzI0MjE0CWZpbGU6S2lrdUxpbmstMC40LjAtYmV0YS4xLXdpbjY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuNC4wLWJldGEuMQpJeVl5RCt1NXpubkg5cHdmU0daVHJxK2hoT1pZODV4MDVPUjY3SGE4SVh5bldtcWdkbmlKN2RCM3Y5N2g0b0VIVWdsbGdteE1rS05rM0pmN2dMVE5BUT09Cg==",
+      "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v0.4.0-beta.1/KikuLink-0.4.0-beta.1-win64-setup.exe",
+      "sha256": "818ECFE913E9AAA09B5292F356386C7DAFD6C17AF9C4D1EAF9F52FF677E18CDF",
+      "size": 26241315,
+      "portable": {
+        "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v0.4.0-beta.1/KikuLink-0.4.0-beta.1-win64-portable.zip",
+        "sha256": "55B759EF6302C66F14F421DD916953729204DAC9D397C0F541BA2D0F2AE71CA9",
+        "size": 36894001
+      },
+      "symbols": {
+        "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v0.4.0-beta.1/KikuLink-0.4.0-beta.1-win64-symbols.zip",
+        "sha256": "544E3BB3B05A3E4C10A730FD0C143566B89A258CC63E62D7381111EF6F747C2C",
+        "size": 81522667
+      },
+      "sig": {
+        "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v0.4.0-beta.1/KikuLink-0.4.0-beta.1-win64-setup.exe.sig",
+        "size": 460
+      }
+    },
+    "windows-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSNUlMTTgvaVlvRklPajgyR0lUZlVFblhTdmxwa2hQeDZLTUlKUFYzSm5YMXJydkcydEIwVHJIZlRUN0prNnlIVDZIcEVWN2FXSlFuSXA5S1kxaU93UGx0U0gxOER6Q0FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzI0NTkwCWZpbGU6S2lrdUxpbmstMC40LjAtYmV0YS4xLWFybTY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuNC4wLWJldGEuMQpXRU9CQnhNWklxckZTSmxoeFZuYnh1V2JEYW13REcvN1NQeFVpcHVRZ0RZWTFOVU1Ca1FyK04wdlNObGgxT0Rsbkw5UzV0eVg2T0dXdERrK0YxU0hCQT09Cg==",
+      "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v0.4.0-beta.1/KikuLink-0.4.0-beta.1-arm64-setup.exe",
+      "sha256": "4A1534A6C3C3C19EAC2404BBAC45970C0DCA023DE469C8F067B0E30903E5EC20",
+      "size": 24311684,
+      "portable": {
+        "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v0.4.0-beta.1/KikuLink-0.4.0-beta.1-arm64-portable.zip",
+        "sha256": "4569D1605B7613453135980E80178F6A15BC7B61E0167419C46594429E026317",
+        "size": 34980509
+      },
+      "symbols": {
+        "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v0.4.0-beta.1/KikuLink-0.4.0-beta.1-arm64-symbols.zip",
+        "sha256": "A896C3DDD2B7EA725588D0AD9A9BE737ECE9E43431A5B1A37F4703ED5A590C4E",
+        "size": 40431452
+      },
+      "sig": {
+        "url": "https://nkmtfozqyohlzzrqjzwt.supabase.co/storage/v1/object/public/kikulink-releases/v0.4.0-beta.1/KikuLink-0.4.0-beta.1-arm64-setup.exe.sig",
+        "size": 0
+      }
+    }
+  }
+}

@@ -44,6 +44,7 @@ pub fn role_key(role: ProcessRole) -> &'static str {
         ProcessRole::Core => "ui.processes.role_core",
         ProcessRole::CoreService => "ui.processes.role_core_service",
         ProcessRole::Ui => "ui.processes.role_ui",
+        ProcessRole::Island => "ui.processes.role_island",
         ProcessRole::StreamWorker => "ui.processes.role_stream_worker",
         ProcessRole::SessionAgent => "ui.processes.role_session_agent",
         ProcessRole::HidGuard => "ui.processes.role_hid_guard",

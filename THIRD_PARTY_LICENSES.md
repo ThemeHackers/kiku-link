@@ -36,10 +36,10 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 | HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality mode (`app/src/crates/core/src/vendor/huawei.rs`), §20 | `kikulink-core.exe` |
 | LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`app/src/crates/core/src/vendor/oppo.rs`), §21 | `kikulink-core.exe` |
 | SpanDSP G.722 encoder, ported to Rust | `g722_encode.c` 1.14 (2006) | Public domain | Steve Underwood; CMU (Chengxiang Lu, Alex Hauptmann) | G.722 encoding for ASHA hearing aids (proof of concept, `app/src/crates/codec/src/g722.rs`), §23 | `kikulink-core.exe` |
-| Rust crates (GPUI, tokio, serde, windows, nusb, wasapi, tray-icon, ...) | `Cargo.lock` | Apache-2.0, MIT and other permissive licenses; MPL-2.0 for one (§9) | their authors | Everything written in Rust that is not KikuLink's own | all three programs |
+| Rust crates (GPUI, tokio, serde, windows, nusb, wasapi, tray-icon, ...) | `Cargo.lock` | Apache-2.0, MIT and other permissive licenses; MPL-2.0 for one (§9) | their authors | Everything written in Rust that is not KikuLink's own | all four programs |
 | Fluent UI System Icons | as copied into `app/src/ui/src/ui/icons.rs` | MIT | Microsoft Corporation | Icons of the window | `kikulink.exe` |
-| Lucide icons (bundled in the `gpui-kit-assets` crate) | Lucide 1.43.0, as in `gpui-kit-assets` 0.11.0 | ISC; the icons derived from Feather also MIT | Lucide Icons and Contributors; Cole Bemis (Feather) | Icons of the window's standard controls (§10) | `kikulink.exe` |
-| Windows SDK / Windows APIs | (build machine) | Microsoft EULA | Microsoft Corporation | System APIs (WASAPI, WinUSB, SetupAPI, ...) | all three programs |
+| Lucide icons (bundled in the `gpui-kit-assets` crate) | Lucide 1.43.0, as in `gpui-kit-assets` 0.11.0 | ISC; the icons derived from Feather also MIT | Lucide Icons and Contributors; Cole Bemis (Feather) | Icons of the window's standard controls (§10) | `kikulink.exe`, `kikulink-island.exe` |
+| Windows SDK / Windows APIs | (build machine) | Microsoft EULA | Microsoft Corporation | System APIs (WASAPI, WinUSB, SetupAPI, ...) | all four programs |
 
 `kikulink-driver.exe` contains only Rust code (KikuLink's own and the crates of §9).
 
@@ -49,13 +49,14 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 
 The installer (`KikuLink-<version>-win64-setup.exe`) installs, and the portable zip
 (`KikuLink-<version>-win64-portable.zip`) contains, the same files
-(`installer/build-release.ps1` collects them). The three programs are in the install folder (`%LOCALAPPDATA%\KikuLink\`); everything else below is in its `licenses` folder, in `licenses/kikulink/` (KikuLink's own) and `licenses/third-party/` (the components):
+(`installer/build-release.ps1` collects them). The four programs are in the install folder (`%LOCALAPPDATA%\KikuLink\`); everything else below is in its `licenses` folder, in `licenses/kikulink/` (KikuLink's own) and `licenses/third-party/` (the components):
 
 | File | Contents |
 |------|----------|
 | `kikulink.exe` | The window (GPUI, with the Fluent UI System Icons and the Lucide icons it draws) |
 | `kikulink-core.exe` | The resident core (BTstack and all codec libraries statically linked) |
 | `kikulink-driver.exe` | The elevated WinUSB assignment helper |
+| `kikulink-island.exe` | The KikuLink Island overlay (GPUI) |
 | `licenses/README.txt` | What is in the `licenses` folder, and where to get the complete corresponding source: the KikuLink commit and the exact commits of every submodule |
 | `licenses/kikulink/LICENSE` | License notice for the KikuLink source code (`Apache-2.0 OR MIT`) |
 | `licenses/kikulink/LICENSE-APACHE` | Apache License 2.0 text (KikuLink source code option 1) |

@@ -178,8 +178,9 @@ impl Global for Globals {}
 
 pub fn init(core: Entity<Core>, cx: &mut App) {
     let state = cx.new(|_| AppState::new());
-    follow_settings(&core, cx);
+    let follow = core.clone();
     cx.set_global(Globals { core, state });
+    follow_settings(&follow, cx);
 }
 
 /// Language and appearance come from the core's settings, applied here once
@@ -189,6 +190,7 @@ fn follow_settings(core: &Entity<Core>, cx: &mut App) {
     let mut appearance = (String::new(), String::new(), String::new(), String::new(), 0u8);
     cx.observe(core, move |core, cx| {
         let Some(s) = core.read(cx).snap().map(|s| &s.settings) else { return };
+        let island_settings = s.clone();
         let new_language = s.language.clone();
         let next =
             (s.theme.clone(), s.ui_style.clone(), s.glass_backdrop.clone(), s.glass_tone.clone(), s.glass_opacity);
@@ -211,6 +213,7 @@ fn follow_settings(core: &Entity<Core>, cx: &mut App) {
                 cx,
             );
         }
+        crate::island_supervisor::sync(&island_settings);
     })
     .detach();
 }

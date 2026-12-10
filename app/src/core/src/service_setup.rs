@@ -922,9 +922,10 @@ mod tests {
 
     /// The release package (installer/build-release.ps1) puts these
     /// programs beside each other, and the installer ([Files]) installs the
-    /// package as it is. Every program but the UI must be copied to the
-    /// service folder: a new program in the package fails this test until
-    /// it is in [`SERVICE_PROGRAMS`] (or named here as UI-only).
+    /// package as it is. Every program but the UI and its island must be
+    /// copied to the service folder: a new program in the package fails
+    /// this test until it is in [`SERVICE_PROGRAMS`] (or named here as
+    /// UI-only).
     #[test]
     fn the_list_covers_the_packages_programs() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -937,7 +938,7 @@ mod tests {
             line.split('\'').enumerate().filter(|(i, _)| i % 2 == 1).map(|(_, n)| format!("{n}.exe")).collect();
         assert!(names.len() >= 3, "{names:?}");
         for n in &names {
-            if n == win_sys::service_files::UI_EXE {
+            if n == win_sys::service_files::UI_EXE || n == win_sys::service_files::ISLAND_EXE {
                 assert!(!SERVICE_PROGRAMS.contains(&n.as_str()), "the UI stays in the user's folder");
             } else {
                 assert!(SERVICE_PROGRAMS.contains(&n.as_str()), "{n} is in the package but not copied");

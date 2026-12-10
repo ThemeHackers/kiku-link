@@ -204,6 +204,7 @@ Le bouton micro à côté de cette ligne :
 | **Gain** | De -12 à +24 dB. Un limiteur empêche un micro amplifié de saturer |
 | **Réduction du bruit** | Supprime les bruits de fond constants, comme un ventilateur ou un ronflement. Ajoute environ 20 ms de délai |
 | **Noise gate** | Coupe le micro tant qu'il reste sous le niveau choisi |
+| **Compresseur** | Uniformise le volume de votre voix : renforce les passages faibles et atténue les passages forts. Plus la valeur est élevée, plus l'effet est marqué |
 
 Le test **Micro** de **Diagnostic** enregistre le micro tel que les applis l'entendent.
 
@@ -259,9 +260,9 @@ Diagnostic montre comment se comporte la liaison et rassemble ce dont un rapport
 
 | Onglet ou outil | Ce qu'il affiche |
 |:----------------|:-----------------|
-| **Qualité de liaison** | Pendant la diffusion : débit, paquets, paquets abandonnés, file d'envoi, délai signalé, temps radio, signal et canaux AFH (voir [Qualité de liaison et AFH](#link-quality)). Avec le micro du casque ouvert, aussi la liaison d'appel et une carte **Micro** |
+| **Qualité de liaison** | Pendant la diffusion : débit, paquets abandonnés, file d'envoi, délai signalé, temps radio, signal et canaux AFH (voir [Qualité de liaison et AFH](#link-quality)). Avec le micro du casque ouvert, aussi la liaison d'appel et une carte **Micro** |
 | **Radio** | Les canaux Bluetooth, sur 79, que la liaison utilise, avec les canaux Wi-Fi et des conseils pour une liaison plus propre (voir [L'onglet Radio](advanced#radio-tab)) |
-| **Détails du codec** | Pendant la diffusion : la charge utile média et les trames du codec, et ce que l'appareil annonce à côté de ce qui est utilisé |
+| **Détails du codec** | En mode développeur, pendant la diffusion : la charge utile média et les trames du codec, et ce que l'appareil annonce à côté de ce qui est utilisé |
 | **Micro** | Teste le micro du casque d'un appareil classique : **Enregistrer** enregistre jusqu'à 10 secondes, **Écouter** lit l'enregistrement dans le casque. Pas encore pour LE Audio |
 | **Déroulement de la connexion** | Les onze étapes de la dernière tentative de connexion, chacune marquée OK, Avertissement ou Échec. **Copier le déroulement** les copie |
 | **Journal** | Le journal en direct, filtré par niveau, par texte ou sur la tentative en cours. **Ouvrir le dossier des journaux** ouvre les fichiers journaux, qui ne sont pas masqués |

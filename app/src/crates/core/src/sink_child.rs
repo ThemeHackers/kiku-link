@@ -13,8 +13,9 @@
 //! The two talk over the child's standard handles, private to the pair:
 //! - stdout: frames of a kind byte, a u32 LE length and the payload: Ready
 //!   (JSON, once: the tool is on, or why the adapter did not open), State
-//!   (JSON, on a change and twice a second) and Media (u32 LE configuration
-//!   generation, then the packet);
+//!   (JSON, on a change and twice a second, with the radio readings of the
+//!   source's link) and Media (u32 LE configuration generation, then the
+//!   packet);
 //! - stdin: the line `stop`; its end (the core exited or crashed) stops the
 //!   child too;
 //! - stderr: the child's log lines, which the core writes into its own log.
@@ -31,7 +32,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bt_host::sink::{SinkConfig, SinkPacket, SinkSetup, SinkShared, SinkState};
+use bt_host::sink::{SinkConfig, SinkPacket, SinkRadio, SinkSetup, SinkShared, SinkState};
 use bt_host::{BtHost, HostConfig, InitFailure, TransportConfig};
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,8 @@ pub struct ChildSpec {
     /// The core's data folder: the child keeps its own data in
     /// [`sink_dir`] and reads the firmware folder
     pub config_dir: PathBuf,
+    /// The codecs offered to a source (`--codecs`)
+    pub codecs: Vec<codec::CodecKind>,
 }
 
 /// The child's folder for its own data (pairing)
@@ -103,6 +106,18 @@ struct WireState {
     volume: Option<u8>,
     generation: u32,
     remote_name: Option<String>,
+    /// The source's link (absent from a child before it)
+    #[serde(default)]
+    radio: WireRadio,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct WireRadio {
+    rssi: Option<i8>,
+    afh_in_use: Option<u32>,
+    afh_map: Option<[u8; 10]>,
+    /// LMP features page 0
+    features: Option<[u8; 8]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +145,12 @@ impl WireState {
             volume: s.volume,
             generation: s.generation,
             remote_name,
+            radio: WireRadio {
+                rssi: s.radio.rssi,
+                afh_in_use: s.radio.afh_in_use,
+                afh_map: s.radio.afh_map,
+                features: s.radio.features.map(|f| f.0),
+            },
         }
     }
 
@@ -145,6 +166,12 @@ impl WireState {
             streaming: self.streaming,
             volume: self.volume,
             generation: self.generation,
+            radio: SinkRadio {
+                rssi: self.radio.rssi,
+                afh_in_use: self.radio.afh_in_use,
+                afh_map: self.radio.afh_map,
+                features: self.radio.features.map(bt_host::stats::RemoteFeatures),
+            },
         }
     }
 }
@@ -234,6 +261,7 @@ impl SinkChild {
             ChildTransport::Tcp(addr) => cmd.arg("--hci-tcp").arg(addr),
         };
         cmd.arg("--config").arg(&spec.config_dir);
+        cmd.arg("--codecs").arg(codec_keys(&spec.codecs));
         if win_sys::dpapi::scope() == win_sys::dpapi::Scope::Service {
             cmd.arg("--service-scope");
         }
@@ -387,6 +415,9 @@ impl Reader {
                 }
                 (FRAME_MEDIA, payload) if payload.len() >= 4 => {
                     let generation = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
+                    // The counts of the tool's own stack, as on it
+                    self.shared.packets.fetch_add(1, Ordering::Relaxed);
+                    self.shared.bytes.fetch_add(payload.len() as u64 - 4, Ordering::Relaxed);
                     let packet = SinkPacket { generation, data: payload[4..].to_vec() };
                     match self.media.try_send(packet) {
                         Ok(()) => {}
@@ -457,15 +488,23 @@ fn split_level(line: &str) -> (tracing::Level, &str) {
 
 // ---- The child ---------------------------------------------------------
 
+/// Codec keys as the child takes them: "sbc,aac"
+fn codec_keys(codecs: &[codec::CodecKind]) -> String {
+    codecs.iter().map(|k| k.key()).collect::<Vec<_>>().join(",")
+}
+
 #[derive(Debug, PartialEq)]
 struct ChildArgs {
     transport: ChildTransport,
     config: PathBuf,
     service_scope: bool,
+    /// Absent: the default ones
+    codecs: Vec<codec::CodecKind>,
 }
 
 fn parse_child(args: &[String]) -> Result<ChildArgs, String> {
     let (mut transport, mut config, mut service_scope) = (None, None, false);
+    let mut codecs = codec::caps::sink_default_codecs();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -473,6 +512,10 @@ fn parse_child(args: &[String]) -> Result<ChildArgs, String> {
             "--hci-tcp" => transport = it.next().map(|v| ChildTransport::Tcp(v.clone())),
             "--config" => config = it.next().map(PathBuf::from),
             "--service-scope" => service_scope = true,
+            "--codecs" => {
+                let keys: Vec<&str> = it.next().map(|v| v.split(',').collect()).unwrap_or_default();
+                codecs = codec::caps::sink_codecs_from_keys(&keys).map_err(|k| format!("unknown codec {k}"))?;
+            }
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -480,6 +523,7 @@ fn parse_child(args: &[String]) -> Result<ChildArgs, String> {
         transport: transport.ok_or("--usb or --hci-tcp missing")?,
         config: config.ok_or("--config missing")?,
         service_scope,
+        codecs,
     })
 }
 
@@ -527,7 +571,8 @@ pub fn run_child(args: &[String]) -> i32 {
         }
     };
     let (tx, rx) = mpsc::sync_channel(QUEUE_PACKETS);
-    let Some(shared) = host.sink_enable(SinkSetup { media: tx, visible: crate::sink::VISIBLE }) else {
+    let setup = SinkSetup { media: tx, visible: crate::sink::VISIBLE, codecs: opts.codecs.clone() };
+    let Some(shared) = host.sink_enable(setup) else {
         tracing::warn!("A2DP sink: the stack did not answer");
         frames.ready(Some(&Msg::new("error.btstack_init")));
         host.shutdown();
@@ -716,6 +761,12 @@ mod tests {
             streaming: true,
             volume: Some(64),
             generation: 3,
+            radio: SinkRadio {
+                rssi: Some(-4),
+                afh_in_use: Some(40),
+                afh_map: Some([0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0xFF, 0, 0, 0x7F]),
+                features: Some(bt_host::stats::RemoteFeatures([0x03, 0, 0, 0x06, 0x80, 0x01, 0, 0])),
+            },
         };
         let w = WireState::new(&s, Some("Phone".into()));
         let back: WireState = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
@@ -739,6 +790,13 @@ mod tests {
         let a = parse_child(&args(r"--usb USB\VID_0BDA&PID_8771\1 --config C:/x")).unwrap();
         assert_eq!(a.transport, ChildTransport::Usb(r"USB\VID_0BDA&PID_8771\1".into()));
         assert!(!a.service_scope);
+        assert_eq!(a.codecs, codec::caps::sink_default_codecs());
+        let a = parse_child(&args("--hci-tcp x --config C:/x --codecs aac,opus")).unwrap();
+        assert_eq!(a.codecs, vec![codec::CodecKind::Sbc, codec::CodecKind::Aac, codec::CodecKind::Opus]);
+        let all = codec::caps::SINK_CODECS.to_vec();
+        let a = parse_child(&args(&format!("--hci-tcp x --config C:/x --codecs {}", codec_keys(&all)))).unwrap();
+        assert_eq!(a.codecs, all);
+        assert!(parse_child(&args("--hci-tcp x --config C:/x --codecs ldac")).is_err());
         assert!(parse_child(&args("--config C:/x")).is_err());
         assert!(parse_child(&args("--usb x --config C:/x --other")).is_err());
     }
@@ -789,5 +847,8 @@ mod tests {
         assert!(!shared.state().on);
         assert_eq!(shared.state().generation, 1);
         assert_eq!(count.load(Ordering::Relaxed), 2);
+        // The media packet counted as the tool's own stack counts it
+        assert_eq!(shared.packets.load(Ordering::Relaxed), 1);
+        assert_eq!(shared.bytes.load(Ordering::Relaxed), 2);
     }
 }

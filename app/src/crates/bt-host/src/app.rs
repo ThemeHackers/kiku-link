@@ -1176,6 +1176,15 @@ impl HostApp {
         tracing::debug!("HFP: speaker gain {gain} for volume {volume} (0x{status:02x})");
     }
 
+    /// While a voice link is open, gives the headphones their microphone's
+    /// HFP gain (+VGM): the one [`crate::BtHost::set_mic_gain`] stored
+    pub fn sync_microphone_gain(&mut self, stack: &Stack) {
+        let Some(acl) = self.voice.audio_acl() else { return };
+        let gain = self.controls.mic_gain.load(Ordering::Acquire).min(15) as u8;
+        let status = stack.hfp_ag_set_microphone_gain(acl, gain);
+        tracing::debug!("HFP: microphone gain {gain} (0x{status:02x})");
+    }
+
     /// AT+VGS: the headphones changed their speaker gain on the voice link
     /// (their buttons): it becomes the volume, so Windows follows and A2DP
     /// comes back at the same level
@@ -1706,6 +1715,17 @@ impl HostApp {
                     }
                 });
             }
+            HCI_EVENT_META_GAP => {
+                // An LE link of ours: its remote controller is read (LeCore
+                // keeps the company, issue #799)
+                if let Some(c) = btstack_sys::events::le_connection_complete(p)
+                    && c.status == ERROR_CODE_SUCCESS
+                    && c.role == 0
+                {
+                    self.link.le_connected(c.handle & 0x0FFF, c.peer_addr);
+                    self.send_link_reads(stack);
+                }
+            }
             HCI_EVENT_CONNECTION_COMPLETE => {
                 let (Some(status), Some(handle), Some(addr)) = (u8_at(p, 2), le16(p, 3), addr_at(p, 5)) else {
                     return;
@@ -1883,6 +1903,7 @@ impl HostApp {
                     false
                 });
                 self.link.disconnected(handle);
+                self.sink.link_down(handle);
                 self.publish_link();
                 if self.media_acl == Some(handle) {
                     self.media_acl = None;
@@ -2644,13 +2665,9 @@ impl HostApp {
                     let _ = self.events.send(e);
                 }
                 self.sync_speaker_gain(stack, None);
-                // The microphone at full gain: the headphones otherwise keep
-                // their own default, often low (issue #86); Windows' own
-                // Bluetooth sets it too
-                if let Some(acl) = self.voice.audio_acl() {
-                    let status = stack.hfp_ag_set_microphone_gain(acl, crate::voice::MIC_GAIN);
-                    tracing::debug!("HFP: microphone gain {} (0x{status:02x})", crate::voice::MIC_GAIN);
-                }
+                // The microphone gain the app asks for, never the
+                // headphones' maximum on its own (issue #86)
+                self.sync_microphone_gain(stack);
             }
             Some(HFP_SUBEVENT_MICROPHONE_VOLUME) => {
                 if let Some(gain) = u8_at(p, 5) {
@@ -3069,6 +3086,10 @@ impl HostApp {
 
     fn on_radio_command_complete(&mut self, opcode: u16, p: &[u8]) {
         let rp = p.get(5..).unwrap_or(&[]);
+        // A reading of the A2DP sink tool's source: not the stream's link
+        if self.sink.on_radio(opcode, rp) {
+            return;
+        }
         match opcode {
             HCI_OPCODE_SET_AFH_HOST_CHANNEL_CLASSIFICATION => {
                 if rp.first().is_some_and(|&s| s != ERROR_CODE_SUCCESS) {
@@ -3310,6 +3331,12 @@ impl App for HostApp {
             TIMER_ESCO_WATCH => self.esco_tick(stack),
             TIMER_STALL_WATCH => self.stall_tick(stack),
             crate::sink::TIMER_SINK_VISIBLE => self.sink.visible_timeout(stack),
+            crate::sink::TIMER_SINK_RADIO => {
+                let features = self.sink.acl().and_then(|h| self.link.features(h));
+                if self.sink.radio_tick(stack, features) {
+                    stack.timer_start(crate::sink::TIMER_SINK_RADIO, crate::sink::RADIO_TICK_MS);
+                }
+            }
             TIMER_HID_LEDS => {
                 self.hid_leds_tick(stack);
                 stack.timer_start(TIMER_HID_LEDS, crate::hid::LEDS_TICK_MS);

@@ -64,6 +64,8 @@ features = [
     "Win32_Devices_Usb",
     "Win32_NetworkManagement_WiFi",
     "Win32_UI_Accessibility",
+    # window.rs: MARGINS for DwmExtendFrameIntoClientArea
+    "Win32_UI_Controls",
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     # shell.rs: a file shown selected in Explorer (item ID lists)

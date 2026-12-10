@@ -112,9 +112,9 @@ pub fn main_hwnd(cx: &App) -> isize {
     cx.try_global::<Windows>().map_or(0, |w| if w.main.is_some() { w.main_hwnd } else { 0 })
 }
 
-/// No window of ours shows: none is open, or every one is minimized (the
-/// flyout is removed when it hides). A window that cannot be asked (it is
-/// being updated right now) counts as shown.
+/// No window of ours shows: none is open, or every one is minimized or hidden
+/// (the flyout is removed when it hides). A window that cannot be asked (it
+/// is being updated right now) counts as shown.
 pub fn none_shown(cx: &mut App) -> bool {
     cx.windows()
         .into_iter()
@@ -213,6 +213,7 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
         window_min_size: Some(size(px(SETUP_WIDTH), px(MAIN_MIN_HEIGHT))),
         window_background: initial_background(cx),
         focus,
+        show: !crate::demo::hidden(),
         ..Default::default()
     };
     let mut main_hwnd = 0;
@@ -225,6 +226,12 @@ pub fn show_main(route: Option<Route>, focus: bool, cx: &mut App) {
             tracing::warn!("[main] window icons not set");
         }
         set_min_size(main_hwnd, setup);
+        // A window that is never shown gets its size only when told
+        if crate::demo::hidden() {
+            // Any size asked for, also one larger than the screen
+            win_sys::window::lift_max_size(main_hwnd);
+            window.resize(size(px(width), px(height)));
+        }
         window.on_window_should_close(cx, |window, cx| {
             main_closing(window, cx);
             true
@@ -336,7 +343,7 @@ pub fn start_idle_exit(cx: &mut App) {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             let (busy, timeout) = cx.update(|cx| {
                 // A downloaded update waits in this process for the stream to end
-                let busy = !cx.windows().is_empty() || crate::host::backend(cx).is_some_and(|h| h.update_busy());
+                let busy = !none_shown(cx) || crate::host::backend(cx).is_some_and(|h| h.update_busy());
                 let timeout = app::try_core(cx)
                     .and_then(|c| c.read(cx).snap().map(|s| s.settings.ui_idle_exit_minutes))
                     .map_or(Some(HIDDEN_EXIT_AFTER), |mins| {

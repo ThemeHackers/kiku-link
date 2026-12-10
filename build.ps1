@@ -1,9 +1,9 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-One-step build of KikuLink: kikulink-core.exe, kikulink-driver.exe and
-kikulink.exe; optionally the checks, the decoder tool, the emulator test or
-the release files.
+One-step build of KikuLink: kikulink-core.exe, kikulink-driver.exe,
+kikulink-island.exe and kikulink.exe; optionally the checks, the decoder
+tool, the emulator test or the release files.
 
 .DESCRIPTION
 Run from any folder (PowerShell 7):
@@ -19,8 +19,9 @@ Run from any folder (PowerShell 7):
 Switches combine (e.g. -Debug -Test -Emu); -Release takes only -Test and -Arch.
 
 Steps:
-  - `cargo build [--release] -p kikulink-core-exe -p kikulink-driver -p kikulink-ui`
-    (kikulink-ui is the window, app/src/ui).
+  - `cargo build [--release] -p kikulink-core-exe -p kikulink-driver -p kikulink-ui -p kikulink-island`
+    (kikulink-ui is the window, app/src/ui; kikulink-island is the island
+    overlay process, app/src/island).
   - -Test: tools/check_identity.ps1, cargo fmt --check, clippy -D warnings,
     cargo test --workspace, python tools/check_lang.py.
   - -Decoder (also -Emu): configures and builds tools/a2dp_decode (Release)
@@ -117,7 +118,7 @@ if (-not $Release) {
     # --- The three programs ---
     Write-Step "Programs: cargo build ($profileDir)"
     $cargoArgs = @('build', '--manifest-path', (Join-Path $repo 'Cargo.toml'),
-        '-p', 'kikulink-core-exe', '-p', 'kikulink-driver', '-p', 'kikulink-ui')
+        '-p', 'kikulink-core-exe', '-p', 'kikulink-driver', '-p', 'kikulink-ui', '-p', 'kikulink-island')
     if (-not $Debug) { $cargoArgs += '--release' }
     Invoke-Checked 'cargo build' { cargo @cargoArgs }
 
@@ -170,7 +171,7 @@ if ($Release) {
 
 Write-Host ''
 Write-Host "Programs ($profileDir):" -ForegroundColor Green
-foreach ($name in 'kikulink-core.exe', 'kikulink.exe', 'kikulink-driver.exe') {
+foreach ($name in 'kikulink-core.exe', 'kikulink.exe', 'kikulink-driver.exe', 'kikulink-island.exe') {
     $exe = Get-Item -LiteralPath (Join-Path $targetDir $name)
     Write-Host ("  {0}  ({1:N1} MB)" -f $exe.FullName, ($exe.Length / 1MB))
 }

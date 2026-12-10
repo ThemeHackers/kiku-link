@@ -20,4 +20,13 @@ reported_ms?: number | null, offset_ms: number,
 /**
  * How much later it gets the audio to play in step (ms)
  */
-added_ms: number, };
+added_ms: number, 
+/**
+ * The codec chosen for it ("aac", ...); null: Auto, which `codec`
+ * shows the result of
+ */
+codec_choice?: string | null, 
+/**
+ * The codecs it lists that can be used (keys), known once it connected
+ */
+codecs: Array<string>, };

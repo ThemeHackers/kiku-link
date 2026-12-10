@@ -267,6 +267,12 @@ pub struct AdapterState {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub active: Option<ActiveAdapter>,
+    /// AdapterInfo::instance_id of the adapter `active` tells about: two
+    /// adapters of one model differ in that only (issue #786). None with
+    /// `active`, and from a core that does not tell it.
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub active_instance: Option<String>,
     /// Adapter > Share with Windows (experimental): where the shared radio
     /// is; None before it first started in this session
     #[ts(optional = nullable)]
@@ -1427,7 +1433,7 @@ impl CrossfeedSetting {
 
 /// What is done to the headset microphone before apps get it
 /// (Profile.mic_processing): gain, then noise suppression, then the noise
-/// gate; a limiter holds the peaks while any of them is on. The default
+/// gate, then the compressor; a limiter holds the peaks while any of them is on. The default
 /// does nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 pub struct MicProcessing {
@@ -1441,6 +1447,8 @@ pub struct MicProcessing {
     pub suppression: u8,
     /// The gate's threshold in dBFS, up to -20; -80 or lower: off
     pub gate_db: i8,
+    /// How hard the compressor evens out the level: 0 (off) to 100
+    pub compressor: u8,
 }
 
 impl MicProcessing {
@@ -1453,13 +1461,13 @@ impl MicProcessing {
 
     /// Any value away from off (whether or not the switch is on)
     pub fn any_set(&self) -> bool {
-        self.gain_db != 0 || self.suppression > 0 || self.gate_db > Self::GATE_OFF_DB
+        self.gain_db != 0 || self.suppression > 0 || self.gate_db > Self::GATE_OFF_DB || self.compressor > 0
     }
 }
 
 impl Default for MicProcessing {
     fn default() -> Self {
-        MicProcessing { enabled: false, gain_db: 0, suppression: 0, gate_db: Self::GATE_OFF_DB }
+        MicProcessing { enabled: false, gain_db: 0, suppression: 0, gate_db: Self::GATE_OFF_DB, compressor: 0 }
     }
 }
 
@@ -1481,6 +1489,8 @@ impl<'de> Deserialize<'de> for MicProcessing {
             suppression: Option<u8>,
             #[serde(default = "gate_off")]
             gate_db: i8,
+            #[serde(default)]
+            compressor: u8,
         }
         fn gate_off() -> i8 {
             MicProcessing::GATE_OFF_DB
@@ -1491,7 +1501,13 @@ impl<'de> Deserialize<'de> for MicProcessing {
             Some(true) => s.suppression.unwrap_or(100),
             None => s.suppression.unwrap_or(0),
         };
-        let mut p = MicProcessing { enabled: false, gain_db: s.gain_db, suppression, gate_db: s.gate_db };
+        let mut p = MicProcessing {
+            enabled: false,
+            gain_db: s.gain_db,
+            suppression,
+            gate_db: s.gate_db,
+            compressor: s.compressor,
+        };
         p.enabled = s.enabled.unwrap_or_else(|| p.any_set());
         Ok(p)
     }
@@ -1564,7 +1580,15 @@ fn glass_backdrop_acrylic() -> String {
 fn glass_opacity_full() -> u8 {
     100
 }
-
+fn default_island_metrics() -> Vec<String> {
+    vec!["bitrate".into(), "graph".into()]
+}
+fn default_island_menu() -> Vec<String> {
+    ["main", "diagnostics", "eq_next", "mic_toggle", "disconnect", "output_next", "off"]
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+}
 fn glass_tone_neutral() -> String {
     "neutral".into()
 }
@@ -1708,6 +1732,10 @@ pub struct DevDebug {
     /// Both presets with the Game context next to the microphone
     #[serde(default)]
     pub le_game_context: bool,
+    /// Without low latency, the Game context next to the microphone for one
+    /// stereo headset of any controller, not only Qualcomm's
+    #[serde(default)]
+    pub le_mic_game_any_chip: bool,
     /// A stream with the microphone that failed is retried without it on
     /// the same link
     pub le_mic_retry_same_link: bool,
@@ -1866,6 +1894,39 @@ pub struct Settings {
     /// values let the desktop show through the glass
     #[serde(default = "glass_opacity_full")]
     pub glass_opacity: u8,
+    /// The KikuLink Island: a compact overlay on the desktop with the
+    /// stream's values
+    #[serde(default)]
+    pub island_enabled: bool,
+    /// The island opens by itself for a moment when the stream connects,
+    /// disconnects or changes codec (on by default)
+    #[serde(default = "yes")]
+    pub island_peek: bool,
+    /// The values the island shows: "bitrate", "graph", "codec", "battery",
+    /// "latency", "loss"
+    #[serde(default = "default_island_metrics")]
+    pub island_metrics: Vec<String>,
+    /// The screen (Windows device name) the island appears on; absent: the
+    /// primary screen, or wherever it was dragged
+    #[serde(default)]
+    pub island_display: Option<String>,
+    /// The island's top-left on the desktop in physical pixels; absent: the
+    /// top center of the primary screen
+    #[serde(default)]
+    pub island_x: Option<i32>,
+    #[serde(default)]
+    pub island_y: Option<i32>,
+    /// Global hotkey that toggles the island's card ("" = none)
+    #[serde(default)]
+    pub island_hotkey: String,
+    /// The island menu's buttons: action ids in the order chosen, at most
+    /// 20 (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
+    #[serde(default = "default_island_menu")]
+    pub island_menu: Vec<String>,
+    /// Keep the island above every app (fullscreen games and the app's
+    /// own window included) instead of stepping aside for them
+    #[serde(default = "yes")]
+    pub island_always_on_top: bool,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,
@@ -2484,6 +2545,62 @@ pub struct LinkSample {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub voice_rx: Option<VoiceRxCounters>,
+    /// The A2DP sink tool's reception, while the tool is on (developer
+    /// mode); also without a stream to headphones
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub sink: Option<Box<SinkSample>>,
+}
+
+/// The A2DP sink tool's reception in a link sample: the received stream
+/// and the radio readings of the source's link
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
+pub struct SinkSample {
+    /// Media bytes and packets received per second (L2CAP payload: RTP and
+    /// media headers included)
+    pub bytes_per_second: f64,
+    pub packets_per_second: f64,
+    /// SinkState's counters as last reported (about once a second; since
+    /// the codec was configured): the UI takes differences
+    #[ts(type = "number")]
+    pub packets: u64,
+    #[ts(type = "number")]
+    pub lost: u64,
+    #[ts(type = "number")]
+    pub late: u64,
+    #[ts(type = "number")]
+    pub errors: u64,
+    /// SinkState's buffer and clock correction as last reported
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub buffer_ms: Option<u32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub drift_ppm: Option<i32>,
+    /// The source's link, as LinkSample's: RSSI, channels in use and which
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub rssi: Option<i8>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub afh_in_use: Option<u32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub afh_map: Option<Vec<u8>>,
+    /// Share of the air time the received stream takes, reply slots
+    /// included: an estimate as LinkSample.airtime's, from the packets and
+    /// bytes received on the packet types the source's features allow.
+    /// Retransmissions are not seen. None while nothing arrives.
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub airtime: Option<f64>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub acl_packet: Option<AclPacket>,
+    /// The tool receives on the adapter of the stream to headphones: its
+    /// air time adds to theirs (false: on an adapter of its own)
+    #[serde(default)]
+    pub same_adapter: bool,
 }
 
 /// The connected device's Bluetooth chip, as its controller reports it
@@ -3509,14 +3626,22 @@ pub enum Method {
     /// `adapter`: an AdapterInfo::instance_id to receive on a second
     /// adapter, in a process of its own ("" the adapter of the stream to
     /// headphones); another one while on starts the tool again there.
-    /// -> SinkState. Errors developer_only; sink.failed with
-    /// error.sink_adapter_unavailable or error.sink_adapter_in_use.
+    /// `codecs`: the codec keys offered to a source ("sbc", "aac", "aptx",
+    /// "aptxhd", "aptxll", "faststream", "opus", "opus05", "ssc"; SBC
+    /// always); absent: all but "opus". Others while on start the tool
+    /// again with them.
+    /// -> SinkState. Errors developer_only, bad_params (a codec the tool
+    /// does not offer); sink.failed with error.sink_adapter_unavailable or
+    /// error.sink_adapter_in_use.
     #[serde(rename = "sink.start")]
     SinkStart {
         #[serde(default)]
         output: String,
         #[serde(default)]
         adapter: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        codecs: Option<Vec<String>>,
     },
     /// Turns the A2DP sink tool off: a connected device is disconnected,
     /// the PC can no longer be found -> null
@@ -3537,6 +3662,16 @@ pub enum Method {
     /// them -> OutputState[]
     #[serde(rename = "outputs.offset")]
     OutputsOffset { address: String, ms: i32 },
+    /// The codec for them (a key as OutputState.codecs lists them; null or
+    /// "auto": Auto); a stream they play starts again with it ->
+    /// OutputState[]. Errors outputs.codec (unknown key)
+    #[serde(rename = "outputs.codec")]
+    OutputsCodec {
+        address: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        codec: Option<String>,
+    },
     /// The microphone test: records the headset microphone of the classic
     /// stream (the voice link opens for it, the stream first starts again
     /// on a stack without voice) -> MicTestState. Errors
@@ -4010,6 +4145,9 @@ pub struct SinkState {
     /// one of the stream to headphones
     #[serde(default)]
     pub adapter: String,
+    /// The codecs offered to a source (sink.start's `codecs`, as keys)
+    #[serde(default)]
+    pub codecs: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -4035,6 +4173,14 @@ pub struct OutputState {
     pub offset_ms: i32,
     /// How much later it gets the audio to play in step (ms)
     pub added_ms: u32,
+    /// The codec chosen for it ("aac", ...); null: Auto, which `codec`
+    /// shows the result of
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub codec_choice: Option<String>,
+    /// The codecs it lists that can be used (keys), known once it connected
+    #[serde(default)]
+    pub codecs: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -4629,6 +4775,7 @@ pub enum ProcessRole {
     Core,
     CoreService,
     Ui,
+    Island,
     StreamWorker,
     SessionAgent,
     HidGuard,
@@ -4767,12 +4914,9 @@ mod tests {
         // Switched off: the strength is 0 whatever was saved
         let off =
             read(serde_json::json!({"gain_db": 6, "noise_suppression": false, "suppression": 70, "gate_db": -50}));
-        assert_eq!(off, MicProcessing { enabled: true, gain_db: 6, suppression: 0, gate_db: -50 });
+        assert_eq!(off, MicProcessing { enabled: true, gain_db: 6, suppression: 0, gate_db: -50, compressor: 0 });
         let on = read(serde_json::json!({"noise_suppression": true, "suppression": 70}));
-        assert_eq!(
-            on,
-            MicProcessing { enabled: true, gain_db: 0, suppression: 70, gate_db: MicProcessing::GATE_OFF_DB }
-        );
+        assert_eq!(on, MicProcessing { suppression: 70, enabled: true, ..MicProcessing::default() });
         // Saved before the switch over all of it: on when anything was set
         let nothing =
             read(serde_json::json!({"gain_db": 0, "noise_suppression": false, "suppression": 100, "gate_db": -80}));
@@ -4782,10 +4926,16 @@ mod tests {
         // Without the switch: the strength as saved, none at all is off
         assert_eq!(read(serde_json::json!({"suppression": 40})).suppression, 40);
         assert_eq!(read(serde_json::json!({})), MicProcessing::default());
+        // Saved before the compressor: off; saved with it alone: on
+        assert_eq!(read(serde_json::json!({"enabled": true, "gain_db": 6})).compressor, 0);
+        assert!(read(serde_json::json!({"compressor": 40})).enabled);
         // The switch as saved, off with values kept
-        let now = MicProcessing { enabled: false, gain_db: -3, suppression: 55, gate_db: -40 };
+        let now = MicProcessing { enabled: false, gain_db: -3, suppression: 55, gate_db: -40, compressor: 30 };
         let j = serde_json::to_value(now).unwrap();
-        assert_eq!(j, serde_json::json!({"enabled": false, "gain_db": -3, "suppression": 55, "gate_db": -40}));
+        assert_eq!(
+            j,
+            serde_json::json!({"enabled": false, "gain_db": -3, "suppression": 55, "gate_db": -40, "compressor": 30})
+        );
         assert_eq!(read(j), now);
     }
 

@@ -17,7 +17,7 @@ use win_sys::service_query::{ServiceDetail, ServiceRunState};
 use crate::state::CoreState;
 
 /// Executables that belong to KikuLink and are safe to inspect or manage.
-pub const KIKULINK_EXES: &[&str] = &["kikulink-core.exe", "kikulink.exe", "kikulink-driver.exe"];
+pub const KIKULINK_EXES: &[&str] = &["kikulink-core.exe", "kikulink.exe", "kikulink-driver.exe", "kikulink-island.exe"];
 
 const TERMINATE_WAIT_MS: u32 = 2000;
 
@@ -314,13 +314,14 @@ fn role_sort_key(role: ProcessRole) -> u8 {
         ProcessRole::CoreService => 0,
         ProcessRole::Core => 1,
         ProcessRole::Ui => 2,
-        ProcessRole::StreamWorker => 3,
-        ProcessRole::SessionAgent => 4,
-        ProcessRole::HidGuard => 5,
-        ProcessRole::InputHelper => 6,
-        ProcessRole::RequestHelper => 7,
-        ProcessRole::ServiceSetup => 8,
-        ProcessRole::Orphan => 9,
+        ProcessRole::Island => 3,
+        ProcessRole::StreamWorker => 4,
+        ProcessRole::SessionAgent => 5,
+        ProcessRole::HidGuard => 6,
+        ProcessRole::InputHelper => 7,
+        ProcessRole::RequestHelper => 8,
+        ProcessRole::ServiceSetup => 9,
+        ProcessRole::Orphan => 10,
     }
 }
 
@@ -401,6 +402,23 @@ fn classify_process(raw: &ProcessDetails, live_pids: &HashSet<u32>, ctx: &Classi
             is_orphan: false,
             can_terminate: false,
             can_restart: true,
+            worker_id: None,
+            adapter_id: None,
+        };
+    }
+    if raw.exe.eq_ignore_ascii_case("kikulink-island.exe") {
+        // The island is the window process' child (it watches that pid and
+        // ends with it): while its parent lives it is a managed process,
+        // restarted from the Processes screen instead of terminated (the
+        // window starts it again at once); without one it is a leftover
+        // pill to clean up like any other orphan
+        let parent_alive = live_pids.contains(&raw.parent_pid);
+        return Classification {
+            role: if parent_alive { ProcessRole::Island } else { ProcessRole::Orphan },
+            is_primary: false,
+            is_orphan: !parent_alive,
+            can_terminate: !parent_alive,
+            can_restart: parent_alive,
             worker_id: None,
             adapter_id: None,
         };
@@ -677,11 +695,13 @@ mod tests {
             raw_proc(203, 1, "kikulink-core.exe", Some(r#""C:\KikuLink\kikulink-core.exe" --agent"#)),
             raw_proc(204, 1, "kikulink-core.exe", Some(r#""C:\KikuLink\kikulink-core.exe" --service-setup update"#)),
             raw_proc(205, 1, "kikulink-core.exe", Some(r#""C:\KikuLink\kikulink-core.exe" --background"#)),
+            raw_proc(206, 101, "kikulink-island.exe", Some(r#""C:\KikuLink\kikulink-island.exe" --parent 101"#)),
+            raw_proc(207, 9999, "kikulink-island.exe", Some(r#""C:\KikuLink\kikulink-island.exe" --parent 9999"#)),
         ];
         let tracker = ProcessTracker::default();
         let report = tracker.build_report(Instant::now(), 1_700_000_060_000, raw, &ctx);
 
-        assert_eq!(report.orphan_count, 3);
+        assert_eq!(report.orphan_count, 4);
         let by_pid: HashMap<u32, AppProcessInfo> = report.processes.into_iter().map(|p| (p.pid, p)).collect();
 
         assert_eq!(by_pid[&100].role, ProcessRole::Core);
@@ -702,6 +722,13 @@ mod tests {
         assert_eq!(by_pid[&204].role, ProcessRole::ServiceSetup);
         assert!(!by_pid[&204].can_terminate);
         assert_eq!(by_pid[&205].role, ProcessRole::Orphan);
+
+        // The island with its window process alive is managed (restarted,
+        // not terminated); without it, it is a leftover pill to clean up
+        assert_eq!(by_pid[&206].role, ProcessRole::Island);
+        assert!(!by_pid[&206].is_orphan && by_pid[&206].can_restart && !by_pid[&206].can_terminate);
+        assert_eq!(by_pid[&207].role, ProcessRole::Orphan);
+        assert!(by_pid[&207].is_orphan && by_pid[&207].can_terminate);
     }
 
     #[test]

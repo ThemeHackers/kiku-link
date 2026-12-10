@@ -14,6 +14,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
@@ -250,6 +251,17 @@ impl ProcessWatch {
         let r = unsafe { WaitForSingleObject(HANDLE(self.handle.as_raw_handle()), 0) };
         r == WAIT_OBJECT_0
     }
+}
+
+/// True while the machine runs on battery (no AC adapter attached), so a
+/// background surface can slow its timers down. False when on AC power or
+/// when the status cannot be read (a desktop reports AC)
+pub fn on_battery_power() -> bool {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: GetSystemPowerStatus only fills the struct it is given
+    let ok = unsafe { GetSystemPowerStatus(&mut status) }.is_ok();
+    // ACLineStatus: 0 = offline (battery), 1 = online (AC), 255 = unknown
+    ok && status.ACLineStatus == 0
 }
 
 /// Windows build number, e.g. 19045 or 26100. Uses RtlGetVersion, which

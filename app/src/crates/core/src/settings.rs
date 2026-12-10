@@ -93,6 +93,65 @@ pub const GLASS_OPACITY_MIN: u8 = 40;
 fn default_glass_opacity() -> u8 {
     100
 }
+/// The values the KikuLink Island offers
+pub const ISLAND_METRICS: [&str; 6] = ["bitrate", "graph", "codec", "battery", "latency", "loss"];
+fn default_island_metrics() -> Vec<String> {
+    vec!["bitrate".into(), "graph".into()]
+}
+/// Known values only, once each, in the order the user chose them
+pub fn normalize_island_metrics(metrics: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for m in metrics {
+        if ISLAND_METRICS.contains(&m.as_str()) && !out.iter().any(|o| o == m) {
+            out.push(m.clone());
+        }
+    }
+    out
+}
+
+/// The buttons the island's menu can hold, in catalog order (the island
+/// process renders them in the order chosen; see ISLAND_MENU_ACTIONS in
+/// the island crate for what each one does)
+pub const ISLAND_MENU_ACTIONS: [&str; 20] = [
+    "main",
+    "diagnostics",
+    "settings",
+    "codecs",
+    "devices",
+    "processes",
+    "flyout",
+    "eq_next",
+    "eq_toggle",
+    "mic_toggle",
+    "disconnect",
+    "reconnect",
+    "resync",
+    "ll_toggle",
+    "output_next",
+    "volume_mixer",
+    "peek_toggle",
+    "island_top",
+    "restart_island",
+    "off",
+];
+fn default_island_menu() -> Vec<String> {
+    ["main", "diagnostics", "eq_next", "mic_toggle", "disconnect", "output_next", "off"]
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+}
+/// Known buttons only, once each, in the order the user chose them, at
+/// most 20 (the menu's own cap)
+pub fn normalize_island_menu(menu: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for m in menu {
+        if ISLAND_MENU_ACTIONS.contains(&m.as_str()) && !out.iter().any(|o| o == m) {
+            out.push(m.clone());
+        }
+    }
+    out.truncate(ISLAND_MENU_ACTIONS.len());
+    out
+}
 
 fn default_glass_tone() -> String {
     GLASS_TONE_NEUTRAL.into()
@@ -100,6 +159,7 @@ fn default_glass_tone() -> String {
 fn default_battery_low() -> u8 {
     20
 }
+
 fn default_true() -> bool {
     true
 }
@@ -228,6 +288,39 @@ pub struct Settings {
     /// default), lower values let the desktop show through the glass
     #[serde(default = "default_glass_opacity")]
     pub glass_opacity: u8,
+    /// The KikuLink Island: a compact overlay on the desktop with the
+    /// stream's values (off by default)
+    #[serde(default)]
+    pub island_enabled: bool,
+    /// The island opens by itself for a moment when the stream connects,
+    /// disconnects or changes its codec (on by default)
+    #[serde(default = "default_true")]
+    pub island_peek: bool,
+    /// The values the island shows: "bitrate", "graph", "codec", "battery",
+    /// "latency", "loss" (the Settings detail presets write these lists)
+    #[serde(default = "default_island_metrics")]
+    pub island_metrics: Vec<String>,
+    /// The screen (Windows device name, e.g. `\\.\DISPLAY2`) the island
+    /// appears on; absent: the primary screen, or wherever it was dragged
+    #[serde(default)]
+    pub island_display: Option<String>,
+    /// Its top-left on the desktop in physical pixels; absent: top center
+    #[serde(default)]
+    pub island_x: Option<i32>,
+    #[serde(default)]
+    pub island_y: Option<i32>,
+    /// Global hotkey that toggles the island's card ("" = none): spec like
+    /// "ctrl+alt+i", registered by the island process itself
+    #[serde(default)]
+    pub island_hotkey: String,
+    /// The island menu's buttons: action ids (see ISLAND_MENU_ACTIONS) in
+    /// the order chosen, at most 20
+    #[serde(default = "default_island_menu")]
+    pub island_menu: Vec<String>,
+    /// Keep the island above every app (fullscreen games and the app's
+    /// own window included) instead of stepping aside for them
+    #[serde(default = "default_true")]
+    pub island_always_on_top: bool,
 
     pub start_with_windows: bool,
     pub start_minimized: bool,
@@ -587,6 +680,9 @@ pub struct DevDebug {
     /// preset with the Game context next to the microphone preset
     /// (Conversational), as a whole or the usual way (issue #743)
     pub le_game_context: bool,
+    /// Without low latency, the Game context next to the microphone for one
+    /// stereo headset of any controller, not only Qualcomm's (issue #799)
+    pub le_mic_game_any_chip: bool,
     /// A stream with the microphone that failed is retried without it on
     /// the same link instead of a new one
     pub le_mic_retry_same_link: bool,
@@ -719,6 +815,15 @@ impl Default for Settings {
             glass_backdrop: default_glass_backdrop(),
             glass_tone: default_glass_tone(),
             glass_opacity: default_glass_opacity(),
+            island_enabled: false,
+            island_peek: true,
+            island_metrics: default_island_metrics(),
+            island_display: None,
+            island_x: None,
+            island_y: None,
+            island_hotkey: String::new(),
+            island_menu: default_island_menu(),
+            island_always_on_top: true,
             start_with_windows: false,
             start_minimized: false,
             minimize_to_tray: true,
@@ -845,7 +950,11 @@ impl Settings {
                 s.glass_backdrop = normalize_glass_backdrop(&s.glass_backdrop).into();
                 s.glass_tone = normalize_glass_tone(&s.glass_tone).into();
                 s.glass_opacity = normalize_glass_opacity(s.glass_opacity);
+                s.island_metrics = normalize_island_metrics(&s.island_metrics);
+                s.island_menu = normalize_island_menu(&s.island_menu);
                 s.ui_idle_exit_minutes = normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
+                // The island only ever returns to the top center (no edge choice)
+                s.other.remove("island_edge");
                 s.other.remove("mute_output");
                 // No longer a choice (issue #86)
                 s.other.remove("remember_volume");

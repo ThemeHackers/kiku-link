@@ -178,6 +178,7 @@ pub use le::modules::asha::{
     UUID_VOLUME as ASHA_VOLUME, level_of_volume as asha_level_of_volume, volume_of_level as asha_volume_of_level,
 };
 pub use le::modules::csip::{forget_stored_file as le_forget_stored_sirk, stored_sets as le_stored_sets};
+pub use le::modules::tmap_gmap::set_mic_game_any_chip;
 pub use le::{
     BroadcastLatency, BroadcastLayout, HearingAidAdvert, LeAddr, LeBroadcast, LeConfig, LeDeviceId, LeDeviceInfo,
     LeReconfigureError, LeRequest, LeScanResult, LeSduSink, LeStreamRequest, LeStreamStarted, LeStreamStats,
@@ -567,6 +568,9 @@ pub(crate) struct Controls {
     pub volume_request: AtomicI32,
     /// Volume to set when AVRCP connects, -1 keep the headphones' own
     pub restore_volume: AtomicI32,
+    /// HFP microphone gain (+VGM, 0..15) the voice link gets
+    /// ([`BtHost::set_mic_gain`]); the HFP default until set
+    pub mic_gain: AtomicU32,
     pub media_keys: AtomicBool,
     afh_policy: Mutex<String>,
     pub afh_version: AtomicU32,
@@ -804,6 +808,7 @@ impl BtHost {
             volume: AtomicI32::new(-1),
             volume_request: AtomicI32::new(-1),
             restore_volume: AtomicI32::new(-1),
+            mic_gain: AtomicU32::new(u32::from(voice::MIC_GAIN_DEFAULT)),
             media_keys: AtomicBool::new(true),
             afh_policy: Mutex::new("auto".into()),
             afh_version: AtomicU32::new(0),
@@ -3010,6 +3015,14 @@ impl BtHost {
     pub fn volume_is_zero(&self) -> impl Fn() -> bool + Send + 'static {
         let controls = self.controls.clone();
         move || controls.volume.load(Ordering::Acquire) == 0
+    }
+
+    /// HFP microphone gain (+VGM, 0..15) for the voice link: a link opened
+    /// later gets it, one that is up now at once
+    pub fn set_mic_gain(&self, gain: u8) {
+        tracing::debug!("microphone gain request: {gain}");
+        self.controls.mic_gain.store(u32::from(gain.min(15)), Ordering::Release);
+        self.post(|app, stack| app.sync_microphone_gain(stack));
     }
 
     /// Sets the headphones' volume; while one request is in flight, newer

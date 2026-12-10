@@ -535,7 +535,7 @@ fn mic_presets_map_and_match_round_trip() {
     assert_eq!(matching_mic_preset(&mic_preset_values(MicPreset::Natural)), MicPreset::Natural);
     assert_eq!(matching_mic_preset(&mic_preset_values(MicPreset::Gaming)), MicPreset::Gaming);
     assert_eq!(matching_mic_preset(&mic_preset_values(MicPreset::Meeting)), MicPreset::Meeting);
-    let custom = MicProcessing { enabled: true, gain_db: 2, suppression: 50, gate_db: -50 };
+    let custom = MicProcessing { enabled: true, gain_db: 2, suppression: 50, gate_db: -50, compressor: 0 };
     assert_eq!(matching_mic_preset(&custom), MicPreset::Custom);
 }
 

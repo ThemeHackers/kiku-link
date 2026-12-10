@@ -1366,15 +1366,26 @@ headset microphone and plays it back to the headphones.
   - the emulator run of the test (only unit tests and the UI test);
   - hardware.
 
-## Microphone processing (gain, noise suppression, gate)
+## Microphone processing (gain, noise suppression, gate, compressor)
 
 A chain on the decoded microphone, before apps get it: gain -> noise
-suppression -> noise gate -> limiter (ceiling -1 dBFS). The chain comes from
+suppression -> noise gate -> compressor -> limiter (ceiling -1 dBFS). The
+compressor takes one amount: a higher amount lowers the threshold (-12 to
+-30 dB), raises the ratio (1.5 to 8) and adds make-up gain, so full scale
+stays put and quieter speech comes up. The compressor adds no delay. The chain comes from
 Easy-MIC-Booster (same author, MIT OR Apache-2.0).
 
 - Off by default.
 - With everything off, the samples are not touched: no float conversion,
   bit-identical (unit tested).
+- **The headphones' own gain**: the same `gain_db` also sets the HFP
+  microphone gain (+VGM, 0..15), so the Gain slider turns the headset's
+  microphone down as well: 0 dB is the HFP default 9, -12 dB is 0 and
+  +24 dB is 15 (`bt_host::voice::mic_gain_from_db`); off keeps the default 9.
+  - `BtHost::set_mic_gain` sends it to the running voice link, and a link
+    opening later gets the stored one as it comes up.
+  - Before this, every link was pinned at `+VGM=15` (the maximum), which
+    made the microphone very loud and clipped on headsets with a loud one.
 
 ### Setting
 
@@ -1386,10 +1397,12 @@ Easy-MIC-Booster (same author, MIT OR Apache-2.0).
 | `gain_db` | -12..24 |
 | `suppression` | 0 (off)..100 % |
 | `gate_db` | -80 (off)..-20 |
+| `compressor` | 0 (off)..100 % |
 
 - Written to profiles.json only when not all off. `merge_profile` clamps.
 - An older file's `noise_suppression: false` reads as suppression 0. A file
-  without `enabled` is on when any value was set.
+  without `enabled` is on when any value was set. A missing
+  `compressor` reads as 0 (off).
 - **Live changes**: a `profile.save` that changes only `mic_processing`
   (`only_mic_processing_differs`) keeps the stream.
   - `Service::set_mic_processing` stores it in the running request and in

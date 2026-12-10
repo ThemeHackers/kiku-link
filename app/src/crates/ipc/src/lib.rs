@@ -186,6 +186,7 @@ mod tests {
         ClientMessage::export_all(&cfg).unwrap();
         ServerMessage::export_all(&cfg).unwrap();
         LinkSample::export_all(&cfg).unwrap();
+        SinkSample::export_all(&cfg).unwrap();
         AudioDevice::export_all(&cfg).unwrap();
         AudioApp::export_all(&cfg).unwrap();
         MixerApp::export_all(&cfg).unwrap();

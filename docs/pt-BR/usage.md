@@ -204,6 +204,7 @@ O botão de microfone ao lado da linha:
 | **Ganho** | De -12 a +24 dB. Um limitador evita que o microfone amplificado sature |
 | **Supressão de ruído** | Remove ruídos de fundo constantes, como um ventilador ou um zumbido. Adiciona cerca de 20 ms de atraso |
 | **Noise gate** | Silencia o microfone enquanto o som fica abaixo do nível escolhido |
+| **Compressor** | Equilibra o volume da sua voz: os trechos baixos ficam mais altos e os altos, mais baixos. Quanto maior o valor, mais forte o efeito |
 
 O teste de **Microfone** em **Diagnóstico** grava o microfone do jeito que os aplicativos o ouvem.
 
@@ -259,9 +260,9 @@ A tela Diagnóstico mostra o desempenho da conexão e reúne o que um relatório
 
 | Guia ou ferramenta | O que mostra |
 |:-------------------|:-------------|
-| **Qualidade da conexão** | Durante a transmissão: taxa de bits, pacotes, descartes, fila de envio, atraso informado, tempo de rádio, sinal e canais AFH (consulte [Qualidade da conexão e AFH](#link-quality)). Com o microfone do headset aberto, mostra também a conexão de chamada e um cartão **Microfone** |
+| **Qualidade da conexão** | Durante a transmissão: taxa de bits, pacotes descartados, fila de envio, atraso informado, tempo de rádio, sinal e canais AFH (consulte [Qualidade da conexão e AFH](#link-quality)). Com o microfone do headset aberto, mostra também a conexão de chamada e um cartão **Microfone** |
 | **Rádio** | Quais dos 79 canais Bluetooth a conexão usa, com os canais Wi-Fi e dicas para uma conexão mais limpa (consulte [A guia Rádio](advanced#radio-tab)) |
-| **Detalhes do codec** | Durante a transmissão: o payload de mídia e os quadros do codec, e o que o dispositivo anuncia ao lado do que está em uso |
+| **Detalhes do codec** | No modo de desenvolvedor, durante a transmissão: o payload de mídia e os quadros do codec, e o que o dispositivo anuncia ao lado do que está em uso |
 | **Microfone** | Testa o microfone do headset de um dispositivo clássico: **Gravar** grava até 10 segundos, e **Reproduzir** reproduz a gravação nos fones. Ainda não funciona com LE Audio |
 | **Fluxo de conexão** | As onze etapas da última tentativa de conexão, cada uma marcada como OK, Aviso ou Falha. **Copiar fluxo** copia o fluxo |
 | **Registro** | O registro em tempo real, filtrado por nível, por texto ou pela tentativa atual. **Abrir pasta de registros** abre os arquivos de registro, que não ocultam nenhum dado |

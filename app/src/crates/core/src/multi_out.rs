@@ -17,10 +17,16 @@
 //! not. The stream's own headphones are delayed too when a further one
 //! plays later than they do: the stream then has one pause of that length.
 //!
-//! One radio carries every stream. Nothing here shares the air time out:
-//! each stream's queue fills when the radio cannot keep up, and its ABR
-//! (where the codec has one) and its stale-audio drops act on it as with a
-//! single stream. docs/advanced.md states the limit.
+//! One radio carries every stream, so Auto keeps a further headphone's
+//! codec modest ([`auto_codec`], [`Budget`]): the stream's codec where it is
+//! a modest one (the same codec also plays with about the same delay), else
+//! AAC, aptX Adaptive under ABR, aptX or SBC, each at a moderate bit rate;
+//! never aptX HD, LDAC or another high-rate codec. One that keeps dropping
+//! packets ([`DropWatch`]) steps down once to [`Budget::Low`] (a new
+//! connection). A codec chosen for a headphone ([`MultiOut::set_codec`]) is
+//! used as it is. Each stream's queue still fills when the radio cannot keep
+//! up, and its ABR (where the codec has one) and its stale-audio drops act on
+//! it as with a single stream. docs/advanced.md states the limit.
 //!
 //! None of this runs unless a headphone was added: the stream's capture then
 //! goes to its encoder exactly as before.
@@ -34,6 +40,8 @@ use std::time::{Duration, Instant};
 use audio_capture::{Format, SampleFormat};
 use bt_host::BtHost;
 use bt_host::stats::LinkStats;
+use codec::CodecKind;
+use codec::caps::RemoteCaps;
 use pipeline::{BufferPreset, CaptureInput, InputFormat, Pipeline, PipelineConfig, SampleType};
 
 use crate::stream::StreamRequest;
@@ -44,6 +52,107 @@ pub const MAX_OUTPUTS: usize = bt_host::outputs::MAX_OUTPUTS;
 pub const MAX_OFFSET_MS: i32 = 500;
 /// The pause before a headphone that went away is looked for again
 const RETRY: Duration = Duration::from_secs(5);
+/// The pause before a headphone connects again for another codec (its
+/// link going down first)
+const RESTART_PAUSE: Duration = Duration::from_millis(1500);
+/// How often a headphone's figures are logged and its drops looked at
+const WATCH_WINDOW: Duration = Duration::from_secs(5);
+
+/// What Auto keeps a further headphone's stream to. Several streams share
+/// one radio: classic Bluetooth carries roughly 1 to 1.4 Mbit/s in practice,
+/// less with interference, and each link also needs its polls and
+/// retransmissions. Three streams of 200 to 380 kbps leave room for that;
+/// aptX HD (576 kbps) or LDAC (330 to 990) beside two others do not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Budget {
+    /// AAC at 192 kbps, aptX Adaptive under ABR from its middle level (318
+    /// to 364 kbps), aptX (352 / 384 kbps), SBC at bitpool 35 (229 / 249
+    /// kbps)
+    #[default]
+    Modest,
+    /// After sustained drops: AAC at 128 kbps or SBC at bitpool 29 (196 /
+    /// 213 kbps)
+    Low,
+}
+
+impl Budget {
+    /// The codecs Auto takes, best first
+    fn codecs(self) -> &'static [CodecKind] {
+        match self {
+            Budget::Modest => &[CodecKind::Aac, CodecKind::AptxAdaptive, CodecKind::Aptx, CodecKind::Sbc],
+            Budget::Low => &[CodecKind::Aac, CodecKind::Sbc],
+        }
+    }
+
+    /// AAC's bit rate at most (bps)
+    pub(crate) fn aac_bitrate(self) -> u32 {
+        match self {
+            Budget::Modest => 192_000,
+            Budget::Low => 128_000,
+        }
+    }
+
+    /// SBC's bitpool (joint stereo; the sink's range still applies)
+    pub(crate) fn sbc_bitpool(self) -> u8 {
+        match self {
+            Budget::Modest => 35,
+            Budget::Low => 29,
+        }
+    }
+}
+
+/// How a further headphone's codec is picked ([`crate::stream::extra_codec`])
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ExtraPick {
+    /// Chosen for it (None: Auto)
+    pub choice: Option<CodecKind>,
+    /// The stream's own codec
+    pub primary: Option<CodecKind>,
+    pub budget: Budget,
+}
+
+/// Auto's codec for a further headphone that lists `remote`: the stream's
+/// (`primary`) where it is within the budget and listed, else the first of
+/// the budget's codecs it lists. None when it lists none of them (every
+/// sink lists SBC).
+pub(crate) fn auto_codec(remote: &RemoteCaps, primary: Option<CodecKind>, budget: Budget) -> Option<CodecKind> {
+    let usable = |k: CodecKind| k.available() && remote.has(k);
+    let list = budget.codecs();
+    primary.filter(|&p| list.contains(&p) && usable(p)).or_else(|| list.iter().copied().find(|&k| usable(k)))
+}
+
+/// A headphone that keeps dropping packets: [`DropWatch::BAD_WINDOWS`]
+/// windows in a row (not the first one, which holds the start) each with at
+/// least [`DropWatch::MIN_DROPS`] packets dropped and
+/// [`DropWatch::PERCENT`] % of those sent or dropped
+#[derive(Debug, Default)]
+struct DropWatch {
+    sent: u64,
+    dropped: u64,
+    windows: u32,
+    bad: u32,
+}
+
+impl DropWatch {
+    const BAD_WINDOWS: u32 = 3;
+    const MIN_DROPS: u64 = 10;
+    const PERCENT: u64 = 2;
+
+    fn new(sent: u64, dropped: u64) -> DropWatch {
+        DropWatch { sent, dropped, ..Default::default() }
+    }
+
+    /// The totals at the end of a window; true when it keeps dropping
+    fn window(&mut self, sent: u64, dropped: u64) -> bool {
+        let ds = sent.saturating_sub(self.sent);
+        let dd = dropped.saturating_sub(self.dropped);
+        (self.sent, self.dropped) = (sent, dropped);
+        self.windows += 1;
+        let bad = self.windows > 1 && dd >= Self::MIN_DROPS && dd * 100 >= (ds + dd) * Self::PERCENT;
+        self.bad = if bad { self.bad + 1 } else { 0 };
+        self.bad >= Self::BAD_WINDOWS
+    }
+}
 
 /// What a further headphone is doing
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -83,6 +192,10 @@ pub struct OutputStatus {
     pub offset_ms: i32,
     /// How much later it gets the audio than it would alone, ms
     pub added_ms: u32,
+    /// The codec chosen for it (None: Auto)
+    pub choice: Option<CodecKind>,
+    /// The codecs it lists that can be used, once it connected
+    pub codecs: Vec<CodecKind>,
 }
 
 struct Worker {
@@ -105,6 +218,8 @@ impl Worker {
 struct Attached {
     host: Arc<BtHost>,
     req: StreamRequest,
+    /// The stream's own codec
+    codec: CodecKind,
     /// The capture's rate and channels (the encoders' input)
     rate: u32,
     channels: u32,
@@ -183,6 +298,24 @@ impl MultiOut {
         false
     }
 
+    /// The codec of a headphone added (None: Auto); its stream starts again
+    /// with it
+    pub fn set_codec(&self, addr: [u8; 6], choice: Option<CodecKind>) -> bool {
+        let s = self.lock();
+        for (st, _) in &s.wanted {
+            if let Ok(mut st) = st.lock()
+                && st.addr == addr
+            {
+                if st.choice != choice {
+                    tracing::info!("more headphones: codec {}", choice.map_or("Auto", |k| k.name()));
+                }
+                st.choice = choice;
+                return true;
+            }
+        }
+        false
+    }
+
     /// The headphones added, in order
     pub fn status(&self) -> Vec<OutputStatus> {
         self.lock().wanted.iter().filter_map(|(st, _)| st.lock().ok().map(|s| s.clone())).collect()
@@ -207,11 +340,13 @@ impl MultiOut {
         &self,
         host: Arc<BtHost>,
         req: &StreamRequest,
+        codec: CodecKind,
         format: Format,
         events: std::sync::mpsc::Sender<crate::service::ServiceEvent>,
     ) -> AttachGuard {
         let channels = u32::from(format.channels).min(2);
-        let attached = Attached { host: host.clone(), req: req.clone(), rate: format.sample_rate, channels, events };
+        let attached =
+            Attached { host: host.clone(), req: req.clone(), codec, rate: format.sample_rate, channels, events };
         let mut s = self.lock();
         let primary = req.device;
         {
@@ -306,6 +441,9 @@ fn run(a: &Attached, addr: [u8; 6], status: &Mutex<OutputStatus>, offset: &Arc<A
         }
     };
     let mut failures = 0u32;
+    // Auto's budget: lowered once for good when the headphone keeps
+    // dropping, back to Modest only with another codec chosen
+    let mut budget = (Budget::Modest, None);
     while !stopped() {
         set_phase(a, status, |s| s.phase = OutputPhase::Connecting);
         let out = match a.host.output_connect(addr) {
@@ -321,21 +459,28 @@ fn run(a: &Attached, addr: [u8; 6], status: &Mutex<OutputStatus>, offset: &Arc<A
             }
         };
         let slot = out.slot;
-        let played = play(a, out, status, offset, stop);
+        let played = play(a, out, status, offset, stop, &mut budget);
         a.host.output_close(slot);
+        let restart = matches!(played, Ok(End::Restart));
         set_phase(a, status, |s| {
-            s.phase = OutputPhase::Missing;
+            s.phase = if restart { OutputPhase::Connecting } else { OutputPhase::Missing };
             s.codec = None;
             s.added_ms = 0;
         });
         match played {
-            Ok(()) => failures = 0,
+            Ok(_) => failures = 0,
             Err(e) => {
                 failures += 1;
                 tracing::warn!("more headphones: output {}: {e}", slot + 1);
             }
         }
-        if !stopped() {
+        if stopped() {
+            break;
+        }
+        if restart {
+            tracing::info!("more headphones: output {} connecting again for its codec", slot + 1);
+            pause(RESTART_PAUSE);
+        } else {
             tracing::info!("more headphones: output {} went away, looking for it again", slot + 1);
             pause(RETRY);
         }
@@ -345,17 +490,42 @@ fn run(a: &Attached, addr: [u8; 6], status: &Mutex<OutputStatus>, offset: &Arc<A
     }
 }
 
-/// Sets up and plays one connection until it ends or the worker stops
+/// How a connection ended
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// The headphones went away, or the worker stops
+    Gone,
+    /// Another codec: connect again at once
+    Restart,
+}
+
+/// Sets up and plays one connection until it ends, the worker stops, or
+/// its codec is to change (another one chosen, or Auto stepping down)
 fn play(
     a: &Attached,
     out: bt_host::outputs::OutputStream,
     status: &Mutex<OutputStatus>,
     offset: &Arc<AtomicI32>,
     stop: &AtomicBool,
-) -> Result<(), String> {
+    budget: &mut (Budget, Option<CodecKind>),
+) -> Result<End, String> {
     let slot = out.slot;
     let n = slot + 1;
-    let (config, mut enc) = crate::stream::extra_codec(&a.host, &a.req, &out.caps, a.rate, a.channels)?;
+    let codecs: Vec<CodecKind> = CodecKind::ALL
+        .into_iter()
+        .filter(|&k| k.available() && out.caps.has(k) && (a.req.developer_codecs || !k.developer_only()))
+        .collect();
+    let mut choice = None;
+    set_phase(a, status, |s| {
+        s.codecs = codecs;
+        choice = s.choice;
+    });
+    if budget.1 != choice {
+        *budget = (Budget::Modest, choice);
+    }
+    let pick = ExtraPick { choice, primary: Some(a.codec), budget: budget.0 };
+    let (config, mut enc, auto_budget) =
+        crate::stream::extra_codec(&a.host, &a.req, &out.caps, a.rate, a.channels, pick)?;
     let kind = config.kind;
     let mtu = a.host.output_configure(slot, &config).map_err(|e| format!("{} not configured: {e:?}", kind.name()))?;
     enc.mtu = mtu;
@@ -402,10 +572,17 @@ fn play(
         s.bitrate_kbps = bitrate;
     });
     let mut last_log = Instant::now();
+    let mut watch = DropWatch::new(out.stats.packets_sent.load(Ordering::Relaxed), out.stats.dropped());
+    let mut end = End::Gone;
     while !stop.load(Ordering::Acquire) {
         std::thread::sleep(Duration::from_millis(100));
         let link = a.host.output_link(slot);
         if !link.connected || !link.streaming {
+            break;
+        }
+        if status.lock().is_ok_and(|s| s.choice != choice) {
+            tracing::info!("more headphones: output {n}: another codec chosen");
+            end = End::Restart;
             break;
         }
         let added = tap_added(slot);
@@ -417,16 +594,26 @@ fn play(
                 s.bitrate_kbps = k;
             }
         });
-        if last_log.elapsed() >= Duration::from_secs(5) {
+        if last_log.elapsed() >= WATCH_WINDOW {
             last_log = Instant::now();
             tracing::info!("more headphones: output {n}: {}", totals(&out.stats, added));
+            let dropping = watch.window(out.stats.packets_sent.load(Ordering::Relaxed), out.stats.dropped());
+            // Auto steps down once; a codec chosen stays
+            if dropping && auto_budget == Some(Budget::Modest) {
+                tracing::warn!(
+                    "more headphones: output {n} keeps dropping packets, Auto steps down to a lower bit rate"
+                );
+                budget.0 = Budget::Low;
+                end = End::Restart;
+                break;
+            }
         }
     }
     let added = tap_added(slot);
     tap_remove(slot);
     pipeline.stop();
     tracing::info!("more headphones: output {n} totals: codec {codec}, {}", totals(&out.stats, added));
-    Ok(())
+    Ok(end)
 }
 
 fn totals(stats: &LinkStats, added: u32) -> String {
@@ -782,6 +969,52 @@ mod tests {
         assert_eq!(added_delays(100, &[(100, 30)]), (0, vec![30]));
         // ...or sooner, the others then later
         assert_eq!(added_delays(100, &[(100, -30)]), (30, vec![0]));
+    }
+
+    #[test]
+    fn auto_takes_a_modest_codec_for_a_further_headphone() {
+        let mut remote = RemoteCaps::default();
+        remote.add_sbc(1);
+        // LDAC and aptX HD listed: never taken by Auto here
+        remote.add_vendor(2, &[0x2D, 0x01, 0, 0, 0xAA, 0x00, 0x3C, 0x07]);
+        remote.add_vendor(3, &[0xD7, 0, 0, 0, 0x24, 0x00, 0x32, 0, 0, 0, 0]);
+        assert_eq!(auto_codec(&remote, Some(CodecKind::Ldac), Budget::Modest), Some(CodecKind::Sbc));
+        remote.add_vendor(4, &[0x4F, 0, 0, 0, 0x01, 0x00, 0x32]);
+        let aptx = if CodecKind::Aptx.available() { CodecKind::Aptx } else { CodecKind::Sbc };
+        assert_eq!(auto_codec(&remote, None, Budget::Modest), Some(aptx));
+        // The stream's codec where it is a modest one, though aptX ranks higher
+        assert_eq!(auto_codec(&remote, Some(CodecKind::Sbc), Budget::Modest), Some(CodecKind::Sbc));
+        remote.add_aac(5);
+        let aac = if CodecKind::Aac.available() { CodecKind::Aac } else { aptx };
+        assert_eq!(auto_codec(&remote, Some(CodecKind::AptxHd), Budget::Modest), Some(aac));
+        // A lower budget: no aptX
+        let low = if CodecKind::Aac.available() { CodecKind::Aac } else { CodecKind::Sbc };
+        assert_eq!(auto_codec(&remote, Some(CodecKind::Aptx), Budget::Low), Some(low));
+        assert_eq!(auto_codec(&RemoteCaps::default(), None, Budget::Modest), None);
+    }
+
+    #[test]
+    fn sustained_drops_step_down_after_three_windows() {
+        let mut w = DropWatch::new(0, 0);
+        // The first window holds the start: not counted
+        assert!(!w.window(100, 50));
+        // 20 of 120 dropped: bad; a clean window starts the count again
+        assert!(!w.window(200, 70));
+        assert!(!w.window(300, 70));
+        assert!(!w.window(400, 90));
+        assert!(!w.window(500, 110));
+        assert!(w.window(600, 130));
+        // Few drops, or under 2 %, do not count
+        let mut w = DropWatch::new(0, 0);
+        w.window(0, 0);
+        for i in 1..=5 {
+            assert!(!w.window(i * 1000, i * 9));
+        }
+        let mut w = DropWatch::new(0, 0);
+        w.window(0, 0);
+        for i in 1..=5 {
+            assert!(!w.window(i * 1000, i * 15));
+        }
     }
 
     #[test]

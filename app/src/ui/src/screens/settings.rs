@@ -10,9 +10,12 @@ use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, WeakEntity, Window, div, px,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, WeakEntity,
+    Window, div, px,
 };
-use ipc::{Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings, SettingsApplied, Snapshot, UpdateState};
+use ipc::{
+    AudioApp, Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings, SettingsApplied, Snapshot, UpdateState,
+};
 use ui_model::i18n::{LANGUAGES, t, tm};
 use ui_model::t;
 
@@ -33,6 +36,62 @@ use std::path::{Path, PathBuf};
 const OPACITY_MIN: f32 = 40.;
 const OPACITY_MAX: f32 = 100.;
 const OPACITY_STEP: f32 = 5.;
+
+/// The values the KikuLink Island can show, and their labels (the
+/// per-value switches under the detail presets)
+const ISLAND_METRICS: [(&str, &str); 6] = [
+    ("bitrate", "ui.settings.island_bitrate"),
+    ("graph", "ui.settings.island_graph"),
+    ("codec", "ui.settings.island_codec"),
+    ("battery", "ui.settings.island_battery"),
+    ("latency", "ui.settings.island_latency"),
+    ("loss", "ui.settings.island_loss"),
+];
+
+/// Every button the island's menu can hold, and their labels (the menu
+/// shows the chosen ones, at most twenty — this catalog is the twenty)
+const ISLAND_MENU_BUTTONS: [(&str, &str); 20] = [
+    ("main", "island.menu_main"),
+    ("diagnostics", "island.menu_diagnostics"),
+    ("settings", "island.menu_settings"),
+    ("codecs", "island.menu_codecs"),
+    ("devices", "island.menu_devices"),
+    ("processes", "island.menu_processes"),
+    ("flyout", "island.menu_flyout"),
+    ("eq_next", "island.menu_eq_cycle"),
+    ("eq_toggle", "island.menu_eq_toggle"),
+    ("mic_toggle", "island.menu_mute_mic"),
+    ("disconnect", "island.menu_disconnect"),
+    ("reconnect", "island.menu_reconnect"),
+    ("resync", "island.menu_resync"),
+    ("ll_toggle", "island.menu_low_latency"),
+    ("output_next", "island.menu_output_next"),
+    ("volume_mixer", "island.menu_volume_mixer"),
+    ("peek_toggle", "island.menu_peek_toggle"),
+    ("island_top", "island.menu_top_center"),
+    ("restart_island", "island.menu_restart_island"),
+    ("off", "island.menu_off"),
+];
+
+/// The island's detail presets: the `island_metrics` list each one writes
+const ISLAND_PRESETS: [(&str, &[&str]); 3] = [
+    ("minimal", &["bitrate"]),
+    ("standard", &["bitrate", "graph", "codec"]),
+    ("rich", &["bitrate", "graph", "codec", "battery", "latency", "loss"]),
+];
+
+/// The preset a stored metrics list is closest to (a list from the older
+/// per-value switches lands on standard, or rich once it shows the battery)
+fn island_preset(metrics: &[String]) -> &'static str {
+    let has = |key: &str| metrics.iter().any(|m| m == key);
+    if has("battery") || has("latency") || has("loss") {
+        "rich"
+    } else if has("graph") || has("codec") {
+        "standard"
+    } else {
+        "minimal"
+    }
+}
 
 /// The theme, here and on the setup's last step
 pub fn theme_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
@@ -225,6 +284,270 @@ fn hotkey_choice<F: Fn(String, &mut App) + 'static>(
     )
 }
 
+/// One quoted value after `key` in a Steam config text (libraryfolders.vdf,
+/// an appmanifest): the token after `"key"` on its line
+fn vdf_value(text: &str, key: &str) -> Option<String> {
+    vdf_values(text, key).into_iter().next()
+}
+
+/// Every quoted value after `key` in a Steam config text, in order
+fn vdf_values(text: &str, key: &str) -> Vec<String> {
+    let quoted = |s: &str| -> Option<String> {
+        let start = s.find('"')? + 1;
+        let end = s[start..].find('"')? + start;
+        Some(s[start..end].to_owned())
+    };
+    let mut out = Vec::new();
+    for line in text.lines() {
+        // "key" "value": the key is the first quoted token, the value next
+        let tokens: Vec<&str> = line.split('"').filter(|p| !p.trim().is_empty()).collect();
+        if tokens.len() >= 2 && tokens[0] == key {
+            // VDF escapes backslashes in paths ("D:\\Steam"): unescape them
+            out.push(tokens[1].replace("\\\\", "\\"));
+        } else if let Some(v) = line.trim().strip_prefix(&format!("\"{key}\"")).and_then(quoted) {
+            out.push(v.replace("\\\\", "\\"));
+        }
+    }
+    out
+}
+
+/// A name reduced for matching: lowercase, letters and digits only
+fn norm_name(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
+}
+
+/// How well an executable's stem names the game: an exact name join
+/// ("Goose Goose Duck.exe") or an acronym of it (THBT = Too Hot To Be
+/// True, wwm = Where Winds Meet) is the game's own binary — the launcher
+/// and helpers around it share at most a word
+fn exe_name_score(stem: &str, game: &str, installdir: &str) -> i32 {
+    let stem = norm_name(stem);
+    if stem.is_empty() {
+        return 0;
+    }
+    let names = [norm_name(game), norm_name(installdir)];
+    if names.iter().any(|n| !n.is_empty() && *n == stem) {
+        return 100;
+    }
+    // Acronyms, with and without filler words (season, edition, the...)
+    let acronym = |text: &str, skip_fillers: bool| -> String {
+        text.split_whitespace()
+            .map(norm_name)
+            .filter(|w| {
+                !w.is_empty()
+                    && !(skip_fillers
+                        && ["season", "edition", "the", "game", "complete", "deluxe"].contains(&w.as_str()))
+            })
+            .filter_map(|w| w.chars().next())
+            .collect()
+    };
+    for name in [game, installdir] {
+        for skip in [false, true] {
+            let ac = acronym(name, skip);
+            if ac.len() >= 2 && ac == stem {
+                return 80;
+            }
+        }
+    }
+    // The stem is the game's first word(s) ("GeoGuessr" for GeoGuessr Steam
+    // Edition) — a distinctive start, not a stray letter or two
+    if names.iter().any(|n| n.len() > stem.len() && n.starts_with(&stem) && stem.len() >= 4) {
+        return 60;
+    }
+    // A distinctive word of the name inside the stem
+    let words: Vec<String> = game.split_whitespace().map(norm_name).filter(|w| w.len() >= 4).collect();
+    if words.iter().any(|w| stem.contains(w.as_str())) {
+        return 30;
+    }
+    0
+}
+
+/// The game executable among a game's executables (path relative to the
+/// game folder, size in bytes), judged for `game` in `installdir`:
+/// helpers (crash handlers, redistributables, uninstallers, setup stubs)
+/// never win; between the rest the game's own binary is found by name
+/// (exe_name_score), then by living in a binaries folder, then by size —
+/// depth costs a little per level so a root launcher does not beat the
+/// game in Binaries\Win64 on depth alone. Measured against real Steam
+/// installs: PUBG's TslGame.exe two folders deep, Goose Goose Duck's
+/// launcher stubbing its namesake, Unity crash handlers outweighing the
+/// tiny player exe beside them.
+fn pick_game_exe(candidates: &[(String, u64)], game: &str, installdir: &str) -> Option<String> {
+    const SKIP: [&str; 11] = [
+        "crashpad",
+        "crashhandler",
+        "crashreport",
+        "crashreporter",
+        "unins",
+        "redist",
+        "vcredist",
+        "dxsetup",
+        "dotnet",
+        "steamerror",
+        "ue4prereq",
+    ];
+    candidates
+        .iter()
+        .filter_map(|(rel, size)| {
+            let file = rel.rsplit(['\\', '/']).next()?;
+            let lower = file.to_ascii_lowercase();
+            if SKIP.iter().any(|skip| lower.contains(skip)) {
+                return None;
+            }
+            let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+            let mut score = exe_name_score(stem, game, installdir);
+            if lower.contains("launcher") || lower.starts_with("exec") {
+                score -= 30;
+            }
+            if lower.contains("setup") {
+                score -= 40;
+            }
+            if lower.contains("updater") || lower.contains("update") {
+                score -= 20;
+            }
+            if lower.contains("crash") {
+                score -= 50;
+            }
+            if lower.contains("subprocess") || lower.contains("cef") {
+                score -= 30;
+            }
+            // Depth under the game folder, and the binaries folders games
+            // keep their real executable in (Binaries\Win64 and friends)
+            let depth = rel.matches(['\\', '/']).count() as i32;
+            score -= depth * 2;
+            let rel_lower = rel.to_ascii_lowercase();
+            if rel_lower.contains("win64") || rel_lower.contains("binaries") {
+                score += 15;
+            }
+            score += ((*size as f64 / 1_048_576.0) * 0.15).min(30.0) as i32;
+            Some((score, *size, file.to_owned()))
+        })
+        .max_by_key(|(score, size, _)| (*score, *size))
+        .map(|(_, _, file)| file)
+}
+
+/// The game's executables up to three folders deep (the real binary sits
+/// in Binaries\Win64 for Unreal games, at the root for Unity ones):
+/// (path relative to the game folder, size), bounded so a huge install
+/// tree cannot make detection crawl
+fn collect_exes(root: &Path, dir: &Path, depth: u32, out: &mut Vec<(String, u64)>) {
+    if depth > 3 || out.len() > 2000 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_exes(root, &path, depth + 1, out);
+        } else if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) {
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().into_owned();
+            out.push((rel, entry.metadata().map(|m| m.len()).unwrap_or(0)));
+        }
+    }
+}
+
+/// The Steam games installed on this machine: (executable file name, game
+/// name) per library manifest, the executable judged by pick_game_exe
+/// over everything up to three folders deep. Runs on a background thread
+fn steam_games() -> Vec<(String, String)> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(p) = win_sys::service_files::hkcu_string(r"Software\Valve\Steam", "SteamPath") {
+        roots.push(PathBuf::from(p));
+    }
+    for p in [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"] {
+        let pb = PathBuf::from(p);
+        if !roots.contains(&pb) {
+            roots.push(pb);
+        }
+    }
+    let mut libraries: Vec<PathBuf> = Vec::new();
+    for root in &roots {
+        libraries.push(root.join("steamapps"));
+        if let Ok(vdf) = std::fs::read_to_string(root.join("steamapps/libraryfolders.vdf")) {
+            for lib in vdf_values(&vdf, "path") {
+                let p = PathBuf::from(lib).join("steamapps");
+                if !libraries.contains(&p) {
+                    libraries.push(p);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for lib in &libraries {
+        let Ok(entries) = std::fs::read_dir(lib) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !(name.starts_with("appmanifest_") && name.ends_with(".acf")) {
+                continue;
+            }
+            let Ok(acf) = std::fs::read_to_string(entry.path()) else { continue };
+            let (Some(game), Some(dir_name)) = (vdf_value(&acf, "name"), vdf_value(&acf, "installdir")) else {
+                continue;
+            };
+            let dir = if Path::new(&dir_name).is_absolute() {
+                PathBuf::from(&dir_name)
+            } else {
+                lib.join("common").join(&dir_name)
+            };
+            let mut candidates = Vec::new();
+            collect_exes(&dir, &dir, 0, &mut candidates);
+            if let Some(exe) = pick_game_exe(&candidates, &game, &dir_name) {
+                out.push((exe, game));
+            }
+        }
+    }
+    out
+}
+
+/// One Epic manifest (.item JSON): the display name and the launch
+/// executable's file name (the path's last component, as rules match on
+/// the foreground process's file name)
+fn epic_manifest(text: &str) -> Option<(String, String)> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let name = value.get("DisplayName")?.as_str()?.to_owned();
+    let exe = value.get("LaunchExecutable")?.as_str()?;
+    let exe = exe.rsplit(['\\', '/']).next()?.to_owned();
+    (!exe.is_empty()).then_some((exe, name))
+}
+
+/// The Epic games installed on this machine from its launcher manifests
+/// (their LaunchExecutable is authoritative, unlike Steam's): (executable
+/// file name, game name). Runs on a background thread (file IO)
+fn epic_games() -> Vec<(String, String)> {
+    let dir = PathBuf::from(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests");
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("item")) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
+        if let Some(pair) = epic_manifest(&text) {
+            out.push(pair);
+        }
+    }
+    out
+}
+
+/// Detected rule apps merged: running audio apps first, then Steam games,
+/// one entry per executable (case-insensitive), sorted by display name
+fn merge_detected(apps: Vec<AudioApp>, games: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let add = |exe: &str, name: &str, out: &mut Vec<(String, String)>| {
+        if !exe.is_empty() && !out.iter().any(|(e, _)| e.eq_ignore_ascii_case(exe)) {
+            out.push((exe.to_owned(), name.to_owned()));
+        }
+    };
+    for app in &apps {
+        add(&app.exe, if app.name.is_empty() { &app.exe } else { &app.name }, &mut out);
+    }
+    for (exe, name) in &games {
+        add(exe, name, &mut out);
+    }
+    out.sort_by_key(|a| a.1.to_lowercase());
+    out
+}
+
 /// Where the flyout opens from
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FlyoutFrom {
@@ -249,6 +572,11 @@ pub struct Settings {
     rule_exe: Entity<InputState>,
     rule_eq: u32,
     rule_ll: bool,
+    /// Apps/games detected for a rule (exe, display name): the running
+    /// audio apps plus the Steam games found on this machine, loaded when
+    /// the screen opens and refreshed by the Detect button
+    rule_detected: Vec<(String, String)>,
+    rule_detecting: bool,
     /// Window opacity in Liquid Glass mode: the slider, and the value under
     /// the pointer (saved on release: one request, not one a tick)
     opacity: Entity<SliderState>,
@@ -280,7 +608,7 @@ impl Settings {
             state.set_masked(true, window, cx);
             state
         });
-        let rule_exe = cx.new(|cx| InputState::new(window, cx).placeholder("cs2.exe"));
+        let rule_exe = cx.new(|cx| InputState::new(window, cx));
         let opacity_value = core.read(cx).snap().map(|s| s.settings.glass_opacity).unwrap_or(100);
         let opacity = cx.new(|_| {
             SliderState::new()
@@ -311,7 +639,7 @@ impl Settings {
                 this.save_lm_api_key(cx);
             }
         }));
-        Settings {
+        let mut settings = Settings {
             core,
             host,
             lm_url,
@@ -327,11 +655,17 @@ impl Settings {
             rule_exe,
             rule_eq: 1,
             rule_ll: true,
+            rule_detected: Vec::new(),
+            rule_detecting: false,
             opacity,
             opacity_held: None,
             opacity_pending: None,
             _subs: subs,
-        }
+        };
+        // The app-rule picker starts filled: what is playing audio (games
+        // included) and the Steam games installed on this machine
+        settings.detect_rule_apps(cx);
+        settings
     }
 
     fn save_lm_url(&mut self, cx: &mut Context<Self>) {
@@ -489,6 +823,205 @@ impl Settings {
                 )
                 .child(div().min_w(px(40.)).child(format!("{shown}%"))),
         )
+    }
+
+    /// The KikuLink Island: on or off, what it shows, and back to the top
+    /// center
+    fn island_choice(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+        let preset = island_preset(&s.island_metrics).to_owned();
+        let preset_choices = vec![
+            Choice::new("minimal".to_owned(), t("ui.settings.island_preset_minimal")),
+            Choice::new("standard".to_owned(), t("ui.settings.island_preset_standard")),
+            Choice::new("rich".to_owned(), t("ui.settings.island_preset_rich")),
+        ];
+        // The menu's buttons, chosen by hand: the stored island_menu list
+        // itself, in the order its buttons were ticked
+        let menu = s.island_menu.clone();
+        let menu_checks = ISLAND_MENU_BUTTONS
+            .iter()
+            .map(|(key, label)| {
+                let key = *key;
+                let on = menu.iter().any(|m| m == key);
+                let base = menu.clone();
+                ui::check(format!("island-menu-btn-{key}"), t(label), on, false, move |on, _, cx| {
+                    let mut next = base.clone();
+                    if *on {
+                        if !next.iter().any(|m| m == key) && next.len() < ISLAND_MENU_BUTTONS.len() {
+                            next.push(key.to_owned());
+                        }
+                    } else {
+                        next.retain(|m| m != key);
+                    }
+                    app::save_settings(move |s| s.island_menu = next, cx);
+                })
+            })
+            .collect::<Vec<_>>();
+        // The per-value switches under the preset: the stored list itself,
+        // so a hand-picked combination (battery without codec, say) shows
+        // exactly as chosen, and the preset above is only a quick pick
+        let metrics = s.island_metrics.clone();
+        let checks = ISLAND_METRICS
+            .iter()
+            .map(|(key, label)| {
+                let key = *key;
+                let on = metrics.iter().any(|m| m == key);
+                let base = metrics.clone();
+                ui::check(format!("island-metric-{key}"), t(label), on, false, move |on, _, cx| {
+                    let mut next = base.clone();
+                    if *on {
+                        if !next.iter().any(|m| m == key) {
+                            next.push(key.to_owned());
+                        }
+                    } else {
+                        next.retain(|m| m != key);
+                    }
+                    app::save_settings(move |s| s.island_metrics = next, cx);
+                })
+            })
+            .collect::<Vec<_>>();
+        // Every attached screen, primary first; the stored choice is its
+        // Windows device name, and a screen that is gone falls back to the
+        // primary in the list
+        let displays = win_sys::window::displays();
+        let primary_device = displays.iter().find(|d| d.primary).map(|d| d.device.clone()).unwrap_or_default();
+        let current_display = s
+            .island_display
+            .clone()
+            .filter(|device| displays.iter().any(|d| &d.device == device))
+            .unwrap_or_else(|| primary_device.clone());
+        let display_choices: Vec<Choice<String>> = displays
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let name = if d.primary {
+                    t("ui.settings.island_display_primary")
+                } else {
+                    t!("ui.settings.island_display_n", i + 1)
+                };
+                Choice::new(d.device.clone(), format!("{name} · {}×{}", d.bounds.width(), d.bounds.height()))
+            })
+            .collect();
+        ui::section(t("ui.settings.island"), None, cx)
+            .child(ui::toggle(
+                "island-enabled",
+                t("ui.settings.island_enable"),
+                Some(t("ui.settings.island_hint").into()),
+                s.island_enabled,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.island_enabled = v, cx);
+                },
+                cx,
+            ))
+            .when(s.island_enabled, |d| {
+                d.child(ui::toggle(
+                    "island-peek",
+                    t("ui.settings.island_peek"),
+                    Some(t("ui.settings.island_peek_hint").into()),
+                    s.island_peek,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.island_peek = v, cx);
+                    },
+                    cx,
+                ))
+                .child(ui::toggle(
+                    "island-always-on-top",
+                    t("ui.settings.island_always_on_top"),
+                    Some(t("ui.settings.island_always_on_top_hint").into()),
+                    s.island_always_on_top,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.island_always_on_top = v, cx);
+                    },
+                    cx,
+                ))
+                .when(!display_choices.is_empty(), |d| {
+                    d.child(ui::field(
+                        t("ui.settings.island_display"),
+                        Some(t("ui.settings.island_display_hint").into()),
+                        None,
+                        ui::select_labelled(
+                            "island-display",
+                            t("ui.settings.island_display"),
+                            &current_display,
+                            display_choices,
+                            false,
+                            |v: &String, _, cx| {
+                                let v = Some(v.clone());
+                                app::save_settings(move |s| s.island_display = v, cx);
+                            },
+                        ),
+                        cx,
+                    ))
+                })
+                .child(ui::field(
+                    t("ui.settings.island_preset"),
+                    Some(t("ui.settings.island_preset_hint").into()),
+                    None,
+                    ui::segmented("island-preset", &preset, preset_choices, |v: &String, _, cx| {
+                        let v = v.clone();
+                        app::save_settings(
+                            move |s| {
+                                s.island_metrics = ISLAND_PRESETS
+                                    .iter()
+                                    .find(|(key, _)| *key == v.as_str())
+                                    .map(|(_, metrics)| metrics.iter().map(|m| (*m).to_owned()).collect())
+                                    .unwrap_or_default();
+                            },
+                            cx,
+                        );
+                    }),
+                    cx,
+                ))
+                .child(ui::field_stacked(
+                    t("ui.settings.island_metrics"),
+                    Some(t("ui.settings.island_metrics_hint").into()),
+                    None,
+                    div().flex().flex_wrap().gap(theme::S2).children(checks),
+                    cx,
+                ))
+                .child(ui::field_stacked(
+                    t("ui.settings.island_menu"),
+                    Some(t("ui.settings.island_menu_hint").into()),
+                    None,
+                    div().flex().flex_wrap().gap(theme::S2).children(menu_checks),
+                    cx,
+                ))
+                .child(hotkey_choice(
+                    "island-summon-key",
+                    t("ui.settings.island_hotkey"),
+                    t("ui.settings.island_hotkey_hint"),
+                    &s.island_hotkey,
+                    &["ctrl+alt+i", "ctrl+shift+i", "ctrl+alt+f12"],
+                    |v, cx| app::save_settings(move |s| s.island_hotkey = v, cx),
+                    cx,
+                ))
+                .child(
+                    ui::setting_row(cx)
+                        .child(ui::label_hint(
+                            t("ui.settings.island_position"),
+                            t("ui.settings.island_position_hint"),
+                            cx,
+                        ))
+                        .child(
+                            ui::button("island-reset", t("ui.settings.island_reset"), ButtonKind::Default).on_click(
+                                |_, _, cx| {
+                                    app::save_settings(
+                                        move |s| {
+                                            s.island_x = None;
+                                            s.island_y = None;
+                                        },
+                                        cx,
+                                    )
+                                },
+                            ),
+                        ),
+                )
+            })
     }
 
     fn appearance(&self, s: &CoreSettings, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
@@ -859,6 +1392,56 @@ impl Settings {
             ))
     }
 
+    /// Finds what a rule could be for: the apps playing audio right now
+    /// (audio.apps) and the Steam games installed here (steam_games, on a
+    /// background thread): the result fills the picker under the add row
+    fn detect_rule_apps(&mut self, cx: &mut Context<Self>) {
+        if self.rule_detecting {
+            return;
+        }
+        self.rule_detecting = true;
+        let task = app::request::<Vec<AudioApp>>(Method::AudioApps, cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let apps = task.await.unwrap_or_default();
+            let games = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut games = steam_games();
+                    games.extend(epic_games());
+                    games
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.rule_detecting = false;
+                this.rule_detected = merge_detected(apps, games);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The rule's executable from a file the user picks (a game's .exe
+    /// anywhere on disk): its file name goes into the add row's input
+    fn browse_rule_exe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t("ui.settings.app_rule_browse").into()),
+        });
+        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.rule_exe.update(cx, |s, cx| s.set_value(name, window, cx));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn app_rules(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let eq_choices: Vec<Choice<u32>> = (0..=5).map(|p| Choice::new(p, eq_preset_label(p))).collect();
         let mut sec =
@@ -892,7 +1475,7 @@ impl Settings {
         }
         let add_eq = self.rule_eq;
         let add_ll = self.rule_ll;
-        sec.child(
+        sec = sec.child(
             div()
                 .flex()
                 .flex_wrap()
@@ -924,7 +1507,14 @@ impl Settings {
                 ))
                 .child(ui::button("app-rule-add", t("ui.add"), ButtonKind::Default).on_click(cx.listener(
                     move |this, _, window, cx| {
-                        let exe = this.rule_exe.read(cx).value().trim().to_ascii_lowercase();
+                        // A typed or pasted path is welcome: the rule matches
+                        // on the executable's file name (the foreground app's)
+                        let typed = this.rule_exe.read(cx).value();
+                        let exe = Path::new(typed.trim())
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| typed.trim().to_owned())
+                            .to_ascii_lowercase();
                         if exe.is_empty() {
                             return;
                         }
@@ -945,7 +1535,42 @@ impl Settings {
                         );
                     },
                 ))),
-        )
+        );
+        // Finding the app instead of typing it: what is playing audio now
+        // and the Steam games on this machine, one button per app (a click
+        // fills the input above), or a file picked by hand
+        sec = sec.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(theme::S2)
+                .child(
+                    ui::button("app-rule-detect", t("ui.settings.app_rule_detect"), ButtonKind::Default)
+                        .loading(self.rule_detecting)
+                        .disabled(self.rule_detecting)
+                        .on_click(cx.listener(|this, _, _, cx| this.detect_rule_apps(cx))),
+                )
+                .child(
+                    ui::button("app-rule-browse", t("ui.settings.app_rule_browse"), ButtonKind::Default)
+                        .on_click(cx.listener(|this, _, window, cx| this.browse_rule_exe(window, cx))),
+                ),
+        );
+        if !self.rule_detected.is_empty() {
+            let mut chips = div().flex().flex_wrap().gap(px(4.));
+            for (exe, name) in &self.rule_detected {
+                let exe = exe.clone();
+                chips =
+                    chips.child(ui::button(format!("app-rule-app-{exe}"), name.clone(), ButtonKind::Subtle).on_click(
+                        cx.listener(move |this, _, window, cx| {
+                            this.rule_exe.update(cx, |s, cx| s.set_value(exe.clone(), window, cx));
+                            cx.notify();
+                        }),
+                    ));
+            }
+            sec = sec.child(chips);
+        }
+        sec
     }
 
     fn updates(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1484,6 +2109,7 @@ impl Render for Settings {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
         ui::page("settings", t("settings.header"))
             .child(self.appearance(&snap.settings, window, cx))
+            .child(self.island_choice(&snap.settings, cx))
             .child(self.startup(&snap, cx))
             .child(self.notifications(&snap.settings, cx))
             .child(self.sound_and_alerts(&snap.settings, cx))
@@ -1580,5 +2206,79 @@ mod tests {
         h.settle(cx);
         assert!(called.load(Ordering::SeqCst));
         assert!(removed_cables.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn steam_config_values_read_their_quoted_value() {
+        let libraries = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n}\n";
+        assert_eq!(vdf_values(libraries, "path"), ["D:\\SteamLibrary"]);
+        let manifest = "\"AppState\"\n{\n\t\"appid\"\t\t\"730\"\n\t\"name\"\t\t\"Counter-Strike 2\"\n\t\"installdir\"\t\t\"Counter-Strike Global Offensive\"\n}\n";
+        assert_eq!(vdf_value(manifest, "name"), Some("Counter-Strike 2".into()));
+        assert_eq!(vdf_value(manifest, "installdir"), Some("Counter-Strike Global Offensive".into()));
+        assert_eq!(vdf_value(manifest, "missing"), None);
+    }
+
+    #[test]
+    fn the_game_executable_is_found_by_name_not_size() {
+        // Measured on a real install: the launcher (3.8 MB) and the Unity
+        // crash handler outweigh the 0.7 MB game binary beside them
+        let goose = vec![
+            ("GGDLauncher.exe".into(), 3_800_000),
+            ("UnityCrashHandler64.exe".into(), 1_500_000),
+            ("Goose Goose Duck.exe".into(), 700_000),
+            ("EasyAntiCheat\\EasyAntiCheat_EOS_Setup.exe".into(), 900_000),
+        ];
+        assert_eq!(pick_game_exe(&goose, "Goose Goose Duck", "Goose Goose Duck"), Some("Goose Goose Duck.exe".into()));
+        // A Unity player exe is tiny next to its crash handler
+        let unity = vec![("UnityCrashHandler64.exe".into(), 1_100_000), ("MilkGame.exe".into(), 600_000)];
+        assert_eq!(
+            pick_game_exe(&unity, "Five Hearts Under One Roof", "Five Hearts Under One Roof"),
+            Some("MilkGame.exe".into())
+        );
+        // No candidate survives the helper filter
+        assert_eq!(pick_game_exe(&[("unins000.exe".into(), 1)], "Game", "Game"), None);
+        assert_eq!(pick_game_exe(&[], "Game", "Game"), None);
+    }
+
+    #[test]
+    fn deep_game_binaries_win_over_their_stubs() {
+        // PUBG: the game lives two folders down in Binaries\Win64; a small
+        // ExecPubg stub sharing its name must not win on the name alone
+        const MB: u64 = 1_048_576;
+        let pubg = vec![
+            ("TslGame\\Binaries\\Win64\\TslGame.exe".into(), 241 * MB),
+            ("TslGame\\Binaries\\Win64\\TslGame_ZK.exe".into(), 46 * MB),
+            ("TslGame\\Binaries\\Win64\\ExecPubg.exe".into(), 8 * MB),
+            ("Engine\\Binaries\\Win64\\UnrealCEFSubProcess_3071.exe".into(), 4 * MB),
+        ];
+        assert_eq!(pick_game_exe(&pubg, "PUBG: BATTLEGROUNDS", "PUBG"), Some("TslGame.exe".into()));
+        // An acronym-named binary deep in Win64r (Where Winds Meet = wwm)
+        let wwm = vec![
+            ("Engine\\Binaries\\Win64r\\wwm.exe".into(), 58 * MB),
+            ("Engine\\Binaries\\Win64r\\UniCrashReporter.exe".into(), 3 * MB),
+        ];
+        assert_eq!(pick_game_exe(&wwm, "Where Winds Meet", "Where Winds Meet"), Some("wwm.exe".into()));
+    }
+
+    #[test]
+    fn epic_manifests_name_their_launch_executable() {
+        let item =
+            r#"{"DisplayName":"Some Game","LaunchExecutable":"SomeGame/Binaries/Win64/SomeGame-Win64-Shipping.exe"}"#;
+        assert_eq!(epic_manifest(item), Some(("SomeGame-Win64-Shipping.exe".into(), "Some Game".into())));
+        assert_eq!(epic_manifest("{}"), None);
+        assert_eq!(epic_manifest("not json"), None);
+    }
+
+    #[test]
+    fn detected_apps_dedupe_by_executable_and_sort_by_name() {
+        let apps = vec![
+            AudioApp { exe: "cs2.exe".into(), name: "Counter-Strike 2".into() },
+            AudioApp { exe: "CS2.EXE".into(), name: "duplicate".into() },
+        ];
+        let games = vec![("cs2.exe".into(), "Counter-Strike 2".into()), ("hl2.exe".into(), "Half-Life 2".into())];
+        assert_eq!(
+            merge_detected(apps, games),
+            [("cs2.exe".into(), "Counter-Strike 2".into()), ("hl2.exe".into(), "Half-Life 2".into())]
+        );
     }
 }

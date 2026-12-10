@@ -31,6 +31,7 @@ members = [
     "app/src/core",
     "app/src/driver",
     "app/src/ui",
+    "app/src/island",
     "app/src/crates/ui-model",
     "app/src/crates/ui-host",
     "tools/sign-update",
@@ -41,7 +42,7 @@ members = [
 exclude = ["app/src/crates/aptx-adaptive", "app/src/crates/nusb", "extern/gpui-pre"]
 
 [workspace.package]
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 # Nothing here goes to crates.io (cargo-deny: path dependencies are fine)

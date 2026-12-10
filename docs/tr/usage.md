@@ -204,6 +204,7 @@ Alttaki **Mikrofon ayarlamaları**, mikrofon sesini uygulamalara ulaşmadan önc
 | **Kazanç** | -12 ile +24 dB arası. Bir sınırlayıcı, yükseltilmiş mikrofon sesinin bozulmasını önler |
 | **Gürültü bastırma** | Fan veya uğultu gibi sürekli arka plan gürültüsünü giderir. Yaklaşık 20 ms gecikme ekler |
 | **Gürültü kapısı** | Mikrofon sesi seçilen düzeyin altında kaldığı sürece mikrofonu susturur |
+| **Kompresör** | Sesinizin düzeyini dengeler: alçak sesler yükselir, yüksek sesler alçalır. Değer arttıkça etki güçlenir |
 
 **Tanılama** ekranındaki **Mikrofon** testi, mikrofonu uygulamaların duyduğu şekilde kaydeder.
 
@@ -259,9 +260,9 @@ Tanılama ekranı bağlantının nasıl çalıştığını gösterir ve hata rap
 
 | Sekme veya araç | Gösterdiği bilgiler |
 |:----------------|:--------------------|
-| **Bağlantı kalitesi** | Akış sırasında: bit hızı, paketler, kayıplar, gönderim kuyruğu, bildirilen gecikme, radyo süresi, sinyal ve AFH kanalları (bkz. [Bağlantı kalitesi ve AFH](#link-quality)). Kulaklık setinin mikrofonu açıkken arama bağlantısı ve bir **Mikrofon** kartı da gösterilir |
+| **Bağlantı kalitesi** | Akış sırasında: bit hızı, kayıplar, gönderim kuyruğu, bildirilen gecikme, radyo süresi, sinyal ve AFH kanalları (bkz. [Bağlantı kalitesi ve AFH](#link-quality)). Kulaklık setinin mikrofonu açıkken arama bağlantısı ve bir **Mikrofon** kartı da gösterilir |
 | **Radyo** | Bağlantının 79 Bluetooth kanalından hangilerini kullandığı, Wi-Fi kanalları ve daha temiz bir bağlantı için ipuçları (bkz. [Radyo sekmesi](advanced#radio-tab)) |
-| **Codec ayrıntıları** | Akış sırasında: medya yükü ve codec çerçeveleri, ayrıca cihazın listeledikleri ile kullanılanlar yan yana |
+| **Codec ayrıntıları** | Geliştirici modunda, akış sırasında: medya yükü ve codec çerçeveleri, ayrıca cihazın listeledikleri ile kullanılanlar yan yana |
 | **Mikrofon** | Klasik bir cihazın kulaklık seti mikrofonunu test eder: **Kayıt yap** en fazla 10 saniye kaydeder, **Çal** kaydı kulaklıkta çalar. Henüz LE Audio için kullanılamaz |
 | **Bağlantı akışı** | Son bağlantı denemesinin on bir aşaması; her aşama Tamam, Uyarı veya Başarısız olarak işaretlenir. **Akışı kopyala** bu bilgileri kopyalar |
 | **Günlük** | Düzeye, metne veya geçerli denemeye göre filtrelenen canlı günlük. **Günlük klasörünü aç**, maskelenmemiş günlük dosyalarını açar |

@@ -664,11 +664,11 @@ impl Processes {
         let role_color = match p_info.role {
             ProcessRole::Core | ProcessRole::CoreService => pal.good_text,
             ProcessRole::Orphan => pal.bad_text,
-            ProcessRole::StreamWorker | ProcessRole::SessionAgent => pal.warn_text,
+            ProcessRole::StreamWorker | ProcessRole::SessionAgent | ProcessRole::Island => pal.warn_text,
             _ => pal.text_2,
         };
 
-        let metrics = [
+        let mut metrics = vec![
             format!("PID {}  (PPID {})", p_info.pid, p_info.parent_pid),
             format!("CPU {}", format_cpu_percent(p_info.cpu_percent)),
             format!("RAM {}", format_bytes_mb(p_info.working_set_bytes)),
@@ -688,6 +688,12 @@ impl Processes {
                 }
             ),
         ];
+        if p_info.role == ProcessRole::Island {
+            let restarts = crate::island_supervisor::restart_count();
+            if restarts > 0 {
+                metrics.push(t!("ui.processes.island_restarts", restarts.to_string()));
+            }
+        }
 
         let mut actions = div().flex().flex_wrap().items_center().gap(theme::S1);
         if let Some(img) = p_info.image_path.clone() {
@@ -744,6 +750,18 @@ impl Processes {
                         e_s.update(cx, |s, cx| s.stop_worker(wid, cx));
                     }),
                 );
+        } else if p_info.role == ProcessRole::Island && p_info.can_restart {
+            // The island is the window's child process: stopping and
+            // starting it again is the supervisor's job, not a terminate
+            actions = actions.child(
+                ui::button(
+                    SharedString::from(format!("proc-island-restart-{pid}")),
+                    t("ui.processes.restart_short"),
+                    ButtonKind::Default,
+                )
+                .disabled(self.action_busy)
+                .on_click(|_, _, _| crate::island_supervisor::restart()),
+            );
         } else if p_info.role == ProcessRole::Ui && p_info.can_restart {
             actions = actions.child(
                 ui::button(

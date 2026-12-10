@@ -66,17 +66,17 @@ See the [Setup guide](https://github.com/ThemeHackers/kiku-link/blob/main/docs/s
 - **Command line**: `kikulink-core.exe --cli` ([CLI Mode](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#cli-mode))
 - **Updates**: checks daily on `Stable` or `Beta` channels (with Minisign signature verification) and installs updates automatically
 - **13 languages**: English, Japanese, Chinese (Simplified / Traditional), Korean, German, French, Spanish, Ukrainian, Russian, Thai, Turkish, Brazilian Portuguese
-- **Headset microphone & Auto-Ducking**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with mic presets, gain, noise suppression, noise gate, and automatic mic ducking. In **Auto** mode, the microphone turns on only while an app is recording. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#codecs))
+- **Headset microphone & Auto-Ducking**: use your headphones' microphone in Windows apps through a virtual audio cable such as VB-CABLE, with mic presets, gain, noise suppression, a noise gate, a compressor, and automatic mic ducking. In **Auto** mode, the microphone turns on only while an app is recording. While the microphone is on, classic Bluetooth headphones drop to call quality, and LE Audio headphones play at the microphone's sample rate, usually 32 kHz ([details](https://github.com/ThemeHackers/kiku-link/blob/main/docs/usage.md#codecs))
 - **Works with** third-party apps such as earbud control apps: [Works With](https://github.com/ThemeHackers/kiku-link/blob/main/docs/works-with.md) (not supported by this project)
 
 ## Building
 
-Requirements: **Rust** 1.90+, **Visual Studio 2022+** with the C++ desktop workload, **Git**, **PowerShell 7**.
+Requirements: **Rust** (via rustup), **Visual Studio 2022+** with the C++ desktop workload, **Git**, **PowerShell 7**.
 
 ```powershell
 git clone --recursive https://github.com/ThemeHackers/kiku-link.git
 cd KikuLink
-pwsh ./build.ps1                      # kikulink.exe, kikulink-core.exe, kikulink-driver.exe in target/release/
+pwsh ./build.ps1                      # kikulink.exe, kikulink-core.exe, kikulink-driver.exe, kikulink-island.exe in target/release/
 pwsh ./build.ps1 -Release -Arch x64   # installer and portable zip (-Arch arm64 for ARM64)
 ```
 

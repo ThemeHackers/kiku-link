@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, Context, FocusHandle, Focusable, Global,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
@@ -104,11 +105,17 @@ pub fn show(cx: &mut App) {
     native::set_no_activate(hwnd, false);
     place(cx);
     flyout(cx).opened = Some(Instant::now());
-    native::show_active(hwnd);
+    // A picture is drawn from the window without showing it
+    if !crate::demo::hidden() {
+        native::show_active(hwnd);
+    }
     tracing::info!("[flyout] shown");
 }
 
-/// Closes the flyout (Escape, a lost focus, the main window opening)
+/// Closes the flyout (Escape, a lost focus, the main window opening).
+///
+/// This always closes. Callers that must not tear down a hosted dialog
+/// (the lost-focus rule in `FlyoutRoot`) check for an active dialog first.
 pub fn hide(cx: &mut App) {
     let f = flyout(cx);
     let hwnd = std::mem::take(&mut f.hwnd);
@@ -393,13 +400,25 @@ fn follow_quick_settings(
 struct FlyoutRoot {
     page: AnyView,
     focus: FocusHandle,
+    /// Lost the focus while a dialog was open, so it stayed. When the
+    /// dialog closes while the focus is still away, it must close then:
+    /// no new activation event comes to say so.
+    kept_for_dialog: bool,
 }
 
 impl FlyoutRoot {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> FlyoutRoot {
-        cx.observe_window_activation(window, |_, window, cx| {
+        cx.observe_window_activation(window, |this, window, cx| {
             // While it goes with Quick Settings it never has the focus
             // The demo's screenshots: it stays while the focus is elsewhere
+            if window.has_active_dialog(cx) {
+                // Remember an inactive flyout with a dialog: the rule in
+                // `render` closes it when the dialog goes away. The focus
+                // coming back clears the memory.
+                this.kept_for_dialog = !window.is_window_active();
+                return;
+            }
+            this.kept_for_dialog = false;
             if window.is_window_active() || flyout(cx).quick.is_some() || crate::demo::route().is_some() {
                 return;
             }
@@ -414,7 +433,7 @@ impl FlyoutRoot {
         cx.observe_window_appearance(window, |_, _, cx| theme::refresh(cx)).detach();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        FlyoutRoot { page: screens::flyout::open(window, cx), focus }
+        FlyoutRoot { page: screens::flyout::open(window, cx), focus, kept_for_dialog: false }
     }
 }
 
@@ -425,7 +444,25 @@ impl Focusable for FlyoutRoot {
 }
 
 impl Render for FlyoutRoot {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The dialog kept this flyout after it lost the focus. Closing
+        // the dialog notifies the window root, so this runs again: with
+        // no dialog and the focus still away, the lost-focus rule now
+        // applies. Without it the flyout would stay open for good.
+        if self.kept_for_dialog
+            && !window.has_active_dialog(cx)
+            && !window.is_window_active()
+            && flyout(cx).quick.is_none()
+            && crate::demo::route().is_none()
+        {
+            self.kept_for_dialog = false;
+            if opening(cx) {
+                tracing::info!("[flyout] dialog closed while opening; taking the focus back");
+                native::show_active(flyout(cx).hwnd);
+            } else {
+                cx.defer(hide);
+            }
+        }
         let p = cx.palette();
         div()
             .id("flyout-root")
@@ -463,6 +500,8 @@ impl Render for FlyoutRoot {
 #[cfg(test)]
 mod tests {
     use gpui_kit::TestAppContext;
+    use gpui_kit::VisualTestContext;
+    use gpui_kit::component::dialog::Dialog;
     use gpui_kit::test::TestWindowExt as _;
 
     use super::*;
@@ -491,6 +530,92 @@ mod tests {
         h.on(cx, w, |window, cx| window.press("escape", cx));
         assert!(!is_open(cx), "Escape closed it");
         assert!(cx.update(|cx| cx.windows().iter().all(|x| x.window_id() != w.window_id())), "its window went");
+    }
+
+    /// Opens a plain dialog in the flyout window
+    fn open_dialog(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle) {
+        h.on(cx, w, |window, cx| {
+            window.open_dialog(cx, |dialog: Dialog, _, _| dialog.child(div().child("Body")));
+        });
+    }
+
+    /// Takes the focus away from the flyout window, as another window
+    /// getting it does
+    fn blur(cx: &mut TestAppContext, w: AnyWindowHandle) {
+        let mut visual = VisualTestContext::from_window(w, cx);
+        visual.deactivate_window();
+    }
+
+    /// Gives the focus back to the flyout window
+    fn focus(cx: &mut TestAppContext, w: AnyWindowHandle) {
+        cx.update_window(w, |_, window, _| window.activate_window()).expect("the flyout window is open");
+        cx.run_until_parked();
+    }
+
+    /// The flyout forgets it is opening, so losing the focus must close it
+    fn age_past_opening(cx: &mut TestAppContext) {
+        cx.executor().advance_clock(FLYOUT_OPENING + Duration::from_millis(1));
+        cx.update(|cx| flyout(cx).opened = Some(Instant::now() - FLYOUT_OPENING - Duration::from_millis(1)));
+    }
+
+    #[gpui_kit::test]
+    fn a_dialog_keeps_the_flyout_when_it_loses_the_focus(cx: &mut TestAppContext) {
+        let (mut h, w) = open_flyout(cx);
+        age_past_opening(cx);
+        open_dialog(&mut h, cx, w);
+        assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "the dialog is open");
+        // The focus goes elsewhere: the flyout stays, with its dialog
+        blur(cx, w);
+        h.settle(cx);
+        assert!(is_open(cx), "the dialog kept the flyout open");
+        assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "the dialog is still there");
+    }
+
+    #[gpui_kit::test]
+    fn closing_the_dialog_while_unfocused_closes_the_flyout(cx: &mut TestAppContext) {
+        let (mut h, w) = open_flyout(cx);
+        age_past_opening(cx);
+        open_dialog(&mut h, cx, w);
+        blur(cx, w);
+        h.settle(cx);
+        assert!(is_open(cx), "the dialog kept the flyout open");
+        // The dialog closes (for example by its own code) while the
+        // focus is still away: no activation event comes, so the flyout
+        // must close on the next draw, not stay open for good
+        h.on(cx, w, |window, cx| window.close_dialog(cx));
+        h.settle(cx);
+        assert!(!is_open(cx), "closing the dialog closed the flyout");
+        assert!(cx.update(|cx| cx.windows().iter().all(|x| x.window_id() != w.window_id())), "its window went");
+    }
+
+    #[gpui_kit::test]
+    fn focus_back_then_dialog_close_keeps_the_flyout(cx: &mut TestAppContext) {
+        let (mut h, w) = open_flyout(cx);
+        age_past_opening(cx);
+        open_dialog(&mut h, cx, w);
+        // The dialog keeps the flyout while the focus is away
+        blur(cx, w);
+        h.settle(cx);
+        assert!(is_open(cx), "the dialog kept the flyout open");
+        // The focus comes back while the dialog is still open: the
+        // memory of the lost focus must go
+        focus(cx, w);
+        h.settle(cx);
+        assert!(is_open(cx), "the flyout stayed when the focus came back");
+        // The dialog closes while the focus is here: the flyout stays
+        h.on(cx, w, |window, cx| window.close_dialog(cx));
+        h.settle(cx);
+        assert!(is_open(cx), "closing the dialog with the focus here kept the flyout");
+        assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "the dialog closed");
+    }
+
+    #[gpui_kit::test]
+    fn without_a_dialog_losing_the_focus_closes_the_flyout(cx: &mut TestAppContext) {
+        let (mut h, w) = open_flyout(cx);
+        age_past_opening(cx);
+        blur(cx, w);
+        h.settle(cx);
+        assert!(!is_open(cx), "losing the focus closed it");
     }
 
     #[test]

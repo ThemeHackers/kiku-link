@@ -14,6 +14,8 @@
 //! "measure", ...), and
 //! `KIKULINK_UI_DIAG_SCAN=1` starts the Wi-Fi scan of Diagnostics > Radio.
 //! `KIKULINK_UI_DEMO_CALLS=<file>` writes every request to that file.
+//! A build with the `ui-shot` feature also takes a picture of the screen
+//! without showing the window (shot.rs).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -41,6 +43,11 @@ pub fn size() -> Option<(f32, f32)> {
     let text = std::env::var("KIKULINK_UI_SIZE").ok()?;
     let (w, h) = text.split_once('x')?;
     Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
+}
+
+/// The windows stay off the screen: a picture is being taken (shot.rs)
+pub fn hidden() -> bool {
+    cfg!(feature = "ui-shot") && std::env::var_os("KIKULINK_UI_SHOT").is_some()
 }
 
 /// A variable that only counts together with `KIKULINK_UI_ROUTE`

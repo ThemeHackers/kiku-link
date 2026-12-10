@@ -578,6 +578,37 @@ pub const SINK_CODECS: [CodecKind; 9] = [
     CodecKind::Ssc,
 ];
 
+/// The codecs the A2DP sink tool offers unless chosen otherwise: all of
+/// [`SINK_CODECS`] but Google's Opus. A Pixel 6 switched between Opus and
+/// aptX HD at every start of playback for minutes, and nothing played.
+pub fn sink_default_codecs() -> Vec<CodecKind> {
+    SINK_CODECS.into_iter().filter(|&k| k != CodecKind::Opus).collect()
+}
+
+/// The sink tool's codecs from codec keys ([`CodecKind::key`]): those of
+/// [`SINK_CODECS`] named, in that list's order, and SBC always (A2DP's
+/// mandatory codec). Err: a key that is not one of [`SINK_CODECS`].
+pub fn sink_codecs_from_keys<S: AsRef<str>>(keys: &[S]) -> Result<Vec<CodecKind>, String> {
+    let mut named = Vec::new();
+    for key in keys {
+        let key = key.as_ref().trim();
+        if key.is_empty() {
+            continue;
+        }
+        match CodecKind::from_key(key).filter(|k| SINK_CODECS.contains(k)) {
+            Some(k) => named.push(k),
+            None => return Err(key.to_string()),
+        }
+    }
+    Ok(sink_codecs(&named))
+}
+
+/// `chosen` as the sink tool offers it: in [`SINK_CODECS`]'s order, without
+/// repeats or codecs it does not decode, SBC always
+pub fn sink_codecs(chosen: &[CodecKind]) -> Vec<CodecKind> {
+    SINK_CODECS.into_iter().filter(|k| *k == CodecKind::Sbc || chosen.contains(k)).collect()
+}
+
 /// The A2DP sink tool's endpoints: what a source may configure for each
 /// of [`SINK_CODECS`] built in. `config` is empty: a sink endpoint takes
 /// the source's configuration.
@@ -2868,6 +2899,25 @@ mod tests {
         }
         let sbc = &sinks[0];
         assert_eq!((sbc.kind, sbc.caps.as_slice()), (CodecKind::Sbc, &[0xFF, 0xFF, 2, 250][..]));
+    }
+
+    #[test]
+    fn the_sink_tool_offers_all_but_googles_opus_by_default_and_sbc_always() {
+        let default = sink_default_codecs();
+        assert!(!default.contains(&CodecKind::Opus));
+        assert!(default.contains(&CodecKind::Opus05) && default.contains(&CodecKind::Sbc));
+        assert_eq!(default.len(), SINK_CODECS.len() - 1);
+        // Keys in any order and case, repeats: SINK_CODECS' order, SBC added
+        assert_eq!(
+            sink_codecs_from_keys(&["aptxhd", "OPUS", " aac ", "aptxhd", ""]).unwrap(),
+            vec![CodecKind::Sbc, CodecKind::Aac, CodecKind::AptxHd, CodecKind::Opus]
+        );
+        assert_eq!(sink_codecs_from_keys::<&str>(&[]).unwrap(), vec![CodecKind::Sbc]);
+        // Not a codec the tool decodes, or none at all
+        assert_eq!(sink_codecs_from_keys(&["sbc", "ldac"]), Err("ldac".to_string()));
+        assert_eq!(sink_codecs_from_keys(&["sbcxq"]), Err("sbcxq".to_string()));
+        assert_eq!(sink_codecs_from_keys(&["mp3"]), Err("mp3".to_string()));
+        assert_eq!(sink_codecs(&[CodecKind::Ldac, CodecKind::Ssc]), vec![CodecKind::Sbc, CodecKind::Ssc]);
     }
 
     /// PipeWire's opus_05 sink SEP (codec_fill_caps): stereo at front left +

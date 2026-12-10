@@ -3,4 +3,4 @@
 /**
  * Functional role of an observed KikuLink process
  */
-export type ProcessRole = "core" | "core_service" | "ui" | "stream_worker" | "session_agent" | "hid_guard" | "input_helper" | "request_helper" | "service_setup" | "orphan";
+export type ProcessRole = "core" | "core_service" | "ui" | "island" | "stream_worker" | "session_agent" | "hid_guard" | "input_helper" | "request_helper" | "service_setup" | "orphan";
