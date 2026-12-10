@@ -8,7 +8,14 @@
 //! with `hFile`), so the caller can keep that handle open, with writes
 //! denied, and read the very bytes that were checked. Revocation is not
 //! checked (no network access from an elevated tool, and an offline PC
-//! would fail); the chain must lead to a root Windows trusts.
+//! would fail). A signature that is cryptographically valid but whose
+//! chain Windows does not trust (the publisher's own self-signed
+//! certificate, say) is reported with its signer as
+//! [`Signature::Untrusted`]: that is a statement about the chain, not
+//! about who signed, so the same-signer policy below can still tell a
+//! fleet signed by one (self-chosen) certificate from a replaced file.
+//! Whether Windows itself trusts the publisher (UAC, SmartScreen)
+//! stays Windows' call, not this module's.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, BorrowedHandle};
@@ -40,10 +47,16 @@ pub struct Signer {
 pub enum Signature {
     /// Signed, the signature valid and trusted
     Valid(Signer),
+    /// Signed and the signature valid, but the chain leads to a root
+    /// Windows does not trust (CERT_E_UNTRUSTEDROOT / CERT_E_CHAINING):
+    /// the publisher's own (e.g. self-signed) certificate. The signer
+    /// is known, so same-signer consistency still applies; trust in
+    /// the publisher does not follow from it
+    Untrusted(Signer),
     /// No signature at all (TRUST_E_NOSIGNATURE, TRUST_E_SUBJECT_FORM_UNKNOWN,
     /// TRUST_E_PROVIDER_UNKNOWN): an unsigned developer build
     Unsigned,
-    /// A signature that is broken, untrusted, expired or not readable: the
+    /// A signature that is broken, expired or not readable: the
     /// HRESULT
     Invalid(i32),
 }
@@ -51,6 +64,12 @@ pub enum Signature {
 const TRUST_E_NOSIGNATURE: u32 = 0x800B_0100;
 const TRUST_E_SUBJECT_FORM_UNKNOWN: u32 = 0x800B_0003;
 const TRUST_E_PROVIDER_UNKNOWN: u32 = 0x800B_0001;
+/// CERT_E_UNTRUSTEDROOT: the signature verifies, its chain does not
+/// lead to a trusted root
+const TRUST_E_UNTRUSTEDROOT: u32 = 0x800B_0109;
+/// CERT_E_CHAINING: the chain cannot be built to a trusted root (the
+/// same valid-signature/untrusted-chain situation)
+const CERT_E_CHAINING: u32 = 0x800B_010A;
 
 /// How a WinVerifyTrust result reads
 pub fn classify(result: i32) -> Option<Signature> {
@@ -91,9 +110,18 @@ pub fn check_handle(file: BorrowedHandle<'_>, path: &Path) -> io::Result<Signatu
     // SAFETY: `data` and `info` (and the name it points to) live for the
     // call; no window (no UI). The state it opens is closed below.
     let result = unsafe { WinVerifyTrust(HWND(-1isize as *mut _), &mut action, (&raw mut data).cast()) };
-    let outcome = match classify(result) {
-        Some(s) => Ok(s),
-        None => signer_of(&data).map(Signature::Valid),
+    let outcome = if matches!(result as u32, TRUST_E_UNTRUSTEDROOT | CERT_E_CHAINING) {
+        // Valid signature, untrusted chain: the signer is still in the
+        // state WinVerifyTrust opened
+        match signer_of(&data) {
+            Ok(s) => Ok(Signature::Untrusted(s)),
+            Err(_) => Ok(Signature::Invalid(result)),
+        }
+    } else {
+        match classify(result) {
+            Some(s) => Ok(s),
+            None => signer_of(&data).map(Signature::Valid),
+        }
     };
     data.dwStateAction = WTD_STATEACTION_CLOSE;
     // SAFETY: the same structure, closing the state the verify opened
@@ -166,7 +194,7 @@ fn subject(cert: *const CERT_CONTEXT) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Policy {
     /// Signed: every file must be signed, validly, by this same leaf
-    /// certificate
+    /// certificate (its chain trusted or not — see Signature::Untrusted)
     SameSigner(Signer),
     /// The running program is not signed: a developer build. Files are not
     /// checked (and the caller says so in its output).
@@ -178,7 +206,9 @@ pub enum Policy {
 impl Policy {
     pub fn from_own(own: &Signature) -> Policy {
         match own {
-            Signature::Valid(s) => Policy::SameSigner(s.clone()),
+            // Trusted-chain or not, a signer that can be named is the
+            // identity every file must share (see Signature::Untrusted)
+            Signature::Valid(s) | Signature::Untrusted(s) => Policy::SameSigner(s.clone()),
             Signature::Unsigned => Policy::Unchecked,
             Signature::Invalid(_) => Policy::Refuse,
         }
@@ -189,10 +219,16 @@ impl Policy {
         match (self, signature) {
             (Policy::Unchecked, _) => Ok(()),
             (Policy::Refuse, _) => Err("this program's own signature is not valid"),
-            (Policy::SameSigner(own), Signature::Valid(s)) if s.thumbprint.eq_ignore_ascii_case(&own.thumbprint) => {
+            // The same certificate trusted on one machine (Valid) and
+            // untrusted on another (Untrusted) is the same signer
+            (Policy::SameSigner(own), Signature::Valid(s) | Signature::Untrusted(s))
+                if s.thumbprint.eq_ignore_ascii_case(&own.thumbprint) =>
+            {
                 Ok(())
             }
-            (Policy::SameSigner(_), Signature::Valid(_)) => Err("the file is signed by someone else"),
+            (Policy::SameSigner(_), Signature::Valid(_) | Signature::Untrusted(_)) => {
+                Err("the file is signed by someone else")
+            }
             (Policy::SameSigner(_), Signature::Unsigned) => Err("the file is not signed"),
             (Policy::SameSigner(_), Signature::Invalid(_)) => Err("the file's signature is not valid"),
         }
@@ -227,6 +263,14 @@ mod tests {
     fn the_policy_follows_the_running_program() {
         let signed = Policy::from_own(&Signature::Valid(signer("AB")));
         assert_eq!(signed.admits(&Signature::Valid(signer("ab"))), Ok(()));
+        // A valid signature on an untrusted chain (the publisher's own
+        // certificate) is the same signer, trusted or not
+        let selfsigned = Policy::from_own(&Signature::Untrusted(signer("AB")));
+        assert_eq!(selfsigned, Policy::SameSigner(signer("AB")));
+        assert_eq!(selfsigned.admits(&Signature::Untrusted(signer("ab"))), Ok(()));
+        assert_eq!(selfsigned.admits(&Signature::Valid(signer("AB"))), Ok(()));
+        assert_eq!(signed.admits(&Signature::Untrusted(signer("AB"))), Ok(()));
+        assert!(selfsigned.admits(&Signature::Untrusted(signer("CD"))).is_err());
         assert!(signed.admits(&Signature::Valid(signer("CD"))).is_err());
         assert!(signed.admits(&Signature::Unsigned).is_err());
         assert!(signed.admits(&Signature::Invalid(1)).is_err());
