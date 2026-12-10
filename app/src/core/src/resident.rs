@@ -759,6 +759,7 @@ pub fn run(args: &[String]) -> i32 {
             })
             .expect("spawning the service event thread");
     }
+    state.watch_idle_listen();
     let restart_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let ipc_stop = Arc::new(tokio::sync::Notify::new());
     let ipc_thread = {
@@ -827,6 +828,7 @@ pub fn run(args: &[String]) -> i32 {
     // Balloons from the tray icon; on this thread (not Send)
     let mut notifier: Option<TrayNotifier> = None;
     let mut view: Option<TrayView> = None;
+    let mut image = crate::tray_image::TrayImage::new();
     let mut exiting = false;
     let restart_loop = Arc::clone(&restart_flag);
     let ipc_stop_loop = Arc::clone(&ipc_stop);
@@ -843,11 +845,10 @@ pub fn run(args: &[String]) -> i32 {
                     language: "en".into(),
                     noise_modes: Vec::new(),
                     noise: None,
+                    battery: None,
                 });
-                // At the tray's own size: its image from the .ico, not the
-                // large one shrunk (issue #86)
-                let size = win_sys::app_icon::tray_icon_size();
-                let icon = tray_icon::Icon::from_resource(101, Some((size, size))).ok();
+                let size = image.size();
+                let icon = crate::tray_image::app_icon(size);
                 tracing::info!("tray icon: {size} px");
                 let mut b = TrayIconBuilder::new()
                     .with_menu(Box::new(build_menu(&v)))
@@ -859,6 +860,7 @@ pub fn run(args: &[String]) -> i32 {
                 match b.build() {
                     Ok(t) => {
                         notifier = Some(TrayNotifier::new(t.window_handle() as isize));
+                        image.show(&t, v.battery);
                         tray = Some(t);
                     }
                     Err(e) => tracing::error!("tray icon: {e}"),
@@ -872,6 +874,7 @@ pub fn run(args: &[String]) -> i32 {
                 if let Some(t) = &tray {
                     t.set_menu(Some(Box::new(build_menu(&v))));
                     let _ = t.set_tooltip(Some(&v.tooltip));
+                    image.show(t, v.battery);
                 }
                 view = Some(v);
             }

@@ -1362,6 +1362,20 @@ async def main(args):
             answer(connection, cid, request)
         manager.on_l2cap_connection_request = on_l2cap_connection_request
 
+    if args.pages_first is not None:
+        async def page_first():
+            """Headphones turned on while the PC streams nothing: they page it
+            until its Bluetooth answers"""
+            await asyncio.sleep(args.pages_first)
+            while True:
+                try:
+                    await asyncio.wait_for(
+                        device.connect(BLUECASTER_ADDRESS, transport=BT_BR_EDR_TRANSPORT), 5)
+                    break
+                except Exception:  # noqa: BLE001 - the PC's Bluetooth is not up yet
+                    await asyncio.sleep(1)
+            print('paged the PC by itself', flush=True)
+        asyncio.ensure_future(page_first())
     if args.crossed_page:
         async def page_the_pc():
             # The Connection Request follows the refused page by some 10 ms
@@ -1442,6 +1456,8 @@ if __name__ == '__main__':
                         help="with --turn-off-after, KikuLink's authentication on the sink's own link collides (0x2A)")
     parser.add_argument('--opens-stream', action='store_true',
                         help='with --opens-a2dp, also configure and open the last stream')
+    parser.add_argument('--pages-first', type=float, metavar='S',
+                        help='S seconds after starting, page the PC until it answers (headphones turned on)')
     parser.add_argument('--pages-after-disconnect', type=float, metavar='S',
                         help='S seconds after the PC ends the first link, page it and open A2DP')
     parser.add_argument('--opens-a2dp-during-sdp', type=float, metavar='S',

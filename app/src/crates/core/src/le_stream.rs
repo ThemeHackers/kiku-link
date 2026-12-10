@@ -529,6 +529,12 @@ pub fn duplex_failed_line(why: &str) -> String {
     format!("the stream with the Game context next to the microphone failed ({why}): trying the usual configuration")
 }
 
+/// The log line of a stream that failed with a device's channels over two
+/// CIS (BtHost::le_split_failed), before it is tried over one
+pub fn split_failed_line(why: &str) -> String {
+    format!("the stream over two CIS to one device failed ({why}): trying a preset that fits one CIS")
+}
+
 /// LC3 manual's Game context: the headphones at `sink` with the Game
 /// context next to the microphone at exactly `mic` (Conversational), as a
 /// whole or not at all. None: `mic` is not a preset.
@@ -539,6 +545,7 @@ pub fn manual_game_duplex(sink: &str, mic: &str) -> Option<le_audio::plan::Duple
         contexts: le_audio::defs::CONTEXT_GAME,
         source_rate,
         source_preset: Some(mic.to_owned()),
+        one_cis: false,
     })
 }
 
@@ -770,6 +777,10 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // next to a 16 kHz microphone) failed: the usual configuration from
     // then on, where the sinks follow the microphone
     let duplex_refused = std::cell::Cell::new(false);
+    // A stream over two CIS to one device failed: one CIS from then on
+    // (two CIS to a WH-CH530 on a Realtek adapter: 0x3E, then the link
+    // went)
+    let one_cis = std::cell::Cell::new(false);
     // Without and with the microphone: another LC3 choice while it streams
     // replaces them
     let asks = std::cell::RefCell::new((request, call_request));
@@ -779,6 +790,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         let mut r = if mic { asks.1.clone() } else { asks.0.clone() };
         r.conversational = mic;
         r.duplex_refused = duplex_refused.get();
+        r.one_cis_per_device = one_cis.get();
         r
     };
     host.le_set_low_latency(low_latency);
@@ -834,6 +846,19 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             host.le_stop_stream();
             duplex_refused.set(true);
             asked = ask(true);
+            ids = new_link(ids)?;
+            r = host.le_start_stream(ids.clone(), asked.clone(), &le_silence_set);
+        }
+        // Two CIS to one device failed: a preset that fits one
+        if let Err(e) = &r
+            && host.le_split_failed()
+            && how != SetUp::Rejoin
+            && !stopped()
+        {
+            tracing::warn!("LE Audio: {}", split_failed_line(e));
+            host.le_stop_stream();
+            one_cis.set(true);
+            asked = ask(asked.conversational);
             ids = new_link(ids)?;
             r = host.le_start_stream(ids.clone(), asked.clone(), &le_silence_set);
         }

@@ -545,6 +545,7 @@ Bkz. [Derleme](building#emu).
 | `--duration <s>` | Bu kadar saniye sonra durur |
 | `--sessions <n>` | Uygulamadaki Bağlantıyı kes / Bağlan gibi art arda n kez akış yapar |
 | `--restart` | `--sessions` ile: oturumlar arasında Bluetooth'u yeniden başlatır |
+| `--listen-idle` | İlk oturumdan önce Bluetooth'u başlatır ve kulaklığın bilgisayara kendiliğinden bağlanmasını bekler |
 | `--restart-on-link` | Bağlantı kurulur kurulmaz oturumu yeniden başlatır; bağlanırken bir ayarın değiştirilmesi de aynı etkiyi yaratır |
 | `--wait-off` | Kulaklığın kapatılması çalışmayı sonlandırmaz |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | Ekolayzeri bu noktalarla açar; tür `peak`, `lowshelf`, `highshelf`, `highpass` veya `lowpass` |

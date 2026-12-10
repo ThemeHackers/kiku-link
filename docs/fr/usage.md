@@ -356,6 +356,7 @@ KikuLink continue de s'exécuter dans la zone de notification, avec ou sans la f
 
 - **Clic gauche** sur l'icône pour ouvrir le volet : l'appareil et son état, **Connecter** / **Déconnecter**, le volume, le sélecteur d'appareil, le codec, la qualité de liaison et **Ouvrir KikuLink**. Appuyez sur Échap ou cliquez ailleurs pour masquer le volet.
 - **Clic droit** pour le menu : **Ouvrir KikuLink**, les 10 premiers appareils (cliquez sur un appareil pour le connecter), les modes de **Contrôle du bruit** pendant la diffusion vers des AirPods, **Déconnecter** et **Quitter**.
+- Pendant la diffusion vers un appareil, l'icône de la zone de notification affiche le niveau de batterie de l'appareil sous forme de nombre. Si l'appareil n'indique pas son niveau de batterie, l'icône KikuLink reste affichée.
 
 ### Où s'ouvre le volet {#flyout-position}
 

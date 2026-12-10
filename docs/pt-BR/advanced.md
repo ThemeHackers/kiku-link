@@ -545,6 +545,7 @@ Consulte [Compilação](building#emu).
 | `--duration <s>` | Parar após esse número de segundos |
 | `--sessions <n>` | Transmitir n vezes seguidas, como Desconectar / Conectar no aplicativo |
 | `--restart` | Com `--sessions`: reiniciar o Bluetooth entre as sessões |
+| `--listen-idle` | Antes da primeira sessão, iniciar o Bluetooth e aguardar até que os fones se conectem sozinhos ao PC |
 | `--restart-on-link` | Reiniciar a sessão assim que a conexão estiver ativa, como acontece ao alterar uma configuração enquanto o dispositivo conecta |
 | `--wait-off` | Desligar os fones não encerra a execução |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | Ativa o equalizador com estes pontos; tipo `peak`, `lowshelf`, `highshelf`, `highpass` ou `lowpass` |

@@ -357,6 +357,7 @@ KikuLink keeps running in the system tray, with or without the window.
 
 - **Left-click** the tray icon to open the flyout: the device and its state, **Connect** / **Disconnect**, the volume, the device switcher, the codec, the link quality and **Open KikuLink**. Press Esc or click elsewhere to hide the flyout.
 - **Right-click** for the menu: **Open KikuLink**, the first 10 devices (click one to connect it), the AirPods **Noise control** modes while streaming to AirPods, **Disconnect** and **Exit**.
+- While KikuLink streams to a device, the tray icon shows the device's battery level as a number. If a device doesn't report its battery level, the tray icon keeps the KikuLink logo.
 
 ### Where the flyout opens {#flyout-position}
 

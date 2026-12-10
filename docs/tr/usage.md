@@ -356,6 +356,7 @@ KikuLink, pencere açık olsun ya da olmasın bildirim alanında çalışmaya de
 
 - Bildirim alanı penceresini açmak için bildirim alanı simgesine **sol tıklayın**. Pencere cihazı ve durumunu, **Bağlan** / **Bağlantıyı kes**'i, ses düzeyini, cihaz değiştiriciyi, codec'i, bağlantı kalitesini ve **KikuLink'ı aç**'ı gösterir. Pencereyi gizlemek için Esc tuşuna basın veya başka bir yere tıklayın.
 - Menü için **sağ tıklayın**: **KikuLink'ı aç**, ilk 10 cihaz (bağlamak için bir cihaza tıklayın), AirPods'a akış yapılırken AirPods **Gürültü denetimi** modları, **Bağlantıyı kes** ve **Çıkış**.
+- Bir cihaza akış yapılırken bildirim alanı simgesi cihazın pil düzeyini sayı olarak gösterir. Pil düzeyini bildirmeyen cihazlarda KikuLink simgesi değişmez.
 
 ### Pencerenin açıldığı yer {#flyout-position}
 

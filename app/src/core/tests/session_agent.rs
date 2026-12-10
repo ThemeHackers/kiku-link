@@ -436,6 +436,7 @@ fn a_test_agent_keeps_run_values_in_memory_and_runs_nothing_elevated() {
     let model = TrayModel {
         tooltip: "KikuLink".into(),
         items: vec![TrayItem::Item { id: "exit".into(), label: "Exit".into(), enabled: true }],
+        battery: None,
     };
     assert!(host.show_tray(&model));
     wait_for("the test tray's model", || {

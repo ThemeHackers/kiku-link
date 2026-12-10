@@ -558,6 +558,8 @@ pub enum HostEvent {
     Hid(HidEvent),
     /// The A2DP sink tool's state changed ([`BtHost::sink_state`])
     Sink,
+    /// A remote device initiated an ACL connection while no stream ran
+    DeviceConnected([u8; 6]),
 }
 
 /// Settings and readings shared with the BTstack thread without locks

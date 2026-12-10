@@ -512,6 +512,18 @@ impl PowerState {
     }
 }
 
+/// What [`Service::listen_while_idle`] found or did
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdleListen {
+    /// The stack is up: saved headphones that are turned on can connect
+    Listening,
+    /// Not now: a session or a scan runs, the PC is going to sleep, or
+    /// reconnecting is off
+    NotNow,
+    /// No adapter to open, or the stack did not start on it
+    NoAdapter,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ServiceEvent {
     State(StreamState, Msg),
@@ -537,6 +549,9 @@ pub enum ServiceEvent {
     /// saved device connected to the PC (its address): its session may
     /// start instead
     OtherDeviceBack([u8; 6]),
+    /// A remote classic device initiated an ACL connection while idle
+    /// (its address): the core may start its profile
+    DeviceBack([u8; 6]),
     /// A firmware loader's step, percent or end while the adapter starts
     Loader(bt_host::bringup::LoaderProgress),
     /// The shared radio's state changed (Adapter > Share with Windows)
@@ -1122,6 +1137,17 @@ impl Inner {
         let _ = self.events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::OtherDeviceBack(addr));
     }
 
+    pub(crate) fn on_device_connected(&self, addr: [u8; 6]) {
+        if should_emit_device_back(
+            self.auto_reconnect(),
+            self.running.load(Ordering::Acquire),
+            self.scanning.load(Ordering::Acquire),
+        ) {
+            tracing::info!("a device connected to the PC while nothing streams");
+            self.send_event(ServiceEvent::DeviceBack(addr));
+        }
+    }
+
     pub fn stream_info(&self, info: StreamInfo) {
         let _ = self.events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::StreamInfo(info));
     }
@@ -1204,6 +1230,18 @@ impl Inner {
         }
         let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
         crate::adapter::adapter_for(&s, self.broadcast.load(Ordering::Acquire)).to_string()
+    }
+
+    /// The adapter a stack started now opens (empty: the first one found):
+    /// the shared radio's ("VID:PID") while sharing applies, as
+    /// [`Inner::host_config`] decides it, else [`Inner::wanted_adapter`]
+    fn adapter_to_open(&self) -> String {
+        let s = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let le_in_use = self.le_wanted() || self.asha_wanted() || s.hid_host();
+        match s.shared_radio() {
+            Some((adapter, _)) if !le_in_use => adapter,
+            _ => self.wanted_adapter(),
+        }
     }
 
     /// The adapter a broadcast set up again goes on: the chosen one, else
@@ -1573,6 +1611,11 @@ impl Inner {
                     }
                     HostEvent::ConnectionLost | HostEvent::TransportFailed => {
                         tracing::debug!("host event: {e:?}");
+                    }
+                    HostEvent::DeviceConnected(addr) => {
+                        if let Some(inner) = weak.upgrade() {
+                            inner.on_device_connected(addr);
+                        }
                     }
                     // The A2DP sink tool (developer mode): its decode thread
                     // reports the state it changed to
@@ -3317,6 +3360,36 @@ impl Service {
         }
     }
 
+    /// Starts the stack while nothing streams or scans, so that saved
+    /// headphones that are turned on find the PC and connect to it
+    /// ([`ServiceEvent::DeviceBack`]). Nothing is sent to any device. Only
+    /// with reconnecting on: without it the adapter stays released.
+    pub fn listen_while_idle(&self) -> IdleListen {
+        if !self.inner.auto_reconnect() || self.inner.power.suspending() || self.is_running() || self.is_scanning() {
+            return IdleListen::NotNow;
+        }
+        if self.host().is_some() {
+            return IdleListen::Listening;
+        }
+        if self.inner.opts.hci_tcp.is_none()
+            && !crate::adapter::free_winusb_present(&self.inner.adapter_to_open(), self.inner.adapter_filter())
+        {
+            return IdleListen::NoAdapter;
+        }
+        // A start or a stop that is under way starts the stack itself
+        if self.control.try_lock().is_err() {
+            return IdleListen::NotNow;
+        }
+        tracing::info!("idle: starting BTstack for saved headphones that connect by themselves");
+        match self.inner.ensure_host() {
+            Ok(_) => IdleListen::Listening,
+            Err(m) => {
+                tracing::info!("idle: BTstack did not start: {}", m.english());
+                IdleListen::NoAdapter
+            }
+        }
+    }
+
     /// Inquiry for nearby (classic) devices
     pub fn scan(&self, seconds: u32) -> Result<Vec<DiscoveredDevice>, Msg> {
         self.end_wait_for_device();
@@ -3594,6 +3667,10 @@ impl Drop for Service {
 /// headphones were turned off
 fn reconnect_after_restart(stopping: bool, turned_off: bool, last: Option<StreamRequest>) -> Option<StreamRequest> {
     last.filter(|_| !stopping && !turned_off)
+}
+
+fn should_emit_device_back(auto_reconnect: bool, running: bool, scanning: bool) -> bool {
+    auto_reconnect && !running && !scanning
 }
 
 /// Marks a scan while it runs (also when it returns early)
@@ -4678,6 +4755,48 @@ mod tests {
         assert!(service.inner.low_latency_override.load(Ordering::Acquire));
         service.apply_low_latency(false);
         assert!(!service.inner.low_latency_override.load(Ordering::Acquire));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn device_connected_while_idle_only_notifies_when_idle_and_auto_reconnect() {
+        let dir = std::env::temp_dir().join(format!("kl-device-back-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let opts = ServiceOptions {
+            config_dir: dir.clone(),
+            hci_tcp: None,
+            capture: bt_host::HciCapture::new(),
+            afh: None,
+            usb: Default::default(),
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let s = Service::new(opts, tx);
+        let addr = [0xC8, 0x7B, 0x23, 0x4C, 0x3E, 0x82];
+
+        // Active stream or scan ignores incoming idle-connect notifications
+        s.inner.running.store(true, Ordering::Release);
+        s.inner.on_device_connected(addr);
+        assert!(rx.try_recv().is_err());
+
+        s.inner.running.store(false, Ordering::Release);
+        s.inner.scanning.store(true, Ordering::Release);
+        s.inner.on_device_connected(addr);
+        assert!(rx.try_recv().is_err());
+
+        // Auto-reconnect disabled suppresses idle notifications
+        s.inner.scanning.store(false, Ordering::Release);
+        let mut settings = s.settings();
+        settings.auto_reconnect = false;
+        s.set_settings(settings);
+        s.inner.on_device_connected(addr);
+        assert!(rx.try_recv().is_err());
+
+        // Idle + auto_reconnect emits DeviceBack
+        let mut settings = s.settings();
+        settings.auto_reconnect = true;
+        s.set_settings(settings);
+        s.inner.on_device_connected(addr);
+        assert_eq!(rx.try_recv().unwrap(), ServiceEvent::DeviceBack(addr));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

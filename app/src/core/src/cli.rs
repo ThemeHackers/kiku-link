@@ -321,6 +321,9 @@ Development / testing:
   --noise-control <off|anc|transparency|adaptive>
                         AirPods: ask for this listening mode once the earbuds
                         offer it
+  --listen-idle         before the first session, start Bluetooth and wait
+                        for the headphones to connect to the PC on their own,
+                        as the app does while nothing is streaming
   --restart-on-link     start the session again as soon as its link is up, as
                         a setting changed while connecting does
   --restart-streaming <s>
@@ -413,6 +416,9 @@ struct Args {
     /// --restart: between sessions Bluetooth is restarted instead, as on
     /// the Adapters page, and the session connects again (issue #86)
     restart: bool,
+    /// --listen-idle: the first session starts once the device connected to
+    /// the PC by itself ([`Service::listen_while_idle`])
+    listen_idle: bool,
     /// --restart-on-link: the first session starts again once its link is up
     restart_on_link: bool,
     /// --restart-streaming: the first session starts again this many
@@ -623,6 +629,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         duration: None,
         sessions: 1,
         restart: false,
+        listen_idle: false,
         restart_on_link: false,
         restart_streaming: None,
         wait_off: false,
@@ -857,6 +864,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 }
             }
             "--restart" => a.restart = true,
+            "--listen-idle" => a.listen_idle = true,
             "--restart-on-link" => a.restart_on_link = true,
             "--restart-streaming" => {
                 a.restart_streaming =
@@ -1508,6 +1516,15 @@ pub fn run(args: &[String]) -> i32 {
             // LE Audio
             service.set_hearing_aids_cli(true);
         }
+        if a.listen_idle && session == 1 {
+            outln!("Listening while idle: {:?}", service.listen_while_idle());
+            if !device_back(&rx, device, &running) {
+                outln!("The device did not connect by itself");
+                code = 1;
+                break;
+            }
+            outln!("The device connected by itself, connecting");
+        }
         service.start_streaming(request.clone());
         if a.restart_on_link && session == 1 {
             let until = Instant::now() + Duration::from_secs(10);
@@ -1546,6 +1563,24 @@ pub fn run(args: &[String]) -> i32 {
         receiver.stop();
     }
     code
+}
+
+/// --listen-idle: how long the device has to connect by itself
+const LISTEN_IDLE_WAIT: Duration = Duration::from_secs(30);
+
+/// --listen-idle: `device` connected to the PC by itself
+/// ([`ServiceEvent::DeviceBack`]); false after [`LISTEN_IDLE_WAIT`] or Ctrl+C
+fn device_back(rx: &mpsc::Receiver<ServiceEvent>, device: [u8; 6], running: &AtomicBool) -> bool {
+    let until = Instant::now() + LISTEN_IDLE_WAIT;
+    while Instant::now() < until && running.load(Ordering::Acquire) {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(ServiceEvent::DeviceBack(a)) if a == device => return true,
+            Ok(ServiceEvent::State(state, msg)) => outln!("[{state:?}] {msg}"),
+            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return false,
+        }
+    }
+    false
 }
 
 /// --sessions: the pause between Disconnect and the next Connect
@@ -1735,6 +1770,7 @@ fn stream_session(
             // LE Audio runs in le_run, not here
             Ok(ServiceEvent::MicRates(_)) => {}
             Ok(ServiceEvent::OtherDeviceBack(a)) => outln!("Another device connected: {}", bt_host::addr_str(&a)),
+            Ok(ServiceEvent::DeviceBack(a)) => outln!("Saved device connected: {}", bt_host::addr_str(&a)),
             // The loader's own log lines say it
             Ok(ServiceEvent::Loader(_)) => {}
             // The shared radio: the Adapter screen's, not the CLI's
@@ -2521,6 +2557,15 @@ fn le_setup(
     // The Game context next to the microphone failed: the usual
     // configuration on a new link, as the app does
     let Err(e) = &r else { return r };
+    // Two CIS to one device failed: a preset that fits one, on a new link
+    if host.le_split_failed() {
+        tracing::warn!("LE Audio: {}", kikulink_core::split_failed_line(e));
+        host.le_stop_stream();
+        host.le_disconnect_all();
+        let ids = le_connect_group(host, devices, &mut std::io::stdout()).ok_or_else(String::new)?;
+        let one = bt_host::LeStreamRequest { one_cis_per_device: true, ..request.clone() };
+        return host.le_start_stream(ids, one, &kikulink_core::le_silence_set);
+    }
     if !host.le_duplex_failed() {
         return r;
     }
