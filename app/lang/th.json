@@ -1393,6 +1393,8 @@
   "ui.settings.island_hint": "ป้ายลอยกลางบนจอเหมือน Dynamic Island ของ iPhone วางเมาส์เพื่อขยาย ลากเพื่อย้ายตำแหน่ง",
   "ui.settings.island_peek": "กิจกรรมสด",
   "ui.settings.island_peek_hint": "เปิด Island ขึ้นมาชั่วครู่เมื่อสตรีมเชื่อมต่อ หลุด หรือเปลี่ยนตัวเข้ารหัส",
+  "ui.settings.island_always_on_top": "อยู่เหนือทุกแอปเสมอ",
+  "ui.settings.island_always_on_top_hint": "ให้ Island อยู่เหนือเกมเต็มจอและแอปอื่นเสมอ แทนที่จะหลบให้",
   "ui.settings.island_preset": "ระดับรายละเอียด",
   "ui.settings.island_preset_hint": "เลือกว่าต้องการให้ Island แสดงข้อมูลแค่ไหน: อัตราบิตอย่างเดียว พร้อมกราฟและโค้ด หรือครบทุกอย่างรวมแบตเตอรี่ ค่าหน่วง และการสูญหายของแพ็กเก็ต",
   "ui.settings.island_preset_minimal": "น้อยที่สุด",

@@ -1448,6 +1448,8 @@
   "ui.settings.island_hint": "A floating pill at the top center, like the iPhone’s Dynamic Island. Point at it to expand it; drag it to move it.",
   "ui.settings.island_peek": "Live activity",
   "ui.settings.island_peek_hint": "Opens the island for a moment when the stream connects, disconnects, or changes codec.",
+  "ui.settings.island_always_on_top": "Always on top",
+  "ui.settings.island_always_on_top_hint": "Keep the island above fullscreen games and other apps instead of hiding for them.",
   "ui.settings.island_preset": "Detail level",
   "ui.settings.island_preset_hint": "How much the island shows: the rate alone, with its graph and codec, or everything including battery, latency and loss.",
   "ui.settings.island_preset_minimal": "Minimal",

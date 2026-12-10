@@ -148,6 +148,9 @@ struct Island {
     actions_open: bool,
     /// Settings.island_peek
     peek_enabled: bool,
+    /// Settings.island_always_on_top: stay above every app (see
+    /// island_should_hide) instead of stepping aside for them
+    always_on_top: bool,
     /// The stream state and codec the island last saw, for live activities
     seen_state: Option<StreamState>,
     seen_codec: String,
@@ -443,6 +446,7 @@ pub fn sync(settings: &Settings, cx: &mut App) {
     let (existed, display_changed, place_cleared) = {
         let i = island(cx);
         i.peek_enabled = settings.island_peek;
+        i.always_on_top = settings.island_always_on_top;
         i.enabled = settings.island_enabled;
         let changed = i.display != settings.island_display;
         i.display = settings.island_display.clone();
@@ -1445,6 +1449,14 @@ fn sample(cx: &mut App) {
     }
 }
 
+/// Whether the island steps aside for what is in front: a fullscreen app,
+/// this app's own window, or a screen-share/meeting app — unless it is
+/// set to stay above every app (Settings.island_always_on_top), in which
+/// case only turning the island off in Settings hides it
+fn island_should_hide(fullscreen: bool, own_app: bool, share_app: bool, always_on_top: bool) -> bool {
+    !always_on_top && (fullscreen || own_app || share_app)
+}
+
 /// Re-asserts the topmost bit Windows drops now and then, hides the island
 /// while a fullscreen app is in front of its screen (a game, a video, a
 /// presentation) or while the app's own window is in front (covering its
@@ -1479,11 +1491,19 @@ fn upkeep(cx: &mut App) {
         }
         collapse(cx);
     }
-    // Hidden while a fullscreen app is in front, while the app's own
-    // window is (a pill over a maximized settings window would cover its
-    // controls), and while a screen-share/meeting app is in front (a pill
-    // on top is in the way of every participant); shown again when none is
-    let hide = fullscreen || crate::state::foreground_is_app() || crate::state::foreground_is_share_app();
+    // Hidden for the apps it steps aside for — a fullscreen game or video,
+    // the app's own window (a pill over a maximized settings window would
+    // cover its controls), a screen-share/meeting app (a pill on top is in
+    // the way of every participant) — unless Settings.island_always_on_top
+    // keeps it above every app instead (the upkeep's topmost re-assert
+    // below then holds it there over borderless fullscreen games too;
+    // a truly exclusive fullscreen owns the display, nothing overlays it)
+    let hide = island_should_hide(
+        fullscreen,
+        crate::state::foreground_is_app(),
+        crate::state::foreground_is_share_app(),
+        island(cx).always_on_top,
+    );
     if hide && !island(cx).hidden_for_fullscreen {
         {
             let i = island(cx);
@@ -1839,6 +1859,17 @@ mod tests {
         // the duplicate and the unknown id never reach the menu
         assert_eq!(visible_menu(&chosen, Streaming), ["main", "mic_toggle", "resync", "off"]);
         assert_eq!(visible_menu(&chosen, Error), ["main", "reconnect", "off"]);
+    }
+
+    #[test]
+    fn always_on_top_keeps_the_island_above_every_app() {
+        // Stepping aside (default off): any of the three hides it
+        assert!(island_should_hide(true, false, false, false));
+        assert!(island_should_hide(false, true, false, false));
+        assert!(island_should_hide(false, false, true, false));
+        assert!(!island_should_hide(false, false, false, false));
+        // Staying on top: nothing hides it short of turning it off
+        assert!(!island_should_hide(true, true, true, true));
     }
 
     #[test]

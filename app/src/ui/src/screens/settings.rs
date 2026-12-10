@@ -927,6 +927,18 @@ impl Settings {
                     },
                     cx,
                 ))
+                .child(ui::toggle(
+                    "island-always-on-top",
+                    t("ui.settings.island_always_on_top"),
+                    Some(t("ui.settings.island_always_on_top_hint").into()),
+                    s.island_always_on_top,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.island_always_on_top = v, cx);
+                    },
+                    cx,
+                ))
                 .when(!display_choices.is_empty(), |d| {
                     d.child(ui::field(
                         t("ui.settings.island_display"),
