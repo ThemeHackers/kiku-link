@@ -235,20 +235,30 @@ pub fn view(cx: &mut App) -> AnyElement {
     // left rather than the card leaving a hole when it is turned off. Under
     // the graph, the pointer resting on the card reads its min/avg/max
     // (the line's height is reserved either way, so nothing shifts)
-    let body = div().flex().flex_col().flex_1().justify_center().gap(px(8.)).child(hero).when(on("graph"), |d| {
-        d.child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .gap(px(2.))
-                .child(div().flex_1().min_h(px(28.)).child(graph(&samples, island_window::peak_kbps(cx), 2.)))
-                .child(div().h(px(13.)).when(island_window::hovered(cx), |d| match graph_stats(&samples) {
-                    Some((min, avg, max)) => d.child(text(format!("min {min} · avg {avg} · max {max}"), 9.5, MUTED)),
-                    None => d,
-                })),
-        )
-    });
+    // min_h(0) on the body and its graph block: the graph is the filler
+    // that shrinks when taller font lines (a Thai fallback, say) claim
+    // their share, instead of the whole column overrunning the card and
+    // pushing the footer — the battery chip — past its bottom edge
+    let body = div().flex().flex_col().flex_1().min_h(px(0.)).justify_center().gap(px(8.)).child(hero).when(
+        on("graph"),
+        |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .gap(px(2.))
+                    .child(div().flex_1().min_h(px(20.)).child(graph(&samples, island_window::peak_kbps(cx), 2.)))
+                    .child(div().h(px(13.)).when(island_window::hovered(cx), |d| match graph_stats(&samples) {
+                        Some((min, avg, max)) => {
+                            d.child(text(format!("min {min} · avg {avg} · max {max}"), 9.5, MUTED))
+                        }
+                        None => d,
+                    })),
+            )
+        },
+    );
 
     let card = div()
         .flex()

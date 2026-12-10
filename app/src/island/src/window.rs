@@ -39,9 +39,14 @@ fn hwnd(window: &Window) -> isize {
 /// The folded pill
 const ISLAND_WIDTH: f32 = 232.;
 const ISLAND_HEIGHT: f32 = 36.;
-/// The expanded card: the graph and every value
+/// The expanded card: the graph and every value. Budgeted generously —
+/// the footer line (the battery chip), the peek countdown bar and a
+/// fallback font's taller line (Thai, say) all stack on top of the hero
+/// and the graph, and at 156 the stack overran the card: the footer's
+/// battery figure spilled past the bottom edge, around the rounded
+/// corner, visibly outside the island.
 pub const ISLAND_EXPANDED_WIDTH: f32 = 312.;
-pub const ISLAND_EXPANDED_HEIGHT: f32 = 156.;
+pub const ISLAND_EXPANDED_HEIGHT: f32 = 172.;
 /// How far from the top of the work area the pill starts (logical pixels)
 const ISLAND_MARGIN: f32 = 10.;
 /// The graph's bars: the bit rates kept, oldest first (link samples at
