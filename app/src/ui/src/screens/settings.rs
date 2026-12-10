@@ -1212,18 +1212,6 @@ impl Settings {
                 cx,
             ))
             .child(ui::toggle(
-                "mute-output",
-                t("ui.settings.mute_output"),
-                Some(t("ui.settings.mute_output_hint").into()),
-                s.mute_output,
-                !s.volume_mixer,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.mute_output = v, cx);
-                },
-                cx,
-            ))
-            .child(ui::toggle(
                 "match-source",
                 t("ui.settings.match_source"),
                 Some(t("ui.settings.match_source_hint").into()),

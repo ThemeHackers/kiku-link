@@ -599,18 +599,6 @@ impl Processes {
                 ),
                 cx,
             ))
-            .child(ui::toggle(
-                "proc-minimize-to-tray",
-                t("settings.minimize_to_tray"),
-                None,
-                s.minimize_to_tray,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.minimize_to_tray = v, cx);
-                },
-                cx,
-            ))
     }
 
     fn process_list_section(&self, cx: &mut Context<Self>) -> gpui_kit::Div {

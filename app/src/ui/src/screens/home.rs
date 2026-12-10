@@ -329,6 +329,13 @@ impl Render for Home {
 
 impl Home {
     fn secondary_section(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // A second concurrent stream on a second adapter is a
+        // developer-mode capability (like the other multi-output
+        // experiments), not a surprise section for every user who
+        // happens to own a second WinUSB adapter
+        if !snap.settings.developer_mode {
+            return None;
+        }
         let sec_adapters = ui_model::view::adapter::secondary_adapters(snap);
         if sec_adapters.is_empty() && snap.secondary_streams.is_empty() {
             return None;

@@ -563,14 +563,6 @@ impl Developer {
                         cx,
                     ))
                     .child(toggle(
-                        "dev-match-source",
-                        "ui.dev.match_source",
-                        Some("ui.dev.match_source_hint"),
-                        o.match_source,
-                        |s, v| s.dev_overrides.match_source = v,
-                        cx,
-                    ))
-                    .child(toggle(
                         "dev-ignore-sink-max",
                         "ui.dev.ignore_sink_max",
                         None,
