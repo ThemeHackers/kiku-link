@@ -34,12 +34,21 @@ pub struct Demo {
     rev: AtomicU64,
 }
 
-/// The screen to open and the window's size, for looking at one screen
+/// The screen to open and the window's size, for looking at one screen.
+/// The whole demo surface (this module's env switches) exists only in a
+/// `ui-demo` build: a release binary ignores KIKULINK_UI_DEMO and
+/// friends entirely, like ui-shot beside it
 pub fn route() -> Option<String> {
+    if !cfg!(feature = "ui-demo") {
+        return None;
+    }
     std::env::var("KIKULINK_UI_ROUTE").ok()
 }
 
 pub fn size() -> Option<(f32, f32)> {
+    if !cfg!(feature = "ui-demo") {
+        return None;
+    }
     let text = std::env::var("KIKULINK_UI_SIZE").ok()?;
     let (w, h) = text.split_once('x')?;
     Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
@@ -77,6 +86,9 @@ pub fn diag_scan() -> bool {
 
 /// The demo core of the file `KIKULINK_UI_DEMO` names, if set and readable
 pub fn from_env() -> Option<(Arc<dyn Transport>, mpsc::UnboundedReceiver<HostEvent>)> {
+    if !cfg!(feature = "ui-demo") {
+        return None;
+    }
     let path = std::env::var_os("KIKULINK_UI_DEMO")?;
     let text = std::fs::read_to_string(&path).map_err(|e| tracing::error!("the demo state does not open: {e}")).ok()?;
     let mut file: Value = serde_json::from_str(&text).map_err(|e| tracing::error!("the demo state: {e}")).ok()?;

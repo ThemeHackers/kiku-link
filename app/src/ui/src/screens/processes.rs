@@ -974,7 +974,10 @@ mod tests {
 
     #[gpui_kit::test]
     fn processes_page_loads_cleans_orphans_and_saves_tuning(cx: &mut TestAppContext) {
-        let mut h = Harness::start(cx, crate::testing::snapshot());
+        // The Processes page is a developer-mode surface now
+        let mut snap = crate::testing::snapshot();
+        snap["settings"]["developer_mode"] = serde_json::json!(true);
+        let mut h = Harness::start(cx, snap);
         h.answer("app.processes", Answer::Ok(sample_processes()));
         h.answer("app.cleanup_orphans", Answer::Ok(json!({"terminated_pids": [20010], "failed_pids": []})));
         h.answer("settings.set", Answer::Ok(json!({"le_audio_deferred": false})));

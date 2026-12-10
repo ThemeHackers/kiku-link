@@ -15,9 +15,13 @@ default = ["le-game-codec"]
 # Game Mode (vendor codec, experimental): its Developer setting (with
 # kikulink-core-exe's le-game-codec feature, on by default)
 le-game-codec = []
+# The demo core and its env switches (src/demo.rs): for development
+# (tools/dev.ps1 -Mode ui/flyout builds with it), never in a release
+# build: without it KIKULINK_UI_DEMO/ROUTE/SIZE/... do nothing at all
+ui-demo = []
 # Pictures of the demo screens without a window on the screen (src/shot.rs):
 # for development, never in a release build
-ui-shot = ["gpui-kit/test-support"]
+ui-shot = ["ui-demo", "gpui-kit/test-support"]
 
 [build-dependencies]
 embed-resource = "3"
