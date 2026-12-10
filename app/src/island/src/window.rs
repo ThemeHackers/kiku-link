@@ -36,8 +36,10 @@ fn hwnd(window: &Window) -> isize {
     }
 }
 
-/// The folded pill
-const ISLAND_WIDTH: f32 = 232.;
+/// The folded pill: wide enough that the sparkline, the battery
+/// figure and the status dots keep a gap between them instead of
+/// crowding into each other at the pill's right edge
+const ISLAND_WIDTH: f32 = 260.;
 const ISLAND_HEIGHT: f32 = 36.;
 /// The expanded card: the graph and every value. Budgeted generously —
 /// the footer line (the battery chip), the peek countdown bar and the

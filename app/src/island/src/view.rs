@@ -100,6 +100,7 @@ pub fn view(cx: &mut App) -> AnyElement {
             div()
                 .flex()
                 .items_center()
+                .gap(px(7.))
                 .px(px(14.))
                 .size_full()
                 .child(div().flex_1().flex().justify_start().child(logo(13.)))
@@ -375,7 +376,7 @@ fn sparkline(samples: &[u32], peak: f64) -> Div {
             div().flex_1().h(px(height)).rounded(px(1.)).bg(rgba(ACCENT).opacity(alpha))
         })
         .collect::<Vec<_>>();
-    div().flex().flex_none().items_end().gap(px(1.)).w(px(44.)).h(px(11.)).children(bars)
+    div().flex().flex_none().items_end().gap(px(1.)).w(px(40.)).h(px(11.)).children(bars)
 }
 
 /// The graph's min/avg/max over its real samples (the zero padding at its
