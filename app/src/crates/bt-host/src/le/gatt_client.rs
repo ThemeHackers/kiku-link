@@ -323,10 +323,15 @@ impl Op {
             Op::Read { value, .. } => {
                 if let Some(v) = events::gatt_long_value_query_result(packet) {
                     let end = v.offset as usize + v.value.len();
-                    if value.len() < end {
-                        value.resize(end, 0);
+                    // An attribute value is at most 64 KiB; fragments
+                    // past that (an endless full-MTU peer wraps the
+                    // u16 offset) are dropped instead of grown into
+                    if end <= 65535 {
+                        if value.len() < end {
+                            value.resize(end, 0);
+                        }
+                        value[v.offset as usize..end].copy_from_slice(v.value);
                     }
-                    value[v.offset as usize..end].copy_from_slice(v.value);
                 }
             }
             Op::ReadByType { values, .. } => {

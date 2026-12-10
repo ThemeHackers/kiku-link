@@ -92,6 +92,14 @@ const CONNECT_RETRIES: u8 = 2;
 const RPA_FRESH_MS: u32 = 5 * 60 * 1000;
 const RPA_CACHE_MAX: usize = 512;
 
+/// Scan results kept per scan: an advertiser we have not seen cannot
+/// grow the list past this (a radio in range cannot be waiting on
+/// more than a few hundred distinct devices worth showing), and one
+/// advertising event's chained data joins to at most the spec's
+/// 1650-byte extended-advertising maximum
+const SCAN_RESULTS_MAX: usize = 256;
+const SCAN_ADV_MAX: usize = 1650;
+
 /// The quiet scan of [`BtHost::le_find_any_quietly`](crate::BtHost): a
 /// 20 ms window every 200 ms (0.625 ms units), the rest of the radio time
 /// left to a running stream
@@ -1113,6 +1121,9 @@ impl<'a> LeCtx<'a> {
         let (idx, fresh) = match self.core.scan_results.iter().position(|e| e.addr == addr) {
             Some(i) => (i, false),
             None => {
+                if self.core.scan_results.len() >= SCAN_RESULTS_MAX {
+                    return;
+                }
                 self.core.scan_results.push(LeScanResult { addr, connectable: true, ..LeScanResult::default() });
                 (self.core.scan_results.len() - 1, true)
             }
@@ -2621,14 +2632,18 @@ fn take_report(res: &mut LeScanResult, r: &events::AdvReport<'_>) {
     let continued = if scan_rsp { res.rsp_more } else { res.adv_more };
     let target = if scan_rsp { &mut res.scan_rsp } else { &mut res.adv };
     if continued {
-        target.extend_from_slice(r.data);
+        // Join at most the spec maximum: an advertiser that always
+        // claims "more follows" must not grow this without bound
+        let room = SCAN_ADV_MAX.saturating_sub(target.len());
+        target.extend_from_slice(&r.data[..r.data.len().min(room)]);
     } else {
         *target = r.data.to_vec();
     }
+    let at_cap = target.len() >= SCAN_ADV_MAX;
     if scan_rsp {
-        res.rsp_more = more;
+        res.rsp_more = more && !at_cap;
     } else {
-        res.adv_more = more;
+        res.adv_more = more && !at_cap;
         if !continued {
             res.connectable = connectable;
         }

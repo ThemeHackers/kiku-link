@@ -124,6 +124,18 @@ fn read_loop(mut stream: TcpStream, upstream: Upstream) {
             }
         };
         buf.extend_from_slice(&chunk[..n]);
+        // A controller never sends command packets (type 1) to the
+        // host, and packet_length has none for it: waiting for its
+        // "header" forever would buffer the peer's stream without
+        // bound. Fail the connection instead
+        if buf.first() == Some(&1) {
+            upstream.fail("unexpected H4 command packet from the virtual controller");
+            return;
+        }
+        if buf.len() > 70_000 {
+            upstream.fail("oversized buffered H4 data from the virtual controller");
+            return;
+        }
         let mut start = 0;
         while buf.len() > start {
             let packet_type = buf[start];

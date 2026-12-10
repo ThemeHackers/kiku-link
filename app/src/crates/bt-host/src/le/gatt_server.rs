@@ -463,6 +463,12 @@ impl GattServer {
                 }
                 let v = self.prepared.entry((con, handle)).or_default();
                 let end = offset as usize + value.len();
+                // A prepared write is one attribute value (at most 512
+                // bytes by spec): a peer-chosen offset near 64 KiB must
+                // not allocate that much per attribute
+                if end > 512 {
+                    return WriteAction::Done(ATT_ERROR_INVALID_OFFSET);
+                }
                 if v.len() < end {
                     v.resize(end, 0);
                 }
