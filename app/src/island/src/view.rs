@@ -15,7 +15,7 @@ use std::time::Duration;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Div, FontFeatures, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, SharedString, Styled as _, div, px, rgba,
+    MouseButton, ParentElement as _, SharedString, Styled as _, div, px, relative, rgba,
 };
 use ipc::StreamState;
 use ui_model::i18n::t;
@@ -146,6 +146,7 @@ pub fn view(cx: &mut App) -> AnyElement {
     let has_profile = !profile.is_empty();
     let header = div()
         .flex()
+        .flex_none()
         .items_center()
         .gap(px(7.))
         .child(logo(14.))
@@ -176,6 +177,7 @@ pub fn view(cx: &mut App) -> AnyElement {
 
     let hero = div()
         .flex()
+        .flex_none()
         .items_end()
         .justify_between()
         .w_full()
@@ -203,6 +205,7 @@ pub fn view(cx: &mut App) -> AnyElement {
         || (on("loss") && loss.is_some());
     let footer = div()
         .flex()
+        .flex_none()
         .items_center()
         .justify_between()
         .h(px(16.))
@@ -333,6 +336,12 @@ fn text(value: impl Into<SharedString>, size: f32, color: u32) -> Div {
     // font-feature-settings "tnum")
     div()
         .text_size(px(size))
+        // The island's rows are fixed-height slots, so their line height
+        // is capped: GPUI's default is the golden ratio (1.618x), which
+        // alone made the 28 px hero 45 px tall and pushed the footer —
+        // the battery chip — past the card's bottom edge. 1.4x keeps
+        // Thai glyphs whole at a height the card budget can hold.
+        .line_height(relative(1.4))
         .text_color(rgba(color))
         .font_family(theme::FONT)
         .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))

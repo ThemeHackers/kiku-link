@@ -40,13 +40,15 @@ fn hwnd(window: &Window) -> isize {
 const ISLAND_WIDTH: f32 = 232.;
 const ISLAND_HEIGHT: f32 = 36.;
 /// The expanded card: the graph and every value. Budgeted generously —
-/// the footer line (the battery chip), the peek countdown bar and a
-/// fallback font's taller line (Thai, say) all stack on top of the hero
-/// and the graph, and at 156 the stack overran the card: the footer's
-/// battery figure spilled past the bottom edge, around the rounded
-/// corner, visibly outside the island.
+/// the footer line (the battery chip), the peek countdown bar and the
+/// text lines (1.4x in view::text, GPUI's 1.618 default before that)
+/// all stack on top of the hero and the graph, and at 156 the stack
+/// overran the card: the footer's battery figure spilled past the
+/// bottom edge, around the rounded corner, visibly outside the island
+/// (the worst stack — every row on, peek bar showing — is ~181 px;
+/// see the budget test).
 pub const ISLAND_EXPANDED_WIDTH: f32 = 312.;
-pub const ISLAND_EXPANDED_HEIGHT: f32 = 172.;
+pub const ISLAND_EXPANDED_HEIGHT: f32 = 188.;
 /// How far from the top of the work area the pill starts (logical pixels)
 const ISLAND_MARGIN: f32 = 10.;
 /// The graph's bars: the bit rates kept, oldest first (link samples at
@@ -1825,6 +1827,29 @@ mod tests {
         // The only sizes there are: the pill along the top, the card below it
         assert_eq!(folded_size(), (ISLAND_WIDTH, ISLAND_HEIGHT));
         assert_eq!(expanded_size(), (ISLAND_EXPANDED_WIDTH, ISLAND_EXPANDED_HEIGHT));
+    }
+
+    #[test]
+    fn the_expanded_card_budgets_for_every_row_it_can_show() {
+        // The worst stack the card layout (view.rs) can put together:
+        // every row on — header (11.5 px text), hero (28 px), the graph
+        // at its tallest bars (30 px) with the reserved stats line, the
+        // footer, and the peek countdown bar — at the island text's
+        // 1.4x line height, plus the card's padding and gaps. The card
+        // must hold all of it with the graph left at least its bars'
+        // height, or the footer (the battery chip) is pushed past the
+        // bottom edge, around the rounded corner.
+        let line = |size: f32| size * 1.4;
+        let worst = 26.        // card vertical padding (13 + 13)
+            + line(11.5)       // header
+            + 7.               // gap: header -> body
+            + line(28.)        // hero bitrate figure
+            + 8.               // gap: hero -> graph
+            + 30. + 2. + 13.   // graph bars + gap + reserved stats line
+            + 7.               // gap: body -> footer
+            + 16.              // footer
+            + 7. + 3.; // gap + peek countdown bar
+        assert!(worst <= ISLAND_EXPANDED_HEIGHT, "worst stack {worst} exceeds the card {ISLAND_EXPANDED_HEIGHT}");
     }
 
     #[test]
