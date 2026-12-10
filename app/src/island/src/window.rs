@@ -274,9 +274,13 @@ const DEFAULT_MENU: [&str; 5] = ["main", "eq_next", "mic_toggle", "disconnect", 
 /// Whether a menu button shows in this stream state: the microphone
 /// toggle and disconnect belong to a live stream, reconnect to its
 /// absence, resync to a stream that is up. The island-maintenance
-/// buttons (peek toggle, back-to-top, restart) are developer-mode
-/// only: Settings already owns peek and position for everyone else,
-/// and restarting the island is a diagnostic act
+/// buttons (peek toggle, back-to-top, restart) and the buttons that
+/// open the developer-mode screens (Diagnostics, Processes) are
+/// developer-mode only: with developer mode off the main window
+/// refuses those screens, so the menu must not offer them either —
+/// even when a saved menu list still contains them. Settings already
+/// owns peek and position for everyone else, and restarting the
+/// island is a diagnostic act
 fn menu_visible_when(id: &str, state: StreamState, developer: bool) -> bool {
     match id {
         "mic_toggle" | "disconnect" => {
@@ -284,7 +288,7 @@ fn menu_visible_when(id: &str, state: StreamState, developer: bool) -> bool {
         }
         "reconnect" => matches!(state, StreamState::Idle | StreamState::Error),
         "resync" => matches!(state, StreamState::Streaming | StreamState::Reconnecting),
-        "peek_toggle" | "island_top" | "restart_island" => developer,
+        "peek_toggle" | "island_top" | "restart_island" | "diagnostics" | "processes" => developer,
         _ => true,
     }
 }
@@ -1895,6 +1899,12 @@ mod tests {
             ["peek_toggle", "island_top", "restart_island", "off"].into_iter().map(ToOwned::to_owned).collect();
         assert_eq!(visible_menu(&maintenance, Idle, false), ["off"]);
         assert_eq!(visible_menu(&maintenance, Idle, true), ["peek_toggle", "island_top", "restart_island", "off"]);
+        // As are the buttons opening the developer-mode screens, even
+        // when a saved menu list still contains them
+        let screens: Vec<String> =
+            ["diagnostics", "processes", "main", "off"].into_iter().map(ToOwned::to_owned).collect();
+        assert_eq!(visible_menu(&screens, Idle, false), ["main", "off"]);
+        assert_eq!(visible_menu(&screens, Idle, true), ["diagnostics", "processes", "main", "off"]);
     }
 
     #[test]
