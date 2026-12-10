@@ -146,6 +146,7 @@
   "error.auracast": "Auracast : la diffusion n'a pas pu démarrer (%s).",
   "error.le_audio_capture": "LE Audio (expérimental) ne peut capturer que depuis les sorties audio et les périphériques virtuels.",
   "error.shared_scan_busy": "Une recherche LE Audio est en cours. Réessayez quand elle sera terminée.",
+  "error.busy": "The core is busy right now. Try again in a moment.",
   "error.shared_scan_developer": "La recherche de périphériques à partager nécessite le mode développeur.",
   "error.aac_unavailable": "Encodeur AAC indisponible (fdk-aac non compilé)",
   "error.no_virtual_device_selected": "Aucun périphérique audio virtuel sélectionné",

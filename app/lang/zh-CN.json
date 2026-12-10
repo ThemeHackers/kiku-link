@@ -146,6 +146,7 @@
   "error.auracast": "Auracast：无法开始广播（%s）。",
   "error.le_audio_capture": "LE Audio（实验性）只能从声音设备和虚拟设备捕获音频。",
   "error.shared_scan_busy": "LE Audio 扫描正在进行，请在结束后重试。",
+  "error.busy": "The core is busy right now. Try again in a moment.",
   "error.shared_scan_developer": "扫描要共享的外设需要开启开发者模式。",
   "error.aac_unavailable": "AAC 编码器不可用（未构建 fdk-aac）",
   "error.no_virtual_device_selected": "未选择虚拟音频设备",

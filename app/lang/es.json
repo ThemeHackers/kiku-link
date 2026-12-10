@@ -146,6 +146,7 @@
   "error.auracast": "Auracast: no se pudo iniciar la transmisión (%s).",
   "error.le_audio_capture": "LE Audio (experimental) solo puede capturar de dispositivos de sonido y dispositivos virtuales.",
   "error.shared_scan_busy": "Hay una búsqueda de LE Audio en curso. Inténtalo de nuevo cuando termine.",
+  "error.busy": "The core is busy right now. Try again in a moment.",
   "error.shared_scan_developer": "Buscar periféricos para compartir requiere el modo de desarrollador.",
   "error.aac_unavailable": "Codificador AAC no disponible (fdk-aac no compilado)",
   "error.no_virtual_device_selected": "No se seleccionó ningún dispositivo de audio virtual",

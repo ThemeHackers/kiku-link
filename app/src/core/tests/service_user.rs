@@ -246,11 +246,13 @@ fn the_service_core_closes_for_the_user_and_keeps_running() {
         assert!(state["settings"]["developer_mode"].is_boolean());
         assert!(state["settings"]["dev_log"].get("always_verbose").is_some());
         let mut events = Vec::new();
-        assert_eq!(c.ask("diag.set_verbose", Some(json!({"level": "debug"})), &mut events).await, "ok");
-        let v = if events.iter().any(|e| e == "verbose") { None } else { Some(c.event("verbose").await) };
-        if let Some(v) = v {
-            assert_eq!(v["value"]["level"], "debug");
-        }
+        // Verbose logging floods the shared logs, so a plain client in
+        // service mode needs an administrator for it (the UI asks
+        // through app.run_as_admin); the snapshot still reports off
+        assert_eq!(
+            c.ask("diag.set_verbose", Some(json!({"level": "debug"})), &mut events).await,
+            ipc::access::NEEDS_ADMIN
+        );
         // The tray is the agent's; wait until it shows the menu
         wait_log(&svc, |l| tray_items(l).last().is_some_and(|&n| n > 0), &mut core.0);
         // Windows stops a service: app.quit is refused, app.close is not

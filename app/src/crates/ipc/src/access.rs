@@ -63,14 +63,17 @@ pub fn access(m: &Method) -> Access {
         | Method::DeviceWindowsPaired
         | Method::DeviceServices { .. }
         | Method::DeviceWindowsPairedThrough { .. }
-        // Audio devices: losing one costs a pairing, nothing more
-        | Method::DeviceForget { .. }
-        | Method::DeviceRepair { .. }
+        // Audio devices: a rename or a codec note touches no pairing
         | Method::DeviceRename { .. }
         | Method::DeviceForgetCodecs { .. }
         | Method::DeviceCodecAssumed { .. } => Open,
+        // Forgetting/repairing writes the shared device and pairing
+        // files the SYSTEM service owns: an administrator's call, so
+        // one interactive user cannot erase another's pairings
+        Method::DeviceForget { .. }
+        | Method::DeviceRepair { .. }
         // Returns link keys
-        Method::DevicePairing { .. }
+        | Method::DevicePairing { .. }
         // Driver flows: the driver helper, Windows' keys
         | Method::DeviceImportWindowsPairings { .. }
         | Method::DevCompareWindowsKeys { .. } => Admin,
@@ -109,19 +112,21 @@ pub fn access(m: &Method) -> Access {
         | Method::MeasureRecord { .. }
         | Method::MeasureSecondOutput { .. }
         | Method::AuracastReceivers => Open,
-        // Back to the defaults: it turns things off and never on, and it
-        // leaves pairings, devices and profiles alone
-        Method::SettingsReset => Open,
+        // Back to the defaults for the whole machine: an
+        // administrator's call (see SettingsSet's Depends below)
+        Method::SettingsReset => Admin,
         // Developer mode and what it sets, the chip and firmware settings
         Method::SettingsSet { .. } => Depends,
         Method::AdapterList
         | Method::AdapterWindowsDevices { .. }
-        | Method::AdapterRestart
         // Reads a script the client sends; runs nothing
         | Method::AdapterCheckScript { .. }
-        | Method::AdapterFirmwareFiles
+        | Method::AdapterFirmwareFiles => Open,
+        // Restarting the shared adapter or fetching its firmware stops
+        // every user's audio: an administrator's call
+        Method::AdapterRestart
         // Only the files of the known list, from the known source
-        | Method::AdapterDownloadFirmware { .. } => Open,
+        | Method::AdapterDownloadFirmware { .. } => Admin,
         Method::AdapterAssignWinusb { .. }
         | Method::AdapterRestoreDriver { .. }
         | Method::AdapterRestoreRecorded
@@ -138,8 +143,12 @@ pub fn access(m: &Method) -> Access {
         Method::AudioInstallVbCable | Method::AudioUninstallCable { .. } => Admin,
         // Log lines hold counts and states only
         Method::DiagSubscribe { .. } => Open,
-        // HCI captures hold link keys and typed input
-        Method::DiagCaptureStart | Method::DiagHciPipeStart | Method::DiagBundle(_) => Admin,
+        // HCI captures hold link keys and typed input; verbose logging
+        // floods the shared logs, so both need an administrator
+        Method::DiagCaptureStart
+        | Method::DiagHciPipeStart
+        | Method::DiagBundle(_)
+        | Method::DiagSetVerbose { .. } => Admin,
         // Stopping is always safe
         Method::DiagCaptureStop | Method::DiagHciPipeStop => Open,
         // Unmasked: addresses, names, the user name, serial numbers
@@ -149,7 +158,6 @@ pub fn access(m: &Method) -> Access {
         | Method::DiagBtSurvey { .. }
         | Method::DiagFlow
         | Method::DiagRecentLogs { .. }
-        | Method::DiagSetVerbose { .. }
         | Method::DiagCrashesSeen
         | Method::DiagMark { .. } => Open,
         Method::ReceiverDiscover => Open,
@@ -177,9 +185,10 @@ pub fn access(m: &Method) -> Access {
         // turned on, after the dialog's checks.
         Method::HidCode => Open,
         // Turning keyboards and mice on
-        Method::HidEnable { .. } => Admin,
-        // The way out: the user can always turn the feature off
-        Method::HidDisable | Method::HidStatus => Open,
+        // Turning keyboards and mice on or off touches every user's
+        // input devices: an administrator's call, like enabling is
+        Method::HidEnable { .. } | Method::HidDisable => Admin,
+        Method::HidStatus => Open,
         // A device not on the list yet would be a new keyboard
         Method::HidAdd { .. } => Admin,
         Method::HidConnect { .. } => Depends,
@@ -198,11 +207,11 @@ pub fn access(m: &Method) -> Access {
         Method::AppRunAsAdmin { .. } => Open,
         // HID profiler & low-latency LE parameter request
         Method::HidProfiler | Method::HidProfilerReset | Method::HidRequestLowLatency { .. } => Open,
-        // Multi-adapter secondary streams
-        Method::SecondaryStart { .. }
-        | Method::SecondaryStop { .. }
-        | Method::SecondaryRestart { .. }
-        | Method::SecondaryVolume { .. } => Open,
+        // Multi-adapter secondary streams: starting or restarting one
+        // spawns worker processes for the whole machine, so an
+        // administrator's call; stopping or trimming volume is open
+        Method::SecondaryStop { .. } | Method::SecondaryVolume { .. } => Open,
+        Method::SecondaryStart { .. } | Method::SecondaryRestart { .. } => Admin,
         // Developer verification runner & AFH A/B benchmark
         Method::DevVerifyHardware
         | Method::DevAfhBenchmarkStart
@@ -465,14 +474,23 @@ mod tests {
         let enable = Method::HidEnable { code: "1".into(), other_input_at_hand: true, risk_understood: true };
         assert_eq!(access(&enable), Access::Admin);
         assert_eq!(access(&Method::AppClose), Access::Open);
-        assert_eq!(access(&Method::HidDisable), Access::Open);
+        assert_eq!(access(&Method::HidDisable), Access::Admin);
         assert_eq!(access(&Method::HidCheckCancel { address: String::new() }), Access::Open);
         assert_eq!(access(&Method::HidCheckDismiss), Access::Open);
         assert_eq!(access(&Method::SharedRadioScan { seconds: 8 }), Access::Open);
         assert_eq!(access(&Method::AppQuit), Access::NotInService);
         assert_eq!(access(&Method::AppRestartCore), Access::NotInService);
         assert_eq!(access(&Method::AppProcesses), Access::Open);
-        assert_eq!(access(&Method::SecondaryRestart { id: "1".into() }), Access::Open);
+        assert_eq!(access(&Method::SecondaryRestart { id: "1".into() }), Access::Admin);
+        // Machine-wide and destructive calls are an administrator's too
+        assert_eq!(
+            access(&Method::DeviceForget { address: "A".into(), le_audio: None }),
+            Access::Admin
+        );
+        assert_eq!(access(&Method::SettingsReset), Access::Admin);
+        assert_eq!(access(&Method::AdapterRestart), Access::Admin);
+        assert_eq!(access(&Method::AdapterDownloadFirmware { file: "x".into() }), Access::Admin);
+        assert_eq!(access(&Method::DiagSetVerbose { level: None }), Access::Admin);
         assert_eq!(access(&Method::AppCleanupOrphans), Access::Admin);
         assert_eq!(access(&Method::AppTerminateProcess { pid: 42 }), Access::Admin);
         assert_eq!(access(&Method::HidConnect { address: String::new() }), Access::Depends);

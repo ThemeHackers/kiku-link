@@ -1876,6 +1876,12 @@ pub enum Crossfeed {
 /// The signal strengths the weak-signal alert can watch (dBm)
 pub const SIGNAL_ALERT_THRESHOLDS: [i32; 3] = [-70, -80, -90];
 
+/// What a service-mode snapshot shows instead of the LM Studio API key
+/// to a client that is not an administrator (the service pipe serves
+/// every interactive user, so the key must not ride along). A settings
+/// write carrying this value keeps the stored key (core state).
+pub const MASKED_LM_STUDIO_KEY: &str = "********";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Settings {
     pub language: String,

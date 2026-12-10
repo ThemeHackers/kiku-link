@@ -291,6 +291,7 @@ mod tests {
             Method::DiagBundle(None),
             Method::ReceiverConnect { target: "auto".into() },
             Method::HidEnable { code: "1".into(), other_input_at_hand: true, risk_understood: true },
+            Method::HidDisable,
             Method::HidAdd { address: addr(), name: "k".into(), le: None },
             Method::HidRemove { address: addr() },
             // Not on the list: a new device
@@ -305,7 +306,6 @@ mod tests {
             Method::StateSnapshot,
             Method::AppPing,
             Method::StreamStop,
-            Method::HidDisable,
             Method::HidStatus,
             Method::HidCheckCancel { address: addr() },
             Method::HidCheckDismiss,
@@ -592,7 +592,10 @@ mod tests {
         assert_eq!(run_as_admin(&Method::AppQuit, &s, true).unwrap_err().code, NOT_IN_SERVICE);
         assert_eq!(run_as_admin(&Method::AppRestartCore, &s, true).unwrap_err().code, NOT_IN_SERVICE);
         assert_eq!(check(&PLAIN, &Method::AppProcesses, &s), Ok(()));
-        assert_eq!(check(&PLAIN, &Method::SecondaryRestart { id: "sec-1".into() }, &s), Ok(()));
+        assert_eq!(
+            code(check(&PLAIN, &Method::SecondaryRestart { id: "sec-1".into() }, &s)).as_deref(),
+            Some(NEEDS_ADMIN)
+        );
         assert_eq!(code(check(&PLAIN, &Method::AppCleanupOrphans, &s)).as_deref(), Some(NEEDS_ADMIN));
         assert_eq!(code(check(&PLAIN, &Method::AppTerminateProcess { pid: 99 }, &s)).as_deref(), Some(NEEDS_ADMIN));
         assert_eq!(check(&ADMIN, &Method::AppCleanupOrphans, &s), Ok(()));

@@ -1109,7 +1109,13 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.hid_host = base.hid_host && s.hid_host && c.debug_mode;
     c.lm_studio_url = s.lm_studio_url.trim().to_string();
     c.lm_studio_model = s.lm_studio_model.trim().to_string();
-    c.lm_studio_api_key = s.lm_studio_api_key.trim().to_string();
+    // The masked stand-in a service-mode snapshot showed a non-admin
+    // client means "unchanged": keep the stored key
+    c.lm_studio_api_key = if s.lm_studio_api_key.trim() == ipc::MASKED_LM_STUDIO_KEY {
+        c.lm_studio_api_key.clone()
+    } else {
+        s.lm_studio_api_key.trim().to_string()
+    };
     c.auto_restore_driver = s.auto_restore_driver;
     c.match_source = s.match_source;
     c.idle_disconnect_minutes = s.idle_disconnect_minutes.min(240);

@@ -146,6 +146,7 @@
   "error.auracast": "Auracast: не удалось начать трансляцию (%s).",
   "error.le_audio_capture": "LE Audio (экспериментально) может захватывать звук только со звуковых и виртуальных устройств.",
   "error.shared_scan_busy": "Идёт поиск LE Audio. Повторите попытку после его завершения.",
+  "error.busy": "The core is busy right now. Try again in a moment.",
   "error.shared_scan_developer": "Для поиска устройств для общего доступа нужен режим разработчика.",
   "error.aac_unavailable": "Кодировщик AAC недоступен (fdk-aac не собран)",
   "error.no_virtual_device_selected": "Виртуальное аудиоустройство не выбрано",

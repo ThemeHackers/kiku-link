@@ -145,6 +145,7 @@
   "error.auracast": "Auracast: ไม่สามารถเริ่มการออกอากาศได้ (%s)",
   "error.le_audio_capture": "LE Audio (ทดลอง) สามารถบันทึกจากอุปกรณ์เสียงและอุปกรณ์เสมือนเท่านั้น",
   "error.shared_scan_busy": "การสแกน LE Audio กำลังทำงานอยู่ ลองอีกครั้งเมื่อสิ้นสุด",
+  "error.busy": "The core is busy right now. Try again in a moment.",
   "error.shared_scan_developer": "การสแกนหาอุปกรณ์ต่อพ่วงเพื่อแชร์ต้องเปิดโหมดนักพัฒนา",
   "error.aac_unavailable": "ไม่มีตัวเข้ารหัส AAC (ไม่ได้คอมไพล์ fdk-aac)",
   "error.no_virtual_device_selected": "ไม่ได้เลือกอุปกรณ์เสียงเสมือน",

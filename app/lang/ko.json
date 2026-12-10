@@ -146,6 +146,7 @@
   "error.auracast": "Auracast: 브로드캐스트를 시작할 수 없습니다 (%s).",
   "error.le_audio_capture": "LE Audio(실험적)는 사운드 장치와 가상 장치에서만 캡처할 수 있습니다.",
   "error.shared_scan_busy": "LE Audio 검색이 진행 중입니다. 끝난 뒤 다시 시도하세요.",
+  "error.busy": "The core is busy right now. Try again in a moment.",
   "error.shared_scan_developer": "공유할 주변기기를 검색하려면 개발자 모드가 필요합니다.",
   "error.aac_unavailable": "AAC 인코더를 사용할 수 없습니다(fdk-aac 미포함 빌드)",
   "error.no_virtual_device_selected": "가상 오디오 장치가 선택되지 않았습니다",

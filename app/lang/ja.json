@@ -146,6 +146,7 @@
   "error.auracast": "Auracast: ブロードキャストを開始できませんでした（%s）。",
   "error.le_audio_capture": "LE Audio（実験的）では、サウンドデバイスと仮想デバイスからのみキャプチャできます。",
   "error.shared_scan_busy": "LE Audio のスキャン中です。終了後にもう一度お試しください。",
+  "error.busy": "The core is busy right now. Try again in a moment.",
   "error.shared_scan_developer": "共有する周辺機器のスキャンには開発者モードが必要です。",
   "error.aac_unavailable": "AAC エンコーダーが利用できません（fdk-aac が未ビルド）",
   "error.no_virtual_device_selected": "仮想オーディオデバイスが選択されていません",

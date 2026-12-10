@@ -146,6 +146,7 @@
   "error.auracast": "Auracast: the broadcast could not start (%s).",
   "error.le_audio_capture": "LE Audio (experimental) can only capture from sound devices and virtual devices.",
   "error.shared_scan_busy": "An LE Audio scan is running. Try again when it ends.",
+  "error.busy": "The core is busy right now. Try again in a moment.",
   "error.shared_scan_developer": "Scanning for peripherals to share needs developer mode.",
   "error.aac_unavailable": "AAC encoder not available (fdk-aac not built)",
   "error.no_virtual_device_selected": "No virtual audio device selected",
