@@ -164,6 +164,38 @@ Assert-NoPattern 'installer/build-release.ps1' 'BlueCaster\.iss' 'a reference to
 Assert-Pattern 'installer/about.hbs' 'KikuLink \(kikulink\.exe, kikulink-core\.exe, kikulink-driver\.exe, kikulink-island\.exe\)' 'the KikuLink license overview'
 Assert-Pattern $installer '^#define\s+IslandExe\s+"kikulink-island\.exe"\s*$' 'IslandExe "kikulink-island.exe"'
 
+# The app icon: one source artwork generates app.ico (embedded by every
+# program) and app-icon.png (About, the setup), via tools/update-icon.ps1
+# or app/resources/make_icon.py. Both must exist and the .ico must carry
+# the standard size set, or a rebrand silently ships the old mark somewhere.
+$checks++
+if (-not (Test-Path -LiteralPath (Join-Path $repo 'app/resources/icon-source.png'))) {
+    [void]$failures.Add('app/resources/icon-source.png is missing (the icon source artwork)')
+}
+$checks++
+$icoPath = Join-Path $repo 'app/resources/app.ico'
+if (-not (Test-Path -LiteralPath $icoPath)) {
+    [void]$failures.Add('app/resources/app.ico is missing (regenerate it with tools/update-icon.ps1)')
+} else {
+    $ico = [IO.File]::ReadAllBytes($icoPath)
+    $count = if ($ico.Length -ge 6) { [BitConverter]::ToUInt16($ico, 4) } else { 0 }
+    $have = @()
+    for ($i = 0; $i -lt $count; $i++) {
+        $dim = [int]$ico[6 + $i * 16]
+        $have += $(if ($dim -eq 0) { 256 } else { $dim })
+    }
+    foreach ($need in @(16, 32, 256)) {
+        $checks++
+        if ($have -notcontains $need) {
+            [void]$failures.Add("app.ico is missing the ${need}px entry (has: $($have -join ', '))")
+        }
+    }
+}
+$checks++
+if (-not (Test-Path -LiteralPath (Join-Path $repo 'app/src/ui/resources/app-icon.png'))) {
+    [void]$failures.Add('app/src/ui/resources/app-icon.png is missing (the About/setup icon)')
+}
+
 # The app writes these names to %APPDATA%, the service manager, HKCU and
 # the window's single-instance mutex.
 Assert-Pattern 'app/src/crates/core/src/paths.rs' '^pub const FOLDER_NAME: &str = "KikuLink";\s*$' 'FOLDER_NAME = "KikuLink"'
