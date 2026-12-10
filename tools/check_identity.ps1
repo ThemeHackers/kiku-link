@@ -161,7 +161,8 @@ if (Test-Path -LiteralPath $oldInstaller) {
 
 Assert-Pattern 'installer/build-release.ps1' 'installer/KikuLink\.iss' 'installer/KikuLink.iss'
 Assert-NoPattern 'installer/build-release.ps1' 'BlueCaster\.iss' 'a reference to BlueCaster.iss'
-Assert-Pattern 'installer/about.hbs' 'KikuLink \(kikulink\.exe, kikulink-core\.exe, kikulink-driver\.exe\)' 'the KikuLink license overview'
+Assert-Pattern 'installer/about.hbs' 'KikuLink \(kikulink\.exe, kikulink-core\.exe, kikulink-driver\.exe, kikulink-island\.exe\)' 'the KikuLink license overview'
+Assert-Pattern $installer '^#define\s+IslandExe\s+"kikulink-island\.exe"\s*$' 'IslandExe "kikulink-island.exe"'
 
 # The app writes these names to %APPDATA%, the service manager, HKCU and
 # the window's single-instance mutex.
@@ -176,6 +177,7 @@ Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const SERVICE
 Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const CORE_EXE: &str = "kikulink-core\.exe";\s*$' 'the service core name'
 Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const DRIVER_EXE: &str = "kikulink-driver\.exe";\s*$' 'the service driver name'
 Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const UI_EXE: &str = "kikulink\.exe";\s*$' 'the window program name'
+Assert-Pattern 'app/src/crates/win-sys/src/service_files.rs' '^pub const ISLAND_EXE: &str = "kikulink-island\.exe";\s*$' 'the island program name'
 Assert-Pattern 'app/src/crates/ui-host/src/single_instance.rs' '^pub const IDENTIFIER: &str = "io\.github\.themehackers\.kikulink";\s*$' 'the window identifier'
 Assert-Pattern 'app/src/crates/ui-host/src/update.rs' '^const APP_NAME: &str = "KikuLink";\s*$' 'the updater product name'
 Assert-Pattern 'app/src/crates/ui-host/src/update.rs' 'concat!\("kikulink-ui/"' 'the updater user agent'

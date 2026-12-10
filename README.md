@@ -76,7 +76,7 @@ Requirements: **Rust** 1.90+, **Visual Studio 2022+** with the C++ desktop workl
 ```powershell
 git clone --recursive https://github.com/ThemeHackers/kiku-link.git
 cd KikuLink
-pwsh ./build.ps1                      # kikulink.exe, kikulink-core.exe, kikulink-driver.exe in target/release/
+pwsh ./build.ps1                      # kikulink.exe, kikulink-core.exe, kikulink-driver.exe, kikulink-island.exe in target/release/
 pwsh ./build.ps1 -Release -Arch x64   # installer and portable zip (-Arch arm64 for ARM64)
 ```
 

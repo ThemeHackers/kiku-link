@@ -128,6 +128,7 @@
 #define AppExe "kikulink.exe"
 #define CoreExe "kikulink-core.exe"
 #define DriverExe "kikulink-driver.exe"
+#define IslandExe "kikulink-island.exe"
 ; The window's identifier (ui-host single_instance::IDENTIFIER): the windows'
 ; notifications and taskbar button belong to the shortcut with this AppUserModelID
 #define AppUserModelId "io.github.themehackers.kikulink"
@@ -768,7 +769,7 @@ const
     tauri-plugin-single-instance gave the window of 3.0.4 and earlier), and
     those of 2.0.x }
   CoreMutex = 'Local\KikuLink_Core';
-  AppMutexes = 'Local\KikuLink_Core,Local\A2DPWB_v2_Core,{#AppUserModelId}-sim,io.github.seiyafunaokajp.a2dpwb-sim';
+  AppMutexes = 'Local\KikuLink_Core,Local\A2DPWB_v2_Core,{#AppUserModelId}-sim,{#AppUserModelId}-island-sim,io.github.seiyafunaokajp.a2dpwb-sim';
   { VB-Audio's virtual audio drivers (RemoveCables). VB-CABLE's setup
     registers itself here (64-bit view); the key gone after its removal
     counts as removed. The Hi-Fi Cable comes with ASIO Bridge (its key in the
@@ -1099,12 +1100,12 @@ begin
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Wmi := Locator.ConnectServer('.', 'root\CIMV2');
-    Procs := Wmi.ExecQuery('SELECT ProcessId, ExecutablePath FROM Win32_Process WHERE Name = ''{#AppExe}''');
+    Procs := Wmi.ExecQuery('SELECT ProcessId, ExecutablePath FROM Win32_Process WHERE Name = ''{#AppExe}'' OR Name = ''{#IslandExe}''');
     for I := 0 to Procs.Count - 1 do begin
       Proc := Procs.ItemIndex(I);
       if not VarIsNull(Proc.ExecutablePath) then begin
         Path := Proc.ExecutablePath;
-        if CompareText(Path, ExpandConstant('{app}\{#AppExe}')) = 0 then begin
+        if (CompareText(Path, ExpandConstant('{app}\{#AppExe}')) = 0) or (CompareText(Path, ExpandConstant('{app}\{#IslandExe}')) = 0) then begin
           Proc.Terminate(0);
           Ended := Ended + 1;
         end;
@@ -1256,7 +1257,7 @@ var
   Exes: TArrayOfString;
   NsisDir: String;
 begin
-  Exes := [OldCoreExe, 'a2dpwb.exe', '{#CoreExe}', '{#AppExe}'];
+  Exes := [OldCoreExe, 'a2dpwb.exe', '{#CoreExe}', '{#AppExe}', '{#IslandExe}'];
   if not RegQueryStringValue(HKCU, NsisProductKey, '', NsisDir) then
     NsisDir := '';
   Result := RunPointsInto(Cmd, OldV2Dir, Exes) or RunPointsInto(Cmd, RemoveBackslashUnlessRoot(NsisDir), Exes) or
