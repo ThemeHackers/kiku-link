@@ -761,7 +761,10 @@ fn worse(a: u8, b: u8) -> u8 {
 /// A linked records folder is refused: this helper runs elevated and
 /// deletes consumed records, so the folder must be the real one
 fn read_records(dir: &std::path::Path) -> Result<Vec<(PathBuf, RecordPlan)>, (u8, Value)> {
-    if win_sys::service_files::is_reparse_point(dir).unwrap_or(true) {
+    // A folder that does not exist yet is simply empty (the read below
+    // treats it so, as with the placeholder dir of an unrecorded-only
+    // restore); only a folder that verifiably is a link is refused
+    if win_sys::service_files::is_reparse_point(dir).unwrap_or(false) {
         return Err((exit::FAILED, error_json("records", &format!("records folder is a link: {}", dir.display()))));
     }
     let mut paths: Vec<PathBuf> = match std::fs::read_dir(dir) {
