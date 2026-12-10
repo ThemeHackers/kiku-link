@@ -46,6 +46,40 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     Ok(opts)
 }
 
+/// A records directory this elevated pass may read driver records
+/// from (and delete consumed ones in): not a link, ending in `driver`,
+/// and inside one of the config folders the UI itself derives records
+/// from (the user's, APPDATA's, or the service's data folder). A
+/// `--records` anywhere else would let the elevated helper delete
+/// crafted `*.json` files and reinstall drivers named by them
+fn records_dir_ok(dir: &Path) -> bool {
+    if win_sys::service_files::is_reparse_point(dir).unwrap_or(true) {
+        return false;
+    }
+    if dir.file_name().is_none_or(|n| !n.eq_ignore_ascii_case("driver")) {
+        return false;
+    }
+    let Ok(canon) = dir.canonicalize() else { return false };
+    if canon.file_name().is_none_or(|n| !n.eq_ignore_ascii_case("driver")) {
+        return false;
+    }
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(custom) = kikulink_core::paths::user_config_location() {
+        roots.push(custom);
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+        roots.push(appdata.join(kikulink_core::paths::FOLDER_NAME));
+        roots.push(appdata.join(kikulink_core::paths::OLD_FOLDER_NAME));
+    }
+    if let Some(svc) = service_data_dir() {
+        roots.push(svc);
+    }
+    roots.iter().any(|root| {
+        let root = root.canonicalize().unwrap_or_else(|_| root.clone());
+        canon.starts_with(&root)
+    })
+}
+
 fn dir_has_json(dir: &Path) -> bool {
     std::fs::read_dir(dir).ok().is_some_and(|entries| {
         entries.flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
@@ -135,7 +169,7 @@ fn remove_virtual_cables(driver_exe: &Path) {
 
 pub fn run(args: &[String]) -> i32 {
     win_sys::console::attach_parent();
-    let opts = match parse(args) {
+    let mut opts = match parse(args) {
         Ok(o) => o,
         Err(e) => {
             eprintln!("{e}");
@@ -170,6 +204,14 @@ pub fn run(args: &[String]) -> i32 {
         }
         if opts.restore_drivers {
             let svc_records = svc_data.as_ref().map(|d| d.join("adapters").join("driver"));
+            opts.records_dirs.retain(|d| {
+                if records_dir_ok(d) {
+                    true
+                } else {
+                    eprintln!("refusing driver records outside the config folders: {}", d.display());
+                    false
+                }
+            });
             restore_all_drivers(&driver_exe, &opts.records_dirs, svc_records.as_deref());
         }
         if opts.remove_cables {

@@ -757,8 +757,13 @@ fn worse(a: u8, b: u8) -> u8 {
     if rank(b) > rank(a) { b } else { a }
 }
 
-/// The records in `dir` and what to do with each (no folder: none)
+/// The records in `dir` and what to do with each (no folder: none).
+/// A linked records folder is refused: this helper runs elevated and
+/// deletes consumed records, so the folder must be the real one
 fn read_records(dir: &std::path::Path) -> Result<Vec<(PathBuf, RecordPlan)>, (u8, Value)> {
+    if win_sys::service_files::is_reparse_point(dir).unwrap_or(true) {
+        return Err((exit::FAILED, error_json("records", &format!("records folder is a link: {}", dir.display()))));
+    }
     let mut paths: Vec<PathBuf> = match std::fs::read_dir(dir) {
         Ok(entries) => entries
             .filter_map(|e| e.ok().map(|e| e.path()))
