@@ -36,12 +36,21 @@ fn hwnd(window: &Window) -> isize {
     }
 }
 
-/// The folded pill
-const ISLAND_WIDTH: f32 = 232.;
+/// The folded pill: wide enough that the sparkline, the battery
+/// figure and the status dots keep a gap between them instead of
+/// crowding into each other at the pill's right edge
+const ISLAND_WIDTH: f32 = 260.;
 const ISLAND_HEIGHT: f32 = 36.;
-/// The expanded card: the graph and every value
+/// The expanded card: the graph and every value. Budgeted generously —
+/// the footer line (the battery chip), the peek countdown bar and the
+/// text lines (1.4x in view::text, GPUI's 1.618 default before that)
+/// all stack on top of the hero and the graph, and at 156 the stack
+/// overran the card: the footer's battery figure spilled past the
+/// bottom edge, around the rounded corner, visibly outside the island
+/// (the worst stack — every row on, peek bar showing — is ~181 px;
+/// see the budget test).
 pub const ISLAND_EXPANDED_WIDTH: f32 = 312.;
-pub const ISLAND_EXPANDED_HEIGHT: f32 = 156.;
+pub const ISLAND_EXPANDED_HEIGHT: f32 = 188.;
 /// How far from the top of the work area the pill starts (logical pixels)
 const ISLAND_MARGIN: f32 = 10.;
 /// The graph's bars: the bit rates kept, oldest first (link samples at
@@ -237,8 +246,8 @@ fn menu_height(rows: usize) -> f32 {
 }
 
 /// Every button the action menu can hold (Settings.island_menu picks
-/// which of them, in which order, at most 20 — this catalog is the 20)
-pub const MENU_CATALOG: [&str; 20] = [
+/// which of them, in which order — this catalog is all of them)
+pub const MENU_CATALOG: [&str; 18] = [
     "main",
     "diagnostics",
     "settings",
@@ -247,12 +256,10 @@ pub const MENU_CATALOG: [&str; 20] = [
     "processes",
     "flyout",
     "eq_next",
-    "eq_toggle",
     "mic_toggle",
     "disconnect",
     "reconnect",
     "resync",
-    "ll_toggle",
     "output_next",
     "volume_mixer",
     "peek_toggle",
@@ -262,31 +269,40 @@ pub const MENU_CATALOG: [&str; 20] = [
 ];
 
 /// The menu before any settings arrive (the same default the settings
-/// carry: the original seven)
-const DEFAULT_MENU: [&str; 7] = ["main", "diagnostics", "eq_next", "mic_toggle", "disconnect", "output_next", "off"];
+/// carry: the everyday five — Diagnostics and the output cycler are
+/// opt-in from Settings, not defaults)
+const DEFAULT_MENU: [&str; 5] = ["main", "eq_next", "mic_toggle", "disconnect", "off"];
 
 /// Whether a menu button shows in this stream state: the microphone
 /// toggle and disconnect belong to a live stream, reconnect to its
-/// absence, resync to a stream that is up
-fn menu_visible_when(id: &str, state: StreamState) -> bool {
+/// absence, resync to a stream that is up. The island-maintenance
+/// buttons (peek toggle, back-to-top, restart) and the buttons that
+/// open the developer-mode screens (Diagnostics, Processes) are
+/// developer-mode only: with developer mode off the main window
+/// refuses those screens, so the menu must not offer them either —
+/// even when a saved menu list still contains them. Settings already
+/// owns peek and position for everyone else, and restarting the
+/// island is a diagnostic act
+fn menu_visible_when(id: &str, state: StreamState, developer: bool) -> bool {
     match id {
         "mic_toggle" | "disconnect" => {
             matches!(state, StreamState::Streaming | StreamState::Connecting | StreamState::Reconnecting)
         }
         "reconnect" => matches!(state, StreamState::Idle | StreamState::Error),
         "resync" => matches!(state, StreamState::Streaming | StreamState::Reconnecting),
+        "peek_toggle" | "island_top" | "restart_island" | "diagnostics" | "processes" => developer,
         _ => true,
     }
 }
 
 /// The chosen menu buttons that show now, in the chosen order (unknown
 /// or duplicate ids in a hand-edited settings file are dropped)
-fn visible_menu(ids: &[String], state: StreamState) -> Vec<&'static str> {
+fn visible_menu(ids: &[String], state: StreamState, developer: bool) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for id in ids {
         if let Some(known) = MENU_CATALOG.iter().find(|c| **c == id.as_str())
             && !out.contains(known)
-            && menu_visible_when(known, state)
+            && menu_visible_when(known, state, developer)
         {
             out.push(known);
         }
@@ -298,7 +314,7 @@ fn visible_menu(ids: &[String], state: StreamState) -> Vec<&'static str> {
 /// renders them; the card's height counts them)
 pub fn menu_actions(cx: &App) -> Vec<&'static str> {
     match crate::state::snapshot(cx) {
-        Some(s) => visible_menu(&s.settings.island_menu, s.stream.state),
+        Some(s) => visible_menu(&s.settings.island_menu, s.stream.state, s.settings.developer_mode),
         None => DEFAULT_MENU.to_vec(),
     }
 }
@@ -861,8 +877,6 @@ pub fn run_action(id: &str, cx: &mut App) {
         "reconnect" => crate::state::request_stream_start(cx),
         "resync" => crate::state::request_resync(cx),
         "eq_next" => crate::state::cycle_eq_preset(cx),
-        "eq_toggle" => crate::state::save_settings(|s| s.eq_enabled = !s.eq_enabled, cx),
-        "ll_toggle" => crate::state::save_settings(|s| s.le_audio_low_latency = !s.le_audio_low_latency, cx),
         "volume_mixer" => crate::state::save_settings(|s| s.volume_mixer = !s.volume_mixer, cx),
         "peek_toggle" => crate::state::save_settings(|s| s.island_peek = !s.island_peek, cx),
         "island_top" => crate::state::save_settings(
@@ -1823,6 +1837,29 @@ mod tests {
     }
 
     #[test]
+    fn the_expanded_card_budgets_for_every_row_it_can_show() {
+        // The worst stack the card layout (view.rs) can put together:
+        // every row on — header (11.5 px text), hero (28 px), the graph
+        // at its tallest bars (30 px) with the reserved stats line, the
+        // footer, and the peek countdown bar — at the island text's
+        // 1.4x line height, plus the card's padding and gaps. The card
+        // must hold all of it with the graph left at least its bars'
+        // height, or the footer (the battery chip) is pushed past the
+        // bottom edge, around the rounded corner.
+        let line = |size: f32| size * 1.4;
+        let worst = 26.        // card vertical padding (13 + 13)
+            + line(11.5)       // header
+            + 7.               // gap: header -> body
+            + line(28.)        // hero bitrate figure
+            + 8.               // gap: hero -> graph
+            + 30. + 2. + 13.   // graph bars + gap + reserved stats line
+            + 7.               // gap: body -> footer
+            + 16.              // footer
+            + 7. + 3.; // gap + peek countdown bar
+        assert!(worst <= ISLAND_EXPANDED_HEIGHT, "worst stack {worst} exceeds the card {ISLAND_EXPANDED_HEIGHT}");
+    }
+
+    #[test]
     fn snap_targets_are_the_edge_centers_and_corners() {
         use native::Area;
         let area = Area { left: 0, top: 0, right: 1920, bottom: 1040 };
@@ -1847,6 +1884,15 @@ mod tests {
     }
 
     #[test]
+    fn the_catalog_matches_the_settings_catalog() {
+        // The island renders MENU_CATALOG, the core normalizes saved
+        // menus against ISLAND_MENU_ACTIONS and the window's Settings
+        // ticks ISLAND_MENU_BUTTONS: the three lists must stay the
+        // same buttons, or a ticked button silently never appears
+        assert_eq!(&MENU_CATALOG[..], &ipc::ISLAND_MENU_ACTIONS[..]);
+    }
+
+    #[test]
     fn the_menu_shows_the_chosen_buttons_that_fit_the_stream() {
         use StreamState::*;
         let chosen: Vec<String> = ["main", "mic_toggle", "reconnect", "resync", "off", "main", "nope"]
@@ -1854,11 +1900,22 @@ mod tests {
             .map(ToOwned::to_owned)
             .collect();
         // Idle: no microphone toggle or resync (no stream), reconnect shows
-        assert_eq!(visible_menu(&chosen, Idle), ["main", "reconnect", "off"]);
+        assert_eq!(visible_menu(&chosen, Idle, false), ["main", "reconnect", "off"]);
         // Streaming: the toggle and resync show, reconnect does not;
         // the duplicate and the unknown id never reach the menu
-        assert_eq!(visible_menu(&chosen, Streaming), ["main", "mic_toggle", "resync", "off"]);
-        assert_eq!(visible_menu(&chosen, Error), ["main", "reconnect", "off"]);
+        assert_eq!(visible_menu(&chosen, Streaming, false), ["main", "mic_toggle", "resync", "off"]);
+        assert_eq!(visible_menu(&chosen, Error, false), ["main", "reconnect", "off"]);
+        // The island-maintenance buttons are developer mode's alone
+        let maintenance: Vec<String> =
+            ["peek_toggle", "island_top", "restart_island", "off"].into_iter().map(ToOwned::to_owned).collect();
+        assert_eq!(visible_menu(&maintenance, Idle, false), ["off"]);
+        assert_eq!(visible_menu(&maintenance, Idle, true), ["peek_toggle", "island_top", "restart_island", "off"]);
+        // As are the buttons opening the developer-mode screens, even
+        // when a saved menu list still contains them
+        let screens: Vec<String> =
+            ["diagnostics", "processes", "main", "off"].into_iter().map(ToOwned::to_owned).collect();
+        assert_eq!(visible_menu(&screens, Idle, false), ["main", "off"]);
+        assert_eq!(visible_menu(&screens, Idle, true), ["diagnostics", "processes", "main", "off"]);
     }
 
     #[test]

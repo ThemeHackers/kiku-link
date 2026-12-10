@@ -239,6 +239,30 @@ pub fn chosen_present(id: &str, filter: bool) -> bool {
     chosen_adapter(&winusb, id).is_some()
 }
 
+/// A stack started now finds its adapter: `id` is on WinUSB and no program
+/// has it open. `id`: Settings::adapter_id's form, the shared radio's
+/// "VID:PID", or empty for any adapter.
+pub fn free_winusb_present(id: &str, filter: bool) -> bool {
+    let present = adapters(false, filter);
+    let mut free =
+        present.iter().filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb && !a.device.in_use());
+    let id = id.trim();
+    if id.is_empty() {
+        return free.next().is_some();
+    }
+    match vid_pid(id) {
+        Some(ids) => free.any(|a| (a.device.vid, a.device.pid) == ids),
+        None => free.any(|a| a.device.instance_id.eq_ignore_ascii_case(id)),
+    }
+}
+
+/// "VID:PID" (four hex digits each) as numbers; None for an instance ID
+fn vid_pid(id: &str) -> Option<(u16, u16)> {
+    let (vid, pid) = id.split_once(':')?;
+    let hex = |s: &str| (s.len() == 4).then(|| u16::from_str_radix(s, 16).ok()).flatten();
+    Some((hex(vid)?, hex(pid)?))
+}
+
 /// The adapter a stack opens first (Settings::adapter_id's form): for a
 /// broadcast in developer mode the Auracast adapter when one is set,
 /// otherwise the adapter to use
@@ -985,6 +1009,15 @@ mod tests {
             problem_code: None,
             probe,
         }
+    }
+
+    #[test]
+    fn the_shared_radio_adapter_is_told_from_an_instance_id() {
+        assert_eq!(vid_pid("8087:0033"), Some((0x8087, 0x0033)));
+        assert_eq!(vid_pid("0bda:a728"), Some((0x0BDA, 0xA728)));
+        assert_eq!(vid_pid(r"USB\VID_0BDA&PID_8771\00E04C239987"), None);
+        assert_eq!(vid_pid("8087:33"), None);
+        assert_eq!(vid_pid(""), None);
     }
 
     #[test]

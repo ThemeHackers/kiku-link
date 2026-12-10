@@ -228,8 +228,21 @@ impl ProcessWatch {
     /// Start watching `pid`; None when there is no such process (or it
     /// cannot be opened, which SYNCHRONIZE access almost never prevents)
     pub fn open(pid: u32) -> Option<ProcessWatch> {
+        Self::open_with(pid, false)
+    }
+
+    /// Like [`ProcessWatch::open`], but the handle may also terminate
+    /// the process ([`ProcessWatch::terminate`]): the caller pins the
+    /// exact process it adopted, so stopping it later cannot hit a
+    /// new process that reused the PID in between
+    pub fn open_terminable(pid: u32) -> Option<ProcessWatch> {
+        Self::open_with(pid, true)
+    }
+
+    fn open_with(pid: u32, terminable: bool) -> Option<ProcessWatch> {
+        let access = if terminable { PROCESS_SYNCHRONIZE | PROCESS_TERMINATE } else { PROCESS_SYNCHRONIZE };
         // SAFETY: plain call; the handle is owned and closed on drop.
-        let handle = match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+        let handle = match unsafe { OpenProcess(access, false, pid) } {
             Ok(h) => h,
             Err(e) => {
                 tracing::debug!("process: cannot watch {pid}: {e}");
@@ -238,6 +251,21 @@ impl ProcessWatch {
         };
         tracing::debug!("process: watching {pid}");
         Some(ProcessWatch { pid, handle: owned(handle) })
+    }
+
+    /// Terminates the watched process through this handle (opened with
+    /// [`ProcessWatch::open_terminable`]) and waits up to `wait_ms`
+    /// for it to exit. The handle pins the process object, so the
+    /// termination cannot land on a PID-reusing newcomer.
+    pub fn terminate(&self, wait_ms: u32) -> std::io::Result<()> {
+        let raw = HANDLE(self.handle.as_raw_handle());
+        // SAFETY: valid handle opened with PROCESS_TERMINATE.
+        unsafe { TerminateProcess(raw, 1) }.map_err(std::io::Error::other)?;
+        if wait_ms > 0 {
+            // SAFETY: valid handle opened with PROCESS_SYNCHRONIZE.
+            let _ = unsafe { WaitForSingleObject(raw, wait_ms) };
+        }
+        Ok(())
     }
 
     pub fn pid(&self) -> u32 {

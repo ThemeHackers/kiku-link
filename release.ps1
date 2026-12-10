@@ -23,7 +23,8 @@ param(
     [switch]$GeneratePublishToken,
     [switch]$ForceChannels,
     [switch]$NoPromote,
-    [switch]$SkipSymbols
+    [switch]$SkipSymbols,
+    [switch]$AllowUnsigned
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,6 +70,23 @@ if ($LASTEXITCODE -ne 0) {
 }
 if ($worktreeState.Count -gt 0) {
     throw "Release publishing requires a clean working tree. Commit or remove local changes first:`n$($worktreeState -join "`n")"
+}
+
+# Authenticode is required to publish: an unsigned release disables the
+# service installer's same-signer check on user machines (the elevated
+# setup tool then copies program files with no signature proof). Local
+# builds via build.ps1/build-release.ps1 stay unsigned-capable; only
+# publishing needs the certificate (or the explicit -AllowUnsigned).
+if ($AllowUnsigned) {
+    Write-Warning 'Publishing UNSIGNED (no Authenticode): the service installer will not check signer identity. Deliberate use only.'
+} else {
+    $signThumb = ($env:KIKULINK_SIGN_THUMBPRINT ?? '') -replace '\s', ''
+    if (-not $signThumb) {
+        throw "Authenticode signing is required to publish. Set KIKULINK_SIGN_THUMBPRINT to the thumbprint of your code-signing certificate in Cert:\CurrentUser\My (set-thumbprint.ps1 creates a self-signed one; a CA-issued OV/EV or Azure Artifact Signing certificate is trusted by Windows instead) and KIKULINK_SIGN_TIMESTAMP_URL (see .env.example), or pass -AllowUnsigned for a deliberate unsigned publish."
+    }
+    if (-not $env:KIKULINK_SIGN_TIMESTAMP_URL) {
+        throw 'KIKULINK_SIGN_TIMESTAMP_URL must be set with KIKULINK_SIGN_THUMBPRINT (signatures need a time stamp).'
+    }
 }
 
 $architectures = if ($Arch -eq 'both') { @('x64', 'arm64') } else { @($Arch) }

@@ -8,15 +8,15 @@ also replaces icon-source.png from a new artwork file, uploads the
 website icons to the Supabase kikulink-icon bucket, and can refresh
 the Explorer icon cache: prefer it for a rebrand. The 16/20px redraws
 below describe the current artwork
-(purple tile, cyan crystal, white arc band and wave bars); update them
-together with the tile colors when the artwork's motif changes.
+(dark navy-to-purple tile, chrome rim, crystal Bluetooth rune);
+update them together with the tile colors when the artwork's motif
+changes.
 
-24 px and up are downscales of the artwork. Its crystal, arcs and wave
-become a small bright blob at 16 and 20 px, the tray at 100 % and 125 %
-scaling, so those two are redrawn: the same purple tile with a simplified
-crystal, arc band and wave bars in thick strokes (16 px is drawn pixel by
-pixel, a smooth shape is mush at that size). At 150 % and up Windows
-takes 24 px or more, the artwork.
+24 px and up are downscales of the artwork. Its faceted rune becomes
+a small bright blob at 16 and 20 px, the tray at 100 % and 125 %
+scaling, so those two are redrawn: the same tile with the rune in
+thick strokes (16 px is drawn pixel by pixel, a smooth shape is mush
+at that size). At 150 % and up Windows takes 24 px or more, the artwork.
 """
 import io
 import struct
@@ -30,13 +30,14 @@ SIZES = [16, 20, 24, 32, 40, 48, 64, 256]
 REDRAWN = (16, 20)
 SS = 8  # supersampling
 
-# Taken from the artwork (its purple tile, lavender rim, cyan crystal)
-TILE_LEFT = (0x2A, 0x0A, 0x5E)
-TILE_RIGHT = (0x6D, 0x28, 0xD9)
-RIM_LEFT = (0xC4, 0xB5, 0xFD)
-RIM_RIGHT = (0xDD, 0xD6, 0xFE)
+# Taken from the artwork (its dark navy-to-purple tile, chrome rim,
+# crystal Bluetooth rune)
+TILE_LEFT = (0x22, 0x2E, 0x66)
+TILE_RIGHT = (0x46, 0x24, 0x7C)
+RIM_LEFT = (0xAE, 0xB9, 0xCC)
+RIM_RIGHT = (0xE3, 0xE9, 0xF2)
 CRYSTAL = (0x67, 0xE8, 0xF9, 255)
-CRYSTAL_LIGHT = (0xA5, 0xF3, 0xFC, 255)
+CRYSTAL_LIGHT = (0xCF, 0xF6, 0xFF, 255)
 WHITE = (0xF0, 0xF9, 0xFF, 255)
 
 
@@ -69,23 +70,18 @@ def render_small(size: int) -> Image.Image:
     d = ImageDraw.Draw(img)
     stroke = round(max(1.5 / size, 0.09) * n)
 
-    # The arc band over the crystal (the artwork's arcs around its rune,
-    # with the rune itself too small to survive: the band alone reads)
-    ro = u(0.30) + stroke / 2
-    cx, cy = u(0.5), u(0.52)
-    d.arc([cx - ro, cy - ro, cx + ro, cy + ro], 180, 360, fill=WHITE, width=stroke)
+    # The crystal Bluetooth rune as thick strokes (the artwork's motif):
+    # spine, the two right-hand bows and the two left arms
+    def line(points):
+        d.line([(u(x), u(y)) for x, y in points], fill=CRYSTAL, width=stroke, joint="curve")
 
-    # The crystal: a faceted kite, lit facet over a cyan body
-    crystal = [(0.5, 0.34), (0.68, 0.52), (0.56, 0.66), (0.5, 0.78), (0.44, 0.66), (0.32, 0.52)]
-    d.polygon([(u(x), u(y)) for x, y in crystal], fill=CRYSTAL)
-    facet = [(0.5, 0.34), (0.56, 0.66), (0.5, 0.78)]
-    d.polygon([(u(x), u(y)) for x, y in facet], fill=CRYSTAL_LIGHT)
-
-    # The wave bars along the bottom
-    for i, h in enumerate((0.05, 0.09, 0.13, 0.09, 0.05)):
-        x = 0.30 + i * 0.10
-        d.rounded_rectangle([u(x - 0.022), u(0.90 - h), u(x + 0.022), u(0.90)], radius=stroke / 2, fill=WHITE)
-
+    line([(0.50, 0.22), (0.50, 0.78)])
+    line([(0.50, 0.22), (0.73, 0.37), (0.50, 0.50)])
+    line([(0.50, 0.50), (0.73, 0.63), (0.50, 0.78)])
+    line([(0.50, 0.50), (0.31, 0.33)])
+    line([(0.50, 0.50), (0.31, 0.67)])
+    # the lit facet along the spine's upper half
+    d.line([(u(0.50), u(0.27)), (u(0.50), u(0.50))], fill=CRYSTAL_LIGHT, width=max(1, stroke // 2))
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -93,20 +89,20 @@ def render_small(size: int) -> Image.Image:
 # C = crystal, W = white (arcs and wave bars)
 PIXELS_16 = """
 ................
-..WW......WW....
-.W..W....W..W...
-.W........W.....
+.......CC.......
+.......CCCC.....
+..C....CC.CC....
+...CC..CC..CC...
+.....CCCCCCC....
 ......CCCC......
-.....CCCCCC.....
-....CCWWCCCC....
-....CCCCCCCC....
-.....CCCCCC.....
+.......CC.......
+.......CC.......
 ......CCCC......
-......CCCC......
-.....W..W.......
-..W..W..W..W....
-..W..W..W..W....
-................
+.....CCCCCCC....
+...CC..CC..CC...
+..C....CC.CC....
+.......CCCC.....
+.......CC.......
 ................
 """
 PIXEL_COLOURS = {"C": CRYSTAL, "W": WHITE}

@@ -42,7 +42,9 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// Active update storage base URL without trailing slash
 pub fn update_base_url() -> &'static str {
     match option_env!("KIKULINK_UPDATE_BASE_URL") {
-        Some(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/'),
+        // HTTPS only: a plain-http base would fetch the (unsigned)
+        // channel JSON without TLS
+        Some(v) if v.trim().starts_with("https://") => v.trim().trim_end_matches('/'),
         _ => DEFAULT_UPDATE_BASE_URL,
     }
 }
@@ -157,7 +159,17 @@ fn release_of(j: &Value) -> Option<Release> {
     let raw_version = j.get("version").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
 
     let (tag, version) = match (raw_tag, raw_version) {
-        (Some(t), Some(v)) => (t.to_string(), v.strip_prefix(['v', 'V']).unwrap_or(v).to_string()),
+        // Both present: they must agree ('v3.0.6' with '3.0.6'). A
+        // channel entry pairing one version with another version's tag
+        // would smuggle that other (signed) release onto this channel
+        (Some(t), Some(v)) => {
+            let clean_tag = t.strip_prefix(['v', 'V']).unwrap_or(t);
+            let clean_ver = v.strip_prefix(['v', 'V']).unwrap_or(v);
+            if clean_tag != clean_ver {
+                return None;
+            }
+            (t.to_string(), clean_ver.to_string())
+        }
         (Some(t), None) => (t.to_string(), t.strip_prefix(['v', 'V']).unwrap_or(t).to_string()),
         (None, Some(v)) => {
             let clean = v.strip_prefix(['v', 'V']).unwrap_or(v);
@@ -178,7 +190,11 @@ fn release_of(j: &Value) -> Option<Release> {
         .filter(|u| u.starts_with(update_base_url()))
         .unwrap_or(&fallback_url)
         .to_string();
-    let prerelease = j.get("prerelease").and_then(Value::as_bool).unwrap_or(!parsed.pre.is_empty());
+    // Derived from the version itself, never from the JSON: a channel
+    // file claiming `prerelease: false` for a beta must not reach a
+    // stable user (the Edge Function writes the flag from its version
+    // anyway, so ours agree by construction)
+    let prerelease = !parsed.pre.is_empty();
 
     let notes = if let Some(n) = j.get("notes").and_then(Value::as_str) {
         if n.contains(IN_APP_NOTES_START) { in_app_notes(n) } else { trim_notes(n) }
@@ -243,6 +259,8 @@ pub fn parse_list(json: &str, alphas: bool) -> Result<Release, UpdateError> {
 fn get(url: &str) -> Result<String, UpdateError> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
+        .https_only(true)
+        .max_redirects(5)
         .user_agent(concat!("KikuLink/", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
@@ -511,6 +529,22 @@ mod tests {
     fn prerelease_flag_falls_back_to_the_version() {
         assert!(parse_channel(r#"{"tag":"v2.0.0-beta.1"}"#).unwrap().prerelease);
         assert!(!parse_channel(r#"{"tag":"v2.0.0"}"#).unwrap().prerelease);
+    }
+
+    #[test]
+    fn prerelease_comes_from_the_version_never_the_json() {
+        // A channel file claiming "not a prerelease" for a beta must
+        // still read as one, or the stable channel would offer it
+        let r = parse_channel(r#"{"version":"2.0.0-beta.1","tag":"v2.0.0-beta.1","prerelease":false}"#).unwrap();
+        assert!(r.prerelease);
+    }
+
+    #[test]
+    fn a_tag_that_disagrees_with_the_version_is_refused() {
+        // The stable-smuggle: a stable version wearing a beta's tag
+        assert!(parse_channel(r#"{"version":"3.0.7","tag":"v3.0.7-beta.1"}"#).is_err());
+        assert!(parse_channel(r#"{"version":"3.0.7-beta.1","tag":"v3.0.7"}"#).is_err());
+        assert!(parse_channel(r#"{"version":"3.0.7","tag":"v3.0.7"}"#).is_ok());
     }
 
     #[test]

@@ -65,13 +65,6 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
             title: "ui.dev.group_audio",
             items: vec![
                 switch(
-                    "dev-volume-mixer",
-                    "ui.dev.volume_mixer",
-                    Some("ui.dev.volume_mixer_hint"),
-                    |s| s.volume_mixer,
-                    |s, v| s.volume_mixer = v,
-                ),
-                switch(
                     "dev-all-audio-devices",
                     "ui.dev.all_audio_devices",
                     None,

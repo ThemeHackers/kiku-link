@@ -37,6 +37,7 @@
 //!   a Qualcomm controller that lists Game ([`stereo_headset_game`],
 //!   issue #799): with the sinks at the microphone's preset and the
 //!   Conversational context, those headsets play the left channel only.
+//!   Only with both channels over one CIS ([`DuplexSinks::one_cis`]).
 //!   Developer mode can offer it to any controller
 //!   ([`set_mic_game_any_chip`]).
 //!   A conversational request (the headset microphone) of a low-latency
@@ -245,6 +246,7 @@ fn game_duplex_sinks(sinks: &[u16]) -> Option<DuplexSinks> {
         contexts: CONTEXT_GAME,
         source_rate: GAME_DUPLEX_SOURCE_HZ,
         source_preset: None,
+        one_cis: false,
     })
 }
 
@@ -279,7 +281,10 @@ struct SinkFacts {
 /// next to the 16 kHz microphone ([`game_duplex_sinks`]) for a group of one
 /// device that plays both channels, lists Game and has a Qualcomm
 /// controller (or any, `any_chip`). Those headsets play only the left
-/// channel of a Conversational 2-channel ASE (issue #799). Err: why not.
+/// channel of a Conversational 2-channel ASE (issue #799), so the plan
+/// keeps it only for such an ASE ([`DuplexSinks::one_cis`]). Not Airoha's
+/// by default: a WH-CH530 plays stereo this way, a WH-1000XM6's microphone
+/// stays silent next to the Game context (PR #809). Err: why not.
 fn stereo_headset_game(devices: &[SinkFacts], any_chip: bool) -> Result<DuplexSinks, String> {
     let [d] = devices else {
         return Err(format!("{} devices", devices.len()));
@@ -295,6 +300,7 @@ fn stereo_headset_game(devices: &[SinkFacts], any_chip: bool) -> Result<DuplexSi
         });
     }
     game_duplex_sinks(&[d.available_sink_contexts])
+        .map(|duplex| DuplexSinks { one_cis: true, ..duplex })
         .ok_or_else(|| format!("no Game context available (0x{:04X})", d.available_sink_contexts))
 }
 
@@ -816,7 +822,9 @@ mod tests {
             company: Some(COMPANY_ID_QUALCOMM),
         };
         let duplex = stereo_headset_game(&[headset], false).unwrap();
-        assert_eq!(Some(duplex), game_duplex_sinks(&[CONTEXT_GAME]));
+        // (both channels over one CIS only)
+        assert!(duplex.one_cis);
+        assert_eq!(Some(DuplexSinks { one_cis: false, ..duplex }), game_duplex_sinks(&[CONTEXT_GAME]));
         // Another controller: only from developer mode
         let airoha = SinkFacts { company: Some(0x0094), ..headset };
         assert_eq!(

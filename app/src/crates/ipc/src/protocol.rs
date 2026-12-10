@@ -1583,11 +1583,33 @@ fn glass_opacity_full() -> u8 {
 fn default_island_metrics() -> Vec<String> {
     vec!["bitrate".into(), "graph".into()]
 }
+/// Every button the island's action menu can hold, in catalog order:
+/// the core normalizes the saved choice against this list, the
+/// island renders its menu from it, and the settings screen ticks
+/// from it — one list, so a ticked button cannot silently vanish
+pub const ISLAND_MENU_ACTIONS: [&str; 18] = [
+    "main",
+    "diagnostics",
+    "settings",
+    "codecs",
+    "devices",
+    "processes",
+    "flyout",
+    "eq_next",
+    "mic_toggle",
+    "disconnect",
+    "reconnect",
+    "resync",
+    "output_next",
+    "volume_mixer",
+    "peek_toggle",
+    "island_top",
+    "restart_island",
+    "off",
+];
+
 fn default_island_menu() -> Vec<String> {
-    ["main", "diagnostics", "eq_next", "mic_toggle", "disconnect", "output_next", "off"]
-        .into_iter()
-        .map(ToOwned::to_owned)
-        .collect()
+    ["main", "eq_next", "mic_toggle", "disconnect", "off"].into_iter().map(ToOwned::to_owned).collect()
 }
 fn glass_tone_neutral() -> String {
     "neutral".into()
@@ -1876,6 +1898,12 @@ pub enum Crossfeed {
 /// The signal strengths the weak-signal alert can watch (dBm)
 pub const SIGNAL_ALERT_THRESHOLDS: [i32; 3] = [-70, -80, -90];
 
+/// What a service-mode snapshot shows instead of the LM Studio API key
+/// to a client that is not an administrator (the service pipe serves
+/// every interactive user, so the key must not ride along). A settings
+/// write carrying this value keeps the stored key (core state).
+pub const MASKED_LM_STUDIO_KEY: &str = "********";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Settings {
     pub language: String,
@@ -1920,7 +1948,7 @@ pub struct Settings {
     #[serde(default)]
     pub island_hotkey: String,
     /// The island menu's buttons: action ids in the order chosen, at most
-    /// 20 (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
+    /// the catalog's length (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
     #[serde(default = "default_island_menu")]
     pub island_menu: Vec<String>,
     /// Keep the island above every app (fullscreen games and the app's

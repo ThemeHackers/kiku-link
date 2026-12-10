@@ -129,6 +129,11 @@ impl MainWindow {
         let settings = self.core.read(cx).snap().map(|s| &s.settings);
         match name {
             RouteName::Mixer => app::mixer_shown(settings),
+            // Diagnostics (HCI capture, verbose logging) and Processes
+            // (killing processes, installing the service) are developer
+            // surfaces: an end user never needs them un-gated, and the
+            // support path stays the masked copy-info in Settings
+            RouteName::Diagnostics | RouteName::Processes => settings.is_some_and(|s| s.developer_mode),
             RouteName::Developer => settings.is_some_and(|s| s.developer_mode),
             // Only with a tool turned on in Developer > Features
             RouteName::Tools => {

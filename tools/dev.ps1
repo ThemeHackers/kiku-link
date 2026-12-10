@@ -214,7 +214,7 @@ switch ($Mode) {
     'ui' {
         Invoke-AudioSafe -Isolate -Action {
             Invoke-Checked "Building UI (jobs=$Jobs, reserved audio cores=$ReserveCores)" {
-                cargo build -p kikulink-ui --offline
+                cargo build -p kikulink-ui --features ui-demo --offline
             }
             $exe = Join-Path $repo 'target\debug\kikulink.exe'
             $env:KIKULINK_UI_DEMO = $snapshotFile
@@ -235,7 +235,7 @@ switch ($Mode) {
     'flyout' {
         Invoke-AudioSafe -Isolate -Action {
             Invoke-Checked "Building UI (jobs=$Jobs, reserved audio cores=$ReserveCores)" {
-                cargo build -p kikulink-ui --offline
+                cargo build -p kikulink-ui --features ui-demo --offline
             }
             $exe = Join-Path $repo 'target\debug\kikulink.exe'
             $env:KIKULINK_UI_DEMO = $snapshotFile

@@ -6,7 +6,7 @@
 //! that it is VB-Audio's donationware beside the Install button.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ipc::{ErrorInfo, Msg};
 use session_host::elevation::ElevatedError;
@@ -78,12 +78,31 @@ fn unpack(data: &[u8]) -> Result<PathBuf, ErrorInfo> {
         tracing::warn!("VB-CABLE: the pack could not be read");
         failed()
     })?;
-    let dir = std::env::temp_dir().join(format!("kikulink-vbcable-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| {
-        tracing::warn!("VB-CABLE: folder not made: {e}");
-        failed()
-    })?;
+    // A fresh folder under an unguessable name, made exclusively: the
+    // setup inside runs elevated, so a guessable temp path whose
+    // contents another user-session process could swap (or link) in
+    // between unpacking and running must not be reusable
+    let mut dir = PathBuf::new();
+    let mut made = false;
+    for attempt in 0..16u32 {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        dir = std::env::temp_dir().join(format!("kikulink-vbcable-{}-{nanos}-{attempt}", std::process::id()));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {
+                made = true;
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                tracing::warn!("VB-CABLE: folder not made: {e}");
+                return Err(failed());
+            }
+        }
+    }
+    if !made {
+        tracing::warn!("VB-CABLE: folder not made after retries");
+        return Err(failed());
+    }
     for (name, contents) in &files {
         // The pack is flat: a name with a path in it is not VB-Audio's
         if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {

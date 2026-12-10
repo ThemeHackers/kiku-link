@@ -14,12 +14,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window, div,
-};
-use ipc::{LinkSample, Method};
+use gpui_kit::{Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window, div};
+use ipc::LinkSample;
 use ui_model::format::kbps;
 use ui_model::i18n::t;
 use ui_model::linkstats::{classic_latency, drops_per_sample, le_latency, ms_fine, percent};
@@ -32,11 +29,9 @@ use ui_model::view::diagnostics::{
 use ui_model::view::stream::QUALITY_QUEUE_BACKLOG_MS;
 
 use super::shared::{DASH, Link, group, groups, heading, link_charts, loss_card, not_streaming, row, rows, want_link};
-use crate::app::{self, NoticeKind};
 use crate::theme;
 use crate::ui::charts::{ChartGroup, ChartHover, ChartRef, ChartSeries, RefKind, TimeChart};
 use crate::ui::codec_details::codec_details_card;
-use crate::ui::{self, ButtonKind, IconName, icon};
 
 /// The microphone since the call link's samples began (the window shown)
 struct Mic {
@@ -84,30 +79,12 @@ fn drop_status(v: f64) -> Status {
 
 pub struct StreamPanel {
     hover: Entity<ChartHover>,
-    resyncing: bool,
 }
 
 impl StreamPanel {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> StreamPanel {
         want_link(cx);
-        StreamPanel { hover: ChartGroup::hover_for(cx), resyncing: false }
-    }
-
-    fn resync(&mut self, cx: &mut Context<Self>) {
-        self.resyncing = true;
-        cx.notify();
-        let task = app::run(app::request::<serde_json::Value>(Method::StreamResync, cx), cx);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let ok = task.await.is_some();
-            let _ = this.update(cx, |this, cx| {
-                this.resyncing = false;
-                if ok {
-                    app::notify(t("ui.stream.resynced"), NoticeKind::Info, cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        StreamPanel { hover: ChartGroup::hover_for(cx) }
     }
 }
 
@@ -250,24 +227,15 @@ impl Render for StreamPanel {
         }
 
         let queue_st = live.as_ref().map(queue_status);
-        let can_resync = link.streaming() && link.le().is_none();
+        // No resync button here: Home's card, the island and the resync
+        // hotkey already send it, in the places a user actually is
         let send_header = div()
             .flex()
             .flex_wrap()
             .items_center()
             .justify_between()
             .gap(theme::S2)
-            .child(heading(t("quality.section_send")))
-            .when(can_resync, |d| {
-                d.child(
-                    ui::button("stream-resync", t("ui.settings.resync_key"), ButtonKind::Default)
-                        .icon(icon(IconName::ArrowSync))
-                        .tooltip(t("ui.settings.resync_key_hint"))
-                        .loading(self.resyncing)
-                        .disabled(self.resyncing)
-                        .on_click(cx.listener(|this, _, _, cx| this.resync(cx))),
-                )
-            });
+            .child(heading(t("quality.section_send")));
         let classic_lat = (link.le().is_none() && voice.is_none()).then(|| classic_latency(live.as_ref())).flatten();
         let classic_parts = classic_lat.map(|c| {
             let text = match c.device {
@@ -503,37 +471,5 @@ impl Render for StreamPanel {
             .when_some(not_streaming(&link, cx), |d, n| d.child(n))
             .child(link_charts(&link, &self.hover, charts))
             .child(groups(cards))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, TestAppContext};
-    use serde_json::{Value, json};
-
-    use super::*;
-    use crate::testing::{Answer, Harness, snapshot};
-
-    #[gpui_kit::test]
-    fn resync_button_shows_for_classic_a2dp_stream_and_sends_request(cx: &mut TestAppContext) {
-        let mut snap = snapshot();
-        snap["stream"]["state"] = json!("streaming");
-        let mut h = Harness::start(cx, snap);
-        h.answer("stream.resync", Answer::Ok(Value::Null));
-        let (w, _) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| StreamPanel::new(window, cx)));
-
-        h.on(cx, w, |window, cx| window.click("stream-resync", cx));
-        h.settle(cx);
-        assert_eq!(h.calls("stream.resync").len(), 1);
-    }
-
-    #[gpui_kit::test]
-    fn resync_button_hidden_when_idle(cx: &mut TestAppContext) {
-        let mut h = Harness::start(cx, snapshot());
-        let (w, _) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| StreamPanel::new(window, cx)));
-        h.on(cx, w, |window, _| {
-            assert!(window.try_find("stream-resync").is_none());
-        });
     }
 }

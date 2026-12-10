@@ -1754,7 +1754,8 @@ impl HostApp {
                         self.send_link_reads(stack);
                     }
                     let target = self.remote_addr == Some(addr);
-                    self.shared.update(|s| {
+                    let acl = u8_at(p, 11) == Some(1);
+                    let notify_idle = self.shared.update(|s| {
                         s.acl_up_from = Some(addr);
                         let by_device = s.acl_requests.contains(&addr);
                         s.acl_requests.retain(|&a| a != addr);
@@ -1766,7 +1767,11 @@ impl HostApp {
                             s.target_acl_handle = Some(handle & 0x0FFF);
                             s.target_encrypted = false;
                         }
+                        by_device && acl && !s.connected && !s.streaming
                     });
+                    if notify_idle {
+                        let _ = self.events.send(HostEvent::DeviceConnected(addr));
+                    }
                 }
             }
             GAP_EVENT_INQUIRY_RESULT => {

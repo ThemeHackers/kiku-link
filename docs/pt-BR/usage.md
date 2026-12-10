@@ -356,6 +356,7 @@ O KikuLink continua em execução na área de notificação, com ou sem a janela
 
 - **Clique com o botão esquerdo** no ícone da área de notificação para abrir a janela da área de notificação: o dispositivo e o estado dele, **Conectar** / **Desconectar**, o volume, o seletor de dispositivos, o codec, a qualidade da conexão e **Abrir KikuLink**. Pressione Esc ou clique fora dela para ocultá-la.
 - **Clique com o botão direito** para abrir o menu: **Abrir KikuLink**, os 10 primeiros dispositivos (clique em um para conectá-lo), os modos de **Controle de ruído** dos AirPods enquanto transmite para AirPods, **Desconectar** e **Sair**.
+- Durante a transmissão para um dispositivo, o ícone da área de notificação mostra o nível de bateria do dispositivo em número. Se o dispositivo não informar o nível de bateria, o ícone do KikuLink permanece.
 
 ### Onde a janela da área de notificação abre {#flyout-position}
 

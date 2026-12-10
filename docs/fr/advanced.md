@@ -545,6 +545,7 @@ Voir [Compilation](building#emu).
 | `--duration <s>` | Arrêt après ce nombre de secondes |
 | `--sessions <n>` | Diffuser n fois de suite, comme Déconnecter / Connecter dans l'application |
 | `--restart` | Avec `--sessions` : redémarrer le Bluetooth entre les sessions |
+| `--listen-idle` | Avant la première session, démarrer le Bluetooth et attendre que le casque se connecte de lui-même au PC |
 | `--restart-on-link` | Relancer la session dès que sa liaison est établie, comme lorsqu'un réglage change pendant la connexion |
 | `--wait-off` | Éteindre le casque ne met pas fin à l'exécution |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | L'égaliseur activé avec ces points ; type `peak`, `lowshelf`, `highshelf`, `highpass` ou `lowpass` |

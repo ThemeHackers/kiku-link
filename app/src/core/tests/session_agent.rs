@@ -31,11 +31,18 @@ fn instance() -> (String, String) {
     (name, pipe)
 }
 
+/// This test process is the hub its agents connect to: the program
+/// name they must expect on the pipe's other end is this process's
+fn server_exe() -> String {
+    std::env::current_exe().unwrap().to_string_lossy().into_owned()
+}
+
 /// An agent started by hand (it waits for a core, and again after one)
 fn agent(instance: &str) -> Child {
     Command::new(EXE)
         .arg("--agent")
         .env("KIKULINK_INSTANCE", instance)
+        .env("KIKULINK_SERVER_EXE", server_exe())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -64,7 +71,7 @@ fn hub(pipe: &str, launch_instance: Option<&str>) -> Arc<Hub> {
     let launch = launch_instance.map(|i| LaunchConfig {
         exe: EXE.into(),
         args: vec!["--agent".into(), "--child".into()],
-        env: vec![("KIKULINK_INSTANCE".into(), i.into())],
+        env: vec![("KIKULINK_INSTANCE".into(), i.into()), ("KIKULINK_SERVER_EXE".into(), server_exe())],
     });
     Hub::start(HubConfig::new(pipe.to_string(), launch)).unwrap()
 }
@@ -402,7 +409,7 @@ fn a_test_agent_keeps_run_values_in_memory_and_runs_nothing_elevated() {
     let launch = LaunchConfig {
         exe: EXE.into(),
         args: vec!["--agent".into(), "--child".into(), "--test-shell".into()],
-        env: vec![("KIKULINK_INSTANCE".into(), inst.clone())],
+        env: vec![("KIKULINK_INSTANCE".into(), inst.clone()), ("KIKULINK_SERVER_EXE".into(), server_exe())],
     };
     let hub = Hub::start(HubConfig::new(pipe, Some(launch))).unwrap();
     let ready = Arc::new(AtomicU32::new(0));
@@ -429,6 +436,7 @@ fn a_test_agent_keeps_run_values_in_memory_and_runs_nothing_elevated() {
     let model = TrayModel {
         tooltip: "KikuLink".into(),
         items: vec![TrayItem::Item { id: "exit".into(), label: "Exit".into(), enabled: true }],
+        battery: None,
     };
     assert!(host.show_tray(&model));
     wait_for("the test tray's model", || {
@@ -630,6 +638,7 @@ fn the_agent_holds_the_output_mute_and_gives_it_up_with_its_core() {
         Command::new(EXE)
             .arg("--agent")
             .env("KIKULINK_INSTANCE", instance)
+            .env("KIKULINK_SERVER_EXE", server_exe())
             .env("KIKULINK_TEST_FAKE_VOLUME", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::null())

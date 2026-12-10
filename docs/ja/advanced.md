@@ -545,6 +545,7 @@ LE のすべてのオプションは `kikulink-core.exe --cli -h` で表示さ�
 | `--duration <秒>` | 指定した秒数で停止 |
 | `--sessions <n>` | アプリでの切断 / 接続のように、n 回続けて配信 |
 | `--restart` | `--sessions` と一緒に使い、セッションの合間に Bluetooth を再起動 |
+| `--listen-idle` | 最初のセッションの前に Bluetooth を起動し、ヘッドホン側から PC に接続してくるまで待つ |
 | `--restart-on-link` | 接続中に設定を変えたときのように、リンクがつながるとすぐセッションをやり直す |
 | `--wait-off` | ヘッドホンの電源を切っても実行を終えない |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | 指定したポイントでイコライザーをオンにする。種類は `peak`、`lowshelf`、`highshelf`、`highpass`、`lowpass` |

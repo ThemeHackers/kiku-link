@@ -6,6 +6,8 @@ import {
   isAlpha,
   isPrerelease,
   isReleaseTag,
+  manifestPlatformFile,
+  parseExpectedBinding,
   parseSemVer,
   primaryChannelForVersion,
   releaseTagsFromListing,
@@ -153,4 +155,56 @@ Deno.test("release index entries infer primary channel and sort newest-first", (
     JSON.stringify(sorted.map((r) => r.tag)) === JSON.stringify(["v0.2.1-beta", "v0.2.0", "v0.1.0"]),
     "deduplicated and sorted newest-first",
   );
+});
+
+Deno.test("promote binding must name exactly the expected files with sound hashes and sizes", () => {
+  const files = ["latest.json", "KikuLink-3.0.6-win64-setup.exe"];
+  const goodHash = "a".repeat(64);
+  const ok = parseExpectedBinding(
+    { "latest.json": goodHash.toUpperCase(), "KikuLink-3.0.6-win64-setup.exe": "b".repeat(64) },
+    { "latest.json": 123, "KikuLink-3.0.6-win64-setup.exe": 456 },
+    files,
+  );
+  assert(ok.ok && ok.value.hashes.get("latest.json") === goodHash, "valid binding, hash normalised");
+  assert(ok.ok && ok.value.sizes.get("KikuLink-3.0.6-win64-setup.exe") === 456, "valid binding, size kept");
+  assert(!parseExpectedBinding(undefined, {}, files).ok, "hashes required");
+  assert(!parseExpectedBinding({ "latest.json": goodHash }, { "latest.json": 1 }, files).ok, "missing file rejected");
+  assert(
+    !parseExpectedBinding(
+      { "latest.json": goodHash, "KikuLink-3.0.6-win64-setup.exe": goodHash, "evil.bin": goodHash },
+      { "latest.json": 1, "KikuLink-3.0.6-win64-setup.exe": 2, "evil.bin": 3 },
+      files,
+    ).ok,
+    "extra file rejected",
+  );
+  assert(
+    !parseExpectedBinding(
+      { "latest.json": "xyz", "KikuLink-3.0.6-win64-setup.exe": goodHash },
+      { "latest.json": 1, "KikuLink-3.0.6-win64-setup.exe": 2 },
+      files,
+    ).ok,
+    "non-hex hash rejected",
+  );
+  assert(
+    !parseExpectedBinding(
+      { "latest.json": goodHash, "KikuLink-3.0.6-win64-setup.exe": goodHash },
+      { "latest.json": -1, "KikuLink-3.0.6-win64-setup.exe": 2 },
+      files,
+    ).ok,
+    "negative size rejected",
+  );
+});
+
+Deno.test("manifest platform urls must be one plain file under the tag prefix", () => {
+  const base = "https://example.supabase.co/storage/v1/object/public/kikulink-releases";
+  assert(
+    manifestPlatformFile(`${base}/v3.0.6/KikuLink-3.0.6-win64-setup.exe`, base, "v3.0.6") ===
+      "KikuLink-3.0.6-win64-setup.exe",
+    "plain installer url",
+  );
+  assert(manifestPlatformFile(`${base}/v3.0.6/sub/setup.exe`, base, "v3.0.6") === null, "nested path rejected");
+  assert(manifestPlatformFile(`${base}/v3.0.6/setup.exe?x=1`, base, "v3.0.6") === null, "query rejected");
+  assert(manifestPlatformFile(`${base}/v3.0.6/%2e%2e/setup.exe`, base, "v3.0.6") === null, "encoded traversal rejected");
+  assert(manifestPlatformFile(`https://example.invalid/v3.0.6/setup.exe`, base, "v3.0.6") === null, "other host rejected");
+  assert(manifestPlatformFile(`${base}/v3.0.5/setup.exe`, base, "v3.0.6") === null, "other tag rejected");
 });

@@ -163,8 +163,14 @@ impl State {
                 name || class
             }
             None => {
-                self.discovered.push(d);
-                true
+                // An inquiry cannot legitimately turn up more devices
+                // than a screenful; cap the list like the LE scan
+                if self.discovered.len() >= 256 {
+                    false
+                } else {
+                    self.discovered.push(d);
+                    true
+                }
             }
         };
         if changed {

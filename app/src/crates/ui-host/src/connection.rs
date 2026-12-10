@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use ipc::{ClientMessage, ErrorInfo, LogLevel, Method, Msg, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
+use tokio::net::windows::named_pipe::NamedPipeClient;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::APP_VERSION;
@@ -542,10 +542,24 @@ async fn connect(host: &Host, name: &str) -> NamedPipeClient {
                 continue;
             }
         }
-        match ClientOptions::new().open(name) {
+        match win_sys::pipe_peer::open_client(name) {
             Ok(pipe) => {
-                host.service.store(false, Ordering::Release);
-                return pipe;
+                // The per-user name is derivable from this user's SID,
+                // so whoever serves it must prove to be this user's own
+                // core beside this program before anything is sent to
+                // it (a squatter would receive every request)
+                match check_user_server(&pipe) {
+                    Ok(()) => {
+                        host.service.store(false, Ordering::Release);
+                        return pipe;
+                    }
+                    Err(reason) => {
+                        tracing::warn!("IPC: per-user pipe not trusted: {reason}");
+                        host.set_status(Status::Rejected { reason });
+                        tokio::time::sleep(Duration::from_secs(10)).await;
+                        continue;
+                    }
+                }
             }
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -616,6 +630,17 @@ enum Service {
 fn check_server(pipe: &NamedPipeClient, beside: &std::path::Path) -> Result<(), String> {
     use std::os::windows::io::AsHandle;
     ipc::service_state::check_service_pipe(pipe.as_handle(), beside)
+}
+
+/// Whether the process serving the per-user `pipe` is this user's own
+/// core beside this program (ipc::access::user_server_trusted)
+fn check_user_server(pipe: &NamedPipeClient) -> Result<(), String> {
+    use std::os::windows::io::AsHandle;
+    let server = win_sys::pipe_peer::server_process(pipe.as_handle()).map_err(|e| e.to_string())?;
+    let own_sid = win_sys::pipe::current_user_sid().map_err(|e| e.to_string())?;
+    let own_session = win_sys::pipe::process_session_id(std::process::id()).map_err(|e| e.to_string())?;
+    let beside = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("kikulink-core.exe");
+    ipc::access::user_server_trusted(&server, &own_sid, own_session, &beside).map_err(|e| e.to_string())
 }
 
 /// The status for a core's reject: the service's version rule (it checks

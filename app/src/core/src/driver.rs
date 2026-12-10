@@ -440,6 +440,10 @@ pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Val
 }
 
 pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorInfo> {
+    // A previous restore killed mid-run leaves its plain-text keys file
+    // behind: clear it before this run writes a fresh one
+    let stale_keys = kikulink_core::paths::keys_for_windows_file(&state.config_dir());
+    let _ = std::fs::remove_file(&stale_keys);
     state.service.release_adapter();
     // The stage is not cleared here: an assignment clears its own (also when
     // it fails), so clearing it would only blank a dialog that is running

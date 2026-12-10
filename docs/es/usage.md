@@ -356,6 +356,7 @@ KikuLink sigue ejecutándose en la bandeja del sistema, con o sin la ventana.
 
 - **Haga clic con el botón izquierdo** en el icono de la bandeja para abrir el panel desplegable: el dispositivo y su estado, **Conectar** / **Desconectar**, el volumen, el selector de dispositivos, el códec, la calidad del enlace y **Abrir KikuLink**. Pulse Esc o haga clic fuera para ocultar el panel.
 - **Haga clic con el botón derecho** para abrir el menú: **Abrir KikuLink**, los 10 primeros dispositivos (haga clic en uno para conectarlo), los modos de **Control de ruido** mientras transmite a unos AirPods, **Desconectar** y **Salir**.
+- Mientras transmite a un dispositivo, el icono de la bandeja muestra el nivel de batería del dispositivo como número. Si el dispositivo no informa del nivel de batería, se mantiene el icono de KikuLink.
 
 ### Dónde se abre el panel desplegable {#flyout-position}
 

@@ -146,10 +146,12 @@ pub fn use_agent_with(extra: &[&str]) -> Result<(), String> {
     if service {
         agent_program(&exe, ipc::service_state::service_core().as_deref(), real_service(core_session))?;
     }
-    // Service mode: only the process the hub started, from our own
-    // program, in the session it was started in
-    let agent_check = service.then(|| session_host::AgentCheck { exe: exe.clone(), core_session });
-    let env = if service { agent_env() } else { Vec::new() };
+    // Every mode: only the process the hub started, from our own
+    // program, in the session it was started in (the per-user pipe's
+    // DACL alone used to be the whole check)
+    let agent_check = Some(session_host::AgentCheck { exe: exe.clone(), core_session });
+    let env =
+        if service { agent_env() } else { vec![("KIKULINK_SERVER_EXE".into(), exe.to_string_lossy().into_owned())] };
     let launch = session_host::LaunchConfig { exe, args, env };
     let mut config = session_host::HubConfig { agent_check, ..session_host::HubConfig::new(pipe_name, Some(launch)) };
     if service {

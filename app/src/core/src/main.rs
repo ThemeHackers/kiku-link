@@ -33,6 +33,7 @@ mod server;
 mod service_host;
 mod service_setup;
 mod state;
+mod tray_image;
 mod uninstall;
 mod vb_cable;
 mod verify;

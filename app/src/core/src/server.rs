@@ -21,7 +21,7 @@ use ipc::{
 };
 use tokio::io::{AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::NamedPipeServer;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{Semaphore, broadcast, mpsc};
 
 use crate::state::CoreState;
 
@@ -34,6 +34,15 @@ const END_FLUSH: Duration = Duration::from_secs(5);
 /// While the old name cannot be had (a 2.0.x core that did not exit owns
 /// it): tries again this often
 const OLD_NAME_RETRY: Duration = Duration::from_secs(5);
+
+/// One server, bounded: live connections (the UI, the island, the tray
+/// and a helper fit easily), requests in flight per connection, and how
+/// long a connection may sit mid-frame before it is dropped. Without
+/// these, any client that can open the pipe could hold unbounded
+/// half-read frames and request tasks in the core.
+const MAX_CONNECTIONS: usize = 16;
+const MAX_IN_FLIGHT: usize = 32;
+const FRAME_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Accepts connections on `name` and `old_name` (same DACL, protocol and
 /// handler) until the process ends. Err if another core of this user owns
@@ -81,25 +90,85 @@ async fn accept(state: Arc<CoreState>, name: &str, server: NamedPipeServer) -> s
     accept_with(state, name, server, false).await
 }
 
+/// The next pipe instance, retrying a transient failure instead of
+/// ending the server (a client that connects and vanishes must not
+/// take the core down with it)
+async fn next_instance(name: &str, service: bool) -> NamedPipeServer {
+    loop {
+        let made = if service {
+            win_sys::pipe_peer::create_service_server(name, false)
+        } else {
+            win_sys::pipe::create_server(name, false)
+        };
+        match made {
+            Ok(s) => return s,
+            Err(e) => {
+                tracing::warn!("IPC: next pipe instance failed ({e}); retrying");
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    }
+}
+
+/// Whether what leaves here must hide the stored LM Studio API key:
+/// service mode serves every interactive user, so only an elevated
+/// (ticketed) client sees the real one; per-user mode is the owner's
+/// own pipe and keeps it
+fn masks_secrets(service: bool, caller: &Option<crate::rules::Caller>) -> bool {
+    service && caller.as_ref().is_some_and(|c| !c.elevated)
+}
+
+fn mask_settings(settings: &mut ipc::Settings) {
+    settings.lm_studio_api_key = ipc::MASKED_LM_STUDIO_KEY.into();
+}
+
+/// The same masking inside a response value, wherever the settings sit
+fn mask_response(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(key) = map.get_mut("lm_studio_api_key") {
+                *key = serde_json::Value::String(ipc::MASKED_LM_STUDIO_KEY.into());
+            }
+            for child in map.values_mut() {
+                mask_response(child);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items {
+                mask_response(child);
+            }
+        }
+        _ => {}
+    }
+}
+
 async fn accept_with(
     state: Arc<CoreState>,
     name: &str,
     mut server: NamedPipeServer,
     service: bool,
 ) -> std::io::Result<()> {
+    let live = Arc::new(AtomicUsize::new(0));
     loop {
-        server.connect().await?;
+        if let Err(e) = server.connect().await {
+            tracing::warn!("IPC: connect failed ({e}); waiting for the next client");
+            server = next_instance(name, service).await;
+            continue;
+        }
         let client = server;
-        server = if service {
-            win_sys::pipe_peer::create_service_server(name, false)?
-        } else {
-            win_sys::pipe::create_server(name, false)?
-        };
+        server = next_instance(name, service).await;
+        if live.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+            live.fetch_sub(1, Ordering::SeqCst);
+            tracing::warn!("IPC: too many connections; dropping one");
+            continue;
+        }
         let state = state.clone();
+        let live = live.clone();
         tokio::spawn(async move {
             if let Err(e) = session(state, client, service).await {
                 tracing::debug!("IPC: client ended: {e}");
             }
+            live.fetch_sub(1, Ordering::SeqCst);
         });
     }
 }
@@ -211,13 +280,20 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
         },
     )
     .await?;
+    // What this client may see of the stored secrets (service mode and
+    // not an administrator: the API key rides masked, see mask_settings)
+    let mask_secrets = masks_secrets(service, &caller);
     // Subscribe before the snapshot so no change falls in between
     let mut events = state.subscribe();
-    let (rev, snap) = state.snapshot();
+    let (rev, mut snap) = state.snapshot();
+    if mask_secrets {
+        mask_settings(&mut snap.settings);
+    }
     write_frame(&mut wr, &ServerMessage::Snapshot { rev, state: Box::new(snap) }).await?;
 
     // Responses come from request tasks through this channel
     let (resp_tx, mut resp_rx) = mpsc::channel::<ServerMessage>(32);
+    let permits = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
     let mut link = false;
     let mut receiver = false;
     // Log lines while subscribed; the sender stays alive for the session so
@@ -230,16 +306,21 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
     let rfcomm = crate::rfcomm::Channels::new(state.clone(), client.clone(), rfcomm_tx);
     let result = loop {
         tokio::select! {
-            msg = read_frame_raw(&mut rd) => {
-                let msg = match msg.map(|m| m.map(|buf| parse_frame(&client, &buf))) {
-                    Ok(Some(Ok(Frame::Message(m)))) => Ok(Some(*m)),
-                    Ok(Some(Ok(Frame::Unreadable(answer)))) => {
-                        if let Err(e) = write_frame(&mut wr, &answer).await { break Err(e); }
-                        continue;
-                    }
-                    Ok(Some(Err(e))) => Err(e.into()),
-                    Ok(None) => Ok(None),
-                    Err(e) => Err(e),
+            msg = tokio::time::timeout(FRAME_IDLE_TIMEOUT, read_frame_raw(&mut rd)) => {
+                let msg = match msg {
+                    // No complete frame for a while: a stuck or hostile
+                    // client holding a half-read frame; the UI reconnects
+                    Err(_) => break Ok(()),
+                    Ok(inner) => match inner.map(|m| m.map(|buf| parse_frame(&client, &buf))) {
+                        Ok(Some(Ok(Frame::Message(m)))) => Ok(Some(*m)),
+                        Ok(Some(Ok(Frame::Unreadable(answer)))) => {
+                            if let Err(e) = write_frame(&mut wr, &answer).await { break Err(e); }
+                            continue;
+                        }
+                        Ok(Some(Err(e))) => Err(e.into()),
+                        Ok(None) => Ok(None),
+                        Err(e) => Err(e),
+                    },
                 };
                 // Service mode: the request rules first
                 let msg = match (msg, &caller) {
@@ -273,14 +354,33 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                                 state.publish_receiver();
                             }
                         }
+                        let permit = match permits.clone().try_acquire_owned() {
+                            Ok(p) => p,
+                            Err(_) => {
+                                let m = ServerMessage::Response {
+                                    id,
+                                    result: None,
+                                    error: Some(ErrorInfo {
+                                        code: "ipc.busy".into(),
+                                        message: Msg { key: "error.busy".into(), args: Vec::new() },
+                                    }),
+                                };
+                                if let Err(e) = write_frame(&mut wr, &m).await { break Err(e); }
+                                continue;
+                            }
+                        };
                         let (state, tx) = (state.clone(), resp_tx.clone());
                         let client = client.clone();
                         let ticket = caller.as_ref().and_then(|c| c.ticket.clone());
                         tokio::spawn(async move {
+                            let _permit = permit;
                             let method = method_name(&call);
                             tracing::trace!("IPC: {client} #{id} {call:?}");
                             let started = std::time::Instant::now();
-                            let r = state.handle(call).await;
+                            let mut r = state.handle(call).await;
+                            if mask_secrets && let Ok(v) = &mut r {
+                                mask_response(v);
+                            }
                             // The elevated helper's call: its result goes to
                             // the client that asked (app.run_as_admin) too
                             if let Some(t) = &ticket {
@@ -320,13 +420,33 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                         if wanted {
                             // Serialized from the Arc the state published: the
                             // message would deep-clone the event for every client
-                            let frame = EventFrame { kind: "event", rev, event: &event };
+                            // (except a settings event to a masked client,
+                            // which is cloned to hide the API key)
+                            let mut masked;
+                            let shown = if mask_secrets {
+                                match &*event {
+                                    Event::Settings(_) => {
+                                        masked = (*event).clone();
+                                        if let Event::Settings(s) = &mut masked {
+                                            mask_settings(s);
+                                        }
+                                        &masked
+                                    }
+                                    _ => &event,
+                                }
+                            } else {
+                                &event
+                            };
+                            let frame = EventFrame { kind: "event", rev, event: shown };
                             if let Err(e) = write_frame(&mut wr, &frame).await { break Err(e); }
                         }
                         if matches!(&*event, Event::Bye) { break Ok(()); }
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        let (rev, snap) = state.snapshot();
+                        let (rev, mut snap) = state.snapshot();
+                        if mask_secrets {
+                            mask_settings(&mut snap.settings);
+                        }
                         let m = ServerMessage::Snapshot { rev, state: Box::new(snap) };
                         if let Err(e) = write_frame(&mut wr, &m).await { break Err(e); }
                     }

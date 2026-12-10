@@ -185,6 +185,7 @@ fn main() {
         "a2dp.c" => patched_a2dp(&btstack),
         "avdtp.c" => patched_avdtp(&btstack),
         "avdtp_acceptor.c" => patched_avdtp_acceptor(&btstack),
+        "avdtp_util.c" => patched_avdtp_util(&btstack),
         "avdtp_initiator.c" => patched_avdtp_initiator(&btstack),
         "avrcp_target.c" => patched_avrcp_target(&btstack),
         "hfp_ag.c" => patched_hfp_ag(&btstack),
@@ -337,6 +338,18 @@ fn patched_hci(btstack: &Path) -> PathBuf {
     );
     patch_hci_media_flush(&mut source);
     patch_hci_cig_test(&mut source);
+    // Extended advertising reports: offset has already passed the
+    // 2-byte event type, so the rest of the report is
+    // 22+data_length bytes, not 24+data_length. Copying and stepping
+    // 24+data_length read 2 bytes past the report (past the packet at
+    // its end) and desynced every report after it in the event. The
+    // declared report_len (24+data_length, event type included) stays.
+    replace_once(
+        &mut source,
+        FILE,
+        "            memcpy(&event[4], &packet[offset], report_len);\n            offset += report_len;\n",
+        "            /* KikuLink: patched by btstack-sys build.rs (patched_hci) */\n            memcpy(&event[4], &packet[offset], report_len - 2);\n            offset += report_len - 2;\n",
+    );
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();
     path
@@ -755,6 +768,40 @@ fn patched_avdtp_acceptor(btstack: &Path) -> PathBuf {
          \x20       if ((stream_endpoint->connection != NULL) && (stream_endpoint->connection->l2cap_signaling_cid != cid)) continue;\n\
          \x20       command[pos++] = (stream_endpoint->sep.seid << 2) | (stream_endpoint->sep.in_use<<1);\n",
     );
+    let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
+    std::fs::write(&path, source).unwrap();
+    path
+}
+
+/// src/classic/avdtp_util.c media-codec capability emitters reading
+/// fixed indexes of the codec information without checking its
+/// declared length: a peer's short MEDIA_CODEC capability (cap_len 2
+/// passes the category check) made them read past the information
+/// into the neighbouring fields of the stack packet buffer. Each
+/// emitter now returns without emitting when the information is
+/// shorter than the indexes it reads.
+fn patched_avdtp_util(btstack: &Path) -> PathBuf {
+    const FILE: &str = "avdtp_util.c";
+    let mut source = std::fs::read_to_string(btstack.join("src/classic").join(FILE)).unwrap().replace("\r\n", "\n");
+    for (name, need) in [
+        ("avdtp_signaling_emit_media_codec_sbc_capability", 4usize),
+        ("avdtp_signaling_emit_media_codec_mpeg_audio_capability", 5),
+        ("avdtp_signaling_emit_media_codec_mpeg_aac_capability", 6),
+        ("avdtp_signaling_emit_media_codec_atrac_capability", 6),
+        ("avdtp_signaling_emit_media_codec_mpeg_d_usac_capability", 7),
+    ] {
+        let sig = format!(
+            "static void {name}(uint16_t avdtp_cid, uint8_t remote_seid, adtvp_media_codec_capabilities_t media_codec) {{\n"
+        );
+        replace_once(
+            &mut source,
+            FILE,
+            &sig,
+            &format!(
+                "{sig}    /* KikuLink: patched by btstack-sys build.rs (patched_avdtp_util) */\n    if (media_codec.media_codec_information_len < {need}) return;\n"
+            ),
+        );
+    }
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();
     path

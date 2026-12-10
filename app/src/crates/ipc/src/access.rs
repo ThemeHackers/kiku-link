@@ -63,14 +63,17 @@ pub fn access(m: &Method) -> Access {
         | Method::DeviceWindowsPaired
         | Method::DeviceServices { .. }
         | Method::DeviceWindowsPairedThrough { .. }
-        // Audio devices: losing one costs a pairing, nothing more
-        | Method::DeviceForget { .. }
-        | Method::DeviceRepair { .. }
+        // Audio devices: a rename or a codec note touches no pairing
         | Method::DeviceRename { .. }
         | Method::DeviceForgetCodecs { .. }
         | Method::DeviceCodecAssumed { .. } => Open,
+        // Forgetting/repairing writes the shared device and pairing
+        // files the SYSTEM service owns: an administrator's call, so
+        // one interactive user cannot erase another's pairings
+        Method::DeviceForget { .. }
+        | Method::DeviceRepair { .. }
         // Returns link keys
-        Method::DevicePairing { .. }
+        | Method::DevicePairing { .. }
         // Driver flows: the driver helper, Windows' keys
         | Method::DeviceImportWindowsPairings { .. }
         | Method::DevCompareWindowsKeys { .. } => Admin,
@@ -109,19 +112,21 @@ pub fn access(m: &Method) -> Access {
         | Method::MeasureRecord { .. }
         | Method::MeasureSecondOutput { .. }
         | Method::AuracastReceivers => Open,
-        // Back to the defaults: it turns things off and never on, and it
-        // leaves pairings, devices and profiles alone
-        Method::SettingsReset => Open,
+        // Back to the defaults for the whole machine: an
+        // administrator's call (see SettingsSet's Depends below)
+        Method::SettingsReset => Admin,
         // Developer mode and what it sets, the chip and firmware settings
         Method::SettingsSet { .. } => Depends,
         Method::AdapterList
         | Method::AdapterWindowsDevices { .. }
-        | Method::AdapterRestart
         // Reads a script the client sends; runs nothing
         | Method::AdapterCheckScript { .. }
-        | Method::AdapterFirmwareFiles
+        | Method::AdapterFirmwareFiles => Open,
+        // Restarting the shared adapter or fetching its firmware stops
+        // every user's audio: an administrator's call
+        Method::AdapterRestart
         // Only the files of the known list, from the known source
-        | Method::AdapterDownloadFirmware { .. } => Open,
+        | Method::AdapterDownloadFirmware { .. } => Admin,
         Method::AdapterAssignWinusb { .. }
         | Method::AdapterRestoreDriver { .. }
         | Method::AdapterRestoreRecorded
@@ -138,8 +143,12 @@ pub fn access(m: &Method) -> Access {
         Method::AudioInstallVbCable | Method::AudioUninstallCable { .. } => Admin,
         // Log lines hold counts and states only
         Method::DiagSubscribe { .. } => Open,
-        // HCI captures hold link keys and typed input
-        Method::DiagCaptureStart | Method::DiagHciPipeStart | Method::DiagBundle(_) => Admin,
+        // HCI captures hold link keys and typed input; verbose logging
+        // floods the shared logs, so both need an administrator
+        Method::DiagCaptureStart
+        | Method::DiagHciPipeStart
+        | Method::DiagBundle(_)
+        | Method::DiagSetVerbose { .. } => Admin,
         // Stopping is always safe
         Method::DiagCaptureStop | Method::DiagHciPipeStop => Open,
         // Unmasked: addresses, names, the user name, serial numbers
@@ -149,7 +158,6 @@ pub fn access(m: &Method) -> Access {
         | Method::DiagBtSurvey { .. }
         | Method::DiagFlow
         | Method::DiagRecentLogs { .. }
-        | Method::DiagSetVerbose { .. }
         | Method::DiagCrashesSeen
         | Method::DiagMark { .. } => Open,
         Method::ReceiverDiscover => Open,
@@ -177,9 +185,10 @@ pub fn access(m: &Method) -> Access {
         // turned on, after the dialog's checks.
         Method::HidCode => Open,
         // Turning keyboards and mice on
-        Method::HidEnable { .. } => Admin,
-        // The way out: the user can always turn the feature off
-        Method::HidDisable | Method::HidStatus => Open,
+        // Turning keyboards and mice on or off touches every user's
+        // input devices: an administrator's call, like enabling is
+        Method::HidEnable { .. } | Method::HidDisable => Admin,
+        Method::HidStatus => Open,
         // A device not on the list yet would be a new keyboard
         Method::HidAdd { .. } => Admin,
         Method::HidConnect { .. } => Depends,
@@ -198,11 +207,11 @@ pub fn access(m: &Method) -> Access {
         Method::AppRunAsAdmin { .. } => Open,
         // HID profiler & low-latency LE parameter request
         Method::HidProfiler | Method::HidProfilerReset | Method::HidRequestLowLatency { .. } => Open,
-        // Multi-adapter secondary streams
-        Method::SecondaryStart { .. }
-        | Method::SecondaryStop { .. }
-        | Method::SecondaryRestart { .. }
-        | Method::SecondaryVolume { .. } => Open,
+        // Multi-adapter secondary streams: starting or restarting one
+        // spawns worker processes for the whole machine, so an
+        // administrator's call; stopping or trimming volume is open
+        Method::SecondaryStop { .. } | Method::SecondaryVolume { .. } => Open,
+        Method::SecondaryStart { .. } | Method::SecondaryRestart { .. } => Admin,
         // Developer verification runner & AFH A/B benchmark
         Method::DevVerifyHardware
         | Method::DevAfhBenchmarkStart
@@ -351,6 +360,36 @@ pub fn service_server_trusted(
     }
 }
 
+/// Whether the pipe a client opened is this user's own core's.
+///
+/// The per-user pipe's name is derivable from the user's SID, so
+/// another local user could create it first and be mistaken for the
+/// core (receiving every request the window sends). The server side
+/// of the check, all read from the pipe and the server process,
+/// never the name: the pipe's owner is this user, the server runs
+/// in this session, and its program is the core beside this program
+/// (a readable program is required; a same-user core's always is)
+pub fn user_server_trusted(
+    server: &ServerProcess,
+    own_sid: &str,
+    own_session: u32,
+    expected: &Path,
+) -> Result<(), &'static str> {
+    match server.owner_sid.as_deref() {
+        Some(s) if s == own_sid => {}
+        Some(_) => return Err("the pipe is owned by another user"),
+        None => return Err("the pipe's owner cannot be read"),
+    }
+    if server.session_id != Some(own_session) {
+        return Err("the pipe's server is not in this session");
+    }
+    match server.image.as_deref() {
+        Some(p) if p.as_os_str().eq_ignore_ascii_case(expected.as_os_str()) => Ok(()),
+        Some(_) => Err("another program serves the pipe"),
+        None => Err("the pipe server's program cannot be read"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,17 +504,48 @@ mod tests {
         let enable = Method::HidEnable { code: "1".into(), other_input_at_hand: true, risk_understood: true };
         assert_eq!(access(&enable), Access::Admin);
         assert_eq!(access(&Method::AppClose), Access::Open);
-        assert_eq!(access(&Method::HidDisable), Access::Open);
+        assert_eq!(access(&Method::HidDisable), Access::Admin);
         assert_eq!(access(&Method::HidCheckCancel { address: String::new() }), Access::Open);
         assert_eq!(access(&Method::HidCheckDismiss), Access::Open);
         assert_eq!(access(&Method::SharedRadioScan { seconds: 8 }), Access::Open);
         assert_eq!(access(&Method::AppQuit), Access::NotInService);
         assert_eq!(access(&Method::AppRestartCore), Access::NotInService);
         assert_eq!(access(&Method::AppProcesses), Access::Open);
-        assert_eq!(access(&Method::SecondaryRestart { id: "1".into() }), Access::Open);
+        assert_eq!(access(&Method::SecondaryRestart { id: "1".into() }), Access::Admin);
+        // Machine-wide and destructive calls are an administrator's too
+        assert_eq!(access(&Method::DeviceForget { address: "A".into(), le_audio: None }), Access::Admin);
+        assert_eq!(access(&Method::SettingsReset), Access::Admin);
+        assert_eq!(access(&Method::AdapterRestart), Access::Admin);
+        assert_eq!(access(&Method::AdapterDownloadFirmware { file: "x".into() }), Access::Admin);
+        assert_eq!(access(&Method::DiagSetVerbose { level: None }), Access::Admin);
         assert_eq!(access(&Method::AppCleanupOrphans), Access::Admin);
         assert_eq!(access(&Method::AppTerminateProcess { pid: 42 }), Access::Admin);
         assert_eq!(access(&Method::HidConnect { address: String::new() }), Access::Depends);
+    }
+
+    #[test]
+    fn only_own_users_core_in_this_session_is_trusted() {
+        let me = "S-1-5-21-1-2-3-1001";
+        let other = "S-1-5-21-1-2-3-1002";
+        let core = Path::new(r"C:\Users\u\AppData\Local\KikuLink\kikulink-core.exe");
+        let ours = |owner: Option<&str>, session: Option<u32>, image: Option<&str>| ServerProcess {
+            pid: 44,
+            session_id: session,
+            image: image.map(std::path::PathBuf::from),
+            owner_sid: owner.map(str::to_owned),
+        };
+        let img = core.to_str().unwrap();
+        assert_eq!(user_server_trusted(&ours(Some(me), Some(3), Some(img)), me, 3, core), Ok(()));
+        // Another user's squatted pipe, even with our program behind it
+        assert!(user_server_trusted(&ours(Some(other), Some(3), Some(img)), me, 3, core).is_err());
+        // Ours, but another session (fast user switching)
+        assert!(user_server_trusted(&ours(Some(me), Some(4), Some(img)), me, 3, core).is_err());
+        // Ours and this session, but another program with our name's pipe
+        let fake = r"C:\Users\u\AppData\Local\Temp\kikulink-core.exe";
+        assert!(user_server_trusted(&ours(Some(me), Some(3), Some(fake)), me, 3, core).is_err());
+        // Unknown owner or program: never trusted
+        assert!(user_server_trusted(&ours(None, Some(3), Some(img)), me, 3, core).is_err());
+        assert!(user_server_trusted(&ours(Some(me), Some(3), None), me, 3, core).is_err());
     }
 
     #[test]

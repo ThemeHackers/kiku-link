@@ -15,7 +15,7 @@ use std::time::Duration;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Div, FontFeatures, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, SharedString, Styled as _, div, px, rgba,
+    MouseButton, ParentElement as _, SharedString, Styled as _, div, px, relative, rgba,
 };
 use ipc::StreamState;
 use ui_model::i18n::t;
@@ -100,6 +100,7 @@ pub fn view(cx: &mut App) -> AnyElement {
             div()
                 .flex()
                 .items_center()
+                .gap(px(7.))
                 .px(px(14.))
                 .size_full()
                 .child(div().flex_1().flex().justify_start().child(logo(13.)))
@@ -146,6 +147,7 @@ pub fn view(cx: &mut App) -> AnyElement {
     let has_profile = !profile.is_empty();
     let header = div()
         .flex()
+        .flex_none()
         .items_center()
         .gap(px(7.))
         .child(logo(14.))
@@ -176,6 +178,7 @@ pub fn view(cx: &mut App) -> AnyElement {
 
     let hero = div()
         .flex()
+        .flex_none()
         .items_end()
         .justify_between()
         .w_full()
@@ -185,7 +188,7 @@ pub fn view(cx: &mut App) -> AnyElement {
                 .items_baseline()
                 .gap(px(6.))
                 .child(text(bitrate.to_string(), 28., TEXT).font_weight(FontWeight::SEMIBOLD))
-                .child(text("kbps", 10., MUTED))
+                .child(text(t("island.kbps_unit"), 10., MUTED))
                 .into_any_element()
         } else {
             text(fallback_text.clone(), 16., MUTED).into_any_element()
@@ -203,6 +206,7 @@ pub fn view(cx: &mut App) -> AnyElement {
         || (on("loss") && loss.is_some());
     let footer = div()
         .flex()
+        .flex_none()
         .items_center()
         .justify_between()
         .h(px(16.))
@@ -235,20 +239,30 @@ pub fn view(cx: &mut App) -> AnyElement {
     // left rather than the card leaving a hole when it is turned off. Under
     // the graph, the pointer resting on the card reads its min/avg/max
     // (the line's height is reserved either way, so nothing shifts)
-    let body = div().flex().flex_col().flex_1().justify_center().gap(px(8.)).child(hero).when(on("graph"), |d| {
-        d.child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .gap(px(2.))
-                .child(div().flex_1().min_h(px(28.)).child(graph(&samples, island_window::peak_kbps(cx), 2.)))
-                .child(div().h(px(13.)).when(island_window::hovered(cx), |d| match graph_stats(&samples) {
-                    Some((min, avg, max)) => d.child(text(format!("min {min} · avg {avg} · max {max}"), 9.5, MUTED)),
-                    None => d,
-                })),
-        )
-    });
+    // min_h(0) on the body and its graph block: the graph is the filler
+    // that shrinks when taller font lines (a Thai fallback, say) claim
+    // their share, instead of the whole column overrunning the card and
+    // pushing the footer — the battery chip — past its bottom edge
+    let body = div().flex().flex_col().flex_1().min_h(px(0.)).justify_center().gap(px(8.)).child(hero).when(
+        on("graph"),
+        |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .gap(px(2.))
+                    .child(div().flex_1().min_h(px(20.)).child(graph(&samples, island_window::peak_kbps(cx), 2.)))
+                    .child(div().h(px(13.)).when(island_window::hovered(cx), |d| match graph_stats(&samples) {
+                        Some((min, avg, max)) => {
+                            d.child(text(ui_model::t!("island.graph_stats", min, avg, max), 9.5, MUTED))
+                        }
+                        None => d,
+                    })),
+            )
+        },
+    );
 
     let card = div()
         .flex()
@@ -323,6 +337,12 @@ fn text(value: impl Into<SharedString>, size: f32, color: u32) -> Div {
     // font-feature-settings "tnum")
     div()
         .text_size(px(size))
+        // The island's rows are fixed-height slots, so their line height
+        // is capped: GPUI's default is the golden ratio (1.618x), which
+        // alone made the 28 px hero 45 px tall and pushed the footer —
+        // the battery chip — past the card's bottom edge. 1.4x keeps
+        // Thai glyphs whole at a height the card budget can hold.
+        .line_height(relative(1.4))
         .text_color(rgba(color))
         .font_family(theme::FONT)
         .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
@@ -356,7 +376,7 @@ fn sparkline(samples: &[u32], peak: f64) -> Div {
             div().flex_1().h(px(height)).rounded(px(1.)).bg(rgba(ACCENT).opacity(alpha))
         })
         .collect::<Vec<_>>();
-    div().flex().flex_none().items_end().gap(px(1.)).w(px(44.)).h(px(11.)).children(bars)
+    div().flex().flex_none().items_end().gap(px(1.)).w(px(40.)).h(px(11.)).children(bars)
 }
 
 /// The graph's min/avg/max over its real samples (the zero padding at its
@@ -394,12 +414,10 @@ fn menu_label(id: &str, mic_muted: bool) -> String {
         "processes" => t("island.menu_processes"),
         "flyout" => t("island.menu_flyout"),
         "eq_next" => t("island.menu_eq_cycle"),
-        "eq_toggle" => t("island.menu_eq_toggle"),
         "mic_toggle" => t(if mic_muted { "island.menu_unmute_mic" } else { "island.menu_mute_mic" }),
         "disconnect" => t("island.menu_disconnect"),
         "reconnect" => t("island.menu_reconnect"),
         "resync" => t("island.menu_resync"),
-        "ll_toggle" => t("island.menu_low_latency"),
         "output_next" => t("island.menu_output_next"),
         "volume_mixer" => t("island.menu_volume_mixer"),
         "peek_toggle" => t("island.menu_peek_toggle"),

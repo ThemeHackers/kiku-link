@@ -356,6 +356,7 @@ KikuLink läuft im Infobereich weiter, mit oder ohne Fenster.
 
 - **Linksklick** auf das Symbol im Infobereich öffnet das Flyout: das Gerät und seinen Zustand, **Verbinden** / **Trennen**, die Lautstärke, die Geräteauswahl, den Codec, die Verbindungsqualität und **KikuLink öffnen**. Mit Esc oder einem Klick an eine andere Stelle blenden Sie das Flyout aus.
 - **Rechtsklick** öffnet das Menü: **KikuLink öffnen**, die ersten 10 Geräte (ein Klick verbindet das Gerät), beim Streamen an AirPods die Modi der **Geräuschkontrolle**, **Trennen** und **Beenden**.
+- Beim Streamen an ein Gerät zeigt das Symbol im Infobereich den Akkustand des Geräts als Zahl. Meldet ein Gerät keinen Akkustand, bleibt das KikuLink-Symbol.
 
 ### Wo sich das Flyout öffnet {#flyout-position}
 

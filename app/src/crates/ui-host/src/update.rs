@@ -50,7 +50,9 @@ const DEFAULT_UPDATE_BASE_URL: &str =
 
 fn update_base_url() -> &'static str {
     match option_env!("KIKULINK_UPDATE_BASE_URL") {
-        Some(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/'),
+        // HTTPS only: a plain-http base would fetch the (unsigned)
+        // channel and manifest JSON without TLS
+        Some(v) if v.trim().starts_with("https://") => v.trim().trim_end_matches('/'),
         _ => DEFAULT_UPDATE_BASE_URL,
     }
 }
@@ -67,8 +69,20 @@ fn is_allowed_manifest_url(manifest_url: &str) -> bool {
     };
     !tag.is_empty() && !tag.contains('/') && !tag.contains("..") && !tag.contains('?') && !tag.contains('#')
 }
+
+/// The installer's origin is the manifest's (scheme, host and port)
+fn same_origin(a: &reqwest::Url, b: &reqwest::Url) -> bool {
+    a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port_or_known_default() == b.port_or_known_default()
+}
 /// Asking the core again while it streams
 const RETRY_INTERVAL: Duration = Duration::from_secs(3);
+/// The manifest is a few hundred bytes; the core caps its own channel
+/// fetch at the same 1 MiB, and this side does the same before parsing
+const MAX_MANIFEST_BYTES: usize = 1 << 20;
+/// The installer is held in memory until it is verified, so its size
+/// is capped outright (a real setup is far below this); a manifest
+/// pointing at a giant or endless body fails instead of filling RAM
+const MAX_INSTALLER_BYTES: usize = 512 << 20;
 /// Stopping a stream and resetting the adapter takes a few seconds
 const CORE_EXIT_TIMEOUT: Duration = Duration::from_secs(20);
 /// The updater key built into this program: installer/build-release.ps1
@@ -349,13 +363,23 @@ fn client() -> Result<reqwest::Client, String> {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     // The system's proxy settings (reqwest "system-proxy"); Windows'
-    // certificate store (rustls-platform-verifier)
-    reqwest::Client::builder().user_agent(USER_AGENT).build().map_err(|e| e.to_string())
+    // certificate store (rustls-platform-verifier). HTTPS only (an
+    // https->http redirect must not downgrade the manifest fetch),
+    // few redirects, and timeouts so a trickling server cannot hold
+    // the download open forever
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 /// Fetches the manifest -> the release for this platform; None: not newer
 async fn check(client: &reqwest::Client, url: reqwest::Url) -> Result<Option<Release>, Failure> {
-    let res = client
+    let mut res = client
         .get(url)
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
@@ -367,7 +391,13 @@ async fn check(client: &reqwest::Client, url: reqwest::Url) -> Result<Option<Rel
     if !res.status().is_success() {
         return Err(("update.check", format!("the manifest's server answered {}", res.status())));
     }
-    let body = res.bytes().await.map_err(|e| ("update.check", e.to_string()))?;
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| ("update.check", e.to_string()))? {
+        if body.len() + chunk.len() > MAX_MANIFEST_BYTES {
+            return Err(("update.check", "the manifest is larger than 1 MiB".into()));
+        }
+        body.extend_from_slice(&chunk);
+    }
     let release = parse_manifest(&body, target()).map_err(|e| ("update.check", e))?;
     let newer = is_newer(&release.version, crate::APP_VERSION).map_err(|e| ("update.config", e))?;
     Ok(newer.then_some(release))
@@ -375,11 +405,18 @@ async fn check(client: &reqwest::Client, url: reqwest::Url) -> Result<Option<Rel
 
 async fn download(host: &Host, url: reqwest::Url) -> Result<(), Failure> {
     let client = client().map_err(|e| ("update.config", e))?;
+    let origin = url.clone();
     let Some(release) = check(&client, url).await? else {
         return Err(("update.not_newer", "the manifest has no newer version for this platform".into()));
     };
     let version = release.version.to_string();
     let failed = |e: String| ("update.download", e);
+    // The installer must come from where the manifest came from: a
+    // manifest naming some other https host at best wastes the user's
+    // bandwidth on an unverifiable download, at worst on an endless one
+    if !same_origin(&release.url, &origin) {
+        return Err(failed("the installer is not on the manifest's host".into()));
+    }
     let mut res = client
         .get(release.url.clone())
         .header(reqwest::header::ACCEPT, "application/octet-stream")
@@ -391,9 +428,15 @@ async fn download(host: &Host, url: reqwest::Url) -> Result<(), Failure> {
     }
     let total: Option<u64> =
         res.headers().get(reqwest::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+    if total.is_some_and(|t| t > MAX_INSTALLER_BYTES as u64) {
+        return Err(failed("the installer is larger than 512 MiB".into()));
+    }
     let mut bytes = Vec::new();
     let mut last_emit = Instant::now();
     while let Some(chunk) = res.chunk().await.map_err(|e| failed(e.to_string()))? {
+        if bytes.len() + chunk.len() > MAX_INSTALLER_BYTES {
+            return Err(failed("the installer is larger than 512 MiB".into()));
+        }
         bytes.extend_from_slice(&chunk);
         if last_emit.elapsed() >= Duration::from_millis(200) {
             last_emit = Instant::now();
@@ -624,6 +667,12 @@ mod tests {
 
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let (host, _rx) = crate::connection::tests_support::host(rt.handle().clone());
+        // The installer must share the manifest's origin
+        let manifest: reqwest::Url = format!("{base}/v3.0.6/latest.json").parse().unwrap();
+        let same: reqwest::Url = format!("{base}/v3.0.6/KikuLink-3.0.6-setup.exe").parse().unwrap();
+        let other: reqwest::Url = "https://example.invalid/v3.0.6/setup.exe".parse().unwrap();
+        assert!(same_origin(&same, &manifest));
+        assert!(!same_origin(&other, &manifest));
         let err = host.update_install("https://example.invalid/latest.json".into()).unwrap_err();
         assert!(err.contains("portable") || err.contains("not a manifest"), "{err}");
         assert!(!host.update_busy());

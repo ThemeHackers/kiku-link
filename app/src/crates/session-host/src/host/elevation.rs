@@ -114,20 +114,56 @@ pub fn helper_path() -> PathBuf {
         .unwrap_or_else(|| "kikulink-driver.exe".into())
 }
 
-/// A unique `--out` file in the temp folder for one `kikulink-driver.exe` run
+/// A unique `--out` file in the temp folder for one `kikulink-driver.exe`
+/// run, created exclusively under an unguessable name: the helper runs
+/// elevated and writes its JSON there (link keys in plain text for the
+/// windows-keys flow), so a predictable name would let a same-user
+/// process pre-read it or plant a link for the helper to write through
 fn driver_out_path() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(1);
+    for _ in 0..16 {
+        let Ok(hex) = win_sys::pipe_peer::random_hex(16) else { break };
+        let path = std::env::temp_dir().join(format!("kikulink-driver-{hex}.json"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return path,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => break,
+        }
+    }
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     std::env::temp_dir().join(format!("kikulink-driver-{}-{n}.json", std::process::id()))
 }
 
+/// The driver helper about to run elevated must be ours: not a link,
+/// and (in a signed build) signed by this program's own signer — the
+/// same check the uninstall flow applies (`core::uninstall`). An
+/// unsigned developer build checks nothing, as there is no signer to
+/// compare against
+fn verify_driver_helper(path: &Path) -> Result<(), ElevatedError> {
+    if win_sys::service_files::is_reparse_point(path).unwrap_or(true) || !path.is_file() {
+        return Err(ElevatedError::Failed("the driver helper is a link or missing".into()));
+    }
+    use win_sys::authenticode::{Policy, check_path, own_signature};
+    let policy = Policy::from_own(&own_signature().map_err(|e| ElevatedError::Failed(e.to_string()))?);
+    if !policy.checks() {
+        return Ok(());
+    }
+    match check_path(path) {
+        Ok(sig) => policy
+            .admits(&sig)
+            .map_err(|why| ElevatedError::Failed(format!("the driver helper is not signed by us: {why}"))),
+        Err(e) => Err(ElevatedError::Failed(e.to_string())),
+    }
+}
+
 impl ElevationHost for LocalHost {
     fn driver_helper(&self, args: &[String]) -> Result<HelperRun, ElevatedError> {
+        let helper = helper_path();
+        verify_driver_helper(&helper)?;
         let out = driver_out_path();
-        let _ = std::fs::remove_file(&out);
         let mut all: Vec<String> = args.to_vec();
         all.extend(["--out".to_string(), out.to_string_lossy().into_owned()]);
-        let code = win_sys::elevation::run_elevated(&helper_path(), &all)?;
+        let code = win_sys::elevation::run_elevated(&helper, &all)?;
         let result: Option<Value> = std::fs::read_to_string(&out)
             .ok()
             .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok());
@@ -136,6 +172,11 @@ impl ElevationHost for LocalHost {
     }
 
     fn run_setup(&self, program: &Path, args: &[String]) -> Result<u32, ElevatedError> {
+        // A setup prepared in a temp folder (VB-CABLE's): never run a
+        // link the caller may have been handed instead of the file
+        if win_sys::service_files::is_reparse_point(program).unwrap_or(true) || !program.is_file() {
+            return Err(ElevatedError::Failed("the setup program is a link or missing".into()));
+        }
         Ok(win_sys::elevation::run_elevated(program, args)?)
     }
 

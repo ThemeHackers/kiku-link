@@ -17,7 +17,6 @@ pub mod home;
 pub mod measure;
 pub mod mixer;
 pub mod more_headphones;
-pub mod placeholder;
 pub mod processes;
 pub mod receiver_test;
 pub mod service_addon;
@@ -36,7 +35,9 @@ use crate::app::RouteName;
 /// Makes the screen of `name`
 pub fn open(name: RouteName, window: &mut Window, cx: &mut App) -> AnyView {
     match name {
-        RouteName::Settings => cx.new(|cx| settings::Settings::new(window, cx)).into(),
+        // Setup never reaches open() (the shell redirects it to
+        // Settings); it shares the arm so every route has a screen
+        RouteName::Settings | RouteName::Setup => cx.new(|cx| settings::Settings::new(window, cx)).into(),
         RouteName::Adapter => cx.new(|cx| adapter::Adapter::new(window, cx)).into(),
         RouteName::Developer => cx.new(|cx| developer::Developer::new(window, cx)).into(),
         RouteName::Tools => cx.new(|cx| developer::Developer::tools_page(window, cx)).into(),
@@ -47,6 +48,5 @@ pub fn open(name: RouteName, window: &mut Window, cx: &mut App) -> AnyView {
         RouteName::Home => cx.new(|cx| home::Home::new(window, cx)).into(),
         RouteName::Devices => cx.new(|cx| devices::Devices::new(window, cx)).into(),
         RouteName::Codecs => cx.new(|cx| codecs::Codecs::new(window, cx)).into(),
-        _ => cx.new(|_| placeholder::Placeholder::new(name)).into(),
     }
 }

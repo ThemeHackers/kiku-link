@@ -696,6 +696,14 @@ pub struct Unicast {
     /// step: the SOUNDPEATS Air6 Pro's ASE 1 3.3-6.7 s); written to then,
     /// such an ASE rejects it (response 0x04, invalid transition)
     waiting_release: bool,
+    /// ASEs (device, ASE) Config Codec went to whose new value has not come
+    /// yet. A server that kept the last stream's configuration has them
+    /// Codec Configured all along, with the preferences (max transport
+    /// latency, RTN) of that configuration: the first ASE's notification
+    /// alone moved on to the CIG with the other ASEs' old ones (PR #809:
+    /// 15 / 8 ms of a 7.5 ms attempt for 10 ms frames, Set CIG Parameters
+    /// 0x11)
+    codec_pending: Vec<(u32, u8)>,
 }
 
 /// Plainer Enable metadata levels after a rejection (enable_ases)
@@ -899,6 +907,7 @@ impl Unicast {
                     env.arm(UnicastTimer::Refresh, REFRESH_MS);
                     return;
                 }
+                self.codec_pending.clear();
                 for (dev, cis) in by_device(&plan) {
                     if !connected(env, dev) {
                         self.fail(env, "a device is not connected");
@@ -936,6 +945,7 @@ impl Unicast {
                             a.config
                         );
                     }
+                    self.codec_pending.extend(ases.iter().map(|a| (dev, a.ase_id)));
                     env.cp_write(dev, cp_config_codec(&ases), "Config Codec");
                 }
             }
@@ -1687,6 +1697,24 @@ impl Unicast {
                 let why = format!("no audio context available for the stream ({})", self.contexts_text(env));
                 self.fail(env, &why);
             }
+            // A server that does not notify a configuration it had already:
+            // on with the values it has
+            Phase::ConfigCodec
+                if !self.waiting_release
+                    && !self.codec_pending.is_empty()
+                    && self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|p| all_ases(env, p, false, |s| s == AseState::CodecConfigured)) =>
+            {
+                tracing::warn!(
+                    "LE Audio: Config Codec: no new value of {} ASE(s), all Codec Configured: going on",
+                    self.codec_pending.len()
+                );
+                self.codec_pending.clear();
+                env.arm(UnicastTimer::Step, START_STEP_TIMEOUT_MS);
+                self.advance(env);
+            }
             _ => {
                 let mut why = format!("no answer in {}", self.phase.name());
                 // Which ASEs did not get there
@@ -1719,7 +1747,9 @@ impl Unicast {
         }
         let next = match self.phase {
             Phase::ConfigCodec
-                if !self.waiting_release && all_ases(env, plan, false, |s| s == AseState::CodecConfigured) =>
+                if !self.waiting_release
+                    && self.codec_pending.is_empty()
+                    && all_ases(env, plan, false, |s| s == AseState::CodecConfigured) =>
             {
                 Some(Phase::CreateCig)
             }
@@ -1764,6 +1794,11 @@ impl Unicast {
         let planned = self.plan.as_ref().is_some_and(|p| p.has_ase(dev.0, ase_id));
         if !planned {
             return;
+        }
+        if self.phase == Phase::ConfigCodec
+            && env.device(dev.0).and_then(|d| d.ase(ase_id)).is_some_and(|a| a.state == AseState::CodecConfigured)
+        {
+            self.codec_pending.retain(|&p| p != (dev.0, ase_id));
         }
         if self.phase == Phase::Streaming {
             let Some(d) = env.device(dev.0) else { return };
@@ -2203,6 +2238,47 @@ mod tests {
         // and the stream goes on from there
         both(&mut u, &mut env, AseState::CodecConfigured);
         assert_eq!(u.phase, Phase::CreateCig);
+    }
+
+    #[test]
+    fn config_codec_waits_for_every_ase_of_a_server_that_kept_its_configuration() {
+        let mut env = Fake::new(vec![device(0, 0x40, &[1], CONTEXT_MEDIA), device(1, 0x41, &[1], CONTEXT_MEDIA)]);
+        // Both Codec Configured from the last stream, with its preferences
+        for dev in 0..2 {
+            env.set_state(dev, 1, AseState::CodecConfigured);
+            env.devices[dev as usize].ase_mut(1).unwrap().pref_max_latency_ms = 8;
+        }
+        let mut u = Unicast::default();
+        let _outcome = start(&mut u, &mut env);
+        assert_eq!(env.take(), ["Config Codec dev 0 [01, 01]", "Config Codec dev 1 [01, 01]"]);
+        // The first ASE's new value is not enough: the other one still has
+        // the old preferences
+        env.devices[0].ase_mut(1).unwrap().pref_max_latency_ms = 100;
+        u.on_ase_update(&mut env, LeDeviceId(0), 1);
+        assert_eq!(u.phase(), Phase::ConfigCodec);
+        env.devices[1].ase_mut(1).unwrap().pref_max_latency_ms = 100;
+        u.on_ase_update(&mut env, LeDeviceId(1), 1);
+        assert_eq!(u.phase(), Phase::CreateCig);
+        assert_eq!(env.cig.as_ref().unwrap().max_transport_latency_c_to_p, 100);
+    }
+
+    #[test]
+    fn config_codec_goes_on_at_the_timeout_without_a_new_value() {
+        let mut env = Fake::new(vec![device(0, 0x40, &[1], CONTEXT_MEDIA), device(1, 0x41, &[1], CONTEXT_MEDIA)]);
+        env.set_state(0, 1, AseState::CodecConfigured);
+        env.set_state(1, 1, AseState::CodecConfigured);
+        let mut u = Unicast::default();
+        let outcome = start(&mut u, &mut env);
+        u.on_timeout(&mut env);
+        assert_eq!(u.phase(), Phase::CreateCig);
+        assert!(outcome.borrow().is_none());
+        // Not with an ASE that never got there
+        let mut env = Fake::new(vec![device(0, 0x40, &[1], CONTEXT_MEDIA), device(1, 0x41, &[1], CONTEXT_MEDIA)]);
+        env.set_state(0, 1, AseState::CodecConfigured);
+        let mut u = Unicast::default();
+        let outcome = start(&mut u, &mut env);
+        u.on_timeout(&mut env);
+        assert!(outcome.borrow().as_ref().is_some_and(|r| r.is_err()));
     }
 
     /// Up to Streaming

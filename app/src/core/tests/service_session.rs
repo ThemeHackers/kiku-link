@@ -94,7 +94,12 @@ fn the_started_agent_is_accepted_and_its_channels_are_handles() {
     let launch = LaunchConfig {
         exe: EXE.into(),
         args: vec!["--agent".into(), "--child".into()],
-        env: vec![("KIKULINK_INSTANCE".into(), inst.clone())],
+        env: vec![
+            ("KIKULINK_INSTANCE".into(), inst.clone()),
+            // This test process is the hub: the agent expects its pipe
+            // served by this program, not by kikulink-core.exe
+            ("KIKULINK_SERVER_EXE".into(), std::env::current_exe().unwrap().to_string_lossy().into_owned()),
+        ],
     };
     let check = AgentCheck { exe: exe_path(), core_session: own_session() };
     let hub = Hub::start(HubConfig { agent_check: Some(check), ..HubConfig::new(pipe, Some(launch)) }).unwrap();
@@ -122,10 +127,13 @@ fn the_started_agent_is_accepted_and_its_channels_are_handles() {
     drop((running, render));
 
     // An agent started by anyone else is refused (exit code 4), even
-    // with the right program and instance
+    // with the right program and instance — including the server
+    // program name the hub-launched agent gets, so the refusal is the
+    // hub's own (it is not the process the hub started)
     let mut by_hand = Command::new(EXE)
         .args(["--agent", "--child"])
         .env("KIKULINK_INSTANCE", &inst)
+        .env("KIKULINK_SERVER_EXE", std::env::current_exe().unwrap())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
