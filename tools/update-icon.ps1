@@ -20,9 +20,9 @@
     upload step. The app itself never reads the bucket: its icon comes
     from app.ico through each program's build.rs.
 
-    The 16/20px entries are redrawn simplifications (purple tile,
-    crystal, arc band, wave bars - see app/resources/make_icon.py, whose
-    logic this mirrors in PowerShell so no Python/Pillow is needed);
+    The 16/20px entries are redrawn simplifications (dark navy tile,
+    chrome rim, crystal Bluetooth rune - see app/resources/make_icon.py,
+    whose logic this mirrors in PowerShell so no Python/Pillow is needed);
     24px and up are downscales of the source.
 
     After running, rebuild so the programs pick the new icon up
@@ -83,12 +83,12 @@ $square.Save($sourcePass, [System.Drawing.Imaging.ImageFormat]::Png)
 
 function Col([int]$r, [int]$g, [int]$b, [int]$a = 255) { return [System.Drawing.Color]::FromArgb($a, $r, $g, $b) }
 # The current artwork's tile (see make_icon.py; update both together)
-$TILE_LEFT = Col 0x2A 0x0A 0x5E
-$TILE_RIGHT = Col 0x6D 0x28 0xD9
-$RIM_LEFT = Col 0xC4 0xB5 0xFD
-$RIM_RIGHT = Col 0xDD 0xD6 0xFE
+$TILE_LEFT = Col 0x22 0x2E 0x66
+$TILE_RIGHT = Col 0x46 0x24 0x7C
+$RIM_LEFT = Col 0xAE 0xB9 0xCC
+$RIM_RIGHT = Col 0xE3 0xE9 0xF2
 $CRYSTAL = Col 0x67 0xE8 0xF9
-$CRYSTAL_LIGHT = Col 0xA5 0xF3 0xFC
+$CRYSTAL_LIGHT = Col 0xCF 0xF6 0xFF
 $WHITE = Col 0xF0 0xF9 0xFF
 
 function RoundedRectPath([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
@@ -138,34 +138,30 @@ function Render20 {
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $U = { param($v) [single]($v * $n) }
     $stroke = [single]([Math]::Round([Math]::Max(1.5 / $size, 0.09) * $n))
-    $pen = New-Object System.Drawing.Pen $WHITE, $stroke
-    $ro = (& $U 0.30) + $stroke / 2
-    $cx = & $U 0.5; $cy = & $U 0.52
-    $g.DrawArc($pen, ($cx - $ro), ($cy - $ro), (2 * $ro), (2 * $ro), 180, 180)
-    $pen.Dispose()
-    $crystalPts = @(
-        [System.Drawing.PointF]::new((& $U 0.5), (& $U 0.34)),
-        [System.Drawing.PointF]::new((& $U 0.68), (& $U 0.52)),
-        [System.Drawing.PointF]::new((& $U 0.56), (& $U 0.66)),
-        [System.Drawing.PointF]::new((& $U 0.5), (& $U 0.78)),
-        [System.Drawing.PointF]::new((& $U 0.44), (& $U 0.66)),
-        [System.Drawing.PointF]::new((& $U 0.32), (& $U 0.52))
+    # The crystal Bluetooth rune as thick strokes (the artwork's motif):
+    # spine, the two right-hand bows and the two left arms
+    $pen = New-Object System.Drawing.Pen $CRYSTAL, $stroke
+    $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+    $rune = @(
+        @(@(0.50, 0.22), @(0.50, 0.78)),
+        @(@(0.50, 0.22), @(0.73, 0.37), @(0.50, 0.50)),
+        @(@(0.50, 0.50), @(0.73, 0.63), @(0.50, 0.78)),
+        @(@(0.50, 0.50), @(0.31, 0.33)),
+        @(@(0.50, 0.50), @(0.31, 0.67))
     )
-    $g.FillPolygon([System.Drawing.SolidBrush]::new($CRYSTAL), $crystalPts)
-    $facetPts = @(
-        [System.Drawing.PointF]::new((& $U 0.5), (& $U 0.34)),
-        [System.Drawing.PointF]::new((& $U 0.56), (& $U 0.66)),
-        [System.Drawing.PointF]::new((& $U 0.5), (& $U 0.78))
-    )
-    $g.FillPolygon([System.Drawing.SolidBrush]::new($CRYSTAL_LIGHT), $facetPts)
-    $barBrush = [System.Drawing.SolidBrush]::new($WHITE)
-    $heights = @(0.05, 0.09, 0.13, 0.09, 0.05)
-    for ($i = 0; $i -lt $heights.Count; $i++) {
-        $x = 0.30 + $i * 0.10; $h = $heights[$i]
-        $bp = RoundedRectPath (& $U ($x - 0.022)) (& $U (0.90 - $h)) (& $U 0.044) (& $U $h) ($stroke / 2)
-        $g.FillPath($barBrush, $bp); $bp.Dispose()
+    foreach ($line in $rune) {
+        $pts = [System.Drawing.PointF[]]@($line | ForEach-Object { [System.Drawing.PointF]::new((& $U $_[0]), (& $U $_[1])) })
+        $g.DrawLines($pen, $pts)
     }
-    $barBrush.Dispose()
+    $pen.Dispose()
+    # the lit facet along the spine's upper half
+    $hi = New-Object System.Drawing.Pen $CRYSTAL_LIGHT, ([single]($stroke / 2.5))
+    $hi.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $hi.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $g.DrawLine($hi, (& $U 0.50), (& $U 0.27), (& $U 0.50), (& $U 0.50))
+    $hi.Dispose()
     $g.Dispose()
     $small = Resize-Bmp $bmp $size
     $bmp.Dispose()
@@ -176,20 +172,20 @@ function Render20 {
 # the same map as make_icon.py
 $PIXELS_16 = @(
     '................',
-    '..WW......WW....',
-    '.W..W....W..W...',
-    '.W........W.....',
+    '.......CC.......',
+    '.......CCCC.....',
+    '..C....CC.CC....',
+    '...CC..CC..CC...',
+    '.....CCCCCCC....',
     '......CCCC......',
-    '.....CCCCCC.....',
-    '....CCWWCCCC....',
-    '....CCCCCCCC....',
-    '.....CCCCCC.....',
+    '.......CC.......',
+    '.......CC.......',
     '......CCCC......',
-    '......CCCC......',
-    '.....W..W.......',
-    '..W..W..W..W....',
-    '..W..W..W..W....',
-    '................',
+    '.....CCCCCCC....',
+    '...CC..CC..CC...',
+    '..C....CC.CC....',
+    '.......CCCC.....',
+    '.......CC.......',
     '................'
 )
 foreach ($row in $PIXELS_16) { if ($row.Length -ne 16) { throw "pixel row length $($row.Length): $row" } }
