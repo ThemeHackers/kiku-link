@@ -378,10 +378,8 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                             tracing::trace!("IPC: {client} #{id} {call:?}");
                             let started = std::time::Instant::now();
                             let mut r = state.handle(call).await;
-                            if mask_secrets {
-                                if let Ok(v) = &mut r {
-                                    mask_response(v);
-                                }
+                            if mask_secrets && let Ok(v) = &mut r {
+                                mask_response(v);
                             }
                             // The elevated helper's call: its result goes to
                             // the client that asked (app.run_as_admin) too
