@@ -1,0 +1,3 @@
+// kikulink-driver.exe resources: the icon (file). No manifest here (see
+// build.rs): the icon is its only resource besides the version block.
+101 ICON "../../../../app/resources/app.ico"

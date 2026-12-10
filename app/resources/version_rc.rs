@@ -1,5 +1,6 @@
-// Shared by the build scripts of kikulink.exe, kikulink-core.exe and
-// kikulink-driver.exe (`include!`): the VERSIONINFO resource, so that the
+// Shared by the build scripts of kikulink.exe, kikulink-core.exe,
+// kikulink-driver.exe and kikulink-island.exe (`include!`): the
+// VERSIONINFO resource, so that the
 // programs carry the same product name and version.
 // Code signing checks these fields (product name, product version).
 

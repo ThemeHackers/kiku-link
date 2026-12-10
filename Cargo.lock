@@ -4589,6 +4589,7 @@ dependencies = [
 name = "kikulink-island"
 version = "0.4.0-beta.2"
 dependencies = [
+ "embed-resource",
  "gpui-kit",
  "ipc",
  "raw-window-handle",
