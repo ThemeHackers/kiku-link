@@ -75,7 +75,7 @@ Useful options:
 - `-NoPromote` — upload artifacts without changing stable/beta/alpha channel pointers; post-upload verification checks the manifest and artifacts but not channel pointers.
 - `-ForceChannels` — allow the Edge Function to replace channel pointers even if they currently point to a newer version. Use only for an intentional rollback/correction.
 - `-SkipSymbols` — do not upload optional `*-symbols.zip` files.
-- `-KeepVersions <0..20>` — retain this many newest release folders, in addition to releases referenced by channels. Default is **3** to leave headroom in the 1 GB storage plan; `0` disables pruning.
+- `-KeepVersions <0..20>` — retain this many newest release folders, in addition to releases referenced by channels. Default is **5** (the plan's headroom allows it); `0` disables pruning.
 
 The publish script requests short-lived signed upload URLs from `supabase/functions/publish-release`; the workstation does not need AWS/Supabase service-role credentials. The Edge Function authenticates requests using HMAC-SHA256 and the publish token, validates version/tag and allowed filenames, checks uploaded files and `latest.json`, promotes channel JSON, rebuilds `channels/releases.json`, and prunes old version folders after successful promotion. Supabase Free's 50 MB per-file limit is configurable; oversized symbols archives are recompressed or skipped, while required oversized artifacts fail the publish.
 
