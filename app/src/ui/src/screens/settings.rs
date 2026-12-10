@@ -2118,6 +2118,15 @@ mod tests {
     use super::*;
     use crate::testing::{Harness, snapshot};
 
+    #[test]
+    fn island_menu_buttons_match_the_core_catalog() {
+        // The tick boxes here, the core's normalization list and the
+        // island's own catalog must name the same buttons, or a
+        // ticked button silently never appears in the island menu
+        let ids: Vec<&str> = ISLAND_MENU_BUTTONS.iter().map(|(id, _)| *id).collect();
+        assert_eq!(&ids[..], &ipc::ISLAND_MENU_ACTIONS[..]);
+    }
+
     #[gpui_kit::test]
     fn lm_studio_settings_tests_connection_and_populates_models(cx: &mut TestAppContext) {
         let _guard = host::mock_lm_studio(

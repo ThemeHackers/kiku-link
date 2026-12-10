@@ -1583,6 +1583,31 @@ fn glass_opacity_full() -> u8 {
 fn default_island_metrics() -> Vec<String> {
     vec!["bitrate".into(), "graph".into()]
 }
+/// Every button the island's action menu can hold, in catalog order:
+/// the core normalizes the saved choice against this list, the
+/// island renders its menu from it, and the settings screen ticks
+/// from it — one list, so a ticked button cannot silently vanish
+pub const ISLAND_MENU_ACTIONS: [&str; 18] = [
+    "main",
+    "diagnostics",
+    "settings",
+    "codecs",
+    "devices",
+    "processes",
+    "flyout",
+    "eq_next",
+    "mic_toggle",
+    "disconnect",
+    "reconnect",
+    "resync",
+    "output_next",
+    "volume_mixer",
+    "peek_toggle",
+    "island_top",
+    "restart_island",
+    "off",
+];
+
 fn default_island_menu() -> Vec<String> {
     ["main", "eq_next", "mic_toggle", "disconnect", "off"].into_iter().map(ToOwned::to_owned).collect()
 }

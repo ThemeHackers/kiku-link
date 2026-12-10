@@ -1884,6 +1884,15 @@ mod tests {
     }
 
     #[test]
+    fn the_catalog_matches_the_settings_catalog() {
+        // The island renders MENU_CATALOG, the core normalizes saved
+        // menus against ISLAND_MENU_ACTIONS and the window's Settings
+        // ticks ISLAND_MENU_BUTTONS: the three lists must stay the
+        // same buttons, or a ticked button silently never appears
+        assert_eq!(&MENU_CATALOG[..], &ipc::ISLAND_MENU_ACTIONS[..]);
+    }
+
+    #[test]
     fn the_menu_shows_the_chosen_buttons_that_fit_the_stream() {
         use StreamState::*;
         let chosen: Vec<String> = ["main", "mic_toggle", "reconnect", "resync", "off", "main", "nope"]
