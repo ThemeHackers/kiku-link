@@ -9,12 +9,13 @@
 //! (island_window.rs), so the pill grows into the card instead of jumping to
 //! a new place.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, SharedString, Styled as _, div, px, rgba,
+    Animation, AnimationExt as _, AnyElement, App, Div, FontFeatures, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, SharedString, Styled as _, div, px, rgba,
 };
 use ipc::StreamState;
 use ui_model::i18n::t;
@@ -316,7 +317,16 @@ fn state_text(state: StreamState) -> SharedString {
 }
 
 fn text(value: impl Into<SharedString>, size: f32, color: u32) -> Div {
-    div().text_size(px(size)).text_color(rgba(color)).font_family(theme::FONT).child(value.into())
+    // Tabular figures everywhere: a digit keeps its width when the figure
+    // changes (990 -> 54 kbps), so the centered value never breathes or
+    // crawls sideways as the live rate moves (the reference island's
+    // font-feature-settings "tnum")
+    div()
+        .text_size(px(size))
+        .text_color(rgba(color))
+        .font_family(theme::FONT)
+        .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+        .child(value.into())
 }
 
 /// The drop dot: a small point while audio packets are being dropped

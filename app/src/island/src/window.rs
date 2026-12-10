@@ -1701,6 +1701,11 @@ impl Render for IslandRoot {
             .w(root_w)
             .h(root_h)
             .rounded(px(radius))
+            // The rim: a hairline of white just inside the rounded edge
+            // (the reference island's ring), so the black face reads
+            // crisply against any wallpaper instead of dissolving into it
+            .border_1()
+            .border_color(gpui_kit::rgba(0xFFFFFF16))
             // The face fills the whole window, whatever size the morph is at:
             // a smaller inner box would show a grey frame around it while
             // folding, and an overshooting spring would expose one while
