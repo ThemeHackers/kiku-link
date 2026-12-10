@@ -526,9 +526,15 @@ fn new_feature_settings_presets_and_auto_restore_work(cx: &mut TestAppContext) {
     use gpui_kit::{point, px};
 
     let (mut h, w) = open_main(cx, RouteName::Settings, |_| {});
-    // Scroll down until auto-restore-driver is visible inside 960x640
-    for _ in 0..10 {
-        if h.on(cx, w, |window, _| window.find("auto-restore-driver").visible()) {
+    // Scroll down until auto-restore-driver sits fully inside 960x640: its
+    // top edge entering the viewport is not enough, the click lands on its
+    // center, which must be inside too
+    for _ in 0..30 {
+        let ready = h.on(cx, w, |window, _| {
+            let el = window.find("auto-restore-driver");
+            el.visible() && el.bounds().bottom() <= window.viewport_size().height
+        });
+        if ready {
             break;
         }
         h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), -3., cx));
@@ -581,8 +587,12 @@ fn auto_restore_driver_requires_welcome_feature(cx: &mut TestAppContext) {
         );
     });
     h.settle(cx);
-    for _ in 0..10 {
-        if h.on(cx, w, |window, _| window.find("auto-restore-driver").visible()) {
+    for _ in 0..30 {
+        let ready = h.on(cx, w, |window, _| {
+            let el = window.find("auto-restore-driver");
+            el.visible() && el.bounds().bottom() <= window.viewport_size().height
+        });
+        if ready {
             break;
         }
         h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), -3., cx));

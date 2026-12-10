@@ -425,6 +425,12 @@ pub fn label_hint(label: impl Into<SharedString>, hint_text: impl Into<SharedStr
     div()
         .flex()
         .flex_wrap()
+        // min_w_0: beside a control (a segmented choice, a slider) the line
+        // must shrink this instead of pushing the control out of the card:
+        // the hint then wraps under the label. Without it the hint's
+        // single-line width wins and the control overflows (Glass backdrop:
+        // "Mica" cut off at the card's right edge)
+        .min_w_0()
         .items_baseline()
         .gap_x(theme::S3)
         .child(div().child(text(label)))
