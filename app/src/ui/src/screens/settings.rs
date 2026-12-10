@@ -34,13 +34,36 @@ const OPACITY_MIN: f32 = 40.;
 const OPACITY_MAX: f32 = 100.;
 const OPACITY_STEP: f32 = 5.;
 
-/// The values the KikuLink Island can show, and their labels
-const ISLAND_METRICS: [(&str, &str); 4] = [
+/// The values the KikuLink Island can show, and their labels (the
+/// per-value switches under the detail presets)
+const ISLAND_METRICS: [(&str, &str); 6] = [
     ("bitrate", "ui.settings.island_bitrate"),
     ("graph", "ui.settings.island_graph"),
     ("codec", "ui.settings.island_codec"),
     ("battery", "ui.settings.island_battery"),
+    ("latency", "ui.settings.island_latency"),
+    ("loss", "ui.settings.island_loss"),
 ];
+
+/// The island's detail presets: the `island_metrics` list each one writes
+const ISLAND_PRESETS: [(&str, &[&str]); 3] = [
+    ("minimal", &["bitrate"]),
+    ("standard", &["bitrate", "graph", "codec"]),
+    ("rich", &["bitrate", "graph", "codec", "battery", "latency", "loss"]),
+];
+
+/// The preset a stored metrics list is closest to (a list from the older
+/// per-value switches lands on standard, or rich once it shows the battery)
+fn island_preset(metrics: &[String]) -> &'static str {
+    let has = |key: &str| metrics.iter().any(|m| m == key);
+    if has("battery") || has("latency") || has("loss") {
+        "rich"
+    } else if has("graph") || has("codec") {
+        "standard"
+    } else {
+        "minimal"
+    }
+}
 
 /// The theme, here and on the setup's last step
 pub fn theme_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
@@ -502,6 +525,15 @@ impl Settings {
     /// The KikuLink Island: on or off, what it shows, and back to the top
     /// center
     fn island_choice(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+        let preset = island_preset(&s.island_metrics).to_owned();
+        let preset_choices = vec![
+            Choice::new("minimal".to_owned(), t("ui.settings.island_preset_minimal")),
+            Choice::new("standard".to_owned(), t("ui.settings.island_preset_standard")),
+            Choice::new("rich".to_owned(), t("ui.settings.island_preset_rich")),
+        ];
+        // The per-value switches under the preset: the stored list itself,
+        // so a hand-picked combination (battery without codec, say) shows
+        // exactly as chosen, and the preset above is only a quick pick
         let metrics = s.island_metrics.clone();
         let checks = ISLAND_METRICS
             .iter()
@@ -589,6 +621,25 @@ impl Settings {
                         cx,
                     ))
                 })
+                .child(ui::field(
+                    t("ui.settings.island_preset"),
+                    Some(t("ui.settings.island_preset_hint").into()),
+                    None,
+                    ui::segmented("island-preset", &preset, preset_choices, |v: &String, _, cx| {
+                        let v = v.clone();
+                        app::save_settings(
+                            move |s| {
+                                s.island_metrics = ISLAND_PRESETS
+                                    .iter()
+                                    .find(|(key, _)| *key == v.as_str())
+                                    .map(|(_, metrics)| metrics.iter().map(|m| (*m).to_owned()).collect())
+                                    .unwrap_or_default();
+                            },
+                            cx,
+                        );
+                    }),
+                    cx,
+                ))
                 .child(ui::field_stacked(
                     t("ui.settings.island_metrics"),
                     Some(t("ui.settings.island_metrics_hint").into()),
@@ -596,11 +647,20 @@ impl Settings {
                     div().flex().flex_wrap().gap(theme::S2).children(checks),
                     cx,
                 ))
+                .child(hotkey_choice(
+                    "island-summon-key",
+                    t("ui.settings.island_hotkey"),
+                    t("ui.settings.island_hotkey_hint"),
+                    &s.island_hotkey,
+                    &["ctrl+alt+i", "ctrl+shift+i", "ctrl+alt+f12"],
+                    |v, cx| app::save_settings(move |s| s.island_hotkey = v, cx),
+                    cx,
+                ))
                 .child(
                     ui::setting_row(cx)
                         .child(ui::label_hint(
-                            t("ui.settings.island_opacity"),
-                            t("ui.settings.island_opacity_hint"),
+                            t("ui.settings.island_position"),
+                            t("ui.settings.island_position_hint"),
                             cx,
                         ))
                         .child(
