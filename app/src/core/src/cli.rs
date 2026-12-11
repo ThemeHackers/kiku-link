@@ -79,7 +79,7 @@ Usage: bluecaster-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
   --app <exe>           executable for -m app
   --rate <hz>           capture sample rate (default: 48 kHz, or the best the device lists)
   --bits <16|24>        bit depth (default: 24 where the codec carries it)
-  --max-packet <bytes>  max media packet size (679-1679, default 1023)
+  --max-packet <bytes>  max media packet size (679-1679, default 1005)
   --sbc-blocks <n>      SBC / SBC XQ block length: 4, 8, 12, 16 (default)
   --sbc-subbands <n>    SBC / SBC XQ subbands: 4, 8 (default)
   --sbc-alloc <method>  SBC / SBC XQ allocation: loudness (default), snr

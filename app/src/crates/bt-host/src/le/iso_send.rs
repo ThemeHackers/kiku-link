@@ -134,8 +134,14 @@ pub const MAX_CIS_QUEUE_DEPTH: u8 = 16;
 /// on air and one more
 const MIN_CIS_QUEUE_DEPTH: u8 = 4;
 
-/// SDU sets the CIS sender runs ahead of real time
+/// SDU sets the CIS sender runs ahead of real time, unless Developer >
+/// Debug set another number ([`lead_sets`])
 pub const LEAD_SETS: u64 = 2;
+
+/// The SDU sets the CIS sender runs ahead of real time now
+pub(crate) fn lead_sets() -> u64 {
+    super::bap::send_lead().map_or(LEAD_SETS, u64::from)
+}
 
 /// Intervals a stopping broadcast waits at most for the rest of its round:
 /// each BIS gets room once an interval, so one is enough unless the
@@ -166,7 +172,7 @@ pub(crate) fn wait_budget_ms(max_transport_latency_ms: u16) -> u32 {
 /// SDUs a CIS may keep waiting: those of the lead and the wait budget, and
 /// the one of the interval going on
 fn pending_max(budget_ms: u32, frame_us: u32) -> usize {
-    (budget_ms * 1000).div_ceil(frame_us.max(1)) as usize + LEAD_SETS as usize + 1
+    (budget_ms * 1000).div_ceil(frame_us.max(1)) as usize + lead_sets() as usize + 1
 }
 
 /// No SDU completed on a CIS for this long while SDUs wait in the
@@ -307,7 +313,7 @@ fn queue_depth_within(iso_packets: u8, cis: usize, limit: u8) -> u8 {
 /// [`MIN_CIS_QUEUE_DEPTH`]..[`MAX_CIS_QUEUE_DEPTH`]
 pub(crate) fn depth_for_flush(ft: u8, iso_interval_us: u32, sdu_interval_us: u32) -> u8 {
     let held = (u32::from(ft) * iso_interval_us).div_ceil(sdu_interval_us.max(1));
-    (held + LEAD_SETS as u32 + 3).clamp(u32::from(MIN_CIS_QUEUE_DEPTH), u32::from(MAX_CIS_QUEUE_DEPTH)) as u8
+    (held + lead_sets() as u32 + 3).clamp(u32::from(MIN_CIS_QUEUE_DEPTH), u32::from(MAX_CIS_QUEUE_DEPTH)) as u8
 }
 
 /// Whether sequence number `a` comes no later than `b` (wrapping)
@@ -818,10 +824,11 @@ impl IsoSender {
         tracing::info!("LE Audio: sending ISO SDUs on {} CIS (queue {})", cis_handles.len(), self.depth);
         tracing::debug!(
             "LE Audio: ISO sender: CIS {cis_handles:04X?}, frame {} us, prefill {} set(s), {share} buffer(s) per \
-             CIS, flush timeout needs {}, lead {LEAD_SETS} set(s), SDUs wait up to {} ms past their interval              ({} at most)",
+             CIS, flush timeout needs {}, lead {} set(s), SDUs wait up to {} ms past their interval              ({} at most)",
             self.frame_us,
             self.prefill,
             need.map_or("?".to_string(), |n| n.to_string()),
+            lead_sets(),
             self.budget_ms,
             self.pending_max
         );
@@ -1474,7 +1481,8 @@ impl IsoSender {
         let t0 = *self.t0_ms.get_or_insert(now);
         let elapsed_ms = u64::from(now.wrapping_sub(t0));
         let frame = u64::from(self.frame_us);
-        let due = elapsed_ms * 1000 / frame + LEAD_SETS;
+        let lead = lead_sets();
+        let due = elapsed_ms * 1000 / frame + lead;
         // After the run loop was held up: the intervals whose SDUs could no
         // longer be played in time are skipped, the others made at once
         let catch_up = self.pending_max.max(1) as u64;
@@ -1494,7 +1502,7 @@ impl IsoSender {
         // flush() reads the clock again and may set a CIS's progress later
         // than `now`
         self.check(out.time_ms());
-        let next_ms = ((self.produced + 1 - LEAD_SETS) * frame).div_ceil(1000);
+        let next_ms = ((self.produced + 1).saturating_sub(lead) * frame).div_ceil(1000);
         let wait = next_ms.saturating_sub(elapsed_ms).clamp(1, 1000) as u32;
         out.timer_start(wait);
     }
@@ -1820,7 +1828,7 @@ impl IsoSender {
             .max()
             .unwrap_or(1)
             .max(1);
-        LEAD_SETS as usize + bn + 1
+        lead_sets() as usize + bn + 1
     }
 
     /// How long after the CIG event's start the events of the CIS `handle`

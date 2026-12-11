@@ -53,6 +53,7 @@ from bumble.avdtp import (
 from bumble.controller import Controller
 from bumble.device import Device
 from bumble import l2cap
+from bumble import lmp
 from bumble.core import BT_BR_EDR_TRANSPORT, UUID
 from bumble.host import Host
 from bumble.link import LocalLink
@@ -67,7 +68,10 @@ BLUECASTER_ADDRESS = '00:A2:D0:00:00:01'
 # The Device ID each vendor's earbuds list by default: source 1 (Bluetooth
 # SIG company id), vendor id, product id. BlueCaster tells the vendors apart
 # by it, never by the name.
-VENDOR_DEVICE_IDS = {'huawei': (1, 0x027D, 0x0001), 'oppo': (1, 0x079A, 0x0001), 'airpods': (1, 0x004C, 0x2014)}
+VENDOR_DEVICE_IDS = {'huawei': (1, 0x027D, 0x0001), 'oppo': (1, 0x079A, 0x0001), 'airpods': (1, 0x004C, 0x2014),
+                     'vivo': (1, 0x0837, 0x0001), 'sony': (1, 0x012D, 0x0001),
+                     'nothing': (1, 0x0CCB, 0x0001), 'soundcore': (1, 0x0CC2, 0x0001),
+                     'earfun': (1, 0x0D72, 0x0001)}
 SINK_ADDRESS = '00:A2:D0:00:00:02'
 # A second BlueCaster on the link (--second-port): the A2DP sink tool's
 # BlueCaster to BlueCaster case
@@ -333,6 +337,31 @@ class EmuController(Controller):
         self._send_hci_command_status(hci.HCI_ErrorCode.CONNECTION_ALREADY_EXISTS_ERROR, command.op_code)
         page()
 
+    # Until this time (the event loop's clock) a page gets no answer, as
+    # from headphones that restart for a setting (restart_headphones): the
+    # paging side gets a Page Timeout after PAGE_TIMEOUT, shorter than a real
+    # controller's 5.12 s to keep the cases short
+    refuse_pages_until = 0.0
+    PAGE_TIMEOUT = 1.0
+    pages_refused = 0
+
+    def on_classic_connection_request(self, peer_address, link_type):
+        loop = asyncio.get_running_loop()
+        if link_type != hci.HCI_Connection_Complete_Event.LinkType.ACL or loop.time() >= self.refuse_pages_until:
+            return super().on_classic_connection_request(peer_address, link_type)
+        self.pages_refused += 1
+        log.info('restarting: page %d not answered (Page Timeout)', self.pages_refused)
+        loop.call_later(self.PAGE_TIMEOUT, lambda: self.link.send_lmp_packet(
+            self, peer_address,
+            lmp.LmpNotAccepted(lmp.Opcode.LMP_HOST_CONNECTION_REQ, hci.HCI_ErrorCode.PAGE_TIMEOUT_ERROR)))
+        return None
+
+    def on_classic_connection_complete(self, peer_address, status):
+        super().on_classic_connection_complete(peer_address, status)
+        if status != hci.HCI_ErrorCode.SUCCESS:
+            # Bumble keeps the failed page's connection (handle 0)
+            self.classic_connections.pop(peer_address, None)
+
     def on_hci_disconnect_command(self, command):
         if not self.disconnect_delay:
             return super().on_hci_disconnect_command(command)
@@ -595,6 +624,22 @@ class AvrcpKeys:
         print(f'avrcp keys: {matched} of {2 * self.count} answers carry the state flag sent', flush=True)
 
 
+# Seconds headphones take to restart for a setting (the vendors' --*-restart):
+# long enough that BlueCaster's own connection attempts (three, a page
+# timeout each) all fail, so the codec switch's longer wait is what reconnects
+RESTART_SECONDS = 8
+
+
+async def restart_headphones(device, connection, who):
+    """The link dropped and pages left without an answer for
+    RESTART_SECONDS, as from headphones that restart for a setting."""
+    controller = device.emu_controller
+    controller.refuse_pages_until = asyncio.get_running_loop().time() + RESTART_SECONDS
+    await connection.disconnect()
+    await asyncio.sleep(RESTART_SECONDS)
+    log.info('%s control: accepting connections again (%d pages refused)', who, controller.pages_refused)
+
+
 class HuaweiEarbuds:
     """The control service of Huawei earbuds: LDAC is listed from the
     connection after a "sound quality first" write, also when the read
@@ -704,6 +749,449 @@ class OppoEarbuds:
                 asyncio.ensure_future(self.connection.disconnect())
             else:
                 reply(b'\0')
+
+
+def vivo_packet(version, vendor, command, payload):
+    """A packet of the earbuds' protocol (app/src/crates/core/src/vendor/vivo.rs)."""
+    return bytes([0xFF, version, 0, len(payload)]) + struct.pack('>HH', vendor, command) + payload
+
+
+class VivoEarbuds:
+    """The control service of vivo TWS earbuds: game mode as given. They ask
+    for the time after the handshake, as real ones do. drop: the earbuds end
+    the link at a write."""
+
+    def __init__(self, device, game, drop):
+        self.game, self.drop = int(game), drop
+        self.connection = None
+        self.buf = b''
+        device.on('connection', self.on_connection)
+        served = Server(device).listen(self.on_dlc, 0)
+        device.sdp_service_records[0x00010007] = make_service_sdp_records(
+            0x00010007, served, UUID('00000837-D102-11E1-9B23-00025B00A5A5'))
+
+    def on_connection(self, connection):
+        self.connection = connection
+
+    def on_dlc(self, dlc):
+        log.info('vivo control channel open')
+        self.buf = b''
+        dlc.sink = lambda data: self.on_data(dlc, data)
+
+    def on_data(self, dlc, data):
+        self.buf += data
+        while len(self.buf) >= 8:
+            length = self.buf[3]
+            if len(self.buf) < 8 + length:
+                return
+            vendor, command = struct.unpack('>HH', self.buf[4:8])
+            payload, self.buf = self.buf[8:8 + length], self.buf[8 + length:]
+            log.info('vivo control: %04X/%04X %s', vendor, command, payload.hex())
+            if vendor == 0x000A and command == 0x0300:
+                dlc.write(vivo_packet(4, 0x000A, 0x8300, b'\0'))
+                dlc.write(vivo_packet(3, 0x001B, 0x8509, b''))
+            elif command == 0x0251:
+                dlc.write(vivo_packet(3, 0x001B, 0x8251, bytes([0, self.game])))
+            elif command == 0x0151:
+                self.game = payload[0]
+                if self.drop:
+                    asyncio.ensure_future(self.connection.disconnect())
+                else:
+                    dlc.write(vivo_packet(3, 0x001B, 0x8151, bytes([0, self.game])))
+
+
+def sony_frame(kind, seq, payload):
+    """A frame of the headphones' protocol (app/src/crates/core/src/vendor/sony.rs)."""
+    body = bytes([kind, seq]) + struct.pack('>I', len(payload)) + payload
+    body += bytes([sum(body) & 0xFF])
+    escaped = b''.join(bytes([0x3D, b & 0xEF]) if b in (0x3C, 0x3D, 0x3E) else bytes([b]) for b in body)
+    return b'\x3E' + escaped + b'\x3C'
+
+
+def sony_unframe(escaped):
+    """(type, sequence, payload) of what was between the markers, or None."""
+    body, i = bytearray(), 0
+    while i < len(escaped):
+        if escaped[i] == 0x3D:
+            if i + 1 >= len(escaped) or escaped[i + 1] not in (0x2C, 0x2D, 0x2E):
+                return None
+            body.append(escaped[i + 1] | 0x10)
+            i += 2
+        else:
+            body.append(escaped[i])
+            i += 1
+    if len(body) < 7 or sum(body[:-1]) & 0xFF != body[-1]:
+        return None
+    length = struct.unpack('>I', bytes(body[2:6]))[0]
+    payload = bytes(body[6:-1])
+    return (body[0], body[1], payload) if len(payload) == length else None
+
+
+class SonyHeadphones:
+    """The control service of Sony headphones, first (v1) or second (v2)
+    generation: LDAC is listed while the connection mode is sound quality
+    (0). Each command is acknowledged with the other sequence bit, and the
+    host's ACKs are checked. silent: nothing answered, not even an ACK.
+    no_ldac: the mode changes, LDAC is never listed (multipoint on).
+    restart: a mode write raises the alert that asks to confirm it; on yes
+    the mode changes and the headphones drop the link and answer no
+    page for RESTART_SECONDS."""
+
+    UUIDS = {'v2': '956C7B26-D49A-4BA8-B03F-B17D393CB6E2', 'v1': '96CC203E-5068-46AD-B32D-E316F5E069BA'}
+
+    def __init__(self, device, generation, mode_on, silent, no_ldac, restart):
+        self.device, self.v2 = device, generation == 'v2'
+        self.mode, self.silent, self.no_ldac, self.restart = 0 if mode_on else 1, silent, no_ldac, restart
+        self.connection = None
+        self.buf = b''
+        self.seq = 0          # this side's bit
+        self.host_seq = None  # the bit the host's next command should carry
+        self.pending = None   # a mode write waiting for the alert's answer
+        device.on('connection', self.on_connection)
+        served = Server(device).listen(self.on_dlc, 0)
+        device.sdp_service_records[0x00010008] = make_service_sdp_records(
+            0x00010008, served, UUID(self.UUIDS[generation]))
+
+    @property
+    def ldac(self):
+        return self.mode == 0 and not self.no_ldac
+
+    def on_connection(self, connection):
+        self.connection = connection
+
+    def on_dlc(self, dlc):
+        log.info('Sony control channel open')
+        self.buf, self.host_seq = b'', None
+        dlc.sink = lambda data: self.on_data(dlc, data)
+
+    def send(self, dlc, payload):
+        dlc.write(sony_frame(0x0C, self.seq, payload))
+
+    def on_data(self, dlc, data):
+        self.buf += data
+        while True:
+            start = self.buf.find(b'\x3E')
+            end = self.buf.find(b'\x3C', start + 1)
+            if start < 0 or end < 0:
+                return
+            frame, self.buf = sony_unframe(self.buf[start + 1:end]), self.buf[end + 1:]
+            if frame is None:
+                log.info('Sony control: broken frame')
+                continue
+            kind, seq, payload = frame
+            if kind == 0x01:
+                if seq != 1 - self.seq:
+                    log.info('Sony control: bad ACK %d', seq)
+                else:
+                    log.info('Sony control: ACK')
+                    self.seq = seq
+                continue
+            log.info('Sony control: %02X %s', kind, payload.hex())
+            if self.silent:
+                continue
+            if self.host_seq is not None and seq != self.host_seq:
+                log.info('Sony control: host sequence wrong (%d)', seq)
+            self.host_seq = 1 - seq
+            dlc.write(sony_frame(0x01, 1 - seq, b''))
+            if kind == 0x0C:
+                self.on_command(dlc, payload)
+
+    def on_command(self, dlc, p):
+        mode_type = 0x02 if self.v2 else 0x01
+        if p[:2] == b'\x00\x00':
+            self.send(dlc, b'\x01\x00\x03\x00\x00\x00\x00\x00' if self.v2 else b'\x01\x00\x40\x10')
+            # A notification of its own (the codec in use), which the host must acknowledge
+            asyncio.get_event_loop().call_later(0.2, lambda: self.send(dlc, b'\x15\x02\x01' if self.v2 else b'\x1B\x00\x01'))
+        elif p[:2] == b'\x06\x00':
+            if self.v2:
+                functions = [0x20, 0x12, 0xE3, 0xE2, 0x90, 0x61]
+                self.send(dlc, bytes([0x07, 0x00, len(functions)]) + b''.join(bytes([f, 0]) for f in functions))
+            else:
+                functions = [0x11, 0x13, 0xE1, 0xE2, 0x61]
+                self.send(dlc, bytes([0x07, 0x00, len(functions)]) + bytes(functions))
+        elif p[0] == 0x94:
+            log.info('Sony control: alerts on')
+        elif p[:2] == bytes([0xE2, mode_type]):
+            self.send(dlc, bytes([0xE3, mode_type, 0x00, 0x00]))
+        elif p[:2] == bytes([0xE6, mode_type]):
+            self.send(dlc, bytes([0xE7, mode_type]) + (b'\x00' if not self.v2 else b'') + bytes([self.mode]))
+        elif p[:2] == bytes([0xE8, mode_type]):
+            value = p[-1]
+            if self.restart:
+                self.pending = value
+                self.send(dlc, bytes([0x99, 0x00 if self.v2 else 0x01, 0x00 if self.v2 else 0x01, 0x01]))
+            else:
+                self.mode = value
+                self.send(dlc, bytes([0xE9, mode_type]) + (b'\x00' if not self.v2 else b'') + bytes([self.mode]))
+        elif p[0] == 0x98:
+            if self.pending is not None and p[3] == 0x01:
+                self.mode, self.pending = self.pending, None
+                log.info('Sony control: restarting for connection mode %d', self.mode)
+                asyncio.ensure_future(self.restart_link())
+
+    async def restart_link(self):
+        await asyncio.sleep(0.2)
+        await restart_headphones(self.device, self.connection, 'Sony')
+
+
+def nothing_crc(data):
+    """CRC-16/MODBUS (app/src/crates/core/src/vendor/nothing.rs)."""
+    crc = 0xFFFF
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+    return crc
+
+
+def nothing_frame(command, seq, payload, control=0x0160):
+    """A frame of the earbuds' protocol, with the CRC (control bit 0x0020)."""
+    frame = b'\x55' + struct.pack('<HHHB', control, command, len(payload), seq) + payload
+    return frame + struct.pack('<H', nothing_crc(frame)) if control & 0x0020 else frame
+
+
+class NothingEarbuds:
+    """The control service of Nothing earbuds: LDAC is listed while the
+    hi-res codec setting is 2, LHDC V5 while it is 1. A write is
+    acknowledged and the control channel closed. model: the model code
+    reported. silent: nothing answered. no_codec: the setting changes, no
+    codec is ever listed. restart: after a write the earbuds drop the link
+    and answer no page for RESTART_SECONDS. A frame without a CRC makes them
+    ignore writes for the rest of the connection, as real ones do."""
+
+    UUID = 'AEAC4A03-DFF5-498F-843A-34487CF133EB'
+
+    def __init__(self, device, value, model, silent, no_codec, restart):
+        self.device, self.value, self.model = device, value, model
+        self.silent, self.no_codec, self.restart = silent, no_codec, restart
+        self.connection = None
+        self.buf = b''
+        self.no_crc = False
+        device.on('connection', self.on_connection)
+        served = Server(device).listen(self.on_dlc, 0)
+        device.sdp_service_records[0x00010009] = make_service_sdp_records(0x00010009, served, UUID(self.UUID))
+
+    def lists(self, codec):
+        return not self.no_codec and (codec, self.value) in (('ldac', 2), ('lhdcv5', 1))
+
+    def on_connection(self, connection):
+        self.connection = connection
+        self.no_crc = False
+
+    def on_dlc(self, dlc):
+        log.info('Nothing control channel open')
+        self.buf = b''
+        dlc.sink = lambda data: self.on_data(dlc, data)
+
+    def on_data(self, dlc, data):
+        self.buf += data
+        while True:
+            start = self.buf.find(b'\x55')
+            if start < 0:
+                self.buf = b''
+                return
+            self.buf = self.buf[start:]
+            if len(self.buf) < 8:
+                return
+            control, command, length, seq = struct.unpack('<HHHB', self.buf[1:8])
+            with_crc = bool(control & 0x0020)
+            total = 8 + length + (2 if with_crc else 0)
+            if len(self.buf) < total:
+                return
+            frame, self.buf = self.buf[:total], self.buf[total:]
+            if not with_crc:
+                log.info('Nothing control: frame without CRC')
+                self.no_crc = True
+            elif struct.unpack('<H', frame[-2:])[0] != nothing_crc(frame[:-2]):
+                log.info('Nothing control: bad CRC')
+                continue
+            payload = frame[8:8 + length]
+            log.info('Nothing control: %04X %s', command, payload.hex())
+            if not self.silent:
+                self.on_command(dlc, command, seq, payload)
+
+    def on_command(self, dlc, command, seq, payload):
+        reply = lambda answer: dlc.write(nothing_frame(command & 0x7FFF, seq, answer))
+        if command == 0xC001:
+            reply(b'4.0')
+        elif command == 0xF001:
+            reply(b'')
+        elif command == 0xC01C:
+            reply(struct.pack('<H', self.model))
+        elif command == 0xC029:
+            reply(bytes([self.value]))
+        elif command == 0xF01C:
+            reply(b'')
+            if self.no_crc:
+                log.info('Nothing control: write ignored (a frame without CRC came)')
+                return
+            self.value = payload[0]
+            log.info('Nothing control: hi-res codec now %d', self.value)
+            asyncio.ensure_future(self.restart_link() if self.restart else self.close(dlc))
+
+    async def close(self, dlc):
+        await asyncio.sleep(0.2)
+        await dlc.disconnect()
+
+    async def restart_link(self):
+        await asyncio.sleep(0.2)
+        await restart_headphones(self.device, self.connection, 'Nothing')
+
+
+def soundcore_packet(command, body):
+    """A packet of the earbuds' protocol, from the earbuds (app/src/crates/core/src/vendor/soundcore.rs)."""
+    data = b'\x09\xff\x00\x00\x01' + command + struct.pack('<H', 10 + len(body)) + body
+    return data + bytes([sum(data) & 0xFF])
+
+
+class SoundcoreEarbuds:
+    """The control service of Soundcore earbuds: LDAC is listed while its
+    setting is on. The service UUID ends in the model's digits. model b3947
+    answers the setting's own read and sends the change after a write;
+    b3035 reports the setting only in its state (byte 80); b3999 in neither.
+    silent: nothing answered. no_ldac: the setting changes, LDAC is never
+    listed. restart: the earbuds drop the link at a write, without an
+    answer, and answer no page for RESTART_SECONDS."""
+
+    PREFIX = '0CF12D31-FAC3-4553-BD80-D6832E7'
+
+    def __init__(self, device, ldac_on, model, silent, no_ldac, restart):
+        self.device, self.setting, self.model = device, int(ldac_on), model
+        self.silent, self.no_ldac, self.restart = silent, no_ldac, restart
+        self.connection = None
+        self.buf = b''
+        device.on('connection', self.on_connection)
+        served = Server(device).listen(self.on_dlc, 0)
+        device.sdp_service_records[0x0001000A] = make_service_sdp_records(
+            0x0001000A, served, UUID(self.PREFIX + model.upper()))
+
+    @property
+    def ldac(self):
+        return self.setting == 1 and not self.no_ldac
+
+    def on_connection(self, connection):
+        self.connection = connection
+
+    def on_dlc(self, dlc):
+        log.info('Soundcore control channel open')
+        self.buf = b''
+        dlc.sink = lambda data: self.on_data(dlc, data)
+
+    def state(self):
+        serial = self.model[1:].upper().encode() + b'ABCDEF012345'
+        if self.model == 'b3035':
+            body = bytes([4, 0xFF]) + b'01.23' + serial
+            return body + bytes(80 - len(body)) + bytes([self.setting, 0])
+        return bytes([0, 1, 3, 4, 0, 0]) + b'01.2301.23' + serial + bytes(20)
+
+    def on_data(self, dlc, data):
+        self.buf += data
+        while len(self.buf) >= 10:
+            length = struct.unpack('<H', self.buf[7:9])[0]
+            if self.buf[:5] != b'\x08\xee\x00\x00\x00' or length < 10:
+                log.info('Soundcore control: broken packet')
+                self.buf = b''
+                return
+            if len(self.buf) < length:
+                return
+            packet, self.buf = self.buf[:length], self.buf[length:]
+            if sum(packet[:-1]) & 0xFF != packet[-1]:
+                log.info('Soundcore control: broken packet')
+                continue
+            command, body = packet[5:7], packet[9:-1]
+            log.info('Soundcore control: %s %s', command.hex(), body.hex())
+            if not self.silent:
+                self.on_command(dlc, command, body)
+
+    def on_command(self, dlc, command, body):
+        if command == b'\x01\x01':
+            dlc.write(soundcore_packet(command, self.state()))
+        elif command == b'\x01\x7f' and self.model == 'b3947':
+            dlc.write(soundcore_packet(command, bytes([self.setting])))
+        elif command == b'\x01\xff' and len(body) == 1:
+            self.setting = body[0]
+            if self.restart:
+                # No answer: the link drops first
+                log.info('Soundcore control: restarting for LDAC %d', self.setting)
+                asyncio.ensure_future(self.restart_link())
+                return
+            dlc.write(soundcore_packet(command, b''))
+            if self.model == 'b3947':
+                dlc.write(soundcore_packet(b'\x01\x7f', bytes([self.setting])))
+
+    async def restart_link(self):
+        await restart_headphones(self.device, self.connection, 'Soundcore')
+
+
+def earfun_packet(command, payload):
+    """A packet of the earbuds' protocol (app/src/crates/core/src/vendor/earfun.rs)."""
+    return bytes([0xFF, 0x04, 0x00, len(payload)]) + struct.pack('>HH', 0x000A, command) + payload
+
+
+class EarfunEarbuds:
+    """The serial port service of EarFun earbuds: their codec setting (0x00
+    stable connection, 0x01 aptX, 0x03 aptX Adaptive, 0x08 LDAC) decides
+    the codecs listed: LDAC with 0x08 only, aptX and aptX HD with 0x01, aptX
+    and aptX Adaptive with 0x03. Answers carry the top bit and a status
+    byte. silent: nothing answered. no_ldac: the setting changes, LDAC is
+    never listed. restart: a write drops the link, and no page is
+    answered for RESTART_SECONDS."""
+
+    VALUES = {'stable': 0x00, 'aptx': 0x01, 'aptxad': 0x03, 'ldac': 0x08}
+    CODECS = {'ldac', 'aptx', 'aptxhd', 'aptxad'}
+
+    def __init__(self, device, setting, silent, no_ldac, restart):
+        self.device, self.value = device, self.VALUES[setting]
+        self.silent, self.no_ldac, self.restart = silent, no_ldac, restart
+        self.connection = None
+        self.buf = b''
+        device.on('connection', self.on_connection)
+        served = Server(device).listen(self.on_dlc, 0)
+        device.sdp_service_records[0x0001000B] = make_service_sdp_records(
+            0x0001000B, served, UUID.from_16_bits(0x1101))
+
+    def listed(self, name):
+        """Whether the sink lists codec `name` with the setting in force."""
+        if self.value == 0x08:
+            return name == 'ldac' and not self.no_ldac
+        if self.value == 0x01:
+            return name in ('aptx', 'aptxhd')
+        if self.value in (0x03, 0x13):
+            return name in ('aptx', 'aptxad')
+        return False
+
+    def on_connection(self, connection):
+        self.connection = connection
+
+    def on_dlc(self, dlc):
+        log.info('EarFun control channel open')
+        self.buf = b''
+        dlc.sink = lambda data: self.on_data(dlc, data)
+
+    def on_data(self, dlc, data):
+        self.buf += data
+        while len(self.buf) >= 8:
+            length = self.buf[3]
+            if len(self.buf) < 8 + length:
+                return
+            vendor, command = struct.unpack('>HH', self.buf[4:8])
+            payload, self.buf = self.buf[8:8 + length], self.buf[8 + length:]
+            log.info('EarFun control: %04X/%04X %s', vendor, command, payload.hex())
+            if self.silent or vendor != 0x000A:
+                continue
+            if command == 0x032F:
+                dlc.write(earfun_packet(0x832F, bytes([0, self.value])))
+            elif command == 0x032E and payload:
+                self.value = payload[0]
+                if self.restart:
+                    log.info('EarFun control: restarting for codec setting %02X', self.value)
+                    asyncio.ensure_future(self.restart_link())
+                else:
+                    dlc.write(earfun_packet(0x832E, b'\0'))
+
+    async def restart_link(self):
+        await asyncio.sleep(0.2)
+        await restart_headphones(self.device, self.connection, 'EarFun')
 
 
 class EchoService:
@@ -934,6 +1422,7 @@ async def main(args):
     if args.capture:
         host.snooper = PacketLoggerSnooper(args.capture)
     device = Device(name=args.name, address=SINK_ADDRESS, host=host)
+    device.emu_controller = sink_controller  # restart_headphones
     device.classic_enabled = True
     device.class_of_device = 0x240404  # Audio / Video, wearable headset
     device.sdp_service_records = {
@@ -954,6 +1443,23 @@ async def main(args):
     if args.oppo:
         oppo = OppoEarbuds(device, args.oppo == 'on', args.oppo_drop, args.oppo_product, args.oppo_no_change,
                            args.oppo_spatial, args.oppo_codec_write, args.oppo_no_write)
+    if args.vivo:
+        VivoEarbuds(device, args.vivo == 'on', args.vivo_drop)
+    sony = None
+    if args.sony:
+        sony = SonyHeadphones(device, args.sony_generation, args.sony == 'on', args.sony_silent, args.sony_no_ldac,
+                              args.sony_restart)
+    nothing = None
+    if args.nothing:
+        nothing = NothingEarbuds(device, {'standard': 0, 'lhdc': 1, 'ldac': 2}[args.nothing], args.nothing_model,
+                                 args.nothing_silent, args.nothing_no_codec, args.nothing_restart)
+    soundcore = None
+    if args.soundcore:
+        soundcore = SoundcoreEarbuds(device, args.soundcore == 'on', args.soundcore_model, args.soundcore_silent,
+                                     args.soundcore_no_ldac, args.soundcore_restart)
+    earfun = None
+    if args.earfun:
+        earfun = EarfunEarbuds(device, args.earfun, args.earfun_silent, args.earfun_no_ldac, args.earfun_restart)
     if args.airpods:
         AirPodsEarbuds(device, args.airpods, args.airpods_opens, args.airpods_silent_connect,
                        args.airpods_no_adaptive)
@@ -1122,7 +1628,15 @@ async def main(args):
                                                                          args.aptxad_r2, args.aptxad_rates,
                                                                          oppo is not None and not oppo.unlimited,
                                                                          args.aptxll_ext, args.ssc_flags)):
-            if args.codecs and name not in args.codecs and not (name == 'ldac' and huawei and huawei.ldac):
+            # Huawei's, Sony's and Soundcore's setting adds LDAC, Nothing's
+            # adds LDAC or LHDC V5 to --codecs; EarFun's alone decides its
+            # codecs, whatever --codecs says
+            ldac_on = (huawei and huawei.ldac) or (sony and sony.ldac) or (soundcore and soundcore.ldac)
+            vendor_on = nothing is not None and nothing.lists(name)
+            if earfun and name in EarfunEarbuds.CODECS:
+                if not earfun.listed(name):
+                    continue
+            elif args.codecs and name not in args.codecs and not (name == 'ldac' and ldac_on) and not vendor_on:
                 continue
             # BTstack 1.8.1 keeps at most 10 discovered SEPs (a2dp.c
             # AVDTP_MAX_SEP_NUM) and overflows its array beyond that: aptX
@@ -1544,6 +2058,38 @@ if __name__ == '__main__':
     parser.add_argument('--oppo-spatial', action='store_true', help='report spatial audio on')
     parser.add_argument('--oppo-codec-write', action='store_true', help='advertise the codec write')
     parser.add_argument('--oppo-no-write', action='store_true', help='advertise no feature write')
+    parser.add_argument('--vivo', choices=['off', 'on'],
+                        help='serve the control channel of vivo TWS earbuds, game mode as given')
+    parser.add_argument('--vivo-drop', action='store_true', help='end the link at a game mode write')
+    parser.add_argument('--sony', choices=['off', 'on'],
+                        help='serve the control channel of Sony headphones, sound quality mode as given')
+    parser.add_argument('--sony-generation', choices=['v1', 'v2'], default='v2', help='the protocol generation')
+    parser.add_argument('--sony-silent', action='store_true', help='with --sony, answer nothing')
+    parser.add_argument('--sony-no-ldac', action='store_true', help='with --sony, never list LDAC')
+    parser.add_argument('--sony-restart', action='store_true',
+                        help='with --sony, ask to confirm a mode write, then drop the link and answer no page for 8 s')
+    parser.add_argument('--nothing', choices=['standard', 'lhdc', 'ldac'],
+                        help='serve the control channel of Nothing earbuds, hi-res codec setting as given')
+    parser.add_argument('--nothing-model', type=lambda s: int(s, 16), default=0xB171,
+                        help='with --nothing, the model code reported, in hex (default B171: LDAC and LHDC)')
+    parser.add_argument('--nothing-silent', action='store_true', help='with --nothing, answer nothing')
+    parser.add_argument('--nothing-no-codec', action='store_true', help='with --nothing, never list LDAC or LHDC V5')
+    parser.add_argument('--nothing-restart', action='store_true',
+                        help='with --nothing, drop the link after a write and answer no page for 8 s')
+    parser.add_argument('--soundcore', choices=['off', 'on'],
+                        help='serve the control channel of Soundcore earbuds, LDAC setting as given')
+    parser.add_argument('--soundcore-model', choices=['b3947', 'b3035', 'b3999'], default='b3947',
+                        help="the model's digits in the service UUID: how the setting is reported")
+    parser.add_argument('--soundcore-silent', action='store_true', help='with --soundcore, answer nothing')
+    parser.add_argument('--soundcore-no-ldac', action='store_true', help='with --soundcore, never list LDAC')
+    parser.add_argument('--soundcore-restart', action='store_true',
+                        help='with --soundcore, drop the link after a write and answer no page for 8 s')
+    parser.add_argument('--earfun', choices=list(EarfunEarbuds.VALUES),
+                        help='serve the serial port service of EarFun earbuds, codec setting as given')
+    parser.add_argument('--earfun-silent', action='store_true', help='with --earfun, answer nothing')
+    parser.add_argument('--earfun-no-ldac', action='store_true', help='with --earfun, never list LDAC')
+    parser.add_argument('--earfun-restart', action='store_true',
+                        help='with --earfun, drop the link at a codec write and answer no page for 8 s')
     parser.add_argument('--airpods', choices=sorted(AirPodsEarbuds.MODELS),
                         help="serve AirPods' control channel (L2CAP PSM 0x1001) as this model")
     parser.add_argument('--airpods-opens', action='store_true',

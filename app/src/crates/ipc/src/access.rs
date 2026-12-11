@@ -120,6 +120,8 @@ pub fn access(m: &Method) -> Access {
         | Method::AdapterDownloadFirmware { .. } => Open,
         Method::AdapterAssignWinusb { .. }
         | Method::AdapterRestoreDriver { .. }
+        // Enables, restarts or resets a device, or moves its driver
+        | Method::AdapterRepair { .. }
         // Raw commands to the chip
         | Method::AdapterProbe { .. }
         | Method::AdapterRunScript { .. } => Admin,

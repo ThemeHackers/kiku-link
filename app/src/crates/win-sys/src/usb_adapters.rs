@@ -21,12 +21,12 @@
 use std::time::{Duration, Instant};
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_DEVNODE_STATUS_FLAGS, CM_Get_Child, CM_Get_DevNode_PropertyW, CM_Get_DevNode_Status, CM_Get_Sibling, CM_PROB,
-    CR_SUCCESS, DIGCF_ALLCLASSES, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, DN_HAS_PROBLEM, HDEVINFO,
-    SETUP_DI_REGISTRY_PROPERTY, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA,
-    SPDRP_CLASS, SPDRP_COMPATIBLEIDS, SPDRP_DEVICEDESC, SPDRP_FRIENDLYNAME, SPDRP_HARDWAREID, SPDRP_MFG, SPDRP_SERVICE,
-    SetupDiCreateDeviceInfoList, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiEnumDeviceInterfaces,
-    SetupDiGetClassDevsW, SetupDiGetDeviceInstanceIdW, SetupDiGetDeviceInterfaceDetailW, SetupDiGetDevicePropertyW,
+    CM_Get_Child, CM_Get_DevNode_PropertyW, CM_Get_Sibling, CR_SUCCESS, DIGCF_ALLCLASSES, DIGCF_DEVICEINTERFACE,
+    DIGCF_PRESENT, HDEVINFO, SETUP_DI_REGISTRY_PROPERTY, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
+    SP_DEVINFO_DATA, SPDRP_CLASS, SPDRP_COMPATIBLEIDS, SPDRP_DEVICEDESC, SPDRP_FRIENDLYNAME, SPDRP_HARDWAREID,
+    SPDRP_LOWERFILTERS, SPDRP_MFG, SPDRP_SERVICE, SPDRP_UPPERFILTERS, SetupDiCreateDeviceInfoList,
+    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW,
+    SetupDiGetDeviceInstanceIdW, SetupDiGetDeviceInterfaceDetailW, SetupDiGetDevicePropertyW,
     SetupDiGetDeviceRegistryPropertyW, SetupDiOpenDeviceInfoW,
 };
 use windows::Win32::Devices::Properties::{
@@ -48,6 +48,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::core::{GUID, HSTRING, PCWSTR, w};
 
+use crate::device_health::{DevNodeStatus, UsbFunction};
 use crate::driver::{DriverInfo, DriverKind};
 
 /// Interface class / subclass / protocol of a USB device or interface
@@ -110,9 +111,26 @@ pub struct UsbDevice {
     /// WinUSB-bound devices only: interface 0, or why it could not be
     /// read ("open failed (error 5)" = another program uses the adapter)
     pub probe: Option<Result<InterfaceProbe, String>>,
+    /// Device Manager's status: started, restart pending, the problem code
+    /// (`problem_code` is its `problem`)
+    pub status: DevNodeStatus,
+    /// A composite device (`USB\COMPOSITE`): its functions (the `MI_xx`
+    /// children) with their own drivers; empty for other devices
+    pub functions: Vec<UsbFunction>,
 }
 
 impl UsbDevice {
+    /// A function of this composite device on WinUSB while the device
+    /// itself is not: WinUSB was given to one interface (Zadig's "List All
+    /// Devices" lists them) instead of the device BlueCaster opens (issue
+    /// #674). The first such function.
+    pub fn winusb_function(&self) -> Option<&UsbFunction> {
+        if self.driver_kind == DriverKind::WinUsb {
+            return None;
+        }
+        self.functions.iter().find(|f| f.driver_kind == DriverKind::WinUsb)
+    }
+
     /// The name to show: the product string the device reports, else
     /// FriendlyName / description. FriendlyName can be stale: a vendor
     /// driver's INF writes it and switching to WinUSB leaves it behind
@@ -380,16 +398,6 @@ pub fn parse_usb_class_id(id: &str) -> Option<UsbClass> {
     let subclass = u8::from_str_radix(parts.next()?.strip_prefix("SUBCLASS_")?, 16).ok()?;
     let protocol = u8::from_str_radix(parts.next()?.strip_prefix("PROT_")?, 16).ok()?;
     Some(UsbClass { class, subclass, protocol })
-}
-
-/// Device Manager's problem code of a present device node, None if it has
-/// none (or is not present)
-pub(crate) fn problem_code(devinst: u32) -> Option<u32> {
-    let mut status = CM_DEVNODE_STATUS_FLAGS::default();
-    let mut problem = CM_PROB::default();
-    // SAFETY: valid out pointers; an unknown devinst only returns an error.
-    let cr = unsafe { CM_Get_DevNode_Status(&mut status, &mut problem, devinst, 0) };
-    (cr == CR_SUCCESS && (status.0 & DN_HAS_PROBLEM.0) != 0).then_some(problem.0)
 }
 
 /// Interface 0 of a WinUSB device: its class and whether it has the HCI
@@ -695,8 +703,10 @@ impl DevInfoSet {
         let usb_class = compatible_ids.iter().find_map(|id| parse_usb_class_id(id));
         let composite = compatible_ids.iter().any(|id| id.eq_ignore_ascii_case(r"USB\COMPOSITE"));
         let function_classes = if composite { function_classes(data.DevInst) } else { Vec::new() };
+        let functions = if composite { crate::device_health::functions(data.DevInst) } else { Vec::new() };
         let probe =
             (probe_winusb && driver_kind == DriverKind::WinUsb && !path.is_empty()).then(|| probe_interface(&path));
+        let status = DevNodeStatus::of(data.DevInst);
         let device = UsbDevice {
             name: self
                 .registry_string(data, SPDRP_FRIENDLYNAME)
@@ -705,7 +715,7 @@ impl DevInfoSet {
             bus_reported_name: self.property_string(data, &DEVPKEY_Device_BusReportedDeviceDesc),
             manufacturer: self.registry_string(data, SPDRP_MFG).unwrap_or_default(),
             hardware_ids: self.registry_multi_sz(data, SPDRP_HARDWAREID),
-            problem_code: problem_code(data.DevInst),
+            problem_code: status.problem,
             instance_id,
             device_path: path,
             vid,
@@ -716,6 +726,8 @@ impl DevInfoSet {
             driver,
             driver_kind,
             probe,
+            status,
+            functions,
         };
         tracing::debug!(
             "usb_adapters: {} {:04X}:{:04X} {:?}: service {:?} ({:?}, {} {}), class {:?}, problem {:?}, \
@@ -734,6 +746,31 @@ impl DevInfoSet {
             device.probe,
             if device.looks_like_bluetooth() { "looks like Bluetooth" } else { "not Bluetooth by itself" }
         );
+        if device.looks_like_bluetooth() || !device.functions.is_empty() {
+            // VID:PID, flags, codes and services only: no instance ID
+            tracing::debug!(
+                "usb_adapters: {:04X}:{:04X} status: started {}, restart pending {}, problem {:?} (status 0x{:08X}); \
+                 functions [{}]",
+                device.vid,
+                device.pid,
+                device.status.started,
+                device.status.need_restart,
+                device.status.problem,
+                device.status.problem_status.unwrap_or(0),
+                device
+                    .functions
+                    .iter()
+                    .map(|f| format!(
+                        "MI_{:02X} {} {:?} problem {:?}",
+                        f.interface.unwrap_or(0xFF),
+                        f.driver.service,
+                        f.class.map(|c| c.to_string()),
+                        f.status.problem
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         Some(device)
     }
 
@@ -826,7 +863,12 @@ impl DevInfoSet {
 
     /// The driver that owns the device now (all fields empty if none)
     pub(crate) fn driver_info(&self, data: &SP_DEVINFO_DATA) -> DriverInfo {
+        let class_guid = if data.ClassGuid == GUID::zeroed() { String::new() } else { format_guid(&data.ClassGuid) };
         DriverInfo {
+            upper_filters: self.registry_multi_sz(data, SPDRP_UPPERFILTERS),
+            lower_filters: self.registry_multi_sz(data, SPDRP_LOWERFILTERS),
+            class_upper_filters: class_filters(&class_guid, "UpperFilters"),
+            class_lower_filters: class_filters(&class_guid, "LowerFilters"),
             service: self.registry_string(data, SPDRP_SERVICE).unwrap_or_default(),
             inf_name: self.property_string(data, &DEVPKEY_Device_DriverInfPath).unwrap_or_default(),
             inf_section: self.property_string(data, &DEVPKEY_Device_DriverInfSection).unwrap_or_default(),
@@ -834,9 +876,47 @@ impl DevInfoSet {
             provider: self.property_string(data, &DEVPKEY_Device_DriverProvider).unwrap_or_default(),
             description: self.property_string(data, &DEVPKEY_Device_DriverDesc).unwrap_or_default(),
             class_name: self.registry_string(data, SPDRP_CLASS).unwrap_or_default(),
-            class_guid: if data.ClassGuid == GUID::zeroed() { String::new() } else { format_guid(&data.ClassGuid) },
+            class_guid,
         }
     }
+}
+
+/// The filter drivers a setup class puts on all its devices (`value`:
+/// UpperFilters or LowerFilters of the class's key); none for no class
+fn class_filters(class_guid: &str, value: &str) -> Vec<String> {
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_MULTI_SZ, RegGetValueW};
+    if class_guid.is_empty() {
+        return Vec::new();
+    }
+    let key = HSTRING::from(format!(r"SYSTEM\CurrentControlSet\Control\Class\{class_guid}"));
+    let name = HSTRING::from(value);
+    let mut size = 0u32;
+    // SAFETY: size query: no data buffer, valid out pointer.
+    let err =
+        unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, &key, &name, RRF_RT_REG_MULTI_SZ, None, None, Some(&mut size)) };
+    if err != ERROR_SUCCESS || size == 0 || size > 64 * 1024 {
+        return Vec::new();
+    }
+    let mut data = vec![0u16; (size as usize).div_ceil(2) + 1];
+    let mut got = (data.len() * 2) as u32;
+    // SAFETY: `data` holds `got` bytes.
+    let err = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            &key,
+            &name,
+            RRF_RT_REG_MULTI_SZ,
+            None,
+            Some(data.as_mut_ptr().cast()),
+            Some(&mut got),
+        )
+    };
+    if err != ERROR_SUCCESS {
+        return Vec::new();
+    }
+    data.truncate((got as usize).div_ceil(2));
+    parse_multi_sz(&data)
 }
 
 #[cfg(test)]
@@ -912,6 +992,8 @@ mod tests {
             driver_kind: DriverKind::None,
             problem_code: None,
             probe: None,
+            status: DevNodeStatus::default(),
+            functions: vec![],
         };
         // Nothing known, the vendor class (a BT400): may be an adapter
         assert!(!d.other_class());
@@ -963,6 +1045,8 @@ mod tests {
             driver_kind: DriverKind::WinUsb,
             problem_code: None,
             probe: None,
+            status: DevNodeStatus::default(),
+            functions: vec![],
         };
         // A USB-C Billboard Device, on WinUSB by Windows: it only looks
         // like an adapter, and says it is something else
@@ -1038,6 +1122,8 @@ mod tests {
             driver,
             problem_code: Some(31),
             probe: None,
+            status: DevNodeStatus::default(),
+            functions: vec![],
         };
         assert_eq!(d.driver_kind, DriverKind::Bluetooth);
         assert!(d.looks_like_bluetooth());
@@ -1051,6 +1137,48 @@ mod tests {
         (d.vid, d.pid) = parse_vid_pid(&d.instance_id).unwrap();
         d.problem_code = Some(43);
         assert!(d.unreadable());
+    }
+
+    /// MediaTek's composite adapter (issue #674): WinUSB given to its first
+    /// function while the device stays on usbccgp
+    #[test]
+    fn winusb_on_a_function_instead_of_the_device() {
+        let function = |mi: u8, service: &str| UsbFunction {
+            instance_id: format!(r"USB\VID_0E8D&PID_0616&MI_{mi:02X}\7&1&0&000{mi}"),
+            interface: Some(mi),
+            class: Some(UsbClass::BLUETOOTH),
+            driver: DriverInfo { service: service.into(), ..Default::default() },
+            driver_kind: DriverKind::classify(service, ""),
+            status: DevNodeStatus::default(),
+        };
+        let mut d = UsbDevice {
+            instance_id: r"USB\VID_0E8D&PID_0616\000000000".into(),
+            device_path: String::new(),
+            vid: 0x0E8D,
+            pid: 0x0616,
+            name: String::new(),
+            bus_reported_name: None,
+            manufacturer: String::new(),
+            hardware_ids: vec![],
+            compatible_ids: vec![r"USB\COMPOSITE".into()],
+            usb_class: None,
+            function_classes: vec![UsbClass::BLUETOOTH],
+            driver: DriverInfo { service: "usbccgp".into(), ..Default::default() },
+            driver_kind: DriverKind::Other,
+            problem_code: None,
+            probe: None,
+            status: DevNodeStatus::default(),
+            functions: vec![function(0, "BTHUSB"), function(1, "BTHUSB")],
+        };
+        // As Windows sets it up: no confusion
+        assert_eq!(d.winusb_function(), None);
+        // WinUSB on MI_00
+        d.functions[0] = function(0, "WinUSB");
+        assert_eq!(d.winusb_function().and_then(|f| f.interface), Some(0));
+        // The device itself on WinUSB has no functions any more; if a stale
+        // list said otherwise, the device is what counts
+        d.driver_kind = DriverKind::WinUsb;
+        assert_eq!(d.winusb_function(), None);
     }
 
     /// Read-only enumeration; WinUSB devices in use (e.g. by v1) are only

@@ -356,7 +356,7 @@ BlueCaster sigue ejecutándose en la bandeja del sistema, con o sin la ventana.
 
 - **Haga clic con el botón izquierdo** en el icono de la bandeja para abrir el panel desplegable: el dispositivo y su estado, **Conectar** / **Desconectar**, el volumen, el selector de dispositivos, el códec, la calidad del enlace y **Abrir BlueCaster**. Pulse Esc o haga clic fuera para ocultar el panel.
 - **Haga clic con el botón derecho** para abrir el menú: **Abrir BlueCaster**, los 10 primeros dispositivos (haga clic en uno para conectarlo), los modos de **Control de ruido** mientras transmite a unos AirPods, **Desconectar** y **Salir**.
-- Mientras transmite a un dispositivo, el icono de la bandeja muestra el nivel de batería del dispositivo como número. Si el dispositivo no informa del nivel de batería, se mantiene el icono de BlueCaster.
+- En el modo de desarrollador, active **Desarrollador > Funciones > Mostrar el nivel de batería en el icono de la bandeja** para mostrar como número el nivel de batería del dispositivo al que se transmite. Si el dispositivo no informa del nivel de batería, se mantiene el icono de BlueCaster.
 
 ### Dónde se abre el panel desplegable {#flyout-position}
 
@@ -701,6 +701,7 @@ Puede faltar un códec porque los auriculares también están conectados a un te
 
 - Un PC cuyo Bluetooth integrado siga emparejado con los auriculares también cuenta como otro dispositivo.
 - Los auriculares Sony como los WH-1000XM4 no ofrecen LDAC mientras **Conectar a 2 dispositivos simultáneamente** está activado. Desactívelo en la aplicación Sony Sound Connect. Algunos modelos, como los WH-1000XM6, admiten LDAC junto con multipunto.
+- Los auriculares de algunos fabricantes solo ofrecen un códec después de activarlo en la aplicación del fabricante, o solo mientras están conectados a un único dispositivo. Con auriculares Sony, Soundcore, Nothing, EarFun y Xiaomi, **Inicio** muestra encima de las tarjetas de dispositivos qué aplicación conviene revisar.
 - La aplicación de los auriculares necesita su propio enlace, desde el teléfono o desde el Bluetooth integrado de este PC. Mientras ese enlace está activo, los cambios de códec pueden tardar más o fallar. [EncoDeck](works-with) usa en su lugar el propio enlace de BlueCaster.
 
 ### Frecuencia de muestreo
@@ -805,6 +806,7 @@ Qué se necesita:
 
 - Un adaptador Bluetooth USB con **Bluetooth 5.2 o posterior que admita canales isócronos (ISO)**, con WinUSB. Un adaptador sin ISO muestra «adapter does not support LE Audio (no ISO buffers)».
 - Auriculares compatibles con LE Audio. Algunos necesitan que se active antes LE Audio en su propia aplicación.
+- Auriculares vivo: BlueCaster activa una vez el modo de juego para buscar LE Audio. Si no aparece LE Audio, BlueCaster restablece el ajuste anterior del modo de juego.
 
 Cómo usarlo:
 

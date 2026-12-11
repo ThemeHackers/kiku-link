@@ -24,10 +24,10 @@ use bt_host::chips::{self, ChipVendor};
 use bt_host::{HeadsetMic, LinkStats};
 use ipc::{
     AdapterInfo, AdapterState, AdapterStatus, AudioApp, AudioDevice, CaptureState, DevLog, DevOverrides, Device,
-    DiagInfo, DriverKind, ErrorInfo, Event, FirmwareFile, LeStreamInfo, LinkTotals, LoaderStatus, Method, MixerApp,
-    Msg, NearbyLeDevice, OtherRadio, ProbeResult, Profile, ReceiverConnection, ReceiverState, ScriptCheck,
-    ScriptResult, Settings, SettingsApplied, SharedRadioLink, SharedRadioPeer, SharedRadioStatus, SharedRadioTransit,
-    Snapshot, SourceInfo, StreamState, StreamStatus, UpdateState, WifiAccessPoint, WindowsPairedDevice,
+    DriverKind, ErrorInfo, Event, FirmwareFile, LeStreamInfo, LinkTotals, LoaderStatus, Method, MixerApp, Msg,
+    NearbyLeDevice, OtherRadio, ProbeResult, Profile, ReceiverConnection, ReceiverState, ScriptCheck, ScriptResult,
+    Settings, SettingsApplied, SharedRadioLink, SharedRadioPeer, SharedRadioStatus, SharedRadioTransit, Snapshot,
+    SourceInfo, StreamState, StreamStatus, UpdateState, WifiAccessPoint, WindowsPairedDevice,
 };
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -560,6 +560,8 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             keep_bitrate_on_slow_link: s.dev_overrides.keep_bitrate_on_slow_link,
             auto_mic_tick_poll: s.dev_overrides.auto_mic_tick_poll,
             abr_extended: s.dev_overrides.abr_extended,
+            controller_media_max: s.dev_overrides.controller_media_max,
+            silence_behind: s.dev_overrides.silence_behind,
         },
         dev_vendors: s
             .dev_vendors
@@ -599,6 +601,9 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_rtn_p_to_c: s.dev_debug.le_rtn_p_to_c,
             le_interleaved: s.dev_debug.le_interleaved,
             le_buffer_margin: s.dev_debug.le_buffer_margin,
+            le_short_prefill: s.dev_debug.le_short_prefill,
+            le_buffer_trim: s.dev_debug.le_buffer_trim,
+            le_send_lead: s.dev_debug.le_send_lead,
             le_realign_off: s.dev_debug.le_realign_off,
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
             le_media_preset: s.dev_debug.le_media_preset.clone(),
@@ -689,6 +694,9 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.le_rtn_p_to_c = b.le_rtn_p_to_c;
     d.le_interleaved = b.le_interleaved;
     d.le_buffer_margin = b.le_buffer_margin;
+    d.le_short_prefill = b.le_short_prefill;
+    d.le_buffer_trim = b.le_buffer_trim;
+    d.le_send_lead = b.le_send_lead;
     d.le_realign_off = b.le_realign_off;
     d.le_mic_preset.clone_from(&b.le_mic_preset);
     d.le_media_preset.clone_from(&b.le_media_preset);
@@ -706,6 +714,7 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     // Only shows the screen; turning the tool on needs an administrator
     // (sink.start)
     f.a2dp_sink = b.a2dp_sink;
+    f.tray_battery = b.tray_battery;
     m
 }
 
@@ -823,6 +832,8 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         keep_bitrate_on_slow_link: s.dev_overrides.keep_bitrate_on_slow_link,
         auto_mic_tick_poll: s.dev_overrides.auto_mic_tick_poll,
         abr_extended: s.dev_overrides.abr_extended,
+        controller_media_max: s.dev_overrides.controller_media_max.min(codec::dev::CONTROLLER_MEDIA_MAX),
+        silence_behind: s.dev_overrides.silence_behind,
     };
     // Known vendors and options only, defaults left out
     c.dev_vendors = s
@@ -867,6 +878,9 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_rtn_p_to_c: s.dev_debug.le_rtn_p_to_c.map(|r| r.min(15)),
         le_interleaved: s.dev_debug.le_interleaved,
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
+        le_short_prefill: s.dev_debug.le_short_prefill,
+        le_buffer_trim: s.dev_debug.le_buffer_trim,
+        le_send_lead: s.dev_debug.le_send_lead.min(bt_host::SEND_LEAD_MAX),
         le_realign_off: s.dev_debug.le_realign_off,
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
         le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
@@ -986,7 +1000,7 @@ fn vendor_note(vendor: ChipVendor, vid: u16, pid: u16) -> Option<Msg> {
         ChipVendor::Qualcomm => "firmware.vendor_qualcomm",
         // Chips whose firmware comes from Realtek's Windows driver: the
         // RTL8852BD's note names it, the others' (RTL8922A, RTL8852BT) not
-        ChipVendor::Realtek => match bt_host::realtek_btnic::chip(vid, pid) {
+        ChipVendor::Realtek => match bt_host::realtek_btnic::adapter_chip(vid, pid) {
             Some(("RTL8852BD", _)) => "firmware.vendor_realtek_driver",
             Some(_) => "firmware.vendor_realtek_driver_other",
             None => return None,
@@ -995,9 +1009,6 @@ fn vendor_note(vendor: ChipVendor, vid: u16, pid: u16) -> Option<Msg> {
     };
     Some(Msg::new(key))
 }
-
-/// Device Manager's "Windows cannot start this device until it restarts"
-const CM_PROB_NEED_RESTART: u32 = 14;
 
 /// LE Audio of the adapter BlueCaster uses (AdapterState::le_audio): the
 /// running stack's, else what a stack found out on the first WinUSB adapter
@@ -1017,7 +1028,7 @@ fn active_adapter(vid: u16, pid: u16, instance: Option<&str>, adapters: &[Adapte
         .find(|a| instance.is_some_and(|i| a.instance_id.eq_ignore_ascii_case(i)))
         .or_else(|| adapters.iter().filter(same).find(|a| a.driver == DriverKind::Winusb))
         .or_else(|| adapters.iter().find(same));
-    let realtek_driver_chip = || bt_host::realtek_btnic::chip(vid, pid).map(|(chip, _)| chip.to_owned());
+    let realtek_driver_chip = || bt_host::realtek_btnic::adapter_chip(vid, pid).map(|(chip, _)| chip.to_owned());
     match listed {
         Some(a) => ipc::ActiveAdapter {
             display_name: a.display_name.clone(),
@@ -1072,18 +1083,30 @@ fn windows_paired() -> Vec<String> {
 }
 
 /// A radio Windows' Bluetooth has switched on while BlueCaster has an adapter of
-/// its own (WinUSB): Windows' list of paired devices is one for all radios
+/// its own (WinUSB): Windows' list of paired devices is one for all radios.
+/// Not the virtual controller of Adapter > Share with Windows: that radio
+/// is BlueCaster's own adapter.
 fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
     if !adapters.iter().any(|a| a.driver == DriverKind::Winusb) {
         return None;
     }
-    let radio = win_sys::bt_radios::radios().into_iter().find(|r| !r.name.is_empty())?;
+    let radio = win_sys::bt_radios::radios()
+        .into_iter()
+        .find(|r| !r.name.is_empty() && !bluecaster_core::environment::shared_radio_controller(r))?;
     if win_sys::bt_radios::switched_on() == Some(false) {
         return None;
     }
     let paired =
         win_sys::bt_paired::paired_devices().is_ok_and(|list| list.iter().any(|d| d.remembered || d.authenticated));
     Some(OtherRadio { name: radio.name, paired })
+}
+
+/// The WinUSB adapters that share a USB hub with a 2.4 GHz receiver
+/// (AdapterState::near_receiver)
+fn near_receiver(adapters: &[AdapterInfo]) -> Vec<String> {
+    let winusb: Vec<String> =
+        adapters.iter().filter(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone()).collect();
+    bluecaster_core::environment::adapters_near_receiver(&winusb)
 }
 
 /// What Windows' Bluetooth tells about an adapter: its radio while Windows
@@ -1113,14 +1136,86 @@ fn windows_radio(
         .or_else(|| win_sys::bt_radios::device_radio(instance_id))
 }
 
+/// What keeps a listed adapter from working (AdapterInfo::health), with
+/// what the core knows besides Device Manager's state: another radio
+/// Windows runs, the stack refused its interface, a repair that did not
+/// help. An adapter that works ends what a repair left.
+fn adapter_health(
+    d: &win_sys::usb_adapters::UsbDevice,
+    radios: &[win_sys::bt_radios::WindowsRadio],
+    packages: Option<&ipc::AdapterDriverPackages>,
+) -> Option<ipc::AdapterHealth> {
+    use bluecaster_core::adapter_health::Facts;
+    let id = d.instance_id.as_str();
+    // A restore that Zadig's package undid: until the package is gone or
+    // the adapter is off WinUSB
+    let on_winusb = d.driver_kind == win_sys::driver::DriverKind::WinUsb;
+    let generated = packages.is_some_and(|p| !p.generated.is_empty());
+    if crate::driver::restore_left(id) && !(on_winusb && generated) && packages.is_some() {
+        crate::driver::set_restore_left(id, false);
+    }
+    let claim_failed = matches!(
+        hci_transport::usb::last_open_failure(),
+        Some(hci_transport::usb::OpenFailure::Claim { instance_id, refusal, .. })
+            if instance_id.eq_ignore_ascii_case(id) && refusal != hci_transport::usb::OpenRefusal::Busy
+    );
+    let memo = crate::driver::repair_memo(id);
+    let facts = Facts {
+        other_radio: radios.iter().any(|r| !r.on_device(id)),
+        claim_failed,
+        repair_failed: memo.is_some(),
+        generated_left: crate::driver::restore_left(id) && generated,
+        ..Facts::of(d)
+    };
+    let (health, over) = with_memo(memo, &facts, d.driver_kind == win_sys::driver::DriverKind::WinUsb);
+    if over {
+        crate::driver::forget_repair(id);
+    }
+    health
+}
+
+/// [`adapter_health`]'s rule for what a repair left: the health to show and
+/// whether the memo is over. An assignment that needs Windows restarted (or
+/// the adapter replugged) says so, whatever Device Manager shows
+/// meanwhile, until the adapter runs on WinUSB; a repair that did not help
+/// is over once the adapter runs.
+fn with_memo(
+    memo: Option<crate::driver::RepairMemo>,
+    facts: &bluecaster_core::adapter_health::Facts,
+    on_winusb: bool,
+) -> (Option<ipc::AdapterHealth>, bool) {
+    use crate::driver::RepairMemo;
+    use bluecaster_core::adapter_health::assess;
+    let runs = facts.status.working() && facts.winusb_function.is_none() && !facts.claim_failed;
+    let forced =
+        |key: &str| ipc::AdapterHealth { issue: ipc::AdapterIssue::RestartPending, message: Msg::new(key), fix: None };
+    match memo {
+        None => (assess(facts), false),
+        Some(RepairMemo::Reboot | RepairMemo::Replug) if runs && on_winusb => (None, true),
+        Some(RepairMemo::Reboot) => (Some(forced("error.adapter_reboot")), false),
+        Some(RepairMemo::Replug) => (Some(forced("error.adapter_replug")), false),
+        Some(RepairMemo::Failed) if runs => (None, true),
+        Some(RepairMemo::Failed) => (assess(facts), false),
+    }
+}
+
 /// The adapters, and whether one seems hung (AdapterState::hung). `busy`:
-/// the adapters a stack has open (Service::adapters_in_use)
-fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: &[String]) -> (Vec<AdapterInfo>, bool) {
+/// the adapters a stack has open (Service::adapters_in_use); None opens
+/// no adapter to read its address (the read-only tests on a PC)
+fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[String]>) -> (Vec<AdapterInfo>, bool) {
     use bluecaster_core::adapter::Known;
     let radios = win_sys::bt_radios::radios();
     let (adapters, unreadable) = bluecaster_core::adapter::scan(false, settings.adapter_filter_on());
+    // What this PC's driver packages tell of each (once they are read)
+    let packages: Vec<Option<ipc::AdapterDriverPackages>> =
+        adapters.iter().map(|a| crate::driver::driver_packages(config_dir, &a.device)).collect();
+    // What keeps each adapter from working, before `radios` is taken apart
+    let health: Vec<Option<ipc::AdapterHealth>> =
+        adapters.iter().zip(&packages).map(|(a, p)| adapter_health(&a.device, &radios, p.as_ref())).collect();
     // An adapter nothing has open tells its address itself (issue #786)
-    bluecaster_core::adapter::read_free_addresses(config_dir, &adapters, busy);
+    if let Some(busy) = busy {
+        bluecaster_core::adapter::read_free_addresses(config_dir, &adapters, busy);
+    }
     // Two of one model: the address an earlier version kept per VID:PID
     // is not known to be either's
     let alone = |a: &bluecaster_core::adapter::Adapter| {
@@ -1156,7 +1251,9 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: &[String]) ->
     let list: Vec<AdapterInfo> = adapters
         .iter()
         .zip(radios)
-        .map(|(a, radio)| {
+        .zip(health)
+        .zip(packages)
+        .map(|(((a, radio), health), driver_packages)| {
             let (vid, pid) = (a.device.vid, a.device.pid);
             // What Windows' radio of this very device reads now, else what
             // it, a stack of BlueCaster or the adapter itself told before
@@ -1193,18 +1290,45 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: &[String]) ->
             // Realtek's Windows driver's firmware comes first, with no config
             // file (issue #86): no download is asked for then. Custom
             // firmware: the folder's files as before.
-            let driver_path = files.as_ref().and_then(|(fw, _)| bluecaster_core::adapter::realtek_driver_firmware(fw));
+            // Another chip of BTstack's table without its files in the folder:
+            // the patch of its own driver package, found by its content
+            let driver_path = files.as_ref().and_then(|(fw, _)| {
+                bluecaster_core::adapter::realtek_driver_firmware(fw).or_else(|| {
+                    check
+                        .as_ref()
+                        .is_some_and(|c| !c.present && settings.realtek_package_patch(fw))
+                        .then(|| bt_host::realtek_btnic::own_package_firmware_if_ready(fw, vid, pid))
+                        .flatten()
+                })
+            });
             let driver_fw = driver_path.as_ref().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
             let from_driver = driver_fw.is_some() && !settings.realtek_custom_firmware;
+            // Another vendor's loader: whether its firmware is there now
+            // What to do while it is missing goes by the driver facts
+            // (driver_packages): install the vendor's driver, or a version
+            // of it that has the file
+            let driver_installed = driver_packages.as_ref().map(|p| p.vendor_driver != ipc::VendorDriver::NotInstalled);
+            let firmware_source = bt_host::firmware_pick::preflight(vendor, vid, pid, &paths::firmware_dir(config_dir))
+                .map(|p| firmware_source(&p, vendor, driver_installed));
             // The driver's firmware and its version (issue #86): Realtek's
-            // as found now, other vendors' as their loader last read it
+            // and the other vendors' as found now, else as their loader
+            // last read it
             let driver_firmware = match (&driver_fw, &driver_path) {
                 (Some(name), Some(path)) if from_driver => Some(ipc::DriverFirmware {
                     files: vec![name.clone()],
                     version: bt_host::driver_package_version(path),
+                    package: bt_host::driver_package_inf(path),
                 }),
                 _ if driver_fw.is_some() => None,
-                _ => remembered.driver_firmware,
+                _ => match &firmware_source {
+                    Some(s) if s.available && !s.folder => Some(ipc::DriverFirmware {
+                        files: s.files.clone(),
+                        version: s.version.clone(),
+                        package: s.package.clone(),
+                    }),
+                    Some(s) if s.available => None,
+                    _ => remembered.driver_firmware,
+                },
             };
             if let Some(name) = driver_fw.as_ref().filter(|_| from_driver) {
                 check = Some(chips::FirmwareCheck { present: true, invalid_file: None });
@@ -1227,7 +1351,8 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: &[String]) ->
                 firmware_driver: driver_fw.is_some(),
                 firmware_invalid: check.and_then(|c| c.invalid_file),
                 vendor_note: vendor_note(vendor, vid, pid),
-                restart_needed: a.device.problem_code == Some(CM_PROB_NEED_RESTART),
+                restart_needed: a.device.status.restart_pending()
+                    || health.as_ref().is_some_and(|h| h.issue == ipc::AdapterIssue::RestartPending),
                 le_audio: remembered.le_audio,
                 address: remembered.address,
                 // The running firmware's: on WinUSB BlueCaster's own read
@@ -1248,6 +1373,10 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: &[String]) ->
                     a.device.bus_reported_name.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned)
                 }),
                 driver_firmware,
+                problem_code: a.device.status.problem,
+                health,
+                driver_packages,
+                firmware_source,
             }
         })
         .collect();
@@ -1258,6 +1387,24 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: &[String]) ->
             bluecaster_core::adapter::used_before(config_dir),
         );
     (list, hung)
+}
+
+/// Whether `new` tells more of the adapters than `old` by what the driver
+/// packages give: another adapter, a chip named by its package (vendor,
+/// name, Realtek chip, note), the driver facts, the firmware's source
+fn packages_changed_list(old: &[AdapterInfo], new: &[AdapterInfo]) -> bool {
+    let facts = |a: &AdapterInfo| {
+        (
+            a.instance_id.to_ascii_lowercase(),
+            a.vendor.clone(),
+            a.display_name.clone(),
+            a.realtek_chip.clone(),
+            a.vendor_note.clone(),
+            a.driver_packages.clone(),
+            a.firmware_source.clone(),
+        )
+    };
+    old.len() != new.len() || old.iter().zip(new).any(|(a, b)| facts(a) != facts(b))
 }
 
 // What a new adapter list tells about the firmware against the last one
@@ -1276,6 +1423,12 @@ fn firmware_change(old: &[AdapterInfo], new: &[AdapterInfo]) -> FirmwareChange {
         if a.firmware_present == Some(true) && before.is_some_and(|o| o.firmware_present == Some(false)) {
             change.fixed = true;
         }
+        // Another vendor's firmware, there now (its driver installed, its
+        // files put in the folder)
+        let available = |o: &AdapterInfo| o.firmware_source.as_ref().map(|s| s.available || s.optional);
+        if available(a) == Some(true) && before.is_some_and(|o| available(o) == Some(false)) {
+            change.fixed = true;
+        }
         if let Some(file) = &a.firmware_invalid
             && before.is_none_or(|o| o.firmware_invalid.as_ref() != Some(file))
         {
@@ -1285,13 +1438,34 @@ fn firmware_change(old: &[AdapterInfo], new: &[AdapterInfo]) -> FirmwareChange {
     change
 }
 
+/// What the Adapters screen and the reports take of a firmware check before
+/// the start (bt_host::firmware_pick::preflight)
+fn firmware_source(
+    p: &bt_host::firmware_pick::Preflight,
+    vendor: ChipVendor,
+    driver_installed: Option<bool>,
+) -> ipc::FirmwareSource {
+    let mut s = ipc::FirmwareSource {
+        available: p.available,
+        folder: p.folder,
+        files: p.files.clone(),
+        package: p.package.clone(),
+        version: p.version.clone(),
+        rejected_in_folder: p.rejected.iter().filter(|r| r.folder).map(|r| r.file.clone()).collect(),
+        optional: p.optional,
+        summary: p.summary(),
+        remedy: None,
+    };
+    let folder_family = vendor == ChipVendor::Intel;
+    s.remedy = bluecaster_core::preflight_remedy(vendor.name(), folder_family, &s, driver_installed)
+        .map(|m| Msg { key: m.key.into(), args: m.args });
+    s
+}
+
 /// The log line of v1 check_firmware_present for each file found invalid
-fn warn_invalid_firmware(config_dir: &Path, invalid: &[(String, String)]) {
+fn warn_invalid_firmware(invalid: &[(String, String)]) {
     for (adapter, file) in invalid {
-        tracing::warn!(
-            "{adapter}: {file} in {} is not a Realtek firmware file (a saved web page?)",
-            config_dir.display()
-        );
+        tracing::warn!("{adapter}: {file} in the firmware folder is not a Realtek firmware file (a saved web page?)");
     }
 }
 
@@ -2175,6 +2349,13 @@ fn connected_balloon(lang: &str, device: Option<&str>, stream: &StreamStatus) ->
     Some(BalloonRequest { title, text: lines.join("\n"), url: None })
 }
 
+/// The battery level the tray icon shows as a number: while streaming, and
+/// only with Developer > Features > Battery level on the tray icon (the
+/// tooltip's battery line does not depend on it)
+fn tray_battery(battery: Option<u8>, streaming: bool, settings: &ipc::Settings) -> Option<u8> {
+    battery.filter(|_| streaming && settings.developer_mode && settings.dev_features.tray_battery)
+}
+
 /// The tray icon's tooltip while streaming: "BlueCaster - Streaming (WH-1000XM4)"
 /// and one line each for the codec and the battery
 fn tray_tooltip(base: &str, device: Option<&str>, lines: &[String]) -> String {
@@ -2792,14 +2973,15 @@ impl CoreState {
         let legacy = settings.legacy_max_media_payload();
         let profiles: Vec<Profile> = profiles::load(&dir).iter().map(|p| to_ipc_profile(p, legacy)).collect();
         let active = Some(settings.last_profile.clone()).filter(|n| profiles.iter().any(|p| &p.name == n));
-        let (adapters, hung) = adapter_infos(&dir, &settings, &service.adapters_in_use());
-        warn_invalid_firmware(&dir, &firmware_change(&[], &adapters).invalid);
+        let (adapters, hung) = adapter_infos(&dir, &settings, Some(&service.adapters_in_use()));
+        warn_invalid_firmware(&firmware_change(&[], &adapters).invalid);
         let service_mode = paths::service_mode();
         let snapshot = Snapshot {
             adapter: AdapterState {
                 status: AdapterStatus::Stopped,
                 le_audio: le_audio_now(service.le_audio_supported(), &adapters),
                 other_radio: other_radio(&adapters),
+                near_receiver: near_receiver(&adapters),
                 adapters,
                 error: None,
                 rom_firmware: false,
@@ -2882,7 +3064,33 @@ impl CoreState {
             balloon,
         });
         state.update_tray();
+        // A read of the driver packages that ends later (the first after
+        // Windows started takes a while) can name unlisted adapters' chips:
+        // the list anew then, through the state's own events
+        let weak = Arc::downgrade(&state);
+        bt_host::driver_package::on_read(move || {
+            if let Some(state) = weak.upgrade() {
+                state.driver_packages_read();
+            }
+        });
+        // ... also one that ended before the listener was there
+        if bt_host::driver_package::this_pc_if_ready().is_some() {
+            state.driver_packages_read();
+        }
         state
+    }
+
+    /// The driver packages were read (bt_host::driver_package::on_read):
+    /// the adapters anew when that changed what the list tells (a chip
+    /// named by its package, the driver facts, the firmware's source).
+    /// Compared without opening an adapter; published as any refresh.
+    fn driver_packages_read(&self) {
+        let (_, s) = self.snapshot();
+        let (list, _) = adapter_infos(&self.config_dir(), &self.service.settings(), None);
+        if packages_changed_list(&s.adapter.adapters, &list) {
+            tracing::info!("driver packages read: the adapter list tells more now");
+            self.refresh_adapters();
+        }
     }
 
     pub fn config_dir(&self) -> PathBuf {
@@ -3107,7 +3315,7 @@ impl CoreState {
             language: lang,
             noise_modes: buds.map(|b| b.noise_modes.clone()).unwrap_or_default(),
             noise: buds.and_then(|b| b.noise),
-            battery: s.stream.battery.filter(|_| streaming),
+            battery: tray_battery(s.stream.battery, streaming, &s.settings),
         });
     }
 
@@ -3335,7 +3543,7 @@ impl CoreState {
                 }
                 // The stack runs once anything connected
                 let adapter_status = match state {
-                    CoreStreamState::Error if m.key.starts_with("error.btstack") => Some(AdapterStatus::Error),
+                    CoreStreamState::Error if bluecaster_core::is_start_error(m.key) => Some(AdapterStatus::Error),
                     CoreStreamState::Streaming => Some(AdapterStatus::Ready),
                     _ => None,
                 };
@@ -3913,11 +4121,13 @@ impl CoreState {
     /// now that was missing or invalid
     fn list_adapters(&self) -> (Vec<AdapterInfo>, bool) {
         let (_, s) = self.snapshot();
-        let (list, hung) = adapter_infos(&self.config_dir(), &self.service.settings(), &self.service.adapters_in_use());
+        let (list, hung) =
+            adapter_infos(&self.config_dir(), &self.service.settings(), Some(&self.service.adapters_in_use()));
         let change = firmware_change(&s.adapter.adapters, &list);
-        warn_invalid_firmware(&paths::firmware_dir(&self.config_dir()), &change.invalid);
+        warn_invalid_firmware(&change.invalid);
         let le_audio = le_audio_now(self.service.le_audio_supported(), &list);
         let other_radio = other_radio(&list);
+        let near_receiver = near_receiver(&list);
         // What the new list tells about the adapter in use
         let active = s
             .adapter
@@ -3930,6 +4140,7 @@ impl CoreState {
             other_radio,
             hung,
             active,
+            near_receiver,
             ..s.adapter
         }));
         (list, change.fixed)
@@ -3969,7 +4180,7 @@ impl CoreState {
         if s.adapter.status == AdapterStatus::Error {
             self.publish(Event::Adapter(AdapterState { status: AdapterStatus::Stopped, error: None, ..s.adapter }));
         }
-        if s.stream.state == StreamState::Error && s.stream.message.key.starts_with("error.btstack") {
+        if s.stream.state == StreamState::Error && bluecaster_core::is_start_error(&s.stream.message.key) {
             self.publish(Event::Stream(StreamStatus {
                 message: Msg::new("status.ready"),
                 profile: s.stream.profile,
@@ -5132,7 +5343,10 @@ impl CoreState {
                         me.publish(Event::LeScanning(false));
                     }
                     me.publish(Event::Scanning(false));
-                    let found = r.map_err(|m| ErrorInfo { code: "adapter.init_failed".into(), message: msg(&m) })?;
+                    let found = r.map_err(|m| {
+                        let message = msg(&m);
+                        ErrorInfo { code: bluecaster_core::adapter_health::init_error_code(&message).into(), message }
+                    })?;
                     let (scanned, hid) = split_scan(&found);
                     let list = saved_devices(&me.config_dir(), &scanned, &me.service.device_codecs());
                     me.publish(Event::Devices(list.clone()));
@@ -5723,8 +5937,13 @@ impl CoreState {
             Method::AdapterAssignWinusb { instance_id } => {
                 blocking(Box::new(move |me| crate::driver::assign(me, &instance_id))).await
             }
-            Method::AdapterRestoreDriver { instance_id } => {
-                blocking(Box::new(move |me| crate::driver::restore(me, &instance_id))).await
+            Method::AdapterRestoreDriver { instance_id, remove_packages } => {
+                let packages = remove_packages.unwrap_or_default();
+                blocking(Box::new(move |me| crate::driver::restore(me, &instance_id, &packages))).await
+            }
+            Method::AdapterRepair { instance_id, action, remove_packages } => {
+                let packages = remove_packages.unwrap_or_default();
+                blocking(Box::new(move |me| crate::driver::repair(me, &instance_id, action, &packages))).await
             }
             Method::AdapterWindowsDevices { instance_id } => {
                 // Only the adapters listed: the ID names a device node to walk
@@ -5974,7 +6193,7 @@ impl CoreState {
             Method::DiagInfo(params) => {
                 let mask = params.and_then(|p| p.mask).unwrap_or(true);
                 // Lists the USB adapters: off the runtime
-                blocking(Box::new(move |me| Ok(json(&DiagInfo { text: crate::diag_text(me, mask) })))).await
+                blocking(Box::new(move |me| Ok(json(&crate::diag_info(me, mask))))).await
             }
             Method::DiagWifiScan => {
                 // Waits for the scan: off the runtime
@@ -6460,6 +6679,10 @@ mod tests {
             bt_version: None,
             windows_name: None,
             driver_firmware: None,
+            problem_code: None,
+            health: None,
+            driver_packages: None,
+            firmware_source: None,
         }
     }
 
@@ -6627,7 +6850,7 @@ mod tests {
     fn list_adapter_infos() {
         let dir = std::env::temp_dir().join(format!("bluecaster-adapter-infos-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (list, hung) = adapter_infos(&dir, &CoreSettings::default(), &[]);
+        let (list, hung) = adapter_infos(&dir, &CoreSettings::default(), None);
         println!("hung adapter: {hung}");
         for a in list {
             println!(
@@ -6636,6 +6859,87 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_read_of_the_driver_packages_lists_the_adapters_anew_when_it_tells_more() {
+        let unknown =
+            AdapterInfo { vendor: "Unknown".into(), display_name: "0x1234:0x0001".into(), ..rtl("a", None, None) };
+        let named =
+            AdapterInfo { vendor: "Realtek".into(), display_name: "Realtek RTL8852BU".into(), ..unknown.clone() };
+        assert!(packages_changed_list(std::slice::from_ref(&unknown), std::slice::from_ref(&named)));
+        // The driver facts once read
+        let facts = AdapterInfo { driver_packages: Some(ipc::AdapterDriverPackages::default()), ..unknown.clone() };
+        assert!(packages_changed_list(std::slice::from_ref(&unknown), std::slice::from_ref(&facts)));
+        // Nothing new (an address read meanwhile is not the packages')
+        let address = AdapterInfo { address: Some("00E04C000001".into()), ..unknown.clone() };
+        assert!(!packages_changed_list(std::slice::from_ref(&unknown), std::slice::from_ref(&address)));
+        assert!(packages_changed_list(&[], std::slice::from_ref(&unknown)));
+    }
+
+    /// The [Adapter] blocks and the [Environment] section of Copy
+    /// Diagnostics for this PC's adapters, read-only: no adapter is opened,
+    /// the settings folder is a new temporary one, masked as reports are.
+    /// `cargo test -p bluecaster-core-exe this_pcs_diagnostics -- --ignored --nocapture`
+    #[test]
+    #[ignore = "reads this PC's adapters, driver store and environment"]
+    fn this_pcs_diagnostics() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-diagnostics-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let packages = bt_host::driver_package::this_pc_within(std::time::Duration::from_secs(60));
+        let (list, _) = adapter_infos(&dir, &CoreSettings::default(), None);
+        let adapters = bluecaster_core::adapter::adapters(false, true);
+        let in_use = list.iter().find(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone());
+        let env = bluecaster_core::environment::gather(&bluecaster_core::environment::Context {
+            in_use,
+            filter: true,
+            service: false,
+        });
+        let mut out = String::from("[Adapter]\n");
+        for a in &adapters {
+            let id = a.device.instance_id.as_str();
+            let info = list.iter().find(|i| i.instance_id.eq_ignore_ascii_case(id));
+            let radio = env.radios.usb.iter().find(|r| r.instance_id.eq_ignore_ascii_case(id));
+            out.push_str(&format!("  {}\n", bluecaster_core::diag::adapter_block(a, packages.as_deref(), info, radio)));
+        }
+        out.push_str(&env.section());
+        let mut m = bluecaster_core::diag::Masker::new();
+        if let Some(n) = win_sys::computer::computer_name() {
+            m.know_computer(&n);
+        }
+        println!("{}", m.mask(&out));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_a_repair_left_shows_until_the_adapter_runs() {
+        use crate::driver::RepairMemo;
+        use bluecaster_core::adapter_health::Facts;
+        use win_sys::device_health::DevNodeStatus;
+        let runs = DevNodeStatus { present: true, started: true, driver_loaded: true, ..Default::default() };
+        let pending = DevNodeStatus { need_restart: true, ..runs };
+        let facts = |status| Facts { driver: Some(win_sys::driver::DriverKind::WinUsb), status, ..Facts::default() };
+        let key = |h: &Option<ipc::AdapterHealth>| h.as_ref().map(|h| (h.message.key.clone(), h.fix));
+        // Nothing left: the rules alone
+        assert_eq!(with_memo(None, &facts(runs), true), (None, false));
+        assert_eq!(
+            key(&with_memo(None, &facts(pending), true).0),
+            Some(("error.adapter_restart_pending".into(), Some(ipc::RepairAction::Restart)))
+        );
+        // The install never finished: a restart of Windows, even while
+        // Windows' old driver still runs the adapter
+        let (h, over) = with_memo(Some(RepairMemo::Reboot), &facts(runs), false);
+        assert_eq!((key(&h), over), (Some(("error.adapter_reboot".into(), None)), false));
+        let (h, over) = with_memo(Some(RepairMemo::Replug), &facts(pending), true);
+        assert_eq!((key(&h), over), (Some(("error.adapter_replug".into(), None)), false));
+        // ... until it runs on WinUSB
+        assert_eq!(with_memo(Some(RepairMemo::Reboot), &facts(runs), true), (None, true));
+        // A repair that did not help offers no repair again
+        let failed = Facts { repair_failed: true, ..facts(pending) };
+        let (h, over) = with_memo(Some(RepairMemo::Failed), &failed, true);
+        assert_eq!((key(&h), over), (Some(("error.adapter_replug".into(), None)), false));
+        // ... and is over once the adapter runs
+        assert_eq!(with_memo(Some(RepairMemo::Failed), &facts(runs), true), (None, true));
     }
 
     #[test]
@@ -8210,6 +8514,25 @@ mod tests {
     }
 
     #[test]
+    fn the_tray_battery_needs_its_developer_switch() {
+        // Off by default (issue #807): the icon stays the app's own
+        let mut c = CoreSettings::default();
+        assert!(!c.dev_features.tray_battery);
+        assert_eq!(tray_battery(Some(55), true, &test_ipc_settings(&c)), None);
+        // The switch counts only in developer mode
+        c.dev_features.tray_battery = true;
+        assert_eq!(tray_battery(Some(55), true, &test_ipc_settings(&c)), None);
+        c.debug_mode = true;
+        assert_eq!(tray_battery(Some(55), true, &test_ipc_settings(&c)), Some(55));
+        // Not while idle, nor without a report
+        assert_eq!(tray_battery(Some(55), false, &test_ipc_settings(&c)), None);
+        assert_eq!(tray_battery(None, true, &test_ipc_settings(&c)), None);
+        // Only shows: no administrator needed to change it
+        let base = CoreSettings::default();
+        assert_eq!(stream_only_dev(&base, c.clone()).dev_features, base.dev_features);
+    }
+
+    #[test]
     fn vendors_get_their_notes() {
         assert_eq!(vendor_note(ChipVendor::Intel, 0x8087, 0x0033).unwrap().key, "firmware.vendor_intel");
         // Qualcomm: ROME and WCN6855 have a loader, the others none (QCA6290)
@@ -8299,8 +8622,10 @@ mod tests {
                     ..Default::default()
                 }],
                 hi_res_asked: false,
+                le_audio_asked: false,
                 vendor: None,
                 assumed: Vec::new(),
+                switch_asked: Vec::new(),
             },
         );
         let list = saved_devices(&dir, &scanned, &codecs);

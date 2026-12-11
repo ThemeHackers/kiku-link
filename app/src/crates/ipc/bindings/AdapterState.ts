@@ -53,4 +53,10 @@ active_instance?: string | null,
  * Adapter > Share with Windows (experimental): where the shared radio
  * is; None before it first started in this session
  */
-shared_radio?: SharedRadioStatus | null, };
+shared_radio?: SharedRadioStatus | null, 
+/**
+ * AdapterInfo::instance_id of the WinUSB adapters that share a USB hub
+ * (not the PC's own ports) with a 2.4 GHz receiver of a wireless mouse
+ * or keyboard: Home suggests moving the adapter while the link is poor
+ */
+near_receiver: Array<string>, };

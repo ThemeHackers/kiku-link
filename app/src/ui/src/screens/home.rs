@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Mutex;
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -40,7 +41,7 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::stream::{
     CodecBadge, LinkSparkline, OnError, QualityIndicator, VolumeControl, adapter_hung, battery_level, bud_batteries,
     codec_badge, connect_button, dot, error_panel, firmware_download, firmware_folder_button, mic_row, noise_row,
-    ring_sized, state_colors, tip, v1_running,
+    quality_now, ring_sized, state_colors, tip, v1_running,
 };
 use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
 
@@ -150,6 +151,30 @@ fn other_radio(snap: &Snapshot, cx: &App) -> Option<AnyElement> {
     )
 }
 
+/// A 2.4 GHz receiver shares the adapter's USB hub and the link drops
+/// packets (issue #252): said once it happened, until dismissed, which
+/// holds for good (crate::ui_state), or the adapter moved
+fn receiver_near(cx: &App) -> Option<AnyElement> {
+    if crate::ui_state::receiver_hint_dismissed() {
+        return None;
+    }
+    let dismiss: OnDismiss = Box::new(|_, _, cx| {
+        crate::ui_state::set_receiver_hint_dismissed();
+        cx.refresh_windows();
+    });
+    Some(
+        ui::banner(
+            BannerKind::Warn,
+            None,
+            Some(div().child(t("ui.home.receiver_near")).into_any_element()),
+            None,
+            Some(("receiver-near-dismiss".into(), dismiss)),
+            cx,
+        )
+        .into_any_element(),
+    )
+}
+
 pub struct Home {
     core: Entity<Core>,
     /// A failed request (Connect) until the state moves on
@@ -157,6 +182,9 @@ pub struct Home {
     /// What clears it: the stream's state, the adapters' drivers
     req_error_key: (StreamState, String),
     hi_res: HiResBar,
+    /// The link dropped packets near a 2.4 GHz receiver in this session:
+    /// the hint stays while the receiver does ([`receiver_near`])
+    receiver_hint: bool,
     /// A card per device, by key: a device keeps its card (its volume, its
     /// link quality) across updates
     cards: Vec<Entity<DeviceCard>>,
@@ -179,8 +207,14 @@ impl Home {
             cx.notify();
         })
         .detach();
-        let mut this =
-            Home { core: core.clone(), req_error: None, req_error_key, hi_res: HiResBar::default(), cards: Vec::new() };
+        let mut this = Home {
+            core: core.clone(),
+            req_error: None,
+            req_error_key,
+            hi_res: HiResBar::default(),
+            receiver_hint: false,
+            cards: Vec::new(),
+        };
         if let Some(snap) = core.read(cx).snap().cloned() {
             this.sync_cards(&snap, window, cx);
         }
@@ -237,7 +271,20 @@ impl Render for Home {
                 cx,
             )
         });
+        // The maker's app may hide the codec chosen: where to turn it on,
+        // while that stream plays
+        let app_hint = model::app_hint_text(&snap).map(|text| {
+            let words = SharedString::from(text);
+            // Named by its words, as it has no title
+            ui::banner(BannerKind::Warn, None, Some(div().child(words.clone()).into_any_element()), None, None, cx)
+                .aria_label(words)
+                .test_support()
+        });
         let entries = audio_entries(&snap);
+        if !self.receiver_hint && model::receiver_hint(&snap, quality_now(cx).as_ref()) {
+            self.receiver_hint = true;
+        }
+        let receiver = (self.receiver_hint && model::receiver_near_adapter(&snap)).then(|| receiver_near(cx)).flatten();
 
         let devices = if entries.is_empty() {
             ui::card(cx)
@@ -308,7 +355,9 @@ impl Render for Home {
             )
             .children(firmware_missing(&snap, cx))
             .children(other_radio(&snap, cx))
+            .children(receiver)
             .children(hi_res)
+            .children(app_hint)
             .child(devices)
             .into_any_element()
     }
@@ -532,6 +581,8 @@ impl Render for DeviceCard {
                         picker: Some(codec_picker(&entry, cx)),
                         stretch: true,
                         lead: Some(crate::ui::media_eq::eq_chip(&entry, cx)),
+                        // Home says the maker's app hint over the cards
+                        hint_shown: model::app_hint_text(&snap).is_some(),
                         ..CodecBadge::default()
                     },
                     cx,
@@ -892,3 +943,6 @@ fn choose(entry: &AudioEntry, id: &str, cx: &mut App) {
     })
     .detach();
 }
+
+#[cfg(test)]
+mod interaction_tests;

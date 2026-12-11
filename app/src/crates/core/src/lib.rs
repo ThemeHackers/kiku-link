@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adapter;
+pub mod adapter_health;
 pub mod asha;
 mod asha_stream;
 pub mod auracast_assist;
@@ -15,6 +16,8 @@ pub mod compat;
 pub mod crossfeed;
 pub mod default_input;
 pub mod devices;
+pub mod driver_packages;
+pub mod environment;
 mod health;
 pub mod hid;
 pub mod le_channels;
@@ -49,6 +52,7 @@ pub use le_stream::{
 pub use messages::{CodecStop, CodecStopKind, Msg};
 pub use service::{
     IdleListen, LeCliOptions, OUTPUT_IS_STREAM, ScannedDevice, Service, ServiceEvent, ServiceOptions, VoiceChange,
+    is_start_error, preflight_remedy,
 };
 pub use stream::{
     AacDetails, AacDeviceCaps, AptxAdaptiveDetails, CodecDetails, CodecDeviceCaps, KnownCodecs, SbcDetails,

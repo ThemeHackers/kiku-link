@@ -1410,17 +1410,36 @@ impl Inner {
                 }
             }
         }
-        // An adapter a firmware loader left needing a power cycle: the same
-        // advice as for one that does not answer (unplug it, or shut down)
-        let needs_replug = matches!(last, InitFailure::NoAnswer | InitFailure::NeedsReplug);
-        // An Intel controller in its bootloader (e.g. after a cold boot)
-        // without its files: name them, not the driver (issue #602)
-        if last == InitFailure::FirmwareMissing
-            && let Some(files) = bt_host::missing_firmware()
-        {
-            return Err(Msg::with("error.firmware_missing", &[&files]));
-        }
-        Err(Msg::new(if needs_replug { "error.btstack_no_answer" } else { "error.btstack_init" }))
+        let usb = self.opts.hci_tcp.is_none();
+        Err(start_error(last, bt_host::firmware_failure(), || usb.then(|| self.start_diagnosis()).flatten()))
+    }
+
+    /// Why the USB adapter did not open (crate::adapter_health)
+    fn start_diagnosis(&self) -> Option<Msg> {
+        let failure = hci_transport::usb::last_open_failure()?;
+        let filter = self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter_on();
+        let adapters = crate::adapter::adapters(false, filter);
+        let radios = win_sys::bt_radios::radios();
+        let listed: Vec<crate::adapter_health::Listed> = adapters
+            .iter()
+            .map(|a| {
+                let id = a.device.instance_id.as_str();
+                crate::adapter_health::Listed {
+                    instance_id: id,
+                    facts: crate::adapter_health::Facts {
+                        other_radio: radios.iter().any(|r| !r.on_device(id)),
+                        ..crate::adapter_health::Facts::of(&a.device)
+                    },
+                }
+            })
+            .collect();
+        let m = crate::adapter_health::diagnose_start(Some(&failure), &listed);
+        tracing::info!(
+            "adapter: did not open: {} -> {}",
+            crate::adapter_health::failure_summary(&failure),
+            m.as_ref().map_or("no more to tell", |m| m.key.as_str())
+        );
+        m.as_ref().map(crate::adapter_health::core_msg)
     }
 
     /// The state's adapter in use: the one the stack opened (`running`), or
@@ -1841,6 +1860,10 @@ impl Inner {
         let mut known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
         // Kept with what it offers until the record is cleared
         codecs.hi_res_asked |= known.get(&addr.to_uppercase()).is_some_and(|k| k.hi_res_asked);
+        codecs.le_audio_asked |= known.get(&addr.to_uppercase()).is_some_and(|k| k.le_audio_asked);
+        if codecs.switch_asked.is_empty() {
+            codecs.switch_asked = known.get(&addr.to_uppercase()).map(|k| k.switch_asked.clone()).unwrap_or_default();
+        }
         // Learnt from its Device ID, not from the codecs
         if codecs.vendor.is_none() {
             codecs.vendor = known.get(&addr.to_uppercase()).and_then(|k| k.vendor.clone());
@@ -1959,6 +1982,35 @@ impl Inner {
         self.save_codecs(&known);
     }
 
+    /// vivo earbuds were looked at for LE Audio already (issue #814)
+    pub fn le_audio_asked(&self, addr: &str) -> bool {
+        let known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
+        known.get(&addr.to_uppercase()).is_some_and(|k| k.le_audio_asked)
+    }
+
+    pub fn set_le_audio_asked(&self, addr: &str) {
+        let mut known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
+        known.entry(addr.to_uppercase()).or_default().le_audio_asked = true;
+        self.save_codecs(&known);
+    }
+
+    /// A maker's setting was asked for this codec already and did not bring
+    /// it ([`stream::KnownCodecs::switch_asked`])
+    pub fn switch_asked(&self, addr: &str, kind: codec::CodecKind) -> bool {
+        let known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
+        known.get(&addr.to_uppercase()).is_some_and(|k| k.switch_asked.iter().any(|c| c == kind.key()))
+    }
+
+    pub fn set_switch_asked(&self, addr: &str, kind: codec::CodecKind) {
+        let mut known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = &mut known.entry(addr.to_uppercase()).or_default().switch_asked;
+        if asked.iter().any(|c| c == kind.key()) {
+            return;
+        }
+        asked.push(kind.key().to_string());
+        self.save_codecs(&known);
+    }
+
     pub fn save_device(&self, addr: &str, name: &str) {
         if let Err(e) = crate::devices::remember(&self.opts.config_dir, addr, name, false) {
             tracing::warn!("cannot save the device: {e}");
@@ -2054,6 +2106,92 @@ pub struct Service {
     _power: Option<win_sys::power::PowerNotifier>,
 }
 
+/// The error of a stack that did not start, by one path per failure: an
+/// adapter that did not open (InitFailure::Failed) is named by its state
+/// (`diagnose`, crate::adapter_health::diagnose_start), a firmware loader's
+/// failure by [`start_failure_message`]; error.btstack_init stays for what
+/// neither tells. `diagnose` runs only for a failed open, so a stale open
+/// failure never names a firmware problem and a stale firmware failure
+/// never names an open that failed.
+pub fn start_error(
+    last: InitFailure,
+    firmware: Option<bt_host::FirmwareFailure>,
+    diagnose: impl FnOnce() -> Option<Msg>,
+) -> Msg {
+    if last == InitFailure::Failed
+        && let Some(m) = diagnose()
+    {
+        return m;
+    }
+    start_failure_message(last, firmware)
+}
+
+/// A message [`start_error`] may give: the stack did not start, so the
+/// adapter's state is an error (the general advice, the adapter's state,
+/// a firmware loader's remedy), not a stream's
+pub fn is_start_error(key: &str) -> bool {
+    key.starts_with("error.btstack") || key.starts_with("error.firmware_") || crate::adapter_health::KEYS.contains(&key)
+}
+
+/// The error of a stack that did not start. A firmware loader's failure
+/// names its remedy, for every vendor: Intel's files to download (issue
+/// #602), the vendor's driver to install, a broken file in the firmware
+/// folder, or a download that stopped part way (issue #692). An adapter a
+/// loader left needing a power cycle gets the same advice as one that does
+/// not answer (unplug it, or shut down).
+pub fn start_failure_message(last: InitFailure, firmware: Option<bt_host::FirmwareFailure>) -> Msg {
+    use bt_host::FirmwareFailure;
+    match (last, firmware) {
+        (InitFailure::FirmwareMissing | InitFailure::FirmwareFailed, Some(f)) => match f {
+            FirmwareFailure::Missing { files, folder: true, .. } => {
+                Msg::with("error.firmware_missing", &[&files.join(", ")])
+            }
+            FirmwareFailure::Missing { vendor, driver_installed, .. } => {
+                driver_firmware_remedy(&vendor, driver_installed)
+            }
+            FirmwareFailure::Invalid { file, .. } => Msg::with("error.firmware_invalid", &[&file]),
+            FirmwareFailure::Download { .. } => Msg::new("error.firmware_load_failed"),
+        },
+        (InitFailure::FirmwareFailed, None) => Msg::new("error.firmware_load_failed"),
+        (InitFailure::NoAnswer | InitFailure::NeedsReplug, _) => Msg::new("error.btstack_no_answer"),
+        _ => Msg::new("error.btstack_init"),
+    }
+}
+
+/// What to do about a vendor's firmware that its Windows driver did not
+/// have: install that driver, or, when a package of it for the adapter is
+/// installed (bt_host::driver_facts::vendor_driver_installed, the driver
+/// facts the Adapters screen shows), get a version that has it. The one
+/// path of this advice: the start error and the Adapters screen
+/// ([`preflight_remedy`]) both take it.
+pub fn driver_firmware_remedy(vendor: &str, driver_installed: Option<bool>) -> Msg {
+    if driver_installed == Some(true) {
+        Msg::with("error.firmware_not_in_driver", &[&vendor])
+    } else {
+        Msg::with("error.firmware_driver_missing", &[&vendor])
+    }
+}
+
+/// What the Adapters screen says about a vendor's firmware found missing
+/// before the start: the error the start would end with. None while it is
+/// there, for a chip that works without it, and for Intel's files, which
+/// the screen names with their download (`folder_family`).
+pub fn preflight_remedy(
+    vendor: &str,
+    folder_family: bool,
+    source: &ipc::FirmwareSource,
+    driver_installed: Option<bool>,
+) -> Option<Msg> {
+    if source.available || source.optional {
+        return None;
+    }
+    // The loader takes the folder's file first and fails on it
+    if let Some(file) = source.rejected_in_folder.first() {
+        return Some(Msg::with("error.firmware_invalid", &[file]));
+    }
+    (!folder_family).then(|| driver_firmware_remedy(vendor, driver_installed))
+}
+
 /// The saved AFH policy, as a stack runs it: the experimental "blend-*"
 /// only in developer mode (the CLI's --afh is taken as given)
 fn afh_policy(settings: &Settings) -> &str {
@@ -2096,6 +2234,9 @@ fn apply_dev_overrides(settings: &Settings) {
         interleaved: debug.le_interleaved,
     });
     bt_host::set_buffer_margin(debug.le_buffer_margin);
+    bt_host::set_short_prefill(debug.le_short_prefill);
+    bt_host::set_buffer_trim(debug.le_buffer_trim);
+    bt_host::set_send_lead(debug.le_send_lead);
     bt_host::set_realign_off(debug.le_realign_off);
     bt_host::set_mic_game_any_chip(debug.le_mic_game_any_chip);
     // Game Mode (vendor codec, experimental): only with its encoder built in
@@ -2213,7 +2354,7 @@ impl Service {
             }
         };
         pipeline::set_thread_priority_hook(|| pro_audio("encode thread"));
-        hci_transport::set_acl_out_priority_hook(|| pro_audio("USB ACL writer"));
+        hci_transport::set_thread_priority_hook(pro_audio);
         bt_host::set_runloop_priority_hook(|| pro_audio("BTstack thread"));
         // Keyboards and mice (experimental): devices added and not confirmed
         // before the last exit are removed, then their stack runs from the
@@ -3538,6 +3679,128 @@ fn link_is_fresh(age: Option<Duration>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_adapters_screen_says_what_the_start_would() {
+        let source = |available, optional, rejected: &[&str]| ipc::FirmwareSource {
+            available,
+            optional,
+            rejected_in_folder: rejected.iter().map(|s| s.to_string()).collect(),
+            ..ipc::FirmwareSource::default()
+        };
+        let remedy = |folder_family, s: &ipc::FirmwareSource, installed| {
+            preflight_remedy("MediaTek", folder_family, s, installed).map(|m| (m.key, m.args))
+        };
+        let mediatek = || vec!["MediaTek".to_string()];
+        // There, or not needed: nothing to do
+        assert_eq!(remedy(false, &source(true, false, &[]), None), None);
+        assert_eq!(remedy(false, &source(false, true, &[]), None), None);
+        // A broken folder file the loader would fail on
+        assert_eq!(
+            remedy(false, &source(false, false, &["x.bin"]), Some(true)),
+            Some(("error.firmware_invalid", vec!["x.bin".to_string()]))
+        );
+        // The driver: by what the driver facts tell, as the start error
+        assert_eq!(
+            remedy(false, &source(false, false, &[]), Some(false)),
+            Some(("error.firmware_driver_missing", mediatek()))
+        );
+        assert_eq!(
+            remedy(false, &source(false, false, &[]), Some(true)),
+            Some(("error.firmware_not_in_driver", mediatek()))
+        );
+        let start = start_failure_message(
+            InitFailure::FirmwareMissing,
+            Some(bt_host::FirmwareFailure::Missing {
+                vendor: "MediaTek".into(),
+                files: vec![],
+                folder: false,
+                driver_installed: Some(true),
+            }),
+        );
+        assert_eq!(remedy(false, &source(false, false, &[]), Some(true)), Some((start.key, start.args)));
+        // Intel's files: the screen names them itself
+        assert_eq!(remedy(true, &source(false, false, &[]), None), None);
+    }
+
+    #[test]
+    fn each_start_failure_takes_one_path() {
+        use bt_host::FirmwareFailure;
+        let missing = || {
+            Some(FirmwareFailure::Missing {
+                vendor: "MediaTek".into(),
+                files: vec![],
+                folder: false,
+                driver_installed: None,
+            })
+        };
+        let in_use = || Some(Msg::new("error.adapter_in_use"));
+        // An adapter that did not open: its state, else the general advice
+        assert_eq!(start_error(InitFailure::Failed, None, in_use).key, "error.adapter_in_use");
+        assert_eq!(start_error(InitFailure::Failed, None, || None).key, "error.btstack_init");
+        // ... even with a firmware failure left from an earlier start
+        assert_eq!(start_error(InitFailure::Failed, missing(), in_use).key, "error.adapter_in_use");
+        assert_eq!(start_error(InitFailure::Failed, missing(), || None).key, "error.btstack_init");
+        // A loader's failure: its own remedy, the adapter's state is not
+        // asked (an open failure left from an earlier start says nothing)
+        let asked = std::cell::Cell::new(false);
+        let diagnose = || {
+            asked.set(true);
+            in_use()
+        };
+        assert_eq!(start_error(InitFailure::FirmwareMissing, missing(), diagnose).key, "error.firmware_driver_missing");
+        assert!(!asked.get());
+        for last in [InitFailure::FirmwareFailed, InitFailure::NoAnswer, InitFailure::NeedsReplug] {
+            assert_ne!(start_error(last, None, in_use).key, "error.adapter_in_use", "{last:?}");
+        }
+        assert_eq!(start_error(InitFailure::FirmwareFailed, None, in_use).key, "error.firmware_load_failed");
+        // Whichever path: the adapter's state shows it as the stack's
+        for key in ["error.btstack_init", "error.adapter_in_use", "error.firmware_not_in_driver"] {
+            assert!(is_start_error(key), "{key}");
+        }
+        assert!(!is_start_error("error.connect_no_answer"));
+    }
+
+    #[test]
+    fn a_firmware_failure_names_its_remedy() {
+        use bt_host::FirmwareFailure;
+        let msg = |last, f| {
+            let m = start_failure_message(last, f);
+            (m.key, m.args)
+        };
+        let missing = |folder, driver_installed| FirmwareFailure::Missing {
+            vendor: "MediaTek".into(),
+            files: vec!["a.sfi".into(), "a.ddc".into()],
+            folder,
+            driver_installed,
+        };
+        assert_eq!(
+            msg(InitFailure::FirmwareMissing, Some(missing(true, None))),
+            ("error.firmware_missing", vec!["a.sfi, a.ddc".to_string()])
+        );
+        // The vendor's driver: install it, or (installed) get a version
+        // with this adapter's firmware; unknown counts as not installed
+        for installed in [None, Some(false)] {
+            assert_eq!(
+                msg(InitFailure::FirmwareMissing, Some(missing(false, installed))),
+                ("error.firmware_driver_missing", vec!["MediaTek".to_string()])
+            );
+        }
+        assert_eq!(
+            msg(InitFailure::FirmwareMissing, Some(missing(false, Some(true)))),
+            ("error.firmware_not_in_driver", vec!["MediaTek".to_string()])
+        );
+        let invalid = FirmwareFailure::Invalid { vendor: "Qualcomm".into(), file: "x.dfu".into() };
+        assert_eq!(
+            msg(InitFailure::FirmwareMissing, Some(invalid)),
+            ("error.firmware_invalid", vec!["x.dfu".to_string()])
+        );
+        let stopped = FirmwareFailure::Download { vendor: "MediaTek".into(), step: "download".into() };
+        assert_eq!(msg(InitFailure::FirmwareFailed, Some(stopped)).0, "error.firmware_load_failed");
+        assert_eq!(msg(InitFailure::NeedsReplug, None).0, "error.btstack_no_answer");
+        assert_eq!(msg(InitFailure::Failed, None).0, "error.btstack_init");
+        assert_eq!(msg(InitFailure::FirmwareMissing, None).0, "error.btstack_init");
+    }
 
     #[test]
     fn one_thread_at_a_time_changes_the_saved_settings() {

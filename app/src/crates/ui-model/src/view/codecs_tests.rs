@@ -921,6 +921,17 @@ fn a_device_on_both_sides_shows_the_side_streaming_else_the_one_it_starts_in_cho
 }
 
 #[test]
+fn an_adapter_without_le_audio_shows_the_classic_side_chosen() {
+    let mut snap = snapshot();
+    snap.settings.developer_mode = true;
+    snap.settings.le_mode = "both".into();
+    snap.adapter.le_audio = Some(false);
+    assert!(!le_side_chosen(&snap, XM5));
+    snap.adapter.le_audio = Some(true);
+    assert!(le_side_chosen(&snap, XM5));
+}
+
+#[test]
 fn a_card_moved_past_the_other_side_puts_its_side_first() {
     // Classic first: an LE card moved back goes first, forward stays
     assert_eq!(side_moved(false, true, -1), Some(true));

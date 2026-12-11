@@ -190,7 +190,7 @@ fn main() {
         "hfp_ag.c" => patched_hfp_ag(&btstack),
         f => btstack.join("src/classic").join(f),
     }));
-    build.file(btstack.join("platform/windows/btstack_run_loop_windows.c"));
+    build.file(patched_run_loop_windows(&btstack));
     // Software P-256 for LE Secure Connections (ENABLE_MICRO_ECC_P256)
     build.file(btstack.join("3rd-party/micro-ecc/uECC.c"));
     build.file(btstack.join("chipset/bcm/btstack_chipset_bcm.c"));
@@ -688,6 +688,61 @@ fn patched_l2cap(btstack: &Path) -> PathBuf {
          \tlog_info(\"create channel addr",
     );
     patch_l2cap_media_flush(&mut source);
+    let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
+    std::fs::write(&path, source).unwrap();
+    path
+}
+
+/// platform/windows/btstack_run_loop_windows.c reading its time from the
+/// performance counter, written to OUT_DIR.
+///
+/// BTstack 1.8.3 takes the run loop's time from GetSystemTime, the wall
+/// clock. Windows' time service slews that clock and sets it, so a timer
+/// could fire early or late, and the LE Audio sender, which sends one SDU
+/// per interval of this time, ran at another rate than the audio it sends:
+/// its jitter buffer slowly filled up or ran empty. A clock set back made
+/// every timer wait for the time to catch up. The performance counter only
+/// counts up, at a steady rate.
+fn patched_run_loop_windows(btstack: &Path) -> PathBuf {
+    const FILE: &str = "btstack_run_loop_windows.c";
+    // LF patterns: a checkout with core.autocrlf (CI) has CRLF
+    let mut source =
+        std::fs::read_to_string(btstack.join("platform/windows").join(FILE)).unwrap().replace("\r\n", "\n");
+    replace_once(
+        &mut source,
+        FILE,
+        "    FILETIME    file_time;\n\
+         \x20   SYSTEMTIME  system_time;\n\
+         \x20   ULARGE_INTEGER now_time;\n\
+         \x20   GetSystemTime(&system_time);\n\
+         \x20   SystemTimeToFileTime(&system_time, &file_time);\n\
+         \x20   now_time.LowPart =  file_time.dwLowDateTime;\n\
+         \x20   now_time.HighPart = file_time.dwHighDateTime;\n\
+         \x20   uint32_t time_ms = (uint32_t)((now_time.QuadPart - start_time.QuadPart) / 10000);\n",
+        "    /* BlueCaster: patched by btstack-sys build.rs (patched_run_loop_windows) */\n\
+         \x20   LARGE_INTEGER bluecaster_now;\n\
+         \x20   LARGE_INTEGER bluecaster_frequency;\n\
+         \x20   QueryPerformanceCounter(&bluecaster_now);\n\
+         \x20   QueryPerformanceFrequency(&bluecaster_frequency);\n\
+         \x20   uint64_t bluecaster_ticks = (uint64_t)bluecaster_now.QuadPart - start_time.QuadPart;\n\
+         \x20   uint64_t bluecaster_per_s = (uint64_t)bluecaster_frequency.QuadPart;\n\
+         \x20   uint32_t time_ms = (uint32_t)((bluecaster_ticks / bluecaster_per_s) * 1000u\n\
+         \x20                               + ((bluecaster_ticks % bluecaster_per_s) * 1000u) / bluecaster_per_s);\n",
+    );
+    replace_once(
+        &mut source,
+        FILE,
+        "    FILETIME    file_time;\n\
+         \x20   SYSTEMTIME  system_time;\n\
+         \x20   GetSystemTime(&system_time);\n\
+         \x20   SystemTimeToFileTime(&system_time, &file_time);\n\
+         \x20   start_time.LowPart =  file_time.dwLowDateTime;\n\
+         \x20   start_time.HighPart = file_time.dwHighDateTime;\n",
+        "    /* BlueCaster: patched by btstack-sys build.rs (patched_run_loop_windows) */\n\
+         \x20   LARGE_INTEGER bluecaster_start;\n\
+         \x20   QueryPerformanceCounter(&bluecaster_start);\n\
+         \x20   start_time.QuadPart = (ULONGLONG)bluecaster_start.QuadPart;\n",
+    );
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();
     path

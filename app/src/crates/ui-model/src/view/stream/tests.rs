@@ -189,6 +189,26 @@ fn says_beside_the_codec_why_the_chosen_one_is_not_used() {
     assert_eq!(fallback_note(&sbc_info(), "status.connected"), "");
 }
 
+#[test]
+fn a_makers_app_that_may_hide_the_codec_is_named_in_the_tooltip() {
+    let ldac = StreamInfo { requested_codec: Some("LDAC".into()), ..sbc_info() };
+    let hint = msg("status.connected_fallback_app", &["LDAC", "Sony"]);
+    let help = fallback_help(&ldac, &hint, false);
+    assert!(help.contains("LDAC") && help.contains("Sony app"), "{help}");
+    // Where the hint is on the screen already (Home), the tooltip does not
+    // repeat it: the plain reason instead
+    let beside = fallback_help(&ldac, &hint, true);
+    assert!(beside.starts_with("The device did not offer LDAC"), "{beside}");
+    assert!(!beside.contains("Sony app"), "{beside}");
+    // The note beside the codec and the status line stay as for any fallback
+    assert_eq!(fallback_note(&ldac, &hint.key), "(LDAC is unsupported)");
+    assert_eq!(status_text(StreamState::Streaming, &hint, None), "Connected");
+    // Other reasons keep their own tooltip
+    let plain = fallback_help(&ldac, &msg("status.connected_fallback", &["LDAC", "SBC"]), false);
+    assert!(plain.starts_with("The device did not offer LDAC"), "{plain}");
+    assert_eq!(fallback_help(&sbc_info(), &hint, false), "");
+}
+
 // ---- the main window's helpers ----
 
 #[test]
@@ -474,6 +494,74 @@ fn an_error_leads_to_its_fix() {
     assert_eq!(fix_for(&snap, Some("adapter.driver_missing"), "x"), FixAction::Adapter);
     assert_eq!(fix_for(&snap, None, "error.something_new"), FixAction::Diagnostics);
     assert!(!hidden_by_hung(&snap, Some(&msg("error.btstack_init", &[]))));
+}
+
+fn adapter_info(id: &str, driver: &str, health: serde_json::Value) -> ipc::AdapterInfo {
+    serde_json::from_value(serde_json::json!({
+        "instance_id": id, "vid": 0x0BDA, "pid": 0x8771, "display_name": "RTL8761BU", "device_name": "",
+        "vendor": "Realtek", "driver": driver, "driver_service": "", "realtek_chip": null,
+        "firmware_present": null, "firmware_files": [], "health": health
+    }))
+    .unwrap()
+}
+
+#[test]
+fn an_adapters_state_leads_to_its_repair() {
+    let mut snap = snapshot();
+    let health = |key: &str, fix: &str| serde_json::json!({ "issue": "start_failed", "message": { "key": key, "args": ["43"] }, "fix": fix });
+    snap.adapter.adapters = vec![
+        adapter_info("A", "winusb", serde_json::Value::Null),
+        adapter_info("B", "winusb", health("error.adapter_start_failed", "restart")),
+    ];
+    // The adapter whose state the message is gets its repair
+    assert_eq!(
+        fix_for(&snap, None, "error.adapter_start_failed"),
+        FixAction::RepairAdapter { instance_id: "B".into(), action: RepairAction::Restart }
+    );
+    assert_eq!(
+        FixAction::RepairAdapter { instance_id: "B".into(), action: RepairAction::Restart }.label(),
+        "Restart device"
+    );
+    // WinUSB not in effect, found by the stack alone: the WinUSB adapter
+    assert_eq!(
+        fix_for(&snap, None, "error.adapter_restart_pending"),
+        FixAction::RepairAdapter { instance_id: "A".into(), action: RepairAction::Restart }
+    );
+    // Another program has it: Bluetooth restarts once it is closed
+    assert_eq!(fix_for(&snap, None, "error.adapter_in_use"), FixAction::RestartAdapter);
+    // Only the user can act: the Adapters screen
+    assert_eq!(fix_for(&snap, None, "error.adapter_gone"), FixAction::Adapter);
+    assert_eq!(fix_for(&snap, None, "error.driver_policy_blocked"), FixAction::Adapter);
+    snap.adapter.adapters[1] = adapter_info(
+        "B",
+        "winusb",
+        serde_json::json!({
+            "issue": "start_failed", "message": { "key": "error.adapter_faulty", "args": ["43"] }
+        }),
+    );
+    assert_eq!(fix_for(&snap, None, "error.adapter_faulty"), FixAction::Adapter);
+    // Driver packages to remove are named on the adapter's card first
+    snap.adapter.adapters[1] = adapter_info(
+        "B",
+        "winusb",
+        serde_json::json!({
+            "issue": "generated_package", "message": { "key": "error.adapter_generated_package", "args": [] },
+            "fix": "remove_packages"
+        }),
+    );
+    assert_eq!(fix_for(&snap, None, "error.adapter_generated_package"), FixAction::Adapter);
+    // Not on WinUSB: the assignment, as for the stack's general error
+    snap.adapter.adapters[0] = adapter_info("A", "bluetooth", serde_json::Value::Null);
+    assert!(
+        matches!(fix_for(&snap, None, "error.adapter_not_winusb"), FixAction::AssignWinusb(a) if a.instance_id == "A")
+    );
+    // Causes on the user's side: no bug report offered
+    for key in ["error.adapter_disabled", "error.adapter_in_use", "error.driver_rollback_failed"] {
+        assert!(!is_app_fault(key, None), "{key}");
+    }
+    assert!(!is_app_fault("x", Some("adapter.device_gone")));
+    // A refusal Windows gave no known cause for may be BlueCaster's
+    assert!(is_app_fault("error.driver_assign_refused", Some("adapter.driver_failed")));
 }
 
 #[test]

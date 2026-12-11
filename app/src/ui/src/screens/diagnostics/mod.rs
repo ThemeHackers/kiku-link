@@ -339,7 +339,8 @@ impl Diagnostics {
                     Ok(info) => {
                         let snap = this.core.read(cx).snap().cloned();
                         if let Some(snap) = snap {
-                            let extra = BugReport { bundle: Some(base_name(&b.path).to_owned()), ..Default::default() };
+                            let extra = BugReport { bundle: Some(base_name(&b.path).to_owned()), ..Default::default() }
+                                .with_facts(info.facts.as_ref());
                             let url = bug_report_for(&snap, &info.text, extra);
                             host::reveal_path(&b.path, cx);
                             host::open_url(&url, cx);

@@ -925,7 +925,7 @@ pub fn fit_to_codec<T: CodecFields>(p: &T) -> T {
 // Max media packet size (crates/bt-host/src/media.rs, MEDIA_PAYLOAD_LIMIT_MIN / MAX / DEFAULT)
 pub const PACKET_MIN: u16 = 679;
 pub const PACKET_MAX: u16 = 1679;
-pub const PACKET_DEFAULT: u16 = 1023;
+pub const PACKET_DEFAULT: u16 = 1005;
 
 #[cfg(test)]
 mod tests {

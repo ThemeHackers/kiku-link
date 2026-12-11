@@ -555,6 +555,21 @@ Status and profile:
 - Developer > Debug's jitter buffer margin (0-7 frames) replaces the 3 for the
   next stream, through `bt_host::set_buffer_margin`. Each frame adds one frame
   of latency.
+- Two more Developer > Debug switches, both off by default and read by the
+  next stream:
+  - "Shorter LE Audio jitter buffer" (`bt_host::set_short_prefill`): "queue"
+    in the prefill is the CIS sender's lead (2 sets) instead of the SDUs the
+    controller queues per CIS. Only a controller that queues more is affected:
+    a MediaTek controller queues 12, so the prefill drops from 15 sets to 5.
+  - "Shrink the jitter buffer back after dropouts"
+    (`bt_host::set_buffer_trim`): once 6000 sets in a row each left at least
+    the first prefill waiting, the queue drops its oldest set and buffers one
+    set less. This gives back what underruns added and what builds up when
+    the audio clock runs ahead of the controller's.
+- Developer > Debug's "Frames sent ahead" (1 to 4, `bt_host::set_send_lead`)
+  replaces the CIS sender's lead of 2 sets. Each set less is one frame less
+  delay and one frame less room for a late timer. A running stream follows the
+  new lead; the queue depth and the prefill are sized when a stream starts.
 - No allocation per frame: sets are recycled through the queue's pool.
 
 ### Channels of a stream to a device

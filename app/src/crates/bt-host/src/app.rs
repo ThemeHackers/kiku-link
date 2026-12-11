@@ -104,6 +104,8 @@ pub(crate) struct Setup {
     pub hid: Option<crate::HidConfig>,
     /// What classic and LE keyboards and mice share (the LE core has it too)
     pub hid_engine: crate::hid::SharedHid,
+    /// HostConfig::firmware_adapter
+    pub firmware_adapter: Option<(u16, u16)>,
 }
 
 /// Audio (major 0x04), Hi-Fi audio device (minor 0x28), audio service: an
@@ -137,6 +139,78 @@ fn missing_loader_warning(company: u16, loader_ok: bool, virtual_controller: boo
     Some(format!(
         "no firmware loader ran for this {name} controller; it runs the firmware it has (ROM only, unless Windows loaded one)"
     ))
+}
+
+/// A Realtek controller runs its ROM code while no Realtek setup ran: no
+/// chip of BTstack's table configured (`realtek_pid` 0) and no loader of ours
+/// loaded it (the LMP subversions of [`is_realtek_rom_lmp`])
+fn rom_without_setup(
+    company: u16,
+    lmp_subver: u16,
+    realtek_pid: u16,
+    loader_ok: bool,
+    virtual_controller: bool,
+) -> bool {
+    company == COMPANY_ID_REALTEK
+        && realtek_pid == 0
+        && !loader_ok
+        && !virtual_controller
+        && is_realtek_rom_lmp(lmp_subver)
+}
+
+/// How a loader's error ends the adapter's start, and what the user is told
+/// (crate::FirmwareFailure):
+/// - a file not found: Missing, with the files (Intel's go in the firmware
+///   folder; the other vendors' come from their Windows driver), or Invalid
+///   when the firmware folder had it but it was not usable (`loaded`'s
+///   rejections), so the user deletes or replaces it
+/// - a file the loader read but refused (another ROM's): Invalid when it was
+///   the firmware folder's, else Missing (the driver's is the wrong one)
+/// - the chip stopped answering once the loader had begun (`step`):
+///   FirmwareFailed with the step (issue #692)
+/// - a replug: NeedsReplug; anything else (a chip the loader does not know):
+///   Failed
+pub(crate) fn loader_failure(
+    vendor: &str,
+    e: &bringup::LoadError,
+    missing: Vec<String>,
+    loaded: &crate::driver_files::LoadedFirmware,
+    step: &str,
+) -> (InitFailure, Option<crate::FirmwareFailure>) {
+    use bringup::LoadError;
+    let vendor_s = vendor.to_owned();
+    let in_folder = |file: &str| {
+        loaded.folder_files.iter().any(|f| f.eq_ignore_ascii_case(file))
+            || loaded.rejected.iter().any(|r| r.folder && r.file.eq_ignore_ascii_case(file))
+    };
+    match e {
+        LoadError::Replug(_) => (InitFailure::NeedsReplug, None),
+        LoadError::MissingFile(file) | LoadError::BadFile { file, .. } if in_folder(file) => (
+            InitFailure::FirmwareMissing,
+            Some(crate::FirmwareFailure::Invalid { vendor: vendor_s, file: file.clone() }),
+        ),
+        LoadError::MissingFile(file) | LoadError::BadFile { file, .. } => {
+            let files = if missing.is_empty() { vec![file.clone()] } else { missing };
+            (
+                InitFailure::FirmwareMissing,
+                Some(crate::FirmwareFailure::Missing {
+                    vendor: vendor_s,
+                    files,
+                    folder: vendor == "Intel",
+                    driver_installed: None,
+                }),
+            )
+        }
+        LoadError::Timeout(_) | LoadError::Command { .. } | LoadError::Rejected(_) | LoadError::Host(_)
+            if !step.is_empty() =>
+        {
+            (
+                InitFailure::FirmwareFailed,
+                Some(crate::FirmwareFailure::Download { vendor: vendor_s, step: step.to_owned() }),
+            )
+        }
+        _ => (InitFailure::Failed, None),
+    }
 }
 
 pub(crate) struct HostApp {
@@ -224,6 +298,9 @@ pub(crate) struct HostApp {
     /// A chip loader finished without error in this run (its firmware
     /// loaded, or running already): no "no loader" warning then
     loader_ok: bool,
+    /// The loader's last step that sent the chip something ("download"),
+    /// for the error when it stops part way (issue #692)
+    loader_step: &'static str,
 
     // ---- AVRCP ----
     volume_in_flight: Option<Instant>,
@@ -434,6 +511,7 @@ impl HostApp {
             loader: None,
             loader_shown: None,
             loader_ok: false,
+            loader_step: "",
             volume_in_flight: None,
             playback_status: AVRCP_PLAYBACK_STATUS_STOPPED,
             playback_prev_frames: 0,
@@ -485,21 +563,20 @@ impl HostApp {
     /// firmware running the loader is done after one command. The firmware
     /// folder first, then Intel's Windows driver.
     pub fn start_intel_loader(&mut self, stack: &Stack) {
-        let dir = self.setup.firmware_dir.clone();
-        tracing::info!("Intel adapter: checking bootloader firmware, folder {}", dir.display());
-        let loader = intel::Loader::new(Box::new(move |name| read_firmware_file(&dir, "intel", name)))
-            .with_driver(Box::new(intel::driver::from_windows_driver));
+        let (dir, adapter) = (self.setup.firmware_dir.clone(), self.setup.firmware_adapter);
+        tracing::info!("Intel adapter: checking bootloader firmware");
+        let loader = intel::Loader::new(crate::firmware_pick::reader(dir, adapter, intel::SOURCE))
+            .with_driver(Box::new(move |req| intel::driver::from_windows_driver_for(req, adapter)));
         self.start_loader(stack, Box::new(loader));
     }
 
     /// The MediaTek MT79xx firmware download (crate::mediatek), then HCI
     /// init: the firmware folder first, then MediaTek's Windows driver
+    /// (crate::firmware_pick)
     pub fn start_mediatek_loader(&mut self, stack: &Stack) {
-        let dir = self.setup.firmware_dir.clone();
-        tracing::info!("MediaTek adapter: checking its firmware, folder {}", dir.display());
-        let loader = mediatek::Loader::new(Box::new(move |name| {
-            read_firmware_file(&dir, "mediatek", name).or_else(|| mediatek::from_windows_driver(name))
-        }));
+        let (dir, adapter) = (self.setup.firmware_dir.clone(), self.setup.firmware_adapter);
+        tracing::info!("MediaTek adapter: checking its firmware");
+        let loader = mediatek::Loader::new(crate::firmware_pick::reader(dir, adapter, mediatek::SOURCE));
         // Developer > Debug: a register write and the command before reset
         let command = crate::debug_command::get().filter(|_| crate::debug_command::before_reset());
         let loader =
@@ -510,11 +587,9 @@ impl HostApp {
     /// The Qualcomm rampatch and NVM download (crate::qualcomm), then HCI
     /// init: the firmware folder first, then Qualcomm's Windows driver
     pub fn start_qualcomm_loader(&mut self, stack: &Stack) {
-        let dir = self.setup.firmware_dir.clone();
-        tracing::info!("Qualcomm adapter: checking its firmware, folder {}", dir.display());
-        let loader = qualcomm::Loader::new(Box::new(move |name| {
-            read_firmware_file(&dir, "qca", name).or_else(|| qualcomm::from_windows_driver(name))
-        }));
+        let (dir, adapter) = (self.setup.firmware_dir.clone(), self.setup.firmware_adapter);
+        tracing::info!("Qualcomm adapter: checking its firmware");
+        let loader = qualcomm::Loader::new(crate::firmware_pick::reader(dir, adapter, qualcomm::SOURCE));
         self.start_loader(stack, Box::new(loader));
     }
 
@@ -522,11 +597,9 @@ impl HostApp {
     /// (crate::atheros), then HCI init: the firmware folder first, then
     /// Qualcomm Atheros' Windows driver
     pub fn start_atheros_loader(&mut self, stack: &Stack) {
-        let dir = self.setup.firmware_dir.clone();
-        tracing::info!("Qualcomm Atheros adapter: checking its firmware, folder {}", dir.display());
-        let loader = atheros::Loader::new(Box::new(move |name| {
-            read_firmware_file(&dir, "qca", name).or_else(|| atheros::from_windows_driver(name))
-        }));
+        let (dir, adapter) = (self.setup.firmware_dir.clone(), self.setup.firmware_adapter);
+        tracing::info!("Qualcomm Atheros adapter: checking its firmware");
+        let loader = atheros::Loader::new(crate::firmware_pick::reader(dir, adapter, atheros::SOURCE));
         self.start_loader(stack, Box::new(loader));
     }
 
@@ -534,15 +607,10 @@ impl HostApp {
     /// driver has (crate::realtek_btnic), then HCI init: the firmware folder
     /// first, then the driver
     pub fn start_realtek_driver_loader(&mut self, stack: &Stack, chip: &'static str, file: &'static str) {
-        let dir = self.setup.firmware_dir.clone();
-        tracing::info!("Realtek {chip}: checking its firmware, folder {}", dir.display());
-        let loader = realtek_btnic::Loader::new(
-            Box::new(move |name| {
-                read_firmware_file(&dir, "realtek", name).or_else(|| realtek_btnic::from_windows_driver(name))
-            }),
-            chip,
-            file,
-        );
+        let (dir, adapter) = (self.setup.firmware_dir.clone(), self.setup.firmware_adapter);
+        tracing::info!("Realtek {chip}: checking its firmware");
+        let loader =
+            realtek_btnic::Loader::new(crate::firmware_pick::reader(dir, adapter, realtek_btnic::SOURCE), chip, file);
         self.start_loader(stack, Box::new(loader));
     }
 
@@ -561,9 +629,8 @@ impl HostApp {
         // No .hcd in the folder: BTstack's PatchRAM check after Read Local
         // Version has nothing to do
         self.bcm_checked = true;
-        let mut loader = broadcom::Loader::new(Box::new(move |name| {
-            read_firmware_file(&dir, "brcm", name).or_else(|| broadcom::from_windows_driver(name))
-        }));
+        let adapter = self.setup.firmware_adapter;
+        let mut loader = broadcom::Loader::new(crate::firmware_pick::reader(dir, adapter, broadcom::SOURCE));
         if let Some(marks) = self.setup.broadcom_marks.clone() {
             loader = loader.with_marks(marks, env!("CARGO_PKG_VERSION"));
         }
@@ -580,7 +647,8 @@ impl HostApp {
     /// A chip bring-up (crate::bringup) on the transport installed already,
     /// then HCI init
     fn start_loader(&mut self, stack: &Stack, mut loader: Box<dyn ChipLoader>) {
-        crate::set_missing_firmware(None);
+        crate::set_firmware_failure(None);
+        self.loader_step = "";
         if !stack.raw_begin() {
             tracing::error!("could not open the Bluetooth adapter");
             if let Some(tx) = self.setup.probe.take() {
@@ -639,6 +707,9 @@ impl HostApp {
     /// Tells HostConfig::on_loader where the loader is, when its step or
     /// percent changed (not for the tools, whose reports say it)
     fn show_loader(&mut self) {
+        if let Some(step) = self.loader.as_ref().map(|l| l.step()).filter(|s| !s.is_empty()) {
+            self.loader_step = step;
+        }
         let (Some(loader), Some(hook)) = (self.loader.as_ref(), self.setup.on_loader.as_ref()) else { return };
         if self.setup.probe.is_some() || loader.step().is_empty() {
             return;
@@ -678,6 +749,9 @@ impl HostApp {
         match result {
             Ok(outcome) => {
                 stack.raw_end();
+                if outcome == bringup::Outcome::Rom {
+                    crate::driver_files::note_rom();
+                }
                 let said = match outcome {
                     bringup::Outcome::AlreadyRunning => "firmware running already".to_owned(),
                     bringup::Outcome::Loaded { firmware, detail: Some(detail) } => {
@@ -703,16 +777,19 @@ impl HostApp {
             // drops them), and the transport keeps its bootloader mode (the
             // controller is still in its bootloader)
             Err(e) => {
-                let dir = self.setup.firmware_dir.display();
+                // File names only: the firmware folder's path holds the
+                // user's name
+                let step = self.loader_step;
                 match &e {
                     bringup::LoadError::MissingFile(file) => {
                         let files = loader.missing_file_hint(file);
                         tracing::error!(
-                            "{vendor} firmware download failed: {file} is not in {dir}. Put {files} there and \
-                             connect again."
+                            "{vendor} firmware download failed: {file} was not found in the firmware folder or \
+                             the vendor's Windows driver. Put {files} in the firmware folder and connect again."
                         );
                     }
-                    e => tracing::error!("{vendor} firmware download failed: {e} (firmware folder {dir})"),
+                    e if step.is_empty() => tracing::error!("{vendor} firmware download failed: {e}"),
+                    e => tracing::error!("{vendor} firmware download failed at the step \"{step}\": {e}"),
                 }
                 let said = match &e {
                     bringup::LoadError::MissingFile(file) => format!("{} missing", loader.missing_file_hint(file)),
@@ -721,16 +798,21 @@ impl HostApp {
                 self.show_loader_done(vendor, said, false);
                 // The adapter's start fails with the advice to replug it, or
                 // with the files to get
-                let failure = match &e {
-                    bringup::LoadError::Replug(_) => InitFailure::NeedsReplug,
-                    // Intel's files go in the firmware folder (other loaders
-                    // read theirs from the vendor's driver, their own advice)
-                    bringup::LoadError::MissingFile(file) if vendor == "Intel" => {
-                        crate::set_missing_firmware(Some(loader.missing_files(file).join(", ")));
-                        InitFailure::FirmwareMissing
-                    }
-                    _ => InitFailure::Failed,
+                let missing = match &e {
+                    bringup::LoadError::MissingFile(file) => loader.missing_files(file),
+                    _ => Vec::new(),
                 };
+                let (failure, mut why) =
+                    loader_failure(vendor, &e, missing, &crate::driver_files::loaded_firmware(), step);
+                // Whether the vendor's driver is there: "install it" or "its
+                // version has no firmware for this adapter"
+                if let Some(crate::FirmwareFailure::Missing { folder: false, driver_installed, .. }) = &mut why {
+                    *driver_installed = self
+                        .setup
+                        .firmware_adapter
+                        .and_then(|(vid, pid)| crate::driver_facts::vendor_driver_installed(vid, pid));
+                }
+                crate::set_firmware_failure(why);
                 self.init_failed(failure);
             }
         }
@@ -752,7 +834,7 @@ impl HostApp {
         }
         let pid = self.setup.realtek_pid;
         if pid != 0 {
-            tracing::info!("Realtek adapter PID 0x{pid:04X}, firmware folder {}", self.setup.firmware_dir.display());
+            tracing::info!("Realtek adapter PID 0x{pid:04X}");
             // The driver opens the .bin files (csrc/realtek.c); the
             // extension-less copies earlier versions made are not needed
             if let Some((fw, cfg)) = self.setup.realtek_files.clone() {
@@ -857,9 +939,8 @@ impl HostApp {
             let missing = self.missing_realtek_files(true);
             if !missing.is_empty() {
                 tracing::warn!(
-                    "the Realtek firmware is missing too ({} in {}): add it, then start again",
-                    missing.join(", "),
-                    self.setup.firmware_dir.display()
+                    "the Realtek firmware is missing too ({} in the firmware folder): add it, then start again",
+                    missing.join(", ")
                 );
             }
             self.init_failed(InitFailure::Failed);
@@ -1353,8 +1434,19 @@ impl HostApp {
         }
     }
 
+    /// Developer mode's limit on the media link's ACL packets in the
+    /// controller is reached: the next packet waits for a completed one
+    fn controller_full(&self, stack: &Stack) -> bool {
+        let max = u32::from(codec::dev::overrides().controller_media_max);
+        max != 0 && self.media_acl.and_then(|h| stack.acl_packets_in_controller(h)).is_some_and(|n| n >= max)
+    }
+
     fn kick_media(&mut self, stack: &Stack) {
         if self.streaming && !self.can_send_requested && self.a2dp_cid != 0 && !self.media.is_empty() {
+            if self.controller_full(stack) {
+                // Number Of Completed Packets asks again
+                return;
+            }
             self.can_send_requested = true;
             self.can_send_asked = Some(Instant::now());
             tracing::trace!("media: request can send now (queued {})", self.media.slots());
@@ -1465,6 +1557,9 @@ impl HostApp {
             self.stats.timing.completed_events.fetch_add(1, Ordering::Relaxed);
             // BTstack counted the completed packets before passing it on
             self.sample_controller_backlog(stack);
+            // A packet held back by developer mode's limit may go now
+            self.drop_stale_media(now);
+            self.kick_media(stack);
         }
         if self.link.on_hci(ev, p, self.streaming) {
             self.publish_link();
@@ -1942,9 +2037,8 @@ impl HostApp {
                     // Issue #81: without the firmware file there was nothing
                     // to download, the controller stays on its ROM code
                     tracing::warn!(
-                        "Realtek firmware NOT loaded (LMP subversion 0x{:04X} is the ROM code; {fw} missing in {})",
-                        self.rtk_lmp_first,
-                        self.setup.firmware_dir.display()
+                        "Realtek firmware NOT loaded (LMP subversion 0x{:04X} is the ROM code; {fw} missing in the firmware folder)",
+                        self.rtk_lmp_first
                     );
                     self.shared.update(|s| s.realtek_rom = true);
                 } else {
@@ -2118,6 +2212,24 @@ impl HostApp {
                 }
             }
         }
+        // A Realtek controller no Realtek setup ran for (an ID no table
+        // knows, issue #808): on its ROM code, firmware the stack never
+        // loads. Told as the Realtek ROM case is, once per start.
+        if rom_without_setup(
+            manufacturer,
+            lmp_subver,
+            self.setup.realtek_pid,
+            self.loader_ok,
+            self.setup.virtual_controller,
+        ) && !self.shared.lock().realtek_rom
+        {
+            tracing::warn!(
+                "Realtek controller on its ROM code (LMP subversion 0x{lmp_subver:04X}) and no Realtek firmware set up for it: \
+                 it cannot connect or stream"
+            );
+            crate::driver_files::note_rom();
+            self.shared.update(|s| s.realtek_rom = true);
+        }
         if let Some(why) = missing_loader_warning(manufacturer, self.loader_ok, self.setup.virtual_controller) {
             tracing::warn!("{why}");
         }
@@ -2132,19 +2244,18 @@ impl HostApp {
         }
         self.bcm_checked = true;
         tracing::debug!(
-            "broadcom: looking for PatchRAM in {} for adapters {:04X?}",
-            self.setup.firmware_dir.display(),
+            "broadcom: looking for PatchRAM in the firmware folder for adapters {:04X?}",
             self.setup.broadcom_ids
         );
         match find_bcm_hcd(&self.setup.firmware_dir, &self.setup.broadcom_ids) {
             Some(path) => {
-                tracing::info!("Broadcom PatchRAM {}", path.display());
+                tracing::info!("Broadcom PatchRAM {}", crate::driver_files::file_name(&path));
                 stack.set_chipset_bcm(&path.to_string_lossy());
             }
-            None => tracing::info!(
-                "Broadcom controller: no usable .hcd in {}, running ROM firmware",
-                self.setup.firmware_dir.display()
-            ),
+            None => {
+                tracing::info!("Broadcom controller: no usable .hcd in the firmware folder, running ROM firmware");
+                crate::driver_files::note_rom();
+            }
         }
     }
 
@@ -3365,31 +3476,18 @@ fn remove_alias(dir: &Path, stem: &str) {
     let alias_data = std::fs::read(&alias).ok();
     let Ok(source_data) = std::fs::read(&source) else {
         match alias_data {
-            Some(a) => tracing::info!("{stem}.bin missing, using {} ({} bytes)", alias.display(), a.len()),
-            None => tracing::warn!("firmware file missing: {}", source.display()),
+            Some(a) => tracing::info!("{stem}.bin missing, using {stem} ({} bytes)", a.len()),
+            None => tracing::warn!("firmware file missing in the firmware folder: {stem}.bin"),
         }
         return;
     };
     tracing::info!("{stem}.bin: {} bytes", source_data.len());
     if alias_data.is_some_and(|a| a == source_data) {
         match std::fs::remove_file(&alias) {
-            Ok(()) => tracing::info!("deleted {}, a copy of {stem}.bin", alias.display()),
-            Err(e) => tracing::warn!("could not delete {}: {e}", alias.display()),
+            Ok(()) => tracing::info!("deleted {stem}, a copy of {stem}.bin"),
+            Err(e) => tracing::warn!("could not delete {stem}: {}", e.kind()),
         }
     }
-}
-
-/// A firmware file of a chip loader from the firmware folder, or from the
-/// vendor's folder in it as linux-firmware has them ("intel")
-fn read_firmware_file(dir: &Path, vendor_dir: &str, name: &str) -> Option<Vec<u8>> {
-    [dir.join(name), dir.join(vendor_dir).join(name)].iter().find_map(|path| match std::fs::read(path) {
-        Ok(data) => {
-            tracing::debug!("firmware file {}: {} bytes", path.display(), data.len());
-            crate::driver_files::note_folder_file();
-            Some(data)
-        }
-        Err(_) => None,
-    })
 }
 
 /// A Broadcom .hcd from the firmware folder: linux-firmware brcm/ names them
@@ -3401,7 +3499,10 @@ fn find_bcm_hcd(dir: &Path, adapters: &[(u16, u16)]) -> Option<PathBuf> {
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("hcd")))
         .collect();
-    tracing::debug!("broadcom: .hcd files {files:?}");
+    tracing::debug!(
+        "broadcom: .hcd files {:?}",
+        files.iter().map(|f| crate::driver_files::file_name(f)).collect::<Vec<_>>()
+    );
     for (vid, pid) in adapters {
         let tag = format!("-{vid:04x}-{pid:04x}.");
         if let Some(f) =
@@ -3475,6 +3576,86 @@ mod tests {
     };
     use crate::Button;
     use btstack_sys::consts::*;
+
+    #[test]
+    fn loader_errors_become_firmware_errors() {
+        use super::{loader_failure, rom_without_setup};
+        use crate::bringup::LoadError;
+        use crate::driver_files::{LoadedFirmware, Rejected};
+        use crate::{FirmwareFailure, InitFailure};
+        let none = LoadedFirmware::default();
+        let missing = LoadError::MissingFile("BT_RAM_CODE_MT7925_1_1_hdr.bin".into());
+        // Every vendor's missing file is a firmware error; Intel's go in
+        // the folder, the others' come from the driver
+        assert_eq!(
+            loader_failure("MediaTek", &missing, vec![], &none, "chip ID"),
+            (
+                InitFailure::FirmwareMissing,
+                Some(FirmwareFailure::Missing {
+                    vendor: "MediaTek".into(),
+                    files: vec!["BT_RAM_CODE_MT7925_1_1_hdr.bin".into()],
+                    folder: false,
+                    driver_installed: None,
+                })
+            )
+        );
+        let sfi = LoadError::MissingFile("ibt-0040-0041.sfi".into());
+        let files = vec!["ibt-0040-0041.sfi".to_string(), "ibt-0040-0041.ddc".to_string()];
+        assert!(matches!(
+            loader_failure("Intel", &sfi, files, &none, "version").1,
+            Some(FirmwareFailure::Missing { folder: true, ref files, .. }) if files.len() == 2
+        ));
+        // Only a broken copy in the firmware folder: delete or replace it
+        let broken = LoadedFirmware {
+            rejected: vec![Rejected {
+                file: "BT_RAM_CODE_MT7925_1_1_hdr.bin".into(),
+                folder: true,
+                why: "a web page, not firmware".into(),
+            }],
+            ..LoadedFirmware::default()
+        };
+        assert_eq!(
+            loader_failure("MediaTek", &missing, vec![], &broken, "chip ID").1,
+            Some(FirmwareFailure::Invalid { vendor: "MediaTek".into(), file: "BT_RAM_CODE_MT7925_1_1_hdr.bin".into() })
+        );
+        // A file refused after reading: the folder's is invalid, the
+        // driver's means the driver is the wrong one
+        let bad = LoadError::BadFile { file: "AthrBT_0x00000302.dfu".into(), why: "made for another ROM version" };
+        let from_folder =
+            LoadedFirmware { folder_files: vec!["AthrBT_0x00000302.dfu".into()], ..LoadedFirmware::default() };
+        assert!(matches!(
+            loader_failure("Qualcomm", &bad, vec![], &from_folder, "version").1,
+            Some(FirmwareFailure::Invalid { .. })
+        ));
+        assert!(matches!(
+            loader_failure("Qualcomm", &bad, vec![], &none, "version").1,
+            Some(FirmwareFailure::Missing { folder: false, .. })
+        ));
+        // Stopped part way: the step (issue #692)
+        assert_eq!(
+            loader_failure("MediaTek", &LoadError::Timeout("download"), vec![], &none, "download"),
+            (
+                InitFailure::FirmwareFailed,
+                Some(FirmwareFailure::Download { vendor: "MediaTek".into(), step: "download".into() })
+            )
+        );
+        // Before any step, a chip it does not know, a replug: as before
+        assert_eq!(loader_failure("MediaTek", &LoadError::Host("x"), vec![], &none, ""), (InitFailure::Failed, None));
+        assert_eq!(
+            loader_failure("MediaTek", &LoadError::Unsupported("x"), vec![], &none, "chip ID"),
+            (InitFailure::Failed, None)
+        );
+        let replug = LoadError::Replug(Box::new(LoadError::Timeout("patch download")));
+        assert_eq!(loader_failure("Broadcom", &replug, vec![], &none, "download"), (InitFailure::NeedsReplug, None));
+
+        // A Realtek ROM with no setup (issue #808), and the cases that are not
+        assert!(rom_without_setup(0x005D, 0x8761, 0, false, false));
+        assert!(!rom_without_setup(0x005D, 0x8761, 0x8771, false, false), "the Realtek setup checks its own");
+        assert!(!rom_without_setup(0x005D, 0x8852, 0, true, false), "a loader of ours loaded it");
+        assert!(!rom_without_setup(0x005D, 0x1234, 0, false, false), "firmware runs");
+        assert!(!rom_without_setup(0x000F, 0x8761, 0, false, false), "not Realtek");
+        assert!(!rom_without_setup(0x005D, 0x8761, 0, false, true), "the emulator");
+    }
 
     #[test]
     fn avrcp_operations_name_their_buttons() {

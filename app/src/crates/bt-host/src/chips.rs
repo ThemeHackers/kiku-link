@@ -908,18 +908,23 @@ pub fn company_name(company_id: u16) -> Option<&'static str> {
 /// "0x1234:0x5678"
 pub fn display_name(vid: u16, pid: u16, realtek_pid: Option<u16>, vendor: ChipVendor) -> String {
     if let Some(chip) = realtek_pid.and_then(realtek_chip_name) {
-        return format!("{chip} (0x{vid:04X}:0x{pid:04X})");
+        return chip_display_name(chip, vid, pid);
     }
     if vendor == ChipVendor::Realtek
         && let Some((chip, _)) = crate::realtek_btnic::chip(vid, pid)
     {
-        return format!("{chip} (0x{vid:04X}:0x{pid:04X})");
+        return chip_display_name(chip, vid, pid);
     }
     if vendor != ChipVendor::Unknown && vendor != ChipVendor::Realtek {
         let tag = chip_support_tag(vendor, vid, pid).map(|t| format!(" [{t}]")).unwrap_or_default();
         return format!("{} (0x{vid:04X}:0x{pid:04X}){tag}", vendor.name());
     }
     format!("0x{vid:04X}:0x{pid:04X}")
+}
+
+/// The adapter's name in the list for a known chip: "RTL8852BD (0x1234:0x5678)"
+pub fn chip_display_name(chip: &str, vid: u16, pid: u16) -> String {
+    format!("{chip} (0x{vid:04X}:0x{pid:04X})")
 }
 
 /// True if the chip setting is Auto

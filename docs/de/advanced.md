@@ -70,13 +70,18 @@ Alle diese Schalter sind standardmäßig aus und gelten ab dem nächsten Streams
 
 ### Hersteller {#developer-vendors}
 
-Unter Hersteller legen Sie fest, ob BlueCaster die eigenen Protokolle von Ohrhörern verwendet: Huawei für LDAC, OPPO für Hi-Res, AirPods für Akku und Geräuschkontrolle (siehe [Codecs](usage#codecs)).
+Unter Hersteller legen Sie fest, ob BlueCaster die eigenen Protokolle von Ohrhörern verwendet: Huawei für LDAC, OPPO für Hi-Res, vivo für LE Audio, AirPods für Akku und Geräuschkontrolle (siehe [Codecs](usage#codecs)).
 
 - Jeder Hersteller hat **Herstellerprotokoll**:
   - **Automatisch** (Standard): Ohrhörer, die sich als Geräte dieses Herstellers melden, unabhängig vom Namen
   - **Immer**: jedes Gerät
   - **Nie**
 - OPPO hat außerdem **Bei jeder Verbindung Hi-Res anfordern (verbindet jedes Mal neu)**.
+- vivo hat außerdem **Bei jeder Verbindung auf LE Audio prüfen**.
+- Sony: Wenn Sie LDAC wählen, schaltet BlueCaster den Klangqualitätsmodus der Kopfhörer ein. Das wurde noch nicht mit echten Kopfhörern getestet und funktioniert daher nur im Entwicklermodus.
+- Nothing (und CMF): Wenn Sie LDAC oder LHDC V5 wählen, stellt BlueCaster die Hi-Res-Codec-Einstellung der Ohrhörer auf diesen Codec um. Das wurde noch nicht mit echten Ohrhörern getestet und funktioniert daher nur im Entwicklermodus.
+- Soundcore: Wenn Sie LDAC wählen, schaltet BlueCaster die LDAC-Einstellung der Ohrhörer ein. Das wurde noch nicht mit echten Ohrhörern getestet und funktioniert daher nur im Entwicklermodus.
+- EarFun: Wenn Sie LDAC oder einen aptX-Codec wählen, stellt BlueCaster die Codec-Einstellung der Ohrhörer passend um. Für Ohrhörer, die sich nicht als EarFun-Geräte melden, wählen Sie **Immer**. Das wurde noch nicht mit echten Ohrhörern getestet und funktioniert daher nur im Entwicklermodus.
 - Änderungen gelten ab dem nächsten Streamstart. Solange eine Einstellung geändert ist, weist ein Banner darauf hin, und **Alle ausschalten** setzt sie zurück.
 - Ohne Entwicklermodus werden diese Einstellungen nicht verwendet.
 
@@ -239,9 +244,9 @@ Die **Max. Mediapaketgröße** legt die Obergrenze für die Audiodaten in jedem 
 - Zusätzlich gilt immer die eigene Grenze des Audiogeräts (MTU), und BlueCaster verwendet den kleineren der beiden Werte.
 - Änderungen gelten ab der nächsten Verbindung.
 
-**1023 (Standard) wird empfohlen.**
+**1005 (Standard) wird empfohlen.**
 
-- 1023 passt in ein Bluetooth-Basisbandpaket (3-DH5).
+- 1005 passt in ein Bluetooth-Basisbandpaket (3-DH5).
 - Größere Werte sparen nur 1-2 % Overhead, und jedes verlorene Paket kostet dann mehr Audio.
 - 679 passt in ein 2-DH5-Paket und ist das Minimum, das LDAC annimmt.
 
@@ -512,7 +517,7 @@ Alle Optionen von `bluecaster-core.exe --cli` (Grundlagen: [CLI-Modus](usage#cli
 | `--mic-noise-suppression` | Mit `--headset-mic`: unterdrückt Rauschen auf dem Mikrofon |
 | `--rate <hz>` | Abtastrate der Aufnahme (Standard: 48 kHz oder, wenn das Gerät kein 48 kHz hat, eine andere Rate, die das Gerät aufführt) |
 | `--bits <16\|24>` | Bittiefe (Standard: 24, wo der Codec sie überträgt) |
-| `--max-packet <bytes>` | Max. Mediapaketgröße, 679-1679, Standard 1023 (siehe [Max. Mediapaketgröße](#max-packet)) |
+| `--max-packet <bytes>` | Max. Mediapaketgröße, 679-1679, Standard 1005 (siehe [Max. Mediapaketgröße](#max-packet)) |
 | `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Frame-Aufbau von SBC / SBC XQ: Blöcke 4/8/12/16 (Standard 16), Subbänder 4/8 (Standard 8), Bitzuteilung `loudness` (Standard) oder `snr`, Bitpool (Standard: nach Qualität) |
 | `--sbc-mode <mode>` | SBC-Kanalmodus: `joint_stereo` (Standard), `stereo`, `mono` (Dual Channel ist `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | AFH-Host-Kanalklassifizierung (siehe [Verbindungsqualität und AFH](usage#link-quality)) |

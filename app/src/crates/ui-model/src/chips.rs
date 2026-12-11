@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use ipc::{AdapterInfo, DriverKind, FirmwareFile, LoaderStatus, Msg};
+use ipc::{AdapterInfo, DriverKind, FirmwareFile, FirmwareSource, LoaderStatus, Msg};
 
 pub const CHIP_AUTO: u16 = 0;
 pub const CHIP_NOT_REALTEK: u16 = 0xfffe;
@@ -171,6 +171,9 @@ pub struct AdapterFirmware {
     pub driver: Option<DriverKind>,
     /// A stack of BlueCaster ran on it (AdapterInfo::le_audio is known)
     pub ran: bool,
+    /// Another vendor's firmware as found before the start
+    /// (AdapterInfo::firmware_source)
+    pub source: Option<FirmwareSource>,
 }
 
 impl From<&AdapterInfo> for AdapterFirmware {
@@ -186,6 +189,7 @@ impl From<&AdapterInfo> for AdapterFirmware {
             vendor_note: a.vendor_note.clone(),
             driver: Some(a.driver),
             ran: a.le_audio.is_some(),
+            source: a.firmware_source.clone(),
         }
     }
 }
@@ -295,7 +299,12 @@ pub enum VendorFirmware {
 
 pub fn vendor_firmware(a: &AdapterFirmware) -> Option<VendorFirmware> {
     match a.vendor_note.as_ref().map(|n| n.key.as_str()) {
-        Some("firmware.vendor_mediatek" | "firmware.vendor_qualcomm") => Some(VendorFirmware::Driver),
+        Some(
+            "firmware.vendor_mediatek"
+            | "firmware.vendor_qualcomm"
+            | "firmware.vendor_realtek_driver"
+            | "firmware.vendor_realtek_driver_other",
+        ) => Some(VendorFirmware::Driver),
         Some("firmware.vendor_marvell") => Some(VendorFirmware::Wifi),
         Some("firmware.vendor_intel") => Some(VendorFirmware::Folder),
         Some("firmware.vendor_broadcom") => Some(VendorFirmware::Optional),
@@ -396,6 +405,9 @@ pub fn adapter_firmware_tag(
             Some(LoaderOutcome::Ok) => return FirmwareTag::new("ui.adapter.firmware_loaded", TagStatus::Good),
             _ => {}
         }
+        if let Some(tag) = source_tag(a) {
+            return tag;
+        }
         return FirmwareTag {
             key: vendor_firmware_tag(source),
             args: (source == VendorFirmware::Driver).then(|| vec![a.vendor.clone()]),
@@ -413,6 +425,36 @@ pub fn adapter_firmware_tag(
         return FirmwareTag::new("ui.adapter.firmware_not_realtek", TagStatus::Good);
     }
     FirmwareTag::new("ui.adapter.firmware_choose_chip", TagStatus::Warn)
+}
+
+/// Where another vendor's firmware was found before the start: from the
+/// folder, from the vendor's driver, or not found (red once the adapter is
+/// on WinUSB, amber before, as a missing Realtek file); None when nothing
+/// was checked or the chip works without it
+pub fn source_tag(a: &AdapterFirmware) -> Option<FirmwareTag> {
+    let s = a.source.as_ref()?;
+    if s.available && s.folder {
+        return Some(FirmwareTag::new("ui.adapter.firmware_from_folder", TagStatus::Good));
+    }
+    if s.available {
+        return Some(FirmwareTag {
+            key: "ui.adapter.firmware_from_driver",
+            args: Some(vec![a.vendor.clone()]),
+            status: TagStatus::Good,
+        });
+    }
+    if s.optional {
+        return None;
+    }
+    let status = if matches!(a.driver, None | Some(DriverKind::Winusb)) { TagStatus::Bad } else { TagStatus::Warn };
+    let invalid = !s.rejected_in_folder.is_empty();
+    Some(FirmwareTag::new(if invalid { "firmware.invalid_short" } else { "firmware.missing_short" }, status))
+}
+
+/// The firmware is not there before the start (another vendor's): what to
+/// do is shown with it
+pub fn source_missing(a: &AdapterFirmware) -> bool {
+    a.source.as_ref().is_some_and(|s| !s.available && !s.optional)
 }
 
 /// The adapter the chip choice is shown with on the Adapter screen, None for
@@ -438,6 +480,45 @@ mod tests {
 
     fn setting(pid: u16, stem: &str) -> ChipSetting<'_> {
         ChipSetting { bt_chip_pid: pid, bt_chip_fw_stem: stem }
+    }
+
+    #[test]
+    fn a_vendors_firmware_found_before_the_start_is_tagged() {
+        let mediatek = |source: Option<FirmwareSource>, driver| AdapterFirmware {
+            vendor: "MediaTek".into(),
+            vendor_note: Some(Msg::new("firmware.vendor_mediatek")),
+            driver: Some(driver),
+            source,
+            ..AdapterFirmware::default()
+        };
+        let auto = setting(CHIP_AUTO, "");
+        let tag = |a: &AdapterFirmware| {
+            let t = adapter_firmware_tag(a, &auto, None, false);
+            (t.key, t.status)
+        };
+        let found = |folder| FirmwareSource { available: true, folder, ..FirmwareSource::default() };
+        assert_eq!(
+            tag(&mediatek(Some(found(false)), DriverKind::Winusb)),
+            ("ui.adapter.firmware_from_driver", TagStatus::Good)
+        );
+        assert_eq!(
+            tag(&mediatek(Some(found(true)), DriverKind::Winusb)),
+            ("ui.adapter.firmware_from_folder", TagStatus::Good)
+        );
+        // Not there: red on WinUSB, amber before; a broken folder file named
+        let none = FirmwareSource::default();
+        assert_eq!(tag(&mediatek(Some(none.clone()), DriverKind::Winusb)), ("firmware.missing_short", TagStatus::Bad));
+        assert_eq!(
+            tag(&mediatek(Some(none.clone()), DriverKind::Bluetooth)),
+            ("firmware.missing_short", TagStatus::Warn)
+        );
+        let broken = FirmwareSource { rejected_in_folder: vec!["x.bin".into()], ..none.clone() };
+        assert_eq!(tag(&mediatek(Some(broken), DriverKind::Winusb)).0, "firmware.invalid_short");
+        assert!(source_missing(&mediatek(Some(none), DriverKind::Winusb)));
+        // Optional (Broadcom) and unchecked: as before
+        let optional = FirmwareSource { optional: true, ..FirmwareSource::default() };
+        assert!(!source_missing(&mediatek(Some(optional), DriverKind::Winusb)));
+        assert_eq!(tag(&mediatek(None, DriverKind::Winusb)).0, "ui.adapter.firmware_from_driver");
     }
 
     fn file(stem: &str, pid: Option<u16>, has_config: bool) -> FirmwareFile {

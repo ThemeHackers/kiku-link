@@ -54,6 +54,21 @@ le_interleaved: boolean,
  */
 le_buffer_margin?: number | null, 
 /**
+ * LE Audio (unicast): the jitter buffer covers the sender's lead, not
+ * the controller's queue
+ */
+le_short_prefill: boolean, 
+/**
+ * LE Audio jitter buffer: gives back what it holds beyond its first
+ * prefill
+ */
+le_buffer_trim: boolean, 
+/**
+ * LE Audio: SDU sets the CIS sender runs ahead of real time (1..=4);
+ * 0: the default (2)
+ */
+le_send_lead: number, 
+/**
  * LE Audio: a CIS that plays a frame behind the others is not
  * realigned
  */

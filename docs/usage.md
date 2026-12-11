@@ -355,7 +355,7 @@ BlueCaster keeps running in the system tray, with or without the window.
 
 - **Left-click** the tray icon to open the flyout: the device and its state, **Connect** / **Disconnect**, the volume, the device switcher, the codec, the link quality and **Open BlueCaster**. Press Esc or click elsewhere to hide the flyout.
 - **Right-click** for the menu: **Open BlueCaster**, the first 10 devices (click one to connect it), the AirPods **Noise control** modes while streaming to AirPods, **Disconnect** and **Exit**.
-- While BlueCaster streams to a device, the tray icon shows the device's battery level as a number. If a device doesn't report its battery level, the tray icon keeps the BlueCaster logo.
+- To see the battery level of the device you're streaming to as a number on the tray icon, turn on **Developer > Features > Show battery level on the tray icon** in developer mode. If the device doesn't report a battery level, the tray icon keeps the BlueCaster logo.
 
 ### Where the flyout opens {#flyout-position}
 
@@ -700,6 +700,7 @@ A codec can be missing because the headphones are also connected to a phone or a
 
 - A PC whose built-in Bluetooth is still paired with the headphones also counts as another device.
 - Sony headphones such as the WH-1000XM4 do not offer LDAC while **Connect to 2 devices simultaneously** is on. Turn it off in the Sony Sound Connect app. Some models, such as the WH-1000XM6, support LDAC together with multipoint.
+- Some headphones offer a codec only after you turn it on in the maker's app, or only while they are connected to a single device. For Sony, Soundcore, Nothing, EarFun and Xiaomi headphones, **Home** shows which app to check above the device cards.
 - The headphones' own app needs its own link from the phone or from this PC's built-in Bluetooth. While that link is up, codec changes may take longer or fail. [EncoDeck](works-with) uses BlueCaster's own link instead.
 
 ### Sample Rate
@@ -804,6 +805,7 @@ What it needs:
 
 - A USB Bluetooth adapter with **Bluetooth 5.2 or later that supports isochronous channels (ISO)**, with WinUSB. An adapter without ISO support shows "adapter does not support LE Audio (no ISO buffers)".
 - Headphones or earbuds that support LE Audio. Some need LE Audio turned on in their own app first.
+- vivo earbuds: BlueCaster turns on game mode once to look for LE Audio. If LE Audio doesn't show up, BlueCaster restores the earlier game mode setting.
 
 How to use it:
 
