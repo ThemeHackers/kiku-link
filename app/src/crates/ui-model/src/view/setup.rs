@@ -179,6 +179,10 @@ mod tests {
             driver_firmware: None,
             windows_paired_hid: 0,
             windows_paired_audio: 0,
+            problem_code: None,
+            health: None,
+            driver_packages: None,
+            firmware_source: None,
         }
     }
 

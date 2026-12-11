@@ -749,7 +749,8 @@ impl VoiceLink {
                     Source::Application { process_id } => Some(*process_id),
                     _ => None,
                 };
-                let options = CaptureOptions { preferred_rate: Some(rate), fill_silence, raw: false };
+                let options =
+                    CaptureOptions { preferred_rate: Some(rate), fill_silence, raw: false, silence_behind: false };
                 match Capture::open(&src, &options).and_then(|c| {
                     let f = c.format();
                     c.start(Box::new(sink)).map(|r| (r, f))

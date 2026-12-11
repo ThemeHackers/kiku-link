@@ -150,6 +150,79 @@ fn a_tool_turned_off_in_features_leaves_tools(cx: &mut TestAppContext) {
     assert!(cx.read(|cx| d.read(cx).tws.is_none()));
 }
 
+/// Types `text` into the search
+fn search(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, d: &Entity<Developer>, text: &str) {
+    let input = cx.read(|cx| d.read(cx).search.clone());
+    h.on(cx, w, |window, cx| {
+        input.update(cx, |s, cx| s.focus(window, cx));
+        window.press("ctrl-a", cx);
+        window.press("backspace", cx);
+        window.input(text, cx);
+    });
+}
+
+/// Whether the last frame has an element with `id`
+fn shows(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) -> bool {
+    let id = SharedString::from(id.to_owned());
+    h.on(cx, w, |window, _| window.try_find(id).is_some())
+}
+
+#[gpui_kit::test]
+fn the_search_shows_a_line_of_another_tab_that_works_in_place(cx: &mut TestAppContext) {
+    let (mut h, w, d) = open(cx);
+    assert!(shows(&mut h, cx, w, "dev-feature-crossfeed") && shows(&mut h, cx, w, "dev-reset-all"));
+    assert!(!shows(&mut h, cx, w, "dev-keep-bitrate"), "a line of Codecs");
+    // Two words, in another case, found in Codecs' line; the tabs go
+    search(&mut h, cx, w, &d, "SLOW bit");
+    assert!(shows(&mut h, cx, w, "dev-keep-bitrate"));
+    assert!(!shows(&mut h, cx, w, "dev-reset-all") && !shows(&mut h, cx, w, "dev-feature-crossfeed"));
+    // The switch is the setting's own
+    h.on(cx, w, |window, cx| window.click("dev-keep-bitrate", cx));
+    assert_eq!(settings(&h)["dev_overrides"]["keep_bitrate_on_slow_link"], true);
+    assert_eq!(cx.read(|cx| d.read(cx).tab), Tab::Features, "the tab stays");
+    // Esc in the search empties it: the tab that was open shows again
+    let input = cx.read(|cx| d.read(cx).search.clone());
+    h.on(cx, w, |window, cx| {
+        input.update(cx, |s, cx| s.focus(window, cx));
+        window.press("escape", cx);
+    });
+    assert_eq!(cx.read(|cx| d.read(cx).search.read(cx).value().to_string()), "");
+    assert!(shows(&mut h, cx, w, "dev-feature-crossfeed") && shows(&mut h, cx, w, "dev-reset-all"));
+    assert!(!shows(&mut h, cx, w, "dev-keep-bitrate"));
+}
+
+#[gpui_kit::test]
+fn the_search_reads_section_titles_and_finds_fields_vendors_and_nothing(cx: &mut TestAppContext) {
+    let (mut h, w, d) = open(cx);
+    h.edit(cx, |s| {
+        s["vendors"] = json!([{"id": "oppo", "name": "OPPO", "options": ["every_connection"]}]);
+    });
+    tab(&mut h, cx, w, &d, Tab::Logging);
+    // A section's title finds its every line: Debug's MediaTek
+    search(&mut h, cx, w, &d, "mediatek");
+    for id in ["dev-mtk-iso-bulk", "dev-mtk-command-before-reset"] {
+        assert!(shows(&mut h, cx, w, id), "{id}");
+    }
+    assert!(!shows(&mut h, cx, w, "dev-le-realign"), "LE Audio is another part of Debug");
+    // A field found works in place
+    search(&mut h, cx, w, &d, "send queue");
+    type_into(&mut h, cx, w, &d, Num::QueueWait, "300");
+    h.on(cx, w, |window, cx| window.press("enter", cx));
+    assert_eq!(settings(&h)["dev_overrides"]["queue_max_wait_ms"], 300);
+    // A vendor by its name: its mode and options
+    search(&mut h, cx, w, &d, "oppo");
+    assert!(shows(&mut h, cx, w, "dev-vendor-oppo") && shows(&mut h, cx, w, "dev-vendor-oppo-every_connection"));
+    h.on(cx, w, |window, cx| window.click("dev-vendor-oppo-every_connection", cx));
+    assert_eq!(settings(&h)["dev_vendors"]["oppo"]["options"], json!(["every_connection"]));
+    // Nothing found: no lines, not the tab's either
+    search(&mut h, cx, w, &d, "zzzz");
+    assert!(!shows(&mut h, cx, w, "dev-log-health") && !shows(&mut h, cx, w, "dev-vendor-oppo"));
+    assert_eq!(cx.read(|cx| d.read(cx).search_words(cx)), ["zzzz"]);
+    // Emptied: Logging, as it was
+    search(&mut h, cx, w, &d, "");
+    assert!(shows(&mut h, cx, w, "dev-log-health") && !shows(&mut h, cx, w, "dev-vendor-oppo"));
+}
+
 #[gpui_kit::test]
 fn showing_unsupported_features_rewrites_the_state_and_off_reads_the_cores_again(cx: &mut TestAppContext) {
     let (mut h, _, _) = open(cx);

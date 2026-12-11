@@ -247,7 +247,12 @@ impl LeAudioPath {
         let plan = &started.status.plan;
         let rate = plan.top_sampling_hz();
         let test_tone = matches!(source, SourceRequest::TestTone);
-        let options = CaptureOptions { preferred_rate: Some(rate), fill_silence: !test_tone, raw: false };
+        let options = CaptureOptions {
+            preferred_rate: Some(rate),
+            fill_silence: !test_tone,
+            raw: false,
+            silence_behind: codec::dev::overrides().silence_behind,
+        };
         let capture = Capture::open(&LeAudioPath::capture_source(source)?, &options).map_err(|e| e.to_string())?;
         let format = capture.format();
         let channel_mask = capture.channel_mask();

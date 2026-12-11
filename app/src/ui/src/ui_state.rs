@@ -1,7 +1,7 @@
 //! What the window remembers across starts that is no setting of the core:
 //! the release whose update dialog was answered ("Later"), "Show only
-//! supported codecs" on Codecs, Home's bar about another Bluetooth
-//! adapter, once dismissed, and Developer > Debug's "Show unsupported
+//! supported codecs" on Codecs, Home's bars about another Bluetooth
+//! adapter and a 2.4 GHz receiver, once dismissed, and Developer > Debug's "Show unsupported
 //! features". They are `ui-state.json` in the signed-in
 //! user's own KikuLink folder (`%APPDATA%\KikuLink`, or
 //! KIKULINK_CONFIG_DIR for a test instance). That folder stays the user's also while the core runs as a
@@ -30,6 +30,9 @@ const HIDE_UNSUPPORTED: &str = "codecs_hide_unsupported";
 const OTHER_RADIO_DISMISSED: &str = "other_radio_dismissed";
 /// Developer > Debug's "Show unsupported features"
 const ASSUME_SUPPORTED: &str = "assume_supported";
+/// Home's hint about a 2.4 GHz receiver next to the adapter, dismissed for
+/// good
+const RECEIVER_HINT_DISMISSED: &str = "receiver_hint_dismissed";
 
 /// The values, and where they are kept (None: in memory only)
 struct Store {
@@ -143,6 +146,15 @@ pub fn other_radio_dismissed() -> bool {
 
 pub fn set_other_radio_dismissed() {
     set(OTHER_RADIO_DISMISSED, Value::from(true));
+}
+
+/// Home's hint about a 2.4 GHz receiver was dismissed (for good)
+pub fn receiver_hint_dismissed() -> bool {
+    get(RECEIVER_HINT_DISMISSED).and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+pub fn set_receiver_hint_dismissed() {
+    set(RECEIVER_HINT_DISMISSED, Value::from(true));
 }
 
 /// Developer > Debug's "Show unsupported features" (off unless turned on)

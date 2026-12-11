@@ -27,6 +27,13 @@ use ts_rs::TS;
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// The Welcome's `features`: "rfcomm" for rfcomm.open / send / close and
+/// their events (2.0.2), "media_button" for the [`Event::MediaButton`]
+/// events (after 3.0.2), "tool_controls" for profile.set_headset_mic,
+/// profile.set_mic_muted, profile.set_media_eq and stream.volume_step
+/// (after 3.0.3), "hid-host" for the hid.* methods and the
+/// [`Event::HidDevices`] events (experimental, issue #413), "adapter_repair"
+/// for adapter.repair, "driver_packages" for AdapterInfo::driver_packages
+/// and the `remove_packages` of adapter.repair and adapter.restore_driver.
 /// [`FEATURES`] clients check: `"rfcomm"`, `"media_button"`, `"tool_controls"`,
 /// `"hid-host"`, `"stream_resync"`, `"multi_adapter"`, `"app_rules"`,
 /// `"hid_profiler"`, `"verify"`, `"auto_restore_driver"`,
@@ -45,6 +52,8 @@ pub const FEATURES: &[&str] = &[
     "process_manager",
     // app.ping: the Diagnostics page's end-to-end IPC round trip
     "app_ping",
+    "adapter_repair",
+    "driver_packages",
 ];
 
 /// The largest step of `stream.volume_step`, either way: the whole AVRCP
@@ -183,6 +192,195 @@ pub struct AdapterInfo {
     /// Audio devices Windows paired through this adapter
     #[serde(default)]
     pub windows_paired_audio: u32,
+    /// Whether the firmware a loader of KikuLink needs for this adapter is
+    /// on this PC before it starts, and where from (MediaTek, Qualcomm,
+    /// Intel, Broadcom, the Realtek chips of Realtek's driver); None for a
+    /// chip without such a loader
+    #[serde(default)]
+    pub firmware_source: Option<FirmwareSource>,
+    /// Device Manager's problem code of the adapter (10, 22, 31, 43, ...);
+    /// None while it has none
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub problem_code: Option<u32>,
+    /// What keeps the adapter from working as its driver says, and its fix;
+    /// None while nothing does (also from a core that does not tell)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub health: Option<AdapterHealth>,
+    /// What this PC's driver packages and the adapter's filter drivers
+    /// tell; None until the driver packages are read (also from a core that
+    /// does not tell)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub driver_packages: Option<AdapterDriverPackages>,
+}
+
+/// What this PC's driver setup tells about an adapter
+/// ([`AdapterInfo::driver_packages`])
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct AdapterDriverPackages {
+    /// Driver packages another tool (Zadig) generated for the adapter's USB
+    /// ID alone: they outrank Windows' Bluetooth driver, so the adapter
+    /// returns to WinUSB whenever Windows installs it anew. Removable with
+    /// the user's word (adapter.repair's `remove_packages`,
+    /// adapter.restore_driver's).
+    #[serde(default)]
+    pub generated: Vec<GeneratedPackage>,
+    /// The vendor's Bluetooth driver package for the adapter's USB ID
+    pub vendor_driver: VendorDriver,
+    /// The installed versions of the vendor's package, newest first
+    #[serde(default)]
+    pub vendor_versions: Vec<String>,
+    /// Filter drivers on the adapter and on its setup class
+    #[serde(default)]
+    pub filters: Vec<FilterDriver>,
+    /// What Windows will put the adapter on after "Restore original
+    /// driver", for an adapter on WinUSB; None for one that is not
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub restore_outlook: Option<RestoreOutlook>,
+}
+
+/// A driver package a tool generated for one USB ID
+/// ([`AdapterDriverPackages::generated`])
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct GeneratedPackage {
+    /// Its name in %SystemRoot%\INF ("oem14.inf"): what pnputil and Device
+    /// Manager show, and what is removed
+    pub published: String,
+    /// The name it came with ("tp-link_ub500_adapter.inf")
+    pub original: String,
+    /// "libwdi", "libusbK", "libusb-win32"
+    pub provider: String,
+    /// "WinUSB", "libusbK", "libusb0"
+    pub service: String,
+    /// For one interface of the adapter (`&MI_00` -> 0); None: the whole
+    /// adapter
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub interface: Option<u8>,
+    /// The adapter or one of its functions runs on it now
+    #[serde(default)]
+    pub bound: bool,
+    /// Another present device runs on it (a second adapter of the model):
+    /// it cannot be removed now
+    #[serde(default)]
+    pub in_use_elsewhere: bool,
+}
+
+/// The vendor's Bluetooth driver for an adapter
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum VendorDriver {
+    /// Installed, and the adapter runs on it
+    Bound,
+    /// Installed, but the adapter runs on another driver (WinUSB, or one
+    /// Windows ranked higher)
+    NotBound,
+    /// No vendor Bluetooth package lists the adapter's USB ID
+    #[default]
+    NotInstalled,
+}
+
+/// A filter driver ([`AdapterDriverPackages::filters`])
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct FilterDriver {
+    /// Its service name ("brbtusb")
+    pub service: String,
+    pub kind: FilterKind,
+    /// The chip vendor of a vendor filter ("Barrot")
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub vendor: Option<String>,
+    /// On the setup class (every device of it), not on the adapter alone
+    #[serde(default)]
+    pub class_wide: bool,
+    /// Above the function driver, else below
+    #[serde(default)]
+    pub upper: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterKind {
+    /// Part of Windows
+    Windows,
+    /// A Bluetooth chip vendor's driver
+    Vendor,
+    /// Another program's
+    ThirdParty,
+}
+
+/// What Windows will put an adapter on WinUSB on after "Restore original
+/// driver" ([`AdapterDriverPackages::restore_outlook`])
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum RestoreOutlook {
+    /// The driver it had before KikuLink assigned WinUSB
+    Recorded,
+    /// The vendor's Bluetooth driver (no record, or the recorded package
+    /// is gone and another version of it is installed)
+    Vendor,
+    /// Windows' own Bluetooth driver
+    Windows,
+    /// WinUSB again: a package another tool generated outranks Windows'
+    /// Bluetooth driver; removing it (with the restore) fixes that
+    Generated,
+}
+
+/// What keeps an adapter from working ([`AdapterInfo::health`])
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AdapterHealth {
+    pub issue: AdapterIssue,
+    /// What to tell the user (`error.adapter_*`): the same text a failed
+    /// start of the stack shows for it
+    pub message: Msg,
+    /// What adapter.repair can do about it; None: only the user can (or
+    /// a repair was tried and did not help)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub fix: Option<RepairAction>,
+}
+
+/// The kind of [`AdapterHealth`]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AdapterIssue {
+    /// Disabled in Windows (problem code 22)
+    Disabled,
+    /// A driver change waits for a restart of the device or of Windows
+    /// (problem code 14, or Windows' restart flag)
+    RestartPending,
+    /// Windows could not start it (problem codes 10, 31, 43)
+    StartFailed,
+    /// Another problem code
+    Problem,
+    /// A function of the composite adapter has WinUSB instead of the
+    /// adapter itself (issue #674)
+    WrongNode,
+    /// A restore left the adapter on WinUSB because a driver package
+    /// another tool generated for it outranks Windows' Bluetooth driver
+    GeneratedPackage,
+}
+
+/// What adapter.repair does (administrator prompt)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum RepairAction {
+    /// Enables the disabled adapter
+    Enable,
+    /// Restarts it, has Windows retry its installation, then resets its USB
+    /// port, each once, until it runs; its driver stays
+    Restart,
+    /// Gives the function's WinUSB back to Windows and assigns WinUSB to
+    /// the adapter itself
+    MoveDriver,
+    /// Removes the driver packages another tool generated for the adapter
+    /// (AdapterDriverPackages::generated), which gives it back to Windows'
+    /// Bluetooth driver. The UI names them and passes the ones the user
+    /// confirmed as adapter.repair's `remove_packages`.
+    RemovePackages,
 }
 
 /// Firmware from a vendor's Windows driver ([`AdapterInfo::driver_firmware`])
@@ -193,6 +391,42 @@ pub struct DriverFirmware {
     /// The driver package's version ("26.40.3.69"), if its INF tells it
     #[serde(default)]
     pub version: Option<String>,
+    /// The driver package's INF ("mtkbtfilterx.inf"), when it is in the
+    /// driver store
+    #[serde(default)]
+    pub package: Option<String>,
+}
+
+/// Where an adapter's firmware comes from, found before it starts
+/// ([`AdapterInfo::firmware_source`])
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct FirmwareSource {
+    /// A usable firmware file is there
+    pub available: bool,
+    /// From the firmware folder (else the vendor's Windows driver)
+    pub folder: bool,
+    /// The firmware file names found
+    pub files: Vec<String>,
+    /// The driver package's INF and version, when from the driver
+    #[serde(default)]
+    pub package: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Files in the firmware folder that are not usable firmware (names)
+    #[serde(default)]
+    pub rejected_in_folder: Vec<String>,
+    /// The chip works without it (Broadcom's patch)
+    #[serde(default)]
+    pub optional: bool,
+    /// One line for reports: the choice and what was skipped and why
+    #[serde(default)]
+    pub summary: String,
+    /// While it is not there: what to do, as the start would fail with it
+    /// (error.firmware_*; kikulink_core::service::preflight_remedy). None
+    /// for Intel's files, which the Adapters screen names itself.
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub remedy: Option<Msg>,
 }
 
 /// A Realtek firmware pair found in the settings folder
@@ -282,6 +516,11 @@ pub struct AdapterState {
     /// (adapters that can be restored in one step)
     #[serde(default)]
     pub recorded_drivers: u32,
+    /// AdapterInfo::instance_id of the WinUSB adapters that share a USB hub
+    /// (not the PC's own ports) with a 2.4 GHz receiver of a wireless mouse
+    /// or keyboard: Home suggests moving the adapter while the link is poor
+    #[serde(default)]
+    pub near_receiver: Vec<String>,
 }
 
 /// Where the shared radio is (AdapterState::shared_radio)
@@ -1655,6 +1894,14 @@ pub struct DevOverrides {
     pub auto_mic_tick_poll: bool,
     /// ABR climbs faster and higher than Android's (LHDC V5, LDAC)
     pub abr_extended: bool,
+    /// The most ACL packets of the media link in the controller before the
+    /// next media packet is sent (1..=32); 0 = no limit
+    #[serde(default)]
+    pub controller_media_max: u8,
+    /// Silence fill runs half a device period behind. Applies to the next
+    /// stream
+    #[serde(default)]
+    pub silence_behind: bool,
 }
 
 /// le_mode "both": one device's choices (Settings.device_modes)
@@ -1743,6 +1990,18 @@ pub struct DevDebug {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub le_buffer_margin: Option<u8>,
+    /// LE Audio (unicast): the jitter buffer covers the sender's lead, not
+    /// the controller's queue
+    #[serde(default)]
+    pub le_short_prefill: bool,
+    /// LE Audio jitter buffer: gives back what it holds beyond its first
+    /// prefill
+    #[serde(default)]
+    pub le_buffer_trim: bool,
+    /// LE Audio: SDU sets the CIS sender runs ahead of real time (1..=4);
+    /// 0: the default (2)
+    #[serde(default)]
+    pub le_send_lead: u8,
     /// LE Audio: a CIS that plays a frame behind the others is not
     /// realigned
     #[serde(default)]
@@ -1850,6 +2109,14 @@ pub struct DevFeatures {
     /// Developer > Tools > More headphones: further headphones play the
     /// stream's audio at the same time
     pub multi_output: bool,
+    /// The tray icon shows the streaming device's battery level as a
+    /// number (issue #807)
+    pub tray_battery: bool,
+    /// A Realtek chip of BTstack's table other than the RTL8761B takes the
+    /// patch of the adapter's own Windows driver package when the firmware
+    /// folder has no usable file (proven on the RTL8761B only; off: the
+    /// folder, else the download offer, as before)
+    pub realtek_package_patch: bool,
 }
 
 impl DevFeatures {
@@ -1868,6 +2135,8 @@ impl DevFeatures {
         services: true,
         a2dp_sink: true,
         multi_output: true,
+        tray_battery: true,
+        realtek_package_patch: true,
     };
 }
 
@@ -3495,13 +3764,33 @@ pub enum Method {
     /// Assigns WinUSB (UAC prompt) -> AdapterInfo[]
     #[serde(rename = "adapter.assign_winusb")]
     AdapterAssignWinusb { instance_id: String },
-    /// Back to the previous driver (UAC prompt) -> AdapterInfo[]
+    /// Back to the previous driver (UAC prompt) -> AdapterInfo[].
+    /// `remove_packages`: driver packages another tool generated for the
+    /// adapter (AdapterDriverPackages::generated) that the user agreed to
+    /// remove with it (feature "driver_packages")
     #[serde(rename = "adapter.restore_driver")]
-    AdapterRestoreDriver { instance_id: String },
+    AdapterRestoreDriver {
+        instance_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        remove_packages: Option<Vec<String>>,
+    },
     /// Restores every adapter recorded in `adapters/driver` back to its
     /// previous Windows driver in a single UAC prompt -> AdapterInfo[]
     #[serde(rename = "adapter.restore_recorded")]
     AdapterRestoreRecorded,
+    /// Repairs what AdapterInfo::health names (UAC prompt) -> AdapterInfo[]
+    /// (feature "adapter_repair"). `remove_packages`: for remove_packages
+    /// (needed) and move_driver (optional), the generated driver packages
+    /// the user agreed to remove (feature "driver_packages")
+    #[serde(rename = "adapter.repair")]
+    AdapterRepair {
+        instance_id: String,
+        action: RepairAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        remove_packages: Option<Vec<String>>,
+    },
     /// -> WindowsPairedDevice[]: every device Windows' Bluetooth paired
     /// through the adapter with this instance ID (classic and LE, audio or
     /// not, each once; the ones that are not audio first): what stops
@@ -3967,6 +4256,32 @@ pub struct SettingsApplied {
 
 pub struct DiagInfo {
     pub text: String,
+    /// What a GitHub report is prefilled with; None from a core that does
+    /// not tell
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub facts: Option<ReportFacts>,
+}
+
+/// What the core read about the PC for a report's form fields (the
+/// diagnostics' [Environment] section tells the same in full)
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ReportFacts {
+    /// "Windows 11 Pro 24H2 (build 26100.2605, x64)"
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub windows: Option<String>,
+    /// Enabled Bluetooth adapters besides the one KikuLink uses (on
+    /// Windows' or a vendor's driver); None: not known
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub other_adapters: Option<u32>,
+    /// The band of the Wi-Fi this PC is connected to: "2.4", "5/6" (5 or
+    /// 6 GHz), "none" (not connected, or no Wi-Fi); None: not known (a
+    /// channel number both 2.4 and 6 GHz use)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub wifi_band: Option<String>,
 }
 
 /// An access point a Wi-Fi scan heard

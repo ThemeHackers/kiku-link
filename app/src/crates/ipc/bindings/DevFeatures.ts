@@ -61,4 +61,16 @@ a2dp_sink: boolean,
  * Developer > Tools > More headphones: further headphones play the
  * stream's audio at the same time
  */
-multi_output: boolean, };
+multi_output: boolean, 
+/**
+ * The tray icon shows the streaming device's battery level as a
+ * number (issue #807)
+ */
+tray_battery: boolean, 
+/**
+ * A Realtek chip of BTstack's table other than the RTL8761B takes the
+ * patch of the adapter's own Windows driver package when the firmware
+ * folder has no usable file (proven on the RTL8761B only; off: the
+ * folder, else the download offer, as before)
+ */
+realtek_package_patch: boolean, };

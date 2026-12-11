@@ -356,7 +356,7 @@ KikuLink läuft im Infobereich weiter, mit oder ohne Fenster.
 
 - **Linksklick** auf das Symbol im Infobereich öffnet das Flyout: das Gerät und seinen Zustand, **Verbinden** / **Trennen**, die Lautstärke, die Geräteauswahl, den Codec, die Verbindungsqualität und **KikuLink öffnen**. Mit Esc oder einem Klick an eine andere Stelle blenden Sie das Flyout aus.
 - **Rechtsklick** öffnet das Menü: **KikuLink öffnen**, die ersten 10 Geräte (ein Klick verbindet das Gerät), beim Streamen an AirPods die Modi der **Geräuschkontrolle**, **Trennen** und **Beenden**.
-- Beim Streamen an ein Gerät zeigt das Symbol im Infobereich den Akkustand des Geräts als Zahl. Meldet ein Gerät keinen Akkustand, bleibt das KikuLink-Symbol.
+- Im Entwicklermodus zeigt **Entwickler > Funktionen > Akkustand im Infobereichssymbol anzeigen** den Akkustand des Geräts, an das gestreamt wird, als Zahl im Symbol. Meldet ein Gerät keinen Akkustand, bleibt das KikuLink-Symbol.
 
 ### Wo sich das Flyout öffnet {#flyout-position}
 
@@ -701,6 +701,7 @@ Ein Codec kann fehlen, weil die Kopfhörer zusätzlich mit einem Smartphone oder
 
 - Ein PC, dessen eingebautes Bluetooth noch mit den Kopfhörern gekoppelt ist, zählt ebenfalls als anderes Gerät.
 - Sony-Kopfhörer wie der WH-1000XM4 bieten kein LDAC an, solange **Gleichzeitig mit 2 Geräten verbinden** eingeschaltet ist. Schalten Sie es in der App Sony Sound Connect aus. Einige Modelle, etwa der WH-1000XM6, unterstützen LDAC zusammen mit Multipoint.
+- Kopfhörer mancher Hersteller bieten einen Codec erst an, wenn Sie ihn in der App des Herstellers einschalten, oder nur, solange sie mit einem einzigen Gerät verbunden sind. Bei Kopfhörern von Sony, Soundcore, Nothing, EarFun und Xiaomi zeigt **Start** über den Gerätekarten, welche App Sie prüfen sollten.
 - Die App der Kopfhörer braucht eine eigene Verbindung, vom Smartphone oder vom eingebauten Bluetooth dieses PCs. Solange diese Verbindung besteht, dauern Codec-Wechsel womöglich länger oder schlagen fehl. [EncoDeck](works-with) verwendet stattdessen die Verbindung von KikuLink.
 
 ### Abtastrate
@@ -805,6 +806,7 @@ Voraussetzungen:
 
 - Ein USB-Bluetooth-Adapter mit **Bluetooth 5.2 oder neuer, der isochrone Kanäle (ISO) unterstützt**, mit WinUSB. Ein Adapter ohne ISO zeigt „adapter does not support LE Audio (no ISO buffers)“.
 - Kopfhörer oder Ohrhörer mit LE Audio. Bei manchen muss LE Audio zuerst in der eigenen App eingeschaltet werden.
+- vivo-Ohrhörer: KikuLink schaltet einmal den Spielmodus ein, um nach LE Audio zu suchen. Erscheint kein LE Audio, stellt KikuLink die vorherige Einstellung des Spielmodus wieder her.
 
 So verwenden Sie es:
 

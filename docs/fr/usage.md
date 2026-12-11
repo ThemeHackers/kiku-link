@@ -356,7 +356,7 @@ KikuLink continue de s'exécuter dans la zone de notification, avec ou sans la f
 
 - **Clic gauche** sur l'icône pour ouvrir le volet : l'appareil et son état, **Connecter** / **Déconnecter**, le volume, le sélecteur d'appareil, le codec, la qualité de liaison et **Ouvrir KikuLink**. Appuyez sur Échap ou cliquez ailleurs pour masquer le volet.
 - **Clic droit** pour le menu : **Ouvrir KikuLink**, les 10 premiers appareils (cliquez sur un appareil pour le connecter), les modes de **Contrôle du bruit** pendant la diffusion vers des AirPods, **Déconnecter** et **Quitter**.
-- Pendant la diffusion vers un appareil, l'icône de la zone de notification affiche le niveau de batterie de l'appareil sous forme de nombre. Si l'appareil n'indique pas son niveau de batterie, l'icône KikuLink reste affichée.
+- En mode développeur, activez **Développeur > Fonctionnalités > Afficher le niveau de batterie sur l'icône de la zone de notification** pour afficher sous forme de nombre le niveau de batterie de l'appareil vers lequel vous diffusez. Si l'appareil n'indique pas son niveau de batterie, l'icône KikuLink reste affichée.
 
 ### Où s'ouvre le volet {#flyout-position}
 
@@ -701,6 +701,7 @@ Un codec peut manquer parce que le casque est aussi connecté à un téléphone 
 
 - Un PC dont le Bluetooth intégré est encore associé au casque compte aussi comme un autre appareil.
 - Les casques Sony comme le WH-1000XM4 ne proposent pas LDAC lorsque **Connexion simultanée à 2 appareils** est activée. Désactivez-la dans l'application Sony Sound Connect. Certains modèles, comme le WH-1000XM6, prennent en charge LDAC avec le multipoint.
+- Les casques de certains fabricants ne proposent un codec qu'une fois celui-ci activé dans l'application du fabricant, ou que lorsqu'ils sont connectés à un seul appareil. Pour les casques Sony, Soundcore, Nothing, EarFun et Xiaomi, **Accueil** indique au-dessus des cartes d'appareil l'application à vérifier.
 - L'application du casque a besoin de sa propre liaison, depuis le téléphone ou depuis le Bluetooth intégré de ce PC. Tant que cette liaison est active, les changements de codec peuvent prendre plus de temps ou échouer. [EncoDeck](works-with) utilise à la place la liaison de KikuLink.
 
 ### Fréquence d'échantillonnage
@@ -805,6 +806,7 @@ Ce qu'il faut :
 
 - Un adaptateur Bluetooth USB **Bluetooth 5.2 ou plus récent prenant en charge les canaux isochrones (ISO)**, avec WinUSB. Un adaptateur sans ISO affiche « adapter does not support LE Audio (no ISO buffers) ».
 - Un casque ou des écouteurs compatibles LE Audio. Certains demandent d'activer d'abord LE Audio dans leur propre application.
+- Écouteurs vivo : KikuLink active une fois le mode jeu pour rechercher LE Audio. Si LE Audio n'apparaît pas, KikuLink rétablit le réglage précédent du mode jeu.
 
 Utilisation :
 

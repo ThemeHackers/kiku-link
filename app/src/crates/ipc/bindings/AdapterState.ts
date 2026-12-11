@@ -64,4 +64,10 @@ shared_radio?: SharedRadioStatus | null,
  * Number of WinUSB driver assignment backup records stored on disk
  * (adapters that can be restored in one step)
  */
-recorded_drivers: number, };
+recorded_drivers: number, 
+/**
+ * AdapterInfo::instance_id of the WinUSB adapters that share a USB hub
+ * (not the PC's own ports) with a 2.4 GHz receiver of a wireless mouse
+ * or keyboard: Home suggests moving the adapter while the link is poor
+ */
+near_receiver: Array<string>, };

@@ -1312,6 +1312,34 @@ impl<'a> LeCtx<'a> {
         }
     }
 
+    /// For the log when a connection attempt gives up: the setup step device
+    /// `id` had reached, and the GATT request it waited for (issue #811)
+    pub(crate) fn connect_stage(&self, id: Option<u32>) -> String {
+        let Some(d) = id.and_then(|i| self.device(LeDeviceId(i))) else {
+            return "no link".into();
+        };
+        if !d.connected() {
+            return "the link went down".into();
+        }
+        let step = if d.pairing {
+            "pairing"
+        } else if !d.encrypted {
+            "encryption"
+        } else if !d.secured {
+            "security"
+        } else if d.services.is_empty() {
+            "the GATT services (Database Hash or discovery)"
+        } else if !d.gatt_ready {
+            "the audio services (PACS, ASCS)"
+        } else {
+            "the profiles"
+        };
+        match self.core.gatt.waiting_for(d.acl) {
+            Some(g) => format!("{step}; GATT {g}"),
+            None => format!("{step}; no GATT request queued"),
+        }
+    }
+
     /// The worker gave up on a connection attempt (timeout / cancel): cancel
     /// the connect or drop the link. A link that comes up after this is
     /// dropped by on_le_connected.

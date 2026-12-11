@@ -69,13 +69,18 @@ All of these are off by default and take effect when the next stream starts. Whi
 
 ### Vendors {#developer-vendors}
 
-Vendors sets whether KikuLink uses earbuds' own protocols: Huawei for LDAC, OPPO for Hi-Res, AirPods for battery and noise control (see [Codecs](usage#codecs)).
+Vendors sets whether KikuLink uses earbuds' own protocols: Huawei for LDAC, OPPO for Hi-Res, vivo for LE Audio, AirPods for battery and noise control (see [Codecs](usage#codecs)).
 
 - Each vendor has **Vendor protocol**:
   - **Auto** (the default): earbuds that report that vendor as their maker, whatever their name
   - **Always**: any device
   - **Never**
 - OPPO also has **Ask for Hi-Res on every connection (reconnects each time)**.
+- vivo also has **Check for LE Audio on every connection**.
+- Sony: when you choose LDAC, KikuLink turns on the headphones' sound quality mode. This hasn't been tried with real headphones yet, so it works only in developer mode.
+- Nothing and CMF: when you choose LDAC or LHDC V5, KikuLink switches the earbuds' hi-res codec setting to that codec. This hasn't been tried with real earbuds yet, so it works only in developer mode.
+- Soundcore: when you choose LDAC, KikuLink turns on the earbuds' LDAC setting. This hasn't been tried with real earbuds yet, so it works only in developer mode.
+- EarFun: when you choose LDAC or an aptX codec, KikuLink changes the earbuds' codec setting to match. For earbuds that don't report EarFun as their maker, choose **Always**. This hasn't been tried with real earbuds yet, so it works only in developer mode.
 - Changes take effect when the next stream starts. While any setting is changed, a banner says so, and **Turn all off** resets them.
 - These settings are not used while developer mode is off.
 
@@ -246,9 +251,9 @@ If KikuLink exits unexpectedly, the device stays muted. Unmute it in Windows.
 - The audio device's own limit (MTU) always applies too, and KikuLink uses the smaller of the two.
 - Changes take effect from the next connection.
 
-**1023 (default) is recommended.**
+**1005 (default) is recommended.**
 
-- 1023 fits one Bluetooth baseband packet (3-DH5).
+- 1005 fits one Bluetooth baseband packet (3-DH5).
 - Larger values save only 1-2% overhead, and each lost packet then loses more audio.
 - 679 fits one 2-DH5 packet, and is the minimum LDAC accepts.
 
@@ -588,7 +593,7 @@ All options of `kikulink-core.exe --cli` (basic use: [CLI Mode](usage#cli-mode))
 | `--mic-noise-suppression` | With `--headset-mic`: suppresses noise on the microphone |
 | `--rate <hz>` | Capture sample rate (default: 48 kHz, or another rate the device lists if it has no 48 kHz) |
 | `--bits <16\|24>` | Bit depth (default: 24 where the codec carries it) |
-| `--max-packet <bytes>` | Max media packet size, 679-1679, default 1023 (see [Max Media Packet Size](#max-packet)) |
+| `--max-packet <bytes>` | Max media packet size, 679-1679, default 1005 (see [Max Media Packet Size](#max-packet)) |
 | `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ frame setup: blocks 4/8/12/16 (default 16), subbands 4/8 (default 8), allocation `loudness` (default) or `snr`, bitpool (default: by quality) |
 | `--sbc-mode <mode>` | SBC channel mode: `joint_stereo` (default), `stereo`, `mono` (dual channel is `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | AFH host channel classification (see [Link Quality and AFH](usage#link-quality)) |

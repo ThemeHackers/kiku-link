@@ -790,6 +790,7 @@ dependencies = [
  "hid-input",
  "le-audio",
  "rtrb",
+ "serde_json",
  "tracing",
  "win-sys",
 ]

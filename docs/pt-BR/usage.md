@@ -356,7 +356,7 @@ O KikuLink continua em execução na área de notificação, com ou sem a janela
 
 - **Clique com o botão esquerdo** no ícone da área de notificação para abrir a janela da área de notificação: o dispositivo e o estado dele, **Conectar** / **Desconectar**, o volume, o seletor de dispositivos, o codec, a qualidade da conexão e **Abrir KikuLink**. Pressione Esc ou clique fora dela para ocultá-la.
 - **Clique com o botão direito** para abrir o menu: **Abrir KikuLink**, os 10 primeiros dispositivos (clique em um para conectá-lo), os modos de **Controle de ruído** dos AirPods enquanto transmite para AirPods, **Desconectar** e **Sair**.
-- Durante a transmissão para um dispositivo, o ícone da área de notificação mostra o nível de bateria do dispositivo em número. Se o dispositivo não informar o nível de bateria, o ícone do KikuLink permanece.
+- No modo de desenvolvedor, ative **Desenvolvedor > Recursos > Mostrar o nível de bateria no ícone da área de notificação** para mostrar em número o nível de bateria do dispositivo que recebe a transmissão. Se o dispositivo não informar o nível de bateria, o ícone do KikuLink continua.
 
 ### Onde a janela da área de notificação abre {#flyout-position}
 
@@ -701,6 +701,7 @@ Um codec pode estar ausente porque os fones também estão conectados a um celul
 
 - Um PC cujo Bluetooth integrado ainda está pareado com os fones também conta como outro dispositivo.
 - Fones Sony como o WH-1000XM4 não oferecem LDAC enquanto **Conectar a 2 dispositivos simultaneamente** está ativado. Desative essa opção no aplicativo Sony Sound Connect. Alguns modelos, como o WH-1000XM6, suportam LDAC junto com multiponto.
+- Fones de alguns fabricantes só oferecem um codec depois que você o ativa no app do fabricante, ou só enquanto estão conectados a um único dispositivo. Em fones Sony, Soundcore, Nothing, EarFun e Xiaomi, **Início** mostra qual app verificar, acima dos cartões dos dispositivos.
 - O aplicativo dos próprios fones precisa de uma conexão própria a partir do celular ou do Bluetooth integrado deste PC. Enquanto essa conexão está ativa, as trocas de codec podem demorar mais ou falhar. O [EncoDeck](works-with) usa a conexão do próprio KikuLink no lugar.
 
 ### Taxa de amostragem
@@ -805,6 +806,7 @@ O que é necessário:
 
 - Um adaptador Bluetooth USB com **Bluetooth 5.2 ou posterior que suporte canais isócronos (ISO)**, com o WinUSB. Um adaptador sem suporte a ISO mostra "adapter does not support LE Audio (no ISO buffers)".
 - Fones de ouvido que suportem LE Audio. Em alguns, é preciso ativar o LE Audio no aplicativo dos fones antes.
+- Fones vivo: o KikuLink ativa uma vez o modo de jogo para procurar LE Audio. Se o LE Audio não aparecer, o KikuLink restaura a configuração anterior do modo de jogo.
 
 Como usar:
 

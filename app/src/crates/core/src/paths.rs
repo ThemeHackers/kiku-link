@@ -413,6 +413,14 @@ pub fn adapter_caps_file(config: &Path) -> PathBuf {
     adapters_dir(config).join("adapter_caps.json")
 }
 
+/// Which INFs of the driver store list USB IDs, kept for the first read
+/// after Windows started (bt_host::driver_package::set_kept_file): names
+/// of Windows' files only, checked against the store when read, safe to
+/// delete
+pub fn driver_packages_file(config: &Path) -> PathBuf {
+    adapters_dir(config).join("driver_packages.json")
+}
+
 /// The WinUSB assignment records (`<instance id>.json`), read by the
 /// uninstaller too
 pub fn driver_records_dir(config: &Path) -> PathBuf {

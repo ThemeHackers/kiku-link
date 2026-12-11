@@ -357,6 +357,37 @@ fn names_another_bluetooth_adapter() {
     );
 }
 
+#[test]
+fn suggests_moving_the_adapter_only_near_a_receiver_while_packets_drop() {
+    use crate::view::stream::{LinkQuality, QualityCause, QualityStatus};
+    let q = |status, pc_busy, causes: Vec<QualityCause>| LinkQuality { level: 1, status, pc_busy, causes };
+    let poor = q(QualityStatus::Bad, false, vec![QualityCause::Drops]);
+    let mut snap = snapshot();
+    snap.stream.state = StreamState::Streaming;
+    let id = snap.adapter.adapters[0].instance_id.clone();
+    snap.adapter.active_instance = Some(id.to_ascii_lowercase());
+    // No receiver on the adapter's hub
+    assert!(!receiver_near_adapter(&snap));
+    assert!(!receiver_hint(&snap, Some(&poor)));
+    snap.adapter.near_receiver = vec![id];
+    assert!(receiver_near_adapter(&snap));
+    assert!(receiver_hint(&snap, Some(&poor)));
+    // A good or fair link, a busy PC, the air time, no reading: no hint
+    assert!(!receiver_hint(&snap, Some(&q(QualityStatus::Good, false, vec![]))));
+    assert!(!receiver_hint(&snap, Some(&q(QualityStatus::Warn, false, vec![QualityCause::Queue]))));
+    assert!(!receiver_hint(&snap, Some(&q(QualityStatus::Bad, true, vec![QualityCause::Drops]))));
+    assert!(!receiver_hint(&snap, Some(&q(QualityStatus::Bad, false, vec![QualityCause::Airtime]))));
+    assert!(!receiver_hint(&snap, None));
+    // Not streaming, or another adapter in use
+    snap.stream.state = StreamState::Idle;
+    assert!(!receiver_hint(&snap, Some(&poor)));
+    snap.stream.state = StreamState::Streaming;
+    snap.adapter.active_instance = Some(r"USB\VID_0BDA&PID_8771\OTHER".into());
+    assert!(!receiver_hint(&snap, Some(&poor)));
+    snap.adapter.active_instance = None;
+    assert!(!receiver_near_adapter(&snap));
+}
+
 fn entry(snap: &Snapshot, name: &str) -> crate::profile::AudioEntry {
     audio_entries(snap).into_iter().find(|e| e.name == name).unwrap()
 }
@@ -400,6 +431,29 @@ fn a_device_never_connected_offers_sbc_and_its_own_codec() {
     // Auto with the codecs not known: none to show yet
     let moto = entry(&snap, "moto buds+");
     assert_eq!(codec_picker(&snap, &moto).value, None);
+}
+
+#[test]
+fn the_makers_app_hint_shows_while_its_stream_plays() {
+    // LDAC chosen, AAC streams, and the core names Sony's app
+    let mut snap = with_stream(StreamState::Streaming, "status.connected");
+    snap.stream.message = msg("status.connected_fallback_app", &["LDAC", "Sony"]);
+    snap.stream.info = Some(StreamInfo { requested_codec: Some("LDAC".into()), ..info("AAC", 256) });
+    let text = app_hint_text(&snap).unwrap();
+    assert!(text.starts_with("To use LDAC, turn it on in the Sony app."), "{text}");
+    // Another reason for the fallback, or no fallback: none
+    let mut other = snap.clone();
+    other.stream.message = msg("status.connected_fallback", &["LDAC", "AAC"]);
+    assert_eq!(app_hint_text(&other), None);
+    let mut chosen = snap.clone();
+    chosen.stream.info.as_mut().unwrap().requested_codec = None;
+    assert_eq!(app_hint_text(&chosen), None);
+    // Gone with the stream
+    for state in [StreamState::Idle, StreamState::Connecting, StreamState::Reconnecting, StreamState::Error] {
+        let mut s = snap.clone();
+        s.stream.state = state;
+        assert_eq!(app_hint_text(&s), None, "{state:?}");
+    }
 }
 
 #[test]
@@ -463,6 +517,24 @@ fn both_modes_show_the_side_that_streams_after_a_fallback() {
     // Stopped: the side to start in again
     snap.stream.state = StreamState::Idle;
     assert!(xm5(&snap).le_audio);
+}
+
+#[test]
+fn both_modes_offer_no_le_audio_on_an_adapter_without_it() {
+    // LE Audio chosen first, but the adapter has none: the core connects
+    // the classic side, so the list shows that side and no LE Audio codec
+    let mut snap = dual();
+    snap.adapter.le_audio = Some(false);
+    let entry = xm5(&snap);
+    assert!(!entry.le_audio, "the side the core connects");
+    let d = dual_picker(&snap, &entry).unwrap();
+    assert!(!d.classic_choices.is_empty());
+    assert!(d.le_choices.is_empty());
+    // Not checked yet: LE Audio stays a choice
+    snap.adapter.le_audio = None;
+    let entry = xm5(&snap);
+    assert!(entry.le_audio);
+    assert_eq!(dual_picker(&snap, &entry).unwrap().le_choices, ["lc3", "lc3_ll"]);
 }
 
 #[test]

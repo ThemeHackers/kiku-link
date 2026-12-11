@@ -436,10 +436,10 @@ pub fn le_cards(off: &[String]) -> Vec<(FixedCard, bool)> {
 /// is the one shown chosen (streaming now, else the one it connects in
 /// first, as Home's list has it)
 pub fn le_side_chosen(snap: &Snapshot, address: &str) -> bool {
-    use crate::profile::{device_modes, dual_mode_on, first_le, le_mode, side_in_use};
+    use crate::profile::{dual_mode_on, le_mode, side_in_use, starts_le};
     match side_in_use(snap) {
         Some((a, le)) if a.eq_ignore_ascii_case(address) => le,
-        _ if dual_mode_on(&snap.settings) => first_le(&device_modes(&snap.settings, address)),
+        _ if dual_mode_on(&snap.settings) => starts_le(snap, address),
         _ => le_mode(&snap.settings) == "le",
     }
 }

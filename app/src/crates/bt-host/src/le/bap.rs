@@ -484,6 +484,59 @@ pub(crate) fn realign_off() -> bool {
     REALIGN_OFF.load(std::sync::atomic::Ordering::Acquire)
 }
 
+/// Developer > Debug: the unicast jitter buffer covers the sender's lead,
+/// not the controller's queue
+static SHORT_PREFILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The next unicast stream's jitter buffer covers the CIS sender's lead
+/// (true) or the SDUs the controller queues per CIS (the default). They
+/// differ where the controller queues more than the lead: a MediaTek
+/// controller's 12 SDUs per CIS, 100 ms more audio held back
+pub fn set_short_prefill(on: bool) {
+    SHORT_PREFILL.store(on, std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_short_prefill`]'s value
+pub(crate) fn short_prefill() -> bool {
+    SHORT_PREFILL.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Developer > Debug: the SDU sets the CIS sender runs ahead of real time;
+/// 0: the default (iso_send's LEAD_SETS)
+static SEND_LEAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The most [`set_send_lead`] takes
+pub const SEND_LEAD_MAX: u8 = 4;
+
+/// Sets how many SDU sets the CIS sender hands to the controller ahead of
+/// their interval (1..=[`SEND_LEAD_MAX`]; 0: the default, 2). Each set less
+/// is a frame less delay, and a frame less room for a late timer. Followed
+/// while a stream runs; its queue and prefill are sized when it starts
+pub fn set_send_lead(sets: u8) {
+    SEND_LEAD.store(sets.min(SEND_LEAD_MAX), std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_send_lead`]'s value; None: the default
+pub(crate) fn send_lead() -> Option<u8> {
+    Some(SEND_LEAD.load(std::sync::atomic::Ordering::Acquire)).filter(|&n| n != 0)
+}
+
+/// Developer > Debug: the jitter buffer gives back what it holds beyond its
+/// first prefill
+static BUFFER_TRIM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The next LE Audio stream's jitter buffer drops a set once it held more
+/// than its first prefill for a while (true), or keeps what underruns and
+/// clock drift added (the default); unicast and broadcast
+pub fn set_buffer_trim(on: bool) {
+    BUFFER_TRIM.store(on, std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_buffer_trim`]'s value
+pub(crate) fn buffer_trim() -> bool {
+    BUFFER_TRIM.load(std::sync::atomic::Ordering::Acquire)
+}
+
 /// Sets the overrides the next CIG is created with (default: none)
 /// The presentation delay LC3 LL asks of the sinks of a low-latency
 /// preset (Target_Latency low), as GMAP's game settings ask: BAP's 40 ms

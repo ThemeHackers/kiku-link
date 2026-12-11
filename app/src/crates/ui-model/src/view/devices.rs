@@ -88,12 +88,7 @@ pub fn picker_devices(snap: &Snapshot, classic_only: bool, saved_only: bool, pai
     let le = le_audio_on(&snap.settings) && !classic_only;
     let aids = hearing_aids_on(&snap.settings) && !classic_only;
     let le_audio = le_listed(snap, classic_only);
-    let listed = crate::profile::first_sides(
-        listed_devices(&snap.devices, le, aids),
-        &snap.devices,
-        &snap.settings,
-        crate::profile::side_in_use(snap),
-    );
+    let listed = crate::profile::first_sides(listed_devices(&snap.devices, le, aids), snap);
     let all: Vec<Device> = sort_devices(&listed, devices_by_name(&snap.settings))
         .into_iter()
         .filter(|d| !d.le_audio || le_audio || d.hearing_aid)

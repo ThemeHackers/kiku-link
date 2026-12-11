@@ -1,5 +1,5 @@
-//! Home's rules: the bars over the cards (firmware, another adapter, Hi-Res),
-//! the error shown, and what each device's card shows and does. The parts
+//! Home's rules: the bars over the cards (firmware, another adapter, Hi-Res,
+//! the maker's app hint), the error shown, and what each device's card shows and does. The parts
 //! other screens use are in `view::stream` (entry_state, hidden_by_hung,
 //! headset_chip).
 
@@ -11,7 +11,7 @@ use crate::profile::{AudioEntry, codecs_on_request, known_codecs};
 use crate::view::codecs::{codec_shown, picked_codec, shown_profile, streaming_codec};
 use crate::view::multi;
 use crate::view::stream::{
-    adapter_drivers, entry_name, entry_state, hidden_by_hung, shows_battery, source_text, status_text,
+    FALLBACK_APP, adapter_drivers, entry_name, entry_state, hidden_by_hung, shows_battery, source_text, status_text,
 };
 
 /// Adapters whose firmware files are missing from the settings folder or
@@ -57,6 +57,38 @@ pub fn other_radio_text(snap: &Snapshot) -> Option<String> {
     let r = snap.adapter.other_radio.as_ref()?;
     let key = if r.paired { "ui.home.other_adapter_paired" } else { "ui.home.other_adapter_unpaired" };
     Some(crate::t!(key, &r.name))
+}
+
+/// The adapter in use shares a USB hub (not the PC's own ports) with a
+/// 2.4 GHz receiver of a wireless mouse or keyboard (issue #252)
+pub fn receiver_near_adapter(snap: &Snapshot) -> bool {
+    let Some(active) = snap.adapter.active_instance.as_deref() else { return false };
+    snap.adapter.near_receiver.iter().any(|id| id.eq_ignore_ascii_case(active))
+}
+
+/// Home's hint to move the adapter away from a 2.4 GHz receiver: only
+/// with the receiver on the adapter's hub and the link losing packets now
+/// (the quality's "poor": packets dropped on the way to the headphones, not
+/// audio the PC lost). The caller keeps it shown once it appeared, until
+/// dismissed or the adapter moved: a link that recovers for a moment must
+/// not make it come and go.
+pub fn receiver_hint(snap: &Snapshot, quality: Option<&crate::view::stream::LinkQuality>) -> bool {
+    use crate::view::stream::{QualityCause, QualityStatus};
+    let poor = quality
+        .is_some_and(|q| q.status == QualityStatus::Bad && !q.pc_busy && q.causes.contains(&QualityCause::Drops));
+    poor && snap.stream.state == StreamState::Streaming && receiver_near_adapter(snap)
+}
+
+/// The codec chosen fell back, and the headphones' maker's app may have it
+/// turned off (the core's [`FALLBACK_APP`] message): where to turn it on,
+/// over the cards while that stream plays, so nobody has to hover the
+/// codec's warning icon to read it
+pub fn app_hint_text(snap: &Snapshot) -> Option<String> {
+    let s = &snap.stream;
+    let fell_back = s.info.as_ref().is_some_and(|i| i.requested_codec.is_some());
+    (s.state == StreamState::Streaming && fell_back && s.message.key == FALLBACK_APP)
+        .then(|| crate::i18n::tm(Some(&s.message)))
+        .filter(|text| !text.is_empty())
 }
 
 /// OPPO earbuds turned Hi-Res on and reconnected once for it (issue #237):
@@ -272,7 +304,9 @@ pub fn dual_picker(snap: &Snapshot, entry: &AudioEntry) -> Option<DualPicker> {
     let picker = codec_picker(snap, &classic);
     let classic_choices: Vec<String> =
         if modes.classic_off { Vec::new() } else { picker.choices.into_iter().filter(|c| !off.contains(c)).collect() };
-    let le_choices: Vec<String> = if modes.le_off {
+    // An adapter known to have no LE Audio: the device connects over
+    // classic whatever is chosen, so LE Audio is no choice
+    let le_choices: Vec<String> = if modes.le_off || snap.adapter.le_audio == Some(false) {
         Vec::new()
     } else {
         LE_CHOICES.iter().filter(|c| !off.iter().any(|o| o == *c)).map(|c| c.to_string()).collect()

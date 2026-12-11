@@ -356,7 +356,7 @@ KikuLink, pencere açık olsun ya da olmasın bildirim alanında çalışmaya de
 
 - Bildirim alanı penceresini açmak için bildirim alanı simgesine **sol tıklayın**. Pencere cihazı ve durumunu, **Bağlan** / **Bağlantıyı kes**'i, ses düzeyini, cihaz değiştiriciyi, codec'i, bağlantı kalitesini ve **KikuLink'ı aç**'ı gösterir. Pencereyi gizlemek için Esc tuşuna basın veya başka bir yere tıklayın.
 - Menü için **sağ tıklayın**: **KikuLink'ı aç**, ilk 10 cihaz (bağlamak için bir cihaza tıklayın), AirPods'a akış yapılırken AirPods **Gürültü denetimi** modları, **Bağlantıyı kes** ve **Çıkış**.
-- Bir cihaza akış yapılırken bildirim alanı simgesi cihazın pil düzeyini sayı olarak gösterir. Pil düzeyini bildirmeyen cihazlarda KikuLink simgesi değişmez.
+- Geliştirici modunda **Geliştirici > Özellikler > Bildirim alanı simgesinde pil düzeyini göster** ayarını açarsanız, bildirim alanı simgesi akış yapılan cihazın pil düzeyini sayı olarak gösterir. Pil düzeyini bildirmeyen cihazlarda KikuLink simgesi değişmez.
 
 ### Pencerenin açıldığı yer {#flyout-position}
 
@@ -701,6 +701,7 @@ Kulaklık bir telefona veya başka bir bilgisayara da bağlı olduğu için bir 
 
 - Yerleşik Bluetooth'u hâlâ kulaklıkla eşleştirilmiş olan bir bilgisayar da başka bir cihaz sayılır.
 - WH-1000XM4 gibi Sony kulaklıklar, **Aynı anda 2 cihaza bağlan** açıkken LDAC sunmaz. Bu ayarı Sony Sound Connect uygulamasında kapatın. WH-1000XM6 gibi bazı modeller LDAC'ı çoklu bağlantıyla birlikte destekler.
+- Bazı üreticilerin kulaklıkları bir codec'i ancak üreticinin uygulamasında açıldıktan sonra ya da yalnızca tek bir cihaza bağlıyken sunar. Sony, Soundcore, Nothing, EarFun ve Xiaomi kulaklıklarda **Giriş** sayfası, cihaz kartlarının üstünde kontrol etmeniz gereken uygulamayı gösterir.
 - Kulaklığın kendi uygulaması, telefondan veya bu bilgisayarın yerleşik Bluetooth'undan ayrı bir bağlantıya ihtiyaç duyar. Bu bağlantı açıkken codec değişiklikleri daha uzun sürebilir veya başarısız olabilir. [EncoDeck](works-with) bunun yerine KikuLink'ın kendi bağlantısını kullanır.
 
 ### Örnekleme hızı
@@ -805,6 +806,7 @@ Gerekenler:
 
 - WinUSB atanmış, **eşzamanlı kanalları (ISO) destekleyen Bluetooth 5.2 veya üstü** bir USB Bluetooth bağdaştırıcısı. ISO desteği olmayan bir bağdaştırıcı "adapter does not support LE Audio (no ISO buffers)" iletisini gösterir.
 - LE Audio'yu destekleyen kulaklık veya kulak içi kulaklık. Bazılarında önce kendi uygulamalarında LE Audio'nun açılması gerekir.
+- vivo kulaklıklar: KikuLink, LE Audio'yu aramak için oyun modunu bir kez açar. LE Audio görünmezse KikuLink oyun modunun önceki ayarını geri yükler.
 
 Kullanımı:
 

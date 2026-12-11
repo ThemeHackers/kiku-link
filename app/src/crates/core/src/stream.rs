@@ -492,6 +492,13 @@ pub struct KnownCodecs {
     /// record is cleared (issue #237)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hi_res_asked: bool,
+    /// Looked at once whether vivo's game mode brings LE Audio, or found not
+    /// to be vivo earbuds: not again until this record is cleared (issue #814).
+    /// Kept under a key of its own: 3.1.5-beta.2's "le_audio_asked" took the
+    /// TWS 5 Pro for another maker's earbuds (their Device ID names their
+    /// chip's maker), and is not read, so such earbuds are looked at again.
+    #[serde(default, rename = "vivo_checked", skip_serializing_if = "std::ops::Not::not")]
+    pub le_audio_asked: bool,
     /// The vendor of its Device ID record ([`vendor::Vendor::id`]), when
     /// one of [`vendor::VENDORS`]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -507,6 +514,11 @@ pub struct KnownCodecs {
     /// the record is cleared.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assumed: Vec<String>,
+    /// Codec keys a maker's setting was asked for ([`vendor::CodecSwitch`])
+    /// that it did not bring, or that the setting had already: not asked
+    /// again until this record is cleared
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub switch_asked: Vec<String>,
 }
 
 /// The device's caps with the codecs it streams with but does not list
@@ -554,8 +566,10 @@ impl KnownCodecs {
             sbc: remote.sbc_caps.as_ref().map(sbc_device_caps),
             caps: codec_device_caps(remote),
             hi_res_asked: false,
+            le_audio_asked: false,
             vendor: None,
             assumed: Vec::new(),
+            switch_asked: Vec::new(),
         }
     }
 
@@ -702,7 +716,12 @@ impl AppSource {
         };
         let exe = crate::diag::log_name(&self.exe);
         tracing::debug!("app capture: attaching to {exe} (PID {pid}) at {} Hz", self.sample_rate);
-        let options = CaptureOptions { preferred_rate: Some(self.sample_rate), fill_silence: true, raw: false };
+        let options = CaptureOptions {
+            preferred_rate: Some(self.sample_rate),
+            fill_silence: true,
+            raw: false,
+            silence_behind: codec::dev::overrides().silence_behind,
+        };
         let started = Capture::open(&Source::Application { process_id: pid }, &options)
             .and_then(|c| c.start(Box::new(input.clone())));
         match started {
@@ -895,8 +914,12 @@ fn open_source(request: &SourceRequest, rate: u32) -> Result<Option<(DeviceSourc
             return Ok(None);
         }
     };
-    let options =
-        CaptureOptions { preferred_rate: Some(rate), fill_silence: *request != SourceRequest::TestTone, raw: false };
+    let options = CaptureOptions {
+        preferred_rate: Some(rate),
+        fill_silence: *request != SourceRequest::TestTone,
+        raw: false,
+        silence_behind: codec::dev::overrides().silence_behind,
+    };
     match open_or_recording_side(&source, &options) {
         Ok((c, side)) => Ok(Some((DeviceSource::new(source, options, side), c))),
         Err(e) => {
@@ -1593,6 +1616,11 @@ impl Records {
         }
     }
 
+    /// Whether the records were asked for and came
+    fn known(&self) -> bool {
+        matches!(self, Records::Known(Some(_)))
+    }
+
     /// The records known now, taken (for the services thread)
     fn take_known(&mut self) -> Option<Vec<SdpRecord>> {
         match std::mem::replace(self, Records::NotAsked) {
@@ -1622,8 +1650,9 @@ fn ask_records(host: &BtHost, device: [u8; 6]) -> Option<Vec<SdpRecord>> {
 }
 
 /// Earbuds of a vendor's protocol: by the maker's id in their Device ID
-/// record, never by their name (the user may choose that), unless developer
-/// mode says always or never
+/// record, or by the maker's own service ([`vendor::Vendor::claim`]); never
+/// by their name (the user may choose that). Developer mode may say always
+/// or never.
 fn vendor_made(host: &BtHost, req: &StreamRequest, records: &mut Records, id: &str) -> bool {
     let Some(v) = vendor::vendor(id) else { return false };
     match vendor::mode(id) {
@@ -1638,25 +1667,30 @@ fn vendor_made(host: &BtHost, req: &StreamRequest, records: &mut Records, id: &s
         vendor::Mode::Auto => {}
     }
     let listed = records.get(host, req.device);
-    let Some(d) = listed.and_then(bt_host::device_id) else {
-        let own = listed.is_some_and(|r| v.lists_own_service(r));
-        if own {
-            tracing::info!("{}: no Device ID from the device, their own service listed", v.name);
-        } else {
-            tracing::info!("{}: no Device ID from the device, left alone", v.name);
+    let d = listed.and_then(bt_host::device_id);
+    // Earbuds whose Device ID names their chip's maker (vivo TWS 5 Pro:
+    // Bestechnic, issue #814) are theirs by their own service, for the
+    // vendors that say so (Vendor::service_over_device_id)
+    let claim = v.claim(d, listed.is_some_and(|r| v.lists_own_service(r)));
+    match d {
+        None if claim.theirs() => {
+            tracing::info!("{}: no Device ID from the device, their own service listed", v.name)
         }
-        return own;
-    };
-    let made = v.made(d);
-    tracing::info!(
-        "{}: Device ID {}:{:04X}:{:04X} ({})",
-        v.name,
-        d.source,
-        d.vendor,
-        d.product,
-        if made { "theirs" } else { "not theirs" }
-    );
-    made
+        None => tracing::info!("{}: no Device ID from the device, left alone", v.name),
+        Some(d) => tracing::info!(
+            "{}: Device ID {}:{:04X}:{:04X} ({})",
+            v.name,
+            d.source,
+            d.vendor,
+            d.product,
+            match claim {
+                vendor::Claim::DeviceId => "theirs",
+                vendor::Claim::ServiceOverDeviceId => "another maker's, their own service listed",
+                _ => "not theirs",
+            }
+        ),
+    }
+    claim.theirs()
 }
 
 /// Whether the device lists a codec AirPods never offer (they list SBC and AAC)
@@ -2230,6 +2264,20 @@ fn assumed_refused(taken: bool, failure: &ConfigFailure) -> bool {
     taken && matches!(failure, ConfigFailure::Host(ConfigureError::Refused))
 }
 
+/// How long a new connection is tried after a maker's setting was written
+/// ([`vendor::CodecSwitch`]): headphones may restart for it, and take a few
+/// seconds before they accept one
+const SWITCH_RECONNECT: Duration = Duration::from_secs(15);
+
+/// The hint when `wanted` falls back on headphones whose maker's app may
+/// hide it ([`vendor::app_hint`]): by the Device ID record only
+fn app_hint_text(listed: Option<&[SdpRecord]>, wanted: CodecKind) -> Option<Msg> {
+    let d = listed.and_then(bt_host::device_id)?;
+    let app = vendor::app_hint(d, wanted)?;
+    tracing::info!("codec fallback: {app}'s app may have {} turned off", wanted.name());
+    Some(Msg::with("status.connected_fallback_app", &[&wanted.name(), &app]))
+}
+
 /// One connection of [`run`]; `again` set: connect anew
 fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>) {
     let addr = bt_host::addr_str(&req.device);
@@ -2334,7 +2382,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         && vendor_made(&host, &req, &mut records, vendor::HUAWEI)
     {
         other_vendor = true;
-        inner.notify(StreamState::Connecting, Msg::new("status.huawei_ldac"));
+        inner.notify(StreamState::Connecting, Msg::with("status.asking_codec", &[&CodecKind::Ldac.name()]));
         if let Some(before) = vendor::huawei::ask_for_ldac(&host, req.device) {
             let mut result = connect_again();
             if before == 0
@@ -2414,6 +2462,110 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             } else {
                 tracing::info!("OPPO: Hi-Res changed nothing, it stays on as it was");
             }
+        }
+    }
+    // vivo earbuds that advertise no LE Audio: game mode turned on, then
+    // looked whether LE Audio shows (issue #814). Only with an adapter that
+    // can stream LE Audio, and once per device: kept with its record, also
+    // for a device found not to be vivo's (its SDP records, asked before the
+    // stream for this, are not waited for again).
+    let vivo_again = vendor::option(vendor::VIVO, vendor::VIVO_EVERY_CONNECTION);
+    let vivo_candidate = host.le_ready()
+        && host.le_iso_buffers().1 > 0
+        && remote.audio_sinks_in_use == 0
+        && (vivo_again || !inner.le_audio_asked(&addr))
+        && !stopped();
+    if vivo_candidate && !vendor_made(&host, &req, &mut records, vendor::VIVO) {
+        if records.known() {
+            inner.set_le_audio_asked(&addr);
+        }
+    } else if vivo_candidate {
+        other_vendor = true;
+        inner.notify(StreamState::Connecting, Msg::new("status.vivo_le_audio"));
+        // Earbuds that do not answer are not asked again either
+        inner.set_le_audio_asked(&addr);
+        if let Some(looked) = vendor::vivo::look_for_le_audio(&host, req.device) {
+            // Game mode set back off on the new connection, when the earbuds
+            // ended the link before that: one more connection when they end
+            // it for that write too
+            let mut reconnect = looked.link_closed;
+            let mut set_back = looked.set_back;
+            while reconnect && !stopped() {
+                tracing::info!("vivo: connecting again");
+                remote = match connect_again() {
+                    Ok(caps) => caps,
+                    Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
+                    Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+                };
+                reconnect =
+                    std::mem::take(&mut set_back) && vendor::vivo::set_game_off(&host, req.device).unwrap_or(false);
+            }
+        }
+    }
+    // A maker's setting that makes the headphones offer the codec asked for
+    // (vendor::CodecSwitch), not for Auto: read, written when it is not as
+    // wanted, then a new connection, tried for a while as headphones may
+    // restart for the write. Still not offered: the setting goes back. A
+    // codec it did not bring is not asked for again (switch_asked).
+    let reconnect_after_switch = || {
+        let until = Instant::now() + SWITCH_RECONNECT;
+        loop {
+            let r = connect_again();
+            if r.is_ok() || stopped() || Instant::now() >= until {
+                return r;
+            }
+            tracing::info!("vendor: no connection yet after the setting changed, trying again");
+            for _ in 0..10 {
+                if !stopped() {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
+    };
+    if let Some(wanted) = req.codec.filter(|&k| !remote.has(k))
+        && remote.audio_sinks_in_use == 0
+        && !stopped()
+        && !inner.switch_asked(&addr, wanted)
+        && !inner.assumed_codecs(&addr).contains(&wanted)
+    {
+        for v in vendor::VENDORS.iter() {
+            let Some(switch) = v.switch.as_ref().filter(|s| s.codecs.contains(&wanted)) else { continue };
+            if v.untested && !inner.developer() {
+                tracing::info!(
+                    "{}: its protocol is used only in developer mode (not tried with real headphones)",
+                    v.name
+                );
+                continue;
+            }
+            if stopped() || !vendor_made(&host, &req, &mut records, v.id) {
+                continue;
+            }
+            other_vendor = true;
+            inner.notify(StreamState::Connecting, Msg::with("status.asking_codec", &[&wanted.name()]));
+            match (switch.ask)(&host, req.device, wanted) {
+                vendor::Asked::Written(before) => {
+                    tracing::info!("{}: connecting again for {}", v.name, wanted.name());
+                    let mut result = reconnect_after_switch();
+                    if result.as_ref().is_ok_and(|caps| !caps.has(wanted)) && !stopped() {
+                        tracing::info!("{}: {} still not offered, setting the headphones back", v.name, wanted.name());
+                        inner.set_switch_asked(&addr, wanted);
+                        if (switch.set_back)(&host, req.device, before) {
+                            result = reconnect_after_switch();
+                        }
+                    }
+                    remote = match result {
+                        Ok(caps) => caps,
+                        Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
+                        Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+                    };
+                }
+                vendor::Asked::AlreadySet => {
+                    tracing::info!("{}: the setting is as wanted already, {} still not offered", v.name, wanted.name());
+                    inner.set_switch_asked(&addr, wanted);
+                }
+                vendor::Asked::Nothing => {}
+            }
+            break;
         }
     }
     inner.record_codecs(&addr, KnownCodecs::of(&remote));
@@ -2744,13 +2896,21 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             .is_ok_and(|c| c == config)
     };
     inner.set_unlisted_keeps([keeps(false), keeps(true)]);
+    // Not offered by headphones whose maker's app may hide it: where to turn
+    // it on, in place of the plain reason
+    let app_hint = match &replaced {
+        Some((wanted, Unavailable::NotSupported)) if !stopped() => {
+            app_hint_text(records.get(&host, req.device), *wanted)
+        }
+        _ => None,
+    };
     let fallback_text = replaced.as_ref().map(|(wanted, why)| {
         let key = match why {
             Unavailable::SepInUse { .. } => "status.connected_fallback_in_use",
             Unavailable::DeveloperMode => "status.connected_fallback_developer",
             _ => "status.connected_fallback",
         };
-        Msg::with(key, &[&wanted.name(), &kind.name()])
+        app_hint.clone().unwrap_or_else(|| Msg::with(key, &[&wanted.name(), &kind.name()]))
     });
     // The qualities each codec offers (issue #86): one it does not (a
     // profile saved before) is High, the codec's highest bit rate
@@ -3953,6 +4113,17 @@ mod tests {
         assert!(!asks(&request(false), ad, &remote).aptxad_source_timed);
         // Its own: not another codec's
         assert!(!asks(&request(true), CodecKind::Aac, &remote).aptxad_source_timed);
+    }
+
+    #[test]
+    fn vivo_earbuds_marked_by_beta_2_are_looked_at_again() {
+        // 3.1.5-beta.2 marked the TWS 5 Pro as not vivo's (issue #814)
+        let old: KnownCodecs = serde_json::from_str(r#"{"keys":["sbc"],"le_audio_asked":true}"#).unwrap();
+        assert!(!old.le_audio_asked);
+        let now = KnownCodecs { le_audio_asked: true, ..KnownCodecs::default() };
+        let text = serde_json::to_string(&now).unwrap();
+        assert!(text.contains(r#""vivo_checked":true"#), "{text}");
+        assert!(serde_json::from_str::<KnownCodecs>(&text).unwrap().le_audio_asked);
     }
 
     #[test]

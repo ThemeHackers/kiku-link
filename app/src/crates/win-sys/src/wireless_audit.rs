@@ -717,6 +717,8 @@ mod tests {
             driver_kind: driver,
             problem_code: None,
             probe: None,
+            functions: Vec::new(),
+            status: Default::default(),
         }
     }
 

@@ -89,6 +89,11 @@ pub struct CaptureOptions {
     /// measurements.
     #[serde(default)]
     pub raw: bool,
+    /// The silence fill runs half a device period behind (developer mode):
+    /// the first packet after a silent stretch holds the period before it,
+    /// which a fill up to the moment has covered already
+    #[serde(default)]
+    pub silence_behind: bool,
 }
 
 /// Receives the audio. Called on the capture thread, which runs at MMCSS
@@ -533,7 +538,8 @@ mod tests {
 
     #[test]
     fn test_tone_runs_in_real_time() {
-        let opts = CaptureOptions { preferred_rate: Some(44_100), fill_silence: false, raw: false };
+        let opts =
+            CaptureOptions { preferred_rate: Some(44_100), fill_silence: false, raw: false, silence_behind: false };
         let cap = Capture::open(&Source::TestTone, &opts).unwrap();
         assert_eq!(cap.format(), Format { sample_rate: 44_100, channels: 2, sample_format: SampleFormat::F32 });
         let counts = Arc::new(Mutex::new(Counts::default()));
@@ -618,7 +624,8 @@ mod tests {
         )
         .spawn()
         .unwrap();
-        let opts = CaptureOptions { preferred_rate: Some(44_100), fill_silence: true, raw: false };
+        let opts =
+            CaptureOptions { preferred_rate: Some(44_100), fill_silence: true, raw: false, silence_behind: false };
         let cap = Capture::open(&Source::Application { process_id: child.id() }, &opts).unwrap();
         assert_eq!(cap.format(), Format { sample_rate: 44_100, channels: 2, sample_format: SampleFormat::F32 });
         let counts = Arc::new(Mutex::new(Counts::default()));

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use bt_host::afh;
 use bt_host::chips::{self, ChipVendor};
+use bt_host::driver_package;
 use bt_host::{AfhClassification, AfhSource, HostConfig, TransportConfig};
 use win_sys::usb_adapters::{self, UsbDevice};
 
@@ -23,6 +24,56 @@ pub struct Adapter {
     pub realtek_pid: Option<u16>,
     pub vendor: ChipVendor,
     pub display_name: String,
+    /// The chip as this PC's driver package for the USB ID told it, for an
+    /// ID KikuLink's tables do not know ([`from_driver_package`])
+    pub from_driver: Option<driver_package::Identified>,
+}
+
+impl Adapter {
+    /// A Realtek chip whose firmware only Realtek's Windows driver has
+    /// (bt_host::realtek_btnic): by its USB ID, else by its driver package
+    pub fn realtek_driver_chip(&self) -> Option<&'static str> {
+        if let Some((chip, _)) = bt_host::realtek_btnic::chip(self.device.vid, self.device.pid) {
+            return Some(chip);
+        }
+        match self.from_driver.as_ref()?.realtek? {
+            driver_package::RealtekChip::Driver(chip) => Some(chip),
+            driver_package::RealtekChip::Family(_) => None,
+        }
+    }
+
+    /// No table of KikuLink knows the chip of its USB ID: Realtek's VID
+    /// alone does not tell the chip either
+    fn unknown_to_tables(&self) -> bool {
+        self.realtek_pid.is_none()
+            && bt_host::realtek_btnic::chip(self.device.vid, self.device.pid).is_none()
+            && matches!(self.vendor, ChipVendor::Unknown | ChipVendor::Realtek)
+    }
+}
+
+/// The chip of an adapter no table knows, as the driver packages of `index`
+/// tell it (bt_host::driver_package): the vendor, and for Realtek the chip
+/// when its firmware files name one. A fallback only: an adapter a table
+/// knows keeps what the table says, and one under Realtek's VID takes only
+/// a Realtek package's word.
+pub fn from_driver_package(a: &mut Adapter, index: &driver_package::Index) {
+    if a.from_driver.is_some() || !a.unknown_to_tables() {
+        return;
+    }
+    let (vid, pid) = (a.device.vid, a.device.pid);
+    let Some(found) = driver_package::identify_usb(index, vid, pid) else { return };
+    if a.vendor == ChipVendor::Realtek && found.vendor != ChipVendor::Realtek {
+        return;
+    }
+    a.vendor = found.vendor;
+    if let Some(driver_package::RealtekChip::Family(chip_pid)) = found.realtek {
+        a.realtek_pid = Some(chip_pid);
+    }
+    a.display_name = match found.realtek {
+        Some(driver_package::RealtekChip::Driver(chip)) => chips::chip_display_name(chip, vid, pid),
+        _ => chips::display_name(vid, pid, a.realtek_pid, a.vendor),
+    };
+    a.from_driver = Some(found);
 }
 
 /// Present USB devices that look like Bluetooth adapters (any driver).
@@ -57,7 +108,13 @@ pub fn scan(probe_winusb: bool, filter: bool) -> (Vec<Adapter>, usize) {
                 return None;
             }
             let realtek_pid = chips::resolve_realtek_pid(d.vid, d.pid, ids);
-            let vendor = chips::vendor_for_usb(d.vid, d.pid, realtek_pid);
+            // A vendor's filter over Windows' Bluetooth driver tells a chip
+            // the USB ID does not (#616: Barrot's brbtusb)
+            let vendor = bt_host::driver_facts::vendor_with_filters(
+                chips::vendor_for_usb(d.vid, d.pid, realtek_pid),
+                d.driver_kind == win_sys::driver::DriverKind::Bluetooth,
+                &d.driver,
+            );
             // A chip maker's VID alone (a vendor-class adapter without a
             // driver) unless the device says it is something else: a CSR
             // headset charging, a MediaTek phone, or a debug interface with
@@ -102,12 +159,21 @@ pub fn scan(probe_winusb: bool, filter: bool) -> (Vec<Adapter>, usize) {
             } else {
                 tracing::trace!("adapter: {:04X}:{:04X} {:?} skipped, not Bluetooth", d.vid, d.pid, d.name);
             }
-            bluetooth.then(|| Adapter {
+            let mut a = bluetooth.then(|| Adapter {
                 display_name: chips::display_name(d.vid, d.pid, realtek_pid, vendor),
                 device: d,
                 realtek_pid,
                 vendor,
-            })
+                from_driver: None,
+            })?;
+            // An ID no table knows: the driver packages as far as read (a
+            // first call starts reading them; the list after it has them)
+            if a.unknown_to_tables()
+                && let Some(index) = driver_package::this_pc_if_ready()
+            {
+                from_driver_package(&mut a, &index);
+            }
+            Some(a)
         })
         .collect();
     (adapters, unreadable)
@@ -200,6 +266,28 @@ pub fn realtek_own_driver_firmware(fw_stem: &str, vid: u16, pid: u16) -> Option<
     bt_host::realtek_btnic::own_driver_firmware(fw_stem.strip_suffix(".bin").unwrap_or(fw_stem), vid, pid)
 }
 
+/// The USB ID of the adapter a firmware loader of `config` runs for, in the
+/// order bt_host starts them: the first free one of that loader's vendor
+fn firmware_adapter(config: &HostConfig, detected: &[&Adapter]) -> Option<(u16, u16)> {
+    let ar30xx = |a: &Adapter| chips::QUALCOMM_AR30XX.contains(&(a.device.vid, a.device.pid));
+    let first = |test: &dyn Fn(&Adapter) -> bool| {
+        detected.iter().find(|a| !a.device.in_use() && test(a)).map(|a| (a.device.vid, a.device.pid))
+    };
+    if config.intel_loader {
+        first(&|a| a.vendor == ChipVendor::Intel)
+    } else if config.mediatek_loader {
+        first(&|a| a.vendor == ChipVendor::MediaTek)
+    } else if config.qualcomm_loader {
+        first(&|a| a.vendor == ChipVendor::Qualcomm && !ar30xx(a))
+    } else if config.atheros_loader {
+        first(&|a| a.vendor == ChipVendor::Qualcomm && ar30xx(a))
+    } else if config.realtek_driver_chip.is_some() {
+        config.realtek_driver_chip
+    } else {
+        config.broadcom_ids.first().copied()
+    }
+}
+
 /// The adapter of `id` (Settings::adapter_id, any case) among those on
 /// WinUSB, if no other program has it; None for an empty `id`
 fn chosen_adapter<'a>(winusb: &[&'a Adapter], id: &str) -> Option<&'a Adapter> {
@@ -271,6 +359,12 @@ pub fn adapter_for(settings: &Settings, broadcast: bool) -> &str {
     if broadcast && settings.debug_mode && !auracast.is_empty() { auracast } else { settings.adapter_id.trim() }
 }
 
+/// How long a stack's start waits for a read of the driver packages that
+/// runs when an adapter no table knows is present: the first read after
+/// Windows started measured 16 s on a cold disk; the start waits rather
+/// than leave the adapter unknown
+const START_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
+
 /// Fills the chipset part of `config` from the settings and the present
 /// adapters
 pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path) {
@@ -282,7 +376,21 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     // The stack is not running yet (start and restart shut the old one
     // down first): the probe reads interface 0 of each WinUSB adapter, as
     // v1 did before opening one, and tells one another program holds
-    let present = adapters(true, settings.adapter_filter_on());
+    let mut present = adapters(true, settings.adapter_filter_on());
+    // An adapter no table knows takes the chip its driver package tells
+    // before a loader is chosen: the read is waited for here, while the
+    // Connect shows the stack starting (the core starts the read when it
+    // starts; only the first after Windows started takes long)
+    if present.iter().any(|a| a.from_driver.is_none() && a.unknown_to_tables()) {
+        if driver_package::reading() {
+            tracing::info!("adapter: one no table knows: waiting for the driver packages before the start");
+        }
+        if let Some(index) = driver_package::this_pc_within(START_WAIT) {
+            for a in &mut present {
+                from_driver_package(a, &index);
+            }
+        }
+    }
     // The A2DP sink tool's own adapter (developer mode) is not this stack's:
     // its chip counts for nothing here
     let excluded = match &config.transport {
@@ -310,7 +418,9 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
         for (vid, pid) in &vendor_class {
             tracing::info!("vendor-class (FF/01/01) adapter {vid:04X}:{pid:04X}: the transport may open it");
         }
-        for id in usb_known_ids(&vendor_class) {
+        // Adapters whose chip their driver package told
+        let from_driver = winusb.iter().filter(|a| a.from_driver.is_some()).map(|a| (a.device.vid, a.device.pid));
+        for id in usb_known_ids(&vendor_class).into_iter().chain(from_driver) {
             if !sel.known.contains(&id) {
                 sel.known.push(id);
             }
@@ -407,6 +517,29 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
                 .find(|a| a.realtek_pid == Some(pid) && !a.device.in_use())
                 .and_then(|a| realtek_own_driver_firmware(fw, a.device.vid, a.device.pid));
             config.realtek_firmware_file = own.or_else(|| realtek_driver_firmware(fw));
+            // Another chip of BTstack's table: the patch of the adapter's
+            // own driver package, by its content, only when the firmware
+            // folder has no usable file (a working folder setup stays).
+            // Proven on the RTL8761B only: the others in developer mode
+            // (Developer > Features), else the folder or the download offer
+            if config.realtek_firmware_file.is_none()
+                && settings.realtek_package_patch(fw)
+                && chips::firmware_file_state(&crate::paths::firmware_dir(config_dir).join(format!("{fw}.bin")))
+                    != chips::FileState::Ok
+                && let Some(a) = detected.iter().find(|a| a.realtek_pid == Some(pid) && !a.device.in_use())
+                && let Some(index) = driver_package::this_pc_within(std::time::Duration::from_secs(10))
+            {
+                config.realtek_firmware_file = bt_host::realtek_btnic::own_package_patch_by_content(
+                    &index.packages(a.device.vid, a.device.pid),
+                    fw,
+                );
+                if let Some(p) = &config.realtek_firmware_file {
+                    tracing::info!(
+                        "{fw}.bin missing or not usable in the firmware folder: {} of the adapter's own driver package",
+                        p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+                    );
+                }
+            }
             if config.realtek_firmware_file.is_none() {
                 tracing::info!("no firmware for this chip in Realtek's Windows driver on this PC: the folder's {fw}");
             }
@@ -448,11 +581,7 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
         // (the RTL8852BD): the first one present, never one in use
         config.realtek_driver_chip = detected
             .iter()
-            .find(|a| {
-                a.vendor == ChipVendor::Realtek
-                    && bt_host::realtek_btnic::chip(a.device.vid, a.device.pid).is_some()
-                    && !a.device.in_use()
-            })
+            .find(|a| a.vendor == ChipVendor::Realtek && a.realtek_driver_chip().is_some() && !a.device.in_use())
             .map(|a| (a.device.vid, a.device.pid));
         config.broadcom_ids = detected
             .iter()
@@ -460,6 +589,12 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
             .map(|a| (a.device.vid, a.device.pid))
             .collect();
         config.broadcom_marks = Some(std::sync::Arc::new(BroadcomPatchMarks { dir: config_dir.to_path_buf() }));
+        // The adapter the loader runs for: its driver packages' files come
+        // first. The packages are read now (the loader never waits for them)
+        config.firmware_adapter = firmware_adapter(config, &detected);
+        if config.firmware_adapter.is_some() {
+            let _ = driver_package::this_pc_within(std::time::Duration::from_secs(10));
+        }
         tracing::debug!(
             "adapter: intel bootloader download {}, mediatek download {}, qualcomm download {}, atheros download {}, realtek driver chip {:04X?}, broadcom patchram ids {:04X?}",
             config.intel_loader,
@@ -847,7 +982,11 @@ pub fn save_company(dir: &Path, vid: u16, pid: u16, address: Option<&str>, compa
 /// that read nothing (the firmware runs already) leaves it as it was.
 pub fn save_loaded_firmware(dir: &Path, vid: u16, pid: u16, address: Option<&str>, loaded: &bt_host::LoadedFirmware) {
     let firmware = if !loaded.driver_files.is_empty() {
-        Some(ipc::DriverFirmware { files: loaded.driver_files.clone(), version: loaded.driver_version.clone() })
+        Some(ipc::DriverFirmware {
+            files: loaded.driver_files.clone(),
+            version: loaded.driver_version.clone(),
+            package: loaded.driver_package.clone(),
+        })
     } else if loaded.folder {
         None
     } else {
@@ -1008,7 +1147,76 @@ mod tests {
             driver_kind: DriverKind::WinUsb,
             problem_code: None,
             probe,
+            status: Default::default(),
+            functions: Vec::new(),
         }
+    }
+
+    /// Adapters no table knows take the chip their driver package tells;
+    /// those a table knows, and Realtek's VID with another vendor's
+    /// package, keep theirs
+    #[test]
+    fn the_driver_package_tells_only_unknown_ids() {
+        let windows = std::env::temp_dir().join(format!("bc-adapter-drvpkg-{}", std::process::id()));
+        let store = windows.join("System32").join("DriverStore").join("FileRepository");
+        let package = |dir: &str, ids: &[&str], service: &str, file: &str| {
+            let d = store.join(dir);
+            std::fs::create_dir_all(&d).unwrap();
+            let models: String = ids.iter().map(|id| format!("%D% = Inst, USB\\{id}\r\n")).collect();
+            let inf = format!(
+                "[Version]\r\nClass=Bluetooth\r\nProvider=OEM\r\nDriverVer=01/01/2025,1.2.3.4\r\n\
+                 [Manufacturer]\r\nOEM=M,NTamd64,NTarm64\r\n[M.NTamd64]\r\n{models}[M.NTarm64]\r\n{models}\
+                 [Inst.NT]\r\nCopyFiles=@{file}\r\n[Inst.NT.Services]\r\nAddService={service},,S\r\n"
+            );
+            std::fs::write(d.join("oem.inf"), inf).unwrap();
+        };
+        package(
+            "rtk.inf_amd64_1",
+            &["VID_1234&PID_0001", "VID_2357&PID_0604"],
+            "RtkBtFilter",
+            "rtl8761b_mp_chip_bt40_fw_asic_rom_patch_new.dat",
+        );
+        package("btnic.inf_amd64_2", &["VID_1234&PID_0002"], "RtkBtFilter2", "rtl8852bd_mp_chip_new.dat");
+        package("mtk.inf_amd64_3", &["VID_1234&PID_0003", "VID_0BDA&PID_0003"], "mtkbtfilterx", "mtkbtfilterx.sys");
+        let index = driver_package::Index::scan(&windows);
+        let _ = std::fs::remove_dir_all(&windows);
+
+        let adapter = |vid, pid| {
+            let realtek_pid = chips::resolve_realtek_pid(vid, pid, bt_host::realtek_usb_firmware());
+            let vendor = chips::vendor_for_usb(vid, pid, realtek_pid);
+            let mut a = Adapter {
+                device: device(vid, pid, None),
+                realtek_pid,
+                vendor,
+                display_name: chips::display_name(vid, pid, realtek_pid, vendor),
+                from_driver: None,
+            };
+            from_driver_package(&mut a, &index);
+            a
+        };
+        // An RTL8761B by its firmware file: BTstack's download for the family
+        let rtl = adapter(0x1234, 0x0001);
+        assert_eq!((rtl.vendor, rtl.realtek_pid), (ChipVendor::Realtek, Some(0x8771)));
+        assert_eq!(rtl.display_name, "RTL8761BU (0x1234:0x0001)");
+        assert!(rtl.from_driver.is_some() && rtl.realtek_driver_chip().is_none());
+        // A chip whose firmware only Realtek's driver has
+        let btnic = adapter(0x1234, 0x0002);
+        assert_eq!((btnic.vendor, btnic.realtek_pid), (ChipVendor::Realtek, None));
+        assert_eq!(btnic.realtek_driver_chip(), Some("RTL8852BD"));
+        assert_eq!(btnic.display_name, "RTL8852BD (0x1234:0x0002)");
+        // The family without a loader for it: shown as MediaTek, unsupported
+        let mtk = adapter(0x1234, 0x0003);
+        assert_eq!(mtk.vendor, ChipVendor::MediaTek);
+        assert_eq!(mtk.display_name, "MediaTek (0x1234:0x0003) [unsupported]");
+        // Known to the OEM table: nothing changes
+        let ub500 = adapter(0x2357, 0x0604);
+        assert!(ub500.from_driver.is_none());
+        assert_eq!(ub500.realtek_pid, Some(0x8771));
+        // Realtek's VID and a MediaTek package: Realtek's VID stays
+        let rtk_vid = adapter(0x0BDA, 0x0003);
+        assert_eq!((rtk_vid.vendor, rtk_vid.from_driver.is_none()), (ChipVendor::Realtek, true));
+        // No package
+        assert_eq!(adapter(0x1234, 0x0009).vendor, ChipVendor::Unknown);
     }
 
     #[test]
@@ -1103,6 +1311,7 @@ mod tests {
             realtek_pid: None,
             vendor: ChipVendor::Intel,
             display_name: String::new(),
+            from_driver: None,
         };
         let intel = adapter(device(0x8087, 0x0033, None));
         let realtek = adapter(device(0x0BDA, 0x8771, None));
@@ -1119,8 +1328,13 @@ mod tests {
 
     #[test]
     fn an_adapter_named_on_the_command_line_is_found() {
-        let adapter =
-            |d: UsbDevice, vendor| Adapter { device: d, realtek_pid: None, vendor, display_name: String::new() };
+        let adapter = |d: UsbDevice, vendor| Adapter {
+            device: d,
+            realtek_pid: None,
+            vendor,
+            display_name: String::new(),
+            from_driver: None,
+        };
         let intel = adapter(device(0x8087, 0x0033, None), ChipVendor::Intel);
         let realtek = adapter(device(0x0BDA, 0x8771, None), ChipVendor::Realtek);
         let busy =
@@ -1228,6 +1442,7 @@ mod tests {
             realtek_pid,
             vendor,
             display_name: String::new(),
+            from_driver: None,
         };
         assert!(answers_from_rom(&adapter(0x0B05, 0x1D70, ChipVendor::Unknown, None), None));
         assert!(answers_from_rom(&adapter(0x0A12, 0x0001, ChipVendor::Csr, None), None));
@@ -1249,6 +1464,8 @@ mod tests {
             driver_files: vec!["BT_RAM_CODE_MT7925_1_1_hdr.bin".into()],
             driver_version: Some("26.40.3.69".into()),
             folder: false,
+            driver_package: Some("mtkbtfilterx.inf".into()),
+            ..bt_host::LoadedFirmware::default()
         };
         save_loaded_firmware(&dir, 0x0E8D, 0x7925, None, &from_driver);
         let saved = driver_firmware(0x7925).unwrap();

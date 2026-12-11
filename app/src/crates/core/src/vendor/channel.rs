@@ -10,6 +10,8 @@ use bt_host::{BtHost, RfcommError, RfcommEvent, RfcommOpened, RfcommSink};
 pub(super) enum Place {
     Service(&'static str),
     Channel(u8),
+    /// A service UUID read from the device's SDP records (big endian)
+    Uuid([u8; 16]),
 }
 
 /// What came of waiting for data
@@ -41,6 +43,7 @@ impl<'a> Channel<'a> {
                     let Some(uuid) = bt_host::parse_uuid(uuid) else { continue };
                     Channel::connect(host, vendor, |sink| host.rfcomm_open(addr, uuid, sink))
                 }
+                Place::Uuid(uuid) => Channel::connect(host, vendor, |sink| host.rfcomm_open(addr, uuid, sink)),
                 Place::Channel(channel) => {
                     Channel::connect(host, vendor, |sink| host.rfcomm_open_channel(addr, channel, sink))
                 }
@@ -68,6 +71,11 @@ impl<'a> Channel<'a> {
         let sent = self.host.rfcomm_send(self.id, data).wait().is_ok();
         self.closed |= !sent;
         sent
+    }
+
+    /// The channel closed, or a send failed
+    pub(super) fn closed(&self) -> bool {
+        self.closed
     }
 
     pub(super) fn receive(&mut self, deadline: Instant) -> Received {

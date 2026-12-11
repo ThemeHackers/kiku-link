@@ -1682,6 +1682,11 @@ impl DeviceCodecs {
         if le_side_chosen(&snap, &e.address) == e.le_audio {
             return false;
         }
+        // An adapter known to have no LE Audio connects the classic side
+        // anyway: an LE Audio card keeps its choice for another adapter
+        if e.le_audio && snap.adapter.le_audio == Some(false) {
+            return false;
+        }
         let Some(first) = ui_model::profile::audio_entries(&snap).into_iter().find(|x| x.address == e.address) else {
             return false;
         };

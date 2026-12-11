@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bt_host::sink::{SinkConfig, SinkPacket, SinkRadio, SinkSetup, SinkShared, SinkState};
-use bt_host::{BtHost, HostConfig, InitFailure, TransportConfig};
+use bt_host::{BtHost, HostConfig, TransportConfig};
 use serde::{Deserialize, Serialize};
 
 use crate::messages::Msg;
@@ -209,6 +209,10 @@ fn known_key(key: &str) -> &'static str {
         "error.btstack_init" => "error.btstack_init",
         "error.btstack_no_answer" => "error.btstack_no_answer",
         "error.firmware_missing" => "error.firmware_missing",
+        "error.firmware_driver_missing" => "error.firmware_driver_missing",
+        "error.firmware_not_in_driver" => "error.firmware_not_in_driver",
+        "error.firmware_invalid" => "error.firmware_invalid",
+        "error.firmware_load_failed" => "error.firmware_load_failed",
         _ => UNAVAILABLE,
     }
 }
@@ -692,14 +696,7 @@ fn start_host(opts: &ChildArgs) -> Result<BtHost, Msg> {
         Ok(h) => Ok(h),
         Err(f) => {
             tracing::warn!("sink host: the stack did not start ({f:?})");
-            Err(match f {
-                InitFailure::NoAnswer | InitFailure::NeedsReplug => Msg::new("error.btstack_no_answer"),
-                InitFailure::FirmwareMissing => match bt_host::missing_firmware() {
-                    Some(files) => Msg::with("error.firmware_missing", &[&files]),
-                    None => Msg::new("error.btstack_init"),
-                },
-                _ => Msg::new("error.btstack_init"),
-            })
+            Err(crate::service::start_failure_message(f, bt_host::firmware_failure()))
         }
     }
 }

@@ -70,13 +70,18 @@ Todos estos ajustes están desactivados de forma predeterminada y se aplican al 
 
 ### Fabricantes {#developer-vendors}
 
-Fabricantes define si KikuLink usa los protocolos propios de los auriculares: Huawei para LDAC, OPPO para Hi-Res y AirPods para la batería y el control de ruido (consulte [Códecs](usage#codecs)).
+Fabricantes define si KikuLink usa los protocolos propios de los auriculares: Huawei para LDAC, OPPO para Hi-Res, vivo para LE Audio y AirPods para la batería y el control de ruido (consulte [Códecs](usage#codecs)).
 
 - Cada fabricante tiene **Protocolo del fabricante**:
   - **Automático** (el valor predeterminado): auriculares que indican ese fabricante, sea cual sea su nombre
   - **Siempre**: cualquier dispositivo
   - **Nunca**
 - OPPO tiene además **Pedir Hi-Res en cada conexión (se reconecta cada vez)**.
+- vivo tiene además **Comprobar LE Audio en cada conexión**.
+- Sony: al elegir LDAC, KikuLink activa el modo de calidad de sonido de los auriculares. Todavía no se ha probado con auriculares reales, así que solo funciona en el modo de desarrollador.
+- Nothing (y CMF): al elegir LDAC o LHDC V5, KikuLink selecciona ese códec en el ajuste de alta resolución de los auriculares. Todavía no se ha probado con auriculares reales, así que solo funciona en el modo de desarrollador.
+- Soundcore: al elegir LDAC, KikuLink activa el ajuste LDAC de los auriculares. Todavía no se ha probado con auriculares reales, así que solo funciona en el modo de desarrollador.
+- EarFun: al elegir LDAC o un códec aptX, KikuLink adapta el ajuste de códec de los auriculares. Si los auriculares no indican EarFun como fabricante, elija **Siempre**. Todavía no se ha probado con auriculares reales, así que solo funciona en el modo de desarrollador.
 - Los cambios se aplican al iniciarse la siguiente transmisión. Mientras haya algún ajuste cambiado, un aviso lo indica, y **Desactivar todo** los restablece.
 - Estos ajustes no se usan mientras el modo de desarrollador está desactivado.
 
@@ -239,9 +244,9 @@ Si KikuLink se cierra de forma inesperada, el dispositivo queda silenciado. Quit
 - El límite propio del dispositivo de audio (MTU) también se aplica siempre, y KikuLink usa el menor de los dos.
 - Los cambios se aplican a partir de la siguiente conexión.
 
-**Se recomienda 1023 (predeterminado).**
+**Se recomienda 1005 (predeterminado).**
 
-- 1023 cabe en un paquete de banda base Bluetooth (3-DH5).
+- 1005 cabe en un paquete de banda base Bluetooth (3-DH5).
 - Los valores mayores solo ahorran un 1-2 % de sobrecarga, y cada paquete perdido se lleva entonces más audio.
 - 679 cabe en un paquete 2-DH5 y es el mínimo que acepta LDAC.
 
@@ -512,7 +517,7 @@ Todas las opciones de `kikulink-core.exe --cli` (uso básico: [Modo CLI](usage#c
 | `--mic-noise-suppression` | Con `--headset-mic`: suprime el ruido del micrófono |
 | `--rate <hz>` | Frecuencia de muestreo de captura (predeterminado: 48 kHz, u otra frecuencia que anuncie el dispositivo si no tiene 48 kHz) |
 | `--bits <16\|24>` | Profundidad de bits (predeterminado: 24 si el códec la transporta) |
-| `--max-packet <bytes>` | Tamaño máximo del paquete multimedia, 679-1679, predeterminado 1023 (consulte [Tamaño máximo del paquete multimedia](#max-packet)) |
+| `--max-packet <bytes>` | Tamaño máximo del paquete multimedia, 679-1679, predeterminado 1005 (consulte [Tamaño máximo del paquete multimedia](#max-packet)) |
 | `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Estructura de las tramas de SBC / SBC XQ: bloques 4/8/12/16 (predeterminado 16), subbandas 4/8 (predeterminado 8), asignación `loudness` (predeterminado) o `snr`, bitpool (predeterminado: según la calidad) |
 | `--sbc-mode <mode>` | Modo de canal de SBC: `joint_stereo` (predeterminado), `stereo`, `mono` (el canal dual es `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | Clasificación de canales AFH del host (consulte [Calidad del enlace y AFH](usage#link-quality)) |

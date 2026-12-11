@@ -6,8 +6,10 @@
 //! record of an assignment is kept in the settings folder's
 //! `adapters\driver\`, per adapter, for the restore (and the uninstaller).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -29,9 +31,16 @@ const UNVERIFIED: u32 = 5;
 /// A helper result that names the driver it replaced although it could not
 /// verify the new one: WinUSB is installed (a replug or a restart loads it),
 /// so its record must be kept — without it the restore could not give the
-/// previous driver back
+/// previous driver back. The adapter not being back yet (its state unreadable,
+/// `kind` "none") or a restart still pending is that case; an adapter read
+/// back on a present other driver is not (Windows chose it over WinUSB:
+/// `assign_error` names why).
 fn unverified_with_record(code: u32, result: &Value) -> bool {
-    code == UNVERIFIED && result.get("previous").is_some_and(Value::is_object)
+    code == UNVERIFIED
+        && result.get("previous").is_some_and(Value::is_object)
+        && (result.pointer("/state/kind").and_then(Value::as_str) == Some("none")
+            || result.pointer("/state/present").and_then(Value::as_bool) == Some(false)
+            || result.get("reboot_required").and_then(Value::as_bool) == Some(true))
 }
 
 /// File of the assignment record of an adapter
@@ -300,7 +309,378 @@ fn keep_replaced_keys(config: &Path, instance_id: &str, result: &Value, le_asked
     }
 }
 
+/// What a repair of an adapter left for the user (in this run of the core;
+/// a restart of Windows starts anew)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepairMemo {
+    /// The helper's repair steps ran and the adapter still does not work:
+    /// no repair is offered again, the user must replug it
+    Failed,
+    /// WinUSB is installed, but the helper's steps did not bring it into
+    /// effect: the user must replug the adapter (or restart Windows)
+    Replug,
+    /// Installing WinUSB never finished: Windows must restart
+    Reboot,
+}
+
+static REPAIR_MEMO: Mutex<BTreeMap<String, RepairMemo>> = Mutex::new(BTreeMap::new());
+
+/// What a repair left for the adapter, if anything
+pub fn repair_memo(instance_id: &str) -> Option<RepairMemo> {
+    REPAIR_MEMO.lock().unwrap_or_else(|e| e.into_inner()).get(&instance_id.to_ascii_uppercase()).copied()
+}
+
+fn set_repair_memo(instance_id: &str, memo: Option<RepairMemo>) {
+    let mut map = REPAIR_MEMO.lock().unwrap_or_else(|e| e.into_inner());
+    let key = instance_id.to_ascii_uppercase();
+    match memo {
+        Some(m) => map.insert(key, m),
+        None => map.remove(&key),
+    };
+}
+
+/// The adapter works (or is gone): what a repair left is over
+pub fn forget_repair(instance_id: &str) {
+    set_repair_memo(instance_id, None);
+}
+
+/// Adapters a restore left on WinUSB because of a driver package another
+/// tool generated for them (in this run of the core): their health line
+/// offers to remove it (adapter_health::Facts::generated_left)
+static RESTORE_LEFT: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+pub fn restore_left(instance_id: &str) -> bool {
+    RESTORE_LEFT.lock().unwrap_or_else(|e| e.into_inner()).contains(&instance_id.to_ascii_uppercase())
+}
+
+pub fn set_restore_left(instance_id: &str, left: bool) {
+    let mut set = RESTORE_LEFT.lock().unwrap_or_else(|e| e.into_inner());
+    if left {
+        set.insert(instance_id.to_ascii_uppercase());
+    } else {
+        set.remove(&instance_id.to_ascii_uppercase());
+    }
+}
+
+/// An INF name %SystemRoot%\INF has (a name only, never a path)
+fn inf_installed(name: &str) -> bool {
+    if name.is_empty() || name.contains(['\\', '/', ':']) {
+        return false;
+    }
+    std::env::var_os("SystemRoot").is_some_and(|w| PathBuf::from(w).join("INF").join(name).is_file())
+}
+
+/// The adapter's assignment record as the restore prediction needs it
+fn record_facts(config: &Path, instance_id: &str) -> Option<kikulink_core::driver_packages::RecordFacts> {
+    let path = kikulink_core::paths::driver_record_file(config, instance_id);
+    let text = std::fs::read_to_string(path).ok()?;
+    let json: Value = serde_json::from_str(text.trim_start_matches('\u{FEFF}')).ok()?;
+    kikulink_core::driver_packages::RecordFacts::from_json(&json, inf_installed)
+}
+
+/// AdapterInfo::driver_packages of a listed device: None until the driver
+/// packages are read (bt_host::driver_package::this_pc_if_ready, which
+/// never waits)
+pub fn driver_packages(config: &Path, d: &win_sys::usb_adapters::UsbDevice) -> Option<ipc::AdapterDriverPackages> {
+    let index = bt_host::driver_package::this_pc_if_ready()?;
+    let on_winusb = d.driver_kind == win_sys::driver::DriverKind::WinUsb;
+    let record = on_winusb.then(|| record_facts(config, &d.instance_id)).flatten();
+    // Who runs on the generated packages: one pass over the present
+    // devices, and only when there are such packages
+    let names: Vec<String> = index.generated(d.vid, d.pid).into_iter().map(|g| g.published).collect();
+    let users = win_sys::driver::inf_users_of(&names, &d.instance_id);
+    Some(kikulink_core::driver_packages::driver_packages(
+        &index,
+        d.vid,
+        d.pid,
+        &d.driver,
+        on_winusb,
+        record.as_ref(),
+        |name| users.iter().find(|(n, _)| n == name).map(|(_, u)| u.clone()).unwrap_or_default(),
+    ))
+}
+
+/// The generated packages of `vid`:`pid` still installed, read anew after a
+/// change to the driver store (waits a moment for the read)
+fn generated_left(vid: u16, pid: u16) -> Vec<String> {
+    bt_host::driver_package::recheck_soon();
+    let _ = bt_host::driver_package::this_pc_if_ready();
+    bt_host::driver_package::this_pc_within(std::time::Duration::from_secs(10))
+        .map(|index| index.generated(vid, pid).into_iter().map(|g| g.published).collect())
+        .unwrap_or_default()
+}
+
+/// A failed driver change's message, naming a third-party filter driver on
+/// the adapter or its class where the message alone is generic; the log
+/// gets the filters either way
+fn with_filters(e: ErrorInfo, adapter: Option<&ipc::AdapterInfo>) -> ErrorInfo {
+    let Some(p) = adapter.and_then(|a| a.driver_packages.as_ref()) else { return e };
+    let third: Vec<&str> =
+        p.filters.iter().filter(|f| f.kind == ipc::FilterKind::ThirdParty).map(|f| f.service.as_str()).collect();
+    if !third.is_empty() {
+        tracing::warn!("driver: third-party filter drivers on the adapter or its class: {}", third.join(", "));
+    }
+    match kikulink_core::driver_packages::filter_problem(&e.message.key, &p.filters) {
+        Some(message) => ErrorInfo { message, ..e },
+        None => e,
+    }
+}
+
+/// The listed adapter with this instance ID
+fn listed(state: &CoreState, instance_id: &str) -> Option<ipc::AdapterInfo> {
+    state.snapshot().1.adapter.adapters.into_iter().find(|a| a.instance_id == instance_id)
+}
+
+/// "--remove-package" for each of the confirmed packages
+fn package_args(packages: &[String]) -> Vec<String> {
+    packages.iter().flat_map(|p| ["--remove-package".to_string(), p.clone()]).collect()
+}
+
+/// "0xE0000248" for a SetupAPI or HRESULT code, "5" for a Win32 error
+fn error_number(code: u64) -> String {
+    if code > 0xFFFF { format!("0x{code:08X}") } else { code.to_string() }
+}
+
+/// SetupAPI's ERROR_DEVICE_INSTALLATION_NOT_ALLOWED, as GetLastError and as
+/// an HRESULT: a Group Policy forbids installing drivers for the device
+const INSTALL_NOT_ALLOWED: [u64; 2] = [0xE000_0248, 0x800F_0248];
+
+/// The message for a failed assignment (also of a move), from the helper's
+/// exit code and result: what went wrong and whether the adapter is back
+/// on its driver. Zadig's package is advised only where Windows' own
+/// winusb.inf cannot be used (docs/setup.md#zadig).
+fn assign_error(code: u32, result: &Value) -> ErrorInfo {
+    let error = result.get("error").cloned().unwrap_or(Value::Null);
+    let text = |k: &str| error.get(k).and_then(Value::as_str).map(str::to_owned);
+    let rolled_back_failed = text("rollback").as_deref() == Some("failed");
+    let fail = |key: &str| err("adapter.driver_failed", key);
+    match code {
+        // Unplugged, or not a USB device any more
+        4 => err("adapter.device_gone", "error.adapter_gone"),
+        // Installed, but Windows chose another driver over WinUSB: a
+        // package matching the adapter's hardware ID (Zadig's) outranks it
+        5 => fail("error.driver_assign_unverified"),
+        1 if rolled_back_failed => fail("error.driver_rollback_failed"),
+        1 => match text("kind").as_deref() {
+            Some("winusb_inf_missing") => fail("error.driver_winusb_missing"),
+            Some("winusb_model_not_found") => fail("error.driver_no_winusb_model"),
+            Some("win32") => match error.get("win32").and_then(Value::as_u64) {
+                Some(c) if INSTALL_NOT_ALLOWED.contains(&c) => fail("error.driver_policy_blocked"),
+                c => ErrorInfo {
+                    code: "adapter.driver_failed".into(),
+                    message: Msg {
+                        key: "error.driver_assign_refused".into(),
+                        args: vec![c.map(error_number).unwrap_or_else(|| "?".into())],
+                    },
+                },
+            },
+            _ => fail("error.driver_failed"),
+        },
+        _ => fail("error.driver_failed"),
+    }
+}
+
+/// Keeps an assignment's result as the adapter's record (for the restore
+/// and the uninstaller), and the adapter list after it
+fn assigned(state: &Arc<CoreState>, instance_id: &str, result: &Value, unverified: bool) -> Result<Value, ErrorInfo> {
+    let path = record_path(state, instance_id);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&path, serde_json::to_vec_pretty(result).unwrap_or_default()) {
+        tracing::warn!("cannot keep the driver record ({})", e.kind());
+    }
+    let reboot = unverified || result.get("reboot_required").and_then(Value::as_bool) == Some(true);
+    let timed_out = result.get("timed_out").and_then(Value::as_bool) == Some(true);
+    // The helper already restarted the device, had Windows retry and reset
+    // its port: what is left is the user's (a replug, or a restart of
+    // Windows when the install never finished)
+    set_repair_memo(
+        instance_id,
+        match (reboot, timed_out) {
+            (false, _) => None,
+            (true, false) => Some(RepairMemo::Replug),
+            (true, true) => Some(RepairMemo::Reboot),
+        },
+    );
+    let mut adapters = state.refresh_adapters();
+    state.driver_changed();
+    // Even after the helper restarted the device, Windows may load WinUSB
+    // only after a replug or a restart (issue #81: until then opening the
+    // adapter fails with "failed to initialize WinUSB (error 50)")
+    if reboot {
+        tracing::warn!(
+            "driver: WinUSB takes effect after the adapter is replugged or Windows restarts (install timed out: {timed_out})"
+        );
+        for a in adapters.iter_mut().filter(|a| a.instance_id == instance_id) {
+            a.restart_needed = true;
+        }
+    }
+    Ok(serde_json::to_value(adapters).unwrap_or(Value::Null))
+}
+
+/// adapter.repair: what AdapterInfo::health offers for a listed adapter,
+/// through the helper (one administrator prompt)
+pub fn repair(
+    state: &Arc<CoreState>,
+    instance_id: &str,
+    action: ipc::RepairAction,
+    remove_packages: &[String],
+) -> Result<Value, ErrorInfo> {
+    let Some(adapter) = listed(state, instance_id) else {
+        return Err(err("adapter.device_gone", "error.adapter_gone"));
+    };
+    // Only what the user confirmed and the adapter's list still offers
+    let packages = kikulink_core::driver_packages::confirmed(remove_packages, adapter.driver_packages.as_ref());
+    if packages.len() != remove_packages.len() {
+        tracing::info!(
+            "driver: {} of {} driver package(s) to remove are not offered for the adapter (any more)",
+            remove_packages.len() - packages.len(),
+            remove_packages.len()
+        );
+    }
+    tracing::info!(
+        "driver: repair {action:?} of {:04X}:{:04X} ({:?}, problem {:?})",
+        adapter.vid,
+        adapter.pid,
+        adapter.health.as_ref().map(|h| h.issue),
+        adapter.problem_code
+    );
+    state.service.release_adapter();
+    let config = state.config_dir();
+    match action {
+        ipc::RepairAction::MoveDriver => {
+            let function = win_sys::usb_adapters::enumerate(false)
+                .ok()
+                .and_then(|list| list.into_iter().find(|d| d.instance_id == instance_id))
+                .and_then(|d| d.winusb_function().map(|f| f.instance_id.clone()));
+            let Some(function) = function else {
+                // Moved meanwhile (or by hand): the list tells the rest
+                state.refresh_adapters();
+                return Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null));
+            };
+            let mut args: Vec<String> =
+                vec!["move".into(), instance_id.to_string(), "--function".into(), function.clone()];
+            args.extend(package_args(&packages));
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let (code, result) = run(&config, &args)?;
+            if !packages.is_empty() {
+                bt_host::driver_package::recheck_soon();
+            }
+            tracing::info!(
+                "driver: move: exit {code}, function back on Windows' driver {:?}",
+                result.get("function_restored").and_then(|v| v.as_bool())
+            );
+            match result.get("assign").filter(|a| a.is_object()) {
+                Some(assign) if code == 0 => assigned(state, instance_id, assign, false),
+                _ => {
+                    state.refresh_adapters();
+                    if let Some((name, reason)) = kikulink_core::driver_packages::refusal_of(&result) {
+                        let r = kikulink_core::driver_packages::RestoreResult {
+                            refused: Some((name, reason)),
+                            ..Default::default()
+                        };
+                        if let Some(p) = kikulink_core::driver_packages::restore_problem(None, &r) {
+                            return Err(ErrorInfo { code: p.code.into(), message: p.message });
+                        }
+                    }
+                    Err(with_filters(assign_error(code, &result), Some(&adapter)))
+                }
+            }
+        }
+        ipc::RepairAction::RemovePackages => remove_packages_now(state, &adapter, &packages),
+        ipc::RepairAction::Enable | ipc::RepairAction::Restart => {
+            let goal = if action == ipc::RepairAction::Enable { "enable" } else { "restart" };
+            let (code, result) = run(&config, &["repair", instance_id, "--action", goal])?;
+            tracing::info!(
+                "driver: repair: exit {code}, fixed by {:?}",
+                result.get("fixed_by").and_then(|v| v.as_str())
+            );
+            match code {
+                0 => {
+                    forget_repair(instance_id);
+                    state.refresh_adapters();
+                    state.driver_changed();
+                    Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null))
+                }
+                // Each step ran once: no repair is offered again, the
+                // adapter's line says what the user can do
+                5 => {
+                    set_repair_memo(instance_id, Some(RepairMemo::Failed));
+                    let list = state.refresh_adapters();
+                    let message = list
+                        .iter()
+                        .find(|a| a.instance_id == instance_id)
+                        .and_then(|a| a.health.as_ref())
+                        .map(|h| h.message.clone())
+                        .unwrap_or_else(|| Msg::new("error.adapter_replug"));
+                    Err(ErrorInfo { code: "adapter.repair_failed".into(), message })
+                }
+                4 => {
+                    state.refresh_adapters();
+                    Err(err("adapter.device_gone", "error.adapter_gone"))
+                }
+                _ => {
+                    state.refresh_adapters();
+                    Err(err("adapter.driver_failed", "error.driver_failed"))
+                }
+            }
+        }
+    }
+}
+
+/// adapter.repair's remove_packages: the confirmed generated packages out
+/// of the driver store, which gives the adapter back to Windows' driver
+fn remove_packages_now(
+    state: &Arc<CoreState>,
+    adapter: &ipc::AdapterInfo,
+    packages: &[String],
+) -> Result<Value, ErrorInfo> {
+    if packages.is_empty() {
+        state.refresh_adapters();
+        return Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null));
+    }
+    let mut args: Vec<String> = vec!["remove-packages".into(), adapter.instance_id.clone()];
+    args.extend(package_args(packages));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (code, result) = run(&state.config_dir(), &args)?;
+    let left = generated_left(adapter.vid, adapter.pid);
+    let r = kikulink_core::driver_packages::RestoreResult {
+        exit: code,
+        kind: result.pointer("/state/kind").and_then(Value::as_str).map(str::to_owned),
+        refused: kikulink_core::driver_packages::refusal_of(&result),
+        generated_left: left,
+    };
+    let removed = result
+        .get("packages")
+        .and_then(|v| v.as_array())
+        .map_or(0, |l| l.iter().filter(|p| p.get("removed").and_then(|v| v.as_bool()) == Some(true)).count());
+    tracing::info!(
+        "driver: driver packages of {:04X}:{:04X}: exit {code}, {removed} removed, {} left, adapter now {:?}",
+        adapter.vid,
+        adapter.pid,
+        r.generated_left.len(),
+        r.kind
+    );
+    if r.kind.as_deref() != Some("winusb") {
+        set_restore_left(&adapter.instance_id, false);
+        forget_repair(&adapter.instance_id);
+    }
+    state.refresh_adapters();
+    state.driver_changed();
+    match kikulink_core::driver_packages::restore_problem(None, &r) {
+        // The removal went, yet the adapter is still on WinUSB: as a
+        // restore's
+        None if r.kind.as_deref() == Some("winusb") => {
+            Err(err("adapter.restore_unverified", "error.driver_restore_unverified"))
+        }
+        None => Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null)),
+        Some(p) => Err(ErrorInfo { code: p.code.into(), message: p.message }),
+    }
+}
+
 pub fn assign(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorInfo> {
+    let adapter = listed(state, instance_id);
     // The stack must let go of the adapter (it may be ours already)
     state.service.release_adapter();
     // The helper writes which step it is at, and the window shows them: a
@@ -326,42 +706,23 @@ pub fn assign(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorI
     state.publish_driver_stage(None);
     let _ = std::fs::remove_file(&progress);
     let (code, result) = ran?;
-    // Installed but not verified (exit 5): the adapter is on WinUSB and only
-    // needs a replug or a restart, and the helper names the driver it
-    // replaced, so the record is kept (the window says what to do)
+    // Installed but not verified (exit 5, the adapter not back yet or a
+    // restart pending): only a replug or a restart is missing, and the
+    // helper names the driver it replaced, so the record is kept (the
+    // window says what to do). Any other failure names its cause.
     let unverified = unverified_with_record(code, &result);
     if code != 0 && !unverified {
         state.refresh_adapters();
-        // Some environments refuse DiInstallDevice with the inbox winusb.inf;
-        // Zadig's signed package is the way out there (docs/setup.md#zadig)
-        return Err(err("adapter.driver_failed", "error.driver_assign_failed"));
+        let e = with_filters(assign_error(code, &result), adapter.as_ref());
+        tracing::warn!("driver: assignment failed (exit {code}): {}", e.message.key);
+        return Err(e);
     }
     if unverified {
         tracing::warn!(
             "driver: WinUSB on {instance_id} could not be verified (exit {code}); the previous driver's record is kept, a replug or restart loads it"
         );
     }
-    let path = record_path(state, instance_id);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = std::fs::write(&path, serde_json::to_vec_pretty(&result).unwrap_or_default()) {
-        tracing::warn!("cannot keep the driver record {}: {e}", path.display());
-    }
-    let mut adapters = state.refresh_adapters();
-    state.driver_changed();
-    // Even after the helper restarted the device, Windows may load WinUSB
-    // only after a replug or a restart (issue #81: until then opening the
-    // adapter fails with "failed to initialize WinUSB (error 50)")
-    if unverified || result.get("reboot_required").and_then(Value::as_bool) == Some(true) {
-        tracing::warn!(
-            "driver: WinUSB takes effect for {instance_id} after the adapter is replugged or Windows restarts"
-        );
-        for a in adapters.iter_mut().filter(|a| a.instance_id == instance_id) {
-            a.restart_needed = true;
-        }
-    }
-    Ok(serde_json::to_value(adapters).unwrap_or(Value::Null))
+    assigned(state, instance_id, &result, unverified)
 }
 
 /// Devices (upper-case address) and what to compare of their keys
@@ -439,7 +800,23 @@ pub fn compare_windows_keys(state: &Arc<CoreState>, adapter: &str) -> Result<Val
     Ok(serde_json::to_value(comparison).unwrap_or(Value::Null))
 }
 
-pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorInfo> {
+/// adapter.restore_driver; `remove_packages`: the generated packages the
+/// user agreed to remove with it (only those the adapter's list offers go
+/// to the helper, which checks them again)
+pub fn restore(state: &Arc<CoreState>, instance_id: &str, remove_packages: &[String]) -> Result<Value, ErrorInfo> {
+    let adapter = listed(state, instance_id);
+    let facts = adapter.as_ref().and_then(|a| a.driver_packages.clone());
+    let packages = kikulink_core::driver_packages::confirmed(remove_packages, facts.as_ref());
+    let outlook = facts.as_ref().and_then(|p| p.restore_outlook);
+    if let Some(a) = &adapter {
+        tracing::info!(
+            "driver: restoring {:04X}:{:04X}: predicted {outlook:?}, {} generated package(s), {} to remove",
+            a.vid,
+            a.pid,
+            facts.as_ref().map_or(0, |p| p.generated.len()),
+            packages.len()
+        );
+    }
     // A previous restore killed mid-run leaves its plain-text keys file
     // behind: clear it before this run writes a fresh one
     let stale_keys = kikulink_core::paths::keys_for_windows_file(&state.config_dir());
@@ -453,6 +830,8 @@ pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, Error
     if let Some(p) = previous.as_deref() {
         args.extend(["--previous", p]);
     }
+    let package_args = package_args(&packages);
+    args.extend(package_args.iter().map(String::as_str));
     // KikuLink's pairings go to Windows too: the devices it paired since
     // gave up Windows' older keys (issue #86)
     let keys = keys_for_windows(state, instance_id);
@@ -466,10 +845,36 @@ pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, Error
     }
     let (code, result) = ran?;
     keep_replaced_keys(&state.config_dir(), instance_id, &result, le_keys_to_windows(state));
+    // What the restore left, against the prediction
+    let kind = result.pointer("/state/kind").and_then(Value::as_str).map(str::to_owned);
+    let left = match (&adapter, kind.as_deref()) {
+        (Some(a), Some("winusb")) => generated_left(a.vid, a.pid),
+        _ => Vec::new(),
+    };
+    let r = kikulink_core::driver_packages::RestoreResult {
+        exit: code,
+        kind,
+        refused: kikulink_core::driver_packages::refusal_of(&result),
+        generated_left: left,
+    };
+    let problem = kikulink_core::driver_packages::restore_problem(outlook, &r);
+    if code != 0 || !packages.is_empty() {
+        tracing::info!(
+            "driver: restore ended on {:?} (exit {code}), predicted {outlook:?}; {} generated package(s) left, {:?}",
+            r.kind,
+            r.generated_left.len(),
+            problem.as_ref().map(|p| p.message.key.as_str())
+        );
+    }
+    set_restore_left(instance_id, problem.as_ref().is_some_and(|p| p.code == "adapter.restore_generated"));
+    if !packages.is_empty() {
+        bt_host::driver_package::recheck_soon();
+    }
     state.refresh_adapters();
     match code {
         0 => {
             let _ = std::fs::remove_file(&path);
+            forget_repair(instance_id);
             state.driver_changed();
             if let Some(other) = other_radio_in_use(instance_id) {
                 return Err(ErrorInfo {
@@ -479,10 +884,16 @@ pub fn restore(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, Error
             }
             Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null))
         }
-        // Done, but not on the recorded driver (e.g. Zadig's WinUSB package
-        // still in the driver store outranks Windows' Bluetooth driver)
-        UNVERIFIED => Err(err("adapter.restore_unverified", "error.driver_restore_unverified")),
-        _ => Err(err("adapter.driver_failed", "error.driver_failed")),
+        // Not as asked: why, as far as the prediction and the packages
+        // left tell (Zadig's WinUSB package outranks Windows' driver, the
+        // recorded package had gone, a package was refused)
+        _ => {
+            let e = match problem {
+                Some(p) => ErrorInfo { code: p.code.into(), message: p.message },
+                None => err("adapter.driver_failed", "error.driver_failed"),
+            };
+            Err(with_filters(e, adapter.as_ref()))
+        }
     }
 }
 
@@ -523,7 +934,7 @@ pub fn restore_recorded(state: &Arc<CoreState>) -> Result<Value, ErrorInfo> {
     }
     if ids.len() == 1 && state.snapshot().1.adapter.adapters.iter().any(|a| a.instance_id.eq_ignore_ascii_case(&ids[0]))
     {
-        return restore(state, &ids[0]);
+        return restore(state, &ids[0], &[]);
     }
     state.service.release_adapter();
     let dir_arg = dir.to_string_lossy().into_owned();
@@ -696,6 +1107,62 @@ mod tests {
         );
         // No IRK
         assert!(v["irk"].is_null());
+    }
+
+    fn failure(kind: &str, extra: Value) -> Value {
+        let mut error = serde_json::json!({ "kind": kind, "message": "x" });
+        if let (Some(e), Some(x)) = (error.as_object_mut(), extra.as_object()) {
+            e.extend(x.clone());
+        }
+        serde_json::json!({ "ok": false, "error": error })
+    }
+
+    #[test]
+    fn a_failed_assignment_names_its_cause() {
+        let key = |code: u32, result: Value| assign_error(code, &result).message.key;
+        // Zadig only where Windows' WinUSB cannot be used
+        assert_eq!(key(1, failure("winusb_inf_missing", Value::Null)), "error.driver_winusb_missing");
+        assert_eq!(
+            key(1, failure("winusb_model_not_found", serde_json::json!({ "rollback": "restored" }))),
+            "error.driver_no_winusb_model"
+        );
+        assert_eq!(key(5, serde_json::json!({ "ok": false })), "error.driver_assign_unverified");
+        // Not put back: the user must replug it, whatever failed
+        for kind in ["winusb_model_not_found", "win32"] {
+            assert_eq!(
+                key(1, failure(kind, serde_json::json!({ "rollback": "failed" }))),
+                "error.driver_rollback_failed"
+            );
+        }
+        // A policy forbids driver installs: Zadig would not help either
+        for code in [0xE000_0248_u64, 0x800F_0248] {
+            assert_eq!(
+                key(1, failure("win32", serde_json::json!({ "win32": code, "rollback": "not_needed" }))),
+                "error.driver_policy_blocked"
+            );
+        }
+        // Any other refusal: its number
+        let e = assign_error(1, &failure("win32", serde_json::json!({ "win32": 5, "step": "DiInstallDevice" })));
+        assert_eq!((e.message.key.as_str(), e.message.args.clone()), ("error.driver_assign_refused", vec!["5".into()]));
+        let e = assign_error(1, &failure("win32", serde_json::json!({ "win32": 0xE000_0203_u64 })));
+        assert_eq!(e.message.args, ["0xE0000203"]);
+        // Unplugged meanwhile
+        let gone = assign_error(4, &failure("device_not_found", Value::Null));
+        assert_eq!((gone.code.as_str(), gone.message.key.as_str()), ("adapter.device_gone", "error.adapter_gone"));
+        // Anything else: the log has the rest
+        assert_eq!(key(2, failure("usage", Value::Null)), "error.driver_failed");
+        assert_eq!(key(3, failure("not_elevated", Value::Null)), "error.driver_failed");
+        assert_eq!(key(1, failure("enumeration", Value::Null)), "error.driver_failed");
+    }
+
+    #[test]
+    fn a_repair_that_did_not_help_is_remembered_until_it_works() {
+        let id = r"USB\VID_0BDA&PID_8771\REPAIR_MEMO_TEST";
+        assert_eq!(repair_memo(id), None);
+        set_repair_memo(id, Some(RepairMemo::Failed));
+        assert_eq!(repair_memo(&id.to_lowercase()), Some(RepairMemo::Failed));
+        forget_repair(id);
+        assert_eq!(repair_memo(id), None);
     }
 
     #[test]
