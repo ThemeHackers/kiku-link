@@ -168,8 +168,9 @@ pub use hid::{HidConfig, HidCounters, HidEvent, HidProfilerSnapshot, Passkey};
 pub use l2cap::{L2capAccept, L2capCloseReason, L2capError, L2capEvent, L2capOpened, L2capReply, L2capSink};
 pub use le::api::{LE_NO_ANSWER, LE_NO_LINK, LE_SECURING_CUT};
 pub use le::bap::{
-    CigOverrides, GAME_FLUSH_TIMEOUT_DEFAULT, SEND_LEAD_MAX, set_buffer_margin, set_buffer_trim, set_cig_overrides,
-    set_game_flush_timeout, set_game_mode, set_realign_off, set_send_lead, set_short_prefill,
+    CigOverrides, GAME_FLUSH_TIMEOUT_DEFAULT, SEND_LEAD_MAX, game_mic, set_buffer_margin, set_buffer_trim,
+    set_cig_overrides, set_fast_realign, set_game_flush_timeout, set_game_mic, set_game_mode, set_realign_off,
+    set_send_lead,
 };
 pub use le::core::LeLinkParams;
 pub use le::gatt_cache as le_gatt_cache;
@@ -681,12 +682,19 @@ struct LastStream {
     caps: RemoteCaps,
 }
 
-/// An A2DP connection the device opened itself
-enum DeviceA2dp {
+/// An A2DP connection that came up, the device's own or ours
+enum A2dpUp {
     /// With the capabilities BTstack discovered
     Caps(RemoteCaps),
-    /// The device also configured and opened the stream
+    /// The device configured and opened the stream itself: BTstack then
+    /// discovers no capabilities, or stops discovering them
     Stream((u8, Option<Vec<u8>>)),
+}
+
+/// The device configured and opened the stream on the current A2DP
+/// connection itself
+fn device_opened_stream(s: &shared::State) -> bool {
+    s.stream_done == Some(true) && s.stream_config.is_some()
 }
 
 pub struct BtHost {
@@ -1672,7 +1680,24 @@ impl BtHost {
             return Err(ConnectFailure::Cancelled);
         }
         self.release_leftover_avdtp(addr);
-        self.establish_and_wait_with(addr, mode, cancelled)
+        match self.establish_and_wait_with(addr, mode, cancelled)? {
+            A2dpUp::Caps(remote) => Ok(remote),
+            // Set up while BTstack discovered the capabilities for ours: our
+            // connection replaces it, as above
+            A2dpUp::Stream(_) => {
+                tracing::info!("{} set up the stream itself during the connect: connecting again", addr_str(&addr));
+                self.release_leftover_avdtp(addr);
+                match self.establish_and_wait_with(addr, mode, cancelled)? {
+                    A2dpUp::Caps(remote) => Ok(remote),
+                    A2dpUp::Stream(_) => {
+                        tracing::warn!("{} set up the stream itself again", addr_str(&addr));
+                        self.abort_pending_connection();
+                        self.set_failure(ConnectFailure::Other);
+                        Err(ConnectFailure::Other)
+                    }
+                }
+            }
+        }
     }
 
     /// The capabilities of an A2DP connection the device opened itself, as
@@ -1682,11 +1707,11 @@ impl BtHost {
     /// device configured the stream itself: our connection replaces that.
     fn caps_from_device(&self, addr: [u8; 6]) -> Option<RemoteCaps> {
         match self.a2dp_from_device(addr)? {
-            DeviceA2dp::Caps(remote) => {
+            A2dpUp::Caps(remote) => {
                 tracing::info!("{} connected A2DP itself, connecting over it", addr_str(&addr));
                 Some(remote)
             }
-            DeviceA2dp::Stream(_) => None,
+            A2dpUp::Stream(_) => None,
         }
     }
 
@@ -1698,7 +1723,9 @@ impl BtHost {
         self.shared.lock().last_connect_failure
     }
 
-    fn establish_and_wait(&self, addr: [u8; 6]) -> Result<RemoteCaps, ConnectFailure> {
+    /// Opens our A2DP connection to `addr` and waits for its capabilities,
+    /// or for the stream the device sets up itself meanwhile
+    fn establish_and_wait(&self, addr: [u8; 6]) -> Result<A2dpUp, ConnectFailure> {
         self.establish_and_wait_with(addr, ConnectMode::Foreground, &|| false)
     }
 
@@ -1707,7 +1734,7 @@ impl BtHost {
         addr: [u8; 6],
         mode: ConnectMode,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<RemoteCaps, ConnectFailure> {
+    ) -> Result<A2dpUp, ConnectFailure> {
         let started = Instant::now();
         if let Err(f) = self.wait_for_closing_link_until(addr, cancelled) {
             self.set_failure(f);
@@ -1782,6 +1809,20 @@ impl BtHost {
                 return Err(f);
             }
         }
+        let opened = {
+            let s = self.shared.lock();
+            (s.connect_done != Some(true) && device_opened_stream(&s)).then(|| s.stream_config.clone()).flatten()
+        };
+        if let Some(configured) = opened {
+            // Issue #775: headphones turned back on (EDIFIER W830NB) did so
+            // during our capability discovery, which BTstack then left
+            // unfinished, and nothing came until the wait timed out
+            tracing::info!(
+                "{} configured and opened the stream itself during the capability discovery",
+                addr_str(&addr)
+            );
+            return Ok(A2dpUp::Stream(configured));
+        }
         if self.shared.lock().connect_done != Some(true) {
             self.classify_link_lost();
             let f = self.last_connect_failure().unwrap_or(ConnectFailure::Other);
@@ -1796,12 +1837,13 @@ impl BtHost {
             addr_str(&addr),
             started.elapsed().as_millis()
         );
-        Ok(caps)
+        Ok(A2dpUp::Caps(caps))
     }
 
-    /// Waits for the connect to finish, up to `CONNECT_TIMEOUT` (or
-    /// `BACKGROUND_PAGE_TIMEOUT` when background paging). Err: a channel on
-    /// the target link stalled ([`CONFIG_STALL`]), with its ID and wait.
+    /// Waits for the connect to finish, or for the stream the device opens
+    /// itself, up to `CONNECT_TIMEOUT` (or `BACKGROUND_PAGE_TIMEOUT` when
+    /// background paging). Err: a channel on the target link stalled
+    /// ([`CONFIG_STALL`]), with its ID and wait.
     fn wait_for_connect_with(&self, mode: ConnectMode, cancelled: &dyn Fn() -> bool) -> Result<Wait, (u16, Duration)> {
         let (timeout, slice) = match mode {
             ConnectMode::Foreground => (CONNECT_TIMEOUT, Duration::from_millis(250)),
@@ -1813,7 +1855,7 @@ impl BtHost {
                 return Ok(Wait::Cancelled);
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            let w = self.shared.wait(left.min(slice), true, |s| s.connect_done.is_some());
+            let w = self.shared.wait(left.min(slice), true, |s| s.connect_done.is_some() || device_opened_stream(s));
             if w != Wait::TimedOut {
                 return Ok(w);
             }
@@ -2857,7 +2899,7 @@ impl BtHost {
             return Err(ReconnectError::Failed);
         }
         match self.a2dp_from_device(addr) {
-            Some(DeviceA2dp::Caps(remote)) => {
+            Some(A2dpUp::Caps(remote)) => {
                 tracing::info!("{} connected A2DP itself, starting the stream on it", addr_str(&addr));
                 self.shared.update(|s| {
                     s.disconnect_occurred = false;
@@ -2867,8 +2909,8 @@ impl BtHost {
                 });
                 return self.configure_and_start(remote, &config, rebuild);
             }
-            Some(DeviceA2dp::Stream(configured)) => {
-                if let Some(r) = self.start_device_stream(addr, caps, &configured, rebuild) {
+            Some(A2dpUp::Stream(configured)) => {
+                if let Some(r) = self.start_device_stream(addr, caps.clone(), &configured, rebuild) {
                     return r;
                 }
             }
@@ -2886,8 +2928,8 @@ impl BtHost {
         });
         tracing::info!("reconnecting to {}", addr_str(&addr));
         tracing::debug!("reconnect: previous configuration {config:?}");
-        let remote = match self.establish_again(addr) {
-            Ok(remote) => remote,
+        let up = match self.establish_again(addr) {
+            Ok(up) => up,
             // Issue #775: on the link headphones turned back on opened, every
             // authentication of ours collided with theirs (EDIFIER W830NB,
             // 0x2A three times). A link of our own, as Connect opens, works.
@@ -2903,7 +2945,7 @@ impl BtHost {
                     std::thread::sleep(Duration::from_millis(100));
                 }
                 match self.establish_again(addr) {
-                    Ok(remote) => remote,
+                    Ok(up) => up,
                     Err(_) => {
                         tracing::warn!("reconnection failed");
                         return Err(ReconnectError::Failed);
@@ -2915,12 +2957,27 @@ impl BtHost {
                 return Err(ReconnectError::Failed);
             }
         };
+        let remote = match up {
+            A2dpUp::Caps(remote) => remote,
+            A2dpUp::Stream(configured) => {
+                if let Some(r) = self.start_device_stream(addr, caps, &configured, rebuild) {
+                    return r;
+                }
+                match self.establish_again(addr) {
+                    Ok(A2dpUp::Caps(remote)) => remote,
+                    _ => {
+                        tracing::warn!("reconnection failed");
+                        return Err(ReconnectError::Failed);
+                    }
+                }
+            }
+        };
         self.configure_and_start(remote, &config, rebuild)
     }
 
     /// The A2DP connection of a reconnect, over the link to `addr` that is up
     /// or a new one
-    fn establish_again(&self, addr: [u8; 6]) -> Result<RemoteCaps, ConnectFailure> {
+    fn establish_again(&self, addr: [u8; 6]) -> Result<A2dpUp, ConnectFailure> {
         self.shared.update(|s| {
             s.target_acl_handle = s.acl_link_to(&addr);
             s.target_acl_down_reason = 0;
@@ -2943,20 +3000,19 @@ impl BtHost {
     /// disconnect (issue #270). BTstack first gives the device a moment to
     /// configure the stream; when it does, BTstack discovers no
     /// capabilities. None without such a connection, or when neither comes.
-    fn a2dp_from_device(&self, addr: [u8; 6]) -> Option<DeviceA2dp> {
+    fn a2dp_from_device(&self, addr: [u8; 6]) -> Option<A2dpUp> {
         if self.call(Duration::from_secs(2), move |app, s| app.has_a2dp_from_device(s, addr)) != Some(true) {
             return None;
         }
-        let opened = |s: &shared::State| s.stream_done == Some(true) && s.stream_config.is_some();
-        if self.shared.wait(DEVICE_A2DP_TIMEOUT, true, |s| s.connected || opened(s)) != Wait::Done {
+        if self.shared.wait(DEVICE_A2DP_TIMEOUT, true, |s| s.connected || device_opened_stream(s)) != Wait::Done {
             tracing::debug!("the A2DP connection of {} reported no capabilities", addr_str(&addr));
             return None;
         }
         let s = self.shared.lock();
         if s.connected {
-            Some(DeviceA2dp::Caps(s.remote_caps.clone()))
+            Some(A2dpUp::Caps(s.remote_caps.clone()))
         } else {
-            s.stream_config.clone().map(DeviceA2dp::Stream)
+            s.stream_config.clone().map(A2dpUp::Stream)
         }
     }
 
@@ -2994,6 +3050,16 @@ impl BtHost {
         });
         let mtu = self.media_mtu();
         self.remember_stream(&config, remote.clone());
+        // Set up during our capability discovery: BTstack would take the
+        // START accept for the answer it still waits for, and never stream
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while self.call(Duration::from_secs(2), |app, s| app.a2dp_query_pending(s)) == Some(true) {
+            if Instant::now() >= deadline || self.shared.lock().cancel {
+                tracing::warn!("no answer to our AVDTP query: starting the stream anyway");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         if !self.start_stream() {
             tracing::warn!("reconnect: stream start failed");
             self.disconnect();

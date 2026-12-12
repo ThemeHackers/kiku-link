@@ -549,28 +549,50 @@ Status and profile:
   and encodes LC3 per channel.
 - It pushes one SDU set per frame (10 or 7.5 ms) into the jitter buffer
   (`le_audio::sdu_queue::SduQueue`):
-  - prefill queue + 3 sets;
+  - prefill: base + 3 sets. For headphones, the base is the CIS sender's
+    lead (2 sets), or fewer when the controller queues fewer SDUs per CIS.
+    For Auracast, the base is the number of SDUs the controller queues per
+    BIS;
   - one more per underrun, up to 4 more;
   - 16 at most, dropping the oldest beyond that.
 - Developer > Debug's jitter buffer margin (0-7 frames) replaces the 3 for the
   next stream, through `bt_host::set_buffer_margin`. Each frame adds one frame
   of latency.
-- Two more Developer > Debug switches, both off by default and read by the
-  next stream:
-  - "Shorter LE Audio jitter buffer" (`bt_host::set_short_prefill`): "queue"
-    in the prefill is the CIS sender's lead (2 sets) instead of the SDUs the
-    controller queues per CIS. Only a controller that queues more is affected:
-    a MediaTek controller queues 12, so the prefill drops from 15 sets to 5.
-  - "Shrink the jitter buffer back after dropouts"
-    (`bt_host::set_buffer_trim`): once 6000 sets in a row each left at least
-    the first prefill waiting, the queue drops its oldest set and buffers one
-    set less. This gives back what underruns added and what builds up when
-    the audio clock runs ahead of the controller's.
+- Developer > Debug's "Shrink the jitter buffer back after dropouts"
+  (`bt_host::set_buffer_trim`) is off by default and applies from the next
+  stream. Once the queue has held at least the first prefill for 6000 sets
+  in a row, the queue drops its oldest set and buffers one set fewer. This
+  undoes what underruns added and clears what builds up when the audio clock
+  runs ahead of the controller's clock.
 - Developer > Debug's "Frames sent ahead" (1 to 4, `bt_host::set_send_lead`)
   replaces the CIS sender's lead of 2 sets. Each set less is one frame less
   delay and one frame less room for a late timer. A running stream follows the
   new lead; the queue depth and the prefill are sized when a stream starts.
 - No allocation per frame: sets are recycled through the queue's pool.
+
+### Clock drift during stereo playback
+
+Every ten seconds the unicast sender compares the median completion delays
+of the active CIS. When at least two CIS have enough samples, no late SDUs
+and less than one frame of difference, the shorter median guides the common
+send rate. The delay held is the stream's own: the first such median after
+a start, an underrun, a realignment or a trim (the report with that event
+in it is left out). How long a completion takes differs by controller and
+follows the send lead, so no fixed delay fits all. Only a first median
+below the lead (or one burst of SDUs, if that is more) is raised to it.
+Within half a frame of the delay held nothing changes. A shorter delay
+speeds up sending and a longer one slows it down, by at most 200 ppm
+either way.
+
+The encoder follows the same rate through the SDU queue. Its resampler
+keeps the fractional sample position across rate changes and uses one
+position for all channels. With the rate back at nominal and the capture
+rate equal to the LC3 rate, the position moves on to the nearer input
+sample (50 ppm, 0.2 s at most) and the input is passed through unchanged
+again: interpolating between two samples costs treble. The sender logs
+rate changes as `CIS pacing`.
+Insufficient samples, stalls and asymmetric delays restore the nominal
+rate. Completion delay measures time in the controller, not acoustic delay.
 
 ### Channels of a stream to a device
 
@@ -947,7 +969,24 @@ A case runs `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   preset with Conversational (`le_stream::manual_game_duplex`, the same as
   the CLI's `--le-preset` with `--le-game-mic`). If a sink lacks Game or
   refuses the combination, the usual configuration follows. Emulator case:
-  `mic-manual-game` (CLI).
+  `mic-manual-game` (CLI). The profile switch `le_call_game` applies
+  whenever the profile's two presets are used
+  (`le_stream::profile_game_duplex`). LC3 LL keeps the duplex sinks that
+  this switch requests (`game_duplex_open`).
+- **A profile's presets that fail with the microphone**
+  (`le_stream::automatic_call_request`): when the Game attempt and the
+  usual configuration both fail with the profile's presets, BlueCaster
+  retries once with the automatic presets and the microphone ("trying the
+  automatic ones"). Only if that also fails does the stream continue
+  without the microphone. An EchoBeatz on an Intel adapter refuses
+  48_5_1 + 32_1_1 over 2 CIS (Create CIS 0x0D) and streams
+  32_2_2 + 32_2_2.
+- **A silent microphone with the Game context**
+  (`le_stream::game_mic_silent`): with duplex sinks planned, BlueCaster
+  sets the stream up again the usual way, once, if 150 microphone SDUs
+  arrive without one decoded frame. A WH-1000XM6 sends every microphone
+  SDU with a bad status while its sink ASE has Game. The microphone works
+  with Conversational.
 - **Game context next to the microphone without low latency** (issue #799):
   single-device Qualcomm headsets play only the left channel when the
   2-channel sink ASE has the Conversational context. With low latency off
@@ -1584,7 +1623,10 @@ hold the LE keys of classic devices (issue #86).
 <summary>How a CIS that plays a frame behind is realigned</summary>
 
 - `iso_send.rs` compares the CIS's low (10th percentile) completion delays
-  every 2 s.
+  every 2 s, with at least 50 completions per CIS. **Resync earbuds faster**
+  in the LC3 and LC3 LL settings changes this to 500 ms and 25 completions
+  for all devices. Switching during playback starts a fresh window. The
+  standing queue check still runs every 2 s.
 - The median is no use: retransmissions (FT 2 on 48_6_2) move it by up to an
   interval, and realigning on it made the sound wander.
 - In line, a CIS completes later than another by the difference of their
@@ -1595,12 +1637,30 @@ hold the LE keys of classic devices (issue #86).
 - A start or an underrun arms the check. The first window after one is left
   out.
 - A CIS later than in line by 80 % of a frame or more, in three windows in a
-  row, gets one SDU left out for every frame it is behind, 3 at most ("plays
-  N frame(s) behind the others ... N SDU(s) left out"). This disarms the
-  check until the next underrun.
-- At most 4 times a stream.
+  row, gets one SDU left out for every frame confirmed in all three windows,
+  3 at most. With fast realignment, the adjusted median must also lag by
+  at least half a frame in the same direction.
+- After a correction, a window with less than half a frame of adjusted
+  skew or completions reported together arms the check again. This lets
+  the sender correct recurring skew without repeatedly skipping SDUs for
+  a persistent difference in completion times. If all three windows showed
+  more frames than one correction leaves out, the same CIS can be corrected
+  again after three windows confirm a remaining offset within that
+  difference.
 - Completions less than 20 % of a frame apart are left alone whatever the
   places say, for a controller that reports all CIS together.
+- A window with late or failed SDUs breaks the run of confirmations.
+  When trimming a standing queue, start at the newest queue head so a
+  slower CIS still sends the frames already sent to the other earbud.
+- With automatic reconnection enabled, a multi-CIS stream can recover
+  from heavy loss even when both controller queues report similar delays.
+  The sender reports once a second. After three reports in a row in which
+  at least 25% of the outgoing SDUs were dropped or failed (reports of at
+  least 50 sets), two clean reports of at least 50 sets each trigger a
+  joint restart of the audio streams on the existing links. A shorter
+  burst of loss does not. This can interrupt playback briefly and runs at
+  most once a minute. A CIS that gets no audio through after such a
+  restart is set up once more, as after a start.
 
 </details>
 

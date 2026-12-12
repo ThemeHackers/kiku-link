@@ -119,6 +119,7 @@ pub fn new_profile() -> Profile {
         quality: "hq".into(),
         abr: false,
         lhdcv5_low_latency: false,
+        earbuds_low_latency: false,
         aptxad_source_timed: false,
         codec_fallback: true,
         codec_forced: false,
@@ -147,6 +148,8 @@ pub fn new_profile() -> Profile {
         hearing_aid_volume: -20,
         // LE Audio: LC3 unless LC3 LL is chosen (issue #86)
         le_low_latency: false,
+        le_game: false,
+        mic_gain_db: 0,
         le_preset: String::new(),
         le_call_preset: String::new(),
         le_call_game: false,

@@ -26,16 +26,21 @@ Tools for testing devices, tuning the link and checking what KikuLink sends. Mos
 
 - the [Developer](#developer) screen
 - the SBC **Frame setup** in the codec settings (see [Codec options](#developer-codec-options))
-- the **Opus (PipeWire)** codec
-- the pairing keys under the **Services** tag on **Audio Devices** (see [Services and Pairing Keys](#shared-pairing))
-- **Read chip info** on **Adapters** (see [Chip](#developer-chip))
 - more details in the log
+
+The following also need their own switch on **Developer > Features**:
+
+- the **Opus (PipeWire)** codec: **Opus (PipeWire) codec**
+- the **Services** tag on **Audio Devices** and its pairing keys: **Show services** and **Show pairing keys** (see [Services and Pairing Keys](#shared-pairing))
+- **Read chip info** on **Adapters**: **Chip tools and unsupported adapters** (see [Chip](#developer-chip))
 
 ## Developer {#developer}
 
-The **Developer** screen is for testing devices and troubleshooting. Some of its settings work only with certain devices. The screen has seven tabs.
+The **Developer** screen is for testing devices and troubleshooting. Some of its settings work only with certain devices. The screen has four tabs: **Features**, **Codecs**, **Logging** and **Debug**. Tools you turn on in **Features** appear on the **Tools** screen.
 
-### App settings {#developer-app-settings}
+### Features {#developer-app-settings}
+
+The **Features** tab has a switch for each developer feature. A feature that is off is hidden and not used.
 
 | Setting | What it does | Default |
 |:--------|:-------------|:--------|
@@ -44,7 +49,11 @@ The **Developer** screen is for testing devices and troubleshooting. Some of its
 | **Hide the virtual audio device warning** | Removes the warning about a missing VB-Audio cable (see [Virtual cables](usage#virtual-cables)) | Off |
 | **Include Alphas in Update Checks** | Also offers alpha releases: builds between betas, for example with new chip support, released more often and tested less | On in alpha builds |
 
+The other switches turn on features this page describes: Crossfeed, Blend, Opus (PipeWire), services and pairing keys, the chip tools, and each tool on the **Tools** screen.
+
 ### Codec settings {#developer-codec-settings}
+
+On the **Codecs** tab, under **Codec settings**:
 
 - Switches for finding out why a device stays silent: RTP marker bit, logging the first media packets, AAC configuration and encoder options.
 - Each saved device's **Max media packet size** (see [Max Media Packet Size](#max-packet)).
@@ -69,7 +78,7 @@ All of these are off by default and take effect when the next stream starts. Whi
 
 ### Vendors {#developer-vendors}
 
-Vendors sets whether KikuLink uses earbuds' own protocols: Huawei for LDAC, OPPO for Hi-Res, vivo for LE Audio, AirPods for battery and noise control (see [Codecs](usage#codecs)).
+On the **Codecs** tab, **Vendors** sets whether KikuLink uses earbuds' own protocols: Huawei for LDAC and low latency, OPPO for Hi-Res, vivo for LE Audio, AirPods for battery and noise control (see [Codecs](usage#codecs)).
 
 - Each vendor has **Vendor protocol**:
   - **Auto** (the default): earbuds that report that vendor as their maker, whatever their name
@@ -96,7 +105,7 @@ Turning developer mode off restores the defaults.
 
 ### Peer Receiver Test {#developer-receiver}
 
-Streams to the measuring receiver on another PC, and compares what was sent with what arrived (see [Peer Receiver Test](#receiver)).
+This tool appears on the **Tools** screen when **Developer > Features > Peer Receiver Test** is on. The tool streams to the measuring receiver on another PC, and compares what was sent with what arrived (see [Peer Receiver Test](#receiver)).
 
 ### A2DP sink {#developer-sink}
 
@@ -106,14 +115,19 @@ Plays a phone or another PC through this PC, as a Bluetooth speaker does (see [A
 
 Plays the stream on more headphones at the same time (see [More Headphones](#more-headphones)).
 
+### PC audio link {#developer-pc-link}
+
+Plays other PCs' audio on this PC's headphones over your home network. The PCs pair once with a code (see [PC Audio Link](#pc-audio-link)).
+
 ### Chip {#developer-chip}
 
+- Appears on the **Tools** screen when **Developer > Features > Chip tools and unsupported adapters** is on.
 - Runs a chip script on an adapter with WinUSB: requests to the chip, typed in or loaded from a file.
-- The tab is for anyone adding support for a chip (see [Adding Chip Support](chip-support#chip-scripts)).
+- The tool is for anyone adding support for a chip (see [Adding Chip Support](chip-support#chip-scripts)).
 - Lines that may change the chip run only after you click **Run them**.
 - Bluetooth stops for this, and restarts the next time it is needed.
 
-On **Adapters**, developer mode also adds:
+With the same switch on, **Adapters** also has:
 
 - **Read chip info**, on an adapter with WinUSB: saves the chip's answers to a few read commands to `logs\probe\`, for anyone adding support for the chip. Bluetooth stops for this, and restarts the next time it is needed. **Report on GitHub** then opens an issue with this information filled in.
 - WinUSB for an adapter KikuLink cannot use (see [Adapters KikuLink cannot use](usage#unsupported-adapters)).
@@ -143,17 +157,16 @@ Experiments, all off by default. Under **Pairing keys and Windows**:
 
 ### aptX Adaptive: Source-timed {#aptx-adaptive-source-timed}
 
-The **Source-timed** switch, in the settings of aptX Adaptive and aptX Adaptive LL, needs developer mode.
+The **Source-timed** switch is in the settings of aptX Adaptive and aptX Adaptive LL. It does not need developer mode.
 
 - It is for headphones that stay silent with aptX Adaptive, such as the Bose QC Ultra Headphones.
 - KikuLink marks each packet with the time to play it, taken from the Bluetooth adapter's clock.
 - The adapter must be able to report that clock. If it cannot, the stream does not start and the log says why.
-- Your choice stays saved, but is not used while developer mode is off.
 
 ### Opus (PipeWire) {#opus-pipewire}
 
-- The **Opus (PipeWire)** card is PipeWire's Opus 05 codec, for PipeWire sinks. The card appears in developer mode only.
-- KikuLink uses Opus 05 only when you choose it, wherever its card is. Without developer mode, Opus 05 is not used even when chosen.
+- The **Opus (PipeWire)** card is PipeWire's Opus 05 codec, for PipeWire sinks. The card appears only with **Developer > Features > Opus (PipeWire) codec** on.
+- KikuLink uses Opus 05 only when you choose it, wherever its card is. With that switch off, Opus 05 is not used even when chosen.
 
 #### Opus 05 details {#opus-05}
 
@@ -162,7 +175,7 @@ Opus 05 is PipeWire's own A2DP Opus vendor codec (vendor ID 0x000005F1, codec 0x
 - KikuLink sends stereo music only (no 5.1 / 7.1, no return channel).
 - 48 kHz, 10 ms frames (20 ms if the sink supports only that).
 - The same libopus encoder and bit rates as Opus, capped at the sink's limit.
-- Auto never picks it. Choose it on **Codecs** (developer mode) or with `-c opus05`.
+- Auto never picks it. Choose it on **Codecs** (with the **Opus (PipeWire) codec** switch on) or with `-c opus05`.
 - Opus 05 passes the end-to-end test against a virtual sink that offers PipeWire's capabilities, but has not been tried with a real PipeWire receiver.
 
 | Ubuntu | PipeWire | Decodes |
@@ -201,7 +214,7 @@ As an A2DP sink, PipeWire has decoded Opus 05 since 0.3.57 and Android's Opus (`
 
 ### Crossfeed {#crossfeed}
 
-In developer mode, each device on **Audio Devices** has a **Crossfeed** setting below **Equalizer**. This makes headphones sound more like speakers: below the preset's frequency, each ear also hears a little of the other channel.
+With **Developer > Features > Crossfeed** on, each device on **Audio Devices** has a **Crossfeed** setting below **Equalizer**. This makes headphones sound more like speakers: below the preset's frequency, each ear also hears a little of the other channel.
 
 - The presets come from bs2b: **Default** (700 Hz, 4.5 dB), **Chu Moy** (700 Hz, 6 dB) and **Jan Meier** (650 Hz, 9.5 dB).
 - **Very strong** (1000 Hz, 2 dB) and **Strong** (700 Hz, 3 dB) mix in more of the other channel than any bs2b preset.
@@ -219,7 +232,7 @@ The microphone's **On** mode keeps the microphone open. An app that records an o
 
 ### Every audio device in the source lists {#every-audio-device}
 
-With **Developer > App settings > Show every audio device in the source lists** on, the **Output Source** and **Input Source** lists offer every device:
+With **Developer > Features > Show every audio device in the source lists** on, the **Output Source** and **Input Source** lists offer every device:
 
 - Outputs without a recording side (speakers etc.) appear under **Monitoring**, since they only play the microphone.
 - VB-CABLE's 16-channel cable appears as *CABLE Output · CABLE In 16ch*: the recording side it shares, then its own name.
@@ -227,7 +240,7 @@ With **Developer > App settings > Show every audio device in the source lists** 
 
 ### Volume Mixer and output mute {#volume-mixer}
 
-With **Developer > App settings > Use the Volume Mixer** on, KikuLink can mute the PC's output and set each app's volume.
+With **Developer > Features > Use the Volume Mixer** on, KikuLink can mute the PC's output and set each app's volume.
 
 - **Mute Windows default output while connected** (on the **Volume Mixer** screen; off by default) mutes that device while streaming, and unmutes it when streaming stops.
   - The mute applies to every capture source except the test tone.
@@ -247,9 +260,10 @@ If KikuLink exits unexpectedly, the device stays muted. Unmute it in Windows.
 
 **Max media packet size** sets the upper limit for the audio data in each Bluetooth packet, from 679 to 1679 bytes. Audio devices that need a different value can each have their own.
 
-- Set it on **Developer > Codec settings**, one field per saved device, or with `--max-packet <bytes>` in CLI mode.
+- Set it on **Developer > Codecs > Codec settings**, one field per saved device, or with `--max-packet <bytes>` in CLI mode.
 - The audio device's own limit (MTU) always applies too, and KikuLink uses the smaller of the two.
 - Changes take effect from the next connection.
+- The value stays saved, but is not used while developer mode is off. The default applies instead.
 
 **1005 (default) is recommended.**
 
@@ -259,7 +273,7 @@ If KikuLink exits unexpectedly, the device stays muted. Unmute it in Windows.
 
 ## Send Queue Limit {#send-queue-limit}
 
-**Developer > Codec settings > Send queue limit** sets how long a media packet may wait in the send queue before it is dropped: 50 to 2000 ms (empty = 100 ms).
+**Developer > Codecs > Codec settings > Send queue limit** sets how long a media packet may wait in the send queue before it is dropped: 50 to 2000 ms (empty = 100 ms).
 
 - The limit adds no delay itself, and on a good link no packet comes close to it. The limit does not reduce the delay on a good link (see [Latency](usage#latency)).
 - The limit matters only when the radio stalls. A shorter limit then trades a gap in the sound for less delay afterwards.
@@ -332,7 +346,7 @@ In developer mode, **Scan** asks Windows for a fresh Wi-Fi scan, and draws each 
 
 ### Blend {#afh-blend}
 
-In developer mode, **Avoid Wi-Fi channels** also offers **Blend**, with **Mild**, **Medium** or **Strong**. Blend avoids what Auto avoids, plus Bluetooth channels where two signals point to interference:
+With **Developer > Features > Blend mode for avoiding Wi-Fi channels** on, **Avoid Wi-Fi channels** also offers **Blend**, with **Mild**, **Medium** or **Strong**. Blend avoids what Auto avoids, plus Bluetooth channels where two signals point to interference:
 
 - Wi-Fi networks heard within 11 MHz, counted from -90 dBm, in full at -50 dBm.
 - How often the adapter itself left the channel out of its recent channel maps.
@@ -346,7 +360,7 @@ In developer mode, **Avoid Wi-Fi channels** also offers **Blend**, with **Mild**
 - The stricter the setting, the more readily a channel is avoided, and the fewer channels always stay in use.
 - At Mild or Medium, a loud network alone is not enough if the adapter keeps using the channel without trouble.
 - While Blend is active, KikuLink scans for Wi-Fi every 2 minutes. The scan needs location access, just as **Scan** does. Without it, the adapter's map alone decides.
-- Without developer mode, Blend runs as Auto.
+- With the Features switch or developer mode off, Blend runs as Auto.
 - In `settings.json` and with `--afh`, the values are `blend-mild`, `blend-medium` and `blend-strong`.
 
 {: .warning }
@@ -391,7 +405,7 @@ The link quality view shows what KikuLink sends. To see what actually arrives, r
 
 You do not need to quit anything first: the window uses the running KikuLink.
 
-1. With **Settings > Developer mode** on, open **Developer > Peer Receiver Test**.
+1. Turn on **Developer > Features > Peer Receiver Test**, then open **Tools > Peer Receiver Test**.
 2. Leave **Receiver** empty to find the receiver on the local network, or enter its address. **Connect** connects to its statistics.
 3. Choose the codec, its settings and the source (**Test tone** or **System audio**). If needed, set the L2CAP MTU and playout buffer the receiver offers.
 4. Click **Start**. The test checks each step, and shows what this PC sent next to what the receiver counted.
@@ -479,16 +493,59 @@ Windows audio plays on up to 3 more headphones at once, alongside the stream's o
 
 From the command line: `kikulink-core.exe --cli -d <address> --also <address>[,<address>]`, with `--also-at`, `--also-for`, `--also-offset`, `--also-codec` and `--also-codec-at` (see `--help`).
 
+## PC Audio Link {#pc-audio-link}
+
+Hear other PCs on the headphones connected to this PC. Each PC sends what it plays over your home network. Apps on those PCs can also use the headphones' microphone. Up to 4 PCs can send to one PC.
+
+Pair the PCs once with a code, as you would a Bluetooth device:
+
+1. On every PC, turn on **Settings > Developer mode**, then **Developer > Features > PC audio link**.
+2. On the PC with the headphones, choose **Play other PCs' audio** in **Tools > PC audio link**. When Windows asks, allow KikuLink through Windows Firewall.
+3. On that PC, select **Allow a new PC** under **Paired PCs**. A 6-digit code appears and stays valid for 2 minutes.
+4. On the sending PC, choose **Send this PC's audio**, then select **Search** under **Receiving PCs on the network**.
+5. Select **Pair** next to the receiving PC, enter the code, and select **Pair** again. The tool shows **Connected to the receiving PC** once the audio is flowing.
+
+More about pairing:
+
+- Pairing closes after 3 wrong codes or 2 minutes. Select **Allow a new PC** again to get a new code.
+- The code appears only in the window where you selected **Allow a new PC**. If you closed that window, select **Get a new code**. The old code then stops working.
+- Both PCs remember the pairing. **Remove** under **Paired PCs** forgets a PC only on the PC where you select it. To unpair two PCs completely, select **Remove** on both.
+- A PC paired with several receiving PCs sends to the one chosen under **Send to**.
+- The audio between paired PCs is encrypted. A PC that isn't paired can't send audio or hear the microphone.
+- While a PC is set to **Play other PCs' audio**, other PCs on the local network can see its PC name when they search.
+
+Some networks block searches between PCs. If the receiving PC doesn't appear in the list, enter its IP address or PC name under **Receiving PC's address**, then select **Search** again. The sending PC then always connects to that address.
+
+All PCs use port 51210 unless you change **Port**. Use the same port on every PC.
+
+**Playback.**
+
+- On the receiving PC, the other PCs' audio plays on the Windows default output and mixes with that PC's own sound. With the usual Output Source, the headphones play both.
+- To send one PC's audio straight to the headphones, choose **Received from another PC** as the device's Output Source on **Audio Devices**. Then only the first PC to send audio plays.
+- The sending PC keeps playing through its own speakers, unless its default output is muted or is a virtual device.
+- The audio arrives about 50 to 100 ms later than the sending PC's own sound.
+- Surround sound is mixed down to stereo on the sending PC.
+- The sending PC shows where it found the receiving PC, and the packets sent and lost. The receiving PC lists each sending PC with its packet counts and whether that PC is playing.
+
+**Microphone.** Apps on the sending PC can use the headphones' microphone, for example for a call:
+
+- On the sending PC, turn on **Use the headphones' microphone on this PC**.
+- Under **Microphone for apps**, choose a virtual cable. The list uses the same cable names as your apps. In the app, choose the same cable as the microphone.
+- If you choose a virtual cable, the sending PC uses the microphone only while an app on that PC records from the cable. With **Default output**, the sending PC uses the microphone as long as **Use the headphones' microphone on this PC** is on.
+- The sending PC shows whether the microphone audio is arriving. The receiving PC marks each PC that uses the microphone.
+- With the headphones' microphone set to **Auto** on the receiving PC's **Audio Devices**, the headphones switch to call quality while a sending PC uses the microphone. Music sounds worse until the sending PC stops using the microphone.
+- The receiving PC's microphone adjustments (gain, noise suppression) don't apply to the audio sent to other PCs.
+
 ## Services and Pairing Keys {#shared-pairing}
 
-A saved device has a **Services** tag on **Audio Devices**.
+With **Developer > Features > Show services** on, a saved device has a **Services** tag on **Audio Devices**.
 
 - For an LE Audio entry, the tag lists the GATT services the device had at its last connection, with no keys.
-- For a classic device, the tag opens the pairing keys (developer mode only) and the services list.
+- For a classic device, the tag opens the pairing keys (with **Show pairing keys** on) and the services list.
 
 ### Pairing keys {#pairing-keys}
 
-In developer mode, **Pairing keys** comes first, collapsed until you click it. It is a **Name** / **Value** table like the services:
+With **Developer > Features > Show pairing keys** on, **Pairing keys** comes first, collapsed until you click it. It is a **Name** / **Value** table like the services:
 
 | Name | Value |
 |:-----|:------|
@@ -515,7 +572,7 @@ Anyone with these keys can impersonate the device. Do not share them.
 
 ### Services {#services}
 
-- Below the keys (or alone, outside developer mode), the tag lists the services the device offers, as a **Name** / **GUID** table.
+- Below the keys (or alone, with **Show pairing keys** off), the tag lists the services the device offers, as a **Name** / **GUID** table.
 - **Name** is the Bluetooth name, else the device's own, else a known vendor's name such as Qualcomm GAIA or Google Fast Pair. **Unknown service** appears if there is none.
 - KikuLink requests the list while the device is connected. Otherwise, the tag shows the list from the device's last connection.
 
@@ -594,7 +651,7 @@ All options of `kikulink-core.exe --cli` (basic use: [CLI Mode](usage#cli-mode))
 | `--rate <hz>` | Capture sample rate (default: 48 kHz, or another rate the device lists if it has no 48 kHz) |
 | `--bits <16\|24>` | Bit depth (default: 24 where the codec carries it) |
 | `--max-packet <bytes>` | Max media packet size, 679-1679, default 1005 (see [Max Media Packet Size](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ frame setup: blocks 4/8/12/16 (default 16), subbands 4/8 (default 8), allocation `loudness` (default) or `snr`, bitpool (default: by quality) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ frame setup: blocks 4/8/12/16 (default 16), subbands 4/8 (default 8), allocation `loudness` (default) or `snr`, bitpool (default: by quality; above 53 needs `--unlisted-options`) |
 | `--sbc-mode <mode>` | SBC channel mode: `joint_stereo` (default), `stereo`, `mono` (dual channel is `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | AFH host channel classification (see [Link Quality and AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Show what the peer receiver gets; without `-d`, stream to that receiver (see [Peer Receiver Test](#receiver)) |

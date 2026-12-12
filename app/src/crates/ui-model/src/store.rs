@@ -290,6 +290,7 @@ impl Store {
             Event::ActiveAppRule(v) => snap.active_app_rule = v,
             Event::Sink(v) => snap.sink = v,
             Event::Outputs(v) => snap.outputs = v,
+            Event::PcLink(v) => snap.pc_link = v,
             _ => return false,
         }
         true

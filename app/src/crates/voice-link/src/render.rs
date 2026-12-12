@@ -138,9 +138,21 @@ pub struct PcmProducer {
     ///
     /// [`set_processing`]: PcmProducer::set_processing
     downstream: bool,
+    /// Gets everything pushed as it is pushed ([`PcmProducer::set_copy`])
+    copy: Option<PcmCopy>,
 }
 
+/// What [`PcmProducer::set_copy`] takes
+pub type PcmCopy = Box<dyn FnMut(&[i16]) + Send>;
+
 impl PcmProducer {
+    /// Everything pushed from now on is also handed to `copy`, raw, on the
+    /// pushing thread (which must not wait: `copy` neither blocks nor
+    /// allocates)
+    pub fn set_copy(&mut self, copy: PcmCopy) {
+        self.copy = Some(copy);
+    }
+
     /// Everything pushed from now on also goes to `tap` (as `rate` Hz;
     /// processed, once [`PcmProducer::set_processing`] was called)
     pub fn set_tap(&mut self, tap: crate::MicTap, rate: u32) {
@@ -167,6 +179,9 @@ impl PcmProducer {
             && let Some((tap, rate)) = &self.tap
         {
             tap.feed(*rate, mono_i16);
+        }
+        if let Some(copy) = self.copy.as_mut() {
+            copy(mono_i16);
         }
         let n = self.queue.as_mut().map_or(0, |q| push_from(q, mono_i16));
         if n < mono_i16.len() {
@@ -280,7 +295,7 @@ pub fn pcm_channel(capacity: usize) -> (PcmProducer, PcmConsumer) {
     let (p, c) = rtrb::RingBuffer::new(capacity.max(1));
     let shared = Arc::new(Shared::default());
     (
-        PcmProducer { queue: Some(p), shared: shared.clone(), tap: None, downstream: false },
+        PcmProducer { queue: Some(p), shared: shared.clone(), tap: None, downstream: false, copy: None },
         PcmConsumer { queue: c, shared, processor: None, tap: None },
     )
 }
@@ -418,7 +433,7 @@ impl Renderer {
         let taken = self.producer.lock().unwrap_or_else(|e| e.into_inner()).take();
         taken.unwrap_or_else(|| {
             tracing::warn!("voice link: render producer requested twice; the second one is not connected");
-            PcmProducer { queue: None, shared: self.shared.clone(), tap: None, downstream: false }
+            PcmProducer { queue: None, shared: self.shared.clone(), tap: None, downstream: false, copy: None }
         })
     }
 
@@ -1391,9 +1406,22 @@ mod tests {
         let (p, c) = pcm_channel(10);
         let shared = c.shared.clone();
         drop(p);
-        let mut detached = PcmProducer { queue: None, shared, tap: None, downstream: false };
+        let mut detached = PcmProducer { queue: None, shared, tap: None, downstream: false, copy: None };
         assert_eq!(detached.push(&[1, 2, 3]), 0);
         assert_eq!(c.stats().overflow, 3);
+    }
+
+    #[test]
+    fn a_copy_gets_what_is_pushed_raw_even_what_does_not_fit() {
+        let (mut p, mut c) = pcm_channel(2);
+        p.set_processing(crate::MicDsp::new(), 16_000);
+        let copied = Arc::new(Mutex::new(Vec::new()));
+        let into = copied.clone();
+        p.set_copy(Box::new(move |pcm| into.lock().unwrap().extend_from_slice(pcm)));
+        assert_eq!(p.push(&[1, 2, 3]), 2);
+        assert_eq!(*copied.lock().unwrap(), [1, 2, 3]);
+        let mut got = [0i16; 2];
+        assert_eq!(c.pop(&mut got), 2);
     }
 
     #[test]

@@ -69,6 +69,9 @@ pub const BITPOOL_MAX: u32 = 53;
 /// SBC XQ is dual channel: its largest bitpool per channel (44.1 kHz; 43 at 48 kHz)
 pub const BITPOOL_MAX_XQ: u32 = 47;
 pub const BITPOOL_MIN: u32 = 2;
+/// The largest bitpool of both with "Show only supported options" off
+/// (A2DP's largest, issue #839)
+pub const BITPOOL_MAX_UNLISTED: u32 = 250;
 
 const HQ: &str = "quality.high";
 const MEDIUM_HIGH: &str = "quality.medium_high";

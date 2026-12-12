@@ -35,10 +35,10 @@ pub const FRAME_US: u32 = 6250;
 /// Samples a frame covers on average (288 and 312 in turn)
 pub const FRAME_SAMPLES: usize = 300;
 
-const BANDS: usize = 8;
-const TAPS: usize = 128;
+pub(crate) const BANDS: usize = 8;
+pub(crate) const TAPS: usize = 128;
 /// The codec's subband units per unit of the float bank's output
-const GAIN: f32 = 172.0;
+pub(crate) const GAIN: f32 = 172.0;
 /// The band offsets of the bit need (sf - offset)
 const OFF: [i32; BANDS] = [-3, 1, 1, 1, 1, 1, 2, 3];
 const CAP: i32 = 16;
@@ -89,7 +89,7 @@ fn shape(long: bool) -> (usize, usize) {
 /// The bank's impulse responses: a step's band k = sum over t of
 /// BANK[k][t] * x[newest - t] (float model of the integer bank, PCM
 /// full scale 1.0)
-fn bank() -> &'static [[f32; TAPS]; BANDS] {
+pub(crate) fn bank() -> &'static [[f32; TAPS]; BANDS] {
     static BANK: OnceLock<[[f32; TAPS]; BANDS]> = OnceLock::new();
     BANK.get_or_init(|| {
         let mut g = [[0f32; TAPS]; BANDS];
@@ -171,9 +171,15 @@ pub fn allocate(sf: &[u8; BANDS], long: bool) -> [u8; BANDS] {
     if sf.iter().all(|&s| s == 0) {
         return if long { [3, 3, 2, 2, 2, 2, 2, 2] } else { [3, 3, 3, 3, 2, 2, 2, 2] };
     }
-    let pool = shape(long).1 as i32;
+    allocate_pool(sf, shape(long).1 as i32, &OFF)
+}
+
+/// The allocation for a pool of bits per step and the band offsets of the
+/// bit need (one channel; the microphone's form uses it with its own pool
+/// and offsets); scale factors all 0 are left to the caller
+pub(crate) fn allocate_pool(sf: &[u8; BANDS], pool: i32, off: &[i32; BANDS]) -> [u8; BANDS] {
     let need: [i32; BANDS] = std::array::from_fn(|i| {
-        let d = i32::from(sf[i]) - OFF[i];
+        let d = i32::from(sf[i]) - off[i];
         match (sf[i], d) {
             (0, _) => -5,
             (_, 1..) => (d + 1) >> 1,

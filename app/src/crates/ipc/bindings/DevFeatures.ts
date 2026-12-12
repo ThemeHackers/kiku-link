@@ -73,4 +73,9 @@ tray_battery: boolean,
  * folder has no usable file (proven on the RTL8761B only; off: the
  * folder, else the download offer, as before)
  */
-realtek_package_patch: boolean, };
+realtek_package_patch: boolean, 
+/**
+ * Developer > Tools > PC audio link: another PC's audio plays through
+ * this PC's headphones, sent over the local network
+ */
+pc_link: boolean, };

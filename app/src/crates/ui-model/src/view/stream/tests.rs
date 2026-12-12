@@ -380,6 +380,7 @@ fn snapshot() -> Snapshot {
         hid_health: None,
         sink: None,
         outputs: Vec::new(),
+        pc_link: None,
         service_mode: false,
         wireless_audit: None,
         secondary_streams: Vec::new(),
@@ -593,6 +594,7 @@ fn earbuds_show_each_bud_and_their_noise_control() {
         noise: Some(NoiseMode::Transparency),
         noise_modes: vec![NoiseMode::Off, NoiseMode::NoiseCancellation, NoiseMode::Transparency],
         ear: Vec::new(),
+        low_latency: None,
     });
     let parts = bud_parts(&s);
     assert_eq!(parts.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), ["Left", "Right"]);
@@ -601,6 +603,7 @@ fn earbuds_show_each_bud_and_their_noise_control() {
     assert_eq!(choices.len(), 3);
     assert_eq!(choices[1].1, "Noise cancellation");
     assert_eq!(current, Some(NoiseMode::Transparency));
+    assert_eq!(low_latency(&s), None);
     // A mode they no longer offer is not shown as chosen
     s.buds.as_mut().unwrap().noise = Some(NoiseMode::Adaptive);
     assert_eq!(noise_choices(&s).1, None);

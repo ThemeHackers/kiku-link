@@ -1873,6 +1873,20 @@ impl DeviceCodecs {
                     .gap(theme::S3)
                     .children(tabs)
                     .children(hide)
+                    .when(e.le_audio && matches!(card.id, "lc3" | "lc3_ll"), |d| {
+                        d.child(ui::toggle(
+                            "lc3-fast-realign",
+                            t("ui.codecs.fast_realign"),
+                            Some(t("ui.codecs.fast_realign_hint").into()),
+                            snap.settings.le_fast_realign,
+                            snap.settings.developer_mode && snap.settings.dev_debug.le_realign_off,
+                            |v, _, cx| {
+                                let enabled = *v;
+                                app::save_settings(move |s| s.le_fast_realign = enabled, cx);
+                            },
+                            cx,
+                        ))
+                    })
                     .when(!card.no_bit_rate, |d| {
                         d.child(ui::field(
                             t("connection.quality"),
@@ -1968,7 +1982,10 @@ impl DeviceCodecs {
             ui_model::view::codecs::HEARING_AID_CARDS.iter().map(|c| (*c, None, false)).collect()
         } else if e.le_audio {
             let off = ui_model::profile::device_modes(&snap.settings, &e.address).codecs_off;
-            le_cards(&off).into_iter().map(|(c, hidden)| (c, None, hidden)).collect()
+            le_cards(&snap.settings, &off, le_presets::card_of(&shown))
+                .into_iter()
+                .map(|(c, hidden)| (c, None, hidden))
+                .collect()
         } else {
             call_cards(&mic.listed_calls, mic.call_codec.as_deref(), hide())
                 .into_iter()
@@ -2065,7 +2082,7 @@ impl Render for DeviceCodecs {
             self.fixed_grid = false;
             let n_le = self.twin.as_ref().map_or(0, |t| {
                 let off = ui_model::profile::device_modes(&snap.settings, &e.address).codecs_off;
-                t.read(cx).current.as_ref().map_or(0, |_| le_cards(&off).len())
+                t.read(cx).current.as_ref().map_or(0, |_| le_cards(&snap.settings, &off, "").len())
             });
             let n_music =
                 device_cards(snap, &e, hide(), snap.settings.auto_codec, self.drag_order.as_deref()).cards.len() + n_le;

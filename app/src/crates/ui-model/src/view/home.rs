@@ -287,7 +287,8 @@ pub struct DualPicker {
 }
 
 /// LE Audio's codec cards on a device's list (both modes)
-pub const LE_CHOICES: [&str; 2] = ["lc3", "lc3_ll"];
+/// (Game Mode's offered as le_presets::card_offered says)
+pub const LE_CHOICES: [&str; 3] = ["lc3", "lc3_ll", "game"];
 
 /// Both modes (Settings.le_mode "both"): the codecs of a device with both
 /// sides in one list, classic and LE Audio apart, a codec of the other side
@@ -306,12 +307,16 @@ pub fn dual_picker(snap: &Snapshot, entry: &AudioEntry) -> Option<DualPicker> {
         if modes.classic_off { Vec::new() } else { picker.choices.into_iter().filter(|c| !off.contains(c)).collect() };
     // An adapter known to have no LE Audio: the device connects over
     // classic whatever is chosen, so LE Audio is no choice
+    let card = le.profile.as_ref().map_or("lc3", crate::le_presets::card_of);
     let le_choices: Vec<String> = if modes.le_off || snap.adapter.le_audio == Some(false) {
         Vec::new()
     } else {
-        LE_CHOICES.iter().filter(|c| !off.iter().any(|o| o == *c)).map(|c| c.to_string()).collect()
+        LE_CHOICES
+            .iter()
+            .filter(|c| !off.iter().any(|o| o == *c) && crate::le_presets::card_offered(&snap.settings, c, card))
+            .map(|c| c.to_string())
+            .collect()
     };
-    let card = le.profile.as_ref().map_or("lc3", crate::le_presets::card_of);
     let value = if entry.le_audio { Some(card.to_owned()) } else { picker.value };
     Some(DualPicker { classic, le, value, classic_choices, le_choices })
 }

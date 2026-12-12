@@ -117,6 +117,19 @@ fn set(key: &str, value: Value) {
     });
 }
 
+/// Settings > Reset all: every value back to its default, the file removed
+pub fn reset() {
+    with_store(|store| {
+        store.values.clear();
+        if let Some(file) = &store.file
+            && let Err(e) = std::fs::remove_file(file)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("the window's state was not removed: {:?}", e.kind());
+        }
+    });
+}
+
 fn get(key: &str) -> Option<Value> {
     with_store(|store| store.values.get(key).cloned())
 }

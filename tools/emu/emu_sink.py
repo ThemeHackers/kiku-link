@@ -646,12 +646,14 @@ class HuaweiEarbuds:
     reported the mode on already (set from a phone, as issue #30's FreeBuds).
     drop: the earbuds end the link at the write. silent: nothing answered.
     no_ldac: the write is taken, and LDAC is never listed. channel: the
-    protocol is served there, and SDP does not list it."""
+    protocol is served there, and SDP does not list it. Low latency starts
+    off and is reported as written (issue #842)."""
 
     def __init__(self, device, mode_on, drop, silent, no_ldac, channel):
         self.device, self.mode, self.drop, self.silent = device, int(mode_on), drop, silent
         self.no_ldac = no_ldac
         self.ldac = False
+        self.low_latency = 0
         self.connection = None
         device.on('connection', self.on_connection)
         served = Server(device).listen(self.on_dlc, channel or 0)
@@ -675,8 +677,11 @@ class HuaweiEarbuds:
             dlc.write(huawei_packet(command, [(2, bytes([self.mode]))]))
         elif command == 0x2B2F:
             dlc.write(huawei_packet(command, [(1, b'\x01')]))
+        elif command == 0x2B6C and params[:1] == b'\x01':
+            self.low_latency = params[2]
+            dlc.write(huawei_packet(command, [(2, bytes([self.low_latency]))]))
         elif command == 0x2B6C:
-            dlc.write(huawei_packet(command, [(2, b'\x00')]))
+            dlc.write(huawei_packet(command, [(2, bytes([self.low_latency]))]))
         elif command == 0x2B31:
             # The phone has a name and an address, which KikuLink does not log
             dlc.write(huawei_packet(command, [(2, b'\x02'), (3, b'\x00'), (4, b'\xAA' * 6), (5, b'\x09'),
@@ -1689,6 +1694,10 @@ async def main(args):
 
     # Links whose A2DP connection the sink opened and the PC closed
     replaced_a2dp = set()
+    # --opens-stream-on-discover: set when the headphones are back on, and
+    # when the PC's A2DP connection has been taken for it
+    turned_on = asyncio.Event()
+    stream_on_discover = asyncio.Event()
     # --ends-link-on-reopen / --ends-link-after-reopen: links (not handles,
     # which come back) whose A2DP connection the PC released
     released_a2dp = set()
@@ -1710,6 +1719,16 @@ async def main(args):
         if args.ends_link_on_reopen or args.ends_link_after_reopen:
             server.l2cap_channel.once('close', lambda c=connection: released_a2dp.add(c))
         on_avdtp_connection(server)
+        if turned_on.is_set() and not stream_on_discover.is_set():
+            # --opens-stream-on-discover: as headphones turned back on (EDIFIER
+            # W830NB, issue #775), the stream is set up while the PC discovers
+            stream_on_discover.set()
+            answer_discover = server.on_discover_command
+
+            async def on_discover_command(command):
+                await open_last_stream(server)
+                return await answer_discover(command)
+            server.on_discover_command = on_discover_command
 
     listener = Listener.for_device(device)
     listener.on('connection', on_pc_avdtp_connection)
@@ -1740,6 +1759,8 @@ async def main(args):
             kikulink_controller.auth_collision_from = hci.Address(SINK_ADDRESS, hci.Address.PUBLIC_DEVICE_ADDRESS)
         connection = await device.connect(KIKULINK_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
         print('turned on', flush=True)
+        if args.opens_stream_on_discover:
+            turned_on.set()
         if args.auth_collision:
             def on_disconnection(reason):
                 kikulink_controller.auth_collision_from = None
@@ -1970,6 +1991,9 @@ if __name__ == '__main__':
                         help="with --turn-off-after, KikuLink's authentication on the sink's own link collides (0x2A)")
     parser.add_argument('--opens-stream', action='store_true',
                         help='with --opens-a2dp, also configure and open the last stream')
+    parser.add_argument('--opens-stream-on-discover', action='store_true',
+                        help="with --turn-off-after, configure and open the last stream on the PC's next A2DP "
+                             "connection before answering its DISCOVER")
     parser.add_argument('--pages-first', type=float, metavar='S',
                         help='S seconds after starting, page the PC until it answers (headphones turned on)')
     parser.add_argument('--pages-after-disconnect', type=float, metavar='S',

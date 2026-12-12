@@ -90,6 +90,7 @@ Karttaki **...** o codec'in ayarlarını açar. Otomatik seçim bu ayarları hi�
 - Değişiklikler hemen uygulanır. Kullanılan codec için cihaz yeniden bağlanır; **Bitpool** değişikliği bunun dışındadır.
 - Her codec kendi ayarlarını saklar. aptX Adaptive ve aptX Adaptive LL de ayarlarını ayrı saklar.
 - Ayarlar yalnızca codec'in desteklediği ve cihazın listelediği seçenekleri sunar. Tüm seçenekleri *(desteklenmiyor)* işaretiyle görmek için **Yalnızca *cihaz adı* cihazının desteklediği seçenekleri göster** anahtarını kapatın. Cihaz bu ek seçenekleri reddedebilir. Anahtarı yeniden açtığınızda cihazın listelemediği her şey Otomatik'e döner.
+  - Anahtar kapalıyken SBC ve SBC XQ için bitpool 53 yerine 250'ye kadar çıkar. Böylece cihazın yüksek bit hızlarıyla nasıl başa çıktığını test edebilirsiniz. Bir SBC çerçevesi medya paketine sığmazsa KikuLink, çerçeve sığana kadar bitpool'u düşürür. Bitpool'u 53'ün üzerine çıkarmak cihazın yeniden bağlanmasına neden olabilir.
 
 | Ayar | Codec'ler | Seçenekler |
 |:-----|:----------|:-----------|
@@ -315,7 +316,7 @@ Bağdaştırıcılar ekranı USB Bluetooth bağdaştırıcılarınızı gösteri
 
 #### KikuLink'ın kullanamadığı bağdaştırıcılar {#unsupported-adapters}
 
-KikuLink'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm modelleri) kendi sürücüsünü korur. Bu bağdaştırıcının WinUSB ve üretici yazılımı düğmeleri devre dışıdır. Geliştirici modu yine de WinUSB atayabilir ve rapor için yonganın ayrıntılarını okuyabilir (bkz. [Yonga](advanced#developer-chip)).
+KikuLink'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm modelleri) kendi sürücüsünü korur. Bu bağdaştırıcının WinUSB ve üretici yazılımı düğmeleri devre dışıdır. **Geliştirici > Özellikler > Yonga araçları ve desteklenmeyen bağdaştırıcılar** açıkken yine de WinUSB atayabilir ve rapor için yonganın ayrıntılarını okuyabilirsiniz (bkz. [Yonga](advanced#developer-chip)).
 
 #### Bluetooth ve Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -338,7 +339,7 @@ KikuLink'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm 
 | Klavye kısayolları | **Ses gecikmesini sıfırla**: **Yok** (varsayılan), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** veya **Ctrl+Alt+F12**. Kısayol, oyunlar dahil her uygulamada çalışır (bkz. [Artan gecikme](#growing-delay)) |
 | Bildirimler | **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez |
 | Güncelleştirmeler | **Güncelleştirmeleri denetle**, **Başlangıçta güncelleştirmeleri denetle**, **Güncelleştirme denetimine ön sürümleri dahil et**, **Şimdi güncelleştir** (bkz. [Güncelleştirmeler](#updates)) |
-| Gelişmiş | **Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat** |
+| Gelişmiş | **Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat**, **Yedekle**, **Geri yükle**, **Tüm ayarları sıfırla** |
 
 **KikuLink'dan çık** en alttadır. **Hakkında** ekranı sürümü, lisansları ve sanal ses kabloları iletişim kutusunu gösterir.
 
@@ -395,6 +396,16 @@ KikuLink ayarlarını, kayıtlı cihazlarını, eşleştirmelerini ve günlükle
 
 {: .warning }
 KikuLink'ı aynı klasörü kullanan iki kurulumda aynı anda çalıştırmayın.
+
+## Yedekleme, geri yükleme ve sıfırlama {#backup}
+
+**Ayarlar > Yedekleme**, ayarlarınızı, profillerinizi, kayıtlı cihazlarınızı ve üretici yazılımı dosyalarını tek bir .zip dosyasına kaydeder.
+
+- **Yedekle**, dosyanın nereye kaydedileceğini sorar. Kulaklığınızın eşleştirmelerini de saklamak için **Eşleştirmeleri dahil et** seçeneğini açın. Eşleştirme anahtarları şifreli kalır, bu yüzden bunları yalnızca aynı Windows hesabı geri yükleyebilir.
+- **Geri yükle**, bir yedeği açar ve ne zaman oluşturulduğunu gösterir. Geri yükleme, mevcut ayarlarınızı ve kayıtlı cihazlarınızı, yedekte varsa eşleştirmeleri de bu yedekle değiştirir. Yedekte olmayan eşleştirmeler korunur. KikuLink'ın daha yeni bir sürümüyle oluşturulan yedek geri yüklenemez.
+- **Tüm ayarları sıfırla**, ayarlarınızı, profillerinizi, kayıtlı cihazlarınızı ve eşleştirmelerinizi kaldırır. Kulaklığınızı yeniden eşleştirmeniz gerekir. Üretici yazılımı dosyaları, günlükler ve bağdaştırıcının sürücüsü korunur. **Önce yedekle**, sıfırlamadan önce bir yedek kaydeder.
+
+Geri yükleme veya sıfırlama sırasında akış durur ve KikuLink otomatik olarak yeniden başlar. Günlükler yedeğe dahil değildir.
 
 ## CLI modu {#cli-mode}
 
@@ -651,6 +662,7 @@ aptX Adaptive, gerçek kulaklıklarla 48 kHz ve 96 kHz'de doğrulanmıştır ([#
 - **Biçim**: 48 kHz stereo, 24 bit. Otomatik mod 48 kHz akış yapar.
 - **96 kHz**: Yalnızca Yüksek kalitede ve codec'in ayarlarında seçtiğinizde (CLI'da `--rate 96000`). Ayarlar 96 kHz'i yalnızca bu hızı listeleyen kulaklıklar (aptX Adaptive R2) için sunar.
 - **Kulaklıklar**: R1 alıcıları (örneğin B&W Px7 S2e) ve R2 alıcıları.
+- **Ses yoksa**: Kulaklık bağlanıyor ama ses vermiyorsa codec'in ayarlarında **Kaynak zamanlamalı** seçeneğini açın (bkz. [Kaynak zamanlamalı](advanced#aptx-adaptive-source-timed)).
 
 | Kalite (**...** / `-q`) | R1 alıcıları | R2 alıcıları | Paketler |
 |:------------------------|:-------------|:-------------|:---------|
@@ -905,4 +917,5 @@ Günlükte `signaling connection failed (0x66)`, kulaklığın önceki bir eşle
 #### Yeniden bağlanma {#reconnecting}
 
 - KikuLink kopan bir bağlantıyı en fazla 10 denemeyle ve bilgisayar uykudan uyandıktan sonra otomatik olarak yeniden kurar.
+- Windows'ta oturum açtığınızda KikuLink, bilgisayar kapatılırken veya yeniden başlatılırken bağlı olan kulaklığa yeniden bağlanır. **Bağlantıyı kes** veya **Çıkış** seçtiyseniz yeniden bağlanmaz.
 - Kulaklığı kapatıp açarak bilgisayar ile telefon arasında geçiş yapıyorsanız **Ses cihazları > Otomatik olarak yeniden bağlan** ayarını kapatın. KikuLink bu durumda kopan bir bağlantıdan sonra bağdaştırıcıyı serbest bırakır. Giriş ekranındaki **Bağlan** ile yeniden bağlanın.

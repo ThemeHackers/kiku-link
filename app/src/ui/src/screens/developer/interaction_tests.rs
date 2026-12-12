@@ -150,6 +150,38 @@ fn a_tool_turned_off_in_features_leaves_tools(cx: &mut TestAppContext) {
     assert!(cx.read(|cx| d.read(cx).tws.is_none()));
 }
 
+#[gpui_kit::test]
+fn the_pc_audio_link_has_its_switch_and_its_tool_only_while_on(cx: &mut TestAppContext) {
+    let (mut h, w, d) = open(cx);
+    // Its switch among the tools of Features
+    h.on(cx, w, |_, cx| {
+        d.update(cx, |d, cx| {
+            d.feature_group = "ui.dev.tools";
+            cx.notify();
+        })
+    });
+    assert!(shows(&mut h, cx, w, "dev-feature-pc-link"));
+    h.on(cx, w, |window, cx| window.click("dev-feature-pc-link", cx));
+    h.settle(cx);
+    assert_eq!(settings(&h)["dev_features"]["pc_link"], false);
+    // Off: no tool of its own
+    h.on(cx, w, |window, cx| d.update(cx, |d, cx| d.select_tool(Tool::PcLink, window, cx)));
+    tab(&mut h, cx, w, &d, Tab::Tools);
+    assert!(cx.read(|cx| d.read(cx).pc_link.is_none()));
+    assert_ne!(cx.read(|cx| d.read(cx).shown_tool(cx)), Some(Tool::PcLink));
+    // On: its tool shows while chosen
+    h.edit(cx, |s| s["settings"]["dev_features"]["pc_link"] = json!(true));
+    h.on(cx, w, |window, cx| d.update(cx, |d, cx| d.select_tool(Tool::PcLink, window, cx)));
+    assert_eq!(cx.read(|cx| d.read(cx).shown_tool(cx)), Some(Tool::PcLink));
+    assert!(cx.read(|cx| d.read(cx).pc_link.is_some()));
+    assert!(!shows(&mut h, cx, w, "pc-link-host"), "off: no address");
+    h.edit(cx, |s| s["settings"]["pc_link"] = json!({"role": "send", "host": "", "port": 51210}));
+    assert!(shows(&mut h, cx, w, "pc-link-host") && shows(&mut h, cx, w, "pc-link-port"));
+    // Developer mode off: no tools at all
+    h.edit(cx, |s| s["settings"]["developer_mode"] = json!(false));
+    assert!(!ui_model::view::developer::feature(&cx.read(|cx| d.read(cx).settings(cx)).unwrap(), |f| f.pc_link));
+}
+
 /// Types `text` into the search
 fn search(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, d: &Entity<Developer>, text: &str) {
     let input = cx.read(|cx| d.read(cx).search.clone());

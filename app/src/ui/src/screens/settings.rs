@@ -10,11 +10,12 @@ use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, WeakEntity,
-    Window, div, px,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Task,
+    WeakEntity, Window, div, px,
 };
 use ipc::{
-    AudioApp, Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings, SettingsApplied, Snapshot, UpdateState,
+    AudioApp, BackupInfo, Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings, SettingsApplied, Snapshot,
+    UpdateState,
 };
 use ui_model::i18n::{LANGUAGES, t, tm};
 use ui_model::t;
@@ -25,7 +26,7 @@ use crate::host::{
     self, HostState, LLAMA_CPP_BASE_URL, LM_STUDIO_DEFAULT_URL, OLLAMA_BASE_URL, UninstallOutcome, UninstallPlan,
     UpdatePhase, UpdateUnavailable,
 };
-use crate::theme::{self, GlassBackdrop, GlassTone, UiStyle};
+use crate::theme::{self, ActivePalette as _, GlassBackdrop, GlassTone, UiStyle};
 use crate::ui::ai;
 use crate::ui::dialog::{self, Question};
 use crate::ui::{self, BannerKind, ButtonKind, Choice, IconName, icon};
@@ -1787,6 +1788,31 @@ impl Settings {
                                 .on_click(move |_, _, cx| host::open_folder(&config_dir, cx)),
                         ),
                 )
+                .child(
+                    ui::setting_row(cx)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .child(t("ui.settings.backup"))
+                                .child(ui::hint(t("ui.settings.backup_hint"), cx)),
+                        )
+                        .child(
+                            ui::inline()
+                                .child(
+                                    ui::button("backup", t("ui.settings.backup_button"), ButtonKind::Default)
+                                        .icon(icon(IconName::ArrowDownload))
+                                        .on_click(|_, window, cx| ask_backup(window, cx)),
+                                )
+                                .child(
+                                    ui::button("restore", t("ui.settings.restore_button"), ButtonKind::Default)
+                                        .icon(icon(IconName::ArrowReset))
+                                        .on_click(|_, _, cx| pick_restore(cx)),
+                                ),
+                        ),
+                )
             })
             .when(!snap.service_mode, |d| {
                 let config_dir = config_dir.clone();
@@ -2099,6 +2125,154 @@ impl Render for Settings {
             )
             .into_any_element()
     }
+}
+
+/// The file name the Save As dialog suggests for a backup
+const BACKUP_FILE_NAME: &str = "KikuLink-backup.zip";
+
+/// A small hint under an option in a dialog, aligned with its label
+fn option_hint(key: &str, cx: &App) -> gpui_kit::Div {
+    div().ml(px(28.)).mb(theme::S2).text_size(theme::FS_SMALL).text_color(cx.palette().text_2).child(t(key))
+}
+
+/// Settings > Back up: whether the pairings go in, then where the file goes
+fn ask_backup(window: &mut Window, cx: &mut App) {
+    let pairings = cx.new(|_| false);
+    let busy = dialog::busy_state(cx);
+    let shown = pairings.clone();
+    dialog::ask_run(
+        |_, _| Question::new(t("ui.settings.backup_title")).confirm(t("ui.settings.backup_save")),
+        busy,
+        move |_, cx| {
+            let on = *shown.read(cx);
+            let set = shown.clone();
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S3)
+                .child(div().child(t("ui.settings.backup_text")))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::S1)
+                        .child(ui::check(
+                            "backup-pairings",
+                            t("ui.settings.backup_pairings"),
+                            on,
+                            false,
+                            move |v, window, cx| {
+                                let v = *v;
+                                set.update(cx, |b, cx| {
+                                    *b = v;
+                                    cx.notify();
+                                });
+                                window.refresh();
+                            },
+                        ))
+                        .child(option_hint("ui.settings.backup_pairings_hint", cx)),
+                )
+                .into_any_element()
+        },
+        move |_, cx| save_backup(*pairings.read(cx), cx),
+        window,
+        cx,
+    );
+}
+
+/// Asks where the backup goes, then has the core write it -> whether it
+/// was saved (the dialog stays after a cancel or a failure)
+fn save_backup(pairings: bool, cx: &mut App) -> Task<bool> {
+    let pick = host::pick_backup_save_path(BACKUP_FILE_NAME, cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let path = match pick.await {
+            Ok(Some(p)) => p,
+            Ok(None) => return false,
+            Err(e) => {
+                cx.update(|cx| app::notify(t!("error.backup_failed", e), NoticeKind::Error, cx));
+                return false;
+            }
+        };
+        let call = Method::SettingsBackup { path: path.display().to_string(), pairings };
+        let task = cx.update(|cx| app::request::<BackupInfo>(call, cx));
+        match task.await {
+            Ok(_) => {
+                cx.update(|cx| app::notify(t("ui.settings.backup_saved"), NoticeKind::Info, cx));
+                true
+            }
+            Err(e) => {
+                cx.update(|cx| app::notify(app::error_text(&e), NoticeKind::Error, cx));
+                false
+            }
+        }
+    })
+}
+
+/// Settings > Restore: the file first, then what is in it and what happens
+fn pick_restore(cx: &mut App) {
+    let pick = host::pick_backup_open_path(cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let path = match pick.await {
+            Ok(Some(p)) => p.display().to_string(),
+            Ok(None) => return,
+            Err(e) => {
+                cx.update(|cx| app::notify(t!("ui.settings.restore_failed", e), NoticeKind::Error, cx));
+                return;
+            }
+        };
+        let task = cx.update(|cx| app::request::<BackupInfo>(Method::SettingsInspectBackup { path: path.clone() }, cx));
+        match task.await {
+            Ok(info) => cx.update(|cx| {
+                let Some(window) = cx.active_window().or_else(|| cx.windows().into_iter().next()) else { return };
+                let _ = window.update(cx, |_, window, cx| ask_restore(path, info, window, cx));
+            }),
+            Err(e) => cx.update(|cx| app::notify(app::error_text(&e), NoticeKind::Error, cx)),
+        }
+    })
+    .detach();
+}
+
+/// What restoring the backup `info` at `path` replaces, and Restore
+fn ask_restore(path: String, info: BackupInfo, window: &mut Window, cx: &mut App) {
+    dialog::ask(
+        Question::new(t("ui.settings.restore_title")).confirm(t("ui.settings.restore_confirm")).warn(),
+        move |_, _| {
+            let pairings = if info.pairings {
+                t("ui.settings.restore_pairings_in")
+            } else {
+                t("ui.settings.restore_pairings_out")
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S3)
+                .child(div().child(t!("ui.settings.restore_made", &info.created, &info.app_version)))
+                .child(div().child(pairings))
+                .child(div().child(t("ui.settings.restart_note")))
+                .into_any_element()
+        },
+        move |_, cx| {
+            let task = app::request::<serde_json::Value>(Method::SettingsRestore { path: path.clone() }, cx);
+            restarting(task, false, cx);
+        },
+        window,
+        cx,
+    );
+}
+
+/// The core restarts after a restore or reset: a notice, or the error.
+/// `reset`: the window's own remembered choices go too.
+fn restarting(task: Task<Result<serde_json::Value, ipc::ErrorInfo>>, reset: bool, cx: &mut App) {
+    cx.spawn(async move |cx: &mut AsyncApp| match task.await {
+        Ok(_) => cx.update(|cx| {
+            if reset {
+                crate::ui_state::reset();
+            }
+            app::notify(t("ui.settings.restarting"), NoticeKind::Info, cx);
+        }),
+        Err(e) => cx.update(|cx| app::notify(app::error_text(&e), NoticeKind::Error, cx)),
+    })
+    .detach();
 }
 
 /// A failed update check (update.error). The server is checked directly;

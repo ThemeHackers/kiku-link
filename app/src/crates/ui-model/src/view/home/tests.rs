@@ -76,6 +76,7 @@ fn snapshot() -> Snapshot {
         hid_health: None,
         sink: None,
         outputs: Vec::new(),
+        pc_link: None,
         service_mode: false,
         wireless_audit: None,
         secondary_streams: Vec::new(),

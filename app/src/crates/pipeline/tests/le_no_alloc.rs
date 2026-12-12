@@ -217,7 +217,7 @@ fn microphone_rounds_do_not_allocate() {
         })
         .collect();
     let stats = Arc::new(MicStats::default());
-    let config = MicConfig { sample_rate: 32000, frame_us: 10000, streams: vec![(1, 80), (1, 80)] };
+    let config = MicConfig { sample_rate: 32000, frame_us: 10000, streams: vec![(1, 80), (1, 80)], vendor: false };
     let mut dec = MicDecoder::new(&config, 2, stats.clone()).unwrap();
     let mut out = Sum(0, 0);
     let sdu = |stream: u8, seq: u16, data: &[u8]| {

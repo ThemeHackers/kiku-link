@@ -37,7 +37,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// [`FEATURES`] clients check: `"rfcomm"`, `"media_button"`, `"tool_controls"`,
 /// `"hid-host"`, `"stream_resync"`, `"multi_adapter"`, `"app_rules"`,
 /// `"hid_profiler"`, `"verify"`, `"auto_restore_driver"`,
-/// `"process_manager"`, `"app_ping"`.
+/// `"process_manager"`, `"app_ping"`, `"pc_link_pairing"`.
 pub const FEATURES: &[&str] = &[
     "rfcomm",
     "media_button",
@@ -54,6 +54,7 @@ pub const FEATURES: &[&str] = &[
     "app_ping",
     "adapter_repair",
     "driver_packages",
+    "pc_link_pairing",
 ];
 
 /// The largest step of `stream.volume_step`, either way: the whole AVRCP
@@ -1058,6 +1059,11 @@ pub struct BudsStatus {
     /// unknown
     #[serde(default)]
     pub ear: Vec<EarState>,
+    /// Low latency (Huawei earbuds) on or off; None: not offered.
+    /// stream.set_earbuds_low_latency changes it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub low_latency: Option<bool>,
 }
 
 /// The lowest bud's battery (the one the app shows as the device's)
@@ -1126,6 +1132,46 @@ pub struct MeasureAnalysis {
     pub recorder: Option<MeasureRecorder>,
     /// The output device the signal also plays on
     pub second: Option<MeasureSecondOutput>,
+    /// The headset microphone's spectrum on the same bands (those above
+    /// half its rate at the floor); None: no microphone runs
+    #[serde(default)]
+    pub mic: Option<MeasureSpectrum>,
+    /// The microphone's monitor, recording and pre-gain
+    #[serde(default)]
+    pub mic_tools: MeasureMic,
+}
+
+/// measure.mic_monitor / measure.mic_record: the headset microphone's
+/// monitor (mixed into the stream to the headphones), its WAV recording
+/// and the pre-gain in force
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
+pub struct MeasureMic {
+    pub monitor: bool,
+    /// The monitor's level (dB, -40..12)
+    pub monitor_db: i8,
+    /// The recording's file name (in the measurements folder) while it runs
+    /// or after it ended; None: none
+    pub recording: Option<String>,
+    /// It runs
+    pub recording_on: bool,
+    /// Its length (s)
+    pub recorded_s: f32,
+    /// The pre-gain in force (dB, Profile.mic_gain_db of the device)
+    pub gain_db: i8,
+    /// The LE Audio microphone's frames since it opened: decoded, concealed
+    /// (lost or damaged), SDUs too late; None: none runs
+    pub frames: Option<MeasureMicFrames>,
+}
+
+/// MeasureMic.frames
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct MeasureMicFrames {
+    #[ts(type = "number")]
+    pub decoded: u64,
+    #[ts(type = "number")]
+    pub concealed: u64,
+    #[ts(type = "number")]
+    pub late: u64,
 }
 
 /// measure.second_output: the output device the signal also plays on
@@ -1179,7 +1225,8 @@ pub struct MeasureSpectrum {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
 
 pub struct VoiceStatus {
-    /// "cvsd" | "msbc" | "lc3_swb" | "lc3"
+    /// "cvsd" | "msbc" | "lc3_swb" | "lc3" | "le" (a vendor codec over LE
+    /// Audio: Game Mode's microphone)
     pub codec: String,
     /// "hfp" (classic: playback is mono call quality) | "le"
     pub link: String,
@@ -1434,6 +1481,10 @@ pub struct Profile {
     /// LHDC V5: low latency asked for (issue #543)
     #[serde(default)]
     pub lhdcv5_low_latency: bool,
+    /// Huawei earbuds: their low latency mode turned on at each connection;
+    /// stream.set_earbuds_low_latency sets it with the earbuds'
+    #[serde(default)]
+    pub earbuds_low_latency: bool,
     /// aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
     /// host-timed stream)
     #[serde(default)]
@@ -1491,6 +1542,16 @@ pub struct Profile {
     /// by default: LC3); other headsets get the media configuration either way
     #[serde(default)]
     pub le_low_latency: bool,
+    /// LE Audio: Game Mode (the vendor game codec, experimental) instead of
+    /// LC3 (its card, offered while Developer > Game Mode is on); wins over
+    /// le_low_latency and le_preset
+    #[serde(default)]
+    pub le_game: bool,
+    /// The headset microphone's own level before its processing (dB,
+    /// -12..30; LE Audio): Windows, the monitor and the recordings of
+    /// Measurements get it
+    #[serde(default)]
+    pub mic_gain_db: i8,
     /// LE Audio: these headphones' preset (the LC3 cards' Developer tab),
     /// tried first; "": Auto
     #[serde(default)]
@@ -1985,15 +2046,11 @@ pub struct DevDebug {
     pub le_rtn_p_to_c: Option<u8>,
     /// LE Audio CIG: interleaved packing
     pub le_interleaved: bool,
-    /// LE Audio jitter buffer: frames over the controller queue at the
+    /// LE Audio jitter buffer: frames over the prefill base at the
     /// start (0..=7); None: the default (3)
     #[ts(optional = nullable)]
     #[serde(default)]
     pub le_buffer_margin: Option<u8>,
-    /// LE Audio (unicast): the jitter buffer covers the sender's lead, not
-    /// the controller's queue
-    #[serde(default)]
-    pub le_short_prefill: bool,
     /// LE Audio jitter buffer: gives back what it holds beyond its first
     /// prefill
     #[serde(default)]
@@ -2117,6 +2174,9 @@ pub struct DevFeatures {
     /// folder has no usable file (proven on the RTL8761B only; off: the
     /// folder, else the download offer, as before)
     pub realtek_package_patch: bool,
+    /// Developer > Tools > PC audio link: another PC's audio plays through
+    /// this PC's headphones, sent over the local network
+    pub pc_link: bool,
 }
 
 impl DevFeatures {
@@ -2137,6 +2197,7 @@ impl DevFeatures {
         multi_output: true,
         tray_battery: true,
         realtek_package_patch: true,
+        pc_link: true,
     };
 }
 
@@ -2367,6 +2428,9 @@ pub struct Settings {
     /// Developer > Features: the experimental features developer mode shows
     #[serde(default)]
     pub dev_features: DevFeatures,
+    /// PC audio link (developer mode, DevFeatures::pc_link)
+    #[serde(default)]
+    pub pc_link: PcLinkSettings,
     /// 0 = auto, a Realtek PID, 0xFFFE = not Realtek
     pub bt_chip_pid: u16,
     pub bt_chip_fw_stem: String,
@@ -2419,6 +2483,9 @@ pub struct Settings {
     /// LE Audio stream is set up); only with le_audio_experimental
     #[serde(default)]
     pub le_audio_low_latency: bool,
+    /// Check stereo timing more often for all LC3 unicast streams.
+    #[serde(default)]
+    pub le_fast_realign: bool,
     /// Codecs > "Auto-select the codec with the highest quality", for every
     /// device (on by default): on, every A2DP profile streams as Auto; off,
     /// each with the codec chosen for it (read when the next stream starts)
@@ -2579,6 +2646,9 @@ pub struct Snapshot {
     /// More headphones (developer mode): the ones added, in order
     #[serde(default)]
     pub outputs: Vec<OutputState>,
+    /// PC audio link (developer mode), while its role is not "off"
+    #[serde(default)]
+    pub pc_link: Option<PcLinkState>,
     /// The core runs as a Windows service: its data folder is protected.
     /// `config_dir` and `log_dir` are empty, results name files in the
     /// user's folder (handed over through the session agent), and
@@ -2684,6 +2754,22 @@ pub struct DiagBundle {
     pub bytes: u64,
     /// Files in it
     pub files: u32,
+}
+
+/// A backup of the settings (settings.backup, settings.inspect_backup)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+
+pub struct BackupInfo {
+    /// The version of KikuLink that made it
+    pub app_version: String,
+    /// When it was made: local time, "YYYY-MM-DD HH:MM"
+    pub created: String,
+    /// Files in it (settings, devices, firmware, pairings)
+    pub files: u32,
+    /// Firmware files among them
+    pub firmware: u32,
+    /// Whether the pairings are in it
+    pub pairings: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
@@ -3259,6 +3345,9 @@ pub enum Event {
     /// More headphones: one was added or removed, or its state changed
     /// (state, outputs)
     Outputs(Vec<OutputState>),
+    /// PC audio link turned on or off, or its state changed; about once a
+    /// second while on (state, pc_link)
+    PcLink(Option<PcLinkState>),
     /// The core is shutting down
     Bye,
     /// Service mode: the user chose Exit (app.close, the tray). The UI
@@ -3705,6 +3794,17 @@ pub enum Method {
     /// Developer mode only.
     #[serde(rename = "measure.second_output")]
     MeasureSecondOutput { device: Option<String> },
+    /// -> MeasureMic: the headset microphone mixed straight into the stream
+    /// to the headphones (`on`) at `level_db` (-40..12), or not. Developer
+    /// mode with Features > Measurements only.
+    #[serde(rename = "measure.mic_monitor")]
+    MeasureMicMonitor { on: bool, level_db: i8 },
+    /// -> MeasureMic: a WAV file of the headset microphone (its rate, after
+    /// the pre-gain) in the measurements folder starts (`on`) or ends.
+    /// Error measure.mic_record_failed. Developer mode with Features >
+    /// Measurements only.
+    #[serde(rename = "measure.mic_record")]
+    MeasureMicRecord { on: bool },
     /// -> AuracastReceivers: the saved LE Audio devices an assistant can
     /// tell (`bass` as their GATT services were kept at the last
     /// connection), and what the receivers of the broadcast running (or of
@@ -3749,9 +3849,37 @@ pub enum Method {
         name: Option<String>,
         enabled: bool,
     },
+    /// Turns the Huawei earbuds' low latency of the profile `name` (absent
+    /// as for profile.set_headset_mic) on or off: at each connection from
+    /// now on, and on the earbuds of its running stream at once
+    /// (StreamStatus.buds.low_latency then). Error profile.not_found -> null
+    #[serde(rename = "profile.set_earbuds_low_latency")]
+    ProfileSetEarbudsLowLatency {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        name: Option<String>,
+        on: bool,
+    },
     /// -> SettingsApplied (the settings come back as an event too)
     #[serde(rename = "settings.set")]
     SettingsSet { settings: Box<Settings> },
+    /// Writes a backup to `path` (a .zip the user chose): the settings,
+    /// profiles, saved devices and firmware files, and with `pairings` the
+    /// pairing keys (still encrypted for this Windows user) -> BackupInfo.
+    /// Error settings.backup_failed.
+    #[serde(rename = "settings.backup")]
+    SettingsBackup { path: String, pairings: bool },
+    /// Reads and checks the backup at `path` without changing anything ->
+    /// BackupInfo. Errors settings.backup_invalid (not a backup, or
+    /// damaged), settings.backup_newer (made by a newer version).
+    #[serde(rename = "settings.inspect_backup")]
+    SettingsInspectBackup { path: String },
+    /// Restores the backup at `path`: checked as settings.inspect_backup,
+    /// then the core stops (streaming stops), writes the files and starts
+    /// again; the window reconnects -> null. Pairings that are not in the
+    /// backup stay as they are.
+    #[serde(rename = "settings.restore")]
+    SettingsRestore { path: String },
     /// Every setting back to its default (Settings > Reset settings): the
     /// interface language and the finished setup stay, and a running
     /// stream stops first. Profiles, pairings and devices are kept.
@@ -3947,7 +4075,8 @@ pub enum Method {
     /// "aptxhd", "aptxll", "faststream", "opus", "opus05", "ssc"; SBC
     /// always); absent: all but "opus". Others while on start the tool
     /// again with them.
-    /// -> SinkState. Errors developer_only, bad_params (a codec the tool
+    /// -> SinkState. Errors developer_only (also without Features > A2DP
+    /// sink), bad_params (a codec the tool
     /// does not offer); sink.failed with error.sink_adapter_unavailable or
     /// error.sink_adapter_in_use.
     #[serde(rename = "sink.start")]
@@ -3967,6 +4096,56 @@ pub enum Method {
     /// -> SinkState | null (off)
     #[serde(rename = "sink.status")]
     SinkStatus,
+    /// PC audio link (developer mode, DevFeatures::pc_link): asks the local
+    /// networks for receiving PCs (a UDP broadcast on PcLinkSettings::port,
+    /// IPv4 and IPv6, about 1.5 s), and `host` (an address or name) too
+    /// when given. In any role; while the link is on, PcLinkState::found
+    /// and `scanning` follow it. -> PcLinkFound[]. Errors developer_only.
+    #[serde(rename = "pc_link.scan")]
+    PcLinkScan {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        host: Option<String>,
+    },
+    /// Receiving PC: opens pairing for PC_LINK_PAIRING_SECONDS with a new
+    /// random 6-digit code (an open one is replaced). It closes by itself
+    /// after a PC paired, after 3 wrong codes, or when its time is up. The
+    /// code is in this answer only (never in the state, which every client
+    /// reads): PcLinkState::pairing shows that pairing is open, its time
+    /// and the wrong codes. -> PcLinkPairingCode.
+    /// Errors developer_only, pc_link.not_receiving (the role is not
+    /// "receive", or the link does not run).
+    #[serde(rename = "pc_link.pairing_open")]
+    PcLinkPairingOpen,
+    /// Receiving PC: closes pairing -> null
+    #[serde(rename = "pc_link.pairing_close")]
+    PcLinkPairingClose,
+    /// Sending PC: pairs with the receiving PC `id` (PcLinkFound::id) using
+    /// the `code` it shows; `host`: its address or name when it was typed
+    /// (else where pc_link.scan found it). Answered when done, within 15 s;
+    /// PcLinkState::pair_progress shows it meanwhile. On success the PC is
+    /// added to PcLinkSettings::paired (replacing an older pairing with
+    /// it) and becomes `send_to` when none was chosen. -> PcLinkPaired.
+    /// Errors developer_only, pc_link.bad_code (not six digits),
+    /// pc_link.wrong_code, pc_link.pairing_closed (not open there, timed
+    /// out, or closed after 3 wrong codes), pc_link.not_found (not found on
+    /// the network), pc_link.no_answer, pc_link.busy (it is pairing with
+    /// other PCs), pc_link.mismatch (its key confirmation failed), each
+    /// with the error.pc_link_* message of the same name.
+    #[serde(rename = "pc_link.pair")]
+    PcLinkPair {
+        id: String,
+        code: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        host: Option<String>,
+    },
+    /// Forgets the paired PC `id` on this PC (its key is deleted): it is
+    /// removed from PcLinkSettings::paired (and from `send_to`); a session
+    /// with it ends at once. The other PC keeps its side until it forgets
+    /// too. An unknown id changes nothing. -> null
+    #[serde(rename = "pc_link.forget")]
+    PcLinkForget { id: String },
     /// More headphones (developer mode): `address` plays the stream's audio
     /// too, beside the stream's headphones, connected while a stream runs
     /// (at most 3) -> OutputState[]. Errors developer_only, outputs.full
@@ -4418,6 +4597,232 @@ pub struct FlowStepView {
     #[ts(optional = nullable, type = "number | null")]
     #[serde(default)]
     pub time_ms: Option<u64>,
+}
+
+// ---------------------------------------------------------------------------
+// PC audio link
+// ---------------------------------------------------------------------------
+
+/// The UDP port of the PC audio link unless the user sets another
+pub const PC_LINK_PORT: u16 = 51210;
+
+/// The most PCs that send to one receiving PC at a time
+pub const PC_LINK_MAX_PEERS: usize = 4;
+
+/// How long pairing stays open on the receiving PC (seconds)
+pub const PC_LINK_PAIRING_SECONDS: u32 = 120;
+
+/// PC audio link (developer mode): one PC sends what it plays to another PC
+/// over the local network, and that PC plays it through its headphones.
+/// The PCs pair once (the receiving PC shows a 6-digit code, the sending
+/// PC types it); only paired PCs are heard, and every packet is encrypted.
+/// A settings.json of an older version (without the fields below, or
+/// without `pc_link`) loads with their defaults.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct PcLinkSettings {
+    /// "off"; "send": this PC's audio goes to the paired PC `send_to`;
+    /// "receive": the audio paired PCs send plays on this PC
+    pub role: String,
+    /// send: the receiving PC's address (IPv4 or IPv6) or name, typed by
+    /// the user: used instead of finding `send_to` on the network; "" finds
+    /// it (pc_link.scan's discovery, again whenever it stops answering)
+    pub host: String,
+    /// The UDP port: send: the receiving PC's, receive: the one listened on
+    /// (discovery and pairing use it too)
+    pub port: u16,
+    /// The PCs paired with this one, oldest first. A pairing works both
+    /// ways round (either PC may send later). Written by the core only:
+    /// after pc_link.pair on the sending PC, after a PC paired while
+    /// pairing was open on this one, and by pc_link.forget; settings.set
+    /// keeps the core's list whatever it carries. The keys are never here
+    /// (nor anywhere in IPC): the core keeps them apart, protected for this
+    /// Windows user.
+    pub paired: Vec<PcLinkPaired>,
+    /// send: the paired PC (PcLinkPaired::id) this PC sends to; "" none
+    /// chosen yet (error.pc_link_not_paired)
+    pub send_to: String,
+    /// send: the receiving PC's headset microphone plays on this PC
+    pub mic: bool,
+    /// send: where it plays: a Windows output's id (a virtual cable, so
+    /// that apps on this PC can record it); "" Windows' default output
+    pub mic_output: String,
+}
+
+impl Default for PcLinkSettings {
+    fn default() -> Self {
+        PcLinkSettings {
+            role: "off".into(),
+            host: String::new(),
+            port: PC_LINK_PORT,
+            paired: Vec::new(),
+            send_to: String::new(),
+            mic: false,
+            mic_output: String::new(),
+        }
+    }
+}
+
+/// A PC paired with this one (PcLinkSettings::paired)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct PcLinkPaired {
+    /// Its install id: 32 lowercase hex digits
+    pub id: String,
+    /// Its computer name when it paired
+    pub name: String,
+}
+
+/// A receiving PC that answered pc_link.scan (PcLinkState::found)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct PcLinkFound {
+    /// Its install id: 32 lowercase hex digits
+    pub id: String,
+    /// Its computer name, as it says
+    pub name: String,
+    /// The address it answered from (IPv4 or IPv6, without the port)
+    pub address: String,
+    /// It is in PcLinkSettings::paired
+    pub paired: bool,
+    /// Pairing is open there now: pc_link.pair with its code works
+    pub pairing_open: bool,
+}
+
+/// Pairing is open on this (receiving) PC (PcLinkState::pairing): no code
+/// here, the state goes to every client
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct PcLinkPairingOpen {
+    /// Seconds until pairing closes by itself (from PC_LINK_PAIRING_SECONDS)
+    pub seconds_left: u32,
+    /// Wrong codes tried so far (pairing closes at 3, with
+    /// error.pc_link_pairing_attempts)
+    pub failures: u32,
+}
+
+/// The answer of pc_link.pairing_open: the code for the client that opened
+/// pairing
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct PcLinkPairingCode {
+    /// Six digits, to be typed on the sending PC
+    pub code: String,
+    /// Seconds until pairing closes by itself (from PC_LINK_PAIRING_SECONDS)
+    pub seconds_left: u32,
+    /// Wrong codes tried so far (pairing closes at 3, with
+    /// error.pc_link_pairing_attempts)
+    pub failures: u32,
+}
+
+/// The last pairing, on either PC (PcLinkState::pair_progress): while it
+/// runs and after it ended, until the next one or the role changes
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct PcLinkPairProgress {
+    /// The other PC's install id (32 hex digits) and name ("" until known)
+    pub id: String,
+    pub name: String,
+    /// "pairing" (sending PC: pc_link.pair runs), "paired" or "failed"
+    pub status: String,
+    /// "failed": why (error.pc_link_*: wrong code, pairing closed or timed
+    /// out, no answer, busy, mismatch)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub error: Option<Msg>,
+}
+
+/// PC audio link while its role is "send" or "receive" (Snapshot::pc_link,
+/// Event::PcLink)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct PcLinkState {
+    /// "send" or "receive"
+    pub role: String,
+    /// Why it does not run (error.pc_link_*: the port is taken, the
+    /// address does not resolve, no audio to capture; send: no paired PC
+    /// chosen (not_paired), the paired PC not found on the network
+    /// (not_found), found but it does not accept this PC (not_accepted));
+    /// None: it runs
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub error: Option<Msg>,
+    /// send: the receiving PC answered within the last 3 seconds
+    #[serde(default)]
+    pub answered: bool,
+    /// send: packets sent, and those of them the receiving PC reported as
+    /// not arrived
+    #[ts(type = "number")]
+    #[serde(default)]
+    pub packets: u64,
+    #[ts(type = "number")]
+    #[serde(default)]
+    pub lost: u64,
+    /// receive: the PCs sending now (at most PC_LINK_MAX_PEERS)
+    #[serde(default)]
+    pub peers: Vec<PcLinkPeer>,
+    /// receive: the stream's source is the PC audio link, so the first
+    /// peer's audio goes straight into the stream; false: every peer plays
+    /// on Windows' default output
+    #[serde(default)]
+    pub direct: bool,
+    /// send: the paired PC sent to (PcLinkSettings::send_to) has set up a
+    /// session with this one: it accepts this PC. False while it is being
+    /// looked for or does not answer.
+    #[serde(default)]
+    pub connected: bool,
+    /// send: where that PC was found ("" not yet; the typed host when set)
+    #[serde(default)]
+    pub target_address: String,
+    /// send: a pc_link.scan runs
+    #[serde(default)]
+    pub scanning: bool,
+    /// send: the receiving PCs the last pc_link.scan found (paired or not),
+    /// in the order they answered
+    #[serde(default)]
+    pub found: Vec<PcLinkFound>,
+    /// receive: pairing is open: its time and the wrong codes (the code is
+    /// only in the answer of pc_link.pairing_open); None: closed
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub pairing: Option<PcLinkPairingOpen>,
+    /// The last pairing, on either PC: running, done or failed
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub pair_progress: Option<PcLinkPairProgress>,
+    /// send: the receiving PC's microphone arrives (within the last second;
+    /// PcLinkSettings::mic on)
+    #[serde(default)]
+    pub mic_arriving: bool,
+    /// send: microphone packets arrived, and lost on the way
+    #[ts(type = "number")]
+    #[serde(default)]
+    pub mic_packets: u64,
+    #[ts(type = "number")]
+    #[serde(default)]
+    pub mic_lost: u64,
+    /// send: why the microphone does not play here (error.pc_link_mic_*:
+    /// its output is missing); None: it plays, or it is off. Apart from
+    /// `error`: the audio still goes out.
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub mic_error: Option<Msg>,
+}
+
+/// A PC that sends its audio to this one (PcLinkState::peers)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct PcLinkPeer {
+    /// Its install id (32 hex digits): one of PcLinkSettings::paired
+    #[serde(default)]
+    pub id: String,
+    /// The name the sending PC gave (its computer name), "" before it did
+    pub name: String,
+    /// Audio packets arrived, and lost on the way (sequence gaps)
+    #[ts(type = "number")]
+    pub packets: u64,
+    #[ts(type = "number")]
+    pub lost: u64,
+    /// Its audio is playing: in the stream (the first peer while `direct`)
+    /// or on Windows' default output
+    pub playing: bool,
+    /// It asked for the headset microphone and gets it (the headset's
+    /// microphone is open for it)
+    #[serde(default)]
+    pub mic: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -5252,6 +5657,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pc_link_settings_of_the_first_version_still_load() {
+        let old: PcLinkSettings =
+            serde_json::from_value(serde_json::json!({"role": "send", "host": "pc2", "port": 50000})).unwrap();
+        assert_eq!(
+            old,
+            PcLinkSettings { role: "send".into(), host: "pc2".into(), port: 50000, ..PcLinkSettings::default() }
+        );
+        assert!(old.paired.is_empty() && old.send_to.is_empty() && !old.mic && old.mic_output.is_empty());
+        // Peers and states of the first version too
+        let peer: PcLinkPeer =
+            serde_json::from_value(serde_json::json!({"name": "A", "packets": 1, "lost": 0, "playing": true})).unwrap();
+        assert!(peer.id.is_empty() && !peer.mic);
+        let state: PcLinkState = serde_json::from_value(serde_json::json!({"role": "receive"})).unwrap();
+        assert!(state.found.is_empty() && state.pairing.is_none() && state.pair_progress.is_none());
+    }
+
+    #[test]
     fn mic_processing_reads_the_old_noise_suppression_switch() {
         let read = |j: serde_json::Value| serde_json::from_value::<MicProcessing>(j).unwrap();
         // Switched off: the strength is 0 whatever was saved
@@ -5355,6 +5777,10 @@ mod tests {
         assert_eq!(
             m(serde_json::json!({"method": "profile.set_media_eq", "params": {"enabled": false}})).unwrap(),
             Method::ProfileSetMediaEq { name: None, enabled: false }
+        );
+        assert_eq!(
+            m(serde_json::json!({"method": "profile.set_earbuds_low_latency", "params": {"on": true}})).unwrap(),
+            Method::ProfileSetEarbudsLowLatency { name: None, on: true }
         );
         assert_eq!(
             m(serde_json::json!({"method": "stream.volume_step", "params": {"delta": -8}})).unwrap(),
@@ -5554,6 +5980,7 @@ mod tests {
             hid_health: None,
             sink: None,
             outputs: Vec::new(),
+            pc_link: None,
             service_mode: false,
             wireless_audit: None,
             secondary_streams: Vec::new(),

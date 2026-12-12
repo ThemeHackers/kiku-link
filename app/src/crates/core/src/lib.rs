@@ -35,6 +35,8 @@ mod mic_test;
 pub mod migrate;
 pub mod multi_out;
 pub mod paths;
+pub mod pc_link;
+pub mod pc_link_keys;
 pub mod profiles;
 mod service;
 pub mod service_data;

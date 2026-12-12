@@ -27,6 +27,7 @@
 #![forbid(unsafe_code)]
 
 pub mod decoder;
+pub mod mic;
 pub mod mono;
 pub mod tuning;
 

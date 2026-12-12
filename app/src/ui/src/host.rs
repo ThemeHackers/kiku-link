@@ -2,7 +2,7 @@
 //! pages and folders, saving a file, the in-app update, the service add-on;
 //! and the connection of ui-host as the store's transport.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, ClipboardItem, Entity, Global, Task};
@@ -377,6 +377,20 @@ pub fn autoeq_profile(rel_path: String, url: String, cx: &App) -> Task<Result<St
 pub fn restart_ui(cx: &mut App) {
     ui_host::recovery::schedule_user_relaunch(Vec::new());
     cx.quit();
+}
+
+/// Asks where a settings backup goes (Save As, `name` suggested) -> the
+/// path, None when cancelled; the error's text when the dialog failed
+pub fn pick_backup_save_path(name: &str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+    let rx = ui_host::shell::pick_save_path(crate::windows::main_hwnd(cx), name.to_owned(), "zip");
+    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
+}
+
+/// Asks for a settings backup to restore (Open, .zip files) -> its path,
+/// None when cancelled
+pub fn pick_backup_open_path(cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+    let rx = ui_host::shell::pick_open_path(crate::windows::main_hwnd(cx), "zip");
+    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
 }
 
 /// Puts `text` on the clipboard

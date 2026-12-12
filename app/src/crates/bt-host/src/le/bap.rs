@@ -416,8 +416,8 @@ static CIG_OVERRIDES: std::sync::Mutex<CigOverrides> = std::sync::Mutex::new(Cig
     interleaved: false,
 });
 
-/// Developer > Debug's jitter buffer margin (sets over the controller
-/// queue at the start); u8::MAX: the default
+/// Developer > Debug's jitter buffer margin (sets over the prefill
+/// base at the start); u8::MAX: the default
 static BUFFER_MARGIN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
 
 /// Sets the jitter buffer margin of the next LE Audio stream (unicast and
@@ -447,6 +447,27 @@ pub(crate) fn game_mode() -> bool {
     GAME_MODE.load(std::sync::atomic::Ordering::Acquire)
 }
 
+/// Game Mode's microphone: 0 off, else 1 + the octets per SDU asked for
+/// (1: the presets' own, the default)
+static GAME_MIC: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
+
+/// Lets the next Game Mode streams take the headset's game codec
+/// microphone (on by default; game_codec.json can turn it off): `octets`
+/// per SDU, 0 for the presets' own (le_audio::presets::game_mic_presets)
+pub fn set_game_mic(on: bool, octets: u16) {
+    let v = if on { octets.saturating_add(1) } else { 0 };
+    GAME_MIC.store(v, std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_game_mic`]'s value: the octets asked for (0: the presets' own),
+/// None when off
+pub fn game_mic() -> Option<u16> {
+    match GAME_MIC.load(std::sync::atomic::Ordering::Acquire) {
+        0 => None,
+        v => Some(v - 1),
+    }
+}
+
 /// Game Mode's flush timeout C->P (ISO intervals an SDU may be sent in);
 /// 0: [`GAME_FLUSH_TIMEOUT_DEFAULT`]
 static GAME_FLUSH_TIMEOUT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -472,6 +493,16 @@ pub(crate) fn game_flush_timeout() -> u8 {
 
 /// Developer > Debug: a CIS a frame behind the others is left as it is
 static REALIGN_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FAST_REALIGN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Use shorter CIS alignment windows, including during playback.
+pub fn set_fast_realign(enabled: bool) {
+    FAST_REALIGN.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn fast_realign() -> bool {
+    FAST_REALIGN.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Turns the realignment of a CIS that plays a frame behind the others off
 /// (true) or on again (the default); followed while a stream runs
@@ -482,23 +513,6 @@ pub fn set_realign_off(off: bool) {
 /// [`set_realign_off`]'s value
 pub(crate) fn realign_off() -> bool {
     REALIGN_OFF.load(std::sync::atomic::Ordering::Acquire)
-}
-
-/// Developer > Debug: the unicast jitter buffer covers the sender's lead,
-/// not the controller's queue
-static SHORT_PREFILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The next unicast stream's jitter buffer covers the CIS sender's lead
-/// (true) or the SDUs the controller queues per CIS (the default). They
-/// differ where the controller queues more than the lead: a MediaTek
-/// controller's 12 SDUs per CIS, 100 ms more audio held back
-pub fn set_short_prefill(on: bool) {
-    SHORT_PREFILL.store(on, std::sync::atomic::Ordering::Release);
-}
-
-/// [`set_short_prefill`]'s value
-pub(crate) fn short_prefill() -> bool {
-    SHORT_PREFILL.load(std::sync::atomic::Ordering::Acquire)
 }
 
 /// Developer > Debug: the SDU sets the CIS sender runs ahead of real time;

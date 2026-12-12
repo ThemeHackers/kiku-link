@@ -5,6 +5,7 @@ import type { DevFeatures } from "./DevFeatures";
 import type { DevLog } from "./DevLog";
 import type { DevOverrides } from "./DevOverrides";
 import type { DeviceModes } from "./DeviceModes";
+import type { PcLinkSettings } from "./PcLinkSettings";
 import type { ProcessPriority } from "./ProcessPriority";
 import type { SharedRadioPeer } from "./SharedRadioPeer";
 import type { VendorOverride } from "./VendorOverride";
@@ -249,6 +250,10 @@ dev_debug: DevDebug,
  */
 dev_features: DevFeatures, 
 /**
+ * PC audio link (developer mode, DevFeatures::pc_link)
+ */
+pc_link: PcLinkSettings, 
+/**
  * 0 = auto, a Realtek PID, 0xFFFE = not Realtek
  */
 bt_chip_pid: number, bt_chip_fw_stem: string, 
@@ -311,6 +316,10 @@ hearing_aids: boolean,
  * LE Audio stream is set up); only with le_audio_experimental
  */
 le_audio_low_latency: boolean, 
+/**
+ * Check stereo timing more often for all LC3 unicast streams.
+ */
+le_fast_realign: boolean, 
 /**
  * Codecs > "Auto-select the codec with the highest quality", for every
  * device (on by default): on, every A2DP profile streams as Auto; off,

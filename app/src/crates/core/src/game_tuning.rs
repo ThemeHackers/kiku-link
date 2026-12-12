@@ -10,6 +10,15 @@
 //! low on average on real headphones); "filters": "measured" (default) or
 //! "fitted" (the earlier joint-stereo analysis filters). No file, or a field
 //! left out: the default.
+//!
+//! The headset's game codec microphone, planned next to Game Mode with the
+//! headset microphone on (16 kHz, the sink's SDU interval; both forms, 5 ms
+//! next to joint stereo and 6.25 ms next to the earbuds' form, decoded to
+//! the microphone's output): on by default, "microphone": false leaves it
+//! out (the stream then falls back to LC3 with the microphone);
+//! "mic_dump": true (or "microphone": true, as before) records its SDUs
+//! raw into the logs folder (game-mic-*.bin); "mic_octets": octets per SDU
+//! (default 50 at 6.25 ms, 40 at 5 ms).
 
 use std::path::Path;
 use std::sync::Once;
@@ -22,6 +31,9 @@ use serde::Deserialize;
 struct Tuning {
     quantiser: Option<String>,
     filters: Option<String>,
+    microphone: Option<bool>,
+    mic_dump: bool,
+    mic_octets: u16,
 }
 
 /// The file in the configuration folder (logged by this name only: the
@@ -90,4 +102,14 @@ fn apply(path: &Path, exists: bool) {
     let filters = pick(&tuning.filters, "measured", "fitted");
     pipeline::set_game_tuning(quantiser == "floor", filters == "fitted");
     tracing::info!("Game Mode encoder: quantiser {quantiser}, filters {filters} (game_codec.json)");
+    let mic = tuning.microphone != Some(false);
+    let dump = mic && (tuning.mic_dump || tuning.microphone == Some(true));
+    bt_host::set_game_mic(mic, tuning.mic_octets);
+    pipeline::le_rx::set_game_mic_dump(dump.then(|| crate::paths::log_dir(&crate::paths::config_dir())));
+    tracing::info!(
+        "Game Mode microphone: {}, {} octets{} (game_codec.json)",
+        if mic { "on" } else { "off" },
+        if tuning.mic_octets == 0 { "the presets'".to_string() } else { tuning.mic_octets.to_string() },
+        if dump { ", raw SDUs to the logs folder" } else { "" }
+    );
 }

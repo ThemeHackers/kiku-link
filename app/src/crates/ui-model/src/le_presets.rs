@@ -137,7 +137,7 @@ pub fn choices(device: &Device) -> (Vec<&'static str>, Vec<&'static str>, bool) 
 /// The call codec cards with their own microphone adjustments and EQ
 /// (Profile.call_mic_processing, call_media_eq): the classic voice codecs,
 /// then LE Audio's cards
-pub const CALL_CARDS: [&str; 5] = ["cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll"];
+pub const CALL_CARDS: [&str; 6] = ["cvsd", "msbc", "lc3_swb", "lc3", "lc3_ll", "game"];
 
 /// The call codec card a voice link uses (as the core's
 /// Profile::call_card): the classic link's codec, LE Audio's card
@@ -145,16 +145,36 @@ pub fn call_card(p: &Profile, voice: &ipc::VoiceStatus) -> String {
     if voice.link == "le" { card_of(p).to_owned() } else { voice.codec.clone() }
 }
 
-/// The LE card a profile has chosen: "lc3_ll" with GMAP low latency, else
-/// "lc3". A fixed preset is a developer override, not a card of its own.
+/// The LE card a profile has chosen: "game" with Game Mode, "lc3_ll" with
+/// GMAP low latency, else "lc3". A fixed preset is a developer override,
+/// not a card of its own.
 pub fn card_of(p: &Profile) -> &'static str {
-    if p.le_low_latency { "lc3_ll" } else { "lc3" }
+    if p.le_game {
+        "game"
+    } else if p.le_low_latency {
+        "lc3_ll"
+    } else {
+        "lc3"
+    }
 }
 
 /// `p` with the LE card `id` chosen
 pub fn choose_card(p: &mut Profile, id: &str) {
     p.le_low_latency = id == "lc3_ll";
+    p.le_game = id == "game";
     p.mic_rate = 0;
+    // Game Mode chosen by its preset (the LC3 cards' Developer tab, before
+    // its card): an LC3 card is LC3 again
+    if !p.le_game && p.le_preset == GAME {
+        p.le_preset.clear();
+    }
+}
+
+/// The LE card `id` is offered: Game Mode's (the vendor game codec,
+/// experimental) only while Developer > Game Mode is on, or when it is the
+/// one `chosen`
+pub fn card_offered(settings: &ipc::Settings, id: &str, chosen: &str) -> bool {
+    id != "game" || id == chosen || (settings.developer_mode && settings.dev_debug.le_game_mode)
 }
 
 #[cfg(test)]
@@ -201,5 +221,11 @@ mod tests {
         assert_eq!((p.le_low_latency, p.mic_rate, card_of(&p)), (true, 0, "lc3_ll"));
         choose_card(&mut p, "lc3");
         assert_eq!((p.le_low_latency, card_of(&p)), (false, "lc3"));
+        p.le_preset = GAME.into();
+        choose_card(&mut p, "game");
+        assert_eq!((p.le_low_latency, p.le_game, card_of(&p)), (false, true, "game"));
+        assert_eq!(p.le_preset, GAME);
+        choose_card(&mut p, "lc3_ll");
+        assert_eq!((p.le_game, card_of(&p), p.le_preset.as_str()), (false, "lc3_ll", ""));
     }
 }

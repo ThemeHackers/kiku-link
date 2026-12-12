@@ -27,16 +27,21 @@ Ferramentas para testar dispositivos, ajustar a conexão e verificar o que o Kik
 
 - a tela [Desenvolvedor](#developer)
 - a **Configuração de quadros** do SBC nas configurações do codec (consulte [Opções de codec](#developer-codec-options))
-- o codec **Opus (PipeWire)**
-- as chaves de pareamento na etiqueta **Serviços** em **Dispositivos de áudio** (consulte [Serviços e chaves de pareamento](#shared-pairing))
-- **Ler informações do chip** em **Adaptadores** (consulte [Chip](#developer-chip))
 - mais detalhes no registro
+
+Estes itens também precisam da opção correspondente ativada em **Desenvolvedor > Recursos**:
+
+- o codec **Opus (PipeWire)**: **Codec Opus (PipeWire)**
+- a etiqueta **Serviços** em **Dispositivos de áudio** e as chaves de pareamento da etiqueta: **Mostrar serviços** e **Mostrar chaves de pareamento** (consulte [Serviços e chaves de pareamento](#shared-pairing))
+- **Ler informações do chip** em **Adaptadores**: **Ferramentas do chip e adaptadores incompatíveis** (consulte [Chip](#developer-chip))
 
 ## Desenvolvedor {#developer}
 
-A tela **Desenvolvedor** serve para testar dispositivos e solucionar problemas. Algumas configurações da tela funcionam apenas com determinados dispositivos. A tela tem sete guias.
+A tela **Desenvolvedor** serve para testar dispositivos e solucionar problemas. Algumas configurações da tela funcionam apenas com determinados dispositivos. A tela tem quatro guias: **Recursos**, **Codecs**, **Registro de eventos** e **Depuração**. As ferramentas que você ativa em **Recursos** aparecem na tela **Ferramentas**.
 
-### Configurações do aplicativo {#developer-app-settings}
+### Recursos {#developer-app-settings}
+
+**Recursos** ativa ou desativa cada recurso de desenvolvedor. Um recurso desativado fica oculto e não é usado.
 
 | Configuração | O que faz | Padrão |
 |:-------------|:----------|:-------|
@@ -45,7 +50,11 @@ A tela **Desenvolvedor** serve para testar dispositivos e solucionar problemas. 
 | **Ocultar o aviso sobre dispositivos de áudio virtuais** | Remove o aviso de que falta um cabo da VB-Audio (consulte [Cabos virtuais](usage#virtual-cables)) | Desativado |
 | **Incluir versões alfa na busca por atualizações** | Oferece também as versões alfa: compilações entre duas versões beta, por exemplo com suporte a novos chips, lançadas com mais frequência e menos testadas | Ativado nas versões alfa |
 
+As outras opções ativam recursos descritos nesta página: Crossfeed, Combinado, Opus (PipeWire), serviços e chaves de pareamento, as ferramentas do chip e cada ferramenta da tela **Ferramentas**.
+
 ### Configurações de codecs {#developer-codec-settings}
+
+Na guia **Codecs**, em **Configurações de codecs**:
 
 - Opções para descobrir por que um dispositivo fica sem som: bit marcador RTP, registro dos primeiros pacotes de mídia, configuração do AAC e opções do codificador.
 - O **Tamanho máximo do pacote de mídia** de cada dispositivo salvo (consulte [Tamanho máximo do pacote de mídia](#max-packet)).
@@ -70,7 +79,7 @@ Todas essas opções vêm desativadas por padrão e entram em vigor quando a pr�
 
 ### Fabricantes {#developer-vendors}
 
-Em Fabricantes, você define se o KikuLink usa os protocolos próprios dos fones: Huawei para LDAC, OPPO para Hi-Res, vivo para LE Audio e AirPods para bateria e controle de ruído (consulte [Codecs](usage#codecs)).
+Na guia **Codecs**, em **Fabricantes**, você define se o KikuLink usa os protocolos próprios dos fones: Huawei para LDAC e baixa latência, OPPO para Hi-Res, vivo para LE Audio e AirPods para bateria e controle de ruído (consulte [Codecs](usage#codecs)).
 
 - Cada fabricante tem **Protocolo do fabricante**:
   - **Automático** (o padrão): fones que se identificam como desse fabricante, seja qual for o nome deles
@@ -97,16 +106,17 @@ Desativar o modo de desenvolvedor restaura os padrões.
 
 ### Teste com receptor remoto {#developer-receiver}
 
-Transmite para o receptor de medição em outro PC e compara o que foi enviado com o que chegou (consulte [Teste com receptor remoto](#receiver)).
+Uma ferramenta da tela **Ferramentas**, disponível com **Desenvolvedor > Recursos > Teste com receptor remoto** ativado. A ferramenta transmite para o receptor de medição em outro PC e compara o que foi enviado com o que chegou (consulte [Teste com receptor remoto](#receiver)).
 
 ### Chip {#developer-chip}
 
+- Uma ferramenta da tela **Ferramentas**, disponível com **Desenvolvedor > Recursos > Ferramentas do chip e adaptadores incompatíveis** ativado.
 - Executa um script do chip em um adaptador com WinUSB: solicitações ao chip, digitadas ou carregadas de um arquivo.
-- A guia é para quem está adicionando suporte a um chip (consulte [Adicionar suporte a chips](chip-support#chip-scripts)).
+- A ferramenta é para quem está adicionando suporte a um chip (consulte [Adicionar suporte a chips](chip-support#chip-scripts)).
 - As linhas que podem alterar o chip só são executadas depois que você clica em **Executá-las**.
 - Para isso, o Bluetooth para e reinicia na próxima vez que for necessário.
 
-Em **Adaptadores**, o modo de desenvolvedor também adiciona:
+Com a mesma opção ativada, **Adaptadores** também oferece:
 
 - **Ler informações do chip**, em um adaptador com WinUSB: salva em `logs\probe\` as respostas do chip a alguns comandos de leitura, para quem está adicionando suporte ao chip. Para isso, o Bluetooth para e reinicia na próxima vez que for necessário. Em seguida, **Relatar no GitHub** abre uma issue com essas informações já preenchidas.
 - WinUSB para um adaptador que o KikuLink não consegue usar (consulte [Adaptadores que o KikuLink não consegue usar](usage#unsupported-adapters)).
@@ -136,17 +146,16 @@ Experimentos, todos desativados por padrão. Em **Chaves de pareamento e Windows
 
 ### aptX Adaptive: Sincronizado pela fonte {#aptx-adaptive-source-timed}
 
-A opção **Sincronizado pela fonte**, nas configurações do aptX Adaptive e do aptX Adaptive LL, exige o modo de desenvolvedor.
+A opção **Sincronizado pela fonte** fica nas configurações do aptX Adaptive e do aptX Adaptive LL. Ela não exige o modo de desenvolvedor.
 
 - A opção é para fones que ficam sem som com aptX Adaptive, como o Bose QC Ultra Headphones.
 - O KikuLink marca cada pacote com o momento em que ele deve ser reproduzido, de acordo com o relógio do adaptador Bluetooth.
 - O adaptador precisa conseguir informar esse relógio. Se não conseguir, a transmissão não começa e o registro informa o motivo.
-- Sua escolha fica salva, mas não é usada enquanto o modo de desenvolvedor estiver desativado.
 
 ### Opus (PipeWire) {#opus-pipewire}
 
-- O cartão **Opus (PipeWire)** é o codec Opus 05 do PipeWire, para receptores PipeWire. O cartão aparece apenas no modo de desenvolvedor.
-- O KikuLink usa o Opus 05 apenas quando você o escolhe, seja qual for a posição do cartão. Sem o modo de desenvolvedor, o Opus 05 não é usado, mesmo quando escolhido.
+- O cartão **Opus (PipeWire)** é o codec Opus 05 do PipeWire, para receptores PipeWire. O cartão aparece apenas com **Desenvolvedor > Recursos > Codec Opus (PipeWire)** ativado.
+- O KikuLink usa o Opus 05 apenas quando você o escolhe, seja qual for a posição do cartão. Com essa opção desativada, o Opus 05 não é usado, mesmo quando escolhido.
 
 #### Detalhes do Opus 05 {#opus-05}
 
@@ -155,7 +164,7 @@ O Opus 05 é o codec de fabricante Opus A2DP próprio do PipeWire (ID de fabrica
 - O KikuLink envia apenas música estéreo (sem 5.1 / 7.1 e sem canal de retorno).
 - 48 kHz, quadros de 10 ms (20 ms se o receptor só aceitar esse valor).
 - O mesmo codificador libopus e as mesmas taxas de bits do Opus, limitadas ao máximo do receptor.
-- A seleção automática nunca escolhe esse codec. Escolha-o em **Codecs** (modo de desenvolvedor) ou com `-c opus05`.
+- A seleção automática nunca escolhe esse codec. Escolha-o em **Codecs** (com a opção ativada) ou com `-c opus05`.
 - O Opus 05 passa no teste de ponta a ponta com um receptor virtual que oferece os recursos do PipeWire, mas ainda não foi testado com um receptor PipeWire real.
 
 | Ubuntu | PipeWire | Decodifica |
@@ -194,7 +203,7 @@ Como receptor A2DP, o PipeWire decodifica o Opus 05 desde a versão 0.3.57 e o O
 
 ### Crossfeed {#crossfeed}
 
-No modo de desenvolvedor, cada dispositivo em **Dispositivos de áudio** tem a configuração **Crossfeed** abaixo de **Equalizador**. Com ela, os fones soam mais como alto-falantes: abaixo da frequência da predefinição, cada ouvido também recebe um pouco do outro canal.
+Com **Desenvolvedor > Recursos > Crossfeed** ativado, cada dispositivo em **Dispositivos de áudio** tem a configuração **Crossfeed** abaixo de **Equalizador**. Com ela, os fones soam mais como alto-falantes: abaixo da frequência da predefinição, cada ouvido também recebe um pouco do outro canal.
 
 - As predefinições vêm do bs2b: **Padrão** (700 Hz, 4,5 dB), **Chu Moy** (700 Hz, 6 dB) e **Jan Meier** (650 Hz, 9,5 dB).
 - **Muito forte** (1000 Hz, 2 dB) e **Forte** (700 Hz, 3 dB) misturam mais do outro canal do que qualquer predefinição do bs2b.
@@ -212,7 +221,7 @@ O modo **Ativado** do microfone mantém o microfone aberto. Assim, um aplicativo
 
 ### Todos os dispositivos de áudio nas listas de fontes {#every-audio-device}
 
-Com **Desenvolvedor > Configurações do aplicativo > Mostrar todos os dispositivos de áudio nas listas de fontes** ativado, as listas **Fonte de saída** e **Fonte de entrada** oferecem todos os dispositivos:
+Com **Desenvolvedor > Recursos > Mostrar todos os dispositivos de áudio nas listas de fontes** ativado, as listas **Fonte de saída** e **Fonte de entrada** oferecem todos os dispositivos:
 
 - As saídas sem lado de gravação (alto-falantes etc.) aparecem em **Monitoramento**, já que só reproduzem o microfone.
 - O cabo de 16 canais do VB-CABLE aparece como *CABLE Output · CABLE In 16ch*: primeiro o lado de gravação compartilhado, depois o nome do próprio cabo.
@@ -220,7 +229,7 @@ Com **Desenvolvedor > Configurações do aplicativo > Mostrar todos os dispositi
 
 ### Mixer de volume e silenciamento da saída {#volume-mixer}
 
-Com **Desenvolvedor > Configurações do aplicativo > Usar o mixer de volume** ativado, o KikuLink pode silenciar a saída do PC e ajustar o volume de cada aplicativo.
+Com **Desenvolvedor > Recursos > Usar o mixer de volume** ativado, o KikuLink pode silenciar a saída do PC e ajustar o volume de cada aplicativo.
 
 - **Silenciar a saída padrão do Windows enquanto conectado** (na tela **Mixer de volume**; desativado por padrão) silencia esse dispositivo durante a transmissão e reativa o som quando a transmissão termina.
   - O silenciamento vale para todas as fontes de captura, exceto o tom de teste.
@@ -240,9 +249,10 @@ Se o KikuLink for encerrado inesperadamente, o dispositivo continua silenciado. 
 
 **Tamanho máximo do pacote de mídia** define o limite de dados de áudio em cada pacote Bluetooth, de 679 a 1679 bytes. Cada dispositivo de áudio que precise de outro valor pode ter o seu.
 
-- Defina o valor em **Desenvolvedor > Configurações de codecs**, com um campo por dispositivo salvo, ou com `--max-packet <bytes>` no modo CLI.
+- Defina o valor em **Desenvolvedor > Codecs > Configurações de codecs**, com um campo por dispositivo salvo, ou com `--max-packet <bytes>` no modo CLI.
 - O limite do próprio dispositivo de áudio (MTU) também vale sempre, e o KikuLink usa o menor dos dois.
 - As alterações entram em vigor a partir da próxima conexão.
+- O valor fica salvo, mas não é usado enquanto o modo de desenvolvedor estiver desativado. Nesse caso, vale o padrão.
 
 **Recomendamos 1005 (padrão).**
 
@@ -252,7 +262,7 @@ Se o KikuLink for encerrado inesperadamente, o dispositivo continua silenciado. 
 
 ## Limite da fila de envio {#send-queue-limit}
 
-**Desenvolvedor > Configurações de codecs > Limite da fila de envio** define por quanto tempo um pacote de mídia pode esperar na fila de envio antes de ser descartado: de 50 a 2000 ms (vazio = 100 ms).
+**Desenvolvedor > Codecs > Configurações de codecs > Limite da fila de envio** define por quanto tempo um pacote de mídia pode esperar na fila de envio antes de ser descartado: de 50 a 2000 ms (vazio = 100 ms).
 
 - O limite em si não adiciona atraso, e em uma boa conexão nenhum pacote chega perto dele. O limite também não reduz o atraso em uma boa conexão (consulte [Latência](usage#latency)).
 - O limite só importa quando o rádio trava. Nesse caso, um limite menor troca uma falha no som por menos atraso depois.
@@ -325,7 +335,7 @@ No modo de desenvolvedor, **Buscar** pede ao Windows uma nova busca de redes Wi-
 
 ### Combinado {#afh-blend}
 
-No modo de desenvolvedor, **Evitar canais Wi-Fi** também oferece **Combinado**, com **Leve**, **Médio** ou **Forte**. O modo Combinado evita os mesmos canais que o Automático e também os canais Bluetooth em que dois indícios apontam interferência:
+Com **Desenvolvedor > Recursos > Modo combinado para evitar canais Wi-Fi** ativado, **Evitar canais Wi-Fi** também oferece **Combinado**, com **Leve**, **Médio** ou **Forte**. O modo Combinado evita os mesmos canais que o Automático e também os canais Bluetooth em que dois indícios apontam interferência:
 
 - Redes Wi-Fi detectadas a até 11 MHz, contadas a partir de -90 dBm e com peso total a -50 dBm.
 - Quantas vezes o próprio adaptador deixou o canal de fora nos mapas de canais recentes.
@@ -339,7 +349,7 @@ No modo de desenvolvedor, **Evitar canais Wi-Fi** também oferece **Combinado**,
 - Quanto mais rigorosa a configuração, mais facilmente um canal é evitado e menos canais continuam sempre em uso.
 - Em Leve ou Médio, uma rede forte sozinha não basta se o adaptador continuar usando o canal sem problemas.
 - Enquanto o modo Combinado está ativo, o KikuLink busca redes Wi-Fi a cada 2 minutos. A busca exige acesso à localização, assim como **Buscar**. Sem esse acesso, só o mapa do adaptador decide.
-- Sem o modo de desenvolvedor, o modo Combinado funciona como Automático.
+- Com essa opção ou o modo de desenvolvedor desativado, o modo Combinado funciona como Automático.
 - No `settings.json` e com `--afh`, os valores são `blend-mild`, `blend-medium` e `blend-strong`.
 
 {: .warning }
@@ -384,7 +394,7 @@ A visualização de qualidade da conexão mostra o que o KikuLink envia. Para ve
 
 Não é preciso fechar nada antes: a janela usa o KikuLink que já está em execução.
 
-1. Com **Configurações > Modo de desenvolvedor** ativado, abra **Desenvolvedor > Teste com receptor remoto**.
+1. Ative **Desenvolvedor > Recursos > Teste com receptor remoto** e, em seguida, abra **Ferramentas > Teste com receptor remoto**.
 2. Deixe **Receptor** vazio para encontrar o receptor na rede local ou digite o endereço dele. **Conectar** se conecta às estatísticas do receptor.
 3. Escolha o codec, as configurações dele e a fonte (**Tom de teste** ou **Áudio do sistema**). Se necessário, defina o MTU do L2CAP e o buffer de reprodução que o receptor oferece.
 4. Clique em **Iniciar**. O teste verifica cada etapa e mostra o que este PC enviou ao lado do que o receptor contou.
@@ -405,14 +415,14 @@ Observações:
 
 ## Serviços e chaves de pareamento {#shared-pairing}
 
-Um dispositivo salvo tem uma etiqueta **Serviços** em **Dispositivos de áudio**.
+Com **Desenvolvedor > Recursos > Mostrar serviços** ativado, um dispositivo salvo tem uma etiqueta **Serviços** em **Dispositivos de áudio**.
 
 - Em uma entrada de LE Audio, a etiqueta lista os serviços GATT que o dispositivo tinha na última conexão, sem chaves.
-- Em um dispositivo clássico, a etiqueta abre as chaves de pareamento (apenas no modo de desenvolvedor) e a lista de serviços.
+- Em um dispositivo clássico, a etiqueta abre as chaves de pareamento (com **Mostrar chaves de pareamento** ativado) e a lista de serviços.
 
 ### Chaves de pareamento {#pairing-keys}
 
-No modo de desenvolvedor, a seção **Chaves de pareamento** aparece primeiro, recolhida até você clicar nela. A seção é uma tabela de **Nome** / **Valor**, como a dos serviços:
+Com **Desenvolvedor > Recursos > Mostrar chaves de pareamento** ativado, a seção **Chaves de pareamento** aparece primeiro, recolhida até você clicar nela. A seção é uma tabela de **Nome** / **Valor**, como a dos serviços:
 
 | Nome | Valor |
 |:-----|:------|
@@ -439,7 +449,7 @@ Qualquer pessoa com essas chaves pode se passar pelo dispositivo. Não compartil
 
 ### Serviços {#services}
 
-- Abaixo das chaves (ou sozinha, fora do modo de desenvolvedor), a etiqueta lista os serviços que o dispositivo oferece, em uma tabela de **Nome** / **GUID**.
+- Abaixo das chaves (ou sem elas, com **Mostrar chaves de pareamento** desativado), a etiqueta lista os serviços que o dispositivo oferece, em uma tabela de **Nome** / **GUID**.
 - **Nome** é o nome Bluetooth. Se não houver, é o nome dado pelo próprio dispositivo e, por último, o nome de um fabricante conhecido, como Qualcomm GAIA ou Google Fast Pair. Se não houver nenhum, aparece **Serviço desconhecido**.
 - O KikuLink solicita a lista enquanto o dispositivo está conectado. Caso contrário, a etiqueta mostra a lista da última conexão do dispositivo.
 
@@ -518,7 +528,7 @@ Todas as opções de `kikulink-core.exe --cli` (uso básico: [Modo CLI](usage#cl
 | `--rate <hz>` | Taxa de amostragem da captura (padrão: 48 kHz, ou outra taxa que o dispositivo informe, se ele não tiver 48 kHz) |
 | `--bits <16\|24>` | Profundidade de bits (padrão: 24 quando o codec suporta) |
 | `--max-packet <bytes>` | Tamanho máximo do pacote de mídia, 679-1679, padrão 1005 (consulte [Tamanho máximo do pacote de mídia](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Configuração de quadros do SBC / SBC XQ: blocos 4/8/12/16 (padrão 16), sub-bandas 4/8 (padrão 8), alocação `loudness` (padrão) ou `snr`, bitpool (padrão: de acordo com a qualidade) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Configuração de quadros do SBC / SBC XQ: blocos 4/8/12/16 (padrão 16), sub-bandas 4/8 (padrão 8), alocação `loudness` (padrão) ou `snr`, bitpool (padrão: de acordo com a qualidade; acima de 53 requer `--unlisted-options`) |
 | `--sbc-mode <mode>` | Modo de canal do SBC: `joint_stereo` (padrão), `stereo`, `mono` (o canal duplo é `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | Classificação de canais AFH pelo host (consulte [Qualidade da conexão e AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Mostrar o que o receptor remoto recebe; sem `-d`, transmitir para esse receptor (consulte [Teste com receptor remoto](#receiver)) |
