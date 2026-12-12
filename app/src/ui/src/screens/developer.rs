@@ -45,6 +45,7 @@ use crate::screens::hid_enable_dialog::open_peripherals_dialog;
 use crate::screens::hid_host::{HidSection, hid_off_dialog_then};
 use crate::screens::measure::Measure;
 use crate::screens::more_headphones::MoreHeadphones;
+use crate::screens::pc_link::PcLink;
 use crate::screens::receiver_test::ReceiverTest;
 use crate::screens::sink::Sink;
 use crate::screens::tws::Tws;
@@ -329,6 +330,7 @@ pub struct Developer {
     measure: Option<Entity<Measure>>,
     sink: Option<Entity<Sink>>,
     more_headphones: Option<Entity<MoreHeadphones>>,
+    pc_link: Option<Entity<PcLink>>,
     keys_chosen: Option<String>,
     keys_busy: bool,
     keys_result: Option<KeysComparison>,
@@ -409,6 +411,7 @@ impl Developer {
             measure: None,
             sink: None,
             more_headphones: None,
+            pc_link: None,
             keys_chosen: None,
             keys_busy: false,
             keys_result: None,
@@ -435,6 +438,7 @@ impl Developer {
                 "measure" => tool(Tool::Measure),
                 "sink" => tool(Tool::Sink),
                 "more-headphones" => tool(Tool::MoreHeadphones),
+                "pc-link" => tool(Tool::PcLink),
                 _ => (Tab::Features, None),
             };
             if let Some(t) = tool {
@@ -531,6 +535,9 @@ impl Developer {
         }
         if wants(Tool::MoreHeadphones) != self.more_headphones.is_some() {
             self.more_headphones = wants(Tool::MoreHeadphones).then(|| cx.new(|cx| MoreHeadphones::new(window, cx)));
+        }
+        if wants(Tool::PcLink) != self.pc_link.is_some() {
+            self.pc_link = wants(Tool::PcLink).then(|| cx.new(|cx| PcLink::new(window, cx)));
         }
     }
 
@@ -683,6 +690,7 @@ impl Developer {
             Tool::Measure => t("ui.dev.measure"),
             Tool::Sink => t("ui.dev.sink"),
             Tool::MoreHeadphones => t("ui.dev.multi"),
+            Tool::PcLink => t("ui.dev.pc_link"),
         };
         let choices = tools(s).into_iter().map(|tool| Choice::new(tool, label(tool))).collect();
         let pick = ui::segmented(
@@ -710,6 +718,7 @@ impl Developer {
             Tool::MoreHeadphones => {
                 self.more_headphones.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element())
             }
+            Tool::PcLink => self.pc_link.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
         };
         tab_panel().child(div().flex().child(pick)).child(part)
     }
@@ -1435,13 +1444,6 @@ fn debug_sections() -> Vec<Section> {
                 ),
                 num(Num::MtkRegister, "ui.dev.mtk_register", Some("ui.dev.mtk_register_hint")),
                 num(Num::MtkQueue, "ui.dev.mtk_iso_queue", None),
-                switch(
-                    "dev-le-short-prefill",
-                    "ui.dev.le_short_prefill",
-                    Some("ui.dev.le_short_prefill_hint"),
-                    |s| s.dev_debug.le_short_prefill,
-                    |s, v| s.dev_debug.le_short_prefill = v,
-                ),
             ],
         ),
         // LE Audio stream experiments: the CIG's latency, RTN and packing,

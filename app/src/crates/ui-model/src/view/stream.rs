@@ -180,6 +180,12 @@ pub fn noise_choices(s: &StreamStatus) -> (Vec<(NoiseMode, String)>, Option<Nois
     (choices, b.noise.filter(|m| b.noise_modes.contains(m)))
 }
 
+/// The earbuds' low latency (Huawei, issue #842), on or off; None while
+/// they do not offer it
+pub fn low_latency(s: &StreamStatus) -> Option<bool> {
+    s.buds.as_ref().and_then(|b| b.low_latency)
+}
+
 /// "Battery 80%", "Battery unknown" (the battery's accessible name)
 pub fn battery_text(percent: Option<u8>) -> String {
     match percent {
@@ -284,6 +290,8 @@ pub fn voice_codec_name(codec: &str) -> String {
     match codec {
         "cvsd" | "msbc" | "lc3_swb" => t(&format!("codec.{codec}")),
         "lc3" => "LC3".to_owned(),
+        // a vendor codec over LE Audio (Game Mode's microphone)
+        "le" => t("codec.le_game"),
         _ => codec.to_owned(),
     }
 }
@@ -348,6 +356,8 @@ pub fn source_text(src: &SourceInfo, profile: Option<&Profile>) -> SourceText {
         "input" => plain(SourceIcon::Mic, or(&src.name, "capture.input")),
         // What the A2DP sink tool receives (developer mode)
         "bluetooth" => plain(SourceIcon::Bluetooth, t("capture.bluetooth")),
+        // What other PCs send over the PC audio link (developer mode)
+        "pc_link" => plain(SourceIcon::DesktopSpeaker, t("capture.pc_link")),
         "app" => {
             let known = profile
                 .filter(|p| !p.app_exe.is_empty() && p.app_exe.to_lowercase() == src.name.to_lowercase())

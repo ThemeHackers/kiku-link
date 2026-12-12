@@ -20,6 +20,7 @@ pub mod media_eq;
 pub mod mic_processing;
 pub mod mixer;
 pub mod multi;
+pub mod pc_link;
 pub mod preview;
 pub mod receiver_test;
 pub mod receiving;

@@ -1274,6 +1274,14 @@ int bluecaster_avdtp_state_for_cid(uint16_t avdtp_cid) {
     return avdtp_state(avdtp_get_connection_for_avdtp_cid(avdtp_cid));
 }
 
+/* The answer to a query of ours (SEP discovery, capabilities) is still
+ * awaited on this AVDTP connection: BTstack takes the answer to a stream
+ * command sent meanwhile for that one, and drops it */
+int bluecaster_avdtp_query_pending(uint16_t avdtp_cid) {
+    const avdtp_connection_t *c = avdtp_get_connection_for_avdtp_cid(avdtp_cid);
+    return c != NULL && c->initiator_connection_state == AVDTP_SIGNALING_CONNECTION_INITIATOR_W4_ANSWER;
+}
+
 /* ======================================================================== */
 /* HCI commands                                                             */
 /* ======================================================================== */

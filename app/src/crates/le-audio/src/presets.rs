@@ -122,6 +122,38 @@ pub fn game_presets() -> [StreamPreset; 2] {
     [game_preset(), game_tws_preset()]
 }
 
+/// Game Mode's microphone (developer test, the headset's game codec
+/// source record: 16 kHz, one channel): planned next to a Game Mode sink
+/// whose SDU interval it shares (one ISO interval for both directions,
+/// LE Set CIG Parameters Test), named by [`game_mic_name`]
+pub const GAME_MIC: &str = "game_mic_16";
+
+/// The Game Mode microphone preset for a sink SDU interval
+pub fn game_mic_name(sink_frame_us: u16) -> String {
+    format!("{GAME_MIC}_{sink_frame_us}")
+}
+
+/// The Game Mode microphone presets: 16 kHz, one channel, the sink's SDU
+/// interval, `octets` per SDU (0: the reference dongle's own), RTN 2,
+/// presentation delay 10 ms. 5 ms: 40 octets, 9 ms (the dongle's updated
+/// firmware next to its joint-stereo sink, captured 2026-12-11); 6.25 ms:
+/// 50 octets, 12 ms (its earlier firmware)
+pub fn game_mic_presets(octets: u16) -> [StreamPreset; 2] {
+    [(6250u16, 50u16, 12u16), (5000, 40, 9)].map(|(us, default, latency)| StreamPreset {
+        presentation_delay_us: 10000,
+        vendor: Some(GAME_CODEC_TWS),
+        ..make(
+            &game_mic_name(us),
+            16000,
+            us,
+            if octets == 0 { default } else { octets },
+            2,
+            latency,
+            TARGET_LATENCY_LOW,
+        )
+    })
+}
+
 impl StreamPreset {
     /// One frame per SDU: the SDU interval is the frame duration
     pub fn sdu_interval_us(&self) -> u32 {

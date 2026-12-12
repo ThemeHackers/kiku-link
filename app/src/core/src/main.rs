@@ -31,6 +31,7 @@ mod rules;
 mod server;
 mod service_host;
 mod service_setup;
+mod settings_backup;
 mod state;
 mod tray_image;
 mod vb_cable;

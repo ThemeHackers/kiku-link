@@ -146,6 +146,18 @@ async def main(args):
         create_device(link, sink, capture_path(args.capture, index))
         le_audio.configure_sink(sink, args)
         sinks.append(sink)
+        snooper = sink.device.host.snooper
+        if args.capture_from_link > 1 and snooper is not None:
+            # A run before the checked one stays out of the capture
+            snooper.paused = True
+            links = {'count': 0}
+
+            def on_link(_connection, snooper=snooper, links=links, name=name):
+                links['count'] += 1
+                if links['count'] == args.capture_from_link:
+                    snooper.paused = False
+                    log.info('%s: capture started (link %d)', name, links['count'])
+            sink.device.on('connection', on_link)
     for sink in sinks:
         await power_on_and_advertise(sink)
         await le_audio.start(sink, args)
@@ -172,6 +184,8 @@ if __name__ == '__main__':
                                           'further sinks get -2, -3 before the extension')
     parser.add_argument('--layout', choices=sorted(LAYOUTS), default='stereo')
     parser.add_argument('--log-level', default='WARNING')
+    parser.add_argument('--capture-from-link', type=int, default=1, metavar='N',
+                        help="each sink's capture starts with its Nth LE link (earlier links are not recorded)")
     parser.add_argument('--drop-link-after', type=float, metavar='SECONDS',
                         help='the first sink drops its LE link once, this long after BlueCaster connected')
     parser.add_argument('--privacy', action='store_true',

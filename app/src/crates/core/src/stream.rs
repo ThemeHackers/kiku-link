@@ -33,8 +33,9 @@ pub struct StreamRequest {
     /// profile's `unlisted_options`)
     pub unlisted_options: bool,
     /// The codecs of developer mode ([`CodecKind::developer_only`]) may be
-    /// used (developer mode, settings `debug_mode`): off, the device's are left out as
-    /// if it did not offer them and a chosen one falls back
+    /// used (developer mode with Features > Opus (PipeWire) codec on,
+    /// Settings::developer_codecs): off, the device's are left out as if it
+    /// did not offer them and a chosen one falls back
     pub developer_codecs: bool,
     /// The device's codec order (the profile's `codec_order`; the default
     /// under Auto-select): what Auto picks first, and what a chosen codec
@@ -45,6 +46,9 @@ pub struct StreamRequest {
     /// LHDC V5: low latency asked for (P9[6] where the device lists it, and
     /// the encoder every 10 ms; issue #543)
     pub lhdcv5_low_latency: bool,
+    /// Huawei earbuds: their low latency mode turned on at the connection
+    /// (issue #842)
+    pub earbuds_low_latency: bool,
     /// aptX Adaptive: source-timed asked for (a time to play on the
     /// piconet clock; the Bose QC Ultra drops a host-timed stream)
     pub aptxad_source_timed: bool,
@@ -152,12 +156,12 @@ impl StreamRequest {
     /// that codec's minimum bitpool, as the SET_CONFIGURATION and the
     /// encoder take it
     pub fn sbc_params(&self, kind: CodecKind) -> codec::sbc::SbcParams {
-        let min_bitpool = match kind {
-            CodecKind::Sbc => self.sbc_min_bitpool,
-            CodecKind::SbcXq => self.sbcxq_min_bitpool,
-            _ => 0,
+        let (min_bitpool, max_bitpool) = match kind {
+            CodecKind::Sbc => (self.sbc_min_bitpool, self.sbc_bitpool),
+            CodecKind::SbcXq => (self.sbcxq_min_bitpool, self.sbcxq_bitpool),
+            _ => (0, 0),
         };
-        codec::sbc::SbcParams { min_bitpool, ..self.sbc }
+        codec::sbc::SbcParams { min_bitpool, max_bitpool, ..self.sbc }
     }
 
     /// Whether a session capturing `source` mutes the default output device
@@ -165,7 +169,13 @@ impl StreamRequest {
     /// nothing it plays is the stream's)
     pub fn mutes_output(&self, source: &SourceRequest) -> bool {
         self.mute_output
-            && !matches!(source, SourceRequest::TestTone | SourceRequest::InputDevice { .. } | SourceRequest::Received)
+            && !matches!(
+                source,
+                SourceRequest::TestTone
+                    | SourceRequest::InputDevice { .. }
+                    | SourceRequest::Received
+                    | SourceRequest::PcLink
+            )
     }
 }
 
@@ -174,7 +184,8 @@ impl StreamRequest {
 /// the Windows default output while the session runs (issue #86).
 /// InputDevice: a recording device (microphone, line in), recorded as it is
 /// (developer mode, the Auracast tab). Received: what the A2DP sink tool
-/// receives from a phone or another PC (developer mode).
+/// receives from a phone or another PC (developer mode). PcLink: what
+/// another PC sends over the PC audio link (developer mode, crate::pc_link).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceRequest {
     SystemLoopback,
@@ -184,6 +195,7 @@ pub enum SourceRequest {
     Application { exe: String },
     TestTone,
     Received,
+    PcLink,
 }
 
 impl SourceRequest {
@@ -216,6 +228,7 @@ impl SourceRequest {
             SourceRequest::Application { exe } => ("app", exe.clone()),
             SourceRequest::TestTone => ("tone", String::new()),
             SourceRequest::Received => ("bluetooth", String::new()),
+            SourceRequest::PcLink => ("pc_link", String::new()),
         };
         SourceInfo { kind, name, waiting: false }
     }
@@ -231,6 +244,7 @@ impl std::fmt::Display for SourceRequest {
             SourceRequest::Application { exe } => write!(f, "app {exe}"),
             SourceRequest::TestTone => f.write_str("test tone"),
             SourceRequest::Received => f.write_str("Bluetooth receive"),
+            SourceRequest::PcLink => f.write_str("PC audio link"),
         }
     }
 }
@@ -871,6 +885,7 @@ fn open_source(request: &SourceRequest, rate: u32) -> Result<Option<(DeviceSourc
     let source = match request {
         SourceRequest::TestTone => crate::measure::tone_source(),
         SourceRequest::Received => Source::Received,
+        SourceRequest::PcLink => Source::PcLink,
         SourceRequest::SystemLoopback => Source::SystemLoopback,
         SourceRequest::VirtualDevice { id, .. } => {
             if id.is_empty() {
@@ -1896,9 +1911,10 @@ fn asks(req: &StreamRequest, kind: CodecKind, remote: &RemoteCaps) -> caps::Asks
         vbr: req.abr && req.codec == Some(CodecKind::Aac) && kind == CodecKind::Aac && remote.aac_vbr(),
         // Issue #543: LHDC V5's card setting (P9[6] where the sink lists it)
         lhdcv5_low_latency: req.lhdcv5_low_latency && kind == CodecKind::LhdcV5,
-        // aptX Adaptive's card setting: source-timed (the Bose QC Ultra).
-        // Developer mode's: off, what the profile keeps is not used
-        aptxad_source_timed: req.aptxad_source_timed && req.developer_codecs && kind == CodecKind::AptxAdaptive,
+        // aptX Adaptive's card setting: source-timed (the Bose QC Ultra,
+        // Sennheiser's MOMENTUM True Wireless 5). Everyone's since issue
+        // #671: developer mode has no say
+        aptxad_source_timed: req.aptxad_source_timed && kind == CodecKind::AptxAdaptive,
     }
 }
 
@@ -1953,7 +1969,7 @@ fn start_pipeline(
     if hold {
         tracing::info!("encode at send time: audio waits unencoded while the send queue is backed up (developer mode)");
     }
-    // The TWS matrix mixer (developer mode), when turned on: with two
+    // The TWS matrix mixer (developer mode, Features > TWS), when turned on: with two
     // outputs, for the source's channels as their count has them
     let mix = crate::matrix_mix::tws_for_stream(&crate::paths::config_dir());
     crate::matrix_mix::set_live(
@@ -2069,6 +2085,14 @@ struct StreamedMark<'a>(&'a Inner, [u8; 6]);
 
 /// Ends the AirPods control channel with the session
 struct AppleMark<'a>(&'a Inner);
+
+struct HuaweiMark<'a>(&'a Inner);
+
+impl Drop for HuaweiMark<'_> {
+    fn drop(&mut self) {
+        self.0.stop_huawei();
+    }
+}
 
 impl Drop for AppleMark<'_> {
     fn drop(&mut self) {
@@ -2274,6 +2298,17 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
                 Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
             };
+        }
+    }
+    // Huawei earbuds' low latency (issue #842): turned on when the profile
+    // asks for it, and shown on Home to change while connected. Developer
+    // mode only until it was tried with real earbuds.
+    let mut _huawei = None;
+    if !stopped() && inner.developer() && vendor_made(&host, &req, &mut records, vendor::HUAWEI) {
+        other_vendor = true;
+        if let Some(on) = vendor::huawei::low_latency(&host, req.device, req.earbuds_low_latency.then_some(true)) {
+            inner.huawei_low_latency(host.clone(), req.device, on);
+            _huawei = Some(HuaweiMark(inner));
         }
     }
     // OPPO earbuds that cap LHDC V5: asked for Hi-Res when LHDC V5 streams,
@@ -2868,7 +2903,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     };
     // The TWS mixer in developer mode only; what it shows of the capture
     // goes when the stream does
-    crate::matrix_mix::set_developer(inner.developer());
+    crate::matrix_mix::set_tws_in_force(inner.tws_mixer());
     let _tws_live = TwsLive;
     let (pipeline, input) = start_pipeline(encoder, format, mask, channels, mtu, sink, &host);
     let input = SharedInput(Arc::new(Mutex::new(input)));
@@ -3962,7 +3997,7 @@ mod tests {
     }
 
     #[test]
-    fn source_timing_is_asked_for_only_in_developer_mode() {
+    fn source_timing_is_asked_for_without_developer_mode() {
         let remote = RemoteCaps::default();
         let request = |developer: bool| {
             let mut r = crate::profiles::Profile {
@@ -3978,8 +4013,8 @@ mod tests {
         };
         let ad = CodecKind::AptxAdaptive;
         assert!(asks(&request(true), ad, &remote).aptxad_source_timed);
-        // Off: what the profile keeps is not used
-        assert!(!asks(&request(false), ad, &remote).aptxad_source_timed);
+        // Developer mode off too: the card's switch is everyone's (issue #671)
+        assert!(asks(&request(false), ad, &remote).aptxad_source_timed);
         // Its own: not another codec's
         assert!(!asks(&request(true), CodecKind::Aac, &remote).aptxad_source_timed);
     }

@@ -523,6 +523,10 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
             .expect("spawning the service event thread");
     }
     state.watch_idle_listen();
+    // Service mode: when the user's agent connects (below)
+    if !service_mode {
+        state.resume_last_session();
+    }
     static IPC_FAILED: OnceLock<()> = OnceLock::new();
     {
         let state = state.clone();
@@ -582,11 +586,22 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
             let weak = Arc::downgrade(&state);
             let root = state.config_dir();
             let (w, r) = (weak.clone(), root.clone());
-            hub.on_agent_connected(move |_| migrate_on_agent(&w, &r));
+            // The session that ran when the PC shut down connects again once
+            // the user signed in: its capture needs their agent (issue #829)
+            hub.on_agent_connected(move |_| {
+                migrate_on_agent(&w, &r);
+                if let Some(s) = w.upgrade() {
+                    s.resume_last_session();
+                }
+            });
             // An agent that connected while the core was starting
             if hub.agent().is_some() {
-                let spawned =
-                    std::thread::Builder::new().name("migration".into()).spawn(move || migrate_on_agent(&weak, &root));
+                let spawned = std::thread::Builder::new().name("migration".into()).spawn(move || {
+                    migrate_on_agent(&weak, &root);
+                    if let Some(s) = weak.upgrade() {
+                        s.resume_last_session();
+                    }
+                });
                 if let Err(e) = spawned {
                     tracing::warn!("migration: cannot start it: {e}");
                 }
@@ -602,7 +617,9 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
                 && s.service.is_running()
             {
                 tracing::info!("headless: the console's user changed, the stream stops");
-                s.stop();
+                // Not the user's Disconnect: signing out to restart the PC
+                // passes here, and the session connects again after it
+                s.end_stream();
             }
         });
     }

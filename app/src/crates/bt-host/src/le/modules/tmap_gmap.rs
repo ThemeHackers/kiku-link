@@ -537,15 +537,19 @@ impl LeModule for TmapGmapModule {
     }
 }
 
+/// Whether this module may ask for the Game context next to the microphone:
+/// a stream with the microphone, no duplex sinks asked already (the
+/// profile's presets with "Game audio with the microphone" stay as they
+/// are), until a stream with it failed
+fn game_duplex_open(request: &LeStreamRequest) -> bool {
+    request.conversational && !request.duplex_refused && request.duplex_sinks.is_none()
+}
+
 /// Low latency off: [`stereo_headset_game`] into the request, with the
 /// microphone and the sinks free to follow it (no preset of their own, no
 /// duplex sinks asked already), until a stream with it failed
 fn mic_game(host: &BtHost, devices: &[LeDeviceId], request: &mut LeStreamRequest) {
-    if !request.conversational
-        || request.duplex_refused
-        || request.duplex_sinks.is_some()
-        || !request.sinks_follow_microphone
-    {
+    if !game_duplex_open(request) || !request.sinks_follow_microphone {
         return;
     }
     let ids = devices.to_vec();
@@ -610,8 +614,10 @@ impl LeGroupHooks for TmapGmapHooks {
             // that advertise the context without a GMAP role (issue #743:
             // without a rate chosen for the microphone too, the Codecs
             // page has none to choose with LC3 LL). Not after a stream
-            // with it failed.
-            if request.conversational && !request.duplex_refused {
+            // with it failed, and not over duplex sinks asked already
+            // (LC3 LL turned a profile's 32 kHz microphone into 16 kHz,
+            // PR #809).
+            if game_duplex_open(request) {
                 // Available Sink Contexts of the devices with a sink ASE
                 let ids = devices.to_vec();
                 let sinks = host
@@ -811,6 +817,23 @@ mod tests {
         // Every duplex preset exists in the built-in table, 7.5 ms frames
         let table = le_audio::presets::PresetTable::new();
         assert!(GAME_DUPLEX_PRESET_ORDER.iter().all(|n| table.find(n).is_some_and(|p| p.frame_us == 7500)));
+    }
+
+    #[test]
+    fn game_duplex_is_not_asked_over_one_asked_already() {
+        let call = LeStreamRequest { conversational: true, ..LeStreamRequest::default() };
+        assert!(game_duplex_open(&call));
+        assert!(!game_duplex_open(&LeStreamRequest::default()));
+        assert!(!game_duplex_open(&LeStreamRequest { duplex_refused: true, ..call.clone() }));
+        // The profile's own presets with the Game context
+        let manual = DuplexSinks {
+            presets: vec!["48_5_1".into()],
+            contexts: CONTEXT_GAME,
+            source_rate: 32000,
+            source_preset: Some("32_1_1".into()),
+            one_cis: false,
+        };
+        assert!(!game_duplex_open(&LeStreamRequest { duplex_sinks: Some(manual), ..call }));
     }
 
     #[test]

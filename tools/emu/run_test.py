@@ -79,7 +79,7 @@ bluecaster-core.exe --cli --scan lists it:
 Outputs go to tools/emu/out/scan-<case>/.
 
     python tools/emu/run_test.py --voice [cvsd msbc lc3swb cvsd-roundtrip cvsd-auto lc3swb-msbc lc3swb-cvsd msbc-gain
-                                          msbc-agent cvsd-agent-killed]
+                                          msbc-agent cvsd-agent-killed msbc-pc-link msbc-pc-link-agent]
 
 runs the HFP audio cases instead (headset mode: bluecaster-core --headset-mic
 --mic-output <out>/mic.wav): emu_sink.py --hfp <codec> adds a hands-free
@@ -115,6 +115,14 @@ cvsd-agent-killed: cvsd with --session-agent and the agent killed 1.5 s
 after it opened the microphone's output: the core opens the output and the
 uplink capture again through the next agent; the next agent's mic.wav
 (written anew) holds the tone, the sink the test tone.
+msbc-pc-link: msbc on a PC that receives over the PC audio link (developer
+mode): a second core sends the test tone (--pc-link-send, test pairing) and
+asks for the headset microphone (--pc-link-mic <out>/mic-sender.wav); this
+core streams what arrives (-m pc_link). Also: mic-sender.wav, the
+microphone as the sending core received it, holds the 1.5 kHz tone.
+msbc-pc-link-agent: msbc-pc-link with --session-agent on both cores: the
+sending core's test tone is captured and its mic-sender.wav written by its
+session agent (a render channel), the receiving core's mic.wav by its own.
 Outputs go to tools/emu/out/voice-<case>/.
 
     python tools/emu/run_test.py --le-pairing [link-key link-key-ct2 no-link-key replaces-classic drops-authenticated]
@@ -276,6 +284,9 @@ CONFIG_PATTERN = {  # bluecaster_decode's "Configuration :" line
     # SBC XQ not held to the sink's list (issue #86): up to SBC's 53
     'sbcxq-bp53': r'SBC \d+ Hz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 2-53$',
     'sbc-bp28': r'SBC \d+ Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-28$',
+    # Not held to the sink's list, a bitpool above 53 (issue #839): configured up to it
+    'sbc-bp200': r'SBC \d+ Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-200$',
+    'sbcxq-bp120': r'SBC \d+ Hz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 2-120$',
     # A profile's SBC frame setup (--sbc-*), in the configuration and every frame
     'sbc-8b-4sb-snr': r'SBC \d+ Hz, joint stereo, 8 blocks, 4 subbands, SNR, bitpool 2-53$',
     'sbc-stereo-12b': r'SBC 44100 Hz, stereo, 12 blocks, 8 subbands, loudness, bitpool 2-53$',
@@ -374,6 +385,12 @@ NEGOTIATION = {
     'sbcxq-bp45': ('sbcxq', ['--sbc-max-bitpool', '45'], 'sbcxq-bp45', ['--rate', '44100']),
     # Its card's "Show only options it supports" off: bitpool 53 (issue #86)
     'sbcxq-unlisted-53': ('sbcxq', [], 'sbcxq-bp53', ['--unlisted-options', '--sbc-bitpool', '53']),
+    # A sink that lists bitpool 250 (AirPods): 53 as usual; above 53 with
+    # its card's "Show only supported options" off, the configuration up to
+    # the bitpool asked for (issue #839)
+    'sbc-sink-bp250': ('sbc', ['--codecs', 'sbc', '--sbc-max-bitpool', '250'], 'sbc', []),
+    'sbc-unlisted-200': ('sbc', ['--codecs', 'sbc'], 'sbc-bp200', ['--unlisted-options', '--sbc-bitpool', '200']),
+    'sbcxq-unlisted-120': ('sbcxq', ['--codecs', 'sbc'], 'sbcxq-bp120', ['--unlisted-options', '--sbc-bitpool', '120']),
     # SBC frame setups other than the default (a profile's SBC settings)
     'sbc-8b-4sb-snr': ('sbc', [], 'sbc-8b-4sb-snr', ['--sbc-blocks', '8', '--sbc-subbands', '4', '--sbc-alloc', 'snr']),
     'sbc-stereo-12b': ('sbc', [], 'sbc-stereo-12b',
@@ -474,6 +491,13 @@ NEGOTIATION = {
     # The serial port on a channel of its own, which SDP does not list
     'huawei-channel-1': ('ldac', HUAWEI_SINK + ['--huawei', 'off', '--huawei-channel', '1'], 'ldac', HUAWEI_NAME),
     'huawei-channel-16': ('ldac', HUAWEI_SINK + ['--huawei', 'off', '--huawei-channel', '16'], 'ldac', HUAWEI_NAME),
+    # Their low latency (issue #842; developer mode only for now): turned on
+    # when asked for, read and left alone when not, unused with developer
+    # mode off
+    'huawei-low-latency': ('aac', HUAWEI_SINK + ['--huawei', 'off'], 'aac', HUAWEI_NAME + ['--earbuds-ll']),
+    'huawei-low-latency-kept': ('aac', HUAWEI_SINK + ['--huawei', 'off'], 'aac', HUAWEI_NAME),
+    'huawei-low-latency-developer-off': ('aac', HUAWEI_SINK + ['--huawei', 'off'], 'aac',
+                                         HUAWEI_NAME + ['--earbuds-ll']),
     # Enco Free4 earbuds that cap LHDC V5 until asked for Hi-Res (issue #237):
     # one new connection for the write gives the first stream 1000 kbps, the
     # second goes by what they list, with no write; with the mode off or on
@@ -668,6 +692,8 @@ AGENT_STARTED = re.compile(r'session agent: started \(process (\d+)\)')
 # The agent cases with an agent started by hand before the core (its
 # output: agent.log); it is the one killed in AGENT_KILL
 AGENT_FIRST = {'sbc-agent-first', 'sbc-agent-replaced'}
+# Cases whose core gets an instance of its own (sink_tests.py adds to it)
+OWN_INSTANCE = set()
 AGENT_ON = [('bluecaster.log', 'audio capture: through a capture agent', 1),
             ('bluecaster.log', 'session agent: started (process', 1),
             ('bluecaster.log', 'session agent: connected (process', 1),
@@ -694,6 +720,8 @@ DEV_SETTINGS = {
     'oppo-always': {'debug_mode': True, 'dev_vendors': {'oppo': {'mode': 'always'}}},
     'oppo-never': {'debug_mode': True, 'dev_vendors': {'oppo': {'mode': 'never'}}},
     'oppo-every-connection': {'debug_mode': True, 'dev_vendors': {'oppo': {'options': ['every_connection']}}},
+    'huawei-low-latency': {'debug_mode': True},
+    'huawei-low-latency-kept': {'debug_mode': True},
     'ctkd': CTKD_ON,
     'ctkd-next-connection': CTKD_ON,
     'ctkd-unlisted': CTKD_ON,
@@ -742,6 +770,7 @@ SOUNDCORE_ON, SOUNDCORE_OFF = 'Soundcore control: 01ff 01', 'Soundcore control: 
 SOUNDCORE_HINT = 'To use LDAC, turn it on in the Soundcore app.'
 SOUNDCORE_CLEAN = [('sink.log', 'Soundcore control: broken packet', False)]
 QUALITY_ON, QUALITY_OFF = 'Huawei control: 2BA2 010101', 'Huawei control: 2BA2 010100'
+LOW_LATENCY_ON = 'Huawei control: 2B6C 010101'
 HI_RES_ON, HI_RES_OFF, HI_RES_CODEC = 'OPPO control: 0403 1801', 'OPPO control: 0403 1800', 'OPPO control: 041A 080100'
 LL_ASKED = 'LHDC V5: asking for low latency'
 GAME_ON, GAME_OFF = 'vivo control: 001B/0151 01', 'vivo control: 001B/0151 00'
@@ -770,6 +799,10 @@ LOG_CHECKS = {
     'huawei-no-ldac': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, True)],
     'huawei-no-ldac-drop': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, True)],
     'huawei-no-ldac-mode-on': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, False)],
+    'huawei-low-latency': [('sink.log', LOW_LATENCY_ON, 1), ('bluecaster.log', 'Huawei: low latency set on', 1)],
+    'huawei-low-latency-kept': [('sink.log', 'Huawei control: 2B6C 0200', 1), ('sink.log', LOW_LATENCY_ON, False),
+                                ('bluecaster.log', 'Huawei: low latency is off', 1)],
+    'huawei-low-latency-developer-off': [('sink.log', 'Huawei control', False)],
     'oppo-hi-res': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2),
                     ('sink.log', 'AVDTP connection', 3)],
     'oppo-hi-res-on': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2)],
@@ -1426,7 +1459,7 @@ def run_codec(args, codec, port):
     hand_agent = None
     try:
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'))  # isolated link keys
-        if any(a in bluecaster_args for a in ('--session-agent', '--capture-agent')):
+        if any(a in bluecaster_args for a in ('--session-agent', '--capture-agent')) or codec in OWN_INSTANCE:
             env['BLUECASTER_INSTANCE'] = f'emu-{codec}-{port}'  # its own agent pipe
         if codec in AGENT_FIRST:
             agent_log = open(os.path.join(out, 'agent.log'), 'w', encoding='utf-8', errors='replace')
@@ -1549,13 +1582,24 @@ def run_le_case(args, case, port):
     failures = []
 
     port = free_port(port)
+    # The bonding run's links stay out of the sinks' captures
+    first_link = ['--capture-from-link', '2'] if case.bond_first else []
     sink = start_sink(port, sink_capture, os.path.join(out, 'sink.log'), 'emu_le_audio_sink.py',
-                      ['--layout', case.layout] + case.sink_args)
+                      ['--layout', case.layout] + case.sink_args + first_link)
     addresses = sink.ready_line.split('sinks=')[1].split(',')
     try:
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'))  # isolated bonds
         if any(a in case.bluecaster_args for a in ('--session-agent', '--capture-agent')):
             env['BLUECASTER_INSTANCE'] = f'emu-le-{case.name}-{port}'  # its own agent pipe
+        if case.bond_first:
+            first = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--le-audio', '-d', addresses[0]]
+            for a in addresses[1:]:
+                first += ['--le-device', a]
+            first += ['--test-tone', '--duration', '4']
+            with open(os.path.join(out, 'first.log'), 'w', encoding='utf-8', errors='replace') as log:
+                first_rc = subprocess.run(first, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=120).returncode
+            if first_rc != 0:
+                failures.append(f'the bonding run exited with {first_rc} (see first.log)')
         cmd = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--le-audio', '-d', addresses[0]]
         for a in ([] if case.first_address_only else addresses[1:]):
             cmd += ['--le-device', a]
@@ -1896,6 +1940,19 @@ LINK_CASES = {
         ('bluecaster.log', r'closing a leftover AVDTP', False),
         ('sink.log', r'stream opened \(ldac\)', True),
         ('sink.log', r'A2DP closed.*stream opened', False),
+    ]),
+    # ...on BlueCaster's own A2DP connection, while BTstack discovers the
+    # capabilities, which it then leaves unfinished (EDIFIER W830NB, issue
+    # #775): the reconnect waited 30 s for them
+    'device-stream-on-discover': (['--turn-off-after', '4', '--opens-stream-on-discover'],
+                                  ['-c', 'ldac', '--duration', '16', '--wait-off'], [
+        ('sink.log', r'turned on.*stream opened \(ldac\)', True),
+        ('bluecaster.log', r'opened the stream itself during the capability discovery'
+                           r'.*opened the stream itself, starting LDAC on it.*reconnected on attempt 1', True),
+        ('bluecaster.log', r'connection timed out|reconnect attempt 1 failed', False),
+        # BTstack took the START accept for the DISCOVER answer and sent
+        # nothing: every packet after the reconnect was dropped
+        ('bluecaster.log', r'stream health 1 summary:.*encode: [^|]*drops 0 \|', True),
     ]),
     # Headphones that page the PC after its Disconnect and open A2DP
     # themselves, then end the link when the PC closes that connection (Sony,
@@ -2540,12 +2597,14 @@ VOICE_CASES = {
     'msbc-gain': ('mSBC', 8000 / 60),
     'msbc-agent': ('mSBC', 8000 / 60),
     'cvsd-agent-killed': ('CVSD', 16000 / 60),
+    'msbc-pc-link': ('mSBC', 8000 / 60),
+    'msbc-pc-link-agent': ('mSBC', 8000 / 60),
 }
 # Cases with the session agent (--session-agent): the microphone decoded in
 # the core, written to mic.wav by the agent. -killed: the agent killed this
 # many seconds after it opened the microphone's output; the core opens it
 # again through the next agent, whose mic.wav (written anew) holds the tone
-VOICE_AGENT = {'msbc-agent', 'cvsd-agent-killed'}
+VOICE_AGENT = {'msbc-agent', 'cvsd-agent-killed', 'msbc-pc-link-agent'}
 VOICE_AGENT_KILL = {'cvsd-agent-killed': 1.5}
 VOICE_AGENT_LINES = ('voice render: the microphone output runs in the session agent (',
                      '[agent] render: channel opened (1 open)')
@@ -2662,18 +2721,24 @@ def run_voice_case(args, case, port):
     agent = case in VOICE_AGENT
     if agent:
         headset += ['--session-agent']
+    # PC audio link: the stream's source is what a second core sends, which
+    # asks for the headset microphone
+    pc_link = case.endswith(('-pc-link', '-pc-link-agent'))
+    source, sender, sender_detail = ['--test-tone'], None, []
+    if pc_link:
+        sender, source = start_pc_link_sender(args, out, port, agent=agent)
     sink = start_sink(port, sink_capture, os.path.join(out, 'sink.log'), extra=['--hfp', hf_case])
     try:
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'), BLUECASTER_LOG='debug')
-        if agent:
+        if agent or pc_link:
             env['BLUECASTER_INSTANCE'] = f'emu-voice-{case}-{port}'  # its own agent pipe
         killer = (start_voice_agent_killer(os.path.join(out, 'bluecaster.log'), VOICE_AGENT_KILL[case])
                   if case in VOICE_AGENT_KILL else None)
         with open(os.path.join(out, 'bluecaster.log'), 'w', encoding='utf-8', errors='replace') as log:
             try:
                 rc = subprocess.run(
-                    [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '-c', 'sbc',
-                     '--test-tone', '--duration', str(duration), '--hci-capture-keep', 'audio', '--hci-capture', src_capture]
+                    [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '-d', SINK_ADDRESS, '-c', 'sbc']
+                    + source + ['--duration', str(duration), '--hci-capture-keep', 'audio', '--hci-capture', src_capture]
                     + headset + ['--mic-output', mic_wav],
                     stdout=log, stderr=subprocess.STDOUT, env=env, timeout=duration + 90).returncode
             except subprocess.TimeoutExpired:
@@ -2681,6 +2746,8 @@ def run_voice_case(args, case, port):
     finally:
         sink.terminate()
         sink.wait(10)
+        if sender:
+            failures += stop_pc_link_sender(sender, out, sender_detail, agent=agent)
     if rc != 0:
         failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
     bc_log, sink_log = read_text(os.path.join(out, 'bluecaster.log')), read_text(os.path.join(out, 'sink.log'))
@@ -2741,7 +2808,83 @@ def run_voice_case(args, case, port):
             failures.append('the session agent was not killed')
     elif 'voice render:' in bc_log:
         failures.append('bluecaster.log: the microphone went through a session agent without --session-agent')
+    if pc_link:
+        detail += sender_detail
+        if 'pc link: listening on UDP port' not in bc_log:
+            failures.append('bluecaster.log: the PC audio link did not listen')
     return failures, ' | '.join(detail)
+
+
+def start_pc_link_sender(args, out, port, agent=False):
+    """The sending core of the -pc-link cases: the test tone over the PC
+    audio link (a test pairing), asking for the headset microphone, which
+    it writes to <out>/mic-sender.wav (with `agent`, both through its
+    session agent). It starts only once the receiving core's stream reads
+    the link (its log says "audio source: PC audio link at"): before that
+    the receiving core would play what arrives on this PC's default output.
+    Returns it (a thread that starts it, and its log) and the receiving
+    core's source arguments."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(('127.0.0.1', 0))
+        udp = str(s.getsockname()[1])
+    key = os.urandom(32).hex()
+    env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config-sender'), BLUECASTER_LOG='debug',
+               BLUECASTER_INSTANCE=f'emu-voice-pc-link-sender-{port}')
+    log = open(os.path.join(out, 'sender.log'), 'w', encoding='utf-8', errors='replace')
+    receiver_log = os.path.join(out, 'bluecaster.log')
+
+    def run():
+        deadline = time.monotonic() + 120
+        while 'audio source: PC audio link at' not in read_text(receiver_log):
+            if thread.give_up or time.monotonic() >= deadline:
+                return
+            time.sleep(0.05)
+        thread.process = subprocess.Popen(
+            [args.bluecaster, '--cli', '--pc-link-send', '127.0.0.1', '--pc-link-port', udp, '--pc-link-key', key,
+             '--test-tone', '--pc-link-mic', os.path.join(out, 'mic-sender.wav'), '--duration', '300']
+            + (['--session-agent'] if agent else []),
+            stdout=log, stderr=subprocess.STDOUT, env=env)
+    thread = threading.Thread(target=run, daemon=True)
+    thread.process, thread.give_up = None, False
+    thread.start()
+    return (thread, log), ['-m', 'pc_link', '--pc-link-port', udp, '--pc-link-key', key]
+
+
+# The sending core's log with --session-agent: the test tone captured and
+# the microphone's file written by its agent
+PC_LINK_SENDER_AGENT_LINES = ('[agent] capture agent: channel opened (1 open)','[agent] render: channel opened (1 open)')
+
+
+def stop_pc_link_sender(sender, out, detail, agent=False):
+    """Ends the sending core once the microphone stopped arriving (its
+    file is closed then) and checks what it received"""
+    thread, log = sender
+    # The receiving core has ended: a sender not started by now never is
+    thread.give_up = True
+    thread.join(10)
+    process = thread.process
+    if process is None:
+        log.close()
+        return ['the receiving core\'s stream never read the link: the sending core was not started']
+    # The microphone leaves a second after its last packet; its file closes
+    time.sleep(3)
+    if process.poll() is None:
+        process.kill()
+    process.wait(10)
+    log.close()
+    failures = []
+    sent = read_text(os.path.join(out, 'sender.log'))
+    if 'pc link: sending, answered true' not in sent:
+        failures.append('sender.log: the receiving core never answered')
+    if not re.search(r'^pc link: microphone: arriving true, [1-9]', sent, re.M):
+        failures.append('sender.log: the headset microphone never arrived')
+    ok, notes = mic_tone_check(os.path.join(out, 'mic-sender.wav'))
+    detail.append(f'mic-sender.wav {notes}')
+    if not ok:
+        failures.append(f"mic-sender.wav: the sink's 1.5 kHz tone not found ({notes})")
+    if agent:
+        failures += [f'sender.log: "{line}" missing' for line in PC_LINK_SENDER_AGENT_LINES if line not in sent]
+    return failures
 
 
 def roundtrip_checks(args, out, sink_capture, bc_log, detail):

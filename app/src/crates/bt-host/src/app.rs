@@ -1052,6 +1052,12 @@ impl HostApp {
         state == AvdtpState::Open && cid == self.a2dp_cid
     }
 
+    /// The answer to an AVDTP query of ours is still awaited on the current
+    /// A2DP connection
+    pub fn a2dp_query_pending(&self, stack: &Stack) -> bool {
+        self.a2dp_cid != 0 && stack.avdtp_query_pending(self.a2dp_cid)
+    }
+
     /// Takes the stream the device configured and opened itself for
     /// `config`: our endpoint for its codec, the same codec information
     pub fn adopt_device_stream(&mut self, config: &Configuration, configured: &(u8, Option<Vec<u8>>)) -> bool {

@@ -33,6 +33,19 @@ Cases:
                  a phone that prefers Google's Opus, then aptX HD: the tool
                  does not offer Opus by default, the phone streams aptX HD
   opus-chosen    the same phone with Opus chosen (--sink-codecs): Opus
+  pc-link        PC audio link (developer mode): a second core sends the
+                 test tone over UDP on 127.0.0.1 (--pc-link-send, no
+                 Bluetooth), BlueCaster streams what it receives (-m
+                 pc_link) as SBC to the virtual headset: the tone at the
+                 headset for the whole stream
+  pc-link-paired the same with a real pairing, each core in its own
+                 settings folder: the receiving core opens pairing
+                 (--pc-link-pairing), the sending core pairs with the code
+                 from its output and sends; sent again without the code
+                 (the stored pairing); its keys deleted, it does not send;
+                 a PC the receiving core does not know is never answered.
+                 The tone at the headset while each paired sender sent,
+                 none after
 Cases with Google's Opus pass --sink-codecs with it (not offered by default).
 
 The tool on a second adapter (a process of its own on a second virtual
@@ -70,8 +83,10 @@ import json
 import os
 import re
 import shutil
+import socket
 import struct
 import subprocess
+import threading
 import time
 
 import emu_phone
@@ -129,7 +144,8 @@ ADAPTER2_CASES = ['adapter2', 'adapter2-cycles', 'adapter2-kill', 'adapter2-exit
 # Link samples Diagnostics' check reads while the phone sends (4 a second)
 DIAG_SECONDS = 5
 CASES = (list(CODEC_CASES) + ['volume', 'concurrent'] + list(B2B_CASES) + list(CLOCK_CASES) + ADAPTER2_CASES
-         + list(RELAY_CASES) + ['relay-auracast', 'relay-auracast-adapter2'] + list(PREFER_OPUS_CASES))
+         + list(RELAY_CASES) + ['relay-auracast', 'relay-auracast-adapter2'] + list(PREFER_OPUS_CASES)
+         + ['pc-link', 'pc-link-paired'])
 # The core's line once the tool runs on the second adapter, with its process
 CHILD_LINE = re.compile(r'^sink: on, discoverable, second adapter process (\d+)$', re.M)
 # How long the second adapter's process may take to end after a stop
@@ -217,6 +233,10 @@ def run_sink_case(rt, args, case, port):
         return run_relay(rt, args, case, out, port)
     if case in ('relay-auracast', 'relay-auracast-adapter2'):
         return run_relay_auracast(rt, args, out, port, adapter2=case.endswith('-adapter2'))
+    if case == 'pc-link':
+        return run_pc_link(rt, args, out, port)
+    if case == 'pc-link-paired':
+        return run_pc_link_paired(rt, args, out, port)
     core_extra, fallback = [], None
     if case in PREFER_OPUS_CASES:
         core_extra, expected, falls_back = PREFER_OPUS_CASES[case]
@@ -588,6 +608,230 @@ def run_b2b(rt, args, case, out, port):
     sink_log = 'phone: done\nphone: found BlueCaster, class of device 0x240414\n'
     more, detail = check_sink(rt, out, log_text, sink_log, expected, packets, wav)
     return failures + more, detail
+
+
+PC_LINK_STOPPED = re.compile(r'audio source: PC audio link stopped: (\d+) underruns, (\d+) frames dropped')
+
+
+def free_udp_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def run_pc_link(rt, args, out, port):
+    """PC audio link: a second core sends the test tone over UDP (no
+    Bluetooth), the first streams what it receives to the virtual headset"""
+    udp = free_udp_port()
+    # The cores' test pairing in place of pairing them: the same key on both
+    key = os.urandom(32).hex()
+    name = 'sink-pc-link'
+    # The sending core runs from before the headset's stream to after it
+    duration = args.duration + 4
+    env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config-sender'),
+               BLUECASTER_INSTANCE=f'emu-pc-link-{port}')
+    rt.NEGOTIATION[name] = ('sbc', [], 'sbc', ['-m', 'pc_link', '--pc-link-port', str(udp), '--pc-link-key', key])
+    rt.OWN_INSTANCE.add(name)
+    case_args = copy.copy(args)
+    case_args.out = os.path.join(args.out, 'sink-pc-link-run')
+    receiver_log = os.path.join(case_args.out, name, 'bluecaster.log')
+    started = {}
+
+    # The sending core starts once the receiving core's stream reads the
+    # link: before that, the receiving core would play what arrives on this
+    # PC's default output
+    def start_sender():
+        deadline = time.monotonic() + 120
+        while 'audio source: PC audio link at' not in rt.read_text(receiver_log):
+            if started.get('give_up') or time.monotonic() >= deadline:
+                return
+            time.sleep(0.05)
+        started['core'] = start_core(rt, args, out, env, [
+            '--cli', '--pc-link-send', '127.0.0.1', '--pc-link-port', str(udp), '--pc-link-key', key, '--test-tone',
+            '--duration', str(duration + 20)], name='sender')
+    waiter = threading.Thread(target=start_sender, daemon=True)
+    waiter.start()
+    try:
+        failures, detail = rt.run_codec(case_args, name, port)
+    finally:
+        del rt.NEGOTIATION[name]
+        rt.OWN_INSTANCE.discard(name)
+        started['give_up'] = True
+        waiter.join(10)
+        # Ctrl+C is not for a child here: ended by its id once the stream is checked
+        if 'core' in started:
+            sender, sender_log = started['core']
+            if sender.poll() is None:
+                sender.kill()
+            sender.wait(10)
+            sender_log.close()
+    run_out = os.path.join(case_args.out, name)
+    failures = [f'headset: {f}' for f in failures if not f.startswith('test tone not found')]
+    wavs = sorted(glob.glob(os.path.join(run_out, 'received*.wav')))
+    if wavs:
+        # The stream's start waits for the link's buffer (80 ms)
+        more, notes = tone_while_sent(rt, wavs[0], args.duration - 0.5)
+        failures += [f'headset: {f}' for f in more]
+        detail = f'headset: {detail.split(" | ")[0]} | {notes}'
+    else:
+        failures.append('headset: no decoded WAV of the received side')
+    log_text = rt.read_text(os.path.join(run_out, 'bluecaster.log'))
+    if 'pc link: listening on UDP port' not in log_text:
+        failures.append('the receiving core did not listen')
+    if 'audio source: PC audio link at' not in log_text:
+        failures.append('the stream did not open the PC audio link source')
+    r = PC_LINK_STOPPED.search(log_text)
+    if r:
+        detail += f' || link: {r.group(1)} underruns, {r.group(2)} frames dropped'
+        if int(r.group(1)) > 0:
+            failures.append(f'the link ran dry {r.group(1)} times while the sender sent')
+    else:
+        failures.append('no "PC audio link stopped" line')
+    sent = rt.read_text(os.path.join(out, 'sender.log'))
+    if 'pc link: sending, answered true' not in sent:
+        failures.append('sender: the receiving core never answered')
+    if 'error' in ''.join(re.findall(r'^pc link: .*$', sent, re.M)):
+        failures.append('sender: an error state')
+    return failures, detail
+
+
+PAIRING_CODE = re.compile(r'^pc link: pairing code (\d{6}) for', re.M)
+SENDER_TOTALS = re.compile(r'^pc link: totals: (\d+) packets, (\d+) lost, answered (\w+)', re.M)
+
+
+def tone_runs(rt, wav):
+    """The stretches (start s, length s) of 100 ms blocks with the tone on
+    both channels, and the WAV's length"""
+    rate, channels = rt.read_wav(wav)
+    n = int(rate * rt.TONE_BLOCK_S)
+    blocks = len(channels[0]) // n
+    runs, start = [], None
+    for b in range(blocks + 1):
+        ok = b < blocks and all(rt.tone_block(xs[b * n:(b + 1) * n], rate, (t,))[0]
+                                for xs, t in zip(channels, rt.TONES))
+        if ok and start is None:
+            start = b
+        elif not ok and start is not None:
+            runs.append((start * rt.TONE_BLOCK_S, (b - start) * rt.TONE_BLOCK_S))
+            start = None
+    return runs, blocks * rt.TONE_BLOCK_S
+
+
+def run_pc_link_paired(rt, args, out, port):
+    """PC audio link with a real pairing: two cores, each with its own
+    settings folder; the sending core pairs with the receiving core's code,
+    sends again from the stored pairing, and is refused once unknown"""
+    import threading
+    udp = free_udp_port()
+    name = 'sink-pc-link-paired'
+    # How long each sender sends (s): paired with the code, from the stored
+    # pairing, a PC the receiving core does not know
+    first, second, unknown = 10, 8, 7
+    case_args = copy.copy(args)
+    case_args.out = os.path.join(args.out, 'sink-pc-link-paired-run')
+    case_args.duration = first + second + unknown + 14
+    run_out = os.path.join(case_args.out, name)
+    shutil.rmtree(run_out, ignore_errors=True)
+    receiver_log = os.path.join(run_out, 'bluecaster.log')
+    config = os.path.join(out, 'config-sender')
+    env = dict(os.environ, BLUECASTER_CONFIG_DIR=config, BLUECASTER_INSTANCE=f'emu-pc-link-paired-{port}')
+    steps = {}
+
+    def sender(tag, extra, seconds):
+        process, log = start_core(rt, args, out, env, [
+            '--cli', '--pc-link-send', '127.0.0.1', '--pc-link-port', str(udp), '--test-tone',
+            '--duration', str(seconds)] + extra, name=f'sender-{tag}')
+        try:
+            rc = process.wait(seconds + 30)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(10)
+            rc = 'timeout'
+        log.close()
+        steps[tag] = (rc, rt.read_text(os.path.join(out, f'sender-{tag}.log')))
+
+    def wait_for_code():
+        """The code, once the stream reads the link too (before it, a
+        sender's audio would play on this PC's default output). The code is
+        printed some ms before the stream opens: both are waited for."""
+        until = time.monotonic() + 60
+        while time.monotonic() < until:
+            text = rt.read_text(receiver_log)
+            m = PAIRING_CODE.search(text)
+            if m and 'audio source: PC audio link at' in text:
+                return m.group(1)
+            time.sleep(0.1)
+        return None
+
+    def phases():
+        try:
+            run_phases()
+        except Exception as e:  # noqa: BLE001 (the case fails with it)
+            import traceback
+            steps['error'] = f'{type(e).__name__}: {e}'
+            traceback.print_exc()
+
+    def run_phases():
+        code = wait_for_code()
+        if not code:
+            return
+        steps['code'] = True
+        sender('paired', ['--pc-link-pair', code], first)
+        sender('stored', [], second)
+        # Its keys (and its id) gone: the settings still list the PC
+        shutil.rmtree(os.path.join(config, 'pairing'), ignore_errors=True)
+        sender('no-keys', [], 3)
+        # A PC the receiving core never paired with (the test pairing's id)
+        sender('unknown', ['--pc-link-key', os.urandom(32).hex()], unknown)
+
+    thread = threading.Thread(target=phases, daemon=True)
+    rt.NEGOTIATION[name] = ('sbc', [], 'sbc', ['-m', 'pc_link', '--pc-link-port', str(udp), '--pc-link-pairing'])
+    rt.OWN_INSTANCE.add(name)
+    thread.start()
+    try:
+        failures, detail = rt.run_codec(case_args, name, port)
+    finally:
+        del rt.NEGOTIATION[name]
+        rt.OWN_INSTANCE.discard(name)
+        thread.join(60)
+    # The tone's gaps between the senders are checked below
+    failures = [f'headset: {f}' for f in failures if not f.startswith(('test tone not found', 'tone'))]
+    if thread.is_alive():
+        failures.append('the senders were still running when the receiving core ended')
+    if 'error' in steps:
+        return failures + [f'the senders\' thread failed: {steps["error"]}'], detail
+    if 'code' not in steps:
+        return failures + ['no pairing code, or the stream never read the link, within 60 s (receiving core\'s log)'], detail
+    notes = []
+    for tag in ('paired', 'stored', 'unknown'):
+        rc, text = steps.get(tag, ('missing', ''))
+        m = SENDER_TOTALS.search(text)
+        notes.append(f'{tag}: exit {rc}, ' + (f'{m.group(1)} packets, {m.group(2)} lost, answered {m.group(3)}'
+                                               if m else 'no totals'))
+        answered = 'pc link: sending, answered true' in text
+        if tag != 'unknown' and (rc != 0 or not answered or not m or int(m.group(2))):
+            failures.append(f'sender {tag}: exit {rc}, answered {answered}, totals {m and m.group(0)}')
+        if tag == 'unknown' and answered:
+            failures.append('a PC the receiving core does not know was answered')
+    if 'pc link: paired' not in steps.get('paired', (0, ''))[1]:
+        failures.append('sender paired: no "pc link: paired"')
+    rc, text = steps.get('no-keys', ('missing', ''))
+    notes.append(f'no-keys: exit {rc}')
+    if rc != 2 or 'no PC paired in the settings folder' not in text:
+        failures.append(f'sender without its keys: exit {rc}, expected 2 and "no PC paired"')
+    wavs = sorted(glob.glob(os.path.join(run_out, 'received*.wav')))
+    if not wavs:
+        return failures + ['headset: no decoded WAV of the received side'], ' | '.join(notes)
+    runs, length = tone_runs(rt, wavs[0])
+    notes.append('tone ' + ', '.join(f'{s:.1f} s for {d:.1f} s' for s, d in runs) + f' of {length:.1f} s')
+    # One stretch per paired sender (the first loses the stream's start),
+    # nothing from the unknown one
+    if len(runs) != 2 or runs[0][1] < first - 4 or runs[1][1] < second - 1.5:
+        failures.append(f'headset: the tone in {len(runs)} stretch(es), expected 2 of about {first} and {second} s')
+    log_text = rt.read_text(receiver_log)
+    r = PC_LINK_STOPPED.search(log_text)
+    notes.append(f'link: {r.group(1)} underruns, {r.group(2)} frames dropped' if r else 'no "PC audio link stopped"')
+    return failures, ' | '.join(notes)
 
 
 # ---- The tool on a second adapter --------------------------------------------

@@ -38,6 +38,11 @@ use crate::{BufferPreset, CaptureInput, Control, InputFormat, SampleType};
 
 /// Where the LE encode thread puts its SDU sets
 pub trait SduSink: Send + 'static {
+    /// Positive when the controller consumes audio faster than nominal.
+    fn pacing_ppm(&self) -> i32 {
+        0
+    }
+
     /// One SDU per CIS for the next frame interval, in plan order
     fn push(&self, set: SduSet);
 
@@ -49,6 +54,10 @@ pub trait SduSink: Send + 'static {
 }
 
 impl SduSink for LeSduSink {
+    fn pacing_ppm(&self) -> i32 {
+        LeSduSink::pacing_ppm(self)
+    }
+
     fn push(&self, set: SduSet) {
         LeSduSink::push(self, set);
     }
@@ -60,6 +69,10 @@ impl SduSink for LeSduSink {
 
 /// The jitter buffer itself (bt-host's SharedSduQueue; tests)
 impl SduSink for Arc<Mutex<SduQueue>> {
+    fn pacing_ppm(&self) -> i32 {
+        self.lock().unwrap_or_else(|e| e.into_inner()).pacing_ppm()
+    }
+
     fn push(&self, set: SduSet) {
         self.lock().unwrap_or_else(|e| e.into_inner()).push(set);
     }
@@ -216,8 +229,8 @@ pub fn silence_set(plan: &StreamPlan) -> SduSet {
     set
 }
 
-/// -3 dB (v1: 0.707107f)
-pub(crate) const MINUS_3DB: f32 = std::f32::consts::FRAC_1_SQRT_2;
+// -3 dB (v1: 0.707107f)
+pub(crate) use speaker_layout::MINUS_3DB;
 
 /// Stereo from one input frame's channels (v1: mono on both sides; more
 /// than two channels downmixed as ITU-R BS.775 in WASAPI's channel order FL
@@ -242,50 +255,12 @@ pub fn downmix(ch: &[f32]) -> (f32, f32) {
 /// stereo downmix, or the front speakers), rear left and right
 pub const LANES: usize = 4;
 
-/// Input channels the encoder reads (more are ignored)
-pub(crate) const MAX_INPUT: usize = 8;
-
+// Input channels the encoder reads (more are ignored), and the speaker of
+// each by the channel mask (crate speaker-layout, shared with the PC audio
+// link)
 /// WAVEFORMATEXTENSIBLE dwChannelMask speaker bits
-pub mod speaker {
-    pub const FRONT_LEFT: u32 = 0x1;
-    pub const FRONT_RIGHT: u32 = 0x2;
-    pub const FRONT_CENTER: u32 = 0x4;
-    pub const LOW_FREQUENCY: u32 = 0x8;
-    pub const BACK_LEFT: u32 = 0x10;
-    pub const BACK_RIGHT: u32 = 0x20;
-    pub const FRONT_LEFT_OF_CENTER: u32 = 0x40;
-    pub const FRONT_RIGHT_OF_CENTER: u32 = 0x80;
-    pub const BACK_CENTER: u32 = 0x100;
-    pub const SIDE_LEFT: u32 = 0x200;
-    pub const SIDE_RIGHT: u32 = 0x400;
-}
-
-/// The usual mask of a channel count (the order [`downmix`] assumes), for
-/// a source that states none or one that does not match its channels
-fn default_mask(channels: usize) -> u32 {
-    match channels {
-        1 => 0x4,
-        2 => 0x3,
-        3 => 0x7,
-        4 => 0x33,
-        5 => 0x37,
-        6 => 0x3F,
-        7 => 0x13F,
-        _ => 0x63F,
-    }
-}
-
-/// The speaker of each interleaved input channel: the mask's bits in
-/// ascending order (WAVEFORMATEXTENSIBLE), 0 for a channel it does not name
-pub(crate) fn speakers(channels: usize, mask: u32) -> [u32; MAX_INPUT] {
-    let mask = if mask.count_ones() as usize >= channels.min(MAX_INPUT) { mask } else { default_mask(channels) };
-    let mut out = [0; MAX_INPUT];
-    let bits = (0..32).map(|b| 1u32 << b).filter(|b| mask & b != 0);
-    for (o, bit) in out.iter_mut().take(channels).zip(bits) {
-        *o = bit;
-    }
-    out
-}
+pub use speaker_layout::speaker;
+pub(crate) use speaker_layout::{MAX_INPUT, speakers};
 
 /// Gains of the input channels for each lane, front left / right / rear
 /// left / right, for a source of `channels` with the speakers of `mask`.
@@ -356,19 +331,31 @@ impl Mix {
 /// previous input sample (position 0) and this one (position 1).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinearResampler {
+    nominal_step: f64,
     /// Input samples per output sample
     step: f64,
     passthrough: bool,
+    /// On the way back to passing the input through ([`SETTLE_PPM`])
+    settling: bool,
     /// Fractional input position of the next output sample
     pos: f64,
     last: [f32; LANES],
 }
 
+/// The rate at which the position moves on to an input sample once the
+/// pacing is back at zero (half a sample in 0.2 s at 48 kHz)
+const SETTLE_PPM: i32 = 50;
+/// How close to an input sample (in samples) the position is taken as on it
+const SETTLE_WITHIN: f64 = 0.001;
+
 impl LinearResampler {
     pub fn new(in_rate: u32, out_rate: u32) -> LinearResampler {
+        let step = f64::from(in_rate) / f64::from(out_rate.max(1));
         LinearResampler {
-            step: f64::from(in_rate) / f64::from(out_rate.max(1)),
+            nominal_step: step,
+            step,
             passthrough: in_rate == out_rate,
+            settling: false,
             pos: 0.0,
             last: [0.0; LANES],
         }
@@ -376,6 +363,28 @@ impl LinearResampler {
 
     pub fn passthrough(&self) -> bool {
         self.passthrough
+    }
+
+    fn set_pacing(&mut self, ppm: i32) {
+        if self.passthrough && ppm == 0 {
+            return;
+        }
+        // Equal rates with the correction back at zero: between two input
+        // samples the interpolation costs treble (about 12 dB at 20 kHz
+        // halfway), so the position moves on to the nearer input sample
+        // and the input is passed through again from there.
+        self.settling = ppm == 0 && self.nominal_step == 1.0;
+        let ppm = match (self.settling, self.pos < 0.5) {
+            (true, true) => SETTLE_PPM,
+            (true, false) => -SETTLE_PPM,
+            (false, _) => ppm.clamp(-200, 200),
+        };
+        self.step = self.nominal_step / (1.0 + f64::from(ppm) / 1_000_000.0);
+        if self.passthrough {
+            // The last input was already emitted.
+            self.pos = self.step;
+            self.passthrough = false;
+        }
     }
 
     /// One input sample pair; `out` gets the output sample pairs it yields
@@ -388,6 +397,7 @@ impl LinearResampler {
     #[inline]
     pub fn process_lanes(&mut self, s: &[f32; LANES], out: &mut impl FnMut(&[f32; LANES])) {
         if self.passthrough {
+            self.last = *s;
             out(s);
             return;
         }
@@ -399,9 +409,23 @@ impl LinearResampler {
         }
         self.pos -= 1.0;
         self.last = *s;
+        if self.settling && !(SETTLE_WITHIN..=1.0 - SETTLE_WITHIN).contains(&self.pos) {
+            // The next output sample is this input sample (not out yet) or
+            // the next one: within a thousandth of a sample either way
+            if self.pos < 0.5 {
+                out(s);
+            }
+            self.settling = false;
+            self.passthrough = true;
+            self.step = self.nominal_step;
+            self.pos = 0.0;
+        }
     }
 
     pub fn reset(&mut self) {
+        self.step = self.nominal_step;
+        self.settling = false;
+        self.passthrough = self.step == 1.0;
         self.pos = 0.0;
         self.last = [0.0; LANES];
     }
@@ -930,6 +954,7 @@ impl LeEncoder {
     /// Captured audio (whole frames of the input format): every LC3 frame
     /// it completes goes to `sink` as one SDU set
     pub fn push(&mut self, raw: &[u8], sink: &dyn SduSink) {
+        self.resampler.set_pacing(sink.pacing_ppm());
         let in_ch = usize::from(self.input.channels);
         let t = self.input.sample;
         // Developer > Measurements: the source's channel options, the
@@ -1351,6 +1376,26 @@ mod tests {
         assert!((l - 0.3535534).abs() < 1e-6 && (r - 0.3535534).abs() < 1e-6);
     }
 
+    /// The PC audio link's downmix by speaker (speaker_layout::stereo_gains)
+    /// has this downmix's coefficients: every channel alone, for the layouts
+    /// whose speakers sit where this downmix expects them
+    #[test]
+    fn the_speaker_downmix_matches_this_one() {
+        for (channels, mask) in [(1, 0), (2, 0), (2, 0x3), (3, 0x7), (6, 0x3F), (6, 0x60F), (8, 0x63F), (8, 0)] {
+            let gains = speaker_layout::stereo_gains(channels, mask);
+            for i in 0..channels {
+                let mut ch = [0.0f32; 8];
+                ch[i] = 0.75;
+                let want = downmix(&ch[..channels]);
+                let got = speaker_layout::apply(&gains, &ch[..channels]);
+                assert!(
+                    (want.0 - got.0).abs() < 1e-6 && (want.1 - got.1).abs() < 1e-6,
+                    "{channels} ch, mask 0x{mask:x}, channel {i}: {want:?} vs {got:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn resample_passthrough_and_linear() {
         let mut rs = LinearResampler::new(48000, 48000);
@@ -1374,6 +1419,81 @@ mod tests {
             rs.process(x, x, &mut |l, _| out.push((l, 0.0)));
         }
         assert_eq!(out.iter().map(|o| o.0).collect::<Vec<_>>(), vec![0.0, 2.0, 4.0]);
+    }
+
+    #[test]
+    fn resample_pacing_tracks_small_clock_drift() {
+        for (ppm, expected) in [(150, 480_072usize), (-150, 479_928usize)] {
+            let mut rs = LinearResampler::new(48_000, 48_000);
+            rs.set_pacing(ppm);
+            let mut count = 0usize;
+            for _ in 0..480_000 {
+                rs.process(0.0, 0.0, &mut |_, _| count += 1);
+            }
+            assert!(count.abs_diff(expected) <= 2, "{ppm} ppm produced {count} samples");
+        }
+    }
+
+    #[test]
+    fn resample_pacing_switches_continuously_with_shared_stereo_phase() {
+        let mut rs = LinearResampler::new(48_000, 48_000);
+        let mut out = Vec::with_capacity(480_200);
+        let mut frame = 0usize;
+        for ppm in [0, 150, -150, 0] {
+            rs.set_pacing(ppm);
+            for _ in 0..120_000 {
+                let left = frame as f32 * 0.25;
+                rs.process(left, left + 10_000.0, &mut |l, r| out.push((l, r)));
+                frame += 1;
+            }
+        }
+
+        for &(left, right) in &out {
+            assert!((right - left - 10_000.0).abs() < 0.05, "stereo phase diverged: {left}, {right}");
+        }
+        for pair in out.windows(2) {
+            for delta in [pair[1].0 - pair[0].0, pair[1].1 - pair[0].1] {
+                assert!((0.1..=0.55).contains(&delta), "ramp discontinuity: {delta}");
+            }
+        }
+    }
+
+    #[test]
+    fn resample_pacing_back_at_zero_passes_the_input_through_again() {
+        for ppm in [150, -150] {
+            let mut rs = LinearResampler::new(48_000, 48_000);
+            let mut out = Vec::new();
+            let mut frame = 0usize;
+            let mut feed = |rs: &mut LinearResampler, out: &mut Vec<f32>, n: usize| {
+                for _ in 0..n {
+                    let v = frame as f32 * 0.25;
+                    rs.process(v, v, &mut |l, _| out.push(l));
+                    frame += 1;
+                }
+            };
+            rs.set_pacing(ppm);
+            // A third of a sample off the input samples
+            feed(&mut rs, &mut out, 2_222);
+            assert!(!rs.passthrough());
+            rs.set_pacing(0);
+            // Half a sample at most, at 50 ppm
+            feed(&mut rs, &mut out, 10_100);
+            assert!(rs.passthrough(), "{ppm} ppm");
+            for pair in out.windows(2) {
+                let delta = pair[1] - pair[0];
+                assert!((0.24..=0.26).contains(&delta), "{ppm} ppm: step of {delta}");
+            }
+            // Bit-exact from here on
+            let before = out.len();
+            feed(&mut rs, &mut out, 100);
+            let last = (frame - 1) as f32 * 0.25;
+            assert_eq!((out.len() - before, out.last().copied()), (100, Some(last)));
+        }
+        // Other rates keep interpolating, at their own rate
+        let mut rs = LinearResampler::new(44_100, 48_000);
+        rs.set_pacing(150);
+        rs.set_pacing(0);
+        assert!(!rs.passthrough() && !rs.settling);
     }
 
     #[test]

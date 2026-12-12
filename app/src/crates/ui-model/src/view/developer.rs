@@ -15,10 +15,16 @@ pub fn feature(s: &Settings, on: impl FnOnce(&DevFeatures) -> bool) -> bool {
     s.developer_mode && on(&s.dev_features)
 }
 
-/// The codecs of developer mode (Opus 05, Samsung SSC) offered, as the core
+/// The codec of developer mode (Opus 05) offered, as the core
 /// has it
 pub fn developer_codecs(s: &Settings) -> bool {
     feature(s, |f| f.developer_codecs)
+}
+
+/// What the A2DP sink tool receives is offered as a source: developer mode
+/// with Features > A2DP sink on, as the core has it
+pub fn a2dp_sink(s: &Settings) -> bool {
+    feature(s, |f| f.a2dp_sink)
 }
 
 /// A switch of Developer > Features bound to a setting
@@ -203,6 +209,13 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                     |s, v| s.dev_features.multi_output = v,
                 ),
                 switch(
+                    "dev-feature-pc-link",
+                    "ui.dev.pc_link",
+                    None,
+                    |s| s.dev_features.pc_link,
+                    |s, v| s.dev_features.pc_link = v,
+                ),
+                switch(
                     "dev-feature-tray-battery",
                     "ui.dev.feature_tray_battery",
                     None,
@@ -238,6 +251,8 @@ pub enum Tool {
     Sink,
     /// More headphones: further headphones play the stream's audio too
     MoreHeadphones,
+    /// PC audio link: another PC's audio over the local network
+    PcLink,
 }
 
 /// The tools Developer > Tools offers, in their order: those turned on in
@@ -255,6 +270,7 @@ pub fn tools(s: &Settings) -> Vec<Tool> {
         (Tool::Measure, f.measure),
         (Tool::Sink, f.a2dp_sink),
         (Tool::MoreHeadphones, f.multi_output),
+        (Tool::PcLink, f.pc_link),
     ]
     .into_iter()
     .filter_map(|(t, on)| on.then_some(t))
@@ -584,7 +600,8 @@ mod tests {
                 Tool::Chip,
                 Tool::Measure,
                 Tool::Sink,
-                Tool::MoreHeadphones
+                Tool::MoreHeadphones,
+                Tool::PcLink
             ]
         );
         s.dev_features.developer_codecs = false;
@@ -592,8 +609,13 @@ mod tests {
         s.dev_features.measure = false;
         s.dev_features.a2dp_sink = false;
         s.dev_features.multi_output = false;
+        s.dev_features.pc_link = false;
         assert!(!developer_codecs(&s));
         assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip]);
+        // The PC audio link's tab comes with its switch alone
+        s.dev_features.pc_link = true;
+        assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::PcLink]);
+        s.dev_features.pc_link = false;
         s.dev_features = DevFeatures::ALL_ON;
         s.developer_mode = false;
         assert!(!developer_codecs(&s) && !feature(&s, |f| f.crossfeed));
@@ -628,6 +650,19 @@ mod tests {
         }
         let off = serde_json::to_value(s.dev_features).unwrap();
         assert!(off.as_object().unwrap().values().all(|v| v == false), "{off}");
+    }
+
+    #[test]
+    fn the_pc_audio_link_has_its_switch_among_the_tools() {
+        let groups = feature_groups();
+        let group = groups.iter().find(|g| g.title == "ui.dev.tools").unwrap();
+        let FeatureItem::Setting(f) =
+            group.items.iter().find(|i| matches!(i, FeatureItem::Setting(f) if f.id == "dev-feature-pc-link")).unwrap();
+        assert_eq!(f.label, "ui.dev.pc_link");
+        let mut s = settings();
+        (f.set)(&mut s, true);
+        assert!(s.dev_features.pc_link && feature(&s, |f| f.pc_link));
+        assert_eq!(tools(&s), [Tool::PcLink]);
     }
 
     #[test]

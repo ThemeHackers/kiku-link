@@ -398,6 +398,12 @@ pub fn keys_for_windows_file(config: &Path) -> PathBuf {
     pairing_dir(config).join("keys_for_windows.json")
 }
 
+/// PC audio link: this installation's id and the key of each paired PC,
+/// encrypted for the Windows user (crate::pc_link_keys)
+pub fn pc_link_keys_file(config: &Path) -> PathBuf {
+    pairing_dir(config).join("pc_link_keys.txt")
+}
+
 /// Windows' link keys that BlueCaster's replaced, as they were
 pub fn replaced_windows_keys_file(config: &Path) -> PathBuf {
     pairing_dir(config).join("replaced_windows_keys.json")

@@ -21,6 +21,7 @@ mod game;
 pub mod le;
 pub mod le_rx;
 pub mod measure;
+pub mod mic_monitor;
 pub mod mix;
 pub mod packetizer;
 

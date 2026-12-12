@@ -1,6 +1,7 @@
 //! Bluetooth receive (developer mode): the audio the A2DP sink tool decodes,
 //! as a source of the send pipeline, in this process (no WASAPI, no session
-//! agent).
+//! agent). The PC audio link's direct audio ([`Origin::PcLink`]) is a feed
+//! of its own that works the same way.
 //!
 //! The sink tool pushes decoded 16-bit stereo at the received rate
 //! ([`push`]). A source opened as [`crate::Source::Received`] takes it on a
@@ -88,27 +89,76 @@ impl Feed {
     }
 }
 
-static FEED: Mutex<Feed> = Mutex::new(Feed::new());
+static BLUETOOTH: Mutex<Feed> = Mutex::new(Feed::new());
+static PC_LINK: Mutex<Feed> = Mutex::new(Feed::new());
 
-fn feed() -> std::sync::MutexGuard<'static, Feed> {
-    FEED.lock().unwrap_or_else(|e| e.into_inner())
+/// Whose received audio: each has a feed of its own
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// The A2DP sink tool's ([`crate::Source::Received`])
+    Bluetooth,
+    /// The PC audio link's first sender ([`crate::Source::PcLink`])
+    PcLink,
+}
+
+impl Origin {
+    fn feed(self) -> std::sync::MutexGuard<'static, Feed> {
+        let feed = match self {
+            Origin::Bluetooth => &BLUETOOTH,
+            Origin::PcLink => &PC_LINK,
+        };
+        feed.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Interleaved 16-bit stereo at `rate`. Kept only while a source reads
+    /// it.
+    pub fn push(self, rate: u32, samples: &[i16]) {
+        self.feed().push(rate, samples);
+    }
+
+    /// [`Origin::push`], telling whether a source reads it (false: nothing
+    /// kept): one lock for both
+    pub fn offer(self, rate: u32, samples: &[i16]) -> bool {
+        let mut f = self.feed();
+        f.push(rate, samples);
+        f.readers > 0
+    }
+
+    /// The received stream ended or changed: the source plays silence until
+    /// audio comes again
+    pub fn clear(self) {
+        self.feed().clear();
+    }
+
+    /// A stream's source reads this feed
+    pub fn in_use(self) -> bool {
+        self.feed().readers > 0
+    }
+
+    /// For the log
+    fn name(self) -> &'static str {
+        match self {
+            Origin::Bluetooth => "Bluetooth receive",
+            Origin::PcLink => "PC audio link",
+        }
+    }
 }
 
 /// Decoded audio from the A2DP sink tool: interleaved 16-bit stereo at
 /// `rate`. Kept only while a source reads it.
 pub fn push(rate: u32, samples: &[i16]) {
-    feed().push(rate, samples);
+    Origin::Bluetooth.push(rate, samples);
 }
 
 /// The received stream ended or changed (the tool was turned off, another
 /// codec): the source plays silence until audio comes again
 pub fn clear() {
-    feed().clear();
+    Origin::Bluetooth.clear();
 }
 
 /// A stream's source reads the received audio
 pub fn in_use() -> bool {
-    feed().readers > 0
+    Origin::Bluetooth.in_use()
 }
 
 /// What one block delivered
@@ -253,18 +303,18 @@ pub(crate) fn format(rate: u32) -> Format {
 }
 
 /// Counts the thread as a reader while it runs
-struct ReaderGuard;
+struct ReaderGuard(Origin);
 
 impl ReaderGuard {
-    fn new() -> ReaderGuard {
-        feed().readers += 1;
-        ReaderGuard
+    fn new(origin: Origin) -> ReaderGuard {
+        origin.feed().readers += 1;
+        ReaderGuard(origin)
     }
 }
 
 impl Drop for ReaderGuard {
     fn drop(&mut self) {
-        let mut f = feed();
+        let mut f = self.0.feed();
         f.readers = f.readers.saturating_sub(1);
         if f.readers == 0 {
             f.queue.clear();
@@ -274,23 +324,24 @@ impl Drop for ReaderGuard {
 
 /// Body of the source's thread: blocks of 10 ms at `rate`, paced in real
 /// time
-pub(crate) fn run(rate: u32, mut sink: Box<dyn Sink>, shared: Arc<Shared>) {
+pub(crate) fn run(origin: Origin, rate: u32, mut sink: Box<dyn Sink>, shared: Arc<Shared>) {
     let _mmcss = crate::register_mmcss();
-    let _reader = ReaderGuard::new();
+    let _reader = ReaderGuard::new(origin);
+    let what = origin.name();
     let fmt = format(rate);
     let frames = (rate / 100) as usize;
     let mut reader = Reader::new(rate);
     let mut block = vec![[0.0f32; 2]; frames];
     let mut bytes = vec![0u8; frames * fmt.bytes_per_frame()];
     let mut next = Instant::now();
-    tracing::info!("audio source: Bluetooth receive at {rate} Hz");
+    tracing::info!("audio source: {what} at {rate} Hz");
     let started = Instant::now();
     while !shared.stop.load(Ordering::Acquire) {
         let dry = reader.counts.underruns;
-        let got = reader.block(&mut feed(), &mut block);
+        let got = reader.block(&mut origin.feed(), &mut block);
         // The first few, for the log: when the received audio ran dry
         if reader.counts.underruns > dry && reader.counts.underruns <= 5 {
-            tracing::info!("audio source: Bluetooth receive ran dry {:.1} s in", started.elapsed().as_secs_f64());
+            tracing::info!("audio source: {what} ran dry {:.1} s in", started.elapsed().as_secs_f64());
         }
         match got {
             Block::Audio => {
@@ -315,7 +366,7 @@ pub(crate) fn run(rate: u32, mut sink: Box<dyn Sink>, shared: Arc<Shared>) {
         }
     }
     tracing::info!(
-        "audio source: Bluetooth receive stopped: {} underruns, {} frames dropped",
+        "audio source: {what} stopped: {} underruns, {} frames dropped",
         reader.counts.underruns,
         reader.counts.dropped
     );
@@ -466,6 +517,16 @@ mod tests {
         assert!(r.counts.dropped > 0);
         let level_ms = r.level() * 1000.0 / 48_000.0;
         assert!(level_ms < f64::from(TARGET_MS) + 15.0, "{level_ms}");
+    }
+
+    #[test]
+    fn the_feeds_are_apart() {
+        // No reader: nothing kept; a reader of this feed keeps its audio
+        assert!(!Origin::PcLink.offer(48_000, &tone(48_000, 1000.0, 0, 480)));
+        assert!(Origin::PcLink.feed().queue.is_empty());
+        let _reader = ReaderGuard::new(Origin::PcLink);
+        assert!(Origin::PcLink.offer(48_000, &tone(48_000, 1000.0, 0, 480)));
+        assert_eq!(Origin::PcLink.feed().queue.len(), 480);
     }
 
     #[test]

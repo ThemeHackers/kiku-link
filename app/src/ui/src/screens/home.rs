@@ -40,8 +40,8 @@ use crate::screens::codecs::{choose_codec, settle, settling};
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::stream::{
     CodecBadge, LinkSparkline, OnError, QualityIndicator, VolumeControl, adapter_hung, battery_level, bud_batteries,
-    codec_badge, connect_button, dot, error_panel, firmware_download, firmware_folder_button, mic_row, noise_row,
-    quality_now, ring_sized, state_colors, tip, v1_running,
+    codec_badge, connect_button, dot, error_panel, firmware_download, firmware_folder_button, low_latency_row, mic_row,
+    noise_row, quality_now, ring_sized, state_colors, tip, v1_running,
 };
 use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
 
@@ -526,9 +526,11 @@ impl Render for DeviceCard {
         // the ring did not leave them (#595)
         let buds = card.battery.then(|| bud_batteries(&key, stream, cx)).flatten();
         let noise = card.live.then(|| noise_row(&key, stream, cx)).flatten();
+        let low_latency = card.live.then(|| low_latency_row(&key, stream, cx)).flatten();
         let has_buds = buds.is_some();
-        let earbuds = (has_buds || noise.is_some())
-            .then(|| div().flex().flex_col().gap(theme::S3).min_w_0().children(buds).children(noise));
+        let earbuds = (has_buds || noise.is_some() || low_latency.is_some()).then(|| {
+            div().flex().flex_col().gap(theme::S3).min_w_0().children(buds).children(noise).children(low_latency)
+        });
         // The device, battery and state, the codec; the sidebar shows the same
         let name_size = px(22.);
         let name = div()
@@ -759,12 +761,16 @@ fn le_codec_picker(entry: &AudioEntry, cx: &App) -> AnyElement {
     let value = ui_model::le_presets::card_of(&shown);
     let label = |id: &str| match id {
         "lc3_ll" => t("codec.lc3_ll"),
+        "game" => t("codec.le_game"),
         _ => t("ui.codec.lc3"),
     };
     let off = ui_model::profile::device_modes(&snap.settings, &entry.address).codecs_off;
     let choices = model::LE_CHOICES
         .iter()
-        .filter(|id| *id == &value || !off.iter().any(|o| o == *id))
+        .filter(|id| {
+            *id == &value
+                || (!off.iter().any(|o| o == *id) && ui_model::le_presets::card_offered(&snap.settings, id, value))
+        })
         .map(|id| ui::Choice::new(*id, label(id)))
         .collect();
     let busy = codec_saving(&entry.key, None) || settling(cx);
@@ -824,7 +830,11 @@ fn dual_codec_picker(entry: &AudioEntry, dual: model::DualPicker, cx: &App) -> A
         .map(|id| ui::Choice::new(Some(id.clone()), t(codec_spec(id).label)).group(classic_group.clone()))
         .collect();
     choices.extend(dual.le_choices.iter().map(|id| {
-        let label = if id == "lc3_ll" { "codec.lc3_ll" } else { "ui.codec.lc3" };
+        let label = match id.as_str() {
+            "lc3_ll" => "codec.lc3_ll",
+            "game" => "codec.le_game",
+            _ => "ui.codec.lc3",
+        };
         ui::Choice::new(Some(id.clone()), t(label)).group(le_group.clone())
     }));
     if dual.value.is_none() {

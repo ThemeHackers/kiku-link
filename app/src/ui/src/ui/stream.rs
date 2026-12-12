@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -538,6 +539,29 @@ pub fn noise_row(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
             .min_w_0()
             .child(div().min_w_0().truncate().text_color(p.text_2).child(label))
             .child(div().flex_none().child(select))
+            .into_any_element(),
+    )
+}
+
+/// The earbuds' low latency (Huawei, issue #842) as they report it; a change
+/// is kept in the profile for each connection and shows once they confirm it
+pub fn low_latency_row(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
+    let on = model::low_latency(s)?;
+    let p = *cx.palette();
+    let label = t("ui.home.low_latency");
+    let switch = Switch::new(SharedString::from(format!("low-latency-{key}")))
+        .checked(on)
+        .accessibility_label(label.clone())
+        .on_change(|on: &bool, _, cx| app::send(Method::ProfileSetEarbudsLowLatency { name: None, on: *on }, cx));
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme::S3)
+            .min_w_0()
+            .child(div().min_w_0().truncate().text_color(p.text_2).child(label))
+            .child(div().flex_none().child(switch))
             .into_any_element(),
     )
 }

@@ -1292,6 +1292,13 @@ impl Stack {
         avdtp_state(unsafe { ffi::bluecaster_avdtp_state_for_cid(avdtp_cid) })
     }
 
+    /// The answer to an AVDTP query of ours (SEP discovery, capabilities)
+    /// is still awaited on this connection
+    pub fn avdtp_query_pending(&self, avdtp_cid: u16) -> bool {
+        // SAFETY: on the BTstack thread.
+        unsafe { ffi::bluecaster_avdtp_query_pending(avdtp_cid) != 0 }
+    }
+
     // ---- AVRCP ----
 
     pub fn avrcp_connect(&self, addr: &[u8; 6]) -> Result<u16, u8> {

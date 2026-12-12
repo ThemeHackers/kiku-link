@@ -33,10 +33,10 @@ mod tap;
 mod uplink;
 mod wav;
 
-pub use codec::{DecoderStats, EncoderStats, FirstSound, VoiceCodec, VoiceDecoder, VoiceEncoder};
+pub use codec::{DecoderStats, EncoderStats, FirstSound, VoiceCodec, VoiceDecoder, VoiceEncoder, set_decoded_tap};
 pub use process::{MicDsp, MicSettings};
 pub use render::{
-    PcmConsumer, PcmProducer, RenderError, RenderStats, Renderer, StereoFrame, StereoProducer, StereoRenderer,
+    PcmConsumer, PcmCopy, PcmProducer, RenderError, RenderStats, Renderer, StereoFrame, StereoProducer, StereoRenderer,
     pcm_channel,
 };
 pub use signal_out::SignalPlayer;

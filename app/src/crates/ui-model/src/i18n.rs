@@ -197,6 +197,12 @@ pub fn has_key(key: &str) -> bool {
     ENGLISH.contains_key(key)
 }
 
+/// Whether a key exists in the language `code` itself (not by falling back
+/// to English)
+pub fn has_key_in(code: &str, key: &str) -> bool {
+    parse(code).is_some_and(|d| d.contains_key(key))
+}
+
 /// printf-style formatting of the translation strings (%s %d %u %zu %llu
 /// %.1f %+d %%), as the core's Msg::english does
 /// (crates/core/src/messages.rs)

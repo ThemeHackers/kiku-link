@@ -24,4 +24,9 @@ noise_modes: Array<NoiseMode>,
  * Where the buds are, the one that holds the link first; empty while
  * unknown
  */
-ear: Array<EarState>, };
+ear: Array<EarState>, 
+/**
+ * Low latency (Huawei earbuds) on or off; None: not offered.
+ * stream.set_earbuds_low_latency changes it.
+ */
+low_latency?: boolean | null, };

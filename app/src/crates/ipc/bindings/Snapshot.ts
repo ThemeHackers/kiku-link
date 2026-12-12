@@ -9,6 +9,7 @@ import type { HidHealth } from "./HidHealth";
 import type { HidPasskey } from "./HidPasskey";
 import type { HidRolledBack } from "./HidRolledBack";
 import type { OutputState } from "./OutputState";
+import type { PcLinkState } from "./PcLinkState";
 import type { Profile } from "./Profile";
 import type { Settings } from "./Settings";
 import type { SinkState } from "./SinkState";
@@ -104,6 +105,10 @@ sink: SinkState | null,
  * More headphones (developer mode): the ones added, in order
  */
 outputs: Array<OutputState>, 
+/**
+ * PC audio link (developer mode), while its role is not "off"
+ */
+pc_link: PcLinkState | null, 
 /**
  * The core runs as a Windows service: its data folder is protected.
  * `config_dir` and `log_dir` are empty, results name files in the

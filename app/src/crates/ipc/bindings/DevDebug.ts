@@ -49,15 +49,10 @@ le_rtn_c_to_p?: number | null, le_rtn_p_to_c?: number | null,
  */
 le_interleaved: boolean, 
 /**
- * LE Audio jitter buffer: frames over the controller queue at the
+ * LE Audio jitter buffer: frames over the prefill base at the
  * start (0..=7); None: the default (3)
  */
 le_buffer_margin?: number | null, 
-/**
- * LE Audio (unicast): the jitter buffer covers the sender's lead, not
- * the controller's queue
- */
-le_short_prefill: boolean, 
 /**
  * LE Audio jitter buffer: gives back what it holds beyond its first
  * prefill

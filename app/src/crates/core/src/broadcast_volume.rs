@@ -87,7 +87,7 @@ pub(crate) fn apply(level: u8, silenced: bool) {
 /// the test tone, recording devices and the received audio have none
 pub fn endpoint_for(source: &SourceRequest) -> Option<EndpointChoice> {
     match source {
-        SourceRequest::InputDevice { .. } | SourceRequest::Received => None,
+        SourceRequest::InputDevice { .. } | SourceRequest::Received | SourceRequest::PcLink => None,
         _ => EndpointChoice::for_stream(&VolumeSync::Auto, source),
     }
 }

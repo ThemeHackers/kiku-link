@@ -89,6 +89,7 @@ With Auto-select off, click a card to choose that device's codec.
 - Changes take effect immediately. For the codec in use, the device reconnects, except for a **Bitpool** change.
 - Each codec keeps its own settings. aptX Adaptive and aptX Adaptive LL keep separate settings, too.
 - The settings offer only what the codec supports and the device listed. Turn off **Show only options *device* supports** to see everything, marked *(unsupported)*. The device may refuse these extra options. When you turn the switch back on, anything the device did not list returns to Auto.
+  - With the switch off, the SBC and SBC XQ bitpool goes up to 250 instead of 53, for testing how the device handles high bit rates. If one SBC frame would not fit in a media packet, BlueCaster lowers the bitpool until it fits. Raising the bitpool above 53 may reconnect the device.
 
 | Setting | Codecs | Choices |
 |:--------|:-------|:--------|
@@ -314,7 +315,7 @@ Adapters shows your USB Bluetooth adapters, and sets up their driver and firmwar
 
 #### Adapters BlueCaster cannot use {#unsupported-adapters}
 
-An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its driver. Its WinUSB and firmware buttons are disabled. Developer mode can assign WinUSB anyway and read the chip's details for a report (see [Chip](advanced#developer-chip)).
+An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its driver. Its WinUSB and firmware buttons are disabled. With **Developer > Features > Chip tools and unsupported adapters** on, you can assign WinUSB anyway and read the chip's details for a report (see [Chip](advanced#developer-chip)).
 
 #### Bluetooth and Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -337,7 +338,7 @@ An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its d
 | Keyboard shortcuts | **Reset audio delay**: **None** (the default), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** or **Ctrl+Alt+F12**. The shortcut works in every app, including games (see [Delay that grows](#growing-delay)) |
 | Notifications | **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
 | Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
-| Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup** |
+| Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup**, **Back up**, **Restore**, **Reset all settings** |
 
 **Quit BlueCaster** is at the bottom. **About** shows the version, the licenses and the virtual audio cables' dialog.
 
@@ -394,6 +395,16 @@ BlueCaster keeps its settings, saved devices, pairings and logs in `%AppData%\Bl
 
 {: .warning }
 Don't run BlueCaster on two installations with the same folder at the same time.
+
+## Backup, Restore and Reset {#backup}
+
+**Settings > Backup** saves your settings, profiles, saved devices and firmware files to one .zip file.
+
+- **Back up** asks where to save the file. Turn on **Include pairings** to keep your headphones' pairings too. The pairing keys stay encrypted, so only the same Windows account can restore them.
+- **Restore** opens a backup and shows when it was created. Restoring replaces your current settings and saved devices, and the pairings if the backup has them. Pairings that are not in the backup are kept. A backup from a newer version of BlueCaster can't be restored.
+- **Reset all settings** removes your settings, profiles, saved devices and pairings. You'll need to pair your headphones again. Firmware files, logs and the adapter's driver are kept. **Back up first** saves a backup before the reset.
+
+Streaming stops during a restore or reset, and BlueCaster restarts automatically. Logs are not part of a backup.
 
 ## CLI Mode {#cli-mode}
 
@@ -650,6 +661,7 @@ aptX Adaptive is confirmed with real headphones at 48 kHz and 96 kHz ([#86](http
 - **Format**: 48 kHz stereo, 24-bit. Auto streams 48 kHz.
 - **96 kHz**: in High only, when you choose it in the codec's settings (CLI `--rate 96000`). The settings offer 96 kHz only for headphones that list it (aptX Adaptive R2).
 - **Headphones**: R1 sinks (e.g. B&W Px7 S2e) and R2 sinks.
+- **No sound**: if the headphones connect but stay silent, turn on **Source-timed** in the codec's settings (see [Source-timed](advanced#aptx-adaptive-source-timed)).
 
 | Quality (**...** / `-q`) | R1 sinks | R2 sinks | Packets |
 |:-------------------------|:---------|:---------|:--------|
@@ -904,4 +916,5 @@ In the log, `signaling connection failed (0x66)` means the headphones kept the k
 #### Reconnecting {#reconnecting}
 
 - BlueCaster reconnects a lost connection automatically, up to 10 attempts, and after the PC wakes from sleep.
+- BlueCaster reconnects the headphones when you sign in to Windows if they were still connected at shutdown or restart. This doesn't happen after **Disconnect** or **Exit**.
 - Turn off **Audio Devices > Reconnect automatically** if you switch the headphones between the PC and a phone by turning them off and on. BlueCaster then releases the adapter after a lost connection. Reconnect with **Connect** on Home.

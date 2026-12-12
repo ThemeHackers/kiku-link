@@ -562,6 +562,10 @@ pub enum ServiceEvent {
     /// LE Audio: a connection learned a coordinated set
     /// (le_audio_sets.txt): saved entries of one set become one
     LeSetLearned,
+    /// LE Audio: a device saved under a private address told its identity
+    /// address, and its entry moved there (issue #827): its profiles and
+    /// volume follow (`keep`: the identity, `drop`: the private address)
+    LeIdentityLearned(crate::le_sets::Merge),
     /// The USB adapter (VID, PID) a stack started on and its device
     /// instance ID (two of one model differ in that only), or None: the
     /// stack stopped (also a stack over TCP, which has no adapter)
@@ -587,6 +591,9 @@ pub enum ServiceEvent {
     /// More headphones (developer mode): one was added or removed, or its
     /// state changed ([`Service::outputs_status`])
     Outputs,
+    /// PC audio link (developer mode): turned on or off, its state changed,
+    /// or a second passed while it is on ([`Service::pc_link_status`])
+    PcLink,
 }
 
 /// Headset mode switched for the running classic stream
@@ -814,6 +821,9 @@ pub(crate) struct Inner {
     le_stream: Mutex<Option<crate::le_stream::LeStreamDetails>>,
     /// The AirPods control channel of the stream, while it runs
     apple: Mutex<Option<crate::vendor::apple::Session>>,
+    /// Huawei earbuds that report low latency, while their stream runs:
+    /// the stack and their address, for a change from Home
+    huawei: Mutex<Option<(Arc<BtHost>, [u8; 6])>>,
     /// An A2DP stream ran on the running stack (issue #84)
     streamed: AtomicBool,
     /// The running adapter has LE Audio's isochronous channels: known once
@@ -856,16 +866,58 @@ pub(crate) struct Inner {
     /// options it supports" off / on ([`Service::change_unlisted`]); None
     /// while none is set up
     unlisted_keeps: Mutex<Option<[bool; 2]>>,
+    /// The classic devices (address, name) the last scan found: the
+    /// classic side of an LE Audio device that tells its identity later
+    /// ([`Inner::learn_le_identity`])
+    scan_classic: Mutex<Vec<(String, String)>>,
     /// The A2DP sink tool (developer mode)
     pub(crate) sink: crate::sink::SinkTool,
     /// More headphones (developer mode)
     pub(crate) multi_out: crate::multi_out::MultiOut,
+    /// PC audio link (developer mode)
+    pub(crate) pc_link: crate::pc_link::PcLink,
     /// The emulator's second virtual controller for the tool's own process
     /// (--sink-hci-tcp)
     sink_tcp: Mutex<Option<String>>,
 }
 
+/// The PC audio link's pairings in the service's settings
+struct LinkOwner(std::sync::Weak<Inner>);
+
+impl crate::pc_link::Owner for LinkOwner {
+    fn link_settings(&self) -> ipc::PcLinkSettings {
+        self.0
+            .upgrade()
+            .map(|i| i.settings.lock().unwrap_or_else(|e| e.into_inner()).pc_link.clone())
+            .unwrap_or_default()
+    }
+
+    fn update(&self, change: &mut dyn FnMut(&mut ipc::PcLinkSettings)) {
+        let Some(inner) = self.0.upgrade() else { return };
+        {
+            let _tx = inner.settings_tx.enter();
+            let mut s = inner.settings.lock().unwrap_or_else(|e| e.into_inner());
+            change(&mut s.pc_link);
+            if let Err(e) = s.save(&inner.opts.config_dir) {
+                tracing::warn!("PC audio link: the settings cannot be saved ({})", e.kind());
+            }
+        }
+        // The link as the settings say now; the clients hear of the list
+        // with the link's event
+        inner.apply_pc_link();
+    }
+}
+
 impl Inner {
+    /// PC audio link: runs as the settings say now (started, stopped,
+    /// started again with another role, address, port or pairing, or the
+    /// running one told of the microphone and the paired PCs)
+    pub(crate) fn apply_pc_link(&self) {
+        let settings = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let config = self.pc_link.config(&settings);
+        self.pc_link.apply(config, &self.event_sender());
+    }
+
     /// The microphone's processing in force from the next samples on
     pub(crate) fn apply_mic_processing(&self, p: &ipc::MicProcessing) {
         let s = crate::voice::mic_settings(p);
@@ -1155,6 +1207,11 @@ impl Inner {
     /// Developer mode is on
     pub fn developer(&self) -> bool {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).debug_mode
+    }
+
+    /// The TWS mixer is in force (developer mode, its feature on)
+    pub fn tws_mixer(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).tws_mixer()
     }
 
     /// The running stack has LE Audio
@@ -2029,6 +2086,20 @@ impl Inner {
         self.apple.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
 
+    /// Huawei earbuds of the stream report low latency `on`: Home shows it,
+    /// and a change goes to them
+    pub fn huawei_low_latency(&self, host: Arc<BtHost>, device: [u8; 6], on: bool) {
+        *self.huawei.lock().unwrap_or_else(|e| e.into_inner()) = Some((host, device));
+        self.send_event(ServiceEvent::Buds(Some(ipc::BudsStatus { low_latency: Some(on), ..Default::default() })));
+    }
+
+    /// The stream of the Huawei earbuds ended
+    pub fn stop_huawei(&self) {
+        if self.huawei.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() {
+            self.send_event(ServiceEvent::Buds(None));
+        }
+    }
+
     /// The LE Audio stream now (set before its StreamInfo is sent)
     pub fn set_le_stream(&self, details: Option<crate::le_stream::LeStreamDetails>) {
         *self.le_stream.lock().unwrap_or_else(|e| e.into_inner()) = details;
@@ -2088,6 +2159,41 @@ impl Inner {
         }
         self.send_event(ServiceEvent::LeSetLearned);
     }
+
+    /// An LE Audio stream started on one device asked for under a private
+    /// address (saved from a scan before its first pairing), and the
+    /// pairing told its identity address: the saved entry moves there,
+    /// with the classic side the last scan found under it (issue #827: the
+    /// two showed as two devices, and the classic side's codecs were not
+    /// offered). A coordinated set's members are [`Inner::learn_le_set`]'s.
+    pub fn learn_le_identity(&self, host: &BtHost, device: &[u8; 6], streamed: &[LeDeviceId]) {
+        let [id] = streamed else { return };
+        let Some(told) = host.le_devices().into_iter().find(|d| d.id == *id).map(|d| d.addr) else { return };
+        if !moves_to_identity(device, &told) {
+            return;
+        }
+        let (from, to) = (bt_host::addr_str(device), bt_host::addr_str(&told.addr));
+        let sets = self.known_le_sets(Some(host));
+        if sets.group_of(&from).is_some() || sets.group_of(&to).is_some() {
+            return;
+        }
+        let seen = self.scan_classic.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        match crate::devices::move_le_to_identity(&self.opts.config_dir, &from, &to, &seen) {
+            Ok(true) => {
+                self.send_event(ServiceEvent::LeIdentityLearned(crate::le_sets::Merge { keep: to, drop: from }))
+            }
+            Ok(false) => {}
+            Err(e) => tracing::warn!("LE Audio: moving the device to its identity address: {e}"),
+        }
+    }
+}
+
+/// `asked` is a resolvable private address and `told` another address that
+/// is an identity (public, or random static: top bits 0b11)
+fn moves_to_identity(asked: &[u8; 6], told: &bt_host::LeAddr) -> bool {
+    let asked_rpa = asked[0] & 0xC0 == 0x40;
+    let identity = told.addr_type == bt_host::LeAddr::PUBLIC || told.addr[0] & 0xC0 == 0xC0;
+    asked_rpa && identity && told.addr != *asked
 }
 
 pub struct Service {
@@ -2234,10 +2340,10 @@ fn apply_dev_overrides(settings: &Settings) {
         interleaved: debug.le_interleaved,
     });
     bt_host::set_buffer_margin(debug.le_buffer_margin);
-    bt_host::set_short_prefill(debug.le_short_prefill);
     bt_host::set_buffer_trim(debug.le_buffer_trim);
     bt_host::set_send_lead(debug.le_send_lead);
     bt_host::set_realign_off(debug.le_realign_off);
+    bt_host::set_fast_realign(settings.le_fast_realign);
     bt_host::set_mic_game_any_chip(debug.le_mic_game_any_chip);
     // Game Mode (vendor codec, experimental): only with its encoder built in
     bt_host::set_game_mode(cfg!(feature = "le-game-codec") && debug.le_game_mode);
@@ -2304,8 +2410,10 @@ impl Service {
             scanning: AtomicBool::new(false),
             le_stream: Mutex::new(None),
             apple: Mutex::new(None),
+            huawei: Mutex::new(None),
             sink: Default::default(),
             multi_out: Default::default(),
+            pc_link: Default::default(),
             sink_tcp: Mutex::new(None),
             le_support: Mutex::new(None),
             streamed: AtomicBool::new(false),
@@ -2320,6 +2428,7 @@ impl Service {
             bitpool_change: Mutex::new(None),
             resync_request: AtomicBool::new(false),
             unlisted_keeps: Mutex::new(None),
+            scan_classic: Mutex::new(Vec::new()),
         });
         // Without a window, also while only the tray runs
         let weak = Arc::downgrade(&inner);
@@ -2361,14 +2470,20 @@ impl Service {
         // start
         inner.hid_remove_unconfirmed();
         inner.hid_keep();
-        Service {
+        let service = Service {
             inner,
             worker: Mutex::new(None),
             control: Mutex::new(()),
             latest: AtomicU64::new(0),
             last_request: Mutex::new(None),
             _power: power,
-        }
+        };
+        // PC audio link: its pairings (the keys and the settings' list
+        // brought together), then in force from the start (no adapter needed)
+        let dir = service.inner.opts.config_dir.clone();
+        service.inner.pc_link.set_store(&dir, Arc::new(LinkOwner(Arc::downgrade(&service.inner))));
+        service.apply_pc_link();
+        service
     }
 
     pub fn stats(&self) -> Arc<LinkStats> {
@@ -2405,10 +2520,15 @@ impl Service {
         let media_keys = settings.media_keys;
         let afh = self.inner.opts.afh.clone().unwrap_or_else(|| afh_policy(&settings).to_owned());
         let old = std::mem::replace(&mut *self.inner.settings.lock().unwrap_or_else(|e| e.into_inner()), settings);
-        let (new_le, new_asha, sharing_changed) = {
+        let (new_le, new_asha, sharing_changed, sink_off) = {
             let s = self.inner.settings.lock().unwrap_or_else(|e| e.into_inner());
-            (s.le_audio(), s.hearing_aids(), old.shared_radio() != s.shared_radio())
+            (s.le_audio(), s.hearing_aids(), old.shared_radio() != s.shared_radio(), old.a2dp_sink() && !s.a2dp_sink())
         };
+        // The A2DP sink tool ends with developer mode or its feature
+        if sink_off && self.inner.sink.on() {
+            tracing::info!("A2DP sink turned off in the settings: the tool stops");
+            self.sink_stop();
+        }
         // The shared radio is a transport of its own: the stack starts anew
         // for the next connection
         if sharing_changed {
@@ -2450,6 +2570,33 @@ impl Service {
             }
         }
         self.hid_setting_changed(old.hid_host());
+        self.apply_pc_link();
+    }
+
+    /// PC audio link: runs as the settings say now
+    fn apply_pc_link(&self) {
+        self.inner.apply_pc_link();
+    }
+
+    /// PC audio link: what the methods of the IPC and the command line use
+    /// (pairing, scanning, forgetting, the microphone's way out)
+    pub fn pc_link(&self) -> &crate::pc_link::PcLink {
+        &self.inner.pc_link
+    }
+
+    /// PC audio link: `config` in place of the settings' (the command line)
+    pub fn pc_link_force(&self, config: crate::pc_link::Config) {
+        self.inner.pc_link.force(config, &self.inner.event_sender());
+    }
+
+    /// PC audio link's state; None while it is off
+    pub fn pc_link_status(&self) -> Option<ipc::PcLinkState> {
+        self.inner.pc_link.status()
+    }
+
+    /// PC audio link, receive: the UDP port it listens on, once bound
+    pub fn pc_link_port(&self) -> Option<u16> {
+        self.inner.pc_link.local_port()
     }
 
     /// Service mode, after the one-time move put the user's files into the
@@ -2462,6 +2609,9 @@ impl Service {
         let settings = Settings::load(&dir);
         *self.inner.codecs.lock().unwrap_or_else(|e| e.into_inner()) = crate::devices::load_codecs(&dir);
         self.set_settings(settings.clone());
+        // The moved settings' paired PCs have no key here: dropped
+        self.inner.pc_link.set_store(&dir, Arc::new(LinkOwner(Arc::downgrade(&self.inner))));
+        let settings = self.settings();
         let idle = !self.is_running() && !self.is_scanning();
         let released = self.reload_adapter(idle);
         tracing::info!("service: the moved data read again (stack released now: {released})");
@@ -2506,6 +2656,29 @@ impl Service {
         self.inner.apple.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.set_noise(mode))
     }
 
+    /// Sets the connected Huawei earbuds' low latency; Home shows what they
+    /// report after it. False: no such earbuds connected.
+    pub fn set_earbuds_low_latency(&self, on: bool) -> bool {
+        let Some((host, device)) = self.inner.huawei.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+            return false;
+        };
+        let inner = self.inner.clone();
+        std::thread::spawn(move || {
+            if let Some(now) = crate::vendor::huawei::low_latency(&host, device, Some(on)) {
+                // Not for earbuds that went away meanwhile
+                let same =
+                    inner.huawei.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(_, d)| *d == device);
+                if same {
+                    inner.send_event(ServiceEvent::Buds(Some(ipc::BudsStatus {
+                        low_latency: Some(now),
+                        ..Default::default()
+                    })));
+                }
+            }
+        });
+        true
+    }
+
     pub fn le_stream(&self) -> Option<crate::le_stream::LeStreamDetails> {
         self.inner.le_stream.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -2521,7 +2694,8 @@ impl Service {
         self.inner.ensure_host()
     }
 
-    /// Turns the A2DP sink tool on (developer mode; [`crate::sink`]), or
+    /// Turns the A2DP sink tool on (developer mode with its feature on, which
+    /// the IPC checks; [`crate::sink`]), or
     /// plays to `output` from now on. It runs beside a stream to
     /// headphones, on the same stack; a new stack ends it.
     /// `place`: on a second adapter the tool runs in a process of its own
@@ -3341,6 +3515,14 @@ impl Service {
         }
     }
 
+    /// A stack runs, or an adapter is there to start one on (USB adapters
+    /// come some seconds after Windows starts)
+    pub fn adapter_available(&self) -> bool {
+        self.host().is_some()
+            || self.inner.opts.hci_tcp.is_some()
+            || crate::adapter::free_winusb_present(&self.inner.adapter_to_open(), self.inner.adapter_filter())
+    }
+
     /// Starts the stack while nothing streams or scans, so that saved
     /// headphones that are turned on find the PC and connect to it
     /// ([`ServiceEvent::DeviceBack`]). Nothing is sent to any device. Only
@@ -3487,6 +3669,8 @@ impl Service {
             on_found(&list);
         });
         let mut list: Vec<ScannedDevice> = classic.iter().map(ScannedDevice::classic).collect();
+        *self.inner.scan_classic.lock().unwrap_or_else(|e| e.into_inner()) =
+            list.iter().filter(|d| !d.name.trim().is_empty()).map(|d| (d.address.clone(), d.name.clone())).collect();
         for d in &list {
             tracing::debug!(
                 "scan: {} \"{}\" rssi {} class {:06x} audio {}",
@@ -3639,6 +3823,7 @@ impl Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        self.inner.pc_link.stop();
         self.shutdown();
     }
 }
@@ -4721,6 +4906,20 @@ mod tests {
         assert_eq!(list[0].name, "Buds");
         // No device with its address: still unnamed (the UI shows the address)
         assert_eq!(list[1].name, "");
+    }
+
+    #[test]
+    fn only_a_private_address_moves_to_an_identity() {
+        let rpa = [0x4A, 0, 0, 0, 0, 1];
+        let public = bt_host::LeAddr { addr: [0x00, 0xA2, 0xD0, 0, 0, 0x80], addr_type: bt_host::LeAddr::PUBLIC };
+        let static_random = bt_host::LeAddr { addr: [0xC1, 0, 0, 0, 0, 2], addr_type: bt_host::LeAddr::RANDOM };
+        let other_rpa = bt_host::LeAddr { addr: [0x5B, 0, 0, 0, 0, 3], addr_type: bt_host::LeAddr::RANDOM };
+        assert!(moves_to_identity(&rpa, &public));
+        assert!(moves_to_identity(&rpa, &static_random));
+        // No identity told (the address it connected with), or saved by it already
+        assert!(!moves_to_identity(&rpa, &other_rpa));
+        assert!(!moves_to_identity(&public.addr, &public));
+        assert!(!moves_to_identity(&static_random.addr, &public));
     }
 
     #[test]

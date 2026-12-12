@@ -27,6 +27,8 @@ members = [
     "app/src/crates/hid-input",
     "app/src/crates/input-helper",
     "app/src/crates/pcm-link",
+    "app/src/crates/lan-audio",
+    "app/src/crates/speaker-layout",
     "app/src/crates/session-host",
     "app/src/core",
     "app/src/driver",
@@ -41,7 +43,7 @@ members = [
 exclude = ["app/src/crates/aptx-adaptive", "app/src/crates/nusb"]
 
 [workspace.package]
-version = "3.1.5-beta.2"
+version = "3.1.5-beta.3"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 # Nothing here goes to crates.io (cargo-deny: path dependencies are fine)
@@ -70,6 +72,8 @@ test-signal = { path = "app/src/crates/test-signal" }
 hid-input = { path = "app/src/crates/hid-input" }
 input-helper = { path = "app/src/crates/input-helper" }
 pcm-link = { path = "app/src/crates/pcm-link" }
+lan-audio = { path = "app/src/crates/lan-audio" }
+speaker-layout = { path = "app/src/crates/speaker-layout" }
 session-host = { path = "app/src/crates/session-host" }
 ui-model = { path = "app/src/crates/ui-model" }
 ui-host = { path = "app/src/crates/ui-host" }

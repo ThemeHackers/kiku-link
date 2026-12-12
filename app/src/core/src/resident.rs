@@ -564,6 +564,25 @@ pub(crate) fn run_at_full_speed() {
     }
 }
 
+/// How long a core started again after a restore or reset waits for the
+/// one before it to exit (it releases the adapter first)
+const RESTART_WAIT: Duration = Duration::from_secs(30);
+
+/// This user's core mutex. `restarted` (crate::settings_backup::start_again):
+/// the core before this one is still exiting, so the mutex is tried again
+/// until it has.
+fn acquire_instance(restarted: bool) -> Result<Option<win_sys::single_instance::SingleInstance>, String> {
+    let started = Instant::now();
+    loop {
+        let got =
+            win_sys::single_instance::SingleInstance::acquire(&ipc::core_mutex_name()).map_err(|e| e.to_string())?;
+        if got.is_some() || !restarted || started.elapsed() >= RESTART_WAIT {
+            return Ok(got);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     let background = args.iter().any(|a| a == "--background" || a == "--minimized");
     // The service and a per-user core never share the adapter. The Run
@@ -575,7 +594,8 @@ pub fn run(args: &[String]) -> i32 {
         return EXIT_SERVICE_HOSTS;
     }
     run_at_full_speed();
-    let _instance = match win_sys::single_instance::SingleInstance::acquire(&ipc::core_mutex_name()) {
+    let restarted = args.iter().any(|a| a == crate::settings_backup::RESTARTED_ARG);
+    let _instance = match acquire_instance(restarted) {
         Ok(Some(g)) => g,
         Ok(None) => {
             // Already running: a start from the shortcut opens the UI
@@ -664,6 +684,8 @@ pub fn run(args: &[String]) -> i32 {
             .expect("spawning the service event thread");
     }
     state.watch_idle_listen();
+    // The session that ran when the PC shut down (issue #829)
+    state.resume_last_session();
     {
         let state = state.clone();
         let quit = proxy.clone();
@@ -806,6 +828,12 @@ pub fn run(args: &[String]) -> i32 {
                 tray = None;
                 // Streaming stops and the adapter is released before exit
                 service.shutdown();
+                // Settings > Restore or Reset all: the files change now that
+                // nothing holds them, then the core starts again
+                if let Some(change) = crate::settings_backup::take() {
+                    crate::settings_backup::apply(&bluecaster_core::paths::config_dir(), &change);
+                    crate::settings_backup::start_again();
+                }
                 *control_flow = ControlFlow::Exit;
             }
             _ => {}

@@ -555,12 +555,15 @@ class LeLocalLink(LocalLink):
 
 class PacketLoggerSnooper(Snooper):
     """Writes HCI packets in PacketLogger format (as BlueCaster's own capture),
-    ISO data included."""
+    ISO data included. Nothing is written while `paused`."""
 
     def __init__(self, path):
         self.file = open(path, 'wb', buffering=0)  # unbuffered: survives being killed
+        self.paused = False
 
     def snoop(self, hci_packet, direction):
+        if self.paused:
+            return
         h4_type, payload = hci_packet[0], hci_packet[1:]
         to_controller = direction == Snooper.Direction.HOST_TO_CONTROLLER
         if h4_type == hci.HCI_COMMAND_PACKET:

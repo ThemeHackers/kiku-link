@@ -307,8 +307,15 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
 ) -> impl IntoElement {
     let selected = choices.iter().position(|c| c.value == *value).unwrap_or(0);
     let values: Vec<T> = choices.iter().map(|c| c.value.clone()).collect();
+    let many = choices.len() > 6;
     TabBar::new(id)
         .segmented()
+        // In a narrow window the choices scroll instead of reaching past the
+        // window's edge; with many (the developer screen's Tools), those that
+        // do not fit are also in a menu at the end
+        .min_w_0()
+        .max_w_full()
+        .menu(many)
         .selected_index(selected)
         .children(choices.into_iter().map(|c| {
             let mut tab = Tab::new().label(c.label).disabled(c.disabled);
