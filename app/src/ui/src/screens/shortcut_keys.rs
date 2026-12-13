@@ -69,6 +69,33 @@ pub fn earlier_with_same_key(
     HotkeyAction::ALL.into_iter().take_while(|&a| a != action).find(|&a| norm(a).as_deref() == Some(&mine))
 }
 
+/// Whether `action` in `Settings.hotkeys` binds the same normalized key as an
+/// active KikuLink Island summon shortcut (`Settings.island_hotkey`)
+pub fn conflicts_with_island(
+    keys: &std::collections::BTreeMap<String, String>,
+    action: HotkeyAction,
+    island_hotkey: &str,
+    island_enabled: bool,
+) -> bool {
+    if !island_enabled {
+        return false;
+    }
+    let Some(island) = win_sys::hotkey::normalize(island_hotkey) else { return false };
+    keys.get(action.as_str()).and_then(|s| win_sys::hotkey::normalize(s)).as_deref() == Some(island.as_str())
+}
+
+/// The first action in [`HotkeyAction::ALL`] whose binding matches
+/// `Settings.island_hotkey`
+pub fn island_conflict_action(
+    keys: &std::collections::BTreeMap<String, String>,
+    island_hotkey: &str,
+) -> Option<HotkeyAction> {
+    let island = win_sys::hotkey::normalize(island_hotkey)?;
+    HotkeyAction::ALL
+        .into_iter()
+        .find(|&a| keys.get(a.as_str()).and_then(|s| win_sys::hotkey::normalize(s)).as_deref() == Some(island.as_str()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,5 +130,18 @@ mod tests {
         assert_eq!(earlier_with_same_key(&keys, HotkeyAction::NoiseOff), Some(HotkeyAction::NoiseCycle));
         assert_eq!(earlier_with_same_key(&keys, HotkeyAction::NoiseCycle), None);
         assert_eq!(earlier_with_same_key(&keys, HotkeyAction::MicMute), None);
+    }
+
+    #[test]
+    fn island_hotkey_conflicts_are_detected_both_ways() {
+        let keys = [("resync", "Alt+Ctrl+I"), ("mic_mute", "ctrl+alt+m")]
+            .iter()
+            .map(|(a, k)| ((*a).to_owned(), (*k).to_owned()))
+            .collect();
+        assert!(conflicts_with_island(&keys, HotkeyAction::Resync, "ctrl+alt+i", true));
+        assert!(!conflicts_with_island(&keys, HotkeyAction::Resync, "ctrl+alt+i", false));
+        assert!(!conflicts_with_island(&keys, HotkeyAction::MicMute, "ctrl+alt+i", true));
+        assert_eq!(island_conflict_action(&keys, "ctrl+alt+i"), Some(HotkeyAction::Resync));
+        assert_eq!(island_conflict_action(&keys, "ctrl+shift+i"), None);
     }
 }

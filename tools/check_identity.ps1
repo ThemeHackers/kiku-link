@@ -247,6 +247,18 @@ Assert-NoBlueCasterName -Roots @('app/src', 'app/resources') -AllowedPaths $lega
 # page's fork notice), so every translation file gets the same sweep.
 Assert-NoBlueCasterName -Roots @('app/lang') -Include @('*.json')
 
+# GitHub issue templates must also stay branded as KikuLink after upstream merges.
+Assert-NoBlueCasterName -Roots @('.github/ISSUE_TEMPLATE') -Include @('*.yml', '*.yaml', '*.md')
+
+# KikuLink fork boundaries that an upstream merge must not silently undo.
+Assert-Pattern 'app/src/core/src/settings_backup.rs' '"lm_studio_api_key"' 'settings backup strips lm_studio_api_key before export'
+Assert-Pattern 'installer/build-release.ps1' "'kikulink_island'" 'release symbols package includes kikulink_island.pdb'
+Assert-Pattern 'app/src/ui/src/screens/status.rs' 'UpdatePhase::Unavailable' 'update banner handles Portable/Unsigned releases without calling update_install'
+Assert-Pattern 'app/src/ui/src/screens/status.rs' 'host::open_url\(LINKS\.releases' 'update banner opens KikuLink releases page when in-app install is unavailable'
+Assert-Pattern 'app/src/crates/core/src/stream.rs' 'is_isuper_protected' 'QCY codec switch respects iSUPER read-only monitor protection'
+Assert-Pattern 'app/src/ui/src/screens/settings.rs' 'conflicts_with_island' 'Shortcuts settings detect conflicts with island_hotkey'
+Assert-Pattern 'app/src/ui/src/screens/settings.rs' 'island_conflict_action' 'Island hotkey setting detects conflicts with Shortcuts'
+
 if ($failures.Count -gt 0) {
     Write-Host ''
     Write-Host 'KikuLink identity check failed:' -ForegroundColor Red

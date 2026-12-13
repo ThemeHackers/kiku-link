@@ -2585,6 +2585,15 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     {
         for v in vendor::VENDORS.iter() {
             let Some(switch) = v.switch.as_ref().filter(|s| s.codecs.contains(&wanted)) else { continue };
+            if v.id == vendor::QCY {
+                let wuqi_sdp = records.get(&host, req.device).is_some_and(vendor::isuper::lists_wuqi_service);
+                if is_isuper_protected(vendor::mode(vendor::ISUPER), wuqi_sdp) {
+                    tracing::info!(
+                        "QCY: skipped codec switch because iSUPER read-only monitor protects these earbuds (wuqi_sdp={wuqi_sdp})"
+                    );
+                    continue;
+                }
+            }
             if v.untested && !inner.developer() {
                 tracing::info!(
                     "{}: its protocol is used only in developer mode (not tried with real headphones)",
@@ -3919,6 +3928,17 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     }
 }
 
+/// Whether KikuLink's strictly read-only iSUPER monitor protects these earbuds
+/// from upstream `qcy.rs` codec-switch writes (both share company ID `0x521C`
+/// and GATT service `0xA001`).
+fn is_isuper_protected(isuper_mode: vendor::Mode, wuqi_sdp: bool) -> bool {
+    match isuper_mode {
+        vendor::Mode::Never => false,
+        vendor::Mode::Always => true,
+        vendor::Mode::Auto => wuqi_sdp,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4307,5 +4327,15 @@ mod tests {
                 .unwrap()
                 .developer_codecs
         );
+    }
+
+    #[test]
+    fn qcy_codec_switch_respects_isuper_read_only_protection() {
+        assert!(is_isuper_protected(vendor::Mode::Always, false));
+        assert!(is_isuper_protected(vendor::Mode::Always, true));
+        assert!(!is_isuper_protected(vendor::Mode::Never, false));
+        assert!(!is_isuper_protected(vendor::Mode::Never, true));
+        assert!(is_isuper_protected(vendor::Mode::Auto, true));
+        assert!(!is_isuper_protected(vendor::Mode::Auto, false));
     }
 }

@@ -135,9 +135,35 @@ kiku-link/
 3. `git merge upstream/<branch>` — merge desired upstream branch into `upstream-main`
 4. `git checkout dev-main`
 5. `git merge upstream-main` — bring upstream changes into development
-6. Test in `dev-main`
-7. When ready for release, merge tested `dev-main` into `main`
-8. Build, sign, publish using `pwsh ./release.ps1` on `main`
+6. Run the **Upstream Merge Audit** below and fix any fork incompatibilities on `dev-main`
+7. Test in `dev-main` (`pwsh tools/check.ps1` or `pwsh tools/dev.ps1 -Mode check`)
+8. When ready for release, merge tested `dev-main` into `main`
+9. Build, sign, publish using `pwsh ./release.ps1` on `main`
+
+## Upstream Merge Audit & Fork-Compatibility Rules
+
+KikuLink is a fork of BlueCaster with KikuLink-only infrastructure and features (Supabase Storage releases, KikuLink Island, Local AI / LM Studio, read-only iSUPER monitor, Multi-Adapter secondary stream, and Verify tab). Every time `upstream-main` is merged into `dev-main`, check all six boundaries below before committing or merging to `main`:
+
+1. **Identity, Links, Templates & Docs**
+   - Verify no BlueCaster branding, repo URLs, or upstream-only release instructions leaked into `app/src/`, `app/lang/`, `.github/ISSUE_TEMPLATE/`, `docs/`, `installer/README.md`, or `app/src/crates/ui-model/src/links.rs`.
+   - `pwsh tools/check_identity.ps1` must pass (and add new regression checks there whenever a new leak pattern is discovered).
+2. **Release & Updater Boundary (Supabase Storage vs. GitHub Releases)**
+   - KikuLink publishes updates to Supabase Storage (`kikulink-releases`) via `pwsh ./release.ps1`, not GitHub Releases (`gh release create`).
+   - Whenever upstream changes update UI (`status.rs`, `settings.rs`, `update.rs`), ensure `UpdatePhase::Unavailable` (Portable or unsigned builds) opens `LINKS.releases` via `host::open_url` and never calls `host::update_install`.
+3. **Privacy, Secrets & Settings Backup Boundary**
+   - Whenever upstream adds or changes backup/export, diagnostic bundle, settings reset, or settings IPC handlers (`settings_backup.rs`, `bundle.rs`, `server.rs`), verify KikuLink-only credentials and secrets (such as `lm_studio_api_key`) are never exported in plaintext and behave cleanly on restore/reset.
+4. **Vendor Protocol Isolation (Read-Only vs. Write-Capable)**
+   - KikuLink's `isuper.rs` monitor is strictly read-only because writing to SoundPEATS/WuQi/iSUPER GATT services can lock or misconfigure earbuds.
+   - Whenever upstream adds or modifies write-capable vendor modules (such as `qcy.rs` codec-switch or control writes), check for overlapping Bluetooth company IDs (`0x521C`), SDP UUIDs, or GATT service UUIDs (`0xA001`) and guard write paths so they never execute against iSUPER-protected devices.
+5. **KikuLink-Only Surface Parity (Island, Hotkeys, Developer Search, Packaging)**
+   - **Island & Tray Flyout**: Check new upstream `BudsStatus` / `StreamStatus` fields (e.g., `eq`, `ear`, `low_latency`) against `ui_model::view::stream::bud_details` and `app/src/island/` so KikuLink Island stays in sync with Home.
+   - **Hotkeys**: Any upstream shortcut validation change (`shortcut_keys.rs`, `settings.rs`) must preserve bidirectional conflict checks with `island_hotkey`.
+   - **Packaging & Symbols**: Keep `kikulink-island.exe` and `kikulink_island.pdb` included in `installer/build-release.ps1`, `installer/KikuLink.iss`, Authenticode signing, and `service_files.rs`.
+   - **Developer Search**: Keep KikuLink's `Tab::Verify` searchable inside `app/src/ui/src/screens/developer.rs`.
+   - **Multi-Adapter**: Verify upstream `multi_out` (`More headphones`) / `tws` changes do not conflict with KikuLink's `SecondaryStream` (`home.rs` / `worker.rs`).
+6. **Upstream Lab & Experimental Features Boundary**
+   - Keep upstream lab/experimental tools that are outside KikuLink's standard consumer UX (`Receiver test`, `Chip tools`, `Auracast`, `TWS`, `More headphones`, `A2DP sink`, `PC audio link`, `Opus 05`, `Verify`) gated behind Developer Mode.
+   - Do **not** delete upstream crates (`lan-audio`, `a2dp-sink`, `tools/emu`, etc.) solely because they are unused in standard mode — keeping them gated preserves clean upstream merges without exposing them to normal users.
 
 ## Pull Request & Merge Workflow
 
@@ -152,9 +178,9 @@ kiku-link/
 
 - Always check the current branch before modifying code (`git branch --show-current`).
 - Never edit or commit directly to `main` unless it has been tested in `dev-main`.
-- If you need to pull new upstream code, pull it into `upstream-main` first.
+- If you need to pull new upstream code, pull it into `upstream-main` first, then merge into `dev-main` and complete the **Upstream Merge Audit** above before merging to `main`.
 - Before creating a PR or merge, ensure it has been tested in `dev-main`.
-- Run `pwsh tools/check.ps1` before marking code work complete (or `pwsh build.ps1 -Test` for the full build-plus-checks path).
+- Run `pwsh tools/check.ps1` (or `pwsh tools/dev.ps1 -Mode check` when live Bluetooth audio is active) before marking code work complete (or `pwsh build.ps1 -Test` for the full build-plus-checks path).
 - Do not change the installer AppId, AppName, AppUserModelId, service name, mutex/pipe identity, or install paths without updating `tools/check_identity.ps1` and the migration notes in `docs/upgrading.md`.
 - Do not commit secrets or keys to the repository.
 - Do not run a real release/publish command unless the user explicitly requested a publish and the correct release branch/credentials are confirmed.

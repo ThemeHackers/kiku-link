@@ -18,9 +18,12 @@ Output (`target/dist`):
 | `KikuLink-0.1.0-win64-symbols.zip` / `-arm64-…` | `.pdb` files, to read the crash reports' minidumps |
 | `latest.json` | Updater manifest of this release (both architectures) |
 
-Attach all of them to the GitHub release `v<ver>` (`gh release create v<ver> ... --prerelease` for a
-pre-release). The version comes from `version` in `Cargo.toml` (`[workspace.package]`), and
-the tag must be `v` + that version.
+Publish the completed `target/dist` folder to Supabase Storage (`kikulink-releases`) using the
+root `pwsh ./release.ps1` script (which runs `build-release.ps1` for both x64 and arm64, then
+uploads and promotes channel pointers via `installer/publish-supabase.ps1`). The version comes from
+`version` in `Cargo.toml` (`[workspace.package]`), and the release tag/folder must be `v` + that
+version. Optional GitHub releases at `ThemeHackers/kiku-link` may mirror notes or download links,
+but in-app updates read from Supabase Storage.
 
 ### Fork identity check
 
@@ -42,20 +45,19 @@ current updater key and publish token in `.kikulink` have been verified.
 ### Alphas
 
 An alpha (for example a chip loader that wants testers soon) is a version with an `alpha`
-identifier: `3.0.0-beta.2.alpha.1` between 3.0.0-beta.2 and beta.3, `3.0.1-alpha.1` after 3.0.0.
-Publish it with `--prerelease --latest=false`; build and check it as any release (signed, Defender,
-VirusTotal). Who is offered it:
+identifier: `0.4.0-beta.2.alpha.1` between `0.4.0-beta.2` and `beta.3`, `0.4.1-alpha.1` after `0.4.0`.
+Publish it through `pwsh ./release.ps1` from `main` (signed, Defender, VirusTotal). Who is offered it:
 
 | Copy | Offered |
 | --- | --- |
-| A release (2.0.1, 3.0.0, …): `/releases/latest` | Never |
-| With the alpha channel (developer mode + **Include Alphas in Update Checks**) | Yes |
-| With it, beta channel only | No: the beta channel skips alphas |
-| 3.0.0-beta.2 and older on the beta channel (no alpha channel yet) | Yes, when it is the highest version |
+| Stable channel (`channels/stable.json`) | Never |
+| With the alpha channel (developer mode + **Include Alphas in Update Checks**, `channels/alpha.json`) | Yes |
+| Beta channel only (`channels/beta.json`) | No: the beta channel skips alphas |
 
-The beta channel reads the newest 100 releases (3.0.0-beta.2 and older: 20). Delete old alphas
-(`gh release delete <tag> --cleanup-tag`) before they push the betas out of the newest 20, or old
-beta copies stop finding the next beta.
+The Supabase Edge Function (`supabase/functions/publish-release/logic.ts`) routes each version to
+its matching channel pointers (`alpha` only for alphas, `beta` + `alpha` for other pre-releases,
+all three for stable releases), rebuilds `channels/releases.json`, and prunes older unpinned
+version folders according to `-KeepVersions` (default 5).
 
 Prerequisites:
 
@@ -87,38 +89,36 @@ Tauri CLI.
 
 On the release machine:
 
-1. Use the existing key pair, `%USERPROFILE%\.tauri\a2dpwb-updater.key` and its `.pub` file.
-   The pair was created with `tauri signer generate` before the rename and keeps its old file name.
-   KikuLink is signed with the same key, so BlueCaster copies that still have the Tauri window
-   (3.0.4 and earlier) accept KikuLink's installers. Keep a backup of the `.key` file and its password
-   offline. Without them, installed copies can no longer be updated. A new key means everyone
-   must reinstall manually.
-2. Before each build, in the same PowerShell:
+1. Put the updater key pair at `%USERPROFILE%\.kikulink\updater.key` and
+   `%USERPROFILE%\.kikulink\updater.pub`, then import it once:
 
    ```powershell
-   $env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\a2dpwb-updater.key"   # path or content
+   pwsh ./release.ps1 -ImportUpdaterKey
+   ```
+
+   The key pair is checked and the private key/password are stored with Windows DPAPI (CurrentUser).
+   Keep an offline backup of the `.key` file and its password: without them, installed copies can
+   no longer be updated and everyone must reinstall manually. Configure the publish token separately
+   as described below, then run:
+
+   ```powershell
+   pwsh ./release.ps1                         # x64 + arm64, publish once
+   ```
+
+2. **Manual `build-release.ps1` / legacy key path**: if invoking `installer/build-release.ps1`
+   directly without `release.ps1` (or reusing a legacy `%USERPROFILE%\.tauri\a2dpwb-updater.key`
+   pair from before the rename), set these environment variables in the same PowerShell session:
+
+   ```powershell
+   $env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.kikulink\updater.key"   # path or content
    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = '<password>'
-   $env:KIKULINK_UPDATER_PUBKEY = "$env:USERPROFILE\.tauri\a2dpwb-updater.key.pub"  # path or content
+   $env:KIKULINK_UPDATER_PUBKEY = "$env:USERPROFILE\.kikulink\updater.pub"     # path or content
    ```
 
    `TAURI_SIGNING_PRIVATE_KEY_PATH` also works in place of `TAURI_SIGNING_PRIVATE_KEY`. Without
    a password variable, the tool asks for the password in the console.
 
-`release.ps1` coordinates release setup and publishing. Put the key pair at
-`%USERPROFILE%\.kikulink\updater.key` and `%USERPROFILE%\.kikulink\updater.pub`, then import it once:
-
-```powershell
-pwsh ./release.ps1 -ImportUpdaterKey
-```
-
-The key pair is checked and the private key/password are stored with DPAPI. Configure the publish
-token separately as described below. For each release, run:
-
-```powershell
-pwsh ./release.ps1                         # x64 + arm64, publish once
-```
-
-It stops when `latest.json` is missing, unsigned, made for another version, or pointing outside the
+`release.ps1` stops when `latest.json` is missing, unsigned, made for another version, or pointing outside the
 bucket, and after publishing it reads the channel pointers and `v<version>/latest.json` back from
 the public bucket. Which channels it checks follows the version, as the Edge Function selects them
 (`channelsForVersion` in `supabase/functions/publish-release/logic.ts`): `alpha` only for an alpha
@@ -149,7 +149,7 @@ reinstall. To make one:
 
 ```powershell
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = '<new password>'
-cargo run -p sign-update -- generate --write-keys "$env:USERPROFILE\.tauri\kikulink-updater.key"
+cargo run -p sign-update -- generate --write-keys "$env:USERPROFILE\.kikulink\updater.key"
 ```
 
 This writes the `.key` file and its `.pub` file in the same format as `tauri signer generate`.
@@ -166,8 +166,9 @@ the window it starts the same way. An unsigned tool copies without checking. A r
 needs:
 
 - **One certificate for every program, with a time stamp**: `kikulink.exe`,
-  `kikulink-core.exe` and `kikulink-driver.exe`. Without a time stamp, the signatures stop
-  being valid when the certificate expires, and the set-up tool then refuses the files.
+  `kikulink-core.exe`, `kikulink-driver.exe` and `kikulink-island.exe`. Without a time stamp, the
+  signatures stop being valid when the certificate expires, and the set-up tool then refuses the
+  files.
 - **The certificate chains to a root that Windows trusts.** A self-signed certificate fails
   on every PC that does not trust it.
 - **One build for all files.** The service's copy and the app must have the same version

@@ -667,3 +667,25 @@ fn read_only_earbuds_never_offer_writable_controls() {
     assert!(details.iter().any(|d| d == "GATT"));
     assert!(details.iter().any(|d| d == "ANC 1/5/0"));
 }
+
+#[test]
+fn bud_details_shows_structured_eq_preset_or_custom() {
+    use ipc::{BudsStatus, EqStatus};
+    let mut s = StreamStatus {
+        state: StreamState::Streaming,
+        buds: Some(BudsStatus {
+            eq: Some(EqStatus {
+                presets: vec!["Flat".into(), "Bass Boost".into()],
+                preset: Some(1),
+                ..EqStatus::default()
+            }),
+            ..BudsStatus::default()
+        }),
+        ..StreamStatus::default()
+    };
+    assert_eq!(bud_details(&s), ["EQ: Bass Boost"]);
+    let eq = s.buds.as_mut().unwrap().eq.as_mut().unwrap();
+    eq.preset = None;
+    eq.gains = vec![20, 0, -10];
+    assert_eq!(bud_details(&s), [format!("EQ: {}", t("ui.home.eq_custom"))]);
+}

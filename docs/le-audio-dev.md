@@ -979,14 +979,14 @@ A case runs `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   this switch requests (`game_duplex_open`).
 - **A profile's presets that fail with the microphone**
   (`le_stream::automatic_call_request`): when the Game attempt and the
-  usual configuration both fail with the profile's presets, BlueCaster
+  usual configuration both fail with the profile's presets, KikuLink
   retries once with the automatic presets and the microphone ("trying the
   automatic ones"). Only if that also fails does the stream continue
   without the microphone. An EchoBeatz on an Intel adapter refuses
   48_5_1 + 32_1_1 over 2 CIS (Create CIS 0x0D) and streams
   32_2_2 + 32_2_2.
 - **A silent microphone with the Game context**
-  (`le_stream::game_mic_silent`): with duplex sinks planned, BlueCaster
+  (`le_stream::game_mic_silent`): with duplex sinks planned, KikuLink
   sets the stream up again the usual way, once, if 150 microphone SDUs
   arrive without one decoded frame. A WH-1000XM6 sends every microphone
   SDU with a bad status while its sink ASE has Game. The microphone works

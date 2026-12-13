@@ -20,7 +20,7 @@ body:
     id: windows
     attributes:
       label: Windows version
-      description: Filled in for you by **Report on GitHub** in BlueCaster. Otherwise run `winver` to see it.
+      description: Filled in for you by **Report on GitHub** in KikuLink. Otherwise run `winver` to see it.
       placeholder: e.g. Windows 11 24H2 (build 26100)
 
   - type: input

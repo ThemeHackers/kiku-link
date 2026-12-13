@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use ipc::{Method, StreamState, UpdateInfo};
 use ui_model::i18n::t;
+use ui_model::links::LINKS;
 use ui_model::profile::{AudioEntry, audio_entries};
 use ui_model::t;
 use ui_model::view::devices::device_label;
@@ -327,6 +328,7 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
         let p = *cx.palette();
         // Whether this copy updates itself
         let phase = host::state(cx).read(cx).update.clone();
+        let unavailable = matches!(phase, UpdatePhase::Unavailable { .. });
         let can_install = matches!(phase, UpdatePhase::Idle | UpdatePhase::Failed { .. });
         let manifest = u.manifest_url.clone();
         // Closed in any way, it was answered: it shows again only for a newer release
@@ -339,17 +341,21 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
             .child(
                 ui::button(
                     "dialog-confirm",
-                    t(if can_install { "ui.update.install" } else { "ui.settings.open_download" }),
+                    t(if unavailable { "ui.settings.open_download" } else { "ui.update.install" }),
                     ButtonKind::Strong,
                 )
                 .on_click(move |_, window, cx| {
                     crate::ui_state::set_update_later(&v2);
                     window.close_dialog(cx);
-                    if can_install {
+                    if unavailable {
+                        host::open_url(LINKS.releases, cx);
+                    } else {
                         // Settings shows the download and the install
                         app::update_settings(cx);
+                        if can_install {
+                            host::update_install(&manifest, cx);
+                        }
                     }
-                    host::update_install(&manifest, cx);
                 }),
             );
         let notes = (!u.notes.trim().is_empty()).then(|| {

@@ -333,3 +333,13 @@ fn each_topic_has_its_tab(cx: &mut TestAppContext) {
         assert!(shows(&mut h, cx, w, id), "{id}");
     }
 }
+
+#[gpui_kit::test]
+fn search_finds_verify_tab_and_opens_it(cx: &mut TestAppContext) {
+    let (mut h, w, d) = open(cx);
+    search(&mut h, cx, w, &d, "afh");
+    assert!(shows(&mut h, cx, w, "dev-open-verify"));
+    h.on(cx, w, |window, cx| window.click("dev-open-verify", cx));
+    assert_eq!(cx.read(|cx| d.read(cx).tab), Tab::Verify);
+    assert_eq!(cx.read(|cx| d.read(cx).search.read(cx).value().to_string()), "");
+}

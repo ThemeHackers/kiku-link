@@ -19,6 +19,7 @@ use ipc::{
     SettingsApplied, Snapshot, UpdateState,
 };
 use ui_model::i18n::{LANGUAGES, t, tm};
+use ui_model::links::LINKS;
 use ui_model::t;
 
 use crate::app::{self, NoticeKind};
@@ -252,27 +253,25 @@ fn key_label(spec: &str) -> String {
         .join("+")
 }
 
-fn hotkey_choice<F: Fn(String, &mut App) + 'static>(
-    id: &'static str,
-    title: String,
-    hint: String,
-    current: &str,
-    defaults: &[&str],
-    on_pick: F,
-    cx: &App,
-) -> impl IntoElement + use<F> {
-    let mut keys: Vec<&str> = defaults.to_vec();
+fn island_hotkey_choice(s: &CoreSettings, cx: &App) -> impl IntoElement {
+    const DEFAULTS: &[&str] = &["ctrl+alt+i", "ctrl+shift+i", "ctrl+alt+f12"];
+    let current = s.island_hotkey.as_str();
+    let mut keys: Vec<&str> = DEFAULTS.to_vec();
     if !current.is_empty() && !keys.contains(&current) {
         keys.push(current);
     }
     let mut choices = vec![Choice::new(String::new(), t("ui.settings.resync_key_none"))];
     choices.extend(keys.into_iter().map(|k| Choice::new(k.to_owned(), key_label(k))));
+    let title = t("ui.settings.island_hotkey");
+    let error = shortcut_keys::island_conflict_action(&s.hotkeys, current)
+        .map(|a| SharedString::from(t!("ui.settings.key_in_use_here", shortcut_keys::action_label(a))));
     ui::field(
         title.clone(),
-        Some(hint.into()),
-        None,
-        ui::select_labelled(id, title, &current.to_string(), choices, false, move |v: &String, _, cx| {
-            on_pick(v.clone(), cx);
+        Some(t("ui.settings.island_hotkey_hint").into()),
+        error,
+        ui::select_labelled("island-summon-key", title, &s.island_hotkey, choices, false, move |v: &String, _, cx| {
+            let v = v.clone();
+            app::save_settings(move |s| s.island_hotkey = v, cx);
         }),
         cx,
     )
@@ -803,6 +802,8 @@ impl Settings {
             None
         } else if let Some(first) = shortcut_keys::earlier_with_same_key(&s.hotkeys, action) {
             Some(t!("ui.settings.key_in_use_here", shortcut_keys::action_label(first)))
+        } else if shortcut_keys::conflicts_with_island(&s.hotkeys, action, &s.island_hotkey, s.island_enabled) {
+            Some(t!("ui.settings.key_in_use_here", t("ui.settings.island_hotkey")))
         } else {
             failed.iter().any(|f| f == name).then(|| t("ui.settings.key_in_use"))
         };
@@ -1132,15 +1133,7 @@ impl Settings {
                     div().flex().flex_wrap().gap(theme::S2).children(menu_checks),
                     cx,
                 ))
-                .child(hotkey_choice(
-                    "island-summon-key",
-                    t("ui.settings.island_hotkey"),
-                    t("ui.settings.island_hotkey_hint"),
-                    &s.island_hotkey,
-                    &["ctrl+alt+i", "ctrl+shift+i", "ctrl+alt+f12"],
-                    |v, cx| app::save_settings(move |s| s.island_hotkey = v, cx),
-                    cx,
-                ))
+                .child(island_hotkey_choice(s, cx))
                 .child(
                     ui::setting_row(cx)
                         .child(ui::label_hint(
@@ -1712,13 +1705,21 @@ impl Settings {
                     .gap(theme::S1)
                     .child(t!("ui.settings.update_available", &u.version, &update.current_version))
                     .when(!progress.is_empty(), |d| d.child(ui::hint(progress, cx)));
-                let actions = ui::inline().when(can_install, |d| {
-                    d.child(
-                        ui::button("install-update", t("ui.update.install"), ButtonKind::Strong)
-                            .icon(icon(IconName::ArrowSync))
-                            .on_click(move |_, _, cx| host::update_install(&manifest, cx)),
-                    )
-                });
+                let actions = ui::inline()
+                    .when(can_install, |d| {
+                        d.child(
+                            ui::button("install-update", t("ui.update.install"), ButtonKind::Strong)
+                                .icon(icon(IconName::ArrowSync))
+                                .on_click(move |_, _, cx| host::update_install(&manifest, cx)),
+                        )
+                    })
+                    .when(matches!(phase, UpdatePhase::Unavailable { .. }), |d| {
+                        d.child(
+                            ui::button("open-releases", t("ui.update.open_releases"), ButtonKind::Default)
+                                .icon(icon(IconName::Open))
+                                .on_click(|_, _, cx| host::open_url(LINKS.releases, cx)),
+                        )
+                    });
                 d.child(ui::banner(
                     BannerKind::Info,
                     Some(t("update.available_title").into()),

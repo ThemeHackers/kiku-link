@@ -194,6 +194,7 @@ enum Place {
     Tools,
     Logging,
     Debug,
+    Verify,
 }
 
 impl Place {
@@ -205,6 +206,7 @@ impl Place {
             Place::Tools => Tab::Tools,
             Place::Logging => Tab::Logging,
             Place::Debug => Tab::Debug,
+            Place::Verify => Tab::Verify,
         }
     }
 }
@@ -232,6 +234,8 @@ enum Row {
     VendorMode(String),
     /// A vendor's option: the vendor's id, the option
     VendorOption(String, String),
+    /// Verify: shortcut to the Verify tab from search results
+    OpenVerify,
 }
 
 /// Never disabled
@@ -272,6 +276,16 @@ impl Row {
             Row::Packet { label, .. } => return vec![label.clone()],
             Row::VendorMode(_) => vec!["ui.dev.vendor_mode".to_owned()],
             Row::VendorOption(id, o) => vec![format!("ui.dev.vendor_option.{id}.{o}")],
+            Row::OpenVerify => [
+                "ui.dev.verify_tab",
+                "ui.dev.verify_title",
+                "ui.dev.verify_hint",
+                "ui.dev.verify_multilink",
+                "ui.dev.afh_bench_title",
+                "ui.dev.afh_bench_hint",
+            ]
+            .map(str::to_owned)
+            .into(),
         };
         keys.iter().flat_map(|k| search_texts(k)).collect()
     }
@@ -568,6 +582,7 @@ impl Developer {
         all.extend(logging_sections());
         all.extend(debug_sections());
         all.push(tool_section());
+        all.push(verify_section());
         all
     }
 
@@ -619,6 +634,18 @@ impl Developer {
             Row::Packet { key, address, label } => self.packet_line(key, address, label, cx),
             Row::VendorMode(id) => vendor_mode_line(&s.dev_vendors, id, cx),
             Row::VendorOption(id, option) => vendor_option_line(&s.dev_vendors, id, option, cx),
+            Row::OpenVerify => ui::field(
+                t("ui.dev.verify_title"),
+                Some(t("ui.dev.verify_hint").into()),
+                None,
+                ui::button("dev-open-verify", t("ui.dev.verify_tab"), ButtonKind::Default).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        this.search.update(cx, |s, cx| s.set_value("", window, cx));
+                        this.select_tab(Tab::Verify, window, cx);
+                    },
+                )),
+                cx,
+            ),
         }
     }
 
@@ -1566,6 +1593,11 @@ fn tool_section() -> Section {
         hint: None,
         rows: tool_switches().into_iter().map(|f| Row::Switch(f, enabled)).collect(),
     }
+}
+
+/// Verify: searchable shortcut that opens the Verify tab from search results
+fn verify_section() -> Section {
+    Section::keyed("verify", Place::Verify, "ui.dev.verify_tab", vec![Row::OpenVerify])
 }
 
 impl Render for Developer {

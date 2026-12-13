@@ -234,6 +234,12 @@ pub fn bud_details(s: &StreamStatus) -> Vec<String> {
     }
     if let Some(preset) = b.eq_preset {
         out.push(crate::t!("ui.home.bud_eq", u32::from(preset)));
+    } else if let Some(eq) = b.eq.as_ref() {
+        if let Some(name) = eq.preset.and_then(|i| eq.presets.get(i as usize)).filter(|s| !s.is_empty()) {
+            out.push(format!("EQ: {name}"));
+        } else if !eq.gains.is_empty() {
+            out.push(format!("EQ: {}", t("ui.home.eq_custom")));
+        }
     }
     if let Some(fw) = b.firmware.as_deref().filter(|s| !s.is_empty()) {
         out.push(crate::t!("ui.home.bud_fw", fw));

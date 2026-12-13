@@ -14,7 +14,8 @@
 //!   stays out. The helpers' files (Windows' own keys, the keys for the
 //!   driver helper) and caches stay out too.
 //!
-//! Never: logs, captures, adapter driver records, the window's own state.
+//! Never: logs, captures, adapter driver records, the window's own state,
+//! or plain-text API keys (`lm_studio_api_key` is cleared on export).
 //!
 //! Restoring changes files the running core holds, so it
 //! run after it stopped: [`schedule`] keeps the change, the core quits
@@ -190,6 +191,16 @@ pub fn create(config: &Path, dest: &Path, pairings: bool) -> Result<BackupInfo, 
             continue;
         }
         let mut data = std::fs::read(&p).map_err(failed)?;
+        // Never export KikuLink's Local AI API key in plain text inside a
+        // shareable backup archive; clearing to "" keeps restore valid.
+        if entry == "settings.json"
+            && let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&data)
+            && let Some(obj) = value.as_object_mut()
+            && obj.get("lm_studio_api_key").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty())
+        {
+            obj.insert("lm_studio_api_key".into(), serde_json::Value::String(String::new()));
+            data = serde_json::to_vec_pretty(&value).map_err(failed)?;
+        }
         if let Some(name) = entry.strip_prefix("pairing/")
             && is_secret(name)
             && !data.is_empty()
@@ -657,5 +668,23 @@ mod tests {
         })));
         assert!(matches!(take(), Some(Change::Restore(_))));
         assert!(take().is_none());
+    }
+
+    #[test]
+    fn lm_studio_api_key_is_stripped_from_backups() {
+        let t = TempDir::new("apikey");
+        let c = t.0.join("cfg");
+        folder(&c);
+        w(
+            paths::settings_file(&c),
+            br#"{"schema_version": 10, "language": "th", "lm_studio_api_key": "sk-secret-token"}"#,
+        );
+        let dest = t.0.join("backup.zip");
+        create(&c, &dest, false).unwrap();
+        let r = inspect(&dest).unwrap();
+        let (_, _, data) = r.files.iter().find(|(d, n, _)| d.is_empty() && n == "settings.json").unwrap();
+        let exported: serde_json::Value = serde_json::from_slice(data).unwrap();
+        assert_eq!(exported["language"], "th");
+        assert_eq!(exported["lm_studio_api_key"], "");
     }
 }

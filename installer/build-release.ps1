@@ -388,7 +388,7 @@ if ($signing) {
 
 # --- Symbols: the crash reports' minidumps (logs\crash) open with them ---
 Write-Stage 'Package debug symbols'
-$pdbs = 'kikulink', 'kikulink_core', 'kikulink_driver' | ForEach-Object { Join-Path $release "$_.pdb" } |
+$pdbs = 'kikulink', 'kikulink_core', 'kikulink_driver', 'kikulink_island' | ForEach-Object { Join-Path $release "$_.pdb" } |
     Where-Object { Test-Path $_ }
 $symbols = Join-Path $OutDir "$pkgName-$archName-symbols.zip"
 if (Test-Path $symbols) { Remove-Item -Force $symbols }
