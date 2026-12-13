@@ -54,7 +54,7 @@ const ISLAND_METRICS: [(&str, &str); 6] = [
 
 /// Every button the island's menu can hold, and their labels (the menu
 /// shows the chosen ones)
-const ISLAND_MENU_BUTTONS: [(&str, &str); 20] = [
+const ISLAND_MENU_BUTTONS: [(&str, &str); 21] = [
     ("main", "island.menu_main"),
     ("diagnostics", "island.menu_diagnostics"),
     ("settings", "island.menu_settings"),
@@ -72,6 +72,7 @@ const ISLAND_MENU_BUTTONS: [(&str, &str); 20] = [
     ("output_next", "island.menu_output_next"),
     ("volume_mixer", "island.menu_volume_mixer"),
     ("peek_toggle", "island.menu_peek_toggle"),
+    ("click_through", "island.menu_click_through"),
     ("island_top", "island.menu_top_center"),
     ("restart_island", "island.menu_restart_island"),
     ("off", "island.menu_off"),
@@ -1094,6 +1095,66 @@ impl Settings {
                     |v, _, cx| {
                         let v = *v;
                         app::save_settings(move |s| s.island_always_on_top = v, cx);
+                    },
+                    cx,
+                ))
+                .child(ui::toggle(
+                    "island-exclude-capture",
+                    t("ui.settings.island_exclude_capture"),
+                    Some(t("ui.settings.island_exclude_capture_hint").into()),
+                    s.island_exclude_capture,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.island_exclude_capture = v, cx);
+                    },
+                    cx,
+                ))
+                .child(ui::toggle(
+                    "island-media",
+                    t("ui.settings.island_media"),
+                    Some(t("ui.settings.island_media_hint").into()),
+                    s.island_media,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.island_media = v, cx);
+                    },
+                    cx,
+                ))
+                .child(ui::toggle(
+                    "island-click-through",
+                    t("ui.settings.island_click_through"),
+                    Some(t("ui.settings.island_click_through_hint").into()),
+                    s.island_click_through,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.island_click_through = v, cx);
+                    },
+                    cx,
+                ))
+                .child(ui::toggle(
+                    "island-compact-idle",
+                    t("ui.settings.island_compact_idle"),
+                    Some(t("ui.settings.island_compact_idle_hint").into()),
+                    s.island_compact_idle,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.island_compact_idle = v, cx);
+                    },
+                    cx,
+                ))
+                .child(ui::toggle(
+                    "island-accent-sync",
+                    t("ui.settings.island_accent_sync"),
+                    Some(t("ui.settings.island_accent_sync_hint").into()),
+                    s.island_accent_sync,
+                    false,
+                    |v, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.island_accent_sync = v, cx);
                     },
                     cx,
                 ))

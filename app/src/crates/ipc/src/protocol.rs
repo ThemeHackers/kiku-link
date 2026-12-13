@@ -2019,7 +2019,7 @@ fn default_island_metrics() -> Vec<String> {
 /// the core normalizes the saved choice against this list, the
 /// island renders its menu from it, and the settings screen ticks
 /// from it — one list, so a ticked button cannot silently vanish
-pub const ISLAND_MENU_ACTIONS: [&str; 20] = [
+pub const ISLAND_MENU_ACTIONS: [&str; 21] = [
     "main",
     "diagnostics",
     "settings",
@@ -2037,6 +2037,7 @@ pub const ISLAND_MENU_ACTIONS: [&str; 20] = [
     "output_next",
     "volume_mixer",
     "peek_toggle",
+    "click_through",
     "island_top",
     "restart_island",
     "off",
@@ -2498,6 +2499,22 @@ pub struct Settings {
     /// own window included) instead of stepping aside for them
     #[serde(default = "yes")]
     pub island_always_on_top: bool,
+    /// Hide the island from screen capture, screenshots, and video meetings
+    /// via `WDA_EXCLUDEFROMCAPTURE` while keeping it visible on screen
+    #[serde(default = "yes")]
+    pub island_exclude_capture: bool,
+    /// Show Windows media playback (SMTC) metadata & controls on the island
+    #[serde(default = "yes")]
+    pub island_media: bool,
+    /// Make the island mouse-transparent (`WS_EX_TRANSPARENT`) when idle
+    #[serde(default)]
+    pub island_click_through: bool,
+    /// Shrink the folded island pill into a compact top-edge notch while idle
+    #[serde(default)]
+    pub island_compact_idle: bool,
+    /// Tint the island accent bar/glow with Windows' system accent colour
+    #[serde(default)]
+    pub island_accent_sync: bool,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub minimize_to_tray: bool,

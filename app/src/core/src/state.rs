@@ -771,6 +771,11 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         island_hotkey: s.island_hotkey.clone(),
         island_menu: s.island_menu.clone(),
         island_always_on_top: s.island_always_on_top,
+        island_exclude_capture: s.island_exclude_capture,
+        island_media: s.island_media,
+        island_click_through: s.island_click_through,
+        island_compact_idle: s.island_compact_idle,
+        island_accent_sync: s.island_accent_sync,
         start_with_windows: s.start_with_windows,
         start_minimized: s.start_minimized,
         minimize_to_tray: s.minimize_to_tray,
@@ -1113,6 +1118,11 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.island_hotkey = s.island_hotkey.clone();
     c.island_menu = kikulink_core::settings::normalize_island_menu(&s.island_menu);
     c.island_always_on_top = s.island_always_on_top;
+    c.island_exclude_capture = s.island_exclude_capture;
+    c.island_media = s.island_media;
+    c.island_click_through = s.island_click_through;
+    c.island_compact_idle = s.island_compact_idle;
+    c.island_accent_sync = s.island_accent_sync;
     c.start_with_windows = s.start_with_windows;
     c.start_minimized = s.start_minimized;
     c.minimize_to_tray = s.minimize_to_tray;

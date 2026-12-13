@@ -2,34 +2,53 @@
 //! bar's light or dark look, placing a window that has no frame (the tray
 //! flyout) in physical pixels, and a minimum size that can change.
 
+use std::cell::RefCell;
+use std::sync::Mutex;
+use std::sync::mpsc as std_mpsc;
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+use tokio::sync::mpsc as async_mpsc;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
-    DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
-    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, CreateRoundRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromPoint, MonitorFromWindow, SetWindowRgn,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::UI::Accessibility::{
+    HCF_HIGHCONTRASTON, HIGHCONTRASTW, HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent,
+};
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
-    DefSubclassProc, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, RemoveWindowSubclass,
-    SHQueryUserNotificationState, SetWindowSubclass,
+    DefSubclassProc, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_QUIET_TIME, QUNS_RUNNING_D3D_FULL_SCREEN,
+    RemoveWindowSubclass, SHQueryUserNotificationState, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ANIMATIONINFO, BringWindowToTop, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetClientRect, GetForegroundWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, MINMAXINFO,
-    SPI_GETANIMATION, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, WM_GETMINMAXINFO,
-    WM_NCCALCSIZE, WM_NCDESTROY, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
-    WS_EX_NOACTIVATE, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX,
-    WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    ANIMATIONINFO, BringWindowToTop, CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetClientRect,
+    GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST,
+    IsIconic, IsWindowVisible, IsZoomed, MINMAXINFO, MSG, OBJID_WINDOW, PBT_APMPOWERSTATUSCHANGE,
+    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    SPI_GETANIMATION, SPI_GETHIGHCONTRAST, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, SystemParametersInfoW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_POWERBROADCAST, WM_QUIT, WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
+    WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{BOOL, w};
 
@@ -195,8 +214,11 @@ pub fn remove_frame(hwnd: isize) -> bool {
         | WS_MINIMIZEBOX.0
         | WS_MAXIMIZEBOX.0) as isize;
     // The extended styles carry edges of their own (a raised or sunken
-    // border, a dialog frame); they are not part of the plain style
-    let ex_frame = (WS_EX_WINDOWEDGE.0 | WS_EX_CLIENTEDGE.0 | WS_EX_DLGMODALFRAME.0 | WS_EX_STATICEDGE.0) as isize;
+    // border, a dialog frame) plus WS_EX_APPWINDOW which would force a taskbar
+    // button and isolate the window to one virtual desktop.
+    let ex_frame =
+        (WS_EX_WINDOWEDGE.0 | WS_EX_CLIENTEDGE.0 | WS_EX_DLGMODALFRAME.0 | WS_EX_STATICEDGE.0 | WS_EX_APPWINDOW.0)
+            as isize;
     // A tool window stays out of Alt+Tab and the taskbar, as an overlay should
     let ex_add = WS_EX_TOOLWINDOW.0 as isize;
     // SAFETY: reads and writes the window's styles, then asks Windows to
@@ -330,21 +352,59 @@ pub fn disable_round_corners(hwnd: isize) -> bool {
     result.is_ok()
 }
 
-/// Clips the window's visible shape to a rounded rectangle `width` × `height`
-/// with `radius` corners (physical pixels), for when the swap chain cannot be
-/// trusted to carry per-pixel alpha: the corners outside the shape are not
-/// part of the window at all, so no frame colour can show there. The system
-/// takes ownership of the region. False for a handle that is no window or an
-/// empty size.
-pub fn set_round_region(hwnd: isize, width: i32, height: i32, radius: i32) -> bool {
+/// Excludes (or restores) this window from OS screen capture, OBS, Teams/Zoom
+/// screen sharing, and screenshots using Windows' `WDA_EXCLUDEFROMCAPTURE`.
+pub fn set_exclude_from_capture(hwnd: isize, exclude: bool) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    let affinity = if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    // SAFETY: plain SetWindowDisplayAffinity call on `hwnd` with a valid WDA_* constant.
+    unsafe { SetWindowDisplayAffinity(handle(hwnd), affinity) }.is_ok()
+}
+
+/// Toggles `WS_EX_TRANSPARENT` on `hwnd` so mouse events pass straight through
+/// the overlay window to whatever sits underneath it.
+pub fn set_click_through(hwnd: isize, on: bool) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    let h = handle(hwnd);
+    let flag = WS_EX_TRANSPARENT.0 as isize;
+    // SAFETY: reads and updates extended window styles on `h`; SetWindowPos
+    // flushes the style change cleanly without activating or moving the window.
+    unsafe {
+        let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let next = if on { style | flag } else { style & !flag };
+        if next != style {
+            SetWindowLongPtrW(h, GWL_EXSTYLE, next);
+            let _ = SetWindowPos(
+                h,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+        true
+    }
+}
+
+/// Clips the window's clickable/visible region to a rounded rectangle at an
+/// arbitrary rectangle `(left, top)..(right, bottom)` in client/window coordinates.
+pub fn set_round_region_rect(hwnd: isize, left: i32, top: i32, right: i32, bottom: i32, radius: i32) -> bool {
+    let width = right - left;
+    let height = bottom - top;
     if hwnd == 0 || width <= 0 || height <= 0 {
         return false;
     }
     let diameter = (radius * 2).min(width).min(height).max(0);
-    // SAFETY: the region is built from the given size and handed to the
-    // window, which owns it from here on; on failure it is deleted here
+    // SAFETY: the region is built from the given rect and handed to the window,
+    // which owns it on success; on failure it is deleted here.
     unsafe {
-        let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+        let rgn = CreateRoundRectRgn(left, top, right + 1, bottom + 1, diameter, diameter);
         if rgn.is_invalid() {
             return false;
         }
@@ -354,6 +414,16 @@ pub fn set_round_region(hwnd: isize, width: i32, height: i32, radius: i32) -> bo
         }
         true
     }
+}
+
+/// Clips the window's visible shape to a rounded rectangle `width` × `height`
+/// with `radius` corners (physical pixels), for when the swap chain cannot be
+/// trusted to carry per-pixel alpha: the corners outside the shape are not
+/// part of the window at all, so no frame colour can show there. The system
+/// takes ownership of the region. False for a handle that is no window or an
+/// empty size.
+pub fn set_round_region(hwnd: isize, width: i32, height: i32, radius: i32) -> bool {
+    set_round_region_rect(hwnd, 0, 0, width, height, radius)
 }
 
 /// Removes any window region, restoring the full rectangular shape; Windows'
@@ -393,6 +463,36 @@ pub fn animations_enabled() -> bool {
         )
     };
     ok.is_ok() && info.iMinAnimate != 0
+}
+
+/// Whether Windows High Contrast mode is currently enabled.
+pub fn high_contrast_enabled() -> bool {
+    let mut hc = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    // SAFETY: HIGHCONTRASTW has `cbSize` set to its struct size and outlives the call.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            size_of::<HIGHCONTRASTW>() as u32,
+            Some((&mut hc as *mut HIGHCONTRASTW).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    ok.is_ok() && (hc.dwFlags & HCF_HIGHCONTRASTON).0 != 0
+}
+
+/// Whether Windows reports Quiet Hours / Focus Assist / presentation / fullscreen
+/// busy state via `SHQueryUserNotificationState`.
+pub fn quiet_hours_active() -> bool {
+    // SAFETY: plain Win32 Shell query with no pointers or state mutation.
+    match unsafe { SHQueryUserNotificationState() } {
+        Ok(state) => {
+            state == QUNS_BUSY
+                || state == QUNS_RUNNING_D3D_FULL_SCREEN
+                || state == QUNS_PRESENTATION_MODE
+                || state == QUNS_QUIET_TIME
+        }
+        Err(_) => false,
+    }
 }
 
 /// The primary screen without the taskbar
@@ -593,11 +693,300 @@ pub fn fullscreen_app_active(hwnd: isize) -> bool {
             return false;
         }
         let mut rect = RECT::default();
-        if GetWindowRect(fg, &mut rect).is_err() {
+        let got_bounds = DwmGetWindowAttribute(
+            fg,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            std::ptr::from_mut(&mut rect).cast(),
+            size_of::<RECT>() as u32,
+        )
+        .is_ok();
+        if !got_bounds && GetWindowRect(fg, &mut rect).is_err() {
             return false;
         }
+        // When the taskbar is auto-hidden (`rcMonitor == rcWork`), a normal
+        // maximized desktop app with a caption should not be treated as fullscreen.
+        if info.rcMonitor == info.rcWork && IsZoomed(fg).as_bool() {
+            let fg_style = GetWindowLongPtrW(fg, GWL_STYLE);
+            if fg_style & (WS_CAPTION.0 as isize) != 0 {
+                return false;
+            }
+        }
         let m = info.rcMonitor;
-        rect.left == m.left && rect.top == m.top && rect.right == m.right && rect.bottom == m.bottom
+        rect.left <= m.left + 2 && rect.top <= m.top + 2 && rect.right >= m.right - 2 && rect.bottom >= m.bottom - 2
+    }
+}
+
+/// Cached foreground executable name (`(hwnd, pid, exe)`): avoids re-opening the
+/// foreground process on every poll or repeated WinEvent for the same window.
+pub fn foreground_exe_cached() -> Option<String> {
+    static CACHE: Mutex<Option<(isize, u32, Option<String>)>> = Mutex::new(None);
+    // SAFETY: plain queries on the current foreground window handle.
+    let (hwnd_raw, pid) = unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 {
+            return None;
+        }
+        (fg.0 as isize, pid)
+    };
+    {
+        let guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((h, p, exe)) = guard.as_ref()
+            && *h == hwnd_raw
+            && *p == pid
+        {
+            return exe.clone();
+        }
+    }
+    let exe = crate::process::image_path(pid).and_then(|p| p.rsplit('\\').next().map(|s| s.to_owned()));
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((hwnd_raw, pid, exe.clone()));
+    exe
+}
+
+/// Native Windows desktop / power / display events pushed to overlays without polling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayEvent {
+    ForegroundChanged,
+    DisplayChanged,
+    DpiChanged(u32),
+    SettingChanged,
+    SessionLocked(bool),
+    PowerSuspended(bool),
+    PowerStatusChanged,
+}
+
+/// Async stream of native Windows [`OverlayEvent`]s.
+pub struct OverlayEventReceiver(async_mpsc::UnboundedReceiver<OverlayEvent>);
+
+impl OverlayEventReceiver {
+    pub async fn recv(&mut self) -> Option<OverlayEvent> {
+        self.0.recv().await
+    }
+}
+
+const OVERLAY_SUBCLASS: usize = 0x4B4C_4F56;
+
+/// Installs a subclass on `hwnd` that forwards display, DPI, setting, session-lock,
+/// and power broadcast messages asynchronously to the returned receiver.
+pub fn install_overlay_subclass(hwnd: isize) -> Option<OverlayEventReceiver> {
+    if hwnd == 0 {
+        return None;
+    }
+    let (tx, rx) = async_mpsc::unbounded_channel();
+    let ptr = Box::into_raw(Box::new(tx)) as usize;
+    // SAFETY: `overlay_subclass_proc` lives for the program's lifetime and owns
+    // the boxed sender via `dwRefData` until `WM_NCDESTROY` frees it.
+    let ok = unsafe { SetWindowSubclass(handle(hwnd), Some(overlay_subclass_proc), OVERLAY_SUBCLASS, ptr) }.as_bool();
+    if !ok {
+        // SAFETY: subclass installation failed, so `ptr` is not referenced by Windows.
+        drop(unsafe { Box::from_raw(ptr as *mut async_mpsc::UnboundedSender<OverlayEvent>) });
+        return None;
+    }
+    // SAFETY: registers `hwnd` for session lock/unlock notifications; failure is benign.
+    let _ = unsafe { WTSRegisterSessionNotification(handle(hwnd), NOTIFY_FOR_THIS_SESSION) };
+    Some(OverlayEventReceiver(rx))
+}
+
+unsafe extern "system" fn overlay_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    data: usize,
+) -> LRESULT {
+    if data != 0 {
+        // SAFETY: `data` points to the heap-allocated sender installed in `install_overlay_subclass`,
+        // valid on this window thread until `WM_NCDESTROY` drops it below.
+        let tx = unsafe { &*(data as *const async_mpsc::UnboundedSender<OverlayEvent>) };
+        match msg {
+            WM_DISPLAYCHANGE => {
+                let _ = tx.send(OverlayEvent::DisplayChanged);
+            }
+            WM_DPICHANGED => {
+                let dpi = ((wparam.0 >> 16) & 0xFFFF) as u32;
+                let _ = tx.send(OverlayEvent::DpiChanged(dpi));
+            }
+            WM_SETTINGCHANGE => {
+                let _ = tx.send(OverlayEvent::SettingChanged);
+            }
+            WM_WTSSESSION_CHANGE => {
+                let code = wparam.0 as u32;
+                if code == WTS_SESSION_LOCK {
+                    let _ = tx.send(OverlayEvent::SessionLocked(true));
+                } else if code == WTS_SESSION_UNLOCK {
+                    let _ = tx.send(OverlayEvent::SessionLocked(false));
+                }
+            }
+            WM_POWERBROADCAST => {
+                let code = wparam.0 as u32;
+                if code == PBT_APMSUSPEND {
+                    let _ = tx.send(OverlayEvent::PowerSuspended(true));
+                } else if code == PBT_APMRESUMEAUTOMATIC || code == PBT_APMRESUMESUSPEND {
+                    let _ = tx.send(OverlayEvent::PowerSuspended(false));
+                } else if code == PBT_APMPOWERSTATUSCHANGE {
+                    let _ = tx.send(OverlayEvent::PowerStatusChanged);
+                }
+            }
+            WM_NCDESTROY => {
+                // SAFETY: unregisters session notices and this subclass, then frees the boxed sender once.
+                unsafe {
+                    let _ = WTSUnRegisterSessionNotification(hwnd);
+                    let _ = RemoveWindowSubclass(hwnd, Some(overlay_subclass_proc), id);
+                    drop(Box::from_raw(data as *mut async_mpsc::UnboundedSender<OverlayEvent>));
+                }
+            }
+            _ => {}
+        }
+    }
+    // SAFETY: forwards message to the previous window/subclass procedure.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+thread_local! {
+    static WIN_EVENT_TX: RefCell<Option<async_mpsc::UnboundedSender<OverlayEvent>>> = const { RefCell::new(None) };
+    static LAST_LOC_NOTIFY: RefCell<Option<Instant>> = const { RefCell::new(None) };
+}
+
+unsafe extern "system" fn win_event_proc(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _event_thread: u32,
+    _event_time: u32,
+) {
+    if event == EVENT_OBJECT_LOCATIONCHANGE {
+        // SAFETY: GetForegroundWindow takes no pointers.
+        let is_fg_window = id_object == OBJID_WINDOW.0
+            && id_child == CHILDID_SELF as i32
+            && !hwnd.0.is_null()
+            && hwnd == unsafe { GetForegroundWindow() };
+        if !is_fg_window {
+            return;
+        }
+        let throttled = LAST_LOC_NOTIFY.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            let now = Instant::now();
+            if slot.is_some_and(|at| now.duration_since(at).as_millis() < 120) {
+                true
+            } else {
+                *slot = Some(now);
+                false
+            }
+        });
+        if throttled {
+            return;
+        }
+    }
+    WIN_EVENT_TX.with(|slot| {
+        if let Some(tx) = slot.borrow().as_ref() {
+            let _ = tx.send(OverlayEvent::ForegroundChanged);
+        }
+    });
+}
+
+/// Owns the Windows `SetWinEventHook` background thread; unhooks cleanly on drop.
+pub struct WinEventMonitor {
+    thread_id: u32,
+    join: Option<JoinHandle<()>>,
+}
+
+impl Drop for WinEventMonitor {
+    fn drop(&mut self) {
+        // SAFETY: `thread_id` created a message queue before returning from startup.
+        let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+/// Starts an out-of-context Windows event hook watching foreground changes,
+/// minimize transitions, and foreground window location changes.
+pub fn watch_foreground_events() -> Option<(WinEventMonitor, OverlayEventReceiver)> {
+    let (ready_tx, ready_rx) = std_mpsc::channel::<Option<u32>>();
+    let (ev_tx, ev_rx) = async_mpsc::unbounded_channel();
+    let join = std::thread::Builder::new()
+        .name("island-win-events".into())
+        .spawn(move || {
+            let mut msg = MSG::default();
+            // SAFETY: PeekMessageW initializes this thread's message queue before
+            // returning `GetCurrentThreadId()` so `Drop` can safely post `WM_QUIT`.
+            unsafe {
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+            }
+            WIN_EVENT_TX.with(|slot| *slot.borrow_mut() = Some(ev_tx));
+            let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+            // SAFETY: `win_event_proc` is a static extern "system" function valid for
+            // process lifetime; hooks are explicitly unhooked before thread exit.
+            let h1 = unsafe {
+                SetWinEventHook(
+                    EVENT_SYSTEM_FOREGROUND,
+                    EVENT_SYSTEM_FOREGROUND,
+                    None,
+                    Some(win_event_proc),
+                    0,
+                    0,
+                    flags,
+                )
+            };
+            // SAFETY: same as `h1`.
+            let h2 = unsafe {
+                SetWinEventHook(
+                    EVENT_SYSTEM_MINIMIZESTART,
+                    EVENT_SYSTEM_MINIMIZEEND,
+                    None,
+                    Some(win_event_proc),
+                    0,
+                    0,
+                    flags,
+                )
+            };
+            // SAFETY: same as `h1`.
+            let h3 = unsafe {
+                SetWinEventHook(
+                    EVENT_OBJECT_LOCATIONCHANGE,
+                    EVENT_OBJECT_LOCATIONCHANGE,
+                    None,
+                    Some(win_event_proc),
+                    0,
+                    0,
+                    flags,
+                )
+            };
+            if h1.is_invalid() && h2.is_invalid() && h3.is_invalid() {
+                WIN_EVENT_TX.with(|slot| *slot.borrow_mut() = None);
+                let _ = ready_tx.send(None);
+                return;
+            }
+            // SAFETY: GetCurrentThreadId takes no pointers.
+            let _ = ready_tx.send(Some(unsafe { GetCurrentThreadId() }));
+            // SAFETY: standard GetMessageW loop until WM_QUIT on this hook thread.
+            while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {}
+            // SAFETY: unhooks all valid event hooks installed on this thread.
+            unsafe {
+                for h in [h1, h2, h3] {
+                    if !h.is_invalid() {
+                        let _ = UnhookWinEvent(h);
+                    }
+                }
+            }
+            WIN_EVENT_TX.with(|slot| *slot.borrow_mut() = None);
+            LAST_LOC_NOTIFY.with(|slot| *slot.borrow_mut() = None);
+        })
+        .ok()?;
+    match ready_rx.recv() {
+        Ok(Some(thread_id)) => Some((WinEventMonitor { thread_id, join: Some(join) }, OverlayEventReceiver(ev_rx))),
+        _ => {
+            let _ = join.join();
+            None
+        }
     }
 }
 
@@ -814,10 +1203,15 @@ mod tests {
         assert!(!enable_transparent_frame(0));
         assert!(!set_round_region(0, 10, 10, 5));
         assert!(!set_round_region(1, 0, 0, 0));
+        assert!(!set_round_region_rect(0, 2, 2, 12, 12, 5));
+        assert!(!set_round_region_rect(1, 10, 10, 10, 20, 5));
         assert!(!clear_round_region(0));
+        assert!(!set_exclude_from_capture(0, true));
+        assert!(!set_click_through(0, true));
         assert!(!disable_round_corners(0));
         assert!(!ensure_topmost(0));
         assert!(!is_visible(0));
+        assert!(install_overlay_subclass(0).is_none());
         // At most one screen calls itself primary, whatever is attached
         assert!(displays().iter().filter(|d| d.primary).count() <= 1);
         // The answer depends on what is in front of this machine, so only
@@ -825,6 +1219,9 @@ mod tests {
         let _ = fullscreen_app_active(0);
         let _ = transparency_enabled();
         let _ = animations_enabled();
+        let _ = high_contrast_enabled();
+        let _ = quiet_hours_active();
+        let _ = foreground_exe_cached();
         assert!(!foreground_belongs_to(0));
         let _ = foreground_belongs_to(std::process::id());
     }

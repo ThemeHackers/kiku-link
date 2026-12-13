@@ -298,6 +298,22 @@ pub struct Settings {
     /// own window included) instead of stepping aside for them
     #[serde(default = "default_true")]
     pub island_always_on_top: bool,
+    /// Exclude the island window from screen capture / screen sharing via
+    /// Windows' `WDA_EXCLUDEFROMCAPTURE` while keeping it visible on screen
+    #[serde(default = "default_true")]
+    pub island_exclude_capture: bool,
+    /// Show active Windows media session (SMTC) metadata & controls
+    #[serde(default = "default_true")]
+    pub island_media: bool,
+    /// Pass mouse clicks straight through the island (`WS_EX_TRANSPARENT`)
+    #[serde(default)]
+    pub island_click_through: bool,
+    /// Collapse the folded pill into a slimmer notch while no stream runs
+    #[serde(default)]
+    pub island_compact_idle: bool,
+    /// Use Windows' system accent colour on the island instead of default cyan
+    #[serde(default)]
+    pub island_accent_sync: bool,
 
     pub start_with_windows: bool,
     pub start_minimized: bool,
@@ -826,6 +842,11 @@ impl Default for Settings {
             island_hotkey: String::new(),
             island_menu: default_island_menu(),
             island_always_on_top: true,
+            island_exclude_capture: true,
+            island_media: true,
+            island_click_through: false,
+            island_compact_idle: false,
+            island_accent_sync: false,
             start_with_windows: false,
             start_minimized: false,
             minimize_to_tray: true,

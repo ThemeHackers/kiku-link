@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 tracing.workspace = true
 thiserror.workspace = true
-tokio = { version = "1", features = ["net"] }
+tokio = { version = "1", features = ["net", "sync"] }
 # usb_isoch.rs: the WinUSB handle of an interface claimed through nusb (the
 # vendored copy, root Cargo.toml [patch])
 nusb = "0.2.8"
@@ -20,7 +20,9 @@ windows-core = "0.62"
 version = "0.62"
 features = [
     "Devices_Radios",
+    "Foundation",
     "Foundation_Collections",
+    "Media_Control",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     # window.rs: the work area of the screen a flyout stands on

@@ -108,6 +108,16 @@ fn virtual_key(key: &str) -> Option<u32> {
     }
 }
 
+/// Async receiver for global shortcut key presses with zero polling.
+pub struct HotkeyReceiver(tokio::sync::mpsc::UnboundedReceiver<()>);
+
+impl HotkeyReceiver {
+    /// Suspends until the registered shortcut is pressed or unregistered.
+    pub async fn recv(&mut self) -> Option<()> {
+        self.0.recv().await
+    }
+}
+
 /// A registered shortcut key: unregistered when dropped
 pub struct Hotkey {
     thread_id: u32,
@@ -133,6 +143,15 @@ impl Hotkey {
             }
             Err(_) => Err("the shortcut key thread ended".into()),
         }
+    }
+
+    /// Registers `spec` and returns a Tokio-awaitable receiver notified on each press.
+    pub fn register_async(spec: &str) -> Result<(Hotkey, HotkeyReceiver), String> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let hotkey = Self::register(spec, move || {
+            let _ = tx.send(());
+        })?;
+        Ok((hotkey, HotkeyReceiver(rx)))
     }
 }
 

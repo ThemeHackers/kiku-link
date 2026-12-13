@@ -25,12 +25,24 @@ use crate::window as island_window;
 
 const TEXT: u32 = 0xF3F7FBFF;
 const MUTED: u32 = 0x94A1B5FF;
-const ACCENT: u32 = 0x67E8F9FF;
-const ACCENT_PILL: u32 = 0x67E8F922;
 const GOOD: u32 = 0x34D399FF;
 const WARN: u32 = 0xFBBF24FF;
 const BAD: u32 = 0xF87171FF;
 const PILL: u32 = 0xFFFFFF12;
+
+fn accent_color(cx: &App) -> u32 {
+    island_window::accent_color(cx)
+}
+
+fn accent_pill_color(cx: &App) -> u32 {
+    (accent_color(cx) & 0xFFFFFF00) | 0x24
+}
+
+/// Whether the expanded card shows the Windows SMTC Now Playing bar.
+pub fn has_media_strip(cx: &App) -> bool {
+    let Some(s) = crate::state::snapshot(cx) else { return false };
+    s.settings.island_media && crate::state::media_now_playing(cx).is_some()
+}
 
 /// Whether the expanded card currently shows the compact earbuds strip
 /// (per-bud battery, ANC mode, or Game Mode in either state)
@@ -119,13 +131,47 @@ pub fn view(cx: &mut App) -> AnyElement {
         if streaming { ui_model::t!("island.kbps", bitrate).into() } else { fallback_text.clone() };
     let battery_text: SharedString = battery.map(|b| format!("{b}%")).unwrap_or_else(|| "—".to_owned()).into();
     let codec_text: SharedString = if codec.is_empty() { "—".into() } else { codec.to_uppercase().into() };
+    let accent = accent_color(cx);
+    let accent_pill = accent_pill_color(cx);
+    let vol_flash = island_window::volume_flash(cx);
+    let media_now = if on_media_enabled(cx) { crate::state::media_now_playing(cx) } else { None };
     if !expanded {
+        if island_window::is_compact_notch(cx) {
+            return fade(
+                "island-compact-notch",
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(6.))
+                    .px(px(10.))
+                    .size_full()
+                    .child(logo(9., accent))
+                    .child(if let Some(pct) = vol_flash {
+                        text(ui_model::t!("island.volume", pct), 9., accent)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .into_any_element()
+                    } else if let Some(m) = media_now.as_ref().filter(|m| m.playing) {
+                        text(m.summary(), 9., MUTED).flex_1().min_w(px(0.)).truncate().into_any_element()
+                    } else {
+                        text(fallback_text.clone(), 9., MUTED).into_any_element()
+                    })
+                    .child(dot(state, 5.)),
+            );
+        }
         // The compact pill: a centered brand mark, one value and the state's
         // colour. It is not a tiny window with a card's layout in it.
-        let value = if on("bitrate") { bitrate_text.clone() } else { state_text.clone() };
+        let value: SharedString = if let Some(pct) = vol_flash {
+            ui_model::t!("island.volume", pct).into()
+        } else if on("bitrate") {
+            bitrate_text.clone()
+        } else {
+            state_text.clone()
+        };
         // A four-digit figure (1200 kbps is a real lossy-rate ceiling) steps
         // down a notch so the fixed slot never wraps a digit below
-        let value_size = if streaming && bitrate >= 1000 { 11.5 } else { 13. };
+        let value_size = if vol_flash.is_some() || (streaming && bitrate >= 1000) { 11.5 } else { 13. };
+        let value_color = if vol_flash.is_some() { accent } else { TEXT };
         return fade(
             "island-pill",
             // Equal flex sides: the value's slot is the exact middle of the
@@ -139,7 +185,7 @@ pub fn view(cx: &mut App) -> AnyElement {
                 .gap(px(7.))
                 .px(px(14.))
                 .size_full()
-                .child(div().flex_1().flex().justify_start().child(logo(13.)))
+                .child(div().flex_1().flex().justify_start().child(logo(13., accent)))
                 // A fixed slot for the value: a live figure changes digits
                 // ("990 kbps" -> "54 kbps") without the row breathing, and
                 // longer texts (a state name) simply grow past it.
@@ -148,13 +194,13 @@ pub fn view(cx: &mut App) -> AnyElement {
                         .min_w(px(64.))
                         .flex()
                         .justify_center()
-                        .child(text(value, value_size, TEXT).font_weight(FontWeight::SEMIBOLD)),
+                        .child(text(value, value_size, value_color).font_weight(FontWeight::SEMIBOLD)),
                 )
                 // A sparkline of the live rate (the card's graph in small):
                 // the last samples as tiny bars, when the graph is shown
-                .when(streaming && on("graph"), |d| {
+                .when(streaming && on("graph") && vol_flash.is_none(), |d| {
                     let samples = island_window::history(cx);
-                    d.child(sparkline(&samples, island_window::peak_kbps(cx)))
+                    d.child(sparkline(&samples, island_window::peak_kbps(cx), accent))
                 })
                 .child(
                     div()
@@ -186,12 +232,15 @@ pub fn view(cx: &mut App) -> AnyElement {
         .flex_none()
         .items_center()
         .gap(px(7.))
-        .child(logo(14.))
+        .child(logo(14., accent))
         .child(text("KikuLink", 11.5, TEXT).font_weight(FontWeight::SEMIBOLD))
         // The profile takes whatever room is left and shortens only when it
         // has to; a fixed cap cut common names far too early
         .when(has_profile, |d| d.child(text(profile, 10., MUTED).flex_1().min_w(px(0.)).truncate()))
         .when(!has_profile, |d| d.child(div().flex_1()))
+        .when_some(vol_flash, |d, pct| {
+            d.child(text(ui_model::t!("island.volume", pct), 9.5, accent).font_weight(FontWeight::SEMIBOLD))
+        })
         .child(drop_dot(crate::state::drops_severity(cx)))
         .child(dot(state, 6.))
         .child(text(state_text.clone(), 10., MUTED))
@@ -236,7 +285,7 @@ pub fn view(cx: &mut App) -> AnyElement {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .when(secondary_active > 0, |b| b.child(secondary_badge(secondary_active)))
+                    .when(secondary_active > 0, |b| b.child(secondary_badge(secondary_active, accent, accent_pill)))
                     .when(show_codec_badge, |b| b.child(codec_badge(codec_text))),
             )
         });
@@ -247,9 +296,12 @@ pub fn view(cx: &mut App) -> AnyElement {
     // read source, raw ANC) in one wrapping muted line — every value the
     // earbuds report, as on Home, just smaller.
     let show_bud_batteries = on("battery") && buds.as_ref().is_some_and(|b| b.left.is_some() || b.right.is_some());
-    let buds_row =
-        buds.as_ref().filter(|b| has_buds_strip_for(Some(b), &metrics)).map(|b| buds_strip(b, show_bud_batteries));
+    let buds_row = buds
+        .as_ref()
+        .filter(|b| has_buds_strip_for(Some(b), &metrics))
+        .map(|b| buds_strip(b, show_bud_batteries, accent, accent_pill));
     let buds_details_row = buds.as_ref().filter(|b| has_buds_details_for(b)).map(bud_details_row);
+    let media_row = media_now.map(|m| media_strip(&m, accent, accent_pill));
 
     // The footer's line: where the audio comes from on the left; latency,
     // loss share and the battery (with its time left) on the right.
@@ -315,7 +367,12 @@ pub fn view(cx: &mut App) -> AnyElement {
                     .flex_1()
                     .min_h(px(0.))
                     .gap(px(2.))
-                    .child(div().flex_1().min_h(px(20.)).child(graph(&samples, island_window::peak_kbps(cx), 2.)))
+                    .child(div().flex_1().min_h(px(20.)).child(graph(
+                        &samples,
+                        island_window::peak_kbps(cx),
+                        2.,
+                        accent,
+                    )))
                     .child(div().h(px(13.)).when(island_window::hovered(cx), |d| match graph_stats(&samples) {
                         Some((min, avg, max)) => {
                             d.child(text(ui_model::t!("island.graph_stats", min, avg, max), 9.5, MUTED))
@@ -337,6 +394,7 @@ pub fn view(cx: &mut App) -> AnyElement {
         .child(body)
         .when_some(buds_row, |d, row| d.child(row))
         .when_some(buds_details_row, |d, row| d.child(row))
+        .when_some(media_row, |d, row| d.child(row))
         .when(show_footer, |d| d.child(footer))
         // A live activity's last moments, counting down: the bar empties
         // as the card folds itself back (312 - 2*16 of card padding)
@@ -350,12 +408,16 @@ pub fn view(cx: &mut App) -> AnyElement {
                         .h(px(3.))
                         .rounded(px(1.5))
                         .bg(rgba(0xFFFFFF14))
-                        .child(div().h_full().w(px(280. * frac)).rounded(px(1.5)).bg(rgba(ACCENT))),
+                        .child(div().h_full().w(px(280. * frac)).rounded(px(1.5)).bg(rgba(accent))),
                 )
             }
         });
 
     fade("island-card", card)
+}
+
+fn on_media_enabled(cx: &App) -> bool {
+    crate::state::snapshot(cx).is_some_and(|s| s.settings.island_media)
 }
 
 /// Cross-fades the pill/card content in over the morph, so the text settles
@@ -427,7 +489,7 @@ fn drop_dot(severity: crate::state::DropSeverity) -> Div {
 
 /// The pill's sparkline: the last samples as tiny bars under the same
 /// decaying peak the card's graph uses, newest brightest at the right
-fn sparkline(samples: &[u32], peak: f64) -> Div {
+fn sparkline(samples: &[u32], peak: f64, accent: u32) -> Div {
     let shown = &samples[samples.len().saturating_sub(14)..];
     let max = peak.max(1.);
     let n = shown.len().max(1) as f32;
@@ -437,7 +499,7 @@ fn sparkline(samples: &[u32], peak: f64) -> Div {
         .map(|(i, &v)| {
             let height = if v == 0 { 1.5 } else { (v as f64 / max * 9.).max(2.) as f32 };
             let alpha = 0.35 + 0.65 * (i as f32 / n);
-            div().flex_1().h(px(height)).rounded(px(1.)).bg(rgba(ACCENT).opacity(alpha))
+            div().flex_1().h(px(height)).rounded(px(1.)).bg(rgba(accent).opacity(alpha))
         })
         .collect::<Vec<_>>();
     div().flex().flex_none().items_end().gap(px(1.)).w(px(40.)).h(px(11.)).children(bars)
@@ -487,6 +549,7 @@ fn menu_label(id: &str, mic_muted: bool) -> String {
         "output_next" => t("island.menu_output_next"),
         "volume_mixer" => t("island.menu_volume_mixer"),
         "peek_toggle" => t("island.menu_peek_toggle"),
+        "click_through" => t("island.menu_click_through"),
         "island_top" => t("island.menu_top_center"),
         "restart_island" => t("island.menu_restart_island"),
         _ => t("island.menu_off"),
@@ -518,8 +581,8 @@ fn dot(state: StreamState, size: f32) -> Div {
 }
 
 /// The three bars of KikuLink's mark, sized to the row they sit in
-fn logo(height: f32) -> impl IntoElement {
-    let bar = |h: f32| div().w(px(height / 5.5)).h(px(h)).rounded_full().bg(rgba(ACCENT));
+fn logo(height: f32, accent: u32) -> impl IntoElement {
+    let bar = |h: f32| div().w(px(height / 5.5)).h(px(h)).rounded_full().bg(rgba(accent));
     div()
         .flex()
         .items_end()
@@ -540,14 +603,14 @@ fn codec_badge(codec: SharedString) -> Div {
         .child(text(codec, 10., TEXT).font_weight(FontWeight::SEMIBOLD))
 }
 
-fn secondary_badge(count: usize) -> Div {
+fn secondary_badge(count: usize, accent: u32, accent_pill: u32) -> Div {
     div()
         .flex_none()
         .px(px(6.))
         .py(px(2.))
         .rounded(px(999.))
-        .bg(rgba(ACCENT_PILL))
-        .child(text(format!("+{count}"), 9.5, ACCENT).font_weight(FontWeight::SEMIBOLD))
+        .bg(rgba(accent_pill))
+        .child(text(format!("+{count}"), 9.5, accent).font_weight(FontWeight::SEMIBOLD))
 }
 
 fn battery_color(level: u8) -> u32 {
@@ -585,8 +648,8 @@ fn bud_item(side: &'static str, b: BudBattery) -> Div {
 }
 
 /// Compact read-only pill for ANC mode or active Game Mode
-fn status_chip(label: String, highlight: bool) -> Div {
-    let (bg, fg) = if highlight { (ACCENT_PILL, ACCENT) } else { (PILL, TEXT) };
+fn status_chip(label: String, highlight: bool, accent: u32, accent_pill: u32) -> Div {
+    let (bg, fg) = if highlight { (accent_pill, accent) } else { (PILL, TEXT) };
     div()
         .flex_none()
         .px(px(6.))
@@ -597,8 +660,8 @@ fn status_chip(label: String, highlight: bool) -> Div {
 }
 
 /// The expanded card's slim earbuds strip (18 px): L/R/C battery on the left,
-/// ANC mode and active Game Mode on the right (strictly read-only)
-fn buds_strip(b: &BudsStatus, show_battery: bool) -> Div {
+/// ANC mode and active Game Mode on the right (strictly read-only for iSUPER)
+fn buds_strip(b: &BudsStatus, show_battery: bool, accent: u32, accent_pill: u32) -> Div {
     let mut left_group = div().flex().items_center().gap(px(7.));
     if show_battery {
         if let Some(left) = b.left {
@@ -614,17 +677,17 @@ fn buds_strip(b: &BudsStatus, show_battery: bool) -> Div {
     let mut right_group = div().flex().items_center().gap(px(5.));
     if let Some(mode) = b.noise {
         let chip = if !b.read_only && b.noise_modes.len() >= 2 {
-            status_chip(anc_label(mode), false)
+            status_chip(anc_label(mode), false, accent, accent_pill)
                 .id("island-chip-anc")
                 .cursor_pointer()
-                .hover(|d| d.bg(rgba(ACCENT_PILL)))
+                .hover(move |d| d.bg(rgba(accent_pill)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                     crate::state::cycle_noise_control(cx);
                 })
                 .into_any_element()
         } else {
-            status_chip(anc_label(mode), false).into_any_element()
+            status_chip(anc_label(mode), false, accent, accent_pill).into_any_element()
         };
         right_group = right_group.child(chip);
     }
@@ -632,17 +695,17 @@ fn buds_strip(b: &BudsStatus, show_battery: bool) -> Div {
     if let Some(on) = b.low_latency {
         let label = format!("{} {}", t("island.game_mode"), t(if on { "ui.home.bud_on" } else { "ui.home.bud_off" }));
         let chip = if !b.read_only {
-            status_chip(label, on)
+            status_chip(label, on, accent, accent_pill)
                 .id("island-chip-game")
                 .cursor_pointer()
-                .hover(|d| d.bg(rgba(ACCENT_PILL)))
+                .hover(move |d| d.bg(rgba(accent_pill)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                     crate::state::toggle_low_latency(cx);
                 })
                 .into_any_element()
         } else {
-            status_chip(label, on).into_any_element()
+            status_chip(label, on, accent, accent_pill).into_any_element()
         };
         right_group = right_group.child(chip);
     }
@@ -655,6 +718,97 @@ fn buds_strip(b: &BudsStatus, show_battery: bool) -> Div {
         .h(px(18.))
         .child(left_group)
         .child(right_group)
+}
+
+fn media_btn(
+    id: &'static str,
+    symbol: &'static str,
+    enabled: bool,
+    highlight: bool,
+    accent: u32,
+    accent_pill: u32,
+    on_press: fn(&mut App),
+) -> AnyElement {
+    let (bg, fg) = if highlight { (accent_pill, accent) } else { (PILL, TEXT) };
+    let base = div()
+        .id(id)
+        .flex_none()
+        .w(px(20.))
+        .h(px(20.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgba(bg))
+        .child(text(symbol, 10., if enabled { fg } else { MUTED }).font_weight(FontWeight::SEMIBOLD));
+    if enabled {
+        base.cursor_pointer()
+            .hover(move |d| d.bg(rgba(accent_pill)))
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                cx.stop_propagation();
+                on_press(cx);
+            })
+            .into_any_element()
+    } else {
+        base.into_any_element()
+    }
+}
+
+/// Compact Windows SMTC Now Playing row (22 px) with Previous / Play-Pause / Next.
+fn media_strip(m: &win_sys::media_session::MediaNowPlaying, accent: u32, accent_pill: u32) -> Div {
+    let summary = m.summary();
+    let play_symbol = if m.playing { "⏸" } else { "▶" };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .gap(px(8.))
+        .h(px(22.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .flex_1()
+                .min_w(px(0.))
+                .child(div().w(px(4.)).h(px(4.)).rounded_full().bg(rgba(if m.playing { accent } else { MUTED })))
+                .child(text(summary, 9.5, TEXT).flex_1().min_w(px(0.)).truncate()),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .child(media_btn(
+                    "island-media-prev",
+                    "⏮",
+                    m.can_previous,
+                    false,
+                    accent,
+                    accent_pill,
+                    crate::state::media_previous,
+                ))
+                .child(media_btn(
+                    "island-media-toggle",
+                    play_symbol,
+                    m.can_play_pause,
+                    m.playing,
+                    accent,
+                    accent_pill,
+                    crate::state::media_toggle_play_pause,
+                ))
+                .child(media_btn(
+                    "island-media-next",
+                    "⏭",
+                    m.can_next,
+                    false,
+                    accent,
+                    accent_pill,
+                    crate::state::media_next,
+                )),
+        )
 }
 
 /// The earbuds' read-only details as one wrapping muted line under the
@@ -688,7 +842,7 @@ fn battery_cell(level: u8, label: SharedString) -> Div {
 /// The bit rates' bars, oldest to newest, scaled to the (slowly decaying)
 /// peak. The newest ones are brightest, so the graph reads like a live
 /// trace rather than a block of equal rectangles.
-fn graph(samples: &[u32], peak: f64, gap: f32) -> impl IntoElement {
+fn graph(samples: &[u32], peak: f64, gap: f32, accent: u32) -> impl IntoElement {
     let max = peak.max(1.);
     let last = samples.len().saturating_sub(1).max(1) as f32;
     let bars = samples
@@ -697,7 +851,7 @@ fn graph(samples: &[u32], peak: f64, gap: f32) -> impl IntoElement {
         .map(move |(i, &v)| {
             let height = if v == 0 { 2. } else { (v as f64 / max * 30.).max(3.) as f32 };
             let alpha = 0.28 + 0.72 * (i as f32 / last);
-            div().flex_1().h(px(height)).rounded(px(1.5)).bg(rgba(ACCENT).opacity(alpha))
+            div().flex_1().h(px(height)).rounded(px(1.5)).bg(rgba(accent).opacity(alpha))
         })
         .collect::<Vec<_>>();
     div().flex().items_end().gap(px(gap)).h_full().w_full().children(bars)

@@ -70,7 +70,28 @@ island_menu: Array<string>,
  * Keep the island above every app (fullscreen games and the app's
  * own window included) instead of stepping aside for them
  */
-island_always_on_top: boolean, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
+island_always_on_top: boolean, 
+/**
+ * Hide the island from screen capture, screenshots, and video meetings
+ * via `WDA_EXCLUDEFROMCAPTURE` while keeping it visible on screen
+ */
+island_exclude_capture: boolean, 
+/**
+ * Show Windows media playback (SMTC) metadata & controls on the island
+ */
+island_media: boolean, 
+/**
+ * Make the island mouse-transparent (`WS_EX_TRANSPARENT`) when idle
+ */
+island_click_through: boolean, 
+/**
+ * Shrink the folded island pill into a compact top-edge notch while idle
+ */
+island_compact_idle: boolean, 
+/**
+ * Tint the island accent bar/glow with Windows' system accent colour
+ */
+island_accent_sync: boolean, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 
 /**
  * A click on the tray icon opens the main window, not the flyout
  */

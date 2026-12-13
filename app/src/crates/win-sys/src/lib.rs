@@ -30,6 +30,7 @@ pub mod input_desktop;
 pub mod input_inject;
 pub mod locale;
 pub mod media_keys;
+pub mod media_session;
 pub mod mmcss;
 pub mod notify;
 pub mod perf;

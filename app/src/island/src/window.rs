@@ -17,10 +17,12 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, Global, InteractiveElement as _, IntoElement,
-    MouseMoveEvent, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, point, px, size,
+    MouseMoveEvent, ParentElement as _, Render, ScrollDelta, ScrollEvent, ScrollSource,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowKind, WindowOptions, div, point, px, size,
 };
 use ipc::{Settings, StreamState};
 use win_sys::window as native;
@@ -41,25 +43,27 @@ fn hwnd(window: &Window) -> isize {
 /// crowding into each other at the pill's right edge
 const ISLAND_WIDTH: f32 = 260.;
 const ISLAND_HEIGHT: f32 = 36.;
-/// The expanded card: the graph and every value. Budgeted generously —
-/// the footer line (the battery chip), the peek countdown bar and the
-/// text lines (1.4x in view::text, GPUI's 1.618 default before that)
-/// all stack on top of the hero and the graph, and at 156 the stack
-/// overran the card: the footer's battery figure spilled past the
-/// bottom edge, around the rounded corner, visibly outside the island
-/// (the worst stack — every row on, peek bar showing — is ~181 px;
-/// see the budget test).
+/// Slimmer notch when `Settings.island_compact_idle` is on and no stream runs.
+const COMPACT_WIDTH: f32 = 136.;
+const COMPACT_HEIGHT: f32 = 16.;
+/// Base expanded card size (logical pixels).
 pub const ISLAND_EXPANDED_WIDTH: f32 = 312.;
 pub const ISLAND_EXPANDED_HEIGHT: f32 = 188.;
 /// Extra height added to the expanded card when the compact earbuds strip
 /// (L/R/C battery, ANC, Game Mode) is visible: 18 px row + 7 px gap
 pub const ISLAND_BUDS_EXTRA_HEIGHT: f32 = 25.;
 /// Extra height when the earbuds' detail row under the strip is visible
-/// (LDAC, wear, sleep, multipoint, EQ, firmware, source, raw ANC wrapping
-/// over the card's width): the 7 px gap plus two 9.5 px lines at the
-/// island's 1.4x line height, rounded up — a longer line wraps further
-/// and the graph (flexible) gives the rest back
 pub const ISLAND_DETAILS_EXTRA_HEIGHT: f32 = 40.;
+/// Extra height when the Windows SMTC Now Playing row is visible: 22 px row + 10 px breathing room.
+pub const ISLAND_MEDIA_EXTRA_HEIGHT: f32 = 32.;
+/// Fixed transparent canvas padding around the largest standard card so springs
+/// and shadows never trigger a swapchain resize or clip overshoot.
+const CANVAS_PAD: f32 = 16.;
+const CANVAS_MIN_WIDTH: f32 = ISLAND_EXPANDED_WIDTH + CANVAS_PAD * 2.;
+const CANVAS_MIN_HEIGHT: f32 = 360.;
+/// Transient volume HUD flash lifetime and scroll-wheel throttle.
+const VOLUME_FLASH_DURATION: Duration = Duration::from_millis(1400);
+const WHEEL_STEP_INTERVAL: Duration = Duration::from_millis(45);
 /// How far from the top of the work area the pill starts (logical pixels)
 const ISLAND_MARGIN: f32 = 10.;
 /// The graph's bars: the bit rates kept, oldest first (link samples at
@@ -89,9 +93,6 @@ const COLLAPSE_DAMPING: f32 = 36.;
 /// (the bitrate itself arrives live with the link samples, see
 /// state::note_link; this loop only keeps the window tended)
 const SAMPLE_EXPANDED: Duration = Duration::from_millis(700);
-const SAMPLE_FOLDED: Duration = Duration::from_millis(1200);
-/// Folded on battery power, and while hidden for a fullscreen/share app:
-/// the loop only has to notice the way back, so it ticks half as often
 const SAMPLE_SLOW: Duration = Duration::from_millis(2500);
 /// A drag ending within this many physical pixels (both axes) of a snap
 /// target's top-left docks the pill there (see snap_anchor)
@@ -146,8 +147,15 @@ struct Island {
     hover_seq: u64,
     resize_seq: u64,
     peek_seq: u64,
-    /// The size the window has while its resize animates (logical pixels)
+    volume_seq: u64,
+    /// Current pill/card size while morphing or settled (logical pixels)
     size: (f32, f32),
+    /// Pill/card top-left offset inside the fixed canvas HWND (logical pixels)
+    local_origin: (f32, f32),
+    /// Fixed transparent canvas HWND size (logical pixels)
+    canvas_size: (f32, f32),
+    /// Auto-flip: true when anchored near the bottom edge so cards grow upward
+    grows_up: bool,
     /// Whether the window is on the desktop (it stays alive while hidden, so
     /// switching the island off and on never makes a second window)
     shown: bool,
@@ -155,20 +163,42 @@ struct Island {
     /// app has it hidden for the moment
     enabled: bool,
     /// The point the window morphs around (physical pixels): the middle of
-    /// its top edge, kept while the pill becomes the card and back
+    /// its folded top edge, kept while the pill becomes the card and back
     anchor: Option<(i32, i32)>,
     dragging: bool,
     hovered: bool,
     /// A live activity is showing: the card stays open for its moment even if
     /// the pointer leaves, and a hover-out must not fold it early
     peeking: bool,
+    /// Temporarily lifted click-through because user summoned via hotkey
+    summoned_interactive: bool,
     /// The right-click menu card is showing (instead of the values)
     actions_open: bool,
     /// Settings.island_peek
     peek_enabled: bool,
-    /// Settings.island_always_on_top: stay above every app (see
-    /// island_should_hide) instead of stepping aside for them
+    /// Settings.island_always_on_top: stay above every app
     always_on_top: bool,
+    /// Settings.island_exclude_capture: `WDA_EXCLUDEFROMCAPTURE`
+    exclude_capture: bool,
+    /// Settings.island_click_through: `WS_EX_TRANSPARENT` when idle
+    click_through: bool,
+    /// Settings.island_compact_idle: slim notch while StreamState::Idle
+    compact_idle: bool,
+    /// Settings.island_accent_sync: use Windows accent colour
+    accent_sync: bool,
+    /// Cached Windows accent colour (`0xRRGGBBFF`) & high contrast state
+    system_accent: Option<u32>,
+    high_contrast: bool,
+    /// Session lock / system suspend pause state
+    session_locked: bool,
+    power_suspended: bool,
+    /// Transient volume percent flash (cleared after VOLUME_FLASH_DURATION)
+    volume_flash: Option<u8>,
+    last_wheel_at: Option<Instant>,
+    /// Cached EcoQoS mode (`Some(true)` = forced EcoQoS, `Some(false)` = OS default)
+    eco_qos: Option<bool>,
+    /// Native foreground/minimize/move WinEvent monitor handle
+    win_events: Option<native::WinEventMonitor>,
     /// The stream state and codec the island last saw, for live activities
     seen_state: Option<StreamState>,
     seen_codec: String,
@@ -232,7 +262,47 @@ pub fn hovered(cx: &App) -> bool {
     cx.try_global::<Island>().is_some_and(|i| i.hovered)
 }
 
-/// The folded pill's size (logical pixels)
+/// Dynamic accent RGBA (`0xRRGGBBFF`), syncing with Windows when enabled.
+pub fn accent_color(cx: &App) -> u32 {
+    cx.try_global::<Island>().filter(|i| i.accent_sync).and_then(|i| i.system_accent).unwrap_or(0x67E8F9FF)
+}
+
+/// Whether the pill should render in ultra-slim compact idle notch layout.
+pub fn is_compact_notch(cx: &App) -> bool {
+    let compact = cx.try_global::<Island>().is_some_and(|i| i.compact_idle && !i.expanded);
+    if !compact {
+        return false;
+    }
+    crate::state::snapshot(cx).is_none_or(|s| s.stream.state == StreamState::Idle)
+}
+
+/// Active scroll-wheel volume overlay percentage, if recently adjusted.
+pub fn volume_flash(cx: &App) -> Option<u8> {
+    cx.try_global::<Island>().and_then(|i| i.volume_flash)
+}
+
+/// Whether the island is currently visible on desktop and should receive 4 Hz `LinkSample`s.
+pub fn wants_live_samples(cx: &App) -> bool {
+    cx.try_global::<Island>()
+        .is_none_or(|i| i.enabled && !i.hidden_for_fullscreen && !i.session_locked && !i.power_suspended)
+}
+
+/// Parses `#rrggbb` into `0xRRGGBBFF`.
+fn parse_hex_rgba(hex: &str) -> Option<u32> {
+    let raw = hex.trim().strip_prefix('#')?;
+    if raw.len() != 6 {
+        return None;
+    }
+    let rgb = u32::from_str_radix(raw, 16).ok()?;
+    Some((rgb << 8) | 0xFF)
+}
+
+/// The folded pill's size (logical pixels) for compact vs regular state.
+fn folded_size_for(compact_idle: bool) -> (f32, f32) {
+    if compact_idle { (COMPACT_WIDTH, COMPACT_HEIGHT) } else { (ISLAND_WIDTH, ISLAND_HEIGHT) }
+}
+
+/// Standard folded pill size used for anchor preservation and snap targets.
 fn folded_size() -> (f32, f32) {
     (ISLAND_WIDTH, ISLAND_HEIGHT)
 }
@@ -240,16 +310,19 @@ fn folded_size() -> (f32, f32) {
 /// The expanded card's base size (logical pixels)
 #[cfg(test)]
 fn expanded_size() -> (f32, f32) {
-    expanded_size_for(false, false)
+    expanded_size_for(false, false, false)
 }
 
-fn expanded_size_for(has_buds: bool, has_details: bool) -> (f32, f32) {
+fn expanded_size_for(has_buds: bool, has_details: bool, has_media: bool) -> (f32, f32) {
     let mut extra = 0.;
     if has_buds {
         extra += ISLAND_BUDS_EXTRA_HEIGHT;
     }
     if has_details {
         extra += ISLAND_DETAILS_EXTRA_HEIGHT;
+    }
+    if has_media {
+        extra += ISLAND_MEDIA_EXTRA_HEIGHT;
     }
     (ISLAND_EXPANDED_WIDTH, ISLAND_EXPANDED_HEIGHT + extra)
 }
@@ -271,7 +344,7 @@ fn menu_height(rows: usize) -> f32 {
 
 /// Every button the action menu can hold (Settings.island_menu picks
 /// which of them, in which order — this catalog is all of them)
-pub const MENU_CATALOG: [&str; 20] = [
+pub const MENU_CATALOG: [&str; 21] = [
     "main",
     "diagnostics",
     "settings",
@@ -289,6 +362,7 @@ pub const MENU_CATALOG: [&str; 20] = [
     "output_next",
     "volume_mixer",
     "peek_toggle",
+    "click_through",
     "island_top",
     "restart_island",
     "off",
@@ -365,23 +439,87 @@ fn menu_row_count(cx: &App) -> usize {
     menu_actions(cx).len()
 }
 
-/// The island's size now (logical pixels)
+/// The island's target size now (logical pixels)
 pub fn size_now(cx: &App) -> (f32, f32) {
     if is_expanded(cx) {
         if actions_open(cx) {
             (ISLAND_EXPANDED_WIDTH, menu_height(menu_row_count(cx)))
         } else {
-            expanded_size_for(crate::view::has_buds_strip(cx), crate::view::has_buds_details(cx))
+            expanded_size_for(
+                crate::view::has_buds_strip(cx),
+                crate::view::has_buds_details(cx),
+                crate::view::has_media_strip(cx),
+            )
         }
     } else {
-        folded_size()
+        folded_size_for(is_compact_notch(cx))
     }
 }
 
-/// The size the window has right now while it morphs (logical pixels)
-pub fn window_size(cx: &App) -> (f32, f32) {
-    cx.try_global::<Island>()
-        .map_or((ISLAND_WIDTH, ISLAND_HEIGHT), |i| if i.size.0 > 0. { i.size } else { (ISLAND_WIDTH, ISLAND_HEIGHT) })
+/// Pure layout helper computing the clamped screen canvas rect (physical px) and
+/// the pill/card's `(local_x, local_y)` top-left inside that canvas (physical px).
+/// Guarantees the pill/card fits within both `area` and the canvas itself.
+fn compute_canvas_and_local_rect(
+    area: native::Area,
+    anchor: (i32, i32),
+    (pill_w, pill_h): (i32, i32),
+    (canvas_w, canvas_h): (i32, i32),
+    grows_up: bool,
+    folded_h: i32,
+    pad: i32,
+) -> (native::Area, (i32, i32)) {
+    let cw = canvas_w.max(pill_w).min(area.width().max(pill_w));
+    let ch = canvas_h.max(pill_h).min(area.height().max(pill_h));
+    let cx = (anchor.0 - cw / 2).clamp(area.left, (area.right - cw).max(area.left));
+    let cy = if grows_up {
+        (anchor.1 + folded_h + pad - ch).clamp(area.top, (area.bottom - ch).max(area.top))
+    } else {
+        (anchor.1 - pad).clamp(area.top, (area.bottom - ch).max(area.top))
+    };
+    let px = (anchor.0 - pill_w / 2).clamp(cx, (cx + cw - pill_w).max(cx));
+    let py = if grows_up {
+        (anchor.1 + folded_h - pill_h).clamp(cy, (cy + ch - pill_h).max(cy))
+    } else {
+        anchor.1.clamp(cy, (cy + ch - pill_h).max(cy))
+    };
+    let canvas = native::Area { left: cx, top: cy, right: cx + cw, bottom: cy + ch };
+    (canvas, (px - cx, py - cy))
+}
+
+/// True when the island sits in the bottom third of its screen work area and
+/// should expand upward so its card stays visible above the taskbar.
+fn should_grow_up(anchor_y: i32, area: native::Area) -> bool {
+    anchor_y > area.top + (area.height() * 2) / 3
+}
+
+/// Computes `(local_x, local_y)` inside the existing canvas rect without moving
+/// or resizing the HWND — used every frame of `morph_step` for zero swapchain churn.
+fn local_origin_for_canvas(
+    canvas: native::Area,
+    anchor: (i32, i32),
+    (width, height): (f32, f32),
+    scale: f32,
+    grows_up: bool,
+) -> (f32, f32) {
+    let pill_w = (width * scale).round() as i32;
+    let pill_h = (height * scale).round() as i32;
+    let folded_h = (ISLAND_HEIGHT * scale).round() as i32;
+    let cw = canvas.width();
+    let ch = canvas.height();
+    let px = (anchor.0 - pill_w / 2).clamp(canvas.left, (canvas.left + cw - pill_w).max(canvas.left));
+    let py = if grows_up {
+        (anchor.1 + folded_h - pill_h).clamp(canvas.top, (canvas.top + ch - pill_h).max(canvas.top))
+    } else {
+        anchor.1.clamp(canvas.top, (canvas.top + ch - pill_h).max(canvas.top))
+    };
+    ((px - canvas.left) as f32 / scale, (py - canvas.top) as f32 / scale)
+}
+
+/// Desired logical canvas size accommodating both `from` and `target` sizes.
+fn canvas_size_for(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
+    let w = a.0.max(b.0) + CANVAS_PAD * 2.;
+    let h = a.1.max(b.1) + CANVAS_PAD * 2.;
+    (w.max(CANVAS_MIN_WIDTH), h.max(CANVAS_MIN_HEIGHT))
 }
 
 /// Whether the island's window still exists. Checked against GPUI's window
@@ -424,15 +562,9 @@ fn static_lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// registration right away), plus the active hotkey registration handle.
 static SUMMON_ATTEMPT: Mutex<Option<(String, std::collections::BTreeMap<String, String>)>> = Mutex::new(None);
 static SUMMON_HOTKEY: Mutex<Option<win_sys::hotkey::Hotkey>> = Mutex::new(None);
-static SUMMON_TX: Mutex<Option<std::sync::mpsc::Sender<()>>> = Mutex::new(None);
-static SUMMON_RX: Mutex<Option<std::sync::mpsc::Receiver<()>>> = Mutex::new(None);
-static SUMMON_LOOP: std::sync::Once = std::sync::Once::new();
 
-/// Follows Settings.island_hotkey: registers the summon combination (on
-/// its own thread, which only signals a channel) and, once, starts the
-/// short poll that turns a press into [`summon`]
+/// Follows Settings.island_hotkey using an event-driven async channel (zero polling).
 fn register_summon_hotkey(settings: &Settings, cx: &mut App) {
-    // A disabled island has no summon key (and no window for it to open)
     let spec = if settings.island_enabled { settings.island_hotkey.trim().to_owned() } else { String::new() };
     let attempt_key = (spec.clone(), settings.hotkeys.clone());
     {
@@ -443,50 +575,24 @@ fn register_summon_hotkey(settings: &Settings, cx: &mut App) {
         }
         *attempted = Some(attempt_key);
     }
-    // Dropping the handle unregisters the old combination
+    // Dropping the old handle closes its message loop and ends its receiver task cleanly.
     *static_lock(&SUMMON_HOTKEY) = None;
     if spec.is_empty() {
         return;
     }
-    let tx = {
-        let mut slot = static_lock(&SUMMON_TX);
-        if slot.is_none() {
-            let (tx, rx) = std::sync::mpsc::channel();
-            *static_lock(&SUMMON_RX) = Some(rx);
-            *slot = Some(tx);
-        }
-        slot.clone().expect("just set")
-    };
-    match win_sys::hotkey::Hotkey::register(&spec, move || {
-        let _ = tx.send(());
-    }) {
-        Ok(hotkey) => {
+    match win_sys::hotkey::Hotkey::register_async(&spec) {
+        Ok((hotkey, mut rx)) => {
             *static_lock(&SUMMON_HOTKEY) = Some(hotkey);
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                while rx.recv().await.is_some() {
+                    cx.update(summon);
+                }
+            })
+            .detach();
             tracing::info!("[island] summon hotkey {spec} registered");
         }
         Err(e) => tracing::warn!("[island] summon hotkey {spec} not registered: {e}"),
     }
-    SUMMON_LOOP.call_once(|| {
-        cx.spawn(async move |cx: &mut AsyncApp| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(150)).await;
-                let pressed = {
-                    let slot = static_lock(&SUMMON_RX);
-                    slot.as_ref().is_some_and(|rx| {
-                        let mut any = false;
-                        while rx.try_recv().is_ok() {
-                            any = true;
-                        }
-                        any
-                    })
-                };
-                if pressed {
-                    cx.update(summon);
-                }
-            }
-        })
-        .detach();
-    });
 }
 
 /// Redraws the island only: the other windows do not show its values, so a
@@ -496,19 +602,71 @@ fn refresh(cx: &mut App) {
     let _ = handle.update(cx, |_, window, _| window.refresh());
 }
 
-/// Settings.island_enabled: shows the island, or takes it away
-pub fn sync(settings: &Settings, cx: &mut App) {
-    // Windows' animation-effects setting, followed live: reduced motion
-    // gets instant resizes (resize) and static fades (GPUI's own)
+/// Applies Windows 11 EcoQoS when the island is folded/idle or hidden, and
+/// restores OS defaults when actively expanded or animating.
+fn sync_power_qos(cx: &mut App) {
+    let want_eco = {
+        let i = island(cx);
+        !i.enabled || i.hidden_for_fullscreen || i.session_locked || i.power_suspended || (!i.expanded && !i.morphing)
+    };
+    if island(cx).eco_qos == Some(want_eco) {
+        return;
+    }
+    let res = if want_eco { win_sys::qos::enable_eco_qos() } else { win_sys::qos::restore_default_throttling() };
+    if res.is_ok() {
+        island(cx).eco_qos = Some(want_eco);
+    }
+}
+
+/// Applies `WS_EX_TRANSPARENT` according to Ghost click-through settings and
+/// whether the user summoned or opened the menu interactively.
+fn sync_click_through(cx: &mut App) {
+    let (hwnd, on) = {
+        let i = island(cx);
+        (i.hwnd, i.click_through && !i.summoned_interactive && !i.actions_open)
+    };
+    if hwnd != 0 {
+        native::set_click_through(hwnd, on);
+    }
+}
+
+/// Reads Windows accessibility animation, high contrast, and accent colour state.
+fn refresh_system_preferences(cx: &mut App) {
     let reduce = !native::animations_enabled();
     if cx.reduce_motion() != reduce {
         cx.set_reduce_motion(reduce);
     }
+    let hc = native::high_contrast_enabled();
+    let accent = if island(cx).accent_sync {
+        win_sys::accent::accent_colors().and_then(|c| parse_hex_rgba(&c.dark))
+    } else {
+        None
+    };
+    let changed = {
+        let i = island(cx);
+        let c = i.high_contrast != hc || i.system_accent != accent;
+        i.high_contrast = hc;
+        i.system_accent = accent;
+        c
+    };
+    if changed {
+        refresh(cx);
+    }
+}
+
+/// Settings.island_enabled: shows the island, or takes it away
+pub fn sync(settings: &Settings, cx: &mut App) {
     register_summon_hotkey(settings, cx);
-    let (existed, display_changed, place_cleared) = {
+    let (existed, display_changed, place_cleared, capture_changed, compact_changed) = {
         let i = island(cx);
         i.peek_enabled = settings.island_peek;
         i.always_on_top = settings.island_always_on_top;
+        let cap_changed = i.exclude_capture != settings.island_exclude_capture;
+        i.exclude_capture = settings.island_exclude_capture;
+        i.click_through = settings.island_click_through;
+        let cmp_changed = i.compact_idle != settings.island_compact_idle;
+        i.compact_idle = settings.island_compact_idle;
+        i.accent_sync = settings.island_accent_sync;
         i.enabled = settings.island_enabled;
         let changed = i.display != settings.island_display;
         i.display = settings.island_display.clone();
@@ -518,32 +676,37 @@ pub fn sync(settings: &Settings, cx: &mut App) {
         };
         let cleared = i.place.is_some() && place.is_none();
         i.place = place;
-        (i.window.is_some(), changed, cleared)
+        (i.window.is_some(), changed, cleared, cap_changed, cmp_changed)
     };
+    refresh_system_preferences(cx);
+    crate::state::sync_media_session(settings.island_enabled && settings.island_media, cx);
     if !settings.island_enabled {
         hide(cx);
+        sync_power_qos(cx);
         return;
     }
     let existed = existed && open(cx);
     if !existed || !island(cx).shown {
         show(cx);
     }
+    if capture_changed || !existed {
+        let hwnd = island(cx).hwnd;
+        let excl = island(cx).exclude_capture;
+        if hwnd != 0 {
+            native::set_exclude_from_capture(hwnd, excl);
+        }
+    }
+    sync_click_through(cx);
     // A newly chosen screen moves the island there, and clearing the saved
-    // place (Settings' reset) puts it back at the top center (a fresh
-    // window was already placed there by `create`; a drag wins)
+    // place (Settings' reset) puts it back at the top center
     if (display_changed || place_cleared) && existed && !island(cx).dragging {
         move_to_display(settings, cx);
     }
-    // The expanded card's height follows both the action menu's row count
-    // and whether the compact earbuds strip and detail row are shown
-    // (resize is a no-op when the size already matches)
-    if island(cx).expanded && !island(cx).morphing {
+    if !island(cx).morphing && (island(cx).expanded || compact_changed) {
         resize(cx);
     }
-    // Opacity, the values and the stream's state may have changed
+    sync_power_qos(cx);
     refresh(cx);
-    // The core notifies on every stream update: a state or codec change is
-    // what the island shows for a moment by itself
     note_stream(cx);
 }
 
@@ -558,9 +721,8 @@ pub fn show(cx: &mut App) {
     if hwnd == 0 {
         return;
     }
-    if island(cx).hidden_for_fullscreen {
-        // A fullscreen app is in front: the sampling loop brings it back when
-        // that ends, even if the island was switched off and on meanwhile
+    if island(cx).hidden_for_fullscreen || island(cx).session_locked || island(cx).power_suspended {
+        crate::state::set_link_subscribed(false, cx);
         start_sampling(cx);
         return;
     }
@@ -577,6 +739,7 @@ pub fn show(cx: &mut App) {
             i.dragging = false;
             i.hovered = false;
             i.peeking = false;
+            i.summoned_interactive = false;
             i.actions_open = false;
             i.seen_state = None;
             i.seen_codec.clear();
@@ -591,8 +754,11 @@ pub fn show(cx: &mut App) {
         cx.default_global::<History>().last_value = None;
         cx.default_global::<History>().last_drop_shown = false;
         resize_now(cx);
+        native::set_exclude_from_capture(hwnd, island(cx).exclude_capture);
+        sync_click_through(cx);
         native::show(hwnd);
         native::ensure_topmost(hwnd);
+        crate::state::set_link_subscribed(true, cx);
         tracing::info!("[island] shown");
     }
     start_sampling(cx);
@@ -601,6 +767,7 @@ pub fn show(cx: &mut App) {
 /// Takes the island off the screen; its window stays alive for the next time
 pub fn hide(cx: &mut App) {
     let _ = open(cx);
+    crate::state::set_link_subscribed(false, cx);
     let (hwnd, shown) = {
         let i = island(cx);
         let (hwnd, shown) = (i.hwnd, i.shown);
@@ -617,6 +784,7 @@ pub fn hide(cx: &mut App) {
         i.dragging = false;
         i.hovered = false;
         i.peeking = false;
+        i.summoned_interactive = false;
         i.actions_open = false;
         i.shown = false;
         i.seen_state = None;
@@ -631,14 +799,81 @@ pub fn hide(cx: &mut App) {
         resize_now(cx);
         native::hide(hwnd);
     }
+    sync_power_qos(cx);
+}
+
+fn spawn_overlay_events(mut rx: native::OverlayEventReceiver, cx: &mut App) {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        while let Some(ev) = rx.recv().await {
+            cx.update(|cx| handle_overlay_event(ev, cx));
+        }
+    })
+    .detach();
+}
+
+fn handle_overlay_event(ev: native::OverlayEvent, cx: &mut App) {
+    match ev {
+        native::OverlayEvent::ForegroundChanged => {
+            if island(cx).enabled {
+                upkeep(cx);
+            }
+        }
+        native::OverlayEvent::DisplayChanged | native::OverlayEvent::DpiChanged(_) => {
+            handle_display_or_dpi_change(cx);
+        }
+        native::OverlayEvent::SettingChanged => {
+            refresh_system_preferences(cx);
+            upkeep(cx);
+        }
+        native::OverlayEvent::SessionLocked(locked) => {
+            island(cx).session_locked = locked;
+            upkeep(cx);
+            sync_power_qos(cx);
+        }
+        native::OverlayEvent::PowerSuspended(suspended) => {
+            island(cx).power_suspended = suspended;
+            upkeep(cx);
+            sync_power_qos(cx);
+        }
+        native::OverlayEvent::PowerStatusChanged => {
+            sync_power_qos(cx);
+        }
+    }
+}
+
+fn handle_display_or_dpi_change(cx: &mut App) {
+    let hwnd = island(cx).hwnd;
+    if hwnd == 0 || island(cx).dragging {
+        return;
+    }
+    *REGION.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let scale = native::dpi(hwnd).map_or(1., |d| d as f32 / 96.);
+    let settings = crate::state::snapshot(cx).map(|s| s.settings);
+    let preferred = settings.as_ref().and_then(|s| s.island_display.as_deref()).and_then(native::work_area_for_device);
+    if let Some(anchor) = island(cx).anchor {
+        let (pw, _) = folded_size();
+        let w = (pw * scale).round() as i32;
+        let area = preferred.or_else(|| native::work_area_at(anchor.0, anchor.1)).or_else(native::primary_work_area);
+        if let Some(area) = area {
+            let clamped = (
+                anchor.0.clamp(area.left + w / 2, (area.right - w / 2).max(area.left + w / 2)),
+                anchor.1.clamp(area.top, (area.bottom - (ISLAND_HEIGHT * scale).round() as i32).max(area.top)),
+            );
+            island(cx).anchor = Some(clamped);
+            island(cx).grows_up = should_grow_up(clamped.1, area);
+        }
+    }
+    resize_now(cx);
 }
 
 fn create(cx: &mut App) -> bool {
     let settings = crate::state::snapshot(cx).map(|s| s.settings);
     let (width, height) = size_now(cx);
+    let (canvas_w, canvas_h) = canvas_size_for((width, height), (ISLAND_WIDTH, ISLAND_HEIGHT));
     let saved = settings.as_ref().and_then(|s| Some((s.island_x?, s.island_y?)));
     let display = settings.as_ref().and_then(|s| s.island_display.clone());
-    let bounds = WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(width), px(height))));
+    let exclude_capture = settings.as_ref().is_none_or(|s| s.island_exclude_capture);
+    let bounds = WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(canvas_w), px(canvas_h))));
     let options = WindowOptions {
         window_bounds: Some(bounds),
         titlebar: None,
@@ -647,9 +882,6 @@ fn create(cx: &mut App) -> bool {
         show: false,
         is_resizable: false,
         is_minimizable: false,
-        // The page paints the pill's rounded face; anything outside it must
-        // show the desktop, not a window colour (an opaque canvas is the
-        // grey border around the island's corners)
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
@@ -657,41 +889,48 @@ fn create(cx: &mut App) -> bool {
     let mut scale = 1.;
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         native_handle = hwnd(window);
-        // The one scale the page is laid out with; the native sizes below use
-        // the same number, so a window is never a few pixels off its page
         scale = window.scale_factor();
         native::remove_frame(native_handle);
-        // No non-client frame at all: the page is the whole window
         native::install_borderless_client(native_handle);
-        // The page draws the pill's rounded face itself; DWM's own 8 px
-        // rounding would leave its square-ish outline and shadow around it
         native::disable_round_corners(native_handle);
         native::hide_border(native_handle);
-        // Composite the page over the desktop with its own alpha, so the
-        // corners outside the face are the desktop, not a frame colour
         native::enable_transparent_frame(native_handle);
         native::set_no_activate(native_handle, true);
-        window.resize(size(px(width), px(height)));
+        native::set_exclude_from_capture(native_handle, exclude_capture);
+        window.resize(size(px(canvas_w), px(canvas_h)));
         cx.new(|cx| IslandRoot::new(window, cx))
     });
     match opened {
         Ok((handle, _)) => {
+            if let Some(sub_rx) = native::install_overlay_subclass(native_handle) {
+                spawn_overlay_events(sub_rx, cx);
+            }
+            if island(cx).win_events.is_none()
+                && let Some((monitor, ev_rx)) = native::watch_foreground_events()
+            {
+                island(cx).win_events = Some(monitor);
+                spawn_overlay_events(ev_rx, cx);
+            }
+            let (anchor, grows_up) = place_new(native_handle, saved, display, (canvas_w, canvas_h), scale);
             {
                 let i = island(cx);
                 i.window = Some(handle);
                 i.hwnd = native_handle;
                 i.size = (width, height);
+                i.canvas_size = (canvas_w, canvas_h);
                 i.shown = false;
-                i.anchor = place_new(native_handle, saved, display, (width, height), scale);
-                // No margin around the page: the pill's rounded face is the
-                // whole window, and it keeps the page's smooth edge
-                fit_around(native_handle, i.anchor, (width, height), scale);
+                i.anchor = anchor;
+                i.grows_up = grows_up;
+                let (local, applied_canvas) =
+                    fit_around(native_handle, anchor, (width, height), (canvas_w, canvas_h), grows_up, scale, true);
+                i.local_origin = local;
+                i.canvas_size = applied_canvas;
             }
+            refresh_system_preferences(cx);
             refresh(cx);
             true
         }
         Err(e) => {
-            // A half-made window must not stay on the desktop
             if native_handle != 0 {
                 native::hide(native_handle);
             }
@@ -702,88 +941,143 @@ fn create(cx: &mut App) -> bool {
 }
 
 /// The point the island stays anchored on while it opens and folds: the
-/// middle of its top edge (physical pixels)
-fn anchor_now(hwnd: isize) -> Option<(i32, i32)> {
-    native::outer_rect(hwnd).map(|r| anchor_at(r.left, r.top, r.width()))
+/// middle of its folded top edge (physical pixels).
+fn anchor_now(hwnd: isize, local_origin: (f32, f32), current_size: (f32, f32), grows_up: bool) -> Option<(i32, i32)> {
+    let rect = native::outer_rect(hwnd)?;
+    let scale = native::dpi(hwnd).map_or(1., |d| d as f32 / 96.);
+    let lx = (local_origin.0 * scale).round() as i32;
+    let ly = (local_origin.1 * scale).round() as i32;
+    let cur_w = (current_size.0 * scale).round() as i32;
+    let cur_h = (current_size.1 * scale).round() as i32;
+    let folded_h = (ISLAND_HEIGHT * scale).round() as i32;
+    let ax = rect.left + lx + cur_w / 2;
+    let ay = if grows_up { rect.top + ly + cur_h - folded_h } else { rect.top + ly };
+    Some((ax, ay))
 }
 
-/// The last round region applied (hwnd, w, h, radius), so fit_around does
-/// not remake the same GDI region on every upkeep tick; forgotten with
-/// the window in open() (a new window may reuse the same handle value)
-static REGION: Mutex<Option<(isize, i32, i32, i32)>> = Mutex::new(None);
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RegionKey {
+    hwnd: isize,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    radius: i32,
+}
 
-/// Sizes the window to its page and puts it around the anchor in a single
-/// `SetWindowPos`. The toolkit keeps the old frame's margin around a page it
-/// sizes, and the window paints that margin in its own colour - a grey band
-/// around the island; setting the outer size directly leaves no margin. One
-/// call for both keeps the window from drifting off its anchor between a
-/// resize and a separate move.
-fn fit_around(hwnd: isize, anchor: Option<(i32, i32)>, (width, height): (f32, f32), scale: f32) {
-    let Some(rect) = native::outer_rect(hwnd) else { return };
-    let w = (width * scale).round() as i32;
-    let h = (height * scale).round() as i32;
-    let (x, y) = match anchor {
-        Some((ax, ay)) => {
-            // The window hangs downward from its top anchor
-            let (x, y) = (ax - w / 2, ay);
-            match native::work_area_at(ax, ay).or_else(native::primary_work_area) {
-                Some(a) => (x.clamp(a.left, (a.right - w).max(a.left)), y.clamp(a.top, (a.bottom - h).max(a.top))),
-                None => (x, y),
+/// The last round region applied, so repeated upkeep calls never remake the GDI clip region unnecessarily.
+static REGION: Mutex<Option<RegionKey>> = Mutex::new(None);
+
+/// Positions the fixed transparent canvas around `anchor` cleanly within the
+/// monitor's work area, computes the pill's local origin inside the canvas, and
+/// when `settled == true` clips mouse/visual bounds tightly to the pill/card shape.
+fn fit_around(
+    hwnd: isize,
+    anchor: Option<(i32, i32)>,
+    (width, height): (f32, f32),
+    (canvas_w_log, canvas_h_log): (f32, f32),
+    grows_up: bool,
+    scale: f32,
+    settled: bool,
+) -> ((f32, f32), (f32, f32)) {
+    let Some(rect) = native::outer_rect(hwnd) else {
+        return ((0., 0.), (canvas_w_log, canvas_h_log));
+    };
+    let pill_w = (width * scale).round() as i32;
+    let pill_h = (height * scale).round() as i32;
+    let folded_h = (ISLAND_HEIGHT * scale).round() as i32;
+    let pad = (CANVAS_PAD * scale).round() as i32;
+    let want_cw = (canvas_w_log * scale).round() as i32;
+    let want_ch = (canvas_h_log * scale).round() as i32;
+
+    let (canvas_area, (lx, ly)) = match anchor {
+        Some(a) => {
+            let area = native::work_area_at(a.0, a.1).or_else(native::primary_work_area);
+            match area {
+                Some(area) => compute_canvas_and_local_rect(
+                    area,
+                    a,
+                    (pill_w, pill_h),
+                    (want_cw, want_ch),
+                    grows_up,
+                    folded_h,
+                    pad,
+                ),
+                None => {
+                    let canvas = native::Area {
+                        left: rect.left,
+                        top: rect.top,
+                        right: rect.left + want_cw.max(pill_w),
+                        bottom: rect.top + want_ch.max(pill_h),
+                    };
+                    (canvas, (pad, pad))
+                }
             }
         }
-        None => (rect.left, rect.top),
+        None => {
+            let canvas = native::Area {
+                left: rect.left,
+                top: rect.top,
+                right: rect.left + want_cw.max(pill_w),
+                bottom: rect.top + want_ch.max(pill_h),
+            };
+            (canvas, (pad, pad))
+        }
     };
-    if rect.left != x || rect.top != y || rect.width() != w || rect.height() != h {
-        native::set_bounds(hwnd, x, y, w, h);
+
+    let cw = canvas_area.width();
+    let ch = canvas_area.height();
+    if rect.left != canvas_area.left || rect.top != canvas_area.top || rect.width() != cw || rect.height() != ch {
+        native::set_bounds(hwnd, canvas_area.left, canvas_area.top, cw, ch);
     }
-    // Last line of defence for the corners: even if the swap chain presents
-    // an opaque buffer, the part of the window outside the pill's own curve
-    // is not part of the window, so no frame colour can show there. The
-    // region is only (re)made when the shape actually changes: upkeep
-    // calls this on a timer, and a fresh GDI region every tick is churn
-    // that can flicker the corners for nothing.
-    let radius = ((width.min(height) / 2.).min(30.) * scale).round() as i32;
-    let key = (hwnd, w, h, radius);
-    let applied = REGION.lock().unwrap_or_else(|e| e.into_inner());
-    if *applied == Some(key) {
-        return;
+
+    if settled {
+        let radius = ((width.min(height) / 2.).min(30.) * scale).round() as i32 + 1;
+        let left = (lx - 1).max(0);
+        let top = (ly - 1).max(0);
+        let right = (lx + pill_w + 1).min(cw);
+        let bottom = (ly + pill_h + 1).min(ch);
+        let key = RegionKey { hwnd, left, top, right, bottom, radius };
+        let applied = REGION.lock().unwrap_or_else(|e| e.into_inner());
+        if *applied != Some(key) {
+            drop(applied);
+            let ok = native::set_round_region_rect(hwnd, left, top, right, bottom, radius);
+            *REGION.lock().unwrap_or_else(|e| e.into_inner()) = ok.then_some(key);
+            if !ok {
+                let _ = native::clear_round_region(hwnd);
+                let _ = native::round_corners(hwnd);
+            }
+        }
     }
-    drop(applied);
-    let ok = native::set_round_region(hwnd, w, h, radius);
-    *REGION.lock().unwrap_or_else(|e| e.into_inner()) = ok.then_some(key);
-    if !ok {
-        // Do not leave an old or partial hard region hiding transparent pixels;
-        // let DWM apply its native rounded corners instead.
-        let _ = native::clear_round_region(hwnd);
-        let _ = native::round_corners(hwnd);
-    }
+
+    ((lx as f32 / scale, ly as f32 / scale), (cw as f32 / scale, ch as f32 / scale))
 }
 
-/// Places the freshly opened window where it was last dragged when that
-/// place is on the chosen screen, else centered at the top of the chosen
-/// screen (the primary when none is chosen), and returns the point it
-/// morphs around: the middle of its top edge (physical pixels). The
-/// invisible frame GPUI's pop-up keeps around its page is counted, so the
-/// pill itself is what is placed.
+/// Computes the initial folded anchor `(ax, ay)` and `grows_up` from saved settings.
 fn place_new(
     hwnd: isize,
     saved: Option<(i32, i32)>,
     display: Option<String>,
-    (width, height): (f32, f32),
+    (_canvas_w, _canvas_h): (f32, f32),
     scale: f32,
-) -> Option<(i32, i32)> {
-    let outer = native::outer_rect(hwnd)?;
-    let client = native::client_rect(hwnd)?;
+) -> (Option<(i32, i32)>, bool) {
+    let Some(outer) = native::outer_rect(hwnd) else { return (None, false) };
+    let client = native::client_rect(hwnd).unwrap_or(outer);
     let frame_w = (outer.width() - client.width()).max(0);
-    let frame_h = (outer.height() - client.height()).max(0);
-    let w = (width * scale).round() as i32 + frame_w;
-    let h = (height * scale).round() as i32 + frame_h;
+    let (logical_w, logical_h) = folded_size();
+    let w = (logical_w * scale).round() as i32 + frame_w;
+    let h = (logical_h * scale).round() as i32;
     let margin = (ISLAND_MARGIN * scale).round() as i32;
     let preferred = display.as_deref().and_then(native::work_area_for_device);
     let area = match preferred {
         Some(area) => area,
         None => {
-            saved.and_then(|(x, y)| native::work_area_at(x + w / 2, y + h / 2)).or_else(native::primary_work_area)?
+            let Some(a) =
+                saved.and_then(|(x, y)| native::work_area_at(x + w / 2, y + h / 2)).or_else(native::primary_work_area)
+            else {
+                return (None, false);
+            };
+            a
         }
     };
     let on_area = |x: i32, y: i32| x >= area.left && x < area.right && y >= area.top && y < area.bottom;
@@ -795,12 +1089,11 @@ fn place_new(
         }
         None => placed_xy(area, w, margin),
     };
-    native::set_bounds(hwnd, x, y, w, h);
-    Some(anchor_at(x, y, w))
+    let anchor = anchor_at(x, y, w);
+    (Some(anchor), should_grow_up(anchor.1, area))
 }
 
-/// Moves the island to the top center of the screen the settings now
-/// choose (the primary when none is chosen), keeping its current size
+/// Moves the island to the top center of the screen chosen in settings.
 fn move_to_display(settings: &Settings, cx: &mut App) {
     let hwnd = island(cx).hwnd;
     if hwnd == 0 {
@@ -811,7 +1104,9 @@ fn move_to_display(settings: &Settings, cx: &mut App) {
         settings.island_display.as_deref().and_then(native::work_area_for_device).or_else(native::primary_work_area);
     let Some(area) = area else { return };
     let margin = (ISLAND_MARGIN * scale).round() as i32;
-    island(cx).anchor = Some(top_anchor(area, margin));
+    let anchor = top_anchor(area, margin);
+    island(cx).anchor = Some(anchor);
+    island(cx).grows_up = should_grow_up(anchor.1, area);
     resize_now(cx);
 }
 
@@ -825,10 +1120,11 @@ pub fn expand(cx: &mut App) {
         i.expanded = true;
         i.expanded_at = Some(Instant::now());
     }
+    sync_power_qos(cx);
     resize(cx);
 }
 
-/// The pointer left: the pill folds up, keeping its top edge
+/// The pointer left: the pill folds up, keeping its anchor edge
 pub fn collapse(cx: &mut App) {
     {
         let i = island(cx);
@@ -838,7 +1134,10 @@ pub fn collapse(cx: &mut App) {
         i.expanded = false;
         i.expanded_at = None;
         i.actions_open = false;
+        i.summoned_interactive = false;
     }
+    sync_click_through(cx);
+    sync_power_qos(cx);
     resize(cx);
 }
 
@@ -856,6 +1155,7 @@ pub fn toggle_actions(cx: &mut App) {
         i.actions_open = !i.actions_open;
         i.actions_open
     };
+    sync_click_through(cx);
     if open {
         {
             let i = island(cx);
@@ -864,13 +1164,11 @@ pub fn toggle_actions(cx: &mut App) {
         }
         if is_expanded(cx) {
             island(cx).expanded_at = Some(Instant::now());
-            // The menu card is taller than the values card: morph to it
             resize(cx);
         } else {
             expand(cx);
         }
     } else if is_expanded(cx) {
-        // Back to the values card's height
         resize(cx);
     } else {
         refresh(cx);
@@ -930,6 +1228,7 @@ pub fn run_action(id: &str, cx: &mut App) {
         "low_latency" => crate::state::toggle_low_latency(cx),
         "volume_mixer" => crate::state::save_settings(|s| s.volume_mixer = !s.volume_mixer, cx),
         "peek_toggle" => crate::state::save_settings(|s| s.island_peek = !s.island_peek, cx),
+        "click_through" => crate::state::save_settings(|s| s.island_click_through = !s.island_click_through, cx),
         "island_top" => crate::state::save_settings(
             |s| {
                 s.island_x = None;
@@ -1024,6 +1323,8 @@ struct Morph {
     target: (f32, f32),
     hwnd: isize,
     anchor: Option<(i32, i32)>,
+    canvas_area: native::Area,
+    grows_up: bool,
     seq: u64,
     expanding: bool,
     progress: f32,
@@ -1031,83 +1332,95 @@ struct Morph {
     last: Instant,
 }
 
-/// One frame of the morph: steps the spring, resizes the window to fit, and
-/// re-puts its middle on the anchor before the frame paints - size, place and
-/// pixels move together, which is what makes the growth feel continuous.
+/// One frame of the morph on the fixed transparent canvas: advances the spring,
+/// updates `size` and `local_origin`, and repaints without resizing the HWND
+/// swapchain or rebuilding GDI regions mid-animation.
 fn morph_step(mut morph: Morph, window: &mut Window, cx: &mut App) {
     let now = Instant::now();
     let dt = now.duration_since(morph.last).as_secs_f32();
     morph.last = now;
     let (progress, velocity) = spring_step(morph.progress, morph.velocity, dt, morph.expanding);
-    // Settled: close enough to the target and barely moving - snap the rest
     let settled = (progress - 1.).abs() < 0.002 && velocity.abs() < 0.03;
     morph.progress = if settled { 1. } else { progress };
     morph.velocity = velocity;
+    let size_now = (
+        morph.from.0 + (morph.target.0 - morph.from.0) * morph.progress,
+        morph.from.1 + (morph.target.1 - morph.from.1) * morph.progress,
+    );
+    let scale = window.scale_factor();
+    let local = match morph.anchor {
+        Some(a) => local_origin_for_canvas(morph.canvas_area, a, size_now, scale, morph.grows_up),
+        None => (CANVAS_PAD, CANVAS_PAD),
+    };
     {
         let i = cx.default_global::<Island>();
-        // A newer expand or collapse has taken over
         if i.resize_seq != morph.seq {
             return;
         }
-        i.size = (
-            morph.from.0 + (morph.target.0 - morph.from.0) * morph.progress,
-            morph.from.1 + (morph.target.1 - morph.from.1) * morph.progress,
-        );
+        i.size = size_now;
+        i.local_origin = local;
         if settled {
             i.morphing = false;
         }
     }
-    let (width, height) = cx.try_global::<Island>().map_or(morph.from, |i| i.size);
-    // No window.resize here: it makes GPUI resize the swapchain at once,
-    // and a resized swapchain presents one cleared (white) frame before
-    // the next draw — the white flash seen while expanding. fit_around's
-    // native SetWindowPos sizes the window, bounds_changed below syncs
-    // GPUI's viewport to it, and the draw itself resizes the surface to
-    // the viewport before presenting, so no cleared frame ever shows.
-    // One SetWindowPos for size and place: the window keeps its middle on
-    // the anchor on every frame instead of drifting while it grows
-    fit_around(morph.hwnd, morph.anchor, (width, height), window.scale_factor());
-    // The root sizes to the viewport while morphing: sync it to the size
-    // just set (inside this update, no re-entrancy) so the reveal stays
-    // centered this very frame instead of a frame behind
-    window.bounds_changed(cx);
+    if settled {
+        let canvas_log = cx.try_global::<Island>().map_or((CANVAS_MIN_WIDTH, CANVAS_MIN_HEIGHT), |i| i.canvas_size);
+        let (final_local, applied_canvas) =
+            fit_around(morph.hwnd, morph.anchor, size_now, canvas_log, morph.grows_up, scale, true);
+        let i = cx.default_global::<Island>();
+        i.local_origin = final_local;
+        i.canvas_size = applied_canvas;
+        sync_power_qos(cx);
+    }
     window.refresh();
     if !settled {
         window.on_next_frame(move |window, cx| morph_step(morph, window, cx));
     }
 }
 
-/// Grows or folds the window on a spring, its middle staying on the same
-/// point and its top edge put, as the Dynamic Island does. The page switches
-/// to the other layout at once; the growing or shrinking window reveals it.
-/// The first frame is scheduled from a task so it still runs when a resize is
-/// asked for from inside the island's own update (a peek on mouse-up).
+/// Grows or folds the pill inside its fixed transparent canvas using a spring.
 fn resize(cx: &mut App) {
     let target = size_now(cx);
-    let (from, window, hwnd, anchor, seq) = {
+    let (from, window, hwnd, anchor, grows_up, seq, cur_canvas) = {
         let i = island(cx);
         i.resize_seq = i.resize_seq.wrapping_add(1);
         i.last_resize = Some(Instant::now());
-        (i.size, i.window, i.hwnd, i.anchor, i.resize_seq)
+        (i.size, i.window, i.hwnd, i.anchor, i.grows_up, i.resize_seq, i.canvas_size)
     };
     let Some(handle) = window else { return };
     if from == target {
         return;
     }
-    // Reduced motion (Windows' animation effects off, followed in sync):
-    // the size changes at once instead of springing
     if cx.reduce_motion() {
         resize_now(cx);
         return;
     }
-    // A morph owns the window's size and place until it settles (or a newer
-    // resize, a hide or an instant resize takes over)
-    island(cx).morphing = true;
+    let scale = native::dpi(hwnd).map_or(1., |d| d as f32 / 96.);
+    let needed_canvas = canvas_size_for(from, target);
+    let canvas_log = (cur_canvas.0.max(needed_canvas.0), cur_canvas.1.max(needed_canvas.1));
+    // Clear any settled GDI hit-test clip once before starting the spring.
+    if native::clear_round_region(hwnd) {
+        *REGION.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+    let (init_local, applied_canvas) = fit_around(hwnd, anchor, from, canvas_log, grows_up, scale, false);
+    let Some(canvas_area) = native::outer_rect(hwnd) else {
+        resize_now(cx);
+        return;
+    };
+    {
+        let i = island(cx);
+        i.morphing = true;
+        i.local_origin = init_local;
+        i.canvas_size = applied_canvas;
+    }
+    sync_power_qos(cx);
     let morph = Morph {
         from,
         target,
         hwnd,
         anchor,
+        canvas_area,
+        grows_up,
         seq,
         expanding: target.1 > from.1,
         progress: 0.,
@@ -1116,10 +1429,12 @@ fn resize(cx: &mut App) {
     };
     cx.spawn(async move |cx: &mut AsyncApp| {
         cx.update(|cx| {
-            // A failed scheduling must not strand the morph mid-flight
-            // (its size would sit between pill and card indefinitely)
+            let vp = size(px(applied_canvas.0), px(applied_canvas.1));
             if handle
-                .update(cx, |_, window, _| {
+                .update(cx, |_, window, cx| {
+                    if window.viewport_size() != vp {
+                        window.bounds_changed(cx);
+                    }
                     window.on_next_frame(move |window, cx| morph_step(morph, window, cx));
                 })
                 .is_err()
@@ -1131,39 +1446,38 @@ fn resize(cx: &mut App) {
     .detach();
 }
 
-/// Puts the window at its folded size without animating (as a fullscreen app
-/// arriving hides it, and it should come back as a pill, not a card)
+/// Immediately sets the pill/card size, repositions the fixed canvas if needed,
+/// and applies the settled GDI hit-test clip region.
 fn resize_now(cx: &mut App) {
     let (width, height) = size_now(cx);
-    let (hwnd, anchor) = {
+    let wanted_canvas = canvas_size_for((width, height), (ISLAND_WIDTH, ISLAND_HEIGHT));
+    let (hwnd, anchor, grows_up, prev_canvas) = {
         let i = island(cx);
         i.size = (width, height);
-        // This jumps straight to the target: a morph still in flight is over
         i.morphing = false;
         i.resize_seq = i.resize_seq.wrapping_add(1);
         i.last_resize = Some(Instant::now());
-        (i.hwnd, i.anchor)
+        (i.hwnd, i.anchor, i.grows_up, i.canvas_size)
     };
+    let canvas_log = (prev_canvas.0.max(wanted_canvas.0), prev_canvas.1.max(wanted_canvas.1));
     let Some(handle) = island(cx).window else { return };
+    let mut next_state = None;
     let _ = handle.update(cx, |_, window, cx| {
-        // No window.resize (see morph_step): fit_around's native
-        // SetWindowPos sizes the window in the same update, before the
-        // paint, so size and place move together and no cleared frame shows
-        fit_around(hwnd, anchor, (width, height), window.scale_factor());
-        // Sync GPUI's viewport to the native size just set: the platform
-        // resize this provokes arrives while this update holds the app,
-        // so GPUI defers it a frame (its retry); syncing here, inside the
-        // update, makes the very next paint already use the true size
-        window.bounds_changed(cx);
-        tracing::debug!(
-            "[island] logical=({width}x{height}) vp={:?} scale={} outer={:?} client={:?}",
-            window.viewport_size(),
-            window.scale_factor(),
-            native::outer_rect(hwnd),
-            native::client_rect(hwnd),
-        );
+        let scale = window.scale_factor();
+        let (local, applied_canvas) = fit_around(hwnd, anchor, (width, height), canvas_log, grows_up, scale, true);
+        let target_vp = size(px(applied_canvas.0), px(applied_canvas.1));
+        if window.viewport_size() != target_vp {
+            window.bounds_changed(cx);
+        }
+        next_state = Some((local, applied_canvas));
         window.refresh();
     });
+    if let Some((local, applied_canvas)) = next_state {
+        let i = island(cx);
+        i.local_origin = local;
+        i.canvas_size = applied_canvas;
+    }
+    sync_power_qos(cx);
 }
 
 /// Whether a stream update is worth showing: the state changed, or a running
@@ -1191,12 +1505,17 @@ fn seen_buds_activity(
 /// it. The settings can turn it off; a flapping stream opens it at most once
 /// every PEEK_COOLDOWN.
 fn peek(cx: &mut App) {
+    if native::quiet_hours_active() {
+        return;
+    }
     let seq = {
         let i = island(cx);
         if !i.peek_enabled
             || i.expanded
             || i.dragging
             || i.hidden_for_fullscreen
+            || i.session_locked
+            || i.power_suspended
             || i.last_peek.is_some_and(|at| at.elapsed() < PEEK_COOLDOWN)
         {
             return;
@@ -1209,6 +1528,7 @@ fn peek(cx: &mut App) {
         i.expanded = true;
         i.peek_seq
     };
+    sync_power_qos(cx);
     resize(cx);
     arm_peek_timers(seq, cx);
 }
@@ -1264,43 +1584,86 @@ pub fn peek_remaining(cx: &App) -> Option<f32> {
     Some((left / total).clamp(0., 1.))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Summon {
+    Fold,
+    Open(u64),
+    Nothing,
+}
+
+impl Island {
+    fn apply_summon(&mut self) -> Summon {
+        if !self.enabled || self.hidden_for_fullscreen || self.session_locked || self.power_suspended || self.dragging {
+            Summon::Nothing
+        } else if self.peeking {
+            self.peeking = false;
+            self.summoned_interactive = false;
+            self.peek_seq = self.peek_seq.wrapping_add(1);
+            Summon::Fold
+        } else if self.expanded {
+            Summon::Nothing
+        } else {
+            let now = Instant::now();
+            self.last_peek = Some(now);
+            self.expanded_at = Some(now);
+            self.peeking = true;
+            self.expanded = true;
+            self.summoned_interactive = true;
+            self.peek_seq = self.peek_seq.wrapping_add(1);
+            Summon::Open(self.peek_seq)
+        }
+    }
+}
+
 /// The summon hotkey pressed: open the card for its peek moment anywhere
 /// (the cooldown does not apply — the user asked), or fold a peeking card
 /// back on a second press
 pub fn summon(cx: &mut App) {
-    enum Summon {
-        Fold,
-        Open(u64),
-        Nothing,
-    }
-    let action = {
-        let i = island(cx);
-        if !i.enabled || i.hidden_for_fullscreen || i.dragging {
-            Summon::Nothing
-        } else if i.peeking {
-            i.peeking = false;
-            i.peek_seq = i.peek_seq.wrapping_add(1);
-            Summon::Fold
-        } else if i.expanded {
-            Summon::Nothing
-        } else {
-            let now = Instant::now();
-            i.last_peek = Some(now);
-            i.expanded_at = Some(now);
-            i.peeking = true;
-            i.expanded = true;
-            i.peek_seq = i.peek_seq.wrapping_add(1);
-            Summon::Open(i.peek_seq)
-        }
-    };
+    let action = island(cx).apply_summon();
     match action {
-        Summon::Fold => collapse(cx),
+        Summon::Fold => {
+            sync_click_through(cx);
+            collapse(cx);
+        }
         Summon::Open(seq) => {
+            sync_click_through(cx);
+            sync_power_qos(cx);
             resize(cx);
             arm_peek_timers(seq, cx);
         }
         Summon::Nothing => {}
     }
+}
+
+/// Flashes a compact volume percent indicator on the island for `VOLUME_FLASH_DURATION`.
+pub fn note_volume_flash(percent: u8, cx: &mut App) {
+    let seq = {
+        let i = island(cx);
+        i.volume_flash = Some(percent.min(100));
+        i.volume_seq = i.volume_seq.wrapping_add(1);
+        i.volume_seq
+    };
+    refresh(cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(VOLUME_FLASH_DURATION).await;
+        cx.update(|cx| {
+            let i = cx.default_global::<Island>();
+            if i.volume_seq == seq {
+                i.volume_flash = None;
+                refresh(cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// Called when active Windows SMTC media changes so an expanded card adjusts height
+/// or a folded compact notch repaints cleanly.
+pub fn note_media_changed(cx: &mut App) {
+    if island(cx).expanded && !island(cx).morphing {
+        resize(cx);
+    }
+    refresh(cx);
 }
 
 /// How far above the alert threshold the RSSI must recover before the
@@ -1359,6 +1722,8 @@ fn note_stream(cx: &mut App) {
     };
     let activity = seen_activity(previous, &previous_codec, state, &codec)
         || (state == StreamState::Streaming && seen_buds_activity(prev_noise, prev_ll, noise, low_latency));
+    let prev_compact = !island(cx).expanded && is_compact_notch(cx);
+    let was_streaming = island(cx).seen_state == Some(StreamState::Streaming);
     {
         let i = island(cx);
         i.seen_state = Some(state);
@@ -1377,6 +1742,12 @@ fn note_stream(cx: &mut App) {
     }
     if activity {
         peek(cx);
+    } else if !island(cx).morphing
+        && (island(cx).expanded
+            || was_streaming != (state == StreamState::Streaming)
+            || prev_compact != is_compact_notch(cx))
+    {
+        resize(cx);
     }
 }
 
@@ -1418,10 +1789,9 @@ pub fn remember_place(cx: &mut App) {
     );
 }
 
-/// Wakes while the island is on screen: keeps the window on top, steps
-/// aside for a fullscreen app, and fills any gap in the live bitrate
-/// samples. The interval is short only while the card shows; the bitrate
-/// itself arrives with the link samples (state::note_link).
+/// Lightweight background timer: handles auto-collapse, drop-dot expiry, and
+/// fallback bitrate sampling. Foreground, display, DPI, lock, and suspend transitions
+/// are driven immediately by Win32 hooks without timer polling.
 fn start_sampling(cx: &mut App) {
     if island(cx).sampling {
         return;
@@ -1434,23 +1804,12 @@ fn start_sampling(cx: &mut App) {
     };
     cx.spawn(async move |cx: &mut AsyncApp| {
         loop {
-            // Slower while hidden and on battery power: the live bitrate
-            // still arrives with the link samples (state::note_link); this
-            // loop only tends the window, and a dormant pill need not
-            // wake the process twice as often for it
             let every = cx.update(|cx| {
                 let i = island(cx);
-                if i.expanded {
-                    SAMPLE_EXPANDED
-                } else if i.hidden_for_fullscreen || win_sys::process::on_battery_power() {
-                    SAMPLE_SLOW
-                } else {
-                    SAMPLE_FOLDED
-                }
+                if i.expanded { SAMPLE_EXPANDED } else { SAMPLE_SLOW }
             });
             cx.background_executor().timer(every).await;
             let alive = cx.update(|cx| {
-                // The island was hidden and shown again: a newer loop runs
                 if cx.default_global::<Island>().sample_seq != seq {
                     return false;
                 }
@@ -1546,35 +1905,27 @@ fn sample(cx: &mut App) {
 }
 
 /// Whether the island steps aside for what is in front: a fullscreen app,
-/// this app's own window, or a screen-share/meeting app — unless it is
-/// set to stay above every app (Settings.island_always_on_top), in which
-/// case only turning the island off in Settings hides it
-fn island_should_hide(fullscreen: bool, own_app: bool, share_app: bool, always_on_top: bool) -> bool {
-    !always_on_top && (fullscreen || own_app || share_app)
+/// this app's own window, or a screen-share/meeting app (when capture exclusion
+/// `WDA_EXCLUDEFROMCAPTURE` is off).
+fn island_should_hide(
+    fullscreen: bool,
+    own_app: bool,
+    share_app: bool,
+    always_on_top: bool,
+    capture_excluded: bool,
+) -> bool {
+    !always_on_top && (fullscreen || own_app || (share_app && !capture_excluded))
 }
 
-/// Re-asserts the topmost bit Windows drops now and then, hides the island
-/// while a fullscreen app is in front of its screen (a game, a video, a
-/// presentation) or while the app's own window is in front (covering its
-/// controls is never right), as an overlay should get out of the way, and
-/// folds the card back by itself once the pointer has rested on it a while.
+/// Evaluates topmost, fullscreen/session hiding, auto-collapse, and stalled morph recovery.
 fn upkeep(cx: &mut App) {
-    // Windows' animation-effects setting can change while the island
-    // runs; follow it here too (sync only runs on snapshot changes)
-    let reduce = !native::animations_enabled();
-    if cx.reduce_motion() != reduce {
-        cx.set_reduce_motion(reduce);
-    }
-    let (hwnd, fullscreen) = {
+    let (hwnd, fullscreen, session_blocked) = {
         let i = island(cx);
         if i.hwnd == 0 {
             return;
         }
-        (i.hwnd, native::fullscreen_app_active(i.hwnd))
+        (i.hwnd, native::fullscreen_app_active(i.hwnd), i.session_locked || i.power_suspended)
     };
-    // Auto-collapse: the card has been open with the pointer idle on it for
-    // `ISLAND_AUTO_COLLAPSE_SECONDS` (a live activity's hold ends first, then this).
-    // Dragging holds it open; moving the pointer over it restarts the count.
     let auto_collapse_duration = Duration::from_secs(ISLAND_AUTO_COLLAPSE_SECONDS);
     if island(cx).expanded
         && !island(cx).dragging
@@ -1587,19 +1938,9 @@ fn upkeep(cx: &mut App) {
         }
         collapse(cx);
     }
-    // Hidden for the apps it steps aside for — a fullscreen game or video,
-    // the app's own window (a pill over a maximized settings window would
-    // cover its controls), a screen-share/meeting app (a pill on top is in
-    // the way of every participant) — unless Settings.island_always_on_top
-    // keeps it above every app instead (the upkeep's topmost re-assert
-    // below then holds it there over borderless fullscreen games too;
-    // a truly exclusive fullscreen owns the display, nothing overlays it)
-    let hide = island_should_hide(
-        fullscreen,
-        crate::state::foreground_is_app(),
-        crate::state::foreground_is_share_app(),
-        island(cx).always_on_top,
-    );
+    let (own_app, share_app) = crate::state::foreground_flags();
+    let hide = session_blocked
+        || island_should_hide(fullscreen, own_app, share_app, island(cx).always_on_top, island(cx).exclude_capture);
     if hide && !island(cx).hidden_for_fullscreen {
         {
             let i = island(cx);
@@ -1610,17 +1951,16 @@ fn upkeep(cx: &mut App) {
             i.expanded_at = None;
             i.hovered = false;
             i.peeking = false;
+            i.summoned_interactive = false;
             i.actions_open = false;
         }
-        // Fold before hiding, so it comes back as a pill
+        crate::state::set_link_subscribed(false, cx);
         resize_now(cx);
         native::hide(hwnd);
         island(cx).shown = false;
+        sync_power_qos(cx);
         return;
     }
-    // A morph left mid-flight by a hidden period (no frames arrive while
-    // the window is hidden, so its next-frame steps stall) snaps to its
-    // target instead of sitting clipped between pill and card
     let stalled = {
         let target = size_now(cx);
         let i = island(cx);
@@ -1633,23 +1973,28 @@ fn upkeep(cx: &mut App) {
     if !hide && island(cx).hidden_for_fullscreen {
         island(cx).hidden_for_fullscreen = false;
         resize_now(cx);
+        native::set_exclude_from_capture(hwnd, island(cx).exclude_capture);
+        sync_click_through(cx);
         native::show(hwnd);
         native::ensure_topmost(hwnd);
         island(cx).shown = true;
+        crate::state::set_link_subscribed(true, cx);
+        sync_power_qos(cx);
     }
-    if !island(cx).hidden_for_fullscreen {
+    if !island(cx).hidden_for_fullscreen && island(cx).shown {
         native::ensure_topmost(hwnd);
-        // Re-assert the borderless shape, but never while a morph or a drag
-        // is moving the window: this timer would yank it to its target size
-        // mid-animation and off its anchor
         if !island(cx).morphing && !island(cx).dragging {
             native::hide_border(hwnd);
             let (width, height) = size_now(cx);
-            let anchor = island(cx).anchor;
-            // No window to borrow here: the window's DPI is the scale GPUI
-            // itself tracks from WM_DPICHANGED
+            let (anchor, canvas_log, grows_up) = {
+                let i = island(cx);
+                (i.anchor, i.canvas_size, i.grows_up)
+            };
             let scale = native::dpi(hwnd).map_or(1., |d| d as f32 / 96.);
-            fit_around(hwnd, anchor, (width, height), scale);
+            let (local, applied_canvas) = fit_around(hwnd, anchor, (width, height), canvas_log, grows_up, scale, true);
+            let i = island(cx);
+            i.local_origin = local;
+            i.canvas_size = applied_canvas;
         }
     }
 }
@@ -1722,11 +2067,12 @@ struct IslandRoot {
 impl IslandRoot {
     fn new(window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> IslandRoot {
         let bounds = cx.observe_window_bounds(window, |this, _, cx| {
-            if island(cx).dragging {
-                // The pointer moves the window: its new middle is where the
-                // pill folds back to, and where the next opening grows from
-                let hwnd = island(cx).hwnd;
-                island(cx).anchor = anchor_now(hwnd);
+            let (dragging, hwnd, local, cur_size, grows_up) = {
+                let i = island(cx);
+                (i.dragging, i.hwnd, i.local_origin, i.size, i.grows_up)
+            };
+            if dragging {
+                island(cx).anchor = anchor_now(hwnd, local, cur_size, grows_up);
                 if this.saved_at.elapsed() >= DRAG_SAVE_EVERY {
                     this.saved_at = Instant::now();
                     remember_place(cx);
@@ -1737,21 +2083,24 @@ impl IslandRoot {
     }
 
     fn finish_drag(&mut self, cx: &mut gpui_kit::Context<Self>) {
-        island(cx).dragging = false;
-        let hwnd = island(cx).hwnd;
-        let now_anchor = anchor_now(hwnd);
+        let (hwnd, local, cur_size, grows_up) = {
+            let i = island(cx);
+            i.dragging = false;
+            (i.hwnd, i.local_origin, i.size, i.grows_up)
+        };
+        let now_anchor = anchor_now(hwnd, local, cur_size, grows_up);
         island(cx).anchor = now_anchor;
-        // Straight down from the folded pill and let go: open the card
-        // where it lands (the place is kept, as a drag's would be)
+        // Pull down (or pull up when bottom-docked) opens the card where it lands.
         let pulled_down = match (self.down_anchor, now_anchor) {
-            (Some((fx, fy)), Some((tx, ty))) => {
-                !island(cx).expanded && ty - fy >= PULL_DOWN_MIN && (tx - fx).abs() <= 16
+            (Some((fx, fy)), Some((tx, ty))) if !island(cx).expanded && (tx - fx).abs() <= 16 => {
+                if grows_up {
+                    fy - ty >= PULL_DOWN_MIN
+                } else {
+                    ty - fy >= PULL_DOWN_MIN
+                }
             }
             _ => false,
         };
-        // A tap (pressed and let go without the island moving) opens the
-        // window instead of dragging: no place moved, nothing to save. A
-        // still press held past LONG_PRESS opens the menu instead
         let tapped = match (self.down_anchor, now_anchor) {
             (Some(from), Some(to)) => is_tap(from, to),
             _ => false,
@@ -1768,20 +2117,28 @@ impl IslandRoot {
             return;
         }
         if pulled_down {
+            if let Some(a) = now_anchor
+                && let Some(area) = native::work_area_at(a.0, a.1).or_else(native::primary_work_area)
+            {
+                island(cx).grows_up = should_grow_up(a.1, area);
+            }
             expand(cx);
             self.saved_at = Instant::now();
             remember_place(cx);
             return;
         }
-        // Let go near an edge or corner: dock flush there (the anchor
-        // moves, the window is put back around it at once, and the saved
-        // place below is the docked one)
         if let Some(anchor) = now_anchor {
             let snapped = snapped_anchor(hwnd, anchor);
             if snapped != anchor {
                 island(cx).anchor = Some(snapped);
-                resize_now(cx);
             }
+            let effective_anchor = island(cx).anchor.unwrap_or(anchor);
+            if let Some(area) =
+                native::work_area_at(effective_anchor.0, effective_anchor.1).or_else(native::primary_work_area)
+            {
+                island(cx).grows_up = should_grow_up(effective_anchor.1, area);
+            }
+            resize_now(cx);
         }
         if island(cx).expanded {
             island(cx).expanded_at = Some(Instant::now());
@@ -1794,51 +2151,40 @@ impl IslandRoot {
 impl Render for IslandRoot {
     fn render(&mut self, window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
         let (target_width, target_height) = size_now(cx);
-        // The content box is always the target size, never the viewport:
-        // GPUI's viewport lags the native resize (it is learned from the
-        // platform resize, deferred while an update is in flight — at
-        // startup it sits at the creation size, frame included, for a
-        // moment), and a layout sized by it jumps sideways when it
-        // catches up. The root only sizes to the viewport while morphing,
-        // where the growing window reveals the centered target box;
-        // settled, root and content are the target box at the origin,
-        // which is exactly the window then, whatever the viewport says.
-        let morphing = island(cx).morphing;
-        let viewport = window.viewport_size();
-        let (root_w, root_h) =
-            if morphing { (viewport.width, viewport.height) } else { (px(target_width), px(target_height)) };
-        let (content_w, content_h) = (px(target_width), px(target_height));
-        let (window_width, window_height) = window_size(cx);
-        let radius = (window_width.min(window_height) / 2.).min(30.);
+        let (morphing, pill_w, pill_h, local, canvas_log, grows_up, hc) = {
+            let i = island(cx);
+            let pw = if i.size.0 > 0. { i.size.0 } else { target_width };
+            let ph = if i.size.1 > 0. { i.size.1 } else { target_height };
+            let cw = if i.canvas_size.0 > 0. { i.canvas_size.0 } else { CANVAS_MIN_WIDTH };
+            let ch = if i.canvas_size.1 > 0. { i.canvas_size.1 } else { CANVAS_MIN_HEIGHT };
+            (i.morphing, pw, ph, i.local_origin, (cw, ch), i.grows_up, i.high_contrast)
+        };
+        let (draw_w, draw_h) = if morphing { (pill_w, pill_h) } else { (target_width, target_height) };
+        let radius = (draw_w.min(draw_h) / 2.).min(30.);
+        let rim = if hc { 0xFFFFFFCC } else { 0xFFFFFF18 };
 
-        let root = div()
-            .id("island-root")
+        let surface = div()
+            .id("island-pill-surface")
+            .absolute()
+            .left(px(local.0))
+            .top(px(local.1))
+            .w(px(draw_w))
+            .h(px(draw_h))
             .flex()
-            .w(root_w)
-            .h(root_h)
+            .justify_center()
+            .when(grows_up, |d| d.items_end())
+            .when(!grows_up, |d| d.items_start())
             .rounded(px(radius))
-            // The rim: a hairline of white just inside the rounded edge
-            // (the reference island's ring), so the black face reads
-            // crisply against any wallpaper instead of dissolving into it
             .border_1()
-            .border_color(gpui_kit::rgba(0xFFFFFF16))
-            // The face fills the whole window, whatever size the morph is at:
-            // a smaller inner box would show a grey frame around it while
-            // folding, and an overshooting spring would expose one while
-            // opening
+            .border_color(gpui_kit::rgba(rim))
             .bg(gpui_kit::rgba(0x000000FF))
+            .shadow_lg()
             .text_color(gpui_kit::rgba(0xF4F7FCFF))
             .text_size(theme::FS_SMALL)
             .font_family(theme::FONT)
-            .overflow_hidden();
-        // The card grows downward from its top edge (the anchor), so the
-        // header is never cut off by the still-short window
-        let root = root.justify_center().items_start();
-        root.on_hover(|hovered, _, cx| hover_changed(*hovered, cx))
+            .overflow_hidden()
+            .on_hover(|hovered, _, cx| hover_changed(*hovered, cx))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                // The system's move loop can swallow the button-up, leaving
-                // `dragging` stuck (and blocking expand/collapse/upkeep); the
-                // first move without the left button ends the drag instead
                 if island(cx).dragging && event.pressed_button != Some(gpui_kit::MouseButton::Left) {
                     this.finish_drag(cx);
                 }
@@ -1850,8 +2196,6 @@ impl Render for IslandRoot {
             .on_mouse_down(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    // With the menu card showing, its rows take the clicks
-                    // and the island itself does not drag
                     if island(cx).actions_open {
                         return;
                     }
@@ -1875,7 +2219,41 @@ impl Render for IslandRoot {
                     }
                 }),
             )
-            .child(div().flex_none().w(content_w).h(content_h).overflow_hidden().child(view::view(cx)))
+            .on_scroll(|event: &ScrollEvent, _, cx| {
+                let dy = match event.delta {
+                    ScrollDelta::Lines(p) => p.y,
+                    ScrollDelta::Pixels(p) => f32::from(p.y) / 24.,
+                };
+                if dy.abs() < 0.01 {
+                    return;
+                }
+                if event.source == ScrollSource::Touch {
+                    let grows_up = island(cx).grows_up;
+                    let should_open = if grows_up { dy > 0. } else { dy < 0. };
+                    if should_open {
+                        expand(cx);
+                    } else {
+                        island(cx).peeking = false;
+                        collapse(cx);
+                    }
+                    return;
+                }
+                if island(cx).last_wheel_at.is_some_and(|at| at.elapsed() < WHEEL_STEP_INTERVAL) {
+                    return;
+                }
+                island(cx).last_wheel_at = Some(Instant::now());
+                let delta = if dy > 0. { 4 } else { -4 };
+                crate::state::request_volume_step(delta, cx);
+            })
+            .child(div().flex_none().w(px(target_width)).h(px(target_height)).overflow_hidden().child(view::view(cx)));
+
+        let viewport = window.viewport_size();
+        div()
+            .id("island-root")
+            .relative()
+            .w(viewport.width.max(px(canvas_log.0)))
+            .h(viewport.height.max(px(canvas_log.1)))
+            .child(surface)
     }
 }
 
@@ -1940,18 +2318,21 @@ mod tests {
             + 7. + 3.; // gap + peek countdown bar
         assert!(worst <= ISLAND_EXPANDED_HEIGHT, "worst stack {worst} exceeds the card {ISLAND_EXPANDED_HEIGHT}");
         let with_buds = worst + 7. + 18.;
-        let (_, buds_h) = expanded_size_for(true, false);
+        let (_, buds_h) = expanded_size_for(true, false, false);
         assert!(with_buds <= buds_h, "worst stack with buds {with_buds} exceeds {buds_h}");
         // With the detail row too: two of its 9.5 px lines under the strip
         let with_details = with_buds + 7. + line(9.5) * 2.;
-        let (_, details_h) = expanded_size_for(true, true);
+        let (_, details_h) = expanded_size_for(true, true, false);
         assert!(with_details <= details_h, "worst stack with details {with_details} exceeds {details_h}");
         // And the detail row on its own (no strip: only secondary fields)
-        let (_, only_details_h) = expanded_size_for(false, true);
+        let (_, only_details_h) = expanded_size_for(false, true, false);
         assert!(
             worst + 7. + line(9.5) * 2. <= only_details_h,
             "worst stack with only details exceeds {only_details_h}"
         );
+        // With Windows SMTC media row too (all optional rows on together)
+        let (_, all_h) = expanded_size_for(true, true, true);
+        assert!(with_details + 7. + 22. <= all_h, "worst stack with media exceeds {all_h}");
     }
 
     #[test]
@@ -2038,13 +2419,42 @@ mod tests {
 
     #[test]
     fn always_on_top_keeps_the_island_above_every_app() {
-        // Stepping aside (default off): any of the three hides it
-        assert!(island_should_hide(true, false, false, false));
-        assert!(island_should_hide(false, true, false, false));
-        assert!(island_should_hide(false, false, true, false));
-        assert!(!island_should_hide(false, false, false, false));
+        // Stepping aside (default off): fullscreen or own app hides; share app hides only when capture-exclusion is off
+        assert!(island_should_hide(true, false, false, false, true));
+        assert!(island_should_hide(false, true, false, false, true));
+        assert!(!island_should_hide(false, false, true, false, true));
+        assert!(island_should_hide(false, false, true, false, false));
+        assert!(!island_should_hide(false, false, false, false, false));
         // Staying on top: nothing hides it short of turning it off
-        assert!(!island_should_hide(true, true, true, true));
+        assert!(!island_should_hide(true, true, true, true, false));
+    }
+
+    #[test]
+    fn bottom_anchored_cards_grow_upward_inside_clamped_canvas() {
+        let area = native::Area { left: 0, top: 0, right: 1920, bottom: 1040 };
+        assert!(!should_grow_up(10, area));
+        assert!(should_grow_up(994, area));
+
+        // Top anchor keeps top edge aligned and canvas clamped cleanly inside screen
+        let (canvas, local) = compute_canvas_and_local_rect(area, (960, 10), (312, 220), (344, 360), false, 36, 16);
+        assert_eq!(canvas.top, 0);
+        assert_eq!(local.1, 10);
+
+        // Bottom anchor keeps card bottom flush with folded bottom edge and grows upward
+        let (canvas_up, local_up) =
+            compute_canvas_and_local_rect(area, (960, 994), (312, 220), (344, 360), true, 36, 16);
+        assert_eq!(canvas_up.bottom, 1040);
+        // Folded bottom was at 994 + 36 = 1030 -> screen top of card is 1030 - 220 = 810
+        assert_eq!(canvas_up.top + local_up.1, 810);
+        assert_eq!(canvas_up.top + local_up.1 + 220, 1030);
+    }
+
+    #[test]
+    fn parses_hex_accent_color() {
+        assert_eq!(parse_hex_rgba("#67e8f9"), Some(0x67E8F9FF));
+        assert_eq!(parse_hex_rgba(" #0078D4 "), Some(0x0078D4FF));
+        assert_eq!(parse_hex_rgba("#xyz"), None);
+        assert_eq!(parse_hex_rgba("67e8f9"), None);
     }
 
     #[test]
@@ -2087,16 +2497,13 @@ mod tests {
 
     #[test]
     fn summon_marks_island_both_expanded_and_peeking() {
-        let app = gpui_kit::TestAppContext::single();
-        app.update(|cx| {
-            let i = super::island(cx);
-            i.enabled = true;
-            i.expanded = false;
-            i.peeking = false;
-            super::summon(cx);
-            let after = super::island(cx);
-            assert!(after.expanded, "summon must expand the island");
-            assert!(after.peeking, "summon must mark peeking for timed auto-fold");
-        });
+        let mut i = Island { enabled: true, ..Default::default() };
+        assert!(matches!(i.apply_summon(), Summon::Open(_)));
+        assert!(i.expanded, "summon must expand the island");
+        assert!(i.peeking, "summon must mark peeking for timed auto-fold");
+        assert!(i.summoned_interactive, "summon must lift click-through temporarily");
+        assert_eq!(i.apply_summon(), Summon::Fold);
+        assert!(!i.peeking);
+        assert!(!i.summoned_interactive);
     }
 }

@@ -30,28 +30,35 @@ const STATE_SIZE: u32 = std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as
 /// as it runs. Windows 10 before 1709 does not know the call, and Windows
 /// 10 does not know the timer bit: the execution speed alone is tried then.
 pub fn run_at_full_speed() -> windows::core::Result<()> {
-    set(CONTROL).or_else(|_| set(PROCESS_POWER_THROTTLING_EXECUTION_SPEED))
+    set(CONTROL, 0).or_else(|_| set(PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0))
+}
+
+/// Opts the calling process into Windows 11 EcoQoS efficiency throttling
+/// (`ControlMask = EXEC_SPEED`, `StateMask = EXEC_SPEED`), useful when an
+/// overlay process is folded or hidden on battery.
+pub fn enable_eco_qos() -> windows::core::Result<()> {
+    set(PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_EXECUTION_SPEED)
 }
 
 /// Returns Windows' power-throttling decision for the calling process back to
 /// OS defaults (ControlMask = 0, StateMask = 0).
 pub fn restore_default_throttling() -> windows::core::Result<()> {
-    set(0)
+    set(0, 0)
 }
 
-fn set(control: u32) -> windows::core::Result<()> {
-    let state = PROCESS_POWER_THROTTLING_STATE {
+fn set(control: u32, state: u32) -> windows::core::Result<()> {
+    let throttling = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
         ControlMask: control,
-        StateMask: 0,
+        StateMask: state,
     };
-    // SAFETY: `state` is a PROCESS_POWER_THROTTLING_STATE of STATE_SIZE
+    // SAFETY: `throttling` is a PROCESS_POWER_THROTTLING_STATE of STATE_SIZE
     // bytes that outlives the call; the pseudo handle needs no closing.
     unsafe {
         SetProcessInformation(
             GetCurrentProcess(),
             ProcessPowerThrottling,
-            std::ptr::from_ref(&state).cast(),
+            std::ptr::from_ref(&throttling).cast(),
             STATE_SIZE,
         )
     }
@@ -121,5 +128,12 @@ mod tests {
         let (control_after, state_after) = power_throttling().expect("read restored throttling");
         assert_eq!((control_after, state_after), (0, 0));
         assert!(!is_throttling_disabled(control_after, state_after));
+
+        enable_eco_qos().expect("enable EcoQoS");
+        let (control_eco, state_eco) = power_throttling().expect("read EcoQoS throttling");
+        assert!(is_throttling_forced(control_eco, state_eco));
+        assert!(!is_throttling_disabled(control_eco, state_eco));
+
+        restore_default_throttling().expect("restore default throttling after EcoQoS");
     }
 }

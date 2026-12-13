@@ -12,17 +12,20 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AsyncApp, Global};
-use ipc::{AudioDevice, LinkSample, Method, NoiseMode, ServerMessage, Settings, Snapshot};
+use ipc::{AudioDevice, LinkSample, Method, NoiseMode, ServerMessage, Settings, Snapshot, StreamState};
 use serde_json::Value;
 use ui_host::Host;
 use ui_model::i18n;
 use ui_model::store::{Change, Store};
+use win_sys::media_session::{MediaCommand, MediaNowPlaying, MediaSessionHandle};
 
 pub struct State {
     store: Store,
     host: Arc<Host>,
     language: String,
-    subscribed: bool,
+    link_subscribed: bool,
+    media_handle: Option<MediaSessionHandle>,
+    media: Option<MediaNowPlaying>,
     /// The media rate of the latest link sample, and when it arrived: the
     /// live bitrate the island shows (the diagnostics chart's series)
     live: Option<(u32, Instant)>,
@@ -63,7 +66,9 @@ pub fn init(host: Arc<Host>, cx: &mut App) {
         store: Store::new(),
         host,
         language: String::new(),
-        subscribed: false,
+        link_subscribed: false,
+        media_handle: None,
+        media: None,
         live: None,
         dropped_last: None,
         drops_at: None,
@@ -216,21 +221,101 @@ pub fn battery_minutes_left(cx: &App) -> Option<u32> {
     minutes_left_at_rate(*s.battery_seen.front()?, *s.battery_seen.back()?)
 }
 
-/// Whether the app's own window (kikulink.exe, never this island) is the
-/// foreground window: the island steps aside then, instead of covering
-/// the app's own controls (a pill over a maximized settings window)
-pub fn foreground_is_app() -> bool {
-    win_sys::process::foreground_exe().is_some_and(|exe| exe.eq_ignore_ascii_case("kikulink.exe"))
-}
-
-/// Programs whose foreground window the island also steps aside for: a
-/// screen-share or meeting app, where a pill on top is in the way of
-/// every participant. Lowercase executable file names
+/// Programs whose foreground window the island also steps aside for when
+/// capture exclusion (`WDA_EXCLUDEFROMCAPTURE`) is off.
 const SHARE_APPS: [&str; 6] = ["zoom.exe", "teams.exe", "ms-teams.exe", "obs64.exe", "discord.exe", "webex.exe"];
 
-/// Whether a screen-share/meeting app is in front (see SHARE_APPS)
-pub fn foreground_is_share_app() -> bool {
-    win_sys::process::foreground_exe().is_some_and(|exe| SHARE_APPS.iter().any(|app| exe.eq_ignore_ascii_case(app)))
+/// Checks whether the foreground window belongs to KikuLink's main window or a
+/// known meeting/screen-share app using a single cached process lookup per HWND.
+pub fn foreground_flags() -> (bool, bool) {
+    let Some(exe) = win_sys::window::foreground_exe_cached() else {
+        return (false, false);
+    };
+    let is_app = exe.eq_ignore_ascii_case("kikulink.exe");
+    let is_share = SHARE_APPS.iter().any(|app| exe.eq_ignore_ascii_case(app));
+    (is_app, is_share)
+}
+
+/// Active Windows SMTC playback snapshot, if media display is enabled and a
+/// compatible player exposes track metadata.
+pub fn media_now_playing(cx: &App) -> Option<MediaNowPlaying> {
+    cx.try_global::<State>().and_then(|s| s.media.clone())
+}
+
+/// Starts or stops the background Windows SMTC session watcher to match settings.
+pub fn sync_media_session(enabled: bool, cx: &mut App) {
+    if !enabled {
+        let changed = {
+            let s = state(cx);
+            s.media_handle = None;
+            s.media.take().is_some()
+        };
+        if changed {
+            crate::window::note_media_changed(cx);
+        }
+        return;
+    }
+    if state(cx).media_handle.is_some() {
+        return;
+    }
+    let Some((handle, mut rx)) = win_sys::media_session::watch() else {
+        return;
+    };
+    state(cx).media_handle = Some(handle);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        while let Some(now_playing) = rx.recv().await {
+            let keep = cx.update(|cx| {
+                let s = state(cx);
+                if s.media_handle.is_none() {
+                    return false;
+                }
+                if s.media != now_playing {
+                    s.media = now_playing;
+                    crate::window::note_media_changed(cx);
+                }
+                true
+            });
+            if !keep {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+/// Toggles Play/Pause on the active Windows media session.
+pub fn media_toggle_play_pause(cx: &mut App) {
+    if let Some(h) = state(cx).media_handle.as_ref() {
+        h.send(MediaCommand::TogglePlayPause);
+    }
+}
+
+/// Skips to the next track on the active Windows media session.
+pub fn media_next(cx: &mut App) {
+    if let Some(h) = state(cx).media_handle.as_ref() {
+        h.send(MediaCommand::Next);
+    }
+}
+
+/// Skips to the previous track on the active Windows media session.
+pub fn media_previous(cx: &mut App) {
+    if let Some(h) = state(cx).media_handle.as_ref() {
+        h.send(MediaCommand::Previous);
+    }
+}
+
+/// Enables or pauses the 4 Hz `LinkSample` subscription on the core pipe so
+/// hidden/locked/suspended overlays create zero JSON or pipe traffic.
+pub fn set_link_subscribed(wanted: bool, cx: &mut App) {
+    if state(cx).link_subscribed == wanted {
+        return;
+    }
+    state(cx).link_subscribed = wanted;
+    drop(state(cx).host.request(
+        "island",
+        "diag.subscribe".to_string(),
+        Some(serde_json::json!({ "logs": null, "link": wanted, "receiver": false })),
+    ));
 }
 
 /// One server message from the connection: into the store, then the island
@@ -314,18 +399,8 @@ fn resync(cx: &mut App) {
 fn after_snapshot(cx: &mut App) {
     let Some(snap) = snapshot(cx) else { return };
     let settings = snap.settings.clone();
-    // One diag.subscribe for this connection: the link samples (4 a second:
-    // the live bitrate), no logs or receiver traces. The state events
-    // follow the connection either way.
-    if !state(cx).subscribed {
-        state(cx).subscribed = true;
-        // The request goes out inside the call; its answer is not awaited
-        drop(state(cx).host.request(
-            "island",
-            "diag.subscribe".to_string(),
-            Some(serde_json::json!({ "logs": null, "link": true, "receiver": false })),
-        ));
-    }
+    let want_link = settings.island_enabled && crate::window::wants_live_samples(cx);
+    set_link_subscribed(want_link, cx);
     if state(cx).language != settings.language {
         let language = settings.language.clone();
         state(cx).language = language.clone();
@@ -477,6 +552,37 @@ pub fn toggle_low_latency(cx: &mut App) {
 /// Resyncs the running stream's audio (the island menu's Resync)
 pub fn request_resync(cx: &mut App) {
     send(cx, "stream.resync", None);
+}
+
+/// Steps stream volume by `delta` AVRCP units and flashes the resulting percent.
+pub fn request_volume_step(delta: i16, cx: &mut App) {
+    let Some(snap) = snapshot(cx) else { return };
+    if snap.stream.state != StreamState::Streaming && snap.stream.volume.is_none() {
+        return;
+    }
+    if let Some(vol) = snap.stream.volume {
+        let next = (i16::from(vol) + delta).clamp(0, 127) as u8;
+        let pct = ((f32::from(next) / 127.0) * 100.0).round() as u8;
+        crate::window::note_volume_flash(pct, cx);
+    }
+    let params = match serde_json::to_value(Method::StreamVolumeStep { delta }) {
+        Ok(mut value) => value.get_mut("params").map(Value::take),
+        Err(e) => {
+            tracing::warn!("[island] volume step does not serialize: {e}");
+            None
+        }
+    };
+    let Some(params) = params else { return };
+    let rx = state(cx).host.request("island", "stream.volume_step".to_string(), Some(params));
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        if let Ok(Ok(val)) = rx.await
+            && let Some(vol) = val.as_u64()
+        {
+            let pct = ((vol.min(127) as f32 / 127.0) * 100.0).round() as u8;
+            cx.update(|cx| crate::window::note_volume_flash(pct, cx));
+        }
+    })
+    .detach();
 }
 
 /// The fallback output after `current` in the choices ("" = none first,
