@@ -21,7 +21,8 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, WindowVisibility, div, px,
 };
 use ipc::{
-    AdapterInfo, DiagInfo, DiagInfoParams, DriverKind, FirmwareFile, Method, ProbeResult, RepairAction, Snapshot,
+    AdapterInfo, DiagInfo, DiagInfoParams, DriverKind, FirmwareFile, Method, ProbeResult, RecordedDriver, RepairAction,
+    Snapshot,
 };
 use ui_model::chips::{
     AdapterFirmware, ChipLabels, ChipStatus, LoaderOutcome, TagStatus, VendorFirmware, adapter_firmware_tag,
@@ -201,6 +202,11 @@ pub struct Adapter {
     folded: HashMap<String, bool>,
     // The *_fw.bin files in the settings folder: chips the table lacks
     files: Vec<FirmwareFile>,
+    /// The recorded drivers as the page lists them, and the count they
+    /// were fetched for (a changed count fetches anew)
+    recorded_list: Vec<RecordedDriver>,
+    recorded_for: Option<u32>,
+    recorded_fetching: bool,
     afh_input: Entity<InputState>,
     afh_channels: String,
     afh_manual: bool,
@@ -329,6 +335,9 @@ impl Adapter {
             probed: HashMap::new(),
             folded: HashMap::new(),
             files: Vec::new(),
+            recorded_list: Vec::new(),
+            recorded_for: None,
+            recorded_fetching: false,
             afh_input,
             afh_channels: if manual { afh } else { String::new() },
             afh_manual: manual,
@@ -359,6 +368,30 @@ impl Adapter {
         })
     }
 
+    /// The recorded drivers anew, for the section on this page
+    fn fetch_recorded(&mut self, cx: &mut Context<Self>) {
+        if self.recorded_fetching {
+            return;
+        }
+        self.recorded_fetching = true;
+        let want = self.core.read(cx).snap().map(|s| s.adapter.recorded_drivers);
+        let task = app::request::<Vec<RecordedDriver>>(Method::AdapterRecordedList, cx);
+        cx.spawn(async move |this: WeakEntity<Adapter>, cx: &mut AsyncApp| {
+            let res = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.recorded_fetching = false;
+                // Record the snapshot count on error too so render() never loops
+                // retrying a failed fetch on every frame.
+                this.recorded_for = want;
+                if let Ok(list) = res {
+                    this.recorded_list = list;
+                    this.recorded_for = this.core.read(cx).snap().map(|s| s.adapter.recorded_drivers);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
     // The list anew, one request at a time
     fn relist(&mut self, cx: &mut Context<Self>) {
         if self.listing {
@@ -380,12 +413,22 @@ impl Adapter {
         app::save_settings(move |s| s.adapter_id = adapter_id, cx);
     }
 
-    fn restore_recorded(cx: &mut App) {
+    fn restore_recorded(weak: Option<WeakEntity<Adapter>>, cx: &mut App) {
         let task = app::request::<serde_json::Value>(Method::AdapterRestoreRecorded, cx);
         cx.spawn(async move |cx: &mut AsyncApp| {
             let res = task.await;
             cx.update(|cx| match res {
-                Ok(_) => app::notify(t("ui.adapter.restore_recorded_done"), NoticeKind::Info, cx),
+                Ok(_) => {
+                    app::notify(t("ui.adapter.restore_recorded_done"), NoticeKind::Info, cx);
+                    if let Some(weak) = weak {
+                        let _ = weak.update(cx, |this, cx| {
+                            this.recorded_for = None;
+                            if this.core.read(cx).snap().is_some_and(|s| s.adapter.recorded_drivers > 0) {
+                                this.fetch_recorded(cx);
+                            }
+                        });
+                    }
+                }
                 Err(e) => app::notify(app::error_text(&e), NoticeKind::Error, cx),
             });
         })
@@ -410,14 +453,306 @@ impl Adapter {
         .detach();
     }
 
-    fn confirm_restore_recorded(window: &mut Window, cx: &mut App) {
+    /// The recorded drivers, each with its own restore or forget: a record
+    /// of an adapter that is not plugged in can only be forgotten here
+    /// (restoring needs the adapter), a plugged-in one restores through
+    /// the same dialog as its card. The dialog's confirm still restores all
+    fn manage_recorded(weak: WeakEntity<Adapter>, _window: &mut Window, cx: &mut App) {
+        let task = app::request::<Vec<RecordedDriver>>(Method::AdapterRecordedList, cx);
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            let records = match task.await {
+                Ok(r) => r,
+                Err(e) => {
+                    cx.update(|cx| app::notify(app::error_text(&e), NoticeKind::Error, cx));
+                    return;
+                }
+            };
+            cx.update(|cx| {
+                let Some(window) = cx.active_window().or_else(|| cx.windows().into_iter().next()) else { return };
+                let _ = window.update(cx, |_, window, cx| Self::recorded_dialog(records, weak, window, cx));
+            });
+        })
+        .detach();
+    }
+
+    /// The recorded drivers on the page itself: each with its driver, when
+    /// it was saved and whether the adapter is here, and its own restore or
+    /// forget (the head button's dialog manages the same list)
+    fn recorded_section(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Div {
+        let mut col = div().flex().flex_col().gap(theme::S2);
+        for r in &self.recorded_list {
+            let found =
+                snap.adapter.adapters.iter().find(|a| a.instance_id.eq_ignore_ascii_case(&r.instance_id)).cloned();
+            let present = found.is_some();
+            let name = found
+                .as_ref()
+                .and_then(|a| {
+                    a.windows_name
+                        .as_deref()
+                        .filter(|n| !n.is_empty())
+                        .or_else(|| (!a.display_name.is_empty()).then_some(a.display_name.as_str()))
+                })
+                .unwrap_or(r.name.as_str())
+                .to_owned();
+            let state = if present { t("ui.adapter.recorded_present") } else { t("ui.adapter.recorded_absent") };
+            let sub = recorded_sub(r);
+            let head_row = div()
+                .flex()
+                .items_center()
+                .gap(theme::S2)
+                .child(div().flex_1().child(name.clone()))
+                .child(div().child(state));
+            let mut actions = div().flex().gap(theme::S2);
+            if let Some(a) = found {
+                let weak = cx.entity().downgrade();
+                let target = a.clone();
+                actions = actions.child(
+                    ui::button(
+                        key_id("recorded-restore-page", &r.instance_id),
+                        t("ui.adapter.restore_driver"),
+                        ButtonKind::Default,
+                    )
+                    .on_click(move |_, window, cx| {
+                        let weak2 = weak.clone();
+                        winusb_dialog(
+                            target.clone(),
+                            WinusbMode::Restore,
+                            move |_done, cx| {
+                                let _ = weak2.update(cx, |this, cx| {
+                                    this.recorded_for = None;
+                                    this.fetch_recorded(cx);
+                                });
+                            },
+                            window,
+                            cx,
+                        );
+                    }),
+                );
+            }
+            let weak = cx.entity().downgrade();
+            let rec = RecordedDriver { name, ..r.clone() };
+            actions = actions.child(
+                ui::button(
+                    key_id("recorded-forget-page", &r.instance_id),
+                    t("ui.adapter.forget_recorded"),
+                    ButtonKind::Default,
+                )
+                .on_click(move |_, window, cx| Adapter::forget_from_page(rec.clone(), weak.clone(), window, cx)),
+            );
+            let mut block = div().flex().flex_col().gap(theme::S1).child(head_row).child(actions);
+            if !sub.is_empty() {
+                block = block.child(ui::hint(sub, cx));
+            }
+            if !present {
+                block = block.child(ui::hint(t("ui.adapter.recorded_absent_hint"), cx));
+            }
+            col = col.child(block);
+        }
+        if self.recorded_list.is_empty() && !self.recorded_fetching {
+            col = col.child(div().child(t("ui.adapter.recorded_none")));
+        }
+        adapter_box(cx).child(box_heading(t("ui.adapter.recorded_manage_title"))).child(col.id("recorded-section"))
+    }
+
+    fn forget_from_page(rec: RecordedDriver, weak: WeakEntity<Adapter>, window: &mut Window, cx: &mut App) {
         dialog::ask(
-            Question::new(t("ui.adapter.restore_recorded_title")).confirm(t("ui.adapter.restore_recorded")),
-            |_, _| div().child(t("ui.adapter.restore_recorded_body")).into_any_element(),
-            |_, cx| Adapter::restore_recorded(cx),
+            Question::new(t("ui.adapter.forget_recorded_title")).confirm(t("ui.adapter.forget_recorded")),
+            {
+                let name = rec.name.clone();
+                move |_, _| div().child(t!("ui.adapter.forget_recorded_body", &name)).into_any_element()
+            },
+            move |_window, cx| {
+                let weak = weak.clone();
+                let task = app::request::<serde_json::Value>(
+                    Method::AdapterForgetRecorded { instance_id: rec.instance_id.clone() },
+                    cx,
+                );
+                cx.spawn(async move |cx: &mut AsyncApp| {
+                    let res = task.await;
+                    cx.update(|cx| match res {
+                        Ok(_) => {
+                            app::notify(t("ui.adapter.forget_recorded_done"), NoticeKind::Info, cx);
+                            let _ = weak.update(cx, |this, cx| {
+                                this.recorded_for = None;
+                                if this.core.read(cx).snap().is_some_and(|s| s.adapter.recorded_drivers > 0) {
+                                    this.fetch_recorded(cx);
+                                }
+                            });
+                        }
+                        Err(e) => app::notify(app::error_text(&e), NoticeKind::Error, cx),
+                    });
+                })
+                .detach();
+            },
             window,
             cx,
         );
+    }
+
+    fn recorded_dialog(records: Vec<RecordedDriver>, weak: WeakEntity<Adapter>, window: &mut Window, cx: &mut App) {
+        let adapters: Vec<AdapterInfo> =
+            app::core(cx).read(cx).snap().map(|s| s.adapter.adapters.clone()).unwrap_or_default();
+        let any_present =
+            records.iter().any(|r| adapters.iter().any(|a| a.instance_id.eq_ignore_ascii_case(&r.instance_id)));
+        // The record whose forget asks inline, under its row: the dialog
+        // stays open, so no second dialog has to replace this one
+        let armed: Entity<Option<String>> = cx.new(|_| None);
+        let mut question =
+            Question::new(t("ui.adapter.recorded_manage_title")).confirm(t("ui.adapter.restore_recorded"));
+        question.confirm_disabled = !any_present;
+        let weak_confirm = weak.clone();
+        dialog::ask(
+            question,
+            move |_window, cx| {
+                let armed_now = armed.read(cx).clone();
+                let mut col = div().flex().flex_col().gap(theme::S2);
+                if records.is_empty() {
+                    col = col.child(div().child(t("ui.adapter.recorded_none")));
+                }
+                for r in &records {
+                    let found = adapters.iter().find(|a| a.instance_id.eq_ignore_ascii_case(&r.instance_id)).cloned();
+                    let present = found.is_some();
+                    let state =
+                        if present { t("ui.adapter.recorded_present") } else { t("ui.adapter.recorded_absent") };
+                    // The actions on their own line: name, state and two
+                    // buttons do not fit a question dialog's width, and a
+                    // button past its edge cannot be clicked
+                    let mut actions = div().flex().gap(theme::S2);
+                    if let Some(target) = found {
+                        let weak_restore = weak.clone();
+                        actions = actions.child(
+                            ui::button(
+                                key_id("recorded-restore", &r.instance_id),
+                                t("ui.adapter.restore_driver"),
+                                ButtonKind::Default,
+                            )
+                            .on_click(move |_, window, cx| {
+                                window.close_dialog(cx);
+                                let target = target.clone();
+                                let weak_restore = weak_restore.clone();
+                                window.defer(cx, move |window, cx| {
+                                    winusb_dialog(
+                                        target,
+                                        WinusbMode::Restore,
+                                        move |_done, cx| {
+                                            let _ = weak_restore.update(cx, |this, cx| {
+                                                this.recorded_for = None;
+                                                if this
+                                                    .core
+                                                    .read(cx)
+                                                    .snap()
+                                                    .is_some_and(|s| s.adapter.recorded_drivers > 0)
+                                                {
+                                                    this.fetch_recorded(cx);
+                                                }
+                                            });
+                                        },
+                                        window,
+                                        cx,
+                                    )
+                                });
+                            }),
+                        );
+                    }
+                    if armed_now.as_deref() == Some(r.instance_id.as_str()) {
+                        let rid = r.instance_id.clone();
+                        let weak_forget = weak.clone();
+                        actions = actions.child(
+                            ui::button(
+                                key_id("recorded-forget-confirm", &r.instance_id),
+                                t("ui.adapter.forget_recorded"),
+                                ButtonKind::Danger,
+                            )
+                            .on_click(move |_, window, cx| {
+                                Adapter::forget_request(rid.clone(), Some(weak_forget.clone()), window, cx)
+                            }),
+                        );
+                        let armed2 = armed.clone();
+                        actions = actions.child(
+                            ui::button(
+                                key_id("recorded-forget-cancel", &r.instance_id),
+                                t("modal.cancel"),
+                                ButtonKind::Default,
+                            )
+                            .on_click(move |_, window, cx| {
+                                armed2.update(cx, |a, _| *a = None);
+                                window.refresh();
+                            }),
+                        );
+                    } else {
+                        let armed2 = armed.clone();
+                        let rid = r.instance_id.clone();
+                        actions = actions.child(
+                            ui::button(
+                                key_id("recorded-forget", &r.instance_id),
+                                t("ui.adapter.forget_recorded"),
+                                ButtonKind::Default,
+                            )
+                            .on_click(move |_, window, cx| {
+                                armed2.update(cx, |a, _| *a = Some(rid.clone()));
+                                window.refresh();
+                            }),
+                        );
+                    }
+                    let sub = recorded_sub(r);
+                    col = col.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme::S1)
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(theme::S2)
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .flex()
+                                            .flex_col()
+                                            .child(r.name.clone())
+                                            .when(!sub.is_empty(), |d| d.child(ui::hint(sub, cx))),
+                                    )
+                                    .child(div().child(state)),
+                            )
+                            .child(actions),
+                    );
+                    if !present {
+                        col = col.child(ui::hint(t("ui.adapter.recorded_absent_hint"), cx));
+                    }
+                    if armed_now.as_deref() == Some(r.instance_id.as_str()) {
+                        col = col.child(div().child(t!("ui.adapter.forget_recorded_body", &r.name)));
+                    }
+                }
+                col.into_any_element()
+            },
+            move |_, cx| Adapter::restore_recorded(Some(weak_confirm.clone()), cx),
+            window,
+            cx,
+        );
+    }
+
+    fn forget_request(instance_id: String, weak: Option<WeakEntity<Adapter>>, window: &mut Window, cx: &mut App) {
+        window.close_dialog(cx);
+        let task = app::request::<serde_json::Value>(Method::AdapterForgetRecorded { instance_id }, cx);
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            let res = task.await;
+            cx.update(|cx| match res {
+                Ok(_) => {
+                    app::notify(t("ui.adapter.forget_recorded_done"), NoticeKind::Info, cx);
+                    if let Some(weak) = weak {
+                        let _ = weak.update(cx, |this, cx| {
+                            this.recorded_for = None;
+                            if this.core.read(cx).snap().is_some_and(|s| s.adapter.recorded_drivers > 0) {
+                                this.fetch_recorded(cx);
+                            }
+                        });
+                    }
+                }
+                Err(e) => app::notify(app::error_text(&e), NoticeKind::Error, cx),
+            });
+        })
+        .detach();
     }
 
     fn probe(&mut self, a: &AdapterInfo, cx: &mut Context<Self>) {
@@ -523,7 +858,7 @@ impl Adapter {
         cx.notify();
     }
 
-    fn head(recorded_drivers: u32) -> Div {
+    fn head(recorded_drivers: u32, weak: WeakEntity<Adapter>) -> Div {
         div()
             .flex()
             .items_center()
@@ -543,6 +878,7 @@ impl Adapter {
                     .flex_wrap()
                     .gap(theme::S2)
                     .when(recorded_drivers > 0, |d| {
+                        let weak = weak.clone();
                         d.child(
                             ui::button(
                                 "adapter-restore-all",
@@ -550,7 +886,7 @@ impl Adapter {
                                 ButtonKind::Default,
                             )
                             .icon(icon(IconName::Shield))
-                            .on_click(|_, window, cx| Adapter::confirm_restore_recorded(window, cx)),
+                            .on_click(move |_, window, cx| Adapter::manage_recorded(weak.clone(), window, cx)),
                         )
                     })
                     .child(
@@ -1133,6 +1469,49 @@ fn chip_auto_label(adapters: &[AdapterInfo]) -> String {
     t!("firmware.chip_auto", detected_chip(adapters).unwrap_or(&none))
 }
 
+/// What a record's line says under its name: the USB VID:PID, when it was
+/// saved, and the driver it puts back
+fn recorded_sub(r: &RecordedDriver) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(vp) = vid_pid(&r.instance_id) {
+        parts.push(vp);
+    }
+    if r.saved_unix > 0 {
+        parts.push(t!("ui.adapter.recorded_saved", ymd(r.saved_unix)));
+    }
+    if !r.driver_service.is_empty() {
+        parts.push(if r.driver_version.is_empty() {
+            r.driver_service.clone()
+        } else {
+            format!("{} {}", r.driver_service, r.driver_version)
+        });
+    }
+    parts.join(" · ")
+}
+
+fn vid_pid(instance_id: &str) -> Option<String> {
+    let at = |tag: &str| {
+        let i = instance_id.find(tag)?;
+        let s = instance_id.get(i + tag.len()..i + tag.len() + 4)?;
+        s.chars().all(|c| c.is_ascii_hexdigit()).then(|| s.to_uppercase())
+    };
+    Some(format!("{}:{}", at("VID_")?, at("PID_")?))
+}
+
+/// The calendar date of a unix time (seconds), YYYY-MM-DD in UTC
+fn ymd(unix: u32) -> String {
+    let z = i64::from(unix / 86_400) + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
 /// A box of an adapter card (`.adapter-box`): driver or firmware
 fn adapter_box(cx: &App) -> Div {
     div()
@@ -1311,6 +1690,13 @@ impl Render for Adapter {
         let unattached_recorded =
             adapter.recorded_drivers > 0 && !adapter.adapters.iter().any(|a| a.driver == DriverKind::Winusb);
         let on_cards = self.tab == AdapterTab::Adapters;
+        if adapter.recorded_drivers == 0 {
+            self.recorded_list.clear();
+            self.recorded_for = None;
+        } else if self.recorded_for != Some(adapter.recorded_drivers) {
+            self.fetch_recorded(cx);
+        }
+        let weak = cx.entity().downgrade();
 
         let mut page = div()
             .id("adapter")
@@ -1323,9 +1709,10 @@ impl Render for Adapter {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .child(ui::reveal_presses(&self.scroll))
-            .child(Adapter::head(adapter.recorded_drivers))
+            .child(Adapter::head(adapter.recorded_drivers, weak.clone()))
             .child(Adapter::stack_line(&snap, cx))
             .when(unattached_recorded, |d| {
+                let weak = weak.clone();
                 d.child(ui::banner(
                     BannerKind::Warn,
                     Some(t!("ui.adapter.recorded_recovery_title", adapter.recorded_drivers).into()),
@@ -1339,7 +1726,7 @@ impl Render for Adapter {
                                     ButtonKind::Strong,
                                 )
                                 .icon(icon(IconName::Shield))
-                                .on_click(|_, window, cx| Adapter::confirm_restore_recorded(window, cx)),
+                                .on_click(move |_, window, cx| Adapter::manage_recorded(weak.clone(), window, cx)),
                             )
                             .into_any_element(),
                     ),
@@ -1347,6 +1734,7 @@ impl Render for Adapter {
                     cx,
                 ))
             })
+            .when(on_cards && adapter.recorded_drivers > 0, |d| d.child(self.recorded_section(&snap, cx)))
             .when_some(dual_rec, |d, rec| {
                 let kind = if rec.conflict_on_winusb {
                     BannerKind::Warn

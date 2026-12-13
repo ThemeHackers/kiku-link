@@ -499,6 +499,7 @@ impl Render for DeviceSettings {
         let right = |view: Entity<InputSource>| input.then(|| half(true).child(view));
         // Channel balance / mono / swap for all users; crossfeed is in More settings beside hearing aid
         let balance = super::balance::device_row(&self.device, cx).map(|b| half(false).child(b));
+        let volume_ramp = super::volume_ramp::device_row(&self.device, cx);
         let beside = super::hearing_aid::beside(&self.device, cx).map(|h| half(false).child(h));
         div()
             .flex()
@@ -506,6 +507,9 @@ impl Render for DeviceSettings {
             .children(line(Some(output), right(input_source)))
             .children(line(Some(half(false).child(sound)), right(processing)))
             .children(line(balance, None))
+            .children(
+                volume_ramp.map(|v| div().border_t_1().border_color(p.border).px(theme::S3).py(theme::S3).child(v)),
+            )
             .children(line(beside, None))
     }
 }

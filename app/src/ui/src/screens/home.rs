@@ -42,8 +42,8 @@ use crate::screens::codecs::{choose_codec, settle, settling};
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::stream::{
     CodecBadge, LinkSparkline, OnError, QualityIndicator, VolumeControl, adapter_hung, battery_level, bud_batteries,
-    codec_badge, connect_button, dot, error_panel, firmware_download, firmware_folder_button, low_latency_row, mic_row,
-    noise_row, quality_now, ring_sized, state_colors, tip, v1_running,
+    bud_details_row, codec_badge, connect_button, dot, error_panel, firmware_download, firmware_folder_button,
+    low_latency_row, mic_row, noise_row, quality_now, ring_sized, state_colors, tip, v1_running,
 };
 use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
 
@@ -735,9 +735,18 @@ impl Render for DeviceCard {
         let buds = card.battery.then(|| bud_batteries(&key, stream, cx)).flatten();
         let noise = card.live.then(|| noise_row(&key, stream, cx)).flatten();
         let low_latency = card.live.then(|| low_latency_row(&key, stream, cx)).flatten();
+        let details = card.live.then(|| bud_details_row(stream, cx)).flatten();
         let has_buds = buds.is_some();
-        let earbuds = (has_buds || noise.is_some() || low_latency.is_some()).then(|| {
-            div().flex().flex_col().gap(theme::S3).min_w_0().children(buds).children(noise).children(low_latency)
+        let earbuds = (has_buds || noise.is_some() || low_latency.is_some() || details.is_some()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S3)
+                .min_w_0()
+                .children(buds)
+                .children(noise)
+                .children(low_latency)
+                .children(details)
         });
         // The device, battery and state, the codec; the sidebar shows the same
         let name_size = px(22.);

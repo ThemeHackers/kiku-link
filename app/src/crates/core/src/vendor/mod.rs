@@ -18,6 +18,7 @@ pub mod apple;
 mod channel;
 pub mod earfun;
 pub mod huawei;
+pub mod isuper;
 pub mod nothing;
 pub mod oppo;
 pub mod sony;
@@ -87,6 +88,7 @@ pub const OPPO: &str = "oppo";
 pub const APPLE: &str = "apple";
 pub const HUAWEI: &str = "huawei";
 pub const VIVO: &str = "vivo";
+pub const ISUPER: &str = "isuper";
 pub const SONY: &str = "sony";
 pub const NOTHING: &str = "nothing";
 pub const SOUNDCORE: &str = "soundcore";
@@ -144,7 +146,20 @@ pub const VENDORS: &[Vendor] = &[
         switch: None,
         untested: false,
     },
-    // Sony: LDAC with the connection mode that favours sound quality. Their
+    // iSUPER: QCY/Wuqi BLE GATT read-only status monitor (see the module);
+    // told apart over LE by its beacon, not by a Device ID (it gives none).
+    // Strictly read-only: never writes or switches codecs on the earbuds.
+    // Developer mode only until verified end-to-end on real earbuds.
+    Vendor {
+        id: ISUPER,
+        name: "iSUPER",
+        ids: &[],
+        services: &[],
+        service_over_device_id: false,
+        options: &[],
+        switch: None,
+        untested: true,
+    }, // Sony: LDAC with the connection mode that favours sound quality. Their
     // Device ID record may name the chip's maker instead; their control
     // services are their own.
     Vendor {
@@ -490,7 +505,8 @@ mod tests {
         assert_eq!(of(id(1, 0x0D72)).map(|v| v.id), Some(EARFUN));
         // A chip maker's id (Qualcomm)
         assert_eq!(of(id(1, 0x000A)).map(|v| v.id), None);
-        for v in VENDORS {
+        // A vendor told apart over LE instead (isuper: no Device ID) has no ids to share
+        for v in VENDORS.iter().filter(|v| !v.ids.is_empty()) {
             assert_eq!(VENDORS.iter().filter(|x| x.ids.iter().any(|i| v.ids.contains(i))).count(), 1, "{}", v.id);
         }
     }

@@ -1,7 +1,10 @@
 //! The tray flyout (420 wide): everyday control without the main window.
 //! As Home's card (issue #86): the ring, and beside it the device chooser
 //! in the title's place, battery and state (and headset mode in developer
-//! mode), the codec (chosen right there) and link quality;
+//! mode), the codec (chosen right there) and link quality; then, as on
+//! Home, the earbuds' own rows while they report them (each bud and the
+//! case, the listening mode, low latency, and the read-only details:
+//! LDAC, wear, sleep, multipoint, EQ preset, firmware, beacon-only);
 //! then the volume, the big Connect / Disconnect with "Open KikuLink" beside it. No close
 //! button: the flyout hides on Escape and when it loses the focus. Its
 //! window is as tall as the page (issue #86: no empty space), so the page
@@ -19,7 +22,7 @@ use ipc::{ErrorInfo, StreamState};
 use ui_model::i18n::{t, tm};
 use ui_model::profile::{audio_entries, entry_of};
 use ui_model::view::flyout::{FixTarget, FlyoutError, FlyoutParts, fix_target, flyout_error, flyout_parts};
-use ui_model::view::stream::{stream_active, stream_status_text};
+use ui_model::view::stream::{bud_parts, shows_battery, stream_active, stream_status_text};
 
 use crate::app;
 use crate::core::{self, Core, WantKind};
@@ -30,9 +33,9 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::device_switcher::device_switcher;
 use crate::ui::mixer::MixerList;
 use crate::ui::stream::{
-    CodecBadge, ConnectButton, QualityIndicator, VolumeControl, adapter_drivers, battery_level, codec_badge,
-    copy_error, current_profile, dot, fix_for, fix_icon, is_app_fault, mic_row, report_error, ring_sized, run_fix,
-    state_colors,
+    CodecBadge, ConnectButton, LinkSparkline, QualityIndicator, VolumeControl, adapter_drivers, battery_level,
+    bud_batteries, bud_details_row, codec_badge, copy_error, current_profile, dot, fix_for, fix_icon, is_app_fault,
+    low_latency_row, mic_row, noise_row, report_error, ring_sized, run_fix, state_colors,
 };
 use crate::ui::{self, ButtonKind, IconName, icon};
 use crate::windows;
@@ -56,6 +59,9 @@ pub struct Flyout {
     connect: Entity<ConnectButton>,
     volume: Entity<VolumeControl>,
     quality: Entity<QualityIndicator>,
+    /// The live bit rate's sparkline while a device is in use, as on Home
+    /// (the codec badge's figure is the configured rate)
+    spark: Entity<LinkSparkline>,
     /// While the mixer shows (developer mode's volume mixer, issue #223)
     mixer: Option<Entity<MixerList>>,
     /// A failed Connect / Disconnect
@@ -93,8 +99,9 @@ impl Flyout {
         });
         let volume = cx.new(|cx| VolumeControl::new(false, window, cx));
         let quality = cx.new(|cx| QualityIndicator::new(window, cx));
+        let spark = cx.new(|cx| LinkSparkline::new(window, cx));
         let seen = core.read(cx).snap().map(|s| (s.stream.state, adapter_drivers(s)));
-        Flyout { core, connect, volume, quality, mixer: None, req_error: None, seen }
+        Flyout { core, connect, volume, quality, spark, mixer: None, req_error: None, seen }
     }
 
     /// As on Home (issue #86): no device yet, the way to add one
@@ -155,14 +162,17 @@ impl Flyout {
                 .truncate()
                 .child(t("profile.none_selected"))
         };
-        // As on Home and in the sidebar: battery | state, the codec (issue #86)
+        // As on Home and in the sidebar: battery | state, the codec (issue #86);
+        // each bud and the case, when the earbuds report them, go on their own
+        // block below instead of the one battery (as on Home)
+        let has_buds = !bud_parts(s).is_empty();
         let state = div()
             .flex()
             .items_center()
             .gap(theme::S3)
             .min_w_0()
             .text_size(theme::FS_SMALL)
-            .when(parts.battery, |d| {
+            .when(parts.battery && !has_buds, |d| {
                 d.child(battery_level("fly-battery", s.battery, false, cx)).child(div().text_color(p.text_2).child("|"))
             })
             .child(
@@ -227,6 +237,46 @@ impl Flyout {
                         )
                         .children(entry.and_then(|e| mic_row(e, cx))),
                 ),
+        )
+    }
+
+    /// The earbuds in use, as on Home's card: each bud and the case, the
+    /// listening mode, low latency, and the read-only details (LDAC, wear,
+    /// sleep, multipoint, EQ preset, firmware, beacon-only). Each row
+    /// shows only when the earbuds report it, so a device without them (or
+    /// an Auracast broadcast) adds nothing here.
+    fn earbuds(&self, cx: &App) -> Option<AnyElement> {
+        let snap = self.core.read(cx).snap()?;
+        let s = &snap.stream;
+        if s.state == StreamState::Idle {
+            return None;
+        }
+        if s.broadcast.is_some() && stream_active(s.state) {
+            return None;
+        }
+        let entries = audio_entries(snap);
+        let key =
+            entry_of(&entries, current_profile(snap)).map(|e| e.key.clone()).unwrap_or_else(|| "flyout".to_owned());
+        // As on Home: the per-bud batteries only with a battery to show,
+        // the rest while the device is in use
+        let buds = shows_battery(s).then(|| bud_batteries(&key, s, cx)).flatten();
+        let noise = noise_row(&key, s, cx);
+        let low_latency = low_latency_row(&key, s, cx);
+        let details = bud_details_row(s, cx);
+        if buds.is_none() && noise.is_none() && low_latency.is_none() && details.is_none() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S3)
+                .min_w_0()
+                .children(buds)
+                .children(noise)
+                .children(low_latency)
+                .children(details)
+                .into_any_element(),
         )
     }
 
@@ -387,9 +437,13 @@ impl Render for Flyout {
         } else {
             let mut body: Vec<AnyElement> = self.head(cx).into_iter().map(IntoElement::into_any_element).collect();
             if parts.profile {
-                // As on Home: the volume while a device is in use
+                // As on Home: the earbuds' rows, then the volume while a
+                // device is in use
+                body.extend(self.earbuds(cx));
                 if parts.volume {
                     body.push(self.volume.clone().into_any_element());
+                    // As on Home: the live rate under the volume while in use
+                    body.push(div().px(theme::S1).child(self.spark.clone()).into_any_element());
                 }
                 body.extend(self.crossfeed(cx));
                 body.push(self.actions(cx).into_any_element());

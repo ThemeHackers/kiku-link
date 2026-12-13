@@ -827,6 +827,8 @@ pub(crate) struct Inner {
     /// Huawei earbuds that report low latency, while their stream runs:
     /// the stack and their address, for a change from Home
     huawei: Mutex<Option<(Arc<BtHost>, [u8; 6])>>,
+    /// iSUPER read-only BLE GATT / beacon monitor, while its stream runs
+    isuper: Mutex<Option<crate::vendor::isuper::Session>>,
     /// An A2DP stream ran on the running stack (issue #84)
     streamed: AtomicBool,
     /// The running adapter has LE Audio's isochronous channels: known once
@@ -2161,6 +2163,18 @@ impl Inner {
         }
     }
 
+    /// Starts the strictly read-only iSUPER BLE monitor for `device` (a
+    /// running one ends first)
+    pub fn start_isuper(&self, host: Arc<BtHost>, device: [u8; 6]) {
+        let session = crate::vendor::isuper::Session::start(host, device, self.event_sender());
+        *self.isuper.lock().unwrap_or_else(|e| e.into_inner()) = session;
+    }
+
+    /// Ends the iSUPER read-only monitor, if one runs
+    pub fn stop_isuper(&self) {
+        self.isuper.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
     /// The LE Audio stream now (set before its StreamInfo is sent)
     pub fn set_le_stream(&self, details: Option<crate::le_stream::LeStreamDetails>) {
         *self.le_stream.lock().unwrap_or_else(|e| e.into_inner()) = details;
@@ -2477,6 +2491,7 @@ impl Service {
             le_stream: Mutex::new(None),
             apple: Mutex::new(None),
             huawei: Mutex::new(None),
+            isuper: Mutex::new(None),
             sink: Default::default(),
             multi_out: Default::default(),
             pc_link: Default::default(),

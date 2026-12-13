@@ -316,12 +316,19 @@ pub struct Profile {
     /// Stereo L/R pan balance, mono downmix, and channel swap
     #[serde(default, skip_serializing_if = "balance_is_default")]
     pub channel_balance: ipc::ChannelBalance,
+    /// Smooth fade-in after extended silence or headphone connect
+    #[serde(default, skip_serializing_if = "volume_ramp_is_default")]
+    pub volume_ramp: ipc::VolumeRamp,
     #[serde(flatten)]
     pub other: BTreeMap<String, serde_json::Value>,
 }
 
 fn balance_is_default(b: &ipc::ChannelBalance) -> bool {
     *b == ipc::ChannelBalance::default()
+}
+
+fn volume_ramp_is_default(v: &ipc::VolumeRamp) -> bool {
+    *v == ipc::VolumeRamp::default()
 }
 
 impl Default for Profile {
@@ -388,6 +395,7 @@ impl Default for Profile {
             call_media_eq: BTreeMap::new(),
             crossfeed: ipc::CrossfeedSetting::default(),
             channel_balance: ipc::ChannelBalance::default(),
+            volume_ramp: ipc::VolumeRamp::default(),
             other: BTreeMap::new(),
         }
     }
@@ -720,6 +728,7 @@ impl Profile {
                 media_eq: new.media_eq.clone(),
                 crossfeed: new.crossfeed,
                 channel_balance: new.channel_balance,
+                volume_ramp: new.volume_ramp,
                 mic_processing: new.mic_processing,
                 mic_gain_db: new.mic_gain_db,
                 call_media_eq: new.call_media_eq.clone(),

@@ -180,6 +180,7 @@ pub fn new_profile() -> Profile {
         call_media_eq: Default::default(),
         crossfeed: ipc::CrossfeedSetting::default(),
         channel_balance: ipc::ChannelBalance::default(),
+        volume_ramp: ipc::VolumeRamp::default(),
     }
 }
 

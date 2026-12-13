@@ -282,6 +282,7 @@ mod tests {
             Method::AdapterAssignWinusb { instance_id: "x".into() },
             Method::AdapterRestoreDriver { instance_id: "x".into(), remove_packages: None },
             Method::AdapterRestoreRecorded,
+            Method::AdapterForgetRecorded { instance_id: "x".into() },
             Method::AdapterRepair {
                 instance_id: "x".into(),
                 action: ipc::RepairAction::Restart,
@@ -311,6 +312,7 @@ mod tests {
             Method::StateSnapshot,
             Method::AppPing,
             Method::StreamStop,
+            Method::AdapterRecordedList,
             Method::HidStatus,
             Method::HidCheckCancel { address: addr() },
             Method::HidCheckDismiss,

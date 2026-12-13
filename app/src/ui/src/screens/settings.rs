@@ -563,9 +563,6 @@ pub struct Settings {
     lm_api_key: Entity<InputState>,
     lm_api_key_synced: Option<String>,
     lm_models: Vec<String>,
-    /// The model list was fetched once for this screen (first render):
-    /// the dropdown then offers what the server reports, no typing
-    lm_models_fetched: bool,
     lm_testing: bool,
     lm_status: Option<Result<usize, String>>,
     uninstall_loading: bool,
@@ -641,7 +638,6 @@ impl Settings {
             lm_api_key,
             lm_api_key_synced: None,
             lm_models: Vec::new(),
-            lm_models_fetched: false,
             lm_testing: false,
             lm_status: None,
             uninstall_loading: false,
@@ -1634,14 +1630,10 @@ impl Settings {
             self.lm_url.update(cx, |state, cx| state.set_value(val.clone(), window, cx));
             self.lm_url_synced = Some(val);
         }
-        // Fetch the server's model list once, on the first render, so
-        // the dropdown below offers real choices straight away (the
-        // refresh button fetches again); never in tests, whose mock
-        // server is driven by explicit clicks
-        if !cfg!(test) && !self.lm_models_fetched && !self.lm_testing {
-            self.lm_models_fetched = true;
-            self.test_lm_studio(cx);
-        }
+        // No auto-connect: the model list is fetched only when the user
+        // presses Test connection or the refresh beside the dropdown
+        // (test_lm_studio), so opening this screen never shows a failed
+        // connection for a local server that is simply not running.
         if self.lm_api_key_synced.as_deref() != Some(s.lm_studio_api_key.as_str()) {
             let val = s.lm_studio_api_key.clone();
             self.lm_api_key.update(cx, |state, cx| state.set_value(val.clone(), window, cx));

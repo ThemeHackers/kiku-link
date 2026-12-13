@@ -46,6 +46,7 @@ pub mod sink_child;
 pub mod stream;
 pub mod vendor;
 mod voice;
+pub mod volume_ramp;
 
 pub use hid::{HidCounts, HidDevice};
 pub use le_stream::{

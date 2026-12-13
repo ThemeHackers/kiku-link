@@ -90,8 +90,27 @@ On the **Codecs** tab, **Vendors** sets whether KikuLink uses earbuds' own proto
 - Nothing and CMF: when you choose LDAC or LHDC V5, KikuLink switches the earbuds' hi-res codec setting to that codec. This hasn't been tried with real earbuds yet, so it works only in developer mode.
 - Soundcore: when you choose LDAC, KikuLink turns on the earbuds' LDAC setting. This hasn't been tried with real earbuds yet, so it works only in developer mode.
 - EarFun: when you choose LDAC or an aptX codec, KikuLink changes the earbuds' codec setting to match. For earbuds that don't report EarFun as their maker, choose **Always**. This hasn't been tried with real earbuds yet, so it works only in developer mode.
+- iSUPER (SOUND PRO Ultra; also QCY MeloBuds N70 and other Wuqi earbuds): shows battery of each earbud and the case, firmware, noise control, Game Mode, LDAC, Sleep Mode and Multipoint. **Read-only**: KikuLink never sends a setting to these earbuds. This hasn't been tried with many models yet, so it works only in developer mode. See [iSUPER earbuds](#isuper).
 - Changes take effect when the next stream starts. While any setting is changed, a banner says so, and **Turn all off** resets them.
 - These settings are not used while developer mode is off.
+
+### iSUPER earbuds {#isuper}
+
+The earbuds' status comes over Bluetooth LE, not over the audio link. KikuLink only reads it, and opens the link without pairing, so no bond is added to the earbuds.
+
+How KikuLink reads the status:
+
+1. **Beacon**: the earbuds advertise a manufacturer record (company `0x522C`, `0x521C` or `0x05D6`) with the battery and the earbuds' own address. It shows the battery without a connection.
+2. **GATT**: KikuLink connects to the earbuds' LE control address, which is the classic address with the last byte plus one (`…:95` becomes `…:96`), and reads service `0xA001` (battery, firmware and the read-only state queries).
+3. **Notifications**: changes made on the earbuds arrive by themselves, and the battery is read again every 45 seconds.
+
+If the status does not appear:
+
+- **The case must be open.** With the case closed, the earbuds stop advertising on LE and refuse LE connections, although the audio plays. Take them out of the case and open the lid, or close the lid for about 3 seconds and open it again.
+- **Turn off Bluetooth on the phone** that is paired with the earbuds. A phone app can hold the one LE connection the earbuds accept.
+- KikuLink tries the beacon address, then the control address as a public and as a random address. The log lines are `iSUPER: matched beacon` and `iSUPER: GATT connected via …` (**Diagnostics > Log**).
+- Without a beacon KikuLink checks once about 10 seconds after the stream starts, then every 60 seconds. It stops when the stream stops.
+- The adapter must support LE (see [Verified Hardware](hardware)).
 
 ### Logging {#developer-logging}
 

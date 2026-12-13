@@ -1,0 +1,1429 @@
+//! iSUPER earbuds (SOUND PRO Ultra / QCY MeloBuds N70 HT18, Wuqi WQ703x
+//! platform, `vendorId 0x5D41`): **strictly read-only** 3-layer status reader.
+//!
+//! KikuLink NEVER writes or modifies any setting on these earbuds. The only
+//! frames ever sent to `00001001` are read-only `0xFE` query blocks
+//! (`FF 03 FE 01 <cmd>`). No write/set commands exist in this module.
+//!
+//! 3-Layer State Reader:
+//! - **Layer 1 (Passive BLE Beacon)**: Scans for manufacturer adverts with
+//!   company ID `0x522C`, `0x521C`, or `0x05D6`, unscrambling the classic
+//!   control MAC to match the streamed device (the earbuds give no Classic
+//!   Device ID). Publishes advert batteries immediately as a `"beacon"`
+//!   fallback when GATT cannot be opened (e.g. while a phone app holds the
+//!   BLE slot).
+//! - **Layer 2 (Initial GATT Sync on `0000A001`)**: Always prefers service
+//!   `0000A001` (keeping Wuqi `00007033` separate and never reading the
+//!   placeholder `0x180A` Firmware Revision). Subscribes to `00001002`
+//!   notifications first, reads direct characteristics `0007` (firmware),
+//!   `0008` (real-time batteries, overriding advert values), and `000D`
+//!   (touch config, debug-logged), then queries state one frame at a time
+//!   via `0xFE` (`0x09` Game Mode, `0x17` ANC/Transparency, `0x23` LDAC,
+//!   `0x06` Wear Detection, `0x10` Sleep Mode, `0x1E` EQ Preset,
+//!   `0x24`/`0x4D` Multipoint).
+//! - **Layer 3 (Event-Driven Sync)**: Keeps the read-only GATT session open
+//!   while the stream runs, applying unsolicited `00001002` notifications
+//!   immediately and polling `0008` every 45 s for fresh battery readings.
+//!
+//! Protocol documentation from Quicky (WTFPL), OpenQCY-Desktop (MIT),
+//! QCYbutMOD, and PairFree (THIRD_PARTY_LICENSES.md §28).
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+use bt_host::{BtHost, LeAddr, LeDeviceId, LeScanResult};
+use ipc::{BudBattery, BudsStatus, NoiseMode};
+
+use crate::service::ServiceEvent;
+
+const SERVICE_A001: u16 = 0xA001;
+const SERVICE_7033: u16 = 0x7033;
+const CHAR_WRITE: u16 = 0x1001;
+const CHAR_NOTIFY: u16 = 0x1002;
+const CHAR_VERSION: u16 = 0x0007;
+const CHAR_BATTERY: u16 = 0x0008;
+const CHAR_TOUCH: u16 = 0x000D;
+
+// Read-only Wuqi/QCY query opcodes (ONLY ever wrapped inside CMD_REQUEST = 0xFE)
+const CMD_WEAR: u8 = 0x06;
+const CMD_GAME: u8 = 0x09;
+const CMD_SLEEP: u8 = 0x10;
+const CMD_NOISE: u8 = 0x17;
+const CMD_EQ_PRESET: u8 = 0x1E;
+const CMD_LDAC: u8 = 0x23;
+const CMD_MULTIPOINT: u8 = 0x24;
+const CMD_MULTIPOINT_ALT: u8 = 0x4D;
+const CMD_REQUEST: u8 = 0xFE;
+
+/// Wuqi SoC RFCOMM/GATT service UUID exposed in SDP by QCY / iSUPER earbuds
+pub const WUQI_SDP_SERVICE: &str = "00007033-0000-1000-8000-00805f9b34fb";
+
+/// Returns whether Classic SDP records advertise Wuqi's `00007033` service.
+pub fn lists_wuqi_service(records: &[bt_host::SdpRecord]) -> bool {
+    records.iter().flat_map(|r| &r.classes).any(|c| c.eq_ignore_ascii_case(WUQI_SDP_SERVICE))
+}
+
+/// Manufacturer beacon company IDs used by QCY / Wuqi / iSUPER earbuds
+const COMPANY_IDS: [u16; 3] = [0x522C, 0x521C, 0x05D6];
+
+/// Delay after A2DP connect before scanning over BLE (lets AVDTP/LDAC setup settle)
+const OPEN_DELAY: Duration = Duration::from_secs(2);
+/// How long Layer 1 scans for a matching manufacturer beacon per attempt
+const SCAN_WINDOW: Duration = Duration::from_secs(6);
+/// Number of fast Layer 1 BLE scan attempts on stream startup
+const SCAN_ATTEMPTS: u32 = 3;
+/// Wait between fast Layer 1 BLE scan retries when earbuds were temporarily silent
+const SCAN_RETRY_GAP: Duration = Duration::from_secs(6);
+/// Poll interval while waiting for a matching beacon (early-exit scan)
+const SCAN_POLL: Duration = Duration::from_millis(100);
+/// How long primary BLE GATT candidates may wait to connect + discover services
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Shorter probe timeout for fallback MAC/address-type candidates
+const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+/// How long each initial `0xFE` read query waits for its answer block
+const QUERY_TIMEOUT: Duration = Duration::from_millis(800);
+/// Small pacing gap between sequential initial `0xFE` queries
+const QUERY_GAP: Duration = Duration::from_millis(40);
+/// Interval between read-only direct battery (`0008`) polls while connected
+const BATTERY_POLL: Duration = Duration::from_secs(45);
+/// Wait before re-scanning and retrying GATT after a failed/dropped link
+const RETRY_GAP: Duration = Duration::from_secs(8);
+/// Maximum fast-retry GATT cycles before switching to low-duty periodic watch
+const MAX_OPENS: u32 = 3;
+/// Interval between low-duty BLE scans while waiting for a case lid open / beacon
+const BG_SCAN_INTERVAL: Duration = Duration::from_secs(60);
+/// Window length for each low-duty periodic BLE watch scan
+const BG_SCAN_WINDOW: Duration = Duration::from_secs(4);
+
+/// Standard Bluetooth Base UUID (`0000xxxx-0000-1000-8000-00805f9b34fb`) suffix bytes `4..16`
+const BT_BASE_UUID_TAIL: [u8; 12] = [0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB];
+
+/// Extracts a 16-bit UUID whether stored as `uuid16` or as full Bluetooth Base 128-bit UUID.
+fn base_uuid16(uuid16: u16, uuid128: &[u8; 16]) -> Option<u16> {
+    if uuid16 != 0 {
+        return Some(uuid16);
+    }
+    if uuid128[0..2] == [0x00, 0x00] && uuid128[4..16] == BT_BASE_UUID_TAIL {
+        Some(u16::from_be_bytes([uuid128[2], uuid128[3]]))
+    } else {
+        None
+    }
+}
+
+/// QCY/Wuqi derived LE control address (`classic[5].wrapping_add(1)`).
+fn derived_le_addr(classic: [u8; 6]) -> [u8; 6] {
+    [classic[0], classic[1], classic[2], classic[3], classic[4], classic[5].wrapping_add(1)]
+}
+
+/// Builds a strictly read-only `0xFE` query frame (`FF 03 FE 01 <cmd>`).
+/// This is the ONLY frame builder in this module; no write frames exist.
+fn query_frame(cmd: u8) -> [u8; 5] {
+    [0xFF, 0x03, CMD_REQUEST, 0x01, cmd]
+}
+
+/// The command blocks of one framed packet (a notification may carry
+/// several, and junk before the frame is skipped)
+fn blocks(data: &[u8]) -> Vec<(u8, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 1 < data.len() {
+        if data[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let body_end = (i + 2 + data[i + 1] as usize).min(data.len());
+        let mut p = i + 2;
+        while p + 1 < body_end {
+            let (cmd, plen) = (data[p], data[p + 1] as usize);
+            if p + 2 + plen > body_end {
+                break;
+            }
+            out.push((cmd, data[p + 2..p + 2 + plen].to_vec()));
+            p += 2 + plen;
+        }
+        i = body_end.max(i + 1);
+    }
+    out
+}
+
+/// One advertiser's manufacturer data: who it is, told apart by the
+/// control MAC it names (the streamed device's classic address)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mfr {
+    pub company: u16,
+    /// Big-endian from the first two payload bytes (e.g. `0x5D41` for Wuqi/iSUPER)
+    pub vendor_id: u16,
+    /// Left, right, case battery bytes advertised in `payload[5..8]`
+    pub batteries: [BudBattery; 3],
+    /// The classic address of the control side, unscrambled
+    pub control: [u8; 6],
+    /// The other earbud's classic address (the control one when not given)
+    pub other: [u8; 6],
+}
+
+/// Calls `f(ad_type, data)` for each valid AD structure in `adv`.
+fn walk_ad(adv: &[u8], mut f: impl FnMut(u8, &[u8])) {
+    let mut i = 0;
+    while i + 1 < adv.len() {
+        let len = adv[i] as usize;
+        if len == 0 || i + 1 + len > adv.len() {
+            break;
+        }
+        f(adv[i + 1], &adv[i + 2..i + 1 + len]);
+        i += 1 + len;
+    }
+}
+
+/// The manufacturer field (company `0x522C`/`0x521C`/`0x05D6`) of one
+/// advertising payload, its long form: vendor id, battery bytes at 5/6/7
+/// and the two MACs scrambled over bytes 11..24
+fn parse_mfr(adv: &[u8]) -> Option<Mfr> {
+    let mut out = None;
+    walk_ad(adv, |ty, v| {
+        if out.is_none() && ty == 0xFF && v.len() >= 2 {
+            let company = u16::from_le_bytes([v[0], v[1]]);
+            if COMPANY_IDS.contains(&company) {
+                let d = &v[2..];
+                if d.len() >= 17 {
+                    let mac = |idx: [usize; 6]| [d[idx[0]], d[idx[1]], d[idx[2]], d[idx[3]], d[idx[4]], d[idx[5]]];
+                    let control = mac([12, 11, 13, 16, 15, 14]);
+                    let other = if d.len() >= 24 { mac([19, 18, 20, 23, 22, 21]) } else { control };
+                    let batteries = [bud(d[5]), bud(d[6]), bud(d[7])];
+                    out = Some(Mfr { company, vendor_id: u16::from_be_bytes([d[0], d[1]]), batteries, control, other });
+                }
+            }
+        }
+    });
+    out
+}
+
+fn mfr_summary(r: &LeScanResult) -> Vec<String> {
+    let mut out = Vec::new();
+    for data in [&r.adv, &r.scan_rsp] {
+        walk_ad(data, |ty, v| {
+            if ty == 0xFF && v.len() >= 2 {
+                let company = u16::from_le_bytes([v[0], v[1]]);
+                let d = &v[2..];
+                if COMPANY_IDS.contains(&company) {
+                    let hex: String = d.iter().map(|b| format!("{b:02X}")).collect();
+                    out.push(format!("0x{company:04X}={hex}"));
+                } else {
+                    out.push(format!("0x{company:04X}:{}B", d.len()));
+                }
+            }
+        });
+    }
+    out
+}
+
+fn mfr_of(r: &LeScanResult) -> Option<Mfr> {
+    parse_mfr(&r.adv).or_else(|| parse_mfr(&r.scan_rsp))
+}
+
+/// One battery byte: bits 0-6 the level, bit 7 charging
+fn bud(b: u8) -> BudBattery {
+    BudBattery { percent: (b & 0x7F).min(100), charging: b & 0x80 != 0 }
+}
+
+/// The three battery bytes of characteristic `0008` (left, right, case)
+fn parse_battery(v: &[u8]) -> Option<[BudBattery; 3]> {
+    Some([bud(*v.first()?), bud(*v.get(1)?), bud(*v.get(2)?)])
+}
+
+/// Firmware version from characteristic `0007`: three bytes for one side,
+/// six for left and right (never read `0x180A` which returns `"0.0.0.0"`)
+fn parse_version(v: &[u8]) -> Option<String> {
+    let side = |s: &[u8]| format!("{}.{}.{}", s[0], s[1], s[2]);
+    match v.len() {
+        3 => Some(side(v)),
+        6 => Some(format!("{} / {}", side(&v[..3]), side(&v[3..]))),
+        _ => None,
+    }
+}
+
+/// Parses a QCY/Wuqi boolean byte: `0x01` = on, `0x02` or `0x00` = off
+fn parse_bool(params: &[u8]) -> Option<bool> {
+    match params.first().copied()? {
+        0x01 => Some(true),
+        0x00 | 0x02 => Some(false),
+        _ => None,
+    }
+}
+
+/// Parses ANC / Transparency triple `[mode, sub_scene, noise_value]` (`0x17`):
+/// - `[0x02, ..]` -> Off (Normal)
+/// - `[0x01, 0x05, ..]` -> Adaptive ANC
+/// - `[0x01, ..]` -> Noise Cancellation (Indoor/Commuting/Crowd/Anti-Wind)
+/// - `[0x03, ..]` -> Transparency
+fn parse_noise(params: &[u8]) -> Option<(NoiseMode, [u8; 3])> {
+    let raw = <[u8; 3]>::try_from(params.get(..3)?).ok()?;
+    let mode = match raw[0] {
+        0x02 => NoiseMode::Off,
+        0x01 if raw[1] == 0x05 => NoiseMode::Adaptive,
+        0x01 => NoiseMode::NoiseCancellation,
+        0x03 => NoiseMode::Transparency,
+        _ => return None,
+    };
+    Some((mode, raw))
+}
+
+/// Accumulated read-only state for an iSUPER / Wuqi session
+struct State {
+    status: BudsStatus,
+}
+
+impl State {
+    fn new() -> Self {
+        Self { status: BudsStatus { read_only: true, ..Default::default() } }
+    }
+
+    fn set_batteries(&mut self, b: [BudBattery; 3], source: &str) -> bool {
+        let mut changed = false;
+        let next = (Some(b[0]), Some(b[1]), Some(b[2]));
+        if (self.status.left, self.status.right, self.status.case) != next {
+            self.status.left = next.0;
+            self.status.right = next.1;
+            self.status.case = next.2;
+            changed = true;
+        }
+        changed | self.set_source(source)
+    }
+
+    fn set_source(&mut self, source: &str) -> bool {
+        if self.status.source.as_deref() != Some(source) {
+            self.status.source = Some(source.to_owned());
+            true
+        } else {
+            false
+        }
+    }
+
+    fn set_firmware(&mut self, fw: String) -> bool {
+        if self.status.firmware.as_deref() != Some(fw.as_str()) {
+            self.status.firmware = Some(fw);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Applies one decoded `[cmd, params]` block from `00001002`; true if state changed
+    fn apply_block(&mut self, cmd: u8, params: &[u8]) -> bool {
+        match cmd {
+            CMD_GAME => {
+                let Some(on) = parse_bool(params) else { return false };
+                if self.status.low_latency != Some(on) {
+                    self.status.low_latency = Some(on);
+                    return true;
+                }
+            }
+            CMD_NOISE => {
+                if let Some((mode, raw)) = parse_noise(params) {
+                    let mut changed = false;
+                    if self.status.noise != Some(mode) {
+                        self.status.noise = Some(mode);
+                        changed = true;
+                    }
+                    if self.status.noise_raw != Some(raw) {
+                        self.status.noise_raw = Some(raw);
+                        changed = true;
+                    }
+                    return changed;
+                } else if let Ok(raw) = <[u8; 3]>::try_from(params.get(..3).unwrap_or(&[]))
+                    && self.status.noise_raw != Some(raw)
+                {
+                    tracing::debug!("iSUPER: unmapped ANC triple {:02X?}", raw);
+                    self.status.noise_raw = Some(raw);
+                    return true;
+                }
+            }
+            CMD_LDAC => {
+                let Some(on) = parse_bool(params) else { return false };
+                if self.status.ldac != Some(on) {
+                    self.status.ldac = Some(on);
+                    return true;
+                }
+            }
+            CMD_WEAR => {
+                let Some(on) = parse_bool(params) else { return false };
+                if self.status.wear_detection != Some(on) {
+                    self.status.wear_detection = Some(on);
+                    return true;
+                }
+            }
+            CMD_SLEEP => {
+                let Some(on) = parse_bool(params) else { return false };
+                if self.status.sleep_mode != Some(on) {
+                    self.status.sleep_mode = Some(on);
+                    return true;
+                }
+            }
+            CMD_EQ_PRESET => {
+                let Some(preset) = params.first().copied() else { return false };
+                if self.status.eq_preset != Some(preset) {
+                    self.status.eq_preset = Some(preset);
+                    return true;
+                }
+            }
+            CMD_MULTIPOINT | CMD_MULTIPOINT_ALT => {
+                let Some(on) = parse_bool(params) else { return false };
+                if self.status.multipoint != Some(on) {
+                    self.status.multipoint = Some(on);
+                    return true;
+                }
+            }
+            _ => {
+                tracing::debug!("iSUPER: unsolicited block 0x{cmd:02X} {:02X?}", params);
+            }
+        }
+        false
+    }
+
+    fn apply_packet(&mut self, data: &[u8]) -> (bool, Vec<u8>) {
+        let mut changed = false;
+        let mut cmds = Vec::new();
+        for (cmd, params) in blocks(data) {
+            cmds.push(cmd);
+            changed |= self.apply_block(cmd, &params);
+        }
+        (changed, cmds)
+    }
+
+    fn has_anything(&self) -> bool {
+        let s = &self.status;
+        s.left.is_some()
+            || s.right.is_some()
+            || s.case.is_some()
+            || s.noise.is_some()
+            || s.low_latency.is_some()
+            || s.firmware.is_some()
+            || s.ldac.is_some()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Discovered {
+    scan: LeScanResult,
+    mfr: Option<Mfr>,
+    via: &'static str,
+}
+
+fn has_wuqi_uuid(r: &LeScanResult) -> bool {
+    if r.uuids16.iter().any(|&u| u == SERVICE_A001 || u == SERVICE_7033) {
+        return true;
+    }
+    let mut found = false;
+    for data in [&r.adv, &r.scan_rsp] {
+        walk_ad(data, |ty, v| {
+            if !found && matches!(ty, 0x06 | 0x07) {
+                for chunk in v.as_chunks::<16>().0 {
+                    let mut be = [0u8; 16];
+                    for (i, b) in chunk.iter().rev().enumerate() {
+                        be[i] = *b;
+                    }
+                    if matches!(base_uuid16(0, &be), Some(SERVICE_A001 | SERVICE_7033)) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+        });
+    }
+    found
+}
+
+fn via_rank(via: &str) -> u8 {
+    match via {
+        "beacon" => 5,
+        "identity" => 4,
+        "derived_mac" => 3,
+        "wuqi_uuid" => 2,
+        "beacon_passive" => 1,
+        _ => 0,
+    }
+}
+
+/// Selects the best iSUPER/Wuqi advertiser from `list` matching `addr`:
+/// 1. Connectable advert carrying a `0x522C`/`0x521C`/`0x05D6` beacon for `addr` (`"beacon"`)
+/// 2. Connectable RPA whose CTKD/bond identity resolves to `derived` or `addr` (`"identity"`)
+/// 3. Connectable advert at QCY/Wuqi's derived LE address (`classic[5] + 1`) or `addr` (`"derived_mac"`)
+/// 4. Connectable advert exposing Wuqi/QCY service UUID `0xA001` or `0x7033` (`"wuqi_uuid"`)
+/// 5. Passive (non-connectable) advert carrying a matching manufacturer beacon (`"beacon_passive"`)
+fn pick_advert(list: &[LeScanResult], addr: [u8; 6]) -> Option<Discovered> {
+    let derived = derived_le_addr(addr);
+    let mut best: Option<Discovered> = None;
+    for r in list {
+        let mfr = mfr_of(r);
+        let mfr_matches = mfr.as_ref().is_some_and(|m| m.control == addr || m.other == addr);
+        let id_matches = r.identity.is_some_and(|id| id.addr == derived || id.addr == addr);
+        let mac_matches = r.addr.addr == derived || r.addr.addr == addr;
+        let uuid_matches = has_wuqi_uuid(r);
+        let via = if r.connectable && mfr_matches {
+            "beacon"
+        } else if r.connectable && id_matches {
+            "identity"
+        } else if r.connectable && mac_matches {
+            "derived_mac"
+        } else if r.connectable && uuid_matches {
+            "wuqi_uuid"
+        } else if !r.connectable && mfr_matches {
+            "beacon_passive"
+        } else {
+            continue;
+        };
+        best = better_discovered(best, Some(Discovered { scan: r.clone(), mfr, via }));
+        if via == "beacon" {
+            return best;
+        }
+    }
+    best
+}
+
+fn better_discovered(a: Option<Discovered>, b: Option<Discovered>) -> Option<Discovered> {
+    match (a, b) {
+        (Some(x), Some(y)) => {
+            if via_rank(y.via) > via_rank(x.via) {
+                Some(y)
+            } else {
+                Some(x)
+            }
+        }
+        (x, y) => x.or(y),
+    }
+}
+
+/// Scans over BLE for an iSUPER/QCY/Wuqi advertiser matching `addr`
+/// (manufacturer beacon or derived LE MAC), stopping early as soon as a
+/// connectable beacon is seen.
+fn find_advert(
+    host: &BtHost,
+    addr: [u8; 6],
+    window: Duration,
+    log_miss: bool,
+    stop: &AtomicBool,
+) -> Option<Discovered> {
+    if !host.le_ready() && !host.asha_ready() {
+        tracing::info!("iSUPER: Bluetooth LE links are not running (LE Audio/ASHA off)");
+        return None;
+    }
+    if !host.le_scan_start() {
+        tracing::info!("iSUPER: BLE scan could not start");
+        return None;
+    }
+    let deadline = Instant::now() + window;
+    let mut found: Option<Discovered> = None;
+    while Instant::now() < deadline && !stop.load(Ordering::Acquire) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        std::thread::sleep(SCAN_POLL.min(left));
+        if let Some(hit) = pick_advert(&host.le_scan_results(), addr) {
+            let done = hit.via == "beacon";
+            found = better_discovered(found, Some(hit));
+            if done {
+                break;
+            }
+        }
+    }
+    let tail = host.le_scan_stop();
+    let hit = if found.as_ref().is_some_and(|h| h.via == "beacon") {
+        found
+    } else {
+        better_discovered(found, pick_advert(&tail, addr))
+    };
+    if hit.is_none() && log_miss {
+        let mut sorted: Vec<&LeScanResult> = tail.iter().collect();
+        sorted.sort_by_key(|a| std::cmp::Reverse(a.rssi));
+        let seen: Vec<String> = sorted
+            .into_iter()
+            .take(12)
+            .map(|r| {
+                let id = r.identity.map_or_else(String::new, |i| format!(",id={i}"));
+                let name = if r.name.is_empty() { String::new() } else { format!(",name={:?}", r.name) };
+                let uuids = if r.uuids16.is_empty() { String::new() } else { format!(",uuids={:04X?}", r.uuids16) };
+                let mfrs = mfr_summary(r);
+                let mfr = if mfrs.is_empty() { String::new() } else { format!(",mfr={mfrs:?}") };
+                format!(
+                    "{}(t={},conn={},rssi={}{}{}{}{})",
+                    r.addr, r.addr.addr_type, r.connectable, r.rssi, name, uuids, mfr, id
+                )
+            })
+            .collect();
+        tracing::info!(
+            "iSUPER: no BLE match for {} in {} ms ({} advertiser(s), seen={:?})",
+            bt_host::addr_str(&addr),
+            window.as_millis(),
+            tail.len(),
+            seen
+        );
+    }
+    hit
+}
+
+fn push_candidate(out: &mut Vec<(LeAddr, Duration)>, addr: LeAddr, timeout: Duration) {
+    if !out.iter().any(|(existing, _)| *existing == addr) {
+        out.push((addr, timeout));
+    }
+}
+
+/// Builds a deduplicated, ordered list of read-only BLE GATT targets to attempt.
+/// When a beacon was found, prioritizes the seen connectable address, any resolved
+/// identity, QCY/Wuqi derived LE MACs (`classic[5] + 1` as Public then Random),
+/// and fallback classic/secondary addresses. Without a beacon, runs a bounded
+/// direct probe on the derived LE Control MAC (Public then Random).
+fn gatt_candidates(device: [u8; 6], found: Option<&Discovered>) -> Vec<(LeAddr, Duration)> {
+    let mut out = Vec::new();
+    let dev_derived = derived_le_addr(device);
+    let Some(disc) = found else {
+        push_candidate(&mut out, LeAddr { addr: dev_derived, addr_type: LeAddr::PUBLIC }, PROBE_TIMEOUT);
+        push_candidate(&mut out, LeAddr { addr: dev_derived, addr_type: LeAddr::RANDOM }, PROBE_TIMEOUT);
+        return out;
+    };
+
+    if disc.scan.connectable {
+        push_candidate(&mut out, disc.scan.addr, CONNECT_TIMEOUT);
+    }
+    if let Some(id) = disc.scan.identity {
+        push_candidate(&mut out, id, CONNECT_TIMEOUT);
+    }
+    if let Some(mfr) = &disc.mfr {
+        let ctrl_derived = derived_le_addr(mfr.control);
+        push_candidate(&mut out, LeAddr { addr: ctrl_derived, addr_type: LeAddr::PUBLIC }, CONNECT_TIMEOUT);
+        push_candidate(&mut out, LeAddr { addr: ctrl_derived, addr_type: LeAddr::RANDOM }, PROBE_TIMEOUT);
+    }
+    push_candidate(&mut out, LeAddr { addr: dev_derived, addr_type: LeAddr::PUBLIC }, CONNECT_TIMEOUT);
+    push_candidate(&mut out, LeAddr { addr: dev_derived, addr_type: LeAddr::RANDOM }, PROBE_TIMEOUT);
+    push_candidate(&mut out, LeAddr { addr: device, addr_type: LeAddr::PUBLIC }, PROBE_TIMEOUT);
+    if let Some(mfr) = &disc.mfr {
+        push_candidate(&mut out, LeAddr { addr: mfr.control, addr_type: LeAddr::PUBLIC }, PROBE_TIMEOUT);
+        if mfr.other != mfr.control && mfr.other != device {
+            push_candidate(
+                &mut out,
+                LeAddr { addr: derived_le_addr(mfr.other), addr_type: LeAddr::PUBLIC },
+                PROBE_TIMEOUT,
+            );
+        }
+    }
+    out
+}
+
+fn format_service_uuid(s: &bt_host::LeGattService) -> String {
+    if let Some(u16) = base_uuid16(s.uuid16, &s.uuid128) {
+        format!("0x{u16:04X}")
+    } else {
+        s.uuid128.iter().map(|b| format!("{b:02X}")).collect()
+    }
+}
+
+/// An open read-only BLE GATT link to service `0000A001`
+struct GattLink {
+    device: LeDeviceId,
+    write_handle: u16,
+    battery_handle: Option<u16>,
+    version_handle: Option<u16>,
+    touch_handle: Option<u16>,
+    rx: Receiver<Vec<u8>>,
+}
+
+impl GattLink {
+    fn open_addr(host: &BtHost, target: LeAddr, timeout: Duration) -> Result<GattLink, String> {
+        // Strictly read-only: open without SM pairing/encryption so we never push a bond onto earbuds
+        let device = host.le_connect_bare_unsecured(target, "iSUPER", timeout).map_err(|e| e.to_string())?;
+        let services = host.le_services(device);
+        let Some(svc) = services.iter().find(|s| base_uuid16(s.uuid16, &s.uuid128) == Some(SERVICE_A001)) else {
+            let has_7033 = services.iter().any(|s| base_uuid16(s.uuid16, &s.uuid128) == Some(SERVICE_7033));
+            let uuids: Vec<String> = services.iter().map(format_service_uuid).collect();
+            tracing::info!(
+                "iSUPER: GATT service 0x{SERVICE_A001:04X} not found on {}(t={}) (0x{SERVICE_7033:04X}: {has_7033}, services={uuids:?})",
+                target,
+                target.addr_type,
+            );
+            host.le_disconnect(device);
+            return Err(format!("missing 0x{SERVICE_A001:04X}"));
+        };
+        let handle = |wanted: u16| {
+            svc.chars.iter().find(|c| base_uuid16(c.uuid16, &c.uuid128) == Some(wanted)).map(|c| c.value_handle)
+        };
+        let (Some(write_handle), Some(notify_handle)) = (handle(CHAR_WRITE), handle(CHAR_NOTIFY)) else {
+            tracing::info!("iSUPER: control characteristics 0x{CHAR_WRITE:04X}/0x{CHAR_NOTIFY:04X} missing");
+            host.le_disconnect(device);
+            return Err("missing control chars".into());
+        };
+        // Layer 2 rule: subscribe to 00001002 notifications FIRST
+        let rx = match host.le_watch(device, notify_handle) {
+            Ok(rx) => rx,
+            Err(e) => {
+                let sec_hint = if matches!(e, 0x05 | 0x08 | 0x0F) { " (security/encryption required)" } else { "" };
+                tracing::info!("iSUPER: failed to subscribe to 0x{CHAR_NOTIFY:04X} (ATT 0x{e:02X}{sec_hint})");
+                host.le_disconnect(device);
+                return Err(format!("ATT 0x{e:02X}"));
+            }
+        };
+        Ok(GattLink {
+            device,
+            write_handle,
+            battery_handle: handle(CHAR_BATTERY),
+            version_handle: handle(CHAR_VERSION),
+            touch_handle: handle(CHAR_TOUCH),
+            rx,
+        })
+    }
+
+    fn open_candidates(
+        host: &BtHost,
+        device: [u8; 6],
+        found: Option<&Discovered>,
+        has_beacon: bool,
+        stop: &AtomicBool,
+    ) -> Option<GattLink> {
+        if !host.le_ready() && !host.asha_ready() {
+            return None;
+        }
+        let mut errs = Vec::new();
+        for (target, timeout) in gatt_candidates(device, found) {
+            if stop.load(Ordering::Acquire) {
+                return None;
+            }
+            match Self::open_addr(host, target, timeout) {
+                Ok(link) => {
+                    tracing::info!("iSUPER: GATT connected via {}(t={})", target, target.addr_type);
+                    return Some(link);
+                }
+                Err(reason) => {
+                    errs.push(format!("{}(t={}): {reason}", target, target.addr_type));
+                }
+            }
+        }
+        if !stop.load(Ordering::Acquire) && !errs.is_empty() {
+            let fallback = if has_beacon { "beacon-only state" } else { "periodic watch" };
+            tracing::info!("iSUPER: BLE GATT connect failed [{}]; keeping {fallback}", errs.join(", "));
+        }
+        None
+    }
+
+    /// Sends a strictly read-only `0xFE` query frame to `00001001`
+    fn send_query(&self, host: &BtHost, cmd: u8) -> bool {
+        host.le_write_command(self.device, self.write_handle, query_frame(cmd).to_vec()).is_ok()
+    }
+
+    fn close(self, host: &BtHost) {
+        host.le_disconnect(self.device);
+    }
+}
+
+/// Waits for `cmd` on `rx` (applying all arrived blocks into `state`) up to `timeout`.
+/// Returns `Ok(true)` if `cmd` arrived, `Ok(false)` on timeout/stop, `Err(())` if disconnected.
+fn wait_query(
+    rx: &Receiver<Vec<u8>>,
+    cmd: u8,
+    timeout: Duration,
+    stop: &AtomicBool,
+    state: &mut State,
+    changed: &mut bool,
+) -> Result<bool, ()> {
+    let until = Instant::now() + timeout;
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return Ok(false);
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(false);
+        }
+        match rx.recv_timeout(left.min(Duration::from_millis(150))) {
+            Ok(data) => {
+                let (c, cmds) = state.apply_packet(&data);
+                *changed |= c;
+                if cmds.contains(&cmd) {
+                    return Ok(true);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => return Err(()),
+        }
+    }
+}
+
+fn sleep_interruptible(d: Duration, stop: &AtomicBool) -> bool {
+    let until = Instant::now() + d;
+    while Instant::now() < until {
+        if stop.load(Ordering::Acquire) {
+            return false;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        std::thread::sleep(Duration::from_millis(100).min(left));
+    }
+    !stop.load(Ordering::Acquire)
+}
+
+/// Background read-only monitor for iSUPER / QCY / Wuqi earbuds while a
+/// classic A2DP stream runs. Dropping it stops the thread and closes GATT.
+pub struct Session {
+    stop: Arc<AtomicBool>,
+}
+
+impl Session {
+    /// Starts the background read-only state reader for `device`.
+    /// Updates are emitted to `events` as [`ServiceEvent::Buds`].
+    pub fn start(host: Arc<BtHost>, device: [u8; 6], events: Sender<ServiceEvent>) -> Option<Session> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let spawned = std::thread::Builder::new().name("isuper-read".into()).spawn(move || {
+            run(&host, device, &events, &flag);
+        });
+        match spawned {
+            Ok(_) => Some(Session { stop }),
+            Err(e) => {
+                tracing::warn!("iSUPER: could not start read-only monitor thread ({e})");
+                None
+            }
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
+fn log_matched(hit: &Discovered, classic: [u8; 6]) {
+    let derived = derived_le_addr(classic);
+    let mfr_info = hit.mfr.as_ref().map_or_else(
+        || "vendorId=none".to_string(),
+        |m| {
+            format!(
+                "vendorId=0x{:04X}, ctrl={}, other={}",
+                m.vendor_id,
+                bt_host::addr_str(&m.control),
+                bt_host::addr_str(&m.other),
+            )
+        },
+    );
+    tracing::info!(
+        "iSUPER: matched {} (addr={}(t={}), conn={}, derived={}, {})",
+        hit.via,
+        hit.scan.addr,
+        hit.scan.addr.addr_type,
+        hit.scan.connectable,
+        bt_host::addr_str(&derived),
+        mfr_info,
+    );
+}
+
+fn publish_state(events: &Sender<ServiceEvent>, state: &State, published: &mut bool, force_clear: bool) {
+    if force_clear {
+        if *published {
+            let _ = events.send(ServiceEvent::Buds(None));
+            *published = false;
+        }
+        return;
+    }
+    if state.has_anything() {
+        let _ = events.send(ServiceEvent::Buds(Some(state.status.clone())));
+        *published = true;
+    }
+}
+
+/// The read-only `0xFE` queries whose value is still unknown, in the
+/// initial sync's order: a block the earbuds did not answer while the
+/// stream was still settling (wear detection and the EQ preset are the
+/// usual ones) stays missing until it is asked again
+fn missing_queries(s: &BudsStatus) -> Vec<u8> {
+    let mut out = Vec::new();
+    if s.low_latency.is_none() {
+        out.push(CMD_GAME);
+    }
+    if s.noise.is_none() {
+        out.push(CMD_NOISE);
+    }
+    if s.ldac.is_none() {
+        out.push(CMD_LDAC);
+    }
+    if s.wear_detection.is_none() {
+        out.push(CMD_WEAR);
+    }
+    if s.sleep_mode.is_none() {
+        out.push(CMD_SLEEP);
+    }
+    if s.eq_preset.is_none() {
+        out.push(CMD_EQ_PRESET);
+    }
+    if s.multipoint.is_none() {
+        out.push(CMD_MULTIPOINT);
+    }
+    out
+}
+
+fn sync_and_watch(
+    link: &GattLink,
+    host: &BtHost,
+    state: &mut State,
+    events: &Sender<ServiceEvent>,
+    published: &mut bool,
+    stop: &AtomicBool,
+) {
+    tracing::info!("iSUPER: read-only GATT session open on 0x{SERVICE_A001:04X}");
+    let mut changed = state.set_source("gatt");
+
+    // Layer 2: Direct GATT reads (0007 firmware, 0008 real-time batteries, 000D touch)
+    if let Some(h) = link.version_handle
+        && let Ok(v) = host.le_read(link.device, h)
+        && let Some(fw) = parse_version(&v)
+    {
+        tracing::info!("iSUPER: firmware {fw}");
+        changed |= state.set_firmware(fw);
+    }
+    if let Some(h) = link.battery_handle
+        && let Ok(v) = host.le_read(link.device, h)
+        && let Some(b) = parse_battery(&v)
+    {
+        changed |= state.set_batteries(b, "gatt");
+    }
+    if let Some(h) = link.touch_handle
+        && let Ok(v) = host.le_read(link.device, h)
+    {
+        tracing::debug!("iSUPER: touch config (0x{CHAR_TOUCH:04X}): {:02X?}", v);
+    }
+    if changed {
+        publish_state(events, state, published, false);
+        changed = false;
+    }
+
+    // Layer 2: Sequential read-only 0xFE queries
+    let mut link_alive = true;
+    for &cmd in &[CMD_GAME, CMD_NOISE, CMD_LDAC, CMD_WEAR, CMD_SLEEP, CMD_EQ_PRESET, CMD_MULTIPOINT] {
+        if stop.load(Ordering::Acquire) {
+            break;
+        }
+        if !link.send_query(host, cmd) {
+            link_alive = false;
+            break;
+        }
+        if wait_query(&link.rx, cmd, QUERY_TIMEOUT, stop, state, &mut changed).is_err() {
+            link_alive = false;
+            break;
+        }
+        if changed {
+            publish_state(events, state, published, false);
+            changed = false;
+        }
+        if !sleep_interruptible(QUERY_GAP, stop) {
+            break;
+        }
+    }
+    // Fallback multipoint opcode 0x4D only if 0x24 was unanswered (still read-only 0xFE)
+    if link_alive && !stop.load(Ordering::Acquire) && state.status.multipoint.is_none() {
+        if link.send_query(host, CMD_MULTIPOINT_ALT) {
+            if wait_query(&link.rx, CMD_MULTIPOINT_ALT, QUERY_TIMEOUT, stop, state, &mut changed).is_err() {
+                link_alive = false;
+            } else if changed {
+                publish_state(events, state, published, false);
+            }
+        } else {
+            link_alive = false;
+        }
+    }
+    if link_alive {
+        let s = &state.status;
+        tracing::info!(
+            "iSUPER: initial sync (fw={:?}, L={:?}, R={:?}, C={:?}, noise={:?}, game={:?}, ldac={:?}, wear={:?}, sleep={:?}, eq={:?}, multipoint={:?})",
+            s.firmware.as_deref(),
+            s.left.map(|b| b.percent),
+            s.right.map(|b| b.percent),
+            s.case.map(|b| b.percent),
+            s.noise,
+            s.low_latency,
+            s.ldac,
+            s.wear_detection,
+            s.sleep_mode,
+            s.eq_preset,
+            s.multipoint,
+        );
+    }
+
+    // Layer 3: Event-driven sync on 00001002 + 45 s battery poll on 0008
+    let mut next_battery_poll = Instant::now() + BATTERY_POLL;
+    while link_alive && !stop.load(Ordering::Acquire) {
+        match link.rx.recv_timeout(Duration::from_millis(250)) {
+            Ok(data) => {
+                let (c, _) = state.apply_packet(&data);
+                if c {
+                    publish_state(events, state, published, false);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                tracing::info!("iSUPER: GATT link closed (falling back to beacon-only)");
+                break;
+            }
+        }
+        if Instant::now() >= next_battery_poll {
+            next_battery_poll = Instant::now() + BATTERY_POLL;
+            if let Some(h) = link.battery_handle {
+                match host.le_read(link.device, h) {
+                    Ok(v) => {
+                        if let Some(b) = parse_battery(&v)
+                            && state.set_batteries(b, "gatt")
+                        {
+                            publish_state(events, state, published, false);
+                        }
+                    }
+                    Err(_) if !host.le_connected(link.device) => {
+                        tracing::info!("iSUPER: GATT disconnected during battery poll");
+                        break;
+                    }
+                    Err(_) => {}
+                }
+            }
+            // Fill the gaps the initial sync left: re-read the firmware if
+            // it never answered, and re-ask (read-only) only the `0xFE`
+            // queries still unknown, multipoint's fallback included
+            if state.status.firmware.is_none()
+                && let Some(h) = link.version_handle
+                && let Ok(v) = host.le_read(link.device, h)
+                && let Some(fw) = parse_version(&v)
+                && state.set_firmware(fw)
+            {
+                publish_state(events, state, published, false);
+            }
+            let mut fill_changed = false;
+            let mut fill_alive = true;
+            for cmd in missing_queries(&state.status) {
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                if !link.send_query(host, cmd) {
+                    fill_alive = false;
+                    break;
+                }
+                if wait_query(&link.rx, cmd, QUERY_TIMEOUT, stop, state, &mut fill_changed).is_err() {
+                    fill_alive = false;
+                    break;
+                }
+                if fill_changed {
+                    publish_state(events, state, published, false);
+                    fill_changed = false;
+                }
+                if !sleep_interruptible(QUERY_GAP, stop) {
+                    break;
+                }
+            }
+            if fill_alive && !stop.load(Ordering::Acquire) && state.status.multipoint.is_none() {
+                // The fallback opcode, as in the initial sync: asked whenever
+                // multipoint is still unknown after the re-asks above
+                if link.send_query(host, CMD_MULTIPOINT_ALT) {
+                    if wait_query(&link.rx, CMD_MULTIPOINT_ALT, QUERY_TIMEOUT, stop, state, &mut fill_changed).is_err()
+                    {
+                        fill_alive = false;
+                    } else if fill_changed {
+                        publish_state(events, state, published, false);
+                    }
+                } else {
+                    fill_alive = false;
+                }
+            }
+            if !fill_alive {
+                tracing::info!("iSUPER: GATT link closed while filling missing fields (falling back to beacon-only)");
+                break;
+            }
+        }
+    }
+}
+
+fn record_advert(
+    next: Discovered,
+    device: [u8; 6],
+    discovered: &mut Option<Discovered>,
+    state: &mut State,
+    events: &Sender<ServiceEvent>,
+    published: &mut bool,
+) {
+    let is_new = discovered.as_ref().is_none_or(|d| d.scan.addr != next.scan.addr || d.via != next.via);
+    if is_new {
+        log_matched(&next, device);
+    }
+    if let Some(mfr) = &next.mfr
+        && state.set_batteries(mfr.batteries, "beacon")
+    {
+        publish_state(events, state, published, false);
+    }
+    *discovered = Some(next);
+}
+
+fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &AtomicBool) {
+    if !sleep_interruptible(OPEN_DELAY, stop) {
+        return;
+    }
+
+    let mut state = State::new();
+    let mut published = false;
+    let mut discovered: Option<Discovered> = None;
+    let mut pending_link: Option<GattLink> = None;
+    let mut probed_direct = false;
+
+    // Layer 1: Fast initial BLE scan; if silent, immediately probe derived LE MAC before remaining scans
+    if let Some(hit) = find_advert(host, device, SCAN_WINDOW, true, stop) {
+        record_advert(hit, device, &mut discovered, &mut state, events, &mut published);
+    } else if !stop.load(Ordering::Acquire) {
+        tracing::info!("iSUPER: no BLE advert on initial scan; probing derived LE address");
+        pending_link = GattLink::open_candidates(host, device, None, false, stop);
+        probed_direct = true;
+        if pending_link.is_none() {
+            for _ in 1..SCAN_ATTEMPTS {
+                if !sleep_interruptible(SCAN_RETRY_GAP, stop) {
+                    break;
+                }
+                if let Some(hit) = find_advert(host, device, SCAN_WINDOW, true, stop) {
+                    record_advert(hit, device, &mut discovered, &mut state, events, &mut published);
+                    break;
+                }
+            }
+        }
+    }
+
+    // Layer 2 & 3: Multi-target read-only GATT sync + re-scanning retry + periodic open-lid watch
+    let mut fail_opens = 0u32;
+    let mut logged_watch = false;
+    while !stop.load(Ordering::Acquire) {
+        let link = pending_link.take().or_else(|| {
+            if discovered.is_none() && probed_direct {
+                None
+            } else {
+                GattLink::open_candidates(host, device, discovered.as_ref(), state.has_anything(), stop)
+            }
+        });
+        if let Some(link) = link {
+            fail_opens = 0;
+            probed_direct = false;
+            logged_watch = false;
+            sync_and_watch(&link, host, &mut state, events, &mut published, stop);
+            link.close(host);
+            if stop.load(Ordering::Acquire) {
+                break;
+            }
+            if state.has_anything() && state.set_source("beacon") {
+                publish_state(events, &state, &mut published, false);
+            }
+            if !sleep_interruptible(RETRY_GAP, stop) {
+                break;
+            }
+            if let Some(next) = find_advert(host, device, SCAN_WINDOW, true, stop) {
+                record_advert(next, device, &mut discovered, &mut state, events, &mut published);
+            }
+            continue;
+        }
+
+        if discovered.is_some() {
+            fail_opens += 1;
+        }
+        if state.has_anything() && state.set_source("beacon") {
+            publish_state(events, &state, &mut published, false);
+        }
+
+        // While retries remain after seeing an advert, re-scan before re-attempting GATT
+        if discovered.is_some() && fail_opens < MAX_OPENS {
+            if !sleep_interruptible(RETRY_GAP, stop) {
+                break;
+            }
+            if let Some(next) = find_advert(host, device, SCAN_WINDOW, true, stop) {
+                record_advert(next, device, &mut discovered, &mut state, events, &mut published);
+            }
+            continue;
+        }
+
+        if !logged_watch {
+            tracing::info!("iSUPER: entering periodic {}s BLE watch for beacon/case open", BG_SCAN_INTERVAL.as_secs());
+            logged_watch = true;
+        }
+
+        // Low-duty watch loop: catch beacons if case lid opens later, then allow one GATT retry
+        let mut resume_gatt = false;
+        while !stop.load(Ordering::Acquire) {
+            if !sleep_interruptible(BG_SCAN_INTERVAL, stop) {
+                break;
+            }
+            if let Some(next) = find_advert(host, device, BG_SCAN_WINDOW, false, stop) {
+                record_advert(next, device, &mut discovered, &mut state, events, &mut published);
+                resume_gatt = true;
+                break;
+            }
+        }
+        if !resume_gatt {
+            break;
+        }
+    }
+
+    publish_state(events, &state, &mut published, true);
+    tracing::info!("iSUPER: read-only monitor ended");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn query_frames_are_strictly_read_only_fe_requests() {
+        assert_eq!(query_frame(CMD_GAME).as_slice(), hex("FF03FE0109").as_slice());
+        assert_eq!(query_frame(CMD_NOISE).as_slice(), hex("FF03FE0117").as_slice());
+        assert_eq!(query_frame(CMD_LDAC).as_slice(), hex("FF03FE0123").as_slice());
+        assert_eq!(query_frame(CMD_WEAR).as_slice(), hex("FF03FE0106").as_slice());
+        assert_eq!(query_frame(CMD_SLEEP).as_slice(), hex("FF03FE0110").as_slice());
+        assert_eq!(query_frame(CMD_EQ_PRESET).as_slice(), hex("FF03FE011E").as_slice());
+        assert_eq!(query_frame(CMD_MULTIPOINT).as_slice(), hex("FF03FE0124").as_slice());
+        assert_eq!(query_frame(CMD_MULTIPOINT_ALT).as_slice(), hex("FF03FE014D").as_slice());
+    }
+
+    #[test]
+    fn blocks_are_cut_from_the_stream() {
+        assert_eq!(blocks(&hex("FF051703020000")), vec![(0x17, vec![2, 0, 0])]);
+        assert_eq!(blocks(&hex("FF06090101230101")), vec![(0x09, vec![1]), (0x23, vec![1])]);
+        // Junk before the frame is skipped
+        assert_eq!(blocks(&hex("0102FF03090102")), vec![(0x09, vec![2])]);
+    }
+
+    #[test]
+    fn the_recorded_advert_names_the_control_mac_and_company_ids() {
+        // Company 0x522C, payload as recorded from SOUND PRO Ultra; the control
+        // MAC unscrambles to its classic address, box battery reads 62%
+        let payload = hex("5d41ecd16a121c3e1762cc33c49695f9096f33c49696340a");
+        for company in COMPANY_IDS {
+            let [lo, hi] = company.to_le_bytes();
+            let mut adv = vec![1 + 2 + payload.len() as u8, 0xFF, lo, hi];
+            adv.extend(&payload);
+            let m = parse_mfr(&adv).unwrap();
+            assert_eq!(m.company, company);
+            assert_eq!(m.vendor_id, 0x5D41);
+            assert_eq!(m.control, [0xC4, 0x33, 0x96, 0x09, 0xF9, 0x95]);
+            assert_eq!(m.batteries, [bud(0x12), bud(0x1C), bud(0x3E)]);
+        }
+    }
+
+    #[test]
+    fn batteries_versions_booleans_and_anc_modes_parse() {
+        assert_eq!(
+            parse_battery(&[0x20, 0x2A, 0x3A]),
+            Some([
+                BudBattery { percent: 32, charging: false },
+                BudBattery { percent: 42, charging: false },
+                BudBattery { percent: 58, charging: false },
+            ])
+        );
+        assert_eq!(parse_battery(&[0xE1, 0x2A, 0x3A]).unwrap()[0], BudBattery { percent: 97, charging: true });
+        assert_eq!(parse_version(&[3, 0, 9, 3, 0, 9]).as_deref(), Some("3.0.9 / 3.0.9"));
+        assert_eq!(parse_version(&[1, 2, 3]).as_deref(), Some("1.2.3"));
+
+        // QCY boolean polarity: 0x01 = on, 0x02 or 0x00 = off
+        assert_eq!(parse_bool(&[0x01]), Some(true));
+        assert_eq!(parse_bool(&[0x02]), Some(false));
+        assert_eq!(parse_bool(&[0x00]), Some(false));
+        assert_eq!(parse_bool(&[0x05]), None);
+
+        // ANC 0x17 [mode, subScene, noiseValue]
+        assert_eq!(parse_noise(&[0x02, 0x00, 0x00]), Some((NoiseMode::Off, [2, 0, 0])));
+        assert_eq!(parse_noise(&[0x01, 0x01, 0x02]), Some((NoiseMode::NoiseCancellation, [1, 1, 2])));
+        assert_eq!(parse_noise(&[0x01, 0x04, 0x00]), Some((NoiseMode::NoiseCancellation, [1, 4, 0])));
+        assert_eq!(parse_noise(&[0x01, 0x05, 0x00]), Some((NoiseMode::Adaptive, [1, 5, 0])));
+        assert_eq!(parse_noise(&[0x03, 0x00, 0x04]), Some((NoiseMode::Transparency, [3, 0, 4])));
+        assert_eq!(parse_noise(&[0x09, 0x00, 0x00]), None);
+    }
+
+    #[test]
+    fn state_updates_read_only_without_exposing_writable_noise_modes() {
+        let mut st = State::new();
+        assert!(st.status.read_only);
+        assert!(st.status.noise_modes.is_empty());
+
+        let (changed, cmds) = st.apply_packet(&hex("FF051703010500"));
+        assert!(changed);
+        assert_eq!(cmds, vec![CMD_NOISE]);
+        assert_eq!(st.status.noise, Some(NoiseMode::Adaptive));
+        assert_eq!(st.status.noise_raw, Some([1, 5, 0]));
+        assert!(st.status.noise_modes.is_empty(), "read-only buds must never advertise writable noise_modes");
+
+        let (changed, _) = st.apply_packet(&hex("FF06090102230101"));
+        assert!(changed);
+        assert_eq!(st.status.low_latency, Some(false));
+        assert_eq!(st.status.ldac, Some(true));
+
+        assert!(st.apply_block(CMD_WEAR, &[0x01]));
+        assert!(st.apply_block(CMD_SLEEP, &[0x02]));
+        assert!(st.apply_block(CMD_EQ_PRESET, &[0x03]));
+        assert!(st.apply_block(CMD_MULTIPOINT, &[0x01]));
+        assert_eq!(st.status.wear_detection, Some(true));
+        assert_eq!(st.status.sleep_mode, Some(false));
+        assert_eq!(st.status.eq_preset, Some(3));
+        assert_eq!(st.status.multipoint, Some(true));
+    }
+
+    #[test]
+    fn missing_queries_are_only_the_unanswered_fields_in_sync_order() {
+        // Nothing known yet: every query, in the initial sync's order
+        let fresh = BudsStatus { read_only: true, ..Default::default() };
+        assert_eq!(
+            missing_queries(&fresh),
+            vec![CMD_GAME, CMD_NOISE, CMD_LDAC, CMD_WEAR, CMD_SLEEP, CMD_EQ_PRESET, CMD_MULTIPOINT]
+        );
+        // Answered fields drop out; the gaps (wear, EQ here) stay for the re-ask
+        let mut st = State::new();
+        st.apply_packet(&hex("FF06090102230101")); // game off, LDAC on
+        st.apply_packet(&hex("FF051703010500")); // adaptive ANC
+        st.apply_block(CMD_SLEEP, &[0x02]);
+        st.apply_block(CMD_MULTIPOINT, &[0x01]);
+        assert_eq!(missing_queries(&st.status), vec![CMD_WEAR, CMD_EQ_PRESET]);
+        // Everything reported: nothing left to ask
+        st.apply_block(CMD_WEAR, &[0x01]);
+        st.apply_block(CMD_EQ_PRESET, &[0x02]);
+        assert!(missing_queries(&st.status).is_empty());
+    }
+
+    #[test]
+    fn wait_query_returns_err_immediately_when_channel_disconnects() {
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        drop(tx);
+        let stop = AtomicBool::new(false);
+        let mut st = State::new();
+        let mut changed = false;
+        let start = Instant::now();
+        assert_eq!(wait_query(&rx, CMD_GAME, Duration::from_secs(5), &stop, &mut st, &mut changed), Err(()));
+        assert!(start.elapsed() < Duration::from_millis(200));
+    }
+
+    #[test]
+    fn derived_le_addr_increments_last_octet_with_wrap() {
+        assert_eq!(derived_le_addr([0xC4, 0x33, 0x96, 0x09, 0xF9, 0x95]), [0xC4, 0x33, 0x96, 0x09, 0xF9, 0x96]);
+        assert_eq!(derived_le_addr([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]), [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x00]);
+    }
+
+    #[test]
+    fn base_uuid16_matches_16bit_and_bluetooth_base_128bit() {
+        assert_eq!(base_uuid16(0xA001, &[0; 16]), Some(0xA001));
+        let full_a001 =
+            [0x00, 0x00, 0xA0, 0x01, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB];
+        assert_eq!(base_uuid16(0, &full_a001), Some(0xA001));
+        let full_1002 =
+            [0x00, 0x00, 0x10, 0x02, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB];
+        assert_eq!(base_uuid16(0, &full_1002), Some(0x1002));
+        let custom = [0x12, 0x34, 0xA0, 0x01, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB];
+        assert_eq!(base_uuid16(0, &custom), None);
+    }
+
+    #[test]
+    fn lists_wuqi_service_matches_case_insensitively() {
+        let rec = |class: &str| bt_host::SdpRecord { classes: vec![class.into()], ..Default::default() };
+        assert!(lists_wuqi_service(&[rec("00007033-0000-1000-8000-00805F9B34FB")]));
+        assert!(lists_wuqi_service(&[rec(WUQI_SDP_SERVICE)]));
+        assert!(!lists_wuqi_service(&[rec("0000110b-0000-1000-8000-00805f9b34fb")]));
+    }
+
+    #[test]
+    fn pick_advert_prioritizes_connectable_beacon_then_derived_mac_then_passive() {
+        let classic = [0xC4, 0x33, 0x96, 0x09, 0xF9, 0x95];
+        let derived = derived_le_addr(classic);
+        let payload = hex("5d41ecd16a121c3e1762cc33c49695f9096f33c49696340a");
+        let mut adv = vec![1 + 2 + payload.len() as u8, 0xFF, 0x2C, 0x52];
+        adv.extend(&payload);
+
+        let passive_beacon = LeScanResult {
+            addr: bt_host::LeAddr { addr: [1, 2, 3, 4, 5, 6], addr_type: 0 },
+            connectable: false,
+            adv: adv.clone(),
+            ..LeScanResult::default()
+        };
+        let derived_only = LeScanResult {
+            addr: bt_host::LeAddr { addr: derived, addr_type: 0 },
+            connectable: true,
+            ..LeScanResult::default()
+        };
+        let conn_beacon = LeScanResult {
+            addr: bt_host::LeAddr { addr: derived, addr_type: 0 },
+            connectable: true,
+            adv,
+            ..LeScanResult::default()
+        };
+
+        assert_eq!(pick_advert(std::slice::from_ref(&passive_beacon), classic).unwrap().via, "beacon_passive");
+        assert_eq!(pick_advert(&[passive_beacon.clone(), derived_only.clone()], classic).unwrap().via, "derived_mac");
+        let top = pick_advert(&[passive_beacon.clone(), derived_only, conn_beacon], classic).unwrap();
+        assert_eq!(top.via, "beacon");
+        assert!(top.mfr.is_some());
+
+        let rpa_identity = LeScanResult {
+            addr: bt_host::LeAddr { addr: [0x51, 0x22, 0x33, 0x44, 0x55, 0x66], addr_type: 1 },
+            identity: Some(bt_host::LeAddr { addr: derived, addr_type: 0 }),
+            connectable: true,
+            ..LeScanResult::default()
+        };
+        let uuid_only = LeScanResult {
+            addr: bt_host::LeAddr { addr: [0x61, 0x22, 0x33, 0x44, 0x55, 0x66], addr_type: 1 },
+            uuids16: vec![SERVICE_A001],
+            connectable: true,
+            ..LeScanResult::default()
+        };
+        let uuid128_only = LeScanResult {
+            addr: bt_host::LeAddr { addr: [0x71, 0x22, 0x33, 0x44, 0x55, 0x66], addr_type: 1 },
+            adv: hex("1107FB349B5F800000800010000001A00000"),
+            connectable: true,
+            ..LeScanResult::default()
+        };
+        assert_eq!(pick_advert(std::slice::from_ref(&uuid_only), classic).unwrap().via, "wuqi_uuid");
+        assert_eq!(pick_advert(std::slice::from_ref(&uuid128_only), classic).unwrap().via, "wuqi_uuid");
+        assert_eq!(pick_advert(&[passive_beacon, uuid_only, rpa_identity], classic).unwrap().via, "identity");
+    }
+
+    #[test]
+    fn gatt_candidates_include_derived_public_random_and_dedup() {
+        let classic = [0xC4, 0x33, 0x96, 0x09, 0xF9, 0x95];
+        let derived = derived_le_addr(classic);
+
+        // Without an advert: bounded direct probe on derived Public then Random
+        let probe: Vec<LeAddr> = gatt_candidates(classic, None).into_iter().map(|(a, _)| a).collect();
+        assert_eq!(
+            probe,
+            vec![
+                LeAddr { addr: derived, addr_type: LeAddr::PUBLIC },
+                LeAddr { addr: derived, addr_type: LeAddr::RANDOM },
+            ]
+        );
+
+        // With a connectable Random beacon (e.g. RPA) + 0x522C mfr:
+        let rpa = LeAddr { addr: [0x51, 0x22, 0x33, 0x44, 0x55, 0x66], addr_type: LeAddr::RANDOM };
+        let mfr = Mfr {
+            company: 0x522C,
+            vendor_id: 0x5D41,
+            batteries: [bud(50), bud(50), bud(80)],
+            control: classic,
+            other: [0xC4, 0x33, 0x96, 0x0A, 0x34, 0x96],
+        };
+        let disc = Discovered {
+            scan: LeScanResult { addr: rpa, connectable: true, ..LeScanResult::default() },
+            mfr: Some(mfr.clone()),
+            via: "beacon",
+        };
+        let addrs: Vec<LeAddr> = gatt_candidates(classic, Some(&disc)).into_iter().map(|(a, _)| a).collect();
+        assert_eq!(
+            addrs,
+            vec![
+                rpa,
+                LeAddr { addr: derived, addr_type: LeAddr::PUBLIC },
+                LeAddr { addr: derived, addr_type: LeAddr::RANDOM },
+                LeAddr { addr: classic, addr_type: LeAddr::PUBLIC },
+                LeAddr { addr: [0xC4, 0x33, 0x96, 0x0A, 0x34, 0x97], addr_type: LeAddr::PUBLIC },
+            ]
+        );
+
+        // Passive beacon skips non-connectable scan.addr while keeping derived fallbacks
+        let passive = Discovered {
+            scan: LeScanResult { addr: rpa, connectable: false, ..LeScanResult::default() },
+            mfr: Some(mfr),
+            via: "beacon_passive",
+        };
+        let passive_addrs: Vec<LeAddr> = gatt_candidates(classic, Some(&passive)).into_iter().map(|(a, _)| a).collect();
+        assert!(!passive_addrs.contains(&rpa));
+        assert_eq!(passive_addrs[0], LeAddr { addr: derived, addr_type: LeAddr::PUBLIC });
+    }
+}

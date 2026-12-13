@@ -595,6 +595,7 @@ fn earbuds_show_each_bud_and_their_noise_control() {
         noise_modes: vec![NoiseMode::Off, NoiseMode::NoiseCancellation, NoiseMode::Transparency],
         ear: Vec::new(),
         low_latency: None,
+        ..BudsStatus::default()
     });
     let parts = bud_parts(&s);
     assert_eq!(parts.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), ["Left", "Right"]);
@@ -613,4 +614,41 @@ fn earbuds_show_each_bud_and_their_noise_control() {
     b.right = None;
     b.case = level(30, false);
     assert!(bud_parts(&s).is_empty());
+}
+
+#[test]
+fn read_only_earbuds_never_offer_writable_controls() {
+    use ipc::{BudBattery, BudsStatus, NoiseMode};
+    let s = StreamStatus {
+        state: StreamState::Streaming,
+        buds: Some(BudsStatus {
+            left: Some(BudBattery { percent: 85, charging: false }),
+            right: Some(BudBattery { percent: 90, charging: false }),
+            case: Some(BudBattery { percent: 62, charging: false }),
+            noise: Some(NoiseMode::Adaptive),
+            noise_modes: vec![NoiseMode::Off, NoiseMode::Adaptive],
+            low_latency: Some(false),
+            read_only: true,
+            firmware: Some("3.0.9 / 3.0.9".into()),
+            ldac: Some(true),
+            wear_detection: Some(true),
+            sleep_mode: Some(false),
+            multipoint: Some(true),
+            eq_preset: Some(2),
+            noise_raw: Some([1, 5, 0]),
+            source: Some("gatt".into()),
+            ..BudsStatus::default()
+        }),
+        ..StreamStatus::default()
+    };
+    assert_eq!(noise_choices(&s), (Vec::new(), None));
+    assert_eq!(noise_readonly(&s).as_deref(), Some("Adaptive"));
+    assert_eq!(low_latency(&s), None);
+    assert_eq!(low_latency_readonly(&s), Some(false));
+    let details = bud_details(&s);
+    assert!(details.iter().any(|d| d.contains("LDAC")));
+    assert!(details.iter().any(|d| d.contains("3.0.9 / 3.0.9")));
+    // The read source and the raw ANC triple stay visible, not dropped
+    assert!(details.iter().any(|d| d == "GATT"));
+    assert!(details.iter().any(|d| d == "ANC 1/5/0"));
 }

@@ -17,7 +17,7 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Div, FontFeatures, FontWeight, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, SharedString, Styled as _, div, px, relative, rgba,
 };
-use ipc::StreamState;
+use ipc::{BudBattery, BudsStatus, NoiseMode, StreamState, StreamStatus};
 use ui_model::i18n::t;
 
 use crate::theme;
@@ -26,14 +26,46 @@ use crate::window as island_window;
 const TEXT: u32 = 0xF3F7FBFF;
 const MUTED: u32 = 0x94A1B5FF;
 const ACCENT: u32 = 0x67E8F9FF;
+const ACCENT_PILL: u32 = 0x67E8F922;
 const GOOD: u32 = 0x34D399FF;
 const WARN: u32 = 0xFBBF24FF;
 const BAD: u32 = 0xF87171FF;
 const PILL: u32 = 0xFFFFFF12;
 
+/// Whether the expanded card currently shows the compact earbuds strip
+/// (per-bud battery, ANC mode, or Game Mode in either state)
+pub fn has_buds_strip(cx: &App) -> bool {
+    let Some(s) = crate::state::snapshot(cx) else { return false };
+    has_buds_strip_for(s.stream.buds.as_ref(), &s.settings.island_metrics)
+}
+
+fn has_buds_strip_for(buds: Option<&BudsStatus>, metrics: &[String]) -> bool {
+    let Some(b) = buds else { return false };
+    let show_battery = metrics.iter().any(|m| m == "battery") && (b.left.is_some() || b.right.is_some());
+    show_battery || b.noise.is_some() || b.low_latency.is_some()
+}
+
+/// The earbuds' read-only detail items (LDAC, wear, sleep, multipoint, EQ
+/// preset, firmware, read source, raw ANC) as the shared model words them:
+/// the snapshot carries them on `BudsStatus`, the model's list is keyed on
+/// the whole stream status, so it is handed a status holding just these buds
+fn bud_detail_items(b: &BudsStatus) -> Vec<String> {
+    ui_model::view::stream::bud_details(&StreamStatus { buds: Some(b.clone()), ..StreamStatus::default() })
+}
+
+/// Whether the expanded card currently shows the earbuds' detail row
+pub fn has_buds_details(cx: &App) -> bool {
+    let Some(s) = crate::state::snapshot(cx) else { return false };
+    s.stream.buds.as_ref().is_some_and(|b| has_buds_details_for(b))
+}
+
+fn has_buds_details_for(b: &BudsStatus) -> bool {
+    !bud_detail_items(b).is_empty()
+}
+
 /// The island's page, folded or expanded
 pub fn view(cx: &mut App) -> AnyElement {
-    let (state, bitrate, codec, battery, profile, metrics, source_text, mic_muted) = {
+    let (state, bitrate, codec, battery, buds, profile, metrics, source_text, mic_muted) = {
         match crate::state::snapshot(cx) {
             Some(s) => {
                 // Where the audio comes from: the captured app, else the
@@ -49,18 +81,20 @@ pub fn view(cx: &mut App) -> AnyElement {
                 let active = s.stream.profile.clone().or_else(|| s.active_profile.clone());
                 let mic_muted =
                     s.profiles.iter().find(|p| Some(&p.name) == active.as_ref()).map(|p| p.mic_muted).unwrap_or(false);
+                let effective_battery = s.stream.buds.as_ref().and_then(ipc::buds_level).or(s.stream.battery);
                 (
                     s.stream.state,
                     s.stream.info.as_ref().map(|i| i.bitrate_kbps).unwrap_or(0),
                     s.stream.info.as_ref().map(|i| i.codec.clone()).unwrap_or_default(),
-                    s.stream.battery,
+                    effective_battery,
+                    s.stream.buds.clone(),
                     s.stream.profile.clone().or_else(|| s.active_profile.clone()).unwrap_or_default(),
                     s.settings.island_metrics.clone(),
                     source_text,
                     mic_muted,
                 )
             }
-            None => (StreamState::Idle, 0, String::new(), None, String::new(), Vec::new(), None, false),
+            None => (StreamState::Idle, 0, String::new(), None, None, String::new(), Vec::new(), None, false),
         }
     };
     // Profile names carry their codec as a suffix ("EarFun | LDAC"): the
@@ -195,13 +229,28 @@ pub fn view(cx: &mut App) -> AnyElement {
         })
         .when(on("codec") && !codec.is_empty(), |d| d.child(codec_badge(codec_text)));
 
+    // Compact read-only earbuds strip: L/R/C battery on the left, ANC mode and
+    // Game Mode (either state) on the right; under it, the earbuds' other
+    // reported details (LDAC, wear, sleep, multipoint, EQ preset, firmware,
+    // read source, raw ANC) in one wrapping muted line — every value the
+    // earbuds report, as on Home, just smaller.
+    let show_bud_batteries = on("battery") && buds.as_ref().is_some_and(|b| b.left.is_some() || b.right.is_some());
+    let buds_row =
+        buds.as_ref().filter(|b| has_buds_strip_for(Some(b), &metrics)).map(|b| buds_strip(b, show_bud_batteries));
+    let buds_details_row = buds.as_ref().filter(|b| has_buds_details_for(b)).map(|b| bud_details_row(b));
+
     // The footer's line: where the audio comes from on the left; latency,
-    // loss share and the battery (with its time left) on the right
+    // loss share and the battery (with its time left) on the right.
+    // When per-bud L/R/C battery is already shown in buds_row, skip duplicating
+    // the single percentage cell and show only the time-left estimate if known.
     let latency = crate::state::latency_ms(cx);
     let loss = crate::state::loss_percent(cx);
     let battery_left = battery.and_then(|_| crate::state::battery_minutes_left(cx)).map(battery_left_text);
+    let show_footer_battery = on("battery") && battery.is_some() && !show_bud_batteries;
+    let show_footer_left_only = on("battery") && show_bud_batteries && battery_left.is_some();
     let show_footer = source_text.is_some()
-        || (on("battery") && battery.is_some())
+        || show_footer_battery
+        || show_footer_left_only
         || (on("latency") && latency.is_some())
         || (on("loss") && loss.is_some());
     let footer = div()
@@ -226,7 +275,8 @@ pub fn view(cx: &mut App) -> AnyElement {
                     let v = loss.unwrap();
                     d.child(text(format!("{v:.1}%"), 10., if v >= 1. { WARN } else { MUTED }))
                 })
-                .when(on("battery") && battery.is_some(), |d| {
+                .when(show_footer_left_only, |d| d.child(text(battery_left.clone().unwrap_or_default(), 10., MUTED)))
+                .when(show_footer_battery, |d| {
                     let label: SharedString = match &battery_left {
                         Some(left) => format!("{} · {}", battery_text, left).into(),
                         None => battery_text.clone(),
@@ -273,6 +323,8 @@ pub fn view(cx: &mut App) -> AnyElement {
         .gap(px(7.))
         .child(header)
         .child(body)
+        .when_some(buds_row, |d, row| d.child(row))
+        .when_some(buds_details_row, |d, row| d.child(row))
         .when(show_footer, |d| d.child(footer))
         // A live activity's last moments, counting down: the bar empties
         // as the card folds itself back (312 - 2*16 of card padding)
@@ -474,17 +526,105 @@ fn codec_badge(codec: SharedString) -> Div {
         .child(text(codec, 10., TEXT).font_weight(FontWeight::SEMIBOLD))
 }
 
-/// A battery chip: the percentage and a small cell that fills with it. Shown
-/// only with a level: an unknown battery is no badge at all, not a placeholder
-fn battery_cell(level: u8, label: SharedString) -> Div {
+fn battery_color(level: u8) -> u32 {
     let level = level.min(100);
-    let color = if level <= 20 {
+    if level <= 20 {
         BAD
     } else if level <= 40 {
         WARN
     } else {
         GOOD
-    };
+    }
+}
+
+/// Compact localized ANC label for the island's earbuds strip
+fn anc_label(mode: NoiseMode) -> String {
+    match mode {
+        NoiseMode::Off => t("island.anc_off"),
+        NoiseMode::NoiseCancellation => t("island.anc_on"),
+        NoiseMode::Transparency => t("island.anc_transparency"),
+        NoiseMode::Adaptive => t("island.anc_adaptive"),
+    }
+}
+
+/// One compact bud battery item (`L 85%`, with a tiny green charging dot when charging)
+fn bud_item(side: &'static str, b: BudBattery) -> Div {
+    let level = b.percent.min(100);
+    let pct_color = if level <= 40 { battery_color(level) } else { TEXT };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(3.))
+        .child(text(side, 9.5, MUTED).font_weight(FontWeight::MEDIUM))
+        .child(text(format!("{level}%"), 9.5, pct_color).font_weight(FontWeight::MEDIUM))
+        .when(b.charging, |d| d.child(div().w(px(4.)).h(px(4.)).rounded_full().bg(rgba(GOOD))))
+}
+
+/// Compact read-only pill for ANC mode or active Game Mode
+fn status_chip(label: String, highlight: bool) -> Div {
+    let (bg, fg) = if highlight { (ACCENT_PILL, ACCENT) } else { (PILL, TEXT) };
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(1.5))
+        .rounded(px(999.))
+        .bg(rgba(bg))
+        .child(text(label, 9.5, fg).font_weight(FontWeight::MEDIUM))
+}
+
+/// The expanded card's slim earbuds strip (18 px): L/R/C battery on the left,
+/// ANC mode and active Game Mode on the right (strictly read-only)
+fn buds_strip(b: &BudsStatus, show_battery: bool) -> Div {
+    let mut left_group = div().flex().items_center().gap(px(7.));
+    if show_battery {
+        if let Some(left) = b.left {
+            left_group = left_group.child(bud_item("L", left));
+        }
+        if let Some(right) = b.right {
+            left_group = left_group.child(bud_item("R", right));
+        }
+        if let Some(case) = b.case {
+            left_group = left_group.child(bud_item("C", case));
+        }
+    }
+    let mut right_group = div().flex().items_center().gap(px(5.));
+    if let Some(mode) = b.noise {
+        right_group = right_group.child(status_chip(anc_label(mode), false));
+    }
+    // Game Mode in either state: off is a value too, not an absence
+    if let Some(on) = b.low_latency {
+        let label = format!("{} {}", t("island.game_mode"), t(if on { "ui.home.bud_on" } else { "ui.home.bud_off" }));
+        right_group = right_group.child(status_chip(label, on));
+    }
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .gap(px(6.))
+        .h(px(18.))
+        .child(left_group)
+        .child(right_group)
+}
+
+/// The earbuds' read-only details as one wrapping muted line under the
+/// strip; the window budgets extra height for it while it shows
+/// (`has_buds_details`), as it does for the strip itself
+fn bud_details_row(b: &BudsStatus) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(7.))
+        .gap_y(px(2.))
+        .children(bud_detail_items(b).into_iter().map(|item| text(item, 9.5, MUTED)))
+}
+
+/// A battery chip: the percentage and a small cell that fills with it. Shown
+/// only with a level: an unknown battery is no badge at all, not a placeholder
+fn battery_cell(level: u8, label: SharedString) -> Div {
+    let level = level.min(100);
+    let color = battery_color(level);
     // A faint track instead of an outline: the fill is the level, the track
     // is where it has not reached yet
     let cell = div().w(px(16.)).h(px(8.)).p(px(1.5)).rounded(px(2.5)).bg(rgba(0xFFFFFF14));
@@ -515,7 +655,9 @@ fn graph(samples: &[u32], peak: f64, gap: f32) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{graph_stats, profile_label};
+    use ipc::{BudBattery, BudsStatus, NoiseMode};
+
+    use super::{anc_label, graph_stats, has_buds_details_for, has_buds_strip_for, profile_label};
 
     #[test]
     fn the_codec_suffix_comes_off_the_header_name() {
@@ -535,5 +677,42 @@ mod tests {
         assert_eq!(graph_stats(&[0, 0]), None);
         assert_eq!(graph_stats(&[]), None);
         assert_eq!(graph_stats(&[500]), Some((500, 500, 500)));
+    }
+
+    #[test]
+    fn buds_strip_shows_only_for_key_earbud_states() {
+        let with_bat = vec!["battery".to_owned()];
+        let no_bat: Vec<String> = Vec::new();
+        assert!(!has_buds_strip_for(None, &with_bat));
+        // Secondary-only fields (FW, EQ, Sleep, Wear) make no strip, but they
+        // do make the details row under it: every reported value shows
+        let secondary_only = BudsStatus {
+            firmware: Some("3.0.9".into()),
+            eq_preset: Some(2),
+            sleep_mode: Some(false),
+            wear_detection: Some(true),
+            read_only: true,
+            ..Default::default()
+        };
+        assert!(!has_buds_strip_for(Some(&secondary_only), &with_bat));
+        assert!(has_buds_details_for(&secondary_only));
+        assert!(!has_buds_details_for(&BudsStatus::default()));
+        // Per-bud battery shows when battery metric is on
+        let with_buds = BudsStatus {
+            left: Some(BudBattery { percent: 85, charging: false }),
+            right: Some(BudBattery { percent: 90, charging: false }),
+            ..Default::default()
+        };
+        assert!(has_buds_strip_for(Some(&with_buds), &with_bat));
+        assert!(!has_buds_strip_for(Some(&with_buds), &no_bat));
+        // ANC or Game Mode in either state always shows even if battery metric is hidden
+        let anc = BudsStatus { noise: Some(NoiseMode::Adaptive), ..Default::default() };
+        assert!(has_buds_strip_for(Some(&anc), &no_bat));
+        let game = BudsStatus { low_latency: Some(true), ..Default::default() };
+        assert!(has_buds_strip_for(Some(&game), &no_bat));
+        let game_off = BudsStatus { low_latency: Some(false), ..Default::default() };
+        assert!(has_buds_strip_for(Some(&game_off), &no_bat));
+        assert!(!anc_label(NoiseMode::NoiseCancellation).is_empty());
+        assert!(!anc_label(NoiseMode::Adaptive).is_empty());
     }
 }

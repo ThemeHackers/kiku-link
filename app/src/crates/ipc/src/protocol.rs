@@ -113,6 +113,25 @@ pub enum DriverKind {
     None,
 }
 
+/// An adapter with a saved WinUSB driver backup (`adapters/driver`),
+/// plugged in right now or not
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct RecordedDriver {
+    pub instance_id: String,
+    /// The adapter's name while it is plugged in (its device tail when not)
+    pub name: String,
+    /// The recorded driver's service ("BTHUSB"), empty while unknown
+    #[serde(default)]
+    pub driver_service: String,
+    /// The recorded driver's version, empty while unknown
+    #[serde(default)]
+    pub driver_version: String,
+    /// When the backup was saved (unix seconds), 0 while unknown
+    #[serde(default)]
+    pub saved_unix: u32,
+    /// Plugged in right now: its driver can be restored from the list
+    pub present: bool,
+}
 /// A USB Bluetooth adapter
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 
@@ -1060,10 +1079,45 @@ pub struct BudsStatus {
     #[serde(default)]
     pub ear: Vec<EarState>,
     /// Low latency (Huawei earbuds) on or off; None: not offered.
-    /// stream.set_earbuds_low_latency changes it.
+    /// stream.set_earbuds_low_latency changes it (unless `read_only` is set).
     #[serde(default)]
     #[ts(optional = nullable)]
     pub low_latency: Option<bool>,
+    /// True when the earbuds' status is read-only (no write controls shown in the UI)
+    #[serde(default)]
+    pub read_only: bool,
+    /// Firmware version reported by the earbuds' own service (e.g. "3.0.9 / 3.0.9")
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub firmware: Option<String>,
+    /// LDAC switch state reported by the earbuds (read-only)
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub ldac: Option<bool>,
+    /// In-ear / wear detection state reported by the earbuds (read-only)
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub wear_detection: Option<bool>,
+    /// Sleep mode state reported by the earbuds (read-only)
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub sleep_mode: Option<bool>,
+    /// Multipoint state reported by the earbuds (read-only)
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub multipoint: Option<bool>,
+    /// Active EQ preset index reported by the earbuds (read-only)
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub eq_preset: Option<u8>,
+    /// Raw ANC triple `[mode, sub_scene, noise_value]` (read-only diagnostics)
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub noise_raw: Option<[u8; 3]>,
+    /// How the status was read ("beacon" = passive BLE advert, "gatt" = live GATT link)
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub source: Option<String>,
 }
 
 /// The lowest bud's battery (the one the app shows as the device's)
@@ -1674,6 +1728,31 @@ pub struct Profile {
     /// Stereo L/R pan balance, mono downmix, and L/R channel swap
     #[serde(default)]
     pub channel_balance: ChannelBalance,
+    /// Soft volume fade-in after extended silence or connect
+    #[serde(default)]
+    pub volume_ramp: VolumeRamp,
+}
+
+/// Smooth fade-in from a gentler level after extended silence or initial connect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct VolumeRamp {
+    /// Enable soft volume ramp after silence
+    pub enabled: bool,
+    /// Continuous silence duration in seconds (5..=3600) before arming; default 30
+    pub idle_seconds: u16,
+    /// Smooth ramp duration in milliseconds (500..=30000); default 3000
+    pub ramp_ms: u16,
+    /// Perceived start level percent (0..=90) when resuming; default 10
+    pub start_percent: u8,
+    /// Also arm once when connecting headphones
+    pub arm_on_connect: bool,
+}
+
+impl Default for VolumeRamp {
+    fn default() -> Self {
+        Self { enabled: false, idle_seconds: 30, ramp_ms: 3000, start_percent: 10, arm_on_connect: true }
+    }
 }
 
 /// Stereo balance, mono downmix, and channel swap per device profile.
@@ -3907,6 +3986,12 @@ pub enum Method {
     /// previous Windows driver in a single UAC prompt -> AdapterInfo[]
     #[serde(rename = "adapter.restore_recorded")]
     AdapterRestoreRecorded,
+    /// -> RecordedDriver[]: every saved driver backup, plugged in or not
+    #[serde(rename = "adapter.recorded_list")]
+    AdapterRecordedList,
+    /// Deletes one saved driver backup (the adapter keeps its current driver)
+    #[serde(rename = "adapter.forget_recorded")]
+    AdapterForgetRecorded { instance_id: String },
     /// Repairs what AdapterInfo::health names (UAC prompt) -> AdapterInfo[]
     /// (feature "adapter_repair"). `remove_packages`: for remove_packages
     /// (needed) and move_driver (optional), the generated driver packages
@@ -4300,6 +4385,14 @@ pub enum Method {
         #[serde(default)]
         name: Option<String>,
         channel_balance: ChannelBalance,
+    },
+    /// Sets a profile's soft volume ramp live -> Profile
+    #[serde(rename = "profile.set_volume_ramp")]
+    ProfileSetVolumeRamp {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        name: Option<String>,
+        volume_ramp: VolumeRamp,
     },
     /// Opens an outbound `.pklg` Named Pipe for live Wireshark packet capture -> String
     #[serde(rename = "diag.hci_pipe_start")]
@@ -6160,6 +6253,13 @@ mod tests {
         let bal = ChannelBalance { balance: -25, mono: true, swap_lr: true };
         let req = Method::ProfileSetChannelBalance { name: Some("Headphones".into()), channel_balance: bal };
         assert_eq!(m(serde_json::to_value(&req).unwrap()), req);
+        let ramp: VolumeRamp = serde_json::from_value(serde_json::json!({"enabled": true})).unwrap();
+        assert_eq!(
+            ramp,
+            VolumeRamp { enabled: true, idle_seconds: 30, ramp_ms: 3000, start_percent: 10, arm_on_connect: true }
+        );
+        let req_ramp = Method::ProfileSetVolumeRamp { name: None, volume_ramp: ramp };
+        assert_eq!(m(serde_json::to_value(&req_ramp).unwrap()), req_ramp);
         assert_eq!(
             m(serde_json::json!({"method": "secondary.start", "params": {"profile": "P", "adapter_id": "USB\\1"}})),
             Method::SecondaryStart { profile: "P".into(), adapter_id: "USB\\1".into() }

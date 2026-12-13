@@ -728,6 +728,8 @@ pub struct LeEncoder {
     balance: Option<crate::balance::BalanceProcessor>,
     /// The broadcast's volume, last before resampling; None: none
     gain: Option<crate::gain::GainRamp>,
+    /// Soft volume ramp after extended silence or connect; None: off
+    volume_ramp: Option<crate::volume_ramp::VolumeRampProcessor>,
     /// A round's copy for Developer > Measurements (grown once while used)
     measured: Vec<u8>,
 }
@@ -869,6 +871,7 @@ impl LeEncoder {
             measured: Vec::new(),
             balance: None,
             gain: None,
+            volume_ramp: None,
         })
     }
 
@@ -1004,6 +1007,11 @@ impl LeEncoder {
         self
     }
 
+    pub fn with_volume_ramp(mut self, handle: crate::volume_ramp::VolumeRampHandle) -> LeEncoder {
+        self.volume_ramp = Some(crate::volume_ramp::VolumeRampProcessor::new(handle, self.input.sample_rate));
+        self
+    }
+
     pub fn layout(&self) -> &SduLayout {
         &self.frame.layout
     }
@@ -1076,7 +1084,10 @@ impl LeEncoder {
         if let Some(g) = self.gain.as_mut() {
             g.refresh();
         }
-        let Self { mix, mixer, stereo, resampler, frame, eq, eq_buf, xf, balance, gain, .. } = self;
+        if let Some(r) = self.volume_ramp.as_mut() {
+            r.refresh();
+        }
+        let Self { mix, mixer, stereo, resampler, frame, eq, eq_buf, xf, balance, gain, volume_ramp, .. } = self;
         let lanes = mix.lanes();
         if eq_on || xf_on || out_eq_on {
             // In blocks: mixed to the lanes, through the crossfeed and
@@ -1121,6 +1132,9 @@ impl LeEncoder {
                     if let Some(g) = gain.as_mut() {
                         g.apply(&mut all);
                     }
+                    if let Some(r) = volume_ramp.as_mut() {
+                        r.apply_frame(&mut all[..lanes]);
+                    }
                     resampler.process_frame(&all, &mut |s| frame.add(s, sink));
                 }
                 f0 += n;
@@ -1147,6 +1161,9 @@ impl LeEncoder {
                 if let Some(g) = gain.as_mut() {
                     g.apply(&mut s);
                 }
+                if let Some(r) = volume_ramp.as_mut() {
+                    r.apply_frame(&mut s[..lanes]);
+                }
                 resampler.process_frame(&s, &mut |s| frame.add(s, sink));
             }
         }
@@ -1170,6 +1187,9 @@ impl LeEncoder {
         }
         if let Some(g) = self.gain.as_mut() {
             g.reset();
+        }
+        if let Some(r) = self.volume_ramp.as_mut() {
+            r.reset();
         }
     }
 }
@@ -1200,6 +1220,8 @@ pub struct LePipelineConfig {
     /// The device's channel settings (a stream to a device); None: as
     /// planned, an earbud alone gets the mono mix
     pub channels: Option<crate::channels::ChannelsHandle>,
+    /// Soft volume ramp after extended silence or connect; None: off
+    pub volume_ramp: Option<crate::volume_ramp::VolumeRampHandle>,
 }
 
 /// A running LE encode thread
@@ -1230,6 +1252,7 @@ impl LePipeline {
             balance,
             gain,
             channels,
+            volume_ramp,
         } = config;
         let mut encoder = LeEncoder::new(&plan, input)?.with_channel_mask(channel_mask).with_dither().with_asrc();
         if let Some(h) = mix {
@@ -1249,6 +1272,9 @@ impl LePipeline {
         }
         if let Some(h) = gain {
             encoder = encoder.with_gain(h);
+        }
+        if let Some(h) = volume_ramp {
+            encoder = encoder.with_volume_ramp(h);
         }
         if let Some(h) = channels {
             encoder = encoder.with_channels(h);
@@ -2108,6 +2134,7 @@ mod tests {
             balance: None,
             gain: None,
             channels: None,
+            volume_ramp: None,
         };
         let (pipeline, mut capture) = LePipeline::start(config, queue.clone(), stats.clone()).unwrap();
         assert_eq!(pipeline.layout().sdu_lens, vec![150]);
@@ -2137,6 +2164,7 @@ mod tests {
             balance: None,
             gain: None,
             channels: None,
+            volume_ramp: None,
         };
         assert!(LePipeline::start(config, queue, stats).is_err());
     }

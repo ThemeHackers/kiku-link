@@ -433,6 +433,8 @@ pub fn run_worker(args: &[String]) -> i32 {
     service.set_adapter_override(Some(adapter_id));
     kikulink_core::media_eq::apply(profile.media_eq.enabled.then_some(&profile.media_eq));
     kikulink_core::balance::apply(Some(&profile.channel_balance));
+    kikulink_core::volume_ramp::apply(Some(&profile.volume_ramp));
+    kikulink_core::volume_ramp::arm_for_connect();
     kikulink_core::ducking::configure(false, 100);
 
     let stop = Arc::new(AtomicBool::new(false));

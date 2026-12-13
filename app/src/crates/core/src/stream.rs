@@ -2120,6 +2120,7 @@ fn start_pipeline(
             crossfeed: Some(crate::crossfeed::handle()),
             balance: Some(crate::balance::handle()),
             gain: Some(crate::ducking::handle()),
+            volume_ramp: Some(crate::volume_ramp::handle()),
             // The profile's Swap L/R, as on LE Audio (one stream at a time)
             swap: Some(crate::le_channels::handle()),
             mix,
@@ -2214,6 +2215,14 @@ struct HuaweiMark<'a>(&'a Inner);
 impl Drop for HuaweiMark<'_> {
     fn drop(&mut self) {
         self.0.stop_huawei();
+    }
+}
+
+struct IsuperMark<'a>(&'a Inner);
+
+impl Drop for IsuperMark<'_> {
+    fn drop(&mut self) {
+        self.0.stop_isuper();
     }
 }
 
@@ -3028,6 +3037,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // goes when the stream does
     crate::matrix_mix::set_tws_in_force(inner.tws_mixer());
     let _tws_live = TwsLive;
+    crate::volume_ramp::set_bypass(source == SourceRequest::TestTone);
     let (pipeline, input) = start_pipeline(encoder, format, mask, channels, mtu, sink, &host);
     let input = SharedInput(Arc::new(Mutex::new(input)));
     let Some(mut active) = start_source(opened, &source, preferred, &input) else {
@@ -3053,6 +3063,49 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     let _airpods = airpods.then(|| {
         inner.start_apple(host.clone(), req.device);
         AppleMark(inner)
+    });
+
+    // iSUPER / QCY / Wuqi earbuds: strictly read-only 3-layer status monitor
+    // (beacon fallback + BLE GATT 0000A001 + event-driven 1002 notifications).
+    // Developer mode only until verified end-to-end on real earbuds.
+    let isuper_mode = vendor::mode(vendor::ISUPER);
+    let isuper = if !stopped() && inner.developer() {
+        let recs = records.get(&host, req.device);
+        let wuqi_sdp = recs.is_some_and(vendor::isuper::lists_wuqi_service);
+        let has_device_id = recs.and_then(bt_host::device_id).is_some();
+        let le_ok = host.le_ready() || host.asha_ready();
+        let mode_ok = match isuper_mode {
+            vendor::Mode::Never => false,
+            vendor::Mode::Always => true,
+            vendor::Mode::Auto => !has_device_id || wuqi_sdp,
+        };
+        let active = !other_vendor && !airpods && le_ok && mode_ok;
+        if active {
+            tracing::info!(
+                "iSUPER: starting read-only monitor for {} (mode={:?}, wuqi_sdp={})",
+                bt_host::addr_str(&req.device),
+                isuper_mode,
+                wuqi_sdp
+            );
+        } else if wuqi_sdp || isuper_mode == vendor::Mode::Always {
+            tracing::info!(
+                "iSUPER: read-only monitor skipped for {} (mode={:?}, le_ready={}, asha_ready={}, other_vendor={}, airpods={}, device_id={})",
+                bt_host::addr_str(&req.device),
+                isuper_mode,
+                host.le_ready(),
+                host.asha_ready(),
+                other_vendor,
+                airpods,
+                has_device_id
+            );
+        }
+        active
+    } else {
+        false
+    };
+    let _isuper = isuper.then(|| {
+        inner.start_isuper(host.clone(), req.device);
+        IsuperMark(inner)
     });
 
     // Headphone volume and a Windows volume act as one (volume_sync.rs)
@@ -3174,6 +3227,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             info.source = next.info();
             inner.stream_info(info.clone());
             current_source = next;
+            crate::volume_ramp::set_bypass(current_source == SourceRequest::TestTone);
         } else if let Some(next) = inner.take_source_change() {
             tracing::info!("audio source: {current_source} -> {next}");
             // Stopped first: a driver's endpoints may not capture side by side
@@ -3231,6 +3285,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             info.source.waiting = active.waiting();
             inner.stream_info(info.clone());
             current_source = next;
+            crate::volume_ramp::set_bypass(current_source == SourceRequest::TestTone);
         }
 
         // Other bitpools chosen: the link allows the whole range, so only
@@ -3783,6 +3838,9 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         // The control channel went with the connection
         if airpods {
             inner.start_apple(host.clone(), req.device);
+        }
+        if isuper {
+            inner.start_isuper(host.clone(), req.device);
         }
     }
 

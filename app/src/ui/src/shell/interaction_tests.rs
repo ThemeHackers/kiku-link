@@ -485,10 +485,31 @@ fn new_feature_adapter_restore_and_dual_buttons_open_dialogs(cx: &mut TestAppCon
     });
     h.answer("adapter.restore_recorded", Answer::Ok(json!([])));
     h.answer("adapter.assign_winusb", Answer::Ok(json!([])));
+    h.answer(
+        "adapter.recorded_list",
+        Answer::Ok(json!([{ "instance_id": "USB\\VID_0001", "name": "Intel Wireless Bluetooth", "present": true }])),
+    );
+    h.answer("adapter.forget_recorded", Answer::Ok(json!(null)));
 
     assert!(h.on(cx, w, |window, _| window.try_find("adapter-restore-all").is_some()));
     h.on(cx, w, |window, cx| window.click("adapter-restore-all", cx));
-    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "adapter-restore-all must open confirm dialog");
+    h.settle(cx);
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "adapter-restore-all must open the manage dialog");
+    // Forgetting the one record asks inline, under its row, in the same dialog
+    h.on(cx, w, |window, cx| window.click("recorded-forget-USB\\VID_0001", cx));
+    h.settle(cx);
+    assert!(
+        h.on(cx, w, |window, cx| window.has_active_dialog(cx)),
+        "manage dialog stays open while forgetting asks inline"
+    );
+    h.on(cx, w, |window, cx| window.click("recorded-forget-confirm-USB\\VID_0001", cx));
+    h.settle(cx);
+    assert_eq!(h.calls("adapter.forget_recorded").len(), 1);
+    assert!(!h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "manage dialog closes after forgetting");
+
+    h.on(cx, w, |window, cx| window.click("adapter-restore-all", cx));
+    h.settle(cx);
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "adapter-restore-all must open the manage dialog");
     h.on(cx, w, |window, cx| window.click("dialog-confirm", cx));
     assert_eq!(h.calls("adapter.restore_recorded").len(), 1);
 
@@ -503,12 +524,16 @@ fn new_feature_adapter_restore_and_dual_buttons_open_dialogs(cx: &mut TestAppCon
     assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "dual-assign-winusb must open confirm dialog");
     h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
 
-    // When no WinUSB adapter is attached yet, restore-recorded-banner also shows and opens confirm dialog
+    // When no WinUSB adapter is attached yet, restore-recorded-banner also shows and opens the manage dialog
     h.edit(cx, |s| {
         s["adapter"]["adapters"][0]["driver"] = json!("bluetooth");
     });
     h.on(cx, w, |window, cx| window.click("restore-recorded-banner", cx));
-    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)), "restore-recorded-banner must open confirm dialog");
+    h.settle(cx);
+    assert!(
+        h.on(cx, w, |window, cx| window.has_active_dialog(cx)),
+        "restore-recorded-banner must open the manage dialog"
+    );
     h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
 }
 

@@ -897,30 +897,24 @@ pub fn restore(state: &Arc<CoreState>, instance_id: &str, remove_packages: &[Str
     }
 }
 
+fn read_recorded_file(path: &Path) -> Option<(String, Value)> {
+    if path.extension().and_then(|e| e.to_str()) != Some("json") {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    let v = serde_json::from_str::<Value>(text.trim_start_matches('\u{FEFF}')).ok()?;
+    let id = v.get("instance_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())?;
+    Some((id.to_owned(), v))
+}
+
 fn recorded_instance_ids(dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut ids = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        if let Ok(text) = std::fs::read_to_string(&path)
-            && let Ok(v) = serde_json::from_str::<Value>(&text)
-            && let Some(id) = v.get("instance_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
-        {
-            ids.push(id.to_owned());
-        }
-    }
-    ids
+    entries.flatten().filter_map(|e| read_recorded_file(&e.path()).map(|(id, _)| id)).collect()
 }
 
 /// Number of WinUSB driver backup records currently stored in `<config>/adapters/driver/`.
 pub fn recorded_count(config: &Path) -> u32 {
-    let Ok(entries) = std::fs::read_dir(kikulink_core::paths::driver_records_dir(config)) else {
-        return 0;
-    };
-    entries.flatten().filter(|e| e.path().extension().and_then(|ext| ext.to_str()) == Some("json")).count() as u32
+    recorded_instance_ids(&kikulink_core::paths::driver_records_dir(config)).len() as u32
 }
 
 /// Restores every adapter recorded in `adapters/driver` back to its previous Windows driver.
@@ -948,6 +942,92 @@ pub fn restore_recorded(state: &Arc<CoreState>) -> Result<Value, ErrorInfo> {
     Ok(serde_json::to_value(adapters).unwrap_or(Value::Null))
 }
 
+/// Every saved driver backup, plugged in or not, with the adapter's name
+/// while it is in the list and what the record puts back
+pub fn recorded_list(state: &Arc<CoreState>) -> Vec<ipc::RecordedDriver> {
+    let dir = kikulink_core::paths::driver_records_dir(&state.config_dir());
+    let adapters = state.snapshot().1.adapter.adapters;
+    recorded_list_in(&dir, &adapters)
+}
+
+fn recorded_list_in(dir: &Path, adapters: &[ipc::AdapterInfo]) -> Vec<ipc::RecordedDriver> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let Some((instance_id, v)) = read_recorded_file(&entry.path()) else { continue };
+        let previous = v.get("previous").filter(|p| p.is_object()).unwrap_or(&v);
+        let field = |k: &str| previous.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let (description, service, version) = (field("description"), field("service"), field("version"));
+        let saved_unix = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs().min(u64::from(u32::MAX)) as u32);
+        let found = adapters.iter().find(|a| a.instance_id.eq_ignore_ascii_case(&instance_id));
+        let name = found
+            .map(|a| {
+                a.windows_name
+                    .as_deref()
+                    .filter(|n| !n.is_empty())
+                    .map_or_else(|| a.display_name.clone(), str::to_owned)
+            })
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| {
+                if !description.is_empty() {
+                    description
+                } else {
+                    instance_id.rsplit('\\').next().unwrap_or(&instance_id).to_owned()
+                }
+            });
+        out.push(ipc::RecordedDriver {
+            instance_id,
+            name,
+            driver_service: service,
+            driver_version: version,
+            saved_unix,
+            present: found.is_some(),
+        });
+    }
+    out.sort_by(|a, b| a.instance_id.cmp(&b.instance_id));
+    out
+}
+
+fn forget_recorded_in(config: &Path, instance_id: &str) -> Result<(), ErrorInfo> {
+    let id = instance_id.trim();
+    if id.is_empty() {
+        return Ok(());
+    }
+    let file = kikulink_core::paths::driver_record_file(config, id);
+    match std::fs::remove_file(&file) {
+        Ok(()) => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err(err("adapter.driver_failed", "error.driver_failed")),
+    }
+    // Fallback if a saved file's name differs from driver_record_file (e.g. legacy naming)
+    let dir = kikulink_core::paths::driver_records_dir(config);
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if read_recorded_file(&path).is_some_and(|(rec_id, _)| rec_id.eq_ignore_ascii_case(id)) {
+                match std::fs::remove_file(&path) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => return Err(err("adapter.driver_failed", "error.driver_failed")),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Deletes one saved driver backup only (the adapter keeps its current driver)
+pub fn forget_recorded(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorInfo> {
+    forget_recorded_in(&state.config_dir(), instance_id)?;
+    state.refresh_adapters();
+    state.driver_changed();
+    Ok(Value::Null)
+}
 /// After a restore that left the adapter on its driver but not working:
 /// the name of another radio Windows' Bluetooth runs. Windows runs one
 /// radio at a time (BTHUSB event 6, the adapter fails with Code 31), so
@@ -1176,5 +1256,68 @@ mod tests {
         assert_eq!(blocking_radio(TPLINK, Some(31), &[]), None);
         // A radio without a name is named by its device
         assert_eq!(blocking_radio(TPLINK, Some(31), &[radio("", &[INTEL])]).as_deref(), Some(INTEL));
+    }
+
+    #[test]
+    fn recorded_list_and_forget_handle_valid_bom_and_invalid_files() {
+        let config = std::env::temp_dir().join(format!("kikulink-recorded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&config);
+        let dir = kikulink_core::paths::driver_records_dir(&config);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Valid record with BOM and previous object (plugged in)
+        let rec1 = format!(
+            "\u{FEFF}{}",
+            serde_json::json!({
+                "instance_id": TPLINK,
+                "previous": { "description": "TP-Link Bluetooth", "service": "BTHUSB", "version": "1.2.3.4" }
+            })
+        );
+        std::fs::write(kikulink_core::paths::driver_record_file(&config, TPLINK), rec1).unwrap();
+        // Valid record saved under a non-canonical filename (unplugged, no description)
+        let rec2 = serde_json::json!({ "instance_id": INTEL, "service": "ibtusb" }).to_string();
+        std::fs::write(dir.join("legacy-intel.json"), rec2).unwrap();
+        // Corrupt / empty JSON must be ignored by both recorded_count and recorded_list
+        std::fs::write(dir.join("empty.json"), "{}").unwrap();
+        std::fs::write(dir.join("broken.json"), "not json").unwrap();
+
+        assert_eq!(recorded_count(&config), 2);
+        let plugged: [ipc::AdapterInfo; 1] = [serde_json::from_value(serde_json::json!({
+            "instance_id": TPLINK.to_lowercase(),
+            "vid": 0x2357,
+            "pid": 0x0604,
+            "display_name": "TP-Link UB500",
+            "device_name": "TP-Link UB500",
+            "windows_name": "TP-Link UB500 Live",
+            "vendor": "Realtek",
+            "driver": "winusb",
+            "driver_service": "WinUSB",
+            "realtek_chip": null,
+            "firmware_present": null,
+            "firmware_files": []
+        }))
+        .unwrap()];
+        let list = recorded_list_in(&dir, &plugged);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].instance_id, TPLINK);
+        assert_eq!(list[0].name, "TP-Link UB500 Live");
+        assert_eq!(list[0].driver_service, "BTHUSB");
+        assert_eq!(list[0].driver_version, "1.2.3.4");
+        assert!(list[0].present);
+        assert!(list[0].saved_unix > 0);
+        assert_eq!(list[1].instance_id, INTEL);
+        assert_eq!(list[1].name, "5&3B72E4CF&0&14");
+        assert_eq!(list[1].driver_service, "ibtusb");
+        assert!(!list[1].present);
+
+        // Blank id is a no-op
+        forget_recorded_in(&config, "   ").unwrap();
+        assert_eq!(recorded_count(&config), 2);
+        // Forgetting the legacy-named file removes it by instance_id fallback
+        forget_recorded_in(&config, &INTEL.to_lowercase()).unwrap();
+        assert_eq!(recorded_count(&config), 1);
+        // Forgetting the canonical file removes it directly
+        forget_recorded_in(&config, TPLINK).unwrap();
+        assert_eq!(recorded_count(&config), 0);
+        let _ = std::fs::remove_dir_all(&config);
     }
 }

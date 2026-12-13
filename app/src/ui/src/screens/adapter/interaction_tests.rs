@@ -156,3 +156,63 @@ fn dual_adapter_banner_lets_user_pick_dedicated_dongle(cx: &mut TestAppContext) 
         .collect();
     assert_eq!(saved, ["USB\\VID_2357&PID_0604\\2"]);
 }
+
+#[gpui_kit::test]
+fn recorded_section_refetches_after_clearing_and_disables_restore_when_absent(cx: &mut TestAppContext) {
+    use crate::testing::Answer;
+    use gpui_kit::component::WindowExt as _;
+
+    struct Framed(Entity<Adapter>);
+    impl Render for Framed {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone()).child(crate::ui::frame_drawn())
+        }
+    }
+
+    let mut s = snapshot();
+    s["adapter"]["recorded_drivers"] = json!(1);
+    s["adapter"]["adapters"] = json!([]);
+    let mut h = Harness::start(cx, s);
+    h.answer(
+        "adapter.recorded_list",
+        Answer::Ok(json!([{
+            "instance_id": "USB\\VID_2357&PID_0604\\ABSENT1",
+            "name": "TP-Link UB500",
+            "driver_service": "BTHUSB",
+            "driver_version": "1.0.0.0",
+            "saved_unix": 1_700_000_000,
+            "present": false
+        }])),
+    );
+    h.answer("adapter.restore_recorded", Answer::Ok(json!([])));
+    h.answer("adapter.forget_recorded", Answer::Ok(json!(null)));
+
+    let (w, _) = h.open_sized(cx, (1000., 1400.), |window, cx| {
+        let a = cx.new(|cx| Adapter::new(window, cx));
+        cx.new(|_| Framed(a))
+    });
+    h.settle(cx);
+    assert_eq!(h.calls("adapter.recorded_list").len(), 1);
+    assert!(h.on(cx, w, |window, _| window.try_find("recorded-forget-page-USB\\VID_2357&PID_0604\\ABSENT1").is_some()));
+
+    // Opening the manage dialog when the recorded adapter is absent disables "Restore recorded drivers"
+    h.on(cx, w, |window, cx| window.click("adapter-restore-all", cx));
+    h.settle(cx);
+    assert!(h.on(cx, w, |window, cx| window.has_active_dialog(cx)));
+    h.on(cx, w, |window, cx| window.click("dialog-confirm", cx));
+    h.settle(cx);
+    assert_eq!(
+        h.calls("adapter.restore_recorded").len(),
+        0,
+        "restore all must stay disabled when no recorded adapter is present"
+    );
+    h.on(cx, w, |window, cx| window.click("dialog-cancel", cx));
+
+    // Dropping recorded_drivers to 0 and back to 1 must clear the cache and refetch
+    let calls_before = h.calls("adapter.recorded_list").len();
+    h.edit(cx, |s| s["adapter"]["recorded_drivers"] = json!(0));
+    h.settle(cx);
+    h.edit(cx, |s| s["adapter"]["recorded_drivers"] = json!(1));
+    h.settle(cx);
+    assert_eq!(h.calls("adapter.recorded_list").len(), calls_before + 1);
+}

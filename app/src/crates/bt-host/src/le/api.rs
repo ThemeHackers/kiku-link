@@ -283,6 +283,20 @@ impl BtHost {
         self.le_connect_as(addr, name, timeout, timeout, ConnectOptions { bare: true, ..Default::default() })
     }
 
+    /// [`BtHost::le_connect_bare`] without pairing or encryption: GATT services
+    /// are discovered as soon as the link is up, and profile modules leave the
+    /// device alone. For read-only companion GATT services that do not need a
+    /// bond.
+    pub fn le_connect_bare_unsecured(&self, addr: LeAddr, name: &str, timeout: Duration) -> Result<LeDeviceId, String> {
+        self.le_connect_as(
+            addr,
+            name,
+            timeout,
+            timeout,
+            ConnectOptions { open: true, bare: true, ..Default::default() },
+        )
+    }
+
     /// [`BtHost::le_connect_bare`] for a hearing aid: the link starts with
     /// `link`, the parameters a hearing aid streams with (one may drop a
     /// link that does not), and a link that fails to be established is not

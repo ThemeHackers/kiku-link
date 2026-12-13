@@ -25,6 +25,7 @@ pub mod measure;
 pub mod mic_monitor;
 pub mod mix;
 pub mod packetizer;
+pub mod volume_ramp;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -112,6 +113,8 @@ pub struct PipelineConfig {
     pub balance: Option<balance::BalanceHandle>,
     /// Smooth amplitude multiplier (used for audio ducking while mic runs); None: 1.0
     pub gain: Option<gain::GainHandle>,
+    /// Smooth fade-in after extended silence or fresh headphone connect; None: off
+    pub volume_ramp: Option<volume_ramp::VolumeRampHandle>,
 }
 
 /// The capture thread's end: copies captured audio into the ring
@@ -461,6 +464,7 @@ fn encode_thread(
         channel_mask,
         balance,
         gain,
+        volume_ramp,
         ..
     } = config;
     let _priority = thread_priority();
@@ -492,11 +496,13 @@ fn encode_thread(
     });
     let mut bal = balance.map(balance::BalanceProcessor::new);
     let mut duck = gain.map(|h| gain::GainRamp::new(h, input.sample_rate));
-    let mut eq_buf = if eq.is_some() || xf.is_some() || mixer.is_some() || bal.is_some() || duck.is_some() {
-        vec![0f32; round_frames * out_ch]
-    } else {
-        Vec::new()
-    };
+    let mut ramp = volume_ramp.map(|h| volume_ramp::VolumeRampProcessor::new(h, input.sample_rate));
+    let mut eq_buf =
+        if eq.is_some() || xf.is_some() || mixer.is_some() || bal.is_some() || duck.is_some() || ramp.is_some() {
+            vec![0f32; round_frames * out_ch]
+        } else {
+            Vec::new()
+        };
     let mut eq_was_on = false;
     let mut dither = convert::Dither::new();
     let mut xf_was_on = false;
@@ -711,7 +717,21 @@ fn encode_thread(
             g.refresh();
             (!g.is_unity()).then_some(g)
         });
-        let stages = Stages { mixer: mixer_now, xf: xf_now, eq: eq_now, balance: bal_now, gain: duck_now };
+        let ramp_now = ramp.as_mut().and_then(|r| {
+            r.refresh();
+            if r.is_passthrough() {
+                r.observe_raw(raw, input.sample, in_ch);
+            }
+            (!r.is_passthrough()).then_some(r)
+        });
+        let stages = Stages {
+            mixer: mixer_now,
+            xf: xf_now,
+            eq: eq_now,
+            balance: bal_now,
+            gain: duck_now,
+            volume_ramp: ramp_now,
+        };
         let (from16, from32) = (pcm16.len(), pcm32.len());
         convert_round(raw, input.sample, in_ch, out_ch, fmt, stages, &mut eq_buf, &mut dither, &mut pcm16, &mut pcm32);
         // Left and right swapped: the frames this round appended
@@ -813,6 +833,7 @@ struct Stages<'a> {
     eq: Option<&'a mut eq::EqProcessor>,
     balance: Option<&'a balance::BalanceProcessor>,
     gain: Option<&'a mut gain::GainRamp>,
+    volume_ramp: Option<&'a mut volume_ramp::VolumeRampProcessor>,
 }
 
 /// One round's captured audio converted to what the encoder takes and
@@ -835,8 +856,8 @@ fn convert_round(
     if in_ch == 0 || out_ch == 0 || sample.bytes() == 0 {
         return;
     }
-    let Stages { mut mixer, xf, eq, balance, mut gain } = stages;
-    if mixer.is_none() && xf.is_none() && eq.is_none() && balance.is_none() && gain.is_none() {
+    let Stages { mut mixer, xf, eq, balance, mut gain, mut volume_ramp } = stages;
+    if mixer.is_none() && xf.is_none() && eq.is_none() && balance.is_none() && gain.is_none() && volume_ramp.is_none() {
         match fmt {
             PcmFormat::I16 => convert::append_i16_dithered(raw, sample, in_ch, out_ch, pcm16, dither),
             PcmFormat::I32 => convert::append_i32(raw, sample, in_ch, out_ch, pcm32),
@@ -889,6 +910,9 @@ fn convert_round(
         for frame in buf.chunks_exact_mut(out_ch) {
             g.apply(frame);
         }
+    }
+    if let Some(r) = volume_ramp.as_mut() {
+        r.apply_slice(buf, out_ch);
     }
     match fmt {
         PcmFormat::I16 => convert::append_f32_as_i16_dithered(buf, pcm16, dither),
@@ -1139,6 +1163,7 @@ mod tests {
             channel_mask: 0,
             balance: None,
             gain: None,
+            volume_ramp: None,
         };
         let (pipeline, mut input) = Pipeline::start(config, sink, stats.clone());
         // Published before the stream info goes out
@@ -1206,6 +1231,7 @@ mod tests {
             channel_mask: 0,
             balance: None,
             gain: None,
+            volume_ramp: None,
         };
         let (pipeline, _input) = Pipeline::start(config, sink, stats.clone());
         assert_eq!(stats.live_codec(), None);
@@ -1233,6 +1259,7 @@ mod tests {
             channel_mask: 0,
             balance: None,
             gain: None,
+            volume_ramp: None,
         };
         let (pipeline, mut input) = Pipeline::start(config, sink, stats.clone());
         let audio = vec![0u8; 480 * 4];
@@ -1310,6 +1337,7 @@ mod tests {
             channel_mask: 0,
             balance: None,
             gain: None,
+            volume_ramp: None,
         };
         let (pipeline, input) = Pipeline::start(config, sink, stats.clone());
         streaming.store(true, Ordering::Release);
@@ -1398,6 +1426,7 @@ mod tests {
             channel_mask: 0,
             balance: None,
             gain: None,
+            volume_ramp: None,
         };
         let (pipeline, mut input) = Pipeline::start(config, sink, stats.clone());
         let audio: Vec<u8> = (0..480 * 2).flat_map(|i| (i as i16 + 1).to_le_bytes()).collect();
@@ -1442,6 +1471,7 @@ mod tests {
             channel_mask: 0,
             balance: None,
             gain: None,
+            volume_ramp: None,
         };
         let (pipeline, mut capture) = Pipeline::start(config, sink, stats.clone());
         // 480 ms captured as fast as it comes (a stalled capture thread)
@@ -1482,6 +1512,7 @@ mod tests {
             channel_mask: 0,
             balance: None,
             gain: None,
+            volume_ramp: None,
         };
         let (pipeline, mut capture) = Pipeline::start(config, sink, stats);
         let audio = test_audio(input, 256);
@@ -1613,6 +1644,7 @@ mod tests {
             channel_mask: 0,
             balance: None,
             gain: None,
+            volume_ramp: None,
         };
         let (pipeline, mut capture) = Pipeline::start(config, sink, stats);
         let frame = input.frame_bytes();

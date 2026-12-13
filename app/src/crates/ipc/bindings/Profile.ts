@@ -4,6 +4,7 @@ import type { CodecValues } from "./CodecValues";
 import type { CrossfeedSetting } from "./CrossfeedSetting";
 import type { MediaEq } from "./MediaEq";
 import type { MicProcessing } from "./MicProcessing";
+import type { VolumeRamp } from "./VolumeRamp";
 
 /**
  * A connection profile, as in profiles.json
@@ -253,4 +254,8 @@ crossfeed: CrossfeedSetting,
 /**
  * Stereo L/R pan balance, mono downmix, and L/R channel swap
  */
-channel_balance: ChannelBalance, };
+channel_balance: ChannelBalance, 
+/**
+ * Soft volume fade-in after extended silence or connect
+ */
+volume_ramp: VolumeRamp, };

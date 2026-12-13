@@ -515,6 +515,7 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         call_media_eq: p.call_media_eq.iter().map(|(c, e)| (c.clone(), e.to_ipc())).collect(),
         crossfeed: p.crossfeed,
         channel_balance: p.channel_balance,
+        volume_ramp: p.volume_ramp,
     }
 }
 
@@ -726,6 +727,13 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
         balance: p.channel_balance.balance.clamp(-100, 100),
         mono: p.channel_balance.mono,
         swap_lr: p.channel_balance.swap_lr,
+    };
+    c.volume_ramp = ipc::VolumeRamp {
+        enabled: p.volume_ramp.enabled,
+        idle_seconds: p.volume_ramp.idle_seconds.clamp(5, 3600),
+        ramp_ms: p.volume_ramp.ramp_ms.clamp(500, 30000),
+        start_percent: p.volume_ramp.start_percent.min(90),
+        arm_on_connect: p.volume_ramp.arm_on_connect,
     };
     c.codec_order = Vec::new();
     let keys = p.codec_order.iter().filter_map(|k| {
@@ -2952,6 +2960,18 @@ fn tool_channel_balance(p: &Profile, balance: ipc::ChannelBalance) -> Option<Pro
     if p.channel_balance == clamped { None } else { Some(Profile { channel_balance: clamped, ..p.clone() }) }
 }
 
+/// profile.set_volume_ramp: updates `p.volume_ramp` clamped cleanly.
+fn tool_volume_ramp(p: &Profile, ramp: ipc::VolumeRamp) -> Option<Profile> {
+    let clamped = ipc::VolumeRamp {
+        enabled: ramp.enabled,
+        idle_seconds: ramp.idle_seconds.clamp(5, 3600),
+        ramp_ms: ramp.ramp_ms.clamp(500, 30000),
+        start_percent: ramp.start_percent.min(90),
+        arm_on_connect: ramp.arm_on_connect,
+    };
+    if p.volume_ramp == clamped { None } else { Some(Profile { volume_ramp: clamped, ..p.clone() }) }
+}
+
 /// stream.volume_step: the volume `delta` away from the one the headphones
 /// last reported, within 0..127. Errors stream.bad_volume_step (beyond
 /// ±[`ipc::MAX_VOLUME_STEP`]), stream.volume_unknown (not streaming, or no
@@ -4029,6 +4049,8 @@ impl CoreState {
                         session_host::devices::default_render_device();
                 }
                 if matches!(stream.state, StreamState::Idle | StreamState::Error) {
+                    kikulink_core::volume_ramp::clear_arm();
+                    kikulink_core::volume_ramp::set_bypass(false);
                     let baseline = self.baseline_default_output.lock().unwrap_or_else(|e| e.into_inner()).take();
                     let disconnect = is_disconnect(&m)
                         && matches!(was, StreamState::Connecting | StreamState::Streaming | StreamState::Reconnecting);
@@ -5135,6 +5157,12 @@ impl CoreState {
         media_eq::apply(self.game_eq(saved.as_ref()).as_ref());
         kikulink_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().crossfeed());
         kikulink_core::balance::apply(saved.as_ref().map(|p| &p.channel_balance));
+        kikulink_core::volume_ramp::apply(saved.as_ref().map(|p| &p.volume_ramp));
+        if self.restarting.load(Ordering::Acquire) {
+            kikulink_core::volume_ramp::clear_arm();
+        } else {
+            kikulink_core::volume_ramp::arm_for_connect();
+        }
         kikulink_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,
@@ -5276,6 +5304,7 @@ impl CoreState {
             media_eq::apply((!self.eq_off(&in_order.device_address)).then_some(&call_eq));
             kikulink_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().crossfeed());
             kikulink_core::balance::apply(Some(&in_order.channel_balance));
+            kikulink_core::volume_ramp::apply(Some(&in_order.volume_ramp));
             kikulink_core::le_channels::apply(in_order.le_channels());
             // The hearing aid beside it takes its volume and delay in place
             kikulink_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
@@ -6331,6 +6360,9 @@ impl CoreState {
             Method::ProfileSetChannelBalance { name, channel_balance } => {
                 self.save_tool_change(name, false, |p| Ok(tool_channel_balance(p, channel_balance)))
             }
+            Method::ProfileSetVolumeRamp { name, volume_ramp } => {
+                self.save_tool_change(name, false, |p| Ok(tool_volume_ramp(p, volume_ramp)))
+            }
             Method::ProfileSetEarbudsLowLatency { name, on } => self.save_tool_change(name, false, |p| {
                 Ok((p.earbuds_low_latency != on).then(|| Profile { earbuds_low_latency: on, ..p.clone() }))
             }),
@@ -7118,6 +7150,10 @@ impl CoreState {
                 blocking(Box::new(move |me| crate::driver::repair(me, &instance_id, action, &packages))).await
             }
             Method::AdapterRestoreRecorded => blocking(Box::new(crate::driver::restore_recorded)).await,
+            Method::AdapterRecordedList => blocking(Box::new(|me| Ok(json(&crate::driver::recorded_list(me))))).await,
+            Method::AdapterForgetRecorded { instance_id } => {
+                blocking(Box::new(move |me| crate::driver::forget_recorded(me, &instance_id))).await
+            }
             Method::AdapterWindowsDevices { instance_id } => {
                 // Only the adapters listed: the ID names a device node to walk
                 if !self.with_snapshot(|s| s.adapter.adapters.iter().any(|a| a.instance_id == instance_id)) {
@@ -11131,6 +11167,15 @@ mod tests {
         let bal = ipc::ChannelBalance { balance: -30, mono: true, swap_lr: true };
         assert_eq!(call(Method::ProfileSetChannelBalance { name: None, channel_balance: bal }).unwrap(), Value::Null);
         assert_eq!(state.snapshot().1.profiles[0].channel_balance, bal);
+        let ramp = ipc::VolumeRamp {
+            enabled: true,
+            idle_seconds: 60,
+            ramp_ms: 5000,
+            start_percent: 20,
+            arm_on_connect: false,
+        };
+        assert_eq!(call(Method::ProfileSetVolumeRamp { name: None, volume_ramp: ramp }).unwrap(), Value::Null);
+        assert_eq!(state.snapshot().1.profiles[0].volume_ramp, ramp);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

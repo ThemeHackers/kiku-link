@@ -51,6 +51,15 @@ const ISLAND_HEIGHT: f32 = 36.;
 /// see the budget test).
 pub const ISLAND_EXPANDED_WIDTH: f32 = 312.;
 pub const ISLAND_EXPANDED_HEIGHT: f32 = 188.;
+/// Extra height added to the expanded card when the compact earbuds strip
+/// (L/R/C battery, ANC, Game Mode) is visible: 18 px row + 7 px gap
+pub const ISLAND_BUDS_EXTRA_HEIGHT: f32 = 25.;
+/// Extra height when the earbuds' detail row under the strip is visible
+/// (LDAC, wear, sleep, multipoint, EQ, firmware, source, raw ANC wrapping
+/// over the card's width): the 7 px gap plus two 9.5 px lines at the
+/// island's 1.4x line height, rounded up — a longer line wraps further
+/// and the graph (flexible) gives the rest back
+pub const ISLAND_DETAILS_EXTRA_HEIGHT: f32 = 40.;
 /// How far from the top of the work area the pill starts (logical pixels)
 const ISLAND_MARGIN: f32 = 10.;
 /// The graph's bars: the bit rates kept, oldest first (link samples at
@@ -163,6 +172,9 @@ struct Island {
     /// The stream state and codec the island last saw, for live activities
     seen_state: Option<StreamState>,
     seen_codec: String,
+    /// Last known earbuds ANC mode and low-latency state, for live-activity peeks
+    seen_noise: Option<ipc::NoiseMode>,
+    seen_low_latency: Option<bool>,
     /// The last RSSI and battery level seen, for the threshold-crossing
     /// peeks (a weak signal, a low battery)
     seen_rssi: Option<i32>,
@@ -225,9 +237,21 @@ fn folded_size() -> (f32, f32) {
     (ISLAND_WIDTH, ISLAND_HEIGHT)
 }
 
-/// The expanded card's size (logical pixels)
+/// The expanded card's base size (logical pixels)
+#[cfg(test)]
 fn expanded_size() -> (f32, f32) {
-    (ISLAND_EXPANDED_WIDTH, ISLAND_EXPANDED_HEIGHT)
+    expanded_size_for(false, false)
+}
+
+fn expanded_size_for(has_buds: bool, has_details: bool) -> (f32, f32) {
+    let mut extra = 0.;
+    if has_buds {
+        extra += ISLAND_BUDS_EXTRA_HEIGHT;
+    }
+    if has_details {
+        extra += ISLAND_DETAILS_EXTRA_HEIGHT;
+    }
+    (ISLAND_EXPANDED_WIDTH, ISLAND_EXPANDED_HEIGHT + extra)
 }
 
 impl Global for Island {}
@@ -327,7 +351,11 @@ fn menu_row_count(cx: &App) -> usize {
 /// The island's size now (logical pixels)
 pub fn size_now(cx: &App) -> (f32, f32) {
     if is_expanded(cx) {
-        if actions_open(cx) { (ISLAND_EXPANDED_WIDTH, menu_height(menu_row_count(cx))) } else { expanded_size() }
+        if actions_open(cx) {
+            (ISLAND_EXPANDED_WIDTH, menu_height(menu_row_count(cx)))
+        } else {
+            expanded_size_for(crate::view::has_buds_strip(cx), crate::view::has_buds_details(cx))
+        }
     } else {
         folded_size()
     }
@@ -488,11 +516,10 @@ pub fn sync(settings: &Settings, cx: &mut App) {
     if (display_changed || place_cleared) && existed && !island(cx).dragging {
         move_to_display(settings, cx);
     }
-    // The menu's row count follows the stream (its mic/disconnect rows):
-    // a change while it shows morphs the card to its new height (resize
-    // is a no-op when the size already matches, and a morph in flight to
-    // the same height is not restarted by every sync)
-    if island(cx).actions_open && !island(cx).morphing {
+    // The expanded card's height follows both the action menu's row count
+    // and whether the compact earbuds strip and detail row are shown
+    // (resize is a no-op when the size already matches)
+    if island(cx).expanded && !island(cx).morphing {
         resize(cx);
     }
     // Opacity, the values and the stream's state may have changed
@@ -535,6 +562,8 @@ pub fn show(cx: &mut App) {
             i.actions_open = false;
             i.seen_state = None;
             i.seen_codec.clear();
+            i.seen_noise = None;
+            i.seen_low_latency = None;
         }
         // A fresh showing starts the graph fresh: samples of an earlier
         // stream must not draw as this one's past
@@ -574,6 +603,8 @@ pub fn hide(cx: &mut App) {
         i.shown = false;
         i.seen_state = None;
         i.seen_codec.clear();
+        i.seen_noise = None;
+        i.seen_low_latency = None;
         i.hidden_for_fullscreen = false;
         (hwnd, shown)
     };
@@ -1123,6 +1154,18 @@ fn seen_activity(previous: Option<StreamState>, previous_codec: &str, state: Str
     previous != state || (state == StreamState::Streaming && !codec.is_empty() && codec != previous_codec)
 }
 
+/// Whether an earbuds ANC or Game Mode change while streaming is worth a brief
+/// live-activity peek: only when a previously known value changes to another
+/// known value (initial sync and disconnects never trigger an extra peek)
+fn seen_buds_activity(
+    prev_noise: Option<ipc::NoiseMode>,
+    prev_ll: Option<bool>,
+    noise: Option<ipc::NoiseMode>,
+    ll: Option<bool>,
+) -> bool {
+    prev_noise.zip(noise).is_some_and(|(a, b)| a != b) || prev_ll.zip(ll).is_some_and(|(a, b)| a != b)
+}
+
 /// A live activity: opens the card for a moment when the stream connects,
 /// disconnects or changes codec, then folds it again unless the pointer is on
 /// it. The settings can turn it off; a flapping stream opens it at most once
@@ -1279,19 +1322,37 @@ pub fn note_battery(level: u8, low_percent: u8, cx: &mut App) {
 /// activity when they changed. The snapshot is small enough to read here; the
 /// island's page reads it anyway when it draws.
 fn note_stream(cx: &mut App) {
-    let (state, codec) = {
+    let (state, codec, noise, low_latency) = {
         let Some(snapshot) = crate::state::snapshot(cx) else { return };
-        (snapshot.stream.state, snapshot.stream.info.as_ref().map(|i| i.codec.clone()).unwrap_or_default())
+        let buds = snapshot.stream.buds.as_ref();
+        (
+            snapshot.stream.state,
+            snapshot.stream.info.as_ref().map(|i| i.codec.clone()).unwrap_or_default(),
+            buds.and_then(|b| b.noise),
+            buds.and_then(|b| b.low_latency),
+        )
     };
-    let (previous, previous_codec) = {
+    let (previous, previous_codec, prev_noise, prev_ll) = {
         let i = island(cx);
-        (i.seen_state, i.seen_codec.clone())
+        (i.seen_state, i.seen_codec.clone(), i.seen_noise, i.seen_low_latency)
     };
-    let activity = seen_activity(previous, &previous_codec, state, &codec);
+    let activity = seen_activity(previous, &previous_codec, state, &codec)
+        || (state == StreamState::Streaming && seen_buds_activity(prev_noise, prev_ll, noise, low_latency));
     {
         let i = island(cx);
         i.seen_state = Some(state);
         i.seen_codec = codec;
+        if state == StreamState::Streaming {
+            if noise.is_some() {
+                i.seen_noise = noise;
+            }
+            if low_latency.is_some() {
+                i.seen_low_latency = low_latency;
+            }
+        } else {
+            i.seen_noise = None;
+            i.seen_low_latency = None;
+        }
     }
     if activity {
         peek(cx);
@@ -1857,6 +1918,42 @@ mod tests {
             + 16.              // footer
             + 7. + 3.; // gap + peek countdown bar
         assert!(worst <= ISLAND_EXPANDED_HEIGHT, "worst stack {worst} exceeds the card {ISLAND_EXPANDED_HEIGHT}");
+        let with_buds = worst + 7. + 18.;
+        let (_, buds_h) = expanded_size_for(true, false);
+        assert!(with_buds <= buds_h, "worst stack with buds {with_buds} exceeds {buds_h}");
+        // With the detail row too: two of its 9.5 px lines under the strip
+        let with_details = with_buds + 7. + line(9.5) * 2.;
+        let (_, details_h) = expanded_size_for(true, true);
+        assert!(with_details <= details_h, "worst stack with details {with_details} exceeds {details_h}");
+        // And the detail row on its own (no strip: only secondary fields)
+        let (_, only_details_h) = expanded_size_for(false, true);
+        assert!(
+            worst + 7. + line(9.5) * 2. <= only_details_h,
+            "worst stack with only details exceeds {only_details_h}"
+        );
+    }
+
+    #[test]
+    fn buds_live_activity_peeks_only_on_changes_between_known_modes() {
+        use ipc::NoiseMode;
+        // First reading only primes; disconnect does not peek
+        assert!(!seen_buds_activity(None, None, Some(NoiseMode::NoiseCancellation), Some(false)));
+        assert!(!seen_buds_activity(Some(NoiseMode::NoiseCancellation), Some(false), None, None));
+        // Same values: quiet
+        assert!(!seen_buds_activity(
+            Some(NoiseMode::NoiseCancellation),
+            Some(false),
+            Some(NoiseMode::NoiseCancellation),
+            Some(false),
+        ));
+        // Mode switch or Game Mode toggle: peek
+        assert!(seen_buds_activity(
+            Some(NoiseMode::NoiseCancellation),
+            Some(false),
+            Some(NoiseMode::Transparency),
+            Some(false),
+        ));
+        assert!(seen_buds_activity(Some(NoiseMode::Off), Some(false), Some(NoiseMode::Off), Some(true),));
     }
 
     #[test]

@@ -308,6 +308,9 @@ impl LeAudioPath {
         let plan = &started.status.plan;
         let rate = plan.top_sampling_hz();
         let test_tone = matches!(source, SourceRequest::TestTone);
+        if to == LeAudioTo::Device {
+            crate::volume_ramp::set_bypass(test_tone);
+        }
         let options = CaptureOptions {
             preferred_rate: Some(rate),
             fill_silence: !test_tone,
@@ -340,6 +343,7 @@ impl LeAudioPath {
                 mix,
                 gain: gain.or_else(|| (to == LeAudioTo::Device).then(crate::ducking::handle)),
                 channels,
+                volume_ramp: (to == LeAudioTo::Device).then(crate::volume_ramp::handle),
             },
             started.sink.clone(),
             stats,

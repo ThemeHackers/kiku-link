@@ -160,30 +160,84 @@ pub fn bud_parts(s: &StreamStatus) -> Vec<BudPart> {
         .collect()
 }
 
+/// Localized label for a listening mode
+pub fn noise_label(mode: NoiseMode) -> String {
+    let key = match mode {
+        NoiseMode::Off => "ui.home.noise_off",
+        NoiseMode::NoiseCancellation => "ui.home.noise_cancellation",
+        NoiseMode::Transparency => "ui.home.noise_transparency",
+        NoiseMode::Adaptive => "ui.home.noise_adaptive",
+    };
+    t(key)
+}
+
 /// The listening modes to choose from, with their labels, and the one in
-/// force; empty while the earbuds offer none
+/// force; empty while the earbuds offer none or are read-only
 pub fn noise_choices(s: &StreamStatus) -> (Vec<(NoiseMode, String)>, Option<NoiseMode>) {
-    let Some(b) = s.buds.as_ref() else { return (Vec::new(), None) };
-    let choices = b
-        .noise_modes
-        .iter()
-        .map(|&m| {
-            let key = match m {
-                NoiseMode::Off => "ui.home.noise_off",
-                NoiseMode::NoiseCancellation => "ui.home.noise_cancellation",
-                NoiseMode::Transparency => "ui.home.noise_transparency",
-                NoiseMode::Adaptive => "ui.home.noise_adaptive",
-            };
-            (m, t(key))
-        })
-        .collect();
+    let Some(b) = s.buds.as_ref().filter(|b| !b.read_only) else { return (Vec::new(), None) };
+    let choices = b.noise_modes.iter().map(|&m| (m, noise_label(m))).collect();
     (choices, b.noise.filter(|m| b.noise_modes.contains(m)))
 }
 
-/// The earbuds' low latency (Huawei, issue #842), on or off; None while
-/// they do not offer it
+/// Read-only listening mode label (shown with no interactive control when
+/// `BudsStatus::read_only` is set or no writable `noise_modes` are offered)
+pub fn noise_readonly(s: &StreamStatus) -> Option<String> {
+    let b = s.buds.as_ref()?;
+    if !b.read_only && !b.noise_modes.is_empty() {
+        return None;
+    }
+    b.noise.map(noise_label)
+}
+
+/// The earbuds' writable low latency toggle (Huawei, issue #842), on or off;
+/// None while they do not offer it or are read-only
 pub fn low_latency(s: &StreamStatus) -> Option<bool> {
-    s.buds.as_ref().and_then(|b| b.low_latency)
+    s.buds.as_ref().filter(|b| !b.read_only).and_then(|b| b.low_latency)
+}
+
+/// Read-only low latency / Game Mode state (no interactive switch shown)
+pub fn low_latency_readonly(s: &StreamStatus) -> Option<bool> {
+    s.buds.as_ref().filter(|b| b.read_only).and_then(|b| b.low_latency)
+}
+
+/// Compact read-only status items reported by earbuds (LDAC, wear detection,
+/// sleep mode, multipoint, EQ preset, firmware, how the status was read —
+/// beacon-only or the live GATT link — and the raw ANC triple)
+pub fn bud_details(s: &StreamStatus) -> Vec<String> {
+    let Some(b) = s.buds.as_ref() else { return Vec::new() };
+    let mut out = Vec::new();
+    let on_off = |on: bool| if on { t("ui.home.bud_on") } else { t("ui.home.bud_off") };
+    if let Some(on) = b.ldac {
+        out.push(format!("LDAC: {}", on_off(on)));
+    }
+    if let Some(on) = b.wear_detection {
+        out.push(format!("{}: {}", t("ui.home.bud_wear"), on_off(on)));
+    }
+    if let Some(on) = b.sleep_mode {
+        out.push(format!("{}: {}", t("ui.home.bud_sleep"), on_off(on)));
+    }
+    if let Some(on) = b.multipoint {
+        out.push(format!("{}: {}", t("ui.home.bud_multipoint"), on_off(on)));
+    }
+    if let Some(preset) = b.eq_preset {
+        out.push(crate::t!("ui.home.bud_eq", u32::from(preset)));
+    }
+    if let Some(fw) = b.firmware.as_deref().filter(|s| !s.is_empty()) {
+        out.push(crate::t!("ui.home.bud_fw", fw));
+    }
+    if b.source.as_deref() == Some("beacon") {
+        out.push(t("ui.home.bud_beacon_only"));
+    } else if b.source.as_deref() == Some("gatt") {
+        // The live read link, spelled out as the beacon fallback is
+        out.push("GATT".to_owned());
+    }
+    // The raw ANC triple [mode, sub-scene, noise value] as reported: the
+    // listening mode's label above names the mode, this keeps the
+    // sub-scene the device sent visible rather than dropping it
+    if let Some(raw) = b.noise_raw {
+        out.push(format!("ANC {}/{}/{}", raw[0], raw[1], raw[2]));
+    }
+    out
 }
 
 /// "Battery 80%", "Battery unknown" (the battery's accessible name)

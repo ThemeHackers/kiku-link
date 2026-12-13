@@ -27,6 +27,42 @@ noise_modes: Array<NoiseMode>,
 ear: Array<EarState>, 
 /**
  * Low latency (Huawei earbuds) on or off; None: not offered.
- * stream.set_earbuds_low_latency changes it.
+ * stream.set_earbuds_low_latency changes it (unless `read_only` is set).
  */
-low_latency?: boolean | null, };
+low_latency?: boolean | null, 
+/**
+ * True when the earbuds' status is read-only (no write controls shown in the UI)
+ */
+read_only: boolean, 
+/**
+ * Firmware version reported by the earbuds' own service (e.g. "3.0.9 / 3.0.9")
+ */
+firmware?: string | null, 
+/**
+ * LDAC switch state reported by the earbuds (read-only)
+ */
+ldac?: boolean | null, 
+/**
+ * In-ear / wear detection state reported by the earbuds (read-only)
+ */
+wear_detection?: boolean | null, 
+/**
+ * Sleep mode state reported by the earbuds (read-only)
+ */
+sleep_mode?: boolean | null, 
+/**
+ * Multipoint state reported by the earbuds (read-only)
+ */
+multipoint?: boolean | null, 
+/**
+ * Active EQ preset index reported by the earbuds (read-only)
+ */
+eq_preset?: number | null, 
+/**
+ * Raw ANC triple `[mode, sub_scene, noise_value]` (read-only diagnostics)
+ */
+noise_raw?: [number, number, number] | null, 
+/**
+ * How the status was read ("beacon" = passive BLE advert, "gatt" = live GATT link)
+ */
+source?: string | null, };

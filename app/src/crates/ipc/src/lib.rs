@@ -194,6 +194,7 @@ mod tests {
         WifiAccessPoint::export_all(&cfg).unwrap();
         FlowView::export_all(&cfg).unwrap();
         AdapterInfo::export_all(&cfg).unwrap();
+        RecordedDriver::export_all(&cfg).unwrap();
         Method::export_all(&cfg).unwrap();
         FirmwareFile::export_all(&cfg).unwrap();
         ReceiverState::export_all(&cfg).unwrap();
@@ -227,6 +228,7 @@ mod tests {
         AuracastReceivers::export_all(&cfg).unwrap();
         BroadcastReceiver::export_all(&cfg).unwrap();
         ChannelBalance::export_all(&cfg).unwrap();
+        VolumeRamp::export_all(&cfg).unwrap();
         AppRule::export_all(&cfg).unwrap();
         SecondaryStream::export_all(&cfg).unwrap();
         HidProfilerStats::export_all(&cfg).unwrap();

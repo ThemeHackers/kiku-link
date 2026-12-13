@@ -35,6 +35,7 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 | aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding (experimental), §19 | `kikulink-core.exe` |
 | HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality and low latency modes (`app/src/crates/core/src/vendor/huawei.rs`), §20 | `kikulink-core.exe` |
 | LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`app/src/crates/core/src/vendor/oppo.rs`), §21 | `kikulink-core.exe` |
+| QCY devices (protocol description and packet cutting) | `docs/protocol.md` + `docs/service.md` as read in December 2026 | WTFPL | hui1601 (Quicky) | iSUPER earbuds' own protocol (`app/src/crates/core/src/vendor/isuper.rs`), §28 | `kikulink-core.exe` |
 | vivo-tws (protocol description and packet cutting) | commit `1394938` | MIT | ex1side | vivo earbuds' game mode (`app/src/crates/core/src/vendor/vivo.rs`), §25 | `kikulink-core.exe` |
 | SonyHeadphonesClient (protocol description) | branch `v1-compat` (December 2026) | MIT | mos9527, Amr Satrio and other contributors | Sony headphones' connection mode (`app/src/crates/core/src/vendor/sony.rs`), §26 | `kikulink-core.exe` |
 | nada and nadamas (protocol descriptions) | as read in December 2026 | MIT | chukfinley (nada); SoaOaoS and ezvk (nadamas) | Nothing earbuds' hi-res codec setting (`app/src/crates/core/src/vendor/nothing.rs`), §27 | `kikulink-core.exe` |
@@ -1241,6 +1242,32 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+---
+
+## 28. Quicky / OpenQCY-Desktop / QCYbutMOD / PairFree (QCY / Wuqi / iSUPER earbuds protocol)
+
+- **Source**: <https://github.com/hui1601/Quicky> (`docs/protocol.md`, `docs/service.md`),
+  <https://github.com/GiorgioRafael/OpenQCY-Desktop> (`docs/protocol-research.md`),
+  QCYbutMOD (aegisSoft), and PairFree (`docs/devices/qcy.md`)
+- **Version**: as read in December 2026
+- **Path in project**: `app/src/crates/core/src/vendor/isuper.rs`: the BLE GATT service/characteristic UUIDs (`0000A001`), advertising manufacturer-data MAC unscrambling (`0x522C`/`0x521C`/`0x05D6`), framed packet format, and read-only query opcodes (`0xFE` queries for game mode, ANC/transparency, LDAC, wear detection, sleep mode, EQ preset, multipoint, battery, firmware version) come from their protocol documentation. The code is written in Rust for KikuLink and is strictly read-only
+- **License**: Quicky: WTFPL; OpenQCY-Desktop: MIT
+- **Copyright**: hui1601 (Quicky); GiorgioRafael (OpenQCY-Desktop)
+
+```text
+            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+                    Version 2, December 2004
+
+ Everyone is permitted to copy and distribute verbatim or modified
+ copies of this license document, and changing it is allowed as long
+ as the name is changed.
+
+            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
+
+  0. You just DO WHAT THE FUCK YOU WANT TO.
 ```
 
 ---

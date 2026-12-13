@@ -509,16 +509,27 @@ pub fn bud_batteries(_key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElemen
 /// narrow card (#595).
 pub fn noise_row(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
     let (choices, current) = model::noise_choices(s);
-    if choices.is_empty() {
-        return None;
-    }
     let p = *cx.palette();
+    let label = t("ui.home.noise_control");
+    if choices.is_empty() {
+        let mode = model::noise_readonly(s)?;
+        return Some(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme::S3)
+                .min_w_0()
+                .child(div().min_w_0().truncate().text_color(p.text_2).child(label))
+                .child(div().flex_none().text_color(p.text).child(mode))
+                .into_any_element(),
+        );
+    }
     let mut list: Vec<super::Choice<Option<NoiseMode>>> =
         choices.into_iter().map(|(m, label)| super::Choice::new(Some(m), label)).collect();
     if current.is_none() {
         list.insert(0, super::Choice::new(None, t("ui.codec.none")).disabled(true));
     }
-    let label = t("ui.home.noise_control");
     let select = super::select_labelled(
         SharedString::from(format!("noise-{key}")),
         label.clone(),
@@ -545,15 +556,30 @@ pub fn noise_row(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
 }
 
 /// The earbuds' low latency (Huawei, issue #842) as they report it; a change
-/// is kept in the profile for each connection and shows once they confirm it
+/// is kept in the profile for each connection and shows once they confirm it.
+/// Read-only earbuds show a plain status label with no toggle switch.
 pub fn low_latency_row(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElement> {
-    let on = model::low_latency(s)?;
     let p = *cx.palette();
     let label = t("ui.home.low_latency");
-    let switch = Switch::new(SharedString::from(format!("low-latency-{key}")))
-        .checked(on)
-        .accessibility_label(label.clone())
-        .on_change(|on: &bool, _, cx| app::send(Method::ProfileSetEarbudsLowLatency { name: None, on: *on }, cx));
+    if let Some(on) = model::low_latency(s) {
+        let switch = Switch::new(SharedString::from(format!("low-latency-{key}")))
+            .checked(on)
+            .accessibility_label(label.clone())
+            .on_change(|on: &bool, _, cx| app::send(Method::ProfileSetEarbudsLowLatency { name: None, on: *on }, cx));
+        return Some(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme::S3)
+                .min_w_0()
+                .child(div().min_w_0().truncate().text_color(p.text_2).child(label))
+                .child(div().flex_none().child(switch))
+                .into_any_element(),
+        );
+    }
+    let on = model::low_latency_readonly(s)?;
+    let state = if on { t("ui.home.bud_on") } else { t("ui.home.bud_off") };
     Some(
         div()
             .flex()
@@ -562,7 +588,29 @@ pub fn low_latency_row(key: &str, s: &StreamStatus, cx: &App) -> Option<AnyEleme
             .gap(theme::S3)
             .min_w_0()
             .child(div().min_w_0().truncate().text_color(p.text_2).child(label))
-            .child(div().flex_none().child(switch))
+            .child(div().flex_none().text_color(p.text).child(state))
+            .into_any_element(),
+    )
+}
+
+/// Read-only metadata line reported by earbuds (LDAC, wear detection, sleep
+/// mode, multipoint, EQ preset, firmware, beacon-only indicator)
+pub fn bud_details_row(s: &StreamStatus, cx: &App) -> Option<AnyElement> {
+    let items = model::bud_details(s);
+    if items.is_empty() {
+        return None;
+    }
+    let p = *cx.palette();
+    Some(
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(theme::S3)
+            .gap_y(theme::S1)
+            .text_size(theme::FS_SMALL)
+            .text_color(p.text_2)
+            .children(items.into_iter().map(|item| div().child(item)))
             .into_any_element(),
     )
 }

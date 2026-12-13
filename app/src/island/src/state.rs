@@ -332,8 +332,9 @@ fn after_snapshot(cx: &mut App) {
         i18n::set_language(&language);
     }
     // The battery sighting feeds the time-left estimate and the low
-    // battery peek (a level crossing the alert percent downward)
-    if let Some(level) = snap.stream.battery {
+    // battery peek (a level crossing the alert percent downward).
+    // Prefer the earbuds' own lowest-bud level when available (e.g. iSUPER / AirPods).
+    if let Some(level) = snap.stream.buds.as_ref().and_then(ipc::buds_level).or(snap.stream.battery) {
         let now = Instant::now();
         let s = state(cx);
         // Sightings, not a sample per snapshot: only a changed level (or a

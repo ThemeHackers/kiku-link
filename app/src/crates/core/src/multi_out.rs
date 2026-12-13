@@ -556,6 +556,7 @@ fn play(
             balance: None,
             gain: None,
             channel_mask: 0,
+            volume_ramp: None,
         },
         out.media,
         out.stats.clone(),

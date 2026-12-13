@@ -88,7 +88,8 @@ pub fn access(m: &Method) -> Access {
         Method::ProfileSetHeadsetMic { .. }
         | Method::ProfileSetMicMuted { .. }
         | Method::ProfileSetMediaEq { .. }
-        | Method::ProfileSetChannelBalance { .. } => Open,
+        | Method::ProfileSetChannelBalance { .. }
+        | Method::ProfileSetVolumeRamp { .. }
         | Method::ProfileSetEarbudsLowLatency { .. } => Open,
         // Developer mode only, as stream.start_broadcast: the mix of a
         // broadcast, its source and whether its volume follows Windows
@@ -126,6 +127,7 @@ pub fn access(m: &Method) -> Access {
         | Method::SettingsInspectBackup { .. }
         | Method::SettingsRestore { .. } => NotInService,
         Method::AdapterList
+        | Method::AdapterRecordedList
         | Method::AdapterWindowsDevices { .. }
         // Reads a script the client sends; runs nothing
         | Method::AdapterCheckScript { .. }
@@ -138,6 +140,7 @@ pub fn access(m: &Method) -> Access {
         Method::AdapterAssignWinusb { .. }
         | Method::AdapterRestoreDriver { .. }
         | Method::AdapterRestoreRecorded
+        | Method::AdapterForgetRecorded { .. }
         // Enables, restarts or resets a device, or moves its driver
         | Method::AdapterRepair { .. }
         // Raw commands to the chip

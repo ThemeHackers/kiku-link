@@ -1,5 +1,6 @@
 # Build output: Cargo (wherever cargo was started from), the decoder tool's CMake build
 target/
+target-*/
 build/
 # What the web UI (up to 3.0.x) left in a checkout
 app/src/ui/node_modules/
