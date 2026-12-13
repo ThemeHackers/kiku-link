@@ -36,7 +36,9 @@ Home shows a card for each saved audio device, with its state and battery. The c
   - Choosing a codec turns Auto-select off. Turn Auto-select back on in Codecs.
   - If a codec other than the one you chose is in use, the codec line briefly shows the reason, e.g. **aptX Adaptive (Opus is unsupported)**. After that, a warning mark stays. Hover over the mark to see the reason.
 - **Link quality**: a small graph while the device streams.
-- **AirPods** (experimental; developer mode only until tested with real AirPods): the battery of each earbud and of the case, and **Noise control** with the modes your model has (**Off**, **Noise cancellation**, **Transparency**, **Adaptive**). These appear a few seconds after streaming starts.
+- **Earbud battery and noise control** (experimental; developer mode only until tested with real earbuds): the battery of each earbud and of the case, and **Noise control** with the modes your model has (**Off**, **Noise cancellation**, **Transparency**, **Adaptive**). These appear a few seconds after streaming starts.
+  - Supported makers: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme and TOZO. The details shown depend on what each model reports.
+  - When another app on this PC controls the earbuds through BlueCaster, **Noise control** shows the mode set in that app. To change the mode, use that app. BlueCaster takes over again when that app closes.
 - **Errors** show their cause and, where one exists, a button that fixes the problem (**Replace with WinUSB driver**, **Restart Bluetooth**, **Try again**, ...).
 - **Notices** above the cards, shown until you close them: another Bluetooth adapter is active in Windows, or OPPO earbuds turned Hi-Res on (see [OPPO Hi-Res](#oppo-hi-res)).
 
@@ -299,7 +301,7 @@ Adapters shows your USB Bluetooth adapters, and sets up their driver and firmwar
 #### Adapter list {#adapter-list}
 
 - Each adapter shows its chip, address, USB ID, Bluetooth version, **Driver** and **Firmware**. The list updates when you plug an adapter in or out.
-- **Driver** is **Original driver** (the one Windows or the manufacturer installed) or **WinUSB driver** (the one BlueCaster uses).
+- **Driver** is **Original driver** (the one Windows or the manufacturer installed) or **WinUSB** (the one BlueCaster uses).
 - Most adapters show their address and Bluetooth version once Windows' Bluetooth or BlueCaster has used them. Realtek adapters show their address from the start.
 
 #### Driver and firmware {#adapter-driver-firmware}
@@ -315,7 +317,7 @@ Adapters shows your USB Bluetooth adapters, and sets up their driver and firmwar
 
 #### Adapters BlueCaster cannot use {#unsupported-adapters}
 
-An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its driver. Its WinUSB and firmware buttons are disabled. With **Developer > Features > Chip tools and unsupported adapters** on, you can assign WinUSB anyway and read the chip's details for a report (see [Chip](advanced#developer-chip)).
+An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its driver. Its WinUSB and firmware buttons are disabled. With **Chip tools and unsupported adapters** on under **Tools > Choose tools**, you can assign WinUSB anyway and read the chip's details for a report (see [Chip](advanced#developer-chip)).
 
 #### Bluetooth and Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -331,20 +333,18 @@ An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its d
 
 ### Settings
 
-| Section | Settings |
+| Tab | Settings |
 |:--------|:---------|
-| Appearance | Language, theme (System / Light / Dark) |
-| Startup | **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray)) |
-| Keyboard shortcuts | **Reset audio delay**: **None** (the default), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** or **Ctrl+Alt+F12**. The shortcut works in every app, including games (see [Delay that grows](#growing-delay)) |
-| Notifications | **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
+| General | Appearance: Language, theme (System / Light / Dark)<br>Startup: **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray))<br>Notifications: **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
+| Shortcuts | Shortcuts for **Connect or disconnect**, **Switch to the next device**, **Mute or unmute the microphone** and **Reset audio delay** (see [Delay that grows](#growing-delay)). For earbuds with noise control, **Noise control** has **Next mode** and one shortcut for each mode. To set a shortcut, select its button and press the keys: Ctrl, Alt, Shift or Win together with a letter, a digit, F1 to F24, Space, an arrow key, Insert, Delete, Home, End, Page Up or Page Down. The shortcuts work in every app, including games. When another app already uses a shortcut, the shortcut's row says so. |
 | Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
 | Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup**, **Back up**, **Restore**, **Reset all settings** |
 
-**Quit BlueCaster** is at the bottom. **About** shows the version, the licenses and the virtual audio cables' dialog.
+**Quit BlueCaster** is at the bottom of every tab. **About** shows the version, the licenses and the virtual audio cables' dialog.
 
 ### First-Run Setup
 
-The **Setup Wizard** opens on the first start, until you finish or skip it once. **Settings > Run setup** opens it again. See [Setup](setup#first-run).
+The **Setup Wizard** opens on the first start, until you finish or skip it once. **Settings > Advanced > Run setup** opens it again. See [Setup](setup#first-run).
 
 1. Choose the adapter, driver and firmware. Devices Windows paired through the adapter are listed first, since they stop working with Windows.
 2. Find your audio devices. **Connect** saves a device with the best settings for it and connects it. **Import pairings from Windows** takes over devices Windows paired (see [Import Pairings from Windows](#import-pairings)). **Next** works without a device.
@@ -355,12 +355,12 @@ The **Setup Wizard** opens on the first start, until you finish or skip it once.
 BlueCaster keeps running in the system tray, with or without the window.
 
 - **Left-click** the tray icon to open the flyout: the device and its state, **Connect** / **Disconnect**, the volume, the device switcher, the codec, the link quality and **Open BlueCaster**. Press Esc or click elsewhere to hide the flyout.
-- **Right-click** for the menu: **Open BlueCaster**, the first 10 devices (click one to connect it), the AirPods **Noise control** modes while streaming to AirPods, **Disconnect** and **Exit**.
+- **Right-click** for the menu: **Open BlueCaster**, the first 10 devices (click one to connect it), the **Noise control** modes while streaming to earbuds with noise control, **Disconnect** and **Exit**.
 - To see the battery level of the device you're streaming to as a number on the tray icon, turn on **Developer > Features > Show battery level on the tray icon** in developer mode. If the device doesn't report a battery level, the tray icon keeps the BlueCaster logo.
 
 ### Where the flyout opens {#flyout-position}
 
-**Settings > Open the tray window from**:
+**Settings > General > Open the tray window from**:
 
 | Choice | The tray icon opens | The flyout |
 |:-------|:--------------------|:-----------|
@@ -370,20 +370,20 @@ BlueCaster keeps running in the system tray, with or without the window.
 
 ### Minimizing and closing {#tray-minimize}
 
-- With **Settings > Minimize to System Tray** on (the default), minimizing or closing the window only hides it in the tray. Streaming continues.
+- With **Settings > General > Minimize to System Tray** on (the default), minimizing or closing the window only hides it in the tray. Streaming continues.
 - With the setting off, the window minimizes to the taskbar, and closing it quits BlueCaster.
 - **Exit** in the tray menu, or **Settings > Quit BlueCaster**, stops streaming, releases the adapter and closes BlueCaster completely.
 
 ## Start with Windows {#autostart}
 
-**Settings > Start with Windows** starts BlueCaster when you sign in.
+**Settings > General > Start with Windows** starts BlueCaster when you sign in.
 
 - With **Start in the tray** on, only the tray icon appears.
 - With **Start in the tray** off (the default), the main window opens.
 
 ## Settings Folder {#settings-folder}
 
-BlueCaster keeps its settings, saved devices, pairings and logs in `%AppData%\BlueCaster` (**Settings > Open Settings Folder**). To use a different folder, such as one shared by several Windows installations on the same PC:
+BlueCaster keeps its settings, saved devices, pairings and logs in `%AppData%\BlueCaster` (**Settings > Advanced > Open Settings Folder**). To use a different folder, such as one shared by several Windows installations on the same PC:
 
 1. Quit BlueCaster (**Settings > Quit BlueCaster**).
 2. To keep your current settings, copy everything in `%AppData%\BlueCaster` to the new folder.
@@ -398,7 +398,7 @@ Don't run BlueCaster on two installations with the same folder at the same time.
 
 ## Backup, Restore and Reset {#backup}
 
-**Settings > Backup** saves your settings, profiles, saved devices and firmware files to one .zip file.
+**Settings > Advanced > Backup** saves your settings, profiles, saved devices and firmware files to one .zip file.
 
 - **Back up** asks where to save the file. Turn on **Include pairings** to keep your headphones' pairings too. The pairing keys stay encrypted, so only the same Windows account can restore them.
 - **Restore** opens a backup and shows when it was created. Restoring replaces your current settings and saved devices, and the pairings if the backup has them. Pairings that are not in the backup are kept. A backup from a newer version of BlueCaster can't be restored.
@@ -712,7 +712,7 @@ A codec can be missing because the headphones are also connected to a phone or a
 
 - A PC whose built-in Bluetooth is still paired with the headphones also counts as another device.
 - Sony headphones such as the WH-1000XM4 do not offer LDAC while **Connect to 2 devices simultaneously** is on. Turn it off in the Sony Sound Connect app. Some models, such as the WH-1000XM6, support LDAC together with multipoint.
-- Some headphones offer a codec only after you turn it on in the maker's app, or only while they are connected to a single device. For Sony, Soundcore, Nothing, EarFun and Xiaomi headphones, **Home** shows which app to check above the device cards.
+- Some headphones offer a codec only after you turn it on in the maker's app, or only while they are connected to a single device. For headphones from Sony, Soundcore, Nothing, EarFun, Xiaomi, Technics, Audio-Technica, Edifier, Cambridge Audio, UGREEN, Baseus, realme and FiiO, **Home** shows which app to check above the device cards.
 - The headphones' own app needs its own link from the phone or from this PC's built-in Bluetooth. While that link is up, codec changes may take longer or fail. [EncoDeck](works-with) uses BlueCaster's own link instead.
 
 ### Sample Rate
@@ -787,7 +787,7 @@ Some headphones keep extra delay after a weak connection, until they reconnect.
 
 - BlueCaster drops audio that could not reach the headphones within 100 ms. Late audio then causes a short dropout instead of a lasting delay.
 - If a weak connection loses much of the audio, BlueCaster restarts the stream automatically once the connection recovers. The sound stops for a moment, then the headphones resume with their normal delay.
-- The delay can also grow while the connection to the PC is good, for example when one earbud is far from the other. To remove that delay, press the shortcut set in **Settings > Keyboard shortcuts > Reset audio delay**.
+- The delay can also grow while the connection to the PC is good, for example when one earbud is far from the other. To remove that delay, press the shortcut set in **Settings > Shortcuts > Reset audio delay**.
 
 ### Send queue limit {#send-queue-limit}
 
@@ -837,7 +837,7 @@ For the command line, see [LE Audio options](advanced#le-audio-cli).
 
 ## Updates {#updates}
 
-BlueCaster checks GitHub Releases for new versions, at most once a day (**Settings > Check for Updates on Startup**). **Include Pre-releases in Update Checks** also offers beta releases.
+BlueCaster checks GitHub Releases for new versions, at most once a day (**Settings > Updates > Check for Updates on Startup**). **Include Pre-releases in Update Checks** also offers beta releases.
 
 - A new version shows a dialog with what is new, **Update now** and **Later**. **Later** keeps the update in Settings until the next version comes out.
 - **Update now** downloads the signed update. If an audio device is connected, BlueCaster waits until the device disconnects. BlueCaster then installs the new version and restarts automatically.

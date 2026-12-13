@@ -1,0 +1,1211 @@
+//! UGREEN headphones offer LDAC only while their Hi-Res setting is on: UGREEN's
+//! app turns it on and off. A profile that asks for LDAC turns it on the same
+//! way ([`super::CodecSwitch`]), and turns it off again when LDAC still did not
+//! come of it.
+//!
+//! The app speaks to the headphones over their serial port service, which has
+//! no service class of UGREEN's own. Three kinds of frame travel on it:
+//!
+//! - a request: `AA BB CC | command | length | data | checksum`;
+//! - its answer: `DD EE FF | command | status | length | data | checksum`, with
+//!   the request's command byte; a status of 0 is a refusal;
+//! - an event the headphones send by themselves: `85 86 87 | sequence | event
+//!   | data`, without a checksum. Event 0x01 carries 3 bytes, 0x08 none, 0x09
+//!   two, every other event one.
+//!
+//! The checksum is CRC-16/MODBUS over everything between the three start bytes
+//! and the checksum, low byte first. Every request carries one data byte.
+//!
+//! Command 0x04 (data 00) reads the whole state: data byte 5 is dual device
+//! connection, 6 game mode, 7 Hi-Res, each 01 when on. Command 0x0B writes
+//! Hi-Res (00 off, 01 on).
+//!
+//! With Hi-Res on, the headphones are expected to turn dual device connection
+//! and game mode off: UGREEN's app treats them as excluded by LDAC. Whether the
+//! headphones do it themselves is not known. So [`Asked::Written`] keeps which
+//! of the two were on before; when the Hi-Res setting is set back, the state
+//! is read again and only a setting that was on before and is off now is
+//! turned on again. Dual device connection and game mode are written for that
+//! restore only, and nothing else but the state read and Hi-Res is ever sent.
+//!
+//! As the serial port service is common, nothing is written to a device whose
+//! answer to the state read is not in UGREEN's format with a valid checksum,
+//! or whose Hi-Res byte is neither 00 nor 01.
+//!
+//! Noise control ([`CONTROL`]): byte 3 of the state read is the mode, its
+//! high half the depth (A deep, B medium, C light, D adaptive) and its low
+//! half the mode (0 off, 1 noise cancelling, 2 transparency); 01 alone is
+//! adaptive too. Command 0x09 writes such a value, and event 0x02 tells a
+//! change made on the headphones. Noise cancelling keeps the depth chosen
+//! in UGREEN's app (deep when none is), adaptive is D1, and off and
+//! transparency keep the depth they had where UGREEN's app writes that
+//! value. A write is read back before the new mode shows. The battery is
+//! one value for both sides: not read. While another app controls the
+//! headphones, the mode shows from their state answers and events
+//! ([`Protocol::observe`]).
+//!
+//! UGREEN's company id in a Device ID record is assumed, not seen. Not tried
+//! with real headphones yet: used only in developer mode
+//! ([`super::Vendor::untested`]).
+
+use std::time::{Duration, Instant};
+
+use bt_host::BtHost;
+use codec::CodecKind;
+use ipc::NoiseMode;
+
+use super::channel::{Channel, Place, Received};
+use super::control::{Control, Out, Protocol};
+use super::{Asked, CodecSwitch};
+
+/// The serial port service
+const SERIAL_PORT: &str = "00001101-0000-1000-8000-00805f9b34fb";
+const PLACES: [Place; 1] = [Place::Service(SERIAL_PORT)];
+
+/// What the generic codec switch calls ([`super::Vendor::switch`])
+pub const SWITCH: CodecSwitch = CodecSwitch { codecs: &[CodecKind::Ldac], ask, set_back };
+
+const REQUEST: [u8; 3] = [0xAA, 0xBB, 0xCC];
+const ANSWER: [u8; 3] = [0xDD, 0xEE, 0xFF];
+const EVENT: [u8; 3] = [0x85, 0x86, 0x87];
+
+const STATE_READ: u8 = 0x04;
+const DUAL_CONNECTION: u8 = 0x06;
+const GAME_MODE: u8 = 0x08;
+const HI_RES: u8 = 0x0B;
+
+/// Bytes of the state read's answer
+const STATE_DUAL_CONNECTION: usize = 5;
+const STATE_GAME_MODE: usize = 6;
+const STATE_HI_RES: usize = 7;
+
+const OFF: u8 = 0x00;
+const ON: u8 = 0x01;
+
+/// How long an answer is waited for
+const ANSWER_TIMEOUT: Duration = Duration::from_millis(2000);
+/// How long the headphones are given to answer a write
+const WRITE_WAIT: Duration = Duration::from_secs(4);
+/// How long the headphones are given after a Hi-Res write before the state is
+/// read again
+const SETTLE: Duration = Duration::from_millis(1500);
+/// Bytes kept while no frame fits (more: not UGREEN's protocol)
+const MAX_BUFFER: usize = 1024;
+
+/// In [`Asked::Written`]: Hi-Res was off (the value written back)
+const BEFORE_HI_RES_OFF: u32 = 1 << 8;
+/// In [`Asked::Written`]: dual device connection was on
+const BEFORE_DUAL_CONNECTION: u32 = 1 << 0;
+/// In [`Asked::Written`]: game mode was on
+const BEFORE_GAME_MODE: u32 = 1 << 1;
+
+/// The only requests ever sent
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Request {
+    StateRead,
+    HiRes(bool),
+    /// Only to restore it after Hi-Res was set back
+    DualConnectionOn,
+    /// Only to restore it after Hi-Res was set back
+    GameModeOn,
+}
+
+impl Request {
+    fn command(self) -> u8 {
+        match self {
+            Request::StateRead => STATE_READ,
+            Request::HiRes(_) => HI_RES,
+            Request::DualConnectionOn => DUAL_CONNECTION,
+            Request::GameModeOn => GAME_MODE,
+        }
+    }
+
+    fn value(self) -> u8 {
+        match self {
+            Request::StateRead | Request::HiRes(false) => OFF,
+            Request::HiRes(true) | Request::DualConnectionOn | Request::GameModeOn => ON,
+        }
+    }
+
+    fn frame(self) -> Vec<u8> {
+        let mut f = REQUEST.to_vec();
+        f.extend([self.command(), 1, self.value()]);
+        let crc = crc16(&f[3..]);
+        f.extend(crc.to_le_bytes());
+        f
+    }
+}
+
+/// CRC-16/MODBUS
+fn crc16(data: &[u8]) -> u16 {
+    let mut crc = 0xFFFFu16;
+    for &b in data {
+        crc ^= u16::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xA001 } else { crc >> 1 };
+        }
+    }
+    crc
+}
+
+/// A frame read
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Frame {
+    Answer {
+        command: u8,
+        status: u8,
+        data: Vec<u8>,
+    },
+    Event {
+        event: u8,
+        data: Vec<u8>,
+    },
+    /// An answer whose checksum did not match: not taken
+    BadChecksum {
+        command: u8,
+    },
+}
+
+/// Data bytes of an event
+fn event_length(event: u8) -> usize {
+    match event {
+        0x01 => 3,
+        0x08 => 0,
+        0x09 => 2,
+        _ => 1,
+    }
+}
+
+/// Cuts the bytes received into frames: one may come in pieces, one piece may
+/// hold several
+#[derive(Default)]
+struct Frames {
+    buf: Vec<u8>,
+}
+
+impl Frames {
+    fn feed(&mut self, data: &[u8]) -> Vec<Frame> {
+        self.buf.extend_from_slice(data);
+        let mut out = Vec::new();
+        loop {
+            let Some(start) = self.buf.iter().position(|&b| b == ANSWER[0] || b == EVENT[0]) else {
+                self.buf.clear();
+                return out;
+            };
+            self.buf.drain(..start);
+            let b = &self.buf;
+            if b.len() < 3 {
+                break;
+            }
+            if b[..3] == ANSWER {
+                if b.len() < 6 {
+                    break;
+                }
+                let end = 6 + usize::from(b[5]);
+                if b.len() < end + 2 {
+                    break;
+                }
+                let (command, status) = (b[3], b[4]);
+                if crc16(&b[3..end]).to_le_bytes() == b[end..end + 2] {
+                    out.push(Frame::Answer { command, status, data: b[6..end].to_vec() });
+                    self.buf.drain(..end + 2);
+                } else {
+                    // Maybe no frame starts here: look again from the next byte
+                    out.push(Frame::BadChecksum { command });
+                    self.buf.remove(0);
+                }
+            } else if b[..3] == EVENT {
+                if b.len() < 5 {
+                    break;
+                }
+                let end = 5 + event_length(b[4]);
+                if b.len() < end {
+                    break;
+                }
+                out.push(Frame::Event { event: b[4], data: b[5..end].to_vec() });
+                self.buf.drain(..end);
+            } else {
+                self.buf.remove(0);
+            }
+        }
+        if self.buf.len() > MAX_BUFFER {
+            self.buf.clear();
+        }
+        out
+    }
+}
+
+/// The settings the state read gives, raw
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct State {
+    dual_connection: u8,
+    game_mode: u8,
+    hi_res: u8,
+}
+
+impl State {
+    /// From the state read's answer; None unless it holds the bytes needed
+    fn parse(data: &[u8]) -> Option<State> {
+        Some(State {
+            dual_connection: *data.get(STATE_DUAL_CONNECTION)?,
+            game_mode: *data.get(STATE_GAME_MODE)?,
+            hi_res: *data.get(STATE_HI_RES)?,
+        })
+    }
+
+    /// What set back must restore: the settings on now
+    fn before(self) -> u32 {
+        let mut b = BEFORE_HI_RES_OFF;
+        if self.dual_connection == ON {
+            b |= BEFORE_DUAL_CONNECTION;
+        }
+        if self.game_mode == ON {
+            b |= BEFORE_GAME_MODE;
+        }
+        b
+    }
+}
+
+/// What the state read tells [`ask`] to do
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// Hi-Res is on already
+    AlreadySet,
+    /// Hi-Res is off: turn it on
+    Write,
+    /// Hi-Res has a value not known: leave the headphones as they are
+    Leave,
+}
+
+/// The read-first rule: Hi-Res is written only when read as off
+fn step(state: &State) -> Step {
+    match state.hi_res {
+        ON => Step::AlreadySet,
+        OFF => Step::Write,
+        _ => Step::Leave,
+    }
+}
+
+/// Whether `before` is a value [`ask`] gives
+fn valid_before(before: u32) -> bool {
+    before & BEFORE_HI_RES_OFF != 0 && before & !(BEFORE_HI_RES_OFF | BEFORE_DUAL_CONNECTION | BEFORE_GAME_MODE) == 0
+}
+
+/// What [`set_back`] turns on again once Hi-Res reads off: each setting that
+/// was on before and reads off now
+fn restores(before: u32, now: &State) -> Vec<Request> {
+    if now.hi_res != OFF {
+        return Vec::new();
+    }
+    let mut r = Vec::new();
+    if before & BEFORE_DUAL_CONNECTION != 0 && now.dual_connection == OFF {
+        r.push(Request::DualConnectionOn);
+    }
+    if before & BEFORE_GAME_MODE != 0 && now.game_mode == OFF {
+        r.push(Request::GameModeOn);
+    }
+    r
+}
+
+/// For the log
+fn on_off(v: u8) -> &'static str {
+    match v {
+        OFF => "off",
+        ON => "on",
+        _ => "not known",
+    }
+}
+
+/// What came of a write
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Written {
+    Accepted,
+    Refused,
+    /// No answer in time: taken as written
+    NoAnswer,
+    /// The channel closed: the headphones went away, or restart
+    Closed,
+}
+
+/// Why a wait ended
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    Timeout,
+    Closed,
+}
+
+/// The control channel to the headphones; closed when dropped
+struct Link<'a> {
+    channel: Channel<'a>,
+    frames: Frames,
+}
+
+impl<'a> Link<'a> {
+    fn open(host: &'a BtHost, addr: [u8; 6]) -> Option<Link<'a>> {
+        let channel = Channel::open(host, addr, "UGREEN", &PLACES)?;
+        Some(Link { channel, frames: Frames::default() })
+    }
+
+    fn send(&mut self, request: Request) -> Result<(), Wait> {
+        if self.channel.send(request.frame()) { Ok(()) } else { Err(Wait::Closed) }
+    }
+
+    /// The first answer to `command` until `deadline` as (status, data);
+    /// events and other answers are passed over
+    fn answer(&mut self, command: u8, deadline: Instant) -> Result<(u8, Vec<u8>), Wait> {
+        loop {
+            let data = match self.channel.receive(deadline) {
+                Received::Data(d) => d,
+                Received::Timeout => return Err(Wait::Timeout),
+                Received::Closed => return Err(Wait::Closed),
+            };
+            let mut others = 0;
+            for f in self.frames.feed(&data) {
+                match f {
+                    Frame::Answer { command: c, status, data } if c == command => return Ok((status, data)),
+                    Frame::BadChecksum { command: c } => {
+                        tracing::info!("UGREEN: an answer to {c:#04X} with a wrong checksum, not taken");
+                    }
+                    _ => others += 1,
+                }
+            }
+            if others > 0 {
+                tracing::debug!("UGREEN: {others} other frames passed over");
+            }
+        }
+    }
+
+    /// Lets `wait` pass, passing over what comes; false when the channel
+    /// closed
+    fn pause(&mut self, wait: Duration) -> bool {
+        let deadline = Instant::now() + wait;
+        loop {
+            match self.channel.receive(deadline) {
+                Received::Data(d) => {
+                    self.frames.feed(&d);
+                }
+                Received::Timeout => return true,
+                Received::Closed => return false,
+            }
+        }
+    }
+
+    /// The state; None unless read as UGREEN's headphones answer
+    fn read_state(&mut self) -> Option<State> {
+        if self.send(Request::StateRead).is_err() {
+            return None;
+        }
+        match self.answer(STATE_READ, Instant::now() + ANSWER_TIMEOUT) {
+            Ok((status, data)) if status != 0 => {
+                let state = State::parse(&data);
+                if state.is_none() {
+                    tracing::info!("UGREEN: state answer too short ({} bytes)", data.len());
+                }
+                state
+            }
+            Ok(_) => {
+                tracing::info!("UGREEN: the state read was refused");
+                None
+            }
+            Err(Wait::Timeout) => {
+                tracing::info!("UGREEN: no answer to the state read");
+                None
+            }
+            Err(Wait::Closed) => None,
+        }
+    }
+
+    fn write(&mut self, request: Request) -> Written {
+        if self.send(request).is_err() {
+            return Written::Closed;
+        }
+        match self.answer(request.command(), Instant::now() + WRITE_WAIT) {
+            Ok((0, _)) => Written::Refused,
+            Ok(_) => Written::Accepted,
+            Err(Wait::Timeout) => Written::NoAnswer,
+            Err(Wait::Closed) => Written::Closed,
+        }
+    }
+
+    /// Writes Hi-Res; false when refused
+    fn write_hi_res(&mut self, on: bool) -> bool {
+        let name = if on { "on" } else { "off" };
+        match self.write(Request::HiRes(on)) {
+            Written::Refused => {
+                tracing::warn!("UGREEN: the headphones refused Hi-Res {name}");
+                false
+            }
+            w => {
+                tracing::info!("UGREEN: Hi-Res {name} written ({w:?})");
+                true
+            }
+        }
+    }
+
+    /// The state again after a Hi-Res write; None when the channel closed or
+    /// it was not read
+    fn state_after_write(&mut self) -> Option<State> {
+        if self.channel.closed() || !self.pause(SETTLE) {
+            tracing::info!("UGREEN: the control channel closed after the write, the headphones may restart");
+            return None;
+        }
+        self.read_state()
+    }
+}
+
+/// Turns Hi-Res on for LDAC ([`CodecSwitch::ask`])
+fn ask(host: &BtHost, addr: [u8; 6], codec: CodecKind) -> Asked {
+    if codec != CodecKind::Ldac {
+        return Asked::Nothing;
+    }
+    let Some(mut link) = Link::open(host, addr) else { return Asked::Nothing };
+    let Some(state) = link.read_state() else { return Asked::Nothing };
+    tracing::info!(
+        "UGREEN: Hi-Res {}, dual device connection {}, game mode {}",
+        on_off(state.hi_res),
+        on_off(state.dual_connection),
+        on_off(state.game_mode)
+    );
+    match step(&state) {
+        Step::AlreadySet => return Asked::AlreadySet,
+        Step::Write => {}
+        Step::Leave => {
+            tracing::info!("UGREEN: Hi-Res value {:#04X} is not one known, left as it is", state.hi_res);
+            return Asked::Nothing;
+        }
+    }
+    if !link.write_hi_res(true) {
+        return Asked::Nothing;
+    }
+    if let Some(after) = link.state_after_write() {
+        tracing::info!(
+            "UGREEN: now Hi-Res {}, dual device connection {}, game mode {}",
+            on_off(after.hi_res),
+            on_off(after.dual_connection),
+            on_off(after.game_mode)
+        );
+    }
+    Asked::Written(state.before())
+}
+
+/// Turns Hi-Res off again, and dual device connection and game mode on again
+/// where they were on before and are off now ([`CodecSwitch::set_back`])
+fn set_back(host: &BtHost, addr: [u8; 6], before: u32) -> bool {
+    if !valid_before(before) {
+        return false;
+    }
+    let Some(mut link) = Link::open(host, addr) else { return false };
+    let Some(mut state) = link.read_state() else { return false };
+    let mut written = false;
+    match step(&state) {
+        // Hi-Res on: turned off
+        Step::AlreadySet => {
+            if !link.write_hi_res(false) {
+                return false;
+            }
+            written = true;
+            match link.state_after_write() {
+                Some(s) => state = s,
+                None => {
+                    if before & (BEFORE_DUAL_CONNECTION | BEFORE_GAME_MODE) != 0 {
+                        tracing::info!("UGREEN: dual device connection and game mode not restored");
+                    }
+                    return true;
+                }
+            }
+        }
+        // Off already: only the restore below
+        Step::Write => {}
+        Step::Leave => {
+            tracing::info!("UGREEN: Hi-Res value {:#04X} is not one known, left as it is", state.hi_res);
+            return false;
+        }
+    }
+    if state.hi_res != OFF {
+        tracing::info!("UGREEN: Hi-Res still {}, nothing restored", on_off(state.hi_res));
+        return written;
+    }
+    for request in restores(before, &state) {
+        let name = if request == Request::DualConnectionOn { "dual device connection" } else { "game mode" };
+        match link.write(request) {
+            Written::Refused => tracing::warn!("UGREEN: the headphones refused {name} on"),
+            Written::Closed => {
+                tracing::info!("UGREEN: the control channel closed, {name} not restored");
+                return true;
+            }
+            w => {
+                tracing::info!("UGREEN: {name} on again ({w:?})");
+                written = true;
+            }
+        }
+    }
+    written
+}
+
+/// Noise control over the serial port service ([`super::Vendor::control`])
+pub const CONTROL: Control = Control { places: |_, _| PLACES.to_vec(), protocol: |_| Box::new(Noise::default()) };
+
+const NOISE: u8 = 0x09;
+/// Byte of the state read's answer
+const STATE_NOISE: usize = 3;
+/// Event: the noise control value changed
+const EVENT_NOISE: u8 = 0x02;
+
+const DEPTH_DEEP: u8 = 0xA;
+const DEPTH_MEDIUM: u8 = 0xB;
+const DEPTH_LIGHT: u8 = 0xC;
+const DEPTH_ADAPTIVE: u8 = 0xD;
+const MODE_OFF: u8 = 0x0;
+const MODE_CANCELLING: u8 = 0x1;
+const MODE_TRANSPARENCY: u8 = 0x2;
+/// Read as adaptive, never written
+const ADAPTIVE_SHORT: u8 = 0x01;
+
+/// The modes offered once a read gives one of them, in this order
+const NOISE_MODES: [NoiseMode; 4] =
+    [NoiseMode::Off, NoiseMode::NoiseCancellation, NoiseMode::Transparency, NoiseMode::Adaptive];
+/// State reads sent before the headphones count as not answering
+const READ_TRIES: u32 = 2;
+
+/// The mode of a noise control value
+fn noise_mode(raw: u8) -> Option<NoiseMode> {
+    if raw == ADAPTIVE_SHORT {
+        return Some(NoiseMode::Adaptive);
+    }
+    match (raw >> 4, raw & 0x0F) {
+        (DEPTH_DEEP..=DEPTH_ADAPTIVE, MODE_OFF) => Some(NoiseMode::Off),
+        (DEPTH_ADAPTIVE, MODE_CANCELLING) => Some(NoiseMode::Adaptive),
+        (DEPTH_DEEP..=DEPTH_LIGHT, MODE_CANCELLING) => Some(NoiseMode::NoiseCancellation),
+        (DEPTH_DEEP | DEPTH_MEDIUM | DEPTH_ADAPTIVE, MODE_TRANSPARENCY) => Some(NoiseMode::Transparency),
+        _ => None,
+    }
+}
+
+/// The value written for `mode`, `raw` the one read last: the depth in it
+/// stays where the value is one UGREEN's app writes
+fn noise_raw(mode: NoiseMode, raw: Option<u8>) -> u8 {
+    let depth = raw.map(|r| r >> 4);
+    let keep = |allowed: &[u8], default: u8| depth.filter(|d| allowed.contains(d)).unwrap_or(default);
+    match mode {
+        NoiseMode::Off => {
+            keep(&[DEPTH_DEEP, DEPTH_MEDIUM, DEPTH_LIGHT, DEPTH_ADAPTIVE], DEPTH_ADAPTIVE) << 4 | MODE_OFF
+        }
+        NoiseMode::NoiseCancellation => {
+            keep(&[DEPTH_DEEP, DEPTH_MEDIUM, DEPTH_LIGHT], DEPTH_DEEP) << 4 | MODE_CANCELLING
+        }
+        NoiseMode::Transparency => {
+            keep(&[DEPTH_DEEP, DEPTH_MEDIUM, DEPTH_ADAPTIVE], DEPTH_ADAPTIVE) << 4 | MODE_TRANSPARENCY
+        }
+        NoiseMode::Adaptive => DEPTH_ADAPTIVE << 4 | MODE_CANCELLING,
+    }
+}
+
+fn noise_frame(raw: u8) -> Vec<u8> {
+    let mut f = REQUEST.to_vec();
+    f.extend([NOISE, 1, raw]);
+    let crc = crc16(&f[3..]);
+    f.extend(crc.to_le_bytes());
+    f
+}
+
+/// The answer waited for
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    State,
+    Write(NoiseMode),
+}
+
+/// The noise control protocol
+#[derive(Default)]
+struct Noise {
+    frames: Frames,
+    pending: Option<Pending>,
+    /// When the pending answer is given up on
+    until: Option<Instant>,
+    tries: u32,
+    /// Asked for while another request was pending
+    queued: Option<NoiseMode>,
+    /// Written, not read back yet
+    asked: Option<NoiseMode>,
+    /// The value read last
+    raw: Option<u8>,
+    /// Modes the headphones refused
+    refused: Vec<NoiseMode>,
+    /// Watched: an answer with a valid checksum came, so the channel speaks
+    /// this protocol and its events (which have no checksum) are taken
+    answered: bool,
+}
+
+impl Noise {
+    fn request(&mut self, pending: Pending, out: &mut Out) {
+        let f = match pending {
+            Pending::State => Request::StateRead.frame(),
+            Pending::Write(mode) => {
+                self.asked = Some(mode);
+                noise_frame(noise_raw(mode, self.raw))
+            }
+        };
+        if self.pending != Some(pending) {
+            self.tries = 0;
+        }
+        self.tries += 1;
+        self.pending = Some(pending);
+        self.until = Some(Instant::now() + ANSWER_TIMEOUT);
+        out.send(f);
+    }
+
+    fn settled(&mut self, out: &mut Out) {
+        self.pending = None;
+        self.until = None;
+        self.tries = 0;
+        if let Some(mode) = self.queued.take() {
+            self.request(Pending::Write(mode), out);
+        }
+    }
+
+    fn offer(&self, out: &mut Out) {
+        out.status.noise_modes = NOISE_MODES.iter().copied().filter(|m| !self.refused.contains(m)).collect();
+    }
+
+    /// A noise control value read or told
+    fn value(&mut self, raw: u8, out: &mut Out) {
+        let Some(mode) = noise_mode(raw) else {
+            tracing::info!("UGREEN: noise control value {raw:#04X} not known");
+            return;
+        };
+        if out.status.noise_modes.is_empty() && self.refused.is_empty() {
+            self.offer(out);
+            tracing::info!("UGREEN: noise control, {mode:?}");
+        }
+        self.raw = Some(raw);
+        out.status.noise = Some(mode);
+    }
+
+    fn frame_in(&mut self, f: Frame, out: &mut Out) {
+        match f {
+            Frame::Answer { command: STATE_READ, status, data } if self.pending == Some(Pending::State) => {
+                let asked = self.asked.take();
+                match data.get(STATE_NOISE) {
+                    Some(&raw) if status != 0 => {
+                        self.value(raw, out);
+                        if let Some(a) = asked.filter(|&a| out.status.noise != Some(a)) {
+                            tracing::info!("UGREEN: asked for {a:?}, the headphones keep {:?}", out.status.noise);
+                        }
+                    }
+                    _ => tracing::info!("UGREEN: the state read was refused or too short"),
+                }
+                self.settled(out);
+            }
+            Frame::Answer { command: NOISE, status, .. } => {
+                if let Some(Pending::Write(mode)) = self.pending {
+                    if status == 0 {
+                        tracing::info!("UGREEN: {mode:?} refused, no longer offered");
+                        self.asked = None;
+                        self.refused.push(mode);
+                        self.offer(out);
+                        self.settled(out);
+                    } else {
+                        // Taken: read back
+                        self.request(Pending::State, out);
+                    }
+                }
+            }
+            Frame::Event { event: EVENT_NOISE, data } => {
+                if let Some(&raw) = data.first() {
+                    self.value(raw, out);
+                }
+            }
+            Frame::BadChecksum { command } => {
+                tracing::info!("UGREEN: an answer to {command:#04X} with a wrong checksum, not taken");
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Protocol for Noise {
+    fn name(&self) -> &'static str {
+        "UGREEN"
+    }
+
+    fn start(&mut self, out: &mut Out) {
+        self.request(Pending::State, out);
+    }
+
+    fn received(&mut self, data: &[u8], out: &mut Out) {
+        for f in self.frames.feed(data) {
+            self.frame_in(f, out);
+        }
+    }
+
+    fn set_noise(&mut self, mode: NoiseMode, out: &mut Out) {
+        if !out.status.noise_modes.contains(&mode) {
+            return;
+        }
+        if self.pending.is_some() {
+            self.queued = Some(mode);
+        } else {
+            self.request(Pending::Write(mode), out);
+        }
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        self.until
+    }
+
+    fn timer(&mut self, now: Instant, out: &mut Out) {
+        if !self.until.is_some_and(|t| t <= now) {
+            return;
+        }
+        match self.pending {
+            Some(Pending::State) if self.tries < READ_TRIES => self.request(Pending::State, out),
+            Some(Pending::State) => {
+                tracing::info!("UGREEN: no answer to the state read");
+                self.asked = None;
+                self.settled(out);
+            }
+            // No answer to a write: it may still be taken
+            Some(Pending::Write(_)) => self.request(Pending::State, out),
+            None => self.settled(out),
+        }
+    }
+
+    /// Only the headphones' frames are read: the app's requests tell nothing
+    /// their answers do not. The mode shows from a state answer or a noise
+    /// control event, never from a write's answer. Events count only after
+    /// an answer with a valid checksum.
+    fn observe(&mut self, data: &[u8], from_earbuds: bool, out: &mut Out) {
+        if !from_earbuds {
+            return;
+        }
+        for f in self.frames.feed(data) {
+            let raw = match f {
+                Frame::Answer { command, status, data } => {
+                    self.answered = true;
+                    if command != STATE_READ || status == 0 {
+                        continue;
+                    }
+                    data.get(STATE_NOISE).copied()
+                }
+                Frame::Event { event: EVENT_NOISE, data } if self.answered => data.first().copied(),
+                _ => None,
+            };
+            if let Some(mode) = raw.and_then(noise_mode) {
+                out.status.noise = Some(mode);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(s: &str) -> Vec<u8> {
+        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+
+    /// An answer frame with its checksum
+    fn answer(command: u8, status: u8, data: &[u8]) -> Vec<u8> {
+        let mut f = ANSWER.to_vec();
+        f.extend([command, status, data.len() as u8]);
+        f.extend(data);
+        let crc = crc16(&f[3..]);
+        f.extend(crc.to_le_bytes());
+        f
+    }
+
+    /// A state answer's 21 data bytes
+    fn state_data(dual: u8, game: u8, hi_res: u8) -> Vec<u8> {
+        let mut d = vec![0x50, 0x00, 0x00, 0xD0, 0x00, dual, game, hi_res];
+        d.extend([0; 8]);
+        d.extend([0x00, 0, 0, 0x08, 0x00]);
+        assert_eq!(d.len(), 21);
+        d
+    }
+
+    #[test]
+    fn checksum() {
+        assert_eq!(crc16(b"123456789"), 0x4B37);
+    }
+
+    #[test]
+    fn request_frames() {
+        assert_eq!(Request::StateRead.frame(), hex("AA BB CC 04 01 00 31 91"));
+        assert_eq!(Request::HiRes(true).frame(), hex("AA BB CC 0B 01 01 C0 52"));
+        assert_eq!(Request::HiRes(false).frame(), hex("AA BB CC 0B 01 00 01 92"));
+        assert_eq!(Request::DualConnectionOn.frame(), hex("AA BB CC 06 01 01 51 91"));
+        assert_eq!(Request::GameModeOn.frame(), hex("AA BB CC 08 01 01 30 52"));
+    }
+
+    #[test]
+    fn only_known_commands_are_sent() {
+        // Never a factory reset, never a turn-off of dual device connection
+        // or game mode, never any other command
+        for r in [
+            Request::StateRead,
+            Request::HiRes(true),
+            Request::HiRes(false),
+            Request::DualConnectionOn,
+            Request::GameModeOn,
+        ] {
+            let f = r.frame();
+            assert!([STATE_READ, HI_RES, DUAL_CONNECTION, GAME_MODE].contains(&f[3]), "{r:?}");
+            assert_ne!(f[3], 0x0E);
+            assert_eq!(f[4], 1);
+            if matches!(f[3], DUAL_CONNECTION | GAME_MODE) {
+                assert_eq!(f[5], ON);
+            }
+        }
+    }
+
+    #[test]
+    fn a_write_answer() {
+        // Its checksum computed over 0B 01 01 01
+        let f = hex("DD EE FF 0B 01 01 01 93 90");
+        assert_eq!(answer(HI_RES, 0x01, &[0x01]), f);
+        assert_eq!(Frames::default().feed(&f), [Frame::Answer { command: HI_RES, status: 1, data: vec![1] }]);
+        // A refusal: status 0
+        assert_eq!(
+            Frames::default().feed(&hex("DD EE FF 0B 00 01 01 C2 50")),
+            [Frame::Answer { command: HI_RES, status: 0, data: vec![1] }]
+        );
+    }
+
+    #[test]
+    fn state_answer() {
+        let f = answer(STATE_READ, 0x01, &state_data(ON, OFF, OFF));
+        let got = Frames::default().feed(&f);
+        let [Frame::Answer { command: STATE_READ, status: 1, data }] = got.as_slice() else { panic!("{got:?}") };
+        let s = State::parse(data).unwrap();
+        assert_eq!(s, State { dual_connection: ON, game_mode: OFF, hi_res: OFF });
+        assert_eq!(s.before(), BEFORE_HI_RES_OFF | BEFORE_DUAL_CONNECTION);
+        let s = State { dual_connection: OFF, game_mode: ON, hi_res: OFF };
+        assert_eq!(s.before(), BEFORE_HI_RES_OFF | BEFORE_GAME_MODE);
+        // A value other than 01 is not taken as on
+        let s = State { dual_connection: 0x02, game_mode: 0xFF, hi_res: OFF };
+        assert_eq!(s.before(), BEFORE_HI_RES_OFF);
+        // Too short to hold Hi-Res
+        assert_eq!(State::parse(&[0x50, 0, 0, 0, 0, 1, 0]), None);
+    }
+
+    #[test]
+    fn a_wrong_checksum_is_not_taken() {
+        let mut f = answer(STATE_READ, 0x01, &state_data(OFF, OFF, OFF));
+        let last = f.len() - 1;
+        f[last] ^= 0xFF;
+        let got = Frames::default().feed(&f);
+        assert_eq!(got, [Frame::BadChecksum { command: STATE_READ }]);
+        // A good one after it is still found
+        let mut frames = Frames::default();
+        let mut stream = f.clone();
+        stream.extend(answer(STATE_READ, 0x01, &state_data(OFF, OFF, ON)));
+        let got = frames.feed(&stream);
+        assert!(matches!(got.last(), Some(Frame::Answer { command: STATE_READ, .. })), "{got:?}");
+    }
+
+    #[test]
+    fn events_are_passed_over() {
+        let mut stream = Vec::new();
+        for e in [
+            "85 86 87 00 04 01",
+            "85 86 87 00 0A 00",
+            "85 86 87 00 0C 01",
+            "85 86 87 00 01 58 00 00",
+            "85 86 87 00 02 B2",
+            "85 86 87 00 08",
+            "85 86 87 00 09 01 02",
+        ] {
+            stream.extend(hex(e));
+        }
+        stream.extend(answer(STATE_READ, 0x01, &state_data(OFF, OFF, ON)));
+        let mut frames = Frames::default();
+        let mut got = Vec::new();
+        for piece in stream.chunks(4) {
+            got.extend(frames.feed(piece));
+        }
+        let events: Vec<u8> =
+            got.iter().filter_map(|f| if let Frame::Event { event, .. } = f { Some(*event) } else { None }).collect();
+        assert_eq!(events, [0x04, 0x0A, 0x0C, 0x01, 0x02, 0x08, 0x09]);
+        assert!(matches!(got.last(), Some(Frame::Answer { command: STATE_READ, status: 1, .. })));
+        assert!(frames.buf.is_empty());
+    }
+
+    #[test]
+    fn noise_is_dropped() {
+        // Text of another protocol before the answer, a stray start byte
+        let mut noisy = b"AT+BRSF\r\n".to_vec();
+        noisy.extend(hex("DD 00 85 01"));
+        noisy.extend(answer(HI_RES, 0x01, &[0x01]));
+        let got = Frames::default().feed(&noisy);
+        assert_eq!(got, [Frame::Answer { command: HI_RES, status: 1, data: vec![1] }]);
+        // Bytes that never make a frame are not kept
+        let mut f = Frames::default();
+        assert!(f.feed(&[b'x'; 2000]).is_empty());
+        assert!(f.buf.is_empty());
+    }
+
+    #[test]
+    fn read_first() {
+        let state = |hi_res| State { dual_connection: ON, game_mode: ON, hi_res };
+        assert_eq!(step(&state(OFF)), Step::Write);
+        assert_eq!(step(&state(ON)), Step::AlreadySet);
+        // A value not known is left alone
+        for v in [0x02, 0x10, 0xFF] {
+            assert_eq!(step(&state(v)), Step::Leave);
+        }
+        assert_eq!(SWITCH.codecs, [CodecKind::Ldac]);
+    }
+
+    #[test]
+    fn set_back_takes_only_its_own_values() {
+        for v in [BEFORE_HI_RES_OFF, BEFORE_HI_RES_OFF | BEFORE_DUAL_CONNECTION | BEFORE_GAME_MODE] {
+            assert!(valid_before(v), "{v:#X}");
+        }
+        // No marker, or bits of something else
+        for v in [0, BEFORE_DUAL_CONNECTION, 1 << 2 | BEFORE_HI_RES_OFF, u32::MAX] {
+            assert!(!valid_before(v), "{v:#X}");
+        }
+    }
+
+    #[test]
+    fn restores_only_what_was_turned_off() {
+        let all = BEFORE_HI_RES_OFF | BEFORE_DUAL_CONNECTION | BEFORE_GAME_MODE;
+        let now = |dual_connection, game_mode, hi_res| State { dual_connection, game_mode, hi_res };
+        // Both were on, both read off now
+        assert_eq!(restores(all, &now(OFF, OFF, OFF)), [Request::DualConnectionOn, Request::GameModeOn]);
+        // Still on: nothing to write
+        assert_eq!(restores(all, &now(ON, OFF, OFF)), [Request::GameModeOn]);
+        assert!(restores(all, &now(ON, ON, OFF)).is_empty());
+        // Off before: never turned on
+        assert!(restores(BEFORE_HI_RES_OFF, &now(OFF, OFF, OFF)).is_empty());
+        assert_eq!(restores(BEFORE_HI_RES_OFF | BEFORE_GAME_MODE, &now(OFF, OFF, OFF)), [Request::GameModeOn]);
+        // A value not known is not written over
+        assert!(restores(all, &now(0x02, 0x02, OFF)).is_empty());
+        // Nothing while Hi-Res does not read off
+        assert!(restores(all, &now(OFF, OFF, ON)).is_empty());
+        assert!(restores(all, &now(OFF, OFF, 0x02)).is_empty());
+    }
+
+    /// State data with `noise` at byte 3
+    fn state_noise(noise: u8) -> Vec<u8> {
+        let mut d = state_data(OFF, OFF, OFF);
+        d[STATE_NOISE] = noise;
+        d
+    }
+
+    /// A noise control run up to the first state read, answered with `noise`
+    fn noise_run(noise: u8) -> (Noise, Out) {
+        let mut p = Noise::default();
+        let mut out = Out::default();
+        p.start(&mut out);
+        assert_eq!(out.take_sent(), [hex("AA BB CC 04 01 00 31 91")]);
+        // In pieces
+        for piece in answer(STATE_READ, 0x01, &state_noise(noise)).chunks(5) {
+            p.received(piece, &mut out);
+        }
+        (p, out)
+    }
+
+    #[test]
+    fn noise_values() {
+        use NoiseMode::{Adaptive, NoiseCancellation as Anc, Off, Transparency};
+        for (raw, mode) in [
+            (0xA1, Anc),
+            (0xB1, Anc),
+            (0xC1, Anc),
+            (0xD1, Adaptive),
+            (0x01, Adaptive),
+            (0xD0, Off),
+            (0xA0, Off),
+            (0xB0, Off),
+            (0xC0, Off),
+            (0xD2, Transparency),
+            (0xB2, Transparency),
+            (0xA2, Transparency),
+        ] {
+            assert_eq!(noise_mode(raw), Some(mode), "{raw:#04X}");
+        }
+        for raw in [0x00, 0x02, 0xC2, 0xA3, 0xE1, 0x91, 0xFF] {
+            assert_eq!(noise_mode(raw), None, "{raw:#04X}");
+        }
+        // The depth chosen stays where UGREEN's app writes that value
+        assert_eq!(noise_raw(Anc, Some(0xB0)), 0xB1);
+        assert_eq!(noise_raw(Anc, Some(0xD1)), 0xA1);
+        assert_eq!(noise_raw(Anc, None), 0xA1);
+        assert_eq!(noise_raw(Off, Some(0xC1)), 0xC0);
+        assert_eq!(noise_raw(Off, Some(0x01)), 0xD0);
+        assert_eq!(noise_raw(Transparency, Some(0xB1)), 0xB2);
+        assert_eq!(noise_raw(Transparency, Some(0xC1)), 0xD2);
+        assert_eq!(noise_raw(Adaptive, Some(0xA1)), 0xD1);
+        // Every value written reads back as the mode asked for
+        for raw in [None, Some(0xA1), Some(0xB0), Some(0xC1), Some(0xD2), Some(0x01)] {
+            for mode in NOISE_MODES {
+                assert_eq!(noise_mode(noise_raw(mode, raw)), Some(mode), "{mode:?} {raw:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn noise_frames() {
+        assert_eq!(noise_frame(0xA1), hex("AA BB CC 09 01 A1 61 EA"));
+        assert_eq!(noise_frame(0xD0), hex("AA BB CC 09 01 D0 A1 CE"));
+        assert_eq!(noise_frame(0xD1), hex("AA BB CC 09 01 D1 60 0E"));
+        assert_eq!(noise_frame(0xB2), hex("AA BB CC 09 01 B2 20 27"));
+        // The event of the sheet: transparency, medium depth
+        let got = Frames::default().feed(&hex("85 86 87 00 02 B2"));
+        assert_eq!(got, [Frame::Event { event: EVENT_NOISE, data: vec![0xB2] }]);
+    }
+
+    #[test]
+    fn noise_control_run() {
+        let (mut p, mut out) = noise_run(0xB1);
+        assert_eq!(out.status.noise_modes, NOISE_MODES);
+        assert_eq!(out.status.noise, Some(NoiseMode::NoiseCancellation));
+        assert_eq!(out.status.left, None);
+        // A write, answered, then read back
+        p.set_noise(NoiseMode::Transparency, &mut out);
+        assert_eq!(out.take_sent(), [hex("AA BB CC 09 01 B2 20 27")]);
+        // Asked for while the write waits: sent after it
+        p.set_noise(NoiseMode::Off, &mut out);
+        assert!(out.take_sent().is_empty());
+        p.received(&answer(NOISE, 0x01, &[0xB2]), &mut out);
+        assert_eq!(out.take_sent(), [hex("AA BB CC 04 01 00 31 91")]);
+        assert_eq!(out.status.noise, Some(NoiseMode::NoiseCancellation));
+        // The read-back and an event in one piece
+        let mut both = answer(STATE_READ, 0x01, &state_noise(0xB2));
+        both.extend(hex("85 86 87 00 04 01"));
+        p.received(&both, &mut out);
+        assert_eq!(out.status.noise, Some(NoiseMode::Transparency));
+        assert_eq!(out.take_sent(), [noise_frame(0xB0)]);
+        p.received(&answer(NOISE, 0x01, &[0xB0]), &mut out);
+        out.take_sent();
+        p.received(&answer(STATE_READ, 0x01, &state_noise(0xB0)), &mut out);
+        assert_eq!(out.status.noise, Some(NoiseMode::Off));
+        assert_eq!(p.deadline(), None);
+        // A change made on the headphones
+        p.received(&hex("85 86 87 00 02 D1"), &mut out);
+        assert_eq!(out.status.noise, Some(NoiseMode::Adaptive));
+        assert!(out.take_sent().is_empty());
+    }
+
+    #[test]
+    fn noise_control_refused_and_unanswered() {
+        let (mut p, mut out) = noise_run(0xD0);
+        p.set_noise(NoiseMode::Adaptive, &mut out);
+        assert_eq!(out.take_sent(), [noise_frame(0xD1)]);
+        // Status 0: refused, no longer offered
+        p.received(&answer(NOISE, 0x00, &[0xD1]), &mut out);
+        assert_eq!(out.status.noise_modes, [NoiseMode::Off, NoiseMode::NoiseCancellation, NoiseMode::Transparency]);
+        assert_eq!(out.status.noise, Some(NoiseMode::Off));
+        p.set_noise(NoiseMode::Adaptive, &mut out);
+        assert!(out.take_sent().is_empty());
+        // A wrong checksum is not an answer; no answer: read back
+        p.set_noise(NoiseMode::NoiseCancellation, &mut out);
+        assert_eq!(out.take_sent(), [noise_frame(0xA1)]);
+        let mut bad = answer(NOISE, 0x01, &[0xA1]);
+        let last = bad.len() - 1;
+        bad[last] ^= 0xFF;
+        p.received(&bad, &mut out);
+        assert!(out.take_sent().is_empty());
+        p.timer(p.deadline().unwrap(), &mut out);
+        assert_eq!(out.take_sent(), [hex("AA BB CC 04 01 00 31 91")]);
+        p.received(&answer(STATE_READ, 0x01, &state_noise(0xA1)), &mut out);
+        assert_eq!(out.status.noise, Some(NoiseMode::NoiseCancellation));
+    }
+
+    #[test]
+    fn no_noise_control() {
+        // No answer: one resend, then nothing offered
+        let mut p = Noise::default();
+        let mut out = Out::default();
+        p.start(&mut out);
+        out.take_sent();
+        p.timer(p.deadline().unwrap(), &mut out);
+        assert_eq!(out.take_sent(), [hex("AA BB CC 04 01 00 31 91")]);
+        p.timer(p.deadline().unwrap(), &mut out);
+        assert!(out.take_sent().is_empty());
+        assert_eq!(p.deadline(), None);
+        assert!(out.status.noise_modes.is_empty());
+        p.set_noise(NoiseMode::Off, &mut out);
+        assert!(out.take_sent().is_empty());
+        // A value not known, a refused read: nothing offered
+        let (_, out) = noise_run(0x77);
+        assert!(out.status.noise_modes.is_empty());
+        let mut p = Noise::default();
+        let mut out = Out::default();
+        p.start(&mut out);
+        p.received(&answer(STATE_READ, 0x00, &state_noise(0xA1)), &mut out);
+        assert!(out.status.noise_modes.is_empty());
+    }
+
+    /// Feeds `bytes` in pieces of `n`, `from_earbuds` as given
+    fn watch(p: &mut Noise, out: &mut Out, bytes: &[u8], n: usize, from_earbuds: bool) {
+        for piece in bytes.chunks(n) {
+            p.observe(piece, from_earbuds, out);
+        }
+    }
+
+    #[test]
+    fn watched_in_both_directions() {
+        let mut p = Noise::default();
+        let mut out = Out::default();
+        // An event before any answer: the channel may not be UGREEN's
+        p.observe(&hex("85 86 87 00 02 B2"), true, &mut out);
+        assert_eq!(out.status.noise, None);
+        // The app's state read and the answer, interleaved
+        let request = hex("AA BB CC 04 01 00 31 91");
+        let answer = answer(STATE_READ, 0x01, &state_noise(0xB1));
+        for (i, piece) in answer.chunks(3).enumerate() {
+            if let Some(r) = request.chunks(3).nth(i) {
+                p.observe(r, false, &mut out);
+            }
+            p.observe(piece, true, &mut out);
+        }
+        assert_eq!(out.status.noise, Some(NoiseMode::NoiseCancellation));
+        // A write and its answer: not enough on their own
+        watch(&mut p, &mut out, &noise_frame(0xD2), 2, false);
+        watch(&mut p, &mut out, &self::answer(NOISE, 0x01, &[0xD2]), 2, true);
+        assert_eq!(out.status.noise, Some(NoiseMode::NoiseCancellation));
+        // The read-back, an event of another kind in the same piece
+        let mut both = self::answer(STATE_READ, 0x01, &state_noise(0xD2));
+        both.extend(hex("85 86 87 00 04 01"));
+        p.observe(&both, true, &mut out);
+        assert_eq!(out.status.noise, Some(NoiseMode::Transparency));
+        // A change made on the headphones, the sheet's event in pieces
+        watch(&mut p, &mut out, &hex("85 86 87 00 02 D1"), 1, true);
+        assert_eq!(out.status.noise, Some(NoiseMode::Adaptive));
+        watch(&mut p, &mut out, &hex("85 86 87 00 02 A0"), 4, true);
+        assert_eq!(out.status.noise, Some(NoiseMode::Off));
+        // Events sent the other way are no report
+        p.observe(&hex("85 86 87 00 02 A1"), false, &mut out);
+        assert_eq!(out.status.noise, Some(NoiseMode::Off));
+        assert!(out.status.noise_modes.is_empty());
+        assert_eq!(out.status.left, None);
+        assert!(out.take_sent().is_empty());
+    }
+
+    #[test]
+    fn watched_without_sense() {
+        let mut p = Noise::default();
+        let mut out = Out::default();
+        p.observe(&answer(STATE_READ, 0x01, &state_noise(0xA1)), true, &mut out);
+        assert_eq!(out.status.noise, Some(NoiseMode::NoiseCancellation));
+        // A wrong checksum, a refused or short read, a value not known,
+        // another event, text of another service: no change
+        let mut bad = answer(STATE_READ, 0x01, &state_noise(0xD2));
+        let last = bad.len() - 1;
+        bad[last] ^= 0xFF;
+        p.observe(&bad, true, &mut out);
+        p.observe(&answer(STATE_READ, 0x00, &state_noise(0xD2)), true, &mut out);
+        p.observe(&answer(STATE_READ, 0x01, &[0x50, 0, 0]), true, &mut out);
+        p.observe(&answer(STATE_READ, 0x01, &state_noise(0x77)), true, &mut out);
+        p.observe(&hex("85 86 87 00 02 E5"), true, &mut out);
+        p.observe(&hex("85 86 87 00 0C 01"), true, &mut out);
+        p.observe(b"\r\n+CIND: 0,0\r\nOK\r\n", true, &mut out);
+        p.observe(&[0xDD; 300], true, &mut out);
+        p.observe(&[0xDD, 0xEE, 0xFF, 0x04, 0x01, 0xFF], true, &mut out);
+        assert_eq!(out.status.noise, Some(NoiseMode::NoiseCancellation));
+        assert!(out.status.noise_modes.is_empty());
+    }
+}

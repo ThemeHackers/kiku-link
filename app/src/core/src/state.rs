@@ -24,10 +24,10 @@ use bt_host::chips::{self, ChipVendor};
 use bt_host::{HeadsetMic, LinkStats};
 use ipc::{
     AdapterInfo, AdapterState, AdapterStatus, AudioApp, AudioDevice, CaptureState, DevLog, DevOverrides, Device,
-    DriverKind, ErrorInfo, Event, FirmwareFile, LeStreamInfo, LinkTotals, LoaderStatus, Method, MixerApp, Msg,
-    NearbyLeDevice, OtherRadio, ProbeResult, Profile, ReceiverConnection, ReceiverState, ScriptCheck, ScriptResult,
-    Settings, SettingsApplied, SharedRadioLink, SharedRadioPeer, SharedRadioStatus, SharedRadioTransit, Snapshot,
-    SourceInfo, StreamState, StreamStatus, UpdateState, WifiAccessPoint, WindowsPairedDevice,
+    DriverKind, ErrorInfo, Event, FirmwareFile, HotkeyAction, LeStreamInfo, LinkTotals, LoaderStatus, Method, MixerApp,
+    Msg, NearbyLeDevice, OtherRadio, ProbeResult, Profile, ReceiverConnection, ReceiverState, ScriptCheck,
+    ScriptResult, Settings, SettingsApplied, SharedRadioLink, SharedRadioPeer, SharedRadioStatus, SharedRadioTransit,
+    Snapshot, SourceInfo, StreamState, StreamStatus, UpdateState, WifiAccessPoint, WindowsPairedDevice,
 };
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -369,6 +369,7 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         mic_default_input: p.mic_default_input,
         voice_codec: p.voice_codec.clone(),
         mic_rate: p.mic_rate,
+        le_mic_side: p.le_mic_side.clone(),
         mic_processing: p.mic_processing,
         sbc_bitpool: p.sbc_bitpool,
         sbcxq_bitpool: p.sbcxq_bitpool,
@@ -565,6 +566,8 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     // No longer chosen (LC3 manual's microphone preset sets the rate): one
     // an older version saved goes with the next save
     c.mic_rate = 0;
+    // Normalized: anything but "left" / "right" is "" (auto)
+    c.le_mic_side = le_audio::plan::MicSide::from_key(&p.le_mic_side).key().into();
     c.mic_processing = clamp_mic_processing(p.mic_processing);
     c.sbc_bitpool = p.sbc_bitpool;
     c.sbcxq_bitpool = p.sbcxq_bitpool;
@@ -619,7 +622,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         device_order: s.device_order.clone(),
         notify_connected: s.notify_connected,
         battery_low_percent: s.battery_low_percent,
-        resync_hotkey: s.resync_hotkey.clone(),
+        hotkeys: s.hotkeys.clone(),
         setup_done: s.setup_done,
         check_updates_on_startup: s.check_updates_on_startup,
         include_prereleases: s.include_prereleases,
@@ -710,6 +713,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_mic_game_any_chip: s.dev_debug.le_mic_game_any_chip,
             le_game_mode: s.dev_debug.le_game_mode,
             le_game_flush_timeout: s.dev_debug.le_game_flush_timeout,
+            le_game_presentation_ms: s.dev_debug.le_game_presentation_ms,
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
         },
         bt_chip_pid: s.bt_chip_pid,
@@ -811,6 +815,7 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.le_mic_game_any_chip = b.le_mic_game_any_chip;
     d.le_game_mode = b.le_game_mode;
     d.le_game_flush_timeout = b.le_game_flush_timeout;
+    d.le_game_presentation_ms = b.le_game_presentation_ms;
     d.le_mic_retry_same_link = b.le_mic_retry_same_link;
     let (f, b) = (&mut m.dev_features, &base.dev_features);
     f.crossfeed = b.crossfeed;
@@ -895,7 +900,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.device_order = if s.device_order == "added" { "added" } else { "name" }.into();
     c.notify_connected = s.notify_connected;
     c.battery_low_percent = s.battery_low_percent;
-    c.resync_hotkey = s.resync_hotkey.clone();
+    c.hotkeys.clone_from(&s.hotkeys);
     c.setup_done = s.setup_done;
     c.check_updates_on_startup = s.check_updates_on_startup;
     c.include_prereleases = s.include_prereleases;
@@ -998,6 +1003,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_mic_game_any_chip: s.dev_debug.le_mic_game_any_chip,
         le_game_mode: s.dev_debug.le_game_mode,
         le_game_flush_timeout: s.dev_debug.le_game_flush_timeout.min(8),
+        le_game_presentation_ms: s.dev_debug.le_game_presentation_ms.min(40),
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
     };
     c.bt_chip_pid = s.bt_chip_pid;
@@ -1816,6 +1822,14 @@ fn to_ipc_codec_details(d: bluecaster_core::CodecDetails) -> ipc::CodecDetails {
     }
 }
 
+/// The details of the LE Audio stream to a device that plays; error
+/// stream.not_streaming without one
+fn playing_le(stream: &mut StreamStatus) -> Result<&mut LeStreamInfo, ErrorInfo> {
+    let playing = stream.state == StreamState::Streaming && stream.broadcast.is_none();
+    let le = stream.info.as_mut().and_then(|i| i.le.as_mut());
+    le.filter(|_| playing).ok_or_else(|| err("stream.not_streaming", "error.measure_not_streaming"))
+}
+
 fn to_ipc_le_stream(d: &LeStreamDetails) -> LeStreamInfo {
     LeStreamInfo {
         preset: d.preset.clone(),
@@ -1827,6 +1841,8 @@ fn to_ipc_le_stream(d: &LeStreamDetails) -> LeStreamInfo {
         summary: d.summary.clone(),
         presentation_delay_us: d.presentation_delay_us,
         codec_delay_us: d.codec_delay_us,
+        channel_shift_us: pipeline::le::channel_shift(),
+        mono: pipeline::le::mono(),
     }
 }
 
@@ -1887,7 +1903,7 @@ pub fn link_totals(s: &LinkStats) -> (LinkTotals, LinkTotals, u32) {
 /// The remote device's chip of the A2DP link (None before its controller
 /// answered)
 pub fn remote_chip(d: &bt_host::LinkDetails) -> Option<ipc::RemoteChip> {
-    if d.remote_version.is_none() && d.remote_features.is_none() {
+    if d.remote_version.is_none() && d.remote_features.is_none() && d.device_id.is_none() {
         return None;
     }
     let v = d.remote_version;
@@ -1908,6 +1924,7 @@ pub fn remote_chip(d: &bt_host::LinkDetails) -> Option<ipc::RemoteChip> {
             edr_five_slot: f.edr_five_slot(),
             largest_packet: bt_host::link_details::best_packet(&f).to_owned(),
         }),
+        device_id: d.device_id.map(bluecaster_core::vendor::device_id_text),
     })
 }
 
@@ -2554,6 +2571,39 @@ fn tray_profiles(profiles: &[Profile], le_on: bool) -> Vec<&Profile> {
         .collect()
 }
 
+/// The tray menu's profiles, in its order (the setting device_order)
+fn tray_order(s: &Snapshot) -> Vec<&Profile> {
+    let mut shown = tray_profiles(&s.profiles, true);
+    if s.settings.device_order != "added" {
+        tray_by_name(&mut shown, &s.devices);
+    }
+    shown
+}
+
+/// The shortcut key "connect": the device last used (the active profile),
+/// else the tray menu's first
+fn device_to_connect(s: &Snapshot) -> Option<String> {
+    let active = s.active_profile.as_ref().filter(|n| s.profiles.iter().any(|p| p.name == **n));
+    active.cloned().or_else(|| tray_order(s).first().map(|p| p.name.clone()))
+}
+
+/// The shortcut key "next device": the tray menu's device after the one
+/// connected (or else last used), round. None: no other device.
+fn next_device(s: &Snapshot) -> Option<String> {
+    let list = tray_order(s);
+    let connected = !matches!(s.stream.state, StreamState::Idle | StreamState::Error);
+    let now = if connected { s.stream.profile.as_ref() } else { s.active_profile.as_ref() };
+    // By the device: its LE Audio and classic profiles are one menu item
+    let address = now.and_then(|n| s.profiles.iter().find(|p| p.name == *n)).map(|p| &p.device_address);
+    let at = address.and_then(|a| list.iter().position(|p| p.device_address.eq_ignore_ascii_case(a)));
+    let next = match at {
+        Some(i) => list.get((i + 1) % list.len()),
+        None => list.first(),
+    }?;
+    // The one device there is, connected already: nothing to do
+    (!(connected && at.is_some() && list.len() == 1)).then(|| next.name.clone())
+}
+
 /// The tray's profiles by their devices' names, as the window lists the
 /// devices (the setting device_order): case ignored, the address after
 /// the same name
@@ -3145,6 +3195,7 @@ impl CoreState {
             // Where main.rs has the log files written
             log_dir: if service_mode { String::new() } else { paths::log_dir(&dir).display().to_string() },
             service_mode,
+            hotkeys_failed: Vec::new(),
             sink: None,
             outputs: Vec::new(),
             pc_link: service.pc_link_status(),
@@ -3324,6 +3375,7 @@ impl CoreState {
                 Event::Sink(v) => s.sink = v.clone(),
                 Event::Outputs(v) => s.outputs = v.clone(),
                 Event::PcLink(v) => s.pc_link = v.clone(),
+                Event::HotkeysFailed(v) => s.hotkeys_failed = v.clone(),
                 // Not state: no revision
                 Event::Link(_)
                 | Event::Log(_)
@@ -3442,10 +3494,7 @@ impl CoreState {
             base
         };
         let le = bluecaster_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
-        let mut shown = tray_profiles(&s.profiles, true);
-        if s.settings.device_order != "added" {
-            tray_by_name(&mut shown, &s.devices);
-        }
+        let shown = tray_order(&s);
         let labels = shown.iter().map(|p| tray_label(device_name(&s.devices, p), p.le_audio, &le)).collect();
         let buds = s.stream.buds.as_ref().filter(|_| streaming);
         (self.tray)(TrayView {
@@ -4460,6 +4509,21 @@ impl CoreState {
         Ok(())
     }
 
+    /// The earbud shift and Mono of Developer > TWS back at 0 and off, in
+    /// the stream's info too
+    fn end_channel_shift(&self) {
+        pipeline::le::set_channel_shift(0);
+        pipeline::le::set_mono(false);
+        let mut stream = self.with_snapshot(|s| s.stream.clone());
+        if let Some(le) = stream.info.as_mut().and_then(|i| i.le.as_mut())
+            && (le.channel_shift_us != 0 || le.mono)
+        {
+            tracing::debug!("Developer > TWS off: the earbud shift and Mono end");
+            (le.channel_shift_us, le.mono) = (0, false);
+            self.publish(Event::Stream(stream));
+        }
+    }
+
     /// Error developer.off while developer mode is off
     fn developer_only(&self) -> Result<(), ErrorInfo> {
         if self.service.settings().debug_mode { Ok(()) } else { Err(err("developer.off", "ipc.error.developer_only")) }
@@ -5120,14 +5184,76 @@ impl CoreState {
         (self.quit)();
     }
 
-    /// Settings > Shortcut keys: registers the stream restart key saved, or
-    /// none (crate::resync_hotkey). A service core has no desktop for it.
-    pub fn apply_resync_hotkey(&self) {
+    /// Settings > Shortcut keys: registers the keys saved (crate::hotkeys)
+    /// and publishes the ones not in force. A service core has no desktop
+    /// for them.
+    pub fn apply_hotkeys(self: &Arc<Self>) {
         if bluecaster_core::paths::service_mode() {
             return;
         }
-        let spec = self.service.settings().resync_hotkey.clone();
-        crate::resync_hotkey::apply(&spec, &self.service);
+        let keys = self.service.settings().hotkeys.clone();
+        let me = Arc::downgrade(self);
+        let on_press: crate::hotkeys::OnPress = Arc::new(move |action| {
+            if let Some(me) = me.upgrade() {
+                me.hotkey_pressed(action);
+            }
+        });
+        let failed = crate::hotkeys::apply(&keys, &on_press);
+        if self.with_snapshot(|s| s.hotkeys_failed != failed) {
+            self.publish(Event::HotkeysFailed(failed));
+        }
+    }
+
+    /// A shortcut key was pressed (on the key's thread)
+    fn hotkey_pressed(self: &Arc<Self>, action: HotkeyAction) {
+        let name = action.as_str();
+        match action {
+            HotkeyAction::Resync => {
+                if self.service.request_resync() {
+                    tracing::info!("shortcut key {name}: restarting the stream");
+                } else {
+                    tracing::info!("shortcut key {name}: no A2DP stream streams");
+                }
+            }
+            HotkeyAction::ConnectToggle | HotkeyAction::NextDevice => {
+                let (_, s) = self.snapshot();
+                let start = if action == HotkeyAction::ConnectToggle {
+                    if !matches!(s.stream.state, StreamState::Idle | StreamState::Error) {
+                        tracing::info!("shortcut key {name}: disconnecting");
+                        self.stop();
+                        return;
+                    }
+                    device_to_connect(&s)
+                } else {
+                    next_device(&s)
+                };
+                let Some(profile) = start else {
+                    tracing::info!("shortcut key {name}: no other device to connect");
+                    return;
+                };
+                tracing::info!("shortcut key {name}: connecting");
+                if let Err(e) = self.start_profile(&profile) {
+                    tracing::warn!("shortcut key {name}: cannot connect: {}", e.code);
+                }
+            }
+            HotkeyAction::MicMute => match self.save_tool_change(None, true, |p| tool_mic_muted(p, !p.mic_muted)) {
+                Ok(_) => tracing::info!("shortcut key {name}: microphone muted or unmuted"),
+                Err(e) => tracing::info!("shortcut key {name}: {}", e.code),
+            },
+            HotkeyAction::NoiseCycle => match self.service.cycle_noise_control() {
+                Some(mode) => tracing::info!("shortcut key {name}: {mode:?}"),
+                None => tracing::info!("shortcut key {name}: no earbuds with noise control"),
+            },
+            HotkeyAction::NoiseOff
+            | HotkeyAction::NoiseCancellation
+            | HotkeyAction::NoiseTransparency
+            | HotkeyAction::NoiseAdaptive => {
+                let Some(mode) = action.noise_mode() else { return };
+                if !self.service.set_noise_control(mode) {
+                    tracing::info!("shortcut key {name}: the earbuds take no {mode:?} now");
+                }
+            }
+        }
     }
 
     /// Start with Windows: at start the Run value of v1 and 2.0.x
@@ -5594,6 +5720,31 @@ impl CoreState {
                 tracing::debug!("IPC: stream.set_noise_control {mode:?}");
                 Ok(serde_json::Value::Null)
             }
+            Method::StreamSetMono { mono } => {
+                // Developer > TWS, where its switch is
+                self.feature_only(CoreSettings::tws_mixer)?;
+                let mut stream = self.with_snapshot(|s| s.stream.clone());
+                let le = playing_le(&mut stream)?;
+                pipeline::le::set_mono(mono);
+                if le.mono != mono {
+                    tracing::debug!("IPC: stream.set_mono {mono}");
+                    le.mono = mono;
+                    self.publish(Event::Stream(stream));
+                }
+                Ok(Value::Null)
+            }
+            Method::StreamSetChannelShift { shift_us } => {
+                self.feature_only(CoreSettings::tws_mixer)?;
+                let mut stream = self.with_snapshot(|s| s.stream.clone());
+                let le = playing_le(&mut stream)?;
+                let us = pipeline::le::set_channel_shift(shift_us);
+                if le.channel_shift_us != us {
+                    tracing::debug!("IPC: stream.set_channel_shift {us} us (positive: the left channel later)");
+                    le.channel_shift_us = us;
+                    self.publish(Event::Stream(stream));
+                }
+                Ok(json(&us))
+            }
             Method::StreamResync => {
                 if self.service.request_resync() {
                     tracing::info!("IPC: stream.resync");
@@ -6045,13 +6196,14 @@ impl CoreState {
                         })?;
                     }
                     let chip = chip_changed(&base, &merged);
-                    let hotkey_changed = base.resync_hotkey != merged.resync_hotkey;
+                    let hotkey_changed = base.hotkeys != merged.hotkeys;
                     let le_toggled = base.le_audio() != merged.le_audio();
                     let auto_toggled = base.auto_codec != merged.auto_codec;
                     let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
                     let developer_off = base.developer_codecs() && !merged.developer_codecs();
                     let developer_toggled = base.debug_mode != merged.debug_mode;
                     let measure_toggled = base.measurements() != merged.measurements();
+                    let tws_off = base.tws_mixer() && !merged.tws_mixer();
                     let sync_toggled =
                         base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
                     // A device's equalizers switched off or on: the stream's
@@ -6076,7 +6228,7 @@ impl CoreState {
                         me.refresh_adapters();
                     }
                     if hotkey_changed {
-                        me.apply_resync_hotkey();
+                        me.apply_hotkeys();
                     }
                     if eq_toggled {
                         let (_, s) = me.snapshot();
@@ -6098,6 +6250,11 @@ impl CoreState {
                                 tracing::warn!("measurements off: {}", e.message.key);
                             }
                         }
+                    }
+                    // Developer > TWS gone (developer mode or its feature
+                    // off): the earbud shift and Mono, its tools, end
+                    if tws_off {
+                        me.end_channel_shift();
                     }
                     // Developer mode on / off: a classic stream of a profile
                     // saved as On switches between On and Auto in place
@@ -8867,6 +9024,12 @@ mod tests {
         assert!(chip.features.is_none());
         d.remote_features = Some(bt_host::RemoteFeatures([0x03, 0, 0, 0x02, 0x80, 0x01, 0, 0]));
         assert_eq!(remote_chip(&d).unwrap().features.unwrap().largest_packet, "2-DH5");
+        // The maker its Device ID record gives, once read
+        assert_eq!(remote_chip(&d).unwrap().device_id, None);
+        d.device_id = Some(bt_host::DeviceId { source: 1, vendor: 0x0094, product: 0x0107 });
+        assert_eq!(remote_chip(&d).unwrap().device_id.as_deref(), Some("Airoha (0x0094), product 0x0107"));
+        let only_id = bt_host::LinkDetails { device_id: d.device_id, ..Default::default() };
+        assert!(remote_chip(&only_id).is_some_and(|c| c.company.is_none() && c.device_id.is_some()));
         d.central = Some(true);
         d.mode = Some(bt_host::LinkMode::Sniff);
         d.sniff_interval_slots = Some(80);
@@ -9266,16 +9429,20 @@ mod tests {
         assert_eq!((stored.mic_device_id.as_str(), stored.mic_device_name.as_str()), ("{cable}", "CABLE Input"));
         assert_eq!(to_ipc_profile(&stored, 679), mic);
 
-        // New settings: Both modes, GMAP low latency off
+        // New settings: Both modes, GMAP low latency off, fast realign on
         assert_eq!(to_ipc_settings(&CoreSettings::default()).le_mode, "both");
         let base = CoreSettings { le_mode: "classic".into(), le_audio_experimental: false, ..CoreSettings::default() };
         let ui = to_ipc_settings(&base);
         assert!(!ui.le_audio_experimental && !ui.le_audio_low_latency);
-        assert!(!ui.le_fast_realign);
+        assert!(ui.le_fast_realign);
         let on = Settings { le_audio_experimental: true, le_audio_low_latency: true, le_fast_realign: true, ..ui };
         let merged = merge_settings(&base, &on);
         assert!(merged.le_audio_experimental && merged.le_audio_low_latency);
         assert!(merged.le_fast_realign);
+        let realign_off = Settings { le_fast_realign: false, ..on.clone() };
+        let realign_off = merge_settings(&merged, &realign_off);
+        assert!(!realign_off.le_fast_realign);
+        assert!(!to_ipc_settings(&realign_off).le_fast_realign);
         // Always Both: a mode or the flag from a client is not taken
         assert_eq!(merged.le_mode, "both");
         let off = Settings { le_mode: "classic".into(), le_audio_experimental: false, ..on.clone() };
@@ -9930,6 +10097,57 @@ mod tests {
         assert!(refused(sink()));
         assert!(rt.block_on(state.handle(monitor())).is_ok());
         assert!(rt.block_on(state.handle(record())).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Only an LE Audio stream to a device has a shift; it is in the
+    /// stream's info, held to 100 ms
+    #[test]
+    fn the_channel_shift_is_the_playing_le_streams() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-state-shift-{}", std::process::id()));
+        let state = state_in(&dir);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let set = |shift_us| rt.block_on(state.handle(Method::StreamSetChannelShift { shift_us }));
+        let shown = || state.snapshot().1.stream.info.and_then(|i| i.le).map(|l| l.channel_shift_us);
+        // A tool of Developer > TWS: refused without that feature
+        let mut tws = CoreSettings { debug_mode: true, ..CoreSettings::default() };
+        state.service.set_settings(tws.clone());
+        assert_eq!(set(1000).unwrap_err().code, "developer.off");
+        tws.dev_features.tws = true;
+        state.service.set_settings(tws);
+        assert_eq!(set(1000).unwrap_err().code, "stream.not_streaming");
+        let playing = |with_le: bool, broadcast: Option<String>| {
+            let le = serde_json::json!({"preset": "48_4_2", "frame_us": 10000, "octets": 120, "cis": 2, "devices": 1,
+                "low_latency": false, "summary": ""});
+            let mut info = serde_json::to_value(sbc_abr_info()).unwrap();
+            info["le"] = if with_le { le } else { Value::Null };
+            StreamStatus {
+                state: StreamState::Streaming,
+                info: Some(serde_json::from_value(info).unwrap()),
+                broadcast,
+                ..StreamStatus::default()
+            }
+        };
+        state.publish(Event::Stream(playing(false, None)));
+        assert_eq!(set(1000).unwrap_err().code, "stream.not_streaming");
+        state.publish(Event::Stream(playing(true, Some("Cast".into()))));
+        assert_eq!(set(1000).unwrap_err().code, "stream.not_streaming");
+        state.publish(Event::Stream(playing(true, None)));
+        assert_eq!(set(-5300).unwrap(), json(&-5300));
+        assert_eq!((shown(), pipeline::le::channel_shift()), (Some(-5300), -5300));
+        assert_eq!(set(199_000).unwrap(), json(&100_000));
+        assert_eq!(shown(), Some(100_000));
+        set(0).unwrap();
+        let mono = |mono| rt.block_on(state.handle(Method::StreamSetMono { mono })).map(|_| pipeline::le::mono());
+        assert!(mono(true).unwrap());
+        assert!(state.snapshot().1.stream.info.unwrap().le.unwrap().mono);
+        assert!(!mono(false).unwrap());
+        // Ended with Developer > TWS
+        set(-5300).unwrap();
+        mono(true).unwrap();
+        state.end_channel_shift();
+        assert_eq!((shown(), pipeline::le::channel_shift(), pipeline::le::mono()), (Some(0), 0, false));
+        assert!(!state.snapshot().1.stream.info.unwrap().le.unwrap().mono);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -37,7 +37,9 @@ Start zeigt für jedes gespeicherte Audiogerät eine Karte mit Zustand und Akkus
   - Wenn Sie einen Codec wählen, wird die automatische Auswahl ausgeschaltet. Unter Codecs schalten Sie sie wieder ein.
   - Wird ein anderer als der gewählte Codec verwendet, nennt die Codec-Zeile kurz den Grund, z. B. **aptX Adaptive (Opus nicht unterstützt)**. Danach bleibt ein Warnzeichen. Fahren Sie mit der Maus darüber, um den Grund zu sehen.
 - **Verbindungsqualität**: ein kleines Diagramm, während das Gerät streamt.
-- **AirPods** (experimentell; nur im Entwicklermodus, bis es mit echten AirPods getestet ist): der Akku jedes Ohrhörers und des Case sowie **Geräuschkontrolle** mit den Modi, die Ihr Modell hat (**Aus**, **Geräuschunterdrückung**, **Transparenz**, **Adaptiv**). Diese Angaben erscheinen einige Sekunden nach Beginn des Streamings.
+- **Akku und Geräuschkontrolle der Ohrhörer** (experimentell; nur im Entwicklermodus, bis die Funktion mit echten Ohrhörern getestet ist): der Akku jedes Ohrhörers und des Etuis sowie **Geräuschkontrolle** mit den Modi, die Ihr Modell hat (**Aus**, **Geräuschunterdrückung**, **Transparenz**, **Adaptiv**). Diese Angaben erscheinen einige Sekunden nach Beginn des Streamings.
+  - Unterstützte Hersteller: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme und TOZO. Welche Angaben erscheinen, hängt davon ab, was das jeweilige Modell meldet.
+  - Steuert eine andere App auf diesem PC die Ohrhörer über BlueCaster, zeigt **Geräuschkontrolle** den Modus, der in dieser App eingestellt ist. Ändern Sie den Modus in dieser App. Sobald diese App geschlossen wird, übernimmt BlueCaster wieder.
 - **Fehler** zeigen ihre Ursache und, falls vorhanden, eine Schaltfläche, die das Problem behebt (**Durch WinUSB-Treiber ersetzen**, **Bluetooth neu starten**, **Erneut versuchen**, ...).
 - **Hinweise** über den Karten, bis Sie sie schließen: In Windows ist ein anderer Bluetooth-Adapter aktiv, oder OPPO-Ohrhörer haben Hi-Res eingeschaltet (siehe [OPPO Hi-Res](#oppo-hi-res)).
 
@@ -300,7 +302,7 @@ Adapter zeigt Ihre USB-Bluetooth-Adapter und richtet deren Treiber und Firmware 
 #### Adapterliste {#adapter-list}
 
 - Jeder Adapter zeigt Chip, Adresse, USB-ID, Bluetooth-Version, **Treiber** und **Firmware**. Die Liste aktualisiert sich, wenn Sie einen Adapter ein- oder ausstecken.
-- **Treiber** ist **Originaltreiber** (der von Windows oder vom Hersteller installierte) oder **WinUSB-Treiber** (der, den BlueCaster verwendet).
+- **Treiber** ist **Originaltreiber** (der von Windows oder vom Hersteller installierte) oder **WinUSB** (der, den BlueCaster verwendet).
 - Die meisten Adapter zeigen Adresse und Bluetooth-Version, sobald das Bluetooth von Windows oder BlueCaster sie verwendet hat. Realtek-Adapter zeigen ihre Adresse von Anfang an.
 
 #### Treiber und Firmware {#adapter-driver-firmware}
@@ -316,7 +318,7 @@ Adapter zeigt Ihre USB-Bluetooth-Adapter und richtet deren Treiber und Firmware 
 
 #### Adapter, die BlueCaster nicht verwenden kann {#unsupported-adapters}
 
-Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek und Qualcomm), behält seinen Treiber. Seine Schaltflächen für WinUSB und Firmware sind deaktiviert. Ist **Entwickler > Funktionen > Chip-Tools und nicht unterstützte Adapter** eingeschaltet, können Sie ihm trotzdem WinUSB zuweisen und die Angaben des Chips für einen Bericht auslesen (siehe [Chip](advanced#developer-chip)).
+Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek und Qualcomm), behält seinen Treiber. Seine Schaltflächen für WinUSB und Firmware sind deaktiviert. Ist **Chip-Tools und nicht unterstützte Adapter** unter **Tools > Tools auswählen** eingeschaltet, können Sie ihm trotzdem WinUSB zuweisen und die Angaben des Chips für einen Bericht auslesen (siehe [Chip](advanced#developer-chip)).
 
 #### Bluetooth und WLAN {#adapter-bluetooth-wifi}
 
@@ -332,20 +334,18 @@ Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek un
 
 ### Einstellungen
 
-| Abschnitt | Einstellungen |
+| Registerkarte | Einstellungen |
 |:----------|:--------------|
-| Darstellung | Sprache, Design (System / Hell / Dunkel) |
-| Start | **Mit Windows starten** und **Im Infobereich starten** (siehe [Mit Windows starten](#autostart)), **In den Infobereich minimieren** und **Kleines Fenster öffnen über** (siehe [Infobereich und Flyout](#tray)) |
-| Tastenkombinationen | **Audioverzögerung zurücksetzen**: **Keine** (Standard), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** oder **Ctrl+Alt+F12**. Die Tastenkombination funktioniert in jeder App, auch in Spielen (siehe [Wachsende Verzögerung](#growing-delay)) |
-| Benachrichtigungen | **Benachrichtigen, wenn ein Gerät verbunden wird** (standardmäßig an); **Bei niedrigem Akkustand benachrichtigen**: **Unter 20%** (Standard), **Unter 10%**, **Unter 5%** oder **Nie**, einmal pro Verbindung |
+| Allgemein | Darstellung: Sprache, Design (System / Hell / Dunkel)<br>Start: **Mit Windows starten** und **Im Infobereich starten** (siehe [Mit Windows starten](#autostart)), **In den Infobereich minimieren** und **Kleines Fenster öffnen über** (siehe [Infobereich und Flyout](#tray))<br>Benachrichtigungen: **Benachrichtigen, wenn ein Gerät verbunden wird** (standardmäßig an); **Bei niedrigem Akkustand benachrichtigen**: **Unter 20%** (Standard), **Unter 10%**, **Unter 5%** oder **Nie**, einmal pro Verbindung |
+| Tastenkombinationen | Tastenkombinationen für **Verbinden oder trennen**, **Zum nächsten Gerät wechseln**, **Mikrofon-Stummschaltung ein/aus** und **Audioverzögerung zurücksetzen** (siehe [Wachsende Verzögerung](#growing-delay)). Unter **Geräuschkontrolle** für Ohrhörer mit Geräuschkontrolle: **Nächster Modus** und eine Tastenkombination für jeden Modus. Wählen Sie zum Festlegen die Schaltfläche aus, und drücken Sie die Tasten: Strg, Alt, Umschalt oder Win zusammen mit einem Buchstaben, einer Ziffer, F1 bis F24, Leertaste, einer Pfeiltaste, Einfg, Entf, Pos1, Ende, Bild auf oder Bild ab. Die Tastenkombinationen funktionieren in jeder App, auch in Spielen. Verwendet eine andere App eine Tastenkombination bereits, steht ein Hinweis in der Zeile dieser Tastenkombination. |
 | Updates | **Nach Updates suchen**, **Beim Start nach Updates suchen**, **Vorabversionen bei der Updatesuche einbeziehen**, **Jetzt aktualisieren** (siehe [Updates](#updates)) |
 | Erweitert | **Entwicklermodus** (siehe [Erweiterte Funktionen und Entwicklermodus](advanced#developer-mode)), **Einstellungsordner öffnen**, **Einrichtung ausführen**, **Sichern**, **Wiederherstellen**, **Alle Einstellungen zurücksetzen** |
 
-**BlueCaster beenden** steht ganz unten. **Info** zeigt die Version, die Lizenzen und den Dialog der virtuellen Audiokabel.
+**BlueCaster beenden** steht auf jeder Registerkarte ganz unten. **Info** zeigt die Version, die Lizenzen und den Dialog der virtuellen Audiokabel.
 
 ### Einrichtung beim ersten Start
 
-Der **Einrichtungsassistent** öffnet sich beim ersten Start, bis Sie ihn einmal abschließen oder überspringen. **Einstellungen > Einrichtung ausführen** öffnet ihn erneut. Siehe [Einrichtung](setup#first-run).
+Der **Einrichtungsassistent** öffnet sich beim ersten Start, bis Sie ihn einmal abschließen oder überspringen. **Einstellungen > Erweitert > Einrichtung ausführen** öffnet ihn erneut. Siehe [Einrichtung](setup#first-run).
 
 1. Wählen Sie Adapter, Treiber und Firmware. Geräte, die Windows über den Adapter gekoppelt hat, werden zuerst genannt, da sie danach mit Windows nicht mehr funktionieren.
 2. Suchen Sie Ihre Audiogeräte. **Verbinden** speichert ein Gerät mit den besten Einstellungen dafür und verbindet es. **Kopplungen aus Windows übernehmen** übernimmt Geräte, die Windows gekoppelt hat (siehe [Kopplungen aus Windows übernehmen](#import-pairings)). **Weiter** funktioniert auch ohne Gerät.
@@ -356,12 +356,12 @@ Der **Einrichtungsassistent** öffnet sich beim ersten Start, bis Sie ihn einmal
 BlueCaster läuft im Infobereich weiter, mit oder ohne Fenster.
 
 - **Linksklick** auf das Symbol im Infobereich öffnet das Flyout: das Gerät und seinen Zustand, **Verbinden** / **Trennen**, die Lautstärke, die Geräteauswahl, den Codec, die Verbindungsqualität und **BlueCaster öffnen**. Mit Esc oder einem Klick an eine andere Stelle blenden Sie das Flyout aus.
-- **Rechtsklick** öffnet das Menü: **BlueCaster öffnen**, die ersten 10 Geräte (ein Klick verbindet das Gerät), beim Streamen an AirPods die Modi der **Geräuschkontrolle**, **Trennen** und **Beenden**.
+- **Rechtsklick** öffnet das Menü: **BlueCaster öffnen**, die ersten 10 Geräte (ein Klick verbindet das Gerät), beim Streamen an Ohrhörer mit Geräuschkontrolle die Modi der **Geräuschkontrolle**, **Trennen** und **Beenden**.
 - Im Entwicklermodus zeigt **Entwickler > Funktionen > Akkustand im Infobereichssymbol anzeigen** den Akkustand des Geräts, an das gestreamt wird, als Zahl im Symbol. Meldet ein Gerät keinen Akkustand, bleibt das BlueCaster-Symbol.
 
 ### Wo sich das Flyout öffnet {#flyout-position}
 
-**Einstellungen > Kleines Fenster öffnen über**:
+**Einstellungen > Allgemein > Kleines Fenster öffnen über**:
 
 | Auswahl | Das Symbol im Infobereich öffnet | Das Flyout |
 |:--------|:---------------------------------|:-----------|
@@ -371,20 +371,20 @@ BlueCaster läuft im Infobereich weiter, mit oder ohne Fenster.
 
 ### Minimieren und Schließen {#tray-minimize}
 
-- Ist **Einstellungen > In den Infobereich minimieren** eingeschaltet (Standard), blendet das Minimieren oder Schließen das Fenster nur in den Infobereich aus. Das Streaming läuft weiter.
+- Ist **Einstellungen > Allgemein > In den Infobereich minimieren** eingeschaltet (Standard), blendet das Minimieren oder Schließen das Fenster nur in den Infobereich aus. Das Streaming läuft weiter.
 - Ist die Einstellung aus, wird das Fenster in die Taskleiste minimiert, und Schließen beendet BlueCaster.
 - **Beenden** im Menü des Infobereichs oder **Einstellungen > BlueCaster beenden** stoppt das Streaming, gibt den Adapter frei und beendet BlueCaster vollständig.
 
 ## Mit Windows starten {#autostart}
 
-**Einstellungen > Mit Windows starten** startet BlueCaster bei der Anmeldung.
+**Einstellungen > Allgemein > Mit Windows starten** startet BlueCaster bei der Anmeldung.
 
 - Ist **Im Infobereich starten** eingeschaltet, erscheint nur das Symbol im Infobereich.
 - Ist **Im Infobereich starten** aus (Standard), öffnet sich das Hauptfenster.
 
 ## Einstellungsordner {#settings-folder}
 
-BlueCaster speichert seine Einstellungen, gespeicherten Geräte, Kopplungen und Protokolle in `%AppData%\BlueCaster` (**Einstellungen > Einstellungsordner öffnen**). So verwenden Sie einen anderen Ordner, etwa einen, den mehrere Windows-Installationen auf demselben PC gemeinsam nutzen:
+BlueCaster speichert seine Einstellungen, gespeicherten Geräte, Kopplungen und Protokolle in `%AppData%\BlueCaster` (**Einstellungen > Erweitert > Einstellungsordner öffnen**). So verwenden Sie einen anderen Ordner, etwa einen, den mehrere Windows-Installationen auf demselben PC gemeinsam nutzen:
 
 1. Beenden Sie BlueCaster (**Einstellungen > BlueCaster beenden**).
 2. Um Ihre aktuellen Einstellungen zu behalten, kopieren Sie den gesamten Inhalt von `%AppData%\BlueCaster` in den neuen Ordner.
@@ -399,7 +399,7 @@ Führen Sie BlueCaster nicht gleichzeitig in zwei Installationen mit demselben O
 
 ## Sichern, Wiederherstellen und Zurücksetzen {#backup}
 
-**Einstellungen > Sicherung** speichert Ihre Einstellungen, Profile, gespeicherten Geräte und Firmwaredateien in einer ZIP-Datei.
+**Einstellungen > Erweitert > Sicherung** speichert Ihre Einstellungen, Profile, gespeicherten Geräte und Firmwaredateien in einer ZIP-Datei.
 
 - **Sichern** fragt, wo die Datei gespeichert werden soll. Schalten Sie **Kopplungen einschließen** ein, um auch die Kopplungen Ihrer Kopfhörer zu sichern. Die Kopplungsschlüssel bleiben verschlüsselt, daher kann nur dasselbe Windows-Konto sie wiederherstellen.
 - **Wiederherstellen** öffnet eine Sicherung und zeigt, wann sie erstellt wurde. Die Wiederherstellung ersetzt Ihre aktuellen Einstellungen und gespeicherten Geräte und, falls die Sicherung sie enthält, die Kopplungen. Kopplungen, die nicht in der Sicherung sind, bleiben erhalten. Eine Sicherung einer neueren BlueCaster-Version lässt sich nicht wiederherstellen.
@@ -713,7 +713,7 @@ Ein Codec kann fehlen, weil die Kopfhörer zusätzlich mit einem Smartphone oder
 
 - Ein PC, dessen eingebautes Bluetooth noch mit den Kopfhörern gekoppelt ist, zählt ebenfalls als anderes Gerät.
 - Sony-Kopfhörer wie der WH-1000XM4 bieten kein LDAC an, solange **Gleichzeitig mit 2 Geräten verbinden** eingeschaltet ist. Schalten Sie es in der App Sony Sound Connect aus. Einige Modelle, etwa der WH-1000XM6, unterstützen LDAC zusammen mit Multipoint.
-- Kopfhörer mancher Hersteller bieten einen Codec erst an, wenn Sie ihn in der App des Herstellers einschalten, oder nur, solange sie mit einem einzigen Gerät verbunden sind. Bei Kopfhörern von Sony, Soundcore, Nothing, EarFun und Xiaomi zeigt **Start** über den Gerätekarten, welche App Sie prüfen sollten.
+- Kopfhörer mancher Hersteller bieten einen Codec erst an, wenn Sie ihn in der App des Herstellers einschalten, oder nur, solange sie mit einem einzigen Gerät verbunden sind. Bei Kopfhörern von Sony, Soundcore, Nothing, EarFun, Xiaomi, Technics, Audio-Technica, Edifier, Cambridge Audio, UGREEN, Baseus, realme und FiiO zeigt **Start** über den Gerätekarten, welche App Sie prüfen sollten.
 - Die App der Kopfhörer braucht eine eigene Verbindung, vom Smartphone oder vom eingebauten Bluetooth dieses PCs. Solange diese Verbindung besteht, dauern Codec-Wechsel womöglich länger oder schlagen fehl. [EncoDeck](works-with) verwendet stattdessen die Verbindung von BlueCaster.
 
 ### Abtastrate
@@ -838,7 +838,7 @@ Für die Befehlszeile siehe [LE-Audio-Optionen](advanced#le-audio-cli).
 
 ## Updates {#updates}
 
-BlueCaster prüft GitHub Releases höchstens einmal am Tag auf neue Versionen (**Einstellungen > Beim Start nach Updates suchen**). **Vorabversionen bei der Updatesuche einbeziehen** bietet auch Betaversionen an.
+BlueCaster prüft GitHub Releases höchstens einmal am Tag auf neue Versionen (**Einstellungen > Updates > Beim Start nach Updates suchen**). **Vorabversionen bei der Updatesuche einbeziehen** bietet auch Betaversionen an.
 
 - Eine neue Version zeigt einen Dialog mit den Neuerungen, **Jetzt aktualisieren** und **Später**. Mit **Später** bleibt das Update bis zur nächsten Version in den Einstellungen verfügbar.
 - **Jetzt aktualisieren** lädt das signierte Update herunter. Ist ein Audiogerät verbunden, wartet BlueCaster, bis das Gerät getrennt ist. Dann installiert BlueCaster die neue Version und startet automatisch neu.

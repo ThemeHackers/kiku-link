@@ -10,7 +10,7 @@ nav_order: 2.3
 
 Cihazları test etmek, bağlantıda ince ayar yapmak ve BlueCaster'ın ne gönderdiğini denetlemek için araçlar. Çoğu kullanıcının bu araçlara hiç ihtiyacı olmaz.
 
-- Bu araçların çoğu **Ayarlar > Geliştirici modu** gerektirir.
+- Bu araçların çoğu **Ayarlar > Gelişmiş > Geliştirici modu** gerektirir.
 - Diğerleri uzmanlara yönelik araçlardır: komut satırı, HCI yakalamaları ve eş alıcı testi.
 
 ## İçindekiler
@@ -23,25 +23,27 @@ Cihazları test etmek, bağlantıda ince ayar yapmak ve BlueCaster'ın ne gönde
 
 ## Geliştirici modu {#developer-mode}
 
-**Ayarlar > Geliştirici modu** yeniden başlatma gerektirmeden etkinleşir. Geliştirici modu şunları ekler:
+**Ayarlar > Gelişmiş > Geliştirici modu** yeniden başlatma gerektirmeden etkinleşir. Geliştirici modu şunları ekler:
 
-- [Geliştirici](#developer) ekranı
+- [Geliştirici](#developer) ve **Araçlar** ekranları
 - Codec ayarlarında SBC **Çerçeve ayarları** (bkz. [Codec seçenekleri](#developer-codec-options))
 - Günlükte daha fazla ayrıntı
 
-Aşağıdakiler için **Geliştirici > Özellikler** sekmesinde ilgili ayarı da açmanız gerekir:
+Aşağıdakiler için ilgili ayarı da açmanız gerekir:
 
-- **Opus (PipeWire)** codec'i: **Opus (PipeWire) codec'i**
-- **Ses cihazları** ekranındaki **Hizmetler** etiketi ve eşleştirme anahtarları: **Hizmetleri göster** ve **Eşleştirme anahtarlarını göster** (bkz. [Hizmetler ve eşleştirme anahtarları](#shared-pairing))
-- **Bağdaştırıcılar** ekranında **Yonga bilgilerini oku**: **Yonga araçları ve desteklenmeyen bağdaştırıcılar** (bkz. [Yonga](#developer-chip))
+- **Opus (PipeWire)** codec'i: **Geliştirici > Akış > Codec ayarları** altında **Opus (PipeWire) codec'i**
+- **Ses cihazları** ekranındaki **Hizmetler** etiketi ve eşleştirme anahtarları: **Geliştirici > Hata ayıklama** altında **Hizmetleri göster** ve **Eşleştirme anahtarlarını göster** (bkz. [Hizmetler ve eşleştirme anahtarları](#shared-pairing))
+- **Bağdaştırıcılar** ekranında **Yonga bilgilerini oku**: **Araçlar > Araçları seçin** altında **Yonga araçları ve desteklenmeyen bağdaştırıcılar** (bkz. [Yonga](#developer-chip))
 
 ## Geliştirici {#developer}
 
-**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır. Ekranda dört sekme bulunur: **Özellikler**, **Codec'ler**, **Günlük kaydı** ve **Hata ayıklama**. **Özellikler** sekmesinde açtığınız araçlar **Araçlar** ekranında görünür.
+**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır. Ekranda beş sekme bulunur: **Özellikler**, **Akış**, **Bağdaştırıcılar**, **Günlük kaydı** ve **Hata ayıklama**.
+
+Geliştirici modunda menüde **Araçlar** ekranı da görünür. Bu ekranda hangi araçların bulunacağını **Araçlar > Araçları seçin** bölümünden belirleyebilirsiniz.
 
 ### Özellikler {#developer-app-settings}
 
-**Özellikler** sekmesinde her geliştirici özelliğini açıp kapatabilirsiniz. Kapalı bir özellik gizlenir ve kullanılmaz.
+**Özellikler** sekmesindeki ayarlar **Ses**, **Görünüm** ve **Güncelleştirmeler** grupları altında toplanır. Kapalı bir özellik gizlenir ve kullanılmaz.
 
 | Ayar | Ne yapar | Varsayılan |
 |:-----|:---------|:-----------|
@@ -50,13 +52,14 @@ Aşağıdakiler için **Geliştirici > Özellikler** sekmesinde ilgili ayarı da
 | **Sanal ses cihazı uyarısını gizle** | Eksik VB-Audio kablosuyla ilgili uyarıyı kaldırır (bkz. [Sanal kablolar](usage#virtual-cables)) | Kapalı |
 | **Güncelleştirme denetimine alfa sürümlerini dahil et** | Alfa sürümlerini de sunar: beta sürümler arasında çıkan, örneğin yeni yonga desteği içeren derlemeler. Alfa sürümleri daha sık yayımlanır ve daha az test edilir | Alfa derlemelerinde açık |
 
-Diğer ayarlar bu sayfada anlatılan özellikleri açar: Crossfeed, Birleşik mod, Opus (PipeWire), hizmetler ve eşleştirme anahtarları, yonga araçları ve **Araçlar** ekranındaki her araç.
+Sekmede ayrıca **Crossfeed** (bkz. [Crossfeed](#crossfeed)) ve **Bildirim alanı simgesinde pil düzeyini göster** (bkz. [Bildirim alanı ve pencere](usage#tray)) bulunur.
 
 ### Codec ayarları {#developer-codec-settings}
 
-**Codec'ler** sekmesinde, **Codec ayarları** altında:
+**Akış** sekmesinde, **Codec ayarları** altında:
 
-- Bir cihazın neden sessiz kaldığını bulmaya yarayan anahtarlar: RTP işaret biti, ilk medya paketlerinin günlüğe yazılması, AAC yapılandırması ve kodlayıcı seçenekleri.
+- **Opus (PipeWire) codec'i**: **Codec'ler** ekranına **Opus (PipeWire)** kartını ekler (bkz. [Opus (PipeWire)](#opus-pipewire)).
+- Bir cihazın neden sessiz kaldığını bulmaya yarayan anahtarlar: RTP işaret biti, AAC yapılandırması ve kodlayıcı seçenekleri.
 - Kayıtlı her cihaz için **En büyük medya paketi boyutu** (bkz. [En büyük medya paketi boyutu](#max-packet)).
 - **Codec otomatik seçildiğinde o codec'in ayarlarını kullan**: Otomatik seçim açıkken bir codec kartındaki **…** düğmesi, otomatik seçimi kapatmadan ayarları açar. Otomatik seçimin belirlediği codec bu durumda Otomatik'in ayarlarıyla değil, bu ayarlarla bağlanır.
 - **Örnekleme hızını ve bit derinliğini bilgisayarın çıkışına uydur**: Otomatik'e ayarlı örnekleme hızı veya bit derinliği 48 kHz yerine Windows ses ayarlarındaki çıkış cihazının biçimini izler.
@@ -79,7 +82,7 @@ Bu ayarların tümü varsayılan olarak kapalıdır ve bir sonraki akış başla
 
 ### Üreticiler {#developer-vendors}
 
-**Codec'ler** sekmesindeki **Üreticiler** bölümü, BlueCaster'ın kulak içi kulaklıkların kendi protokollerini kullanıp kullanmayacağını belirler: LDAC ve düşük gecikme için Huawei, Hi-Res için OPPO, LE Audio için vivo, pil ve gürültü denetimi için AirPods (bkz. [Codec'ler](usage#codecs)).
+**Akış** sekmesindeki **Üreticiler** bölümü, BlueCaster'ın kulak içi kulaklıkların kendi protokollerini kullanıp kullanmayacağını belirler: LDAC ve düşük gecikme için Huawei, Hi-Res için OPPO, LE Audio için vivo, pil ve gürültü denetimi için AirPods ve diğer birçok kulak içi kulaklık (bkz. [Codec'ler](usage#codecs)).
 
 - Her üreticinin bir **Üretici protokolü** ayarı vardır:
   - **Otomatik** (varsayılan): Adı ne olursa olsun, üreticisi olarak bu üreticiyi bildiren kulak içi kulaklıklar
@@ -91,8 +94,18 @@ Bu ayarların tümü varsayılan olarak kapalıdır ve bir sonraki akış başla
 - Nothing (ve CMF): LDAC veya LHDC V5'i seçtiğinizde BlueCaster kulaklığın yüksek çözünürlüklü codec ayarında bu codec'i seçer. Bu henüz gerçek kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
 - Soundcore: LDAC'ı seçtiğinizde BlueCaster kulaklığın LDAC ayarını açar. Bu henüz gerçek kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
 - EarFun: LDAC'ı veya bir aptX codec'ini seçtiğinizde BlueCaster kulak içi kulaklığın codec ayarını buna göre değiştirir. Üreticisi olarak EarFun'ı bildirmeyen kulak içi kulaklıklar için **Her zaman**'ı seçin. Bu henüz gerçek kulak içi kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
+- Technics, Edifier, Audio-Technica, UGREEN ve Cambridge Audio: LDAC'ı seçtiğinizde BlueCaster kulaklığın LDAC ayarını açar. Audio-Technica'da yalnızca bazı modeller desteklenir. Bu henüz gerçek kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
+- FiiO alıcıları (BTR serisi): LDAC, aptX, aptX HD veya AAC'yi seçtiğinizde alıcı bu codec'i sunmuyorsa BlueCaster codec'i alıcıda açar. FiiO Control, işaretlenmemiş her codec'i kapatır. BlueCaster hiçbir codec'i kapatmaz. Codec yine de görünmezse BlueCaster önceki codec listesini geri yükler. Yalnızca BlueCaster'ın tanıdığı modeller değiştirilir. Bu henüz gerçek alıcılarla denenmediği için yalnızca geliştirici modunda çalışır.
+- SoundPEATS, QCY ve Moondrop: LDAC'ı seçtiğinizde BlueCaster kulak içi kulaklığın LDAC ayarını açar. BlueCaster bu kulak içi kulaklıkları üreticisine göre tanıyamaz, bu nedenle **Otomatik** bunu hiçbir zaman kullanmaz. Bunun yerine o üretici için **Her zaman**'ı seçin. BlueCaster bu durumda yalnızca o üreticinin kulaklıkları gibi yanıt veren kulak içi kulaklıkları değiştirir, diğer cihazlara dokunmaz. SoundPEATS kulak içi kulaklıklarda Multipoint açıkken hiçbir şey değiştirilmez. QCY için LE Audio veya işitme cihazları açık olmalıdır, çünkü BlueCaster QCY kulak içi kulaklıklarını Bluetooth LE üzerinden bulur. Bu henüz gerçek kulak içi kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
 - Değişiklikler bir sonraki akış başladığında etkinleşir. Değiştirilmiş bir ayar olduğu sürece bunu bildiren bir başlık görünür; **Tümünü kapat** ayarları sıfırlar.
 - Geliştirici modu kapalıyken bu ayarlar kullanılmaz.
+
+### Bağdaştırıcılar {#developer-adapters}
+
+- **Wi-Fi kanallarından kaçınma için birleşik mod** (bkz. [Birleşik mod](#afh-blend)).
+- **RTL8761B dışındaki Realtek yongalarında bağdaştırıcı sürücüsündeki üretici yazılımını kullan**.
+- **Bluetooth bağdaştırıcısı olmayan cihazları da göster**: **Bağdaştırıcılar** listesinde görünmeyen bir bağdaştırıcı için.
+- **MediaTek LE Audio**: MediaTek bağdaştırıcıları için deneyler.
 
 ### Günlük kaydı {#developer-logging}
 
@@ -100,17 +113,18 @@ Bu ayarların tümü varsayılan olarak kapalıdır ve bir sonraki akış başla
 - Gün başına günlük boyutu sınırı (varsayılan 100 MB).
 - Sürekli açık ayrıntılı günlük kaydı: 24 saatlik veya 1 saatlik sınır yoktur ve kayıt çekirdek başladığı andan itibaren etkindir.
 - 10 saniyede bir yazılan akış durumu satırı.
+- **İlk paketleri günlüğe yaz**: Her paketin boyutunu, zaman damgasını ve ilk baytlarını günlüğe yazar.
 - **İşaret ekle**: Günlüğe numaralı bir satır yazar. Böylece o anı daha sonra bulabilirsiniz.
 
 Geliştirici modu kapatıldığında varsayılanlar geri yüklenir.
 
 ### Eş alıcı testi {#developer-receiver}
 
-Bu araç, **Geliştirici > Özellikler > Eş alıcı testi** açıkken **Araçlar** ekranında bulunur. Araç, başka bir bilgisayardaki ölçüm alıcısına akış yapar ve gönderilenle ulaşanı karşılaştırır (bkz. [Eş alıcı testi](#receiver)).
+Bu aracı kullanmak için **Araçlar > Araçları seçin** bölümünde **Eş alıcı testi** ayarını açın. Araç, başka bir bilgisayardaki ölçüm alıcısına akış yapar ve gönderilenle ulaşanı karşılaştırır (bkz. [Eş alıcı testi](#receiver)).
 
 ### Yonga {#developer-chip}
 
-- **Geliştirici > Özellikler > Yonga araçları ve desteklenmeyen bağdaştırıcılar** açıkken **Araçlar** ekranında bulunan bir araçtır.
+- Bu aracı kullanmak için **Araçlar > Araçları seçin** bölümünde **Yonga araçları ve desteklenmeyen bağdaştırıcılar** ayarını açın.
 - Araç, WinUSB kullanan bir bağdaştırıcıda yonga betiği çalıştırır: yongaya gönderilen, elle yazılan veya dosyadan yüklenen istekler.
 - Bu araç, bir yonga için destek ekleyenlere yöneliktir (bkz. [Yonga desteği ekleme](chip-support#chip-scripts)).
 - Yongayı değiştirebilecek satırlar yalnızca **Bunları çalıştır** düğmesine tıkladıktan sonra çalışır.
@@ -123,8 +137,13 @@ Aynı ayar açıkken **Bağdaştırıcılar** ekranında ayrıca şunlar bulunur
 
 ### Hata ayıklama {#developer-debug}
 
-Deneysel özellikler; tümü varsayılan olarak kapalıdır. **Eşleştirme anahtarları ve Windows** altında:
+Deneysel özellikler; tümü varsayılan olarak kapalıdır.
 
+- **Hizmetleri göster** (bkz. [Hizmetler ve eşleştirme anahtarları](#shared-pairing)).
+
+**Eşleştirme anahtarları ve Windows** altında:
+
+- **Eşleştirme anahtarlarını göster** (bkz. [Eşleştirme anahtarları](#pairing-keys)).
 - **Orijinal sürücü geri yüklenirken LE anahtarlarını da Windows'a kopyala**: **Orijinal sürücüyü geri yükle** sırasında BlueCaster'ın LE anahtarlarını (Long Term Key, EDIV, Rand, anahtar boyutu, Identity Resolving Key) Windows'a yazar.
   - Seçenek yalnızca, LE anahtarlarını Windows'un o bağdaştırıcı için zaten sakladığı cihazları etkiler.
   - Windows'un eski anahtarları, yalnızca sizin Windows kullanıcınızın okuyabildiği `pairing\replaced_windows_keys.json` dosyasına kaydedilir.
@@ -154,7 +173,7 @@ SBC ve SBC XQ ayarlarındaki **Çerçeve ayarları**, geliştirici modu gerektir
 
 ### Opus (PipeWire) {#opus-pipewire}
 
-- **Opus (PipeWire)** kartı, PipeWire alıcıları için PipeWire'ın Opus 05 codec'idir. Kart yalnızca **Geliştirici > Özellikler > Opus (PipeWire) codec'i** açıkken görünür.
+- **Opus (PipeWire)** kartı, PipeWire alıcıları için PipeWire'ın Opus 05 codec'idir. Kart yalnızca **Geliştirici > Akış > Codec ayarları > Opus (PipeWire) codec'i** açıkken görünür.
 - BlueCaster, kartı nerede olursa olsun Opus 05'i yalnızca siz seçtiğinizde kullanır. Bu ayar kapalıyken Opus 05 seçilmiş olsa bile kullanılmaz.
 
 #### Opus 05 ayrıntıları {#opus-05}
@@ -249,7 +268,7 @@ BlueCaster beklenmedik şekilde kapanırsa cihaz sessiz kalır. Sesi Windows'tan
 
 **En büyük medya paketi boyutu**, her Bluetooth paketindeki ses verisinin üst sınırını 679 ile 1679 bayt arasında belirler. Farklı bir değer gerektiren ses cihazlarına ayrı değer verebilirsiniz.
 
-- Değeri **Geliştirici > Codec'ler > Codec ayarları** bölümünde, kayıtlı her cihaz için bir alanda veya CLI modunda `--max-packet <bytes>` ile ayarlayın.
+- Değeri **Geliştirici > Akış > Codec ayarları** bölümünde, kayıtlı her cihaz için bir alanda veya CLI modunda `--max-packet <bytes>` ile ayarlayın.
 - Ses cihazının kendi sınırı (MTU) da her zaman geçerlidir ve BlueCaster ikisinden küçük olanı kullanır.
 - Değişiklikler bir sonraki bağlantıdan itibaren geçerli olur.
 - Değer kayıtlı kalır, ancak geliştirici modu kapalıyken kullanılmaz. Bu durumda varsayılan değer geçerli olur.
@@ -262,7 +281,7 @@ BlueCaster beklenmedik şekilde kapanırsa cihaz sessiz kalır. Sesi Windows'tan
 
 ## Gönderim kuyruğu sınırı {#send-queue-limit}
 
-**Geliştirici > Codec'ler > Codec ayarları > Gönderim kuyruğu sınırı**, bir medya paketinin atılmadan önce gönderim kuyruğunda ne kadar bekleyebileceğini belirler: 50 ile 2000 ms arası (boş = 100 ms).
+**Geliştirici > Akış > Codec ayarları > Gönderim kuyruğu sınırı**, bir medya paketinin atılmadan önce gönderim kuyruğunda ne kadar bekleyebileceğini belirler: 50 ile 2000 ms arası (boş = 100 ms).
 
 - Sınırın kendisi gecikme eklemez ve iyi bir bağlantıda hiçbir paket sınıra yaklaşmaz. Sınır, iyi bir bağlantıda gecikmeyi azaltmaz (bkz. [Gecikme](usage#latency)).
 - Sınır yalnızca radyo bağlantısı takıldığında önem kazanır. Bu durumda daha kısa bir sınır, seste bir boşluk karşılığında sonrasında daha az gecikme sağlar.
@@ -333,9 +352,11 @@ Geliştirici modunda **Tara**, Windows'tan yeni bir Wi-Fi taraması ister ve her
 - Windows 11 24H2 ve sonraki sürümlerde bu liste konum verisi sayılır. Windows konum erişimi isteyebilir. **Masaüstü uygulamalarının konumunuza erişmesine izin ver** kapalıysa Windows liste döndürmez.
 - Tarama AFH'yi değiştirmez: Otomatik yine yalnızca bilgisayarın kendi kanalından kaçınır (nedeni için bkz. [Wi-Fi kanallarından kaçınma](usage#avoid-wifi)).
 
+Geliştirici modunda cihaz kartı ayrıca **Bildirilen üretici** satırını gösterir: kulaklığın bildirdiği üretici. Bu genellikle markanın değil, kulaklığın Bluetooth yongasının üreticisidir. Günlük bu üreticiyi her bağlantıda kaydeder. Bize bildirirseniz BlueCaster daha fazla kulaklığı tanıyabilir.
+
 ### Birleşik mod {#afh-blend}
 
-**Geliştirici > Özellikler > Wi-Fi kanallarından kaçınma için birleşik mod** açıkken **Wi-Fi kanallarından kaçın** ayrıca **Hafif**, **Orta** veya **Güçlü** düzeyleriyle **Birleşik** seçeneğini sunar. Birleşik mod, Otomatik'in kaçındığı kanallara ek olarak iki sinyalin parazite işaret ettiği Bluetooth kanallarından da kaçınır:
+**Geliştirici > Bağdaştırıcılar > Wi-Fi kanallarından kaçınma için birleşik mod** açıkken **Wi-Fi kanallarından kaçın** ayrıca **Hafif**, **Orta** veya **Güçlü** düzeyleriyle **Birleşik** seçeneğini sunar. Birleşik mod, Otomatik'in kaçındığı kanallara ek olarak iki sinyalin parazite işaret ettiği Bluetooth kanallarından da kaçınır:
 
 - 11 MHz içinde duyulan Wi-Fi ağları: -90 dBm'den itibaren hesaba katılır, -50 dBm'de tam ağırlık taşır.
 - Bağdaştırıcının kendisinin, kanalı son kanal haritalarının dışında ne sıklıkla bıraktığı.
@@ -349,7 +370,7 @@ Geliştirici modunda **Tara**, Windows'tan yeni bir Wi-Fi taraması ister ve her
 - Ayar ne kadar sıkıysa bir kanaldan o kadar kolay kaçınılır ve her zaman kullanımda kalan kanal sayısı o kadar azalır.
 - Hafif veya Orta düzeyde, bağdaştırıcı kanalı sorunsuz kullanmaya devam ediyorsa güçlü bir ağ tek başına yeterli olmaz.
 - Birleşik mod etkinken BlueCaster 2 dakikada bir Wi-Fi taraması yapar. Tarama, **Tara** gibi konum erişimi gerektirir. Konum erişimi yoksa karar yalnızca bağdaştırıcının haritasına göre verilir.
-- **Özellikler** sekmesindeki ayar veya geliştirici modu kapalıyken Birleşik mod, Otomatik gibi çalışır.
+- Bu ayar veya geliştirici modu kapalıyken Birleşik mod, Otomatik gibi çalışır.
 - `settings.json` dosyasında ve `--afh` ile değerler `blend-mild`, `blend-medium` ve `blend-strong` olur.
 
 {: .warning }
@@ -394,7 +415,7 @@ Bağlantı kalitesi görünümü, BlueCaster'ın ne gönderdiğini gösterir. Ge
 
 Önce hiçbir şeyden çıkmanız gerekmez: Pencere, çalışan BlueCaster'ı kullanır.
 
-1. **Geliştirici > Özellikler > Eş alıcı testi** ayarını açın, ardından **Araçlar > Eş alıcı testi** aracını açın.
+1. **Araçlar > Araçları seçin** bölümünde **Eş alıcı testi** ayarını açın. Ardından **Araçlar > Eş alıcı testi** aracını açın.
 2. Alıcıyı yerel ağda bulmak için **Alıcı** alanını boş bırakın veya alıcının adresini girin. **Bağlan**, alıcının istatistiklerine bağlanır.
 3. Codec'i, codec ayarlarını ve kaynağı (**Test tonu** veya **Sistem sesi**) seçin. Gerekirse alıcının sunduğu L2CAP MTU'sunu ve oynatma arabelleğini ayarlayın.
 4. **Başlat**'a tıklayın. Test her adımı denetler ve bu bilgisayarın gönderdiklerini alıcının saydıklarıyla yan yana gösterir.
@@ -415,14 +436,14 @@ Notlar:
 
 ## Hizmetler ve eşleştirme anahtarları {#shared-pairing}
 
-**Geliştirici > Özellikler > Hizmetleri göster** açıkken kayıtlı bir cihazın **Ses cihazları** ekranında bir **Hizmetler** etiketi bulunur.
+**Geliştirici > Hata ayıklama > Hizmetleri göster** açıkken kayıtlı bir cihazın **Ses cihazları** ekranında bir **Hizmetler** etiketi bulunur.
 
 - LE Audio girişinde etiket, cihazın son bağlantısındaki GATT hizmetlerini anahtarlar olmadan listeler.
 - Klasik bir cihazda etiket, eşleştirme anahtarlarını (**Eşleştirme anahtarlarını göster** açıkken) ve hizmet listesini açar.
 
 ### Eşleştirme anahtarları {#pairing-keys}
 
-**Geliştirici > Özellikler > Eşleştirme anahtarlarını göster** açıkken en üstte **Eşleştirme anahtarları** bulunur; üzerine tıklayana kadar daraltılmış durur. Bölüm, hizmetler gibi bir **Ad** / **Değer** tablosudur:
+**Geliştirici > Hata ayıklama > Eşleştirme anahtarlarını göster** açıkken en üstte **Eşleştirme anahtarları** bulunur; üzerine tıklayana kadar daraltılmış durur. Bölüm, hizmetler gibi bir **Ad** / **Değer** tablosudur:
 
 | Ad | Değer |
 |:---|:------|
@@ -509,7 +530,7 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 |:--------|:---------|
 | `-d <addr>` | Kulaklığın / alıcının Bluetooth adresi (`AA:BB:CC:DD:EE:FF`; varsayılan: Windows ile eşleştirilmiş ilk ses cihazı) |
 | `--device-name <name>` | `-d` ile birlikte, kayıtlı bir cihazdaki gibi cihazın adı |
-| `--noise-control <mode>` | AirPods: Kulak içi kulaklıklar desteklediği anda bu gürültü denetimi moduna geçer (`off`, `anc`, `transparency`, `adaptive`) |
+| `--noise-control <mode>` | Gürültü denetimi olan kulak içi kulaklıklar: Kulaklıklar desteklediği anda bu gürültü denetimi moduna geçer (`off`, `anc`, `transparency`, `adaptive`) |
 | `-l` | Windows ile eşleştirilmiş Bluetooth cihazlarını listeler ve çıkar |
 | `-u <adapter>` | Birden çok bağdaştırıcıda WinUSB varsa kullanılacak USB bağdaştırıcısı: örnek kimliği, cihaz yolu veya `VID:PID` (örneğin `0bda:8771`) |
 | `-c <codec>` | `ldac`, `aptxhd`, `aptxll`, `aptx`, `aptxad`, `aac`, `sbcxq`, `sbc`, `lhdcv5`, `opus`, `opus05`, `ssc`, `faststream`, `auto` (varsayılan: `auto`) |

@@ -125,7 +125,7 @@ Files in `app/src/crates/bt-host/src/le/`:
   look-ahead + prefill x frame + the CIS transport latency + the presentation
   delay.
 - **Audio Devices**: the channels of an LE Audio device (`ui/le_channels.rs`).
-- **Developer > TWS** (`screens/tws.rs`).
+- **Tools > TWS** (`screens/tws.rs`).
 
 ### Files in the config folder
 
@@ -409,7 +409,7 @@ database is fixed once att_server runs.
 
 ### Developer overrides
 
-Developer > Debug > LE Audio stream (developer mode, issue #86) overrides
+Developer > Stream > LE Audio stream (developer mode, issue #86) overrides
 some of these values. Use it to see how a controller behaves with other
 values, without a new build. The values are read when the next stream is set
 up.
@@ -555,16 +555,16 @@ Status and profile:
     BIS;
   - one more per underrun, up to 4 more;
   - 16 at most, dropping the oldest beyond that.
-- Developer > Debug's jitter buffer margin (0-7 frames) replaces the 3 for the
+- Developer > Stream > LE Audio stream's jitter buffer margin (0-7 frames) replaces the 3 for the
   next stream, through `bt_host::set_buffer_margin`. Each frame adds one frame
   of latency.
-- Developer > Debug's "Shrink the jitter buffer back after dropouts"
+- Developer > Stream > LE Audio stream's "Shrink the jitter buffer back after dropouts"
   (`bt_host::set_buffer_trim`) is off by default and applies from the next
   stream. Once the queue has held at least the first prefill for 6000 sets
   in a row, the queue drops its oldest set and buffers one set fewer. This
   undoes what underruns added and clears what builds up when the audio clock
   runs ahead of the controller's clock.
-- Developer > Debug's "Frames sent ahead" (1 to 4, `bt_host::set_send_lead`)
+- Developer > Stream > LE Audio stream's "Frames sent ahead" (1 to 4, `bt_host::set_send_lead`)
   replaces the CIS sender's lead of 2 sets. Each set less is one frame less
   delay and one frame less room for a late timer. A running stream follows the
   new lead; the queue depth and the prefill are sized when a stream starts.
@@ -617,7 +617,7 @@ source through `pipeline::channels::Channels::source`.
 
 ### TWS matrix mixer
 
-- Developer mode, Developer > TWS. IPC: `tws.mix`, `tws.mix_set`,
+- Developer mode, Tools > TWS. IPC: `tws.mix`, `tws.mix_set`,
   `tws.mix_preset_save`, `tws.mix_preset_delete`.
 - It is the Auracast [matrix mixer](#matrix-mixer) for the two outputs FL FR
   of a stream to a device.
@@ -658,10 +658,10 @@ Details:
     x ISO interval in SDU intervals + 5, at least 4.
   - A controller holds a PDU the peer did not acknowledge until its flush
     point, so with FT 10 an SDU can stay ~100 ms.
-  - MediaTek controllers keep 12, or Developer > Debug "ISO packets queued
+  - MediaTek controllers keep 12, or Developer > Adapters "ISO packets queued
     per CIS".
   - MediaTek controllers get vendor command FD98 56 01 after HCI init
-    (Developer > Debug's typed command replaces it). An MT7922 and an
+    (Developer > Adapters' typed command replaces it). An MT7922 and an
     MT7925 completed no ISO packet without it; another MT7925 played either
     way (issues #674, #86).
 - **Standing queue**: a controller that starts sending late finds the queue
@@ -674,7 +674,11 @@ Details:
   - 3 or more above it on every CIS in 2 windows in a row: every CIS leaves
     out the excess from the next SDU on, by sequence number, so they stay
     in line ("SDUs stood in the controller or waited"). Waiting SDUs go
-    first, then ones not made yet. At most 3 times a stream.
+    first, then ones not made yet. After 3 trims, two consecutive windows
+    below the threshold on every CIS renew the budget. If loss occurred
+    during the episode, three clean 2 s windows with every queue still
+    backlogged and at least depth minus one SDUs outstanding after every
+    completion also allow another round of trims.
   - Counting only the controller's queue and leaving out SDUs not made yet
     kept the delay: the SDUs waiting behind a full queue refilled it (issue
     #86, beta.12: 120 ms after the first trim).
@@ -1028,7 +1032,7 @@ as an assistant.
 
 ### Starting a broadcast
 
-- **Window**: the Developer screen's Auracast tab. It sets the name, password,
+- **Window**: Tools > Auracast. It sets the name, password,
   high / medium / standard quality, the channels, the source and the volume.
   IPC: `stream.start_broadcast`, refused with `developer.off` unless developer
   mode is on.
@@ -1610,7 +1614,7 @@ hold the LE keys of classic devices (issue #86).
   - The sound of a set then moves to the other side (seen with WF-1000XM6 at
     a buffer margin of 0-1).
   - `iso_send.rs` realigns such a CIS (details below).
-  - Developer > Debug's "Realign a CIS that plays a frame behind" turns the
+  - Developer > Stream > LE Audio stream's "Realign a CIS that plays a frame behind" turns the
     realignment off (`bt_host::set_realign_off`), at once.
 - **Capture**: LE Audio does not support application capture. It does
   support system loopback, virtual devices and the test tone.
@@ -1623,12 +1627,13 @@ hold the LE keys of classic devices (issue #86).
 <summary>How a CIS that plays a frame behind is realigned</summary>
 
 - `iso_send.rs` compares the CIS's low (10th percentile) completion delays
-  every 2 s, with at least 50 completions per CIS. **Resync earbuds faster**
-  in the LC3 and LC3 LL settings changes this to 500 ms and 25 completions
-  for all devices. Switching during playback starts a fresh window. The
-  standing queue check still runs every 2 s.
-- The median is no use: retransmissions (FT 2 on 48_6_2) move it by up to an
-  interval, and realigning on it made the sound wander.
+  every 500 ms by default, with at least 25 completions per CIS. Turning
+  off **Resync earbuds faster** in Developer > Stream > LE Audio stream changes this to 2 s
+  and 50 completions for all devices. Switching during playback starts a
+  fresh window and resets both confirmation counts. The standing queue
+  check still runs every 2 s.
+- Retransmissions (FT 2 on 48_6_2) can move the median by up to an
+  interval, so the median only corroborates the low percentile.
 - In line, a CIS completes later than another by the difference of their
   places in the CIG event (`CIG_Sync_Delay - CIS_Sync_Delay` of LE CIS
   Established). So each delay is taken from its place first.
@@ -1640,13 +1645,20 @@ hold the LE keys of classic devices (issue #86).
   row, gets one SDU left out for every frame confirmed in all three windows,
   3 at most. With fast realignment, the adjusted median must also lag by
   at least half a frame in the same direction.
-- After a correction, a window with less than half a frame of adjusted
-  skew or completions reported together arms the check again. This lets
+- After a correction, three consecutive windows with less than half a
+  frame of adjusted skew or completions reported together arm the check
+  again. In fast mode the adjusted median must also be within half a
+  frame unless the controller reports the completions together. This lets
   the sender correct recurring skew without repeatedly skipping SDUs for
   a persistent difference in completion times. If all three windows showed
   more frames than one correction leaves out, the same CIS can be corrected
   again after three windows confirm a remaining offset within that
-  difference.
+  difference. If the queue grew during the correction, three fresh
+  windows can also confirm a larger lag on the same CIS. In each window
+  both the adjusted 10th percentile and the median must exceed the
+  previously confirmed lag by at least 80 % of a frame. The sender
+  skips only as many frames as both measurements support across all
+  three windows, up to the same limit of 3.
 - Completions less than 20 % of a frame apart are left alone whatever the
   places say, for a controller that reports all CIS together.
 - A window with late or failed SDUs breaks the run of confirmations.
@@ -1657,8 +1669,20 @@ hold the LE keys of classic devices (issue #86).
   The sender reports once a second. After three reports in a row in which
   at least 25% of the outgoing SDUs were dropped or failed (reports of at
   least 50 sets), two clean reports of at least 50 sets each trigger a
-  joint restart of the audio streams on the existing links. A shorter
-  burst of loss does not. This can interrupt playback briefly and runs at
+  joint restart of the audio streams on the existing links.
+- Full queues can hide a difference in audio position. After three trims
+  and at least 50 dropped or failed SDUs in the episode, the sender also
+  checks the latest completed audio sequence on each of two CIS. If the
+  same side trails by at least three frames in three consecutive clean,
+  saturated 2 s windows, it requests a joint restart before another trim.
+  Missing completions break the count.
+- A partial correction can leave one queue full and the other shorter.
+  After at least 50 losses since the last confirmed in-line period,
+  three clean alignment windows can request a restart if the same CIS
+  still trails by three or more rounded frames on both the adjusted
+  low percentile and median, and no follow-up skip is warranted.
+  All restart paths require
+  automatic reconnection, can interrupt playback briefly and run at
   most once a minute. A CIS that gets no audio through after such a
   restart is set up once more, as after a start.
 
