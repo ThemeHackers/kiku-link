@@ -408,6 +408,11 @@ pub(crate) fn signaling_failure(status: u8) -> ConnectFailure {
         | ERROR_CODE_AUTHENTICATION_FAILURE
         | ERROR_CODE_PIN_OR_KEY_MISSING => ConnectFailure::AuthFailed,
         ERROR_CODE_CONNECTION_TIMEOUT
+        | ERROR_CODE_LMP_RESPONSE_TIMEOUT
+        | ERROR_CODE_LMP_ERROR_TRANSACTION_COLLISION
+        | ERROR_CODE_DIFFERENT_TRANSACTION_COLLISION
+        | ERROR_CODE_CONTROLLER_BUSY
+        | ERROR_CODE_CONNECTION_FAILED_TO_BE_ESTABLISHED
         | L2CAP_CONNECTION_RESPONSE_RESULT_RTX_TIMEOUT
         | L2CAP_CONNECTION_BASEBAND_DISCONNECT
         | SDP_QUERY_INCOMPLETE
@@ -3770,6 +3775,10 @@ mod tests {
         assert_eq!(signaling_failure(0x04), ConnectFailure::NoAnswer);
         assert_eq!(signaling_failure(0x10), ConnectFailure::NoAnswer);
         assert_eq!(signaling_failure(0x81), ConnectFailure::LinkLost);
+        for transient in [0x22, 0x23, 0x2A, 0x3A, 0x3E] {
+            assert_eq!(signaling_failure(transient), ConnectFailure::LinkLost);
+        }
+        assert_eq!(crate::events::hci_error_string(0x3A), "Controller Busy");
         assert_eq!(signaling_failure(0x05), ConnectFailure::AuthFailed);
         assert_eq!(signaling_failure(0x66), ConnectFailure::AuthFailed);
     }

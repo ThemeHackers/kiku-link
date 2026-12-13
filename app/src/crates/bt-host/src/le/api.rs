@@ -288,12 +288,26 @@ impl BtHost {
     /// device alone. For read-only companion GATT services that do not need a
     /// bond.
     pub fn le_connect_bare_unsecured(&self, addr: LeAddr, name: &str, timeout: Duration) -> Result<LeDeviceId, String> {
+        self.le_connect_bare_unsecured_within(addr, name, timeout, timeout, None)
+    }
+
+    /// [`BtHost::le_connect_bare_unsecured`] with separate `link` (ACL connect)
+    /// and total `timeout` (link + GATT service/characteristic discovery), and
+    /// optional [`LeLinkParams`] (e.g. peripheral latency for low-power links).
+    pub fn le_connect_bare_unsecured_within(
+        &self,
+        addr: LeAddr,
+        name: &str,
+        link: Duration,
+        timeout: Duration,
+        link_params: Option<LeLinkParams>,
+    ) -> Result<LeDeviceId, String> {
         self.le_connect_as(
             addr,
             name,
+            link,
             timeout,
-            timeout,
-            ConnectOptions { open: true, bare: true, ..Default::default() },
+            ConnectOptions { open: true, bare: true, link: link_params, ..Default::default() },
         )
     }
 
@@ -374,17 +388,22 @@ impl BtHost {
                     "no answer (timeout)".into()
                 };
                 tracing::warn!("LE Audio: connecting to {addr} failed: {error}");
-                // Abandon the attempt: cancel the connect or drop the link
-                // (the id is read there: a merge may have moved it). The
-                // step it stopped at goes to the log first (issue #811).
+                // Abandon the attempt: cancel the connect or drop the link and
+                // wait for HCI/ACL teardown to settle before returning so the
+                // next candidate does not collide with an active cancel (0x0c)
+                // or dying ACL (0x16).
                 let r = result.clone();
-                let stage = self.le_run(RUN_TIMEOUT, move |ctx| {
+                let stage = Arc::new(Mutex::new(None));
+                let stage_ref = stage.clone();
+                let settled = self.le_wait(DISCONNECT_TIMEOUT, false, move |ctx, done| {
                     let id = r.lock().unwrap_or_else(|e| e.into_inner()).id;
-                    let stage = id.is_some().then(|| ctx.connect_stage(id));
-                    ctx.abandon_connect(id);
-                    stage
+                    *stage_ref.lock().unwrap_or_else(|e| e.into_inner()) = id.is_some().then(|| ctx.connect_stage(id));
+                    ctx.abandon_connect(id, done);
                 });
-                if let Some(stage) = stage.flatten() {
+                if !settled {
+                    self.le_run(RUN_TIMEOUT, |ctx| ctx.clear_cancel_wait());
+                }
+                if let Some(stage) = stage.lock().unwrap_or_else(|e| e.into_inner()).clone() {
                     tracing::info!("LE Audio: {addr}: the connection setup stopped at {stage}");
                 }
                 Err((error, reason))

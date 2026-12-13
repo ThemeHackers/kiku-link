@@ -85,7 +85,9 @@ pub fn hci_error_string(status: u8) -> &'static str {
         0x29 => "Pairing With Unit Key Not Supported",
         0x2A => "Different Transaction Collision",
         0x2F => "Insufficient Security",
+        0x3A => "Controller Busy",
         0x3D => "Connection Terminated due to MIC Failure",
+        0x3E => "Connection Failed to be Established",
         _ => "Unknown",
     }
 }

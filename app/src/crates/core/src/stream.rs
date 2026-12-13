@@ -3521,6 +3521,9 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 Err(m) => tracing::warn!("voice: the capture does not open again: {}", m.english()),
             }
         }
+        if check != LinkCheck::Fine && isuper {
+            inner.stop_isuper();
+        }
         if needs_auto_reconnect(check) && !inner.auto_reconnect() {
             tracing::info!("link check {check:?}: reconnecting is off, the session ends");
             if check == LinkCheck::SleepThrough {

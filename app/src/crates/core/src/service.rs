@@ -2339,13 +2339,17 @@ impl Inner {
     /// Starts the strictly read-only iSUPER BLE monitor for `device` (a
     /// running one ends first)
     pub fn start_isuper(&self, host: Arc<BtHost>, device: [u8; 6]) {
+        let prev = self.isuper.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(prev);
         let session = crate::vendor::isuper::Session::start(host, device, self.event_sender());
         *self.isuper.lock().unwrap_or_else(|e| e.into_inner()) = session;
     }
 
     /// Ends the iSUPER read-only monitor, if one runs
     pub fn stop_isuper(&self) {
-        self.isuper.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if self.isuper.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() {
+            self.send_event(ServiceEvent::Buds(None));
+        }
     }
 
     /// The LE Audio stream now (set before its StreamInfo is sent)

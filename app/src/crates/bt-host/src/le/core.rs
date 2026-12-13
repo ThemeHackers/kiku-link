@@ -508,6 +508,7 @@ pub struct LeCore {
     /// classic scan's waiters on a change: the list shows them at once)
     scan_found: u64,
     connect: Option<ConnectAttempt>,
+    cancel_wait: Option<LeDone>,
     /// By RPA
     rpa_cache: HashMap<[u8; 6], RpaEntry>,
     /// Identity (non-RPA) addresses by when they were last seen advertising
@@ -986,6 +987,9 @@ impl<'a> LeCtx<'a> {
                     self.core.background.clear();
                     self.core.hid_watch = false;
                     self.core.hid_direct = None;
+                    if let Some(done) = self.core.cancel_wait.take() {
+                        done(false);
+                    }
                 }
             }
             HCI_EVENT_COMMAND_COMPLETE => {
@@ -1003,6 +1007,12 @@ impl<'a> LeCtx<'a> {
                 } else if events::command_complete_opcode(p) == Some(HCI_OPCODE_LE_REMOVE_CIG) {
                     tracing::debug!("LE Audio: LE Remove CIG complete: {:02X?}", p.get(5..));
                     self.with_unicast(|u, env| u.on_cig_removed(env));
+                } else if events::command_complete_opcode(p) == Some(HCI_OPCODE_LE_CREATE_CONNECTION_CANCEL)
+                    && p.get(5).copied().unwrap_or(0) != ERROR_CODE_SUCCESS
+                    && let Some(done) = self.core.cancel_wait.take()
+                {
+                    done(true);
+                    self.refresh_background();
                 }
             }
             GAP_EVENT_ADVERTISING_REPORT | GAP_EVENT_EXTENDED_ADVERTISING_REPORT => {
@@ -1342,32 +1352,40 @@ impl<'a> LeCtx<'a> {
         }
     }
 
+    /// Clears a stalled `abandon_connect` waiter if the caller timed out.
+    pub(crate) fn clear_cancel_wait(&mut self) {
+        self.core.cancel_wait = None;
+    }
+
     /// The worker gave up on a connection attempt (timeout / cancel): cancel
-    /// the connect or drop the link. A link that comes up after this is
-    /// dropped by on_le_connected.
-    pub(crate) fn abandon_connect(&mut self, id: Option<u32>) {
+    /// the connect or drop the link, signaling `done` once the controller or
+    /// ACL teardown has settled. A link that comes up after this is dropped
+    /// by on_le_connected.
+    pub(crate) fn abandon_connect(&mut self, id: Option<u32>, done: LeDone) {
         tracing::debug!(
             "LE Audio: connect abandoned (device {id:?}, link {:?})",
             id.and_then(|i| self.device(LeDeviceId(i))).map(|d| d.acl)
         );
-        let Some(id) = id.map(LeDeviceId) else {
-            self.stack.le_connect_cancel();
-            self.refresh_background();
-            return;
-        };
-        if self.core.connect.as_ref().is_some_and(|c| c.device == id) {
+        let was_pending = self.core.connect.as_ref().is_some_and(|c| id.is_none_or(|i| c.device.0 == i));
+        if was_pending {
             self.core.connect = None;
+            self.connect_link(None);
         }
-        self.connect_link(None);
-        match self.device(id) {
-            Some(d) if d.connected() => {
-                self.stack.disconnect(d.acl);
+        if let Some(dev) = id.map(LeDeviceId)
+            && self.device(dev).is_some_and(|d| d.connected())
+        {
+            self.disconnect_device(dev, done);
+            return;
+        }
+        if was_pending {
+            if let Some(prev) = self.core.cancel_wait.replace(done) {
+                prev(false);
             }
-            _ => {
-                self.stack.le_connect_cancel();
-            }
+            self.stack.le_connect_cancel();
+            return;
         }
         self.refresh_background();
+        done(true);
     }
 
     /// The link parameters of the next connection attempt: the ones asked
@@ -1482,6 +1500,9 @@ impl<'a> LeCtx<'a> {
                     "LE Audio: unexpected LE connection 0x{handle:04x} with {addr} (role {role}): disconnecting"
                 );
                 self.stack.disconnect(handle);
+            }
+            if let Some(done) = self.core.cancel_wait.take() {
+                done(true);
             }
             self.refresh_background();
             return;
@@ -3041,6 +3062,7 @@ impl LeCore {
             scan_started_ms: None,
             scan_found: 0,
             connect: None,
+            cancel_wait: None,
             rpa_cache: HashMap::new(),
             identity_seen: HashMap::new(),
             gatt: GattClient::new(),
