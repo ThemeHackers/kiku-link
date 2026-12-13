@@ -21,7 +21,7 @@ use win_sys::media_session::{MediaCommand, MediaNowPlaying, MediaSessionHandle};
 
 pub struct State {
     store: Store,
-    host: Arc<Host>,
+    host: Option<Arc<Host>>,
     language: String,
     link_subscribed: bool,
     media_handle: Option<MediaSessionHandle>,
@@ -64,7 +64,7 @@ fn state(cx: &mut App) -> &mut State {
 pub fn init(host: Arc<Host>, cx: &mut App) {
     cx.set_global(State {
         store: Store::new(),
-        host,
+        host: Some(host),
         language: String::new(),
         link_subscribed: false,
         media_handle: None,
@@ -79,6 +79,51 @@ pub fn init(host: Arc<Host>, cx: &mut App) {
         rssi: None,
         battery_seen: VecDeque::new(),
     });
+}
+
+#[cfg(feature = "island-shot")]
+pub fn init_demo(cx: &mut App) {
+    cx.set_global(State {
+        store: Store::new(),
+        host: None,
+        language: String::new(),
+        link_subscribed: false,
+        media_handle: None,
+        media: None,
+        live: None,
+        dropped_last: None,
+        drops_at: None,
+        heavy_drops_at: None,
+        latency: None,
+        loss_ring: VecDeque::new(),
+        packets_estimate: 0,
+        rssi: None,
+        battery_seen: VecDeque::new(),
+    });
+}
+
+#[cfg(feature = "island-shot")]
+pub fn set_demo_state(
+    snap: Snapshot,
+    media: Option<MediaNowPlaying>,
+    live_kbps: Option<u32>,
+    latency_ms: Option<f64>,
+    cx: &mut App,
+) {
+    let lang = snap.settings.language.clone();
+    let s = state(cx);
+    s.store.snap = Some(snap);
+    s.media = media;
+    s.live = live_kbps.map(|k| (k, Instant::now()));
+    s.latency = latency_ms.map(|ms| (ms, Instant::now()));
+    s.loss_ring.clear();
+    let now = Instant::now();
+    s.loss_ring.push_back((now - Duration::from_secs(5), 0, 100));
+    s.loss_ring.push_back((now, 0, 600));
+    if s.language != lang {
+        s.language = lang.clone();
+        i18n::set_language(&lang);
+    }
 }
 
 /// The latest snapshot, once the core answered
@@ -311,7 +356,8 @@ pub fn set_link_subscribed(wanted: bool, cx: &mut App) {
         return;
     }
     state(cx).link_subscribed = wanted;
-    drop(state(cx).host.request(
+    let Some(host) = state(cx).host.clone() else { return };
+    drop(host.request(
         "island",
         "diag.subscribe".to_string(),
         Some(serde_json::json!({ "logs": null, "link": wanted, "receiver": false })),
@@ -379,7 +425,8 @@ fn note_link(cx: &mut App) {
 /// process' core entity does)
 fn resync(cx: &mut App) {
     let Some(token) = state(cx).store.begin_resync() else { return };
-    let rx = state(cx).host.request("island", "state.snapshot".to_string(), None);
+    let Some(host) = state(cx).host.clone() else { return };
+    let rx = host.request("island", "state.snapshot".to_string(), None);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let snap = match rx.await {
             Ok(Ok(value)) => serde_json::from_value::<Snapshot>(value).ok(),
@@ -436,8 +483,9 @@ fn after_snapshot(cx: &mut App) {
 /// One fire-and-forget request to the core, failures logged (the answer
 /// nobody waits for beyond that)
 fn send(cx: &mut App, wire: &str, params: Option<Value>) {
+    let Some(host) = state(cx).host.clone() else { return };
     let wire = wire.to_owned();
-    let rx = state(cx).host.request("island", wire.clone(), params);
+    let rx = host.request("island", wire.clone(), params);
     cx.spawn(async move |_| match rx.await {
         Ok(Err(e)) => tracing::warn!("[island] {wire} failed: {e:?}"),
         Err(_) => tracing::warn!("[island] {wire}: the core connection went away"),
@@ -573,7 +621,8 @@ pub fn request_volume_step(delta: i16, cx: &mut App) {
         }
     };
     let Some(params) = params else { return };
-    let rx = state(cx).host.request("island", "stream.volume_step".to_string(), Some(params));
+    let Some(host) = state(cx).host.clone() else { return };
+    let rx = host.request("island", "stream.volume_step".to_string(), Some(params));
     cx.spawn(async move |cx: &mut AsyncApp| {
         if let Ok(Ok(val)) = rx.await
             && let Some(vol) = val.as_u64()
@@ -603,7 +652,8 @@ fn next_fallback(current: &str, devices: &[(String, String)]) -> Option<(String,
 /// Moves the fallback output to the next device in the list (the island
 /// menu's Next fallback output): the device list comes from audio.devices
 pub fn cycle_fallback_output(cx: &mut App) {
-    let rx = state(cx).host.request("island", "audio.devices".to_string(), None);
+    let Some(host) = state(cx).host.clone() else { return };
+    let rx = host.request("island", "audio.devices".to_string(), None);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let Ok(Ok(value)) = rx.await else { return };
         let Ok(devices) = serde_json::from_value::<Vec<AudioDevice>>(value) else { return };

@@ -43,9 +43,6 @@ fn hwnd(window: &Window) -> isize {
 /// crowding into each other at the pill's right edge
 const ISLAND_WIDTH: f32 = 260.;
 const ISLAND_HEIGHT: f32 = 36.;
-/// Slimmer notch when `Settings.island_compact_idle` is on and no stream runs.
-const COMPACT_WIDTH: f32 = 136.;
-const COMPACT_HEIGHT: f32 = 16.;
 /// Base expanded card size (logical pixels).
 pub const ISLAND_EXPANDED_WIDTH: f32 = 312.;
 pub const ISLAND_EXPANDED_HEIGHT: f32 = 188.;
@@ -53,14 +50,9 @@ pub const ISLAND_EXPANDED_HEIGHT: f32 = 188.;
 /// (L/R/C battery, ANC, Game Mode) is visible: 18 px row + 7 px gap
 pub const ISLAND_BUDS_EXTRA_HEIGHT: f32 = 25.;
 /// Extra height when the earbuds' detail row under the strip is visible
-pub const ISLAND_DETAILS_EXTRA_HEIGHT: f32 = 40.;
-/// Extra height when the Windows SMTC Now Playing row is visible: 22 px row + 10 px breathing room.
-pub const ISLAND_MEDIA_EXTRA_HEIGHT: f32 = 32.;
-/// Fixed transparent canvas padding around the largest standard card so springs
-/// and shadows never trigger a swapchain resize or clip overshoot.
-const CANVAS_PAD: f32 = 16.;
-const CANVAS_MIN_WIDTH: f32 = ISLAND_EXPANDED_WIDTH + CANVAS_PAD * 2.;
-const CANVAS_MIN_HEIGHT: f32 = 360.;
+pub const ISLAND_DETAILS_EXTRA_HEIGHT: f32 = 42.;
+/// Extra height when the Windows SMTC Now Playing row is visible: 28 px pill + 7 px gap + breathing room.
+pub const ISLAND_MEDIA_EXTRA_HEIGHT: f32 = 36.;
 /// Transient volume HUD flash lifetime and scroll-wheel throttle.
 const VOLUME_FLASH_DURATION: Duration = Duration::from_millis(1400);
 const WHEEL_STEP_INTERVAL: Duration = Duration::from_millis(45);
@@ -150,10 +142,6 @@ struct Island {
     volume_seq: u64,
     /// Current pill/card size while morphing or settled (logical pixels)
     size: (f32, f32),
-    /// Pill/card top-left offset inside the fixed canvas HWND (logical pixels)
-    local_origin: (f32, f32),
-    /// Fixed transparent canvas HWND size (logical pixels)
-    canvas_size: (f32, f32),
     /// Auto-flip: true when anchored near the bottom edge so cards grow upward
     grows_up: bool,
     /// Whether the window is on the desktop (it stays alive while hidden, so
@@ -182,8 +170,6 @@ struct Island {
     exclude_capture: bool,
     /// Settings.island_click_through: `WS_EX_TRANSPARENT` when idle
     click_through: bool,
-    /// Settings.island_compact_idle: slim notch while StreamState::Idle
-    compact_idle: bool,
     /// Settings.island_accent_sync: use Windows accent colour
     accent_sync: bool,
     /// Cached Windows accent colour (`0xRRGGBBFF`) & high contrast state
@@ -267,15 +253,6 @@ pub fn accent_color(cx: &App) -> u32 {
     cx.try_global::<Island>().filter(|i| i.accent_sync).and_then(|i| i.system_accent).unwrap_or(0x67E8F9FF)
 }
 
-/// Whether the pill should render in ultra-slim compact idle notch layout.
-pub fn is_compact_notch(cx: &App) -> bool {
-    let compact = cx.try_global::<Island>().is_some_and(|i| i.compact_idle && !i.expanded);
-    if !compact {
-        return false;
-    }
-    crate::state::snapshot(cx).is_none_or(|s| s.stream.state == StreamState::Idle)
-}
-
 /// Active scroll-wheel volume overlay percentage, if recently adjusted.
 pub fn volume_flash(cx: &App) -> Option<u8> {
     cx.try_global::<Island>().and_then(|i| i.volume_flash)
@@ -297,12 +274,7 @@ fn parse_hex_rgba(hex: &str) -> Option<u32> {
     Some((rgb << 8) | 0xFF)
 }
 
-/// The folded pill's size (logical pixels) for compact vs regular state.
-fn folded_size_for(compact_idle: bool) -> (f32, f32) {
-    if compact_idle { (COMPACT_WIDTH, COMPACT_HEIGHT) } else { (ISLAND_WIDTH, ISLAND_HEIGHT) }
-}
-
-/// Standard folded pill size used for anchor preservation and snap targets.
+/// Standard folded pill size (logical pixels).
 fn folded_size() -> (f32, f32) {
     (ISLAND_WIDTH, ISLAND_HEIGHT)
 }
@@ -452,74 +424,27 @@ pub fn size_now(cx: &App) -> (f32, f32) {
             )
         }
     } else {
-        folded_size_for(is_compact_notch(cx))
+        folded_size()
     }
 }
 
-/// Pure layout helper computing the clamped screen canvas rect (physical px) and
-/// the pill/card's `(local_x, local_y)` top-left inside that canvas (physical px).
-/// Guarantees the pill/card fits within both `area` and the canvas itself.
-fn compute_canvas_and_local_rect(
-    area: native::Area,
-    anchor: (i32, i32),
-    (pill_w, pill_h): (i32, i32),
-    (canvas_w, canvas_h): (i32, i32),
-    grows_up: bool,
-    folded_h: i32,
-    pad: i32,
-) -> (native::Area, (i32, i32)) {
-    let cw = canvas_w.max(pill_w).min(area.width().max(pill_w));
-    let ch = canvas_h.max(pill_h).min(area.height().max(pill_h));
-    let cx = (anchor.0 - cw / 2).clamp(area.left, (area.right - cw).max(area.left));
-    let cy = if grows_up {
-        (anchor.1 + folded_h + pad - ch).clamp(area.top, (area.bottom - ch).max(area.top))
+/// Computes the clamped top-left `(x, y)` (physical px) for a pill/card window
+/// of size `(w, h)` anchored at `anchor`, growing downward from top or upward
+/// from the folded bottom edge when docked near the bottom of `area`.
+fn fit_origin(area: native::Area, anchor: (i32, i32), (w, h): (i32, i32), grows_up: bool, folded_h: i32) -> (i32, i32) {
+    let x = (anchor.0 - w / 2).clamp(area.left, (area.right - w).max(area.left));
+    let y = if grows_up {
+        (anchor.1 + folded_h - h).clamp(area.top, (area.bottom - h).max(area.top))
     } else {
-        (anchor.1 - pad).clamp(area.top, (area.bottom - ch).max(area.top))
+        anchor.1.clamp(area.top, (area.bottom - h).max(area.top))
     };
-    let px = (anchor.0 - pill_w / 2).clamp(cx, (cx + cw - pill_w).max(cx));
-    let py = if grows_up {
-        (anchor.1 + folded_h - pill_h).clamp(cy, (cy + ch - pill_h).max(cy))
-    } else {
-        anchor.1.clamp(cy, (cy + ch - pill_h).max(cy))
-    };
-    let canvas = native::Area { left: cx, top: cy, right: cx + cw, bottom: cy + ch };
-    (canvas, (px - cx, py - cy))
+    (x, y)
 }
 
 /// True when the island sits in the bottom third of its screen work area and
 /// should expand upward so its card stays visible above the taskbar.
 fn should_grow_up(anchor_y: i32, area: native::Area) -> bool {
     anchor_y > area.top + (area.height() * 2) / 3
-}
-
-/// Computes `(local_x, local_y)` inside the existing canvas rect without moving
-/// or resizing the HWND — used every frame of `morph_step` for zero swapchain churn.
-fn local_origin_for_canvas(
-    canvas: native::Area,
-    anchor: (i32, i32),
-    (width, height): (f32, f32),
-    scale: f32,
-    grows_up: bool,
-) -> (f32, f32) {
-    let pill_w = (width * scale).round() as i32;
-    let pill_h = (height * scale).round() as i32;
-    let folded_h = (ISLAND_HEIGHT * scale).round() as i32;
-    let cw = canvas.width();
-    let ch = canvas.height();
-    let px = (anchor.0 - pill_w / 2).clamp(canvas.left, (canvas.left + cw - pill_w).max(canvas.left));
-    let py = if grows_up {
-        (anchor.1 + folded_h - pill_h).clamp(canvas.top, (canvas.top + ch - pill_h).max(canvas.top))
-    } else {
-        anchor.1.clamp(canvas.top, (canvas.top + ch - pill_h).max(canvas.top))
-    };
-    ((px - canvas.left) as f32 / scale, (py - canvas.top) as f32 / scale)
-}
-
-/// Desired logical canvas size accommodating both `from` and `target` sizes.
-fn canvas_size_for(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
-    let w = a.0.max(b.0) + CANVAS_PAD * 2.;
-    let h = a.1.max(b.1) + CANVAS_PAD * 2.;
-    (w.max(CANVAS_MIN_WIDTH), h.max(CANVAS_MIN_HEIGHT))
 }
 
 /// Whether the island's window still exists. Checked against GPUI's window
@@ -657,15 +582,13 @@ fn refresh_system_preferences(cx: &mut App) {
 /// Settings.island_enabled: shows the island, or takes it away
 pub fn sync(settings: &Settings, cx: &mut App) {
     register_summon_hotkey(settings, cx);
-    let (existed, display_changed, place_cleared, capture_changed, compact_changed) = {
+    let (existed, display_changed, place_cleared, capture_changed) = {
         let i = island(cx);
         i.peek_enabled = settings.island_peek;
         i.always_on_top = settings.island_always_on_top;
         let cap_changed = i.exclude_capture != settings.island_exclude_capture;
         i.exclude_capture = settings.island_exclude_capture;
         i.click_through = settings.island_click_through;
-        let cmp_changed = i.compact_idle != settings.island_compact_idle;
-        i.compact_idle = settings.island_compact_idle;
         i.accent_sync = settings.island_accent_sync;
         i.enabled = settings.island_enabled;
         let changed = i.display != settings.island_display;
@@ -676,7 +599,7 @@ pub fn sync(settings: &Settings, cx: &mut App) {
         };
         let cleared = i.place.is_some() && place.is_none();
         i.place = place;
-        (i.window.is_some(), changed, cleared, cap_changed, cmp_changed)
+        (i.window.is_some(), changed, cleared, cap_changed)
     };
     refresh_system_preferences(cx);
     crate::state::sync_media_session(settings.island_enabled && settings.island_media, cx);
@@ -702,7 +625,7 @@ pub fn sync(settings: &Settings, cx: &mut App) {
     if (display_changed || place_cleared) && existed && !island(cx).dragging {
         move_to_display(settings, cx);
     }
-    if !island(cx).morphing && (island(cx).expanded || compact_changed) {
+    if !island(cx).morphing && island(cx).expanded {
         resize(cx);
     }
     sync_power_qos(cx);
@@ -869,11 +792,10 @@ fn handle_display_or_dpi_change(cx: &mut App) {
 fn create(cx: &mut App) -> bool {
     let settings = crate::state::snapshot(cx).map(|s| s.settings);
     let (width, height) = size_now(cx);
-    let (canvas_w, canvas_h) = canvas_size_for((width, height), (ISLAND_WIDTH, ISLAND_HEIGHT));
     let saved = settings.as_ref().and_then(|s| Some((s.island_x?, s.island_y?)));
     let display = settings.as_ref().and_then(|s| s.island_display.clone());
     let exclude_capture = settings.as_ref().is_none_or(|s| s.island_exclude_capture);
-    let bounds = WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(canvas_w), px(canvas_h))));
+    let bounds = WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(width), px(height))));
     let options = WindowOptions {
         window_bounds: Some(bounds),
         titlebar: None,
@@ -897,7 +819,7 @@ fn create(cx: &mut App) -> bool {
         native::enable_transparent_frame(native_handle);
         native::set_no_activate(native_handle, true);
         native::set_exclude_from_capture(native_handle, exclude_capture);
-        window.resize(size(px(canvas_w), px(canvas_h)));
+        window.resize(size(px(width), px(height)));
         cx.new(|cx| IslandRoot::new(window, cx))
     });
     match opened {
@@ -911,20 +833,16 @@ fn create(cx: &mut App) -> bool {
                 island(cx).win_events = Some(monitor);
                 spawn_overlay_events(ev_rx, cx);
             }
-            let (anchor, grows_up) = place_new(native_handle, saved, display, (canvas_w, canvas_h), scale);
+            let (anchor, grows_up) = place_new(native_handle, saved, display, (width, height), scale);
             {
                 let i = island(cx);
                 i.window = Some(handle);
                 i.hwnd = native_handle;
                 i.size = (width, height);
-                i.canvas_size = (canvas_w, canvas_h);
                 i.shown = false;
                 i.anchor = anchor;
                 i.grows_up = grows_up;
-                let (local, applied_canvas) =
-                    fit_around(native_handle, anchor, (width, height), (canvas_w, canvas_h), grows_up, scale, true);
-                i.local_origin = local;
-                i.canvas_size = applied_canvas;
+                fit_around(native_handle, anchor, (width, height), grows_up, scale);
             }
             refresh_system_preferences(cx);
             refresh(cx);
@@ -942,115 +860,49 @@ fn create(cx: &mut App) -> bool {
 
 /// The point the island stays anchored on while it opens and folds: the
 /// middle of its folded top edge (physical pixels).
-fn anchor_now(hwnd: isize, local_origin: (f32, f32), current_size: (f32, f32), grows_up: bool) -> Option<(i32, i32)> {
+fn anchor_now(hwnd: isize, grows_up: bool) -> Option<(i32, i32)> {
     let rect = native::outer_rect(hwnd)?;
     let scale = native::dpi(hwnd).map_or(1., |d| d as f32 / 96.);
-    let lx = (local_origin.0 * scale).round() as i32;
-    let ly = (local_origin.1 * scale).round() as i32;
-    let cur_w = (current_size.0 * scale).round() as i32;
-    let cur_h = (current_size.1 * scale).round() as i32;
     let folded_h = (ISLAND_HEIGHT * scale).round() as i32;
-    let ax = rect.left + lx + cur_w / 2;
-    let ay = if grows_up { rect.top + ly + cur_h - folded_h } else { rect.top + ly };
+    let ax = rect.left + rect.width() / 2;
+    let ay = if grows_up { rect.bottom - folded_h } else { rect.top };
     Some((ax, ay))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct RegionKey {
-    hwnd: isize,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-    radius: i32,
-}
+/// The last round region applied `(hwnd, w, h, radius)`, so repeated upkeep
+/// calls never remake the GDI clip region unnecessarily.
+static REGION: Mutex<Option<(isize, i32, i32, i32)>> = Mutex::new(None);
 
-/// The last round region applied, so repeated upkeep calls never remake the GDI clip region unnecessarily.
-static REGION: Mutex<Option<RegionKey>> = Mutex::new(None);
-
-/// Positions the fixed transparent canvas around `anchor` cleanly within the
-/// monitor's work area, computes the pill's local origin inside the canvas, and
-/// when `settled == true` clips mouse/visual bounds tightly to the pill/card shape.
-fn fit_around(
-    hwnd: isize,
-    anchor: Option<(i32, i32)>,
-    (width, height): (f32, f32),
-    (canvas_w_log, canvas_h_log): (f32, f32),
-    grows_up: bool,
-    scale: f32,
-    settled: bool,
-) -> ((f32, f32), (f32, f32)) {
-    let Some(rect) = native::outer_rect(hwnd) else {
-        return ((0., 0.), (canvas_w_log, canvas_h_log));
-    };
-    let pill_w = (width * scale).round() as i32;
-    let pill_h = (height * scale).round() as i32;
+/// Sizes the window tightly to its pill/card around `anchor` in a single
+/// `SetWindowPos`, and clips the outer window region to the exact rounded pill.
+fn fit_around(hwnd: isize, anchor: Option<(i32, i32)>, (width, height): (f32, f32), grows_up: bool, scale: f32) {
+    let Some(rect) = native::outer_rect(hwnd) else { return };
+    let w = (width * scale).round() as i32;
+    let h = (height * scale).round() as i32;
     let folded_h = (ISLAND_HEIGHT * scale).round() as i32;
-    let pad = (CANVAS_PAD * scale).round() as i32;
-    let want_cw = (canvas_w_log * scale).round() as i32;
-    let want_ch = (canvas_h_log * scale).round() as i32;
-
-    let (canvas_area, (lx, ly)) = match anchor {
-        Some(a) => {
-            let area = native::work_area_at(a.0, a.1).or_else(native::primary_work_area);
-            match area {
-                Some(area) => compute_canvas_and_local_rect(
-                    area,
-                    a,
-                    (pill_w, pill_h),
-                    (want_cw, want_ch),
-                    grows_up,
-                    folded_h,
-                    pad,
-                ),
-                None => {
-                    let canvas = native::Area {
-                        left: rect.left,
-                        top: rect.top,
-                        right: rect.left + want_cw.max(pill_w),
-                        bottom: rect.top + want_ch.max(pill_h),
-                    };
-                    (canvas, (pad, pad))
-                }
-            }
-        }
-        None => {
-            let canvas = native::Area {
-                left: rect.left,
-                top: rect.top,
-                right: rect.left + want_cw.max(pill_w),
-                bottom: rect.top + want_ch.max(pill_h),
-            };
-            (canvas, (pad, pad))
-        }
+    let (x, y) = match anchor {
+        Some(a) => match native::work_area_at(a.0, a.1).or_else(native::primary_work_area) {
+            Some(area) => fit_origin(area, a, (w, h), grows_up, folded_h),
+            None => (a.0 - w / 2, if grows_up { a.1 + folded_h - h } else { a.1 }),
+        },
+        None => (rect.left, rect.top),
     };
-
-    let cw = canvas_area.width();
-    let ch = canvas_area.height();
-    if rect.left != canvas_area.left || rect.top != canvas_area.top || rect.width() != cw || rect.height() != ch {
-        native::set_bounds(hwnd, canvas_area.left, canvas_area.top, cw, ch);
+    if rect.left != x || rect.top != y || rect.width() != w || rect.height() != h {
+        native::set_bounds(hwnd, x, y, w, h);
     }
-
-    if settled {
-        let radius = ((width.min(height) / 2.).min(30.) * scale).round() as i32 + 1;
-        let left = (lx - 1).max(0);
-        let top = (ly - 1).max(0);
-        let right = (lx + pill_w + 1).min(cw);
-        let bottom = (ly + pill_h + 1).min(ch);
-        let key = RegionKey { hwnd, left, top, right, bottom, radius };
-        let applied = REGION.lock().unwrap_or_else(|e| e.into_inner());
-        if *applied != Some(key) {
-            drop(applied);
-            let ok = native::set_round_region_rect(hwnd, left, top, right, bottom, radius);
-            *REGION.lock().unwrap_or_else(|e| e.into_inner()) = ok.then_some(key);
-            if !ok {
-                let _ = native::clear_round_region(hwnd);
-                let _ = native::round_corners(hwnd);
-            }
-        }
+    let radius = ((width.min(height) / 2.).min(30.) * scale).round() as i32;
+    let key = (hwnd, w, h, radius);
+    let applied = REGION.lock().unwrap_or_else(|e| e.into_inner());
+    if *applied == Some(key) {
+        return;
     }
-
-    ((lx as f32 / scale, ly as f32 / scale), (cw as f32 / scale, ch as f32 / scale))
+    drop(applied);
+    let ok = native::set_round_region(hwnd, w, h, radius);
+    *REGION.lock().unwrap_or_else(|e| e.into_inner()) = ok.then_some(key);
+    if !ok {
+        let _ = native::clear_round_region(hwnd);
+        let _ = native::round_corners(hwnd);
+    }
 }
 
 /// Computes the initial folded anchor `(ax, ay)` and `grows_up` from saved settings.
@@ -1058,15 +910,15 @@ fn place_new(
     hwnd: isize,
     saved: Option<(i32, i32)>,
     display: Option<String>,
-    (_canvas_w, _canvas_h): (f32, f32),
+    (width, height): (f32, f32),
     scale: f32,
 ) -> (Option<(i32, i32)>, bool) {
     let Some(outer) = native::outer_rect(hwnd) else { return (None, false) };
     let client = native::client_rect(hwnd).unwrap_or(outer);
     let frame_w = (outer.width() - client.width()).max(0);
-    let (logical_w, logical_h) = folded_size();
-    let w = (logical_w * scale).round() as i32 + frame_w;
-    let h = (logical_h * scale).round() as i32;
+    let frame_h = (outer.height() - client.height()).max(0);
+    let w = (width * scale).round() as i32 + frame_w;
+    let h = (height * scale).round() as i32 + frame_h;
     let margin = (ISLAND_MARGIN * scale).round() as i32;
     let preferred = display.as_deref().and_then(native::work_area_for_device);
     let area = match preferred {
@@ -1089,6 +941,7 @@ fn place_new(
         }
         None => placed_xy(area, w, margin),
     };
+    native::set_bounds(hwnd, x, y, w, h);
     let anchor = anchor_at(x, y, w);
     (Some(anchor), should_grow_up(anchor.1, area))
 }
@@ -1323,7 +1176,6 @@ struct Morph {
     target: (f32, f32),
     hwnd: isize,
     anchor: Option<(i32, i32)>,
-    canvas_area: native::Area,
     grows_up: bool,
     seq: u64,
     expanding: bool,
@@ -1332,9 +1184,9 @@ struct Morph {
     last: Instant,
 }
 
-/// One frame of the morph on the fixed transparent canvas: advances the spring,
-/// updates `size` and `local_origin`, and repaints without resizing the HWND
-/// swapchain or rebuilding GDI regions mid-animation.
+/// One frame of the morph: steps the spring, resizes the window tightly to fit
+/// around its anchor in one `SetWindowPos` (no white swapchain flash, no giant
+/// transparent canvas), syncs GPUI's viewport, and repaints.
 fn morph_step(mut morph: Morph, window: &mut Window, cx: &mut App) {
     let now = Instant::now();
     let dt = now.duration_since(morph.last).as_secs_f32();
@@ -1347,45 +1199,34 @@ fn morph_step(mut morph: Morph, window: &mut Window, cx: &mut App) {
         morph.from.0 + (morph.target.0 - morph.from.0) * morph.progress,
         morph.from.1 + (morph.target.1 - morph.from.1) * morph.progress,
     );
-    let scale = window.scale_factor();
-    let local = match morph.anchor {
-        Some(a) => local_origin_for_canvas(morph.canvas_area, a, size_now, scale, morph.grows_up),
-        None => (CANVAS_PAD, CANVAS_PAD),
-    };
     {
         let i = cx.default_global::<Island>();
         if i.resize_seq != morph.seq {
             return;
         }
         i.size = size_now;
-        i.local_origin = local;
         if settled {
             i.morphing = false;
         }
     }
-    if settled {
-        let canvas_log = cx.try_global::<Island>().map_or((CANVAS_MIN_WIDTH, CANVAS_MIN_HEIGHT), |i| i.canvas_size);
-        let (final_local, applied_canvas) =
-            fit_around(morph.hwnd, morph.anchor, size_now, canvas_log, morph.grows_up, scale, true);
-        let i = cx.default_global::<Island>();
-        i.local_origin = final_local;
-        i.canvas_size = applied_canvas;
-        sync_power_qos(cx);
-    }
+    fit_around(morph.hwnd, morph.anchor, size_now, morph.grows_up, window.scale_factor());
+    window.bounds_changed(cx);
     window.refresh();
-    if !settled {
+    if settled {
+        sync_power_qos(cx);
+    } else {
         window.on_next_frame(move |window, cx| morph_step(morph, window, cx));
     }
 }
 
-/// Grows or folds the pill inside its fixed transparent canvas using a spring.
+/// Grows or folds the window on a spring around its anchor.
 fn resize(cx: &mut App) {
     let target = size_now(cx);
-    let (from, window, hwnd, anchor, grows_up, seq, cur_canvas) = {
+    let (from, window, hwnd, anchor, grows_up, seq) = {
         let i = island(cx);
         i.resize_seq = i.resize_seq.wrapping_add(1);
         i.last_resize = Some(Instant::now());
-        (i.size, i.window, i.hwnd, i.anchor, i.grows_up, i.resize_seq, i.canvas_size)
+        (i.size, i.window, i.hwnd, i.anchor, i.grows_up, i.resize_seq)
     };
     let Some(handle) = window else { return };
     if from == target {
@@ -1395,31 +1236,13 @@ fn resize(cx: &mut App) {
         resize_now(cx);
         return;
     }
-    let scale = native::dpi(hwnd).map_or(1., |d| d as f32 / 96.);
-    let needed_canvas = canvas_size_for(from, target);
-    let canvas_log = (cur_canvas.0.max(needed_canvas.0), cur_canvas.1.max(needed_canvas.1));
-    // Clear any settled GDI hit-test clip once before starting the spring.
-    if native::clear_round_region(hwnd) {
-        *REGION.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-    let (init_local, applied_canvas) = fit_around(hwnd, anchor, from, canvas_log, grows_up, scale, false);
-    let Some(canvas_area) = native::outer_rect(hwnd) else {
-        resize_now(cx);
-        return;
-    };
-    {
-        let i = island(cx);
-        i.morphing = true;
-        i.local_origin = init_local;
-        i.canvas_size = applied_canvas;
-    }
+    island(cx).morphing = true;
     sync_power_qos(cx);
     let morph = Morph {
         from,
         target,
         hwnd,
         anchor,
-        canvas_area,
         grows_up,
         seq,
         expanding: target.1 > from.1,
@@ -1429,12 +1252,8 @@ fn resize(cx: &mut App) {
     };
     cx.spawn(async move |cx: &mut AsyncApp| {
         cx.update(|cx| {
-            let vp = size(px(applied_canvas.0), px(applied_canvas.1));
             if handle
-                .update(cx, |_, window, cx| {
-                    if window.viewport_size() != vp {
-                        window.bounds_changed(cx);
-                    }
+                .update(cx, |_, window, _| {
                     window.on_next_frame(move |window, cx| morph_step(morph, window, cx));
                 })
                 .is_err()
@@ -1446,37 +1265,24 @@ fn resize(cx: &mut App) {
     .detach();
 }
 
-/// Immediately sets the pill/card size, repositions the fixed canvas if needed,
-/// and applies the settled GDI hit-test clip region.
+/// Immediately sets the window to its exact pill/card size around its anchor
+/// and applies the rounded GDI region.
 fn resize_now(cx: &mut App) {
     let (width, height) = size_now(cx);
-    let wanted_canvas = canvas_size_for((width, height), (ISLAND_WIDTH, ISLAND_HEIGHT));
-    let (hwnd, anchor, grows_up, prev_canvas) = {
+    let (hwnd, anchor, grows_up) = {
         let i = island(cx);
         i.size = (width, height);
         i.morphing = false;
         i.resize_seq = i.resize_seq.wrapping_add(1);
         i.last_resize = Some(Instant::now());
-        (i.hwnd, i.anchor, i.grows_up, i.canvas_size)
+        (i.hwnd, i.anchor, i.grows_up)
     };
-    let canvas_log = (prev_canvas.0.max(wanted_canvas.0), prev_canvas.1.max(wanted_canvas.1));
     let Some(handle) = island(cx).window else { return };
-    let mut next_state = None;
     let _ = handle.update(cx, |_, window, cx| {
-        let scale = window.scale_factor();
-        let (local, applied_canvas) = fit_around(hwnd, anchor, (width, height), canvas_log, grows_up, scale, true);
-        let target_vp = size(px(applied_canvas.0), px(applied_canvas.1));
-        if window.viewport_size() != target_vp {
-            window.bounds_changed(cx);
-        }
-        next_state = Some((local, applied_canvas));
+        fit_around(hwnd, anchor, (width, height), grows_up, window.scale_factor());
+        window.bounds_changed(cx);
         window.refresh();
     });
-    if let Some((local, applied_canvas)) = next_state {
-        let i = island(cx);
-        i.local_origin = local;
-        i.canvas_size = applied_canvas;
-    }
     sync_power_qos(cx);
 }
 
@@ -1658,7 +1464,7 @@ pub fn note_volume_flash(percent: u8, cx: &mut App) {
 }
 
 /// Called when active Windows SMTC media changes so an expanded card adjusts height
-/// or a folded compact notch repaints cleanly.
+/// and repaints cleanly.
 pub fn note_media_changed(cx: &mut App) {
     if island(cx).expanded && !island(cx).morphing {
         resize(cx);
@@ -1722,8 +1528,6 @@ fn note_stream(cx: &mut App) {
     };
     let activity = seen_activity(previous, &previous_codec, state, &codec)
         || (state == StreamState::Streaming && seen_buds_activity(prev_noise, prev_ll, noise, low_latency));
-    let prev_compact = !island(cx).expanded && is_compact_notch(cx);
-    let was_streaming = island(cx).seen_state == Some(StreamState::Streaming);
     {
         let i = island(cx);
         i.seen_state = Some(state);
@@ -1742,11 +1546,7 @@ fn note_stream(cx: &mut App) {
     }
     if activity {
         peek(cx);
-    } else if !island(cx).morphing
-        && (island(cx).expanded
-            || was_streaming != (state == StreamState::Streaming)
-            || prev_compact != is_compact_notch(cx))
-    {
+    } else if !island(cx).morphing && island(cx).expanded {
         resize(cx);
     }
 }
@@ -1986,15 +1786,12 @@ fn upkeep(cx: &mut App) {
         if !island(cx).morphing && !island(cx).dragging {
             native::hide_border(hwnd);
             let (width, height) = size_now(cx);
-            let (anchor, canvas_log, grows_up) = {
+            let (anchor, grows_up) = {
                 let i = island(cx);
-                (i.anchor, i.canvas_size, i.grows_up)
+                (i.anchor, i.grows_up)
             };
             let scale = native::dpi(hwnd).map_or(1., |d| d as f32 / 96.);
-            let (local, applied_canvas) = fit_around(hwnd, anchor, (width, height), canvas_log, grows_up, scale, true);
-            let i = island(cx);
-            i.local_origin = local;
-            i.canvas_size = applied_canvas;
+            fit_around(hwnd, anchor, (width, height), grows_up, scale);
         }
     }
 }
@@ -2067,12 +1864,12 @@ struct IslandRoot {
 impl IslandRoot {
     fn new(window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> IslandRoot {
         let bounds = cx.observe_window_bounds(window, |this, _, cx| {
-            let (dragging, hwnd, local, cur_size, grows_up) = {
+            let (dragging, hwnd, grows_up) = {
                 let i = island(cx);
-                (i.dragging, i.hwnd, i.local_origin, i.size, i.grows_up)
+                (i.dragging, i.hwnd, i.grows_up)
             };
             if dragging {
-                island(cx).anchor = anchor_now(hwnd, local, cur_size, grows_up);
+                island(cx).anchor = anchor_now(hwnd, grows_up);
                 if this.saved_at.elapsed() >= DRAG_SAVE_EVERY {
                     this.saved_at = Instant::now();
                     remember_place(cx);
@@ -2083,12 +1880,12 @@ impl IslandRoot {
     }
 
     fn finish_drag(&mut self, cx: &mut gpui_kit::Context<Self>) {
-        let (hwnd, local, cur_size, grows_up) = {
+        let (hwnd, grows_up) = {
             let i = island(cx);
             i.dragging = false;
-            (i.hwnd, i.local_origin, i.size, i.grows_up)
+            (i.hwnd, i.grows_up)
         };
-        let now_anchor = anchor_now(hwnd, local, cur_size, grows_up);
+        let now_anchor = anchor_now(hwnd, grows_up);
         island(cx).anchor = now_anchor;
         // Pull down (or pull up when bottom-docked) opens the card where it lands.
         let pulled_down = match (self.down_anchor, now_anchor) {
@@ -2151,26 +1948,23 @@ impl IslandRoot {
 impl Render for IslandRoot {
     fn render(&mut self, window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
         let (target_width, target_height) = size_now(cx);
-        let (morphing, pill_w, pill_h, local, canvas_log, grows_up, hc) = {
+        let (morphing, cur_size, grows_up, hc) = {
             let i = island(cx);
-            let pw = if i.size.0 > 0. { i.size.0 } else { target_width };
-            let ph = if i.size.1 > 0. { i.size.1 } else { target_height };
-            let cw = if i.canvas_size.0 > 0. { i.canvas_size.0 } else { CANVAS_MIN_WIDTH };
-            let ch = if i.canvas_size.1 > 0. { i.canvas_size.1 } else { CANVAS_MIN_HEIGHT };
-            (i.morphing, pw, ph, i.local_origin, (cw, ch), i.grows_up, i.high_contrast)
+            let s = if i.size.0 > 0. && i.size.1 > 0. { i.size } else { (target_width, target_height) };
+            (i.morphing, s, i.grows_up, i.high_contrast)
         };
-        let (draw_w, draw_h) = if morphing { (pill_w, pill_h) } else { (target_width, target_height) };
+        let viewport = window.viewport_size();
+        let (root_w, root_h) =
+            if morphing { (viewport.width, viewport.height) } else { (px(target_width), px(target_height)) };
+        let (draw_w, draw_h) = if morphing { cur_size } else { (target_width, target_height) };
         let radius = (draw_w.min(draw_h) / 2.).min(30.);
         let rim = if hc { 0xFFFFFFCC } else { 0xFFFFFF18 };
 
-        let surface = div()
-            .id("island-pill-surface")
-            .absolute()
-            .left(px(local.0))
-            .top(px(local.1))
-            .w(px(draw_w))
-            .h(px(draw_h))
+        div()
+            .id("island-root")
             .flex()
+            .w(root_w)
+            .h(root_h)
             .justify_center()
             .when(grows_up, |d| d.items_end())
             .when(!grows_up, |d| d.items_start())
@@ -2178,7 +1972,6 @@ impl Render for IslandRoot {
             .border_1()
             .border_color(gpui_kit::rgba(rim))
             .bg(gpui_kit::rgba(0x000000FF))
-            .shadow_lg()
             .text_color(gpui_kit::rgba(0xF4F7FCFF))
             .text_size(theme::FS_SMALL)
             .font_family(theme::FONT)
@@ -2245,16 +2038,72 @@ impl Render for IslandRoot {
                 let delta = if dy > 0. { 4 } else { -4 };
                 crate::state::request_volume_step(delta, cx);
             })
-            .child(div().flex_none().w(px(target_width)).h(px(target_height)).overflow_hidden().child(view::view(cx)));
-
-        let viewport = window.viewport_size();
-        div()
-            .id("island-root")
-            .relative()
-            .w(viewport.width.max(px(canvas_log.0)))
-            .h(viewport.height.max(px(canvas_log.1)))
-            .child(surface)
+            .child(
+                div()
+                    .flex_none()
+                    .w(px((target_width - 2.).max(0.)))
+                    .h(px((target_height - 2.).max(0.)))
+                    .overflow_hidden()
+                    .child(view::view(cx)),
+            )
     }
+}
+
+#[cfg(feature = "island-shot")]
+pub(crate) fn open_shot_window(width: f32, height: f32, cx: &mut App) -> Result<AnyWindowHandle, String> {
+    let bounds = WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(width), px(height))));
+    let options = WindowOptions {
+        window_bounds: Some(bounds),
+        titlebar: None,
+        kind: WindowKind::PopUp,
+        focus: false,
+        show: false,
+        is_resizable: false,
+        is_minimizable: false,
+        window_background: WindowBackgroundAppearance::Transparent,
+        ..Default::default()
+    };
+    let (handle, _) = gpui_kit::open_window(options, cx, |window, cx| {
+        window.resize(size(px(width), px(height)));
+        cx.new(|cx| IslandRoot::new(window, cx))
+    })
+    .map_err(|e| e.to_string())?;
+    island(cx).window = Some(handle);
+    Ok(handle)
+}
+
+#[cfg(feature = "island-shot")]
+pub(crate) fn configure_shot(
+    expanded: bool,
+    hovered: bool,
+    actions_open: bool,
+    volume_flash: Option<u8>,
+    samples: &[u32],
+    cx: &mut App,
+) -> (f32, f32) {
+    {
+        let i = island(cx);
+        i.enabled = true;
+        i.expanded = expanded;
+        i.hovered = hovered;
+        i.actions_open = actions_open;
+        i.volume_flash = volume_flash;
+        i.morphing = false;
+        i.grows_up = false;
+        i.peeking = false;
+    }
+    let target = size_now(cx);
+    island(cx).size = target;
+    {
+        let h = cx.default_global::<History>();
+        h.samples.clear();
+        for &s in samples {
+            h.samples.push_back(s);
+        }
+        h.peak = samples.iter().copied().max().unwrap_or(1) as f64;
+        h.last_push = Some(Instant::now());
+    }
+    target
 }
 
 #[cfg(test)]
@@ -2332,7 +2181,7 @@ mod tests {
         );
         // With Windows SMTC media row too (all optional rows on together)
         let (_, all_h) = expanded_size_for(true, true, true);
-        assert!(with_details + 7. + 22. <= all_h, "worst stack with media exceeds {all_h}");
+        assert!(with_details + 7. + 28. <= all_h, "worst stack with media exceeds {all_h}");
     }
 
     #[test]
@@ -2430,23 +2279,19 @@ mod tests {
     }
 
     #[test]
-    fn bottom_anchored_cards_grow_upward_inside_clamped_canvas() {
+    fn bottom_anchored_cards_grow_upward_inside_work_area() {
         let area = native::Area { left: 0, top: 0, right: 1920, bottom: 1040 };
         assert!(!should_grow_up(10, area));
         assert!(should_grow_up(994, area));
 
-        // Top anchor keeps top edge aligned and canvas clamped cleanly inside screen
-        let (canvas, local) = compute_canvas_and_local_rect(area, (960, 10), (312, 220), (344, 360), false, 36, 16);
-        assert_eq!(canvas.top, 0);
-        assert_eq!(local.1, 10);
+        // Top anchor keeps top edge aligned
+        let top_xy = fit_origin(area, (960, 10), (312, 220), false, 36);
+        assert_eq!(top_xy, (804, 10));
 
-        // Bottom anchor keeps card bottom flush with folded bottom edge and grows upward
-        let (canvas_up, local_up) =
-            compute_canvas_and_local_rect(area, (960, 994), (312, 220), (344, 360), true, 36, 16);
-        assert_eq!(canvas_up.bottom, 1040);
-        // Folded bottom was at 994 + 36 = 1030 -> screen top of card is 1030 - 220 = 810
-        assert_eq!(canvas_up.top + local_up.1, 810);
-        assert_eq!(canvas_up.top + local_up.1 + 220, 1030);
+        // Bottom anchor keeps card bottom flush with folded bottom edge (994 + 36 = 1030) and grows upward
+        let up_xy = fit_origin(area, (960, 994), (312, 220), true, 36);
+        assert_eq!(up_xy, (804, 810));
+        assert_eq!(up_xy.1 + 220, 1030);
     }
 
     #[test]

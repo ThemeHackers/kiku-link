@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "Genişletilmiş kartta etkin Windows şarkı adı, sanatçı ve kontrolleri gösterir.",
   "ui.settings.island_click_through": "Boşta tıklama geçirgen",
   "ui.settings.island_click_through_hint": "Kısayolla çağrılana dek tıklamaları arkadaki pencerelere geçirir.",
-  "ui.settings.island_compact_idle": "Boşta kompakt çentik",
-  "ui.settings.island_compact_idle_hint": "Akış yokken hapı kenar boyunca ince bir çentiğe küçültür.",
   "ui.settings.island_accent_sync": "Sistem vurgu rengini kullan",
   "ui.settings.island_accent_sync_hint": "Island vurgu rengini Windows vurgu ayarınızla eşleştirir.",
   "island.menu_click_through": "Tıklama geçirgenliği değiştir",

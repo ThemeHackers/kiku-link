@@ -85,10 +85,6 @@ island_media: boolean,
  */
 island_click_through: boolean, 
 /**
- * Shrink the folded island pill into a compact top-edge notch while idle
- */
-island_compact_idle: boolean, 
-/**
  * Tint the island accent bar/glow with Windows' system accent colour
  */
 island_accent_sync: boolean, start_with_windows: boolean, start_minimized: boolean, minimize_to_tray: boolean, 

@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "Показывает название трека, исполнителя и кнопки воспроизведения Windows.",
   "ui.settings.island_click_through": "Пропуск кликов в простое",
   "ui.settings.island_click_through_hint": "Пропускает клики к окнам позади, пока остров не вызван горячей клавишей.",
-  "ui.settings.island_compact_idle": "Компактный режим простоя",
-  "ui.settings.island_compact_idle_hint": "Сжимает пилюлю в тонкую полоску у края, когда нет активного потока.",
   "ui.settings.island_accent_sync": "Системный акцентный цвет",
   "ui.settings.island_accent_sync_hint": "Согласовывает цвет акцента Island с темой Windows.",
   "island.menu_click_through": "Переключить пропуск кликов",

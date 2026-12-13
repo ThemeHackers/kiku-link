@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "Aktiven Songtitel, Kuenstler und Wiedergabesteuerung auf der Karte anzeigen.",
   "ui.settings.island_click_through": "Im Leerlauf durchklickbar",
   "ui.settings.island_click_through_hint": "Mausklicks gehen durch die Pille hindurch, bis sie per Shortcut aufgerufen wird.",
-  "ui.settings.island_compact_idle": "Kompakte Leerlauf-Notch",
-  "ui.settings.island_compact_idle_hint": "Verkleinert die Pille am Bildschirmrand, waehrend kein Stream laeuft.",
   "ui.settings.island_accent_sync": "Systemakzentfarbe verwenden",
   "ui.settings.island_accent_sync_hint": "Passt die Akzentfarbe des Islands an Ihre Windows-Akzentfarbe an.",
   "island.menu_click_through": "Durchklicken umschalten",

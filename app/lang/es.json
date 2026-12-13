@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "Muestra título, artista y controles de reproducción activos de Windows en la tarjeta.",
   "ui.settings.island_click_through": "Clic transparente en espera",
   "ui.settings.island_click_through_hint": "Deja pasar los clics a las ventanas detrás hasta abrirlo con un atajo.",
-  "ui.settings.island_compact_idle": "Muesca compacta en espera",
-  "ui.settings.island_compact_idle_hint": "Reduce la píldora a una barra delgada en el borde mientras no haya transmisión.",
   "ui.settings.island_accent_sync": "Usar color de énfasis del sistema",
   "ui.settings.island_accent_sync_hint": "Adapta el color resaltado del Island al color de énfasis de Windows.",
   "island.menu_click_through": "Alternar clic transparente",

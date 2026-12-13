@@ -10,6 +10,11 @@ publish.workspace = true
 name = "kikulink-island"
 path = "src/main.rs"
 
+[features]
+# Offscreen pictures of KikuLink Island states (src/shot.rs): for development,
+# never enabled in a release build.
+island-shot = ["gpui-kit/test-support"]
+
 [dependencies]
 ipc.workspace = true
 win-sys.workspace = true

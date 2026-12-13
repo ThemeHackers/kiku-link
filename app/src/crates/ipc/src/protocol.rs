@@ -2509,9 +2509,6 @@ pub struct Settings {
     /// Make the island mouse-transparent (`WS_EX_TRANSPARENT`) when idle
     #[serde(default)]
     pub island_click_through: bool,
-    /// Shrink the folded island pill into a compact top-edge notch while idle
-    #[serde(default)]
-    pub island_compact_idle: bool,
     /// Tint the island accent bar/glow with Windows' system accent colour
     #[serde(default)]
     pub island_accent_sync: bool,

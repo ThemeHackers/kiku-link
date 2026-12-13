@@ -12,6 +12,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Div, FontFeatures, FontWeight, InteractiveElement as _, IntoElement,
@@ -136,29 +137,6 @@ pub fn view(cx: &mut App) -> AnyElement {
     let vol_flash = island_window::volume_flash(cx);
     let media_now = if on_media_enabled(cx) { crate::state::media_now_playing(cx) } else { None };
     if !expanded {
-        if island_window::is_compact_notch(cx) {
-            return fade(
-                "island-compact-notch",
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(6.))
-                    .px(px(10.))
-                    .size_full()
-                    .child(logo(9., accent))
-                    .child(if let Some(pct) = vol_flash {
-                        text(ui_model::t!("island.volume", pct), 9., accent)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .into_any_element()
-                    } else if let Some(m) = media_now.as_ref().filter(|m| m.playing) {
-                        text(m.summary(), 9., MUTED).flex_1().min_w(px(0.)).truncate().into_any_element()
-                    } else {
-                        text(fallback_text.clone(), 9., MUTED).into_any_element()
-                    })
-                    .child(dot(state, 5.)),
-            );
-        }
         // The compact pill: a centered brand mark, one value and the state's
         // colour. It is not a tiny window with a card's layout in it.
         let value: SharedString = if let Some(pct) = vol_flash {
@@ -720,30 +698,37 @@ fn buds_strip(b: &BudsStatus, show_battery: bool, accent: u32, accent_pill: u32)
         .child(right_group)
 }
 
+const SVG_MEDIA_PREV: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><rect x="2.2" y="3" width="2" height="10" rx="1"/><path d="M13.2 3.45a.85.85 0 0 0-1.32-.7L5.6 7.3a.85.85 0 0 0 0 1.4l6.28 4.55a.85.85 0 0 0 1.32-.7V3.45Z"/></svg>"#;
+const SVG_MEDIA_PLAY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M4.3 2.9a.95.95 0 0 1 1.45-.8l8 5.1a.95.95 0 0 1 0 1.6l-8 5.1a.95.95 0 0 1-1.45-.8V2.9Z"/></svg>"#;
+const SVG_MEDIA_PAUSE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><rect x="3.5" y="2.8" width="3" height="10.4" rx="1.1"/><rect x="9.5" y="2.8" width="3" height="10.4" rx="1.1"/></svg>"#;
+const SVG_MEDIA_NEXT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M2.8 3.45a.85.85 0 0 1 1.32-.7L10.4 7.3a.85.85 0 0 1 0 1.4l-6.28 4.55a.85.85 0 0 1-1.32-.7V3.45Z"/><rect x="11.8" y="3" width="2" height="10" rx="1"/></svg>"#;
+
 fn media_btn(
     id: &'static str,
-    symbol: &'static str,
+    svg: &'static [u8],
     enabled: bool,
     highlight: bool,
     accent: u32,
     accent_pill: u32,
     on_press: fn(&mut App),
 ) -> AnyElement {
-    let (bg, fg) = if highlight { (accent_pill, accent) } else { (PILL, TEXT) };
+    let (bg, fg) = if highlight { (accent_pill, accent) } else { (0xFFFFFF14, TEXT) };
+    let glyph = Icon::default().data(svg).w(px(10.5)).h(px(10.5)).text_color(rgba(if enabled { fg } else { MUTED }));
     let base = div()
         .id(id)
         .flex_none()
-        .w(px(20.))
-        .h(px(20.))
+        .w(px(22.))
+        .h(px(22.))
         .rounded_full()
         .flex()
         .items_center()
         .justify_center()
         .bg(rgba(bg))
-        .child(text(symbol, 10., if enabled { fg } else { MUTED }).font_weight(FontWeight::SEMIBOLD));
+        .when(!enabled, |d| d.opacity(0.4))
+        .child(glyph);
     if enabled {
         base.cursor_pointer()
-            .hover(move |d| d.bg(rgba(accent_pill)))
+            .hover(move |d| d.bg(rgba(if highlight { accent_pill } else { 0xFFFFFF26 })))
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 cx.stop_propagation();
                 on_press(cx);
@@ -754,25 +739,32 @@ fn media_btn(
     }
 }
 
-/// Compact Windows SMTC Now Playing row (22 px) with Previous / Play-Pause / Next.
+/// Compact Windows SMTC Now Playing row (28 px) with crisp SVG Previous / Play-Pause / Next controls.
 fn media_strip(m: &win_sys::media_session::MediaNowPlaying, accent: u32, accent_pill: u32) -> Div {
     let summary = m.summary();
-    let play_symbol = if m.playing { "⏸" } else { "▶" };
+    let play_svg = if m.playing { SVG_MEDIA_PAUSE } else { SVG_MEDIA_PLAY };
     div()
         .flex()
         .flex_none()
         .items_center()
         .justify_between()
         .gap(px(8.))
-        .h(px(22.))
+        .h(px(28.))
+        .px(px(8.))
+        .rounded(px(10.))
+        .bg(rgba(0xFFFFFF0D))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(5.))
+                .gap(px(6.))
                 .flex_1()
                 .min_w(px(0.))
-                .child(div().w(px(4.)).h(px(4.)).rounded_full().bg(rgba(if m.playing { accent } else { MUTED })))
+                .child(div().flex_none().w(px(5.)).h(px(5.)).rounded_full().bg(rgba(if m.playing {
+                    accent
+                } else {
+                    MUTED
+                })))
                 .child(text(summary, 9.5, TEXT).flex_1().min_w(px(0.)).truncate()),
         )
         .child(
@@ -783,7 +775,7 @@ fn media_strip(m: &win_sys::media_session::MediaNowPlaying, accent: u32, accent_
                 .gap(px(4.))
                 .child(media_btn(
                     "island-media-prev",
-                    "⏮",
+                    SVG_MEDIA_PREV,
                     m.can_previous,
                     false,
                     accent,
@@ -792,7 +784,7 @@ fn media_strip(m: &win_sys::media_session::MediaNowPlaying, accent: u32, accent_
                 ))
                 .child(media_btn(
                     "island-media-toggle",
-                    play_symbol,
+                    play_svg,
                     m.can_play_pause,
                     m.playing,
                     accent,
@@ -801,7 +793,7 @@ fn media_strip(m: &win_sys::media_session::MediaNowPlaying, accent: u32, accent_
                 ))
                 .child(media_btn(
                     "island-media-next",
-                    "⏭",
+                    SVG_MEDIA_NEXT,
                     m.can_next,
                     false,
                     accent,

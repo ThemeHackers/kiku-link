@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "在展开卡片上显示当前 Windows 媒体标题、艺术家和播放控制。",
   "ui.settings.island_click_through": "空闲时鼠标穿透",
   "ui.settings.island_click_through_hint": "使用快捷键唤出前，让鼠标点击穿透到下层窗口。",
-  "ui.settings.island_compact_idle": "空闲时收窄为细条",
-  "ui.settings.island_compact_idle_hint": "无音频流时将胶囊缩小为贴边细条。",
   "ui.settings.island_accent_sync": "使用系统强调色",
   "ui.settings.island_accent_sync_hint": "使 Island 高亮颜色与 Windows 强调色保持一致。",
   "island.menu_click_through": "切换鼠标穿透",

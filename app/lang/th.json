@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "แสดงชื่อเพลง ศิลปิน และปุ่มควบคุมการเล่นจาก Windows บนการ์ด Island",
   "ui.settings.island_click_through": "คลิกทะลุขณะไม่เปิดการ์ด",
   "ui.settings.island_click_through_hint": "ปล่อยให้คลิกเมาส์ทะลุไปยังหน้าต่างด้านหลังได้ จนกว่าจะกดคีย์ลัดเรียก Island",
-  "ui.settings.island_compact_idle": "หดเป็นแถบบางเมื่อไม่ได้สตรีม",
-  "ui.settings.island_compact_idle_hint": "ย่อขนาด Island ให้เหลือเป็นแถบบางชิดขอบหน้าจอเมื่อยังไม่ได้เชื่อมต่อสตรีม",
   "ui.settings.island_accent_sync": "ใช้สี Accent ของระบบ Windows",
   "ui.settings.island_accent_sync_hint": "ปรับสีไฮไลต์ของ Island ให้ตรงกับการตั้งค่าสี Accent ของ Windows",
   "island.menu_click_through": "สลับโหมดคลิกทะลุ",

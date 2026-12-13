@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "在展開卡片上顯示目前 Windows 媒體標題、演出者與播放控制。",
   "ui.settings.island_click_through": "閒置時滑鼠穿透",
   "ui.settings.island_click_through_hint": "使用快速鍵喚出前，讓滑鼠點擊穿透至底層視窗。",
-  "ui.settings.island_compact_idle": "閒置時縮為細條",
-  "ui.settings.island_compact_idle_hint": "無音訊串流時將膠囊縮小為貼邊細條。",
   "ui.settings.island_accent_sync": "使用系統輔色",
   "ui.settings.island_accent_sync_hint": "讓 Island 強調色與 Windows 系統輔色同步。",
   "island.menu_click_through": "切換滑鼠穿透",

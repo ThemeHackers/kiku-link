@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "Показує назву треку, виконавця та кнопки керування Windows на картці.",
   "ui.settings.island_click_through": "Пропускати кліки в простої",
   "ui.settings.island_click_through_hint": "Пропускає кліки до вікон позаду, доки Island не викликано клавішею.",
-  "ui.settings.island_compact_idle": "Компактна смужка в простої",
-  "ui.settings.island_compact_idle_hint": "Стискає пігулку в тонку смужку біля краю, коли потік неактивний.",
   "ui.settings.island_accent_sync": "Системний колір акценту",
   "ui.settings.island_accent_sync_hint": "Узгоджує колір підсвічування Island із системним акцентом Windows.",
   "island.menu_click_through": "Перемкнути пропуск кліків",

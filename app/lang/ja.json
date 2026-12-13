@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "展開カードに再生中の曲名・アーティスト・操作ボタンを表示します。",
   "ui.settings.island_click_through": "待機中はクリック透過",
   "ui.settings.island_click_through_hint": "ホットキーで呼び出すまでピルへのクリックを背面ウィンドウに透過します。",
-  "ui.settings.island_compact_idle": "待機時のコンパクトノッチ",
-  "ui.settings.island_compact_idle_hint": "ストリーミング待機中にピルを画面端の細いノッチに縮小します。",
   "ui.settings.island_accent_sync": "システムのアクセントカラーを使う",
   "ui.settings.island_accent_sync_hint": "Islandのハイライト色をWindowsのアクセント設定に合わせます。",
   "island.menu_click_through": "クリック透過を切り替え",

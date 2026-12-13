@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "확장 카드에 현재 재생 중인 곡 제목, 아티스트 및 컨트롤을 표시합니다.",
   "ui.settings.island_click_through": "대기 중 클릭 통과",
   "ui.settings.island_click_through_hint": "단축키로 호출하기 전까지 마우스 클릭이 뒤쪽 창으로 통과됩니다.",
-  "ui.settings.island_compact_idle": "대기 시 슬림 노치",
-  "ui.settings.island_compact_idle_hint": "스트림이 없을 때 필을 가장자리의 얇은 노치로 축소합니다.",
   "ui.settings.island_accent_sync": "시스템 강조 색 사용",
   "ui.settings.island_accent_sync_hint": "Island 강조 색상을 Windows 강조 색 설정과 일치시킵니다.",
   "island.menu_click_through": "클릭 통과 전환",

@@ -308,9 +308,6 @@ pub struct Settings {
     /// Pass mouse clicks straight through the island (`WS_EX_TRANSPARENT`)
     #[serde(default)]
     pub island_click_through: bool,
-    /// Collapse the folded pill into a slimmer notch while no stream runs
-    #[serde(default)]
-    pub island_compact_idle: bool,
     /// Use Windows' system accent colour on the island instead of default cyan
     #[serde(default)]
     pub island_accent_sync: bool,
@@ -845,7 +842,6 @@ impl Default for Settings {
             island_exclude_capture: true,
             island_media: true,
             island_click_through: false,
-            island_compact_idle: false,
             island_accent_sync: false,
             start_with_windows: false,
             start_minimized: false,

@@ -1135,18 +1135,6 @@ impl Settings {
                     cx,
                 ))
                 .child(ui::toggle(
-                    "island-compact-idle",
-                    t("ui.settings.island_compact_idle"),
-                    Some(t("ui.settings.island_compact_idle_hint").into()),
-                    s.island_compact_idle,
-                    false,
-                    |v, _, cx| {
-                        let v = *v;
-                        app::save_settings(move |s| s.island_compact_idle = v, cx);
-                    },
-                    cx,
-                ))
-                .child(ui::toggle(
                     "island-accent-sync",
                     t("ui.settings.island_accent_sync"),
                     Some(t("ui.settings.island_accent_sync_hint").into()),

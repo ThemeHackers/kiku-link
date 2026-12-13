@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "Mostra título, artista e controles de reprodução do Windows no cartão expandido.",
   "ui.settings.island_click_through": "Clique transparente em espera",
   "ui.settings.island_click_through_hint": "Permite que cliques atravessem a pílula até ser aberta pelo atalho.",
-  "ui.settings.island_compact_idle": "Entalhe compacto em espera",
-  "ui.settings.island_compact_idle_hint": "Encolhe a pílula na borda da tela quando nenhum stream está ativo.",
   "ui.settings.island_accent_sync": "Usar cor de destaque do sistema",
   "ui.settings.island_accent_sync_hint": "Combina a cor de destaque do Island com a cor do Windows.",
   "island.menu_click_through": "Alternar clique transparente",

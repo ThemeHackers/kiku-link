@@ -2606,8 +2606,6 @@
   "ui.settings.island_media_hint": "Show the active Windows song title, artist, and play controls on the expanded card.",
   "ui.settings.island_click_through": "Click-through while idle",
   "ui.settings.island_click_through_hint": "Let mouse clicks pass through the pill to windows behind it until summoned with a hotkey.",
-  "ui.settings.island_compact_idle": "Compact idle notch",
-  "ui.settings.island_compact_idle_hint": "Shrink the pill into a slim notch along the edge while no stream is running.",
   "ui.settings.island_accent_sync": "Use system accent color",
   "ui.settings.island_accent_sync_hint": "Match the island highlight color to your Windows accent setting.",
   "island.menu_click_through": "Toggle click-through",

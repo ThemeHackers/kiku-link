@@ -774,7 +774,6 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         island_exclude_capture: s.island_exclude_capture,
         island_media: s.island_media,
         island_click_through: s.island_click_through,
-        island_compact_idle: s.island_compact_idle,
         island_accent_sync: s.island_accent_sync,
         start_with_windows: s.start_with_windows,
         start_minimized: s.start_minimized,
@@ -1121,7 +1120,6 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.island_exclude_capture = s.island_exclude_capture;
     c.island_media = s.island_media;
     c.island_click_through = s.island_click_through;
-    c.island_compact_idle = s.island_compact_idle;
     c.island_accent_sync = s.island_accent_sync;
     c.start_with_windows = s.start_with_windows;
     c.start_minimized = s.start_minimized;

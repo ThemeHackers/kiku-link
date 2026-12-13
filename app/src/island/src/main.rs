@@ -17,6 +17,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(feature = "island-shot")]
+mod shot;
 mod state;
 mod theme;
 mod view;
@@ -28,6 +30,12 @@ use ui_host::HostEvent;
 use win_sys::single_instance::SingleInstance;
 
 fn main() {
+    #[cfg(feature = "island-shot")]
+    if shot::wanted() {
+        shot::run();
+        std::process::exit(shot::exit_code());
+    }
+
     ui_host::logging::set_old_app_check();
     let log = ui_host::logging::init();
     // One island per session (per install identifier, so a development
