@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AsyncApp, Global};
-use ipc::{AudioDevice, LinkSample, Method, ServerMessage, Settings, Snapshot};
+use ipc::{AudioDevice, LinkSample, Method, NoiseMode, ServerMessage, Settings, Snapshot};
 use serde_json::Value;
 use ui_host::Host;
 use ui_model::i18n;
@@ -422,6 +422,58 @@ pub fn request_stream_start(cx: &mut App) {
     }
 }
 
+/// Picks the next noise control mode after `current`, wrapping to the first.
+pub fn next_noise_mode(modes: &[NoiseMode], current: Option<NoiseMode>) -> Option<NoiseMode> {
+    if modes.is_empty() {
+        return None;
+    }
+    let idx = current.and_then(|cur| modes.iter().position(|m| *m == cur));
+    Some(match idx {
+        Some(i) => modes[(i + 1) % modes.len()],
+        None => modes[0],
+    })
+}
+
+/// Cycles writable earbuds noise control (`stream.set_noise_control`).
+/// Strictly no-op for read-only earbuds (e.g. iSUPER).
+pub fn cycle_noise_control(cx: &mut App) {
+    let Some(buds) = snapshot(cx).and_then(|s| s.stream.buds) else { return };
+    if buds.read_only || buds.noise_modes.len() < 2 {
+        return;
+    }
+    let Some(mode) = next_noise_mode(&buds.noise_modes, buds.noise) else { return };
+    let params = match serde_json::to_value(Method::StreamSetNoiseControl { mode }) {
+        Ok(mut value) => value.get_mut("params").map(Value::take),
+        Err(e) => {
+            tracing::warn!("[island] noise control request does not serialize: {e}");
+            None
+        }
+    };
+    if let Some(params) = params {
+        send(cx, "stream.set_noise_control", Some(params));
+    }
+}
+
+/// Toggles writable earbuds low-latency / Game Mode (`profile.set_earbuds_low_latency`).
+/// Strictly no-op for read-only earbuds (e.g. iSUPER).
+pub fn toggle_low_latency(cx: &mut App) {
+    let Some(buds) = snapshot(cx).and_then(|s| s.stream.buds) else { return };
+    if buds.read_only {
+        return;
+    }
+    let Some(on) = buds.low_latency else { return };
+    let params = match serde_json::to_value(Method::ProfileSetEarbudsLowLatency { name: None, on: !on }) {
+        Ok(mut value) => value.get_mut("params").map(Value::take),
+        Err(e) => {
+            tracing::warn!("[island] low latency request does not serialize: {e}");
+            None
+        }
+    };
+    if let Some(params) = params {
+        send(cx, "profile.set_earbuds_low_latency", Some(params));
+    }
+}
+
 /// Resyncs the running stream's audio (the island menu's Resync)
 pub fn request_resync(cx: &mut App) {
     send(cx, "stream.resync", None);
@@ -487,8 +539,10 @@ mod tests {
     use ipc::{IsoCounters, LinkCounters, LinkSample, LinkTotals};
 
     use super::{
-        drop_delta, dropped_total, latency_ms_of, live_kbps, minutes_left_at_rate, next_fallback, window_loss_percent,
+        drop_delta, dropped_total, latency_ms_of, live_kbps, minutes_left_at_rate, next_fallback, next_noise_mode,
+        window_loss_percent,
     };
+    use ipc::NoiseMode;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -574,5 +628,16 @@ mod tests {
         // A device that is gone: the first of the list again
         assert_eq!(next_fallback("gone", &devices), Some(("a".into(), "A".into())));
         assert_eq!(next_fallback("a", &[]), None);
+    }
+
+    #[test]
+    fn next_noise_mode_cycles_and_wraps() {
+        let modes = [NoiseMode::Off, NoiseMode::NoiseCancellation, NoiseMode::Transparency];
+        assert_eq!(next_noise_mode(&modes, None), Some(NoiseMode::Off));
+        assert_eq!(next_noise_mode(&modes, Some(NoiseMode::Off)), Some(NoiseMode::NoiseCancellation));
+        assert_eq!(next_noise_mode(&modes, Some(NoiseMode::NoiseCancellation)), Some(NoiseMode::Transparency));
+        assert_eq!(next_noise_mode(&modes, Some(NoiseMode::Transparency)), Some(NoiseMode::Off));
+        assert_eq!(next_noise_mode(&modes, Some(NoiseMode::Adaptive)), Some(NoiseMode::Off));
+        assert_eq!(next_noise_mode(&[], Some(NoiseMode::Off)), None);
     }
 }

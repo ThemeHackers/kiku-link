@@ -11,13 +11,13 @@ use gpui_kit::{
     Task, WeakEntity, Window, div, px,
 };
 use ipc::{AfhBenchmarkResult, AfhBenchmarkState, Method, Snapshot, StreamState, VerifyReport};
-use ui_model::i18n::t;
+use ui_model::i18n::{t, tm};
 
 use crate::app::{self, NoticeKind};
 use crate::core::Core;
 use crate::host;
 use crate::theme::{self, ActivePalette as _};
-use crate::ui::{self, ButtonKind, IconName, icon};
+use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
 
 pub struct VerifyTab {
     core: Entity<Core>,
@@ -25,6 +25,7 @@ pub struct VerifyTab {
     manual: HashMap<String, String>,
     verify_busy: bool,
     afh: Option<AfhBenchmarkState>,
+    error: Option<String>,
     _poll: Task<()>,
 }
 
@@ -55,22 +56,53 @@ impl VerifyTab {
                 }
             }
         });
-        let mut this =
-            VerifyTab { core, report: None, manual: HashMap::new(), verify_busy: false, afh: None, _poll: poll };
+        let mut this = VerifyTab {
+            core,
+            report: None,
+            manual: HashMap::new(),
+            verify_busy: false,
+            afh: None,
+            error: None,
+            _poll: poll,
+        };
         this.run_verify(cx);
+        this.fetch_afh_status(cx);
         this
+    }
+
+    fn fetch_afh_status(&mut self, cx: &mut Context<Self>) {
+        let task = app::request::<AfhBenchmarkState>(Method::DevAfhBenchmarkStatus, cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let res = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Ok(st) = res {
+                    this.afh = Some(st);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn run_verify(&mut self, cx: &mut Context<Self>) {
         self.verify_busy = true;
+        self.error = None;
         cx.notify();
         let task = app::request::<VerifyReport>(Method::DevVerifyHardware, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let res = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.verify_busy = false;
-                if let Ok(r) = res {
-                    this.report = Some(r);
+                match res {
+                    Ok(r) => {
+                        this.report = Some(r);
+                        this.error = None;
+                    }
+                    Err(e) => {
+                        let msg = tm(Some(&e.message));
+                        this.error = Some(msg.clone());
+                        app::notify(msg, NoticeKind::Error, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -79,14 +111,21 @@ impl VerifyTab {
     }
 
     fn start_afh_bench(&mut self, cx: &mut Context<Self>) {
+        self.error = None;
         let task = app::request::<AfhBenchmarkState>(Method::DevAfhBenchmarkStart, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok(st) = task.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.afh = Some(st);
-                    cx.notify();
-                });
-            }
+            let res = task.await;
+            let _ = this.update(cx, |this, cx| {
+                match res {
+                    Ok(st) => this.afh = Some(st),
+                    Err(e) => {
+                        let msg = tm(Some(&e.message));
+                        this.error = Some(msg.clone());
+                        app::notify(msg, NoticeKind::Error, cx);
+                    }
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -94,12 +133,18 @@ impl VerifyTab {
     fn stop_afh_bench(&mut self, cx: &mut Context<Self>) {
         let task = app::request::<AfhBenchmarkState>(Method::DevAfhBenchmarkStop, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok(st) = task.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.afh = Some(st);
-                    cx.notify();
-                });
-            }
+            let res = task.await;
+            let _ = this.update(cx, |this, cx| {
+                match res {
+                    Ok(st) => this.afh = Some(st),
+                    Err(e) => {
+                        let msg = tm(Some(&e.message));
+                        this.error = Some(msg.clone());
+                        app::notify(msg, NoticeKind::Error, cx);
+                    }
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -128,16 +173,16 @@ impl VerifyTab {
     }
 
     fn bench_card(&self, title: String, r: &AfhBenchmarkResult, cx: &App) -> gpui_kit::Div {
+        let avg_wait = format!("{:.1}", r.avg_gap_ms);
+        let max_wait = format!("{:.1}", r.max_gap_ms);
+        let depth = format!("{:.1}", r.avg_usb_ms);
         ui::card(cx)
             .flex_1()
             .min_w(px(220.))
             .gap(theme::S1)
             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
             .child(ui::muted(
-                format!(
-                    "Samples: {} | Avg Wait: {:.1} ms | Max: {:.1} ms | Drops: {} | Queue Depth: {:.1}",
-                    r.samples, r.avg_gap_ms, r.max_gap_ms, r.total_drops, r.avg_usb_ms
-                ),
+                ui_model::t!("ui.dev.afh_bench_metrics", r.samples, avg_wait, max_wait, r.total_drops, depth),
                 cx,
             ))
     }
@@ -147,28 +192,35 @@ impl VerifyTab {
         let primary_info = if snap.stream.state == StreamState::Streaming {
             let codec = snap.stream.info.as_ref().map_or("-", |i| i.codec.as_str());
             let kbps = snap.stream.info.as_ref().map_or(0, |i| i.bitrate_kbps);
-            format!(
-                "Primary: {} | {} ({kbps} kbps) | Adapter: {}",
+            ui_model::t!(
+                "ui.dev.verify_primary_line",
                 snap.stream.profile.as_deref().unwrap_or("-"),
                 codec,
+                kbps,
                 snap.adapter.active.as_ref().map_or("Auto", |a| a.display_name.as_str())
             )
         } else {
-            "Primary: Idle".into()
+            t("ui.dev.verify_primary_idle")
         };
         sec = sec.child(ui::card(cx).child(div().child(primary_info)));
         if snap.secondary_streams.is_empty() {
             sec = sec.child(ui::muted(t("ui.dev.verify_multilink_empty"), cx));
         } else {
             for s in &snap.secondary_streams {
-                sec = sec.child(ui::card(cx).child(div().child(format!(
-                    "Secondary [{}]: {} on {} | {} ({} kbps) | state={} | vol={}%",
-                    s.id,
-                    s.device_name,
-                    s.adapter_name,
-                    s.codec,
+                let state_text = match s.state.as_str() {
+                    "streaming" => t("island.streaming"),
+                    "connecting" => t("island.connecting"),
+                    "error" => t("island.error"),
+                    other => other.to_owned(),
+                };
+                sec = sec.child(ui::card(cx).child(div().child(ui_model::t!(
+                    "ui.dev.verify_secondary_line",
+                    s.id.as_str(),
+                    s.device_name.as_str(),
+                    s.adapter_name.as_str(),
+                    s.codec.as_str(),
                     s.bitrate_kbps.unwrap_or(0),
-                    s.state,
+                    state_text,
                     s.volume
                 ))));
             }
@@ -246,7 +298,7 @@ impl Render for VerifyTab {
                                     .child(
                                         ui::button(
                                             SharedString::from(format!("manual-pass-{id_p}")),
-                                            "Pass",
+                                            t("ui.dev.verify_pass"),
                                             ButtonKind::Default,
                                         )
                                         .on_click(cx.listener(
@@ -259,7 +311,7 @@ impl Render for VerifyTab {
                                     .child(
                                         ui::button(
                                             SharedString::from(format!("manual-fail-{id_f}")),
-                                            "Fail",
+                                            t("ui.dev.verify_fail"),
                                             ButtonKind::Default,
                                         )
                                         .on_click(cx.listener(
@@ -299,7 +351,7 @@ impl Render for VerifyTab {
                 })
                 .when_some(self.afh.as_ref(), |d, a| {
                     let msg = if a.running {
-                        format!("{} ({}s left)", a.phase, a.remaining_s)
+                        ui_model::t!("ui.dev.afh_bench_left", a.phase.as_str(), a.remaining_s)
                     } else if let Some(err) = &a.error {
                         err.clone()
                     } else {
@@ -316,9 +368,11 @@ impl Render for VerifyTab {
                     .flex()
                     .flex_wrap()
                     .gap(theme::S3)
-                    .when_some(st.auto_result.as_ref(), |d, r| d.child(self.bench_card("AFH: Auto".into(), r, cx)))
+                    .when_some(st.auto_result.as_ref(), |d, r| {
+                        d.child(self.bench_card(t("ui.dev.afh_bench_auto"), r, cx))
+                    })
                     .when_some(st.blend_result.as_ref(), |d, r| {
-                        d.child(self.bench_card("AFH: Blend Medium".into(), r, cx))
+                        d.child(self.bench_card(t("ui.dev.afh_bench_blend"), r, cx))
                     }),
             );
         }
@@ -327,6 +381,16 @@ impl Render for VerifyTab {
             .flex()
             .flex_col()
             .gap(theme::S6)
+            .when_some(self.error.as_ref(), |d, err| {
+                d.child(ui::banner(
+                    BannerKind::Error,
+                    None,
+                    Some(div().child(err.clone()).into_any_element()),
+                    None,
+                    None,
+                    cx,
+                ))
+            })
             .child(verify_sec)
             .child(afh_sec)
             .child(self.multi_link_card(&snap, cx))

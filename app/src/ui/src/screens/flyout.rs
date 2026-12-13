@@ -30,6 +30,7 @@ use crate::screens::home::codec_picker;
 use crate::screens::status::capture_sign_to;
 use crate::shell;
 use crate::theme::{self, ActivePalette as _};
+use crate::ui::buds_eq::{eq_row, multipoint_row};
 use crate::ui::device_switcher::device_switcher;
 use crate::ui::mixer::MixerList;
 use crate::ui::stream::{
@@ -262,8 +263,16 @@ impl Flyout {
         let buds = shows_battery(s).then(|| bud_batteries(&key, s, cx)).flatten();
         let noise = noise_row(&key, s, cx);
         let low_latency = low_latency_row(&key, s, cx);
+        let multipoint = multipoint_row(&key, s, cx);
+        let eq = eq_row(&key, s, cx);
         let details = bud_details_row(s, cx);
-        if buds.is_none() && noise.is_none() && low_latency.is_none() && details.is_none() {
+        if buds.is_none()
+            && noise.is_none()
+            && low_latency.is_none()
+            && multipoint.is_none()
+            && eq.is_none()
+            && details.is_none()
+        {
             return None;
         }
         Some(
@@ -275,6 +284,8 @@ impl Flyout {
                 .children(buds)
                 .children(noise)
                 .children(low_latency)
+                .children(multipoint)
+                .children(eq)
                 .children(details)
                 .into_any_element(),
         )

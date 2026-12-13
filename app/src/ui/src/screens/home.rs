@@ -13,18 +13,19 @@
 //! (the flyout shows it too).
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Mutex;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window,
-    div, px, relative,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    WeakEntity, Window, div, px, relative,
 };
 use ipc::{ErrorInfo, Method, Snapshot, StreamState};
 use ui_model::codecs::codec_spec;
@@ -194,6 +195,8 @@ pub struct Home {
     /// Selected secondary WinUSB adapter and profile for concurrent playback
     sec_adapter: Option<String>,
     sec_profile: Option<String>,
+    /// Per-secondary-stream volume sliders (`id -> (slider, sub, held)`).
+    sec_sliders: HashMap<String, (Entity<SliderState>, Subscription, Option<u8>)>,
 }
 
 impl Home {
@@ -209,6 +212,7 @@ impl Home {
                 }
                 this.hi_res.update(&snap);
                 this.sync_cards(&snap, window, cx);
+                this.sync_secondary_sliders(&snap, window, cx);
             }
             cx.notify();
         })
@@ -222,11 +226,47 @@ impl Home {
             cards: Vec::new(),
             sec_adapter: None,
             sec_profile: None,
+            sec_sliders: HashMap::new(),
         };
         if let Some(snap) = core.read(cx).snap().cloned() {
             this.sync_cards(&snap, window, cx);
+            this.sync_secondary_sliders(&snap, window, cx);
         }
         this
+    }
+
+    fn sync_secondary_sliders(&mut self, snap: &Snapshot, window: &mut Window, cx: &mut Context<Self>) {
+        self.sec_sliders.retain(|id, _| snap.secondary_streams.iter().any(|s| s.id == *id));
+        for st in &snap.secondary_streams {
+            if let Some((slider, _, held)) = self.sec_sliders.get(&st.id) {
+                if held.is_none() && slider.read(cx).value().end().round() as u8 != st.volume {
+                    let v = f32::from(st.volume.min(100));
+                    slider.update(cx, |s, cx| s.set_value(v, window, cx));
+                }
+                continue;
+            }
+            let vol = f32::from(st.volume.min(100));
+            let slider = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(vol));
+            let id = st.id.clone();
+            let sub = cx.subscribe(&slider, move |this: &mut Self, _, ev: &SliderEvent, cx| match ev {
+                SliderEvent::Change(v) => {
+                    let target = v.end().round().clamp(0., 100.) as u8;
+                    if let Some(entry) = this.sec_sliders.get_mut(&id) {
+                        entry.2 = Some(target);
+                    }
+                    cx.notify();
+                }
+                SliderEvent::Release(v) => {
+                    let target = v.end().round().clamp(0., 100.) as u8;
+                    if let Some(entry) = this.sec_sliders.get_mut(&id) {
+                        entry.2 = None;
+                    }
+                    app::send(Method::SecondaryVolume { id: id.clone(), volume: target }, cx);
+                    cx.notify();
+                }
+            });
+            self.sec_sliders.insert(st.id.clone(), (slider, sub, None));
+        }
     }
 
     /// One card per device, in the devices' order; a device that left loses its card
@@ -412,13 +452,27 @@ impl Home {
             ui::section(t("ui.home.secondary_title"), None, cx).child(ui::muted(t("ui.home.secondary_hint"), cx));
         for st in &snap.secondary_streams {
             let id_stop = st.id.clone();
-            let id_down = st.id.clone();
-            let id_up = st.id.clone();
-            let vol = st.volume;
+            let id_restart = st.id.clone();
+            let vol = self.sec_sliders.get(&st.id).and_then(|(_, _, held)| *held).unwrap_or(st.volume);
+            let slider = self.sec_sliders.get(&st.id).map(|(s, _, _)| s.clone());
             let codec_text = match st.bitrate_kbps {
                 Some(k) => format!("{} ({k} kbps)", st.codec),
                 None => st.codec.clone(),
             };
+            let state_text = match st.state.as_str() {
+                "streaming" => t("island.streaming"),
+                "connecting" => t("island.connecting"),
+                "error" => t("island.error"),
+                other => other.to_owned(),
+            };
+            let err_text = st.error.as_deref().map(|err| {
+                if err.starts_with("error.") || err.starts_with("status.") || err.starts_with("ipc.error.") {
+                    t(err)
+                } else {
+                    err.to_owned()
+                }
+            });
+            let p = *cx.palette();
             sec = sec.child(
                 ui::card(cx)
                     .flex_row()
@@ -434,35 +488,34 @@ impl Home {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(format!("{} — {} ({})", st.device_name, st.adapter_name, st.state)),
+                                    .child(format!("{} — {} ({state_text})", st.device_name, st.adapter_name)),
                             )
-                            .child(ui::muted(format!("{codec_text} · Vol {vol}%"), cx))
-                            .when_some(st.error.as_ref(), |d, err| d.child(ui::muted(err.clone(), cx))),
+                            .child(ui::muted(format!("{codec_text} · {vol}%"), cx))
+                            .when_some(err_text, |d, err| {
+                                d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(err))
+                            }),
                     )
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(theme::S2)
-                            .child(ui::button(format!("sec-vol-down-{}", st.id), "-10%", ButtonKind::Default).on_click(
-                                move |_, _, cx| {
-                                    app::send(
-                                        Method::SecondaryVolume { id: id_down.clone(), volume: vol.saturating_sub(10) },
-                                        cx,
-                                    );
-                                },
-                            ))
-                            .child(ui::button(format!("sec-vol-up-{}", st.id), "+10%", ButtonKind::Default).on_click(
-                                move |_, _, cx| {
-                                    app::send(
-                                        Method::SecondaryVolume {
-                                            id: id_up.clone(),
-                                            volume: vol.saturating_add(10).min(100),
-                                        },
-                                        cx,
-                                    );
-                                },
-                            ))
+                            .when_some(slider, |d, sl| {
+                                d.child(
+                                    div().w(px(120.)).child(Slider::new(&sl).accessibility_label(t("ui.home.volume"))),
+                                )
+                            })
+                            .child(
+                                ui::button(
+                                    format!("sec-restart-{}", st.id),
+                                    t("ui.home.secondary_restart"),
+                                    ButtonKind::Default,
+                                )
+                                .icon(icon(IconName::ArrowSync))
+                                .on_click(move |_, _, cx| {
+                                    app::send(Method::SecondaryRestart { id: id_restart.clone() }, cx);
+                                }),
+                            )
                             .child(
                                 ui::button(
                                     format!("sec-stop-{}", st.id),

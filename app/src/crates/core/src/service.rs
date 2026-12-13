@@ -3047,6 +3047,14 @@ impl Service {
         self.inner.earbuds.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.set_multipoint(on))
     }
 
+    /// Wakes the active read-only earbuds monitor to re-scan and retry GATT.
+    pub fn refresh_buds(&self) -> bool {
+        self.inner.isuper.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| {
+            s.refresh();
+            true
+        })
+    }
+
     /// An IPC client (`client`: its connection) opens an RFCOMM channel to
     /// `device` (rfcomm.open): KikuLink's own control channel to it closes
     /// first, and stays closed while the client is connected

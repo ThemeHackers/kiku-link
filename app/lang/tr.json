@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s sn",
   "ui.volume_ramp.start_level": "Başlangıç düzeyi",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "Bağlanınca kısık başlat"
+  "ui.volume_ramp.arm_on_connect": "Bağlanınca kısık başlat",
+  "island.menu_noise_cycle": "Gürültü kontrolünü değiştir",
+  "ai.analyzing_elapsed": "Analiz ediliyor… (%u sn)",
+  "ai.cancel": "Durdur",
+  "ai.cancelled": "Analiz durduruldu.",
+  "ui.home.bud_retry_gatt": "Durumu yeniden dene",
+  "ui.home.bud_beacon_hint": "Şu an yalnızca BLE sinyaliyle pil görünüyor. Tam durum için tıklayın.",
+  "ui.home.secondary_restart": "Yeniden başlat",
+  "ui.dev.verify_pass": "Geçti",
+  "ui.dev.verify_fail": "Başarısız",
+  "ui.dev.verify_primary_idle": "Birincil: Boşta",
+  "ui.dev.verify_primary_line": "Birincil: %s | %s (%u kbps) | Bağdaştırıcı: %s",
+  "ui.dev.verify_secondary_line": "İkincil [%s]: %s (%s) | %s (%u kbps) | %s | Ses %u%%",
+  "ui.dev.afh_bench_auto": "AFH: Otomatik",
+  "ui.dev.afh_bench_blend": "AFH: Blend Orta",
+  "ui.dev.afh_bench_left": "%s (%u sn kaldı)",
+  "ui.dev.afh_bench_metrics": "Örnek: %u | Ort. Bekleme: %s ms | Maks: %s ms | Kayıp: %u | Kuyruk Derinliği: %s"
 }

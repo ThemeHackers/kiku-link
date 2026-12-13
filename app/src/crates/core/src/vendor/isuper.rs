@@ -756,10 +756,27 @@ fn sleep_interruptible(d: Duration, stop: &AtomicBool) -> bool {
     !stop.load(Ordering::Acquire)
 }
 
+/// Sleeps up to `d`, waking early if `stop` or `refresh` is signalled.
+fn sleep_interruptible_refresh(d: Duration, stop: &AtomicBool, refresh: &AtomicBool) -> bool {
+    let until = Instant::now() + d;
+    while Instant::now() < until {
+        if stop.load(Ordering::Acquire) {
+            return false;
+        }
+        if refresh.load(Ordering::Acquire) {
+            return true;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        std::thread::sleep(Duration::from_millis(100).min(left));
+    }
+    !stop.load(Ordering::Acquire)
+}
+
 /// Background read-only monitor for iSUPER / QCY / Wuqi earbuds while a
 /// classic A2DP stream runs. Dropping it stops the thread and closes GATT.
 pub struct Session {
     stop: Arc<AtomicBool>,
+    refresh: Arc<AtomicBool>,
 }
 
 impl Session {
@@ -767,17 +784,24 @@ impl Session {
     /// Updates are emitted to `events` as [`ServiceEvent::Buds`].
     pub fn start(host: Arc<BtHost>, device: [u8; 6], events: Sender<ServiceEvent>) -> Option<Session> {
         let stop = Arc::new(AtomicBool::new(false));
+        let refresh = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
+        let refresh_flag = refresh.clone();
         let spawned = std::thread::Builder::new().name("isuper-read".into()).spawn(move || {
-            run(&host, device, &events, &flag);
+            run(&host, device, &events, &flag, &refresh_flag);
         });
         match spawned {
-            Ok(_) => Some(Session { stop }),
+            Ok(_) => Some(Session { stop, refresh }),
             Err(e) => {
                 tracing::warn!("iSUPER: could not start read-only monitor thread ({e})");
                 None
             }
         }
+    }
+
+    /// Wakes the monitor to scan and retry read-only GATT status immediately.
+    pub fn refresh(&self) {
+        self.refresh.store(true, Ordering::Release);
     }
 }
 
@@ -862,6 +886,7 @@ fn sync_and_watch(
     events: &Sender<ServiceEvent>,
     published: &mut bool,
     stop: &AtomicBool,
+    refresh: &AtomicBool,
 ) {
     tracing::info!("iSUPER: read-only GATT session open on 0x{SERVICE_A001:04X}");
     let mut changed = state.set_source("gatt");
@@ -958,6 +983,9 @@ fn sync_and_watch(
                 break;
             }
         }
+        if refresh.swap(false, Ordering::AcqRel) {
+            next_battery_poll = Instant::now();
+        }
         if Instant::now() >= next_battery_poll {
             next_battery_poll = Instant::now() + BATTERY_POLL;
             if let Some(h) = link.battery_handle {
@@ -1051,7 +1079,7 @@ fn record_advert(
     *discovered = Some(next);
 }
 
-fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &AtomicBool) {
+fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &AtomicBool, refresh: &AtomicBool) {
     if !sleep_interruptible(OPEN_DELAY, stop) {
         return;
     }
@@ -1097,7 +1125,7 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
             fail_opens = 0;
             probed_direct = false;
             logged_watch = false;
-            sync_and_watch(&link, host, &mut state, events, &mut published, stop);
+            sync_and_watch(&link, host, &mut state, events, &mut published, stop, refresh);
             link.close(host);
             if stop.load(Ordering::Acquire) {
                 break;
@@ -1137,14 +1165,32 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
             logged_watch = true;
         }
 
-        // Low-duty watch loop: catch beacons if case lid opens later, then allow one GATT retry
+        // Low-duty watch loop: catch beacons if case lid opens later, wake
+        // immediately on user retry, or make one bounded GATT probe every 2nd
+        // watch tick while in beacon-only fallback (e.g. mobile app closed).
         let mut resume_gatt = false;
+        let mut watch_ticks = 0u32;
         while !stop.load(Ordering::Acquire) {
-            if !sleep_interruptible(BG_SCAN_INTERVAL, stop) {
+            if !sleep_interruptible_refresh(BG_SCAN_INTERVAL, stop, refresh) {
                 break;
             }
+            if refresh.swap(false, Ordering::AcqRel) {
+                tracing::info!("iSUPER: manual GATT retry requested");
+                fail_opens = 0;
+                probed_direct = false;
+                if let Some(next) = find_advert(host, device, BG_SCAN_WINDOW, true, stop) {
+                    record_advert(next, device, &mut discovered, &mut state, events, &mut published);
+                }
+                resume_gatt = true;
+                break;
+            }
+            watch_ticks = watch_ticks.wrapping_add(1);
             if let Some(next) = find_advert(host, device, BG_SCAN_WINDOW, false, stop) {
                 record_advert(next, device, &mut discovered, &mut state, events, &mut published);
+                resume_gatt = true;
+                break;
+            }
+            if watch_ticks.is_multiple_of(2) && state.status.source.as_deref() == Some("beacon") {
                 resume_gatt = true;
                 break;
             }
@@ -1425,5 +1471,14 @@ mod tests {
         let passive_addrs: Vec<LeAddr> = gatt_candidates(classic, Some(&passive)).into_iter().map(|(a, _)| a).collect();
         assert!(!passive_addrs.contains(&rpa));
         assert_eq!(passive_addrs[0], LeAddr { addr: derived, addr_type: LeAddr::PUBLIC });
+    }
+
+    #[test]
+    fn refresh_signal_wakes_sleep_early() {
+        let stop = AtomicBool::new(false);
+        let refresh = AtomicBool::new(true);
+        let started = Instant::now();
+        assert!(sleep_interruptible_refresh(Duration::from_secs(10), &stop, &refresh));
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 }

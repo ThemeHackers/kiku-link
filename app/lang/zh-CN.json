@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s 秒",
   "ui.volume_ramp.start_level": "起始音量",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "连接时轻柔起音"
+  "ui.volume_ramp.arm_on_connect": "连接时轻柔起音",
+  "island.menu_noise_cycle": "切换降噪模式",
+  "ai.analyzing_elapsed": "正在分析…（%u 秒）",
+  "ai.cancel": "停止",
+  "ai.cancelled": "已停止分析。",
+  "ui.home.bud_retry_gatt": "重试读取状态",
+  "ui.home.bud_beacon_hint": "当前仅显示信标电量。点击重试读取完整耳机状态。",
+  "ui.home.secondary_restart": "重启",
+  "ui.dev.verify_pass": "通过",
+  "ui.dev.verify_fail": "失败",
+  "ui.dev.verify_primary_idle": "主流：空闲",
+  "ui.dev.verify_primary_line": "主流：%s | %s (%u kbps) | 适配器：%s",
+  "ui.dev.verify_secondary_line": "副流 [%s]：%s 使用 %s | %s (%u kbps) | %s | 音量 %u%%",
+  "ui.dev.afh_bench_auto": "AFH：自动",
+  "ui.dev.afh_bench_blend": "AFH：混合中等",
+  "ui.dev.afh_bench_left": "%s（剩余 %u 秒）",
+  "ui.dev.afh_bench_metrics": "样本：%u | 平均等待：%s ms | 最大：%s ms | 丢包：%u | 队列深度：%s"
 }

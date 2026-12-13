@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s초",
   "ui.volume_ramp.start_level": "시작 레벨",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "연결 시 작게 시작"
+  "ui.volume_ramp.arm_on_connect": "연결 시 작게 시작",
+  "island.menu_noise_cycle": "소음 제어 전환",
+  "ai.analyzing_elapsed": "분석 중… (%u초)",
+  "ai.cancel": "중지",
+  "ai.cancelled": "분석이 중지되었습니다.",
+  "ui.home.bud_retry_gatt": "상태 다시 읽기",
+  "ui.home.bud_beacon_hint": "현재 비콘 배터리만 표시됩니다. 전체 상태를 다시 읽으려면 클릭하세요.",
+  "ui.home.secondary_restart": "다시 시작",
+  "ui.dev.verify_pass": "통과",
+  "ui.dev.verify_fail": "실패",
+  "ui.dev.verify_primary_idle": "기본 스트림: 대기 중",
+  "ui.dev.verify_primary_line": "기본: %s | %s (%u kbps) | 어댑터: %s",
+  "ui.dev.verify_secondary_line": "보조 [%s]: %s (%s) | %s (%u kbps) | %s | 볼륨 %u%%",
+  "ui.dev.afh_bench_auto": "AFH: 자동",
+  "ui.dev.afh_bench_blend": "AFH: Blend 보통",
+  "ui.dev.afh_bench_left": "%s (%u초 남음)",
+  "ui.dev.afh_bench_metrics": "샘플: %u | 평균 대기: %s ms | 최대: %s ms | 손실: %u | 큐 깊이: %s"
 }

@@ -2019,7 +2019,7 @@ fn default_island_metrics() -> Vec<String> {
 /// the core normalizes the saved choice against this list, the
 /// island renders its menu from it, and the settings screen ticks
 /// from it — one list, so a ticked button cannot silently vanish
-pub const ISLAND_MENU_ACTIONS: [&str; 18] = [
+pub const ISLAND_MENU_ACTIONS: [&str; 20] = [
     "main",
     "diagnostics",
     "settings",
@@ -2028,6 +2028,8 @@ pub const ISLAND_MENU_ACTIONS: [&str; 18] = [
     "processes",
     "flyout",
     "eq_next",
+    "noise_cycle",
+    "low_latency",
     "mic_toggle",
     "disconnect",
     "reconnect",
@@ -3742,6 +3744,10 @@ pub enum Method {
     /// Errors stream.no_multipoint (not offered).
     #[serde(rename = "stream.set_multipoint")]
     StreamSetMultipoint { on: bool },
+    /// Wakes the active earbuds status monitor (e.g. read-only iSUPER BLE
+    /// monitor) to re-scan and retry GATT immediately -> null.
+    #[serde(rename = "stream.refresh_buds")]
+    StreamRefreshBuds,
     /// Restarts the A2DP stream that streams (AVDTP Suspend and Start, about
     /// 50 ms of silence): headphones that grew their playout buffer start it
     /// from scratch, without the delay they added -> null. Error

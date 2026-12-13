@@ -37,7 +37,7 @@ fn saved_keys(h: &Harness) -> Value {
     h.calls("settings.set").last().map(|p| p["settings"]["hotkeys"].clone()).expect("settings were saved")
 }
 
-fn recording(view: &Entity<Settings>, cx: &TestAppContext) -> Option<HotkeyAction> {
+fn recording(view: &Entity<Settings>, cx: &TestAppContext) -> Option<RecordTarget> {
     cx.read(|cx| view.read(cx).recording)
 }
 
@@ -45,11 +45,11 @@ fn recording(view: &Entity<Settings>, cx: &TestAppContext) -> Option<HotkeyActio
 fn a_row_records_the_shortcut_pressed(cx: &mut TestAppContext) {
     let (mut h, w, view) = open(cx, json!({"resync": "ctrl+alt+r"}));
     click(&mut h, cx, w, "key-noise_cycle");
-    assert_eq!(recording(&view, cx), Some(HotkeyAction::NoiseCycle));
+    assert_eq!(recording(&view, cx), Some(RecordTarget::Hotkey(HotkeyAction::NoiseCycle)));
     // No modifier, or a key a shortcut cannot end with: still waiting
     h.key(cx, w, "n");
     h.key(cx, w, "ctrl-tab");
-    assert_eq!(recording(&view, cx), Some(HotkeyAction::NoiseCycle));
+    assert_eq!(recording(&view, cx), Some(RecordTarget::Hotkey(HotkeyAction::NoiseCycle)));
     assert!(h.calls("settings.set").is_empty());
     h.key(cx, w, "shift-alt-n");
     assert_eq!(recording(&view, cx), None);
@@ -80,9 +80,27 @@ fn the_remove_button_clears_the_row(cx: &mut TestAppContext) {
 fn another_tab_ends_the_recording(cx: &mut TestAppContext) {
     let (mut h, w, view) = open(cx, json!({}));
     click(&mut h, cx, w, "key-resync");
-    assert_eq!(recording(&view, cx), Some(HotkeyAction::Resync));
+    assert_eq!(recording(&view, cx), Some(RecordTarget::Hotkey(HotkeyAction::Resync)));
     select(&mut h, cx, &view, Tab::General);
     assert_eq!(recording(&view, cx), None);
+}
+
+#[gpui_kit::test]
+fn island_hotkey_records_and_clears(cx: &mut TestAppContext) {
+    let mut s = snapshot();
+    s["settings"]["island_enabled"] = json!(true);
+    let mut h = Harness::start(cx, s);
+    let (w, view) = h.open_sized(cx, (1000., 2400.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+    h.settle(cx);
+    click(&mut h, cx, w, "island-summon-key");
+    assert_eq!(recording(&view, cx), Some(RecordTarget::Island));
+    h.key(cx, w, "ctrl-alt-k");
+    assert_eq!(recording(&view, cx), None);
+    let saved = h.calls("settings.set").last().map(|p| p["settings"]["island_hotkey"].clone()).unwrap();
+    assert_eq!(saved, json!("ctrl+alt+k"));
+    click(&mut h, cx, w, "island-summon-key-clear");
+    let cleared = h.calls("settings.set").last().map(|p| p["settings"]["island_hotkey"].clone()).unwrap();
+    assert_eq!(cleared, json!(""));
 }
 
 #[gpui_kit::test]

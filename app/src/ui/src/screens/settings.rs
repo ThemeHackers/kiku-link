@@ -54,7 +54,7 @@ const ISLAND_METRICS: [(&str, &str); 6] = [
 
 /// Every button the island's menu can hold, and their labels (the menu
 /// shows the chosen ones)
-const ISLAND_MENU_BUTTONS: [(&str, &str); 18] = [
+const ISLAND_MENU_BUTTONS: [(&str, &str); 20] = [
     ("main", "island.menu_main"),
     ("diagnostics", "island.menu_diagnostics"),
     ("settings", "island.menu_settings"),
@@ -63,6 +63,8 @@ const ISLAND_MENU_BUTTONS: [(&str, &str); 18] = [
     ("processes", "island.menu_processes"),
     ("flyout", "island.menu_flyout"),
     ("eq_next", "island.menu_eq_cycle"),
+    ("noise_cycle", "island.menu_noise_cycle"),
+    ("low_latency", "island.menu_low_latency"),
     ("mic_toggle", "island.menu_mute_mic"),
     ("disconnect", "island.menu_disconnect"),
     ("reconnect", "island.menu_reconnect"),
@@ -239,42 +241,10 @@ fn eq_preset_label(preset: u32) -> String {
     }
 }
 
-/// "ctrl+alt+r" as shown: "Ctrl+Alt+R"
-fn key_label(spec: &str) -> String {
-    spec.split('+')
-        .map(|p| match p.trim().to_ascii_lowercase().as_str() {
-            "ctrl" | "control" => "Ctrl".to_owned(),
-            "alt" => "Alt".to_owned(),
-            "shift" => "Shift".to_owned(),
-            "win" => "Win".to_owned(),
-            key => key.to_ascii_uppercase(),
-        })
-        .collect::<Vec<_>>()
-        .join("+")
-}
-
-fn island_hotkey_choice(s: &CoreSettings, cx: &App) -> impl IntoElement {
-    const DEFAULTS: &[&str] = &["ctrl+alt+i", "ctrl+shift+i", "ctrl+alt+f12"];
-    let current = s.island_hotkey.as_str();
-    let mut keys: Vec<&str> = DEFAULTS.to_vec();
-    if !current.is_empty() && !keys.contains(&current) {
-        keys.push(current);
-    }
-    let mut choices = vec![Choice::new(String::new(), t("ui.settings.resync_key_none"))];
-    choices.extend(keys.into_iter().map(|k| Choice::new(k.to_owned(), key_label(k))));
-    let title = t("ui.settings.island_hotkey");
-    let error = shortcut_keys::island_conflict_action(&s.hotkeys, current)
-        .map(|a| SharedString::from(t!("ui.settings.key_in_use_here", shortcut_keys::action_label(a))));
-    ui::field(
-        title.clone(),
-        Some(t("ui.settings.island_hotkey_hint").into()),
-        error,
-        ui::select_labelled("island-summon-key", title, &s.island_hotkey, choices, false, move |v: &String, _, cx| {
-            let v = v.clone();
-            app::save_settings(move |s| s.island_hotkey = v, cx);
-        }),
-        cx,
-    )
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecordTarget {
+    Hotkey(HotkeyAction),
+    Island,
 }
 
 /// A tab of Settings
@@ -608,8 +578,8 @@ pub struct Settings {
     opacity_pending: Option<u8>,
     _subs: Vec<Subscription>,
     tab: Tab,
-    /// Shortcut keys: the row that waits for a key press
-    recording: Option<HotkeyAction>,
+    /// Shortcut keys or island summon key waiting for a key press
+    recording: Option<RecordTarget>,
     /// Takes the key press while a row records
     key_focus: FocusHandle,
 }
@@ -732,7 +702,7 @@ impl Settings {
     /// A key pressed while a shortcut row records: Esc ends the recording, a
     /// shortcut is saved, any other key is ignored
     fn on_record_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(action) = self.recording else { return };
+        let Some(target) = self.recording else { return };
         cx.stop_propagation();
         let k = &e.keystroke;
         let m = &k.modifiers;
@@ -745,11 +715,56 @@ impl Settings {
         self.recording = None;
         cx.notify();
         app::save_settings(
-            move |s| {
-                s.hotkeys.insert(action.as_str().to_owned(), spec);
+            move |s| match target {
+                RecordTarget::Hotkey(action) => {
+                    s.hotkeys.insert(action.as_str().to_owned(), spec);
+                }
+                RecordTarget::Island => {
+                    s.island_hotkey = spec;
+                }
             },
             cx,
         );
+    }
+
+    fn island_hotkey_row(&self, s: &CoreSettings, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let saved = Some(s.island_hotkey.as_str()).filter(|k| !k.trim().is_empty());
+        let recording = self.recording == Some(RecordTarget::Island);
+        let (label, kind) = match saved {
+            _ if recording => (t("ui.settings.key_recording"), ButtonKind::Strong),
+            Some(k) => (shortcut_keys::key_label(k), ButtonKind::Default),
+            None => (t("ui.settings.key_set"), ButtonKind::Default),
+        };
+        let record = ui::button("island-summon-key", label, kind).on_click(cx.listener(move |this, _, window, cx| {
+            this.recording =
+                if this.recording == Some(RecordTarget::Island) { None } else { Some(RecordTarget::Island) };
+            this.key_focus.focus(window, cx);
+            cx.notify();
+        }));
+        let clear = saved.filter(|_| !recording).map(|_| {
+            ui::icon_button("island-summon-key-clear", IconName::Dismiss, t("ui.settings.key_clear")).on_click(
+                |_, _, cx| {
+                    app::save_settings(|s| s.island_hotkey.clear(), cx);
+                },
+            )
+        });
+        let hint = if recording { t("ui.settings.key_recording_hint") } else { t("ui.settings.island_hotkey_hint") };
+        let error = if recording || saved.is_none() {
+            None
+        } else {
+            shortcut_keys::island_conflict_action(&s.hotkeys, &s.island_hotkey)
+                .map(|a| SharedString::from(t!("ui.settings.key_in_use_here", shortcut_keys::action_label(a))))
+        };
+        ui::field(
+            t("ui.settings.island_hotkey"),
+            Some(hint.into()),
+            error,
+            ui::inline().flex_nowrap().child(record).map(|d| match clear {
+                Some(c) => d.child(c),
+                None => d.child(div().flex_none().w(px(30.))),
+            }),
+            cx,
+        )
     }
 
     /// One shortcut row: the key (a click records another), the button
@@ -763,7 +778,7 @@ impl Settings {
     ) -> impl IntoElement + use<> {
         let name = action.as_str();
         let saved = s.hotkeys.get(name).filter(|k| !k.is_empty());
-        let recording = self.recording == Some(action);
+        let recording = self.recording == Some(RecordTarget::Hotkey(action));
         let (label, kind) = match saved {
             _ if recording => (t("ui.settings.key_recording"), ButtonKind::Strong),
             Some(k) => (shortcut_keys::key_label(k), ButtonKind::Default),
@@ -771,7 +786,8 @@ impl Settings {
         };
         let record = ui::button(SharedString::from(format!("key-{name}")), label, kind).on_click(cx.listener(
             move |this, _, window, cx| {
-                this.recording = if this.recording == Some(action) { None } else { Some(action) };
+                let target = RecordTarget::Hotkey(action);
+                this.recording = if this.recording == Some(target) { None } else { Some(target) };
                 this.key_focus.focus(window, cx);
                 cx.notify();
             },
@@ -969,7 +985,7 @@ impl Settings {
 
     /// The KikuLink Island: on or off, what it shows, and back to the top
     /// center
-    fn island_choice(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+    fn island_choice(&self, s: &CoreSettings, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let preset = island_preset(&s.island_metrics).to_owned();
         let preset_choices = vec![
             Choice::new("minimal".to_owned(), t("ui.settings.island_preset_minimal")),
@@ -1133,7 +1149,7 @@ impl Settings {
                     div().flex().flex_wrap().gap(theme::S2).children(menu_checks),
                     cx,
                 ))
-                .child(island_hotkey_choice(s, cx))
+                .child(self.island_hotkey_row(s, cx))
                 .child(
                     ui::setting_row(cx)
                         .child(ui::label_hint(
@@ -1653,10 +1669,7 @@ impl Settings {
         let (noise, general): (Vec<HotkeyAction>, Vec<HotkeyAction>) = HotkeyAction::ALL
             .into_iter()
             .partition(|a| matches!(a, HotkeyAction::NoiseCycle) || a.noise_mode().is_some());
-        let mut section = ui::section(t("ui.settings.shortcuts"), None, cx)
-            .id("shortcut-keys")
-            .track_focus(&self.key_focus)
-            .on_key_down(cx.listener(Self::on_record_key));
+        let mut section = ui::section(t("ui.settings.shortcuts"), None, cx).id("shortcut-keys");
         for a in general {
             section = section.child(self.shortcut_row(a, s, failed, cx));
         }
@@ -2234,7 +2247,13 @@ impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
         let tabs = Tab::ALL.into_iter().map(|tab| Choice::new(tab, tab.name()).icon(tab.icon())).collect();
-        let panel = div().flex().flex_col().gap(theme::S4);
+        let panel = div()
+            .id("settings-panel")
+            .track_focus(&self.key_focus)
+            .on_key_down(cx.listener(Self::on_record_key))
+            .flex()
+            .flex_col()
+            .gap(theme::S4);
         let panel = match self.tab {
             Tab::General => panel
                 .child(self.appearance(&snap.settings, window, cx))

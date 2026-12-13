@@ -10,8 +10,9 @@ use ipc::ErrorInfo;
 use serde_json::Value;
 use tokio::sync::oneshot;
 pub use ui_host::lm_studio::{
-    ChatReply as LmStudioReply, ChatRequest as LmStudioRequest, DEFAULT_BASE_URL as LM_STUDIO_DEFAULT_URL,
-    LLAMA_CPP_BASE_URL, LmStudioError, OLLAMA_BASE_URL,
+    ChatReply as LmStudioReply, ChatRequest as LmStudioRequest, ChatStream as LmStudioStream,
+    ChatStreamCancel as LmStudioStreamCancel, ChatStreamEvent as LmStudioStreamEvent,
+    DEFAULT_BASE_URL as LM_STUDIO_DEFAULT_URL, LLAMA_CPP_BASE_URL, LmStudioError, OLLAMA_BASE_URL,
 };
 use ui_host::service::{Outcome, Route};
 use ui_host::uninstall::{UninstallOutcome as HostUninstallOutcome, UninstallPlan as HostUninstallPlan};
@@ -350,6 +351,15 @@ pub fn lm_studio_chat(req: LmStudioRequest, cx: &App) -> Task<Result<LmStudioRep
     cx.background_spawn(async move {
         rx.await.unwrap_or_else(|_| Err(LmStudioError::Unreachable("request cancelled".into())))
     })
+}
+
+/// Sends a streaming chat completion request (`POST /v1/chat/completions`, `stream: true`).
+pub fn lm_studio_chat_stream(req: LmStudioRequest) -> LmStudioStream {
+    #[cfg(test)]
+    if let Some(mock) = CHAT_MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return ui_host::lm_studio::mock_stream(mock(&req));
+    }
+    ui_host::lm_studio::chat_stream(req)
 }
 
 /// Fetches (or loads cached) AutoEq `results/INDEX.md` catalog markdown.

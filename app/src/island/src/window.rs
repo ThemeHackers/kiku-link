@@ -271,7 +271,7 @@ fn menu_height(rows: usize) -> f32 {
 
 /// Every button the action menu can hold (Settings.island_menu picks
 /// which of them, in which order — this catalog is all of them)
-pub const MENU_CATALOG: [&str; 18] = [
+pub const MENU_CATALOG: [&str; 20] = [
     "main",
     "diagnostics",
     "settings",
@@ -280,6 +280,8 @@ pub const MENU_CATALOG: [&str; 18] = [
     "processes",
     "flyout",
     "eq_next",
+    "noise_cycle",
+    "low_latency",
     "mic_toggle",
     "disconnect",
     "reconnect",
@@ -312,6 +314,9 @@ fn menu_visible_when(id: &str, state: StreamState, developer: bool) -> bool {
         "mic_toggle" | "disconnect" => {
             matches!(state, StreamState::Streaming | StreamState::Connecting | StreamState::Reconnecting)
         }
+        "noise_cycle" | "low_latency" => {
+            matches!(state, StreamState::Streaming | StreamState::Reconnecting)
+        }
         "reconnect" => matches!(state, StreamState::Idle | StreamState::Error),
         "resync" => matches!(state, StreamState::Streaming | StreamState::Reconnecting),
         "peek_toggle" | "island_top" | "restart_island" | "diagnostics" | "processes" => developer,
@@ -338,7 +343,19 @@ fn visible_menu(ids: &[String], state: StreamState, developer: bool) -> Vec<&'st
 /// renders them; the card's height counts them)
 pub fn menu_actions(cx: &App) -> Vec<&'static str> {
     match crate::state::snapshot(cx) {
-        Some(s) => visible_menu(&s.settings.island_menu, s.stream.state, s.settings.developer_mode),
+        Some(s) => {
+            let buds = s.stream.buds.as_ref();
+            let can_noise = buds.is_some_and(|b| !b.read_only && b.noise_modes.len() >= 2);
+            let can_ll = buds.is_some_and(|b| !b.read_only && b.low_latency.is_some());
+            visible_menu(&s.settings.island_menu, s.stream.state, s.settings.developer_mode)
+                .into_iter()
+                .filter(|id| match *id {
+                    "noise_cycle" => can_noise,
+                    "low_latency" => can_ll,
+                    _ => true,
+                })
+                .collect()
+        }
         None => DEFAULT_MENU.to_vec(),
     }
 }
@@ -402,11 +419,10 @@ fn static_lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The summon hotkey (Settings.island_hotkey) as last attempted, and its
-/// registration: sync runs on every core update, so re-registering would
-/// churn the hotkey thread; a spec that failed (another program holds the
-/// combination) is not retried until the setting changes
-static SUMMON_SPEC: Mutex<String> = Mutex::new(String::new());
+/// The summon hotkey (Settings.island_hotkey) as last attempted together with
+/// `Settings.hotkeys` (so clearing a conflicting global shortcut retries
+/// registration right away), plus the active hotkey registration handle.
+static SUMMON_ATTEMPT: Mutex<Option<(String, std::collections::BTreeMap<String, String>)>> = Mutex::new(None);
 static SUMMON_HOTKEY: Mutex<Option<win_sys::hotkey::Hotkey>> = Mutex::new(None);
 static SUMMON_TX: Mutex<Option<std::sync::mpsc::Sender<()>>> = Mutex::new(None);
 static SUMMON_RX: Mutex<Option<std::sync::mpsc::Receiver<()>>> = Mutex::new(None);
@@ -418,12 +434,14 @@ static SUMMON_LOOP: std::sync::Once = std::sync::Once::new();
 fn register_summon_hotkey(settings: &Settings, cx: &mut App) {
     // A disabled island has no summon key (and no window for it to open)
     let spec = if settings.island_enabled { settings.island_hotkey.trim().to_owned() } else { String::new() };
+    let attempt_key = (spec.clone(), settings.hotkeys.clone());
     {
-        let mut attempted = static_lock(&SUMMON_SPEC);
-        if *attempted == spec {
+        let registered = static_lock(&SUMMON_HOTKEY).is_some();
+        let mut attempted = static_lock(&SUMMON_ATTEMPT);
+        if attempted.as_ref() == Some(&attempt_key) && (registered || spec.is_empty()) {
             return;
         }
-        *attempted = spec.clone();
+        *attempted = Some(attempt_key);
     }
     // Dropping the handle unregisters the old combination
     *static_lock(&SUMMON_HOTKEY) = None;
@@ -908,6 +926,8 @@ pub fn run_action(id: &str, cx: &mut App) {
         "reconnect" => crate::state::request_stream_start(cx),
         "resync" => crate::state::request_resync(cx),
         "eq_next" => crate::state::cycle_eq_preset(cx),
+        "noise_cycle" => crate::state::cycle_noise_control(cx),
+        "low_latency" => crate::state::toggle_low_latency(cx),
         "volume_mixer" => crate::state::save_settings(|s| s.volume_mixer = !s.volume_mixer, cx),
         "peek_toggle" => crate::state::save_settings(|s| s.island_peek = !s.island_peek, cx),
         "island_top" => crate::state::save_settings(
@@ -1268,6 +1288,7 @@ pub fn summon(cx: &mut App) {
             i.last_peek = Some(now);
             i.expanded_at = Some(now);
             i.peeking = true;
+            i.expanded = true;
             i.peek_seq = i.peek_seq.wrapping_add(1);
             Summon::Open(i.peek_seq)
         }
@@ -2062,5 +2083,20 @@ mod tests {
         assert!(seen_activity(Some(Streaming), "LDAC", Reconnecting, "LDAC"));
         // The codec is empty while the stream hands over: not a change
         assert!(!seen_activity(Some(Streaming), "LDAC", Streaming, ""));
+    }
+
+    #[test]
+    fn summon_marks_island_both_expanded_and_peeking() {
+        let app = gpui_kit::TestAppContext::single();
+        app.update(|cx| {
+            let i = super::island(cx);
+            i.enabled = true;
+            i.expanded = false;
+            i.peeking = false;
+            super::summon(cx);
+            let after = super::island(cx);
+            assert!(after.expanded, "summon must expand the island");
+            assert!(after.peeking, "summon must mark peeking for timed auto-fold");
+        });
     }
 }

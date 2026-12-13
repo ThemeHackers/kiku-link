@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s 秒",
   "ui.volume_ramp.start_level": "開始レベル",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "接続時に小さく開始"
+  "ui.volume_ramp.arm_on_connect": "接続時に小さく開始",
+  "island.menu_noise_cycle": "ノイズ制御を切り替え",
+  "ai.analyzing_elapsed": "分析中… (%u 秒)",
+  "ai.cancel": "停止",
+  "ai.cancelled": "分析を停止しました。",
+  "ui.home.bud_retry_gatt": "状態を再取得",
+  "ui.home.bud_beacon_hint": "現在ビーコンの電池残量のみ表示中です。クリックで再取得します。",
+  "ui.home.secondary_restart": "再起動",
+  "ui.dev.verify_pass": "合格",
+  "ui.dev.verify_fail": "不合格",
+  "ui.dev.verify_primary_idle": "メイン: 待機中",
+  "ui.dev.verify_primary_line": "メイン: %s | %s (%u kbps) | アダプタ: %s",
+  "ui.dev.verify_secondary_line": "サブ [%s]: %s (%s) | %s (%u kbps) | %s | 音量 %u%%",
+  "ui.dev.afh_bench_auto": "AFH: 自動",
+  "ui.dev.afh_bench_blend": "AFH: Blend 中",
+  "ui.dev.afh_bench_left": "%s (残り %u 秒)",
+  "ui.dev.afh_bench_metrics": "サンプル: %u | 平均待機: %s ms | 最大: %s ms | 欠損: %u | キュー深度: %s"
 }

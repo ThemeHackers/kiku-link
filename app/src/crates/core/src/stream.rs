@@ -3111,9 +3111,8 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
 
     // iSUPER / QCY / Wuqi earbuds: strictly read-only 3-layer status monitor
     // (beacon fallback + BLE GATT 0000A001 + event-driven 1002 notifications).
-    // Developer mode only until verified end-to-end on real earbuds.
     let isuper_mode = vendor::mode(vendor::ISUPER);
-    let isuper = if !stopped() && inner.developer() {
+    let isuper = if !stopped() {
         let recs = records.get(&host, req.device);
         let wuqi_sdp = recs.is_some_and(vendor::isuper::lists_wuqi_service);
         let has_device_id = recs.and_then(bt_host::device_id).is_some();

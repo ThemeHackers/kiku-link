@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s с",
   "ui.volume_ramp.start_level": "Початковий рівень",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "Тихий старт при підключенні"
+  "ui.volume_ramp.arm_on_connect": "Тихий старт при підключенні",
+  "island.menu_noise_cycle": "Перемкнути шумозаглушення",
+  "ai.analyzing_elapsed": "Аналіз… (%u с)",
+  "ai.cancel": "Зупинити",
+  "ai.cancelled": "Аналіз зупинено.",
+  "ui.home.bud_retry_gatt": "Оновити статус",
+  "ui.home.bud_beacon_hint": "Поки видно лише заряд з маяка BLE. Натисніть для повторного запиту.",
+  "ui.home.secondary_restart": "Перезапустити",
+  "ui.dev.verify_pass": "Пройдено",
+  "ui.dev.verify_fail": "Помилка",
+  "ui.dev.verify_primary_idle": "Основний: очікування",
+  "ui.dev.verify_primary_line": "Основний: %s | %s (%u kbps) | Адаптер: %s",
+  "ui.dev.verify_secondary_line": "Додатковий [%s]: %s на %s | %s (%u kbps) | %s | Гучність %u%%",
+  "ui.dev.afh_bench_auto": "AFH: Авто",
+  "ui.dev.afh_bench_blend": "AFH: Blend Середній",
+  "ui.dev.afh_bench_left": "%s (залишилося %u с)",
+  "ui.dev.afh_bench_metrics": "Вибірка: %u | Сер. очік.: %s мс | Макс: %s мс | Втрати: %u | Черга: %s"
 }

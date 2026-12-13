@@ -2583,5 +2583,21 @@
   "ui.mic_side": "เอียร์บัดสำหรับไมโครโฟน",
   "ui.mic_side_auto": "อัตโนมัติ",
   "ui.mic_side_left": "ซ้าย",
-  "ui.mic_side_right": "ขวา"
+  "ui.mic_side_right": "ขวา",
+  "island.menu_noise_cycle": "สลับโหมดตัดเสียงรบกวน",
+  "ai.analyzing_elapsed": "กำลังวิเคราะห์… (%u วินาที)",
+  "ai.cancel": "หยุด",
+  "ai.cancelled": "หยุดการวิเคราะห์แล้ว",
+  "ui.home.bud_retry_gatt": "ลองอ่านสถานะใหม่",
+  "ui.home.bud_beacon_hint": "ตอนนี้รับได้เฉพาะแบตจากสัญญาณ BLE คลิกเพื่อลองอ่านสถานะหูฟังทั้งหมดใหม่",
+  "ui.home.secondary_restart": "รีสตาร์ต",
+  "ui.dev.verify_pass": "ผ่าน",
+  "ui.dev.verify_fail": "ไม่ผ่าน",
+  "ui.dev.verify_primary_idle": "สตรีมหลัก: ไม่ได้เชื่อมต่อ",
+  "ui.dev.verify_primary_line": "สตรีมหลัก: %s | %s (%u kbps) | อะแดปเตอร์: %s",
+  "ui.dev.verify_secondary_line": "สตรีมรอง [%s]: %s บน %s | %s (%u kbps) | %s | เสียง %u%%",
+  "ui.dev.afh_bench_auto": "AFH: อัตโนมัติ",
+  "ui.dev.afh_bench_blend": "AFH: Blend ระดับกลาง",
+  "ui.dev.afh_bench_left": "%s (เหลือ %u วินาที)",
+  "ui.dev.afh_bench_metrics": "ตัวอย่าง: %u | รอเฉลี่ย: %s ms | สูงสุด: %s ms | หลุด: %u | ความลึกคิว: %s"
 }

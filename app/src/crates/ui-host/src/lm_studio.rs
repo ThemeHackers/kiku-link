@@ -7,10 +7,12 @@
 //! loopback addresses (`127.0.0.1`, `localhost`, `::1`).
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 /// Default LM Studio local server base URL
 pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:1234";
@@ -210,6 +212,188 @@ struct OpenAiReplyMessage {
 }
 
 #[derive(Deserialize)]
+struct OpenAiStreamResponse {
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    choices: Vec<OpenAiStreamChoice>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiStreamChoice {
+    #[serde(default)]
+    delta: OpenAiReplyMessage,
+}
+
+/// Event emitted while streaming a chat completion from LM Studio (`stream: true`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatStreamEvent {
+    Delta { model: Option<String>, text: String },
+    Done(ChatReply),
+    Error(LmStudioError),
+}
+
+/// Cancellation handle for an in-flight streaming request; dropping it cancels the stream.
+pub struct ChatStreamCancel {
+    cancelled: Arc<AtomicBool>,
+    abort: Option<tokio::task::AbortHandle>,
+}
+
+impl ChatStreamCancel {
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        if let Some(abort) = &self.abort {
+            abort.abort();
+        }
+    }
+}
+
+impl Drop for ChatStreamCancel {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+/// Handle returned by [`chat_stream`] yielding incremental SSE events until completion.
+pub struct ChatStream {
+    cancel: ChatStreamCancel,
+    rx: mpsc::UnboundedReceiver<ChatStreamEvent>,
+}
+
+impl ChatStream {
+    /// Splits this stream into its drop-to-cancel guard and event receiver.
+    pub fn into_parts(self) -> (ChatStreamCancel, mpsc::UnboundedReceiver<ChatStreamEvent>) {
+        (self.cancel, self.rx)
+    }
+}
+
+/// Constructs an immediate single-shot [`ChatStream`] (used by UI test mocks).
+pub fn mock_stream(outcome: Result<ChatReply, LmStudioError>) -> ChatStream {
+    let (tx, rx) = mpsc::unbounded_channel();
+    match outcome {
+        Ok(reply) => {
+            let _ = tx.send(ChatStreamEvent::Done(reply));
+        }
+        Err(err) => {
+            let _ = tx.send(ChatStreamEvent::Error(err));
+        }
+    }
+    ChatStream { cancel: ChatStreamCancel { cancelled: Arc::new(AtomicBool::new(false)), abort: None }, rx }
+}
+
+/// Incremental `<think>...</think>` stripper for streamed token deltas.
+#[derive(Default)]
+struct ThinkStreamFilter {
+    in_think: bool,
+    pending: String,
+    emitted_any: bool,
+}
+
+impl ThinkStreamFilter {
+    fn trailing_partial_len(text: &str, tag: &str) -> usize {
+        let max = text.len().min(tag.len().saturating_sub(1));
+        for len in (1..=max).rev() {
+            if let Some(tail) = text.get(text.len() - len..)
+                && tag.starts_with(tail)
+            {
+                return len;
+            }
+        }
+        0
+    }
+
+    fn push(&mut self, chunk: &str) -> String {
+        self.pending.push_str(chunk);
+        let mut out = String::new();
+        loop {
+            if !self.in_think {
+                if let Some(at) = self.pending.find("<think>") {
+                    out.push_str(&self.pending[..at]);
+                    self.pending.drain(..at + "<think>".len());
+                    self.in_think = true;
+                    continue;
+                }
+                let keep = Self::trailing_partial_len(&self.pending, "<think>");
+                let emit_end = self.pending.len() - keep;
+                if emit_end > 0 {
+                    out.push_str(&self.pending[..emit_end]);
+                    self.pending.drain(..emit_end);
+                }
+                break;
+            } else {
+                if let Some(at) = self.pending.find("</think>") {
+                    self.pending.drain(..at + "</think>".len());
+                    self.in_think = false;
+                    continue;
+                }
+                let keep = Self::trailing_partial_len(&self.pending, "</think>");
+                let drop_end = self.pending.len() - keep;
+                if drop_end > 0 {
+                    self.pending.drain(..drop_end);
+                }
+                break;
+            }
+        }
+        if !self.emitted_any && !out.is_empty() {
+            let trimmed = out.trim_start();
+            if trimmed.is_empty() {
+                return String::new();
+            }
+            if trimmed.len() != out.len() {
+                out = trimmed.to_owned();
+            }
+            self.emitted_any = true;
+        }
+        out
+    }
+
+    fn finish(&mut self) -> String {
+        if self.in_think || self.pending.is_empty() {
+            self.pending.clear();
+            return String::new();
+        }
+        let mut tail = std::mem::take(&mut self.pending);
+        if !self.emitted_any {
+            tail = tail.trim_start().to_owned();
+        }
+        tail.trim_end().to_owned()
+    }
+}
+
+enum SseLine {
+    Delta { model: Option<String>, content: String, reasoning: String },
+    Done,
+}
+
+fn parse_sse_data_line(line: &str) -> Result<Option<SseLine>, LmStudioError> {
+    let trimmed = line.trim();
+    let Some(payload) = trimmed.strip_prefix("data:") else {
+        return Ok(None);
+    };
+    let payload = payload.trim();
+    if payload.is_empty() {
+        return Ok(None);
+    }
+    if payload == "[DONE]" {
+        return Ok(Some(SseLine::Done));
+    }
+    let chunk: OpenAiStreamResponse =
+        serde_json::from_str(payload).map_err(|e| LmStudioError::BadResponse(e.to_string()))?;
+    let model = chunk.model.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty());
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    if let Some(choice) = chunk.choices.into_iter().next() {
+        if let Some(c) = choice.delta.content {
+            content = c;
+        }
+        if let Some(r) = choice.delta.reasoning_content {
+            reasoning = r;
+        }
+    }
+    Ok(Some(SseLine::Delta { model, content, reasoning }))
+}
+
+#[derive(Deserialize)]
 struct OpenAiErrorEnvelope {
     error: OpenAiErrorBody,
 }
@@ -371,6 +555,203 @@ async fn chat_async(req: ChatRequest) -> Result<ChatReply, LmStudioError> {
     parse_chat_json(&body, &model)
 }
 
+async fn chat_stream_async(req: ChatRequest, tx: &mpsc::UnboundedSender<ChatStreamEvent>, cancelled: &AtomicBool) {
+    let base = match normalize_base_url(&req.base_url) {
+        Ok(b) => b,
+        Err(e) => {
+            let _ = tx.send(ChatStreamEvent::Error(e));
+            return;
+        }
+    };
+    let model = {
+        let trimmed = req.model.trim();
+        if !trimmed.is_empty() {
+            trimmed.to_owned()
+        } else {
+            match fetch_models_async(&base, &req.api_key).await {
+                Ok(models) => match pick_default_model(&models) {
+                    Some(m) => m,
+                    None => {
+                        let _ = tx.send(ChatStreamEvent::Error(LmStudioError::NoModelLoaded));
+                        return;
+                    }
+                },
+                Err(e) => {
+                    let _ = tx.send(ChatStreamEvent::Error(e));
+                    return;
+                }
+            }
+        }
+    };
+    if cancelled.load(Ordering::Acquire) {
+        return;
+    }
+
+    let client = match build_client(&base, CHAT_TIMEOUT) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = tx.send(ChatStreamEvent::Error(e));
+            return;
+        }
+    };
+    let url = format!("{base}/v1/chat/completions");
+    let payload = OpenAiChatRequest {
+        model: &model,
+        messages: [
+            OpenAiMessage { role: "system", content: &req.system },
+            OpenAiMessage { role: "user", content: &req.user },
+        ],
+        temperature: req.temperature,
+        max_tokens: req.max_tokens,
+        stream: true,
+    };
+    let json = match serde_json::to_string(&payload) {
+        Ok(j) => j,
+        Err(e) => {
+            let _ = tx.send(ChatStreamEvent::Error(LmStudioError::BadResponse(e.to_string())));
+            return;
+        }
+    };
+    let token = normalize_api_key(&req.api_key);
+    let mut http_req = client.post(&url).header(reqwest::header::CONTENT_TYPE, "application/json");
+    if !token.is_empty() {
+        http_req = http_req.header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let mut resp = match http_req.body(json).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = tx.send(ChatStreamEvent::Error(LmStudioError::Unreachable(e.to_string())));
+            return;
+        }
+    };
+    let status = resp.status();
+    if !status.is_success() {
+        let err = match read_capped(resp).await {
+            Ok(body) => extract_error_detail(status.as_u16(), &body),
+            Err(e) => e,
+        };
+        let _ = tx.send(ChatStreamEvent::Error(err));
+        return;
+    }
+    // Fall back cleanly if an OpenAI-compatible server ignores `stream: true` and returns JSON.
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if content_type.contains("application/json") {
+        let outcome = match read_capped(resp).await {
+            Ok(body) => parse_chat_json(&body, &model),
+            Err(e) => Err(e),
+        };
+        match outcome {
+            Ok(reply) => {
+                let _ = tx.send(ChatStreamEvent::Done(reply));
+            }
+            Err(e) => {
+                let _ = tx.send(ChatStreamEvent::Error(e));
+            }
+        }
+        return;
+    }
+
+    let mut raw_buf: Vec<u8> = Vec::new();
+    let mut total_bytes = 0usize;
+    let mut resolved_model = model;
+    let mut filter = ThinkStreamFilter::default();
+    let mut visible_acc = String::new();
+    let mut raw_acc = String::new();
+    let mut saw_done = false;
+
+    loop {
+        if cancelled.load(Ordering::Acquire) {
+            return;
+        }
+        let chunk = match resp.chunk().await {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(e) => {
+                let _ = tx.send(ChatStreamEvent::Error(LmStudioError::BadResponse(e.to_string())));
+                return;
+            }
+        };
+        total_bytes = total_bytes.saturating_add(chunk.len());
+        if total_bytes > MAX_BODY_BYTES {
+            let _ = tx.send(ChatStreamEvent::Error(LmStudioError::BadResponse("response larger than 2 MiB".into())));
+            return;
+        }
+        raw_buf.extend_from_slice(&chunk);
+        while let Some(nl) = raw_buf.iter().position(|&b| b == b'\n') {
+            let mut line_bytes: Vec<u8> = raw_buf.drain(..=nl).collect();
+            while matches!(line_bytes.last(), Some(b'\n' | b'\r')) {
+                line_bytes.pop();
+            }
+            let line = String::from_utf8_lossy(&line_bytes);
+            match parse_sse_data_line(&line) {
+                Ok(Some(SseLine::Done)) => {
+                    saw_done = true;
+                    break;
+                }
+                Ok(Some(SseLine::Delta { model: m, content, reasoning })) => {
+                    if let Some(m) = m {
+                        resolved_model = m;
+                    }
+                    if !content.is_empty() {
+                        raw_acc.push_str(&content);
+                        let delta = filter.push(&content);
+                        if !delta.is_empty() {
+                            visible_acc.push_str(&delta);
+                            let _ =
+                                tx.send(ChatStreamEvent::Delta { model: Some(resolved_model.clone()), text: delta });
+                        }
+                    } else if !reasoning.is_empty() {
+                        raw_acc.push_str(&reasoning);
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = tx.send(ChatStreamEvent::Error(e));
+                    return;
+                }
+            }
+        }
+        if saw_done {
+            break;
+        }
+    }
+
+    if !raw_buf.is_empty() {
+        let line = String::from_utf8_lossy(&raw_buf);
+        if let Ok(Some(SseLine::Delta { model: m, content, reasoning })) = parse_sse_data_line(&line) {
+            if let Some(m) = m {
+                resolved_model = m;
+            }
+            if !content.is_empty() {
+                raw_acc.push_str(&content);
+                let delta = filter.push(&content);
+                if !delta.is_empty() {
+                    visible_acc.push_str(&delta);
+                }
+            } else if !reasoning.is_empty() {
+                raw_acc.push_str(&reasoning);
+            }
+        }
+    }
+
+    let tail = filter.finish();
+    if !tail.is_empty() {
+        visible_acc.push_str(&tail);
+    }
+    let content =
+        if !visible_acc.trim().is_empty() { visible_acc.trim().to_owned() } else { strip_think_tags(&raw_acc) };
+    if content.is_empty() {
+        let _ = tx.send(ChatStreamEvent::Error(LmStudioError::EmptyReply));
+        return;
+    }
+    let _ = tx.send(ChatStreamEvent::Done(ChatReply { model: resolved_model, content }));
+}
+
 /// Fetches the list of models loaded in an OpenAI-compatible server (`GET /v1/models`).
 pub fn list_models(base_url: String, api_key: String) -> oneshot::Receiver<Result<Vec<String>, LmStudioError>> {
     let (tx, rx) = oneshot::channel();
@@ -392,6 +773,17 @@ pub fn chat(req: ChatRequest) -> oneshot::Receiver<Result<ChatReply, LmStudioErr
         let _ = tx.send(result);
     });
     rx
+}
+
+/// Sends a streaming chat completion request (`stream: true`) to LM Studio.
+pub fn chat_stream(req: ChatRequest) -> ChatStream {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::clone(&cancelled);
+    let join = crate::connection::runtime_handle().spawn(async move {
+        chat_stream_async(req, &tx, &cancel_flag).await;
+    });
+    ChatStream { cancel: ChatStreamCancel { cancelled, abort: Some(join.abort_handle()) }, rx }
 }
 
 #[cfg(test)]
@@ -463,5 +855,31 @@ mod tests {
         assert_eq!(normalize_api_key("   "), "");
         assert_eq!(normalize_base_url("http://127.0.0.1:11434/v1").unwrap(), OLLAMA_BASE_URL);
         assert_eq!(normalize_base_url("http://127.0.0.1:8080/v1/").unwrap(), LLAMA_CPP_BASE_URL);
+    }
+
+    #[test]
+    fn think_stream_filter_handles_split_tags_across_chunks() {
+        let mut f = ThinkStreamFilter::default();
+        let mut vis = String::new();
+        for chunk in ["<thi", "nk>hidden ", "step</thi", "nk>\n\nHello ", "world<t", "hink>more"] {
+            vis.push_str(&f.push(chunk));
+        }
+        vis.push_str(&f.finish());
+        assert_eq!(vis, "Hello world");
+    }
+
+    #[test]
+    fn parse_sse_data_line_extracts_delta_and_done() {
+        assert!(parse_sse_data_line("event: ping").unwrap().is_none());
+        assert!(matches!(parse_sse_data_line("data: [DONE]").unwrap(), Some(SseLine::Done)));
+        let parsed =
+            parse_sse_data_line(r#"data: {"model":"qwen3","choices":[{"delta":{"content":"สวัสดี"}}]}"#).unwrap();
+        match parsed {
+            Some(SseLine::Delta { model, content, .. }) => {
+                assert_eq!(model.as_deref(), Some("qwen3"));
+                assert_eq!(content, "สวัสดี");
+            }
+            _ => panic!("expected SSE delta"),
+        }
     }
 }

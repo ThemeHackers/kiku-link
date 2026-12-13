@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s s",
   "ui.volume_ramp.start_level": "Startpegel",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "Sanfter Start beim Verbinden"
+  "ui.volume_ramp.arm_on_connect": "Sanfter Start beim Verbinden",
+  "island.menu_noise_cycle": "Geräuschkontrolle wechseln",
+  "ai.analyzing_elapsed": "Analyse läuft… (%u s)",
+  "ai.cancel": "Stopp",
+  "ai.cancelled": "Analyse gestoppt.",
+  "ui.home.bud_retry_gatt": "Status neu laden",
+  "ui.home.bud_beacon_hint": "Derzeit wird nur der Beacon-Akku gelesen. Klicken zum erneuten Abrufen.",
+  "ui.home.secondary_restart": "Neu starten",
+  "ui.dev.verify_pass": "Bestanden",
+  "ui.dev.verify_fail": "Fehlgeschlagen",
+  "ui.dev.verify_primary_idle": "Primär: Inaktiv",
+  "ui.dev.verify_primary_line": "Primär: %s | %s (%u kbps) | Adapter: %s",
+  "ui.dev.verify_secondary_line": "Sekundär [%s]: %s über %s | %s (%u kbps) | %s | Lautstärke %u%%",
+  "ui.dev.afh_bench_auto": "AFH: Auto",
+  "ui.dev.afh_bench_blend": "AFH: Blend Mittel",
+  "ui.dev.afh_bench_left": "%s (noch %u s)",
+  "ui.dev.afh_bench_metrics": "Messpunkte: %u | Ø Wartezeit: %s ms | Max: %s ms | Verluste: %u | Warteschlange: %s"
 }

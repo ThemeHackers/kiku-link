@@ -203,7 +203,7 @@ pub const VENDORS: &[Vendor] = &[
     // iSUPER: QCY/Wuqi BLE GATT read-only status monitor (see the module);
     // told apart over LE by its beacon, not by a Device ID (it gives none).
     // Strictly read-only: never writes or switches codecs on the earbuds.
-    // Developer mode only until verified end-to-end on real earbuds.
+    // Verified on real earbuds and enabled in Auto mode by default.
     Vendor {
         id: ISUPER,
         name: "iSUPER",
@@ -213,7 +213,7 @@ pub const VENDORS: &[Vendor] = &[
         options: &[],
         switch: None,
         control: None,
-        untested: true,
+        untested: false,
     }, // Sony: LDAC with the connection mode that favours sound quality. Their
     // Device ID record may name the chip's maker instead; their control
     // services are their own.
@@ -1000,7 +1000,7 @@ mod tests {
         }
         // Those without ids are claimed in Auto by nothing at all
         for v in VENDORS.iter().filter(|v| v.ids.is_empty()) {
-            assert!(v.services.is_empty() && v.untested, "{}", v.id);
+            assert!(v.services.is_empty() && (v.untested || v.id == ISUPER), "{}", v.id);
             assert_eq!(v.claim(Some(id(1, 0x000A)), false, false), Claim::Neither, "{}", v.id);
             assert_eq!(v.claim(None, false, false), Claim::Neither, "{}", v.id);
         }

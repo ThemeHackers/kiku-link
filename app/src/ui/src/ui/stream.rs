@@ -600,6 +600,7 @@ pub fn bud_details_row(s: &StreamStatus, cx: &App) -> Option<AnyElement> {
     if items.is_empty() {
         return None;
     }
+    let beacon_only = s.buds.as_ref().is_some_and(|b| b.read_only && b.source.as_deref() == Some("beacon"));
     let p = *cx.palette();
     Some(
         div()
@@ -611,6 +612,15 @@ pub fn bud_details_row(s: &StreamStatus, cx: &App) -> Option<AnyElement> {
             .text_size(theme::FS_SMALL)
             .text_color(p.text_2)
             .children(items.into_iter().map(|item| div().child(item)))
+            .when(beacon_only, |d| {
+                d.child(
+                    ui::button("buds-refresh-gatt", t("ui.home.bud_retry_gatt"), ButtonKind::Subtle)
+                        .small()
+                        .icon(icon(IconName::ArrowSync))
+                        .tooltip(t("ui.home.bud_beacon_hint"))
+                        .on_click(|_, _, cx| app::send(Method::StreamRefreshBuds, cx)),
+                )
+            })
             .into_any_element(),
     )
 }

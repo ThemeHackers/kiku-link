@@ -2,6 +2,8 @@
 //! lookup, and the reusable scrollable AI analysis modal dialog used by
 //! Diagnostics and Developer → Measurements.
 
+use std::time::{Duration, Instant};
+
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,7 +15,10 @@ use ui_model::i18n::t;
 use ui_model::t;
 
 use crate::app::{self, NoticeKind};
-use crate::host::{self, LM_STUDIO_DEFAULT_URL, LmStudioError, LmStudioReply, LmStudioRequest};
+use crate::host::{
+    self, LM_STUDIO_DEFAULT_URL, LmStudioError, LmStudioReply, LmStudioRequest, LmStudioStreamCancel,
+    LmStudioStreamEvent,
+};
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::{self, BannerKind, ButtonKind, IconName, dialog, icon};
 
@@ -88,29 +93,127 @@ pub fn open_analysis_dialog(
 struct AiAnalysisView {
     req: LmStudioRequest,
     loading: bool,
+    cancelled: bool,
+    started_at: Instant,
+    elapsed_secs: u64,
+    streaming_model: Option<String>,
+    streaming_text: String,
     result: Option<Result<LmStudioReply, LmStudioError>>,
+    cancel_guard: Option<LmStudioStreamCancel>,
     task: Option<Task<()>>,
+    timer_task: Option<Task<()>>,
 }
 
 impl AiAnalysisView {
     fn new(req: LmStudioRequest, cx: &mut Context<Self>) -> Self {
-        let mut this = AiAnalysisView { req, loading: false, result: None, task: None };
+        let mut this = AiAnalysisView {
+            req,
+            loading: false,
+            cancelled: false,
+            started_at: Instant::now(),
+            elapsed_secs: 0,
+            streaming_model: None,
+            streaming_text: String::new(),
+            result: None,
+            cancel_guard: None,
+            task: None,
+            timer_task: None,
+        };
         this.run(cx);
         this
     }
 
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.cancel_guard = None;
+        self.task = None;
+        self.timer_task = None;
+        if self.loading {
+            self.loading = false;
+            self.cancelled = true;
+            cx.notify();
+        }
+    }
+
     fn run(&mut self, cx: &mut Context<Self>) {
         self.loading = true;
+        self.cancelled = false;
+        self.started_at = Instant::now();
+        self.elapsed_secs = 0;
+        self.streaming_model = None;
+        self.streaming_text.clear();
         self.result = None;
         cx.notify();
         let req = self.req.clone();
-        let call = host::lm_studio_chat(req, cx);
+        let (cancel_guard, mut rx) = host::lm_studio_chat_stream(req).into_parts();
+        self.cancel_guard = Some(cancel_guard);
+        self.timer_task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let keep_going = this
+                    .update(cx, |this, cx| {
+                        if !this.loading {
+                            return false;
+                        }
+                        this.elapsed_secs = this.started_at.elapsed().as_secs();
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        }));
         self.task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let outcome = call.await;
+            while let Some(ev) = rx.recv().await {
+                match ev {
+                    LmStudioStreamEvent::Delta { model, text } => {
+                        let alive = this
+                            .update(cx, |this, cx| {
+                                if !this.loading {
+                                    return;
+                                }
+                                if model.is_some() {
+                                    this.streaming_model = model;
+                                }
+                                this.streaming_text.push_str(&text);
+                                cx.notify();
+                            })
+                            .is_ok();
+                        if !alive {
+                            return;
+                        }
+                    }
+                    LmStudioStreamEvent::Done(reply) => {
+                        let _ = this.update(cx, |this, cx| {
+                            this.loading = false;
+                            this.cancel_guard = None;
+                            this.timer_task = None;
+                            this.result = Some(Ok(reply));
+                            cx.notify();
+                        });
+                        return;
+                    }
+                    LmStudioStreamEvent::Error(err) => {
+                        let _ = this.update(cx, |this, cx| {
+                            this.loading = false;
+                            this.cancel_guard = None;
+                            this.timer_task = None;
+                            this.result = Some(Err(err));
+                            cx.notify();
+                        });
+                        return;
+                    }
+                }
+            }
             let _ = this.update(cx, |this, cx| {
-                this.loading = false;
-                this.result = Some(outcome);
-                cx.notify();
+                if this.loading {
+                    this.loading = false;
+                    this.cancel_guard = None;
+                    this.timer_task = None;
+                    this.result = Some(Err(LmStudioError::Unreachable("request cancelled".into())));
+                    cx.notify();
+                }
             });
         }));
     }
@@ -194,22 +297,110 @@ impl Render for AiAnalysisView {
         };
 
         if self.loading {
-            return div()
+            let status_label =
+                if self.elapsed_secs > 0 { t!("ai.analyzing_elapsed", self.elapsed_secs) } else { t("ai.analyzing") };
+            let mut box_el = div()
                 .id("ai-analysis-loading")
                 .role(Role::Group)
-                .aria_label(t("ai.analyzing"))
-                .min_w(px(520.))
+                .aria_label(status_label.clone())
+                .min_w(px(540.))
+                .max_w(px(720.))
                 .flex()
                 .flex_col()
                 .gap(theme::S3)
-                .py(theme::S4)
-                .child(div().flex().items_center().gap(theme::S2).child(
-                    ui::button("ai-spinner", t("ai.analyzing"), ButtonKind::Subtle).loading(true).disabled(true),
-                ))
-                .child(ui::hint(target, cx).font_family(theme::FONT_MONO))
-                .child(ui::hint(t("ai.wait_hint"), cx))
-                .test_support()
-                .into_any_element();
+                .py(theme::S2)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(theme::S2)
+                        .child(ui::button("ai-spinner", status_label, ButtonKind::Subtle).loading(true).disabled(true))
+                        .child(
+                            ui::button("ai-cancel", t("ai.cancel"), ButtonKind::Default)
+                                .icon(icon(IconName::Dismiss))
+                                .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                        ),
+                );
+            if let Some(m) = &self.streaming_model {
+                box_el = box_el.child(
+                    div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::mono(t!("ai.model_used", m))),
+                );
+            } else {
+                box_el = box_el.child(ui::hint(target, cx).font_family(theme::FONT_MONO));
+            }
+            if !self.streaming_text.is_empty() {
+                box_el = box_el.child(
+                    div()
+                        .id("ai-response-body")
+                        .max_h(px(420.))
+                        .p(theme::S4)
+                        .rounded(theme::RADIUS)
+                        .bg(p.surface_2)
+                        .border_1()
+                        .border_color(p.border)
+                        .overflow_y_scrollbar()
+                        .child(render_markdown_lines(&self.streaming_text, cx)),
+                );
+            } else {
+                box_el = box_el.child(ui::hint(t("ai.wait_hint"), cx));
+            }
+            return box_el.test_support().into_any_element();
+        }
+
+        if self.cancelled {
+            let partial = self.streaming_text.trim().to_owned();
+            let mut box_el = div()
+                .id("ai-analysis-cancelled")
+                .min_w(px(540.))
+                .max_w(px(720.))
+                .flex()
+                .flex_col()
+                .gap(theme::S3)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(theme::S2)
+                        .child(ui::muted(t("ai.cancelled"), cx))
+                        .child(
+                            ui::inline()
+                                .when(!partial.is_empty(), |d| {
+                                    let copy = partial.clone();
+                                    d.child(
+                                        ui::button("ai-copy", t("ai.copy"), ButtonKind::Default)
+                                            .icon(icon(IconName::Copy))
+                                            .on_click(move |_, _, cx| {
+                                                host::copy_text(copy.clone(), cx);
+                                                app::notify(t("ai.copied"), NoticeKind::Info, cx);
+                                            }),
+                                    )
+                                })
+                                .child(
+                                    ui::button("ai-rerun", t("ai.rerun"), ButtonKind::Strong)
+                                        .icon(icon(IconName::ArrowSync))
+                                        .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
+                                ),
+                        ),
+                );
+            if !partial.is_empty() {
+                box_el = box_el.child(
+                    div()
+                        .id("ai-response-body")
+                        .max_h(px(420.))
+                        .p(theme::S4)
+                        .rounded(theme::RADIUS)
+                        .bg(p.surface_2)
+                        .border_1()
+                        .border_color(p.border)
+                        .overflow_y_scrollbar()
+                        .child(render_markdown_lines(&partial, cx)),
+                );
+            }
+            return box_el.into_any_element();
         }
 
         match &self.result {

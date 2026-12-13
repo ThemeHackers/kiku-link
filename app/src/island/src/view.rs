@@ -65,7 +65,7 @@ fn has_buds_details_for(b: &BudsStatus) -> bool {
 
 /// The island's page, folded or expanded
 pub fn view(cx: &mut App) -> AnyElement {
-    let (state, bitrate, codec, battery, buds, profile, metrics, source_text, mic_muted) = {
+    let (state, bitrate, codec, battery, buds, profile, metrics, source_text, mic_muted, secondary_active) = {
         match crate::state::snapshot(cx) {
             Some(s) => {
                 // Where the audio comes from: the captured app, else the
@@ -82,6 +82,7 @@ pub fn view(cx: &mut App) -> AnyElement {
                 let mic_muted =
                     s.profiles.iter().find(|p| Some(&p.name) == active.as_ref()).map(|p| p.mic_muted).unwrap_or(false);
                 let effective_battery = s.stream.buds.as_ref().and_then(ipc::buds_level).or(s.stream.battery);
+                let secondary_active = s.secondary_streams.iter().filter(|st| st.state != "error").count();
                 (
                     s.stream.state,
                     s.stream.info.as_ref().map(|i| i.bitrate_kbps).unwrap_or(0),
@@ -92,9 +93,10 @@ pub fn view(cx: &mut App) -> AnyElement {
                     s.settings.island_metrics.clone(),
                     source_text,
                     mic_muted,
+                    secondary_active,
                 )
             }
-            None => (StreamState::Idle, 0, String::new(), None, None, String::new(), Vec::new(), None, false),
+            None => (StreamState::Idle, 0, String::new(), None, None, String::new(), Vec::new(), None, false, 0),
         }
     };
     // Profile names carry their codec as a suffix ("EarFun | LDAC"): the
@@ -210,6 +212,7 @@ pub fn view(cx: &mut App) -> AnyElement {
         return fade("island-card", card);
     }
 
+    let show_codec_badge = on("codec") && !codec.is_empty();
     let hero = div()
         .flex()
         .flex_none()
@@ -227,7 +230,16 @@ pub fn view(cx: &mut App) -> AnyElement {
         } else {
             text(fallback_text.clone(), 16., MUTED).into_any_element()
         })
-        .when(on("codec") && !codec.is_empty(), |d| d.child(codec_badge(codec_text)));
+        .when(show_codec_badge || secondary_active > 0, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .when(secondary_active > 0, |b| b.child(secondary_badge(secondary_active)))
+                    .when(show_codec_badge, |b| b.child(codec_badge(codec_text))),
+            )
+        });
 
     // Compact read-only earbuds strip: L/R/C battery on the left, ANC mode and
     // Game Mode (either state) on the right; under it, the earbuds' other
@@ -466,6 +478,8 @@ fn menu_label(id: &str, mic_muted: bool) -> String {
         "processes" => t("island.menu_processes"),
         "flyout" => t("island.menu_flyout"),
         "eq_next" => t("island.menu_eq_cycle"),
+        "noise_cycle" => t("island.menu_noise_cycle"),
+        "low_latency" => t("island.menu_low_latency"),
         "mic_toggle" => t(if mic_muted { "island.menu_unmute_mic" } else { "island.menu_mute_mic" }),
         "disconnect" => t("island.menu_disconnect"),
         "reconnect" => t("island.menu_reconnect"),
@@ -524,6 +538,16 @@ fn codec_badge(codec: SharedString) -> Div {
         .rounded(px(999.))
         .bg(rgba(PILL))
         .child(text(codec, 10., TEXT).font_weight(FontWeight::SEMIBOLD))
+}
+
+fn secondary_badge(count: usize) -> Div {
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(2.))
+        .rounded(px(999.))
+        .bg(rgba(ACCENT_PILL))
+        .child(text(format!("+{count}"), 9.5, ACCENT).font_weight(FontWeight::SEMIBOLD))
 }
 
 fn battery_color(level: u8) -> u32 {
@@ -589,12 +613,38 @@ fn buds_strip(b: &BudsStatus, show_battery: bool) -> Div {
     }
     let mut right_group = div().flex().items_center().gap(px(5.));
     if let Some(mode) = b.noise {
-        right_group = right_group.child(status_chip(anc_label(mode), false));
+        let chip = if !b.read_only && b.noise_modes.len() >= 2 {
+            status_chip(anc_label(mode), false)
+                .id("island-chip-anc")
+                .cursor_pointer()
+                .hover(|d| d.bg(rgba(ACCENT_PILL)))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                    cx.stop_propagation();
+                    crate::state::cycle_noise_control(cx);
+                })
+                .into_any_element()
+        } else {
+            status_chip(anc_label(mode), false).into_any_element()
+        };
+        right_group = right_group.child(chip);
     }
     // Game Mode in either state: off is a value too, not an absence
     if let Some(on) = b.low_latency {
         let label = format!("{} {}", t("island.game_mode"), t(if on { "ui.home.bud_on" } else { "ui.home.bud_off" }));
-        right_group = right_group.child(status_chip(label, on));
+        let chip = if !b.read_only {
+            status_chip(label, on)
+                .id("island-chip-game")
+                .cursor_pointer()
+                .hover(|d| d.bg(rgba(ACCENT_PILL)))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                    cx.stop_propagation();
+                    crate::state::toggle_low_latency(cx);
+                })
+                .into_any_element()
+        } else {
+            status_chip(label, on).into_any_element()
+        };
+        right_group = right_group.child(chip);
     }
     div()
         .flex()

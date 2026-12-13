@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s s",
   "ui.volume_ramp.start_level": "Nivel inicial",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "Inicio suave al conectar"
+  "ui.volume_ramp.arm_on_connect": "Inicio suave al conectar",
+  "island.menu_noise_cycle": "Cambiar control de ruido",
+  "ai.analyzing_elapsed": "Analizando… (%u s)",
+  "ai.cancel": "Detener",
+  "ai.cancelled": "Análisis detenido.",
+  "ui.home.bud_retry_gatt": "Reintentar estado",
+  "ui.home.bud_beacon_hint": "Solo se ve la batería por baliza. Haz clic para reintentar la lectura completa.",
+  "ui.home.secondary_restart": "Reiniciar",
+  "ui.dev.verify_pass": "Aprobado",
+  "ui.dev.verify_fail": "Error",
+  "ui.dev.verify_primary_idle": "Principal: Inactivo",
+  "ui.dev.verify_primary_line": "Principal: %s | %s (%u kbps) | Adaptador: %s",
+  "ui.dev.verify_secondary_line": "Secundario [%s]: %s en %s | %s (%u kbps) | %s | Vol %u%%",
+  "ui.dev.afh_bench_auto": "AFH: Auto",
+  "ui.dev.afh_bench_blend": "AFH: Blend Medio",
+  "ui.dev.afh_bench_left": "%s (%u s restantes)",
+  "ui.dev.afh_bench_metrics": "Muestras: %u | Espera media: %s ms | Máx: %s ms | Pérdidas: %u | Cola: %s"
 }

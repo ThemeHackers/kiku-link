@@ -914,6 +914,70 @@ impl Default for Settings {
     }
 }
 
+/// Prefix for DPAPI-protected `lm_studio_api_key` values persisted in settings.json.
+const DPAPI_KEY_PREFIX: &str = "dpapi:";
+
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn decode_hex(hex: &str) -> Option<Vec<u8>> {
+    let hex = hex.trim();
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    for pair in hex.as_bytes().as_chunks::<2>().0 {
+        let s = std::str::from_utf8(pair).ok()?;
+        let byte = u8::from_str_radix(s, 16).ok()?;
+        out.push(byte);
+    }
+    Some(out)
+}
+
+fn protect_api_key(plain: &str) -> String {
+    let trimmed = plain.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.starts_with(DPAPI_KEY_PREFIX) {
+        return trimmed.to_owned();
+    }
+    match win_sys::dpapi::protect(trimmed.as_bytes()) {
+        Ok(blob) => format!("{DPAPI_KEY_PREFIX}{}", encode_hex(&blob)),
+        Err(e) => {
+            tracing::warn!("settings: could not DPAPI-protect AI API key; omitting it ({e})");
+            String::new()
+        }
+    }
+}
+
+fn unprotect_api_key(stored: &str) -> String {
+    let trimmed = stored.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Some(hex) = trimmed.strip_prefix(DPAPI_KEY_PREFIX) {
+        let decrypted = decode_hex(hex)
+            .and_then(|blob| win_sys::dpapi::unprotect(&blob).ok())
+            .and_then(|plain| String::from_utf8(plain).ok());
+        match decrypted {
+            Some(plain) => plain.trim().to_owned(),
+            None => {
+                tracing::warn!("settings: could not decrypt stored AI API key; clearing it");
+                String::new()
+            }
+        }
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 /// The stream restart's name in Settings.hotkeys (ipc::HotkeyAction::Resync)
 pub const RESYNC_HOTKEY: &str = "resync";
 
@@ -1007,6 +1071,12 @@ impl Settings {
                 // uses every codec too
                 s.other.remove("experimental_codecs");
                 s.take_old_hotkeys();
+                let raw_key = s.lm_studio_api_key.trim().to_owned();
+                let needs_encrypt = !raw_key.is_empty() && !raw_key.starts_with(DPAPI_KEY_PREFIX);
+                s.lm_studio_api_key = unprotect_api_key(&raw_key);
+                if needs_encrypt && !s.lm_studio_api_key.is_empty() {
+                    let _ = s.save(dir);
+                }
                 tracing::debug!(
                     "settings: loaded {} (schema {}, {} unknown key(s))",
                     path.display(),
@@ -1041,6 +1111,7 @@ impl Settings {
         s.low_latency_hotkey = s.hotkeys.get("low_latency").cloned().unwrap_or_default();
         s.eq_cycle_hotkey = s.hotkeys.get("eq_cycle").cloned().unwrap_or_default();
         s.mic_mute_hotkey = s.hotkeys.get("mic_mute").cloned().unwrap_or_default();
+        s.lm_studio_api_key = protect_api_key(&s.lm_studio_api_key);
         let text = serde_json::to_string_pretty(&s).map_err(std::io::Error::other)?;
         let path = Settings::path(dir);
         let tmp = path.with_extension("json.tmp");
@@ -1799,6 +1870,48 @@ mod tests {
         assert!(text.contains(r#""eq_cycle_hotkey": "ctrl+alt+e""#), "{text}");
         let s = Settings::load(&dir);
         assert_eq!(s.hotkeys.len(), 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lm_studio_api_key_is_dpapi_encrypted_on_disk_and_round_trips() {
+        let dir = std::env::temp_dir().join(format!("kikulink-apikey-dpapi-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = Settings { lm_studio_api_key: "sk-local-secret-value".into(), ..Settings::default() };
+        s.save(&dir).unwrap();
+        let raw = std::fs::read_to_string(Settings::path(&dir)).unwrap();
+        assert!(!raw.contains("sk-local-secret-value"), "plaintext key leaked to settings.json: {raw}");
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert!(v["lm_studio_api_key"].as_str().is_some_and(|k| k.starts_with(DPAPI_KEY_PREFIX)), "{raw}");
+        let loaded = Settings::load(&dir);
+        assert_eq!(loaded.lm_studio_api_key, "sk-local-secret-value");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_plaintext_api_key_migrates_to_dpapi_on_load() {
+        let dir = std::env::temp_dir().join(format!("kikulink-apikey-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(Settings::path(&dir), r#"{"lm_studio_api_key":"sk-legacy-plain"}"#).unwrap();
+        let loaded = Settings::load(&dir);
+        assert_eq!(loaded.lm_studio_api_key, "sk-legacy-plain");
+        let rewritten = std::fs::read_to_string(Settings::path(&dir)).unwrap();
+        assert!(!rewritten.contains("sk-legacy-plain"), "{rewritten}");
+        let v: serde_json::Value = serde_json::from_str(&rewritten).unwrap();
+        assert!(v["lm_studio_api_key"].as_str().is_some_and(|k| k.starts_with(DPAPI_KEY_PREFIX)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupted_dpapi_api_key_clears_safely() {
+        let dir = std::env::temp_dir().join(format!("kikulink-apikey-corrupt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(Settings::path(&dir), r#"{"lm_studio_api_key":"dpapi:deadbeef"}"#).unwrap();
+        let loaded = Settings::load(&dir);
+        assert_eq!(loaded.lm_studio_api_key, "");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

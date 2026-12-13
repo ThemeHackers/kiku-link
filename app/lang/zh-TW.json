@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s 秒",
   "ui.volume_ramp.start_level": "起始音量",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "連線時輕柔起音"
+  "ui.volume_ramp.arm_on_connect": "連線時輕柔起音",
+  "island.menu_noise_cycle": "切換降噪模式",
+  "ai.analyzing_elapsed": "正在分析…（%u 秒）",
+  "ai.cancel": "停止",
+  "ai.cancelled": "已停止分析。",
+  "ui.home.bud_retry_gatt": "重試讀取狀態",
+  "ui.home.bud_beacon_hint": "目前僅顯示信標電量。點擊重試讀取完整耳機狀態。",
+  "ui.home.secondary_restart": "重啟",
+  "ui.dev.verify_pass": "通過",
+  "ui.dev.verify_fail": "失敗",
+  "ui.dev.verify_primary_idle": "主串流：閒置",
+  "ui.dev.verify_primary_line": "主串流：%s | %s (%u kbps) | 介面卡：%s",
+  "ui.dev.verify_secondary_line": "副串流 [%s]：%s 於 %s | %s (%u kbps) | %s | 音量 %u%%",
+  "ui.dev.afh_bench_auto": "AFH：自動",
+  "ui.dev.afh_bench_blend": "AFH：混合中等",
+  "ui.dev.afh_bench_left": "%s（剩餘 %u 秒）",
+  "ui.dev.afh_bench_metrics": "樣本：%u | 平均等待：%s ms | 最大：%s ms | 丟包：%u | 佇列深度：%s"
 }

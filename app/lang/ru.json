@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s с",
   "ui.volume_ramp.start_level": "Начальный уровень",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "Тихий старт при подключении"
+  "ui.volume_ramp.arm_on_connect": "Тихий старт при подключении",
+  "island.menu_noise_cycle": "Переключить шумоподавление",
+  "ai.analyzing_elapsed": "Анализ… (%u с)",
+  "ai.cancel": "Остановить",
+  "ai.cancelled": "Анализ остановлен.",
+  "ui.home.bud_retry_gatt": "Обновить статус",
+  "ui.home.bud_beacon_hint": "Пока доступен только заряд из маяка BLE. Нажмите для повторного запроса.",
+  "ui.home.secondary_restart": "Перезапустить",
+  "ui.dev.verify_pass": "Пройдено",
+  "ui.dev.verify_fail": "Ошибка",
+  "ui.dev.verify_primary_idle": "Основной: ожидание",
+  "ui.dev.verify_primary_line": "Основной: %s | %s (%u kbps) | Адаптер: %s",
+  "ui.dev.verify_secondary_line": "Доп. [%s]: %s на %s | %s (%u kbps) | %s | Громкость %u%%",
+  "ui.dev.afh_bench_auto": "AFH: Авто",
+  "ui.dev.afh_bench_blend": "AFH: Blend Средний",
+  "ui.dev.afh_bench_left": "%s (осталось %u с)",
+  "ui.dev.afh_bench_metrics": "Выборка: %u | Ср. ожид.: %s мс | Макс: %s мс | Потери: %u | Очередь: %s"
 }

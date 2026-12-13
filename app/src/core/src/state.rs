@@ -6472,6 +6472,11 @@ impl CoreState {
                 tracing::debug!("IPC: stream.set_multipoint {on}");
                 Ok(serde_json::Value::Null)
             }
+            Method::StreamRefreshBuds => {
+                let active = self.service.refresh_buds();
+                tracing::debug!("IPC: stream.refresh_buds (active={active})");
+                Ok(serde_json::Value::Null)
+            }
             Method::StreamSetMono { mono } => {
                 // Developer > TWS, where its switch is
                 self.feature_only(CoreSettings::tws_mixer)?;

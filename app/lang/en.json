@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s s",
   "ui.volume_ramp.start_level": "Start level",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "Soft start on connect"
+  "ui.volume_ramp.arm_on_connect": "Soft start on connect",
+  "island.menu_noise_cycle": "Cycle noise control",
+  "ai.analyzing_elapsed": "Analyzing… (%u s)",
+  "ai.cancel": "Stop",
+  "ai.cancelled": "Analysis stopped.",
+  "ui.home.bud_retry_gatt": "Retry status",
+  "ui.home.bud_beacon_hint": "Only beacon battery is visible right now. Click to retry full earbuds status.",
+  "ui.home.secondary_restart": "Restart",
+  "ui.dev.verify_pass": "Pass",
+  "ui.dev.verify_fail": "Fail",
+  "ui.dev.verify_primary_idle": "Primary: Idle",
+  "ui.dev.verify_primary_line": "Primary: %s | %s (%u kbps) | Adapter: %s",
+  "ui.dev.verify_secondary_line": "Secondary [%s]: %s on %s | %s (%u kbps) | %s | Vol %u%%",
+  "ui.dev.afh_bench_auto": "AFH: Auto",
+  "ui.dev.afh_bench_blend": "AFH: Blend Medium",
+  "ui.dev.afh_bench_left": "%s (%u s left)",
+  "ui.dev.afh_bench_metrics": "Samples: %u | Avg Wait: %s ms | Max: %s ms | Drops: %u | Queue Depth: %s"
 }

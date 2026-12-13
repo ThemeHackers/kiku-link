@@ -2583,5 +2583,21 @@
   "ui.volume_ramp.duration_s": "%s s",
   "ui.volume_ramp.start_level": "Niveau initial",
   "ui.volume_ramp.percent": "%d%%",
-  "ui.volume_ramp.arm_on_connect": "Démarrage doux à la connexion"
+  "ui.volume_ramp.arm_on_connect": "Démarrage doux à la connexion",
+  "island.menu_noise_cycle": "Changer le contrôle du bruit",
+  "ai.analyzing_elapsed": "Analyse… (%u s)",
+  "ai.cancel": "Arrêter",
+  "ai.cancelled": "Analyse arrêtée.",
+  "ui.home.bud_retry_gatt": "Réessayer l’état",
+  "ui.home.bud_beacon_hint": "Seule la batterie balise est visible. Cliquez pour relancer la lecture complète.",
+  "ui.home.secondary_restart": "Redémarrer",
+  "ui.dev.verify_pass": "Réussi",
+  "ui.dev.verify_fail": "Échec",
+  "ui.dev.verify_primary_idle": "Principal : Inactif",
+  "ui.dev.verify_primary_line": "Principal : %s | %s (%u kbps) | Adaptateur : %s",
+  "ui.dev.verify_secondary_line": "Secondaire [%s] : %s sur %s | %s (%u kbps) | %s | Vol %u%%",
+  "ui.dev.afh_bench_auto": "AFH : Auto",
+  "ui.dev.afh_bench_blend": "AFH : Blend Moyen",
+  "ui.dev.afh_bench_left": "%s (%u s restantes)",
+  "ui.dev.afh_bench_metrics": "Échantillons : %u | Attente moy. : %s ms | Max : %s ms | Pertes : %u | File : %s"
 }
