@@ -32,8 +32,9 @@ a channel must not point at a manifest that does not exist.
 The project's 1 GB storage is kept bounded too: after a successful promote the
 oldest `v<version>/` folders are deleted, keeping the newest -KeepVersions
 (default 3) plus any tag still referenced by `channels/*.json`. Use
--KeepVersions 0 to disable pruning, or -SkipSymbols to keep only the files the
-installer and updater need in the bucket (archive symbols elsewhere).
+-KeepVersions 0 to disable pruning, -SkipSymbols to keep only the files the
+installer and updater need in the bucket (archive symbols elsewhere), or
+-NewSession to clear recorded upload/promote/prune session state.
 #>
 [CmdletBinding()]
 param(
@@ -45,6 +46,7 @@ param(
     [switch]$ForceChannels,
     [switch]$NoPromote,
     [switch]$SkipSymbols,
+    [switch]$NewSession,
     [ValidateRange(0, 20)]
     [int]$KeepVersions = $(if ($env:KIKULINK_KEEP_VERSIONS) { [int]$env:KIKULINK_KEEP_VERSIONS } else { 5 }),
     [long]$MaxUploadBytes = $(if ($env:KIKULINK_MAX_UPLOAD_BYTES) { [long]$env:KIKULINK_MAX_UPLOAD_BYTES } else { 50MB })
@@ -52,6 +54,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+. (Join-Path $PSScriptRoot 'release-session.ps1')
 
 # Lock the token folder and file to this user and SYSTEM (see
 # sign-and-publish.ps1's copy): DPAPI blobs keep their meaning only
@@ -164,6 +168,55 @@ if (-not $version -or -not $tag) {
 
 $token = Read-ProtectedToken -Path $TokenFile
 
+$gitCommit = (& git -C $repo rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or -not $gitCommit) {
+    throw 'Could not determine the current Git commit.'
+}
+
+$sessionPath = Get-ReleaseSessionPath -OutDir $DistDir
+$sessionCacheDir = Get-ReleaseSessionCacheDir -OutDir $DistDir
+$session = if ($NewSession) {
+    $existing = Read-ReleaseSession -SessionPath $sessionPath
+    if ($existing -and [string]$existing['version'] -eq $version -and [string]$existing['tag'] -eq $tag -and [string]$existing['commit'] -eq $gitCommit) {
+        Write-Host '[session] Clearing publish state in release session (-NewSession).' -ForegroundColor Yellow
+        $existing['status'] = 'in_progress'
+        $existing['completedAt'] = $null
+        $existing['phases']['upload'] = [ordered]@{ tag = $tag; functionUrl = $FunctionUrl; files = [ordered]@{}; repacked = [ordered]@{} }
+        $existing['phases']['promote'] = [ordered]@{}
+        $existing['phases']['prune'] = [ordered]@{}
+        $existing['phases']['verify'] = [ordered]@{}
+        $existing
+    } else {
+        $null
+    }
+} else {
+    Read-ReleaseSession -SessionPath $sessionPath
+}
+if ($NewSession -and (Test-Path -LiteralPath $sessionCacheDir)) {
+    Remove-Item -LiteralPath $sessionCacheDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($null -eq $session -or [string]$session['version'] -ne $version -or [string]$session['tag'] -ne $tag -or [string]$session['commit'] -ne $gitCommit) {
+    $session = New-EmptyReleaseSession -Version $version -Tag $tag -Commit $gitCommit
+}
+Normalize-ReleaseSession -Session $session
+$uploadPhase = $session['phases']['upload']
+if ([string]$uploadPhase['tag'] -ne $tag -or [string]$uploadPhase['functionUrl'] -ne $FunctionUrl) {
+    $session['phases']['upload'] = [ordered]@{
+        tag         = $tag
+        functionUrl = $FunctionUrl
+        files       = [ordered]@{}
+        repacked    = [ordered]@{}
+    }
+    $session['phases']['promote'] = [ordered]@{}
+    $session['phases']['prune'] = [ordered]@{}
+    $uploadPhase = $session['phases']['upload']
+    if (Test-Path -LiteralPath $sessionCacheDir) {
+        Remove-Item -LiteralPath $sessionCacheDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+$uploadPhase['tag'] = $tag
+$uploadPhase['functionUrl'] = $FunctionUrl
+
 function Compute-HmacSha256Hex([string]$Secret, [string]$Timestamp, [byte[]]$BodyBytes) {
     $utf8 = [System.Text.UTF8Encoding]::new($false)
     $prefixBytes = $utf8.GetBytes("${Timestamp}.")
@@ -273,64 +326,141 @@ if ($hasLatestJson) {
     Write-Warning 'No latest.json found (unsigned build): in-app updates will not work, and the channel pointers will not be promoted.'
 }
 
-# Respect the bucket's per-file limit. The setup and the portable zip are
-# required; an oversized symbols zip is optional and gets repacked or skipped.
+# Respect the bucket's per-file limit and skip files already uploaded cleanly
+# in the current session (matching local SHA-256 and byte length).
 $fileNames = @()
+$pendingNames = @()
+$skippedNames = @()
 $fileMap = @{}
-$tempUploads = @()
+$sourceMeta = @{}
+$expectedHashes = @{}
+$expectedSizes = @{}
 $limitMb = [math]::Round($MaxUploadBytes / 1MB, 1)
+$recordedFiles = $uploadPhase['files']
+
 foreach ($f in $uploadFiles) {
-    $source = $f
+    $sourceSize = [long]$f.Length
+    $sourceSha = Get-FileSha256Hex -Path $f.FullName
+    if ($recordedFiles.Contains($f.Name) -and ($recordedFiles[$f.Name] -is [System.Collections.IDictionary])) {
+        $rec = $recordedFiles[$f.Name]
+        $recSourceSize = [long]($rec['sourceSize'] ?? -1)
+        $recSourceSha = ([string]($rec['sourceSha256'] ?? '')).ToLowerInvariant()
+        $recUploadSize = [long]($rec['uploadSize'] ?? -1)
+        $recUploadSha = ([string]($rec['uploadSha256'] ?? '')).ToLowerInvariant()
+        if ($recSourceSize -eq $sourceSize -and $recSourceSha -eq $sourceSha -and $recUploadSize -ge 0 -and $recUploadSize -le $MaxUploadBytes -and $recUploadSha) {
+            $fileNames += $f.Name
+            $skippedNames += $f.Name
+            $expectedHashes[$f.Name] = $recUploadSha
+            $expectedSizes[$f.Name] = $recUploadSize
+            continue
+        }
+    }
+
+    $uploadSource = $f
+    $uploadSize = $sourceSize
+    $uploadSha = $sourceSha
     if ($f.Length -gt $MaxUploadBytes) {
         if ($f.Name -like '*-symbols.zip') {
-            Write-Warning "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit: repacking with LZMA..."
-            $tempZip = Join-Path ([IO.Path]::GetTempPath()) ("kikulink-upload-" + [guid]::NewGuid().ToString('N') + ".zip")
-            try {
-                New-LzmaZip -SourceZip $f.FullName -DestinationZip $tempZip
-                $packed = Get-Item -LiteralPath $tempZip
-                if ($packed.Length -gt $MaxUploadBytes) {
-                    throw "still $('{0:N1}' -f ($packed.Length / 1MB)) MB after LZMA"
+            $repackedMap = $uploadPhase['repacked']
+            $cachedUsed = $false
+            if ($repackedMap.Contains($f.Name) -and ($repackedMap[$f.Name] -is [System.Collections.IDictionary])) {
+                $rep = $repackedMap[$f.Name]
+                $cacheFileName = [string]($rep['cacheFile'] ?? '')
+                $cachePath = if ($cacheFileName) { Join-Path $sessionCacheDir $cacheFileName } else { '' }
+                if ($cachePath -and (Test-Path -LiteralPath $cachePath -PathType Leaf) -and
+                    [long]($rep['sourceSize'] ?? -1) -eq $sourceSize -and
+                    ([string]($rep['sourceSha256'] ?? '')).ToLowerInvariant() -eq $sourceSha) {
+                    $cachedItem = Get-Item -LiteralPath $cachePath
+                    $repUploadSize = [long]($rep['uploadSize'] ?? -1)
+                    if ([long]$cachedItem.Length -eq $repUploadSize -and $repUploadSize -le $MaxUploadBytes) {
+                        $cachedSha = Get-FileSha256Hex -Path $cachedItem.FullName
+                        if ($cachedSha -eq ([string]($rep['uploadSha256'] ?? '')).ToLowerInvariant()) {
+                            $uploadSource = $cachedItem
+                            $uploadSize = $repUploadSize
+                            $uploadSha = $cachedSha
+                            $cachedUsed = $true
+                            Write-Host "  [session] Reusing cached LZMA $($f.Name) ($('{0:N1}' -f ($uploadSize / 1MB)) MB)" -ForegroundColor DarkGray
+                        }
+                    }
                 }
-                $source = $packed
-                $tempUploads += $tempZip
-                Write-Host "  Repacked $($f.Name): $('{0:N1}' -f ($f.Length / 1MB)) MB -> $('{0:N1}' -f ($packed.Length / 1MB)) MB"
-            } catch {
-                Write-Warning "Skipping optional $($f.Name): $($_.Exception.Message)"
-                Remove-Item -LiteralPath $tempZip -Force -ErrorAction SilentlyContinue
-                continue
+            }
+            if (-not $cachedUsed) {
+                Write-Warning "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit: repacking with LZMA..."
+                if (-not (Test-Path -LiteralPath $sessionCacheDir -PathType Container)) {
+                    New-Item -ItemType Directory -Force -Path $sessionCacheDir | Out-Null
+                }
+                $cachedZip = Join-Path $sessionCacheDir $f.Name
+                try {
+                    New-LzmaZip -SourceZip $f.FullName -DestinationZip $cachedZip
+                    $packed = Get-Item -LiteralPath $cachedZip
+                    if ($packed.Length -gt $MaxUploadBytes) {
+                        throw "still $('{0:N1}' -f ($packed.Length / 1MB)) MB after LZMA"
+                    }
+                    $uploadSource = $packed
+                    $uploadSize = [long]$packed.Length
+                    $uploadSha = Get-FileSha256Hex -Path $packed.FullName
+                    $uploadPhase['repacked'][$f.Name] = [ordered]@{
+                        sourceSize   = $sourceSize
+                        sourceSha256 = $sourceSha
+                        cacheFile    = $f.Name
+                        uploadSize   = $uploadSize
+                        uploadSha256 = $uploadSha
+                    }
+                    Save-ReleaseSession -Session $session -SessionPath $sessionPath
+                    Write-Host "  Repacked $($f.Name): $('{0:N1}' -f ($f.Length / 1MB)) MB -> $('{0:N1}' -f ($packed.Length / 1MB)) MB"
+                } catch {
+                    Write-Warning "Skipping optional $($f.Name): $($_.Exception.Message)"
+                    Remove-Item -LiteralPath $cachedZip -Force -ErrorAction SilentlyContinue
+                    if ($uploadPhase['repacked'].Contains($f.Name)) {
+                        $uploadPhase['repacked'].Remove($f.Name)
+                        Save-ReleaseSession -Session $session -SessionPath $sessionPath
+                    }
+                    continue
+                }
             }
         } else {
             throw "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit, and only *-symbols.zip can be repacked."
         }
     }
+
     $fileNames += $f.Name
-    $fileMap[$f.Name] = $source
+    $pendingNames += $f.Name
+    $fileMap[$f.Name] = $uploadSource
+    $sourceMeta[$f.Name] = [ordered]@{
+        sourceSize   = $sourceSize
+        sourceSha256 = $sourceSha
+        uploadSize   = $uploadSize
+        uploadSha256 = $uploadSha
+    }
+    $expectedHashes[$f.Name] = $uploadSha
+    $expectedSizes[$f.Name] = $uploadSize
 }
 if ($fileNames.Count -eq 0) {
     throw "No uploadable release file found in $DistDir."
 }
 
 Write-Host "`n==> Upload KikuLink $tag" -ForegroundColor Cyan
-Write-Host "Requesting signed upload URLs for $($fileNames.Count) file(s)..."
+if ($pendingNames.Count -eq 0) {
+    Write-Host "  [session] All $($fileNames.Count) file(s) already uploaded and match local hashes; skipping upload." -ForegroundColor Green
+} else {
+    if ($skippedNames.Count -gt 0) {
+        Write-Host "  [session] Skipping $($skippedNames.Count) already-uploaded file(s): $($skippedNames -join ', ')" -ForegroundColor DarkGray
+    }
+    Write-Host "Requesting signed upload URLs for $($pendingNames.Count) file(s)..."
 
-# Bound to the promote call below: the Edge Function refuses to promote
-# anything whose uploaded bytes do not hash (small files) and size
-# (all files) to what was sent from here
-$expectedHashes = @{}
-$expectedSizes = @{}
-
-try {
     $signResp = Invoke-PublishFunction @{
         action  = 'sign'
         version = $version
         tag     = $tag
-        files   = $fileNames
+        files   = $pendingNames
     }
 
-    foreach ($u in $signResp.uploads) {
-        $local = $fileMap[$u.name]
+    foreach ($u in @($signResp.uploads)) {
+        $name = [string]$u.name
+        $local = $fileMap[$name]
+        $meta = $sourceMeta[$name]
         $mb = '{0:N1}' -f ($local.Length / 1MB)
-        Write-Host ("  Uploading {0,-55} {1,7} MB" -f $u.name, $mb) -ForegroundColor DarkGray
+        Write-Host ("  Uploading {0,-55} {1,7} MB" -f $name, $mb) -ForegroundColor DarkGray
         $putHeaders = @{
             'cache-control' = [string]$u.cacheControl
             'x-upsert'      = 'true'
@@ -342,16 +472,28 @@ try {
             if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
                 $detail = "$detail -- $($_.ErrorDetails.Message)"
             }
-            throw "Upload failed for $($u.name): $detail"
+            throw "Upload failed for ${name}: $detail"
         }
-        $expectedHashes[[string]$u.name] = (Get-FileHash -LiteralPath $local.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        $expectedSizes[[string]$u.name] = [long]$local.Length
-    }
-} finally {
-    foreach ($t in $tempUploads) {
-        Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue
+
+        $uploadPhase['files'][$name] = [ordered]@{
+            sourceSize   = [long]$meta['sourceSize']
+            sourceSha256 = [string]$meta['sourceSha256']
+            uploadSize   = [long]$meta['uploadSize']
+            uploadSha256 = [string]$meta['uploadSha256']
+            uploadedAt   = (Get-Date).ToUniversalTime().ToString('o')
+        }
+        if ($uploadPhase['repacked'].Contains($name)) {
+            $uploadPhase['repacked'].Remove($name)
+        }
+        Save-ReleaseSession -Session $session -SessionPath $sessionPath
     }
 }
+
+if (Test-Path -LiteralPath $sessionCacheDir) {
+    Remove-Item -LiteralPath $sessionCacheDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+$uploadPhase['repacked'] = [ordered]@{}
+Save-ReleaseSession -Session $session -SessionPath $sessionPath
 
 $shouldPromote = -not $NoPromote -and $hasLatestJson
 if (-not $shouldPromote) {
@@ -362,54 +504,135 @@ if (-not $shouldPromote) {
     return
 }
 
-Write-Host "`n==> Verify artifacts and promote channels" -ForegroundColor Cyan
-$promoteResp = Invoke-PublishFunction @{
-    action        = 'promote'
-    version       = $version
-    tag           = $tag
-    url           = [string]$channelMeta.url
-    notes         = [string]$channelMeta.notes
-    expectedFiles = $fileNames
-    expectedHashes = $expectedHashes
-    expectedSizes = $expectedSizes
-    forceChannels = [bool]$ForceChannels
-}
+$bindingKey = Get-PublishBindingKey -FileNames $fileNames -ExpectedHashes $expectedHashes -ExpectedSizes $expectedSizes `
+    -ShouldPromote $shouldPromote -ManifestUrl ([string]$channelMeta.url) -Notes ([string]$channelMeta.notes)
 
-Write-Host "`nPublished KikuLink $($promoteResp.tag)!" -ForegroundColor Green
-if ($promoteResp.updatedChannels -and $promoteResp.updatedChannels.Count -gt 0) {
-    Write-Host "  Updated channels: $($promoteResp.updatedChannels -join ', ')"
-}
-if ($promoteResp.skippedChannels -and $promoteResp.skippedChannels.Count -gt 0) {
-    foreach ($s in $promoteResp.skippedChannels) {
-        Write-Host "  Skipped channel '$($s.channel)' (current $($s.currentVersion) > $version)"
+Write-Host "`n==> Verify artifacts and promote channels" -ForegroundColor Cyan
+$promoState = $session['phases']['promote']
+$alreadyPromoted = ([string]($promoState['status'] ?? '') -eq 'completed') -and
+    ([string]($promoState['tag'] ?? '') -eq $tag) -and
+    ([string]($promoState['functionUrl'] ?? '') -eq $FunctionUrl) -and
+    ([string]($promoState['bindingKey'] ?? '') -eq $bindingKey) -and
+    (-not $ForceChannels -or [bool]($promoState['wasForced'] ?? $false))
+
+if ($alreadyPromoted) {
+    Write-Host '  [session] Channels already promoted for exact manifest & uploaded artifacts; skipping promote.' -ForegroundColor Green
+    $updatedChannels = @(if ($promoState.Contains('updatedChannels') -and $null -ne $promoState['updatedChannels']) { $promoState['updatedChannels'] })
+    if ($updatedChannels.Count -gt 0) {
+        Write-Host "  Updated channels: $($updatedChannels -join ', ')"
     }
+    Write-Host "  Public manifest: $($promoState['manifestUrl'])"
+} else {
+    try {
+        $promoteResp = Invoke-PublishFunction @{
+            action         = 'promote'
+            version        = $version
+            tag            = $tag
+            url            = [string]$channelMeta.url
+            notes          = [string]$channelMeta.notes
+            expectedFiles  = $fileNames
+            expectedHashes = $expectedHashes
+            expectedSizes  = $expectedSizes
+            forceChannels  = [bool]$ForceChannels
+        }
+    } catch {
+        $errMsg = $_.Exception.Message
+        if ($skippedNames.Count -gt 0 -and $errMsg -match 'missing uploaded file\(s\)|uploaded objects do not match the binding') {
+            $invalidated = @()
+            foreach ($cand in $skippedNames) {
+                if ($errMsg -match [regex]::Escape($cand)) {
+                    $uploadPhase['files'].Remove($cand)
+                    $invalidated += $cand
+                }
+            }
+            if ($invalidated.Count -eq 0) {
+                foreach ($cand in $skippedNames) {
+                    $uploadPhase['files'].Remove($cand)
+                }
+                $invalidated = $skippedNames
+            }
+            $session['phases']['promote'] = [ordered]@{}
+            Save-ReleaseSession -Session $session -SessionPath $sessionPath
+            Write-Warning "[session] Remote verification rejected resumed upload(s); invalidated session records for: $($invalidated -join ', '). Re-run to re-upload them."
+        }
+        throw
+    }
+
+    $updatedCh = @(if ($null -ne $promoteResp.PSObject.Properties['updatedChannels'] -and $null -ne $promoteResp.updatedChannels) { $promoteResp.updatedChannels })
+    $skippedCh = @(if ($null -ne $promoteResp.PSObject.Properties['skippedChannels'] -and $null -ne $promoteResp.skippedChannels) { $promoteResp.skippedChannels })
+    $session['phases']['promote'] = [ordered]@{
+        status          = 'completed'
+        tag             = $tag
+        functionUrl     = $FunctionUrl
+        bindingKey      = $bindingKey
+        wasForced       = [bool]$ForceChannels
+        manifestUrl     = [string]$promoteResp.manifestUrl
+        updatedChannels = $updatedCh
+        skippedChannels = $skippedCh
+        completedAt     = (Get-Date).ToUniversalTime().ToString('o')
+    }
+    $session['phases']['prune'] = [ordered]@{}
+    Save-ReleaseSession -Session $session -SessionPath $sessionPath
+
+    Write-Host "`nPublished KikuLink $($promoteResp.tag)!" -ForegroundColor Green
+    if ($updatedCh.Count -gt 0) {
+        Write-Host "  Updated channels: $($updatedCh -join ', ')"
+    }
+    if ($skippedCh.Count -gt 0) {
+        foreach ($s in $skippedCh) {
+            Write-Host "  Skipped channel '$($s.channel)' (current $($s.currentVersion) > $version)"
+        }
+    }
+    Write-Host "  Public manifest: $($promoteResp.manifestUrl)"
 }
-Write-Host "  Public manifest: $($promoteResp.manifestUrl)"
 
 # Keep the 1 GB Free-plan bucket bounded. The function never deletes the
 # release just published or one a channel still points at. A pruning failure
 # must not turn a successful publish into a failed command.
 if ($KeepVersions -gt 0) {
-    Write-Host "`n==> Prune old releases (keep $KeepVersions plus channel-referenced)" -ForegroundColor Cyan
-    try {
-        $pruneResp = Invoke-PublishFunction @{
-            action  = 'prune'
-            version = $version
-            tag     = $tag
-            keep    = $KeepVersions
-        }
-        $deleted = @($pruneResp.deletedTags)
-        if ($deleted.Count -gt 0) {
-            Write-Host "  Deleted old releases: $($deleted -join ', ') ($($pruneResp.deletedFiles) files)"
-        } else {
-            Write-Host '  No old releases to delete.'
-        }
-        foreach ($failure in @($pruneResp.failedTags)) {
-            if ($failure) {
+    $pruneState = $session['phases']['prune']
+    $alreadyPruned = ([string]($pruneState['status'] ?? '') -eq 'completed') -and
+        ([string]($pruneState['tag'] ?? '') -eq $tag) -and
+        ([string]($pruneState['functionUrl'] ?? '') -eq $FunctionUrl) -and
+        ([string]($pruneState['bindingKey'] ?? '') -eq $bindingKey) -and
+        ([int]($pruneState['keepVersions'] ?? 0) -ge $KeepVersions)
+    if ($alreadyPruned) {
+        Write-Host "`n==> Prune old releases (keep $KeepVersions plus channel-referenced)" -ForegroundColor Cyan
+        Write-Host '  [session] Already pruned for this release; skipping.' -ForegroundColor Green
+    } else {
+        Write-Host "`n==> Prune old releases (keep $KeepVersions plus channel-referenced)" -ForegroundColor Cyan
+        try {
+            $pruneResp = Invoke-PublishFunction @{
+                action  = 'prune'
+                version = $version
+                tag     = $tag
+                keep    = $KeepVersions
+            }
+            $deleted = @(if ($null -ne $pruneResp.PSObject.Properties['deletedTags'] -and $null -ne $pruneResp.deletedTags) { $pruneResp.deletedTags })
+            if ($deleted.Count -gt 0) {
+                Write-Host "  Deleted old releases: $($deleted -join ', ') ($($pruneResp.deletedFiles) files)"
+            } else {
+                Write-Host '  No old releases to delete.'
+            }
+            $rawFailed = @(if ($null -ne $pruneResp.PSObject.Properties['failedTags'] -and $null -ne $pruneResp.failedTags) { $pruneResp.failedTags })
+            $pruneFailures = @($rawFailed | Where-Object { $_ })
+            foreach ($failure in $pruneFailures) {
                 Write-Warning "Could not prune $($failure.tag): $($failure.error)"
             }
+            $hasIndexError = ($null -ne $pruneResp.PSObject.Properties['releaseIndexError']) -and [bool]$pruneResp.releaseIndexError
+            if ($pruneFailures.Count -eq 0 -and -not $hasIndexError) {
+                $session['phases']['prune'] = [ordered]@{
+                    status       = 'completed'
+                    tag          = $tag
+                    functionUrl  = $FunctionUrl
+                    bindingKey   = $bindingKey
+                    keepVersions = $KeepVersions
+                    completedAt  = (Get-Date).ToUniversalTime().ToString('o')
+                }
+                Save-ReleaseSession -Session $session -SessionPath $sessionPath
+            }
+        } catch {
+            Write-Warning "Published $tag, but pruning old releases failed: $($_.Exception.Message)"
         }
-    } catch {
-        Write-Warning "Published $tag, but pruning old releases failed: $($_.Exception.Message)"
     }
 }

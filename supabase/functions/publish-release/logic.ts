@@ -30,13 +30,8 @@ export interface ReleaseIndexEntry {
 
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/// The only platform keys a latest.json may carry (the release builder
-/// writes exactly these two architectures)
 export const MANIFEST_PLATFORMS = ["windows-x86_64", "windows-aarch64"] as const;
 
-/// What the publisher uploaded, bound at promote time: a SHA-256 (hex)
-/// and a byte size for every expected file, so what gets promoted is
-/// what was uploaded (see parseExpectedBinding)
 export interface ExpectedBinding {
   hashes: Map<string, string>;
   sizes: Map<string, number>;
@@ -46,9 +41,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/// The promote-time binding of uploaded objects: both maps must name
-/// exactly the expected files (nothing missing, nothing extra), every
-/// hash a 64-hex SHA-256, every size a non-negative integer
 export function parseExpectedBinding(
   hashes: unknown,
   sizes: unknown,
@@ -84,9 +76,6 @@ export function parseExpectedBinding(
   return { ok: true, value: { hashes: hashMap, sizes: sizeMap } };
 }
 
-/// The installer file a manifest platform URL points at, or null: the
-/// URL must sit directly under `<publicBase>/<tag>/` as one plain file
-/// name (no query, fragment, encoding or extra path segments)
 export function manifestPlatformFile(url: string, publicBase: string, tag: string): string | null {
   const prefix = `${publicBase}/${tag}/`;
   if (!url.startsWith(prefix)) return null;

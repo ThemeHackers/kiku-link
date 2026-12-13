@@ -26,9 +26,6 @@ import {
 const DEFAULT_BUCKET = "kikulink-releases";
 const RELEASE_INDEX_PATH = "channels/releases.json";
 const MAX_BODY_BYTES = 65_536;
-/// Objects above this size are bound at promote by size only (the
-/// in-app updater minisign-verifies the big installer itself); the
-/// manifest and other small objects are hash-verified here
 const HASH_VERIFY_MAX_BYTES = 2 * 1024 * 1024;
 const CHANNEL_CACHE_SECONDS = "60";
 const REMOVE_BATCH_SIZE = 100;
@@ -278,14 +275,9 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
   }
   const expectedFiles = checked.value;
 
-
-  // The manifest is part of what is promoted: always, never skipped
   if (!expectedFiles.includes("latest.json")) {
     return jsonResponse({ error: `Cannot promote ${ctx.tag}: expectedFiles must include latest.json` }, 400);
   }
-  // What was uploaded is bound by hash and size, so a tampered or
-  // stale object cannot be promoted under a good manifest (or the
-  // reverse): promotion blesses exactly the bytes the publisher sent
   const binding = parseExpectedBinding(payload.expectedHashes, payload.expectedSizes, expectedFiles);
   if (!binding.ok) {
     return jsonResponse({ error: binding.error }, 400);
@@ -313,7 +305,7 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
   }
   for (const name of expectedFiles) {
     const expectedSize = binding.value.sizes.get(name) ?? 0;
-    if (expectedSize > HASH_VERIFY_MAX_BYTES) continue; // bound by size above
+    if (expectedSize > HASH_VERIFY_MAX_BYTES) continue;
     const { data: blob, error: dlErr } = await ctx.storage.download(`${ctx.tag}/${name}`);
     if (dlErr || !blob) {
       return jsonResponse(
@@ -499,12 +491,6 @@ async function handlePrune(ctx: ActionContext, payload: Record<string, unknown>)
   });
 }
 
-/// One signed request, once: its (timestamp, signature) pair is
-/// claimed as a create-only object under nonces/, so a captured
-/// request replayed inside the clock-skew window is refused the
-/// second time. An infra failure of the store fails open (the HMAC
-/// and the short window still apply); an already-claimed nonce is a
-/// replay however it is spelled by the storage layer
 async function claimNonce(storage: StorageBucket, timestamp: string, signature: string): Promise<boolean> {
   const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(`${timestamp}.${signature}`));
   const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -518,8 +504,6 @@ async function claimNonce(storage: StorageBucket, timestamp: string, signature: 
   return true;
 }
 
-/// Best-effort: drop nonce objects older than the replay window (plus
-/// margin) so the prefix does not grow forever
 async function cleanupNonces(storage: StorageBucket): Promise<void> {
   try {
     const { data } = await storage.list("nonces", { limit: 1000 });
@@ -530,7 +514,6 @@ async function cleanupNonces(storage: StorageBucket): Promise<void> {
       .slice(0, 200);
     if (stale.length > 0) await storage.remove(stale);
   } catch {
-    // best effort only
   }
 }
 

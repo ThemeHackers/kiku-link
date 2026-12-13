@@ -3,9 +3,16 @@
 .SYNOPSIS
 Builds, signs, publishes, and verifies a KikuLink release from the repository root.
 
+.DESCRIPTION
+Stores and resumes per-step progress in <OutDir>\release-session.json so an
+interrupted build, upload, channel promote, or verification can continue from the
+last completed checkpoint. Pass -NewSession to discard prior session state and
+start from scratch.
+
 .EXAMPLE
 pwsh ./release.ps1                         # build x64 + arm64, then publish once
 pwsh ./release.ps1 -Arch x64               # publish x64 only
+pwsh ./release.ps1 -NewSession             # clear session and rebuild/republish all
 pwsh ./release.ps1 -ImportUpdaterKey       # one-time updater-key setup
 pwsh ./release.ps1 -GeneratePublishToken   # one-time publish-token setup
 #>
@@ -24,7 +31,8 @@ param(
     [switch]$ForceChannels,
     [switch]$NoPromote,
     [switch]$SkipSymbols,
-    [switch]$AllowUnsigned
+    [switch]$AllowUnsigned,
+    [switch]$NewSession
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,6 +45,7 @@ $PublicBase = $PublicBase.Trim().TrimEnd('/')
 $pwsh = (Get-Command pwsh -ErrorAction Stop).Source
 $signScript = Join-Path $repo 'installer/sign-and-publish.ps1'
 $publishScript = Join-Path $repo 'installer/publish-supabase.ps1'
+. (Join-Path $repo 'installer/release-session.ps1')
 
 function Invoke-PwshScript([string]$Path, [string[]]$Arguments) {
     & $pwsh -NoProfile -File $Path @Arguments
@@ -99,12 +108,74 @@ $tag = "v$version"
 $manifestPath = Join-Path $OutDir 'latest.json'
 $channelMetaPath = Join-Path $OutDir 'channel-release.json'
 
+$commit = (& git -C $repo rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or -not $commit) {
+    throw 'Could not determine the current Git commit.'
+}
+$shortCommit = $commit.Substring(0, [Math]::Min(8, $commit.Length))
+$updaterPubKeySha = Get-UpdaterPubKeySha256
+$expectUpdaterSigned = [bool]$updaterPubKeySha
+$authThumb = if ($AllowUnsigned) { '' } else { $signThumb.ToUpperInvariant() }
+
+$sessionPath = Get-ReleaseSessionPath -OutDir $OutDir
+if ($NewSession) {
+    Clear-ReleaseSession -OutDir $OutDir -IncludeBuildManifests
+    Write-Host "[session] Cleared previous session state (-NewSession)." -ForegroundColor Yellow
+}
+
+$session = Read-ReleaseSession -SessionPath $sessionPath
+if ($session) {
+    $compat = Test-ReleaseSessionCompatibility -Session $session -Version $version -Commit $commit `
+        -PublicBase $PublicBase -UpdaterPubKeySha256 $updaterPubKeySha `
+        -AuthenticodeThumbprint $authThumb -AllowUnsigned ([bool]$AllowUnsigned)
+    if (-not $compat.Compatible) {
+        Write-Host "[session] Starting fresh session ($($compat.Reason))." -ForegroundColor Yellow
+        Clear-ReleaseSession -OutDir $OutDir -IncludeBuildManifests
+        $session = $null
+    }
+}
+
+if ($null -eq $session) {
+    $session = New-EmptyReleaseSession -Version $version -Tag $tag -Commit $commit `
+        -PublicBase $PublicBase -UpdaterPubKeySha256 $updaterPubKeySha `
+        -AuthenticodeThumbprint $authThumb -AllowUnsigned ([bool]$AllowUnsigned)
+    Save-ReleaseSession -Session $session -SessionPath $sessionPath
+} else {
+    Write-Host "`n==> Release session ($sessionPath)" -ForegroundColor Cyan
+    Write-Host "  $tag ($shortCommit) | $(Format-ReleaseSessionSummary -Session $session -Architectures $architectures)"
+    if (Test-ReleaseSessionCompleted -Session $session -OutDir $OutDir -Version $version `
+            -PublicBase $PublicBase -FunctionUrl $FunctionUrl -Architectures $architectures `
+            -ExpectSigned $expectUpdaterSigned -NoPromote ([bool]$NoPromote) `
+            -ForceChannels ([bool]$ForceChannels) -SkipSymbols ([bool]$SkipSymbols) `
+            -KeepVersions $KeepVersions) {
+        Write-Host "`nRelease session for KikuLink $version ($shortCommit) is already completed." -ForegroundColor Green
+        Write-Host "Manifest: $PublicBase/$tag/latest.json"
+        Write-Host 'Pass -NewSession to rebuild and republish from scratch.' -ForegroundColor DarkGray
+        return
+    }
+}
+
 # Keep the release URL consistent in the manifest and in publisher validation.
 $previousUpdateBase = $env:KIKULINK_UPDATE_BASE_URL
 $env:KIKULINK_UPDATE_BASE_URL = $PublicBase
 try {
     foreach ($targetArch in $architectures) {
         Write-Host "`n==> Build and sign $version ($targetArch)" -ForegroundColor Cyan
+        $buildCheck = Test-ArchBuildVerified -Session $session -OutDir $OutDir -Version $version `
+            -Arch $targetArch -PublicBase $PublicBase -ExpectSigned $expectUpdaterSigned
+        if ($buildCheck.Verified) {
+            Write-Host "  [session] Skipping build/sign for $targetArch ($($buildCheck.Reason))." -ForegroundColor Green
+            continue
+        }
+        if ($session['phases']['build'].Contains($targetArch)) {
+            Write-Host "  [session] Rebuilding $targetArch ($($buildCheck.Reason))." -ForegroundColor Yellow
+        }
+        $session['phases']['build'][$targetArch] = [ordered]@{
+            status    = 'in_progress'
+            startedAt = (Get-Date).ToUniversalTime().ToString('o')
+        }
+        Save-ReleaseSession -Session $session -SessionPath $sessionPath
+
         Invoke-PwshScript $signScript @(
             '-Arch', $targetArch,
             '-OutDir', $OutDir,
@@ -112,6 +183,10 @@ try {
             '-Repo', 'ThemeHackers/kiku-link',
             '-BuildOnly'
         )
+
+        Set-ArchBuildCompleted -Session $session -OutDir $OutDir -Version $version `
+            -Arch $targetArch -ExpectSigned $expectUpdaterSigned
+        Save-ReleaseSession -Session $session -SessionPath $sessionPath
     }
 } finally {
     if ($null -eq $previousUpdateBase) {
@@ -198,3 +273,38 @@ foreach ($targetArch in $architectures) {
 
 Write-Host "`nPublished KikuLink $version ($($architectures -join ', '))." -ForegroundColor Green
 Write-Host "Manifest: $remoteManifestUrl"
+
+$sessionAfterPublish = Read-ReleaseSession -SessionPath $sessionPath
+if ($sessionAfterPublish) { $session = $sessionAfterPublish }
+$manifestSha = Get-FileSha256Hex -Path $manifestPath
+$verifiedArchs = New-Object 'System.Collections.Generic.List[string]'
+$prevVerify = $session['phases']['verify']
+if ([string]($prevVerify['manifestSha256'] ?? '') -eq $manifestSha -and $prevVerify.Contains('architectures')) {
+    foreach ($existingArch in @($prevVerify['architectures'])) {
+        if ($existingArch -and -not $verifiedArchs.Contains([string]$existingArch)) {
+            $verifiedArchs.Add([string]$existingArch)
+        }
+    }
+}
+foreach ($targetArch in $architectures) {
+    if (-not $verifiedArchs.Contains($targetArch)) {
+        $verifiedArchs.Add($targetArch)
+    }
+}
+$session['phases']['verify'] = [ordered]@{
+    status         = 'completed'
+    architectures  = @($verifiedArchs)
+    manifestSha256 = $manifestSha
+    noPromote      = [bool]$NoPromote
+    publicBase     = $PublicBase
+    completedAt    = (Get-Date).ToUniversalTime().ToString('o')
+}
+if ($NoPromote) {
+    $session['status'] = 'uploaded_not_promoted'
+    $session['completedAt'] = $null
+} else {
+    $session['status'] = 'completed'
+    $session['completedAt'] = (Get-Date).ToUniversalTime().ToString('o')
+}
+Save-ReleaseSession -Session $session -SessionPath $sessionPath
+Write-Host "Session:  $sessionPath ($($session['status']))" -ForegroundColor DarkGray
