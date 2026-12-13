@@ -6,6 +6,7 @@
 
 pub mod ai;
 pub mod balance;
+pub mod buds_eq;
 pub mod cable_notes;
 pub mod capture_picker;
 pub mod channel_shift;

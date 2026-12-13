@@ -252,8 +252,8 @@ Disponível quando `welcome.features` contém `"rfcomm"` (2.0.2-beta.10 e poster
 - Erros: `rfcomm.not_connected`, `rfcomm.service_not_found`, `rfcomm.service_reserved`, `rfcomm.open_failed`, `rfcomm.busy`.
 - Os serviços de headset e viva-voz (`1108`, `1112`, `111E`, `111F`) são recusados com `rfcomm.service_reserved`, em qualquer uma das duas formas de UUID. O KikuLink usa esses serviços para o microfone do headset.
 - A passagem direta precisa de uma conexão Classic (A2DP). Para um dispositivo conectado via LE Audio, `rfcomm.open` sempre retorna `rfcomm.not_connected`.
-- Muitos fones aceitam só um cliente no serviço de controle. Assim que um cliente abre um canal para os fones, o BlueCaster fecha o próprio canal de controle. O BlueCaster reabre esse canal quando a conexão do cliente com o pipe termina.
-- Enquanto o cliente controla os fones, o BlueCaster mostra o modo de controle de ruído que os fones informam ao cliente. Os usuários não podem mudar o modo no BlueCaster.
+- Muitos fones aceitam só um cliente no serviço de controle. Assim que um cliente abre um canal para os fones, o KikuLink fecha o próprio canal de controle. O KikuLink reabre esse canal quando a conexão do cliente com o pipe termina.
+- Enquanto o cliente controla os fones, o KikuLink mostra as configurações de controle de ruído, equalizador e multiponto que os fones informam ao cliente. Os usuários não podem alterá-las no KikuLink.
 
 ### Enviar e receber {#sending-and-receiving}
 

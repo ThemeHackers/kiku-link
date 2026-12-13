@@ -1082,10 +1082,21 @@ pub struct BudsStatus {
     /// noise control
     #[serde(default)]
     pub noise_modes: Vec<NoiseMode>,
-    /// Another app controls the earbuds (over the RFCOMM passthrough):
-    /// `noise` is what it set, as the earbuds reported it; nothing is offered
+    /// Another app controls the earbuds (over the RFCOMM passthrough), or
+    /// the monitor is telemetry-only (`source` is set): nothing can be
+    /// changed (`noise_modes` empty, controls disabled or plain text)
     #[serde(default)]
-    pub noise_read_only: bool,
+    pub read_only: bool,
+    /// Connections to two devices at once (multipoint) on or off; None: not
+    /// offered. stream.set_multipoint changes it (unless `read_only` is set).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub multipoint: Option<bool>,
+    /// The earbuds' equalizer; None: not offered. stream.set_eq_preset and
+    /// stream.set_eq_gains change it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub eq: Option<EqStatus>,
     /// Where the buds are, the one that holds the link first; empty while
     /// unknown
     #[serde(default)]
@@ -1095,9 +1106,6 @@ pub struct BudsStatus {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub low_latency: Option<bool>,
-    /// True when the earbuds' status is read-only (no write controls shown in the UI)
-    #[serde(default)]
-    pub read_only: bool,
     /// Firmware version reported by the earbuds' own service (e.g. "3.0.9 / 3.0.9")
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -1114,10 +1122,6 @@ pub struct BudsStatus {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub sleep_mode: Option<bool>,
-    /// Multipoint state reported by the earbuds (read-only)
-    #[serde(default)]
-    #[ts(optional = nullable)]
-    pub multipoint: Option<bool>,
     /// Active EQ preset index reported by the earbuds (read-only)
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -1130,6 +1134,39 @@ pub struct BudsStatus {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub source: Option<String>,
+}
+
+/// The earbuds' equalizer (BudsStatus.eq)
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct EqStatus {
+    /// The earbuds' presets, as their maker's app names them, in its order;
+    /// empty: custom bands only
+    #[serde(default)]
+    pub presets: Vec<String>,
+    /// The preset in force, an index into `presets`; None: the custom bands
+    /// (when there are any), or unknown
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub preset: Option<u32>,
+    /// The custom bands the earbuds take, low to high; empty: presets only
+    #[serde(default)]
+    pub bands: Vec<EqBand>,
+    /// The custom bands' gains in force, tenths of a dB, one per band;
+    /// empty while unknown
+    #[serde(default)]
+    pub gains: Vec<i16>,
+}
+
+/// A custom equalizer band (EqStatus.bands)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct EqBand {
+    /// Its centre frequency
+    pub hz: u32,
+    /// Its gain's range and step, tenths of a dB (-60, 60, 10: -6 to +6
+    /// dB in 1 dB steps)
+    pub min: i16,
+    pub max: i16,
+    pub step: i16,
 }
 
 /// The lowest bud's battery (the one the app shows as the device's)
@@ -3689,6 +3726,22 @@ pub enum Method {
     /// not that mode).
     #[serde(rename = "stream.set_noise_control")]
     StreamSetNoiseControl { mode: NoiseMode },
+    /// Chooses one of the earbuds' equalizer presets (an index into
+    /// StreamStatus.buds.eq.presets). The earbuds confirm it as eq.preset.
+    /// Errors stream.no_eq (no equalizer, or no such preset).
+    #[serde(rename = "stream.set_eq_preset")]
+    StreamSetEqPreset { preset: u32 },
+    /// Sets the earbuds' custom equalizer bands, tenths of a dB, one gain
+    /// per band of StreamStatus.buds.eq.bands (each kept within its range
+    /// and rounded to its step). The earbuds confirm them as eq.gains.
+    /// Errors stream.no_eq (no custom bands, or the wrong number of gains).
+    #[serde(rename = "stream.set_eq_gains")]
+    StreamSetEqGains { gains: Vec<i16> },
+    /// Turns the earbuds' connections to two devices at once (multipoint)
+    /// on or off. The earbuds confirm it as StreamStatus.buds.multipoint.
+    /// Errors stream.no_multipoint (not offered).
+    #[serde(rename = "stream.set_multipoint")]
+    StreamSetMultipoint { on: bool },
     /// Restarts the A2DP stream that streams (AVDTP Suspend and Start, about
     /// 50 ms of silence): headphones that grew their playout buffer start it
     /// from scratch, without the delay they added -> null. Error

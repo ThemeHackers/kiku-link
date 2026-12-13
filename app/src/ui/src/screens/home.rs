@@ -40,6 +40,7 @@ use crate::app::{self, AdapterSection, NoticeKind, Route, RouteName};
 use crate::core::Core;
 use crate::screens::codecs::{choose_codec, settle, settling};
 use crate::theme::{self, ActivePalette as _};
+use crate::ui::buds_eq::{eq_row, multipoint_row};
 use crate::ui::stream::{
     CodecBadge, LinkSparkline, OnError, QualityIndicator, VolumeControl, adapter_hung, battery_level, bud_batteries,
     bud_details_row, codec_badge, connect_button, dot, error_panel, firmware_download, firmware_folder_button,
@@ -734,10 +735,18 @@ impl Render for DeviceCard {
         // the ring did not leave them (#595)
         let buds = card.battery.then(|| bud_batteries(&key, stream, cx)).flatten();
         let noise = card.live.then(|| noise_row(&key, stream, cx)).flatten();
+        let eq = card.live.then(|| eq_row(&key, stream, cx)).flatten();
+        let multipoint = card.live.then(|| multipoint_row(&key, stream, cx)).flatten();
         let low_latency = card.live.then(|| low_latency_row(&key, stream, cx)).flatten();
         let details = card.live.then(|| bud_details_row(stream, cx)).flatten();
         let has_buds = buds.is_some();
-        let earbuds = (has_buds || noise.is_some() || low_latency.is_some() || details.is_some()).then(|| {
+        let earbuds = (has_buds
+            || noise.is_some()
+            || eq.is_some()
+            || multipoint.is_some()
+            || low_latency.is_some()
+            || details.is_some())
+        .then(|| {
             div()
                 .flex()
                 .flex_col()
@@ -745,6 +754,8 @@ impl Render for DeviceCard {
                 .min_w_0()
                 .children(buds)
                 .children(noise)
+                .children(eq)
+                .children(multipoint)
                 .children(low_latency)
                 .children(details)
         });

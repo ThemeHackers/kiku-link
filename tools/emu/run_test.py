@@ -2086,6 +2086,13 @@ LINK_CASES = {
         ('sink.log', r'Sony control: 0C 6617', True),
         ('sink.log', r'Sony control: noise control 0101000000', True),
     ]),
+    # Sony headphones' equalizer and multipoint (developer mode): a preset,
+    # custom bands and multipoint off over the IPC, each confirmed
+    'sony-eq': (['--sony', 'on', '--sony-eq'] + SONY_SINK, ['--duration', '16', '--ipc'], [
+        ('sink.log', r'Sony control: equalizer preset 30', True),
+        ('sink.log', r'Sony control: equalizer preset A0, curve 0304050707070606', True),
+        ('sink.log', r'Sony control: multipoint off', True),
+    ]),
     # Another app (an IPC client) opens the same service: KikuLink's
     # channel closes first, the app's traffic shows the mode read only, and
     # KikuLink's control comes back when the app disconnects
@@ -2612,7 +2619,7 @@ def other_app_client(instance, log):
                 failures.append(f'rfcomm.send: {error}')
             seq ^= 1
             time.sleep(0.4)
-        if not logged(bc_log, r'Buds: [^\n]*noise control NoiseCancellation \(set in another app\)', 10):
+        if not logged(bc_log, r'Buds: [^\n]*noise control NoiseCancellation[^\n]*\(set in another app\)', 10):
             failures.append('the mode the other app set never showed read only')
         _, error = c.request('stream.set_noise_control', {'mode': 'off'})
         if not error:
@@ -2624,10 +2631,36 @@ def other_app_client(instance, log):
     return failures
 
 
+def eq_client(instance, log):
+    """The 'sony-eq' case's client: the equalizer's preset and custom bands,
+    and multipoint, set over the IPC and confirmed by the headphones"""
+    failures = []
+    bc_log = os.path.join(os.path.dirname(log.name), 'bluecaster.log')
+    c = IpcClient(instance, 'emu-eq/1', log)
+    try:
+        if not logged(bc_log, r'Buds: [^\n]*multipoint on, equalizer preset Off \(7 presets, 10 bands\)', 40):
+            return ['no equalizer or multipoint offered']
+        steps = [
+            ('stream.set_eq_preset', {'preset': 1}, r'equalizer preset Heavy'),
+            ('stream.set_eq_gains', {'gains': [-30, -20, -10, 10, 10, 10, 0, 0, -20, -30]},
+             r'equalizer custom -3\.0/-2\.0/-1\.0/\+1\.0/\+1\.0/\+1\.0/\+0\.0/\+0\.0/-2\.0/-3\.0 dB'),
+            ('stream.set_multipoint', {'on': False}, r'multipoint off'),
+        ]
+        for method, params, shown in steps:
+            _, error = c.request(method, params)
+            if error:
+                failures.append(f'{method}: {error}')
+            elif not logged(bc_log, r'Buds: [^\n]*' + shown, 10):
+                failures.append(f'{method}: never shown ({shown})')
+    finally:
+        c.close()
+    return failures
+
+
 LINK_CLIENTS = {'rfcomm': rfcomm_client, 'avrcp-keys': buttons_client, 'sony-noise': noise_client,
-                'sony-noise-other-app': other_app_client}
+                'sony-noise-other-app': other_app_client, 'sony-eq': eq_client}
 # The settings.json a link case starts with
-LINK_SETTINGS = {'sony-noise': {'debug_mode': True}, 'sony-noise-other-app': {'debug_mode': True}}
+LINK_SETTINGS = {case: {'debug_mode': True} for case in ('sony-noise', 'sony-noise-other-app', 'sony-eq')}
 
 
 def run_link_case(args, case, port):
@@ -2839,6 +2872,8 @@ def run_voice_case(args, case, port):
         env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config'), KIKULINK_LOG='debug')
         if agent or pc_link:
             env['KIKULINK_INSTANCE'] = f'emu-voice-{case}-{port}'  # its own agent pipe
+        if pc_link:
+            env.update(PC_LINK_LOOPBACK)
         killer = (start_voice_agent_killer(os.path.join(out, 'kikulink.log'), VOICE_AGENT_KILL[case])
                   if case in VOICE_AGENT_KILL else None)
         with open(os.path.join(out, 'kikulink.log'), 'w', encoding='utf-8', errors='replace') as log:
@@ -2922,6 +2957,11 @@ def run_voice_case(args, case, port):
     return failures, ' | '.join(detail)
 
 
+# Both cores of the -pc-link cases keep the link on 127.0.0.1: a new build
+# that listens on the network gets a Windows Firewall prompt (administrator)
+PC_LINK_LOOPBACK = {'KIKULINK_PC_LINK_LOOPBACK': '1'}
+
+
 def start_pc_link_sender(args, out, port, agent=False):
     """The sending core of the -pc-link cases: the test tone over the PC
     audio link (a test pairing), asking for the headset microphone, which
@@ -2936,7 +2976,7 @@ def start_pc_link_sender(args, out, port, agent=False):
         udp = str(s.getsockname()[1])
     key = os.urandom(32).hex()
     env = dict(os.environ, KIKULINK_CONFIG_DIR=os.path.join(out, 'config-sender'), KIKULINK_LOG='debug',
-               KIKULINK_INSTANCE=f'emu-voice-pc-link-sender-{port}')
+               KIKULINK_INSTANCE=f'emu-voice-pc-link-sender-{port}', **PC_LINK_LOOPBACK)
     log = open(os.path.join(out, 'sender.log'), 'w', encoding='utf-8', errors='replace')
     receiver_log = os.path.join(out, 'kikulink.log')
 
