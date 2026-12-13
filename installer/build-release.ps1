@@ -352,7 +352,9 @@ Copy-Item -Recurse (Join-Path $docDir '*') $pkgDir
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $zip = Join-Path $OutDir "$pkgName-$archName-portable.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path $pkgDir -DestinationPath $zip
+# Deflate SmallestSize stays compatible with Windows 10/11 Explorer while keeping portable zips under Supabase's 50 MB limit.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory($pkgDir, $zip, [System.IO.Compression.CompressionLevel]::SmallestSize, $true)
 
 # --- The installer ---
 Write-Stage 'Compile installer'
