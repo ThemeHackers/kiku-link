@@ -736,8 +736,9 @@ pub fn run(args: &[String]) -> i32 {
     };
     // A missing Run value, v1's, or one naming a copy of the core that is gone
     state.refresh_autostart(replaces_v1);
-    // Settings > Shortcut keys and low-latency mode + OS process tuning
-    state.apply_resync_hotkey();
+    // Settings > Shortcut keys
+    state.apply_hotkeys();
+    // Low-latency mode and OS process tuning as saved, applied at start
     let initial_settings = state.service.settings();
     state.service.apply_low_latency(initial_settings.le_audio_low_latency);
     crate::processes::apply_self_tuning(initial_settings.process_priority, initial_settings.disable_power_throttling);

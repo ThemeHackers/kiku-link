@@ -37,7 +37,9 @@ Giriş ekranında kayıtlı her ses cihazı için durumunu ve pil düzeyini gös
   - Bir codec seçmek otomatik seçimi kapatır. Otomatik seçimi Codec'ler ekranından yeniden açabilirsiniz.
   - Seçtiğinizden farklı bir codec kullanılıyorsa codec satırı kısa bir süre nedenini gösterir, örneğin **aptX Adaptive (Opus desteklenmiyor)**. Ardından bir uyarı işareti kalır. Nedeni görmek için işaretin üzerine gelin.
 - **Bağlantı kalitesi**: Akış sırasında küçük bir grafik.
-- **AirPods** (deneysel; gerçek AirPods ile test edilene kadar yalnızca geliştirici modunda): Her kulaklığın ve kutunun pil düzeyi, ayrıca modelinizdeki modlarla **Gürültü denetimi** (**Kapalı**, **Gürültü engelleme**, **Şeffaflık**, **Uyarlamalı**). Bu bilgiler akış başladıktan birkaç saniye sonra görünür.
+- **Kulaklık pili ve gürültü denetimi** (deneysel; gerçek kulak içi kulaklıklarla test edilene kadar yalnızca geliştirici modunda): Her kulaklığın ve kutunun pil düzeyi, ayrıca modelinizdeki modlarla **Gürültü denetimi** (**Kapalı**, **Gürültü engelleme**, **Şeffaflık**, **Uyarlamalı**). Bu bilgiler akış başladıktan birkaç saniye sonra görünür.
+  - Desteklenen üreticiler: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme ve TOZO. Gösterilen bilgiler, her modelin bildirdiklerine bağlıdır.
+  - Bu bilgisayardaki başka bir uygulama kulaklıkları KikuLink üzerinden denetlerken **Gürültü denetimi**, o uygulamada ayarlanan modu gösterir. Modu değiştirmek için o uygulamayı kullanın. O uygulama kapandığında denetim yeniden KikuLink'a geçer.
 - **Hatalar** nedenlerini ve varsa sorunu gideren bir düğmeyi gösterir (**WinUSB sürücüsüyle değiştir**, **Bluetooth'u yeniden başlat**, **Yeniden dene**, ...).
 - Kartların üstündeki **bildirimler** siz kapatana kadar görünür: Windows'ta başka bir Bluetooth bağdaştırıcısı etkin veya OPPO kulak içi kulaklıklar Hi-Res'i açtı (bkz. [OPPO Hi-Res](#oppo-hi-res)).
 
@@ -300,7 +302,7 @@ Bağdaştırıcılar ekranı USB Bluetooth bağdaştırıcılarınızı gösteri
 #### Bağdaştırıcı listesi {#adapter-list}
 
 - Her bağdaştırıcının yongası, adresi, USB kimliği, Bluetooth sürümü, **Sürücü** ve **Üretici yazılımı** bilgileri gösterilir. Bir bağdaştırıcı takıldığında veya çıkarıldığında liste güncellenir.
-- **Sürücü**, **Orijinal sürücü** (Windows'un veya üreticinin yüklediği sürücü) ya da **WinUSB sürücüsü** (KikuLink'ın kullandığı sürücü) olur.
+- **Sürücü**, **Orijinal sürücü** (Windows'un veya üreticinin yüklediği sürücü) ya da **WinUSB** (KikuLink'ın kullandığı sürücü) olur.
 - Çoğu bağdaştırıcı, Windows Bluetooth'u veya KikuLink bağdaştırıcıyı kullandıktan sonra adresini ve Bluetooth sürümünü gösterir. Realtek bağdaştırıcılar adreslerini baştan gösterir.
 
 #### Sürücü ve üretici yazılımı {#adapter-driver-firmware}
@@ -316,7 +318,7 @@ Bağdaştırıcılar ekranı USB Bluetooth bağdaştırıcılarınızı gösteri
 
 #### KikuLink'ın kullanamadığı bağdaştırıcılar {#unsupported-adapters}
 
-KikuLink'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm modelleri) kendi sürücüsünü korur. Bu bağdaştırıcının WinUSB ve üretici yazılımı düğmeleri devre dışıdır. **Geliştirici > Özellikler > Yonga araçları ve desteklenmeyen bağdaştırıcılar** açıkken yine de WinUSB atayabilir ve rapor için yonganın ayrıntılarını okuyabilirsiniz (bkz. [Yonga](advanced#developer-chip)).
+KikuLink'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm modelleri) kendi sürücüsünü korur. Bu bağdaştırıcının WinUSB ve üretici yazılımı düğmeleri devre dışıdır. **Araçlar > Araçları seçin** altında **Yonga araçları ve desteklenmeyen bağdaştırıcılar** açıkken yine de WinUSB atayabilir ve rapor için yonganın ayrıntılarını okuyabilirsiniz (bkz. [Yonga](advanced#developer-chip)).
 
 #### Bluetooth ve Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -332,20 +334,18 @@ KikuLink'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm 
 
 ### Ayarlar
 
-| Bölüm | Ayarlar |
+| Sekme | Ayarlar |
 |:------|:--------|
-| Görünüm | Dil, tema (Sistem / Açık / Koyu) |
-| Başlangıç | **Windows ile başlat** ve **Bildirim alanında başlat** (bkz. [Windows ile başlatma](#autostart)), **Bildirim alanına küçült** ve **Bildirim alanı penceresini açan yer** (bkz. [Bildirim alanı ve pencere](#tray)) |
-| Klavye kısayolları | **Ses gecikmesini sıfırla**: **Yok** (varsayılan), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** veya **Ctrl+Alt+F12**. Kısayol, oyunlar dahil her uygulamada çalışır (bkz. [Artan gecikme](#growing-delay)) |
-| Bildirimler | **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez |
+| Genel | Görünüm: Dil, tema (Sistem / Açık / Koyu)<br>Başlangıç: **Windows ile başlat** ve **Bildirim alanında başlat** (bkz. [Windows ile başlatma](#autostart)), **Bildirim alanına küçült** ve **Bildirim alanı penceresini açan yer** (bkz. [Bildirim alanı ve pencere](#tray))<br>Bildirimler: **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez |
+| Kısayollar | **Bağlan veya bağlantıyı kes**, **Sonraki cihaza geç**, **Mikrofonu sessize al veya sesini aç** ve **Ses gecikmesini sıfırla** (bkz. [Artan gecikme](#growing-delay)) için kısayollar. **Gürültü denetimi** altında gürültü denetimi olan kulaklıklar için **Sonraki mod** ve her mod için bir kısayol bulunur. Kısayol atamak için kısayolun düğmesini seçip tuşlara basın: Ctrl, Alt, Shift veya Win ile birlikte bir harf, rakam, F1–F24, Boşluk, ok tuşu, Insert, Delete, Home, End, Page Up veya Page Down. Kısayollar oyunlar dahil her uygulamada çalışır. Başka bir uygulama bir kısayolu zaten kullanıyorsa, bu durum o kısayolun satırında belirtilir. |
 | Güncelleştirmeler | **Güncelleştirmeleri denetle**, **Başlangıçta güncelleştirmeleri denetle**, **Güncelleştirme denetimine ön sürümleri dahil et**, **Şimdi güncelleştir** (bkz. [Güncelleştirmeler](#updates)) |
 | Gelişmiş | **Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat**, **Yedekle**, **Geri yükle**, **Tüm ayarları sıfırla** |
 
-**KikuLink'dan çık** en alttadır. **Hakkında** ekranı sürümü, lisansları ve sanal ses kabloları iletişim kutusunu gösterir.
+**KikuLink'dan çık** her sekmenin en altındadır. **Hakkında** ekranı sürümü, lisansları ve sanal ses kabloları iletişim kutusunu gösterir.
 
 ### İlk çalıştırma kurulumu
 
-**Kurulum sihirbazı**, siz bir kez tamamlayana veya atlayana kadar ilk başlatmada açılır. **Ayarlar > Kurulumu başlat** sihirbazı yeniden açar. Bkz. [Kurulum](setup#first-run).
+**Kurulum sihirbazı**, siz bir kez tamamlayana veya atlayana kadar ilk başlatmada açılır. **Ayarlar > Gelişmiş > Kurulumu başlat** sihirbazı yeniden açar. Bkz. [Kurulum](setup#first-run).
 
 1. Bağdaştırıcıyı, sürücüyü ve üretici yazılımını seçin. Windows'un bu bağdaştırıcı üzerinden eşleştirdiği cihazlar en başta listelenir, çünkü bu cihazlar Windows ile çalışmayı bırakır.
 2. Ses cihazlarınızı bulun. **Bağlan**, cihazı kendisi için en iyi ayarlarla kaydeder ve bağlar. **Eşleştirmeleri Windows'tan içe aktar**, Windows'un eşleştirdiği cihazları devralır (bkz. [Windows'tan eşleştirmeleri içe aktarma](#import-pairings)). **İleri** cihaz olmadan da çalışır.
@@ -356,12 +356,12 @@ KikuLink'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm 
 KikuLink, pencere açık olsun ya da olmasın bildirim alanında çalışmaya devam eder.
 
 - Bildirim alanı penceresini açmak için bildirim alanı simgesine **sol tıklayın**. Pencere cihazı ve durumunu, **Bağlan** / **Bağlantıyı kes**'i, ses düzeyini, cihaz değiştiriciyi, codec'i, bağlantı kalitesini ve **KikuLink'ı aç**'ı gösterir. Pencereyi gizlemek için Esc tuşuna basın veya başka bir yere tıklayın.
-- Menü için **sağ tıklayın**: **KikuLink'ı aç**, ilk 10 cihaz (bağlamak için bir cihaza tıklayın), AirPods'a akış yapılırken AirPods **Gürültü denetimi** modları, **Bağlantıyı kes** ve **Çıkış**.
+- Menü için **sağ tıklayın**: **KikuLink'ı aç**, ilk 10 cihaz (bağlamak için bir cihaza tıklayın), gürültü denetimi olan kulaklıklara akış yapılırken **Gürültü denetimi** modları, **Bağlantıyı kes** ve **Çıkış**.
 - Geliştirici modunda **Geliştirici > Özellikler > Bildirim alanı simgesinde pil düzeyini göster** ayarını açarsanız, bildirim alanı simgesi akış yapılan cihazın pil düzeyini sayı olarak gösterir. Pil düzeyini bildirmeyen cihazlarda KikuLink simgesi değişmez.
 
 ### Pencerenin açıldığı yer {#flyout-position}
 
-**Ayarlar > Bildirim alanı penceresini açan yer**:
+**Ayarlar > Genel > Bildirim alanı penceresini açan yer**:
 
 | Seçenek | Bildirim alanı simgesinin açtığı | Bildirim alanı penceresi |
 |:--------|:---------------------------------|:-------------------------|
@@ -371,20 +371,20 @@ KikuLink, pencere açık olsun ya da olmasın bildirim alanında çalışmaya de
 
 ### Küçültme ve kapatma {#tray-minimize}
 
-- **Ayarlar > Bildirim alanına küçült** açıkken (varsayılan) pencereyi küçültmek veya kapatmak pencereyi yalnızca bildirim alanına gizler. Akış devam eder.
+- **Ayarlar > Genel > Bildirim alanına küçült** açıkken (varsayılan) pencereyi küçültmek veya kapatmak pencereyi yalnızca bildirim alanına gizler. Akış devam eder.
 - Ayar kapalıyken pencere görev çubuğuna küçülür ve pencereyi kapatmak KikuLink'dan çıkar.
 - Bildirim alanı menüsündeki **Çıkış** veya **Ayarlar > KikuLink'dan çık**, akışı durdurur, bağdaştırıcıyı serbest bırakır ve KikuLink'ı tamamen kapatır.
 
 ## Windows ile başlatma {#autostart}
 
-**Ayarlar > Windows ile başlat**, oturum açtığınızda KikuLink'ı başlatır.
+**Ayarlar > Genel > Windows ile başlat**, oturum açtığınızda KikuLink'ı başlatır.
 
 - **Bildirim alanında başlat** açıkken yalnızca bildirim alanı simgesi görünür.
 - **Bildirim alanında başlat** kapalıyken (varsayılan) ana pencere açılır.
 
 ## Ayarlar klasörü {#settings-folder}
 
-KikuLink ayarlarını, kayıtlı cihazlarını, eşleştirmelerini ve günlüklerini `%AppData%\KikuLink` klasöründe saklar (**Ayarlar > Ayarlar klasörünü aç**). Aynı bilgisayardaki birkaç Windows kurulumunun paylaştığı bir klasör gibi farklı bir klasör kullanmak için:
+KikuLink ayarlarını, kayıtlı cihazlarını, eşleştirmelerini ve günlüklerini `%AppData%\KikuLink` klasöründe saklar (**Ayarlar > Gelişmiş > Ayarlar klasörünü aç**). Aynı bilgisayardaki birkaç Windows kurulumunun paylaştığı bir klasör gibi farklı bir klasör kullanmak için:
 
 1. KikuLink'dan çıkın (**Ayarlar > KikuLink'dan çık**).
 2. Geçerli ayarlarınızı korumak için `%AppData%\KikuLink` içindeki her şeyi yeni klasöre kopyalayın.
@@ -399,7 +399,7 @@ KikuLink'ı aynı klasörü kullanan iki kurulumda aynı anda çalıştırmayın
 
 ## Yedekleme, geri yükleme ve sıfırlama {#backup}
 
-**Ayarlar > Yedekleme**, ayarlarınızı, profillerinizi, kayıtlı cihazlarınızı ve üretici yazılımı dosyalarını tek bir .zip dosyasına kaydeder.
+**Ayarlar > Gelişmiş > Yedekleme**, ayarlarınızı, profillerinizi, kayıtlı cihazlarınızı ve üretici yazılımı dosyalarını tek bir .zip dosyasına kaydeder.
 
 - **Yedekle**, dosyanın nereye kaydedileceğini sorar. Kulaklığınızın eşleştirmelerini de saklamak için **Eşleştirmeleri dahil et** seçeneğini açın. Eşleştirme anahtarları şifreli kalır, bu yüzden bunları yalnızca aynı Windows hesabı geri yükleyebilir.
 - **Geri yükle**, bir yedeği açar ve ne zaman oluşturulduğunu gösterir. Geri yükleme, mevcut ayarlarınızı ve kayıtlı cihazlarınızı, yedekte varsa eşleştirmeleri de bu yedekle değiştirir. Yedekte olmayan eşleştirmeler korunur. KikuLink'ın daha yeni bir sürümüyle oluşturulan yedek geri yüklenemez.
@@ -713,7 +713,7 @@ Kulaklık bir telefona veya başka bir bilgisayara da bağlı olduğu için bir 
 
 - Yerleşik Bluetooth'u hâlâ kulaklıkla eşleştirilmiş olan bir bilgisayar da başka bir cihaz sayılır.
 - WH-1000XM4 gibi Sony kulaklıklar, **Aynı anda 2 cihaza bağlan** açıkken LDAC sunmaz. Bu ayarı Sony Sound Connect uygulamasında kapatın. WH-1000XM6 gibi bazı modeller LDAC'ı çoklu bağlantıyla birlikte destekler.
-- Bazı üreticilerin kulaklıkları bir codec'i ancak üreticinin uygulamasında açıldıktan sonra ya da yalnızca tek bir cihaza bağlıyken sunar. Sony, Soundcore, Nothing, EarFun ve Xiaomi kulaklıklarda **Giriş** sayfası, cihaz kartlarının üstünde kontrol etmeniz gereken uygulamayı gösterir.
+- Bazı üreticilerin kulaklıkları bir codec'i ancak üreticinin uygulamasında açıldıktan sonra ya da yalnızca tek bir cihaza bağlıyken sunar. Sony, Soundcore, Nothing, EarFun, Xiaomi, Technics, Audio-Technica, Edifier, Cambridge Audio, UGREEN, Baseus, realme ve FiiO kulaklıklarda **Giriş** sayfası, cihaz kartlarının üstünde kontrol etmeniz gereken uygulamayı gösterir.
 - Kulaklığın kendi uygulaması, telefondan veya bu bilgisayarın yerleşik Bluetooth'undan ayrı bir bağlantıya ihtiyaç duyar. Bu bağlantı açıkken codec değişiklikleri daha uzun sürebilir veya başarısız olabilir. [EncoDeck](works-with) bunun yerine KikuLink'ın kendi bağlantısını kullanır.
 
 ### Örnekleme hızı
@@ -788,7 +788,7 @@ Bazı kulaklıklar zayıf bir bağlantıdan sonra yeniden bağlanana kadar fazla
 
 - KikuLink, 100 ms içinde kulaklığa ulaşamayan sesi atar. Böylece geç kalan ses kalıcı bir gecikme yerine kısa bir ses kesintisine yol açar.
 - Zayıf bir bağlantı sesin büyük bölümünü kaybederse KikuLink, bağlantı düzelir düzelmez akışı otomatik olarak yeniden başlatır. Ses bir anlığına durur, ardından kulaklık normal gecikmesiyle çalmaya devam eder.
-- Gecikme, bilgisayarla bağlantı iyiyken de artabilir; örneğin bir kulaklık diğerinden uzaktaysa. Bu gecikmeyi gidermek için **Ayarlar > Klavye kısayolları > Ses gecikmesini sıfırla** ile ayarlanan kısayola basın.
+- Gecikme, bilgisayarla bağlantı iyiyken de artabilir; örneğin bir kulaklık diğerinden uzaktaysa. Bu gecikmeyi gidermek için **Ayarlar > Kısayollar > Ses gecikmesini sıfırla** ile ayarlanan kısayola basın.
 
 ### Gönderim kuyruğu sınırı {#send-queue-limit}
 
@@ -838,7 +838,7 @@ Komut satırı için bkz. [LE Audio seçenekleri](advanced#le-audio-cli).
 
 ## Güncelleştirmeler {#updates}
 
-KikuLink, yeni sürümleri en fazla günde bir kez GitHub Releases'ta denetler (**Ayarlar > Başlangıçta güncelleştirmeleri denetle**). **Güncelleştirme denetimine ön sürümleri dahil et** beta sürümlerini de sunar.
+KikuLink, yeni sürümleri en fazla günde bir kez GitHub Releases'ta denetler (**Ayarlar > Güncelleştirmeler > Başlangıçta güncelleştirmeleri denetle**). **Güncelleştirme denetimine ön sürümleri dahil et** beta sürümlerini de sunar.
 
 - Yeni bir sürüm çıktığında yenilikleri, **Şimdi güncelleştir** ve **Daha sonra** düğmelerini içeren bir iletişim kutusu görünür. **Daha sonra**, güncelleştirmeyi bir sonraki sürüm çıkana kadar Ayarlar'da tutar.
 - **Şimdi güncelleştir** imzalı güncelleştirmeyi indirir. Bir ses cihazı bağlıysa KikuLink cihazın bağlantısı kesilene kadar bekler. KikuLink ardından yeni sürümü yükler ve otomatik olarak yeniden başlar.

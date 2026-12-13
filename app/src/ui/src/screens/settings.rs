@@ -1,5 +1,6 @@
-//! Settings: the general ones only: language, theme, startup, notifications,
-//! updates, developer mode, the settings folder. (A device's buttons and
+//! Settings: the general ones only, one topic per tab: General (language,
+//! theme, startup, notifications), Keyboard shortcuts, Updates, Advanced
+//! (developer mode, the settings folder, backup). (A device's buttons and
 //! remembered volume are on Audio Devices; LE Audio and its GMAP low latency
 //! are chosen per profile.)
 
@@ -9,13 +10,13 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Task,
-    WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, AsyncApp, AsyncWindowContext, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions, Render, SharedString,
+    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
 use ipc::{
-    AudioApp, BackupInfo, Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings, SettingsApplied, Snapshot,
-    UpdateState,
+    AudioApp, BackupInfo, HotkeyAction, Method, Msg, SIGNAL_ALERT_THRESHOLDS, Settings as CoreSettings,
+    SettingsApplied, Snapshot, UpdateState,
 };
 use ui_model::i18n::{LANGUAGES, t, tm};
 use ui_model::t;
@@ -26,6 +27,7 @@ use crate::host::{
     self, HostState, LLAMA_CPP_BASE_URL, LM_STUDIO_DEFAULT_URL, OLLAMA_BASE_URL, UninstallOutcome, UninstallPlan,
     UpdatePhase, UpdateUnavailable,
 };
+use crate::screens::shortcut_keys;
 use crate::theme::{self, ActivePalette as _, GlassBackdrop, GlassTone, UiStyle};
 use crate::ui::ai;
 use crate::ui::dialog::{self, Question};
@@ -236,13 +238,6 @@ fn eq_preset_label(preset: u32) -> String {
     }
 }
 
-/// Key choices offered per hotkey action; any custom value saved by hand is included too.
-const RESYNC_KEYS: &[&str] = &["ctrl+alt+r", "ctrl+alt+s", "ctrl+shift+f9", "ctrl+alt+f12"];
-const CONNECT_KEYS: &[&str] = &["ctrl+alt+c", "ctrl+alt+k", "ctrl+shift+c"];
-const LOW_LATENCY_KEYS: &[&str] = &["ctrl+alt+l", "ctrl+shift+l", "ctrl+alt+g"];
-const EQ_CYCLE_KEYS: &[&str] = &["ctrl+alt+e", "ctrl+shift+e", "ctrl+alt+q"];
-const MIC_MUTE_KEYS: &[&str] = &["ctrl+alt+m", "ctrl+shift+m", "ctrl+alt+n"];
-
 /// "ctrl+alt+r" as shown: "Ctrl+Alt+R"
 fn key_label(spec: &str) -> String {
     spec.split('+')
@@ -281,6 +276,39 @@ fn hotkey_choice<F: Fn(String, &mut App) + 'static>(
         }),
         cx,
     )
+}
+
+/// A tab of Settings
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    /// Appearance, startup, notifications
+    General,
+    Shortcuts,
+    Updates,
+    /// Developer mode, the settings folder, backup, reset, the setup
+    Advanced,
+}
+
+impl Tab {
+    const ALL: [Tab; 4] = [Tab::General, Tab::Shortcuts, Tab::Updates, Tab::Advanced];
+
+    fn name(self) -> String {
+        match self {
+            Tab::General => t("ui.settings.general"),
+            Tab::Shortcuts => t("ui.settings.shortcuts"),
+            Tab::Updates => t("ui.settings.updates"),
+            Tab::Advanced => t("ui.settings.advanced"),
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            Tab::General => IconName::Settings,
+            Tab::Shortcuts => IconName::Keyboard,
+            Tab::Updates => IconName::ArrowSync,
+            Tab::Advanced => IconName::Wrench,
+        }
+    }
 }
 
 /// One quoted value after `key` in a Steam config text (libraryfolders.vdf,
@@ -580,6 +608,11 @@ pub struct Settings {
     opacity_held: Option<u8>,
     opacity_pending: Option<u8>,
     _subs: Vec<Subscription>,
+    tab: Tab,
+    /// Shortcut keys: the row that waits for a key press
+    recording: Option<HotkeyAction>,
+    /// Takes the key press while a row records
+    key_focus: FocusHandle,
 }
 
 impl Settings {
@@ -630,6 +663,16 @@ impl Settings {
                 this.save_lm_api_key(cx);
             }
         }));
+        // The update notice opens the Updates tab, also while Settings shows
+        cx.observe(&app::state(cx), |this: &mut Settings, _, cx| this.open_asked_updates(cx)).detach();
+        let key_focus = cx.focus_handle();
+        // A click elsewhere ends the recording
+        cx.on_blur(&key_focus, window, |this: &mut Settings, _, cx| {
+            if this.recording.take().is_some() {
+                cx.notify();
+            }
+        })
+        .detach();
         let mut settings = Settings {
             core,
             host,
@@ -650,11 +693,130 @@ impl Settings {
             opacity_held: None,
             opacity_pending: None,
             _subs: subs,
+            tab: Tab::General,
+            recording: None,
+            key_focus,
         };
+        // Asked for before this screen was made
+        let me = cx.weak_entity();
+        window.defer(cx, move |_, cx| {
+            let _ = me.update(cx, |this, cx| this.open_asked_updates(cx));
+        });
+        // For looking at one screen: open another tab first
+        if let Some(name) = crate::demo::settings_tab() {
+            settings.tab = match name.as_str() {
+                "shortcuts" => Tab::Shortcuts,
+                "updates" => Tab::Updates,
+                "advanced" => Tab::Advanced,
+                _ => Tab::General,
+            };
+        }
         // The app-rule picker starts filled: what is playing audio (games
         // included) and the Steam games installed on this machine
         settings.detect_rule_apps(cx);
         settings
+    }
+
+    fn open_asked_updates(&mut self, cx: &mut Context<Self>) {
+        if app::state(cx).update(cx, |s, _| s.take_settings_updates()) {
+            self.select_tab(Tab::Updates, cx);
+        }
+    }
+
+    fn select_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        // A row that waits for a key stops waiting on another tab
+        self.recording = None;
+        cx.notify();
+    }
+
+    /// A key pressed while a shortcut row records: Esc ends the recording, a
+    /// shortcut is saved, any other key is ignored
+    fn on_record_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(action) = self.recording else { return };
+        cx.stop_propagation();
+        let k = &e.keystroke;
+        let m = &k.modifiers;
+        if k.key == "escape" && !(m.control || m.alt || m.shift || m.platform) {
+            self.recording = None;
+            cx.notify();
+            return;
+        }
+        let Some(spec) = shortcut_keys::spec_of(k) else { return };
+        self.recording = None;
+        cx.notify();
+        app::save_settings(
+            move |s| {
+                s.hotkeys.insert(action.as_str().to_owned(), spec);
+            },
+            cx,
+        );
+    }
+
+    /// One shortcut row: the key (a click records another), the button
+    /// that removes it, what keeps it from working
+    fn shortcut_row(
+        &self,
+        action: HotkeyAction,
+        s: &CoreSettings,
+        failed: &[String],
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let name = action.as_str();
+        let saved = s.hotkeys.get(name).filter(|k| !k.is_empty());
+        let recording = self.recording == Some(action);
+        let (label, kind) = match saved {
+            _ if recording => (t("ui.settings.key_recording"), ButtonKind::Strong),
+            Some(k) => (shortcut_keys::key_label(k), ButtonKind::Default),
+            None => (t("ui.settings.key_set"), ButtonKind::Default),
+        };
+        let record = ui::button(SharedString::from(format!("key-{name}")), label, kind).on_click(cx.listener(
+            move |this, _, window, cx| {
+                this.recording = if this.recording == Some(action) { None } else { Some(action) };
+                this.key_focus.focus(window, cx);
+                cx.notify();
+            },
+        ));
+        let clear = saved.filter(|_| !recording).map(|_| {
+            ui::icon_button(
+                SharedString::from(format!("key-clear-{name}")),
+                IconName::Dismiss,
+                t("ui.settings.key_clear"),
+            )
+            .on_click(move |_, _, cx| {
+                app::save_settings(
+                    move |s| {
+                        s.hotkeys.remove(name);
+                    },
+                    cx,
+                );
+            })
+        });
+        let hint = if recording {
+            Some(t("ui.settings.key_recording_hint"))
+        } else if action == HotkeyAction::Resync {
+            Some(t("ui.settings.resync_key_hint"))
+        } else {
+            None
+        };
+        let error = if recording || saved.is_none() {
+            None
+        } else if let Some(first) = shortcut_keys::earlier_with_same_key(&s.hotkeys, action) {
+            Some(t!("ui.settings.key_in_use_here", shortcut_keys::action_label(first)))
+        } else {
+            failed.iter().any(|f| f == name).then(|| t("ui.settings.key_in_use"))
+        };
+        ui::field(
+            shortcut_keys::action_label(action),
+            hint.map(SharedString::from),
+            error.map(SharedString::from),
+            // A row without the remove button keeps its room: the keys line up
+            ui::inline().flex_nowrap().child(record).map(|d| match clear {
+                Some(c) => d.child(c),
+                None => d.child(div().flex_none().w(px(30.))),
+            }),
+            cx,
+        )
     }
 
     fn save_lm_url(&mut self, cx: &mut Context<Self>) {
@@ -1310,55 +1472,6 @@ impl Settings {
             ))
     }
 
-    fn shortcuts(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
-        ui::section(t("ui.settings.shortcuts"), None, cx)
-            .child(hotkey_choice(
-                "resync-key",
-                t("ui.settings.resync_key"),
-                t("ui.settings.resync_key_hint"),
-                &s.resync_hotkey,
-                RESYNC_KEYS,
-                |v, cx| app::save_settings(move |s| s.resync_hotkey = v, cx),
-                cx,
-            ))
-            .child(hotkey_choice(
-                "connect-key",
-                t("ui.settings.connect_key"),
-                t("ui.settings.connect_key_hint"),
-                &s.connect_hotkey,
-                CONNECT_KEYS,
-                |v, cx| app::save_settings(move |s| s.connect_hotkey = v, cx),
-                cx,
-            ))
-            .child(hotkey_choice(
-                "low-latency-key",
-                t("ui.settings.low_latency_key"),
-                t("ui.settings.low_latency_key_hint"),
-                &s.low_latency_hotkey,
-                LOW_LATENCY_KEYS,
-                |v, cx| app::save_settings(move |s| s.low_latency_hotkey = v, cx),
-                cx,
-            ))
-            .child(hotkey_choice(
-                "eq-cycle-key",
-                t("ui.settings.eq_cycle_key"),
-                t("ui.settings.eq_cycle_key_hint"),
-                &s.eq_cycle_hotkey,
-                EQ_CYCLE_KEYS,
-                |v, cx| app::save_settings(move |s| s.eq_cycle_hotkey = v, cx),
-                cx,
-            ))
-            .child(hotkey_choice(
-                "mic-mute-key",
-                t("ui.settings.mic_mute_key"),
-                t("ui.settings.mic_mute_key_hint"),
-                &s.mic_mute_hotkey,
-                MIC_MUTE_KEYS,
-                |v, cx| app::save_settings(move |s| s.mic_mute_hotkey = v, cx),
-                cx,
-            ))
-    }
-
     /// Finds what a rule could be for: the apps playing audio right now
     /// (audio.apps) and the Steam games installed here (steam_games, on a
     /// background thread): the result fills the picker under the add row
@@ -1538,6 +1651,28 @@ impl Settings {
             sec = sec.child(chips);
         }
         sec
+    }
+
+    /// Shortcut keys: a row per action, those of the earbuds' noise control
+    /// under a heading of their own
+    fn shortcuts(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (s, failed) = (&snap.settings, &snap.hotkeys_failed);
+        let (noise, general): (Vec<HotkeyAction>, Vec<HotkeyAction>) = HotkeyAction::ALL
+            .into_iter()
+            .partition(|a| matches!(a, HotkeyAction::NoiseCycle) || a.noise_mode().is_some());
+        let mut section = ui::section(t("ui.settings.shortcuts"), None, cx)
+            .id("shortcut-keys")
+            .track_focus(&self.key_focus)
+            .on_key_down(cx.listener(Self::on_record_key));
+        for a in general {
+            section = section.child(self.shortcut_row(a, s, failed, cx));
+        }
+        section =
+            section.child(div().pt(theme::S2).font_weight(FontWeight::SEMIBOLD).child(t("ui.home.noise_control")));
+        for a in noise {
+            section = section.child(self.shortcut_row(a, s, failed, cx));
+        }
+        section
     }
 
     fn updates(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -2097,17 +2232,29 @@ fn remove_dir_count(dir: &Path) -> std::io::Result<u64> {
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
+        let tabs = Tab::ALL.into_iter().map(|tab| Choice::new(tab, tab.name()).icon(tab.icon())).collect();
+        let panel = div().flex().flex_col().gap(theme::S4);
+        let panel = match self.tab {
+            Tab::General => panel
+                .child(self.appearance(&snap.settings, window, cx))
+                .child(self.island_choice(&snap.settings, cx))
+                .child(self.startup(&snap, cx))
+                .child(self.notifications(&snap.settings, cx))
+                .child(self.sound_and_alerts(&snap.settings, cx))
+                .child(self.app_rules(&snap, cx)),
+            Tab::Shortcuts => panel.child(self.shortcuts(&snap, cx)),
+            Tab::Updates => panel.child(self.updates(&snap, cx)),
+            Tab::Advanced => panel.child(self.advanced(&snap, cx)).child(self.ai_assistant(&snap.settings, window, cx)),
+        };
         ui::page("settings", t("settings.header"))
-            .child(self.appearance(&snap.settings, window, cx))
-            .child(self.island_choice(&snap.settings, cx))
-            .child(self.startup(&snap, cx))
-            .child(self.notifications(&snap.settings, cx))
-            .child(self.sound_and_alerts(&snap.settings, cx))
-            .child(self.app_rules(&snap, cx))
-            .child(self.shortcuts(&snap.settings, cx))
-            .child(self.updates(&snap, cx))
-            .child(self.ai_assistant(&snap.settings, window, cx))
-            .child(self.advanced(&snap, cx))
+            .child(ui::tab_bar(
+                "settings-tabs",
+                &self.tab,
+                tabs,
+                cx.listener(|this, tab: &Tab, _, cx| this.select_tab(*tab, cx)),
+            ))
+            .child(panel)
+            // Quit shows under every tab
             .child(
                 div().flex().child(
                     ui::button("quit", t("ui.settings.quit"), ButtonKind::Danger)
@@ -2307,6 +2454,8 @@ mod tests {
         s["settings"]["lm_studio_api_key"] = serde_json::json!("sk-local-test");
         let mut h = Harness::start(cx, s);
         let (w, view) = h.open_sized(cx, (900., 3600.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+        cx.update(|cx| view.update(cx, |v, cx| v.select_tab(Tab::Advanced, cx)));
+        h.settle(cx);
         h.on(cx, w, |window, cx| window.click("lm-preset-ollama", cx));
         h.on(cx, w, |window, cx| window.click("lm-studio-test", cx));
         cx.read(|cx| {
@@ -2344,7 +2493,9 @@ mod tests {
             })),
         );
         let mut h = Harness::start(cx, snapshot());
-        let (w, _view) = h.open_sized(cx, (900., 4200.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+        let (w, view) = h.open_sized(cx, (900., 4200.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+        cx.update(|cx| view.update(cx, |v, cx| v.select_tab(Tab::Advanced, cx)));
+        h.settle(cx);
         h.on(cx, w, |window, cx| window.click("uninstall-app", cx));
         h.settle(cx);
         h.on(cx, w, |window, cx| window.click("uninstall-remove-cables", cx));
@@ -2429,3 +2580,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod interaction_tests;

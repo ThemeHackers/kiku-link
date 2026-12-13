@@ -321,20 +321,24 @@ pub struct Settings {
     /// or 5), 0: never (issue #86)
     #[serde(default = "default_battery_low")]
     pub battery_low_percent: u8,
-    /// The system-wide key that restarts the A2DP stream (stream.resync),
-    /// as "ctrl+alt+r"; empty: none (the default)
+    /// Before 3.1.5: the one system-wide key, the stream restart, as
+    /// "ctrl+alt+r"; empty: none. Read into `hotkeys` at load, and written
+    /// again from it, so an older version keeps the key.
     #[serde(default)]
     pub resync_hotkey: String,
-    /// Global hotkey to connect or disconnect the active profile
+    /// The system-wide shortcut keys (issue #867): an action's name
+    /// (ipc::HotkeyAction::as_str) -> its key as "ctrl+alt+r"
+    #[serde(default)]
+    pub hotkeys: BTreeMap<String, String>,
+    /// Legacy mirrors of `hotkeys` entries, as `resync_hotkey` above:
+    /// written back from the map, read into it at load, so a settings
+    /// file from before the map keeps its keys
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub connect_hotkey: String,
-    /// Global hotkey to toggle low-latency mode
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub low_latency_hotkey: String,
-    /// Global hotkey to cycle playback EQ presets
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub eq_cycle_hotkey: String,
-    /// Global hotkey to toggle headset microphone mute
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mic_mute_hotkey: String,
     /// The first-run setup was finished or skipped (issue #86): the window
@@ -688,6 +692,9 @@ pub struct DevDebug {
     /// Game Mode's flush timeout C->P: the ISO intervals an SDU may be sent
     /// in (1..=8); 0: the default (bt_host::GAME_FLUSH_TIMEOUT_DEFAULT)
     pub le_game_flush_timeout: u8,
+    /// Game Mode's presentation delay in ms, the time the headphones have
+    /// to decode a frame (kept within what they take); 0: the preset's
+    pub le_game_presentation_ms: u8,
 }
 
 impl DevDebug {
@@ -828,6 +835,7 @@ impl Default for Settings {
             notify_connected: true,
             battery_low_percent: default_battery_low(),
             resync_hotkey: String::new(),
+            hotkeys: BTreeMap::new(),
             connect_hotkey: String::new(),
             low_latency_hotkey: String::new(),
             eq_cycle_hotkey: String::new(),
@@ -886,7 +894,7 @@ impl Default for Settings {
             hearing_aids: false,
             adapter_filter: true,
             le_audio_low_latency: false,
-            le_fast_realign: false,
+            le_fast_realign: true,
             auto_codec: true,
             max_media_payload: None,
             lm_studio_url: String::new(),
@@ -906,7 +914,45 @@ impl Default for Settings {
     }
 }
 
+/// The stream restart's name in Settings.hotkeys (ipc::HotkeyAction::Resync)
+pub const RESYNC_HOTKEY: &str = "resync";
+
 impl Settings {
+    /// One legacy field's key into `hotkeys`. Both are written alike, so a
+    /// difference is an older version's change: it wins.
+    fn take_old_hotkey(&mut self, name: &str, old: &str) {
+        if self.hotkeys.get(name).map_or("", String::as_str) == old {
+            return;
+        }
+        if old.is_empty() {
+            self.hotkeys.remove(name);
+        } else {
+            self.hotkeys.insert(name.into(), old.to_owned());
+        }
+    }
+
+    /// The stream restart key of `resync_hotkey` into `hotkeys`
+    fn take_old_resync_hotkey(&mut self) {
+        let old = self.resync_hotkey.clone();
+        self.take_old_hotkey(RESYNC_HOTKEY, &old);
+    }
+
+    /// Every legacy hotkey field into `hotkeys` (the connect, low-latency,
+    /// EQ-cycle and microphone keys of the per-field settings), each under
+    /// its action's name in the map. Also taken at settings merges, where a
+    /// client may send only a legacy key.
+    pub fn take_old_hotkeys(&mut self) {
+        self.take_old_resync_hotkey();
+        let connect = self.connect_hotkey.clone();
+        self.take_old_hotkey("connect_toggle", &connect);
+        let low_latency = self.low_latency_hotkey.clone();
+        self.take_old_hotkey("low_latency", &low_latency);
+        let eq_cycle = self.eq_cycle_hotkey.clone();
+        self.take_old_hotkey("eq_cycle", &eq_cycle);
+        let mic_mute = self.mic_mute_hotkey.clone();
+        self.take_old_hotkey("mic_mute", &mic_mute);
+    }
+
     /// Whether adapter_filter applies: its switch is in developer mode
     /// only, so outside it the filter is on whatever was saved (the saved
     /// value stays for when developer mode is on again)
@@ -960,6 +1006,7 @@ impl Settings {
                 // experimental any more (issue #86): a file with it off
                 // uses every codec too
                 s.other.remove("experimental_codecs");
+                s.take_old_hotkeys();
                 tracing::debug!(
                     "settings: loaded {} (schema {}, {} unknown key(s))",
                     path.display(),
@@ -987,6 +1034,13 @@ impl Settings {
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         let mut s = self.clone();
         s.schema_version = SCHEMA_VERSION;
+        // For a version before the shortcut-keys map, which knows these
+        // single keys alone
+        s.resync_hotkey = s.hotkeys.get(RESYNC_HOTKEY).cloned().unwrap_or_default();
+        s.connect_hotkey = s.hotkeys.get("connect_toggle").cloned().unwrap_or_default();
+        s.low_latency_hotkey = s.hotkeys.get("low_latency").cloned().unwrap_or_default();
+        s.eq_cycle_hotkey = s.hotkeys.get("eq_cycle").cloned().unwrap_or_default();
+        s.mic_mute_hotkey = s.hotkeys.get("mic_mute").cloned().unwrap_or_default();
         let text = serde_json::to_string_pretty(&s).map_err(std::io::Error::other)?;
         let path = Settings::path(dir);
         let tmp = path.with_extension("json.tmp");
@@ -1516,7 +1570,18 @@ mod tests {
     }
 
     #[test]
-    fn update_channel_uses_stable_or_beta_only() {
+    fn le_fast_realign_defaults_on_and_an_explicit_off_round_trips() {
+        assert!(Settings::default().le_fast_realign);
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().le_fast_realign);
+
+        let off = Settings { le_fast_realign: false, ..Settings::default() };
+        let saved = serde_json::to_string(&off).unwrap();
+        let loaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(!loaded.le_fast_realign);
+    }
+
+    #[test]
+    fn alphas_only_in_developer_mode() {
         use crate::update::Channel;
         let alpha = crate::update::is_alpha(env!("CARGO_PKG_VERSION"));
         assert_eq!(Settings::default().include_alphas, alpha);
@@ -1676,6 +1741,64 @@ mod tests {
         assert_eq!(loaded.process_priority, ipc::ProcessPriority::High);
         assert!(!loaded.disable_power_throttling);
         assert_eq!(loaded.ui_idle_exit_minutes, 240);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_old_stream_restart_key_moves_into_the_shortcut_keys() {
+        let dir = std::env::temp_dir().join(format!("kikulink-hotkeys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let resync = |s: &Settings| s.hotkeys.get(RESYNC_HOTKEY).cloned();
+        // 3.1.4's file
+        std::fs::write(Settings::path(&dir), r#"{"resync_hotkey":"ctrl+alt+r"}"#).unwrap();
+        let mut s = Settings::load(&dir);
+        assert_eq!(resync(&s).as_deref(), Some("ctrl+alt+r"));
+
+        // Saved with more keys: the old key goes on for an older version
+        s.hotkeys.insert("noise_cycle".into(), "win+alt+n".into());
+        s.hotkeys.insert(RESYNC_HOTKEY.into(), "ctrl+alt+s".into());
+        s.save(&dir).unwrap();
+        let text = std::fs::read_to_string(Settings::path(&dir)).unwrap();
+        assert!(text.contains(r#""resync_hotkey": "ctrl+alt+s""#), "{text}");
+        let s = Settings::load(&dir);
+        assert_eq!(resync(&s).as_deref(), Some("ctrl+alt+s"));
+        assert_eq!(s.hotkeys.len(), 2);
+
+        // An older version changed or removed it meanwhile: its change wins
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["resync_hotkey"] = "ctrl+shift+f9".into();
+        std::fs::write(Settings::path(&dir), v.to_string()).unwrap();
+        assert_eq!(resync(&Settings::load(&dir)).as_deref(), Some("ctrl+shift+f9"));
+        v["resync_hotkey"] = "".into();
+        std::fs::write(Settings::path(&dir), v.to_string()).unwrap();
+        let s = Settings::load(&dir);
+        assert_eq!(resync(&s), None);
+        assert_eq!(s.hotkeys.get("noise_cycle").map(String::as_str), Some("win+alt+n"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_old_single_hotkey_fields_move_into_the_shortcut_keys() {
+        let dir = std::env::temp_dir().join(format!("kikulink-legacy-hotkeys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            Settings::path(&dir),
+            r#"{"connect_hotkey":"ctrl+alt+c","low_latency_hotkey":"ctrl+alt+l","eq_cycle_hotkey":"ctrl+alt+e","mic_mute_hotkey":"ctrl+alt+m"}"#,
+        )
+        .unwrap();
+        let s = Settings::load(&dir);
+        assert_eq!(s.hotkeys.get("connect_toggle").map(String::as_str), Some("ctrl+alt+c"));
+        assert_eq!(s.hotkeys.get("low_latency").map(String::as_str), Some("ctrl+alt+l"));
+        assert_eq!(s.hotkeys.get("eq_cycle").map(String::as_str), Some("ctrl+alt+e"));
+        assert_eq!(s.hotkeys.get("mic_mute").map(String::as_str), Some("ctrl+alt+m"));
+
+        // Saved back for a version with only the single keys
+        s.save(&dir).unwrap();
+        let text = std::fs::read_to_string(Settings::path(&dir)).unwrap();
+        assert!(text.contains(r#""connect_hotkey": "ctrl+alt+c""#), "{text}");
+        assert!(text.contains(r#""eq_cycle_hotkey": "ctrl+alt+e""#), "{text}");
+        let s = Settings::load(&dir);
+        assert_eq!(s.hotkeys.len(), 4);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

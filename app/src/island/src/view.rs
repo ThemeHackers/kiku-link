@@ -56,7 +56,7 @@ fn bud_detail_items(b: &BudsStatus) -> Vec<String> {
 /// Whether the expanded card currently shows the earbuds' detail row
 pub fn has_buds_details(cx: &App) -> bool {
     let Some(s) = crate::state::snapshot(cx) else { return false };
-    s.stream.buds.as_ref().is_some_and(|b| has_buds_details_for(b))
+    s.stream.buds.as_ref().is_some_and(has_buds_details_for)
 }
 
 fn has_buds_details_for(b: &BudsStatus) -> bool {
@@ -237,7 +237,7 @@ pub fn view(cx: &mut App) -> AnyElement {
     let show_bud_batteries = on("battery") && buds.as_ref().is_some_and(|b| b.left.is_some() || b.right.is_some());
     let buds_row =
         buds.as_ref().filter(|b| has_buds_strip_for(Some(b), &metrics)).map(|b| buds_strip(b, show_bud_batteries));
-    let buds_details_row = buds.as_ref().filter(|b| has_buds_details_for(b)).map(|b| bud_details_row(b));
+    let buds_details_row = buds.as_ref().filter(|b| has_buds_details_for(b)).map(bud_details_row);
 
     // The footer's line: where the audio comes from on the left; latency,
     // loss share and the battery (with its time left) on the right.

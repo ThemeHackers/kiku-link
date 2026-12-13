@@ -68,8 +68,9 @@ fn tab_walks_the_navigation_then_every_setting_in_order(cx: &mut TestAppContext)
         seen.push(focused(&mut h, cx, w));
     }
     let at = |id: &str| seen.iter().position(|s| s.contains(&format!("\"{id}\"")));
-    // Every control of the screen is reached, in the screen's order; "Start
-    // minimized" is off while "Start with Windows" is, and skipped
+    // Every control of the General tab is reached, in the screen's order;
+    // "Start minimized" is off while "Start with Windows" is, and skipped.
+    // The other tabs' controls are not on the screen
     let order = [
         "language",
         "start-with-windows",
@@ -77,14 +78,10 @@ fn tab_walks_the_navigation_then_every_setting_in_order(cx: &mut TestAppContext)
         "flyout-from",
         "notify-connected",
         "battery-low",
-        "check-update",
-        "check-updates",
-        "include-prereleases",
-        "developer-mode",
-        "run-setup",
         "quit",
     ];
     assert_eq!(at("start-minimized"), None);
+    assert_eq!(at("check-update"), None);
     let places: Vec<Option<usize>> = order.iter().map(|id| at(id)).collect();
     for (id, p) in order.iter().zip(&places) {
         assert!(p.is_some(), "Tab never reached {id}: {seen:?}");
@@ -413,6 +410,20 @@ fn new_feature_settings_ai_test_and_sidebar_tools_developer_open(cx: &mut TestAp
     let (mut h, w) = open_main(cx, RouteName::Settings, |s| {
         s["settings"]["developer_mode"] = json!(true);
     });
+    // The AI section lives on the Advanced tab
+    let adv_tab = h.on(cx, w, |window, _| {
+        window
+            .elements()
+            .into_iter()
+            .find(|e| {
+                let p = format!("{:?}", e.path());
+                p.contains("\"settings-tabs\"") && p.contains("Integer(3)")
+            })
+            .map(|e| e.bounds().center())
+            .expect("Advanced settings tab")
+    });
+    h.on(cx, w, |window, cx| crate::testing::click_at(window, adv_tab, cx));
+    h.settle(cx);
     for _ in 0..40 {
         // Fully inside, like the auto-restore scroll above: the click
         // lands on the center, which must be inside the viewport too
@@ -574,6 +585,28 @@ fn new_feature_settings_presets_and_auto_restore_work(cx: &mut TestAppContext) {
     h.on(cx, w, |window, cx| window.click("auto-restore-driver", cx));
     assert_eq!(h.calls("settings.set").last().unwrap()["settings"]["auto_restore_driver"], json!(true));
 
+    // The AI presets live on the Advanced tab: scroll back to the top
+    // first (the auto-restore scroll above moved the tab bar off-screen)
+    let mut adv_tab = None;
+    for _ in 0..40 {
+        let found = h.on(cx, w, |window, _| {
+            window.elements().into_iter().find_map(|e| {
+                let p = format!("{:?}", e.path());
+                (p.contains("\"settings-tabs\"") && p.contains("Integer(3)"))
+                    .then(|| e.bounds())
+                    .filter(|b| b.origin.y >= gpui_kit::px(0.))
+                    .map(|b| b.center())
+            })
+        });
+        if let Some(at) = found {
+            adv_tab = Some(at);
+            break;
+        }
+        h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), 4., cx));
+    }
+    let adv_tab = adv_tab.expect("Advanced settings tab");
+    h.on(cx, w, |window, cx| crate::testing::click_at(window, adv_tab, cx));
+    h.settle(cx);
     for _ in 0..20 {
         let ready = h.on(cx, w, |window, _| {
             let el = window.find("lm-preset-ollama");
@@ -657,25 +690,60 @@ fn new_feature_developer_features_switches_and_peripherals_dialog_work(cx: &mut 
         s["settings"]["developer_mode"] = json!(true);
         s["settings"]["dev_features"]["peripherals"] = json!(false);
     });
-    // Switch Features sub-tab to Tools (index 3)
-    let tools_tab = h.on(cx, w, |window, _| {
+    // The tool switches live on the Tools page, not in a Features group:
+    // pick "Choose tools" (the segmented control's last entry) to see them
+    cx.update(|cx| app::navigate(RouteName::Tools, cx));
+    h.settle(cx);
+    let choose_tools = h.on(cx, w, |window, _| {
         window
             .elements()
             .into_iter()
-            .find(|e| {
+            .filter_map(|e| {
                 let p = format!("{:?}", e.path());
-                p.contains("\"dev-feature-group\"") && p.contains("Integer(3)")
+                let at = p.find("\"dev-tool\"")?;
+                let tail = &p[at..];
+                let open = tail.find("Integer(")? + "Integer(".len();
+                let close = tail[open..].find(')')? + open;
+                let idx: usize = tail[open..close].parse().ok()?;
+                Some((idx, e.bounds().center()))
             })
-            .map(|e| e.bounds().center())
-            .expect("Tools subtab under dev-feature-group")
+            .max_by_key(|(idx, _)| *idx)
+            .map(|(_, at)| at)
+            .expect("dev-tool segmented control")
     });
-    h.on(cx, w, |window, cx| crate::testing::click_at(window, tools_tab, cx));
+    h.on(cx, w, |window, cx| crate::testing::click_at(window, choose_tools, cx));
+    h.settle(cx);
+    // The tool switches render in one scroll: find the auracast switch
+    for _ in 0..40 {
+        let ready = h.on(cx, w, |window, _| {
+            let el = window.find("dev-feature-auracast");
+            el.visible() && el.bounds().bottom() <= window.viewport_size().height
+        });
+        if ready {
+            break;
+        }
+        h.on(cx, w, |window, cx| {
+            crate::testing::wheel_at(window, gpui_kit::point(gpui_kit::px(500.), gpui_kit::px(300.)), -4., cx)
+        });
+    }
     assert!(h.on(cx, w, |window, _| window.try_find("dev-feature-auracast").is_some()));
 
     h.on(cx, w, |window, cx| window.click("dev-feature-auracast", cx));
     assert_eq!(h.calls("settings.set").last().unwrap()["settings"]["dev_features"]["auracast"], json!(false));
 
     h.answer("hid.code", Answer::Ok(json!("1234")));
+    for _ in 0..40 {
+        let ready = h.on(cx, w, |window, _| {
+            let el = window.find("dev-feature-peripherals");
+            el.visible() && el.bounds().bottom() <= window.viewport_size().height
+        });
+        if ready {
+            break;
+        }
+        h.on(cx, w, |window, cx| {
+            crate::testing::wheel_at(window, gpui_kit::point(gpui_kit::px(500.), gpui_kit::px(300.)), -4., cx)
+        });
+    }
     h.on(cx, w, |window, cx| window.click("dev-feature-peripherals", cx));
     assert!(
         h.on(cx, w, |window, cx| window.has_active_dialog(cx)),
@@ -824,23 +892,8 @@ fn new_feature_developer_tabs_and_tools_all_open_via_clicks(cx: &mut TestAppCont
     let (mut h, w) = open_main(cx, RouteName::Developer, |s| {
         s["settings"]["developer_mode"] = json!(true);
     });
-    // Cycle through Features sub-tabs (0..=3)
-    for idx in 0..=3 {
-        let tab_pos = h.on(cx, w, |window, _| {
-            window
-                .elements()
-                .into_iter()
-                .find(|e| {
-                    let p = format!("{:?}", e.path());
-                    p.contains("\"dev-feature-group\"") && p.contains(&format!("Integer({idx})"))
-                })
-                .map(|e| e.bounds().center())
-                .unwrap_or_else(|| panic!("dev-feature-group tab {idx} missing"))
-        });
-        h.on(cx, w, |window, cx| crate::testing::click_at(window, tab_pos, cx));
-    }
-    // Cycle through top Developer tabs (Features, Codecs, Vendors, Logging, Debug)
-    for idx in 0..=4 {
+    // Cycle through top Developer tabs (Features, Stream, Adapter, Logging, Debug, Verify)
+    for idx in 0..=5 {
         let tab_pos = h.on(cx, w, |window, _| {
             window
                 .elements()

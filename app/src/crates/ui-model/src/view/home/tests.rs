@@ -82,6 +82,7 @@ fn snapshot() -> Snapshot {
         secondary_streams: Vec::new(),
         hci_pipe: None,
         active_app_rule: None,
+        hotkeys_failed: Vec::new(),
     }
 }
 

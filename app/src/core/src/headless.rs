@@ -522,7 +522,7 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
             .spawn(move || crate::resident::watch_wireless_environment(&state))
             .expect("spawning the wireless watch thread");
     }
-    state.apply_resync_hotkey();
+    state.apply_hotkeys();
     let initial_settings = state.service.settings();
     state.service.apply_low_latency(initial_settings.le_audio_low_latency);
     crate::processes::apply_self_tuning(initial_settings.process_priority, initial_settings.disable_power_throttling);

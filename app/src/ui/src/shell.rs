@@ -135,10 +135,8 @@ impl MainWindow {
             // support path stays the masked copy-info in Settings
             RouteName::Diagnostics | RouteName::Processes => settings.is_some_and(|s| s.developer_mode),
             RouteName::Developer => settings.is_some_and(|s| s.developer_mode),
-            // Only with a tool turned on in Developer > Features
-            RouteName::Tools => {
-                settings.is_some_and(|s| s.developer_mode && !ui_model::view::developer::tools(s).is_empty())
-            }
+            // In developer mode: the page offers the tools with their switches
+            RouteName::Tools => settings.is_some_and(|s| s.developer_mode),
             _ => true,
         }
     }

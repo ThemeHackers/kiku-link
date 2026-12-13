@@ -336,16 +336,22 @@ fn open_update_dialog(u: UpdateInfo, current: String, window: &mut Window, cx: &
                 crate::ui_state::set_update_later(&v1);
                 window.close_dialog(cx);
             }))
-            .when(can_install, |footer| {
-                footer.child(ui::button("dialog-confirm", t("ui.update.install"), ButtonKind::Strong).on_click(
-                    move |_, window, cx| {
-                        crate::ui_state::set_update_later(&v2);
-                        window.close_dialog(cx);
-                        app::navigate(RouteName::Settings, cx);
-                        host::update_install(&manifest, cx);
-                    },
-                ))
-            });
+            .child(
+                ui::button(
+                    "dialog-confirm",
+                    t(if can_install { "ui.update.install" } else { "ui.settings.open_download" }),
+                    ButtonKind::Strong,
+                )
+                .on_click(move |_, window, cx| {
+                    crate::ui_state::set_update_later(&v2);
+                    window.close_dialog(cx);
+                    if can_install {
+                        // Settings shows the download and the install
+                        app::update_settings(cx);
+                    }
+                    host::update_install(&manifest, cx);
+                }),
+            );
         let notes = (!u.notes.trim().is_empty()).then(|| {
             div().flex().flex_col().gap(theme::S1).children(note_lines(&u.notes).into_iter().map(|l| {
                 div()

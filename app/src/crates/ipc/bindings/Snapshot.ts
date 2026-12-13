@@ -136,4 +136,10 @@ hci_pipe?: string | null,
 /**
  * Executable name of the currently matching Auto-Profile rule, if any
  */
-active_app_rule?: string | null, };
+active_app_rule?: string | null, 
+/**
+ * The shortcut keys saved that are not in force: another program holds
+ * the same combination, or one action before it in [`HotkeyAction::ALL`]
+ * has it. Names as in Settings.hotkeys.
+ */
+hotkeys_failed: Array<string>, };

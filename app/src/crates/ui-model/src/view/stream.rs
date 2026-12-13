@@ -172,11 +172,24 @@ pub fn noise_label(mode: NoiseMode) -> String {
 }
 
 /// The listening modes to choose from, with their labels, and the one in
-/// force; empty while the earbuds offer none or are read-only
+/// force; empty while the earbuds offer none or are read-only. While
+/// another app controls them, only the mode in force ([`noise_read_only`]).
 pub fn noise_choices(s: &StreamStatus) -> (Vec<(NoiseMode, String)>, Option<NoiseMode>) {
-    let Some(b) = s.buds.as_ref().filter(|b| !b.read_only) else { return (Vec::new(), None) };
-    let choices = b.noise_modes.iter().map(|&m| (m, noise_label(m))).collect();
-    (choices, b.noise.filter(|m| b.noise_modes.contains(m)))
+    let Some(b) = s.buds.as_ref() else { return (Vec::new(), None) };
+    let shown: Vec<NoiseMode> = if b.noise_read_only {
+        b.noise.into_iter().collect()
+    } else if b.read_only {
+        Vec::new()
+    } else {
+        b.noise_modes.clone()
+    };
+    let choices = shown.iter().map(|&m| (m, noise_label(m))).collect();
+    (choices, b.noise.filter(|m| shown.contains(m)))
+}
+
+/// Another app controls the earbuds' listening mode: shown, not chosen here
+pub fn noise_read_only(s: &StreamStatus) -> bool {
+    s.buds.as_ref().is_some_and(|b| b.noise_read_only)
 }
 
 /// Read-only listening mode label (shown with no interactive control when
