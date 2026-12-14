@@ -1779,7 +1779,7 @@ impl Settings {
                         d.child(
                             ui::button("open-releases", t("ui.update.open_releases"), ButtonKind::Default)
                                 .icon(icon(IconName::Open))
-                                .on_click(|_, _, cx| host::open_url(LINKS.releases, cx)),
+                                .on_click(|_, _, cx| crate::ui::update::open_portal_for_snapshot(cx)),
                         )
                     });
                 d.child(ui::banner(
@@ -1815,6 +1815,36 @@ impl Settings {
                 },
                 cx,
             ))
+            .child(
+                ui::setting_row(cx)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .child(div().child(t("ui.about.download_portal")))
+                            .child(ui::hint(t("ui.update.portal_hint"), cx)),
+                    )
+                    .child(
+                        ui::inline()
+                            .child(
+                                ui::button(
+                                    "settings-download-portal",
+                                    t("ui.about.download_portal"),
+                                    ButtonKind::Default,
+                                )
+                                .icon(icon(IconName::Open))
+                                .on_click(|_, _, cx| crate::ui::update::open_portal_for_snapshot(cx)),
+                            )
+                            .child(
+                                ui::button("settings-changelog", t("ui.about.changelog"), ButtonKind::Subtle)
+                                    .icon(icon(IconName::Open))
+                                    .on_click(|_, _, cx| host::open_url(LINKS.changelog, cx)),
+                            ),
+                    ),
+            )
     }
 
     fn ai_assistant(

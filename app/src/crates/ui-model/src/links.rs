@@ -28,7 +28,9 @@ pub struct Links {
     pub firmware_qualcomm: &'static str,
     /// linux-firmware has no Broadcom .hcd; this collects them from the Windows drivers
     pub firmware_broadcom: &'static str,
+    pub portal: &'static str,
     pub releases: &'static str,
+    pub changelog: &'static str,
     pub issues: &'static str,
     pub sponsor: &'static str,
     pub vb_cable: &'static str,
@@ -52,7 +54,9 @@ pub const LINKS: Links = Links {
     firmware_media_tek: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/mediatek",
     firmware_qualcomm: "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/qca",
     firmware_broadcom: "https://github.com/winterheart/broadcom-bt-firmware",
-    releases: concat!(repo!(), "/releases"),
+    portal: ipc::RELEASE_PORTAL_URL,
+    releases: ipc::RELEASE_PORTAL_URL,
+    changelog: "https://dashsecurity.kpltgroup.com/kikulink#changelog",
     issues: concat!(repo!(), "/issues/new/choose"),
     // Sponsorships go to this build's maintainer; the original project is `original` above
     sponsor: "https://github.com/sponsors/ThemeHackers",
@@ -62,6 +66,8 @@ pub const LINKS: Links = Links {
     vb_audio_licensing: "https://vb-audio.com/Services/licensing.htm",
     hifi_cable: "https://vb-audio.com/Cable/#DownloadASIOBridge",
 };
+
+pub use ipc::portal_download_url;
 
 /// The third-party licences online (a development build has no licenses
 /// folder next to it): points to `main` so beta or untagged builds (such as
@@ -908,6 +914,17 @@ mod tests {
         assert_eq!(adapter_field(&bare), "2357:0604");
         // Never the address or the instance ID
         assert!(!adapter_field(&adapter_info()).contains("E848"));
+    }
+
+    #[test]
+    fn links_point_to_portal_and_changelog() {
+        assert_eq!(LINKS.portal, "https://dashsecurity.kpltgroup.com/kikulink");
+        assert_eq!(LINKS.releases, LINKS.portal);
+        assert_eq!(LINKS.changelog, "https://dashsecurity.kpltgroup.com/kikulink#changelog");
+        assert_eq!(
+            portal_download_url(Some("0.4.0-beta.4"), Some(true)),
+            "https://dashsecurity.kpltgroup.com/kikulink?version=0.4.0-beta.4&channel=beta#downloads"
+        );
     }
 
     #[test]

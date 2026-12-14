@@ -149,6 +149,44 @@ pub async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R) ->
     }
 }
 
+pub const RELEASE_PORTAL_URL: &str = "https://dashsecurity.kpltgroup.com/kikulink";
+
+/// Percent-encodes a query component conservatively for ASCII URL query values.
+fn encode_query_value(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Builds a deep-link to KikuLink's official release download portal
+/// (`https://dashsecurity.kpltgroup.com/kikulink`) preselecting version/channel
+/// when known and focusing the downloads section.
+pub fn portal_download_url(version: Option<&str>, prerelease: Option<bool>) -> String {
+    let ver = version.map(str::trim).map(|v| v.trim_start_matches(['v', 'V'])).filter(|v| !v.is_empty());
+    let channel = prerelease.map(|pre| if pre { "beta" } else { "stable" });
+    let mut url = String::from(RELEASE_PORTAL_URL);
+    let mut has_query = false;
+    if let Some(v) = ver {
+        url.push_str("?version=");
+        url.push_str(&encode_query_value(v));
+        has_query = true;
+    }
+    if let Some(ch) = channel {
+        url.push(if has_query { '&' } else { '?' });
+        url.push_str("channel=");
+        url.push_str(ch);
+    }
+    url.push_str("#downloads");
+    url
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +202,23 @@ mod tests {
         let ((), got) = tokio::join!(writer, reader);
         assert_eq!(got, Some(msg));
         assert!(read_frame::<_, ClientMessage>(&mut b).await.unwrap().is_none());
+    }
+
+    #[test]
+    fn builds_portal_download_urls() {
+        assert_eq!(portal_download_url(None, None), "https://dashsecurity.kpltgroup.com/kikulink#downloads");
+        assert_eq!(
+            portal_download_url(None, Some(true)),
+            "https://dashsecurity.kpltgroup.com/kikulink?channel=beta#downloads"
+        );
+        assert_eq!(
+            portal_download_url(Some("v0.4.0-beta.4"), Some(true)),
+            "https://dashsecurity.kpltgroup.com/kikulink?version=0.4.0-beta.4&channel=beta#downloads"
+        );
+        assert_eq!(
+            portal_download_url(Some("0.4.0"), Some(false)),
+            "https://dashsecurity.kpltgroup.com/kikulink?version=0.4.0&channel=stable#downloads"
+        );
     }
 
     #[test]

@@ -5,11 +5,111 @@
 use ipc::{AudioDevice, Settings};
 
 use crate::i18n::t;
-use crate::links::third_party_url;
+use crate::links::{LINKS, third_party_url};
 use crate::profile::{hifi_cable, vb_cable};
 use crate::t;
 
 // ---- About -----------------------------------------------------------------
+
+/// Update release channel derived from user settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateChannel {
+    Stable,
+    Beta,
+    Alpha,
+}
+
+impl UpdateChannel {
+    /// Resolves the update channel configured in user settings.
+    pub fn from_settings(s: &Settings) -> Self {
+        if s.developer_mode && s.include_prereleases {
+            Self::Alpha
+        } else if s.include_prereleases {
+            Self::Beta
+        } else {
+            Self::Stable
+        }
+    }
+
+    /// Translation key for this channel's display badge.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Stable => "ui.about.channel_stable",
+            Self::Beta => "ui.about.channel_beta",
+            Self::Alpha => "ui.about.channel_alpha",
+        }
+    }
+}
+
+/// Extracts a concise pre-release tag ("Alpha", "Beta", "RC") from a semver string.
+pub fn version_tag(version: &str) -> Option<&'static str> {
+    let (_, pre) = version.split_once('-')?;
+    let lower = pre.to_ascii_lowercase();
+    if lower.contains("alpha") {
+        Some("Alpha")
+    } else if lower.contains("beta") {
+        Some("Beta")
+    } else if lower.contains("rc") {
+        Some("RC")
+    } else {
+        None
+    }
+}
+
+/// Human-friendly CPU architecture label for system info display.
+pub fn arch_label(arch: &str) -> String {
+    match arch.trim() {
+        "x86_64" => "x64 (x86_64)".into(),
+        "aarch64" => "ARM64 (aarch64)".into(),
+        "x86" => "x86".into(),
+        "" => "-".into(),
+        other => other.into(),
+    }
+}
+
+/// Fraction (0.0..=1.0) completed for a download with a known total byte size.
+pub fn download_progress_ratio(downloaded: u64, total: Option<u64>) -> Option<f32> {
+    let total = total.filter(|&n| n > 0)?;
+    Some((downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32)
+}
+
+/// Compact byte-progress string shown inside `ui.update.downloading`.
+pub fn format_download_size(downloaded: u64, total: Option<u64>) -> String {
+    const MB: f64 = 1_048_576.0;
+    let dl = downloaded as f64 / MB;
+    match total.filter(|&n| n > 0) {
+        Some(t) => {
+            let pct = ((downloaded as f64 / t as f64) * 100.0).clamp(0.0, 100.0).round() as u32;
+            format!("{dl:.1} / {:.1} MB ({pct}%)", t as f64 / MB)
+        }
+        None => format!("{dl:.1} MB"),
+    }
+}
+
+/// System/build fields copied by "Copy version info" on the About screen.
+pub struct VersionSummary<'a> {
+    pub ui_version: &'a str,
+    pub core_version: &'a str,
+    pub arch: &'a str,
+    pub run_mode: &'a str,
+    pub updater_mode: &'a str,
+    pub channel: &'a str,
+}
+
+/// Formats a clean clipboard summary of KikuLink's build and update runtime info.
+pub fn format_version_summary(info: &VersionSummary<'_>) -> String {
+    let core = if info.core_version.is_empty() { "-" } else { info.core_version };
+    format!(
+        "KikuLink {} ({})\nCore: {}\nMode: {}\nUpdater: {} ({})\nPortal: {}",
+        info.ui_version,
+        arch_label(info.arch),
+        core,
+        info.run_mode,
+        info.updater_mode,
+        info.channel,
+        LINKS.portal,
+    )
+}
 
 /// Where the licence texts are
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -335,5 +435,43 @@ mod tests {
     fn links_show_the_site() {
         assert_eq!(link_text("https://vb-cable.com/"), "vb-cable.com");
         assert_eq!(link_text("https://vb-audio.com/"), "vb-audio.com");
+    }
+
+    #[test]
+    fn channel_version_and_progress_helpers() {
+        let s = settings();
+        assert_eq!(UpdateChannel::from_settings(&s), UpdateChannel::Stable);
+        assert_eq!(
+            UpdateChannel::from_settings(&Settings { include_prereleases: true, ..s.clone() }),
+            UpdateChannel::Beta
+        );
+        assert_eq!(
+            UpdateChannel::from_settings(&Settings { include_prereleases: true, developer_mode: true, ..s }),
+            UpdateChannel::Alpha
+        );
+
+        assert_eq!(version_tag("0.4.0-beta.4"), Some("Beta"));
+        assert_eq!(version_tag("0.4.0-alpha.1"), Some("Alpha"));
+        assert_eq!(version_tag("0.4.0-rc.2"), Some("RC"));
+        assert_eq!(version_tag("0.4.0"), None);
+
+        assert_eq!(arch_label("x86_64"), "x64 (x86_64)");
+        assert_eq!(arch_label("aarch64"), "ARM64 (aarch64)");
+
+        assert_eq!(download_progress_ratio(50, Some(100)), Some(0.5));
+        assert_eq!(download_progress_ratio(50, None), None);
+        assert_eq!(format_download_size(1_048_576, Some(2_097_152)), "1.0 / 2.0 MB (50%)");
+        assert_eq!(format_download_size(1_572_864, None), "1.5 MB");
+
+        let summary = format_version_summary(&VersionSummary {
+            ui_version: "0.4.0-beta.3",
+            core_version: "0.4.0-beta.3",
+            arch: "x86_64",
+            run_mode: "Windows Service",
+            updater_mode: "Signed (Minisign)",
+            channel: "Beta",
+        });
+        assert!(summary.contains("KikuLink 0.4.0-beta.3 (x64 (x86_64))"));
+        assert!(summary.contains("https://dashsecurity.kpltgroup.com/kikulink"));
     }
 }

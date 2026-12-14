@@ -32,6 +32,7 @@ pub mod paired_devices;
 pub mod pairing_dialog;
 pub mod signal_chain;
 pub mod stream;
+pub mod update;
 pub mod volume_ramp;
 
 use std::cell::{Cell, RefCell};

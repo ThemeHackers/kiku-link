@@ -8150,12 +8150,14 @@ impl CoreState {
         let current_version = update::current_version().to_string();
         match update::check(update::current_version(), channel) {
             Ok(r) => {
-                let available = r.map(|r| ipc::UpdateInfo {
-                    manifest_url: update::manifest_url(&r.tag),
-                    version: r.version,
-                    url: r.url,
-                    prerelease: r.prerelease,
-                    notes: r.notes,
+                let available = r.map(|r| {
+                    let manifest_url = update::manifest_url(&r.tag);
+                    let url = if r.url.ends_with(".json") {
+                        ipc::portal_download_url(Some(&r.version), Some(r.prerelease))
+                    } else {
+                        r.url
+                    };
+                    ipc::UpdateInfo { manifest_url, version: r.version, url, prerelease: r.prerelease, notes: r.notes }
                 });
                 let u = UpdateState { checking: false, available, current_version, error: None };
                 self.publish(Event::Update(u.clone()));
