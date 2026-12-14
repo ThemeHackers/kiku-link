@@ -26,7 +26,7 @@ Pencerede cihazlarınızı görür, codec'lerini ve ayarlarını seçersiniz. **
 {: .note }
 Pencereyi kapatmak akışı durdurmaz. Pencere yalnızca `bluecaster-core.exe` uygulamasının durumunu gösterir ve `bluecaster-core.exe` arka planda çalışmaya devam eder (bkz. [Bildirim alanı ve pencere](#tray)).
 
-### Giriş
+### Giriş {#home}
 
 Giriş ekranında kayıtlı her ses cihazı için durumunu ve pil düzeyini gösteren bir kart bulunur. Bağlı cihazın kartında dinlerken ihtiyaç duyduğunuz denetimler de yer alır.
 
@@ -39,10 +39,12 @@ Giriş ekranında kayıtlı her ses cihazı için durumunu ve pil düzeyini gös
 - **Bağlantı kalitesi**: Akış sırasında küçük bir grafik.
 - **Kulaklık ayarları** (deneysel; gerçek kulak içi kulaklıklarla test edilene kadar yalnızca geliştirici modunda): Modelinizin ayarları akış başladıktan birkaç saniye sonra görünür.
   - Her kulaklığın ve kutunun pil düzeyi.
-  - **Gürültü denetimi**: Modelinizdeki modlar (**Kapalı**, **Gürültü engelleme**, **Şeffaflık**, **Uyarlamalı**).
-  - **Ekolayzer**: Kulaklığın kendi hazır ayarları. Kulaklıkta ayarlanabilir bantlar varsa **Özel** ve dişli düğmesi her bant için bir kaydırıcı açar. Bunlar kulaklığın kendi ayarlarıdır ve BlueCaster'ın ekolayzerinden ayrıdır.
-  - **Aynı anda iki cihaza bağlan**. Bazı kulaklıklar bu ayar değiştiğinde yeniden başlar. Ardından akış otomatik olarak yeniden bağlanır.
-  - Desteklenen üreticiler: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme ve TOZO. Gösterilen bilgiler, her modelin bildirdiklerine bağlıdır.
+  - Kulaklık simgesinin altındaki düğmeler (kenar çubuğunda ve bildirim alanı penceresinde de bulunur):
+    - **Gürültü denetimi**: Her tıklamada, modelinizin desteklediği bir sonraki moda geçilir (**Kapalı**, **Gürültü engelleme**, **Şeffaflık**, **Uyarlamalı**). Bu düğme, kulaklığın üzerindeki düğme gibi çalışır.
+    - **Çoklu bağlantı** (aynı anda iki cihaza bağlanma): Tıklamak ayarı açar veya kapatır. Bazı kulaklıklar bu ayar değiştiğinde yeniden başlar. Ardından akış otomatik olarak yeniden bağlanır. Aynı anahtar, Ses cihazları ekranındaki **Diğer ayarlar** bölümünde de bulunur.
+  - Kulaklığın kendi ekolayzeri [Ekolayzer](#equalizer) iletişim kutusundadır.
+  - Desteklenen üreticiler: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme, TOZO ve OnePlus ile OPPO'nun yeni modelleri. Gösterilen bilgiler, her modelin bildirdiklerine bağlıdır.
+  - BlueCaster; SoundPEATS, EarFun, UGREEN, 1MORE ve Moondrop kulaklıklarını verdikleri yanıttan tanıyabilir. Gürültü denetimi görünmezse [Üreticiler](advanced#developer-vendors) altında üretici için **Her zaman**'ı seçin, ardından kulaklığı yeniden bağlayın.
   - Bu bilgisayardaki başka bir uygulama kulaklıkları BlueCaster üzerinden denetlerken bu ayarlar, o uygulamada ayarlanan değerleri gösterir. Değiştirmek için o uygulamayı kullanın. O uygulama kapandığında denetim yeniden BlueCaster'a geçer.
 - **Hatalar** nedenlerini ve varsa sorunu gideren bir düğmeyi gösterir (**WinUSB sürücüsüyle değiştir**, **Bluetooth'u yeniden başlat**, **Yeniden dene**, ...).
 - Kartların üstündeki **bildirimler** siz kapatana kadar görünür: Windows'ta başka bir Bluetooth bağdaştırıcısı etkin veya OPPO kulak içi kulaklıklar Hi-Res'i açtı (bkz. [OPPO Hi-Res](#oppo-hi-res)).
@@ -251,6 +253,12 @@ Bir kablo yüklüyse yeni bir cihazın mikrofonu bu kabloya verilir: öncelikle 
 - Değişiklikler, cihaz akış yaparken yeniden bağlanmadan uygulanır.
 - BlueCaster, yükseltmelerin sesi bozmasını önlemek için düzeyi eğrinin en yüksek yükseltmesi kadar düşürür. Bu nedenle bir bandı yükseltmek, o bandı daha yüksek yapmak yerine geri kalan sesi kısar.
 
+İletişim kutusunun altındaki **Kulaklık ekolayzeri**, kulaklığın kendi ekolayzerini denetler. Hazır ayarlar ve bantlar, üreticinin uygulamasındakilerle aynıdır. Bu bölüm, desteklenen bir kulaklığa akış yapılırken görünür (üreticiler için bkz. [Giriş](#home)).
+
+- Ayar kulaklıkta kaydedilir. Bu nedenle telefonunuzda dinlerken de geçerlidir.
+- Her bant için bir kaydırıcı göstermek üzere **Özel**'i seçin.
+- BlueCaster'ın ekolayzeri ile kulaklık ekolayzerinin etkileri toplanır. PC'de ince ayar yapmak için kulaklık ekolayzerini düz bir hazır ayara getirin.
+
 #### Tüm ses cihazları {#all-audio-devices}
 
 Listenin üstündeki **Tüm ses cihazları**, tüm cihazlar için geçerli olan anahtarları içerir:
@@ -341,7 +349,7 @@ BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcom
 | Sekme | Ayarlar |
 |:------|:--------|
 | Genel | Görünüm: Dil, tema (Sistem / Açık / Koyu)<br>Başlangıç: **Windows ile başlat** ve **Bildirim alanında başlat** (bkz. [Windows ile başlatma](#autostart)), **Bildirim alanına küçült** ve **Bildirim alanı penceresini açan yer** (bkz. [Bildirim alanı ve pencere](#tray))<br>Bildirimler: **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez |
-| Kısayollar | **Bağlan veya bağlantıyı kes**, **Sonraki cihaza geç**, **Mikrofonu sessize al veya sesini aç** ve **Ses gecikmesini sıfırla** (bkz. [Artan gecikme](#growing-delay)) için kısayollar. **Gürültü denetimi** altında gürültü denetimi olan kulaklıklar için **Sonraki mod** ve her mod için bir kısayol bulunur. Kısayol atamak için kısayolun düğmesini seçip tuşlara basın: Ctrl, Alt, Shift veya Win ile birlikte bir harf, rakam, F1–F24, Boşluk, ok tuşu, Insert, Delete, Home, End, Page Up veya Page Down. Kısayollar oyunlar dahil her uygulamada çalışır. Başka bir uygulama bir kısayolu zaten kullanıyorsa, bu durum o kısayolun satırında belirtilir. |
+| Kısayollar | **Bağlan veya bağlantıyı kes**, **Sonraki cihaza geç**, **Mikrofonu sessize al veya sesini aç** ve **Ses gecikmesini sıfırla** (bkz. [Artan gecikme](#growing-delay)) için kısayollar. **Gürültü denetimi** altında gürültü denetimi olan kulaklıklarda her mod için bir kısayol, ayrıca **Sonraki mod** ve **Kapalı** bulunur. Bir modun kısayoluna bir kez basınca o mod açılır, yeniden basınca gürültü denetimi kapanır. **Sonraki mod**, kulaklığın desteklediği bir sonraki moda geçer. Bu kısayollar geliştirici modunda veya bağlı kulaklık gürültü denetimi sunduğunda görünür. Kısayol atamak için kısayolun düğmesini seçip tuşlara basın: Ctrl, Alt, Shift veya Win ile birlikte bir harf, rakam, F1–F24, Boşluk, ok tuşu, Insert, Delete, Home, End, Page Up, Page Down veya sayısal tuş takımında Enter dışındaki bir tuş. Sayısal tuş takımındaki rakamlar ve ondalık tuşu yalnızca Num Lock açıkken çalışır. Kısayollar oyunlar dahil her uygulamada çalışır. Başka bir uygulama bir kısayolu zaten kullanıyorsa, bu durum o kısayolun satırında belirtilir. |
 | Güncelleştirmeler | **Güncelleştirmeleri denetle**, **Başlangıçta güncelleştirmeleri denetle**, **Güncelleştirme denetimine ön sürümleri dahil et**, **Şimdi güncelleştir** (bkz. [Güncelleştirmeler](#updates)) |
 | Gelişmiş | **Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat**, **Yedekle**, **Geri yükle**, **Tüm ayarları sıfırla** |
 
@@ -598,6 +606,7 @@ Akış sırasında Giriş ekranındaki ve bildirim alanı penceresindeki **Ses d
 - Ses yalnızca bir kez, kulaklıkta kısılır.
 - Eşitlenen ses düzeyi yakalanan sesi de değiştiriyorsa ses düzeyi iki kez uygulanır. Bu durumda eşitlemeyi kapatın (bkz. [Sistem genelinde efekt uygulamaları](#effects-apps)).
 - Sessize alma eşitlenmez: Çıkış cihazını sessize almak bilgisayarı sessiz tutar ve kulaklığı sessize almaz.
+- Kulaklıkta ses düzeyini değiştirdiğinizde yeni düzeyi ekranda görmek için **Ses cihazında ses düzeyi değiştirildiğinde Windows ses düzeyi göstergesini göster** seçeneğini açın. BlueCaster, Windows'a ses düzeyini olduğu gibi bırakan bir çift ses tuşu gönderir. Gösterge yalnızca eşitlenen cihaz Windows'un varsayılan çıkış cihazıysa görünür. Ses tuşlarına tepki veren diğer programlar da bu tuşları alır.
 
 ### Kulaklık düğmeleri {#headphone-buttons}
 

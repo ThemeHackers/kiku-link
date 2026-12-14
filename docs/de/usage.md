@@ -26,7 +26,7 @@ Das Fenster zeigt Ihre Geräte, und Sie wählen dort deren Codecs und Einstellun
 {: .note }
 Wenn Sie das Fenster schließen, endet das Streaming nicht. Das Fenster ist nur eine Ansicht von `bluecaster-core.exe`, das im Hintergrund weiterläuft (siehe [Infobereich und Flyout](#tray)).
 
-### Start
+### Start {#home}
 
 Start zeigt für jedes gespeicherte Audiogerät eine Karte mit Zustand und Akkustand. Die Karte des verbundenen Geräts bietet zusätzlich alles, was Sie beim Hören brauchen.
 
@@ -39,10 +39,12 @@ Start zeigt für jedes gespeicherte Audiogerät eine Karte mit Zustand und Akkus
 - **Verbindungsqualität**: ein kleines Diagramm, während das Gerät streamt.
 - **Ohrhörer-Einstellungen** (experimentell; nur im Entwicklermodus, bis die Funktion mit echten Ohrhörern getestet ist): Die Einstellungen Ihres Modells erscheinen einige Sekunden nach Beginn des Streamings.
   - Der Akku jedes Ohrhörers und des Etuis.
-  - **Geräuschkontrolle** mit den Modi, die Ihr Modell hat (**Aus**, **Geräuschunterdrückung**, **Transparenz**, **Adaptiv**).
-  - **Equalizer**: die eigenen Voreinstellungen der Ohrhörer. Haben die Ohrhörer einstellbare Bänder, öffnen **Benutzerdefiniert** und die Zahnradschaltfläche einen Schieberegler für jedes Band. Diese Einstellungen gehören zu den Ohrhörern selbst und sind unabhängig vom Equalizer in BlueCaster.
-  - **Gleichzeitig mit zwei Geräten verbinden**. Manche Ohrhörer starten neu, wenn sich diese Einstellung ändert. Der Stream wird danach automatisch wieder verbunden.
-  - Unterstützte Hersteller: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme und TOZO. Welche Angaben erscheinen, hängt davon ab, was das jeweilige Modell meldet.
+  - Schaltflächen unter dem Kopfhörersymbol (auch in der Seitenleiste und im Flyout des Infobereichs):
+    - **Geräuschkontrolle**: Jeder Klick wechselt zum nächsten Modus, den Ihr Modell unterstützt (**Aus**, **Geräuschunterdrückung**, **Transparenz**, **Adaptiv**), wie die Taste an den Ohrhörern.
+    - **Multipoint-Verbindung** (gleichzeitig mit zwei Geräten verbinden): Ein Klick schaltet die Einstellung ein oder aus. Manche Ohrhörer starten neu, wenn sich diese Einstellung ändert. Der Stream wird danach automatisch wieder verbunden. Denselben Schalter finden Sie auf der Seite Audiogeräte unter **Weitere Einstellungen**.
+  - Den eigenen Equalizer der Ohrhörer finden Sie im Dialog [Equalizer](#equalizer).
+  - Unterstützte Hersteller: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme, TOZO sowie neuere Modelle von OnePlus und OPPO. Welche Angaben erscheinen, hängt davon ab, was das jeweilige Modell meldet.
+  - Ohrhörer von SoundPEATS, EarFun, UGREEN, 1MORE und Moondrop kann BlueCaster an ihrem Antwortverhalten erkennen. Wenn die Geräuschkontrolle nicht erscheint, stellen Sie den Hersteller unter [Hersteller](advanced#developer-vendors) auf **Immer**, und verbinden Sie die Ohrhörer dann neu.
   - Steuert eine andere App auf diesem PC die Ohrhörer über BlueCaster, zeigen diese Einstellungen die Werte, die in dieser App eingestellt sind. Ändern Sie die Werte in dieser App. Sobald diese App geschlossen wird, übernimmt BlueCaster wieder.
 - **Fehler** zeigen ihre Ursache und, falls vorhanden, eine Schaltfläche, die das Problem behebt (**Durch WinUSB-Treiber ersetzen**, **Bluetooth neu starten**, **Erneut versuchen**, ...).
 - **Hinweise** über den Karten, bis Sie sie schließen: In Windows ist ein anderer Bluetooth-Adapter aktiv, oder OPPO-Ohrhörer haben Hi-Res eingeschaltet (siehe [OPPO Hi-Res](#oppo-hi-res)).
@@ -251,6 +253,12 @@ Warnungen unter **Eingangsquelle**:
 - Änderungen gelten während des Streamings, ohne neue Verbindung.
 - Damit Anhebungen nicht übersteuern, senkt BlueCaster den Pegel um die größte Anhebung der Kurve. Wenn Sie ein Band anheben, wird daher der Rest leiser, nicht dieses Band lauter.
 
+Der **Kopfhörer-Equalizer** unten im Dialog steuert den eigenen Equalizer der Ohrhörer, mit denselben Voreinstellungen und Bändern wie in der App des Herstellers. Er erscheint, während unterstützte Ohrhörer streamen (die Hersteller stehen unter [Start](#home)).
+
+- Die Einstellung wird in den Ohrhörern gespeichert. Sie gilt daher auch, wenn Sie am Smartphone hören.
+- Wählen Sie **Benutzerdefiniert**, um für jedes Band einen Schieberegler anzuzeigen.
+- Der Equalizer von BlueCaster und der Kopfhörer-Equalizer addieren sich. Für die Feinabstimmung am PC stellen Sie den Kopfhörer-Equalizer auf eine neutrale Voreinstellung.
+
 #### Alle Audiogeräte {#all-audio-devices}
 
 **Alle Audiogeräte** über der Liste enthält die Schalter, die für jedes Gerät gelten:
@@ -341,7 +349,7 @@ Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek un
 | Registerkarte | Einstellungen |
 |:----------|:--------------|
 | Allgemein | Darstellung: Sprache, Design (System / Hell / Dunkel)<br>Start: **Mit Windows starten** und **Im Infobereich starten** (siehe [Mit Windows starten](#autostart)), **In den Infobereich minimieren** und **Kleines Fenster öffnen über** (siehe [Infobereich und Flyout](#tray))<br>Benachrichtigungen: **Benachrichtigen, wenn ein Gerät verbunden wird** (standardmäßig an); **Bei niedrigem Akkustand benachrichtigen**: **Unter 20%** (Standard), **Unter 10%**, **Unter 5%** oder **Nie**, einmal pro Verbindung |
-| Tastenkombinationen | Tastenkombinationen für **Verbinden oder trennen**, **Zum nächsten Gerät wechseln**, **Mikrofon-Stummschaltung ein/aus** und **Audioverzögerung zurücksetzen** (siehe [Wachsende Verzögerung](#growing-delay)). Unter **Geräuschkontrolle** für Ohrhörer mit Geräuschkontrolle: **Nächster Modus** und eine Tastenkombination für jeden Modus. Wählen Sie zum Festlegen die Schaltfläche aus, und drücken Sie die Tasten: Strg, Alt, Umschalt oder Win zusammen mit einem Buchstaben, einer Ziffer, F1 bis F24, Leertaste, einer Pfeiltaste, Einfg, Entf, Pos1, Ende, Bild auf oder Bild ab. Die Tastenkombinationen funktionieren in jeder App, auch in Spielen. Verwendet eine andere App eine Tastenkombination bereits, steht ein Hinweis in der Zeile dieser Tastenkombination. |
+| Tastenkombinationen | Tastenkombinationen für **Verbinden oder trennen**, **Zum nächsten Gerät wechseln**, **Mikrofon-Stummschaltung ein/aus** und **Audioverzögerung zurücksetzen** (siehe [Wachsende Verzögerung](#growing-delay)). Unter **Geräuschkontrolle** gibt es für Ohrhörer mit Geräuschkontrolle eine Tastenkombination für jeden Modus sowie **Nächster Modus** und **Aus**. Drücken Sie die Tastenkombination eines Modus einmal, um den Modus einzuschalten, und erneut, um die Geräuschkontrolle auszuschalten. **Nächster Modus** wechselt zum nächsten Modus, den die Ohrhörer unterstützen. Diese Tastenkombinationen erscheinen im Entwicklermodus oder wenn die verbundenen Ohrhörer Geräuschkontrolle bieten. Wählen Sie zum Festlegen die Schaltfläche aus, und drücken Sie die Tasten: Strg, Alt, Umschalt oder Win zusammen mit einem Buchstaben, einer Ziffer, F1 bis F24, Leertaste, einer Pfeiltaste, Einfg, Entf, Pos1, Ende, Bild auf, Bild ab oder einer Taste des Ziffernblocks außer der Eingabetaste. Die Ziffern und die Kommataste des Ziffernblocks funktionieren nur, wenn die Num-Taste aktiviert ist. Die Tastenkombinationen funktionieren in jeder App, auch in Spielen. Verwendet eine andere App eine Tastenkombination bereits, steht ein Hinweis in der Zeile dieser Tastenkombination. |
 | Updates | **Nach Updates suchen**, **Beim Start nach Updates suchen**, **Vorabversionen bei der Updatesuche einbeziehen**, **Jetzt aktualisieren** (siehe [Updates](#updates)) |
 | Erweitert | **Entwicklermodus** (siehe [Erweiterte Funktionen und Entwicklermodus](advanced#developer-mode)), **Einstellungsordner öffnen**, **Einrichtung ausführen**, **Sichern**, **Wiederherstellen**, **Alle Einstellungen zurücksetzen** |
 
@@ -598,6 +606,7 @@ Während des Streamings stellt der Regler **Lautstärke** auf Start und im Flyou
 - Der Ton wird nur einmal abgesenkt, an den Kopfhörern.
 - Verändert die synchronisierte Lautstärke auch den aufgenommenen Ton, wirkt sie doppelt. Schalten Sie die Synchronisierung dann aus (siehe [Systemweite Effekt-Apps](#effects-apps)).
 - Die Stummschaltung wird nicht synchronisiert: Ein stummgeschaltetes Ausgabegerät hält den PC still, schaltet aber die Kopfhörer nicht stumm.
+- Damit die neue Lautstärke auf dem Bildschirm erscheint, wenn Sie sie an den Kopfhörern ändern, aktivieren Sie **Windows-Lautstärkeanzeige einblenden, wenn die Lautstärke am Audiogerät geändert wird**. BlueCaster sendet Windows dann zwei Lautstärketasten, die sich gegenseitig aufheben. Die Anzeige erscheint nur, wenn das synchronisierte Gerät das Standardausgabegerät von Windows ist. Andere Programme, die auf die Lautstärketasten reagieren, empfangen diese Tasten ebenfalls.
 
 ### Kopfhörertasten {#headphone-buttons}
 

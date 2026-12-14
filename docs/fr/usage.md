@@ -26,7 +26,7 @@ La fenêtre affiche vos appareils et permet de choisir leurs codecs et leurs ré
 {: .note }
 Fermer la fenêtre n'arrête pas la diffusion. La fenêtre n'est qu'une vue de `bluecaster-core.exe`, qui continue de s'exécuter en arrière-plan (voir [Zone de notification et volet](#tray)).
 
-### Accueil
+### Accueil {#home}
 
 L'Accueil affiche une carte par appareil audio enregistré, avec son état et sa batterie. La carte de l'appareil connecté ajoute les commandes utiles pendant l'écoute.
 
@@ -39,10 +39,12 @@ L'Accueil affiche une carte par appareil audio enregistré, avec son état et sa
 - **Qualité de liaison** : un petit graphique pendant la diffusion.
 - **Paramètres des écouteurs** (expérimental ; en mode développeur uniquement tant que la fonction n'a pas été testée avec de vrais écouteurs) : les paramètres de votre modèle apparaissent quelques secondes après le début de la diffusion.
   - La batterie de chaque écouteur et du boîtier.
-  - **Contrôle du bruit** avec les modes de votre modèle (**Désactivé**, **Réduction du bruit**, **Transparence**, **Adaptatif**).
-  - **Égaliseur** : les préréglages propres aux écouteurs. Si les écouteurs ont des bandes réglables, **Personnalisé** et le bouton en forme d'engrenage ouvrent un curseur pour chaque bande. Ces paramètres appartiennent aux écouteurs et sont distincts de l'égaliseur de BlueCaster.
-  - **Connexion simultanée à deux appareils**. Certains écouteurs redémarrent quand ce paramètre change. Le flux se reconnecte ensuite automatiquement.
-  - Fabricants pris en charge : Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme et TOZO. Les informations affichées dépendent de ce que chaque modèle transmet.
+  - Boutons sous l'icône du casque (aussi dans la barre latérale et le volet de la zone de notification) :
+    - **Contrôle du bruit** : chaque clic passe au mode suivant pris en charge par votre modèle (**Désactivé**, **Réduction du bruit**, **Transparence**, **Adaptatif**), comme le bouton des écouteurs.
+    - **Connexion multipoint** (connexion simultanée à deux appareils) : active ou désactive ce paramètre. Certains écouteurs redémarrent quand ce paramètre change. Le flux se reconnecte ensuite automatiquement. Le même interrupteur se trouve dans **Autres paramètres**, sur l'écran Périphériques audio.
+  - L'égaliseur propre aux écouteurs se trouve dans la boîte de dialogue [Égaliseur](#equalizer).
+  - Fabricants pris en charge : Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme, TOZO, ainsi que les modèles récents OnePlus et OPPO. Les informations affichées dépendent de ce que chaque modèle transmet.
+  - BlueCaster peut reconnaître les écouteurs SoundPEATS, EarFun, UGREEN, 1MORE et Moondrop à leur façon de répondre. Si le contrôle du bruit n'apparaît pas, choisissez **Toujours** pour le fabricant dans [Fabricants](advanced#developer-vendors), puis reconnectez les écouteurs.
   - Quand une autre application de ce PC contrôle les écouteurs via BlueCaster, ces paramètres affichent les valeurs choisies dans cette application. Pour les modifier, utilisez cette application. BlueCaster reprend la main à la fermeture de cette application.
 - **Erreurs** : elles affichent leur cause et, s'il existe, un bouton qui corrige le problème (**Remplacer par le pilote WinUSB**, **Redémarrer le Bluetooth**, **Réessayer**, ...).
 - **Messages** au-dessus des cartes, affichés jusqu'à ce que vous les fermiez : un autre adaptateur Bluetooth est actif dans Windows, ou des écouteurs OPPO ont activé le Hi-Res (voir [OPPO Hi-Res](#oppo-hi-res)).
@@ -251,6 +253,12 @@ Avertissements sous **Source d'entrée** :
 - Les changements s'appliquent pendant la diffusion, sans reconnexion.
 - Pour éviter que les hausses ne saturent, BlueCaster baisse le niveau de la plus forte hausse de la courbe. Monter une bande rend donc le reste plus faible, plutôt que cette bande plus forte.
 
+**Égaliseur du casque**, en bas de la boîte de dialogue, règle l'égaliseur propre aux écouteurs, avec les mêmes préréglages et bandes que l'application du fabricant. Il apparaît pendant la diffusion vers des écouteurs pris en charge (voir [Accueil](#home) pour la liste des fabricants).
+
+- Le réglage est enregistré dans les écouteurs. Il s'applique donc aussi quand vous écoutez sur votre téléphone.
+- Choisissez **Personnalisé** pour afficher un curseur pour chaque bande.
+- L'égaliseur de BlueCaster et celui des écouteurs s'additionnent. Pour affiner le son sur le PC, choisissez un préréglage plat dans l'égaliseur du casque.
+
 #### Tous les appareils audio {#all-audio-devices}
 
 **Tous les appareils audio**, au-dessus de la liste, regroupe les interrupteurs qui s'appliquent à tous les appareils :
@@ -341,7 +349,7 @@ Un adaptateur que BlueCaster ne peut pas utiliser (certains modèles MediaTek et
 | Onglet | Paramètres |
 |:--------|:-----------|
 | Général | Apparence: Langue, thème (Système / Clair / Sombre)<br>Démarrage: **Démarrer avec Windows** et **Démarrer dans la zone de notification** (voir [Démarrer avec Windows](#autostart)), **Réduire dans la zone de notification** et **Ouvrir la petite fenêtre depuis** (voir [Zone de notification et volet](#tray))<br>Notifications: **Notifier lorsqu'un appareil se connecte** (activé par défaut) ; **Prévenir quand la batterie est faible** : **Sous 20%** (par défaut), **Sous 10%**, **Sous 5%** ou **Jamais**, une fois par connexion |
-| Raccourcis | Raccourcis pour **Connecter ou déconnecter**, **Passer à l’appareil suivant**, **Activer ou désactiver le micro** et **Réinitialiser le retard audio** (voir [Délai qui augmente](#growing-delay)). Sous **Contrôle du bruit**, pour les écouteurs avec contrôle du bruit : **Mode suivant** et un raccourci pour chaque mode. Pour définir un raccourci, sélectionnez son bouton et appuyez sur les touches : Ctrl, Alt, Maj ou Win avec une lettre, un chiffre, F1 à F24, Espace, une touche de direction, Inser, Suppr, Début, Fin, Page préc. ou Page suiv. Les raccourcis fonctionnent dans toutes les applications, y compris les jeux. Si une autre application utilise déjà un raccourci, la ligne de ce raccourci l’indique. |
+| Raccourcis | Raccourcis pour **Connecter ou déconnecter**, **Passer à l’appareil suivant**, **Activer ou désactiver le micro** et **Réinitialiser le retard audio** (voir [Délai qui augmente](#growing-delay)). Sous **Contrôle du bruit**, les écouteurs avec contrôle du bruit ont un raccourci pour chaque mode, ainsi que **Mode suivant** et **Désactivé**. Appuyez une fois sur le raccourci d'un mode pour l'activer, puis de nouveau pour désactiver le contrôle du bruit. **Mode suivant** passe au mode suivant pris en charge par les écouteurs. Ces raccourcis apparaissent en mode développeur ou quand les écouteurs connectés proposent le contrôle du bruit. Pour définir un raccourci, sélectionnez son bouton et appuyez sur les touches : Ctrl, Alt, Maj ou Win avec une lettre, un chiffre, F1 à F24, Espace, une touche de direction, Inser, Suppr, Début, Fin, Page préc., Page suiv. ou une touche du pavé numérique autre qu’Entrée. Les chiffres et la touche décimale du pavé numérique ne fonctionnent que si Verr Num est activé. Les raccourcis fonctionnent dans toutes les applications, y compris les jeux. Si une autre application utilise déjà un raccourci, la ligne de ce raccourci l’indique. |
 | Mises à jour | **Rechercher des mises à jour**, **Rechercher les mises à jour au démarrage**, **Inclure les préversions dans les mises à jour**, **Mettre à jour maintenant** (voir [Mises à jour](#updates)) |
 | Avancé | **Mode développeur** (voir [Options avancées et mode développeur](advanced#developer-mode)), **Ouvrir le dossier des paramètres**, **Lancer la configuration**, **Sauvegarder**, **Restaurer**, **Réinitialiser tous les paramètres** |
 
@@ -598,6 +606,7 @@ Pendant la diffusion, le curseur **Volume** de l'Accueil et du volet de la zone 
 - L'audio n'est atténué qu'une seule fois, sur le casque.
 - Si le volume synchronisé modifie aussi l'audio capturé, le volume s'applique deux fois. Désactivez alors la synchronisation (voir [Applications d'effets à l'échelle du système](#effects-apps)).
 - La coupure du son n'est pas synchronisée : couper le son du périphérique de sortie rend le PC silencieux sans couper le son du casque.
+- Pour voir le nouveau volume à l'écran quand vous le modifiez sur le casque, activez **Afficher l'indicateur de volume de Windows quand le volume est modifié depuis l'appareil audio**. BlueCaster envoie alors à Windows deux touches de volume qui s'annulent. L'indicateur n'apparaît que si le périphérique synchronisé est le périphérique de sortie par défaut de Windows. Les autres programmes qui réagissent aux touches de volume reçoivent aussi ces touches.
 
 ### Boutons du casque {#headphone-buttons}
 

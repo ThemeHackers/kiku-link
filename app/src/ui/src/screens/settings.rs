@@ -441,12 +441,12 @@ impl Settings {
     }
 
     /// Shortcut keys: a row per action, those of the earbuds' noise control
-    /// under a heading of their own
+    /// under a heading of their own, where they can work
+    /// ([`shortcut_keys::noise_keys_shown`])
     fn shortcuts(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (s, failed) = (&snap.settings, &snap.hotkeys_failed);
-        let (noise, general): (Vec<HotkeyAction>, Vec<HotkeyAction>) = HotkeyAction::ALL
-            .into_iter()
-            .partition(|a| matches!(a, HotkeyAction::NoiseCycle) || a.noise_mode().is_some());
+        let (noise, general): (Vec<HotkeyAction>, Vec<HotkeyAction>) =
+            HotkeyAction::ALL.into_iter().partition(|a| a.is_noise());
         let mut section = ui::section(t("ui.settings.shortcuts"), None, cx)
             .id("shortcut-keys")
             .track_focus(&self.key_focus)
@@ -454,8 +454,16 @@ impl Settings {
         for a in general {
             section = section.child(self.shortcut_row(a, s, failed, cx));
         }
+        if !shortcut_keys::noise_keys_shown(s.developer_mode, &s.hotkeys, &snap.stream) {
+            return section;
+        }
         section =
             section.child(div().pt(theme::S2).font_weight(FontWeight::SEMIBOLD).child(t("ui.home.noise_control")));
+        // Another app holds the earbuds' control channel: the keys reach
+        // nothing until it lets go
+        if ui_model::view::stream::read_only_buds(&snap.stream) {
+            section = section.child(ui::hint(t("ui.settings.noise_keys_other_app"), cx));
+        }
         for a in noise {
             section = section.child(self.shortcut_row(a, s, failed, cx));
         }

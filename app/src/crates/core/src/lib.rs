@@ -27,6 +27,7 @@ pub mod link;
 mod loss_resync;
 pub mod matrix_mix;
 pub mod measure;
+pub mod measure_mic;
 pub mod media_eq;
 pub mod messages;
 mod mic_test;
@@ -49,7 +50,7 @@ pub use hid::{HidCounts, HidDevice};
 pub use le_stream::{
     BROADCAST_PRESET_HQ, BROADCAST_PRESET_MQ, BROADCAST_PRESET_SQ, LeAudioPath, LeAudioTo, LeMicPath, LeStreamDetails,
     broadcast_config, duplex_failed_line, le_mic_target, le_silence_set, le_stats_line, manual_game_duplex,
-    split_failed_line, start_mic,
+    short_frames_failed_line, split_failed_line, start_mic,
 };
 pub use messages::{CodecStop, CodecStopKind, Msg};
 pub use service::{
