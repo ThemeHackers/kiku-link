@@ -460,6 +460,7 @@ impl BtHost {
         self.le.stream_lost.store(false, Ordering::Release);
         self.le.duplex_failed.store(false, Ordering::Release);
         self.le.split_failed.store(false, Ordering::Release);
+        self.le.short_frames_failed.store(false, Ordering::Release);
         self.le.set_members_missing.store(0, Ordering::Release);
         self.le.stream_dropped.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let hooks = self.le.hooks();
@@ -495,6 +496,7 @@ impl BtHost {
         };
 
         let duplex = request.planned_duplex(&plan);
+        let short_frames = request.short_frames_first && plan.preset.frame_us == 7500;
         // Two CIS to one device: would one do? (asked now, as a failed
         // start may take the link with it)
         let split = plan.splits_a_device() && !request.one_cis_per_device && {
@@ -578,6 +580,7 @@ impl BtHost {
             tracing::error!("LE Audio: stream setup failed: {reason}");
             self.le.duplex_failed.store(duplex, Ordering::Release);
             self.le.split_failed.store(split, Ordering::Release);
+            self.le.short_frames_failed.store(short_frames, Ordering::Release);
             self.le_stop_stream();
             return Err(reason);
         }
@@ -771,6 +774,13 @@ impl BtHost {
         self.le.split_failed.load(Ordering::Acquire)
     }
 
+    /// The last le_start_stream failed with a 7.5 ms preset that LC3 LL put
+    /// first (LeStreamRequest::short_frames_first): the same request with
+    /// `short_frames_refused` is worth another try
+    pub fn le_short_frames_failed(&self) -> bool {
+        self.le.short_frames_failed.load(Ordering::Acquire)
+    }
+
     /// Devices of the running stream that went away while the others play
     /// on (an earbud put in its case), and one that ended the stream with
     /// its ASE; cleared when a stream starts
@@ -926,9 +936,27 @@ impl BtHost {
 
     /// Turns on notifications of a characteristic of a connected device
     /// (one of [`BtHost::le_services`]): each value comes on the receiver,
-    /// until the link goes. Err: the ATT error, [`LE_NO_ANSWER`], or 0x0A
+    /// until the link goes or the receiver is dropped (the notifications
+    /// stay on in the device). Err: the ATT error, [`LE_NO_ANSWER`], or 0x0A
     /// when the device has no such characteristic.
     pub fn le_watch(&self, device: LeDeviceId, value_handle: u16) -> Result<mpsc::Receiver<Vec<u8>>, u8> {
+        self.le_watch_as(device, value_handle, false)
+    }
+
+    /// [`BtHost::le_watch`] with indications for a characteristic that
+    /// indicates and does not notify (the IPC GATT passthrough: any
+    /// characteristic a vendor service has)
+    pub fn le_watch_any(&self, device: LeDeviceId, value_handle: u16) -> Result<mpsc::Receiver<Vec<u8>>, u8> {
+        self.le_watch_as(device, value_handle, true)
+    }
+
+    fn le_watch_as(
+        &self,
+        device: LeDeviceId,
+        value_handle: u16,
+        indicate_if_only: bool,
+    ) -> Result<mpsc::Receiver<Vec<u8>>, u8> {
+        use super::gatt_client::{PROPERTY_INDICATE, PROPERTY_NOTIFY};
         let (tx, rx) = mpsc::channel();
         let out = Arc::new(Mutex::new(None::<u8>));
         let o = out.clone();
@@ -940,18 +968,14 @@ impl BtHost {
                 *o.lock().unwrap_or_else(|e| e.into_inner()) = Some(0x0A);
                 return done(false);
             };
-            ctx.gatt().listen(
-                con,
-                value_handle,
-                Box::new(move |_, value| {
-                    let _ = tx.send(value.to_vec());
-                }),
-            );
+            ctx.gatt().watch(con, value_handle, tx.clone());
             let o = o.clone();
+            let indications =
+                indicate_if_only && chr.properties & PROPERTY_NOTIFY == 0 && chr.properties & PROPERTY_INDICATE != 0;
             ctx.gatt().subscribe(
                 con,
                 &chr,
-                false,
+                indications,
                 Some(Box::new(move |_, status| {
                     *o.lock().unwrap_or_else(|e| e.into_inner()) = Some(status);
                     done(status == 0);

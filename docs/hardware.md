@@ -70,10 +70,11 @@ While KikuLink uses a built-in adapter, Windows has no Bluetooth. No reports for
 | iSUPER SOUND PRO Ultra (QCY MeloBuds N70 platform) | Actions 10D7:B012 | ✅ LDAC 990 kbps, 48 kHz / 24 bit · ✅ status read over BLE (battery, firmware, noise control, Game Mode, LDAC, Sleep Mode, Multipoint) | Read-only, developer mode. The case lid must be open for the BLE link (see [iSUPER earbuds](advanced#isuper)) | 0.4.0-beta.2 | Maintainer |
 | EDIFIER W820NB (dual gold label) | CSR8510 A10 | ✅ SBC · ❓ LDAC | LDAC fix not confirmed yet | 1.0.16 | [#32](https://github.com/ThemeHackers/kiku-link/issues/32) |
 | ROSESELSA Ceramics Ultra | UGREEN Bluetooth 5.4 / 6.0 | ✅ LDAC · ⚠️ LHDC V5 · ✅ AAC · ✅ SBC | LDAC was the most stable. LHDC V5 can drop out at random | 2.0.1 | [#11](https://github.com/ThemeHackers/kiku-link/issues/11#issuecomment-6563908711) |
+| FiiO LC-BT2 | Not given | ✅ aptX HD · ✅ aptX Low Latency | | 3.1.6 | [#867](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/867#issuecomment-7674402713) |
 
 ## Not verified yet
 
-- **Codecs on real headphones**: aptX HD, aptX Low Latency, Opus, Opus 05, FastStream
+- **Codecs on real headphones**: Opus, Opus 05, FastStream
 - **LE Audio** (experimental): not reliable on real adapters yet
 - **Windows on ARM64**, and **Windows 10 with v2 or later**
 

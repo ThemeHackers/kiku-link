@@ -304,6 +304,9 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
     // its rfcomm requests, in order
     let (rfcomm_tx, mut rfcomm_rx) = mpsc::unbounded_channel::<crate::rfcomm::Queued>();
     let rfcomm = crate::rfcomm::Channels::new(state.clone(), client.clone(), rfcomm_tx);
+    // GATT sessions of this client: the same, for LE devices
+    let (gatt_tx, mut gatt_rx) = mpsc::unbounded_channel::<crate::gatt::Queued>();
+    let gatt = crate::gatt::Sessions::new(state.clone(), client.clone(), gatt_tx);
     let result = loop {
         tokio::select! {
             msg = tokio::time::timeout(FRAME_IDLE_TIMEOUT, read_frame_raw(&mut rd)) => {
@@ -339,6 +342,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                 };
                 match msg {
                     Ok(Some(ClientMessage::Request { id, call })) if rfcomm.request(id, &call) => {}
+                    Ok(Some(ClientMessage::Request { id, call })) if gatt.request(id, &call) => {}
                     Ok(Some(ClientMessage::Request { id, call })) => {
                         if let Method::DiagSubscribe { logs: l, link: k, receiver: r } = &call {
                             log_sub = l.map(|level| {
@@ -457,6 +461,10 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                 if let Err(e) = write_frame(&mut wr, &q.msg).await { break Err(e); }
                 rfcomm.written(&q);
             }
+            Some(q) = gatt_rx.recv() => {
+                if let Err(e) = write_frame(&mut wr, &q.msg).await { break Err(e); }
+                gatt.written(&q);
+            }
             Some(line) = log_rx.recv() => {
                 // The revision alone: a snapshot's clone per log line made
                 // diagnostics logging cost the whole state
@@ -470,6 +478,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
     flush_end(&mut wr).await;
     drop(log_sub);
     drop(rfcomm);
+    drop(gatt);
     set_subscribed(&state.link_subscribers, &mut link, false);
     set_subscribed(&state.receiver_subscribers, &mut receiver, false);
     tracing::info!("IPC: {client} disconnected");

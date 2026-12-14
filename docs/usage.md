@@ -38,10 +38,12 @@ Home shows a card for each saved audio device, with its state and battery. The c
 - **Link quality**: a small graph while the device streams.
 - **Earbud settings** (experimental; developer mode only until tested with real earbuds): your model's settings appear a few seconds after streaming starts.
   - The battery of each earbud and of the case.
-  - **Noise control** with the modes your model has (**Off**, **Noise cancellation**, **Transparency**, **Adaptive**).
-  - **Equalizer**: the earbuds' own presets. Where the earbuds have adjustable bands, **Custom** and the gear button open a slider for each band. These are the earbuds' own settings, separate from KikuLink's equalizer.
-  - **Connect to two devices at once**. Some earbuds restart when this setting changes. The stream then reconnects automatically.
-  - Supported makers: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme and TOZO. The details shown depend on what each model reports.
+  - Buttons under the headphone icon (also in the sidebar and the tray flyout):
+    - **Noise control**: each click switches to the next mode your model supports (**Off**, **Noise cancellation**, **Transparency**, **Adaptive**), like the button on the earbuds.
+    - **Multipoint connection** (connect to two devices at once): turns the setting on or off. Some earbuds restart when this setting changes. The stream then reconnects automatically. The same switch is in **More settings** on Audio Devices.
+  - The earbuds' own equalizer is in the [Equalizer](#equalizer) dialog.
+  - Supported makers: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme, TOZO, and newer OnePlus and OPPO models. The details shown depend on what each model reports.
+  - KikuLink can recognize SoundPEATS, EarFun, UGREEN, 1MORE and Moondrop earbuds by how they respond. If noise control doesn't appear, set the maker to **Always** under [Vendors](advanced#developer-vendors), then reconnect the earbuds.
   - When another app on this PC controls the earbuds through KikuLink, these settings show the values set in that app. To change them, use that app. KikuLink takes over again when that app closes.
 - **Errors** show their cause and, where one exists, a button that fixes the problem (**Replace with WinUSB driver**, **Restart Bluetooth**, **Try again**, ...).
 - **Notices** above the cards, shown until you close them: another Bluetooth adapter is active in Windows, or OPPO earbuds turned Hi-Res on (see [OPPO Hi-Res](#oppo-hi-res)).
@@ -250,6 +252,12 @@ Warnings under **Input Source**:
 - Changes apply while the device streams, without reconnecting.
 - To keep boosts from clipping, KikuLink lowers the level by the curve's highest boost. Raising a band therefore makes the rest quieter, rather than that band louder.
 
+**Headphone equalizer**, at the bottom of the dialog, controls the earbuds' own equalizer, with the same presets and bands as the maker's app. It appears while supported earbuds are streaming (see [Home](#home) for the makers).
+
+- The setting is saved on the earbuds, so it also applies when you listen on your phone.
+- Choose **Custom** to show a slider for each band.
+- BlueCaster's equalizer and the headphone equalizer add up. To fine-tune on the PC, set the headphone equalizer to a flat preset.
+
 #### All audio devices {#all-audio-devices}
 
 **All audio devices**, above the list, holds the switches that apply to every device:
@@ -340,7 +348,7 @@ An adapter KikuLink cannot use (some MediaTek and Qualcomm models) keeps its dri
 | Tab | Settings |
 |:--------|:---------|
 | General | Appearance: Language, theme (System / Light / Dark)<br>Startup: **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray))<br>Notifications: **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
-| Shortcuts | Shortcuts for **Connect or disconnect**, **Switch to the next device**, **Mute or unmute the microphone** and **Reset audio delay** (see [Delay that grows](#growing-delay)). For earbuds with noise control, **Noise control** has **Next mode** and one shortcut for each mode. To set a shortcut, select its button and press the keys: Ctrl, Alt, Shift or Win together with a letter, a digit, F1 to F24, Space, an arrow key, Insert, Delete, Home, End, Page Up or Page Down. The shortcuts work in every app, including games. When another app already uses a shortcut, the shortcut's row says so. **Toggle low latency** and **Cycle EQ preset** have rows of their own. |
+| Shortcuts | Shortcuts for **Connect or disconnect**, **Switch to the next device**, **Mute or unmute the microphone** and **Reset audio delay** (see [Delay that grows](#growing-delay)). **Noise control** has a shortcut for each mode, plus **Next mode** and **Off**. Press a mode's shortcut once to turn that mode on, and again to turn noise control off. **Next mode** switches to the next mode the earbuds support. These shortcuts appear while the connected earbuds offer noise control, and always in developer mode. To set a shortcut, select its button and press the keys: Ctrl, Alt, Shift or Win together with a letter, a digit, F1 to F24, Space, an arrow key, Insert, Delete, Home, End, Page Up, Page Down, or a numpad key other than Enter. Numpad digits and the decimal key work only while Num Lock is on. The shortcuts work in every app, including games. When another app already uses a shortcut, the shortcut's row says so. **Toggle low latency** and **Cycle EQ preset** have rows of their own. |
 | Audio & App Rules | **Mic Auto-Ducking** (ducks playback volume while the mic is active), **Idle Auto-Disconnect**, **Signal Alerts**, **Global EQ** and **Per-App Rules** (automatically switch EQ preset or low-latency mode when a target executable is focused) |
 | Multi-Adapter Audio | On **Home** (when 2+ WinUSB adapters are attached), **Multi-Adapter Audio** streams to another headset concurrently with independent per-stream volume (`-10%` / `+10%`) and applies that profile's saved EQ and channel balance on connect |
 | Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
@@ -599,6 +607,7 @@ While streaming, the **Volume** slider on Home and in the tray flyout sets the v
 - The audio is lowered only once, on the headphones.
 - If the synced volume also changes the captured audio, the volume applies twice. Turn the sync off in that case (see [System-wide effects apps](#effects-apps)).
 - Mute is not synced: muting the output device keeps the PC silent and does not mute the headphones.
+- To see the new volume on screen when you change it on the headphones, turn on **Show the Windows volume indicator when you change the volume on the audio device**. BlueCaster then sends Windows a pair of volume keys that cancel each other out. The indicator appears only when the synced device is the Windows default output device. Other programs that react to the volume keys also receive these keys.
 
 ### Headphone buttons {#headphone-buttons}
 

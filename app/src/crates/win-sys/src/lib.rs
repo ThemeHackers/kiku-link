@@ -52,6 +52,7 @@ pub mod usb_adapters;
 pub mod usb_control;
 pub mod usb_isoch;
 pub mod vb_cable;
+pub mod volume_indicator;
 pub mod window;
 pub mod wireless_audit;
 pub mod wlan;

@@ -172,6 +172,18 @@ fn all_devices(s: &Settings, devices: Option<&[AudioDevice]>, cx: &gpui_kit::App
             cx,
         ))
         .child(ui::toggle(
+            "volume-indicator",
+            t("capture.volume_indicator"),
+            None,
+            s.volume_sync && s.volume_indicator,
+            !s.volume_sync,
+            |v, _, cx| {
+                let v = *v;
+                app::save_settings(move |s| s.volume_indicator = v, cx);
+            },
+            cx,
+        ))
+        .child(ui::toggle(
             "media-keys",
             t("settings.media_keys"),
             None,

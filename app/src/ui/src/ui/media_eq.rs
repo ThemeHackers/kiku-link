@@ -18,6 +18,9 @@
 //! highest boost and limits what still goes over, so the curve's shape is
 //! what changes, not the loudness.
 //!
+//! A device's dialog ends with its headphones' own equalizer while they
+//! stream and offer one (ui::buds_eq HeadphoneEq).
+//!
 //! Use: [`media_eq_line`] (the line on a device, the editor in a dialog);
 //! [`MediaEqEditor`] and [`EqGraph`] are the views inside it. The rules are
 //! ui_model::view::media_eq.
@@ -61,6 +64,7 @@ use crate::host::{self, LmStudioRequest};
 use crate::screens::auracast_mixer::AuracastMixer;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::ai;
+use crate::ui::buds_eq::HeadphoneEq;
 use crate::ui::charts::{Mark, ViewBox, plot};
 use crate::ui::{self, ButtonKind, Choice, IconName, dialog, icon, menu_choice, menu_command};
 
@@ -330,6 +334,8 @@ pub struct MediaEqEditor {
     scroll_bottom: bool,
     graph: Entity<EqGraph>,
     fields: Vec<NumberField>,
+    /// A device's headphones' own equalizer, below this one
+    headphones: Option<Entity<HeadphoneEq>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -394,6 +400,12 @@ impl MediaEqEditor {
             }));
             fields.push(NumberField { kind, input, synced: None });
         }
+        let headphones = match &target {
+            EqTarget::Device(key) => {
+                entry_of(key, cx).map(|e| cx.new(|cx| HeadphoneEq::new(e.address.clone(), window, cx)))
+            }
+            _ => None,
+        };
         MediaEqEditor {
             target,
             draft: None,
@@ -418,6 +430,7 @@ impl MediaEqEditor {
             scroll_bottom: false,
             graph,
             fields,
+            headphones,
             _subscriptions: subs,
         }
     }
@@ -1342,7 +1355,8 @@ impl Render for MediaEqEditor {
                     .child(actions)
                     .when_some(self.export_error.clone(), |d, e| {
                         d.child(div().text_size(theme::FS_SMALL).text_color(p.bad_text).child(e))
-                    }),
+                    })
+                    .children(self.headphones.clone()),
             )
             .vertical_scrollbar(&self.scroll)
     }

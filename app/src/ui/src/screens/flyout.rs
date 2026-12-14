@@ -30,7 +30,6 @@ use crate::screens::home::codec_picker;
 use crate::screens::status::capture_sign_to;
 use crate::shell;
 use crate::theme::{self, ActivePalette as _};
-use crate::ui::buds_eq::{eq_row, multipoint_row};
 use crate::ui::device_switcher::device_switcher;
 use crate::ui::mixer::MixerList;
 use crate::ui::stream::{
@@ -189,6 +188,10 @@ impl Flyout {
             );
         // The codec chosen right there, as on Home (issue #86); the link
         // quality beside its details
+        let chips = match entry {
+            Some(e) if broadcast.is_none() => crate::ui::quick_chips::quick_chips(e, cx),
+            _ => Vec::new(),
+        };
         let codec = broadcast
             .is_none()
             .then(|| {
@@ -209,15 +212,36 @@ impl Flyout {
                 .flex()
                 .items_start()
                 .gap(theme::S3)
-                .child(ring_sized(
-                    "fly-ring",
-                    s.state,
-                    s.volume,
-                    FLY_RING,
-                    true,
-                    icon(if broadcast.is_some() { IconName::Pulse } else { IconName::Headphones }),
-                    cx,
-                ))
+                // The headphones' quick buttons under the ring, beside the
+                // codec's line
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(theme::S3)
+                        .child(ring_sized(
+                            "fly-ring",
+                            s.state,
+                            s.volume,
+                            FLY_RING,
+                            true,
+                            icon(if broadcast.is_some() { IconName::Pulse } else { IconName::Headphones }),
+                            cx,
+                        ))
+                        .when(!chips.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .justify_center()
+                                    .gap(theme::S2)
+                                    .w(px(FLY_RING))
+                                    .children(chips),
+                            )
+                        }),
+                )
                 .child(
                     div()
                         .flex_1()
@@ -242,10 +266,11 @@ impl Flyout {
     }
 
     /// The earbuds in use, as on Home's card: each bud and the case, the
-    /// listening mode, low latency, and the read-only details (LDAC, wear,
-    /// sleep, multipoint, EQ preset, firmware, beacon-only). Each row
-    /// shows only when the earbuds report it, so a device without them (or
-    /// an Auracast broadcast) adds nothing here.
+    /// read-only listening mode (for telemetry-only buds), low latency, and
+    /// the read-only details (LDAC, wear, sleep, multipoint, EQ preset,
+    /// firmware, beacon-only). Each row shows only when the earbuds report
+    /// it, so a device without them (or an Auracast broadcast) adds nothing
+    /// here.
     fn earbuds(&self, cx: &App) -> Option<AnyElement> {
         let snap = self.core.read(cx).snap()?;
         let s = &snap.stream;
@@ -261,18 +286,10 @@ impl Flyout {
         // As on Home: the per-bud batteries only with a battery to show,
         // the rest while the device is in use
         let buds = shows_battery(s).then(|| bud_batteries(&key, s, cx)).flatten();
-        let noise = noise_row(&key, s, cx);
+        let noise = ui_model::view::stream::noise_readonly(s).and_then(|_| noise_row(&key, s, cx));
         let low_latency = low_latency_row(&key, s, cx);
-        let multipoint = multipoint_row(&key, s, cx);
-        let eq = eq_row(&key, s, cx);
         let details = bud_details_row(s, cx);
-        if buds.is_none()
-            && noise.is_none()
-            && low_latency.is_none()
-            && multipoint.is_none()
-            && eq.is_none()
-            && details.is_none()
-        {
+        if buds.is_none() && noise.is_none() && low_latency.is_none() && details.is_none() {
             return None;
         }
         Some(
@@ -284,23 +301,9 @@ impl Flyout {
                 .children(buds)
                 .children(noise)
                 .children(low_latency)
-                .children(multipoint)
-                .children(eq)
                 .children(details)
                 .into_any_element(),
         )
-    }
-
-    /// The crossfeed of the device in use on or off (developer mode; no
-    /// Auracast broadcast)
-    fn crossfeed(&self, cx: &App) -> Option<AnyElement> {
-        let snap = self.core.read(cx).snap()?;
-        if snap.stream.broadcast.is_some() && stream_active(snap.stream.state) {
-            return None;
-        }
-        let entries = audio_entries(snap);
-        let entry = entry_of(&entries, current_profile(snap))?;
-        crate::ui::crossfeed::flyout_switch(entry, cx)
     }
 
     /// "Open KikuLink" beside Connect, as tall as it: no row of its own
@@ -456,7 +459,6 @@ impl Render for Flyout {
                     // As on Home: the live rate under the volume while in use
                     body.push(div().px(theme::S1).child(self.spark.clone()).into_any_element());
                 }
-                body.extend(self.crossfeed(cx));
                 body.push(self.actions(cx).into_any_element());
             } else {
                 body.push(ui::muted(t("profile.empty"), cx).into_any_element());

@@ -26,7 +26,7 @@ A janela mostra seus dispositivos e permite escolher os codecs e as configuraç�
 {: .note }
 Fechar a janela não interrompe a transmissão. A janela é apenas uma interface do `kikulink-core.exe`, que continua em execução em segundo plano (consulte [Ícone e janela da área de notificação](#tray)).
 
-### Início
+### Início {#home}
 
 A tela Início mostra um cartão para cada dispositivo de áudio salvo, com o estado e a bateria. O cartão do dispositivo conectado traz também os controles de que você precisa enquanto ouve.
 
@@ -39,10 +39,12 @@ A tela Início mostra um cartão para cada dispositivo de áudio salvo, com o es
 - **Qualidade da conexão**: um pequeno gráfico enquanto o dispositivo transmite.
 - **Configurações dos fones** (experimental; só no modo de desenvolvedor até ser testado com fones reais): as configurações do seu modelo aparecem alguns segundos após o início da transmissão.
   - A bateria de cada fone e do estojo.
-  - **Controle de ruído** com os modos que o seu modelo oferece (**Desativado**, **Cancelamento de ruído**, **Transparência**, **Adaptativo**).
-  - **Equalizador**: as predefinições dos próprios fones. Se os fones tiverem bandas ajustáveis, **Personalizado** e o botão de engrenagem abrem um controle deslizante para cada banda. Essas configurações são dos próprios fones e independentes do equalizador do KikuLink.
-  - **Conectar a dois dispositivos ao mesmo tempo**. Alguns fones reiniciam quando essa configuração muda. Em seguida, a transmissão se reconecta automaticamente.
-  - Fabricantes compatíveis: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme e TOZO. As informações exibidas dependem do que cada modelo informa.
+  - Botões abaixo do ícone de fone de ouvido (também na barra lateral e na janela da área de notificação):
+    - **Controle de ruído**: cada clique muda para o próximo modo que o seu modelo oferece (**Desativado**, **Cancelamento de ruído**, **Transparência**, **Adaptativo**), como o botão dos fones.
+    - **Conexão multiponto** (conectar a dois dispositivos ao mesmo tempo): ativa ou desativa a configuração. Alguns fones reiniciam quando essa configuração muda. Em seguida, a transmissão se reconecta automaticamente. A mesma opção fica em **Mais configurações**, na tela Dispositivos de áudio.
+  - O equalizador dos próprios fones fica na caixa de diálogo [Equalizador](#equalizer).
+  - Fabricantes compatíveis: Apple (AirPods), Sony, Samsung, Google (Pixel Buds), Bose, Sennheiser, Nothing, Soundcore, Jabra, 1MORE, Edifier, UGREEN, EarFun, SoundPEATS, Moondrop, realme, TOZO e modelos mais recentes da OnePlus e da OPPO. As informações exibidas dependem do que cada modelo informa.
+  - O KikuLink consegue reconhecer fones da SoundPEATS, EarFun, UGREEN, 1MORE e Moondrop pela forma como respondem. Se o controle de ruído não aparecer, escolha **Sempre** para o fabricante em [Fabricantes](advanced#developer-vendors) e reconecte os fones.
   - Quando outro aplicativo deste PC controla os fones por meio do KikuLink, essas configurações mostram os valores definidos nesse aplicativo. Para alterá-los, use esse aplicativo. O KikuLink volta a assumir o controle quando esse aplicativo é fechado.
 - **Erros** mostram a causa e, quando existe, um botão que resolve o problema (**Substituir pelo driver WinUSB**, **Reiniciar Bluetooth**, **Tentar novamente**, ...).
 - **Avisos** acima dos cartões, exibidos até você fechá-los: outro adaptador Bluetooth está ativo no Windows, ou fones OPPO ativaram o Hi-Res (consulte [OPPO Hi-Res](#oppo-hi-res)).
@@ -251,6 +253,12 @@ O **Equalizador** ajusta o som enviado a um dispositivo com até 16 pontos. O eq
 - As alterações são aplicadas enquanto o dispositivo transmite, sem reconectar.
 - Para evitar que os reforços saturem, o KikuLink abaixa o nível de acordo com o maior reforço da curva. Por isso, aumentar uma banda deixa o restante mais baixo, em vez de deixar essa banda mais alta.
 
+O **Equalizador dos fones**, na parte de baixo da caixa de diálogo, controla o equalizador dos próprios fones, com as mesmas predefinições e bandas do aplicativo do fabricante. Ele aparece enquanto fones compatíveis estão transmitindo (os fabricantes estão listados em [Início](#home)).
+
+- A configuração fica salva nos fones. Por isso, ela também vale quando você ouve pelo celular.
+- Escolha **Personalizado** para mostrar um controle deslizante para cada banda.
+- Os efeitos do equalizador do BlueCaster e do equalizador dos fones se somam. Para fazer ajustes finos no PC, coloque o equalizador dos fones em uma predefinição plana.
+
 #### Todos os dispositivos de áudio {#all-audio-devices}
 
 **Todos os dispositivos de áudio**, acima da lista, reúne as opções que valem para todos os dispositivos:
@@ -341,7 +349,7 @@ Um adaptador que o KikuLink não pode usar (alguns modelos MediaTek e Qualcomm) 
 | Guia | Configurações |
 |:------|:--------------|
 | Geral | Aparência: Idioma, tema (Sistema / Claro / Escuro)<br>Inicialização: **Iniciar com o Windows** e **Iniciar na área de notificação** (consulte [Iniciar com o Windows](#autostart)), **Minimizar para a área de notificação** e **Abrir a janela da área de notificação a partir de** (consulte [Ícone e janela da área de notificação](#tray))<br>Notificações: **Notificar quando um dispositivo se conectar** (ativado por padrão); **Notificar quando a bateria estiver fraca**: **Abaixo de 20%** (o padrão), **Abaixo de 10%**, **Abaixo de 5%** ou **Nunca**, uma vez por conexão |
-| Atalhos | Atalhos para **Conectar ou desconectar**, **Mudar para o próximo dispositivo**, **Silenciar ou reativar o microfone** e **Redefinir atraso de áudio** (consulte [Atraso que aumenta](#growing-delay)). Em **Controle de ruído**, para fones com controle de ruído: **Próximo modo** e um atalho para cada modo. Para definir um atalho, selecione o botão dele e pressione as teclas: Ctrl, Alt, Shift ou Win com uma letra, um número, F1 a F24, Espaço, uma tecla de seta, Insert, Delete, Home, End, Page Up ou Page Down. Os atalhos funcionam em todos os aplicativos, inclusive em jogos. Se outro aplicativo já usa um atalho, a linha desse atalho avisa. |
+| Atalhos | Atalhos para **Conectar ou desconectar**, **Mudar para o próximo dispositivo**, **Silenciar ou reativar o microfone** e **Redefinir atraso de áudio** (consulte [Atraso que aumenta](#growing-delay)). Em **Controle de ruído** há um atalho para cada modo dos fones com controle de ruído, além de **Próximo modo** e **Desativado**. Pressione o atalho de um modo uma vez para ativar esse modo e de novo para desativar o controle de ruído. **Próximo modo** muda para o próximo modo compatível com os fones. Esses atalhos aparecem no modo de desenvolvedor ou quando os fones conectados oferecem controle de ruído. Para definir um atalho, selecione o botão dele e pressione as teclas: Ctrl, Alt, Shift ou Win com uma letra, um número, F1 a F24, Espaço, uma tecla de seta, Insert, Delete, Home, End, Page Up, Page Down ou uma tecla do teclado numérico, exceto Enter. Os números e a tecla decimal do teclado numérico só funcionam com o Num Lock ativado. Os atalhos funcionam em todos os aplicativos, inclusive em jogos. Se outro aplicativo já usa um atalho, a linha desse atalho avisa. |
 | Atualizações | **Verificar atualizações**, **Verificar atualizações na inicialização**, **Incluir versões preliminares na busca por atualizações**, **Atualizar agora** (consulte [Atualizações](#updates)) |
 | Avançado | **Modo de desenvolvedor** (consulte [Recursos avançados e modo de desenvolvedor](advanced#developer-mode)), **Abrir pasta de configurações**, **Executar configuração**, **Fazer backup**, **Restaurar**, **Redefinir todas as configurações** |
 
@@ -598,6 +606,7 @@ A **Sincronização de volume do Windows** (em **Dispositivos de áudio**; ativa
 - O áudio é reduzido uma única vez, nos fones.
 - Se o volume sincronizado também alterar o áudio capturado, o volume é aplicado duas vezes. Nesse caso, desative a sincronização (consulte [Aplicativos de efeitos para todo o sistema](#effects-apps)).
 - O mudo não é sincronizado: silenciar o dispositivo de saída deixa o PC em silêncio, mas não silencia os fones.
+- Para ver o novo volume na tela quando você o ajusta nos fones, ative **Mostrar o indicador de volume do Windows ao ajustar o volume no dispositivo de áudio**. O BlueCaster envia ao Windows um par de teclas de volume que se anulam. O indicador só aparece quando o dispositivo sincronizado é o dispositivo de saída padrão do Windows. Outros programas que reagem às teclas de volume também recebem essas teclas.
 
 ### Botões dos fones de ouvido {#headphone-buttons}
 
