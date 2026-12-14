@@ -556,7 +556,7 @@ AAC и SBC используют стандартные идентификато�
 - **Окно** написано на Rust, как и остальные части, поэтому `kikulink.exe` собирает один Cargo.
 - **Типы TypeScript** для сторонних инструментов: `cargo test -p ipc export_bindings` генерирует из типов Rust типы TypeScript для протокола IPC в `app/src/crates/ipc/bindings`.
 - **Языковые файлы** (`app/lang/*.json`) используются и окном, и меню ядра в области уведомлений.
-- **Выпуск**: `installer/build-release.ps1` создаёт установщик (Inno Setup, `installer/KikuLink.iss`), портативный ZIP-архив и манифест обновлений. См. [Сборка](building).
+- **Выпуск**: `installer/build-release.ps1` создаёт установщик (Inno Setup, `installer/KikuLink.iss`), портативный архив `.7z` и манифест обновлений. См. [Сборка](building).
 
 ## Важные замечания
 

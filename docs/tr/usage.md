@@ -865,7 +865,7 @@ Kesilen veya takılan ses, başarısız olan bağlantı ya da beklenenden düş�
 
 | İleti | Çözüm |
 |:--|:--|
-| "KikuLink başlatılamadı" | Çekirdek eksik veya başlatılamadı. KikuLink'ı yeniden yükleyin veya taşınabilir zip dosyasını yeniden ayıklayın |
+| "KikuLink başlatılamadı" | Çekirdek eksik veya başlatılamadı. KikuLink'ı yeniden yükleyin veya taşınabilir `.7z` dosyasını yeniden ayıklayın |
 | "Sürüm uyuşmazlığı" | Pencere ve çekirdek farklı sürümlerden. En son sürümü yükleyin |
 
 ### Sürücü atanamıyor veya geri yüklenemiyor

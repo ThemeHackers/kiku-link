@@ -135,8 +135,8 @@ pwsh installer/build-release.ps1 -Arch x64
 スクリプトは、次のファイルを `target/dist` に出力します。
 
 - インストーラー（`KikuLink-<version>-win64-setup.exe`）
-- ポータブル版の zip
-- シンボルの zip（クラッシュダンプ用の `.pdb` ファイル）
+- ポータブル版の .7z
+- シンボルの .7z（クラッシュダンプ用の `.pdb` ファイル）
 - 更新用のマニフェスト
 
 **必要なもの**: Inno Setup 7.1.0（`winget install JRSoftware.InnoSetup.7 --version 7.1.0`）。

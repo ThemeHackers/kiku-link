@@ -27,5 +27,5 @@ KikuLink는 **Apache License 2.0**과 **MIT License** 중 하나를 골라 쓸 �
 
 파일과 라이선스 전문은 다음 위치에서 볼 수 있습니다.
 
-- **설치 프로그램과 포터블 zip**: 둘 다 프로그램 옆 `licenses/` 폴더에 THIRD_PARTY_LICENSES.md와 라이선스 전문이 들어 있습니다.
+- **설치 프로그램과 포터블 `.7z`**: 둘 다 프로그램 옆 `licenses/` 폴더에 THIRD_PARTY_LICENSES.md와 라이선스 전문이 들어 있습니다.
 - **정보** 화면: 버전별 사본으로 연결됩니다.

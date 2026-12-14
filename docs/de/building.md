@@ -135,8 +135,8 @@ pwsh installer/build-release.ps1 -Arch x64
 Das Skript schreibt diese Dateien nach `target/dist`:
 
 - Das Installationsprogramm (`KikuLink-<version>-win64-setup.exe`)
-- Das portable ZIP
-- Das Symbol-ZIP (`.pdb`-Dateien, für Absturzabbilder)
+- Das portable .7z-Archiv
+- Das Symbol-.7z-Archiv (`.pdb`-Dateien, für Absturzabbilder)
 - Das Updater-Manifest
 
 **Benötigt** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).

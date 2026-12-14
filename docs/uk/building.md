@@ -135,8 +135,8 @@ pwsh installer/build-release.ps1 -Arch x64
 Скрипт записує в `target/dist` такі файли:
 
 - Інсталятор (`KikuLink-<version>-win64-setup.exe`)
-- Портативний ZIP-архів
-- ZIP-архів символів (файли `.pdb` для аварійних дампів)
+- Портативний архів `.7z`
+- Архів `.7z` символів (файли `.pdb` для аварійних дампів)
 - Маніфест оновлювача
 
 **Потрібен** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).

@@ -29,8 +29,8 @@ KikuLink 會自動為介面卡指派 WinUSB 驅動程式，因此不需要 [Zadi
 
 | | 安裝程式 | 免安裝版 |
 |:--|:--|:--|
-| 檔案 (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
-| 檔案 (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| 檔案 (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
+| 檔案 (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
 | 啟動方式 | 「開始」功能表項目 **KikuLink** | 解壓縮到任意位置，然後執行 `kikulink.exe` |
 | 更新 | **設定 > 更新 > 立即更新** | 應用程式只會通知您 |
 | 程式位置 | `%LOCALAPPDATA%\KikuLink\` | 解壓縮的位置 |

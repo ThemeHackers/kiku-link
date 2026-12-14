@@ -865,7 +865,7 @@ Bei Ton, der aussetzt oder stottert, einer fehlschlagenden Verbindung oder einer
 
 | Meldung | Lösung |
 |:--|:--|
-| „KikuLink konnte nicht starten“ | Der Kern fehlt oder konnte nicht gestartet werden. Installieren Sie KikuLink erneut, oder entpacken Sie das portable ZIP erneut |
+| „KikuLink konnte nicht starten“ | Der Kern fehlt oder konnte nicht gestartet werden. Installieren Sie KikuLink erneut, oder entpacken Sie das portable `.7z`-Archiv erneut |
 | „Versionskonflikt“ | Fenster und Kern stammen aus verschiedenen Versionen. Installieren Sie das neueste Release |
 
 ### Zuweisen oder Wiederherstellen des Treibers schlägt fehl

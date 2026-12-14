@@ -29,8 +29,8 @@ KikuLink сам назначает адаптеру драйвер WinUSB, по�
 
 | | Установщик | Портативная версия |
 |:--|:--|:--|
-| Файл (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
-| Файл (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| Файл (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
+| Файл (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
 | Запуск | Пункт **KikuLink** в меню «Пуск» | Распакуйте архив в любое место и запустите `kikulink.exe` |
 | Обновления | **Параметры > Обновления > Обновить сейчас** | Приложение только сообщает о новой версии |
 | Расположение программы | `%LOCALAPPDATA%\KikuLink\` | Папка, куда вы распаковали архив |

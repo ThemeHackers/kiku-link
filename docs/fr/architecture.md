@@ -556,7 +556,7 @@ Tout est enregistré dans le dossier des paramètres, `%APPDATA%\KikuLink`, ou d
 - **La fenêtre** est écrite en Rust comme le reste. Cargo suffit donc à compiler `kikulink.exe`.
 - **Types TypeScript** pour les outils tiers : `cargo test -p ipc export_bindings` génère les types TypeScript du protocole IPC à partir des types Rust dans `app/src/crates/ipc/bindings`.
 - **Fichiers de langue** (`app/lang/*.json`) : utilisés par la fenêtre et par le menu de la zone de notification du cœur.
-- **Publication** : `installer/build-release.ps1` produit le programme d'installation (Inno Setup, `installer/KikuLink.iss`), le zip portable et le manifeste de mise à jour. Voir [Compilation](building).
+- **Publication** : `installer/build-release.ps1` produit le programme d'installation (Inno Setup, `installer/KikuLink.iss`), l'archive `.7z` portable et le manifeste de mise à jour. Voir [Compilation](building).
 
 ## Points importants
 

@@ -29,8 +29,8 @@ KikuLink が WinUSB ドライバーを割り当てるので、[Zadig](#zadig) �
 
 | | インストーラー版 | ポータブル版 |
 |:--|:--|:--|
-| ファイル（x64） | `KikuLink-<バージョン>-win64-setup.exe` | `KikuLink-<バージョン>-win64-portable.zip` |
-| ファイル（ARM64） | `KikuLink-<バージョン>-arm64-setup.exe` | `KikuLink-<バージョン>-arm64-portable.zip` |
+| ファイル（x64） | `KikuLink-<バージョン>-win64-setup.exe` | `KikuLink-<バージョン>-win64-portable.7z` |
+| ファイル（ARM64） | `KikuLink-<バージョン>-arm64-setup.exe` | `KikuLink-<バージョン>-arm64-portable.7z` |
 | 起動方法 | スタートメニューの **KikuLink** | 好きな場所に展開して `kikulink.exe` を実行 |
 | 更新 | **設定 > 更新 > 今すぐ更新** | アプリは通知するだけ |
 | プログラムの場所 | `%LOCALAPPDATA%\KikuLink\` | 展開した場所 |

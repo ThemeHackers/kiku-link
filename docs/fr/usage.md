@@ -865,7 +865,7 @@ Pour un son qui se coupe ou saccade, une connexion qui échoue ou un débit plus
 
 | Message | Solution |
 |:--|:--|
-| « KikuLink n'a pas pu démarrer » | Le cœur est absent ou n'a pas pu être démarré. Réinstallez KikuLink, ou extrayez de nouveau le zip portable |
+| « KikuLink n'a pas pu démarrer » | Le cœur est absent ou n'a pas pu être démarré. Réinstallez KikuLink, ou extrayez de nouveau l'archive `.7z` portable |
 | « Versions différentes » | La fenêtre et le cœur proviennent de versions différentes. Installez la dernière version |
 
 ### L'attribution ou la restauration du pilote échoue

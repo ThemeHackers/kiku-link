@@ -135,8 +135,8 @@ pwsh installer/build-release.ps1 -Arch x64
 這個指令碼會把以下檔案輸出到 `target/dist`：
 
 - 安裝程式（`KikuLink-<version>-win64-setup.exe`）
-- 免安裝版 zip
-- 符號 zip（`.pdb` 檔案，供分析當機傾印使用）
+- 免安裝版 .7z
+- 符號 .7z（`.pdb` 檔案，供分析當機傾印使用）
 - 更新程式資訊清單
 
 **需要** Inno Setup 7.1.0（`winget install JRSoftware.InnoSetup.7 --version 7.1.0`）。

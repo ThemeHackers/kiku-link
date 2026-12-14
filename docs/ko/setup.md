@@ -29,8 +29,8 @@ KikuLink가 WinUSB 드라이버를 직접 할당하므로 [Zadig](#zadig)는 필
 
 | | 설치 프로그램 | 포터블 |
 |:--|:--|:--|
-| 파일 (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
-| 파일 (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| 파일 (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
+| 파일 (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
 | 시작 방법 | 시작 메뉴 항목 **KikuLink** | 원하는 위치에 압축을 풀고 `kikulink.exe` 실행 |
 | 업데이트 | **설정 > 업데이트 > 지금 업데이트** | 앱이 알려 주기만 함 |
 | 프로그램 위치 | `%LOCALAPPDATA%\KikuLink\` | 압축을 푼 위치 |

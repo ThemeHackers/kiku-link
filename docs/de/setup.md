@@ -29,8 +29,8 @@ Jedes [Release](https://github.com/ThemeHackers/kiku-link/releases) gibt es in z
 
 | | Installationsprogramm | Portabel |
 |:--|:--|:--|
-| Datei (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
-| Datei (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| Datei (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
+| Datei (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
 | Starten | Startmenüeintrag **KikuLink** | An beliebiger Stelle entpacken und `kikulink.exe` starten |
 | Updates | **Einstellungen > Updates > Jetzt aktualisieren** | Die App weist nur auf Updates hin |
 | Speicherort der Programme | `%LOCALAPPDATA%\KikuLink\` | Dort, wo Sie entpacken |

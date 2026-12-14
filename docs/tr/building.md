@@ -135,8 +135,8 @@ pwsh installer/build-release.ps1 -Arch x64
 Betik, `target/dist` klasörüne şu dosyaları yazar:
 
 - Kurulum programı (`KikuLink-<version>-win64-setup.exe`)
-- Taşınabilir ZIP arşivi
-- Sembol ZIP arşivi (kilitlenme dökümleri için `.pdb` dosyaları)
+- Taşınabilir .7z arşivi
+- Sembol .7z arşivi (kilitlenme dökümleri için `.pdb` dosyaları)
 - Güncelleştirici bildirim dosyası
 
 **Gereksinim:** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).

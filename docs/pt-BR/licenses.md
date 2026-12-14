@@ -27,5 +27,5 @@ O **[THIRD_PARTY_LICENSES.md](https://github.com/ThemeHackers/kiku-link/blob/mai
 
 Onde encontrar o arquivo e os textos das licenças:
 
-- **Instalador e zip portátil**: ambos incluem o THIRD_PARTY_LICENSES.md e os textos das licenças em uma pasta `licenses/` ao lado dos programas.
+- **Instalador e arquivo `.7z` portátil**: ambos incluem o THIRD_PARTY_LICENSES.md e os textos das licenças em uma pasta `licenses/` ao lado dos programas.
 - **Sobre**: a tela tem links para a cópia de cada versão.

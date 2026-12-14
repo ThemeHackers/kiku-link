@@ -556,7 +556,7 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 - **ウィンドウ**もほかの部分と同じく Rust で書かれているので、`kikulink.exe` は Cargo だけでビルドできます。
 - **TypeScript の型**（サードパーティのツール向け）: `cargo test -p ipc export_bindings` が Rust の型から IPC プロトコルの TypeScript の型を生成し、`app/src/crates/ipc/bindings` に出力します。
 - **言語ファイル**（`app/lang/*.json`）: ウィンドウとコアのトレイメニューの両方で使います。
-- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/KikuLink.iss`）、ポータブル zip、更新用のマニフェストを作成します。[ビルド](building)を参照してください。
+- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/KikuLink.iss`）、ポータブル `.7z`、更新用のマニフェストを作成します。[ビルド](building)を参照してください。
 
 ## 重要な注意事項 {#important-considerations}
 

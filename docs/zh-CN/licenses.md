@@ -27,5 +27,5 @@ KikuLink 采用 **Apache License 2.0** 或 **MIT License** 双重许可，可任
 
 此文件和许可证文本的位置：
 
-- **安装程序和便携版 zip**：都在程序旁的 `licenses/` 文件夹中附带 THIRD_PARTY_LICENSES.md 和许可证文本。
+- **安装程序和便携版 `.7z`**：都在程序旁的 `licenses/` 文件夹中附带 THIRD_PARTY_LICENSES.md 和许可证文本。
 - **关于**：链接到对应版本的副本。

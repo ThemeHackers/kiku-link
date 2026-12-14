@@ -135,8 +135,8 @@ pwsh installer/build-release.ps1 -Arch x64
 Le script écrit ces fichiers dans `target/dist` :
 
 - Le programme d'installation (`KikuLink-<version>-win64-setup.exe`)
-- Le zip portable
-- Le zip des symboles (fichiers `.pdb`, pour les vidages sur plantage)
+- L'archive .7z portable
+- L'archive .7z des symboles (fichiers `.pdb`, pour les vidages sur plantage)
 - Le manifeste de mise à jour
 
 **Nécessite** Inno Setup 7.1.0 (`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).

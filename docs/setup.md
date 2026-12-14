@@ -28,14 +28,14 @@ Each [release](https://github.com/ThemeHackers/kiku-link/releases) comes in two 
 
 | | Installer | Portable |
 |:--|:--|:--|
-| File (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
-| File (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| File (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
+| File (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
 | How to start | Start menu entry **KikuLink** | Extract anywhere and run `kikulink.exe` |
 | Updates | **Settings > Updates > Update now** | The app only notifies you |
 | Program location | `%LOCALAPPDATA%\KikuLink\` | Wherever you extract it |
 
 - The installer needs no administrator rights and adds an uninstaller.
-- The portable version needs `kikulink.exe`, `kikulink-core.exe` and `kikulink-driver.exe` in one folder.
+- The portable version needs `kikulink.exe`, `kikulink-core.exe`, `kikulink-driver.exe` and `kikulink-island.exe` in one folder.
 - Both keep settings, profiles, link keys and firmware in `%APPDATA%\KikuLink`, so you can switch between them.
 
 {: .note }

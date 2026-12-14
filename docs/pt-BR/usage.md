@@ -865,7 +865,7 @@ Para som que falha ou engasga, conexão que não funciona ou taxa de bits menor 
 
 | Mensagem | Solução |
 |:--|:--|
-| "Não foi possível iniciar o KikuLink" | O núcleo está ausente ou não pôde ser iniciado. Reinstale o KikuLink ou extraia o zip portátil de novo |
+| "Não foi possível iniciar o KikuLink" | O núcleo está ausente ou não pôde ser iniciado. Reinstale o KikuLink ou extraia o arquivo `.7z` portátil de novo |
 | "Versões incompatíveis" | A janela e o núcleo são de versões diferentes. Instale a versão mais recente |
 
 ### Falha ao atribuir ou restaurar o driver

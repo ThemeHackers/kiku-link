@@ -27,5 +27,5 @@ Dağıtılan `kikulink-core.exe`, [BTstack](https://github.com/bluekitchen/btsta
 
 Dosyayı ve lisans metinlerini nerede bulabilirsiniz:
 
-- **Kurulum programı ve taşınabilir ZIP arşivi**: ikisi de THIRD_PARTY_LICENSES.md dosyasını ve lisans metinlerini, programların yanındaki `licenses/` klasöründe içerir.
+- **Kurulum programı ve taşınabilir `.7z` arşivi**: ikisi de THIRD_PARTY_LICENSES.md dosyasını ve lisans metinlerini, programların yanındaki `licenses/` klasöründe içerir.
 - **Hakkında**: her sürüme ait kopyanın bağlantısını verir.

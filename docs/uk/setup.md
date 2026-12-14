@@ -29,8 +29,8 @@ KikuLink сам встановлює для адаптера драйвер WinU
 
 | | Програма встановлення | Портативна версія |
 |:--|:--|:--|
-| Файл (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
-| Файл (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| Файл (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
+| Файл (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
 | Як запустити | Пункт **KikuLink** у меню «Пуск» | Розпакуйте будь-куди й запустіть `kikulink.exe` |
 | Оновлення | **Параметри > Оновлення > Оновити зараз** | Програма лише повідомляє про них |
 | Розташування програми | `%LOCALAPPDATA%\KikuLink\` | Там, куди ви її розпакували |

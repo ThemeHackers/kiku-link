@@ -27,5 +27,5 @@ Die ausgelieferte `kikulink-core.exe` enthält [BTstack](https://github.com/blue
 
 Wo Sie die Datei und die Lizenztexte finden:
 
-- **Installationsprogramm und portables ZIP**: Beide enthalten THIRD_PARTY_LICENSES.md und die Lizenztexte im Ordner `licenses/` neben den Programmen.
+- **Installationsprogramm und portables `.7z`-Archiv**: Beide enthalten THIRD_PARTY_LICENSES.md und die Lizenztexte im Ordner `licenses/` neben den Programmen.
 - **Info**: verlinkt die Kopie für die jeweilige Version.

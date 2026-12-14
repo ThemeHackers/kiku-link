@@ -556,7 +556,7 @@ Alles liegt im Einstellungsordner `%APPDATA%\KikuLink` oder in dem Ordner, den d
 - **Das Fenster** ist wie der Rest in Rust geschrieben. Cargo allein baut daher `kikulink.exe`.
 - **TypeScript-Typen** für Werkzeuge von Drittanbietern: `cargo test -p ipc export_bindings` generiert TypeScript-Typen des IPC-Protokolls aus den Rust-Typen nach `app/src/crates/ipc/bindings`.
 - **Sprachdateien** (`app/lang/*.json`): Das Fenster und das Menü des Kerns im Infobereich verwenden sie beide.
-- **Release**: `installer/build-release.ps1` erstellt das Installationsprogramm (Inno Setup, `installer/KikuLink.iss`), das portable ZIP und das Updater-Manifest. Siehe [Bauen](building).
+- **Release**: `installer/build-release.ps1` erstellt das Installationsprogramm (Inno Setup, `installer/KikuLink.iss`), das portable `.7z`-Archiv und das Updater-Manifest. Siehe [Bauen](building).
 
 ## Wichtige Hinweise
 

@@ -556,7 +556,7 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 - **視窗** 與其他部分一樣以 Rust 撰寫，因此只靠 Cargo 就能建置 `kikulink.exe`。
 - **供第三方工具使用的 TypeScript 型別**：`cargo test -p ipc export_bindings` 會從 Rust 型別產生 IPC 通訊協定的 TypeScript 型別，輸出到 `app/src/crates/ipc/bindings`。
 - **語言檔**（`app/lang/*.json`）：由視窗與核心的系統匣選單共同使用。
-- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/KikuLink.iss`）、免安裝版 zip 與更新程式資訊清單。請參閱 [建置](building)。
+- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/KikuLink.iss`）、免安裝版 `.7z` 與更新程式資訊清單。請參閱 [建置](building)。
 
 ## 重要注意事項 {#important-considerations}
 

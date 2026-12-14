@@ -865,7 +865,7 @@ Si el sonido se corta o se entrecorta, una conexión falla o la tasa de bits es 
 
 | Mensaje | Solución |
 |:--------|:---------|
-| «KikuLink no pudo iniciarse» | Falta el núcleo o no se pudo iniciar. Reinstale KikuLink o vuelva a extraer el zip portable |
+| «KikuLink no pudo iniciarse» | Falta el núcleo o no se pudo iniciar. Reinstale KikuLink o vuelva a extraer el archivo `.7z` portable |
 | «Versiones distintas» | La ventana y el núcleo proceden de versiones distintas. Instale la última versión |
 
 ### Falla la asignación o la restauración del controlador

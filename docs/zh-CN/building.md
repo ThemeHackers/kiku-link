@@ -135,8 +135,8 @@ pwsh installer/build-release.ps1 -Arch x64
 该脚本会将以下文件写入 `target/dist`：
 
 - 安装程序（`KikuLink-<version>-win64-setup.exe`）
-- 便携版 zip
-- 符号 zip（`.pdb` 文件，用于崩溃转储）
+- 便携版 .7z
+- 符号 .7z（`.pdb` 文件，用于崩溃转储）
 - 更新程序清单
 
 **需要** Inno Setup 7.1.0（`winget install JRSoftware.InnoSetup.7 --version 7.1.0`）。

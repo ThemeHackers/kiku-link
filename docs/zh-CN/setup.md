@@ -29,8 +29,8 @@ KikuLink 会自动为适配器分配 WinUSB 驱动程序，因此不需要 [Zadi
 
 | | 安装程序 | 便携版 |
 |:--|:--|:--|
-| 文件（x64） | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
-| 文件（ARM64） | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| 文件（x64） | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
+| 文件（ARM64） | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
 | 启动方式 | “开始”菜单项 **KikuLink** | 解压到任意位置，运行 `kikulink.exe` |
 | 更新 | **设置 > 更新 > 立即更新** | 应用只会提示有可用更新 |
 | 程序位置 | `%LOCALAPPDATA%\KikuLink\` | 解压到的位置 |

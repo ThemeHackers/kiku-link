@@ -556,7 +556,7 @@ Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KikuLink_CONFIG_DIR` 
 - **Pencere** de geri kalan kod gibi Rust ile yazılmıştır, bu nedenle `kikulink.exe` dosyasını tek başına Cargo derler.
 - Üçüncü taraf araçlar için **TypeScript türleri**: `cargo test -p ipc export_bindings`, IPC protokolünün TypeScript türlerini Rust türlerinden `app/src/crates/ipc/bindings` içine üretir.
 - **Dil dosyalarını** (`app/lang/*.json`) hem pencere hem de çekirdeğin bildirim alanı menüsü kullanır.
-- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/KikuLink.iss`), taşınabilir zip dosyasını ve güncelleştirici bildirimini oluşturur. Bkz. [Derleme](building).
+- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/KikuLink.iss`), taşınabilir `.7z` dosyasını ve güncelleştirici bildirimini oluşturur. Bkz. [Derleme](building).
 
 ## Önemli noktalar
 

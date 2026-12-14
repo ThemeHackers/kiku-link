@@ -29,8 +29,8 @@ Her [sürüm](https://github.com/ThemeHackers/kiku-link/releases), aynı dosyala
 
 | | Kurulum programı | Taşınabilir sürüm |
 |:--|:--|:--|
-| Dosya (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.zip` |
-| Dosya (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.zip` |
+| Dosya (x64) | `KikuLink-<version>-win64-setup.exe` | `KikuLink-<version>-win64-portable.7z` |
+| Dosya (ARM64) | `KikuLink-<version>-arm64-setup.exe` | `KikuLink-<version>-arm64-portable.7z` |
 | Başlatma | Başlat menüsündeki **KikuLink** girdisi | Arşivi istediğiniz yere ayıklayıp `kikulink.exe` dosyasını çalıştırın |
 | Güncelleştirmeler | **Ayarlar > Güncelleştirmeler > Şimdi güncelleştir** | Uygulama yalnızca bildirir |
 | Program konumu | `%LOCALAPPDATA%\KikuLink\` | Arşivi ayıkladığınız yer |

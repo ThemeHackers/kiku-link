@@ -135,8 +135,8 @@ pwsh installer/build-release.ps1 -Arch x64
 위 명령은 다음 파일을 `target/dist`에 만듭니다.
 
 - 설치 프로그램(`KikuLink-<version>-win64-setup.exe`)
-- 포터블 zip
-- 심볼 zip(충돌 덤프용 `.pdb` 파일)
+- 포터블 .7z
+- 심볼 .7z(충돌 덤프용 `.pdb` 파일)
 - 업데이터 매니페스트
 
 **필요 조건**: Inno Setup 7.1.0(`winget install JRSoftware.InnoSetup.7 --version 7.1.0`).

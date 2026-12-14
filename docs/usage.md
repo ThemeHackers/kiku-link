@@ -866,7 +866,7 @@ For sound that drops out or stutters, a connection that fails, or a lower bit ra
 
 | Message | Fix |
 |:--|:--|
-| "KikuLink could not start" | The core is missing or could not be started. Reinstall KikuLink, or extract the portable zip again |
+| "KikuLink could not start" | The core is missing or could not be started. Reinstall KikuLink, or extract the portable `.7z` archive again |
 | "Version mismatch" | The window and the core come from different versions. Install the latest release |
 
 ### Assigning or Restoring the Driver Fails

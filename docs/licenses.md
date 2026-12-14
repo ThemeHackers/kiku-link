@@ -26,5 +26,5 @@ The distributed `kikulink-core.exe` includes [BTstack](https://github.com/blueki
 
 Where to find the file and the license texts:
 
-- **Installer and portable zip**: both include THIRD_PARTY_LICENSES.md and the license texts in a `licenses/` folder next to the programs.
+- **Installer and portable archive**: both include THIRD_PARTY_LICENSES.md and the license texts in a `licenses/` folder next to the programs.
 - **About**: links to the copy for each version.
