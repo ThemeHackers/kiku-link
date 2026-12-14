@@ -688,7 +688,16 @@ enum A2dpUp {
     Caps(RemoteCaps),
     /// The device configured and opened the stream itself: BTstack then
     /// discovers no capabilities, or stops discovering them
-    Stream((u8, Option<Vec<u8>>)),
+    Stream(shared::StreamConfig),
+}
+
+/// Outcome of a single `SET_CONFIGURATION` attempt inside [`BtHost::configure`].
+enum SetConfigOutcome {
+    Configured(u16),
+    /// BTstack rejected the request locally with `ERROR_CODE_COMMAND_DISALLOWED`
+    /// (typically because the remote device configured the stream concurrently).
+    CommandDisallowed,
+    Failed(ConfigureError),
 }
 
 /// The device configured and opened the stream on the current A2DP
@@ -2313,6 +2322,7 @@ impl BtHost {
             s.disconnect_occurred = false;
             s.connect_done = None;
             s.stream_done = None;
+            s.stream_config = None;
         });
     }
 
@@ -2337,41 +2347,176 @@ impl BtHost {
             s.disconnect_occurred = false;
             s.connect_done = None;
             s.stream_done = None;
+            s.stream_config = None;
         });
     }
 
     /// SET_CONFIGURATION and wait for the stream. Returns the media payload
     /// size to encode for.
+    ///
+    /// If the remote device already sent `AVDTP_SI_SET_CONFIGURATION` during the
+    /// window between capability discovery and this call (moving BTstack out of
+    /// `A2DP_DISCOVERY_DONE`), adopts that stream when it matches `config` or
+    /// replaces only the AVDTP signaling channel on the existing ACL link and
+    /// configures once cleanly.
     pub fn configure(&self, config: &Configuration) -> Result<u16, ConfigureError> {
         if !self.shared.lock().connected {
             tracing::debug!("configure: not connected");
             return Err(ConfigureError::NotConnected);
         }
         tracing::debug!("configure: {config:?}");
+        if let Some(theirs) = self.shared.lock().stream_config.clone() {
+            return self.resolve_remote_configured(config, theirs);
+        }
+        match self.send_and_wait_set_config(config) {
+            SetConfigOutcome::Configured(mtu) => Ok(mtu),
+            SetConfigOutcome::CommandDisallowed => {
+                if let Some(theirs) = self.shared.lock().stream_config.clone() {
+                    self.resolve_remote_configured(config, theirs)
+                } else {
+                    Err(ConfigureError::Refused)
+                }
+            }
+            SetConfigOutcome::Failed(e) => Err(e),
+        }
+    }
+
+    fn send_and_wait_set_config(&self, config: &Configuration) -> SetConfigOutcome {
         self.shared.update(|s| s.stream_done = None);
         let c = config.clone();
         match self.call(JOB_TIMEOUT, move |app, s| app.set_config(s, &c)) {
             Some(0) => {}
+            Some(status) if status == btstack_sys::consts::ERROR_CODE_COMMAND_DISALLOWED => {
+                tracing::warn!("set configuration disallowed (0x{status:02x})");
+                return SetConfigOutcome::CommandDisallowed;
+            }
             r => {
                 tracing::warn!("set configuration failed ({r:?})");
-                return Err(ConfigureError::Refused);
+                return SetConfigOutcome::Failed(ConfigureError::Refused);
             }
         }
         if self.shared.wait(STREAM_TIMEOUT, true, |s| s.stream_done.is_some()) != Wait::Done {
             tracing::warn!("stream configuration timed out or cancelled");
-            return Err(ConfigureError::NoAnswer);
+            return SetConfigOutcome::Failed(ConfigureError::NoAnswer);
         }
         let s = self.shared.lock();
         if s.stream_done != Some(true) {
             tracing::debug!("configure: stream not established ({:?})", s.stream_done);
-            return Err(ConfigureError::Refused);
+            return SetConfigOutcome::Failed(ConfigureError::Refused);
         }
         let mtu = s.media_mtu;
         let caps = s.remote_caps.clone();
         drop(s);
         tracing::debug!("configure: stream established, media payload {mtu}");
         self.remember_stream(config, caps);
-        Ok(mtu)
+        SetConfigOutcome::Configured(mtu)
+    }
+
+    /// Waits for a matching remote-configured stream to finish opening its media
+    /// channel and adopts it without touching the AVDTP signaling channel.
+    fn try_adopt_configured_stream(&self, config: &Configuration, theirs: &shared::StreamConfig) -> Option<u16> {
+        let matches = self.call(Duration::from_secs(2), {
+            let c = config.clone();
+            let t = theirs.clone();
+            move |app, _| app.stream_config_matches(&c, &t)
+        }) == Some(true);
+        if !matches {
+            return None;
+        }
+        if self.shared.lock().stream_done.is_none() {
+            let _ = self.shared.wait(DEVICE_A2DP_TIMEOUT, true, |s| s.stream_done.is_some());
+        }
+        if self.shared.lock().stream_done != Some(true) {
+            tracing::warn!("remote configured matching stream but media channel did not open");
+            return None;
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while self.call(Duration::from_secs(2), |app, s| app.a2dp_query_pending(s)) == Some(true) {
+            if Instant::now() >= deadline || self.shared.lock().cancel {
+                tracing::warn!("no answer to our AVDTP query: adopting remote-configured stream anyway");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let adopted = self.call(Duration::from_secs(2), {
+            let c = config.clone();
+            let t = theirs.clone();
+            move |app, _| app.adopt_device_stream(&c, &t)
+        }) == Some(true);
+        if !adopted {
+            return None;
+        }
+        let (mtu, caps) = {
+            let mut s = self.shared.lock();
+            // When the remote configured the stream during AVDTP replacement,
+            // CAPABILITIES_COMPLETE never fired to set `connected = true`; mark
+            // it connected now so `start_stream()` can proceed on the adopted stream.
+            s.connected = true;
+            s.disconnect_occurred = false;
+            s.last_connect_failure = None;
+            (s.media_mtu, s.remote_caps.clone())
+        };
+        tracing::info!(
+            "adopted stream remote configured itself ({}, local SEID {}, remote SEID {}, mtu {mtu})",
+            config.kind.name(),
+            theirs.local_seid,
+            theirs.remote_seid
+        );
+        self.remember_stream(config, caps);
+        Some(mtu)
+    }
+
+    /// Resolves a remote-initiated `SET_CONFIGURATION` that arrived after
+    /// capability discovery: reuses it when it matches `config`, otherwise
+    /// resets only AVDTP signaling on the existing ACL link and configures once.
+    fn resolve_remote_configured(
+        &self,
+        config: &Configuration,
+        theirs: shared::StreamConfig,
+    ) -> Result<u16, ConfigureError> {
+        if let Some(mtu) = self.try_adopt_configured_stream(config, &theirs) {
+            return Ok(mtu);
+        }
+        let Some(addr) = *self.remote_addr.lock().unwrap_or_else(|e| e.into_inner()) else {
+            return Err(ConfigureError::NotConnected);
+        };
+        tracing::info!(
+            "{} configured the stream itself (local SEID {}, {:?}), not as {} would be: replacing AVDTP on existing link",
+            addr_str(&addr),
+            theirs.local_seid,
+            theirs.codec,
+            config.kind.name()
+        );
+        self.release_leftover_avdtp(addr);
+        match self.establish_and_wait(addr) {
+            Ok(A2dpUp::Caps(new_caps)) => {
+                let mut next = config.clone();
+                if let Some(sep) = new_caps.sep(config.kind) {
+                    next.remote_seid = sep.seid;
+                }
+                match self.send_and_wait_set_config(&next) {
+                    SetConfigOutcome::Configured(mtu) => Ok(mtu),
+                    SetConfigOutcome::CommandDisallowed => Err(ConfigureError::Refused),
+                    SetConfigOutcome::Failed(e) => Err(e),
+                }
+            }
+            Ok(A2dpUp::Stream(theirs2)) => {
+                if let Some(mtu) = self.try_adopt_configured_stream(config, &theirs2) {
+                    return Ok(mtu);
+                }
+                tracing::warn!(
+                    "{} configured a mismatched stream again during AVDTP replacement (local SEID {}, {:?})",
+                    addr_str(&addr),
+                    theirs2.local_seid,
+                    theirs2.codec
+                );
+                Err(ConfigureError::Refused)
+            }
+            Err(f) => {
+                tracing::warn!("replacing remote-configured AVDTP for {} failed: {f:?}", addr_str(&addr));
+                Err(if f == ConnectFailure::NoAnswer { ConfigureError::NoAnswer } else { ConfigureError::Refused })
+            }
+        }
     }
 
     fn remember_stream(&self, config: &Configuration, caps: RemoteCaps) {
@@ -2629,6 +2774,12 @@ impl BtHost {
         }
         tracing::info!("disconnecting A2DP");
         self.abort_pending_connection();
+    }
+
+    /// True when the active adapter's link-key store holds a classic link key
+    /// for `addr` (the device has already been paired with this adapter).
+    pub fn has_link_key(&self, addr: [u8; 6]) -> bool {
+        self.call(Duration::from_secs(2), move |_, s| s.link_key(&addr).is_some()).unwrap_or(false)
     }
 
     /// Drops `addr`'s link key from the running stack and the files (every
@@ -3030,7 +3181,7 @@ impl BtHost {
         &self,
         addr: [u8; 6],
         remote: RemoteCaps,
-        configured: &(u8, Option<Vec<u8>>),
+        configured: &shared::StreamConfig,
         rebuild: &dyn Fn(&RemoteCaps) -> Option<Configuration>,
     ) -> Option<Result<Reconnected, ReconnectError>> {
         let config = rebuild(&remote)?;
@@ -3038,10 +3189,10 @@ impl BtHost {
         let theirs = configured.clone();
         if self.call(Duration::from_secs(2), move |app, _| app.adopt_device_stream(&c, &theirs)) != Some(true) {
             tracing::info!(
-                "{} configured the stream itself (local SEID {}, {:02X?}), not as {} would be: replacing it",
+                "{} configured the stream itself (local SEID {}, {:?}), not as {} would be: replacing it",
                 addr_str(&addr),
-                configured.0,
-                configured.1.as_deref().unwrap_or_default(),
+                configured.local_seid,
+                configured.codec,
                 config.kind.name()
             );
             return None;

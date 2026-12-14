@@ -6,9 +6,114 @@
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use codec::caps::RemoteCaps;
+use btstack_sys::consts::{
+    AVDTP_AAC_MPEG2_LC, AVDTP_AAC_MPEG4_LC, AVDTP_CHANNEL_MODE_DUAL_CHANNEL, AVDTP_CHANNEL_MODE_JOINT_STEREO,
+    AVDTP_CHANNEL_MODE_MONO, AVDTP_CHANNEL_MODE_STEREO, AVDTP_SBC_ALLOCATION_METHOD_LOUDNESS,
+    AVDTP_SBC_ALLOCATION_METHOD_SNR,
+};
+use codec::caps::{AacObjectType, ConfigRequest, Configuration, RemoteCaps};
+use codec::sbc::{Allocation, ChannelMode};
 
 use crate::{ConnectFailure, DiscoveredDevice, InitFailure};
+
+/// The media codec parameters BTstack reported in an AVDTP configuration event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfiguredCodec {
+    Sbc {
+        sampling_frequency: u16,
+        channel_mode: u8,
+        blocks: u8,
+        subbands: u8,
+        allocation: u8,
+        min_bitpool: u8,
+        max_bitpool: u8,
+    },
+    Aac {
+        object_type: u8,
+        sampling_frequency: u32,
+        channels: u8,
+        bit_rate: u32,
+        vbr: bool,
+    },
+    Vendor(Vec<u8>),
+}
+
+/// The last AVDTP stream configuration BTstack reported for the active signaling
+/// connection, whether initiated by us or by the remote device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamConfig {
+    pub local_seid: u8,
+    pub remote_seid: u8,
+    pub codec: ConfiguredCodec,
+}
+
+impl StreamConfig {
+    /// True when this configured stream uses the exact codec parameters of `config`.
+    pub fn matches_request(&self, config: &Configuration) -> bool {
+        match (&self.codec, &config.request) {
+            (ConfiguredCodec::Vendor(theirs), ConfigRequest::Vendor(ours)) => theirs == ours,
+            (
+                ConfiguredCodec::Sbc {
+                    sampling_frequency: t_rate,
+                    channel_mode: t_ch,
+                    blocks: t_blocks,
+                    subbands: t_subbands,
+                    allocation: t_alloc,
+                    min_bitpool: t_min,
+                    max_bitpool: t_max,
+                },
+                ConfigRequest::Sbc {
+                    sampling_frequency,
+                    channel_mode,
+                    blocks,
+                    subbands,
+                    allocation,
+                    min_bitpool,
+                    max_bitpool,
+                },
+            ) => {
+                let want_ch = match channel_mode {
+                    ChannelMode::Mono => AVDTP_CHANNEL_MODE_MONO as u8,
+                    ChannelMode::DualChannel => AVDTP_CHANNEL_MODE_DUAL_CHANNEL as u8,
+                    ChannelMode::Stereo => AVDTP_CHANNEL_MODE_STEREO as u8,
+                    ChannelMode::JointStereo => AVDTP_CHANNEL_MODE_JOINT_STEREO as u8,
+                };
+                let want_alloc = match allocation {
+                    Allocation::Loudness => AVDTP_SBC_ALLOCATION_METHOD_LOUDNESS as u8,
+                    Allocation::Snr => AVDTP_SBC_ALLOCATION_METHOD_SNR as u8,
+                };
+                *t_rate == *sampling_frequency
+                    && *t_ch == want_ch
+                    && *t_blocks == *blocks
+                    && *t_subbands == *subbands
+                    && *t_alloc == want_alloc
+                    && *t_min == *min_bitpool
+                    && *t_max == *max_bitpool
+            }
+            (
+                ConfiguredCodec::Aac {
+                    object_type: t_obj,
+                    sampling_frequency: t_rate,
+                    channels: t_ch,
+                    bit_rate: t_br,
+                    vbr: t_vbr,
+                },
+                ConfigRequest::Aac { object_type, sampling_frequency, channels, bit_rate, vbr },
+            ) => {
+                let want_obj = match object_type {
+                    AacObjectType::Mpeg2Lc => AVDTP_AAC_MPEG2_LC as u8,
+                    AacObjectType::Mpeg4Lc => AVDTP_AAC_MPEG4_LC as u8,
+                };
+                *t_obj == want_obj
+                    && *t_rate == *sampling_frequency
+                    && *t_ch == *channels
+                    && *t_br == *bit_rate
+                    && *t_vbr == *vbr
+            }
+            _ => false,
+        }
+    }
+}
 
 /// [`State::profiles_closing`]: AVRCP's disconnect is out
 pub const CLOSING_AVRCP: u8 = 1;
@@ -104,10 +209,10 @@ pub struct State {
     /// ACL handle of the A2DP signaling channel
     pub a2dp_con_handle: Option<u16>,
     pub remote_caps: RemoteCaps,
-    /// The last stream configuration: local SEID and the vendor codec
-    /// information (None for SBC and AAC). One the device set itself can be
-    /// streamed on as it is (issue #270).
-    pub stream_config: Option<(u8, Option<Vec<u8>>)>,
+    /// The last stream configuration BTstack reported (local/remote SEID and
+    /// codec parameters for Vendor, SBC, and AAC). One the device set itself
+    /// can be adopted when it matches what we would configure (issue #270).
+    pub stream_config: Option<StreamConfig>,
     /// The devices of the scan, one entry each ([`State::add_found`])
     pub discovered: Vec<DiscoveredDevice>,
     /// How to page each device found (page scan repetition mode, clock

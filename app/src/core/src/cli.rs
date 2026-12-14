@@ -1549,6 +1549,7 @@ pub fn run(args: &[String]) -> i32 {
         mic_output: a.mic_output.clone(),
         voice_codec: a.voice_codec,
         mic_processing: a.mic_processing,
+        silent_resume: false,
     };
 
     let mut code = 0;

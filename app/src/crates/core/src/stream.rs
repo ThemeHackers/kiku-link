@@ -103,6 +103,10 @@ pub struct StreamRequest {
     /// What is done to the microphone (the profile's `mic_processing`);
     /// [`crate::Service::set_mic_processing`] changes it while streaming
     pub mic_processing: ipc::MicProcessing,
+    /// True for an automatic startup resume (`resume_last_session`): verifies a
+    /// stored link key first, tries a single quiet background page, and falls
+    /// back cleanly to Idle (instead of Error) if the device is off or out of range.
+    pub silent_resume: bool,
 }
 
 /// How long a status of the stream stays before the hearing aid's state
@@ -1376,9 +1380,18 @@ const RECONNECT_WAIT: Duration = Duration::from_secs(3);
 /// would take them from the phone they may be meant for.
 const AWAY_WAITS: [u64; 10] = [15, 30, 60, 60, 60, 60, 60, 60, 60, 60];
 
-/// With "connect paired headphones again" on: how often the waiting session
-/// pages the headphones while they are gone
-const PAGE_EVERY: Duration = Duration::from_secs(10);
+/// With "connect paired headphones again" on: initial cool-down and bounded
+/// exponential backoff (15 s -> 30 s -> 60 s) between background pages, so
+/// headphones coming out of their case can reconnect themselves cleanly
+/// without colliding on HCI 0x3A (Controller Busy).
+const PAGE_INITIAL_DELAY: Duration = Duration::from_secs(15);
+const PAGE_MAX_BACKOFF: Duration = Duration::from_secs(60);
+
+fn next_page_delay(consecutive_failures: u32) -> Duration {
+    let shift = consecutive_failures.min(2);
+    let secs = PAGE_INITIAL_DELAY.as_secs().saturating_mul(1u64 << shift);
+    Duration::from_secs(secs.min(PAGE_MAX_BACKOFF.as_secs()))
+}
 
 /// `back_on`: the headphones were turned off and connected again
 fn reconnect_attempts(restarted: bool, back_on: bool) -> u32 {
@@ -1518,9 +1531,13 @@ fn wait_for_device(inner: &Inner, host: &BtHost, device: [u8; 6], pipeline: &mut
     }
     let t = Instant::now();
     // Opt-in (Settings::auto_connect_paired): the headphones are paged again
-    // instead of only waited for, so ones that do not connect back by
-    // themselves still return
-    let mut next_page = t + PAGE_EVERY;
+    // with bounded backoff (15 s -> 30 s -> 60 s) only when a stored link key
+    // exists, so ones that do not connect back by themselves still return
+    // without hammering the radio or colliding with self-reconnects.
+    let mut page_failures: u32 = 0;
+    let mut next_page = t + next_page_delay(0);
+    let mut logged_no_key = false;
+    let mut key_rejected = false;
     let mut paged_back = false;
     let back = loop {
         inner.wait_tick(Duration::from_millis(200));
@@ -1532,27 +1549,54 @@ fn wait_for_device(inner: &Inner, host: &BtHost, device: [u8; 6], pipeline: &mut
         {
             break false;
         }
-        if inner.auto_connect_paired() && Instant::now() >= next_page && host.link_age(device).is_none() {
-            next_page = Instant::now() + PAGE_EVERY;
-            tracing::debug!("device off: paging it again (connect paired is on)");
-            let stop_paging = || {
-                inner.stop_requested()
-                    || inner.power.suspending()
-                    || inner.power.stale()
-                    || host.stalled()
-                    || !inner.auto_reconnect()
-                    || !inner.auto_connect_paired()
-                    || host.has_other_link_came_up(device)
-            };
-            match host.page_device(device, &stop_paging) {
-                Ok(_caps) => {
-                    if !host.has_other_link_came_up(device) {
-                        let _ = host.link_came_up();
-                    }
-                    paged_back = true;
-                    break true;
+        if inner.auto_connect_paired()
+            && !key_rejected
+            && Instant::now() >= next_page
+            && host.link_age(device).is_none()
+        {
+            if !host.has_link_key(device) {
+                if !logged_no_key {
+                    logged_no_key = true;
+                    tracing::info!(
+                        "device off: skipping active auto-page for {} (no stored link key; pairing mode required)",
+                        bt_host::addr_str(&device)
+                    );
                 }
-                Err(f) => tracing::debug!("device off: paging failed: {f:?}"),
+                next_page = Instant::now() + PAGE_MAX_BACKOFF;
+            } else {
+                logged_no_key = false;
+                tracing::debug!("device off: paging it again (connect paired is on, failure #{page_failures})");
+                let stop_paging = || {
+                    inner.stop_requested()
+                        || inner.power.suspending()
+                        || inner.power.stale()
+                        || host.stalled()
+                        || !inner.auto_reconnect()
+                        || !inner.auto_connect_paired()
+                        || host.has_other_link_came_up(device)
+                };
+                match host.page_device(device, &stop_paging) {
+                    Ok(_caps) => {
+                        if !host.has_other_link_came_up(device) {
+                            let _ = host.link_came_up();
+                        }
+                        paged_back = true;
+                        break true;
+                    }
+                    Err(ConnectFailure::AuthFailed) => {
+                        key_rejected = true;
+                        tracing::info!(
+                            "device off: stopping active auto-page for {} (authentication failed; pairing mode required)",
+                            bt_host::addr_str(&device)
+                        );
+                    }
+                    Err(f) => {
+                        page_failures = page_failures.saturating_add(1);
+                        let delay = next_page_delay(page_failures);
+                        next_page = Instant::now() + delay;
+                        tracing::debug!("device off: paging failed ({f:?}); next attempt in {} s", delay.as_secs());
+                    }
+                }
             }
         }
         match host.link_came_up() {
@@ -1718,13 +1762,17 @@ fn lists_codec_airpods_lack(remote: &RemoteCaps) -> bool {
     CodecKind::ALL.iter().any(|&k| !matches!(k, CodecKind::Sbc | CodecKind::SbcXq | CodecKind::Aac) && remote.has(k))
 }
 
-fn connect_error(f: Option<ConnectFailure>) -> Msg {
+fn connect_error(f: Option<ConnectFailure>, paired: bool) -> Msg {
     Msg::new(match f {
         Some(ConnectFailure::Stalled) => "error.btstack_no_answer",
         Some(ConnectFailure::NoAnswer) => "error.connect_no_answer",
         Some(ConnectFailure::LinkLost) => "error.connect_link_lost",
         Some(ConnectFailure::Refused) => "error.connect_refused",
         Some(ConnectFailure::AuthFailed) => "error.connect_auth_failed",
+        // A crossed page or generic connection error on a device that already
+        // has a stored link key is a link/collision issue, not missing pairing mode.
+        Some(ConnectFailure::Crossed) => "error.connect_link_lost",
+        Some(ConnectFailure::Other) if paired => "error.connect_link_lost",
         _ => "error.pairing_hint",
     })
 }
@@ -2358,6 +2406,10 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     host.set_restore_volume(restore);
 
     // ---- connect ----
+    if req.silent_resume && !host.has_link_key(req.device) {
+        tracing::info!("stream: skipping auto-resume for {addr} (no stored link key)");
+        return inner.notify(StreamState::Idle, Msg::new("status.ready"));
+    }
     inner.notify(StreamState::Connecting, Msg::new("status.connecting_device"));
     let connect = |h: &BtHost| {
         let t = Instant::now();
@@ -2375,8 +2427,27 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         }
         r
     };
-    let mut result = connect(&host);
-    if result.is_err() && !stopped() && host.last_connect_failure() == Some(ConnectFailure::Stalled) {
+    let mut result = if req.silent_resume {
+        let t = Instant::now();
+        let r = host.page_device(req.device, &stopped);
+        match &r {
+            Ok(_) => {
+                tracing::debug!("connect: silent auto-resume of {addr} succeeded in {} ms", t.elapsed().as_millis())
+            }
+            Err(f) => tracing::info!(
+                "stream: auto-resume did not reach {addr} after {} ms ({f:?}); waiting quietly in idle",
+                t.elapsed().as_millis()
+            ),
+        }
+        r
+    } else {
+        connect(&host)
+    };
+    if !req.silent_resume
+        && result.is_err()
+        && !stopped()
+        && host.last_connect_failure() == Some(ConnectFailure::Stalled)
+    {
         tracing::debug!("connect: the stack stalled, restarting it and connecting again");
         // Not the device: the stack it went through stopped working
         inner.notify(StreamState::Connecting, Msg::new("status.initializing_btstack"));
@@ -2392,8 +2463,11 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     }
     let mut remote = match result {
         Ok(caps) => caps,
-        Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
-        Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+        Err(_) if stopped() || req.silent_resume => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
+        Err(f) => {
+            let paired = host.has_link_key(req.device);
+            return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f), paired)));
+        }
     };
     // However the session ends, the next one starts on a new stack
     let _streamed = StreamedMark(inner, req.device);
@@ -2436,19 +2510,13 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             remote = match result {
                 Ok(caps) => caps,
                 Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
-                Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+                Err(f) => {
+                    return inner.notify(
+                        StreamState::Error,
+                        rom_or(&host, connect_error(Some(f), host.has_link_key(req.device))),
+                    );
+                }
             };
-        }
-    }
-    // Huawei earbuds' low latency (issue #842): turned on when the profile
-    // asks for it, and shown on Home to change while connected. Developer
-    // mode only until it was tried with real earbuds.
-    let mut _huawei = None;
-    if !stopped() && inner.developer() && vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::HUAWEI) {
-        other_vendor = true;
-        if let Some(on) = vendor::huawei::low_latency(&host, req.device, req.earbuds_low_latency.then_some(true)) {
-            inner.huawei_low_latency(host.clone(), req.device, on);
-            _huawei = Some(HuaweiMark(inner));
         }
     }
     // OPPO earbuds that cap LHDC V5: asked for Hi-Res when LHDC V5 streams,
@@ -2495,7 +2563,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             remote = match connect_again() {
                 Ok(caps) => caps,
                 Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
-                Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+                Err(f) => {
+                    return inner.notify(
+                        StreamState::Error,
+                        rom_or(&host, connect_error(Some(f), host.has_link_key(req.device))),
+                    );
+                }
             };
             let now = remote.listed_max_bitrate(CodecKind::LhdcV5);
             if now != listed {
@@ -2509,7 +2582,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                     remote = match connect_again() {
                         Ok(caps) => caps,
                         Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
-                        Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+                        Err(f) => {
+                            return inner.notify(
+                                StreamState::Error,
+                                rom_or(&host, connect_error(Some(f), host.has_link_key(req.device))),
+                            );
+                        }
                     };
                 }
             } else {
@@ -2548,7 +2626,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 remote = match connect_again() {
                     Ok(caps) => caps,
                     Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
-                    Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+                    Err(f) => {
+                        return inner.notify(
+                            StreamState::Error,
+                            rom_or(&host, connect_error(Some(f), host.has_link_key(req.device))),
+                        );
+                    }
                 };
                 reconnect =
                     std::mem::take(&mut set_back) && vendor::vivo::set_game_off(&host, req.device).unwrap_or(false);
@@ -2625,7 +2708,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                     remote = match result {
                         Ok(caps) => caps,
                         Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
-                        Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+                        Err(f) => {
+                            return inner.notify(
+                                StreamState::Error,
+                                rom_or(&host, connect_error(Some(f), host.has_link_key(req.device))),
+                            );
+                        }
                     };
                 }
                 vendor::Asked::AlreadySet => {
@@ -2877,7 +2965,10 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         remote = match connect(&host) {
             Ok(caps) => caps,
             Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
-            Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+            Err(f) => {
+                return inner
+                    .notify(StreamState::Error, rom_or(&host, connect_error(Some(f), host.has_link_key(req.device))));
+            }
         };
         listed_remote = remote.clone();
         kind = CodecKind::Sbc;
@@ -2903,7 +2994,10 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         let caps = match connect(&host) {
             Ok(caps) => caps,
             Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
-            Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
+            Err(f) => {
+                return inner
+                    .notify(StreamState::Error, rom_or(&host, connect_error(Some(f), host.has_link_key(req.device))));
+            }
         };
         let caps = with_assumed(caps, &assumed);
         listed_remote = as_asked(caps.clone(), forced, None);
@@ -3074,6 +3168,19 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     };
     info.source.waiting = active.waiting();
     inner.stream_info(info.clone());
+
+    // Huawei earbuds' low latency (issue #842): turned on when the profile
+    // asks for it, and shown on Home to change while connected. Run after
+    // A2DP configuration & stream start so its SDP query cannot widen the
+    // post-discovery AVDTP race window for non-Huawei devices.
+    let mut _huawei = None;
+    if !stopped() && inner.developer() && vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::HUAWEI) {
+        other_vendor = true;
+        if let Some(on) = vendor::huawei::low_latency(&host, req.device, req.earbuds_low_latency.then_some(true)) {
+            inner.huawei_low_latency(host.clone(), req.device, on);
+            _huawei = Some(HuaweiMark(inner));
+        }
+    }
 
     // AirPods: each bud's battery and noise control over their own channel,
     // for as long as the session streams (after a reconnect anew). Developer
@@ -4339,5 +4446,29 @@ mod tests {
         assert!(!is_isuper_protected(vendor::Mode::Never, true));
         assert!(is_isuper_protected(vendor::Mode::Auto, true));
         assert!(!is_isuper_protected(vendor::Mode::Auto, false));
+    }
+
+    #[test]
+    fn auto_page_backoff_grows_from_15s_to_60s_cap() {
+        assert_eq!(next_page_delay(0), Duration::from_secs(15));
+        assert_eq!(next_page_delay(1), Duration::from_secs(30));
+        assert_eq!(next_page_delay(2), Duration::from_secs(60));
+        assert_eq!(next_page_delay(10), Duration::from_secs(60));
+    }
+
+    #[test]
+    fn connect_error_avoids_false_pairing_hint_for_paired_devices() {
+        // Already-paired device hitting Crossed or Other reports link loss, not pairing mode.
+        assert_eq!(connect_error(Some(ConnectFailure::Crossed), true).key, "error.connect_link_lost");
+        assert_eq!(connect_error(Some(ConnectFailure::Crossed), false).key, "error.connect_link_lost");
+        assert_eq!(connect_error(Some(ConnectFailure::Other), true).key, "error.connect_link_lost");
+        // Unpaired device with generic failure still guides user to pairing mode.
+        assert_eq!(connect_error(Some(ConnectFailure::Other), false).key, "error.pairing_hint");
+        assert_eq!(connect_error(None, false).key, "error.pairing_hint");
+        // Specific failure reasons remain intact regardless of link key state.
+        assert_eq!(connect_error(Some(ConnectFailure::NoAnswer), true).key, "error.connect_no_answer");
+        assert_eq!(connect_error(Some(ConnectFailure::AuthFailed), true).key, "error.connect_auth_failed");
+        assert_eq!(connect_error(Some(ConnectFailure::Refused), true).key, "error.connect_refused");
+        assert_eq!(connect_error(Some(ConnectFailure::Stalled), true).key, "error.btstack_no_answer");
     }
 }

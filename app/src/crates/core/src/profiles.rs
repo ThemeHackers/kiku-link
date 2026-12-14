@@ -943,6 +943,7 @@ impl Profile {
             mic_output: None,
             voice_codec: None,
             mic_processing: self.mic_processing,
+            silent_resume: false,
         })
     }
 }

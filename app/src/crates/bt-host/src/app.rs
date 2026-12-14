@@ -1074,18 +1074,21 @@ impl HostApp {
         self.a2dp_cid != 0 && stack.avdtp_query_pending(self.a2dp_cid)
     }
 
-    /// Takes the stream the device configured and opened itself for
-    /// `config`: our endpoint for its codec, the same codec information
-    pub fn adopt_device_stream(&mut self, config: &Configuration, configured: &(u8, Option<Vec<u8>>)) -> bool {
+    /// True when `configured` uses our local endpoint for `config.kind` and the
+    /// exact codec parameters of `config`.
+    pub fn stream_config_matches(&self, config: &Configuration, configured: &crate::shared::StreamConfig) -> bool {
         let ours = self.endpoints.get(&codec::caps::endpoint_kind(config.kind)).copied();
-        let same = match &config.request {
-            ConfigRequest::Vendor(info) => configured.1.as_ref() == Some(info),
-            // The event has no codec information to compare
-            _ => false,
-        };
-        if ours != Some(configured.0) || !same {
+        ours == Some(configured.local_seid) && configured.matches_request(config)
+    }
+
+    /// Takes the stream the device configured and opened itself for
+    /// `config`: our endpoint for its codec, the same codec parameters.
+    pub fn adopt_device_stream(&mut self, config: &Configuration, configured: &crate::shared::StreamConfig) -> bool {
+        if !self.stream_config_matches(config, configured) {
             return false;
         }
+        self.local_seid = configured.local_seid;
+        self.remote_seid = configured.remote_seid;
         self.stream_codec = Some(config.kind);
         // Packets of a previous stream must not go out on this one
         while self.media.pop().is_ok() {}
@@ -2544,11 +2547,11 @@ impl HostApp {
             | Some(A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_OTHER_CONFIGURATION) => {
                 tracing::debug!("codec configuration event: {:02X?}", p.get(2..));
                 let local = u8_at(p, 5).unwrap_or(0);
-                tracing::info!("codec configured (local {local}, remote {})", u8_at(p, 6).unwrap_or(0));
-                let info = (subevent(p) == Some(A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_OTHER_CONFIGURATION))
-                    .then(|| le16(p, 11).and_then(|n| p.get(13..13 + n as usize)).map(<[u8]>::to_vec))
-                    .flatten();
-                self.shared.update(|s| s.stream_config = Some((local, info)));
+                let remote = u8_at(p, 6).unwrap_or(0);
+                tracing::info!("codec configured (local {local}, remote {remote})");
+                if let Some(cfg) = parse_stream_config(p) {
+                    self.shared.update(|s| s.stream_config = Some(cfg));
+                }
             }
             Some(A2DP_SUBEVENT_STREAM_ESTABLISHED) => {
                 let status = u8_at(p, 13).unwrap_or(0xFF);
@@ -3639,6 +3642,39 @@ fn return_bytes(bytes: &[u8], local_address: Option<&str>) -> String {
     format!("[{}]", out.join(" "))
 }
 
+/// Parses a BTstack `A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_*_CONFIGURATION`
+/// packet (matching `avdtp_util.c`'s byte layout) into a [`StreamConfig`].
+fn parse_stream_config(p: &[u8]) -> Option<crate::shared::StreamConfig> {
+    use crate::shared::{ConfiguredCodec, StreamConfig};
+    let local_seid = u8_at(p, 5)?;
+    let remote_seid = u8_at(p, 6)?;
+    let codec = match subevent(p)? {
+        A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_SBC_CONFIGURATION => ConfiguredCodec::Sbc {
+            sampling_frequency: le16(p, 9)?,
+            channel_mode: u8_at(p, 11)?,
+            blocks: u8_at(p, 13)?,
+            subbands: u8_at(p, 14)?,
+            allocation: u8_at(p, 15)?,
+            min_bitpool: u8_at(p, 16)?,
+            max_bitpool: u8_at(p, 17)?,
+        },
+        A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_MPEG_AAC_CONFIGURATION => ConfiguredCodec::Aac {
+            object_type: u8_at(p, 9)?,
+            sampling_frequency: le24(p, 10)?,
+            channels: u8_at(p, 13)?,
+            bit_rate: le24(p, 14)?,
+            vbr: u8_at(p, 17)? != 0,
+        },
+        A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_OTHER_CONFIGURATION => {
+            let len = le16(p, 11)? as usize;
+            let info = p.get(13..13 + len)?.to_vec();
+            ConfiguredCodec::Vendor(info)
+        }
+        _ => return None,
+    };
+    Some(StreamConfig { local_seid, remote_seid, codec })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -3787,6 +3823,147 @@ mod tests {
     fn a_page_refused_for_the_devices_own_is_tried_again() {
         // Headphones that were just turned on page the PC while it pages them
         assert_eq!(signaling_failure(0x0B), ConnectFailure::Crossed);
+    }
+
+    #[test]
+    fn parses_and_matches_sbc_aac_and_vendor_stream_configs() {
+        use super::parse_stream_config;
+        use btstack_sys::consts::{
+            A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_MPEG_AAC_CONFIGURATION,
+            A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_OTHER_CONFIGURATION,
+            A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_SBC_CONFIGURATION, AVDTP_AAC_MPEG2_LC, AVDTP_CHANNEL_MODE_JOINT_STEREO,
+            AVDTP_SBC_ALLOCATION_METHOD_LOUDNESS,
+        };
+        use codec::CodecKind;
+        use codec::caps::{AacObjectType, ConfigRequest, Configuration};
+        use codec::sbc::{Allocation, ChannelMode};
+
+        // LDAC 48 kHz Stereo: [2D, 01, 00, 00, AA, 00, 10, 01]
+        let ldac_48 = [0x2Du8, 0x01, 0x00, 0x00, 0xAA, 0x00, 0x10, 0x01];
+        let ldac_96 = [0x2Du8, 0x01, 0x00, 0x00, 0xAA, 0x00, 0x04, 0x01];
+        let mut other_pkt = vec![
+            0xE2,
+            0,
+            A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_OTHER_CONFIGURATION,
+            0x01,
+            0x00, // cid
+            1,    // local SEID
+            5,    // remote SEID
+            0,    // reconfigure
+            0,    // media type
+            0xFF,
+            0x00, // media codec type
+            8,
+            0, // info len
+        ];
+        other_pkt.extend_from_slice(&ldac_48);
+        let parsed_ldac = parse_stream_config(&other_pkt).expect("vendor config parsed");
+        assert_eq!((parsed_ldac.local_seid, parsed_ldac.remote_seid), (1, 5));
+        let want_ldac_48 =
+            Configuration { kind: CodecKind::Ldac, remote_seid: 5, request: ConfigRequest::Vendor(ldac_48.to_vec()) };
+        let want_ldac_96 = Configuration { request: ConfigRequest::Vendor(ldac_96.to_vec()), ..want_ldac_48.clone() };
+        assert!(parsed_ldac.matches_request(&want_ldac_48));
+        assert!(!parsed_ldac.matches_request(&want_ldac_96));
+
+        // SBC 48 kHz Joint Stereo 16 blocks 8 subbands Loudness 2..53
+        let sbc_pkt = [
+            0xE2,
+            16,
+            A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_SBC_CONFIGURATION,
+            0x01,
+            0x00, // cid
+            2,    // local SEID
+            3,    // remote SEID
+            0,    // reconfigure
+            0,    // codec type SBC
+            0x80,
+            0xBB, // 48000 Hz le16
+            AVDTP_CHANNEL_MODE_JOINT_STEREO as u8,
+            2,  // num_channels
+            16, // blocks
+            8,  // subbands
+            AVDTP_SBC_ALLOCATION_METHOD_LOUDNESS as u8,
+            2,  // min bitpool
+            53, // max bitpool
+        ];
+        let parsed_sbc = parse_stream_config(&sbc_pkt).expect("sbc config parsed");
+        assert_eq!((parsed_sbc.local_seid, parsed_sbc.remote_seid), (2, 3));
+        let want_sbc = Configuration {
+            kind: CodecKind::Sbc,
+            remote_seid: 3,
+            request: ConfigRequest::Sbc {
+                sampling_frequency: 48000,
+                channel_mode: ChannelMode::JointStereo,
+                blocks: 16,
+                subbands: 8,
+                allocation: Allocation::Loudness,
+                min_bitpool: 2,
+                max_bitpool: 53,
+            },
+        };
+        assert!(parsed_sbc.matches_request(&want_sbc));
+        assert!(!parsed_sbc.matches_request(&want_ldac_48));
+        let want_sbc_xq = Configuration {
+            request: ConfigRequest::Sbc {
+                sampling_frequency: 48000,
+                channel_mode: ChannelMode::DualChannel,
+                blocks: 16,
+                subbands: 8,
+                allocation: Allocation::Loudness,
+                min_bitpool: 2,
+                max_bitpool: 53,
+            },
+            ..want_sbc.clone()
+        };
+        assert!(!parsed_sbc.matches_request(&want_sbc_xq));
+
+        // AAC MPEG2-LC 48000 Hz 2ch 196608 bps VBR=1
+        let aac_pkt = [
+            0xE2,
+            17,
+            A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_MPEG_AAC_CONFIGURATION,
+            0x01,
+            0x00, // cid
+            3,    // local SEID
+            1,    // remote SEID
+            0,    // reconfigure
+            2,    // codec type AAC
+            AVDTP_AAC_MPEG2_LC as u8,
+            0x80,
+            0xBB,
+            0x00, // 48000 Hz le24
+            2,    // channels
+            0x00,
+            0x00,
+            0x03, // 196608 bps le24
+            1,    // vbr
+            0,    // drc
+        ];
+        let parsed_aac = parse_stream_config(&aac_pkt).expect("aac config parsed");
+        assert_eq!((parsed_aac.local_seid, parsed_aac.remote_seid), (3, 1));
+        let want_aac = Configuration {
+            kind: CodecKind::Aac,
+            remote_seid: 1,
+            request: ConfigRequest::Aac {
+                object_type: AacObjectType::Mpeg2Lc,
+                sampling_frequency: 48000,
+                channels: 2,
+                bit_rate: 196_608,
+                vbr: true,
+            },
+        };
+        assert!(parsed_aac.matches_request(&want_aac));
+        let want_aac_cbr = Configuration {
+            request: ConfigRequest::Aac {
+                object_type: AacObjectType::Mpeg2Lc,
+                sampling_frequency: 48000,
+                channels: 2,
+                bit_rate: 196_608,
+                vbr: false,
+            },
+            ..want_aac
+        };
+        assert!(!parsed_aac.matches_request(&want_aac_cbr));
     }
 
     #[test]

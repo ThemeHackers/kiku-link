@@ -3963,7 +3963,7 @@ impl CoreState {
                 std::thread::spawn(move || {
                     // Not remembered: the next connection starts in the
                     // device's first mode again
-                    if let Err(e) = me.start_profile_as(&other, false) {
+                    if let Err(e) = me.start_profile_as(&other, false, false) {
                         tracing::warn!("both modes: the other mode did not start: {}", e.message.key);
                     }
                 });
@@ -4916,7 +4916,7 @@ impl CoreState {
 
     /// Starts streaming a profile (tray and UI)
     pub fn start_profile(&self, name: &str) -> Result<(), ErrorInfo> {
-        self.start_profile_as(name, true)
+        self.start_profile_as(name, true, false)
     }
 
     /// [`CoreState::start_profile`]; `remember`: the profile is the one the
@@ -4940,7 +4940,7 @@ impl CoreState {
         Ok((list, p))
     }
 
-    fn start_profile_as(&self, name: &str, remember: bool) -> Result<(), ErrorInfo> {
+    fn start_profile_as(&self, name: &str, remember: bool, silent_resume: bool) -> Result<(), ErrorInfo> {
         let settings = self.service.settings();
         let (_, p) = self.load_profile_for_start(name)?;
         let p = &p;
@@ -4956,7 +4956,7 @@ impl CoreState {
                 kikulink_core::diag::quoted(name),
                 kikulink_core::diag::quoted(&classic)
             );
-            return self.start_profile_as(&classic, remember);
+            return self.start_profile_as(&classic, remember, silent_resume);
         }
         // Auto-select for every device: Auto in the device's order, whatever
         // codec the profile chose
@@ -4979,6 +4979,7 @@ impl CoreState {
         req.mute_output = settings.mutes_output();
         req.sbc = settings.sbc_frame(req.sbc);
         req.max_media_payload = settings.media_payload_limit(req.max_media_payload);
+        req.silent_resume = silent_resume;
         if auto.is_some() && settings.debug_mode {
             req.codec_values = p.all_codec_values();
         }
@@ -5636,7 +5637,7 @@ impl CoreState {
                         "start: connecting {} again, it was in use when KikuLink last stopped",
                         kikulink_core::diag::quoted(&name)
                     );
-                    if let Err(e) = state.start_profile(&name) {
+                    if let Err(e) = state.start_profile_as(&name, true, true) {
                         tracing::warn!("start: the last session does not start: {}", e.message.key);
                     }
                     return;
@@ -7347,6 +7348,7 @@ impl CoreState {
                             req.sbc = settings.sbc_frame(req.sbc);
                             req.max_media_payload = settings.media_payload_limit(req.max_media_payload);
                         }
+                        req.silent_resume = false;
                         me.begin_stream(req, profile);
                     }
                     Ok(Value::Null)
