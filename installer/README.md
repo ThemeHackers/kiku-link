@@ -14,8 +14,8 @@ Output (`target/dist`):
 | --- | --- |
 | `KikuLink-0.1.0-win64-setup.exe` / `-arm64-setup.exe` | Installer (Inno Setup, `installer/KikuLink.iss`) |
 | `KikuLink-0.1.0-win64-setup.exe.sig` / `-arm64-…` | Updater signature of the installer |
-| `KikuLink-0.1.0-win64-portable.zip` / `-arm64-…` | Portable copy |
-| `KikuLink-0.1.0-win64-symbols.zip` / `-arm64-…` | `.pdb` files, to read the crash reports' minidumps |
+| `KikuLink-0.1.0-win64-portable.7z` / `-arm64-…` | Portable copy |
+| `KikuLink-0.1.0-win64-symbols.7z` / `-arm64-…` | `.pdb` files, to read the crash reports' minidumps |
 | `latest.json` | Updater manifest of this release (both architectures) |
 
 Publish the completed `target/dist` folder to Supabase Storage (`kikulink-releases`) using the
@@ -238,8 +238,8 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
     previous-versions archive).
   - `v<ver>/latest.json` — Tauri-compatible updater manifest listing `windows-x86_64` and
     `windows-aarch64` download URLs and Minisign signatures.
-  - `v<ver>/KikuLink-<ver>-<arch>-setup.exe` (and `.sig`, portable `.zip`; the
-    symbols `.zip` is optional and can live on the GitHub release instead).
+  - `v<ver>/KikuLink-<ver>-<arch>-setup.exe` (and `.sig`, portable `.7z`; the
+    symbols `.7z` is kept locally or on the GitHub release instead).
 - The resident core checks the active channel JSON once a day (`crates/core/src/update.rs`), with
   automatic fallback (`alpha` → `beta` → `stable`) if a pre-release channel file does not exist yet.
   It reports the manifest URL `<base>/<tag>/latest.json`.
@@ -270,24 +270,21 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
      ```
 
      On a Supabase Free project the bucket accepts 50 MB per file
-     (`KIKULINK_MAX_UPLOAD_BYTES` overrides that limit). The script repacks an
-     oversized `*-symbols.zip` with LZMA (same files, smaller) and, if it still
-     does not fit, skips it with a warning and publishes the rest. Add
-     `-NoPromote` to upload the artifacts without changing the channel
-     pointers; a build without `latest.json` is uploaded but never promoted,
-     because a channel must not point at a manifest that does not exist.
+     (`KIKULINK_MAX_UPLOAD_BYTES` overrides that limit). `*-symbols.7z`
+     archives are kept locally in `-DistDir` and excluded from Supabase
+     Storage uploads (attach them to GitHub Releases or archive elsewhere if
+     needed). Add `-NoPromote` to upload the artifacts without changing the
+     channel pointers; a build without `latest.json` is uploaded but never
+     promoted, because a channel must not point at a manifest that does not
+     exist.
 
      The Free plan includes 1 GB of file storage. A dual-architecture release
-     (setup + portable + LZMA symbols for x64 and arm64) is about 190 MB, so the
-     script keeps the newest three releases (about 570 MB) and deletes older
-     `v<ver>/` folders after a successful promote. Tags referenced by
-     `channels/*.json` are never deleted. Use `-KeepVersions 2` to save more
-     space, or `-KeepVersions 0` to disable pruning.
-
-     Symbols are not needed to install or update. Add `-SkipSymbols` to keep
-     them out of the bucket and attach the `*-symbols.zip` files to the GitHub
-     release instead (the public repository's Releases are not limited by the
-     1 GB bucket), or archive them in an R2/B2 bucket.
+     (setup + portable `.7z` for x64 and arm64) is roughly 135–140 MB without
+     symbols, and the script prunes old `v<ver>/` folders after a successful
+     promote according to `-KeepVersions` (default `5`). Tags referenced by
+     `channels/*.json` and superseded pre-releases are handled automatically.
+     Use `-KeepVersions 2` to save more space, or `-KeepVersions 0` to
+     disable pruning.
   Releases are built and published from a local machine only (the GitHub Actions workflows were
   removed). `release.ps1` coordinates the full release; its child scripts read the updater key,
   password, and publish token from DPAPI files under `%USERPROFILE%\.kikulink` and publish

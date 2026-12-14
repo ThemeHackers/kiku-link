@@ -1,6 +1,7 @@
 import {
   channelsForVersion,
   compareSemVer,
+  contentTypeForFile,
   hmacSha256,
   isAllowedReleaseFile,
   isAlpha,
@@ -52,7 +53,9 @@ Deno.test("version/tag and file list validation deduplicate and reject bad input
   assert(isAllowedReleaseFile("3.0.6", "latest.json"), "latest.json allowed");
   assert(isAllowedReleaseFile("3.0.6", "KikuLink-3.0.6-win64-setup.exe"), "win64 setup allowed");
   assert(isAllowedReleaseFile("3.0.6", "KikuLink-3.0.6-arm64-setup.exe.sig"), "arm64 sig allowed");
+  assert(isAllowedReleaseFile("3.0.6", "KikuLink-3.0.6-win64-portable.7z"), "portable 7z allowed");
   assert(isAllowedReleaseFile("3.0.6", "KikuLink-3.0.6-win64-portable.zip"), "portable zip allowed");
+  assert(contentTypeForFile("KikuLink-3.0.6-win64-portable.7z") === "application/x-7z-compressed", "7z content type");
   assert(!isAllowedReleaseFile("3.0.6", "KikuLink-3.0.5-win64-setup.exe"), "mismatched version rejected");
   assert(!isAllowedReleaseFile("3.0.6", "../channels/stable.json"), "traversal rejected");
   assert(!isAllowedReleaseFile("3.0.6", "evil.exe"), "arbitrary exe rejected");

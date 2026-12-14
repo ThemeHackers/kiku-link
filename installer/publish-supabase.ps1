@@ -23,18 +23,18 @@ How it works:
   3. Calls `{ action: "promote", ... }` so the Edge Function verifies all files
      and `latest.json`, then updates `channels/{stable|beta|alpha}.json` with best-effort rollback if a pointer write fails.
 
-The bucket's per-file limit (50 MB on Supabase Free) is handled automatically:
-a *-symbols.zip that is too large is repacked with LZMA, and skipped with a
-warning if it still does not fit. Use -NoPromote to upload without touching the
-channel pointers. A build without latest.json is uploaded but never promoted:
-a channel must not point at a manifest that does not exist.
+The bucket's per-file limit (50 MB on Supabase Free) is enforced before upload.
+`*-symbols.7z` archives stay local in `-DistDir` and are never uploaded to
+Supabase Storage (`-SkipSymbols` is kept for CLI compatibility). Use
+`-NoPromote` to upload without touching the channel pointers. A build without
+`latest.json` is uploaded but never promoted: a channel must not point at a
+manifest that does not exist.
 
 The project's 1 GB storage is kept bounded too: after a successful promote the
 oldest `v<version>/` folders are deleted, keeping the newest -KeepVersions
-(default 3) plus any tag still referenced by `channels/*.json`. Use
--KeepVersions 0 to disable pruning, -SkipSymbols to keep only the files the
-installer and updater need in the bucket (archive symbols elsewhere), or
--NewSession to clear recorded upload/promote/prune session state.
+(default 5) plus any tag still referenced by `channels/*.json`. Use
+-KeepVersions 0 to disable pruning, or -NewSession to clear recorded
+upload/promote/prune session state.
 #>
 [CmdletBinding()]
 param(
@@ -256,63 +256,11 @@ function Invoke-PublishFunction([hashtable]$Payload) {
     }
 }
 
-# The tar that writes a zip with LZMA: Windows' own bsdtar (System32\tar.exe).
-# The GNU tar that Git for Windows puts on PATH when PowerShell is started from
-# Git Bash reads zips but cannot write them and has no --options, so it must not
-# be picked up: prefer System32, then any bsdtar on PATH. KIKULINK_TAR overrides.
-function Find-Bsdtar {
-    $candidates = @()
-    if ($env:KIKULINK_TAR) { $candidates += $env:KIKULINK_TAR }
-    $candidates += (Join-Path $env:SystemRoot 'System32\tar.exe')
-    $candidates += @(Get-Command tar -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
-    foreach ($candidate in $candidates) {
-        if (-not $candidate -or -not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
-        $version = (& $candidate --version 2>&1 | Out-String)
-        if ($LASTEXITCODE -eq 0 -and $version -match 'bsdtar') { return $candidate }
-    }
-    throw 'no bsdtar found (Windows ships one as %SystemRoot%\System32\tar.exe): cannot repack the symbols zip with LZMA. Set $env:KIKULINK_TAR to a bsdtar, or publish with -SkipSymbols.'
-}
-
-# Repacks a zip with LZMA (smaller than Deflate) into another zip, keeping the
-# entry names. bsdtar writes the archive; no extra tools are needed.
-function New-LzmaZip([string]$SourceZip, [string]$DestinationZip) {
-    $tar = Find-Bsdtar
-    $work = Join-Path ([IO.Path]::GetTempPath()) ("kikulink-repack-" + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Force -Path $work | Out-Null
-    try {
-        Expand-Archive -LiteralPath $SourceZip -DestinationPath $work -Force
-        $entries = @(Get-ChildItem -LiteralPath $work -File -Recurse | ForEach-Object {
-            $_.FullName.Substring($work.Length).TrimStart([char[]]@('\', '/')) -replace '\\', '/'
-        })
-        if ($entries.Count -eq 0) {
-            throw "no files in $SourceZip"
-        }
-        Remove-Item -LiteralPath $DestinationZip -Force -ErrorAction SilentlyContinue
-        & $tar -a -cf $DestinationZip --options zip:compression=lzma -C $work @entries
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $DestinationZip -PathType Leaf)) {
-            throw "tar failed to create $DestinationZip (exit code $LASTEXITCODE)"
-        }
-        $packed = @(& $tar -tf $DestinationZip)
-        if ($LASTEXITCODE -ne 0) {
-            throw "tar failed to list $DestinationZip"
-        }
-        $missing = @($entries | Where-Object { $_ -notin $packed })
-        if ($missing.Count -gt 0) {
-            throw "repacked zip is missing: $($missing -join ', ')"
-        }
-    } finally {
-        Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-    }
-}
-
-# Collect release artifacts in $DistDir
+# Collect release artifacts in $DistDir (symbols stay local only)
 $uploadFiles = @()
-$versionFiles = @(Get-ReleaseArtifactFiles -OutDir $DistDir -Version $version -SkipSymbols:$SkipSymbols)
+$versionFiles = @(Get-ReleaseArtifactFiles -OutDir $DistDir -Version $version -SkipSymbols)
 if ($versionFiles.Count -eq 0) {
-    if ($SkipSymbols) {
-        throw "No KikuLink-$version-* files (other than symbols) found in $DistDir."
-    }
-    throw "No KikuLink-$version-* files found in $DistDir."
+    throw "No uploadable KikuLink-$version-* files (installer/portable/sig) found in $DistDir."
 }
 $uploadFiles += $versionFiles
 
@@ -335,7 +283,6 @@ $expectedHashes = @{}
 $expectedSizes = @{}
 $limitMb = [math]::Round($MaxUploadBytes / 1MB, 1)
 $recordedFiles = $uploadPhase['files']
-$skippedOptional = $uploadPhase['skipped']
 
 foreach ($f in $uploadFiles) {
     $sourceSize = [long]$f.Length
@@ -347,9 +294,6 @@ foreach ($f in $uploadFiles) {
         $recUploadSize = [long]($rec['uploadSize'] ?? -1)
         $recUploadSha = ([string]($rec['uploadSha256'] ?? '')).ToLowerInvariant()
         if ($recSourceSize -eq $sourceSize -and $recSourceSha -eq $sourceSha -and $recUploadSize -ge 0 -and $recUploadSize -le $MaxUploadBytes -and $recUploadSha) {
-            if ($skippedOptional.Contains($f.Name)) {
-                $skippedOptional.Remove($f.Name)
-            }
             $fileNames += $f.Name
             $skippedNames += $f.Name
             $expectedHashes[$f.Name] = $recUploadSha
@@ -362,91 +306,7 @@ foreach ($f in $uploadFiles) {
     $uploadSize = $sourceSize
     $uploadSha = $sourceSha
     if ($f.Length -gt $MaxUploadBytes) {
-        if ($f.Name -like '*-symbols.zip') {
-            if ($skippedOptional.Contains($f.Name) -and ($skippedOptional[$f.Name] -is [System.Collections.IDictionary])) {
-                $skipRec = $skippedOptional[$f.Name]
-                if ([long]($skipRec['sourceSize'] ?? -1) -eq $sourceSize -and
-                    ([string]($skipRec['sourceSha256'] ?? '')).ToLowerInvariant() -eq $sourceSha -and
-                    [long]($skipRec['maxUploadBytes'] ?? -1) -ge $MaxUploadBytes) {
-                    Write-Host "  [session] Skipping oversized optional $($f.Name) (still $([string]($skipRec['repackedMb'] ?? $limitMb)) MB > $limitMb MB after LZMA)" -ForegroundColor DarkGray
-                    continue
-                }
-            }
-            $repackedMap = $uploadPhase['repacked']
-            $cachedUsed = $false
-            if ($repackedMap.Contains($f.Name) -and ($repackedMap[$f.Name] -is [System.Collections.IDictionary])) {
-                $rep = $repackedMap[$f.Name]
-                $cacheFileName = [string]($rep['cacheFile'] ?? '')
-                $cachePath = if ($cacheFileName) { Join-Path $sessionCacheDir $cacheFileName } else { '' }
-                if ($cachePath -and (Test-Path -LiteralPath $cachePath -PathType Leaf) -and
-                    [long]($rep['sourceSize'] ?? -1) -eq $sourceSize -and
-                    ([string]($rep['sourceSha256'] ?? '')).ToLowerInvariant() -eq $sourceSha) {
-                    $cachedItem = Get-Item -LiteralPath $cachePath
-                    $repUploadSize = [long]($rep['uploadSize'] ?? -1)
-                    if ([long]$cachedItem.Length -eq $repUploadSize -and $repUploadSize -le $MaxUploadBytes) {
-                        $cachedSha = Get-FileSha256Hex -Path $cachedItem.FullName
-                        if ($cachedSha -eq ([string]($rep['uploadSha256'] ?? '')).ToLowerInvariant()) {
-                            $uploadSource = $cachedItem
-                            $uploadSize = $repUploadSize
-                            $uploadSha = $cachedSha
-                            $cachedUsed = $true
-                            Write-Host "  [session] Reusing cached LZMA $($f.Name) ($('{0:N1}' -f ($uploadSize / 1MB)) MB)" -ForegroundColor DarkGray
-                        }
-                    }
-                }
-            }
-            if (-not $cachedUsed) {
-                Write-Warning "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit: repacking with LZMA..."
-                if (-not (Test-Path -LiteralPath $sessionCacheDir -PathType Container)) {
-                    New-Item -ItemType Directory -Force -Path $sessionCacheDir | Out-Null
-                }
-                $cachedZip = Join-Path $sessionCacheDir $f.Name
-                try {
-                    New-LzmaZip -SourceZip $f.FullName -DestinationZip $cachedZip
-                    $packed = Get-Item -LiteralPath $cachedZip
-                    if ($packed.Length -gt $MaxUploadBytes) {
-                        $packedMb = '{0:N1}' -f ($packed.Length / 1MB)
-                        $skippedOptional[$f.Name] = [ordered]@{
-                            sourceSize     = $sourceSize
-                            sourceSha256   = $sourceSha
-                            maxUploadBytes = $MaxUploadBytes
-                            repackedSize   = [long]$packed.Length
-                            repackedMb     = $packedMb
-                            skippedAt      = (Get-Date).ToUniversalTime().ToString('o')
-                        }
-                        throw "still $packedMb MB after LZMA"
-                    }
-                    if ($skippedOptional.Contains($f.Name)) {
-                        $skippedOptional.Remove($f.Name)
-                    }
-                    $uploadSource = $packed
-                    $uploadSize = [long]$packed.Length
-                    $uploadSha = Get-FileSha256Hex -Path $packed.FullName
-                    $uploadPhase['repacked'][$f.Name] = [ordered]@{
-                        sourceSize   = $sourceSize
-                        sourceSha256 = $sourceSha
-                        cacheFile    = $f.Name
-                        uploadSize   = $uploadSize
-                        uploadSha256 = $uploadSha
-                    }
-                    Save-ReleaseSession -Session $session -SessionPath $sessionPath
-                    Write-Host "  Repacked $($f.Name): $('{0:N1}' -f ($f.Length / 1MB)) MB -> $('{0:N1}' -f ($packed.Length / 1MB)) MB"
-                } catch {
-                    Write-Warning "Skipping optional $($f.Name): $($_.Exception.Message)"
-                    Remove-Item -LiteralPath $cachedZip -Force -ErrorAction SilentlyContinue
-                    if ($uploadPhase['repacked'].Contains($f.Name)) {
-                        $uploadPhase['repacked'].Remove($f.Name)
-                    }
-                    Save-ReleaseSession -Session $session -SessionPath $sessionPath
-                    continue
-                }
-            }
-        } else {
-            throw "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit, and only *-symbols.zip can be repacked."
-        }
-    }
-    if ($skippedOptional.Contains($f.Name)) {
-        $skippedOptional.Remove($f.Name)
+        throw "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit."
     }
 
     $fileNames += $f.Name

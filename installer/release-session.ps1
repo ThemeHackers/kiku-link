@@ -254,7 +254,7 @@ function Test-ReleaseSessionCompatibility {
 
 function Get-ReleaseArtifactRegex {
     param([Parameter(Mandatory)][string]$Version)
-    return '^KikuLink-' + [regex]::Escape($Version) + '-(?:win64|arm64)-(?:setup\.exe|setup\.exe\.sig|portable\.zip|symbols\.zip)$'
+    return '^KikuLink-' + [regex]::Escape($Version) + '-(?:win64|arm64)-(?:setup\.exe|setup\.exe\.sig|portable\.7z|symbols\.7z)$'
 }
 
 function Get-ReleaseArtifactFiles {
@@ -271,7 +271,7 @@ function Get-ReleaseArtifactFiles {
     }
     $artifactRegex = Get-ReleaseArtifactRegex -Version $Version
     return @(Get-ChildItem -LiteralPath $OutDir -File | Where-Object {
-        ($_.Name -match $artifactRegex -and -not ($SkipSymbols -and $_.Name -like '*-symbols.zip')) -or
+        ($_.Name -match $artifactRegex -and -not ($SkipSymbols -and $_.Name -like '*-symbols.*')) -or
         ($IncludeLatestJson -and $_.Name -eq 'latest.json') -or
         ($IncludeChannelMeta -and $_.Name -eq 'channel-release.json')
     } | Sort-Object Name)
@@ -290,8 +290,8 @@ function Get-ArchArtifactNames {
         Platform = $platform
         Setup    = "KikuLink-$Version-$archName-setup.exe"
         Sig      = "KikuLink-$Version-$archName-setup.exe.sig"
-        Portable = "KikuLink-$Version-$archName-portable.zip"
-        Symbols  = "KikuLink-$Version-$archName-symbols.zip"
+        Portable = "KikuLink-$Version-$archName-portable.7z"
+        Symbols  = "KikuLink-$Version-$archName-symbols.7z"
     }
 }
 
@@ -503,7 +503,7 @@ function Test-ReleaseSessionCompleted {
     }
     $recordedUploads = $uploadPhase['files']
     $skippedUploads = $uploadPhase['skipped']
-    $expectedUploadFiles = @(Get-ReleaseArtifactFiles -OutDir $OutDir -Version $Version -SkipSymbols:$SkipSymbols -IncludeLatestJson)
+    $expectedUploadFiles = @(Get-ReleaseArtifactFiles -OutDir $OutDir -Version $Version -SkipSymbols -IncludeLatestJson)
     if ($expectedUploadFiles.Count -eq 0) { return $false }
     foreach ($f in $expectedUploadFiles) {
         $actualSha = Get-FileSha256Hex -Path $f.FullName
@@ -513,7 +513,7 @@ function Test-ReleaseSessionCompleted {
             if (([string]($rec['sourceSha256'] ?? '')).ToLowerInvariant() -ne $actualSha) { return $false }
             continue
         }
-        if ($f.Name -like '*-symbols.zip' -and $skippedUploads.Contains($f.Name)) {
+        if ($f.Name -like '*-symbols.*' -and $skippedUploads.Contains($f.Name)) {
             $skipRec = $skippedUploads[$f.Name]
             if ([long]($skipRec['sourceSize'] ?? -1) -eq [long]$f.Length -and
                 ([string]($skipRec['sourceSha256'] ?? '')).ToLowerInvariant() -eq $actualSha -and

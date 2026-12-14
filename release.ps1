@@ -146,7 +146,7 @@ if ($null -eq $session) {
     if (Test-ReleaseSessionCompleted -Session $session -OutDir $OutDir -Version $version `
             -PublicBase $PublicBase -FunctionUrl $FunctionUrl -Architectures $architectures `
             -ExpectSigned $expectUpdaterSigned -NoPromote ([bool]$NoPromote) `
-            -ForceChannels ([bool]$ForceChannels) -SkipSymbols ([bool]$SkipSymbols) `
+            -ForceChannels ([bool]$ForceChannels) -SkipSymbols:$true `
             -KeepVersions $KeepVersions -MaxUploadBytes $MaxUploadBytes) {
         Write-Host "`nRelease session for KikuLink $version ($shortCommit) is already completed." -ForegroundColor Green
         Write-Host "Manifest: $PublicBase/$tag/latest.json"
@@ -222,11 +222,11 @@ $publishArgs = @(
     '-DistDir', $OutDir,
     '-FunctionUrl', $FunctionUrl,
     '-KeepVersions', [string]$KeepVersions,
-    '-MaxUploadBytes', [string]$MaxUploadBytes
+    '-MaxUploadBytes', [string]$MaxUploadBytes,
+    '-SkipSymbols'
 )
 if ($ForceChannels) { $publishArgs += '-ForceChannels' }
 if ($NoPromote) { $publishArgs += '-NoPromote' }
-if ($SkipSymbols) { $publishArgs += '-SkipSymbols' }
 Invoke-PwshScript $publishScript $publishArgs
 
 # Verify the public artifacts and, unless requested otherwise, the channel pointers.

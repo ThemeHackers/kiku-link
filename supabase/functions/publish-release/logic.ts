@@ -9,7 +9,7 @@ export type ReleaseChannel = (typeof ALL_CHANNELS)[number];
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const RELEASE_TAG_RE = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const ARCH_RE = "(?:win64|arm64)";
-const ASSET_SUFFIX_RE = "(?:setup\\.exe|setup\\.exe\\.sig|portable\\.zip|symbols\\.zip)";
+const ASSET_SUFFIX_RE = "(?:setup\\.exe|setup\\.exe\\.sig|portable\\.(?:7z|zip)|symbols\\.(?:7z|zip))";
 
 export interface ParsedSemVer {
   major: number;
@@ -276,6 +276,7 @@ export function validateReleaseFileList(
 export function contentTypeForFile(fileName: string): string {
   if (fileName.endsWith(".json")) return "application/json";
   if (fileName.endsWith(".sig")) return "text/plain; charset=utf-8";
+  if (fileName.endsWith(".7z")) return "application/x-7z-compressed";
   if (fileName.endsWith(".zip")) return "application/zip";
   return "application/octet-stream";
 }

@@ -17,8 +17,8 @@ Writes to target/dist (or -OutDir):
 
     KikuLink-<version>-win64-setup.exe        (arm64: -arm64-setup.exe)
     KikuLink-<version>-win64-setup.exe.sig    updater signature
-    KikuLink-<version>-win64-portable.zip
-    KikuLink-<version>-win64-symbols.zip      .pdb files, to read crash dumps
+    KikuLink-<version>-win64-portable.7z
+    KikuLink-<version>-win64-symbols.7z       .pdb files, to read crash dumps
     latest.json                             updater manifest of this release
 
 Updater signing (see installer/README.md): TAURI_SIGNING_PRIVATE_KEY (the
@@ -91,6 +91,41 @@ function Invoke-Checked([string]$what, [scriptblock]$cmd) {
 function Write-Stage([string]$text) {
     Write-Host ''
     Write-Host "==> $text" -ForegroundColor Cyan
+}
+
+# Prefer Windows System32 bsdtar over Git Bash GNU tar (GNU tar cannot write .7z).
+function Find-Bsdtar {
+    $candidates = @()
+    if ($env:KIKULINK_TAR) { $candidates += $env:KIKULINK_TAR }
+    $candidates += (Join-Path $env:SystemRoot 'System32\tar.exe')
+    $candidates += @(Get-Command tar -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+    foreach ($candidate in $candidates) {
+        if (-not $candidate -or -not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        $ver = (& $candidate --version 2>&1 | Out-String)
+        if ($LASTEXITCODE -eq 0 -and $ver -match 'bsdtar') { return $candidate }
+    }
+    throw 'no bsdtar found (Windows ships one as %SystemRoot%\System32\tar.exe): cannot create .7z archives. Set $env:KIKULINK_TAR to bsdtar.'
+}
+
+function New-7zArchive {
+    param(
+        [Parameter(Mandatory)][string]$BaseDir,
+        [Parameter(Mandatory)][string[]]$Items,
+        [Parameter(Mandatory)][string]$Destination
+    )
+
+    $tar = Find-Bsdtar
+    if (Test-Path -LiteralPath $Destination) {
+        Remove-Item -LiteralPath $Destination -Force
+    }
+    & $tar -a -cf $Destination -C $BaseDir @Items
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $Destination -PathType Leaf)) {
+        throw "tar failed to create $Destination (exit code $LASTEXITCODE)"
+    }
+    $null = & $tar -tf $Destination
+    if ($LASTEXITCODE -ne 0) {
+        throw "tar failed to verify $Destination"
+    }
 }
 
 # --- Version: the workspace's (every program takes version.workspace) ---
@@ -323,7 +358,7 @@ See kikulink\LICENSE and third-party\THIRD_PARTY_LICENSES.md for the
 terms of each component; third-party\rust-crates.txt lists the Rust crates.
 "@ | Set-Content -Encoding utf8NoBOM (Join-Path $licDir 'README.txt')
 
-# --- The package: the portable zip's folder, which the installer installs ---
+# --- The package: the portable 7z's folder, which the installer installs ---
 Write-Stage 'Package portable archive'
 $pkgName = "KikuLink-$version"
 $pkgDir = Join-Path $stage $pkgName
@@ -351,11 +386,8 @@ if ($signtool) {
 }
 Copy-Item -Recurse (Join-Path $docDir '*') $pkgDir
 New-Item -ItemType Directory -Force $OutDir | Out-Null
-$zip = Join-Path $OutDir "$pkgName-$archName-portable.zip"
-if (Test-Path $zip) { Remove-Item -Force $zip }
-# Deflate SmallestSize stays compatible with Windows 10/11 Explorer while keeping portable zips under Supabase's 50 MB limit.
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory($pkgDir, $zip, [System.IO.Compression.CompressionLevel]::SmallestSize, $true)
+$portable = Join-Path $OutDir "$pkgName-$archName-portable.7z"
+New-7zArchive -BaseDir $stage -Items @($pkgName) -Destination $portable
 
 # --- The installer ---
 Write-Stage 'Compile installer'
@@ -391,9 +423,12 @@ if ($signing) {
 Write-Stage 'Package debug symbols'
 $pdbs = 'kikulink', 'kikulink_core', 'kikulink_driver', 'kikulink_island' | ForEach-Object { Join-Path $release "$_.pdb" } |
     Where-Object { Test-Path $_ }
-$symbols = Join-Path $OutDir "$pkgName-$archName-symbols.zip"
+$symbols = Join-Path $OutDir "$pkgName-$archName-symbols.7z"
 if (Test-Path $symbols) { Remove-Item -Force $symbols }
-if ($pdbs) { Compress-Archive -Path $pdbs -DestinationPath $symbols }
+if ($pdbs) {
+    $pdbNames = @($pdbs | ForEach-Object { [IO.Path]::GetFileName($_) })
+    New-7zArchive -BaseDir $release -Items $pdbNames -Destination $symbols
+}
 
 # --- Updater manifest (one per release; arm64 is added to x64's) ---
 Write-Stage 'Write update manifest'
@@ -423,18 +458,14 @@ if ($signing) {
     # Per-artifact hashes/sizes so the website (kikulink.html) can show the
     # current values without a manual edit; the Tauri updater ignores the extras.
     $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
-    $zipName = [IO.Path]::GetFileName($zip)
-    $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-    $symbolsName = [IO.Path]::GetFileName($symbols)
-    $symbolsHash = if (Test-Path -LiteralPath $symbols) { (Get-FileHash -LiteralPath $symbols -Algorithm SHA256).Hash } else { '' }
-    $symbolsSize = if (Test-Path -LiteralPath $symbols) { (Get-Item -LiteralPath $symbols).Length } else { 0 }
+    $portableName = [IO.Path]::GetFileName($portable)
+    $portableHash = (Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash
     $manifest.platforms[$platform] = [ordered]@{
         signature = (Get-Content -Raw "$setup.sig").Trim()
         url       = "$downloadBase/v$version/$setupName"
         sha256    = $setupHash
         size      = (Get-Item -LiteralPath $setup).Length
-        portable  = [ordered]@{ url = "$downloadBase/v$version/$zipName"; sha256 = $zipHash; size = (Get-Item -LiteralPath $zip).Length }
-        symbols   = [ordered]@{ url = "$downloadBase/v$version/$symbolsName"; sha256 = $symbolsHash; size = $symbolsSize }
+        portable  = [ordered]@{ url = "$downloadBase/v$version/$portableName"; sha256 = $portableHash; size = (Get-Item -LiteralPath $portable).Length }
         sig       = [ordered]@{ url = "$downloadBase/v$version/$setupName.sig"; size = (Get-Item -LiteralPath "$setup.sig").Length }
     }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $manifestPath
