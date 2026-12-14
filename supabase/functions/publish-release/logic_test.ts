@@ -109,6 +109,34 @@ Deno.test("release pruning keeps newest tags and channel-referenced releases", (
   const keepThree = selectTagsToDelete(listing, 3, []);
   assert(JSON.stringify(keepThree) === JSON.stringify(["v3.0.5-beta.1"]), "older beta is deleted");
 
+  const withBetaHistory = [
+    "v0.4.0",
+    "v0.4.0-beta.3",
+    "v0.4.0-beta.2",
+    "v0.4.0-beta.1",
+    "v0.3.0",
+  ];
+  assert(
+    JSON.stringify(selectTagsToDelete(withBetaHistory, 5, ["v0.4.0"])) ===
+      JSON.stringify(["v0.4.0-beta.3", "v0.4.0-beta.2", "v0.4.0-beta.1"]),
+    "prereleases superseded by stable are deleted even within keep limit",
+  );
+  assert(
+    JSON.stringify(
+      selectTagsToDelete(["v0.4.1-beta.1", ...withBetaHistory], 5, ["v0.4.1-beta.1", "v0.4.0"]),
+    ) === JSON.stringify(["v0.4.0-beta.3", "v0.4.0-beta.2", "v0.4.0-beta.1"]),
+    "newer prerelease stays while older prereleases are removed",
+  );
+  assert(
+    JSON.stringify(selectTagsToDelete(withBetaHistory, 5, ["v0.4.0", "v0.4.0-beta.3"])) ===
+      JSON.stringify(["v0.4.0-beta.2", "v0.4.0-beta.1"]),
+    "protected prerelease is preserved while unpinned prereleases are deleted",
+  );
+  assert(
+    selectTagsToDelete(["v0.4.0-beta.3", "v0.4.0-beta.2", "v0.4.0-beta.1", "v0.3.0"], 5, ["v0.4.0-beta.3", "v0.3.0"]).length === 0,
+    "prereleases newer than latest stable are kept within keep limit",
+  );
+
   assert(selectTagsToDelete(["v3.0.7"], 3, []).length === 0, "nothing to delete");
 });
 

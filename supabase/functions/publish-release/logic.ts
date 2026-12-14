@@ -208,7 +208,29 @@ export function selectTagsToDelete(
   const ordered = releaseTagsFromListing(tags);
   const keepCount = Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : 0;
   const protect = new Set(protectedTags.filter(isReleaseTag));
-  return ordered.filter((tag, index) => index >= keepCount && !protect.has(tag));
+  const latestStableTag = ordered.find((tag) => !isPrerelease(tag.slice(1)));
+  const latestStableVer = latestStableTag ? latestStableTag.slice(1) : null;
+
+  const isSupersededPrerelease = (tag: string): boolean => {
+    if (!latestStableVer) return false;
+    const ver = tag.slice(1);
+    return isPrerelease(ver) && compareSemVer(ver, latestStableVer) < 0;
+  };
+
+  let activeKept = 0;
+  const toDelete: string[] = [];
+  for (const tag of ordered) {
+    if (protect.has(tag)) {
+      if (!isSupersededPrerelease(tag)) activeKept++;
+      continue;
+    }
+    if (isSupersededPrerelease(tag) || activeKept >= keepCount) {
+      toDelete.push(tag);
+      continue;
+    }
+    activeKept++;
+  }
+  return toDelete;
 }
 
 function escapeRegExp(s: string): string {
