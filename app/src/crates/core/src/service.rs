@@ -896,6 +896,8 @@ pub(crate) struct Inner {
     /// The emulator's second virtual controller for the tool's own process
     /// (--sink-hci-tcp)
     sink_tcp: Mutex<Option<String>>,
+    /// Latest microphone Windows-output render counters (HFP or LE Audio)
+    mic_render_stats: Mutex<Option<voice_link::RenderStats>>,
 }
 
 /// The PC audio link's pairings in the service's settings
@@ -1062,8 +1064,15 @@ impl Inner {
 
     /// Headset mode's voice link carries audio (Some) or no longer
     pub fn voice_status(&self, status: Option<ipc::VoiceStatus>) {
+        if status.is_none() {
+            self.set_mic_render_stats(None);
+        }
         crate::ducking::set_mic_active(status.is_some());
         let _ = self.events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::Voice(status));
+    }
+
+    pub fn set_mic_render_stats(&self, stats: Option<voice_link::RenderStats>) {
+        *self.mic_render_stats.lock().unwrap_or_else(|e| e.into_inner()) = stats;
     }
 
     /// LE Audio: the microphone rates the headphones allow, Auto's first
@@ -2705,6 +2714,7 @@ impl Service {
                 0
             }),
             scan_classic: Mutex::new(Vec::new()),
+            mic_render_stats: Mutex::new(None),
         });
         // Without a window, also while only the tray runs
         let weak = Arc::downgrade(&inner);
@@ -3210,6 +3220,11 @@ impl Service {
     /// The A2DP sink tool's reception (link samples); None while it is off
     pub fn sink_reception(&self) -> Option<crate::sink::Reception> {
         self.inner.sink.reception()
+    }
+
+    /// Latest microphone render endpoint counters while a mic output runs
+    pub fn mic_render_stats(&self) -> Option<voice_link::RenderStats> {
+        *self.inner.mic_render_stats.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// More headphones (developer mode, [`crate::multi_out`]): `addr` plays

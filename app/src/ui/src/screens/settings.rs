@@ -1122,6 +1122,58 @@ impl Settings {
                     },
                     cx,
                 ))
+                .when(s.island_media, |d| {
+                    let media_layout = ipc::normalize_island_media_layout(&s.island_media_layout).to_owned();
+                    let media_layout_choices = vec![
+                        Choice::new(
+                            ipc::ISLAND_MEDIA_LAYOUT_SPLIT.to_owned(),
+                            t("ui.settings.island_media_layout_split"),
+                        ),
+                        Choice::new(
+                            ipc::ISLAND_MEDIA_LAYOUT_STAGE.to_owned(),
+                            t("ui.settings.island_media_layout_stage"),
+                        ),
+                    ];
+                    d.child(ui::field(
+                        t("ui.settings.island_media_layout"),
+                        Some(t("ui.settings.island_media_layout_hint").into()),
+                        None,
+                        ui::segmented(
+                            "island-media-layout",
+                            &media_layout,
+                            media_layout_choices,
+                            |v: &String, _, cx| {
+                                let v = v.clone();
+                                app::save_settings(move |s| s.island_media_layout = v, cx);
+                            },
+                        ),
+                        cx,
+                    ))
+                    .child(ui::toggle(
+                        "island-media-tint",
+                        t("ui.settings.island_media_tint"),
+                        Some(t("ui.settings.island_media_tint_hint").into()),
+                        s.island_media_artwork_tint,
+                        false,
+                        |v, _, cx| {
+                            let v = *v;
+                            app::save_settings(move |s| s.island_media_artwork_tint = v, cx);
+                        },
+                        cx,
+                    ))
+                    .child(ui::toggle(
+                        "island-media-auto-expand",
+                        t("ui.settings.island_media_auto_expand"),
+                        Some(t("ui.settings.island_media_auto_expand_hint").into()),
+                        s.island_media_auto_expand,
+                        false,
+                        |v, _, cx| {
+                            let v = *v;
+                            app::save_settings(move |s| s.island_media_auto_expand = v, cx);
+                        },
+                        cx,
+                    ))
+                })
                 .child(ui::toggle(
                     "island-click-through",
                     t("ui.settings.island_click_through"),

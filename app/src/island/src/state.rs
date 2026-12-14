@@ -11,13 +11,16 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, AsyncApp, Global};
-use ipc::{AudioDevice, LinkSample, Method, NoiseMode, ServerMessage, Settings, Snapshot, StreamState};
+use gpui_kit::{App, AsyncApp, Global, Image, ImageFormat};
+use ipc::{AudioDevice, LinkSample, Method, MixerApp, NoiseMode, ServerMessage, Settings, Snapshot, StreamState};
 use serde_json::Value;
 use ui_host::Host;
 use ui_model::i18n;
 use ui_model::store::{Change, Store};
-use win_sys::media_session::{MediaCommand, MediaNowPlaying, MediaSessionHandle};
+use ui_model::telemetry::{self, SmartHealthHint};
+use win_sys::media_session::{MediaCommand, MediaNowPlaying, MediaSessionHandle, ThumbnailFormat};
+
+const MIXER_REFRESH_COOLDOWN: Duration = Duration::from_secs(2);
 
 pub struct State {
     store: Store,
@@ -26,6 +29,11 @@ pub struct State {
     link_subscribed: bool,
     media_handle: Option<MediaSessionHandle>,
     media: Option<MediaNowPlaying>,
+    media_art: Option<(u64, Arc<Image>)>,
+    media_art_tint: Option<u32>,
+    mixer_apps: Vec<MixerApp>,
+    mixer_fetched_at: Option<Instant>,
+    mixer_inflight: bool,
     /// The media rate of the latest link sample, and when it arrived: the
     /// live bitrate the island shows (the diagnostics chart's series)
     live: Option<(u32, Instant)>,
@@ -69,6 +77,11 @@ pub fn init(host: Arc<Host>, cx: &mut App) {
         link_subscribed: false,
         media_handle: None,
         media: None,
+        media_art: None,
+        media_art_tint: None,
+        mixer_apps: Vec::new(),
+        mixer_fetched_at: None,
+        mixer_inflight: false,
         live: None,
         dropped_last: None,
         drops_at: None,
@@ -90,6 +103,14 @@ pub fn init_demo(cx: &mut App) {
         link_subscribed: false,
         media_handle: None,
         media: None,
+        media_art: None,
+        media_art_tint: None,
+        mixer_apps: vec![
+            MixerApp { key: "chrome.exe".into(), name: "Google Chrome".into(), volume: 78, muted: false },
+            MixerApp { key: "Spotify.exe".into(), name: "Spotify".into(), volume: 64, muted: false },
+        ],
+        mixer_fetched_at: None,
+        mixer_inflight: false,
         live: None,
         dropped_last: None,
         drops_at: None,
@@ -123,6 +144,114 @@ pub fn set_demo_state(
     if s.language != lang {
         s.language = lang.clone();
         i18n::set_language(&lang);
+    }
+    sync_media_art(cx);
+}
+
+fn to_gpui_image_format(fmt: ThumbnailFormat) -> ImageFormat {
+    match fmt {
+        ThumbnailFormat::Png => ImageFormat::Png,
+        ThumbnailFormat::Jpeg => ImageFormat::Jpeg,
+        ThumbnailFormat::Webp => ImageFormat::Webp,
+        ThumbnailFormat::Gif => ImageFormat::Gif,
+        ThumbnailFormat::Bmp => ImageFormat::Bmp,
+        ThumbnailFormat::Tiff => ImageFormat::Tiff,
+        ThumbnailFormat::Ico => ImageFormat::Ico,
+    }
+}
+
+fn to_decoded_format(fmt: ThumbnailFormat) -> image::ImageFormat {
+    match fmt {
+        ThumbnailFormat::Png => image::ImageFormat::Png,
+        ThumbnailFormat::Jpeg => image::ImageFormat::Jpeg,
+        ThumbnailFormat::Webp => image::ImageFormat::WebP,
+        ThumbnailFormat::Gif => image::ImageFormat::Gif,
+        ThumbnailFormat::Bmp => image::ImageFormat::Bmp,
+        ThumbnailFormat::Tiff => image::ImageFormat::Tiff,
+        ThumbnailFormat::Ico => image::ImageFormat::Ico,
+    }
+}
+
+fn hue_bucket(r: f32, g: f32, b: f32, delta: f32) -> usize {
+    let max_c = r.max(g).max(b);
+    let h = if (max_c - r).abs() < f32::EPSILON {
+        ((g - b) / delta).rem_euclid(6.0)
+    } else if (max_c - g).abs() < f32::EPSILON {
+        (b - r) / delta + 2.0
+    } else {
+        (r - g) / delta + 4.0
+    };
+    ((h * 2.0).floor() as usize).min(11)
+}
+
+/// Extracts a vivid, high-contrast RGBA accent tint from album cover art for
+/// dark-surface (`#000000`) overlays; returns `None` for grayscale/monochrome covers.
+pub fn extract_artwork_tint(format: ThumbnailFormat, bytes: &[u8]) -> Option<u32> {
+    let img = image::load_from_memory_with_format(bytes, to_decoded_format(format)).ok()?.into_rgba8();
+    let total = (img.width() as usize).saturating_mul(img.height() as usize);
+    if total == 0 {
+        return None;
+    }
+    let step = (total / 400).max(1);
+    let mut bins = [(0.0f64, 0.0f64, 0.0f64, 0.0f64); 12];
+
+    for px in img.pixels().step_by(step) {
+        if px[3] < 180 {
+            continue;
+        }
+        let (r, g, b) = (f32::from(px[0]), f32::from(px[1]), f32::from(px[2]));
+        let max_c = r.max(g).max(b);
+        let min_c = r.min(g).min(b);
+        let delta = max_c - min_c;
+        if max_c < 38. || delta < 28. || (min_c > 225. && delta < 40.) {
+            continue;
+        }
+        let sat = delta / max_c;
+        let bright = (max_c / 255.0).clamp(0.18, 1.0);
+        let weight = f64::from(sat * sat * bright * (delta / 255.0 + 0.35));
+        let idx = hue_bucket(r, g, b, delta);
+        bins[idx].0 += f64::from(r) * weight;
+        bins[idx].1 += f64::from(g) * weight;
+        bins[idx].2 += f64::from(b) * weight;
+        bins[idx].3 += weight;
+    }
+
+    let best = bins.into_iter().filter(|b| b.3 > 0.01).max_by(|a, b| a.3.total_cmp(&b.3))?;
+    let mut r = (best.0 / best.3) as f32;
+    let mut g = (best.1 / best.3) as f32;
+    let mut b = (best.2 / best.3) as f32;
+    let peak = r.max(g).max(b);
+    if peak < 185. && peak > 1. {
+        let boost = 205. / peak;
+        r = (r * boost).min(255.);
+        g = (g * boost).min(255.);
+        b = (b * boost).min(255.);
+    }
+    Some(((r.round() as u32) << 24) | ((g.round() as u32) << 16) | ((b.round() as u32) << 8) | 0xFF)
+}
+
+fn sync_media_art(cx: &mut App) {
+    let thumb = state(cx).media.as_ref().and_then(|m| m.thumbnail.clone());
+    match thumb {
+        Some(t) => {
+            if state(cx).media_art.as_ref().is_some_and(|(id, _)| *id == t.id) {
+                return;
+            }
+            if let Some((_, old)) = state(cx).media_art.take() {
+                old.remove_asset(cx);
+            }
+            let tint = extract_artwork_tint(t.format, &t.bytes);
+            let img = Arc::new(Image::from_bytes(to_gpui_image_format(t.format), t.bytes.to_vec()));
+            let s = state(cx);
+            s.media_art = Some((t.id, img));
+            s.media_art_tint = tint;
+        }
+        None => {
+            if let Some((_, old)) = state(cx).media_art.take() {
+                old.remove_asset(cx);
+            }
+            state(cx).media_art_tint = None;
+        }
     }
 }
 
@@ -287,14 +416,130 @@ pub fn media_now_playing(cx: &App) -> Option<MediaNowPlaying> {
     cx.try_global::<State>().and_then(|s| s.media.clone())
 }
 
+/// Cached decoded artwork image matching [`media_now_playing`], if available.
+pub fn media_artwork(cx: &App) -> Option<Arc<Image>> {
+    cx.try_global::<State>().and_then(|s| s.media_art.as_ref().map(|(_, img)| Arc::clone(img)))
+}
+
+/// Dominant high-contrast RGBA accent derived from active cover art.
+pub fn media_artwork_tint(cx: &App) -> Option<u32> {
+    cx.try_global::<State>().and_then(|s| s.media_art_tint)
+}
+
+/// Cached per-app Windows mixer entries on the default playback endpoint.
+pub fn mixer_apps(cx: &App) -> Vec<MixerApp> {
+    cx.try_global::<State>().map(|s| s.mixer_apps.clone()).unwrap_or_default()
+}
+
+/// Selects which mixer app to display/control in Island App Mixer mode.
+pub fn pick_mixer_app<'a>(
+    apps: &'a [MixerApp],
+    selected_key: Option<&str>,
+    media: Option<&MediaNowPlaying>,
+) -> Option<(usize, &'a MixerApp)> {
+    if apps.is_empty() {
+        return None;
+    }
+    if let Some(sel) = selected_key
+        && let Some((idx, app)) = apps.iter().enumerate().find(|(_, a)| a.key.eq_ignore_ascii_case(sel))
+    {
+        return Some((idx, app));
+    }
+    if let Some(m) = media {
+        let src_lower = m.source_app.to_ascii_lowercase();
+        let player_lower = m.player_name.to_ascii_lowercase();
+        if let Some((idx, app)) = apps.iter().enumerate().find(|(_, a)| {
+            let k = a.key.to_ascii_lowercase();
+            let stem = k.strip_suffix(".exe").unwrap_or(&k);
+            let n = a.name.to_ascii_lowercase();
+            (!stem.is_empty() && (src_lower.contains(stem) || player_lower.contains(stem)))
+                || (!n.is_empty() && (player_lower.contains(&n) || n.contains(&player_lower)))
+        }) {
+            return Some((idx, app));
+        }
+    }
+    if let Some((idx, app)) = apps.iter().enumerate().find(|(_, a)| a.key != "*system") {
+        return Some((idx, app));
+    }
+    Some((0, &apps[0]))
+}
+
+/// Evaluates recent link + microphone samples for a concise actionable health warning.
+pub fn smart_health_hint(cx: &App) -> Option<SmartHealthHint> {
+    let s = cx.try_global::<State>()?;
+    let snap = s.store.snap.as_ref()?;
+    if snap.stream.state != StreamState::Streaming {
+        return None;
+    }
+    let fallback_rate = snap.stream.info.as_ref().map(|i| i.source_sample_rate);
+    let samples: Vec<LinkSample> = s.store.link().iter().cloned().collect();
+    telemetry::smart_health_hint(&samples, fallback_rate)
+}
+
+/// Refreshes per-app Windows mixer levels from the core (`audio.mixer`) when needed.
+pub fn refresh_mixer_apps(force: bool, cx: &mut App) {
+    let (host, should_skip) = {
+        let s = state(cx);
+        let cool = !force && s.mixer_fetched_at.is_some_and(|at| at.elapsed() < MIXER_REFRESH_COOLDOWN);
+        (s.host.clone(), s.mixer_inflight || cool)
+    };
+    let Some(host) = host else { return };
+    if should_skip {
+        return;
+    }
+    state(cx).mixer_inflight = true;
+    let rx = host.request("island", "audio.mixer".to_string(), None);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let parsed = rx.await.ok().and_then(|r| r.ok()).and_then(|v| serde_json::from_value::<Vec<MixerApp>>(v).ok());
+        cx.update(|cx| {
+            let s = state(cx);
+            s.mixer_inflight = false;
+            s.mixer_fetched_at = Some(Instant::now());
+            if let Some(list) = parsed {
+                s.mixer_apps = list;
+            }
+            crate::window::refresh_ui(cx);
+        });
+    })
+    .detach();
+}
+
+/// Updates an app's Windows volume (`0..=100`) and/or mute state via `audio.mixer_set`.
+pub fn request_app_volume_set(app_key: &str, volume: Option<u8>, muted: Option<bool>, cx: &mut App) {
+    let clamped_vol = volume.map(|v| v.min(100));
+    if let Some(entry) = state(cx).mixer_apps.iter_mut().find(|a| a.key.eq_ignore_ascii_case(app_key)) {
+        if let Some(v) = clamped_vol {
+            entry.volume = v;
+        }
+        if let Some(m) = muted {
+            entry.muted = m;
+        }
+    }
+    let params =
+        match serde_json::to_value(Method::AudioMixerSet { app: app_key.to_owned(), volume: clamped_vol, muted }) {
+            Ok(mut value) => value.get_mut("params").map(Value::take),
+            Err(e) => {
+                tracing::warn!("[island] audio.mixer_set does not serialize: {e}");
+                None
+            }
+        };
+    if let Some(params) = params {
+        send(cx, "audio.mixer_set", Some(params));
+    }
+}
+
 /// Starts or stops the background Windows SMTC session watcher to match settings.
 pub fn sync_media_session(enabled: bool, cx: &mut App) {
     if !enabled {
         let changed = {
             let s = state(cx);
             s.media_handle = None;
+            s.media_art_tint = None;
             s.media.take().is_some()
         };
+        if let Some((_, old)) = state(cx).media_art.take() {
+            old.remove_asset(cx);
+        }
         if changed {
             crate::window::note_media_changed(cx);
         }
@@ -316,6 +561,7 @@ pub fn sync_media_session(enabled: bool, cx: &mut App) {
                 }
                 if s.media != now_playing {
                     s.media = now_playing;
+                    sync_media_art(cx);
                     crate::window::note_media_changed(cx);
                 }
                 true
@@ -347,6 +593,39 @@ pub fn media_previous(cx: &mut App) {
     if let Some(h) = state(cx).media_handle.as_ref() {
         h.send(MediaCommand::Previous);
     }
+}
+
+/// Seeks playback on the active Windows media session to `position_ms`.
+pub fn media_seek_ms(position_ms: u64, cx: &mut App) {
+    if let Some(h) = state(cx).media_handle.as_ref() {
+        h.send(MediaCommand::SeekMs(position_ms));
+    }
+}
+
+/// Switches the controlled Windows SMTC player to the next active media session.
+pub fn media_cycle_session(cx: &mut App) {
+    let Some(next_src) = media_now_playing(cx).and_then(|m| m.next_session_source().map(str::to_owned)) else {
+        return;
+    };
+    if let Some(h) = state(cx).media_handle.as_ref() {
+        h.send(MediaCommand::SelectSession(next_src));
+    }
+}
+
+/// Restores and brings the playing video/media player or Picture-in-Picture window to front.
+pub fn focus_media_video_window(cx: &App) -> bool {
+    let Some(m) = media_now_playing(cx) else {
+        tracing::info!("[island] focus media video: no active media session");
+        return false;
+    };
+    let ok = win_sys::window::focus_media_window(&m.source_app, &m.player_name, &m.title);
+    tracing::info!(
+        "[island] focus media video (src='{}', player='{}', title='{}') -> {ok}",
+        m.source_app,
+        m.player_name,
+        m.title
+    );
+    ok
 }
 
 /// Enables or pauses the 4 Hz `LinkSample` subscription on the core pipe so
@@ -602,6 +881,25 @@ pub fn request_resync(cx: &mut App) {
     send(cx, "stream.resync", None);
 }
 
+/// Sets absolute AVRCP headphone volume (`0..=127`).
+pub fn request_volume_set(volume: u8, cx: &mut App) {
+    let Some(snap) = snapshot(cx) else { return };
+    if snap.stream.state != StreamState::Streaming && snap.stream.volume.is_none() {
+        return;
+    }
+    let volume = volume.min(127);
+    let params = match serde_json::to_value(Method::StreamSetVolume { volume }) {
+        Ok(mut value) => value.get_mut("params").map(Value::take),
+        Err(e) => {
+            tracing::warn!("[island] stream.set_volume does not serialize: {e}");
+            None
+        }
+    };
+    if let Some(params) = params {
+        send(cx, "stream.set_volume", Some(params));
+    }
+}
+
 /// Steps stream volume by `delta` AVRCP units and flashes the resulting percent.
 pub fn request_volume_step(delta: i16, cx: &mut App) {
     let Some(snap) = snapshot(cx) else { return };
@@ -695,11 +993,12 @@ mod tests {
     use ipc::{IsoCounters, LinkCounters, LinkSample, LinkTotals};
 
     use super::{
-        drop_delta, dropped_total, latency_ms_of, live_kbps, minutes_left_at_rate, next_fallback, next_noise_mode,
-        window_loss_percent,
+        drop_delta, dropped_total, extract_artwork_tint, latency_ms_of, live_kbps, minutes_left_at_rate, next_fallback,
+        next_noise_mode, pick_mixer_app, window_loss_percent,
     };
-    use ipc::NoiseMode;
+    use ipc::{MixerApp, NoiseMode};
     use std::time::{Duration, Instant};
+    use win_sys::media_session::{MediaNowPlaying, ThumbnailFormat};
 
     #[test]
     fn a_link_samples_bytes_read_as_kbps() {
@@ -795,5 +1094,53 @@ mod tests {
         assert_eq!(next_noise_mode(&modes, Some(NoiseMode::Transparency)), Some(NoiseMode::Off));
         assert_eq!(next_noise_mode(&modes, Some(NoiseMode::Adaptive)), Some(NoiseMode::Off));
         assert_eq!(next_noise_mode(&[], Some(NoiseMode::Off)), None);
+    }
+
+    #[test]
+    fn artwork_tint_picks_saturated_color_and_ignores_grayscale() {
+        use std::io::Cursor;
+
+        let mut colored = image::RgbaImage::new(8, 8);
+        for (x, y, px) in colored.enumerate_pixels_mut() {
+            *px = if x >= 2 && y >= 2 { image::Rgba([240, 96, 40, 255]) } else { image::Rgba([28, 28, 30, 255]) };
+        }
+        let mut png_bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(colored)
+            .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+            .unwrap();
+        let tint = extract_artwork_tint(ThumbnailFormat::Png, &png_bytes).expect("vivid orange tint");
+        let r = (tint >> 24) & 0xFF;
+        let g = (tint >> 16) & 0xFF;
+        let b = (tint >> 8) & 0xFF;
+        assert!(r > g && g > b, "expected warm orange tint, got #{tint:08X}");
+
+        let gray = image::RgbaImage::from_pixel(4, 4, image::Rgba([120, 120, 120, 255]));
+        let mut gray_bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(gray)
+            .write_to(&mut Cursor::new(&mut gray_bytes), image::ImageFormat::Png)
+            .unwrap();
+        assert_eq!(extract_artwork_tint(ThumbnailFormat::Png, &gray_bytes), None);
+    }
+
+    #[test]
+    fn pick_mixer_app_matches_active_media_player_then_falls_back() {
+        let apps = vec![
+            MixerApp { key: "*system".into(), name: "System".into(), volume: 100, muted: false },
+            MixerApp { key: "chrome.exe".into(), name: "Google Chrome".into(), volume: 75, muted: false },
+            MixerApp { key: "Spotify.exe".into(), name: "Spotify".into(), volume: 60, muted: true },
+        ];
+        let media = MediaNowPlaying {
+            source_app: "SpotifyAB.SpotifyMusic_123!Spotify".into(),
+            player_name: "Spotify".into(),
+            ..MediaNowPlaying::default()
+        };
+        let (idx, matched) = pick_mixer_app(&apps, None, Some(&media)).unwrap();
+        assert_eq!((idx, matched.key.as_str()), (2, "Spotify.exe"));
+
+        let (sel_idx, sel) = pick_mixer_app(&apps, Some("chrome.exe"), Some(&media)).unwrap();
+        assert_eq!((sel_idx, sel.key.as_str()), (1, "chrome.exe"));
+
+        let (fb_idx, fb) = pick_mixer_app(&apps, None, None).unwrap();
+        assert_eq!((fb_idx, fb.key.as_str()), (1, "chrome.exe"));
     }
 }

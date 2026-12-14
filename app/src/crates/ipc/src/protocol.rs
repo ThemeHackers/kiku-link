@@ -2046,6 +2046,18 @@ pub const ISLAND_MENU_ACTIONS: [&str; 21] = [
 fn default_island_menu() -> Vec<String> {
     ["main", "eq_next", "mic_toggle", "disconnect", "off"].into_iter().map(ToOwned::to_owned).collect()
 }
+pub const ISLAND_MEDIA_LAYOUT_SPLIT: &str = "split";
+pub const ISLAND_MEDIA_LAYOUT_STAGE: &str = "stage";
+pub fn normalize_island_media_layout(layout: &str) -> &'static str {
+    if layout.trim().eq_ignore_ascii_case(ISLAND_MEDIA_LAYOUT_STAGE) {
+        ISLAND_MEDIA_LAYOUT_STAGE
+    } else {
+        ISLAND_MEDIA_LAYOUT_SPLIT
+    }
+}
+fn default_island_media_layout() -> String {
+    ISLAND_MEDIA_LAYOUT_SPLIT.into()
+}
 fn glass_tone_neutral() -> String {
     "neutral".into()
 }
@@ -2506,6 +2518,15 @@ pub struct Settings {
     /// Show Windows media playback (SMTC) metadata & controls on the island
     #[serde(default = "yes")]
     pub island_media: bool,
+    /// Large media expansion style on the island: "split" (macOS dual-wing) or "stage"
+    #[serde(default = "default_island_media_layout")]
+    pub island_media_layout: String,
+    /// Tint the island media card accent/glow dynamically from active album artwork
+    #[serde(default = "yes")]
+    pub island_media_artwork_tint: bool,
+    /// Automatically expand into the large media card when active playback begins
+    #[serde(default)]
+    pub island_media_auto_expand: bool,
     /// Make the island mouse-transparent (`WS_EX_TRANSPARENT`) when idle
     #[serde(default)]
     pub island_click_through: bool,
@@ -3149,6 +3170,10 @@ pub struct LinkSample {
     #[ts(optional = nullable)]
     #[serde(default)]
     pub voice_rx: Option<VoiceRxCounters>,
+    /// Separate microphone stream quality metrics (Classic HFP or LE Audio)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub mic: Option<Box<MicSample>>,
     /// The A2DP sink tool's reception, while the tool is on (developer
     /// mode); also without a stream to headphones
     #[ts(optional = nullable)]
@@ -3338,6 +3363,88 @@ pub struct VoiceRxCounters {
     /// Codec frames concealed (made up from the ones around them)
     #[ts(type = "number")]
     pub concealed: u64,
+}
+
+/// Separate microphone stream quality sample across air link, decoder, audio
+/// signal level, and the Windows virtual microphone render endpoint.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
+pub struct MicSample {
+    /// Transport link in use: `"hfp"` or `"le"`
+    pub link: String,
+    /// Active mic codec: `"cvsd"`, `"msbc"`, `"lc3_swb"`, `"lc3"`, or `"le"`
+    pub codec: String,
+    /// Microphone stream sample rate in Hz (e.g. 8000, 16000, 32000, 48000)
+    pub rate: u32,
+    /// Air packets / SDUs received (cumulative)
+    #[ts(type = "number")]
+    pub packets: u64,
+    /// Damaged, corrupt, or invalid packets / SDUs (cumulative)
+    #[ts(type = "number")]
+    pub bad_packets: u64,
+    /// Cleanly decoded codec frames (cumulative)
+    #[ts(type = "number")]
+    pub decoded_frames: u64,
+    /// Concealed frames produced by PLC (cumulative)
+    #[ts(type = "number")]
+    pub concealed_frames: u64,
+    /// PCM frames lost to ring overflow before the Windows renderer (cumulative)
+    #[ts(type = "number")]
+    pub rx_overflow: u64,
+    /// LE Audio jitter buffer: late SDUs arriving after seq release (cumulative; None on HFP)
+    #[ts(optional = nullable, type = "number | null")]
+    #[serde(default)]
+    pub late_sdus: Option<u64>,
+    /// LE Audio jitter buffer: sequence resync count (cumulative; None on HFP)
+    #[ts(optional = nullable, type = "number | null")]
+    #[serde(default)]
+    pub jitter_resyncs: Option<u64>,
+    /// LE Audio decoder errors (cumulative; None on HFP)
+    #[ts(optional = nullable, type = "number | null")]
+    #[serde(default)]
+    pub decode_errors: Option<u64>,
+    /// Peak decoded signal level in dBFS (`-120.0..=0.0`) over the sample interval
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub peak_db: Option<f64>,
+    /// RMS decoded signal level in dBFS (`-120.0..=0.0`) over the sample interval
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub rms_db: Option<f64>,
+    /// Clipped samples (`|x| >= 32760`) over the sample interval
+    #[ts(type = "number")]
+    #[serde(default)]
+    pub clipped_samples: u64,
+    /// Windows virtual mic render buffer queue depth right now (ms)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub render_queued_ms: Option<f64>,
+    /// Windows virtual mic renderer cumulative counters (None if not rendering to an endpoint)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub render: Option<MicRenderCounters>,
+}
+
+/// Cumulative counters of the Windows microphone render endpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct MicRenderCounters {
+    /// Mono PCM frames written to the Windows audio endpoint
+    #[ts(type = "number")]
+    pub frames_written: u64,
+    /// Silence frames written during priming or underruns
+    #[ts(type = "number")]
+    pub silence_frames: u64,
+    /// Buffer underruns after priming
+    #[ts(type = "number")]
+    pub underruns: u64,
+    /// Frames lost to render queue / session-agent channel overflow
+    #[ts(type = "number")]
+    pub overflow: u64,
+    /// Drift-control frames dropped to match the Windows render clock
+    #[ts(type = "number")]
+    pub drift_dropped: u64,
+    /// Drift-control frames duplicated to match the Windows render clock
+    #[ts(type = "number")]
+    pub drift_duplicated: u64,
 }
 
 /// An LE Audio stream's send counters (since the stream was set up; a

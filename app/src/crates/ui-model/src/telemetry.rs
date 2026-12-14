@@ -16,6 +16,8 @@
 use std::time::Duration;
 
 use crate::ai::link_window_stats;
+use crate::series::to_fixed;
+use crate::view::diagnostics::mic_performance_summary;
 use ipc::LinkSample;
 
 /// Overall health of one minute of streaming.
@@ -242,6 +244,190 @@ pub fn assess(samples: &[LinkSample], fallback_rate: Option<u32>) -> TelemetryAs
     TelemetryAssessment { health, findings, summary, pipeline_discontinuous, coexistence_issue }
 }
 
+/// Compact one-line stream or microphone health recommendation shared between
+/// Home and KikuLink Island.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmartHealthHint {
+    pub severity: IssueSeverity,
+    pub key: &'static str,
+    pub fix_key: &'static str,
+    pub is_mic: bool,
+}
+
+/// Evaluates recent link + microphone samples and returns the highest-priority
+/// actionable issue if either stream has warnings or critical findings.
+pub fn smart_health_hint(samples: &[LinkSample], fallback_rate: Option<u32>) -> Option<SmartHealthHint> {
+    let link_top = assess(samples, fallback_rate).findings.into_iter().next().map(|f| SmartHealthHint {
+        severity: f.severity,
+        key: f.key,
+        fix_key: f.fix_key,
+        is_mic: false,
+    });
+    let mic_top = assess_mic(samples).and_then(|a| {
+        a.findings.into_iter().next().map(|f| SmartHealthHint {
+            severity: f.severity,
+            key: f.key,
+            fix_key: f.fix_key,
+            is_mic: true,
+        })
+    });
+    match (link_top, mic_top) {
+        (Some(l), Some(m)) => {
+            Some(if m.severity == IssueSeverity::Bad && l.severity != IssueSeverity::Bad { m } else { l })
+        }
+        (Some(l), None) => Some(l),
+        (None, Some(m)) => Some(m),
+        (None, None) => None,
+    }
+}
+
+/// Complete telemetry health assessment of the active microphone stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MicTelemetryAssessment {
+    pub health: TelemetryHealth,
+    pub link: String,
+    pub codec: String,
+    pub rate: u32,
+    pub findings: Vec<TelemetryFinding>,
+    pub summary: String,
+    pub air_jitter_issue: bool,
+    pub render_signal_issue: bool,
+}
+
+/// Evaluates the trailing 60 s of microphone telemetry across air link / PLC,
+/// LE jitter buffer, Windows virtual mic rendering, and clipping/silence.
+pub fn assess_mic(samples: &[LinkSample]) -> Option<MicTelemetryAssessment> {
+    let summary_stats = mic_performance_summary(samples)?;
+    let mut findings: Vec<TelemetryFinding> = Vec::new();
+    let mut air_jitter_issue = false;
+    let mut render_signal_issue = false;
+
+    if let Some(loss) = summary_stats.air_loss_pct
+        && summary_stats.packets.max(summary_stats.decoded_frames + summary_stats.concealed_frames) >= 10
+        && loss >= 1.0
+    {
+        air_jitter_issue = true;
+        findings.push(TelemetryFinding {
+            key: "mic.telemetry.air_loss",
+            cause_key: "mic.telemetry.cause.air_loss",
+            severity: if loss >= 5.0 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+            value: format!("{:.1}%", loss),
+            fix_key: "mic.telemetry.fix.air_loss",
+            fix: "Move closer to the PC Bluetooth adapter, reduce 2.4 GHz congestion, or switch AFH policy.",
+        });
+    }
+
+    if let Some(plc) = summary_stats.plc_pct
+        && (summary_stats.decoded_frames + summary_stats.concealed_frames) >= 10
+        && plc >= 1.5
+    {
+        air_jitter_issue = true;
+        findings.push(TelemetryFinding {
+            key: "mic.telemetry.plc",
+            cause_key: "mic.telemetry.cause.plc",
+            severity: if plc >= 5.0 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+            value: format!("{:.1}%", plc),
+            fix_key: "mic.telemetry.fix.plc",
+            fix: "Improve radio line-of-sight or adjust 2.4 GHz Wi-Fi avoidance in Diagnostics > Radio.",
+        });
+    }
+
+    let late = summary_stats.late_sdus.unwrap_or(0);
+    let resyncs = summary_stats.jitter_resyncs.unwrap_or(0);
+    if resyncs > 0 || late > 3 {
+        air_jitter_issue = true;
+        findings.push(TelemetryFinding {
+            key: "mic.telemetry.jitter",
+            cause_key: "mic.telemetry.cause.jitter",
+            severity: if resyncs >= 3 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+            value: format!("{late} late / {resyncs} resync"),
+            fix_key: "mic.telemetry.fix.jitter",
+            fix: "Reduce USB 3.x / 2.4 GHz contention or test with another LE Audio quality preset.",
+        });
+    }
+
+    let overflow = summary_stats.rx_overflow.saturating_add(summary_stats.render_overflow.unwrap_or(0));
+    let underruns = summary_stats.render_underruns.unwrap_or(0);
+    if underruns > 0 || overflow > 0 {
+        render_signal_issue = true;
+        findings.push(TelemetryFinding {
+            key: "mic.telemetry.render_glitches",
+            cause_key: "mic.telemetry.cause.render_glitches",
+            severity: if underruns >= 3 || overflow > 1000 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+            value: format!("{underruns} underruns / {overflow} overflow"),
+            fix_key: "mic.telemetry.fix.render_glitches",
+            fix: "Check virtual mic endpoint stability (VB-Cable), avoid heavy background CPU spikes, or disable audio enhancements.",
+        });
+    }
+
+    if summary_stats.clipped_samples >= 5 {
+        render_signal_issue = true;
+        findings.push(TelemetryFinding {
+            key: "mic.telemetry.clipping",
+            cause_key: "mic.telemetry.cause.clipping",
+            severity: IssueSeverity::Warn,
+            value: format!("{} samples", summary_stats.clipped_samples),
+            fix_key: "mic.telemetry.fix.clipping",
+            fix: "Lower Mic Processing pre-gain in Profile settings so headset speech peaks stay below 0 dBFS.",
+        });
+    }
+
+    let err_count = summary_stats.decode_errors.unwrap_or(0);
+    if err_count > 0 {
+        air_jitter_issue = true;
+        findings.push(TelemetryFinding {
+            key: "mic.telemetry.decode_errors",
+            cause_key: "mic.telemetry.cause.decode_errors",
+            severity: if err_count >= 3 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+            value: err_count.to_string(),
+            fix_key: "mic.telemetry.fix.decode_errors",
+            fix: "Reconnect the headset or re-start the LE Audio stream to re-synchronize LC3 frames.",
+        });
+    }
+
+    findings.sort_by(|a, b| {
+        let sa = if a.severity == IssueSeverity::Bad { 0 } else { 1 };
+        let sb = if b.severity == IssueSeverity::Bad { 0 } else { 1 };
+        sa.cmp(&sb)
+    });
+
+    let has_bad = findings.iter().any(|f| f.severity == IssueSeverity::Bad);
+    let health = if has_bad {
+        TelemetryHealth::AtRisk
+    } else if !findings.is_empty() {
+        TelemetryHealth::Degraded
+    } else {
+        TelemetryHealth::Healthy
+    };
+
+    let summary = match health {
+        TelemetryHealth::Healthy => {
+            if let Some(rms) = summary_stats.avg_rms_db.filter(|v| *v > -119.5) {
+                crate::i18n::tf("mic.telemetry.summary.healthy_rms", &[crate::i18n::Arg::from(to_fixed(rms, 1))])
+            } else {
+                crate::i18n::t("mic.telemetry.summary.healthy")
+            }
+        }
+        TelemetryHealth::Degraded => {
+            crate::i18n::tf("telemetry.summary.degraded", &[crate::i18n::Arg::from(findings.len())])
+        }
+        TelemetryHealth::AtRisk => {
+            crate::i18n::tf("telemetry.summary.at_risk", &[crate::i18n::Arg::from(findings.len())])
+        }
+    };
+
+    Some(MicTelemetryAssessment {
+        health,
+        link: summary_stats.link,
+        codec: summary_stats.codec,
+        rate: summary_stats.rate,
+        findings,
+        summary,
+        air_jitter_issue,
+        render_signal_issue,
+    })
+}
+
 fn default_assessment() -> TelemetryAssessment {
     TelemetryAssessment {
         health: TelemetryHealth::Healthy,
@@ -423,5 +609,58 @@ mod tests {
             assert_ne!(crate::i18n::t(f.cause_key), f.cause_key, "missing translation for {}", f.cause_key);
             assert_ne!(crate::i18n::t(f.fix_key), f.fix_key, "missing translation for {}", f.fix_key);
         }
+    }
+
+    #[test]
+    fn assess_mic_detects_air_and_render_issues() {
+        assert!(assess_mic(&[]).is_none());
+        let mk = |t: u64, pkt: u64, bad: u64, plc: u64, underruns: u64| LinkSample {
+            time_ms: t,
+            mic: Some(Box::new(ipc::MicSample {
+                link: "hfp".into(),
+                codec: "msbc".into(),
+                rate: 16_000,
+                packets: pkt,
+                bad_packets: bad,
+                decoded_frames: pkt.saturating_sub(plc),
+                concealed_frames: plc,
+                rx_overflow: 0,
+                late_sdus: None,
+                jitter_resyncs: None,
+                decode_errors: None,
+                peak_db: Some(-12.0),
+                rms_db: Some(-24.0),
+                clipped_samples: 0,
+                render_queued_ms: Some(40.0),
+                render: Some(ipc::MicRenderCounters {
+                    frames_written: pkt * 160,
+                    silence_frames: underruns * 160,
+                    underruns,
+                    overflow: 0,
+                    drift_dropped: 0,
+                    drift_duplicated: 0,
+                }),
+            })),
+            ..Default::default()
+        };
+
+        let healthy = assess_mic(&[mk(1000, 100, 0, 0, 0), mk(2000, 200, 0, 0, 0)]).unwrap();
+        assert_eq!(healthy.health, TelemetryHealth::Healthy);
+        assert!(healthy.findings.is_empty());
+
+        let degraded = assess_mic(&[mk(1000, 100, 0, 0, 0), mk(2000, 200, 8, 12, 3)]).unwrap();
+        assert_eq!(degraded.health, TelemetryHealth::AtRisk);
+        assert!(degraded.air_jitter_issue);
+        assert!(degraded.render_signal_issue);
+        for f in &degraded.findings {
+            assert_ne!(crate::i18n::t(f.key), f.key, "missing key {}", f.key);
+            assert_ne!(crate::i18n::t(f.cause_key), f.cause_key, "missing cause {}", f.cause_key);
+            assert_ne!(crate::i18n::t(f.fix_key), f.fix_key, "missing fix {}", f.fix_key);
+        }
+
+        assert!(smart_health_hint(&[], None).is_none());
+        let hint = smart_health_hint(&[mk(1000, 100, 0, 0, 0), mk(2000, 200, 8, 12, 3)], Some(48_000)).unwrap();
+        assert!(hint.is_mic);
+        assert_eq!(hint.severity, IssueSeverity::Bad);
     }
 }

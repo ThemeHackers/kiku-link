@@ -4,6 +4,7 @@ import type { EncodeLoad } from "./EncodeLoad";
 import type { IsoCounters } from "./IsoCounters";
 import type { LinkCounters } from "./LinkCounters";
 import type { LinkDetails } from "./LinkDetails";
+import type { MicSample } from "./MicSample";
 import type { RemoteChip } from "./RemoteChip";
 import type { SinkSample } from "./SinkSample";
 import type { VoiceRxCounters } from "./VoiceRxCounters";
@@ -135,6 +136,10 @@ voice?: boolean,
  * The call link's way back (the microphone), while on it
  */
 voice_rx?: VoiceRxCounters | null, 
+/**
+ * Separate microphone stream quality metrics (Classic HFP or LE Audio)
+ */
+mic?: MicSample | null, 
 /**
  * The A2DP sink tool's reception, while the tool is on (developer
  * mode); also without a stream to headphones

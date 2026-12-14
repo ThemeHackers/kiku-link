@@ -113,7 +113,12 @@ pub fn normalize_island_metrics(metrics: &[String]) -> Vec<String> {
 /// island process renders them in the order chosen). The list itself
 /// lives in ipc so the core, the island and the settings screen all
 /// normalize/render/tick against the same catalog
-pub use ipc::ISLAND_MENU_ACTIONS;
+pub use ipc::{
+    ISLAND_MEDIA_LAYOUT_SPLIT, ISLAND_MEDIA_LAYOUT_STAGE, ISLAND_MENU_ACTIONS, normalize_island_media_layout,
+};
+fn default_island_media_layout() -> String {
+    ISLAND_MEDIA_LAYOUT_SPLIT.into()
+}
 fn default_island_menu() -> Vec<String> {
     ["main", "eq_next", "mic_toggle", "disconnect", "off"].into_iter().map(ToOwned::to_owned).collect()
 }
@@ -305,6 +310,15 @@ pub struct Settings {
     /// Show active Windows media session (SMTC) metadata & controls
     #[serde(default = "default_true")]
     pub island_media: bool,
+    /// Expanded media layout style on the island: "split" (dual-wing) or "stage"
+    #[serde(default = "default_island_media_layout")]
+    pub island_media_layout: String,
+    /// Tint the island media card accent/glow dynamically from active album artwork
+    #[serde(default = "default_true")]
+    pub island_media_artwork_tint: bool,
+    /// Automatically expand into the large media card when active playback begins
+    #[serde(default)]
+    pub island_media_auto_expand: bool,
     /// Pass mouse clicks straight through the island (`WS_EX_TRANSPARENT`)
     #[serde(default)]
     pub island_click_through: bool,
@@ -841,6 +855,9 @@ impl Default for Settings {
             island_always_on_top: true,
             island_exclude_capture: true,
             island_media: true,
+            island_media_layout: default_island_media_layout(),
+            island_media_artwork_tint: true,
+            island_media_auto_expand: false,
             island_click_through: false,
             island_accent_sync: false,
             start_with_windows: false,
@@ -1077,6 +1094,7 @@ impl Settings {
                 s.glass_opacity = normalize_glass_opacity(s.glass_opacity);
                 s.island_metrics = normalize_island_metrics(&s.island_metrics);
                 s.island_menu = normalize_island_menu(&s.island_menu);
+                s.island_media_layout = normalize_island_media_layout(&s.island_media_layout).into();
                 s.ui_idle_exit_minutes = normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
                 // The island only ever returns to the top center (no edge choice)
                 s.other.remove("island_edge");

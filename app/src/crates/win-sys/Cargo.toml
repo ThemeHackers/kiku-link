@@ -19,10 +19,12 @@ windows-core = "0.62"
 [dependencies.windows]
 version = "0.62"
 features = [
+    "ApplicationModel",
     "Devices_Radios",
     "Foundation",
     "Foundation_Collections",
     "Media_Control",
+    "Storage_Streams",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     # window.rs: the work area of the screen a flyout stands on

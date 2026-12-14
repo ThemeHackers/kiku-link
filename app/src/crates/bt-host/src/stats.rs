@@ -119,6 +119,9 @@ pub struct LinkStats {
     pub voice_rx_packets: AtomicU64,
     pub voice_rx_bad: AtomicU64,
     pub voice_rx_concealed: AtomicU64,
+    /// Good codec frames decoded and PCM frames lost before the renderer
+    pub voice_rx_decoded: AtomicU64,
+    pub voice_rx_overflow: AtomicU64,
 }
 
 /// The encoder's own time: what one encoder call takes against the audio

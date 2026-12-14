@@ -588,14 +588,17 @@ impl VoiceRx for ShellRx {
         if let Ok(mut parts) = self.0.try_lock()
             && let Some(p) = parts.as_mut()
         {
-            let concealed = p.decoder.stats().concealed;
+            let before = p.decoder.stats();
             p.decoder.decode(payload, status, &mut p.out);
+            let after = p.decoder.stats();
             let s = &self.1;
             s.voice_rx_packets.fetch_add(1, Ordering::Relaxed);
             if status != 0 {
                 s.voice_rx_bad.fetch_add(1, Ordering::Relaxed);
             }
-            s.voice_rx_concealed.fetch_add(p.decoder.stats().concealed.saturating_sub(concealed), Ordering::Relaxed);
+            s.voice_rx_decoded.fetch_add(after.frames.saturating_sub(before.frames), Ordering::Relaxed);
+            s.voice_rx_concealed.fetch_add(after.concealed.saturating_sub(before.concealed), Ordering::Relaxed);
+            s.voice_rx_overflow.fetch_add(after.overflow.saturating_sub(before.overflow), Ordering::Relaxed);
         }
     }
 }
@@ -670,6 +673,14 @@ impl MicOutput {
         match self {
             MicOutput::Device(o) | MicOutput::Wav(o) => o.ended(),
             MicOutput::Test(..) => None,
+        }
+    }
+
+    /// The renderer's counters for an open output endpoint
+    pub fn render_stats(&self) -> Option<voice_link::RenderStats> {
+        match self {
+            MicOutput::Device(o) => o.stats(),
+            MicOutput::Wav(_) | MicOutput::Test(..) => None,
         }
     }
 
@@ -965,6 +976,10 @@ impl VoiceLink {
         self.counted = now;
     }
 
+    fn render_stats(&self) -> Option<voice_link::RenderStats> {
+        self.output.as_ref().and_then(MicOutput::render_stats)
+    }
+
     fn status(&self) -> Option<ipc::VoiceStatus> {
         let (codec, _) = self.codec?;
         Some(ipc::VoiceStatus {
@@ -1188,6 +1203,7 @@ impl HeadsetMode {
         if let Some(link) = self.link.as_mut() {
             link.count_uplink();
         }
+        inner.set_mic_render_stats(self.link.as_ref().and_then(VoiceLink::render_stats));
         // The test hears of the link after everything this tick did to it
         match self.link.as_ref().and_then(|l| l.codec) {
             Some((codec, _)) => inner.mic_test.link_up(codec.rate()),

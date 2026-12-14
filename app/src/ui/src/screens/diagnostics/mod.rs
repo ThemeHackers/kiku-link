@@ -14,6 +14,7 @@ pub mod flow_panel;
 pub mod heatmap_panel;
 pub mod log_panel;
 pub mod mic_panel;
+pub mod mic_stream_panel;
 pub mod radio_panel;
 pub mod receiving_panel;
 pub mod shared;
@@ -23,9 +24,9 @@ pub mod stream_panel;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, AsyncApp, Context, Entity, FontWeight, InteractiveElement as _,
@@ -40,8 +41,8 @@ use ui_model::linkstats::format_bytes;
 use ui_model::t;
 use ui_model::view::charts::Status;
 use ui_model::view::diagnostics::{
-    DASH, Finding, GITHUB_ATTACHMENT_LIMIT, IpcPing, IssueSeverity, PerformanceBreakdown, VerboseChoice,
-    analyze_performance, performance_breakdown, ping_text, verbose_choice, verbose_help, verbose_level,
+    DASH, GITHUB_ATTACHMENT_LIMIT, IpcPing, PerformanceBreakdown, VerboseChoice, analyze_performance,
+    performance_breakdown, ping_text, verbose_choice, verbose_help, verbose_level,
 };
 use ui_model::view::receiving::receiving_shown;
 use ui_model::view::shared_radio::sharing_tab_shown;
@@ -53,9 +54,10 @@ use self::flow_panel::{FlowPanel, OnJump};
 use self::heatmap_panel::HeatMapPanel;
 use self::log_panel::{JUMP_WAIT, LogPanel, LogView};
 use self::mic_panel::MicPanel;
+use self::mic_stream_panel::MicStreamPanel;
 use self::radio_panel::RadioPanel;
 use self::receiving_panel::ReceivingPanel;
-use self::shared::{DiagShared, observe_core_time, record_sharing, shared, update_shared};
+use self::shared::{DiagShared, finding_row, observe_core_time, record_sharing, shared, update_shared};
 use self::sharing_panel::SharingPanel;
 use self::stream_panel::StreamPanel;
 use crate::app::{self, NoticeKind};
@@ -75,6 +77,7 @@ const APP_PING: &str = "app_ping";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Stream,
+    MicStream,
     Analysis,
     Radio,
     HeatMap,
@@ -182,6 +185,7 @@ impl Diagnostics {
         }
         if let Some(name) = requested.map(str::to_owned).or_else(crate::demo::diag_tab) {
             let tab = match name.as_str() {
+                "mic_stream" => Tab::MicStream,
                 "analysis" => Tab::Analysis,
                 "radio" => Tab::Radio,
                 "heatmap" => Tab::HeatMap,
@@ -250,6 +254,7 @@ impl Diagnostics {
         self.tab = tab;
         self.panel = match tab {
             Tab::Stream => cx.new(|cx| StreamPanel::new(window, cx)).into(),
+            Tab::MicStream => cx.new(|cx| MicStreamPanel::new(window, cx)).into(),
             Tab::Analysis => cx.new(|cx| AnalysisPanel::new(window, cx)).into(),
             Tab::Radio => cx.new(|cx| RadioPanel::new(window, cx)).into(),
             Tab::HeatMap => cx.new(|cx| HeatMapPanel::new(window, cx)).into(),
@@ -328,6 +333,7 @@ impl Diagnostics {
     fn analyze_with_ai(&self, window: &mut Window, cx: &mut Context<Self>) {
         let (tab_id, tab_key) = match self.tab {
             Tab::Stream => ("stream", "quality.section_stream"),
+            Tab::MicStream => ("mic_stream", "ui.diag.tab_mic_stream"),
             Tab::Analysis => ("analysis", "ui.diag.tab_analysis"),
             Tab::Radio => ("radio", "ui.diag.tab_radio"),
             Tab::HeatMap => ("heatmap", "ui.diag.tab_heatmap"),
@@ -572,79 +578,6 @@ impl Diagnostics {
                     .into_any_element()
             });
 
-        let finding_row = |f: &Finding| {
-            let (row_icon, title_color, border_color, badge_text) = match f.severity {
-                IssueSeverity::Bad => (IconName::ErrorCircle, p.bad_text, p.bad_line, t!("perf.penalty", f.penalty())),
-                IssueSeverity::Warn => (IconName::Warning, p.warn_text, p.warn_line, t!("perf.penalty", f.penalty())),
-                IssueSeverity::Info => (IconName::Info, p.text_2, p.border, t("perf.info_badge")),
-            };
-            let badge_bg = if f.penalty() > 0 { theme::mix(p.surface_2, title_color, 0.16) } else { p.surface_3 };
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme::S1)
-                .px(theme::S3)
-                .py(theme::S2)
-                .bg(p.surface_2)
-                .border_1()
-                .border_color(border_color)
-                .rounded(theme::RADIUS)
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_x(theme::S3)
-                        .gap_y(theme::S1)
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap(theme::S2)
-                                .min_w_0()
-                                .child(div().flex_none().text_color(title_color).child(icon(row_icon).small()))
-                                .child(
-                                    div()
-                                        .text_size(theme::FS_SMALL)
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(title_color)
-                                        .child(ui::text(t(f.key))),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(theme::FS_SMALL)
-                                        .text_color(p.text_2)
-                                        .child(ui::mono(f.value.clone())),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .px(px(6.))
-                                .py(px(1.))
-                                .rounded(theme::RADIUS)
-                                .bg(badge_bg)
-                                .text_size(theme::FS_SMALL)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(title_color)
-                                .child(ui::text(badge_text)),
-                        ),
-                )
-                .child(
-                    div()
-                        .id(f.cause_key)
-                        .role(Role::Group)
-                        .aria_label(t(f.cause_key))
-                        .min_w_0()
-                        .text_size(theme::FS_SMALL)
-                        .text_color(if f.penalty() > 0 { p.text_2 } else { p.text_3 })
-                        .child(ui::text(t(f.cause_key)))
-                        .test_support(),
-                )
-        };
-
         let mut card = ui::card(cx)
             .id("perf-card")
             .role(Role::Group)
@@ -668,7 +601,7 @@ impl Diagnostics {
                             .text_color(p.text_2)
                             .child(ui::text(t("perf.reasons_below_100"))),
                     )
-                    .children(breakdown.issues.iter().map(finding_row))
+                    .children(breakdown.issues.iter().map(|f| finding_row(f, cx)))
                     .test_support(),
             );
         }
@@ -684,7 +617,7 @@ impl Diagnostics {
                     .child(
                         div().text_size(theme::FS_SMALL).text_color(p.text_3).child(ui::text(t("perf.notes_heading"))),
                     )
-                    .children(breakdown.notes.iter().map(finding_row))
+                    .children(breakdown.notes.iter().map(|f| finding_row(f, cx)))
                     .test_support(),
             );
         }
@@ -953,6 +886,7 @@ impl Render for Diagnostics {
         let this = cx.entity().downgrade();
         let mut tabs = vec![
             Choice::new(Tab::Stream, t("quality.section_stream")).icon(IconName::Pulse),
+            Choice::new(Tab::MicStream, t("ui.diag.tab_mic_stream")).icon(IconName::Mic),
             Choice::new(Tab::Analysis, t("ui.diag.tab_analysis")).icon(IconName::Pulse),
             Choice::new(Tab::Radio, t("ui.diag.tab_radio")).icon(IconName::Bluetooth),
             Choice::new(Tab::HeatMap, t("ui.diag.tab_heatmap")).icon(IconName::Layer),
@@ -1127,7 +1061,7 @@ mod tests {
             snap["settings"]["developer_mode"] = json!(developer);
             let mut h = Harness::start(cx, snap);
             let (w, d) = h.open_sized(cx, (1000., 1200.), |window, cx| cx.new(|cx| Diagnostics::new(window, cx)));
-            for tab in [Tab::Radio, Tab::Capture, Tab::Stream] {
+            for tab in [Tab::Radio, Tab::Capture, Tab::Stream, Tab::MicStream] {
                 h.on(cx, w, |window, cx| d.update(cx, |d, cx| d.select(tab, window, cx)));
                 assert_eq!(cx.read(|cx| d.read(cx).tab), tab);
                 h.on(cx, w, |_, _| ());

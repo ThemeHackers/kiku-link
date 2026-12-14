@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use bt_host::HciCapture;
 use ipc::{
-    AclPacket, EncodeLoad, Event, IsoCounters, LinkCounters, LinkSample, LinkTotals, SinkSample, VoiceRxCounters,
+    AclPacket, EncodeLoad, Event, IsoCounters, LinkCounters, LinkSample, LinkTotals, MicRenderCounters, MicSample,
+    SinkSample, VoiceRxCounters,
 };
 use kikulink_core::{Service, ServiceOptions};
 
@@ -186,6 +187,81 @@ impl SampleCounters {
     }
 }
 
+/// Inputs for building a microphone telemetry slice (`VoiceRxCounters` + `MicSample`).
+#[derive(Debug, Clone)]
+struct MicProbe {
+    status: ipc::VoiceStatus,
+    le_rx: Option<pipeline::le_rx::MicCounters>,
+    level: Option<pipeline::mic_monitor::MicLevelWindow>,
+    render: Option<kikulink_core::RenderStats>,
+}
+
+fn mic_sample(
+    probe: Option<&MicProbe>,
+    stats: &bt_host::LinkStats,
+) -> (Option<VoiceRxCounters>, Option<Box<MicSample>>) {
+    let Some(p) = probe else {
+        return (None, None);
+    };
+    let is_le = p.status.link == "le";
+    let (packets, bad_packets, decoded_frames, concealed_frames, rx_overflow, late_sdus, jitter_resyncs, decode_errors) =
+        if is_le {
+            let c = p.le_rx.unwrap_or_default();
+            (
+                c.sdus,
+                c.late.saturating_add(c.errors),
+                c.decoded,
+                c.concealed,
+                0,
+                Some(c.late),
+                Some(c.resyncs),
+                Some(c.errors),
+            )
+        } else {
+            (
+                stats.voice_rx_packets.load(Ordering::Relaxed),
+                stats.voice_rx_bad.load(Ordering::Relaxed),
+                stats.voice_rx_decoded.load(Ordering::Relaxed),
+                stats.voice_rx_concealed.load(Ordering::Relaxed),
+                stats.voice_rx_overflow.load(Ordering::Relaxed),
+                None,
+                None,
+                None,
+            )
+        };
+    let vr_packets = if is_le { packets.max(decoded_frames.saturating_add(concealed_frames)) } else { packets };
+    let voice_rx = Some(VoiceRxCounters { packets: vr_packets, bad: bad_packets, concealed: concealed_frames });
+    let render_queued_ms =
+        p.render.filter(|_| p.status.rate > 0).map(|r| (r.queued as f64 * 1000.0) / f64::from(p.status.rate));
+    let render = p.render.map(|r| MicRenderCounters {
+        frames_written: r.frames_written,
+        silence_frames: r.silence_frames,
+        underruns: r.underruns,
+        overflow: r.overflow,
+        drift_dropped: r.dropped,
+        drift_duplicated: r.duplicated,
+    });
+    let sample = MicSample {
+        link: p.status.link.clone(),
+        codec: p.status.codec.clone(),
+        rate: p.status.rate,
+        packets,
+        bad_packets,
+        decoded_frames,
+        concealed_frames,
+        rx_overflow,
+        late_sdus,
+        jitter_resyncs,
+        decode_errors,
+        peak_db: p.level.map(|l| l.peak_db),
+        rms_db: p.level.map(|l| l.rms_db),
+        clipped_samples: p.level.map_or(0, |l| l.clipped),
+        render_queued_ms,
+        render,
+    };
+    (voice_rx, Some(Box::new(sample)))
+}
+
 /// A link sample from the counters now and those of the last sample; `le`:
 /// an LE Audio stream's counters (the rates are its SDUs', drops its sets
 /// dropped and send errors, the A2DP media figures 0 / None);
@@ -193,6 +269,7 @@ impl SampleCounters {
 /// figures are its SCO payloads, and what only an ACL stream has (airtime,
 /// the send queue, the adapter's backlog, the A2DP encoder, the device's
 /// delay) is None
+#[allow(clippy::too_many_arguments)]
 fn link_sample(
     time_ms: u64,
     stats: &bt_host::LinkStats,
@@ -201,6 +278,7 @@ fn link_sample(
     source_rate: u32,
     le: Option<LeSending>,
     voice: bool,
+    mic: Option<&MicProbe>,
 ) -> (LinkSample, SampleCounters) {
     let iso = le.as_ref().map(|(cis, s)| iso_counters(*cis, s));
     let le_sent = le.as_ref().map(|(_, s)| (s.bytes_sent, s.sdus_sent));
@@ -241,6 +319,7 @@ fn link_sample(
     // stream sends
     let backlog = stats.controller_backlog_peak.take();
     let a2dp = iso.is_none() && source_rate > 0 && !voice;
+    let (voice_rx, mic) = mic_sample(mic, stats);
     let sample = LinkSample {
         time_ms,
         rssi: radio.rssi,
@@ -278,11 +357,8 @@ fn link_sample(
         capture_discontinuities: Some(since.capture_discontinuities),
         capture_lost: Some(since.capture_lost),
         voice: voice.then_some(true),
-        voice_rx: voice.then(|| VoiceRxCounters {
-            packets: stats.voice_rx_packets.load(Ordering::Relaxed),
-            bad: stats.voice_rx_bad.load(Ordering::Relaxed),
-            concealed: stats.voice_rx_concealed.load(Ordering::Relaxed),
-        }),
+        voice_rx,
+        mic,
         sink: None,
     };
     (sample, SampleCounters { at: now, totals: total, acl_packets, encode: encode_totals, le_sent })
@@ -395,16 +471,34 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
         if sink.is_none() {
             last_sink = None;
         }
-        let (source_rate, le_cis, voice) = state.with_snapshot(|s| match (&s.stream.state, &s.stream.info) {
-            (ipc::StreamState::Streaming, Some(i)) => {
-                let call = s.stream.voice.as_ref().filter(|v| v.link == "hfp");
-                // The uplink captures at the call link's rate
-                (call.map_or(i.source_sample_rate, |v| v.rate), i.le.as_ref().map(|l| l.cis), call.is_some())
-            }
-            _ => (0, None, false),
-        });
+        let (source_rate, le_cis, voice, voice_status) =
+            state.with_snapshot(|s| match (&s.stream.state, &s.stream.info) {
+                (ipc::StreamState::Streaming, Some(i)) => {
+                    let call = s.stream.voice.as_ref().filter(|v| v.link == "hfp");
+                    // The uplink captures at the call link's rate
+                    (
+                        call.map_or(i.source_sample_rate, |v| v.rate),
+                        i.le.as_ref().map(|l| l.cis),
+                        call.is_some(),
+                        s.stream.voice.clone(),
+                    )
+                }
+                _ => (0, None, false, None),
+            });
         // LE Audio (experimental): the sender's counters
         let le = le_cis.and_then(|cis| state.service.host().map(|h| (cis, h.le_stream_stats())));
+        let mic_probe = if last_link.is_none() {
+            pipeline::mic_monitor::clear_level_window();
+            None
+        } else {
+            let level = pipeline::mic_monitor::take_level_window();
+            voice_status.map(|status| MicProbe {
+                le_rx: (status.link == "le").then(pipeline::le_rx::running_counters).flatten(),
+                render: state.service.mic_render_stats(),
+                level,
+                status,
+            })
+        };
         // A new subscription: no rate without the last counters, and a 0 would
         // show as a dip in the charts
         if last_link.is_none() {
@@ -414,7 +508,8 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
             continue;
         }
         let time_ms = state.started.elapsed().as_millis() as u64;
-        let (mut sample, counters) = link_sample(time_ms, &stats, last_link, now, source_rate, le, voice);
+        let (mut sample, counters) =
+            link_sample(time_ms, &stats, last_link, now, source_rate, le, voice, mic_probe.as_ref());
         last_link = Some(counters);
         sample.sink = sink;
         state.publish(Event::Link(sample));
@@ -1021,7 +1116,7 @@ mod tests {
         let stats = bt_host::LinkStats::default();
         let r = Ordering::Relaxed;
         let t0 = Instant::now();
-        let (first, total) = link_sample(0, &stats, None, t0, 48000, None, false);
+        let (first, total) = link_sample(0, &stats, None, t0, 48000, None, false, None);
         assert_eq!(first.packets_per_second, 0.0);
         assert!(first.acl_packet.is_none());
         assert_eq!(first.queue_capacity, Some(64));
@@ -1048,7 +1143,7 @@ mod tests {
         stats.capture_lost_frames.store(480 + 960, r);
         // 375 SBC frames (1 s at 48 kHz) took 15 ms, the longest 120 us
         stats.encode.add(375, 15_000_000, 1_000_000_000, 120_000);
-        let (s, _) = link_sample(1000, &stats, Some(total), t0 + Duration::from_secs(1), 48000, None, false);
+        let (s, _) = link_sample(1000, &stats, Some(total), t0 + Duration::from_secs(1), 48000, None, false, None);
         assert!((s.packets_per_second - 120.0).abs() < 1e-6);
         assert_eq!(s.acl_packet, Some(AclPacket { name: "3-DH5".into(), slots: 6, from_features: Some(false) }));
         assert_eq!(s.controller_backlog, Some(12));
@@ -1126,11 +1221,12 @@ mod tests {
             ..Default::default()
         };
         let earlier = bt_host::LeStreamStats { sdus_sent: 1800, bytes_sent: 279000, ..le };
-        let (_, total) = link_sample(0, &stats, None, t0, 48000, Some((2, earlier)), false);
+        let (_, total) = link_sample(0, &stats, None, t0, 48000, Some((2, earlier)), false, None);
         stats.packets_sent.store(120, r);
         stats.bytes_sent.store(120 * 1005, r);
         stats.queue_depth.store(5, r);
-        let (s, _) = link_sample(1000, &stats, Some(total), t0 + Duration::from_secs(1), 48000, Some((2, le)), false);
+        let (s, _) =
+            link_sample(1000, &stats, Some(total), t0 + Duration::from_secs(1), 48000, Some((2, le)), false, None);
         assert_eq!(
             s.iso,
             Some(IsoCounters {
@@ -1151,5 +1247,72 @@ mod tests {
         assert!(s.acl_packet.is_none() && s.queue_capacity.is_none());
         assert!(s.controller_backlog.is_none());
         assert_eq!(s.source_rate, Some(48000));
+    }
+
+    #[test]
+    fn mic_samples_cover_hfp_and_le_audio() {
+        let stats = bt_host::LinkStats::default();
+        let r = Ordering::Relaxed;
+        stats.voice_rx_packets.store(200, r);
+        stats.voice_rx_bad.store(4, r);
+        stats.voice_rx_decoded.store(196, r);
+        stats.voice_rx_concealed.store(3, r);
+        stats.voice_rx_overflow.store(12, r);
+        let hfp = MicProbe {
+            status: ipc::VoiceStatus { codec: "msbc".into(), link: "hfp".into(), rate: 16_000, ..Default::default() },
+            le_rx: None,
+            level: Some(pipeline::mic_monitor::MicLevelWindow {
+                peak_db: -6.0,
+                rms_db: -18.5,
+                clipped: 1,
+                samples: 4000,
+            }),
+            render: Some(kikulink_core::RenderStats {
+                frames_written: 16_000,
+                silence_frames: 640,
+                underruns: 1,
+                overflow: 2,
+                dropped: 5,
+                duplicated: 0,
+                queued: 640,
+                ratio_ppm: 0,
+            }),
+        };
+        let t0 = Instant::now();
+        let (s_hfp, _) = link_sample(1000, &stats, None, t0, 16_000, None, true, Some(&hfp));
+        let m_hfp = s_hfp.mic.as_ref().expect("hfp mic sample");
+        assert_eq!(m_hfp.link, "hfp");
+        assert_eq!(m_hfp.codec, "msbc");
+        assert_eq!(
+            (m_hfp.packets, m_hfp.bad_packets, m_hfp.decoded_frames, m_hfp.concealed_frames, m_hfp.rx_overflow),
+            (200, 4, 196, 3, 12)
+        );
+        assert_eq!((m_hfp.late_sdus, m_hfp.jitter_resyncs, m_hfp.decode_errors), (None, None, None));
+        assert_eq!((m_hfp.peak_db, m_hfp.rms_db, m_hfp.clipped_samples), (Some(-6.0), Some(-18.5), 1));
+        assert_eq!(m_hfp.render_queued_ms, Some(40.0));
+        assert_eq!(m_hfp.render.unwrap().underruns, 1);
+        assert_eq!(s_hfp.voice_rx, Some(VoiceRxCounters { packets: 200, bad: 4, concealed: 3 }));
+
+        let le_probe = MicProbe {
+            status: ipc::VoiceStatus { codec: "lc3".into(), link: "le".into(), rate: 32_000, ..Default::default() },
+            le_rx: Some(pipeline::le_rx::MicCounters {
+                sdus: 100,
+                decoded: 96,
+                concealed: 8,
+                late: 2,
+                resyncs: 1,
+                frames_out: 96,
+                errors: 1,
+            }),
+            level: None,
+            render: None,
+        };
+        let (s_le, _) = link_sample(1250, &stats, None, t0, 48_000, None, false, Some(&le_probe));
+        assert!(s_le.voice.is_none());
+        let m_le = s_le.mic.as_ref().expect("le mic sample");
+        assert_eq!(m_le.link, "le");
+        assert_eq!((m_le.packets, m_le.bad_packets, m_le.decoded_frames, m_le.concealed_frames), (100, 3, 96, 8));
+        assert_eq!((m_le.late_sdus, m_le.jitter_resyncs, m_le.decode_errors), (Some(2), Some(1), Some(1)));
+        assert_eq!(s_le.voice_rx, Some(VoiceRxCounters { packets: 104, bad: 3, concealed: 8 }));
     }
 }

@@ -6,15 +6,16 @@ use std::collections::VecDeque;
 
 use chrono::{Local, TimeZone};
 use ipc::{
-    LinkDetails, LinkMode, LinkRole, LinkSample, LinkTotals, LogLevel, MicTestState, RemoteChip, StreamState,
-    StreamStatus, VerboseState, VoiceStatus, WifiAccessPoint,
+    LinkDetails, LinkMode, LinkRole, LinkSample, LinkTotals, LogLevel, MicRenderCounters, MicSample, MicTestState,
+    RemoteChip, StreamState, StreamStatus, VerboseState, VoiceStatus, WifiAccessPoint,
 };
 
 use crate::codecs::{bitrate_note_key, codec_label_key};
+use crate::linkstats::percent;
 use crate::view::stream::voice_codec_name;
 
 use crate::i18n::t;
-use crate::series::{js_round, to_fixed};
+use crate::series::{GAP_MS, js_round, to_fixed};
 use crate::t;
 use crate::view::charts::Status;
 use crate::view::stream::{QUALITY_AIRTIME_MAX, QUALITY_DROP_SAMPLES, QUALITY_QUEUE_BACKLOG_MS};
@@ -980,6 +981,492 @@ pub fn mic_progress(s: &MicTestState) -> String {
     }
 }
 
+// ---- Mic stream tab --------------------------------------------------------
+
+/// Formats a dBFS level reading, treating <= -119.5 dBFS as silence.
+pub fn db_text(db: f64) -> String {
+    if !db.is_finite() {
+        return DASH.to_owned();
+    }
+    if db <= -119.5 {
+        return t("ui.diag.mic_level_silent");
+    }
+    format!("{} dBFS", to_fixed(db, 1))
+}
+
+/// Cumulative baseline of microphone counters saved by Reset (or session start).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MicBaseline {
+    pub packets: u64,
+    pub bad_packets: u64,
+    pub decoded_frames: u64,
+    pub concealed_frames: u64,
+    pub rx_overflow: u64,
+    pub late_sdus: u64,
+    pub jitter_resyncs: u64,
+    pub decode_errors: u64,
+    pub frames_written: u64,
+    pub silence_frames: u64,
+    pub underruns: u64,
+    pub render_overflow: u64,
+    pub drift_dropped: u64,
+    pub drift_duplicated: u64,
+    pub time_ms: u64,
+}
+
+impl MicBaseline {
+    fn from_sample(s: &LinkSample) -> Option<Self> {
+        let m = s.mic.as_deref()?;
+        let r = m.render.unwrap_or_default();
+        Some(Self {
+            packets: m.packets,
+            bad_packets: m.bad_packets,
+            decoded_frames: m.decoded_frames,
+            concealed_frames: m.concealed_frames,
+            rx_overflow: m.rx_overflow,
+            late_sdus: m.late_sdus.unwrap_or(0),
+            jitter_resyncs: m.jitter_resyncs.unwrap_or(0),
+            decode_errors: m.decode_errors.unwrap_or(0),
+            frames_written: r.frames_written,
+            silence_frames: r.silence_frames,
+            underruns: r.underruns,
+            render_overflow: r.overflow,
+            drift_dropped: r.drift_dropped,
+            drift_duplicated: r.drift_duplicated,
+            time_ms: s.time_ms,
+        })
+    }
+
+    fn is_monotonic_before(self, cur: &MicSample) -> bool {
+        let core_ok = cur.packets >= self.packets
+            && cur.bad_packets >= self.bad_packets
+            && cur.decoded_frames >= self.decoded_frames
+            && cur.concealed_frames >= self.concealed_frames
+            && cur.rx_overflow >= self.rx_overflow
+            && cur.late_sdus.unwrap_or(0) >= self.late_sdus
+            && cur.jitter_resyncs.unwrap_or(0) >= self.jitter_resyncs
+            && cur.decode_errors.unwrap_or(0) >= self.decode_errors;
+        if !core_ok {
+            return false;
+        }
+        match cur.render {
+            Some(r) => {
+                r.frames_written >= self.frames_written
+                    && r.silence_frames >= self.silence_frames
+                    && r.underruns >= self.underruns
+                    && r.overflow >= self.render_overflow
+                    && r.drift_dropped >= self.drift_dropped
+                    && r.drift_duplicated >= self.drift_duplicated
+            }
+            None => true,
+        }
+    }
+}
+
+/// Captures the current microphone counters as a Reset baseline.
+pub fn take_mic_baseline(s: Option<&LinkSample>) -> Option<MicBaseline> {
+    MicBaseline::from_sample(s?)
+}
+
+/// Returns the trailing contiguous slice of samples belonging to the latest
+/// active microphone run, stopping cleanly whenever mic goes `None` or a new
+/// stream/counter reset starts.
+pub fn trailing_mic_run(samples: &[LinkSample]) -> &[LinkSample] {
+    let Some(end_idx) = samples.iter().rposition(|s| s.mic.is_some()) else {
+        return &[];
+    };
+    let mut start = end_idx;
+    while start > 0 {
+        let Some(prev) = samples[start - 1].mic.as_deref() else { break };
+        let Some(cur) = samples[start].mic.as_deref() else { break };
+        if !mic_monotonic(prev, cur) {
+            break;
+        }
+        start -= 1;
+    }
+    &samples[start..=end_idx]
+}
+
+fn mic_monotonic(prev: &MicSample, cur: &MicSample) -> bool {
+    if prev.link != cur.link || cur.packets < prev.packets || cur.decoded_frames < prev.decoded_frames {
+        return false;
+    }
+    match (prev.render, cur.render) {
+        (Some(pr), Some(cr)) => cr.frames_written >= pr.frames_written && cr.underruns >= pr.underruns,
+        _ => true,
+    }
+}
+
+/// Computes per-second rates from consecutive microphone samples (breaking on gaps
+/// or counter restarts).
+pub fn mic_rate_series(samples: &[LinkSample], pick: impl Fn(&MicSample) -> Option<u64>) -> Vec<Option<f64>> {
+    samples
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let p = &samples[i.checked_sub(1)?];
+            let (xm, pm) = (x.mic.as_deref()?, p.mic.as_deref()?);
+            if !mic_monotonic(pm, xm) {
+                return None;
+            }
+            let dt = x.time_ms as i64 - p.time_ms as i64;
+            if dt <= 0 || dt > GAP_MS as i64 {
+                return None;
+            }
+            let now = pick(xm)?;
+            let prev = pick(pm)?;
+            let d = now.checked_sub(prev)?;
+            Some((d as f64 * 1000.0) / dt as f64)
+        })
+        .collect()
+}
+
+/// Computes per-sample non-negative integer deltas across consecutive mic
+/// samples (used for loss, PLC, jitter resync, underrun, and overflow charts).
+pub fn mic_delta_series(samples: &[LinkSample], pick: impl Fn(&MicSample) -> Option<u64>) -> Vec<Option<f64>> {
+    samples
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let xm = x.mic.as_deref()?;
+            let prev_idx = i.checked_sub(1)?;
+            let p = &samples[prev_idx];
+            let pm = p.mic.as_deref()?;
+            if !mic_monotonic(pm, xm) {
+                return None;
+            }
+            let now = pick(xm)?;
+            let prev = pick(pm)?;
+            now.checked_sub(prev).map(|d| d as f64)
+        })
+        .collect()
+}
+
+/// Cumulative microphone statistics since stream start or since Reset.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MicLossStats {
+    pub packets: u64,
+    pub bad_packets: u64,
+    pub bad_pct: f64,
+    pub decoded_frames: u64,
+    pub concealed_frames: u64,
+    pub conceal_pct: f64,
+    pub rx_overflow: u64,
+    pub late_sdus: Option<u64>,
+    pub jitter_resyncs: Option<u64>,
+    pub decode_errors: Option<u64>,
+    pub frames_written: Option<u64>,
+    pub silence_frames: Option<u64>,
+    pub silence_pct: Option<f64>,
+    pub underruns: Option<u64>,
+    pub render_overflow: Option<u64>,
+    pub drift_dropped: Option<u64>,
+    pub drift_duplicated: Option<u64>,
+    pub since_reset: bool,
+}
+
+/// Computes microphone statistics over the latest active run from either `reset`
+/// (if still valid) or the start of the active run.
+pub fn mic_loss_stats(samples: &[LinkSample], reset: Option<&MicBaseline>) -> Option<MicLossStats> {
+    let run = trailing_mic_run(samples);
+    let last_sample = run.last()?;
+    let cur = last_sample.mic.as_deref()?;
+    let (base, since_reset) = match reset {
+        Some(r) if r.is_monotonic_before(cur) => (*r, true),
+        _ => (MicBaseline::from_sample(run.first()?)?, false),
+    };
+    let packets = cur.packets.saturating_sub(base.packets);
+    let bad_packets = cur.bad_packets.saturating_sub(base.bad_packets);
+    let decoded_frames = cur.decoded_frames.saturating_sub(base.decoded_frames);
+    let concealed_frames = cur.concealed_frames.saturating_sub(base.concealed_frames);
+    let rx_overflow = cur.rx_overflow.saturating_sub(base.rx_overflow);
+    let total_frames = decoded_frames.saturating_add(concealed_frames);
+    let denom_packets = packets.max(total_frames);
+    let render = cur.render.map(|r| {
+        let frames_written = r.frames_written.saturating_sub(base.frames_written);
+        let silence_frames = r.silence_frames.saturating_sub(base.silence_frames);
+        let total_rendered = frames_written.saturating_add(silence_frames);
+        (
+            frames_written,
+            silence_frames,
+            (total_rendered > 0).then(|| percent(silence_frames as f64, total_rendered as f64)),
+            r.underruns.saturating_sub(base.underruns),
+            r.overflow.saturating_sub(base.render_overflow),
+            r.drift_dropped.saturating_sub(base.drift_dropped),
+            r.drift_duplicated.saturating_sub(base.drift_duplicated),
+        )
+    });
+    Some(MicLossStats {
+        packets,
+        bad_packets,
+        bad_pct: percent(bad_packets as f64, denom_packets as f64),
+        decoded_frames,
+        concealed_frames,
+        conceal_pct: percent(concealed_frames as f64, total_frames as f64),
+        rx_overflow,
+        late_sdus: cur.late_sdus.map(|v| v.saturating_sub(base.late_sdus)),
+        jitter_resyncs: cur.jitter_resyncs.map(|v| v.saturating_sub(base.jitter_resyncs)),
+        decode_errors: cur.decode_errors.map(|v| v.saturating_sub(base.decode_errors)),
+        frames_written: render.as_ref().map(|r| r.0),
+        silence_frames: render.as_ref().map(|r| r.1),
+        silence_pct: render.as_ref().and_then(|r| r.2),
+        underruns: render.as_ref().map(|r| r.3),
+        render_overflow: render.as_ref().map(|r| r.4),
+        drift_dropped: render.as_ref().map(|r| r.5),
+        drift_duplicated: render.as_ref().map(|r| r.6),
+        since_reset,
+    })
+}
+
+/// 60-second rolling numeric summary of microphone stream telemetry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MicPerformanceSummary {
+    pub link: String,
+    pub codec: String,
+    pub rate: u32,
+    pub packets: u64,
+    pub bad_packets: u64,
+    pub air_loss_pct: Option<f64>,
+    pub decoded_frames: u64,
+    pub concealed_frames: u64,
+    pub plc_pct: Option<f64>,
+    pub rx_overflow: u64,
+    pub late_sdus: Option<u64>,
+    pub jitter_resyncs: Option<u64>,
+    pub decode_errors: Option<u64>,
+    pub peak_db: Option<f64>,
+    pub avg_rms_db: Option<f64>,
+    pub clipped_samples: u64,
+    pub render_underruns: Option<u64>,
+    pub render_overflow: Option<u64>,
+    pub render_silence_pct: Option<f64>,
+    pub render_drift_dropped: Option<u64>,
+    pub render_drift_duplicated: Option<u64>,
+    pub render_queued_ms_p95: Option<f64>,
+}
+
+fn find_render_pair(window: &[LinkSample]) -> Option<(MicRenderCounters, MicRenderCounters)> {
+    let first = window.iter().find_map(|s| s.mic.as_deref().and_then(|m| m.render))?;
+    let last = window.iter().rev().find_map(|s| s.mic.as_deref().and_then(|m| m.render))?;
+    Some((first, last))
+}
+
+/// Summarizes the last 60 seconds of the active microphone run.
+pub fn mic_performance_summary(samples: &[LinkSample]) -> Option<MicPerformanceSummary> {
+    let run = trailing_mic_run(samples);
+    let last_sample = run.last()?;
+    let now = last_sample.mic.as_deref()?;
+    let start_ms = last_sample.time_ms.saturating_sub(60_000);
+    let idx = run.partition_point(|s| s.time_ms < start_ms);
+    let window = &run[idx..];
+    let first = window.first()?.mic.as_deref()?;
+
+    let packets = now.packets.saturating_sub(first.packets);
+    let bad_packets = now.bad_packets.saturating_sub(first.bad_packets);
+    let decoded_frames = now.decoded_frames.saturating_sub(first.decoded_frames);
+    let concealed_frames = now.concealed_frames.saturating_sub(first.concealed_frames);
+    let rx_overflow = now.rx_overflow.saturating_sub(first.rx_overflow);
+    let total_frames = decoded_frames.saturating_add(concealed_frames);
+    let denom_packets = packets.max(total_frames);
+    let air_loss_pct = (denom_packets > 0).then(|| percent(bad_packets as f64, denom_packets as f64));
+    let plc_pct = (total_frames > 0).then(|| percent(concealed_frames as f64, total_frames as f64));
+
+    let late_sdus = now.late_sdus.zip(first.late_sdus).map(|(n, b)| n.saturating_sub(b));
+    let jitter_resyncs = now.jitter_resyncs.zip(first.jitter_resyncs).map(|(n, b)| n.saturating_sub(b));
+    let decode_errors = now.decode_errors.zip(first.decode_errors).map(|(n, b)| n.saturating_sub(b));
+
+    let peak_db = window.iter().filter_map(|s| s.mic.as_deref()?.peak_db).filter(|v| v.is_finite()).reduce(f64::max);
+    let rms_vals: Vec<f64> =
+        window.iter().filter_map(|s| s.mic.as_deref()?.rms_db).filter(|v| v.is_finite() && *v > -119.5).collect();
+    let avg_rms_db = if rms_vals.is_empty() {
+        window.iter().filter_map(|s| s.mic.as_deref()?.rms_db).filter(|v| v.is_finite()).reduce(f64::max)
+    } else {
+        Some(rms_vals.iter().sum::<f64>() / rms_vals.len() as f64)
+    };
+    let clipped_samples: u64 = window.iter().filter_map(|s| s.mic.as_deref().map(|m| m.clipped_samples)).sum();
+
+    let (render_underruns, render_overflow, render_silence_pct, render_drift_dropped, render_drift_duplicated) =
+        match find_render_pair(window) {
+            Some((b, n)) => {
+                let written = n.frames_written.saturating_sub(b.frames_written);
+                let silence = n.silence_frames.saturating_sub(b.silence_frames);
+                let tot = written.saturating_add(silence);
+                (
+                    Some(n.underruns.saturating_sub(b.underruns)),
+                    Some(n.overflow.saturating_sub(b.overflow)),
+                    (tot > 0).then(|| percent(silence as f64, tot as f64)),
+                    Some(n.drift_dropped.saturating_sub(b.drift_dropped)),
+                    Some(n.drift_duplicated.saturating_sub(b.drift_duplicated)),
+                )
+            }
+            None => (None, None, None, None, None),
+        };
+    let mut queued: Vec<f64> =
+        window.iter().filter_map(|s| s.mic.as_deref()?.render_queued_ms).filter(|v| v.is_finite()).collect();
+    queued.sort_by(f64::total_cmp);
+    let render_queued_ms_p95 = (!queued.is_empty()).then(|| queued[(queued.len() * 95).div_ceil(100) - 1]);
+
+    Some(MicPerformanceSummary {
+        link: now.link.clone(),
+        codec: now.codec.clone(),
+        rate: now.rate,
+        packets,
+        bad_packets,
+        air_loss_pct,
+        decoded_frames,
+        concealed_frames,
+        plc_pct,
+        rx_overflow,
+        late_sdus,
+        jitter_resyncs,
+        decode_errors,
+        peak_db,
+        avg_rms_db,
+        clipped_samples,
+        render_underruns,
+        render_overflow,
+        render_silence_pct,
+        render_drift_dropped,
+        render_drift_duplicated,
+        render_queued_ms_p95,
+    })
+}
+
+/// Evaluates the trailing live microphone window (~3 s = `QUALITY_DROP_SAMPLES`)
+/// into scored findings for the separate Microphone Stream Quality score card.
+pub fn analyze_mic_performance(samples: &[LinkSample]) -> Vec<Finding> {
+    let run = trailing_mic_run(samples);
+    let Some(last) = run.last() else { return Vec::new() };
+    let Some(now) = last.mic.as_deref() else { return Vec::new() };
+    let start = run.len().saturating_sub(QUALITY_DROP_SAMPLES);
+    let slice = &run[start..];
+    let Some(before) = slice.first().and_then(|s| s.mic.as_deref()) else {
+        return Vec::new();
+    };
+
+    let mut findings = Vec::new();
+    let packets = now.packets.saturating_sub(before.packets);
+    let bad_packets = now.bad_packets.saturating_sub(before.bad_packets);
+    let decoded = now.decoded_frames.saturating_sub(before.decoded_frames);
+    let concealed = now.concealed_frames.saturating_sub(before.concealed_frames);
+    let total_frames = decoded.saturating_add(concealed);
+    let denom_packets = packets.max(total_frames);
+
+    if denom_packets >= 10 && bad_packets > 0 {
+        let pct = percent(bad_packets as f64, denom_packets as f64);
+        if pct > 5.0 {
+            findings.push(Finding {
+                severity: IssueSeverity::Bad,
+                key: "mic.perf.air_loss",
+                cause_key: "mic.perf.cause.air_loss",
+                value: pct_text(pct),
+            });
+        } else if pct > 1.0 {
+            findings.push(Finding {
+                severity: IssueSeverity::Warn,
+                key: "mic.perf.air_loss",
+                cause_key: "mic.perf.cause.air_loss",
+                value: pct_text(pct),
+            });
+        }
+    }
+
+    if total_frames >= 10 && concealed > 0 {
+        let pct = percent(concealed as f64, total_frames as f64);
+        if pct > 5.0 {
+            findings.push(Finding {
+                severity: IssueSeverity::Bad,
+                key: "mic.perf.plc_high",
+                cause_key: "mic.perf.cause.plc_high",
+                value: pct_text(pct),
+            });
+        } else if pct > 1.5 {
+            findings.push(Finding {
+                severity: IssueSeverity::Warn,
+                key: "mic.perf.plc_high",
+                cause_key: "mic.perf.cause.plc_high",
+                value: pct_text(pct),
+            });
+        }
+    }
+
+    let late = now.late_sdus.zip(before.late_sdus).map_or(0, |(n, b)| n.saturating_sub(b));
+    let resyncs = now.jitter_resyncs.zip(before.jitter_resyncs).map_or(0, |(n, b)| n.saturating_sub(b));
+    if resyncs > 0 || late > 3 {
+        let sev = if resyncs >= 3 { IssueSeverity::Bad } else { IssueSeverity::Warn };
+        findings.push(Finding {
+            severity: sev,
+            key: "mic.perf.jitter_late",
+            cause_key: "mic.perf.cause.jitter_late",
+            value: if resyncs > 0 {
+                t!("ui.diag.mic_jitter_value", late, resyncs)
+            } else {
+                t!("ui.diag.mic_late_value", late)
+            },
+        });
+    }
+
+    let decode_err = now.decode_errors.zip(before.decode_errors).map_or(0, |(n, b)| n.saturating_sub(b));
+    if decode_err > 0 {
+        findings.push(Finding {
+            severity: if decode_err > 3 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+            key: "mic.perf.decode_errors",
+            cause_key: "mic.perf.cause.decode_errors",
+            value: decode_err.to_string(),
+        });
+    }
+
+    let rx_overflow = now.rx_overflow.saturating_sub(before.rx_overflow);
+    let render_pair = find_render_pair(slice);
+    let render_overflow = render_pair.map_or(0, |(b, n)| n.overflow.saturating_sub(b.overflow));
+    let total_overflow = rx_overflow.saturating_add(render_overflow);
+    if total_overflow > 0 {
+        findings.push(Finding {
+            severity: if total_overflow > 1000 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+            key: "mic.perf.rx_overflow",
+            cause_key: "mic.perf.cause.rx_overflow",
+            value: total_overflow.to_string(),
+        });
+    }
+
+    let underruns = render_pair.map_or(0, |(b, n)| n.underruns.saturating_sub(b.underruns));
+    if underruns > 0 {
+        findings.push(Finding {
+            severity: if underruns >= 3 { IssueSeverity::Bad } else { IssueSeverity::Warn },
+            key: "mic.perf.render_underruns",
+            cause_key: "mic.perf.cause.render_underruns",
+            value: underruns.to_string(),
+        });
+    }
+
+    let clipped: u64 = slice.iter().filter_map(|s| s.mic.as_deref().map(|m| m.clipped_samples)).sum();
+    if clipped >= 5 {
+        findings.push(Finding {
+            severity: IssueSeverity::Warn,
+            key: "mic.perf.clipping",
+            cause_key: "mic.perf.cause.clipping",
+            value: clipped.to_string(),
+        });
+    }
+
+    let peaks: Vec<f64> = slice.iter().filter_map(|s| s.mic.as_deref()?.peak_db).filter(|v| v.is_finite()).collect();
+    if peaks.len() >= 4
+        && let Some(max_peak) = peaks.iter().copied().reduce(f64::max)
+        && max_peak <= -119.5
+        && total_frames >= 20
+    {
+        findings.push(Finding {
+            severity: IssueSeverity::Info,
+            key: "mic.perf.signal_silent",
+            cause_key: "mic.perf.cause.signal_silent",
+            value: db_text(max_peak),
+        });
+    }
+
+    findings.sort_by_key(|f| f.severity.sort_rank());
+    findings
+}
+
 // ---- Connection flow tab ------------------------------------------------------
 
 /// "+1.234 s" since the attempt started
@@ -1617,5 +2104,71 @@ mod tests {
         assert_eq!(ping.failures, 1);
         assert_eq!(ping_text(412), "412 µs");
         assert_eq!(ping_text(3_200), "3.2 ms");
+    }
+
+    #[test]
+    fn mic_stream_analysis_summarizes_and_scores_separate_from_playback() {
+        let mk = |time_ms: u64,
+                  packets: u64,
+                  bad_packets: u64,
+                  decoded_frames: u64,
+                  concealed_frames: u64,
+                  underruns: u64,
+                  clipped_samples: u64| LinkSample {
+            time_ms,
+            mic: Some(Box::new(MicSample {
+                link: "le".into(),
+                codec: "lc3".into(),
+                rate: 32_000,
+                packets,
+                bad_packets,
+                decoded_frames,
+                concealed_frames,
+                rx_overflow: 0,
+                late_sdus: Some(if packets > 100 { 5 } else { 0 }),
+                jitter_resyncs: Some(if packets > 100 { 1 } else { 0 }),
+                decode_errors: Some(0),
+                peak_db: Some(-8.5),
+                rms_db: Some(-22.0),
+                clipped_samples,
+                render_queued_ms: Some(40.0),
+                render: Some(MicRenderCounters {
+                    frames_written: packets * 320,
+                    silence_frames: underruns * 320,
+                    underruns,
+                    overflow: 0,
+                    drift_dropped: 10,
+                    drift_duplicated: 2,
+                }),
+            })),
+            ..Default::default()
+        };
+
+        let samples = vec![mk(10_000, 100, 0, 100, 0, 0, 0), mk(11_000, 200, 8, 185, 15, 2, 12)];
+        let loss = mic_loss_stats(&samples, None).unwrap();
+        assert!(!loss.since_reset);
+        assert_eq!((loss.packets, loss.bad_packets, loss.decoded_frames, loss.concealed_frames), (100, 8, 85, 15));
+        assert_eq!((loss.late_sdus, loss.jitter_resyncs, loss.underruns), (Some(5), Some(1), Some(2)));
+
+        let summary = mic_performance_summary(&samples).unwrap();
+        assert_eq!(summary.codec, "lc3");
+        assert!(summary.air_loss_pct.unwrap() > 7.0);
+        assert!(summary.plc_pct.unwrap() > 14.0);
+        assert_eq!(summary.clipped_samples, 12);
+        assert_eq!(summary.render_queued_ms_p95, Some(40.0));
+
+        let findings = analyze_mic_performance(&samples);
+        assert!(findings.iter().any(|f| f.key == "mic.perf.air_loss" && f.severity == IssueSeverity::Bad));
+        assert!(findings.iter().any(|f| f.key == "mic.perf.plc_high" && f.severity == IssueSeverity::Bad));
+        assert!(findings.iter().any(|f| f.key == "mic.perf.jitter_late" && f.severity == IssueSeverity::Warn));
+        assert!(findings.iter().any(|f| f.key == "mic.perf.render_underruns" && f.severity == IssueSeverity::Warn));
+        assert!(findings.iter().any(|f| f.key == "mic.perf.clipping" && f.severity == IssueSeverity::Warn));
+
+        // Reset baseline zeroes counters from this point on
+        let reset = take_mic_baseline(samples.last()).unwrap();
+        let after = vec![samples[0].clone(), samples[1].clone(), mk(12_000, 250, 8, 235, 15, 2, 0)];
+        let loss_reset = mic_loss_stats(&after, Some(&reset)).unwrap();
+        assert!(loss_reset.since_reset);
+        assert_eq!((loss_reset.packets, loss_reset.bad_packets, loss_reset.underruns), (50, 0, Some(0)));
     }
 }

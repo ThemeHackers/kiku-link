@@ -19,7 +19,10 @@ use crate::format::{know_name, mask_identifiers};
 use crate::heatmap::{RadarTracker, RoomHeatMap};
 use crate::i18n::english_text;
 use crate::radio::analyze_collisions;
-use crate::view::diagnostics::{analyze_performance, performance_breakdown};
+use crate::telemetry::MicTelemetryAssessment;
+use crate::view::diagnostics::{
+    MicPerformanceSummary, analyze_mic_performance, analyze_performance, mic_performance_summary, performance_breakdown,
+};
 use crate::view::measure_summary::{Edge, SummaryAcc, edge_text, hz_short};
 
 /// Default LM Studio local server URL
@@ -782,6 +785,14 @@ pub fn build_diagnostics_prompt(ctx: &DiagAiContext<'_>, lang: &str) -> PromptPa
         let _ = writeln!(report, "- No link samples yet (nothing streamed since the app started)");
     }
 
+    if let Some(mic) = mic_performance_summary(ctx.link_samples) {
+        let mic_findings = analyze_mic_performance(ctx.link_samples);
+        let mic_bd = performance_breakdown(&mic_findings);
+        let _ = writeln!(report, "\n## Microphone Stream Quality ({} {} @ {} Hz)", mic.link, mic.codec, mic.rate);
+        let _ = writeln!(report, "- Mic live score: {}/100 ({:?})", mic_bd.score, mic_bd.status);
+        write_mic_summary(&mut report, &mic);
+    }
+
     // 4. Radio / 2.4 GHz Interference & Wireless Guard
     let aps_slice = ctx.wifi_aps.unwrap_or(&[]);
     let collision = analyze_collisions(ctx.link_samples, aps_slice, ctx.wireless_audit, ctx.afh_policy);
@@ -1223,6 +1234,108 @@ pub fn build_telemetry_prompt(
     PromptPair { system, user: report }
 }
 
+fn write_mic_summary(report: &mut String, mic: &MicPerformanceSummary) {
+    let _ = writeln!(
+        report,
+        "- Air & decoder: {} pkts/SDUs | bad {}{} | decoded {} | PLC concealed {}{} | rx overflow {}",
+        mic.packets,
+        or_na(mic.air_loss_pct, "%", 1),
+        health_hint(mic.air_loss_pct, 1.0, 5.0, true),
+        mic.decoded_frames,
+        or_na(mic.plc_pct, "%", 1),
+        health_hint(mic.plc_pct, 1.5, 5.0, true),
+        mic.rx_overflow
+    );
+    if mic.late_sdus.is_some() || mic.jitter_resyncs.is_some() || mic.decode_errors.is_some() {
+        let _ = writeln!(
+            report,
+            "- LE Audio jitter buffer: late SDUs {} | resyncs {} | decode errors {}",
+            mic.late_sdus.unwrap_or(0),
+            mic.jitter_resyncs.unwrap_or(0),
+            mic.decode_errors.unwrap_or(0)
+        );
+    }
+    let _ = writeln!(
+        report,
+        "- Signal level: peak {} | avg RMS {} | clipped {} samples",
+        or_na(mic.peak_db, " dBFS", 1),
+        or_na(mic.avg_rms_db, " dBFS", 1),
+        mic.clipped_samples
+    );
+    if mic.render_underruns.is_some() || mic.render_queued_ms_p95.is_some() {
+        let _ = writeln!(
+            report,
+            "- Windows virtual mic render: underruns {} | overflow {} | silence {} | queue p95 {} | drift -{} / +{} frames",
+            mic.render_underruns.unwrap_or(0),
+            mic.render_overflow.unwrap_or(0),
+            or_na(mic.render_silence_pct, "%", 1),
+            or_na(mic.render_queued_ms_p95, " ms", 1),
+            mic.render_drift_dropped.unwrap_or(0),
+            mic.render_drift_duplicated.unwrap_or(0)
+        );
+    }
+}
+
+/// Builds a focused LM Studio prompt specifically for Microphone Stream Quality
+/// assessment (HFP or LE Audio uplink RF, PLC, jitter, signal clipping, and
+/// Windows virtual mic render health).
+pub fn build_mic_telemetry_prompt(
+    assessment: &MicTelemetryAssessment,
+    summary: Option<&MicPerformanceSummary>,
+    lang: &str,
+    mask: bool,
+) -> PromptPair {
+    let system = format!(
+        "You are a senior Bluetooth voice/headset-microphone audio engineer reviewing KikuLink mic telemetry.\n\
+         {}\n\
+         Rules:\n\
+         - Ground every claim in a measured value from the assessment. Never invent numbers.\n\
+         - Distinguish over-the-air Bluetooth packet/PLC loss vs LE jitter vs Windows virtual mic render underruns/overflow vs gain clipping.\n\
+         - Recommend exact KikuLink controls (Headset mode, Call codec, Mic Processing pre-gain/NS, AFH policy, Wireless Guard, VB-Cable).\n\
+         - Keep it tight and actionable (220-400 words).\n\
+         Structure the answer in Markdown with:\n\
+         ## Verdict\n\
+         ## Findings\n\
+         ## Ranked causes\n\
+         ## Fix plan",
+        crate::ai::language_instruction(lang)
+    );
+    let mut report = String::with_capacity(1536);
+    let _ = writeln!(
+        report,
+        "Microphone stream health: {} ({}) | transport {} {} @ {} Hz",
+        assessment.health.label(),
+        assessment.summary,
+        assessment.link,
+        assessment.codec,
+        assessment.rate
+    );
+    if let Some(m) = summary {
+        let _ = writeln!(report, "\n## 60s Microphone Telemetry");
+        write_mic_summary(&mut report, m);
+    }
+    if assessment.findings.is_empty() {
+        let _ = writeln!(report, "\n## Findings\n- None above warn thresholds.");
+    } else {
+        let _ = writeln!(report, "\n## Findings");
+        for f in &assessment.findings {
+            let sev = if f.severity == crate::telemetry::IssueSeverity::Bad { "BAD" } else { "WARN" };
+            let _ = writeln!(
+                report,
+                "- [{sev}] {} ({}): {}. Fix: {}",
+                english_text(&Msg::new(f.key)),
+                english_text(&Msg::new(f.cause_key)),
+                f.value,
+                f.fix
+            );
+        }
+    }
+    if mask {
+        report = crate::format::mask_identifiers(&report);
+    }
+    PromptPair { system, user: report }
+}
+
 /// Extracts Equalizer APO filter bands and trailing explanatory notes from an
 /// LM Studio reply.
 pub fn extract_ai_eq_bands(reply: &str) -> Result<AiEqResult, EqImportError> {
@@ -1596,5 +1709,68 @@ Filter 4: ON HSC Fc 10000 Hz Gain -1.5 dB Q 0.71
         // Keep the prompt small enough for any local model's context window
         assert!(p.system.len() < 4_000, "system prompt {} chars", p.system.len());
         assert!(p.user.len() < 8_000, "user prompt {} chars", p.user.len());
+    }
+
+    #[test]
+    fn mic_telemetry_prompt_reports_signal_and_render_counters() {
+        let mut s0 = stats_sample(10_000, 55, 10, 0.2);
+        let mut s1 = stats_sample(20_000, 55, 10, 0.2);
+        s0.mic = Some(Box::new(ipc::MicSample {
+            link: "hfp".into(),
+            codec: "msbc".into(),
+            rate: 16_000,
+            packets: 100,
+            bad_packets: 0,
+            decoded_frames: 100,
+            concealed_frames: 0,
+            rx_overflow: 0,
+            late_sdus: None,
+            jitter_resyncs: None,
+            decode_errors: None,
+            peak_db: Some(-10.0),
+            rms_db: Some(-20.0),
+            clipped_samples: 0,
+            render_queued_ms: Some(40.0),
+            render: Some(ipc::MicRenderCounters {
+                frames_written: 16_000,
+                silence_frames: 0,
+                underruns: 0,
+                overflow: 0,
+                drift_dropped: 0,
+                drift_duplicated: 0,
+            }),
+        }));
+        s1.mic = Some(Box::new(ipc::MicSample {
+            link: "hfp".into(),
+            codec: "msbc".into(),
+            rate: 16_000,
+            packets: 300,
+            bad_packets: 14,
+            decoded_frames: 280,
+            concealed_frames: 20,
+            rx_overflow: 0,
+            late_sdus: None,
+            jitter_resyncs: None,
+            decode_errors: None,
+            peak_db: Some(-1.0),
+            rms_db: Some(-16.0),
+            clipped_samples: 8,
+            render_queued_ms: Some(30.0),
+            render: Some(ipc::MicRenderCounters {
+                frames_written: 48_000,
+                silence_frames: 640,
+                underruns: 3,
+                overflow: 0,
+                drift_dropped: 4,
+                drift_duplicated: 1,
+            }),
+        }));
+        let samples = vec![s0, s1];
+        let assess = crate::telemetry::assess_mic(&samples).unwrap();
+        let summary = crate::view::diagnostics::mic_performance_summary(&samples);
+        let prompt = build_mic_telemetry_prompt(&assess, summary.as_ref(), "th", true);
+        assert!(prompt.system.contains("ภาษาไทย"));
+        assert!(prompt.user.contains("underruns 3"));
+        assert!(prompt.user.contains("clipped 8 samples"));
     }
 }

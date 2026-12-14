@@ -12,9 +12,9 @@ use tokio::sync::mpsc as async_mpsc;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
-    DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_SYSTEMBACKDROP_TYPE,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
-    DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DwmSetWindowAttribute,
+    DWMWA_CAPTION_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS,
+    DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DWMWCP_ROUND, DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, CreateRoundRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
@@ -35,20 +35,20 @@ use windows::Win32::UI::Shell::{
     RemoveWindowSubclass, SHQueryUserNotificationState, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ANIMATIONINFO, BringWindowToTop, CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetClientRect,
-    GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST,
-    IsIconic, IsWindowVisible, IsZoomed, MINMAXINFO, MSG, OBJID_WINDOW, PBT_APMPOWERSTATUSCHANGE,
-    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    SPI_GETANIMATION, SPI_GETHIGHCONTRAST, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    ANIMATIONINFO, ASFW_ANY, AllowSetForegroundWindow, BringWindowToTop, CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EnumWindows, GWL_EXSTYLE, GWL_STYLE,
+    GetClassNameW, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed, MINMAXINFO, MSG, OBJID_WINDOW,
+    PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PM_NOREMOVE, PeekMessageW,
+    PostThreadMessageW, SPI_GETANIMATION, SPI_GETHIGHCONTRAST, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW,
+    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY,
-    WM_POWERBROADCAST, WM_QUIT, WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
-    WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
-    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    SetWindowPos, ShowWindow, SwitchToThisWindow, SystemParametersInfoW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCALCSIZE,
+    WM_NCDESTROY, WM_POWERBROADCAST, WM_QUIT, WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE, WS_BORDER, WS_CAPTION,
+    WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_STATICEDGE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
+    WS_THICKFRAME, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{BOOL, w};
 
@@ -1049,18 +1049,35 @@ pub fn bring_to_front(hwnd: isize) -> bool {
     // The input queues are joined only for the calls in between and detached
     // again before returning.
     unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
         let _ = ShowWindow(h, if IsIconic(h).as_bool() { SW_RESTORE } else { SW_SHOW });
         if SetForegroundWindow(h).as_bool() && GetForegroundWindow() == h {
             return true;
         }
         let fg_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let target_thread = GetWindowThreadProcessId(h, None);
         let own = GetCurrentThreadId();
-        let joined = fg_thread != 0 && fg_thread != own && AttachThreadInput(own, fg_thread, true).as_bool();
+        let joined_fg = fg_thread != 0 && fg_thread != own && AttachThreadInput(own, fg_thread, true).as_bool();
+        let joined_target = target_thread != 0
+            && target_thread != own
+            && target_thread != fg_thread
+            && AttachThreadInput(own, target_thread, true).as_bool();
         let _ = BringWindowToTop(h);
         let _ = SetForegroundWindow(h);
-        if joined {
+        if joined_target {
+            let _ = AttachThreadInput(own, target_thread, false);
+        }
+        if joined_fg {
             let _ = AttachThreadInput(own, fg_thread, false);
         }
+        if GetForegroundWindow() == h {
+            return true;
+        }
+        // Fallback when the caller stays non-activating (e.g. KikuLink Island):
+        // SwitchToThisWindow restores minimized windows and raises covered targets.
+        SwitchToThisWindow(h, true);
+        let _ = BringWindowToTop(h);
+        let _ = SetForegroundWindow(h);
         GetForegroundWindow() == h
     }
 }
@@ -1187,6 +1204,177 @@ unsafe extern "system" fn min_size_proc(
     result
 }
 
+fn exe_stem(value: &str) -> String {
+    let mut s = value.trim();
+    if let Some((pkg, _)) = s.split_once('!') {
+        s = pkg.split('_').next().unwrap_or(pkg);
+        if let Some((_, last)) = s.rsplit_once('.')
+            && !last.is_empty()
+        {
+            s = last;
+        }
+    } else {
+        let lower_raw = s.to_ascii_lowercase();
+        if lower_raw.starts_with("chrome._") {
+            return "chrome".to_owned();
+        }
+        if lower_raw.starts_with("msedge._") {
+            return "msedge".to_owned();
+        }
+    }
+    if let Some((_, tail)) = s.rsplit_once(['\\', '/']) {
+        s = tail;
+    }
+    let lower = s.to_ascii_lowercase();
+    lower.strip_suffix(".exe").unwrap_or(&lower).to_owned()
+}
+
+struct MediaWinCandidate<'a> {
+    title: &'a str,
+    exe: &'a str,
+    is_topmost: bool,
+    is_iconic: bool,
+    size_px: (i32, i32),
+}
+
+struct MediaWinSearch {
+    source_app: String,
+    player_name: String,
+    media_title: String,
+    own_pid: u32,
+    best: Option<(i32, isize)>,
+}
+
+fn score_media_window_candidate(cand: &MediaWinCandidate<'_>, search: &MediaWinSearch) -> i32 {
+    let wt_lower = cand.title.to_lowercase();
+    let we_stem = exe_stem(cand.exe);
+    let src_stem = exe_stem(&search.source_app);
+    let player_lower = search.player_name.trim().to_lowercase();
+    let is_uwp_host = we_stem == "applicationframehost";
+
+    let pip_phrase = wt_lower.contains("picture in picture")
+        || wt_lower.contains("picture-in-picture")
+        || wt_lower.contains("picture to picture")
+        || wt_lower.contains("mini player")
+        || wt_lower.contains("miniplayer")
+        || cand.title.contains("ภาพซ้อนภาพ");
+
+    let exe_match = (!is_uwp_host && !src_stem.is_empty() && !we_stem.is_empty() && we_stem == src_stem)
+        || (!is_uwp_host
+            && !player_lower.is_empty()
+            && !we_stem.is_empty()
+            && (player_lower.contains(&we_stem) || we_stem.contains(&player_lower)))
+        || (is_uwp_host && !player_lower.is_empty() && wt_lower.contains(&player_lower));
+
+    let clean_media = search.media_title.trim();
+    let mut title_match = false;
+    if clean_media.chars().count() >= 4 {
+        let m_lower = clean_media.to_lowercase();
+        let needle: String = m_lower.chars().take(18).collect();
+        let short_needle: String = m_lower.chars().take(12).collect();
+        if wt_lower.contains(&needle) || wt_lower.contains(&short_needle) || cand.title.contains(clean_media) {
+            title_match = true;
+        }
+    }
+
+    // Document PiP windows in Chrome/Edge carry the video title inside a compact topmost popup.
+    let compact_topmost_pip = cand.is_topmost
+        && !cand.is_iconic
+        && (exe_match || title_match)
+        && (160..=960).contains(&cand.size_px.0)
+        && (100..=680).contains(&cand.size_px.1);
+    let is_pip = pip_phrase || compact_topmost_pip;
+
+    if !is_pip && !exe_match && !title_match {
+        return 0;
+    }
+
+    let mut score = 0;
+    if exe_match {
+        score += 100;
+    }
+    if title_match {
+        score += 140;
+    }
+    if !cand.is_iconic {
+        score += 20;
+    }
+    if is_pip {
+        score += if exe_match { 260 } else { 200 };
+        if cand.is_topmost {
+            score += 40;
+        }
+    }
+    score
+}
+
+/// Restores and brings the playing media player or Picture-in-Picture window to front.
+pub fn focus_media_window(source_app: &str, player_name: &str, title: &str) -> bool {
+    unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` points to the stack-pinned `MediaWinSearch` inside `focus_media_window`.
+        let search = unsafe { &mut *(lparam.0 as *mut MediaWinSearch) };
+        // SAFETY: read-only window visibility, cloaked, bounds, and title queries on a valid `EnumWindows` handle.
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() {
+                return BOOL(1);
+            }
+            let iconic = IsIconic(hwnd).as_bool();
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut _,
+                std::mem::size_of::<u32>() as u32,
+            );
+            // Allow iconic UWP windows (cloaked + iconic) so minimized Store players still restore.
+            if cloaked != 0 && !iconic {
+                return BOOL(1);
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == 0 || pid == search.own_pid {
+                return BOOL(1);
+            }
+            let mut r = RECT::default();
+            let size_px =
+                if GetWindowRect(hwnd, &mut r).is_ok() { (r.right - r.left, r.bottom - r.top) } else { (0, 0) };
+            // Minimized windows report ~160x28 at (-32000,-32000), so never filter them out by height.
+            if !iconic && (size_px.0 < 100 || size_px.1 < 80) {
+                return BOOL(1);
+            }
+            let mut buf = [0u16; 256];
+            let len = GetWindowTextW(hwnd, &mut buf);
+            if len <= 0 {
+                return BOOL(1);
+            }
+            let win_title = String::from_utf16_lossy(&buf[..len as usize]);
+            let win_exe = crate::process::image_path(pid).unwrap_or_default();
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
+            let is_topmost = (ex & WS_EX_TOPMOST.0 as usize) != 0;
+            let cand = MediaWinCandidate { title: &win_title, exe: &win_exe, is_topmost, is_iconic: iconic, size_px };
+            let score = score_media_window_candidate(&cand, search);
+            if score > 0 && search.best.is_none_or(|(b, _)| score > b) {
+                search.best = Some((score, hwnd.0 as isize));
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut state = MediaWinSearch {
+        source_app: source_app.to_owned(),
+        player_name: player_name.to_owned(),
+        media_title: title.to_owned(),
+        own_pid: std::process::id(),
+        best: None,
+    };
+    // SAFETY: `EnumWindows` runs synchronously with `state` alive on this stack frame.
+    let _ = unsafe { EnumWindows(Some(enum_cb), LPARAM(&mut state as *mut MediaWinSearch as isize)) };
+    match state.best {
+        Some((_, hwnd)) => bring_to_front(hwnd),
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1224,5 +1412,91 @@ mod tests {
         let _ = foreground_exe_cached();
         assert!(!foreground_belongs_to(0));
         let _ = foreground_belongs_to(std::process::id());
+    }
+
+    #[test]
+    fn media_window_scoring_prefers_pip_and_title_matches() {
+        let search = MediaWinSearch {
+            source_app: "Chrome".into(),
+            player_name: "Google Chrome".into(),
+            media_title: "Lofi Beats".into(),
+            own_pid: 0,
+            best: None,
+        };
+        let pwa_search = MediaWinSearch {
+            source_app: "Chrome._crx_agimnkijcaahngcdmfeangaknmldooml".into(),
+            player_name: "Google Chrome".into(),
+            media_title: "Lofi Beats".into(),
+            own_pid: 0,
+            best: None,
+        };
+        let chrome = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+        let pip = score_media_window_candidate(
+            &MediaWinCandidate {
+                title: "Picture in picture",
+                exe: chrome,
+                is_topmost: true,
+                is_iconic: false,
+                size_px: (420, 240),
+            },
+            &search,
+        );
+        let doc_pip = score_media_window_candidate(
+            &MediaWinCandidate {
+                title: "Lofi Beats - YouTube",
+                exe: chrome,
+                is_topmost: true,
+                is_iconic: false,
+                size_px: (480, 270),
+            },
+            &pwa_search,
+        );
+        let tab = score_media_window_candidate(
+            &MediaWinCandidate {
+                title: "Lofi Beats - YouTube - Google Chrome",
+                exe: chrome,
+                is_topmost: false,
+                is_iconic: false,
+                size_px: (1440, 900),
+            },
+            &search,
+        );
+        let minimized_tab = score_media_window_candidate(
+            &MediaWinCandidate {
+                title: "Lofi Beats - YouTube - Google Chrome",
+                exe: chrome,
+                is_topmost: false,
+                is_iconic: true,
+                size_px: (160, 28),
+            },
+            &search,
+        );
+        let wrong_tab = score_media_window_candidate(
+            &MediaWinCandidate {
+                title: "Inbox - Google Chrome",
+                exe: chrome,
+                is_topmost: false,
+                is_iconic: false,
+                size_px: (1440, 900),
+            },
+            &search,
+        );
+        let unrelated = score_media_window_candidate(
+            &MediaWinCandidate {
+                title: "Inbox",
+                exe: r"C:\Windows\notepad.exe",
+                is_topmost: false,
+                is_iconic: false,
+                size_px: (800, 600),
+            },
+            &search,
+        );
+        assert!(pip > tab);
+        assert!(doc_pip > tab);
+        assert!(tab > minimized_tab);
+        assert!(minimized_tab > wrong_tab);
+        assert!(wrong_tab > 0);
+        assert_eq!(unrelated, 0);
+        assert_eq!(exe_stem("Chrome._crx_agimnkijcaahngcdmfeangaknmldooml"), "chrome");
     }
 }

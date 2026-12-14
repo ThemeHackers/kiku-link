@@ -2,24 +2,29 @@
 //! and programmatic telemetry assessment (pipeline discontinuity & 2.4 GHz
 //! coexistence) plus focused LM Studio diagnosis.
 
-use gpui_kit::component::{Disableable as _, Sizable as _};
+use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
+    Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
-use ui_model::ai::build_telemetry_prompt;
+use ui_model::ai::{build_mic_telemetry_prompt, build_telemetry_prompt};
 use ui_model::i18n::t;
 use ui_model::linkstats::drops_per_sample;
 use ui_model::series::{capture_drops_per_sample, capture_lost_per_sample};
-use ui_model::telemetry::{self, IssueSeverity, TelemetryAssessment, TelemetryFinding, TelemetryHealth};
+use ui_model::telemetry::{
+    self, IssueSeverity, MicTelemetryAssessment, TelemetryAssessment, TelemetryHealth, assess_mic,
+};
 use ui_model::view::charts::Status;
 use ui_model::view::diagnostics::{
-    PerformanceSummary, capture_ms_text, count_text, ms_text, pct_text, performance_summary,
+    MicPerformanceSummary, PerformanceSummary, capture_ms_text, count_text, mic_performance_summary, ms_text, pct_text,
+    performance_summary,
 };
-use ui_model::view::stream::QUALITY_QUEUE_BACKLOG_MS;
+use ui_model::view::stream::{QUALITY_QUEUE_BACKLOG_MS, voice_codec_name};
 
-use super::shared::{DASH, Link, group, heading, link_charts, rows, shared, want_link};
+use super::shared::{
+    DASH, Link, group, heading, link_charts, rows, shared, telemetry_check_tile, telemetry_finding_row, want_link,
+};
 use crate::host::LmStudioRequest;
 use crate::theme::{self, ActivePalette as _};
 use crate::ui::ai;
@@ -50,112 +55,27 @@ impl AnalysisPanel {
         };
         ai::open_analysis_dialog(t("telemetry.ai_title"), Some(assessment.summary), req, window, cx);
     }
-}
 
-fn telemetry_check_tile(id: &'static str, label: String, detected: bool, severe: bool, cx: &App) -> impl IntoElement {
-    let p = *cx.palette();
-    let (status_key, status_icon, color, border) = if detected {
-        if severe {
-            ("telemetry.status.detected", IconName::ErrorCircle, p.bad_text, p.bad_line)
-        } else {
-            ("telemetry.status.detected", IconName::Warning, p.warn_text, p.warn_line)
-        }
-    } else {
-        ("telemetry.status.clear", IconName::CheckmarkCircle, p.good_text, p.border)
-    };
-    let status = t(status_key);
-    div()
-        .id(id)
-        .role(Role::Group)
-        .aria_label(format!("{label}: {status}"))
-        .flex_1()
-        .min_w(px(200.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(theme::S2)
-        .px(theme::S3)
-        .py(theme::S2)
-        .bg(p.surface_2)
-        .border_1()
-        .border_color(border)
-        .rounded(theme::RADIUS)
-        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(label)))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(theme::S1)
-                .text_size(theme::FS_SMALL)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color)
-                .child(div().flex_none().child(icon(status_icon).small()))
-                .child(ui::text(status)),
-        )
-        .test_support()
-}
-
-fn telemetry_finding_row(f: &TelemetryFinding, cx: &App) -> impl IntoElement {
-    let p = *cx.palette();
-    let (row_icon, title_color, border_color, badge_key) = match f.severity {
-        IssueSeverity::Bad => (IconName::ErrorCircle, p.bad_text, p.bad_line, "telemetry.severity.bad"),
-        IssueSeverity::Warn => (IconName::Warning, p.warn_text, p.warn_line, "telemetry.severity.warn"),
-    };
-    let badge_bg = theme::mix(p.surface_2, title_color, 0.16);
-    div()
-        .id(f.key)
-        .role(Role::Group)
-        .aria_label(t(f.key))
-        .flex()
-        .flex_col()
-        .gap(theme::S1)
-        .px(theme::S3)
-        .py(theme::S2)
-        .bg(p.surface_2)
-        .border_1()
-        .border_color(border_color)
-        .rounded(theme::RADIUS)
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_x(theme::S3)
-                .gap_y(theme::S1)
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(theme::S2)
-                        .min_w_0()
-                        .child(div().flex_none().text_color(title_color).child(icon(row_icon).small()))
-                        .child(
-                            div()
-                                .text_size(theme::FS_SMALL)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(title_color)
-                                .child(ui::text(t(f.key))),
-                        )
-                        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::mono(f.value.clone()))),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .px(px(6.))
-                        .py(px(1.))
-                        .rounded(theme::RADIUS)
-                        .bg(badge_bg)
-                        .text_size(theme::FS_SMALL)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(title_color)
-                        .child(ui::text(t(badge_key))),
-                ),
-        )
-        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(t(f.cause_key))))
-        .child(div().text_size(theme::FS_SMALL).text_color(p.text_3).child(ui::text(t(f.fix_key))))
-        .test_support()
+    fn diagnose_mic_telemetry(
+        &self,
+        assessment: MicTelemetryAssessment,
+        summary: Option<MicPerformanceSummary>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ai_cfg = ai::settings_config(cx);
+        let prompt = build_mic_telemetry_prompt(&assessment, summary.as_ref(), &ai_cfg.lang, shared(cx).mask);
+        let req = LmStudioRequest {
+            base_url: ai_cfg.base_url,
+            api_key: ai_cfg.api_key,
+            model: ai_cfg.model,
+            system: prompt.system,
+            user: prompt.user,
+            temperature: 0.2,
+            max_tokens: 2048,
+        };
+        ai::open_analysis_dialog(t("mic.telemetry.ai_title"), Some(assessment.summary), req, window, cx);
+    }
 }
 
 fn queue_status(ms: u32) -> Status {
@@ -436,11 +356,120 @@ impl Render for AnalysisPanel {
         let performance_note =
             div().text_size(theme::FS_SMALL).text_color(p.text_3).child(t("diag.analysis.synced_charts"));
 
+        let mic_card = assess_mic(&link.samples).map(|mic| {
+            let mic_summary = mic_performance_summary(&link.samples);
+            let (m_icon, m_color, m_border) = match mic.health {
+                TelemetryHealth::Healthy => (IconName::CheckmarkCircle, p.good_text, p.good_line),
+                TelemetryHealth::Degraded => (IconName::Warning, p.warn_text, p.warn_line),
+                TelemetryHealth::AtRisk => (IconName::ErrorCircle, p.bad_text, p.bad_line),
+            };
+            let air_severe = mic.findings.iter().any(|f| {
+                f.severity == IssueSeverity::Bad
+                    && matches!(
+                        f.key,
+                        "mic.telemetry.air_loss"
+                            | "mic.telemetry.plc"
+                            | "mic.telemetry.jitter"
+                            | "mic.telemetry.decode_errors"
+                    )
+            });
+            let render_severe = mic
+                .findings
+                .iter()
+                .any(|f| f.severity == IssueSeverity::Bad && matches!(f.key, "mic.telemetry.render_glitches"));
+            let mic_ai = mic.clone();
+            let mic_badge = t(mic.health.badge_key());
+            let codec_pill = format!("{} {} kHz", voice_codec_name(&mic.codec), mic.rate / 1000);
+            group(cx)
+                .id("mic-telemetry-card")
+                .role(Role::Group)
+                .aria_label(mic.summary.clone())
+                .border_color(m_border)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(theme::S2)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(theme::S2)
+                                .child(div().flex_none().text_color(m_color).child(icon(m_icon)))
+                                .child(heading(t("mic.telemetry.title")))
+                                .child(
+                                    div()
+                                        .id("mic-telemetry-health-badge")
+                                        .role(Role::Group)
+                                        .aria_label(mic_badge.clone())
+                                        .px(theme::S2)
+                                        .py(px(2.))
+                                        .rounded(theme::RADIUS)
+                                        .bg(theme::mix(p.surface, m_color, 0.14))
+                                        .text_size(theme::FS_SMALL)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(m_color)
+                                        .child(ui::text(mic_badge))
+                                        .test_support(),
+                                )
+                                .child(
+                                    div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(codec_pill)),
+                                ),
+                        )
+                        .child(
+                            ui::button("mic-telemetry-ai-analyze", t("mic.telemetry.ai_button"), ButtonKind::Default)
+                                .icon(icon(IconName::Beaker))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.diagnose_mic_telemetry(mic_ai.clone(), mic_summary.clone(), window, cx);
+                                })),
+                        ),
+                )
+                .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(mic.summary.clone())))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(theme::S2)
+                        .child(telemetry_check_tile(
+                            "mic-telemetry-air-status",
+                            t("mic.telemetry.check.air"),
+                            mic.air_jitter_issue,
+                            air_severe,
+                            cx,
+                        ))
+                        .child(telemetry_check_tile(
+                            "mic-telemetry-render-status",
+                            t("mic.telemetry.check.render"),
+                            mic.render_signal_issue,
+                            render_severe,
+                            cx,
+                        )),
+                )
+                .when(!mic.findings.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .id("mic-telemetry-findings")
+                            .role(Role::Group)
+                            .aria_label(t("mic.telemetry.title"))
+                            .flex()
+                            .flex_col()
+                            .gap(theme::S2)
+                            .children(mic.findings.iter().map(|f| telemetry_finding_row(f, cx)))
+                            .test_support(),
+                    )
+                })
+                .test_support()
+        });
+
         div()
             .flex()
             .flex_col()
             .gap(theme::S4)
             .child(telemetry_card)
+            .when_some(mic_card, |d, c| d.child(c))
             .child(summary_card)
             .child(performance_note)
             .child(link_charts(&link, &self.hover, charts))

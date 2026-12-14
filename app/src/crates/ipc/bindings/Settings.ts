@@ -81,6 +81,18 @@ island_exclude_capture: boolean,
  */
 island_media: boolean, 
 /**
+ * Large media expansion style on the island: "split" (macOS dual-wing) or "stage"
+ */
+island_media_layout: string, 
+/**
+ * Tint the island media card accent/glow dynamically from active album artwork
+ */
+island_media_artwork_tint: boolean, 
+/**
+ * Automatically expand into the large media card when active playback begins
+ */
+island_media_auto_expand: boolean, 
+/**
  * Make the island mouse-transparent (`WS_EX_TRANSPARENT`) when idle
  */
 island_click_through: boolean, 

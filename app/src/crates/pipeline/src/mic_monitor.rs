@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::io::{Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::convert::SampleType;
 
@@ -35,6 +35,76 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
 static RECORD: Mutex<Option<Recording>> = Mutex::new(None);
 /// A recording runs ([`RECORD`] holds one): [`tap`] takes the lock only then
 static RECORDING: AtomicBool = AtomicBool::new(false);
+
+/// Lock-free level and clipping readings across decoded mic frames since the
+/// last [`take_level_window`] poll (populated on every [`tap`] call for both
+/// Classic HFP and LE Audio microphones).
+static LEVEL_PEAK: AtomicU32 = AtomicU32::new(0);
+static LEVEL_SUM_SQ: AtomicU64 = AtomicU64::new(0);
+static LEVEL_SAMPLES: AtomicU64 = AtomicU64::new(0);
+static LEVEL_CLIPPED: AtomicU64 = AtomicU64::new(0);
+
+/// Decoded microphone signal summary over the last polling window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MicLevelWindow {
+    /// Peak level in dBFS (`-120.0 ..= 0.0`)
+    pub peak_db: f64,
+    /// RMS level in dBFS (`-120.0 ..= 0.0`)
+    pub rms_db: f64,
+    /// Number of samples at or near full scale (`|x| >= 32760`)
+    pub clipped: u64,
+    /// Total mono samples measured in this window
+    pub samples: u64,
+}
+
+fn pcm_to_dbfs(amplitude: f64) -> f64 {
+    if amplitude > 0.0 { (20.0 * (amplitude / 32_768.0).log10()).clamp(-120.0, 0.0) } else { -120.0 }
+}
+
+fn record_level_block(pcm: &[i16]) {
+    if pcm.is_empty() {
+        return;
+    }
+    let mut peak: u16 = 0;
+    let mut sum_sq: u64 = 0;
+    let mut clipped: u64 = 0;
+    for &s in pcm {
+        let abs = s.unsigned_abs();
+        peak = peak.max(abs);
+        if abs >= 32_760 {
+            clipped += 1;
+        }
+        let v = i64::from(s);
+        sum_sq = sum_sq.saturating_add((v * v) as u64);
+    }
+    LEVEL_PEAK.fetch_max(u32::from(peak), Ordering::Relaxed);
+    LEVEL_SUM_SQ.fetch_add(sum_sq, Ordering::Relaxed);
+    LEVEL_CLIPPED.fetch_add(clipped, Ordering::Relaxed);
+    LEVEL_SAMPLES.fetch_add(pcm.len() as u64, Ordering::Release);
+}
+
+/// Takes and resets the lock-free microphone level metrics accumulated since
+/// the last call; `None` if no microphone samples arrived in that window.
+pub fn take_level_window() -> Option<MicLevelWindow> {
+    let samples = LEVEL_SAMPLES.swap(0, Ordering::AcqRel);
+    let peak = LEVEL_PEAK.swap(0, Ordering::Relaxed);
+    let sum_sq = LEVEL_SUM_SQ.swap(0, Ordering::Relaxed);
+    let clipped = LEVEL_CLIPPED.swap(0, Ordering::Relaxed);
+    if samples == 0 {
+        return None;
+    }
+    let rms = (sum_sq as f64 / samples as f64).sqrt();
+    Some(MicLevelWindow { peak_db: pcm_to_dbfs(f64::from(peak)), rms_db: pcm_to_dbfs(rms), clipped, samples })
+}
+
+/// Drops any buffered level readings without constructing a window (e.g. before
+/// subscribing to a fresh stream).
+pub fn clear_level_window() {
+    LEVEL_SAMPLES.store(0, Ordering::Release);
+    LEVEL_PEAK.store(0, Ordering::Relaxed);
+    LEVEL_SUM_SQ.store(0, Ordering::Relaxed);
+    LEVEL_CLIPPED.store(0, Ordering::Relaxed);
+}
 
 fn factor(db: f32) -> f32 {
     10f32.powf(db / 20.0)
@@ -400,6 +470,7 @@ pub fn tap(rate: u32, pcm: &mut [i16]) {
             std::cell::RefCell::new(crate::measure::Keeper::new(crate::measure::Side::Mic));
     }
     KEEPER.with_borrow_mut(|k| k.keep_mono(rate, pcm));
+    record_level_block(pcm);
     if monitor().is_some() {
         QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push(rate, pcm, 1.0);
     }
@@ -581,5 +652,22 @@ mod tests {
     fn gain_steps_are_decibels() {
         assert!((factor(6.0) - 1.995).abs() < 0.01);
         assert!((factor(-12.0) - 0.251).abs() < 0.01);
+    }
+
+    #[test]
+    fn level_window_computes_dbfs_and_clipping() {
+        assert!((pcm_to_dbfs(32_768.0) - 0.0).abs() < 1e-6);
+        assert!((pcm_to_dbfs(16_384.0) + 6.0206).abs() < 0.01);
+        assert_eq!(pcm_to_dbfs(0.0), -120.0);
+
+        clear_level_window();
+        assert!(take_level_window().is_none());
+        let mut block = [16_384i16, -16_384, 32_767, -32_768];
+        record_level_block(&block);
+        tap(16_000, &mut block[..2]);
+        let w = take_level_window().expect("level window");
+        assert!(w.samples >= 4);
+        assert!((w.peak_db - 0.0).abs() < 0.01);
+        assert!(w.clipped >= 2);
     }
 }

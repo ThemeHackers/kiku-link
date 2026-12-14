@@ -491,6 +491,11 @@ impl LeMicPath {
         self.pipeline.as_ref().map(LeRxPipeline::stats).unwrap_or_default()
     }
 
+    /// Renderer counters for the active LE Audio microphone endpoint
+    pub fn render_stats(&self) -> Option<voice_link::RenderStats> {
+        self.output.as_ref().and_then(MicOutput::render_stats)
+    }
+
     /// Ends the decode thread, then the output (a WAV file is finished)
     pub fn stop(mut self) -> MicCounters {
         self.halt()
@@ -1403,6 +1408,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         }
         output_mute.tick(mutes_output);
         discontinuities.tick(audio.as_ref().map_or(0, LeAudioPath::discontinuities));
+        inner.set_mic_render_stats(mic.as_ref().and_then(LeMicPath::render_stats));
         if let Some(why) = mic.as_ref().and_then(LeMicPath::ended) {
             // The stream goes on without it until it is set up again
             tracing::warn!("LE Audio: the microphone output ended ({why}), streaming without it");

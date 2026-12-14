@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, Global, InteractiveElement as _, IntoElement,
-    MouseMoveEvent, ParentElement as _, Render, ScrollDelta, ScrollEvent, ScrollSource,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, ScrollSource,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance, WindowBounds,
     WindowKind, WindowOptions, div, point, px, size,
 };
@@ -42,6 +42,7 @@ fn hwnd(window: &Window) -> isize {
 /// figure and the status dots keep a gap between them instead of
 /// crowding into each other at the pill's right edge
 const ISLAND_WIDTH: f32 = 260.;
+const ISLAND_MEDIA_PILL_WIDTH: f32 = 304.;
 const ISLAND_HEIGHT: f32 = 36.;
 /// Base expanded card size (logical pixels).
 pub const ISLAND_EXPANDED_WIDTH: f32 = 312.;
@@ -51,8 +52,19 @@ pub const ISLAND_EXPANDED_HEIGHT: f32 = 188.;
 pub const ISLAND_BUDS_EXTRA_HEIGHT: f32 = 25.;
 /// Extra height when the earbuds' detail row under the strip is visible
 pub const ISLAND_DETAILS_EXTRA_HEIGHT: f32 = 42.;
-/// Extra height when the Windows SMTC Now Playing row is visible: 28 px pill + 7 px gap + breathing room.
-pub const ISLAND_MEDIA_EXTRA_HEIGHT: f32 = 36.;
+/// Extra height when the Windows SMTC clickable Media Card is visible: 52 px card + 8 px gap budget.
+pub const ISLAND_MEDIA_EXTRA_HEIGHT: f32 = 60.;
+/// Large macOS-style Full Media Stage dimensions (logical pixels).
+pub const ISLAND_MEDIA_STAGE_WIDTH: f32 = 508.;
+pub const ISLAND_MEDIA_STAGE_HEIGHT: f32 = 238.;
+/// Large macOS-style Dual-Wing Split dimensions (logical pixels).
+pub const ISLAND_MEDIA_SPLIT_WIDTH: f32 = 592.;
+pub const ISLAND_MEDIA_SPLIT_HEIGHT: f32 = 214.;
+/// Cadence for live timeline & equalizer animation while expanded and playing.
+const MEDIA_TICK_INTERVAL: Duration = Duration::from_millis(200);
+const MEDIA_TICK_REDUCED_MOTION_INTERVAL: Duration = Duration::from_millis(1000);
+/// Minimum interval between streamed volume IPC writes while dragging the volume slider.
+const VOLUME_DRAG_IPC_INTERVAL: Duration = Duration::from_millis(50);
 /// Transient volume HUD flash lifetime and scroll-wheel throttle.
 const VOLUME_FLASH_DURATION: Duration = Duration::from_millis(1400);
 const WHEEL_STEP_INTERVAL: Duration = Duration::from_millis(45);
@@ -102,9 +114,59 @@ const ISLAND_PEEK_TIME_MS: u64 = 2600;
 /// A flapping stream must not open the island every time
 const PEEK_COOLDOWN: Duration = Duration::from_secs(6);
 /// The card folds itself after this long with the pointer idle on it (moving
-/// the pointer over it restarts the count; dragging holds it open). The
-/// pointer leaving folds it sooner, as before.
+/// the pointer over it restarts the count; dragging holds it open). The pointer
+/// leaving folds it sooner while remembering the chosen media mode (`Stage`/`Split`).
 const ISLAND_AUTO_COLLAPSE_SECONDS: u64 = 4;
+
+/// Large macOS-style media expansion layout style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MediaLayout {
+    #[default]
+    Split,
+    Stage,
+}
+
+impl MediaLayout {
+    fn from_setting(raw: &str) -> Self {
+        if ipc::normalize_island_media_layout(raw) == ipc::ISLAND_MEDIA_LAYOUT_STAGE {
+            Self::Stage
+        } else {
+            Self::Split
+        }
+    }
+
+    fn as_setting(self) -> &'static str {
+        match self {
+            Self::Split => ipc::ISLAND_MEDIA_LAYOUT_SPLIT,
+            Self::Stage => ipc::ISLAND_MEDIA_LAYOUT_STAGE,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ScrubDrag {
+    duration_ms: u64,
+    bounds: Bounds<Pixels>,
+}
+
+#[derive(Clone, Copy)]
+struct VolumeDrag {
+    bounds: Bounds<Pixels>,
+}
+
+#[derive(Clone, Copy)]
+enum ControlDrag {
+    Scrubber(ScrubDrag),
+    Volume(VolumeDrag),
+    AppVolume(VolumeDrag),
+}
+
+/// Snap dock zone detected while dragging the Island within [`SNAP_DIST`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapZone {
+    TopCenter,
+    EdgeOrCorner,
+}
 
 // The island hangs from the top center of its screen: the anchor point
 // sits on the middle of its top edge (physical pixels), and it grows
@@ -162,6 +224,32 @@ struct Island {
     summoned_interactive: bool,
     /// The right-click menu card is showing (instead of the values)
     actions_open: bool,
+    /// Large macOS-style media view is active inside the expanded island
+    media_expanded: bool,
+    /// User's chosen large media layout (`Split` dual-wing vs `Stage`)
+    media_layout: MediaLayout,
+    /// Settings.island_media_artwork_tint: use vibrant cover color as media accent
+    media_artwork_tint: bool,
+    /// Settings.island_media_auto_expand: automatically open expanded media when playback starts
+    media_auto_expand: bool,
+    /// True after user explicitly closed expanded media for the current media stream
+    media_user_collapsed: bool,
+    /// Bottom volume bar inside expanded media targets Windows per-app mixer instead of AVRCP
+    app_mixer_mode: bool,
+    /// Currently chosen Windows mixer app key (`chrome.exe`, `Spotify.exe`, etc.)
+    selected_mixer_app: Option<String>,
+    /// Live media timeline / equalizer animation loop state
+    media_ticking: bool,
+    media_tick_seq: u64,
+    media_anim_phase: u64,
+    /// Active drag interaction inside media scrubber / volume track
+    control_drag: Option<ControlDrag>,
+    scrub_preview_ms: Option<u64>,
+    volume_preview: Option<u8>,
+    app_volume_preview: Option<(String, u8)>,
+    last_volume_ipc_at: Option<Instant>,
+    /// Snap target index (`0` = top center) currently within [`SNAP_DIST`] during drag
+    snap_preview: Option<usize>,
     /// Settings.island_peek
     peek_enabled: bool,
     /// Settings.island_always_on_top: stay above every app
@@ -243,14 +331,280 @@ pub fn is_expanded(cx: &App) -> bool {
     cx.try_global::<Island>().is_some_and(|i| i.expanded)
 }
 
-/// Whether the pointer is on the island (the card's hover-only lines)
-pub fn hovered(cx: &App) -> bool {
-    cx.try_global::<Island>().is_some_and(|i| i.hovered)
+/// Whether the expanded card is widened into the macOS-style Large Media view.
+pub fn is_media_expanded(cx: &App) -> bool {
+    cx.try_global::<Island>().is_some_and(|i| i.expanded && i.media_expanded)
+}
+
+/// Active large media layout (`Split` dual-wing vs `Stage`).
+pub fn media_layout(cx: &App) -> MediaLayout {
+    cx.try_global::<Island>().map(|i| i.media_layout).unwrap_or_default()
+}
+
+/// Frame counter advancing while expanded media is actively playing.
+pub fn media_anim_phase(cx: &App) -> u64 {
+    cx.try_global::<Island>().map(|i| i.media_anim_phase).unwrap_or(0)
+}
+
+/// Live preview timestamp while scrubbing the media timeline slider.
+pub fn scrub_preview_ms(cx: &App) -> Option<u64> {
+    cx.try_global::<Island>().and_then(|i| i.scrub_preview_ms)
+}
+
+/// Live AVRCP preview value (`0..=127`) while dragging the volume bar.
+pub fn volume_preview(cx: &App) -> Option<u8> {
+    cx.try_global::<Island>().and_then(|i| i.volume_preview)
+}
+
+/// Whether the expanded media slider targets per-app Windows mixer instead of headphone AVRCP.
+pub fn is_app_mixer_mode(cx: &App) -> bool {
+    cx.try_global::<Island>().is_some_and(|i| i.app_mixer_mode)
+}
+
+/// Selected Windows mixer app key (or `None` to auto-match active media player).
+pub fn selected_mixer_app(cx: &App) -> Option<String> {
+    cx.try_global::<Island>().and_then(|i| i.selected_mixer_app.clone())
+}
+
+/// Live Windows mixer volume preview (`(key, 0..=100)`) while dragging the app volume slider.
+pub fn app_volume_preview(cx: &App) -> Option<(String, u8)> {
+    cx.try_global::<Island>().and_then(|i| i.app_volume_preview.clone())
+}
+
+/// Snap zone highlight active while dragging within magnetic dock range.
+pub fn dragging_snap_zone(cx: &App) -> Option<SnapZone> {
+    let i = cx.try_global::<Island>()?;
+    if !i.dragging {
+        return None;
+    }
+    i.snap_preview.map(|idx| if idx == 0 { SnapZone::TopCenter } else { SnapZone::EdgeOrCorner })
+}
+
+/// Refreshes interaction timestamp so the expanded card stays open during clicks.
+pub fn touch_interaction(cx: &mut App) {
+    island(cx).expanded_at = Some(Instant::now());
+}
+
+/// Switches between the compact card (`false`) and large macOS-style media expansion (`true`).
+/// Once enabled, folding the Island back to the top pill preserves the chosen layout (`Stage` or
+/// `Split`) so hovering reopens directly into that view until the user clicks Collapse/Back.
+pub fn set_media_expanded(open: bool, cx: &mut App) {
+    let has_media = crate::view::has_media_strip(cx);
+    {
+        let i = island(cx);
+        i.apply_media_expanded(open, has_media);
+        i.media_user_collapsed = !open && has_media;
+    }
+    if open && has_media && island(cx).app_mixer_mode {
+        crate::state::refresh_mixer_apps(false, cx);
+    }
+    sync_click_through(cx);
+    sync_media_ticker(cx);
+    resize(cx);
+    refresh(cx);
+}
+
+/// Toggles expanded media volume bar between Bluetooth AVRCP and per-app Windows mixer.
+pub fn toggle_volume_target(cx: &mut App) {
+    let open_mixer = {
+        let i = island(cx);
+        i.app_mixer_mode = !i.app_mixer_mode;
+        i.app_volume_preview = None;
+        i.expanded_at = Some(Instant::now());
+        i.app_mixer_mode
+    };
+    if open_mixer {
+        crate::state::refresh_mixer_apps(true, cx);
+    }
+    refresh(cx);
+}
+
+/// Cycles which Windows application the Island App Mixer slider controls.
+pub fn cycle_selected_mixer_app(cx: &mut App) {
+    let apps = crate::state::mixer_apps(cx);
+    if apps.is_empty() {
+        crate::state::refresh_mixer_apps(true, cx);
+        return;
+    }
+    let media = crate::state::media_now_playing(cx);
+    let cur_sel = selected_mixer_app(cx);
+    let cur_idx = crate::state::pick_mixer_app(&apps, cur_sel.as_deref(), media.as_ref()).map(|(i, _)| i).unwrap_or(0);
+    let next_idx = (cur_idx + 1) % apps.len();
+    {
+        let i = island(cx);
+        i.selected_mixer_app = Some(apps[next_idx].key.clone());
+        i.app_volume_preview = None;
+        i.expanded_at = Some(Instant::now());
+    }
+    refresh(cx);
+}
+
+/// Swaps between Split Wings and Full Stage right from the expanded media header.
+pub fn toggle_media_layout(cx: &mut App) {
+    let next = match media_layout(cx) {
+        MediaLayout::Split => MediaLayout::Stage,
+        MediaLayout::Stage => MediaLayout::Split,
+    };
+    {
+        let i = island(cx);
+        i.media_layout = next;
+        i.expanded_at = Some(Instant::now());
+    }
+    resize(cx);
+    refresh(cx);
+    let setting = next.as_setting().to_owned();
+    crate::state::save_settings(move |s| s.island_media_layout = setting, cx);
+}
+
+fn bar_fraction(bounds: Bounds<Pixels>, x: Pixels) -> f32 {
+    let width = f32::from(bounds.size.width).max(1.);
+    ((f32::from(x) - f32::from(bounds.origin.x)) / width).clamp(0., 1.)
+}
+
+fn avrcp_from_fraction(frac: f32) -> u8 {
+    (frac.clamp(0., 1.) * 127.).round() as u8
+}
+
+/// Starts scrubbing the media timeline bar from a mouse-down position.
+pub fn begin_scrub_drag(bounds: Bounds<Pixels>, duration_ms: u64, x: Pixels, cx: &mut App) {
+    if duration_ms == 0 || f32::from(bounds.size.width) <= 0. {
+        return;
+    }
+    let frac = bar_fraction(bounds, x);
+    let target_ms = ((duration_ms as f64) * f64::from(frac)).round() as u64;
+    {
+        let i = island(cx);
+        i.control_drag = Some(ControlDrag::Scrubber(ScrubDrag { duration_ms, bounds }));
+        i.scrub_preview_ms = Some(target_ms);
+        i.expanded_at = Some(Instant::now());
+    }
+    crate::state::media_seek_ms(target_ms, cx);
+    refresh(cx);
+}
+
+/// Starts adjusting headphone AVRCP volume from a mouse-down on the volume bar.
+pub fn begin_volume_drag(bounds: Bounds<Pixels>, x: Pixels, cx: &mut App) {
+    if f32::from(bounds.size.width) <= 0. {
+        return;
+    }
+    let vol = avrcp_from_fraction(bar_fraction(bounds, x));
+    {
+        let i = island(cx);
+        i.control_drag = Some(ControlDrag::Volume(VolumeDrag { bounds }));
+        i.volume_preview = Some(vol);
+        i.last_volume_ipc_at = Some(Instant::now());
+        i.expanded_at = Some(Instant::now());
+    }
+    crate::state::request_volume_set(vol, cx);
+    refresh(cx);
+}
+
+/// Starts adjusting a Windows application's mixer volume (`0..=100`) on drag.
+pub fn begin_app_volume_drag(bounds: Bounds<Pixels>, app_key: String, x: Pixels, cx: &mut App) {
+    if f32::from(bounds.size.width) <= 0. || app_key.is_empty() {
+        return;
+    }
+    let vol = (bar_fraction(bounds, x).clamp(0., 1.) * 100.).round() as u8;
+    {
+        let i = island(cx);
+        i.control_drag = Some(ControlDrag::AppVolume(VolumeDrag { bounds }));
+        i.app_volume_preview = Some((app_key.clone(), vol));
+        i.last_volume_ipc_at = Some(Instant::now());
+        i.expanded_at = Some(Instant::now());
+    }
+    crate::state::request_app_volume_set(&app_key, Some(vol), None, cx);
+    refresh(cx);
+}
+
+fn update_control_drag(drag: ControlDrag, x: Pixels, final_commit: bool, cx: &mut App) {
+    match drag {
+        ControlDrag::Scrubber(s) => {
+            let frac = bar_fraction(s.bounds, x);
+            let target_ms = ((s.duration_ms as f64) * f64::from(frac)).round() as u64;
+            if final_commit {
+                {
+                    let i = island(cx);
+                    i.control_drag = None;
+                    i.scrub_preview_ms = None;
+                    i.expanded_at = Some(Instant::now());
+                }
+                crate::state::media_seek_ms(target_ms, cx);
+            } else {
+                let i = island(cx);
+                i.scrub_preview_ms = Some(target_ms);
+                i.expanded_at = Some(Instant::now());
+            }
+            refresh(cx);
+        }
+        ControlDrag::Volume(v) => {
+            let vol = avrcp_from_fraction(bar_fraction(v.bounds, x));
+            let should_send = {
+                let i = island(cx);
+                i.expanded_at = Some(Instant::now());
+                if final_commit {
+                    i.control_drag = None;
+                    i.volume_preview = None;
+                    i.last_volume_ipc_at = Some(Instant::now());
+                    true
+                } else {
+                    let prev = i.volume_preview;
+                    i.volume_preview = Some(vol);
+                    prev != Some(vol) && i.last_volume_ipc_at.is_none_or(|t| t.elapsed() >= VOLUME_DRAG_IPC_INTERVAL)
+                }
+            };
+            if should_send {
+                if !final_commit {
+                    island(cx).last_volume_ipc_at = Some(Instant::now());
+                }
+                crate::state::request_volume_set(vol, cx);
+            }
+            refresh(cx);
+        }
+        ControlDrag::AppVolume(v) => {
+            let vol = (bar_fraction(v.bounds, x).clamp(0., 1.) * 100.).round() as u8;
+            let key_to_send = {
+                let i = island(cx);
+                i.expanded_at = Some(Instant::now());
+                let key =
+                    i.app_volume_preview.as_ref().map(|(k, _)| k.clone()).or_else(|| i.selected_mixer_app.clone());
+                if final_commit {
+                    i.control_drag = None;
+                    i.app_volume_preview = None;
+                    i.last_volume_ipc_at = Some(Instant::now());
+                    key
+                } else if let Some(ref k) = key {
+                    let prev = i.app_volume_preview.as_ref().map(|(_, p)| *p);
+                    i.app_volume_preview = Some((k.clone(), vol));
+                    let due = prev != Some(vol)
+                        && i.last_volume_ipc_at.is_none_or(|t| t.elapsed() >= VOLUME_DRAG_IPC_INTERVAL);
+                    if due { Some(k.clone()) } else { None }
+                } else {
+                    None
+                }
+            };
+            if let Some(app_key) = key_to_send {
+                if !final_commit {
+                    island(cx).last_volume_ipc_at = Some(Instant::now());
+                }
+                crate::state::request_app_volume_set(&app_key, Some(vol), None, cx);
+            }
+            refresh(cx);
+        }
+    }
 }
 
 /// Dynamic accent RGBA (`0xRRGGBBFF`), syncing with Windows when enabled.
 pub fn accent_color(cx: &App) -> u32 {
     cx.try_global::<Island>().filter(|i| i.accent_sync).and_then(|i| i.system_accent).unwrap_or(0x67E8F9FF)
+}
+
+/// Active media tint color (`0xRRGGBBFF`), preferring album cover art when enabled.
+pub fn media_accent_color(cx: &App) -> u32 {
+    let use_art = cx.try_global::<Island>().is_some_and(|i| i.media_artwork_tint && !i.high_contrast);
+    if use_art && let Some(tint) = crate::state::media_artwork_tint(cx) {
+        return tint;
+    }
+    accent_color(cx)
 }
 
 /// Active scroll-wheel volume overlay percentage, if recently adjusted.
@@ -274,9 +628,14 @@ fn parse_hex_rgba(hex: &str) -> Option<u32> {
     Some((rgb << 8) | 0xFF)
 }
 
-/// Standard folded pill size (logical pixels).
+/// Base folded pill size for anchor/snap calculations (logical pixels).
 fn folded_size() -> (f32, f32) {
     (ISLAND_WIDTH, ISLAND_HEIGHT)
+}
+
+/// Folded pill size factoring active compact media display (widens symmetrically around anchor).
+fn folded_size_for(has_media: bool) -> (f32, f32) {
+    (if has_media { ISLAND_MEDIA_PILL_WIDTH } else { ISLAND_WIDTH }, ISLAND_HEIGHT)
 }
 
 /// The expanded card's base size (logical pixels)
@@ -352,9 +711,7 @@ const DEFAULT_MENU: [&str; 5] = ["main", "eq_next", "mic_toggle", "disconnect", 
 /// open the developer-mode screens (Diagnostics, Processes) are
 /// developer-mode only: with developer mode off the main window
 /// refuses those screens, so the menu must not offer them either —
-/// even when a saved menu list still contains them. Settings already
-/// owns peek and position for everyone else, and restarting the
-/// island is a diagnostic act
+/// Menu actions requiring developer mode: Peek toggle, Snap to top, and Restart island.
 fn menu_visible_when(id: &str, state: StreamState, developer: bool) -> bool {
     match id {
         "mic_toggle" | "disconnect" => {
@@ -365,7 +722,7 @@ fn menu_visible_when(id: &str, state: StreamState, developer: bool) -> bool {
         }
         "reconnect" => matches!(state, StreamState::Idle | StreamState::Error),
         "resync" => matches!(state, StreamState::Streaming | StreamState::Reconnecting),
-        "peek_toggle" | "island_top" | "restart_island" | "diagnostics" | "processes" => developer,
+        "peek_toggle" | "island_top" | "restart_island" => developer,
         _ => true,
     }
 }
@@ -413,18 +770,20 @@ fn menu_row_count(cx: &App) -> usize {
 
 /// The island's target size now (logical pixels)
 pub fn size_now(cx: &App) -> (f32, f32) {
+    let has_media = crate::view::has_media_strip(cx);
     if is_expanded(cx) {
         if actions_open(cx) {
             (ISLAND_EXPANDED_WIDTH, menu_height(menu_row_count(cx)))
+        } else if is_media_expanded(cx) && has_media {
+            match media_layout(cx) {
+                MediaLayout::Split => (ISLAND_MEDIA_SPLIT_WIDTH, ISLAND_MEDIA_SPLIT_HEIGHT),
+                MediaLayout::Stage => (ISLAND_MEDIA_STAGE_WIDTH, ISLAND_MEDIA_STAGE_HEIGHT),
+            }
         } else {
-            expanded_size_for(
-                crate::view::has_buds_strip(cx),
-                crate::view::has_buds_details(cx),
-                crate::view::has_media_strip(cx),
-            )
+            expanded_size_for(crate::view::has_buds_strip(cx), crate::view::has_buds_details(cx), has_media)
         }
     } else {
-        folded_size()
+        folded_size_for(has_media)
     }
 }
 
@@ -527,6 +886,22 @@ fn refresh(cx: &mut App) {
     let _ = handle.update(cx, |_, window, _| window.refresh());
 }
 
+/// Public trigger to redraw the Island after async background data (e.g. `audio.mixer`) arrives.
+pub fn refresh_ui(cx: &mut App) {
+    refresh(cx);
+}
+
+/// Opens the KikuLink Diagnostics screen directly without closing a pinned media card.
+pub fn open_diagnostics(cx: &mut App) {
+    open_ui(Some("--diagnostics"));
+    touch_interaction(cx);
+}
+
+/// Whether the pointer is on the island (the card's hover-only lines)
+pub fn hovered(cx: &App) -> bool {
+    cx.try_global::<Island>().is_some_and(|i| i.hovered)
+}
+
 /// Applies Windows 11 EcoQoS when the island is folded/idle or hidden, and
 /// restores OS defaults when actively expanded or animating.
 fn sync_power_qos(cx: &mut App) {
@@ -548,7 +923,7 @@ fn sync_power_qos(cx: &mut App) {
 fn sync_click_through(cx: &mut App) {
     let (hwnd, on) = {
         let i = island(cx);
-        (i.hwnd, i.click_through && !i.summoned_interactive && !i.actions_open)
+        (i.hwnd, i.click_through_active())
     };
     if hwnd != 0 {
         native::set_click_through(hwnd, on);
@@ -590,6 +965,18 @@ pub fn sync(settings: &Settings, cx: &mut App) {
         i.exclude_capture = settings.island_exclude_capture;
         i.click_through = settings.island_click_through;
         i.accent_sync = settings.island_accent_sync;
+        i.media_layout = MediaLayout::from_setting(&settings.island_media_layout);
+        i.media_artwork_tint = settings.island_media_artwork_tint;
+        i.media_auto_expand = settings.island_media_auto_expand;
+        if !settings.island_media || !settings.island_enabled {
+            i.media_expanded = false;
+            i.media_user_collapsed = false;
+            i.app_mixer_mode = false;
+            i.control_drag = None;
+            i.scrub_preview_ms = None;
+            i.volume_preview = None;
+            i.app_volume_preview = None;
+        }
         i.enabled = settings.island_enabled;
         let changed = i.display != settings.island_display;
         i.display = settings.island_display.clone();
@@ -629,6 +1016,7 @@ pub fn sync(settings: &Settings, cx: &mut App) {
         resize(cx);
     }
     sync_power_qos(cx);
+    sync_media_ticker(cx);
     refresh(cx);
     note_stream(cx);
 }
@@ -664,6 +1052,9 @@ pub fn show(cx: &mut App) {
             i.peeking = false;
             i.summoned_interactive = false;
             i.actions_open = false;
+            i.control_drag = None;
+            i.scrub_preview_ms = None;
+            i.volume_preview = None;
             i.seen_state = None;
             i.seen_codec.clear();
             i.seen_noise = None;
@@ -709,6 +1100,9 @@ pub fn hide(cx: &mut App) {
         i.peeking = false;
         i.summoned_interactive = false;
         i.actions_open = false;
+        i.control_drag = None;
+        i.scrub_preview_ms = None;
+        i.volume_preview = None;
         i.shown = false;
         i.seen_state = None;
         i.seen_codec.clear();
@@ -963,7 +1357,7 @@ fn move_to_display(settings: &Settings, cx: &mut App) {
     resize_now(cx);
 }
 
-/// The pointer rested on the pill: it expands
+/// The pointer rested on the pill: it expands (into Stage/Split directly if sticky media mode is active)
 pub fn expand(cx: &mut App) {
     {
         let i = island(cx);
@@ -973,24 +1367,21 @@ pub fn expand(cx: &mut App) {
         i.expanded = true;
         i.expanded_at = Some(Instant::now());
     }
+    sync_click_through(cx);
     sync_power_qos(cx);
+    sync_media_ticker(cx);
     resize(cx);
 }
 
-/// The pointer left: the pill folds up, keeping its anchor edge
+/// The pointer left: the pill folds back down to the bar while preserving the
+/// user's chosen large media mode (`Stage`/`Split`) for the next hover.
 pub fn collapse(cx: &mut App) {
-    {
-        let i = island(cx);
-        if !i.expanded || i.dragging || i.peeking {
-            return;
-        }
-        i.expanded = false;
-        i.expanded_at = None;
-        i.actions_open = false;
-        i.summoned_interactive = false;
+    if !island(cx).apply_collapse() {
+        return;
     }
     sync_click_through(cx);
     sync_power_qos(cx);
+    sync_media_ticker(cx);
     resize(cx);
 }
 
@@ -1009,6 +1400,7 @@ pub fn toggle_actions(cx: &mut App) {
         i.actions_open
     };
     sync_click_through(cx);
+    sync_media_ticker(cx);
     if open {
         {
             let i = island(cx);
@@ -1245,7 +1637,7 @@ fn resize(cx: &mut App) {
         anchor,
         grows_up,
         seq,
-        expanding: target.1 > from.1,
+        expanding: target.0 * target.1 > from.0 * from.1,
         progress: 0.,
         velocity: 0.,
         last: Instant::now(),
@@ -1398,6 +1790,45 @@ enum Summon {
 }
 
 impl Island {
+    fn click_through_active(&self) -> bool {
+        self.click_through
+            && !self.summoned_interactive
+            && !self.actions_open
+            && !(self.expanded && self.media_expanded)
+    }
+
+    fn apply_media_expanded(&mut self, open: bool, has_media: bool) {
+        self.media_expanded = open && has_media;
+        self.control_drag = None;
+        self.scrub_preview_ms = None;
+        self.volume_preview = None;
+        self.peeking = false;
+        self.peek_seq = self.peek_seq.wrapping_add(1);
+        self.expanded_at = Some(Instant::now());
+    }
+
+    fn apply_collapse(&mut self) -> bool {
+        if !self.expanded || self.dragging || self.peeking {
+            return false;
+        }
+        self.expanded = false;
+        self.expanded_at = None;
+        self.actions_open = false;
+        self.control_drag = None;
+        self.scrub_preview_ms = None;
+        self.volume_preview = None;
+        self.app_volume_preview = None;
+        self.summoned_interactive = false;
+        true
+    }
+
+    fn should_auto_collapse(&self, after: Duration) -> bool {
+        self.expanded
+            && !self.dragging
+            && self.control_drag.is_none()
+            && self.expanded_at.is_some_and(|at| at.elapsed() >= after)
+    }
+
     fn apply_summon(&mut self) -> Summon {
         if !self.enabled || self.hidden_for_fullscreen || self.session_locked || self.power_suspended || self.dragging {
             Summon::Nothing
@@ -1463,13 +1894,98 @@ pub fn note_volume_flash(percent: u8, cx: &mut App) {
     .detach();
 }
 
-/// Called when active Windows SMTC media changes so an expanded card adjusts height
-/// and repaints cleanly.
+/// Called when active Windows SMTC media changes so folded/expanded pill adjusts
+/// cleanly and live timeline/equalizer ticker starts or stops to match.
 pub fn note_media_changed(cx: &mut App) {
-    if island(cx).expanded && !island(cx).morphing {
+    let has_media = crate::view::has_media_strip(cx);
+    let playing = has_media && crate::state::media_now_playing(cx).is_some_and(|m| m.playing);
+    {
+        let i = island(cx);
+        if !has_media {
+            i.media_user_collapsed = false;
+            i.control_drag = None;
+            i.scrub_preview_ms = None;
+            i.app_volume_preview = None;
+        } else if playing
+            && i.media_auto_expand
+            && !i.media_user_collapsed
+            && !i.media_expanded
+            && !i.actions_open
+            && !i.hidden_for_fullscreen
+            && !i.dragging
+            && i.enabled
+        {
+            i.expanded = true;
+            i.apply_media_expanded(true, true);
+        }
+    }
+    sync_click_through(cx);
+    if island(cx).media_expanded && island(cx).app_mixer_mode {
+        crate::state::refresh_mixer_apps(false, cx);
+    }
+    sync_power_qos(cx);
+    sync_media_ticker(cx);
+    if !island(cx).morphing && !island(cx).dragging {
         resize(cx);
     }
     refresh(cx);
+}
+
+fn wants_media_tick(cx: &App) -> bool {
+    let i = cx.try_global::<Island>();
+    i.is_some_and(|i| {
+        i.enabled
+            && i.shown
+            && !i.hidden_for_fullscreen
+            && !i.session_locked
+            && !i.power_suspended
+            && i.expanded
+            && !i.actions_open
+    }) && crate::view::has_media_strip(cx)
+        && crate::state::media_now_playing(cx).is_some_and(|m| m.playing)
+}
+
+/// Drives timeline seconds & animated equalizer bars at 5 Hz strictly while
+/// an expanded island shows actively playing media (zero background polling when idle/folded).
+fn sync_media_ticker(cx: &mut App) {
+    let want = wants_media_tick(cx);
+    if !want {
+        let i = island(cx);
+        i.media_ticking = false;
+        i.media_tick_seq = i.media_tick_seq.wrapping_add(1);
+        return;
+    }
+    if island(cx).media_ticking {
+        return;
+    }
+    let seq = {
+        let i = island(cx);
+        i.media_ticking = true;
+        i.media_tick_seq = i.media_tick_seq.wrapping_add(1);
+        i.media_tick_seq
+    };
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        loop {
+            let interval = cx
+                .update(|cx| if cx.reduce_motion() { MEDIA_TICK_REDUCED_MOTION_INTERVAL } else { MEDIA_TICK_INTERVAL });
+            cx.background_executor().timer(interval).await;
+            let keep = cx.update(|cx| {
+                let seq_ok = cx.default_global::<Island>().media_tick_seq == seq;
+                if !seq_ok || !wants_media_tick(cx) {
+                    cx.default_global::<Island>().media_ticking = false;
+                    return false;
+                }
+                let i = cx.default_global::<Island>();
+                i.media_anim_phase = i.media_anim_phase.wrapping_add(1);
+                refresh(cx);
+                true
+            });
+            if !keep {
+                break;
+            }
+        }
+    })
+    .detach();
 }
 
 /// How far above the alert threshold the RSSI must recover before the
@@ -1727,10 +2243,7 @@ fn upkeep(cx: &mut App) {
         (i.hwnd, native::fullscreen_app_active(i.hwnd), i.session_locked || i.power_suspended)
     };
     let auto_collapse_duration = Duration::from_secs(ISLAND_AUTO_COLLAPSE_SECONDS);
-    if island(cx).expanded
-        && !island(cx).dragging
-        && island(cx).expanded_at.is_some_and(|at| at.elapsed() >= auto_collapse_duration)
-    {
+    if island(cx).should_auto_collapse(auto_collapse_duration) {
         {
             let i = island(cx);
             i.peeking = false;
@@ -1753,12 +2266,16 @@ fn upkeep(cx: &mut App) {
             i.peeking = false;
             i.summoned_interactive = false;
             i.actions_open = false;
+            i.control_drag = None;
+            i.scrub_preview_ms = None;
+            i.volume_preview = None;
         }
         crate::state::set_link_subscribed(false, cx);
         resize_now(cx);
         native::hide(hwnd);
         island(cx).shown = false;
         sync_power_qos(cx);
+        sync_media_ticker(cx);
         return;
     }
     let stalled = {
@@ -1771,7 +2288,12 @@ fn upkeep(cx: &mut App) {
         resize_now(cx);
     }
     if !hide && island(cx).hidden_for_fullscreen {
-        island(cx).hidden_for_fullscreen = false;
+        {
+            let i = island(cx);
+            i.hidden_for_fullscreen = false;
+            i.expanded = false;
+            i.expanded_at = None;
+        }
         resize_now(cx);
         native::set_exclude_from_capture(hwnd, island(cx).exclude_capture);
         sync_click_through(cx);
@@ -1780,6 +2302,7 @@ fn upkeep(cx: &mut App) {
         island(cx).shown = true;
         crate::state::set_link_subscribed(true, cx);
         sync_power_qos(cx);
+        sync_media_ticker(cx);
     }
     if !island(cx).hidden_for_fullscreen && island(cx).shown {
         native::ensure_topmost(hwnd);
@@ -1822,31 +2345,33 @@ fn snap_targets(area: native::Area, folded_w: i32, folded_h: i32, margin: i32) -
     ]
 }
 
-/// The anchor a dropped island docks at: let go within SNAP_DIST of a
-/// snap target's top-left, the folded pill lands flush there; anywhere
-/// else the anchor stands (a free place, saved as dragged)
-fn snapped_anchor(hwnd: isize, anchor: (i32, i32)) -> (i32, i32) {
-    let (Some(rect), Some(client)) = (native::outer_rect(hwnd), native::client_rect(hwnd)) else { return anchor };
+/// Nearest snap target `(target_index, anchor)` within `SNAP_DIST` for the folded pill.
+fn nearest_snap_target(hwnd: isize, anchor: (i32, i32)) -> Option<(usize, (i32, i32))> {
+    let (Some(rect), Some(client)) = (native::outer_rect(hwnd), native::client_rect(hwnd)) else { return None };
     let scale = native::dpi(hwnd).map_or(1., |dpi| dpi as f32 / 96.);
     let frame_w = (rect.width() - client.width()).max(0);
     let frame_h = (rect.height() - client.height()).max(0);
     let (logical_w, logical_h) = folded_size();
     let folded_w = (logical_w * scale).round() as i32 + frame_w;
     let folded_h = (logical_h * scale).round() as i32 + frame_h;
-    let Some(area) = native::work_area_at(anchor.0, anchor.1).or_else(native::primary_work_area) else { return anchor };
+    let area = native::work_area_at(anchor.0, anchor.1).or_else(native::primary_work_area)?;
     let margin = (ISLAND_MARGIN * scale).round() as i32;
     let tl = (anchor.0 - folded_w / 2, anchor.1);
-    let mut best: Option<(i32, (i32, i32))> = None;
-    for target in snap_targets(area, folded_w, folded_h, margin) {
+    let mut best: Option<(i32, usize, (i32, i32))> = None;
+    for (idx, target) in snap_targets(area, folded_w, folded_h, margin).into_iter().enumerate() {
         let dist = (target.0 - tl.0).abs().max((target.1 - tl.1).abs());
-        if dist <= SNAP_DIST && best.is_none_or(|(b, _)| dist < b) {
-            best = Some((dist, target));
+        if dist <= SNAP_DIST && best.is_none_or(|(b, _, _)| dist < b) {
+            best = Some((dist, idx, target));
         }
     }
-    match best {
-        Some((_, (x, y))) => (x + folded_w / 2, y),
-        None => anchor,
-    }
+    best.map(|(_, idx, (x, y))| (idx, (x + folded_w / 2, y)))
+}
+
+/// The anchor a dropped island docks at: let go within SNAP_DIST of a
+/// snap target's top-left, the folded pill lands flush there; anywhere
+/// else the anchor stands (a free place, saved as dragged)
+fn snapped_anchor(hwnd: isize, anchor: (i32, i32)) -> (i32, i32) {
+    nearest_snap_target(hwnd, anchor).map_or(anchor, |(_, a)| a)
 }
 
 /// What the island's window holds: its page, and the drag in progress
@@ -1869,7 +2394,18 @@ impl IslandRoot {
                 (i.dragging, i.hwnd, i.grows_up)
             };
             if dragging {
-                island(cx).anchor = anchor_now(hwnd, grows_up);
+                let next_anchor = anchor_now(hwnd, grows_up);
+                let next_snap = next_anchor.and_then(|a| nearest_snap_target(hwnd, a).map(|(idx, _)| idx));
+                let snap_changed = {
+                    let i = island(cx);
+                    i.anchor = next_anchor;
+                    let changed = i.snap_preview != next_snap;
+                    i.snap_preview = next_snap;
+                    changed
+                };
+                if snap_changed {
+                    refresh(cx);
+                }
                 if this.saved_at.elapsed() >= DRAG_SAVE_EVERY {
                     this.saved_at = Instant::now();
                     remember_place(cx);
@@ -1883,6 +2419,7 @@ impl IslandRoot {
         let (hwnd, grows_up) = {
             let i = island(cx);
             i.dragging = false;
+            i.snap_preview = None;
             (i.hwnd, i.grows_up)
         };
         let now_anchor = anchor_now(hwnd, grows_up);
@@ -1948,17 +2485,33 @@ impl IslandRoot {
 impl Render for IslandRoot {
     fn render(&mut self, window: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
         let (target_width, target_height) = size_now(cx);
-        let (morphing, cur_size, grows_up, hc) = {
+        let (morphing, cur_size, grows_up, hc, snap_active, expanded_media) = {
             let i = island(cx);
             let s = if i.size.0 > 0. && i.size.1 > 0. { i.size } else { (target_width, target_height) };
-            (i.morphing, s, i.grows_up, i.high_contrast)
+            (
+                i.morphing,
+                s,
+                i.grows_up,
+                i.high_contrast,
+                i.dragging && i.snap_preview.is_some(),
+                i.expanded && i.media_expanded,
+            )
         };
         let viewport = window.viewport_size();
         let (root_w, root_h) =
             if morphing { (viewport.width, viewport.height) } else { (px(target_width), px(target_height)) };
         let (draw_w, draw_h) = if morphing { cur_size } else { (target_width, target_height) };
         let radius = (draw_w.min(draw_h) / 2.).min(30.);
-        let rim = if hc { 0xFFFFFFCC } else { 0xFFFFFF18 };
+        let media_accent = media_accent_color(cx);
+        let rim = if hc {
+            0xFFFFFFCC
+        } else if snap_active {
+            (accent_color(cx) & 0xFFFFFF00) | 0xDD
+        } else if expanded_media {
+            (media_accent & 0xFFFFFF00) | 0x42
+        } else {
+            0xFFFFFF18
+        };
 
         div()
             .id("island-root")
@@ -1978,6 +2531,11 @@ impl Render for IslandRoot {
             .overflow_hidden()
             .on_hover(|hovered, _, cx| hover_changed(*hovered, cx))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                if let Some(drag) = island(cx).control_drag {
+                    let final_commit = event.pressed_button != Some(gpui_kit::MouseButton::Left);
+                    update_control_drag(drag, event.position.x, final_commit, cx);
+                    return;
+                }
                 if island(cx).dragging && event.pressed_button != Some(gpui_kit::MouseButton::Left) {
                     this.finish_drag(cx);
                 }
@@ -2006,7 +2564,11 @@ impl Render for IslandRoot {
             .on_mouse_down(gpui_kit::MouseButton::Right, cx.listener(|_, _, _, cx| toggle_actions(cx)))
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, event: &MouseUpEvent, _, cx| {
+                    if let Some(drag) = island(cx).control_drag {
+                        update_control_drag(drag, event.position.x, true, cx);
+                        return;
+                    }
                     if island(cx).dragging {
                         this.finish_drag(cx);
                     }
@@ -2026,7 +2588,8 @@ impl Render for IslandRoot {
                     if should_open {
                         expand(cx);
                     } else {
-                        island(cx).peeking = false;
+                        let i = island(cx);
+                        i.peeking = false;
                         collapse(cx);
                     }
                     return;
@@ -2075,6 +2638,9 @@ pub(crate) fn open_shot_window(width: f32, height: f32, cx: &mut App) -> Result<
 #[cfg(feature = "island-shot")]
 pub(crate) fn configure_shot(
     expanded: bool,
+    media_expanded: bool,
+    media_layout: MediaLayout,
+    app_mixer_mode: bool,
     hovered: bool,
     actions_open: bool,
     volume_flash: Option<u8>,
@@ -2085,6 +2651,10 @@ pub(crate) fn configure_shot(
         let i = island(cx);
         i.enabled = true;
         i.expanded = expanded;
+        i.media_expanded = media_expanded;
+        i.media_layout = media_layout;
+        i.app_mixer_mode = app_mixer_mode;
+        i.media_anim_phase = 3;
         i.hovered = hovered;
         i.actions_open = actions_open;
         i.volume_flash = volume_flash;
@@ -2142,7 +2712,10 @@ mod tests {
         assert_eq!(placed_xy(area, 232, 10), (844, 10));
         // The only sizes there are: the pill along the top, the card below it
         assert_eq!(folded_size(), (ISLAND_WIDTH, ISLAND_HEIGHT));
+        assert_eq!(folded_size_for(true), (ISLAND_MEDIA_PILL_WIDTH, ISLAND_HEIGHT));
         assert_eq!(expanded_size(), (ISLAND_EXPANDED_WIDTH, ISLAND_EXPANDED_HEIGHT));
+        assert_eq!((ISLAND_MEDIA_STAGE_WIDTH, ISLAND_MEDIA_STAGE_HEIGHT), (508., 238.));
+        assert_eq!((ISLAND_MEDIA_SPLIT_WIDTH, ISLAND_MEDIA_SPLIT_HEIGHT), (592., 214.));
     }
 
     #[test]
@@ -2179,9 +2752,9 @@ mod tests {
             worst + 7. + line(9.5) * 2. <= only_details_h,
             "worst stack with only details exceeds {only_details_h}"
         );
-        // With Windows SMTC media row too (all optional rows on together)
+        // With Windows SMTC clickable Media Card too (all optional rows on together)
         let (_, all_h) = expanded_size_for(true, true, true);
-        assert!(with_details + 7. + 28. <= all_h, "worst stack with media exceeds {all_h}");
+        assert!(with_details + 7. + 52. <= all_h, "worst stack with media exceeds {all_h}");
     }
 
     #[test]
@@ -2258,11 +2831,10 @@ mod tests {
             ["peek_toggle", "island_top", "restart_island", "off"].into_iter().map(ToOwned::to_owned).collect();
         assert_eq!(visible_menu(&maintenance, Idle, false), ["off"]);
         assert_eq!(visible_menu(&maintenance, Idle, true), ["peek_toggle", "island_top", "restart_island", "off"]);
-        // As are the buttons opening the developer-mode screens, even
-        // when a saved menu list still contains them
+        // Diagnostics and Processes are available to all users even outside developer mode.
         let screens: Vec<String> =
             ["diagnostics", "processes", "main", "off"].into_iter().map(ToOwned::to_owned).collect();
-        assert_eq!(visible_menu(&screens, Idle, false), ["main", "off"]);
+        assert_eq!(visible_menu(&screens, Idle, false), ["diagnostics", "processes", "main", "off"]);
         assert_eq!(visible_menu(&screens, Idle, true), ["diagnostics", "processes", "main", "off"]);
     }
 
@@ -2350,5 +2922,44 @@ mod tests {
         assert_eq!(i.apply_summon(), Summon::Fold);
         assert!(!i.peeking);
         assert!(!i.summoned_interactive);
+    }
+
+    #[test]
+    fn expanded_media_folds_to_pill_and_keeps_mode() {
+        let mut i = Island {
+            enabled: true,
+            expanded: true,
+            click_through: true,
+            media_layout: MediaLayout::Stage,
+            ..Default::default()
+        };
+        i.apply_media_expanded(true, true);
+        assert!(i.media_expanded);
+        assert!(!i.click_through_active(), "open media card stays interactive under click-through");
+
+        // Moving pointer away or idle auto-collapse folds back to the top pill cleanly,
+        // while remembering `media_expanded` and the chosen `Stage` / `Split` layout.
+        assert!(i.should_auto_collapse(Duration::ZERO), "idle timer folds Stage/Split back to pill");
+        assert!(i.apply_collapse(), "pointer leave folds Stage/Split back to pill");
+        assert!(!i.expanded);
+        assert!(i.media_expanded, "folding to pill remembers Stage/Split preference");
+        assert_eq!(i.media_layout, MediaLayout::Stage);
+        assert!(i.click_through_active(), "folded pill honors Ghost click-through");
+
+        // Next hover opens straight back into Stage, or Split after switching mode and folding.
+        i.expanded = true;
+        assert!(i.expanded && i.media_expanded);
+        i.media_layout = MediaLayout::Split;
+        assert!(i.apply_collapse());
+        assert_eq!(i.media_layout, MediaLayout::Split);
+        assert!(i.media_expanded);
+
+        // Explicit user Collapse/Back clears large media mode back to the compact card.
+        i.expanded = true;
+        i.apply_media_expanded(false, true);
+        assert!(!i.media_expanded);
+        assert!(i.expanded, "returning from media goes back to the compact card first");
+        assert!(i.apply_collapse());
+        assert!(!i.expanded);
     }
 }

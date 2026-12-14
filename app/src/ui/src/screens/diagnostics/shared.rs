@@ -7,11 +7,12 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use gpui_kit::component::Disableable as _;
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, BorrowAppContext as _, Context, Div, Entity, FontWeight, Global, ParentElement as _,
-    SharedString, Styled as _, Task, div, px,
+    AnyElement, App, AsyncApp, BorrowAppContext as _, Context, Div, Entity, FontWeight, Global,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Task, TestSupportExt as _, div, px,
 };
 use ipc::{
     CaptureState, DiagBundle, LeStreamInfo, LinkSample, Method, NearbyBtDevice, SharedRadioStatus, StreamState,
@@ -23,8 +24,9 @@ use ui_model::linkstats::{LinkBaseline, LossStats, loss_stats, take_baseline};
 use ui_model::logview::{core_time_of_day, next_epoch, time_of_day};
 use ui_model::store::LINK_KEEP;
 use ui_model::t;
+use ui_model::telemetry::{IssueSeverity as TelemetryIssueSeverity, TelemetryFinding};
 use ui_model::view::charts::Status;
-use ui_model::view::diagnostics::BandFilter;
+use ui_model::view::diagnostics::{BandFilter, Finding, IssueSeverity, MicBaseline};
 use ui_model::view::shared_radio::SharingHistory;
 
 use crate::app;
@@ -41,6 +43,8 @@ pub struct DiagShared {
     pub mask: bool,
     /// The link counters when Reset was pressed
     pub reset_base: Option<LinkBaseline>,
+    /// The microphone counters when Reset was pressed on the Mic Stream tab
+    pub mic_reset_base: Option<MicBaseline>,
     /// Without the core's clock: the wall clock (ms since 1970) at the
     /// core's time 0, estimated from live samples
     pub epoch: Option<i64>,
@@ -88,6 +92,7 @@ impl Default for DiagShared {
         DiagShared {
             mask: true,
             reset_base: None,
+            mic_reset_base: None,
             epoch: None,
             last_core_time: -1,
             saved_capture: None,
@@ -440,4 +445,189 @@ pub fn loss_card(
             None => fallback,
         }))
         .when_some(hint, |d, h| d.child(ui::hint(h, cx)))
+}
+
+/// Renders a performance score finding card row shared between the live
+/// diagnostics card and the Mic Stream score card.
+pub(super) fn finding_row(f: &Finding, cx: &App) -> impl IntoElement {
+    let p = *cx.palette();
+    let (row_icon, title_color, border_color, badge_text) = match f.severity {
+        IssueSeverity::Bad => (IconName::ErrorCircle, p.bad_text, p.bad_line, t!("perf.penalty", f.penalty())),
+        IssueSeverity::Warn => (IconName::Warning, p.warn_text, p.warn_line, t!("perf.penalty", f.penalty())),
+        IssueSeverity::Info => (IconName::Info, p.text_2, p.border, t("perf.info_badge")),
+    };
+    let badge_bg = if f.penalty() > 0 { theme::mix(p.surface_2, title_color, 0.16) } else { p.surface_3 };
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::S1)
+        .px(theme::S3)
+        .py(theme::S2)
+        .bg(p.surface_2)
+        .border_1()
+        .border_color(border_color)
+        .rounded(theme::RADIUS)
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_x(theme::S3)
+                .gap_y(theme::S1)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(theme::S2)
+                        .min_w_0()
+                        .child(div().flex_none().text_color(title_color).child(icon(row_icon).small()))
+                        .child(
+                            div()
+                                .text_size(theme::FS_SMALL)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(title_color)
+                                .child(ui::text(t(f.key))),
+                        )
+                        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::mono(f.value.clone()))),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(theme::RADIUS)
+                        .bg(badge_bg)
+                        .text_size(theme::FS_SMALL)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(title_color)
+                        .child(ui::text(badge_text)),
+                ),
+        )
+        .child(
+            div()
+                .id(f.cause_key)
+                .role(Role::Group)
+                .aria_label(t(f.cause_key))
+                .min_w_0()
+                .text_size(theme::FS_SMALL)
+                .text_color(if f.penalty() > 0 { p.text_2 } else { p.text_3 })
+                .child(ui::text(t(f.cause_key)))
+                .test_support(),
+        )
+}
+
+/// Compact pass/detected status tile shared by Telemetry Health cards.
+pub(super) fn telemetry_check_tile(
+    id: &'static str,
+    label: String,
+    detected: bool,
+    severe: bool,
+    cx: &App,
+) -> impl IntoElement {
+    let p = *cx.palette();
+    let (status_key, status_icon, color, border) = if detected {
+        if severe {
+            ("telemetry.status.detected", IconName::ErrorCircle, p.bad_text, p.bad_line)
+        } else {
+            ("telemetry.status.detected", IconName::Warning, p.warn_text, p.warn_line)
+        }
+    } else {
+        ("telemetry.status.clear", IconName::CheckmarkCircle, p.good_text, p.border)
+    };
+    let status = t(status_key);
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(format!("{label}: {status}"))
+        .flex_1()
+        .min_w(px(200.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme::S2)
+        .px(theme::S3)
+        .py(theme::S2)
+        .bg(p.surface_2)
+        .border_1()
+        .border_color(border)
+        .rounded(theme::RADIUS)
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(label)))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::S1)
+                .text_size(theme::FS_SMALL)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color)
+                .child(div().flex_none().child(icon(status_icon).small()))
+                .child(ui::text(status)),
+        )
+        .test_support()
+}
+
+/// Telemetry finding row with cause and actionable remediation hint.
+pub(super) fn telemetry_finding_row(f: &TelemetryFinding, cx: &App) -> impl IntoElement {
+    let p = *cx.palette();
+    let (row_icon, title_color, border_color, badge_key) = match f.severity {
+        TelemetryIssueSeverity::Bad => (IconName::ErrorCircle, p.bad_text, p.bad_line, "telemetry.severity.bad"),
+        TelemetryIssueSeverity::Warn => (IconName::Warning, p.warn_text, p.warn_line, "telemetry.severity.warn"),
+    };
+    let badge_bg = theme::mix(p.surface_2, title_color, 0.16);
+    div()
+        .id(f.key)
+        .role(Role::Group)
+        .aria_label(t(f.key))
+        .flex()
+        .flex_col()
+        .gap(theme::S1)
+        .px(theme::S3)
+        .py(theme::S2)
+        .bg(p.surface_2)
+        .border_1()
+        .border_color(border_color)
+        .rounded(theme::RADIUS)
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_x(theme::S3)
+                .gap_y(theme::S1)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(theme::S2)
+                        .min_w_0()
+                        .child(div().flex_none().text_color(title_color).child(icon(row_icon).small()))
+                        .child(
+                            div()
+                                .text_size(theme::FS_SMALL)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(title_color)
+                                .child(ui::text(t(f.key))),
+                        )
+                        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::mono(f.value.clone()))),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(theme::RADIUS)
+                        .bg(badge_bg)
+                        .text_size(theme::FS_SMALL)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(title_color)
+                        .child(ui::text(t(badge_key))),
+                ),
+        )
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(t(f.cause_key))))
+        .child(div().text_size(theme::FS_SMALL).text_color(p.text_3).child(ui::text(t(f.fix_key))))
+        .test_support()
 }

@@ -12,7 +12,9 @@ use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{App, AsyncApp, Bounds, Pixels, QuitMode, Window, px, size};
 use ipc::{BudBattery, BudsStatus, NoiseMode, SecondaryStream, Snapshot, StreamState};
 use serde_json::{Value, json};
-use win_sys::media_session::MediaNowPlaying;
+use win_sys::media_session::{MediaNowPlaying, MediaSessionChoice, unix_now_ms};
+
+use crate::window::MediaLayout;
 
 static FAILED: AtomicBool = AtomicBool::new(false);
 
@@ -35,6 +37,9 @@ struct Scenario {
     live_kbps: Option<u32>,
     latency_ms: Option<f64>,
     expanded: bool,
+    media_expanded: bool,
+    media_layout: MediaLayout,
+    app_mixer_mode: bool,
     hovered: bool,
     actions_open: bool,
     volume_flash: Option<u8>,
@@ -137,11 +142,32 @@ fn demo_media(playing: bool) -> MediaNowPlaying {
     MediaNowPlaying {
         title: "Lofi Beats to Study & Relax (YouTube)".into(),
         artist: "ChilledCow".into(),
+        player_name: "Google Chrome".into(),
         playing,
         can_play_pause: true,
         can_next: true,
         can_previous: true,
+        can_seek: true,
+        duration_ms: 245_000,
+        position_ms: 84_000,
+        position_at_ms: unix_now_ms(),
+        rate_milli: 1000,
         source_app: "chrome.exe".into(),
+        thumbnail: None,
+        sessions: vec![
+            MediaSessionChoice {
+                source_app: "chrome.exe".into(),
+                player_name: "Google Chrome".into(),
+                title: "Lofi Beats to Study & Relax (YouTube)".into(),
+                playing,
+            },
+            MediaSessionChoice {
+                source_app: "Spotify.exe".into(),
+                player_name: "Spotify".into(),
+                title: "Midnight City".into(),
+                playing: false,
+            },
+        ],
     }
 }
 
@@ -169,6 +195,9 @@ fn scenarios() -> Vec<Scenario> {
             live_kbps: Some(672),
             latency_ms: Some(200.0),
             expanded: false,
+            media_expanded: false,
+            media_layout: MediaLayout::Split,
+            app_mixer_mode: false,
             hovered: false,
             actions_open: false,
             volume_flash: None,
@@ -181,6 +210,9 @@ fn scenarios() -> Vec<Scenario> {
             live_kbps: None,
             latency_ms: None,
             expanded: false,
+            media_expanded: false,
+            media_layout: MediaLayout::Split,
+            app_mixer_mode: false,
             hovered: false,
             actions_open: false,
             volume_flash: None,
@@ -193,6 +225,39 @@ fn scenarios() -> Vec<Scenario> {
             live_kbps: Some(672),
             latency_ms: Some(200.0),
             expanded: true,
+            media_expanded: false,
+            media_layout: MediaLayout::Split,
+            app_mixer_mode: false,
+            hovered: true,
+            actions_open: false,
+            volume_flash: None,
+            samples: samples.clone(),
+        },
+        Scenario {
+            name: "expanded-media-stage",
+            snap: base_snapshot(StreamState::Streaming),
+            media: Some(demo_media(true)),
+            live_kbps: Some(672),
+            latency_ms: Some(200.0),
+            expanded: true,
+            media_expanded: true,
+            media_layout: MediaLayout::Stage,
+            app_mixer_mode: true,
+            hovered: true,
+            actions_open: false,
+            volume_flash: None,
+            samples: samples.clone(),
+        },
+        Scenario {
+            name: "expanded-media-split",
+            snap: base_snapshot(StreamState::Streaming),
+            media: Some(demo_media(true)),
+            live_kbps: Some(672),
+            latency_ms: Some(200.0),
+            expanded: true,
+            media_expanded: true,
+            media_layout: MediaLayout::Split,
+            app_mixer_mode: true,
             hovered: true,
             actions_open: false,
             volume_flash: None,
@@ -205,6 +270,9 @@ fn scenarios() -> Vec<Scenario> {
             live_kbps: Some(990),
             latency_ms: Some(185.0),
             expanded: true,
+            media_expanded: false,
+            media_layout: MediaLayout::Split,
+            app_mixer_mode: false,
             hovered: false,
             actions_open: false,
             volume_flash: Some(72),
@@ -217,6 +285,9 @@ fn scenarios() -> Vec<Scenario> {
             live_kbps: Some(672),
             latency_ms: Some(200.0),
             expanded: true,
+            media_expanded: false,
+            media_layout: MediaLayout::Split,
+            app_mixer_mode: false,
             hovered: true,
             actions_open: true,
             volume_flash: None,
@@ -258,6 +329,9 @@ async fn run_all(dir: &Path, cx: &mut AsyncApp) -> Result<(), String> {
             crate::state::set_demo_state(sc.snap, sc.media, sc.live_kbps, sc.latency_ms, cx);
             let (w, h) = crate::window::configure_shot(
                 sc.expanded,
+                sc.media_expanded,
+                sc.media_layout,
+                sc.app_mixer_mode,
                 sc.hovered,
                 sc.actions_open,
                 sc.volume_flash,

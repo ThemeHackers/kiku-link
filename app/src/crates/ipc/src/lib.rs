@@ -277,6 +277,8 @@ mod tests {
         NearbyLeDevice::export_all(&cfg).unwrap();
         WindowsPairedDevice::export_all(&cfg).unwrap();
         VoiceRxCounters::export_all(&cfg).unwrap();
+        MicSample::export_all(&cfg).unwrap();
+        MicRenderCounters::export_all(&cfg).unwrap();
         HidStatus::export_all(&cfg).unwrap();
         HidCode::export_all(&cfg).unwrap();
         AuracastMixState::export_all(&cfg).unwrap();

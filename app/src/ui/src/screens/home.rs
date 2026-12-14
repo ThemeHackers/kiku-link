@@ -189,6 +189,7 @@ pub struct Home {
     /// The link dropped packets near a 2.4 GHz receiver in this session:
     /// the hint stays while the receiver does ([`receiver_near`])
     receiver_hint: bool,
+    smart_hint_dismissed: bool,
     /// A card per device, by key: a device keeps its card (its volume, its
     /// link quality) across updates
     cards: Vec<Entity<DeviceCard>>,
@@ -210,6 +211,9 @@ impl Home {
                     this.req_error_key = key;
                     this.req_error = None;
                 }
+                if snap.stream.state == StreamState::Idle {
+                    this.smart_hint_dismissed = false;
+                }
                 this.hi_res.update(&snap);
                 this.sync_cards(&snap, window, cx);
                 this.sync_secondary_sliders(&snap, window, cx);
@@ -223,6 +227,7 @@ impl Home {
             req_error_key,
             hi_res: HiResBar::default(),
             receiver_hint: false,
+            smart_hint_dismissed: false,
             cards: Vec::new(),
             sec_adapter: None,
             sec_profile: None,
@@ -333,6 +338,51 @@ impl Render for Home {
             self.receiver_hint = true;
         }
         let receiver = (self.receiver_hint && model::receiver_near_adapter(&snap)).then(|| receiver_near(cx)).flatten();
+        let smart_hint = if !self.smart_hint_dismissed && snap.stream.state == StreamState::Streaming {
+            let core_ref = self.core.read(cx);
+            let samples: Vec<_> = core_ref.store.link().iter().cloned().collect();
+            let fallback_rate = snap.stream.info.as_ref().map(|i| i.source_sample_rate);
+            ui_model::telemetry::smart_health_hint(&samples, fallback_rate).map(|hint| {
+                let weak = cx.entity().downgrade();
+                let dismiss: OnDismiss = Box::new(move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.smart_hint_dismissed = true;
+                        cx.notify();
+                    });
+                });
+                let kind = if hint.severity == ui_model::telemetry::IssueSeverity::Bad {
+                    BannerKind::Error
+                } else {
+                    BannerKind::Warn
+                };
+                let open_diag = ui::button("home-smart-diag", t("ui.nav.diagnostics"), ButtonKind::Default)
+                    .icon(icon(IconName::Pulse))
+                    .on_click(move |_, _, cx| {
+                        let tab = if hint.is_mic { "mic_stream" } else { "analysis" };
+                        crate::screens::diagnostics::shared::update_shared(cx, |s| {
+                            s.requested_tab = Some(tab);
+                        });
+                        app::navigate(RouteName::Diagnostics, cx);
+                    });
+                let body = div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S1)
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(ui::text(t(hint.key))))
+                    .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(t(hint.fix_key))));
+                ui::banner(
+                    kind,
+                    None,
+                    Some(body.into_any_element()),
+                    Some(open_diag.into_any_element()),
+                    Some(("home-smart-hint-dismiss".into(), dismiss)),
+                    cx,
+                )
+                .into_any_element()
+            })
+        } else {
+            None
+        };
 
         let devices = if entries.is_empty() {
             ui::card(cx)
@@ -404,6 +454,7 @@ impl Render for Home {
             .children(firmware_missing(&snap, cx))
             .children(other_radio(&snap, cx))
             .children(receiver)
+            .children(smart_hint)
             .children(hi_res)
             .children(app_hint)
             .child(devices)

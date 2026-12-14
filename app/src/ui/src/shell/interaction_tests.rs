@@ -90,10 +90,10 @@ fn tab_walks_the_navigation_then_every_setting_in_order(cx: &mut TestAppContext)
     assert!(places.windows(2).all(|p| p[0] < p[1]), "out of order: {order:?} at {places:?} in {seen:?}");
     // The navigation's links come before the screen (a wide window has no
     // navigation button): they take the keyboard too (not registered for
-    // tests: "?"). Six with developer mode off (Diagnostics and
-    // Processes are developer surfaces now, of the eight links)
+    // tests: "?"). Eight with developer mode off (Home, Codecs, Devices,
+    // Adapter, Diagnostics, Processes, Settings, About).
     let links = seen[..places[0]].iter().filter(|s| *s == "?").count();
-    assert!(links >= 6, "{links} navigation links reached: {seen:?}");
+    assert!(links >= 8, "{links} navigation links reached: {seen:?}");
 }
 
 /// The controls the keyboard should reach: every one registered for tests

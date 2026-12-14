@@ -773,6 +773,9 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         island_always_on_top: s.island_always_on_top,
         island_exclude_capture: s.island_exclude_capture,
         island_media: s.island_media,
+        island_media_layout: s.island_media_layout.clone(),
+        island_media_artwork_tint: s.island_media_artwork_tint,
+        island_media_auto_expand: s.island_media_auto_expand,
         island_click_through: s.island_click_through,
         island_accent_sync: s.island_accent_sync,
         start_with_windows: s.start_with_windows,
@@ -1119,6 +1122,9 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.island_always_on_top = s.island_always_on_top;
     c.island_exclude_capture = s.island_exclude_capture;
     c.island_media = s.island_media;
+    c.island_media_layout = kikulink_core::settings::normalize_island_media_layout(&s.island_media_layout).into();
+    c.island_media_artwork_tint = s.island_media_artwork_tint;
+    c.island_media_auto_expand = s.island_media_auto_expand;
     c.island_click_through = s.island_click_through;
     c.island_accent_sync = s.island_accent_sync;
     c.start_with_windows = s.start_with_windows;
@@ -8994,6 +9000,40 @@ mod tests {
         old.as_object_mut().unwrap().remove("glass_opacity");
         let old: Settings = serde_json::from_value(old).unwrap();
         assert_eq!(old.glass_opacity, 100);
+    }
+
+    #[test]
+    fn island_media_layout_round_trips_and_defaults_to_split() {
+        let base = CoreSettings::default();
+        assert_eq!(base.island_media_layout, "split");
+        assert!(base.island_media_artwork_tint);
+        assert!(!base.island_media_auto_expand);
+        let mut s = to_ipc_settings(&base);
+        assert_eq!(s.island_media_layout, "split");
+        assert!(s.island_media_artwork_tint);
+        assert!(!s.island_media_auto_expand);
+
+        s.island_media_layout = "STAGE".into();
+        s.island_media_artwork_tint = false;
+        s.island_media_auto_expand = true;
+        let merged = merge_settings(&base, &s);
+        assert_eq!(merged.island_media_layout, "stage");
+        assert!(!merged.island_media_artwork_tint);
+        assert!(merged.island_media_auto_expand);
+        let ipc_round = to_ipc_settings(&merged);
+        assert_eq!(ipc_round.island_media_layout, "stage");
+        assert!(!ipc_round.island_media_artwork_tint);
+        assert!(ipc_round.island_media_auto_expand);
+
+        let mut old = serde_json::to_value(&s).unwrap();
+        let obj = old.as_object_mut().unwrap();
+        obj.remove("island_media_layout");
+        obj.remove("island_media_artwork_tint");
+        obj.remove("island_media_auto_expand");
+        let old: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(old.island_media_layout, "split");
+        assert!(old.island_media_artwork_tint);
+        assert!(!old.island_media_auto_expand);
     }
 
     #[test]
