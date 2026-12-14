@@ -145,6 +145,7 @@ function New-EmptyReleaseSession {
                 functionUrl = ''
                 files       = [ordered]@{}
                 repacked    = [ordered]@{}
+                skipped     = [ordered]@{}
             }
             promote = [ordered]@{}
             prune   = [ordered]@{}
@@ -163,6 +164,7 @@ function Normalize-ReleaseSession {
     if (-not $upload.Contains('functionUrl')) { $upload['functionUrl'] = '' }
     [void](Ensure-SessionMap -Parent $upload -Key 'files')
     [void](Ensure-SessionMap -Parent $upload -Key 'repacked')
+    [void](Ensure-SessionMap -Parent $upload -Key 'skipped')
     [void](Ensure-SessionMap -Parent $phases -Key 'promote')
     [void](Ensure-SessionMap -Parent $phases -Key 'prune')
     [void](Ensure-SessionMap -Parent $phases -Key 'verify')
@@ -248,6 +250,31 @@ function Test-ReleaseSessionCompatibility {
         return [ordered]@{ Compatible = $false; Reason = 'Authenticode certificate thumbprint changed' }
     }
     return [ordered]@{ Compatible = $true; Reason = '' }
+}
+
+function Get-ReleaseArtifactRegex {
+    param([Parameter(Mandatory)][string]$Version)
+    return '^KikuLink-' + [regex]::Escape($Version) + '-(?:win64|arm64)-(?:setup\.exe|setup\.exe\.sig|portable\.zip|symbols\.zip)$'
+}
+
+function Get-ReleaseArtifactFiles {
+    param(
+        [Parameter(Mandatory)][string]$OutDir,
+        [Parameter(Mandatory)][string]$Version,
+        [switch]$SkipSymbols,
+        [switch]$IncludeLatestJson,
+        [switch]$IncludeChannelMeta
+    )
+
+    if (-not (Test-Path -LiteralPath $OutDir -PathType Container)) {
+        return @()
+    }
+    $artifactRegex = Get-ReleaseArtifactRegex -Version $Version
+    return @(Get-ChildItem -LiteralPath $OutDir -File | Where-Object {
+        ($_.Name -match $artifactRegex -and -not ($SkipSymbols -and $_.Name -like '*-symbols.zip')) -or
+        ($IncludeLatestJson -and $_.Name -eq 'latest.json') -or
+        ($IncludeChannelMeta -and $_.Name -eq 'channel-release.json')
+    } | Sort-Object Name)
 }
 
 function Get-ArchArtifactNames {
@@ -456,7 +483,8 @@ function Test-ReleaseSessionCompleted {
         [Parameter(Mandatory)][bool]$NoPromote,
         [Parameter(Mandatory)][bool]$ForceChannels,
         [Parameter(Mandatory)][bool]$SkipSymbols,
-        [Parameter(Mandatory)][int]$KeepVersions
+        [Parameter(Mandatory)][int]$KeepVersions,
+        [long]$MaxUploadBytes = 50MB
     )
 
     Normalize-ReleaseSession -Session $Session
@@ -474,17 +502,26 @@ function Test-ReleaseSessionCompleted {
         return $false
     }
     $recordedUploads = $uploadPhase['files']
-    $expectedUploadFiles = @(Get-ChildItem -LiteralPath $OutDir -File | Where-Object {
-        ($_.Name -like "KikuLink-$Version-*" -and -not ($SkipSymbols -and $_.Name -like '*-symbols.zip')) -or
-        $_.Name -eq 'latest.json'
-    })
+    $skippedUploads = $uploadPhase['skipped']
+    $expectedUploadFiles = @(Get-ReleaseArtifactFiles -OutDir $OutDir -Version $Version -SkipSymbols:$SkipSymbols -IncludeLatestJson)
     if ($expectedUploadFiles.Count -eq 0) { return $false }
     foreach ($f in $expectedUploadFiles) {
-        if (-not $recordedUploads.Contains($f.Name)) { return $false }
-        $rec = $recordedUploads[$f.Name]
-        if ([long]($rec['sourceSize'] ?? -1) -ne [long]$f.Length) { return $false }
         $actualSha = Get-FileSha256Hex -Path $f.FullName
-        if (([string]($rec['sourceSha256'] ?? '')).ToLowerInvariant() -ne $actualSha) { return $false }
+        if ($recordedUploads.Contains($f.Name)) {
+            $rec = $recordedUploads[$f.Name]
+            if ([long]($rec['sourceSize'] ?? -1) -ne [long]$f.Length) { return $false }
+            if (([string]($rec['sourceSha256'] ?? '')).ToLowerInvariant() -ne $actualSha) { return $false }
+            continue
+        }
+        if ($f.Name -like '*-symbols.zip' -and $skippedUploads.Contains($f.Name)) {
+            $skipRec = $skippedUploads[$f.Name]
+            if ([long]($skipRec['sourceSize'] ?? -1) -eq [long]$f.Length -and
+                ([string]($skipRec['sourceSha256'] ?? '')).ToLowerInvariant() -eq $actualSha -and
+                [long]($skipRec['maxUploadBytes'] ?? -1) -ge $MaxUploadBytes) {
+                continue
+            }
+        }
+        return $false
     }
 
     if (-not $NoPromote) {

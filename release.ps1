@@ -147,7 +147,7 @@ if ($null -eq $session) {
             -PublicBase $PublicBase -FunctionUrl $FunctionUrl -Architectures $architectures `
             -ExpectSigned $expectUpdaterSigned -NoPromote ([bool]$NoPromote) `
             -ForceChannels ([bool]$ForceChannels) -SkipSymbols ([bool]$SkipSymbols) `
-            -KeepVersions $KeepVersions) {
+            -KeepVersions $KeepVersions -MaxUploadBytes $MaxUploadBytes) {
         Write-Host "`nRelease session for KikuLink $version ($shortCommit) is already completed." -ForegroundColor Green
         Write-Host "Manifest: $PublicBase/$tag/latest.json"
         Write-Host 'Pass -NewSession to rebuild and republish from scratch.' -ForegroundColor DarkGray

@@ -181,7 +181,7 @@ $session = if ($NewSession) {
         Write-Host '[session] Clearing publish state in release session (-NewSession).' -ForegroundColor Yellow
         $existing['status'] = 'in_progress'
         $existing['completedAt'] = $null
-        $existing['phases']['upload'] = [ordered]@{ tag = $tag; functionUrl = $FunctionUrl; files = [ordered]@{}; repacked = [ordered]@{} }
+        $existing['phases']['upload'] = [ordered]@{ tag = $tag; functionUrl = $FunctionUrl; files = [ordered]@{}; repacked = [ordered]@{}; skipped = [ordered]@{} }
         $existing['phases']['promote'] = [ordered]@{}
         $existing['phases']['prune'] = [ordered]@{}
         $existing['phases']['verify'] = [ordered]@{}
@@ -206,6 +206,7 @@ if ([string]$uploadPhase['tag'] -ne $tag -or [string]$uploadPhase['functionUrl']
         functionUrl = $FunctionUrl
         files       = [ordered]@{}
         repacked    = [ordered]@{}
+        skipped     = [ordered]@{}
     }
     $session['phases']['promote'] = [ordered]@{}
     $session['phases']['prune'] = [ordered]@{}
@@ -306,10 +307,7 @@ function New-LzmaZip([string]$SourceZip, [string]$DestinationZip) {
 
 # Collect release artifacts in $DistDir
 $uploadFiles = @()
-$versionFiles = @(Get-ChildItem -LiteralPath $DistDir -File | Where-Object {
-    $_.Name -like "KikuLink-$version-*" -and
-    -not ($SkipSymbols -and $_.Name -like '*-symbols.zip')
-} | Sort-Object Name)
+$versionFiles = @(Get-ReleaseArtifactFiles -OutDir $DistDir -Version $version -SkipSymbols:$SkipSymbols)
 if ($versionFiles.Count -eq 0) {
     if ($SkipSymbols) {
         throw "No KikuLink-$version-* files (other than symbols) found in $DistDir."
@@ -337,6 +335,7 @@ $expectedHashes = @{}
 $expectedSizes = @{}
 $limitMb = [math]::Round($MaxUploadBytes / 1MB, 1)
 $recordedFiles = $uploadPhase['files']
+$skippedOptional = $uploadPhase['skipped']
 
 foreach ($f in $uploadFiles) {
     $sourceSize = [long]$f.Length
@@ -348,6 +347,9 @@ foreach ($f in $uploadFiles) {
         $recUploadSize = [long]($rec['uploadSize'] ?? -1)
         $recUploadSha = ([string]($rec['uploadSha256'] ?? '')).ToLowerInvariant()
         if ($recSourceSize -eq $sourceSize -and $recSourceSha -eq $sourceSha -and $recUploadSize -ge 0 -and $recUploadSize -le $MaxUploadBytes -and $recUploadSha) {
+            if ($skippedOptional.Contains($f.Name)) {
+                $skippedOptional.Remove($f.Name)
+            }
             $fileNames += $f.Name
             $skippedNames += $f.Name
             $expectedHashes[$f.Name] = $recUploadSha
@@ -361,6 +363,15 @@ foreach ($f in $uploadFiles) {
     $uploadSha = $sourceSha
     if ($f.Length -gt $MaxUploadBytes) {
         if ($f.Name -like '*-symbols.zip') {
+            if ($skippedOptional.Contains($f.Name) -and ($skippedOptional[$f.Name] -is [System.Collections.IDictionary])) {
+                $skipRec = $skippedOptional[$f.Name]
+                if ([long]($skipRec['sourceSize'] ?? -1) -eq $sourceSize -and
+                    ([string]($skipRec['sourceSha256'] ?? '')).ToLowerInvariant() -eq $sourceSha -and
+                    [long]($skipRec['maxUploadBytes'] ?? -1) -ge $MaxUploadBytes) {
+                    Write-Host "  [session] Skipping oversized optional $($f.Name) (still $([string]($skipRec['repackedMb'] ?? $limitMb)) MB > $limitMb MB after LZMA)" -ForegroundColor DarkGray
+                    continue
+                }
+            }
             $repackedMap = $uploadPhase['repacked']
             $cachedUsed = $false
             if ($repackedMap.Contains($f.Name) -and ($repackedMap[$f.Name] -is [System.Collections.IDictionary])) {
@@ -394,7 +405,19 @@ foreach ($f in $uploadFiles) {
                     New-LzmaZip -SourceZip $f.FullName -DestinationZip $cachedZip
                     $packed = Get-Item -LiteralPath $cachedZip
                     if ($packed.Length -gt $MaxUploadBytes) {
-                        throw "still $('{0:N1}' -f ($packed.Length / 1MB)) MB after LZMA"
+                        $packedMb = '{0:N1}' -f ($packed.Length / 1MB)
+                        $skippedOptional[$f.Name] = [ordered]@{
+                            sourceSize     = $sourceSize
+                            sourceSha256   = $sourceSha
+                            maxUploadBytes = $MaxUploadBytes
+                            repackedSize   = [long]$packed.Length
+                            repackedMb     = $packedMb
+                            skippedAt      = (Get-Date).ToUniversalTime().ToString('o')
+                        }
+                        throw "still $packedMb MB after LZMA"
+                    }
+                    if ($skippedOptional.Contains($f.Name)) {
+                        $skippedOptional.Remove($f.Name)
                     }
                     $uploadSource = $packed
                     $uploadSize = [long]$packed.Length
@@ -413,14 +436,17 @@ foreach ($f in $uploadFiles) {
                     Remove-Item -LiteralPath $cachedZip -Force -ErrorAction SilentlyContinue
                     if ($uploadPhase['repacked'].Contains($f.Name)) {
                         $uploadPhase['repacked'].Remove($f.Name)
-                        Save-ReleaseSession -Session $session -SessionPath $sessionPath
                     }
+                    Save-ReleaseSession -Session $session -SessionPath $sessionPath
                     continue
                 }
             }
         } else {
             throw "$($f.Name) is $('{0:N1}' -f ($f.Length / 1MB)) MB, over the $limitMb MB upload limit, and only *-symbols.zip can be repacked."
         }
+    }
+    if ($skippedOptional.Contains($f.Name)) {
+        $skippedOptional.Remove($f.Name)
     }
 
     $fileNames += $f.Name

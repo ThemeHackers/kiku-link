@@ -75,6 +75,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 $uiLicenses = Join-Path $repo 'app/src/ui/LICENSES'
 if (-not $OutDir) { $OutDir = Join-Path $repo 'target/dist' }
 $OutDir = [IO.Path]::GetFullPath($OutDir)
+. (Join-Path $PSScriptRoot 'release-session.ps1')
 
 $triple = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }[$Arch]
 $platform = @{ x64 = 'windows-x86_64'; arm64 = 'windows-aarch64' }[$Arch]
@@ -452,9 +453,7 @@ $channelMetaPath = Join-Path $OutDir 'channel-release.json'
 $channelMeta | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $channelMetaPath
 
 Write-Stage 'Release artifacts'
-$releaseFiles = @(Get-ChildItem -LiteralPath $OutDir -File |
-    Where-Object { $_.Name -like "KikuLink-$version-*" -or $_.Name -in @('latest.json', 'channel-release.json') } |
-    Sort-Object Name)
+$releaseFiles = @(Get-ReleaseArtifactFiles -OutDir $OutDir -Version $version -IncludeLatestJson -IncludeChannelMeta)
 $totalMb = ($releaseFiles | Measure-Object -Property Length -Sum).Sum / 1MB
 foreach ($file in $releaseFiles) {
     Write-Host ("  {0,-55} {1,8:N1} MB" -f $file.Name, ($file.Length / 1MB))
