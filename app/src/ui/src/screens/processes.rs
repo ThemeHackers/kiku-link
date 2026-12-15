@@ -535,6 +535,7 @@ impl Processes {
     }
 
     fn performance_section(&self, snap: &Snapshot, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let p = *cx.palette();
         let s = &snap.settings;
         let priority_choices = vec![
             Choice::new(ProcessPriority::BelowNormal, t(priority_key(ProcessPriority::BelowNormal))),
@@ -552,7 +553,95 @@ impl Processes {
         let selected_idle =
             if matches!(s.ui_idle_exit_minutes, 0 | 1 | 3 | 10 | 30) { s.ui_idle_exit_minutes } else { 30 };
 
+        // One-click profiles over the same three settings the fields below
+        // hold: Lite hands CPU and RAM back (lower priority everywhere,
+        // EcoQoS on, the hidden UI process exits after a minute), Full
+        // performance raises the audio core above the rest
+        let preset = |want: ProcessPriority, want_disable: bool| {
+            s.process_priority == want && s.disable_power_throttling == want_disable
+        };
         ui::section(t("ui.processes.perf_title"), None, cx)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S2)
+                    .child(
+                        div()
+                            .text_size(theme::FS_SMALL)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_2)
+                            .child(t("ui.processes.preset_title")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(theme::S2)
+                            .child(
+                                ui::button(
+                                    "preset-lite",
+                                    t("ui.processes.preset_lite"),
+                                    if preset(ProcessPriority::BelowNormal, false) {
+                                        ButtonKind::Strong
+                                    } else {
+                                        ButtonKind::Default
+                                    },
+                                )
+                                .on_click(|_, _, cx| {
+                                    app::save_settings(
+                                        |s| {
+                                            s.process_priority = ProcessPriority::BelowNormal;
+                                            s.disable_power_throttling = false;
+                                            s.ui_idle_exit_minutes = 1;
+                                        },
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .child(
+                                ui::button(
+                                    "preset-balanced",
+                                    t("ui.processes.preset_balanced"),
+                                    if preset(ProcessPriority::Normal, true) {
+                                        ButtonKind::Strong
+                                    } else {
+                                        ButtonKind::Default
+                                    },
+                                )
+                                .on_click(|_, _, cx| {
+                                    app::save_settings(
+                                        |s| {
+                                            s.process_priority = ProcessPriority::Normal;
+                                            s.disable_power_throttling = true;
+                                        },
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .child(
+                                ui::button(
+                                    "preset-performance",
+                                    t("ui.processes.preset_performance"),
+                                    if preset(ProcessPriority::AboveNormal, true) {
+                                        ButtonKind::Strong
+                                    } else {
+                                        ButtonKind::Default
+                                    },
+                                )
+                                .on_click(|_, _, cx| {
+                                    app::save_settings(
+                                        |s| {
+                                            s.process_priority = ProcessPriority::AboveNormal;
+                                            s.disable_power_throttling = true;
+                                        },
+                                        cx,
+                                    );
+                                }),
+                            ),
+                    )
+                    .child(ui::muted(t("ui.processes.preset_hint"), cx)),
+            )
             .child(ui::field(
                 t("ui.processes.priority"),
                 Some(t("ui.processes.priority_hint").into()),

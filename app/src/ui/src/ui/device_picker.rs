@@ -316,6 +316,9 @@ pub struct DevicePicker {
     /// Picked here: the list shows the chosen entry only
     folded: bool,
     manual: Entity<InputState>,
+    /// Managed list filter: name or address text, matched live (only drawn
+    /// once there are enough saved devices for the list to need searching)
+    search: Entity<InputState>,
     /// Stop pressed: a continuous scan ends there
     stopped: bool,
     disconnecting: bool,
@@ -340,12 +343,35 @@ pub struct DevicePicker {
     show_saved: bool,
 }
 
+/// The managed list's search: a saved device matches when the query appears
+/// in its name, or in its (or a set member's) address with separators
+/// removed, so "AA BB", "aabb" and "AA:BB" all find "AA:BB:…"
+fn search_matches(d: &Device, query_lower: &str) -> bool {
+    if query_lower.is_empty() {
+        return true;
+    }
+    if d.name.to_lowercase().contains(query_lower) {
+        return true;
+    }
+    let bare = |s: &str| s.chars().filter(|c| *c != ':' && !c.is_whitespace()).collect::<String>().to_lowercase();
+    let needle = bare(query_lower);
+    !needle.is_empty()
+        && (bare(&d.address).contains(&needle) || d.set_addresses.iter().any(|a| bare(a).contains(&needle)))
+}
+
 impl DevicePicker {
     pub fn new(props: DevicePickerProps, window: &mut Window, cx: &mut Context<Self>) -> DevicePicker {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
         let manual = cx.new(|cx| InputState::new(window, cx).placeholder("AA:BB:CC:DD:EE:FF"));
         cx.subscribe_in(&manual, window, |_, _, e: &InputEvent, _, cx| {
+            if matches!(e, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("ui.devices.search_placeholder")));
+        cx.subscribe_in(&search, window, |_, _, e: &InputEvent, _, cx| {
             if matches!(e, InputEvent::Change) {
                 cx.notify();
             }
@@ -373,6 +399,7 @@ impl DevicePicker {
             props,
             folded: false,
             manual,
+            search,
             stopped: false,
             disconnecting: false,
             busy: false,
@@ -1175,6 +1202,10 @@ impl DevicePicker {
         // One device, one entry (issue #86): its settings view goes by its key
         let keys: Vec<String> = saved.iter().map(|d| device_key(&d.address, d.le_audio)).collect();
         self.settings.retain(|k, _| keys.contains(k));
+        // The search box's text, lowercased once: the rows below skip what
+        // does not match (their views are retained by the full key list)
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let searching = !query.is_empty();
         // The device in use, else the one used last
         let open = crate::screens::codecs::focus_address(snap);
         let is_open = |d: &Device| {
@@ -1190,6 +1221,9 @@ impl DevicePicker {
         self.saved_folded.retain(|k, _| keys.contains(k));
         let mut entries = Vec::new();
         for (at, (d, key)) in saved.iter().zip(&keys).enumerate() {
+            if searching && !search_matches(d, &query) {
+                continue;
+            }
             let folded =
                 can_fold && *self.saved_folded.get(key).unwrap_or(&(if open_any { !is_open(d) } else { at > 0 }));
             let fold = can_fold
@@ -1241,15 +1275,20 @@ impl DevicePicker {
             }
         }
         self.drawn = true;
-        let saved_list = div().flex().flex_col().gap(theme::S3).map(|x| {
-            if entries.is_empty() {
-                x.child(Self::empty_line(t("ui.devices.none_saved"), cx))
-            } else {
-                x.children(entries)
-            }
+        let empty_text = if searching { t("ui.devices.search_none") } else { t("ui.devices.none_saved") };
+        let saved_list =
+            div().flex().flex_col().gap(theme::S3).map(|x| {
+                if entries.is_empty() { x.child(Self::empty_line(empty_text, cx)) } else { x.children(entries) }
+            });
+        // The search box only earns its row once the list is long enough to
+        // scroll: five devices are scanned faster than typed searches for
+        let search_row = (saved.len() > 5).then(|| {
+            div()
+                .w(px(300.))
+                .child(Input::new(&self.search).aria_label(SharedString::from(t("ui.devices.search_placeholder"))))
         });
         if self.props.add_apart {
-            return div().flex().flex_col().gap(theme::S4).child(saved_list);
+            return div().flex().flex_col().gap(theme::S4).when_some(search_row, |x, r| x.child(r)).child(saved_list);
         }
         let p = *cx.palette();
         let add = super::card(cx)
@@ -1261,7 +1300,7 @@ impl DevicePicker {
                     .child(t("ui.devices.add_title")),
             )
             .child(self.add_card(snap, window, cx));
-        div().flex().flex_col().gap(theme::S4).child(saved_list).child(add)
+        div().flex().flex_col().gap(theme::S4).when_some(search_row, |x, r| x.child(r)).child(saved_list).child(add)
     }
 
     /// What adds devices: a scan and what it found, an address typed in.
@@ -1382,3 +1421,38 @@ impl Render for DevicePicker {
 
 #[cfg(test)]
 mod interaction_tests;
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    fn device(name: &str, address: &str, set: &[&str]) -> Device {
+        // ipc::Device has no Default: build it through its serde form
+        serde_json::from_value(serde_json::json!({
+            "address": address,
+            "name": name,
+            "saved": true,
+            "audio": true,
+            "set_addresses": set,
+        }))
+        .expect("device json")
+    }
+
+    #[test]
+    fn matches_name_and_bare_address() {
+        let d = device("XM5", "AA:BB:CC:DD:EE:FF", &[]);
+        assert!(search_matches(&d, "xm"));
+        assert!(search_matches(&d, "aabb"));
+        assert!(search_matches(&d, "cc:dd"));
+        assert!(search_matches(&d, ""));
+        assert!(!search_matches(&d, "zz"));
+        assert!(!search_matches(&d, "aazz"));
+    }
+
+    #[test]
+    fn matches_a_set_member() {
+        let d = device("Buds", "11:22:33:44:55:66", &["11:22:33:44:55:66", "11:22:33:44:55:77"]);
+        assert!(search_matches(&d, "5577"));
+        assert!(!search_matches(&d, "8899"));
+    }
+}
