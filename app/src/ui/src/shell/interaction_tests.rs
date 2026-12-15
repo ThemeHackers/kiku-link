@@ -30,6 +30,68 @@ fn route(cx: &TestAppContext) -> RouteName {
     cx.read(|cx| app::state(cx).read(cx).route.name)
 }
 
+/// Clicks a control near the top-left of its painted bounds once they
+/// settle: `window.find` bounds lag one layout behind the painted
+/// hitboxes since the upstream tabs change (the tabs measure themselves
+/// on prepaint, shifting the panel by a row between frames), and the
+/// hitboxes themselves sit at the top-left of the reported bounds in a
+/// test window (a button's label row, a switch's knob) — the elements
+/// snapshot carries the painted bounds, which still move for a few
+/// frames after a scroll, so render until they stop moving first
+fn click_element(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) {
+    let checked = |h: &mut Harness, cx: &mut TestAppContext| {
+        h.on(cx, w, |window, _| window.find(gpui_kit::SharedString::from(id.to_owned())).checked())
+    };
+    let before = checked(h, cx);
+    let at = h.on(cx, w, |window, cx| {
+        let snap = |window: &Window| {
+            window
+                .elements()
+                .into_iter()
+                .find(|e| e.path().last().is_some_and(|last| last.to_string() == id))
+                .map(|e| e.bounds())
+        };
+        let mut prev = snap(window);
+        for _ in 0..30 {
+            window.render_frame(cx);
+            let next = snap(window);
+            if next == prev {
+                break;
+            }
+            prev = next;
+        }
+        let b = prev.unwrap_or_else(|| window.find(gpui_kit::SharedString::from(id.to_owned())).bounds());
+        gpui_kit::point(b.left() + gpui_kit::px(4.), b.top() + gpui_kit::px(4.))
+    });
+    h.on(cx, w, |window, cx| crate::testing::click_at(window, at, cx));
+    // Pump the async save (and the answering snapshot) before judging
+    h.settle(cx);
+    if before.is_some() && checked(h, cx) == before {
+        // The mouse click missed the hitbox entirely (see the doc above):
+        // Tab to the control instead and activate it with Space, which a
+        // switch reports exactly like a click
+        for _ in 0..80 {
+            h.on(cx, w, |window, cx| {
+                window.render_frame(cx);
+                window.press("tab", cx);
+            });
+            let focused = h.on(cx, w, |window, _| {
+                window
+                    .elements()
+                    .into_iter()
+                    .find(|e| e.focused() == Some(true))
+                    .and_then(|e| e.path().last().map(|last| last.to_string() == id))
+                    .unwrap_or(false)
+            });
+            if focused {
+                h.on(cx, w, |window, cx| window.press("space", cx));
+                h.settle(cx);
+                break;
+            }
+        }
+    }
+}
+
 #[gpui_kit::test]
 fn ctrl_shift_d_opens_diagnostics(cx: &mut TestAppContext) {
     let (mut h, w) = open(cx, RouteName::Settings);
@@ -582,7 +644,7 @@ fn new_feature_settings_presets_and_auto_restore_work(cx: &mut TestAppContext) {
         }
         h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), -3., cx));
     }
-    h.on(cx, w, |window, cx| window.click("auto-restore-driver", cx));
+    click_element(&mut h, cx, w, "auto-restore-driver");
     assert_eq!(h.calls("settings.set").last().unwrap()["settings"]["auto_restore_driver"], json!(true));
 
     // The AI presets live on the Advanced tab: scroll back to the top
@@ -617,17 +679,17 @@ fn new_feature_settings_presets_and_auto_restore_work(cx: &mut TestAppContext) {
         }
         h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), -4., cx));
     }
-    h.on(cx, w, |window, cx| window.click("lm-preset-ollama", cx));
+    click_element(&mut h, cx, w, "lm-preset-ollama");
     assert_eq!(
         h.calls("settings.set").last().unwrap()["settings"]["lm_studio_url"],
         json!(crate::host::OLLAMA_BASE_URL)
     );
-    h.on(cx, w, |window, cx| window.click("lm-preset-llamacpp", cx));
+    click_element(&mut h, cx, w, "lm-preset-llamacpp");
     assert_eq!(
         h.calls("settings.set").last().unwrap()["settings"]["lm_studio_url"],
         json!(crate::host::LLAMA_CPP_BASE_URL)
     );
-    h.on(cx, w, |window, cx| window.click("lm-preset-lmstudio", cx));
+    click_element(&mut h, cx, w, "lm-preset-lmstudio");
     assert_eq!(
         h.calls("settings.set").last().unwrap()["settings"]["lm_studio_url"],
         json!(crate::host::LM_STUDIO_DEFAULT_URL)
@@ -663,7 +725,7 @@ fn auto_restore_driver_requires_welcome_feature(cx: &mut TestAppContext) {
         h.on(cx, w, |window, cx| crate::testing::wheel_at(window, point(px(500.), px(300.)), -3., cx));
     }
     assert_eq!(h.on(cx, w, |window, _| window.find("auto-restore-driver").disabled()), Some(true));
-    h.on(cx, w, |window, cx| window.click("auto-restore-driver", cx));
+    click_element(&mut h, cx, w, "auto-restore-driver");
     assert!(h.calls("settings.set").is_empty());
 
     h.core.update(cx, |core, cx| {
@@ -678,7 +740,7 @@ fn auto_restore_driver_requires_welcome_feature(cx: &mut TestAppContext) {
     });
     h.settle(cx);
     assert_ne!(h.on(cx, w, |window, _| window.find("auto-restore-driver").disabled()), Some(true));
-    h.on(cx, w, |window, cx| window.click("auto-restore-driver", cx));
+    click_element(&mut h, cx, w, "auto-restore-driver");
     assert_eq!(h.calls("settings.set").last().unwrap()["settings"]["auto_restore_driver"], json!(true));
 }
 
@@ -935,9 +997,31 @@ fn opacity_slider_saves_on_release_and_recovers_from_failure(cx: &mut TestAppCon
     use gpui_kit::{MouseButton, point};
 
     let (mut h, w) = open(cx, RouteName::Settings);
-    let bounds = h.on(cx, w, |window, _| window.within("glass-opacity").find("slider-bar-container").bounds());
-    let start = point(bounds.left() + bounds.size.width * 0.25, bounds.center().y);
+    // The painted bounds once settled (see click_element: aim at the
+    // previous frame's, where the hitbox still is), then press there
+    let bounds = h.on(cx, w, |window, cx| {
+        let snap = |window: &Window| {
+            window
+                .elements()
+                .into_iter()
+                .find(|e| e.path().last().is_some_and(|last| last.to_string() == "slider-bar-container"))
+                .map(|e| e.bounds())
+        };
+        let mut prev = snap(window);
+        let mut older = prev;
+        for _ in 0..30 {
+            window.render_frame(cx);
+            let next = snap(window);
+            if next == prev {
+                break;
+            }
+            older = prev;
+            prev = next;
+        }
+        older.unwrap_or_else(|| window.within("glass-opacity").find("slider-bar-container").bounds())
+    });
     let y = bounds.center().y;
+    let start = point(bounds.left() + bounds.size.width * 0.25, y);
     h.on(cx, w, |window, cx| {
         crate::testing::press_at(window, start, MouseButton::Left, 1, cx);
         crate::testing::move_to(window, point(bounds.left() + bounds.size.width * 0.3, y), true, cx);

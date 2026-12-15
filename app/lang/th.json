@@ -90,6 +90,7 @@
   "device.enter_name": "ป้อนชื่อ",
   "status.idle": "ไม่ได้เชื่อมต่อ",
   "status.connecting": "กำลังเชื่อมต่อ...",
+  "status.le_audio_check": "กำลังตรวจสอบ LE Audio ในหูฟัง...",
   "status.streaming": "เชื่อมต่อแล้ว",
   "status.reconnecting": "กำลังเชื่อมต่อใหม่...",
   "status.error": "ข้อผิดพลาด",

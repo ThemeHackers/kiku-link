@@ -4,7 +4,7 @@
 //! they can work. Settings' tabs: the update notice opens Updates, another
 //! tab ends a recording.
 
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use serde_json::{Value, json};
 
@@ -44,7 +44,31 @@ fn tab(view: &Entity<Settings>, cx: &TestAppContext) -> Tab {
 }
 
 fn click(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) {
-    let at = h.on(cx, w, |window, _| window.find(SharedString::from(id.to_owned())).bounds().center());
+    // `window.find` bounds lag one layout behind the painted hitboxes
+    // since the upstream tabs change (the tabs measure on prepaint,
+    // shifting the panel between frames), and the hitbox itself sits at
+    // the top-left of the reported bounds in a test window: render until
+    // the painted bounds stop moving, then click near their top-left
+    let at = h.on(cx, w, |window, cx| {
+        let snap = |window: &Window| {
+            window
+                .elements()
+                .into_iter()
+                .find(|e| e.path().last().is_some_and(|last| last.to_string() == id))
+                .map(|e| e.bounds())
+        };
+        let mut prev = snap(window);
+        for _ in 0..30 {
+            window.render_frame(cx);
+            let next = snap(window);
+            if next == prev {
+                break;
+            }
+            prev = next;
+        }
+        let b = prev.unwrap_or_else(|| window.find(SharedString::from(id.to_owned())).bounds());
+        gpui_kit::point(b.left() + gpui_kit::px(4.), b.top() + gpui_kit::px(4.))
+    });
     h.on(cx, w, |window, cx| click_at(window, at, cx));
 }
 
