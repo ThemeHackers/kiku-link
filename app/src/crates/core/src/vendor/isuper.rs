@@ -112,10 +112,13 @@ const LOW_POWER_LINK: LeLinkParams = LeLinkParams { interval: 0x0030, latency: 6
 const RETRY_GAP: Duration = Duration::from_secs(8);
 /// Maximum fast-retry GATT cycles before switching to low-duty periodic watch
 const MAX_OPENS: u32 = 3;
-/// Interval between low-duty BLE scans while waiting for a case lid open / beacon
-const BG_SCAN_INTERVAL: Duration = Duration::from_secs(90);
-/// Window length for each low-duty periodic BLE watch scan
-const BG_SCAN_WINDOW: Duration = Duration::from_secs(4);
+/// Interval between BLE watch scans while waiting for a case lid open / beacon.
+/// Earbuds only advertise LE in brief bursts after the lid opens or a wake-up,
+/// so the watch scans often and long instead of the old 4 s every 90 s that
+/// routinely slept through them.
+const BG_SCAN_INTERVAL: Duration = Duration::from_secs(30);
+/// Window length for each periodic BLE watch scan
+const BG_SCAN_WINDOW: Duration = Duration::from_secs(12);
 
 /// Standard Bluetooth Base UUID (`0000xxxx-0000-1000-8000-00805f9b34fb`) suffix bytes `4..16`
 const BT_BASE_UUID_TAIL: [u8; 12] = [0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB];
@@ -700,6 +703,14 @@ fn push_candidate(
     }
 }
 
+/// The bonded-keys retry pass covers only the top candidate(s) (the seen
+/// connectable address or the derived control MAC): they are the ones this
+/// PC could hold keys for, and bounding the pass keeps a silent earbuds'
+/// failure cycle short.
+fn bonded_candidates(candidates: &[(LeAddr, Duration, Duration)]) -> &[(LeAddr, Duration, Duration)] {
+    &candidates[..candidates.len().min(2)]
+}
+
 /// Builds a deduplicated, ordered list of read-only BLE GATT targets with
 /// `(addr, link_timeout, total_timeout)`. When a beacon was found, prioritizes
 /// the seen connectable address, any resolved identity, QCY/Wuqi derived LE MACs
@@ -797,11 +808,24 @@ struct GattLink {
 }
 
 impl GattLink {
-    fn open_addr(host: &BtHost, target: LeAddr, link_timeout: Duration, timeout: Duration) -> Result<GattLink, String> {
-        // Strictly read-only: open without SM pairing/encryption so we never push a bond onto earbuds
-        let device = host
-            .le_connect_bare_unsecured_within(target, "iSUPER", link_timeout, timeout, Some(LOW_POWER_LINK))
-            .map_err(|e| e.to_string())?;
+    fn open_addr(
+        host: &BtHost,
+        target: LeAddr,
+        link_timeout: Duration,
+        timeout: Duration,
+        bonded: bool,
+    ) -> Result<GattLink, String> {
+        // Strictly read-only either way: the plain path opens without SM
+        // pairing/encryption so we never push a bond onto earbuds; the
+        // bonded path reuses only the keys already stored for this device
+        // (`keys_only` fails instead of pairing, and never creates or
+        // deletes a bond).
+        let device = if bonded {
+            host.le_connect_with_keys_within(target, link_timeout, timeout, Some(LOW_POWER_LINK))
+        } else {
+            host.le_connect_bare_unsecured_within(target, "iSUPER", link_timeout, timeout, Some(LOW_POWER_LINK))
+        }
+        .map_err(|e| e.to_string())?;
         let services = host.le_services(device);
         let Some(svc) = services.iter().find(|s| base_uuid16(s.uuid16, &s.uuid128) == Some(SERVICE_A001)) else {
             let has_7033 = services.iter().any(|s| base_uuid16(s.uuid16, &s.uuid128) == Some(SERVICE_7033));
@@ -854,26 +878,52 @@ impl GattLink {
         }
         let candidates = gatt_candidates(device, found);
         let mut errs = Vec::new();
+        // Plain unsecured connects first (the fast path that works whenever
+        // the earbuds answer at all); only if every candidate refused do we
+        // retry the top candidates with the stored keys, which some
+        // firmware states answer when they ignore an unsecured link.
+        if let Some(link) = Self::try_candidates(host, &candidates, false, stop, &mut errs) {
+            return Some(link);
+        }
+        if !stop.load(Ordering::Acquire)
+            && let Some(link) = Self::try_candidates(host, bonded_candidates(&candidates), true, stop, &mut errs)
+        {
+            return Some(link);
+        }
+        if !stop.load(Ordering::Acquire) && !errs.is_empty() {
+            let fallback = if has_beacon { "beacon-only state" } else { "periodic watch" };
+            tracing::info!("iSUPER: BLE GATT connect failed [{}]; keeping {fallback}", errs.join(", "));
+        }
+        None
+    }
+
+    /// Tries each candidate in order with one connect style, appending a
+    /// labelled reason per failure; `None` when all refused (or stopped)
+    fn try_candidates(
+        host: &BtHost,
+        candidates: &[(LeAddr, Duration, Duration)],
+        bonded: bool,
+        stop: &AtomicBool,
+        errs: &mut Vec<String>,
+    ) -> Option<GattLink> {
         for (i, &(target, link_timeout, timeout)) in candidates.iter().enumerate() {
             if stop.load(Ordering::Acquire) {
                 return None;
             }
-            match Self::open_addr(host, target, link_timeout, timeout) {
+            match Self::open_addr(host, target, link_timeout, timeout, bonded) {
                 Ok(link) => {
-                    tracing::info!("iSUPER: GATT connected via {}(t={})", target, target.addr_type);
+                    let how = if bonded { " (bonded keys)" } else { "" };
+                    tracing::info!("iSUPER: GATT connected via {}(t={}){how}", target, target.addr_type);
                     return Some(link);
                 }
                 Err(reason) => {
-                    errs.push(format!("{}(t={}): {reason}", target, target.addr_type));
+                    let how = if bonded { ",bonded" } else { "" };
+                    errs.push(format!("{}(t={}{}): {reason}", target, target.addr_type, how));
                 }
             }
             if i + 1 < candidates.len() && !sleep_interruptible(CANDIDATE_GAP, stop) {
                 return None;
             }
-        }
-        if !stop.load(Ordering::Acquire) && !errs.is_empty() {
-            let fallback = if has_beacon { "beacon-only state" } else { "periodic watch" };
-            tracing::info!("iSUPER: BLE GATT connect failed [{}]; keeping {fallback}", errs.join(", "));
         }
         None
     }
@@ -1433,9 +1483,10 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
             logged_watch = true;
         }
 
-        // Low-duty watch loop: catch beacons if case lid opens later, wake
+        // Watch loop: catch beacons if case lid opens later, wake
         // immediately on user retry, or make one bounded GATT probe every 3rd
-        // watch tick (~4.5 min) while in beacon-only fallback (e.g. mobile app closed).
+        // watch tick (~2 min) even when no beacon was ever seen — a direct
+        // probe can catch a wake-up whose advert the scans slept through.
         let mut resume_gatt = false;
         let mut watch_ticks = 0u32;
         while !stop.load(Ordering::Acquire) {
@@ -1459,7 +1510,8 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
                 resume_gatt = true;
                 break;
             }
-            if watch_ticks.is_multiple_of(3) && state.status.source.as_deref() == Some("beacon") {
+            if watch_ticks.is_multiple_of(3) {
+                probed_direct = false;
                 resume_gatt = true;
                 break;
             }
@@ -1772,6 +1824,31 @@ mod tests {
             gatt_candidates(classic, Some(&passive)).into_iter().map(|(a, ..)| a).collect();
         assert!(!passive_addrs.contains(&rpa));
         assert_eq!(passive_addrs[0], LeAddr { addr: derived, addr_type: LeAddr::PUBLIC });
+    }
+
+    #[test]
+    fn bonded_pass_covers_only_the_top_candidates() {
+        let classic = [0xC4, 0x33, 0x96, 0x09, 0xF9, 0x95];
+        // No advert: both probe candidates (derived Public, then Random)
+        let probe = gatt_candidates(classic, None);
+        let bonded: Vec<LeAddr> = bonded_candidates(&probe).iter().map(|(a, ..)| *a).collect();
+        assert_eq!(bonded, probe.iter().map(|(a, ..)| *a).collect::<Vec<_>>());
+
+        // With an advert the bonded pass stays bounded to the first two
+        let rpa = LeAddr { addr: [0x51, 0x22, 0x33, 0x44, 0x55, 0x66], addr_type: LeAddr::RANDOM };
+        let disc = Discovered {
+            scan: LeScanResult { addr: rpa, connectable: true, ..LeScanResult::default() },
+            mfr: None,
+            via: "derived_mac",
+        };
+        let candidates = gatt_candidates(classic, Some(&disc));
+        assert!(candidates.len() > 2);
+        let bonded: Vec<LeAddr> = bonded_candidates(&candidates).iter().map(|(a, ..)| *a).collect();
+        assert_eq!(bonded, candidates[..2].iter().map(|(a, ..)| *a).collect::<Vec<_>>());
+
+        // Degenerate lists stay degenerate instead of slicing out of range
+        assert!(bonded_candidates(&[]).is_empty());
+        assert_eq!(bonded_candidates(&probe[..1]).len(), 1);
     }
 
     #[test]

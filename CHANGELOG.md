@@ -51,7 +51,12 @@ actually change.
   "beacon"; notifications are cut by a buffering parser that survives
   fragmentation and stray `0xFF` bytes; the missing-field refills keep
   their fast cadence; `has_anything` covers every reported field.
-
+- **iSUPER monitor catches brief LE wake-ups**: the background BLE watch
+  now scans 12 s every 30 s (was 4 s every 90 s, which routinely slept
+  through the short advert bursts after a lid open) and periodically
+  probes the derived LE address directly even when no beacon was ever
+  seen; when a plain unsecured connect fails, the top candidates are
+  retried with the already-stored keys only (never a new pairing).
 ### Convenience
 
 - **Device search** on the Audio Devices screen: once more than five devices

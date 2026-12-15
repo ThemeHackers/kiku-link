@@ -327,8 +327,21 @@ impl BtHost {
     /// the services of a device whose LE keys came from its classic pairing
     /// (issue #814).
     pub fn le_connect_with_keys(&self, addr: LeAddr, timeout: Duration) -> Result<LeDeviceId, String> {
-        let options = ConnectOptions { bare: true, keys_only: true, ..Default::default() };
-        self.le_connect_as(addr, "", timeout, timeout, options)
+        self.le_connect_with_keys_within(addr, timeout, timeout, None)
+    }
+
+    /// [`BtHost::le_connect_with_keys`] with separate `link` (ACL connect)
+    /// and total `timeout` (link + securing + GATT discovery), and optional
+    /// [`LeLinkParams`] (e.g. peripheral latency for low-power links).
+    pub fn le_connect_with_keys_within(
+        &self,
+        addr: LeAddr,
+        link: Duration,
+        timeout: Duration,
+        link_params: Option<LeLinkParams>,
+    ) -> Result<LeDeviceId, String> {
+        let options = ConnectOptions { bare: true, keys_only: true, link: link_params, ..Default::default() };
+        self.le_connect_as(addr, "", link, timeout, options)
     }
 
     /// [`BtHost::le_connect_bare`] for a hearing aid: the link starts with
