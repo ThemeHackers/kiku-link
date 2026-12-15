@@ -1273,8 +1273,20 @@ impl Inner {
     /// LE Audio for the next stack: the setting in developer mode
     /// ([`Settings::le_audio`]), or the command line's --le-audio
     pub fn le_wanted(&self) -> bool {
-        self.le_cli.lock().unwrap_or_else(|e| e.into_inner()).is_some()
-            || self.settings.lock().unwrap_or_else(|e| e.into_inner()).le_audio()
+        if self.le_cli.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            return true;
+        }
+        if !self.settings.lock().unwrap_or_else(|e| e.into_inner()).le_audio() {
+            return false;
+        }
+        // An adapter already known to lack isochronous channels starts
+        // SM/GATT-only: initializing LE Audio on it only logs "isochronous
+        // channels not supported" and contends with classic reconnects
+        if *self.le_support.lock().unwrap_or_else(|e| e.into_inner()) == Some(false) {
+            tracing::info!("LE Audio: this adapter has no isochronous channels; starting without LE Audio");
+            return false;
+        }
+        true
     }
 
     /// More headphones may be added to a stream (developer mode, its tool on)

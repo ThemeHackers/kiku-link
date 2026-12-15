@@ -1898,13 +1898,29 @@ impl BtHost {
     /// by itself (a session restarted just after its link came up).
     fn wait_for_closing_link_until(&self, addr: [u8; 6], cancelled: &dyn Fn() -> bool) -> Result<(), ConnectFailure> {
         let deadline = Instant::now() + DISCONNECT_TIMEOUT;
+        let mut last_kick = Instant::now();
         while self.call(Duration::from_secs(2), move |_, s| s.acl_state(&addr)) == Some(AclState::Closing) {
             if self.shared.lock().cancel || cancelled() {
                 return Err(ConnectFailure::Cancelled);
             }
             if Instant::now() >= deadline {
                 tracing::warn!("the link to {} did not go down", addr_str(&addr));
+                // A link stuck Closing outlives paging retries on this stack:
+                // mark it stalled so the session restarts the stack (HCI
+                // reset) before connecting again
+                self.shared.update(|s| s.stalled = true);
                 return Err(ConnectFailure::LinkLost);
+            }
+            // Re-send the disconnect about once a second: the first one can
+            // go into a USB-suspended controller that never wakes for it, a
+            // later transfer does wake it (and the command then lands)
+            if last_kick.elapsed() >= Duration::from_secs(1)
+                && let Some(handle) = self.shared.lock().acl_link_to(&addr)
+            {
+                last_kick = Instant::now();
+                let _ = self.call(Duration::from_secs(2), move |_, s| {
+                    s.disconnect(handle);
+                });
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -2309,6 +2325,15 @@ impl BtHost {
         }
         if self.shared.wait(timeout, false, |s| s.acl_down) != Wait::Done {
             tracing::warn!("no Disconnection Complete within {} ms", timeout.as_millis());
+            // One more disconnect (the first can go into a USB-suspended
+            // controller that never wakes for it), then give the stack up
+            // as stalled: the session restarts it (HCI reset) instead of
+            // paging against a link that never goes down
+            let _ = self.call(Duration::from_secs(2), |app, s| app.drop_acl(s));
+            if self.shared.wait(Duration::from_secs(2), false, |s| s.acl_down) != Wait::Done {
+                tracing::warn!("drop ACL: the link still did not go down; the stack will be restarted");
+                self.shared.update(|s| s.stalled = true);
+            }
         }
     }
 
