@@ -697,4 +697,9 @@ fn bud_details_shows_structured_eq_preset_or_custom() {
     eq.preset = None;
     eq.gains = vec![20, 0, -10];
     assert_eq!(bud_details(&s), [format!("EQ: {}", t("ui.home.eq_custom"))]);
+    // The buds' own placement, as the log line words it
+    s.buds.as_mut().unwrap().ear = vec![ipc::EarState::InEar, ipc::EarState::OutOfEar];
+    assert!(bud_details(&s).iter().any(|d| d == "Ears: in ear / out of ear"));
+    s.buds.as_mut().unwrap().ear = vec![ipc::EarState::InCase];
+    assert!(bud_details(&s).iter().any(|d| d == "Ears: in case"));
 }

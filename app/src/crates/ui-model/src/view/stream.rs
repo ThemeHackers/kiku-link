@@ -5,7 +5,7 @@
 //! main window's indicators (capture running, crash, notes, device pill).
 
 use ipc::{AdapterInfo, CodecStop, CodecStopKind, CrashReport, DriverKind, LinkSample, Msg, Profile, Snapshot};
-use ipc::{NoiseMode, RepairAction, SourceInfo, StreamInfo, StreamState, StreamStatus};
+use ipc::{EarState, NoiseMode, RepairAction, SourceInfo, StreamInfo, StreamState, StreamStatus};
 
 use crate::codecdetails::live_bitpool;
 use crate::codecs::{bitrate_note_key, codec_label_key};
@@ -244,6 +244,14 @@ pub fn bud_details(s: &StreamStatus) -> Vec<String> {
     }
     if let Some(on) = b.multipoint {
         out.push(format!("{}: {}", t("ui.home.bud_multipoint"), on_off(on)));
+    }
+    if !b.ear.is_empty() {
+        let word = |s: &EarState| match s {
+            EarState::InEar => t("ui.home.ear_in"),
+            EarState::OutOfEar => t("ui.home.ear_out"),
+            EarState::InCase => t("ui.home.ear_case"),
+        };
+        out.push(format!("{}: {}", t("ui.home.bud_ear"), b.ear.iter().map(word).collect::<Vec<_>>().join(" / ")));
     }
     if let Some(preset) = b.eq_preset {
         out.push(crate::t!("ui.home.bud_eq", u32::from(preset)));
