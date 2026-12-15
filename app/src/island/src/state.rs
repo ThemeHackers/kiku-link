@@ -26,6 +26,9 @@ const MIXER_REFRESH_COOLDOWN: Duration = Duration::from_secs(2);
 /// at once shrank the expanded card (Stage 508x238 down to the plain card)
 /// and grew it back on the next snapshot
 const MEDIA_CLEAR_GRACE: Duration = Duration::from_millis(1500);
+/// Longer while the card is expanded (the user is watching it): some
+/// players take over a second to publish the next track's metadata
+const MEDIA_CLEAR_GRACE_EXPANDED: Duration = Duration::from_secs(4);
 
 pub struct State {
     store: Store,
@@ -571,11 +574,14 @@ pub fn sync_media_session(enabled: bool, cx: &mut App) {
                         crate::window::note_media_changed(cx);
                     }
                 } else if let Some(old) = s.media.clone() {
-                    // No media right now: held for MEDIA_CLEAR_GRACE in case
-                    // this is only the metadata gap between two tracks; a
-                    // snapshot that really ended clears after it
+                    // No media right now: held for a grace span in case this
+                    // is only the metadata gap between two tracks (longer
+                    // while expanded, where the shrink shows); a snapshot
+                    // that really ended clears after it
+                    let grace =
+                        if crate::window::is_expanded(cx) { MEDIA_CLEAR_GRACE_EXPANDED } else { MEDIA_CLEAR_GRACE };
                     cx.spawn(async move |cx: &mut AsyncApp| {
-                        cx.background_executor().timer(MEDIA_CLEAR_GRACE).await;
+                        cx.background_executor().timer(grace).await;
                         cx.update(|cx| {
                             let s = state(cx);
                             if s.media_handle.is_some() && s.media.as_ref() == Some(&old) {
