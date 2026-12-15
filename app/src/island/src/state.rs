@@ -21,6 +21,11 @@ use ui_model::telemetry::{self, SmartHealthHint};
 use win_sys::media_session::{MediaCommand, MediaNowPlaying, MediaSessionHandle, ThumbnailFormat};
 
 const MIXER_REFRESH_COOLDOWN: Duration = Duration::from_secs(2);
+/// How long a vanished media snapshot is held before the strip goes:
+/// players clear their metadata for a moment between tracks, and clearing
+/// at once shrank the expanded card (Stage 508x238 down to the plain card)
+/// and grew it back on the next snapshot
+const MEDIA_CLEAR_GRACE: Duration = Duration::from_millis(1500);
 
 pub struct State {
     store: Store,
@@ -559,10 +564,28 @@ pub fn sync_media_session(enabled: bool, cx: &mut App) {
                 if s.media_handle.is_none() {
                     return false;
                 }
-                if s.media != now_playing {
-                    s.media = now_playing;
-                    sync_media_art(cx);
-                    crate::window::note_media_changed(cx);
+                if now_playing.is_some() {
+                    if s.media != now_playing {
+                        s.media = now_playing;
+                        sync_media_art(cx);
+                        crate::window::note_media_changed(cx);
+                    }
+                } else if let Some(old) = s.media.clone() {
+                    // No media right now: held for MEDIA_CLEAR_GRACE in case
+                    // this is only the metadata gap between two tracks; a
+                    // snapshot that really ended clears after it
+                    cx.spawn(async move |cx: &mut AsyncApp| {
+                        cx.background_executor().timer(MEDIA_CLEAR_GRACE).await;
+                        cx.update(|cx| {
+                            let s = state(cx);
+                            if s.media_handle.is_some() && s.media.as_ref() == Some(&old) {
+                                s.media = None;
+                                sync_media_art(cx);
+                                crate::window::note_media_changed(cx);
+                            }
+                        });
+                    })
+                    .detach();
                 }
                 true
             });

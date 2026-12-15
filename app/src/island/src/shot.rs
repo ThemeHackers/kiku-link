@@ -291,6 +291,40 @@ fn scenarios() -> Vec<Scenario> {
             hovered: true,
             actions_open: true,
             volume_flash: None,
+            samples: samples.clone(),
+        },
+        // A track change in flight: several players clear their metadata for
+        // a moment, so the watcher reports no media while the card is still
+        // the expanded Stage. The size this scenario gets is the shrink the
+        // island used to flicker through on every track change.
+        Scenario {
+            name: "media-stage-transient-nomedia",
+            snap: base_snapshot(StreamState::Streaming),
+            media: None,
+            live_kbps: Some(672),
+            latency_ms: Some(200.0),
+            expanded: true,
+            media_expanded: true,
+            media_layout: MediaLayout::Stage,
+            app_mixer_mode: true,
+            hovered: true,
+            actions_open: false,
+            volume_flash: None,
+            samples: samples.clone(),
+        },
+        Scenario {
+            name: "expanded-transient-nomedia",
+            snap: base_snapshot(StreamState::Streaming),
+            media: None,
+            live_kbps: Some(672),
+            latency_ms: Some(200.0),
+            expanded: true,
+            media_expanded: false,
+            media_layout: MediaLayout::Split,
+            app_mixer_mode: false,
+            hovered: true,
+            actions_open: false,
+            volume_flash: None,
             samples,
         },
     ]

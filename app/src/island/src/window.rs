@@ -271,6 +271,13 @@ struct Island {
     last_wheel_at: Option<Instant>,
     /// Cached EcoQoS mode (`Some(true)` = forced EcoQoS, `Some(false)` = OS default)
     eco_qos: Option<bool>,
+    /// When the island last became idle (folded, pointer away, not morphing):
+    /// the upkeep timer counts the idle trim from here
+    folded_since: Option<Instant>,
+    /// The idle working-set trim already ran for this folded stretch
+    trimmed: bool,
+    /// Settings.process_priority as last applied to this process
+    proc_priority: Option<ipc::ProcessPriority>,
     /// Native foreground/minimize/move WinEvent monitor handle
     win_events: Option<native::WinEventMonitor>,
     /// The stream state and codec the island last saw, for live activities
@@ -301,6 +308,15 @@ struct Island {
     /// When the card last opened or the pointer last moved on it, for the
     /// auto-collapse
     expanded_at: Option<Instant>,
+    /// The media track last seen (source app, title, artist): a change
+    /// while expanded restarts the auto-collapse timer, so the card does
+    /// not fold right at a track change the user is watching
+    last_media_track: Option<(String, String, String)>,
+}
+
+/// A media snapshot's track identity (position and play state excluded)
+fn media_track_key(m: &win_sys::media_session::MediaNowPlaying) -> (String, String, String) {
+    (m.source_app.clone(), m.title.clone(), m.artist.clone())
 }
 
 /// The last bit rates the island's graph draws, oldest first
@@ -957,6 +973,21 @@ fn refresh_system_preferences(cx: &mut App) {
 /// Settings.island_enabled: shows the island, or takes it away
 pub fn sync(settings: &Settings, cx: &mut App) {
     register_summon_hotkey(settings, cx);
+    // Follow the shared process priority (Processes screen): it used to reach
+    // only the core and its workers, so the island kept Normal whatever the
+    // user picked. Its power throttling stays visibility-driven below
+    // (sync_power_qos): folded/hidden is EcoQoS, expanded is OS default.
+    if island(cx).proc_priority != Some(settings.process_priority) {
+        let class = match settings.process_priority {
+            ipc::ProcessPriority::BelowNormal => win_sys::process::PriorityClass::BelowNormal,
+            ipc::ProcessPriority::Normal => win_sys::process::PriorityClass::Normal,
+            ipc::ProcessPriority::AboveNormal => win_sys::process::PriorityClass::AboveNormal,
+            ipc::ProcessPriority::High => win_sys::process::PriorityClass::High,
+        };
+        if win_sys::process::set_current_priority(class).is_ok() {
+            island(cx).proc_priority = Some(settings.process_priority);
+        }
+    }
     let (existed, display_changed, place_cleared, capture_changed) = {
         let i = island(cx);
         i.peek_enabled = settings.island_peek;
@@ -1899,8 +1930,13 @@ pub fn note_volume_flash(percent: u8, cx: &mut App) {
 pub fn note_media_changed(cx: &mut App) {
     let has_media = crate::view::has_media_strip(cx);
     let playing = has_media && crate::state::media_now_playing(cx).is_some_and(|m| m.playing);
+    let track = crate::state::media_now_playing(cx).map(|m| media_track_key(&m));
     {
         let i = island(cx);
+        if i.expanded && track.is_some() && i.last_media_track != track {
+            i.expanded_at = Some(Instant::now());
+        }
+        i.last_media_track = track;
         if !has_media {
             i.media_user_collapsed = false;
             i.control_drag = None;
@@ -2233,6 +2269,36 @@ fn island_should_hide(
     !always_on_top && (fullscreen || own_app || (share_app && !capture_excluded))
 }
 
+/// Folded and untouched this long, the island hands its idle pages back to
+/// Windows (they fault back on the next paint). The pill is the one KikuLink
+/// window that stays on screen all day, so its resident set is the one worth
+/// shrinking; a hover, expansion, drag or peek re-arms the count.
+const IDLE_TRIM_AFTER: Duration = Duration::from_secs(45);
+
+fn sync_idle_trim(cx: &mut App) {
+    let active = {
+        let i = island(cx);
+        !i.enabled || i.expanded || i.hovered || i.dragging || i.morphing || i.peeking || i.actions_open
+    };
+    let i = island(cx);
+    if active {
+        i.folded_since = None;
+        i.trimmed = false;
+        return;
+    }
+    let since = *i.folded_since.get_or_insert_with(Instant::now);
+    if !i.trimmed && since.elapsed() >= IDLE_TRIM_AFTER {
+        // One attempt per folded stretch, success or not: retrying every
+        // upkeep tick on a machine where the trim is refused would only
+        // spam the log (the UI's hidden trim does the same)
+        island(cx).trimmed = true;
+        match win_sys::process::trim_working_set() {
+            Ok(()) => tracing::debug!("[island] idle trim: working set released"),
+            Err(e) => tracing::debug!("[island] idle trim skipped: {e}"),
+        }
+    }
+}
+
 /// Evaluates topmost, fullscreen/session hiding, auto-collapse, and stalled morph recovery.
 fn upkeep(cx: &mut App) {
     let (hwnd, fullscreen, session_blocked) = {
@@ -2242,6 +2308,7 @@ fn upkeep(cx: &mut App) {
         }
         (i.hwnd, native::fullscreen_app_active(i.hwnd), i.session_locked || i.power_suspended)
     };
+    sync_idle_trim(cx);
     let auto_collapse_duration = Duration::from_secs(ISLAND_AUTO_COLLAPSE_SECONDS);
     if island(cx).should_auto_collapse(auto_collapse_duration) {
         {
@@ -2922,6 +2989,25 @@ mod tests {
         assert_eq!(i.apply_summon(), Summon::Fold);
         assert!(!i.peeking);
         assert!(!i.summoned_interactive);
+    }
+
+    #[test]
+    fn track_keys_change_with_the_song_not_with_the_position() {
+        use win_sys::media_session::MediaNowPlaying;
+        let a = MediaNowPlaying {
+            source_app: "chrome.exe".into(),
+            title: "Song A".into(),
+            artist: "Artist".into(),
+            ..Default::default()
+        };
+        // Same track, later position / paused: the same key, so the
+        // auto-collapse timer is not restarted by every timeline tick
+        let later = MediaNowPlaying { position_ms: 42_000, playing: false, ..a.clone() };
+        assert_eq!(media_track_key(&a), media_track_key(&later));
+        let next = MediaNowPlaying { title: "Song B".into(), ..a.clone() };
+        assert_ne!(media_track_key(&a), media_track_key(&next));
+        let other_app = MediaNowPlaying { source_app: "Spotify.exe".into(), ..a };
+        assert_ne!(media_track_key(&other_app), media_track_key(&later));
     }
 
     #[test]
