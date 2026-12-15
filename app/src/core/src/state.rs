@@ -7861,6 +7861,11 @@ impl CoreState {
                 }))
                 .await
             }
+            Method::PcLinkReconnect => {
+                self.developer_only()?;
+                self.service.pc_link().reconnect();
+                Ok(Value::Null)
+            }
             Method::OutputsAdd { address } => {
                 self.developer_only()?;
                 if !self.service.settings().multi_output() {

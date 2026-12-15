@@ -191,7 +191,7 @@ pub fn access(m: &Method) -> Access {
         Method::SinkStop | Method::SinkStatus => Open,
         // PC audio link: asking the local networks who receives, closing
         // pairing and forgetting a PC change nothing others could use
-        Method::PcLinkScan { .. } | Method::PcLinkPairingClose | Method::PcLinkForget { .. } => Open,
+        Method::PcLinkScan { .. } | Method::PcLinkPairingClose | Method::PcLinkForget { .. } | Method::PcLinkReconnect => Open,
         // Lets another PC pair and then play to this one; pairs the
         // service with any PC the client names
         Method::PcLinkPairingOpen | Method::PcLinkPair { .. } => Admin,

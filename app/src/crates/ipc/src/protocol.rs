@@ -4581,6 +4581,12 @@ pub enum Method {
     /// too. An unknown id changes nothing. -> null
     #[serde(rename = "pc_link.forget")]
     PcLinkForget { id: String },
+    /// PC audio link: drop the current session (sender or receiver) and
+    /// set it up again at once (re-find the receiving PC, re-handshake)
+    /// instead of waiting for the silent/retry timers. -> null
+    /// Errors developer_only.
+    #[serde(rename = "pc_link.reconnect")]
+    PcLinkReconnect,
     /// More headphones (developer mode): `address` plays the stream's audio
     /// too, beside the stream's headphones, connected while a stream runs
     /// (at most 3) -> OutputState[]. Errors developer_only, outputs.full

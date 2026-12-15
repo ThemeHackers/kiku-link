@@ -413,7 +413,7 @@ impl PcLink {
     }
 
     /// The link's state under the settings
-    fn status(state: &PcLinkState, mic: bool, cx: &App) -> Vec<Div> {
+    fn status(&self, state: &PcLinkState, mic: bool, cx: &mut Context<Self>) -> Vec<Div> {
         let line = |text: String| ui::setting_row(cx).child(div().child(ui::text(text)));
         let figure =
             |label: String, value: String| ui::setting_row(cx).child(div().child(label)).child(ui::mono(value));
@@ -436,6 +436,7 @@ impl PcLink {
                     ),
                 );
             }
+            out.push(self.reconnect_row(cx));
             return out;
         }
         let mut out = vec![line(receive_status(state))];
@@ -443,7 +444,20 @@ impl PcLink {
             let notes = std::iter::once(p.status).chain(p.mic).collect();
             Self::item(p.name, notes, Some(ui::mono(p.counts).into_any_element()), cx)
         }));
+        out.push(self.reconnect_row(cx));
         out
+    }
+
+    /// Reconnect now: drops the session and sets it up again at once
+    /// instead of waiting for the silent/retry timers
+    fn reconnect_row(&self, cx: &mut Context<Self>) -> Div {
+        ui::setting_row(cx).child(
+            ui::button("pc-link-reconnect", t("ui.dev.pc_link_reconnect"), ButtonKind::Default)
+                .disabled(self.busy)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.call(Method::PcLinkReconnect, cx);
+                })),
+        )
     }
 
     /// The paired PCs, each with Remove
@@ -711,7 +725,7 @@ impl Render for PcLink {
             _ => Vec::new(),
         };
         let port = (role != "off").then(|| self.port_field(cx));
-        let status = state.as_ref().filter(|s| s.error.is_none()).map(|s| Self::status(s, mic, cx)).unwrap_or_default();
+        let status = state.as_ref().filter(|s| s.error.is_none()).map(|s| self.status(s, mic, cx)).unwrap_or_default();
         let section = ui::section(t("ui.dev.pc_link"), None, cx)
             .child(div().flex().child(pick))
             .children(send)

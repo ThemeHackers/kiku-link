@@ -377,6 +377,9 @@ struct Run {
 struct Live {
     config: Mutex<Config>,
     generation: AtomicU64,
+    /// A reconnect was asked for (pc_link.reconnect): the run drops its
+    /// session and sets it up again at the next tick
+    reconnect: AtomicBool,
 }
 
 impl Live {
@@ -801,6 +804,16 @@ impl PcLink {
         }
     }
 
+    /// pc_link.reconnect: the running link drops its session (the sender
+    /// re-finds the receiving PC, the receiver rebinds) and sets it up
+    /// again at once, instead of waiting for the silent/retry timers
+    pub fn reconnect(&self) {
+        let run = self.run.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(run) = run.as_ref() {
+            run.live.reconnect.store(true, Ordering::Release);
+        }
+    }
+
     /// pc_link.forget: the PC `id`'s key and listing go (and it is no
     /// longer `send_to`); a session with it ends at once. The key goes and
     /// the receiver stops accepting it whether it is listed or not (a PC
@@ -855,7 +868,11 @@ fn start(config: Config, shared: Arc<Shared>, events: mpsc::Sender<ServiceEvent>
     let report =
         Arc::new(Mutex::new(ipc::PcLinkState { role: config.role().to_string(), ..ipc::PcLinkState::default() }));
     let port = Arc::new(AtomicU16::new(0));
-    let live = Arc::new(Live { config: Mutex::new(config.clone()), generation: AtomicU64::new(0) });
+    let live = Arc::new(Live {
+        config: Mutex::new(config.clone()),
+        generation: AtomicU64::new(0),
+        reconnect: AtomicBool::new(false),
+    });
     let ctx = Ctx { stop: stop.clone(), report: report.clone(), events, last: None };
     let thread = {
         let config = config.clone();
@@ -1568,6 +1585,15 @@ fn send_loop(run: SendRun, live: &Live, mut ctx: Ctx) {
             demand = MicDemand::new(&m);
             mic = m;
         }
+        if live.reconnect.swap(false, Ordering::AcqRel) {
+            tracing::info!("PC audio link: reconnecting at your request");
+            sender = None;
+            sink = None;
+            notes.not_found = false;
+            notes.not_accepted = false;
+            finder.start(port, peer, typed.then_some(target), now);
+            next_sender = now;
+        }
         let want = demand.wanted(&mic.output, now);
         if want != want_mic {
             want_mic = want;
@@ -2003,6 +2029,12 @@ fn receive_loop(
                 r.set_pairings(pairings.clone());
             }
         }
+        if live.reconnect.swap(false, Ordering::AcqRel) {
+            tracing::info!("PC audio link: reconnecting at your request");
+            *receiver() = None;
+            bound.store(0, Ordering::Release);
+            next_bind = now;
+        }
         if receiver().is_none() && now >= next_bind {
             let (tx, rx) = mpsc::channel();
             let asks = Asks::new(to_run_tx.clone(), rx, REOPEN_EVERY);
@@ -2205,6 +2237,32 @@ mod tests {
         // Another identity: a new run
         link.apply(Some(Config::Receive { port: 0, me: me(3), pairings: vec![pairing(2)] }), &tx);
         assert_ne!(thread(&link), first);
+        link.apply(None, &tx);
+        assert!(link.status().is_none());
+    }
+
+    #[test]
+    fn reconnect_rebinds_the_receiver_on_the_same_run() {
+        let (tx, _rx) = mpsc::channel();
+        let link = PcLink::default();
+        link.apply(Some(Config::Receive { port: 0, me: me(1), pairings: vec![] }), &tx);
+        let thread = |l: &PcLink| l.run.lock().unwrap().as_ref().map(|r| r.thread.as_ref().unwrap().thread().id());
+        let until = Instant::now() + Duration::from_secs(5);
+        while link.local_port().is_none() {
+            assert!(Instant::now() < until, "not bound");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let first = thread(&link);
+        assert!(first.is_some());
+        link.reconnect();
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            if link.local_port().is_some() && thread(&link) == first {
+                break;
+            }
+            assert!(Instant::now() < until, "receiver did not rebind");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         link.apply(None, &tx);
         assert!(link.status().is_none());
     }
