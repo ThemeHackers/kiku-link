@@ -57,6 +57,13 @@ actually change.
   probes the derived LE address directly even when no beacon was ever
   seen; when a plain unsecured connect fails, the top candidates are
   retried with the already-stored keys only (never a new pairing).
+- **Home is banner-free of advice**: the advisory banners over the
+  device cards (smart health hints such as radio airtime, the 2.4 GHz
+  receiver and other-adapter notices, the Hi-Res note, and the maker's
+  app codec hint) no longer show on Home; the hints remain where they
+  belong (Diagnostics, the codec badge's warning). Actual errors and
+  missing-firmware notices are unchanged.
+
 ### Convenience
 
 - **Device search** on the Audio Devices screen: once more than five devices

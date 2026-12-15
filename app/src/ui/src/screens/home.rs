@@ -17,7 +17,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Mutex;
 
-use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{Disableable as _, Sizable as _};
@@ -33,8 +32,8 @@ use ui_model::i18n::t;
 use ui_model::profile::{AudioEntry, EntryByKey, audio_entries};
 use ui_model::view::devices::device_label;
 use ui_model::view::home::{
-    self as model, CardPress, CodecPick, FirmwareBar, HiResBar, HomeError, card_press, codec_pick, device_card,
-    firmware_bar, home_error, offers_add, other_radio_text, request_error_key,
+    self as model, CardPress, CodecPick, FirmwareBar, HomeError, card_press, codec_pick, device_card, firmware_bar,
+    home_error, offers_add, request_error_key,
 };
 
 use crate::app::{self, AdapterSection, NoticeKind, Route, RouteName};
@@ -44,7 +43,7 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::stream::{
     CodecBadge, LinkSparkline, OnError, QualityIndicator, VolumeControl, adapter_hung, battery_level, bud_batteries,
     bud_details_row, codec_badge, connect_button, dot, error_panel, firmware_download, firmware_folder_button,
-    low_latency_row, mic_row, noise_row, quality_now, ring_sized, state_colors, tip, v1_running,
+    low_latency_row, mic_row, noise_row, ring_sized, state_colors, tip, v1_running,
 };
 use crate::ui::{self, BannerKind, ButtonKind, IconName, icon};
 
@@ -127,68 +126,12 @@ fn firmware_missing(snap: &Snapshot, cx: &App) -> Option<AnyElement> {
     Some(bar.into_any_element())
 }
 
-/// A banner's close button's action
-type OnDismiss = Box<dyn Fn(&gpui_kit::ClickEvent, &mut Window, &mut App)>;
-
-/// Another Bluetooth adapter is active (issue #86): said until dismissed,
-/// which holds for good (across starts: crate::ui_state)
-fn other_radio(snap: &Snapshot, cx: &App) -> Option<AnyElement> {
-    if crate::ui_state::other_radio_dismissed() {
-        return None;
-    }
-    let text = other_radio_text(snap)?;
-    let dismiss: OnDismiss = Box::new(|_, _, cx| {
-        crate::ui_state::set_other_radio_dismissed();
-        cx.refresh_windows();
-    });
-    Some(
-        ui::banner(
-            BannerKind::Warn,
-            None,
-            Some(div().child(text).into_any_element()),
-            None,
-            Some(("other-radio-dismiss".into(), dismiss)),
-            cx,
-        )
-        .into_any_element(),
-    )
-}
-
-/// A 2.4 GHz receiver shares the adapter's USB hub and the link drops
-/// packets (issue #252): said once it happened, until dismissed, which
-/// holds for good (crate::ui_state), or the adapter moved
-fn receiver_near(cx: &App) -> Option<AnyElement> {
-    if crate::ui_state::receiver_hint_dismissed() {
-        return None;
-    }
-    let dismiss: OnDismiss = Box::new(|_, _, cx| {
-        crate::ui_state::set_receiver_hint_dismissed();
-        cx.refresh_windows();
-    });
-    Some(
-        ui::banner(
-            BannerKind::Warn,
-            None,
-            Some(div().child(t("ui.home.receiver_near")).into_any_element()),
-            None,
-            Some(("receiver-near-dismiss".into(), dismiss)),
-            cx,
-        )
-        .into_any_element(),
-    )
-}
-
 pub struct Home {
     core: Entity<Core>,
     /// A failed request (Connect) until the state moves on
     req_error: Option<ErrorInfo>,
     /// What clears it: the stream's state, the adapters' drivers
     req_error_key: (StreamState, String),
-    hi_res: HiResBar,
-    /// The link dropped packets near a 2.4 GHz receiver in this session:
-    /// the hint stays while the receiver does ([`receiver_near`])
-    receiver_hint: bool,
-    smart_hint_dismissed: bool,
     /// A card per device, by key: a device keeps its card (its volume, its
     /// link quality) across updates
     cards: Vec<Entity<DeviceCard>>,
@@ -210,10 +153,6 @@ impl Home {
                     this.req_error_key = key;
                     this.req_error = None;
                 }
-                if snap.stream.state == StreamState::Idle {
-                    this.smart_hint_dismissed = false;
-                }
-                this.hi_res.update(&snap);
                 this.sync_cards(&snap, window, cx);
                 this.sync_secondary_sliders(&snap, window, cx);
             }
@@ -224,9 +163,6 @@ impl Home {
             core: core.clone(),
             req_error: None,
             req_error_key,
-            hi_res: HiResBar::default(),
-            receiver_hint: false,
-            smart_hint_dismissed: false,
             cards: Vec::new(),
             sec_adapter: None,
             sec_profile: None,
@@ -306,82 +242,7 @@ impl Render for Home {
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
         let p = *cx.palette();
         let error = home_error(&snap, self.req_error.as_ref());
-        let hi_res = self.hi_res.shown(&snap).then(|| {
-            let weak = cx.entity().downgrade();
-            let dismiss: OnDismiss = Box::new(move |_, _, cx| {
-                let _ = weak.update(cx, |this, cx| {
-                    this.hi_res.dismiss();
-                    cx.notify();
-                });
-            });
-            ui::banner(
-                BannerKind::Warn,
-                None,
-                Some(div().child(t("ui.home.hi_res_set")).into_any_element()),
-                None,
-                Some(("hi-res-dismiss".into(), dismiss)),
-                cx,
-            )
-        });
-        // The maker's app may hide the codec chosen: where to turn it on,
-        // while that stream plays
-        let app_hint = model::app_hint_text(&snap).map(|text| {
-            let words = SharedString::from(text);
-            // Named by its words, as it has no title
-            ui::banner(BannerKind::Warn, None, Some(div().child(words.clone()).into_any_element()), None, None, cx)
-                .aria_label(words)
-                .test_support()
-        });
         let entries = audio_entries(&snap);
-        if !self.receiver_hint && model::receiver_hint(&snap, quality_now(cx).as_ref()) {
-            self.receiver_hint = true;
-        }
-        let receiver = (self.receiver_hint && model::receiver_near_adapter(&snap)).then(|| receiver_near(cx)).flatten();
-        let smart_hint = if !self.smart_hint_dismissed && snap.stream.state == StreamState::Streaming {
-            let core_ref = self.core.read(cx);
-            let samples: Vec<_> = core_ref.store.link().iter().cloned().collect();
-            let fallback_rate = snap.stream.info.as_ref().map(|i| i.source_sample_rate);
-            ui_model::telemetry::smart_health_hint(&samples, fallback_rate).map(|hint| {
-                let weak = cx.entity().downgrade();
-                let dismiss: OnDismiss = Box::new(move |_, _, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.smart_hint_dismissed = true;
-                        cx.notify();
-                    });
-                });
-                let kind = if hint.severity == ui_model::telemetry::IssueSeverity::Bad {
-                    BannerKind::Error
-                } else {
-                    BannerKind::Warn
-                };
-                let open_diag = ui::button("home-smart-diag", t("ui.nav.diagnostics"), ButtonKind::Default)
-                    .icon(icon(IconName::Pulse))
-                    .on_click(move |_, _, cx| {
-                        let tab = if hint.is_mic { "mic_stream" } else { "analysis" };
-                        crate::screens::diagnostics::shared::update_shared(cx, |s| {
-                            s.requested_tab = Some(tab);
-                        });
-                        app::navigate(RouteName::Diagnostics, cx);
-                    });
-                let body = div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::S1)
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(ui::text(t(hint.key))))
-                    .child(div().text_size(theme::FS_SMALL).text_color(p.text_2).child(ui::text(t(hint.fix_key))));
-                ui::banner(
-                    kind,
-                    None,
-                    Some(body.into_any_element()),
-                    Some(open_diag.into_any_element()),
-                    Some(("home-smart-hint-dismiss".into(), dismiss)),
-                    cx,
-                )
-                .into_any_element()
-            })
-        } else {
-            None
-        };
 
         let devices = if entries.is_empty() {
             ui::card(cx)
@@ -451,11 +312,6 @@ impl Render for Home {
                 error.map(|HomeError { code, message }| error_panel("home-error", code.as_deref(), &message, None, cx)),
             )
             .children(firmware_missing(&snap, cx))
-            .children(other_radio(&snap, cx))
-            .children(receiver)
-            .children(smart_hint)
-            .children(hi_res)
-            .children(app_hint)
             .child(devices)
             .children(self.secondary_section(&snap, cx))
             .into_any_element()
@@ -917,8 +773,8 @@ impl Render for DeviceCard {
                         picker: Some(codec_picker(&entry, cx)),
                         stretch: true,
                         lead: Some(crate::ui::media_eq::eq_chip(&entry, cx)),
-                        // Home says the maker's app hint over the cards
-                        hint_shown: model::app_hint_text(&snap).is_some(),
+                        // No maker's-app banner over the cards any more: the
+                        // badge's warning icon (hover) carries the full text
                         ..CodecBadge::default()
                     },
                     cx,

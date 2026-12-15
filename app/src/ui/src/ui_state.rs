@@ -26,13 +26,8 @@ const FILE_NAME: &str = "ui-state.json";
 const UPDATE_LATER: &str = "update_later";
 /// Codecs' "Show only supported codecs"; on unless turned off
 const HIDE_UNSUPPORTED: &str = "codecs_hide_unsupported";
-/// Home's bar about another active Bluetooth adapter, dismissed for good
-const OTHER_RADIO_DISMISSED: &str = "other_radio_dismissed";
 /// Developer > Debug > UI's "Show unsupported features"
 const ASSUME_SUPPORTED: &str = "assume_supported";
-/// Home's hint about a 2.4 GHz receiver next to the adapter, dismissed for
-/// good
-const RECEIVER_HINT_DISMISSED: &str = "receiver_hint_dismissed";
 
 /// The values, and where they are kept (None: in memory only)
 struct Store {
@@ -152,24 +147,6 @@ pub fn set_hide_unsupported(hide: bool) {
     set(HIDE_UNSUPPORTED, Value::from(hide));
 }
 
-/// Home's bar about another Bluetooth adapter was dismissed (for good)
-pub fn other_radio_dismissed() -> bool {
-    get(OTHER_RADIO_DISMISSED).and_then(|v| v.as_bool()).unwrap_or(false)
-}
-
-pub fn set_other_radio_dismissed() {
-    set(OTHER_RADIO_DISMISSED, Value::from(true));
-}
-
-/// Home's hint about a 2.4 GHz receiver was dismissed (for good)
-pub fn receiver_hint_dismissed() -> bool {
-    get(RECEIVER_HINT_DISMISSED).and_then(|v| v.as_bool()).unwrap_or(false)
-}
-
-pub fn set_receiver_hint_dismissed() {
-    set(RECEIVER_HINT_DISMISSED, Value::from(true));
-}
-
 /// Developer > Debug > UI's "Show unsupported features" (off unless turned on)
 pub fn assume_supported() -> bool {
     get(ASSUME_SUPPORTED).and_then(|v| v.as_bool()).unwrap_or(false)
@@ -198,7 +175,7 @@ mod tests {
         let mut values = Map::new();
         values.insert(UPDATE_LATER.into(), Value::from("3.0.5"));
         values.insert(HIDE_UNSUPPORTED.into(), Value::from(false));
-        values.insert(OTHER_RADIO_DISMISSED.into(), Value::from(true));
+        values.insert("some_future_key".into(), Value::from(true));
         save(&file, &values).unwrap();
         assert_eq!(load(&file), values);
         // No temporary file left behind
