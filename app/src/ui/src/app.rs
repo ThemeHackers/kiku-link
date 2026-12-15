@@ -192,14 +192,45 @@ pub fn init(core: Entity<Core>, cx: &mut App) {
     follow_settings(&follow, cx);
 }
 
+/// This process' own scheduling/power tuning, from the shared settings: the
+/// priority class applies as picked, and the power-throttling opt-out is the
+/// audio core's (it keeps Bluetooth glitch-free); the window process instead
+/// takes Windows' default when throttling stays enabled, and EcoQoS when the
+/// user turned the opt-out off (the Lite preset), so a hidden window costs
+/// almost no CPU. The core applies the same settings to itself and its
+/// workers; the island follows the priority (its EcoQoS is visibility-driven).
+fn apply_self_tuning(priority: ipc::ProcessPriority, disable_power_throttling: bool) {
+    let class = match priority {
+        ipc::ProcessPriority::BelowNormal => win_sys::process::PriorityClass::BelowNormal,
+        ipc::ProcessPriority::Normal => win_sys::process::PriorityClass::Normal,
+        ipc::ProcessPriority::AboveNormal => win_sys::process::PriorityClass::AboveNormal,
+        ipc::ProcessPriority::High => win_sys::process::PriorityClass::High,
+    };
+    if let Err(e) = win_sys::process::set_current_priority(class) {
+        tracing::warn!("[ui] process priority: {e}");
+    }
+    let qos = if disable_power_throttling {
+        win_sys::qos::restore_default_throttling()
+    } else {
+        win_sys::qos::enable_eco_qos()
+    };
+    if let Err(e) = qos {
+        tracing::debug!("[ui] power throttling: {e}");
+    }
+}
+
 /// Language and appearance come from the core's settings, applied here once
 /// for every window (the main window and the flyout alike)
 fn follow_settings(core: &Entity<Core>, cx: &mut App) {
     let mut language = String::new();
     let mut appearance = (String::new(), String::new(), String::new(), String::new(), 0u8);
+    let mut tuning: Option<(ipc::ProcessPriority, bool)> = None;
     cx.observe(core, move |core, cx| {
         let Some(s) = core.read(cx).snap().map(|s| &s.settings) else { return };
         let island_settings = s.clone();
+        // Copied out with the other owned values below: `s` borrows the
+        // snapshot, so nothing may read it after a `&mut cx` call
+        let next_tuning = (s.process_priority, s.disable_power_throttling);
         let new_language = s.language.clone();
         let next =
             (s.theme.clone(), s.ui_style.clone(), s.glass_backdrop.clone(), s.glass_tone.clone(), s.glass_opacity);
@@ -221,6 +252,10 @@ fn follow_settings(core: &Entity<Core>, cx: &mut App) {
                 },
                 cx,
             );
+        }
+        if tuning != Some(next_tuning) {
+            tuning = Some(next_tuning);
+            apply_self_tuning(next_tuning.0, next_tuning.1);
         }
         crate::island_supervisor::sync(&island_settings);
     })

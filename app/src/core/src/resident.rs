@@ -426,6 +426,12 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
     let mut last_sink: Option<SinkCounters> = None;
     let mut last_rates: Option<(Instant, LinkTotals)> = None;
     let mut n: u64 = 0;
+    // While nobody subscribes, the sampler only keeps the 1 s rates and the
+    // capture bookkeeping: hold the tick at 1 s instead of waking 4 times a
+    // second for work nobody reads (the rates/capture cadence stretches with
+    // it, which only delays a stale snapshot's refresh). Starts true: the
+    // interval begins at SAMPLE, so the first unsubscribed pass slows it.
+    let mut subscribed = true;
     loop {
         tick.tick().await;
         n += 1;
@@ -458,9 +464,22 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
         let slow = stats.slow_link.load(std::sync::atomic::Ordering::Acquire);
         state.apply_slow_link(stats.live_codec().filter(|_| slow).map(|l| l.bitrate_kbps));
         if !state.link_subscribed() {
+            if subscribed {
+                subscribed = false;
+                // A fresh interval (tokio's Interval has no set_period):
+                // its first tick is immediate, which only re-runs the cheap
+                // bookkeeping below once
+                tick = tokio::time::interval(Duration::from_secs(1));
+                n = 0;
+            }
             last_link = None;
             last_sink = None;
             continue;
+        }
+        if !subscribed {
+            subscribed = true;
+            tick = tokio::time::interval(SAMPLE);
+            n = 0;
         }
         // The A2DP sink tool (developer mode), with or without a stream
         let sink = state.service.sink_reception().map(|r| {

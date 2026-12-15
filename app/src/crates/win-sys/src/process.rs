@@ -24,7 +24,8 @@ use windows::Win32::System::Threading::{
     ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetCurrentProcessId, GetPriorityClass,
     GetProcessTimes, HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, OpenProcess, OpenProcessToken, PROCESS_CREATION_FLAGS,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SYNCHRONIZE,
-    PROCESS_TERMINATE, QueryFullProcessImageNameW, SetPriorityClass, TerminateProcess, WaitForSingleObject,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, SetPriorityClass, SetProcessWorkingSetSize, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{PCWSTR, PWSTR, s, w};
@@ -531,6 +532,18 @@ pub fn set_current_priority(priority: PriorityClass) -> windows::core::Result<()
     unsafe { SetPriorityClass(GetCurrentProcess(), priority.to_win32()) }
 }
 
+/// Releases the calling process's idle working-set pages to Windows' standby
+/// lists: the process and its state stay, only resident pages it is not
+/// touching go back (SetProcessWorkingSetSize with -1/-1 sizes, the trim
+/// every "shrink working set" tool uses). Meant for a window process hiding
+/// in the tray or a folded overlay: the next paint faults the pages back in.
+/// Harmless to call when Windows refuses (returns the error).
+pub fn trim_working_set() -> windows::core::Result<()> {
+    // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing;
+    // -1/-1 sizes ask Windows to trim this process to its working-set minimum.
+    unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) }
+}
+
 /// Windows session ID of `pid`, or None if unavailable.
 pub fn session_id(pid: u32) -> Option<u32> {
     let mut session = 0u32;
@@ -614,6 +627,15 @@ mod tests {
     fn build_number_is_plausible() {
         // Windows 10 RTM is build 10240
         assert!(windows_build() >= 10240, "build {}", windows_build());
+    }
+
+    #[test]
+    fn trims_own_working_set() {
+        // Touch a page first, then let this process give its idle pages back:
+        // the call itself must succeed for our own (pseudo) handle.
+        let page = vec![1u8; 64 * 1024];
+        std::hint::black_box(page[0] + page[page.len() - 1]);
+        trim_working_set().expect("own working set trims");
     }
 
     #[test]

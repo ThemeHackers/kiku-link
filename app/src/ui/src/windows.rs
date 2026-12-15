@@ -25,6 +25,10 @@ use crate::theme::{ActivePalette as _, GlassBackdrop};
 
 /// Exit after no window has been open this long
 const HIDDEN_EXIT_AFTER: Duration = Duration::from_secs(180);
+/// Hidden this long, the resident UI process hands its idle pages back to
+/// Windows (they fault back when a window opens again): with "stay in tray"
+/// (idle-exit off) the process would otherwise hold its full set for days
+const HIDDEN_TRIM_AFTER: Duration = Duration::from_secs(10);
 /// The main window's size during the first-run setup (logical pixels)
 const SETUP_WIDTH: f32 = 760.;
 const SETUP_HEIGHT: f32 = 640.;
@@ -351,10 +355,13 @@ pub fn hide_to_tray(window: &mut Window, cx: &mut App) {
     app::request::<serde_json::Value>(Method::AppHiddenToTray, cx).detach();
 }
 
-/// Ends the process once no window has been open for HIDDEN_EXIT_AFTER
+/// Ends the process once no window has been open for HIDDEN_EXIT_AFTER;
+/// while it stays resident hidden (idle-exit off, or before the timeout),
+/// it trims its working set once it has been hidden a little while
 pub fn start_idle_exit(cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let mut hidden_since: Option<Instant> = None;
+        let mut trimmed = false;
         loop {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             let (busy, timeout) = cx.update(|cx| {
@@ -367,15 +374,22 @@ pub fn start_idle_exit(cx: &mut App) {
                     });
                 (busy, timeout)
             });
-            let Some(timeout) = timeout else {
-                hidden_since = None;
-                continue;
-            };
             if busy {
                 hidden_since = None;
+                trimmed = false;
                 continue;
             }
             let since = *hidden_since.get_or_insert_with(Instant::now);
+            if !trimmed && since.elapsed() >= HIDDEN_TRIM_AFTER {
+                match win_sys::process::trim_working_set() {
+                    Ok(()) => tracing::debug!("[ui] hidden: working set released"),
+                    Err(e) => tracing::debug!("[ui] hidden trim skipped: {e}"),
+                }
+                // One attempt per hidden stretch, success or not: retrying
+                // every 5 s would only churn pages Windows just took back
+                trimmed = true;
+            }
+            let Some(timeout) = timeout else { continue };
             if since.elapsed() >= timeout {
                 tracing::info!("no window for a while; exiting");
                 cx.update(|cx| cx.quit());
