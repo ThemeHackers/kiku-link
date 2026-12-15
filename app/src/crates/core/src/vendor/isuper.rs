@@ -23,7 +23,8 @@
 //!   `0x24`/`0x4D` Multipoint).
 //! - **Layer 3 (Event-Driven Sync)**: Keeps the read-only GATT session open
 //!   while the stream runs, applying unsolicited `00001002` notifications
-//!   immediately and polling `0008` every 45 s for fresh battery readings.
+//!   immediately and polling `0008` every [`BATTERY_POLL`] (120 s) for fresh
+//!   battery readings.
 //!
 //! Protocol documentation from Quicky (WTFPL), OpenQCY-Desktop (MIT),
 //! QCYbutMOD, and PairFree (THIRD_PARTY_LICENSES.md §28).
@@ -142,29 +143,98 @@ fn query_frame(cmd: u8) -> [u8; 5] {
     [0xFF, 0x03, CMD_REQUEST, 0x01, cmd]
 }
 
-/// The command blocks of one framed packet (a notification may carry
-/// several, and junk before the frame is skipped)
-fn blocks(data: &[u8]) -> Vec<(u8, Vec<u8>)> {
+/// Longest plausible framed packet held by [`BlockParser`]: the blocks this
+/// protocol carries are a few bytes each, but a notification may batch
+/// several; anything claiming more is a stray `0xFF`, not a frame
+const MAX_FRAME: usize = 64;
+
+/// The command blocks of one whole frame (`FF <len> <body>`), where the body
+/// is `[cmd, plen, params…]` blocks packed end to end; `None` when a sub-block
+/// overruns the body (the `0xFF` that opened it was junk, not a frame)
+fn frame_blocks(frame: &[u8]) -> Option<Vec<(u8, Vec<u8>)>> {
+    let body = frame.get(2..)?;
     let mut out = Vec::new();
-    let mut i = 0;
-    while i + 1 < data.len() {
-        if data[i] != 0xFF {
-            i += 1;
-            continue;
+    let mut p = 0;
+    while p < body.len() {
+        if p + 1 >= body.len() {
+            return None;
         }
-        let body_end = (i + 2 + data[i + 1] as usize).min(data.len());
-        let mut p = i + 2;
-        while p + 1 < body_end {
-            let (cmd, plen) = (data[p], data[p + 1] as usize);
-            if p + 2 + plen > body_end {
+        let (cmd, plen) = (body[p], body[p + 1] as usize);
+        if p + 2 + plen > body.len() {
+            return None;
+        }
+        out.push((cmd, body[p + 2..p + 2 + plen].to_vec()));
+        p += 2 + plen;
+    }
+    Some(out)
+}
+
+/// Whether `buf` starts with a whole, exactly-parsing frame
+fn whole_frame_at(buf: &[u8]) -> bool {
+    buf.len() >= 2
+        && buf[0] == 0xFF
+        && 2 + buf[1] as usize <= MAX_FRAME
+        && buf.len() >= 2 + buf[1] as usize
+        && frame_blocks(&buf[..2 + buf[1] as usize]).is_some()
+}
+
+/// Cuts notifications into command blocks over time: one may come in pieces
+/// (held in `buf`), one piece may hold several, and junk is skipped. A stray
+/// `0xFF` whose length byte runs past the real frame behind it is dropped
+/// byte by byte until the real frame parses, instead of swallowing it.
+#[derive(Default)]
+struct BlockParser {
+    buf: Vec<u8>,
+}
+
+impl BlockParser {
+    fn feed(&mut self, data: &[u8]) -> Vec<(u8, Vec<u8>)> {
+        self.buf.extend_from_slice(data);
+        let mut out = Vec::new();
+        loop {
+            let Some(start) = self.buf.iter().position(|&b| b == 0xFF) else {
+                self.buf.clear();
+                break;
+            };
+            self.buf.drain(..start);
+            if self.buf.len() < 2 {
                 break;
             }
-            out.push((cmd, data[p + 2..p + 2 + plen].to_vec()));
-            p += 2 + plen;
+            let total = 2 + self.buf[1] as usize;
+            if total > MAX_FRAME {
+                // No packet is this long: the 0xFF was stray
+                self.buf.remove(0);
+                continue;
+            }
+            if self.buf.len() < total {
+                // Incomplete: hold it, unless a whole frame already sits
+                // behind the stray start byte (then it began none)
+                if let Some(at) = (1..self.buf.len()).find(|&i| self.buf[i] == 0xFF && whole_frame_at(&self.buf[i..])) {
+                    self.buf.drain(..at);
+                    continue;
+                }
+                break;
+            }
+            match frame_blocks(&self.buf[..total]) {
+                Some(blocks) => {
+                    out.extend(blocks);
+                    self.buf.drain(..total);
+                }
+                None => {
+                    self.buf.remove(0);
+                }
+            }
         }
-        i = body_end.max(i + 1);
+        if self.buf.len() > MAX_FRAME {
+            self.buf.clear();
+        }
+        out
     }
-    out
+
+    /// Drops a held partial frame (a dead link's tail must not poison the next)
+    fn reset(&mut self) {
+        self.buf.clear();
+    }
 }
 
 /// One advertiser's manufacturer data: who it is, told apart by the
@@ -174,8 +244,9 @@ pub struct Mfr {
     pub company: u16,
     /// Big-endian from the first two payload bytes (e.g. `0x5D41` for Wuqi/iSUPER)
     pub vendor_id: u16,
-    /// Left, right, case battery bytes advertised in `payload[5..8]`
-    pub batteries: [BudBattery; 3],
+    /// Left, right, case battery readings advertised in `payload[5..8]`;
+    /// `None`: that side reported no level (`bud`'s sentinel)
+    pub batteries: [Option<BudBattery>; 3],
     /// The classic address of the control side, unscrambled
     pub control: [u8; 6],
     /// The other earbud's classic address (the control one when not given)
@@ -241,13 +312,17 @@ fn mfr_of(r: &LeScanResult) -> Option<Mfr> {
     parse_mfr(&r.adv).or_else(|| parse_mfr(&r.scan_rsp))
 }
 
-/// One battery byte: bits 0-6 the level, bit 7 charging
-fn bud(b: u8) -> BudBattery {
-    BudBattery { percent: (b & 0x7F).min(100), charging: b & 0x80 != 0 }
+/// One battery byte: bits 0-6 the level, bit 7 charging. A level above 100
+/// (`0x7F`, or `0xFF` with the charging bit) is the earbuds' "not there /
+/// unknown" sentinel, like the other vendor modules read it: no reading,
+/// never a clamped 100%-and-charging
+fn bud(b: u8) -> Option<BudBattery> {
+    let level = b & 0x7F;
+    (level <= 100).then_some(BudBattery { percent: level, charging: b & 0x80 != 0 })
 }
 
 /// The three battery bytes of characteristic `0008` (left, right, case)
-fn parse_battery(v: &[u8]) -> Option<[BudBattery; 3]> {
+fn parse_battery(v: &[u8]) -> Option<[Option<BudBattery>; 3]> {
     Some([bud(*v.first()?), bud(*v.get(1)?), bud(*v.get(2)?)])
 }
 
@@ -291,16 +366,19 @@ fn parse_noise(params: &[u8]) -> Option<(NoiseMode, [u8; 3])> {
 /// Accumulated read-only state for an iSUPER / Wuqi session
 struct State {
     status: BudsStatus,
+    /// Notification cutter, held across packets: one frame may arrive in
+    /// pieces (reset per GATT session in `sync_and_watch`)
+    parser: BlockParser,
 }
 
 impl State {
     fn new() -> Self {
-        Self { status: BudsStatus { read_only: true, ..Default::default() } }
+        Self { status: BudsStatus { read_only: true, ..Default::default() }, parser: BlockParser::default() }
     }
 
-    fn set_batteries(&mut self, b: [BudBattery; 3], source: &str) -> bool {
+    fn set_batteries(&mut self, b: [Option<BudBattery>; 3], source: &str) -> bool {
         let mut changed = false;
-        let next = (Some(b[0]), Some(b[1]), Some(b[2]));
+        let next = (b[0], b[1], b[2]);
         if (self.status.left, self.status.right, self.status.case) != next {
             self.status.left = next.0;
             self.status.right = next.1;
@@ -308,6 +386,24 @@ impl State {
             changed = true;
         }
         changed | self.set_source(source)
+    }
+
+    /// Drops the fields only a live GATT session supplied (the query answers),
+    /// keeping batteries and firmware as last-known: when the link drops the
+    /// status falls back to beacon-only, and stale GATT modes must not ride
+    /// along under the `"beacon"` label. True if anything was cleared
+    fn clear_gatt_fields(&mut self) -> bool {
+        let s = &mut self.status;
+        let mut changed = false;
+        changed |= s.noise.take().is_some();
+        changed |= s.noise_raw.take().is_some();
+        changed |= s.low_latency.take().is_some();
+        changed |= s.ldac.take().is_some();
+        changed |= s.wear_detection.take().is_some();
+        changed |= s.sleep_mode.take().is_some();
+        changed |= s.eq_preset.take().is_some();
+        changed |= s.multipoint.take().is_some();
+        changed
     }
 
     fn set_source(&mut self, source: &str) -> bool {
@@ -403,7 +499,7 @@ impl State {
     fn apply_packet(&mut self, data: &[u8]) -> (bool, Vec<u8>) {
         let mut changed = false;
         let mut cmds = Vec::new();
-        for (cmd, params) in blocks(data) {
+        for (cmd, params) in self.parser.feed(data) {
             cmds.push(cmd);
             changed |= self.apply_block(cmd, &params);
         }
@@ -416,9 +512,14 @@ impl State {
             || s.right.is_some()
             || s.case.is_some()
             || s.noise.is_some()
+            || s.noise_raw.is_some()
             || s.low_latency.is_some()
             || s.firmware.is_some()
             || s.ldac.is_some()
+            || s.wear_detection.is_some()
+            || s.sleep_mode.is_some()
+            || s.eq_preset.is_some()
+            || s.multipoint.is_some()
     }
 }
 
@@ -468,7 +569,10 @@ fn via_rank(via: &str) -> u8 {
 /// 1. Connectable advert carrying a `0x522C`/`0x521C`/`0x05D6` beacon for `addr` (`"beacon"`)
 /// 2. Connectable RPA whose CTKD/bond identity resolves to `derived` or `addr` (`"identity"`)
 /// 3. Connectable advert at QCY/Wuqi's derived LE address (`classic[5] + 1`) or `addr` (`"derived_mac"`)
-/// 4. Connectable advert exposing Wuqi/QCY service UUID `0xA001` or `0x7033` (`"wuqi_uuid"`)
+/// 4. Connectable advert exposing Wuqi/QCY service UUID `0xA001` or `0x7033` (`"wuqi_uuid"`),
+///    unless its beacon names a different control MAC: that is positive evidence
+///    of another pair of earbuds in the room, and its beacon batteries/MACs must
+///    never be attached to this device (the `"wuqi_uuid"` hit then carries no `mfr`)
 /// 5. Passive (non-connectable) advert carrying a matching manufacturer beacon (`"beacon_passive"`)
 fn pick_advert(list: &[LeScanResult], addr: [u8; 6]) -> Option<Discovered> {
     let derived = derived_le_addr(addr);
@@ -476,6 +580,9 @@ fn pick_advert(list: &[LeScanResult], addr: [u8; 6]) -> Option<Discovered> {
     for r in list {
         let mfr = mfr_of(r);
         let mfr_matches = mfr.as_ref().is_some_and(|m| m.control == addr || m.other == addr);
+        // A beacon naming a different control MAC: this advert is another
+        // pair of earbuds, whatever else it carries
+        let mfr_unrelated = mfr.is_some() && !mfr_matches;
         let id_matches = r.identity.is_some_and(|id| id.addr == derived || id.addr == addr);
         let mac_matches = r.addr.addr == derived || r.addr.addr == addr;
         let uuid_matches = has_wuqi_uuid(r);
@@ -485,13 +592,16 @@ fn pick_advert(list: &[LeScanResult], addr: [u8; 6]) -> Option<Discovered> {
             "identity"
         } else if r.connectable && mac_matches {
             "derived_mac"
-        } else if r.connectable && uuid_matches {
+        } else if r.connectable && uuid_matches && !mfr_unrelated {
             "wuqi_uuid"
         } else if !r.connectable && mfr_matches {
             "beacon_passive"
         } else {
             continue;
         };
+        // Only a matching beacon's batteries and MACs belong to this device:
+        // an identity/derived hit carrying another pair's beacon keeps none
+        let mfr = if mfr_matches { mfr } else { None };
         best = better_discovered(best, Some(Discovered { scan: r.clone(), mfr, via }));
         if via == "beacon" {
             return best;
@@ -969,6 +1079,8 @@ fn sync_and_watch(
     refresh: &AtomicBool,
 ) {
     tracing::info!("iSUPER: read-only GATT session open on 0x{SERVICE_A001:04X}");
+    // A partial frame held from a dead link must not poison this session
+    state.parser.reset();
     let mut changed = state.set_source("gatt");
 
     // Layer 2: Direct GATT reads (0007 firmware, 0008 real-time batteries, 000D touch)
@@ -1037,7 +1149,7 @@ fn sync_and_watch(
         log_status_snapshot("initial sync", &state.status);
     }
 
-    // Layer 3: Event-driven sync on 00001002 + fast follow-up fill + 45 s battery poll
+    // Layer 3: Event-driven sync on 00001002 + fast follow-up fill + battery poll (BATTERY_POLL)
     let mut missing_passes: u8 = 0;
     let mut next_battery_poll = Instant::now() + BATTERY_POLL;
     let mut next_fast_fill =
@@ -1156,6 +1268,16 @@ fn sync_and_watch(
         if fill_updated && !manual_refresh {
             log_status_snapshot("follow-up sync updated", &state.status);
         }
+        // Still missing answers and passes left: keep the fast cadence. The
+        // pass that just ran cleared `next_fast_fill`; without re-arming it
+        // here, the next pass would wait out a whole BATTERY_POLL instead
+        if fill_alive
+            && next_fast_fill.is_none()
+            && missing_passes < MAX_MISSING_PASSES
+            && !missing_queries(&state.status).is_empty()
+        {
+            next_fast_fill = Some(Instant::now() + FAST_FILL_DELAY);
+        }
         if !fill_alive {
             tracing::info!("iSUPER: GATT link closed while filling missing fields (falling back to beacon-only)");
             break;
@@ -1163,6 +1285,8 @@ fn sync_and_watch(
     }
 }
 
+/// Records a matched advert (publishing its beacon batteries); true when it
+/// carried a (matching, per `pick_advert`) manufacturer beacon
 fn record_advert(
     next: Discovered,
     device: [u8; 6],
@@ -1171,17 +1295,44 @@ fn record_advert(
     events: &Sender<ServiceEvent>,
     published: &mut bool,
     stop: &AtomicBool,
-) {
+) -> bool {
     let is_new = discovered.as_ref().is_none_or(|d| d.scan.addr != next.scan.addr || d.via != next.via);
     if is_new {
         log_matched(&next, device);
     }
+    let beacon = next.mfr.is_some();
     if let Some(mfr) = &next.mfr
         && state.set_batteries(mfr.batteries, "beacon")
     {
         publish_state(events, state, published, false, stop);
     }
     *discovered = Some(next);
+    beacon
+}
+
+/// The GATT session ended: drop its query-only fields and, only when a
+/// matching beacon was actually seen, relabel what remains `"beacon"`;
+/// publish the result — or clear the UI when nothing is left to show, so
+/// stale GATT modes never ride along under the beacon label
+fn republish_after_gatt(
+    state: &mut State,
+    events: &Sender<ServiceEvent>,
+    published: &mut bool,
+    saw_beacon: bool,
+    stop: &AtomicBool,
+) {
+    let mut changed = state.clear_gatt_fields();
+    if saw_beacon {
+        changed |= state.set_source("beacon");
+    }
+    if !changed {
+        return;
+    }
+    if state.has_anything() {
+        publish_state(events, state, published, false, stop);
+    } else {
+        publish_state(events, state, published, true, stop);
+    }
 }
 
 fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &AtomicBool, refresh: &AtomicBool) {
@@ -1191,13 +1342,14 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
 
     let mut state = State::new();
     let mut published = false;
+    let mut saw_beacon = false;
     let mut discovered: Option<Discovered> = None;
     let mut pending_link: Option<GattLink> = None;
     let mut probed_direct = false;
 
     // Layer 1: Fast initial BLE scan; if silent, immediately probe derived LE MAC before remaining scans
     if let Some(hit) = find_advert(host, device, SCAN_WINDOW, true, stop) {
-        record_advert(hit, device, &mut discovered, &mut state, events, &mut published, stop);
+        saw_beacon |= record_advert(hit, device, &mut discovered, &mut state, events, &mut published, stop);
     } else if !stop.load(Ordering::Acquire) {
         tracing::info!("iSUPER: no BLE advert on initial scan; probing derived LE address");
         pending_link = GattLink::open_candidates(host, device, None, false, stop);
@@ -1212,7 +1364,7 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
                     probed_direct = false;
                 }
                 if let Some(hit) = find_advert(host, device, SCAN_WINDOW, true, stop) {
-                    record_advert(hit, device, &mut discovered, &mut state, events, &mut published, stop);
+                    saw_beacon |= record_advert(hit, device, &mut discovered, &mut state, events, &mut published, stop);
                     break;
                 }
             }
@@ -1243,9 +1395,7 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
             if stop.load(Ordering::Acquire) {
                 break;
             }
-            if state.has_anything() && state.set_source("beacon") {
-                publish_state(events, &state, &mut published, false, stop);
-            }
+            republish_after_gatt(&mut state, events, &mut published, saw_beacon, stop);
             if !sleep_interruptible_refresh(RETRY_GAP, stop, refresh) {
                 break;
             }
@@ -1253,7 +1403,7 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
                 tracing::info!("iSUPER: manual GATT retry requested");
             }
             if let Some(next) = find_advert(host, device, SCAN_WINDOW, true, stop) {
-                record_advert(next, device, &mut discovered, &mut state, events, &mut published, stop);
+                saw_beacon |= record_advert(next, device, &mut discovered, &mut state, events, &mut published, stop);
             }
             continue;
         }
@@ -1261,9 +1411,7 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
         if discovered.is_some() {
             fail_opens += 1;
         }
-        if state.has_anything() && state.set_source("beacon") {
-            publish_state(events, &state, &mut published, false, stop);
-        }
+        republish_after_gatt(&mut state, events, &mut published, saw_beacon, stop);
 
         // While retries remain after seeing an advert, re-scan before re-attempting GATT
         if discovered.is_some() && fail_opens < MAX_OPENS {
@@ -1275,7 +1423,7 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
                 fail_opens = 0;
             }
             if let Some(next) = find_advert(host, device, SCAN_WINDOW, true, stop) {
-                record_advert(next, device, &mut discovered, &mut state, events, &mut published, stop);
+                saw_beacon |= record_advert(next, device, &mut discovered, &mut state, events, &mut published, stop);
             }
             continue;
         }
@@ -1299,14 +1447,15 @@ fn run(host: &BtHost, device: [u8; 6], events: &Sender<ServiceEvent>, stop: &Ato
                 fail_opens = 0;
                 probed_direct = false;
                 if let Some(next) = find_advert(host, device, BG_SCAN_WINDOW, true, stop) {
-                    record_advert(next, device, &mut discovered, &mut state, events, &mut published, stop);
+                    saw_beacon |=
+                        record_advert(next, device, &mut discovered, &mut state, events, &mut published, stop);
                 }
                 resume_gatt = true;
                 break;
             }
             watch_ticks = watch_ticks.wrapping_add(1);
             if let Some(next) = find_advert(host, device, BG_SCAN_WINDOW, false, stop) {
-                record_advert(next, device, &mut discovered, &mut state, events, &mut published, stop);
+                saw_beacon |= record_advert(next, device, &mut discovered, &mut state, events, &mut published, stop);
                 resume_gatt = true;
                 break;
             }
@@ -1346,10 +1495,31 @@ mod tests {
 
     #[test]
     fn blocks_are_cut_from_the_stream() {
-        assert_eq!(blocks(&hex("FF051703020000")), vec![(0x17, vec![2, 0, 0])]);
-        assert_eq!(blocks(&hex("FF06090101230101")), vec![(0x09, vec![1]), (0x23, vec![1])]);
+        let mut p = BlockParser::default();
+        assert_eq!(p.feed(&hex("FF051703020000")), vec![(0x17, vec![2, 0, 0])]);
+        assert_eq!(p.feed(&hex("FF06090101230101")), vec![(0x09, vec![1]), (0x23, vec![1])]);
         // Junk before the frame is skipped
-        assert_eq!(blocks(&hex("0102FF03090102")), vec![(0x09, vec![2])]);
+        assert_eq!(p.feed(&hex("0102FF03090102")), vec![(0x09, vec![2])]);
+        // Two frames in one notification both come out
+        assert_eq!(p.feed(&hex("FF051703020000FF03090101")), vec![(0x17, vec![2, 0, 0]), (0x09, vec![1])]);
+    }
+
+    #[test]
+    fn blocks_survive_fragmentation_and_stray_ff_bytes() {
+        // One frame split across notifications: held, then released whole
+        let mut p = BlockParser::default();
+        assert!(p.feed(&hex("FF0517")).is_empty());
+        assert_eq!(p.feed(&hex("03020000")), vec![(0x17, vec![2, 0, 0])]);
+        // A stray 0xFF whose length swallows the real frame behind it: the
+        // claimed body does not parse, so the parser resyncs onto the real one
+        assert_eq!(p.feed(&hex("FF09AABBFF051703020000")), vec![(0x17, vec![2, 0, 0])]);
+        // A stray 0xFF announcing far more than arrives: the whole frame
+        // already buffered behind it wins instead of waiting forever
+        assert_eq!(p.feed(&hex("FF20FF051703020000")), vec![(0x17, vec![2, 0, 0])]);
+        // A reset (new GATT session) drops the held partial frame
+        assert!(p.feed(&hex("FF0517")).is_empty());
+        p.reset();
+        assert_eq!(p.feed(&hex("FF03090101")), vec![(0x09, vec![1])]);
     }
 
     #[test]
@@ -1374,12 +1544,21 @@ mod tests {
         assert_eq!(
             parse_battery(&[0x20, 0x2A, 0x3A]),
             Some([
-                BudBattery { percent: 32, charging: false },
-                BudBattery { percent: 42, charging: false },
-                BudBattery { percent: 58, charging: false },
+                Some(BudBattery { percent: 32, charging: false }),
+                Some(BudBattery { percent: 42, charging: false }),
+                Some(BudBattery { percent: 58, charging: false }),
             ])
         );
-        assert_eq!(parse_battery(&[0xE1, 0x2A, 0x3A]).unwrap()[0], BudBattery { percent: 97, charging: true });
+        assert_eq!(parse_battery(&[0xE1, 0x2A, 0x3A]).unwrap()[0], Some(BudBattery { percent: 97, charging: true }));
+        // Above 100 (0x7F) and 0xFF are "not there / unknown", never 100% charging
+        assert_eq!(bud(0xFF), None);
+        assert_eq!(bud(0x7F), None);
+        assert_eq!(bud(101), None);
+        assert_eq!(bud(0xE4), Some(BudBattery { percent: 100, charging: true }));
+        assert_eq!(
+            parse_battery(&[0x50, 0xFF, 0x7F]).unwrap(),
+            [Some(BudBattery { percent: 80, charging: false }), None, None]
+        );
         assert_eq!(parse_version(&[3, 0, 9, 3, 0, 9]).as_deref(), Some("3.0.9 / 3.0.9"));
         assert_eq!(parse_version(&[1, 2, 3]).as_deref(), Some("1.2.3"));
 
@@ -1593,6 +1772,102 @@ mod tests {
             gatt_candidates(classic, Some(&passive)).into_iter().map(|(a, ..)| a).collect();
         assert!(!passive_addrs.contains(&rpa));
         assert_eq!(passive_addrs[0], LeAddr { addr: derived, addr_type: LeAddr::PUBLIC });
+    }
+
+    #[test]
+    fn pick_advert_never_claims_another_pairs_beacon() {
+        // The recorded payload names classic C4:33:96:09:F9:95 (see the
+        // parse test): picking for a different classic must not take this
+        // advert through the UUID path, nor attach its beacon to the hit
+        let payload = hex("5d41ecd16a121c3e1762cc33c49695f9096f33c49696340a");
+        let mut adv = vec![1 + 2 + payload.len() as u8, 0xFF, 0x2C, 0x52];
+        adv.extend(&payload);
+        let other_pair = LeScanResult {
+            addr: bt_host::LeAddr { addr: [0x61, 0x22, 0x33, 0x44, 0x55, 0x66], addr_type: 1 },
+            uuids16: vec![SERVICE_A001],
+            connectable: true,
+            adv,
+            ..LeScanResult::default()
+        };
+        let mine = [0xC4, 0x33, 0x96, 0x09, 0xF9, 0x95];
+        let stranger = [0x10, 0x20, 0x30, 0x40, 0x50, 0x60];
+        // Via UUID alone it looks like ours, but its beacon names another MAC
+        assert!(pick_advert(std::slice::from_ref(&other_pair), stranger).is_none());
+        // For the pair the beacon actually names it is the top-ranked hit
+        let hit = pick_advert(std::slice::from_ref(&other_pair), mine).unwrap();
+        assert_eq!(hit.via, "beacon");
+        assert!(hit.mfr.is_some());
+        // A derived-MAC hit carrying the stranger's beacon keeps none of it
+        let at_derived = LeScanResult {
+            addr: bt_host::LeAddr { addr: derived_le_addr(stranger), addr_type: 0 },
+            connectable: true,
+            adv: other_pair.adv.clone(),
+            ..LeScanResult::default()
+        };
+        let hit = pick_advert(std::slice::from_ref(&at_derived), stranger).unwrap();
+        assert_eq!(hit.via, "derived_mac");
+        assert!(hit.mfr.is_none(), "another pair's beacon must not ride along");
+    }
+
+    #[test]
+    fn has_anything_covers_every_reported_field_and_gatt_fields_clear() {
+        let mut st = State::new();
+        assert!(!st.has_anything());
+        // A field only the query answers supply is enough to publish
+        assert!(st.apply_block(CMD_SLEEP, &[0x01]));
+        assert!(st.has_anything());
+        assert!(st.apply_block(CMD_NOISE, &[0x01, 0x05, 0x00]));
+        assert!(st.apply_block(CMD_EQ_PRESET, &[0x02]));
+        assert!(st.apply_block(CMD_MULTIPOINT, &[0x01]));
+        st.set_batteries([bud(80), bud(85), bud(90)], "gatt");
+        st.set_firmware("1.2.3".into());
+        // GATT drops: query fields go, batteries and firmware stay last-known
+        assert!(st.clear_gatt_fields());
+        assert!(!st.clear_gatt_fields(), "second clear finds nothing");
+        assert_eq!(st.status.noise, None);
+        assert_eq!(st.status.noise_raw, None);
+        assert_eq!(st.status.sleep_mode, None);
+        assert_eq!(st.status.eq_preset, None);
+        assert_eq!(st.status.multipoint, None);
+        assert_eq!(st.status.left, bud(80));
+        assert_eq!(st.status.firmware.as_deref(), Some("1.2.3"));
+        assert!(st.has_anything());
+    }
+
+    #[test]
+    fn republish_after_gatt_only_relabels_beacon_when_one_was_seen() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let stop = AtomicBool::new(false);
+        // GATT-only knowledge, no beacon ever: clearing leaves nothing, the
+        // UI is told to drop the stale status instead of keeping it relabeled
+        let mut st = State::new();
+        let mut published = false;
+        st.apply_block(CMD_NOISE, &[0x01, 0x01, 0x00]);
+        publish_state(&tx, &st, &mut published, false, &stop);
+        assert!(published);
+        assert!(matches!(rx.try_recv(), Ok(ServiceEvent::Buds(Some(_)))));
+        republish_after_gatt(&mut st, &tx, &mut published, false, &stop);
+        assert_eq!(st.status.noise, None);
+        assert_eq!(st.status.source, None);
+        assert!(!published);
+        assert!(matches!(rx.try_recv(), Ok(ServiceEvent::Buds(None))));
+        // With a beacon seen: batteries stay, relabeled "beacon", GATT modes go
+        let mut st = State::new();
+        let mut published = false;
+        st.set_batteries([bud(80), bud(85), bud(90)], "gatt");
+        st.apply_block(CMD_WEAR, &[0x01]);
+        republish_after_gatt(&mut st, &tx, &mut published, true, &stop);
+        assert_eq!(st.status.source.as_deref(), Some("beacon"));
+        assert_eq!(st.status.wear_detection, None);
+        assert_eq!(st.status.left, bud(80));
+        assert!(published);
+        match rx.try_recv() {
+            Ok(ServiceEvent::Buds(Some(s))) => {
+                assert_eq!(s.source.as_deref(), Some("beacon"));
+                assert_eq!(s.wear_detection, None);
+            }
+            other => panic!("expected beacon status, got {other:?}"),
+        }
     }
 
     #[test]
