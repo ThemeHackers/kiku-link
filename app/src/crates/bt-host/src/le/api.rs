@@ -98,10 +98,18 @@ impl BtHost {
         self.asha_on && self.le_core_ready()
     }
 
+    /// LE core usable for scan/GATT/SM: LE Audio, hearing aids, HID, or a
+    /// GATT-only core (HostConfig::le_gatt, for an adapter without
+    /// isochronous channels). Classic-device GATT companions gate on this,
+    /// not on LE Audio streaming readiness.
+    pub fn le_gatt_ready(&self) -> bool {
+        self.le_core_on && self.le_core_ready()
+    }
+
     /// LE devices may be scanned for, connected and disconnected with LE
-    /// Audio's connection code: LE Audio or hearing aids
+    /// Audio's connection code: LE Audio, hearing aids, or GATT-only
     fn le_links_ready(&self) -> bool {
-        (self.le_on || self.asha_on) && self.le_core_ready()
+        (self.le_on || self.asha_on || self.le_gatt_on) && self.le_core_ready()
     }
 
     /// The LE core runs and HCI works: LE Audio, or keyboards and mice

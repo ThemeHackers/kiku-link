@@ -68,6 +68,11 @@ actually change.
   as an orphan to clean up; the EcoQoS column now distinguishes forced
   EcoQoS from the OS default; and the window process takes EcoQoS only
   while hidden under the Lite tuning, not while it is on screen.
+- **iSUPER and vendor GATT on adapters without ISO channels**: when the
+  adapter is known to lack isochronous channels, LE Audio stays off as
+  before, but the LE core now runs GATT-only — so the iSUPER monitor and
+  vendor GATT control reach the earbuds instead of being skipped for
+  lack of LE Audio readiness.
 
 ### Convenience
 

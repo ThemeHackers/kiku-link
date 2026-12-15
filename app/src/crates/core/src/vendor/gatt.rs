@@ -175,7 +175,7 @@ pub(super) fn open(
     place: &GattPlace,
     sink: RfcommSink,
 ) -> Option<Result<u32, RfcommError>> {
-    if !host.le_ready() && !host.asha_ready() {
+    if !host.le_gatt_ready() {
         tracing::info!("earbuds control: Bluetooth LE is not running, the earbuds' LE control is not reached");
         return Some(Err(RfcommError::ServiceNotFound));
     }

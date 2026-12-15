@@ -3426,7 +3426,9 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         let recs = records.get(&host, req.device);
         let wuqi_sdp = recs.is_some_and(vendor::isuper::lists_wuqi_service);
         let has_device_id = recs.and_then(bt_host::device_id).is_some();
-        let le_ok = host.le_ready() || host.asha_ready();
+        // The monitor needs the LE core (scan/GATT), not LE Audio streaming:
+        // an adapter without isochronous channels runs it GATT-only
+        let le_ok = host.le_gatt_ready();
         let mode_ok = match isuper_mode {
             vendor::Mode::Never => false,
             vendor::Mode::Always => true,

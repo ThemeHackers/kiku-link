@@ -661,6 +661,15 @@ fn le_config(le_on: bool, cli: Option<&LeCliOptions>, opts: &ServiceOptions) -> 
     })
 }
 
+/// GATT-only LE core for the next stack: LE Audio wanted by the setting,
+/// but the adapter is already known to lack isochronous channels (so
+/// `le_wanted` keeps LE Audio off) and neither LE Audio nor hearing aids
+/// run — scan/GATT/SM still work for classic-device companions (the
+/// iSUPER monitor, vendor GATT control), which need no ISO channels
+fn le_gatt_only(setting_on: bool, support: Option<bool>, le_on: bool, asha_on: bool) -> bool {
+    setting_on && support == Some(false) && !le_on && !asha_on
+}
+
 /// The lock behind [`Service::settings_tx`]: one thread at a time, which
 /// may enter again
 #[derive(Default)]
@@ -1284,7 +1293,8 @@ impl Inner {
             return false;
         }
         // An adapter already known to lack isochronous channels starts
-        // SM/GATT-only: initializing LE Audio on it only logs "isochronous
+        // SM/GATT-only (le_gatt_only: the LE core without LE Audio's
+        // profiles): initializing LE Audio on it only logs "isochronous
         // channels not supported" and contends with classic reconnects
         if *self.le_support.lock().unwrap_or_else(|e| e.into_inner()) == Some(false) {
             tracing::info!("LE Audio: this adapter has no isochronous channels; starting without LE Audio");
@@ -1466,6 +1476,10 @@ impl Inner {
         crate::adapter::configure(&mut c, &s, &self.opts.config_dir);
         let cli = self.le_cli.lock().unwrap_or_else(|e| e.into_inner()).clone();
         c.le_audio = le_config(le_on, cli.as_ref(), &self.opts);
+        {
+            let support = *self.le_support.lock().unwrap_or_else(|e| e.into_inner());
+            c.le_gatt = le_gatt_only(s.le_audio(), support, le_on, asha_on);
+        }
         // The LE keys of classic devices do not depend on LE Audio (issue
         // #86: Windows and Linux get them of headphones without it)
         c.le_keys = Some(bt_host::LeKeysConfig {
@@ -5568,6 +5582,21 @@ mod tests {
         let tcp = ServiceOptions { hci_tcp: Some("127.0.0.1:9510".into()), ..opts };
         let c = le_config(true, Some(&LeCliOptions::default()), &tcp).unwrap();
         assert!(c.media.is_none() && c.ccp_sim.is_none() && !c.ccp_console);
+    }
+
+    #[test]
+    fn le_gatt_only_when_the_adapter_lacks_iso_but_the_setting_is_on() {
+        // Known no-ISO adapter, setting on, neither LE Audio nor ASHA runs:
+        // the LE core still runs without LE Audio (scan/GATT companions)
+        assert!(le_gatt_only(true, Some(false), false, false));
+        // LE Audio or hearing aids already bring the core up
+        assert!(!le_gatt_only(true, Some(false), true, false));
+        assert!(!le_gatt_only(true, Some(false), false, true));
+        // Not known to lack ISO channels: LE Audio's own start decides
+        assert!(!le_gatt_only(true, Some(true), false, false));
+        assert!(!le_gatt_only(true, None, false, false));
+        // The setting itself off: no LE core by this path either
+        assert!(!le_gatt_only(false, Some(false), false, false));
     }
 
     #[test]

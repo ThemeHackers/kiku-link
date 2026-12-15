@@ -364,6 +364,12 @@ pub struct HostConfig {
     /// nothing else of LE. Not used with `le_audio`, which sets up its own.
     /// Both None: LE stays off and hidden.
     pub le_keys: Option<LeKeysConfig>,
+    /// Run the LE core (scan, GATT, SM) without LE Audio: for an adapter
+    /// known to lack isochronous channels, whose classic-device GATT
+    /// companions (vendor monitors and control) still need scans and
+    /// links. The LE Audio profiles stay off, as with HID alone. Off: no
+    /// LE core unless LE Audio, ASHA or HID runs.
+    pub le_gatt: bool,
     /// HID host (experimental, developer mode; issue #413): keyboards and
     /// mice on the list may connect, and their input goes to Windows. None:
     /// the stack has no HID at all.
@@ -447,6 +453,7 @@ impl HostConfig {
             afh: None,
             le_audio: None,
             le_keys: None,
+            le_gatt: false,
             hid: None,
             asha: false,
             battery: false,
@@ -731,9 +738,11 @@ pub struct BtHost {
     capture: HciCapture,
     /// LE Audio is configured (HostConfig::le_audio was Some)
     le_on: bool,
-    /// The LE core runs: LE Audio, or keyboards and mice (which may be LE
-    /// devices) without it
+    /// The LE core runs: LE Audio, GATT-only (HostConfig::le_gatt), or
+    /// keyboards and mice (which may be LE devices) without it
     le_core_on: bool,
+    /// GATT-only was configured (HostConfig::le_gatt)
+    le_gatt_on: bool,
     /// HFP audio is offered (HostConfig::voice)
     voice_on: bool,
     /// The HID host runs (HostConfig::hid was Some)
@@ -887,6 +896,7 @@ impl BtHost {
         let virtual_controller = !matches!(config.transport, TransportConfig::Usb(_));
         let capture = config.capture.clone();
         let le_on = config.le_audio.is_some();
+        let le_gatt_on = config.le_gatt;
         let voice_on = config.voice;
         let hid_on = config.hid.is_some();
         let asha_on = config.asha;
@@ -897,9 +907,9 @@ impl BtHost {
             h.sink = Some(sink.clone());
             sink
         });
-        // Keyboards and mice over LE and hearing aids need the LE core, also
-        // without LE Audio
-        let le_core_on = le_on || hid_on || asha_on;
+        // Keyboards and mice over LE, hearing aids and GATT-only companions
+        // need the LE core, also without LE Audio
+        let le_core_on = le_on || hid_on || asha_on || le_gatt_on;
         let hid_counters = Arc::new(HidCounters::default());
         let hid_counters_app = hid_counters.clone();
         let hid_profiler = Arc::new(hid::HidProfiler::default());
@@ -950,6 +960,7 @@ impl BtHost {
                         afh,
                         le_audio,
                         le_keys,
+                        le_gatt,
                         hid,
                         asha,
                         battery,
@@ -966,7 +977,7 @@ impl BtHost {
                         // LE Audio, keyboards and mice, or the LE keys of
                         // classic devices (SM): the controller's LE support
                         // visible to BTstack (before hci_init / the transport)
-                        if le_audio.is_some() || le_keys.is_some() || hid.is_some() || asha || shared_radio {
+                        if le_audio.is_some() || le_keys.is_some() || le_gatt || hid.is_some() || asha || shared_radio {
                             stack.set_le_hidden(false);
                         }
                         // Keyboards and mice without LE Audio: the
@@ -985,11 +996,12 @@ impl BtHost {
                             stack.set_sco_hidden(false);
                         }
                         // LE Audio's profiles only with LE Audio; keyboards
-                        // and mice alone get the LE core with HID over GATT
-                        // and the bonds of le_keys
+                        // and mice, hearing aids, or GATT-only companions
+                        // alone get the LE core (HID over GATT, ASHA, or
+                        // plain scan/GATT/SM) and the bonds of le_keys
                         let audio = le_audio.is_some();
                         let le_config = le_audio.or_else(|| {
-                            (hid.is_some() || asha).then(|| LeConfig {
+                            (hid.is_some() || asha || le_gatt).then(|| LeConfig {
                                 bonds_file: le_keys.as_ref().map(|k| k.bonds_file.clone()),
                                 imported_bonds_file: le_keys.as_ref().and_then(|k| k.imported_bonds_file.clone()),
                                 ..LeConfig::default()
@@ -1148,6 +1160,7 @@ impl BtHost {
             capture,
             le_on,
             le_core_on,
+            le_gatt_on,
             voice_on,
             hid_on,
             asha_on,

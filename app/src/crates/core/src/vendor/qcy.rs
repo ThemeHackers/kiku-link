@@ -368,10 +368,8 @@ impl<'a> LeLink<'a> {
     /// Finds the earbuds with this classic address over LE, connects and
     /// subscribes to the answers
     fn open(host: &'a BtHost, addr: [u8; 6]) -> Option<LeLink<'a>> {
-        if !host.le_ready() && !host.asha_ready() {
-            tracing::info!(
-                "QCY: Bluetooth LE is not running (LE Audio or hearing aids off), the setting is not reached"
-            );
+        if !host.le_gatt_ready() {
+            tracing::info!("QCY: Bluetooth LE is not running (LE core off), the setting is not reached");
             return None;
         }
         let at = find(host, addr)?;

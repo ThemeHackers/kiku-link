@@ -115,7 +115,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_millis(2500);
 /// the SDP records list. None when the records are not known and LE does
 /// not run: asked again later.
 fn places(host: &BtHost, addr: [u8; 6]) -> Vec<Place> {
-    let le = host.le_ready() || host.asha_ready();
+    let le = host.le_gatt_ready();
     let serial = serial_channels(host, addr);
     if serial.is_none() && !le {
         return Vec::new();

@@ -636,8 +636,8 @@ fn find_advert(
     log_miss: bool,
     stop: &AtomicBool,
 ) -> Option<Discovered> {
-    if !host.le_ready() && !host.asha_ready() {
-        tracing::info!("iSUPER: Bluetooth LE links are not running (LE Audio/ASHA off)");
+    if !host.le_gatt_ready() {
+        tracing::info!("iSUPER: Bluetooth LE links are not running (LE core off)");
         return None;
     }
     if !host.le_scan_start() {
@@ -873,7 +873,7 @@ impl GattLink {
         has_beacon: bool,
         stop: &AtomicBool,
     ) -> Option<GattLink> {
-        if !host.le_ready() && !host.asha_ready() {
+        if !host.le_gatt_ready() {
             return None;
         }
         let candidates = gatt_candidates(device, found);
