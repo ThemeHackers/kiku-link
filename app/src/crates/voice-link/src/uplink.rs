@@ -11,8 +11,9 @@ use crate::drift::Primed;
 use crate::resample::Resampler;
 
 /// Queued before the first samples go out, and again after an underrun:
-/// a 10 ms capture packet, a 7.5 ms SCO pull and scheduling jitter
-pub(crate) const PREFILL_MS: u32 = 30;
+/// a 10 ms capture packet, a 7.5 ms SCO pull and scheduling jitter.
+/// Deepened from 30 ms for the same burst-loss headroom as the render
+pub(crate) const PREFILL_MS: u32 = 40;
 /// How far the queue may stray from the prefill before the drift control acts
 pub(crate) const TOLERANCE_MS: u32 = 10;
 
@@ -202,7 +203,7 @@ impl UplinkConsumer {
     /// short and counts an underrun. Never blocks. Returns the samples that
     /// came from the capture.
     ///
-    /// Zeros also come until the queue holds the prefill (30 ms), at the
+    /// Zeros also come until the queue holds the prefill, at the
     /// start and after an underrun, and a slow drift control drops or
     /// repeats a sample now and then to keep the queue near the prefill
     /// (the capture runs on another clock than the Bluetooth link).
@@ -278,11 +279,12 @@ mod tests {
     fn converts_and_downmixes() {
         let (mut sink, mut cons) = UplinkSink::new(16_000, 100);
         let fmt = Format { sample_rate: 16_000, channels: 2, sample_format: SampleFormat::F32 };
-        // 30 ms (the prefill) of L=0.5, R=0.25 -> 0.375
-        let data = f32_stereo(&vec![(0.5, 0.25); 480]);
-        sink.audio(&data, 480, fmt);
-        let mut out = [0i16; 480];
-        assert_eq!(cons.pop(&mut out), 480);
+        // The prefill's worth of L=0.5, R=0.25 -> 0.375
+        let n = PREFILL_MS as usize * 16;
+        let data = f32_stereo(&vec![(0.5, 0.25); n]);
+        sink.audio(&data, n, fmt);
+        let mut out = vec![0i16; n];
+        assert_eq!(cons.pop(&mut out), n);
         assert!(out.iter().all(|&s| s == 12_288), "{:?}", &out[..4]);
 
         let fmt16 = Format { sample_rate: 16_000, channels: 1, sample_format: SampleFormat::I16 };
@@ -308,10 +310,11 @@ mod tests {
         let s2 = seen.clone();
         cons.set_watch(Box::new(move |_, s| s2.lock().unwrap().extend_from_slice(s)));
         let fmt = Format { sample_rate: 16_000, channels: 1, sample_format: SampleFormat::I16 };
-        let data: Vec<u8> = (0..480).flat_map(|_| 1000i16.to_le_bytes()).collect();
-        sink.audio(&data, 480, fmt);
-        let mut out = [0i16; 480];
-        assert_eq!(cons.pop(&mut out), 480);
+        let n = PREFILL_MS as usize * 16;
+        let data: Vec<u8> = (0..n).flat_map(|_| 1000i16.to_le_bytes()).collect();
+        sink.audio(&data, n, fmt);
+        let mut out = vec![0i16; n];
+        assert_eq!(cons.pop(&mut out), n);
         assert!(out.iter().all(|&s| s == 500));
         assert!(seen.lock().unwrap().iter().all(|&s| s == 500));
     }
@@ -323,30 +326,32 @@ mod tests {
         let data: Vec<u8> = (0..160).flat_map(|_| 1000i16.to_le_bytes()).collect();
         // 10 ms: less than the prefill, zeros come
         sink.audio(&data, 160, fmt);
-        let mut out = [7i16; 120];
+        let mut out = [7i16; 160];
         assert_eq!(cons.pop(&mut out), 0);
         assert!(out.iter().all(|&s| s == 0));
         assert_eq!(cons.stats().underruns, 0);
-        sink.audio(&data, 160, fmt);
-        sink.audio(&data, 160, fmt);
-        // 480 queued: 120, 120, 120, 120, then short
-        for _ in 0..4 {
-            assert_eq!(cons.pop(&mut out), 120);
+        // Fill to the prefill in 10 ms packets, then drain it in the same
+        for _ in 0..3 {
+            sink.audio(&data, 160, fmt);
+        }
+        for _ in 0..(PREFILL_MS / 10) {
+            assert_eq!(cons.pop(&mut out), 160);
         }
         assert_eq!(cons.pop(&mut out), 0);
         let s = cons.stats();
         assert_eq!(s.underruns, 1);
-        assert_eq!(s.popped, 480);
-        assert_eq!(s.zeros, 240);
+        assert_eq!(s.popped, u64::from(PREFILL_MS) * 16);
+        assert_eq!(s.zeros, 320);
     }
 
     #[test]
     fn silence_is_queued_as_zeros() {
         let (mut sink, mut cons) = UplinkSink::new(16_000, 100);
         let fmt = Format { sample_rate: 16_000, channels: 2, sample_format: SampleFormat::F32 };
-        sink.silence(480, fmt);
-        let mut out = [1i16; 480];
-        assert_eq!(cons.pop(&mut out), 480);
+        let n = PREFILL_MS as usize * 16;
+        sink.silence(n, fmt);
+        let mut out = vec![1i16; n];
+        assert_eq!(cons.pop(&mut out), n);
         assert!(out.iter().all(|&s| s == 0));
     }
 

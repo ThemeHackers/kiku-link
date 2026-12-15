@@ -51,8 +51,10 @@ use crate::stream::{SourceRequest, StreamState};
 pub use bt_host::HeadsetMic;
 
 /// The microphone render's prefill (HFP and LE Audio alike: the renderer's
-/// drift control absorbs the headset's clock around it)
-const RENDER_PREFILL_MS: u32 = 40;
+/// drift control absorbs the headset's clock around it). Deepened from
+/// 40 ms: burst loss on the air link was starving the render into
+/// underruns in PLC-heavy windows
+const RENDER_PREFILL_MS: u32 = 60;
 /// The uplink queue (capture to encoder)
 const UPLINK_CAPACITY_MS: u32 = 200;
 /// How long headset mode waits for the HFP service level connection, which

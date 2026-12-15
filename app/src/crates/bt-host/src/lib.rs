@@ -2722,6 +2722,13 @@ impl BtHost {
         self.voice_on
     }
 
+    /// An HFP audio connection (SCO/eSCO) is up now: background LE work
+    /// (scans, GATT connects) should pause so it does not share the radio
+    /// with the voice link
+    pub fn voice_active(&self) -> bool {
+        self.voice_on && self.call(JOB_TIMEOUT, |app, _| app.voice.audio_acl().is_some()).unwrap_or(false)
+    }
+
     /// The stack runs the HID host ([`HostConfig::hid`])
     pub fn hid_enabled(&self) -> bool {
         self.hid_on

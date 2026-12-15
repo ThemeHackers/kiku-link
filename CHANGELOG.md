@@ -73,6 +73,11 @@ actually change.
   before, but the LE core now runs GATT-only — so the iSUPER monitor and
   vendor GATT control reach the earbuds instead of being skipped for
   lack of LE Audio readiness.
+- **Voice stability during calls**: the iSUPER monitor now pauses its
+  BLE scans and GATT connect attempts while a voice link (SCO/eSCO) is
+  up, so background LE work no longer shares the radio with the call;
+  headset mic render/uplink prefill deepened (40→60 ms / 30→40 ms) to
+  absorb burst packet loss instead of underrunning into silence.
 
 ### Convenience
 

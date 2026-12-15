@@ -640,13 +640,25 @@ fn find_advert(
         tracing::info!("iSUPER: Bluetooth LE links are not running (LE core off)");
         return None;
     }
+    // While a voice link (SCO/eSCO) is up the radio belongs to the call:
+    // scanning beside it only adds failed contacts and PLC on the mic path
+    if host.voice_active() {
+        tracing::debug!("iSUPER: BLE scan paused while a voice link is up");
+        return None;
+    }
     if !host.le_scan_start() {
         tracing::info!("iSUPER: BLE scan could not start");
         return None;
     }
     let deadline = Instant::now() + window;
     let mut found: Option<Discovered> = None;
+    let mut paused = false;
     while Instant::now() < deadline && !stop.load(Ordering::Acquire) {
+        // A call starting mid-scan ends the scan at once (see the pre-check)
+        if host.voice_active() {
+            paused = true;
+            break;
+        }
         let left = deadline.saturating_duration_since(Instant::now());
         std::thread::sleep(SCAN_POLL.min(left));
         if let Some(hit) = pick_advert(&host.le_scan_results(), addr) {
@@ -663,7 +675,7 @@ fn find_advert(
     } else {
         better_discovered(found, pick_advert(&tail, addr))
     };
-    if hit.is_none() && log_miss {
+    if hit.is_none() && log_miss && !paused {
         let mut sorted: Vec<&LeScanResult> = tail.iter().collect();
         sorted.sort_by_key(|a| std::cmp::Reverse(a.rssi));
         let seen: Vec<String> = sorted
@@ -873,7 +885,9 @@ impl GattLink {
         has_beacon: bool,
         stop: &AtomicBool,
     ) -> Option<GattLink> {
-        if !host.le_gatt_ready() {
+        if !host.le_gatt_ready() || host.voice_active() {
+            // LE core off, or a voice link is up (the radio belongs to the
+            // call; an already-open GATT link is unaffected and keeps syncing)
             return None;
         }
         let candidates = gatt_candidates(device, found);
