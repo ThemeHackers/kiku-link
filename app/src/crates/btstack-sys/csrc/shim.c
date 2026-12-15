@@ -137,7 +137,11 @@ void kikulink_wake(void) {
     }
 }
 
-#define KIKULINK_MAX_TIMERS 16
+/* Timer ids in use: BTstack's own (LE 3, ISO 4, encryption gate 15, early
+ * ACL 14) and the host app's (AFH 1, playback 2, RFCOMM 6, loader 7, link
+ * command 8, eSCO watch 9, stall watch 10, HID LEDs 11, sink 12/13,
+ * suspend restart 16) — headroom past the highest id */
+#define KIKULINK_MAX_TIMERS 32
 static btstack_timer_source_t timers[KIKULINK_MAX_TIMERS];
 
 static void timer_callback(btstack_timer_source_t *ts) {
@@ -603,6 +607,13 @@ uint8_t kikulink_hfp_ag_audio_connect(uint16_t acl_handle) {
 
 uint8_t kikulink_hfp_ag_audio_release(uint16_t acl_handle) {
     return hfp_ag_release_audio_connection(acl_handle);
+}
+
+/* Ends a voice-recognition session the headphones started (AT+BVRA): ours
+ * never advertises the AG voice-recognition feature, and a long-press on
+ * Wuqi/QCY buds opens one anyway through BTstack's state machine */
+uint8_t kikulink_hfp_ag_deactivate_voice_recognition(uint16_t acl_handle) {
+    return hfp_ag_deactivate_voice_recognition(acl_handle);
 }
 
 /* The voice codecs the headphones listed (AT+BAC: 1 CVSD, 2 mSBC, 3

@@ -273,6 +273,14 @@ impl Voice {
         self.sco.map(|(_, acl)| acl)
     }
 
+    /// A voice session of ours is wanted (its transmitter is installed):
+    /// an audio connection established without this was opened by the
+    /// headphones themselves — an AT+BCC answer or a voice-recognition
+    /// prompt (AT+BVRA), never a call of ours
+    pub fn wants_audio(&self) -> bool {
+        self.tx.is_some()
+    }
+
     /// Any HFP subevent: the headphones are talking
     pub fn on_hf_activity(&mut self) {
         self.hf_activity = Some(Instant::now());

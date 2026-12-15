@@ -35,6 +35,7 @@ unsafe extern "C" {
     pub fn kikulink_hfp_ag_release(acl_handle: u16) -> u8;
     pub fn kikulink_hfp_ag_audio_connect(acl_handle: u16) -> u8;
     pub fn kikulink_hfp_ag_audio_release(acl_handle: u16) -> u8;
+    pub fn kikulink_hfp_ag_deactivate_voice_recognition(acl_handle: u16) -> u8;
     pub fn kikulink_hfp_ag_remote_codecs(acl_handle: u16, out: *mut u8, max: u8) -> u8;
     pub fn kikulink_hfp_ag_send_state(acl_handle: u16, out: *mut u8, max: u8) -> u8;
     pub fn kikulink_hfp_ag_set_codecs(acl_handle: u16, codecs: *const u8, codecs_nr: u8) -> u8;

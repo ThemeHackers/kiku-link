@@ -63,6 +63,9 @@ pub const HFP_CODEC_CVSD: u8 = 0x01;
 pub const HFP_CODEC_MSBC: u8 = 0x02;
 pub const HFP_CODEC_LC3_SWB: u8 = 0x03;
 /// AT+VGS from the headphones: acl handle, gain 0..15
+/// Format 1H1HB: acl handle, status (the headphones' AT+BVRA was accepted)
+pub const HFP_SUBEVENT_VOICE_RECOGNITION_ACTIVATED: u8 = 0x1E;
+pub const HFP_SUBEVENT_VOICE_RECOGNITION_DEACTIVATED: u8 = 0x1F;
 pub const HFP_SUBEVENT_SPEAKER_VOLUME: u8 = 0x14;
 /// AT+VGM from the headphones: acl handle, gain 0..15
 pub const HFP_SUBEVENT_MICROPHONE_VOLUME: u8 = 0x15;

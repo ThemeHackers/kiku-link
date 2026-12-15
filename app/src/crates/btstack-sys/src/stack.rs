@@ -470,6 +470,17 @@ impl Stack {
         status
     }
 
+    /// Ends a voice-recognition session on `acl` that the headphones started
+    /// (AT+BVRA=1): our AG never advertises the feature, but BTstack's state
+    /// machine opens the audio connection anyway — deactivating it (and the
+    /// audio connection with it) hands the DSP back to A2DP
+    pub fn hfp_ag_deactivate_voice_recognition(&self, acl: u16) -> u8 {
+        // SAFETY: on the BTstack thread after hfp_ag_init.
+        let status = unsafe { ffi::kikulink_hfp_ag_deactivate_voice_recognition(acl) };
+        tracing::debug!(target: "btstack", "hfp_ag_deactivate_voice_recognition acl 0x{acl:04X}: 0x{status:02X}");
+        status
+    }
+
     /// The voice codecs the headphones listed on the service level
     /// connection of `acl` (1 CVSD, 2 mSBC, 3 LC3-SWB; CVSD alone without
     /// codec negotiation); empty without such a connection

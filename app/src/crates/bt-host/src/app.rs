@@ -51,6 +51,21 @@ const TIMER_ESCO_WATCH: u32 = 9;
 const TIMER_STALL_WATCH: u32 = 10;
 /// The keyboards' lights follow Windows' lock keys (crate::hid)
 const TIMER_HID_LEDS: u32 = 11;
+/// Restarting a stream the sink suspended itself: a long-press function on
+/// Wuqi/QCY earbuds (ANC/game mode switch) suspends A2DP media, and START is
+/// the source's to send — without it the stream stays dead while the link
+/// looks connected, until the user reconnects
+const TIMER_SUSPEND_RESTART: u32 = 16;
+/// Settle before the first restart attempt (the mode switch is still running)
+const SUSPEND_RESTART_FIRST_MS: u32 = 300;
+/// Gap between further attempts while the sink refuses the start
+const SUSPEND_RESTART_STEP_MS: u32 = 900;
+/// Attempts per sink-suspend episode (a later burst of audio re-arms them)
+const SUSPEND_RESTART_TRIES: u8 = 6;
+/// Cadence once the fast tries are spent: the sink may refuse START for a
+/// whole voice session on the other multipoint device, far longer than the
+/// fast tries span — keep asking slowly instead of leaving the stream dead
+const SUSPEND_RESTART_SLOW_MS: u32 = 5000;
 const RTK_VERIFY_RETRY_MS: u32 = 100;
 const RTK_VERIFY_TRIES: u8 = 20;
 /// Each L2CAP packet starts with a 4-byte header
@@ -354,6 +369,15 @@ pub(crate) struct HostApp {
     esco: EscoWatch,
     /// A stream whose link takes no packets any more (#86)
     stall: crate::stall_watch::StallWatch,
+    /// The stream is down but should be playing — the sink suspended it
+    /// itself, or our soft reset after voice-assistant interference did:
+    /// restarting it with START is the source's job, or it stays dead until
+    /// a reconnect
+    sink_suspended: bool,
+    /// START attempts left for the current recovery episode
+    suspend_restarts: u8,
+    /// The one warn for this episode already logged (slow-retry mode)
+    suspend_warned: bool,
 }
 
 /// The SET_CONFIGURATION of `config` from the local endpoint `local` on the
@@ -555,6 +579,9 @@ impl HostApp {
             media_acl: None,
             esco: EscoWatch::default(),
             stall: Default::default(),
+            sink_suspended: false,
+            suspend_restarts: 0,
+            suspend_warned: false,
         }
     }
 
@@ -1235,6 +1262,11 @@ impl HostApp {
     }
 
     pub fn pause_stream(&mut self, stack: &Stack) {
+        // Our own suspend (stop, resync, codec switch): no sink-restart episode
+        self.sink_suspended = false;
+        self.suspend_restarts = 0;
+        self.suspend_warned = false;
+        stack.timer_stop(TIMER_SUSPEND_RESTART);
         if self.a2dp_cid != 0 && self.local_seid != 0 {
             let status = stack.a2dp_pause_stream(self.a2dp_cid, self.local_seid);
             tracing::debug!(
@@ -1458,6 +1490,79 @@ impl HostApp {
             tracing::warn!("stream: the stalled link could not be dropped");
         }
         stack.timer_start(TIMER_STALL_WATCH, crate::stall_watch::TICK.as_millis() as u32);
+    }
+
+    /// Schedules putting the stream back up after something on the
+    /// earbuds' side took the audio path away without (or before) an A2DP
+    /// suspend reached us — a voice-assistant prompt (long press) opening
+    /// SCO through HFP, refused or not. Still streaming: a soft reset
+    /// (SUSPEND, then START after `delay_ms`) wakes firmware that left its
+    /// DSP silent with nothing on the signaling channel. Already suspended:
+    /// (re)arms the START retries. No-op without a stream to save.
+    fn schedule_soft_recovery(&mut self, stack: &Stack, delay_ms: u32) {
+        if self.a2dp_cid == 0 || self.local_seid == 0 {
+            return;
+        }
+        if self.streaming {
+            tracing::info!("stream: soft reset after voice-assistant interference (suspend, then start)");
+            self.pause_stream(stack);
+        }
+        if self.suspend_restarts == 0 {
+            self.suspend_restarts = SUSPEND_RESTART_TRIES;
+        }
+        self.sink_suspended = true;
+        self.suspend_warned = false;
+        if !stack.timer_start(TIMER_SUSPEND_RESTART, delay_ms) {
+            tracing::warn!("stream: the suspend-restart timer could not be started; the stream stays suspended");
+        }
+    }
+
+    /// One restart attempt for a stream the sink suspended itself (see
+    /// [`TIMER_SUSPEND_RESTART`]): START is the source's to send, and the
+    /// sink (a mode switch still running, or a call in progress) may refuse
+    /// the first ones. A successful send clears the episode when the
+    /// streaming event lands; remaining tries cover it never arriving.
+    fn suspend_restart_tick(&mut self, stack: &Stack) {
+        if self.streaming || !self.sink_suspended {
+            self.suspend_restarts = 0;
+            return;
+        }
+        if self.a2dp_cid == 0 || self.local_seid == 0 {
+            self.sink_suspended = false;
+            self.suspend_restarts = 0;
+            self.suspend_warned = false;
+            return;
+        }
+        if self.suspend_restarts > 0 {
+            self.suspend_restarts -= 1;
+        }
+        let status = self.start_stream(stack);
+        if status == ERROR_CODE_SUCCESS {
+            tracing::info!("stream: restart sent after the sink suspended it ({} tries left)", self.suspend_restarts);
+            // STREAMING_STARTED clears the episode. The remaining tries
+            // cover it never arriving; with none left, keep checking slowly
+            // instead of leaving the stream dead (a voice session on the
+            // other multipoint device can refuse START for a long while)
+            let step = if self.suspend_restarts > 0 { SUSPEND_RESTART_STEP_MS } else { SUSPEND_RESTART_SLOW_MS };
+            stack.timer_start(TIMER_SUSPEND_RESTART, step);
+            return;
+        }
+        tracing::debug!(
+            "stream: restart after sink suspend refused (0x{status:02X}, {} tries left)",
+            self.suspend_restarts
+        );
+        if self.suspend_restarts > 0 {
+            stack.timer_start(TIMER_SUSPEND_RESTART, SUSPEND_RESTART_STEP_MS);
+        } else {
+            if !self.suspend_warned {
+                self.suspend_warned = true;
+                tracing::warn!(
+                    "stream: the sink keeps refusing the restart (a voice session elsewhere?); \
+                     retrying slowly until it takes it or the stream stops"
+                );
+            }
+            stack.timer_start(TIMER_SUSPEND_RESTART, SUSPEND_RESTART_SLOW_MS);
+        }
     }
 
     /// The watch ends: the full bit rate again
@@ -1836,14 +1941,46 @@ impl HostApp {
                 }
             }
             HCI_EVENT_CONNECTION_REQUEST => {
-                // BTstack accepts it; the link that comes up is the device's own
                 let Some(addr) = addr_at(p, 2) else { return };
-                tracing::debug!("HCI connection request from {}", addr_str(&addr));
-                self.shared.update(|s| {
-                    if !s.acl_requests.contains(&addr) {
-                        s.acl_requests.push(addr);
-                    }
-                });
+                // A synchronous link (SCO/eSCO) the headphones ask for
+                // themselves — a voice-assistant prompt — while the headset
+                // microphone is off: BTstack has not accepted it yet (it
+                // auto-accepts ACL only), so refuse it with the synchronous
+                // opcode 0x042A (reason 0x0D is the only family the spec
+                // allows there) and put A2DP back up afterwards. With voice
+                // on, an incoming SCO can be a call answered on the earbuds:
+                // the HFP layer decides about that one, not this.
+                if sync_request_refused(u8_at(p, 8), self.setup.voice) {
+                    // Only onto a free HCI command slot: cmd_raw into a busy
+                    // one is refused by BTstack anyway, and an unaccepted SCO
+                    // request simply never connects (the recovery below still
+                    // puts A2DP back up either way)
+                    let mut cmd = vec![0x2A, 0x04, 7];
+                    cmd.extend(addr.iter().rev());
+                    cmd.push(0x0D);
+                    let status = if stack.can_send_command_now() {
+                        stack.cmd_raw(&cmd)
+                    } else {
+                        tracing::debug!(
+                            "HCI: command slot busy, SCO/eSCO request from {} left unaccepted",
+                            addr_str(&addr)
+                        );
+                        0xFF
+                    };
+                    tracing::warn!(
+                        "HCI: refused incoming SCO/eSCO request from {} (status 0x{status:02X})",
+                        addr_str(&addr)
+                    );
+                    self.schedule_soft_recovery(stack, 400);
+                } else {
+                    // BTstack accepts ACL; the link that comes up is the device's own
+                    tracing::debug!("HCI connection request from {}", addr_str(&addr));
+                    self.shared.update(|s| {
+                        if !s.acl_requests.contains(&addr) {
+                            s.acl_requests.push(addr);
+                        }
+                    });
+                }
             }
             HCI_EVENT_META_GAP => {
                 // An LE link of ours: its remote controller is read (LeCore
@@ -2620,6 +2757,9 @@ impl HostApp {
                 self.send_link_reads(stack);
                 self.publish_link();
                 self.set_streaming(true);
+                self.sink_suspended = false;
+                self.suspend_restarts = 0;
+                self.suspend_warned = false;
                 stack.timer_start(TIMER_STALL_WATCH, crate::stall_watch::TICK.as_millis() as u32);
                 self.can_send_requested = false;
                 self.shared.update(|s| {
@@ -2631,15 +2771,35 @@ impl HostApp {
             Some(A2DP_SUBEVENT_STREAMING_CAN_SEND_MEDIA_PACKET_NOW) => self.can_send_now(stack),
             Some(A2DP_SUBEVENT_STREAM_SUSPENDED) => {
                 tracing::info!("stream suspended");
+                // Ours (stop/resync/codec switch) or the sink's own (a
+                // long-press mode switch on the earbuds, a call)? Only the
+                // sink's is ours to undo: if nobody sends START again, the
+                // stream stays dead while the link looks connected
+                let ours = self.shared.lock().profiles_closing & CLOSING_SUSPEND != 0;
                 self.set_streaming(false);
                 self.send_link_reads(stack);
                 self.shared.update(|s| {
                     s.streaming = false;
                     s.profiles_closing &= !CLOSING_SUSPEND;
                 });
+                if !ours && self.a2dp_cid != 0 && self.local_seid != 0 {
+                    self.sink_suspended = true;
+                    self.suspend_restarts = SUSPEND_RESTART_TRIES;
+                    self.suspend_warned = false;
+                    tracing::info!("stream: the sink suspended it; restarting shortly");
+                    if !stack.timer_start(TIMER_SUSPEND_RESTART, SUSPEND_RESTART_FIRST_MS) {
+                        tracing::warn!(
+                            "stream: the suspend-restart timer could not be started; the stream stays suspended"
+                        );
+                    }
+                }
             }
             Some(A2DP_SUBEVENT_STREAM_RELEASED) => {
                 tracing::info!("stream released");
+                self.sink_suspended = false;
+                self.suspend_restarts = 0;
+                self.suspend_warned = false;
+                stack.timer_stop(TIMER_SUSPEND_RESTART);
                 self.set_streaming(false);
                 self.send_link_reads(stack);
                 self.shared.update(|s| {
@@ -2813,13 +2973,67 @@ impl HostApp {
                 }
             }
             Some(HFP_SUBEVENT_AUDIO_CONNECTION_ESTABLISHED) => {
+                // Ours (a voice session asked for it) or the headphones'
+                // own (an AT+BCC answer — a voice-assistant prompt)?
+                let ours = self.voice.wants_audio();
                 if let Some(e) = self.voice.on_established(stack, p) {
                     let _ = self.events.send(e);
                 }
-                self.sync_speaker_gain(stack, None);
-                // The microphone gain the app asks for, never the
-                // headphones' maximum on its own (issue #86)
-                self.sync_microphone_gain(stack);
+                if !ours && !self.setup.voice {
+                    // The headset microphone is off: this audio connection
+                    // exists only for the prompt. Close it and put A2DP
+                    // back up (soft reset), or the earbuds stay silent.
+                    if let Some(acl) = self.voice.audio_acl() {
+                        let status = stack.hfp_ag_audio_release(acl);
+                        tracing::warn!(
+                            "HFP: closing a headphones-opened audio connection (microphone off, 0x{status:02X})"
+                        );
+                        if status == ERROR_CODE_COMMAND_DISALLOWED {
+                            // A voice-recognition session is holding it open
+                            // (see the VR ACTIVATED arm): end the service
+                            // level connection, which tears SCO down with it
+                            let st = stack.hfp_ag_release(acl);
+                            tracing::warn!(
+                                "HFP: service level connection released to free the audio connection (0x{st:02X})"
+                            );
+                        }
+                    }
+                    self.schedule_soft_recovery(stack, 400);
+                } else {
+                    self.sync_speaker_gain(stack, None);
+                    // The microphone gain the app asks for, never the
+                    // headphones' maximum on its own (issue #86)
+                    self.sync_microphone_gain(stack);
+                }
+            }
+            Some(HFP_SUBEVENT_VOICE_RECOGNITION_ACTIVATED) => {
+                // The headphones opened a voice-recognition session
+                // (AT+BVRA=1, a long-press prompt) although our AG never
+                // advertises the feature (+BRSF bit 2 stays clear) and
+                // BTstack's state machine accepted it anyway, opening SCO.
+                // Neither exit works from here: deactivating answers 0x11
+                // (the feature is not advertised, +BRSF bit 2 clear) and
+                // releasing the audio answers COMMAND_DISALLOWED while VR
+                // is active — the session would hold SCO, and the A2DP
+                // stream with it, forever. Ending the service level
+                // connection tears down SCO and the VR state together; it
+                // reopens at the next stream establishment. A voice session
+                // of ours keeps its connection: only VR is asked to end.
+                let status = u8_at(p, 5).unwrap_or(0xFF);
+                tracing::warn!("HFP: voice recognition activated by the headphones (status 0x{status:02X}); ending it");
+                if let Some(acl) = le16(p, 3) {
+                    if self.voice.wants_audio() {
+                        let st = stack.hfp_ag_deactivate_voice_recognition(acl);
+                        tracing::info!("HFP: voice recognition deactivated (0x{st:02X})");
+                    } else {
+                        let st = stack.hfp_ag_release(acl);
+                        tracing::warn!("HFP: service level connection released to end voice recognition (0x{st:02X})");
+                    }
+                }
+                self.schedule_soft_recovery(stack, 400);
+            }
+            Some(HFP_SUBEVENT_VOICE_RECOGNITION_DEACTIVATED) => {
+                tracing::debug!("HFP: voice recognition deactivated by the headphones");
             }
             Some(HFP_SUBEVENT_MICROPHONE_VOLUME) => {
                 if let Some(gain) = u8_at(p, 5) {
@@ -2978,6 +3192,13 @@ impl HostApp {
         if !pressed {
             return;
         }
+        // PLAY on the earbuds while a sink-suspended stream is down is the
+        // user asking for their music back: put the stream up again even
+        // with media keys off (the media-key path below may also fire)
+        if op == AVRCP_OPERATION_ID_PLAY && self.sink_suspended && !self.streaming {
+            tracing::info!("stream: PLAY pressed while sink-suspended; restarting");
+            self.schedule_soft_recovery(stack, SUSPEND_RESTART_FIRST_MS);
+        }
         let key = match op {
             // Windows has one Play/Pause key. Headphones send PLAY or PAUSE
             // by what they believe the state is, which may be stale: a
@@ -3048,6 +3269,20 @@ impl HostApp {
         let frames = self.stats.capture_frames.load(Ordering::Relaxed);
         let audio = frames != self.playback_prev_frames;
         self.playback_prev_frames = frames;
+        // Audio flowing again after a silence, while a sink-suspended stream
+        // is still down (its restart tries ran out during a long suspend,
+        // e.g. a call): try once more, the sink may take the start now
+        if audio
+            && self.playback_idle_ticks > 0
+            && self.sink_suspended
+            && !self.streaming
+            && self.suspend_restarts == 0
+            && self.a2dp_cid != 0
+        {
+            self.suspend_restarts = SUSPEND_RESTART_TRIES;
+            tracing::info!("stream: audio flowing again while sink-suspended; restarting it");
+            stack.timer_start(TIMER_SUSPEND_RESTART, SUSPEND_RESTART_FIRST_MS);
+        }
         self.playback_idle_ticks = if audio { 0 } else { self.playback_idle_ticks + 1 };
         if Instant::now() < self.playback_hold_until {
             return;
@@ -3482,6 +3717,7 @@ impl App for HostApp {
             TIMER_LINK_COMMAND => self.link_command_timeout(stack),
             TIMER_ESCO_WATCH => self.esco_tick(stack),
             TIMER_STALL_WATCH => self.stall_tick(stack),
+            TIMER_SUSPEND_RESTART => self.suspend_restart_tick(stack),
             crate::sink::TIMER_SINK_VISIBLE => self.sink.visible_timeout(stack),
             crate::sink::TIMER_SINK_RADIO => {
                 let features = self.sink.acl().and_then(|h| self.link.features(h));
@@ -3623,6 +3859,14 @@ fn completed_counts(p: &[u8]) -> Vec<(u16, u16)> {
 
 /// The button of an AVRCP pass-through operation; None for one that has
 /// no name in the IPC (numbers, channels, menus)
+/// An incoming synchronous link (HCI link types SCO 0x00 / eSCO 0x02) is
+/// refused when the headset microphone is off: nobody asked for a voice
+/// link, and accepting one (a voice-assistant prompt) takes the earbuds'
+/// DSP away from A2DP. ACL (0x01) and voice-on requests pass through.
+fn sync_request_refused(link_type: Option<u8>, voice: bool) -> bool {
+    matches!(link_type, Some(0x00 | 0x02)) && !voice
+}
+
 fn avrcp_button(op: u8) -> Option<Button> {
     Some(match op {
         AVRCP_OPERATION_ID_PLAY => Button::Play,
@@ -3695,7 +3939,7 @@ fn parse_stream_config(p: &[u8]) -> Option<crate::shared::StreamConfig> {
 mod tests {
     use super::{
         ConnectFailure, avrcp_button, completed_counts, missing_loader_warning, remove_alias, return_bytes,
-        signaling_failure,
+        signaling_failure, sync_request_refused,
     };
     use crate::Button;
     use btstack_sys::consts::*;
@@ -3792,6 +4036,19 @@ mod tests {
         assert_eq!(avrcp_button(AVRCP_OPERATION_ID_VOLUME_DOWN), Some(Button::VolumeDown));
         // A number key
         assert_eq!(avrcp_button(0x20), None);
+    }
+
+    #[test]
+    fn incoming_sync_links_are_refused_only_without_voice() {
+        // SCO (0x00) and eSCO (0x02) with the microphone off: refused
+        assert!(sync_request_refused(Some(0x00), false));
+        assert!(sync_request_refused(Some(0x02), false));
+        // With voice on, an incoming SCO can be a call answered on the buds
+        assert!(!sync_request_refused(Some(0x00), true));
+        assert!(!sync_request_refused(Some(0x02), true));
+        // ACL (0x01) always passes, and so does an unparsable link type
+        assert!(!sync_request_refused(Some(0x01), false));
+        assert!(!sync_request_refused(None, false));
     }
 
     #[test]
