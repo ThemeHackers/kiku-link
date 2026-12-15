@@ -340,8 +340,15 @@ classic devices, the media configuration on LE Audio devices.
 - **`held_off`** (after a failure or a refusal) is cleared only by a mode or
   output change, not by Auto switching on and off.
 - **Hanging up**: if the headphones hang up in Auto, the link stays closed
-  until recording stops. The next recording then reopens it. In On, hanging
-  up ends headset mode for the request, as before.
+  until recording stops. The next recording then reopens it. In On, the
+  audio connection is asked for again after a pause (`reopen_delay`: 2 s,
+  doubling per close in a row up to 30 s; an established link resets it),
+  so a drop mid-call does not leave the microphone off until the next
+  request.
+- **A capture side that appears later**: Auto's watcher asks again every
+  10 s until it can watch, and the session agent opens a watch's capture
+  sessions again every 15 s, so a virtual cable installed after Auto
+  started is used without a mode change.
 - **LE Audio** (`le_stream.rs`, issue #86): the same `AutoWatch` (the
   watcher thread or the poll) runs on the LE session's tick.
   - `stream_request` asks for the conversational configuration only for
@@ -691,7 +698,11 @@ stays silent until it is switched off or the whole adapter fails.
   - per source CIS, a sequence-number jitter buffer (prefill two SDU
     intervals);
   - one LC3 decoder per channel, with PLC;
-  - a mono mix, one frame per call into a `PcmOut`;
+  - a mono mix, one frame per call into a `PcmOut`: the streams are
+    aligned by mix slot (each stream's frames carry the slot they belong
+    to; a stream that (re)starts joins the mix's current slot, and frames
+    of slots that already went out alone are dropped), so two earbud
+    microphones stay in step after lost packets;
   - data-driven: it has no clock.
 - **TMAS / GMAS**: TMAS always claims Call Gateway + UMS (0x0005), and GMAS
   UGG Features 0x07 (static GATT values).
@@ -824,9 +835,12 @@ The steps:
 - Failures report `status.headset_mic_failed` /
   `status.headset_mic_output_failed`, and keep headset mode off until the
   next change.
-- **Released by the headphones while on**: back to A2DP, and the request is
-  cleared (as if switched off). So a headset that hangs up is not reopened in
-  a loop. Saving the setting again or starting a new stream reopens it.
+- **Released by the headphones while on**: back to A2DP. In Auto the
+  request then waits until nobody records (above). In On the audio
+  connection is asked for again after `reopen_delay` (2 s, doubling per
+  close in a row up to 30 s, reset once the link is up again), so a headset
+  that keeps hanging up is not reopened in a loop and a drop mid-call does
+  not end the request.
 
 #### An audio connection the headphones open
 
@@ -1196,7 +1210,8 @@ Still open, in this order:
 18. A real headset or earbuds with a source ASE: the conversational plan,
     Receiver Start / Stop Ready, the microphone rendered at 16 / 24 / 32 kHz
     (and 48 kHz with GMAP `_gs` presets), playback quality unchanged.
-19. Two earbuds with a microphone each (the mono mix aligned by arrival).
+19. Two earbuds with a microphone each (the mono mix aligns the streams by
+    slot; check they stay in step after a burst of lost packets).
 
 ### UI
 

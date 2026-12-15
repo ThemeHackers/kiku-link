@@ -21,6 +21,9 @@ use crate::{AgentContext, Handler};
 const STEP: Duration = Duration::from_millis(10);
 /// Watched processes are looked at this often
 const PROCESS_EVERY: Duration = Duration::from_millis(100);
+/// How often a watch's capture sessions are opened again: capture
+/// endpoints installed later (a virtual cable) join the watch
+const REOPEN_EVERY: Duration = Duration::from_secs(15);
 
 /// Whether an application records (bound to the thread that opened it)
 pub(crate) trait Recording {
@@ -111,6 +114,8 @@ struct Shared<B> {
     sink: Sink,
     state: Mutex<State>,
     stop: AtomicBool,
+    /// How often a watch's sessions are opened again ([`REOPEN_EVERY`])
+    reopen_every: Duration,
 }
 
 struct Activity<B: Backend> {
@@ -120,7 +125,8 @@ struct Activity<B: Backend> {
 
 impl<B: Backend> Activity<B> {
     fn new(backend: B, sink: Sink) -> Activity<B> {
-        let shared = Arc::new(Shared { backend, sink, state: Mutex::default(), stop: AtomicBool::new(false) });
+        let shared =
+            Arc::new(Shared { backend, sink, state: Mutex::default(), stop: AtomicBool::new(false), reopen_every: REOPEN_EVERY });
         Activity { shared, watcher: None }
     }
 
@@ -186,7 +192,8 @@ impl<B: Backend> Drop for Activity<B> {
 /// its own pace. Its capture sessions stay open here (COM objects of this
 /// thread).
 fn watch<B: Backend>(shared: &Shared<B>) {
-    let mut open: HashMap<u64, (Box<dyn Recording>, Instant)> = HashMap::new();
+    // Watch -> (sessions, opened at, looked at)
+    let mut open: HashMap<u64, (Box<dyn Recording>, Instant, Instant)> = HashMap::new();
     let mut failed: HashMap<u64, Instant> = HashMap::new();
     let mut processes_at = Instant::now();
     while !shared.stop.load(Ordering::Acquire) {
@@ -206,13 +213,20 @@ fn watch<B: Backend>(shared: &Shared<B>) {
         open.retain(|w, _| state.recordings.contains_key(w));
         failed.retain(|w, at| state.recordings.contains_key(w) && at.elapsed() < Duration::from_secs(1));
         for (watch, w) in state.recordings.iter_mut() {
+            if let Some((_, opened, _)) = open.get(watch)
+                && opened.elapsed() >= shared.reopen_every
+            {
+                // The endpoints changed since it opened (a virtual cable
+                // installed): it is opened again, below
+                open.remove(watch);
+            }
             if !open.contains_key(watch) {
                 if failed.contains_key(watch) {
                     continue;
                 }
                 match shared.backend.open_recording(&w.device) {
                     Ok(Some(r)) => {
-                        open.insert(*watch, (r, now));
+                        open.insert(*watch, (r, now, now));
                     }
                     _ => {
                         failed.insert(*watch, now);
@@ -220,7 +234,7 @@ fn watch<B: Backend>(shared: &Shared<B>) {
                     }
                 }
             }
-            let Some((r, looked)) = open.get_mut(watch) else { continue };
+            let Some((r, _, looked)) = open.get_mut(watch) else { continue };
             if now.duration_since(*looked) < w.every {
                 continue;
             }
@@ -327,6 +341,54 @@ mod tests {
         lock(&fake.recording).insert("cable".into(), true);
         std::thread::sleep(Duration::from_millis(100));
         assert!(lock(&events).is_empty());
+    }
+
+    /// A recording that keeps what it saw when it was opened (like the
+    /// real one's endpoint list): only a reopen sees a later change
+    struct Snapshot(bool);
+
+    impl Recording for Snapshot {
+        fn active(&self) -> bool {
+            self.0
+        }
+    }
+
+    struct SnapBackend(Arc<Mutex<HashMap<String, bool>>>);
+
+    impl Backend for Arc<SnapBackend> {
+        fn find_process(&self, _exe: &str) -> Option<u32> {
+            None
+        }
+        fn process_exited(&self, _pid: u32) -> bool {
+            true
+        }
+        fn mic_capture_active(&self, _device: &str) -> Result<Option<bool>, audio_capture::CaptureError> {
+            Ok(None)
+        }
+        fn mic_recorders(&self, _device: &str) -> Vec<String> {
+            Vec::new()
+        }
+        fn open_recording(&self, device: &str) -> Result<Option<Box<dyn Recording>>, String> {
+            Ok(lock(&self.0).get(device).map(|&on| Box::new(Snapshot(on)) as Box<dyn Recording>))
+        }
+    }
+
+    #[test]
+    fn a_watch_reopens_its_capture_sessions() {
+        let devices = Arc::new(Mutex::new(HashMap::from([("dev".to_string(), false)])));
+        let backend = Arc::new(SnapBackend(devices.clone()));
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let e = events.clone();
+        let mut h = Activity::new(backend, Arc::new(move |ev: &Event| lock(&e).push(ev.clone())));
+        // Before the watcher thread (which clones the Arc) starts
+        Arc::get_mut(&mut h.shared).unwrap().reopen_every = Duration::from_millis(50);
+        let now: Option<bool> =
+            ask(&mut h, Request::WatchRecording { watch: 1, device: "dev".into(), every_ms: 20 });
+        assert_eq!(now, Some(false));
+        // The recording starts after the sessions opened: reported once
+        // they are opened again
+        lock(&devices).insert("dev".into(), true);
+        wait_for("the reopened sessions", || lock(&events).contains(&Event::Recording { watch: 1, active: true }));
     }
 
     #[test]

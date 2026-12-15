@@ -62,6 +62,18 @@ const UPLINK_CAPACITY_MS: u32 = 200;
 const SLC_WAIT: Duration = Duration::from_secs(20);
 /// How long an audio connection asked for may take to come up
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// After the headphones close the audio connection while headset mode is
+/// On: asking again waits this long
+const REOPEN_AFTER: Duration = Duration::from_secs(2);
+/// The longest wait between asking again
+const REOPEN_MAX: Duration = Duration::from_secs(30);
+
+/// The wait before asking for the audio connection again after the
+/// headphones closed it in On mode: [`REOPEN_AFTER`] doubling per close
+/// in a row, capped at [`REOPEN_MAX`]
+fn reopen_delay(closes: u32) -> Duration {
+    REOPEN_AFTER.mul_f64(2f64.powi(i32::try_from(closes.min(4)).unwrap_or(4))).min(REOPEN_MAX)
+}
 /// The session's own summary while the voice link is up
 const SUMMARY_EVERY: Duration = Duration::from_secs(10);
 /// How often an application source the uplink does not capture is looked
@@ -81,6 +93,11 @@ const AUTO_IDLE: Duration = Duration::from_millis(500);
 /// How often Auto's watcher thread looks (the default; Developer > Codecs
 /// "only every 200 ms" leaves it to the session tick, [`AUTO_POLL`])
 const AUTO_WATCH_EVERY: Duration = Duration::from_millis(50);
+/// How long Auto's watcher waits before asking the session agent again
+/// whether it can watch ([`Watcher::start`]): a capture side that appears
+/// later (a virtual cable installed after Auto started) is picked up
+/// within this long, without a mode change
+const WATCH_RETRY: Duration = Duration::from_secs(10);
 
 /// Wakes the session thread out of its tick wait
 #[derive(Clone)]
@@ -122,22 +139,46 @@ impl Watcher {
         let thread = std::thread::Builder::new()
             .name("mic-auto-watch".into())
             .spawn(move || {
-                // Through the session agent: watched there, read here
-                let sessions = match session_host::activity::watch_recording(&id, AUTO_WATCH_EVERY) {
-                    Ok(Some(s)) => s,
-                    Ok(None) => {
-                        tracing::warn!(
-                            "voice: auto: the microphone output {what} has no recording side, headset mode stays off"
-                        );
-                        r.store(false, Ordering::Relaxed);
+                // Through the session agent: watched there, read here.
+                // Until the watch opens (no capture side yet, the agent
+                // unreachable) it asks again every [`WATCH_RETRY`]: a
+                // capture side installed later is picked up without a mode
+                // change, and nobody records meanwhile.
+                let mut warned = false;
+                let sessions = 'open: loop {
+                    if st.load(Ordering::Relaxed) {
                         return;
                     }
-                    Err(e) => {
-                        tracing::warn!("voice: auto: cannot tell whether an app records: {e}");
-                        r.store(false, Ordering::Relaxed);
-                        return;
+                    match session_host::activity::watch_recording(&id, AUTO_WATCH_EVERY) {
+                        Ok(Some(s)) => break 'open s,
+                        Ok(None) => {
+                            if !warned {
+                                warned = true;
+                                tracing::warn!(
+                                    "voice: auto: the microphone output {what} has no recording side, headset mode stays off"
+                                );
+                            }
+                            r.store(false, Ordering::Relaxed);
+                        }
+                        Err(e) => {
+                            if !warned {
+                                warned = true;
+                                tracing::warn!("voice: auto: cannot tell whether an app records: {e}");
+                            }
+                            r.store(false, Ordering::Relaxed);
+                        }
+                    }
+                    let retry_at = Instant::now() + WATCH_RETRY;
+                    while Instant::now() < retry_at {
+                        if st.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        std::thread::sleep(AUTO_WATCH_EVERY.min(WATCH_RETRY));
                     }
                 };
+                if warned {
+                    tracing::info!("voice: auto: watching {what} now");
+                }
                 tracing::debug!("voice: auto: watching {what} every {} ms", AUTO_WATCH_EVERY.as_millis());
                 let mut h = AutoWatch { recording: seen, ..AutoWatch::default() };
                 while !st.load(Ordering::Relaxed) {
@@ -1130,6 +1171,12 @@ pub(crate) struct HeadsetMode {
     /// Auto: the headphones closed the audio connection; opened again only
     /// after nobody recorded for a while (or on the next change)
     hung_up: bool,
+    /// On: not before this may the audio connection be asked for again
+    /// after the headphones closed it (None: at once)
+    retry_at: Option<Instant>,
+    /// On: closes in a row since the link last established (the wait in
+    /// `retry_at` grows with it)
+    closes: u32,
     /// Until when a missing service level connection is waited for
     slc_deadline: Option<Instant>,
     link: Option<VoiceLink>,
@@ -1151,6 +1198,8 @@ impl HeadsetMode {
             held_off: false,
             auto: AutoWatch::default(),
             hung_up: false,
+            retry_at: None,
+            closes: 0,
             slc_deadline: None,
             link: None,
             foreign_logged: false,
@@ -1177,6 +1226,12 @@ impl HeadsetMode {
         self.mode_wanted() || self.test
     }
 
+    /// Whether a link the headphones closed in On mode may be asked for
+    /// again (its wait passed, or it never waited)
+    fn retry_due(&self) -> bool {
+        self.retry_at.is_none_or(|at| Instant::now() >= at)
+    }
+
     /// Where the microphone goes on a link opened now: headset mode's
     /// output, or nowhere but the microphone test
     fn target(&self) -> Option<MicTarget> {
@@ -1190,6 +1245,8 @@ impl HeadsetMode {
             // Tried again for the test, whatever failed before
             self.held_off = false;
             self.hung_up = false;
+            self.retry_at = None;
+            self.closes = 0;
             self.slc_deadline = None;
         }
         self.test = test;
@@ -1307,7 +1364,7 @@ impl HeadsetMode {
         }
         self.poll_auto(inner.pc_link.remote_mic().wanted());
         match (self.wanted(), self.link.is_some()) {
-            (true, false) if !self.held_off => self.enter(inner, host, source, a2dp),
+            (true, false) if !self.held_off && self.retry_due() => self.enter(inner, host, source, a2dp),
             (false, true) => {
                 if self.link.as_ref().is_some_and(|l| l.target == MicTarget::Test) {
                     tracing::info!("voice: the microphone test ended, back to A2DP");
@@ -1347,6 +1404,8 @@ impl HeadsetMode {
             self.offer_codecs(host);
             self.held_off = false;
             self.hung_up = false;
+            self.retry_at = None;
+            self.closes = 0;
             self.slc_deadline = None;
             let reopen = match (up, c.voice_codec) {
                 (None, _) => false,
@@ -1363,6 +1422,8 @@ impl HeadsetMode {
         if c.mode != self.mode || output_changed {
             self.held_off = false;
             self.hung_up = false;
+            self.retry_at = None;
+            self.closes = 0;
             self.slc_deadline = None;
             // Auto looks again, at the new output. A voice link that is up
             // for headset mode counts as a recording seen, until nobody has
@@ -1418,6 +1479,11 @@ impl HeadsetMode {
                     }
                     return Ok(());
                 };
+                if self.link.is_some() {
+                    // The link is up: the next close waits from the start again
+                    self.retry_at = None;
+                    self.closes = 0;
+                }
                 match self.link.as_mut() {
                     Some(link) if link.codec.is_some() => {
                         tracing::debug!("voice: audio connection reported up again ({})", codec.name())
@@ -1438,15 +1504,22 @@ impl HeadsetMode {
                 if self.link.is_none() {
                     return Ok(());
                 }
-                // The headphones closed it (or the link went): headset mode
-                // ends for this request, as if switched off; a new request
-                // (the setting saved again, the stream started again) opens
-                // it again. Auto: also once nobody has recorded for a while.
+                // The headphones closed it (or the link went). Auto: opened
+                // again only once nobody has recorded for a while. On:
+                // asked for again after a pause, growing while the closes
+                // repeat, so a drop mid-call no longer leaves the
+                // microphone off until the next request.
                 tracing::info!("voice: the headphones closed the audio connection, back to A2DP");
                 if self.mode == HeadsetMic::Auto {
                     self.hung_up = true;
-                } else {
-                    self.mode = HeadsetMic::Off;
+                } else if self.mode == HeadsetMic::On {
+                    let wait = reopen_delay(self.closes);
+                    self.retry_at = Some(Instant::now() + wait);
+                    self.closes += 1;
+                    tracing::info!(
+                        "voice: headset mode on: asking for the audio connection again in {} s",
+                        wait.as_secs()
+                    );
                 }
                 self.leave(false, inner, host, a2dp, None)
             }
@@ -1990,6 +2063,24 @@ mod tests {
         let mut on = HeadsetMode::new(HeadsetMic::On, Some("mic.wav".into()), None);
         on.poll_auto(false);
         assert!(on.auto.polled.is_none());
+    }
+
+    #[test]
+    fn on_mode_waits_before_asking_again_after_the_headphones_close() {
+        // The wait doubles per close in a row, capped
+        assert_eq!(reopen_delay(0), Duration::from_secs(2));
+        assert_eq!(reopen_delay(1), Duration::from_secs(4));
+        assert_eq!(reopen_delay(2), Duration::from_secs(8));
+        assert_eq!(reopen_delay(3), Duration::from_secs(16));
+        assert_eq!(reopen_delay(4), Duration::from_secs(30));
+        assert_eq!(reopen_delay(40), Duration::from_secs(30));
+        // Not due while waiting, due once the wait passed (or at once)
+        let mut on = HeadsetMode::new(HeadsetMic::On, None, None);
+        assert!(on.retry_due());
+        on.retry_at = Some(Instant::now() + Duration::from_secs(60));
+        assert!(!on.retry_due());
+        on.retry_at = Some(Instant::now());
+        assert!(on.retry_due());
     }
 
     #[test]

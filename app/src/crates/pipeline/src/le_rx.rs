@@ -324,6 +324,24 @@ struct StreamDec {
     /// Has produced a frame (a stream that never did does not hold up the
     /// mix)
     active: bool,
+    /// Frames taken from the FIFO head (mixed or dropped)
+    consumed: u64,
+    /// The mix slot the head frame belongs to is `base + consumed`: a
+    /// stream that (re)starts is put on the mix's timeline ([`MicDecoder::out_index`])
+    /// at its first frame, so the microphones stay in step however their
+    /// sequence numbers start
+    base: i64,
+    /// The jitter buffer resynced: this stream starts over on the mix's
+    /// timeline at its next frame
+    realign: bool,
+}
+
+impl StreamDec {
+    /// The mix slot of the frame at the FIFO head (of the next frame to
+    /// queue, while the FIFO is empty)
+    fn head_index(&self) -> i64 {
+        self.base + self.consumed as i64
+    }
 }
 
 /// The decode work of the le-decode thread (also driven directly by tests)
@@ -339,6 +357,9 @@ pub struct MicDecoder {
     /// Its rate (Hz)
     rate: u32,
     stats: Arc<MicStats>,
+    /// Mix slots given to the output so far: the timeline every stream's
+    /// frames are aligned to
+    out_index: u64,
 }
 
 impl MicDecoder {
@@ -371,6 +392,9 @@ impl MicDecoder {
                 head: 0,
                 queued: 0,
                 active: false,
+                consumed: 0,
+                base: 0,
+                realign: false,
             });
         }
         for s in &mut streams {
@@ -384,6 +408,7 @@ impl MicDecoder {
             out: vec![0; frame_samples],
             rate: config.sample_rate,
             stats,
+            out_index: 0,
         })
     }
 
@@ -400,6 +425,9 @@ impl MicDecoder {
             Pushed::Stored => {}
             Pushed::Resync => {
                 self.stats.resyncs.fetch_add(1, Ordering::Relaxed);
+                // Its timeline jumped: the next frame starts on the mix's
+                // timeline again (in decode_one)
+                s.realign = true;
             }
             Pushed::Late => {
                 self.stats.late.fetch_add(1, Ordering::Relaxed);
@@ -426,13 +454,27 @@ impl MicDecoder {
     /// false when it releases none
     fn decode_one(&mut self, i: usize) -> bool {
         let n = self.frame_samples;
-        let MicDecoder { streams, pcm, acc, stats, .. } = self;
+        let MicDecoder { streams, pcm, acc, stats, out_index, .. } = self;
         let s = &mut streams[i];
         let Some(released) = s.jitter.pop() else { return false };
         let (frame, lost) = match released {
             Released::Sdu(sdu) => (Some(sdu), false),
             Released::Lost => (None, true),
         };
+        // This stream's timeline, against the mix's: at its first frame
+        // and after a resync its next frame is the mix's current slot.
+        // Otherwise its frames keep the slots they were queued for: a
+        // stream that fell behind (it stopped, and the mix went on
+        // without it) brings lost frames for the missing sequence
+        // numbers and real ones still queued from before, all on their
+        // own slots, and the mix drops the ones whose slot has passed.
+        // Queued frames leave with the old timeline: their slots were
+        // already mixed.
+        if !s.active || s.realign {
+            s.queued = 0;
+            s.base = *out_index as i64 - s.consumed as i64;
+            s.realign = false;
+        }
         acc.fill(0);
         let mut concealed = lost;
         for (ch, dec) in s.decoders.iter_mut().enumerate() {
@@ -455,10 +497,12 @@ impl MicDecoder {
         } else {
             stats.decoded.fetch_add(1, Ordering::Relaxed);
         }
-        // Into the stream's FIFO (the oldest goes when it is full)
+        // Into the stream's FIFO (the oldest goes when it is full: it
+        // counts as consumed, so the frames after it keep their slots)
         if s.queued == FIFO_FRAMES {
             s.head = (s.head + 1) % FIFO_FRAMES;
             s.queued -= 1;
+            s.consumed += 1;
         }
         let slot = (s.head + s.queued) % FIFO_FRAMES;
         let channels = s.decoders.len() as i32;
@@ -469,27 +513,43 @@ impl MicDecoder {
         s.active = true;
         true
     }
-    /// Mono frames from the streams' FIFOs: when every active stream has one,
-    /// or one is too far ahead (the others count as silence then)
+    /// Mono frames from the streams' FIFOs, one mix slot at a time: a
+    /// stream contributes the frame of this slot ([`StreamDec::head_index`]
+    /// against [`MicDecoder::out_index`]); a head from an earlier slot was
+    /// already mixed without it and goes. When every active stream has
+    /// this slot's frame it is mixed; one too far ahead goes on without
+    /// the others (they count as silence, and their frames of this slot
+    /// are dropped when they arrive: the microphones stay in step
+    /// instead of drifting apart by the gap)
     fn mix(&mut self, out: &mut dyn PcmOut) {
         let n = self.frame_samples;
         loop {
+            let slot = self.out_index as i64;
+            for s in self.streams.iter_mut().filter(|s| s.active) {
+                while s.queued > 0 && s.head_index() < slot {
+                    s.head = (s.head + 1) % FIFO_FRAMES;
+                    s.queued -= 1;
+                    s.consumed += 1;
+                }
+            }
             let active = self.streams.iter().filter(|s| s.active).count();
             if active == 0 {
                 return;
             }
-            let ready = self.streams.iter().filter(|s| s.active && s.queued > 0).count();
-            let ahead = self.streams.iter().any(|s| s.queued >= MIX_AHEAD_FRAMES);
+            let here = |s: &StreamDec| s.active && s.queued > 0 && s.head_index() == slot;
+            let ready = self.streams.iter().filter(|s| here(s)).count();
+            let ahead = self.streams.iter().any(|s| s.active && s.queued >= MIX_AHEAD_FRAMES);
             if ready == 0 || (ready < active && !ahead) {
                 return;
             }
             self.acc.fill(0);
-            for s in self.streams.iter_mut().filter(|s| s.active && s.queued > 0) {
+            for s in self.streams.iter_mut().filter(|s| here(s)) {
                 for (a, &x) in self.acc.iter_mut().zip(&s.fifo[s.head * n..(s.head + 1) * n]) {
                     *a += i32::from(x);
                 }
                 s.head = (s.head + 1) % FIFO_FRAMES;
                 s.queued -= 1;
+                s.consumed += 1;
             }
             let count = active as i32;
             for (o, &a) in self.out.iter_mut().zip(&self.acc) {
@@ -500,6 +560,7 @@ impl MicDecoder {
             crate::mic_monitor::tap(self.rate, &mut self.out);
             out.push(&self.out);
             self.stats.frames_out.fetch_add(1, Ordering::Relaxed);
+            self.out_index += 1;
         }
     }
 }
@@ -838,6 +899,46 @@ mod tests {
             dec.process(&mut o);
         }
         assert!(stats.snapshot().frames_out >= 8 + 10 - MIX_AHEAD_FRAMES as u64, "{:?}", stats.snapshot());
+    }
+
+    #[test]
+    fn two_streams_realign_after_one_stops_and_returns() {
+        let stats = Arc::new(MicStats::default());
+        let mut dec = MicDecoder::new(&config(2), 2, stats.clone()).unwrap();
+        let out = Collect::default();
+        let mut o = out.clone();
+        // 1030 Hz: a frame apart (or several) the two tones would not
+        // cancel, so a remaining offset shows as level
+        let a = tone(48, 1030.0, 10000.0);
+        let b = tone(48, 1030.0, -10000.0);
+        // In step (the mix cancels), then stream 1 stops while stream 0
+        // goes on alone
+        for i in 0..12u16 {
+            dec.push(&sdu(0, i, 0, &a[usize::from(i)]));
+            dec.push(&sdu(1, 9000 + i, 0, &b[usize::from(i)]));
+            dec.process(&mut o);
+        }
+        let alone_from = stats.snapshot().frames_out;
+        for i in 12..24u16 {
+            dec.push(&sdu(0, i, 0, &a[usize::from(i)]));
+            dec.process(&mut o);
+        }
+        let alone_to = stats.snapshot().frames_out;
+        assert!(alone_to > alone_from, "stream 0 goes on alone: {alone_from} -> {alone_to}");
+        // Stream 1 returns: its SDUs of the gap never came (the sequence
+        // jumps), and both microphones carry the same continuing tone.
+        // They are mixed in step again, not offset by the gap.
+        for i in 24..44u16 {
+            dec.push(&sdu(0, i, 0, &a[usize::from(i)]));
+            dec.push(&sdu(1, 9000 + i, 0, &b[usize::from(i)]));
+            dec.process(&mut o);
+        }
+        let pcm = out.0.lock().unwrap();
+        let frames = pcm.len() / 160;
+        assert!(frames >= 4, "{frames} frames out");
+        let last = &pcm[(frames - 4) * 160..];
+        let peak = last.iter().map(|x| x.saturating_abs()).max().unwrap();
+        assert!(peak < 1000, "the microphones are in step again (peak {peak})");
     }
 
     fn rx_handle(consumer: rtrb::Consumer<RxSdu>, streams: u8) -> LeRxHandle {

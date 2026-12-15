@@ -39,6 +39,12 @@ actually change.
   no-data SCO packet so the decoders conceal the lost time instead of the
   downlink getting shorter; and Auto ignores Windows' own recording
   sessions ("Listen to this device", the Sound settings' input meter).
+- **Headset microphone drops and late devices**: in On mode a dropped
+  audio connection is asked for again (after 2 s, doubling while it keeps
+  dropping) instead of leaving the microphone off until the next
+  request; Auto picks up a capture side installed later (a virtual cable)
+  without a mode change; and the two microphones of LE Audio earbuds
+  stay in step after lost packets instead of drifting apart by the gap.
 - **Long-press Voice Assistant no longer kills the music** (Wuqi/QCY buds):
   a long-press prompt took the earbuds' DSP from A2DP to a voice link —
   through `AT+BVRA`/`AT+BCC` over HFP, an incoming SCO/eSCO request, or a
