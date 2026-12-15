@@ -44,7 +44,7 @@ members = [
 exclude = ["app/src/crates/aptx-adaptive", "app/src/crates/nusb", "app/src/crates/gpui-pre-windows", "extern/gpui-pre"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0-beta.1"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 # Nothing here goes to crates.io (cargo-deny: path dependencies are fine)
@@ -108,5 +108,12 @@ debug = "line-tables-only"
 
 [profile.release]
 debug = "line-tables-only"
-lto = "thin"
-codegen-units = 4
+# Full LTO in one codegen unit + stripped symbols: the three GPUI binaries
+# (UI, Island, core) each carry their own copy of the framework, and this
+# is the cheapest resident-RAM and download-size cut available without
+# restructuring them. Unwind stays (BTstack/GPUI callbacks catch panics);
+# the .pdb files still land beside the exes for the symbols archive.
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = "symbols"
