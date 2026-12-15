@@ -678,8 +678,9 @@ pub struct CodecBadge {
     /// Before the details' box, on its line (the card's EQ button, above
     /// the microphone's button, so both boxes start at one edge)
     pub lead: Option<AnyElement>,
-    /// The maker's app hint is on the screen already (Home's bar): the
-    /// warning's tooltip gives the plain reason instead
+    /// The maker's app hint is on the screen already somewhere too: the
+    /// warning's tooltip gives the plain reason instead (Home shows no
+    /// hint bar over its cards any more, so it passes false)
     pub hint_shown: bool,
 }
 

@@ -81,8 +81,8 @@ pub fn receiver_hint(snap: &Snapshot, quality: Option<&crate::view::stream::Link
 
 /// The codec chosen fell back, and the headphones' maker's app may have it
 /// turned off (the core's [`FALLBACK_APP`] message): where to turn it on,
-/// over the cards while that stream plays, so nobody has to hover the
-/// codec's warning icon to read it
+/// while that stream plays. Home carries it on the codec badge's warning
+/// tooltip now, not as a banner over the cards
 pub fn app_hint_text(snap: &Snapshot) -> Option<String> {
     let s = &snap.stream;
     let fell_back = s.info.as_ref().is_some_and(|i| i.requested_codec.is_some());

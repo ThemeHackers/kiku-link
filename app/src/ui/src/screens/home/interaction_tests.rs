@@ -1,5 +1,6 @@
-//! Home as the user sees it: the maker's app hint over the cards while the
-//! stream that fell back plays, without hovering the codec's warning icon.
+//! Home as the user sees it: the maker's app hint no longer banners over
+//! the cards while the stream that fell back plays; the codec badge's
+//! warning icon carries the full text as its tooltip instead.
 
 use gpui_kit::test::TestQueryExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -33,25 +34,27 @@ fn open(cx: &mut TestAppContext, message: Value) -> (Harness, AnyWindowHandle) {
     (h, w)
 }
 
-fn hint_shown(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle) -> bool {
+fn banner_shown(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle) -> bool {
     h.on(cx, w, |window, _| window.try_find_by_label(HINT).is_some_and(|e| e.visible()))
 }
 
 #[gpui_kit::test]
-fn the_makers_app_hint_shows_while_the_stream_plays(cx: &mut TestAppContext) {
+fn the_makers_app_hint_no_longer_banners_over_home(cx: &mut TestAppContext) {
     let (mut h, w) = open(cx, json!({"key": "status.connected_fallback_app", "args": ["LDAC", "Sony"]}));
-    // Once, as a line on the page (the warning icon's tooltip gives the plain
-    // reason instead)
-    assert!(hint_shown(&mut h, cx, w));
-    // Another reason for the fallback: none
+    // No banner line over the cards any more: Home passes hint_shown=false,
+    // so the codec badge's warning tooltip gives the full maker's-app text
+    // (that text itself is covered by ui-model's fallback_help tests; the
+    // badge stands in the card's own view, outside this query's root scope)
+    assert!(!banner_shown(&mut h, cx, w));
+    // Another reason for the fallback: still no banner
     h.edit(cx, |s| s["stream"]["message"] = json!({"key": "status.connected_fallback", "args": ["LDAC", "AAC"]}));
-    assert!(!hint_shown(&mut h, cx, w));
+    assert!(!banner_shown(&mut h, cx, w));
     h.edit(cx, |s| s["stream"]["message"] = json!({"key": "status.connected_fallback_app", "args": ["LDAC", "Sony"]}));
-    assert!(hint_shown(&mut h, cx, w));
-    // Gone with the stream
+    assert!(!banner_shown(&mut h, cx, w));
+    // And none with the stream gone either
     h.edit(cx, |s| {
         s["stream"]["state"] = json!("idle");
         s["stream"]["info"] = Value::Null;
     });
-    assert!(!hint_shown(&mut h, cx, w));
+    assert!(!banner_shown(&mut h, cx, w));
 }

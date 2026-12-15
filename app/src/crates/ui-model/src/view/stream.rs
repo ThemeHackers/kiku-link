@@ -353,14 +353,14 @@ pub fn fallback_note(info: &StreamInfo, message_key: &str) -> String {
 }
 
 /// The core's message when the headphones' maker's app may have turned the
-/// codec off: where to turn it on, shown over Home's cards
-/// ([`crate::view::home::app_hint_text`]) and as the warning's tooltip
-/// elsewhere
+/// codec off: where to turn it on, as the warning's tooltip
+/// ([`crate::view::home::app_hint_text`]); Home no longer banners it over
+/// the cards, so its badge passes `hint_shown=false` and carries it there
 pub const FALLBACK_APP: &str = "status.connected_fallback_app";
 
 /// The warning's tooltip beside a codec used instead of the one chosen;
 /// empty when it is the one chosen. `hint_shown`: the maker's app hint is
-/// on the screen already (Home), so the tooltip does not say it again.
+/// on the screen already, so the tooltip does not say it again.
 pub fn fallback_help(info: &StreamInfo, message: &Msg, hint_shown: bool) -> String {
     let Some(req) = &info.requested_codec else { return String::new() };
     if message.key == FALLBACK_APP && !hint_shown {
