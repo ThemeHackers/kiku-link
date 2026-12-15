@@ -1,0 +1,67 @@
+# Changelog
+
+## 0.5.0-beta.1
+
+A lean-and-convenient beta: the same audio quality, with a smaller resident
+footprint when nothing is on screen, and faster paths to the settings users
+actually change.
+
+### Performance & memory
+
+- **Idle working-set trim**: the UI process releases its idle pages to
+  Windows shortly after its window hides to the tray (and stays trimmed while
+  resident), and the Island does the same after 45 s folded and untouched.
+  Pages fault back on the next paint; streaming in the core is unaffected.
+- **Process tuning now covers every process**: the priority/EcoQoS settings
+  on the Processes screen used to reach only the core and its workers. The
+  UI process now applies them to itself, and the Island follows the priority
+  (its EcoQoS stays visibility-driven: folded/hidden is EcoQoS).
+- **One-click performance profiles** (Processes): *Lite* (lower priority
+  everywhere, EcoQoS on, hidden UI exits after 1 minute), *Balanced*
+  (defaults) and *Full performance* (raised priority, throttling opt-out).
+- **Core sampler sleeps deeper**: without a subscribed UI the link sampler
+  ticks once a second instead of four, so an unattended core wakes less.
+- **Smaller binaries**: release builds now use full LTO in one codegen unit
+  with stripped symbols (PDB files are still produced for crash dumps).
+
+### Fixed
+
+- **Long-press Voice Assistant no longer kills the music** (Wuqi/QCY buds):
+  a long-press prompt took the earbuds' DSP from A2DP to a voice link —
+  through `AT+BVRA`/`AT+BCC` over HFP, an incoming SCO/eSCO request, or a
+  sink-side AVDTP suspend — and nothing brought A2DP back until a
+  reconnect. Now: incoming SCO/eSCO requests are refused with the
+  synchronous HCI opcode (`0x042A`) while the headset microphone is off;
+  a voice-recognition session the headphones start anyway is ended
+  (our AG never advertises it) with its audio connection; a
+  headphones-opened audio connection is closed with the microphone off;
+  and the stream is soft-reset (`AVDTP_SUSPEND` → `START`, retrying)
+  whenever the sink suspends it itself or audio was taken away under it.
+- **Island media no longer flickers on track changes**: players clear
+  their metadata for a moment between tracks, which shrank the expanded
+  media card (Stage/Split) to the plain card and back. The last media
+  snapshot is now held for a short grace span, and a track change while
+  expanded restarts the auto-collapse timer instead of folding on the
+  old one.
+- **iSUPER monitor correctness**: a neighbour pair of earbuds can no
+  longer be picked through its service UUID (its beacon batteries/MACs
+  are never attached to this device); battery sentinel bytes
+  (`0x7F`/`0xFF`) read as unknown instead of 100% charging; GATT-only
+  fields are cleared when the link drops instead of being relabeled
+  "beacon"; notifications are cut by a buffering parser that survives
+  fragmentation and stray `0xFF` bytes; the missing-field refills keep
+  their fast cadence; `has_anything` covers every reported field.
+
+### Convenience
+
+- **Device search** on the Audio Devices screen: once more than five devices
+  are saved, a search box filters the list by name or Bluetooth address
+  (separators optional, set members included).
+
+### Notes
+
+- Presets only change the existing priority, power-throttling and
+  UI idle-exit settings — pick any field afterwards to fine-tune.
+- The hidden-window trim trades a slightly slower first repaint for a much
+  smaller standby footprint; on busy machines Windows may already page
+  these pages out, in which case nothing changes audibly or visibly.
