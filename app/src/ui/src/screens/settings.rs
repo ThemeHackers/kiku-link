@@ -231,6 +231,30 @@ pub fn battery_low_choice(settings: &CoreSettings, cx: &App) -> impl IntoElement
     )
 }
 
+/// The almost-empty battery notice: repeats while the level stays below
+pub fn battery_critical_choice(settings: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
+    let mut choices: Vec<Choice<u8>> =
+        [10u8, 5].into_iter().map(|p| Choice::new(p, t!("ui.settings.battery_critical_below", p))).collect();
+    choices.push(Choice::new(0, t("ui.settings.battery_low_never")));
+    ui::field(
+        t("ui.settings.battery_critical"),
+        Some(t("ui.settings.battery_critical_hint").into()),
+        None,
+        ui::select_labelled(
+            "battery-critical",
+            t("ui.settings.battery_critical"),
+            &settings.battery_critical_percent,
+            choices,
+            false,
+            |v: &u8, _, cx| {
+                let v = *v;
+                app::save_settings(move |s| s.battery_critical_percent = v, cx);
+            },
+        ),
+        cx,
+    )
+}
+
 fn eq_preset_label(preset: u32) -> String {
     match preset {
         1 => t("ui.diag.eq_preset_1"),
@@ -1410,26 +1434,10 @@ impl Settings {
             ))
     }
 
+    /// Every notification in one place: the master switch, then each event
+    /// with its own switch or level (the Island's live activity has its own
+    /// setting under Island)
     fn notifications(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
-        ui::section(t("ui.settings.notifications"), None, cx)
-            .child(ui::toggle(
-                "notify-connected",
-                t("ui.settings.notify_connected"),
-                None,
-                s.notify_connected,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.notify_connected = v, cx);
-                },
-                cx,
-            ))
-            .child(battery_low_choice(s, cx))
-    }
-
-    /// Weak-signal alerts and the game audio EQ (both apply to the stream,
-    /// so they are general settings, not an audio device's)
-    fn sound_and_alerts(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
         let threshold = if SIGNAL_ALERT_THRESHOLDS.contains(&s.signal_alert_threshold) {
             s.signal_alert_threshold
         } else {
@@ -1437,6 +1445,122 @@ impl Settings {
         };
         let thresholds: Vec<Choice<i32>> =
             SIGNAL_ALERT_THRESHOLDS.iter().map(|v| Choice::new(*v, t!("ui.diag.signal_value", *v))).collect();
+        let on = s.notifications_enabled;
+        ui::section(t("ui.settings.notifications"), None, cx)
+            .child(ui::toggle(
+                "notifications-enabled",
+                t("ui.settings.notifications_enabled"),
+                Some(t("ui.settings.notifications_enabled_hint").into()),
+                s.notifications_enabled,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.notifications_enabled = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "notify-connected",
+                t("ui.settings.notify_connected"),
+                None,
+                s.notify_connected,
+                !on,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.notify_connected = v, cx);
+                },
+                cx,
+            ))
+            .child(battery_low_choice(s, cx))
+            .child(battery_critical_choice(s, cx))
+            .child(ui::toggle(
+                "notify-disconnected",
+                t("ui.settings.notify_disconnected"),
+                None,
+                s.notify_disconnected,
+                !on,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.notify_disconnected = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "notify-stream-error",
+                t("ui.settings.notify_stream_error"),
+                None,
+                s.notify_stream_error,
+                !on,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.notify_stream_error = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "notify-mic-failed",
+                t("ui.settings.notify_mic_failed"),
+                None,
+                s.notify_mic_failed,
+                !on,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.notify_mic_failed = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "notify-crash",
+                t("ui.settings.notify_crash"),
+                None,
+                s.notify_crash,
+                !on,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.notify_crash = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "signal-alert-enabled",
+                t("settings.signal_alert_enabled"),
+                Some(t("settings.signal_alert_enabled_hint").into()),
+                s.signal_alert_enabled,
+                !on,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.signal_alert_enabled = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::field(
+                t("settings.signal_alert_threshold"),
+                None,
+                None,
+                ui::select_labelled(
+                    "signal-alert-threshold",
+                    t("settings.signal_alert_threshold"),
+                    &threshold,
+                    thresholds,
+                    !on || !s.signal_alert_enabled,
+                    |v: &i32, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.signal_alert_threshold = v, cx);
+                    },
+                ),
+                cx,
+            ))
+            .child(div().child(ui::button("notify-test", t("ui.settings.notify_test"), ButtonKind::Default).on_click(
+                |_, _, cx| {
+                    app::request::<serde_json::Value>(Method::AppNotifyTest, cx).detach();
+                },
+            )))
+    }
+
+    /// The game audio EQ and the stream's other sound settings (general
+    /// settings, not an audio device's; the weak-signal alert is with the
+    /// notifications)
+    fn sound_and_alerts(&self, s: &CoreSettings, cx: &App) -> impl IntoElement + use<> {
         let presets: Vec<Choice<u32>> = (0..=5).map(|p| Choice::new(p, eq_preset_label(p))).collect();
         let duck_levels: Vec<Choice<u8>> =
             [25u8, 50, 75].into_iter().map(|p| Choice::new(p, t!("ui.settings.ducking_level", p))).collect();
@@ -1518,35 +1642,6 @@ impl Settings {
                     |v: &u16, _, cx| {
                         let v = *v;
                         app::save_settings(move |s| s.idle_disconnect_minutes = v, cx);
-                    },
-                ),
-                cx,
-            ))
-            .child(ui::toggle(
-                "signal-alert-enabled",
-                t("settings.signal_alert_enabled"),
-                Some(t("settings.signal_alert_enabled_hint").into()),
-                s.signal_alert_enabled,
-                false,
-                |v, _, cx| {
-                    let v = *v;
-                    app::save_settings(move |s| s.signal_alert_enabled = v, cx);
-                },
-                cx,
-            ))
-            .child(ui::field(
-                t("settings.signal_alert_threshold"),
-                None,
-                None,
-                ui::select_labelled(
-                    "signal-alert-threshold",
-                    t("settings.signal_alert_threshold"),
-                    &threshold,
-                    thresholds,
-                    !s.signal_alert_enabled,
-                    |v: &i32, _, cx| {
-                        let v = *v;
-                        app::save_settings(move |s| s.signal_alert_threshold = v, cx);
                     },
                 ),
                 cx,

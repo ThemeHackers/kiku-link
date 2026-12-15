@@ -285,7 +285,9 @@ classic devices, the media configuration on LE Audio devices.
     every built-in microphone would pair with the cable.
   - `Some(true)`: an audio session on one of them is
     `AudioSessionStateActive` (an app has started capturing), excluding this
-    process's own sessions.
+    process's own sessions and Windows' own (a session with no process, or
+    one running from the Windows directory: "Listen to this device" through
+    the audio service, the Sound settings' input meter).
   - `None`: no capture endpoint pairs. Logged once as a warning and treated
     as nobody recording.
   - An error (the output is gone) is also treated as nobody recording and
@@ -293,8 +295,12 @@ classic devices, the media configuration on LE Audio devices.
 - **Who records**: when Auto turns on, the log names each recording session's
   executable (file name only) and capture endpoint
   (`audio_capture::mic_recorders` over
-  `audio_policy::capture_session_recorders`). This distinguishes an app from
-  a Windows meter or "Listen to this device".
+  `audio_policy::capture_session_recorders`). Windows' own sessions are not
+  counted (see `audio_policy::session_counts`: no process, or an image under
+  `%SystemRoot%`), so "Listen to this device" and the Sound settings' input
+  meter no longer keep the voice link up. Other applications that keep the
+  capture open without using it (a muted call, a browser tab, OBS listening
+  to the cable) still count; a per-app ignore list is not implemented yet.
 - **The watcher** (`voice.rs` `Watcher`, the default): a dedicated thread
   checks every 50 ms (`AUTO_WATCH_EVERY`) through
   `audio_policy::CaptureSessions`.
@@ -326,6 +332,11 @@ classic devices, the media configuration on LE Audio devices.
     another stream setting.
   - KikuLink no longer retries the full bit rate on a timer, or opens its
     own voice link to fix it.
+- **Another output or mode while a voice link is up**: the link is not closed
+  and opened again. What Auto saw carries over to the new watcher
+  (`AutoWatch::retarget`), which keeps it on until nobody has recorded from
+  the new output for `AUTO_IDLE`. With no link up, the new watcher decides
+  afresh.
 - **`held_off`** (after a failure or a refusal) is cleared only by a mode or
   output change, not by Auto switching on and off.
 - **Hanging up**: if the headphones hang up in Auto, the link stays closed
@@ -448,7 +459,7 @@ pub fn resolve_mic_output(spec: Option<&str>) -> Option<MicTarget>;
 pub fn mic_conflict(target: &MicTarget, source: &SourceRequest) -> Option<&'static str>;
 pub enum MicOutput { Device(Renderer), Wav(WavSink) }
 impl MicOutput {
-    /// Renderer at `rate`, prefill 40 ms, or the WavSink
+    /// Renderer at `rate`, prefill 60 ms, or the WavSink
     pub fn open(target: &MicTarget, rate: u32) -> Result<MicOutput, String>;
     pub fn producer(&mut self) -> Option<PcmProducer>;
     pub fn ended(&self) -> Option<String>;
@@ -742,7 +753,7 @@ both speeds.
     the level keeps headroom below the target, and a loaded machine no longer
     causes small corrective steps. Before it, the CVSD uplink on the emulator
     repeated 4 samples every 200 ms after the start, audible as clicks.
-- **`UplinkConsumer`** sends zeros until 30 ms are queued (at the start and
+- **`UplinkConsumer`** sends zeros until 40 ms (`UPLINK_PREFILL_MS`) are queued (at the start and
   after an underrun). `queued()`, `stats() -> UplinkStats`, `rate()`.
 - **`voice_link::h2`**: `H2Framer`, `H2Sync` (a port of BTstack's
   `hfp_h2_sync`: bad or unsynchronised bytes come out as one `Bad` per 60).
@@ -850,6 +861,11 @@ stack:
   at most once a second (`app_recheck_due`). The uplink captures it again
   once it is running; silence until then. A process whose capture failed is
   not retried.
+- **Device and loopback sources**: a capture that ended or could not be
+  opened (the device removed, disabled or held exclusively, its format
+  changed) is opened again at most once a second for as long as the voice
+  link is up (`recheck_device`), as A2DP's capture is; its failure is logged
+  once per outage.
 - **`Service::set_headset_mic`** waits for the service's `control` lock. So a
   brief holder, such as another in-place change, no longer turns the save
   into a profile restart.

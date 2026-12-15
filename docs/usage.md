@@ -256,7 +256,7 @@ Warnings under **Input Source**:
 
 - The setting is saved on the earbuds, so it also applies when you listen on your phone.
 - Choose **Custom** to show a slider for each band.
-- BlueCaster's equalizer and the headphone equalizer add up. To fine-tune on the PC, set the headphone equalizer to a flat preset.
+- KikuLink's equalizer and the headphone equalizer add up. To fine-tune on the PC, set the headphone equalizer to a flat preset.
 
 #### All audio devices {#all-audio-devices}
 
@@ -347,14 +347,26 @@ An adapter KikuLink cannot use (some MediaTek and Qualcomm models) keeps its dri
 
 | Tab | Settings |
 |:--------|:---------|
-| General | Appearance: Language, theme (System / Light / Dark)<br>Startup: **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray))<br>Notifications: **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
+| General | Appearance: Language, theme (System / Light / Dark)<br>Startup: **Start with Windows** and **Start in the tray** (see [Start with Windows](#autostart)), **Minimize to System Tray** and **Open the tray window from** (see [Tray and Flyout](#tray))<br>Notifications: **Show notifications** (the master switch), **Notify when a device connects** (on by default), **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, **Notify when the battery is almost empty**: **Below 10%** (the default), **Below 5%** or **Never** (repeats every 15 minutes until charged), **Notify when a device disconnects**, **Notify when playback stops with an error**, **Notify when the microphone cannot open**, **Notify when an error report is saved**, **Weak signal alerts** and **Send a test notification** (see [Notifications](#notifications)) |
 | Shortcuts | Shortcuts for **Connect or disconnect**, **Switch to the next device**, **Mute or unmute the microphone** and **Reset audio delay** (see [Delay that grows](#growing-delay)). **Noise control** has a shortcut for each mode, plus **Next mode** and **Off**. Press a mode's shortcut once to turn that mode on, and again to turn noise control off. **Next mode** switches to the next mode the earbuds support. These shortcuts appear while the connected earbuds offer noise control, and always in developer mode. To set a shortcut, select its button and press the keys: Ctrl, Alt, Shift or Win together with a letter, a digit, F1 to F24, Space, an arrow key, Insert, Delete, Home, End, Page Up, Page Down, or a numpad key other than Enter. Numpad digits and the decimal key work only while Num Lock is on. The shortcuts work in every app, including games. When another app already uses a shortcut, the shortcut's row says so. **Toggle low latency** and **Cycle EQ preset** have rows of their own. |
-| Audio & App Rules | **Mic Auto-Ducking** (ducks playback volume while the mic is active), **Idle Auto-Disconnect**, **Signal Alerts**, **Global EQ** and **Per-App Rules** (automatically switch EQ preset or low-latency mode when a target executable is focused) |
+| Audio & App Rules | **Mic Auto-Ducking** (ducks playback volume while the mic is active), **Idle Auto-Disconnect**, **Global EQ** and **Per-App Rules** (automatically switch EQ preset or low-latency mode when a target executable is focused) |
 | Multi-Adapter Audio | On **Home** (when 2+ WinUSB adapters are attached), **Multi-Adapter Audio** streams to another headset concurrently with independent per-stream volume (`-10%` / `+10%`) and applies that profile's saved EQ and channel balance on connect |
 | Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
 | Advanced & Uninstall | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup**, **Back up**, **Restore**, **Reset All Settings** and **Clean Uninstall** (removes the service, restores WinUSB drivers, and cleans registry/cable/cache leftovers; CLI: `--uninstall-clean`, installer: `/CLEAN`) |
 
 **Quit KikuLink** is at the bottom of every tab. **About** shows the version, the licenses and the virtual audio cables' dialog.
+
+### Notifications {#notifications}
+
+**Settings > General > Notifications** decides what KikuLink tells you with a Windows notification. **Show notifications** is the master switch: it turns off everything below and the tray hints. **Send a test notification** shows one at once, even while notifications are off. A burst of events is shown one at a time, and the same notice does not repeat within a minute.
+
+- **Connected**: the device's name, battery, codec and bitrate, once per connection.
+- **Battery low** once per connection, and **battery almost empty**: at the chosen level, then again every 15 minutes until the battery is charged. With earbuds the notice names the low earbud, and the time left is shown when the device reports it.
+- **Weak signal**: each time the signal falls below the chosen level.
+- **Disconnected**, **playback stopped with an error**, **the microphone could not open**, and **an error report is saved**: each with its own switch; disconnecting is off by default.
+- **Update**: a newer version was found by the update check.
+
+An almost empty battery turns red on the Island and shows **Battery almost empty**. The tray icon shows the battery number when the battery is almost empty (and always in developer mode), and its tooltip shows the estimated time left.
 
 ### First-Run Setup
 
@@ -607,7 +619,7 @@ While streaming, the **Volume** slider on Home and in the tray flyout sets the v
 - The audio is lowered only once, on the headphones.
 - If the synced volume also changes the captured audio, the volume applies twice. Turn the sync off in that case (see [System-wide effects apps](#effects-apps)).
 - Mute is not synced: muting the output device keeps the PC silent and does not mute the headphones.
-- To see the new volume on screen when you change it on the headphones, turn on **Show the Windows volume indicator when you change the volume on the audio device**. BlueCaster then sends Windows the matching volume key (up or down). The indicator appears only when the synced device is the Windows default output device. Other programs that react to the volume keys also receive these keys.
+- To see the new volume on screen when you change it on the headphones, turn on **Show the Windows volume indicator when you change the volume on the audio device**. KikuLink then sends Windows the matching volume key (up or down). The indicator appears only when the synced device is the Windows default output device. Other programs that react to the volume keys also receive these keys.
 
 ### Headphone buttons {#headphone-buttons}
 

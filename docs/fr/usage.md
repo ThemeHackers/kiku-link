@@ -257,7 +257,7 @@ Avertissements sous **Source d'entrée** :
 
 - Le réglage est enregistré dans les écouteurs. Il s'applique donc aussi quand vous écoutez sur votre téléphone.
 - Choisissez **Personnalisé** pour afficher un curseur pour chaque bande.
-- L'égaliseur de BlueCaster et celui des écouteurs s'additionnent. Pour affiner le son sur le PC, choisissez un préréglage plat dans l'égaliseur du casque.
+- L'égaliseur de KikuLink et celui des écouteurs s'additionnent. Pour affiner le son sur le PC, choisissez un préréglage plat dans l'égaliseur du casque.
 
 #### Tous les appareils audio {#all-audio-devices}
 
@@ -348,12 +348,24 @@ Un adaptateur que KikuLink ne peut pas utiliser (certains modèles MediaTek et Q
 
 | Onglet | Paramètres |
 |:--------|:-----------|
-| Général | Apparence: Langue, thème (Système / Clair / Sombre)<br>Démarrage: **Démarrer avec Windows** et **Démarrer dans la zone de notification** (voir [Démarrer avec Windows](#autostart)), **Réduire dans la zone de notification** et **Ouvrir la petite fenêtre depuis** (voir [Zone de notification et volet](#tray))<br>Notifications: **Notifier lorsqu'un appareil se connecte** (activé par défaut) ; **Prévenir quand la batterie est faible** : **Sous 20%** (par défaut), **Sous 10%**, **Sous 5%** ou **Jamais**, une fois par connexion |
+| Général | Apparence: Langue, thème (Système / Clair / Sombre)<br>Démarrage: **Démarrer avec Windows** et **Démarrer dans la zone de notification** (voir [Démarrer avec Windows](#autostart)), **Réduire dans la zone de notification** et **Ouvrir la petite fenêtre depuis** (voir [Zone de notification et volet](#tray))<br>Notifications: **Afficher les notifications** (l'interrupteur principal), **Notifier lorsqu'un appareil se connecte** (activé par défaut), **Prévenir quand la batterie est faible** : **Sous 20%** (par défaut), **Sous 10%**, **Sous 5%** ou **Jamais**, **Prévenir quand la batterie est presque vide** : **Sous 10%** (par défaut), **Sous 5%** ou **Jamais** (répété toutes les 15 minutes jusqu'à la charge), **Notifier lorsqu'un appareil se déconnecte**, **Notifier lorsque la lecture s'arrête sur une erreur**, **Notifier lorsque le microphone ne peut pas s'ouvrir**, **Notifier lorsqu'un rapport d'erreur est enregistré**, **Alertes de signal faible** et **Envoyer une notification de test** (voir [Notifications](#notifications)) |
 | Raccourcis | Raccourcis pour **Connecter ou déconnecter**, **Passer à l’appareil suivant**, **Activer ou désactiver le micro** et **Réinitialiser le retard audio** (voir [Délai qui augmente](#growing-delay)). Sous **Contrôle du bruit**, les écouteurs avec contrôle du bruit ont un raccourci pour chaque mode, ainsi que **Mode suivant** et **Désactivé**. Appuyez une fois sur le raccourci d'un mode pour l'activer, puis de nouveau pour désactiver le contrôle du bruit. **Mode suivant** passe au mode suivant pris en charge par les écouteurs. Ces raccourcis apparaissent en mode développeur ou quand les écouteurs connectés proposent le contrôle du bruit. Pour définir un raccourci, sélectionnez son bouton et appuyez sur les touches : Ctrl, Alt, Maj ou Win avec une lettre, un chiffre, F1 à F24, Espace, une touche de direction, Inser, Suppr, Début, Fin, Page préc., Page suiv. ou une touche du pavé numérique autre qu’Entrée. Les chiffres et la touche décimale du pavé numérique ne fonctionnent que si Verr Num est activé. Les raccourcis fonctionnent dans toutes les applications, y compris les jeux. Si une autre application utilise déjà un raccourci, la ligne de ce raccourci l’indique. |
 | Mises à jour | **Rechercher des mises à jour**, **Rechercher les mises à jour au démarrage**, **Inclure les préversions dans les mises à jour**, **Mettre à jour maintenant** (voir [Mises à jour](#updates)) |
 | Avancé | **Mode développeur** (voir [Options avancées et mode développeur](advanced#developer-mode)), **Ouvrir le dossier des paramètres**, **Lancer la configuration**, **Sauvegarder**, **Restaurer**, **Réinitialiser tous les paramètres** |
 
 **Quitter KikuLink** se trouve en bas de chaque onglet. **À propos** affiche la version, les licences et la fenêtre des câbles audio virtuels.
+
+### Notifications {#notifications}
+
+**Paramètres > Général > Notifications** décide de ce que KikuLink vous annonce par une notification Windows. **Afficher les notifications** est l'interrupteur principal : il désactive tout ce qui suit et les astuces de la zone de notification. **Envoyer une notification de test** en affiche une tout de suite, même notifications désactivées. Une rafale d'événements s'affiche un par un, et le même avis ne se répète pas dans la minute.
+
+- **Connecté** : nom, batterie, codec et débit de l'appareil, une fois par connexion.
+- **Batterie faible** une fois par connexion et **batterie presque vide** : au niveau choisi, puis toutes les 15 minutes jusqu'à la charge. Avec des écouteurs, l'avis nomme l'écouteur faible et affiche le temps restant quand l'appareil l'indique.
+- **Signal faible** : chaque fois que le signal passe sous le niveau choisi.
+- **Déconnecté**, **lecture arrêtée sur une erreur**, **le micro n'a pas pu s'ouvrir** et **un rapport d'erreur est enregistré** : chacun avec son propre interrupteur ; la déconnexion est désactivée par défaut.
+- **Mise à jour** : la recherche a trouvé une version plus récente.
+
+Une batterie presque vide passe en rouge sur l'Island et affiche **Batterie presque vide**. L'icône de la zone de notification affiche le nombre de batterie quand elle est presque vide (et toujours en mode développeur), et son info-bulle affiche le temps restant estimé.
 
 ### Configuration au premier lancement
 
@@ -606,7 +618,7 @@ Pendant la diffusion, le curseur **Volume** de l'Accueil et du volet de la zone 
 - L'audio n'est atténué qu'une seule fois, sur le casque.
 - Si le volume synchronisé modifie aussi l'audio capturé, le volume s'applique deux fois. Désactivez alors la synchronisation (voir [Applications d'effets à l'échelle du système](#effects-apps)).
 - La coupure du son n'est pas synchronisée : couper le son du périphérique de sortie rend le PC silencieux sans couper le son du casque.
-- Pour voir le nouveau volume à l'écran quand vous le modifiez sur le casque, activez **Afficher l'indicateur de volume de Windows quand le volume est modifié depuis l'appareil audio**. BlueCaster envoie alors à Windows la touche de volume correspondante (augmenter ou baisser). L'indicateur n'apparaît que si le périphérique synchronisé est le périphérique de sortie par défaut de Windows. Les autres programmes qui réagissent aux touches de volume reçoivent aussi ces touches.
+- Pour voir le nouveau volume à l'écran quand vous le modifiez sur le casque, activez **Afficher l'indicateur de volume de Windows quand le volume est modifié depuis l'appareil audio**. KikuLink envoie alors à Windows la touche de volume correspondante (augmenter ou baisser). L'indicateur n'apparaît que si le périphérique synchronisé est le périphérique de sortie par défaut de Windows. Les autres programmes qui réagissent aux touches de volume reçoivent aussi ces touches.
 
 ### Boutons du casque {#headphone-buttons}
 

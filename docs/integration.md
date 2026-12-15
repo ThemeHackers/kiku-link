@@ -282,15 +282,15 @@ A channel also closes when the pipe connection ends, or with an `rfcomm_closed` 
 
 ## GATT passthrough
 
-Available when `welcome.features` contains `"gatt"`. The GATT passthrough does for LE devices what the RFCOMM passthrough does for Classic ones. A tool reaches the headphones' own GATT services (for example Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) over the LE link BlueCaster already has. Windows itself does not see headphones connected through BlueCaster over LE.
+Available when `welcome.features` contains `"gatt"`. The GATT passthrough does for LE devices what the RFCOMM passthrough does for Classic ones. A tool reaches the headphones' own GATT services (for example Qualcomm GAIA, `00001100-d102-11e1-9b23-00025b00a5a5`) over the LE link KikuLink already has. Windows itself does not see headphones connected through KikuLink over LE.
 
-Only vendor services are passed through: 128-bit UUIDs, and the member UUIDs `FD00`-`FFFF` (for example Fast Pair, `FE2C`). Standard Bluetooth SIG services (16-bit UUIDs below `FD00`, such as LE Audio, battery and device information) and the hearing aid service (`FDF0`) are reserved for BlueCaster. `gatt.open` rejects them with `gatt.service_reserved`. It also rejects a vendor service that one of BlueCaster's own tools is using at that moment, such as Developer > Tools > GAIA.
+Only vendor services are passed through: 128-bit UUIDs, and the member UUIDs `FD00`-`FFFF` (for example Fast Pair, `FE2C`). Standard Bluetooth SIG services (16-bit UUIDs below `FD00`, such as LE Audio, battery and device information) and the hearing aid service (`FDF0`) are reserved for KikuLink. `gatt.open` rejects them with `gatt.service_reserved`. It also rejects a vendor service that one of KikuLink's own tools is using at that moment, such as Developer > Tools > GAIA.
 
 UUIDs are given as for `rfcomm.open`: a full 128-bit UUID or a 16-bit `"xxxx"` on the Bluetooth base UUID. The core answers with full lower-case 128-bit UUIDs.
 
 ### Finding the device and its services
 
-`gatt.devices` → `GattDevice[]`: the LE devices connected to BlueCaster, each `{address, name, services}`. `services` lists the services `gatt.open` takes, each with its characteristics `{uuid, properties}`. `properties` holds any of `read`, `write`, `write_without_response`, `notify`, `indicate`.
+`gatt.devices` → `GattDevice[]`: the LE devices connected to KikuLink, each `{address, name, services}`. `services` lists the services `gatt.open` takes, each with its characteristics `{uuid, properties}`. `properties` holds any of `read`, `write`, `write_without_response`, `notify`, `indicate`.
 
 Earbuds connected over LE Audio are two devices, one per earbud. A vendor service may be on one of them or on both.
 
@@ -298,7 +298,7 @@ Earbuds connected over LE Audio are two devices, one per earbud. A vendor servic
 
 `gatt.open {address, service}` → `{session_id, characteristics}`
 
-- `address` must be an LE device connected to BlueCaster (`gatt.devices`). The core never connects or pairs for this (`gatt.not_connected`).
+- `address` must be an LE device connected to KikuLink (`gatt.devices`). The core never connects or pairs for this (`gatt.not_connected`).
 - Errors: `gatt.not_connected`, `gatt.service_not_found`, `gatt.service_reserved`.
 
 ### Reading, writing and notifications

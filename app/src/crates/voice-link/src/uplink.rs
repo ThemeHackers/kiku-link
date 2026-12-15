@@ -13,7 +13,7 @@ use crate::resample::Resampler;
 /// Queued before the first samples go out, and again after an underrun:
 /// a 10 ms capture packet, a 7.5 ms SCO pull and scheduling jitter.
 /// Deepened from 30 ms for the same burst-loss headroom as the render
-pub(crate) const PREFILL_MS: u32 = 40;
+pub const PREFILL_MS: u32 = 40;
 /// How far the queue may stray from the prefill before the drift control acts
 pub(crate) const TOLERANCE_MS: u32 = 10;
 

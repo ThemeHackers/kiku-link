@@ -967,8 +967,9 @@ fn open_source(request: &SourceRequest, rate: u32) -> Result<Option<(DeviceSourc
 }
 
 /// Opens `source`. A render device another app holds exclusively: its paired
-/// recording side instead (true), if it has one. A virtual cable passes the
-/// exclusive app's audio through to that side; a loopback gets nothing.
+/// recording side instead (true), if it is a virtual cable and has one. The
+/// cable passes the exclusive app's audio through to that side; a loopback gets
+/// nothing, and so does any other device: its recording side is its own microphone
 fn open_or_recording_side(source: &Source, options: &CaptureOptions) -> Result<(Capture, bool), CaptureError> {
     let held = match Capture::open(source, options) {
         Ok(c) => return Ok((c, false)),
@@ -980,7 +981,21 @@ fn open_or_recording_side(source: &Source, options: &CaptureOptions) -> Result<(
         Source::SystemLoopback => audio_capture::default_render_device(),
         _ => None,
     };
-    let Some(side) = render.as_deref().and_then(audio_capture::paired_capture_device) else {
+    let side = match render.as_deref().filter(|id| output_is_virtual(id)) {
+        // A virtual cable's recording side: what the exclusive app plays
+        // passes through to it
+        Some(id) => audio_capture::paired_capture_device(id),
+        // A headset's or a sound card's recording side is its own microphone,
+        // line in or stereo mix (as `render_devices` pairs them): it never
+        // stands in for the device
+        None => {
+            tracing::info!(
+                "audio capture: another app holds the device exclusively; its recording side is not captured"
+            );
+            return Err(held);
+        }
+    };
+    let Some(side) = side else {
         tracing::info!("audio capture: another app holds the device exclusively; it has no recording side");
         return Err(held);
     };
@@ -994,6 +1009,13 @@ fn open_or_recording_side(source: &Source, options: &CaptureOptions) -> Result<(
             Err(held)
         }
     }
+}
+
+/// Whether the render endpoint `id` is a virtual device (a cable), whose
+/// recording side carries what is rendered to it: `render_devices`'s
+/// `is_virtual` for one endpoint. False when the endpoints cannot be read
+fn output_is_virtual(id: &str) -> bool {
+    audio_capture::render_devices().is_ok_and(|devices| devices.iter().any(|d| d.id == id && d.is_virtual))
 }
 
 /// System Loopback may stand in when `source` cannot be opened: a chosen
@@ -4041,6 +4063,9 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             // and configure in full
             let t = Instant::now();
             let result = if fresh_stack {
+                // A new stack offers every call codec until it is told the
+                // chosen one, as the session's start tells the first
+                headset.offer_codecs(&host);
                 match host.connect(req.device) {
                     Ok(caps) => host.configure_and_start(caps, &config, &rebuild),
                     Err(f) => {

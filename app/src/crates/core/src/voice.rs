@@ -112,9 +112,11 @@ struct Watcher {
 }
 
 impl Watcher {
-    fn start(id: String, what: String, wake: Option<Waker>) -> Watcher {
+    /// `seen`: recording was seen at the output watched before. It stays
+    /// until nobody has recorded from this one for [`AUTO_IDLE`]
+    fn start(id: String, what: String, wake: Option<Waker>, seen: bool) -> Watcher {
         use std::sync::atomic::AtomicBool;
-        let recording = Arc::new(AtomicBool::new(false));
+        let recording = Arc::new(AtomicBool::new(seen));
         let stop = Arc::new(AtomicBool::new(false));
         let (r, st) = (recording.clone(), stop.clone());
         let thread = std::thread::Builder::new()
@@ -127,15 +129,17 @@ impl Watcher {
                         tracing::warn!(
                             "voice: auto: the microphone output {what} has no recording side, headset mode stays off"
                         );
+                        r.store(false, Ordering::Relaxed);
                         return;
                     }
                     Err(e) => {
                         tracing::warn!("voice: auto: cannot tell whether an app records: {e}");
+                        r.store(false, Ordering::Relaxed);
                         return;
                     }
                 };
                 tracing::debug!("voice: auto: watching {what} every {} ms", AUTO_WATCH_EVERY.as_millis());
-                let mut h = AutoWatch::default();
+                let mut h = AutoWatch { recording: seen, ..AutoWatch::default() };
                 while !st.load(Ordering::Relaxed) {
                     let on = h.seen(sessions.active(), Instant::now());
                     if r.swap(on, Ordering::Relaxed) != on
@@ -147,6 +151,10 @@ impl Watcher {
                 }
             })
             .ok();
+        // Not watched at all (the thread could not start): nobody records
+        if thread.is_none() {
+            recording.store(false, Ordering::Relaxed);
+        }
         Watcher { recording, stop, thread }
     }
 
@@ -210,6 +218,17 @@ const REMOTE_LOG_EVERY: Duration = Duration::from_secs(10);
 impl AutoWatch {
     fn due(&self, now: Instant) -> bool {
         self.polled.is_none_or(|t| now.duration_since(t) >= AUTO_POLL)
+    }
+
+    /// Another microphone output is looked at from the next poll on: the
+    /// output is resolved again and watched anew there. What was seen is
+    /// the caller's to keep or to clear ([`HeadsetMode::change`])
+    fn retarget(&mut self) {
+        self.target = None;
+        self.polled = None;
+        self.idle_since = None;
+        self.warned = false;
+        self.watcher = None;
     }
 
     /// One poll's answer; returns whether someone records now
@@ -326,7 +345,10 @@ impl AutoWatch {
         let after = match &target {
             Some(MicTarget::Device { id, .. }) if !codec::dev::overrides().auto_mic_tick_poll => {
                 let what = target.as_ref().map_or(String::new(), |t| t.to_string());
-                let w = self.watcher.get_or_insert_with(|| Watcher::start(id.clone(), what, wake.cloned()));
+                // One started for an output watched before keeps what was
+                // seen there ([`AutoWatch::retarget`])
+                let seen = self.recording;
+                let w = self.watcher.get_or_insert_with(|| Watcher::start(id.clone(), what, wake.cloned(), seen));
                 self.recording = w.recording();
                 self.recording
             }
@@ -718,6 +740,9 @@ struct VoiceLink {
     /// process whose capture failed (not tried again)
     app_checked: Instant,
     app_failed_pid: Option<u32>,
+    /// The uplink's capture failed to open lately: its failure is logged
+    /// once per outage, while it is opened again
+    reopen_warned: bool,
     summary_at: Instant,
     /// The microphone test's tap: on the microphone and the uplink
     tap: MicTap,
@@ -755,6 +780,7 @@ impl VoiceLink {
             uplink_pid: None,
             app_checked: now,
             app_failed_pid: None,
+            reopen_warned: false,
             summary_at: now,
             tap,
             dsp,
@@ -877,9 +903,16 @@ impl VoiceLink {
                         self.capture = Some(r);
                         self.uplink_pid = pid;
                         self.app_failed_pid = None;
+                        self.reopen_warned = false;
                     }
                     Err(e) => {
-                        tracing::warn!("voice: cannot capture {source} for the headphones, sending silence: {e}");
+                        // A warning once per outage: it is opened again
+                        // meanwhile ([`VoiceLink::recheck_device`])
+                        if std::mem::replace(&mut self.reopen_warned, true) {
+                            tracing::debug!("voice: {source} still cannot be captured, sending silence: {e}");
+                        } else {
+                            tracing::warn!("voice: cannot capture {source} for the headphones, sending silence: {e}");
+                        }
                         self.app_failed_pid = pid;
                     }
                 }
@@ -892,6 +925,8 @@ impl VoiceLink {
     /// Another source chosen: only the uplink's capture changes
     fn change_source(&mut self, source: &SourceRequest) {
         let Some((codec, _)) = self.codec else { return };
+        // A source of its own: its failure, if any, is told once more
+        self.reopen_warned = false;
         let uplink = self.start_uplink(codec.rate(), source);
         if let Some(parts) = self.tx.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             parts.uplink = uplink;
@@ -935,6 +970,27 @@ impl VoiceLink {
             return;
         }
         tracing::info!("voice: the uplink capture was lost with the session agent, capturing again");
+        self.change_source(source);
+    }
+
+    /// The uplink's capture of a device or loopback source ended, or could
+    /// not be opened (the device removed, disabled or held exclusively, its
+    /// format changed): opened again at most once a second, as A2DP's
+    /// capture is, so the headphones get the source's audio once it is back.
+    /// An application source is [`VoiceLink::recheck_app`]'s
+    fn recheck_device(&mut self, source: &SourceRequest) {
+        if self.codec.is_none()
+            || matches!(source, SourceRequest::Application { .. })
+            || uplink_source(source).is_none()
+        {
+            return;
+        }
+        let down = self.capture.as_ref().is_none_or(Running::ended);
+        if !down || self.app_checked.elapsed() < APP_RECHECK {
+            return;
+        }
+        self.app_checked = Instant::now();
+        tracing::debug!("voice: the uplink's capture of {source} is down, opening it again");
         self.change_source(source);
     }
 
@@ -1237,6 +1293,7 @@ impl HeadsetMode {
             link.summary();
             link.recheck_app(source);
             link.recheck_uplink_agent(source);
+            link.recheck_device(source);
             if let Some(why) = link.output.as_ref().and_then(MicOutput::ended) {
                 tracing::warn!("voice: the microphone output ended ({why}), back to A2DP");
                 self.held_off = true;
@@ -1307,8 +1364,13 @@ impl HeadsetMode {
             self.held_off = false;
             self.hung_up = false;
             self.slc_deadline = None;
-            // Auto looks again, at the new output
-            self.auto = AutoWatch::default();
+            // Auto looks again, at the new output. A voice link that is up
+            // for headset mode counts as a recording seen, until nobody has
+            // recorded from there for AUTO_IDLE: it is not closed and opened
+            // again. With no link up, the new watcher decides afresh
+            let up = self.link.as_ref().is_some_and(|l| l.target != MicTarget::Test);
+            self.auto.retarget();
+            self.auto.recording = up;
         }
         self.mode = c.mode;
         self.mic_output = c.mic_output;
@@ -1583,6 +1645,8 @@ impl HeadsetMode {
 
     /// The session ends: the audio connection closed, A2DP is not resumed
     pub fn end(&mut self, inner: &Inner, host: &BtHost) {
+        // No tick follows the session's end: the test hears of the link here
+        inner.mic_test.link_down(None);
         let Some(mut link) = self.link.take() else { return };
         tracing::info!("voice: the session ends, closing the audio connection");
         let _ = host.voice_stop();
@@ -1729,6 +1793,39 @@ mod tests {
         assert!(!w.seen(false, at(1600)));
         assert!(!w.seen(false, at(9000)));
         assert!(w.seen(true, at(10000)));
+    }
+
+    #[test]
+    fn auto_retarget_keeps_a_link_up_until_nobody_records() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut w = AutoWatch::default();
+        // Recording from the first output, the voice link up for it
+        assert!(w.poll(Some("a.wav"), t0, None, false));
+        w.retarget();
+        w.recording = true;
+        // Looked at again at once (polled on the tick here), and nobody
+        // records from the new output
+        w.target = Some(Some(MicTarget::Test));
+        assert!(w.poll(Some(""), at(100), None, false));
+        // Less than half a second of nobody: still on, the link stays up
+        assert!(w.poll(Some(""), at(300), None, false));
+        assert!(w.poll(Some(""), at(500), None, false));
+        // Half a second of nobody: off
+        assert!(!w.poll(Some(""), at(700), None, false));
+    }
+
+    #[test]
+    fn a_watcher_that_cannot_watch_says_nobody_records() {
+        // An output that has no capture side: whatever was seen before does
+        // not keep the microphone on
+        let w = Watcher::start("not-an-endpoint".into(), "not-an-endpoint".into(), None, true);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while w.recording() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!w.recording());
+        drop(w);
     }
 
     /// The bytes `tx` sends in packets of `len`, `packets` of them

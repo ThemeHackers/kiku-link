@@ -19,6 +19,15 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use win_sys::notify::{Balloon, BalloonIcon, ClickAction, TrayNotifier};
 
+/// A notification's level as the toast's icon shows it
+fn balloon_icon(level: session_host::shell::BalloonLevel) -> BalloonIcon {
+    match level {
+        session_host::shell::BalloonLevel::Info => BalloonIcon::Info,
+        session_host::shell::BalloonLevel::Warning => BalloonIcon::Warning,
+        session_host::shell::BalloonLevel::Error => BalloonIcon::Error,
+    }
+}
+
 enum ShellEvent {
     /// The tray of connection `n`
     Show(u64, TrayModel),
@@ -163,7 +172,7 @@ fn run(event_loop: &mut tao::event_loop::EventLoop<ShellEvent>) {
                     let balloon = Balloon {
                         title: b.title,
                         text: b.text,
-                        icon: BalloonIcon::Info,
+                        icon: balloon_icon(b.level),
                         on_click: click_action(b.url),
                     };
                     if let Err(e) = n.show(balloon) {

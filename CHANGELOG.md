@@ -26,6 +26,19 @@ actually change.
 
 ### Fixed
 
+- **Headset microphone stability**: a voice-assistant prompt during
+  KikuLink's own voice link no longer leaves the earbuds stuck in call mode
+  (the service level connection is released — and reopened — to end the
+  latched session, and a refused audio release ends it the same way); the
+  suspend-restart timer waits while the voice link is up instead of sending
+  an AVDTP Start into the call; a voice-assistant prompt with the
+  microphone off reopens HFP when its release lands (the microphone and
+  battery no longer stay gone until the next stream); USB SCO writes and
+  reads that keep failing warn and give the voice link up instead of
+  leaving it up and silent; lost or failed USB isochronous packets get a
+  no-data SCO packet so the decoders conceal the lost time instead of the
+  downlink getting shorter; and Auto ignores Windows' own recording
+  sessions ("Listen to this device", the Sound settings' input meter).
 - **Long-press Voice Assistant no longer kills the music** (Wuqi/QCY buds):
   a long-press prompt took the earbuds' DSP from A2DP to a voice link —
   through `AT+BVRA`/`AT+BCC` over HFP, an incoming SCO/eSCO request, or a
@@ -78,9 +91,47 @@ actually change.
   up, so background LE work no longer shares the radio with the call;
   headset mic render/uplink prefill deepened (40→60 ms / 30→40 ms) to
   absorb burst packet loss instead of underrunning into silence.
+- **The PC's microphone is never sent to the headphones**: while another
+  app held an output device in exclusive mode, the stream could open the
+  device's paired recording endpoint instead of waiting. For a sound card
+  or a USB headset that endpoint is its own microphone or line in, which
+  then went to the headphones. Only a virtual cable's recording side
+  stands in now; any other device waits until the app releases it, and
+  Home says so.
+- **Headset microphone**: a lost USB isochronous packet no longer costs a
+  stretch of the microphone (the rest of its SCO packet was read as the
+  next packet's header). The headphones' audio comes back when the audio
+  source's device disappears, is held exclusively or changes its format
+  during a call (its capture is opened again, as A2DP's is). Changing the
+  microphone output or the mode during an Auto call no longer closes and
+  opens the voice link again. With the CVSD call codec, the recovery from
+  a lost packet wrote 4 bytes past its buffer (the concealment is made for
+  60-sample frames, a USB packet carries 24). The microphone test ends
+  when its stream ends, and the chosen call codec is offered again to a
+  Bluetooth stack that was restarted.
+- **Diagnostics and privacy**: the LM Studio API key no longer reaches the
+  log with trace logging on (every IPC call was logged with all its
+  arguments), and so no longer reaches a diagnostics bundle made from it.
+- **VB-CABLE**: a setup that exits with an error and leaves no output is
+  reported as a failed installation instead of asking for a restart.
+- The usage and integration guides name KikuLink where they said
+  BlueCaster.
 
 ### Convenience
 
+- **Notifications and alerts in one place**: Settings > General >
+  Notifications now has a master **Show notifications** switch, switches
+  for a device disconnecting (off by default), playback stopping with an
+  error, the microphone not opening and a saved error report, the weak
+  signal alert, and a **Send a test notification** button. The battery
+  warns again when it is almost empty (Below 10% by default, or Below 5%
+  or Never): the notice repeats every 15 minutes while the battery is not
+  charging, names the low earbud and shows the estimated time left — on
+  Home, in the tray tooltip and in the Island, where the battery turns red
+  with "Battery almost empty". The tray icon shows the battery number
+  while it is almost empty. Windows notifications carry an information,
+  warning or error icon; a burst of events is shown one at a time, and the
+  same notice is not repeated within a minute.
 - **Device search** on the Audio Devices screen: once more than five devices
   are saved, a search box filters the list by name or Bluetooth address
   (separators optional, set members included).

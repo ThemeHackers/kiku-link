@@ -257,7 +257,7 @@ Bir kablo yüklüyse yeni bir cihazın mikrofonu bu kabloya verilir: öncelikle 
 
 - Ayar kulaklıkta kaydedilir. Bu nedenle telefonunuzda dinlerken de geçerlidir.
 - Her bant için bir kaydırıcı göstermek üzere **Özel**'i seçin.
-- BlueCaster'ın ekolayzeri ile kulaklık ekolayzerinin etkileri toplanır. PC'de ince ayar yapmak için kulaklık ekolayzerini düz bir hazır ayara getirin.
+- KikuLink'ın ekolayzeri ile kulaklık ekolayzerinin etkileri toplanır. PC'de ince ayar yapmak için kulaklık ekolayzerini düz bir hazır ayara getirin.
 
 #### Tüm ses cihazları {#all-audio-devices}
 
@@ -348,12 +348,24 @@ KikuLink'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm 
 
 | Sekme | Ayarlar |
 |:------|:--------|
-| Genel | Görünüm: Dil, tema (Sistem / Açık / Koyu)<br>Başlangıç: **Windows ile başlat** ve **Bildirim alanında başlat** (bkz. [Windows ile başlatma](#autostart)), **Bildirim alanına küçült** ve **Bildirim alanı penceresini açan yer** (bkz. [Bildirim alanı ve pencere](#tray))<br>Bildirimler: **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez |
+| Genel | Görünüm: Dil, tema (Sistem / Açık / Koyu)<br>Başlangıç: **Windows ile başlat** ve **Bildirim alanında başlat** (bkz. [Windows ile başlatma](#autostart)), **Bildirim alanına küçült** ve **Bildirim alanı penceresini açan yer** (bkz. [Bildirim alanı ve pencere](#tray))<br>Bildirimler: **Bildirimleri göster** (ana anahtar), **Bir cihaz bağlandığında bildir** (varsayılan olarak açık), **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, **Pil neredeyse boşaldığında bildir**: **%10 altında** (varsayılan), **%5 altında** veya **Hiçbir zaman** (şarj olana kadar her 15 dakikada bir yinelenir), **Bir cihazın bağlantısı kesildiğinde bildir**, **Oynatma bir hatayla durduğunda bildir**, **Mikrofon açılamadığında bildir**, **Bir hata raporu kaydedildiğinde bildir**, **Zayıf sinyal uyarıları** ve **Test bildirimi gönder** (bkz. [Bildirimler](#notifications)) |
 | Kısayollar | **Bağlan veya bağlantıyı kes**, **Sonraki cihaza geç**, **Mikrofonu sessize al veya sesini aç** ve **Ses gecikmesini sıfırla** (bkz. [Artan gecikme](#growing-delay)) için kısayollar. **Gürültü denetimi** altında gürültü denetimi olan kulaklıklarda her mod için bir kısayol, ayrıca **Sonraki mod** ve **Kapalı** bulunur. Bir modun kısayoluna bir kez basınca o mod açılır, yeniden basınca gürültü denetimi kapanır. **Sonraki mod**, kulaklığın desteklediği bir sonraki moda geçer. Bu kısayollar geliştirici modunda veya bağlı kulaklık gürültü denetimi sunduğunda görünür. Kısayol atamak için kısayolun düğmesini seçip tuşlara basın: Ctrl, Alt, Shift veya Win ile birlikte bir harf, rakam, F1–F24, Boşluk, ok tuşu, Insert, Delete, Home, End, Page Up, Page Down veya sayısal tuş takımında Enter dışındaki bir tuş. Sayısal tuş takımındaki rakamlar ve ondalık tuşu yalnızca Num Lock açıkken çalışır. Kısayollar oyunlar dahil her uygulamada çalışır. Başka bir uygulama bir kısayolu zaten kullanıyorsa, bu durum o kısayolun satırında belirtilir. |
 | Güncelleştirmeler | **Güncelleştirmeleri denetle**, **Başlangıçta güncelleştirmeleri denetle**, **Güncelleştirme denetimine ön sürümleri dahil et**, **Şimdi güncelleştir** (bkz. [Güncelleştirmeler](#updates)) |
 | Gelişmiş | **Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat**, **Yedekle**, **Geri yükle**, **Tüm ayarları sıfırla** |
 
 **KikuLink'dan çık** her sekmenin en altındadır. **Hakkında** ekranı sürümü, lisansları ve sanal ses kabloları iletişim kutusunu gösterir.
+
+### Bildirimler {#notifications}
+
+**Ayarlar > Genel > Bildirimler**, KikuLink'in bir Windows bildirimiyle ne söyleyeceğini belirler. **Bildirimleri göster** ana anahtardır: aşağıdaki her şeyi ve sistem tepsisi ipuçlarını kapatır. **Test bildirimi gönder** bildirimler kapalıyken bile hemen bir tane gösterir. Arka arkaya gelen olaylar birer birer gösterilir ve aynı bildirim bir dakika içinde yinelenmez.
+
+- **Bağlandı**: cihazın adı, pili, codec'i ve bit hızı, her bağlantıda bir kez.
+- **Pil zayıf** her bağlantıda bir kez, **pil neredeyse boş** seçilen düzeyde ve ardından pil şarj olana kadar her 15 dakikada bir gösterilir. Kulaklıklarda bildirim, pili az olan kulaklığın adını söyler ve cihaz bildirirse kalan süreyi de gösterir.
+- **Zayıf sinyal**: sinyal seçilen düzeyin altına her düştüğünde.
+- **Bağlantı kesildi**, **oynatma bir hatayla durdu**, **mikrofon açılamadı** ve **hata raporu kaydedildi**: her birinin kendi anahtarı vardır; bağlantı kesilmesi varsayılan olarak kapalıdır.
+- **Güncelleme**: güncelleme denetimi daha yeni bir sürüm bulduğunda.
+
+Neredeyse boş bir pil Island'da kırmızı görünür ve **Pil neredeyse boş** yazar. Bildirim alanı simgesi pil neredeyse boşken (ve geliştirici modunda her zaman) pil sayısını gösterir; ipucu da tahmini kalan süreyi gösterir.
 
 ### İlk çalıştırma kurulumu
 
@@ -606,7 +618,7 @@ Akış sırasında Giriş ekranındaki ve bildirim alanı penceresindeki **Ses d
 - Ses yalnızca bir kez, kulaklıkta kısılır.
 - Eşitlenen ses düzeyi yakalanan sesi de değiştiriyorsa ses düzeyi iki kez uygulanır. Bu durumda eşitlemeyi kapatın (bkz. [Sistem genelinde efekt uygulamaları](#effects-apps)).
 - Sessize alma eşitlenmez: Çıkış cihazını sessize almak bilgisayarı sessiz tutar ve kulaklığı sessize almaz.
-- Kulaklıkta ses düzeyini değiştirdiğinizde yeni düzeyi ekranda görmek için **Ses cihazında ses düzeyi değiştirildiğinde Windows ses düzeyi göstergesini göster** seçeneğini açın. BlueCaster, Windows'a ilgili ses tuşunu (sesi açma veya kısma) gönderir. Gösterge yalnızca eşitlenen cihaz Windows'un varsayılan çıkış cihazıysa görünür. Ses tuşlarına tepki veren diğer programlar da bu tuşları alır.
+- Kulaklıkta ses düzeyini değiştirdiğinizde yeni düzeyi ekranda görmek için **Ses cihazında ses düzeyi değiştirildiğinde Windows ses düzeyi göstergesini göster** seçeneğini açın. KikuLink, Windows'a ilgili ses tuşunu (sesi açma veya kısma) gönderir. Gösterge yalnızca eşitlenen cihaz Windows'un varsayılan çıkış cihazıysa görünür. Ses tuşlarına tepki veren diğer programlar da bu tuşları alır.
 
 ### Kulaklık düğmeleri {#headphone-buttons}
 

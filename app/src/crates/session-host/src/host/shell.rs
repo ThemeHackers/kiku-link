@@ -57,6 +57,17 @@ impl TrayModel {
     }
 }
 
+/// How important a balloon is: its icon where Windows shows one, and what
+/// its wording says (the core's alerts module decides it)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BalloonLevel {
+    #[default]
+    Info,
+    Warning,
+    Error,
+}
+
 /// A balloon from the tray icon
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BalloonModel {
@@ -64,6 +75,9 @@ pub struct BalloonModel {
     pub text: String,
     /// Opened by a click on it (http or https only)
     pub url: Option<String>,
+    /// An agent of an older version sends none: the plain level
+    #[serde(default)]
+    pub level: BalloonLevel,
 }
 
 /// What the UI opens with: the agent starts `kikulink.exe` next to its
@@ -374,7 +388,12 @@ mod tests {
     #[test]
     fn the_local_host_has_no_tray() {
         assert!(!LocalHost.show_tray(&TrayModel::default()));
-        assert!(!LocalHost.show_balloon(&BalloonModel { title: String::new(), text: "x".into(), url: None }));
+        assert!(!LocalHost.show_balloon(&BalloonModel {
+            title: String::new(),
+            text: "x".into(),
+            url: None,
+            level: Default::default(),
+        }));
     }
 
     #[test]

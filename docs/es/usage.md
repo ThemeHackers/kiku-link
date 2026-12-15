@@ -257,7 +257,7 @@ Advertencias bajo **Origen de entrada**:
 
 - La configuración se guarda en los auriculares, así que también se aplica cuando escucha en el teléfono.
 - Elija **Personalizado** para mostrar un control deslizante para cada banda.
-- El ecualizador de BlueCaster y el de los auriculares se suman. Para hacer ajustes finos en el PC, ponga el ecualizador de los auriculares en un ajuste preestablecido plano.
+- El ecualizador de KikuLink y el de los auriculares se suman. Para hacer ajustes finos en el PC, ponga el ecualizador de los auriculares en un ajuste preestablecido plano.
 
 #### Todos los dispositivos de audio {#all-audio-devices}
 
@@ -348,12 +348,24 @@ Un adaptador que KikuLink no puede usar (algunos modelos de MediaTek y Qualcomm)
 
 | Pestaña | Ajustes |
 |:--------|:--------|
-| General | Apariencia: Idioma, tema (Sistema / Claro / Oscuro)<br>Inicio: **Iniciar con Windows** e **Iniciar en la bandeja** (consulte [Iniciar con Windows](#autostart)), **Minimizar en la bandeja del sistema** y **Abrir la ventana de la bandeja desde** (consulte [Bandeja y panel desplegable](#tray))<br>Notificaciones: **Notificar cuando se conecta un dispositivo** (activado de forma predeterminada); **Avisar cuando la batería esté baja**: **Por debajo del 20%** (el valor predeterminado), **Por debajo del 10%**, **Por debajo del 5%** o **Nunca**, una vez por conexión |
+| General | Apariencia: Idioma, tema (Sistema / Claro / Oscuro)<br>Inicio: **Iniciar con Windows** e **Iniciar en la bandeja** (consulte [Iniciar con Windows](#autostart)), **Minimizar en la bandeja del sistema** y **Abrir la ventana de la bandeja desde** (consulte [Bandeja y panel desplegable](#tray))<br>Notificaciones: **Mostrar notificaciones** (el interruptor principal), **Notificar cuando se conecta un dispositivo** (activado de forma predeterminada), **Avisar cuando la batería esté baja**: **Por debajo del 20%** (el valor predeterminado), **Por debajo del 10%**, **Por debajo del 5%** o **Nunca**, **Avisar cuando la batería esté casi agotada**: **Por debajo del 10%** (el valor predeterminado), **Por debajo del 5%** o **Nunca** (se repite cada 15 minutos hasta que se cargue), **Notificar cuando se desconecta un dispositivo**, **Notificar cuando la reproducción se detiene con un error**, **Notificar cuando no se puede abrir el micrófono**, **Notificar cuando se guarda un informe de error**, **Avisos de señal débil** y **Enviar una notificación de prueba** (consulte [Notificaciones](#notifications)) |
 | Atajos | Atajos para **Conectar o desconectar**, **Cambiar al siguiente dispositivo**, **Silenciar o activar el micrófono** y **Restablecer el retraso del audio** (consulte [Retardo que aumenta](#growing-delay)). En **Control de ruido** hay un atajo para cada modo de los auriculares con control de ruido, además de **Siguiente modo** y **Desactivado**. Pulse el atajo de un modo una vez para activar ese modo y otra vez para desactivar el control de ruido. **Siguiente modo** cambia al siguiente modo que admiten los auriculares. Estos atajos aparecen en el modo de desarrollador o cuando los auriculares conectados ofrecen control de ruido. Para asignar un atajo, seleccione su botón y pulse las teclas: Ctrl, Alt, Mayús o Win junto con una letra, un número, F1 a F24, Espacio, una tecla de flecha, Insert, Supr, Inicio, Fin, Re Pág, Av Pág o una tecla del teclado numérico que no sea Entrar. Los números y la tecla decimal del teclado numérico solo funcionan con Bloq Num activado. Los atajos funcionan en todas las aplicaciones, también en los juegos. Si otra aplicación ya usa un atajo, la fila de ese atajo lo indica. |
 | Actualizaciones | **Buscar actualizaciones**, **Buscar actualizaciones al iniciar**, **Incluir versiones preliminares al buscar actualizaciones**, **Actualizar ahora** (consulte [Actualizaciones](#updates)) |
 | Avanzado | **Modo de desarrollador** (consulte [Opciones avanzadas y modo de desarrollador](advanced#developer-mode)), **Abrir la carpeta de configuración**, **Ejecutar la configuración inicial**, **Crear copia**, **Restaurar**, **Restablecer todos los ajustes** |
 
 **Salir de KikuLink** está al final de cada pestaña. **Acerca de** muestra la versión, las licencias y el diálogo de los cables de audio virtuales.
+
+### Notificaciones {#notifications}
+
+**Configuración > General > Notificaciones** decide qué le avisa KikuLink con una notificación de Windows. **Mostrar notificaciones** es el interruptor principal: desactiva todo lo de abajo y los avisos de la bandeja. **Enviar una notificación de prueba** muestra una al instante, incluso con las notificaciones desactivadas. Varios eventos seguidos se muestran de uno en uno, y el mismo aviso no se repite en un minuto.
+
+- **Conectado**: nombre, batería, códec y tasa de bits del dispositivo, una vez por conexión.
+- **Batería baja** una vez por conexión y **batería casi agotada**: al nivel elegido y después cada 15 minutos hasta que se cargue la batería. Con auriculares, el aviso indica el auricular bajo y muestra el tiempo restante cuando el dispositivo lo informa.
+- **Señal débil**: cada vez que la señal baja del nivel elegido.
+- **Desconectado**, **reproducción detenida por un error**, **el micrófono no se pudo abrir** y **se guardó un informe de error**: cada uno con su interruptor; la desconexión está desactivada de forma predeterminada.
+- **Actualización**: la comprobación encontró una versión más reciente.
+
+Una batería casi agotada se ve en rojo en la Island y muestra **Batería casi agotada**. El icono de la bandeja muestra el número de batería cuando está casi agotada (y siempre en modo de desarrollador), y su información sobre herramientas muestra el tiempo restante estimado.
 
 ### Configuración inicial
 
@@ -606,7 +618,7 @@ Durante la transmisión, el control deslizante **Volumen** de Inicio y del panel
 - El audio se reduce una sola vez, en los auriculares.
 - Si el volumen sincronizado también cambia el audio capturado, el volumen se aplica dos veces. En ese caso, desactive la sincronización (consulte [Aplicaciones de efectos para todo el sistema](#effects-apps)).
 - El silencio no se sincroniza: silenciar el dispositivo de salida deja el PC en silencio, pero no silencia los auriculares.
-- Para ver el nuevo volumen en pantalla cuando lo cambia en los auriculares, active **Mostrar el indicador de volumen de Windows al cambiar el volumen en el dispositivo de audio**. BlueCaster envía entonces a Windows la tecla de volumen correspondiente (subir o bajar). El indicador solo aparece cuando el dispositivo sincronizado es el dispositivo de salida predeterminado de Windows. Otros programas que reaccionan a las teclas de volumen también reciben estas teclas.
+- Para ver el nuevo volumen en pantalla cuando lo cambia en los auriculares, active **Mostrar el indicador de volumen de Windows al cambiar el volumen en el dispositivo de audio**. KikuLink envía entonces a Windows la tecla de volumen correspondiente (subir o bajar). El indicador solo aparece cuando el dispositivo sincronizado es el dispositivo de salida predeterminado de Windows. Otros programas que reaccionan a las teclas de volumen también reciben estas teclas.
 
 ### Botones de los auriculares {#headphone-buttons}
 

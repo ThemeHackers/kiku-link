@@ -379,7 +379,11 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                         tokio::spawn(async move {
                             let _permit = permit;
                             let method = method_name(&call);
-                            tracing::trace!("IPC: {client} #{id} {call:?}");
+                            // The method's name only: the call itself carries the
+                            // settings, and with them the LM Studio key in
+                            // plaintext (it would reach the log, and so a
+                            // diagnostics bundle made from it)
+                            tracing::trace!("IPC: {client} #{id} {method} called");
                             let started = std::time::Instant::now();
                             let mut r = state.handle(call).await;
                             if mask_secrets && let Ok(v) = &mut r {

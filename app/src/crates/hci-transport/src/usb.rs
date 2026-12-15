@@ -149,8 +149,12 @@ const CLAIM_BUSY_RETRIES: u32 = 12;
 const CLAIM_BUSY_RETRY_WAIT: Duration = Duration::from_millis(200);
 /// The longest SCO packet: header and a 255-byte payload
 const SCO_OUT_SLOT_LEN: usize = 3 + 255;
-/// Consecutive failed SCO reads after which the thread logs a warning
+/// Consecutive failed SCO reads after which the thread logs a warning and
+/// marks the SCO transport broken
 const SCO_IN_WARN_ERRORS: u32 = 50;
+/// Consecutive failed SCO writes (submits or completions) after which the
+/// thread logs a warning and marks the SCO transport broken
+const SCO_OUT_WARN_ERRORS: u32 = 50;
 
 /// The writer slot of an outgoing packet: 0 commands (control pipe), 1 ACL
 /// and ISO data (bulk OUT pipe), 2 SCO data (isochronous OUT pipe of
@@ -186,8 +190,12 @@ fn sco_packet_size(alt: u8) -> usize {
 }
 
 /// Feeds the isochronous packets of one IN transfer into the SCO stream:
-/// whole SCO packets go to `deliver`. A failed packet drops the partial SCO
-/// packet (what follows cannot continue it). Returns the failed packets.
+/// whole SCO packets go to `deliver`. An empty or failed packet is audio
+/// time lost at the transport: the partial SCO packet is dropped (what
+/// follows cannot continue it, so the next packet's header is looked for)
+/// and a no-data packet of the link's length is delivered in its place
+/// ([`Reassembler::sco_no_data`]), which the decoders conceal instead of
+/// the stream getting shorter. Returns the failed packets.
 fn sco_in_transfer<'a>(
     sco: &mut Reassembler,
     packets: impl IntoIterator<Item = Result<&'a [u8], i32>>,
@@ -197,9 +205,17 @@ fn sco_in_transfer<'a>(
     for p in packets {
         match p {
             Ok(data) if !data.is_empty() => sco.push(data, &mut deliver),
-            Ok(_) => {}
+            Ok(_) => {
+                if let Some(nodata) = sco.sco_no_data() {
+                    deliver(&nodata);
+                }
+                sco.reset();
+            }
             Err(_) => {
                 failed += 1;
+                if let Some(nodata) = sco.sco_no_data() {
+                    deliver(&nodata);
+                }
                 sco.reset();
             }
         }
@@ -619,6 +635,10 @@ struct ScoShared {
     /// and the thread is up)
     running: AtomicBool,
     stop: AtomicBool,
+    /// Reads or writes keep failing: the audio does not get through
+    /// ([`Reassembler`] no-data packets go one way, this the other: the
+    /// stack gives the voice link up)
+    broken: AtomicBool,
     /// Wakes the thread: a packet queued, or stop
     wake: Event,
 }
@@ -682,6 +702,7 @@ impl Sco {
             credits: ScoCredits::new(SCO_OUT_SLOTS),
             running: AtomicBool::new(false),
             stop: AtomicBool::new(false),
+            broken: AtomicBool::new(false),
             wake: match Event::new(false) {
                 Ok(e) => e,
                 Err(e) => {
@@ -776,6 +797,7 @@ impl Sco {
         s.queue.lock().unwrap_or_else(|e| e.into_inner()).clear();
         s.credits.clear();
         s.stop.store(false, Ordering::Release);
+        s.broken.store(false, Ordering::Release);
         s.running.store(true, Ordering::Release);
         tracing::info!(
             target: "hci",
@@ -955,6 +977,7 @@ fn sco_loop(input: IsochIn, mut output: IsochOut, out_packet_len: usize, shared:
     let n_out = output.slots();
     let (mut out_next, mut out_oldest, mut out_in_flight) = (0usize, 0usize, 0usize);
     let mut in_errors_in_a_row = 0u32;
+    let mut out_errors_in_a_row = 0u32;
     let mut stats = ScoStats::default();
     let mut stats_at = Instant::now();
     let mut logged_out_layout = false;
@@ -996,11 +1019,18 @@ fn sco_loop(input: IsochIn, mut output: IsochOut, out_packet_len: usize, shared:
                 Ok(()) => {
                     out_in_flight += 1;
                     out_next = (out_next + 1) % n_out;
+                    out_errors_in_a_row = 0;
                 }
                 Err(e) => {
                     // The slot stays free for the next packet
                     stats.out_errors += 1;
-                    tracing::debug!("USB: SCO write could not be submitted: error {e}, packet dropped");
+                    out_errors_in_a_row += 1;
+                    if out_errors_in_a_row == SCO_OUT_WARN_ERRORS {
+                        tracing::warn!(target: "hci", "USB: SCO writes keep failing (error {e})");
+                        shared.broken.store(true, Ordering::Release);
+                    } else {
+                        tracing::trace!("USB: SCO write could not be submitted: error {e}, packet dropped");
+                    }
                     if shared.credits.give() {
                         sco_can_send_now(upstream);
                     }
@@ -1026,6 +1056,10 @@ fn sco_loop(input: IsochIn, mut output: IsochOut, out_packet_len: usize, shared:
         if Some(woken) == in_index {
             let Some((slot, result, gap)) = reader.complete() else { continue };
             if gap {
+                // A read interval went unread: its audio time is lost
+                if let Some(nodata) = sco.sco_no_data() {
+                    upstream.deliver(HCI_SCO_DATA_PACKET, &nodata);
+                }
                 sco.reset();
             }
             match result {
@@ -1045,6 +1079,11 @@ fn sco_loop(input: IsochIn, mut output: IsochOut, out_packet_len: usize, shared:
                 Err(e) => {
                     stats.in_errors += 1;
                     in_errors_in_a_row += 1;
+                    if !sco_device_gone(e)
+                        && let Some(nodata) = sco.sco_no_data()
+                    {
+                        upstream.deliver(HCI_SCO_DATA_PACKET, &nodata);
+                    }
                     sco.reset();
                     if sco_device_gone(e) {
                         tracing::debug!("USB: SCO read: error {e}, the adapter is gone");
@@ -1052,6 +1091,7 @@ fn sco_loop(input: IsochIn, mut output: IsochOut, out_packet_len: usize, shared:
                     }
                     if in_errors_in_a_row == SCO_IN_WARN_ERRORS {
                         tracing::warn!(target: "hci", "USB: SCO reads keep failing (error {e})");
+                        shared.broken.store(true, Ordering::Release);
                     } else {
                         tracing::trace!("USB: SCO read {slot} failed: error {e}");
                     }
@@ -1062,11 +1102,20 @@ fn sco_loop(input: IsochIn, mut output: IsochOut, out_packet_len: usize, shared:
             out_in_flight -= 1;
             out_oldest = (out_oldest + 1) % n_out;
             match result {
-                Ok(_) => stats.out_packets += 1,
+                Ok(_) => {
+                    stats.out_packets += 1;
+                    out_errors_in_a_row = 0;
+                }
                 Err(_) if shared.stop.load(Ordering::Acquire) => break,
                 Err(e) => {
                     stats.out_errors += 1;
-                    tracing::trace!("USB: SCO write failed: error {e}");
+                    out_errors_in_a_row += 1;
+                    if out_errors_in_a_row == SCO_OUT_WARN_ERRORS {
+                        tracing::warn!(target: "hci", "USB: SCO writes keep failing (error {e})");
+                        shared.broken.store(true, Ordering::Release);
+                    } else {
+                        tracing::trace!("USB: SCO write failed: error {e}");
+                    }
                     if sco_device_gone(e) {
                         tracing::debug!("USB: SCO write: error {e}, the adapter is gone");
                         break;
@@ -1712,6 +1761,10 @@ impl HciBackend for UsbTransport {
         self.opened.as_ref().and_then(|o| o.sco.as_ref()).is_some_and(Sco::running)
     }
 
+    fn sco_broken(&self) -> bool {
+        self.opened.as_ref().and_then(|o| o.sco.as_ref()).is_some_and(|s| s.shared.broken.load(Ordering::Acquire))
+    }
+
     fn set_sco_config(&mut self, voice_setting: u16, connections: u8) {
         let Some(o) = &mut self.opened else { return };
         match &mut o.sco {
@@ -2316,12 +2369,17 @@ mod tests {
         let (out, _) = feed(&mut sco, &iso[4..]);
         assert_eq!(out, vec![b.clone()]);
         assert_eq!(sco.pending(), 0);
-        // Not aligned to the isochronous packets, with empty packets between
+        // Not aligned to the isochronous packets, with empty packets between:
+        // each empty one is lost audio time, concealed with a no-data SCO
+        // packet of the link's length (handle 0x0101, 48 bytes, status 2);
+        // the partial packet it breaks is dropped and the stream resyncs
+        let mut nodata = vec![0x01, 0x01 | 0x20, 48];
+        nodata.resize(3 + 48, 0);
         let mut iso: Vec<Result<Vec<u8>, i32>> = vec![Ok(stream[..5].to_vec()), Ok(Vec::new())];
         iso.extend(stream[5..].chunks(9).map(|c| Ok(c.to_vec())));
         iso.push(Ok(Vec::new()));
         let (out, failed) = feed(&mut sco, &iso);
-        assert_eq!((out, failed), (vec![a, b], 0));
+        assert_eq!((out, failed), (vec![nodata.clone(), b, nodata], 0));
     }
 
     #[test]
@@ -2337,6 +2395,32 @@ mod tests {
         // A header-only packet (no payload) is a packet as well
         let (out, _) = feed(&mut sco, &[Ok(vec![0x02, 0x01, 0])]);
         assert_eq!(out, vec![vec![0x02, 0x01, 0]]);
+    }
+
+    #[test]
+    fn sco_in_lost_packets_are_concealed() {
+        let a = sco_packet(0x0102, &[1; 24]);
+        let b = sco_packet(0x0102, &[2; 24]);
+        let mut sco = Reassembler::new(HCI_SCO_DATA_PACKET);
+        // The link's header is not known yet: nothing to conceal with
+        let (out, failed) = feed(&mut sco, &[Ok(a.clone()), Ok(Vec::new())]);
+        assert_eq!((out, failed), (vec![a], 0));
+        // Two packets in a row tell it (handle 0x0102, 24-byte payload)
+        let (out, failed) = feed(&mut sco, &[Ok(b.clone()), Ok(b.clone())]);
+        assert_eq!((out, failed), (vec![b.clone(), b.clone()], 0));
+        // The no-data packet: the link's header with status flags 2 (0x20
+        // in the second octet), the payload zeroed
+        let mut nodata = vec![0x02, 0x01 | 0x20, 24];
+        nodata.resize(3 + 24, 0);
+        // An empty isochronous packet is lost audio time: concealed
+        let (out, failed) = feed(&mut sco, &[Ok(Vec::new())]);
+        assert_eq!((out, failed), (vec![nodata.clone()], 0));
+        // So is a failed one; the partial packet is dropped and the next
+        // whole one comes through after the resync
+        let iso = vec![Ok(b[..9].to_vec()), Err(-7), Ok(b[..9].to_vec()), Ok(b[9..].to_vec())];
+        let (out, failed) = feed(&mut sco, &iso);
+        assert_eq!((out, failed), (vec![nodata, b], 1));
+        assert_eq!(sco.pending(), 0);
     }
 
     #[test]

@@ -13,6 +13,7 @@
 
 mod agent;
 mod agent_shell;
+mod alerts;
 mod bundle;
 mod cli;
 mod crashes;

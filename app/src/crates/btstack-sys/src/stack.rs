@@ -561,6 +561,12 @@ impl Stack {
         transport::sco_ready()
     }
 
+    /// Whether SCO data stopped getting through on the transport
+    /// ([`crate::HciBackend::sco_broken`])
+    pub fn sco_broken(&self) -> bool {
+        transport::sco_broken()
+    }
+
     /// Hides the SCO commands of HCI init from BTstack (the default of every
     /// run; see crate::transport): off when the stack offers voice. Takes
     /// effect only before [`Stack::hci_init`] / [`Stack::install_transport`]:

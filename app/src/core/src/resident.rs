@@ -705,10 +705,23 @@ pub(crate) fn watch_wireless_environment(state: &Arc<CoreState>) {
     }
 }
 
+/// A notification's level as the toast's icon shows it
+fn balloon_icon(level: session_host::shell::BalloonLevel) -> BalloonIcon {
+    match level {
+        session_host::shell::BalloonLevel::Info => BalloonIcon::Info,
+        session_host::shell::BalloonLevel::Warning => BalloonIcon::Warning,
+        session_host::shell::BalloonLevel::Error => BalloonIcon::Error,
+    }
+}
+
 /// Shows a balloon from the core (tray thread)
 fn show_balloon(notifier: &TrayNotifier, b: BalloonRequest) {
-    let balloon =
-        Balloon { title: b.title, text: b.text, icon: BalloonIcon::Info, on_click: b.url.map(ClickAction::OpenUrl) };
+    let balloon = Balloon {
+        title: b.title,
+        text: b.text,
+        icon: balloon_icon(b.level),
+        on_click: b.url.map(ClickAction::OpenUrl),
+    };
     if let Err(e) = notifier.show(balloon) {
         tracing::warn!("tray balloon: {e}");
     }

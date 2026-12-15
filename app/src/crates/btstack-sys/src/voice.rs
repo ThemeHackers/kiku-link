@@ -190,21 +190,29 @@ impl CvsdPlc {
     pub fn process(&mut self, bad: bool, input: &[i16], out: &mut [i16]) {
         assert_eq!(input.len(), out.len(), "CVSD PLC: input and output lengths differ");
         let mut scratch = [0i16; CVSD_PLC_MAX_SAMPLES];
+        // The first good frame after a concealed one comes out of the PLC
+        // with its reconvergence and overlap-add samples (CVSD_RT + CVSD_OLAL,
+        // 26), whatever the packet's length: a 24-sample packet (48 bytes over
+        // USB) would be written past `out`. So the PLC writes the full width
+        // here, and the packet's own samples go to `out`
+        let mut decoded = [0i16; CVSD_PLC_MAX_SAMPLES];
         for (i, o) in input.chunks(CVSD_PLC_MAX_SAMPLES).zip(out.chunks_mut(CVSD_PLC_MAX_SAMPLES)) {
             // The C side takes a mutable input pointer: a copy, so `input`
             // stays untouched whatever it does
             scratch[..i.len()].copy_from_slice(i);
             // SAFETY: live state; `scratch` holds i.len() (<= 60, BTstack's
-            // CVSD_FS) samples, `o` has room for as many and does not overlap
+            // CVSD_FS) samples, `decoded` has room for as many as the PLC may
+            // write, and the two do not overlap
             unsafe {
                 kikulink_cvsd_plc_process(
                     self.0.as_ptr(),
                     c_int::from(bad),
                     scratch.as_mut_ptr(),
                     i.len() as u16,
-                    o.as_mut_ptr(),
+                    decoded.as_mut_ptr(),
                 )
             };
+            o.copy_from_slice(&decoded[..i.len()]);
         }
     }
 
@@ -363,6 +371,30 @@ mod tests {
         assert_eq!((good, bad), (19, 1));
         // The concealed frame continues the waveform rather than going silent
         assert!(out[60 * 15..60 * 16].iter().any(|&x| x.unsigned_abs() > 1000));
+    }
+
+    #[test]
+    fn cvsd_plc_takes_a_short_packet_after_a_bad_one() {
+        // Over USB a CVSD packet is 48 bytes: 24 samples, fewer than the 26
+        // the PLC writes for the first good frame after a concealed one
+        const PACKET: usize = 24;
+        // What stands after a packet's output: nothing may be written there
+        const GUARD: i16 = 12_345;
+        let pcm = sine(PACKET * 20, 8000.0, 300.0, 8000.0);
+        let mut plc = CvsdPlc::new();
+        let mut out = Vec::with_capacity(pcm.len());
+        for (i, input) in pcm.chunks(PACKET).enumerate() {
+            let mut buffer = [GUARD; PACKET + 2];
+            plc.process(i == 15, input, &mut buffer[..PACKET]);
+            assert_eq!(buffer[PACKET..], [GUARD; 2], "packet {i}: written past its output");
+            out.extend_from_slice(&buffer[..PACKET]);
+        }
+        // Good frames pass through unchanged (no concealment before them)
+        assert_eq!(&out[..PACKET * 15], &pcm[..PACKET * 15]);
+        let (good, bad) = plc.stats();
+        assert_eq!((good, bad), (19, 1));
+        // The concealed frame continues the waveform rather than going silent
+        assert!(out[PACKET * 15..PACKET * 16].iter().any(|&x| x.unsigned_abs() > 1000));
     }
 
     #[test]

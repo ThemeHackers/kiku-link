@@ -2053,9 +2053,10 @@ pub fn note_signal_rssi(rssi: i32, cx: &mut App) {
 
 /// A battery sighting (state.rs): falling to the low percent opens the
 /// card for a moment, where the battery chip shows it
-pub fn note_battery(level: u8, low_percent: u8, cx: &mut App) {
+pub fn note_battery(level: u8, low_percent: u8, critical_percent: u8, cx: &mut App) {
     let previous = island(cx).seen_battery.replace(level);
-    if low_percent > 0 && previous.is_some_and(|p| p > low_percent && level <= low_percent) {
+    let crossed = |threshold: u8| previous.is_some_and(|p| p > threshold && level <= threshold);
+    if (low_percent > 0 && crossed(low_percent)) || (critical_percent > 0 && crossed(critical_percent)) {
         peek(cx);
     }
 }

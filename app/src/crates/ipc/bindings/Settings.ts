@@ -125,6 +125,33 @@ notify_connected: boolean,
  */
 battery_low_percent: number, 
 /**
+ * Notifications at all. Off: none is shown, except the one the Settings
+ * page sends as a test (the Island's live activity is its own setting)
+ */
+notifications_enabled: boolean, 
+/**
+ * The critical-battery notification, told again while the level stays
+ * below this one (percent; 10 or 5), 0: never
+ */
+battery_critical_percent: number, 
+/**
+ * A notification when the stream, while it played, stopped with an error
+ */
+notify_stream_error: boolean, 
+/**
+ * A notification when the headset microphone did not open
+ */
+notify_mic_failed: boolean, 
+/**
+ * A notification when the headphones disconnect. Off by default: the
+ * user's switching them off is no news
+ */
+notify_disconnected: boolean, 
+/**
+ * A notification when a crash report is ready
+ */
+notify_crash: boolean, 
+/**
  * The system-wide shortcut keys: [`HotkeyAction::as_str`] -> a key as
  * "ctrl+alt+r". An action without a key is left out. Keys of actions
  * this version does not know are kept as they are.

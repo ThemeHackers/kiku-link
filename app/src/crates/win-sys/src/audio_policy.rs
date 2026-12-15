@@ -679,17 +679,20 @@ fn recording(device: &IMMDevice) -> windows::core::Result<bool> {
     Ok(!recording_pids(device, true)?.is_empty())
 }
 
-/// The processes of the sessions on `device` that record, this process's own
-/// left out (0: a session that names none); `first`: stop at the first one
+/// The processes of the sessions on `device` that record by an application
+/// (this process's and Windows' own sessions left out, see [`session_counts`]);
+/// `first`: stop at the first one
 fn recording_pids(device: &IMMDevice, first: bool) -> windows::core::Result<Vec<u32>> {
     // SAFETY: activating a documented endpoint service on a live device.
     let manager = unsafe { device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)? };
     session_pids(&manager, first)
 }
 
-/// [`recording_pids`] of a session manager
+/// [`recording_pids`] of a session manager: the recording applications'
+/// processes, Windows' own and this process's left out
 fn session_pids(manager: &IAudioSessionManager2, first: bool) -> windows::core::Result<Vec<u32>> {
     let own = std::process::id();
+    let system_root = std::env::var("SystemRoot").unwrap_or_default();
     let mut out = Vec::new();
     // SAFETY: plain call on a live session manager.
     let sessions = unsafe { manager.GetSessionEnumerator()? };
@@ -710,20 +713,54 @@ fn session_pids(manager: &IAudioSessionManager2, first: bool) -> windows::core::
             .ok()
             // SAFETY: plain call on a live session control.
             .and_then(|c| unsafe { c.GetProcessId() }.ok());
-        if pid != Some(own) {
-            out.push(pid.unwrap_or(0));
-            if first {
-                break;
-            }
+        let pid = pid.unwrap_or(0);
+        if pid == own || pid == 0 {
+            continue;
+        }
+        let image = crate::process::image_path(pid);
+        if !session_counts(pid, own, image.as_deref(), &system_root) {
+            continue;
+        }
+        out.push(pid);
+        if first {
+            break;
         }
     }
     Ok(out)
 }
 
+/// Whether a recording session owned by `pid` counts as an application
+/// recording (Auto's voice link): not this process's own, not Windows' —
+/// a session with no process (`pid` 0), or one running from the Windows
+/// directory `system_root` ("Listen to this device" through the audio
+/// service, the Sound settings' input meter, the shell's own streams).
+/// A process whose image cannot be read counts: a user application may be
+/// out of reach, while the Windows processes that record are readable.
+fn session_counts(pid: u32, own: u32, image: Option<&str>, system_root: &str) -> bool {
+    if pid == 0 || pid == own {
+        return false;
+    }
+    match image {
+        Some(image) => !windows_owned_image(image, system_root),
+        None => true,
+    }
+}
+
+/// Whether `image` is a file under the Windows directory `system_root`
+/// (compared without case; an empty root matches nothing)
+fn windows_owned_image(image: &str, system_root: &str) -> bool {
+    let root = system_root.trim_end_matches(['\\', '/']);
+    if root.is_empty() {
+        return false;
+    }
+    let Some(prefix) = image.get(..root.len()) else { return false };
+    prefix.eq_ignore_ascii_case(root) && image.as_bytes().get(root.len()).is_some_and(|&b| b == b'\\' || b == b'/')
+}
+
 /// Whether an application records from the capture endpoints paired with
 /// the render endpoint `render_device_id` (a virtual cable's "CABLE Output"
 /// for its "CABLE Input"): an audio session on one of them in the Active
-/// state, this process's own left out.
+/// state, this process's and Windows' own sessions left out.
 ///
 /// Paired: the active capture endpoints in the render endpoint's container
 /// (PKEY_Device_ContainerId; the null container of internal and software
@@ -765,16 +802,17 @@ impl CaptureSessions {
         Ok(Some(CaptureSessions { managers }))
     }
 
-    /// Whether an application records from them now (this process left out)
+    /// Whether an application records from them now (this process's and
+    /// Windows' own sessions left out)
     pub fn active(&self) -> bool {
         self.managers.iter().any(|m| session_pids(m, true).is_ok_and(|pids| !pids.is_empty()))
     }
 }
 
 /// Who records from the capture endpoints paired with `render_device_id`
-/// ([`capture_sessions_active`]): each recording session's process (0: a
-/// session that names none) with the capture endpoint's friendly name. COM
-/// must be initialised on the calling thread.
+/// ([`capture_sessions_active`]): each recording application's process
+/// (Windows' own sessions left out, see [`session_counts`]) with the capture
+/// endpoint's friendly name. COM must be initialised on the calling thread.
 pub fn capture_session_recorders(render_device_id: &str) -> windows::core::Result<Vec<(u32, String)>> {
     let mut out = Vec::new();
     for device in paired_captures(render_device_id)?.unwrap_or_default() {
@@ -817,6 +855,27 @@ fn paired_captures(render_device_id: &str) -> windows::core::Result<Option<Vec<I
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_applications_count_as_recording_sessions() {
+        let root = r"C:\Windows";
+        // A user application counts
+        assert!(session_counts(1234, 99, Some(r"C:\Program Files\OBS\obs64.exe"), root));
+        // This process's own and the sessions that name no process do not
+        assert!(!session_counts(99, 99, Some(r"C:\Program Files\KikuLink\kikulink-core.exe"), root));
+        assert!(!session_counts(0, 99, None, root));
+        // Windows' own: the audio service behind "Listen to this device", the
+        // Sound settings' input meter, whatever runs from the Windows folder
+        assert!(!session_counts(800, 99, Some(r"C:\Windows\System32\svchost.exe"), root));
+        assert!(!session_counts(801, 99, Some(r"c:\windows\ImmersiveControlPanel\SystemSettings.exe"), root));
+        assert!(!session_counts(802, 99, Some(r"C:\WINDOWS\explorer.exe"), root));
+        // Not under the Windows directory: a name that only starts alike counts
+        assert!(session_counts(803, 99, Some(r"C:\WindowsApps\SoundRecorder.exe"), root));
+        // An image that cannot be read counts (a user app out of reach)
+        assert!(session_counts(804, 99, None, root));
+        // Without a Windows directory nothing is filtered by path
+        assert!(session_counts(805, 99, Some(r"C:\Windows\System32\svchost.exe"), ""));
+    }
 
     #[test]
     fn com_apartment_nests() {

@@ -1005,8 +1005,14 @@ pub struct SourceInfo {
     pub waiting: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+/// What the core says when the headset microphone did not open: the stream
+/// plays on, so the status line stays plain and the microphone's chip shows
+/// it (issue #86: Home was full of text). A notification tells it once a
+/// connection
+pub const MIC_NOTES: [&str; 3] =
+    ["error.headset_mic_loop", "status.headset_mic_failed", "status.headset_mic_output_failed"];
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
 pub struct StreamStatus {
     pub state: StreamState,
     pub message: Msg,
@@ -1019,6 +1025,11 @@ pub struct StreamStatus {
     /// Settings.battery_experimental and headphones that report it)
     #[serde(default)]
     pub battery: Option<u8>,
+    /// Minutes of play the battery allows, in fives, once the core read how
+    /// fast its level falls; None while that is not known
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub battery_minutes_left: Option<u16>,
     /// The headphones refused the connection that reports the battery
     /// (another device such as a phone may hold their hands-free profile):
     /// the battery shows as unknown
@@ -2074,6 +2085,10 @@ fn battery_low() -> u8 {
     20
 }
 
+fn battery_critical() -> u8 {
+    10
+}
+
 /// Developer mode's overrides (codec::dev::DevOverrides)
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
@@ -2581,6 +2596,27 @@ pub struct Settings {
     /// The low-battery notification: below this level (percent), 0: never
     #[serde(default = "battery_low")]
     pub battery_low_percent: u8,
+    /// Notifications at all. Off: none is shown, except the one the Settings
+    /// page sends as a test (the Island's live activity is its own setting)
+    #[serde(default = "yes")]
+    pub notifications_enabled: bool,
+    /// The critical-battery notification, told again while the level stays
+    /// below this one (percent; 10 or 5), 0: never
+    #[serde(default = "battery_critical")]
+    pub battery_critical_percent: u8,
+    /// A notification when the stream, while it played, stopped with an error
+    #[serde(default = "yes")]
+    pub notify_stream_error: bool,
+    /// A notification when the headset microphone did not open
+    #[serde(default = "yes")]
+    pub notify_mic_failed: bool,
+    /// A notification when the headphones disconnect. Off by default: the
+    /// user's switching them off is no news
+    #[serde(default)]
+    pub notify_disconnected: bool,
+    /// A notification when a crash report is ready
+    #[serde(default = "yes")]
+    pub notify_crash: bool,
     /// The system-wide shortcut keys: [`HotkeyAction::as_str`] -> a key as
     /// "ctrl+alt+r". An action without a key is left out. Keys of actions
     /// this version does not know are kept as they are.
@@ -4785,6 +4821,10 @@ pub enum Method {
     /// running in the tray" balloon the first time
     #[serde(rename = "app.hidden_to_tray")]
     AppHiddenToTray,
+    /// The Settings page's "Send a test notification": the core shows one,
+    /// whatever the notification switches say
+    #[serde(rename = "app.notify_test")]
+    AppNotifyTest,
     /// Ends the core (streaming stops)
     #[serde(rename = "app.quit")]
     AppQuit,

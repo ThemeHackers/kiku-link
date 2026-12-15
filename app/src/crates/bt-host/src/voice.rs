@@ -258,6 +258,9 @@ pub(crate) struct Voice {
     /// The codecs changed since the last audio connection asked for: the
     /// next one negotiates again (BTstack would reuse a codec it has)
     renegotiate: bool,
+    /// The service level connection was released on purpose to end a
+    /// headphones-opened session: open HFP again when the release lands
+    reopen: bool,
 }
 
 impl Voice {
@@ -266,6 +269,7 @@ impl Voice {
         let now = Instant::now();
         self.slc_since = Some(now);
         self.hf_activity = Some(now);
+        self.reopen = false;
     }
 
     /// The ACL of the open audio connection (ours or the headphones')
@@ -416,9 +420,12 @@ impl Voice {
     }
 
     /// [`crate::BtHost::voice_stop`] on the BTstack thread. When BTstack
-    /// refuses the release no RELEASED follows: the audio connection is
-    /// taken as closed now and the [`VoiceEvent::Released`] returned, for
-    /// the caller to send.
+    /// refuses the release no RELEASED follows: the service level
+    /// connection is released to end the session (a voice-recognition
+    /// session latched by the headphones refuses the audio release), the
+    /// audio connection is taken as closed now and the [`VoiceEvent::Released`]
+    /// returned, for the caller to send; [`Voice::take_reopen`] then says
+    /// to open HFP again once the release lands.
     pub fn stop(&mut self, stack: &Stack) -> Option<crate::HostEvent> {
         self.tx = None;
         self.rx = None;
@@ -444,10 +451,29 @@ impl Voice {
         let status = stack.hfp_ag_audio_release(acl);
         tracing::info!("HFP: closing the audio connection (0x{status:02x})");
         if status != 0 {
-            tracing::info!("HFP: BTstack refused the release, the audio connection is taken as closed");
+            // A voice-recognition session latched by the headphones holds
+            // the audio connection (COMMAND_DISALLOWED; see the VR
+            // ACTIVATED arm in app.rs) and BTstack will not release it
+            // directly. Ending the service level connection tears SCO and
+            // the VR state down together; app.rs opens it again when the
+            // release lands ([`Voice::take_reopen`]).
+            let rel = stack.hfp_ag_release(acl);
+            tracing::warn!(
+                "HFP: BTstack refused the release (0x{status:02x}); service level connection released to end the audio connection (0x{rel:02X})"
+            );
+            if rel == 0 {
+                self.reopen = true;
+            }
             return self.on_released();
         }
         None
+    }
+
+    /// Whether the service level connection was let go on purpose (to end
+    /// a headphones-opened audio session): it should be opened again when
+    /// the release lands. Cleared by the call.
+    pub fn take_reopen(&mut self) -> bool {
+        std::mem::take(&mut self.reopen)
     }
 
     /// HFP_SUBEVENT_AUDIO_CONNECTION_ESTABLISHED (the whole HFP meta event)
@@ -575,6 +601,15 @@ impl Voice {
     fn send(&mut self, stack: &Stack, sco_handle: u16) -> Option<crate::HostEvent> {
         if !self.usable {
             return None;
+        }
+        if stack.sco_broken() {
+            // The transport (USB isochronous SCO) has been failing for a
+            // while: the audio does not get through. Give the link up so
+            // the app shows it and returns to A2DP instead of staying
+            // silent with the link looking up.
+            tracing::warn!("HFP: the SCO transport keeps failing, giving the audio connection up");
+            self.usable = false;
+            return Some(crate::HostEvent::Voice(crate::VoiceEvent::Failed { status: NO_SCO_PATH }));
         }
         let tx = self.tx.as_mut()?;
         let length = stack.sco_packet_length(sco_handle) as usize;
@@ -748,6 +783,19 @@ mod tests {
         // HFP's own RELEASED after it: no second event
         assert_eq!(v.on_released(), None);
         assert_eq!(v.on_disconnected(0x0101), None);
+    }
+
+    #[test]
+    fn the_reopen_flag_is_taken_once_and_cleared_when_hfp_comes_up() {
+        let mut v = Voice::default();
+        assert!(!v.take_reopen());
+        v.reopen = true;
+        assert!(v.take_reopen());
+        assert!(!v.take_reopen());
+        // A service level connection coming up forgets a stale flag
+        v.reopen = true;
+        v.on_slc_established();
+        assert!(!v.take_reopen());
     }
 
     #[test]

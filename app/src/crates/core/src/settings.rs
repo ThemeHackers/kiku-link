@@ -142,6 +142,10 @@ fn default_battery_low() -> u8 {
     20
 }
 
+fn default_battery_critical() -> u8 {
+    10
+}
+
 fn default_true() -> bool {
     true
 }
@@ -348,6 +352,27 @@ pub struct Settings {
     /// or 5), 0: never (issue #86)
     #[serde(default = "default_battery_low")]
     pub battery_low_percent: u8,
+    /// Notifications at all (Settings > Notifications). Off: none is shown,
+    /// except the one the Settings page sends as a test
+    #[serde(default = "default_true")]
+    pub notifications_enabled: bool,
+    /// The critical-battery notification, told again while the level stays
+    /// below this one (percent; 10 or 5), 0: never
+    #[serde(default = "default_battery_critical")]
+    pub battery_critical_percent: u8,
+    /// A notification when the stream, while it played, stopped with an error
+    #[serde(default = "default_true")]
+    pub notify_stream_error: bool,
+    /// A notification when the headset microphone did not open
+    #[serde(default = "default_true")]
+    pub notify_mic_failed: bool,
+    /// A notification when the headphones disconnect. Off by default: the
+    /// user's switching them off is no news
+    #[serde(default)]
+    pub notify_disconnected: bool,
+    /// A notification when a crash report is ready
+    #[serde(default = "default_true")]
+    pub notify_crash: bool,
     /// Before 3.1.5: the one system-wide key, the stream restart, as
     /// "ctrl+alt+r"; empty: none. Read into `hotkeys` at load, and written
     /// again from it, so an older version keeps the key.
@@ -875,6 +900,12 @@ impl Default for Settings {
             device_order: default_device_order(),
             notify_connected: true,
             battery_low_percent: default_battery_low(),
+            notifications_enabled: true,
+            battery_critical_percent: default_battery_critical(),
+            notify_stream_error: true,
+            notify_mic_failed: true,
+            notify_disconnected: false,
+            notify_crash: true,
             resync_hotkey: String::new(),
             hotkeys: BTreeMap::new(),
             connect_hotkey: String::new(),

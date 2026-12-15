@@ -386,6 +386,10 @@ pub(crate) struct HostApp {
     suspend_restarts: u8,
     /// The one warn for this episode already logged (slow-retry mode)
     suspend_warned: bool,
+    /// HFP was let go on purpose to end a headphones-opened audio or
+    /// voice-recognition session: the service level connection is opened
+    /// again when its release lands (see the VR ACTIVATED arm)
+    hfp_reopen: bool,
 }
 
 /// The SET_CONFIGURATION of `config` from the local endpoint `local` on the
@@ -591,6 +595,7 @@ impl HostApp {
             sink_suspended: false,
             suspend_restarts: 0,
             suspend_warned: false,
+            hfp_reopen: false,
         }
     }
 
@@ -1553,6 +1558,14 @@ impl HostApp {
             self.sink_suspended = false;
             self.suspend_restarts = 0;
             self.suspend_warned = false;
+            return;
+        }
+        if self.voice.wants_audio() {
+            // Our own voice link has the earbuds' audio path: a START now
+            // would collide with the call (the core sends one when the call
+            // ends). Keep the episode and look again slowly meanwhile.
+            tracing::debug!("stream: restart waits while the voice link is up");
+            stack.timer_start(TIMER_SUSPEND_RESTART, SUSPEND_RESTART_SLOW_MS);
             return;
         }
         if self.suspend_restarts > 0 {
@@ -2998,6 +3011,13 @@ impl HostApp {
                 if let Some(e) = self.voice.on_released() {
                     let _ = self.events.send(e);
                 }
+                // Let go on purpose to end a headphones-opened audio or
+                // voice-recognition session (see Voice::stop and the VR
+                // ACTIVATED arm): open it again while the device stays
+                // connected, or the microphone and battery stay gone
+                if (std::mem::take(&mut self.hfp_reopen) || self.voice.take_reopen()) && self.a2dp_cid != 0 {
+                    self.connect_hfp(stack);
+                }
             }
             Some(HFP_SUBEVENT_AUDIO_CONNECTION_ESTABLISHED) => {
                 // Ours (a voice session asked for it) or the headphones'
@@ -3023,6 +3043,9 @@ impl HostApp {
                             tracing::warn!(
                                 "HFP: service level connection released to free the audio connection (0x{st:02X})"
                             );
+                            if st == ERROR_CODE_SUCCESS {
+                                self.hfp_reopen = true;
+                            }
                         }
                     }
                     self.schedule_soft_recovery(stack, 400);
@@ -3038,23 +3061,40 @@ impl HostApp {
                 // (AT+BVRA=1, a long-press prompt) although our AG never
                 // advertises the feature (+BRSF bit 2 stays clear) and
                 // BTstack's state machine accepted it anyway, opening SCO.
-                // Neither exit works from here: deactivating answers 0x11
-                // (the feature is not advertised, +BRSF bit 2 clear) and
-                // releasing the audio answers COMMAND_DISALLOWED while VR
-                // is active — the session would hold SCO, and the A2DP
-                // stream with it, forever. Ending the service level
-                // connection tears down SCO and the VR state together; it
-                // reopens at the next stream establishment. A voice session
-                // of ours keeps its connection: only VR is asked to end.
+                // Deactivating answers 0x11 (the feature is not advertised,
+                // +BRSF bit 2 clear), and while VR is latched releasing the
+                // audio answers COMMAND_DISALLOWED: the session would hold
+                // SCO, and the A2DP stream with it, forever. Ending the
+                // service level connection tears down SCO and the VR state
+                // together; it is opened again once the release lands, so
+                // the microphone and battery come back without waiting for
+                // a stream restart.
                 let status = u8_at(p, 5).unwrap_or(0xFF);
                 tracing::warn!("HFP: voice recognition activated by the headphones (status 0x{status:02X}); ending it");
                 if let Some(acl) = le16(p, 3) {
-                    if self.voice.wants_audio() {
+                    let released = if self.voice.wants_audio() {
                         let st = stack.hfp_ag_deactivate_voice_recognition(acl);
-                        tracing::info!("HFP: voice recognition deactivated (0x{st:02X})");
+                        if st == ERROR_CODE_SUCCESS {
+                            tracing::info!("HFP: voice recognition deactivated (0x{st:02X})");
+                            false
+                        } else {
+                            // Our own voice link is up, but BTstack refuses
+                            // to end VR — the audio release is refused too
+                            // while VR is latched (COMMAND_DISALLOWED):
+                            // end the service level connection instead
+                            let rel = stack.hfp_ag_release(acl);
+                            tracing::warn!(
+                                "HFP: voice recognition cannot be deactivated (0x{st:02X}); service level connection released to end it (0x{rel:02X})"
+                            );
+                            rel == ERROR_CODE_SUCCESS
+                        }
                     } else {
                         let st = stack.hfp_ag_release(acl);
                         tracing::warn!("HFP: service level connection released to end voice recognition (0x{st:02X})");
+                        st == ERROR_CODE_SUCCESS
+                    };
+                    if released {
+                        self.hfp_reopen = true;
                     }
                 }
                 self.schedule_soft_recovery(stack, 400);

@@ -77,6 +77,25 @@ fn has_buds_details_for(b: &BudsStatus) -> bool {
     !bud_detail_items(b).is_empty()
 }
 
+/// Whether a part of the battery is at the critical level: an earbud that is
+/// not charging (or the one battery) below `critical_percent`. False while
+/// the setting is off (0) and when every part is charging.
+fn battery_critical(stream: &StreamStatus, critical_percent: u8) -> bool {
+    if critical_percent == 0 {
+        return false;
+    }
+    if let Some(b) = stream.buds.as_ref() {
+        let parts: Vec<&BudBattery> = [b.left.as_ref(), b.right.as_ref()].into_iter().flatten().collect();
+        if !parts.is_empty() {
+            if parts.iter().all(|p| p.charging) {
+                return false;
+            }
+            return parts.iter().any(|p| !p.charging && p.percent < critical_percent);
+        }
+    }
+    stream.battery.is_some_and(|b| b < critical_percent)
+}
+
 struct StreamViewData {
     state: StreamState,
     bitrate: u32,
@@ -84,6 +103,10 @@ struct StreamViewData {
     sample_rate: u32,
     bits: u32,
     battery: Option<u8>,
+    /// Some part of the battery is at the critical level (settings)
+    battery_critical: bool,
+    /// Settings.battery_critical_percent (0: never)
+    critical_percent: u8,
     volume: Option<u8>,
     buds: Option<BudsStatus>,
     profile: String,
@@ -103,6 +126,8 @@ impl StreamViewData {
                 sample_rate: 0,
                 bits: 0,
                 battery: None,
+                battery_critical: false,
+                critical_percent: 0,
                 volume: None,
                 buds: None,
                 profile: String::new(),
@@ -122,6 +147,8 @@ impl StreamViewData {
         let mic_muted =
             s.profiles.iter().find(|p| Some(&p.name) == active.as_ref()).map(|p| p.mic_muted).unwrap_or(false);
         let effective_battery = s.stream.buds.as_ref().and_then(ipc::buds_level).or(s.stream.battery);
+        let critical_percent = s.settings.battery_critical_percent;
+        let battery_critical = battery_critical(&s.stream, critical_percent);
         let secondary_active = s.secondary_streams.iter().filter(|st| st.state != "error").count();
         let (bitrate, codec, sample_rate, bits) = match s.stream.info.as_ref() {
             Some(i) => (i.bitrate_kbps, i.codec.clone(), i.sample_rate, i.bits),
@@ -134,6 +161,8 @@ impl StreamViewData {
             sample_rate,
             bits,
             battery: effective_battery,
+            battery_critical,
+            critical_percent,
             volume: s.stream.volume,
             buds: s.stream.buds,
             profile: s.stream.profile.or(s.active_profile).unwrap_or_default(),
@@ -225,7 +254,11 @@ pub fn view(cx: &mut App) -> AnyElement {
                                 d.child(text(format!("{bitrate}k"), 10., MUTED))
                             })
                             .when(on("battery") && data.battery.is_some() && snap_zone.is_none(), |d| {
-                                d.child(text(battery_text.clone(), 10., MUTED))
+                                d.child(text(
+                                    battery_text.clone(),
+                                    10.,
+                                    if data.battery_critical { BAD } else { MUTED },
+                                ))
                             })
                             .child(dot(data.state, 6.5))
                             .when(sev != crate::state::DropSeverity::None, |d| d.child(drop_dot(sev))),
@@ -273,7 +306,7 @@ pub fn view(cx: &mut App) -> AnyElement {
                         .items_center()
                         .gap(px(7.))
                         .when(on("battery") && data.battery.is_some() && snap_zone.is_none(), |d| {
-                            d.child(text(battery_text, 10., MUTED))
+                            d.child(text(battery_text, 10., if data.battery_critical { BAD } else { MUTED }))
                         })
                         .child(dot(data.state, 7.))
                         .child(drop_dot(crate::state::drops_severity(cx))),
@@ -359,6 +392,7 @@ pub fn view(cx: &mut App) -> AnyElement {
             bits: data.bits,
             battery: data.battery,
             show_battery: on("battery"),
+            battery_critical: data.battery_critical,
             buds: data.buds.as_ref(),
             secondary_active: data.secondary_active,
             latency,
@@ -422,13 +456,15 @@ pub fn view(cx: &mut App) -> AnyElement {
         .buds
         .as_ref()
         .filter(|b| has_buds_strip_for(Some(b), &data.metrics))
-        .map(|b| buds_strip(b, show_bud_batteries, accent, accent_pill));
+        .map(|b| buds_strip(b, show_bud_batteries, data.critical_percent, accent, accent_pill));
     let buds_details_row = data.buds.as_ref().filter(|b| has_buds_details_for(b)).map(bud_details_row);
     let media_row = media_now.as_ref().map(|m| render_media_card(m, media_art.as_ref(), media_tint, media_tint_pill));
 
     let battery_left = data.battery.and_then(|_| crate::state::battery_minutes_left(cx)).map(battery_left_text);
+    let battery_alert: Option<String> = data.battery_critical.then(|| t("island.battery_critical"));
     let show_footer_battery = on("battery") && data.battery.is_some() && !show_bud_batteries;
-    let show_footer_left_only = on("battery") && show_bud_batteries && battery_left.is_some();
+    let show_footer_left_only =
+        on("battery") && show_bud_batteries && (battery_left.is_some() || battery_alert.is_some());
     let footer_left: Option<String> = health_hint
         .as_ref()
         .map(|h| t(h.key))
@@ -476,13 +512,25 @@ pub fn view(cx: &mut App) -> AnyElement {
                     let v = loss.unwrap();
                     d.child(text(format!("{v:.1}%"), 10., if v >= 1. { WARN } else { MUTED }))
                 })
-                .when(show_footer_left_only, |d| d.child(text(battery_left.clone().unwrap_or_default(), 10., MUTED)))
-                .when(show_footer_battery, |d| {
-                    let label: SharedString = match &battery_left {
-                        Some(left) => format!("{} · {}", battery_text, left).into(),
-                        None => battery_text.clone(),
+                .when(show_footer_left_only, |d| {
+                    let label: SharedString = match (&battery_left, &battery_alert) {
+                        (Some(left), Some(alert)) => format!("{left} · {alert}").into(),
+                        (Some(left), None) => left.clone().into(),
+                        (None, Some(alert)) => alert.clone().into(),
+                        (None, None) => SharedString::default(),
                     };
-                    d.child(battery_cell(data.battery.unwrap_or(0), label))
+                    d.child(text(label, 10., if data.battery_critical { BAD } else { MUTED }))
+                })
+                .when(show_footer_battery, |d| {
+                    let mut parts = vec![battery_text.to_string()];
+                    if let Some(left) = &battery_left {
+                        parts.push(left.clone());
+                    }
+                    if let Some(alert) = &battery_alert {
+                        parts.push(alert.clone());
+                    }
+                    let label: SharedString = parts.join(" · ").into();
+                    d.child(battery_cell(data.battery.unwrap_or(0), label, data.battery_critical))
                 }),
         );
 
@@ -753,9 +801,16 @@ fn anc_label(mode: NoiseMode) -> String {
     }
 }
 
-fn bud_item(side: &'static str, b: BudBattery) -> Div {
+fn bud_item(side: &'static str, b: BudBattery, critical_percent: u8) -> Div {
     let level = b.percent.min(100);
-    let pct_color = if level <= 40 { battery_color(level) } else { TEXT };
+    let critical = !b.charging && critical_percent > 0 && level < critical_percent;
+    let pct_color = if critical {
+        BAD
+    } else if level <= 40 {
+        battery_color(level)
+    } else {
+        TEXT
+    };
     div()
         .flex()
         .items_center()
@@ -815,17 +870,17 @@ fn interactive_game_chip(id: &'static str, b: &BudsStatus, accent: u32, accent_p
     Some(chip)
 }
 
-fn buds_strip(b: &BudsStatus, show_battery: bool, accent: u32, accent_pill: u32) -> Div {
+fn buds_strip(b: &BudsStatus, show_battery: bool, critical_percent: u8, accent: u32, accent_pill: u32) -> Div {
     let mut left_group = div().flex().items_center().gap(px(7.));
     if show_battery {
         if let Some(left) = b.left {
-            left_group = left_group.child(bud_item("L", left));
+            left_group = left_group.child(bud_item("L", left, critical_percent));
         }
         if let Some(right) = b.right {
-            left_group = left_group.child(bud_item("R", right));
+            left_group = left_group.child(bud_item("R", right, critical_percent));
         }
         if let Some(case) = b.case {
-            left_group = left_group.child(bud_item("C", case));
+            left_group = left_group.child(bud_item("C", case, critical_percent));
         }
     }
     let mut right_group = div().flex().items_center().gap(px(5.));
@@ -1493,6 +1548,7 @@ struct LargeMediaCtx<'a> {
     bits: u32,
     battery: Option<u8>,
     show_battery: bool,
+    battery_critical: bool,
     buds: Option<&'a BudsStatus>,
     secondary_active: usize,
     latency: Option<f64>,
@@ -1622,7 +1678,7 @@ fn render_macos_stage(c: &LargeMediaCtx<'_>) -> Div {
                 .items_center()
                 .gap(px(5.))
                 .child(pill_badge(rate_pill_text, c.streaming, c.accent, c.accent_pill))
-                .when_some(bat_summary, |d, bat| d.child(pill_badge(bat, false, c.accent, c.accent_pill)))
+                .when_some(bat_summary, |d, bat| d.child(pill_badge(bat, c.battery_critical, c.accent, c.accent_pill)))
                 .child(layout_switch_btn("island-stage-to-split", SVG_MEDIA_TO_SPLIT, t("island.media_switch_split")))
                 .child(collapse_media_btn("island-stage-collapse", t("island.media_collapse"))),
         );
@@ -1934,6 +1990,8 @@ fn render_macos_split_wings(c: &LargeMediaCtx<'_>) -> Div {
     } else {
         None
     };
+    let bat_text = bat_text
+        .map(|text| if c.battery_critical { format!("{text} · {}", t("island.battery_critical")) } else { text });
 
     let mut buds_chips = div().flex().items_center().gap(px(4.)).overflow_hidden();
     let mut has_buds_chips = false;
@@ -2031,7 +2089,11 @@ fn render_macos_split_wings(c: &LargeMediaCtx<'_>) -> Div {
                             .justify_between()
                             .gap(px(6.))
                             .child(match bat_text {
-                                Some(bt) => text(bt, 9.5, TEXT).flex_1().min_w(px(0.)).truncate().into_any_element(),
+                                Some(bt) => text(bt, 9.5, if c.battery_critical { BAD } else { TEXT })
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .into_any_element(),
                                 None => div().into_any_element(),
                             })
                             .when(c.show_latency && c.latency.is_some(), |l| {
@@ -2073,15 +2135,17 @@ fn bud_details_row(b: &BudsStatus) -> Div {
         .children(bud_detail_items(b).into_iter().map(|item| text(item, 9.5, MUTED)))
 }
 
-fn battery_cell(level: u8, label: SharedString) -> Div {
+fn battery_cell(level: u8, label: SharedString, critical: bool) -> Div {
     let level = level.min(100);
-    let color = battery_color(level);
+    let color = if critical { BAD } else { battery_color(level) };
     let cell = div().w(px(16.)).h(px(8.)).p(px(1.5)).rounded(px(2.5)).bg(rgba(0xFFFFFF14));
-    div().flex().items_center().gap(px(5.)).child(text(label, 10., MUTED)).child(if level == 0 {
-        cell
-    } else {
-        cell.child(div().h_full().w(px(13. * level as f32 / 100.)).rounded(px(1.)).bg(rgba(color)))
-    })
+    div().flex().items_center().gap(px(5.)).child(text(label, 10., if critical { BAD } else { MUTED })).child(
+        if level == 0 {
+            cell
+        } else {
+            cell.child(div().h_full().w(px(13. * level as f32 / 100.)).rounded(px(1.)).bg(rgba(color)))
+        },
+    )
 }
 
 fn graph(samples: &[u32], peak: f64, gap: f32, accent: u32) -> impl IntoElement {

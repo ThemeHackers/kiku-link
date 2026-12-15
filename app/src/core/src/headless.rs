@@ -199,7 +199,7 @@ pub(crate) fn tray_model(view: &TrayView) -> TrayModel {
 }
 
 fn balloon_model(b: BalloonRequest) -> BalloonModel {
-    BalloonModel { title: b.title, text: b.text, url: b.url }
+    BalloonModel { title: b.title, text: b.text, url: b.url, level: b.level }
 }
 
 /// What the tray's actions do in the core

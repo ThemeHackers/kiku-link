@@ -21,6 +21,11 @@ volume: number | null,
  */
 battery: number | null, 
 /**
+ * Minutes of play the battery allows, in fives, once the core read how
+ * fast its level falls; None while that is not known
+ */
+battery_minutes_left?: number | null, 
+/**
  * The headphones refused the connection that reports the battery
  * (another device such as a phone may hold their hands-free profile):
  * the battery shows as unknown

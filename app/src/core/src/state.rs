@@ -1,6 +1,7 @@
 //! The resident core's state as the UI sees it (an ipc::Snapshot with a
 //! revision), the events that change it, and the requests that act on it.
 
+use crate::alerts::{AlertKind, Alerts, BatteryAlert, BatteryAlerts, battery_to_alert, low_bud, signal_alert_due};
 use bt_host::chips::{self, ChipVendor};
 use bt_host::{HeadsetMic, LinkStats};
 use ipc::{
@@ -25,9 +26,10 @@ use kikulink_core::{
     StreamState as CoreStreamState, VolumeSync, devices, le_sets, measure_mic,
 };
 use serde_json::Value;
+use session_host::shell::BalloonLevel;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
@@ -42,15 +44,13 @@ pub struct BalloonRequest {
     pub text: String,
     /// Opened by a click on it
     pub url: Option<String>,
+    /// How important it is
+    pub level: BalloonLevel,
 }
 
 /// settings.json key (kept among the unknown ones): the "still running in
 /// the tray" hint was shown once
 const TRAY_HINT_SHOWN: &str = "tray_hint_shown";
-
-/// The low-battery balloon is shown again only after the level was back
-/// this much above the setting's level (charged)
-const BATTERY_REARM_MARGIN: u8 = 5;
 
 /// How long a restart for a save waits for a newer request to take over
 /// ([`CoreState::restart_profile`])
@@ -85,41 +85,6 @@ const BATTERY_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 /// Windows' outputs: its setup may make it the default output only after it
 /// is listed
 const CABLES_SETTLE: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// Whether a battery report shows the low-battery balloon: once when the
-/// level is below `low` (the setting; also the first report of a
-/// connection), again only after it was back [`BATTERY_REARM_MARGIN`]
-/// above. Never when `low` is 0. `warned` is cleared for each connection.
-fn battery_low_alert(warned: &mut bool, level: u8, low: u8) -> bool {
-    if level >= low.saturating_add(BATTERY_REARM_MARGIN) {
-        *warned = false;
-        return false;
-    }
-    if level < low && !*warned {
-        *warned = true;
-        return true;
-    }
-    false
-}
-
-/// How far above the alert threshold the signal must come back before
-/// the weak-signal balloon can be shown again
-const SIGNAL_REARM_MARGIN: i32 = 5;
-
-/// Whether a link sample shows the weak-signal balloon: once when the
-/// strength is at or below `threshold`, again only after it was back
-/// [`SIGNAL_REARM_MARGIN`] above. `warned` is cleared when alerts are off.
-fn signal_alert_due(warned: &mut bool, rssi: i32, threshold: i32) -> bool {
-    if rssi >= threshold + SIGNAL_REARM_MARGIN {
-        *warned = false;
-        return false;
-    }
-    if rssi <= threshold && !*warned {
-        *warned = true;
-        return true;
-    }
-    false
-}
 
 /// The EQ a stream takes: the game preset while it is on, else the
 /// profile's own (None: off)
@@ -212,8 +177,16 @@ pub struct CoreState {
     /// The message a microphone note replaced (a codec's fallback reason),
     /// back once the note is out of date
     mic_note_over: Mutex<Option<Msg>>,
-    /// The low-battery balloon was shown for this connection
-    battery_warned: AtomicBool,
+    /// What the battery notifications showed for this connection, and how
+    /// fast the level falls (crate alerts)
+    battery: Mutex<BatteryAlerts>,
+    /// Counts the critical battery notification's timers: the timer of an
+    /// earlier notification or connection does not fire
+    critical_timer: AtomicU64,
+    /// When the time left on the battery was published last
+    battery_time: Mutex<Instant>,
+    /// The gate every notification passes (crate alerts)
+    alerts: Alerts,
     /// The weak-signal balloon was shown since the signal was last strong
     signal_warned: AtomicBool,
     /// A new connection started: its balloon is shown once it streams with
@@ -258,7 +231,8 @@ pub struct CoreState {
     idle_wake: (Mutex<()>, Condvar),
     tray: Box<dyn Fn(TrayView) + Send + Sync>,
     quit: Box<dyn Fn() + Send + Sync>,
-    balloon: Box<dyn Fn(BalloonRequest) + Send + Sync>,
+    /// The newest crash report told (told once)
+    crash_told: Mutex<Option<String>>,
 }
 
 #[derive(Default)]
@@ -786,6 +760,12 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         device_order: s.device_order.clone(),
         notify_connected: s.notify_connected,
         battery_low_percent: s.battery_low_percent,
+        notifications_enabled: s.notifications_enabled,
+        battery_critical_percent: s.battery_critical_percent,
+        notify_stream_error: s.notify_stream_error,
+        notify_mic_failed: s.notify_mic_failed,
+        notify_disconnected: s.notify_disconnected,
+        notify_crash: s.notify_crash,
         hotkeys: s.hotkeys.clone(),
         setup_done: s.setup_done,
         check_updates_on_startup: s.check_updates_on_startup,
@@ -1140,6 +1120,14 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.device_order = if s.device_order == "added" { "added" } else { "name" }.into();
     c.notify_connected = s.notify_connected;
     c.battery_low_percent = s.battery_low_percent;
+    c.notifications_enabled = s.notifications_enabled;
+    // Only the levels the Settings page offers
+    c.battery_critical_percent =
+        if matches!(s.battery_critical_percent, 0 | 5 | 10) { s.battery_critical_percent } else { 10 };
+    c.notify_stream_error = s.notify_stream_error;
+    c.notify_mic_failed = s.notify_mic_failed;
+    c.notify_disconnected = s.notify_disconnected;
+    c.notify_crash = s.notify_crash;
     c.hotkeys.clone_from(&s.hotkeys);
     c.setup_done = s.setup_done;
     c.check_updates_on_startup = s.check_updates_on_startup;
@@ -2764,14 +2752,17 @@ fn connected_balloon(lang: &str, device: Option<&str>, stream: &StreamStatus) ->
         };
         lines.push(printf(&tr(key, default), std::slice::from_ref(req)));
     }
-    Some(BalloonRequest { title, text: lines.join("\n"), url: None })
+    Some(BalloonRequest { title, text: lines.join("\n"), url: None, level: BalloonLevel::Info })
 }
 
-/// The battery level the tray icon shows as a number: while streaming, and
-/// only with Developer > Features > Battery level on the tray icon (the
-/// tooltip's battery line does not depend on it)
+/// The battery level the tray icon shows as a number: while streaming, with
+/// Developer > Features > Battery level on the tray icon, and of itself once
+/// the level is at the critical one (the tooltip's battery line does not
+/// depend on it)
 fn tray_battery(battery: Option<u8>, streaming: bool, settings: &ipc::Settings) -> Option<u8> {
-    battery.filter(|_| streaming && settings.developer_mode && settings.dev_features.tray_battery)
+    let critical =
+        settings.battery_critical_percent > 0 && battery.is_some_and(|b| b < settings.battery_critical_percent);
+    battery.filter(|_| streaming && ((settings.developer_mode && settings.dev_features.tray_battery) || critical))
 }
 
 /// The tray icon's tooltip while streaming: "KikuLink - Streaming (WH-1000XM4)"
@@ -3555,7 +3546,13 @@ impl CoreState {
             receiver_candidates: Mutex::new(None),
             assistants: Mutex::new(None),
             mic_note_over: Mutex::new(None),
-            battery_warned: AtomicBool::new(false),
+            battery: Mutex::new(BatteryAlerts::default()),
+            critical_timer: AtomicU64::new(0),
+            battery_time: Mutex::new(Instant::now()),
+            #[cfg(test)]
+            alerts: Alerts::direct(balloon),
+            #[cfg(not(test))]
+            alerts: Alerts::new(balloon, crate::alerts::SPACING),
             signal_warned: AtomicBool::new(false),
             connect_announce: AtomicBool::new(false),
             battery_deadline: Mutex::new(None),
@@ -3574,7 +3571,7 @@ impl CoreState {
             idle_wake: (Mutex::new(()), Condvar::new()),
             tray,
             quit,
-            balloon,
+            crash_told: Mutex::new(None),
         });
         state.update_tray();
         // A read of the driver packages that ends later (the first after
@@ -3903,26 +3900,32 @@ impl CoreState {
             };
             // The streamed profile's device (v1)
             let device = streamed_device(s);
-            let tooltip =
-                if let Some(stop) = s.stream.codec_stop.as_ref().filter(|_| s.stream.state == StreamState::Error) {
-                    // What stopped it, in a few words (issue #86)
-                    tray_tooltip(&base, device, &[codec_stop_text(&lang, stop)])
-                } else if streaming {
-                    let mut lines = Vec::new();
-                    if let Some(i) = &s.stream.info {
-                        lines.push(tray_codec_line(&i.codec, i.bitrate_kbps, i.sample_rate, i.bits, i.abr));
+            let tooltip = if let Some(stop) =
+                s.stream.codec_stop.as_ref().filter(|_| s.stream.state == StreamState::Error)
+            {
+                // What stopped it, in a few words (issue #86)
+                tray_tooltip(&base, device, &[codec_stop_text(&lang, stop)])
+            } else if streaming {
+                let mut lines = Vec::new();
+                if let Some(i) = &s.stream.info {
+                    lines.push(tray_codec_line(&i.codec, i.bitrate_kbps, i.sample_rate, i.bits, i.abr));
+                }
+                if let Some(v) = &s.stream.voice {
+                    lines.push(voice_line(&lang, &v.codec));
+                }
+                if let Some(b) = s.stream.battery {
+                    let template = kikulink_core::messages::translate(&lang, "ui.home.battery", "Battery %d%%");
+                    lines.push(kikulink_core::messages::format_printf(&template, &[b.to_string()]));
+                    if let Some(m) = s.stream.battery_minutes_left {
+                        let template =
+                            kikulink_core::messages::translate(&lang, "notify.battery_time_left", "About %d min left");
+                        lines.push(kikulink_core::messages::format_printf(&template, &[m.to_string()]));
                     }
-                    if let Some(v) = &s.stream.voice {
-                        lines.push(voice_line(&lang, &v.codec));
-                    }
-                    if let Some(b) = s.stream.battery {
-                        let template = kikulink_core::messages::translate(&lang, "ui.home.battery", "Battery %d%%");
-                        lines.push(kikulink_core::messages::format_printf(&template, &[b.to_string()]));
-                    }
-                    tray_tooltip(&base, device, &lines)
-                } else {
-                    base
-                };
+                }
+                tray_tooltip(&base, device, &lines)
+            } else {
+                base
+            };
             let le = kikulink_core::messages::translate(&lang, "device.tag_le_audio", "LE Audio");
             let mut shown = tray_profiles(&s.profiles, true);
             if s.settings.device_order != "added" {
@@ -4078,6 +4081,10 @@ impl CoreState {
         let (_, s) = self.snapshot();
         let mut stream = s.stream.clone();
         let mut devices_changed = false;
+        // The stream stopped after it was under way, and a microphone that
+        // did not open: told after the state is published (below)
+        let mut ended: Option<(StreamState, StreamState, kikulink_core::Msg)> = None;
+        let mut mic_failed_msg: Option<Msg> = None;
         match e {
             ServiceEvent::State(state, m) => {
                 // The scan's LE Audio part runs while the state says so
@@ -4103,7 +4110,11 @@ impl CoreState {
                         *over = Some(stream.message.clone());
                     }
                 }
+                let mic_note_now = is_mic_note(&message.key) && !is_mic_note(&stream.message.key);
                 stream.message = message;
+                if mic_note_now {
+                    mic_failed_msg = Some(stream.message.clone());
+                }
                 // The codec that stopped it, for the status line (issue #86)
                 stream.codec_stop = m.codec_stop.filter(|_| state == CoreStreamState::Error).map(|c| ipc::CodecStop {
                     codec: c.codec.key().into(),
@@ -4129,9 +4140,11 @@ impl CoreState {
                         && matches!(was, StreamState::Connecting | StreamState::Streaming | StreamState::Reconnecting);
                     self.finish_disconnect_output(disconnect, baseline.as_deref());
                 }
-                // A new connection may warn about its battery again
+                // A new connection may warn about its battery again (the
+                // timer of an earlier critical one is no longer its own)
                 if matches!(state, CoreStreamState::Idle | CoreStreamState::Error | CoreStreamState::Connecting) {
-                    self.battery_warned.store(false, Ordering::Release);
+                    self.battery.lock().unwrap_or_else(|e| e.into_inner()).reset();
+                    self.critical_timer.fetch_add(1, Ordering::AcqRel);
                 }
                 // A connection (also the headphones back on after they went
                 // off) is announced; a lost link reconnecting is not, its
@@ -4156,6 +4169,7 @@ impl CoreState {
                 // The voice link goes with it (W3 reports it again)
                 if state == CoreStreamState::Reconnecting {
                     stream.battery = None;
+                    stream.battery_minutes_left = None;
                     stream.battery_refused = false;
                     stream.buds = None;
                     stream.voice = None;
@@ -4167,6 +4181,7 @@ impl CoreState {
                     stream.info = None;
                     stream.volume = None;
                     stream.battery = None;
+                    stream.battery_minutes_left = None;
                     stream.battery_refused = false;
                     stream.buds = None;
                     stream.voice = None;
@@ -4206,6 +4221,7 @@ impl CoreState {
                 // A connection learns the device's codecs, also one that
                 // fails afterwards
                 devices_changed = state == CoreStreamState::Error;
+                ended = Some((was, stream.state, m));
             }
             ServiceEvent::StreamInfo(i) => {
                 // LE Audio (experimental): what the stream was set up with
@@ -4385,7 +4401,10 @@ impl CoreState {
                 match level {
                     Some(v) => self.battery_level(&s, &mut stream, v),
                     // The HFP battery comes back with its next report
-                    None if had => stream.battery = None,
+                    None if had => {
+                        stream.battery = None;
+                        stream.battery_minutes_left = None;
+                    }
                     None => {}
                 }
             }
@@ -4396,6 +4415,7 @@ impl CoreState {
                 if stream.buds.as_ref().and_then(ipc::buds_level).is_some() => {}
             ServiceEvent::BatteryRefused => {
                 stream.battery = None;
+                stream.battery_minutes_left = None;
                 stream.battery_refused = true;
             }
             ServiceEvent::Battery(v) => self.battery_level(&s, &mut stream, v),
@@ -4407,6 +4427,12 @@ impl CoreState {
             self.apply_call_sound(&stream);
         }
         self.publish(Event::Stream(stream));
+        if let Some((was, now, m)) = ended {
+            self.announce_ended(was, now, &m);
+        }
+        if let Some(m) = &mic_failed_msg {
+            self.announce_mic_failed(m);
+        }
         self.announce_connected();
         if devices_changed {
             self.refresh_devices();
@@ -5269,6 +5295,7 @@ impl CoreState {
             info: None,
             volume: None,
             battery: None,
+            battery_minutes_left: None,
             battery_refused: false,
             voice_codecs: Vec::new(),
             mic_rates: Vec::new(),
@@ -5990,6 +6017,8 @@ impl CoreState {
             self.apply_saved_eq();
             self.publish(Event::ActiveAppRule(rule_exe));
         }
+        // The time left on the battery follows the reports now and then
+        self.refresh_battery_minutes();
     }
 
     /// A shortcut key was pressed (on the key's thread)
@@ -6102,20 +6131,62 @@ impl CoreState {
         }
     }
 
-    // ---- Tray balloons ------------------------------------------------------
+    // ---- Notifications ------------------------------------------------------
 
     fn tr(&self, key: &str, default: &str) -> String {
         kikulink_core::messages::translate(&self.service.settings().language, key, default)
     }
 
+    /// A template from app/lang filled with its printf-style arguments
+    fn fmt(&self, key: &str, default: &str, args: &[String]) -> String {
+        kikulink_core::messages::format_printf(&self.tr(key, default), args)
+    }
+
+    /// Offers a notification to the gate (crate alerts): shown when the
+    /// settings allow its kind ([`AlertKind::allowed`]) and it is not too
+    /// soon after the one before
+    fn notify(&self, kind: AlertKind, request: BalloonRequest) {
+        if !kind.allowed(&self.service.settings()) {
+            return;
+        }
+        let text = request.text.replace('\n', " / ");
+        match self.alerts.show(kind, request, Instant::now()) {
+            Some(shown) => tracing::info!("notification {kind:?} ({shown:?}): {text}"),
+            None => tracing::debug!("notification {kind:?}: told moments ago, quiet ({text})"),
+        }
+    }
+
     // ---- Crash reports -------------------------------------------------------
 
-    /// Lists the crash reports not dismissed yet, if they changed
+    /// Lists the crash reports not dismissed yet, if they changed; one not
+    /// told yet is told once
     fn refresh_crashes(&self) {
         let now = crate::crashes::unseen(&self.config_dir(), &self.service.settings());
-        if self.with_snapshot(|s| s.crashes != now) {
-            self.publish(Event::Crashes(now));
+        if !self.with_snapshot(|s| s.crashes != now) {
+            return;
         }
+        if let Some(c) = now.first() {
+            let fresh = {
+                let mut told = self.crash_told.lock().unwrap_or_else(|e| e.into_inner());
+                let fresh = told.as_deref() != Some(c.name.as_str());
+                if fresh {
+                    *told = Some(c.name.clone());
+                }
+                fresh
+            };
+            if fresh {
+                let text = self.fmt(
+                    "notify.crash",
+                    "KikuLink found an error report from %s. Open Diagnostics to see it.",
+                    std::slice::from_ref(&c.time),
+                );
+                self.notify(
+                    AlertKind::CrashReport,
+                    BalloonRequest { title: String::new(), text, url: None, level: BalloonLevel::Warning },
+                );
+            }
+        }
+        self.publish(Event::Crashes(now));
     }
 
     /// The reports shown were seen: only newer ones are shown from now on
@@ -6141,11 +6212,15 @@ impl CoreState {
         }
         // No title: Windows heads the notification with the app's name
         // already (issue #86: the name three times)
-        (self.balloon)(BalloonRequest {
-            title: String::new(),
-            text: self.tr("tray.minimized_hint", "KikuLink is still running in the system tray."),
-            url: None,
-        });
+        self.notify(
+            AlertKind::TrayHint,
+            BalloonRequest {
+                title: String::new(),
+                text: self.tr("tray.minimized_hint", "KikuLink is still running in the system tray."),
+                url: None,
+                level: BalloonLevel::Info,
+            },
+        );
         s.other.insert(TRAY_HINT_SHOWN.into(), Value::Bool(true));
         if let Err(e) = s.save(&self.config_dir()) {
             tracing::warn!("cannot save the settings: {e}");
@@ -6153,33 +6228,158 @@ impl CoreState {
         self.service.set_settings(s);
     }
 
-    /// The headphones' battery level reported (HFP, or the lowest bud):
-    /// shown, and the low-battery balloon when it is due
-    fn battery_level(&self, s: &Snapshot, stream: &mut StreamStatus, v: u8) {
-        stream.battery = Some(v);
-        stream.battery_refused = false;
-        let mut warned = self.battery_warned.load(Ordering::Acquire);
-        let low = self.service.settings().battery_low_percent;
-        let alert = battery_low_alert(&mut warned, v, low);
-        self.battery_warned.store(warned, Ordering::Release);
-        if alert {
-            self.battery_low(s, v, low);
+    /// Settings > Notifications: "Send a test notification". Shown whatever
+    /// the switches say (the user asked for it); two in a row still keep a
+    /// moment apart
+    fn notify_test(&self) {
+        let text = self.tr("notify.test", "This is a test notification from KikuLink.");
+        let request = BalloonRequest { title: String::new(), text, url: None, level: BalloonLevel::Info };
+        match self.alerts.show(AlertKind::Test, request, Instant::now()) {
+            Some(shown) => tracing::info!("test notification ({shown:?})"),
+            None => tracing::debug!("test notification: one was just shown"),
         }
     }
 
-    /// The streamed headphones' battery went low: a balloon, once per
-    /// connection ([`battery_low_alert`])
-    fn battery_low(&self, s: &Snapshot, level: u8, low: u8) {
-        let device = streamed_device(s).unwrap_or("KikuLink");
-        tracing::info!("battery: {device} at {level}%, below {low}%: balloon");
-        let template = self.tr("notify.battery_low", "%s: battery low (%d%%)");
-        // No title: Windows heads the notification with the app's name
-        // already (issue #86: the name three times)
-        (self.balloon)(BalloonRequest {
-            title: String::new(),
-            text: kikulink_core::messages::format_printf(&template, &[device.to_string(), level.to_string()]),
-            url: None,
+    /// The headphones' battery level reported (HFP, or the lowest bud):
+    /// shown, and the battery notifications when they are due
+    fn battery_level(self: &Arc<Self>, s: &Snapshot, stream: &mut StreamStatus, v: u8) {
+        stream.battery = Some(v);
+        stream.battery_refused = false;
+        let (level, charging) = battery_to_alert(stream);
+        let settings = self.service.settings();
+        let (low, critical) = (settings.battery_low_percent, settings.battery_critical_percent);
+        let now = Instant::now();
+        let (alert, minutes) = {
+            let mut b = self.battery.lock().unwrap_or_else(|e| e.into_inner());
+            let alert = b.report(level, charging, low, critical, now);
+            (alert, b.minutes_left(now))
+        };
+        stream.battery_minutes_left = minutes.map(|m| m.min(u32::from(u16::MAX)) as u16);
+        match alert {
+            BatteryAlert::None => {}
+            BatteryAlert::Low => {
+                let bud = low_bud(stream, low);
+                self.battery_balloon(
+                    s,
+                    AlertKind::BatteryLow,
+                    "notify.battery_low",
+                    "%s: battery low (%d%%)",
+                    bud,
+                    level,
+                    minutes,
+                );
+            }
+            BatteryAlert::Critical => {
+                let bud = low_bud(stream, critical);
+                self.battery_balloon(
+                    s,
+                    AlertKind::BatteryCritical,
+                    "notify.battery_critical",
+                    "%s: battery almost empty (%d%%)",
+                    bud,
+                    level,
+                    minutes,
+                );
+                self.arm_critical_timer();
+            }
+        }
+    }
+
+    /// A battery notification: the streamed device (and the earbud when only
+    /// one of the two is low), the level, and the time left when it is known
+    #[allow(clippy::too_many_arguments)]
+    fn battery_balloon(
+        &self,
+        s: &Snapshot,
+        kind: AlertKind,
+        key: &str,
+        default: &str,
+        bud: Option<(bool, u8)>,
+        level: u8,
+        minutes: Option<u32>,
+    ) {
+        let mut subject = streamed_device(s).unwrap_or("KikuLink").to_owned();
+        if let Some((left, _)) = bud {
+            let side = if left {
+                self.tr("notify.bud_left", "left earbud")
+            } else {
+                self.tr("notify.bud_right", "right earbud")
+            };
+            subject = format!("{subject} ({side})");
+        }
+        let mut text = self.fmt(key, default, &[subject, level.to_string()]);
+        if let Some(m) = minutes {
+            text.push('\n');
+            text.push_str(&self.fmt("notify.battery_time_left", "About %d min left", &[m.to_string()]));
+        }
+        let icon = if kind == AlertKind::BatteryCritical { BalloonLevel::Error } else { BalloonLevel::Warning };
+        self.notify(kind, BalloonRequest { title: String::new(), text, url: None, level: icon });
+    }
+
+    /// The critical battery notification comes again while the level stays
+    /// below its threshold ([`crate::alerts::CRITICAL_EVERY`])
+    fn arm_critical_timer(self: &Arc<Self>) {
+        let seq = self.critical_timer.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        let me = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(crate::alerts::CRITICAL_EVERY);
+            me.critical_battery_tick(seq);
         });
+    }
+
+    /// The critical battery timer's turn: the level is still low (and not on
+    /// the charger), so it is told again and the timer armed anew
+    fn critical_battery_tick(self: &Arc<Self>, seq: u64) {
+        if self.critical_timer.load(Ordering::Acquire) != seq {
+            return;
+        }
+        let settings = self.service.settings();
+        let critical = settings.battery_critical_percent;
+        let now = Instant::now();
+        let (_, s) = self.snapshot();
+        let (level, charging) = battery_to_alert(&s.stream);
+        let (due, minutes) = {
+            let mut b = self.battery.lock().unwrap_or_else(|e| e.into_inner());
+            (b.critical_again(level, charging, critical, now), b.minutes_left(now))
+        };
+        if !due {
+            return;
+        }
+        let bud = low_bud(&s.stream, critical);
+        self.battery_balloon(
+            &s,
+            AlertKind::BatteryCritical,
+            "notify.battery_critical",
+            "%s: battery almost empty (%d%%)",
+            bud,
+            level,
+            minutes,
+        );
+        self.arm_critical_timer();
+    }
+
+    /// The time left on the battery as the reports tell it, into the snapshot
+    /// (every few seconds by the automation watch; published when it changed)
+    fn refresh_battery_minutes(&self) {
+        let now = Instant::now();
+        {
+            let mut last = self.battery_time.lock().unwrap_or_else(|e| e.into_inner());
+            if now.saturating_duration_since(*last) < Duration::from_secs(5) {
+                return;
+            }
+            *last = now;
+        }
+        let minutes = self.battery.lock().unwrap_or_else(|e| e.into_inner()).minutes_left(now);
+        let next = minutes.map(|m| m.min(u32::from(u16::MAX)) as u16);
+        let mut g = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+        let stream = &mut g.1.stream;
+        if stream.battery.is_none() || stream.state != StreamState::Streaming || stream.battery_minutes_left == next {
+            return;
+        }
+        stream.battery_minutes_left = next;
+        g.0 += 1;
+        let event = Event::Stream(g.1.stream.clone());
+        let _ = self.events.send((g.0, Arc::new(event)));
     }
 
     /// The stream's EQ as the settings choose it now: the game preset while
@@ -6220,14 +6420,11 @@ impl CoreState {
         }
         let device =
             self.with_snapshot(|s| streamed_device(s).map(str::to_owned)).unwrap_or_else(|| "KikuLink".to_owned());
-        tracing::info!("signal: {device} at {rssi} dBm, at or below {} dBm: balloon", settings.signal_alert_threshold);
-        let template = self.tr("notify.signal_weak", "%s: signal weak (%d dBm)");
-        // No title: Windows heads the notification with the app's name
-        (self.balloon)(BalloonRequest {
-            title: String::new(),
-            text: kikulink_core::messages::format_printf(&template, &[device, rssi.to_string()]),
-            url: None,
-        });
+        let text = self.fmt("notify.signal_weak", "%s: signal weak (%d dBm)", &[device, rssi.to_string()]);
+        self.notify(
+            AlertKind::SignalWeak,
+            BalloonRequest { title: String::new(), text, url: None, level: BalloonLevel::Warning },
+        );
     }
 
     /// A new connection streams with its codec settled (the stream info
@@ -6254,8 +6451,7 @@ impl CoreState {
             return;
         }
         let Some(b) = connected_balloon(&s.settings.language, streamed_device(&s), &s.stream) else { return };
-        tracing::info!("connected balloon: {} / {}", b.title, b.text.replace('\n', " / "));
-        (self.balloon)(b);
+        self.notify(AlertKind::Connected, b);
     }
 
     /// Whether the balloon still waits for the battery; the first call
@@ -6283,13 +6479,87 @@ impl CoreState {
         let text = self
             .tr("update.balloon", "KikuLink %s is available. Click here to open the download page.")
             .replacen("%s", &a.version, 1);
-        (self.balloon)(BalloonRequest {
-            title: self.tr("update.available_title", "Update Available"),
-            text,
-            url: Some(a.url.clone()),
-        });
+        self.notify(
+            AlertKind::Update,
+            BalloonRequest {
+                title: self.tr("update.available_title", "Update Available"),
+                text,
+                url: Some(a.url.clone()),
+                level: BalloonLevel::Info,
+            },
+        );
     }
 
+    /// The stream stopped (Idle or Error) after it was under way: the
+    /// user's own Disconnect is no news, nor is a restart for a saved
+    /// profile. A connection lost is told when the setting asks for it, an
+    /// error that stopped the sound always
+    fn announce_ended(&self, was: StreamState, now: StreamState, m: &kikulink_core::Msg) {
+        if self.restarting.load(Ordering::Acquire)
+            || !matches!(was, StreamState::Connecting | StreamState::Streaming | StreamState::Reconnecting)
+        {
+            return;
+        }
+        if is_disconnect(m) {
+            if was == StreamState::Connecting {
+                return;
+            }
+            let device =
+                self.with_snapshot(|s| streamed_device(s).map(str::to_owned)).unwrap_or_else(|| "KikuLink".to_owned());
+            let text = self.fmt("notify.disconnected", "%s disconnected", &[device]);
+            self.notify(
+                AlertKind::Disconnected,
+                BalloonRequest { title: String::new(), text, url: None, level: BalloonLevel::Info },
+            );
+            return;
+        }
+        if now == StreamState::Error && was == StreamState::Streaming {
+            let (_, s) = self.snapshot();
+            let reason = match s.stream.codec_stop.as_ref() {
+                Some(stop) => codec_stop_text(&s.settings.language, stop),
+                None => self.tr("status.error", "Error"),
+            };
+            let text = self.fmt("notify.stream_error", "Playback stopped: %s", &[reason]);
+            self.notify(
+                AlertKind::StreamError,
+                BalloonRequest { title: String::new(), text, url: None, level: BalloonLevel::Error },
+            );
+        }
+    }
+
+    /// The headset microphone did not open (a MIC_NOTES message): told once
+    /// per connection, unless the profile's microphone is switched off
+    fn announce_mic_failed(&self, message: &Msg) {
+        if !ipc::MIC_NOTES.contains(&message.key.as_str()) {
+            return;
+        }
+        let (_, s) = self.snapshot();
+        let muted = s
+            .stream
+            .profile
+            .as_deref()
+            .and_then(|name| s.profiles.iter().find(|p| p.name == name))
+            .is_some_and(|p| p.mic_muted);
+        if muted {
+            return;
+        }
+        let default = match message.key.as_str() {
+            "error.headset_mic_loop" => {
+                "This would send the microphone into the device that plays to the headphones. Choose another Input Source on Audio Devices."
+            }
+            "status.headset_mic_failed" => "The headphones did not open their microphone. Playback continues normally.",
+            _ => "The microphone output could not be opened. Playback continues normally.",
+        };
+        let lang = self.service.settings().language;
+        let template = kikulink_core::messages::translate(&lang, &message.key, default);
+        let note = kikulink_core::messages::format_printf(&template, &message.args);
+        let device = streamed_device(&s).unwrap_or("KikuLink").to_owned();
+        let text = self.fmt("notify.mic_failed", "%s: %s", &[device, note]);
+        self.notify(
+            AlertKind::MicFailed,
+            BalloonRequest { title: String::new(), text, url: None, level: BalloonLevel::Error },
+        );
+    }
     // ---- Audio rates (flow) ------------------------------------------------
 
     pub fn set_rates(&self, r: Option<AudioRates>) {
@@ -8064,6 +8334,10 @@ impl CoreState {
             Method::AppCheckUpdate => blocking(Box::new(|me| me.check_update().map(|u| json(&u)))).await,
             Method::AppHiddenToTray => {
                 self.hidden_to_tray();
+                Ok(Value::Null)
+            }
+            Method::AppNotifyTest => {
+                self.notify_test();
                 Ok(Value::Null)
             }
             Method::SettingsBackup { path, pairings } => {
@@ -10583,23 +10857,24 @@ mod tests {
 
     #[test]
     fn battery_low_balloon_once_per_connection() {
-        let mut warned = false;
+        let t0 = Instant::now();
+        let mut b = BatteryAlerts::default();
         let alerts: Vec<bool> = [50, 30, 20, 19, 15, 10, 22, 18, 25, 19, 5]
             .into_iter()
-            .map(|v| battery_low_alert(&mut warned, v, 20))
+            .map(|v| b.report(v, false, 20, 0, t0) == BatteryAlert::Low)
             .collect();
         // Below 20 once; back at 22 is not enough, 25 rearms it
         assert_eq!(alerts, [false, false, false, true, false, false, false, false, false, true, false]);
         // A connection that starts low warns at its first report
-        let mut warned = false;
-        assert!(battery_low_alert(&mut warned, 12, 20));
-        assert!(!battery_low_alert(&mut warned, 11, 20));
+        let mut b = BatteryAlerts::default();
+        assert_eq!(b.report(12, false, 20, 0, t0), BatteryAlert::Low);
+        assert_eq!(b.report(11, false, 20, 0, t0), BatteryAlert::None);
         // Below 5 %: 10 is not low; 0 never warns
-        let mut warned = false;
-        assert!(!battery_low_alert(&mut warned, 10, 5));
-        assert!(battery_low_alert(&mut warned, 4, 5));
-        let mut warned = false;
-        assert!(!battery_low_alert(&mut warned, 0, 0));
+        let mut b = BatteryAlerts::default();
+        assert_eq!(b.report(10, false, 5, 0, t0), BatteryAlert::None);
+        assert_eq!(b.report(4, false, 5, 0, t0), BatteryAlert::Low);
+        let mut b = BatteryAlerts::default();
+        assert_eq!(b.report(0, false, 0, 0, t0), BatteryAlert::None);
     }
 
     #[test]

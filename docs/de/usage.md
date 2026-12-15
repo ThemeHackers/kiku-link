@@ -257,7 +257,7 @@ Der **Kopfhörer-Equalizer** unten im Dialog steuert den eigenen Equalizer der O
 
 - Die Einstellung wird in den Ohrhörern gespeichert. Sie gilt daher auch, wenn Sie am Smartphone hören.
 - Wählen Sie **Benutzerdefiniert**, um für jedes Band einen Schieberegler anzuzeigen.
-- Der Equalizer von BlueCaster und der Kopfhörer-Equalizer addieren sich. Für die Feinabstimmung am PC stellen Sie den Kopfhörer-Equalizer auf eine neutrale Voreinstellung.
+- Der Equalizer von KikuLink und der Kopfhörer-Equalizer addieren sich. Für die Feinabstimmung am PC stellen Sie den Kopfhörer-Equalizer auf eine neutrale Voreinstellung.
 
 #### Alle Audiogeräte {#all-audio-devices}
 
@@ -348,12 +348,24 @@ Ein Adapter, den KikuLink nicht verwenden kann (einige Modelle von MediaTek und 
 
 | Registerkarte | Einstellungen |
 |:----------|:--------------|
-| Allgemein | Darstellung: Sprache, Design (System / Hell / Dunkel)<br>Start: **Mit Windows starten** und **Im Infobereich starten** (siehe [Mit Windows starten](#autostart)), **In den Infobereich minimieren** und **Kleines Fenster öffnen über** (siehe [Infobereich und Flyout](#tray))<br>Benachrichtigungen: **Benachrichtigen, wenn ein Gerät verbunden wird** (standardmäßig an); **Bei niedrigem Akkustand benachrichtigen**: **Unter 20%** (Standard), **Unter 10%**, **Unter 5%** oder **Nie**, einmal pro Verbindung |
+| Allgemein | Darstellung: Sprache, Design (System / Hell / Dunkel)<br>Start: **Mit Windows starten** und **Im Infobereich starten** (siehe [Mit Windows starten](#autostart)), **In den Infobereich minimieren** und **Kleines Fenster öffnen über** (siehe [Infobereich und Flyout](#tray))<br>Benachrichtigungen: **Benachrichtigungen anzeigen** (der Hauptschalter), **Benachrichtigen, wenn ein Gerät verbunden wird** (standardmäßig an), **Bei niedrigem Akkustand benachrichtigen**: **Unter 20%** (Standard), **Unter 10%**, **Unter 5%** oder **Nie**, **Benachrichtigen, wenn der Akku fast leer ist**: **Unter 10%** (Standard), **Unter 5%** oder **Nie** (wiederholt sich alle 15 Minuten bis zum Laden), **Benachrichtigen, wenn ein Gerät getrennt wird**, **Benachrichtigen, wenn die Wiedergabe mit einem Fehler stoppt**, **Benachrichtigen, wenn das Mikrofon nicht geöffnet werden kann**, **Benachrichtigen, wenn ein Fehlerbericht gespeichert wird**, **Warnung bei schwachem Signal** und **Testbenachrichtigung senden** (siehe [Benachrichtigungen](#notifications)) |
 | Tastenkombinationen | Tastenkombinationen für **Verbinden oder trennen**, **Zum nächsten Gerät wechseln**, **Mikrofon-Stummschaltung ein/aus** und **Audioverzögerung zurücksetzen** (siehe [Wachsende Verzögerung](#growing-delay)). Unter **Geräuschkontrolle** gibt es für Ohrhörer mit Geräuschkontrolle eine Tastenkombination für jeden Modus sowie **Nächster Modus** und **Aus**. Drücken Sie die Tastenkombination eines Modus einmal, um den Modus einzuschalten, und erneut, um die Geräuschkontrolle auszuschalten. **Nächster Modus** wechselt zum nächsten Modus, den die Ohrhörer unterstützen. Diese Tastenkombinationen erscheinen im Entwicklermodus oder wenn die verbundenen Ohrhörer Geräuschkontrolle bieten. Wählen Sie zum Festlegen die Schaltfläche aus, und drücken Sie die Tasten: Strg, Alt, Umschalt oder Win zusammen mit einem Buchstaben, einer Ziffer, F1 bis F24, Leertaste, einer Pfeiltaste, Einfg, Entf, Pos1, Ende, Bild auf, Bild ab oder einer Taste des Ziffernblocks außer der Eingabetaste. Die Ziffern und die Kommataste des Ziffernblocks funktionieren nur, wenn die Num-Taste aktiviert ist. Die Tastenkombinationen funktionieren in jeder App, auch in Spielen. Verwendet eine andere App eine Tastenkombination bereits, steht ein Hinweis in der Zeile dieser Tastenkombination. |
 | Updates | **Nach Updates suchen**, **Beim Start nach Updates suchen**, **Vorabversionen bei der Updatesuche einbeziehen**, **Jetzt aktualisieren** (siehe [Updates](#updates)) |
 | Erweitert | **Entwicklermodus** (siehe [Erweiterte Funktionen und Entwicklermodus](advanced#developer-mode)), **Einstellungsordner öffnen**, **Einrichtung ausführen**, **Sichern**, **Wiederherstellen**, **Alle Einstellungen zurücksetzen** |
 
 **KikuLink beenden** steht auf jeder Registerkarte ganz unten. **Info** zeigt die Version, die Lizenzen und den Dialog der virtuellen Audiokabel.
+
+### Benachrichtigungen {#notifications}
+
+**Einstellungen > Allgemein > Benachrichtigungen** legt fest, was KikuLink Ihnen mit einer Windows-Benachrichtigung meldet. **Benachrichtigungen anzeigen** ist der Hauptschalter: Er schaltet alles unten und die Hinweise im Infobereich aus. **Testbenachrichtigung senden** zeigt sofort eine an, auch wenn Benachrichtigungen ausgeschaltet sind. Mehrere Ereignisse auf einmal werden nacheinander gezeigt, und dieselbe Meldung wiederholt sich nicht innerhalb einer Minute.
+
+- **Verbunden**: Name, Akkustand, Codec und Bitrate des Geräts, einmal pro Verbindung.
+- **Akku schwach** einmal pro Verbindung und **Akku fast leer**: ab dem gewählten Wert, danach alle 15 Minuten, bis der Akku geladen ist. Bei Ohrhörern nennt die Meldung den schwachen Ohrhörer, und die Restzeit wird gezeigt, wenn das Gerät sie meldet.
+- **Schwaches Signal**: jedes Mal, wenn das Signal unter den gewählten Wert fällt.
+- **Getrennt**, **Wiedergabe mit Fehler gestoppt**, **Mikrofon konnte nicht geöffnet werden** und **Fehlerbericht gespeichert**: jeweils mit eigenem Schalter; das Trennen ist standardmäßig aus.
+- **Update**: Die Updatesuche hat eine neuere Version gefunden.
+
+Ein fast leerer Akku wird auf der Island rot und zeigt **Akku fast leer**. Das Symbol im Infobereich zeigt die Akkuzahl, wenn der Akku fast leer ist (und im Entwicklermodus immer), und der Tooltip zeigt die geschätzte Restzeit.
 
 ### Einrichtung beim ersten Start
 
@@ -606,7 +618,7 @@ Während des Streamings stellt der Regler **Lautstärke** auf Start und im Flyou
 - Der Ton wird nur einmal abgesenkt, an den Kopfhörern.
 - Verändert die synchronisierte Lautstärke auch den aufgenommenen Ton, wirkt sie doppelt. Schalten Sie die Synchronisierung dann aus (siehe [Systemweite Effekt-Apps](#effects-apps)).
 - Die Stummschaltung wird nicht synchronisiert: Ein stummgeschaltetes Ausgabegerät hält den PC still, schaltet aber die Kopfhörer nicht stumm.
-- Damit die neue Lautstärke auf dem Bildschirm erscheint, wenn Sie sie an den Kopfhörern ändern, aktivieren Sie **Windows-Lautstärkeanzeige einblenden, wenn die Lautstärke am Audiogerät geändert wird**. BlueCaster sendet Windows dann die passende Lautstärketaste (lauter oder leiser). Die Anzeige erscheint nur, wenn das synchronisierte Gerät das Standardausgabegerät von Windows ist. Andere Programme, die auf die Lautstärketasten reagieren, empfangen diese Tasten ebenfalls.
+- Damit die neue Lautstärke auf dem Bildschirm erscheint, wenn Sie sie an den Kopfhörern ändern, aktivieren Sie **Windows-Lautstärkeanzeige einblenden, wenn die Lautstärke am Audiogerät geändert wird**. KikuLink sendet Windows dann die passende Lautstärketaste (lauter oder leiser). Die Anzeige erscheint nur, wenn das synchronisierte Gerät das Standardausgabegerät von Windows ist. Andere Programme, die auf die Lautstärketasten reagieren, empfangen diese Tasten ebenfalls.
 
 ### Kopfhörertasten {#headphone-buttons}
 

@@ -223,7 +223,9 @@ mod tests {
         shell.handle(ToAgent::Tray { model: model("a") });
         shell.handle(ToAgent::Tray { model: model("b") });
         shell
-            .handle(ToAgent::Balloon { balloon: BalloonModel { title: String::new(), text: "low".into(), url: None } });
+            .handle(ToAgent::Balloon {
+                balloon: BalloonModel { title: String::new(), text: "low".into(), url: None, level: Default::default() },
+            });
         shell.handle(ToAgent::LaunchUi { page: UiPage::Flyout });
         drop(shell);
         let seen = seen.lock().unwrap();

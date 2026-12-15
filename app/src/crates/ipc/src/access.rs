@@ -239,7 +239,7 @@ pub fn access(m: &Method) -> Access {
         // nothing confirms a device but its input reaching Windows
         Method::HidCheckCancel { .. } | Method::HidCheckDismiss => Open,
         // The UI's ping: reads nothing, answers at once
-        Method::AppPing | Method::AppCheckUpdate | Method::AppHiddenToTray => Open,
+        Method::AppPing | Method::AppCheckUpdate | Method::AppHiddenToTray | Method::AppNotifyTest => Open,
         // Windows starts and stops a service; the UI's Exit closes the UI
         Method::AppQuit | Method::AppQuitForUpdate => NotInService,
         // The user's Exit: the UI and the tray close, the service runs on

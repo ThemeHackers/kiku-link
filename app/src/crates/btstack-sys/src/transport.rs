@@ -117,6 +117,12 @@ pub trait HciBackend: Send {
     fn sco_ready(&self) -> bool {
         true
     }
+    /// Whether SCO data has stopped getting through (H2: the isochronous
+    /// pipes keep failing). Read while a voice link is up; the backend
+    /// clears it when the pipes start again.
+    fn sco_broken(&self) -> bool {
+        false
+    }
 }
 
 /// Which of the shim's transport tables BTstack gets
@@ -628,6 +634,11 @@ pub(crate) fn kind() -> TransportKind {
 /// The installed backend's [`HciBackend::sco_ready`] (false without one)
 pub(crate) fn sco_ready() -> bool {
     BACKEND.with(|b| b.borrow().as_ref().is_some_and(|b| b.sco_ready()))
+}
+
+/// The installed backend's [`HciBackend::sco_broken`] (false without one)
+pub(crate) fn sco_broken() -> bool {
+    BACKEND.with(|b| b.borrow().as_ref().is_some_and(|b| b.sco_broken()))
 }
 
 /// BTstack's set_sco_config (the H2 transport only)

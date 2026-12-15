@@ -423,6 +423,11 @@ pub fn battery_level(id: impl Into<ElementId>, percent: Option<u8>, sub: bool, c
     let p = cx.palette();
     let level = model::battery_level(percent);
     let number = if percent.is_some() { format!("{level}%") } else { "?".to_owned() };
+    let left = percent
+        .and_then(|_| snap(cx))
+        .and_then(|s| s.stream.battery_minutes_left)
+        .filter(|m| *m > 0)
+        .map(battery_time_left);
     div()
         .id(id)
         .flex()
@@ -430,8 +435,21 @@ pub fn battery_level(id: impl Into<ElementId>, percent: Option<u8>, sub: bool, c
         .gap(theme::S2)
         .child(battery_symbol(percent, cx))
         .child(div().when(sub, |d| d.text_color(p.text_2)).child(number))
+        .when_some(left, |d, left| d.child(div().text_color(p.text_2).child(left)))
         .when(percent.is_none(), |d| d.tooltip(tip(t("ui.home.battery_refused_tip"))))
         .into_any_element()
+}
+
+/// "≈2 h 20 m left": the time the battery has left, as the core estimated it
+fn battery_time_left(mins: u16) -> String {
+    let (h, m) = (mins / 60, mins % 60);
+    if h > 0 && m > 0 {
+        ui_model::t!("island.battery_left_hm", h.to_string(), m.to_string())
+    } else if h > 0 {
+        ui_model::t!("island.battery_left_h", h.to_string())
+    } else {
+        ui_model::t!("island.battery_left_m", m.to_string())
+    }
 }
 
 /// The small battery alone, filled and coloured with `percent`

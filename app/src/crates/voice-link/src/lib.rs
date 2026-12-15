@@ -41,7 +41,7 @@ pub use render::{
 };
 pub use signal_out::SignalPlayer;
 pub use tap::MicTap;
-pub use uplink::{UplinkConsumer, UplinkSink, UplinkStats, Watch};
+pub use uplink::{PREFILL_MS as UPLINK_PREFILL_MS, UplinkConsumer, UplinkSink, UplinkStats, Watch};
 pub use wav::WavSink;
 
 /// How often the parts log their debug summary

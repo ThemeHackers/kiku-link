@@ -5,7 +5,7 @@
 //! mSBC / LC3 decoder of its own, it checks only the H2 headers.
 
 use audio_capture::{Format, SampleFormat, Sink};
-use voice_link::{UplinkSink, VoiceCodec, VoiceDecoder, VoiceEncoder, h2, pcm_channel};
+use voice_link::{UPLINK_PREFILL_MS, UplinkSink, VoiceCodec, VoiceDecoder, VoiceEncoder, h2, pcm_channel};
 
 fn frames_file() -> String {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../tools/emu/voice_frames.py");
@@ -89,7 +89,8 @@ fn the_encoder_sends_the_test_tone_mix() {
         let mut packet = [0u8; 60];
         let bytes_per_s = if codec == VoiceCodec::Cvsd { 2 * rate as usize } else { 8000 };
         while stream.len() < 2 * bytes_per_s {
-            while uplink.queued() < rate as usize * 30 / 1000 {
+            // Above the uplink's prefill: below it, zeros go to the encoder
+            while uplink.queued() < rate as usize * UPLINK_PREFILL_MS as usize / 1000 {
                 let mut bytes = Vec::with_capacity(block * 8);
                 for i in n..n + block {
                     let t = i as f64 / f64::from(rate);

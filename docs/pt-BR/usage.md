@@ -257,7 +257,7 @@ O **Equalizador dos fones**, na parte de baixo da caixa de diálogo, controla o 
 
 - A configuração fica salva nos fones. Por isso, ela também vale quando você ouve pelo celular.
 - Escolha **Personalizado** para mostrar um controle deslizante para cada banda.
-- Os efeitos do equalizador do BlueCaster e do equalizador dos fones se somam. Para fazer ajustes finos no PC, coloque o equalizador dos fones em uma predefinição plana.
+- Os efeitos do equalizador do KikuLink e do equalizador dos fones se somam. Para fazer ajustes finos no PC, coloque o equalizador dos fones em uma predefinição plana.
 
 #### Todos os dispositivos de áudio {#all-audio-devices}
 
@@ -348,12 +348,24 @@ Um adaptador que o KikuLink não pode usar (alguns modelos MediaTek e Qualcomm) 
 
 | Guia | Configurações |
 |:------|:--------------|
-| Geral | Aparência: Idioma, tema (Sistema / Claro / Escuro)<br>Inicialização: **Iniciar com o Windows** e **Iniciar na área de notificação** (consulte [Iniciar com o Windows](#autostart)), **Minimizar para a área de notificação** e **Abrir a janela da área de notificação a partir de** (consulte [Ícone e janela da área de notificação](#tray))<br>Notificações: **Notificar quando um dispositivo se conectar** (ativado por padrão); **Notificar quando a bateria estiver fraca**: **Abaixo de 20%** (o padrão), **Abaixo de 10%**, **Abaixo de 5%** ou **Nunca**, uma vez por conexão |
+| Geral | Aparência: Idioma, tema (Sistema / Claro / Escuro)<br>Inicialização: **Iniciar com o Windows** e **Iniciar na área de notificação** (consulte [Iniciar com o Windows](#autostart)), **Minimizar para a área de notificação** e **Abrir a janela da área de notificação a partir de** (consulte [Ícone e janela da área de notificação](#tray))<br>Notificações: **Mostrar notificações** (o interruptor principal), **Notificar quando um dispositivo se conectar** (ativado por padrão), **Notificar quando a bateria estiver fraca**: **Abaixo de 20%** (o padrão), **Abaixo de 10%**, **Abaixo de 5%** ou **Nunca**, **Notificar quando a bateria estiver quase vazia**: **Abaixo de 10%** (o padrão), **Abaixo de 5%** ou **Nunca** (repete a cada 15 minutos até carregar), **Notificar quando um dispositivo se desconectar**, **Notificar quando a reprodução parar com um erro**, **Notificar quando o microfone não puder ser aberto**, **Notificar quando um relatório de erro for salvo**, **Alertas de sinal fraco** e **Enviar uma notificação de teste** (consulte [Notificações](#notifications)) |
 | Atalhos | Atalhos para **Conectar ou desconectar**, **Mudar para o próximo dispositivo**, **Silenciar ou reativar o microfone** e **Redefinir atraso de áudio** (consulte [Atraso que aumenta](#growing-delay)). Em **Controle de ruído** há um atalho para cada modo dos fones com controle de ruído, além de **Próximo modo** e **Desativado**. Pressione o atalho de um modo uma vez para ativar esse modo e de novo para desativar o controle de ruído. **Próximo modo** muda para o próximo modo compatível com os fones. Esses atalhos aparecem no modo de desenvolvedor ou quando os fones conectados oferecem controle de ruído. Para definir um atalho, selecione o botão dele e pressione as teclas: Ctrl, Alt, Shift ou Win com uma letra, um número, F1 a F24, Espaço, uma tecla de seta, Insert, Delete, Home, End, Page Up, Page Down ou uma tecla do teclado numérico, exceto Enter. Os números e a tecla decimal do teclado numérico só funcionam com o Num Lock ativado. Os atalhos funcionam em todos os aplicativos, inclusive em jogos. Se outro aplicativo já usa um atalho, a linha desse atalho avisa. |
 | Atualizações | **Verificar atualizações**, **Verificar atualizações na inicialização**, **Incluir versões preliminares na busca por atualizações**, **Atualizar agora** (consulte [Atualizações](#updates)) |
 | Avançado | **Modo de desenvolvedor** (consulte [Recursos avançados e modo de desenvolvedor](advanced#developer-mode)), **Abrir pasta de configurações**, **Executar configuração**, **Fazer backup**, **Restaurar**, **Redefinir todas as configurações** |
 
 **Sair do KikuLink** fica na parte inferior de todas as guias. A tela **Sobre** mostra a versão, as licenças e a caixa de diálogo dos cabos de áudio virtuais.
+
+### Notificações {#notifications}
+
+**Configurações > Geral > Notificações** decide o que o KikuLink avisa com uma notificação do Windows. **Mostrar notificações** é o interruptor principal: desliga tudo abaixo e os avisos da área de notificação. **Enviar uma notificação de teste** mostra uma na hora, mesmo com as notificações desligadas. Uma rajada de eventos é mostrada um de cada vez, e o mesmo aviso não se repete em um minuto.
+
+- **Conectado**: nome, bateria, codec e taxa de bits do dispositivo, uma vez por conexão.
+- **Bateria fraca** uma vez por conexão e **bateria quase vazia**: no nível escolhido e depois a cada 15 minutos até carregar. Com fones, o aviso informa o fone com bateria fraca e mostra o tempo restante quando o dispositivo informa.
+- **Sinal fraco**: sempre que o sinal cai abaixo do nível escolhido.
+- **Desconectado**, **reprodução parada por um erro**, **o microfone não pôde ser aberto** e **um relatório de erro foi salvo**: cada um com seu interruptor; a desconexão vem desligada por padrão.
+- **Atualização**: a verificação encontrou uma versão mais nova.
+
+Uma bateria quase vazia fica vermelha no Island e mostra **Bateria quase vazia**. O ícone da área de notificação mostra o número da bateria quando ela está quase vazia (e sempre no modo de desenvolvedor), e a dica mostra o tempo restante estimado.
 
 ### Configuração inicial
 
@@ -606,7 +618,7 @@ A **Sincronização de volume do Windows** (em **Dispositivos de áudio**; ativa
 - O áudio é reduzido uma única vez, nos fones.
 - Se o volume sincronizado também alterar o áudio capturado, o volume é aplicado duas vezes. Nesse caso, desative a sincronização (consulte [Aplicativos de efeitos para todo o sistema](#effects-apps)).
 - O mudo não é sincronizado: silenciar o dispositivo de saída deixa o PC em silêncio, mas não silencia os fones.
-- Para ver o novo volume na tela quando você o ajusta nos fones, ative **Mostrar o indicador de volume do Windows ao ajustar o volume no dispositivo de áudio**. O BlueCaster envia ao Windows a tecla de volume correspondente (aumentar ou diminuir). O indicador só aparece quando o dispositivo sincronizado é o dispositivo de saída padrão do Windows. Outros programas que reagem às teclas de volume também recebem essas teclas.
+- Para ver o novo volume na tela quando você o ajusta nos fones, ative **Mostrar o indicador de volume do Windows ao ajustar o volume no dispositivo de áudio**. O KikuLink envia ao Windows a tecla de volume correspondente (aumentar ou diminuir). O indicador só aparece quando o dispositivo sincronizado é o dispositivo de saída padrão do Windows. Outros programas que reagem às teclas de volume também recebem essas teclas.
 
 ### Botões dos fones de ouvido {#headphone-buttons}
 

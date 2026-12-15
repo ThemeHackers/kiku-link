@@ -399,6 +399,13 @@ fn minutes_left_at_rate(first: (Instant, u8), last: (Instant, u8)) -> Option<u32
 
 /// The battery's estimated minutes left (the card's "~3 h left" figure)
 pub fn battery_minutes_left(cx: &App) -> Option<u32> {
+    // The core's own estimate first: the same figure the tray tooltip and
+    // the main window show
+    if let Some(s) = snapshot(cx)
+        && let Some(m) = s.stream.battery_minutes_left
+    {
+        return Some(u32::from(m));
+    }
     let s = cx.try_global::<State>()?;
     minutes_left_at_rate(*s.battery_seen.front()?, *s.battery_seen.back()?)
 }
@@ -783,7 +790,7 @@ fn after_snapshot(cx: &mut App) {
         while s.battery_seen.len() > 1024 {
             s.battery_seen.pop_front();
         }
-        crate::window::note_battery(level, settings.battery_low_percent, cx);
+        crate::window::note_battery(level, settings.battery_low_percent, settings.battery_critical_percent, cx);
     }
     crate::window::sync(&settings, cx);
 }

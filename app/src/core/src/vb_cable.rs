@@ -136,13 +136,21 @@ pub fn install() -> Result<bool, ErrorInfo> {
     if let Some(dir) = setup.parent() {
         let _ = std::fs::remove_dir_all(dir);
     }
-    result?;
+    let code = result?;
     let started = Instant::now();
     loop {
         if vb_cable_listed() {
             return Ok(true);
         }
         if started.elapsed() >= APPEAR_WAIT {
+            // The setup did not end normally either: the installation
+            // failed, not an output that waits for a Windows restart. A
+            // setup that wants a restart first ends with Windows' code
+            // saying so (3010: a reboot is required, 1641: one started)
+            if code != 0 && code != 3010 && code != 1641 {
+                tracing::warn!("VB-CABLE: setup exit {code}, and no output {APPEAR_WAIT:?} later");
+                return Err(err("vb_cable.install_failed", "error.vb_cable_install_failed"));
+            }
             tracing::info!("VB-CABLE: not among the outputs {APPEAR_WAIT:?} after its setup");
             return Ok(false);
         }
@@ -151,8 +159,8 @@ pub fn install() -> Result<bool, ErrorInfo> {
 }
 
 /// The setup as administrator, through the session host (in the agent when
-/// it does the session's work: a service shows no UAC prompt)
-fn run(setup: &Path) -> Result<(), ErrorInfo> {
+/// it does the session's work: a service shows no UAC prompt); its exit code
+fn run(setup: &Path) -> Result<u32, ErrorInfo> {
     let args = ["-i".to_string(), "-h".to_string()];
     let code = session_host::elevation::run_setup(setup, &args).map_err(|e| match e {
         ElevatedError::Cancelled => err("vb_cable.uac_cancelled", "error.vb_cable_uac_cancelled"),
@@ -162,7 +170,7 @@ fn run(setup: &Path) -> Result<(), ErrorInfo> {
         }
     })?;
     tracing::info!("VB-CABLE setup -> exit {code}");
-    Ok(())
+    Ok(code)
 }
 
 fn listed(hifi: bool) -> bool {
