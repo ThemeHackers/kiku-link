@@ -53,25 +53,41 @@ static void kikulink_append_bin(char *path, size_t size) {
 }
 
 /* A firmware file of another name and folder (Realtek's Windows driver's,
- * issue #427); NULL: the folder's. The config file stays the folder's. */
+ * issue #427; custom_fw.bin); NULL: the folder's */
 static const char *kikulink_firmware_override;
+/* A config file of another name (custom_config.bin); NULL: the folder's */
+static const char *kikulink_config_override;
 
 void kikulink_realtek_set_firmware_file(const char *path) {
     kikulink_firmware_override = path;
 }
 
-static void kikulink_realtek_init(const void *config) {
-    chipset_init(config);
-    /* The USB lookup by product ID: it only names the files here, loading
-     * them later (the UART lookup has loaded them already) */
+void kikulink_realtek_set_config_file(const char *path) {
+    kikulink_config_override = path;
+}
+
+/* The USB lookup by product ID named the files (the UART lookup has loaded
+ * them already): the overrides, else the .bin files */
+static void kikulink_realtek_name_files(void) {
     if (product_id != 0 && patch_usb != NULL) {
         if (kikulink_firmware_override != NULL && strlen(kikulink_firmware_override) < sizeof(firmware_file)) {
             strcpy(firmware_file, kikulink_firmware_override);
         } else {
             kikulink_append_bin(firmware_file, sizeof(firmware_file));
         }
-        kikulink_append_bin(config_file, sizeof(config_file));
+        if (kikulink_config_override != NULL && strlen(kikulink_config_override) < sizeof(config_file)) {
+            strcpy(config_file, kikulink_config_override);
+        } else {
+            kikulink_append_bin(config_file, sizeof(config_file));
+        }
     }
+}
+
+static void kikulink_realtek_init(const void *config) {
+    chipset_init(config);
+    /* The USB lookup by product ID: it only names the files here, loading
+     * them later (the UART lookup has loaded them already) */
+    kikulink_realtek_name_files();
 }
 
 /* For tests: the length of the patch BTstack's download builds for USB
@@ -98,6 +114,28 @@ uint32_t kikulink_realtek_patch_length(uint16_t pid, const char *firmware, const
     free(patch_buffer);
     patch_buffer = NULL;
     return length;
+}
+
+/* For tests: the files the init above names for USB product `pid` in
+ * `folder`, with the overrides set. BTstack's own init also registers for
+ * HCI events, so the test names the files as it does (chipset_init). */
+void kikulink_realtek_init_files(uint16_t pid, const char *folder, const char **firmware, const char **config) {
+    product_id = pid;
+    patch_usb = NULL;
+    for (uint16_t i = 0; i < btstack_chipset_realtek_get_num_usb_controllers(); i++) {
+        if (fw_patch_table_usb[i].prod_id == pid) {
+            patch_usb = &fw_patch_table_usb[i];
+            break;
+        }
+    }
+    *firmware = NULL;
+    *config = NULL;
+    if (patch_usb == NULL) return;
+    btstack_snprintf_assert_complete(firmware_file, sizeof(firmware_file), "%s/%s", folder, patch_usb->patch_name);
+    btstack_snprintf_assert_complete(config_file, sizeof(config_file), "%s/%s", folder, patch_usb->config_name);
+    kikulink_realtek_name_files();
+    *firmware = firmware_file;
+    *config = config_file;
 }
 
 static btstack_chipset_t kikulink_realtek;
