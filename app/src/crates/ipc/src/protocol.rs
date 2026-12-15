@@ -6235,6 +6235,12 @@ pub struct AppProcessInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub power_throttling_disabled: Option<bool>,
+    /// Whether EcoQoS execution-speed throttling is forced for this process
+    /// (distinct from both disabled above and the OS default: the island
+    /// folded, or this window hidden under the Lite tuning)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub power_throttling_eco_qos: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub image_path: Option<String>,

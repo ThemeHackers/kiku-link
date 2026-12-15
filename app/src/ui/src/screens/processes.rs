@@ -758,10 +758,13 @@ impl Processes {
             ),
             format!(
                 "EcoQoS: {}",
-                match p_info.power_throttling_disabled {
-                    Some(true) => t("ui.processes.qos_off"),
-                    Some(false) => t("ui.processes.qos_default"),
-                    None => "—".into(),
+                match p_info.power_throttling_eco_qos {
+                    Some(true) => t("ui.processes.qos_eco"),
+                    _ => match p_info.power_throttling_disabled {
+                        Some(true) => t("ui.processes.qos_off"),
+                        Some(false) => t("ui.processes.qos_default"),
+                        None => "—".into(),
+                    },
                 }
             ),
         ];

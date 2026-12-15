@@ -2609,6 +2609,7 @@
   "ui.processes.protected": "보호됨",
   "ui.processes.qos_default": "기본값",
   "ui.processes.qos_off": "끄기",
+  "ui.processes.qos_eco": "EcoQoS",
   "ui.processes.quit_btn": "KikuLink 종료",
   "ui.processes.quit_confirm_body": "모든 Bluetooth 오디오 스트림이 중지되고 KikuLink가 완전히 종료됩니다.",
   "ui.processes.quit_confirm_title": "KikuLink를 종료할까요?",

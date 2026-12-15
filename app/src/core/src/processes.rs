@@ -156,6 +156,31 @@ pub(crate) struct ClassifyCtx {
     pub instance_suffix: String,
 }
 
+/// The window processes (kikulink.exe) in one raw snapshot: whether one is
+/// live, and its executable directories and logon sessions. Distinguishes an
+/// adopted island (see `classify_process`) from a leftover pill.
+struct UiPresence {
+    live: bool,
+    dirs: Vec<String>,
+    sessions: Vec<u32>,
+}
+
+impl UiPresence {
+    fn from_snapshot(raw: &[ProcessDetails]) -> UiPresence {
+        let mut presence = UiPresence { live: false, dirs: Vec::new(), sessions: Vec::new() };
+        for p in raw.iter().filter(|p| p.exe.eq_ignore_ascii_case("kikulink.exe")) {
+            presence.live = true;
+            if let Some(dir) = p.image_path.as_deref().and_then(|path| std::path::Path::new(path).parent()) {
+                presence.dirs.push(dir.to_string_lossy().into_owned());
+            }
+            if let Some(session) = p.session_id {
+                presence.sessions.push(session);
+            }
+        }
+        presence
+    }
+}
+
 impl ProcessTracker {
     /// Captures a live [`AppProcessesReport`] across all KikuLink processes.
     pub fn inspect(&self, state: &CoreState) -> AppProcessesReport {
@@ -203,6 +228,10 @@ impl ProcessTracker {
         let mut total_cpu = 0.0f64;
         let mut orphan_count = 0u32;
 
+        // The window process' presence in this snapshot, for telling an
+        // adopted island from a leftover pill (see UiPresence)
+        let ui = UiPresence::from_snapshot(&raw);
+
         let mut processes: Vec<AppProcessInfo> = raw
             .into_iter()
             .map(|p| {
@@ -221,7 +250,7 @@ impl ProcessTracker {
                 if let Some(cpu) = cpu_percent {
                     total_cpu += cpu;
                 }
-                let info = to_app_process_info(p, cpu_percent, now_unix_ms, &live_pids, ctx);
+                let info = to_app_process_info(p, cpu_percent, now_unix_ms, &live_pids, ctx, &ui);
                 if info.is_orphan {
                     orphan_count = orphan_count.saturating_add(1);
                 }
@@ -341,11 +370,13 @@ fn to_app_process_info(
     now_unix_ms: u64,
     live_pids: &HashSet<u32>,
     ctx: &ClassifyCtx,
+    ui: &UiPresence,
 ) -> AppProcessInfo {
-    let class = classify_process(&raw, live_pids, ctx);
+    let class = classify_process(&raw, live_pids, ctx, ui);
     let summary = args_summary(&raw.exe, raw.command_line.as_deref());
     let uptime_secs = raw.created_unix_ms.map(|c| now_unix_ms.saturating_sub(c) / 1000);
     let power_throttling_disabled = raw.power_throttling.map(|(c, s)| win_sys::qos::is_throttling_disabled(c, s));
+    let power_throttling_eco_qos = raw.power_throttling.map(|(c, s)| win_sys::qos::is_throttling_forced(c, s));
     AppProcessInfo {
         pid: raw.pid,
         parent_pid: raw.parent_pid,
@@ -366,12 +397,18 @@ fn to_app_process_info(
         uptime_secs,
         priority: raw.priority.map(from_win_priority),
         power_throttling_disabled,
+        power_throttling_eco_qos,
         image_path: raw.image_path,
         args_summary: summary,
     }
 }
 
-fn classify_process(raw: &ProcessDetails, live_pids: &HashSet<u32>, ctx: &ClassifyCtx) -> Classification {
+fn classify_process(
+    raw: &ProcessDetails,
+    live_pids: &HashSet<u32>,
+    ctx: &ClassifyCtx,
+    ui: &UiPresence,
+) -> Classification {
     let cmd = raw.command_line.as_deref();
     if raw.pid == ctx.core_pid {
         return Classification {
@@ -407,18 +444,34 @@ fn classify_process(raw: &ProcessDetails, live_pids: &HashSet<u32>, ctx: &Classi
         };
     }
     if raw.exe.eq_ignore_ascii_case("kikulink-island.exe") {
-        // The island is the window process' child (it watches that pid and
-        // ends with it): while its parent lives it is a managed process,
-        // restarted from the Processes screen instead of terminated (the
-        // window starts it again at once); without one it is a leftover
-        // pill to clean up like any other orphan
+        // The island is spawned detached by the window process (no --parent:
+        // its life follows its own core connection, and the next window
+        // launch adopts the running one beside its executable in its logon
+        // session — ui::island_supervisor). Its OS parent is that long-gone
+        // first spawner, so a dead parent alone does not make it a leftover:
+        // it is managed while this install's window process lives in its
+        // session (beside that window's executable), or while no window
+        // process is up at all in a user session (left running on exit for
+        // the next launch to adopt). Only an island of another session or
+        // of another install's folder is a leftover pill to clean up.
         let parent_alive = live_pids.contains(&raw.parent_pid);
+        let same_session = raw.session_id.is_some_and(|s| ui.sessions.contains(&s));
+        let same_dir = raw.image_path.as_deref().is_some_and(|path| {
+            std::path::Path::new(path)
+                .parent()
+                .is_some_and(|d| ui.dirs.iter().any(|dir| d.to_string_lossy().eq_ignore_ascii_case(dir)))
+        });
+        let adopted = same_session && (ui.dirs.is_empty() || same_dir);
+        let left_running = !ui.live && raw.session_id.is_some_and(|s| s != 0);
+        let managed = parent_alive || adopted || left_running;
         return Classification {
-            role: if parent_alive { ProcessRole::Island } else { ProcessRole::Orphan },
+            role: if managed { ProcessRole::Island } else { ProcessRole::Orphan },
             is_primary: false,
-            is_orphan: !parent_alive,
-            can_terminate: !parent_alive,
-            can_restart: parent_alive,
+            is_orphan: !managed,
+            can_terminate: !managed,
+            // Restarting goes through the window process' supervisor, so it
+            // needs a live window process to do it
+            can_restart: managed && ui.live,
             worker_id: None,
             adapter_id: None,
         };
@@ -701,11 +754,15 @@ mod tests {
         let tracker = ProcessTracker::default();
         let report = tracker.build_report(Instant::now(), 1_700_000_060_000, raw, &ctx);
 
-        assert_eq!(report.orphan_count, 4);
+        assert_eq!(report.orphan_count, 3);
         let by_pid: HashMap<u32, AppProcessInfo> = report.processes.into_iter().map(|p| (p.pid, p)).collect();
 
         assert_eq!(by_pid[&100].role, ProcessRole::Core);
         assert!(by_pid[&100].is_primary && !by_pid[&100].can_terminate && by_pid[&100].can_restart);
+        // The fixture's (control, state) = (1, 0): throttling opted out of,
+        // EcoQoS not forced
+        assert_eq!(by_pid[&100].power_throttling_disabled, Some(true));
+        assert_eq!(by_pid[&100].power_throttling_eco_qos, Some(false));
         assert_eq!(by_pid[&101].role, ProcessRole::Ui);
         assert!(by_pid[&101].can_restart && !by_pid[&101].can_terminate);
 
@@ -724,11 +781,60 @@ mod tests {
         assert_eq!(by_pid[&205].role, ProcessRole::Orphan);
 
         // The island with its window process alive is managed (restarted,
-        // not terminated); without it, it is a leftover pill to clean up
+        // not terminated). So is the adopted one (207): spawned detached by
+        // an earlier window process, its OS parent is long gone, but the
+        // live window (101, same session and folder) adopted it.
         assert_eq!(by_pid[&206].role, ProcessRole::Island);
         assert!(!by_pid[&206].is_orphan && by_pid[&206].can_restart && !by_pid[&206].can_terminate);
-        assert_eq!(by_pid[&207].role, ProcessRole::Orphan);
-        assert!(by_pid[&207].is_orphan && by_pid[&207].can_terminate);
+        assert_eq!(by_pid[&207].role, ProcessRole::Island);
+        assert!(!by_pid[&207].is_orphan && by_pid[&207].can_restart && !by_pid[&207].can_terminate);
+    }
+
+    #[test]
+    fn an_adopted_island_is_managed_but_a_foreign_one_is_a_leftover() {
+        let ctx = base_ctx();
+        let mut raw = vec![
+            raw_proc(101, 100, "kikulink.exe", Some(r#""C:\Program Files\KikuLink\kikulink.exe""#)),
+            // Adopted: dead OS parent, this install's folder, window's session
+            raw_proc(300, 9999, "kikulink-island.exe", None),
+            // Another folder (a dev build's island): not this install's to adopt
+            raw_proc(301, 9999, "kikulink-island.exe", None),
+            // Another logon session: not this window's to adopt either
+            raw_proc(302, 9999, "kikulink-island.exe", None),
+        ];
+        raw[2].image_path = Some(r"C:\Dev\kikulink-island.exe".into());
+        raw[3].session_id = Some(2);
+        let tracker = ProcessTracker::default();
+        let report = tracker.build_report(Instant::now(), 1_700_000_060_000, raw, &ctx);
+        let by_pid: HashMap<u32, AppProcessInfo> = report.processes.into_iter().map(|p| (p.pid, p)).collect();
+
+        assert_eq!(by_pid[&300].role, ProcessRole::Island);
+        assert!(!by_pid[&300].is_orphan && by_pid[&300].can_restart && !by_pid[&300].can_terminate);
+        assert_eq!(by_pid[&301].role, ProcessRole::Orphan);
+        assert!(by_pid[&301].is_orphan && by_pid[&301].can_terminate && !by_pid[&301].can_restart);
+        assert_eq!(by_pid[&302].role, ProcessRole::Orphan);
+        assert!(by_pid[&302].is_orphan && by_pid[&302].can_terminate);
+
+        // No window process up (it quit and left the island running for the
+        // next launch): still managed in a user session, but restartable
+        // only through a window process, so not restartable from here. An
+        // island in session 0 is never ours.
+        let mut left = raw_proc(300, 9999, "kikulink-island.exe", None);
+        left.power_throttling = Some((1, 1));
+        let mut foreign = raw_proc(301, 9999, "kikulink-island.exe", None);
+        foreign.session_id = Some(0);
+        let tracker = ProcessTracker::default();
+        let report = tracker.build_report(Instant::now(), 1_700_000_060_000, vec![left, foreign], &ctx);
+        let by_pid: HashMap<u32, AppProcessInfo> = report.processes.into_iter().map(|p| (p.pid, p)).collect();
+
+        assert_eq!(by_pid[&300].role, ProcessRole::Island);
+        assert!(!by_pid[&300].is_orphan && !by_pid[&300].can_restart && !by_pid[&300].can_terminate);
+        // (1, 1): EcoQoS forced, not opted out — the third QoS state the
+        // Processes screen now shows as EcoQoS instead of Default
+        assert_eq!(by_pid[&300].power_throttling_disabled, Some(false));
+        assert_eq!(by_pid[&300].power_throttling_eco_qos, Some(true));
+        assert_eq!(by_pid[&301].role, ProcessRole::Orphan);
+        assert!(by_pid[&301].is_orphan && by_pid[&301].can_terminate);
     }
 
     #[test]

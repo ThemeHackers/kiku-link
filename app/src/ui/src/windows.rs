@@ -364,16 +364,22 @@ pub fn start_idle_exit(cx: &mut App) {
         let mut trimmed = false;
         loop {
             cx.background_executor().timer(Duration::from_secs(5)).await;
-            let (busy, timeout) = cx.update(|cx| {
+            let (busy, timeout, (disable_throttling, hidden)) = cx.update(|cx| {
+                let hidden = none_shown(cx);
                 // A downloaded update waits in this process for the stream to end
-                let busy = !none_shown(cx) || crate::host::backend(cx).is_some_and(|h| h.update_busy());
-                let timeout = app::try_core(cx)
-                    .and_then(|c| c.read(cx).snap().map(|s| s.settings.ui_idle_exit_minutes))
-                    .map_or(Some(HIDDEN_EXIT_AFTER), |mins| {
-                        (mins > 0).then(|| Duration::from_secs(u64::from(mins) * 60))
-                    });
-                (busy, timeout)
+                let busy = !hidden || crate::host::backend(cx).is_some_and(|h| h.update_busy());
+                let settings = app::try_core(cx).and_then(|c| {
+                    c.read(cx).snap().map(|s| (s.settings.ui_idle_exit_minutes, s.settings.disable_power_throttling))
+                });
+                let timeout = settings.map_or(Some(HIDDEN_EXIT_AFTER), |(mins, _)| {
+                    (mins > 0).then(|| Duration::from_secs(u64::from(mins) * 60))
+                });
+                let disable_throttling = settings.is_none_or(|(_, disable)| disable);
+                (busy, timeout, (disable_throttling, hidden))
             });
+            // EcoQoS only while hidden (and only under the Lite tuning);
+            // a visible window always runs at the OS default again
+            app::sync_hidden_qos(disable_throttling, hidden);
             if busy {
                 hidden_since = None;
                 trimmed = false;

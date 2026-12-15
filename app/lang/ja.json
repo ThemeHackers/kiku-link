@@ -2609,6 +2609,7 @@
   "ui.processes.protected": "保護対象",
   "ui.processes.qos_default": "既定",
   "ui.processes.qos_off": "無効",
+  "ui.processes.qos_eco": "EcoQoS",
   "ui.processes.quit_btn": "KikuLink を終了",
   "ui.processes.quit_confirm_body": "Bluetooth 音声ストリームはすべて停止し、KikuLink が完全に終了します。",
   "ui.processes.quit_confirm_title": "KikuLink を終了しますか？",

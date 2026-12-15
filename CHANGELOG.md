@@ -63,6 +63,11 @@ actually change.
   app codec hint) no longer show on Home; the hints remain where they
   belong (Diagnostics, the codec badge's warning). Actual errors and
   missing-firmware notices are unchanged.
+- **Processes screen and tuning correctness**: an adopted Island (spawned
+  detached, taken over by the next window launch) is no longer reported
+  as an orphan to clean up; the EcoQoS column now distinguishes forced
+  EcoQoS from the OS default; and the window process takes EcoQoS only
+  while hidden under the Lite tuning, not while it is on screen.
 
 ### Convenience
 

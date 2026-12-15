@@ -9,4 +9,10 @@ export type AppProcessInfo = { pid: number, parent_pid: number, exe_name: string
 /**
  * Whether Windows Power Throttling (EcoQoS) is disabled for this process
  */
-power_throttling_disabled?: boolean | null, image_path?: string | null, args_summary?: string | null, };
+power_throttling_disabled?: boolean | null, 
+/**
+ * Whether EcoQoS execution-speed throttling is forced for this process
+ * (distinct from both disabled above and the OS default: the island
+ * folded, or this window hidden under the Lite tuning)
+ */
+power_throttling_eco_qos?: boolean | null, image_path?: string | null, args_summary?: string | null, };

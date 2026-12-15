@@ -2609,6 +2609,7 @@
   "ui.processes.protected": "受保護",
   "ui.processes.qos_default": "預設",
   "ui.processes.qos_off": "關閉",
+  "ui.processes.qos_eco": "EcoQoS",
   "ui.processes.quit_btn": "結束 KikuLink",
   "ui.processes.quit_confirm_body": "所有藍牙音訊串流將會停止，KikuLink 將完全結束。",
   "ui.processes.quit_confirm_title": "確定要結束 KikuLink 嗎？",

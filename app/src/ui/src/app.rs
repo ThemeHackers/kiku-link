@@ -1,6 +1,7 @@
 //! What every screen reaches: the core store, navigation and the transient
 //! notice line.
 
+use std::sync::Mutex;
 use std::time::Duration;
 
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, Global, SharedString, Task, WeakEntity};
@@ -193,13 +194,15 @@ pub fn init(core: Entity<Core>, cx: &mut App) {
 }
 
 /// This process' own scheduling/power tuning, from the shared settings: the
-/// priority class applies as picked, and the power-throttling opt-out is the
-/// audio core's (it keeps Bluetooth glitch-free); the window process instead
-/// takes Windows' default when throttling stays enabled, and EcoQoS when the
-/// user turned the opt-out off (the Lite preset), so a hidden window costs
-/// almost no CPU. The core applies the same settings to itself and its
-/// workers; the island follows the priority (its EcoQoS is visibility-driven).
-fn apply_self_tuning(priority: ipc::ProcessPriority, disable_power_throttling: bool) {
+/// priority class applies as picked. The power-throttling opt-out is the
+/// audio core's (it keeps Bluetooth glitch-free); this window process never
+/// opts out, and takes EcoQoS only while no window shows and the user turned
+/// the opt-out off (the Lite preset), so a hidden window costs almost no
+/// CPU without making the visible one sluggish ([`sync_hidden_qos`], driven
+/// by the idle-exit loop). The core applies the same settings to itself and
+/// its workers; the island follows the priority (its EcoQoS is likewise
+/// visibility-driven).
+fn apply_self_tuning(priority: ipc::ProcessPriority, _disable_power_throttling: bool) {
     let class = match priority {
         ipc::ProcessPriority::BelowNormal => win_sys::process::PriorityClass::BelowNormal,
         ipc::ProcessPriority::Normal => win_sys::process::PriorityClass::Normal,
@@ -209,13 +212,34 @@ fn apply_self_tuning(priority: ipc::ProcessPriority, disable_power_throttling: b
     if let Err(e) = win_sys::process::set_current_priority(class) {
         tracing::warn!("[ui] process priority: {e}");
     }
-    let qos = if disable_power_throttling {
-        win_sys::qos::restore_default_throttling()
-    } else {
-        win_sys::qos::enable_eco_qos()
-    };
-    if let Err(e) = qos {
+    // Back to the OS default for now; sync_hidden_qos re-applies EcoQoS
+    // within one idle-exit tick if the windows are hidden and the Lite
+    // tuning (opt-out off) asks for it
+    if let Err(e) = win_sys::qos::restore_default_throttling() {
         tracing::debug!("[ui] power throttling: {e}");
+    }
+    *HIDDEN_QOS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The EcoQoS state last applied for the hidden state, so the idle-exit
+/// loop's ticks do not re-issue the same SetProcessInformation every 5 s
+static HIDDEN_QOS: Mutex<Option<bool>> = Mutex::new(None);
+
+/// EcoQoS for this process while no window shows, under the Lite tuning
+/// (the shared opt-out turned off); the OS default otherwise. Called from
+/// the idle-exit loop, which already tracks whether any window shows.
+pub fn sync_hidden_qos(disable_power_throttling: bool, hidden: bool) {
+    let want_eco = !disable_power_throttling && hidden;
+    {
+        let last = HIDDEN_QOS.lock().unwrap_or_else(|e| e.into_inner());
+        if *last == Some(want_eco) {
+            return;
+        }
+    }
+    let res = if want_eco { win_sys::qos::enable_eco_qos() } else { win_sys::qos::restore_default_throttling() };
+    match res {
+        Ok(()) => *HIDDEN_QOS.lock().unwrap_or_else(|e| e.into_inner()) = Some(want_eco),
+        Err(e) => tracing::debug!("[ui] power throttling: {e}"),
     }
 }
 

@@ -2609,6 +2609,7 @@
   "ui.processes.protected": "Protegido",
   "ui.processes.qos_default": "Predeterminado",
   "ui.processes.qos_off": "Desactivado",
+  "ui.processes.qos_eco": "EcoQoS",
   "ui.processes.quit_btn": "Salir de KikuLink",
   "ui.processes.quit_confirm_body": "Se detendrá el audio Bluetooth y KikuLink se cerrará por completo.",
   "ui.processes.quit_confirm_title": "¿Salir de KikuLink?",

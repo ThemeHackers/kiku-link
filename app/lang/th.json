@@ -2370,6 +2370,7 @@
   "ui.processes.protected": "ถูกป้องกัน",
   "ui.processes.qos_default": "ค่าเริ่มต้น",
   "ui.processes.qos_off": "ปิด",
+  "ui.processes.qos_eco": "EcoQoS",
   "ui.processes.quit_btn": "ออกจาก KikuLink",
   "ui.processes.quit_confirm_body": "การสตรีมเสียง Bluetooth ทั้งหมดจะหยุดและ KikuLink จะปิดการทำงานทั้งหมด",
   "ui.processes.quit_confirm_title": "ออกจาก KikuLink หรือไม่?",

@@ -2609,6 +2609,7 @@
   "ui.processes.protected": "Korumalı",
   "ui.processes.qos_default": "Varsayılan",
   "ui.processes.qos_off": "Kapalı",
+  "ui.processes.qos_eco": "EcoQoS",
   "ui.processes.quit_btn": "KikuLink'ten Çık",
   "ui.processes.quit_confirm_body": "Tüm Bluetooth ses akışları durdurulacak ve KikuLink tamamen kapanacaktır.",
   "ui.processes.quit_confirm_title": "KikuLink'ten çıkılsın mı?",
