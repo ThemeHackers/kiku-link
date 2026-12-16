@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(off.bands.len(), 1);
         assert_eq!(shown_bands(&off).len(), 1);
         let c = eq_controls(&off, true, Some(0));
-        assert!(!c.active && !c.add && !c.reset && !c.export && !c.point_pick && !c.delete);
+        assert!(!c.active && !c.add && !c.reset && !c.import && !c.export && !c.point_pick && !c.delete);
         // No profile to save it in: the switch too
         assert!(!eq_controls(&eq, false, None).toggle);
     }
@@ -548,6 +548,8 @@ mod tests {
     #[test]
     fn exports_its_points_for_equalizer_apo() {
         assert!(!eq_controls(&on(vec![]), true, None).export);
+        // Import replaces the points, so it needs none
+        assert!(eq_controls(&on(vec![]), true, None).import);
         let (bands, _) = add_point(&[]).unwrap();
         assert!(eq_controls(&on(bands.clone()), true, None).export);
         assert_eq!(EXPORT_NAME, "KikuLink EQ.txt");

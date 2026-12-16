@@ -1918,6 +1918,8 @@
   "eq.import": "นำเข้า",
   "eq.import_failed": "ไม่สามารถเปิดไฟล์ได้: %s",
   "eq.import_no_filters": "ไม่พบค่าฟิลเตอร์ Equalizer APO / AutoEq ที่เปิดใช้งานในไฟล์นี้",
+  "eq.import_none": "ไฟล์นี้ไม่มีฟิลเตอร์อีควอไลเซอร์",
+  "eq.import_changed": "ฟิลเตอร์บางรายการในไฟล์ถูกข้ามหรือถูกปรับค่า",
   "eq.preset.custom": "กำหนดเอง (Custom)",
   "eq.preset.flat": "มาตรฐาน (Flat)",
   "eq.preset.bass_boost": "เพิ่มเบส (Bass Boost)",
