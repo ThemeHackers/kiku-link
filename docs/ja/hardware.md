@@ -70,6 +70,8 @@ KikuLink が内蔵アダプターを使っている間は、Windows の Bluetoot
 | EDIFIER W820NB（デュアルゴールドラベル） | CSR8510 A10 | ✅ SBC · ❓ LDAC | LDAC の修正は未確認 | 1.0.16 | [#32](https://github.com/ThemeHackers/kiku-link/issues/32) |
 | ROSESELSA Ceramics Ultra | UGREEN Bluetooth 5.4 / 6.0 | ✅ LDAC · ⚠️ LHDC V5 · ✅ AAC · ✅ SBC | 最も安定していたのは LDAC。LHDC V5 はランダムに途切れることがある | 2.0.1 | [#11](https://github.com/ThemeHackers/kiku-link/issues/11#issuecomment-6563908711) |
 | FiiO LC-BT2 | 不明 | ✅ aptX HD · ✅ aptX Low Latency | | 3.1.6 | [#867](https://github.com/ThemeHackers/kiku-link/issues/867#issuecomment-7674402713) |
+| Creative Aurvana Ace 2 | Edimax Bluetooth 5.4 Nano | ✅ aptX Adaptive · ✅ LE Audio · ✅ ゲームモード（48 kHz、6.25 ms、1 チャンネルあたり 138 kbps） | ノイズコントロールも動作。短時間しか試していない | 3.1.7-beta.2 | [#936](https://github.com/ThemeHackers/kiku-link/issues/936) |
+| Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ ゲームモード | ゲームモードを選んでも、通常の 10 ms フレームで接続される。短時間しか試していない | 3.1.7-beta.2 | [#936](https://github.com/ThemeHackers/kiku-link/issues/936) |
 
 ## まだ検証していないもの {#not-verified-yet}
 

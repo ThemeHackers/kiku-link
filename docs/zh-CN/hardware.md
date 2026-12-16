@@ -70,6 +70,8 @@ KikuLink 使用内置适配器期间，Windows 没有蓝牙可用。Qualcomm 适
 | EDIFIER W820NB（双金标版） | CSR8510 A10 | ✅ SBC · ❓ LDAC | LDAC 的修复尚未确认 | 1.0.16 | [#32](https://github.com/ThemeHackers/kiku-link/issues/32) |
 | ROSESELSA Ceramics Ultra | UGREEN Bluetooth 5.4 / 6.0 | ✅ LDAC · ⚠️ LHDC V5 · ✅ AAC · ✅ SBC | LDAC 最稳定。LHDC V5 可能随机断音 | 2.0.1 | [#11](https://github.com/ThemeHackers/kiku-link/issues/11#issuecomment-6563908711) |
 | FiiO LC-BT2 | 未提供 | ✅ aptX HD · ✅ aptX Low Latency | | 3.1.6 | [#867](https://github.com/ThemeHackers/kiku-link/issues/867#issuecomment-7674402713) |
+| Creative Aurvana Ace 2 | Edimax Bluetooth 5.4 Nano | ✅ aptX Adaptive · ✅ LE Audio · ✅ 游戏模式（48 kHz，6.25 ms，每声道 138 kbps） | 噪声控制可用。仅做了短时间测试 | 3.1.7-beta.2 | [#936](https://github.com/ThemeHackers/kiku-link/issues/936) |
+| Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ 游戏模式 | 选择游戏模式时，耳机仍以普通的 10 ms 帧连接。仅做了短时间测试 | 3.1.7-beta.2 | [#936](https://github.com/ThemeHackers/kiku-link/issues/936) |
 
 ## 尚未验证
 

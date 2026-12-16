@@ -70,6 +70,8 @@ Solange KikuLink einen eingebauten Adapter verwendet, hat Windows kein Bluetooth
 | EDIFIER W820NB (Dual Gold Label) | CSR8510 A10 | ✅ SBC · ❓ LDAC | LDAC-Korrektur noch nicht bestätigt | 1.0.16 | [#32](https://github.com/ThemeHackers/kiku-link/issues/32) |
 | ROSESELSA Ceramics Ultra | UGREEN Bluetooth 5.4 / 6.0 | ✅ LDAC · ⚠️ LHDC V5 · ✅ AAC · ✅ SBC | LDAC lief am stabilsten. LHDC V5 kann sporadisch aussetzen | 2.0.1 | [#11](https://github.com/ThemeHackers/kiku-link/issues/11#issuecomment-6563908711) |
 | FiiO LC-BT2 | Nicht angegeben | ✅ aptX HD · ✅ aptX Low Latency | | 3.1.6 | [#867](https://github.com/ThemeHackers/kiku-link/issues/867#issuecomment-7674402713) |
+| Creative Aurvana Ace 2 | Edimax Bluetooth 5.4 Nano | ✅ aptX Adaptive · ✅ LE Audio · ✅ Spielmodus (48 kHz, 6,25 ms, 138 kbps pro Kanal) | Geräuschkontrolle funktioniert. Nur kurz getestet | 3.1.7-beta.2 | [#936](https://github.com/ThemeHackers/kiku-link/issues/936) |
+| Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ Spielmodus | Bei gewähltem Spielmodus verbinden sich die Ohrhörer mit normalen 10-ms-Frames. Nur kurz getestet | 3.1.7-beta.2 | [#936](https://github.com/ThemeHackers/kiku-link/issues/936) |
 
 ## Noch nicht geprüft
 

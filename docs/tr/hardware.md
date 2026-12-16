@@ -70,6 +70,8 @@ KikuLink yerleşik bir bağdaştırıcıyı kullanırken Windows'ta Bluetooth ku
 | EDIFIER W820NB (çift altın etiketli) | CSR8510 A10 | ✅ SBC · ❓ LDAC | LDAC düzeltmesi henüz doğrulanmadı | 1.0.16 | [#32](https://github.com/ThemeHackers/kiku-link/issues/32) |
 | ROSESELSA Ceramics Ultra | UGREEN Bluetooth 5.4 / 6.0 | ✅ LDAC · ⚠️ LHDC V5 · ✅ AAC · ✅ SBC | En kararlı codec LDAC oldu. LHDC V5'te rastgele ses kesintileri olabilir | 2.0.1 | [#11](https://github.com/ThemeHackers/kiku-link/issues/11#issuecomment-6563908711) |
 | FiiO LC-BT2 | Belirtilmedi | ✅ aptX HD · ✅ aptX Low Latency | | 3.1.6 | [#867](https://github.com/ThemeHackers/kiku-link/issues/867#issuecomment-7674402713) |
+| Creative Aurvana Ace 2 | Edimax Bluetooth 5.4 Nano | ✅ aptX Adaptive · ✅ LE Audio · ✅ Oyun modu (48 kHz, 6,25 ms, kanal başına 138 kbps) | Gürültü denetimi çalışıyor. Yalnızca kısa süreliğine denendi | 3.1.7-beta.2 | [#936](https://github.com/ThemeHackers/kiku-link/issues/936) |
+| Creative Aurvana Ace Mimi | Edimax Bluetooth 5.4 Nano | ✅ LE Audio · ❌ Oyun modu | Oyun modu seçiliyken kulaklık normal 10 ms çerçevelerle bağlanır. Yalnızca kısa süreliğine denendi | 3.1.7-beta.2 | [#936](https://github.com/ThemeHackers/kiku-link/issues/936) |
 
 ## Henüz doğrulanmayanlar
 
