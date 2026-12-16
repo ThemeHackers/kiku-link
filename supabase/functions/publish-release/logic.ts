@@ -329,6 +329,196 @@ export async function hmacSha256(secret: string, message: string): Promise<Uint8
 }
 
 
+export const MAX_HASH_VERIFY_BYTES = 64 * 1024 * 1024;
+
+export interface MinisignTrustedFields {
+  file: string | null;
+  version: string | null;
+}
+
+export function signatureTrustedFields(signatureB64: string): MinisignTrustedFields | null {
+  let text: string;
+  try {
+    const raw = atob(signatureB64.trim());
+    const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+  const lines = text.split(/\r?\n/);
+  if (lines.length !== 4) return null;
+  if (!lines[0].startsWith("untrusted comment: ") || !lines[2].startsWith("trusted comment: ")) return null;
+  let file: string | null = null;
+  let version: string | null = null;
+  for (const field of lines[2].slice("trusted comment: ".length).split("\t")) {
+    if (field.startsWith("file:")) file = field.slice("file:".length);
+    else if (field.startsWith("version:")) version = field.slice("version:".length);
+  }
+  return { file, version };
+}
+
+function isSha256Hex(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-fA-F]{64}$/.test(value);
+}
+
+function isPositiveSafeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function optionalHashAndSizeError(entry: Record<string, unknown>, label: string): string | null {
+  if (entry.sha256 !== undefined && !isSha256Hex(entry.sha256)) {
+    return `${label} sha256 must be a sha256 hex digest`;
+  }
+  if (entry.size !== undefined && !isPositiveSafeInt(entry.size)) {
+    return `${label} size must be a positive integer`;
+  }
+  return null;
+}
+
+export function validateManifestPlatform(
+  platform: string,
+  info: unknown,
+  version: string,
+  publicBase: string,
+  tag: string,
+  expectedFiles: ReadonlySet<string>,
+): ValidationResult<{ setupFile: string }> {
+  if (!isPlainRecord(info)) {
+    return { ok: false, error: `platform ${platform} entry must be a JSON object` };
+  }
+  const setupFile = typeof info.url === "string" ? manifestPlatformFile(info.url, publicBase, tag) : null;
+  if (!setupFile) {
+    return { ok: false, error: `platform ${platform} url must be a single file under ${publicBase}/${tag}/` };
+  }
+  if (!expectedFiles.has(setupFile)) {
+    return { ok: false, error: `platform ${platform} points at ${setupFile}, which is not among the promoted files` };
+  }
+  if (!/-(?:win64|arm64)-setup\.exe$/.test(setupFile)) {
+    return { ok: false, error: `platform ${platform} url must name a setup.exe file` };
+  }
+  if (typeof info.signature !== "string" || info.signature.trim().length === 0) {
+    return { ok: false, error: `platform ${platform} has no signature` };
+  }
+  const fields = signatureTrustedFields(info.signature);
+  if (!fields) {
+    return { ok: false, error: `platform ${platform} signature is not a Tauri minisign signature` };
+  }
+  if (fields.file !== setupFile) {
+    return { ok: false, error: `platform ${platform} signature names ${fields.file ?? "no file"}, not ${setupFile}` };
+  }
+  if (!fields.version || !parseSemVer(fields.version) || compareSemVer(fields.version, version) !== 0) {
+    return { ok: false, error: `platform ${platform} signature names version ${fields.version ?? "none"}, not ${version}` };
+  }
+  const sigRaw = info.sig;
+  if (!isPlainRecord(sigRaw)) {
+    return { ok: false, error: `platform ${platform} has no sig entry for ${setupFile}.sig` };
+  }
+  const sigFile = typeof sigRaw.url === "string" ? manifestPlatformFile(sigRaw.url, publicBase, tag) : null;
+  if (sigFile !== `${setupFile}.sig`) {
+    return {
+      ok: false,
+      error: `platform ${platform} sig url must be the single file ${setupFile}.sig under ${publicBase}/${tag}/`,
+    };
+  }
+  if (!expectedFiles.has(sigFile)) {
+    return { ok: false, error: `platform ${platform} sig file ${sigFile} is not among the promoted files` };
+  }
+  if (sigRaw.size !== undefined && !isPositiveSafeInt(sigRaw.size)) {
+    return { ok: false, error: `platform ${platform} sig size must be a positive integer` };
+  }
+  const infoErr = optionalHashAndSizeError(info, `platform ${platform}`);
+  if (infoErr) return { ok: false, error: infoErr };
+  const portableRaw = info.portable;
+  if (portableRaw !== undefined) {
+    if (!isPlainRecord(portableRaw)) {
+      return { ok: false, error: `platform ${platform} portable entry must be a JSON object` };
+    }
+    const portableFile = typeof portableRaw.url === "string"
+      ? manifestPlatformFile(portableRaw.url, publicBase, tag)
+      : null;
+    if (!portableFile) {
+      return { ok: false, error: `platform ${platform} portable url must be a single file under ${publicBase}/${tag}/` };
+    }
+    if (!expectedFiles.has(portableFile)) {
+      return {
+        ok: false,
+        error: `platform ${platform} portable points at ${portableFile}, which is not among the promoted files`,
+      };
+    }
+    if (!/-(?:win64|arm64)-portable\.(?:7z|zip)$/.test(portableFile)) {
+      return { ok: false, error: `platform ${platform} portable url must name a portable archive` };
+    }
+    const portableErr = optionalHashAndSizeError(portableRaw, `platform ${platform} portable`);
+    if (portableErr) return { ok: false, error: portableErr };
+  }
+  return { ok: true, value: { setupFile } };
+}
+
+export async function readBodyLimited(req: Request, maxBytes: number): Promise<Uint8Array | null> {
+  const declared = req.headers.get("content-length");
+  if (declared !== null) {
+    const n = Number(declared);
+    if (Number.isFinite(n) && n > maxBytes) return null;
+  }
+  if (!req.body) return new Uint8Array(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+export interface NonceStorage {
+  upload(
+    path: string,
+    body: Uint8Array,
+    options: { upsert: boolean; contentType: string },
+  ): Promise<{ error: { message: string } | null }>;
+}
+
+export async function claimNonce(
+  storage: NonceStorage,
+  timestamp: string,
+  signature: string,
+): Promise<"ok" | "replay" | "unavailable"> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`${timestamp}.${signature}`),
+  );
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    const { error } = await storage.upload(`nonces/${hex}`, new Uint8Array(0), {
+      upsert: false,
+      contentType: "application/octet-stream",
+    });
+    if (!error) return "ok";
+    if (/exists/i.test(error.message)) return "replay";
+    console.error(`nonce store unavailable (${error.message}); refusing the request`);
+  } catch (e) {
+    console.error(`nonce store unavailable (${String(e)}); refusing the request`);
+  }
+  return "unavailable";
+}
+
 export async function verifySignedRequest(
   secret: string,
   timestampHeader: string | null,

@@ -2789,10 +2789,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     let keys = check.as_ref().is_some_and(|(k, _)| k.is_some());
     // KikuLink audit guard: never run vivo's write-capable game mode protocol
     // against earbuds the read-only iSUPER monitor protects
-    let vivo_isuper_protected = is_isuper_protected(
-        vendor::mode(vendor::ISUPER),
-        records.get(&host, req.device).is_some_and(vendor::isuper::lists_wuqi_service),
-    );
+    let vivo_isuper_protected = is_isuper_protected(vendor::mode(vendor::ISUPER), records.get(&host, req.device));
     let step = crate::le_gatt_check::step(due.is_some(), forced.is_some(), keys, || {
         !vivo_isuper_protected && vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::VIVO)
     });
@@ -2897,14 +2894,10 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     {
         for v in vendor::VENDORS.iter() {
             let Some(switch) = v.switch.as_ref().filter(|s| s.codecs.contains(&wanted)) else { continue };
-            if v.id == vendor::QCY {
-                let wuqi_sdp = records.get(&host, req.device).is_some_and(vendor::isuper::lists_wuqi_service);
-                if is_isuper_protected(vendor::mode(vendor::ISUPER), wuqi_sdp) {
-                    tracing::info!(
-                        "QCY: skipped codec switch because iSUPER read-only monitor protects these earbuds (wuqi_sdp={wuqi_sdp})"
-                    );
-                    continue;
-                }
+            if v.id == vendor::QCY && is_isuper_protected(vendor::mode(vendor::ISUPER), records.get(&host, req.device))
+            {
+                tracing::info!("QCY: skipped codec switch because iSUPER read-only monitor protects these earbuds");
+                continue;
             }
             if v.untested && !inner.developer() {
                 tracing::info!(
@@ -3449,11 +3442,8 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 list.push((control_pick(&host, &req, &mut records, kept.as_deref(), v), v.name, control));
             }
         }
-        let isuper_protected = !stopped()
-            && is_isuper_protected(
-                vendor::mode(vendor::ISUPER),
-                records.get(&host, req.device).is_some_and(vendor::isuper::lists_wuqi_service),
-            );
+        let isuper_protected =
+            !stopped() && is_isuper_protected(vendor::mode(vendor::ISUPER), records.get(&host, req.device));
         let probed = if isuper_protected {
             0
         } else {
@@ -3489,11 +3479,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         // The monitor needs the LE core (scan/GATT), not LE Audio streaming:
         // an adapter without isochronous channels runs it GATT-only
         let le_ok = host.le_gatt_ready();
-        let mode_ok = match isuper_mode {
-            vendor::Mode::Never => false,
-            vendor::Mode::Always => true,
-            vendor::Mode::Auto => !has_device_id || wuqi_sdp,
-        };
+        let mode_ok = is_isuper_protected(isuper_mode, recs);
         let active = !other_vendor && !airpods && le_ok && mode_ok;
         if active {
             tracing::info!(
@@ -4311,15 +4297,10 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     }
 }
 
-/// Whether KikuLink's strictly read-only iSUPER monitor protects these earbuds
-/// from upstream `qcy.rs` codec-switch writes (both share company ID `0x521C`
-/// and GATT service `0xA001`).
-fn is_isuper_protected(isuper_mode: vendor::Mode, wuqi_sdp: bool) -> bool {
-    match isuper_mode {
-        vendor::Mode::Never => false,
-        vendor::Mode::Always => true,
-        vendor::Mode::Auto => wuqi_sdp,
-    }
+/// KikuLink fork guard: whether the read-only iSUPER protection applies to a
+/// device with `records` in `isuper_mode` ([`vendor::isuper::protects`])
+fn is_isuper_protected(isuper_mode: vendor::Mode, records: Option<&[bt_host::SdpRecord]>) -> bool {
+    vendor::isuper::protects(isuper_mode, records)
 }
 
 #[cfg(test)]
@@ -4722,16 +4703,6 @@ mod tests {
                 .unwrap()
                 .developer_codecs
         );
-    }
-
-    #[test]
-    fn qcy_codec_switch_respects_isuper_read_only_protection() {
-        assert!(is_isuper_protected(vendor::Mode::Always, false));
-        assert!(is_isuper_protected(vendor::Mode::Always, true));
-        assert!(!is_isuper_protected(vendor::Mode::Never, false));
-        assert!(!is_isuper_protected(vendor::Mode::Never, true));
-        assert!(is_isuper_protected(vendor::Mode::Auto, true));
-        assert!(!is_isuper_protected(vendor::Mode::Auto, false));
     }
 
     #[test]

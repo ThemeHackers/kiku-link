@@ -2,22 +2,25 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js";
 import {
   ALL_CHANNELS,
   MANIFEST_PLATFORMS,
+  MAX_HASH_VERIFY_BYTES,
   MAX_PRUNE_KEEP,
   type ReleaseIndexEntry,
   cacheControlSecondsForFile,
   channelsForVersion,
+  claimNonce,
   compareSemVer,
   contentTypeForFile,
   isPrerelease,
   isReleaseTag,
-  manifestPlatformFile,
   parseExpectedBinding,
   parseSemVer,
   primaryChannelForVersion,
+  readBodyLimited,
   releaseTagsFromListing,
   sanitizeNotes,
   selectTagsToDelete,
   sortReleaseIndexEntries,
+  validateManifestPlatform,
   validateReleaseFileList,
   validateVersionAndTag,
   verifySignedRequest,
@@ -26,7 +29,6 @@ import {
 const DEFAULT_BUCKET = "kikulink-releases";
 const RELEASE_INDEX_PATH = "channels/releases.json";
 const MAX_BODY_BYTES = 65_536;
-const HASH_VERIFY_MAX_BYTES = 2 * 1024 * 1024;
 const CHANNEL_CACHE_SECONDS = "60";
 const REMOVE_BATCH_SIZE = 100;
 
@@ -51,7 +53,7 @@ interface LatestManifest {
   version?: unknown;
   pub_date?: unknown;
   notes?: unknown;
-  platforms?: Record<string, { url?: unknown; signature?: unknown }>;
+  platforms?: Record<string, unknown>;
 }
 
 const textEncoder = new TextEncoder();
@@ -151,26 +153,13 @@ async function validateLatestManifest(
     return jsonResponse({ error: `${tag}/latest.json has no platform entries` }, 400);
   }
 
-  const expectedPrefix = `${publicBase}/${tag}/`;
   for (const [plat, info] of entries) {
     if (!(MANIFEST_PLATFORMS as readonly string[]).includes(plat)) {
       return jsonResponse({ error: `${tag}/latest.json platform ${plat} is not a known Windows platform` }, 400);
     }
-    const file = typeof info?.url === "string" ? manifestPlatformFile(info.url, publicBase, tag) : null;
-    if (!file) {
-      return jsonResponse(
-        { error: `${tag}/latest.json platform ${plat} url must be a single file under ${expectedPrefix}` },
-        400,
-      );
-    }
-    if (!expectedFiles.has(file)) {
-      return jsonResponse(
-        { error: `${tag}/latest.json platform ${plat} points at ${file}, which is not among the promoted files` },
-        400,
-      );
-    }
-    if (typeof info?.signature !== "string" || info.signature.trim().length === 0) {
-      return jsonResponse({ error: `${tag}/latest.json platform ${plat} has no signature` }, 400);
+    const valid = validateManifestPlatform(plat, info, version, publicBase, tag, expectedFiles);
+    if (!valid.ok) {
+      return jsonResponse({ error: `${tag}/latest.json ${valid.error}` }, 400);
     }
   }
   return null;
@@ -298,14 +287,24 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
 
   const mismatched: string[] = [];
   for (const name of expectedFiles) {
-    const listedSize = (byName.get(name)?.metadata as { size?: unknown } | undefined)?.size;
-    if (typeof listedSize === "number" && listedSize !== binding.value.sizes.get(name)) {
-      mismatched.push(`${name} (size)`);
-    }
-  }
-  for (const name of expectedFiles) {
     const expectedSize = binding.value.sizes.get(name) ?? 0;
-    if (expectedSize > HASH_VERIFY_MAX_BYTES) continue;
+    const listedSize = (byName.get(name)?.metadata as { size?: unknown } | undefined)?.size;
+    if (typeof listedSize !== "number") {
+      mismatched.push(`${name} (size unknown)`);
+      continue;
+    }
+    if (listedSize !== expectedSize) {
+      mismatched.push(`${name} (size)`);
+      continue;
+    }
+    if (expectedSize > MAX_HASH_VERIFY_BYTES) {
+      return jsonResponse(
+        {
+          error: `Cannot verify ${name}: ${expectedSize} bytes exceeds the ${MAX_HASH_VERIFY_BYTES}-byte hash limit`,
+        },
+        413,
+      );
+    }
     const { data: blob, error: dlErr } = await ctx.storage.download(`${ctx.tag}/${name}`);
     if (dlErr || !blob) {
       return jsonResponse(
@@ -491,19 +490,6 @@ async function handlePrune(ctx: ActionContext, payload: Record<string, unknown>)
   });
 }
 
-async function claimNonce(storage: StorageBucket, timestamp: string, signature: string): Promise<boolean> {
-  const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(`${timestamp}.${signature}`));
-  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-  const { error } = await storage.upload(`nonces/${hex}`, new Uint8Array(0), {
-    upsert: false,
-    contentType: "application/octet-stream",
-  });
-  if (!error) return true;
-  if (/exists/i.test(error.message)) return false;
-  console.warn(`nonce store unavailable (${error.message}); continuing without replay protection`);
-  return true;
-}
-
 async function cleanupNonces(storage: StorageBucket): Promise<void> {
   try {
     const { data } = await storage.list("nonces", { limit: 1000 });
@@ -527,10 +513,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse({ error: "Supabase server environment is not configured" }, 500);
   }
 
-  const rawBody = await req.text();
-  if (rawBody.length > MAX_BODY_BYTES) {
+  const rawBytes = await readBodyLimited(req, MAX_BODY_BYTES);
+  if (!rawBytes) {
     return jsonResponse({ error: "Payload too large" }, 413);
   }
+  const rawBody = new TextDecoder().decode(rawBytes);
 
   const tsHeader = req.headers.get("x-publish-timestamp");
   const sigHeader = req.headers.get("x-publish-signature");
@@ -564,8 +551,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     tag: vt.value.tag,
   };
 
-  if (!(await claimNonce(ctx.storage, tsHeader ?? "", sigHeader ?? ""))) {
+  const nonce = await claimNonce(ctx.storage, tsHeader ?? "", sigHeader ?? "");
+  if (nonce === "replay") {
     return jsonResponse({ error: "This signed request was already processed (replay refused)" }, 401);
+  }
+  if (nonce === "unavailable") {
+    return jsonResponse({ error: "Replay protection is unavailable; try again" }, 503);
   }
   await cleanupNonces(ctx.storage);
 

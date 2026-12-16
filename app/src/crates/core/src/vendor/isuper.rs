@@ -66,6 +66,19 @@ pub fn lists_wuqi_service(records: &[bt_host::SdpRecord]) -> bool {
     records.iter().flat_map(|r| &r.classes).any(|c| c.eq_ignore_ascii_case(WUQI_SDP_SERVICE))
 }
 
+/// Whether the read-only iSUPER protection applies in `mode` to earbuds with
+/// `records`. Always: yes; Never: no. Auto: when the records list Wuqi's
+/// `00007033` service, or when they name no Classic Device ID (iSUPER earbuds
+/// give none, so a missing record is not proof of another maker). `records`
+/// `None` (not read yet) counts as no Device ID.
+pub fn protects(mode: super::Mode, records: Option<&[bt_host::SdpRecord]>) -> bool {
+    match mode {
+        super::Mode::Never => false,
+        super::Mode::Always => true,
+        super::Mode::Auto => records.is_some_and(lists_wuqi_service) || records.and_then(bt_host::device_id).is_none(),
+    }
+}
+
 /// Manufacturer beacon company IDs used by QCY / Wuqi / iSUPER earbuds
 const COMPANY_IDS: [u16; 3] = [0x522C, 0x521C, 0x05D6];
 
@@ -1726,6 +1739,27 @@ mod tests {
         assert!(lists_wuqi_service(&[rec("00007033-0000-1000-8000-00805F9B34FB")]));
         assert!(lists_wuqi_service(&[rec(WUQI_SDP_SERVICE)]));
         assert!(!lists_wuqi_service(&[rec("0000110b-0000-1000-8000-00805f9b34fb")]));
+    }
+
+    #[test]
+    fn protection_follows_mode_service_and_device_id() {
+        let rec = |class: &str| bt_host::SdpRecord { classes: vec![class.into()], ..Default::default() };
+        let wuqi = [rec(WUQI_SDP_SERVICE)];
+        let no_id = [rec("0000110b-0000-1000-8000-00805f9b34fb")];
+        let own = [bt_host::SdpRecord {
+            device_id: Some(bt_host::DeviceId { source: 1, vendor: 0x076E, product: 1 }),
+            ..Default::default()
+        }];
+        // Always protects; Never does not
+        assert!(protects(super::super::Mode::Always, None));
+        assert!(protects(super::super::Mode::Always, Some(&no_id)));
+        assert!(!protects(super::super::Mode::Never, Some(&wuqi)));
+        // Auto: Wuqi's service, no Device ID, or records not read yet
+        assert!(protects(super::super::Mode::Auto, Some(&wuqi)));
+        assert!(protects(super::super::Mode::Auto, Some(&no_id)));
+        assert!(protects(super::super::Mode::Auto, None));
+        // Auto: another maker's Device ID without the service lets its protocol run
+        assert!(!protects(super::super::Mode::Auto, Some(&own)));
     }
 
     #[test]

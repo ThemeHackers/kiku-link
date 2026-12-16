@@ -932,9 +932,9 @@ fn hifi_cable(devices: &[audio_capture::DeviceInfo]) -> Option<&audio_capture::D
 /// keys handed to Windows, logging, vendor protocols, the tools that show
 /// keys or install drivers, the shared radio), the chip, its firmware and
 /// radio settings, the receiver host, the PC audio link's role, PC sent to,
-/// address, port and microphone output (receiving lets paired PCs play
-/// into the headphones and take their microphone, sending takes this PC's
-/// audio off the machine).
+/// address, port, microphone output and microphone (receiving lets paired PCs
+/// play into the headphones and take their microphone, sending takes this
+/// PC's audio off the machine).
 /// Not the adapter to use (or the Auracast adapter): a choice among the
 /// adapters an administrator already gave to KikuLink. Not developer
 /// mode's overrides of the codec and the stream ([`stream_only_dev`]):
@@ -962,6 +962,7 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.pc_link.host != base.pc_link.host
         || m.pc_link.port != base.pc_link.port
         || m.pc_link.mic_output != base.pc_link.mic_output
+        || m.pc_link.mic != base.pc_link.mic
 }
 
 /// The settings of a reset (Settings > Reset settings, `settings.reset`):
@@ -5930,14 +5931,15 @@ impl CoreState {
         if kikulink_core::paths::service_mode() {
             return;
         }
-        let keys = self.service.settings().hotkeys.clone();
+        let settings = self.service.settings();
         let me = Arc::downgrade(self);
         let on_press: crate::hotkeys::OnPress = Arc::new(move |action| {
             if let Some(me) = me.upgrade() {
                 me.hotkey_pressed(action);
             }
         });
-        let failed = crate::hotkeys::apply(&keys, &on_press);
+        let island_key = settings.island_enabled.then_some(settings.island_hotkey.as_str());
+        let failed = crate::hotkeys::apply(&settings.hotkeys, island_key, &on_press);
         if self.with_snapshot(|s| s.hotkeys_failed != failed) {
             self.publish(Event::HotkeysFailed(failed));
         }
@@ -11492,27 +11494,26 @@ mod tests {
     }
 
     #[test]
-    fn the_pc_links_role_target_and_microphone_output_need_an_administrator() {
+    fn the_pc_links_role_target_microphone_and_microphone_output_need_an_administrator() {
         let base = CoreSettings { debug_mode: true, ..CoreSettings::default() };
         let ui = to_ipc_settings(&base);
         assert!(!admin_settings_change(&base, &ui));
         type Change = fn(&mut ipc::PcLinkSettings);
-        let changes: [(&str, Change); 5] = [
+        let changes: [(&str, Change); 6] = [
             ("role", |p| p.role = "receive".into()),
             ("send_to", |p| p.send_to = "ab".repeat(16)),
             ("host", |p| p.host = "10.0.0.2".into()),
             ("port", |p| p.port = 50_000),
             ("mic_output", |p| p.mic_output = r"C:\Windows\x.wav".into()),
+            // Turning the microphone on asks the receiving PC for its
+            // microphone: the link's data leaves the machine, as sending does
+            ("mic", |p| p.mic = true),
         ];
         for (name, change) in changes {
             let mut ui = to_ipc_settings(&base);
             change(&mut ui.pc_link);
             assert!(admin_settings_change(&base, &ui), "{name}");
         }
-        // The microphone on or off is the user's own
-        let mut ui = to_ipc_settings(&base);
-        ui.pc_link.mic = true;
-        assert!(!admin_settings_change(&base, &ui));
     }
 
     #[test]

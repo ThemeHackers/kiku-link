@@ -1,5 +1,6 @@
 import {
   channelsForVersion,
+  claimNonce,
   compareSemVer,
   contentTypeForFile,
   hmacSha256,
@@ -11,10 +12,13 @@ import {
   parseExpectedBinding,
   parseSemVer,
   primaryChannelForVersion,
+  readBodyLimited,
   releaseTagsFromListing,
   sanitizeNotes,
   selectTagsToDelete,
+  signatureTrustedFields,
   sortReleaseIndexEntries,
+  validateManifestPlatform,
   validateReleaseFileList,
   validateVersionAndTag,
   verifySignedRequest,
@@ -224,6 +228,129 @@ Deno.test("promote binding must name exactly the expected files with sound hashe
     ).ok,
     "negative size rejected",
   );
+});
+
+function b64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+Deno.test("signature trusted comment fields parse only the Tauri layout", () => {
+  const text =
+    "untrusted comment: signature from tauri secret key\nQUJD\ntrusted comment: timestamp:1\tfile:setup.exe\tversion:3.0.6\nREVG";
+  assert(
+    JSON.stringify(signatureTrustedFields(b64(text))) === JSON.stringify({ file: "setup.exe", version: "3.0.6" }),
+    "fields parsed",
+  );
+  assert(signatureTrustedFields("not-base64") === null, "garbage rejected");
+  assert(signatureTrustedFields(b64("untrusted comment: x\nQUJD")) === null, "short text rejected");
+});
+
+Deno.test("latest.json platform entries bind the installer, signature, sig file and portable archive", () => {
+  const base = "https://example.supabase.co/storage/v1/object/public/kikulink-releases";
+  const tag = "v3.0.6";
+  const setup = "KikuLink-3.0.6-win64-setup.exe";
+  const sig = `${setup}.sig`;
+  const portable = "KikuLink-3.0.6-win64-portable.7z";
+  const files = new Set(["latest.json", setup, sig, portable]);
+  const signature = b64(
+    [
+      "untrusted comment: signature from tauri secret key",
+      "QUJD",
+      `trusted comment: timestamp:1796000000\tfile:${setup}\tversion:3.0.6`,
+      "REVG",
+    ].join("\n"),
+  );
+  const good = {
+    url: `${base}/${tag}/${setup}`,
+    signature,
+    sha256: "a".repeat(64),
+    size: 100,
+    portable: { url: `${base}/${tag}/${portable}`, sha256: "b".repeat(64), size: 200 },
+    sig: { url: `${base}/${tag}/${sig}`, size: 460 },
+  };
+  const check = (info: unknown, expected: Set<string> = files) =>
+    validateManifestPlatform("windows-x86_64", info, "3.0.6", base, tag, expected);
+  assert(check(good).ok, "valid platform entry");
+  assert(!check({ ...good, signature: "not base64!" }).ok, "broken signature rejected");
+  assert(
+    !check({
+      ...good,
+      signature: b64(
+        ["untrusted comment: x", "QUJD", "trusted comment: timestamp:1\tfile:other.exe\tversion:3.0.6", "REVG"].join("\n"),
+      ),
+    }).ok,
+    "signature for another file rejected",
+  );
+  assert(
+    !check({
+      ...good,
+      signature: b64(
+        ["untrusted comment: x", "QUJD", `trusted comment: timestamp:1\tfile:${setup}\tversion:3.0.5`, "REVG"].join(
+          "\n",
+        ),
+      ),
+    }).ok,
+    "signature for another version rejected",
+  );
+  const noSig: Record<string, unknown> = { ...good };
+  delete noSig.sig;
+  assert(!check(noSig).ok, "missing sig entry rejected");
+  assert(!check({ ...good, sig: { url: `${base}/${tag}/${setup}`, size: 460 } }).ok, "sig pointing at setup rejected");
+  assert(!check({ ...good, sig: { url: "https://example.invalid/setup.exe.sig", size: 460 } }).ok, "sig on another host rejected");
+  assert(
+    !check({ ...good, portable: { url: `${base}/${tag}/KikuLink-3.0.6-win64-symbols.7z`, size: 1 } }).ok,
+    "portable pointing at symbols rejected",
+  );
+  assert(
+    !check({ ...good, portable: { url: `${base}/${tag}/other.7z`, size: 1 } }).ok,
+    "portable not among promoted files rejected",
+  );
+  assert(!check({ ...good, sig: { url: `${base}/${tag}/${sig}`, size: 0 } }).ok, "zero sig size rejected");
+  assert(!check(good, new Set(["latest.json", setup])).ok, "missing promoted sig file rejected");
+});
+
+Deno.test("request body limit counts UTF-8 bytes, not characters", async () => {
+  const request = (body: string) => new Request("https://example.test/", { method: "POST", body });
+  assert((await readBodyLimited(request("ก".repeat(30)), 80)) === null, "multi-byte body over the byte limit rejected");
+  const ok = await readBodyLimited(request("ก".repeat(30)), 90);
+  assert(ok !== null && ok.byteLength === 90, "body at the byte limit accepted");
+  assert((await readBodyLimited(request("abc"), 2)) === null, "short body over the limit rejected");
+  const small = await readBodyLimited(request('{"a":1}'), 16);
+  assert(small !== null && new TextDecoder().decode(small) === '{"a":1}', "small body read whole");
+  const declared = new Request("https://example.test/", {
+    method: "POST",
+    body: "abc",
+    headers: { "content-length": "3" },
+  });
+  assert((await readBodyLimited(declared, 2)) === null, "declared content-length over the limit rejected");
+});
+
+Deno.test("nonce claim fails closed when the store cannot be written", async () => {
+  const seen: string[] = [];
+  const store = (result: { error: { message: string } | null } | Error) => ({
+    upload: (path: string) => {
+      seen.push(path);
+      return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
+    },
+  });
+  assert((await claimNonce(store({ error: null }), "123", "ab")) === "ok", "first request accepted");
+  assert(
+    (await claimNonce(store({ error: { message: "The resource already exists" } }), "123", "ab")) === "replay",
+    "stored nonce is a replay",
+  );
+  assert(
+    (await claimNonce(store({ error: { message: "service unavailable" } }), "123", "ab")) === "unavailable",
+    "store error refuses the request",
+  );
+  assert(
+    (await claimNonce(store(new Error("network down")), "123", "ab")) === "unavailable",
+    "thrown error refuses the request",
+  );
+  assert(seen[0].startsWith("nonces/") && seen[0].length === 71, "nonce path is the sha256 hex digest");
+  assert(seen[0] === seen[1], "the same request maps to the same nonce");
 });
 
 Deno.test("manifest platform urls must be one plain file under the tag prefix", () => {

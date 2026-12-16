@@ -76,6 +76,14 @@ fn same_origin(a: &reqwest::Url, b: &reqwest::Url) -> bool {
 }
 /// Asking the core again while it streams
 const RETRY_INTERVAL: Duration = Duration::from_secs(3);
+/// The most redirects the update HTTP client follows
+const MAX_REDIRECTS: usize = 5;
+/// A redirect is followed only while the target keeps the origin of the URL
+/// asked for (the manifest's origin): another host is refused on every hop,
+/// not only in the manifest's installer URL
+fn redirect_allowed(origin: &reqwest::Url, target: &reqwest::Url, previous: usize) -> bool {
+    previous < MAX_REDIRECTS && same_origin(target, origin)
+}
 /// The manifest is a few hundred bytes; the core caps its own channel
 /// fetch at the same 1 MiB, and this side does the same before parsing
 const MAX_MANIFEST_BYTES: usize = 1 << 20;
@@ -357,20 +365,26 @@ fn signed_version(trusted_comment: &str) -> Option<&str> {
 }
 
 /// The rustls crypto the client uses (ring, as the plugin installed it)
-fn client() -> Result<reqwest::Client, String> {
+fn client(origin: reqwest::Url) -> Result<reqwest::Client, String> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         // Fails only when another thread installed one just now
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     // The system's proxy settings (reqwest "system-proxy"); Windows'
     // certificate store (rustls-platform-verifier). HTTPS only (an
-    // https->http redirect must not downgrade the manifest fetch),
-    // few redirects, and timeouts so a trickling server cannot hold
-    // the download open forever
+    // https->http redirect must not downgrade the manifest fetch), few
+    // redirects that all keep the manifest's origin, and timeouts so a
+    // trickling server cannot hold the download open forever
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .https_only(true)
-        .redirect(reqwest::redirect::Policy::limited(5))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if redirect_allowed(&origin, attempt.url(), attempt.previous().len()) {
+                attempt.follow()
+            } else {
+                attempt.error("the update redirected to another host or too often")
+            }
+        }))
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(30))
         .build()
@@ -404,8 +418,8 @@ async fn check(client: &reqwest::Client, url: reqwest::Url) -> Result<Option<Rel
 }
 
 async fn download(host: &Host, url: reqwest::Url) -> Result<(), Failure> {
-    let client = client().map_err(|e| ("update.config", e))?;
     let origin = url.clone();
+    let client = client(origin.clone()).map_err(|e| ("update.config", e))?;
     let Some(release) = check(&client, url).await? else {
         return Err(("update.not_newer", "the manifest has no newer version for this platform".into()));
     };
@@ -673,6 +687,11 @@ mod tests {
         let other: reqwest::Url = "https://example.invalid/v3.0.6/setup.exe".parse().unwrap();
         assert!(same_origin(&same, &manifest));
         assert!(!same_origin(&other, &manifest));
+        // Redirects keep the manifest's origin and stop after the limit
+        assert!(redirect_allowed(&manifest, &same, 0));
+        assert!(redirect_allowed(&manifest, &same, MAX_REDIRECTS - 1));
+        assert!(!redirect_allowed(&manifest, &other, 0));
+        assert!(!redirect_allowed(&manifest, &same, MAX_REDIRECTS));
         let err = host.update_install("https://example.invalid/latest.json".into()).unwrap_err();
         assert!(err.contains("portable") || err.contains("not a manifest"), "{err}");
         assert!(!host.update_busy());

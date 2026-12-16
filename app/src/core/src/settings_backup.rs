@@ -285,6 +285,11 @@ pub fn read(data: &[u8]) -> Result<Restore, ErrorInfo> {
             ignored += 1;
             continue;
         };
+        // A backup whose manifest says it has no pairings must carry none:
+        // refusing it keeps a crafted archive from overwriting pairing keys
+        if dir == PAIRING && !manifest.pairings {
+            return Err(invalid());
+        }
         if dir == PAIRING && is_secret(file) && !win_sys::dpapi::is_encrypted(&content) {
             return Err(invalid());
         }
@@ -650,6 +655,30 @@ mod tests {
         let mut kept: Vec<String> = r.files.iter().map(|(d, n, _)| format!("{d}/{n}")).collect();
         kept.sort();
         assert_eq!(kept, ["/settings.json", "firmware/ok_fw.bin"]);
+    }
+
+    #[test]
+    fn a_backup_without_pairings_cannot_write_pairing_files() {
+        let manifest_with = |pairings: bool| {
+            serde_json::to_vec(&serde_json::json!({
+                "format": 1, "app_version": "9.9.9", "schema_version": 10,
+                "created": "2026-12-12 10:00", "pairings": pairings
+            }))
+            .unwrap()
+        };
+        let zipped = |m: &[u8]| {
+            archive(&[
+                (MANIFEST, m),
+                ("settings.json", br#"{"schema_version": 10}"#),
+                ("pairing/link_keys.txt", &encrypted("keys")),
+            ])
+        };
+        // The manifest says no pairings, but the archive carries one: refused
+        assert_eq!(read(&zipped(&manifest_with(false))).unwrap_err().code, "settings.backup_invalid");
+        // The same archive whose manifest allows pairings is accepted
+        let r = read(&zipped(&manifest_with(true))).unwrap();
+        assert!(r.info.pairings);
+        assert_eq!(r.files.len(), 2);
     }
 
     #[test]

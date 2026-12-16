@@ -169,8 +169,9 @@ needs:
   `kikulink-core.exe`, `kikulink-driver.exe` and `kikulink-island.exe`. Without a time stamp, the
   signatures stop being valid when the certificate expires, and the set-up tool then refuses the
   files.
-- **The certificate chains to a root that Windows trusts.** A self-signed certificate fails
-  on every PC that does not trust it.
+- **The certificate chains to a root that Windows trusts.** The service's same-signer check
+  accepts a self-signed certificate by thumbprint consistency, but Windows still treats the chain
+  as untrusted: UAC and SmartScreen warn until a CA-issued certificate is used.
 - **One build for all files.** The service's copy and the app must have the same version
   (`version` in `Cargo.toml`, written into each program's version resource). If the versions
   differ, the window reports that the service needs an update.
@@ -197,11 +198,12 @@ $env:KIKULINK_SIGN_THUMBPRINT = '<SHA-1 thumbprint of the certificate in Cert:\C
 $env:KIKULINK_SIGN_TIMESTAMP_URL = '<RFC 3161 time-stamp server of the certificate authority>'
 ```
 
-The script signs the three programs with `signtool` (Windows SDK, or `$env:SIGNTOOL`) before it
-builds the zip and the installer. It then checks that each program is valid, signed by that
-certificate and time-stamped. Without `KIKULINK_SIGN_THUMBPRINT` it warns and builds unsigned
-programs, as BlueCaster's releases up to 3.0.3 were. The installer itself and its uninstaller stay
-unsigned.
+The script signs all four programs (`kikulink.exe`, `kikulink-core.exe`, `kikulink-driver.exe`
+and `kikulink-island.exe`) with `signtool` (Windows SDK, or `$env:SIGNTOOL`) before it builds the
+zip and the installer. It then checks that each program is valid, signed by that certificate and
+time-stamped. Without `KIKULINK_SIGN_THUMBPRINT` it warns and builds unsigned programs;
+`release.ps1` refuses to publish an unsigned build unless `-AllowUnsigned` is passed. The
+installer itself and its uninstaller stay unsigned.
 
 ### Release check for the add-on
 
@@ -211,7 +213,7 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
 
 - [ ] **Identity**: `pwsh tools/check_identity.ps1` passes (installer, settings folder, service and
       window names are KikuLink; the 3.0.x AppId is unchanged).
-- [ ] **Signatures**: in the zip, the three programs show the same signer under **Properties >
+- [ ] **Signatures**: in the zip, the four programs show the same signer under **Properties >
       Digital Signatures**, with a time stamp.
 - [ ] **Add**: install the previous release, add the service (developer mode, **Developer >
       Bluetooth keyboards and mice > Add**). One UAC prompt; `sc qc KikuLink` names
@@ -272,8 +274,8 @@ keyboard and a USB mouse. The detailed steps are in [docs/hid-host-dev.md](../do
      On a Supabase Free project the bucket accepts 50 MB per file
      (`KIKULINK_MAX_UPLOAD_BYTES` overrides that limit). `*-symbols.7z`
      archives are kept locally in `-DistDir` and excluded from Supabase
-     Storage uploads (attach them to GitHub Releases or archive elsewhere if
-     needed). Add `-NoPromote` to upload the artifacts without changing the
+     Storage uploads (keep them locally or archive them separately). Add
+     `-NoPromote` to upload the artifacts without changing the
      channel pointers; a build without `latest.json` is uploaded but never
      promoted, because a channel must not point at a manifest that does not
      exist.
@@ -474,7 +476,11 @@ target\release\kikulink-core.exe --background
 target\release\kikulink-core.exe --quit
 ```
 
-## 3.0.0, the rename release: runbook
+## 3.0.0, the rename release: runbook (historical)
+
+> Historical background from the upstream 3.0.0 rename. KikuLink now builds, signs, publishes
+> and verifies releases through `pwsh ./release.ps1` and Supabase Storage (see the sections
+> above); the old GitHub and Web UI steps below are kept only as background.
 
 What the old app does with a v3 release (read from 2.0.x's `update.rs` and the Tauri updater):
 
@@ -494,8 +500,9 @@ What the old app does with a v3 release (read from 2.0.x's `update.rs` and the T
 
 Steps, in order:
 
-1. **Bump**: `version = "3.0.0"` in `Cargo.toml` and `app/src/ui/package.json`, then
-   `cargo update --workspace --offline` (the release script and CI build `--locked`). PR, CI green.
+1. **Bump**: `version = "3.0.0"` in `Cargo.toml` (the workspace version; the Rust window has no
+   `package.json`), then `cargo update --workspace --offline` (the release script builds
+   `--locked`). Run `pwsh tools/check.ps1` and merge through `dev-main` to `main`.
 2. **Setups by hand**, on test machines or VMs, each followed by the checks below: the v3 setup
    over 2.0.2-beta.18 (Inno), over 2.0.1 (NSIS), over v1.1.1, and over 2.0.x while it streams.
    Checks: `%APPDATA%\KikuLink` has `pairing\`, `devices\`, `profiles.json`, `firmware\` and
@@ -528,16 +535,13 @@ Steps, in order:
    `window.__TAURI_INTERNALS__.invoke('update_install', {manifestUrl: '<that latest.json URL>'})`
    in the page (the manifest prefix check passes through the redirect). Repeat on a 2.0.1 VM and
    on arm64. Then run the checks of step 2, and delete that release and its tag.
-7. **Publish** `gh release create v3.0.0 <files> latest.json --target <built sha> --prerelease`.
-   The notes: the `<!-- in-app -->` block first (the new name, replaced automatically, settings
-   kept, install over 2.0.x without uninstalling it first (its uninstaller offers to delete the
-   settings), the pinned taskbar icon and window state start afresh, headphones may still show
-   "A2DPWB" until paired again), then the #239 false-positive line, the changes with
-   `@contributors`, and the new documentation URL. As a pre-release it reaches the beta channel
-   (every 2.0.2-beta.x copy) at once and 2.0.1 copies not at all. After a few days without
-   upgrade reports, `gh release edit v3.0.0 --prerelease=false --latest` brings it to 2.0.1 users.
-   2.0.2-beta.18 was the last 2.0.x release (decided 2026-11-06); should one ever be needed
-   after all, create it with `--latest=false`.
+7. **Publish** with `pwsh ./release.ps1` from the approved release commit on `main` (the KikuLink
+   flow above; do not use GitHub Releases). Put the release notes in
+   `installer/release-notes/v<version>.md`; the `<!-- in-app -->` block becomes the in-app notes.
+   A pre-release (`-beta`, `-alpha`) moves the beta/alpha channel pointers, and a stable version
+   moves stable as well (use `-ForceChannels` only for an intentional correction). The historical
+   3.0.0 notes described the rename, the kept settings, the pinned taskbar icon, the #239
+   false-positive line and the documentation URL.
 8. **Afterwards**: pin the "A2DP Windows Bridge is now KikuLink" issue, add the pointer to the
    old release notes, post the compatibility note in #194 (EncoDeck), and note in CLAUDE.md and
    the memory notes that the remote is `KikuLink` now.

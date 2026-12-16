@@ -103,7 +103,9 @@ pub fn no_maker(d: Option<DeviceId>) -> bool {
 /// block ([`super::Vendor::claim_at`]; `kept`: the vendor an earlier
 /// connection's Device ID gave), whatever that vendor's mode. Only makers
 /// whose mode is Auto: developer mode's Never leaves them alone, and Always
-/// tries them anyway.
+/// tries them anyway. None while the iSUPER read-only protection applies:
+/// Wuqi's SDP service, or no Classic Device ID in Auto (iSUPER earbuds give
+/// none, so a missing SDP service is not proof of another maker).
 pub fn candidates(addr: [u8; 6], records: &[SdpRecord], kept: Option<&str>) -> Vec<&'static str> {
     candidates_in(addr, records, kept, super::mode)
 }
@@ -115,7 +117,7 @@ fn candidates_in(
     kept: Option<&str>,
     mode: impl Fn(&str) -> super::Mode,
 ) -> Vec<&'static str> {
-    if super::isuper::lists_wuqi_service(records) && mode(super::ISUPER) != super::Mode::Never {
+    if super::isuper::protects(mode(super::ISUPER), Some(records)) {
         return Vec::new();
     }
     let d = bt_host::device_id(records);
@@ -233,12 +235,18 @@ mod tests {
             candidates(A, &qualcomm, None),
             [super::super::SOUNDPEATS, super::super::EARFUN, super::super::MOONDROP]
         );
-        // No Device ID at all: the same
-        assert_eq!(candidates(A, &[serial(1, None)], None).len(), 3);
+        // No Device ID at all: the iSUPER read-only monitor may own them in
+        // Auto, so nothing is probed unless iSUPER is left alone (developer
+        // mode's Never)
+        let never_isuper = |id: &str| {
+            if id == super::super::ISUPER { super::super::Mode::Never } else { super::super::Mode::Auto }
+        };
+        assert!(candidates(A, &[serial(1, None)], None).is_empty());
+        assert_eq!(candidates_in(A, &[serial(1, None)], None, never_isuper).len(), 3);
         // Jieli's default record and its serial port's name: UGREEN too
         let jieli = [device_id(1, 0x05D6, 0x000A), serial(1, Some("JL_SPP"))];
         assert_eq!(candidates(A, &jieli, None).last(), Some(&super::super::UGREEN));
-        assert!(candidates(A, &[serial(1, Some("JL_SPP"))], None).contains(&super::super::UGREEN));
+        assert!(candidates_in(A, &[serial(1, Some("JL_SPP"))], None, never_isuper).contains(&super::super::UGREEN));
         // Bestechnic's update service beside the serial port: 1MORE too
         let bes = [device_id(1, 0x02B0, 0x0000), ota(13), serial(18, Some("Spp1"))];
         assert_eq!(candidates(A, &bes, None).last(), Some(&super::super::ONEMORE));
@@ -268,10 +276,13 @@ mod tests {
         // Device ID claim, even with TOZO left alone in developer mode
         let tozo_addr = [0x94, 0x4B, 0xF8, 1, 2, 3];
         let never_tozo = |id: &str| if id == TOZO { Mode::Never } else { Mode::Auto };
+        // iSUPER left alone too: without a Device ID the Auto protection
+        // would otherwise leave no maker to probe
+        let never_both = |id: &str| if id == TOZO || id == super::super::ISUPER { Mode::Never } else { Mode::Auto };
         for records in [vec![device_id(1, 0x000A, 0xFFFF), serial(11, None)], vec![serial(11, None)]] {
             assert!(candidates_in(tozo_addr, &records, None, never_tozo).is_empty());
             assert!(candidates_in(tozo_addr, &records, None, |_| Mode::Auto).is_empty());
-            assert_eq!(candidates_in(A, &records, None, never_tozo).len(), 3);
+            assert_eq!(candidates_in(A, &records, None, never_both).len(), 3);
         }
     }
 
@@ -318,6 +329,15 @@ mod tests {
         assert!(candidates_in(A, &records, None, |_| Mode::Auto).is_empty());
         let never_isuper = |id: &str| if id == ISUPER { Mode::Never } else { Mode::Auto };
         assert!(!candidates_in(A, &records, None, never_isuper).is_empty());
+        // No Device ID and no Wuqi service: still protected in Auto (the
+        // earbuds may be iSUPER's, which give no Device ID), unless Never
+        let no_id = [serial(1, None)];
+        assert!(candidates_in(A, &no_id, None, |_| Mode::Auto).is_empty());
+        assert_eq!(candidates_in(A, &no_id, None, never_isuper).len(), 3);
+        // A chip maker's Device ID without the Wuqi service: another maker's
+        // protocol may run in Auto
+        let chip = [device_id(1, 0x000A, 0xFFFF), serial(1, None)];
+        assert!(!candidates_in(A, &chip, None, |_| Mode::Auto).is_empty());
     }
 
     #[test]

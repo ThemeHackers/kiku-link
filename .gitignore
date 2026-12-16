@@ -26,6 +26,9 @@ app/src/ui/src-tauri/
 *.zip
 *.7z
 
+# Release output at the repo root (build-release.ps1 writes target/dist/latest.json)
+/latest.json
+
 # Signing material (never commit)
 *.key
 *.password.txt

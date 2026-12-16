@@ -15,9 +15,16 @@ static HELD: Mutex<BTreeMap<HotkeyAction, (String, win_sys::hotkey::Hotkey)>> = 
 
 /// The key each action should have: `keys` (Settings.hotkeys) written one
 /// way, in [`HotkeyAction::ALL`]'s order. An action whose key an action
-/// before it has already is in the second list; a name this version does not
-/// know, or a text that is not a key, is left out.
-fn wanted(keys: &BTreeMap<String, String>) -> (Vec<(HotkeyAction, String)>, Vec<HotkeyAction>) {
+/// before it has already is in the second list, and so is an action whose
+/// key is the active KikuLink Island summon key (`island_key`, as saved): the
+/// island registers that key itself, so the core leaves it to the island. A
+/// name this version does not know, or a text that is not a key, is left
+/// out.
+fn wanted(
+    keys: &BTreeMap<String, String>,
+    island_key: Option<&str>,
+) -> (Vec<(HotkeyAction, String)>, Vec<HotkeyAction>) {
+    let island = island_key.and_then(win_sys::hotkey::normalize);
     let mut out: Vec<(HotkeyAction, String)> = Vec::new();
     let mut taken = Vec::new();
     for action in HotkeyAction::ALL {
@@ -26,7 +33,7 @@ fn wanted(keys: &BTreeMap<String, String>) -> (Vec<(HotkeyAction, String)>, Vec<
             tracing::warn!("shortcut key for {}: {spec:?} is not a key", action.as_str());
             continue;
         };
-        if out.iter().any(|(_, s)| *s == spec) {
+        if island.as_deref() == Some(spec.as_str()) || out.iter().any(|(_, s)| *s == spec) {
             taken.push(action);
         } else {
             out.push((action, spec));
@@ -36,10 +43,13 @@ fn wanted(keys: &BTreeMap<String, String>) -> (Vec<(HotkeyAction, String)>, Vec<
 }
 
 /// Registers the keys saved (`keys`: Settings.hotkeys); a key that did not
-/// change stays registered. Returns the names of the actions whose key is
-/// not in force: another program holds it, or an action before it has it.
-pub fn apply(keys: &BTreeMap<String, String>, on_press: &OnPress) -> Vec<String> {
-    let (wanted, mut failed) = wanted(keys);
+/// change stays registered. `island_key`: the island's active summon key
+/// (`None` when the island is off); the core leaves it to the island, so a
+/// client that saves both cannot take it from the island. Returns the names
+/// of the actions whose key is not in force: another program or the island
+/// holds it, an action before it has it, or it is the island's summon key.
+pub fn apply(keys: &BTreeMap<String, String>, island_key: Option<&str>, on_press: &OnPress) -> Vec<String> {
+    let (wanted, mut failed) = wanted(keys, island_key);
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
     // Changed or removed keys go first: another action may take one of them
     held.retain(|action, (spec, _)| wanted.iter().any(|(a, s)| a == action && s == spec));
@@ -76,14 +86,17 @@ mod tests {
 
     #[test]
     fn a_key_two_actions_share_stays_with_the_first() {
-        let (want, taken) = wanted(&keys(&[
-            ("noise_cancellation", "Alt+Win+N"),
-            ("resync", "ctrl+alt+r"),
-            ("noise_transparency", "win+alt+n"),
-            ("mic_mute", ""),
-            ("from_a_newer_version", "ctrl+alt+x"),
-            ("next_device", "ctrl+tab"),
-        ]));
+        let (want, taken) = wanted(
+            &keys(&[
+                ("noise_cancellation", "Alt+Win+N"),
+                ("resync", "ctrl+alt+r"),
+                ("noise_transparency", "win+alt+n"),
+                ("mic_mute", ""),
+                ("from_a_newer_version", "ctrl+alt+x"),
+                ("next_device", "ctrl+tab"),
+            ]),
+            None,
+        );
         assert_eq!(
             want,
             [
@@ -92,5 +105,22 @@ mod tests {
             ]
         );
         assert_eq!(taken, [HotkeyAction::NoiseTransparency]);
+    }
+
+    #[test]
+    fn the_island_summon_key_is_left_to_the_island() {
+        let saved = keys(&[("noise_cancellation", "Alt+Win+N"), ("resync", "ctrl+alt+r")]);
+        // Same key written differently: the island's, not the action's
+        let (want, taken) = wanted(&saved, Some("win+alt+n"));
+        assert_eq!(want, [(HotkeyAction::Resync, "ctrl+alt+r".to_owned())]);
+        assert_eq!(taken, [HotkeyAction::NoiseCancellation]);
+        // Another key: no conflict
+        let (want, taken) = wanted(&saved, Some("ctrl+alt+i"));
+        assert_eq!(want.len(), 2);
+        assert!(taken.is_empty());
+        // No island key (or the island is off): nothing is taken
+        let (want, taken) = wanted(&saved, None);
+        assert_eq!(want.len(), 2);
+        assert!(taken.is_empty());
     }
 }
