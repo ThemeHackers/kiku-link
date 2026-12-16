@@ -1440,7 +1440,9 @@ fn open_mic_output(rate: u32, channels: u16, device: &str, file: bool) -> Result
 enum MicDemand {
     Off,
     Always,
-    Recording(crate::voice::AutoWatch),
+    // Boxed: AutoWatch is the large variant (the ignore list took it
+    // past clippy's large-enum-variant budget)
+    Recording(Box<crate::voice::AutoWatch>),
 }
 
 impl MicDemand {
@@ -1451,10 +1453,12 @@ impl MicDemand {
         let output = mic.output.as_str();
         let recordable = !output.is_empty()
             && !mic.file
-            && matches!(session_host::activity::mic_capture_active(output), Ok(Some(_)));
+            // The PC link has no ignore list of its own (Auto's pairs
+            // with the profile's microphone output, not this config)
+            && matches!(session_host::activity::mic_capture_active(output, &[]), Ok(Some(_)));
         if recordable {
             tracing::info!("PC audio link: the microphone is asked for while an app records from its output");
-            MicDemand::Recording(crate::voice::AutoWatch::default())
+            MicDemand::Recording(Box::default())
         } else {
             MicDemand::Always
         }

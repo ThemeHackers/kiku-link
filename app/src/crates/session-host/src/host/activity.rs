@@ -41,14 +41,26 @@ pub enum Request {
     /// exited already (or no such process)
     WatchProcess { pid: u32 },
     /// Reply: `Option<bool>` as [`audio_capture::mic_capture_active`], or
-    /// a failure with the capture error as its detail
-    MicCaptureActive { device: String },
+    /// a failure with the capture error as its detail. `ignore`:
+    /// applications (executable file names) that never count as recording
+    MicCaptureActive {
+        device: String,
+        #[serde(default)]
+        ignore: Vec<String>,
+    },
     /// Reply: `Vec<String>`, as [`audio_capture::mic_recorders`]
     MicRecorders { device: String },
     /// Watches whether an application records from the capture side of
-    /// the render endpoint `device`, every `every_ms` ([`Event::Recording`]).
-    /// Reply: `Option<bool>`, None: it has no capture side (not watched)
-    WatchRecording { watch: u64, device: String, every_ms: u32 },
+    /// the render endpoint `device`, every `every_ms` ([`Event::Recording`]);
+    /// the ignored applications (`ignore`, executable file names) never
+    /// count. Reply: `Option<bool>`, None: it has no capture side (not watched)
+    WatchRecording {
+        watch: u64,
+        device: String,
+        every_ms: u32,
+        #[serde(default)]
+        ignore: Vec<String>,
+    },
     /// Ends a recording watch (sent without waiting). Reply: null
     Unwatch { watch: u64 },
 }
@@ -76,14 +88,21 @@ pub trait ActivityHost {
     /// only the first call for a process waits; false while no agent knows
     /// (no agent connected).
     fn process_exited(&self, process_id: u32) -> bool;
-    /// [`audio_capture::mic_capture_active`]
-    fn mic_capture_active(&self, device_id: &str) -> Result<Option<bool>, CaptureError>;
+    /// [`audio_capture::mic_capture_active`]; `ignore` (executable file
+    /// names) never counts as recording
+    fn mic_capture_active(&self, device_id: &str, ignore: &[String]) -> Result<Option<bool>, CaptureError>;
     /// [`audio_capture::mic_recorders`]
     fn mic_recorders(&self, device_id: &str) -> Vec<String>;
     /// Watches whether an application records from the capture side of
-    /// the render endpoint `device_id`, looked at every `every`. Ok(None):
-    /// it has no capture side.
-    fn watch_recording(&self, device_id: &str, every: Duration) -> Result<Option<RecordingWatch>, String>;
+    /// the render endpoint `device_id`, looked at every `every` (the
+    /// ignored applications, `ignore`, never count). Ok(None): it has
+    /// no capture side.
+    fn watch_recording(
+        &self,
+        device_id: &str,
+        every: Duration,
+        ignore: &[String],
+    ) -> Result<Option<RecordingWatch>, String>;
 }
 
 impl ActivityHost for LocalHost {
@@ -95,18 +114,26 @@ impl ActivityHost for LocalHost {
         audio_capture::process_exited(process_id)
     }
 
-    fn mic_capture_active(&self, device_id: &str) -> Result<Option<bool>, CaptureError> {
-        audio_capture::mic_capture_active(device_id)
+    fn mic_capture_active(&self, device_id: &str, ignore: &[String]) -> Result<Option<bool>, CaptureError> {
+        audio_capture::mic_capture_active(device_id, ignore)
     }
 
     fn mic_recorders(&self, device_id: &str) -> Vec<String> {
         audio_capture::mic_recorders(device_id)
     }
 
-    fn watch_recording(&self, device_id: &str, _every: Duration) -> Result<Option<RecordingWatch>, String> {
+    fn watch_recording(
+        &self,
+        device_id: &str,
+        _every: Duration,
+        ignore: &[String],
+    ) -> Result<Option<RecordingWatch>, String> {
         let com = win_sys::audio_policy::ComApartment::init_mta().map_err(|e| e.to_string())?;
         match win_sys::audio_policy::CaptureSessions::open(device_id) {
-            Ok(Some(sessions)) => Ok(Some(RecordingWatch(Watch::Local { sessions, _com: com }))),
+            Ok(Some(mut sessions)) => {
+                sessions.set_ignore(ignore);
+                Ok(Some(RecordingWatch(Watch::Local { sessions, _com: com })))
+            }
             Ok(None) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
@@ -124,8 +151,8 @@ pub fn process_exited(process_id: u32) -> bool {
 }
 
 /// [`ActivityHost::mic_capture_active`] of this process's host
-pub fn mic_capture_active(device_id: &str) -> Result<Option<bool>, CaptureError> {
-    crate::host().mic_capture_active(device_id)
+pub fn mic_capture_active(device_id: &str, ignore: &[String]) -> Result<Option<bool>, CaptureError> {
+    crate::host().mic_capture_active(device_id, ignore)
 }
 
 /// [`ActivityHost::mic_recorders`] of this process's host
@@ -134,8 +161,8 @@ pub fn mic_recorders(device_id: &str) -> Vec<String> {
 }
 
 /// [`ActivityHost::watch_recording`] of this process's host
-pub fn watch_recording(device_id: &str, every: Duration) -> Result<Option<RecordingWatch>, String> {
-    crate::host().watch_recording(device_id, every)
+pub fn watch_recording(device_id: &str, every: Duration, ignore: &[String]) -> Result<Option<RecordingWatch>, String> {
+    crate::host().watch_recording(device_id, every, ignore)
 }
 
 /// Whether an application records from a capture side; the watch ends
@@ -182,6 +209,8 @@ impl Drop for RecordingWatch {
 struct Recording {
     device: String,
     every_ms: u32,
+    /// Applications that never count as recording (executable file names)
+    ignore: Vec<String>,
     active: Arc<AtomicBool>,
 }
 
@@ -279,8 +308,8 @@ fn resync(hub: &Hub) {
     let (processes, recordings) = {
         let m = lock(&MIRROR);
         let processes: Vec<u32> = m.processes.iter().filter(|(_, (_, exited))| !exited).map(|(p, _)| *p).collect();
-        let recordings: Vec<(u64, String, u32)> =
-            m.recordings.iter().map(|(w, r)| (*w, r.device.clone(), r.every_ms)).collect();
+        let recordings: Vec<(u64, String, u32, Vec<String>)> =
+            m.recordings.iter().map(|(w, r)| (*w, r.device.clone(), r.every_ms, r.ignore.clone())).collect();
         (processes, recordings)
     };
     if processes.is_empty() && recordings.is_empty() {
@@ -298,8 +327,9 @@ fn resync(hub: &Hub) {
             Err(_) => failed += 1,
         }
     }
-    for (watch, device, every_ms) in &recordings {
-        let request = Request::WatchRecording { watch: *watch, device: device.clone(), every_ms: *every_ms };
+    for (watch, device, every_ms, ignore) in &recordings {
+        let request =
+            Request::WatchRecording { watch: *watch, device: device.clone(), every_ms: *every_ms, ignore: ignore.clone() };
         match quick::<Option<bool>>(hub, &request) {
             Ok((Some(active), _)) => {
                 if let Some(r) = lock(&MIRROR).recordings.get(watch) {
@@ -343,8 +373,8 @@ impl ActivityHost for RemoteHost {
         }
     }
 
-    fn mic_capture_active(&self, device_id: &str) -> Result<Option<bool>, CaptureError> {
-        quick(self.hub(), &Request::MicCaptureActive { device: device_id.to_string() })
+    fn mic_capture_active(&self, device_id: &str, ignore: &[String]) -> Result<Option<bool>, CaptureError> {
+        quick(self.hub(), &Request::MicCaptureActive { device: device_id.to_string(), ignore: ignore.to_vec() })
             .map(|(a, _)| a)
             .map_err(capture_error)
     }
@@ -353,15 +383,22 @@ impl ActivityHost for RemoteHost {
         quick(self.hub(), &Request::MicRecorders { device: device_id.to_string() }).map(|(r, _)| r).unwrap_or_default()
     }
 
-    fn watch_recording(&self, device_id: &str, every: Duration) -> Result<Option<RecordingWatch>, String> {
+    fn watch_recording(
+        &self,
+        device_id: &str,
+        every: Duration,
+        ignore: &[String],
+    ) -> Result<Option<RecordingWatch>, String> {
         let hub = self.hub();
         attach(hub);
         let watch = NEXT_WATCH.fetch_add(1, Ordering::Relaxed);
         let every_ms = u32::try_from(every.as_millis()).unwrap_or(u32::MAX).max(1);
         let active = Arc::new(AtomicBool::new(false));
-        let recording = Recording { device: device_id.to_string(), every_ms, active: active.clone() };
+        let recording =
+            Recording { device: device_id.to_string(), every_ms, ignore: ignore.to_vec(), active: active.clone() };
         lock(&MIRROR).recordings.insert(watch, recording);
-        let request = Request::WatchRecording { watch, device: device_id.to_string(), every_ms };
+        let request =
+            Request::WatchRecording { watch, device: device_id.to_string(), every_ms, ignore: ignore.to_vec() };
         let result = quick::<Option<bool>>(hub, &request);
         match result {
             Ok((Some(now), _)) => {
@@ -387,8 +424,11 @@ mod tests {
     #[test]
     fn events_have_a_stable_shape() {
         assert_eq!(serde_json::to_string(&Event::Exited { pid: 4 }).unwrap(), r#"{"kind":"exited","pid":4}"#);
-        let r = Request::WatchRecording { watch: 1, device: "d".into(), every_ms: 50 };
+        let r = Request::WatchRecording { watch: 1, device: "d".into(), every_ms: 50, ignore: vec!["obs64.exe".into()] };
         assert_eq!(decode::<Request>(to_body(&r)).unwrap(), r);
+        // An older agent's request without the ignore list still parses
+        let old: Request = decode(serde_json::json!({"op": "mic_capture_active", "device": "d"})).unwrap();
+        assert_eq!(old, Request::MicCaptureActive { device: "d".into(), ignore: Vec::new() });
     }
 
     #[test]
@@ -403,7 +443,7 @@ mod tests {
         m.event(1, &Event::Exited { pid: 10 });
         assert_eq!(m.process(10), Some(true));
         let active = Arc::new(AtomicBool::new(false));
-        m.recordings.insert(3, Recording { device: "d".into(), every_ms: 50, active: active.clone() });
+        m.recordings.insert(3, Recording { device: "d".into(), every_ms: 50, ignore: Vec::new(), active: active.clone() });
         m.event(1, &Event::Recording { watch: 3, active: true });
         assert!(active.load(Ordering::Acquire));
         m.event(1, &Event::Recording { watch: 4, active: false });
@@ -427,7 +467,7 @@ mod tests {
         assert_eq!(LocalHost.find_process(""), None);
         assert!(LocalHost.process_exited(u32::MAX - 3));
         assert!(!LocalHost.process_exited(std::process::id()));
-        assert!(LocalHost.watch_recording("no such device", Duration::from_millis(50)).is_err_or_none());
+        assert!(LocalHost.watch_recording("no such device", Duration::from_millis(50), &[]).is_err_or_none());
     }
 
     trait ErrOrNone {

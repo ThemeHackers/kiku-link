@@ -12,7 +12,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AsyncApp, Global, Image, ImageFormat};
-use ipc::{AudioDevice, LinkSample, Method, MixerApp, NoiseMode, ServerMessage, Settings, Snapshot, StreamState};
+use ipc::{
+    AppProcessesReport, AudioDevice, LinkSample, Method, MixerApp, NoiseMode, ServerMessage, Settings, Snapshot,
+    StreamState,
+};
 use serde_json::Value;
 use ui_host::Host;
 use ui_model::i18n;
@@ -42,6 +45,10 @@ pub struct State {
     mixer_apps: Vec<MixerApp>,
     mixer_fetched_at: Option<Instant>,
     mixer_inflight: bool,
+    /// The last processes report (the menu footer's CPU/RAM/count)
+    processes: Option<AppProcessesReport>,
+    processes_fetched_at: Option<Instant>,
+    processes_inflight: bool,
     /// The media rate of the latest link sample, and when it arrived: the
     /// live bitrate the island shows (the diagnostics chart's series)
     live: Option<(u32, Instant)>,
@@ -90,6 +97,9 @@ pub fn init(host: Arc<Host>, cx: &mut App) {
         mixer_apps: Vec::new(),
         mixer_fetched_at: None,
         mixer_inflight: false,
+        processes: None,
+        processes_fetched_at: None,
+        processes_inflight: false,
         live: None,
         dropped_last: None,
         drops_at: None,
@@ -119,6 +129,9 @@ pub fn init_demo(cx: &mut App) {
         ],
         mixer_fetched_at: None,
         mixer_inflight: false,
+        processes: None,
+        processes_fetched_at: None,
+        processes_inflight: false,
         live: None,
         dropped_last: None,
         drops_at: None,
@@ -517,6 +530,44 @@ pub fn refresh_mixer_apps(force: bool, cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// Refreshes the processes report (`app.processes`) for the menu
+/// footer's totals, unless one just arrived (the menu opens at most on
+/// a right-click; the cooldown keeps a double-click to one ask)
+pub fn refresh_processes(cx: &mut App) {
+    let (host, should_skip) = {
+        let s = state(cx);
+        let cool = s.processes_fetched_at.is_some_and(|at| at.elapsed() < MIXER_REFRESH_COOLDOWN);
+        (s.host.clone(), s.processes_inflight || cool)
+    };
+    let Some(host) = host else { return };
+    if should_skip {
+        return;
+    }
+    state(cx).processes_inflight = true;
+    let rx = host.request("island", "app.processes".to_string(), None);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let parsed =
+            rx.await.ok().and_then(|r| r.ok()).and_then(|v| serde_json::from_value::<AppProcessesReport>(v).ok());
+        cx.update(|cx| {
+            let s = state(cx);
+            s.processes_inflight = false;
+            s.processes_fetched_at = Some(Instant::now());
+            if let Some(report) = parsed {
+                s.processes = Some(report);
+            }
+            crate::window::refresh_ui(cx);
+        });
+    })
+    .detach();
+}
+
+/// The whole app's processes totals for the menu footer (CPU percent,
+/// working set bytes, process count); None until the first report
+pub fn process_totals(cx: &App) -> Option<(f64, u64, usize)> {
+    let report = cx.try_global::<State>()?.processes.as_ref()?;
+    Some((report.total_cpu_percent, report.total_working_set_bytes, report.processes.len()))
 }
 
 /// Updates an app's Windows volume (`0..=100`) and/or mute state via `audio.mixer_set`.

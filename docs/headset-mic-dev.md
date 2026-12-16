@@ -70,6 +70,7 @@ Per device, in `Profile` (`app/src/crates/ipc/src/protocol.rs`), all with
 | `mic_device_id` | `String` | Render endpoint id that receives the microphone. Empty = none chosen (headset mode stays off and the UI says so). |
 | `mic_device_name` | `String` | Friendly name, for display when the device is missing. |
 | `mic_muted` | `bool` | Muted from the chip: no voice link, as with `"off"`, but `headset_mic` is kept for unmuting (`Profile::headset_mic_mode` reads Off). Choosing a mode under Input Source (Audio Devices) unmutes. |
+| `mic_auto_ignore` | `Vec<String>` | Auto only: applications (executable file names) whose recording never opens the microphone. Normalized on save (file name only, ".exe" added, each once, at most 32); empty: every recording application counts. |
 
 ### `VoiceStatus`
 
@@ -176,7 +177,7 @@ In `app/src/core/src/cli.rs`, "Headset microphone":
 
 ### Language keys
 
-In all 8 files. Hints stay under 120 characters.
+In all 13 files. Hints stay under 120 characters.
 
 | Key | Text |
 |-----|------|
@@ -189,6 +190,7 @@ In all 8 files. Hints stay under 120 characters.
 | `codec.cvsd`, `codec.msbc`, `codec.lc3_swb` | Codec names ("lc3" shows as plain "LC3") |
 | `error.headset_mic_loop` | The feedback-loop refusal, a status message |
 | `status.headset_mic_failed`, `status.headset_mic_output_failed` | |
+| `ui.mic_auto_ignore`, `ui.mic_auto_ignore_hint`, `ui.mic_auto_ignore_add` | Auto's per-app ignore list (Input Source) |
 
 ## Choosing the microphone's codec (issue #86)
 
@@ -300,7 +302,16 @@ classic devices, the media configuration on LE Audio devices.
   `%SystemRoot%`), so "Listen to this device" and the Sound settings' input
   meter no longer keep the voice link up. Other applications that keep the
   capture open without using it (a muted call, a browser tab, OBS listening
-  to the cable) still count; a per-app ignore list is not implemented yet.
+  to the cable) still count unless listed in the profile's ignore list
+  (`mic_auto_ignore`): those sessions are left out at the same place
+  (`session_counts` by executable file name), in the watcher and the poll
+  alike, on classic and LE Audio. The list is edited under Input Source
+  (shown in Auto), normalized on save (`normalized_mic_auto_ignore`), and
+  a save that changes only it takes the headset mode's in-place path: the
+  watcher is started anew with it (the agent's watch was opened with the
+  old list), while a link already up stays up until nobody not ignored
+  has recorded for `AUTO_IDLE`. The "who records" log line is not
+  filtered: it names every recording application, ignored ones included.
 - **The watcher** (`voice.rs` `Watcher`, the default): a dedicated thread
   checks every 50 ms (`AUTO_WATCH_EVERY`) through
   `audio_policy::CaptureSessions`.
@@ -378,7 +389,8 @@ classic devices, the media configuration on LE Audio devices.
     to the cvsd checks.
   - The pairing rule and the hysteresis are unit-tested
     (`capture_endpoints_pair_by_container_then_adapter`,
-    `auto_turns_on_at_once_and_off_after_two_idle_seconds`).
+    `auto_turns_on_at_once_and_off_after_half_a_second_idle`,
+    `only_applications_count_as_recording_sessions` for the ignore list).
   - The ignored `win-sys` test `print_capture_sessions` prints each output's
     pairing and result on a real PC. Record "CABLE Output" to see
     `Some(true)`.
@@ -650,9 +662,14 @@ len)` decides:
   would follow, so the state is cleared and `Released` is sent immediately.
   The same applies to the release triggered by the A2DP signaling release.
 
-Not covered: the USB SCO thread may stop later (unplug, I/O errors). The
-transport then stops issuing send tokens without any send failing. The link
-stays silent until it is switched off or the whole adapter fails.
+The USB SCO thread may stop later (unplug, I/O errors). It marks the
+transport broken on every way out that was not asked for (a read that
+cannot be submitted, the adapter gone), as it does after 50 failed reads
+or writes in a row; and a watchdog timer on the stack thread checks that
+flag every second while a voice link is up, giving the link up with the
+same `Failed` a failing send gives. Without the timer a stopped thread
+issued no token for the broken check in `send` to run on, and the link
+stayed silent until it was switched off or the whole adapter failed.
 
 ## LE Audio source ASEs (crates `le-audio`, `bt-host/src/le`, `pipeline`, core `le_stream.rs`)
 
@@ -727,7 +744,12 @@ Compile-tested only. `UsbTransport` is an H2 transport and ports BTstack's
   - sends each outgoing SCO packet as one `WinUsb_WriteIsochPipeAsap`, up to
     20 queued or in flight (60 ms);
   - issues `HCI_EVENT_SCO_CAN_SEND_NOW` while there is room;
-  - stops with no link left, and alternate setting 0 is selected.
+  - stops with no link left, and alternate setting 0 is selected;
+  - marks the transport broken when it stops unasked (a read that
+    cannot be submitted, the adapter gone) and after 50 failed reads
+    or writes in a row; bt-host's once-a-second watchdog timer then
+    gives the voice link up, token or no token (see
+    [HFP audio](#hfp-audio-crate-bt-host)).
 - **WinUSB calls** are in `win-sys/src/usb_isoch.rs`. Their OVERLAPPEDs set
   the low bit of `hEvent`, so nusb's completion port never sees them.
 - **Only a stack with voice** gets an H2 USB transport (`with_sco`; `is_h2`
@@ -1079,9 +1101,14 @@ The run led to two fixes:
    - Fix: `Voice::check` now answers `HostError::Settling` until the service
      level connection is `SLC_SETTLE` (1 s) old **and** no HFP event came for
      `HF_QUIET` (500 ms). The core waits for the next tick.
-   - The `AT+IPHONEACCEV` after `+XAPL` still gets an `ERROR` (as in beta.3:
-     BTstack's answer to XAPL keeps OK pending). The XM4 sends its battery
-     level again later.
+   - The `AT+IPHONEACCEV` after `+XAPL` got an `ERROR` in this run (as in
+     beta.3: BTstack's answer to XAPL keeps OK pending), and the XM4 sent
+     its battery level again later. Fixed after this run by holding such
+     a command instead of rejecting it (`patched_hfp_ag` in btstack-sys'
+     build.rs: bytes from the start of a command line that arrives while
+     an answer is pending are kept and parsed once the answer is sent; a
+     line that started before, or that the 256-byte hold cannot fit,
+     still gets the `ERROR`). Not re-verified on the XM4 since.
 2. **SetCurrentAlternateSetting answered ERROR_BUSY (170) once.**
    - This happened when the SCO came up 4 s into A2DP streaming (`run8.log`).
      An HCI command, a control transfer on the same device, was probably in
@@ -1479,8 +1506,12 @@ Easy-MIC-Booster (same author, MIT OR Apache-2.0).
 - Noise suppression adds a 10 ms block, RNNoise's 10 ms frame and the
   resamplers' look-ahead: 22 ms at 16 kHz (352 samples), 24 ms at 8 kHz,
   20 ms at 48 kHz.
-- Turning noise suppression on or off shifts the timing once (a short click).
-  Turning the strength does not.
+- The denoiser runs through every block the chain runs, at strength 0
+  while suppression is off (the dry signal, delayed as always), so
+  turning noise suppression on or off changes only the wet/dry mix:
+  no reset, no gap, no shift. Turning the strength does not either.
+  The cost is the denoiser's delay (and its CPU) while other processing
+  runs alone. Test: `toggling_suppression_neither_gaps_nor_shifts`.
 
 ### UI, emulator and open points
 

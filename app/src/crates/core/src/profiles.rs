@@ -80,6 +80,33 @@ fn crossfeed_is_default(c: &ipc::CrossfeedSetting) -> bool {
     *c == ipc::CrossfeedSetting::default()
 }
 
+/// How many ignored applications a profile keeps (a bound against a
+/// hand-edited file; a user lists a handful)
+pub const MIC_AUTO_IGNORE_MAX: usize = 32;
+
+/// Auto's ignore list as taken: executable file names only (a path
+/// counts by its file name, quotes dropped), ".exe" added when the
+/// name has none, each once (without case), at most
+/// [`MIC_AUTO_IGNORE_MAX`]
+pub fn normalized_mic_auto_ignore(list: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for entry in list {
+        let name = entry.trim().trim_matches('"');
+        let name = name.rsplit(['\\', '/']).next().unwrap_or(name).trim();
+        if name.is_empty() {
+            continue;
+        }
+        let name = if name.contains('.') { name.to_owned() } else { format!("{name}.exe") };
+        if !out.iter().any(|e| e.eq_ignore_ascii_case(&name)) {
+            out.push(name);
+        }
+        if out.len() >= MIC_AUTO_IGNORE_MAX {
+            break;
+        }
+    }
+    out
+}
+
 fn default_aid_volume() -> i8 {
     crate::asha::DEFAULT_VOLUME
 }
@@ -271,6 +298,10 @@ pub struct Profile {
     /// only when off; default_input.rs)
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub mic_default_input: bool,
+    /// Headset mode Auto: applications (executable file names) whose
+    /// recording the microphone output never counts; written only when set
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mic_auto_ignore: Vec<String>,
     /// Classic devices: the call codec chosen with Auto-select off
     /// ("cvsd", "msbc", "lc3_swb"; "" = none, written only when chosen):
     /// the best the voice link may use ([`Profile::voice_codec_in_force`])
@@ -390,6 +421,7 @@ impl Default for Profile {
             mic_device_name: String::new(),
             mic_muted: false,
             mic_default_input: true,
+            mic_auto_ignore: Vec::new(),
             voice_codec: String::new(),
             mic_rate: 0,
             le_mic_side: String::new(),
@@ -704,6 +736,7 @@ impl Profile {
             mic_device_id: new.mic_device_id.clone(),
             mic_device_name: new.mic_device_name.clone(),
             mic_muted: new.mic_muted,
+            mic_auto_ignore: new.mic_auto_ignore.clone(),
             voice_codec: new.voice_codec.clone(),
             mic_rate: new.mic_rate,
             ..self.clone()
@@ -803,6 +836,11 @@ impl Profile {
     /// The headset mode as saved, Off while the microphone is muted
     pub fn headset_mic_mode(&self) -> HeadsetMic {
         if self.mic_muted { HeadsetMic::Off } else { HeadsetMic::parse(&self.headset_mic) }
+    }
+
+    /// The ignored applications in force (normalized executable file names)
+    pub fn mic_auto_ignore_in_force(&self) -> Vec<String> {
+        normalized_mic_auto_ignore(&self.mic_auto_ignore)
     }
 
     /// The call codec chosen, while Auto-select (`auto_select`) is off:
@@ -941,6 +979,7 @@ impl Profile {
             // app's start_profile)
             headset_mic: HeadsetMic::Off,
             mic_output: None,
+            mic_auto_ignore: Vec::new(),
             voice_codec: None,
             mic_processing: self.mic_processing,
             silent_resume: false,
@@ -2465,6 +2504,28 @@ mod tests {
         assert!(!p.only_headset_mic_differs(&Profile { codec: "sbc".into(), ..on.clone() }));
         assert!(p.only_headset_mic_differs(&Profile { headset_mic: "on".into(), ..p.clone() }));
         assert!(on.only_headset_mic_differs(&Profile { headset_mic: "auto".into(), ..on.clone() }));
+        // Only the ignore list changed: still the in-place path, and the
+        // list saves and reads back (empty is not written)
+        let ignored = Profile { mic_auto_ignore: vec!["obs64.exe".into()], ..on.clone() };
+        assert!(on.only_headset_mic_differs(&ignored));
+        assert!(!on.only_headset_mic_differs(&Profile { codec: "sbc".into(), ..ignored.clone() }));
+        let out = serde_json::to_value(&ignored).unwrap();
+        assert_eq!(out["mic_auto_ignore"], serde_json::json!(["obs64.exe"]));
+        assert_eq!(serde_json::from_value::<Profile>(out).unwrap(), ignored);
+        assert!(serde_json::to_value(&on).unwrap().get("mic_auto_ignore").is_none());
+        // As taken: file names, ".exe" added, each once without case
+        assert_eq!(
+            normalized_mic_auto_ignore(&[
+                "obs".into(),
+                "OBS.exe".into(),
+                r"C:\Program Files\OBS\obs64.exe".into(),
+                " silence.exe ".into(),
+                String::new(),
+                "\"quoted.exe\"".into(),
+            ]),
+            ["obs.exe", "obs64.exe", "silence.exe", "quoted.exe"]
+        );
+        assert_eq!(normalized_mic_auto_ignore(&[]), Vec::<String>::new());
         // The modes, the first development builds' bool, anything else off
         let mut j = serde_json::to_value(&on).unwrap();
         for (saved, mode) in [

@@ -162,6 +162,7 @@ pub fn new_profile() -> Profile {
         mic_device_name: String::new(),
         mic_muted: false,
         mic_default_input: true,
+        mic_auto_ignore: Vec::new(),
         voice_codec: String::new(),
         mic_rate: 0,
         le_mic_side: String::new(),

@@ -1547,6 +1547,8 @@ pub fn run(args: &[String]) -> i32 {
         },
         headset_mic: if a.headset_mic_toggle.is_none() { a.headset_mic } else { HeadsetMic::Off },
         mic_output: a.mic_output.clone(),
+        // The command line has no ignore list (a profile's is the UI's)
+        mic_auto_ignore: Vec::new(),
         voice_codec: a.voice_codec,
         mic_processing: a.mic_processing,
         silent_resume: false,
@@ -1783,7 +1785,7 @@ fn stream_session(
             && since.elapsed() >= Duration::from_secs(at)
         {
             toggles.remove(0);
-            let taken = service.set_headset_mic(mode, a.mic_output.clone(), a.voice_codec);
+            let taken = service.set_headset_mic(mode, a.mic_output.clone(), Vec::new(), a.voice_codec);
             outln!("Headset mode {} at {at} s{}", mode.as_str(), if taken { "" } else { " (not taken)" });
         }
         if let Some(since) = streaming_since {

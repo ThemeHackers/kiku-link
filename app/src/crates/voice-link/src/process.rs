@@ -136,7 +136,9 @@ mod tests {
         let mut proc = Processor::new(settings, 16_000);
         let mut pcm = vec![16_000i16; 5000];
         assert!(proc.process(&mut pcm));
-        // Past the limiter's delay: all of it halved
-        assert!(pcm[100..].iter().all(|&s| (s - 8019).abs() < 2), "{:?}", &pcm[4990..]);
+        // Past the chain's delay (the denoiser's, which runs at
+        // strength 0 while suppression is off, and the limiter's):
+        // all of it halved
+        assert!(pcm[400..].iter().all(|&s| (s - 8019).abs() < 2), "{:?}", &pcm[4990..]);
     }
 }

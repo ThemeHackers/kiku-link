@@ -33,11 +33,11 @@ pub(crate) trait Recording {
 pub(crate) trait Backend: Send + Sync + 'static {
     fn find_process(&self, exe: &str) -> Option<u32>;
     fn process_exited(&self, pid: u32) -> bool;
-    fn mic_capture_active(&self, device: &str) -> Result<Option<bool>, audio_capture::CaptureError>;
+    fn mic_capture_active(&self, device: &str, ignore: &[String]) -> Result<Option<bool>, audio_capture::CaptureError>;
     fn mic_recorders(&self, device: &str) -> Vec<String>;
     /// Ok(None): no capture side. The message goes to the core's log: no
-    /// device IDs.
-    fn open_recording(&self, device: &str) -> Result<Option<Box<dyn Recording>>, String>;
+    /// device IDs. `ignore`: applications that never count as recording
+    fn open_recording(&self, device: &str, ignore: &[String]) -> Result<Option<Box<dyn Recording>>, String>;
 }
 
 struct Windows;
@@ -63,19 +63,22 @@ impl Backend for Windows {
         audio_capture::process_exited(pid)
     }
 
-    fn mic_capture_active(&self, device: &str) -> Result<Option<bool>, audio_capture::CaptureError> {
-        audio_capture::mic_capture_active(device)
+    fn mic_capture_active(&self, device: &str, ignore: &[String]) -> Result<Option<bool>, audio_capture::CaptureError> {
+        audio_capture::mic_capture_active(device, ignore)
     }
 
     fn mic_recorders(&self, device: &str) -> Vec<String> {
         audio_capture::mic_recorders(device)
     }
 
-    fn open_recording(&self, device: &str) -> Result<Option<Box<dyn Recording>>, String> {
+    fn open_recording(&self, device: &str, ignore: &[String]) -> Result<Option<Box<dyn Recording>>, String> {
         use win_sys::audio_policy::{CaptureSessions, ComApartment};
         let com = ComApartment::init_mta().map_err(|e| format!("no COM (HRESULT {:08x})", e.code().0))?;
         match CaptureSessions::open(device) {
-            Ok(Some(sessions)) => Ok(Some(Box::new(WinRecording { sessions, _com: com }))),
+            Ok(Some(mut sessions)) => {
+                sessions.set_ignore(ignore);
+                Ok(Some(Box::new(WinRecording { sessions, _com: com })))
+            }
             Ok(None) => Ok(None),
             Err(e) => Err(format!("the capture sessions cannot be read (HRESULT {:08x})", e.code().0)),
         }
@@ -99,6 +102,8 @@ pub(crate) fn new(ctx: AgentContext) -> Box<dyn Handler> {
 struct Watched {
     device: String,
     every: Duration,
+    /// Applications that never count as recording (executable file names)
+    ignore: Vec<String>,
     /// Opened by the watcher; None until then
     last: Option<bool>,
 }
@@ -155,19 +160,19 @@ impl<B: Backend> Handler for Activity<B> {
                 }
                 reply(exited)
             }
-            Request::MicCaptureActive { device } => match backend.mic_capture_active(&device) {
+            Request::MicCaptureActive { device, ignore } => match backend.mic_capture_active(&device, &ignore) {
                 Ok(active) => reply(active),
                 Err(e) => Err(WireError::failed("capture sessions", &audio_capture::CaptureWireError::from(&e))),
             },
             Request::MicRecorders { device } => reply(backend.mic_recorders(&device)),
-            Request::WatchRecording { watch, device, every_ms } => {
-                let now = match backend.open_recording(&device) {
+            Request::WatchRecording { watch, device, every_ms, ignore } => {
+                let now = match backend.open_recording(&device, &ignore) {
                     Ok(Some(r)) => r.active(),
                     Ok(None) => return reply(None::<bool>),
                     Err(e) => return Err(WireError::new(ErrorCode::Failed, e)),
                 };
                 let every = Duration::from_millis(u64::from(every_ms.max(1)));
-                lock(&self.shared.state).recordings.insert(watch, Watched { device, every, last: Some(now) });
+                lock(&self.shared.state).recordings.insert(watch, Watched { device, every, ignore, last: Some(now) });
                 self.watching();
                 reply(Some(now))
             }
@@ -224,7 +229,7 @@ fn watch<B: Backend>(shared: &Shared<B>) {
                 if failed.contains_key(watch) {
                     continue;
                 }
-                match shared.backend.open_recording(&w.device) {
+                match shared.backend.open_recording(&w.device, &w.ignore) {
                     Ok(Some(r)) => {
                         open.insert(*watch, (r, now, now));
                     }
@@ -274,13 +279,13 @@ mod tests {
         fn process_exited(&self, pid: u32) -> bool {
             !lock(&self.running).contains(&pid)
         }
-        fn mic_capture_active(&self, device: &str) -> Result<Option<bool>, audio_capture::CaptureError> {
+        fn mic_capture_active(&self, device: &str, _ignore: &[String]) -> Result<Option<bool>, audio_capture::CaptureError> {
             Ok(lock(&self.recording).get(device).copied())
         }
         fn mic_recorders(&self, device: &str) -> Vec<String> {
             if lock(&self.recording).get(device) == Some(&true) { vec!["rec.exe".into()] } else { Vec::new() }
         }
-        fn open_recording(&self, device: &str) -> Result<Option<Box<dyn Recording>>, String> {
+        fn open_recording(&self, device: &str, _ignore: &[String]) -> Result<Option<Box<dyn Recording>>, String> {
             Ok(lock(&self.recording)
                 .contains_key(device)
                 .then(|| Box::new(FakeRecording(self.recording.clone(), device.to_string())) as Box<dyn Recording>))
@@ -325,14 +330,19 @@ mod tests {
         let fake = Arc::new(Fake::default());
         lock(&fake.recording).insert("cable".into(), false);
         let (mut h, events) = handler(&fake);
-        let none: Option<bool> = ask(&mut h, Request::WatchRecording { watch: 1, device: "x".into(), every_ms: 20 });
+        let none: Option<bool> =
+            ask(&mut h, Request::WatchRecording { watch: 1, device: "x".into(), every_ms: 20, ignore: Vec::new() });
         assert_eq!(none, None);
-        let now: Option<bool> = ask(&mut h, Request::WatchRecording { watch: 2, device: "cable".into(), every_ms: 20 });
+        let now: Option<bool> =
+            ask(&mut h, Request::WatchRecording { watch: 2, device: "cable".into(), every_ms: 20, ignore: Vec::new() });
         assert_eq!(now, Some(false));
         lock(&fake.recording).insert("cable".into(), true);
         wait_for("the start", || lock(&events).contains(&Event::Recording { watch: 2, active: true }));
         assert_eq!(ask::<Vec<String>>(&mut h, Request::MicRecorders { device: "cable".into() }), ["rec.exe"]);
-        assert_eq!(ask::<Option<bool>>(&mut h, Request::MicCaptureActive { device: "cable".into() }), Some(true));
+        assert_eq!(
+            ask::<Option<bool>>(&mut h, Request::MicCaptureActive { device: "cable".into(), ignore: Vec::new() }),
+            Some(true)
+        );
         lock(&fake.recording).insert("cable".into(), false);
         wait_for("the end", || lock(&events).contains(&Event::Recording { watch: 2, active: false }));
         // Unwatched: no more events
@@ -362,13 +372,13 @@ mod tests {
         fn process_exited(&self, _pid: u32) -> bool {
             true
         }
-        fn mic_capture_active(&self, _device: &str) -> Result<Option<bool>, audio_capture::CaptureError> {
+        fn mic_capture_active(&self, _device: &str, _ignore: &[String]) -> Result<Option<bool>, audio_capture::CaptureError> {
             Ok(None)
         }
         fn mic_recorders(&self, _device: &str) -> Vec<String> {
             Vec::new()
         }
-        fn open_recording(&self, device: &str) -> Result<Option<Box<dyn Recording>>, String> {
+        fn open_recording(&self, device: &str, _ignore: &[String]) -> Result<Option<Box<dyn Recording>>, String> {
             Ok(lock(&self.0).get(device).map(|&on| Box::new(Snapshot(on)) as Box<dyn Recording>))
         }
     }
@@ -383,7 +393,7 @@ mod tests {
         // Before the watcher thread (which clones the Arc) starts
         Arc::get_mut(&mut h.shared).unwrap().reopen_every = Duration::from_millis(50);
         let now: Option<bool> =
-            ask(&mut h, Request::WatchRecording { watch: 1, device: "dev".into(), every_ms: 20 });
+            ask(&mut h, Request::WatchRecording { watch: 1, device: "dev".into(), every_ms: 20, ignore: Vec::new() });
         assert_eq!(now, Some(false));
         // The recording starts after the sessions opened: reported once
         // they are opened again

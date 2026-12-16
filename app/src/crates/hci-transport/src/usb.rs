@@ -1127,6 +1127,17 @@ fn sco_loop(input: IsochIn, mut output: IsochOut, out_packet_len: usize, shared:
             }
         }
     }
+    if !shared.stop.load(Ordering::Acquire) {
+        // The thread was not asked to stop: a read could not be submitted
+        // or the adapter went away. Mark the transport broken so the
+        // stack gives the voice link up (the caller returns to A2DP)
+        // instead of leaving it silently up with no SCO tokens sent.
+        shared.broken.store(true, Ordering::Release);
+        tracing::warn!(
+            target: "hci",
+            "USB: SCO thread stopped on its own; the SCO transport is marked broken"
+        );
+    }
     shared.running.store(false, Ordering::Release);
     let (in_ok, out_ok) = (reader.input.abort(), output.abort());
     tracing::debug!(

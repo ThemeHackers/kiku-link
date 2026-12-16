@@ -932,6 +932,9 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // Auto: the microphone only while an app records from its output (the
     // classic stream's watcher), the stream set up again on the same links
     let mut auto_watch = (le.headset_mic == bt_host::HeadsetMic::Auto).then(crate::voice::AutoWatch::default);
+    if let Some(w) = auto_watch.as_mut() {
+        w.set_ignore(le.mic_auto_ignore.clone());
+    }
     let mut auto_mic = LeAutoMic::default();
     let waker = {
         let inner = Arc::downgrade(inner);
@@ -1561,6 +1564,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         {
             let now = Instant::now();
             let remote = inner.pc_link.remote_mic().wanted();
+            w.set_ignore(le.mic_auto_ignore.clone());
             let recording = w.poll(le.mic_output.as_deref(), now, Some(&waker), remote);
             switch_mic = auto_mic.switch(mic_live.get(), recording, now);
             if switch_mic == Some(true) {

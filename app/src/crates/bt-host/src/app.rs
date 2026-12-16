@@ -56,6 +56,10 @@ const TIMER_HID_LEDS: u32 = 11;
 /// the source's to send — without it the stream stays dead while the link
 /// looks connected, until the user reconnects
 const TIMER_SUSPEND_RESTART: u32 = 16;
+/// While a voice link is up: the SCO transport handing no more send
+/// tokens (its thread stopped) must end the link, not silence it
+const TIMER_SCO_WATCH: u32 = 17;
+const SCO_WATCH_MS: u32 = 1_000;
 /// Settle before the first restart attempt (the mode switch is still running)
 const SUSPEND_RESTART_FIRST_MS: u32 = 300;
 /// Gap between further attempts while the sink refuses the start
@@ -1498,6 +1502,22 @@ impl HostApp {
         }
     }
 
+    /// A second of the SCO watchdog while a voice link is up: the USB
+    /// SCO thread can stop without a send failing (its reads cannot be
+    /// submitted, the adapter went away), after which no SCO token
+    /// arrives to notice the transport broke. This timer needs no
+    /// token: it gives the link up through the same event a failing
+    /// send gives, and re-arms itself only while the link is up.
+    fn sco_watch_tick(&mut self, stack: &Stack) {
+        if let Some(e) = self.voice.transport_broken(stack) {
+            let _ = self.events.send(e);
+            return;
+        }
+        if self.voice.link_up() {
+            stack.timer_start(TIMER_SCO_WATCH, SCO_WATCH_MS);
+        }
+    }
+
     /// A second of [`crate::stall_watch::StallWatch`] while streaming: a link
     /// that takes no packets any more is dropped, and the session connects
     /// again (its disconnection is a lost connection)
@@ -1774,6 +1794,7 @@ impl HostApp {
                     stack.timer_stop(TIMER_PLAYBACK);
                     stack.timer_stop(TIMER_RTK_VERIFY);
                     stack.timer_stop(TIMER_LINK_COMMAND);
+                    stack.timer_stop(TIMER_SCO_WATCH);
                     self.stats.with_radio(|r| *r = Default::default());
                     self.link.reset();
                     self.media_acl = None;
@@ -3007,6 +3028,7 @@ impl HostApp {
             Some(HFP_SUBEVENT_SERVICE_LEVEL_CONNECTION_RELEASED) => {
                 tracing::info!("HFP: service level connection released");
                 self.hfp_acl = None;
+                stack.timer_stop(TIMER_SCO_WATCH);
                 self.shared.update(|s| s.profiles_closing &= !CLOSING_HFP);
                 if let Some(e) = self.voice.on_released() {
                     let _ = self.events.send(e);
@@ -3025,6 +3047,9 @@ impl HostApp {
                 let ours = self.voice.wants_audio();
                 if let Some(e) = self.voice.on_established(stack, p) {
                     let _ = self.events.send(e);
+                }
+                if self.voice.link_up() {
+                    stack.timer_start(TIMER_SCO_WATCH, SCO_WATCH_MS);
                 }
                 if !ours && !self.setup.voice {
                     // The headset microphone is off: this audio connection
@@ -3113,6 +3138,7 @@ impl HostApp {
                 }
             }
             Some(HFP_SUBEVENT_AUDIO_CONNECTION_RELEASED) => {
+                stack.timer_stop(TIMER_SCO_WATCH);
                 if let Some(e) = self.voice.on_released() {
                     let _ = self.events.send(e);
                 }
@@ -3783,6 +3809,7 @@ impl App for HostApp {
             TIMER_RTK_VERIFY => self.verify_realtek_download(stack),
             TIMER_LINK_COMMAND => self.link_command_timeout(stack),
             TIMER_ESCO_WATCH => self.esco_tick(stack),
+            TIMER_SCO_WATCH => self.sco_watch_tick(stack),
             TIMER_STALL_WATCH => self.stall_tick(stack),
             TIMER_SUSPEND_RESTART => self.suspend_restart_tick(stack),
             crate::sink::TIMER_SINK_VISIBLE => self.sink.visible_timeout(stack),

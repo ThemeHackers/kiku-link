@@ -148,8 +148,9 @@ impl DeviceSettings {
             (device_fields(&newest_base(&profiles)), seen, super::audio_devices_key(snap))
         };
         let busy = cx.new(|_| InputBusy::default());
-        let input = [InputPart::Source, InputPart::Processing]
-            .map(|part| cx.new(|cx| InputSource::new(Self::input_props(&device, &[], &f), part, busy.clone(), cx)));
+        let input = [InputPart::Source, InputPart::Processing].map(|part| {
+            cx.new(|cx| InputSource::new(Self::input_props(&device, &[], &f), part, busy.clone(), window, cx))
+        });
         cx.observe(&core, |this: &mut Self, core, cx| {
             let Some(snap) = core.read(cx).snap() else { return };
             // Also when the core changes the profile itself: the shown

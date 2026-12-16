@@ -19,7 +19,8 @@ pub const LIMITER_CEILING_DB: f32 = -1.0;
 pub struct MicSettings {
     pub gain_db: f32,
     /// 0..1: how much of the denoised signal (the rest is the dry one); 0:
-    /// noise suppression off (the denoiser does not run)
+    /// noise suppression off (the denoiser still runs at strength 0, so
+    /// turning it on or off does not shift the timing)
     pub suppression: f32,
     /// The gate's threshold in dBFS; [`GATE_OFF_DB`] or lower: off
     pub gate_db: f32,
@@ -68,7 +69,6 @@ pub struct MicChain {
     gain: f32,
     /// None: the rate has no whole 10 ms (no noise suppression there)
     denoiser: Option<Box<Denoiser>>,
-    denoising: bool,
     gate: NoiseGate,
     compressor: Compressor,
     limiter: Limiter,
@@ -83,7 +83,6 @@ impl MicChain {
             rate,
             gain: 1.0,
             denoiser: rate.is_multiple_of(100).then(|| Box::new(Denoiser::new(rate))),
-            denoising: false,
             gate: NoiseGate::new(sr),
             compressor: Compressor::new(sr),
             limiter: Limiter::new(sr),
@@ -95,17 +94,15 @@ impl MicChain {
         self.rate
     }
 
-    /// The delay `settings` add, in samples (the limiter's look-ahead, and
-    /// noise suppression's when on)
+    /// The delay `settings` add, in samples (the limiter's look-ahead
+    /// and the denoiser's, which runs whenever the chain runs so the
+    /// delay does not change with the noise suppression)
     pub fn latency(&self, settings: &MicSettings) -> usize {
         if !settings.is_active() {
             return 0;
         }
         let limiter = ((0.0015 * self.rate as f32) as usize).max(1);
-        let ns = match &self.denoiser {
-            Some(d) if settings.suppresses() => d.latency(),
-            _ => 0,
-        };
+        let ns = self.denoiser.as_ref().map_or(0, |d| d.latency());
         limiter + ns
     }
 
@@ -119,7 +116,9 @@ impl MicChain {
         let target = db_to_lin(settings.gain_db);
         if !std::mem::replace(&mut self.active, true) {
             self.gain = target;
-            self.denoising = false;
+            if let Some(d) = self.denoiser.as_mut() {
+                d.reset();
+            }
             self.compressor.reset();
         }
 
@@ -133,14 +132,14 @@ impl MicChain {
         }
         self.gain = target;
 
-        match self.denoiser.as_mut() {
-            Some(d) if settings.suppresses() => {
-                if !std::mem::replace(&mut self.denoising, true) {
-                    d.reset();
-                }
-                d.process(buf, settings.suppression);
-            }
-            _ => self.denoising = false,
+        // The denoiser runs through every active block, at strength 0
+        // while suppression is off: its output is then the dry signal,
+        // delayed as always. Turning the suppression on or off changes
+        // only the wet/dry mix inside it, never the timing (no reset,
+        // no gap), at the cost of its delay while other processing
+        // (gain, gate, compressor) runs alone.
+        if let Some(d) = self.denoiser.as_mut() {
+            d.process(buf, if settings.suppresses() { settings.suppression } else { 0.0 });
         }
 
         self.gate.process(buf, settings.gate_db);
@@ -250,9 +249,12 @@ mod tests {
         assert!(lin_to_db(rms(&q[8_000..]) / rms(&quiet[8_000..])) > 12.0);
         // Nothing past the limiter's ceiling
         assert!(peak(&l) <= db_to_lin(LIMITER_CEILING_DB) + 1e-6);
-        // No added delay: the compressor looks at the sample it changes
+        // The compressor looks at the sample it changes; the delay is
+        // the limiter's and the denoiser's (which runs at strength 0
+        // while suppression is off, so toggling it shifts nothing)
         let chain = MicChain::new(16_000);
-        assert_eq!(chain.latency(&s), (0.0015f32 * 16_000.0) as usize);
+        let ns = chain.denoiser.as_ref().map_or(0, |d| d.latency());
+        assert_eq!(chain.latency(&s), (0.0015f32 * 16_000.0) as usize + ns);
     }
 
     #[test]
@@ -265,9 +267,53 @@ mod tests {
         let mut out = input.clone();
         assert!(!chain.process(&mut out, &s));
         assert_eq!(out, input);
-        // With the gain on, the denoiser still stays out (no added delay)
+        // With the gain on, the denoiser runs at strength 0: the
+        // chain's delay is the limiter's plus the denoiser's, the
+        // same as with the suppression on (toggling it must not
+        // shift the timing)
         let g = MicSettings { gain_db: 6.0, ..s };
-        assert_eq!(chain.latency(&g), (0.0015f32 * 16_000.0) as usize);
+        let ns = chain.denoiser.as_ref().map_or(0, |d| d.latency());
+        assert_eq!(chain.latency(&g), (0.0015f32 * 16_000.0) as usize + ns);
+    }
+
+    #[test]
+    fn toggling_suppression_neither_gaps_nor_shifts() {
+        // A steady tone through gain only, then the suppression on,
+        // then off again: the denoiser's pipeline stays primed
+        // throughout, so the output never falls silent for its
+        // latency (the gap a reset on toggle left) and the
+        // gain-only stretches are the input delayed by the full
+        // chain latency.
+        let rate = 16_000;
+        let input = tone(rate, 0.3, rate as usize * 3);
+        let gain_only = MicSettings { gain_db: 6.0, ..MicSettings::default() };
+        let suppressing = MicSettings { suppression: 0.5, ..gain_only };
+        let mut chain = MicChain::new(rate);
+        let lat = chain.latency(&gain_only);
+        assert_eq!(lat, chain.latency(&suppressing), "the delay must not depend on the suppression");
+        let mut out = input.clone();
+        for (i, c) in out.chunks_mut(160).enumerate() {
+            let s = if i < 100 {
+                &gain_only
+            } else if i < 200 {
+                &suppressing
+            } else {
+                &gain_only
+            };
+            chain.process(c, s);
+        }
+        let longest = out
+            .iter()
+            .skip(2_000)
+            .fold((0usize, 0usize), |(run, max), &v| {
+                let run = if v.abs() < 1e-6 { run + 1 } else { 0 };
+                (run, max.max(run))
+            })
+            .1;
+        assert!(longest < 8, "a {longest}-sample silence gap at a toggle");
+        let gain = db_to_lin(6.0);
+        let err = (8_000..16_000).map(|i| (out[i] - gain * input[i - lat]).abs()).fold(0.0f32, f32::max);
+        assert!(err < 0.02, "delayed by {lat}: error {err}");
     }
 
     /// `cargo test -p dsp --release -- --ignored --nocapture bench_mic_chain`

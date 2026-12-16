@@ -674,23 +674,23 @@ pub fn paired_capture_sides(render_ids: &[String]) -> windows::core::Result<Vec<
 }
 
 /// Whether a session on `device` records (AudioSessionStateActive), this
-/// process's own left out
-fn recording(device: &IMMDevice) -> windows::core::Result<bool> {
-    Ok(!recording_pids(device, true)?.is_empty())
+/// process's own and the ignored applications' left out
+fn recording(device: &IMMDevice, ignore: &[String]) -> windows::core::Result<bool> {
+    Ok(!recording_pids(device, true, ignore)?.is_empty())
 }
 
 /// The processes of the sessions on `device` that record by an application
-/// (this process's and Windows' own sessions left out, see [`session_counts`]);
-/// `first`: stop at the first one
-fn recording_pids(device: &IMMDevice, first: bool) -> windows::core::Result<Vec<u32>> {
+/// (this process's, Windows' own and the ignored ones left out, see
+/// [`session_counts`]); `first`: stop at the first one
+fn recording_pids(device: &IMMDevice, first: bool, ignore: &[String]) -> windows::core::Result<Vec<u32>> {
     // SAFETY: activating a documented endpoint service on a live device.
     let manager = unsafe { device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)? };
-    session_pids(&manager, first)
+    session_pids(&manager, first, ignore)
 }
 
 /// [`recording_pids`] of a session manager: the recording applications'
-/// processes, Windows' own and this process's left out
-fn session_pids(manager: &IAudioSessionManager2, first: bool) -> windows::core::Result<Vec<u32>> {
+/// processes, Windows' own and the ignored ones left out
+fn session_pids(manager: &IAudioSessionManager2, first: bool, ignore: &[String]) -> windows::core::Result<Vec<u32>> {
     let own = std::process::id();
     let system_root = std::env::var("SystemRoot").unwrap_or_default();
     let mut out = Vec::new();
@@ -718,7 +718,7 @@ fn session_pids(manager: &IAudioSessionManager2, first: bool) -> windows::core::
             continue;
         }
         let image = crate::process::image_path(pid);
-        if !session_counts(pid, own, image.as_deref(), &system_root) {
+        if !session_counts(pid, own, image.as_deref(), &system_root, ignore) {
             continue;
         }
         out.push(pid);
@@ -733,17 +733,32 @@ fn session_pids(manager: &IAudioSessionManager2, first: bool) -> windows::core::
 /// recording (Auto's voice link): not this process's own, not Windows' —
 /// a session with no process (`pid` 0), or one running from the Windows
 /// directory `system_root` ("Listen to this device" through the audio
-/// service, the Sound settings' input meter, the shell's own streams).
-/// A process whose image cannot be read counts: a user application may be
-/// out of reach, while the Windows processes that record are readable.
-fn session_counts(pid: u32, own: u32, image: Option<&str>, system_root: &str) -> bool {
+/// service, the Sound settings' input meter, the shell's own streams) —
+/// and not one of the applications the user ignores in Auto (`ignore`,
+/// executable file names). A process whose image cannot be read counts:
+/// a user application may be out of reach, while the Windows processes
+/// that record are readable.
+fn session_counts(pid: u32, own: u32, image: Option<&str>, system_root: &str, ignore: &[String]) -> bool {
     if pid == 0 || pid == own {
         return false;
     }
     match image {
-        Some(image) => !windows_owned_image(image, system_root),
+        Some(image) => !windows_owned_image(image, system_root) && !image_ignored(image, ignore),
         None => true,
     }
+}
+
+/// The executable file name of a path (the part after the last separator)
+fn exe_name(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+/// Whether the application at `image` (a full path) is one of the ignored
+/// executable file names (compared without case; an entry may itself be
+/// a path, only its file name counts)
+fn image_ignored(image: &str, ignore: &[String]) -> bool {
+    let exe = exe_name(image);
+    ignore.iter().any(|i| exe_name(i.trim()).eq_ignore_ascii_case(exe))
 }
 
 /// Whether `image` is a file under the Windows directory `system_root`
@@ -760,7 +775,8 @@ fn windows_owned_image(image: &str, system_root: &str) -> bool {
 /// Whether an application records from the capture endpoints paired with
 /// the render endpoint `render_device_id` (a virtual cable's "CABLE Output"
 /// for its "CABLE Input"): an audio session on one of them in the Active
-/// state, this process's and Windows' own sessions left out.
+/// state, this process's, Windows' own and the ignored applications'
+/// (`ignore`, executable file names) sessions left out.
 ///
 /// Paired: the active capture endpoints in the render endpoint's container
 /// (PKEY_Device_ContainerId; the null container of internal and software
@@ -768,11 +784,11 @@ fn windows_owned_image(image: &str, system_root: &str) -> bool {
 /// (PKEY_DeviceInterface_FriendlyName). `Ok(None)`: no capture endpoint is
 /// paired with it. An error: the render endpoint or the capture endpoints
 /// cannot be read. COM must be initialised on the calling thread.
-pub fn capture_sessions_active(render_device_id: &str) -> windows::core::Result<Option<bool>> {
+pub fn capture_sessions_active(render_device_id: &str, ignore: &[String]) -> windows::core::Result<Option<bool>> {
     let Some(captures) = paired_captures(render_device_id)? else { return Ok(None) };
     for (i, device) in captures.iter().enumerate() {
         // A capture endpoint whose sessions cannot be read counts as idle
-        match recording(device) {
+        match recording(device, ignore) {
             Ok(true) => return Ok(Some(true)),
             Ok(false) => {}
             Err(e) => tracing::trace!("audio_policy: sessions of paired capture endpoint {i}: {e}"),
@@ -788,6 +804,9 @@ pub fn capture_sessions_active(render_device_id: &str) -> windows::core::Result<
 /// initialised on the thread that opens and uses it.
 pub struct CaptureSessions {
     managers: Vec<IAudioSessionManager2>,
+    /// Applications that never count as recording (Auto's ignore list:
+    /// executable file names)
+    ignore: Vec<String>,
 }
 
 impl CaptureSessions {
@@ -799,13 +818,18 @@ impl CaptureSessions {
             // SAFETY: activating a documented endpoint service on a live device.
             .filter_map(|d| unsafe { d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) }.ok())
             .collect();
-        Ok(Some(CaptureSessions { managers }))
+        Ok(Some(CaptureSessions { managers, ignore: Vec::new() }))
     }
 
-    /// Whether an application records from them now (this process's and
-    /// Windows' own sessions left out)
+    /// Applications whose recording does not count (Auto's ignore list)
+    pub fn set_ignore(&mut self, ignore: &[String]) {
+        self.ignore = ignore.to_vec();
+    }
+
+    /// Whether an application records from them now (this process's,
+    /// Windows' own and the ignored applications' sessions left out)
     pub fn active(&self) -> bool {
-        self.managers.iter().any(|m| session_pids(m, true).is_ok_and(|pids| !pids.is_empty()))
+        self.managers.iter().any(|m| session_pids(m, true, &self.ignore).is_ok_and(|pids| !pids.is_empty()))
     }
 }
 
@@ -816,7 +840,9 @@ impl CaptureSessions {
 pub fn capture_session_recorders(render_device_id: &str) -> windows::core::Result<Vec<(u32, String)>> {
     let mut out = Vec::new();
     for device in paired_captures(render_device_id)?.unwrap_or_default() {
-        let Ok(pids) = recording_pids(&device, false) else { continue };
+        // Not filtered by any ignore list: this names who records, for
+        // the log; Auto deciding is told apart by capture_sessions_active
+        let Ok(pids) = recording_pids(&device, false, &[]) else { continue };
         // SAFETY: plain call on a live device.
         let name = unsafe { device.OpenPropertyStore(STGM_READ) }
             .ok()
@@ -860,21 +886,33 @@ mod tests {
     fn only_applications_count_as_recording_sessions() {
         let root = r"C:\Windows";
         // A user application counts
-        assert!(session_counts(1234, 99, Some(r"C:\Program Files\OBS\obs64.exe"), root));
+        assert!(session_counts(1234, 99, Some(r"C:\Program Files\OBS\obs64.exe"), root, &[]));
         // This process's own and the sessions that name no process do not
-        assert!(!session_counts(99, 99, Some(r"C:\Program Files\KikuLink\kikulink-core.exe"), root));
-        assert!(!session_counts(0, 99, None, root));
+        assert!(!session_counts(99, 99, Some(r"C:\Program Files\KikuLink\kikulink-core.exe"), root, &[]));
+        assert!(!session_counts(0, 99, None, root, &[]));
         // Windows' own: the audio service behind "Listen to this device", the
         // Sound settings' input meter, whatever runs from the Windows folder
-        assert!(!session_counts(800, 99, Some(r"C:\Windows\System32\svchost.exe"), root));
-        assert!(!session_counts(801, 99, Some(r"c:\windows\ImmersiveControlPanel\SystemSettings.exe"), root));
-        assert!(!session_counts(802, 99, Some(r"C:\WINDOWS\explorer.exe"), root));
+        assert!(!session_counts(800, 99, Some(r"C:\Windows\System32\svchost.exe"), root, &[]));
+        assert!(!session_counts(801, 99, Some(r"c:\windows\ImmersiveControlPanel\SystemSettings.exe"), root, &[]));
+        assert!(!session_counts(802, 99, Some(r"C:\WINDOWS\explorer.exe"), root, &[]));
         // Not under the Windows directory: a name that only starts alike counts
-        assert!(session_counts(803, 99, Some(r"C:\WindowsApps\SoundRecorder.exe"), root));
+        assert!(session_counts(803, 99, Some(r"C:\WindowsApps\SoundRecorder.exe"), root, &[]));
         // An image that cannot be read counts (a user app out of reach)
-        assert!(session_counts(804, 99, None, root));
+        assert!(session_counts(804, 99, None, root, &[]));
         // Without a Windows directory nothing is filtered by path
-        assert!(session_counts(805, 99, Some(r"C:\Windows\System32\svchost.exe"), ""));
+        assert!(session_counts(805, 99, Some(r"C:\Windows\System32\svchost.exe"), "", &[]));
+        // An ignored application does not count, by executable file name
+        // (without case, an entry that is a path counts by its file name)
+        let ignore = ["OBS64.EXE".to_string(), r"C:\Apps\silence.exe".to_string()];
+        assert!(!session_counts(1234, 99, Some(r"C:\Program Files\OBS\obs64.exe"), root, &ignore));
+        assert!(!session_counts(1235, 99, Some(r"D:\Tools\SILENCE.EXE"), root, &ignore));
+        // A different application still counts, and one whose image
+        // cannot be read counts even with an ignore list (it cannot be
+        // told apart from a wanted application)
+        assert!(session_counts(1236, 99, Some(r"C:\Program Files\Zoom\Zoom.exe"), root, &ignore));
+        assert!(session_counts(1237, 99, None, root, &ignore));
+        // A name that only starts alike is not the ignored executable
+        assert!(session_counts(1238, 99, Some(r"C:\Apps\obs64.exe.bak"), root, &ignore));
     }
 
     #[test]
@@ -939,7 +977,7 @@ mod tests {
             println!(
                 "{id} {:?}: {:?} {:?}",
                 pairing(&device),
-                capture_sessions_active(&id),
+                capture_sessions_active(&id, &[]),
                 capture_session_recorders(&id)
             );
         }
@@ -949,7 +987,7 @@ mod tests {
         for i in 0..unsafe { captures.GetCount().unwrap() } {
             // SAFETY: `i` is within the collection's count.
             let device = unsafe { captures.Item(i).unwrap() };
-            println!("capture {} {:?}: {:?}", endpoint_id(&device).unwrap(), pairing(&device), recording(&device));
+            println!("capture {} {:?}: {:?}", endpoint_id(&device).unwrap(), pairing(&device), recording(&device, &[]));
         }
     }
 

@@ -114,7 +114,8 @@ pub fn normalize_island_metrics(metrics: &[String]) -> Vec<String> {
 /// lives in ipc so the core, the island and the settings screen all
 /// normalize/render/tick against the same catalog
 pub use ipc::{
-    ISLAND_MEDIA_LAYOUT_SPLIT, ISLAND_MEDIA_LAYOUT_STAGE, ISLAND_MENU_ACTIONS, normalize_island_media_layout,
+    ISLAND_MEDIA_LAYOUT_SPLIT, ISLAND_MEDIA_LAYOUT_STAGE, ISLAND_MENU_ACTIONS, ISLAND_MENU_MAX,
+    normalize_island_media_layout,
 };
 fn default_island_media_layout() -> String {
     ISLAND_MEDIA_LAYOUT_SPLIT.into()
@@ -123,7 +124,7 @@ fn default_island_menu() -> Vec<String> {
     ["main", "eq_next", "mic_toggle", "disconnect", "off"].into_iter().map(ToOwned::to_owned).collect()
 }
 /// Known buttons only, once each, in the order the user chose them, at
-/// most the catalog's length (the menu's own cap)
+/// most [`ISLAND_MENU_MAX`] (the menu card's cap: the short menu)
 pub fn normalize_island_menu(menu: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for m in menu {
@@ -131,7 +132,7 @@ pub fn normalize_island_menu(menu: &[String]) -> Vec<String> {
             out.push(m.clone());
         }
     }
-    out.truncate(ISLAND_MENU_ACTIONS.len());
+    out.truncate(ISLAND_MENU_MAX);
     out
 }
 

@@ -216,11 +216,12 @@ pub fn set_default_capture_device(id: &str, role: audio_policy::EndpointRole) ->
 /// Whether an application records from the capture side paired with the
 /// render endpoint `id` (a virtual cable's "CABLE Output" for "CABLE
 /// Input"; [`audio_policy::capture_sessions_active`]): an audio session on
-/// it is active. `Ok(None)`: no capture endpoint pairs with it (same
-/// container, else same adapter name).
-pub fn mic_capture_active(id: &str) -> Result<Option<bool>, CaptureError> {
+/// it is active, except for the ignored applications (`ignore`: executable
+/// file names, Auto's per-app ignore list). `Ok(None)`: no capture
+/// endpoint pairs with it (same container, else same adapter name).
+pub fn mic_capture_active(id: &str, ignore: &[String]) -> Result<Option<bool>, CaptureError> {
     let _com = com()?;
-    audio_policy::capture_sessions_active(id).map_err(|e| {
+    audio_policy::capture_sessions_active(id, ignore).map_err(|e| {
         if not_found(e.code().0) {
             CaptureError::DeviceNotFound(id.to_owned())
         } else {
@@ -407,7 +408,10 @@ mod tests {
 
     #[test]
     fn an_unknown_output_has_no_capture_side() {
-        assert!(matches!(mic_capture_active("{0.0.0.00000000}.{not-a-device}"), Err(CaptureError::DeviceNotFound(_))));
+        assert!(matches!(
+            mic_capture_active("{0.0.0.00000000}.{not-a-device}", &[]),
+            Err(CaptureError::DeviceNotFound(_))
+        ));
     }
 
     #[test]

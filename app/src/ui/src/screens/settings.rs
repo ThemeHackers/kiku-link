@@ -1020,16 +1020,19 @@ impl Settings {
         // The menu's buttons, chosen by hand: the stored island_menu list
         // itself, in the order its buttons were ticked
         let menu = s.island_menu.clone();
+        // The menu shows at most ISLAND_MENU_MAX buttons: with that many
+        // chosen, the rest cannot be ticked until one comes off
+        let menu_full = menu.len() >= ipc::ISLAND_MENU_MAX;
         let menu_checks = ISLAND_MENU_BUTTONS
             .iter()
             .map(|(key, label)| {
                 let key = *key;
                 let on = menu.iter().any(|m| m == key);
                 let base = menu.clone();
-                ui::check(format!("island-menu-btn-{key}"), t(label), on, false, move |on, _, cx| {
+                ui::check(format!("island-menu-btn-{key}"), t(label), on, !on && menu_full, move |on, _, cx| {
                     let mut next = base.clone();
                     if *on {
-                        if !next.iter().any(|m| m == key) && next.len() < ISLAND_MENU_BUTTONS.len() {
+                        if !next.iter().any(|m| m == key) && next.len() < ipc::ISLAND_MENU_MAX {
                             next.push(key.to_owned());
                         }
                     } else {

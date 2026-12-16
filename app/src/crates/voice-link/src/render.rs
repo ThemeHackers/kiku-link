@@ -1448,12 +1448,15 @@ mod tests {
         for _ in 0..600 {
             feeder.step(&mut dev, &mut consumer).unwrap();
         }
-        // The pushed values reach 32767; written at -6 dB they stay near half
+        // The pushed values reach 32767; written at -6 dB they stay near
+        // half (the denoiser's resamplers overshoot a few percent where
+        // the ramp wraps from full scale back to 1, which the limiter's
+        // ceiling does not reach at this level)
         let peak = dev.written.iter().map(|&s| i32::from(s).abs()).max().unwrap();
-        assert!((16_300..=16_500).contains(&peak), "{peak}");
+        assert!((16_300..=17_500).contains(&peak), "{peak}");
         // The tap heard the processed level, not what was pushed
         let level = tap.take_level();
-        assert!((0.49..=0.51).contains(&level), "{level}");
+        assert!((0.49..=0.54).contains(&level), "{level}");
     }
 
     #[test]

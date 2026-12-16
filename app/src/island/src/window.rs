@@ -681,12 +681,14 @@ fn island(cx: &mut App) -> &mut Island {
 }
 
 /// The menu card's height for `rows` action rows (logical pixels): the
-/// card padding, the header, and each row with its gap (the row's own
+/// card padding, the header, each row with its gap (the row's own
 /// padding and text line — budgeted generously, because a fallback
 /// font's taller line (Thai, say) otherwise pushes the last row against
-/// the card's bottom edge) — a menu longer than the values card grows to fit
+/// the card's bottom edge), and the processes footer under the rows
+/// (its gap and one small text line) — a menu longer than the values
+/// card grows to fit
 fn menu_height(rows: usize) -> f32 {
-    26. + 20. + 7. + rows as f32 * 32. + rows.saturating_sub(1) as f32 * 4.
+    26. + 20. + 7. + rows as f32 * 32. + rows.saturating_sub(1) as f32 * 4. + 20.
 }
 
 /// Every button the action menu can hold (Settings.island_menu picks
@@ -744,10 +746,14 @@ fn menu_visible_when(id: &str, state: StreamState, developer: bool) -> bool {
 }
 
 /// The chosen menu buttons that show now, in the chosen order (unknown
-/// or duplicate ids in a hand-edited settings file are dropped)
+/// or duplicate ids in a hand-edited settings file are dropped), at
+/// most [`ipc::ISLAND_MENU_MAX`] of them
 fn visible_menu(ids: &[String], state: StreamState, developer: bool) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for id in ids {
+        if out.len() >= ipc::ISLAND_MENU_MAX {
+            break;
+        }
         if let Some(known) = MENU_CATALOG.iter().find(|c| **c == id.as_str())
             && !out.contains(known)
             && menu_visible_when(known, state, developer)
@@ -1433,6 +1439,8 @@ pub fn toggle_actions(cx: &mut App) {
     sync_click_through(cx);
     sync_media_ticker(cx);
     if open {
+        // The footer under the rows shows the processes' totals now
+        crate::state::refresh_processes(cx);
         {
             let i = island(cx);
             i.peeking = false;
@@ -2703,29 +2711,32 @@ pub(crate) fn open_shot_window(width: f32, height: f32, cx: &mut App) -> Result<
     Ok(handle)
 }
 
+/// What an island-shot scenario asks the island to show
 #[cfg(feature = "island-shot")]
-pub(crate) fn configure_shot(
-    expanded: bool,
-    media_expanded: bool,
-    media_layout: MediaLayout,
-    app_mixer_mode: bool,
-    hovered: bool,
-    actions_open: bool,
-    volume_flash: Option<u8>,
-    samples: &[u32],
-    cx: &mut App,
-) -> (f32, f32) {
+pub(crate) struct ShotConfig<'a> {
+    pub expanded: bool,
+    pub media_expanded: bool,
+    pub media_layout: MediaLayout,
+    pub app_mixer_mode: bool,
+    pub hovered: bool,
+    pub actions_open: bool,
+    pub volume_flash: Option<u8>,
+    pub samples: &'a [u32],
+}
+
+#[cfg(feature = "island-shot")]
+pub(crate) fn configure_shot(config: ShotConfig<'_>, cx: &mut App) -> (f32, f32) {
     {
         let i = island(cx);
         i.enabled = true;
-        i.expanded = expanded;
-        i.media_expanded = media_expanded;
-        i.media_layout = media_layout;
-        i.app_mixer_mode = app_mixer_mode;
+        i.expanded = config.expanded;
+        i.media_expanded = config.media_expanded;
+        i.media_layout = config.media_layout;
+        i.app_mixer_mode = config.app_mixer_mode;
         i.media_anim_phase = 3;
-        i.hovered = hovered;
-        i.actions_open = actions_open;
-        i.volume_flash = volume_flash;
+        i.hovered = config.hovered;
+        i.actions_open = config.actions_open;
+        i.volume_flash = config.volume_flash;
         i.morphing = false;
         i.grows_up = false;
         i.peeking = false;
@@ -2735,10 +2746,10 @@ pub(crate) fn configure_shot(
     {
         let h = cx.default_global::<History>();
         h.samples.clear();
-        for &s in samples {
+        for &s in config.samples {
             h.samples.push_back(s);
         }
-        h.peak = samples.iter().copied().max().unwrap_or(1) as f64;
+        h.peak = config.samples.iter().copied().max().unwrap_or(1) as f64;
         h.last_push = Some(Instant::now());
     }
     target
@@ -2866,9 +2877,10 @@ mod tests {
 
     #[test]
     fn the_menu_card_grows_to_its_rows() {
-        // Padding + header + gap, then each row and the gaps between them
-        assert_eq!(menu_height(5), 26. + 20. + 7. + 5. * 32. + 4. * 4.);
-        assert_eq!(menu_height(7), 26. + 20. + 7. + 7. * 32. + 6. * 4.);
+        // Padding + header + gap, then each row and the gaps between
+        // them, then the processes footer (its gap and text line)
+        assert_eq!(menu_height(5), 26. + 20. + 7. + 5. * 32. + 4. * 4. + 20.);
+        assert_eq!(menu_height(7), 26. + 20. + 7. + 7. * 32. + 6. * 4. + 20.);
         assert!(menu_height(7) > menu_height(5));
     }
 
@@ -2904,6 +2916,12 @@ mod tests {
             ["diagnostics", "processes", "main", "off"].into_iter().map(ToOwned::to_owned).collect();
         assert_eq!(visible_menu(&screens, Idle, false), ["diagnostics", "processes", "main", "off"]);
         assert_eq!(visible_menu(&screens, Idle, true), ["diagnostics", "processes", "main", "off"]);
+        // At most ISLAND_MENU_MAX buttons show, in the chosen order,
+        // whatever a hand-edited file holds
+        let every: Vec<String> = MENU_CATALOG.iter().map(|s| s.to_string()).collect();
+        let shown = visible_menu(&every, Idle, true);
+        assert_eq!(shown.len(), ipc::ISLAND_MENU_MAX);
+        assert_eq!(&shown[..], &MENU_CATALOG[..ipc::ISLAND_MENU_MAX]);
     }
 
     #[test]

@@ -131,7 +131,7 @@ struct Watcher {
 impl Watcher {
     /// `seen`: recording was seen at the output watched before. It stays
     /// until nobody has recorded from this one for [`AUTO_IDLE`]
-    fn start(id: String, what: String, wake: Option<Waker>, seen: bool) -> Watcher {
+    fn start(id: String, what: String, wake: Option<Waker>, seen: bool, ignore: Vec<String>) -> Watcher {
         use std::sync::atomic::AtomicBool;
         let recording = Arc::new(AtomicBool::new(seen));
         let stop = Arc::new(AtomicBool::new(false));
@@ -149,7 +149,7 @@ impl Watcher {
                     if st.load(Ordering::Relaxed) {
                         return;
                     }
-                    match session_host::activity::watch_recording(&id, AUTO_WATCH_EVERY) {
+                    match session_host::activity::watch_recording(&id, AUTO_WATCH_EVERY, &ignore) {
                         Ok(Some(s)) => break 'open s,
                         Ok(None) => {
                             if !warned {
@@ -229,6 +229,9 @@ pub(crate) struct AutoWatch {
     idle_since: Option<Instant>,
     /// A missing capture side or a failed look-up was logged
     warned: bool,
+    /// Applications (executable file names) whose recording never
+    /// counts (the profile's ignore list)
+    ignore: Vec<String>,
     watcher: Option<Watcher>,
     /// A paired sending PC asks for the microphone (PC audio link), after
     /// the hysteresis of [`AutoWatch::remote_seen`]
@@ -259,6 +262,16 @@ const REMOTE_LOG_EVERY: Duration = Duration::from_secs(10);
 impl AutoWatch {
     fn due(&self, now: Instant) -> bool {
         self.polled.is_none_or(|t| now.duration_since(t) >= AUTO_POLL)
+    }
+
+    /// Another ignore list: watched anew with it from the next poll on
+    /// (the agent's watch was opened with the old one). What was seen
+    /// is kept, as on a retargeted output
+    pub(crate) fn set_ignore(&mut self, ignore: Vec<String>) {
+        if self.ignore != ignore {
+            self.ignore = ignore;
+            self.watcher = None;
+        }
     }
 
     /// Another microphone output is looked at from the next poll on: the
@@ -303,7 +316,7 @@ impl AutoWatch {
                 return false;
             }
         };
-        match session_host::activity::mic_capture_active(id) {
+        match session_host::activity::mic_capture_active(id, &self.ignore) {
             Ok(Some(on)) => on,
             Ok(None) => {
                 if !std::mem::replace(&mut self.warned, true) {
@@ -389,7 +402,9 @@ impl AutoWatch {
                 // One started for an output watched before keeps what was
                 // seen there ([`AutoWatch::retarget`])
                 let seen = self.recording;
-                let w = self.watcher.get_or_insert_with(|| Watcher::start(id.clone(), what, wake.cloned(), seen));
+                let ignore = self.ignore.clone();
+                let w =
+                    self.watcher.get_or_insert_with(|| Watcher::start(id.clone(), what, wake.cloned(), seen, ignore));
                 self.recording = w.recording();
                 self.recording
             }
@@ -1160,6 +1175,9 @@ pub(crate) struct HeadsetMode {
     /// Asked for (the request, then [`crate::Service::set_headset_mic`])
     mode: HeadsetMic,
     mic_output: Option<String>,
+    /// Auto: applications whose recording never counts (the request's
+    /// normalized ignore list)
+    mic_auto_ignore: Vec<String>,
     /// The best call codec asked for (None: Auto); the stack is told with
     /// [`HeadsetMode::offer_codecs`]
     voice_codec: Option<VoiceCodec>,
@@ -1190,10 +1208,16 @@ pub(crate) struct HeadsetMode {
 }
 
 impl HeadsetMode {
-    pub fn new(mode: HeadsetMic, mic_output: Option<String>, voice_codec: Option<VoiceCodec>) -> HeadsetMode {
+    pub fn new(
+        mode: HeadsetMic,
+        mic_output: Option<String>,
+        mic_auto_ignore: Vec<String>,
+        voice_codec: Option<VoiceCodec>,
+    ) -> HeadsetMode {
         HeadsetMode {
             mode,
             mic_output,
+            mic_auto_ignore,
             voice_codec,
             held_off: false,
             auto: AutoWatch::default(),
@@ -1276,6 +1300,7 @@ impl HeadsetMode {
         if self.mode != HeadsetMic::Auto {
             return;
         }
+        self.auto.set_ignore(self.mic_auto_ignore.clone());
         if !self.auto.poll(self.mic_output.as_deref(), Instant::now(), self.waker.as_ref(), remote) {
             self.hung_up = false;
             // The next recording waits for the service level connection
@@ -1415,10 +1440,17 @@ impl HeadsetMode {
             if reopen {
                 self.mode = c.mode;
                 self.mic_output = c.mic_output;
+                self.mic_auto_ignore = c.mic_auto_ignore.clone();
+                self.auto.set_ignore(c.mic_auto_ignore);
                 return self.leave(true, inner, host, a2dp, None);
             }
         }
         let output_changed = c.mic_output != self.mic_output;
+        // Auto watches with the new ignore list from the next poll on
+        // (a link up stays up until nobody not ignored has recorded
+        // for AUTO_IDLE, as on an output change)
+        self.mic_auto_ignore = c.mic_auto_ignore.clone();
+        self.auto.set_ignore(c.mic_auto_ignore.clone());
         if c.mode != self.mode || output_changed {
             self.held_off = false;
             self.hung_up = false;
@@ -1892,7 +1924,7 @@ mod tests {
     fn a_watcher_that_cannot_watch_says_nobody_records() {
         // An output that has no capture side: whatever was seen before does
         // not keep the microphone on
-        let w = Watcher::start("not-an-endpoint".into(), "not-an-endpoint".into(), None, true);
+        let w = Watcher::start("not-an-endpoint".into(), "not-an-endpoint".into(), None, true, Vec::new());
         let deadline = Instant::now() + Duration::from_secs(5);
         while w.recording() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
@@ -2039,28 +2071,28 @@ mod tests {
         assert!(!quiet.seen(false, t0 + s(1) + AUTO_IDLE), "a local app's timing as before");
         assert!(!quiet.wanted());
         // In Auto, through the session's poll: the paired PC alone is enough
-        let mut h = HeadsetMode::new(HeadsetMic::Auto, Some("{no such output}".into()), None);
+        let mut h = HeadsetMode::new(HeadsetMic::Auto, Some("{no such output}".into()), Vec::new(), None);
         h.auto.target = Some(None);
         h.poll_auto(true);
         assert!(h.wanted());
-        let mut off = HeadsetMode::new(HeadsetMic::Off, None, None);
+        let mut off = HeadsetMode::new(HeadsetMic::Off, None, Vec::new(), None);
         off.poll_auto(true);
         assert!(!off.wanted(), "Off never");
     }
 
     #[test]
     fn auto_wants_the_link_only_while_someone_records() {
-        let mut h = HeadsetMode::new(HeadsetMic::Auto, Some("mic.wav".into()), None);
+        let mut h = HeadsetMode::new(HeadsetMic::Auto, Some("mic.wav".into()), Vec::new(), None);
         assert!(!h.wanted());
         h.poll_auto(false);
         assert!(h.wanted());
         // Hung up by the headphones: not again until nobody records
         h.hung_up = true;
         assert!(!h.wanted());
-        assert!(!HeadsetMode::new(HeadsetMic::Off, Some("mic.wav".into()), None).wanted());
-        assert!(HeadsetMode::new(HeadsetMic::On, None, None).wanted());
+        assert!(!HeadsetMode::new(HeadsetMic::Off, Some("mic.wav".into()), Vec::new(), None).wanted());
+        assert!(HeadsetMode::new(HeadsetMic::On, None, Vec::new(), None).wanted());
         // On and Off do not poll
-        let mut on = HeadsetMode::new(HeadsetMic::On, Some("mic.wav".into()), None);
+        let mut on = HeadsetMode::new(HeadsetMic::On, Some("mic.wav".into()), Vec::new(), None);
         on.poll_auto(false);
         assert!(on.auto.polled.is_none());
     }
@@ -2075,7 +2107,7 @@ mod tests {
         assert_eq!(reopen_delay(4), Duration::from_secs(30));
         assert_eq!(reopen_delay(40), Duration::from_secs(30));
         // Not due while waiting, due once the wait passed (or at once)
-        let mut on = HeadsetMode::new(HeadsetMic::On, None, None);
+        let mut on = HeadsetMode::new(HeadsetMic::On, None, Vec::new(), None);
         assert!(on.retry_due());
         on.retry_at = Some(Instant::now() + Duration::from_secs(60));
         assert!(!on.retry_due());

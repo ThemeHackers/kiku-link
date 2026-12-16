@@ -285,6 +285,26 @@ impl Voice {
         self.tx.is_some()
     }
 
+    /// An audio connection is open (ours or the headphones', usable or
+    /// already given up): the SCO watchdog timer runs while this holds
+    pub fn link_up(&self) -> bool {
+        self.sco.is_some()
+    }
+
+    /// The transport (USB isochronous SCO) has been failing or its
+    /// thread stopped: the audio does not get through. Gives the link
+    /// up once, so the app shows it and returns to A2DP instead of
+    /// staying silent with the link looking up. Checked on every send
+    /// and by the watchdog timer, which needs no SCO token to run.
+    pub fn transport_broken(&mut self, stack: &Stack) -> Option<crate::HostEvent> {
+        if self.usable && stack.sco_broken() {
+            tracing::warn!("HFP: the SCO transport keeps failing, giving the audio connection up");
+            self.usable = false;
+            return Some(crate::HostEvent::Voice(crate::VoiceEvent::Failed { status: NO_SCO_PATH }));
+        }
+        None
+    }
+
     /// Any HFP subevent: the headphones are talking
     pub fn on_hf_activity(&mut self) {
         self.hf_activity = Some(Instant::now());
@@ -602,14 +622,8 @@ impl Voice {
         if !self.usable {
             return None;
         }
-        if stack.sco_broken() {
-            // The transport (USB isochronous SCO) has been failing for a
-            // while: the audio does not get through. Give the link up so
-            // the app shows it and returns to A2DP instead of staying
-            // silent with the link looking up.
-            tracing::warn!("HFP: the SCO transport keeps failing, giving the audio connection up");
-            self.usable = false;
-            return Some(crate::HostEvent::Voice(crate::VoiceEvent::Failed { status: NO_SCO_PATH }));
+        if let Some(e) = self.transport_broken(stack) {
+            return Some(e);
         }
         let tx = self.tx.as_mut()?;
         let length = stack.sco_packet_length(sco_handle) as usize;

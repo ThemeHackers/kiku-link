@@ -164,6 +164,14 @@ mic_muted: boolean,
  */
 mic_default_input: boolean, 
 /**
+ * Headset mode Auto: applications (executable file names) whose
+ * recording the microphone output never counts: a program that
+ * keeps the capture side open without using it (a muted call, OBS
+ * listening to the cable) does not hold the voice link up. Empty:
+ * every recording application counts
+ */
+mic_auto_ignore: Array<string>, 
+/**
  * Classic devices: the call codec chosen on its card with Auto-select
  * off ("cvsd", "msbc", "lc3_swb"; "" = none chosen, the best both
  * sides have). The voice link takes it, or the next lower one the

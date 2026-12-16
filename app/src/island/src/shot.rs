@@ -362,14 +362,16 @@ async fn run_all(dir: &Path, cx: &mut AsyncApp) -> Result<(), String> {
         cx.update(|cx| {
             crate::state::set_demo_state(sc.snap, sc.media, sc.live_kbps, sc.latency_ms, cx);
             let (w, h) = crate::window::configure_shot(
-                sc.expanded,
-                sc.media_expanded,
-                sc.media_layout,
-                sc.app_mixer_mode,
-                sc.hovered,
-                sc.actions_open,
-                sc.volume_flash,
-                &sc.samples,
+                crate::window::ShotConfig {
+                    expanded: sc.expanded,
+                    media_expanded: sc.media_expanded,
+                    media_layout: sc.media_layout,
+                    app_mixer_mode: sc.app_mixer_mode,
+                    hovered: sc.hovered,
+                    actions_open: sc.actions_open,
+                    volume_flash: sc.volume_flash,
+                    samples: &sc.samples,
+                },
                 cx,
             );
             let _ = handle.update(cx, |_, window, cx| {

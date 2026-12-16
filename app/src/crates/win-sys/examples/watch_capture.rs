@@ -58,7 +58,7 @@ fn main() -> windows::core::Result<()> {
         let start = Instant::now();
         let now = match &cached {
             Some(c) => Some(c.active()),
-            None => win_sys::audio_policy::capture_sessions_active(&id)?,
+            None => win_sys::audio_policy::capture_sessions_active(&id, &[])?,
         };
         let took = start.elapsed();
         slowest = slowest.max(took);

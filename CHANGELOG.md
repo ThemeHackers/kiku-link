@@ -39,6 +39,13 @@ actually change.
   no-data SCO packet so the decoders conceal the lost time instead of the
   downlink getting shorter; and Auto ignores Windows' own recording
   sessions ("Listen to this device", the Sound settings' input meter).
+- **Headset microphone link losses are no longer silent**: if the USB
+  SCO thread stops (the adapter unplugged or its pipes failing), the
+  transport is now marked broken and a watchdog gives the voice link up
+  within a second, so the app returns to A2DP instead of showing a
+  microphone that delivers nothing. Turning noise suppression on or off
+  in Microphone adjustments no longer clicks or shifts the timing (the
+  denoiser now runs through at strength 0 while it is off).
 - **Headset microphone drops and late devices**: in On mode a dropped
   audio connection is asked for again (after 2 s, doubling while it keeps
   dropping) instead of leaving the microphone off until the next
@@ -138,6 +145,16 @@ actually change.
   while it is almost empty. Windows notifications carry an information,
   warning or error icon; a burst of events is shown one at a time, and the
   same notice is not repeated within a minute.
+- **Auto microphone ignore list**: in Auto headset mode, Input Source
+  lists applications whose recording never opens the microphone (an app
+  that keeps the cable open without talking — a muted call, OBS — no
+  longer holds the voice link up). Type a program name (e.g. `obs.exe`)
+  and Add; changes apply without reconnecting.
+- **Island menu, short again**: the right-click menu shows at most
+  seven buttons (the first seven chosen that fit the moment), and
+  Settings now stops ticking beyond seven. Under the rows, the menu
+  shows what the app's processes use in total: CPU, RAM and how many
+  processes are running.
 - **Device search** on the Audio Devices screen: once more than five devices
   are saved, a search box filters the list by name or Bluetooth address
   (separators optional, set members included).

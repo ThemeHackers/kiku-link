@@ -95,6 +95,10 @@ pub struct StreamRequest {
     /// a path ending in ".wav" (written instead of rendered). None or
     /// empty: the default output device.
     pub mic_output: Option<String>,
+    /// Headset mode Auto: applications (executable file names) whose
+    /// recording never opens the microphone (the profile's
+    /// `mic_auto_ignore`, normalized)
+    pub mic_auto_ignore: Vec<String>,
     /// The best call codec the voice link may use (the profile's
     /// `voice_codec` with Auto-select off, `--voice-codec`); None: Auto,
     /// the best both sides have. One the headphones lack falls back to the
@@ -3529,15 +3533,20 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         tracing::info!("stream: restart after heavy loss off (KIKULINK_RESYNC_LOSS_PCT=0)");
     }
     // Headset mode (developer mode): the voice link instead of A2DP
-    let mut headset = crate::voice::HeadsetMode::new(req.headset_mic, req.mic_output.clone(), req.voice_codec)
-        .with_waker({
-            let inner = Arc::downgrade(inner);
-            crate::voice::Waker::new(move || {
-                if let Some(i) = inner.upgrade() {
-                    i.wake_tick();
-                }
-            })
-        });
+    let mut headset = crate::voice::HeadsetMode::new(
+        req.headset_mic,
+        req.mic_output.clone(),
+        req.mic_auto_ignore.clone(),
+        req.voice_codec,
+    )
+    .with_waker({
+        let inner = Arc::downgrade(inner);
+        crate::voice::Waker::new(move || {
+            if let Some(i) = inner.upgrade() {
+                i.wake_tick();
+            }
+        })
+    });
     headset.offer_codecs(&host);
     // A hearing aid for the other ear (bimodal, a proof of concept): it
     // joins on its own thread and hears this stream's capture

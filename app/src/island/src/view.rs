@@ -348,7 +348,29 @@ pub fn view(cx: &mut App) -> AnyElement {
         for id in island_window::menu_actions(cx) {
             items = items.child(action_row(id, menu_label(id, data.mic_muted)));
         }
-        let card = div().flex().flex_col().size_full().px(px(16.)).py(px(13.)).gap(px(7.)).child(header).child(items);
+        // Under the rows: what the whole app's processes use now (the
+        // menu's footer; fetched when the menu opens)
+        let card = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .px(px(16.))
+            .py(px(13.))
+            .gap(px(7.))
+            .child(header)
+            .child(items)
+            .when_some(crate::state::process_totals(cx), |d, (cpu, ram, count)| {
+                d.child(text(
+                    ui_model::t!(
+                        "island.process_totals",
+                        ui_model::view::processes::format_cpu_percent(Some(cpu)),
+                        ui_model::view::processes::format_total_memory(ram),
+                        count
+                    ),
+                    9.5,
+                    MUTED,
+                ))
+            });
         return fade("island-card", card);
     }
 

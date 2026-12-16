@@ -151,6 +151,10 @@ pub struct LeRequest {
     /// `--mic-output`): a path ending in ".wav" (a WAV file), else a render
     /// device's id or part of its name; None: the default output
     pub mic_output: Option<String>,
+    /// Headset mode Auto: applications (executable file names) whose
+    /// recording never opens the microphone (the profile's
+    /// `mic_auto_ignore`, normalized)
+    pub mic_auto_ignore: Vec<String>,
     /// The microphone's sampling rate chosen (Hz, `--mic-rate`); None:
     /// Auto. One the headphones do not allow falls back to Auto's.
     pub mic_rate: Option<u32>,

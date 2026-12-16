@@ -471,6 +471,7 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         mic_device_name: p.mic_device_name.clone(),
         mic_muted: p.mic_muted,
         mic_default_input: p.mic_default_input,
+        mic_auto_ignore: p.mic_auto_ignore.clone(),
         voice_codec: p.voice_codec.clone(),
         mic_rate: p.mic_rate,
         le_mic_side: p.le_mic_side.clone(),
@@ -667,6 +668,8 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.mic_device_name = p.mic_device_name.clone();
     c.mic_muted = p.mic_muted;
     c.mic_default_input = p.mic_default_input;
+    // Normalized: file names only, ".exe" added, each once
+    c.mic_auto_ignore = profiles::normalized_mic_auto_ignore(&p.mic_auto_ignore);
     // A call codec not known reads as none chosen
     c.voice_codec = kikulink_core::VoiceCodec::from_name(&p.voice_codec).map_or(String::new(), |v| v.name().into());
     // No longer chosen (LC3 manual's microphone preset sets the rate): one
@@ -3259,12 +3262,14 @@ fn headset_mic_in_force(p: &CoreProfile, developer: bool) -> HeadsetMic {
 
 /// Headset mode in force into a profile's request, for classic and LE Audio
 /// devices alike (not a broadcast; LE Audio takes Auto as On)
-fn set_headset_mic(req: &mut StreamRequest, mode: HeadsetMic, mic_device_id: &str) {
+fn set_headset_mic(req: &mut StreamRequest, mode: HeadsetMic, mic_device_id: &str, mic_auto_ignore: Vec<String>) {
     req.headset_mic = mode;
     req.mic_output = mode.is_on().then(|| mic_device_id.to_string());
+    req.mic_auto_ignore = mic_auto_ignore.clone();
     if let Some(le) = req.le.as_mut().filter(|le| le.broadcast.is_none()) {
         le.headset_mic = mode;
         le.mic_output = req.mic_output.clone();
+        le.mic_auto_ignore = mic_auto_ignore;
     }
 }
 
@@ -4731,13 +4736,14 @@ impl CoreState {
                     let moved = self.service.change_source(settings.source_in_force(p.source()));
                     tracing::info!("cables: the stream's source follows its profile: {moved}");
                 }
-                if (p.mic_device_id.as_str(), p.headset_mic.as_str())
-                    != (was.mic_device_id.as_str(), was.headset_mic.as_str())
+                if (p.mic_device_id.as_str(), p.headset_mic.as_str(), p.mic_auto_ignore.as_slice())
+                    != (was.mic_device_id.as_str(), was.headset_mic.as_str(), was.mic_auto_ignore.as_slice())
                 {
                     let mode = headset_mic_in_force(p, settings.debug_mode);
                     let kept = self.service.set_headset_mic(
                         mode,
                         mode.is_on().then(|| p.mic_device_id.clone()),
+                        p.mic_auto_ignore_in_force(),
                         p.voice_codec_in_force(settings.auto_codec),
                     );
                     tracing::info!("cables: the stream's microphone follows its profile: {kept}");
@@ -5054,7 +5060,7 @@ impl CoreState {
         // feed the capture (voice.rs); LE Audio: the LE session asks for the
         // conversational configuration and renders the microphone, with the
         // same refusal (le_stream.rs)
-        set_headset_mic(&mut req, headset_mic, &p.mic_device_id);
+        set_headset_mic(&mut req, headset_mic, &p.mic_device_id, p.mic_auto_ignore_in_force());
         // The microphone's codec chosen, as the codec: only with Auto-select off
         set_mic_codec(&mut req, p, settings.auto_codec);
         self.set_active_profile_as(Some(name.to_string()), remember);
@@ -5463,6 +5469,7 @@ impl CoreState {
                 let kept = self.service.set_headset_mic(
                     mode,
                     mode.is_on().then(|| in_order.mic_device_id.clone()),
+                    in_order.mic_auto_ignore_in_force(),
                     in_order.voice_codec_in_force(auto_select),
                 );
                 // Another output or mode: the session tries again
@@ -5908,6 +5915,7 @@ impl CoreState {
                 let _ = self.service.set_headset_mic(
                     mode,
                     mode.is_on().then(|| p.mic_device_id.clone()),
+                    p.mic_auto_ignore_in_force(),
                     p.voice_codec_in_force(s.auto_codec),
                 );
             }
@@ -7437,6 +7445,7 @@ impl CoreState {
                             let kept = me.service.set_headset_mic(
                                 mode,
                                 Some(p.mic_device_id.clone()),
+                                p.mic_auto_ignore_in_force(),
                                 p.voice_codec_in_force(now.auto_codec),
                             );
                             tracing::info!(
@@ -7503,8 +7512,12 @@ impl CoreState {
                             // place, or the profile starts again
                             let mode = headset_mic_in_force(p, me.service.settings().debug_mode);
                             let codec = p.voice_codec_in_force(settings.auto_codec);
-                            if !me.service.set_headset_mic(mode, Some(p.mic_device_id.clone()), codec)
-                                && restart_after_save(&s.stream, &p.name)
+                            if !me.service.set_headset_mic(
+                                mode,
+                                Some(p.mic_device_id.clone()),
+                                p.mic_auto_ignore_in_force(),
+                                codec,
+                            ) && restart_after_save(&s.stream, &p.name)
                             {
                                 tracing::info!(
                                     "Auto-select {}: the call codec of profile {} changes, it starts again",
@@ -9301,23 +9314,27 @@ mod tests {
         };
         let mut req = le_profile.to_request(1000).unwrap();
         assert_eq!(req.headset_mic, HeadsetMic::Off);
-        set_headset_mic(&mut req, HeadsetMic::On, "{cable}");
+        set_headset_mic(&mut req, HeadsetMic::On, "{cable}", vec!["obs64.exe".into()]);
         let le = req.le.as_ref().unwrap();
         assert_eq!((req.headset_mic, le.headset_mic), (HeadsetMic::On, HeadsetMic::On));
         assert_eq!(le.mic_output.as_deref(), Some("{cable}"));
-        set_headset_mic(&mut req, HeadsetMic::Auto, "{cable}");
+        assert_eq!(req.mic_auto_ignore, ["obs64.exe"]);
+        assert_eq!(le.mic_auto_ignore, ["obs64.exe"]);
+        set_headset_mic(&mut req, HeadsetMic::Auto, "{cable}", Vec::new());
         let le = req.le.as_ref().unwrap();
         assert_eq!((req.headset_mic, le.headset_mic), (HeadsetMic::Auto, HeadsetMic::Auto));
         assert_eq!(le.mic_output.as_deref(), Some("{cable}"));
-        set_headset_mic(&mut req, HeadsetMic::Off, "{cable}");
+        assert!(req.mic_auto_ignore.is_empty() && le.mic_auto_ignore.is_empty());
+        set_headset_mic(&mut req, HeadsetMic::Off, "{cable}", Vec::new());
         let le = req.le.as_ref().unwrap();
         assert_eq!((req.headset_mic, le.headset_mic), (HeadsetMic::Off, HeadsetMic::Off));
         assert!(le.mic_output.is_none());
         // Classic: the request only
         let mut classic = CoreProfile { le_audio: false, ..le_profile.clone() }.to_request(1000).unwrap();
-        set_headset_mic(&mut classic, HeadsetMic::Auto, "{cable}");
+        set_headset_mic(&mut classic, HeadsetMic::Auto, "{cable}", vec!["obs64.exe".into()]);
         assert!(classic.le.is_none() && classic.headset_mic == HeadsetMic::Auto);
         assert_eq!(classic.mic_output.as_deref(), Some("{cable}"));
+        assert_eq!(classic.mic_auto_ignore, ["obs64.exe"]);
         // In force: an output chosen and not muted
         let auto = CoreProfile { headset_mic: "auto".into(), mic_device_id: "{cable}".into(), ..le_profile };
         assert_eq!(headset_mic_in_force(&auto, false), HeadsetMic::Auto);

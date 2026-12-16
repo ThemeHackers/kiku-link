@@ -600,8 +600,8 @@ fn volume_and_the_process_watch_go_through_the_agent_read_only() {
     wait_for("the exit reported", || host.process_exited(child.id()));
     // The recording watch answers as Windows does
     if let Some(id) = &default {
-        let watch = host.watch_recording(id, Duration::from_millis(50));
-        match audio_capture::mic_capture_active(id) {
+        let watch = host.watch_recording(id, Duration::from_millis(50), &[]);
+        match audio_capture::mic_capture_active(id, &[]) {
             Ok(Some(_)) => assert!(matches!(watch, Ok(Some(_))), "{watch:?}"),
             Ok(None) => assert!(matches!(watch, Ok(None)), "{watch:?}"),
             Err(_) => {}

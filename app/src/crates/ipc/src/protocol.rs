@@ -1718,6 +1718,13 @@ pub struct Profile {
     /// while the device is connected (on by default)
     #[serde(default = "yes")]
     pub mic_default_input: bool,
+    /// Headset mode Auto: applications (executable file names) whose
+    /// recording the microphone output never counts: a program that
+    /// keeps the capture side open without using it (a muted call, OBS
+    /// listening to the cable) does not hold the voice link up. Empty:
+    /// every recording application counts
+    #[serde(default)]
+    pub mic_auto_ignore: Vec<String>,
     /// Classic devices: the call codec chosen on its card with Auto-select
     /// off ("cvsd", "msbc", "lc3_swb"; "" = none chosen, the best both
     /// sides have). The voice link takes it, or the next lower one the
@@ -2057,6 +2064,11 @@ pub const ISLAND_MENU_ACTIONS: [&str; 21] = [
     "restart_island",
     "off",
 ];
+
+/// How many buttons the island's action menu shows at most, in the
+/// order chosen (the short menu card; buttons past this many wait
+/// until one ahead of them is unticked)
+pub const ISLAND_MENU_MAX: usize = 7;
 
 fn default_island_menu() -> Vec<String> {
     ["main", "eq_next", "mic_toggle", "disconnect", "off"].into_iter().map(ToOwned::to_owned).collect()
@@ -2546,7 +2558,7 @@ pub struct Settings {
     #[serde(default)]
     pub island_hotkey: String,
     /// The island menu's buttons: action ids in the order chosen, at most
-    /// the catalog's length (see ISLAND_MENU_ACTIONS in kikulink-core's settings)
+    /// ISLAND_MENU_MAX of them shown (see ISLAND_MENU_ACTIONS)
     #[serde(default = "default_island_menu")]
     pub island_menu: Vec<String>,
     /// Keep the island above every app (fullscreen games and the app's

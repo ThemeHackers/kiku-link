@@ -607,6 +607,8 @@ pub struct VoiceChange {
     pub mode: HeadsetMic,
     /// As [`StreamRequest::mic_output`]
     pub mic_output: Option<String>,
+    /// As [`StreamRequest::mic_auto_ignore`]
+    pub mic_auto_ignore: Vec<String>,
     /// As [`StreamRequest::voice_codec`]
     pub voice_codec: Option<voice_link::VoiceCodec>,
 }
@@ -3523,6 +3525,7 @@ impl Service {
         &self,
         mode: HeadsetMic,
         mic_output: Option<String>,
+        mic_auto_ignore: Vec<String>,
         voice_codec: Option<voice_link::VoiceCodec>,
     ) -> bool {
         let on = mode.is_on();
@@ -3541,6 +3544,7 @@ impl Service {
             Some(req) if req.le.is_none() => {
                 req.headset_mic = mode;
                 req.mic_output = mic_output.clone();
+                req.mic_auto_ignore = mic_auto_ignore.clone();
                 req.voice_codec = voice_codec;
             }
             _ => return false,
@@ -3550,7 +3554,7 @@ impl Service {
         // stack started later goes without it.
         self.inner.voice_wanted.store(on, Ordering::Release);
         *self.inner.voice_change.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(VoiceChange { mode, mic_output, voice_codec });
+            Some(VoiceChange { mode, mic_output, mic_auto_ignore, voice_codec });
         self.inner.tick.1.notify_all();
         true
     }
@@ -4913,7 +4917,7 @@ mod tests {
         let s = std::sync::Arc::new(service());
         *s.last_request.lock().unwrap() = Some(StreamRequest { headset_mic: HeadsetMic::On, ..request() });
         // No session: at once
-        assert!(!s.set_headset_mic(HeadsetMic::Off, None, None));
+        assert!(!s.set_headset_mic(HeadsetMic::Off, None, Vec::new(), None));
         s.inner.running.store(true, Ordering::Release);
         s.inner.notify(StreamState::Streaming, Msg::new("status.connected"));
         s.inner.voice_wanted.store(true, Ordering::Release);
@@ -4929,18 +4933,19 @@ mod tests {
             held_rx.recv().unwrap();
             t
         };
-        assert!(s.set_headset_mic(HeadsetMic::Off, None, Some(voice_link::VoiceCodec::Msbc)));
+        assert!(s.set_headset_mic(HeadsetMic::Off, None, Vec::new(), Some(voice_link::VoiceCodec::Msbc)));
         holder.join().unwrap();
         // Off: no longer wanted (the running stack keeps its voice)
         assert!(!s.inner.voice_wanted.load(Ordering::Acquire));
         let codec = Some(voice_link::VoiceCodec::Msbc);
-        let change = VoiceChange { mode: HeadsetMic::Off, mic_output: None, voice_codec: codec };
+        let change =
+            VoiceChange { mode: HeadsetMic::Off, mic_output: None, mic_auto_ignore: Vec::new(), voice_codec: codec };
         assert_eq!(s.inner.take_voice_change(), Some(change));
         let last = s.last_request.lock().unwrap().clone().unwrap();
         assert_eq!((last.headset_mic, last.voice_codec), (HeadsetMic::Off, codec));
         // On and Auto need a stack with voice: none runs here
-        assert!(!s.set_headset_mic(HeadsetMic::On, Some("{cable}".into()), None));
-        assert!(!s.set_headset_mic(HeadsetMic::Auto, Some("{cable}".into()), None));
+        assert!(!s.set_headset_mic(HeadsetMic::On, Some("{cable}".into()), Vec::new(), None));
+        assert!(!s.set_headset_mic(HeadsetMic::Auto, Some("{cable}".into()), Vec::new(), None));
         assert!(!s.inner.voice_wanted.load(Ordering::Acquire));
     }
 

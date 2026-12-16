@@ -29,10 +29,11 @@
 //! (input_source_view).
 
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Task, WeakEntity, Window,
-    div, px,
+    App, AppContext as _, AsyncApp, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Task,
+    WeakEntity, Window, div, px,
 };
 use ipc::{AudioDevice, Device, Method, MicProcessing, Profile};
 use ui_model::i18n::t;
@@ -85,6 +86,9 @@ pub struct InputSource {
     props: InputSourceProps,
     part: InputPart,
     busy: Entity<InputBusy>,
+    /// The ignore list's entry (Auto: an application that never counts
+    /// as recording, by executable file name)
+    ignore_input: Entity<InputState>,
 }
 
 impl InputSource {
@@ -92,12 +96,14 @@ impl InputSource {
         props: InputSourceProps,
         part: InputPart,
         busy: Entity<InputBusy>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> InputSource {
         let core = app::core(cx);
         cx.observe(&core, |_, _, cx| cx.notify()).detach();
         cx.observe(&busy, |_, _, cx| cx.notify()).detach();
-        InputSource { core, props, part, busy }
+        let ignore_input = cx.new(|cx| InputState::new(window, cx));
+        InputSource { core, props, part, busy, ignore_input }
     }
 
     /// The device has an input side to show
@@ -183,6 +189,30 @@ impl InputSource {
             cx,
         )
         .detach();
+    }
+
+    /// Adds the typed application to Auto's ignore list (the core
+    /// normalizes it on save: the file name, ".exe" added, each once)
+    fn add_ignore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.ignore_input.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        self.ignore_input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.save(
+            move |p| {
+                if !p.mic_auto_ignore.iter().any(|e| e.eq_ignore_ascii_case(&text)) {
+                    p.mic_auto_ignore.push(text);
+                }
+            },
+            cx,
+        )
+        .detach();
+    }
+
+    /// Takes one application off Auto's ignore list
+    fn remove_ignore(&mut self, exe: String, cx: &mut Context<Self>) {
+        self.save(move |p| p.mic_auto_ignore.retain(|e| !e.eq_ignore_ascii_case(&exe)), cx).detach();
     }
 
     fn auto_configure_mic(&mut self, cx: &mut Context<Self>) {
@@ -375,6 +405,48 @@ impl Render for InputSource {
                         ))
                     }),
             );
+        // Auto's ignore list: applications whose recording never counts
+        let chips: Vec<_> = v
+            .shown
+            .mic_auto_ignore
+            .iter()
+            .map(|exe| {
+                let exe = exe.clone();
+                super::button(
+                    format!("mic-ignore-remove-{}-{exe}", self.props.device.address),
+                    exe.clone(),
+                    super::ButtonKind::Default,
+                )
+                .icon(icon(IconName::Dismiss))
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, _, cx| this.remove_ignore(exe.clone(), cx)))
+            })
+            .collect();
+        let ignore_row = div()
+            .flex()
+            .flex_col()
+            .gap(theme::S1)
+            .child(super::label_hint(t("ui.mic_auto_ignore"), t("ui.mic_auto_ignore_hint"), cx))
+            .when(!chips.is_empty(), |d| {
+                d.child(div().flex().flex_wrap().items_center().gap(theme::S2).children(chips))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S2)
+                    .child(Input::new(&self.ignore_input).aria_label(t("ui.mic_auto_ignore")).flex_1())
+                    .child(
+                        super::button(
+                            format!("mic-ignore-add-{}", self.props.device.address),
+                            t("ui.mic_auto_ignore_add"),
+                            super::ButtonKind::Default,
+                        )
+                        .icon(icon(IconName::Add))
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, window, cx| this.add_ignore(window, cx))),
+                    ),
+            );
         let processing = v.shown.mic_processing;
         // The processing's dialog reads it again whenever the core changes
         let weak = cx.entity().downgrade();
@@ -411,6 +483,7 @@ impl Render for InputSource {
             .gap(theme::S3)
             .child(super::label_hint(t("capture.input_source"), t("capture.hint_input_source"), cx))
             .child(pick)
+            .when(v.mode == HeadsetMode::Auto && !v.no_output, |d| d.child(ignore_row))
             .when(v.no_output, |d| {
                 d.child(field_warn(t("ui.headset_mic_no_output"), false, cx)).child(
                     div().flex().items_center().gap(theme::S2).child(
