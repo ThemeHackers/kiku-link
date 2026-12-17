@@ -504,10 +504,16 @@ pub fn bud_batteries(_key: &str, s: &StreamStatus, cx: &App) -> Option<AnyElemen
             // The number alone, coloured when low: three batteries fit one
             // line of a narrow card
             .children(parts.into_iter().map(|part| {
-                let color = match model::battery_tone(Some(part.percent)) {
-                    BatteryTone::Bad => p.bad_text,
-                    BatteryTone::Warn => p.warn_text,
-                    BatteryTone::Good | BatteryTone::Unknown => p.text,
+                // A charging part is in its case, not being worn: dimmed so
+                // it never reads as the bud in use (the bolt still shows)
+                let color = if part.charging {
+                    p.text_2
+                } else {
+                    match model::battery_tone(Some(part.percent)) {
+                        BatteryTone::Bad => p.bad_text,
+                        BatteryTone::Warn => p.warn_text,
+                        BatteryTone::Good | BatteryTone::Unknown => p.text,
+                    }
                 };
                 div()
                     .flex()

@@ -23,8 +23,10 @@
 //!   `0x24`/`0x4D` Multipoint).
 //! - **Layer 3 (Event-Driven Sync)**: Keeps the read-only GATT session open
 //!   while the stream runs, applying unsolicited `00001002` notifications
-//!   immediately and polling `0008` every [`BATTERY_POLL`] (120 s) for fresh
-//!   battery readings.
+//!   immediately, applying `0008` notifications at once when the earbuds
+//!   offer them (best-effort, like `00001002`), and polling `0008` every
+//!   [`BATTERY_POLL`] (120 s with notifications, [`BATTERY_POLL_FALLBACK`]
+//!   without) for fresh battery readings.
 //!
 //! Protocol documentation from Quicky (WTFPL), OpenQCY-Desktop (MIT),
 //! QCYbutMOD, and PairFree (THIRD_PARTY_LICENSES.md §28).
@@ -116,7 +118,11 @@ const FAST_FILL_DELAY: Duration = Duration::from_secs(6);
 /// Maximum automatic follow-up passes for fields the earbud never answered
 const MAX_MISSING_PASSES: u8 = 2;
 /// Interval between read-only direct battery (`0008`) polls while connected
+/// and its notifications are subscribed: a safety net for a missed one
 const BATTERY_POLL: Duration = Duration::from_secs(120);
+/// Battery poll cadence when `0008` notifications could not be subscribed:
+/// without them the poll is the only fresh reading, so it runs oftener
+const BATTERY_POLL_FALLBACK: Duration = Duration::from_secs(45);
 /// Low-power LE link parameters for strictly read-only telemetry:
 /// 60 ms connection interval (`0x0030 * 1.25 ms`), peripheral may skip up to
 /// 6 empty events (`~420 ms` idle wakeup, ~2.4 Hz vs 33 Hz default), 5 s supervision timeout.
@@ -263,6 +269,10 @@ pub struct Mfr {
     /// Left, right, case battery readings advertised in `payload[5..8]`;
     /// `None`: that side reported no level (`bud`'s sentinel)
     pub batteries: [Option<BudBattery>; 3],
+    /// The advertised battery bytes as they arrived (`payload[5..8]`), kept
+    /// for the raw-value log: `bud`'s parsed `None` alone cannot tell a
+    /// `0x7F` sentinel from `0xFF` or a stale charge while diagnosing
+    pub raw_batteries: [u8; 3],
     /// The classic address of the control side, unscrambled
     pub control: [u8; 6],
     /// The other earbud's classic address (the control one when not given)
@@ -297,7 +307,15 @@ fn parse_mfr(adv: &[u8]) -> Option<Mfr> {
                     let control = mac([12, 11, 13, 16, 15, 14]);
                     let other = if d.len() >= 24 { mac([19, 18, 20, 23, 22, 21]) } else { control };
                     let batteries = [bud(d[5]), bud(d[6]), bud(d[7])];
-                    out = Some(Mfr { company, vendor_id: u16::from_be_bytes([d[0], d[1]]), batteries, control, other });
+                    let raw_batteries = [d[5], d[6], d[7]];
+                    out = Some(Mfr {
+                        company,
+                        vendor_id: u16::from_be_bytes([d[0], d[1]]),
+                        batteries,
+                        raw_batteries,
+                        control,
+                        other,
+                    });
                 }
             }
         }
@@ -830,6 +848,10 @@ struct GattLink {
     version_handle: Option<u16>,
     touch_handle: Option<u16>,
     rx: Receiver<Vec<u8>>,
+    /// `0008` battery notifications when the earbuds offer them (best-effort:
+    /// a refusal leaves this `None` and the poll cadence takes over); the
+    /// `None` also keeps the longer poll interval from being trusted blindly
+    battery_rx: Option<Receiver<Vec<u8>>>,
 }
 
 impl GattLink {
@@ -881,13 +903,30 @@ impl GattLink {
                 return Err(format!("ATT 0x{e:02X}"));
             }
         };
+        let battery_handle = handle(CHAR_BATTERY);
+        // Best-effort second subscription, `0008` battery notifications: it
+        // only turns notifications on (the same read-only mechanism as
+        // `00001002`, never a value or setting write). A refusal — no notify
+        // property, an ATT error — must not lose the session the `00001002`
+        // subscription just opened: fall back to polling `0008` instead.
+        let battery_rx = battery_handle.and_then(|h| match host.le_watch(device, h) {
+            Ok(rx) => {
+                tracing::info!("iSUPER: subscribed to 0x{CHAR_BATTERY:04X} battery notifications");
+                Some(rx)
+            }
+            Err(e) => {
+                tracing::debug!("iSUPER: 0x{CHAR_BATTERY:04X} notifications refused (ATT 0x{e:02X}); polling instead");
+                None
+            }
+        });
         Ok(GattLink {
             device,
             write_handle,
-            battery_handle: handle(CHAR_BATTERY),
+            battery_handle,
             version_handle: handle(CHAR_VERSION),
             touch_handle: handle(CHAR_TOUCH),
             rx,
+            battery_rx,
         })
     }
 
@@ -1071,10 +1110,11 @@ fn log_matched(hit: &Discovered, classic: [u8; 6]) {
         || "vendorId=none".to_string(),
         |m| {
             format!(
-                "vendorId=0x{:04X}, ctrl={}, other={}",
+                "vendorId=0x{:04X}, ctrl={}, other={}, rawBatt={:02X?}",
                 m.vendor_id,
                 bt_host::addr_str(&m.control),
                 bt_host::addr_str(&m.other),
+                m.raw_batteries,
             )
         },
     );
@@ -1129,13 +1169,20 @@ fn missing_queries(s: &BudsStatus) -> Vec<u8> {
         .collect()
 }
 
+/// One battery as the snapshot logs it: `87%` in use, `87%+` charging (the
+/// bit `bud` masked out of the level), `-` with no reading (in the case or
+/// out of reach) — the three states the raw byte can actually tell apart
+fn battery_text(b: Option<BudBattery>) -> String {
+    b.map_or_else(|| "-".to_owned(), |b| format!("{}%{}", b.percent, if b.charging { "+" } else { "" }))
+}
+
 fn log_status_snapshot(label: &str, s: &BudsStatus) {
     tracing::info!(
-        "iSUPER: {label} (fw={:?}, L={:?}, R={:?}, C={:?}, noise={:?}, game={:?}, ldac={:?}, wear={:?}, sleep={:?}, eq={:?}, multipoint={:?})",
+        "iSUPER: {label} (fw={:?}, L={}, R={}, C={}, noise={:?}, game={:?}, ldac={:?}, wear={:?}, sleep={:?}, eq={:?}, multipoint={:?})",
         s.firmware.as_deref(),
-        s.left.map(|b| b.percent),
-        s.right.map(|b| b.percent),
-        s.case.map(|b| b.percent),
+        battery_text(s.left),
+        battery_text(s.right),
+        battery_text(s.case),
         s.noise,
         s.low_latency,
         s.ldac,
@@ -1170,9 +1217,14 @@ fn sync_and_watch(
     }
     if let Some(h) = link.battery_handle
         && let Ok(v) = host.le_read(link.device, h)
-        && let Some(b) = parse_battery(&v)
     {
-        changed |= state.set_batteries(b, "gatt");
+        // The raw bytes, before `bud` folds sentinels and the charging bit
+        // away: what a side in the case really reports (0x7F? 0x00? a stale
+        // level?) is only visible here
+        tracing::info!("iSUPER: raw 0x{CHAR_BATTERY:04X} = {:02X?}", v);
+        if let Some(b) = parse_battery(&v) {
+            changed |= state.set_batteries(b, "gatt");
+        }
     }
     if let Some(h) = link.touch_handle
         && let Ok(v) = host.le_read(link.device, h)
@@ -1226,9 +1278,13 @@ fn sync_and_watch(
         log_status_snapshot("initial sync", &state.status);
     }
 
-    // Layer 3: Event-driven sync on 00001002 + fast follow-up fill + battery poll (BATTERY_POLL)
+    // Layer 3: Event-driven sync on 00001002 + fast follow-up fill + battery poll
     let mut missing_passes: u8 = 0;
-    let mut next_battery_poll = Instant::now() + BATTERY_POLL;
+    // With `0008` notifications subscribed the poll is only a safety net for
+    // a missed one; without them it is the only fresh reading, so it runs
+    // at the fallback cadence (a bud put back or taken out shows sooner)
+    let battery_poll = if link.battery_rx.is_some() { BATTERY_POLL } else { BATTERY_POLL_FALLBACK };
+    let mut next_battery_poll = Instant::now() + battery_poll;
     let mut next_fast_fill =
         (link_alive && !missing_queries(&state.status).is_empty()).then(|| Instant::now() + FAST_FILL_DELAY);
     while link_alive && !stop.load(Ordering::Acquire) {
@@ -1245,6 +1301,18 @@ fn sync_and_watch(
                 break;
             }
         }
+        // `0008` notifications (when subscribed): applied at once, so a bud
+        // put back in the case or taken out does not wait for the next poll
+        if let Some(battery_rx) = &link.battery_rx {
+            while let Ok(v) = battery_rx.try_recv() {
+                tracing::debug!("iSUPER: raw 0x{CHAR_BATTERY:04X} (notify) = {:02X?}", v);
+                if let Some(b) = parse_battery(&v)
+                    && state.set_batteries(b, "gatt")
+                {
+                    publish_state(events, state, published, false, stop);
+                }
+            }
+        }
         let manual_refresh = refresh.swap(false, Ordering::AcqRel);
         let now = Instant::now();
         let fast_fill_due = next_fast_fill.is_some_and(|t| now >= t);
@@ -1256,13 +1324,13 @@ fn sync_and_watch(
             tracing::info!("iSUPER: manual refresh requested on live GATT link");
             missing_passes = 0;
             next_fast_fill = None;
-            next_battery_poll = now + BATTERY_POLL;
+            next_battery_poll = now + battery_poll;
         } else {
             if fast_fill_due {
                 next_fast_fill = None;
             }
             if poll_due {
-                next_battery_poll = now + BATTERY_POLL;
+                next_battery_poll = now + battery_poll;
             }
         }
 
@@ -1271,6 +1339,7 @@ fn sync_and_watch(
         {
             match host.le_read(link.device, h) {
                 Ok(v) => {
+                    tracing::debug!("iSUPER: raw 0x{CHAR_BATTERY:04X} (poll) = {:02X?}", v);
                     if let Some(b) = parse_battery(&v)
                         && state.set_batteries(b, "gatt")
                     {
@@ -1378,10 +1447,21 @@ fn record_advert(
         log_matched(&next, device);
     }
     let beacon = next.mfr.is_some();
-    if let Some(mfr) = &next.mfr
-        && state.set_batteries(mfr.batteries, "beacon")
-    {
-        publish_state(events, state, published, false, stop);
+    if let Some(mfr) = &next.mfr {
+        tracing::debug!(
+            "iSUPER: beacon raw batteries {:02X?} -> {:?}",
+            mfr.raw_batteries,
+            mfr.batteries.map(battery_text)
+        );
+        // A beacon carrying no battery reading on any side (every byte a
+        // sentinel) says nothing: it must not erase batteries a GATT read
+        // already supplied — a side in the case reads `None` beside the
+        // readings the other sides do carry, which still applies below
+        let carried = mfr.batteries.iter().any(Option::is_some);
+        let known = [state.status.left, state.status.right, state.status.case].iter().any(Option::is_some);
+        if (carried || !known) && state.set_batteries(mfr.batteries, "beacon") {
+            publish_state(events, state, published, false, stop);
+        }
     }
     *discovered = Some(next);
     beacon
@@ -1615,6 +1695,7 @@ mod tests {
             assert_eq!(m.vendor_id, 0x5D41);
             assert_eq!(m.control, [0xC4, 0x33, 0x96, 0x09, 0xF9, 0x95]);
             assert_eq!(m.batteries, [bud(0x12), bud(0x1C), bud(0x3E)]);
+            assert_eq!(m.raw_batteries, [0x12, 0x1C, 0x3E]);
         }
     }
 
@@ -1633,7 +1714,14 @@ mod tests {
         assert_eq!(bud(0xFF), None);
         assert_eq!(bud(0x7F), None);
         assert_eq!(bud(101), None);
+        assert_eq!(bud(0x65), None);
+        assert_eq!(bud(0xE5), None);
         assert_eq!(bud(0xE4), Some(BudBattery { percent: 100, charging: true }));
+        // Valid boundaries stay readings: 0% is a flat bud, not a sentinel,
+        // until a hardware capture proves the firmware sends it for "in case"
+        assert_eq!(bud(0x00), Some(BudBattery { percent: 0, charging: false }));
+        assert_eq!(bud(0x01), Some(BudBattery { percent: 1, charging: false }));
+        assert_eq!(bud(0x64), Some(BudBattery { percent: 100, charging: false }));
         assert_eq!(
             parse_battery(&[0x50, 0xFF, 0x7F]).unwrap(),
             [Some(BudBattery { percent: 80, charging: false }), None, None]
@@ -1654,6 +1742,80 @@ mod tests {
         assert_eq!(parse_noise(&[0x01, 0x05, 0x00]), Some((NoiseMode::Adaptive, [1, 5, 0])));
         assert_eq!(parse_noise(&[0x03, 0x00, 0x04]), Some((NoiseMode::Transparency, [3, 0, 4])));
         assert_eq!(parse_noise(&[0x09, 0x00, 0x00]), None);
+    }
+
+    #[test]
+    fn state_clears_a_disconnected_earbud_back_to_none() {
+        let mut st = State::new();
+        assert!(st.set_batteries([bud(80), bud(85), bud(90)], "gatt"));
+        // The right bud went back in its case and stopped reporting: the
+        // next reading carries its sentinel, and the side clears to `None`
+        // instead of keeping its last level on show
+        assert!(st.set_batteries([bud(80), None, bud(90)], "gatt"));
+        assert_eq!(st.status.left, bud(80));
+        assert_eq!(st.status.right, None);
+        assert_eq!(st.status.case, bud(90));
+        // The same reading again changes nothing
+        assert!(!st.set_batteries([bud(80), None, bud(90)], "gatt"));
+    }
+
+    #[test]
+    fn battery_text_shows_the_charging_bit_and_the_missing_side() {
+        assert_eq!(battery_text(None), "-");
+        assert_eq!(battery_text(bud(0x57)), "87%");
+        assert_eq!(battery_text(bud(0xD7)), "87%+");
+        assert_eq!(battery_text(bud(0x00)), "0%");
+    }
+
+    #[test]
+    fn a_beacon_with_no_readings_keeps_the_last_known_batteries() {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let stop = AtomicBool::new(false);
+        let mut published = false;
+        let mut discovered: Option<Discovered> = None;
+        let mut st = State::new();
+        st.set_batteries([bud(80), bud(85), bud(90)], "gatt");
+
+        let mfr = |batteries, raw_batteries| {
+            Some(Mfr { company: 0x522C, vendor_id: 0x5D41, batteries, raw_batteries, control: [0; 6], other: [0; 6] })
+        };
+        let disc = |batteries, raw_batteries| Discovered {
+            scan: LeScanResult::default(),
+            mfr: mfr(batteries, raw_batteries),
+            via: "beacon_passive",
+        };
+
+        // Every byte a sentinel: the beacon carries no reading and must not
+        // erase what the GATT read supplied (nor relabel it "beacon")
+        assert!(record_advert(
+            disc([None, None, None], [0x7F, 0xFF, 0x7F]),
+            [0; 6],
+            &mut discovered,
+            &mut st,
+            &tx,
+            &mut published,
+            &stop
+        ));
+        assert_eq!(st.status.left, bud(80));
+        assert_eq!(st.status.right, bud(85));
+        assert_eq!(st.status.case, bud(90));
+        assert_eq!(st.status.source.as_deref(), Some("gatt"));
+
+        // A beacon that does carry readings applies, its sentinel side
+        // clearing to `None` beside them
+        assert!(record_advert(
+            disc([bud(81), None, bud(90)], [81, 0x7F, 90]),
+            [0; 6],
+            &mut discovered,
+            &mut st,
+            &tx,
+            &mut published,
+            &stop
+        ));
+        assert_eq!(st.status.left, bud(81));
+        assert_eq!(st.status.right, None);
+        assert_eq!(st.status.case, bud(90));
+        assert_eq!(st.status.source.as_deref(), Some("beacon"));
     }
 
     #[test]
@@ -1840,6 +2002,7 @@ mod tests {
             company: 0x522C,
             vendor_id: 0x5D41,
             batteries: [bud(50), bud(50), bud(80)],
+            raw_batteries: [50, 50, 80],
             control: classic,
             other: [0xC4, 0x33, 0x96, 0x0A, 0x34, 0x96],
         };

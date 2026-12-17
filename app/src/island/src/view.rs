@@ -826,7 +826,11 @@ fn anc_label(mode: NoiseMode) -> String {
 fn bud_item(side: &'static str, b: BudBattery, critical_percent: u8) -> Div {
     let level = b.percent.min(100);
     let critical = !b.charging && critical_percent > 0 && level < critical_percent;
-    let pct_color = if critical {
+    // A charging bud is in its case, not worn: muted like a disconnected
+    // side's neighbors, told apart by the dot rather than by full color
+    let pct_color = if b.charging {
+        MUTED
+    } else if critical {
         BAD
     } else if level <= 40 {
         battery_color(level)
