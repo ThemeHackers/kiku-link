@@ -371,7 +371,7 @@ Any mode can be encrypted. Nothing about encryption depends on the layout.
 | `KIKULINK_AURACAST_RTN=<n>` | retransmissions for every BIG (applied with more than one BIG) |
 | `KIKULINK_AURACAST_LATENCY_MS=<ms>` | max transport latency for every BIG (5-4000) |
 | `KIKULINK_AURACAST_NO_RECREATE=1` | leave a BIG that sends at half rate as it is |
-| `KIKULINK_AURACAST_BIG_PACKING=interleaved` | the BIS of a BIG take turns instead of one after the other (a check of BIS 2 and 3 not resyncing after a BIG is set up again) |
+| `KIKULINK_AURACAST_BIG_PACKING=interleaved` | the BIS of a BIG take turns instead of one after the other (a check of BIS 2 and 3 not resyncing after a BIG is set up again); also Developer > Tools > Auracast > Interleaved BIS packing |
 
 ## Known problems
 

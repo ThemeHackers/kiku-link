@@ -21,6 +21,9 @@ version = "0.62"
 features = [
     "ApplicationModel",
     "Devices_Radios",
+    # speech.rs: a receiver says its channel (Windows' voices)
+    "Media_Core",
+    "Media_SpeechSynthesis",
     "Foundation",
     "Foundation_Collections",
     "Media_Control",

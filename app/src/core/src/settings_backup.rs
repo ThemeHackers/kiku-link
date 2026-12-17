@@ -50,6 +50,7 @@ pub const TOP_FILES: &[&str] = &[
     "profiles.json",
     "auracast_mix.json",
     "auracast_last.json",
+    "auracast_volumes.json",
     "tws_mix.json",
     "measure_signal.txt",
 ];

@@ -2939,6 +2939,10 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
                         bis: spec.bis.clone().unwrap_or_else(|| le.assist_bis.clone()),
                         code: le.broadcast_code.clone(),
                         leave: le.assist_leave,
+                        check: false,
+                        channels: Vec::new(),
+                        volume: None,
+                        config: None,
                     })
                     .collect();
                 let out: kikulink_core::auracast_assist::Out = Arc::new(|line: &str| outln!("{line}"));
