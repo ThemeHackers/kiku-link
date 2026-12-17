@@ -349,10 +349,15 @@ fn mfr_of(r: &LeScanResult) -> Option<Mfr> {
 /// One battery byte: bits 0-6 the level, bit 7 charging. A level above 100
 /// (`0x7F`, or `0xFF` with the charging bit) is the earbuds' "not there /
 /// unknown" sentinel, like the other vendor modules read it: no reading,
-/// never a clamped 100%-and-charging
+/// never a clamped 100%-and-charging. A plain `0x00` is the same sentinel
+/// on this firmware: captured 2026-12-17 with the right bud alone in its
+/// closed case, `0008` read `[51, 00, 34]` while the worn left bud read 81%
+/// — as a genuine 0% it fired a false battery-critical alert for a bud
+/// that was only in its case. `0x80` (0% with the charging bit) stays a
+/// reading: an empty bud on charge
 fn bud(b: u8) -> Option<BudBattery> {
     let level = b & 0x7F;
-    (level <= 100).then_some(BudBattery { percent: level, charging: b & 0x80 != 0 })
+    (b != 0x00 && level <= 100).then_some(BudBattery { percent: level, charging: b & 0x80 != 0 })
 }
 
 /// The three battery bytes of characteristic `0008` (left, right, case)
@@ -1717,9 +1722,21 @@ mod tests {
         assert_eq!(bud(0x65), None);
         assert_eq!(bud(0xE5), None);
         assert_eq!(bud(0xE4), Some(BudBattery { percent: 100, charging: true }));
-        // Valid boundaries stay readings: 0% is a flat bud, not a sentinel,
-        // until a hardware capture proves the firmware sends it for "in case"
-        assert_eq!(bud(0x00), Some(BudBattery { percent: 0, charging: false }));
+        // The in-case sentinel, captured on hardware 2026-12-17: the right
+        // bud alone in its closed case reads a plain 0x00 (raw 0008 was
+        // [51, 00, 34] with the worn left bud at 81%) - no reading, never a
+        // flat 0% (which fired a false battery-critical alert)
+        assert_eq!(bud(0x00), None);
+        assert_eq!(
+            parse_battery(&[0x51, 0x00, 0x34]).unwrap(),
+            [
+                Some(BudBattery { percent: 81, charging: false }),
+                None,
+                Some(BudBattery { percent: 52, charging: false })
+            ]
+        );
+        // Valid boundaries stay readings, and 0% on charge (bit 7) is one
+        assert_eq!(bud(0x80), Some(BudBattery { percent: 0, charging: true }));
         assert_eq!(bud(0x01), Some(BudBattery { percent: 1, charging: false }));
         assert_eq!(bud(0x64), Some(BudBattery { percent: 100, charging: false }));
         assert_eq!(
@@ -1764,7 +1781,8 @@ mod tests {
         assert_eq!(battery_text(None), "-");
         assert_eq!(battery_text(bud(0x57)), "87%");
         assert_eq!(battery_text(bud(0xD7)), "87%+");
-        assert_eq!(battery_text(bud(0x00)), "0%");
+        assert_eq!(battery_text(bud(0x00)), "-");
+        assert_eq!(battery_text(bud(0x80)), "0%+");
     }
 
     #[test]
