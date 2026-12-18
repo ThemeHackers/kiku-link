@@ -119,6 +119,7 @@ fn snapshot() -> Snapshot {
         outputs: Vec::new(),
         pc_link: None,
         gaia: None,
+        rate_test: None,
         service_mode: false,
         wireless_audit: None,
         secondary_streams: Vec::new(),

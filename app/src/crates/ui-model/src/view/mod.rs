@@ -24,6 +24,7 @@ pub mod multi;
 pub mod pc_link;
 pub mod preview;
 pub mod processes;
+pub mod rate_test;
 pub mod receiver_test;
 pub mod receiving;
 pub mod setup;

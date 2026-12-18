@@ -11,7 +11,8 @@ KikuLink steuert den Bluetooth-Adapter direkt (WinUSB). KikuLink muss daher selb
 
 | Hersteller | Unterstützt | Noch nicht auf der Hardware getestet | Noch kein Loader |
 |:--|:--|:--|:--|
-| Realtek, Intel, Broadcom, CSR | Alle | | |
+| Intel, Broadcom, CSR | Alle | | |
+| Realtek | Alle anderen | | RTL8922D |
 | MediaTek | MT7925, MT7921 | MT7927, MT7922, MT7902, MT7663 | Die übrigen (älteren) MediaTek-Chips |
 | Qualcomm | | QCA61x4, QCA9377, WCN6855, WCN785x, AR30xx | QCA6290 |
 

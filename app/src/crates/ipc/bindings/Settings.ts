@@ -208,6 +208,11 @@ eq_enabled: boolean,
  */
 eq_preset: number, 
 /**
+ * Every start connects the last device, also after Disconnect or Exit
+ * (off by default)
+ */
+connect_at_startup: boolean, 
+/**
  * The suggestion to install VB-CABLE was closed: Settings still offers it
  */
 vb_cable_note_hidden: boolean, 

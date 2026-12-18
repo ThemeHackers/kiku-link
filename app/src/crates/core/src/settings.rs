@@ -446,6 +446,10 @@ pub struct Settings {
     /// EQ preset for audio devices (0=default, 1=FPS, 2=RPG, 3=MOBA, 4=Music, 5=Movie)
     #[serde(default = "default_eq_preset")]
     pub eq_preset: u32,
+    /// Every start connects `last_profile`, also after the user's
+    /// Disconnect or Exit (Discussion #834). Off: only a session still
+    /// running as KikuLink stopped is connected again (`resume_session`).
+    pub connect_at_startup: bool,
     /// No VB-Cable when last looked: once it is there, it is taken into use
     /// one time (issue #86; the core's watch_cables)
     pub awaiting_vb_cable: bool,
@@ -937,6 +941,7 @@ impl Default for Settings {
             signal_alert_threshold: default_signal_threshold(),
             eq_enabled: false,
             eq_preset: default_eq_preset(),
+            connect_at_startup: false,
             awaiting_vb_cable: false,
             awaiting_hifi_cable: false,
             vb_cable_note_hidden: false,
@@ -1281,6 +1286,11 @@ impl Settings {
     /// may be a stream's source: developer mode with Features > A2DP sink on
     pub fn a2dp_sink(&self) -> bool {
         self.debug_mode && self.dev_features.a2dp_sink
+    }
+
+    /// Developer > Tools > Bit rate test offered (issue #897)
+    pub fn rate_test(&self) -> bool {
+        self.debug_mode && self.dev_features.rate_test
     }
 
     /// The TWS mixer (Developer > Tools) in force for the streams to a

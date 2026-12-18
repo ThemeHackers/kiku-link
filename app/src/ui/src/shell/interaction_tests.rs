@@ -883,8 +883,15 @@ fn new_feature_devices_auto_configure_mic_button_works(cx: &mut TestAppContext) 
 
     let cfg_id = SharedString::from(format!("auto-mic-configure-{ADDR}"));
     assert!(h.on(cx, w, |window, _| window.try_find(cfg_id.clone()).is_some()), "auto-mic-configure should exist");
-    for _ in 0..8 {
-        if h.on(cx, w, |window, _| window.find(cfg_id.clone()).visible()) {
+    // Scroll until the button's center is inside the window: visible() alone
+    // is true for a button peeking in at the bottom edge, whose center a
+    // click would miss
+    for _ in 0..24 {
+        let clickable = h.on(cx, w, |window, _| {
+            let snap = window.find(cfg_id.clone());
+            snap.visible() && snap.bounds().center().y < window.bounds().size.height
+        });
+        if clickable {
             break;
         }
         h.on(cx, w, |window, cx| {

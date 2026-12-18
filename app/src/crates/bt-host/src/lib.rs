@@ -206,7 +206,7 @@ pub use sdp_services::{DeviceId, ID_SOURCE_BLUETOOTH, ID_SOURCE_USB, SdpRecord, 
 use shared::{CLOSING_SUSPEND, Shared, Wait};
 pub use stats::{
     EncodeTiming, EncodeTotals, LinkDetails, LinkMode, LinkRadio, LinkStats, LiveCodec, MaxGauge, RemoteFeatures,
-    RemoteVersion, StreamTiming, media_flush_ms,
+    RemoteVersion, StreamTiming, configured_media_flush_ms, media_flush_ms,
 };
 pub use voice::{HeadsetMic, HostError, VoiceEvent, VoiceRx, VoiceTx};
 

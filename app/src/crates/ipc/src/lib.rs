@@ -297,6 +297,7 @@ mod tests {
         ProcessPriority::export_all(&cfg).unwrap();
         AppProcessesReport::export_all(&cfg).unwrap();
         ProcessCleanupResult::export_all(&cfg).unwrap();
+        RateTestPlan::export_all(&cfg).unwrap();
     }
 
     /// The frame coding the core does now, against the way it did it before
