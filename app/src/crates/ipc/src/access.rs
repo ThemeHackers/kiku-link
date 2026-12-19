@@ -104,10 +104,12 @@ pub fn access(m: &Method) -> Access {
         | Method::AuracastSetSource { .. }
         | Method::AuracastSetQuality { .. }
         | Method::AuracastReconnectReceiver { .. }
+        | Method::AuracastMuteReceiver { .. }
         | Method::AuracastSetReceiverVolume { .. }
         | Method::AuracastAnnounce { .. }
         | Method::AuracastSetFollowVolume { .. }
         | Method::AuracastFollowVolume
+        | Method::AuracastVolume
         | Method::AuracastLastStart
         | Method::MeasureSignal
         | Method::MeasureSetSignal { .. }
@@ -184,7 +186,7 @@ pub fn access(m: &Method) -> Access {
         // Connects the service to any device the client names
         Method::OutputsAdd { .. } => Admin,
         // Only headphones added already
-        Method::OutputsRemove { .. } | Method::OutputsOffset { .. } | Method::OutputsCodec { .. } => Open,
+        Method::OutputsRemove { .. } | Method::OutputsOffset { .. } | Method::OutputsCodec { .. } | Method::OutputsChannel { .. } | Method::OutputsTws { .. } | Method::OutputsVolume { .. } => Open,
         Method::MicTestRecord
         | Method::MicTestStop
         | Method::MicTestPlay

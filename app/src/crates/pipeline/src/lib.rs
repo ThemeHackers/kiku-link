@@ -99,6 +99,9 @@ pub struct PipelineConfig {
     /// Left and right swapped (the profile's "Swap L/R"), last before
     /// encoding, while the stream is stereo; None: as they are
     pub swap: Option<channels::ChannelsHandle>,
+    /// What a stereo output plays of the sound (More headphones), after
+    /// the swap
+    pub pick: Option<channels::PickHandle>,
     /// The matrix mixer (Developer > TWS) instead of keeping the front
     /// left and right, with two outputs: the matrix first, then the
     /// crossfeed and the EQ, then its stereo width, delays and polarity;
@@ -122,6 +125,9 @@ impl CaptureInput {
     /// Captured audio (whole frames of the pipeline's input format). Dropped
     /// and counted when the encoder fell behind and the ring is full.
     pub fn push(&mut self, data: &[u8]) {
+        if !data.is_empty() && self.control.idle.load(Ordering::Acquire) {
+            self.control.returning.store(true, Ordering::Release);
+        }
         let frames = (data.len() / self.frame_bytes) as u64;
         self.stats.capture_frames.fetch_add(frames, Ordering::Relaxed);
         if !self.write(data) {
@@ -140,6 +146,9 @@ impl CaptureInput {
     /// Silence the capture inserted while nothing played: encoded like
     /// audio, but not counted as audio (AVRCP playback status)
     pub fn push_silence(&mut self, frames: usize) {
+        if self.control.idle.load(Ordering::Acquire) && !self.control.returning.load(Ordering::Acquire) {
+            return;
+        }
         let mut left = frames * self.frame_bytes;
         self.stats.silence_frames.fetch_add(frames as u64, Ordering::Relaxed);
         while left > 0 {
@@ -176,6 +185,10 @@ impl CaptureInput {
 
 struct Control {
     stop: AtomicBool,
+    /// While suspended, keep the first returning samples in the capture
+    /// ring until AVDTP Start is acknowledged.
+    idle: AtomicBool,
+    returning: AtomicBool,
     /// Drop buffered audio and restart timestamps (after a reconnect)
     reset: AtomicBool,
     /// Captured buffers dropped because the ring was full, since the
@@ -189,6 +202,8 @@ impl Control {
     fn new() -> Arc<Control> {
         Arc::new(Control {
             stop: AtomicBool::new(false),
+            idle: AtomicBool::new(false),
+            returning: AtomicBool::new(false),
             reset: AtomicBool::new(false),
             overflows: AtomicU32::new(0),
             stopped_at: std::sync::Mutex::new(None),
@@ -280,6 +295,22 @@ impl Pipeline {
 
     pub fn bitrate_kbps(&self) -> u32 {
         self.bitrate_kbps
+    }
+
+    /// Hold the encoder during an idle suspend, without stopping capture.
+    pub fn hold_for_idle(&self, hold: bool) {
+        if hold {
+            self.control.returning.store(false, Ordering::Release);
+        }
+        self.control.idle.store(hold, Ordering::Release);
+        if let Some(t) = &self.thread {
+            t.thread().unpark();
+        }
+    }
+
+    /// A fresh pipeline (e.g. after a source change) also needs a Start.
+    pub fn waiting_for_audio(&self) -> bool {
+        self.control.idle.load(Ordering::Acquire) && !self.control.returning.load(Ordering::Acquire)
     }
 
     /// Drops audio buffered for the old stream, restarts the timestamps and
@@ -448,6 +479,7 @@ fn encode_thread(
         media_eq,
         crossfeed,
         swap,
+        pick,
         mix,
         channel_mask,
         ..
@@ -457,6 +489,7 @@ fn encode_thread(
     let fmt = encoder.pcm_format();
     let out_ch = channels.clamp(1, 2) as usize;
     let swap = swap.filter(|_| out_ch == 2);
+    let pick = pick.filter(|_| out_ch == 2);
     let in_ch = input.channels as usize;
     let frame_bytes = input.frame_bytes();
     let per_encode = encoder.pcm_frames_per_encode();
@@ -579,6 +612,10 @@ fn encode_thread(
         if window.since.elapsed() >= SUMMARY_INTERVAL {
             window.report(encoder.as_ref(), &sink, encode_errors, timestamp);
         }
+        if control.idle.load(Ordering::Acquire) {
+            std::thread::park();
+            continue;
+        }
         let mut available = ring.slots() / frame_bytes;
         // The audio waiting unencoded counted as the packets it will take
         let mut held_packets = 0;
@@ -681,6 +718,11 @@ fn encode_thread(
         if swap.as_ref().is_some_and(|h| h.get().swap) {
             pcm16[from16..].as_chunks_mut::<2>().0.iter_mut().for_each(|f| f.swap(0, 1));
             pcm32[from32..].as_chunks_mut::<2>().0.iter_mut().for_each(|f| f.swap(0, 1));
+        }
+        // One side, or the mix, on both (More headphones)
+        if let Some(p) = pick.as_ref().map(channels::PickHandle::get).filter(|&p| p != channels::Pick::Stereo) {
+            p.apply(&mut pcm16[from16..]);
+            p.apply(&mut pcm32[from32..]);
         }
 
         let queue_before = sink.depth() + held_packets;
@@ -1068,6 +1110,7 @@ mod tests {
             media_eq: None,
             crossfeed: None,
             swap: None,
+            pick: None,
             mix: None,
             channel_mask: 0,
         };
@@ -1133,6 +1176,7 @@ mod tests {
             media_eq: None,
             crossfeed: None,
             swap: None,
+            pick: None,
             mix: None,
             channel_mask: 0,
         };
@@ -1158,6 +1202,7 @@ mod tests {
             media_eq: None,
             crossfeed: None,
             swap: None,
+            pick: None,
             mix: None,
             channel_mask: 0,
         };
@@ -1233,6 +1278,7 @@ mod tests {
             media_eq: None,
             crossfeed: None,
             swap: None,
+            pick: None,
             mix: None,
             channel_mask: 0,
         };
@@ -1319,6 +1365,7 @@ mod tests {
             media_eq: None,
             crossfeed: None,
             swap: None,
+            pick: None,
             mix: None,
             channel_mask: 0,
         };
@@ -1424,6 +1471,7 @@ mod tests {
             media_eq,
             crossfeed,
             swap,
+            pick: None,
             mix,
             channel_mask: 0,
         };

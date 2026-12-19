@@ -171,14 +171,48 @@ pub fn ring_sized(
 /// fill to connect, grey while it stops a stream (`on`)
 pub fn connect_button(id: impl Into<ElementId>, state: StreamState, on: bool, compact: bool) -> Button {
     let kind = if on { ButtonKind::Default } else { ButtonKind::Strong };
-    ui::button(id, model::connect_label(state), kind)
-        .icon(icon(if on { IconName::PlugDisconnected } else { IconName::Power }))
+    main_button(
+        id,
+        model::connect_label(state),
+        if on { IconName::PlugDisconnected } else { IconName::Power },
+        kind,
+        compact,
+    )
+}
+
+/// The big button's look with its own label and icon (a broadcast's Stop)
+fn main_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    glyph: IconName,
+    kind: ButtonKind,
+    compact: bool,
+) -> Button {
+    ui::button(id, label, kind)
+        .icon(icon(glyph))
         .w_full()
         .h(px(if compact { 52. } else { 64. }))
         .rounded(theme::RADIUS_CARD)
         .font_family(theme::FONT_DISPLAY)
         .text_size(if compact { theme::FS_LARGE } else { theme::FS_TITLE })
         .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// The last broadcast's name while nothing else ran after it: the tray
+/// offers to start it again
+static LAST_BROADCAST: Mutex<Option<String>> = Mutex::new(None);
+
+/// The broadcast to offer in the tray: the last one, while no stream runs
+/// and none other ran after it (kept as the snapshots go by)
+pub fn idle_broadcast(snap: &ipc::Snapshot) -> Option<String> {
+    let mut last = LAST_BROADCAST.lock().unwrap_or_else(|e| e.into_inner());
+    let active = model::stream_active(snap.stream.state);
+    match &snap.stream.broadcast {
+        Some(name) if active => *last = Some(name.clone()),
+        _ if active => *last = None,
+        _ => {}
+    }
+    last.clone().filter(|_| !active)
 }
 
 /// What a failed request is handed to (Home keeps it as its error)
@@ -205,6 +239,34 @@ impl ConnectButton {
 
     fn press(&mut self, cx: &mut Context<Self>) {
         let Some(snap) = snap(cx) else { return };
+        // The tray: the last broadcast again, at the level kept now
+        if self.compact && idle_broadcast(&snap).is_some() {
+            self.busy = true;
+            cx.notify();
+            let last = app::request::<Option<Method>>(Method::AuracastLastStart, cx);
+            let on_error = self.on_error.clone();
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = match last.await {
+                    Ok(Some(mut m)) => {
+                        if let Method::StreamStartBroadcast { volume, .. } = &mut m {
+                            *volume = None;
+                        }
+                        cx.update(|cx| app::request::<serde_json::Value>(m, cx)).await.map(|_| ())
+                    }
+                    Ok(None) => Ok(()),
+                    Err(e) => Err(e),
+                };
+                let _ = this.update(cx, |this, cx| {
+                    this.busy = false;
+                    cx.notify();
+                });
+                if let (Err(e), Some(f)) = (result, on_error) {
+                    cx.update(|cx| f(e, cx));
+                }
+            })
+            .detach();
+            return;
+        }
         let method = if model::stream_active(snap.stream.state) {
             Method::StreamStop
         } else if let Some(p) = current_profile(&snap) {
@@ -235,9 +297,31 @@ impl Render for ConnectButton {
         let Some(snap) = snap(cx) else { return div().into_any_element() };
         let state = snap.stream.state;
         let active = model::stream_active(state);
-        // A broadcast has no profile, and stops from here as a device does
-        connect_button("connect", state, active, self.compact)
-            .disabled(self.busy || (current_profile(&snap).is_none() && !active))
+        // A broadcast has no profile, and stops from here as a device does,
+        // named as the broadcast's own
+        let again = self.compact && idle_broadcast(&snap).is_some();
+        let button = if snap.stream.broadcast.is_some() && active {
+            main_button(
+                "connect",
+                t("ui.dev.auracast_broadcast_stop"),
+                IconName::Stop,
+                ButtonKind::Default,
+                self.compact,
+            )
+        } else if again {
+            main_button(
+                "connect",
+                t("ui.dev.auracast_broadcast_start"),
+                IconName::Power,
+                ButtonKind::Strong,
+                self.compact,
+            )
+        } else {
+            connect_button("connect", state, active, self.compact)
+        };
+        // A broadcast to start again needs no profile
+        button
+            .disabled(self.busy || (current_profile(&snap).is_none() && !active && !again))
             .on_click(cx.listener(|this, _, _, cx| this.press(cx)))
             .into_any_element()
     }
@@ -302,6 +386,14 @@ impl VolumeControl {
     pub fn with_preset(mut self, level: u8) -> VolumeControl {
         self.preset = Some(level.min(127));
         self
+    }
+
+    /// The preset as the core keeps it (while nothing was moved here)
+    pub fn set_preset(&mut self, level: u8, cx: &mut Context<Self>) {
+        if self.preset.is_some() && self.held.is_none() {
+            self.preset = Some(level.min(127));
+            cx.notify();
+        }
     }
 
     /// The level the next stream starts at (the last set, or the running
@@ -752,6 +844,11 @@ pub fn mic_badge(id: impl Into<ElementId>, profile: Option<&Profile>, cx: &App) 
     }
     let profile = profile?;
     let voice = snap.stream.voice.as_ref();
+    // Only where the microphone would be used: Off and muted say so as before
+    let tws = snap.outputs.iter().any(|o| o.tws.is_some())
+        && !profile.mic_muted
+        && ui_model::profile::headset_mode(&profile.headset_mic, snap.settings.developer_mode)
+            != ipc::HeadsetMicMode::Off;
     let content: Vec<AnyElement> = match voice {
         Some(v) => vec![
             div().child(voice_codec_name(&v.codec)).into_any_element(),
@@ -760,6 +857,8 @@ pub fn mic_badge(id: impl Into<ElementId>, profile: Option<&Profile>, cx: &App) 
         .into_iter()
         .chain(frame_ms(v.frame_us).map(|f| div().child(f).into_any_element()))
         .collect(),
+        // More headphones' TWS pair holds headset mode off (the core's voice)
+        None if tws => vec![div().child(t("ui.mic_tws_unavailable")).into_any_element()],
         None => vec![div().child(model::mic_idle_text(profile, snap.settings.developer_mode)).into_any_element()],
     };
     Some(
@@ -786,6 +885,10 @@ pub fn mic_badge(id: impl Into<ElementId>, profile: Option<&Profile>, cx: &App) 
             .text_color(if voice.is_some() { p.text } else { p.text_2 })
             .when(voice.is_none(), |d| d.opacity(0.55))
             .when(voice.is_some(), |d| d.tooltip(tip(t("ui.headset_mic_quality"))))
+            // A long hint: wrapped, so it fits beside the narrow tray
+            .when(voice.is_none() && tws, |d| {
+                d.tooltip(|window, cx| Tooltip::new(t("ui.mic_tws_unavailable_hint")).max_w(px(260.)).build(window, cx))
+            })
             .child(dot(if voice.is_some() { p.bad } else { p.text_3 }))
             .child(div().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(t("ui.mic_label")))
             .children(content)

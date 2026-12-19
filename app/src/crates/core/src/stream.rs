@@ -502,8 +502,9 @@ pub struct KnownCodecs {
     /// that, issue #86); empty when last recorded by an older version
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub caps: Vec<CodecDeviceCaps>,
-    /// OPPO earbuds took the Hi-Res request once: not asked again until this
-    /// record is cleared (issue #237)
+    /// OPPO earbuds took the Hi-Res request once, or earbuds checked for the
+    /// Enco X3 reported another product: not asked again until this record
+    /// is cleared (issue #237)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hi_res_asked: bool,
     /// Looked at once whether vivo's game mode brings LE Audio, or found not
@@ -519,10 +520,16 @@ pub struct KnownCodecs {
     /// is cleared or its LE keys change
     #[serde(default, rename = "le_gatt_checked", skip_serializing_if = "Option::is_none")]
     pub le_gatt: Option<crate::le_gatt_check::Record>,
-    /// The vendor of its Device ID record ([`vendor::Vendor::id`]), when
-    /// one of [`vendor::VENDORS`]
+    /// The vendor ([`vendor::Vendor::id`]) its Device ID record gave, or,
+    /// while it gave none or only its chip maker's, the vendor of a codec of
+    /// that maker's own it lists ([`vendor::of_vendor_codecs`])
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor: Option<String>,
+    /// Its Device ID record named a maker other than a chip maker and none
+    /// of [`vendor::VENDORS`]: a vendor's codec it lists does not make it
+    /// that vendor's ([`KnownCodecs::vendor`] stays empty)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_maker: bool,
     /// The vendor ([`vendor::Vendor::id`]) whose probe these earbuds
     /// answered as theirs ([`vendor::probe`]): tried first, as claimed, on
     /// the next connections
@@ -593,7 +600,8 @@ impl KnownCodecs {
             hi_res_asked: false,
             le_audio_asked: false,
             le_gatt: None,
-            vendor: None,
+            vendor: vendor::of_vendor_codecs(&remote.vendor_codec_ids).map(|v| v.id.to_owned()),
+            other_maker: false,
             probed: None,
             assumed: Vec::new(),
             switch_asked: Vec::new(),
@@ -1618,19 +1626,71 @@ fn le_gatt_checked(inner: &Inner, addr: &str, name: &str, bond: u32, outcome: cr
         tracing::info!("LE Audio check: {} of {MAX_TRIES} tries failed", record.tries);
     }
     inner.set_le_gatt_record(addr, record);
-    if outcome == Outcome::LeAudio {
-        inner.add_le_side(addr, name);
+    match outcome {
+        Outcome::LeAudio => inner.add_le_side(addr, name),
+        Outcome::BroadcastSink => tracing::info!(
+            "LE Audio check: BASS without LE Audio streaming: an Auracast receiver only, listed for the assistant"
+        ),
+        _ => {}
     }
 }
 
-/// Earbuds of a vendor's protocol: by the maker's id in their Device ID
-/// record, or by the maker's own service ([`vendor::Vendor::claim`]); never
-/// by their name (the user may choose that). Developer mode may say always
-/// or never.
-/// `kept`: the vendor an earlier connection's Device ID gave
-/// ([`KnownCodecs::vendor`])
-fn vendor_made(host: &BtHost, req: &StreamRequest, records: &mut Records, kept: Option<&str>, id: &str) -> bool {
-    vendor_told(host, req, records, kept, id, true)
+/// A saved classic device a scan saw advertising over LE (connectable, no
+/// LE Audio service in its adverts): its LE side looked at now, with the
+/// keys of its classic pairing, when its record says so. Some speakers
+/// (Avantree Harmony A2: BASS only) advertise over LE only while no classic
+/// link is up, so the look before a classic stream does not find them.
+/// Runs on a thread of its own; never a pairing ([`crate::le_gatt_check`]).
+pub(crate) fn look_from_scan(
+    inner: &Arc<Inner>,
+    host: &Arc<BtHost>,
+    seen: &bt_host::LeScanResult,
+    saved: &[crate::devices::SavedDevice],
+) {
+    use crate::le_gatt_check::{due_for_bass, look};
+    if !seen.connectable || !host.le_ready() {
+        return;
+    }
+    let id = seen.identity.unwrap_or(seen.addr).addr;
+    let Some(d) = saved.iter().find(|d| bt_host::parse_addr(&d.address) == Some(id)) else { return };
+    let addr = d.address.to_uppercase();
+    if inner.le_side_saved(&addr) {
+        return;
+    }
+    let keys = match host.le_keys(id) {
+        Some(Ok(k)) if k.ltk.is_some() && k.identity_addr == id => k,
+        _ => return,
+    };
+    if !due_for_bass(inner.le_gatt_record(&addr).as_ref(), keys.generation) {
+        return;
+    }
+    if host.le_devices().iter().any(|d| d.connected) || host.le_broadcast_streaming() {
+        tracing::info!("LE scan: {addr}'s LE side not looked at: another LE link is in use");
+        return;
+    }
+    let (inner, host, name, at) = (inner.clone(), host.clone(), d.name.clone(), seen.addr);
+    let spawned = std::thread::Builder::new().name("le-side-look".into()).spawn(move || {
+        tracing::info!("LE scan: {} seen over LE, its LE side looked at", crate::diag::quoted(&name));
+        let outcome = look(&host, &keys, Some(at), &|| false);
+        le_gatt_checked(&inner, &addr, &name, keys.generation, outcome);
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("LE scan: cannot start the look at an LE side: {e}");
+    }
+}
+
+/// Earbuds of a vendor's protocol by [`vendor::Vendor::claim_with`], never
+/// by their name. Developer mode may say always or never.
+/// `kept`: the vendor remembered from an earlier connection.
+fn vendor_made(
+    host: &BtHost,
+    req: &StreamRequest,
+    records: &mut Records,
+    kept: Option<&str>,
+    vendor_codec_ids: &[u32],
+    id: &str,
+) -> bool {
+    vendor_told(host, req, records, kept, vendor_codec_ids, id, true)
 }
 
 /// As [`vendor_made`]; `log_others`: also logs the Device ID of earbuds
@@ -1640,6 +1700,7 @@ fn vendor_told(
     req: &StreamRequest,
     records: &mut Records,
     kept: Option<&str>,
+    vendor_codec_ids: &[u32],
     id: &str,
     log_others: bool,
 ) -> bool {
@@ -1660,12 +1721,15 @@ fn vendor_told(
     // Earbuds whose Device ID names their chip's maker (vivo TWS 5 Pro:
     // Bestechnic, issue #814) are theirs by their own service, for the
     // vendors that say so (Vendor::service_over_device_id)
-    let claim = v.claim_at(req.device, d, listed.is_some_and(|r| v.lists_own_service(r)), kept == Some(v.id));
+    let claim = v.claim_with(req.device, d, listed.is_some_and(|r| v.lists_own_service(r)), kept, vendor_codec_ids);
     match d {
         _ if !claim.theirs() && !log_others => {}
         _ if claim == vendor::Claim::AddressBlock => tracing::info!("{}: address block theirs", v.name),
+        None if claim == vendor::Claim::VendorCodec => {
+            tracing::info!("{}: no Device ID from the device, their vendor codec listed", v.name)
+        }
         None if claim == vendor::Claim::EarlierDeviceId => {
-            tracing::info!("{}: no Device ID from the device this time, theirs by an earlier one", v.name)
+            tracing::info!("{}: no Device ID from the device this time, theirs by an earlier connection", v.name)
         }
         None if claim.theirs() => {
             tracing::info!("{}: no Device ID from the device, their own service listed", v.name)
@@ -1679,6 +1743,7 @@ fn vendor_told(
             d.product,
             match claim {
                 vendor::Claim::DeviceId => "theirs",
+                vendor::Claim::VendorCodec => "another maker's, their vendor codec listed",
                 vendor::Claim::ServiceOverDeviceId => "another maker's, their own service listed",
                 _ => "not theirs",
             }
@@ -1687,13 +1752,14 @@ fn vendor_told(
     claim.theirs()
 }
 
-/// For a vendor [`vendor_made`] took the device for: whether their Device ID
-/// or own service tells, or only developer mode's Always. Logs nothing.
+/// Whether the vendor claims the device or only developer mode's Always
+/// selected it. Logs nothing.
 fn control_pick(
     host: &BtHost,
     req: &StreamRequest,
     records: &mut Records,
     kept: Option<&str>,
+    vendor_codec_ids: &[u32],
     v: &vendor::Vendor,
 ) -> vendor::control::Pick {
     if vendor::mode(v.id) != vendor::Mode::Always {
@@ -1701,7 +1767,7 @@ fn control_pick(
     }
     let listed = records.get(host, req.device);
     let d = listed.and_then(bt_host::device_id);
-    if v.claim_at(req.device, d, listed.is_some_and(|r| v.lists_own_service(r)), kept == Some(v.id)).theirs() {
+    if v.claim_with(req.device, d, listed.is_some_and(|r| v.lists_own_service(r)), kept, vendor_codec_ids).theirs() {
         vendor::control::Pick::Claimed
     } else {
         vendor::control::Pick::Always
@@ -1720,6 +1786,7 @@ fn probe_makers(
     req: &StreamRequest,
     records: &mut Records,
     kept: Option<&str>,
+    vendor_codec_ids: &[u32],
     list: &mut Vec<(vendor::control::Pick, &'static str, &'static vendor::control::Control)>,
 ) -> usize {
     use vendor::control::Pick;
@@ -1729,7 +1796,7 @@ fn probe_makers(
     let Some(records) = records.get(host, req.device) else { return 0 };
     let found_before = inner.kept_probed(&bt_host::addr_str(&req.device));
     let mut added = 0;
-    for id in vendor::probe::candidates(req.device, records, kept) {
+    for id in vendor::probe::candidates(req.device, records, kept, vendor_codec_ids) {
         let Some(v) = vendor::vendor(id) else { continue };
         let Some(control) = v.control_in(inner.developer()) else { continue };
         let pick = if found_before.as_deref() == Some(id) {
@@ -1755,6 +1822,7 @@ fn advertised_maker(
     req: &StreamRequest,
     records: &mut Records,
     kept: Option<&str>,
+    vendor_codec_ids: &[u32],
     list: &mut Vec<(vendor::control::Pick, &'static str, &'static vendor::control::Control)>,
 ) -> bool {
     use vendor::control::Pick;
@@ -1764,7 +1832,8 @@ fn advertised_maker(
     }
     let le = host.le_ready() || host.asha_ready();
     let Some(records) = records.get(host, req.device) else { return false };
-    let Some(v) = vendor::probe::advertised(req.device, records, kept, le).and_then(vendor::vendor) else {
+    let Some(v) = vendor::probe::advertised(req.device, records, kept, vendor_codec_ids, le).and_then(vendor::vendor)
+    else {
         return false;
     };
     let Some(control) = v.control_in(inner.developer()) else { return false };
@@ -2304,6 +2373,8 @@ fn start_pipeline_from(
             crossfeed: Some(crate::crossfeed::handle()),
             // The profile's Swap L/R, as on LE Audio (one stream at a time)
             swap: Some(crate::le_channels::handle()),
+            // More headphones: one side of the sound, or the mix
+            pick: Some(crate::multi_out::primary_pick()),
             mix,
             channel_mask: mask,
         },
@@ -2578,20 +2649,20 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         inner.notify(StreamState::Connecting, Msg::new("status.connecting_device"));
         connect(&host)
     };
-    // Huawei earbuds that do not list LDAC: asked for, not for Auto, as the
-    // mode stays set on them and trades connection stability for it. No LDAC
-    // from it: earbuds that had it off get it back, and a connection after it.
     let mut records = Records::NotAsked;
-    // The vendor of the Device ID an earlier connection gave: earbuds that
-    // leave the record out now and then stay theirs (issue #842)
+    // The vendor an earlier connection's Device ID (or vendor codec) gave:
+    // earbuds that leave the record out now and then stay theirs (issue #842)
     let kept = inner.kept_vendor(&bt_host::addr_str(&req.device));
     // Earbuds another vendor's protocol took are not AirPods
     let mut other_vendor = false;
+    // Huawei earbuds that do not list LDAC: asked for, not for Auto, as the
+    // mode stays set on them and trades connection stability for it. No LDAC
+    // from it: earbuds that had it off get it back, and a connection after it.
     if req.codec == Some(CodecKind::Ldac)
         && !remote.has(CodecKind::Ldac)
         && remote.audio_sinks_in_use == 0
         && !stopped()
-        && vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::HUAWEI)
+        && vendor_made(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, vendor::HUAWEI)
     {
         other_vendor = true;
         inner.notify(StreamState::Connecting, Msg::with("status.asking_codec", &[&CodecKind::Ldac.name()]));
@@ -2615,7 +2686,10 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // asks for it, and shown on Home to change while connected. Developer
     // mode only until it was tried with real earbuds.
     let mut _huawei = None;
-    if !stopped() && inner.developer() && vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::HUAWEI) {
+    if !stopped()
+        && inner.developer()
+        && vendor_made(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, vendor::HUAWEI)
+    {
         other_vendor = true;
         if let Some(on) = vendor::huawei::low_latency(&host, req.device, req.earbuds_low_latency.then_some(true)) {
             inner.huawei_low_latency(host.clone(), req.device, on);
@@ -2649,17 +2723,42 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     let oppo_candidate = remote.has(CodecKind::LhdcV5) && (ask_again || !inner.hi_res_asked(&addr)) && !stopped();
     if oppo_candidate
         && let Some(why) = oppo_blocked
-        && vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::OPPO)
+        && vendor_made(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, vendor::OPPO)
     {
         other_vendor = true;
         tracing::info!("OPPO: Hi-Res not asked for: {why}");
     }
-    if oppo_candidate && oppo_blocked.is_none() && vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::OPPO)
+    let oppo_target = if !oppo_candidate || oppo_blocked.is_some() {
+        None
+    } else if vendor_made(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, vendor::OPPO) {
+        Some(vendor::oppo::HiResTarget::Known)
+    } else if vendor::mode(vendor::OPPO) == vendor::Mode::Auto
+        && records.get(&host, req.device).is_some_and(vendor::oppo::x3_candidate)
     {
-        other_vendor = true;
-        inner.notify(StreamState::Connecting, Msg::new("status.oppo_hi_res"));
+        Some(vendor::oppo::HiResTarget::CheckEncoX3)
+    } else {
+        None
+    };
+    if let Some(target) = oppo_target {
+        // Earbuds that may be the Enco X3 get the Hi-Res status only once
+        // their product read says so: other earbuds with the same Device ID
+        // and service are not told OPPO's Hi-Res is asked for
+        let known = target == vendor::oppo::HiResTarget::Known;
+        other_vendor |= known;
+        if known {
+            inner.notify(StreamState::Connecting, Msg::new("status.oppo_hi_res"));
+        }
+        let asked = vendor::oppo::ask_for_hi_res(&host, req.device, target);
+        if asked == Err(vendor::oppo::NotAsked::OtherProduct) {
+            // Not the Enco X3: no product read on the next connections
+            inner.set_hi_res_asked(&addr);
+        }
         // Whether they kept the link or not, a new connection follows
-        if let Some((before, _)) = vendor::oppo::ask_for_hi_res(&host, req.device) {
+        if let Ok((before, _)) = asked {
+            other_vendor = true;
+            if !known {
+                inner.notify(StreamState::Connecting, Msg::new("status.oppo_hi_res"));
+            }
             inner.set_hi_res_asked(&addr);
             let listed = remote.listed_max_bitrate(CodecKind::LhdcV5);
             tracing::info!("OPPO: connecting again for Hi-Res");
@@ -2703,7 +2802,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     let looking = check.is_some();
     let keys = check.as_ref().is_some_and(|(k, _)| k.is_some());
     let step = crate::le_gatt_check::step(due.is_some(), forced.is_some(), keys, || {
-        vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::VIVO)
+        vendor_made(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, vendor::VIVO)
     });
     use crate::le_gatt_check::{NO_KEYS, Outcome, Step};
     if let (Step::Vivo | Step::VivoAdverts, Some((keys, bond))) = (step, check) {
@@ -2753,7 +2852,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         && remote.audio_sinks_in_use == 0
         && !stopped()
         && inner.le_side_used(&addr)
-        && vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::VIVO)
+        && vendor_made(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, vendor::VIVO)
     {
         other_vendor = true;
         if vendor::vivo::keep_game_on(&host, req.device) == Some(true) && !stopped() {
@@ -2805,7 +2904,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             if stopped() {
                 continue;
             }
-            let theirs = vendor_made(&host, &req, &mut records, kept.as_deref(), v.id);
+            let theirs = vendor_made(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, v.id);
             vendors_checked.push((v.id, theirs));
             if !theirs {
                 continue;
@@ -3284,7 +3383,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     let airpods = !stopped()
         && inner.developer()
         && (maybe_airpods || vendor::mode(vendor::APPLE) == vendor::Mode::Always)
-        && vendor_made(&host, &req, &mut records, kept.as_deref(), vendor::APPLE);
+        && vendor_made(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, vendor::APPLE);
     // Apple's product id in the Device ID record: Beats models are told by
     // it, as they report no model number of Apple's
     let apple_product = if airpods {
@@ -3317,15 +3416,20 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 Some(&(_, theirs)) => theirs,
                 None => {
                     asked += 1;
-                    vendor_told(&host, &req, &mut records, kept.as_deref(), v.id, false)
+                    vendor_told(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, v.id, false)
                 }
             };
             if theirs {
-                list.push((control_pick(&host, &req, &mut records, kept.as_deref(), v), v.name, control));
+                list.push((
+                    control_pick(&host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, v),
+                    v.name,
+                    control,
+                ));
             }
         }
-        let probed = probe_makers(inner, &host, &req, &mut records, kept.as_deref(), &mut list);
-        advertised_maker(inner, &host, &req, &mut records, kept.as_deref(), &mut list);
+        let probed =
+            probe_makers(inner, &host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, &mut list);
+        advertised_maker(inner, &host, &req, &mut records, kept.as_deref(), &remote.vendor_codec_ids, &mut list);
         let found_by = inner.clone();
         let device = addr.clone();
         let makers =
@@ -3384,6 +3488,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     let mut rate_own: Option<(StreamRequest, EncoderConfig)> = None;
     set_queue_max_wait(host.stats(), &encoder_config.peer);
     let mut health = StreamHealth::start(host.stats().clone(), format.sample_rate, active.health());
+    let mut idle = crate::idle_suspend::IdleSuspend::new(codec::dev::overrides().idle_suspend_secs);
     let mut resync = crate::loss_resync::LossResync::from_env();
     if resync.pct() > 0 {
         tracing::info!(
@@ -3416,13 +3521,14 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // each on its own connection, fed from this capture. Not set up unless
     // its tool is on in developer mode or one was added (the command line).
     let _more_headphones = (inner.multi_output() || inner.multi_out.allowed())
-        .then(|| inner.multi_out.attach(host.clone(), &req, kind, format, inner.event_sender()));
+        .then(|| inner.multi_out.attach(host.clone(), &req, kind, format, mask, inner.event_sender()));
     // What the status says of the hearing aid (None: to be said), and
     // until when another status of this stream stays before it
     let mut shown_beside = None;
     let mut beside_after = Instant::now();
     while !stopped() {
-        inner.wait_tick(Duration::from_millis(200));
+        let suspended = idle.as_ref().is_some_and(|i| i.suspended());
+        inner.wait_tick(Duration::from_millis(if suspended { 20 } else { 200 }));
         if stopped() {
             break;
         }
@@ -3678,6 +3784,14 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
         // again on it
         let lost = host.check_disconnected();
         let check = check_link(lost, host.stalled(), inner.power.stale(), inner.power.suspending());
+        if check != LinkCheck::Fine
+            && let Some(timer) = idle.as_mut()
+        {
+            timer.reset();
+            if let Some(p) = pipeline.as_ref() {
+                p.hold_for_idle(false);
+            }
+        }
         if check == LinkCheck::Fine {
             let mut side = A2dpSide {
                 inner,
@@ -3694,17 +3808,89 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 channels,
                 rate: format.sample_rate,
             };
+            let was_in_call = headset.active();
             if let Err(m) = headset.tick(inner, &host, &current_source, &mut side) {
                 inner.notify(StreamState::Error, m);
                 lost_for_good = true;
                 break;
+            }
+            if let Some(timer) = idle.as_mut() {
+                let eligible = !headset.active()
+                    && beside.is_none()
+                    && !inner.multi_out.has_outputs()
+                    && matches!(
+                        current_source,
+                        SourceRequest::SystemLoopback
+                            | SourceRequest::VirtualDevice { .. }
+                            | SourceRequest::OutputDevice { .. }
+                            | SourceRequest::Application { .. }
+                    );
+                let now = Instant::now();
+                if was_in_call || headset.active() {
+                    timer.reset();
+                    if let Some(p) = pipeline.as_ref() {
+                        p.hold_for_idle(false);
+                    }
+                } else if let Some(p) = pipeline.as_ref() {
+                    if timer.suspended() {
+                        use crate::idle_suspend::Resume;
+                        let action = timer.resume(now, host.is_streaming(), eligible && p.waiting_for_audio());
+                        let release = match action {
+                            Resume::Wait => false,
+                            Resume::Release => true,
+                            Resume::Start if stopped() || !host.is_connected() => false,
+                            Resume::Start => {
+                                if timer.take_stale() {
+                                    // Audio held through the pause is too old to play
+                                    p.reset();
+                                }
+                                if host.start_stream() || host.is_streaming() {
+                                    true
+                                } else {
+                                    if host.is_connected() && !stopped() && !timer.retry(Instant::now()) {
+                                        // Busy with another source (a phone playing): stay
+                                        // suspended and wait for new audio after a pause
+                                        p.hold_for_idle(true);
+                                        tracing::warn!(
+                                            "A2DP: the headphones refused to start 3 times, trying again in {} s",
+                                            crate::idle_suspend::GIVE_UP_PAUSE.as_secs()
+                                        );
+                                    }
+                                    false
+                                }
+                            }
+                        };
+                        if release {
+                            p.hold_for_idle(false);
+                            timer.reset();
+                            tracing::info!("A2DP: resumed after silence");
+                        }
+                    } else {
+                        let capture = active.running().filter(|_| eligible && host.is_streaming());
+                        if timer.due(now, capture.map(|r| (r.frames(), r.silence_frames()))) {
+                            p.hold_for_idle(true);
+                            if host.suspend_idle_stream() {
+                                timer.suspend();
+                                tracing::info!("A2DP: suspended after silence");
+                            } else {
+                                p.hold_for_idle(false);
+                                tracing::warn!("A2DP: idle suspend failed, disabling it for this session");
+                                idle = None;
+                            }
+                        }
+                    }
+                }
             }
             if !headset.active() {
                 let stats = host.stats();
                 let drops = stats.queue_drops.load(std::sync::atomic::Ordering::Relaxed);
                 let lost = drops + stats.controller_flushes.load(std::sync::atomic::Ordering::Relaxed);
                 let made = drops + stats.packets_sent.load(std::sync::atomic::Ordering::Relaxed);
-                if inner.take_resync_request() {
+                // Keep the loss window current. Do not restart an intentionally
+                // suspended stream or consume a pending manual restart.
+                if idle.as_ref().is_some_and(|i| i.suspended()) {
+                    let _ = resync.tick(Instant::now(), lost, made);
+                } else if inner.take_resync_request() {
                     resync_stream(&host, "asked for by hand");
                 } else if let Some(share) = resync.tick(Instant::now(), lost, made) {
                     resync_stream(&host, &format!("the link is clean again after losing {share}% of the audio"));
