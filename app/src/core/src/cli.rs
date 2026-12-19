@@ -1718,7 +1718,7 @@ impl AlsoRun {
         if self.added.is_none() && since.elapsed() >= Duration::from_secs(a.also.at) {
             self.added = Some(Instant::now());
             for &d in &a.also.devices {
-                match service.outputs_add(d, String::new()) {
+                match service.outputs_add(d, String::new(), false) {
                     Ok(()) => {
                         service.outputs_offset(d, a.also.offset_ms);
                         outln!("More headphones: {} added", bt_host::addr_str(&d));
@@ -3059,6 +3059,8 @@ fn le_broadcast(a: &Args, service: &Service, rx: &mpsc::Receiver<ServiceEvent>, 
                         code: le.broadcast_code.clone(),
                         leave: le.assist_leave,
                         check: false,
+                        control: true,
+                        set_of: None,
                         channels: Vec::new(),
                         volume: None,
                         config: None,

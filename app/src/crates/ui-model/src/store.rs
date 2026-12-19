@@ -290,6 +290,7 @@ impl Store {
             Event::ActiveAppRule(v) => snap.active_app_rule = v,
             Event::Sink(v) => snap.sink = v,
             Event::Outputs(v) => snap.outputs = v,
+            Event::OutputsChannel(v) => snap.outputs_channel = v,
             Event::PcLink(v) => snap.pc_link = v,
             Event::Gaia(v) => snap.gaia = v,
             Event::RateTest(v) => snap.rate_test = v,

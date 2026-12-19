@@ -34,6 +34,7 @@ pub mod quick_chips;
 pub mod receivers;
 pub mod signal_chain;
 pub mod stream;
+pub mod tws_pair;
 pub mod update;
 pub mod volume_ramp;
 

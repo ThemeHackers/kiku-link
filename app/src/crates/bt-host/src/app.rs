@@ -287,6 +287,9 @@ pub(crate) struct HostApp {
     pub local_seid: u8,
     pub remote_seid: u8,
     pub remote_addr: Option<[u8; 6]>,
+    /// The device of the AVRCP link (it may not be the A2DP one: an
+    /// Auracast receiver such as Xiaomi Buds 5 connects its own)
+    avrcp_addr: Option<[u8; 6]>,
     /// ACL handle of the HFP service level connection, once up
     pub hfp_acl: Option<u16>,
     /// The HFP audio connection (headset microphone)
@@ -546,6 +549,7 @@ impl HostApp {
             local_seid: 0,
             remote_seid: 0,
             remote_addr: None,
+            avrcp_addr: None,
             hfp_acl: None,
             voice: Default::default(),
             hid,
@@ -1294,6 +1298,13 @@ impl HostApp {
         self.suspend_restarts = 0;
         self.suspend_warned = false;
         stack.timer_stop(TIMER_SUSPEND_RESTART);
+        self.request_suspend(stack);
+        self.set_streaming(false);
+        self.send_link_reads(stack);
+    }
+
+    /// Leave media state alone until the peer accepts the request.
+    pub fn request_suspend(&mut self, stack: &Stack) -> bool {
         if self.a2dp_cid != 0 && self.local_seid != 0 {
             let status = stack.a2dp_pause_stream(self.a2dp_cid, self.local_seid);
             tracing::debug!(
@@ -1303,10 +1314,10 @@ impl HostApp {
             );
             if status == ERROR_CODE_SUCCESS {
                 self.shared.update(|s| s.profiles_closing |= CLOSING_SUSPEND);
+                return true;
             }
         }
-        self.set_streaming(false);
-        self.send_link_reads(stack);
+        false
     }
 
     /// Paging long after the page timeout: the controller lost the Create
@@ -2886,6 +2897,7 @@ impl HostApp {
                         closing |= CLOSING_AVRCP;
                     }
                     self.avrcp_cid = 0;
+                    self.avrcp_addr = None;
                 }
                 if let Some(acl) = self.hfp_acl.take() {
                     if let Some(e) = self.voice.stop(stack) {
@@ -3193,7 +3205,11 @@ impl HostApp {
                     return;
                 }
                 self.avrcp_cid = cid;
-                tracing::info!("AVRCP connected (cid 0x{cid:04x})");
+                self.avrcp_addr = crate::events::addr_at(p, 6);
+                tracing::info!(
+                    "AVRCP connected (cid 0x{cid:04x}{})",
+                    self.avrcp_addr.map(|a| format!(", {}", addr_str(&a))).unwrap_or_default()
+                );
                 self.volume_in_flight = None;
                 // Remembered volume first, while AVRCP is idle, so the audio
                 // does not start at the headphones' own (maybe loud) level
@@ -3220,6 +3236,7 @@ impl HostApp {
                 tracing::info!("AVRCP disconnected (cid 0x{:04x})", le16(p, 3).unwrap_or(0));
                 stack.timer_stop(TIMER_PLAYBACK);
                 self.avrcp_cid = 0;
+                self.avrcp_addr = None;
                 self.shared.update(|s| s.profiles_closing &= !CLOSING_AVRCP);
                 // A reconnect restores the volume the headphones had last
                 let c = &self.controls;
@@ -3275,6 +3292,14 @@ impl HostApp {
     }
 
     fn on_button(&mut self, stack: &Stack, op: u8, pressed: bool) {
+        // A receiver of the broadcast not let to control the player (the
+        // AVRCP link's device, which may not be the A2DP one)
+        if let Some(addr) = [self.avrcp_addr, self.remote_addr].into_iter().flatten().find(crate::receiver_silenced) {
+            if pressed {
+                tracing::info!("AVRCP button 0x{op:02x} from {} ignored (Auracast receiver)", addr_str(&addr));
+            }
+            return;
+        }
         // The IPC clients get every known button, press and release, also
         // with the media keys off
         if let Some(button) = avrcp_button(op) {
@@ -3328,6 +3353,7 @@ impl HostApp {
     }
 
     fn set_playback_status(&mut self, stack: &Stack, status: u8, why: &str) {
+        self.outputs.set_playback_status(stack, status);
         if self.avrcp_cid == 0 || status == self.playback_status {
             return;
         }
@@ -3776,9 +3802,20 @@ impl App for HostApp {
             Source::Rfcomm | Source::Sco | Source::L2capCbm | Source::L2capClassic | Source::SinkMedia => {}
             Source::Avrcp | Source::AvrcpController | Source::AvrcpTarget => {
                 if event_type(packet) == Some(HCI_EVENT_AVRCP_META) {
-                    if self.outputs.on_avrcp(stack, packet) {
-                        // A further headphone's, closed
-                    } else if self.sink.takes_avrcp(packet, self.remote_addr) {
+                    match self.outputs.on_avrcp(stack, packet) {
+                        crate::outputs::AvrcpTaken::No => {}
+                        crate::outputs::AvrcpTaken::Yes => return,
+                        // A TWS pair's second: its buttons as the stream's
+                        crate::outputs::AvrcpTaken::Button(op, pressed) => {
+                            self.on_button(stack, op, pressed);
+                            return;
+                        }
+                        crate::outputs::AvrcpTaken::PlayStatus(cid) => {
+                            stack.avrcp_target_play_status(cid, 0xFFFF_FFFF, 0xFFFF_FFFF, self.playback_status);
+                            return;
+                        }
+                    }
+                    if self.sink.takes_avrcp(packet, self.remote_addr) {
                         self.sink.on_avrcp(stack, source, packet)
                     } else {
                         self.handle_avrcp(stack, packet)

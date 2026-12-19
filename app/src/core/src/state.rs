@@ -51,6 +51,11 @@ pub struct BalloonRequest {
 /// settings.json key (kept among the unknown ones): the "still running in
 /// the tray" hint was shown once
 const TRAY_HINT_SHOWN: &str = "tray_hint_shown";
+/// The broadcast's level (0..127) and whether it follows the Windows
+/// volume, kept between runs of the app (a broadcast started at full
+/// volume was easily too loud)
+const AURACAST_VOLUME: &str = "auracast_volume";
+const AURACAST_FOLLOW: &str = "auracast_follow_volume";
 
 /// How long a restart for a save waits for a newer request to take over
 /// ([`CoreState::restart_profile`])
@@ -454,6 +459,9 @@ fn to_ipc_outputs(service: &Service) -> Vec<ipc::OutputState> {
             added_ms: o.added_ms,
             codec_choice: o.choice.map(|k| k.key().into()),
             codecs: o.codecs.iter().map(|k| k.key().into()).collect(),
+            channel: o.pick.key().into(),
+            tws: o.tws.map(|p| ipc::OutputPair { swap: p.swap, mono: p.mono, shift_us: p.shift_us, linked: p.linked }),
+            volume: o.volume,
         })
         .collect()
 }
@@ -877,6 +885,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             abr_extended: s.dev_overrides.abr_extended,
             controller_media_max: s.dev_overrides.controller_media_max,
             silence_behind: s.dev_overrides.silence_behind,
+            idle_suspend_secs: s.dev_overrides.idle_suspend_secs,
             lhdcv5_bitrate_kbps: s.dev_overrides.lhdcv5_bitrate_kbps,
             opus_bitrate_kbps: s.dev_overrides.opus_bitrate_kbps,
             opus05_bitrate_kbps: s.dev_overrides.opus05_bitrate_kbps,
@@ -922,6 +931,8 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             auracast_big_interleaved: s.dev_debug.auracast_big_interleaved,
             auracast_keep_big_with_links: s.dev_debug.auracast_keep_big_with_links,
             auracast_check_receivers: s.dev_debug.auracast_check_receivers,
+            auracast_control_receivers: s.dev_debug.auracast_control_receivers.clone(),
+            auracast_set_volume_apart: s.dev_debug.auracast_set_volume_apart,
             le_buffer_margin: s.dev_debug.le_buffer_margin,
             le_buffer_trim: s.dev_debug.le_buffer_trim,
             le_send_lead: s.dev_debug.le_send_lead,
@@ -1072,6 +1083,8 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.auracast_big_interleaved = b.auracast_big_interleaved;
     d.auracast_keep_big_with_links = b.auracast_keep_big_with_links;
     d.auracast_check_receivers = b.auracast_check_receivers;
+    d.auracast_control_receivers = b.auracast_control_receivers.clone();
+    d.auracast_set_volume_apart = b.auracast_set_volume_apart;
     d.le_buffer_margin = b.le_buffer_margin;
     d.le_buffer_trim = b.le_buffer_trim;
     d.le_send_lead = b.le_send_lead;
@@ -1258,6 +1271,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         abr_extended: s.dev_overrides.abr_extended,
         controller_media_max: s.dev_overrides.controller_media_max.min(codec::dev::CONTROLLER_MEDIA_MAX),
         silence_behind: s.dev_overrides.silence_behind,
+        idle_suspend_secs: s.dev_overrides.idle_suspend_secs,
         lhdcv5_bitrate_kbps: codec::dev::clamp_kbps(s.dev_overrides.lhdcv5_bitrate_kbps, codec::dev::LHDCV5_KBPS),
         opus_bitrate_kbps: codec::dev::clamp_kbps(s.dev_overrides.opus_bitrate_kbps, codec::dev::OPUS_KBPS),
         opus05_bitrate_kbps: codec::dev::clamp_kbps(s.dev_overrides.opus05_bitrate_kbps, codec::dev::OPUS_KBPS),
@@ -1308,6 +1322,8 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         auracast_big_interleaved: s.dev_debug.auracast_big_interleaved,
         auracast_keep_big_with_links: s.dev_debug.auracast_keep_big_with_links,
         auracast_check_receivers: s.dev_debug.auracast_check_receivers,
+        auracast_control_receivers: s.dev_debug.auracast_control_receivers.clone(),
+        auracast_set_volume_apart: s.dev_debug.auracast_set_volume_apart,
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
         le_buffer_trim: s.dev_debug.le_buffer_trim,
         le_send_lead: s.dev_debug.le_send_lead.min(bt_host::SEND_LEAD_MAX),
@@ -2428,6 +2444,19 @@ pub fn broadcast_quality(
     };
     let preset = preset_of(quality)?;
     let rear_preset = rear_quality.map(preset_of).transpose()?;
+    // One audio stream feeds both pairs: a rear at another sample rate
+    // stopped the broadcast ("LC3 32000 Hz next to 48000 Hz in one
+    // stream"); it takes the front's quality then
+    let rate = |p: &str| p.split('_').next().map(str::to_owned);
+    let rear_preset = match rear_preset {
+        Some(r) if rate(r) != rate(preset) => {
+            tracing::warn!(
+                "Auracast: rear quality {r} at another sample rate than the front's {preset}: the front's used"
+            );
+            None
+        }
+        other => other,
+    };
     let latency = match latency {
         None => bt_host::BroadcastLatency::Normal,
         Some(l) => bt_host::BroadcastLatency::parse(l).ok_or_else(|| {
@@ -2594,6 +2623,8 @@ fn auracast_receivers(
                 bis: r.bis,
                 detail: r.detail,
                 battery: r.battery,
+                set_of: r.set_of,
+                muted: r.muted,
             })
             .collect(),
     }
@@ -3554,6 +3585,13 @@ impl CoreState {
             let _ = settings.save(&dir);
             service.set_settings(settings.clone());
         }
+        // The broadcast's level and follow as last set
+        if let Some(level) = settings.other.get(AURACAST_VOLUME).and_then(Value::as_u64) {
+            kikulink_core::broadcast_volume::set_level(level.min(127) as u8);
+        }
+        if let Some(follow) = settings.other.get(AURACAST_FOLLOW).and_then(Value::as_bool) {
+            kikulink_core::broadcast_volume::set_follow(follow);
+        }
         let legacy = settings.legacy_max_media_payload();
         let profiles: Vec<Profile> = profiles::load(&dir).iter().map(|p| to_ipc_profile(p, legacy)).collect();
         let active = Some(settings.last_profile.clone()).filter(|n| profiles.iter().any(|p| &p.name == n));
@@ -3594,6 +3632,7 @@ impl CoreState {
             hotkeys_failed: Vec::new(),
             sink: None,
             outputs: Vec::new(),
+            outputs_channel: String::new(),
             pc_link: service.pc_link_status(),
             gaia: None,
             rate_test: service.rate_test_status(),
@@ -3804,6 +3843,7 @@ impl CoreState {
                 Event::ActiveAppRule(r) => s.active_app_rule = r.clone(),
                 Event::Sink(v) => s.sink = v.clone(),
                 Event::Outputs(v) => s.outputs = v.clone(),
+                Event::OutputsChannel(v) => s.outputs_channel = v.clone(),
                 Event::PcLink(v) => s.pc_link = v.clone(),
                 Event::Gaia(v) => s.gaia = v.clone(),
                 Event::RateTest(v) => s.rate_test = v.clone(),
@@ -4012,7 +4052,9 @@ impl CoreState {
                 if let Some(v) = &s.stream.voice {
                     lines.push(voice_line(&lang, &v.codec));
                 }
-                if let Some(b) = s.stream.battery {
+                // Not a broadcast's: it has none (a receiver's own classic link,
+                // HomeBuddy's HFP, reported one beside it)
+                if let Some(b) = s.stream.battery.filter(|_| !kikulink_core::broadcast_volume::live()) {
                     let template = kikulink_core::messages::translate(&lang, "ui.home.battery", "Battery %d%%");
                     lines.push(kikulink_core::messages::format_printf(&template, &[b.to_string()]));
                     if let Some(m) = s.stream.battery_minutes_left {
@@ -4041,7 +4083,11 @@ impl CoreState {
                 language: lang,
                 noise_modes: buds.map(|b| b.noise_modes.clone()).unwrap_or_default(),
                 noise: buds.and_then(|b| b.noise),
-                battery: tray_battery(s.stream.battery, streaming, &s.settings),
+                battery: tray_battery(
+                    s.stream.battery.filter(|_| !kikulink_core::broadcast_volume::live()),
+                    streaming,
+                    &s.settings,
+                ),
             }
         });
         (self.tray)(view);
@@ -4445,6 +4491,10 @@ impl CoreState {
                 let v = to_ipc_outputs(&self.service);
                 if v != s.outputs {
                     self.publish(Event::Outputs(v));
+                }
+                let c = self.service.outputs_primary_pick().key().to_string();
+                if c != s.outputs_channel {
+                    self.publish(Event::OutputsChannel(c));
                 }
                 return;
             }
@@ -5312,11 +5362,19 @@ impl CoreState {
         // Each speaker's own volume as last set: their balance stays
         let config = self.config_dir();
         let volumes = kikulink_core::auracast_assist::saved_volumes(&config);
-        let jobs: Vec<_> = assistant_jobs(b, &req)?
+        // Each earbud of a set is told too (JBL Tour Pro 3: one BASS each)
+        let sets = self.service.known_le_sets();
+        let jobs = kikulink_core::auracast_assist::with_set_members(assistant_jobs(b, &req)?, |a| {
+            sets.group_of(a).map(<[String]>::to_vec)
+        });
+        // Only the receivers named in the setting control the player
+        let allowed = &settings.dev_debug.auracast_control_receivers;
+        let jobs: Vec<_> = jobs
             .into_iter()
             .map(|j| {
                 let volume = volumes.get(&j.address).copied();
-                kikulink_core::auracast_assist::Job { check, volume, config: Some(config.clone()), ..j }
+                let control = allowed.iter().any(|a| a.eq_ignore_ascii_case(&j.address));
+                kikulink_core::auracast_assist::Job { check, volume, control, config: Some(config.clone()), ..j }
             })
             .collect();
         req.source = settings.received_source(req.source);
@@ -5327,6 +5385,7 @@ impl CoreState {
         if let Some(follow) = b.follow_volume {
             kikulink_core::broadcast_volume::set_follow(follow);
         }
+        self.remember_broadcast_volume();
         tracing::info!("broadcast \"{}\": quality {}, source {}", b.name, b.quality, req.source);
         self.begin_stream(req, None);
         self.start_assistants(jobs);
@@ -5668,6 +5727,7 @@ impl CoreState {
         // A broadcast's level: its receivers have no volume of ours
         if kikulink_core::broadcast_volume::live() {
             kikulink_core::broadcast_volume::set_level(volume);
+            self.remember_broadcast_volume();
             return;
         }
         if let Some(h) = self.service.host() {
@@ -6402,6 +6462,25 @@ impl CoreState {
         }
         self.service.set_settings(s);
         self.publish(Event::Crashes(Vec::new()));
+    }
+
+    /// The broadcast's level and follow saved as they are now (when changed)
+    fn remember_broadcast_volume(&self) {
+        let level = kikulink_core::broadcast_volume::level();
+        let follow = kikulink_core::broadcast_volume::follows();
+        let _tx = self.service.settings_tx();
+        let mut s = self.service.settings();
+        if s.other.get(AURACAST_VOLUME).and_then(Value::as_u64) == Some(u64::from(level))
+            && s.other.get(AURACAST_FOLLOW).and_then(Value::as_bool) == Some(follow)
+        {
+            return;
+        }
+        s.other.insert(AURACAST_VOLUME.into(), Value::from(level));
+        s.other.insert(AURACAST_FOLLOW.into(), Value::Bool(follow));
+        if let Err(e) = s.save(&self.config_dir()) {
+            tracing::warn!("cannot save the settings: {e}");
+        }
+        self.service.set_settings(s);
     }
 
     /// The UI hid its window to the tray (app.hidden_to_tray): v1's "still
@@ -7330,6 +7409,16 @@ impl CoreState {
                 );
                 Ok(Value::Bool(asked))
             }
+            Method::AuracastMuteReceiver { address, muted } => {
+                self.developer_only()?;
+                let asked = kikulink_core::auracast_assist::mute(&address, muted);
+                tracing::info!(
+                    "IPC: auracast.mute_receiver {}: {}",
+                    if muted { "mute" } else { "unmute" },
+                    if asked { "asked" } else { "not a receiver of the broadcast" }
+                );
+                Ok(Value::Bool(asked))
+            }
             Method::AuracastReconnectReceiver { address } => {
                 self.developer_only()?;
                 let asked = kikulink_core::auracast_assist::reconnect(&address);
@@ -7368,11 +7457,16 @@ impl CoreState {
             Method::AuracastSetFollowVolume { follow } => {
                 self.developer_only()?;
                 kikulink_core::broadcast_volume::set_follow(follow);
+                self.remember_broadcast_volume();
                 Ok(Value::Bool(follow && self.service.broadcast_follows()))
             }
             Method::AuracastFollowVolume => {
                 self.developer_only()?;
                 Ok(Value::Bool(kikulink_core::broadcast_volume::follows()))
+            }
+            Method::AuracastVolume => {
+                self.developer_only()?;
+                Ok(Value::from(kikulink_core::broadcast_volume::level()))
             }
             Method::AuracastLastStart => {
                 self.developer_only()?;
@@ -8415,16 +8509,18 @@ impl CoreState {
                 self.service.pc_link().reconnect();
                 Ok(Value::Null)
             }
-            Method::OutputsAdd { address } => {
+            Method::OutputsAdd { address, tws } => {
                 self.developer_only()?;
                 if !self.service.settings().multi_output() {
                     return Err(err("developer.off", "ipc.error.developer_only"));
                 }
                 let addr = bt_host::parse_addr(address.trim())
                     .ok_or_else(|| bad_request("outputs.address", "outputs.add", format!("\"{address}\"")))?;
-                self.service.outputs_add(addr, String::new()).map_err(|e| {
+                self.service.outputs_add(addr, String::new(), tws).map_err(|e| {
                     if e == kikulink_core::OUTPUT_IS_STREAM {
                         err("outputs.stream", "ipc.error.output_is_stream")
+                    } else if e == "tws" {
+                        err("outputs.tws", "ipc.error.failed")
                     } else {
                         err("outputs.full", "ipc.error.failed")
                     }
@@ -8459,6 +8555,24 @@ impl CoreState {
                 };
                 if let Some(addr) = bt_host::parse_addr(address.trim()) {
                     self.service.outputs_codec(addr, choice);
+                }
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
+            Method::OutputsTws { swap, mono, shift_us, linked } => {
+                self.service.outputs_pair(swap, mono, shift_us, linked);
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
+            Method::OutputsVolume { address, volume } => {
+                if let Some(addr) = bt_host::parse_addr(address.trim()) {
+                    self.service.outputs_volume(addr, volume);
+                }
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
+            Method::OutputsChannel { address, channel } => {
+                let pick = pipeline::channels::Pick::from_key(channel.trim())
+                    .ok_or_else(|| bad_request("outputs.channel", "outputs.channel", format!("\"{channel}\"")))?;
+                if let Some(addr) = bt_host::parse_addr(address.trim()) {
+                    self.service.outputs_pick(addr, pick);
                 }
                 Ok(json(&to_ipc_outputs(&self.service)))
             }
@@ -8916,6 +9030,14 @@ mod tests {
     }
 
     #[test]
+    fn a_rear_at_another_sample_rate_takes_the_fronts_quality() {
+        let (front, rear, _) = broadcast_quality("hq", Some("mq"), None, "t").unwrap();
+        assert_eq!((front, rear), ("48_4_2", None));
+        let (_, rear, _) = broadcast_quality("hq", Some("48_2"), None, "t").unwrap();
+        assert_eq!(rear, Some("48_2_2"));
+    }
+
+    #[test]
     fn a_receivers_volume_goes_between_percent_and_vcp_and_back() {
         assert_eq!(
             (volume_setting(0), volume_setting(50), volume_setting(100), volume_setting(200)),
@@ -9063,8 +9185,10 @@ mod tests {
 
     #[test]
     fn auracast_set_quality_reads_the_quality_as_a_start_does() {
+        // SQ is 24 kHz: a rear at another sample rate than the front's 48
+        // takes the front's quality
         let q = broadcast_quality("48_6", Some("sq"), Some("low"), "auracast.set_quality").unwrap();
-        assert_eq!(q, ("48_6_2", Some(kikulink_core::BROADCAST_PRESET_SQ), bt_host::BroadcastLatency::Low));
+        assert_eq!(q, ("48_6_2", None, bt_host::BroadcastLatency::Low));
         let q = broadcast_quality("hq", None, None, "auracast.set_quality").unwrap();
         assert_eq!(q, (kikulink_core::BROADCAST_PRESET_HQ, None, bt_host::BroadcastLatency::Normal));
         let code = |q, r, l| broadcast_quality(q, r, l, "auracast.set_quality").map_err(|e| e.code).err();
@@ -11109,6 +11233,7 @@ mod tests {
                 le_audio_asked: false,
                 le_gatt: None,
                 vendor: None,
+                other_maker: false,
                 probed: None,
                 assumed: Vec::new(),
                 switch_asked: Vec::new(),
@@ -11810,6 +11935,16 @@ mod tests {
         assert_eq!((merged.pc_link.role.as_str(), merged.pc_link.send_to.as_str()), ("send", "b".repeat(32).as_str()));
         ui.pc_link.paired.clear();
         assert_eq!(merge_settings(&base, &ui).pc_link.paired, [pc("a"), pc("b")]);
+    }
+
+    #[test]
+    fn idle_suspend_defaults_off_and_round_trips_in_seconds() {
+        let base = CoreSettings { debug_mode: true, ..CoreSettings::default() };
+        let mut ui = to_ipc_settings(&base);
+        assert_eq!(ui.dev_overrides.idle_suspend_secs, 0);
+        ui.dev_overrides.idle_suspend_secs = 3;
+        let saved = merge_settings(&base, &ui);
+        assert_eq!(to_ipc_settings(&saved).dev_overrides.idle_suspend_secs, 3);
     }
 
     #[test]

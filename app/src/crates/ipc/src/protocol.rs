@@ -1563,6 +1563,14 @@ pub struct AuracastReceiverStatus {
     /// Its battery level (%), when it has a Battery Service
     #[serde(default)]
     pub battery: Option<u8>,
+    /// Another earbud of the set of the receiver at this address (listed
+    /// right before it), told with it: shown under its name
+    #[serde(default)]
+    pub set_of: Option<String>,
+    /// Off its BIS by its own button or by auracast.mute_receiver (it keeps
+    /// the PA): not told again until it plays or is unmuted
+    #[serde(default)]
+    pub muted: bool,
 }
 
 /// auracast.receivers
@@ -2154,6 +2162,10 @@ pub struct DevOverrides {
     /// stream
     #[serde(default)]
     pub silence_behind: bool,
+    /// Seconds of continuous silence before suspending A2DP (0 = off)
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub idle_suspend_secs: u32,
     /// LHDC V5's encoder bit rate (kbps, 64..=1000, any rate); 0 = the
     /// quality's. ABR is off while it is set
     #[serde(default)]
@@ -2263,6 +2275,14 @@ pub struct DevDebug {
     /// Auracast assistant: receivers not reached, not playing or with a
     /// closed link are looked at again while the broadcast runs
     pub auracast_check_receivers: bool,
+    /// Auracast: the receivers (addresses) whose media commands reach the
+    /// PC's player while a broadcast runs; the others' are ignored
+    #[serde(default)]
+    pub auracast_control_receivers: Vec<String>,
+    /// Auracast: each earbud of a set (one receiver each) has its own
+    /// volume; off: a set's earbuds move together
+    #[serde(default)]
+    pub auracast_set_volume_apart: bool,
     /// LE Audio jitter buffer: frames over the prefill base at the
     /// start (0..=7); None: the default (3)
     #[ts(optional = nullable)]
@@ -2999,6 +3019,10 @@ pub struct Snapshot {
     /// More headphones (developer mode): the ones added, in order
     #[serde(default)]
     pub outputs: Vec<OutputState>,
+    /// More headphones: what the stream's own headphones play of the sound
+    /// ("stereo", "left", "right", "mono"; empty: stereo)
+    #[serde(default)]
+    pub outputs_channel: String,
     /// PC audio link (developer mode), while its role is not "off"
     #[serde(default)]
     pub pc_link: Option<PcLinkState>,
@@ -3810,6 +3834,9 @@ pub enum Event {
     /// More headphones: one was added or removed, or its state changed
     /// (state, outputs)
     Outputs(Vec<OutputState>),
+    /// More headphones: what the stream's own headphones play changed
+    /// (state, outputs_channel)
+    OutputsChannel(String),
     /// PC audio link turned on or off, or its state changed; about once a
     /// second while on (state, pc_link)
     PcLink(Option<PcLinkState>),
@@ -4226,6 +4253,12 @@ pub enum Method {
     /// one of them (auracast.receivers shows what it does next)
     #[serde(rename = "auracast.reconnect_receiver")]
     AuracastReconnectReceiver { address: String },
+    /// -> bool: the receiver at `address` (one of the running broadcast's
+    /// receivers) taken off its BIS, keeping the PA (`muted`), or put back
+    /// on them; its own mute button does the same and either undoes the
+    /// other. false: it is not one of them
+    #[serde(rename = "auracast.mute_receiver")]
+    AuracastMuteReceiver { address: String, muted: bool },
     /// -> bool: the own volume (0-100 %, VCP) of the receiver at `address`:
     /// kept for it and set each time it is connected for a broadcast; while
     /// one runs it is set now (its link connected again for it if it was
@@ -4268,6 +4301,10 @@ pub enum Method {
     /// `follow_volume`), as kept for the next broadcast
     #[serde(rename = "auracast.follow_volume")]
     AuracastFollowVolume,
+    /// -> u8: the broadcast's level (0..127), as last set and kept across
+    /// restarts: the next broadcast starts at it
+    #[serde(rename = "auracast.volume")]
+    AuracastVolume,
     /// -> Method | null: the last stream.start_broadcast that started (its
     /// source as auracast.set_source last changed it), kept across restarts:
     /// the form shows it again
@@ -4724,9 +4761,41 @@ pub enum Method {
     PcLinkReconnect,
     /// More headphones (developer mode): `address` plays the stream's audio
     /// too, beside the stream's headphones, connected while a stream runs
-    /// (at most 3) -> OutputState[]. Errors developer_only, outputs.full
+    /// (at most 3) -> OutputState[]. `tws`: as a TWS pair with the stream's
+    /// own headphones (theirs on the left, these on the right, the
+    /// stream's codec; OutputState.tws; outputs.tws sets it), one pair at a
+    /// time. Errors developer_only, outputs.full, outputs.tws (a pair
+    /// already)
     #[serde(rename = "outputs.add")]
-    OutputsAdd { address: String },
+    OutputsAdd {
+        address: String,
+        #[serde(default)]
+        tws: bool,
+    },
+    /// The TWS pair's settings; each one left as it is where null. `shift_us`
+    /// -100000 to 100000, positive: the left one later (as
+    /// stream.set_channel_shift) -> OutputState[]
+    #[serde(rename = "outputs.tws")]
+    OutputsTws {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        swap: Option<bool>,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        mono: Option<bool>,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        shift_us: Option<i32>,
+        /// The two volumes move together
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        linked: Option<bool>,
+    },
+    /// The volume (AVRCP 0..127) of a headphone added whose AVRCP is up (a
+    /// TWS pair's second; the stream's own: stream.set_volume). A linked
+    /// pair's other one follows -> OutputState[]
+    #[serde(rename = "outputs.volume")]
+    OutputsVolume { address: String, volume: u8 },
     /// The headphones no longer play; their connection closes -> OutputState[]
     #[serde(rename = "outputs.remove")]
     OutputsRemove { address: String },
@@ -4744,6 +4813,12 @@ pub enum Method {
         #[serde(default)]
         codec: Option<String>,
     },
+    /// What headphones play of the sound: "stereo", "left", "right" or
+    /// "mono" (both channels mixed). `address` one added, or else the
+    /// stream's own (Snapshot.outputs_channel) -> OutputState[]. Errors
+    /// outputs.channel (unknown key)
+    #[serde(rename = "outputs.channel")]
+    OutputsChannel { address: String, channel: String },
     /// The microphone test: records the headset microphone of the classic
     /// stream (the voice link opens for it, the stream first starts again
     /// on a stack without voice) -> MicTestState. Errors
@@ -5706,6 +5781,33 @@ pub struct OutputState {
     /// The codecs it lists that can be used (keys), known once it connected
     #[serde(default)]
     pub codecs: Vec<String>,
+    /// What it plays of the sound: "stereo", "left", "right", "mono"
+    #[serde(default)]
+    pub channel: String,
+    /// It plays as a TWS pair with the stream's own headphones: the pair's
+    /// settings
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub tws: Option<OutputPair>,
+    /// Its volume (AVRCP 0..127) while its AVRCP is up (a TWS pair's
+    /// second); null: none to set
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub volume: Option<u8>,
+}
+
+/// A TWS pair of More headphones (OutputState.tws, outputs.tws)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+pub struct OutputPair {
+    /// The stream's own headphones on the right, the other on the left
+    pub swap: bool,
+    /// Both play both channels mixed
+    pub mono: bool,
+    /// us; positive: the left one later
+    pub shift_us: i32,
+    /// The two volumes move together
+    #[serde(default)]
+    pub linked: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -6907,6 +7009,7 @@ mod tests {
             hid_health: None,
             sink: None,
             outputs: Vec::new(),
+            outputs_channel: String::new(),
             pc_link: None,
             gaia: None,
             rate_test: None,

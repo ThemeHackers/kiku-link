@@ -598,8 +598,9 @@ pub enum ServiceEvent {
     /// while it runs ([`Service::rate_test_status`])
     RateTest,
     /// A classic device's LE Audio side was found and saved with it, and the
-    /// device set to connect over classic first ([`Inner::add_le_side`]):
-    /// the settings and the device list changed
+    /// device set to connect over classic first ([`Inner::add_le_side`]), or
+    /// an LE Audio device's classic side ([`Inner::add_classic_side`]): the
+    /// settings and the device list changed
     LeSideAdded,
 }
 
@@ -2081,9 +2082,14 @@ impl Inner {
         if codecs.switch_asked.is_empty() {
             codecs.switch_asked = known.get(&addr.to_uppercase()).map(|k| k.switch_asked.clone()).unwrap_or_default();
         }
-        // Learnt from its Device ID, not from the codecs
-        if codecs.vendor.is_none() {
-            codecs.vendor = known.get(&addr.to_uppercase()).and_then(|k| k.vendor.clone());
+        // Learnt from its Device ID (or an earlier connection's codecs),
+        // which wins over the codecs. A Device ID that named another maker
+        // leaves it with none.
+        if let Some(k) = known.get(&addr.to_uppercase()) {
+            codecs.other_maker = k.other_maker;
+            if k.vendor.is_some() || k.other_maker {
+                codecs.vendor = k.vendor.clone();
+            }
         }
         // Learnt from a probe
         if codecs.probed.is_none() {
@@ -2132,15 +2138,7 @@ impl Inner {
                     // Which makers' headphones give their own id here, and
                     // which their chip's, is what the vendor table rests on
                     match bt_host::device_id(&records) {
-                        Some(d) => {
-                            let vendor = crate::vendor::of(d);
-                            tracing::info!(
-                                "services: Device ID {} ({})",
-                                crate::vendor::device_id_text(d),
-                                vendor.map_or("no vendor of KikuLink's", |v| v.name)
-                            );
-                            inner.record_vendor(&addr, vendor.map(|v| v.id));
-                        }
+                        Some(d) => inner.learn_device_id(&addr, d),
                         None => tracing::info!("services: no Device ID record"),
                     }
                     // Earbuds whose record names their chip's maker, or none,
@@ -2163,16 +2161,31 @@ impl Inner {
         rx
     }
 
-    /// The vendor a device's Device ID record gives (None: not one of
-    /// [`crate::vendor::VENDORS`])
+    /// Keeps the vendor of a Device ID record: a chip maker's id changes
+    /// nothing, as such earbuds may still be told by their vendor codec
+    fn learn_device_id(&self, addr: &str, d: bt_host::DeviceId) {
+        let vendor = crate::vendor::of(d);
+        tracing::info!(
+            "services: Device ID {} ({})",
+            crate::vendor::device_id_text(d),
+            vendor.map_or("no vendor of KikuLink's", |v| v.name)
+        );
+        if vendor.is_some() || !crate::vendor::probe::no_maker(Some(d)) {
+            self.record_vendor(addr, vendor.map(|v| v.id));
+        }
+    }
+
+    /// The vendor a device's Device ID record gives (None: another maker,
+    /// none of [`crate::vendor::VENDORS`])
     fn record_vendor(&self, addr: &str, vendor: Option<&str>) {
         let mut known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
         let entry = known.entry(addr.to_uppercase()).or_default();
-        if entry.vendor.as_deref() == vendor {
+        if entry.vendor.as_deref() == vendor && entry.other_maker == vendor.is_none() {
             return;
         }
         tracing::info!("vendor of {addr}: {}", vendor.unwrap_or("none of the known"));
         entry.vendor = vendor.map(str::to_string);
+        entry.other_maker = vendor.is_none();
         self.save_codecs(&known);
     }
 
@@ -2182,7 +2195,7 @@ impl Inner {
         }
     }
 
-    /// The vendor of the Device ID a device gave last
+    /// The vendor remembered from the device's Device ID or codec
     /// ([`stream::KnownCodecs::vendor`])
     pub fn kept_vendor(&self, addr: &str) -> Option<String> {
         let known = self.codecs.lock().unwrap_or_else(|e| e.into_inner());
@@ -2307,6 +2320,45 @@ impl Inner {
         match crate::devices::save_le(dir, addr, &name) {
             Ok(()) => tracing::info!("LE Audio check: its LE Audio side saved with it, classic first"),
             Err(e) => tracing::warn!("LE Audio check: saving its LE Audio side: {e}"),
+        }
+        self.send_event(ServiceEvent::LeSideAdded);
+    }
+
+    /// Saves the classic side of the LE Audio device `addr` when its LE
+    /// pairing gave a classic link key (cross-transport key derivation) and
+    /// none is saved: listed with both sides at once, its classic codecs on
+    /// the Codecs screen (Xiaomi Buds 5, paired over LE only). Before, that
+    /// side was saved only when LE Audio was turned off. The device keeps
+    /// connecting over LE Audio first, unless its first mode was chosen.
+    pub fn add_classic_side(&self, addr: [u8; 6], name: &str) {
+        let dir = &self.opts.config_dir;
+        let address = bt_host::addr_str(&addr);
+        if crate::devices::load(dir).iter().any(|d| d.address.eq_ignore_ascii_case(&address)) {
+            return;
+        }
+        let keys = bt_host::link_keys::FileLinkKeyStore::open(&crate::paths::link_keys_file(dir));
+        if !keys.entries().iter().any(|e| e.addr == addr) {
+            return;
+        }
+        {
+            let _tx = self.settings_tx.enter();
+            let mut s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
+            let modes = s.device_modes.entry(address.to_uppercase()).or_default();
+            if modes.default.is_empty() {
+                modes.default = crate::settings::LE_MODE_LE.to_string();
+                if let Err(e) = s.save(dir) {
+                    tracing::warn!("cannot save the settings: {e}");
+                }
+            }
+        }
+        match crate::devices::save(dir, &address, name) {
+            Ok(()) => tracing::info!(
+                "LE Audio: its classic side saved with it (link key from the LE pairing), LE Audio first"
+            ),
+            Err(e) => {
+                tracing::warn!("LE Audio: saving its classic side: {e}");
+                return;
+            }
         }
         self.send_event(ServiceEvent::LeSideAdded);
     }
@@ -2742,6 +2794,8 @@ fn apply_dev_overrides(settings: &Settings) {
     crate::health::set_every_interval(settings.log().health_every_interval);
     // Developer > Debug, read when the adapter opens next
     let debug = if settings.debug_mode { settings.dev_debug.clone() } else { Default::default() };
+    // At once: the broadcast running takes the receivers let to control it
+    crate::auracast_assist::apply_control(&debug.auracast_control_receivers);
     hci_transport::iso_intr::set_config(hci_transport::iso_intr::IsoInterfaceConfig {
         bulk: debug.mtk_iso_bulk,
         pad_to: debug.mtk_iso_pad.into(),
@@ -3416,12 +3470,12 @@ impl Service {
     /// beside the stream from now on, connected while a stream runs. Err
     /// "full" when the most are added already, [`OUTPUT_IS_STREAM`] for the
     /// headphones of the session running now (they play already).
-    pub fn outputs_add(&self, addr: [u8; 6], name: String) -> Result<(), &'static str> {
+    pub fn outputs_add(&self, addr: [u8; 6], name: String, tws: bool) -> Result<(), &'static str> {
         let running = self.inner.running.load(Ordering::Acquire);
         if running && self.inner.session_devices.lock().unwrap_or_else(|e| e.into_inner()).contains(&addr) {
             return Err(OUTPUT_IS_STREAM);
         }
-        let r = self.inner.multi_out.add(addr, name);
+        let r = self.inner.multi_out.add(addr, name, tws);
         self.inner.send_event(ServiceEvent::Outputs);
         r
     }
@@ -3451,6 +3505,38 @@ impl Service {
         let r = self.inner.multi_out.set_codec(addr, codec);
         self.inner.send_event(ServiceEvent::Outputs);
         r
+    }
+
+    /// What a headphone plays of the sound (one added, or else the
+    /// stream's own)
+    pub fn outputs_pick(&self, addr: [u8; 6], pick: pipeline::channels::Pick) {
+        self.inner.multi_out.set_pick(addr, pick);
+        self.inner.send_event(ServiceEvent::Outputs);
+    }
+
+    /// The TWS pair's settings (each one left where None); false without
+    /// a pair
+    pub fn outputs_pair(
+        &self,
+        swap: Option<bool>,
+        mono: Option<bool>,
+        shift_us: Option<i32>,
+        linked: Option<bool>,
+    ) -> bool {
+        let r = self.inner.multi_out.set_pair(swap, mono, shift_us, linked);
+        self.inner.send_event(ServiceEvent::Outputs);
+        r
+    }
+
+    /// The volume (0..127) of a headphone added with its AVRCP up (a TWS
+    /// pair's second); false otherwise
+    pub fn outputs_volume(&self, addr: [u8; 6], volume: u8) -> bool {
+        self.inner.multi_out.set_volume(addr, volume.min(127))
+    }
+
+    /// What the stream's own headphones play of the sound
+    pub fn outputs_primary_pick(&self) -> pipeline::channels::Pick {
+        self.inner.multi_out.primary_pick()
     }
 
     /// The further headphones added, in order
@@ -4438,6 +4524,8 @@ impl Service {
                     r.adv.len(),
                     r.scan_rsp.len()
                 );
+                // Its LE side may have BASS only (an Auracast receiver)
+                crate::stream::look_from_scan(&self.inner, &host, r, &saved);
             }
             for e in &entries {
                 tracing::debug!(
@@ -4778,6 +4866,10 @@ mod tests {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("kikulink-service-restart-{}-{n}", std::process::id()));
+        TestService { service: service_in(dir.clone()), dir }
+    }
+
+    fn service_in(dir: std::path::PathBuf) -> Service {
         let opts = ServiceOptions {
             config_dir: dir.clone(),
             hci_tcp: None,
@@ -4786,7 +4878,29 @@ mod tests {
             usb: Default::default(),
         };
         let (tx, _rx) = std::sync::mpsc::channel();
-        TestService { service: Service::new(opts, tx), dir }
+        Service::new(opts, tx)
+    }
+
+    #[test]
+    fn a_chip_maker_but_not_another_maker_preserves_the_codec_vendor() {
+        let dir = std::env::temp_dir().join(format!("kikulink-codec-vendor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = service_in(dir.clone());
+        let addr = "12:34:56:78:9A:BC";
+        let id = |vendor| bt_host::DeviceId { source: bt_host::ID_SOURCE_BLUETOOTH, vendor, product: 1 };
+        let remote = codec::caps::RemoteCaps { vendor_codec_ids: vec![0x027D], ..Default::default() };
+        s.inner.record_codecs(addr, stream::KnownCodecs::of(&remote));
+        s.inner.learn_device_id(addr, id(0x02B0));
+        assert_eq!(s.inner.kept_vendor(addr).as_deref(), Some(crate::vendor::HUAWEI));
+        s.inner.learn_device_id(addr, id(0x1234));
+        assert_eq!(s.inner.kept_vendor(addr), None);
+        // The next connection's codecs do not bring it back
+        s.inner.record_codecs(addr, stream::KnownCodecs::of(&remote));
+        assert_eq!(s.inner.kept_vendor(addr), None);
+        s.inner.learn_device_id(addr, id(0x012D));
+        s.inner.record_codecs(addr, stream::KnownCodecs::of(&remote));
+        assert_eq!(s.inner.kept_vendor(addr).as_deref(), Some(crate::vendor::SONY));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4795,11 +4909,11 @@ mod tests {
         let (own, other) = ([0x11; 6], [0x22; 6]);
         *s.inner.session_devices.lock().unwrap() = vec![own];
         s.inner.running.store(true, Ordering::Release);
-        assert_eq!(s.outputs_add(own, String::new()), Err(OUTPUT_IS_STREAM));
-        assert_eq!(s.outputs_add(other, String::new()), Ok(()));
+        assert_eq!(s.outputs_add(own, String::new(), false), Err(OUTPUT_IS_STREAM));
+        assert_eq!(s.outputs_add(other, String::new(), false), Ok(()));
         // No session running: added, to play beside the next stream to another device
         s.inner.running.store(false, Ordering::Release);
-        assert_eq!(s.outputs_add(own, String::new()), Ok(()));
+        assert_eq!(s.outputs_add(own, String::new(), false), Ok(()));
         let added: Vec<[u8; 6]> = s.outputs_status().iter().map(|o| o.addr).collect();
         assert_eq!(added, [other, own]);
     }
@@ -4809,7 +4923,7 @@ mod tests {
         let s = service();
         let (own, member, other) = ([0x11; 6], [0x12; 6], [0x22; 6]);
         for addr in [own, member, other] {
-            assert_eq!(s.outputs_add(addr, String::new()), Ok(()));
+            assert_eq!(s.outputs_add(addr, String::new(), false), Ok(()));
         }
         // The session's device and the other member of its LE Audio set
         *s.inner.session_devices.lock().unwrap() = vec![own, member];
