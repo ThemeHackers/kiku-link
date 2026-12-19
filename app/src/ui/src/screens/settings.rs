@@ -153,15 +153,17 @@ fn glass_backdrop_choice(settings: &CoreSettings, cx: &App) -> gpui_kit::Div {
     let available = crate::windows::glass_backdrop_available(backdrop);
     let hint =
         if available { t("ui.settings.glass_backdrop_hint") } else { t("ui.settings.glass_backdrop_unavailable") };
-    ui::setting_row(cx).child(ui::label_hint(t("ui.settings.glass_backdrop"), hint, cx)).child(ui::segmented(
-        "glass-backdrop",
-        &current,
-        choices,
-        |v: &String, _, cx| {
+    // The hint always under the label (stacked, as Config folder below):
+    // inline beside it flipped between one and two lines as the window
+    // narrowed, and the row visibly jumped at the wrap threshold
+    ui::setting_row(cx)
+        .child(
+            div().flex().flex_col().flex_1().min_w_0().child(t("ui.settings.glass_backdrop")).child(ui::hint(hint, cx)),
+        )
+        .child(ui::segmented("glass-backdrop", &current, choices, |v: &String, _, cx| {
             let v = v.clone();
             app::save_settings(move |s| s.glass_backdrop = v, cx);
-        },
-    ))
+        }))
 }
 
 /// Glass colour tint preset in Liquid Glass mode: Neutral / Deep Ocean / Neon Cyan
