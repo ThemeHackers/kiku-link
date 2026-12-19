@@ -244,6 +244,10 @@ Deno.test("signature trusted comment fields parse only the Tauri layout", () => 
     JSON.stringify(signatureTrustedFields(b64(text))) === JSON.stringify({ file: "setup.exe", version: "3.0.6" }),
     "fields parsed",
   );
+  assert(
+    JSON.stringify(signatureTrustedFields(b64(text + "\n"))) === JSON.stringify({ file: "setup.exe", version: "3.0.6" }),
+    "a trailing newline (as the signer writes) is accepted",
+  );
   assert(signatureTrustedFields("not-base64") === null, "garbage rejected");
   assert(signatureTrustedFields(b64("untrusted comment: x\nQUJD")) === null, "short text rejected");
 });

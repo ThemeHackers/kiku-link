@@ -345,7 +345,9 @@ export function signatureTrustedFields(signatureB64: string): MinisignTrustedFie
   } catch {
     return null;
   }
-  const lines = text.split(/\r?\n/);
+  // The signer's signature box ends with a newline; without trimming it the
+  // split leaves a fifth empty line and every real signature is rejected
+  const lines = text.trimEnd().split(/\r?\n/);
   if (lines.length !== 4) return null;
   if (!lines[0].startsWith("untrusted comment: ") || !lines[2].startsWith("trusted comment: ")) return null;
   let file: string | null = null;
