@@ -226,7 +226,11 @@ if (-not $iscc) {
 # unsigned build removes it from the environment: a key left over in the
 # shell would otherwise make an unsigned build install updates. Both cases
 # rebuild the window when the key changes (build.rs: rerun-if-env-changed).
-$release = Join-Path $repo "target/$triple/release"
+# The binaries land wherever cargo puts them: CARGO_TARGET_DIR may point
+# outside the repo (this machine builds into G:\TEMP), so ask cargo
+# metadata instead of assuming <repo>/target (as build.ps1 does)
+$meta = cargo metadata --format-version 1 --no-deps --manifest-path (Join-Path $repo 'Cargo.toml') | ConvertFrom-Json
+$release = Join-Path (Join-Path $meta.target_directory $triple) 'release'
 Write-Stage 'Build programs'
 if ($SkipBuild) {
     foreach ($exe in 'kikulink.exe', 'kikulink-core.exe', 'kikulink-driver.exe', 'kikulink-island.exe') {
