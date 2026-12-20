@@ -77,6 +77,31 @@ pub const GLASS_TONE_NEUTRAL: &str = "neutral";
 pub const GLASS_TONE_OCEAN: &str = "ocean";
 pub const GLASS_TONE_CYAN: &str = "cyan";
 
+fn default_away_reconnect() -> String {
+    "repeat".into()
+}
+fn default_away_minutes() -> u32 {
+    1
+}
+fn default_away_count() -> u32 {
+    10
+}
+
+/// The pages for headphones out of range after the quick attempts
+/// ([`Settings::away_reconnect`])
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AwayReconnect {
+    /// About 9 minutes, less often over time (everyone outside developer
+    /// mode)
+    Standard,
+    /// `times` pages, `every` apart
+    Repeat { every: std::time::Duration, times: u32 },
+    /// A page `every` apart for as long as reconnecting is on
+    Unlimited { every: std::time::Duration },
+    /// None: only headphones that connect by themselves come back
+    Off,
+}
+
 fn default_theme() -> String {
     "system".into()
 }
@@ -446,6 +471,15 @@ pub struct Settings {
     /// EQ preset for audio devices (0=default, 1=FPS, 2=RPG, 3=MOBA, 4=Music, 5=Movie)
     #[serde(default = "default_eq_preset")]
     pub eq_preset: u32,
+    /// Developer mode: the pages for headphones out of range, "repeat"
+    /// ([`Settings::away_reconnect_count`] of them), "unlimited" or "off",
+    /// [`Settings::away_reconnect_minutes`] apart ([`Settings::away_reconnect`])
+    #[serde(default = "default_away_reconnect")]
+    pub away_reconnect_mode: String,
+    #[serde(default = "default_away_minutes")]
+    pub away_reconnect_minutes: u32,
+    #[serde(default = "default_away_count")]
+    pub away_reconnect_count: u32,
     /// Every start connects `last_profile`, also after the user's
     /// Disconnect or Exit (Discussion #834). Off: only a session still
     /// running as KikuLink stopped is connected again (`resume_session`).
@@ -565,6 +599,11 @@ pub struct Settings {
     /// `adapter_id` for the next scan or connection; empty: the same as
     /// everything else
     pub auracast_adapter_id: String,
+    /// The adapter a broadcast's assistants connect to its receivers through
+    /// (developer mode), its instance ID: a process of its own
+    /// (assist_child) while the broadcast runs on the core's adapter; empty:
+    /// the broadcast's own adapter
+    pub auracast_assist_adapter_id: String,
     /// Adapters > "Hide devices that are not Bluetooth adapters" (on by
     /// default): the adapter list leaves out USB devices that only look
     /// like one (a dock's Billboard Device on WinUSB, a chip's debug
@@ -736,6 +775,11 @@ pub struct DevDebug {
     /// Auracast: each earbud of a set (one receiver each) has its own
     /// volume; off: the set's earbuds move together
     pub auracast_set_volume_apart: bool,
+    /// Auracast: the volume buttons of a receiver that may control the
+    /// player (auracast_control_receivers) move the broadcast's volume, its
+    /// own level put back (the balance kept); off: they set its own volume
+    #[serde(default)]
+    pub auracast_sync_master_volume: bool,
     /// LE Audio jitter buffer: frames buffered over the prefill base
     /// at the start (0..=7); None: the default (3)
     pub le_buffer_margin: Option<u8>,
@@ -948,6 +992,9 @@ impl Default for Settings {
             signal_alert_threshold: default_signal_threshold(),
             eq_enabled: false,
             eq_preset: default_eq_preset(),
+            away_reconnect_mode: default_away_reconnect(),
+            away_reconnect_minutes: default_away_minutes(),
+            away_reconnect_count: default_away_count(),
             connect_at_startup: false,
             awaiting_vb_cable: false,
             awaiting_hifi_cable: false,
@@ -980,6 +1027,7 @@ impl Default for Settings {
             realtek_custom_firmware: false,
             adapter_id: String::new(),
             auracast_adapter_id: String::new(),
+            auracast_assist_adapter_id: String::new(),
             afh: default_afh(),
             remote_sink: String::new(),
             last_profile: String::new(),
@@ -1313,6 +1361,12 @@ impl Settings {
         self.debug_mode && self.dev_features.measure
     }
 
+    /// A Magic Keyboard connected through KikuLink shows in Windows as a
+    /// USB keyboard (developer mode, keyboards and mice on)
+    pub fn virtual_keyboard(&self) -> bool {
+        self.hid_host() && self.dev_features.virtual_keyboard
+    }
+
     /// Developer > Tools > GAIA is offered (developer mode and its feature
     /// are on)
     pub fn gaia(&self) -> bool {
@@ -1356,20 +1410,31 @@ impl Settings {
         stored
     }
 
-    /// A profile's source with the default output switch in force
-    /// ([`Settings::default_device_switch`]); the received audio only while
-    /// the A2DP sink tool may run ([`Settings::received_source`]), the PC
-    /// audio link only while it receives here (System Loopback without it)
+    /// The pages for headphones out of range in force: as set in developer
+    /// mode, [`AwayReconnect::Standard`] for everyone else (a page takes
+    /// headphones from a phone they went to meanwhile)
+    pub fn away_reconnect(&self) -> AwayReconnect {
+        if !self.debug_mode {
+            return AwayReconnect::Standard;
+        }
+        let every = std::time::Duration::from_secs(60 * u64::from(self.away_reconnect_minutes.clamp(1, 60)));
+        match self.away_reconnect_mode.as_str() {
+            "unlimited" => AwayReconnect::Unlimited { every },
+            "off" => AwayReconnect::Off,
+            _ => AwayReconnect::Repeat { every, times: self.away_reconnect_count.clamp(1, 1000) },
+        }
+    }
+
+    /// A profile's source as a stream takes it: the received audio only
+    /// while the A2DP sink tool may run ([`Settings::received_source`]), the
+    /// PC audio link only while it receives here (System Loopback without
+    /// it). The "Set as Windows default output while connected" switch is the
+    /// profile's own, in every mode (it was forced on outside developer mode
+    /// for issue #86; setups such as Voicemeeter keep their own default).
     pub fn source_in_force(&self, source: crate::stream::SourceRequest) -> crate::stream::SourceRequest {
-        use crate::stream::SourceRequest::{OutputDevice, PcLink, SystemLoopback, VirtualDevice};
+        use crate::stream::SourceRequest::{PcLink, SystemLoopback};
         match self.received_source(source) {
             PcLink if !self.pc_link_receives() => SystemLoopback,
-            VirtualDevice { id, name, auto_switch } => {
-                VirtualDevice { id, name, auto_switch: self.default_device_switch(auto_switch) }
-            }
-            OutputDevice { id, name, auto_switch } => {
-                OutputDevice { id, name, auto_switch: self.default_device_switch(auto_switch) }
-            }
             other => other,
         }
     }
@@ -1551,17 +1616,49 @@ mod tests {
     }
 
     #[test]
-    fn default_device_switch_and_mixer_mute_respect_stored_for_all_users() {
+    fn out_of_range_pages_follow_the_setting_in_developer_mode_only() {
+        use std::time::Duration;
+        let mut s =
+            Settings { away_reconnect_mode: "unlimited".into(), away_reconnect_minutes: 5, ..Settings::default() };
+        assert_eq!(s.away_reconnect(), AwayReconnect::Standard);
+        s.debug_mode = true;
+        assert_eq!(s.away_reconnect(), AwayReconnect::Unlimited { every: Duration::from_secs(300) });
+        s.away_reconnect_mode = "off".into();
+        assert_eq!(s.away_reconnect(), AwayReconnect::Off);
+        s.away_reconnect_mode = "repeat".into();
+        s.away_reconnect_minutes = 0;
+        assert_eq!(s.away_reconnect(), AwayReconnect::Repeat { every: Duration::from_secs(60), times: 10 });
+        // A settings file without the keys: the developer default
+        let read: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            (read.away_reconnect_mode.as_str(), read.away_reconnect_minutes, read.away_reconnect_count),
+            ("repeat", 1, 10)
+        );
+    }
+
+    #[test]
+    fn default_device_switch_is_the_profiles_own_in_every_mode() {
         use crate::stream::SourceRequest;
         let off = || SourceRequest::VirtualDevice { id: "{x}".into(), name: "CABLE".into(), auto_switch: false };
+        let on = || SourceRequest::VirtualDevice { id: "{x}".into(), name: "CABLE".into(), auto_switch: true };
         let out_off =
             || SourceRequest::OutputDevice { id: "{spk}".into(), name: "Speakers".into(), auto_switch: false };
+        let out_on = || SourceRequest::OutputDevice { id: "{spk}".into(), name: "Speakers".into(), auto_switch: true };
+        for debug_mode in [false, true] {
+            let s = Settings { debug_mode, ..Settings::default() };
+            assert_eq!(s.source_in_force(off()), off());
+            assert_eq!(s.source_in_force(out_off()), out_off());
+            assert_eq!(s.source_in_force(on()).default_switch(), Some("{x}"));
+            assert_eq!(s.source_in_force(out_on()).default_switch(), Some("{spk}"));
+            assert_eq!(s.source_in_force(SourceRequest::SystemLoopback), SourceRequest::SystemLoopback);
+        }
+    }
+
+    #[test]
+    fn default_device_switch_and_mixer_mute_respect_stored_for_all_users() {
         let mut s = Settings::default();
         assert!(!s.default_device_switch(false));
         assert!(s.default_device_switch(true));
-        assert_eq!(s.source_in_force(off()), off());
-        assert_eq!(s.source_in_force(out_off()), out_off());
-        assert_eq!(s.source_in_force(SourceRequest::SystemLoopback), SourceRequest::SystemLoopback);
         s.volume_mixer = true;
         s.mute_output = true;
         assert!(s.mutes_output());

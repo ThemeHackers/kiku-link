@@ -37,7 +37,7 @@ Für Folgendes muss zusätzlich ein eigener Schalter eingeschaltet sein:
 
 ## Entwickler {#developer}
 
-Die Seite **Entwickler** dient zum Testen von Geräten und zur Fehlersuche. Manche ihrer Einstellungen funktionieren nur mit bestimmten Geräten. Die Seite hat fünf Registerkarten: **Funktionen**, **Stream**, **Adapter**, **Protokollierung** und **Debug**.
+Die Seite **Entwickler** dient zum Testen von Geräten und zur Fehlersuche. Manche ihrer Einstellungen funktionieren nur mit bestimmten Geräten. Die Seite hat vier Registerkarten: **Funktionen**, **Stream**, **Protokollierung** und **Debug**. Die Adaptereinstellungen finden Sie auf der Seite **Adapter**.
 
 Im Entwicklermodus zeigt das Menü außerdem die Seite **Tools**. Welche Tools sie anbietet, wählen Sie unter **Tools > Tools auswählen**.
 
@@ -111,6 +111,8 @@ Auf der Registerkarte **Stream** legen Sie unter **Hersteller** fest, ob KikuLin
 - Ohne Entwicklermodus werden diese Einstellungen nicht verwendet.
 
 ### Adapter {#developer-adapters}
+
+Diese Einstellungen finden Sie auf der Registerkarte **Entwickler** der Seite **Adapter**.
 
 - **Modus „Kombiniert“ beim Meiden von WLAN-Kanälen** (siehe [Kombiniert](#afh-blend)).
 - **Firmware aus dem Adaptertreiber für Realtek-Chips außer RTL8761B verwenden**.
@@ -241,12 +243,22 @@ Ist **Entwickler > Funktionen > Crossfeed** eingeschaltet, hat jedes Gerät unte
 
 ### Windows-Standardgeräte {#developer-default-devices}
 
-Unter **Audiogeräte** zeigt der Entwicklermodus zwei Schalter, die außerhalb des Entwicklermodus immer eingeschaltet sind:
+Im Entwicklermodus zeigt **Audiogeräte** unter **Eingangsquelle** den Schalter **Bei Verbindung als Windows-Standardeingabe festlegen**. Dieser Schalter macht die Aufnahmeseite des Kabels (*CABLE Output*) zum Windows-Standardmikrofon, solange das Gerät verbunden ist. Außerhalb des Entwicklermodus ist der Schalter immer eingeschaltet.
 
 - **Bei Verbindung als Windows-Standardausgabe festlegen**, mit einem virtuellen Gerät oder einem Soundgerät (siehe [Windows-Standardausgabe während der Verbindung](usage#default-output-while-connected)). Windows hat keine öffentliche API, um das Standardgerät zu ändern. KikuLink verwendet die undokumentierte Schnittstelle IPolicyConfig, wie andere Tools zum Umschalten von Audiogeräten auch (Windows 10 und 11).
 - **Bei Verbindung als Windows-Standardeingabe festlegen** unter **Eingangsquelle**: macht die Aufnahmeseite des Kabels (*CABLE Output*) zum Windows-Standardmikrofon, solange das Gerät verbunden ist.
 
 Der Mikrofonmodus **An** hält das Mikrofon ständig offen. Eine App, die ein Ausgabegerät aufnimmt (etwa die Audioausgabeaufnahme von OBS), kann das Mikrofon dann dort abgreifen. **Auto** kann nicht erkennen, wer einer Soundkarte zuhört. Ohne Entwicklermodus verhält sich ein Gerät auf **An** wie auf **Auto**.
+
+### Außerhalb der Reichweite wieder verbinden {#away-reconnect}
+
+Im Entwicklermodus legen Sie fest, wie oft KikuLink Kopfhörer außer Reichweite wieder zu verbinden versucht. Die Einstellung finden Sie auf der Registerkarte **Entwickler** unter **Audiogeräte > Alle Audiogeräte**. Außerhalb des Entwicklermodus versucht KikuLink es etwa 9 Minuten lang, mit der Zeit seltener.
+
+- **Begrenzt**: KikuLink versucht es so oft wie unter **Versuche** eingestellt, jeweils nach dem **Intervall**.
+- **Unbegrenzt**: KikuLink versucht es jeweils nach dem **Intervall** weiter, solange **Automatisch wieder verbinden** eingeschaltet ist.
+- **Aus**: KikuLink macht nur drei schnelle Versuche. Danach verbinden sich die Kopfhörer wieder, wenn sie selbst eine Verbindung zum PC aufbauen.
+
+Jeder Versuch kann die Kopfhörer von einem Smartphone wegholen, zu dem sie inzwischen gewechselt sind.
 
 ### Alle Audiogeräte in den Quelllisten {#every-audio-device}
 
@@ -366,7 +378,7 @@ Im Entwicklermodus zeigt die Gerätekarte zusätzlich **Gemeldeter Hersteller**:
 
 ### Kombiniert {#afh-blend}
 
-Ist **Entwickler > Adapter > Modus „Kombiniert“ beim Meiden von WLAN-Kanälen** eingeschaltet, bietet **WLAN-Kanäle meiden** zusätzlich **Kombiniert** mit **Mild**, **Mittel** oder **Streng**. Kombiniert meidet, was Automatisch meidet, und dazu Bluetooth-Kanäle, bei denen zwei Signale auf Störungen hindeuten:
+Ist **Adapter > Entwickler > Modus „Kombiniert“ beim Meiden von WLAN-Kanälen** eingeschaltet, bietet **WLAN-Kanäle meiden** zusätzlich **Kombiniert** mit **Mild**, **Mittel** oder **Streng**. Kombiniert meidet, was Automatisch meidet, und dazu Bluetooth-Kanäle, bei denen zwei Signale auf Störungen hindeuten:
 
 - WLAN-Netze, die innerhalb von 11 MHz zu hören sind, gezählt ab -90 dBm, voll bei -50 dBm.
 - Wie oft der Adapter selbst den Kanal in seinen letzten Kanalkarten ausgelassen hat.

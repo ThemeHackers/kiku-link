@@ -208,6 +208,13 @@ eq_enabled: boolean,
  */
 eq_preset: number, 
 /**
+ * Developer mode: pages for headphones out of range after the quick
+ * attempts, "repeat" (`away_reconnect_count` of them), "unlimited" or
+ * "off", `away_reconnect_minutes` apart. Outside developer mode: about
+ * 9 minutes of pages, less often over time.
+ */
+away_reconnect_mode: string, away_reconnect_minutes: number, away_reconnect_count: number, 
+/**
  * Every start connects the last device, also after Disconnect or Exit
  * (off by default)
  */
@@ -331,6 +338,12 @@ adapter_id: string,
  * one everything else uses
  */
 auracast_adapter_id: string, 
+/**
+ * The adapter a broadcast's assistants reach its receivers through
+ * (developer mode), an AdapterInfo::instance_id: a process of its own
+ * beside the broadcast; empty: the broadcast's own adapter
+ */
+auracast_assist_adapter_id: string, 
 /**
  * auto, off, or Wi-Fi channels such as "6,11"
  */

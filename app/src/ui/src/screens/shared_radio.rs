@@ -121,7 +121,7 @@ impl SharedRadio {
             // No adapter it can use: say why instead of showing nothing
             return Some(
                 ui::section(t("ui.adapter.shared_radio"), None, cx)
-                    .child(ui::hint(t("ui.adapter.shared_needs_intel"), cx)),
+                    .child(ui::hint(t("ui.adapter.shared_needs_adapter"), cx)),
             );
         }
         let p = *cx.palette();

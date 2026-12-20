@@ -384,7 +384,9 @@ pub fn switchable_source(mode: &str) -> bool {
     mode == "virtual" || mode == "output"
 }
 
-pub fn default_device_switch(_s: Option<&Settings>, saved: Option<bool>) -> bool {
+/// A profile's "Set as Windows default output while connected", as saved
+/// (on when not saved); setups such as Voicomeeter keep their own default
+pub fn default_device_switch(saved: Option<bool>) -> bool {
     saved != Some(false)
 }
 

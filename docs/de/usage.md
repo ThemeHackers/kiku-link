@@ -270,6 +270,8 @@ Der **Kopfhörer-Equalizer** unten im Dialog steuert den eigenen Equalizer der O
 - **Automatisch wieder verbinden** (siehe [Zeitüberschreitungen beim Verbinden](#connection-timeouts))
 - **Beim Start mit dem zuletzt verwendeten Gerät verbinden** (siehe [Erneut verbinden](#reconnecting))
 
+Im Entwicklermodus hat **Alle Audiogeräte** zusätzlich die Registerkarte **Entwickler**. Dort legen Sie fest, wie KikuLink Kopfhörer außer Reichweite wieder verbindet (siehe [Außerhalb der Reichweite wieder verbinden](advanced#away-reconnect)).
+
 ### Diagnose
 
 Diagnose zeigt, wie gut die Verbindung läuft, und sammelt, was ein Fehlerbericht braucht.
@@ -544,6 +546,7 @@ Mit einem virtuellen Gerät oder einem Soundgerät macht KikuLink das ausgewähl
 
 - Endet das Streaming, stellt KikuLink das vorherige Standardgerät wieder her.
 - Das Standardkommunikationsgerät (von Telefonie-Apps verwendet) ändert KikuLink nicht.
+- Um Ihre eigene Standardausgabe zu behalten (etwa mit Voicemeeter), deaktivieren Sie **Standard** neben der Liste **Ausgabequelle**.
 - Manche Apps spielen weiter auf dem vorherigen Gerät, bis sie neu gestartet werden.
 - Wird KikuLink unerwartet beendet, stellen Sie das Standardgerät in den Soundeinstellungen von Windows zurück.
 
@@ -944,7 +947,8 @@ Im Protokoll bedeutet `signaling connection failed (0x66)`, dass die Kopfhörer 
 
 #### Erneut verbinden {#reconnecting}
 
-- KikuLink stellt eine abgebrochene Verbindung automatisch wieder her (bis zu 10 Versuche), auch nach dem Aufwachen des PCs aus dem Energiesparmodus.
+- KikuLink stellt eine abgebrochene Verbindung automatisch wieder her, auch nach dem Aufwachen des PCs aus dem Energiesparmodus.
+- Sind die Kopfhörer außer Reichweite, versucht KikuLink es etwa 9 Minuten lang. Danach verbinden sich die Kopfhörer wieder, wenn sie selbst eine Verbindung zum PC aufbauen.
 - KikuLink stellt die Verbindung zu den Kopfhörern bei der Anmeldung an Windows wieder her, wenn sie beim Herunterfahren oder Neustart noch verbunden waren. Nach **Trennen** oder **Beenden** geschieht das nicht.
 - Damit KikuLink bei jedem Start die zuletzt verwendeten Kopfhörer verbindet, auch nach **Trennen** oder **Beenden**, schalten Sie **Audiogeräte > Beim Start mit dem zuletzt verwendeten Gerät verbinden** ein.
 - Gespeicherte Kopfhörer, die Sie einschalten, während nichts wiedergegeben wird, werden automatisch verbunden. LE-Audio-Kopfhörer werden ebenfalls verbunden, sobald sie eine Verbindung mit dem PC anfordern. Kopfhörer, die gerade mit einem Smartphone verwendet werden, bleiben beim Smartphone.

@@ -1009,8 +1009,12 @@ pub struct SourceInfo {
 /// plays on, so the status line stays plain and the microphone's chip shows
 /// it (issue #86: Home was full of text). A notification tells it once a
 /// connection
-pub const MIC_NOTES: [&str; 3] =
-    ["error.headset_mic_loop", "status.headset_mic_failed", "status.headset_mic_output_failed"];
+pub const MIC_NOTES: [&str; 4] = [
+    "error.headset_mic_loop",
+    "status.headset_mic_failed",
+    "status.headset_mic_adapter_failed",
+    "status.headset_mic_output_failed",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
 pub struct StreamStatus {
@@ -1452,8 +1456,17 @@ pub struct AuracastMix {
     /// 2.1 broadcast: the subwoofer's low pass apart from the fronts' (Hz,
     /// 40 to 500; 0 or missing: at `crossover_hz`)
     pub sub_crossover_hz: f32,
+    /// The subwoofer's limiter: its ceiling (dBFS, below 0); 0 or missing:
+    /// off
+    pub sub_limit_db: f32,
+    /// 5.1: the rear's high pass (Hz, 40 to 500); 0 or missing: the
+    /// fronts' (`crossover_hz`); below 0: the full range
+    pub rear_crossover_hz: f32,
     /// 2.1 broadcast: the fronts play the full range (no high pass)
     pub mains_full_range: bool,
+    /// A broadcast with a subwoofer, auto: the subwoofer plays the source's
+    /// LFE alone and the fronts the full range
+    pub sub_lfe_only: bool,
     /// Auto without a subwoofer: per output, the LFE goes to it (missing:
     /// the fronts)
     pub full_range: Vec<bool>,
@@ -1495,8 +1508,11 @@ pub enum AuracastSub {
     Stereo,
     /// 2.1: a mono subwoofer on the fourth output (the third unused)
     Mono,
-    /// 3.1: the centre on the third output, a mono subwoofer on the fourth
+    /// 3.1: the centre on the fifth output, a mono subwoofer on the sixth
     Center,
+    /// 5.1: the fronts, the rear, the centre on the fifth output, a mono
+    /// subwoofer on the sixth
+    Surround,
 }
 
 /// A named mixer setting
@@ -2122,6 +2138,18 @@ fn battery_critical() -> u8 {
     10
 }
 
+fn away_reconnect_repeat() -> String {
+    "repeat".into()
+}
+
+fn away_reconnect_minutes() -> u32 {
+    1
+}
+
+fn away_reconnect_count() -> u32 {
+    10
+}
+
 /// Developer mode's overrides (codec::dev::DevOverrides)
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
@@ -2283,6 +2311,11 @@ pub struct DevDebug {
     /// volume; off: a set's earbuds move together
     #[serde(default)]
     pub auracast_set_volume_apart: bool,
+    /// Auracast: the volume buttons of a receiver that may control the
+    /// player move the broadcast's volume (stream.set_volume's), its own
+    /// level put back; off: they set its own volume
+    #[serde(default)]
+    pub auracast_sync_master_volume: bool,
     /// LE Audio jitter buffer: frames over the prefill base at the
     /// start (0..=7); None: the default (3)
     #[ts(optional = nullable)]
@@ -2424,6 +2457,10 @@ pub struct DevFeatures {
     /// Developer > Tools > Bit rate test: steps the stream through bit
     /// rates and counts the drops of each (issue #897)
     pub rate_test: bool,
+    /// Keyboards and mice (developer mode): a Magic Keyboard connected
+    /// through KikuLink shows in Windows as a USB keyboard (usbip-win2),
+    /// so Apple's own keyboard drivers work with it
+    pub virtual_keyboard: bool,
 }
 
 impl DevFeatures {
@@ -2447,6 +2484,7 @@ impl DevFeatures {
         pc_link: true,
         gaia: true,
         rate_test: true,
+        virtual_keyboard: true,
     };
 }
 
@@ -2724,6 +2762,16 @@ pub struct Settings {
     /// EQ preset for audio devices (0=default, 1=FPS, 2=RPG, 3=MOBA, 4=Music, 5=Movie)
     #[serde(default = "default_eq_preset")]
     pub eq_preset: u32,
+    /// Developer mode: pages for headphones out of range after the quick
+    /// attempts, "repeat" (`away_reconnect_count` of them), "unlimited" or
+    /// "off", `away_reconnect_minutes` apart. Outside developer mode: about
+    /// 9 minutes of pages, less often over time.
+    #[serde(default = "away_reconnect_repeat")]
+    pub away_reconnect_mode: String,
+    #[serde(default = "away_reconnect_minutes")]
+    pub away_reconnect_minutes: u32,
+    #[serde(default = "away_reconnect_count")]
+    pub away_reconnect_count: u32,
     /// Every start connects the last device, also after Disconnect or Exit
     /// (off by default)
     #[serde(default)]
@@ -2822,6 +2870,11 @@ pub struct Settings {
     /// one everything else uses
     #[serde(default)]
     pub auracast_adapter_id: String,
+    /// The adapter a broadcast's assistants reach its receivers through
+    /// (developer mode), an AdapterInfo::instance_id: a process of its own
+    /// beside the broadcast; empty: the broadcast's own adapter
+    #[serde(default)]
+    pub auracast_assist_adapter_id: String,
     /// auto, off, or Wi-Fi channels such as "6,11"
     pub afh: String,
     pub remote_sink: String,
@@ -3767,7 +3820,8 @@ pub enum Event {
         profiles: Vec<Profile>,
         active_profile: Option<String>,
     },
-    Settings(Settings),
+    /// Boxed: by far the largest event
+    Settings(Box<Settings>),
     Update(UpdateState),
     /// Subscription (diag.subscribe link)
     Link(LinkSample),

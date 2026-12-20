@@ -658,10 +658,10 @@ Details:
     x ISO interval in SDU intervals + 5, at least 4.
   - A controller holds a PDU the peer did not acknowledge until its flush
     point, so with FT 10 an SDU can stay ~100 ms.
-  - MediaTek controllers keep 12, or Developer > Adapters "ISO packets queued
+  - MediaTek controllers keep 12, or Adapters > Developer "ISO packets queued
     per CIS".
   - MediaTek controllers get vendor command FD98 56 01 after HCI init
-    (Developer > Adapters' typed command replaces it). An MT7922 and an
+    (Adapters > Developer's typed command replaces it). An MT7922 and an
     MT7925 completed no ISO packet without it; another MT7925 played either
     way (issues #674, #86).
 - **Standing queue**: a controller that starts sending late finds the queue

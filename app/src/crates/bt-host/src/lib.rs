@@ -176,10 +176,11 @@ pub use le::bap::{
     set_game_presentation_delay, set_realign_off, set_send_lead,
 };
 pub use le::broadcast::{
-    big_set_up_within, broadcast_on_air, last_player_command, receiver_silenced, set_big_interleaved,
-    set_keep_big_with_links, set_silenced_receivers,
+    big_disturbed_ago, big_disturbed_within, big_set_up_ago, big_set_up_within, broadcast_on_air, last_player_command,
+    note_big_slow, receiver_silenced, set_big_interleaved, set_keep_big_with_links, set_player_forward,
+    set_silenced_receivers, silenced_receivers,
 };
-pub use le::core::LeLinkParams;
+pub use le::core::{LeLinkParams, set_le_side_names};
 pub use le::gatt_cache as le_gatt_cache;
 pub use le::gatt_client::{GattChar as LeGattChar, GattService as LeGattService};
 pub use le::iso_recv::{
@@ -721,6 +722,20 @@ enum SetConfigOutcome {
     Failed(ConfigureError),
 }
 
+/// What an A2DP connection the device opened brought: the stream it
+/// configured itself first (replaced or taken over, never configured again:
+/// SBC XQ on headphones that opened their stream before we were ready),
+/// else the capabilities discovered
+fn a2dp_up_from_state(s: &shared::State) -> Option<A2dpUp> {
+    if let Some(configured) = s.stream_config.clone() {
+        Some(A2dpUp::Stream(configured))
+    } else if s.connected {
+        Some(A2dpUp::Caps(s.remote_caps.clone()))
+    } else {
+        None
+    }
+}
+
 /// The device configured and opened the stream on the current A2DP
 /// connection itself
 fn device_opened_stream(s: &shared::State) -> bool {
@@ -763,6 +778,26 @@ pub struct BtHost {
     outputs: Arc<outputs::OutputsShared>,
 }
 
+/// The firmware loader the shared radio's adapter runs before the shared
+/// radio opens it again
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SharedRadioLoader {
+    Intel,
+    MediaTek,
+}
+
+/// The loader for the shared radio's adapter of this USB ID; None for the
+/// chips it does not run on (the start then fails at HCI init)
+fn shared_radio_loader(vid: u16, pid: u16) -> Option<SharedRadioLoader> {
+    match chips::vendor_for_usb(vid, pid, None) {
+        chips::ChipVendor::Intel => Some(SharedRadioLoader::Intel),
+        chips::ChipVendor::MediaTek if chips::chip_supported(chips::ChipVendor::MediaTek, vid, pid) => {
+            Some(SharedRadioLoader::MediaTek)
+        }
+        _ => None,
+    }
+}
+
 /// The transport; `voice` (HostConfig::voice): USB carries SCO over
 /// interface 1 (an H2 transport), otherwise it has no SCO path at all
 fn backend(
@@ -772,9 +807,10 @@ fn backend(
 ) -> Box<dyn HciBackend> {
     match transport {
         TransportConfig::Tcp(addr) => Box::new(TcpH4::new(addr.clone())),
-        TransportConfig::SharedRadio { adapter, peers } => {
-            Box::new(hci_transport::shared::SharedRadio::new(adapter, peers, on_shared_radio))
-        }
+        TransportConfig::SharedRadio { adapter, peers } => Box::new(
+            hci_transport::shared::SharedRadio::new(adapter, peers, on_shared_radio)
+                .with_mediatek(chips::mediatek_usb_ids().collect()),
+        ),
         TransportConfig::Usb(sel) => {
             let mut sel = sel.clone();
             // Realtek controllers BTstack's driver knows, and a few others
@@ -1086,17 +1122,20 @@ impl BtHost {
                             stack.install_transport(backend);
                             app.start_tool(stack, make);
                         } else if let TransportConfig::SharedRadio { adapter, .. } = &transport
-                            && let Ok(selector) = UsbSelector::from_arg(adapter)
-                            && selector.vid_pid.is_some_and(|(vid, pid)| {
-                                chips::vendor_for_usb(vid, pid, None) == chips::ChipVendor::Intel
-                            })
+                            && let Ok(mut selector) = UsbSelector::from_arg(adapter)
+                            && let Some(loader) = selector.vid_pid.and_then(|(vid, pid)| shared_radio_loader(vid, pid))
                         {
-                            // The shared radio on an Intel adapter: its
-                            // firmware loads over WinUSB first, then the
-                            // shared radio opens it again (after_loader)
+                            // The shared radio on an Intel or MediaTek
+                            // adapter: its firmware loads over WinUSB first,
+                            // then the shared radio opens it again
+                            // (after_loader)
                             app.after_loader = Some(backend);
+                            selector.mediatek.extend(chips::mediatek_usb_ids());
                             stack.install_transport(Box::new(UsbTransport::new(selector)));
-                            app.start_intel_loader(stack);
+                            match loader {
+                                SharedRadioLoader::Intel => app.start_intel_loader(stack),
+                                SharedRadioLoader::MediaTek => app.start_mediatek_loader(stack),
+                            }
                         } else if intel_loader && !virtual_controller {
                             // Intel controllers boot into a bootloader and
                             // need ibt-*.sfi / .ddc before HCI init; the
@@ -2841,6 +2880,16 @@ impl BtHost {
         self.post(move |app, s| app.hid.disconnect(s, addr));
     }
 
+    /// Shows the connected classic keyboard `addr` to Windows as a virtual
+    /// USB keyboard (developer mode; None: none). Only for a model
+    /// [`hci_transport::usb_hid::serves`] names; see
+    /// `HidHost::virtual_keyboard`.
+    pub fn hid_virtual_keyboard(&self, addr: Option<[u8; 6]>) {
+        if self.hid_on {
+            self.post(move |app, _| app.hid.virtual_keyboard(addr));
+        }
+    }
+
     /// The user adds the keyboard or mouse `addr`: until
     /// [`BtHost::hid_pairing_end`], its pairing may show a number the user
     /// types on it ([`HidEvent::Passkey`]). Every other device pairs as
@@ -3300,12 +3349,7 @@ impl BtHost {
             tracing::debug!("the A2DP connection of {} reported no capabilities", addr_str(&addr));
             return None;
         }
-        let s = self.shared.lock();
-        if s.connected {
-            Some(A2dpUp::Caps(s.remote_caps.clone()))
-        } else {
-            s.stream_config.clone().map(A2dpUp::Stream)
-        }
+        a2dp_up_from_state(&self.shared.lock())
     }
 
     /// Streams on the stream the device configured and opened itself, when
@@ -3615,5 +3659,48 @@ mod pairing_backup_tests {
         for bad in ["", "010203040506", "010203040506 - K 44", "010203040506 - X"] {
             assert!(PairingBackup::from_line(bad).is_none(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod a2dp_from_device_tests {
+    use super::*;
+
+    #[test]
+    fn device_configured_stream_takes_precedence_over_connected_caps() {
+        let mut s = shared::State::default();
+        assert!(a2dp_up_from_state(&s).is_none());
+
+        s.connected = true;
+        assert!(matches!(a2dp_up_from_state(&s), Some(A2dpUp::Caps(_))));
+
+        // Headphones (e.g. Bose QC 45) discovered capabilities AND opened a stream
+        // themselves before connect() ran: must report Stream so connect()
+        // replaces it instead of calling set_config() on an already-open stream.
+        let configured =
+            shared::StreamConfig { local_seid: 6, remote_seid: 0, codec: shared::ConfiguredCodec::Vendor(Vec::new()) };
+        s.stream_config = Some(configured.clone());
+        assert!(matches!(a2dp_up_from_state(&s), Some(A2dpUp::Stream(c)) if c == configured));
+    }
+}
+
+#[cfg(test)]
+mod shared_radio_loader_tests {
+    use super::{SharedRadioLoader, shared_radio_loader};
+
+    #[test]
+    fn intel_and_known_mediatek_chips_load_their_firmware_first() {
+        assert_eq!(shared_radio_loader(0x8087, 0x0033), Some(SharedRadioLoader::Intel));
+        // MT7922 (AMD RZ616, #983), and one under a module maker's VID
+        assert_eq!(shared_radio_loader(0x0E8D, 0x0616), Some(SharedRadioLoader::MediaTek));
+        assert_eq!(shared_radio_loader(0x0489, 0xE0D8), Some(SharedRadioLoader::MediaTek));
+    }
+
+    #[test]
+    fn other_chips_get_no_loader() {
+        // A MediaTek chip the loader does not know (MT7630), Realtek, Qualcomm
+        assert_eq!(shared_radio_loader(0x0E8D, 0x7630), None);
+        assert_eq!(shared_radio_loader(0x0BDA, 0x8771), None);
+        assert_eq!(shared_radio_loader(0x0CF3, 0xE300), None);
     }
 }

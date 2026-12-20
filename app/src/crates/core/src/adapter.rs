@@ -369,6 +369,15 @@ const START_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
 /// adapters
 pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path) {
     config.afh = Some(Box::new(WifiAfh::default()));
+    // The shared radio's adapter: its loader (Intel, MediaTek) prefers the
+    // adapter's own driver package, read now (the loader never waits)
+    if let TransportConfig::SharedRadio { adapter, .. } = &config.transport {
+        config.firmware_adapter = vid_pid(adapter);
+        if config.firmware_adapter.is_some() {
+            let _ = driver_package::this_pc_within(Duration::from_secs(10));
+        }
+        return;
+    }
     if !matches!(config.transport, TransportConfig::Usb(_)) {
         return; // a virtual controller: no chipset, no firmware
     }

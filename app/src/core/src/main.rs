@@ -67,6 +67,12 @@ fn main() {
         logging::init_child();
         std::process::exit(kikulink_core::sink_child::run_child(&args[1..]));
     }
+    // An Auracast broadcast's assistants on a second adapter (developer
+    // mode), started by a core: logs to its stderr, as the sink tool's
+    if args.first().map(String::as_str) == Some(kikulink_core::assist_child::CHILD_ARG) {
+        logging::init_child();
+        std::process::exit(kikulink_core::assist_child::run_child(&args[1..]));
+    }
     // Service mode's elevated helper: one request to the service, then
     // exit; neither logs nor the settings folder
     if args.first().map(String::as_str) == Some(request::REQUEST_ARG) {
