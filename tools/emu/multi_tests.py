@@ -74,7 +74,7 @@ CASES = {
     'relay': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbc'),
     'own': (['-c', 'sbcxq'], [], ['--second-codecs', 'sbc'], 'sbcxq', 'sbc'),
 }
-# What bluecaster.log says of the second headset's codec (Auto's pick, its budget)
+# What kikulink.log says of the second headset's codec (Auto's pick, its budget)
 CODEC_LOG = {
     'same': 'more headphones: SBC XQ (chosen)',
     'codecs': 'more headphones: AAC (Auto, Modest budget)',
@@ -195,11 +195,11 @@ def check_switch(rt, args, out, capture, log_text, expected):
                                                                                             configs[1]):
         failures.append(f'second: configurations {configs} (expected {SWITCH_FROM}, then {expected})')
     if not r['result_ok']:
-        failures.extend(f'second: {p}' for p in r['problems'] or ['bluecaster_decode reported problems'])
+        failures.extend(f'second: {p}' for p in r['problems'] or ['kikulink_decode reported problems'])
     for line in ('more headphones: AAC (Auto, Modest budget)', 'output 1: another codec chosen',
                  'output 1 connecting again for its codec', 'more headphones: aptX HD (chosen)'):
         if line not in log_text:
-            failures.append(f'no "{line}" in bluecaster.log')
+            failures.append(f'no "{line}" in kikulink.log')
     return failures, f'second: {configs}, {r["packets"]} packets', r
 
 
@@ -265,7 +265,7 @@ def run_multi_case(rt, args, case, port):
     failures += f1 + f2
     detail = f'{d1} || {d2}'
     if case in CODEC_LOG and CODEC_LOG[case] not in log_text:
-        failures.append(f'no "{CODEC_LOG[case]}" in bluecaster.log')
+        failures.append(f'no "{CODEC_LOG[case]}" in kikulink.log')
     for never in ('more headphones: aptX HD (Auto', 'more headphones: LDAC (Auto', 'more headphones: SBC XQ (Auto'):
         if never in log_text:
             failures.append(f'Auto took a high-rate codec: "{never}"')
@@ -304,7 +304,7 @@ def run_multi_case(rt, args, case, port):
     if case == 'own':
         refused = f"More headphones: {rt.SINK_ADDRESS} not added (the stream's own headphones)"
         if refused not in log_text:
-            failures.append(f'no "{refused}" in bluecaster.log')
+            failures.append(f'no "{refused}" in kikulink.log')
         if f'More headphones: {rt.SINK_ADDRESS} added' in log_text:
             failures.append("the stream's own headset was added")
     if case == 'relay':

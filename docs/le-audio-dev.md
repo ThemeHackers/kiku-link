@@ -971,7 +971,7 @@ A case runs `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   frames. RTN stays at BAP's 5. Under LC3 LL, RTN 1 is the only difference
   between a `_gr` preset and its `_1` twin. A sink whose PAC records lack
   7.5 ms frames still gets 48_6_1. If a stream with 7.5 ms frames fails to
-  start ("the stream with 7.5 ms frames failed"), BlueCaster restarts the
+  start ("the stream with 7.5 ms frames failed"), KikuLink restarts the
   stream on a new link and puts 48_6_1 first for the rest of the session
   (`short_frames_refused`). This fallback does not cover a stall after the
   stream starts. Emulator cases: `gmap-not-ugt`, `gmap-not-ugt-10ms`

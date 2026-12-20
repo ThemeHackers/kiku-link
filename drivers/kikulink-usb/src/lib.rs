@@ -1,5 +1,5 @@
-//! BlueCasterUsb: a KMDF function driver for one USB Bluetooth adapter, a
-//! checked pass-through to its USB pipes for BlueCaster's driver link.
+//! KikuLinkUsb: a KMDF function driver for one USB Bluetooth adapter, a
+//! checked pass-through to its USB pipes for KikuLink's driver link.
 //!
 //! NEVER COMPILED: written without the Windows Driver Kit (see README.md,
 //! "Status"). Every call whose exact windows-drivers-rs spelling could not

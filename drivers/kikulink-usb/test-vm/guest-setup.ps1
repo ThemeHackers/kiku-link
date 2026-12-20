@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-Prepares a VMware test VM for BlueCasterUsb. Run once, inside the guest, as administrator.
+Prepares a VMware test VM for KikuLinkUsb. Run once, inside the guest, as administrator.
 
 .DESCRIPTION
 Run this from the guest kit folder that `vm.ps1 kit` makes on the host. It:
@@ -17,7 +17,7 @@ Run this from the guest kit folder that `vm.ps1 kit` makes on the host. It:
 Restart the guest afterwards; test signing takes effect after the restart.
 
 .PARAMETER KitDir
-Folder with bluecaster-test.cer and host.pub. Defaults to this script's folder.
+Folder with kikulink-test.cer and host.pub. Defaults to this script's folder.
 
 .PARAMETER KdnetHostIp
 The host's IP address as the guest sees it (VMware NAT: the VMnet8 adapter's address).
@@ -47,7 +47,7 @@ if (-not $Force -and "$($cs.Manufacturer) $($cs.Model)" -notmatch 'VMware') {
           "This script lowers the PC's security. Run it only in the test VM, or pass -Force if this is a test PC."
 }
 
-$cer = Join-Path $KitDir 'bluecaster-test.cer'
+$cer = Join-Path $KitDir 'kikulink-test.cer'
 $pub = Join-Path $KitDir 'host.pub'
 foreach ($f in $cer, $pub) {
     if (-not (Test-Path $f)) { throw "Missing $f. Copy the whole kit folder from the host (vm.ps1 kit)." }
@@ -105,7 +105,7 @@ Set-ItemProperty $cc -Name CrashDumpEnabled -Value 2      # kernel memory dump
 Set-ItemProperty $cc -Name AutoReboot -Value 1
 Set-ItemProperty $cc -Name Overwrite -Value 1
 Set-ItemProperty $cc -Name AlwaysKeepMemoryDump -Value 1  # keep it even when the disk is low
-New-Item -ItemType Directory -Force -Path 'C:\bc-test' | Out-Null
+New-Item -ItemType Directory -Force -Path 'C:\kl-test' | Out-Null
 
 # --- Power ------------------------------------------------------------------
 Write-Step 'No sleep, no hibernation'

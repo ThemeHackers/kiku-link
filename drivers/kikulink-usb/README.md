@@ -1,4 +1,4 @@
-# BlueCasterUsb: USB pass-through driver (KMDF)
+# KikuLinkUsb: USB pass-through driver (KMDF)
 
 > **Status: never compiled.** This driver was written without the Windows
 > Driver Kit (WDK) and has never been built, loaded or run. Every call whose
@@ -6,7 +6,7 @@
 > `// UNVERIFIED:` in the source. Treat the first build as a port, not a
 > rebuild.
 
-BlueCasterUsb is a Windows kernel-mode driver (KMDF, written in Rust with
+KikuLinkUsb is a Windows kernel-mode driver (KMDF, written in Rust with
 Microsoft's [windows-drivers-rs](https://github.com/microsoft/windows-drivers-rs))
 for one USB Bluetooth adapter. It gives the app the same USB access WinUSB
 gives it today, and nothing more: control transfers, bulk and interrupt
@@ -56,13 +56,13 @@ it, so building the app never needs the WDK.
 ## Building
 
 ```powershell
-cd drivers\bluecaster-usb
+cd drivers\kikulink-usb
 cargo make            # or: cargo wdk build
 ```
 
-The package lands in `target\<profile>\bluecasterusb_package\`:
-`bluecasterusb.sys`, `bluecasterusb.inf` (from the `.inx` via stampinf),
-`bluecasterusb.cat` and the PDB. The cargo-make flow also test-signs the
+The package lands in `target\<profile>\kikulinkusb_package\`:
+`kikulinkusb.sys`, `kikulinkusb.inf` (from the `.inx` via stampinf),
+`kikulinkusb.cat` and the PDB. The cargo-make flow also test-signs the
 package with the WDK test certificate.
 
 ### Tests
@@ -89,19 +89,19 @@ builds. The contract's own tests run anywhere:
 
 ## Binding
 
-The INF matches no real device (`USB\BLUECASTER_USB_PASSTHROUGH`, plus
+The INF matches no real device (`USB\KIKULINK_USB_PASSTHROUGH`, plus
 `ExcludeFromSelect = *`), so Windows never picks the driver on its own and
 Device Manager does not offer it. The app's binder (elevated, as
-`bluecaster-driver.exe` is today) installs it on the one adapter the user
+`kikulink-driver.exe` is today) installs it on the one adapter the user
 chooses, the same way it installs `winusb.inf` now
 (`app/src/crates/win-sys/src/driver.rs`). The binding side and this
 package agree on these, kept in `driver_proto` (`SERVICE_NAME`,
 `INTERFACE_GUID`, `INF_NAME`):
 
-- service `BlueCasterUsb`; device interface
+- service `KikuLinkUsb`; device interface
   `{1F73149B-FB1B-4487-A8E0-65B7656E2507}`
-- the package ships as `driver\bluecasterusb.inf` (with its `.sys` and
-  `.cat`) beside `bluecaster-driver.exe`; the binder reports "driver
+- the package ships as `driver\kikulinkusb.inf` (with its `.sys` and
+  `.cat`) beside `kikulink-driver.exe`; the binder reports "driver
   package missing" when the file is absent
 - the binder takes the class from the INF's `ClassGuid` and accepts any
   model section, so the placeholder ID below is all the INF needs
@@ -118,7 +118,7 @@ The steps:
    `DI_FLAGSEX_ALLOWEXCLUDEDDRVS`), build the **class** driver list
    (`SPDIT_CLASSDRIVER`, class `USBDevice`, changing the device's class first
    where Windows needs that, exactly as for WinUSB) and select the
-   "BlueCaster USB Bluetooth adapter" model.
+   "KikuLink USB Bluetooth adapter" model.
 3. `DiInstallDevice`. Then wait for the device interface
    `driver_proto::INTERFACE_GUID` to appear.
 4. Restore works as it does for WinUSB: reinstall the recorded driver, or

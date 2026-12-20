@@ -250,6 +250,23 @@ Assert-NoBlueCasterName -Roots @('app/lang') -Include @('*.json')
 # GitHub issue templates must also stay branded as KikuLink after upstream merges.
 Assert-NoBlueCasterName -Roots @('.github/ISSUE_TEMPLATE') -Include @('*.yml', '*.yaml', '*.md')
 
+# Upstream's own USB driver feature: the app's driver contract, the helper and
+# the kernel driver package in drivers/ must keep the KikuLink names so the
+# binder finds the package and the INF installs the service the app expects.
+Assert-Pattern 'app/src/crates/driver-proto/src/lib.rs' '^pub const SERVICE_NAME: &str = "KikuLinkUsb";' 'SERVICE_NAME = "KikuLinkUsb"'
+Assert-Pattern 'app/src/crates/driver-proto/src/lib.rs' '^pub const INF_NAME: &str = "kikulinkusb\.inf";' 'INF_NAME = "kikulinkusb.inf"'
+Assert-Pattern 'drivers/kikulink-usb/Cargo.toml' '^name = "kikulink-usb"' 'the driver crate kikulink-usb'
+Assert-Pattern 'drivers/kikulink-usb/kikulinkusb.inx' 'AddService = KikuLinkUsb, 0x00000002, KikuLinkUsb_Service' 'the INF AddService KikuLinkUsb'
+Assert-Pattern 'drivers/kikulink-usb/kikulinkusb.inx' 'kikulinkusb\.sys' 'the INF copies kikulinkusb.sys'
+Assert-Pattern 'drivers/kikulink-usb/kikulinkusb.inx' 'USB\\KIKULINK_USB_PASSTHROUGH' 'the placeholder hardware ID KIKULINK_USB_PASSTHROUGH'
+Assert-NoPattern 'app/src/crates/driver-proto/Cargo.toml' '(?i)bluecaster' 'the BlueCaster name in the driver-proto description'
+Assert-NoPattern 'app/src/crates/hci-transport/Cargo.toml' '(?i)bluecaster' 'the BlueCaster name in the hci-transport description'
+$checks++
+if (Test-Path -LiteralPath (Join-Path $repo 'drivers/bluecaster-usb')) {
+    [void]$failures.Add('drivers/bluecaster-usb exists: the driver package must stay drivers/kikulink-usb')
+}
+Assert-NoBlueCasterName -Roots @('drivers/kikulink-usb') -Include @('*.rs', '*.toml', '*.md', '*.inx', '*.ps1', '*.psd1')
+
 # KikuLink fork boundaries that an upstream merge must not silently undo.
 Assert-Pattern 'app/src/core/src/settings_backup.rs' '"lm_studio_api_key"' 'settings backup strips lm_studio_api_key before export'
 Assert-Pattern 'installer/build-release.ps1' "'kikulink_island'" 'release symbols package includes kikulink_island.pdb'

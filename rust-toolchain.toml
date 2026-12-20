@@ -1,4 +1,4 @@
-# The Rust version used to build BlueCaster everywhere: on developer PCs, in CI
+# The Rust version used to build KikuLink everywhere: on developer PCs, in CI
 # and in the release workflow. rustup installs it on first use. Bump it in its
 # own pull request, not right before a release.
 [toolchain]

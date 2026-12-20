@@ -1,19 +1,19 @@
 ---
-title: BlueCaster driver method (developer note)
+title: KikuLink driver method (developer note)
 layout: default
 nav_exclude: true
 english_only: true
 ---
 
-# BlueCaster driver method (developer note)
+# KikuLink driver method (developer note)
 
-BlueCaster can talk to a USB Bluetooth adapter in two ways. For now, both
+KikuLink can talk to a USB Bluetooth adapter in two ways. For now, both
 are available side by side:
 
 - **WinUSB** (the default for everyone): Windows' own generic USB driver.
-  Microsoft signs it, so BlueCaster ships no driver.
-- **BlueCaster driver** (experimental, developer mode): `BlueCasterUsb`,
-  BlueCaster's own kernel driver for one adapter. The driver passes USB
+  Microsoft signs it, so KikuLink ships no driver.
+- **KikuLink driver** (experimental, developer mode): `KikuLinkUsb`,
+  KikuLink's own kernel driver for one adapter. The driver passes USB
   requests through and does nothing more. Every HCI rule, chip quirk and
   stream policy stays in the app.
 
@@ -21,9 +21,9 @@ Status:
 
 - **The driver has never been compiled, loaded or run.** It was written
   without the Windows Driver Kit (WDK). See
-  [drivers/bluecaster-usb/README.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-usb/README.md).
+  [drivers/kikulink-usb/README.md](https://github.com/ThemeHackers/kiku-link/blob/dev-main/drivers/kikulink-usb/README.md).
 - **No release ships the driver package.** Until a signed package exists,
-  BlueCaster refuses to bind an adapter to the driver
+  KikuLink refuses to bind an adapter to the driver
   (`error.driver_package_missing`). WinUSB behaves exactly as before.
 - **Verified**: the app side only, against an in-memory driver (unit tests)
   and on the emulator (WinUSB path). Nothing has run on a real adapter with
@@ -34,8 +34,8 @@ Status:
 | Layer | What it holds | Where |
 |---|---|---|
 | Common | Everything from the HCI-over-USB logic up: endpoint discovery, the event, ACL and SCO loops, SCO alternate settings, MediaTek interface 2 ISO data, the Intel bootloader path, HCI Reset on close, statistics, BTstack and everything above it | `hci-transport` `UsbTransport<L>`, `iso_intr`, bt-host, core |
-| Per method | The USB link (how requests reach the adapter) and the binding step (what the helper installs on the adapter) | `hci-transport/src/usb_link/{winusb,driver}.rs`; `win-sys/src/binding.rs`, `win-sys/src/driver.rs`, `bluecaster-driver.exe` |
-| The driver | A KMDF pass-through that checks every request and forwards it to the adapter's pipes | `drivers/bluecaster-usb/` (its own Cargo workspace), contract in `driver-proto` |
+| Per method | The USB link (how requests reach the adapter) and the binding step (what the helper installs on the adapter) | `hci-transport/src/usb_link/{winusb,driver}.rs`; `win-sys/src/binding.rs`, `win-sys/src/driver.rs`, `kikulink-driver.exe` |
+| The driver | A KMDF pass-through that checks every request and forwards it to the adapter's pipes | `drivers/kikulink-usb/` (its own Cargo workspace), contract in `driver-proto` |
 
 ```mermaid
 ---
@@ -53,12 +53,12 @@ flowchart TB
     subgraph method["Per method"]
         wl["WinUsbLink:<br>nusb + win-sys<br>(isochronous, raw control)"]
         dl["DriverLink:<br>overlapped IOCTLs<br>(driver-proto)"]
-        bind["bluecaster-driver.exe:<br>assign / restore / repair / move<br>--method winusb | driver"]
+        bind["kikulink-driver.exe:<br>assign / restore / repair / move<br>--method winusb | driver"]
     end
     tr --> wl
     tr --> dl
     wl --> winusb["winusb.sys<br>(Microsoft)"]
-    dl --> own["BlueCasterUsb.sys<br>(drivers/bluecaster-usb)"]
+    dl --> own["KikuLinkUsb.sys<br>(drivers/kikulink-usb)"]
     winusb --> usb["USB Bluetooth adapter"]
     own --> usb
     bind -.->|"installs"| winusb
@@ -72,11 +72,11 @@ The core decides per adapter, from what the adapter is bound to
 `pick_link`):
 
 - An adapter on WinUSB opens through `WinUsbLink`.
-- An adapter on BlueCaster driver opens through `DriverLink`, but only while
-  **Developer > Adapters > BlueCaster driver** is on (`Settings::own_driver`,
+- An adapter on KikuLink driver opens through `DriverLink`, but only while
+  **Developer > Adapters > KikuLink driver** is on (`Settings::own_driver`,
   which also needs developer mode).
 - The link of the chosen (or command-line) adapter wins. With no adapter
-  chosen, WinUSB wins whenever any adapter is on it, as before BlueCaster
+  chosen, WinUSB wins whenever any adapter is on it, as before KikuLink
   driver existed. Only adapters on the winning link count for chip setup
   and the firmware loaders.
 - A chip tool's adapter (probe, script) uses the link of that adapter
@@ -85,10 +85,10 @@ The core decides per adapter, from what the adapter is bound to
   adapter with those IDs, one on WinUSB first (`shared_radio_link`). The
   shared transport and its Intel or MediaTek firmware loader both open
   the adapter through that link (`TransportConfig::SharedRadio::link`,
-  `usb_backend`). If every adapter with those IDs is on BlueCaster driver
+  `usb_backend`). If every adapter with those IDs is on KikuLink driver
   while the switch is off, the stack runs without sharing.
-- While the switch is off, an adapter on BlueCaster driver is never opened.
-  The adapter stays listed as **BlueCaster driver**. Its card explains why
+- While the switch is off, an adapter on KikuLink driver is never opened.
+  The adapter stays listed as **KikuLink driver**. Its card explains why
   (`AdapterIssue::OwnDriverOff`, `error.own_driver_bound_off`) and offers
   **Restore original driver**. A start that finds only that adapter shows
   the same message.
@@ -147,10 +147,10 @@ the driver method covers it:
 | Replug recovery (USB port reset) | Shared: the helper resets the hub port, whatever driver the adapter has |
 | Health and diagnostics facts (Device Manager state) | Shared (device node); `OwnDriverOff` added |
 | Probe before a start (another program holds it, vendor-class interface 0) | Driver link (`usb_link::probe`), while the switch is on |
-| Vendor-class adapter registration | Driver link probe; adapters on BlueCaster driver also count as known |
+| Vendor-class adapter registration | Driver link probe; adapters on KikuLink driver also count as known |
 | Idle address read (two adapters of one model) | Driver link (`usb_link::probe::read_bd_addr`), while the switch is on |
 | A2DP sink tool and Auracast assistant on a second adapter | Shared; the child reads the main settings' switch |
-| Shared radio (Windows BLE sharing) and its firmware loader | Shared: `SharedRadio` and the loader open the adapter through `usb_backend` with the link the core picked. Its adapter list includes adapters on BlueCaster driver while the switch is on |
+| Shared radio (Windows BLE sharing) and its firmware loader | Shared: `SharedRadio` and the loader open the adapter through `usb_backend` with the link the core picked. Its adapter list includes adapters on KikuLink driver while the switch is on |
 | `CYCLE_PORT` from the app (no administrator rights) | **Missing**, but WinUSB has no such path either |
 
 None of this has run on a real adapter with the driver yet.
@@ -199,7 +199,7 @@ changes a layout.
 | Shared radio on either link, its adapter list | Unit tests (`usb_link/scenarios.rs`, `adapter.rs`, `ui-model` `shared_radio.rs`) |
 | WinUSB path unchanged | Unit tests and the full emulator run |
 | `win-sys` port (real IOCTLs) | Compiles only |
-| The driver (`drivers/bluecaster-usb`) | Never compiled, never loaded |
+| The driver (`drivers/kikulink-usb`) | Never compiled, never loaded |
 | Any real adapter on the driver | Not tested |
 
 ## Once driver signing is available
@@ -214,10 +214,10 @@ changes a layout.
    in its source (README, "Open points").
 3. **Hardware bring-up** on a separate test PC with Driver Verifier and a
    kernel debugger: follow "First hardware bring-up" in
-   [drivers/bluecaster-usb/README.md](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-usb/README.md).
+   [drivers/kikulink-usb/README.md](https://github.com/ThemeHackers/kiku-link/blob/dev-main/drivers/kikulink-usb/README.md).
 4. **Release pipeline.** Add a step that builds the driver, submits it for
-   signing, and puts the signed package (`bluecasterusb.inf`, `.sys`,
-   `.cat`) into a `driver` folder beside `bluecaster-driver.exe` in both
+   signing, and puts the signed package (`kikulinkusb.inf`, `.sys`,
+   `.cat`) into a `driver` folder beside `kikulink-driver.exe` in both
    architectures' installers.
 5. **App.** Once the package ships, `error.driver_package_missing` stops
    appearing and the switch can bind adapters. Keep the switch in developer
@@ -229,10 +229,10 @@ The same pattern is intended for other parts: run the new way beside the
 old one, keep the old one as the default, and switch once the new one has
 proven itself. This is a direction, not a plan with dates.
 
-1. **WinUSB to BlueCaster's own USB driver** (this note).
-2. **The bundled virtual audio cables to BlueCaster's own virtual audio
+1. **WinUSB to KikuLink's own USB driver** (this note).
+2. **The bundled virtual audio cables to KikuLink's own virtual audio
    device.** A second driver on the same install and signing base, once
    signing exists.
-3. **BTstack to BlueCaster's own Rust stack.** The first step is moving
+3. **BTstack to KikuLink's own Rust stack.** The first step is moving
    `HciBackend` and `ControlRequest` out of `btstack-sys` into a neutral
    crate, so transports stop depending on BTstack.

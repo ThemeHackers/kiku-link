@@ -1,4 +1,4 @@
-# BlueCasterUsb: KMDF function driver for one USB Bluetooth adapter, a
+# KikuLinkUsb: KMDF function driver for one USB Bluetooth adapter, a
 # checked pass-through to its USB pipes for the app's driver link.
 #
 # NEVER COMPILED: written without the Windows Driver Kit. See README.md.
@@ -9,12 +9,12 @@
 [workspace]
 
 [package]
-name = "bluecaster-usb"
+name = "kikulink-usb"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 publish = false
-description = "BlueCaster's USB pass-through driver (KMDF)"
+description = "KikuLink's USB pass-through driver (KMDF)"
 
 [package.metadata.wdk.driver-model]
 driver-type = "KMDF"
@@ -26,8 +26,8 @@ target-kmdf-version-minor = 33
 
 [lib]
 crate-type = ["cdylib"]
-# The .sys file name the INF copies (bluecasterusb.sys)
-name = "bluecasterusb"
+# The .sys file name the INF copies (kikulinkusb.sys)
+name = "kikulinkusb"
 # Unit tests of the pure modules run on the host only with the WDK present
 # (build.rs needs it); see README.md "Tests".
 test = false

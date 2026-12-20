@@ -1,6 +1,6 @@
 [package]
 name = "hci-transport"
-description = "HCI transports for BTstack: USB (WinUSB through nusb, or BlueCaster's own driver) and H4 over TCP (tools/emu)"
+description = "HCI transports for BTstack: USB (WinUSB through nusb, or KikuLink's own driver) and H4 over TCP (tools/emu)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

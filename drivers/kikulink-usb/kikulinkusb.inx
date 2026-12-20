@@ -1,5 +1,5 @@
 ;
-; bluecasterusb.inx: BlueCaster's USB pass-through driver (KMDF)
+; kikulinkusb.inx: KikuLink's USB pass-through driver (KMDF)
 ;
 ; NEVER INSTALLED OR TESTED: written without the WDK (see README.md).
 ;
@@ -14,7 +14,7 @@ Signature   = "$WINDOWS NT$"
 Class       = USBDevice
 ClassGuid   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
 Provider    = %ProviderName%
-CatalogFile = bluecasterusb.cat
+CatalogFile = kikulinkusb.cat
 DriverVer   =
 PnpLockdown = 1
 
@@ -26,17 +26,17 @@ DefaultDestDir = 13
 1 = %DiskName%,,,""
 
 [SourceDisksFiles]
-bluecasterusb.sys = 1,,
+kikulinkusb.sys = 1,,
 
 ; ---- Models ----
 
 [Manufacturer]
-%ProviderName% = BlueCaster, NT$ARCH$.10.0...19041
+%ProviderName% = KikuLink, NT$ARCH$.10.0...19041
 
-[BlueCaster.NT$ARCH$.10.0...19041]
+[KikuLink.NT$ARCH$.10.0...19041]
 ; No adapter reports this ID: Windows never picks the driver on its own.
 ; The binder selects this model for a chosen device instance.
-%DeviceDesc% = BlueCasterUsb_Install, USB\BLUECASTER_USB_PASSTHROUGH
+%DeviceDesc% = KikuLinkUsb_Install, USB\KIKULINK_USB_PASSTHROUGH
 
 [ControlFlags]
 ; Not offered in Device Manager's "Let me pick" list; the binder sets
@@ -45,36 +45,36 @@ ExcludeFromSelect = *
 
 ; ---- Install ----
 
-[BlueCasterUsb_Install.NT]
-CopyFiles = BlueCasterUsb_CopyFiles
+[KikuLinkUsb_Install.NT]
+CopyFiles = KikuLinkUsb_CopyFiles
 
-[BlueCasterUsb_CopyFiles]
-bluecasterusb.sys
+[KikuLinkUsb_CopyFiles]
+kikulinkusb.sys
 
-[BlueCasterUsb_Install.NT.HW]
+[KikuLinkUsb_Install.NT.HW]
 ; Nothing: the device interface is registered by the driver itself
 ; (driver_proto::INTERFACE_GUID)
 
-[BlueCasterUsb_Install.NT.Services]
-AddService = BlueCasterUsb, 0x00000002, BlueCasterUsb_Service
+[KikuLinkUsb_Install.NT.Services]
+AddService = KikuLinkUsb, 0x00000002, KikuLinkUsb_Service
 
-[BlueCasterUsb_Service]
+[KikuLinkUsb_Service]
 DisplayName   = %ServiceDesc%
 ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
 StartType     = 3               ; SERVICE_DEMAND_START
 ErrorControl  = 1               ; SERVICE_ERROR_NORMAL
-ServiceBinary = %13%\bluecasterusb.sys
+ServiceBinary = %13%\kikulinkusb.sys
 
 ; ---- KMDF (in-box framework, no coinstaller) ----
 
-[BlueCasterUsb_Install.NT.Wdf]
-KmdfService = BlueCasterUsb, BlueCasterUsb_WdfSection
+[KikuLinkUsb_Install.NT.Wdf]
+KmdfService = KikuLinkUsb, KikuLinkUsb_WdfSection
 
-[BlueCasterUsb_WdfSection]
+[KikuLinkUsb_WdfSection]
 KmdfLibraryVersion = $KMDFVERSION$
 
 [Strings]
-ProviderName = "BlueCaster"
-DiskName     = "BlueCaster USB Driver Disk"
-DeviceDesc   = "BlueCaster USB Bluetooth adapter"
-ServiceDesc  = "BlueCaster USB pass-through driver"
+ProviderName = "KikuLink"
+DiskName     = "KikuLink USB Driver Disk"
+DeviceDesc   = "KikuLink USB Bluetooth adapter"
+ServiceDesc  = "KikuLink USB pass-through driver"

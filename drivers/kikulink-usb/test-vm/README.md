@@ -1,4 +1,4 @@
-# Testing BlueCasterUsb in a VMware VM
+# Testing KikuLinkUsb in a VMware VM
 
 A test-signed kernel driver needs test-signing mode, and test-signing mode
 needs Secure Boot off. These scripts keep both inside a VMware Workstation VM,
@@ -19,13 +19,13 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
 1. **Make the guest kit** on the host:
 
    ```powershell
-   cd drivers\bluecaster-usb\test-vm
+   cd drivers\kikulink-usb\test-vm
    .\vm.ps1 kit
    ```
 
    This makes a self-signed code-signing certificate in `CurrentUser\My`
    (its private key stays on the host), an SSH key in
-   `~\.ssh\bluecaster-testvm`, and the folder `out\kit`.
+   `~\.ssh\kikulink-testvm`, and the folder `out\kit`.
 
 2. **Create the VM** in VMware Workstation: Windows 11, firmware UEFI, and
    **Enable secure boot** cleared (VM Settings > Options > Advanced). Install
@@ -69,9 +69,9 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
 # Build (see ../README.md), then sign, copy and stage the package in the guest
 .\vm.ps1 deploy
 
-# Bind the adapter (set AppDir in the config so bluecaster-driver.exe is copied too)
-.\vm.ps1 run 'C:\bc-test\app\bluecaster-driver.exe list'
-.\vm.ps1 run 'C:\bc-test\app\bluecaster-driver.exe assign <instance-id> --method driver'
+# Bind the adapter (set AppDir in the config so kikulink-driver.exe is copied too)
+.\vm.ps1 run 'C:\kl-test\app\kikulink-driver.exe list'
+.\vm.ps1 run 'C:\kl-test\app\kikulink-driver.exe assign <instance-id> --method driver'
 
 # Driver Verifier (restarts the guest)
 .\vm.ps1 verifier on
@@ -91,9 +91,9 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
 | `wait` | Waits until the guest answers over SSH |
 | `snapshot [name]`, `revert [name]` | Takes a snapshot; restores one and starts the VM |
 | `sign` | Signs the package's `.sys` and `.cat` with the test certificate, into `out\pkg` |
-| `deploy` | `sign`, copies the package (and `AppFiles`) to `C:\bc-test\app`, runs `pnputil /add-driver` |
+| `deploy` | `sign`, copies the package (and `AppFiles`) to `C:\kl-test\app`, runs `pnputil /add-driver` |
 | `run <command>` | Runs a PowerShell command in the guest and returns its exit code |
-| `verifier on\|off\|query` | Driver Verifier (standard checks, I/O verification included) on `bluecasterusb.sys` |
+| `verifier on\|off\|query` | Driver Verifier (standard checks, I/O verification included) on `kikulinkusb.sys` |
 | `dump` | Fetches `MEMORY.DMP` and minidumps into `out\dumps\<time>`, runs `!analyze -v` with kd |
 | `kd` | Live kernel debugging over KDNET |
 
@@ -109,5 +109,5 @@ feature). Set `Kd` in the config if it is not in the Windows Kits folder or on
 - **Programs with a window.** Programs started over SSH do not appear on the
   guest's desktop. Services and command-line tools work as usual.
 - **Clean-up.** To remove the test certificate from the host, delete
-  `BlueCaster Test VM (test only)` from `certmgr.msc` > Personal. To remove
+  `KikuLink Test VM (test only)` from `certmgr.msc` > Personal. To remove
   the guest, delete the VM.

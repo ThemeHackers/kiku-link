@@ -90,6 +90,7 @@ The publish script requests short-lived signed upload URLs from `supabase/functi
 - Installer/package: `installer/` folder
 - Update management and release publisher: `supabase/` folder
 - Additional tools: `tools/`, `extern/`, `compat/` folders
+- Own USB driver: `drivers/kikulink-usb/` (KMDF kernel driver, its own Cargo workspace, not built with the app; contract crate `app/src/crates/driver-proto`)
 - App source: `app/` folder
 - Docs: `docs/` folder
 - CI config: `.github/` folder
@@ -101,6 +102,7 @@ kiku-link/
 ├── app/            # Main application source code
 ├── compat/         # Compatibility shims and bindings
 ├── docs/           # Documentation
+├── drivers/        # Own USB pass-through driver crate (its own Cargo workspace)
 ├── extern/         # External dependencies
 ├── installer/      # Build, signing, packaging, and Supabase publish scripts
 ├── supabase/       # Edge Function and release storage configuration
@@ -146,6 +148,9 @@ KikuLink is a fork of BlueCaster with KikuLink-only infrastructure and features 
 
 1. **Identity, Links, Templates & Docs**
    - Verify no BlueCaster branding, repo URLs, or upstream-only release instructions leaked into `app/src/`, `app/lang/`, `.github/ISSUE_TEMPLATE/`, `docs/`, `installer/README.md`, or `app/src/crates/ui-model/src/links.rs`.
+   - Keep the own USB driver feature on KikuLink names: helper `kikulink-driver.exe`, service `KikuLinkUsb`, INF `kikulinkusb.inf`, package folder `drivers/kikulink-usb`, placeholder ID `USB\KIKULINK_USB_PASSTHROUGH`, and crate names `kikulink-core`, `kikulink-ui`, `kikulink-driver`. `tools/check_identity.ps1` checks the `driver-proto` constants, the driver INX/Cargo names, the two `Cargo.toml` descriptions, and scans `drivers/kikulink-usb` for the old name.
+   - Sweep new upstream files too: `docs/architecture*.md`, developer notes, `rust-toolchain.toml`, installer strings (`RestoreChoiceUnrecordedText`), and `tools/emu` (log name `kikulink.log`, argument name `kikulink_args`).
+   - The BlueCaster name may stay only in fork credit (README, about page, docs index), 3.0.x upgrade/migration notes, the legacy WebView2 identifier, and the copyright/licence files.
    - `pwsh tools/check_identity.ps1` must pass (and add new regression checks there whenever a new leak pattern is discovered).
 2. **Release & Updater Boundary (Supabase Storage vs. GitHub Releases)**
    - KikuLink publishes updates to Supabase Storage (`kikulink-releases`) via `pwsh ./release.ps1`, not GitHub Releases (`gh release create`).
@@ -158,7 +163,7 @@ KikuLink is a fork of BlueCaster with KikuLink-only infrastructure and features 
 5. **KikuLink-Only Surface Parity (Island, Hotkeys, Developer Search, Packaging)**
    - **Island & Tray Flyout**: Check new upstream `BudsStatus` / `StreamStatus` fields (e.g., `eq`, `ear`, `low_latency`) against `ui_model::view::stream::bud_details` and `app/src/island/` so KikuLink Island stays in sync with Home.
    - **Hotkeys**: Any upstream shortcut validation change (`shortcut_keys.rs`, `settings.rs`) must preserve bidirectional conflict checks with `island_hotkey`.
-   - **Packaging & Symbols**: Keep `kikulink-island.exe` and `kikulink_island.pdb` included in `installer/build-release.ps1`, `installer/KikuLink.iss`, Authenticode signing, and `service_files.rs`.
+   - **Packaging & Symbols**: Keep `kikulink-island.exe` and `kikulink_island.pdb` included in `installer/build-release.ps1`, `installer/KikuLink.iss`, Authenticode signing, and `service_files.rs`. Keep the own driver helper `kikulink-driver.exe` and its `driver\kikulinkusb.inf` package consistent with `driver-proto` and `drivers/kikulink-usb`.
    - **Developer Search**: Keep KikuLink's `Tab::Verify` searchable inside `app/src/ui/src/screens/developer.rs`.
    - **Multi-Adapter**: Verify upstream `multi_out` (`More headphones`) / `tws` changes do not conflict with KikuLink's `SecondaryStream` (`home.rs` / `worker.rs`).
 6. **Upstream Lab & Experimental Features Boundary**

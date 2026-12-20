@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Drives the BlueCasterUsb test VM from the host: VM power, snapshots, signing,
+Drives the KikuLinkUsb test VM from the host: VM power, snapshots, signing,
 deploying, Driver Verifier and crash dumps.
 
 .DESCRIPTION
@@ -15,13 +15,13 @@ Nothing here loads a driver on the host. Every driver step runs in the guest ove
   sign                Sign the driver package with the test certificate (into out\pkg)
   deploy              sign + copy to the guest + pnputil /add-driver (+ AppFiles)
   run <command>       Run a PowerShell command in the guest
-  verifier on|off|query   Driver Verifier on bluecasterusb.sys (on/off restart the guest)
+  verifier on|off|query   Driver Verifier on kikulinkusb.sys (on/off restart the guest)
   dump                Fetch the guest's crash dumps into out\dumps and analyze them with kd
   kd                  Live kernel debugging over KDNET (interactive)
 
 .EXAMPLE
 .\vm.ps1 deploy
-.\vm.ps1 run 'C:\bc-test\app\bluecaster-driver.exe list'
+.\vm.ps1 run 'C:\kl-test\app\kikulink-driver.exe list'
 #>
 [CmdletBinding()]
 param(
@@ -39,9 +39,9 @@ $ErrorActionPreference = 'Stop'
 $Here      = $PSScriptRoot
 $DriverDir = Split-Path $Here -Parent
 $Out       = Join-Path $Here 'out'
-$KeyFile   = Join-Path $HOME '.ssh\bluecaster-testvm'
-$CertName  = 'CN=BlueCaster Test VM (test only)'
-$GuestRoot = 'C:\bc-test'
+$KeyFile   = Join-Path $HOME '.ssh\kikulink-testvm'
+$CertName  = 'CN=KikuLink Test VM (test only)'
+$GuestRoot = 'C:\kl-test'
 
 function Write-Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
 
@@ -221,14 +221,14 @@ switch ($Action) {
         } else {
             Write-Host "Using $($cert.Thumbprint)."
         }
-        Export-Certificate -Cert $cert -FilePath (Join-Path $kit 'bluecaster-test.cer') | Out-Null
+        Export-Certificate -Cert $cert -FilePath (Join-Path $kit 'kikulink-test.cer') | Out-Null
 
         Write-Step 'SSH key'
         if (-not (Test-Path $KeyFile)) {
             New-Item -ItemType Directory -Force -Path (Split-Path $KeyFile) | Out-Null
             # An empty passphrase: Windows PowerShell 5.1 drops a bare '' argument.
             $empty = if ($PSVersionTable.PSVersion -ge [version]'7.3') { '' } else { '""' }
-            & ssh-keygen -q -t ed25519 -N $empty -C 'bluecaster-testvm' -f $KeyFile
+            & ssh-keygen -q -t ed25519 -N $empty -C 'kikulink-testvm' -f $KeyFile
             if ($LASTEXITCODE -ne 0) { throw 'ssh-keygen failed.' }
         }
         Copy-Item "$KeyFile.pub" (Join-Path $kit 'host.pub') -Force
@@ -266,12 +266,12 @@ switch ($Action) {
         Write-Host "SSH reachable: $ssh"
         if ($ssh) {
             Invoke-Guest @'
-$svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
+$svc = Get-Service KikuLinkUsb -ErrorAction SilentlyContinue
 "Driver service: " + $(if ($svc) { $svc.Status } else { 'not installed' })
 "Crash dump:     " + $(if (Test-Path C:\Windows\MEMORY.DMP) { 'waiting (vm.ps1 dump)' } else { 'none' })
 "Minidumps:      " + @(Get-ChildItem C:\Windows\Minidump\*.dmp -ErrorAction SilentlyContinue).Count
 "Test signing:   " + [bool](bcdedit /enum '{current}' | Select-String 'testsigning\s+Yes')
-"Verifier:       " + ((verifier /querysettings | Select-String -SimpleMatch 'bluecasterusb.sys') -ne $null)
+"Verifier:       " + ((verifier /querysettings | Select-String -SimpleMatch 'kikulinkusb.sys') -ne $null)
 '@ | Out-Null
         }
     }
@@ -303,7 +303,7 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
         if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
         $app = Join-Path $stage 'app'
         New-Item -ItemType Directory -Force -Path $app | Out-Null
-        # bluecaster-driver.exe looks for the package in a driver folder beside it.
+        # kikulink-driver.exe looks for the package in a driver folder beside it.
         Copy-Item $pkg (Join-Path $app 'driver') -Recurse
         if ($Cfg.AppDir) {
             foreach ($f in $Cfg.AppFiles) {
@@ -323,8 +323,8 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
         if ($code -ne 0) { throw "pnputil failed in the guest ($code)." }
         Write-Host ''
         Write-Host "Deployed to $GuestRoot\app. Bind an adapter with:" -ForegroundColor Green
-        Write-Host "  .\vm.ps1 run '$GuestRoot\app\bluecaster-driver.exe list'"
-        Write-Host "  .\vm.ps1 run '$GuestRoot\app\bluecaster-driver.exe assign <instance-id> --method driver'"
+        Write-Host "  .\vm.ps1 run '$GuestRoot\app\kikulink-driver.exe list'"
+        Write-Host "  .\vm.ps1 run '$GuestRoot\app\kikulink-driver.exe assign <instance-id> --method driver'"
     }
 
     'run' {
@@ -337,9 +337,9 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
         switch ($mode) {
             'on' {
                 # Standard checks include I/O verification.
-                Invoke-Guest 'verifier /standard /driver bluecasterusb.sys' | Out-Null
+                Invoke-Guest 'verifier /standard /driver kikulinkusb.sys' | Out-Null
                 Restart-Guest
-                Write-Host 'Driver Verifier is on for bluecasterusb.sys.'
+                Write-Host 'Driver Verifier is on for kikulinkusb.sys.'
             }
             'off' {
                 Invoke-Guest 'verifier /reset' | Out-Null
@@ -382,7 +382,7 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
         foreach ($d in Get-ChildItem $dir -Filter '*.dmp' | Sort-Object Length) {
             $log = "$($d.FullName).txt"
             Write-Step "Analyzing $($d.Name)"
-            & $kd -z $d.FullName -y $sym -logo $log -c '.symfix+; .reload; !analyze -v; lmvm bluecasterusb; q' | Out-Null
+            & $kd -z $d.FullName -y $sym -logo $log -c '.symfix+; .reload; !analyze -v; lmvm kikulinkusb; q' | Out-Null
             Write-Host "  $log"
         }
         Write-Host ''

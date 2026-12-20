@@ -3,7 +3,7 @@
     # VMware Workstation's command-line tool.
     Vmrun        = 'C:\Program Files\VMware\VMware Workstation\vmrun.exe'
     # The test VM's .vmx file.
-    Vmx          = 'D:\VMs\BC-Test\BC-Test.vmx'
+    Vmx          = 'D:\VMs\KikuLink-Test\KikuLink-Test.vmx'
     # Show the VM's window when vm.ps1 starts it.
     Gui          = $true
     # Snapshot that `vm.ps1 revert` goes back to.
@@ -14,12 +14,12 @@
     # Guest IP address. Empty: ask VMware Tools each time.
     GuestIp      = ''
 
-    # Driver package, relative to drivers\bluecaster-usb (or absolute).
-    Package      = 'target\debug\bluecasterusb_package'
-    # App build to copy beside the package (bluecaster-driver.exe binds the adapter).
+    # Driver package, relative to drivers\kikulink-usb (or absolute).
+    Package      = 'target\debug\kikulinkusb_package'
+    # App build to copy beside the package (kikulink-driver.exe binds the adapter).
     # Empty: copy only the driver package.
     AppDir       = ''
-    AppFiles     = @('bluecaster-driver.exe')
+    AppFiles     = @('kikulink-driver.exe')
 
     # kd.exe for crash dumps. Empty: look in the Windows Kits and on PATH.
     Kd           = ''

@@ -56,7 +56,7 @@ CASES = [
     Case('cis-refused-late', 'earbuds', r'.*', sink_args=['--refuse-cis', '1', '--cis-up-after', '0.5'],
          expect_error=CIS_REFUSED),
     # A controller with 251-byte ISO packets (48_6_2's two channels do not
-    # fit one) that refuses the second CIS to the headset: BlueCaster must set
+    # fit one) that refuses the second CIS to the headset: KikuLink must set
     # the stream up again with a preset that fits one CIS (48_4_2)
     Case('two-cis-refused', 'stereo', r'LC3 48000 Hz 10 ms 120 octets, 2 channel\(s\) over 1 CIS',
          sink_args=['--iso-packet-length', '251', '--refuse-cis', '1']),
