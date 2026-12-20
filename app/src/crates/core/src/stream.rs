@@ -1450,6 +1450,13 @@ fn next_page_delay(consecutive_failures: u32) -> Duration {
     Duration::from_secs(secs.min(PAGE_MAX_BACKOFF.as_secs()))
 }
 
+/// Whether active paging for paired-but-off headphones may run: opted in
+/// ([`Settings::auto_connect_paired`]) and not suppressed by developer mode's
+/// `AwayReconnect::Off`.
+fn should_auto_page_paired(auto_connect_paired: bool, away: AwayReconnect) -> bool {
+    auto_connect_paired && !matches!(away, AwayReconnect::Off)
+}
+
 /// The attempts in all, None: no end while reconnecting is on (`away`
 /// unlimited). `back_on`: the headphones were turned off and connected
 /// again; `away`: the pages after the quick attempts (the developer setting)
@@ -1626,7 +1633,7 @@ fn wait_for_device(
         if inner.stop_requested() || !inner.auto_reconnect() {
             break false;
         }
-        if inner.auto_connect_paired()
+        if should_auto_page_paired(inner.auto_connect_paired(), inner.away_reconnect())
             && !key_rejected
             && Instant::now() >= next_page
             && host.link_age(device).is_none()
@@ -1649,7 +1656,7 @@ fn wait_for_device(
                         || inner.power.stale()
                         || host.stalled()
                         || !inner.auto_reconnect()
-                        || !inner.auto_connect_paired()
+                        || !should_auto_page_paired(inner.auto_connect_paired(), inner.away_reconnect())
                         || host.has_other_link_came_up(device)
                 };
                 match host.page_device(device, &stop_paging) {
@@ -1666,6 +1673,11 @@ fn wait_for_device(
                             "device off: stopping active auto-page for {} (authentication failed; pairing mode required)",
                             bt_host::addr_str(&device)
                         );
+                    }
+                    Err(ConnectFailure::Cancelled) => {
+                        let delay = next_page_delay(page_failures);
+                        next_page = Instant::now() + delay;
+                        tracing::debug!("device off: paging cancelled; next check in {} s", delay.as_secs());
                     }
                     Err(f) => {
                         page_failures = page_failures.saturating_add(1);
@@ -4843,6 +4855,16 @@ mod tests {
         // Headphones turned back on and a new stack keep their quick attempts
         assert_eq!(reconnect_attempts(false, true, unlimited), Some(LINK_LOSS_ATTEMPTS));
         assert_eq!(reconnect_attempts(true, false, unlimited), Some(RESTART_ATTEMPTS));
+    }
+
+    #[test]
+    fn auto_page_paired_respects_away_reconnect_off() {
+        let every = Duration::from_secs(60);
+        assert!(should_auto_page_paired(true, AwayReconnect::Standard));
+        assert!(should_auto_page_paired(true, AwayReconnect::Repeat { every, times: 3 }));
+        assert!(should_auto_page_paired(true, AwayReconnect::Unlimited { every }));
+        assert!(!should_auto_page_paired(true, AwayReconnect::Off));
+        assert!(!should_auto_page_paired(false, AwayReconnect::Standard));
     }
 
     #[test]

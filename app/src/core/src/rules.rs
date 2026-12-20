@@ -353,8 +353,6 @@ mod tests {
         let ordinary = settings_call(|x| {
             x.media_keys = !x.media_keys;
             x.auto_reconnect = !x.auto_reconnect;
-            x.auto_restore_driver = !x.auto_restore_driver;
-            x.lm_studio_api_key = "sk-local".into();
             x.language = "ja".into();
             // Among the adapters an administrator gave to KikuLink
             x.adapter_id = "USB/VID_0001&PID_0002/1".into();
@@ -363,6 +361,10 @@ mod tests {
         assert_eq!(check(&PLAIN, &ordinary, &s), Ok(()));
         let admin_only: Vec<(&str, Method)> = vec![
             ("developer mode", settings_call(|x| x.developer_mode = true)),
+            ("auto_restore_driver", settings_call(|x| x.auto_restore_driver = !x.auto_restore_driver)),
+            ("lm_studio_url", settings_call(|x| x.lm_studio_url = "https://example.invalid".into())),
+            ("lm_studio_model", settings_call(|x| x.lm_studio_model = "other".into())),
+            ("lm_studio_api_key", settings_call(|x| x.lm_studio_api_key = "sk-local".into())),
             ("dev_debug", settings_call(|x| x.dev_debug.mtk_command = "01 02".into())),
             ("dev_debug register", settings_call(|x| x.dev_debug.mtk_register = "40 02 1 2".into())),
             ("LE keys to Windows", settings_call(|x| x.dev_debug.le_keys_to_windows = true)),
@@ -375,6 +377,8 @@ mod tests {
             ("firmware stem", settings_call(|x| x.bt_chip_fw_stem = "x".into())),
             ("afh", settings_call(|x| x.afh = "other".into())),
             ("receiver", settings_call(|x| x.remote_sink = "10.0.0.1".into())),
+            ("gaia EQ source", settings_call(|x| x.gaia.eq_source = "headphones".into())),
+            ("gaia noise source", settings_call(|x| x.gaia.anc_source = "kikulink".into())),
             ("shared radio", settings_call(|x| x.shared_radio_enabled = true)),
             ("shared radio adapter", settings_call(|x| x.shared_radio_adapter = "8087:0033".into())),
             (
@@ -389,6 +393,22 @@ mod tests {
             assert_eq!(code(check(&PLAIN, call, &s)).as_deref(), Some(NEEDS_ADMIN), "{what}");
             assert_eq!(check(&ADMIN, call, &s), Ok(()), "{what}");
         }
+        // Disabling hid_host via settings.set must require admin just like Method::HidDisable
+        let hid_state =
+            Fake { settings: CoreSettings { debug_mode: true, hid_host: true, ..CoreSettings::default() }, ..fake() };
+        let mut hid_ipc = crate::state::test_ipc_settings(&hid_state.settings);
+        hid_ipc.hid_host = false;
+        let hid_off = Method::SettingsSet { settings: Box::new(hid_ipc) };
+        assert_eq!(code(check(&PLAIN, &hid_off, &hid_state)).as_deref(), Some(NEEDS_ADMIN));
+        assert_eq!(check(&ADMIN, &hid_off, &hid_state), Ok(()));
+        // Starting or stopping AFH benchmark requires admin
+        for call in [Method::DevAfhBenchmarkStart, Method::DevAfhBenchmarkStop] {
+            assert_eq!(code(check(&PLAIN, &call, &s)).as_deref(), Some(NEEDS_ADMIN));
+            assert_eq!(check(&ADMIN, &call, &s), Ok(()));
+        }
+        // GAIA's choices stay as they are: no administrator needed
+        let same_gaia = settings_call(|_| {});
+        assert_eq!(check(&PLAIN, &same_gaia, &s), Ok(()));
         // Developer mode's overrides of the codec and the stream: they
         // change only what KikuLink plays, so no prompt each time
         let stream_only: Vec<(&str, Method)> = vec![

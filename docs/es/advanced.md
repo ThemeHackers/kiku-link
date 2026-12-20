@@ -37,7 +37,7 @@ Estos elementos necesitan además su propio interruptor:
 
 ## Desarrollador {#developer}
 
-La pantalla **Desarrollador** sirve para probar dispositivos y resolver problemas. Algunos de sus ajustes solo funcionan con ciertos dispositivos. La pantalla tiene cuatro pestañas: **Funciones**, **Transmisión**, **Registro** y **Depuración**. Los ajustes del adaptador están en la página **Adaptador**.
+La pantalla **Desarrollador** sirve para probar dispositivos y resolver problemas. Algunos de sus ajustes solo funcionan con ciertos dispositivos. La pantalla tiene cinco pestañas: **Funciones**, **Transmisión**, **Registro**, **Depuración** y **Verificación y Multi-Link**. Los ajustes del adaptador están en la página **Adaptador**.
 
 En el modo de desarrollador, el menú muestra además la pantalla **Herramientas**. Las herramientas que ofrece se eligen en **Herramientas > Elegir herramientas**.
 

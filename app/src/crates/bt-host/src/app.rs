@@ -2769,19 +2769,32 @@ impl HostApp {
             Some(A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_SBC_CONFIGURATION)
             | Some(A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_MPEG_AAC_CONFIGURATION)
             | Some(A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_OTHER_CONFIGURATION) => {
+                let cid = le16(p, 3).unwrap_or(0);
+                if self.a2dp_cid != 0 && cid != self.a2dp_cid {
+                    tracing::debug!(
+                        "ignoring codec configuration of stale cid 0x{cid:04x} (current 0x{:04x})",
+                        self.a2dp_cid
+                    );
+                    return;
+                }
                 tracing::debug!("codec configuration event: {:02X?}", p.get(2..));
                 let local = u8_at(p, 5).unwrap_or(0);
                 let remote = u8_at(p, 6).unwrap_or(0);
                 tracing::info!("codec configured (local {local}, remote {remote})");
-                if let Some(cfg) = parse_stream_config(p) {
-                    self.shared.update(|s| s.stream_config = Some(cfg));
-                }
+                self.shared.update(|s| s.stream_config = parse_stream_config(p));
             }
             Some(A2DP_SUBEVENT_STREAM_ESTABLISHED) => {
+                let cid = le16(p, 3).unwrap_or(0);
+                if self.a2dp_cid != 0 && cid != self.a2dp_cid {
+                    tracing::debug!(
+                        "ignoring stream established of stale cid 0x{cid:04x} (current 0x{:04x})",
+                        self.a2dp_cid
+                    );
+                    return;
+                }
                 let status = u8_at(p, 13).unwrap_or(0xFF);
                 tracing::debug!(
-                    "stream established event: cid 0x{:04X}, local SEID {:?}, remote SEID {:?}, status 0x{status:02X}",
-                    le16(p, 3).unwrap_or(0),
+                    "stream established event: cid 0x{cid:04X}, local SEID {:?}, remote SEID {:?}, status 0x{status:02X}",
                     u8_at(p, 11),
                     u8_at(p, 12)
                 );
@@ -2820,6 +2833,14 @@ impl HostApp {
                 self.stats.set_sink_delay(Some(delay));
             }
             Some(A2DP_SUBEVENT_STREAM_STARTED) => {
+                let cid = le16(p, 3).unwrap_or(0);
+                if self.a2dp_cid != 0 && cid != self.a2dp_cid {
+                    tracing::debug!(
+                        "ignoring stream started of stale cid 0x{cid:04x} (current 0x{:04x})",
+                        self.a2dp_cid
+                    );
+                    return;
+                }
                 tracing::info!("streaming started");
                 self.media_acl = self.shared.lock().a2dp_con_handle;
                 self.sample_controller_backlog(stack);
@@ -2841,6 +2862,14 @@ impl HostApp {
             }
             Some(A2DP_SUBEVENT_STREAMING_CAN_SEND_MEDIA_PACKET_NOW) => self.can_send_now(stack),
             Some(A2DP_SUBEVENT_STREAM_SUSPENDED) => {
+                let cid = le16(p, 3).unwrap_or(0);
+                if self.a2dp_cid != 0 && cid != self.a2dp_cid {
+                    tracing::debug!(
+                        "ignoring stream suspended of stale cid 0x{cid:04x} (current 0x{:04x})",
+                        self.a2dp_cid
+                    );
+                    return;
+                }
                 tracing::info!("stream suspended");
                 // Ours (stop/resync/codec switch) or the sink's own (a
                 // long-press mode switch on the earbuds, a call)? Only the
@@ -2868,6 +2897,14 @@ impl HostApp {
                 }
             }
             Some(A2DP_SUBEVENT_STREAM_RELEASED) => {
+                let cid = le16(p, 3).unwrap_or(0);
+                if self.a2dp_cid != 0 && cid != self.a2dp_cid {
+                    tracing::debug!(
+                        "ignoring stream released of stale cid 0x{cid:04x} (current 0x{:04x})",
+                        self.a2dp_cid
+                    );
+                    return;
+                }
                 tracing::info!("stream released");
                 self.sink_suspended = false;
                 self.suspend_restarts = 0;
@@ -3686,15 +3723,20 @@ impl HostApp {
     /// sent them (also one connected since the last tick whose report could
     /// not go out yet)
     fn hid_leds_tick(&mut self, stack: &Stack) {
-        let any = {
+        let (has_connected, has_leds) = {
             let mut engine = self.setup.hid_engine.borrow_mut();
             engine.poll_leds();
-            engine.leds().is_some() && !engine.connected().is_empty()
+            (!engine.connected().is_empty(), engine.leds().is_some())
         };
-        if !any {
+        if !has_connected {
             return;
         }
+        // Always drain Windows' virtual USB output reports even if lock-key
+        // LED polling hasn't yielded a mask yet.
         self.hid.flush_usb_output(stack);
+        if !has_leds {
+            return;
+        }
         self.hid.sync_leds(stack);
         if let Some(le) = self.le.as_mut().filter(|le| le.initialized()) {
             le.run(stack, crate::le::modules::hogp::HogpModule::sync_leds);
@@ -4091,7 +4133,10 @@ fn parse_stream_config(p: &[u8]) -> Option<crate::shared::StreamConfig> {
         },
         A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_OTHER_CONFIGURATION => {
             let len = le16(p, 11)? as usize;
-            let info = p.get(13..13 + len)?.to_vec();
+            // BTstack caps the copied payload at AVDTP_MAX_MEDIA_CODEC_INFORMATION_LENGTH (30)
+            // even when the advertised length (e.g. aptX Adaptive's 40 bytes) is larger.
+            let rest = p.get(13..)?;
+            let info = rest[..len.min(rest.len())].to_vec();
             ConfiguredCodec::Vendor(info)
         }
         _ => return None,
@@ -4410,6 +4455,39 @@ mod tests {
             ..want_aac
         };
         assert!(!parsed_aac.matches_request(&want_aac_cbr));
+
+        // BTstack truncates AVDTP_*_OTHER_CONFIGURATION payload to 30 bytes
+        // even when media_codec_information_len is 40 (aptX Adaptive).
+        let full_vendor: Vec<u8> = (0u8..40).collect();
+        let mut vendor_pkt = vec![
+            HCI_EVENT_A2DP_META,
+            41,
+            A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_OTHER_CONFIGURATION,
+            0x01,
+            0x00, // avdtp_cid
+            4,    // local_seid
+            5,    // remote_seid
+            0,    // reconfigure
+            0,    // media_type
+            0xFF,
+            0x00, // media_codec_type (non-A2DP)
+            40,
+            0, // advertised length = 40
+        ];
+        vendor_pkt.extend_from_slice(&full_vendor[..30]);
+        let parsed_vendor = parse_stream_config(&vendor_pkt).expect("truncated vendor config parsed");
+        let want_vendor = Configuration {
+            kind: CodecKind::AptxAdaptive,
+            remote_seid: 5,
+            request: ConfigRequest::Vendor(full_vendor.clone()),
+        };
+        assert!(parsed_vendor.matches_request(&want_vendor));
+        let mut different_vendor = full_vendor;
+        different_vendor[10] ^= 0xFF;
+        assert!(
+            !parsed_vendor
+                .matches_request(&Configuration { request: ConfigRequest::Vendor(different_vendor), ..want_vendor })
+        );
     }
 
     #[test]

@@ -510,13 +510,25 @@ impl HidEngine {
         }
     }
 
+    /// Opens `file` and reads up to `DESCRIPTOR_FILE_MAX` bytes without loading
+    /// oversized files into memory first.
+    fn read_bounded(file: &std::path::Path) -> Option<Vec<u8>> {
+        use std::io::Read as _;
+        let f = std::fs::File::open(file).ok()?;
+        if f.metadata().ok()?.len() > DESCRIPTOR_FILE_MAX {
+            return None;
+        }
+        let mut buf = Vec::new();
+        f.take(DESCRIPTOR_FILE_MAX + 1).read_to_end(&mut buf).ok()?;
+        (buf.len() as u64 <= DESCRIPTOR_FILE_MAX).then_some(buf)
+    }
+
     /// The decoder of the descriptor kept from an earlier connection
     pub fn stored(&self, addr: &[u8; 6], instance: usize) -> DeviceDecoder {
         let Some(file) = self.descriptor_dir.as_ref().map(|d| descriptor_file(d, addr, instance)) else {
             return DeviceDecoder::default();
         };
-        let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= DESCRIPTOR_FILE_MAX);
-        let Some(descriptor) = std::fs::read(&file).ok().filter(|_| small) else { return DeviceDecoder::default() };
+        let Some(descriptor) = Self::read_bounded(&file) else { return DeviceDecoder::default() };
         let decoder = decoder_from(&descriptor);
         tracing::debug!(
             "hid: kept report descriptor ({} bytes) {}",
@@ -551,8 +563,7 @@ impl HidEngine {
     /// when none are
     pub(crate) fn kept_reports(&self, addr: &[u8; 6]) -> Vec<KeptReport> {
         let Some(file) = self.descriptor_dir.as_ref().map(|d| reports_file(d, addr)) else { return Vec::new() };
-        let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= DESCRIPTOR_FILE_MAX);
-        std::fs::read_to_string(&file).ok().filter(|_| small).map(|t| parse_reports(&t)).unwrap_or_default()
+        Self::read_bounded(&file).and_then(|b| String::from_utf8(b).ok()).map(|t| parse_reports(&t)).unwrap_or_default()
     }
 
     /// Keeps the device's report handles for its next connection (unless
@@ -654,11 +665,14 @@ impl HidHost {
         while let Some(report) = usb.bridge.take_output() {
             let (id, data) = match report.split_first() {
                 Some((&id, rest)) if !rest.is_empty() => (Some(id), rest),
-                Some((_, rest)) => (None, rest),
+                Some(_) => (None, report.as_slice()),
                 None => continue,
             };
             for (&cid, _) in self.links.iter().filter(|(_, l)| l.addr == usb.addr && l.opened) {
-                let _ = stack.hid_host_send_output(cid, id, data);
+                let status = stack.hid_host_send_output(cid, id, data);
+                if status != 0 {
+                    tracing::debug!("hid: USB output report not sent (0x{status:02X})");
+                }
             }
         }
     }
@@ -877,22 +891,32 @@ impl HidHost {
         };
         // The virtual USB keyboard takes this keyboard's reports once
         // Windows reads them; until then, and for every other device,
-        // SendInput
-        let first = self.usb.as_mut().filter(|u| u.addr == addr && u.bridge.live()).map(|u| {
-            let first = !u.released;
-            u.released = true;
-            first
-        });
-        if let Some(first) = first {
+        // SendInput. If the bridge stops being live, reset `released` so a
+        // future reattach releases any keys pressed meanwhile via SendInput.
+        let usb_live = if let Some(u) = self.usb.as_mut().filter(|u| u.addr == addr) {
+            if u.bridge.live() {
+                let first = !u.released;
+                u.released = true;
+                Some(first)
+            } else {
+                u.released = false;
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(first) = usb_live {
             // Nothing stays held through SendInput once the device has the keys
             if first {
                 self.release(cid);
             }
-            if let Some(usb) = &self.usb {
-                usb.bridge.push_report(data);
+            if self.usb.as_ref().is_some_and(|usb| usb.bridge.push_report(data)) {
+                self.engine.borrow().note_delivery(addr);
+                return;
             }
-            self.engine.borrow().note_delivery(addr);
-            return;
+            if let Some(u) = self.usb.as_mut() {
+                u.released = false;
+            }
         }
         let Some(link) = self.links.get_mut(&cid) else { return };
         self.engine.borrow().input(addr, link.decoder.decoder.as_mut(), |d| d.decode(data));

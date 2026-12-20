@@ -150,7 +150,7 @@ enum Command {
     State { instance_id: String },
     Assign { instance_id: String },
     Restore { instance_id: String, previous: Option<String>, keys: Option<PathBuf>, packages: Vec<String> },
-    RestoreRecords { dir: PathBuf, unrecorded: bool },
+    RestoreRecords { dir: Option<PathBuf>, unrecorded: bool },
     Unrecorded { dir: PathBuf },
     Repair { instance_id: String, goal: RepairGoal },
     Move { instance_id: String, function: String, packages: Vec<String> },
@@ -194,6 +194,9 @@ fn init_logging(log: Option<&std::path::Path>, verbose: bool) {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level));
     let file = log.and_then(|path| {
+        if win_sys::service_files::is_reparse_point(path).ok() == Some(true) {
+            return None;
+        }
         if std::fs::metadata(path).is_ok_and(|m| m.len() > LOG_ROTATE_BYTES) {
             let _ = std::fs::rename(path, path.with_extension("log.old"));
         }
@@ -243,11 +246,15 @@ fn main() -> ExitCode {
     // Link keys are secrets: the log gets their number only
     tracing::info!("exit {code}: {}", without_keys(&result));
     println!("{text}");
-    if let Some(path) = out
-        && let Err(e) = std::fs::write(&path, &text)
-    {
-        eprintln!("could not write {}: {e}", path.display());
-        return ExitCode::from(exit::FAILED);
+    if let Some(path) = out {
+        if win_sys::service_files::is_reparse_point(&path).ok() == Some(true) {
+            eprintln!("refusing to write output through a link: {}", path.display());
+            return ExitCode::from(exit::FAILED);
+        }
+        if let Err(e) = std::fs::write(&path, &text) {
+            eprintln!("could not write {}: {e}", path.display());
+            return ExitCode::from(exit::FAILED);
+        }
     }
     ExitCode::from(code)
 }
@@ -283,6 +290,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             s => positional.push(s.to_string()),
         }
     }
+    let no_instance_arg = positional.len() <= 1;
     let mut positional = positional.into_iter();
     let command = positional.next().ok_or("no command")?;
     let mut instance_id = || positional.next().ok_or(format!("{command} needs an instance ID"));
@@ -290,8 +298,8 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
         "list" => Command::List { all },
         "state" => Command::State { instance_id: instance_id()? },
         "assign" => Command::Assign { instance_id: instance_id()? },
-        "restore" if previous.is_none() && keys.is_none() && records.is_some() => {
-            let dir = records.take().unwrap_or_default();
+        "restore" if previous.is_none() && keys.is_none() && (records.is_some() || (unrecorded && no_instance_arg)) => {
+            let dir = records.take();
             Command::RestoreRecords { dir, unrecorded: std::mem::take(&mut unrecorded) }
         }
         "unrecorded" => Command::Unrecorded { dir: records.take().ok_or("unrecorded needs --records <dir>")? },
@@ -375,7 +383,7 @@ fn run(command: &Command, progress: Option<&std::path::Path>) -> (u8, Value) {
         Command::Restore { instance_id, previous, keys, packages } => {
             restore(instance_id, previous.as_deref(), keys.as_deref(), packages)
         }
-        Command::RestoreRecords { dir, unrecorded } => restore_records(dir, *unrecorded),
+        Command::RestoreRecords { dir, unrecorded } => restore_records(dir.as_deref(), *unrecorded),
         Command::Unrecorded { dir } => list_unrecorded(dir),
         Command::Repair { instance_id, goal } => repair(instance_id, *goal),
         Command::Move { instance_id, function, packages } => move_to_device(instance_id, function, packages),
@@ -995,11 +1003,17 @@ fn worse(a: u8, b: u8) -> u8 {
 /// A linked records folder is refused: this helper runs elevated and
 /// deletes consumed records, so the folder must be the real one
 fn read_records(dir: &std::path::Path) -> Result<Vec<(PathBuf, RecordPlan)>, (u8, Value)> {
-    // A folder that does not exist yet is simply empty (the read below
-    // treats it so, as with the placeholder dir of an unrecorded-only
-    // restore); only a folder that verifiably is a link is refused
-    if win_sys::service_files::is_reparse_point(dir).unwrap_or(false) {
-        return Err((exit::FAILED, error_json("records", &format!("records folder is a link: {}", dir.display()))));
+    // A folder that does not exist yet is simply empty; any other metadata
+    // error or verified link fails closed because this helper runs elevated.
+    match win_sys::service_files::is_reparse_point(dir) {
+        Ok(true) => {
+            return Err((exit::FAILED, error_json("records", &format!("records folder is a link: {}", dir.display()))));
+        }
+        Ok(false) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err((exit::FAILED, error_json("records", &format!("cannot inspect {}: {e}", dir.display()))));
+        }
     }
     let mut paths: Vec<PathBuf> = match std::fs::read_dir(dir) {
         Ok(entries) => entries
@@ -1013,9 +1027,13 @@ fn read_records(dir: &std::path::Path) -> Result<Vec<(PathBuf, RecordPlan)>, (u8
     Ok(paths
         .into_iter()
         .map(|p| {
-            let plan = match std::fs::read_to_string(&p) {
-                Ok(text) => plan_record(&text),
-                Err(_) => RecordPlan::Skip { reason: "unreadable", remove: false },
+            let plan = if win_sys::service_files::is_reparse_point(&p).unwrap_or(true) {
+                RecordPlan::Skip { reason: "link", remove: false }
+            } else {
+                match std::fs::read_to_string(&p) {
+                    Ok(text) => plan_record(&text),
+                    Err(_) => RecordPlan::Skip { reason: "unreadable", remove: false },
+                }
             };
             (p, plan)
         })
@@ -1064,10 +1082,13 @@ fn list_unrecorded(dir: &std::path::Path) -> (u8, Value) {
 /// its record (exit code 4 for the whole run). `unrecorded`: also the
 /// Bluetooth adapters on WinUSB without a record, Windows choosing their
 /// driver.
-fn restore_records(dir: &std::path::Path, unrecorded: bool) -> (u8, Value) {
-    let plans = match read_records(dir) {
-        Ok(p) => p,
-        Err(e) => return e,
+fn restore_records(dir: Option<&std::path::Path>, unrecorded: bool) -> (u8, Value) {
+    let plans = match dir {
+        Some(d) => match read_records(d) {
+            Ok(p) => p,
+            Err(e) => return e,
+        },
+        None => Vec::new(),
     };
     let others = if unrecorded {
         match unrecorded_adapters(&plans) {
@@ -1112,7 +1133,7 @@ fn restore_records(dir: &std::path::Path, unrecorded: bool) -> (u8, Value) {
         json!({
             "ok": code == exit::OK,
             "command": "restore",
-            "records": dir.display().to_string(),
+            "records": dir.map(|d| d.display().to_string()).unwrap_or_default(),
             "adapters": adapters,
         }),
     )
@@ -1594,7 +1615,10 @@ mod tests {
         assert_eq!(
             args(&["restore", "--records", r"C:\u\KikuLink\driver", "--out", "o.json"]).unwrap(),
             Args {
-                command: Command::RestoreRecords { dir: PathBuf::from(r"C:\u\KikuLink\driver"), unrecorded: false },
+                command: Command::RestoreRecords {
+                    dir: Some(PathBuf::from(r"C:\u\KikuLink\driver")),
+                    unrecorded: false,
+                },
                 out: Some(PathBuf::from("o.json")),
                 progress: None
             }
@@ -1605,7 +1629,11 @@ mod tests {
         assert!(args(&["list", "--records", "D"]).is_err());
         assert_eq!(
             args(&["restore", "--records", "D", "--unrecorded"]).unwrap().command,
-            Command::RestoreRecords { dir: PathBuf::from("D"), unrecorded: true }
+            Command::RestoreRecords { dir: Some(PathBuf::from("D")), unrecorded: true }
+        );
+        assert_eq!(
+            args(&["restore", "--unrecorded"]).unwrap().command,
+            Command::RestoreRecords { dir: None, unrecorded: true }
         );
         assert_eq!(
             args(&["unrecorded", "--records", "D"]).unwrap().command,
@@ -1654,7 +1682,10 @@ mod tests {
     fn records_folder_without_work() {
         // A missing folder, and records with nothing to restore: no elevation
         // needed, the useless record goes, the unreadable one stays
-        let (code, v) = restore_records(std::path::Path::new(r"Z:\no\such\folder"), false);
+        let (code, v) = restore_records(Some(std::path::Path::new(r"Z:\no\such\folder")), false);
+        assert_eq!(code, exit::OK);
+        assert_eq!(v["adapters"].as_array().unwrap().len(), 0);
+        let (code, v) = restore_records(None, false);
         assert_eq!(code, exit::OK);
         assert_eq!(v["adapters"].as_array().unwrap().len(), 0);
         let dir = std::env::temp_dir().join(format!("kikulink_driver_records_{}", std::process::id()));
@@ -1662,7 +1693,7 @@ mod tests {
         std::fs::write(dir.join("a.json"), r#"{"instance_id":"USB\\X","already_winusb":true}"#).unwrap();
         std::fs::write(dir.join("b.json"), "not json").unwrap();
         std::fs::write(dir.join("c.txt"), "ignored").unwrap();
-        let (code, v) = restore_records(&dir, false);
+        let (code, v) = restore_records(Some(&dir), false);
         assert_eq!(code, exit::OK);
         assert_eq!(v["adapters"].as_array().unwrap().len(), 2);
         assert!(!dir.join("a.json").exists());

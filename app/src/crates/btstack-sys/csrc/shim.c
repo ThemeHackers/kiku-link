@@ -2103,18 +2103,31 @@ uint8_t kikulink_broadcast_advertise(uint8_t slot, uint8_t sid, uint16_t adv_int
          * octet), one per slot */
         addr[0] |= 0xC0;
         addr[5] = (uint8_t)(addr[5] ^ (0x5A + slot));
-        gap_extended_advertising_set_random_address(s->adv_handle, addr);
+        status = gap_extended_advertising_set_random_address(s->adv_handle, addr);
+        if (status != ERROR_CODE_SUCCESS) goto adv_fail;
     }
-    gap_extended_advertising_set_adv_data(s->adv_handle, adv_len, s->adv_data);
+    status = gap_extended_advertising_set_adv_data(s->adv_handle, adv_len, s->adv_data);
+    if (status != ERROR_CODE_SUCCESS) goto adv_fail;
     le_periodic_advertising_parameters_t pa_params;
     pa_params.periodic_advertising_interval_min = pa_interval_min;
     pa_params.periodic_advertising_interval_max = pa_interval_max;
     pa_params.periodic_advertising_properties = 0;
-    gap_periodic_advertising_set_params(s->adv_handle, &pa_params);
-    gap_periodic_advertising_set_data(s->adv_handle, pa_len, s->pa_data);
-    gap_periodic_advertising_start(s->adv_handle, 0);
+    status = gap_periodic_advertising_set_params(s->adv_handle, &pa_params);
+    if (status != ERROR_CODE_SUCCESS) goto adv_fail;
+    status = gap_periodic_advertising_set_data(s->adv_handle, pa_len, s->pa_data);
+    if (status != ERROR_CODE_SUCCESS) goto adv_fail;
+    status = gap_periodic_advertising_start(s->adv_handle, 0);
+    if (status != ERROR_CODE_SUCCESS) goto adv_fail;
     status = gap_extended_advertising_start(s->adv_handle, 0, 0);
+    if (status != ERROR_CODE_SUCCESS) goto adv_fail;
     *out_handle = s->adv_handle;
+    return status;
+
+adv_fail:
+    gap_periodic_advertising_stop(s->adv_handle);
+    gap_extended_advertising_stop(s->adv_handle);
+    gap_extended_advertising_remove(s->adv_handle);
+    s->adv_in_use = 0;
     return status;
 }
 

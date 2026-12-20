@@ -37,7 +37,7 @@ Les éléments suivants ont aussi chacun leur propre interrupteur :
 
 ## Développeur {#developer}
 
-L'écran **Développeur** sert à tester des appareils et à résoudre des problèmes. Certains de ses réglages ne fonctionnent qu'avec certains appareils. L'écran a quatre onglets : **Fonctionnalités**, **Flux**, **Journalisation** et **Débogage**. Les réglages de l'adaptateur se trouvent sur la page **Adaptateur**.
+L'écran **Développeur** sert à tester des appareils et à résoudre des problèmes. Certains de ses réglages ne fonctionnent qu'avec certains appareils. L'écran a cinq onglets : **Fonctionnalités**, **Flux**, **Journalisation**, **Débogage** et **Vérif. & Multi-Link**. Les réglages de l'adaptateur se trouvent sur la page **Adaptateur**.
 
 En mode développeur, le menu affiche aussi l'écran **Outils**. Choisissez les outils qu'il propose dans **Outils > Choisir les outils**.
 

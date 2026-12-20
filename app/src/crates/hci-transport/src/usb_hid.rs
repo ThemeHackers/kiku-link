@@ -35,6 +35,10 @@ const RET_UNLINK: u32 = 4;
 const STALL: i32 = -32;
 const UNLINKED: i32 = -104;
 const QUEUE_MAX: usize = 64;
+const WRITER_QUEUE_MAX: usize = 128;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
+const URB_READ_TIMEOUT: Duration = Duration::from_millis(500);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const VID: u16 = 0x05AC;
 const PID: u16 = 0x0322;
 /// Apple's Bluetooth SIG company id (a Device ID record's source 1)
@@ -87,6 +91,7 @@ const MI02_REPORT: &[u8] = &[
 pub struct UsbHidBridge {
     state: Arc<Mutex<BridgeState>>,
     stop: Arc<AtomicBool>,
+    attaching: Arc<AtomicBool>,
     tx: Sender<ToBridge>,
     threads: Vec<JoinHandle<()>>,
     port: u16,
@@ -94,13 +99,48 @@ pub struct UsbHidBridge {
     attached: Arc<AtomicBool>,
 }
 
+/// Non-blocking socket writer: `push_report` (on the BTstack thread) and `run`
+/// enqueue frames via `try_send` without ever blocking on `TcpStream::write_all`
+/// while holding `Mutex<BridgeState>`.
+struct OutWriter {
+    stream: TcpStream,
+    tx: mpsc::SyncSender<Vec<u8>>,
+}
+
+impl OutWriter {
+    fn spawn(stream: TcpStream) -> io::Result<Self> {
+        let mut writer_stream = stream.try_clone()?;
+        let _ = writer_stream.set_write_timeout(Some(WRITE_TIMEOUT));
+        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(WRITER_QUEUE_MAX);
+        thread::spawn(move || {
+            for frame in rx {
+                if writer_stream.write_all(&frame).is_err() {
+                    let _ = writer_stream.shutdown(Shutdown::Both);
+                    break;
+                }
+            }
+        });
+        Ok(Self { stream, tx })
+    }
+
+    fn send(&self, frame: Vec<u8>) -> io::Result<()> {
+        self.tx.try_send(frame).map_err(|_| io::Error::new(ErrorKind::BrokenPipe, "USB/IP writer closed or full"))
+    }
+
+    fn close(self) {
+        let _ = self.stream.shutdown(Shutdown::Both);
+        drop(self.tx);
+    }
+}
+
 struct BridgeState {
     last: HashMap<u8, Vec<u8>>,
     pending_in: [VecDeque<(u32, usize)>; 3],
     reports: VecDeque<Vec<u8>>,
     reports_mi00: VecDeque<Vec<u8>>,
+    reports_mi02: VecDeque<Vec<u8>>,
     outputs: VecDeque<Vec<u8>>,
-    out: Option<TcpStream>,
+    out: Option<OutWriter>,
     configured: bool,
     protocol: u8,
 }
@@ -140,19 +180,21 @@ impl UsbHidBridge {
         listener.set_nonblocking(true).ok()?;
         let state = Arc::new(Mutex::new(BridgeState::new()));
         let stop = Arc::new(AtomicBool::new(false));
+        let attaching = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let mut threads = Vec::new();
         {
             let stop = stop.clone();
+            let attaching = attaching.clone();
             let tx = tx.clone();
-            threads.push(thread::spawn(move || serve(listener, tx, stop)));
+            threads.push(thread::spawn(move || serve(listener, tx, stop, attaching)));
         }
         {
             let state = state.clone();
             threads.push(thread::spawn(move || run(rx, state)));
         }
         tracing::info!("hid: USB/IP Magic Keyboard server on 127.0.0.1:{port}");
-        Some(Self { state, stop, tx, threads, port, exe, attached: Arc::new(AtomicBool::new(false)) })
+        Some(Self { state, stop, attaching, tx, threads, port, exe, attached: Arc::new(AtomicBool::new(false)) })
     }
 
     /// Has usbip-win2 attach the keyboard for Windows (once)
@@ -163,8 +205,9 @@ impl UsbHidBridge {
         let exe = self.exe.clone();
         let port = self.port;
         let stop = self.stop.clone();
+        let attaching = self.attaching.clone();
         self.threads.push(thread::spawn(move || {
-            if let Err(e) = attach_bus(exe, port, BUSID, || true, &stop) {
+            if let Err(e) = attach_bus(exe, port, BUSID, || true, &stop, &attaching) {
                 tracing::warn!("hid: USB keyboard attach failed: {e}");
             } else {
                 tracing::info!("hid: virtual USB Magic Keyboard attached for Windows");
@@ -180,20 +223,26 @@ impl UsbHidBridge {
         s.out.is_some() && s.configured && !s.pending_in[1].is_empty()
     }
 
-    /// One input report, report ID first, as the Bluetooth keyboard sent it
-    pub fn push_report(&self, report: &[u8]) {
+    /// One input report, report ID first, as the Bluetooth keyboard sent it.
+    /// Returns false if the report was empty or the USB/IP bridge write failed.
+    pub fn push_report(&self, report: &[u8]) -> bool {
         if report.is_empty() {
-            return;
+            return false;
         }
         let mut s = lock(&self.state);
         let usb = bluetooth_to_usb(report);
         s.last.insert(usb[0], usb.clone());
-        let queue = if usb[0] == 0x90 { &mut s.reports_mi00 } else { &mut s.reports };
+        let queue = report_queue_for(&mut s, usb[0]);
         if queue.len() >= QUEUE_MAX {
             queue.pop_front();
         }
         queue.push_back(usb);
-        let _ = flush_in(&mut s);
+        if let Err(e) = flush_in(&mut s) {
+            tracing::debug!("hid: USB keyboard write failed: {e}");
+            s.close();
+            return false;
+        }
+        true
     }
 
     /// Output or feature reports Windows sent (keyboard lights, Apple vendor)
@@ -225,6 +274,7 @@ impl BridgeState {
             pending_in: Default::default(),
             reports: VecDeque::new(),
             reports_mi00: VecDeque::new(),
+            reports_mi02: VecDeque::new(),
             outputs: VecDeque::new(),
             out: None,
             configured: false,
@@ -234,12 +284,22 @@ impl BridgeState {
 
     fn close(&mut self) {
         if let Some(out) = self.out.take() {
-            let _ = out.shutdown(Shutdown::Both);
+            out.close();
         }
         self.pending_in = Default::default();
         self.reports.clear();
         self.reports_mi00.clear();
+        self.reports_mi02.clear();
+        self.outputs.clear();
         self.configured = false;
+    }
+}
+
+fn report_queue_for(s: &mut BridgeState, report_id: u8) -> &mut VecDeque<Vec<u8>> {
+    match report_id {
+        0xE0 | 0x9A | 0x90 => &mut s.reports_mi00,
+        0x20..=0x22 => &mut s.reports_mi02,
+        _ => &mut s.reports,
     }
 }
 
@@ -247,21 +307,23 @@ fn lock(state: &Mutex<BridgeState>) -> std::sync::MutexGuard<'_, BridgeState> {
     state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn serve(listener: TcpListener, tx: Sender<ToBridge>, stop: Arc<AtomicBool>) {
+fn serve(listener: TcpListener, tx: Sender<ToBridge>, stop: Arc<AtomicBool>, attaching: Arc<AtomicBool>) {
     let attached = Arc::new(AtomicBool::new(false));
     let open = Arc::new(AtomicUsize::new(0));
     while !stop.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _)) => {
+                // Check client owner synchronously right after accept() before reserving a slot.
+                let owner = client_owner(&stream);
                 if open.load(Ordering::Acquire) >= CONNECTIONS_MAX {
                     let _ = stream.shutdown(Shutdown::Both);
                     continue;
                 }
                 open.fetch_add(1, Ordering::AcqRel);
-                let (tx, attached, open) = (tx.clone(), attached.clone(), open.clone());
+                let (tx, attached, open, stop, attaching) =
+                    (tx.clone(), attached.clone(), open.clone(), stop.clone(), attaching.clone());
                 thread::spawn(move || {
-                    let owner = client_owner(&stream);
-                    if let Err(e) = connection(stream, &tx, &attached, owner) {
+                    if let Err(e) = connection(stream, &tx, &attached, owner, &stop, &attaching) {
                         tracing::debug!("hid: USB/IP keyboard connection: {e}");
                     }
                     open.fetch_sub(1, Ordering::AcqRel);
@@ -275,9 +337,18 @@ fn serve(listener: TcpListener, tx: Sender<ToBridge>, stop: Arc<AtomicBool>) {
 
 /// One USB/IP connection; `owner` is the process at its client end (only
 /// usbip-win2's driver may import the keyboard: see [`may_import`])
-fn connection(mut s: TcpStream, tx: &Sender<ToBridge>, attached: &AtomicBool, owner: Option<u32>) -> io::Result<()> {
+fn connection(
+    mut s: TcpStream,
+    tx: &Sender<ToBridge>,
+    attached: &AtomicBool,
+    owner: Option<u32>,
+    stop: &AtomicBool,
+    attaching: &AtomicBool,
+) -> io::Result<()> {
     s.set_nonblocking(false)?;
     s.set_nodelay(true)?;
+    s.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    s.set_write_timeout(Some(WRITE_TIMEOUT))?;
     let mut h = [0u8; 8];
     s.read_exact(&mut h)?;
     let (version, op, status) = (u16::from_be_bytes([h[0], h[1]]), u16::from_be_bytes([h[2], h[3]]), be32(&h, 4));
@@ -307,7 +378,7 @@ fn connection(mut s: TcpStream, tx: &Sender<ToBridge>, attached: &AtomicBool, ow
                 return s.write_all(&r);
             }
             // Another program would receive every keystroke
-            if !may_import(owner, IMPORTERS) {
+            if !attaching.load(Ordering::Acquire) || !may_import(owner, IMPORTERS) {
                 tracing::warn!("hid: refused an import of the virtual USB keyboard by another program");
                 r.extend_from_slice(&1u32.to_be_bytes());
                 return s.write_all(&r);
@@ -319,9 +390,25 @@ fn connection(mut s: TcpStream, tx: &Sender<ToBridge>, attached: &AtomicBool, ow
             r.extend_from_slice(&0u32.to_be_bytes());
             r.extend_from_slice(&device_record());
             let result = s.write_all(&r).and_then(|()| {
-                let _ = tx.send(ToBridge::Attached(s.try_clone()?));
+                if stop.load(Ordering::Acquire) {
+                    let _ = s.shutdown(Shutdown::Both);
+                    return Ok(());
+                }
+                if tx.send(ToBridge::Attached(s.try_clone()?)).is_err() {
+                    let _ = s.shutdown(Shutdown::Both);
+                    return Ok(());
+                }
+                s.set_read_timeout(Some(URB_READ_TIMEOUT))?;
                 loop {
-                    let urb = read_urb(&mut s)?;
+                    if stop.load(Ordering::Acquire) {
+                        let _ = s.shutdown(Shutdown::Both);
+                        return Ok(());
+                    }
+                    let urb = match read_urb(&mut s) {
+                        Ok(u) => u,
+                        Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue,
+                        Err(e) => return Err(e),
+                    };
                     if tx.send(ToBridge::Urb(urb)).is_err() {
                         return Ok(());
                     }
@@ -341,7 +428,10 @@ fn run(rx: Receiver<ToBridge>, state: Arc<Mutex<BridgeState>>) {
             ToBridge::Attached(out) => {
                 let mut s = lock(&state);
                 s.close();
-                s.out = Some(out);
+                match OutWriter::spawn(out) {
+                    Ok(writer) => s.out = Some(writer),
+                    Err(e) => tracing::debug!("hid: USB keyboard writer start: {e}"),
+                }
             }
             ToBridge::Detached => lock(&state).close(),
             ToBridge::Urb(urb) => {
@@ -370,7 +460,7 @@ fn handle_urb(s: &mut BridgeState, u: Urb) -> io::Result<()> {
         }
         r.extend_from_slice(&(if cancelled { UNLINKED } else { 0 }).to_be_bytes());
         r.extend_from_slice(&[0; 24]);
-        return write_out(s, &r);
+        return write_out(s, r);
     }
     if u.ep == 0 {
         return control(s, &u);
@@ -419,11 +509,11 @@ fn control(s: &mut BridgeState, u: &Urb) -> io::Result<()> {
         (0x81, 6) => {
             let kind = (value >> 8) as u8;
             let iface = index as usize;
-            let d = match kind {
-                0x21 => Some(hid_descriptor(iface_report(iface).len() as u16)),
-                0x22 => Some(iface_report(iface).to_vec()),
+            let d = iface_report(iface).and_then(|rep| match kind {
+                0x21 => Some(hid_descriptor(rep.len() as u16)),
+                0x22 => Some(rep.to_vec()),
                 _ => None,
-            };
+            });
             if let Some(d) = d {
                 return reply(s, u.seq, &cut(&d), 0, 0);
             }
@@ -438,7 +528,14 @@ fn control(s: &mut BridgeState, u: &Urb) -> io::Result<()> {
             return reply(s, u.seq, &cut(&report), 0, 0);
         }
         (0x21, 9) => {
-            if !u.payload.is_empty() {
+            let report_type = (value >> 8) as u8;
+            if iface_report(index as usize).is_none() || !matches!(report_type, 2 | 3) {
+                return reply(s, u.seq, &[], STALL, 0);
+            }
+            if !u.payload.is_empty() && report_type == 2 {
+                if s.outputs.len() >= QUEUE_MAX {
+                    s.outputs.pop_front();
+                }
                 s.outputs.push_back(u.payload.clone());
             }
             return reply(s, u.seq, &[], 0, u.payload.len());
@@ -472,14 +569,23 @@ fn flush_in(s: &mut BridgeState) -> io::Result<()> {
         }
         reply(s, seq, &data, 0, 0)?;
     }
+    while !s.pending_in[2].is_empty() && !s.reports_mi02.is_empty() {
+        let (seq, size) = s.pending_in[2].pop_front().unwrap_or_default();
+        let mut data = s.reports_mi02.pop_front().unwrap_or_default();
+        if data.len() > size {
+            data.truncate(size);
+        }
+        reply(s, seq, &data, 0, 0)?;
+    }
     Ok(())
 }
 
-fn iface_report(iface: usize) -> &'static [u8] {
+fn iface_report(iface: usize) -> Option<&'static [u8]> {
     match iface {
-        0 => MI00_REPORT,
-        2 => MI02_REPORT,
-        _ => MI01_REPORT,
+        0 => Some(MI00_REPORT),
+        1 => Some(MI01_REPORT),
+        2 => Some(MI02_REPORT),
+        _ => None,
     }
 }
 
@@ -502,12 +608,12 @@ fn reply(s: &mut BridgeState, seq: u32, data: &[u8], status: i32, out_length: us
     }
     r.extend_from_slice(&[0; 8]);
     r.extend_from_slice(data);
-    write_out(s, &r)
+    write_out(s, r)
 }
 
-fn write_out(s: &mut BridgeState, bytes: &[u8]) -> io::Result<()> {
-    match &mut s.out {
-        Some(out) => out.write_all(bytes),
+fn write_out(s: &mut BridgeState, bytes: Vec<u8>) -> io::Result<()> {
+    match &s.out {
+        Some(out) => out.send(bytes),
         None => Ok(()),
     }
 }
@@ -641,5 +747,38 @@ mod tests {
         assert_eq!(MI00_REPORT.len(), 83);
         let sample = [0x01, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02];
         assert_eq!(bluetooth_to_usb(&sample), sample);
+    }
+
+    #[test]
+    fn report_routing_and_outputs_bounds_and_close() {
+        let mut s = BridgeState::new();
+        assert!(iface_report(0).is_some() && iface_report(1).is_some() && iface_report(2).is_some());
+        assert!(iface_report(3).is_none());
+        report_queue_for(&mut s, 0xE0).push_back(vec![0xE0, 1]);
+        report_queue_for(&mut s, 0x20).push_back(vec![0x20, 2]);
+        report_queue_for(&mut s, 0x01).push_back(vec![0x01, 3]);
+        assert_eq!(s.reports_mi00.len(), 1);
+        assert_eq!(s.reports_mi02.len(), 1);
+        assert_eq!(s.reports.len(), 1);
+
+        // SET_REPORT Output is bounded to QUEUE_MAX; Feature reports do not queue into outputs.
+        for i in 0..(QUEUE_MAX + 10) {
+            let u = Urb {
+                command: CMD_SUBMIT,
+                seq: i as u32,
+                direction: 0,
+                ep: 0,
+                length: 2,
+                setup: [0x21, 9, 0x01, 0x02, 1, 0, 2, 0],
+                unlink: 0,
+                payload: vec![1, i as u8],
+            };
+            control(&mut s, &u).unwrap();
+        }
+        assert_eq!(s.outputs.len(), QUEUE_MAX);
+        s.close();
+        assert!(s.outputs.is_empty());
+        assert!(s.reports_mi00.is_empty());
+        assert!(s.reports_mi02.is_empty());
     }
 }

@@ -51,7 +51,17 @@ impl StreamConfig {
     /// True when this configured stream uses the exact codec parameters of `config`.
     pub fn matches_request(&self, config: &Configuration) -> bool {
         match (&self.codec, &config.request) {
-            (ConfiguredCodec::Vendor(theirs), ConfigRequest::Vendor(ours)) => theirs == ours,
+            (ConfiguredCodec::Vendor(theirs), ConfigRequest::Vendor(ours)) => {
+                // BTstack's AVDTP_*_OTHER_CONFIGURATION truncates the codec info
+                // payload to AVDTP_MAX_MEDIA_CODEC_INFORMATION_LENGTH (30 bytes),
+                // while codecs like aptX Adaptive have 40-byte configurations.
+                const BTSTACK_MAX_VENDOR_INFO: usize = 30;
+                if theirs.len() == BTSTACK_MAX_VENDOR_INFO && ours.len() > BTSTACK_MAX_VENDOR_INFO {
+                    theirs.as_slice() == &ours[..BTSTACK_MAX_VENDOR_INFO]
+                } else {
+                    theirs == ours
+                }
+            }
             (
                 ConfiguredCodec::Sbc {
                     sampling_frequency: t_rate,

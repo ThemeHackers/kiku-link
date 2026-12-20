@@ -122,6 +122,16 @@ pub fn processes() -> windows::core::Result<Vec<ProcessEntry>> {
     Ok(out)
 }
 
+fn image_path_of_handle(raw: HANDLE) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    // SAFETY: `buf` is writable for `len` UTF-16 units, and the call writes
+    // the length it used back into `len`.
+    unsafe { QueryFullProcessImageNameW(raw, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) }.ok()?;
+    let len = (len as usize).min(buf.len());
+    Some(String::from_utf16_lossy(&buf[..len]))
+}
+
 /// Full path of a process's executable, or None (exited, or not accessible:
 /// PROCESS_QUERY_LIMITED_INFORMATION is enough for most processes,
 /// including elevated ones, but not for protected system processes)
@@ -134,21 +144,7 @@ pub fn image_path(pid: u32) -> Option<String> {
             return None;
         }
     };
-    let mut buf = [0u16; 1024];
-    let mut len = buf.len() as u32;
-    // SAFETY: `buf` is writable for `len` UTF-16 units, and the call writes
-    // the length it used back into `len`.
-    unsafe {
-        QueryFullProcessImageNameW(
-            HANDLE(process.as_raw_handle()),
-            PROCESS_NAME_WIN32,
-            PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-    }
-    .ok()?;
-    let len = (len as usize).min(buf.len());
-    Some(String::from_utf16_lossy(&buf[..len]))
+    image_path_of_handle(HANDLE(process.as_raw_handle()))
 }
 
 /// FileDescription from an executable's version resource, e.g.
@@ -241,7 +237,11 @@ impl ProcessWatch {
     }
 
     fn open_with(pid: u32, terminable: bool) -> Option<ProcessWatch> {
-        let access = if terminable { PROCESS_SYNCHRONIZE | PROCESS_TERMINATE } else { PROCESS_SYNCHRONIZE };
+        let access = if terminable {
+            PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+        } else {
+            PROCESS_SYNCHRONIZE
+        };
         // SAFETY: plain call; the handle is owned and closed on drop.
         let handle = match unsafe { OpenProcess(access, false, pid) } {
             Ok(h) => h,
@@ -271,6 +271,12 @@ impl ProcessWatch {
 
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+
+    /// Executable path queried directly from the pinned process handle
+    /// (requires [`ProcessWatch::open_terminable`], immune to PID reuse).
+    pub fn image_path(&self) -> Option<String> {
+        image_path_of_handle(HANDLE(self.handle.as_raw_handle()))
     }
 
     /// True once the process has exited (a process handle is signaled then)

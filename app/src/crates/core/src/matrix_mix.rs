@@ -180,11 +180,22 @@ fn load(target: Target, dir: &Path) -> MixFile {
 }
 
 fn save(target: Target, dir: &Path, file: &MixFile) -> std::io::Result<()> {
+    static SAVE_LOCK: Mutex<()> = Mutex::new(());
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let text = serde_json::to_string_pretty(file).map_err(std::io::Error::other)?;
     let path = target.file(dir);
-    let tmp = path.with_extension("json.tmp");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{seq}.tmp", std::process::id()));
     std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// What the encode thread takes, from the UI's form (missing entries 0).

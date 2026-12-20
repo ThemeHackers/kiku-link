@@ -1954,7 +1954,12 @@ fn run_session(inner: &Arc<Inner>, req: StreamRequest, wait_first: bool) -> bool
                 swapped = false;
                 first_wait = RECONNECT_WAIT;
                 skip.clear();
+                if let Some(hold) = default_guard.take_for_disconnect() {
+                    inner.hold_default_for_disconnect(Some(hold));
+                    switch_default_again = true;
+                }
                 inner.notify(StreamState::Idle, Msg::new("status.device_unreachable"));
+                output_mute.tick(false);
                 continue;
             }
             // Earbuds gone again meanwhile (both in their case) are waited for

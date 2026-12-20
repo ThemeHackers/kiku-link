@@ -18,7 +18,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -403,20 +403,37 @@ pub(crate) fn client_owner(s: &TcpStream) -> Option<u32> {
     tcp_owner::loopback_client_pid(s.local_addr().ok()?.port(), s.peer_addr().ok()?.port())
 }
 
+/// Maximum concurrent loopback connections served by the virtual controller
+const CONNECTIONS_MAX: usize = 4;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
+const URB_READ_TIMEOUT: Duration = Duration::from_millis(500);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+const STDERR_MAX: u64 = 8192;
+
 /// Accepts usbip-win2's connections until `stop`: the device list, and
-/// one import at a time, whose requests go to the radio thread
-pub(crate) fn serve(listener: TcpListener, radio: Sender<ToRadio>, stop: Arc<AtomicBool>) {
+/// one import at a time (only while `attaching` is active), whose requests go
+/// to the radio thread.
+pub(crate) fn serve(listener: TcpListener, radio: Sender<ToRadio>, stop: Arc<AtomicBool>, attaching: Arc<AtomicBool>) {
     let attached = Arc::new(AtomicBool::new(false));
     let refused = Arc::new(AtomicU32::new(0));
+    let open = Arc::new(AtomicUsize::new(0));
     while !stop.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _)) => {
-                let (radio, attached, refused) = (radio.clone(), attached.clone(), refused.clone());
+                // Look up the socket owner immediately after accept() to minimize the TOCTOU window.
+                let owner = client_owner(&stream);
+                if open.load(Ordering::Acquire) >= CONNECTIONS_MAX {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    continue;
+                }
+                open.fetch_add(1, Ordering::AcqRel);
+                let (radio, attached, refused, stop, attaching, open) =
+                    (radio.clone(), attached.clone(), refused.clone(), stop.clone(), attaching.clone(), open.clone());
                 thread::spawn(move || {
-                    let owner = client_owner(&stream);
-                    if let Err(e) = connection(stream, &radio, &attached, move || owner, &refused) {
+                    if let Err(e) = connection(stream, &radio, &attached, move || owner, &refused, &stop, &attaching) {
                         tracing::debug!(target: "shared_radio", "USB/IP connection: {e}");
                     }
+                    open.fetch_sub(1, Ordering::AcqRel);
                 });
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(50)),
@@ -436,9 +453,13 @@ fn connection(
     attached: &AtomicBool,
     owner: impl FnOnce() -> Option<u32>,
     refused: &AtomicU32,
+    stop: &AtomicBool,
+    attaching: &AtomicBool,
 ) -> io::Result<()> {
     s.set_nonblocking(false)?;
     s.set_nodelay(true)?;
+    s.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    s.set_write_timeout(Some(WRITE_TIMEOUT))?;
     let mut h = [0u8; 8];
     s.read_exact(&mut h)?;
     let (version, op, status) = (u16::from_be_bytes([h[0], h[1]]), u16::from_be_bytes([h[2], h[3]]), be32(&h, 4));
@@ -463,7 +484,9 @@ fn connection(
             let mut r = Vec::new();
             r.extend_from_slice(&VERSION.to_be_bytes());
             r.extend_from_slice(&3u16.to_be_bytes());
-            if &bus[..end] == BUSID.as_bytes() && !may_import(owner(), IMPORTERS) {
+            if &bus[..end] == BUSID.as_bytes()
+                && (!attaching.load(Ordering::Acquire) || !may_import(owner(), IMPORTERS))
+            {
                 let n = refused.fetch_add(1, Ordering::Relaxed) + 1;
                 tracing::warn!(target: "shared_radio", "Refused an import of the virtual controller by another program ({n} so far)");
                 r.extend_from_slice(&1u32.to_be_bytes());
@@ -476,10 +499,28 @@ fn connection(
             r.extend_from_slice(&0u32.to_be_bytes());
             r.extend_from_slice(&device_record());
             let result = s.write_all(&r).and_then(|()| {
+                if stop.load(Ordering::Acquire) {
+                    let _ = s.shutdown(Shutdown::Both);
+                    return Ok(());
+                }
                 tracing::info!(target: "shared_radio", "Windows imported the virtual controller");
-                let _ = radio.send(ToRadio::Attached(s.try_clone()?));
+                let out = s.try_clone()?;
+                let _ = out.set_write_timeout(Some(WRITE_TIMEOUT));
+                if radio.send(ToRadio::Attached(out)).is_err() {
+                    let _ = s.shutdown(Shutdown::Both);
+                    return Ok(());
+                }
+                s.set_read_timeout(Some(URB_READ_TIMEOUT))?;
                 loop {
-                    let urb = read_urb(&mut s)?;
+                    if stop.load(Ordering::Acquire) {
+                        let _ = s.shutdown(Shutdown::Both);
+                        return Ok(());
+                    }
+                    let urb = match read_urb(&mut s) {
+                        Ok(u) => u,
+                        Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue,
+                        Err(e) => return Err(e),
+                    };
                     if radio.send(ToRadio::Urb(urb)).is_err() {
                         return Ok(());
                     }
@@ -494,11 +535,13 @@ fn connection(
     }
 }
 
-/// usbip-win2's client, in its default installation directory
+/// usbip-win2's client, in its default installation directory (resolved via
+/// KnownFolder API rather than environment variables, never relative).
 pub(crate) fn usbip_exe() -> Result<PathBuf, String> {
-    let base = std::env::var_os("ProgramW6432").or_else(|| std::env::var_os("ProgramFiles")).unwrap_or_default();
-    let exe = PathBuf::from(base).join("USBip").join("usbip.exe");
-    if exe.is_file() {
+    let base = win_sys::service_files::program_files_dir()
+        .map_err(|_| "shared radio requires the signed usbip-win2 controller and USBip client".to_owned())?;
+    let exe = base.join("USBip").join("usbip.exe");
+    if exe.is_absolute() && !win_sys::service_files::is_reparse_point(&exe).unwrap_or(true) && exe.is_file() {
         Ok(exe)
     } else {
         Err("shared radio requires the signed usbip-win2 controller and USBip client".into())
@@ -507,8 +550,14 @@ pub(crate) fn usbip_exe() -> Result<PathBuf, String> {
 
 /// Once `ready` (the adapter's address is known: Windows reads it at once),
 /// has usbip.exe attach the device for Windows
-pub(crate) fn attach(exe: PathBuf, port: u16, ready: impl Fn() -> bool, stop: &AtomicBool) -> Result<(), String> {
-    attach_bus(exe, port, BUSID, ready, stop)
+pub(crate) fn attach(
+    exe: PathBuf,
+    port: u16,
+    ready: impl Fn() -> bool,
+    stop: &AtomicBool,
+    attaching: &AtomicBool,
+) -> Result<(), String> {
+    attach_bus(exe, port, BUSID, ready, stop, attaching)
 }
 
 /// Same as [`attach`], for another exported bus id
@@ -518,6 +567,7 @@ pub(crate) fn attach_bus(
     busid: &str,
     ready: impl Fn() -> bool,
     stop: &AtomicBool,
+    attaching: &AtomicBool,
 ) -> Result<(), String> {
     while !ready() {
         if stop.load(Ordering::Acquire) {
@@ -525,6 +575,14 @@ pub(crate) fn attach_bus(
         }
         thread::sleep(Duration::from_millis(50));
     }
+    struct ClearOnDrop<'a>(&'a AtomicBool);
+    impl Drop for ClearOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Release);
+        }
+    }
+    attaching.store(true, Ordering::Release);
+    let _guard = ClearOnDrop(attaching);
     let mut command = Command::new(exe);
     #[cfg(windows)]
     {
@@ -538,6 +596,13 @@ pub(crate) fn attach_bus(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("USB/IP attach failed: {e}"))?;
+    let stderr_handle = child.stderr.take().map(|e| {
+        thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = e.take(STDERR_MAX).read_to_string(&mut buf);
+            buf
+        })
+    });
     let deadline = Instant::now() + ATTACH_TIMEOUT;
     let code = loop {
         if let Some(code) = child.try_wait().map_err(|e| format!("USB/IP attach failed: {e}"))? {
@@ -546,16 +611,16 @@ pub(crate) fn attach_bus(
         if stop.load(Ordering::Acquire) || Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
+            if let Some(h) = stderr_handle {
+                let _ = h.join();
+            }
             return if stop.load(Ordering::Acquire) { Ok(()) } else { Err("USB/IP attach timed out".into()) };
         }
         thread::sleep(Duration::from_millis(50));
     };
+    let error = stderr_handle.and_then(|h| h.join().ok()).unwrap_or_default();
     if code.success() {
         return Ok(());
-    }
-    let mut error = String::new();
-    if let Some(mut e) = child.stderr.take() {
-        let _ = e.read_to_string(&mut error);
     }
     Err(format!("USB/IP attach failed: {}", error.trim()))
 }
@@ -722,14 +787,16 @@ mod tests {
     /// An import of `bus` on a loopback connection of this process's own,
     /// with the client's owner as `owner` says: the reply's status, and
     /// what the radio thread was told first
-    fn import(bus: &str, owner: Option<u32>, refused: &AtomicU32) -> (u32, Option<ToRadio>) {
+    fn import_with(bus: &str, owner: Option<u32>, refused: &AtomicU32, attaching_now: bool) -> (u32, Option<ToRadio>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server, _) = listener.accept().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let attached = AtomicBool::new(false);
+        let stop = AtomicBool::new(false);
+        let attaching = AtomicBool::new(attaching_now);
         let status = thread::scope(|scope| {
-            let served = scope.spawn(|| connection(server, &tx, &attached, || owner, refused));
+            let served = scope.spawn(|| connection(server, &tx, &attached, || owner, refused, &stop, &attaching));
             let mut request = Vec::new();
             request.extend_from_slice(&VERSION.to_be_bytes());
             request.extend_from_slice(&OP_REQ_IMPORT.to_be_bytes());
@@ -747,6 +814,19 @@ mod tests {
         });
         assert!(!attached.load(Ordering::Acquire));
         (status, rx.try_recv().ok())
+    }
+
+    fn import(bus: &str, owner: Option<u32>, refused: &AtomicU32) -> (u32, Option<ToRadio>) {
+        import_with(bus, owner, refused, true)
+    }
+
+    #[test]
+    fn imports_outside_attach_window_are_refused() {
+        let refused = AtomicU32::new(0);
+        let (status, told) = import_with(BUSID, Some(SYSTEM_PID), &refused, false);
+        assert_eq!(status, 1);
+        assert!(told.is_none());
+        assert_eq!(refused.load(Ordering::Relaxed), 1);
     }
 
     #[test]

@@ -92,12 +92,18 @@ pub fn normalize_base_url(raw: &str) -> Result<String, LmStudioError> {
         return Ok(DEFAULT_BASE_URL.to_owned());
     }
     let mut base = trimmed.trim_end_matches('/').to_owned();
-    if base.len() >= 3 && base[base.len() - 3..].eq_ignore_ascii_case("/v1") {
+    if base.len() >= 3 && base.as_bytes()[base.len() - 3..].eq_ignore_ascii_case(b"/v1") {
         base.truncate(base.len() - 3);
         base = base.trim_end_matches('/').to_owned();
     }
     let parsed = reqwest::Url::parse(&base).map_err(|_| LmStudioError::InvalidUrl(trimmed.to_owned()))?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
         return Err(LmStudioError::InvalidUrl(trimmed.to_owned()));
     }
     // Plain http only to this machine: the API key and the prompts
@@ -112,7 +118,7 @@ pub fn normalize_base_url(raw: &str) -> Result<String, LmStudioError> {
 /// leading `Bearer ` prefix).
 pub fn normalize_api_key(raw: &str) -> String {
     let trimmed = raw.trim();
-    if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("bearer ") {
+    if trimmed.len() >= 7 && trimmed.as_bytes()[..7].eq_ignore_ascii_case(b"bearer ") {
         trimmed[7..].trim().to_owned()
     } else {
         trimmed.to_owned()
@@ -139,17 +145,20 @@ fn build_client(base_url: &str, timeout: Duration) -> Result<reqwest::Client, Lm
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
+    let origin = reqwest::Url::parse(base_url).map_err(|e| LmStudioError::Unreachable(e.to_string()))?;
     let mut builder = reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(timeout)
-        // A redirect may not downgrade https to http (the key and the
-        // prompt would follow in clear), and redirects are few
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            let downgrade =
-                attempt.previous().last().is_some_and(|u| u.scheme() == "https") && attempt.url().scheme() != "https";
-            if downgrade {
-                attempt.error("refusing an https to http redirect")
+        // Refuse any redirect leaving the configured origin (scheme, host, port)
+        // so loopback-only HTTP cannot redirect off-host and prompts cannot be
+        // forwarded to another server.
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            let same_origin = attempt.url().scheme() == origin.scheme()
+                && attempt.url().host_str() == origin.host_str()
+                && attempt.url().port_or_known_default() == origin.port_or_known_default();
+            if !same_origin {
+                attempt.error("refusing cross-origin redirect")
             } else if attempt.previous().len() > 5 {
                 attempt.stop()
             } else {
@@ -855,6 +864,12 @@ mod tests {
         assert_eq!(normalize_api_key("   "), "");
         assert_eq!(normalize_base_url("http://127.0.0.1:11434/v1").unwrap(), OLLAMA_BASE_URL);
         assert_eq!(normalize_base_url("http://127.0.0.1:8080/v1/").unwrap(), LLAMA_CPP_BASE_URL);
+        // Non-ASCII UTF-8 inputs must not panic on byte-boundary checks, and query/fragment/userinfo are rejected.
+        assert_eq!(normalize_api_key("àààà"), "àààà");
+        assert!(normalize_base_url("http://127.0.0.1/éé").is_ok());
+        assert!(normalize_base_url("https://example.com?a=1").is_err());
+        assert!(normalize_base_url("https://example.com#frag").is_err());
+        assert!(normalize_base_url("https://user:pass@example.com").is_err());
     }
 
     #[test]

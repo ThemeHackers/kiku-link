@@ -29,9 +29,9 @@
 //! ended. The child's other data (GATT cache, classic keys) is its own
 //! (`<config>\assist-adapter\`).
 
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
@@ -269,10 +269,27 @@ fn line_of<T: Serialize>(msg: &T) -> Vec<u8> {
 
 // ---- The core's side ---------------------------------------------------
 
+const MAX_LINE_BYTES: usize = 1 << 20;
+const STDIN_QUEUE_MAX: usize = 64;
+
+fn read_bounded_line(reader: &mut impl BufRead, max_bytes: usize) -> Option<String> {
+    let mut buf = Vec::new();
+    let n = reader.take((max_bytes + 1) as u64).read_until(b'\n', &mut buf).ok()?;
+    if n == 0 || buf.len() > max_bytes {
+        return None;
+    }
+    while buf.last().is_some_and(|&b| b == b'\n' || b == b'\r') {
+        buf.pop();
+    }
+    String::from_utf8(buf).ok()
+}
+
 /// The child process with a broadcast's assistants
 struct Inner {
     process: Mutex<Option<Child>>,
-    stdin: Mutex<Option<ChildStdin>>,
+    /// Bounded queue feeding a dedicated stdin writer thread so `send` and
+    /// `signal_stop` never block on a full anonymous pipe while holding locks.
+    stdin_tx: Mutex<Option<mpsc::SyncSender<Vec<u8>>>>,
     /// Stop asked: the child is not started any more, or is told to stop
     stopping: AtomicBool,
     /// The child ended
@@ -282,18 +299,21 @@ struct Inner {
 }
 
 impl Inner {
-    /// One message to the child; false when it is not there
+    /// One message to the child; false when it is not there or its pipe queue is full
     fn send(&self, msg: &ToChild) -> bool {
-        let mut stdin = self.stdin.lock().unwrap_or_else(|e| e.into_inner());
-        match stdin.as_mut() {
-            Some(s) => s.write_all(&line_of(msg)).and_then(|_| s.flush()).is_ok(),
-            None => false,
-        }
+        let tx = self.stdin_tx.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        tx.is_some_and(|tx| tx.try_send(line_of(msg)).is_ok())
     }
 
     fn signal_stop(&self) {
         if !self.stopping.swap(true, Ordering::AcqRel) {
-            self.send(&ToChild::Stop);
+            self.send_stop_and_close_stdin();
+        }
+    }
+
+    fn send_stop_and_close_stdin(&self) {
+        if let Some(tx) = self.stdin_tx.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = tx.try_send(line_of(&ToChild::Stop));
         }
     }
 
@@ -337,6 +357,12 @@ impl Inner {
 /// The handle the core's [`Assistants`] keep
 struct ChildAssistants(Arc<Inner>);
 
+impl Drop for ChildAssistants {
+    fn drop(&mut self) {
+        self.0.signal_stop();
+    }
+}
+
 impl assist::Remote for ChildAssistants {
     fn signal_stop(&self) {
         self.0.signal_stop();
@@ -346,7 +372,7 @@ impl assist::Remote for ChildAssistants {
         self.0.signal_stop();
         self.0.wait();
         // Its input closed: a child still running sees the core gone
-        self.0.stdin.lock().unwrap_or_else(|e| e.into_inner()).take();
+        self.0.stdin_tx.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
 }
 
@@ -388,7 +414,7 @@ pub fn start_rear(
 fn new_inner(spec: &ChildSpec) -> Arc<Inner> {
     let inner = Arc::new(Inner {
         process: Mutex::new(None),
-        stdin: Mutex::new(None),
+        stdin_tx: Mutex::new(None),
         stopping: AtomicBool::new(false),
         ended: AtomicBool::new(false),
         adapter: match &spec.transport {
@@ -421,6 +447,7 @@ fn spawn(
     *OWN_ADAPTER.lock().unwrap_or_else(|e| e.into_inner()) = usb.clone();
     let spawned = std::thread::Builder::new().name("assist-child".into()).spawn(move || {
         if let Err(msg) = run_core_side(&spec, &starter, host, jobs, rear, rear_start, report, out.clone()) {
+            starter.signal_stop();
             out(&format!("Assistant: the second adapter did not open ({})", msg.key));
             report.fail("the assistant's adapter did not open");
             if let Some(start) = rear_start {
@@ -431,20 +458,10 @@ fn spawn(
         if let Some(start) = rear_start {
             crate::surround_rear::rear_ended(start);
         }
-        // Its process ended (or never started): the adapter is free, unless
-        // a newer broadcast's child took it. Polled, so that a stop that
-        // waits for it can still end it (Inner::wait)
-        loop {
-            let running = starter
-                .process
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_mut()
-                .is_some_and(|p| matches!(p.try_wait(), Ok(None)));
-            if !running {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
+        // Its process ended (or never started): wait up to EXIT_WAIT only when a
+        // child was actually spawned, then kill so an erroring/hung child cannot leak.
+        if starter.process.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            starter.wait();
         }
         starter.ended.store(true, Ordering::Release);
         let mut own = OWN_ADAPTER.lock().unwrap_or_else(|e| e.into_inner());
@@ -527,8 +544,23 @@ fn run_core_side(
             .name("assist-child-log".into())
             .spawn(move || crate::sink_child::relay_log_as(err, "assist adapter"));
     }
-    *inner.stdin.lock().unwrap_or_else(|e| e.into_inner()) = stdin;
+    if let Some(mut child_stdin) = stdin {
+        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(STDIN_QUEUE_MAX);
+        let _ = std::thread::Builder::new().name("assist-child-stdin".into()).spawn(move || {
+            for line in rx {
+                if child_stdin.write_all(&line).is_err() || child_stdin.flush().is_err() {
+                    break;
+                }
+            }
+        });
+        *inner.stdin_tx.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+    }
     *inner.process.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+    // Re-check stop after registering stdin_tx/process in case signal_stop() raced spawn().
+    if inner.stopping.load(Ordering::Acquire) {
+        inner.send_stop_and_close_stdin();
+        return Ok(());
+    }
     let Some(stdout) = stdout else {
         inner.signal_stop();
         return Err(Msg::new(UNAVAILABLE));
@@ -537,8 +569,8 @@ fn run_core_side(
     let (player_tx, player_rx) = mpsc::channel::<ForCore>();
     let reader = std::thread::Builder::new().name("assist-child".into()).spawn(move || {
         let mut ready = Some(ready_tx);
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
+        let mut reader = BufReader::new(stdout);
+        while let Some(line) = read_bounded_line(&mut reader, MAX_LINE_BYTES) {
             match serde_json::from_str::<FromChild>(&line) {
                 Ok(FromChild::Ready { error, args }) => {
                     let msg = error.map(|k| {
@@ -586,6 +618,7 @@ fn run_core_side(
             tracing::warn!("Auracast assistant: the second adapter did not open within {} s", READY_WAIT.as_secs());
             if let Some(p) = inner.process.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                 let _ = p.kill();
+                let _ = p.wait();
             }
             return Err(Msg::new(UNAVAILABLE));
         }
@@ -763,11 +796,11 @@ pub fn run_child(args: &[String]) -> i32 {
         host.shutdown();
         return 0;
     }
-    // The core's messages; the channel ends with its pipe
-    let (tx, rx) = mpsc::channel::<ToChild>();
+    // The core's messages; the channel ends with its pipe (bounded to prevent OOM if start stalls)
+    let (tx, rx) = mpsc::sync_channel::<ToChild>(STDIN_QUEUE_MAX);
     let _ = std::thread::Builder::new().name("assist-host-stdin".into()).spawn(move || {
-        for line in io::stdin().lock().lines() {
-            let Ok(line) = line else { break };
+        let mut stdin = io::stdin().lock();
+        while let Some(line) = read_bounded_line(&mut stdin, MAX_LINE_BYTES) {
             match serde_json::from_str::<ToChild>(&line) {
                 Ok(m) => {
                     if tx.send(m).is_err() {

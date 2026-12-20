@@ -1376,10 +1376,14 @@ impl HeadsetMode {
             && link.target == MicTarget::Test
             && let Some(target) = resolve_mic_output(self.mic_output.as_deref())
             && mic_conflict(&target, source).is_none()
-            && let Err(m) = link.change_output(target)
         {
-            self.held_off = true;
-            return self.leave(true, inner, host, a2dp, Some(m));
+            match link.change_output(target) {
+                Ok(()) => inner.voice_status(link.status()),
+                Err(m) => {
+                    self.held_off = true;
+                    return self.leave(true, inner, host, a2dp, Some(m));
+                }
+            }
         }
         if let Some(link) = self.link.as_mut() {
             link.summary();
@@ -1457,10 +1461,15 @@ impl HeadsetMode {
                 _ => true,
             };
             if reopen {
+                let output_or_mode_changed = c.mode != self.mode || c.mic_output != self.mic_output;
                 self.mode = c.mode;
                 self.mic_output = c.mic_output;
                 self.mic_auto_ignore = c.mic_auto_ignore.clone();
                 self.auto.set_ignore(c.mic_auto_ignore);
+                if output_or_mode_changed {
+                    self.auto.retarget();
+                    self.auto.recording = false;
+                }
                 return self.leave(true, inner, host, a2dp, None);
             }
         }

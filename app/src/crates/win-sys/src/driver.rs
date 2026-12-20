@@ -1996,7 +1996,7 @@ fn open(instance_id: &str) -> Result<(DevInfoSet, SP_DEVINFO_DATA), DriverError>
 /// Only USB devices: a guard against an instance ID of anything else
 /// (a PCI controller, a system device) reaching the install code
 fn require_usb(instance_id: &str) -> Result<(), DriverError> {
-    if instance_id.len() > 4 && instance_id[..4].eq_ignore_ascii_case("USB\\") {
+    if instance_id.len() > 4 && instance_id.as_bytes()[..4].eq_ignore_ascii_case(b"USB\\") {
         Ok(())
     } else {
         Err(DriverError::NotUsb(instance_id.to_string()))

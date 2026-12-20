@@ -389,15 +389,15 @@ macro_rules! wait_result {
 fn pin_factory_dll<C: RuntimeName>(what: &'static str) {
     static PINNED: OnceLock<Mutex<Vec<&'static str>>> = OnceLock::new();
     let list = PINNED.get_or_init(|| Mutex::new(Vec::new()));
-    {
-        let mut guard = list.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.contains(&what) {
-            return;
-        }
-        guard.push(what);
+    if list.lock().unwrap_or_else(|e| e.into_inner()).contains(&what) {
+        return;
     }
     let pinned = windows::core::factory::<C, IInspectable>().ok().and_then(|f| crate::com::pin_module_of(&f));
     if let Some(dll) = pinned {
+        let mut guard = list.lock().unwrap_or_else(|e| e.into_inner());
+        if !guard.contains(&what) {
+            guard.push(what);
+        }
         tracing::debug!("media_session: pinned {what} ({dll})");
     }
 }
@@ -405,14 +405,14 @@ fn pin_factory_dll<C: RuntimeName>(what: &'static str) {
 fn pin_object_dll<I: Interface>(what: &'static str, obj: &I) {
     static PINNED: OnceLock<Mutex<Vec<&'static str>>> = OnceLock::new();
     let list = PINNED.get_or_init(|| Mutex::new(Vec::new()));
-    {
-        let mut guard = list.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.contains(&what) {
-            return;
-        }
-        guard.push(what);
+    if list.lock().unwrap_or_else(|e| e.into_inner()).contains(&what) {
+        return;
     }
     if let Some(dll) = crate::com::pin_module_of(obj) {
+        let mut guard = list.lock().unwrap_or_else(|e| e.into_inner());
+        if !guard.contains(&what) {
+            guard.push(what);
+        }
         tracing::debug!("media_session: pinned {what} ({dll})");
     }
 }
@@ -430,7 +430,7 @@ fn name_from_aumid(aumid: &str) -> String {
     if let Some((_, file)) = s.rsplit_once(['\\', '/']) {
         s = file;
     }
-    if s.len() > 4 && s[s.len() - 4..].eq_ignore_ascii_case(".exe") {
+    if s.len() > 4 && s.as_bytes()[s.len() - 4..].eq_ignore_ascii_case(b".exe") {
         s = &s[..s.len() - 4];
     }
     if s.eq_ignore_ascii_case("SpotifyMusic") {
@@ -580,7 +580,7 @@ impl SessionCache {
 
 fn filetime_ticks_to_unix_ms(ticks: i64) -> Option<u64> {
     let ms = ticks.checked_div(TICKS_PER_MS)?;
-    u64::try_from(ms - UNIX_TO_1601_MS).ok()
+    u64::try_from(ms.checked_sub(UNIX_TO_1601_MS)?).ok()
 }
 
 fn read_now_playing(
@@ -630,8 +630,8 @@ fn read_now_playing(
             let start = tl.StartTime().ok().map(|t| t.Duration).unwrap_or(0);
             let end = tl.EndTime().ok().map(|t| t.Duration).unwrap_or(0);
             let pos = tl.Position().ok().map(|t| t.Duration).unwrap_or(0);
-            let dur_ms = if end > start { ((end - start) / TICKS_PER_MS).max(0) as u64 } else { 0 };
-            let pos_ms = ((pos - start).max(0) / TICKS_PER_MS) as u64;
+            let dur_ms = if end > start { (end.saturating_sub(start) / TICKS_PER_MS).max(0) as u64 } else { 0 };
+            let pos_ms = (pos.saturating_sub(start).max(0) / TICKS_PER_MS) as u64;
             let pos_ms = if dur_ms > 0 { pos_ms.min(dur_ms) } else { pos_ms };
             let at_ms = tl
                 .LastUpdatedTime()
@@ -723,7 +723,8 @@ fn seek_session(session: &GlobalSystemMediaTransportControlsSession, target_ms: 
     let Some(start) = session.GetTimelineProperties().and_then(|t| t.StartTime()).ok().map(|t| t.Duration) else {
         return false;
     };
-    let target_ticks = start.saturating_add((target_ms as i64).saturating_mul(TICKS_PER_MS));
+    let delta_ticks = i64::try_from(target_ms).unwrap_or(i64::MAX).saturating_mul(TICKS_PER_MS);
+    let target_ticks = start.saturating_add(delta_ticks);
     wait_result!(session.TryChangePlaybackPositionAsync(target_ticks)).unwrap_or(false)
 }
 

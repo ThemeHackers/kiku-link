@@ -512,7 +512,7 @@ impl BtHost {
 
     /// Disconnects one device (waits up to 3 s)
     pub fn le_disconnect(&self, device: LeDeviceId) {
-        if !self.le_on && !self.asha_on {
+        if !self.le_on && !self.asha_on && !self.le_gatt_on {
             return;
         }
         let ok = self.le_wait(DISCONNECT_TIMEOUT, false, move |ctx, done| ctx.disconnect_device(device, done));
@@ -1078,7 +1078,9 @@ impl BtHost {
         use super::gatt_client::{PROPERTY_INDICATE, PROPERTY_NOTIFY};
         let (tx, rx) = mpsc::channel();
         let out = Arc::new(Mutex::new(None::<u8>));
+        let registered = Arc::new(Mutex::new(None::<(u16, u64)>));
         let o = out.clone();
+        let reg = registered.clone();
         self.le_wait(RUN_TIMEOUT, false, move |ctx, done| {
             let Some((con, chr)) = ctx.device(device).filter(|d| d.connected()).and_then(|d| {
                 let chr = d.services.iter().flat_map(|s| s.chars.iter()).find(|c| c.value_handle == value_handle)?;
@@ -1087,7 +1089,8 @@ impl BtHost {
                 *o.lock().unwrap_or_else(|e| e.into_inner()) = Some(0x0A);
                 return done(false);
             };
-            ctx.gatt().watch(con, value_handle, tx.clone());
+            let watch_id = ctx.gatt().watch(con, value_handle, tx.clone());
+            *reg.lock().unwrap_or_else(|e| e.into_inner()) = Some((con, watch_id));
             let o = o.clone();
             let indications =
                 indicate_if_only && chr.properties & PROPERTY_NOTIFY == 0 && chr.properties & PROPERTY_INDICATE != 0;
@@ -1095,7 +1098,10 @@ impl BtHost {
                 con,
                 &chr,
                 indications,
-                Some(Box::new(move |_, status| {
+                Some(Box::new(move |ctx, status| {
+                    if status != 0 {
+                        ctx.gatt().unwatch(con, value_handle, watch_id);
+                    }
                     *o.lock().unwrap_or_else(|e| e.into_inner()) = Some(status);
                     done(status == 0);
                 })),
@@ -1104,7 +1110,12 @@ impl BtHost {
         match out.lock().unwrap_or_else(|e| e.into_inner()).take() {
             Some(0) => Ok(rx),
             Some(status) => Err(status),
-            None => Err(LE_NO_ANSWER),
+            None => {
+                if let Some((con, watch_id)) = registered.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    self.le_run(RUN_TIMEOUT, move |ctx| ctx.gatt().unwatch(con, value_handle, watch_id));
+                }
+                Err(LE_NO_ANSWER)
+            }
         }
     }
 

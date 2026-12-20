@@ -416,6 +416,10 @@ impl Limiter {
         if self.ceiling == 0.0 {
             return 1.0;
         }
+        if !self.env.is_finite() {
+            self.env = 0.0;
+        }
+        let peak = if peak.is_finite() { peak } else { self.ceiling };
         let k = if peak > self.env { self.attack } else { self.release };
         self.env += k * (peak - self.env);
         if self.env > self.ceiling { self.ceiling / self.env } else { 1.0 }
@@ -803,8 +807,13 @@ impl Width {
                 continue;
             }
             let (l, r) = (s[2 * p], s[2 * p + 1]);
+            let l = if l.is_finite() { l } else { 0.0 };
+            let r = if r.is_finite() { r } else { 0.0 };
             let (mid, side) = (0.5 * (l + r), 0.5 * (l - r));
             let low = &mut self.low[p];
+            if !low.is_finite() {
+                *low = 0.0;
+            }
             *low += self.a[p] * (side - *low);
             let side = self.w[p][0] * *low + self.w[p][1] * (side - *low);
             s[2 * p] = (mid + side) * self.gain[p];
@@ -1083,11 +1092,15 @@ impl Mixer {
     /// broadcast's volume (the level its speaker gets)
     pub fn limit(&mut self, s: &mut [f32; LANES]) {
         if self.limiter.ceiling > 0.0 {
-            let peak = s.iter().zip(&self.limited).filter(|(_, on)| **on).fold(0.0f32, |p, (x, _)| p.max(x.abs()));
+            let peak = s
+                .iter()
+                .zip(&self.limited)
+                .filter(|(_, on)| **on)
+                .fold(0.0f32, |p, (x, _)| if x.is_finite() { p.max(x.abs()) } else { p });
             let g = self.limiter.gain(peak);
             let c = self.limiter.ceiling;
             for (x, _) in s.iter_mut().zip(&self.limited).filter(|(_, on)| **on) {
-                *x = (*x * g).clamp(-c, c);
+                *x = if x.is_finite() { (*x * g).clamp(-c, c) } else { 0.0 };
             }
         }
     }
@@ -1156,6 +1169,7 @@ impl Mixer {
             b.reset();
         }
         self.width.low = [0.0; 2];
+        self.limiter.env = 0.0;
     }
 }
 

@@ -312,10 +312,12 @@ impl RearRun {
         }
         let config = wanted.config()?;
         tracing::info!("Auracast: the rear {} -> {}", self.rear.config.preset, config.preset.name);
-        self.rear.config = wanted.clone();
         self.audio.stop_now();
         match host.le_reconfigure_broadcast(config, &le_silence_set) {
-            Ok(s) => self.started = s,
+            Ok(s) => {
+                self.started = s;
+                self.rear.config = wanted.clone();
+            }
             Err(bt_host::LeReconfigureError::Refused(e)) => {
                 tracing::warn!("Auracast: the rear keeps its configuration: {e}");
             }
@@ -330,6 +332,7 @@ impl RearRun {
                 Ok(())
             }
             Err(e) => {
+                host.le_stop_broadcast();
                 self.ended = true;
                 Err(e)
             }

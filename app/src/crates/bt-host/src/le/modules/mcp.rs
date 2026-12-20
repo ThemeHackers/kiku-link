@@ -442,13 +442,26 @@ impl LeModule for McpModule {
 
     fn on_att_read(&mut self, _ctx: &mut LeCtx<'_>, read: &AttRead) -> Result<Vec<u8>, u8> {
         let r = self.read_value(read.con, read.handle, read.offset);
-        tracing::debug!(
-            "MCP: read 0x{:04X} offset {} by 0x{:04X}: {:02X?}",
-            read.handle,
-            read.offset,
-            read.con,
-            r.as_deref()
-        );
+        if read.handle == self.h.name || read.handle == self.h.title {
+            tracing::debug!(
+                "MCP: read 0x{:04X} offset {} by 0x{:04X}: {}",
+                read.handle,
+                read.offset,
+                read.con,
+                match &r {
+                    Ok(bytes) => format!("Ok({} bytes)", bytes.len()),
+                    Err(e) => format!("Err(0x{e:02X})"),
+                }
+            );
+        } else {
+            tracing::debug!(
+                "MCP: read 0x{:04X} offset {} by 0x{:04X}: {:02X?}",
+                read.handle,
+                read.offset,
+                read.con,
+                r.as_deref()
+            );
+        }
         r
     }
 
@@ -458,9 +471,10 @@ impl LeModule for McpModule {
         }
         // A receiver of the broadcast not let to control the player
         if let Some(addr) = ctx.silenced_peer(write.con) {
-            if write.handle == self.h.cp
-                && let Some(&op) = write.value.first()
-            {
+            if write.handle == self.h.cp {
+                let Some(&op) = write.value.first() else {
+                    return Err(ATT_ERROR_INVALID_ATTRIBUTE_VALUE_LENGTH);
+                };
                 use le_audio::mcp_model::{OP_PAUSE, OP_PLAY, STATE_PAUSED, STATE_PLAYING};
                 // Its own pause / play: shown to it alone, the player goes on
                 let own = match op {
@@ -484,12 +498,12 @@ impl LeModule for McpModule {
                     );
                     (self.reply_later)(write.con, op, RESULT_COMMAND_CANNOT_BE_COMPLETED);
                 }
+                return Ok(());
             }
-            return if write.handle == self.h.cp || write.handle == self.h.position {
-                Ok(())
-            } else {
-                Err(ATT_ERROR_WRITE_NOT_PERMITTED)
-            };
+            if write.handle == self.h.position {
+                return if write.value.len() == 4 { Ok(()) } else { Err(ATT_ERROR_INVALID_ATTRIBUTE_VALUE_LENGTH) };
+            }
+            return Err(ATT_ERROR_WRITE_NOT_PERMITTED);
         }
         // What a receiver of the broadcast asked: its row shows its pause
         if write.handle == self.h.cp

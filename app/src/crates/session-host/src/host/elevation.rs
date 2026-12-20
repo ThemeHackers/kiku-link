@@ -17,7 +17,6 @@
 //! service: what the core hands over is listed on [`Request`].
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -119,19 +118,17 @@ pub fn helper_path() -> PathBuf {
 /// elevated and writes its JSON there (link keys in plain text for the
 /// windows-keys flow), so a predictable name would let a same-user
 /// process pre-read it or plant a link for the helper to write through
-fn driver_out_path() -> PathBuf {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
+fn driver_out_path() -> Result<PathBuf, ElevatedError> {
     for _ in 0..16 {
         let Ok(hex) = win_sys::pipe_peer::random_hex(16) else { break };
         let path = std::env::temp_dir().join(format!("kikulink-driver-{hex}.json"));
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(_) => return path,
+            Ok(_) => return Ok(path),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(_) => break,
         }
     }
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("kikulink-driver-{}-{n}.json", std::process::id()))
+    Err(ElevatedError::Failed("cannot create a unique temporary output file for the driver helper".into()))
 }
 
 /// The driver helper about to run elevated must be ours: not a link,
@@ -160,7 +157,7 @@ impl ElevationHost for LocalHost {
     fn driver_helper(&self, args: &[String]) -> Result<HelperRun, ElevatedError> {
         let helper = helper_path();
         verify_driver_helper(&helper)?;
-        let out = driver_out_path();
+        let out = driver_out_path()?;
         let mut all: Vec<String> = args.to_vec();
         all.extend(["--out".to_string(), out.to_string_lossy().into_owned()]);
         let code = win_sys::elevation::run_elevated(&helper, &all)?;

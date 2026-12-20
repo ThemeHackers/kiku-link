@@ -37,7 +37,7 @@ Estes itens também precisam da opção correspondente ativada:
 
 ## Desenvolvedor {#developer}
 
-A tela **Desenvolvedor** serve para testar dispositivos e solucionar problemas. Algumas configurações da tela funcionam apenas com determinados dispositivos. A tela tem quatro guias: **Recursos**, **Transmissão**, **Registro de eventos** e **Depuração**. As configurações do adaptador ficam na página **Adaptadores**.
+A tela **Desenvolvedor** serve para testar dispositivos e solucionar problemas. Algumas configurações da tela funcionam apenas com determinados dispositivos. A tela tem cinco guias: **Recursos**, **Transmissão**, **Registro de eventos**, **Depuração** e **Verificar & Multi-Link**. As configurações do adaptador ficam na página **Adaptadores**.
 
 No modo de desenvolvedor, o menu também mostra a tela **Ferramentas**. Escolha as ferramentas que ela oferece em **Ferramentas > Escolher ferramentas**.
 

@@ -785,12 +785,13 @@ impl Broker {
                 io.guest(packet);
             }
             if ev == 0x05 {
+                let reason = packet.get(6).copied().unwrap_or(0);
                 self.restore_scan(io);
                 tracing::info!(
                     target: "shared_radio",
                     "Windows LE connection to {} ended, reason 0x{:02x}",
                     address_text(&self.peers[i].raw),
-                    packet[6]
+                    reason
                 );
                 self.peers[i].link_down();
                 io.links_changed(self.any_link());

@@ -136,9 +136,7 @@ fn restore_all_drivers(driver_exe: &Path, user_records: &[PathBuf], service_reco
         dirs.push(svc.to_path_buf());
     }
     if dirs.is_empty() {
-        let placeholder = std::env::temp_dir().join("kikulink-no-driver-records");
-        let placeholder_str = placeholder.to_string_lossy().into_owned();
-        let code = run_driver(driver_exe, &["restore", "--records", &placeholder_str, "--unrecorded"]);
+        let code = run_driver(driver_exe, &["restore", "--unrecorded"]);
         println!("restore unrecorded adapters: exit {code:?}");
         return;
     }

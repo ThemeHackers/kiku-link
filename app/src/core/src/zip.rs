@@ -130,7 +130,8 @@ fn put32(o: &mut Vec<u8>, v: u32) {
 /// The files of an archive held in memory: (name, contents), stored or
 /// deflated entries only, each checked against its CRC-32. Directory
 /// entries are left out. None for anything else (ZIP64, encryption, a
-/// broken archive).
+/// broken archive). Production callers must use [`read_within`] with a cap.
+#[cfg(test)]
 pub fn read_all(zip: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     read_within(zip, u64::MAX)
 }
@@ -145,41 +146,51 @@ pub fn read_within(zip: &[u8], max_bytes: u64) -> Option<Vec<(String, Vec<u8>)>>
     let eocd = (0..=zip.len().checked_sub(22)?).rev().take(22 + 0xFFFF).find(|&i| u32_at(i) == Some(0x0605_4b50))?;
     let count = usize::from(u16_at(eocd + 10)?);
     let mut at = u32_at(eocd + 16)? as usize;
-    let mut out = Vec::with_capacity(count);
+    let mut out = Vec::with_capacity(count.min(4096));
+    let mut seen = std::collections::HashSet::with_capacity(count.min(4096));
     for _ in 0..count {
         if u32_at(at)? != 0x0201_4b50 {
             return None;
         }
-        let flags = u16_at(at + 8)?;
-        let method = u16_at(at + 10)?;
-        let crc = u32_at(at + 16)?;
-        let packed = u32_at(at + 20)? as usize;
-        let size = u32_at(at + 24)? as usize;
-        unpacked += size as u64;
+        let flags = u16_at(at.checked_add(8)?)?;
+        let method = u16_at(at.checked_add(10)?)?;
+        let crc = u32_at(at.checked_add(16)?)?;
+        let packed = u32_at(at.checked_add(20)?)? as usize;
+        let size = u32_at(at.checked_add(24)?)? as usize;
+        unpacked = unpacked.checked_add(size as u64)?;
         if unpacked > max_bytes {
             return None;
         }
-        let name_len = usize::from(u16_at(at + 28)?);
-        let extra_len = usize::from(u16_at(at + 30)?);
-        let comment_len = usize::from(u16_at(at + 32)?);
-        let local = u32_at(at + 42)? as usize;
-        let name = String::from_utf8_lossy(zip.get(at + 46..at + 46 + name_len)?).into_owned();
-        at += 46 + name_len + extra_len + comment_len;
+        let name_len = usize::from(u16_at(at.checked_add(28)?)?);
+        let extra_len = usize::from(u16_at(at.checked_add(30)?)?);
+        let comment_len = usize::from(u16_at(at.checked_add(32)?)?);
+        let local = u32_at(at.checked_add(42)?)? as usize;
+        let name_start = at.checked_add(46)?;
+        let name_end = name_start.checked_add(name_len)?;
+        let name = String::from_utf8_lossy(zip.get(name_start..name_end)?).into_owned();
+        at = name_end.checked_add(extra_len)?.checked_add(comment_len)?;
         if flags & 1 != 0 {
             return None;
         }
         if name.ends_with('/') {
             continue;
         }
+        if !seen.insert(name.clone()) {
+            return None;
+        }
         if u32_at(local)? != 0x0403_4b50 {
             return None;
         }
-        let start = local + 30 + usize::from(u16_at(local + 26)?) + usize::from(u16_at(local + 28)?);
+        let local_name_len = usize::from(u16_at(local.checked_add(26)?)?);
+        let local_extra_len = usize::from(u16_at(local.checked_add(28)?)?);
+        let start = local.checked_add(30)?.checked_add(local_name_len)?.checked_add(local_extra_len)?;
         let body = zip.get(start..start.checked_add(packed)?)?;
         let data = match method {
             0 => body.to_vec(),
             8 => {
-                let mut data = Vec::with_capacity(size);
+                // Bound initial allocation against central-directory size spoofing (OOM DoS).
+                let init_cap = size.min(body.len().saturating_mul(4)).min(1 << 20);
+                let mut data = Vec::with_capacity(init_cap);
                 flate2::read::DeflateDecoder::new(body).take(size as u64 + 1).read_to_end(&mut data).ok()?;
                 data
             }
@@ -216,6 +227,24 @@ mod tests {
         bytes[40] ^= 0xFF;
         assert!(read_all(&bytes).is_none());
         assert!(read_all(b"").is_none());
+    }
+
+    #[test]
+    fn refuses_duplicate_entries_and_spoofed_uncompressed_size() {
+        let mut dup = ZipWriter::new((2026, 11, 11, 12, 0, 0));
+        dup.add("a.txt", b"first");
+        dup.add("a.txt", b"second");
+        assert!(read_all(&dup.finish()).is_none());
+
+        let mut z = ZipWriter::new((2026, 11, 11, 12, 0, 0));
+        z.add("a.txt", &b"hello hello hello hello".repeat(20));
+        let mut bytes = z.finish();
+        // Inflate central directory declared uncompressed size to 500 MiB;
+        // must fail cleanly without pre-allocating 500 MiB.
+        let cd_pos = bytes.windows(4).position(|w| w == [0x50, 0x4b, 0x01, 0x02]).unwrap();
+        let fake_size = (500u32 << 20).to_le_bytes();
+        bytes[cd_pos + 24..cd_pos + 28].copy_from_slice(&fake_size);
+        assert!(read_within(&bytes, 512 << 20).is_none());
     }
 
     /// The archive opens with Windows' own reader (tar.exe, bsdtar) and

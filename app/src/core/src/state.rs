@@ -1010,7 +1010,8 @@ fn hifi_cable(devices: &[audio_capture::DeviceInfo]) -> Option<&audio_capture::D
 /// radio settings, the receiver host, the PC audio link's role, PC sent to,
 /// address, port, microphone output and microphone (receiving lets paired PCs
 /// play into the headphones and take their microphone, sending takes this
-/// PC's audio off the machine).
+/// PC's audio off the machine), the GAIA tool's choices of equalizer and
+/// noise-control source.
 /// Not the adapter to use (or the Auracast adapter): a choice among the
 /// adapters an administrator already gave to KikuLink. Not developer
 /// mode's overrides of the codec and the stream ([`stream_only_dev`]):
@@ -1039,6 +1040,12 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.pc_link.port != base.pc_link.port
         || m.pc_link.mic_output != base.pc_link.mic_output
         || m.pc_link.mic != base.pc_link.mic
+        || m.gaia != base.gaia
+        || m.hid_host != base.hid_host
+        || m.auto_restore_driver != base.auto_restore_driver
+        || m.lm_studio_url != base.lm_studio_url
+        || m.lm_studio_model != base.lm_studio_model
+        || m.lm_studio_api_key != base.lm_studio_api_key
 }
 
 /// The settings of a reset (Settings > Reset settings, `settings.reset`):
@@ -1396,9 +1403,14 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.lm_studio_url = s.lm_studio_url.trim().to_string();
     c.lm_studio_model = s.lm_studio_model.trim().to_string();
     // The masked stand-in a service-mode snapshot showed a non-admin
-    // client means "unchanged": keep the stored key
+    // client means "unchanged": keep the stored key only if the endpoint URL
+    // did not change (never carry a stored key over to a different endpoint).
     c.lm_studio_api_key = if s.lm_studio_api_key.trim() == ipc::MASKED_LM_STUDIO_KEY {
-        c.lm_studio_api_key.clone()
+        if c.lm_studio_url.eq_ignore_ascii_case(&base.lm_studio_url) {
+            c.lm_studio_api_key.clone()
+        } else {
+            String::new()
+        }
     } else {
         s.lm_studio_api_key.trim().to_string()
     };
@@ -5024,8 +5036,9 @@ impl CoreState {
     /// now that was missing or invalid
     fn list_adapters(&self) -> (Vec<AdapterInfo>, bool) {
         let (_, s) = self.snapshot();
-        let (list, hung) =
-            adapter_infos(&self.config_dir(), &self.service.settings(), Some(&self.service.adapters_in_use()));
+        let mut in_use = self.service.adapters_in_use();
+        in_use.extend(self.workers.active_adapter_ids());
+        let (list, hung) = adapter_infos(&self.config_dir(), &self.service.settings(), Some(&in_use));
         let change = firmware_change(&s.adapter.adapters, &list);
         warn_invalid_firmware(&change.invalid);
         let le_audio = le_audio_now(self.service.le_audio_supported(), &list);
@@ -5411,6 +5424,44 @@ impl CoreState {
         Ok(())
     }
 
+    fn assist_adapter_in_use(id: &str, worker_adapters: &[String]) -> bool {
+        let id = id.trim();
+        !id.is_empty() && worker_adapters.iter().any(|w| w.trim().eq_ignore_ascii_case(id))
+    }
+
+    fn secondary_adapter_conflict(
+        id: &str,
+        primary_id: Option<&str>,
+        in_use: &[String],
+        auracast_id: &str,
+        assist_id: Option<&str>,
+    ) -> bool {
+        let matches = |other: &str| {
+            let other = other.trim();
+            !other.is_empty() && other.eq_ignore_ascii_case(id)
+        };
+        primary_id.is_some_and(matches)
+            || in_use.iter().any(|u| matches(u))
+            || matches(auracast_id)
+            || assist_id.is_some_and(matches)
+    }
+
+    /// [`Service::assist_child_spec`], withheld when a secondary stream
+    /// worker holds that USB adapter so the two processes never fight over it.
+    fn assist_child_spec(&self) -> Option<kikulink_core::assist_child::ChildSpec> {
+        let spec = self.service.assist_child_spec()?;
+        let worker_adapters = self.workers.active_adapter_ids();
+        if let kikulink_core::sink_child::ChildTransport::Usb(ref id) = spec.transport
+            && Self::assist_adapter_in_use(id, &worker_adapters)
+        {
+            tracing::warn!(
+                "Auracast assistant: its adapter is in use by a secondary stream, the assistants run on the broadcast's"
+            );
+            return None;
+        }
+        Some(spec)
+    }
+
     /// The rear of a 5.1 broadcast on two adapters and the adapter it goes
     /// on (the assistants'); None: one adapter's broadcast
     fn rear_apart(
@@ -5420,7 +5471,7 @@ impl CoreState {
         let le = req.le.as_ref()?;
         let config = kikulink_core::broadcast_config(le).ok()?;
         config.half(0)?;
-        let Some(spec) = self.service.assist_child_spec() else {
+        let Some(spec) = self.assist_child_spec() else {
             tracing::info!("Auracast: 5.1 on one adapter (no second adapter set for the assistant): two BIGs");
             return None;
         };
@@ -5502,7 +5553,7 @@ impl CoreState {
             return;
         }
         // On an adapter of their own when one is set (developer mode)
-        let started = match self.service.assist_child_spec().filter(|_| !jobs.is_empty()) {
+        let started = match self.assist_child_spec().filter(|_| !jobs.is_empty()) {
             Some(spec) => {
                 tracing::info!("Auracast assistant: on its own adapter");
                 kikulink_core::assist_child::start(spec, move || service.host(), jobs, out)
@@ -7066,7 +7117,19 @@ impl CoreState {
     // ---- Requests ----------------------------------------------------------
 
     /// One request; blocking work runs off the runtime's threads
+    #[cfg(test)]
     pub async fn handle(self: &Arc<Self>, method: Method) -> Result<Value, ErrorInfo> {
+        self.handle_with_caller(method, None).await
+    }
+
+    /// Dispatches an IPC request. When running in service mode, `service_elevated`
+    /// is `Some(caller.elevated)` so atomic handlers (like `SettingsSet`) can
+    /// re-verify admin-only changes inside `settings_tx()` without TOCTOU.
+    pub async fn handle_with_caller(
+        self: &Arc<Self>,
+        method: Method,
+        service_elevated: Option<bool>,
+    ) -> Result<Value, ErrorInfo> {
         let me = self.clone();
         let blocking = |f: BlockingJob| async move {
             tokio::task::spawn_blocking(move || f(&me))
@@ -7776,44 +7839,90 @@ impl CoreState {
             }
             Method::SettingsSet { settings } => {
                 blocking(Box::new(move |me| {
-                    let base = me.service.settings();
-                    let merged = merge_settings(&base, &settings);
-                    if autostart_changed(&base, &merged) {
-                        apply_autostart(merged.start_with_windows, merged.start_minimized).map_err(|e| {
+                    let non_admin = service_elevated == Some(false);
+                    let autostart_target = {
+                        let _tx = me.service.settings_tx();
+                        let base = me.service.settings();
+                        if non_admin && admin_settings_change(&base, &settings) {
+                            return Err(crate::rules::needs_admin());
+                        }
+                        let merged = merge_settings(&base, &settings);
+                        autostart_changed(&base, &merged).then_some((merged.start_with_windows, merged.start_minimized))
+                    };
+                    if let Some((start_with_windows, start_minimized)) = autostart_target {
+                        apply_autostart(start_with_windows, start_minimized).map_err(|e| {
                             tracing::warn!("start with Windows: {e}");
                             err("settings.autostart_failed", "error.autostart")
                         })?;
                     }
-                    let chip = chip_changed(&base, &merged);
-                    let hotkey_changed = base.hotkeys != merged.hotkeys;
-                    let le_toggled = base.le_audio() != merged.le_audio();
-                    let auto_toggled = base.auto_codec != merged.auto_codec;
-                    let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
-                    let developer_off = base.developer_codecs() && !merged.developer_codecs();
-                    let developer_toggled = base.debug_mode != merged.debug_mode;
-                    let measure_toggled = base.measurements() != merged.measurements();
-                    let tws_off = base.tws_mixer() && !merged.tws_mixer();
-                    let sync_toggled =
-                        base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
-                    let eq_changed = base.eq_enabled != merged.eq_enabled || base.eq_preset != merged.eq_preset;
-                    // A device's equalizers switched off or on: the stream's
-                    // as it should be now
-                    let eq_toggled = base.device_modes.iter().filter(|(_, m)| m.eq_off).map(|(a, _)| a).ne(merged
-                        .device_modes
-                        .iter()
-                        .filter(|(_, m)| m.eq_off)
-                        .map(|(a, _)| a));
-                    let proc_tuning_changed = base.process_priority != merged.process_priority
-                        || base.disable_power_throttling != merged.disable_power_throttling;
-                    let saved_prio = merged.process_priority;
-                    let saved_qos = merged.disable_power_throttling;
-                    {
-                        // Merged again into the settings as they are now:
-                        // another change may have been saved since `base`
+                    let (
+                        chip,
+                        hotkey_changed,
+                        le_toggled,
+                        auto_toggled,
+                        filter_toggled,
+                        developer_off,
+                        developer_toggled,
+                        measure_toggled,
+                        tws_off,
+                        sync_toggled,
+                        eq_changed,
+                        eq_toggled,
+                        proc_tuning_changed,
+                        saved_prio,
+                        saved_qos,
+                    ) = {
+                        // Re-read, re-check admin rules, compute side-effect diff
+                        // flags, and save under the same settings transaction so
+                        // concurrent updates cannot slip in between.
                         let _tx = me.service.settings_tx();
-                        let merged = merge_settings(&me.service.settings(), &settings);
+                        let base = me.service.settings();
+                        if non_admin && admin_settings_change(&base, &settings) {
+                            return Err(crate::rules::needs_admin());
+                        }
+                        let merged = merge_settings(&base, &settings);
+                        let chip = chip_changed(&base, &merged);
+                        let hotkey_changed = base.hotkeys != merged.hotkeys;
+                        let le_toggled = base.le_audio() != merged.le_audio();
+                        let auto_toggled = base.auto_codec != merged.auto_codec;
+                        let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
+                        let developer_off = base.developer_codecs() && !merged.developer_codecs();
+                        let developer_toggled = base.debug_mode != merged.debug_mode;
+                        let measure_toggled = base.measurements() != merged.measurements();
+                        let tws_off = base.tws_mixer() && !merged.tws_mixer();
+                        let sync_toggled =
+                            base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
+                        let eq_changed = base.eq_enabled != merged.eq_enabled || base.eq_preset != merged.eq_preset;
+                        // A device's equalizers switched off or on: the stream's
+                        // as it should be now
+                        let eq_toggled = base.device_modes.iter().filter(|(_, m)| m.eq_off).map(|(a, _)| a).ne(merged
+                            .device_modes
+                            .iter()
+                            .filter(|(_, m)| m.eq_off)
+                            .map(|(a, _)| a));
+                        let proc_tuning_changed = base.process_priority != merged.process_priority
+                            || base.disable_power_throttling != merged.disable_power_throttling;
+                        let saved_prio = merged.process_priority;
+                        let saved_qos = merged.disable_power_throttling;
                         me.save_settings(merged)?;
-                    }
+                        (
+                            chip,
+                            hotkey_changed,
+                            le_toggled,
+                            auto_toggled,
+                            filter_toggled,
+                            developer_off,
+                            developer_toggled,
+                            measure_toggled,
+                            tws_off,
+                            sync_toggled,
+                            eq_changed,
+                            eq_toggled,
+                            proc_tuning_changed,
+                            saved_prio,
+                            saved_qos,
+                        )
+                    };
                     if proc_tuning_changed {
                         crate::processes::apply_process_tuning(me, saved_prio, saved_qos);
                     }
@@ -8944,7 +9053,15 @@ impl CoreState {
                 } else {
                     snap.adapter.adapters.iter().find(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone())
                 };
-                if primary_id.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&id_trimmed)) {
+                let assist_id = settings.debug_mode.then_some(settings.auracast_assist_adapter_id.as_str());
+                let in_use = self.service.adapters_in_use();
+                if Self::secondary_adapter_conflict(
+                    &id_trimmed,
+                    primary_id.as_deref(),
+                    &in_use,
+                    &settings.auracast_adapter_id,
+                    assist_id,
+                ) {
                     return Err(err("secondary.busy_adapter", "error.secondary_busy_adapter"));
                 }
                 let (_, prof) = self.load_profile_for_start(&profile)?;
@@ -9008,10 +9125,15 @@ impl CoreState {
                 blocking(Box::new(move |me| Ok(json(&crate::processes::terminate_process(me, pid)?)))).await
             }
             Method::DevVerifyHardware => {
+                self.developer_only()?;
                 blocking(Box::new(|me| Ok(json(&crate::verify::run_hardware_verify(me))))).await
             }
-            Method::DevAfhBenchmarkStart => Ok(json(&self.afh_bench.start(self))),
+            Method::DevAfhBenchmarkStart => {
+                self.developer_only()?;
+                Ok(json(&self.afh_bench.start(self)))
+            }
             Method::DevAfhBenchmarkStop => {
+                self.developer_only()?;
                 self.afh_bench.stop_signal();
                 Ok(json(&self.afh_bench.status()))
             }
@@ -12772,5 +12894,37 @@ mod tests {
         assert_eq!(find_le_profile(&list, "", "BB:00:00:00:00:01", &sets).as_deref(), Some("Speaker | LE"));
         assert_eq!(find_le_profile(&list, "", "CC:00:00:00:00:01", &sets), None);
         assert_eq!(find_le_profile(&list, "", "DD:00:00:00:00:01", &sets), None);
+    }
+
+    #[test]
+    fn secondary_and_assist_adapter_conflicts_are_caught_both_ways() {
+        let in_use = vec!["USB\\LIVE_SINK".to_string()];
+        assert!(CoreState::secondary_adapter_conflict("usb\\primary", Some("USB\\PRIMARY"), &in_use, "", None));
+        assert!(CoreState::secondary_adapter_conflict("usb\\live_sink", None, &in_use, "", None));
+        assert!(CoreState::secondary_adapter_conflict("usb\\bcast", None, &[], " USB\\BCAST ", None));
+        assert!(CoreState::secondary_adapter_conflict("usb\\assist", None, &[], "", Some(" USB\\ASSIST ")));
+        assert!(!CoreState::secondary_adapter_conflict("USB\\FREE", Some("USB\\PRIMARY"), &in_use, "   ", Some("")));
+        assert!(!CoreState::secondary_adapter_conflict("USB\\FREE", None, &[], "USB\\BCAST", Some("USB\\ASSIST")));
+        let workers = vec!["USB\\SEC".to_string()];
+        assert!(CoreState::assist_adapter_in_use("usb\\sec", &workers));
+        assert!(!CoreState::assist_adapter_in_use("usb\\other", &workers));
+    }
+
+    #[test]
+    fn merge_settings_clears_masked_api_key_when_lm_studio_url_changes() {
+        let base = CoreSettings {
+            lm_studio_url: "https://trusted.local".into(),
+            lm_studio_api_key: "sk-real-secret".into(),
+            ..CoreSettings::default()
+        };
+        let mut same_url = test_ipc_settings(&base);
+        same_url.lm_studio_api_key = ipc::MASKED_LM_STUDIO_KEY.into();
+        let kept = merge_settings(&base, &same_url);
+        assert_eq!(kept.lm_studio_api_key, "sk-real-secret");
+
+        let mut other_url = same_url;
+        other_url.lm_studio_url = "https://other.example".into();
+        let cleared = merge_settings(&base, &other_url);
+        assert_eq!(cleared.lm_studio_api_key, "");
     }
 }

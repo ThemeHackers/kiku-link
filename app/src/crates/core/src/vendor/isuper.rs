@@ -712,30 +712,32 @@ fn find_advert(
         better_discovered(found, pick_advert(&tail, addr))
     };
     if hit.is_none() && log_miss && !paused {
-        let mut sorted: Vec<&LeScanResult> = tail.iter().collect();
-        sorted.sort_by_key(|a| std::cmp::Reverse(a.rssi));
-        let seen: Vec<String> = sorted
-            .into_iter()
-            .take(12)
-            .map(|r| {
-                let id = r.identity.map_or_else(String::new, |i| format!(",id={i}"));
-                let name = if r.name.is_empty() { String::new() } else { format!(",name={:?}", r.name) };
-                let uuids = if r.uuids16.is_empty() { String::new() } else { format!(",uuids={:04X?}", r.uuids16) };
-                let mfrs = mfr_summary(r);
-                let mfr = if mfrs.is_empty() { String::new() } else { format!(",mfr={mfrs:?}") };
-                format!(
-                    "{}(t={},conn={},rssi={}{}{}{}{})",
-                    r.addr, r.addr.addr_type, r.connectable, r.rssi, name, uuids, mfr, id
-                )
-            })
-            .collect();
         tracing::info!(
-            "iSUPER: no BLE match for {} in {} ms ({} advertiser(s), seen={:?})",
+            "iSUPER: no BLE match for {} in {} ms ({} advertiser(s))",
             bt_host::addr_str(&addr),
             window.as_millis(),
             tail.len(),
-            seen
         );
+        if tracing::enabled!(tracing::Level::TRACE) {
+            let mut sorted: Vec<&LeScanResult> = tail.iter().collect();
+            sorted.sort_by_key(|a| std::cmp::Reverse(a.rssi));
+            let seen: Vec<String> = sorted
+                .into_iter()
+                .take(12)
+                .map(|r| {
+                    let id = r.identity.map_or_else(String::new, |i| format!(",id={i}"));
+                    let name = if r.name.is_empty() { String::new() } else { format!(",name={:?}", r.name) };
+                    let uuids = if r.uuids16.is_empty() { String::new() } else { format!(",uuids={:04X?}", r.uuids16) };
+                    let mfrs = mfr_summary(r);
+                    let mfr = if mfrs.is_empty() { String::new() } else { format!(",mfr={mfrs:?}") };
+                    format!(
+                        "{}(t={},conn={},rssi={}{}{}{}{})",
+                        r.addr, r.addr.addr_type, r.connectable, r.rssi, name, uuids, mfr, id
+                    )
+                })
+                .collect();
+            tracing::trace!("iSUPER: nearby BLE advertisers seen={seen:?}");
+        }
     }
     hit
 }

@@ -37,7 +37,7 @@ Aşağıdakiler için ilgili ayarı da açmanız gerekir:
 
 ## Geliştirici {#developer}
 
-**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır. Ekranda dört sekme bulunur: **Özellikler**, **Akış**, **Günlük kaydı** ve **Hata ayıklama**. Bağdaştırıcı ayarları **Bağdaştırıcılar** sayfasındadır.
+**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır. Ekranda beş sekme bulunur: **Özellikler**, **Akış**, **Günlük kaydı**, **Hata ayıklama** ve **Doğrulama ve Çoklu Bağlantı**. Bağdaştırıcı ayarları **Bağdaştırıcılar** sayfasındadır.
 
 Geliştirici modunda menüde **Araçlar** ekranı da görünür. Bu ekranda hangi araçların bulunacağını **Araçlar > Araçları seçin** bölümünden belirleyebilirsiniz.
 

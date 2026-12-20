@@ -211,16 +211,27 @@ pub fn access(m: &Method) -> Access {
         | Method::MicTestPlay
         | Method::MicTestStatus
         | Method::MicTestEnd => Open,
-        // Only the device being streamed to, never the headset's own links
+        // Only the device being streamed to, never the headset's own links.
+        // Open in service mode, reviewed: a channel belongs to the calling
+        // connection (the one-shot elevated helper could not send on it), the
+        // passthrough reaches no system state, and the documented integration
+        // API serves tools running as the user without an administrator
         Method::RfcommOpen { .. } | Method::RfcommSend { .. } | Method::RfcommClose { .. } => Open,
-        // Vendor services of the LE devices connected, never KikuLink's own
+        // Vendor services of the LE devices connected, never KikuLink's own.
+        // Open for the same reason as rfcomm: a session belongs to the calling
+        // connection, only vendor services of the active device can be opened
+        // (SIG and KikuLink's own services are reserved), and a write is
+        // capped at 512 bytes
         Method::GattDevices
         | Method::GattOpen { .. }
         | Method::GattRead { .. }
         | Method::GattWrite { .. }
         | Method::GattSubscribe { .. }
         | Method::GattClose { .. } => Open,
-        // The headphones' own equalizer and noise control (developer mode)
+        // The headphones' own equalizer and noise control (developer mode).
+        // Open so a developer-mode session needs no prompt on every gaia.watch;
+        // gaia.rs checks developer mode and the GAIA feature at each setter,
+        // and settings.set needs an administrator to change those settings
         Method::GaiaWatch
         | Method::GaiaSetPreset { .. }
         | Method::GaiaSetGains { .. }
@@ -260,11 +271,11 @@ pub fn access(m: &Method) -> Access {
         // administrator's call; stopping or trimming volume is open
         Method::SecondaryStop { .. } | Method::SecondaryVolume { .. } => Open,
         Method::SecondaryStart { .. } | Method::SecondaryRestart { .. } => Admin,
-        // Developer verification runner & AFH A/B benchmark
-        Method::DevVerifyHardware
-        | Method::DevAfhBenchmarkStart
-        | Method::DevAfhBenchmarkStop
-        | Method::DevAfhBenchmarkStatus => Open,
+        // Developer verification runner & AFH A/B benchmark: starting or
+        // stopping the benchmark overrides the controller's AFH policy
+        // (admin-only in settings.set), so require an administrator.
+        Method::DevVerifyHardware | Method::DevAfhBenchmarkStatus => Open,
+        Method::DevAfhBenchmarkStart | Method::DevAfhBenchmarkStop => Admin,
         // App process inventory and lifecycle management
         Method::AppProcesses => Open,
         Method::AppRestartCore => NotInService,
@@ -569,6 +580,19 @@ mod tests {
         assert_eq!(access(&Method::AppCleanupOrphans), Access::Admin);
         assert_eq!(access(&Method::AppTerminateProcess { pid: 42 }), Access::Admin);
         assert_eq!(access(&Method::HidConnect { address: String::new() }), Access::Depends);
+        // Session-bound passthrough and the developer-mode GAIA tool stay
+        // Open; gaia.rs enforces developer mode and the GAIA feature
+        assert_eq!(access(&Method::RfcommSend { channel_id: 1, data: String::new() }), Access::Open);
+        assert_eq!(
+            access(&Method::GattWrite {
+                session_id: 1,
+                characteristic: String::new(),
+                data: String::new(),
+                without_response: false,
+            }),
+            Access::Open
+        );
+        assert_eq!(access(&Method::GaiaSetPreset { preset: 0 }), Access::Open);
     }
 
     #[test]

@@ -4974,22 +4974,26 @@ pub enum Method {
     #[serde(rename = "gaia.watch")]
     GaiaWatch,
     /// Chooses one of GaiaState::presets (its id) -> null; the state shows
-    /// it once the headphones confirm it. Errors: gaia.not_ready.
+    /// it once the headphones confirm it. Errors: developer.off (developer
+    /// mode or Features > GAIA off), gaia.not_ready.
     #[serde(rename = "gaia.set_preset")]
     GaiaSetPreset { preset: u8 },
     /// Sets the user bands, one gain per GaiaState::bands in tenths of a dB
-    /// (the user set is chosen first) -> null. Errors: gaia.not_ready.
+    /// (the user set is chosen first) -> null. Errors: developer.off,
+    /// gaia.not_ready.
     #[serde(rename = "gaia.set_gains")]
     GaiaSetGains { gains: Vec<i16> },
     /// Sets the user bands to one of GaiaState::user_presets (its index)
-    /// -> null. Errors: gaia.not_ready.
+    /// -> null. Errors: developer.off, gaia.not_ready.
     #[serde(rename = "gaia.set_user_preset")]
     GaiaSetUserPreset { index: u8 },
     /// Noise control: `mode` 1..=GaiaState::anc_modes, or None (Auto: the
-    /// headphones choose, nothing is sent) -> null. Errors: gaia.not_ready.
+    /// headphones choose, nothing is sent) -> null. Errors: developer.off,
+    /// gaia.not_ready.
     #[serde(rename = "gaia.set_anc_mode")]
     GaiaSetAncMode { mode: Option<u8> },
-    /// Noise cancelling on or off -> null. Errors: gaia.not_ready.
+    /// Noise cancelling on or off -> null. Errors: developer.off,
+    /// gaia.not_ready.
     #[serde(rename = "gaia.set_anc")]
     GaiaSetAnc { on: bool },
     /// Keyboards and mice through KikuLink (experimental, developer mode,

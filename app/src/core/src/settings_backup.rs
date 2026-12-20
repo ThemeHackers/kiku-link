@@ -84,12 +84,43 @@ struct Manifest {
 }
 
 /// A file name the backup may hold: letters, digits, `.`, `_`, `-`, not
-/// starting with a dot
+/// starting or ending with a dot, and not a Windows reserved device name.
 fn plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 128
-        && !name.starts_with('.')
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    if name.is_empty()
+        || name.len() > 128
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return false;
+    }
+    let stem = name.split('.').next().unwrap_or("");
+    let reserved = matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    !reserved
 }
 
 /// A keyboard's or mouse's file in devices/
@@ -246,6 +277,9 @@ pub struct Restore {
 
 /// Reads the backup at `path` and checks it
 pub fn inspect(path: &Path) -> Result<Restore, ErrorInfo> {
+    if win_sys::service_files::is_reparse_point(path).unwrap_or(true) {
+        return Err(invalid());
+    }
     let meta = std::fs::metadata(path).map_err(|_| invalid())?;
     if meta.len() > MAX_TOTAL {
         return Err(invalid());
@@ -281,6 +315,9 @@ pub fn read(data: &[u8]) -> Result<Restore, ErrorInfo> {
     for (name, mut content) in entries {
         if name == MANIFEST {
             continue;
+        }
+        if content.len() as u64 > MAX_FILE {
+            return Err(invalid());
         }
         let Some((dir, file)) = place(&name) else {
             ignored += 1;

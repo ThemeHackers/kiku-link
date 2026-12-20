@@ -423,6 +423,8 @@ impl Op {
     }
 }
 
+type WatcherEntry = (u64, Sender<Vec<u8>>);
+
 #[derive(Default)]
 struct Conn {
     queue: VecDeque<Op>,
@@ -433,7 +435,8 @@ struct Conn {
     listeners: HashMap<u16, Vec<GattNotify>>,
     /// Channels that receive a value's notifications (BtHost::le_watch);
     /// one whose receiver is gone is dropped at the next notification
-    watchers: HashMap<u16, Vec<Sender<Vec<u8>>>>,
+    watchers: HashMap<u16, Vec<WatcherEntry>>,
+    next_watch_id: u64,
 }
 
 /// The per-connection queue (in the LE core; reach it with `ctx.gatt()`)
@@ -492,10 +495,28 @@ impl GattClient {
     }
 
     /// Notifications / indications of `value_handle` on `con`, sent to
-    /// `tx` until its receiver is dropped or the connection goes down
-    pub fn watch(&mut self, con: u16, value_handle: u16, tx: Sender<Vec<u8>>) {
+    /// `tx` until unwatched, its receiver is dropped, or the connection goes down
+    pub fn watch(&mut self, con: u16, value_handle: u16, tx: Sender<Vec<u8>>) -> u64 {
         if let Some(c) = self.conns.get_mut(&con) {
-            c.watchers.entry(value_handle).or_default().push(tx);
+            c.next_watch_id = c.next_watch_id.wrapping_add(1).max(1);
+            let id = c.next_watch_id;
+            c.watchers.entry(value_handle).or_default().push((id, tx));
+            id
+        } else {
+            0
+        }
+    }
+
+    /// Removes a previously registered watcher by its token returned from [`Self::watch`]
+    pub fn unwatch(&mut self, con: u16, value_handle: u16, watch_id: u64) {
+        if watch_id == 0 {
+            return;
+        }
+        let Some(c) = self.conns.get_mut(&con) else { return };
+        let Some(w) = c.watchers.get_mut(&value_handle) else { return };
+        w.retain(|(id, _)| *id != watch_id);
+        if w.is_empty() {
+            c.watchers.remove(&value_handle);
         }
     }
 
@@ -504,7 +525,7 @@ impl GattClient {
     pub(crate) fn send_to_watchers(&mut self, con: u16, handle: u16, value: &[u8]) {
         let Some(c) = self.conns.get_mut(&con) else { return };
         let Some(w) = c.watchers.get_mut(&handle) else { return };
-        w.retain(|tx| tx.send(value.to_vec()).is_ok());
+        w.retain(|(_, tx)| tx.send(value.to_vec()).is_ok());
         if w.is_empty() {
             c.watchers.remove(&handle);
         }

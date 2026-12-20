@@ -963,6 +963,7 @@ impl<'a> LeCtx<'a> {
             o.encrypted = from.encrypted;
             o.pairing = from.pairing;
             o.pair_attempts = from.pair_attempts;
+            o.pair_refused = 0;
             o.secured = false;
             o.gatt_ready = false;
             o.ready = false;
@@ -1306,12 +1307,63 @@ impl<'a> LeCtx<'a> {
         }
         result.lock().unwrap_or_else(|e| e.into_inner()).id = Some(id.0);
         let target = self.connect_address(id, addr);
-        let Some(d) = self.device_mut(id) else { return };
-        if d.connected() && d.ready {
-            tracing::debug!("LE Audio: device {} already connected and ready (0x{:04X})", id.0, d.acl);
+        let existing = self
+            .device(id)
+            .map(|d| (d.connected(), d.ready, d.acl, d.bare, d.encrypted, d.identity_known, d.peer_addr, d.addr));
+        let Some((connected, ready, acl, was_bare, encrypted, identity_known, peer_addr, dev_addr)) = existing else {
+            return;
+        };
+        if connected && ready {
+            let needs_security = !open && !encrypted;
+            let needs_profiles = !bare && was_bare;
+            if needs_security || needs_profiles {
+                let has_keys = identity_known || self.has_bond(&peer_addr) || self.has_bond(&dev_addr);
+                if let Some(d) = self.device_mut(id) {
+                    if needs_profiles {
+                        d.bare = false;
+                    }
+                    if needs_security {
+                        d.secured = false;
+                    }
+                    d.gatt_ready = false;
+                    d.ready = false;
+                }
+                self.core.connect = Some(ConnectAttempt {
+                    device: id,
+                    target,
+                    result: result.clone(),
+                    done,
+                    error: String::new(),
+                    reason: 0,
+                    open,
+                    bare: if needs_profiles { false } else { was_bare },
+                    link,
+                    retries: 0,
+                    no_retry,
+                    keys_only,
+                    securing: needs_security && has_keys,
+                });
+                if needs_profiles {
+                    self.each_module_for(id, |m, ctx| m.on_connected(ctx, id));
+                }
+                if needs_security {
+                    tracing::info!("LE Audio: device {} upgrading open link 0x{acl:04X} to encrypted", id.0);
+                    self.hid_pairing_io(id);
+                    self.stack.sm_request_pairing(acl);
+                } else {
+                    tracing::info!("LE Audio: device {} upgrading bare link 0x{acl:04X} to full profiles", id.0);
+                    if encrypted {
+                        self.each_module_for(id, |m, ctx| m.on_encrypted(ctx, id));
+                    }
+                    self.discover(id, acl, None);
+                }
+                return;
+            }
+            tracing::debug!("LE Audio: device {} already connected and ready (0x{acl:04X})", id.0);
             done(true);
             return;
         }
+        let Some(d) = self.device_mut(id) else { return };
         let in_progress = d.connected();
         tracing::debug!(
             "LE Audio: device {} connect: target {target}, link {} (acl 0x{:04X}, encrypted {}, secured {})",

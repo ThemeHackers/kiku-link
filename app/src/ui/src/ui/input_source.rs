@@ -320,7 +320,6 @@ impl InputSource {
 impl Render for InputSource {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(v) = self.view(cx) else { return div() };
-        let Some(settings) = self.core.read(cx).snap().map(|s| s.settings.clone()) else { return div() };
         let busy = self.busy.read(cx).0;
         let off = v.mode == HeadsetMode::Off;
         // What is wrong with the device chosen: it in red, why as its
@@ -385,13 +384,12 @@ impl Render for InputSource {
                         cx.listener(|this, m: &HeadsetMode, _, cx| this.choose_mode(*m, cx)),
                     ))
                     // Windows' default input while connected, beside the
-                    // device that becomes it (developer mode; on for
-                    // everyone else)
-                    .when(app::devices_switch_shown(Some(&settings)), |d| {
+                    // device that becomes it
+                    .child({
                         let on = v.shown.mic_default_input;
                         let is_default = self.props.devices.iter().any(|x| x.id == v.chosen && x.capture_is_default);
                         let streaming = self.core.read(cx).snap().is_some_and(|s| streaming_here(s, &v.entry.address));
-                        d.child(default_switch(
+                        default_switch(
                             "mic-default-input",
                             default_state(is_default, on, streaming),
                             on,
@@ -401,7 +399,7 @@ impl Render for InputSource {
                                 let on = *on;
                                 this.save(move |p| p.mic_default_input = on, cx).detach();
                             }),
-                        ))
+                        )
                     }),
             );
         // Auto's ignore list: applications whose recording never counts

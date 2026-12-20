@@ -37,7 +37,7 @@ Für Folgendes muss zusätzlich ein eigener Schalter eingeschaltet sein:
 
 ## Entwickler {#developer}
 
-Die Seite **Entwickler** dient zum Testen von Geräten und zur Fehlersuche. Manche ihrer Einstellungen funktionieren nur mit bestimmten Geräten. Die Seite hat vier Registerkarten: **Funktionen**, **Stream**, **Protokollierung** und **Debug**. Die Adaptereinstellungen finden Sie auf der Seite **Adapter**.
+Die Seite **Entwickler** dient zum Testen von Geräten und zur Fehlersuche. Manche ihrer Einstellungen funktionieren nur mit bestimmten Geräten. Die Seite hat fünf Registerkarten: **Funktionen**, **Stream**, **Protokollierung**, **Debug** und **Prüfung & Multi-Link**. Die Adaptereinstellungen finden Sie auf der Seite **Adapter**.
 
 Im Entwicklermodus zeigt das Menü außerdem die Seite **Tools**. Welche Tools sie anbietet, wählen Sie unter **Tools > Tools auswählen**.
 

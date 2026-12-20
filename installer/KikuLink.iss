@@ -1009,7 +1009,8 @@ begin
     Result := ExpandConstant('{userappdata}\KikuLink');
 end;
 
-{ '"C:\...\unins000.exe" /x' -> 'C:\...\unins000.exe' }
+{ '"C:\...\unins000.exe" /x' -> 'C:\...\unins000.exe',
+  'C:\Program Files\...\unins000.exe /SILENT' -> 'C:\Program Files\...\unins000.exe' }
 function UnquotedPath(S: String): String;
 var
   P: Integer;
@@ -1020,6 +1021,12 @@ begin
     P := Pos('"', S);
     if P > 0 then
       S := Copy(S, 1, P - 1);
+  end else begin
+    P := Pos('.exe ', Lowercase(S));
+    if P = 0 then
+      P := Pos('.exe' + #9, Lowercase(S));
+    if P > 0 then
+      S := Copy(S, 1, P + 3);
   end;
   Result := S;
 end;
@@ -1878,8 +1885,8 @@ begin
   if not RegGetSubkeyNames(Root, RenderKey, Outputs) then
     Exit;
   for I := 0 to GetArrayLength(Outputs) - 1 do
-    if RegQueryDWordValue(Root, RenderKey + '' + Outputs[I], 'DeviceState', State) and ((State and $F) = 1) and
-       RegQueryStringValue(Root, RenderKey + '' + Outputs[I] + '\Properties', DeviceNameValue, Name) and
+    if RegQueryDWordValue(Root, RenderKey + '\' + Outputs[I], 'DeviceState', State) and ((State and $F) = 1) and
+       RegQueryStringValue(Root, RenderKey + '\' + Outputs[I] + '\Properties', DeviceNameValue, Name) and
        (Pos(Want, Lowercase(Name)) > 0) then begin
       Result := True;
       Exit;

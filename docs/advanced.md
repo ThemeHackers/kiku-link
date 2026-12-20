@@ -37,7 +37,7 @@ The following also need their own switch:
 
 ## Developer {#developer}
 
-The **Developer** screen is for testing devices and troubleshooting. Some of its settings work only with certain devices. The screen has four tabs: **Features**, **Stream**, **Logging** and **Debug**. The adapter settings are on the **Adapters** page.
+The **Developer** screen is for testing devices and troubleshooting. Some of its settings work only with certain devices. The screen has five tabs: **Features**, **Stream**, **Logging**, **Debug** and **Verify & Multi-Link**. The adapter settings are on the **Adapters** page.
 
 In developer mode, the menu also shows the **Tools** screen. Choose the tools it offers under **Tools > Choose tools**.
 

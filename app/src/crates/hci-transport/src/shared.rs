@@ -13,7 +13,7 @@ mod broker;
 mod usbip;
 mod vhci;
 
-use std::net::TcpListener;
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, Weak};
@@ -276,6 +276,7 @@ pub struct SharedRadio {
     /// MediaTek modules under their maker's VID ([`UsbSelector::mediatek`])
     mediatek: Vec<(u16, u16)>,
     core: Option<Arc<Mutex<Core>>>,
+    active_out: Arc<Mutex<Option<TcpStream>>>,
     threads: Vec<JoinHandle<()>>,
     stop: Arc<AtomicBool>,
     /// The H4 packet being sent (reused)
@@ -290,6 +291,7 @@ impl SharedRadio {
             on_status,
             mediatek: Vec::new(),
             core: None,
+            active_out: Arc::new(Mutex::new(None)),
             threads: Vec::new(),
             stop: Arc::new(AtomicBool::new(false)),
             packet: Vec::new(),
@@ -394,6 +396,10 @@ impl HciBackend for SharedRadio {
         } else {
             None
         };
+        // Unblock any in-flight write_all inside run_radio before joining threads.
+        if let Some(stream) = lock(&self.active_out).take() {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
         for t in self.threads.drain(..) {
             let _ = t.join();
         }
@@ -454,13 +460,14 @@ impl SharedRadio {
             c.wires.addressed.clone()
         };
         status.update(|s| s.state = SharedRadioState::Waiting);
-        let stop = self.stop.clone();
-        self.threads.push(thread::spawn(move || usbip::serve(listener, tx, stop)));
-        let (radio_core, radio_status) = (Arc::downgrade(core), status.clone());
-        self.threads.push(thread::spawn(move || run_radio(rx, radio_core, radio_status)));
+        let attaching = Arc::new(AtomicBool::new(false));
+        let (stop, serve_attaching) = (self.stop.clone(), attaching.clone());
+        self.threads.push(thread::spawn(move || usbip::serve(listener, tx, stop, serve_attaching)));
+        let (radio_core, radio_status, active_out) = (Arc::downgrade(core), status.clone(), self.active_out.clone());
+        self.threads.push(thread::spawn(move || run_radio(rx, radio_core, radio_status, active_out)));
         let (stop, status) = (self.stop.clone(), status.clone());
         self.threads.push(thread::spawn(move || {
-            if let Err(e) = usbip::attach(exe, port, || addressed.load(Ordering::Acquire), &stop) {
+            if let Err(e) = usbip::attach(exe, port, || addressed.load(Ordering::Acquire), &stop, &attaching) {
                 tracing::warn!(target: "shared_radio", "{e}");
                 status.update(|s| {
                     s.state = SharedRadioState::Stopped;
@@ -505,12 +512,18 @@ impl SharedRadio {
 
 /// Windows' virtual controller, until the radio closes: Windows' requests,
 /// and what the broker has for Windows
-fn run_radio(rx: Receiver<ToRadio>, core: Weak<Mutex<Core>>, status: Arc<StatusCell>) {
+fn run_radio(
+    rx: Receiver<ToRadio>,
+    core: Weak<Mutex<Core>>,
+    status: Arc<StatusCell>,
+    active_out: Arc<Mutex<Option<TcpStream>>>,
+) {
     let mut radio: Radio<std::net::TcpStream> = Radio::default();
     for m in rx {
         let done = match m {
             ToRadio::Stop => break,
             ToRadio::Attached(stream) => {
+                *lock(&active_out) = stream.try_clone().ok();
                 radio.attach(stream);
                 status.update(|s| {
                     if s.state == SharedRadioState::Waiting {
@@ -520,6 +533,7 @@ fn run_radio(rx: Receiver<ToRadio>, core: Weak<Mutex<Core>>, status: Arc<StatusC
                 Ok(())
             }
             ToRadio::Detached => {
+                lock(&active_out).take();
                 radio.close();
                 if let Some(core) = core.upgrade() {
                     let mut c = lock(&core);

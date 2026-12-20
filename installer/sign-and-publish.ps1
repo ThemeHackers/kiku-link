@@ -226,19 +226,23 @@ if ($Import) {
 Assert-True (Test-Path -LiteralPath $keyDpapi -PathType Leaf) "No stored key: put the pair in $stateDir and run 'pwsh installer/sign-and-publish.ps1 -Import' once"
 Assert-True (Test-Path -LiteralPath $PubFile -PathType Leaf) "Missing $PubFile (KIKULINK_UPDATER_PUBKEY): put it back or pass -PubFile"
 
+$env:KIKULINK_UPDATER_PUBKEY = $PubFile
 $env:TAURI_SIGNING_PRIVATE_KEY = Read-Dpapi $keyDpapi
 [Environment]::SetEnvironmentVariable('TAURI_SIGNING_PRIVATE_KEY_PATH', $null)
-if (Test-Path -LiteralPath $pwDpapi -PathType Leaf) {
-    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Dpapi $pwDpapi
-} else {
-    Assert-True (Test-Path -LiteralPath $pwNone -PathType Leaf) "Neither $pwDpapi nor $pwNone exists: run -Import again"
-    Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
-}
-$env:KIKULINK_UPDATER_PUBKEY = $PubFile
+try {
+    if (Test-Path -LiteralPath $pwDpapi -PathType Leaf) {
+        $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Dpapi $pwDpapi
+    } else {
+        Assert-True (Test-Path -LiteralPath $pwNone -PathType Leaf) "Neither $pwDpapi nor $pwNone exists: run -Import again"
+        Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+    }
 
-Write-Host "`n==> Build KikuLink $version | $Arch" -ForegroundColor Cyan
-Write-Host "Output: $OutDir"
-& (Join-Path $PSScriptRoot 'build-release.ps1') -Arch $Arch -OutDir $OutDir -Repo $repoName
+    Write-Host "`n==> Build KikuLink $version | $Arch" -ForegroundColor Cyan
+    Write-Host "Output: $OutDir"
+    & (Join-Path $PSScriptRoot 'build-release.ps1') -Arch $Arch -OutDir $OutDir -Repo $repoName
+} finally {
+    Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+}
 
 $manifestPath = Join-Path $OutDir 'latest.json'
 Assert-True (Test-Path -LiteralPath $manifestPath -PathType Leaf) "No ${manifestPath}: the build was not signed (check the key password)"

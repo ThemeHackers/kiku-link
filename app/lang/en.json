@@ -2284,7 +2284,7 @@
   "ui.settings.reset_all_done": "Every setting is back to its default.",
   "error.hotkey_register": "Could not register shortcut key %s (already in use or invalid).",
   "ui.devices.auto_connect_paired": "Reconnect to paired headphones automatically",
-  "ui.devices.auto_connect_paired_hint": "When the headphones disconnect but stay paired, KikuLink pages them again instead of only waiting. Off by default.",
+  "ui.devices.auto_connect_paired_hint": "After power-off while paired, KikuLink pages them instead of only waiting. Separate from out-of-range retries.",
   "ui.devices.fallback_output": "When the headphones disconnect, play on",
   "ui.devices.fallback_output_hint": "KikuLink makes this Windows' default output when the headphones disconnect. One picked meanwhile stays.",
   "ui.devices.fallback_none": "Nothing (leave Windows as it is)",

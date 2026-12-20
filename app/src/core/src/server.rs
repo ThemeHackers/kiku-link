@@ -376,6 +376,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                         let (state, tx) = (state.clone(), resp_tx.clone());
                         let client = client.clone();
                         let ticket = caller.as_ref().and_then(|c| c.ticket.clone());
+                        let service_elevated = caller.as_ref().map(|c| c.elevated);
                         tokio::spawn(async move {
                             let _permit = permit;
                             let method = method_name(&call);
@@ -385,7 +386,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                             // diagnostics bundle made from it)
                             tracing::trace!("IPC: {client} #{id} {method} called");
                             let started = std::time::Instant::now();
-                            let mut r = state.handle(call).await;
+                            let mut r = state.handle_with_caller(call, service_elevated).await;
                             if mask_secrets && let Ok(v) = &mut r {
                                 mask_response(v);
                             }

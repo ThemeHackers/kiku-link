@@ -67,7 +67,9 @@ fn is_allowed_manifest_url(manifest_url: &str) -> bool {
     let Some(tag) = rest.strip_suffix("/latest.json") else {
         return false;
     };
-    !tag.is_empty() && !tag.contains('/') && !tag.contains("..") && !tag.contains('?') && !tag.contains('#')
+    !tag.is_empty()
+        && !tag.contains("..")
+        && tag.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
 }
 
 /// The installer's origin is the manifest's (scheme, host and port)

@@ -1090,7 +1090,9 @@ fn protect_api_key(plain: &str) -> String {
     if trimmed.is_empty() {
         return String::new();
     }
-    if trimmed.starts_with(DPAPI_KEY_PREFIX) {
+    if let Some(hex) = trimmed.strip_prefix(DPAPI_KEY_PREFIX)
+        && decode_hex(hex).is_some_and(|blob| win_sys::dpapi::unprotect(&blob).is_ok())
+    {
         return trimmed.to_owned();
     }
     match win_sys::dpapi::protect(trimmed.as_bytes()) {
@@ -1404,12 +1406,6 @@ impl Settings {
         self.mute_output && self.volume_mixer
     }
 
-    /// A profile's "Set as Windows default output/input while connected"
-    /// in force (promoted to regular settings; respects the stored choice)
-    pub fn default_device_switch(&self, stored: bool) -> bool {
-        stored
-    }
-
     /// The pages for headphones out of range in force: as set in developer
     /// mode, [`AwayReconnect::Standard`] for everyone else (a page takes
     /// headphones from a phone they went to meanwhile)
@@ -1655,16 +1651,11 @@ mod tests {
     }
 
     #[test]
-    fn default_device_switch_and_mixer_mute_respect_stored_for_all_users() {
-        let mut s = Settings::default();
-        assert!(!s.default_device_switch(false));
-        assert!(s.default_device_switch(true));
-        s.volume_mixer = true;
-        s.mute_output = true;
+    fn mixer_mute_respects_stored_for_all_users() {
+        let mut s = Settings { volume_mixer: true, mute_output: true, ..Settings::default() };
         assert!(s.mutes_output());
         s.debug_mode = true;
         assert!(s.mutes_output());
-        assert!(!s.default_device_switch(false));
     }
 
     #[test]

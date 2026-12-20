@@ -7,7 +7,7 @@ use std::net::Ipv4Addr;
 
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
-    GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL,
+    GetExtendedTcpTable, MIB_TCP_STATE_ESTAB, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL,
 };
 
 /// The System process: the owner of sockets drivers open in kernel mode
@@ -26,7 +26,8 @@ pub fn loopback_client_pid(server_port: u16, client_port: u16) -> Option<u32> {
     tcp_table()?
         .into_iter()
         .find(|r| {
-            r.dwLocalAddr == loopback
+            r.dwState == MIB_TCP_STATE_ESTAB.0 as u32
+                && r.dwLocalAddr == loopback
                 && r.dwRemoteAddr == loopback
                 && port(r.dwLocalPort) == client_port
                 && port(r.dwRemotePort) == server_port
