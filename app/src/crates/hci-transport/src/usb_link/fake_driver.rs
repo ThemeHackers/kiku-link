@@ -1,4 +1,4 @@
-//! BlueCaster's driver in memory (tests): a [`DriverPort`] that answers the
+//! KikuLink's driver in memory (tests): a [`DriverPort`] that answers the
 //! driver-proto IOCTLs the way the kernel driver does, checks every request
 //! with driver-proto's own rules, and plays the adapters of
 //! [`super::fake`] with the same [`FakeState`], so the transport scenarios

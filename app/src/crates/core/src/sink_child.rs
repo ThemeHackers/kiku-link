@@ -690,7 +690,7 @@ fn start_host(opts: &ChildArgs) -> Result<BtHost, Msg> {
         ChildTransport::Tcp(addr) => TransportConfig::Tcp(addr.clone()),
         ChildTransport::Usb(id) => {
             // The main settings' own-driver switch: an adapter on
-            // BlueCaster's own driver is this tool's only while it is on
+            // KikuLink's own driver is this tool's only while it is on
             let saved = crate::settings::Settings::load(&opts.config);
             settings.debug_mode = saved.debug_mode;
             settings.own_driver = saved.own_driver;
@@ -717,7 +717,7 @@ fn start_host(opts: &ChildArgs) -> Result<BtHost, Msg> {
     }
 }
 
-/// The adapter is there, on WinUSB (or BlueCaster's own driver while
+/// The adapter is there, on WinUSB (or KikuLink's own driver while
 /// `own_driver` is on), and no other program has it. Its instance ID is not
 /// logged (it holds the serial number or address).
 pub(crate) fn check_adapter(id: &str, own_driver: bool) -> Result<(), Msg> {

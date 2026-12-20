@@ -8,8 +8,8 @@
 //!
 //! - [`winusb::WinUsbLink`]: the adapter on WinUSB, through `nusb` and
 //!   win-sys (isochronous pipes, raw control transfers)
-//! - [`driver::DriverLink`]: the adapter on BlueCaster's own driver
-//!   (`BlueCasterUsb`), through the IOCTLs of the driver-proto crate
+//! - [`driver::DriverLink`]: the adapter on KikuLink's own driver
+//!   (`KikuLinkUsb`), through the IOCTLs of the driver-proto crate
 //!
 //! The method list of [`UsbLink`], [`LinkDevice`], [`LinkInterface`],
 //! [`LinkPipe`], [`IsochInStream`] and [`IsochOutStream`] is every USB
@@ -48,14 +48,14 @@ pub enum LinkMethod {
     /// The adapter is on WinUSB
     #[default]
     WinUsb,
-    /// The adapter is on BlueCaster's own driver
+    /// The adapter is on KikuLink's own driver
     Driver,
 }
 
 /// Why a link cannot be used at all
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unavailable {
-    /// BlueCaster's driver is not installed on this PC
+    /// KikuLink's driver is not installed on this PC
     NotInstalled,
     /// Windows could not be asked whether it is (the error)
     Unknown(String),
@@ -64,8 +64,8 @@ pub enum Unavailable {
 impl std::fmt::Display for Unavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Unavailable::NotInstalled => f.write_str("the BlueCaster driver is not installed"),
-            Unavailable::Unknown(e) => write!(f, "cannot tell whether the BlueCaster driver is installed: {e}"),
+            Unavailable::NotInstalled => f.write_str("the KikuLink driver is not installed"),
+            Unavailable::Unknown(e) => write!(f, "cannot tell whether the KikuLink driver is installed: {e}"),
         }
     }
 }

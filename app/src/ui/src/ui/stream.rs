@@ -1835,7 +1835,7 @@ pub fn winusb_dialog(
 /// The dialog closes however it ended
 fn winusb_go(a: AdapterInfo, mode: WinusbMode, on_close: OnWinusbClose, cx: &mut App) -> Task<bool> {
     let id = a.instance_id.clone();
-    // WinUSB, or BlueCaster's own driver once developer mode has it on
+    // WinUSB, or KikuLink's own driver once developer mode has it on
     let method = ui_model::view::adapter::assign_method(app::core(cx).read(cx).snap().map(|s| &s.settings));
     let assign = (mode == WinusbMode::Assign)
         .then(|| app::request::<Vec<AdapterInfo>>(ui_model::view::adapter::assign_request(&id, method), cx));

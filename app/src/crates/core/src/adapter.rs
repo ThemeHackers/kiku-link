@@ -195,7 +195,7 @@ fn hidden_by_filter(d: &UsbDevice, realtek: bool) -> Option<&'static str> {
     if d.says_bluetooth() || realtek || known_adapter_id(d.vid, d.pid) {
         return None;
     }
-    if d.driver_kind.is_bluecaster() && d.other_class() {
+    if d.driver_kind.is_kikulink() && d.other_class() {
         return Some("on WinUSB, but its class is not a Bluetooth adapter's");
     }
     if d.vendor_function() {
@@ -290,10 +290,10 @@ fn firmware_adapter(config: &HostConfig, detected: &[&Adapter]) -> Option<(u16, 
     }
 }
 
-/// A stack can open the adapter: it is on WinUSB, or on BlueCaster's own
+/// A stack can open the adapter: it is on WinUSB, or on KikuLink's own
 /// driver while that is turned on (Settings::own_driver, developer mode).
 /// One on the own driver while it is off stays listed, bound to
-/// BlueCaster: the Adapters page offers its restore, and a start that
+/// KikuLink: the Adapters page offers its restore, and a start that
 /// finds only it says why (adapter_health).
 pub fn usable(a: &Adapter, own_driver: bool) -> bool {
     match a.device.driver_kind {
@@ -402,7 +402,7 @@ pub fn shared_radio_link(id: &str, filter: bool, own_driver: bool) -> Option<Lin
 }
 
 /// The link of the adapter of those USB IDs the shared transport opens: a
-/// free one before one in use, one on WinUSB before one on BlueCaster's own
+/// free one before one in use, one on WinUSB before one on KikuLink's own
 /// driver (two adapters of one model cannot be told apart by their IDs;
 /// WinUSB comes first, as before the own driver existed). The own driver
 /// counts only while it is on (`own_driver`, [`usable`]). None: every
@@ -450,7 +450,7 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     // adapter's own driver package, read now (the loader never waits)
     if let TransportConfig::SharedRadio { adapter, link, .. } = &config.transport {
         if *link == LinkMethod::Driver {
-            tracing::info!("adapter: the shared radio opens its adapter through BlueCaster's own driver");
+            tracing::info!("adapter: the shared radio opens its adapter through KikuLink's own driver");
         }
         config.firmware_adapter = vid_pid(adapter);
         if config.firmware_adapter.is_some() {
@@ -466,7 +466,7 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     // down first): the probe reads interface 0 of each WinUSB adapter, as
     // v1 did before opening one, and tells one another program holds
     let mut present = adapters(true, settings.adapter_filter_on());
-    // Adapters on BlueCaster's own driver, while it is on: probed through
+    // Adapters on KikuLink's own driver, while it is on: probed through
     // that driver as WinUSB ones are above (whether another program holds
     // one, and a vendor-class interface 0)
     if settings.own_driver() {
@@ -511,8 +511,8 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     if let TransportConfig::Usb(sel) = &mut config.transport {
         sel.link = link;
         if link == LinkMethod::Driver {
-            tracing::info!("adapter: opened through BlueCaster's own driver");
-            // The own driver runs only adapters BlueCaster bound to it:
+            tracing::info!("adapter: opened through KikuLink's own driver");
+            // The own driver runs only adapters KikuLink bound to it:
             // each is an adapter, whatever class its interface 0 names
             for a in &winusb {
                 let id = (a.device.vid, a.device.pid);

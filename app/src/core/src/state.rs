@@ -1659,7 +1659,7 @@ fn adapter_health(
     let id = d.instance_id.as_str();
     // A restore that Zadig's package undid: until the package is gone or
     // the adapter is off WinUSB
-    let on_winusb = d.driver_kind.is_bluecaster();
+    let on_winusb = d.driver_kind.is_kikulink();
     let generated = packages.is_some_and(|p| !p.generated.is_empty());
     if crate::driver::restore_left(id) && !(on_winusb && generated) && packages.is_some() {
         crate::driver::set_restore_left(id, false);
@@ -1677,7 +1677,7 @@ fn adapter_health(
         generated_left: crate::driver::restore_left(id) && generated,
         ..Facts::of(d, own_driver)
     };
-    let (health, over) = with_memo(memo, &facts, d.driver_kind.is_bluecaster());
+    let (health, over) = with_memo(memo, &facts, d.driver_kind.is_kikulink());
     if over {
         crate::driver::forget_repair(id);
     }

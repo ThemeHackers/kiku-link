@@ -1,7 +1,7 @@
 //! HCI over USB ("H2") on a USB Bluetooth controller. Everything here is
 //! shared by the ways to reach the adapter; the USB requests themselves go
 //! through a [`UsbLink`] (crate::usb_link): WinUSB through `nusb` by
-//! default, BlueCaster's own driver when the selector asks for it.
+//! default, KikuLink's own driver when the selector asks for it.
 //!
 //! Interface 0 carries HCI: commands on the default control pipe (class
 //! request to the device), events on the interrupt IN pipe, ACL data on the
@@ -411,10 +411,10 @@ pub enum OpenFailure {
     /// Interface 0 lacks the HCI event and ACL endpoints: not the
     /// Bluetooth interface
     NoHciEndpoints { instance_id: String },
-    /// The link method chosen cannot be used at all (the BlueCaster driver
+    /// The link method chosen cannot be used at all (the KikuLink driver
     /// is not installed)
     LinkUnavailable { method: LinkMethod, reason: Unavailable },
-    /// The BlueCaster driver runs the adapter, but its version does not
+    /// The KikuLink driver runs the adapter, but its version does not
     /// match this app's: one of the two needs an update
     DriverMismatch { instance_id: String, mismatch: driver_proto::Mismatch },
 }
@@ -448,7 +448,7 @@ pub struct UsbSelector {
     /// entry
     pub mediatek: Vec<(u16, u16)>,
     /// Instance IDs never opened: the A2DP sink tool's own adapter while
-    /// another process of BlueCaster has it (developer mode)
+    /// another process of KikuLink has it (developer mode)
     pub excluded: Vec<String>,
     /// How the adapter is reached
     pub link: LinkMethod,

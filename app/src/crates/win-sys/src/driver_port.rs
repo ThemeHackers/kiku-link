@@ -1,4 +1,4 @@
-//! Overlapped DeviceIoControl on a device of BlueCaster's own USB driver
+//! Overlapped DeviceIoControl on a device of KikuLink's own USB driver
 //! (the driver link of hci-transport): find its devices by their device
 //! interface, open one, and run IOCTLs that complete on an event.
 //!
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn a_missing_device_fails_to_open() {
         // ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND
-        let e = DriverFile::open(r"\\?\bluecaster-test#no-such-device").err();
+        let e = DriverFile::open(r"\\?\kikulink-test#no-such-device").err();
         assert!(matches!(e, Some(2 | 3 | 123)), "{e:?}");
     }
 

@@ -412,7 +412,7 @@ pub enum AdapterIssue {
     /// A restore left the adapter on WinUSB because a driver package
     /// another tool generated for it outranks Windows' Bluetooth driver
     GeneratedPackage,
-    /// On BlueCaster's own driver while that is turned off (developer
+    /// On KikuLink's own driver while that is turned off (developer
     /// mode): no stack opens it until it is restored or the driver is on
     OwnDriverOff,
 }
@@ -4558,7 +4558,7 @@ pub enum Method {
     /// adapter.assign with the method winusb
     #[serde(rename = "adapter.assign_winusb")]
     AdapterAssignWinusb { instance_id: String },
-    /// Binds the adapter to BlueCaster (UAC prompt) by `method` (absent:
+    /// Binds the adapter to KikuLink (UAC prompt) by `method` (absent:
     /// winusb) -> AdapterInfo[]. The method driver needs developer mode and
     /// adapter.own_driver_enable first: errors developer.off,
     /// adapter.own_driver_off; adapter.driver_package_missing while no
@@ -4569,7 +4569,7 @@ pub enum Method {
         #[serde(default)]
         method: BindingMethod,
     },
-    /// Lets adapter.assign use BlueCaster's own driver (developer mode),
+    /// Lets adapter.assign use KikuLink's own driver (developer mode),
     /// after the user confirmed its risks (`risk_understood`) -> null.
     /// Errors developer.off, adapter.own_driver_not_confirmed. settings.set
     /// can only turn it off (Settings::own_driver).

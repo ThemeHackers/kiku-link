@@ -126,10 +126,10 @@ impl UsbDevice {
     /// #674). The first such function. KikuLink's own driver on a
     /// function counts the same.
     pub fn winusb_function(&self) -> Option<&UsbFunction> {
-        if self.driver_kind.is_bluecaster() {
+        if self.driver_kind.is_kikulink() {
             return None;
         }
-        self.functions.iter().find(|f| f.driver_kind.is_bluecaster())
+        self.functions.iter().find(|f| f.driver_kind.is_kikulink())
     }
 
     /// The name to show: the product string the device reports, else
@@ -177,7 +177,7 @@ impl UsbDevice {
     /// adapter without a driver is caught only by a VID known to bt-host's
     /// chip table, which the caller adds.
     pub fn looks_like_bluetooth(&self) -> bool {
-        self.driver_kind.is_bluecaster() || self.says_bluetooth()
+        self.driver_kind.is_kikulink() || self.says_bluetooth()
     }
 
     /// The device itself or its driver says Bluetooth: the Bluetooth class
@@ -186,7 +186,7 @@ impl UsbDevice {
     /// devices too (a USB-C dock's Billboard Device, class 11).
     pub fn says_bluetooth(&self) -> bool {
         self.driver_kind == DriverKind::Bluetooth
-            // BlueCaster's own driver runs Bluetooth adapters only
+            // KikuLink's own driver runs Bluetooth adapters only
             || self.driver_kind == DriverKind::OwnDriver
             || self.has_bluetooth_compat_id()
             || self.usb_class == Some(UsbClass::BLUETOOTH)
@@ -579,7 +579,7 @@ fn ask_bd_addr(usb: WINUSB_INTERFACE_HANDLE, timeout: Duration) -> Result<[u8; 6
 /// The answer to Read_BD_ADDR in a stream of HCI events: the address, or
 /// the controller's error status; None while it has not come. Whole events
 /// before it are dropped from `stream`, a part of one stays. Shared with
-/// the read through BlueCaster's own driver (hci-transport).
+/// the read through KikuLink's own driver (hci-transport).
 pub fn bd_addr_answer(stream: &mut Vec<u8>) -> Option<Result<[u8; 6], u8>> {
     const COMMAND_COMPLETE: u8 = 0x0E;
     const COMMAND_STATUS: u8 = 0x0F;
@@ -1192,10 +1192,10 @@ mod tests {
         // list said otherwise, the device is what counts
         d.driver_kind = DriverKind::WinUsb;
         assert_eq!(d.winusb_function(), None);
-        // BlueCaster's own driver on MI_01 counts the same
+        // KikuLink's own driver on MI_01 counts the same
         d.driver_kind = DriverKind::Other;
         d.functions[0] = function(0, "BTHUSB");
-        d.functions[1] = function(1, "BlueCasterUsb");
+        d.functions[1] = function(1, "KikuLinkUsb");
         assert_eq!(d.winusb_function().map(|f| (f.interface, f.driver_kind)), Some((Some(1), DriverKind::OwnDriver)));
     }
 

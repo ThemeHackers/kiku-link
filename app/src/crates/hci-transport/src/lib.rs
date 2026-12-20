@@ -2,7 +2,7 @@
 //!
 //! - [`usb::UsbTransport`]: a USB Bluetooth controller (HCI over USB,
 //!   "H2") through a [`usb_link::UsbLink`]: WinUSB through `nusb`, or
-//!   BlueCaster's own driver
+//!   KikuLink's own driver
 //! - [`tcp::TcpH4`]: H4 over TCP to a virtual controller (tools/emu)
 //! - [`shared::SharedRadio`]: a USB controller shared with Windows' BLE
 //!   peripherals (experimental), wrapping [`usb::UsbTransport`] on the

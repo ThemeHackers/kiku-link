@@ -41,8 +41,8 @@ pub struct Facts {
     /// A restore left the adapter on WinUSB, and a driver package another
     /// tool generated for it (crate::driver_packages) is still installed
     pub generated_left: bool,
-    /// On BlueCaster's own driver while that is turned off
-    /// (Settings::own_driver): bound to BlueCaster, but no stack opens it
+    /// On KikuLink's own driver while that is turned off
+    /// (Settings::own_driver): bound to KikuLink, but no stack opens it
     pub own_driver_off: bool,
 }
 
@@ -79,8 +79,8 @@ pub fn assess(f: &Facts) -> Option<AdapterHealth> {
     if !s.present {
         return None;
     }
-    // Bound to BlueCaster by either method (WinUSB or its own driver)
-    let winusb = f.driver.is_some_and(DriverKind::is_bluecaster);
+    // Bound to KikuLink by either method (WinUSB or its own driver)
+    let winusb = f.driver.is_some_and(DriverKind::is_kikulink);
     // Issue #674: WinUSB on the composite adapter's first function
     if f.winusb_function.is_some() {
         return health(AdapterIssue::WrongNode, msg("error.adapter_wrong_node"), Some(RepairAction::MoveDriver));
@@ -159,7 +159,7 @@ pub fn diagnose_start(failure: Option<&OpenFailure>, adapters: &[Listed]) -> Opt
             }
             adapters
                 .iter()
-                .any(|a| !a.facts.driver.is_some_and(DriverKind::is_bluecaster))
+                .any(|a| !a.facts.driver.is_some_and(DriverKind::is_kikulink))
                 .then(|| msg("error.adapter_not_winusb"))
         }
         OpenFailure::WrongDriver { instance_id, driver } => Some(health_of(instance_id).unwrap_or_else(|| {
@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(diagnosed(unknown, &ok).as_deref(), Some("error.own_driver_unknown"));
         assert_eq!(
             failure_summary(&unavailable),
-            "link method Driver not available: the BlueCaster driver is not installed"
+            "link method Driver not available: the KikuLink driver is not installed"
         );
         let mismatch = OpenFailure::DriverMismatch {
             instance_id: ID.into(),
@@ -427,7 +427,7 @@ mod tests {
         assert_eq!(diagnosed(mismatch.clone(), &ok).as_deref(), Some("error.own_driver_version"));
         // On the own driver while that is off: the start names it, and so
         // does the card
-        let wrong = OpenFailure::WrongDriver { instance_id: ID.into(), driver: Some("BlueCasterUsb".into()) };
+        let wrong = OpenFailure::WrongDriver { instance_id: ID.into(), driver: Some("KikuLinkUsb".into()) };
         assert_eq!(diagnosed(wrong.clone(), &[]).as_deref(), Some("error.own_driver_bound_off"));
         let off = listed(Facts { own_driver_off: true, ..facts(DriverKind::OwnDriver, running()) });
         assert_eq!(diagnosed(wrong, &off).as_deref(), Some("error.own_driver_bound_off"));

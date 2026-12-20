@@ -1102,7 +1102,7 @@ impl Adapter {
         let adapter = &snap.adapter;
         // WinUSB for an adapter KikuLink cannot use: for the chip tools
         let chip_tools = feature(s, |f| f.chip_tools);
-        // BlueCaster's own driver once developer mode has it on, else WinUSB
+        // KikuLink's own driver once developer mode has it on, else WinUSB
         let assign_label = t(ui_model::view::adapter::assign_label(ui_model::view::adapter::assign_method(Some(s))));
         let id = a.instance_id.as_str();
         let drv = driver_text(a.driver);

@@ -2,7 +2,7 @@
 //! interface 0's class and HCI endpoints (and so whether another program
 //! holds the adapter), and its Bluetooth address. The WinUSB method keeps
 //! win-sys' own calls for both (`usb_adapters::enumerate`'s probe and
-//! `read_bd_addr`); these do the same for an adapter on BlueCaster's own
+//! `read_bd_addr`); these do the same for an adapter on KikuLink's own
 //! driver, and their errors read the same: "open failed (error N)" when the
 //! adapter could not be opened.
 
@@ -101,12 +101,12 @@ pub fn read_bd_addr<L: UsbLink>(link: &L, instance_id: &str, timeout: Duration) 
     answer
 }
 
-/// [`probe_interface`] of an adapter on BlueCaster's own driver
+/// [`probe_interface`] of an adapter on KikuLink's own driver
 pub fn probe_own_driver(instance_id: &str) -> Result<InterfaceProbe, String> {
     probe_interface(&DriverLink::<super::driver::SystemPort>::default(), instance_id)
 }
 
-/// [`read_bd_addr`] of an adapter on BlueCaster's own driver
+/// [`read_bd_addr`] of an adapter on KikuLink's own driver
 pub fn read_bd_addr_own_driver(instance_id: &str, timeout: Duration) -> Result<[u8; 6], String> {
     read_bd_addr(&DriverLink::<super::driver::SystemPort>::default(), instance_id, timeout)
 }

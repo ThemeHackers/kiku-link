@@ -1436,7 +1436,7 @@ impl Inner {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter_on()
     }
 
-    /// Settings::own_driver as it applies: adapters on BlueCaster's own
+    /// Settings::own_driver as it applies: adapters on KikuLink's own
     /// driver count only while it is on (developer mode)
     fn own_driver(&self) -> bool {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).own_driver()
@@ -1496,12 +1496,12 @@ impl Inner {
         let le_in_use = le_on || asha_on || s.hid_host();
         let sharing = s.shared_radio().filter(|_| shared_radio && !le_in_use);
         // The shared radio reaches its adapter through the link it is bound
-        // to; one on BlueCaster's own driver while that is off runs without
+        // to; one on KikuLink's own driver while that is off runs without
         // sharing
         let sharing = sharing.and_then(|(adapter, peers)| {
             let link = crate::adapter::shared_radio_link(&adapter, s.adapter_filter_on(), s.own_driver());
             if link.is_none() {
-                tracing::warn!("shared radio: skipped, its adapter is on BlueCaster's own driver, which is off");
+                tracing::warn!("shared radio: skipped, its adapter is on KikuLink's own driver, which is off");
             }
             link.map(|link| (adapter, peers, link))
         });

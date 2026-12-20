@@ -1,18 +1,18 @@
-//! bluecaster-driver.exe: puts a USB Bluetooth adapter on Windows' WinUSB driver
+//! kikulink-driver.exe: puts a USB Bluetooth adapter on Windows' WinUSB driver
 //! and back (win-sys::driver), for the core service and the UI.
 //!
 //! ```text
-//! bluecaster-driver list [--all] [--out <file>]
-//! bluecaster-driver state <instance-id> [--out <file>]
-//! bluecaster-driver assign <instance-id> [--method winusb|driver] [--out <file>]
-//! bluecaster-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
-//! bluecaster-driver restore --records <dir> [--unrecorded] [--out <file>]
-//! bluecaster-driver unrecorded --records <dir> [--out <file>]
-//! bluecaster-driver repair <instance-id> --action enable|restart [--out <file>]
-//! bluecaster-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
-//! bluecaster-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
-//! bluecaster-driver windows-keys <radio-address> [--out <file>]
-//! bluecaster-driver remove-cable <setup> [--hifi] [--out <file>]
+//! kikulink-driver list [--all] [--out <file>]
+//! kikulink-driver state <instance-id> [--out <file>]
+//! kikulink-driver assign <instance-id> [--method winusb|driver] [--out <file>]
+//! kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
+//! kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
+//! kikulink-driver unrecorded --records <dir> [--out <file>]
+//! kikulink-driver repair <instance-id> --action enable|restart [--out <file>]
+//! kikulink-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
+//! kikulink-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
+//! kikulink-driver windows-keys <radio-address> [--out <file>]
+//! kikulink-driver remove-cable <setup> [--hifi] [--out <file>]
 //! ```
 //!
 //! The result is one JSON object on stdout (and in `--out`), logs go to
@@ -25,7 +25,7 @@
 //! devices paired with it. It needs administrator rights too; the keys go to
 //! stdout and `--out` only, never to the log.
 //!
-//! `restore --keys <file>` first writes BlueCaster's link keys from that file
+//! `restore --keys <file>` first writes KikuLink's link keys from that file
 //! (`{"radio": "<address>", "keys": [{"address", "key"}]}`) to Windows,
 //! for the devices Windows paired with that radio too, while the adapter is
 //! still on WinUSB: Windows' Bluetooth reads them when the radio starts, so
@@ -52,7 +52,7 @@
 //!
 //! `--method` chooses how `assign` and `move` bind the adapter
 //! (win-sys::binding): `winusb` (the default) puts it on Windows' WinUSB,
-//! `driver` on BlueCaster's own driver, whose package is the INF in the
+//! `driver` on KikuLink's own driver, whose package is the INF in the
 //! `driver\` folder beside this exe. Without that package `assign` fails
 //! with error kind "driver_package_missing" (exit code 1); a device bound
 //! by the other method fails with "other_method" (restore it first). The
@@ -143,17 +143,17 @@ mod exit {
 }
 
 const USAGE: &str = "usage:
-  bluecaster-driver list [--all] [--out <file>]
-  bluecaster-driver state <instance-id> [--out <file>]
-  bluecaster-driver assign <instance-id> [--method winusb|driver] [--out <file>]
-  bluecaster-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
-  bluecaster-driver restore --records <dir> [--unrecorded] [--out <file>]
-  bluecaster-driver unrecorded --records <dir> [--out <file>]
-  bluecaster-driver repair <instance-id> --action enable|restart [--out <file>]
-  bluecaster-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
-  bluecaster-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
-  bluecaster-driver windows-keys <radio-address> [--out <file>]
-  bluecaster-driver remove-cable <setup> [--hifi] [--out <file>]
+  kikulink-driver list [--all] [--out <file>]
+  kikulink-driver state <instance-id> [--out <file>]
+  kikulink-driver assign <instance-id> [--method winusb|driver] [--out <file>]
+  kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
+  kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
+  kikulink-driver unrecorded --records <dir> [--out <file>]
+  kikulink-driver repair <instance-id> --action enable|restart [--out <file>]
+  kikulink-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
+  kikulink-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
+  kikulink-driver windows-keys <radio-address> [--out <file>]
+  kikulink-driver remove-cable <setup> [--hifi] [--out <file>]
 every command: [--log <file>] [--verbose]";
 
 #[derive(Debug, PartialEq)]
@@ -224,7 +224,7 @@ fn main() -> ExitCode {
     let (log, verbose, argv) = log_args(std::env::args().skip(1).collect());
     init_logging(log.as_deref(), verbose);
     tracing::info!(
-        "bluecaster-driver {} ({}), elevated {}: {}",
+        "kikulink-driver {} ({}), elevated {}: {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::ARCH,
         win_sys::elevation::is_elevated(),
@@ -626,7 +626,7 @@ fn assign(instance_id: &str, method: BindingMethod) -> (u8, Value) {
 
 /// An assignment's result: what the core keeps as the adapter's record
 /// "already_winusb" is what records have always had (an adapter on WinUSB
-/// before BlueCaster assigned it: nothing to restore); "already_bound" says
+/// before KikuLink assigned it: nothing to restore); "already_bound" says
 /// the same for either method
 fn assign_result(instance_id: &str, outcome: &driver::AssignOutcome) -> (u8, Value) {
     let bound = outcome.state.kind == driver::DriverKind::of_method(outcome.method);
@@ -791,7 +791,7 @@ fn restore(
     // Written while the adapter is still on WinUSB (or the own driver):
     // Windows' Bluetooth reads the keys when it starts the radio
     let written = keys.and_then(|(radio, keys)| {
-        let on_winusb = driver::driver_state(instance_id).is_ok_and(|s| s.kind.is_bluecaster());
+        let on_winusb = driver::driver_state(instance_id).is_ok_and(|s| s.kind.is_kikulink());
         if !on_winusb || !win_sys::elevation::is_elevated() {
             return None;
         }
@@ -811,7 +811,7 @@ fn restore(
     };
     match driver::restore(instance_id, previous.as_ref()) {
         Ok(outcome) => {
-            let verified = outcome.state.as_ref().is_some_and(|s| s.present && !s.kind.is_bluecaster())
+            let verified = outcome.state.as_ref().is_some_and(|s| s.present && !s.kind.is_kikulink())
                 && outcome.matches_previous != Some(false);
             let code =
                 worse(if verified { exit::OK } else { exit::UNVERIFIED }, removed.as_ref().map_or(exit::OK, |r| r.0));
@@ -840,7 +840,7 @@ fn restore(
     }
 }
 
-/// BlueCaster's keys from the file of `restore --keys`
+/// KikuLink's keys from the file of `restore --keys`
 #[derive(Debug, Default)]
 struct KeysToWrite {
     link: Vec<win_sys::bt_keys::WindowsLinkKey>,
@@ -859,7 +859,7 @@ fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     Some(out)
 }
 
-/// The file of `restore --keys`: the radio, BlueCaster's link keys and, if
+/// The file of `restore --keys`: the radio, KikuLink's link keys and, if
 /// asked for, its LE keys as Windows keeps them (`windows-keys`' format)
 fn parse_keys(path: &std::path::Path) -> Result<([u8; 6], KeysToWrite), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -998,8 +998,8 @@ fn plan_record(text: &str) -> RecordPlan {
     let Some(instance_id) = value.get("instance_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
         return RecordPlan::Skip { reason: "not_a_record", remove: false };
     };
-    // The adapter was on WinUSB (Zadig's, or another tool's) before BlueCaster
-    // was asked to assign it: nothing of BlueCaster's to undo
+    // The adapter was on WinUSB (Zadig's, or another tool's) before KikuLink
+    // was asked to assign it: nothing of KikuLink's to undo
     if value.get("already_winusb").and_then(Value::as_bool) == Some(true) {
         return RecordPlan::Skip { reason: "winusb_before", remove: true };
     }
@@ -1044,7 +1044,7 @@ fn read_records(dir: &std::path::Path) -> Result<Vec<(PathBuf, RecordPlan)>, (u8
 /// A Bluetooth adapter on WinUSB: by its Bluetooth class, or its interface
 /// read through WinUSB. Not `looks_like_bluetooth`, which takes any WinUSB
 /// device: a device put on WinUSB for something else is not ours to touch.
-/// Every device on BlueCaster's own driver is one (it runs nothing else).
+/// Every device on KikuLink's own driver is one (it runs nothing else).
 fn winusb_bluetooth(d: &UsbDevice) -> bool {
     d.driver_kind == driver::DriverKind::OwnDriver
         || (d.driver_kind == driver::DriverKind::WinUsb
@@ -1278,7 +1278,7 @@ struct StateJson {
     driver: DriverJson,
     problem_code: Option<u32>,
     interface_guids: Vec<String>,
-    bluecaster_interface: bool,
+    kikulink_interface: bool,
     status: StatusJson,
 }
 
@@ -1291,7 +1291,7 @@ impl From<&DriverState> for StateJson {
             driver: DriverJson::from(&s.driver),
             problem_code: s.problem_code,
             interface_guids: s.interface_guids.clone(),
-            bluecaster_interface: s.has_bluecaster_interface(),
+            kikulink_interface: s.has_kikulink_interface(),
             status: StatusJson::from(&s.status),
         }
     }
@@ -1478,11 +1478,11 @@ mod tests {
 
     #[test]
     fn log_options_come_out_first() {
-        let argv: Vec<String> = ["assign", "--log", r"C:\l\bluecaster-driver.log", "X", "--verbose", "--out", "o.json"]
+        let argv: Vec<String> = ["assign", "--log", r"C:\l\kikulink-driver.log", "X", "--verbose", "--out", "o.json"]
             .map(String::from)
             .into();
         let (log, verbose, rest) = log_args(argv);
-        assert_eq!(log, Some(PathBuf::from(r"C:\l\bluecaster-driver.log")));
+        assert_eq!(log, Some(PathBuf::from(r"C:\l\kikulink-driver.log")));
         assert!(verbose);
         assert_eq!(rest, ["assign", "X", "--out", "o.json"]);
         let (log, verbose, _) = log_args(vec!["list".into()]);
@@ -1549,9 +1549,9 @@ mod tests {
         assert!(args(&["list", "--force"]).is_err());
         assert!(args(&["format"]).is_err());
         assert_eq!(
-            args(&["restore", "--records", r"C:\u\BlueCaster\driver", "--out", "o.json"]).unwrap(),
+            args(&["restore", "--records", r"C:\u\KikuLink\driver", "--out", "o.json"]).unwrap(),
             Args {
-                command: Command::RestoreRecords { dir: PathBuf::from(r"C:\u\BlueCaster\driver"), unrecorded: false },
+                command: Command::RestoreRecords { dir: PathBuf::from(r"C:\u\KikuLink\driver"), unrecorded: false },
                 out: Some(PathBuf::from("o.json"))
             }
         );
@@ -1619,7 +1619,7 @@ mod tests {
         assert_eq!(v["error"]["kind"], "other_method");
         // The package is looked for beside the helper, under driver\
         let p = package_for(BindingMethod::OwnDriver).unwrap();
-        assert!(p.ends_with(r"driver\bluecasterusb.inf"), "{}", p.display());
+        assert!(p.ends_with(r"driver\kikulinkusb.inf"), "{}", p.display());
         assert_eq!(package_for(BindingMethod::WinUsb), None);
     }
 
@@ -1670,7 +1670,7 @@ mod tests {
         let (code, v) = restore_records(std::path::Path::new(r"Z:\no\such\folder"), false);
         assert_eq!(code, exit::OK);
         assert_eq!(v["adapters"].as_array().unwrap().len(), 0);
-        let dir = std::env::temp_dir().join(format!("bluecaster_driver_records_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink_driver_records_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.json"), r#"{"instance_id":"USB\\X","already_winusb":true}"#).unwrap();
         std::fs::write(dir.join("b.json"), "not json").unwrap();
@@ -1709,7 +1709,7 @@ mod tests {
 
     #[test]
     fn previous_from_file() {
-        let path = std::env::temp_dir().join(format!("bluecaster_driver_prev_{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("kikulink_driver_prev_{}.json", std::process::id()));
         // With a BOM, as PowerShell's Out-File writes it
         std::fs::write(&path, "\u{FEFF}{\"inf_name\":\"bth.inf\",\"version\":\"10.0.1\",\"service\":\"BTHUSB\"}")
             .unwrap();

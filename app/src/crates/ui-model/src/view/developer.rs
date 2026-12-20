@@ -217,7 +217,7 @@ pub fn tool_switches() -> Vec<FeatureSwitch> {
     .collect()
 }
 
-/// Developer > Adapters > BlueCaster's own driver: turned on through a
+/// Developer > Adapters > KikuLink's own driver: turned on through a
 /// warning the user confirms (adapter.own_driver_enable), off at once
 pub const OWN_DRIVER_SWITCH: &str = "dev-own-driver";
 

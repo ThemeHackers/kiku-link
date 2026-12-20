@@ -1,4 +1,4 @@
-//! The link to adapters on BlueCaster's own driver (`BlueCasterUsb`): the
+//! The link to adapters on KikuLink's own driver (`KikuLinkUsb`): the
 //! IOCTLs of the driver-proto crate (its docs map each method here to its
 //! IOCTL) through a [`DriverPort`], Windows' [`SystemPort`] by default.
 //!
@@ -58,7 +58,7 @@ const PIPE_POLL: Duration = Duration::from_millis(100);
 /// How long a closing pipe waits for its cancelled transfers
 const PIPE_STOP_WAIT: Duration = Duration::from_secs(2);
 
-/// Adapters on BlueCaster's own driver, through port `P`
+/// Adapters on KikuLink's own driver, through port `P`
 #[derive(Debug, Clone, Default)]
 pub struct DriverLink<P: DriverPort = SystemPort> {
     port: Arc<P>,
@@ -113,7 +113,7 @@ impl<P: DriverPort> UsbLink for DriverLink<P> {
     }
 
     fn driver_name(&self) -> &'static str {
-        "BlueCaster driver"
+        "KikuLink driver"
     }
 
     fn available(&self) -> Result<(), Unavailable> {
@@ -121,7 +121,7 @@ impl<P: DriverPort> UsbLink for DriverLink<P> {
         match self.port.devices() {
             Ok(d) if !d.is_empty() => return Ok(()),
             Ok(_) => {}
-            Err(e) => tracing::debug!("USB: listing the BlueCaster driver's devices failed: {e}"),
+            Err(e) => tracing::debug!("USB: listing the KikuLink driver's devices failed: {e}"),
         }
         match self.port.installed() {
             Ok(true) => Ok(()),
@@ -176,7 +176,7 @@ impl<F: PortFile> DriverDevice<F> {
         let version = VersionInfo::decode(&version).ok_or(LinkError::mismatch(driver_proto::Mismatch::NotOurs))?;
         version.compatible().map_err(LinkError::mismatch)?;
         tracing::debug!(
-            "USB: BlueCaster driver {}.{}.{}.{}, protocol {}.{}, capabilities 0x{:x}",
+            "USB: KikuLink driver {}.{}.{}.{}, protocol {}.{}, capabilities 0x{:x}",
             version.driver_version[0],
             version.driver_version[1],
             version.driver_version[2],

@@ -1,7 +1,7 @@
-//! What BlueCaster's USB driver (`BlueCasterUsb`, a KMDF function driver
+//! What KikuLink's USB driver (`KikuLinkUsb`, a KMDF function driver
 //! for one USB Bluetooth adapter) and the app say to each other. Shared by
 //! both sides: the app's driver link (hci-transport `usb_link::driver`) and
-//! the driver itself (`drivers/bluecaster-usb`), so `no_std` and free of
+//! the driver itself (`drivers/kikulink-usb`), so `no_std` and free of
 //! dependencies.
 //!
 //! The driver is a pass-through to the adapter's USB pipes, nothing more:
@@ -94,11 +94,11 @@ pub mod check;
 
 /// The driver's service name (what SetupAPI reports as the device's
 /// service, and what the INF installs)
-pub const SERVICE_NAME: &str = "BlueCasterUsb";
+pub const SERVICE_NAME: &str = "KikuLinkUsb";
 
 /// The driver package's INF file name; the app ships it in a `driver`
-/// folder beside its driver helper (bluecaster-driver.exe)
-pub const INF_NAME: &str = "bluecasterusb.inf";
+/// folder beside its driver helper (kikulink-driver.exe)
+pub const INF_NAME: &str = "kikulinkusb.inf";
 
 /// A GUID in Windows' layout
 #[repr(C)]
@@ -158,7 +158,7 @@ pub const ALL_CAPABILITIES: u64 = CAP_ISOCH | CAP_CONTROL_RAW | CAP_CYCLE_PORT;
 /// Why the app refuses a driver
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mismatch {
-    /// The answer is not a BlueCaster driver's (wrong size or magic)
+    /// The answer is not a KikuLink driver's (wrong size or magic)
     NotOurs,
     /// Another major version: the driver or the app has to be updated
     Major { driver: u16, app: u16 },
@@ -171,7 +171,7 @@ pub enum Mismatch {
 impl core::fmt::Display for Mismatch {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Mismatch::NotOurs => f.write_str("the device did not answer as the BlueCaster driver"),
+            Mismatch::NotOurs => f.write_str("the device did not answer as the KikuLink driver"),
             Mismatch::Major { driver, app } => {
                 write!(f, "driver protocol {driver} does not match this app's protocol {app}")
             }

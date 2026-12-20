@@ -221,7 +221,7 @@ pub fn radios(
                 pid: d.pid,
                 vendor: a.vendor.name().to_owned(),
                 service: d.driver.service.clone(),
-                winusb: d.driver_kind.is_bluecaster(),
+                winusb: d.driver_kind.is_kikulink(),
                 problem: d.problem_code,
                 windows_runs: run.is_some(),
                 company: run.and_then(|r| r.manufacturer),
@@ -1168,7 +1168,7 @@ mod tests {
     fn environment_of_this_pc() {
         let in_use = crate::adapter::adapters(false, true)
             .into_iter()
-            .find(|a| a.device.driver_kind.is_bluecaster())
+            .find(|a| a.device.driver_kind.is_kikulink())
             .map(|a| a.device.instance_id);
         let started = std::time::Instant::now();
         let r = gather(&Context { in_use, filter: true, service: false });

@@ -383,7 +383,7 @@ fn record_facts(config: &Path, instance_id: &str) -> Option<kikulink_core::drive
 /// never waits)
 pub fn driver_packages(config: &Path, d: &win_sys::usb_adapters::UsbDevice) -> Option<ipc::AdapterDriverPackages> {
     let index = bt_host::driver_package::this_pc_if_ready()?;
-    let on_winusb = d.driver_kind.is_bluecaster();
+    let on_winusb = d.driver_kind.is_kikulink();
     let record = on_winusb.then(|| record_facts(config, &d.instance_id)).flatten();
     // Who runs on the generated packages: one pass over the present
     // devices, and only when there are such packages
@@ -566,7 +566,7 @@ pub fn repair(
             let mut args: Vec<String> =
                 vec!["move".into(), instance_id.to_string(), "--function".into(), function.clone()];
             // The device keeps the method its function had: a function on
-            // BlueCaster's own driver does not move to WinUSB
+            // KikuLink's own driver does not move to WinUSB
             if let Some(method) = move_method(kind) {
                 args.extend(["--method".into(), method.into()]);
             }
@@ -692,7 +692,7 @@ fn remove_packages_now(
 /// driver only in developer mode once its risks were confirmed
 /// (adapter.own_driver_enable), whatever client asks
 pub(crate) fn method_allowed(
-    settings: &bluecaster_core::settings::Settings,
+    settings: &kikulink_core::settings::Settings,
     method: ipc::BindingMethod,
 ) -> Result<(), ErrorInfo> {
     match method {
@@ -723,7 +723,7 @@ fn move_method(kind: win_sys::driver::DriverKind) -> Option<&'static str> {
 }
 
 /// adapter.assign (and adapter.assign_winusb, with WinUSB): the adapter
-/// bound to BlueCaster by `method` through the helper
+/// bound to KikuLink by `method` through the helper
 pub fn assign(state: &Arc<CoreState>, instance_id: &str, method: ipc::BindingMethod) -> Result<Value, ErrorInfo> {
     method_allowed(&state.service.settings(), method)?;
     let adapter = listed(state, instance_id);
@@ -1291,7 +1291,7 @@ mod tests {
 
     #[test]
     fn the_own_driver_needs_developer_mode_and_the_confirmation() {
-        use bluecaster_core::settings::Settings;
+        use kikulink_core::settings::Settings;
         let code = |s: &Settings, m| method_allowed(s, m).err().map(|e| e.code);
         let off = Settings::default();
         // WinUSB needs neither

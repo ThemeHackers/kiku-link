@@ -152,7 +152,7 @@ pub struct AdapterChoice {
 }
 
 /// The adapters the shared radio may open, as it names them: Intel's and
-/// MediaTek's on WinUSB, and on BlueCaster's own driver while that is in
+/// MediaTek's on WinUSB, and on KikuLink's own driver while that is in
 /// force (`own_driver`, [`crate::view::adapter::own_driver_on`]; the core
 /// opens such an adapter through that driver). bt-host runs only these
 /// vendors' loaders before the shared transport opens the adapter; a
@@ -171,7 +171,7 @@ pub fn adapter_choices(list: &[AdapterInfo], own_driver: bool) -> Vec<AdapterCho
 }
 
 /// What the section says without an adapter it can use, and its adapter
-/// field's label: WinUSB alone, or also BlueCaster's own driver while that
+/// field's label: WinUSB alone, or also KikuLink's own driver while that
 /// is in force
 pub fn adapter_texts(own_driver: bool) -> (&'static str, &'static str) {
     if own_driver {

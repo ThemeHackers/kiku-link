@@ -4,6 +4,6 @@
  * The driver an adapter runs on. Serialised as a lowercase string;
  * "own_driver" is newer than the others (a client built before it fails to
  * read an AdapterInfo that has it, which only an adapter put on
- * BlueCaster's own driver in developer mode can have)
+ * KikuLink's own driver in developer mode can have)
  */
 export type DriverKind = "winusb" | "own_driver" | "bluetooth" | "other" | "none";

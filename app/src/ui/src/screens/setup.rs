@@ -413,7 +413,7 @@ impl Setup {
         let visit = self.visit;
         let assign = (!a.driver.usable()).then(|| {
             self.driver.phase = Phase::Driver;
-            // WinUSB, or BlueCaster's own driver once developer mode has it on
+            // WinUSB, or KikuLink's own driver once developer mode has it on
             let method = ui_model::view::adapter::assign_method(app::core(cx).read(cx).snap().map(|s| &s.settings));
             app::request::<Vec<AdapterInfo>>(ui_model::view::adapter::assign_request(&a.instance_id, method), cx)
         });

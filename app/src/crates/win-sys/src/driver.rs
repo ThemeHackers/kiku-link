@@ -8,7 +8,7 @@
 //! driver > Browse > Let me pick > Have Disk > winusb.inf > WinUsb Device":
 //!
 //! 1. open the device by its instance ID
-//! 2. write `DeviceInterfaceGUIDs` (REG_MULTI_SZ, BlueCaster's own GUID) into
+//! 2. write `DeviceInterfaceGUIDs` (REG_MULTI_SZ, KikuLink's own GUID) into
 //!    its `Device Parameters` key, the value Zadig's INF writes: WinUSB
 //!    registers a device interface only for the GUIDs found there
 //! 3. point the device's install parameters at winusb.inf alone
@@ -37,10 +37,10 @@
 //! Windows' Bluetooth is turned off if devices were connected, so they cannot
 //! reconnect; the restore turns it on again.
 //!
-//! Both need administrator rights (`bluecaster-driver.exe`, started elevated);
+//! Both need administrator rights (`kikulink-driver.exe`, started elevated);
 //! `driver_state` is read-only and needs none.
 //!
-//! BlueCaster's own kernel driver is the second binding method
+//! KikuLink's own kernel driver is the second binding method
 //! (crate::binding): `assign` installs its package (an INF beside the
 //! helper) instead of winusb.inf, in the same steps, with the same
 //! disconnect, radio switch, record, port reset and rollback; restore,
@@ -97,7 +97,7 @@ use crate::elevation::is_elevated;
 use crate::generated_package::{self, Generated, InfUser, Refusal};
 use crate::usb_adapters::{DevInfoSet, OwnedHandle, format_guid, parse_multi_sz};
 
-/// The device interface GUID BlueCaster registers for adapters it puts on
+/// The device interface GUID KikuLink registers for adapters it puts on
 /// WinUSB (`DeviceInterfaceGUIDs`), so its own adapters can be told apart
 /// from other WinUSB devices
 pub const INTERFACE_GUID: &str = "{03D8E127-01B1-4A98-9F22-AC8E41AA0CFD}";
@@ -119,16 +119,16 @@ const PENDING_INSTALL_WAIT_MS: u32 = 10_000;
 /// How long a USB port reset may take to remove the adapter
 const REPLUG_GONE_WAIT: Duration = Duration::from_secs(3);
 /// Hardware key value: the switch to WinUSB turned Windows' Bluetooth off
-const RADIO_OFF_VALUE: &str = "BlueCasterSwitchedBluetoothOff";
+const RADIO_OFF_VALUE: &str = "KikuLinkSwitchedBluetoothOff";
 /// How long turning Windows' Bluetooth back on waits for its radio
 const RADIO_BACK_WAIT: Duration = Duration::from_secs(15);
 
 /// Which kind of driver owns a device
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DriverKind {
-    /// WINUSB: BlueCaster can use the adapter
+    /// WINUSB: KikuLink can use the adapter
     WinUsb,
-    /// BlueCaster's own driver (OWN_DRIVER_SERVICE): BlueCaster can use the
+    /// KikuLink's own driver (OWN_DRIVER_SERVICE): KikuLink can use the
     /// adapter
     OwnDriver,
     /// BTHUSB or another driver of the Bluetooth class: Windows uses it
@@ -165,9 +165,9 @@ impl DriverKind {
         }
     }
 
-    /// Bound to BlueCaster by either method: BlueCaster can use the adapter,
+    /// Bound to KikuLink by either method: KikuLink can use the adapter,
     /// and a restore gives it back to Windows
-    pub fn is_bluecaster(self) -> bool {
+    pub fn is_kikulink(self) -> bool {
         self.method().is_some()
     }
 
@@ -250,8 +250,8 @@ pub struct DriverState {
 }
 
 impl DriverState {
-    /// On WinUSB with BlueCaster's interface GUID
-    pub fn has_bluecaster_interface(&self) -> bool {
+    /// On WinUSB with KikuLink's interface GUID
+    pub fn has_kikulink_interface(&self) -> bool {
         self.interface_guids.iter().any(|g| g.eq_ignore_ascii_case(INTERFACE_GUID))
     }
 }
@@ -304,7 +304,7 @@ impl DriverRecord {
 /// Whether a failed assignment was undone
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rollback {
-    /// Nothing had changed but BlueCaster's interface GUID, which was removed
+    /// Nothing had changed but KikuLink's interface GUID, which was removed
     NotNeeded,
     /// The device was put back as by `restore`
     Restored,
@@ -328,12 +328,12 @@ pub enum DriverError {
     #[error("administrator rights are needed to change a device's driver")]
     NotElevated,
     /// The own driver's package is not beside the helper (none ships yet)
-    #[error("BlueCaster's driver package is not installed ({0})")]
+    #[error("KikuLink's driver package is not installed ({0})")]
     DriverPackageMissing(String),
     #[error("the driver package offered no driver for this device (class {class}){}", .rollback.note())]
     DriverModelNotFound { class: String, rollback: Rollback },
     /// The device is bound by the other method: restore it first
-    #[error("the device is bound to BlueCaster by {} already", .now.as_str())]
+    #[error("the device is bound to KikuLink by {} already", .now.as_str())]
     OtherMethod { now: BindingMethod },
     #[error("no device with the instance ID {0}")]
     DeviceNotFound(String),
@@ -494,7 +494,7 @@ struct Target {
     method: BindingMethod,
     /// Full path, as SP_DEVINSTALL_PARAMS.DriverPath wants it
     inf: [u16; 260],
-    /// "winusb.inf", "bluecasterusb.inf": for the log and install_selected
+    /// "winusb.inf", "kikulinkusb.inf": for the log and install_selected
     inf_name: String,
     /// The class driver list may hold only drivers of the device's class:
     /// the class to move the device to when the INF is not offered
@@ -504,7 +504,7 @@ struct Target {
 }
 
 impl Target {
-    /// "WinUSB", "BlueCaster's driver": for the log
+    /// "WinUSB", "KikuLink's driver": for the log
     fn name(&self) -> &'static str {
         method_name(self.method)
     }
@@ -513,7 +513,7 @@ impl Target {
 fn method_name(method: BindingMethod) -> &'static str {
     match method {
         BindingMethod::WinUsb => "WinUSB",
-        BindingMethod::OwnDriver => "BlueCaster's driver",
+        BindingMethod::OwnDriver => "KikuLink's driver",
     }
 }
 
@@ -561,7 +561,7 @@ pub fn assign_winusb(instance_id: &str) -> Result<AssignOutcome, DriverError> {
     assign(instance_id, BindingMethod::WinUsb, None)
 }
 
-/// Binds the device to BlueCaster by `method` (see the module
+/// Binds the device to KikuLink by `method` (see the module
 /// documentation): for the own driver `package` is the INF of its package
 /// (DriverError::DriverPackageMissing when it is not there). A device bound
 /// by the other method is refused (DriverError::OtherMethod): it is
@@ -793,7 +793,7 @@ pub fn restore(instance_id: &str, previous: Option<&DriverRecord>) -> Result<Res
     let (set, data) = open(instance_id)?;
     let now = set.driver_info(&data);
     let kind_now = DriverKind::classify(&now.service, &now.class_name);
-    if !kind_now.is_bluecaster() {
+    if !kind_now.is_kikulink() {
         // Not ours to undo (also when the user already fixed it by hand, or
         // removing a generated WinUSB package gave it back): only what the
         // switch to WinUSB left on the device goes
@@ -814,15 +814,15 @@ pub fn restore(instance_id: &str, previous: Option<&DriverRecord>) -> Result<Res
     }
     tracing::info!(
         "driver: restoring {instance_id} from {}",
-        if kind_now == DriverKind::WinUsb { "WinUSB" } else { "BlueCaster's driver" }
+        if kind_now == DriverKind::WinUsb { "WinUSB" } else { "KikuLink's driver" }
     );
     // The own driver's package (its published oemNN.inf), removed from the
     // driver store at the end when no other device runs on it
     let own_package = (kind_now == DriverKind::OwnDriver).then(|| now.inf_name.clone());
-    // A record that names a BlueCaster driver as the one before is of no use
+    // A record that names a KikuLink driver as the one before is of no use
     // (the own driver only: WinUSB's goes the way it always went)
     let previous =
-        previous.filter(|p| kind_now != DriverKind::OwnDriver || !DriverKind::classify(&p.service, "").is_bluecaster());
+        previous.filter(|p| kind_now != DriverKind::OwnDriver || !DriverKind::classify(&p.service, "").is_kikulink());
     hide_from_safe_removal(instance_id, false);
     // Read before the restore: removing the device deletes its key
     let radio_was_switched_off = take_radio_off_mark(instance_id);
@@ -846,7 +846,7 @@ pub fn restore(instance_id: &str, previous: Option<&DriverRecord>) -> Result<Res
         InPlace::Done(reboot) => {
             let state = wait_for_driver(instance_id);
             let recorded = state.as_ref().is_some_and(|s| {
-                !s.kind.is_bluecaster() && previous.is_some_and(|p| p.service.eq_ignore_ascii_case(&s.driver.service))
+                !s.kind.is_kikulink() && previous.is_some_and(|p| p.service.eq_ignore_ascii_case(&s.driver.service))
             });
             if recorded {
                 remove_interface_guid(instance_id);
@@ -879,7 +879,7 @@ pub fn restore(instance_id: &str, previous: Option<&DriverRecord>) -> Result<Res
     };
     if reboot_required {
         tracing::info!("driver: Windows asks for a restart; resetting the USB port");
-        if let Some(back) = replug(instance_id).filter(|s| !s.kind.is_bluecaster() && s.problem_code.is_none()) {
+        if let Some(back) = replug(instance_id).filter(|s| !s.kind.is_kikulink() && s.problem_code.is_none()) {
             reboot_required = false;
             state = Some(back);
         }
@@ -1042,7 +1042,7 @@ fn wait_for_pending_installs() {
     }
 }
 
-/// After a restore in place: BlueCaster's GUID out of DeviceInterfaceGUIDs
+/// After a restore in place: KikuLink's GUID out of DeviceInterfaceGUIDs
 /// (the removal deletes the whole key; in place it would stay)
 fn remove_interface_guid(instance_id: &str) {
     let Ok((set, data)) = open(instance_id) else { return };
@@ -1063,7 +1063,7 @@ fn remove_interface_guid(instance_id: &str) {
     } else {
         key.set(INTERFACE_GUIDS_VALUE, REG_MULTI_SZ, &multi_sz(&rest)).map(|_| ())
     };
-    tracing::debug!("driver: BlueCaster's {INTERFACE_GUIDS_VALUE} entry removed: {r:?}");
+    tracing::debug!("driver: KikuLink's {INTERFACE_GUIDS_VALUE} entry removed: {r:?}");
 }
 
 /// A REG_MULTI_SZ value: each string NUL-terminated, then one more NUL
@@ -1252,7 +1252,7 @@ pub struct MoveOutcome {
 }
 
 /// WinUSB on one function of a composite device (`function_id`, a child of
-/// `instance_id`) moved to the device itself, which BlueCaster opens (issue
+/// `instance_id`) moved to the device itself, which KikuLink opens (issue
 /// #674): the function goes back to the driver Windows picks, then the
 /// device gets WinUSB as by `assign_winusb` (with its rollback). A failure
 /// in the second step leaves the function on Windows' driver, as Windows
@@ -1282,10 +1282,10 @@ pub fn move_to_device_by(
         return Err(DriverError::DeviceNotFound(function_id.to_string()));
     }
     let now = driver_state(function_id)?;
-    let function_restored = if now.kind.is_bluecaster() {
+    let function_restored = if now.kind.is_kikulink() {
         tracing::info!("driver: giving the function on WinUSB back to Windows before the device gets WinUSB");
         let back = restore(function_id, None)?;
-        let restored = back.state.as_ref().is_some_and(|s| !s.kind.is_bluecaster());
+        let restored = back.state.as_ref().is_some_and(|s| !s.kind.is_kikulink());
         tracing::info!(
             "driver: the function is now on {:?}",
             back.state.as_ref().map(|s| s.driver.service.as_str()).unwrap_or("-")
@@ -1523,16 +1523,16 @@ pub fn remove_generated_packages(instance_id: &str, names: &[String]) -> Result<
 /// when that changed it.
 fn remove_own_package(name: &str, instance_id: &str) -> (bool, Option<DriverState>) {
     if !generated_package::published_name(name) {
-        tracing::info!("driver: BlueCaster's driver package has no published name ({name:?}); it stays");
+        tracing::info!("driver: KikuLink's driver package has no published name ({name:?}); it stays");
         return (false, None);
     }
     let others = inf_users(name, instance_id).iter().filter(|u| !u.adapter).count();
     if others > 0 {
-        tracing::info!("driver: BlueCaster's driver package stays: {others} other device(s) run on it");
+        tracing::info!("driver: KikuLink's driver package stays: {others} other device(s) run on it");
         return (false, None);
     }
     let Ok(path) = inf_path(name) else {
-        tracing::info!("driver: BlueCaster's driver package is gone already");
+        tracing::info!("driver: KikuLink's driver package is gone already");
         return (true, None);
     };
     let still_on = driver_state(instance_id).is_ok_and(|s| s.kind == DriverKind::OwnDriver);
@@ -1544,14 +1544,14 @@ fn remove_own_package(name: &str, instance_id: &str) -> (bool, Option<DriverStat
     match r {
         Ok(()) => {
             tracing::info!(
-                "driver: BlueCaster's driver package removed (reboot flag {}, adapter still on it {still_on})",
+                "driver: KikuLink's driver package removed (reboot flag {}, adapter still on it {still_on})",
                 reboot.as_bool()
             );
             (true, still_on.then(|| wait_for_driver(instance_id)).flatten())
         }
         Err(e) => {
             tracing::warn!(
-                "driver: removing BlueCaster's driver package failed: {e} (error {})",
+                "driver: removing KikuLink's driver package failed: {e} (error {})",
                 crate::usb_adapters::win32_code(&e)
             );
             (false, None)
@@ -1705,7 +1705,7 @@ fn write_interface_guid(set: &DevInfoSet, data: &SP_DEVINFO_DATA) -> windows::co
         key.set(INTERFACE_GUIDS_VALUE, REG_MULTI_SZ, &multi_sz(&guids))?;
         tracing::debug!("driver: {INTERFACE_GUIDS_VALUE} written: {guids:?}");
     } else {
-        tracing::debug!("driver: {INTERFACE_GUIDS_VALUE} has BlueCaster's GUID already: {guids:?}");
+        tracing::debug!("driver: {INTERFACE_GUIDS_VALUE} has KikuLink's GUID already: {guids:?}");
     }
     Ok(before)
 }
@@ -1937,7 +1937,7 @@ fn wait_for_driver(instance_id: &str) -> Option<DriverState> {
 /// Whether Windows lists the device under "Safely Remove Hardware". An
 /// adapter on WinUSB is listed (a removable USB device whose driver does
 /// not say that pulling it out is fine, as Windows' Bluetooth driver does),
-/// with an Eject entry that only takes the adapter away from BlueCaster
+/// with an Eject entry that only takes the adapter away from KikuLink
 /// (issue #86). `hide` takes it off the list, `!hide` leaves it to Windows
 /// again. Best effort: the list is all that depends on it.
 fn hide_from_safe_removal(instance_id: &str, hide: bool) {
@@ -2224,17 +2224,17 @@ mod tests {
         assert_eq!(DriverKind::classify("ibtusb", "Bluetooth"), DriverKind::Bluetooth);
         assert_eq!(DriverKind::classify("usbccgp", "USB"), DriverKind::Other);
         assert_eq!(DriverKind::classify("", ""), DriverKind::None);
-        // BlueCaster's own driver, whatever class its INF gives the device
-        assert_eq!(DriverKind::classify("BlueCasterUsb", "USBDevice"), DriverKind::OwnDriver);
-        assert_eq!(DriverKind::classify("bluecasterusb", "Bluetooth"), DriverKind::OwnDriver);
+        // KikuLink's own driver, whatever class its INF gives the device
+        assert_eq!(DriverKind::classify("KikuLinkUsb", "USBDevice"), DriverKind::OwnDriver);
+        assert_eq!(DriverKind::classify("kikulinkusb", "Bluetooth"), DriverKind::OwnDriver);
         assert_eq!(DriverKind::OwnDriver.as_str(), "own_driver");
     }
 
     #[test]
-    fn both_methods_are_bluecasters() {
-        assert!(DriverKind::WinUsb.is_bluecaster() && DriverKind::OwnDriver.is_bluecaster());
+    fn both_methods_are_kikulinks() {
+        assert!(DriverKind::WinUsb.is_kikulink() && DriverKind::OwnDriver.is_kikulink());
         for k in [DriverKind::Bluetooth, DriverKind::Other, DriverKind::None] {
-            assert!(!k.is_bluecaster());
+            assert!(!k.is_kikulink());
             assert_eq!(k.method(), None);
         }
         for m in [BindingMethod::WinUsb, BindingMethod::OwnDriver] {
@@ -2244,7 +2244,7 @@ mod tests {
 
     #[test]
     fn a_missing_driver_package_is_its_own_error() {
-        let e = target(BindingMethod::OwnDriver, Some(std::path::Path::new(r"Z:\no\driver\bluecasterusb.inf")));
+        let e = target(BindingMethod::OwnDriver, Some(std::path::Path::new(r"Z:\no\driver\kikulinkusb.inf")));
         assert!(matches!(e, Err(DriverError::DriverPackageMissing(_))));
         assert!(matches!(target(BindingMethod::OwnDriver, None), Err(DriverError::DriverPackageMissing(_))));
         // WinUSB needs no package of ours
@@ -2257,14 +2257,14 @@ mod tests {
 
     #[test]
     fn own_package_class_comes_from_its_inf() {
-        let dir = std::env::temp_dir().join(format!("bluecaster_own_inf_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kikulink_own_inf_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let inf = dir.join("bluecasterusb.inf");
+        let inf = dir.join("kikulinkusb.inf");
         std::fs::write(&inf, "[Version]\r\nSignature=\"$WINDOWS NT$\"\r\nClass=Bluetooth\r\nClassGuid={e0cbf06c-cd8b-4647-bb8a-263b43f0f974}\r\n").unwrap();
         let t = target(BindingMethod::OwnDriver, Some(&inf)).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(format_guid(&t.class), "{E0CBF06C-CD8B-4647-BB8A-263B43F0F974}");
-        assert_eq!(t.inf_name, "bluecasterusb.inf");
+        assert_eq!(t.inf_name, "kikulinkusb.inf");
         assert!((t.wanted)("anything", ""));
     }
 
@@ -2376,7 +2376,7 @@ mod tests {
 
     #[test]
     fn unknown_device_is_not_found() {
-        assert!(matches!(driver_state(r"USB\VID_FFFF&PID_FFFF\BLUECASTER_TEST"), Err(DriverError::DeviceNotFound(_))));
+        assert!(matches!(driver_state(r"USB\VID_FFFF&PID_FFFF\KIKULINK_TEST"), Err(DriverError::DeviceNotFound(_))));
     }
 
     /// Read-only: the driver state of every present USB device that looks
@@ -2388,12 +2388,12 @@ mod tests {
             assert!(s.present);
             assert_eq!(s.driver, d.driver);
             eprintln!(
-                "{} -> {:?} {:?} guids={:?} bluecaster={}",
+                "{} -> {:?} {:?} guids={:?} kikulink={}",
                 s.instance_id,
                 s.kind,
                 s.driver,
                 s.interface_guids,
-                s.has_bluecaster_interface()
+                s.has_kikulink_interface()
             );
         }
     }

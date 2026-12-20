@@ -276,19 +276,19 @@ pub fn driver_text(d: DriverKind) -> DriverText {
 
 /// "Replace with WinUSB driver" can be chosen: one KikuLink cannot use
 /// keeps its driver (issue #86), but for the chip probe in developer mode
-/// How an adapter is given to BlueCaster: BlueCaster's own driver once
+/// How an adapter is given to KikuLink: KikuLink's own driver once
 /// developer mode has it turned on (after its warning), else WinUSB
 pub fn assign_method(s: Option<&Settings>) -> BindingMethod {
     if s.is_some_and(own_driver_on) { BindingMethod::Driver } else { BindingMethod::Winusb }
 }
 
-/// BlueCaster's own driver is in force: turned on in developer mode, as the
+/// KikuLink's own driver is in force: turned on in developer mode, as the
 /// core applies it (Settings::own_driver)
 pub fn own_driver_on(s: &Settings) -> bool {
     s.developer_mode && s.own_driver
 }
 
-/// The request that gives the adapter to BlueCaster by `method`: WinUSB's
+/// The request that gives the adapter to KikuLink by `method`: WinUSB's
 /// as it always was (adapter.assign_winusb)
 pub fn assign_request(instance_id: &str, method: BindingMethod) -> Method {
     match method {
@@ -845,7 +845,7 @@ mod tests {
         assert_eq!(driver_text(DriverKind::Bluetooth).text, "Original driver");
         assert_eq!(driver_text(DriverKind::Other).text, "Original driver");
         assert_eq!(driver_text(DriverKind::Winusb).text, "WinUSB");
-        assert_eq!(driver_text(DriverKind::OwnDriver).text, "BlueCaster driver");
+        assert_eq!(driver_text(DriverKind::OwnDriver).text, "KikuLink driver");
         assert_eq!(driver_text(DriverKind::OwnDriver).status, TagStatus::Good);
     }
 

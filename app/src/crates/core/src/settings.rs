@@ -546,7 +546,7 @@ pub struct Settings {
     /// dangerous; issue #413): in force only with debug_mode on
     /// ([`Settings::hid_host`]). Only crate::hid's confirmation turns it on.
     pub hid_host: bool,
-    /// Developer > Adapters > BlueCaster's own driver (experimental,
+    /// Developer > Adapters > KikuLink's own driver (experimental,
     /// dangerous): adapter.assign may bind by it, in force only with
     /// debug_mode on ([`Settings::own_driver`]). Only
     /// adapter.own_driver_enable turns it on.
@@ -1318,7 +1318,7 @@ impl Settings {
         self.hid_host && self.debug_mode
     }
 
-    /// BlueCaster's own driver may be used: only in developer mode, once its
+    /// KikuLink's own driver may be used: only in developer mode, once its
     /// risks were confirmed (turning developer mode off turns it off)
     pub fn own_driver(&self) -> bool {
         self.own_driver && self.debug_mode
