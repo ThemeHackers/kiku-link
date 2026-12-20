@@ -1,0 +1,58 @@
+# BlueCasterUsb: KMDF function driver for one USB Bluetooth adapter, a
+# checked pass-through to its USB pipes for the app's driver link.
+#
+# NEVER COMPILED: written without the Windows Driver Kit. See README.md.
+#
+# Its own workspace on purpose: the app's workspace (../../Cargo.toml) must
+# build without the WDK, so this crate is not one of its members.
+
+[workspace]
+
+[package]
+name = "bluecaster-usb"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+description = "BlueCaster's USB pass-through driver (KMDF)"
+
+[package.metadata.wdk.driver-model]
+driver-type = "KMDF"
+kmdf-version-major = 1
+# KMDF 1.33 is in Windows 10 2004 (build 19041) and later; the INX models
+# carry the same minimum (NT$ARCH$.10.0...19041). UNVERIFIED: the version
+# table in the WDK docs, and that the app supports nothing older.
+target-kmdf-version-minor = 33
+
+[lib]
+crate-type = ["cdylib"]
+# The .sys file name the INF copies (bluecasterusb.sys)
+name = "bluecasterusb"
+# Unit tests of the pure modules run on the host only with the WDK present
+# (build.rs needs it); see README.md "Tests".
+test = false
+
+[build-dependencies]
+# UNVERIFIED: versions as in the windows-drivers-rs samples at the time of
+# writing; align all five with the sample you build against.
+wdk-build = "0.4.0"
+
+[dependencies]
+wdk = "0.3.1"
+wdk-alloc = "0.3.1"
+wdk-panic = "0.3.1"
+# UNVERIFIED: the USB headers (usb.h, usbdlib.h, wdfusb.h) are an API subset
+# feature of wdk-sys; check the feature's name in the wdk-sys version used.
+wdk-sys = { version = "0.4.0", features = ["usb"] }
+driver-proto = { path = "../../app/src/crates/driver-proto" }
+
+[features]
+default = []
+nightly = ["wdk/nightly", "wdk-sys/nightly"]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true

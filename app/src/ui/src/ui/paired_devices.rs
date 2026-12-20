@@ -8,7 +8,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::{
     App, AsyncApp, Div, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _, Task, div, px,
 };
-use ipc::{AdapterInfo, DriverKind, Method, WindowsPairedDevice};
+use ipc::{AdapterInfo, Method, WindowsPairedDevice};
 use ui_model::i18n::t;
 
 use super::{IconName, icon};
@@ -18,7 +18,7 @@ use crate::theme::{self, ActivePalette as _};
 /// The devices Windows paired through the adapter; none when it is on
 /// WinUSB already or the list cannot be read
 pub fn windows_devices(a: &AdapterInfo, cx: &App) -> Task<Vec<WindowsPairedDevice>> {
-    if a.driver == DriverKind::Winusb {
+    if a.driver.usable() {
         return Task::ready(Vec::new());
     }
     let task = app::request::<Option<Vec<WindowsPairedDevice>>>(

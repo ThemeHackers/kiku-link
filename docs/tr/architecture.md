@@ -18,24 +18,25 @@ nav_order: 4
 
 ## Genel bakış
 
-KikuLink, yüksek kaliteli Bluetooth codec'lerini çekirdek modu sürücüsü olmadan Windows'a getirir.
+BlueCaster, yüksek kaliteli Bluetooth codec'lerini çekirdek modu sürücüsü olmadan Windows'a getirir.
 
 - **Codec'ler**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ ve SBC; ayrıca LE Audio üzerinden LC3 (deneysel).
-- **Windows'un kendi Bluetooth yığını**: A2DP için yalnızca SBC, klasik aptX ve AAC'yi (yalnızca Windows 11'de) destekler. Diğer codec'leri KikuLink ekler.
+- **Windows'un kendi Bluetooth yığını**: A2DP için yalnızca SBC, klasik aptX ve AAC'yi (yalnızca Windows 11'de) destekler. Diğer codec'leri BlueCaster ekler.
 - **Aktarım**: **BTstack + WinUSB**. Her şey kullanıcı modunda çalışır, bu nedenle sürücü imzalamaya gerek yoktur.
-- **Dil**: KikuLink 2.0, Rust ile yazılmıştır.
+  - BlueCaster'ın bağdaştırıcılar için kendi sürücüsü, geliştirici modunda deneysel bir seçenek olarak geliştiriliyor. Ayrıntılar [geliştirici notunda](../driver-method-dev).
+- **Dil**: BlueCaster 2.0, Rust ile yazılmıştır.
   - Değiştirilemeyen C kitaplıkları (BTstack ve codec kodlayıcıları) kaynak koddan derlenir ve küçük FFI crate'leri üzerinden çağrılır.
   - SBC kodlayıcısı dahil geri kalan her şey Rust'tır.
 
 ## İşlemler
 
-KikuLink en fazla üç program olarak çalışır:
+BlueCaster en fazla üç program olarak çalışır:
 
 | Program | Ne zaman çalışır | Ne yapar |
 |:--------|:-----|:-----|
-| `kikulink-core.exe` | KikuLink çalıştığı sürece (pencere, Başlat menüsü veya **Windows ile başlat** tarafından başlatılır) | Bluetooth, ses yakalama ve kodlama, profiller ve ayarlar, bildirim alanı simgesi ve menüsü, IPC sunucusu. `--cli`, aynı çekirdeği bunun yerine bir konsolda çalıştırır |
-| `kikulink.exe` | Yalnızca bir pencere açıkken (son pencere kapatıldıktan 3 dakika sonra çıkar) | Ana pencere ve bildirim alanı açılır paneli (Rust, GPUI). Kendine ait durum tutmaz |
-| `kikulink-driver.exe` | Sürücü değişikliği veya anahtar içe aktarma için kısa süreliğine, yönetici haklarıyla (UAC) | Bir bağdaştırıcıya WinUSB atar, bağdaştırıcının önceki sürücüsünü geri yükler veya Windows Bluetooth'unun bir bağdaştırıcı için sakladığı bağlantı anahtarlarını okur (`windows-keys`), ardından çıkar |
+| `bluecaster-core.exe` | BlueCaster çalıştığı sürece (pencere, Başlat menüsü veya **Windows ile başlat** tarafından başlatılır) | Bluetooth, ses yakalama ve kodlama, profiller ve ayarlar, bildirim alanı simgesi ve menüsü, IPC sunucusu. `--cli`, aynı çekirdeği bunun yerine bir konsolda çalıştırır |
+| `bluecaster.exe` | Yalnızca bir pencere açıkken (son pencere kapatıldıktan 3 dakika sonra çıkar) | Ana pencere ve bildirim alanı açılır paneli (Rust, GPUI). Kendine ait durum tutmaz |
+| `bluecaster-driver.exe` | Sürücü değişikliği veya anahtar içe aktarma için kısa süreliğine, yönetici haklarıyla (UAC) | Bir bağdaştırıcıya WinUSB atar, bağdaştırıcının önceki sürücüsünü geri yükler veya Windows Bluetooth'unun bir bağdaştırıcı için sakladığı bağlantı anahtarlarını okur (`windows-keys`), ardından çıkar |
 
 ```mermaid
 ---
@@ -45,9 +46,9 @@ config:
     rankSpacing: 30
 ---
 flowchart TB
-    ui["kikulink.exe:<br>pencere ve bildirim alanı<br>açılır paneli<br>(GPUI)"]
+    ui["bluecaster.exe:<br>pencere ve bildirim alanı<br>açılır paneli<br>(GPUI)"]
     src["Windows sesi:<br>sistem geri döngüsü /<br>sanal cihaz /<br>tek uygulama"]
-    subgraph core["kikulink-core.exe"]
+    subgraph core["bluecaster-core.exe"]
         ctl["Bildirim alanı menüsü /<br>IPC sunucusu / CLI (--cli)"] --> svc["Çekirdek hizmeti:<br>bağlantı durum makinesi,<br>codec seçimi, profiller,<br>yeniden bağlanma"]
         svc --> cap["WASAPI yakalama"]
         cap -- PCM --> enc["Kodlama hattı:<br>LDAC / aptX ailesi / LHDC V5 /<br>Opus / AAC / SBC"]
@@ -57,7 +58,7 @@ flowchart TB
     src --> cap
     bt -->|"WinUSB (nusb)"| usb["USB Bluetooth bağdaştırıcısı<br>(WinUSB sürücüsü)"]
     usb -. Bluetooth .-> hp["Kulaklık / hoparlör"]
-    usb -.-|SetupAPI| drv["kikulink-driver.exe<br>(yönetici haklarıyla):<br>WinUSB atama / geri yükleme,<br>Windows bağlantı anahtarlarını okuma"]
+    usb -.-|SetupAPI| drv["bluecaster-driver.exe<br>(yönetici haklarıyla):<br>WinUSB atama / geri yükleme,<br>Windows bağlantı anahtarlarını okuma"]
 ```
 
 - **Çekirdek bir Windows hizmeti değildir.**
@@ -70,11 +71,11 @@ flowchart TB
   - Pencere, çekirdeğin durumunun bir anlık görüntüsünü, ardından her değişikliği alır.
   - Pencereyi kapatmak veya pencerenin çökmesi sesi durdurmaz.
   - Kapatma pencereyi yalnızca gizler, bu nedenle pencere bildirim alanından anında yeniden açılır.
-- **Komut satırı aynı çekirdeği kullanır.** `kikulink-core.exe --cli`, çekirdeği bildirim alanı ve IPC olmadan çalıştırır. Emülatör testi bu modu kullanır.
+- **Komut satırı aynı çekirdeği kullanır.** `bluecaster-core.exe --cli`, çekirdeği bildirim alanı ve IPC olmadan çalıştırır. Emülatör testi bu modu kullanır.
 
 ## Aktarım: BTstack + WinUSB
 
-KikuLink, Windows Bluetooth yığınını hiç kullanmaz ve doğrudan bir USB Bluetooth bağdaştırıcısıyla iletişim kurar.
+BlueCaster, Windows Bluetooth yığınını hiç kullanmaz ve doğrudan bir USB Bluetooth bağdaştırıcısıyla iletişim kurar.
 
 - **WinUSB**: Microsoft'un imzalı genel USB sürücüsü.
 - **BTstack**: kaynak kodu erişilebilir bir Bluetooth yığını (ticari olmayan lisans). BTstack; HCI, L2CAP, AVDTP ve A2DP'yi kullanıcı modunda uygular.
@@ -94,14 +95,14 @@ KikuLink, Windows Bluetooth yığınını hiç kullanmaz ve doğrudan bir USB Bl
 1. Kullanıcı bir USB Bluetooth bağdaştırıcısına uygulamada (**Bağdaştırıcılar > WinUSB sürücüsüyle değiştir**, bkz. [Sürücü atama](#driver-assignment)) veya Zadig ile WinUSB atar
 2. `hci-transport` crate'i, bağdaştırıcıyı `nusb` ile WinUSB üzerinden açar ve HCI aktarımı olarak BTstack'e bağlar
 3. BTstack, Bluetooth denetleyicisini başlatmak için HCI komutları gönderir
-4. Realtek, Intel ve Broadcom bağdaştırıcılarına KikuLink gerekirse üretici yazılımı yükler
+4. Realtek, Intel ve Broadcom bağdaştırıcılarına BlueCaster gerekirse üretici yazılımı yükler
 5. BTstack bir ACL bağlantısı kurar ve L2CAP kanallarını açar (PSM 0x0019)
 6. AVDTP sinyalleşmesi uzak cihazın SEP'lerini keşfeder ve codec üzerinde anlaşır
 7. Kodlanmış ses, L2CAP üzerinden AVDTP medya paketleri olarak gönderilir
 
 ```mermaid
 sequenceDiagram
-    participant App as KikuLink (BTstack)
+    participant App as BlueCaster (BTstack)
     participant Ad as USB bağdaştırıcısı
     participant Sink as Kulaklık
     App->>Ad: WinUSB üzerinden açma,<br>HCI Reset / başlatma
@@ -153,13 +154,13 @@ Kod, beş katmandan oluşan tek bir Cargo çalışma alanıdır (`Cargo.toml` de
 | 3. Motor | `session-host` | Oturuma bağlı işleri (cihaz listeleri, yakalama, çalma) tek bir cephe olan `SessionHost` arkasında, ya çekirdeğin işleminde ya da adlandırılmış kanal üzerinden oturum aracısında (`--session-agent`) çalıştırır |
 | 3. Motor | `bt-host` | BTstack'i komutlar ve türü belirli olaylarla yönetilen kendi iş parçacığında çalıştırır: GAP, A2DP Source, AVRCP, SDP, doğrudan geçiş için RFCOMM kanalları (`rfcomm.*`), bağlantı anahtarları, bir cihazın SDP hizmetleri, AFH, üretici yazılımı yükleme ve yonga yükleyicileri (`bringup`), yonga yoklaması ve yonga betikleri, HCI yakalama (`.pklg`), LE Audio (`le/`) |
 | 3. Motor | `pipeline` | PCM halka arabellekleri, biçim dönüştürme, kanal indirme, kodlama, medya yükleri, gönderim temposu, ABR |
-| 4. Çekirdek | `kikulink-core` (`core` klasörü) | Durum makinesi, yeniden bağlanmalar, uyku / devam etme, profiller, ayarlar ve v1'den geçiş, ses düzeyi eşitleme, çıkışı sessize alma, güncelleştirme denetimi, Realtek üretici yazılımı indirme, alıcı test istemcisi, istatistikler, üretici protokolleri (`vendor/`) |
+| 4. Çekirdek | `bluecaster-core` (`core` klasörü) | Durum makinesi, yeniden bağlanmalar, uyku / devam etme, profiller, ayarlar ve v1'den geçiş, ses düzeyi eşitleme, çıkışı sessize alma, güncelleştirme denetimi, Realtek üretici yazılımı indirme, alıcı test istemcisi, istatistikler, üretici protokolleri (`vendor/`) |
 | 4. Çekirdek | `ipc` | Çekirdek ve pencerenin paylaştığı protokol türleri (serde; TypeScript türleri `ts-rs` ile üretilir) ve kanal çerçeveleme |
 | 4. Çekirdek | `ui-model` | Pencere olmadan pencerenin mantığı: çekirdeğin durumunun pencereden göründüğü hâli, çeviriler, biçimlendirme ve ekranların kuralları. Bunların tümünü düz `cargo test` kapsar |
 | 4. Çekirdek | `ui-host` | Pencere işleminin arayüz dışı işleri: çekirdeğe bağlantı, uygulama içi güncelleştirmeler (imzalar `minisign-verify` ile denetlenir), hizmet eklentisi, tek örnek denetimi ve günlük |
-| 5. Programlar | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: çekirdek, bildirim alanı (`tao` olay döngüsü üzerinde `tray-icon`), IPC sunucusu, `--cli` |
-| 5. Programlar | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: GPUI (`gpui-kit`) üzerine kurulu ekranlar, denetimler ve tema, ayrıca bildirim alanı açılır paneli |
-| 5. Programlar | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: yönetici haklarıyla çalışan yardımcı program |
+| 5. Programlar | `bluecaster-core-exe` (`app/src/core`) | `bluecaster-core.exe`: çekirdek, bildirim alanı (`tao` olay döngüsü üzerinde `tray-icon`), IPC sunucusu, `--cli` |
+| 5. Programlar | `bluecaster-ui` (`app/src/ui`) | `bluecaster.exe`: GPUI (`gpui-kit`) üzerine kurulu ekranlar, denetimler ve tema, ayrıca bildirim alanı açılır paneli |
+| 5. Programlar | `bluecaster-driver` (`app/src/driver`) | `bluecaster-driver.exe`: yönetici haklarıyla çalışan yardımcı program |
 
 ## Ses yolu ve iş parçacıkları
 
@@ -193,7 +194,7 @@ flowchart TD
 
 ## Çekirdek ve IPC
 
-Pencere, çekirdekle kullanıcının `\\.\pipe\KikuLink-<user SID>` adlandırılmış kanalı üzerinden iletişim kurar. Kanalın DACL'si yalnızca o kullanıcıya izin verir. İletiler, uzunluk önekli JSON çerçeveleridir.
+Pencere, çekirdekle kullanıcının `\\.\pipe\bluecaster-<user SID>` adlandırılmış kanalı üzerinden iletişim kurar. Kanalın DACL'si yalnızca o kullanıcıya izin verir. İletiler, uzunluk önekli JSON çerçeveleridir.
 
 ### Bağlantı sırası
 
@@ -237,7 +238,7 @@ Bilgisayar uyku moduna geçtiğinde çekirdek, kopan bağlantıyı hata saymadan
 
 ## Sürücü atama {#driver-assignment}
 
-Windows 8 ve sonraki sürümler, Microsoft tarafından imzalanmış WinUSB sürücüsünü (`winusb.inf`) içerir. `kikulink-driver.exe`, Aygıt Yöneticisi'ndeki "Sürücüyü güncelleştir > Bilgisayarımdaki kullanılabilir sürücüler listesinden seçmeme izin ver > WinUsb Device" işleminin yaptığını SetupAPI üzerinden yapar:
+Windows 8 ve sonraki sürümler, Microsoft tarafından imzalanmış WinUSB sürücüsünü (`winusb.inf`) içerir. `bluecaster-driver.exe`, Aygıt Yöneticisi'ndeki "Sürücüyü güncelleştir > Bilgisayarımdaki kullanılabilir sürücüler listesinden seçmeme izin ver > WinUsb Device" işleminin yaptığını SetupAPI üzerinden yapar:
 
 1. Bağdaştırıcıyı cihaz örneği kimliğiyle açar.
 2. WinUSB'nin bağdaştırıcı için bir cihaz arabirimi kaydetmesi amacıyla `Device Parameters` altına bir `DeviceInterfaceGUIDs` değeri yazar.
@@ -256,8 +257,8 @@ Windows 8 ve sonraki sürümler, Microsoft tarafından imzalanmış WinUSB sür�
 
 ```mermaid
 sequenceDiagram
-    participant Core as kikulink-core
-    participant Drv as kikulink-driver (yönetici haklarıyla)
+    participant Core as bluecaster-core
+    participant Drv as bluecaster-driver (yönetici haklarıyla)
     participant Win as Windows (SetupAPI)
     Core->>Drv: UAC istemiyle başlatma
     alt Atama
@@ -343,7 +344,7 @@ sequenceDiagram
 - `a2dp_source_establish_stream()` — A2DP alıcısına bağlanır
 - `a2dp_source_set_config_other()` — Üreticiye özgü codec'i yapılandırır
 - `a2dp_source_stream_send_media_payload_rtp()` — Kodlanmış sesi RTP üst bilgisiyle gönderir (LDAC, aptX HD, AAC, SBC, SBC XQ, LHDC V5, Opus)
-- `a2dp_source_stream_send_media_packet()` — Ham medya paketlerini RTP üst bilgisi olmadan (aptX, aptX LL, FastStream) veya KikuLink'ın kendi RTP üst bilgisiyle (aptX Adaptive) gönderir
+- `a2dp_source_stream_send_media_packet()` — Ham medya paketlerini RTP üst bilgisi olmadan (aptX, aptX LL, FastStream) veya BlueCaster'ın kendi RTP üst bilgisiyle (aptX Adaptive) gönderir
 
 ### Ses yakalama (`audio-capture`)
 
@@ -354,11 +355,11 @@ Windows Audio Session API ile sesi gerçek zamanlı olarak yakalar.
 - **Uygulama modu**: uygulamanın başlamasını bekler ve uygulama yeniden başlatıldıktan sonra yakalamaya devam eder
 - **Uygulama ses düzeyi** (`mixer`): Windows'un ses karıştırıcısı gibi, bir uygulamanın varsayılan çıkıştaki ses düzeyini ve sessize alma durumunu ayarlar.
   - Bir oturumun ses düzeyi geri döngü yakalamasına da uygulanır.
-  - Bu kural, çekirdek **Varsayılan cihaz** kaynağıyla akış yaparken o çıkışı sessize aldığında da geçerlidir (`kikulink-core::mute_output`).
+  - Bu kural, çekirdek **Varsayılan cihaz** kaynağıyla akış yaparken o çıkışı sessize aldığında da geçerlidir (`bluecaster-core::mute_output`).
 
-### Üretici protokolleri (`kikulink-core::vendor`)
+### Üretici protokolleri (`bluecaster-core::vendor`)
 
-Bazı kulak içi kulaklıklar bir codec'i veya bit hızını ancak üreticinin uygulaması, kulaklığın kendi RFCOMM hizmeti üzerinden bir modu açtıktan sonra sunar. Her üretici için bir modül, aynı işlemi KikuLink'ın bağlantısı üzerinden yapar ve kulaklığı Device ID kaydındaki üretici kimliğinden tanır. Bu kayda sahip olmayan kulaklıklar için modül, yalnızca o üreticinin kulaklıklarında bulunan bir hizmeti arar. Kullanıcı cihazın adını değiştirebildiği için modül hiçbir zaman cihaz adına göre karar vermez.
+Bazı kulak içi kulaklıklar bir codec'i veya bit hızını ancak üreticinin uygulaması, kulaklığın kendi RFCOMM hizmeti üzerinden bir modu açtıktan sonra sunar. Her üretici için bir modül, aynı işlemi BlueCaster'ın bağlantısı üzerinden yapar ve kulaklığı Device ID kaydındaki üretici kimliğinden tanır. Bu kayda sahip olmayan kulaklıklar için modül, yalnızca o üreticinin kulaklıklarında bulunan bir hizmeti arar. Kullanıcı cihazın adını değiştirebildiği için modül hiçbir zaman cihaz adına göre karar vermez.
 
 | Üretici | Ne zaman çalışır | Modül ne yapar |
 |:-------|:----------|:---------------------|
@@ -370,9 +371,9 @@ Geliştirici > Akış > Üreticiler bölümü, her modülün ne zaman çalışac
 ### Eşleştirmeler (`link_keys`, `win-sys::bt_keys`)
 
 - **Bağlantı anahtarları** `link_keys.txt` dosyasında saklanır.
-- **Windows'tan içe aktarma**: cihazlar eklenirken çekirdek, Windows Bluetooth yığınının KikuLink'ın artık kullandığı bağdaştırıcı için sakladığı anahtarları içe aktarabilir.
-  - Anahtarları `kikulink-driver.exe windows-keys` okur (tek bir UAC istemi).
-  - KikuLink'da zaten bulunan anahtarlar korunur.
+- **Windows'tan içe aktarma**: cihazlar eklenirken çekirdek, Windows Bluetooth yığınının BlueCaster'ın artık kullandığı bağdaştırıcı için sakladığı anahtarları içe aktarabilir.
+  - Anahtarları `bluecaster-driver.exe windows-keys` okur (tek bir UAC istemi).
+  - BlueCaster'da zaten bulunan anahtarlar korunur.
   - İçe aktarılan ses cihazları Windows'taki adlarıyla kaydedilir.
 - **Geliştirici modu**, bir cihazın bağlantı anahtarını ve cihazın listelediği SDP hizmetlerini gösterir.
 
@@ -382,7 +383,7 @@ Geliştirici > Akış > Üreticiler bölümü, her modülün ne zaman çalışac
 - Bu dosyaları diğer kullanıcılar okuyamaz; dosyalar başka bir bilgisayara kopyalanırsa o bilgisayar da okuyamaz.
 - Önceki sürümlerin düz metin dosyaları okunur ve şifrelenmiş olarak yeniden yazılır.
 - Şifresi çözülemeyen bir dosya `<name>.undecryptable` olarak saklanır ve dosyadaki cihazlar yeniden eşleştirilir.
-- KikuLink, BTstack'in LE TLV'sini kendisi saklar (`btstack-sys` içindeki `TlvStore`; içeriği `btstack_tlv_windows`'un yazdığıyla aynıdır).
+- BlueCaster, BTstack'in LE TLV'sini kendisi saklar (`btstack-sys` içindeki `TlvStore`; içeriği `btstack_tlv_windows`'un yazdığıyla aynıdır).
 - Yönetici haklarıyla çalışan yardımcı programın geri yükleme sırasında okuduğu `keys_for_windows.json` düz metin olarak kalır, çünkü yardımcı program başka bir yönetici hesabıyla çalışabilir. Dosya, yardımcı program çıktığında silinir.
 
 ### Ses kodlayıcıları
@@ -391,7 +392,7 @@ Geliştirici > Akış > Üreticiler bölümü, her modülün ne zaman çalışac
 |---------|---------|---------|----------|
 | LHDC V5 | lhdcv5-enc (AOSP kodlayıcısının C aktarımı) | 400/500/900/1000 kbps (Düşük/Orta/Orta-yüksek/Yüksek), en fazla alıcının listelediği üst sınır, ABR 160–400 kbps | 16/24 bit, 5 ms çerçeveler, 2 baytlık medya yükü üst bilgisi, RTP üst bilgisi; alıcı listeliyorsa düşük gecikme (20 yerine her 10 ms'de kodlar; ABR kapalıyken aşağıdaki kuyruk korumasını ekler) |
 | LDAC | libldac (AOSP) | 330/660/990 kbps | Yüksek/Orta/Düşük (HQ/SQ/MQ) modları, ABR |
-| aptX Adaptive | aptx-adaptive (AKS-Logic/aptx-adaptive-linux'un saf Rust kodlayıcısı, MIT) | Yüksek'te 427 kbps, Düşük gecikme'de 265 kbps (R2 alıcıları: 270); ABR 364/318'e iner (R2: 270/204) | 48 kHz stereo (seçildiğinde ve 96 kHz'i listeleyen bir R2 alıcısına Yüksek'te 96 kHz: 646/340/255 kbps), 24 bit; KikuLink'ın kendi RTP üst bilgisinin arkasında medya paketi başına bir codec paketi; Yüksek'te ABR; Otomatik bu codec'i LHDC V5 ve LDAC'tan sonra seçer |
+| aptX Adaptive | aptx-adaptive (AKS-Logic/aptx-adaptive-linux'un saf Rust kodlayıcısı, MIT) | Yüksek'te 427 kbps, Düşük gecikme'de 265 kbps (R2 alıcıları: 270); ABR 364/318'e iner (R2: 270/204) | 48 kHz stereo (seçildiğinde ve 96 kHz'i listeleyen bir R2 alıcısına Yüksek'te 96 kHz: 646/340/255 kbps), 24 bit; BlueCaster'ın kendi RTP üst bilgisinin arkasında medya paketi başına bir codec paketi; Yüksek'te ABR; Otomatik bu codec'i LHDC V5 ve LDAC'tan sonra seçer |
 | Opus | libopus 1.6.1 | 256 kbps (stereo; mono yarısı) | Android'in A2DP Opus'u: 48 kHz, 20 ms çerçeveler (alıcıda yalnızca 10 ms varsa 10 ms), medya yüküyle sınırlanmış kısıtlı VBR, paket başına bir çerçeve, 1 baytlık medya yükü üst bilgisi, RTP üst bilgisi |
 | SSC | ssc-enc (libopus 1.1'in CELT'i üzerine kurulu açık kaynak SSC kodlayıcısı) | 192 kbps (96 kHz: 584); ABR 128/88'e iner (96 kHz: 291/152); sınırsız bayrağı olmayan alıcıya en fazla 128 | Samsung Scalable / Seamless Codec: 44,1/48 kHz 16 bit, 48 kHz 24 bit, 96 kHz 24 bit, stereo; bit hızını belirten 4 baytlık üst bilgili 864 örneklik çerçeveler; paket başına bir çerçeve (291 ve 152 kbps'de iki), medya yükü üst bilgisi yok, zaman damgası paketleri sayan RTP üst bilgisi |
 | aptX HD | libopenaptx | 576 kbps | 24 bit giriş, sabit hız, RTP üst bilgisi |
@@ -415,7 +416,7 @@ Düşük gecikme açık ve ABR kapalıyken geçerlidir.
 - **Aşamalar**: Android'in aşamaları, 160 ile 400 kbps arası (96 ve 192 kHz'de 256 ile 400 arası).
 - **Düşüş**: Android ile aynı. Gönderilen her 4 pakette bir, ortalama gönderim kuyruğu 0'ın üzerindeyse bit hızı en düşük aşamaya iner.
 - **Akış başlangıcı**: bir akışın ilk 3 s'sinde bit hızı yalnızca kuyruk ortalaması 4 veya daha fazla paket olduğunda düşer.
-- **Yükselme**: KikuLink'ın kendi yöntemi. Android her aşamada 3000 paket (yaklaşık bir dakika) bekler. KikuLink, kuyruğun boş kaldığı her 5 s için bir aşama yükselir.
+- **Yükselme**: BlueCaster'ın kendi yöntemi. Android her aşamada 3000 paket (yaklaşık bir dakika) bekler. BlueCaster, kuyruğun boş kaldığı her 5 s için bir aşama yükselir.
 - **Yeniden deneme**: kuyruğun dolduğu bir aşama, SBC ile aynı beklemeden sonra yeniden denenir: 10 s; o aşamadaki her yeni takılmada iki katına çıkar (en fazla 2 dakika).
 
 #### Genişletilmiş ABR
@@ -466,25 +467,25 @@ Codec Information öğelerinin boyutları (6 baytlık üretici / codec kimliği 
 - **aptX**: 7 bayt (bayt 6 = örnekleme hızı / kanal modu)
 - **aptX HD**: 11 bayt (bayt 6 aptX'teki gibi, artı 4 ayrılmış bayt); stereo zorunludur
 - **aptX LL**: 8 bayt; alıcı genişletilmiş ("new caps") bayrağını ayarlarsa 17 bayt.
-  - KikuLink tek bir aptX LL uç noktası kaydeder ve akışı alıcının kullandığı üretici kimliğiyle yapılandırır.
+  - BlueCaster tek bir aptX LL uç noktası kaydeder ve akışı alıcının kullandığı üretici kimliğiyle yapılandırır.
 - **LHDC V5**: 11 bayt (Android `a2dp_vendor_lhdcv5_constants.h`). Yalnızca stereo.
   - Bayt 6: örnekleme hızları (0x20 44,1k, 0x10 48k, 0x04 96k, 0x01 192k)
   - Bayt 7: bit derinliği (0x04 16 bit, 0x02 24 bit) ve alıcının en düşük/en yüksek bit hızı sınırları
   - Bayt 8: codec alt sürümü (0x01 = V5 ver.1) ve 0x10 = 5 ms çerçeveler
   - Bayt 9-10: isteğe bağlı özellikler (low latency, lossless, JAS, AR, META)
-  - LHDC V5 ayarlarında düşük gecikme açıksa ve alıcı bu özelliği listeliyorsa KikuLink low latency ister (bayt 9, 0x40). KikuLink diğer özelliklerin hiçbirini sunmaz.
+  - LHDC V5 ayarlarında düşük gecikme açıksa ve alıcı bu özelliği listeliyorsa BlueCaster low latency ister (bayt 9, 0x40). BlueCaster diğer özelliklerin hiçbirini sunmaz.
   - Alıcının bit hızı sınırları, Android'deki gibi yapılandırmada geri gönderilir ve kodlayıcıya uygulanır.
   - Medya paketleri 2 baytlık bir yük üst bilgisi taşır: çerçeve sayısı << 2 (gecikme bitleri 0) ve bir sıra numarası.
 - **FastStream**: 8 bayt (PipeWire `a2dp_faststream_t`).
   - Bayt 6: yön (0x01 sink = müzik, 0x02 source = ses)
   - Bayt 7: alt dört bitte alıcı hızları (0x2 44,1k, 0x1 48k), üst dört bitte kaynak hızı (0x2 16k)
-  - KikuLink yalnızca müzik yönünü sunar ve yapılandırır.
+  - BlueCaster yalnızca müzik yönünü sunar ve yapılandırır.
 - **Opus**: 7 bayt (Android `a2dp_vendor_opus_constants.h`).
   - Bayt 6: bit 2..0 kanal modu (0x01 mono, 0x02 stereo, 0x04 dual mono), bit 4..3 çerçeve süresi (0x08 10 ms, 0x10 20 ms), bit 7 48 kHz
-  - KikuLink mono ve stereoyu, 10 ve 20 ms'yi sunar ve 20 ms stereo yapılandırır (mono yalnızca mono girişte ve monoyu destekleyen bir alıcıda).
+  - BlueCaster mono ve stereoyu, 10 ve 20 ms'yi sunar ve 20 ms stereo yapılandırır (mono yalnızca mono girişte ve monoyu destekleyen bir alıcıda).
   - Medya paketleri, 1 baytlık bir yük üst bilgisinin arkasında bir Opus paketi taşır (alt 4 bitte çerçeve sayısı 1).
 - **aptX Adaptive**: 40 bayt.
-  - BTstack'in yetenek olayı, alıcının codec bilgisini 30 bayta keser; bu 30 bayt KikuLink'ın kullandığı her şeyi yine de içerir.
+  - BTstack'in yetenek olayı, alıcının codec bilgisini 30 bayta keser; bu 30 bayt BlueCaster'ın kullandığı her şeyi yine de içerir.
   - SET_CONFIGURATION: kaynak türü 2 ile 48 kHz (ana bilgisayar kodlayıcısı: çalma zamanlamasını alıcı kendisi belirler), stereo.
   - Bir R1 alıcısı kendi hedef gecikme baytlarını geri alır; LL0 en az 80 ms'ye yükseltilir ve sıfır olan HQ gecikmesi 200 ms ile değiştirilir.
   - Bir R2 alıcısı, kaynağın kendi R2 bloğunu alır.
@@ -497,9 +498,9 @@ Codec Information öğelerinin boyutları (6 baytlık üretici / codec kimliği 
 |:-----------|:-------|
 | 12 baytlık RTP üst bilgisi | LDAC, aptX HD, AAC, SBC, SBC XQ, LHDC V5, Opus |
 | RTP üst bilgisi **olmadan** (Android ve PipeWire'daki gibi), böylece L2CAP MTU'sunun tamamı aptX çerçevelerine kalır | aptX, aptX LL, FastStream |
-| KikuLink'ın kendi 12 baytlık RTP üst bilgisi (BTstack üst bilgi eklemez) | aptX Adaptive |
+| BlueCaster'ın kendi 12 baytlık RTP üst bilgisi (BTstack üst bilgi eklemez) | aptX Adaptive |
 
-**aptX Adaptive**, KikuLink'ın kendi RTP üst bilgisinin arkasında medya paketi başına bir codec paketi gönderir:
+**aptX Adaptive**, BlueCaster'ın kendi RTP üst bilgisinin arkasında medya paketi başına bir codec paketi gönderir:
 
 - Yük türü 96
 - Sıra numarası her pakette +1
@@ -511,7 +512,7 @@ Codec Information öğelerinin boyutları (6 baytlık üretici / codec kimliği 
 
 ## Ayarlar ve dosyalar {#settings-and-files}
 
-Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KikuLink_CONFIG_DIR` ortam değişkeninin belirttiği klasörde saklanır.
+Her şey ayarlar klasöründe (`%APPDATA%\BlueCaster`) veya `BLUECASTER_CONFIG_DIR` ortam değişkeninin belirttiği klasörde saklanır.
 
 | Yol | İçerik |
 |:-----|:---------|
@@ -540,8 +541,8 @@ Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KikuLink_CONFIG_DIR` 
 
 ### Diğer klasörler
 
-- **Program klasörü**: `%LOCALAPPDATA%\KikuLink\`. Üç programı, kaldırma programını ve `licenses\` klasörünü (`licenses\README.txt`, `licenses\KikuLink\LICENSE...`, `licenses\third-party\...`) içerir.
-- **Üretici yazılımı indirme önbelleği**: `%TEMP%\KikuLink-cache`.
+- **Program klasörü**: `%LOCALAPPDATA%\BlueCaster\`. Üç programı, kaldırma programını ve `licenses\` klasörünü (`licenses\README.txt`, `licenses\bluecaster\LICENSE...`, `licenses\third-party\...`) içerir.
+- **Üretici yazılımı indirme önbelleği**: `%TEMP%\bluecaster-cache`.
 
 ### Önceki sürümlerden yükseltme
 
@@ -553,10 +554,10 @@ Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KikuLink_CONFIG_DIR` 
 - Programları **Cargo** derler; programlar için CMake gerekmez.
   - Her `-sys` crate'i, kendi C kitaplığını `extern/` içindeki git alt modülünden `build.rs` içinde MSVC ile derler.
   - CMake ile yalnızca geliştirici aracı `tools/a2dp_decode` derlenir.
-- **Pencere** de geri kalan kod gibi Rust ile yazılmıştır, bu nedenle `kikulink.exe` dosyasını tek başına Cargo derler.
+- **Pencere** de geri kalan kod gibi Rust ile yazılmıştır, bu nedenle `bluecaster.exe` dosyasını tek başına Cargo derler.
 - Üçüncü taraf araçlar için **TypeScript türleri**: `cargo test -p ipc export_bindings`, IPC protokolünün TypeScript türlerini Rust türlerinden `app/src/crates/ipc/bindings` içine üretir.
 - **Dil dosyalarını** (`app/lang/*.json`) hem pencere hem de çekirdeğin bildirim alanı menüsü kullanır.
-- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/KikuLink.iss`), taşınabilir `.7z` dosyasını ve güncelleştirici bildirimini oluşturur. Bkz. [Derleme](building).
+- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/BlueCaster.iss`), taşınabilir zip dosyasını ve güncelleştirici bildirimini oluşturur. Bkz. [Derleme](building).
 
 ## Önemli noktalar
 
@@ -564,8 +565,8 @@ Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KikuLink_CONFIG_DIR` 
   - Realtek bağdaştırıcıları ve önyükleyici modundaki Intel bağdaştırıcıları başlangıçta üretici yazılımı yüklemesi gerektirir.
   - Bazı bağdaştırıcıların üretici yazılımı ulaşılabilecek bit hızını sınırlar.
   - USB Bluetooth 5.0+ bağdaştırıcıları LDAC ile genellikle iyi çalışır.
-- **Eşleştirme**: KikuLink, General Bonding ile SSP Just Works kullanır. Bağlantı anahtarları yerel bir dosyaya kaydedilir veya bağdaştırıcı için Windows Bluetooth'undan içe aktarılır.
-- **İkinci bağdaştırıcı önerilir**: Yerleşik Bluetooth'u Windows için bırakın ve KikuLink için ayrı bir USB bağdaştırıcısı kullanın.
+- **Eşleştirme**: BlueCaster, General Bonding ile SSP Just Works kullanır. Bağlantı anahtarları yerel bir dosyaya kaydedilir veya bağdaştırıcı için Windows Bluetooth'undan içe aktarılır.
+- **İkinci bağdaştırıcı önerilir**: Yerleşik Bluetooth'u Windows için bırakın ve BlueCaster için ayrı bir USB bağdaştırıcısı kullanın.
 - **Otomatik codec seçimi önceliği** (ses kalitesine göre, issue #86): LHDC V5 > LDAC > aptX Adaptive > Opus > aptX HD > aptX > aptX LL > AAC > SBC XQ > SBC.
   - FastStream, Opus 05 ve SSC yalnızca seçildiklerinde kullanılır.
   - Cihazın artık sunmadığı seçili bir codec'in yerine, cihazın sırasında cihazın sunduğu ilk codec geçer.

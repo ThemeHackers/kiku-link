@@ -161,6 +161,11 @@ impl Event {
         self.0
     }
 
+    /// A stand-in for an event given up on (to be forgotten, never used)
+    pub(crate) fn leaked() -> Event {
+        Event(HANDLE::default())
+    }
+
     /// For [`wait_any`]
     pub fn wait_handle(&self) -> WaitHandle<'_> {
         WaitHandle(self.0, PhantomData)

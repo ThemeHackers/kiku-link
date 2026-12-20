@@ -1,18 +1,18 @@
-//! kikulink-driver.exe: puts a USB Bluetooth adapter on Windows' WinUSB driver
+//! bluecaster-driver.exe: puts a USB Bluetooth adapter on Windows' WinUSB driver
 //! and back (win-sys::driver), for the core service and the UI.
 //!
 //! ```text
-//! kikulink-driver list [--all] [--out <file>]
-//! kikulink-driver state <instance-id> [--out <file>]
-//! kikulink-driver assign <instance-id> [--progress <file>] [--out <file>]
-//! kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
-//! kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
-//! kikulink-driver unrecorded --records <dir> [--out <file>]
-//! kikulink-driver repair <instance-id> --action enable|restart [--out <file>]
-//! kikulink-driver move <instance-id> --function <instance-id> [--remove-package <inf>]... [--out <file>]
-//! kikulink-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
-//! kikulink-driver windows-keys <radio-address> [--out <file>]
-//! kikulink-driver remove-cable <setup> [--hifi] [--out <file>]
+//! bluecaster-driver list [--all] [--out <file>]
+//! bluecaster-driver state <instance-id> [--out <file>]
+//! bluecaster-driver assign <instance-id> [--method winusb|driver] [--out <file>]
+//! bluecaster-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
+//! bluecaster-driver restore --records <dir> [--unrecorded] [--out <file>]
+//! bluecaster-driver unrecorded --records <dir> [--out <file>]
+//! bluecaster-driver repair <instance-id> --action enable|restart [--out <file>]
+//! bluecaster-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
+//! bluecaster-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
+//! bluecaster-driver windows-keys <radio-address> [--out <file>]
+//! bluecaster-driver remove-cable <setup> [--hifi] [--out <file>]
 //! ```
 //!
 //! The result is one JSON object on stdout (and in `--out`), logs go to
@@ -25,7 +25,7 @@
 //! devices paired with it. It needs administrator rights too; the keys go to
 //! stdout and `--out` only, never to the log.
 //!
-//! `restore --keys <file>` first writes KikuLink's link keys from that file
+//! `restore --keys <file>` first writes BlueCaster's link keys from that file
 //! (`{"radio": "<address>", "keys": [{"address", "key"}]}`) to Windows,
 //! for the devices Windows paired with that radio too, while the adapter is
 //! still on WinUSB: Windows' Bluetooth reads them when the radio starts, so
@@ -49,6 +49,18 @@
 //! caller keeps it and passes it back to `restore --previous` (the whole
 //! `assign` result is accepted too), which then reports whether the same
 //! driver came back.
+//!
+//! `--method` chooses how `assign` and `move` bind the adapter
+//! (win-sys::binding): `winusb` (the default) puts it on Windows' WinUSB,
+//! `driver` on BlueCaster's own driver, whose package is the INF in the
+//! `driver\` folder beside this exe. Without that package `assign` fails
+//! with error kind "driver_package_missing" (exit code 1); a device bound
+//! by the other method fails with "other_method" (restore it first). The
+//! result names the method as "method"; a record without one (from before
+//! there was a choice) is WinUSB. `restore`, `repair`, `unrecorded` and
+//! `restore --records` treat a device on the own driver as one on WinUSB;
+//! the restore takes the own driver's package out of the driver store once
+//! no other device runs on it ("own_package_removed").
 //!
 //! `restore --records <dir>` restores every adapter that has an assignment
 //! record in `<dir>` (the core keeps them in `<settings>\driver\`, one
@@ -110,7 +122,7 @@ use std::process::ExitCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use win_sys::device_health::{DevNodeStatus, RepairGoal, RepairStep, UsbFunction};
-use win_sys::driver::{self, DriverError, DriverInfo, DriverRecord, DriverState};
+use win_sys::driver::{self, BindingMethod, DriverError, DriverInfo, DriverRecord, DriverState};
 use win_sys::usb_adapters::{self, UsbDevice};
 
 /// Exit codes, also in the JSON as "exit_code"
@@ -131,29 +143,29 @@ mod exit {
 }
 
 const USAGE: &str = "usage:
-  kikulink-driver list [--all] [--out <file>]
-  kikulink-driver state <instance-id> [--out <file>]
-  kikulink-driver assign <instance-id> [--progress <file>] [--out <file>]
-  kikulink-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
-  kikulink-driver restore --records <dir> [--unrecorded] [--out <file>]
-  kikulink-driver unrecorded --records <dir> [--out <file>]
-  kikulink-driver repair <instance-id> --action enable|restart [--out <file>]
-  kikulink-driver move <instance-id> --function <instance-id> [--remove-package <inf>]... [--out <file>]
-  kikulink-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
-  kikulink-driver windows-keys <radio-address> [--out <file>]
-  kikulink-driver remove-cable <setup> [--hifi] [--out <file>]
+  bluecaster-driver list [--all] [--out <file>]
+  bluecaster-driver state <instance-id> [--out <file>]
+  bluecaster-driver assign <instance-id> [--method winusb|driver] [--out <file>]
+  bluecaster-driver restore <instance-id> [--previous <json> | --previous @<file>] [--keys <file>] [--remove-package <inf>]... [--out <file>]
+  bluecaster-driver restore --records <dir> [--unrecorded] [--out <file>]
+  bluecaster-driver unrecorded --records <dir> [--out <file>]
+  bluecaster-driver repair <instance-id> --action enable|restart [--out <file>]
+  bluecaster-driver move <instance-id> --function <instance-id> [--method winusb|driver] [--remove-package <inf>]... [--out <file>]
+  bluecaster-driver remove-packages <instance-id> --remove-package <inf>... [--out <file>]
+  bluecaster-driver windows-keys <radio-address> [--out <file>]
+  bluecaster-driver remove-cable <setup> [--hifi] [--out <file>]
 every command: [--log <file>] [--verbose]";
 
 #[derive(Debug, PartialEq)]
 enum Command {
     List { all: bool },
     State { instance_id: String },
-    Assign { instance_id: String },
+    Assign { instance_id: String, method: BindingMethod },
     Restore { instance_id: String, previous: Option<String>, keys: Option<PathBuf>, packages: Vec<String> },
-    RestoreRecords { dir: Option<PathBuf>, unrecorded: bool },
+    RestoreRecords { dir: PathBuf, unrecorded: bool },
     Unrecorded { dir: PathBuf },
     Repair { instance_id: String, goal: RepairGoal },
-    Move { instance_id: String, function: String, packages: Vec<String> },
+    Move { instance_id: String, function: String, method: BindingMethod, packages: Vec<String> },
     RemovePackages { instance_id: String, packages: Vec<String> },
     WindowsKeys { radio: [u8; 6] },
     RemoveCable { setup: PathBuf, hifi: bool },
@@ -163,8 +175,6 @@ enum Command {
 struct Args {
     command: Command,
     out: Option<PathBuf>,
-    /// assign only: where the step it is at is written while it runs
-    progress: Option<PathBuf>,
 }
 
 /// A log file this big is moved to `<name>.old` before the next run writes
@@ -194,9 +204,6 @@ fn init_logging(log: Option<&std::path::Path>, verbose: bool) {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level));
     let file = log.and_then(|path| {
-        if win_sys::service_files::is_reparse_point(path).ok() == Some(true) {
-            return None;
-        }
         if std::fs::metadata(path).is_ok_and(|m| m.len() > LOG_ROTATE_BYTES) {
             let _ = std::fs::rename(path, path.with_extension("log.old"));
         }
@@ -217,7 +224,7 @@ fn main() -> ExitCode {
     let (log, verbose, argv) = log_args(std::env::args().skip(1).collect());
     init_logging(log.as_deref(), verbose);
     tracing::info!(
-        "kikulink-driver {} ({}), elevated {}: {}",
+        "bluecaster-driver {} ({}), elevated {}: {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::ARCH,
         win_sys::elevation::is_elevated(),
@@ -232,7 +239,7 @@ fn main() -> ExitCode {
 
     let (code, result, out) = match parse_args(&argv) {
         Ok(args) => {
-            let (code, result) = run(&args.command, args.progress.as_deref());
+            let (code, result) = run(&args.command);
             (code, result, args.out)
         }
         Err(message) => {
@@ -246,15 +253,11 @@ fn main() -> ExitCode {
     // Link keys are secrets: the log gets their number only
     tracing::info!("exit {code}: {}", without_keys(&result));
     println!("{text}");
-    if let Some(path) = out {
-        if win_sys::service_files::is_reparse_point(&path).ok() == Some(true) {
-            eprintln!("refusing to write output through a link: {}", path.display());
-            return ExitCode::from(exit::FAILED);
-        }
-        if let Err(e) = std::fs::write(&path, &text) {
-            eprintln!("could not write {}: {e}", path.display());
-            return ExitCode::from(exit::FAILED);
-        }
+    if let Some(path) = out
+        && let Err(e) = std::fs::write(&path, &text)
+    {
+        eprintln!("could not write {}: {e}", path.display());
+        return ExitCode::from(exit::FAILED);
     }
     ExitCode::from(code)
 }
@@ -262,12 +265,12 @@ fn main() -> ExitCode {
 fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut positional = Vec::new();
     let mut out = None;
-    let mut progress = None;
     let mut previous = None;
     let mut records = None;
     let mut keys = None;
     let mut action = None;
     let mut function = None;
+    let mut method = None;
     let mut packages: Vec<String> = Vec::new();
     let mut all = false;
     let mut unrecorded = false;
@@ -276,12 +279,15 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--out" => out = Some(PathBuf::from(it.next().ok_or("--out needs a file")?)),
-            "--progress" => progress = Some(PathBuf::from(it.next().ok_or("--progress needs a file")?)),
             "--previous" => previous = Some(it.next().ok_or("--previous needs a value")?.clone()),
             "--records" => records = Some(PathBuf::from(it.next().ok_or("--records needs a folder")?)),
             "--keys" => keys = Some(PathBuf::from(it.next().ok_or("--keys needs a file")?)),
             "--action" => action = Some(it.next().ok_or("--action needs enable or restart")?.clone()),
             "--function" => function = Some(it.next().ok_or("--function needs an instance ID")?.clone()),
+            "--method" => {
+                let m = it.next().ok_or("--method needs winusb or driver")?;
+                method = Some(BindingMethod::parse(m).ok_or(format!("unknown method {m}"))?);
+            }
             "--remove-package" => packages.push(it.next().ok_or("--remove-package needs an INF name")?.clone()),
             "--all" => all = true,
             "--unrecorded" => unrecorded = true,
@@ -290,16 +296,15 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             s => positional.push(s.to_string()),
         }
     }
-    let no_instance_arg = positional.len() <= 1;
     let mut positional = positional.into_iter();
     let command = positional.next().ok_or("no command")?;
     let mut instance_id = || positional.next().ok_or(format!("{command} needs an instance ID"));
     let command = match command.as_str() {
         "list" => Command::List { all },
         "state" => Command::State { instance_id: instance_id()? },
-        "assign" => Command::Assign { instance_id: instance_id()? },
-        "restore" if previous.is_none() && keys.is_none() && (records.is_some() || (unrecorded && no_instance_arg)) => {
-            let dir = records.take();
+        "assign" => Command::Assign { instance_id: instance_id()?, method: method.take().unwrap_or_default() },
+        "restore" if previous.is_none() && keys.is_none() && records.is_some() => {
+            let dir = records.take().unwrap_or_default();
             Command::RestoreRecords { dir, unrecorded: std::mem::take(&mut unrecorded) }
         }
         "unrecorded" => Command::Unrecorded { dir: records.take().ok_or("unrecorded needs --records <dir>")? },
@@ -319,6 +324,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             Command::Move {
                 instance_id,
                 function: function.take().ok_or("move needs --function <instance-id>")?,
+                method: method.take().unwrap_or_default(),
                 packages: std::mem::take(&mut packages),
             }
         }
@@ -357,36 +363,38 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     if hifi {
         return Err("--hifi is for remove-cable only".into());
     }
-    if progress.is_some() && !matches!(command, Command::Assign { .. }) {
-        return Err("--progress is for assign only".into());
-    }
     if action.is_some() {
         return Err("--action is for repair only".into());
     }
     if function.is_some() {
         return Err("--function is for move only".into());
     }
+    if method.is_some() {
+        return Err("--method is for assign and move only".into());
+    }
     if !packages.is_empty() {
         return Err("--remove-package is for restore of one adapter, move and remove-packages only".into());
     }
-    Ok(Args { command, out, progress })
+    Ok(Args { command, out })
 }
 
-fn run(command: &Command, progress: Option<&std::path::Path>) -> (u8, Value) {
+fn run(command: &Command) -> (u8, Value) {
     match command {
         Command::List { all } => list(*all),
         Command::State { instance_id } => match driver::driver_state(instance_id) {
             Ok(state) => (exit::OK, json!({ "ok": true, "command": "state", "state": StateJson::from(&state) })),
             Err(e) => driver_error("state", &e),
         },
-        Command::Assign { instance_id } => assign(instance_id, progress),
+        Command::Assign { instance_id, method } => assign(instance_id, *method),
         Command::Restore { instance_id, previous, keys, packages } => {
             restore(instance_id, previous.as_deref(), keys.as_deref(), packages)
         }
-        Command::RestoreRecords { dir, unrecorded } => restore_records(dir.as_deref(), *unrecorded),
+        Command::RestoreRecords { dir, unrecorded } => restore_records(dir, *unrecorded),
         Command::Unrecorded { dir } => list_unrecorded(dir),
         Command::Repair { instance_id, goal } => repair(instance_id, *goal),
-        Command::Move { instance_id, function, packages } => move_to_device(instance_id, function, packages),
+        Command::Move { instance_id, function, method, packages } => {
+            move_to_device(instance_id, function, *method, packages)
+        }
         Command::RemovePackages { instance_id, packages } => remove_packages(instance_id, packages),
         Command::WindowsKeys { radio } => windows_keys(radio),
         Command::RemoveCable { setup, hifi } => remove_cable(setup, *hifi),
@@ -593,39 +601,46 @@ fn list(all: bool) -> (u8, Value) {
     }
 }
 
-/// The step file the core reads while `assign` runs (`--progress`): written
-/// aside and renamed, so a reader never sees half of it
-fn report_stage(path: Option<&std::path::Path>, stage: &str) {
-    let Some(path) = path else { return };
-    let temp = path.with_extension("json.tmp");
-    if std::fs::write(&temp, serde_json::json!({ "stage": stage }).to_string()).is_ok() {
-        let _ = std::fs::rename(&temp, path);
+/// The own driver's package beside this exe (None for WinUSB, or without
+/// a path of its own)
+fn package_for(method: BindingMethod) -> Option<PathBuf> {
+    match method {
+        BindingMethod::WinUsb => None,
+        BindingMethod::OwnDriver => {
+            std::env::current_exe().ok().and_then(|exe| BindingMethod::own_driver_inf_beside(&exe))
+        }
     }
 }
 
-fn assign(instance_id: &str, progress: Option<&std::path::Path>) -> (u8, Value) {
-    let mut tell = |stage: driver::AssignStage| report_stage(progress, stage.as_str());
-    match driver::assign_winusb_telling(instance_id, &mut tell) {
+fn assign(instance_id: &str, method: BindingMethod) -> (u8, Value) {
+    let package = package_for(method);
+    match driver::assign(instance_id, method, package.as_deref()) {
         Ok(outcome) => assign_result(instance_id, &outcome),
-        Err(e) => driver_error("assign", &e),
+        Err(e) => {
+            let (code, mut v) = driver_error("assign", &e);
+            v["method"] = json!(method.as_str());
+            (code, v)
+        }
     }
 }
 
-/// What `assign` prints: `unverified` (the adapter is not on WinUSB yet, so
-/// the core keeps the record and asks for a replug or a restart), and
-/// `class_changed` as `null` when the adapter could not be read back.
-/// An assignment's result is what the core keeps as the adapter's record.
+/// An assignment's result: what the core keeps as the adapter's record
+/// "already_winusb" is what records have always had (an adapter on WinUSB
+/// before BlueCaster assigned it: nothing to restore); "already_bound" says
+/// the same for either method
 fn assign_result(instance_id: &str, outcome: &driver::AssignOutcome) -> (u8, Value) {
-    let on_winusb = outcome.state.kind == driver::DriverKind::WinUsb;
-    let code = if on_winusb { exit::OK } else { exit::UNVERIFIED };
+    let bound = outcome.state.kind == driver::DriverKind::of_method(outcome.method);
+    let code = if bound { exit::OK } else { exit::UNVERIFIED };
     (
         code,
         json!({
-            "ok": on_winusb,
+            "ok": bound,
             "command": "assign",
+            "method": outcome.method.as_str(),
             "instance_id": instance_id,
             "previous": RecordJson::from(&outcome.previous),
-            "already_winusb": outcome.already_winusb,
+            "already_winusb": outcome.already_bound && outcome.method == BindingMethod::WinUsb,
+            "already_bound": outcome.already_bound,
             "class_changed": outcome.class_changed,
             "reboot_required": outcome.reboot_required,
             "timed_out": outcome.timed_out,
@@ -660,14 +675,15 @@ fn repair(instance_id: &str, goal: RepairGoal) -> (u8, Value) {
 
 /// `move`: the assignment's result as `assign`, and whether the function
 /// went back to Windows' driver
-fn move_to_device(instance_id: &str, function: &str, packages: &[String]) -> (u8, Value) {
+fn move_to_device(instance_id: &str, function: &str, method: BindingMethod, packages: &[String]) -> (u8, Value) {
     // The packages first: the function goes back to Windows' driver with
     // them, and is not given WinUSB again by them afterwards
     let removed = match remove_first("move", instance_id, packages) {
         Ok(r) => r,
         Err(e) => return e,
     };
-    match driver::move_to_device(instance_id, function) {
+    let package = package_for(method);
+    match driver::move_to_device_by(instance_id, function, method, package.as_deref()) {
         Ok(outcome) => {
             let (code, assign) = assign_result(instance_id, &outcome.assign);
             let code = worse(code, removed.as_ref().map_or(exit::OK, |r| r.0));
@@ -772,10 +788,10 @@ fn restore(
     {
         return driver_error("restore", &e);
     }
-    // Written while the adapter is still on WinUSB: Windows' Bluetooth
-    // reads the keys when it starts the radio
+    // Written while the adapter is still on WinUSB (or the own driver):
+    // Windows' Bluetooth reads the keys when it starts the radio
     let written = keys.and_then(|(radio, keys)| {
-        let on_winusb = driver::driver_state(instance_id).is_ok_and(|s| s.kind == driver::DriverKind::WinUsb);
+        let on_winusb = driver::driver_state(instance_id).is_ok_and(|s| s.kind.is_bluecaster());
         if !on_winusb || !win_sys::elevation::is_elevated() {
             return None;
         }
@@ -795,7 +811,7 @@ fn restore(
     };
     match driver::restore(instance_id, previous.as_ref()) {
         Ok(outcome) => {
-            let verified = outcome.state.as_ref().is_some_and(|s| s.present && s.kind != driver::DriverKind::WinUsb)
+            let verified = outcome.state.as_ref().is_some_and(|s| s.present && !s.kind.is_bluecaster())
                 && outcome.matches_previous != Some(false);
             let code =
                 worse(if verified { exit::OK } else { exit::UNVERIFIED }, removed.as_ref().map_or(exit::OK, |r| r.0));
@@ -808,6 +824,9 @@ fn restore(
                 "matches_previous": outcome.matches_previous,
                 "state": outcome.state.as_ref().map(StateJson::from),
             });
+            if let Some(removed) = outcome.own_package_removed {
+                result["own_package_removed"] = json!(removed);
+            }
             add_written_keys(&mut result, written);
             add_removal(&mut result, removed);
             (code, result)
@@ -821,7 +840,7 @@ fn restore(
     }
 }
 
-/// KikuLink's keys from the file of `restore --keys`
+/// BlueCaster's keys from the file of `restore --keys`
 #[derive(Debug, Default)]
 struct KeysToWrite {
     link: Vec<win_sys::bt_keys::WindowsLinkKey>,
@@ -840,7 +859,7 @@ fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     Some(out)
 }
 
-/// The file of `restore --keys`: the radio, KikuLink's link keys and, if
+/// The file of `restore --keys`: the radio, BlueCaster's link keys and, if
 /// asked for, its LE keys as Windows keeps them (`windows-keys`' format)
 fn parse_keys(path: &std::path::Path) -> Result<([u8; 6], KeysToWrite), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -979,8 +998,8 @@ fn plan_record(text: &str) -> RecordPlan {
     let Some(instance_id) = value.get("instance_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
         return RecordPlan::Skip { reason: "not_a_record", remove: false };
     };
-    // The adapter was on WinUSB (Zadig's, or another tool's) before KikuLink
-    // was asked to assign it: nothing of KikuLink's to undo
+    // The adapter was on WinUSB (Zadig's, or another tool's) before BlueCaster
+    // was asked to assign it: nothing of BlueCaster's to undo
     if value.get("already_winusb").and_then(Value::as_bool) == Some(true) {
         return RecordPlan::Skip { reason: "winusb_before", remove: true };
     }
@@ -999,22 +1018,8 @@ fn worse(a: u8, b: u8) -> u8 {
     if rank(b) > rank(a) { b } else { a }
 }
 
-/// The records in `dir` and what to do with each (no folder: none).
-/// A linked records folder is refused: this helper runs elevated and
-/// deletes consumed records, so the folder must be the real one
+/// The records in `dir` and what to do with each (no folder: none)
 fn read_records(dir: &std::path::Path) -> Result<Vec<(PathBuf, RecordPlan)>, (u8, Value)> {
-    // A folder that does not exist yet is simply empty; any other metadata
-    // error or verified link fails closed because this helper runs elevated.
-    match win_sys::service_files::is_reparse_point(dir) {
-        Ok(true) => {
-            return Err((exit::FAILED, error_json("records", &format!("records folder is a link: {}", dir.display()))));
-        }
-        Ok(false) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => {
-            return Err((exit::FAILED, error_json("records", &format!("cannot inspect {}: {e}", dir.display()))));
-        }
-    }
     let mut paths: Vec<PathBuf> = match std::fs::read_dir(dir) {
         Ok(entries) => entries
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -1027,13 +1032,9 @@ fn read_records(dir: &std::path::Path) -> Result<Vec<(PathBuf, RecordPlan)>, (u8
     Ok(paths
         .into_iter()
         .map(|p| {
-            let plan = if win_sys::service_files::is_reparse_point(&p).unwrap_or(true) {
-                RecordPlan::Skip { reason: "link", remove: false }
-            } else {
-                match std::fs::read_to_string(&p) {
-                    Ok(text) => plan_record(&text),
-                    Err(_) => RecordPlan::Skip { reason: "unreadable", remove: false },
-                }
+            let plan = match std::fs::read_to_string(&p) {
+                Ok(text) => plan_record(&text),
+                Err(_) => RecordPlan::Skip { reason: "unreadable", remove: false },
             };
             (p, plan)
         })
@@ -1043,8 +1044,13 @@ fn read_records(dir: &std::path::Path) -> Result<Vec<(PathBuf, RecordPlan)>, (u8
 /// A Bluetooth adapter on WinUSB: by its Bluetooth class, or its interface
 /// read through WinUSB. Not `looks_like_bluetooth`, which takes any WinUSB
 /// device: a device put on WinUSB for something else is not ours to touch.
+/// Every device on BlueCaster's own driver is one (it runs nothing else).
 fn winusb_bluetooth(d: &UsbDevice) -> bool {
-    d.is_winusb_bluetooth()
+    d.driver_kind == driver::DriverKind::OwnDriver
+        || (d.driver_kind == driver::DriverKind::WinUsb
+            && (d.has_bluetooth_compat_id()
+                || d.usb_class == Some(usb_adapters::UsbClass::BLUETOOTH)
+                || d.winusb_bluetooth().is_some()))
 }
 
 /// Of the Bluetooth adapters on WinUSB, those no record gives back
@@ -1082,13 +1088,10 @@ fn list_unrecorded(dir: &std::path::Path) -> (u8, Value) {
 /// its record (exit code 4 for the whole run). `unrecorded`: also the
 /// Bluetooth adapters on WinUSB without a record, Windows choosing their
 /// driver.
-fn restore_records(dir: Option<&std::path::Path>, unrecorded: bool) -> (u8, Value) {
-    let plans = match dir {
-        Some(d) => match read_records(d) {
-            Ok(p) => p,
-            Err(e) => return e,
-        },
-        None => Vec::new(),
+fn restore_records(dir: &std::path::Path, unrecorded: bool) -> (u8, Value) {
+    let plans = match read_records(dir) {
+        Ok(p) => p,
+        Err(e) => return e,
     };
     let others = if unrecorded {
         match unrecorded_adapters(&plans) {
@@ -1133,7 +1136,7 @@ fn restore_records(dir: Option<&std::path::Path>, unrecorded: bool) -> (u8, Valu
         json!({
             "ok": code == exit::OK,
             "command": "restore",
-            "records": dir.map(|d| d.display().to_string()).unwrap_or_default(),
+            "records": dir.display().to_string(),
             "adapters": adapters,
         }),
     )
@@ -1164,6 +1167,9 @@ fn driver_error(command: &str, e: &DriverError) -> (u8, Value) {
         DriverError::NotUsb(_) => (exit::NO_DEVICE, "not_usb"),
         DriverError::WinUsbInfMissing(_) => (exit::FAILED, "winusb_inf_missing"),
         DriverError::WinUsbModelNotFound { .. } => (exit::FAILED, "winusb_model_not_found"),
+        DriverError::DriverPackageMissing(_) => (exit::FAILED, "driver_package_missing"),
+        DriverError::DriverModelNotFound { .. } => (exit::FAILED, "driver_model_not_found"),
+        DriverError::OtherMethod { .. } => (exit::FAILED, "other_method"),
         DriverError::PackageRefused { .. } => (exit::FAILED, "package_refused"),
         DriverError::Win32 { .. } => (exit::FAILED, "win32"),
     };
@@ -1272,7 +1278,7 @@ struct StateJson {
     driver: DriverJson,
     problem_code: Option<u32>,
     interface_guids: Vec<String>,
-    kikulink_interface: bool,
+    bluecaster_interface: bool,
     status: StatusJson,
 }
 
@@ -1285,7 +1291,7 @@ impl From<&DriverState> for StateJson {
             driver: DriverJson::from(&s.driver),
             problem_code: s.problem_code,
             interface_guids: s.interface_guids.clone(),
-            kikulink_interface: s.has_kikulink_interface(),
+            bluecaster_interface: s.has_bluecaster_interface(),
             status: StatusJson::from(&s.status),
         }
     }
@@ -1470,82 +1476,13 @@ mod tests {
         assert!(without_record(Vec::new(), &plans).is_empty());
     }
 
-    /// An outcome for an adapter Windows has not brought back yet
-    fn absent_outcome(class_changed: Option<bool>) -> driver::AssignOutcome {
-        driver::AssignOutcome {
-            previous: DriverRecord::default(),
-            already_winusb: false,
-            class_changed,
-            reboot_required: true,
-            timed_out: false,
-            repair_steps: Vec::new(),
-            state: DriverState {
-                instance_id: r"USB\VID_0000&PID_0000\T".into(),
-                present: false,
-                kind: driver::DriverKind::None,
-                driver: DriverInfo::default(),
-                problem_code: None,
-                interface_guids: Vec::new(),
-                status: DevNodeStatus::default(),
-            },
-            disconnected: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn an_unreadable_adapter_reports_class_changed_as_null() {
-        let (code, value) = assign_result("USB\\VID_0000&PID_0000\\T", &absent_outcome(None));
-        // Not on WinUSB: the core keeps the record and asks for a replug
-        assert_eq!(code, exit::UNVERIFIED);
-        // What could not be seen is unknown, never reported as "changed"
-        assert!(value["class_changed"].is_null(), "{value}");
-        assert_eq!(value["reboot_required"], json!(true));
-        assert_eq!(value["state"]["present"], json!(false));
-    }
-
-    #[test]
-    fn class_changed_is_reported_when_known() {
-        for (known, shown) in [(true, json!(true)), (false, json!(false))] {
-            let (_, value) = assign_result("X", &absent_outcome(Some(known)));
-            assert_eq!(value["class_changed"], shown);
-            assert!(!value["class_changed"].is_null(), "{value}");
-        }
-    }
-
-    #[test]
-    fn the_stage_file_is_what_the_core_reads() {
-        let dir = std::env::temp_dir().join(format!("kikulink-driver-stage-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("driver-progress.json");
-        // No --progress: nothing is written
-        report_stage(None, driver::AssignStage::Installing.as_str());
-        assert!(!path.exists());
-        report_stage(Some(&path), driver::AssignStage::ResettingPort.as_str());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"stage":"resetting_port"}"#);
-        // Written aside and renamed: no .tmp is left behind
-        assert!(!dir.join("driver-progress.json.tmp").exists());
-        // The next step replaces the file whole, as the core parses it
-        report_stage(Some(&path), driver::AssignStage::Installing.as_str());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"stage":"installing"}"#);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn progress_is_for_assign_only() {
-        let parsed = args(&["assign", "X", "--progress", "p.json"]).unwrap();
-        assert_eq!(parsed.progress, Some(PathBuf::from("p.json")));
-        assert!(args(&["assign", "X", "--progress"]).is_err());
-        assert!(args(&["list", "--progress", "p.json"]).is_err());
-        assert!(args(&["restore", "X", "--progress", "p.json"]).is_err());
-    }
-
     #[test]
     fn log_options_come_out_first() {
-        let argv: Vec<String> = ["assign", "--log", r"C:\l\kikulink-driver.log", "X", "--verbose", "--out", "o.json"]
+        let argv: Vec<String> = ["assign", "--log", r"C:\l\bluecaster-driver.log", "X", "--verbose", "--out", "o.json"]
             .map(String::from)
             .into();
         let (log, verbose, rest) = log_args(argv);
-        assert_eq!(log, Some(PathBuf::from(r"C:\l\kikulink-driver.log")));
+        assert_eq!(log, Some(PathBuf::from(r"C:\l\bluecaster-driver.log")));
         assert!(verbose);
         assert_eq!(rest, ["assign", "X", "--out", "o.json"]);
         let (log, verbose, _) = log_args(vec!["list".into()]);
@@ -1559,7 +1496,6 @@ mod tests {
             Args {
                 command: Command::RemoveCable { setup: PathBuf::from(r"C:\VB\VBCABLE_Setup_x64.exe"), hifi: true },
                 out: Some(PathBuf::from("o.json")),
-                progress: None
             }
         );
         assert_eq!(
@@ -1577,14 +1513,14 @@ mod tests {
 
     #[test]
     fn command_line() {
-        assert_eq!(args(&["list"]).unwrap(), Args { command: Command::List { all: false }, out: None, progress: None });
+        assert_eq!(args(&["list"]).unwrap(), Args { command: Command::List { all: false }, out: None });
         assert_eq!(
             args(&["list", "--all", "--out", r"C:\t\r.json"]).unwrap(),
-            Args { command: Command::List { all: true }, out: Some(PathBuf::from(r"C:\t\r.json")), progress: None }
+            Args { command: Command::List { all: true }, out: Some(PathBuf::from(r"C:\t\r.json")) }
         );
         assert_eq!(
             args(&["assign", r"USB\VID_0BDA&PID_8771\1"]).unwrap().command,
-            Command::Assign { instance_id: r"USB\VID_0BDA&PID_8771\1".into() }
+            Command::Assign { instance_id: r"USB\VID_0BDA&PID_8771\1".into(), method: BindingMethod::WinUsb }
         );
         assert_eq!(
             args(&["restore", "X", "--previous", "{}"]).unwrap().command,
@@ -1613,14 +1549,10 @@ mod tests {
         assert!(args(&["list", "--force"]).is_err());
         assert!(args(&["format"]).is_err());
         assert_eq!(
-            args(&["restore", "--records", r"C:\u\KikuLink\driver", "--out", "o.json"]).unwrap(),
+            args(&["restore", "--records", r"C:\u\BlueCaster\driver", "--out", "o.json"]).unwrap(),
             Args {
-                command: Command::RestoreRecords {
-                    dir: Some(PathBuf::from(r"C:\u\KikuLink\driver")),
-                    unrecorded: false,
-                },
-                out: Some(PathBuf::from("o.json")),
-                progress: None
+                command: Command::RestoreRecords { dir: PathBuf::from(r"C:\u\BlueCaster\driver"), unrecorded: false },
+                out: Some(PathBuf::from("o.json"))
             }
         );
         assert!(args(&["restore", "--records"]).is_err());
@@ -1629,11 +1561,7 @@ mod tests {
         assert!(args(&["list", "--records", "D"]).is_err());
         assert_eq!(
             args(&["restore", "--records", "D", "--unrecorded"]).unwrap().command,
-            Command::RestoreRecords { dir: Some(PathBuf::from("D")), unrecorded: true }
-        );
-        assert_eq!(
-            args(&["restore", "--unrecorded"]).unwrap().command,
-            Command::RestoreRecords { dir: None, unrecorded: true }
+            Command::RestoreRecords { dir: PathBuf::from("D"), unrecorded: true }
         );
         assert_eq!(
             args(&["unrecorded", "--records", "D"]).unwrap().command,
@@ -1649,6 +1577,63 @@ mod tests {
         assert!(args(&["windows-keys"]).is_err());
         assert!(args(&["windows-keys", "00:1A:7D:DA:71"]).is_err());
         assert!(args(&["windows-keys", "00:1A:7D:DA:71:1G"]).is_err());
+    }
+
+    #[test]
+    fn method_command_lines() {
+        assert_eq!(
+            args(&["assign", "X", "--method", "driver"]).unwrap().command,
+            Command::Assign { instance_id: "X".into(), method: BindingMethod::OwnDriver }
+        );
+        assert_eq!(
+            args(&["assign", "X", "--method", "winusb", "--out", "o.json"]).unwrap().command,
+            Command::Assign { instance_id: "X".into(), method: BindingMethod::WinUsb }
+        );
+        // No --method: WinUSB, as before
+        assert_eq!(
+            args(&["assign", "X"]).unwrap().command,
+            Command::Assign { instance_id: "X".into(), method: BindingMethod::WinUsb }
+        );
+        assert_eq!(
+            args(&["move", "P", "--function", "F", "--method", "driver"]).unwrap().command,
+            Command::Move {
+                instance_id: "P".into(),
+                function: "F".into(),
+                method: BindingMethod::OwnDriver,
+                packages: vec![]
+            }
+        );
+        assert!(args(&["assign", "X", "--method"]).is_err());
+        assert!(args(&["assign", "X", "--method", "libusb"]).is_err());
+        assert!(args(&["restore", "X", "--method", "driver"]).is_err());
+        assert!(args(&["list", "--method", "winusb"]).is_err());
+        assert!(args(&["repair", "X", "--action", "restart", "--method", "driver"]).is_err());
+    }
+
+    #[test]
+    fn no_driver_package_is_its_own_error() {
+        let (code, v) = driver_error("assign", &DriverError::DriverPackageMissing(r"C:\BC\driver\x.inf".into()));
+        assert_eq!(code, exit::FAILED);
+        assert_eq!(v["error"]["kind"], "driver_package_missing");
+        let (_, v) = driver_error("assign", &DriverError::OtherMethod { now: BindingMethod::WinUsb });
+        assert_eq!(v["error"]["kind"], "other_method");
+        // The package is looked for beside the helper, under driver\
+        let p = package_for(BindingMethod::OwnDriver).unwrap();
+        assert!(p.ends_with(r"driver\bluecasterusb.inf"), "{}", p.display());
+        assert_eq!(package_for(BindingMethod::WinUsb), None);
+    }
+
+    #[test]
+    fn old_and_new_records_restore_alike() {
+        // A record from before the choice (no "method") and an own-driver
+        // record: both are restored; only one made on WinUSB already skips
+        let old = json!({ "instance_id": "USB\\A", "already_winusb": false, "previous": { "service": "BTHUSB" } });
+        assert_eq!(plan_record(&old.to_string()), RecordPlan::Restore { instance_id: "USB\\A".into() });
+        assert_eq!(BindingMethod::of_record(old.get("method").and_then(Value::as_str)), BindingMethod::WinUsb);
+        let own =
+            json!({ "instance_id": "USB\\B", "method": "driver", "already_winusb": false, "already_bound": false });
+        assert_eq!(plan_record(&own.to_string()), RecordPlan::Restore { instance_id: "USB\\B".into() });
+        assert_eq!(BindingMethod::of_record(own.get("method").and_then(Value::as_str)), BindingMethod::OwnDriver);
     }
 
     #[test]
@@ -1682,18 +1667,15 @@ mod tests {
     fn records_folder_without_work() {
         // A missing folder, and records with nothing to restore: no elevation
         // needed, the useless record goes, the unreadable one stays
-        let (code, v) = restore_records(Some(std::path::Path::new(r"Z:\no\such\folder")), false);
+        let (code, v) = restore_records(std::path::Path::new(r"Z:\no\such\folder"), false);
         assert_eq!(code, exit::OK);
         assert_eq!(v["adapters"].as_array().unwrap().len(), 0);
-        let (code, v) = restore_records(None, false);
-        assert_eq!(code, exit::OK);
-        assert_eq!(v["adapters"].as_array().unwrap().len(), 0);
-        let dir = std::env::temp_dir().join(format!("kikulink_driver_records_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bluecaster_driver_records_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.json"), r#"{"instance_id":"USB\\X","already_winusb":true}"#).unwrap();
         std::fs::write(dir.join("b.json"), "not json").unwrap();
         std::fs::write(dir.join("c.txt"), "ignored").unwrap();
-        let (code, v) = restore_records(Some(&dir), false);
+        let (code, v) = restore_records(&dir, false);
         assert_eq!(code, exit::OK);
         assert_eq!(v["adapters"].as_array().unwrap().len(), 2);
         assert!(!dir.join("a.json").exists());
@@ -1727,7 +1709,7 @@ mod tests {
 
     #[test]
     fn previous_from_file() {
-        let path = std::env::temp_dir().join(format!("kikulink_driver_prev_{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("bluecaster_driver_prev_{}.json", std::process::id()));
         // With a BOM, as PowerShell's Out-File writes it
         std::fs::write(&path, "\u{FEFF}{\"inf_name\":\"bth.inf\",\"version\":\"10.0.1\",\"service\":\"BTHUSB\"}")
             .unwrap();
@@ -1753,7 +1735,12 @@ mod tests {
         assert!(args(&["assign", "X", "--action", "restart"]).is_err());
         assert_eq!(
             args(&["move", "P", "--function", "P&MI_00"]).unwrap().command,
-            Command::Move { instance_id: "P".into(), function: "P&MI_00".into(), packages: vec![] }
+            Command::Move {
+                instance_id: "P".into(),
+                function: "P&MI_00".into(),
+                method: BindingMethod::WinUsb,
+                packages: vec![]
+            }
         );
         assert!(args(&["move", "P"]).is_err());
         assert!(args(&["assign", "P", "--function", "F"]).is_err());
@@ -1779,7 +1766,12 @@ mod tests {
         );
         assert_eq!(
             args(&["move", "P", "--function", "F", "--remove-package", "oem20.inf"]).unwrap().command,
-            Command::Move { instance_id: "P".into(), function: "F".into(), packages: names(&["oem20.inf"]) }
+            Command::Move {
+                instance_id: "P".into(),
+                function: "F".into(),
+                method: BindingMethod::WinUsb,
+                packages: names(&["oem20.inf"])
+            }
         );
         // Nothing named, or named where nothing is removed
         assert!(args(&["remove-packages", "X"]).is_err());

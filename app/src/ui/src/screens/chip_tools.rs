@@ -15,7 +15,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Div, Entity, IntoElement, ParentElement as _,
     PathPromptOptions, Render, Styled as _, Task, WeakEntity, Window, div, px,
 };
-use ipc::{AdapterInfo, DriverKind, Method, ScriptCheck, ScriptResult};
+use ipc::{AdapterInfo, Method, ScriptCheck, ScriptResult};
 use ui_model::i18n::t;
 use ui_model::links::LINKS;
 use ui_model::view::adapter::script_runnable;
@@ -87,7 +87,7 @@ impl ChipTools {
         self.core
             .read(cx)
             .snap()
-            .map(|s| s.adapter.adapters.iter().filter(|a| a.driver == DriverKind::Winusb).cloned().collect())
+            .map(|s| s.adapter.adapters.iter().filter(|a| a.driver.usable()).cloned().collect())
             .unwrap_or_default()
     }
 

@@ -330,7 +330,7 @@ pub enum LoaderOutcome {
 /// vendor's): how it went, None when none ran on it
 pub fn loader_outcome(a: &AdapterFirmware, loader: Option<&LoaderStatus>) -> Option<LoaderOutcome> {
     let loader = loader?;
-    if a.driver != Some(DriverKind::Winusb) || loader.vendor.to_lowercase() != a.vendor.to_lowercase() {
+    if !a.driver.is_some_and(DriverKind::usable) || loader.vendor.to_lowercase() != a.vendor.to_lowercase() {
         return None;
     }
     Some(match loader.ok {
@@ -394,7 +394,7 @@ pub fn adapter_firmware_tag(
     }
     if a.firmware_present == Some(false) {
         // Needed once the adapter is on WinUSB: amber before (issue #86)
-        let status = if matches!(a.driver, None | Some(DriverKind::Winusb)) { TagStatus::Bad } else { TagStatus::Warn };
+        let status = if a.driver.is_none_or(DriverKind::usable) { TagStatus::Bad } else { TagStatus::Warn };
         let invalid = a.firmware_invalid.as_ref().is_some_and(|f| !f.is_empty());
         return FirmwareTag::new(if invalid { "firmware.invalid_short" } else { "firmware.missing_short" }, status);
     }
@@ -449,7 +449,7 @@ pub fn source_tag(a: &AdapterFirmware) -> Option<FirmwareTag> {
     if s.optional {
         return None;
     }
-    let status = if matches!(a.driver, None | Some(DriverKind::Winusb)) { TagStatus::Bad } else { TagStatus::Warn };
+    let status = if a.driver.is_none_or(DriverKind::usable) { TagStatus::Bad } else { TagStatus::Warn };
     let invalid = !s.rejected_in_folder.is_empty();
     Some(FirmwareTag::new(if invalid { "firmware.invalid_short" } else { "firmware.missing_short" }, status))
 }

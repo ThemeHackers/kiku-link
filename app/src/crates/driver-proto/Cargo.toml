@@ -1,0 +1,10 @@
+[package]
+name = "driver-proto"
+description = "What BlueCaster's USB driver and the app say to each other: device interface, IOCTL codes, request layouts, version handshake (no_std, no dependencies)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

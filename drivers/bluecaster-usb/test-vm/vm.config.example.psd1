@@ -1,0 +1,31 @@
+# Copy to vm.config.psd1 (not committed) and fill in.
+@{
+    # VMware Workstation's command-line tool.
+    Vmrun        = 'C:\Program Files\VMware\VMware Workstation\vmrun.exe'
+    # The test VM's .vmx file.
+    Vmx          = 'D:\VMs\BC-Test\BC-Test.vmx'
+    # Show the VM's window when vm.ps1 starts it.
+    Gui          = $true
+    # Snapshot that `vm.ps1 revert` goes back to.
+    Snapshot     = 'clean'
+
+    # Administrator account in the guest (the key from `vm.ps1 kit` signs in as it).
+    GuestUser    = 'tester'
+    # Guest IP address. Empty: ask VMware Tools each time.
+    GuestIp      = ''
+
+    # Driver package, relative to drivers\bluecaster-usb (or absolute).
+    Package      = 'target\debug\bluecasterusb_package'
+    # App build to copy beside the package (bluecaster-driver.exe binds the adapter).
+    # Empty: copy only the driver package.
+    AppDir       = ''
+    AppFiles     = @('bluecaster-driver.exe')
+
+    # kd.exe for crash dumps. Empty: look in the Windows Kits and on PATH.
+    Kd           = ''
+    SymbolCache  = 'C:\symbols'
+
+    # KDNET (optional): port and key that guest-setup.ps1 printed.
+    KdnetPort    = 50000
+    KdnetKey     = ''
+}

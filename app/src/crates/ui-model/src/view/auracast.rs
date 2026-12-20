@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use ipc::{
     AdapterInfo, AudioDevice, AuracastReceiverCandidate, AuracastReceiverStatus, AuracastSub, BroadcastReceiver,
-    DriverKind, Method, SourceInfo, StreamState, StreamStatus,
+    Method, SourceInfo, StreamState, StreamStatus,
 };
 
 use super::adapter::adapter_title_in;
@@ -1084,7 +1084,7 @@ fn adapter_choices(
     labels: &std::collections::BTreeMap<String, String>,
     first: String,
 ) -> (String, Vec<(String, String)>) {
-    let winusb: Vec<&AdapterInfo> = list.iter().filter(|a| a.driver == DriverKind::Winusb).collect();
+    let winusb: Vec<&AdapterInfo> = list.iter().filter(|a| a.driver.usable()).collect();
     let id = js_trim(chosen);
     let mut options = vec![(String::new(), first)];
     options.extend(winusb.iter().map(|a| {
@@ -1101,7 +1101,7 @@ fn adapter_choices(
 /// The adapter choice is offered while several adapters are on WinUSB, or
 /// while one is chosen (to go back to the current one)
 pub fn show_adapter(list: &[AdapterInfo], chosen: &str) -> bool {
-    list.iter().filter(|a| a.driver == DriverKind::Winusb).count() > 1 || !js_trim(chosen).is_empty()
+    list.iter().filter(|a| a.driver.usable()).count() > 1 || !js_trim(chosen).is_empty()
 }
 
 // ---- The matrix mixer ------------------------------------------------------
@@ -1556,7 +1556,7 @@ mod tests {
         assert!(!full_range(&v, 0) && full_range(&v, 2));
     }
 
-    use ipc::Msg;
+    use ipc::{DriverKind, Msg};
 
     use super::*;
 

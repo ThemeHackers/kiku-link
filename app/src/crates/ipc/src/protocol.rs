@@ -106,11 +106,17 @@ pub enum AdapterStatus {
     Error,
 }
 
+/// The driver an adapter runs on. Serialised as a lowercase string;
+/// "own_driver" is newer than the others (a client built before it fails to
+/// read an AdapterInfo that has it, which only an adapter put on
+/// KikuLink's own driver in developer mode can have)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum DriverKind {
     /// WinUSB: usable by KikuLink
     Winusb,
+    /// KikuLink's own driver (BindingMethod::Driver): usable by KikuLink
+    OwnDriver,
     /// Windows' Bluetooth driver: the adapter is Windows'
     Bluetooth,
     Other,
@@ -135,6 +141,26 @@ pub struct RecordedDriver {
     pub saved_unix: u32,
     /// Plugged in right now: its driver can be restored from the list
     pub present: bool,
+}
+
+impl DriverKind {
+    /// Bound to KikuLink by either method: KikuLink can use the adapter
+    /// (and the restore gives it back to Windows)
+    pub fn usable(self) -> bool {
+        matches!(self, DriverKind::Winusb | DriverKind::OwnDriver)
+    }
+}
+
+/// How adapter.assign binds an adapter to KikuLink
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BindingMethod {
+    /// Windows' WinUSB driver (the default)
+    #[default]
+    Winusb,
+    /// KikuLink's own driver: developer mode, after
+    /// adapter.own_driver_enable
+    Driver,
 }
 /// A USB Bluetooth adapter
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -386,6 +412,9 @@ pub enum AdapterIssue {
     /// A restore left the adapter on WinUSB because a driver package
     /// another tool generated for it outranks Windows' Bluetooth driver
     GeneratedPackage,
+    /// On BlueCaster's own driver while that is turned off (developer
+    /// mode): no stack opens it until it is restored or the driver is on
+    OwnDriverOff,
 }
 
 /// What adapter.repair does (administrator prompt)
@@ -2964,6 +2993,12 @@ pub struct Settings {
     /// Minutes after hiding the UI window before the UI auto-exits (0 = never auto-exit)
     #[serde(default = "default_ui_idle_exit_minutes")]
     pub ui_idle_exit_minutes: u32,
+    /// Developer mode: adapter.assign may use KikuLink's own driver
+    /// (experimental), in force while developer_mode is on. settings.set
+    /// can only turn it off; adapter.own_driver_enable turns it on, and
+    /// developer mode off turns it off for good.
+    #[serde(default)]
+    pub own_driver: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
@@ -4519,9 +4554,27 @@ pub enum Method {
     /// -> AdapterInfo[] (also as an event)
     #[serde(rename = "adapter.list")]
     AdapterList,
-    /// Assigns WinUSB (UAC prompt) -> AdapterInfo[]
+    /// Assigns WinUSB (UAC prompt) -> AdapterInfo[]; the same as
+    /// adapter.assign with the method winusb
     #[serde(rename = "adapter.assign_winusb")]
     AdapterAssignWinusb { instance_id: String },
+    /// Binds the adapter to BlueCaster (UAC prompt) by `method` (absent:
+    /// winusb) -> AdapterInfo[]. The method driver needs developer mode and
+    /// adapter.own_driver_enable first: errors developer.off,
+    /// adapter.own_driver_off; adapter.driver_package_missing while no
+    /// package of the own driver is installed
+    #[serde(rename = "adapter.assign")]
+    AdapterAssign {
+        instance_id: String,
+        #[serde(default)]
+        method: BindingMethod,
+    },
+    /// Lets adapter.assign use BlueCaster's own driver (developer mode),
+    /// after the user confirmed its risks (`risk_understood`) -> null.
+    /// Errors developer.off, adapter.own_driver_not_confirmed. settings.set
+    /// can only turn it off (Settings::own_driver).
+    #[serde(rename = "adapter.own_driver_enable")]
+    AdapterOwnDriverEnable { risk_understood: bool },
     /// Back to the previous driver (UAC prompt) -> AdapterInfo[].
     /// `remove_packages`: driver packages another tool generated for the
     /// adapter (AdapterDriverPackages::generated) that the user agreed to
@@ -6736,6 +6789,60 @@ fn default_ui_idle_exit_minutes() -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn assign_and_its_older_name_ask_the_same() {
+        use super::{BindingMethod, Method};
+        let m = |j: serde_json::Value| serde_json::from_value::<Method>(j).unwrap();
+        let old = m(serde_json::json!({ "method": "adapter.assign_winusb", "params": { "instance_id": "USB\\A" } }));
+        let new = m(serde_json::json!({ "method": "adapter.assign", "params": { "instance_id": "USB\\A" } }));
+        assert_eq!(old, Method::AdapterAssignWinusb { instance_id: "USB\\A".into() });
+        // No method: WinUSB, as adapter.assign_winusb
+        assert_eq!(new, Method::AdapterAssign { instance_id: "USB\\A".into(), method: BindingMethod::Winusb });
+        for (text, method) in [("winusb", BindingMethod::Winusb), ("driver", BindingMethod::Driver)] {
+            let j = serde_json::json!({ "method": "adapter.assign", "params": { "instance_id": "X", "method": text } });
+            assert_eq!(m(j), Method::AdapterAssign { instance_id: "X".into(), method });
+        }
+        assert!(
+            serde_json::from_value::<Method>(serde_json::json!({
+                "method": "adapter.assign", "params": { "instance_id": "X", "method": "libusb" }
+            }))
+            .is_err()
+        );
+        assert_eq!(serde_json::to_value(BindingMethod::Driver).unwrap(), "driver");
+        let enable =
+            m(serde_json::json!({ "method": "adapter.own_driver_enable", "params": { "risk_understood": true } }));
+        assert_eq!(enable, Method::AdapterOwnDriverEnable { risk_understood: true });
+    }
+
+    #[test]
+    fn the_own_driver_kind_round_trips() {
+        use super::DriverKind;
+        for (kind, text) in [
+            (DriverKind::Winusb, "winusb"),
+            (DriverKind::OwnDriver, "own_driver"),
+            (DriverKind::Bluetooth, "bluetooth"),
+            (DriverKind::Other, "other"),
+            (DriverKind::None, "none"),
+        ] {
+            assert_eq!(serde_json::to_value(kind).unwrap(), text);
+            assert_eq!(serde_json::from_value::<DriverKind>(serde_json::json!(text)).unwrap(), kind);
+        }
+        assert!(DriverKind::Winusb.usable() && DriverKind::OwnDriver.usable());
+        assert!(!DriverKind::Bluetooth.usable() && !DriverKind::Other.usable() && !DriverKind::None.usable());
+        // A client built before the variant: an enum without "own_driver"
+        // refuses the value (what an older UI would see)
+        #[derive(serde::Deserialize, Debug)]
+        #[serde(rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum Older {
+            Winusb,
+            Bluetooth,
+            Other,
+            None,
+        }
+        assert!(serde_json::from_value::<Older>(serde_json::json!("own_driver")).is_err());
+    }
+
     use super::*;
 
     #[test]

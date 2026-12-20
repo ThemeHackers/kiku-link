@@ -54,6 +54,8 @@ lan-audio.workspace = true
 zeroize = "1"
 
 [dev-dependencies]
+# adapter_health tests: the driver link's refusal of a driver version
+driver-proto.workspace = true
 # le_stream.rs tests: a microphone ring without a stack
 rtrb.workspace = true
 # receiver.rs tests: a port that refuses, held for the whole test

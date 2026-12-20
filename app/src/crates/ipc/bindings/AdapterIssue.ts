@@ -3,4 +3,4 @@
 /**
  * The kind of [`AdapterHealth`]
  */
-export type AdapterIssue = "disabled" | "restart_pending" | "start_failed" | "problem" | "wrong_node" | "generated_package";
+export type AdapterIssue = "disabled" | "restart_pending" | "start_failed" | "problem" | "wrong_node" | "generated_package" | "own_driver_off";

@@ -9,6 +9,7 @@
 //! administrator helper can run for it (adapter.repair).
 
 use hci_transport::usb::{OpenFailure, OpenRefusal};
+use hci_transport::usb_link::Unavailable;
 use ipc::{AdapterHealth, AdapterIssue, Msg, RepairAction};
 use win_sys::device_health::{DevNodeStatus, problem};
 use win_sys::driver::DriverKind;
@@ -40,15 +41,19 @@ pub struct Facts {
     /// A restore left the adapter on WinUSB, and a driver package another
     /// tool generated for it (crate::driver_packages) is still installed
     pub generated_left: bool,
+    /// On BlueCaster's own driver while that is turned off
+    /// (Settings::own_driver): bound to BlueCaster, but no stack opens it
+    pub own_driver_off: bool,
 }
 
 impl Facts {
-    /// The facts of a listed device
-    pub fn of(d: &UsbDevice) -> Facts {
+    /// The facts of a listed device; `own_driver`: Settings::own_driver
+    pub fn of(d: &UsbDevice, own_driver: bool) -> Facts {
         Facts {
             driver: Some(d.driver_kind),
             status: d.status,
             winusb_function: d.winusb_function().map(|f| f.interface.unwrap_or(0)),
+            own_driver_off: d.driver_kind == DriverKind::OwnDriver && !own_driver,
             ..Facts::default()
         }
     }
@@ -74,7 +79,8 @@ pub fn assess(f: &Facts) -> Option<AdapterHealth> {
     if !s.present {
         return None;
     }
-    let winusb = f.driver == Some(DriverKind::WinUsb);
+    // Bound to BlueCaster by either method (WinUSB or its own driver)
+    let winusb = f.driver.is_some_and(DriverKind::is_bluecaster);
     // Issue #674: WinUSB on the composite adapter's first function
     if f.winusb_function.is_some() {
         return health(AdapterIssue::WrongNode, msg("error.adapter_wrong_node"), Some(RepairAction::MoveDriver));
@@ -86,6 +92,11 @@ pub fn assess(f: &Facts) -> Option<AdapterHealth> {
             msg("error.adapter_generated_package"),
             Some(RepairAction::RemovePackages),
         );
+    }
+    // The own driver turned off with an adapter still on it: the restore
+    // gives it back to Windows (the card's Restore original driver)
+    if f.own_driver_off {
+        return health(AdapterIssue::OwnDriverOff, msg("error.own_driver_bound_off"), None);
     }
     if s.disabled() {
         return health(AdapterIssue::Disabled, msg("error.adapter_disabled"), Some(RepairAction::Enable));
@@ -146,11 +157,20 @@ pub fn diagnose_start(failure: Option<&OpenFailure>, adapters: &[Listed]) -> Opt
             if adapters.is_empty() {
                 return Some(msg("error.adapter_none"));
             }
-            adapters.iter().any(|a| a.facts.driver != Some(DriverKind::WinUsb)).then(|| msg("error.adapter_not_winusb"))
+            adapters
+                .iter()
+                .any(|a| !a.facts.driver.is_some_and(DriverKind::is_bluecaster))
+                .then(|| msg("error.adapter_not_winusb"))
         }
-        OpenFailure::WrongDriver { instance_id, .. } => {
-            Some(health_of(instance_id).unwrap_or_else(|| msg("error.adapter_not_winusb")))
-        }
+        OpenFailure::WrongDriver { instance_id, driver } => Some(health_of(instance_id).unwrap_or_else(|| {
+            // On the own driver while that is off: listed with it, or not
+            // (the facts of another start)
+            if driver.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(win_sys::driver::OWN_DRIVER_SERVICE)) {
+                msg("error.own_driver_bound_off")
+            } else {
+                msg("error.adapter_not_winusb")
+            }
+        })),
         OpenFailure::Open { instance_id, refusal, code } | OpenFailure::Claim { instance_id, refusal, code } => {
             let claim = matches!(failure, OpenFailure::Claim { .. });
             if *refusal == OpenRefusal::Busy || *code == Some(IN_USE_ERROR) {
@@ -168,11 +188,18 @@ pub fn diagnose_start(failure: Option<&OpenFailure>, adapters: &[Listed]) -> Opt
             claim.then(|| msg("error.adapter_restart_pending"))
         }
         OpenFailure::NoHciEndpoints { .. } => Some(msg("error.adapter_wrong_interface")),
+        // The driver link's own failures: the adapter's state says nothing
+        // about a missing driver or one of another version
+        OpenFailure::LinkUnavailable { reason: Unavailable::NotInstalled, .. } => {
+            Some(msg("error.driver_package_missing"))
+        }
+        OpenFailure::LinkUnavailable { reason: Unavailable::Unknown(_), .. } => Some(msg("error.own_driver_unknown")),
+        OpenFailure::DriverMismatch { .. } => Some(msg("error.own_driver_version")),
     }
 }
 
 /// Every message these rules give
-pub const KEYS: [&str; 13] = [
+pub const KEYS: [&str; 17] = [
     "error.adapter_wrong_node",
     "error.adapter_generated_package",
     "error.adapter_disabled",
@@ -186,6 +213,10 @@ pub const KEYS: [&str; 13] = [
     "error.adapter_in_use",
     "error.adapter_gone",
     "error.adapter_wrong_interface",
+    "error.own_driver_bound_off",
+    "error.driver_package_missing",
+    "error.own_driver_unknown",
+    "error.own_driver_version",
 ];
 
 /// A message of these rules as the core's own (whose keys are static)
@@ -202,6 +233,8 @@ pub fn failure_summary(failure: &OpenFailure) -> String {
         OpenFailure::Open { refusal, code, .. } => format!("open refused ({refusal:?}, error {code:?})"),
         OpenFailure::Claim { refusal, code, .. } => format!("interface 0 refused ({refusal:?}, error {code:?})"),
         OpenFailure::NoHciEndpoints { .. } => "interface 0 has no HCI endpoints".into(),
+        OpenFailure::LinkUnavailable { method, reason } => format!("link method {method:?} not available: {reason}"),
+        OpenFailure::DriverMismatch { mismatch, .. } => format!("driver refused: {mismatch}"),
     }
 }
 
@@ -372,6 +405,39 @@ mod tests {
             diagnosed(OpenFailure::NoHciEndpoints { instance_id: ID.into() }, &ok).as_deref(),
             Some("error.adapter_wrong_interface")
         );
+        // The driver link's own failures: the adapter's state tells nothing
+        let unavailable = OpenFailure::LinkUnavailable {
+            method: hci_transport::LinkMethod::Driver,
+            reason: hci_transport::usb_link::Unavailable::NotInstalled,
+        };
+        assert_eq!(diagnosed(unavailable.clone(), &ok).as_deref(), Some("error.driver_package_missing"));
+        let unknown = OpenFailure::LinkUnavailable {
+            method: hci_transport::LinkMethod::Driver,
+            reason: hci_transport::usb_link::Unavailable::Unknown("error 5".into()),
+        };
+        assert_eq!(diagnosed(unknown, &ok).as_deref(), Some("error.own_driver_unknown"));
+        assert_eq!(
+            failure_summary(&unavailable),
+            "link method Driver not available: the BlueCaster driver is not installed"
+        );
+        let mismatch = OpenFailure::DriverMismatch {
+            instance_id: ID.into(),
+            mismatch: driver_proto::Mismatch::Major { driver: 2, app: 1 },
+        };
+        assert_eq!(diagnosed(mismatch.clone(), &ok).as_deref(), Some("error.own_driver_version"));
+        // On the own driver while that is off: the start names it, and so
+        // does the card
+        let wrong = OpenFailure::WrongDriver { instance_id: ID.into(), driver: Some("BlueCasterUsb".into()) };
+        assert_eq!(diagnosed(wrong.clone(), &[]).as_deref(), Some("error.own_driver_bound_off"));
+        let off = listed(Facts { own_driver_off: true, ..facts(DriverKind::OwnDriver, running()) });
+        assert_eq!(diagnosed(wrong, &off).as_deref(), Some("error.own_driver_bound_off"));
+        assert_eq!(
+            key(&off[0].facts),
+            Some((AdapterIssue::OwnDriverOff, "error.own_driver_bound_off".into(), vec![], None))
+        );
+        // On, it is an adapter like one on WinUSB
+        assert_eq!(assess(&facts(DriverKind::OwnDriver, running())), None);
+        assert!(failure_summary(&mismatch).starts_with("driver refused: driver protocol 2"));
         // No failure recorded (another transport): no diagnosis
         assert_eq!(diagnose_start(None, &ok), None);
     }
