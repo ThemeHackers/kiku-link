@@ -270,6 +270,8 @@ O **Equalizador dos fones**, na parte de baixo da caixa de diálogo, controla o 
 - **Reconectar automaticamente** (consulte [Tempo limite de conexão](#connection-timeouts))
 - **Conectar ao último dispositivo usado ao iniciar** (consulte [Reconexão](#reconnecting))
 
+No modo de desenvolvedor, **Todos os dispositivos de áudio** também tem uma guia **Desenvolvedor**, onde você define como o BlueCaster reconecta fones que saíram do alcance (consulte [Reconectar fora do alcance](advanced#away-reconnect)).
+
 ### Diagnóstico
 
 A tela Diagnóstico mostra o desempenho da conexão e reúne o que um relatório de bug precisa.
@@ -531,6 +533,7 @@ Capturar o **Padrão do Windows** copia o áudio, então o áudio também toca n
 Com um dispositivo virtual ou um dispositivo de som, o BlueCaster torna o dispositivo selecionado a saída padrão do Windows durante a transmissão. Assim, os aplicativos reproduzem nele sem que você precise mudar as configurações do Windows.
 
 - Quando a transmissão para, o BlueCaster volta para o dispositivo padrão anterior.
+- Para manter sua própria saída padrão (com o Voicemeeter, por exemplo), desmarque **Padrão** ao lado da lista **Fonte de saída**.
 - O BlueCaster não muda o dispositivo de comunicação padrão (usado por aplicativos de chamada).
 - Alguns aplicativos continuam reproduzindo no dispositivo anterior até serem reiniciados.
 - Se o BlueCaster fechar inesperadamente, volte o dispositivo padrão nas configurações de Som do Windows.
@@ -932,7 +935,8 @@ No registro, `signaling connection failed (0x66)` significa que os fones mantive
 
 #### Reconexão {#reconnecting}
 
-- O BlueCaster reconecta automaticamente uma conexão perdida, com até 10 tentativas, e também depois que o PC sai do modo de suspensão.
+- O BlueCaster reconecta automaticamente uma conexão perdida, e também depois que o PC sai do modo de suspensão.
+- Se os fones saírem do alcance, o BlueCaster continua tentando por cerca de 9 minutos. Depois disso, os fones reconectam quando eles mesmos se conectam ao PC.
 - Ao entrar no Windows, o BlueCaster reconecta os fones que ainda estavam conectados quando o PC foi desligado ou reiniciado. Isso não acontece depois de **Desconectar** ou **Sair**.
 - Para que o BlueCaster conecte os últimos fones usados sempre que for iniciado, inclusive depois de **Desconectar** ou **Sair**, ative **Dispositivos de áudio > Conectar ao último dispositivo usado ao iniciar**.
 - Fones salvos que você liga enquanto nada está tocando se conectam automaticamente. Fones LE Audio também se conectam assim que pedem para se conectar ao PC. Fones que estão em uso com um celular continuam no celular.

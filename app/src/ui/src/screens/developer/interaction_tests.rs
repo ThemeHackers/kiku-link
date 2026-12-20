@@ -322,10 +322,6 @@ fn each_topic_has_its_tab(cx: &mut TestAppContext) {
     }
     tab(&mut h, cx, w, &d, Tab::Stream);
     assert!(shows(&mut h, cx, w, "dev-feature-developer-codecs") && !shows(&mut h, cx, w, "dev-packet-dump"));
-    tab(&mut h, cx, w, &d, Tab::Adapter);
-    for id in ["dev-feature-realtek-package-patch", "dev-adapter-filter", "dev-mtk-iso-bulk"] {
-        assert!(shows(&mut h, cx, w, id), "{id}");
-    }
     tab(&mut h, cx, w, &d, Tab::Logging);
     assert!(shows(&mut h, cx, w, "dev-packet-dump"));
     tab(&mut h, cx, w, &d, Tab::Debug);

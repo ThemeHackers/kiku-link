@@ -213,6 +213,8 @@ pub struct Adapter {
     /// Diagnostics' channel map, while the radio tab shows (it asks the
     /// core for the link's samples)
     channel_map: Option<Entity<crate::screens::diagnostics::channel_map::ChannelMap>>,
+    /// Developer's adapter sections, while the Developer tab shows
+    developer: Option<Entity<crate::screens::developer::Developer>>,
     /// The section to bring into view once the page is laid out
     scroll_to: Option<AdapterSection>,
     route_arg: Option<AdapterSection>,
@@ -222,11 +224,13 @@ pub struct Adapter {
 
 /// The tabs of Adapters: the adapters (as many as are plugged in), and the
 /// radio: the settings for all of Bluetooth, which would otherwise sit
-/// below them, and Diagnostics' channel map
+/// below them, and Diagnostics' channel map; in developer mode the
+/// adapter's developer settings
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdapterTab {
     Adapters,
     Bluetooth,
+    Developer,
 }
 
 impl AdapterTab {
@@ -244,8 +248,11 @@ impl Adapter {
     pub fn select_tab(&mut self, tab: AdapterTab, cx: &mut Context<Self>) {
         self.tab = tab;
         // The channel map asks for the link's samples only while it shows
-        if tab == AdapterTab::Adapters {
+        if tab != AdapterTab::Bluetooth {
             self.channel_map = None;
+        }
+        if tab != AdapterTab::Developer {
+            self.developer = None;
         }
         cx.notify();
     }
@@ -336,6 +343,7 @@ impl Adapter {
             scroll,
             tab: route_arg.map_or(AdapterTab::Adapters, AdapterTab::of),
             channel_map: None,
+            developer: None,
             scroll_to: route_arg,
             route_arg,
             drawn: false,
@@ -1257,6 +1265,11 @@ impl Render for Adapter {
         // The card the chip choice goes in; none for an adapter BlueCaster cannot
         // use, the choice then stands on its own below the cards
         let chip_at = chip_card(&sorted);
+        // A Developer tab left open shows the adapters once developer mode is off
+        if self.tab == AdapterTab::Developer && !developer {
+            self.tab = AdapterTab::Adapters;
+            self.developer = None;
+        }
         let on_cards = self.tab == AdapterTab::Adapters;
 
         let mut page = div()
@@ -1328,10 +1341,13 @@ impl Render for Adapter {
                 |d, m| d.child(error_panel("adapter-error", None, m, None, cx)),
             );
 
-        let tabs = vec![
+        let mut tabs = vec![
             Choice::new(AdapterTab::Adapters, t("ui.nav.adapter")),
             Choice::new(AdapterTab::Bluetooth, t("ui.diag.tab_radio")),
         ];
+        if developer {
+            tabs.push(Choice::new(AdapterTab::Developer, t("ui.nav.developer")));
+        }
         page = page.child(ui::tab_bar(
             "adapter-tabs",
             &self.tab,
@@ -1346,6 +1362,12 @@ impl Render for Adapter {
                 })
                 .clone();
             page = page.child(self.afh_section(&snap, window, cx)).child(map);
+        } else if self.tab == AdapterTab::Developer {
+            let dev = self
+                .developer
+                .get_or_insert_with(|| cx.new(|cx| crate::screens::developer::Developer::adapter_page(window, cx)))
+                .clone();
+            page = page.child(dev);
         } else if adapter.adapters.is_empty() {
             if !adapter.hung {
                 page = page.child(ui::banner(

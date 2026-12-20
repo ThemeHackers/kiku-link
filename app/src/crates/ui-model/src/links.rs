@@ -275,7 +275,7 @@ pub fn bug_report_url(r: &BugReport) -> String {
         q.set("what_happened", w);
     }
     if let Some(b) = given(&r.bundle) {
-        q.set("bundle", &format!("{b}\n(drag the file here from the Explorer window BlueCaster opened)"));
+        q.set("bundle", &bundle_placeholder(b));
     }
     // The field renders as a code block already: without the text's own fence
     let mut info = r.info.strip_prefix("```text\n").unwrap_or(&r.info).to_owned();
@@ -295,6 +295,21 @@ pub fn bug_report_url(r: &BugReport) -> String {
     }
     q.set("logs", &info);
     format!("{REPO}/issues/new?{}", q.to_query())
+}
+
+/// The start of the bug report's bundle field until the user attaches the
+/// file: .github/workflows/needs-bundle.yml looks for it
+pub const BUNDLE_NOT_ATTACHED: &str = "\u{26a0}\u{fe0f} Not attached yet";
+
+/// The bundle field as the form opens: not the file name alone, which reads
+/// as if the file were attached already
+fn bundle_placeholder(name: &str) -> String {
+    format!(
+        "{BUNDLE_NOT_ATTACHED}: drag {name} into this box.\n\
+         The file's folder is open in File Explorer (check the taskbar).\n\
+         If the upload fails or you'd rather keep the file private, email the file instead. \
+         The address is on the maintainer's GitHub profile."
+    )
 }
 
 /// "a.zip" of "C:\x\a.zip": the file a report asks to attach
@@ -609,7 +624,13 @@ mod tests {
         assert_eq!(get(&url, "codec").as_deref(), Some("LDAC"));
         assert_eq!(get(&url, "capture_mode").as_deref(), Some("Application"));
         assert_eq!(get(&url, "interface").as_deref(), Some("Window / tray"));
-        assert!(get(&url, "bundle").unwrap().starts_with("bluecaster-diag-20261022_120000.zip\n"));
+        let bundle = get(&url, "bundle").unwrap();
+        assert!(bundle.starts_with(BUNDLE_NOT_ATTACHED), "{bundle}");
+        assert!(bundle.contains("bluecaster-diag-20261022_120000.zip"), "{bundle}");
+        assert!(
+            bundle.ends_with("email the file instead. The address is on the maintainer's GitHub profile."),
+            "{bundle}"
+        );
         // The log field is a code block already: no fence of its own
         assert_eq!(
             get(&url, "logs").as_deref(),

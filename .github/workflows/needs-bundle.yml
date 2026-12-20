@@ -1,0 +1,56 @@
+# BlueCaster: marks bug reports whose diagnostic bundle was named but not
+# attached. "Report on GitHub" fills the bundle field with a note that
+# starts with "Not attached yet" (ui-model links.rs BUNDLE_NOT_ATTACHED);
+# older versions put the file name there. GitHub cannot attach the file
+# from a link, so the user has to drag it in, and many reports arrive
+# without it. The label goes away once a .zip is attached to the issue or
+# one of its comments.
+name: needs-bundle
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: needs-bundle-${{ github.event.issue.number }}
+
+jobs:
+  label:
+    if: ${{ !github.event.issue.pull_request }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+      LABEL: needs-bundle
+    steps:
+      - name: Check the bundle field and the attachments
+        run: |
+          set -euo pipefail
+          body=$(jq -r '.issue.body // ""' "$GITHUB_EVENT_PATH" | tr -d '\r')
+          # The "Diagnostic bundle" section of the issue form, up to the next heading
+          section=$(printf '%s\n' "$body" | awk '/^### Diagnostic bundle[[:space:]]*$/ {f = 1; next} /^### / {f = 0} f')
+          named=false
+          if printf '%s' "$section" | grep -Eqi 'not attached yet|drag the file here|bluecaster-diag-[0-9_]+\.zip'; then
+            named=true
+          fi
+          comments=$(gh api "repos/$GH_REPO/issues/$NUMBER/comments" --paginate --jq '.[].body')
+          attached=false
+          if printf '%s\n%s' "$body" "$comments" | grep -Eqi 'github\.com/user-attachments/files/[0-9]+/[^)[:space:]]*\.zip'; then
+            attached=true
+          fi
+          has_label=$(jq -r --arg l "$LABEL" '[.issue.labels[].name] | index($l) != null' "$GITHUB_EVENT_PATH")
+          echo "named=$named attached=$attached labelled=$has_label"
+          if [ "$named" = true ] && [ "$attached" = false ]; then
+            if [ "$has_label" = false ]; then
+              gh label create "$LABEL" --color FBCA04 --description "The diagnostic bundle is named but not attached" 2>/dev/null || true
+              gh issue edit "$NUMBER" --add-label "$LABEL"
+            fi
+          elif [ "$has_label" = true ]; then
+            gh issue edit "$NUMBER" --remove-label "$LABEL"
+          fi

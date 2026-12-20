@@ -37,7 +37,7 @@ Les éléments suivants ont aussi chacun leur propre interrupteur :
 
 ## Développeur {#developer}
 
-L'écran **Développeur** sert à tester des appareils et à résoudre des problèmes. Certains de ses réglages ne fonctionnent qu'avec certains appareils. L'écran a cinq onglets : **Fonctionnalités**, **Flux**, **Adaptateur**, **Journalisation** et **Débogage**.
+L'écran **Développeur** sert à tester des appareils et à résoudre des problèmes. Certains de ses réglages ne fonctionnent qu'avec certains appareils. L'écran a quatre onglets : **Fonctionnalités**, **Flux**, **Journalisation** et **Débogage**. Les réglages de l'adaptateur se trouvent sur la page **Adaptateur**.
 
 En mode développeur, le menu affiche aussi l'écran **Outils**. Choisissez les outils qu'il propose dans **Outils > Choisir les outils**.
 
@@ -111,6 +111,8 @@ Dans l'onglet **Flux**, **Fabricants** définit si BlueCaster utilise les protoc
 - Ces réglages ne sont pas utilisés tant que le mode développeur est désactivé.
 
 ### Adaptateur {#developer-adapters}
+
+Ces réglages se trouvent dans l’onglet **Développeur** de la page **Adaptateur**.
 
 - **Mode combiné pour éviter les canaux Wi-Fi** (voir [Combiné](#afh-blend)).
 - **Utiliser le firmware du pilote de l'adaptateur pour les puces Realtek autres que RTL8761B**.
@@ -241,12 +243,23 @@ Avec **Développeur > Fonctionnalités > Crossfeed** activé, chaque appareil de
 
 ### Périphériques par défaut de Windows {#developer-default-devices}
 
-Dans **Périphériques audio**, le mode développeur affiche deux interrupteurs qui sont toujours activés hors du mode développeur :
+En mode développeur, **Périphériques audio** affiche **Définir comme entrée par défaut de Windows pendant la connexion** sous **Source d'entrée**. Cet interrupteur fait du côté enregistrement du câble (*CABLE Output*) le micro par défaut de Windows tant que l'appareil est connecté. Hors du mode développeur, l'interrupteur est toujours activé.
 
-- **Définir comme sortie par défaut de Windows pendant la connexion**, avec un périphérique virtuel ou un périphérique audio (voir [Sortie par défaut de Windows pendant la connexion](usage#default-output-while-connected)). Windows n'a pas d'API publique pour changer le périphérique par défaut. BlueCaster utilise l'interface non documentée IPolicyConfig, comme d'autres outils de changement de périphérique audio (Windows 10 et 11).
-- **Définir comme entrée par défaut de Windows pendant la connexion**, sous **Source d'entrée** : fait du côté enregistrement du câble (*CABLE Output*) le micro par défaut de Windows tant que l'appareil est connecté.
+L'interrupteur équivalent pour la sortie apparaît dans tous les modes (voir [Sortie par défaut de Windows pendant la connexion](usage#default-output-while-connected)).
+
+Windows n'a pas d'API publique pour changer le périphérique par défaut. BlueCaster utilise l'interface non documentée IPolicyConfig, comme d'autres outils de changement de périphérique audio (Windows 10 et 11).
 
 Le mode **Activé** du micro garde le micro ouvert. Une application qui enregistre un périphérique de sortie (par exemple la capture de sortie audio d'OBS) peut alors récupérer le micro à cet endroit. **Auto** ne peut pas savoir qui écoute une carte son. Sans le mode développeur, un appareil réglé sur **Activé** se comporte comme sur **Auto**.
+
+### Reconnecter hors de portée {#away-reconnect}
+
+En mode développeur, vous choisissez à quelle fréquence BlueCaster tente de reconnecter un casque sorti de portée. Ce réglage se trouve dans l'onglet **Développeur** de **Périphériques audio > Tous les appareils audio**. Hors du mode développeur, BlueCaster essaie pendant environ 9 minutes, de moins en moins souvent.
+
+- **Limité** : BlueCaster fait le nombre de **Tentatives** choisi, à l'**Intervalle** choisi.
+- **Sans limite** : BlueCaster continue d'essayer à l'**Intervalle** choisi tant que **Reconnecter automatiquement** est activé.
+- **Désactivé** : BlueCaster ne fait que trois tentatives rapides. Ensuite, le casque se reconnecte quand il se connecte lui-même au PC.
+
+Chaque tentative peut reprendre le casque à un téléphone auquel il s'est connecté entre-temps.
 
 ### Tous les appareils audio dans les listes de sources {#every-audio-device}
 
@@ -366,7 +379,7 @@ En mode développeur, la fiche de l'appareil affiche aussi **Fabricant indiqué*
 
 ### Combiné {#afh-blend}
 
-Avec **Développeur > Adaptateur > Mode combiné pour éviter les canaux Wi-Fi** activé, **Éviter les canaux Wi-Fi** propose aussi **Combiné**, avec **Légère**, **Moyenne** ou **Forte**. Combiné évite ce qu'Auto évite, plus les canaux Bluetooth où deux indices signalent des interférences :
+Avec **Adaptateur > Développeur > Mode combiné pour éviter les canaux Wi-Fi** activé, **Éviter les canaux Wi-Fi** propose aussi **Combiné**, avec **Légère**, **Moyenne** ou **Forte**. Combiné évite ce qu'Auto évite, plus les canaux Bluetooth où deux indices signalent des interférences :
 
 - Les réseaux Wi-Fi captés à moins de 11 MHz, pris en compte à partir de -90 dBm, et pleinement à -50 dBm.
 - La fréquence à laquelle l'adaptateur lui-même a écarté le canal dans ses cartes de canaux récentes.

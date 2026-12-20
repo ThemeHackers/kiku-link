@@ -37,7 +37,7 @@ Aşağıdakiler için ilgili ayarı da açmanız gerekir:
 
 ## Geliştirici {#developer}
 
-**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır. Ekranda beş sekme bulunur: **Özellikler**, **Akış**, **Bağdaştırıcılar**, **Günlük kaydı** ve **Hata ayıklama**.
+**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır. Ekranda dört sekme bulunur: **Özellikler**, **Akış**, **Günlük kaydı** ve **Hata ayıklama**. Bağdaştırıcı ayarları **Bağdaştırıcılar** sayfasındadır.
 
 Geliştirici modunda menüde **Araçlar** ekranı da görünür. Bu ekranda hangi araçların bulunacağını **Araçlar > Araçları seçin** bölümünden belirleyebilirsiniz.
 
@@ -111,6 +111,8 @@ Bu ayarların tümü varsayılan olarak kapalıdır ve bir sonraki akış başla
 - Geliştirici modu kapalıyken bu ayarlar kullanılmaz.
 
 ### Bağdaştırıcılar {#developer-adapters}
+
+Bu ayarlar **Bağdaştırıcılar** sayfasının **Geliştirici** sekmesindedir.
 
 - **Wi-Fi kanallarından kaçınma için birleşik mod** (bkz. [Birleşik mod](#afh-blend)).
 - **RTL8761B dışındaki Realtek yongalarında bağdaştırıcı sürücüsündeki üretici yazılımını kullan**.
@@ -241,12 +243,23 @@ LHDC V5 ayarlarındaki **Hi-Res'i yeniden iste**, cihazın bildirdiklerini ve Bl
 
 ### Windows varsayılan cihazları {#developer-default-devices}
 
-Geliştirici modu, **Ses cihazları** ekranında, geliştirici modu dışında her zaman açık olan iki anahtarı gösterir:
+Geliştirici modunda **Ses cihazları** ekranı, **Giriş kaynağı** altında **Bağlıyken Windows varsayılan girişi yap** anahtarını gösterir. Bu anahtar, cihaz bağlıyken kablonun kayıt tarafını (*CABLE Output*) Windows'un varsayılan mikrofonu yapar. Geliştirici modu dışında anahtar her zaman açıktır.
 
-- Sanal bir cihaz veya ses cihazı için **Bağlıyken Windows varsayılan çıkışı yap** (bkz. [Bağlıyken Windows varsayılan çıkışı](usage#default-output-while-connected)). Windows'ta varsayılan cihazı değiştirmek için genel bir API yoktur. BlueCaster, diğer ses değiştirme araçları gibi belgelenmemiş IPolicyConfig arabirimini kullanır (Windows 10 ve 11).
-- **Giriş kaynağı** altında **Bağlıyken Windows varsayılan girişi yap**: Cihaz bağlıyken kablonun kayıt tarafını (*CABLE Output*) Windows'un varsayılan mikrofonu yapar.
+Çıkış için olan eşdeğer anahtar her modda görünür (bkz. [Bağlıyken Windows varsayılan çıkışı](usage#default-output-while-connected)).
+
+Windows'ta varsayılan cihazı değiştirmek için genel bir API yoktur. BlueCaster, diğer ses değiştirme araçları gibi belgelenmemiş IPolicyConfig arabirimini kullanır (Windows 10 ve 11).
 
 Mikrofonun **Açık** modu, mikrofonu açık tutar. Bu durumda bir çıkış cihazını kaydeden uygulama (örneğin OBS'nin ses çıkışı yakalaması) mikrofonun sesini oradan alabilir. **Otomatik**, bir ses kartını kimin dinlediğini anlayamaz. Geliştirici modu kapalıyken **Açık** olarak ayarlanmış bir cihaz **Otomatik** gibi davranır.
+
+### Menzil dışındayken yeniden bağlan {#away-reconnect}
+
+Geliştirici modunda, menzil dışına çıkan kulaklığa BlueCaster'ın ne sıklıkla yeniden bağlanmayı deneyeceğini seçebilirsiniz. Bu ayar, **Ses cihazları > Tüm ses cihazları** bölümündeki **Geliştirici** sekmesindedir. Geliştirici modu dışında BlueCaster yaklaşık 9 dakika boyunca, giderek seyrekleşen aralıklarla dener.
+
+- **Sınırlı**: BlueCaster, **Deneme aralığı** arayla **Deneme sayısı** kadar dener.
+- **Sınırsız**: BlueCaster, **Otomatik olarak yeniden bağlan** açık olduğu sürece **Deneme aralığı** arayla denemeye devam eder.
+- **Kapalı**: BlueCaster yalnızca üç hızlı deneme yapar. Bundan sonra kulaklık, bilgisayara kendisi bağlandığında yeniden bağlanır.
+
+Her deneme, kulaklığı bu arada geçtiği telefondan geri alabilir.
 
 ### Kaynak listelerinde tüm ses cihazları {#every-audio-device}
 
@@ -366,7 +379,7 @@ Geliştirici modunda cihaz kartı ayrıca **Bildirilen üretici** satırını g�
 
 ### Birleşik mod {#afh-blend}
 
-**Geliştirici > Bağdaştırıcılar > Wi-Fi kanallarından kaçınma için birleşik mod** açıkken **Wi-Fi kanallarından kaçın** ayrıca **Hafif**, **Orta** veya **Güçlü** düzeyleriyle **Birleşik** seçeneğini sunar. Birleşik mod, Otomatik'in kaçındığı kanallara ek olarak iki sinyalin parazite işaret ettiği Bluetooth kanallarından da kaçınır:
+**Bağdaştırıcılar > Geliştirici > Wi-Fi kanallarından kaçınma için birleşik mod** açıkken **Wi-Fi kanallarından kaçın** ayrıca **Hafif**, **Orta** veya **Güçlü** düzeyleriyle **Birleşik** seçeneğini sunar. Birleşik mod, Otomatik'in kaçındığı kanallara ek olarak iki sinyalin parazite işaret ettiği Bluetooth kanallarından da kaçınır:
 
 - 11 MHz içinde duyulan Wi-Fi ağları: -90 dBm'den itibaren hesaba katılır, -50 dBm'de tam ağırlık taşır.
 - Bağdaştırıcının kendisinin, kanalı son kanal haritalarının dışında ne sıklıkla bıraktığı.

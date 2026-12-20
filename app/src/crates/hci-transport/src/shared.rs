@@ -24,6 +24,7 @@ use btstack_sys::{ControlRequest, HciBackend, Upstream, UpstreamTap, UsbDescript
 
 use crate::usb::{UsbSelector, UsbTransport};
 use broker::{Broker, Io};
+pub(crate) use usbip::{IMPORTERS, attach_bus, client_owner, may_import, usbip_exe};
 use usbip::{Radio, ToRadio};
 
 #[cfg(windows)]
@@ -272,6 +273,8 @@ pub struct SharedRadio {
     /// The LE peripherals Windows may connect to, "XX:XX:XX:XX:XX:XX"
     peers: Vec<String>,
     on_status: Option<SharedRadioHook>,
+    /// MediaTek modules under their maker's VID ([`UsbSelector::mediatek`])
+    mediatek: Vec<(u16, u16)>,
     core: Option<Arc<Mutex<Core>>>,
     threads: Vec<JoinHandle<()>>,
     stop: Arc<AtomicBool>,
@@ -285,11 +288,19 @@ impl SharedRadio {
             adapter: adapter.into(),
             peers: peers.to_vec(),
             on_status,
+            mediatek: Vec::new(),
             core: None,
             threads: Vec::new(),
             stop: Arc::new(AtomicBool::new(false)),
             packet: Vec::new(),
         }
+    }
+
+    /// MediaTek modules under their maker's VID: the transport takes the
+    /// MediaTek path for them (ISO data, endpoint clears)
+    pub fn with_mediatek(mut self, ids: Vec<(u16, u16)>) -> Self {
+        self.mediatek = ids;
+        self
     }
 }
 
@@ -402,7 +413,8 @@ impl HciBackend for SharedRadio {
 impl SharedRadio {
     /// The adapter, with the broker in front of BTstack
     fn open_adapter(&mut self, upstream: &Upstream, status: &Arc<StatusCell>) -> Result<Arc<Mutex<Core>>, String> {
-        let selector = UsbSelector::from_arg(&self.adapter)?;
+        let mut selector = UsbSelector::from_arg(&self.adapter)?;
+        selector.mediatek = self.mediatek.clone();
         let broker = Broker::new(&self.peers, Box::new(Instant::now));
         let peers = broker.snapshot();
         status.update(|s| s.peers = peers);

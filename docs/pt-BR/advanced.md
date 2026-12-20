@@ -37,7 +37,7 @@ Estes itens também precisam da opção correspondente ativada:
 
 ## Desenvolvedor {#developer}
 
-A tela **Desenvolvedor** serve para testar dispositivos e solucionar problemas. Algumas configurações da tela funcionam apenas com determinados dispositivos. A tela tem cinco guias: **Recursos**, **Transmissão**, **Adaptadores**, **Registro de eventos** e **Depuração**.
+A tela **Desenvolvedor** serve para testar dispositivos e solucionar problemas. Algumas configurações da tela funcionam apenas com determinados dispositivos. A tela tem quatro guias: **Recursos**, **Transmissão**, **Registro de eventos** e **Depuração**. As configurações do adaptador ficam na página **Adaptadores**.
 
 No modo de desenvolvedor, o menu também mostra a tela **Ferramentas**. Escolha as ferramentas que ela oferece em **Ferramentas > Escolher ferramentas**.
 
@@ -111,6 +111,8 @@ Na guia **Transmissão**, em **Fabricantes**, você define se o BlueCaster usa o
 - Essas configurações não são usadas enquanto o modo de desenvolvedor estiver desativado.
 
 ### Adaptadores {#developer-adapters}
+
+Essas opções ficam na guia **Desenvolvedor** da página **Adaptadores**.
 
 - **Modo combinado para evitar canais Wi-Fi** (consulte [Combinado](#afh-blend)).
 - **Usar o firmware do driver do adaptador em chips Realtek, exceto o RTL8761B**.
@@ -241,12 +243,23 @@ Com **Desenvolvedor > Recursos > Crossfeed** ativado, cada dispositivo em **Disp
 
 ### Dispositivos padrão do Windows {#developer-default-devices}
 
-Em **Dispositivos de áudio**, o modo de desenvolvedor mostra duas opções que ficam sempre ativadas fora do modo de desenvolvedor:
+No modo de desenvolvedor, **Dispositivos de áudio** mostra **Definir como entrada padrão do Windows enquanto conectado** em **Fonte de entrada**. Essa opção torna o lado de gravação do cabo (*CABLE Output*) o microfone padrão do Windows enquanto o dispositivo está conectado. Fora do modo de desenvolvedor, a opção fica sempre ativada.
 
-- **Definir como saída padrão do Windows enquanto conectado**, com um dispositivo virtual ou um dispositivo de som (consulte [Saída padrão do Windows enquanto conectado](usage#default-output-while-connected)). O Windows não tem uma API pública para alterar o dispositivo padrão. O BlueCaster usa a interface não documentada IPolicyConfig, como fazem outras ferramentas de troca de dispositivo de áudio (Windows 10 e 11).
-- **Definir como entrada padrão do Windows enquanto conectado**, em **Fonte de entrada**: torna o lado de gravação do cabo (*CABLE Output*) o microfone padrão do Windows enquanto o dispositivo está conectado.
+A opção equivalente para a saída aparece em todos os modos (consulte [Saída padrão do Windows enquanto conectado](usage#default-output-while-connected)).
+
+O Windows não tem uma API pública para alterar o dispositivo padrão. O BlueCaster usa a interface não documentada IPolicyConfig, como fazem outras ferramentas de troca de dispositivo de áudio (Windows 10 e 11).
 
 O modo **Ativado** do microfone mantém o microfone aberto. Assim, um aplicativo que grava um dispositivo de saída (por exemplo, a captura de saída de áudio do OBS) pode captar o microfone nesse dispositivo. O modo **Automático** não consegue saber quem está ouvindo uma placa de som. Sem o modo de desenvolvedor, um dispositivo definido como **Ativado** funciona como **Automático**.
+
+### Reconectar fora do alcance {#away-reconnect}
+
+No modo de desenvolvedor, você escolhe com que frequência o BlueCaster tenta reconectar fones que saíram do alcance. A configuração fica na guia **Desenvolvedor** de **Dispositivos de áudio > Todos os dispositivos de áudio**. Fora do modo de desenvolvedor, o BlueCaster tenta por cerca de 9 minutos, com intervalos cada vez maiores.
+
+- **Limitado**: o BlueCaster faz o número de **Tentativas** escolhido, no intervalo de **Tentar a cada**.
+- **Sem limite**: o BlueCaster continua tentando no intervalo de **Tentar a cada** enquanto **Reconectar automaticamente** estiver ativado.
+- **Desativado**: o BlueCaster faz só três tentativas rápidas. Depois disso, os fones reconectam quando eles mesmos se conectam ao PC.
+
+Cada tentativa pode tirar os fones de um celular para o qual eles mudaram nesse meio-tempo.
 
 ### Todos os dispositivos de áudio nas listas de fontes {#every-audio-device}
 
@@ -366,7 +379,7 @@ No modo de desenvolvedor, o cartão do dispositivo também mostra **Fabricante i
 
 ### Combinado {#afh-blend}
 
-Com **Desenvolvedor > Adaptadores > Modo combinado para evitar canais Wi-Fi** ativado, **Evitar canais Wi-Fi** também oferece **Combinado**, com **Leve**, **Médio** ou **Forte**. O modo Combinado evita os mesmos canais que o Automático e também os canais Bluetooth em que dois indícios apontam interferência:
+Com **Adaptadores > Desenvolvedor > Modo combinado para evitar canais Wi-Fi** ativado, **Evitar canais Wi-Fi** também oferece **Combinado**, com **Leve**, **Médio** ou **Forte**. O modo Combinado evita os mesmos canais que o Automático e também os canais Bluetooth em que dois indícios apontam interferência:
 
 - Redes Wi-Fi detectadas a até 11 MHz, contadas a partir de -90 dBm e com peso total a -50 dBm.
 - Quantas vezes o próprio adaptador deixou o canal de fora nos mapas de canais recentes.

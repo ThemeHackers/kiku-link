@@ -152,14 +152,25 @@ pub struct AdapterChoice {
     pub label: String,
 }
 
-/// The adapters the shared radio may open, as it names them: Intel's on
-/// WinUSB. The shared transport loads no other vendor's firmware (bt-host
-/// runs only the Intel loader before it), and no other chip was tested.
+/// The adapters the shared radio may open, as it names them: Intel's and
+/// MediaTek's on WinUSB. bt-host runs only these vendors' loaders before
+/// the shared transport opens the adapter; a MediaTek chip its loader does
+/// not know (firmware.vendor_unsupported) is left out.
 pub fn adapter_choices(list: &[AdapterInfo]) -> Vec<AdapterChoice> {
     list.iter()
-        .filter(|a| a.driver == DriverKind::Winusb && a.vendor == "Intel")
+        .filter(|a| a.driver == DriverKind::Winusb && shared_radio_vendor(a))
         .map(|a| AdapterChoice { value: format!("{:04X}:{:04X}", a.vid, a.pid), label: adapter_name(a) })
         .collect()
+}
+
+/// A chip the shared radio runs on: Intel, or a MediaTek chip whose
+/// firmware BlueCaster loads
+fn shared_radio_vendor(a: &AdapterInfo) -> bool {
+    match a.vendor.as_str() {
+        "Intel" => true,
+        "MediaTek" => a.vendor_note.as_ref().is_none_or(|n| n.key != "firmware.vendor_unsupported"),
+        _ => false,
+    }
 }
 
 /// The adapter the shared radio opens: the saved one, else the first on
@@ -427,6 +438,8 @@ pub fn transit_chart_shown(status: Option<&SharedRadioStatus>, history: &Sharing
 
 #[cfg(test)]
 mod tests {
+    use ipc::Msg;
+
     use super::*;
 
     fn settings() -> Settings {
@@ -609,6 +622,26 @@ mod tests {
         let twins = adapter_choices(&[list[0].clone(), list[0].clone()]);
         assert!(!adapter_ok(&twins, "8087:0033"));
         assert_eq!(unique_choices(&twins).len(), 1);
+    }
+
+    #[test]
+    fn mediatek_adapters_are_offered_when_their_firmware_loads() {
+        let mediatek = |pid: u16, note: &str| AdapterInfo {
+            display_name: "MT7922".into(),
+            vendor: "MediaTek".into(),
+            vendor_note: Some(Msg::new(note)),
+            ..adapter(0x0e8d, pid, DriverKind::Winusb)
+        };
+        let list = [
+            mediatek(0x0616, "firmware.vendor_mediatek"),
+            mediatek(0x7630, "firmware.vendor_unsupported"),
+            AdapterInfo { driver: DriverKind::None, ..mediatek(0x0608, "firmware.vendor_mediatek") },
+            AdapterInfo { vendor: "Qualcomm".into(), ..adapter(0x0cf3, 0xe300, DriverKind::Winusb) },
+            adapter(0x8087, 0x0033, DriverKind::Winusb),
+        ];
+        let choices = adapter_choices(&list);
+        assert_eq!(choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["0E8D:0616", "8087:0033"]);
+        assert_eq!(choices[0].label, "MediaTek MT7922");
     }
 
     #[test]

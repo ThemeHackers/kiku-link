@@ -98,3 +98,26 @@ fn auto_takes_no_typing(cx: &mut TestAppContext) {
     assert!(saved_afh(&h).is_empty());
     assert_eq!(cx.read(|cx| a.read(cx).afh_input.read(cx).value().to_string()), "");
 }
+
+/// The adapter's developer settings: a Developer tab in developer mode only
+#[gpui_kit::test]
+fn the_developer_tab_holds_the_adapters_developer_settings(cx: &mut TestAppContext) {
+    for developer in [false, true] {
+        let mut s = snapshot();
+        s["settings"]["developer_mode"] = json!(developer);
+        let mut h = Harness::start(cx, s);
+        let (w, a) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Adapter::new(window, cx)));
+        h.settle(cx);
+        let shows = |h: &mut Harness, cx: &mut TestAppContext, id: &'static str| {
+            h.on(cx, w, move |window, _| window.try_find(id).is_some())
+        };
+        assert!(!shows(&mut h, cx, "dev-mtk-iso-bulk"), "developer mode {developer}");
+        h.on(cx, w, |_, cx| a.update(cx, |a, cx| a.select_tab(AdapterTab::Developer, cx)));
+        h.settle(cx);
+        for id in ["dev-feature-realtek-package-patch", "dev-adapter-filter", "dev-mtk-iso-bulk"] {
+            assert_eq!(shows(&mut h, cx, id), developer, "{id}, developer mode {developer}");
+        }
+        // Outside developer mode the adapters show instead
+        assert_eq!(cx.read(|cx| a.read(cx).tab), if developer { AdapterTab::Developer } else { AdapterTab::Adapters });
+    }
+}

@@ -1,0 +1,16 @@
+# BlueCaster: Dependabot keeps the GitHub Actions in .github/workflows up to
+# date. They are pinned to commit SHAs (the version is in the comment), and
+# Dependabot updates both. The Rust dependencies are not listed here: the
+# nightly cargo-deny check reports RustSec advisories, and Dependabot alerts
+# (repository settings) cover the rest.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"

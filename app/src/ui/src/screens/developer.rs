@@ -65,7 +65,8 @@ enum Tab {
     Features,
     /// The codec and media path's overrides, LE Audio's and the vendors'
     Stream,
-    /// The adapter's firmware, its radio and MediaTek's experiments
+    /// The adapter's firmware, its radio and MediaTek's experiments: the
+    /// Adapter page's Developer tab, and the search's results here
     Adapter,
     /// The Tools page: the switches that offer each tool, then the tools
     Tools,
@@ -322,6 +323,8 @@ pub struct Developer {
     tab: Tab,
     /// The Tools page of the navigation: the tools alone
     tools_page: bool,
+    /// The Adapter page's Developer tab: the adapter's sections alone
+    adapter_page: bool,
     stream_part: StreamPart,
     /// What Tools shows: a tool (another one shows while it is turned off),
     /// or None: the switches that offer the tools
@@ -406,6 +409,7 @@ impl Developer {
             core,
             tab: Tab::Features,
             tools_page: false,
+            adapter_page: false,
             stream_part: StreamPart::Overrides,
             tool: Some(Tool::Hid),
             fields,
@@ -508,6 +512,14 @@ impl Developer {
         this.tab = Tab::Tools;
         this.tools_page = true;
         this.sync_tool(window, cx);
+        this
+    }
+
+    /// The Adapter page's Developer tab (developer mode)
+    pub fn adapter_page(window: &mut Window, cx: &mut Context<Self>) -> Developer {
+        let mut this = Developer::new(window, cx);
+        this.tab = Tab::Adapter;
+        this.adapter_page = true;
         this
     }
 
@@ -1605,6 +1617,9 @@ impl Render for Developer {
         if self.tools_page {
             return ui::page("tools", t("ui.dev.tools")).child(self.tools_tab(&snap, cx)).into_any_element();
         }
+        if self.adapter_page {
+            return self.adapter_tab(&snap, cx).into_any_element();
+        }
         let search = div().max_w(px(360.)).child(
             Input::new(&self.search)
                 .prefix(icon(IconName::Search).text_color(cx.palette().text_3))
@@ -1617,8 +1632,10 @@ impl Render for Developer {
         if !words.is_empty() {
             return page.child(self.results(&words, &snap, cx)).into_any_element();
         }
-        let tabs = [Tab::Features, Tab::Stream, Tab::Adapter, Tab::Logging, Tab::Debug];
-        let icons = [IconName::Settings, IconName::Pulse, IconName::Bluetooth, IconName::Record, IconName::Layer];
+        // The adapter's sections are on the Adapter page's Developer tab;
+        // the search still finds them here
+        let tabs = [Tab::Features, Tab::Stream, Tab::Logging, Tab::Debug];
+        let icons = [IconName::Settings, IconName::Pulse, IconName::Record, IconName::Layer];
         let tabs = tabs.into_iter().zip(icons).map(|(tab, i)| Choice::new(tab, tab_name(tab)).icon(i)).collect();
         let panel: AnyElement = match self.tab {
             Tab::Features => self.features_tab(&snap, cx).into_any_element(),

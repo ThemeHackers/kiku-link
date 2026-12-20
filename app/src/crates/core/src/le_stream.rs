@@ -386,7 +386,7 @@ impl LeAudioPath {
         self.stop_now();
     }
 
-    fn stop_now(&mut self) {
+    pub(crate) fn stop_now(&mut self) {
         if let Some(c) = self.capture.take() {
             c.stop();
         }
@@ -811,8 +811,19 @@ fn classic_instead(config_dir: &std::path::Path, req: &StreamRequest) -> Option<
 /// The session thread for `req` (`req.le` is Some). Returns when stopped or
 /// on an error (state reported), as `stream::run` does.
 pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
+    let mut wait_first = false;
+    while run_session(inner, req.clone(), wait_first) {
+        wait_first = true;
+    }
+}
+
+/// Runs one LE Audio session; returns `true` when the Bluetooth stack had to
+/// restart while waiting for turned-off or out-of-range earbuds (sleep or a
+/// stalled controller) and the session should continue waiting on a fresh stack.
+fn run_session(inner: &Arc<Inner>, req: StreamRequest, wait_first: bool) -> bool {
     if req.le.as_ref().is_some_and(|l| l.broadcast.is_some()) {
-        return run_broadcast(inner, req);
+        run_broadcast(inner, req);
+        return false;
     }
     let mut le = req.le.clone().unwrap_or_default();
     let addr = bt_host::addr_str(&req.device);
@@ -827,16 +838,44 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             && let Some(classic) = classic_instead(inner.config_dir(), &req)
         {
             tracing::info!("LE Audio is off: streaming over classic with the link key of the LE pairing");
-            return crate::stream::run(inner, classic);
+            crate::stream::run(inner, classic);
+            return false;
         }
         tracing::debug!("le stream: refused ({key}), LE wanted {}, source {}", inner.le_wanted(), req.source);
-        return inner.notify(StreamState::Error, Msg::new(key));
+        inner.notify(StreamState::Error, Msg::new(key));
+        return false;
     }
 
-    inner.notify(StreamState::Connecting, Msg::new("status.initializing_btstack"));
-    let host = match inner.ensure_host() {
-        Ok(h) => h,
-        Err(m) => return inner.notify(StreamState::Error, m),
+    if !wait_first {
+        inner.notify(StreamState::Connecting, Msg::new("status.initializing_btstack"));
+    }
+    let mut restart_failures = 0u32;
+    let host = loop {
+        if stopped() || (wait_first && !inner.auto_reconnect()) {
+            return false;
+        }
+        if inner.power.suspending() {
+            inner.shutdown_host_for_sleep();
+            if !inner.wait_for_resume() {
+                return false;
+            }
+        }
+        match inner.ensure_host() {
+            Ok(h) => break h,
+            Err(m) if wait_first => {
+                restart_failures += 1;
+                tracing::warn!("LE Audio idle wait: stack restart failed ({restart_failures}/10): {}", m.english());
+                if restart_failures >= 10 {
+                    inner.notify(StreamState::Error, m);
+                    return false;
+                }
+                inner.wait_tick(RECONNECT_WAIT);
+            }
+            Err(m) => {
+                inner.notify(StreamState::Error, m);
+                return false;
+            }
+        }
     };
     let wait = Instant::now();
     let until = wait + READY_WAIT;
@@ -850,10 +889,12 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         wait.duration_since(session_start).as_millis()
     );
     if stopped() {
-        return ready();
+        ready();
+        return false;
     }
     if !host.le_ready() {
-        return inner.notify(StreamState::Error, Msg::new("error.le_audio_unavailable"));
+        inner.notify(StreamState::Error, Msg::new("error.le_audio_unavailable"));
+        return false;
     }
 
     // The headset microphone: its output is checked before the stream asks
@@ -1159,6 +1200,28 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     // Where the microphone of a stream set up goes: none while the stream
     // has none
     let mic_now = || mic_target.borrow().clone().filter(|_| mic_live.get() && !mic_refused.get());
+    if wait_first {
+        let mut members = devices.clone();
+        members.extend(other_set_members(inner, &host, req.device, &devices));
+        match wait_for_device(inner, &host, &members) {
+            LeWait::Back(_) => {
+                tracing::info!("the headphones are back, resuming");
+                inner.notify(StreamState::Connecting, Msg::new("status.device_back"));
+            }
+            LeWait::RestartStack => {
+                if inner.power.suspending() {
+                    inner.shutdown_host_for_sleep();
+                    if !inner.wait_for_resume() {
+                        return false;
+                    }
+                } else {
+                    inner.shutdown_host();
+                }
+                return !stopped() && inner.auto_reconnect();
+            }
+            LeWait::Ended => return false,
+        }
+    }
     let mut started = match connect_and_stream(SetUp::First, &[]) {
         Ok(s) => s,
         Err(m) => {
@@ -1178,7 +1241,12 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                 );
             }
             host.le_disconnect_all();
-            return if stopped() { ready() } else { inner.notify(StreamState::Error, m) };
+            if stopped() {
+                ready();
+            } else {
+                inner.notify(StreamState::Error, m);
+            }
+            return false;
         }
     };
     if mic_refused.get() {
@@ -1215,7 +1283,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             host.le_stop_stream();
             host.le_disconnect_all();
             drop(default_guard);
-            return inner.notify(StreamState::Error, Msg::new("error.wasapi_init"));
+            inner.notify(StreamState::Error, Msg::new("error.wasapi_init"));
+            return false;
         }
     };
     // The headset microphone (a conversational stream)
@@ -1285,6 +1354,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     output_mute.tick(mutes_output);
 
     let mut lost_for_good = false;
+    let mut restart_while_waiting = false;
     let mut discontinuities = DiscontinuityLog::default();
     // The headset volume (VCP) for the volume slider (issue #86: disabled
     // while LE Audio streamed), as AVRCP's reports are for classic devices
@@ -1765,7 +1835,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             }
         }
         // The last earbud let go: as one that ended its link itself
-        let off = (let_go && !host.le_devices().iter().any(|d| d.connected && members.contains(&d.addr.addr)))
+        let mut off = (let_go && !host.le_devices().iter().any(|d| d.connected && members.contains(&d.addr.addr)))
             || device_turned_off(inner, &host, &members);
         if !off {
             tracing::warn!("LE Audio stream lost, reconnecting");
@@ -1809,9 +1879,17 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                     switch_default_again = true;
                 }
                 output_mute.tick(false);
-                let Some(back) = wait_for_device(inner, &host, &members) else {
-                    lost_for_good = true;
-                    break 'session;
+                let back = match wait_for_device(inner, &host, &members) {
+                    LeWait::Back(a) => a,
+                    LeWait::RestartStack => {
+                        restart_while_waiting = true;
+                        lost_for_good = true;
+                        break 'session;
+                    }
+                    LeWait::Ended => {
+                        lost_for_good = true;
+                        break 'session;
+                    }
                 };
                 tracing::info!("the headphones are back, resuming");
                 // An earbud of a set that did not just go is no one on its way off
@@ -1846,6 +1924,24 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                     }
                     Err(m) => tracing::warn!("LE Audio reconnect attempt {attempt} failed: {}", m.english()),
                 }
+            }
+            // Earbuds that went out of range or had power cut without a clean
+            // disconnect reason: after the quick attempts fail, release audio
+            // and wait for them to advertise again instead of giving up
+            if restored.is_none()
+                && !off
+                && !stopped()
+                && inner.auto_reconnect()
+                && !inner.power.suspending()
+                && !inner.power.stale()
+                && !host.stalled()
+            {
+                off = true;
+                swapped = false;
+                first_wait = RECONNECT_WAIT;
+                skip.clear();
+                inner.notify(StreamState::Idle, Msg::new("status.device_unreachable"));
+                continue;
             }
             // Earbuds gone again meanwhile (both in their case) are waited for
             // as before
@@ -1936,7 +2032,18 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     } else if !inner.auto_reconnect() {
         // As the A2DP stream: free for the phone the headphones may go to
         inner.shutdown_host();
+    } else if restart_while_waiting {
+        if inner.power.suspending() {
+            inner.shutdown_host_for_sleep();
+            if !inner.wait_for_resume() {
+                return false;
+            }
+        } else {
+            inner.shutdown_host();
+        }
+        return !stopped() && inner.auto_reconnect();
     }
+    false
 }
 
 /// The microphone of a (re)started stream into `target` (None: not asked
@@ -2008,6 +2115,23 @@ pub fn broadcast_config(le: &LeRequest) -> Result<BroadcastConfig, String> {
         None => None,
     };
     let layout = if b.mono { broadcast::BroadcastLayout::Mono } else { b.layout };
+    // One audio stream feeds front and rear: a rear at another sample rate
+    // stopped the broadcast ("LC3 32000 Hz next to 48000 Hz in one
+    // stream"); it takes the front's quality then. 5.1 on two adapters
+    // keeps it (each adapter's process encodes its own; on one adapter
+    // see surround_rear::own_part).
+    let two_streams = layout.two_halves();
+    let rear_preset = match rear_preset {
+        Some(r) if r.sampling_hz != preset.sampling_hz && !two_streams => {
+            tracing::warn!(
+                "Auracast: rear quality {} at another sample rate than the front's {}: the front's used",
+                r.name,
+                preset.name
+            );
+            None
+        }
+        other => other,
+    };
     let computer = std::env::var("COMPUTERNAME").unwrap_or_default();
     let broadcast_id = broadcast_id_of(&computer, &name, b.code.as_deref().unwrap_or_default(), layout);
     Ok(BroadcastConfig { name, code, preset, rear_preset, layout, broadcast_id })
@@ -2175,7 +2299,20 @@ fn broadcast_once(
         return BroadcastEnd::NotStarted(Msg::new("error.le_audio_unavailable"));
     }
 
-    let mut started = match host.le_start_broadcast(config.clone(), &le_silence_set) {
+    // 5.1 on two adapters: the front alone, once the rear is up on the
+    // second adapter
+    let own = match crate::surround_rear::own_part(config, &stopped) {
+        Ok(c) => c,
+        Err(why) if !stopped() => return BroadcastEnd::NotStarted(Msg::with("error.auracast", &[&why])),
+        Err(_) => return BroadcastEnd::Stopped,
+    };
+    if stopped() {
+        return BroadcastEnd::Stopped;
+    }
+    let split = own.layout != config.layout;
+    crate::matrix_mix::handle(crate::matrix_mix::Target::Auracast)
+        .set_half(matches!(own.layout, broadcast::BroadcastLayout::Single(m) if m.is_half()));
+    let mut started = match host.le_start_broadcast(own, &le_silence_set) {
         Ok(s) => s,
         Err(e) => {
             return if stopped() {
@@ -2218,10 +2355,10 @@ fn broadcast_once(
         let channels = plan.channel_count() as u32;
         let rate = plan.top_sampling_hz();
         let rear = plan.cis.iter().flat_map(|c| &c.channels).any(|c| c.source.is_third_lane_on());
-        let sub = crate::matrix_mix::sub_of(pipeline::mix::outputs_for(
-            plan.cis.iter().flat_map(|c| &c.channels).map(|c| c.source),
-            rear,
-        ));
+        let sub = crate::matrix_mix::sub_of(
+            crate::matrix_mix::handle(crate::matrix_mix::Target::Auracast)
+                .outputs(plan.cis.iter().flat_map(|c| &c.channels).map(|c| c.source), rear),
+        );
         let format = audio.format();
         if layout.is_matrix() {
             crate::matrix_mix::set_live(
@@ -2289,7 +2426,18 @@ fn broadcast_once(
                         le.broadcast.as_ref().map(|b| b.latency).unwrap_or_default()
                     );
                     audio.stop_now();
-                    match host.le_reconfigure_broadcast(next.clone(), &le_silence_set) {
+                    let own = match next.half(1).filter(|_| split) {
+                        Some(front) => {
+                            // The rear's process takes its half
+                            if let Some(rear) = next.half(0) {
+                                crate::surround_rear::want_rear(&rear);
+                            }
+                            front
+                        }
+                        // One adapter sends both: one audio stream
+                        None => crate::surround_rear::one_stream(&next),
+                    };
+                    match host.le_reconfigure_broadcast(own, &le_silence_set) {
                         Ok(s) => {
                             started = s;
                             *config = next;
@@ -2672,25 +2820,41 @@ fn other_set_members(inner: &Inner, host: &BtHost, device: [u8; 6], devices: &[[
     group.iter().filter_map(|a| bt_host::parse_addr(a)).filter(|a| !devices.contains(a)).collect()
 }
 
+enum LeWait {
+    Back([u8; 6]),
+    RestartStack,
+    Ended,
+}
+
 /// The headphones were turned off: waits until one of `devices` (the
-/// earbuds of a set) advertises again: its address. None when the session
-/// ends instead (stopped, sleep, a stopped adapter).
-fn wait_for_device(inner: &Inner, host: &BtHost, devices: &[[u8; 6]]) -> Option<[u8; 6]> {
+/// earbuds of a set) advertises again: its address. `RestartStack` when
+/// sleep or a stalled/unresponsive controller requires a fresh stack so
+/// waiting can continue; `Ended` when stopped or automatic reconnecting is off.
+fn wait_for_device(inner: &Inner, host: &BtHost, devices: &[[u8; 6]]) -> LeWait {
     inner.waiting_for_device();
     let t = Instant::now();
-    let back = loop {
-        if inner.stop_requested()
-            || inner.power.suspending()
-            || inner.power.stale()
-            || host.stalled()
-            || !inner.auto_reconnect()
-        {
-            break None;
+    let mut last_probe = Instant::now();
+    let outcome = loop {
+        if inner.stop_requested() || !inner.auto_reconnect() {
+            break LeWait::Ended;
+        }
+        if inner.power.suspending() || inner.power.stale() || host.stalled() {
+            break LeWait::RestartStack;
+        }
+        if last_probe.elapsed() >= Duration::from_secs(30) {
+            last_probe = Instant::now();
+            if !host.controller_responds(crate::service::CONTROLLER_PROBE) {
+                break LeWait::RestartStack;
+            }
         }
         if let Some((i, _)) = host.le_find_any(devices, OFF_FIND) {
-            break Some(devices[i]);
+            break LeWait::Back(devices[i]);
         }
         inner.wait_tick(Duration::from_millis(200));
+    };
+    let back = match outcome {
+        LeWait::Back(a) => Some(a),
+        LeWait::RestartStack | LeWait::Ended => None,
     };
     tracing::debug!(
         "le device off: waited {} s, back {:?}",
@@ -2698,7 +2862,7 @@ fn wait_for_device(inner: &Inner, host: &BtHost, devices: &[[u8; 6]]) -> Option<
         back.map(|a| bt_host::addr_str(&a))
     );
     inner.done_waiting_for_device(back.is_some());
-    back
+    outcome
 }
 
 /// Finds (address type, name, current RPA) and connects each device in
@@ -2928,7 +3092,7 @@ mod tests {
             preset: Some("48_2_2".into()),
             broadcast: Some(bt_host::LeBroadcast {
                 name: "Speakers".into(),
-                rear_preset: Some("24_2_2".into()),
+                rear_preset: Some("48_4_2".into()),
                 latency,
                 ..Default::default()
             }),
@@ -2942,6 +3106,14 @@ mod tests {
             (values(&low.preset), values(low.rear_preset.as_ref().unwrap())),
             ((20_000, 20, 2), (20_000, 20, 2))
         );
+        // A rear at another sample rate: the front's for one audio stream,
+        // its own for 5.1 on two adapters
+        let mut other = le(bt_host::BroadcastLatency::Normal);
+        other.broadcast.as_mut().unwrap().rear_preset = Some("24_2_2".into());
+        assert_eq!(broadcast_config(&other).unwrap().rear_preset, None);
+        other.broadcast.as_mut().unwrap().layout =
+            broadcast::BroadcastLayout::Single(broadcast::SingleMode::SurroundPair);
+        assert_eq!(broadcast_config(&other).unwrap().rear_preset.map(|r| r.sampling_hz), Some(24000));
         let lowest = broadcast_config(&le(bt_host::BroadcastLatency::Lowest)).unwrap();
         assert_eq!(values(&lowest.preset), (10_000, 10, 1));
         assert_eq!(lowest.preset.octets, 100);

@@ -270,6 +270,8 @@ Advertencias bajo **Origen de entrada**:
 - **Reconectar automáticamente** (consulte [Tiempos de espera de conexión](#connection-timeouts))
 - **Conectar al último dispositivo usado al iniciar** (consulte [Reconexión](#reconnecting))
 
+En el modo de desarrollador, **Todos los dispositivos de audio** también tiene una pestaña **Desarrollador**, donde puede definir cómo BlueCaster reconecta unos auriculares que quedaron fuera de alcance (consulte [Reconectar fuera de alcance](advanced#away-reconnect)).
+
 ### Diagnóstico
 
 Diagnóstico muestra cómo funciona el enlace y reúne lo que necesita un informe de errores.
@@ -531,6 +533,7 @@ Capturar **Predeterminado de Windows** copia el audio, así que el audio tambié
 Con un dispositivo virtual o un dispositivo de sonido, BlueCaster convierte el dispositivo seleccionado en la salida predeterminada de Windows durante la transmisión. Así, las aplicaciones reproducen en él sin cambiar la configuración de Windows.
 
 - Al detenerse la transmisión, BlueCaster vuelve al dispositivo predeterminado anterior.
+- Para mantener su propia salida predeterminada (por ejemplo, con Voicemeeter), desactive la casilla **Predeterminado** junto a la lista **Origen de salida**.
 - BlueCaster no cambia el dispositivo de comunicación predeterminado (el que usan las aplicaciones de llamadas).
 - Algunas aplicaciones siguen reproduciendo en el dispositivo anterior hasta que se reinician.
 - Si BlueCaster se cierra de forma inesperada, vuelva a cambiar el dispositivo predeterminado en la configuración de Sonido de Windows.
@@ -932,7 +935,8 @@ En el registro, `signaling connection failed (0x66)` significa que los auricular
 
 #### Reconexión {#reconnecting}
 
-- BlueCaster restablece automáticamente una conexión perdida, hasta 10 intentos, y también al reanudarse el PC tras la suspensión.
+- BlueCaster restablece automáticamente una conexión perdida, y también al reanudarse el PC tras la suspensión.
+- Si los auriculares quedan fuera de alcance, BlueCaster lo sigue intentando durante unos 9 minutos. Después, los auriculares se vuelven a conectar cuando ellos mismos se conectan al PC.
 - BlueCaster vuelve a conectar los auriculares al iniciar sesión en Windows si seguían conectados al apagar o reiniciar el PC. Esto no ocurre después de **Desconectar** o **Salir**.
 - Para que BlueCaster conecte los últimos auriculares usados cada vez que se inicia, incluso después de **Desconectar** o **Salir**, active **Dispositivos de audio > Conectar al último dispositivo usado al iniciar**.
 - Los auriculares guardados que encienda mientras no se reproduce nada se conectan automáticamente. Los auriculares LE Audio también se conectan en cuanto solicitan la conexión al PC. Los auriculares que se están usando con un teléfono se quedan con el teléfono.

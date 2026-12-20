@@ -270,6 +270,8 @@ Avertissements sous **Source d'entrée** :
 - **Reconnecter automatiquement** (voir [Délais de connexion dépassés](#connection-timeouts))
 - **Se connecter au dernier appareil utilisé au démarrage** (voir [Reconnexion](#reconnecting))
 
+En mode développeur, **Tous les appareils audio** comporte aussi un onglet **Développeur**, où vous définissez comment BlueCaster reconnecte un casque sorti de portée (voir [Reconnecter hors de portée](advanced#away-reconnect)).
+
 ### Diagnostic
 
 Diagnostic montre comment se comporte la liaison et rassemble ce dont un rapport de bogue a besoin.
@@ -531,6 +533,7 @@ Capturer la **Sortie par défaut de Windows** copie l'audio : l'audio est donc a
 Avec un périphérique virtuel ou un périphérique audio, BlueCaster fait du périphérique choisi la sortie par défaut de Windows pendant la diffusion. Les applications jouent alors vers lui sans que vous changiez les paramètres de Windows.
 
 - Quand la diffusion s'arrête, BlueCaster rétablit le périphérique par défaut précédent.
+- Pour garder votre propre sortie par défaut (avec Voicemeeter, par exemple), décochez **Par défaut** à côté de la liste **Source de sortie**.
 - BlueCaster ne modifie pas le périphérique de communication par défaut (utilisé par les applications d'appel).
 - Certaines applications continuent de jouer sur le périphérique précédent jusqu'à leur redémarrage.
 - Si BlueCaster se ferme de manière inattendue, rétablissez le périphérique par défaut dans les paramètres de son de Windows.
@@ -932,7 +935,8 @@ Dans le journal, `signaling connection failed (0x66)` signifie que le casque a g
 
 #### Reconnexion {#reconnecting}
 
-- BlueCaster rétablit automatiquement une connexion perdue, jusqu'à 10 tentatives, ainsi qu'à la sortie de veille du PC.
+- BlueCaster rétablit automatiquement une connexion perdue, ainsi qu'à la sortie de veille du PC.
+- Si le casque est hors de portée, BlueCaster continue d'essayer pendant environ 9 minutes. Ensuite, le casque se reconnecte quand il se connecte lui-même au PC.
 - BlueCaster reconnecte le casque à l'ouverture de session Windows s'il était encore connecté lors de l'arrêt ou du redémarrage du PC. Ce n'est pas le cas après **Déconnecter** ou **Quitter**.
 - Pour que BlueCaster connecte le dernier casque utilisé à chaque démarrage, y compris après **Déconnecter** ou **Quitter**, activez **Périphériques audio > Se connecter au dernier appareil utilisé au démarrage**.
 - Un casque enregistré que vous allumez pendant que rien n'est en lecture se connecte automatiquement. Un casque LE Audio se connecte aussi dès qu'il demande à se connecter au PC. Un casque en cours d'utilisation avec un téléphone reste sur le téléphone.

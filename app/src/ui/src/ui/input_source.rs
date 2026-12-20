@@ -113,8 +113,7 @@ impl InputSource {
     fn view(&self, cx: &App) -> Option<InputSourceView> {
         let snap = self.core.read(cx).snap()?;
         let p = &self.props;
-        let switches = app::switchable_source(&p.capture_mode)
-            && app::default_device_switch(Some(&snap.settings), p.auto_switch_device);
+        let switches = app::switchable_source(&p.capture_mode) && app::default_device_switch(p.auto_switch_device);
         let source = OutputSource { capture_mode: &p.capture_mode, audio_device_id: &p.audio_device_id, switches };
         let key = ui_model::profile::device_key(&p.device.address, p.device.le_audio);
         input_source_view(snap, &key, &p.devices, source, app::all_audio_devices(Some(&snap.settings)))

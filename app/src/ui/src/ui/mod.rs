@@ -749,6 +749,13 @@ pub fn row() -> Div {
     div().flex().items_center().justify_between().gap(theme::S4).min_h(px(40.))
 }
 
+/// A [`setting_row`] (or a [`field`]) that belongs to the row above it,
+/// moved right to show it: a switch that needs the one above, or a value of
+/// the choice above. `id`: the indented row's, for tests.
+pub fn indented(id: impl Into<ElementId>, row: Div) -> Div {
+    div().flex().flex_col().ml(theme::S5).child(div().id(id).test_support().flex().flex_col().child(row))
+}
+
 /// A setting's line in a card: a [`row`] with a hairline above it from edge
 /// to edge of the card, as the lines of Windows' Settings. It pulls itself
 /// up by part of the card's gap: the hairline then has as much room above
@@ -827,11 +834,19 @@ pub fn field(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
+    // The hairline is on the outside, so that [`first_row`] can drop it
     div()
         .flex()
         .flex_col()
         .gap(theme::S1)
-        .child(setting_row(cx).child(row_text(label.into(), hint_text, true, cx)).child(control))
+        .mx(-CARD_PAD)
+        .mt(SETTING_PULL)
+        .px(CARD_PAD)
+        .pt(theme::S2)
+        .min_h(px(36.))
+        .border_t_1()
+        .border_color(cx.palette().border)
+        .child(row().min_h(px(36.)).child(row_text(label.into(), hint_text, true, cx)).child(control))
         .when_some(error, |d, e| d.child(field_error(e, cx)))
 }
 

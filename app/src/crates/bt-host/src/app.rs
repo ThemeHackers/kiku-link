@@ -2645,6 +2645,8 @@ impl HostApp {
                 self.send_link_reads(stack);
                 self.shared.update(|s| {
                     s.streaming = false;
+                    // A suspended stream stays configured and open: a
+                    // device's own one is still taken over, not configured
                     s.profiles_closing &= !CLOSING_SUSPEND;
                 });
             }
@@ -2655,6 +2657,8 @@ impl HostApp {
                 self.shared.update(|s| {
                     s.streaming = false;
                     s.profiles_closing &= !CLOSING_SUSPEND;
+                    s.stream_config = None;
+                    s.stream_done = None;
                 });
             }
             Some(A2DP_SUBEVENT_SIGNALING_CONNECTION_RELEASED) => {
@@ -2724,6 +2728,8 @@ impl HostApp {
                     s.streaming = false;
                     s.disconnect_occurred = true;
                     s.link_lost_reason = 0;
+                    s.stream_config = None;
+                    s.stream_done = None;
                     s.released = true;
                 });
                 let _ = self.events.send(HostEvent::ConnectionLost);
@@ -3325,6 +3331,7 @@ impl HostApp {
         if !any {
             return;
         }
+        self.hid.flush_usb_output(stack);
         self.hid.sync_leds(stack);
         if let Some(le) = self.le.as_mut().filter(|le| le.initialized()) {
             le.run(stack, crate::le::modules::hogp::HogpModule::sync_leds);

@@ -251,7 +251,7 @@ impl Store {
                 snap.profiles = profiles;
                 snap.active_profile = active_profile;
             }
-            Event::Settings(v) => snap.settings = v,
+            Event::Settings(v) => snap.settings = *v,
             Event::Update(v) => snap.update = v,
             Event::Capture(v) => snap.capture = v,
             Event::V1Running(v) => snap.v1_running = v,

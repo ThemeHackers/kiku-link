@@ -1,0 +1,35 @@
+# BlueCaster: who reviews what. The ruleset on main and develop-v* asks for
+# a code owner's review, so a pull request that changes a file owned here
+# waits for that owner. Patterns listed later win. A pattern with no owner
+# needs no code owner review: translations, docs, and the LE Audio,
+# Auracast and multi-speaker code, which their maintainer merges once CI
+# passes.
+
+# Everything else, including CI and this file
+*                                               @SeiyaFunaokaJP
+
+# Translations and documentation
+/app/lang/
+/docs/
+
+# LE Audio, Auracast and multi-speaker playback
+/app/src/crates/le-audio/
+/app/src/crates/le-game-codec/
+/app/src/crates/bt-host/src/le/broadcast.rs
+/app/src/crates/core/src/auracast_assist.rs
+/app/src/crates/core/src/auracast_last.rs
+/app/src/crates/core/src/broadcast_volume.rs
+/app/src/crates/core/src/le_gatt_check.rs
+/app/src/crates/core/src/multi_out.rs
+/app/src/crates/ui-model/src/view/auracast.rs
+/app/src/ui/src/screens/auracast.rs
+/app/src/ui/src/screens/auracast/
+/app/src/ui/src/screens/auracast_mixer.rs
+/app/src/ui/src/screens/auracast_mixer/
+/tools/emu/le_audio/
+/tools/emu/le_audio_tests/
+/tools/emu/emu_le_audio_sink.py
+/tools/emu/lea_probe.py
+/tools/emu/multi_tests.py
+/tools/a2dp_decode/le_audio_decode.cpp
+/tools/a2dp_decode/le_game_codec.h

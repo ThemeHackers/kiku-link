@@ -108,11 +108,12 @@ CASES = [
     # The rear only, each output a broadcast (two BIS: the preset's RTN)
     AuracastCase('matrix-rear-only', [one(' RL', 'L'), one(' RR', 'R')], rtn=4,
                  bluecaster_args=layout('matrix-off-separate')),
-    # The rear at 24 kHz beside a 48 kHz front: its own BIG, BASE and SDU
-    # length, the encoder decimating its channels
-    AuracastCase('matrix-mixed-rates', [stereo(' Front'), stereo(' Rear', 24000, 60)], rtn=2,
+    # A 24 kHz rear asked for beside a 48 kHz front: one audio stream feeds
+    # both, so the rear takes the front's quality (another rate stopped the
+    # broadcast on real speakers, PR #980); only 5.1 on two adapters keeps it
+    AuracastCase('matrix-mixed-rates', [stereo(' Front'), stereo(' Rear')], rtn=2,
                  bluecaster_args=layout('pairs') + ['--auracast-rear-preset', '24_2_2'],
-                 log=('decimated from 48000 Hz',)),
+                 log=("at another sample rate than the front's",)),
 ]
 
 CREATE_BIG = re.compile(r'BlueCaster: LE Create BIG: BIG (\d+) on advertising set \d+, (\d+) BIS, '
