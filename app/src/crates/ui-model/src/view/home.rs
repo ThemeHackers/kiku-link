@@ -3,7 +3,7 @@
 //! other screens use are in `view::stream` (entry_state, hidden_by_hung,
 //! headset_chip).
 
-use ipc::{AdapterInfo, AdapterStatus, DriverKind, ErrorInfo, Msg, Snapshot, StreamState};
+use ipc::{AdapterInfo, AdapterStatus, ErrorInfo, Msg, Snapshot, StreamState};
 
 use crate::codecs::{CARD_ORDER, card_of, card_order, offered_codecs};
 use crate::i18n::t;
@@ -19,11 +19,7 @@ use crate::view::stream::{
 /// Only those on WinUSB: one Windows runs, or that is disabled, needs none
 /// yet (issue #86)
 pub fn adapters_missing_firmware(snap: &Snapshot) -> Vec<&AdapterInfo> {
-    snap.adapter
-        .adapters
-        .iter()
-        .filter(|a| a.firmware_present == Some(false) && a.driver == DriverKind::Winusb)
-        .collect()
+    snap.adapter.adapters.iter().filter(|a| a.firmware_present == Some(false) && a.driver.usable()).collect()
 }
 
 /// The bar over Home while an adapter lacks its firmware files, or the

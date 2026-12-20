@@ -12,7 +12,7 @@ use crate::view::stream::status_text;
 
 /// No profile yet, or no adapter with the WinUSB driver
 pub fn needs_setup(profiles: &[Profile], adapters: &[AdapterInfo]) -> bool {
-    profiles.is_empty() || !adapters.iter().any(|a| a.driver == DriverKind::Winusb)
+    profiles.is_empty() || !adapters.iter().any(|a| a.driver.usable())
 }
 
 pub const STEP_KEYS: [&str; 4] =
@@ -36,7 +36,7 @@ pub fn supported_first(list: &[AdapterInfo]) -> Vec<AdapterInfo> {
     let usable = usable_first(list);
     // Stable sort: within usable_first's driver rank, Realtek first, else as listed
     let rank = |a: &AdapterInfo| match a.driver {
-        DriverKind::Winusb => 0,
+        DriverKind::Winusb | DriverKind::OwnDriver => 0,
         DriverKind::None => 2,
         _ => 1,
     };
@@ -52,7 +52,7 @@ pub fn chosen_adapter(list: &[AdapterInfo], chosen: Option<&str>) -> Option<Adap
     let list = supported_first(list);
     list.iter()
         .find(|a| Some(a.instance_id.as_str()) == chosen)
-        .or_else(|| list.iter().find(|a| a.driver == DriverKind::Winusb && adapter_supported(a)))
+        .or_else(|| list.iter().find(|a| a.driver.usable() && adapter_supported(a)))
         .or_else(|| list.iter().find(|a| adapter_supported(a)))
         .or(list.first())
         .cloned()
@@ -66,7 +66,7 @@ pub fn can_next(step: usize, v1_running: bool, adapter: Option<&AdapterInfo>) ->
     }
     match step {
         0 => adapter.is_some(),
-        1 => adapter.is_some_and(|a| a.driver == DriverKind::Winusb),
+        1 => adapter.is_some_and(|a| a.driver.usable()),
         // Audio devices can be added later (issue #86)
         _ => true,
     }
@@ -92,7 +92,7 @@ pub struct DriverPlan {
 }
 
 pub fn driver_plan(a: &AdapterInfo) -> DriverPlan {
-    let needs_driver = a.driver != DriverKind::Winusb;
+    let needs_driver = !a.driver.usable();
     let needs_firmware = a.firmware_present == Some(false);
     DriverPlan {
         needs_driver,

@@ -23,6 +23,7 @@ BlueCaster は、カーネルドライバーを使わずに、Windows で高音�
 - **コーデック**: LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ、SBC。LE Audio の LC3 にも実験的に対応しています。
 - **Windows 標準の Bluetooth スタック**: A2DP で対応するのは、SBC、クラシック aptX、AAC（Windows 11 のみ）だけです。BlueCaster がそれ以外のコーデックを追加します。
 - **トランスポート**: **BTstack + WinUSB**。すべてユーザーモードで動作するので、ドライバー署名は不要です。
+  - BlueCaster 独自のアダプター用ドライバーを、開発者モードの実験的なオプションとして開発中です。詳しくは[開発者向けノート](../driver-method-dev)をご覧ください。
 - **言語**: BlueCaster 2.0 は Rust で書かれています。
   - 置き換えられない C ライブラリ（BTstack と各コーデックのエンコーダー）はソースからビルドし、小さな FFI クレートを通して呼び出します。
   - それ以外は、SBC エンコーダーも含めてすべて Rust です。

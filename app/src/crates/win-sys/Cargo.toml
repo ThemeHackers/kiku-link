@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 tracing.workspace = true
 thiserror.workspace = true
+# binding.rs: the own driver's service, interface GUID and INF name
+driver-proto.workspace = true
 tokio = { version = "1", features = ["net"] }
 # usb_isoch.rs: the WinUSB handle of an interface claimed through nusb (the
 # vendored copy, root Cargo.toml [patch])

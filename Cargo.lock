@@ -761,6 +761,7 @@ dependencies = [
  "audio-capture",
  "bt-host",
  "codec",
+ "driver-proto",
  "dsp",
  "hci-transport",
  "hid-input",
@@ -1872,6 +1873,10 @@ name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+
+[[package]]
+name = "driver-proto"
+version = "3.2.0-beta.1"
 
 [[package]]
 name = "dsp"
@@ -3907,6 +3912,7 @@ name = "hci-transport"
 version = "3.2.0-beta.1"
 dependencies = [
  "btstack-sys",
+ "driver-proto",
  "nusb",
  "tracing",
  "win-sys",
@@ -9795,6 +9801,7 @@ dependencies = [
 name = "win-sys"
 version = "3.2.0-beta.1"
 dependencies = [
+ "driver-proto",
  "nusb",
  "thiserror 2.0.21",
  "tokio",

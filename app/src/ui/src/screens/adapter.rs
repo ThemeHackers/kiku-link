@@ -20,9 +20,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollAnchor, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, WindowVisibility, div, px,
 };
-use ipc::{
-    AdapterInfo, DiagInfo, DiagInfoParams, DriverKind, FirmwareFile, Method, ProbeResult, RepairAction, Snapshot,
-};
+use ipc::{AdapterInfo, DiagInfo, DiagInfoParams, FirmwareFile, Method, ProbeResult, RepairAction, Snapshot};
 use ui_model::chips::{
     AdapterFirmware, ChipLabels, ChipStatus, LoaderOutcome, TagStatus, VendorFirmware, adapter_firmware_tag,
     build_chip_options, chip_status, loader_outcome, source_missing, vendor_firmware,
@@ -584,11 +582,11 @@ impl Adapter {
             }
             None => a.device_name.clone(),
         };
-        let winusb = a.driver == DriverKind::Winusb;
+        let winusb = a.driver.usable();
         let firmware_needed = winusb && fw.status != TagStatus::Good;
         // Open by default: an adapter on the WinUSB driver, or the first
         // one while none is (where setup starts)
-        let open = winusb || (i == 0 && !adapter.adapters.iter().any(|x| x.driver == DriverKind::Winusb));
+        let open = winusb || (i == 0 && !adapter.adapters.iter().any(|x| x.driver.usable()));
         let folded = *self.folded.get(id).unwrap_or(&!open);
         let rename_label = format!("{}: {title_text}", t("ui.adapter.rename"));
         let to_rename = a.clone();
@@ -710,6 +708,8 @@ impl Adapter {
         let adapter = &snap.adapter;
         // WinUSB for an adapter BlueCaster cannot use: for the chip tools
         let chip_tools = feature(s, |f| f.chip_tools);
+        // BlueCaster's own driver once developer mode has it on, else WinUSB
+        let assign_label = t(ui_model::view::adapter::assign_label(ui_model::view::adapter::assign_method(Some(s))));
         let id = a.instance_id.as_str();
         let drv = driver_text(a.driver);
         let fw = adapter_firmware_tag(
@@ -780,7 +780,7 @@ impl Adapter {
             })
             .map(|d| {
                 let target = a.clone();
-                if a.driver == DriverKind::Winusb {
+                if a.driver.usable() {
                     d.child(
                         ui::button(key_id("restore", id), t("ui.adapter.restore_driver"), ButtonKind::Default)
                             .icon(icon(IconName::Shield))
@@ -792,7 +792,7 @@ impl Adapter {
                 } else {
                     // One BlueCaster cannot use keeps its driver (issue #86)
                     d.child(
-                        ui::button(key_id("assign", id), t("ui.adapter.assign_winusb"), ButtonKind::Strong)
+                        ui::button(key_id("assign", id), assign_label.clone(), ButtonKind::Strong)
                             .icon(icon(IconName::Shield))
                             .disabled(!assign_enabled(a, chip_tools))
                             .on_click(move |_, window, cx| {
@@ -815,7 +815,7 @@ impl Adapter {
                     .when(
                         adapter.rom_firmware
                             && (a.realtek_chip.is_some() || a.vendor == "Realtek")
-                            && a.driver == DriverKind::Winusb,
+                            && a.driver.usable(),
                         |d| {
                             d.child(tag(
                                 key_id("rom", id),
@@ -885,7 +885,7 @@ impl Adapter {
                 )
                 .child(ui::hint(t("firmware.vendor_unsupported"), cx))
             })
-            .when(chip_tools && a.driver == DriverKind::Winusb, |d| {
+            .when(chip_tools && a.driver.usable(), |d| {
                 let target = a.clone();
                 let probe = ui::button(key_id("probe", id), t("ui.adapter.probe"), ButtonKind::Default)
                     .icon(icon(IconName::Search))

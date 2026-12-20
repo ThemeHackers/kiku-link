@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use ipc::{
-    ActiveAdapter, AdapterInfo, AdapterState, AdapterStatus, DriverKind, LoaderStatus, Msg, RepairAction, ScriptCheck,
-    Settings,
+    ActiveAdapter, AdapterInfo, AdapterState, AdapterStatus, BindingMethod, DriverKind, LoaderStatus, Method, Msg,
+    RepairAction, ScriptCheck, Settings,
 };
 
 use crate::chips::{
@@ -29,7 +29,7 @@ pub fn usable_first(list: &[AdapterInfo]) -> Vec<AdapterInfo> {
     let rank = |a: &AdapterInfo| {
         (if adapter_supported(a) { 0 } else { 3 })
             + match a.driver {
-                DriverKind::Winusb => 0,
+                DriverKind::Winusb | DriverKind::OwnDriver => 0,
                 DriverKind::None => 2,
                 _ => 1,
             }
@@ -48,7 +48,7 @@ fn hex4(n: u16) -> String {
 /// takes from this list): the listed one with its VID:PID on WinUSB, and of
 /// two such the one at `instance` (AdapterState::active_instance)
 pub fn is_active_adapter(a: &AdapterInfo, active: Option<&ActiveAdapter>, instance: Option<&str>) -> bool {
-    active.is_some_and(|active| a.vid == active.vid && a.pid == active.pid && a.driver == DriverKind::Winusb)
+    active.is_some_and(|active| a.vid == active.vid && a.pid == active.pid && a.driver.usable())
         && instance.is_none_or(|i| a.instance_id.eq_ignore_ascii_case(i))
 }
 
@@ -76,7 +76,7 @@ pub fn adapter_use_button(
     active: Option<&ActiveAdapter>,
     instance: Option<&str>,
 ) -> Option<UseButton> {
-    if a.driver != DriverKind::Winusb {
+    if !a.driver.usable() {
         return None;
     }
     if is_chosen_adapter(a, chosen) {
@@ -90,13 +90,13 @@ pub fn adapter_use_button(
 
 /// A chosen adapter that is not on WinUSB (unplugged, or its driver changed)
 pub fn chosen_missing(list: &[AdapterInfo], chosen: &str) -> bool {
-    !chosen.trim().is_empty() && !list.iter().any(|a| a.driver == DriverKind::Winusb && is_chosen_adapter(a, chosen))
+    !chosen.trim().is_empty() && !list.iter().any(|a| a.driver.usable() && is_chosen_adapter(a, chosen))
 }
 
 /// The buttons choosing the adapter to use show: once two are on WinUSB or
 /// while one is chosen
 pub fn show_choice(list: &[AdapterInfo], chosen: &str) -> bool {
-    list.iter().filter(|a| a.driver == DriverKind::Winusb).count() > 1 || !chosen.trim().is_empty()
+    list.iter().filter(|a| a.driver.usable()).count() > 1 || !chosen.trim().is_empty()
 }
 
 /// `s` without the first " (0x0BDA:0xA729)" (any case)
@@ -250,6 +250,7 @@ pub struct DriverText {
 pub fn driver_text(d: DriverKind) -> DriverText {
     match d {
         DriverKind::Winusb => DriverText { text: t("ui.adapter.driver_winusb"), status: TagStatus::Good },
+        DriverKind::OwnDriver => DriverText { text: t("ui.adapter.driver_own"), status: TagStatus::Good },
         DriverKind::Bluetooth | DriverKind::Other => {
             DriverText { text: t("ui.adapter.driver_original"), status: TagStatus::Warn }
         }
@@ -259,6 +260,35 @@ pub fn driver_text(d: DriverKind) -> DriverText {
 
 /// "Replace with WinUSB driver" can be chosen: one BlueCaster cannot use
 /// keeps its driver (issue #86), but for the chip probe in developer mode
+/// How an adapter is given to BlueCaster: BlueCaster's own driver once
+/// developer mode has it turned on (after its warning), else WinUSB
+pub fn assign_method(s: Option<&Settings>) -> BindingMethod {
+    if s.is_some_and(own_driver_on) { BindingMethod::Driver } else { BindingMethod::Winusb }
+}
+
+/// BlueCaster's own driver is in force: turned on in developer mode, as the
+/// core applies it (Settings::own_driver)
+pub fn own_driver_on(s: &Settings) -> bool {
+    s.developer_mode && s.own_driver
+}
+
+/// The request that gives the adapter to BlueCaster by `method`: WinUSB's
+/// as it always was (adapter.assign_winusb)
+pub fn assign_request(instance_id: &str, method: BindingMethod) -> Method {
+    match method {
+        BindingMethod::Winusb => Method::AdapterAssignWinusb { instance_id: instance_id.to_owned() },
+        BindingMethod::Driver => Method::AdapterAssign { instance_id: instance_id.to_owned(), method },
+    }
+}
+
+/// The assign button's text for `method`
+pub fn assign_label(method: BindingMethod) -> &'static str {
+    match method {
+        BindingMethod::Winusb => "ui.adapter.assign_winusb",
+        BindingMethod::Driver => "ui.adapter.assign_own",
+    }
+}
+
 pub fn assign_enabled(a: &AdapterInfo, developer: bool) -> bool {
     adapter_supported(a) || developer
 }
@@ -743,6 +773,28 @@ mod tests {
         assert_eq!(driver_text(DriverKind::Bluetooth).text, "Original driver");
         assert_eq!(driver_text(DriverKind::Other).text, "Original driver");
         assert_eq!(driver_text(DriverKind::Winusb).text, "WinUSB");
+        assert_eq!(driver_text(DriverKind::OwnDriver).text, "BlueCaster driver");
+        assert_eq!(driver_text(DriverKind::OwnDriver).status, TagStatus::Good);
+    }
+
+    #[test]
+    fn assigning_uses_the_own_driver_only_once_developer_mode_has_it() {
+        let mut s = settings();
+        s.developer_mode = false;
+        assert_eq!(assign_method(None), BindingMethod::Winusb);
+        assert_eq!(assign_method(Some(&s)), BindingMethod::Winusb);
+        s.own_driver = true;
+        // Accepted, but developer mode is off
+        assert_eq!(assign_method(Some(&s)), BindingMethod::Winusb);
+        s.developer_mode = true;
+        assert_eq!(assign_method(Some(&s)), BindingMethod::Driver);
+        // WinUSB as it always was asked for
+        assert_eq!(assign_request("A", BindingMethod::Winusb), Method::AdapterAssignWinusb { instance_id: "A".into() });
+        assert_eq!(
+            assign_request("A", BindingMethod::Driver),
+            Method::AdapterAssign { instance_id: "A".into(), method: BindingMethod::Driver }
+        );
+        assert_eq!(t(assign_label(BindingMethod::Winusb)), "Replace with WinUSB driver");
         assert_eq!(driver_text(DriverKind::None).text, "No driver");
         // An Intel adapter on WinUSB without a product string
         let intel = AdapterInfo { realtek_chip: None, ..adapter("Intel (0x8087:0x0033)", "Intel") };

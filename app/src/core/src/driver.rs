@@ -313,7 +313,7 @@ fn record_facts(config: &Path, instance_id: &str) -> Option<bluecaster_core::dri
 /// never waits)
 pub fn driver_packages(config: &Path, d: &win_sys::usb_adapters::UsbDevice) -> Option<ipc::AdapterDriverPackages> {
     let index = bt_host::driver_package::this_pc_if_ready()?;
-    let on_winusb = d.driver_kind == win_sys::driver::DriverKind::WinUsb;
+    let on_winusb = d.driver_kind.is_bluecaster();
     let record = on_winusb.then(|| record_facts(config, &d.instance_id)).flatten();
     // Who runs on the generated packages: one pass over the present
     // devices, and only when there are such packages
@@ -394,6 +394,10 @@ fn assign_error(code: u32, result: &Value) -> ErrorInfo {
         1 => match text("kind").as_deref() {
             Some("winusb_inf_missing") => fail("error.driver_winusb_missing"),
             Some("winusb_model_not_found") => fail("error.driver_no_winusb_model"),
+            // The own driver (developer mode): no package beside the helper
+            // yet, or the adapter is bound by WinUSB already
+            Some("driver_package_missing") => err("adapter.driver_package_missing", "error.driver_package_missing"),
+            Some("other_method") => fail("error.driver_other_method"),
             Some("win32") => match error.get("win32").and_then(Value::as_u64) {
                 Some(c) if INSTALL_NOT_ALLOWED.contains(&c) => fail("error.driver_policy_blocked"),
                 c => ErrorInfo {
@@ -483,14 +487,19 @@ pub fn repair(
             let function = win_sys::usb_adapters::enumerate(false)
                 .ok()
                 .and_then(|list| list.into_iter().find(|d| d.instance_id == instance_id))
-                .and_then(|d| d.winusb_function().map(|f| f.instance_id.clone()));
-            let Some(function) = function else {
+                .and_then(|d| d.winusb_function().map(|f| (f.instance_id.clone(), f.driver_kind)));
+            let Some((function, kind)) = function else {
                 // Moved meanwhile (or by hand): the list tells the rest
                 state.refresh_adapters();
                 return Ok(serde_json::to_value(state.snapshot().1.adapter.adapters).unwrap_or(Value::Null));
             };
             let mut args: Vec<String> =
                 vec!["move".into(), instance_id.to_string(), "--function".into(), function.clone()];
+            // The device keeps the method its function had: a function on
+            // BlueCaster's own driver does not move to WinUSB
+            if let Some(method) = move_method(kind) {
+                args.extend(["--method".into(), method.into()]);
+            }
             args.extend(package_args(&packages));
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let (code, result) = run(&config, &args)?;
@@ -609,11 +618,53 @@ fn remove_packages_now(
     }
 }
 
-pub fn assign(state: &Arc<CoreState>, instance_id: &str) -> Result<Value, ErrorInfo> {
+/// Whether adapter.assign may bind by `method`: WinUSB always; the own
+/// driver only in developer mode once its risks were confirmed
+/// (adapter.own_driver_enable), whatever client asks
+pub(crate) fn method_allowed(
+    settings: &bluecaster_core::settings::Settings,
+    method: ipc::BindingMethod,
+) -> Result<(), ErrorInfo> {
+    match method {
+        ipc::BindingMethod::Winusb => Ok(()),
+        ipc::BindingMethod::Driver if !settings.debug_mode => Err(err("developer.off", "ipc.error.developer_only")),
+        ipc::BindingMethod::Driver if !settings.own_driver() => {
+            Err(err("adapter.own_driver_off", "error.own_driver_off"))
+        }
+        ipc::BindingMethod::Driver => Ok(()),
+    }
+}
+
+/// The helper's `--method` for `method`
+fn method_arg(method: ipc::BindingMethod) -> &'static str {
+    match method {
+        ipc::BindingMethod::Winusb => "winusb",
+        ipc::BindingMethod::Driver => "driver",
+    }
+}
+
+/// The helper's `--method` for a move of a function on `kind`: None for
+/// WinUSB (the command line as it always was)
+fn move_method(kind: win_sys::driver::DriverKind) -> Option<&'static str> {
+    match kind.method() {
+        Some(win_sys::driver::BindingMethod::OwnDriver) => Some("driver"),
+        _ => None,
+    }
+}
+
+/// adapter.assign (and adapter.assign_winusb, with WinUSB): the adapter
+/// bound to BlueCaster by `method` through the helper
+pub fn assign(state: &Arc<CoreState>, instance_id: &str, method: ipc::BindingMethod) -> Result<Value, ErrorInfo> {
+    method_allowed(&state.service.settings(), method)?;
     let adapter = listed(state, instance_id);
     // The stack must let go of the adapter (it may be ours already)
     state.service.release_adapter();
-    let (code, result) = run(&state.config_dir(), &["assign", instance_id])?;
+    // WinUSB as it always ran: without --method
+    let args: Vec<&str> = match method {
+        ipc::BindingMethod::Winusb => vec!["assign", instance_id],
+        ipc::BindingMethod::Driver => vec!["assign", instance_id, "--method", method_arg(method)],
+    };
+    let (code, result) = run(&state.config_dir(), &args)?;
     if code != 0 {
         state.refresh_adapters();
         let e = with_filters(assign_error(code, &result), adapter.as_ref());
@@ -954,6 +1005,44 @@ mod tests {
         assert_eq!(key(2, failure("usage", Value::Null)), "error.driver_failed");
         assert_eq!(key(3, failure("not_elevated", Value::Null)), "error.driver_failed");
         assert_eq!(key(1, failure("enumeration", Value::Null)), "error.driver_failed");
+    }
+
+    #[test]
+    fn the_own_driver_needs_developer_mode_and_the_confirmation() {
+        use bluecaster_core::settings::Settings;
+        let code = |s: &Settings, m| method_allowed(s, m).err().map(|e| e.code);
+        let off = Settings::default();
+        // WinUSB needs neither
+        assert_eq!(code(&off, ipc::BindingMethod::Winusb), None);
+        assert_eq!(code(&off, ipc::BindingMethod::Driver).as_deref(), Some("developer.off"));
+        let dev = Settings { debug_mode: true, ..Settings::default() };
+        assert_eq!(code(&dev, ipc::BindingMethod::Driver).as_deref(), Some("adapter.own_driver_off"));
+        let accepted = Settings { debug_mode: true, own_driver: true, ..Settings::default() };
+        assert_eq!(code(&accepted, ipc::BindingMethod::Driver), None);
+        // Accepted once, but developer mode is off now
+        let later = Settings { debug_mode: false, own_driver: true, ..Settings::default() };
+        assert_eq!(code(&later, ipc::BindingMethod::Driver).as_deref(), Some("developer.off"));
+        assert_eq!(
+            (method_arg(ipc::BindingMethod::Winusb), method_arg(ipc::BindingMethod::Driver)),
+            ("winusb", "driver")
+        );
+    }
+
+    #[test]
+    fn a_move_keeps_the_functions_method() {
+        use win_sys::driver::DriverKind;
+        assert_eq!(move_method(DriverKind::WinUsb), None);
+        assert_eq!(move_method(DriverKind::OwnDriver), Some("driver"));
+    }
+
+    #[test]
+    fn a_missing_driver_package_is_told_apart() {
+        let e = assign_error(1, &failure("driver_package_missing", Value::Null));
+        assert_eq!(
+            (e.code.as_str(), e.message.key.as_str()),
+            ("adapter.driver_package_missing", "error.driver_package_missing")
+        );
+        assert_eq!(assign_error(1, &failure("other_method", Value::Null)).message.key, "error.driver_other_method");
     }
 
     #[test]

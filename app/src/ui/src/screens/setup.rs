@@ -30,7 +30,7 @@ use gpui_kit::{
     FontWeight, Image, ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, img, px,
 };
-use ipc::{AdapterInfo, AudioDevice, Device, DriverKind, ErrorInfo, Method, Snapshot, StreamState};
+use ipc::{AdapterInfo, AudioDevice, Device, ErrorInfo, Method, Snapshot, StreamState};
 use ui_model::chips::TagStatus;
 use ui_model::i18n::t;
 use ui_model::links::{LINKS, firmware_url};
@@ -309,7 +309,7 @@ impl Setup {
     // manual way.
 
     fn start(&mut self, a: AdapterInfo, window: &mut Window, cx: &mut Context<Self>) {
-        if a.driver == DriverKind::Winusb {
+        if a.driver.usable() {
             return self.set_up(a, cx);
         }
         self.driver.checking = true;
@@ -363,9 +363,11 @@ impl Setup {
         self.driver.failed = None;
         self.driver.slow = false;
         let visit = self.visit;
-        let assign = (a.driver != DriverKind::Winusb).then(|| {
+        let assign = (!a.driver.usable()).then(|| {
             self.driver.phase = Phase::Driver;
-            app::request::<Vec<AdapterInfo>>(Method::AdapterAssignWinusb { instance_id: a.instance_id.clone() }, cx)
+            // WinUSB, or BlueCaster's own driver once developer mode has it on
+            let method = ui_model::view::adapter::assign_method(app::core(cx).read(cx).snap().map(|s| &s.settings));
+            app::request::<Vec<AdapterInfo>>(ui_model::view::adapter::assign_request(&a.instance_id, method), cx)
         });
         cx.notify();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {

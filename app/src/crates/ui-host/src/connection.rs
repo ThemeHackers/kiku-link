@@ -168,7 +168,7 @@ fn timeout_for(method: &str, params: &Value) -> Duration {
             let seconds = params.get("seconds").and_then(Value::as_u64).unwrap_or(8).min(30);
             Duration::from_secs(seconds + 25)
         }
-        "adapter.assign_winusb" | "adapter.restore_driver" => Duration::from_secs(120),
+        "adapter.assign_winusb" | "adapter.assign" | "adapter.restore_driver" => Duration::from_secs(120),
         // The administrator prompt, then each repair step with its wait (a
         // port reset waits up to 30 s for the adapter); moving the driver
         // is a restore and an assignment in one
@@ -769,6 +769,7 @@ mod tests {
         assert_eq!(timeout_for("shared_radio.scan", &serde_json::json!({ "seconds": 8 })), Duration::from_secs(33));
         assert_eq!(timeout_for("shared_radio.scan", &serde_json::json!({ "seconds": 300 })), Duration::from_secs(55));
         assert!(timeout_for("adapter.assign_winusb", &Value::Null) >= Duration::from_secs(60));
+        assert_eq!(timeout_for("adapter.assign", &Value::Null), timeout_for("adapter.assign_winusb", &Value::Null));
         // A 60 s download, the administrator prompt, the setup and a 10 s wait
         assert!(timeout_for("audio.install_vb_cable", &Value::Null) >= Duration::from_secs(120));
         assert!(timeout_for("audio.uninstall_cable", &Value::Null) >= Duration::from_secs(60));

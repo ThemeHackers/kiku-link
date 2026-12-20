@@ -60,7 +60,7 @@ use std::time::{Duration, Instant};
 
 use btstack_sys::{AclState, HciBackend, Remote, Stack};
 use codec::caps::{Configuration, RemoteCaps};
-use hci_transport::{TcpH4, UsbSelector, UsbTransport};
+use hci_transport::{LinkMethod, TcpH4, UsbSelector};
 
 use app::{HostApp, Job, Setup};
 pub use btstack_sys::{CtkdOutcome, ImportedLeBond, LeBondAdded, LeKeys, expect_transport_loss, set_ctkd};
@@ -287,10 +287,12 @@ const CROSSED_LINK_TIMEOUT: Duration = Duration::from_secs(5);
 /// How to reach the controller
 #[derive(Debug, Clone)]
 pub enum TransportConfig {
+    /// A USB adapter; the selector's `link` says how it is reached (WinUSB
+    /// or BlueCaster's driver)
     Usb(UsbSelector),
     /// H4 over TCP, "host:port" (tools/emu)
     Tcp(String),
-    /// Classic audio and BLE peripherals of Windows' on the same WinUSB
+    /// Classic audio and BLE peripherals of Windows' on the same USB
     /// adapter (experimental): this host opens the adapter with a broker in
     /// front, and gives Windows a virtual controller over USB/IP
     SharedRadio {
@@ -298,6 +300,9 @@ pub enum TransportConfig {
         adapter: String,
         /// The peripherals Windows may connect to, "XX:XX:XX:XX:XX:XX"
         peers: Vec<String>,
+        /// How the adapter is reached: WinUSB or BlueCaster's driver, as
+        /// the core picked for it (its firmware loader takes the same link)
+        link: LinkMethod,
     },
 }
 
@@ -782,9 +787,10 @@ fn backend(
 ) -> Box<dyn HciBackend> {
     match transport {
         TransportConfig::Tcp(addr) => Box::new(TcpH4::new(addr.clone())),
-        TransportConfig::SharedRadio { adapter, peers } => Box::new(
+        TransportConfig::SharedRadio { adapter, peers, link } => Box::new(
             hci_transport::shared::SharedRadio::new(adapter, peers, on_shared_radio)
-                .with_mediatek(chips::mediatek_usb_ids().collect()),
+                .with_mediatek(chips::mediatek_usb_ids().collect())
+                .with_link(*link),
         ),
         TransportConfig::Usb(sel) => {
             let mut sel = sel.clone();
@@ -795,7 +801,7 @@ fn backend(
             // MediaTek modules under their maker's VID: the MediaTek path
             // for ISO data (#674)
             sel.mediatek.extend(chips::mediatek_usb_ids());
-            Box::new(UsbTransport::new(sel).with_sco(voice))
+            hci_transport::usb_backend(sel, voice)
         }
     }
 }
@@ -1083,17 +1089,18 @@ impl BtHost {
                             // emulator's controller)
                             stack.install_transport(backend);
                             app.start_tool(stack, make);
-                        } else if let TransportConfig::SharedRadio { adapter, .. } = &transport
+                        } else if let TransportConfig::SharedRadio { adapter, link, .. } = &transport
                             && let Ok(mut selector) = UsbSelector::from_arg(adapter)
                             && let Some(loader) = selector.vid_pid.and_then(|(vid, pid)| shared_radio_loader(vid, pid))
                         {
                             // The shared radio on an Intel or MediaTek
-                            // adapter: its firmware loads over WinUSB first,
-                            // then the shared radio opens it again
-                            // (after_loader)
+                            // adapter: its firmware loads first, through the
+                            // adapter's link, then the shared radio opens it
+                            // again (after_loader)
                             app.after_loader = Some(backend);
                             selector.mediatek.extend(chips::mediatek_usb_ids());
-                            stack.install_transport(Box::new(UsbTransport::new(selector)));
+                            selector.link = *link;
+                            stack.install_transport(hci_transport::usb_backend(selector, false));
                             match loader {
                                 SharedRadioLoader::Intel => app.start_intel_loader(stack),
                                 SharedRadioLoader::MediaTek => app.start_mediatek_loader(stack),

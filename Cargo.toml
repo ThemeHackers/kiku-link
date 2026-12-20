@@ -10,6 +10,7 @@ members = [
     "app/src/crates/opus-sys",
     "app/src/crates/ssc-sys",
     "app/src/crates/lc3-sys",
+    "app/src/crates/driver-proto",
     "app/src/crates/win-sys",
     "app/src/crates/hci-transport",
     "app/src/crates/codec",
@@ -67,6 +68,7 @@ a2dp-sink = { path = "app/src/crates/a2dp-sink" }
 pipeline = { path = "app/src/crates/pipeline", default-features = false }
 bluecaster-core = { path = "app/src/crates/core", default-features = false }
 win-sys = { path = "app/src/crates/win-sys" }
+driver-proto = { path = "app/src/crates/driver-proto" }
 audio-capture = { path = "app/src/crates/audio-capture" }
 ipc = { path = "app/src/crates/ipc" }
 le-audio = { path = "app/src/crates/le-audio" }

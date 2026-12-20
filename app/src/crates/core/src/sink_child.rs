@@ -689,7 +689,12 @@ fn start_host(opts: &ChildArgs) -> Result<BtHost, Msg> {
     let transport = match &opts.transport {
         ChildTransport::Tcp(addr) => TransportConfig::Tcp(addr.clone()),
         ChildTransport::Usb(id) => {
-            check_adapter(id)?;
+            // The main settings' own-driver switch: an adapter on
+            // BlueCaster's own driver is this tool's only while it is on
+            let saved = crate::settings::Settings::load(&opts.config);
+            settings.debug_mode = saved.debug_mode;
+            settings.own_driver = saved.own_driver;
+            check_adapter(id, settings.own_driver())?;
             settings.adapter_id = id.clone();
             TransportConfig::Usb(hci_transport::usb::UsbSelector {
                 instance_id: Some(id.clone()),
@@ -712,15 +717,16 @@ fn start_host(opts: &ChildArgs) -> Result<BtHost, Msg> {
     }
 }
 
-/// The adapter is there, on WinUSB, and no other program has it. Its
-/// instance ID is not logged (it holds the serial number or address).
-pub(crate) fn check_adapter(id: &str) -> Result<(), Msg> {
+/// The adapter is there, on WinUSB (or BlueCaster's own driver while
+/// `own_driver` is on), and no other program has it. Its instance ID is not
+/// logged (it holds the serial number or address).
+pub(crate) fn check_adapter(id: &str, own_driver: bool) -> Result<(), Msg> {
     let present = crate::adapter::adapters(false, false);
     let Some(a) = present.iter().find(|a| a.device.instance_id.eq_ignore_ascii_case(id.trim())) else {
         tracing::warn!("second adapter: not connected");
         return Err(Msg::new(UNAVAILABLE));
     };
-    if a.device.driver_kind != win_sys::driver::DriverKind::WinUsb {
+    if !crate::adapter::usable(a, own_driver) {
         tracing::warn!(
             "second adapter: {:04X}:{:04X} uses driver {:?}, not WinUSB",
             a.device.vid,

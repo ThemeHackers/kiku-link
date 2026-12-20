@@ -1,4 +1,7 @@
-//! HCI over USB ("H2") on a controller bound to WinUSB, through `nusb`.
+//! HCI over USB ("H2") on a USB Bluetooth controller. Everything here is
+//! shared by the ways to reach the adapter; the USB requests themselves go
+//! through a [`UsbLink`] (crate::usb_link): WinUSB through `nusb` by
+//! default, BlueCaster's own driver when the selector asks for it.
 //!
 //! Interface 0 carries HCI: commands on the default control pipe (class
 //! request to the device), events on the interrupt IN pipe, ACL data on the
@@ -101,12 +104,21 @@ use btstack_sys::consts::{
     HCI_EVENT_SCO_CAN_SEND_NOW, HCI_ISO_DATA_PACKET, HCI_SCO_DATA_PACKET,
 };
 use btstack_sys::{ControlData, ControlKind, ControlRecipient, ControlRequest, HciBackend, Upstream, UsbDescriptors};
+use nusb::Speed;
 use nusb::descriptors::TransferType;
-use nusb::transfer::{Buffer, Bulk, ControlIn, ControlOut, ControlType, In, Interrupt, Out, Recipient, TransferError};
-use nusb::{Device, DeviceInfo, Endpoint, Interface, MaybeFuture, Speed};
-use win_sys::usb_isoch::{self, Event, IsochIn, IsochOut, Win32Error};
+use nusb::transfer::{Buffer, ControlIn, ControlOut, ControlType, Recipient, TransferError};
+use win_sys::usb_isoch::{self, Event, Win32Error};
 
 use crate::reassembly::Reassembler;
+use crate::usb_link::driver::{DriverLink, SystemPort};
+use crate::usb_link::winusb::WinUsbLink;
+use crate::usb_link::{
+    FoundDevice, IsochInStream, IsochOutStream, LinkDevice, LinkError, LinkInterface, LinkMethod, LinkPipe,
+    Unavailable, UsbLink, current_descriptor,
+};
+
+/// The claimed interface type of link `L`
+type Iface<L> = <<L as UsbLink>::Device as LinkDevice>::Interface;
 
 /// HCI command control transfer timeout. A working controller accepts
 /// commands at once, firmware download chunks included.
@@ -399,6 +411,12 @@ pub enum OpenFailure {
     /// Interface 0 lacks the HCI event and ACL endpoints: not the
     /// Bluetooth interface
     NoHciEndpoints { instance_id: String },
+    /// The link method chosen cannot be used at all (the BlueCaster driver
+    /// is not installed)
+    LinkUnavailable { method: LinkMethod, reason: Unavailable },
+    /// The BlueCaster driver runs the adapter, but its version does not
+    /// match this app's: one of the two needs an update
+    DriverMismatch { instance_id: String, mismatch: driver_proto::Mismatch },
 }
 
 static LAST_FAILURE: Mutex<Option<OpenFailure>> = Mutex::new(None);
@@ -432,6 +450,8 @@ pub struct UsbSelector {
     /// Instance IDs never opened: the A2DP sink tool's own adapter while
     /// another process of BlueCaster has it (developer mode)
     pub excluded: Vec<String>,
+    /// How the adapter is reached
+    pub link: LinkMethod,
 }
 
 impl UsbSelector {
@@ -536,29 +556,28 @@ fn is_bluetooth_class(class: u8, subclass: u8, protocol: u8) -> bool {
 }
 
 /// VMware's virtual Bluetooth adapter (v1 skipped it as well)
-fn is_vmware(info: &DeviceInfo) -> bool {
-    info.vendor_id() == 0x0E0F
+fn is_vmware<T>(info: &FoundDevice<T>) -> bool {
+    info.vid == 0x0E0F
 }
 
-fn candidate(info: &DeviceInfo, known: &[(u16, u16)]) -> UsbCandidate {
-    let bluetooth_class = is_bluetooth_class(info.class(), info.subclass(), info.protocol())
-        || info
-            .interfaces()
-            .any(|i| i.interface_number() == 0 && is_bluetooth_class(i.class(), i.subclass(), i.protocol()));
+fn candidate<T>(info: &FoundDevice<T>, known: &[(u16, u16)]) -> UsbCandidate {
+    let (class, subclass, protocol) = info.class;
+    let bluetooth_class = is_bluetooth_class(class, subclass, protocol)
+        || info.interfaces.iter().any(|&(number, c, s, p)| number == 0 && is_bluetooth_class(c, s, p));
     UsbCandidate {
-        vid: info.vendor_id(),
-        pid: info.product_id(),
-        instance_id: info.instance_id().to_string_lossy().into_owned(),
-        driver: info.driver().map(str::to_owned),
-        product: info.product_string().map(str::to_owned),
+        vid: info.vid,
+        pid: info.pid,
+        instance_id: info.instance_id.clone(),
+        driver: info.driver.clone(),
+        product: info.product.clone(),
         bluetooth_class,
-        known: known.contains(&(info.vendor_id(), info.product_id())),
+        known: known.contains(&(info.vid, info.pid)),
     }
 }
 
 /// Bluetooth controllers on USB (any driver), Bluetooth class or known VID:PID
 pub fn list_candidates(known: &[(u16, u16)]) -> Vec<UsbCandidate> {
-    let devices = match nusb::list_devices().wait() {
+    let devices = match WinUsbLink.list() {
         Ok(d) => d,
         Err(e) => {
             tracing::debug!("USB: listing devices failed: {e}");
@@ -566,21 +585,22 @@ pub fn list_candidates(known: &[(u16, u16)]) -> Vec<UsbCandidate> {
         }
     };
     let list: Vec<UsbCandidate> = devices
+        .iter()
         .filter(|d| !is_vmware(d))
-        .map(|d| candidate(&d, known))
+        .map(|d| candidate(d, known))
         .filter(|c| c.bluetooth_class || c.known)
         .collect();
     tracing::debug!("USB: {} candidate controller(s)", list.len());
     list
 }
 
-struct Opened {
+struct Opened<L: UsbLink> {
     /// Kept for the control pipe (commands) and the endpoints' lifetime
-    interface: Interface,
+    interface: Iface<L>,
     /// The event pipe, read again on close for the reset's answer
     event_addr: u8,
     /// Its descriptors for a chip report
-    device: Device,
+    device: L::Device,
     stop: Arc<AtomicBool>,
     /// The command writer; buffers of sent commands come back for reuse
     command_tx: mpsc::Sender<(u8, Vec<u8>)>,
@@ -597,10 +617,10 @@ struct Opened {
     bootloader: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
     /// Interface 1 (SCO), when the adapter has it and it could be claimed
-    sco: Option<Sco>,
+    sco: Option<Sco<Iface<L>>>,
     /// ISO data over a MediaTek adapter's interrupt interface
     /// (crate::iso_intr); None on other adapters
-    iso: Option<crate::iso_intr::IsoInterface>,
+    iso: Option<crate::iso_intr::IsoInterface<Iface<L>>>,
 }
 
 /// What `send` and the SCO thread share
@@ -619,8 +639,8 @@ struct ScoShared {
 }
 
 /// SCO over interface 1's isochronous pipes (module docs)
-struct Sco {
-    interface: Interface,
+struct Sco<I: LinkInterface> {
+    interface: I,
     high_speed: bool,
     shared: Arc<ScoShared>,
     /// The alternate setting in use, None: 0 (no SCO bandwidth)
@@ -640,10 +660,10 @@ struct IsoEndpoint {
     interval: u8,
 }
 
-impl Sco {
+impl<I: LinkInterface> Sco<I> {
     /// Claims interface 1 if the adapter has isochronous endpoints there;
     /// None (logged) otherwise
-    fn claim(device: &Device) -> Option<Sco> {
+    fn claim<D: LinkDevice<Interface = I>>(device: &D) -> Option<Sco<I>> {
         let has_iso = device.active_configuration().ok().is_some_and(|c| {
             c.interface_alt_settings().any(|a| {
                 a.interface_number() == SCO_INTERFACE
@@ -654,7 +674,7 @@ impl Sco {
             tracing::info!(target: "hci", "USB: no isochronous interface {SCO_INTERFACE}: no SCO audio on this adapter");
             return None;
         }
-        let interface = match device.claim_interface(SCO_INTERFACE).wait() {
+        let interface = match device.claim_interface(SCO_INTERFACE) {
             Ok(i) => i,
             Err(e) => {
                 tracing::warn!(target: "hci", "USB: cannot claim interface {SCO_INTERFACE} (SCO audio): {e}");
@@ -662,7 +682,7 @@ impl Sco {
             }
         };
         // A session that ended without stopping may have left SCO bandwidth
-        if let Err(e) = interface.set_alt_setting(0).wait() {
+        if let Err(e) = interface.set_alt_setting(0) {
             tracing::debug!("USB: interface {SCO_INTERFACE} alt 0: {e}");
         }
         let speed = device.speed();
@@ -696,7 +716,7 @@ impl Sco {
     /// WinUSB's pipe information, else the descriptors
     fn endpoints(&self, alt: u8) -> Result<(IsoEndpoint, IsoEndpoint), String> {
         let mut from_descriptors = (None, None);
-        if let Some(a) = self.interface.descriptors().find(|a| a.alternate_setting() == alt) {
+        if let Some(a) = self.interface.descriptors().into_iter().find(|a| a.alternate_setting() == alt) {
             for e in a.endpoints().filter(|e| e.transfer_type() == TransferType::Isochronous) {
                 let ep = IsoEndpoint {
                     address: e.address(),
@@ -710,7 +730,7 @@ impl Sco {
         let (Some(mut ep_in), Some(mut ep_out)) = from_descriptors else {
             return Err(format!("interface {SCO_INTERFACE} alt {alt} lacks isochronous IN / OUT endpoints"));
         };
-        match usb_isoch::pipes(&self.interface, alt) {
+        match self.interface.isoch_pipes(alt) {
             Ok(pipes) => {
                 for p in pipes.iter().filter(|p| p.isochronous) {
                     tracing::debug!(
@@ -743,7 +763,7 @@ impl Sco {
     fn select_alt(&self, alt: u8) -> Result<(), String> {
         let mut tries = 0;
         loop {
-            match self.interface.set_alt_setting(alt).wait() {
+            match self.interface.set_alt_setting(alt) {
                 Ok(()) => return Ok(()),
                 Err(e) if tries < SCO_ALT_TRIES => {
                     tries += 1;
@@ -763,9 +783,13 @@ impl Sco {
         let packets = usb_isoch::packets_for(self.high_speed, ep_in.interval, SCO_TRANSFER_MS);
         // Buffers are registered after the alternate setting is selected
         // (WinUSB registers them for the pipes of the current one)
-        let input = IsochIn::new(&self.interface, ep_in.address, SCO_IN_TRANSFERS, packets, ep_in.packet_len)
+        let input = self
+            .interface
+            .isoch_in(ep_in.address, SCO_IN_TRANSFERS, packets, ep_in.packet_len)
             .map_err(|e| format!("cannot register the SCO IN buffer on 0x{:02x}: error {e}", ep_in.address))?;
-        let output = IsochOut::new(&self.interface, ep_out.address, SCO_OUT_SLOTS, SCO_OUT_SLOT_LEN)
+        let output = self
+            .interface
+            .isoch_out(ep_out.address, SCO_OUT_SLOTS, SCO_OUT_SLOT_LEN)
             .map_err(|e| format!("cannot register the SCO OUT buffer on 0x{:02x}: error {e}", ep_out.address))?;
         let s = &self.shared;
         s.queue.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -871,8 +895,8 @@ fn sco_can_send_now(upstream: &Upstream) {
 /// The SCO IN stream: the reads in the order they were submitted (that is
 /// the order they complete in), the slots whose resubmit failed, and which
 /// reads follow a gap in the stream
-struct ScoReader {
-    input: IsochIn,
+struct ScoReader<S: IsochInStream> {
+    input: S,
     order: VecDeque<usize>,
     idle: Vec<usize>,
     /// Submitted as soon as possible rather than right after the read
@@ -880,8 +904,8 @@ struct ScoReader {
     gap_before: Vec<bool>,
 }
 
-impl ScoReader {
-    fn new(input: IsochIn) -> ScoReader {
+impl<S: IsochInStream> ScoReader<S> {
+    fn new(input: S) -> ScoReader<S> {
         let n = input.transfers();
         ScoReader { input, order: VecDeque::with_capacity(n), idle: (0..n).collect(), gap_before: vec![false; n] }
     }
@@ -944,7 +968,13 @@ struct ScoStats {
 
 /// The "usb-sco" thread (module docs). Waits for a queued packet, the
 /// oldest read and the oldest write, in that order of the wait list.
-fn sco_loop(input: IsochIn, mut output: IsochOut, out_packet_len: usize, shared: &ScoShared, upstream: &Upstream) {
+fn sco_loop<SI: IsochInStream, SO: IsochOutStream>(
+    input: SI,
+    mut output: SO,
+    out_packet_len: usize,
+    shared: &ScoShared,
+    upstream: &Upstream,
+) {
     let mut sco = Reassembler::new(HCI_SCO_DATA_PACKET);
     let mut reader = ScoReader::new(input);
     let n_out = output.slots();
@@ -1081,38 +1111,63 @@ fn sco_loop(input: IsochIn, mut output: IsochOut, out_packet_len: usize, shared:
     );
 }
 
-pub struct UsbTransport {
+/// HCI over USB on the adapter a [`UsbLink`] reaches (WinUSB by default)
+pub struct UsbTransport<L: UsbLink = WinUsbLink> {
+    link: L,
     selector: UsbSelector,
-    opened: Option<Opened>,
+    opened: Option<Opened<L>>,
     /// SCO over interface 1 wanted (the stack offers voice): an H2
     /// transport, interface 1 claimed at open
     sco: bool,
 }
 
-impl UsbTransport {
-    pub fn new(selector: UsbSelector) -> UsbTransport {
-        UsbTransport { selector, opened: None, sco: false }
+impl UsbTransport<WinUsbLink> {
+    /// The adapter on WinUSB (the selector's link method is not looked at;
+    /// [`usb_backend`] goes by it)
+    pub fn new(selector: UsbSelector) -> UsbTransport<WinUsbLink> {
+        UsbTransport::with_link(WinUsbLink, selector)
+    }
+}
+
+/// The transport for the selector's link method
+pub fn usb_backend(selector: UsbSelector, sco: bool) -> Box<dyn HciBackend> {
+    match selector.link {
+        LinkMethod::WinUsb => Box::new(UsbTransport::with_link(WinUsbLink, selector).with_sco(sco)),
+        LinkMethod::Driver => {
+            Box::new(UsbTransport::with_link(DriverLink::<SystemPort>::default(), selector).with_sco(sco))
+        }
+    }
+}
+
+impl<L: UsbLink> UsbTransport<L> {
+    pub fn with_link(link: L, selector: UsbSelector) -> UsbTransport<L> {
+        UsbTransport { link, selector, opened: None, sco: false }
     }
 
     /// SCO audio over interface 1 (module docs, SCO); off by default. Set
     /// before the transport is installed: BTstack reads `is_h2` then.
-    pub fn with_sco(mut self, sco: bool) -> UsbTransport {
+    pub fn with_sco(mut self, sco: bool) -> UsbTransport<L> {
         self.sco = sco;
         self
     }
 
-    /// The WinUSB adapters the selector takes, in enumeration order
-    fn find(&self) -> Result<Vec<DeviceInfo>, String> {
-        let devices: Vec<DeviceInfo> = nusb::list_devices()
-            .wait()
+    /// The adapters on the link's driver the selector takes, in
+    /// enumeration order
+    fn find(&self) -> Result<Vec<FoundDevice<L::Token>>, String> {
+        let devices: Vec<FoundDevice<L::Token>> = self
+            .link
+            .list()
             .map_err(|e| format!("cannot list USB devices: {e}"))?
+            .into_iter()
             .filter(|d| !is_vmware(d))
             .collect();
+        let driver = self.link.driver_name();
         let mut found = Vec::new();
         let mut wrong_driver = Vec::new();
         for info in devices {
             let c = candidate(&info, &self.selector.known);
             let takes = self.selector.takes(&c);
+            let accepted = self.link.accepts(&c);
             tracing::debug!(
                 "USB: {:04X}:{:04X} {} driver {} bluetooth class {} known {} product {:?}: {}",
                 c.vid,
@@ -1122,16 +1177,16 @@ impl UsbTransport {
                 c.bluetooth_class,
                 c.known,
                 c.product,
-                match (takes, c.winusb()) {
-                    (false, _) => "not selected",
-                    (true, true) => "selected",
-                    (true, false) => "selected, not on WinUSB",
+                match (takes, accepted) {
+                    (false, _) => "not selected".to_owned(),
+                    (true, true) => "selected".to_owned(),
+                    (true, false) => format!("selected, not on {driver}"),
                 }
             );
             if !takes {
                 continue;
             }
-            if c.winusb() {
+            if accepted {
                 found.push(info);
             } else {
                 wrong_driver.push(c);
@@ -1140,7 +1195,7 @@ impl UsbTransport {
         if !found.is_empty() {
             if let Some(p) = &self.selector.preferred {
                 // Stable: the others keep their enumeration order
-                found.sort_by_key(|info| !info.instance_id().to_string_lossy().eq_ignore_ascii_case(p));
+                found.sort_by_key(|info| !info.instance_id.eq_ignore_ascii_case(p));
             }
             return Ok(found);
         }
@@ -1148,24 +1203,29 @@ impl UsbTransport {
             Some(c) => OpenFailure::WrongDriver { instance_id: c.instance_id.clone(), driver: c.driver.clone() },
             None => OpenFailure::NoneFound,
         }));
-        Err(no_winusb_error(self.selector.instance_id.is_some() || self.selector.vid_pid.is_some(), &wrong_driver))
+        Err(no_adapter_error(
+            driver,
+            self.selector.instance_id.is_some() || self.selector.vid_pid.is_some(),
+            &wrong_driver,
+        ))
     }
 }
 
-/// Why no adapter opens when none is on WinUSB. An adapter named on the
-/// command line that is on another driver is the failure itself. Otherwise
-/// the adapters on their own drivers (a laptop's built-in one on Windows'
-/// Bluetooth) are no fault: they are named as a note, not as the cause,
-/// which reports kept mistaking them for (issues #27, #30, #32).
-fn no_winusb_error(named: bool, wrong_driver: &[UsbCandidate]) -> String {
+/// Why no adapter opens when none is on the link's driver (`driver`:
+/// "WinUSB"). An adapter named on the command line that is on another
+/// driver is the failure itself. Otherwise the adapters on their own drivers
+/// (a laptop's built-in one on Windows' Bluetooth) are no fault: they are
+/// named as a note, not as the cause, which reports kept mistaking them for
+/// (issues #27, #30, #32).
+fn no_adapter_error(driver: &str, named: bool, wrong_driver: &[UsbCandidate]) -> String {
     let id = |c: &UsbCandidate| format!("{:04X}:{:04X} ({})", c.vid, c.pid, c.driver.as_deref().unwrap_or("no driver"));
     match wrong_driver.first() {
-        Some(c) if named => format!("adapter {} is not on the WinUSB driver", id(c)),
+        Some(c) if named => format!("adapter {} is not on the {driver} driver", id(c)),
         Some(_) => format!(
-            "no Bluetooth adapter with the WinUSB driver found; on their own drivers, not used: {}",
+            "no Bluetooth adapter with the {driver} driver found; on their own drivers, not used: {}",
             wrong_driver.iter().map(id).collect::<Vec<_>>().join(", ")
         ),
-        None => "no Bluetooth adapter with the WinUSB driver found".into(),
+        None => format!("no Bluetooth adapter with the {driver} driver found"),
     }
 }
 
@@ -1177,20 +1237,18 @@ fn is_mediatek(selector: &UsbSelector, vid: u16, pid: u16) -> bool {
 }
 
 /// GET_STATUS of an endpoint: halted, or no answer
-fn halted(interface: &Interface, addr: u8) -> bool {
-    let status = interface
-        .control_in(
-            ControlIn {
-                control_type: ControlType::Standard,
-                recipient: Recipient::Endpoint,
-                request: 0x00,
-                value: 0,
-                index: addr.into(),
-                length: 2,
-            },
-            COMMAND_TIMEOUT,
-        )
-        .wait();
+fn halted<I: LinkInterface>(interface: &I, addr: u8) -> bool {
+    let status = interface.control_in(
+        ControlIn {
+            control_type: ControlType::Standard,
+            recipient: Recipient::Endpoint,
+            request: 0x00,
+            value: 0,
+            index: addr.into(),
+            length: 2,
+        },
+        COMMAND_TIMEOUT,
+    );
     match status {
         Ok(s) => s.first().is_some_and(|b| b & 1 != 0),
         Err(e) => {
@@ -1201,8 +1259,8 @@ fn halted(interface: &Interface, addr: u8) -> bool {
 }
 
 /// Endpoint addresses of the HCI pipes on interface 0
-fn hci_endpoints(interface: &Interface) -> Option<(u8, u8, u8)> {
-    let desc = interface.descriptor()?;
+fn hci_endpoints<I: LinkInterface>(interface: &I) -> Option<(u8, u8, u8)> {
+    let desc = current_descriptor(interface)?;
     let (mut event_in, mut acl_in, mut acl_out) = (None, None, None);
     for ep in desc.endpoints() {
         let addr = ep.address();
@@ -1219,7 +1277,7 @@ fn hci_endpoints(interface: &Interface) -> Option<(u8, u8, u8)> {
 /// The device's descriptors as the debug log shows them: speed, class and
 /// each interface's alternate settings with their endpoints (interface 1,
 /// SCO, has its isochronous alternate settings there)
-fn log_layout(device: &Device) {
+fn log_layout<D: LinkDevice>(device: &D) {
     if !tracing::enabled!(tracing::Level::DEBUG) {
         return;
     }
@@ -1273,20 +1331,18 @@ fn log_layout(device: &Device) {
     }
 }
 
-fn send_command(interface: &Interface, command: &[u8], timeout: Duration) -> Result<(), TransferError> {
-    interface
-        .control_out(
-            ControlOut {
-                control_type: ControlType::Class,
-                recipient: Recipient::Device,
-                request: 0,
-                value: 0,
-                index: 0,
-                data: command,
-            },
-            timeout,
-        )
-        .wait()
+fn send_command<I: LinkInterface>(interface: &I, command: &[u8], timeout: Duration) -> Result<(), TransferError> {
+    interface.control_out(
+        ControlOut {
+            control_type: ControlType::Class,
+            recipient: Recipient::Device,
+            request: 0,
+            value: 0,
+            index: 0,
+            data: command,
+        },
+        timeout,
+    )
 }
 
 /// Errors after which the device handle no longer reaches the adapter, as
@@ -1299,10 +1355,11 @@ fn device_gone(e: &TransferError) -> bool {
 
 /// The descriptors Windows keeps for the device (no I/O), with one line per
 /// interface setting
-fn descriptors(device: &Device) -> UsbDescriptors {
+fn descriptors<D: LinkDevice>(device: &D) -> UsbDescriptors {
     let mut summary = Vec::new();
     let configurations = device
         .configurations()
+        .into_iter()
         .map(|c| {
             for alt in c.interface_alt_settings() {
                 let endpoints: Vec<String> = alt
@@ -1333,7 +1390,7 @@ fn descriptors(device: &Device) -> UsbDescriptors {
     UsbDescriptors { device: device.device_descriptor().as_bytes().to_vec(), configurations, summary }
 }
 
-impl HciBackend for UsbTransport {
+impl<L: UsbLink> HciBackend for UsbTransport<L> {
     fn is_async(&self) -> bool {
         true
     }
@@ -1346,6 +1403,11 @@ impl HciBackend for UsbTransport {
         let mut opened = None;
         set_open_failure(None);
         tracing::debug!("USB: opening an adapter ({:?})", self.selector);
+        if let Err(e) = self.link.available() {
+            tracing::warn!(target: "hci", "USB: {e}");
+            set_open_failure(Some(OpenFailure::LinkUnavailable { method: self.link.method(), reason: e.clone() }));
+            return Err(e.to_string());
+        }
         let candidates = self.find().inspect_err(|_| {
             if last_open_failure().is_none() {
                 set_open_failure(Some(OpenFailure::NoneFound));
@@ -1353,34 +1415,37 @@ impl HciBackend for UsbTransport {
         })?;
         let several = candidates.len() > 1;
         for info in candidates {
-            let (vid, pid) = (info.vendor_id(), info.product_id());
-            let instance_id = info.instance_id().to_string_lossy().into_owned();
+            let (vid, pid) = (info.vid, info.pid);
+            let instance_id = info.instance_id.clone();
             tracing::debug!(
-                "USB: trying {vid:04X}:{pid:04X} {instance_id} (bus {:?}, port chain {:?}, driver {:?})",
-                info.bus_id(),
-                info.port_chain(),
-                info.driver()
+                "USB: trying {vid:04X}:{pid:04X} {instance_id} ({}, driver {:?})",
+                info.location,
+                info.driver
             );
-            let failure = |make: fn(String, OpenRefusal, Option<u32>) -> OpenFailure, e: &nusb::Error| {
-                make(instance_id.clone(), e.kind().into(), e.os_error())
+            let failure = |make: fn(String, OpenRefusal, Option<u32>) -> OpenFailure, e: &LinkError| {
+                make(instance_id.clone(), e.refusal, e.code)
             };
-            let attempt = info
-                .open()
-                .wait()
+            let driver = self.link.driver_name();
+            let attempt = self
+                .link
+                .open(&info)
                 .map_err(|e| {
-                    let f = failure(|i, r, c| OpenFailure::Open { instance_id: i, refusal: r, code: c }, &e);
+                    let f = match e.mismatch {
+                        Some(mismatch) => OpenFailure::DriverMismatch { instance_id: instance_id.clone(), mismatch },
+                        None => failure(|i, r, c| OpenFailure::Open { instance_id: i, refusal: r, code: c }, &e),
+                    };
                     (format!("cannot open {vid:04X}:{pid:04X}: {e}"), f)
                 })
                 .and_then(|device| {
                     log_layout(&device);
-                    let interface = device.claim_interface(0).wait().map_err(|e| {
+                    let interface = device.claim_interface(0).map_err(|e| {
                         // Seen right after WinUSB was assigned while
                         // Windows still had the old driver loaded (issue
                         // #81: "failed to initialize WinUSB (error 50)")
                         let f = failure(|i, r, c| OpenFailure::Claim { instance_id: i, refusal: r, code: c }, &e);
                         (
                             format!(
-                                "cannot claim interface 0 of {vid:04X}:{pid:04X}: {e} (if WinUSB was just assigned: replug the adapter or restart Windows)"
+                                "cannot claim interface 0 of {vid:04X}:{pid:04X}: {e} (if {driver} was just assigned: replug the adapter or restart Windows)"
                             ),
                             f,
                         )
@@ -1402,7 +1467,7 @@ impl HciBackend for UsbTransport {
                     // A warning for the adapter meant to open; another one
                     // on WinUSB that does not (another program has it) is
                     // only a note while the next is tried
-                    let wanted = !several || self.selector.wants(&info.instance_id().to_string_lossy());
+                    let wanted = !several || self.selector.wants(&info.instance_id);
                     if wanted {
                         tracing::warn!(target: "hci", "USB: {e}; trying the next adapter, if any");
                     } else {
@@ -1417,17 +1482,16 @@ impl HciBackend for UsbTransport {
             return Err(last_error);
         };
         set_open_failure(None);
-        let (vid, pid) = (info.vendor_id(), info.product_id());
+        let (vid, pid) = (info.vid, info.pid);
         *LAST_OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some((vid, pid));
-        *LAST_OPENED_INSTANCE.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(info.instance_id().to_string_lossy().into_owned());
-        let mut event_in = interface.endpoint::<Interrupt, In>(event_addr).map_err(|e| e.to_string())?;
-        let mut acl_in = interface.endpoint::<Bulk, In>(acl_in_addr).map_err(|e| e.to_string())?;
-        let mut acl_out = interface.endpoint::<Bulk, Out>(acl_out_addr).map_err(|e| e.to_string())?;
+        *LAST_OPENED_INSTANCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.instance_id.clone());
+        let mut event_in = interface.interrupt_in(event_addr).map_err(|e| e.to_string())?;
+        let mut acl_in = interface.bulk_in(acl_in_addr).map_err(|e| e.to_string())?;
+        let mut acl_out = interface.bulk_out(acl_out_addr).map_err(|e| e.to_string())?;
         tracing::debug!(
             "USB: interface 0 alt {}: event in 0x{event_addr:02x} (max packet {}), ACL in 0x{acl_in_addr:02x} (max packet {}), \
              ACL out 0x{acl_out_addr:02x} (max packet {}); pipe policies: nusb's (RAW_IO on IN pipes, no control pipe timeout)",
-            interface.get_alt_setting(),
+            interface.alt_setting(),
             event_in.max_packet_size(),
             acl_in.max_packet_size(),
             acl_out.max_packet_size()
@@ -1440,9 +1504,9 @@ impl HciBackend for UsbTransport {
         let mediatek = is_mediatek(&self.selector, vid, pid);
         let keep = |addr: u8| mediatek && !halted(&interface, addr);
         for (name, r) in [
-            ("event", (!keep(event_addr)).then(|| event_in.clear_halt().wait())),
-            ("ACL in", (!keep(acl_in_addr)).then(|| acl_in.clear_halt().wait())),
-            ("ACL out", (!keep(acl_out_addr)).then(|| acl_out.clear_halt().wait())),
+            ("event", (!keep(event_addr)).then(|| event_in.clear_halt())),
+            ("ACL in", (!keep(acl_in_addr)).then(|| acl_in.clear_halt())),
+            ("ACL out", (!keep(acl_out_addr)).then(|| acl_out.clear_halt())),
         ] {
             match r {
                 Some(Err(e)) => {
@@ -1460,7 +1524,7 @@ impl HciBackend for UsbTransport {
         tracing::info!(
             target: "hci",
             "USB: opened {vid:04X}:{pid:04X} {} (event 0x{event_addr:02x}, ACL 0x{acl_in_addr:02x}/0x{acl_out_addr:02x})",
-            info.instance_id().to_string_lossy()
+            info.instance_id
         );
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -1610,37 +1674,31 @@ impl HciBackend for UsbTransport {
             ControlRecipient::Interface => Recipient::Interface,
             ControlRecipient::Endpoint => Recipient::Endpoint,
             ControlRecipient::Other => Recipient::Other,
-            // Developer > Debug only: nusb cannot send these, WinUSB is
-            // given the SETUP packet as it is (win_sys::usb_control)
+            // Developer > Debug only: the link is given the SETUP packet
+            // as it is
             ControlRecipient::Reserved(_) => {
                 let ControlData::Out(data) = &request.data else {
                     return Err("reserved recipients: OUT transfers only".into());
                 };
-                return win_sys::usb_control::control_out_raw(
-                    &o.interface,
-                    request.setup_packet(),
-                    data,
-                    COMMAND_TIMEOUT,
-                )
-                .map(|_| Vec::new())
-                .map_err(|e| format!("WinUSB error {e}"));
+                return o
+                    .interface
+                    .control_out_raw(request.setup_packet(), data, COMMAND_TIMEOUT)
+                    .map(|_| Vec::new())
+                    .map_err(|e| format!("{} error {e}", self.link.driver_name()));
             }
         };
         let result = match &request.data {
-            ControlData::In(length) => o
-                .interface
-                .control_in(
-                    ControlIn {
-                        control_type,
-                        recipient,
-                        request: request.request,
-                        value: request.value,
-                        index: request.index,
-                        length: *length,
-                    },
-                    COMMAND_TIMEOUT,
-                )
-                .wait(),
+            ControlData::In(length) => o.interface.control_in(
+                ControlIn {
+                    control_type,
+                    recipient,
+                    request: request.request,
+                    value: request.value,
+                    index: request.index,
+                    length: *length,
+                },
+                COMMAND_TIMEOUT,
+            ),
             ControlData::Out(data) => o
                 .interface
                 .control_out(
@@ -1654,7 +1712,6 @@ impl HciBackend for UsbTransport {
                     },
                     COMMAND_TIMEOUT,
                 )
-                .wait()
                 .map(|()| Vec::new()),
         };
         result.map_err(|e| format!("{e:?}"))
@@ -1671,7 +1728,7 @@ impl HciBackend for UsbTransport {
     }
 
     fn sco_ready(&self) -> bool {
-        self.opened.as_ref().and_then(|o| o.sco.as_ref()).is_some_and(Sco::running)
+        self.opened.as_ref().and_then(|o| o.sco.as_ref()).is_some_and(|s| s.running())
     }
 
     fn set_sco_config(&mut self, voice_setting: u16, connections: u8) {
@@ -1753,7 +1810,7 @@ impl HciBackend for UsbTransport {
     }
 }
 
-impl Drop for UsbTransport {
+impl<L: UsbLink> Drop for UsbTransport<L> {
     fn drop(&mut self) {
         self.close();
     }
@@ -1771,9 +1828,9 @@ fn le16(p: &[u8]) -> u16 {
 /// Reads the event pipe (the event reader has stopped) until the Command
 /// Complete of HCI Reset; other events are dropped, the session is over.
 /// Err: why it was not seen
-fn reset_completed(interface: &Interface, event_addr: u8, wait: Duration) -> Result<(), String> {
+fn reset_completed<I: LinkInterface>(interface: &I, event_addr: u8, wait: Duration) -> Result<(), String> {
     let mut ep = interface
-        .endpoint::<Interrupt, In>(event_addr)
+        .interrupt_in(event_addr)
         .map_err(|e| format!("the event pipe 0x{event_addr:02x} is not available: {e}"))?;
     let deadline = Instant::now() + wait;
     let mut events = Reassembler::new(HCI_EVENT_PACKET);
@@ -1802,15 +1859,15 @@ fn reset_completed(interface: &Interface, event_addr: u8, wait: Duration) -> Res
     result
 }
 
-fn submit_in<T: nusb::transfer::BulkOrInterrupt>(ep: &mut Endpoint<T, In>, size: usize) {
+fn submit_in<P: LinkPipe>(ep: &mut P, size: usize) {
     // IN transfers must be a multiple of the max packet size
     let mps = ep.max_packet_size().max(1);
     let len = size.div_ceil(mps) * mps;
     ep.submit(Buffer::new(len));
 }
 
-fn drain<T: nusb::transfer::BulkOrInterrupt>(ep: &mut Endpoint<T, In>) {
-    tracing::debug!("USB: cancelling {} IN transfer(s) on 0x{:02x}", ep.pending(), ep.endpoint_address());
+fn drain<P: LinkPipe>(ep: &mut P) {
+    tracing::debug!("USB: cancelling {} IN transfer(s) on 0x{:02x}", ep.pending(), ep.address());
     ep.cancel_all();
     while ep.pending() > 0 {
         if ep.wait_next_complete(Duration::from_secs(1)).is_none() {
@@ -1820,10 +1877,10 @@ fn drain<T: nusb::transfer::BulkOrInterrupt>(ep: &mut Endpoint<T, In>) {
     }
 }
 
-fn event_loop(ep: &mut Endpoint<Interrupt, In>, stop: &AtomicBool, upstream: &Upstream) {
+fn event_loop<P: LinkPipe>(ep: &mut P, stop: &AtomicBool, upstream: &Upstream) {
     let mut events = Reassembler::new(HCI_EVENT_PACKET);
     let mut errors = 0u32;
-    let addr = ep.endpoint_address();
+    let addr = ep.address();
     tracing::debug!("USB: event reader started (0x{addr:02x}, {IN_TRANSFERS} x {EVENT_TRANSFER_SIZE} B)");
     let mut stats_at = Instant::now();
     for _ in 0..IN_TRANSFERS {
@@ -1867,7 +1924,7 @@ fn event_loop(ep: &mut Endpoint<Interrupt, In>, stop: &AtomicBool, upstream: &Up
                 }
                 tracing::warn!(target: "hci", "USB: HCI event read failed ({e}), resetting the pipe ({errors}/{EVENT_IN_MAX_ERRORS})");
                 drain(ep);
-                if let Err(e) = ep.clear_halt().wait() {
+                if let Err(e) = ep.clear_halt() {
                     tracing::warn!(target: "hci", "USB: clearing the event pipe failed: {e}");
                 } else {
                     tracing::debug!("USB: event pipe 0x{addr:02x} cleared, reading again");
@@ -1886,12 +1943,12 @@ fn event_loop(ep: &mut Endpoint<Interrupt, In>, stop: &AtomicBool, upstream: &Up
 }
 
 /// `bootloader`: what comes in is HCI events ([`HciBackend::set_bootloader`])
-fn acl_in_loop(ep: &mut Endpoint<Bulk, In>, stop: &AtomicBool, bootloader: &AtomicBool, upstream: &Upstream) {
+fn acl_in_loop<P: LinkPipe>(ep: &mut P, stop: &AtomicBool, bootloader: &AtomicBool, upstream: &Upstream) {
     let mut acl = Reassembler::new(HCI_ACL_DATA_PACKET);
     let mut events = Reassembler::new(HCI_EVENT_PACKET);
     let mut events_before = false;
     let mut errors = 0u32;
-    let addr = ep.endpoint_address();
+    let addr = ep.address();
     tracing::debug!("USB: ACL reader started (0x{addr:02x}, {IN_TRANSFERS} x {ACL_TRANSFER_SIZE} B)");
     for _ in 0..IN_TRANSFERS {
         submit_in(ep, ACL_TRANSFER_SIZE);
@@ -1947,7 +2004,7 @@ fn acl_in_loop(ep: &mut Endpoint<Bulk, In>, stop: &AtomicBool, bootloader: &Atom
                 }
                 tracing::warn!(target: "hci", "USB: ACL read failed ({e}), resetting the pipe ({errors}/{ACL_IN_MAX_ERRORS})");
                 drain(ep);
-                if let Err(e) = ep.clear_halt().wait() {
+                if let Err(e) = ep.clear_halt() {
                     tracing::warn!(target: "hci", "USB: clearing the ACL in pipe failed: {e}");
                 } else {
                     tracing::debug!("USB: ACL in pipe 0x{addr:02x} cleared, reading again");
@@ -1999,8 +2056,8 @@ impl Wake for ThreadWaker {
 /// may hold data for a while (a link going down, the air busy), which is not
 /// a failure. The thread sleeps until a packet comes ([`UsbTransport::send`]
 /// unparks it) or a transfer completes (the waker).
-fn acl_writer_loop(
-    ep: &mut Endpoint<Bulk, Out>,
+fn acl_writer_loop<P: LinkPipe>(
+    ep: &mut P,
     rx: mpsc::Receiver<Buffer>,
     recycle: mpsc::Sender<Buffer>,
     stop: &AtomicBool,
@@ -2011,7 +2068,7 @@ fn acl_writer_loop(
     let mut open = true;
     // Submit times of the transfers in flight (they complete in order)
     let mut submitted: VecDeque<Instant> = VecDeque::with_capacity(ACL_OUT_TRANSFERS);
-    let addr = ep.endpoint_address();
+    let addr = ep.address();
     tracing::debug!("USB: ACL writer started (0x{addr:02x}, up to {ACL_OUT_TRANSFERS} in flight)");
     while !stop.load(Ordering::Acquire) {
         while open && ep.pending() < ACL_OUT_TRANSFERS {
@@ -2065,7 +2122,7 @@ fn acl_writer_loop(
             dropped.extend(cancel_out(ep, &recycle));
             submitted.clear();
             tracing::warn!(target: "hci", "USB: ACL write failed ({e}), {} packet(s) dropped", dropped.len());
-            if let Err(e) = ep.clear_halt().wait() {
+            if let Err(e) = ep.clear_halt() {
                 tracing::warn!(target: "hci", "USB: clearing the ACL out pipe failed: {e}");
             } else {
                 tracing::debug!("USB: ACL out pipe 0x{addr:02x} cleared after a stall");
@@ -2086,7 +2143,7 @@ fn acl_writer_loop(
 
 /// Cancels the pending OUT transfers and waits for them; returns the
 /// handles of those that failed (the controller did not get them)
-fn cancel_out(ep: &mut Endpoint<Bulk, Out>, recycle: &mpsc::Sender<Buffer>) -> Vec<u16> {
+fn cancel_out<P: LinkPipe>(ep: &mut P, recycle: &mpsc::Sender<Buffer>) -> Vec<u16> {
     let mut failed = Vec::new();
     ep.cancel_all();
     while ep.pending() > 0 {
@@ -2371,13 +2428,16 @@ mod tests {
         let mut none = usb_candidate(0x0BDA, 0xA728, true, false);
         none.driver = None;
         assert_eq!(
-            no_winusb_error(false, &[intel.clone(), none]),
+            no_adapter_error("WinUSB", false, &[intel.clone(), none]),
             "no Bluetooth adapter with the WinUSB driver found; on their own drivers, not used: \
              8087:0026 (BTHUSB), 0BDA:A728 (no driver)"
         );
         // Named on the command line: that adapter is the failure
-        assert_eq!(no_winusb_error(true, &[intel]), "adapter 8087:0026 (BTHUSB) is not on the WinUSB driver");
-        assert_eq!(no_winusb_error(false, &[]), "no Bluetooth adapter with the WinUSB driver found");
+        assert_eq!(
+            no_adapter_error("WinUSB", true, &[intel]),
+            "adapter 8087:0026 (BTHUSB) is not on the WinUSB driver"
+        );
+        assert_eq!(no_adapter_error("WinUSB", false, &[]), "no Bluetooth adapter with the WinUSB driver found");
     }
 
     #[test]

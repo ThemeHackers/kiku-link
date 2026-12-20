@@ -558,8 +558,15 @@ fn an_adapters_state_leads_to_its_repair() {
     // Not on WinUSB: the assignment, as for the stack's general error
     snap.adapter.adapters[0] = adapter_info("A", "bluetooth", serde_json::Value::Null);
     assert!(
-        matches!(fix_for(&snap, None, "error.adapter_not_winusb"), FixAction::AssignWinusb(a) if a.instance_id == "A")
+        matches!(fix_for(&snap, None, "error.adapter_not_winusb"), FixAction::AssignWinusb(a, ipc::BindingMethod::Winusb) if a.instance_id == "A")
     );
+    assert_eq!(fix_for(&snap, None, "error.adapter_not_winusb").label(), "Replace with WinUSB driver");
+    // BlueCaster's own driver on (developer mode): the button says so
+    snap.settings.developer_mode = true;
+    snap.settings.own_driver = true;
+    let fix = fix_for(&snap, None, "error.adapter_not_winusb");
+    assert!(matches!(fix, FixAction::AssignWinusb(_, ipc::BindingMethod::Driver)));
+    assert_eq!(fix.label(), "Replace with BlueCaster driver");
     // Causes on the user's side: no bug report offered
     for key in ["error.adapter_disabled", "error.adapter_in_use", "error.driver_rollback_failed"] {
         assert!(!is_app_fault(key, None), "{key}");

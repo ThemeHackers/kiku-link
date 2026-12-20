@@ -250,8 +250,7 @@ fn core_codec_details(d: ipc::CodecDetails) -> bluecaster_core::CodecDetails {
 pub(crate) fn environment(state: &state::CoreState) -> bluecaster_core::environment::Report {
     let (_, s) = state.snapshot();
     let settings = state.service.settings();
-    let winusb: Vec<&ipc::AdapterInfo> =
-        s.adapter.adapters.iter().filter(|a| a.driver == ipc::DriverKind::Winusb).collect();
+    let winusb: Vec<&ipc::AdapterInfo> = s.adapter.adapters.iter().filter(|a| a.driver.usable()).collect();
     // The adapter the stack has open, else the one it would open
     let chosen = settings.adapter_id.trim();
     let in_use = s

@@ -1,4 +1,5 @@
-//! Share with Windows (developer mode, Intel adapters on WinUSB): on or
+//! Share with Windows (developer mode, Intel and MediaTek adapters on
+//! WinUSB, or on BlueCaster's own driver while it is on): on or
 //! off, the adapter, the BLE peripherals Windows may use on it (found by a
 //! scan, or typed), and where the shared radio is. On Tools > Peripherals,
 //! beside BlueCaster's own keyboards and mice. The rules are in
@@ -14,11 +15,12 @@ use gpui_kit::{
 use ipc::{Method, NearbyLeDevice, Settings, Snapshot};
 use ui_model::i18n::t;
 use ui_model::t;
+use ui_model::view::adapter::own_driver_on;
 use ui_model::view::shared_radio::{
-    SHARED_RADIO_MAX_PEERS, SHARED_SCAN_SECONDS, adapter_choices, adapter_ok, can_add_found, can_add_typed, found_line,
-    found_title, is_listed, link_for, listed_nearby, peer_line, peer_title, peers_full, peers_heading,
-    selected_adapter, shared_radio_banner, shared_radio_offered, shared_radio_shown, unique_choices, with_peer,
-    without_peer,
+    SHARED_RADIO_MAX_PEERS, SHARED_SCAN_SECONDS, adapter_choices, adapter_ok, adapter_texts, can_add_found,
+    can_add_typed, found_line, found_title, is_listed, link_for, listed_nearby, peer_line, peer_title, peers_full,
+    peers_heading, selected_adapter, shared_radio_banner, shared_radio_offered, shared_radio_shown, unique_choices,
+    with_peer, without_peer,
 };
 
 use crate::app;
@@ -29,10 +31,11 @@ use crate::theme::{self, ActivePalette as _};
 use crate::ui::{self, ButtonKind, Choice, IconName, icon};
 
 /// Share with Windows: a change of its settings, with the adapter it opens
-/// (the first on WinUSB until one is chosen: the core needs one)
+/// (the first it can use until one is chosen: the core needs one)
 fn save_shared(patch: impl FnOnce(&mut Settings), cx: &App) {
     let Some(snap) = app::core(cx).read(cx).snap() else { return };
-    let adapter = selected_adapter(&snap.settings, &adapter_choices(&snap.adapter.adapters));
+    let choices = adapter_choices(&snap.adapter.adapters, own_driver_on(&snap.settings));
+    let adapter = selected_adapter(&snap.settings, &choices);
     app::save_settings(
         move |s| {
             s.shared_radio_adapter = adapter;
@@ -106,12 +109,15 @@ impl SharedRadio {
     }
 
     /// Share with Windows (experimental), in developer mode with Features >
-    /// Peripherals, on a WinUSB adapter: on or off, the adapter, the BLE peripherals Windows may use
-    /// on it (found by a scan, or typed), and where the shared radio is
+    /// Peripherals, on an adapter it can use: on or off, the adapter, the
+    /// BLE peripherals Windows may use on it (found by a scan, or typed),
+    /// and where the shared radio is
     fn section(&self, snap: &Snapshot, cx: &mut Context<Self>) -> Option<Div> {
         let s = &snap.settings;
         let peers = &s.shared_radio_peers;
-        let choices = adapter_choices(&snap.adapter.adapters);
+        let own_driver = own_driver_on(s);
+        let choices = adapter_choices(&snap.adapter.adapters, own_driver);
+        let (needs_adapter, adapter_label) = adapter_texts(own_driver);
         // Not in force without the feature (the tool may show for keyboards
         // and mice alone): nothing to set up
         if !shared_radio_offered(s) {
@@ -119,10 +125,7 @@ impl SharedRadio {
         }
         if !shared_radio_shown(true, !choices.is_empty(), peers.len()) {
             // No adapter it can use: say why instead of showing nothing
-            return Some(
-                ui::section(t("ui.adapter.shared_radio"), None, cx)
-                    .child(ui::hint(t("ui.adapter.shared_needs_adapter"), cx)),
-            );
+            return Some(ui::section(t("ui.adapter.shared_radio"), None, cx).child(ui::hint(t(needs_adapter), cx)));
         }
         let p = *cx.palette();
         let selected = selected_adapter(s, &choices);
@@ -141,7 +144,7 @@ impl SharedRadio {
             },
             cx,
         );
-        // The saved adapter, also while it is not on WinUSB (unplugged)
+        // The saved adapter, also while it cannot be used (unplugged)
         let mut options: Vec<Choice<String>> =
             unique_choices(&choices).into_iter().map(|c| Choice::new(c.value, c.label)).collect();
         if !selected.is_empty() && !options.iter().any(|c| c.value.eq_ignore_ascii_case(&selected)) {
@@ -230,7 +233,7 @@ impl SharedRadio {
             ui::section(t("ui.adapter.shared_radio"), None, cx)
                 .child(toggle)
                 .children(shared_radio_banner(s, status).map(|b| sharing_banner(b, cx)))
-                .child(ui::field(t("ui.adapter.shared_adapter"), None, None, adapter_select, cx))
+                .child(ui::field(t(adapter_label), None, None, adapter_select, cx))
                 .child(
                     div()
                         .flex()

@@ -22,6 +22,7 @@ BlueCaster brings high-quality Bluetooth codecs to Windows without a kernel driv
 - **Codecs**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ and SBC, plus LC3 over LE Audio (experimental).
 - **Windows' own Bluetooth stack**: supports only SBC, classic aptX and AAC (Windows 11 only) for A2DP. BlueCaster adds the others.
 - **Transport**: **BTstack + WinUSB**. Everything runs in user mode, so no driver signing is needed.
+  - BlueCaster's own adapter driver is in development as an experimental developer-mode option. See the [developer note](driver-method-dev).
 - **Language**: BlueCaster 2.0 is written in Rust.
   - The C libraries that cannot be replaced (BTstack and the codec encoders) are compiled from source and called through small FFI crates.
   - Everything else is Rust, the SBC encoder included.

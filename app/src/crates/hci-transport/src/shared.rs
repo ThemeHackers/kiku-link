@@ -1,8 +1,9 @@
 //! The shared radio (experimental): one adapter for this host's classic
 //! audio and Windows' BLE peripherals.
 //!
-//! This backend opens the WinUSB adapter itself ([`UsbTransport`]) and puts
-//! a [`broker::Broker`] between it, BTstack and Windows: this host's packets
+//! This backend opens the adapter itself ([`usb_backend`], through the link
+//! the adapter is bound to: WinUSB or BlueCaster's own driver) and puts a
+//! [`broker::Broker`] between it, BTstack and Windows: this host's packets
 //! go straight to the adapter (on BTstack's thread), and Windows' come from a
 //! virtual controller this process serves over USB/IP ([`usbip`]), which
 //! usbip-win2's client attaches for Windows' inbox driver. What the broker
@@ -22,7 +23,8 @@ use std::time::{Duration, Instant};
 
 use btstack_sys::{ControlRequest, HciBackend, Upstream, UpstreamTap, UsbDescriptors};
 
-use crate::usb::{UsbSelector, UsbTransport};
+use crate::usb::{UsbSelector, usb_backend};
+use crate::usb_link::LinkMethod;
 use broker::{Broker, Io};
 pub(crate) use usbip::{IMPORTERS, attach_bus, client_owner, may_import, usbip_exe};
 use usbip::{Radio, ToRadio};
@@ -181,9 +183,12 @@ impl Samples {
     }
 }
 
+/// Opens the adapter the selector names, through its link
+pub type AdapterOpener = Box<dyn FnMut(UsbSelector) -> Box<dyn HciBackend> + Send>;
+
 /// Where the broker's packets go
 struct Wires {
-    usb: Option<UsbTransport>,
+    usb: Option<Box<dyn HciBackend>>,
     /// To BTstack
     upstream: Option<Upstream>,
     /// To Windows' virtual controller (its thread)
@@ -275,6 +280,11 @@ pub struct SharedRadio {
     on_status: Option<SharedRadioHook>,
     /// MediaTek modules under their maker's VID ([`UsbSelector::mediatek`])
     mediatek: Vec<(u16, u16)>,
+    /// How the adapter is reached ([`UsbSelector::link`])
+    link: LinkMethod,
+    opener: AdapterOpener,
+    /// Windows gets the virtual controller (off only in tests: no usbip-win2)
+    share: bool,
     core: Option<Arc<Mutex<Core>>>,
     threads: Vec<JoinHandle<()>>,
     stop: Arc<AtomicBool>,
@@ -289,6 +299,10 @@ impl SharedRadio {
             peers: peers.to_vec(),
             on_status,
             mediatek: Vec::new(),
+            link: LinkMethod::WinUsb,
+            // As the plain USB transport: no SCO over interface 1
+            opener: Box::new(|selector| usb_backend(selector, false)),
+            share: true,
             core: None,
             threads: Vec::new(),
             stop: Arc::new(AtomicBool::new(false)),
@@ -300,6 +314,21 @@ impl SharedRadio {
     /// MediaTek path for them (ISO data, endpoint clears)
     pub fn with_mediatek(mut self, ids: Vec<(u16, u16)>) -> Self {
         self.mediatek = ids;
+        self
+    }
+
+    /// The link the adapter is bound to (WinUSB by default)
+    pub fn with_link(mut self, link: LinkMethod) -> Self {
+        self.link = link;
+        self
+    }
+
+    /// The adapter opened by `opener` instead of the link's transport (tests:
+    /// a fake link), with no virtual controller for Windows
+    #[cfg(test)]
+    pub(crate) fn with_opener(mut self, opener: AdapterOpener) -> Self {
+        self.opener = opener;
+        self.share = false;
         self
     }
 }
@@ -317,7 +346,9 @@ impl HciBackend for SharedRadio {
         let opened = self.open_adapter(&upstream, &status);
         match opened {
             Ok(core) => {
-                if let Err(e) = self.start_sharing(&core, &status) {
+                if self.share
+                    && let Err(e) = self.start_sharing(&core, &status)
+                {
                     // Windows gets nothing; this host's audio goes on
                     tracing::warn!(target: "shared_radio", "{e}");
                     status.update(|s| {
@@ -415,6 +446,7 @@ impl SharedRadio {
     fn open_adapter(&mut self, upstream: &Upstream, status: &Arc<StatusCell>) -> Result<Arc<Mutex<Core>>, String> {
         let mut selector = UsbSelector::from_arg(&self.adapter)?;
         selector.mediatek = self.mediatek.clone();
+        selector.link = self.link;
         let broker = Broker::new(&self.peers, Box::new(Instant::now));
         let peers = broker.snapshot();
         status.update(|s| s.peers = peers);
@@ -430,7 +462,7 @@ impl SharedRadio {
             audio: Samples::default(),
             guest: Samples::default(),
         }));
-        let mut usb = UsbTransport::new(selector);
+        let mut usb = (self.opener)(selector);
         // Outside the lock: packets may arrive at once
         usb.open(upstream.tapped(Arc::new(Tap { core: Arc::downgrade(&core) })))?;
         lock(&core).wires.usb = Some(usb);

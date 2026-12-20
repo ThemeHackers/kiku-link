@@ -264,4 +264,11 @@ adapter_filter: boolean,
  * issue #413), in force while developer_mode is on. settings.set can
  * only turn it off; hid.enable turns it on.
  */
-hid_host: boolean, };
+hid_host: boolean, 
+/**
+ * Developer mode: adapter.assign may use BlueCaster's own driver
+ * (experimental), in force while developer_mode is on. settings.set
+ * can only turn it off; adapter.own_driver_enable turns it on, and
+ * developer mode off turns it off for good.
+ */
+own_driver: boolean, };

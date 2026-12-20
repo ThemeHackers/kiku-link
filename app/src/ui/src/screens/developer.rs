@@ -51,6 +51,7 @@ use crate::screens::hid_enable_dialog::open_peripherals_dialog;
 use crate::screens::hid_host::{HidSection, hid_off_dialog_then};
 use crate::screens::measure::Measure;
 use crate::screens::more_headphones::MoreHeadphones;
+use crate::screens::own_driver_dialog::open_own_driver_dialog;
 use crate::screens::pc_link::PcLink;
 use crate::screens::rate_test::RateTest;
 use crate::screens::receiver_test::ReceiverTest;
@@ -1205,6 +1206,7 @@ fn results_heading(name: String, cx: &App) -> Div {
 /// A switch bound to a setting
 fn switch_line(f: FeatureSwitch, s: &CoreSettings, disabled: bool, cx: &App) -> Div {
     let peripherals = f.id == "dev-feature-peripherals";
+    let own_driver = f.id == ui_model::view::developer::OWN_DRIVER_SWITCH;
     ui::toggle(
         f.id,
         t(f.label),
@@ -1215,6 +1217,9 @@ fn switch_line(f: FeatureSwitch, s: &CoreSettings, disabled: bool, cx: &App) -> 
             let v = *v;
             if peripherals {
                 peripherals_switch(v, window, cx);
+            } else if own_driver && v {
+                // On only through its warning; off at once
+                open_own_driver_dialog(window, cx);
             } else {
                 app::save_settings(move |s| (f.set)(s, v), cx);
             }

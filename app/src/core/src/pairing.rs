@@ -88,7 +88,7 @@ fn stored_le_keys(state: &CoreState, addr: &[u8; 6]) -> Option<bt_host::LeKeys> 
         .adapter
         .adapters
         .iter()
-        .filter(|a| a.driver == ipc::DriverKind::Winusb)
+        .filter(|a| a.driver.usable())
         .filter_map(|a| a.address.as_deref().and_then(bt_host::parse_addr));
     let adapter = ours.next().filter(|_| ours.next().is_none());
     let shared = paths::le_bonds_file(&state.config_dir());

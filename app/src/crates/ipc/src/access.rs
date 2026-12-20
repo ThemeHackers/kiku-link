@@ -140,6 +140,9 @@ pub fn access(m: &Method) -> Access {
         // Only the files of the known list, from the known source
         | Method::AdapterDownloadFirmware { .. } => Open,
         Method::AdapterAssignWinusb { .. }
+        | Method::AdapterAssign { .. }
+        // A setting only the confirmation turns on
+        | Method::AdapterOwnDriverEnable { .. }
         | Method::AdapterRestoreDriver { .. }
         // Enables, restarts or resets a device, or moves its driver
         | Method::AdapterRepair { .. }

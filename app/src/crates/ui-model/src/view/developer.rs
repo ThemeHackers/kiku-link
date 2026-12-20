@@ -224,6 +224,10 @@ pub fn tool_switches() -> Vec<FeatureSwitch> {
     .collect()
 }
 
+/// Developer > Adapters > BlueCaster's own driver: turned on through a
+/// warning the user confirms (adapter.own_driver_enable), off at once
+pub const OWN_DRIVER_SWITCH: &str = "dev-own-driver";
+
 /// Developer > Adapters: the adapter's firmware, its radio and which
 /// devices count as adapters
 pub fn adapter_switches() -> Vec<FeatureSwitch> {
@@ -249,6 +253,8 @@ pub fn adapter_switches() -> Vec<FeatureSwitch> {
             |s| !s.adapter_filter,
             |s, v| s.adapter_filter = !v,
         ),
+        // On only through its warning (OWN_DRIVER_SWITCH)
+        switch(OWN_DRIVER_SWITCH, "ui.dev.own_driver", None, |s| s.own_driver, |s, v| s.own_driver = v),
     ]
     .into_iter()
     .map(setting)

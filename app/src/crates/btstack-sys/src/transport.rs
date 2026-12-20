@@ -525,6 +525,13 @@ impl Upstream {
         Upstream { generation: self.generation, tap: Some(tap) }
     }
 
+    /// For backend tests (feature test-util): received packets go to
+    /// `tap`, as with [`tapped`](Self::tapped), while no stack runs
+    #[cfg(feature = "test-util")]
+    pub fn for_test(tap: Arc<dyn UpstreamTap>) -> Upstream {
+        Upstream { generation: GENERATION.load(Ordering::Acquire), tap: Some(tap) }
+    }
+
     /// A packet from the controller (H4 packet type, packet without it)
     pub fn deliver(&self, packet_type: u8, packet: &[u8]) {
         if !self.current() {

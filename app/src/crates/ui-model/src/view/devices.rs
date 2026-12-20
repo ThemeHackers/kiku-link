@@ -6,8 +6,7 @@
 //! return.
 
 use ipc::{
-    AudioApp, AudioDevice, Device, DevicePairing, DriverKind, Profile, Snapshot, StreamState, WindowsImport,
-    WindowsPairedDevice,
+    AudioApp, AudioDevice, Device, DevicePairing, Profile, Snapshot, StreamState, WindowsImport, WindowsPairedDevice,
 };
 
 use crate::codecs::codec_spec;
@@ -216,7 +215,7 @@ pub fn winusb_adapter(snap: &Snapshot) -> Option<String> {
     snap.adapter
         .adapters
         .iter()
-        .find(|a| a.driver == DriverKind::Winusb && a.address.as_deref().is_some_and(|a| !a.is_empty()))
+        .find(|a| a.driver.usable() && a.address.as_deref().is_some_and(|a| !a.is_empty()))
         .and_then(|a| a.address.clone())
 }
 

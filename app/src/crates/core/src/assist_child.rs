@@ -916,7 +916,11 @@ fn start_host(opts: &ChildArgs) -> Result<BtHost, Msg> {
     let transport = match &opts.transport {
         ChildTransport::Tcp(addr) => TransportConfig::Tcp(addr.clone()),
         ChildTransport::Usb(id) => {
-            crate::sink_child::check_adapter(id)?;
+            // As the A2DP sink tool's child: the main settings' own-driver switch
+            let saved = crate::settings::Settings::load(&opts.config);
+            settings.debug_mode = saved.debug_mode;
+            settings.own_driver = saved.own_driver;
+            crate::sink_child::check_adapter(id, settings.own_driver())?;
             settings.adapter_id = id.clone();
             TransportConfig::Usb(hci_transport::usb::UsbSelector {
                 instance_id: Some(id.clone()),

@@ -339,6 +339,11 @@ pub struct Settings {
     /// dangerous; issue #413): in force only with debug_mode on
     /// ([`Settings::hid_host`]). Only crate::hid's confirmation turns it on.
     pub hid_host: bool,
+    /// Developer > Adapters > BlueCaster's own driver (experimental,
+    /// dangerous): adapter.assign may bind by it, in force only with
+    /// debug_mode on ([`Settings::own_driver`]). Only
+    /// adapter.own_driver_enable turns it on.
+    pub own_driver: bool,
 
     pub debug_mode: bool,
     /// Adapter > Share with Windows (experimental, developer mode): on, and
@@ -687,6 +692,7 @@ impl Default for Settings {
             all_audio_devices: false,
             legacy_crossfeed: ipc::Crossfeed::Off,
             hid_host: false,
+            own_driver: false,
             debug_mode: false,
             shared_radio_enabled: false,
             shared_radio_adapter: String::new(),
@@ -862,6 +868,12 @@ impl Settings {
     /// mode (issue #413; turning developer mode off turns it off)
     pub fn hid_host(&self) -> bool {
         self.hid_host && self.debug_mode
+    }
+
+    /// BlueCaster's own driver may be used: only in developer mode, once its
+    /// risks were confirmed (turning developer mode off turns it off)
+    pub fn own_driver(&self) -> bool {
+        self.own_driver && self.debug_mode
     }
 
     /// The shared radio in force: its adapter and peripherals, only in

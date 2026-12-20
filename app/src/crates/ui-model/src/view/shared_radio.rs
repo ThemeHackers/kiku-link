@@ -5,8 +5,7 @@
 //! screens/diagnostics/sharing_panel.rs).
 
 use ipc::{
-    AdapterInfo, DriverKind, NearbyLeDevice, Settings, SharedRadioLink, SharedRadioPeer, SharedRadioStatus,
-    SharedRadioTransit,
+    AdapterInfo, NearbyLeDevice, Settings, SharedRadioLink, SharedRadioPeer, SharedRadioStatus, SharedRadioTransit,
 };
 
 use crate::format::parse_address;
@@ -62,10 +61,10 @@ pub fn shared_radio_offered(s: &Settings) -> bool {
 }
 
 /// Share with Windows (experimental): set up while it is offered
-/// ([`shared_radio_offered`]), on a WinUSB adapter, and hidden without it
-/// (the settings stay, sharing is off)
-pub fn shared_radio_shown(offered: bool, winusb: bool, peers: usize) -> bool {
-    offered && (winusb || peers > 0)
+/// ([`shared_radio_offered`]), on an adapter it can use ([`adapter_choices`]),
+/// and hidden without it (the settings stay, sharing is off)
+pub fn shared_radio_shown(offered: bool, usable: bool, peers: usize) -> bool {
+    offered && (usable || peers > 0)
 }
 
 /// A random address that changes (resolvable or non-resolvable private:
@@ -153,14 +152,33 @@ pub struct AdapterChoice {
 }
 
 /// The adapters the shared radio may open, as it names them: Intel's and
-/// MediaTek's on WinUSB. bt-host runs only these vendors' loaders before
-/// the shared transport opens the adapter; a MediaTek chip its loader does
-/// not know (firmware.vendor_unsupported) is left out.
-pub fn adapter_choices(list: &[AdapterInfo]) -> Vec<AdapterChoice> {
+/// MediaTek's on WinUSB, and on BlueCaster's own driver while that is in
+/// force (`own_driver`, [`crate::view::adapter::own_driver_on`]; the core
+/// opens such an adapter through that driver). bt-host runs only these
+/// vendors' loaders before the shared transport opens the adapter; a
+/// MediaTek chip its loader does not know (firmware.vendor_unsupported) is
+/// left out.
+pub fn adapter_choices(list: &[AdapterInfo], own_driver: bool) -> Vec<AdapterChoice> {
     list.iter()
-        .filter(|a| a.driver == DriverKind::Winusb && shared_radio_vendor(a))
+        .filter(|a| match a.driver {
+            ipc::DriverKind::Winusb => true,
+            ipc::DriverKind::OwnDriver => own_driver,
+            _ => false,
+        })
+        .filter(|a| shared_radio_vendor(a))
         .map(|a| AdapterChoice { value: format!("{:04X}:{:04X}", a.vid, a.pid), label: adapter_name(a) })
         .collect()
+}
+
+/// What the section says without an adapter it can use, and its adapter
+/// field's label: WinUSB alone, or also BlueCaster's own driver while that
+/// is in force
+pub fn adapter_texts(own_driver: bool) -> (&'static str, &'static str) {
+    if own_driver {
+        ("ui.adapter.shared_needs_adapter_own", "ui.adapter.shared_adapter_own")
+    } else {
+        ("ui.adapter.shared_needs_adapter", "ui.adapter.shared_adapter")
+    }
 }
 
 /// A chip the shared radio runs on: Intel, or a MediaTek chip whose
@@ -173,15 +191,15 @@ fn shared_radio_vendor(a: &AdapterInfo) -> bool {
     }
 }
 
-/// The adapter the shared radio opens: the saved one, else the first on
-/// WinUSB ("" without one)
+/// The adapter the shared radio opens: the saved one, else the first it can
+/// use ("" without one)
 pub fn selected_adapter(s: &Settings, choices: &[AdapterChoice]) -> String {
     let saved = s.shared_radio_adapter.trim();
     if saved.is_empty() { choices.first().map(|c| c.value.clone()).unwrap_or_default() } else { saved.to_owned() }
 }
 
 /// The shared radio opens the adapter by its USB IDs: they must name one
-/// adapter on WinUSB
+/// adapter it can use
 pub fn adapter_ok(choices: &[AdapterChoice], selected: &str) -> bool {
     choices.iter().filter(|c| c.value.eq_ignore_ascii_case(selected)).count() == 1
 }
@@ -438,7 +456,9 @@ pub fn transit_chart_shown(status: Option<&SharedRadioStatus>, history: &Sharing
 
 #[cfg(test)]
 mod tests {
-    use ipc::Msg;
+    use ipc::{DriverKind, Msg};
+
+    use crate::view::adapter::own_driver_on;
 
     use super::*;
 
@@ -605,7 +625,7 @@ mod tests {
             realtek,
             adapter(0x8087, 0x0026, DriverKind::Winusb),
         ];
-        let choices = adapter_choices(&list);
+        let choices = adapter_choices(&list, false);
         assert_eq!(choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["8087:0033", "8087:0026"]);
         assert_eq!(choices[0].label, "Intel AX210");
         // The saved one, else the first
@@ -619,9 +639,39 @@ mod tests {
         assert!(!adapter_ok(&choices, "8087:0032"));
         assert!(!adapter_ok(&choices, "0BDA:A729"));
         // Two with the same IDs cannot be told apart
-        let twins = adapter_choices(&[list[0].clone(), list[0].clone()]);
+        let twins = adapter_choices(&[list[0].clone(), list[0].clone()], false);
         assert!(!adapter_ok(&twins, "8087:0033"));
         assert_eq!(unique_choices(&twins).len(), 1);
+    }
+
+    #[test]
+    fn adapters_on_the_own_driver_are_offered_only_while_it_is_on() {
+        let list = [
+            adapter(0x8087, 0x0026, DriverKind::OwnDriver),
+            AdapterInfo { vendor: "Realtek".into(), ..adapter(0x0bda, 0xa729, DriverKind::OwnDriver) },
+            adapter(0x8087, 0x0033, DriverKind::Winusb),
+        ];
+        let values = |own| adapter_choices(&list, own).into_iter().map(|c| c.value).collect::<Vec<_>>();
+        // Off: WinUSB alone, as before the own driver existed
+        assert_eq!(values(false), ["8087:0033"]);
+        // On: both, in the list's order; still Intel and MediaTek only
+        assert_eq!(values(true), ["8087:0026", "8087:0033"]);
+        // The switch counts only in developer mode
+        let mut s = sharing();
+        s.own_driver = true;
+        assert!(own_driver_on(&s));
+        assert!(!own_driver_on(&Settings { developer_mode: false, ..s.clone() }));
+        assert!(!own_driver_on(&Settings { own_driver: false, ..s }));
+        // A saved adapter on the own driver while it is off cannot be used
+        assert!(adapter_ok(&adapter_choices(&list, true), "8087:0026"));
+        assert!(!adapter_ok(&adapter_choices(&list, false), "8087:0026"));
+        // One of each driver with the same IDs cannot be told apart
+        let twins = [adapter(0x8087, 0x0033, DriverKind::OwnDriver), adapter(0x8087, 0x0033, DriverKind::Winusb)];
+        assert!(adapter_ok(&adapter_choices(&twins, false), "8087:0033"));
+        assert!(!adapter_ok(&adapter_choices(&twins, true), "8087:0033"));
+        // The texts name the own driver only while it is on
+        assert_eq!(adapter_texts(false), ("ui.adapter.shared_needs_adapter", "ui.adapter.shared_adapter"));
+        assert_eq!(adapter_texts(true).0, "ui.adapter.shared_needs_adapter_own");
     }
 
     #[test]
@@ -639,7 +689,7 @@ mod tests {
             AdapterInfo { vendor: "Qualcomm".into(), ..adapter(0x0cf3, 0xe300, DriverKind::Winusb) },
             adapter(0x8087, 0x0033, DriverKind::Winusb),
         ];
-        let choices = adapter_choices(&list);
+        let choices = adapter_choices(&list, false);
         assert_eq!(choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["0E8D:0616", "8087:0033"]);
         assert_eq!(choices[0].label, "MediaTek MT7922");
     }

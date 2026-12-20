@@ -12,6 +12,8 @@ use bt_host::afh;
 use bt_host::chips::{self, ChipVendor};
 use bt_host::driver_package;
 use bt_host::{AfhClassification, AfhSource, HostConfig, TransportConfig};
+use hci_transport::LinkMethod;
+use win_sys::driver::DriverKind;
 use win_sys::usb_adapters::{self, UsbDevice};
 
 use crate::settings::Settings;
@@ -193,7 +195,7 @@ fn hidden_by_filter(d: &UsbDevice, realtek: bool) -> Option<&'static str> {
     if d.says_bluetooth() || realtek || known_adapter_id(d.vid, d.pid) {
         return None;
     }
-    if d.driver_kind == win_sys::driver::DriverKind::WinUsb && d.other_class() {
+    if d.driver_kind.is_bluecaster() && d.other_class() {
         return Some("on WinUSB, but its class is not a Bluetooth adapter's");
     }
     if d.vendor_function() {
@@ -288,8 +290,46 @@ fn firmware_adapter(config: &HostConfig, detected: &[&Adapter]) -> Option<(u16, 
     }
 }
 
-/// The adapter of `id` (Settings::adapter_id, any case) among those on
-/// WinUSB, if no other program has it; None for an empty `id`
+/// A stack can open the adapter: it is on WinUSB, or on BlueCaster's own
+/// driver while that is turned on (Settings::own_driver, developer mode).
+/// One on the own driver while it is off stays listed, bound to
+/// BlueCaster: the Adapters page offers its restore, and a start that
+/// finds only it says why (adapter_health).
+pub fn usable(a: &Adapter, own_driver: bool) -> bool {
+    match a.device.driver_kind {
+        DriverKind::WinUsb => true,
+        DriverKind::OwnDriver => own_driver,
+        _ => false,
+    }
+}
+
+/// How a stack reaches an adapter of this driver: through the link of the
+/// method it is bound by
+pub fn link_of(kind: DriverKind) -> LinkMethod {
+    match kind {
+        DriverKind::OwnDriver => LinkMethod::Driver,
+        _ => LinkMethod::WinUsb,
+    }
+}
+
+/// The link a stack opens its adapter with: the chosen (or named) adapter's;
+/// with none chosen WinUSB while an adapter is on it (as before the own
+/// driver existed), else the own driver's when an adapter is on that
+fn pick_link(chosen: Option<&Adapter>, usable: &[&Adapter]) -> LinkMethod {
+    if let Some(a) = chosen {
+        return link_of(a.device.driver_kind);
+    }
+    if usable.iter().any(|a| a.device.driver_kind == DriverKind::WinUsb) {
+        LinkMethod::WinUsb
+    } else if usable.iter().any(|a| a.device.driver_kind == DriverKind::OwnDriver) {
+        LinkMethod::Driver
+    } else {
+        LinkMethod::WinUsb
+    }
+}
+
+/// The adapter of `id` (Settings::adapter_id, any case) among those a stack
+/// can open, if no other program has it; None for an empty `id`
 fn chosen_adapter<'a>(winusb: &[&'a Adapter], id: &str) -> Option<&'a Adapter> {
     let id = id.trim();
     if id.is_empty() {
@@ -314,26 +354,25 @@ fn named_adapter<'a>(
     Some(winusb.iter().copied().find(|a| (a.device.vid, a.device.pid) == vid_pid && !a.device.in_use()))
 }
 
-/// The adapter `id` (Settings::adapter_id's form) is on WinUSB and free,
-/// or none is chosen: a stack started now opens that one, not the first
-/// adapter found
-pub fn chosen_present(id: &str, filter: bool) -> bool {
+/// The adapter `id` (Settings::adapter_id's form) is on WinUSB (or the own
+/// driver, [`usable`]) and free, or none is chosen: a stack started now
+/// opens that one, not the first adapter found
+pub fn chosen_present(id: &str, filter: bool, own_driver: bool) -> bool {
     if id.trim().is_empty() {
         return true;
     }
     let present = adapters(false, filter);
-    let winusb: Vec<&Adapter> =
-        present.iter().filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb).collect();
+    let winusb: Vec<&Adapter> = present.iter().filter(|a| usable(a, own_driver)).collect();
     chosen_adapter(&winusb, id).is_some()
 }
 
-/// A stack started now finds its adapter: `id` is on WinUSB and no program
-/// has it open. `id`: Settings::adapter_id's form, the shared radio's
-/// "VID:PID", or empty for any adapter.
-pub fn free_winusb_present(id: &str, filter: bool) -> bool {
+/// A stack started now finds its adapter: `id` is on WinUSB (or the own
+/// driver, [`usable`]) and no program has it open. `id`:
+/// Settings::adapter_id's form, the shared radio's "VID:PID", or empty for
+/// any adapter.
+pub fn free_winusb_present(id: &str, filter: bool, own_driver: bool) -> bool {
     let present = adapters(false, filter);
-    let mut free =
-        present.iter().filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb && !a.device.in_use());
+    let mut free = present.iter().filter(|a| usable(a, own_driver) && !a.device.in_use());
     let id = id.trim();
     if id.is_empty() {
         return free.next().is_some();
@@ -342,6 +381,44 @@ pub fn free_winusb_present(id: &str, filter: bool) -> bool {
         Some(ids) => free.any(|a| (a.device.vid, a.device.pid) == ids),
         None => free.any(|a| a.device.instance_id.eq_ignore_ascii_case(id)),
     }
+}
+
+/// The link to open the adapter of `instance_id` with, when it is named
+/// after [`configure`] ran (a chip tool's adapter): the own driver's while
+/// that is on and the adapter is on it, else WinUSB's (an adapter on the own
+/// driver then fails to open, and the start says why)
+pub fn link_for_instance(instance_id: &str, filter: bool, own_driver: bool) -> LinkMethod {
+    let id = instance_id.trim();
+    let on_own = adapters(false, filter)
+        .iter()
+        .any(|a| a.device.driver_kind == DriverKind::OwnDriver && a.device.instance_id.eq_ignore_ascii_case(id));
+    if on_own && own_driver { LinkMethod::Driver } else { LinkMethod::WinUsb }
+}
+
+/// The link the shared radio opens its adapter (`id`, "VID:PID") with, as
+/// [`pick_link`] picks a chosen adapter's: see [`shared_radio_link_in`]
+pub fn shared_radio_link(id: &str, filter: bool, own_driver: bool) -> Option<LinkMethod> {
+    shared_radio_link_in(id, &adapters(false, filter), own_driver)
+}
+
+/// The link of the adapter of those USB IDs the shared transport opens: a
+/// free one before one in use, one on WinUSB before one on BlueCaster's own
+/// driver (two adapters of one model cannot be told apart by their IDs;
+/// WinUSB comes first, as before the own driver existed). The own driver
+/// counts only while it is on (`own_driver`, [`usable`]). None: every
+/// adapter of those IDs is on the own driver while it is off, so the stack
+/// runs without sharing. With no such adapter at all (unplugged, or `id`
+/// is no "VID:PID"), WinUSB: the shared radio's open then says why.
+fn shared_radio_link_in(id: &str, present: &[Adapter], own_driver: bool) -> Option<LinkMethod> {
+    let Some(ids) = vid_pid(id.trim()) else { return Some(LinkMethod::WinUsb) };
+    let same: Vec<&Adapter> = present.iter().filter(|a| (a.device.vid, a.device.pid) == ids).collect();
+    let open_now: Vec<&Adapter> = same.iter().copied().filter(|a| usable(a, own_driver)).collect();
+    let chosen =
+        open_now.iter().copied().min_by_key(|a| (a.device.in_use(), a.device.driver_kind != DriverKind::WinUsb));
+    if chosen.is_none() && same.iter().any(|a| a.device.driver_kind == DriverKind::OwnDriver) {
+        return None;
+    }
+    Some(pick_link(chosen, &open_now))
 }
 
 /// "VID:PID" (four hex digits each) as numbers; None for an instance ID
@@ -371,7 +448,10 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     config.afh = Some(Box::new(WifiAfh::default()));
     // The shared radio's adapter: its loader (Intel, MediaTek) prefers the
     // adapter's own driver package, read now (the loader never waits)
-    if let TransportConfig::SharedRadio { adapter, .. } = &config.transport {
+    if let TransportConfig::SharedRadio { adapter, link, .. } = &config.transport {
+        if *link == LinkMethod::Driver {
+            tracing::info!("adapter: the shared radio opens its adapter through BlueCaster's own driver");
+        }
         config.firmware_adapter = vid_pid(adapter);
         if config.firmware_adapter.is_some() {
             let _ = driver_package::this_pc_within(Duration::from_secs(10));
@@ -386,6 +466,14 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     // down first): the probe reads interface 0 of each WinUSB adapter, as
     // v1 did before opening one, and tells one another program holds
     let mut present = adapters(true, settings.adapter_filter_on());
+    // Adapters on BlueCaster's own driver, while it is on: probed through
+    // that driver as WinUSB ones are above (whether another program holds
+    // one, and a vendor-class interface 0)
+    if settings.own_driver() {
+        for a in present.iter_mut().filter(|a| a.device.driver_kind == DriverKind::OwnDriver) {
+            a.device.probe = Some(hci_transport::usb_link::probe::probe_own_driver(&a.device.instance_id));
+        }
+    }
     // An adapter no table knows takes the chip its driver package tells
     // before a loader is chosen: the read is waited for here, while the
     // Connect shows the stack starting (the core starts the read when it
@@ -406,11 +494,34 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
         TransportConfig::Usb(sel) => sel.excluded.clone(),
         _ => Vec::new(),
     };
-    let winusb: Vec<&Adapter> = present
+    let usable_now: Vec<&Adapter> = present
         .iter()
-        .filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb)
+        .filter(|a| usable(a, settings.own_driver()))
         .filter(|a| !excluded.iter().any(|x| a.device.instance_id.eq_ignore_ascii_case(x)))
         .collect();
+    // The link follows what the adapter is bound to: the chosen (or named)
+    // one's, else WinUSB's while an adapter is on it. Only the adapters of
+    // that link count below (chip, loaders): the transport opens no other.
+    let named_any = match &config.transport {
+        TransportConfig::Usb(sel) => named_adapter(&usable_now, sel.instance_id.as_deref(), sel.vid_pid),
+        _ => None,
+    };
+    let link = pick_link(named_any.unwrap_or_else(|| chosen_adapter(&usable_now, &settings.adapter_id)), &usable_now);
+    let winusb: Vec<&Adapter> = usable_now.iter().copied().filter(|a| link_of(a.device.driver_kind) == link).collect();
+    if let TransportConfig::Usb(sel) = &mut config.transport {
+        sel.link = link;
+        if link == LinkMethod::Driver {
+            tracing::info!("adapter: opened through BlueCaster's own driver");
+            // The own driver runs only adapters BlueCaster bound to it:
+            // each is an adapter, whatever class its interface 0 names
+            for a in &winusb {
+                let id = (a.device.vid, a.device.pid);
+                if !sel.known.contains(&id) {
+                    sel.known.push(id);
+                }
+            }
+        }
+    }
     tracing::debug!(
         "adapter: {} present, {} on WinUSB, chip setting pid {:04X} stem {:?} (auto {auto})",
         present.len(),
@@ -1066,18 +1177,24 @@ fn answers_from_rom(a: &Adapter, company: Option<u16>) -> bool {
         && matches!(vendor, ChipVendor::Unknown | ChipVendor::Csr | ChipVendor::Barrot | ChipVendor::Actions)
 }
 
-/// Asks each adapter on WinUSB that nothing has open for its Bluetooth
+/// Asks each adapter on WinUSB (or the own driver) that nothing has open for its Bluetooth
 /// address, once after it appeared, and remembers the address for its USB
 /// device: two adapters of one model then show their own (issue #786).
-/// `busy`: the adapters a stack has open (instance IDs). Left for the next
-/// call while a stack is starting.
-pub fn read_free_addresses(dir: &Path, present: &[Adapter], busy: &[String]) {
+/// `busy`: the adapters a stack has open (instance IDs); `own_driver`:
+/// Settings::own_driver (adapters on it are asked only while it is on).
+/// Left for the next call while a stack is starting.
+pub fn read_free_addresses(dir: &Path, present: &[Adapter], busy: &[String], own_driver: bool) {
     let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
     asked.retain(|id| present.iter().any(|a| place_key(&a.device.instance_id) == *id));
     let known = Known::load(dir);
     let free: Vec<&Adapter> = present
         .iter()
-        .filter(|a| a.device.driver_kind == win_sys::driver::DriverKind::WinUsb && !a.device.device_path.is_empty())
+        .filter(|a| match a.device.driver_kind {
+            DriverKind::WinUsb => !a.device.device_path.is_empty(),
+            // Through the driver's own device interface
+            DriverKind::OwnDriver => own_driver,
+            _ => false,
+        })
         .filter(|a| !asked.contains(&place_key(&a.device.instance_id)))
         .filter(|a| !busy.iter().any(|b| b.eq_ignore_ascii_case(&a.device.instance_id)))
         .filter(|a| {
@@ -1094,7 +1211,12 @@ pub fn read_free_addresses(dir: &Path, present: &[Adapter], busy: &[String]) {
     };
     for a in free {
         let (vid, pid) = (a.device.vid, a.device.pid);
-        match win_sys::usb_adapters::read_bd_addr(&a.device.device_path, ADDRESS_ANSWER) {
+        let read = if a.device.driver_kind == DriverKind::OwnDriver {
+            hci_transport::usb_link::probe::read_bd_addr_own_driver(&a.device.instance_id, ADDRESS_ANSWER)
+        } else {
+            win_sys::usb_adapters::read_bd_addr(&a.device.device_path, ADDRESS_ANSWER)
+        };
+        match read {
             Ok(address) => {
                 // Never the address itself: logs are sent to others
                 tracing::info!("adapter: {vid:04X}:{pid:04X} is not in use, its address was read");
@@ -1355,6 +1477,78 @@ mod tests {
     }
 
     #[test]
+    fn the_link_follows_what_each_adapter_is_bound_to() {
+        let adapter = |pid: u16, kind: DriverKind| Adapter {
+            device: UsbDevice { driver_kind: kind, ..device(0x0BDA, pid, None) },
+            realtek_pid: None,
+            vendor: ChipVendor::Realtek,
+            display_name: String::new(),
+            from_driver: None,
+        };
+        let winusb = adapter(0x8771, DriverKind::WinUsb);
+        let own = adapter(0xA728, DriverKind::OwnDriver);
+        let windows = adapter(0xB85B, DriverKind::Bluetooth);
+        // Usable: WinUSB always, the own driver only while it is on
+        assert!(usable(&winusb, false) && usable(&winusb, true));
+        assert!(!usable(&own, false) && usable(&own, true));
+        assert!(!usable(&windows, true));
+        assert_eq!(link_of(DriverKind::OwnDriver), LinkMethod::Driver);
+        assert_eq!(link_of(DriverKind::WinUsb), LinkMethod::WinUsb);
+        // The chosen adapter's link; none chosen: WinUSB first, as before
+        // the own driver existed
+        assert_eq!(pick_link(Some(&own), &[&winusb, &own]), LinkMethod::Driver);
+        assert_eq!(pick_link(Some(&winusb), &[&winusb, &own]), LinkMethod::WinUsb);
+        assert_eq!(pick_link(None, &[&own, &winusb]), LinkMethod::WinUsb);
+        assert_eq!(pick_link(None, &[&own]), LinkMethod::Driver);
+        // Nothing usable: WinUSB, whose open then says why
+        assert_eq!(pick_link(None, &[]), LinkMethod::WinUsb);
+    }
+
+    #[test]
+    fn the_shared_radio_takes_the_link_of_its_adapter() {
+        let adapter = |pid: u16, kind: DriverKind| Adapter {
+            device: UsbDevice { driver_kind: kind, ..device(0x8087, pid, None) },
+            realtek_pid: None,
+            vendor: ChipVendor::Intel,
+            display_name: String::new(),
+            from_driver: None,
+        };
+        let winusb = adapter(0x0033, DriverKind::WinUsb);
+        let own = adapter(0x0033, DriverKind::OwnDriver);
+        let other_own = adapter(0x0026, DriverKind::OwnDriver);
+        let windows = adapter(0x0033, DriverKind::Bluetooth);
+        let link = |present: &[&Adapter], own_driver| {
+            let present: Vec<Adapter> = present.iter().map(|a| (*a).clone()).collect();
+            shared_radio_link_in("8087:0033", &present, own_driver)
+        };
+        // On WinUSB: WinUSB, whether the own driver is on or not
+        assert_eq!(link(&[&winusb], false), Some(LinkMethod::WinUsb));
+        assert_eq!(link(&[&winusb], true), Some(LinkMethod::WinUsb));
+        // On the own driver: shared through it while it is on; while it is
+        // off, the stack runs without sharing
+        assert_eq!(link(&[&own], true), Some(LinkMethod::Driver));
+        assert_eq!(link(&[&own], false), None);
+        // Both of one model: WinUSB first; one in use: the free one
+        assert_eq!(link(&[&own, &winusb], true), Some(LinkMethod::WinUsb));
+        assert_eq!(link(&[&own, &winusb], false), Some(LinkMethod::WinUsb));
+        let busy = Adapter {
+            device: UsbDevice { probe: Some(Err("open failed (error 5)".into())), ..winusb.device.clone() },
+            ..winusb.clone()
+        };
+        assert!(busy.device.in_use());
+        assert_eq!(link(&[&busy, &own], true), Some(LinkMethod::Driver));
+        // Another model on the own driver, or the adapter on Windows'
+        // driver or unplugged: WinUSB, whose open then says why
+        assert_eq!(link(&[&other_own], false), Some(LinkMethod::WinUsb));
+        assert_eq!(link(&[&windows], true), Some(LinkMethod::WinUsb));
+        assert_eq!(link(&[], true), Some(LinkMethod::WinUsb));
+        // The setting's USB IDs, with spaces around them
+        let present = [own.clone()];
+        assert_eq!(shared_radio_link_in(" 8087:0033 ", &present, true), Some(LinkMethod::Driver));
+        assert_eq!(shared_radio_link_in("8087:0033", &present, false), None);
+    }
+
+    #[test]
     fn an_adapter_named_on_the_command_line_is_found() {
         let adapter = |d: UsbDevice, vendor| Adapter {
             device: d,
@@ -1540,7 +1734,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bluecaster-caps-read-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let present = adapters(false, true);
-        read_free_addresses(&dir, &present, &[]);
+        read_free_addresses(&dir, &present, &[], false);
         let known = Known::load(&dir);
         for a in &present {
             let r = known.of(a.device.vid, a.device.pid, &a.device.instance_id, true);

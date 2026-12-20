@@ -4,7 +4,7 @@
 //! bug report's text; also Home's entry state and headset chip, and the
 //! main window's indicators (capture running, crash, notes, device pill).
 
-use ipc::{AdapterInfo, CodecStop, CodecStopKind, CrashReport, DriverKind, LinkSample, Msg, Profile, Snapshot};
+use ipc::{AdapterInfo, CodecStop, CodecStopKind, CrashReport, LinkSample, Msg, Profile, Snapshot};
 use ipc::{NoiseMode, RepairAction, SourceInfo, StreamInfo, StreamState, StreamStatus};
 
 use crate::codecdetails::live_bitpool;
@@ -654,7 +654,8 @@ pub fn pill_added<'a>(snap: &'a Snapshot, entry: Option<&AudioEntry>) -> Option<
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FixAction {
     /// The adapter is not on WinUSB: assign it (the dialog says what it does)
-    AssignWinusb(Box<AdapterInfo>),
+    /// With the method the assignment uses (crate::view::adapter::assign_method)
+    AssignWinusb(Box<AdapterInfo>, ipc::BindingMethod),
     /// The Adapter screen
     Adapter,
     /// The Adapter screen's firmware section
@@ -686,7 +687,7 @@ impl FixAction {
     /// The button's text
     pub fn label(&self) -> String {
         t(match self {
-            FixAction::AssignWinusb(_) => "ui.adapter.assign_winusb",
+            FixAction::AssignWinusb(_, method) => crate::view::adapter::assign_label(*method),
             FixAction::Adapter => "ui.nav.adapter",
             FixAction::AdapterFirmware => "ui.home.firmware_fix",
             FixAction::FirmwarePage(_) => "firmware.open_download_page",
@@ -729,7 +730,7 @@ const PROFILE_KEYS: [&str; 10] = [
 
 /// The adapter BlueCaster would use but cannot: not on WinUSB
 pub fn adapter_needing_driver(snap: &Snapshot) -> Option<&AdapterInfo> {
-    snap.adapter.adapters.iter().find(|a| a.driver != DriverKind::Winusb)
+    snap.adapter.adapters.iter().find(|a| !a.driver.usable())
 }
 
 /// The adapters' drivers, to tell when one changed: a kept request error
@@ -747,7 +748,9 @@ pub fn fix_for(snap: &Snapshot, code: Option<&str>, key: &str) -> FixAction {
         || key == "firmware.auto_no_adapter"
     {
         return match adapter_needing_driver(snap) {
-            Some(a) => FixAction::AssignWinusb(Box::new(a.clone())),
+            Some(a) => {
+                FixAction::AssignWinusb(Box::new(a.clone()), crate::view::adapter::assign_method(Some(&snap.settings)))
+            }
             None => FixAction::Adapter,
         };
     }
@@ -820,7 +823,7 @@ fn adapter_fix(snap: &Snapshot, key: &str) -> Option<FixAction> {
     // The stack found WinUSB not in effect yet while Device Manager shows
     // nothing (issue #81): the adapter on WinUSB gets the restart
     if key == "error.adapter_restart_pending"
-        && let Some(a) = adapters.iter().find(|a| a.driver == DriverKind::Winusb)
+        && let Some(a) = adapters.iter().find(|a| a.driver.usable())
     {
         return Some(repair(a, RepairAction::Restart));
     }
@@ -933,7 +936,7 @@ pub fn is_app_fault(key: &str, code: Option<&str>) -> bool {
 pub fn bug_report_for(snap: &Snapshot, info: &str, extra: BugReport) -> String {
     let profile = current_profile(snap);
     let adapters = &snap.adapter.adapters;
-    let adapter = adapters.iter().find(|a| a.driver == DriverKind::Winusb).or(adapters.first());
+    let adapter = adapters.iter().find(|a| a.driver.usable()).or(adapters.first());
     bug_report_url(&BugReport {
         version: snap.update.current_version.clone(),
         info: info.to_owned(),

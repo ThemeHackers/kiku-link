@@ -827,6 +827,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         le_fast_realign: s.le_fast_realign,
         auto_codec: s.auto_codec,
         hid_host: s.hid_host,
+        own_driver: s.own_driver,
     }
 }
 
@@ -1153,6 +1154,9 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     // (issue #413). Developer mode off turns them off for good, so that
     // turning it on again later does not bring them back unasked.
     c.hid_host = base.hid_host && s.hid_host && c.debug_mode;
+    // BlueCaster's own driver for adapter.assign: as the HID host, only
+    // adapter.own_driver_enable turns it on, developer mode off for good
+    c.own_driver = base.own_driver && s.own_driver && c.debug_mode;
     c
 }
 
@@ -1239,7 +1243,7 @@ fn vendor_note(vendor: ChipVendor, vid: u16, pid: u16) -> Option<Msg> {
 /// LE Audio of the adapter BlueCaster uses (AdapterState::le_audio): the
 /// running stack's, else what a stack found out on the first WinUSB adapter
 fn le_audio_now(running: Option<bool>, adapters: &[AdapterInfo]) -> Option<bool> {
-    running.or_else(|| adapters.iter().find(|a| a.driver == DriverKind::Winusb).and_then(|a| a.le_audio))
+    running.or_else(|| adapters.iter().find(|a| a.driver.usable()).and_then(|a| a.le_audio))
 }
 
 /// The adapter in use (AdapterState::active) from its entry in the list:
@@ -1252,7 +1256,7 @@ fn active_adapter(vid: u16, pid: u16, instance: Option<&str>, adapters: &[Adapte
         .iter()
         .filter(same)
         .find(|a| instance.is_some_and(|i| a.instance_id.eq_ignore_ascii_case(i)))
-        .or_else(|| adapters.iter().filter(same).find(|a| a.driver == DriverKind::Winusb))
+        .or_else(|| adapters.iter().filter(same).find(|a| a.driver.usable()))
         .or_else(|| adapters.iter().find(same));
     let realtek_driver_chip = || bt_host::realtek_btnic::adapter_chip(vid, pid).map(|(chip, _)| chip.to_owned());
     match listed {
@@ -1313,7 +1317,7 @@ fn windows_paired() -> Vec<String> {
 /// Not the virtual controller of Adapter > Share with Windows: that radio
 /// is BlueCaster's own adapter.
 fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
-    if !adapters.iter().any(|a| a.driver == DriverKind::Winusb) {
+    if !adapters.iter().any(|a| a.driver.usable()) {
         return None;
     }
     let radio = win_sys::bt_radios::radios()
@@ -1330,8 +1334,7 @@ fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
 /// The WinUSB adapters that share a USB hub with a 2.4 GHz receiver
 /// (AdapterState::near_receiver)
 fn near_receiver(adapters: &[AdapterInfo]) -> Vec<String> {
-    let winusb: Vec<String> =
-        adapters.iter().filter(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone()).collect();
+    let winusb: Vec<String> = adapters.iter().filter(|a| a.driver.usable()).map(|a| a.instance_id.clone()).collect();
     bluecaster_core::environment::adapters_near_receiver(&winusb)
 }
 
@@ -1370,12 +1373,13 @@ fn adapter_health(
     d: &win_sys::usb_adapters::UsbDevice,
     radios: &[win_sys::bt_radios::WindowsRadio],
     packages: Option<&ipc::AdapterDriverPackages>,
+    own_driver: bool,
 ) -> Option<ipc::AdapterHealth> {
     use bluecaster_core::adapter_health::Facts;
     let id = d.instance_id.as_str();
     // A restore that Zadig's package undid: until the package is gone or
     // the adapter is off WinUSB
-    let on_winusb = d.driver_kind == win_sys::driver::DriverKind::WinUsb;
+    let on_winusb = d.driver_kind.is_bluecaster();
     let generated = packages.is_some_and(|p| !p.generated.is_empty());
     if crate::driver::restore_left(id) && !(on_winusb && generated) && packages.is_some() {
         crate::driver::set_restore_left(id, false);
@@ -1391,9 +1395,9 @@ fn adapter_health(
         claim_failed,
         repair_failed: memo.is_some(),
         generated_left: crate::driver::restore_left(id) && generated,
-        ..Facts::of(d)
+        ..Facts::of(d, own_driver)
     };
-    let (health, over) = with_memo(memo, &facts, d.driver_kind == win_sys::driver::DriverKind::WinUsb);
+    let (health, over) = with_memo(memo, &facts, d.driver_kind.is_bluecaster());
     if over {
         crate::driver::forget_repair(id);
     }
@@ -1436,11 +1440,14 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[Stri
     let packages: Vec<Option<ipc::AdapterDriverPackages>> =
         adapters.iter().map(|a| crate::driver::driver_packages(config_dir, &a.device)).collect();
     // What keeps each adapter from working, before `radios` is taken apart
-    let health: Vec<Option<ipc::AdapterHealth>> =
-        adapters.iter().zip(&packages).map(|(a, p)| adapter_health(&a.device, &radios, p.as_ref())).collect();
+    let health: Vec<Option<ipc::AdapterHealth>> = adapters
+        .iter()
+        .zip(&packages)
+        .map(|(a, p)| adapter_health(&a.device, &radios, p.as_ref(), settings.own_driver()))
+        .collect();
     // An adapter nothing has open tells its address itself (issue #786)
     if let Some(busy) = busy {
-        bluecaster_core::adapter::read_free_addresses(config_dir, &adapters, busy);
+        bluecaster_core::adapter::read_free_addresses(config_dir, &adapters, busy, settings.own_driver());
     }
     // Two of one model: the address an earlier version kept per VID:PID
     // is not known to be either's
@@ -1505,6 +1512,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[Stri
             };
             let driver = match a.device.driver_kind {
                 win_sys::driver::DriverKind::WinUsb => DriverKind::Winusb,
+                win_sys::driver::DriverKind::OwnDriver => DriverKind::OwnDriver,
                 win_sys::driver::DriverKind::Bluetooth => DriverKind::Bluetooth,
                 win_sys::driver::DriverKind::Other => DriverKind::Other,
                 win_sys::driver::DriverKind::None => DriverKind::None,
@@ -1584,7 +1592,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[Stri
                 // The running firmware's: on WinUSB BlueCaster's own read
                 // (issue #427: the firmware it loaded, not Windows' driver's)
                 bt_version: bluecaster_core::adapter::shown_hci_version(
-                    driver == DriverKind::Winusb,
+                    driver.usable(),
                     radio.as_ref().and_then(|r| r.hci_version),
                     remembered.hci_version,
                     remembered.windows_hci_version,
@@ -1609,7 +1617,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[Stri
     let hung = unreadable > 0
         && bluecaster_core::adapter::hung_adapter(
             unreadable,
-            list.iter().any(|a| a.driver == DriverKind::Winusb),
+            list.iter().any(|a| a.driver.usable()),
             bluecaster_core::adapter::used_before(config_dir),
         );
     (list, hung)
@@ -4486,6 +4494,18 @@ impl CoreState {
 
     /// hid.enable (after the confirmation) and hid.disable: the setting
     /// saved and applied as settings.set does
+    /// adapter.own_driver_enable (after the confirmation): the setting saved
+    /// and applied as settings.set does
+    fn set_own_driver(&self, on: bool) -> Result<Value, ErrorInfo> {
+        let _tx = self.service.settings_tx();
+        let mut s = self.service.settings();
+        if s.own_driver != on {
+            s.own_driver = on;
+            self.save_settings(s)?;
+        }
+        Ok(Value::Null)
+    }
+
     fn set_hid_host(&self, on: bool) -> Result<Value, ErrorInfo> {
         let _tx = self.service.settings_tx();
         let mut s = self.service.settings();
@@ -6990,8 +7010,19 @@ impl CoreState {
                 .await
             }
             Method::AdapterList => blocking(Box::new(|me| Ok(json(&me.refresh_adapters())))).await,
+            // The older name of adapter.assign with WinUSB, kept for clients
             Method::AdapterAssignWinusb { instance_id } => {
-                blocking(Box::new(move |me| crate::driver::assign(me, &instance_id))).await
+                blocking(Box::new(move |me| crate::driver::assign(me, &instance_id, ipc::BindingMethod::Winusb))).await
+            }
+            Method::AdapterAssign { instance_id, method } => {
+                blocking(Box::new(move |me| crate::driver::assign(me, &instance_id, method))).await
+            }
+            Method::AdapterOwnDriverEnable { risk_understood } => {
+                developer(self)?;
+                if !risk_understood {
+                    return Err(err("adapter.own_driver_not_confirmed", "error.own_driver_not_confirmed"));
+                }
+                blocking(Box::new(|me| me.set_own_driver(true))).await
             }
             Method::AdapterRestoreDriver { instance_id, remove_packages } => {
                 let packages = remove_packages.unwrap_or_default();
@@ -8104,7 +8135,7 @@ mod tests {
         let packages = bt_host::driver_package::this_pc_within(std::time::Duration::from_secs(60));
         let (list, _) = adapter_infos(&dir, &CoreSettings::default(), None);
         let adapters = bluecaster_core::adapter::adapters(false, true);
-        let in_use = list.iter().find(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone());
+        let in_use = list.iter().find(|a| a.driver.usable()).map(|a| a.instance_id.clone());
         let env = bluecaster_core::environment::gather(&bluecaster_core::environment::Context {
             in_use,
             filter: true,
@@ -10510,6 +10541,25 @@ mod tests {
 
     /// settings.set can turn keyboards and mice off, never on; developer
     /// mode off turns them off for good (issue #413)
+    #[test]
+    fn settings_set_never_turns_the_own_driver_on() {
+        let off = CoreSettings { debug_mode: true, own_driver: false, ..CoreSettings::default() };
+        let mut ui = to_ipc_settings(&off);
+        ui.own_driver = true;
+        assert!(!merge_settings(&off, &ui).own_driver);
+        // Accepted (adapter.own_driver_enable): settings.set keeps it, or turns it off
+        let on = CoreSettings { debug_mode: true, own_driver: true, ..CoreSettings::default() };
+        let mut ui = to_ipc_settings(&on);
+        assert!(merge_settings(&on, &ui).own_driver);
+        ui.own_driver = false;
+        assert!(!merge_settings(&on, &ui).own_driver);
+        // Developer mode off turns it off for good
+        let mut ui = to_ipc_settings(&on);
+        ui.developer_mode = false;
+        let merged = merge_settings(&on, &ui);
+        assert!(!merged.own_driver && !merged.own_driver());
+    }
+
     #[test]
     fn settings_set_never_turns_the_hid_host_on() {
         let off = CoreSettings { debug_mode: true, hid_host: false, ..CoreSettings::default() };

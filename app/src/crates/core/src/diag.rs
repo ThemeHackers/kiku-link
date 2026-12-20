@@ -1379,6 +1379,7 @@ pub fn driver_name(kind: win_sys::driver::DriverKind, service: &str) -> String {
     use win_sys::driver::DriverKind;
     match kind {
         DriverKind::WinUsb => "WinUSB driver".to_string(),
+        DriverKind::OwnDriver => "BlueCaster's driver".to_string(),
         DriverKind::Bluetooth | DriverKind::Other if service.is_empty() => "original driver".to_string(),
         DriverKind::Bluetooth | DriverKind::Other => format!("original driver ({service})"),
         DriverKind::None => "no driver".to_string(),
@@ -1470,7 +1471,7 @@ pub fn adapter_line(a: &crate::adapter::Adapter, packages: Option<&bt_host::driv
         let _ = write!(s, ", {e}");
     }
     let info = &d.driver;
-    if d.driver_kind != DriverKind::WinUsb && !info.inf_name.is_empty() {
+    if !d.driver_kind.is_bluecaster() && !info.inf_name.is_empty() {
         // The INF's file name only (Windows may give a path)
         let inf = info.inf_name.rsplit(['\\', '/']).next().unwrap_or_default();
         let _ = write!(s, "; driver {inf}");
@@ -1491,15 +1492,9 @@ pub fn adapter_line(a: &crate::adapter::Adapter, packages: Option<&bt_host::driv
     // What the packages and filters mean (crate::driver_packages): which
     // present device runs on a generated package is not read here
     let facts = packages.map(|index| {
-        crate::driver_packages::driver_packages(
-            index,
-            d.vid,
-            d.pid,
-            info,
-            d.driver_kind == DriverKind::WinUsb,
-            None,
-            |_| Vec::new(),
-        )
+        crate::driver_packages::driver_packages(index, d.vid, d.pid, info, d.driver_kind.is_bluecaster(), None, |_| {
+            Vec::new()
+        })
     });
     let generated: Vec<String> =
         facts.iter().flat_map(|f| f.generated.iter().map(|g| g.published.to_ascii_lowercase())).collect();
@@ -2107,6 +2102,7 @@ mod tests {
     fn driver_in_the_adapters_screens_two_names() {
         use win_sys::driver::DriverKind;
         assert_eq!(driver_name(DriverKind::WinUsb, "WINUSB"), "WinUSB driver");
+        assert_eq!(driver_name(DriverKind::OwnDriver, "BlueCasterUsb"), "BlueCaster's driver");
         assert_eq!(driver_name(DriverKind::Bluetooth, "BTHUSB"), "original driver (BTHUSB)");
         // A vendor's own driver is the original one too
         assert_eq!(driver_name(DriverKind::Other, "mtkbtfilterx"), "original driver (mtkbtfilterx)");

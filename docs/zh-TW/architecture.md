@@ -23,6 +23,7 @@ BlueCaster 不需要核心模式驅動程式，就能讓 Windows 使用高音質
 - **編解碼器**：LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ 與 SBC，以及透過 LE Audio 的 LC3（實驗性）。
 - **Windows 本身的藍牙堆疊**：在 A2DP 上只支援 SBC、傳統 aptX 與 AAC（僅限 Windows 11）。其他編解碼器由 BlueCaster 加入。
 - **傳輸**：**BTstack + WinUSB**。所有程式碼都在使用者模式下執行，因此不需要驅動程式簽章。
+  - BlueCaster 自有的介面卡驅動程式正在開發中，將作為開發人員模式下的實驗性選項提供。詳情請參閱[開發人員筆記](../driver-method-dev)。
 - **語言**：BlueCaster 2.0 以 Rust 撰寫。
   - 無法取代的 C 程式庫（BTstack 與各編解碼器的編碼器）從原始碼編譯，並透過小型 FFI crate 呼叫。
   - 其餘部分（包括 SBC 編碼器）全都是 Rust。

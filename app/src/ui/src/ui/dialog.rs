@@ -20,8 +20,8 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncWindowContext, Entity, FontWeight, Global, IntoElement, ParentElement as _,
-    Pixels, SharedString, Styled as _, Task, Window, WindowId, div, px,
+    AnyElement, App, AppContext as _, AsyncWindowContext, Entity, FocusHandle, FontWeight, Global, IntoElement,
+    ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, WindowId, div, px,
 };
 use ui_model::i18n::t;
 
@@ -65,6 +65,9 @@ pub struct Question {
     pub extra: Option<Extra>,
     /// Runs when Cancel, Escape, the backdrop or the close control close it
     pub on_cancel: Option<Action>,
+    /// Cancel's focus: the caller focuses it once the dialog is open, so
+    /// that Enter cancels (a question whose confirmation is dangerous)
+    pub cancel_focus: Option<FocusHandle>,
 }
 
 impl Question {
@@ -81,7 +84,13 @@ impl Question {
             confirm_disabled: false,
             extra: None,
             on_cancel: None,
+            cancel_focus: None,
         }
+    }
+
+    pub fn cancel_focus(mut self, handle: FocusHandle) -> Self {
+        self.cancel_focus = Some(handle);
+        self
     }
 
     pub fn subtitle(mut self, text: impl Into<SharedString>) -> Self {
@@ -265,9 +274,13 @@ pub fn show(
         let Some(label) = q.confirm.clone() else { return dialog };
         let mut footer = DialogFooter::new().child({
             let cancel = cancel.clone();
-            button("dialog-cancel", q.cancel.clone(), ButtonKind::Default)
+            let b = button("dialog-cancel", q.cancel.clone(), ButtonKind::Default)
                 .disabled(busy)
-                .on_click(move |_, window, cx| cancel(window, cx))
+                .on_click(move |_, window, cx| cancel(window, cx));
+            match &q.cancel_focus {
+                Some(f) => b.track_focus(f),
+                None => b,
+            }
         });
         // With the extra button, busy is the extra's work
         if let Some(x) = q.extra.clone() {

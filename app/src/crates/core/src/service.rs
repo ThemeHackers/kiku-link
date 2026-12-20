@@ -1308,7 +1308,12 @@ impl Inner {
         let s = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let le_in_use = self.le_wanted() || self.asha_wanted() || s.hid_host();
         match s.shared_radio() {
-            Some((adapter, _)) if !le_in_use => adapter,
+            Some((adapter, _))
+                if !le_in_use
+                    && crate::adapter::shared_radio_link(&adapter, s.adapter_filter_on(), s.own_driver()).is_some() =>
+            {
+                adapter
+            }
             _ => self.wanted_adapter(),
         }
     }
@@ -1328,7 +1333,8 @@ impl Inner {
     /// when none is chosen and none was opened yet, or with a virtual
     /// controller)
     pub(crate) fn wanted_adapter_present(&self) -> bool {
-        self.opts.hci_tcp.is_some() || crate::adapter::chosen_present(&self.broadcast_adapter(), self.adapter_filter())
+        self.opts.hci_tcp.is_some()
+            || crate::adapter::chosen_present(&self.broadcast_adapter(), self.adapter_filter(), self.own_driver())
     }
 
     /// The Auracast adapter is set and not there: a broadcast would go on
@@ -1341,12 +1347,18 @@ impl Inner {
             let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
             if s.debug_mode { s.auracast_adapter_id.trim().to_string() } else { String::new() }
         };
-        !id.is_empty() && !crate::adapter::chosen_present(&id, self.adapter_filter())
+        !id.is_empty() && !crate::adapter::chosen_present(&id, self.adapter_filter(), self.own_driver())
     }
 
     /// Settings::adapter_filter as it applies (outside developer mode: on)
     fn adapter_filter(&self) -> bool {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter_on()
+    }
+
+    /// Settings::own_driver as it applies: adapters on BlueCaster's own
+    /// driver count only while it is on (developer mode)
+    fn own_driver(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).own_driver()
     }
 
     /// The broadcast's stack is up: the adapter it opened is the one a
@@ -1402,12 +1414,22 @@ impl Inner {
         }
         let le_in_use = le_on || asha_on || s.hid_host();
         let sharing = s.shared_radio().filter(|_| shared_radio && !le_in_use);
+        // The shared radio reaches its adapter through the link it is bound
+        // to; one on BlueCaster's own driver while that is off runs without
+        // sharing
+        let sharing = sharing.and_then(|(adapter, peers)| {
+            let link = crate::adapter::shared_radio_link(&adapter, s.adapter_filter_on(), s.own_driver());
+            if link.is_none() {
+                tracing::warn!("shared radio: skipped, its adapter is on BlueCaster's own driver, which is off");
+            }
+            link.map(|link| (adapter, peers, link))
+        });
         if shared_radio && sharing.is_none() && s.shared_radio().is_some() && le_in_use {
             tracing::info!("shared radio: skipped while LE Audio, hearing aids or keyboards and mice are on");
         }
         let transport = match (&self.opts.hci_tcp, sharing) {
             (Some(addr), _) => TransportConfig::Tcp(addr.clone()),
-            (None, Some((adapter, peers))) => TransportConfig::SharedRadio { adapter, peers },
+            (None, Some((adapter, peers, link))) => TransportConfig::SharedRadio { adapter, peers, link },
             // bt-host adds the adapters it knows to `known`; never the A2DP
             // sink tool's own adapter (developer mode)
             (None, None) => {
@@ -1532,7 +1554,10 @@ impl Inner {
     /// Why the USB adapter did not open (crate::adapter_health)
     fn start_diagnosis(&self) -> Option<Msg> {
         let failure = hci_transport::usb::last_open_failure()?;
-        let filter = self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter_on();
+        let (filter, own_driver) = {
+            let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
+            (s.adapter_filter_on(), s.own_driver())
+        };
         let adapters = crate::adapter::adapters(false, filter);
         let radios = win_sys::bt_radios::radios();
         let listed: Vec<crate::adapter_health::Listed> = adapters
@@ -1543,7 +1568,7 @@ impl Inner {
                     instance_id: id,
                     facts: crate::adapter_health::Facts {
                         other_radio: radios.iter().any(|r| !r.on_device(id)),
-                        ..crate::adapter_health::Facts::of(&a.device)
+                        ..crate::adapter_health::Facts::of(&a.device, own_driver)
                     },
                 }
             })
@@ -1913,6 +1938,8 @@ impl Inner {
         }
         let mut c = self.host_config(false, false, false);
         if let (TransportConfig::Usb(sel), Some(id)) = (&mut c.transport, instance_id) {
+            // The link of this adapter, not of the one configure chose
+            sel.link = crate::adapter::link_for_instance(&id, self.adapter_filter(), self.own_driver());
             sel.instance_id = Some(id);
             sel.vid_pid = None;
             sel.preferred = None;
@@ -3234,7 +3261,7 @@ impl Service {
             );
             return None;
         }
-        if !crate::adapter::chosen_present(&id, self.inner.adapter_filter()) {
+        if !crate::adapter::chosen_present(&id, self.inner.adapter_filter(), self.inner.own_driver()) {
             tracing::warn!("Auracast assistant: its adapter is not connected, the assistants run on the broadcast's");
             return None;
         }
@@ -4068,7 +4095,11 @@ impl Service {
     pub fn adapter_available(&self) -> bool {
         self.host().is_some()
             || self.inner.opts.hci_tcp.is_some()
-            || crate::adapter::free_winusb_present(&self.inner.adapter_to_open(), self.inner.adapter_filter())
+            || crate::adapter::free_winusb_present(
+                &self.inner.adapter_to_open(),
+                self.inner.adapter_filter(),
+                self.inner.own_driver(),
+            )
     }
 
     /// Starts the stack while nothing streams or scans, so that saved
@@ -4082,7 +4113,11 @@ impl Service {
         let had_host = self.host().is_some();
         if !had_host
             && self.inner.opts.hci_tcp.is_none()
-            && !crate::adapter::free_winusb_present(&self.inner.adapter_to_open(), self.inner.adapter_filter())
+            && !crate::adapter::free_winusb_present(
+                &self.inner.adapter_to_open(),
+                self.inner.adapter_filter(),
+                self.inner.own_driver(),
+            )
         {
             return IdleListen::NoAdapter;
         }

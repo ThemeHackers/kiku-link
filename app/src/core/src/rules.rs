@@ -280,6 +280,9 @@ mod tests {
             Method::DeviceImportWindowsPairings { adapter: addr(), addresses: None },
             Method::DevCompareWindowsKeys { adapter: addr() },
             Method::AdapterAssignWinusb { instance_id: "x".into() },
+            Method::AdapterAssign { instance_id: "x".into(), method: ipc::BindingMethod::Winusb },
+            Method::AdapterAssign { instance_id: "x".into(), method: ipc::BindingMethod::Driver },
+            Method::AdapterOwnDriverEnable { risk_understood: true },
             Method::AdapterRestoreDriver { instance_id: "x".into(), remove_packages: None },
             Method::AdapterRepair {
                 instance_id: "x".into(),

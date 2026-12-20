@@ -38,6 +38,7 @@ impl RecordFacts {
             && !self.inf_name.is_empty()
             && self.inf_present
             && !self.service.eq_ignore_ascii_case("WinUSB")
+            && !self.service.eq_ignore_ascii_case(win_sys::driver::OWN_DRIVER_SERVICE)
     }
 
     /// From an assignment record's JSON (the helper's `assign` result);
@@ -224,7 +225,7 @@ pub fn restore_problem(outlook: Option<RestoreOutlook>, r: &RestoreResult) -> Op
         }
         // Back in Windows, on another driver than the record's: the
         // prediction knew its package had gone
-        5 if r.kind.as_deref().is_some_and(|k| k != "winusb" && k != "none")
+        5 if r.kind.as_deref().is_some_and(|k| k != "winusb" && k != "own_driver" && k != "none")
             && matches!(outlook, Some(RestoreOutlook::Vendor | RestoreOutlook::Windows)) =>
         {
             problem("adapter.restore_other_driver", "error.driver_restore_other_driver", Vec::new())

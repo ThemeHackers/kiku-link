@@ -1,0 +1,80 @@
+;
+; bluecasterusb.inx: BlueCaster's USB pass-through driver (KMDF)
+;
+; NEVER INSTALLED OR TESTED: written without the WDK (see README.md).
+;
+; The .inx goes through stampinf (DriverVer, $ARCH$, $KMDFVERSION$) when the
+; package is built. The model matches no real device on purpose: the app's
+; binder installs this driver on the one adapter the user picks, the way it
+; installs winusb.inf today (README.md, "Binding").
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = USBDevice
+ClassGuid   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider    = %ProviderName%
+CatalogFile = bluecasterusb.cat
+DriverVer   =
+PnpLockdown = 1
+
+[DestinationDirs]
+; Run from the driver store
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+bluecasterusb.sys = 1,,
+
+; ---- Models ----
+
+[Manufacturer]
+%ProviderName% = BlueCaster, NT$ARCH$.10.0...19041
+
+[BlueCaster.NT$ARCH$.10.0...19041]
+; No adapter reports this ID: Windows never picks the driver on its own.
+; The binder selects this model for a chosen device instance.
+%DeviceDesc% = BlueCasterUsb_Install, USB\BLUECASTER_USB_PASSTHROUGH
+
+[ControlFlags]
+; Not offered in Device Manager's "Let me pick" list; the binder sets
+; DI_FLAGSEX_ALLOWEXCLUDEDDRVS
+ExcludeFromSelect = *
+
+; ---- Install ----
+
+[BlueCasterUsb_Install.NT]
+CopyFiles = BlueCasterUsb_CopyFiles
+
+[BlueCasterUsb_CopyFiles]
+bluecasterusb.sys
+
+[BlueCasterUsb_Install.NT.HW]
+; Nothing: the device interface is registered by the driver itself
+; (driver_proto::INTERFACE_GUID)
+
+[BlueCasterUsb_Install.NT.Services]
+AddService = BlueCasterUsb, 0x00000002, BlueCasterUsb_Service
+
+[BlueCasterUsb_Service]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1               ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\bluecasterusb.sys
+
+; ---- KMDF (in-box framework, no coinstaller) ----
+
+[BlueCasterUsb_Install.NT.Wdf]
+KmdfService = BlueCasterUsb, BlueCasterUsb_WdfSection
+
+[BlueCasterUsb_WdfSection]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+ProviderName = "BlueCaster"
+DiskName     = "BlueCaster USB Driver Disk"
+DeviceDesc   = "BlueCaster USB Bluetooth adapter"
+ServiceDesc  = "BlueCaster USB pass-through driver"
