@@ -129,9 +129,7 @@ fn tool() -> std::sync::MutexGuard<'static, Option<Handle>> {
 
 /// gaia.watch: starts the session, or keeps it
 pub fn watch(state: &Arc<CoreState>) -> Result<(), ErrorInfo> {
-    if !state.service.settings().gaia() {
-        return Err(err("gaia.not_ready", "ipc.error.gaia_not_ready"));
-    }
+    gaia_on(state)?;
     let mut g = tool();
     if let Some(h) = g.as_ref().filter(|h| h.running.load(Ordering::Acquire)) {
         *h.last.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
@@ -166,9 +164,9 @@ fn send(cmd: Cmd) -> Result<(), ErrorInfo> {
     h.tx.send(cmd).map_err(|_| err("gaia.not_ready", "ipc.error.gaia_not_ready"))
 }
 
-/// The setters are Open to non-elevated clients in service mode (ipc::access),
-/// so each call checks again that developer mode and the GAIA feature are on:
-/// no setter runs after an administrator turned them off
+/// gaia.watch and the setters are Open to non-elevated clients in service
+/// mode (ipc::access), so each call checks again that developer mode and the
+/// GAIA feature are on: none runs after an administrator turned them off
 fn gaia_on(state: &CoreState) -> Result<(), ErrorInfo> {
     if state.service.settings().gaia() { Ok(()) } else { Err(err("developer.off", "ipc.error.developer_only")) }
 }
@@ -1135,6 +1133,7 @@ mod tests {
         for (debug_mode, gaia_feature) in [(false, false), (false, true), (true, false)] {
             let s = state_with(debug_mode, gaia_feature);
             for r in [
+                watch(&s),
                 set_preset(&s, 0),
                 set_gains(&s, vec![0]),
                 set_user_preset(&s, 0),

@@ -8498,10 +8498,7 @@ impl CoreState {
             | Method::GattWrite { .. }
             | Method::GattSubscribe { .. }
             | Method::GattClose { .. } => Err(err("gatt.no_session", "ipc.error.gatt_no_session")),
-            Method::GaiaWatch => {
-                self.developer_only()?;
-                crate::gaia::watch(self).map(|()| Value::Null)
-            }
+            Method::GaiaWatch => crate::gaia::watch(self).map(|()| Value::Null),
             Method::GaiaSetPreset { preset } => crate::gaia::set_preset(self, preset).map(|()| Value::Null),
             Method::GaiaSetGains { gains } => crate::gaia::set_gains(self, gains).map(|()| Value::Null),
             Method::GaiaSetUserPreset { index } => crate::gaia::set_user_preset(self, index).map(|()| Value::Null),

@@ -4970,7 +4970,8 @@ pub enum Method {
     GattClose { session_id: u32 },
     /// Developer > Tools > GAIA is shown: starts its session with the
     /// headphones streamed to, and keeps it: a session not asked about for
-    /// 6 s ends (state `gaia` None) -> null
+    /// 6 s ends (state `gaia` None) -> null. Errors: developer.off (developer
+    /// mode or Features > GAIA off), gaia.not_ready.
     #[serde(rename = "gaia.watch")]
     GaiaWatch,
     /// Chooses one of GaiaState::presets (its id) -> null; the state shows
