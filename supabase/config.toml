@@ -16,3 +16,8 @@ verify_jwt = false
 # strict allowlist schema, scrubbed for PII, deduplicated, and rate-limited
 # server-side rather than authenticated with an end-user JWT.
 verify_jwt = false
+
+[functions.dashboard-auth]
+# Handles username/password login, refresh, and logout backed by Supabase Auth
+# (`auth.users` + `public.dashboard_admins`) with atomic Postgres rate limiting.
+verify_jwt = false
