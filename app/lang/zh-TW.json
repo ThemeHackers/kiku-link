@@ -2980,5 +2980,11 @@
   "island.vol_app_none": "無應用",
   "island.snap_top_center": "頂部置中",
   "island.snap_dock": "貼齊邊緣",
-  "island.media_open_video": "影片"
+  "island.media_open_video": "影片",
+  "settings.compat_data": "硬體相容性資料",
+  "settings.share_compat_data": "分享匿名相容性結果",
+  "settings.share_compat_data_hint": "傳送配接器 ID、裝置 OUI/型號與編解碼結果以改善支援（預設關閉）。",
+  "settings.share_compat_data_privacy": "絕不傳送完整 MAC 位址、配對金鑰、音訊、使用者名稱、檔案路徑或 API 金鑰。",
+  "settings.share_compat_data_service_update_hint": "背景服務版本過舊，請更新 KikuLink 後再啟用相容性回報。",
+  "settings.share_compat_data_core_update_hint": "KikuLink Core 版本過舊，請更新 KikuLink 後再啟用相容性回報。"
 }

@@ -457,6 +457,10 @@ disable_power_throttling: boolean,
  */
 ui_idle_exit_minutes: number, 
 /**
+ * Opt-in: share anonymous hardware & codec compatibility results
+ */
+share_compat_data: boolean, 
+/**
  * Developer mode: adapter.assign may use KikuLink's own driver
  * (experimental), in force while developer_mode is on. settings.set
  * can only turn it off; adapter.own_driver_enable turns it on, and

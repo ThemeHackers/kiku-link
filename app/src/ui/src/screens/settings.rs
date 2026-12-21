@@ -2010,6 +2010,32 @@ impl Settings {
             )
     }
 
+    fn compatibility_data(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let s = &snap.settings;
+        let supported = app::core(cx).read(cx).supports("compat_telemetry");
+        let hint = if supported {
+            t("settings.share_compat_data_hint")
+        } else if snap.service_mode {
+            t("settings.share_compat_data_service_update_hint")
+        } else {
+            t("settings.share_compat_data_core_update_hint")
+        };
+        ui::section(t("settings.compat_data"), None, cx)
+            .child(ui::toggle(
+                "share-compat-data",
+                t("settings.share_compat_data"),
+                Some(hint.into()),
+                s.share_compat_data,
+                !supported,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.share_compat_data = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::hint(t("settings.share_compat_data_privacy"), cx))
+    }
+
     fn ai_assistant(
         &mut self,
         s: &CoreSettings,
@@ -2505,7 +2531,7 @@ impl Render for Settings {
                 .child(self.sound_and_alerts(&snap.settings, cx))
                 .child(self.app_rules(&snap, cx)),
             Tab::Shortcuts => panel.child(self.shortcuts(&snap, cx)),
-            Tab::Updates => panel.child(self.updates(&snap, cx)),
+            Tab::Updates => panel.child(self.updates(&snap, cx)).child(self.compatibility_data(&snap, cx)),
             Tab::Advanced => panel.child(self.advanced(&snap, cx)).child(self.ai_assistant(&snap.settings, window, cx)),
         };
         ui::page("settings", t("settings.header"))

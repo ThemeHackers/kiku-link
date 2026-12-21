@@ -2980,5 +2980,11 @@
   "island.vol_app_none": "앱 없음",
   "island.snap_top_center": "상단 중앙",
   "island.snap_dock": "모서리 맞춤",
-  "island.media_open_video": "동영상"
+  "island.media_open_video": "동영상",
+  "settings.compat_data": "하드웨어 호환성 데이터",
+  "settings.share_compat_data": "익명 호환성 결과 공유",
+  "settings.share_compat_data_hint": "지원 개선을 위해 어댑터 ID, 기기 OUI/모델, 코덱 결과를 전송합니다 (기본 꺼짐).",
+  "settings.share_compat_data_privacy": "전체 MAC 주소, 페어링 키, 오디오, 사용자 이름, 경로, API 키는 전송하지 않습니다.",
+  "settings.share_compat_data_service_update_hint": "실행 중인 백그라운드 서비스가 구버전입니다. 활성화하려면 KikuLink를 업데이트하세요.",
+  "settings.share_compat_data_core_update_hint": "실행 중인 KikuLink Core가 구버전입니다. 활성화하려면 KikuLink를 업데이트하세요."
 }

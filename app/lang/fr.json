@@ -2980,5 +2980,11 @@
   "island.vol_app_none": "Aucune app",
   "island.snap_top_center": "Haut centre",
   "island.snap_dock": "Ancrer",
-  "island.media_open_video": "Vidéo"
+  "island.media_open_video": "Vidéo",
+  "settings.compat_data": "Données de compatibilité matérielle",
+  "settings.share_compat_data": "Partager les résultats anonymes de compatibilité",
+  "settings.share_compat_data_hint": "Envoie l'ID d'adaptateur, l'OUI/modèle et le résultat du codec. Désactivé par défaut.",
+  "settings.share_compat_data_privacy": "N'envoie jamais d'adresse MAC complète, de clés, d'audio, de nom d'utilisateur, de chemin ni de clé API.",
+  "settings.share_compat_data_service_update_hint": "Le service d'arrière-plan est obsolète. Mettez à jour KikuLink pour activer cette option.",
+  "settings.share_compat_data_core_update_hint": "KikuLink Core est obsolète. Mettez à jour KikuLink pour activer cette option."
 }

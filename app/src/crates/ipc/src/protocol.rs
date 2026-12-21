@@ -59,6 +59,7 @@ pub const FEATURES: &[&str] = &[
     "driver_packages",
     "pc_link_pairing",
     "gatt",
+    "compat_telemetry",
 ];
 
 /// The largest step of `stream.volume_step`, either way: the whole AVRCP
@@ -2993,6 +2994,9 @@ pub struct Settings {
     /// Minutes after hiding the UI window before the UI auto-exits (0 = never auto-exit)
     #[serde(default = "default_ui_idle_exit_minutes")]
     pub ui_idle_exit_minutes: u32,
+    /// Opt-in: share anonymous hardware & codec compatibility results
+    #[serde(default)]
+    pub share_compat_data: bool,
     /// Developer mode: adapter.assign may use KikuLink's own driver
     /// (experimental), in force while developer_mode is on. settings.set
     /// can only turn it off; adapter.own_driver_enable turns it on, and

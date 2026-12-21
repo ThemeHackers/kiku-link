@@ -714,6 +714,9 @@ pub struct Settings {
     /// Minutes after hiding the UI window before the UI auto-exits (0 = stay resident in tray)
     #[serde(default = "default_ui_idle_exit_minutes")]
     pub ui_idle_exit_minutes: u32,
+    /// Opt-in: share anonymous hardware & codec compatibility results with KikuLink's matrix
+    #[serde(default)]
+    pub share_compat_data: bool,
 
     /// Keys of other versions, kept as they are
     #[serde(flatten)]
@@ -1060,6 +1063,7 @@ impl Default for Settings {
             process_priority: ipc::ProcessPriority::default(),
             disable_power_throttling: true,
             ui_idle_exit_minutes: default_ui_idle_exit_minutes(),
+            share_compat_data: false,
             other: BTreeMap::new(),
         }
     }

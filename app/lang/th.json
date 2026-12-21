@@ -2980,5 +2980,11 @@
   "gaia.user_bass": "เบส",
   "ipc.error.gaia_not_ready": "เซสชัน GAIA ของหูฟังยังไม่พร้อมใช้งาน",
   "ipc.error.gaia_eq_source": "เลือกใช้อีควอไลเซอร์ของ KikuLink อยู่ หากต้องการใช้พรีเซ็ต ให้เลือก หูฟัง หรือ ทั้งสองอย่าง ใน นักพัฒนา > เครื่องมือ > GAIA",
-  "ipc.error.gaia_anc_source": "เลือกใช้ระบบควบคุมเสียงรบกวนของ KikuLink อยู่ หากต้องการสลับโหมดที่นี่ ให้เลือก GAIA ใน นักพัฒนา > เครื่องมือ > GAIA"
+  "ipc.error.gaia_anc_source": "เลือกใช้ระบบควบคุมเสียงรบกวนของ KikuLink อยู่ หากต้องการสลับโหมดที่นี่ ให้เลือก GAIA ใน นักพัฒนา > เครื่องมือ > GAIA",
+  "settings.compat_data": "ข้อมูลความเข้ากันได้ของฮาร์ดแวร์",
+  "settings.share_compat_data": "ส่งผลความเข้ากันได้แบบไม่ระบุตัวตน",
+  "settings.share_compat_data_hint": "ส่งรหัสอแดปเตอร์, OUI/รุ่นอุปกรณ์ และผล codec เพื่อช่วยปรับปรุงการรองรับ (ปิดเป็นค่าเริ่มต้น)",
+  "settings.share_compat_data_privacy": "ไม่ส่ง MAC address เต็ม, pairing keys, เสียง, ชื่อผู้ใช้, path ไฟล์ หรือ API key เด็ดขาด",
+  "settings.share_compat_data_service_update_hint": "บริการเบื้องหลังที่กำลังทำงานเป็นเวอร์ชันเก่า กรุณาอัปเดต KikuLink เพื่อเปิดใช้งานการส่งข้อมูล",
+  "settings.share_compat_data_core_update_hint": "KikuLink Core ที่กำลังทำงานเป็นเวอร์ชันเก่า กรุณาอัปเดต KikuLink เพื่อเปิดใช้งานการส่งข้อมูล"
 }

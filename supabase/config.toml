@@ -10,3 +10,9 @@ project_id = "nkmtfozqyohlzzrqjzwt"
 # Authenticated by HMAC-SHA256 (`x-publish-timestamp` + `x-publish-signature`)
 # against `KIKULINK_PUBLISH_TOKEN`, rather than an end-user Supabase JWT.
 verify_jwt = false
+
+[functions.submit-compat]
+# Anonymous opt-in hardware/codec compatibility reports; validated against a
+# strict allowlist schema, scrubbed for PII, deduplicated, and rate-limited
+# server-side rather than authenticated with an end-user JWT.
+verify_jwt = false

@@ -365,6 +365,7 @@ mod tests {
         let admin_only: Vec<(&str, Method)> = vec![
             ("developer mode", settings_call(|x| x.developer_mode = true)),
             ("auto_restore_driver", settings_call(|x| x.auto_restore_driver = !x.auto_restore_driver)),
+            ("share_compat_data", settings_call(|x| x.share_compat_data = !x.share_compat_data)),
             ("lm_studio_url", settings_call(|x| x.lm_studio_url = "https://example.invalid".into())),
             ("lm_studio_model", settings_call(|x| x.lm_studio_model = "other".into())),
             ("lm_studio_api_key", settings_call(|x| x.lm_studio_api_key = "sk-local".into())),

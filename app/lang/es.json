@@ -2980,5 +2980,11 @@
   "island.vol_app_none": "Sin app",
   "island.snap_top_center": "Centro sup.",
   "island.snap_dock": "Acoplar",
-  "island.media_open_video": "Vídeo"
+  "island.media_open_video": "Vídeo",
+  "settings.compat_data": "Datos de compatibilidad de hardware",
+  "settings.share_compat_data": "Compartir resultados anónimos de compatibilidad",
+  "settings.share_compat_data_hint": "Envía ID del adaptador, OUI/modelo del dispositivo y resultado del códec. Desactivado por defecto.",
+  "settings.share_compat_data_privacy": "Nunca envía direcciones MAC completas, claves, audio, usuarios, rutas ni claves de API.",
+  "settings.share_compat_data_service_update_hint": "El servicio en segundo plano está desactualizado. Actualiza KikuLink para activarlo.",
+  "settings.share_compat_data_core_update_hint": "KikuLink Core está desactualizado. Actualiza KikuLink para activarlo."
 }

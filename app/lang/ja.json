@@ -2980,5 +2980,11 @@
   "island.vol_app_none": "アプリなし",
   "island.snap_top_center": "上中央",
   "island.snap_dock": "端スナップ",
-  "island.media_open_video": "動画"
+  "island.media_open_video": "動画",
+  "settings.compat_data": "ハードウェア互換性データ",
+  "settings.share_compat_data": "匿名の互換性結果を共有",
+  "settings.share_compat_data_hint": "対応改善のためアダプターID・機器OUI/モデル・コーデック結果を送信（初期設定オフ）。",
+  "settings.share_compat_data_privacy": "完全なMACアドレス、ペアリング鍵、音声、ユーザー名、パス、APIキーは送信しません。",
+  "settings.share_compat_data_service_update_hint": "実行中のバックグラウンドサービスが古いため、KikuLink を更新してください。",
+  "settings.share_compat_data_core_update_hint": "実行中の KikuLink Core が古いため、KikuLink を更新してください。"
 }
