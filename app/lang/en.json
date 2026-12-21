@@ -2980,5 +2980,11 @@
   "island.vol_app_none": "No app",
   "island.snap_top_center": "Top Center",
   "island.snap_dock": "Snap Edge",
-  "island.media_open_video": "Video"
+  "island.media_open_video": "Video",
+  "settings.compat_data": "Hardware Compatibility Data",
+  "settings.share_compat_data": "Share anonymous compatibility results",
+  "settings.share_compat_data_hint": "Sends adapter ID, device OUI/model, and codec result to improve support. Off by default.",
+  "settings.share_compat_data_privacy": "Never sends full MAC addresses, pairing keys, audio, usernames, file paths, or API keys.",
+  "settings.share_compat_data_service_update_hint": "The running background service is outdated. Update KikuLink to enable compatibility reporting.",
+  "settings.share_compat_data_core_update_hint": "The running KikuLink Core is outdated. Update KikuLink to enable compatibility reporting."
 }

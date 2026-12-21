@@ -2980,5 +2980,11 @@
   "island.vol_app_none": "Uyg. yok",
   "island.snap_top_center": "Üst Orta",
   "island.snap_dock": "Kenara Yasla",
-  "island.media_open_video": "Video"
+  "island.media_open_video": "Video",
+  "settings.compat_data": "Donanım uyumluluk verileri",
+  "settings.share_compat_data": "Anonim uyumluluk sonuçlarını paylaş",
+  "settings.share_compat_data_hint": "Desteği iyileştirmek için adaptör kimliği, cihaz OUI/modeli ve kodek sonucunu gönderir.",
+  "settings.share_compat_data_privacy": "Tam MAC adresi, eşleştirme anahtarı, ses, kullanıcı adı, yol veya API anahtarı göndermez.",
+  "settings.share_compat_data_service_update_hint": "Çalışan arka plan hizmeti güncel değil. Etkinleştirmek için KikuLink'i güncelleyin.",
+  "settings.share_compat_data_core_update_hint": "Çalışan KikuLink Core güncel değil. Etkinleştirmek için KikuLink'i güncelleyin."
 }

@@ -2980,5 +2980,11 @@
   "island.vol_app_none": "Нет прил.",
   "island.snap_top_center": "Верх центр",
   "island.snap_dock": "Магнит края",
-  "island.media_open_video": "Видео"
+  "island.media_open_video": "Видео",
+  "settings.compat_data": "Данные совместимости оборудования",
+  "settings.share_compat_data": "Отправлять анонимные результаты совместимости",
+  "settings.share_compat_data_hint": "Отправляет ID адаптера, OUI/модель устройства и итог кодека. Выключено по умолчанию.",
+  "settings.share_compat_data_privacy": "Никогда не отправляет полный MAC, ключи, аудио, имя пользователя, пути и API-ключи.",
+  "settings.share_compat_data_service_update_hint": "Запущенная фоновая служба устарела. Обновите KikuLink, чтобы включить отправку.",
+  "settings.share_compat_data_core_update_hint": "Запущенный KikuLink Core устарел. Обновите KikuLink, чтобы включить отправку."
 }

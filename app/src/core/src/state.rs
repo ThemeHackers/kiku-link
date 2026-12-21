@@ -244,6 +244,8 @@ pub struct CoreState {
     quit: Box<dyn Fn() + Send + Sync>,
     /// The newest crash report told (told once)
     crash_told: Mutex<Option<String>>,
+    /// Serializes writes to `logs/compat_sent.json` on background submit threads
+    compat_cache_lock: Arc<Mutex<()>>,
 }
 
 #[derive(Default)]
@@ -993,6 +995,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         process_priority: s.process_priority,
         disable_power_throttling: s.disable_power_throttling,
         ui_idle_exit_minutes: s.ui_idle_exit_minutes,
+        share_compat_data: s.share_compat_data,
         own_driver: s.own_driver,
     }
 }
@@ -1044,6 +1047,7 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.gaia != base.gaia
         || m.hid_host != base.hid_host
         || m.auto_restore_driver != base.auto_restore_driver
+        || m.share_compat_data != base.share_compat_data
         || m.lm_studio_url != base.lm_studio_url
         || m.lm_studio_model != base.lm_studio_model
         || m.lm_studio_api_key != base.lm_studio_api_key
@@ -1437,6 +1441,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.process_priority = s.process_priority;
     c.disable_power_throttling = s.disable_power_throttling;
     c.ui_idle_exit_minutes = kikulink_core::settings::normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
+    c.share_compat_data = s.share_compat_data;
     c
 }
 
@@ -3744,6 +3749,7 @@ impl CoreState {
             tray,
             quit,
             crash_told: Mutex::new(None),
+            compat_cache_lock: Arc::new(Mutex::new(())),
         });
         state.update_tray();
         // A read of the driver packages that ends later (the first after
@@ -4618,7 +4624,21 @@ impl CoreState {
         if call(&s.stream.voice) != call(&stream.voice) {
             self.apply_call_sound(&stream);
         }
+        // Track whether a stream just hit Streaming (with StreamInfo) or failed connecting
+        let compat_stream = stream.clone();
+        let compat_failed_key = ended
+            .as_ref()
+            .filter(|(was, now, m)| {
+                *was == StreamState::Connecting
+                    && *now == StreamState::Error
+                    && !matches!(m.key, "status.ready" | "status.stopped" | "status.disconnected")
+            })
+            .map(|(_, _, m)| m.key.to_owned());
+        let compat_connected = compat_stream.state == StreamState::Streaming && compat_stream.info.is_some();
         self.publish(Event::Stream(stream));
+        if compat_connected || compat_failed_key.is_some() {
+            self.maybe_send_compat_report(&s, &compat_stream, compat_failed_key.as_deref());
+        }
         if let Some((was, now, m)) = ended {
             self.announce_ended(was, now, &m);
         }
@@ -6909,6 +6929,160 @@ impl CoreState {
             me.announce_connected();
         });
         true
+    }
+
+    /// Opt-in: builds a privacy-scrubbed hardware/codec compatibility report
+    /// and posts it in the background (deduplicated per UTC day).
+    fn maybe_send_compat_report(&self, s: &Snapshot, stream: &StreamStatus, failed_key: Option<&str>) {
+        if !self.service.settings().share_compat_data || cfg!(test) {
+            return;
+        }
+        let Some(report) = self.build_compat_report(s, stream, failed_key) else {
+            return;
+        };
+        let config_dir = self.config_dir();
+        let lock = self.compat_cache_lock.clone();
+        std::thread::spawn(move || {
+            let day = kikulink_core::compat_report::utc_today();
+            let key = kikulink_core::compat_report::dedup_key(&report, &day);
+            {
+                let _g = lock.lock().unwrap_or_else(|e| e.into_inner());
+                let cache = kikulink_core::compat_report::CompatCache::load(&config_dir, &day);
+                if cache.contains(&day, &key) {
+                    return;
+                }
+            }
+            let url = kikulink_core::compat_report::compat_url();
+            match kikulink_core::compat_report::submit_report(url, &report) {
+                Ok(status) => {
+                    tracing::debug!("compat telemetry: {status:?} ({}:{})", report.adapter_vid, report.adapter_pid);
+                    let _g = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut cache = kikulink_core::compat_report::CompatCache::load(&config_dir, &day);
+                    cache.mark(&day, key);
+                    if let Err(e) = cache.save(&config_dir) {
+                        tracing::debug!("compat telemetry: cache save failed: {e}");
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!("compat telemetry: submit skipped/failed: {e}");
+                }
+            }
+        });
+    }
+
+    fn build_compat_report(
+        &self,
+        s: &Snapshot,
+        stream: &StreamStatus,
+        failed_key: Option<&str>,
+    ) -> Option<kikulink_core::compat_report::CompatReport> {
+        use kikulink_core::compat_report as cr;
+        if stream.broadcast.is_some() {
+            return None;
+        }
+        let profile_name = stream.profile.as_deref()?;
+        let profile = s.profiles.iter().find(|p| p.name == profile_name)?;
+        let active_adapter = s.adapter.active.as_ref();
+        let adapter_info = s
+            .adapter
+            .active_instance
+            .as_deref()
+            .and_then(|id| s.adapter.adapters.iter().find(|a| a.instance_id == id))
+            .or_else(|| {
+                active_adapter.and_then(|act| s.adapter.adapters.iter().find(|a| a.vid == act.vid && a.pid == act.pid))
+            })
+            .or_else(|| {
+                (!s.settings.adapter_id.is_empty())
+                    .then(|| s.adapter.adapters.iter().find(|a| a.instance_id == s.settings.adapter_id))
+                    .flatten()
+            });
+        let (vid, pid, vendor_raw, chip_raw, bt_ver_raw) = if let Some(act) = active_adapter {
+            (act.vid, act.pid, act.vendor.as_str(), act.chip.as_deref(), act.bt_version.as_deref())
+        } else {
+            let info = adapter_info?;
+            (info.vid, info.pid, info.vendor.as_str(), info.realtek_chip.as_deref(), info.bt_version.as_deref())
+        };
+
+        let addr_upper = profile.device_address.to_ascii_uppercase();
+        let known_codecs = self.service.device_codecs().get(&addr_upper).cloned();
+        let device_name_raw = s
+            .devices
+            .iter()
+            .find(|d| d.address.eq_ignore_ascii_case(&profile.device_address))
+            .map(|d| d.name.as_str())
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or(&profile.device_name);
+
+        let info = stream.info.as_ref();
+        let is_failed = failed_key.is_some();
+        let fallback_occurred = !is_failed && info.is_some_and(|i| i.requested_codec.is_some());
+        let outcome = if is_failed {
+            "failed"
+        } else if fallback_occurred {
+            "fallback"
+        } else if info.is_some() {
+            "connected"
+        } else {
+            return None;
+        };
+
+        let transport = if info.is_some_and(|i| i.le.is_some()) {
+            "le_audio"
+        } else if profile.hearing_aid {
+            "asha"
+        } else if profile.le_audio {
+            "le_audio"
+        } else {
+            "a2dp"
+        };
+
+        let requested_codec = if is_failed {
+            cr::normalize_codec_key(&profile.codec)
+        } else {
+            info.and_then(|i| i.requested_codec.as_deref())
+                .and_then(cr::normalize_codec_key)
+                .or_else(|| cr::normalize_codec_key(&profile.codec))
+        };
+        let selected_codec = if is_failed { None } else { info.and_then(|i| cr::normalize_codec_key(&i.codec)) };
+        let app_version = kikulink_core::update::current_version();
+
+        Some(cr::CompatReport {
+            app_version: app_version.to_owned(),
+            arch: cr::detect_arch().to_owned(),
+            channel: cr::detect_channel(app_version).to_owned(),
+            install_mode: cr::detect_install_mode(s.service_mode, std::env::current_exe().ok().as_deref()).to_owned(),
+            windows_build: audio_capture::windows_build(),
+            adapter_vid: cr::format_hex_id(vid),
+            adapter_pid: cr::format_hex_id(pid),
+            adapter_vendor: cr::sanitize_adapter_vendor(vendor_raw),
+            adapter_chip: cr::sanitize_adapter_chip(chip_raw),
+            adapter_bt_version: cr::normalize_bt_version(bt_ver_raw),
+            adapter_le_audio: adapter_info.and_then(|a| a.le_audio).or(s.adapter.le_audio),
+            adapter_driver: adapter_info.map_or("unknown", |a| cr::driver_kind_key(a.driver)).to_owned(),
+            adapter_fw_status: cr::firmware_status(adapter_info, s.adapter.rom_firmware).to_owned(),
+            device_oui: cr::extract_oui(&profile.device_address),
+            device_model: cr::sanitize_device_model(device_name_raw),
+            device_vendor: known_codecs.as_ref().and_then(|k| k.vendor.clone()).filter(|v| !v.is_empty()),
+            le_mode: cr::normalize_le_mode(&s.settings.le_mode).to_owned(),
+            transport: transport.to_owned(),
+            multi_adapter: !s.secondary_streams.is_empty(),
+            offered_codecs: known_codecs.as_ref().map(|k| cr::normalize_offered_codecs(&k.keys)).unwrap_or_default(),
+            requested_codec,
+            selected_codec,
+            fallback_occurred,
+            sample_rate_hz: info.map(|i| i.sample_rate).filter(|&r| (8_000..=384_000).contains(&r)),
+            bit_depth: info.map(|i| i.bits).filter(|&b| (8..=32).contains(&b)).map(|b| b as u8),
+            bitrate_kbps: info.map(|i| i.bitrate_kbps).filter(|&b| b <= 4_000),
+            abr: info.map(|i| i.abr),
+            low_latency: info.map(|i| i.low_latency),
+            outcome: outcome.to_owned(),
+            error_code: failed_key.and_then(|k| cr::normalize_error_code(Some(k))),
+            codec_stop_kind: if is_failed {
+                stream.codec_stop.as_ref().map(|c| cr::codec_stop_kind_key(c.kind).to_owned())
+            } else {
+                None
+            },
+        })
     }
 
     /// The automatic check found a newer release: a balloon whose click

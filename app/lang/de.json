@@ -2980,5 +2980,11 @@
   "island.vol_app_none": "Keine App",
   "island.snap_top_center": "Oben Mitte",
   "island.snap_dock": "Andocken",
-  "island.media_open_video": "Video"
+  "island.media_open_video": "Video",
+  "settings.compat_data": "Hardware-Kompatibilitätsdaten",
+  "settings.share_compat_data": "Anonyme Kompatibilitätsergebnisse teilen",
+  "settings.share_compat_data_hint": "Sendet Adapter-ID, Geräte-OUI/Modell und Codec-Ergebnis. Standardmäßig aus.",
+  "settings.share_compat_data_privacy": "Sendet niemals vollständige MAC-Adressen, Schlüssel, Audio, Benutzernamen, Pfade oder API-Schlüssel.",
+  "settings.share_compat_data_service_update_hint": "Der laufende Hintergrunddienst ist veraltet. Aktualisiere KikuLink, um dies zu aktivieren.",
+  "settings.share_compat_data_core_update_hint": "Der laufende KikuLink Core ist veraltet. Aktualisiere KikuLink, um dies zu aktivieren."
 }

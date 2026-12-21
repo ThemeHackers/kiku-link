@@ -458,6 +458,7 @@ fn settings(data: &[u8]) -> Option<Vec<u8>> {
     s.lm_studio_model.clear();
     s.lm_studio_api_key.clear();
     s.auto_restore_driver = false;
+    s.share_compat_data = false;
     let sanitized = serde_json::to_value(&s).ok()?;
     let o = v.as_object_mut()?;
     // Merge the sanitized admin-class keys back over the file's own,
@@ -482,6 +483,7 @@ fn settings(data: &[u8]) -> Option<Vec<u8>> {
         "lm_studio_model",
         "lm_studio_api_key",
         "auto_restore_driver",
+        "share_compat_data",
     ] {
         match sanitized.get(key) {
             Some(val) => {
@@ -738,11 +740,12 @@ mod tests {
     /// local AI endpoint among them, do not move into the service folder
     #[test]
     fn admin_settings_do_not_move_into_the_service_folder() {
-        let raw = br#"{"language":"th","auto_restore_driver":true,"gaia":{"eq_source":"kikulink","anc_source":"kikulink"},"lm_studio_url":"https://example.invalid","lm_studio_model":"m","lm_studio_api_key":"sk-local"}"#;
+        let raw = br#"{"language":"th","auto_restore_driver":true,"share_compat_data":true,"gaia":{"eq_source":"kikulink","anc_source":"kikulink"},"lm_studio_url":"https://example.invalid","lm_studio_model":"m","lm_studio_api_key":"sk-local"}"#;
         let out = check(Item::Settings, raw).unwrap();
         let s: serde_json::Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(s["language"], "th");
         assert_eq!(s["auto_restore_driver"], false);
+        assert_eq!(s["share_compat_data"], false);
         assert_eq!(s["gaia"]["eq_source"], "both");
         assert_eq!(s["gaia"]["anc_source"], "gaia");
         assert!(s.get("lm_studio_url").is_none());
