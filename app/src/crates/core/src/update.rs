@@ -187,7 +187,7 @@ fn release_of(j: &Value) -> Option<Release> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|u| !u.is_empty())
-        .filter(|u| u.starts_with(update_base_url()))
+        .filter(|u| u.strip_prefix(update_base_url()).is_some_and(|r| r.starts_with('/')) && !u.contains(".."))
         .unwrap_or(&fallback_url)
         .to_string();
     // Derived from the version itself, never from the JSON: a channel

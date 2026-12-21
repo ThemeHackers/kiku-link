@@ -23,7 +23,8 @@ KikuLink は、カーネルドライバーを使わずに、Windows で高音質
 - **コーデック**: LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ、SBC。LE Audio の LC3 にも実験的に対応しています。
 - **Windows 標準の Bluetooth スタック**: A2DP で対応するのは、SBC、クラシック aptX、AAC（Windows 11 のみ）だけです。KikuLink がそれ以外のコーデックを追加します。
 - **トランスポート**: **BTstack + WinUSB**。すべてユーザーモードで動作するので、ドライバー署名は不要です。
-- **言語**: KikuLink 3.x は Rust で書かれています。
+  - KikuLink 独自のアダプター用ドライバーを、開発者モードの実験的なオプションとして開発中です。詳しくは[開発者向けノート](../driver-method-dev)をご覧ください。
+- **言語**: KikuLink 2.0 は Rust で書かれています。
   - 置き換えられない C ライブラリ（BTstack と各コーデックのエンコーダー）はソースからビルドし、小さな FFI クレートを通して呼び出します。
   - それ以外は、SBC エンコーダーも含めてすべて Rust です。
 
@@ -556,7 +557,7 @@ AAC と SBC は、A2DP の仕様で定義された標準のコーデック ID �
 - **ウィンドウ**もほかの部分と同じく Rust で書かれているので、`kikulink.exe` は Cargo だけでビルドできます。
 - **TypeScript の型**（サードパーティのツール向け）: `cargo test -p ipc export_bindings` が Rust の型から IPC プロトコルの TypeScript の型を生成し、`app/src/crates/ipc/bindings` に出力します。
 - **言語ファイル**（`app/lang/*.json`）: ウィンドウとコアのトレイメニューの両方で使います。
-- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/KikuLink.iss`）、ポータブル `.7z`、更新用のマニフェストを作成します。[ビルド](building)を参照してください。
+- **リリース**: `installer/build-release.ps1` が、インストーラー（Inno Setup、`installer/KikuLink.iss`）、ポータブル zip、更新用のマニフェストを作成します。[ビルド](building)を参照してください。
 
 ## 重要な注意事項 {#important-considerations}
 

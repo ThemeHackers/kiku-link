@@ -222,8 +222,7 @@ foreach ($s in $sizes) {
     $bmp.Dispose()
 }
 $appleBmp = Resize-Bmp $square 180
-$applePath = Join-Path $env:TEMP 'kikulink-apple-touch-icon.png'
-$appleBmp.Save($applePath, [System.Drawing.Imaging.ImageFormat]::Png)
+$appleBytes = Bmp-ToBytes $appleBmp
 $appleBmp.Dispose()
 $square.Dispose()
 
@@ -257,32 +256,31 @@ if ($entryCount -ne $sizes.Count) { throw "app.ico has $entryCount entries, expe
 
 # Website icons live in Supabase Storage now (the page loads them from
 # the public bucket); upload both sizes when a secret key is available
+$SupabaseUrl = $SupabaseUrl.TrimEnd('/')
+if ($SupabaseUrl -notmatch '^https://') { throw "SupabaseUrl must use https:// (got: $SupabaseUrl)" }
+if ($SupabaseBucket -notmatch '^[a-z0-9][a-z0-9-]*$') { throw "Invalid SupabaseBucket name: $SupabaseBucket" }
 $publicRoot = "$SupabaseUrl/storage/v1/object/public/$SupabaseBucket"
 if ($SupabaseSecretKey) {
     $uploads = @(
         @{ Name = 'kikulink-icon.png'; Bytes = $blobs[256] },
-        @{ Name = 'apple-touch-icon.png'; Path = $applePath }
+        @{ Name = 'apple-touch-icon.png'; Bytes = $appleBytes }
     )
+    $headers = @{
+        'apikey'        = $SupabaseSecretKey
+        'Authorization' = "Bearer $SupabaseSecretKey"
+        'x-upsert'      = 'true'
+    }
     foreach ($u in $uploads) {
-        $tmpFile = $null
-        if ($u.Path) { $tmpFile = $u.Path }
-        else {
-            $tmpFile = Join-Path $env:TEMP $u.Name
-            [IO.File]::WriteAllBytes($tmpFile, $u.Bytes)
-        }
-        $resp = curl.exe -s -X POST "$SupabaseUrl/storage/v1/object/$SupabaseBucket/$($u.Name)" `
-            -H "apikey: $SupabaseSecretKey" -H "Authorization: Bearer $SupabaseSecretKey" `
-            -H 'Content-Type: image/png' -H 'x-upsert: true' --data-binary "@$tmpFile"
-        if ($LASTEXITCODE -ne 0 -or $resp -notmatch '"Key"') { throw "upload of $($u.Name) failed: $resp" }
-        if (-not $u.Path) { Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue }
+        $uri = "$SupabaseUrl/storage/v1/object/$SupabaseBucket/$($u.Name)"
+        $resp = Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -ContentType 'image/png' -Body $u.Bytes -TimeoutSec 60
+        if (-not $resp -or -not $resp.Key) { throw "upload of $($u.Name) failed: unexpected response" }
         "uploaded $($u.Name) -> $publicRoot/$($u.Name)"
     }
     foreach ($n in @('kikulink-icon.png', 'apple-touch-icon.png')) {
-        $probe = curl.exe -s -o NUL -w "%{http_code}" "$publicRoot/$n"
-        if ($probe -ne '200') { throw "public GET of $n answered $probe after upload" }
+        $probe = Invoke-WebRequest -Method Get -Uri "$publicRoot/$n" -UseBasicParsing -TimeoutSec 30
+        if ($probe.StatusCode -ne 200) { throw "public GET of $n answered $($probe.StatusCode) after upload" }
     }
     "website icons live at $publicRoot (no website commit needed for an icon-only change)"
-    Remove-Item $applePath -Force -ErrorAction SilentlyContinue
 } else {
     "no SUPABASE_SECRET_KEY: skipped the bucket upload. The page already points at $publicRoot - upload kikulink-icon.png (256) and apple-touch-icon.png (180) there (or rerun with the env var set)."
 }

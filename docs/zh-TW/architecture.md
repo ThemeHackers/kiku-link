@@ -23,7 +23,8 @@ KikuLink 不需要核心模式驅動程式，就能讓 Windows 使用高音質�
 - **編解碼器**：LHDC V5、LDAC、aptX Adaptive、aptX HD、aptX Low Latency、aptX、Opus、AAC、SBC XQ 與 SBC，以及透過 LE Audio 的 LC3（實驗性）。
 - **Windows 本身的藍牙堆疊**：在 A2DP 上只支援 SBC、傳統 aptX 與 AAC（僅限 Windows 11）。其他編解碼器由 KikuLink 加入。
 - **傳輸**：**BTstack + WinUSB**。所有程式碼都在使用者模式下執行，因此不需要驅動程式簽章。
-- **語言**：KikuLink 3.x 以 Rust 撰寫。
+  - KikuLink 自有的介面卡驅動程式正在開發中，將作為開發人員模式下的實驗性選項提供。詳情請參閱[開發人員筆記](../driver-method-dev)。
+- **語言**：KikuLink 2.0 以 Rust 撰寫。
   - 無法取代的 C 程式庫（BTstack 與各編解碼器的編碼器）從原始碼編譯，並透過小型 FFI crate 呼叫。
   - 其餘部分（包括 SBC 編碼器）全都是 Rust。
 
@@ -556,7 +557,7 @@ AAC 與 SBC 使用 A2DP 規格中定義的標準 Codec ID。
 - **視窗** 與其他部分一樣以 Rust 撰寫，因此只靠 Cargo 就能建置 `kikulink.exe`。
 - **供第三方工具使用的 TypeScript 型別**：`cargo test -p ipc export_bindings` 會從 Rust 型別產生 IPC 通訊協定的 TypeScript 型別，輸出到 `app/src/crates/ipc/bindings`。
 - **語言檔**（`app/lang/*.json`）：由視窗與核心的系統匣選單共同使用。
-- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/KikuLink.iss`）、免安裝版 `.7z` 與更新程式資訊清單。請參閱 [建置](building)。
+- **發行**：`installer/build-release.ps1` 會產生安裝程式（Inno Setup，`installer/KikuLink.iss`）、免安裝版 zip 與更新程式資訊清單。請參閱 [建置](building)。
 
 ## 重要注意事項 {#important-considerations}
 

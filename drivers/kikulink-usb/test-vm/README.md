@@ -1,0 +1,178 @@
+# Testing KikuLinkUsb in a VMware VM
+
+A test-signed kernel driver needs test-signing mode, and test-signing mode
+needs Secure Boot off. These scripts keep both inside a VMware Workstation VM,
+so the development PC keeps Secure Boot on. A blue screen only stops the VM,
+and a snapshot brings it back in seconds.
+
+Everything after the one-time setup runs from the host with `vm.ps1`: power,
+snapshots, signing, deploying, Driver Verifier and crash dumps. The script
+never loads a driver on the host. Every driver step runs in the guest over SSH.
+
+> [!NOTE]
+> USB passthrough changes timing. Isochronous transfers (SCO voice) and link
+> quality can behave differently than on a real PC. Check those on real
+> hardware before calling them done.
+
+## One-time setup
+
+1. **Make the guest kit** on the host:
+
+   ```powershell
+   cd drivers\kikulink-usb\test-vm
+   .\vm.ps1 kit
+   ```
+
+   This makes a self-signed code-signing certificate in `CurrentUser\My`
+   (its private key stays on the host), an SSH key in
+   `~\.ssh\kikulink-testvm`, and the folder `out\kit`.
+
+2. **Create the VM** in VMware Workstation: Windows 11, firmware UEFI, and
+   **Enable secure boot** cleared (VM Settings > Options > Advanced). Install
+   Windows with a local administrator account, then VMware Tools.
+
+   Windows 11 setup needs a TPM, and VMware encrypts every VM that has
+   one. `vmrun` cannot open an encrypted VM without its password, so remove
+   the TPM and the encryption once Windows is installed (see
+   [Encrypted VM](#encrypted-vm)).
+
+3. **Pass the test adapter through.** Shut the VM down and add these lines to
+   its `.vmx` file, with the adapter's IDs from Device Manager:
+
+   ```
+   usb.autoConnect.device0 = "0x0bda:0x8771"
+   usb.vbluetooth.startConnected = "FALSE"
+   ```
+
+   The adapter then connects to the VM whenever the VM starts. The second
+   line turns off VMware's Bluetooth sharing, which would otherwise keep the
+   adapter from reaching the guest as a USB device. While the VM uses the
+   adapter, the host cannot, so keep a second adapter for the host.
+
+4. **Set up the guest.** Drag `out\kit` to `C:\` in the guest, not to a
+   OneDrive folder such as the desktop, where an elevated script can be
+   denied access. Then run, as administrator:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\kit\guest-setup.ps1
+   ```
+
+   The script turns on test-signing mode, trusts the test certificate, sets up
+   the OpenSSH server with the host's key, keeps kernel memory dumps and turns
+   off sleep. For live kernel debugging, add `-KdnetHostIp <host IP>` and note
+   the key the script prints. With VMware NAT, the host IP is the address of
+   the host's VMnet8 adapter. Restart the guest.
+
+5. **Fill in the config** on the host: copy `vm.config.example.psd1` to
+   `vm.config.psd1` and fill in the `.vmx` path, the guest user and,
+   optionally, the guest IP address. Then check and take the clean snapshot:
+
+   ```powershell
+   .\vm.ps1 status
+   .\vm.ps1 snapshot
+   ```
+
+## Test loop
+
+```powershell
+# Build (see ../README.md), then sign, copy and stage the package in the guest
+.\vm.ps1 deploy
+
+# Bind the adapter (set AppDir in the config so kikulink-driver.exe is copied too)
+.\vm.ps1 run 'C:\kl-test\app\kikulink-driver.exe list'
+.\vm.ps1 run 'C:\kl-test\app\kikulink-driver.exe assign <instance-id> --method driver'
+
+# Driver Verifier (restarts the guest)
+.\vm.ps1 verifier on
+
+# After a blue screen: the guest restarts automatically; fetch and analyze the dump
+.\vm.ps1 dump
+
+# Guest broken: back to the clean snapshot
+.\vm.ps1 revert
+```
+
+| Command | What it does |
+|---|---|
+| `kit` | Makes the test certificate, the SSH key and `out\kit` |
+| `start`, `stop [-Hard]` | Starts the VM and waits for SSH; shuts it down (`-Hard`: power off) |
+| `restart` | Restarts the guest and waits for SSH |
+| `status` | VM running, SSH reachable, driver service, dump waiting, test signing, Verifier |
+| `wait` | Waits until the guest answers over SSH |
+| `snapshot [name]`, `revert [name]` | Shuts the VM down and takes a snapshot; restores one and starts the VM |
+| `sign` | Signs the package's `.sys` and `.cat` with the test certificate, into `out\pkg` |
+| `deploy` | `sign`, copies the package (and `AppFiles`) to `C:\kl-test\app`, runs `pnputil /add-driver` |
+| `run <command>` | Runs a PowerShell command in the guest and returns its exit code |
+| `verifier on\|off\|query` | Driver Verifier (standard checks, I/O verification included) on `kikulinkusb.sys` |
+| `dump` | Fetches `MEMORY.DMP` and minidumps into `out\dumps\<time>`, runs `!analyze -v` with kd |
+| `kd` | Live kernel debugging over KDNET |
+
+`dump` and `kd` need `kd.exe` from Debugging Tools for Windows (a Windows SDK
+feature). Set `Kd` in the config if it is not in the Windows Kits folder or on
+`PATH`.
+
+## Encrypted VM
+
+VMware encrypts a VM that has a TPM. `vmrun` then refuses snapshots and
+power operations without the VM's password. Remove the TPM and the
+encryption once Windows is installed. Windows 11 keeps running without a TPM
+after setup. First check that BitLocker is off in the guest
+(`Get-BitLockerVolume`).
+
+1. Shut the VM down.
+2. VM Settings > Hardware > **Trusted Platform Module** > Remove.
+3. VM Settings > Options > Access Control > **Remove Encryption**. VMware asks
+   for the VM's password.
+
+If VMware generated the password, Windows Credential Manager stores the
+password but does not show it. To read it on the host:
+
+1. Find the entry. Its name is everything after `target=`, up to and
+   including `.vmx`:
+
+   ```powershell
+   cmdkey /list | Select-String -Pattern 'vmware' -Context 0,3
+   ```
+
+2. Read the password. VMware stores it as UTF-8:
+
+   ```powershell
+   $target = '<the name from step 1>'
+   Add-Type -Namespace Win32 -Name Cred -MemberDefinition @'
+   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+   public struct CREDENTIAL {
+       public int Flags; public int Type; public string TargetName; public string Comment;
+       public long LastWritten; public int CredentialBlobSize; public IntPtr CredentialBlob;
+       public int Persist; public int AttributeCount; public IntPtr Attributes;
+       public string TargetAlias; public string UserName;
+   }
+   [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+   public static extern bool CredRead(string target, int type, int flags, out IntPtr cred);
+   [DllImport("advapi32.dll")]
+   public static extern void CredFree(IntPtr cred);
+   '@
+   $p = [IntPtr]::Zero
+   if ([Win32.Cred]::CredRead($target, 1, 0, [ref]$p)) {
+       $c = [Runtime.InteropServices.Marshal]::PtrToStructure($p, [type][Win32.Cred+CREDENTIAL])
+       $bytes = New-Object byte[] $c.CredentialBlobSize
+       [Runtime.InteropServices.Marshal]::Copy($c.CredentialBlob, $bytes, 0, $bytes.Length)
+       [Text.Encoding]::UTF8.GetString($bytes)
+       [Win32.Cred]::CredFree($p)
+   } else { "Not found ($([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
+   ```
+
+   `Not found (1168)` means the name is wrong.
+
+Run this yourself and keep the password out of scripts, logs and issue
+comments. `vm.ps1` never takes the password.
+
+## Notes
+
+- **Signing.** `sign` re-signs over the WDK test signature with the test
+  certificate from `kit`. The catalog stores the hash of the `.sys` file
+  without its signature, so re-signing the `.sys` does not break the catalog.
+- **Programs with a window.** Programs started over SSH do not appear on the
+  guest's desktop. Services and command-line tools work as usual.
+- **Clean-up.** To remove the test certificate from the host, delete
+  `KikuLink Test VM (test only)` from `certmgr.msc` > Personal. To remove
+  the guest, delete the VM.

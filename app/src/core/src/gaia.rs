@@ -129,9 +129,7 @@ fn tool() -> std::sync::MutexGuard<'static, Option<Handle>> {
 
 /// gaia.watch: starts the session, or keeps it
 pub fn watch(state: &Arc<CoreState>) -> Result<(), ErrorInfo> {
-    if !state.service.settings().gaia() {
-        return Err(err("gaia.not_ready", "ipc.error.gaia_not_ready"));
-    }
+    gaia_on(state)?;
     let mut g = tool();
     if let Some(h) = g.as_ref().filter(|h| h.running.load(Ordering::Acquire)) {
         *h.last.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
@@ -166,7 +164,15 @@ fn send(cmd: Cmd) -> Result<(), ErrorInfo> {
     h.tx.send(cmd).map_err(|_| err("gaia.not_ready", "ipc.error.gaia_not_ready"))
 }
 
+/// gaia.watch and the setters are Open to non-elevated clients in service
+/// mode (ipc::access), so each call checks again that developer mode and the
+/// GAIA feature are on: none runs after an administrator turned them off
+fn gaia_on(state: &CoreState) -> Result<(), ErrorInfo> {
+    if state.service.settings().gaia() { Ok(()) } else { Err(err("developer.off", "ipc.error.developer_only")) }
+}
+
 fn eq_allowed(state: &CoreState) -> Result<(), ErrorInfo> {
+    gaia_on(state)?;
     if state.service.settings().gaia.eq_source == "kikulink" {
         return Err(err("gaia.eq_source", "ipc.error.gaia_eq_source"));
     }
@@ -174,6 +180,7 @@ fn eq_allowed(state: &CoreState) -> Result<(), ErrorInfo> {
 }
 
 fn anc_allowed(state: &CoreState) -> Result<(), ErrorInfo> {
+    gaia_on(state)?;
     if state.service.settings().gaia.anc_source == "kikulink" {
         return Err(err("gaia.anc_source", "ipc.error.gaia_anc_source"));
     }
@@ -1091,6 +1098,55 @@ fn run(state: &Arc<CoreState>, rx: &Receiver<Cmd>, last: &Mutex<Instant>, ready:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn state_with(debug_mode: bool, gaia_feature: bool) -> Arc<CoreState> {
+        let dir =
+            std::env::temp_dir().join(format!("kikulink-gaia-perm-{}-{debug_mode}-{gaia_feature}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = kikulink_core::settings::Settings {
+            debug_mode,
+            dev_features: ipc::DevFeatures { gaia: gaia_feature, ..Default::default() },
+            ..Default::default()
+        };
+        settings.save(&dir).unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let options = kikulink_core::ServiceOptions {
+            config_dir: dir,
+            hci_tcp: None,
+            capture: bt_host::HciCapture::new(),
+            afh: None,
+            usb: Default::default(),
+        };
+        CoreState::new(
+            Arc::new(kikulink_core::Service::new(options, tx)),
+            Box::new(|_| {}),
+            Box::new(|| {}),
+            Box::new(|_| {}),
+        )
+    }
+
+    /// The setters are Open in service mode: each needs developer mode and
+    /// the GAIA feature on, checked at the call and not only at gaia.watch
+    #[test]
+    fn setters_need_developer_mode_and_the_gaia_feature() {
+        for (debug_mode, gaia_feature) in [(false, false), (false, true), (true, false)] {
+            let s = state_with(debug_mode, gaia_feature);
+            for r in [
+                watch(&s),
+                set_preset(&s, 0),
+                set_gains(&s, vec![0]),
+                set_user_preset(&s, 0),
+                set_anc_mode(&s, Some(1)),
+                set_anc(&s, true),
+            ] {
+                assert_eq!(r.unwrap_err().code, "developer.off", "debug {debug_mode}, gaia {gaia_feature}");
+            }
+        }
+        // On: the checks pass and the answer is the missing session
+        let s = state_with(true, true);
+        assert_eq!(set_anc(&s, true).unwrap_err().code, "gaia.not_ready");
+    }
 
     #[test]
     fn frames_and_pdus_round_trip() {

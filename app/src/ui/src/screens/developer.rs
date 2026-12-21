@@ -51,6 +51,7 @@ use crate::screens::hid_enable_dialog::open_peripherals_dialog;
 use crate::screens::hid_host::{HidSection, hid_off_dialog_then};
 use crate::screens::measure::Measure;
 use crate::screens::more_headphones::MoreHeadphones;
+use crate::screens::own_driver_dialog::open_own_driver_dialog;
 use crate::screens::pc_link::PcLink;
 use crate::screens::rate_test::RateTest;
 use crate::screens::receiver_test::ReceiverTest;
@@ -66,7 +67,8 @@ enum Tab {
     Features,
     /// The codec and media path's overrides, LE Audio's and the vendors'
     Stream,
-    /// The adapter's firmware, its radio and MediaTek's experiments
+    /// The adapter's firmware, its radio and MediaTek's experiments: the
+    /// Adapter page's Developer tab, and the search's results here
     Adapter,
     /// The Tools page: the switches that offer each tool, then the tools
     Tools,
@@ -338,6 +340,8 @@ pub struct Developer {
     tab: Tab,
     /// The Tools page of the navigation: the tools alone
     tools_page: bool,
+    /// The Adapter page's Developer tab: the adapter's sections alone
+    adapter_page: bool,
     stream_part: StreamPart,
     /// What Tools shows: a tool (another one shows while it is turned off),
     /// or None: the switches that offer the tools
@@ -423,6 +427,7 @@ impl Developer {
             core,
             tab: Tab::Features,
             tools_page: false,
+            adapter_page: false,
             stream_part: StreamPart::Overrides,
             tool: Some(Tool::Hid),
             fields,
@@ -527,6 +532,14 @@ impl Developer {
         this.tab = Tab::Tools;
         this.tools_page = true;
         this.sync_tool(window, cx);
+        this
+    }
+
+    /// The Adapter page's Developer tab (developer mode)
+    pub fn adapter_page(window: &mut Window, cx: &mut Context<Self>) -> Developer {
+        let mut this = Developer::new(window, cx);
+        this.tab = Tab::Adapter;
+        this.adapter_page = true;
         this
     }
 
@@ -1228,6 +1241,7 @@ fn results_heading(name: String, cx: &App) -> Div {
 /// A switch bound to a setting
 fn switch_line(f: FeatureSwitch, s: &CoreSettings, disabled: bool, cx: &App) -> Div {
     let peripherals = f.id == "dev-feature-peripherals";
+    let own_driver = f.id == ui_model::view::developer::OWN_DRIVER_SWITCH;
     ui::toggle(
         f.id,
         t(f.label),
@@ -1238,6 +1252,9 @@ fn switch_line(f: FeatureSwitch, s: &CoreSettings, disabled: bool, cx: &App) -> 
             let v = *v;
             if peripherals {
                 peripherals_switch(v, window, cx);
+            } else if own_driver && v {
+                // On only through its warning; off at once
+                open_own_driver_dialog(window, cx);
             } else {
                 app::save_settings(move |s| (f.set)(s, v), cx);
             }
@@ -1638,6 +1655,9 @@ impl Render for Developer {
         if self.tools_page {
             return ui::page("tools", t("ui.dev.tools")).child(self.tools_tab(&snap, cx)).into_any_element();
         }
+        if self.adapter_page {
+            return self.adapter_tab(&snap, cx).into_any_element();
+        }
         let search = div().max_w(px(360.)).child(
             Input::new(&self.search)
                 .prefix(icon(IconName::Search).text_color(cx.palette().text_3))
@@ -1650,15 +1670,10 @@ impl Render for Developer {
         if !words.is_empty() {
             return page.child(self.results(&words, &snap, cx)).into_any_element();
         }
-        let tabs = [Tab::Features, Tab::Stream, Tab::Adapter, Tab::Logging, Tab::Debug, Tab::Verify];
-        let icons = [
-            IconName::Settings,
-            IconName::Pulse,
-            IconName::Bluetooth,
-            IconName::Record,
-            IconName::Layer,
-            IconName::CheckmarkCircle,
-        ];
+        // The adapter's sections are on the Adapter page's Developer tab;
+        // the search still finds them here
+        let tabs = [Tab::Features, Tab::Stream, Tab::Logging, Tab::Debug, Tab::Verify];
+        let icons = [IconName::Settings, IconName::Pulse, IconName::Record, IconName::Layer, IconName::CheckmarkCircle];
         let tabs = tabs.into_iter().zip(icons).map(|(tab, i)| Choice::new(tab, tab_name(tab)).icon(i)).collect();
         let panel: AnyElement = match self.tab {
             Tab::Features => self.features_tab(&snap, cx).into_any_element(),

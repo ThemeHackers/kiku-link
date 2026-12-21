@@ -658,10 +658,10 @@ Details:
     x ISO interval in SDU intervals + 5, at least 4.
   - A controller holds a PDU the peer did not acknowledge until its flush
     point, so with FT 10 an SDU can stay ~100 ms.
-  - MediaTek controllers keep 12, or Developer > Adapters "ISO packets queued
+  - MediaTek controllers keep 12, or Adapters > Developer "ISO packets queued
     per CIS".
   - MediaTek controllers get vendor command FD98 56 01 after HCI init
-    (Developer > Adapters' typed command replaces it). An MT7922 and an
+    (Adapters > Developer's typed command replaces it). An MT7922 and an
     MT7925 completed no ISO packet without it; another MT7925 played either
     way (issues #674, #86).
 - **Standing queue**: a controller that starts sending late finds the queue
@@ -971,7 +971,7 @@ A case runs `kikulink-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   frames. RTN stays at BAP's 5. Under LC3 LL, RTN 1 is the only difference
   between a `_gr` preset and its `_1` twin. A sink whose PAC records lack
   7.5 ms frames still gets 48_6_1. If a stream with 7.5 ms frames fails to
-  start ("the stream with 7.5 ms frames failed"), BlueCaster restarts the
+  start ("the stream with 7.5 ms frames failed"), KikuLink restarts the
   stream on a new link and puts 48_6_1 first for the rest of the session
   (`short_frames_refused`). This fallback does not cover a stall after the
   stream starts. Emulator cases: `gmap-not-ugt`, `gmap-not-ugt-10ms`

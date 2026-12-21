@@ -874,26 +874,26 @@ PAIRED = f'new link key from pairing with {SINK_ADDRESS}'
 LOG_CHECKS = {
     # The bit rate test: every step ran to its end, the stream's own encoder
     # came back, and the steps it went through are in the log
-    'rate-lhdcv5': [('bluecaster.log', 'Bit rate test: Done', True),
-                    ('bluecaster.log', 'the stream\'s own settings are back', True),
-                    ('bluecaster.log', '(cut short)', False),
-                    ('bluecaster.log', 'LHDC V5: 530 kbps set in developer mode', True),
-                    ('bluecaster.log', 'LHDC V5: 540 kbps set in developer mode', True),
-                    ('bluecaster.log', '(long)', 2)],
-    'rate-sbc': [('bluecaster.log', 'Bit rate test: Done', True),
-                 ('bluecaster.log', 'the stream\'s own settings are back', True),
-                 ('bluecaster.log', '(cut short)', False)],
-    'rate-ldac': [('bluecaster.log', 'Bit rate test: Done', True),
-                  ('bluecaster.log', 'the stream\'s own settings are back', True),
-                  ('bluecaster.log', '(cut short)', False)],
-    'rate-aac': [('bluecaster.log', 'Bit rate test: Done', True),
-                 ('bluecaster.log', 'the stream\'s own settings are back', True),
-                 ('bluecaster.log', '(cut short)', False)],
-    'rate-opus': [('bluecaster.log', 'Bit rate test: Done', True),
-                  ('bluecaster.log', 'the stream\'s own settings are back', True),
-                  ('bluecaster.log', 'Opus: 320 kbps set in developer mode', True),
-                  ('bluecaster.log', '(cut short)', False)],
-    'rate-aptx': [('bluecaster.log', 'Bit rate test: refused (rate_test.unsupported)', True)],
+    'rate-lhdcv5': [('kikulink.log', 'Bit rate test: Done', True),
+                    ('kikulink.log', 'the stream\'s own settings are back', True),
+                    ('kikulink.log', '(cut short)', False),
+                    ('kikulink.log', 'LHDC V5: 530 kbps set in developer mode', True),
+                    ('kikulink.log', 'LHDC V5: 540 kbps set in developer mode', True),
+                    ('kikulink.log', '(long)', 2)],
+    'rate-sbc': [('kikulink.log', 'Bit rate test: Done', True),
+                 ('kikulink.log', 'the stream\'s own settings are back', True),
+                 ('kikulink.log', '(cut short)', False)],
+    'rate-ldac': [('kikulink.log', 'Bit rate test: Done', True),
+                  ('kikulink.log', 'the stream\'s own settings are back', True),
+                  ('kikulink.log', '(cut short)', False)],
+    'rate-aac': [('kikulink.log', 'Bit rate test: Done', True),
+                 ('kikulink.log', 'the stream\'s own settings are back', True),
+                 ('kikulink.log', '(cut short)', False)],
+    'rate-opus': [('kikulink.log', 'Bit rate test: Done', True),
+                  ('kikulink.log', 'the stream\'s own settings are back', True),
+                  ('kikulink.log', 'Opus: 320 kbps set in developer mode', True),
+                  ('kikulink.log', '(cut short)', False)],
+    'rate-aptx': [('kikulink.log', 'Bit rate test: refused (rate_test.unsupported)', True)],
     # SSC: the bit rate of each mode, 128 kbps without the unlimited flag
     'ssc': [('kikulink.log', 'encoder ready: SSC 192 kbps', True)],
     'ssc-uhq': [('kikulink.log', 'encoder ready: SSC 584 kbps', True)],
@@ -1678,10 +1678,10 @@ def start_agent_killer(log_path, delay, pid=None):
     return thread
 
 
-def case_duration(args, bluecaster_args):
+def case_duration(args, kikulink_args):
     """The longest a case streams: its own --duration (a limit for --rate-test) or the run's"""
-    if '--duration' in bluecaster_args:
-        return max(args.duration, int(bluecaster_args[bluecaster_args.index('--duration') + 1]))
+    if '--duration' in kikulink_args:
+        return max(args.duration, int(kikulink_args[kikulink_args.index('--duration') + 1]))
     return args.duration
 
 
@@ -1725,7 +1725,7 @@ def run_codec(args, codec, port):
                      '-c', cli_codec, '--test-tone', '--duration', str(args.duration),
                      '--hci-capture-keep', 'audio', '--hci-capture', src_capture] + kikulink_args
                     + (['--max-packet', str(args.max_packet)] if args.max_packet else []),
-                    stdout=log, stderr=subprocess.STDOUT, env=env, timeout=case_duration(args, bluecaster_args) + 90).returncode
+                    stdout=log, stderr=subprocess.STDOUT, env=env, timeout=case_duration(args, kikulink_args) + 90).returncode
             except subprocess.TimeoutExpired:
                 rc = 'timeout'
         if rc != 0 and codec not in EXPECT_ERROR:
@@ -2124,7 +2124,7 @@ LINK_CASES = {
         ('kikulink.log', r'not confirmed|suspend not answered', False),
     ]),
     # The hands-free unit sends AT+BRSF in the frame with its first credits,
-    # before BlueCaster's credits went out, so before BlueCaster's RFCOMM
+    # before KikuLink's credits went out, so before KikuLink's RFCOMM
     # channel counts as open (a vivo TWS 5 Pro, #899): the command reaches
     # its HFP connection and is answered once the channel is open. It is
     # neither a failed check nor a channel closed for having no connection.

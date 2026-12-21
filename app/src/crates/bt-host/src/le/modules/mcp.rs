@@ -442,13 +442,26 @@ impl LeModule for McpModule {
 
     fn on_att_read(&mut self, _ctx: &mut LeCtx<'_>, read: &AttRead) -> Result<Vec<u8>, u8> {
         let r = self.read_value(read.con, read.handle, read.offset);
-        tracing::debug!(
-            "MCP: read 0x{:04X} offset {} by 0x{:04X}: {:02X?}",
-            read.handle,
-            read.offset,
-            read.con,
-            r.as_deref()
-        );
+        if read.handle == self.h.name || read.handle == self.h.title {
+            tracing::debug!(
+                "MCP: read 0x{:04X} offset {} by 0x{:04X}: {}",
+                read.handle,
+                read.offset,
+                read.con,
+                match &r {
+                    Ok(bytes) => format!("Ok({} bytes)", bytes.len()),
+                    Err(e) => format!("Err(0x{e:02X})"),
+                }
+            );
+        } else {
+            tracing::debug!(
+                "MCP: read 0x{:04X} offset {} by 0x{:04X}: {:02X?}",
+                read.handle,
+                read.offset,
+                read.con,
+                r.as_deref()
+            );
+        }
         r
     }
 
@@ -458,10 +471,11 @@ impl LeModule for McpModule {
         }
         // A receiver of the broadcast not let to control the player
         if let Some(addr) = ctx.silenced_peer(write.con) {
-            if write.handle == self.h.cp
-                && let Some(&op) = write.value.first()
-            {
-                use le_audio::mcp_model::{OP_PAUSE, OP_PLAY, RESULT_SUCCESS, STATE_PAUSED, STATE_PLAYING};
+            if write.handle == self.h.cp {
+                let Some(&op) = write.value.first() else {
+                    return Err(ATT_ERROR_INVALID_ATTRIBUTE_VALUE_LENGTH);
+                };
+                use le_audio::mcp_model::{OP_PAUSE, OP_PLAY, STATE_PAUSED, STATE_PLAYING};
                 // Its own pause / play: shown to it alone, the player goes on
                 let own = match op {
                     OP_PAUSE => Some(STATE_PAUSED),
@@ -475,7 +489,7 @@ impl LeModule for McpModule {
                         crate::addr_str(&addr)
                     );
                     self.show_own_state(write.con, state);
-                    (self.reply_later)(write.con, op, RESULT_SUCCESS);
+                    (self.reply_later)(write.con, op, le_audio::mcp_model::RESULT_SUCCESS);
                 } else {
                     tracing::info!(
                         "MCP: {} from {} ignored (Auracast receiver)",
@@ -484,12 +498,12 @@ impl LeModule for McpModule {
                     );
                     (self.reply_later)(write.con, op, RESULT_COMMAND_CANNOT_BE_COMPLETED);
                 }
+                return Ok(());
             }
-            return if write.handle == self.h.cp || write.handle == self.h.position {
-                Ok(())
-            } else {
-                Err(ATT_ERROR_WRITE_NOT_PERMITTED)
-            };
+            if write.handle == self.h.position {
+                return if write.value.len() == 4 { Ok(()) } else { Err(ATT_ERROR_INVALID_ATTRIBUTE_VALUE_LENGTH) };
+            }
+            return Err(ATT_ERROR_WRITE_NOT_PERMITTED);
         }
         // What a receiver of the broadcast asked: its row shows its pause
         if write.handle == self.h.cp
@@ -497,6 +511,17 @@ impl LeModule for McpModule {
             && let (Some(&op), Some(addr)) = (write.value.first(), ctx.peer_identity(write.con))
         {
             super::super::broadcast::note_command(addr, op);
+        }
+        // The assistants' own process: the core's player carries it out
+        if write.handle == self.h.cp
+            && let Some(forward) = super::super::broadcast::player_forward()
+            && let (Some(&op), Some(addr)) = (write.value.first(), ctx.peer_identity(write.con))
+            && mcp_button(op).is_some()
+        {
+            tracing::info!("MCP: {} from {} handed to the core's player", opcode_name(op), crate::addr_str(&addr));
+            forward(addr, op);
+            (self.reply_later)(write.con, op, le_audio::mcp_model::RESULT_SUCCESS);
+            return Ok(());
         }
         if write.handle == self.h.cp {
             self.on_control_point(write.con, write.value, ctx.media_keys())
@@ -513,6 +538,15 @@ impl LeModule for McpModule {
 /// sends no command); as a control point write would, the media keys
 /// setting heeded. False: no MCP server, or the keys off.
 pub(crate) fn player_command(ctx: &mut LeCtx<'_>, from: [u8; 6], op: u8) -> bool {
+    if let Some(forward) = super::super::broadcast::player_forward() {
+        tracing::info!(
+            "MCP: {} for an Auracast receiver that left the BIS or came back, to the core's player",
+            opcode_name(op)
+        );
+        forward(from, op);
+        super::super::broadcast::note_command(from, op);
+        return true;
+    }
     let keys = ctx.media_keys();
     let Some(m) = ctx.module_mut::<McpModule>() else { return false };
     if !keys && !m.dry_run {

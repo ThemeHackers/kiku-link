@@ -302,7 +302,7 @@ class EmuController(Controller):
     # --new-address-after-scan)
     scan_stopped_hooks = ()
 
-    # --le-drop-first: BlueCaster's first LE link goes down with this HCI
+    # --le-drop-first: KikuLink's first LE link goes down with this HCI
     # reason (0x3E or 0x08) while its encryption is pending, as an Intel AX211
     # lost 3 of 4 links to vivo earbuds (issue #814)
     le_drop_first = None
@@ -409,7 +409,7 @@ class EmuController(Controller):
     # a host-timed aptX Adaptive stream was suspended (issue #671). The
     # link to it ends at its supervision timeout (hang_ends).
     hung_until = 0.0
-    # BlueCaster's controller: the sink's, whose hang leaves an HCI Disconnect
+    # KikuLink's controller: the sink's, whose hang leaves an HCI Disconnect
     # pending until the link times out (no LMP answer)
     hung_peer = None
 
@@ -423,7 +423,7 @@ class EmuController(Controller):
 
     def hang(self, seconds, peer):
         """The sink stops answering for `seconds`; then the link to `peer`
-        (BlueCaster's controller) times out on both sides."""
+        (KikuLink's controller) times out on both sides."""
         loop = asyncio.get_running_loop()
         self.hung_until = loop.time() + seconds
         peer.hung_peer = self
@@ -706,7 +706,7 @@ class AvrcpKeys:
 
 
 # Seconds headphones take to restart for a setting (the vendors' --*-restart):
-# long enough that BlueCaster's own connection attempts (three, a page
+# long enough that KikuLink's own connection attempts (three, a page
 # timeout each) all fail, so the codec switch's longer wait is what reconnects
 RESTART_SECONDS = 8
 
@@ -1669,7 +1669,7 @@ class TozoEarbuds:
 def add_le_audio_gatt(device, name, ascs):
     """LE Audio in the GATT services only (issue #814: vivo TWS 5 Pro): PACS,
     ASCS and CAS of le_audio/bap.py, or (ascs False) the Battery Service
-    alone. Reads of them need no encryption here; BlueCaster encrypts first."""
+    alone. Reads of them need no encryption here; KikuLink encrypts first."""
     if not ascs:
         from bumble.profiles.battery_service import BatteryService
         device.add_service(BatteryService(lambda _: 80))
@@ -2016,7 +2016,7 @@ async def main(args):
                     on_avdtp_connection.hung = True
                     print(f'SUSPEND accepted: hanging for {args.hangs_after_suspend} s', flush=True)
                     asyncio.get_running_loop().call_soon(
-                        sink_controller.hang, args.hangs_after_suspend, bluecaster_controller)
+                        sink_controller.hang, args.hangs_after_suspend, kikulink_controller)
 
                     async def page_after_hang():
                         await asyncio.sleep(args.hangs_after_suspend + 0.2)
@@ -2024,7 +2024,7 @@ async def main(args):
                             print('the PC connected first after the hang', flush=True)
                             return
                         try:
-                            await device.connect(BLUECASTER_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
+                            await device.connect(KIKULINK_ADDRESS, transport=BT_BR_EDR_TRANSPORT)
                             print('paged the PC after the hang', flush=True)
                         except Exception as e:
                             print(f'paging the PC after the hang failed: {e}', flush=True)
@@ -2314,7 +2314,7 @@ async def main(args):
             while True:
                 try:
                     await asyncio.wait_for(
-                        device.connect(BLUECASTER_ADDRESS, transport=BT_BR_EDR_TRANSPORT), 5)
+                        device.connect(KIKULINK_ADDRESS, transport=BT_BR_EDR_TRANSPORT), 5)
                     break
                 except Exception:  # noqa: BLE001 - the PC's Bluetooth is not up yet
                     await asyncio.sleep(1)
@@ -2367,7 +2367,7 @@ if __name__ == '__main__':
                         help='with --phone: seconds before the phone connects')
     parser.add_argument('--phone-capture', help='with --phone: PacketLogger capture of the phone')
     parser.add_argument('--phone-fallback', action='append', metavar='REPLAY',
-                        help='with --phone: a replay streamed instead when BlueCaster does not offer the codec of '
+                        help='with --phone: a replay streamed instead when KikuLink does not offer the codec of '
                              "the ones before it (repeatable, as a phone's codec order)")
     parser.add_argument('--phone-volume-at', type=float, metavar='S',
                         help='with --phone: set an absolute volume over AVRCP this many seconds into the stream')

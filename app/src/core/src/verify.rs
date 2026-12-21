@@ -184,6 +184,7 @@ fn unix_ms() -> u64 {
 struct BenchInner {
     state: AfhBenchmarkState,
     stop: Arc<AtomicBool>,
+    run_id: u64,
 }
 
 impl Default for BenchInner {
@@ -198,6 +199,7 @@ impl Default for BenchInner {
                 error: None,
             },
             stop: Arc::new(AtomicBool::new(false)),
+            run_id: 0,
         }
     }
 }
@@ -247,6 +249,8 @@ impl AfhBenchmark {
             g.stop.store(true, Ordering::Release);
             let stop = Arc::new(AtomicBool::new(false));
             g.stop = Arc::clone(&stop);
+            g.run_id = g.run_id.wrapping_add(1);
+            let run_id = g.run_id;
             g.state = AfhBenchmarkState {
                 running: true,
                 phase: "auto".into(),
@@ -257,12 +261,15 @@ impl AfhBenchmark {
             };
             let runner = Arc::clone(self);
             let st = Arc::clone(core);
-            std::thread::Builder::new().name("afh-bench".into()).spawn(move || runner.run_thread(st, stop)).ok();
+            std::thread::Builder::new()
+                .name("afh-bench".into())
+                .spawn(move || runner.run_thread(st, stop, run_id))
+                .ok();
         }
         self.status()
     }
 
-    fn run_thread(self: Arc<Self>, core: Arc<CoreState>, stop: Arc<AtomicBool>) {
+    fn run_thread(self: Arc<Self>, core: Arc<CoreState>, stop: Arc<AtomicBool>, run_id: u64) {
         let orig_settings = core.service.settings();
         let orig_policy = bt_host::afh::effective_policy(&orig_settings.afh, orig_settings.debug_mode).to_owned();
 
@@ -270,6 +277,9 @@ impl AfhBenchmark {
         let blend_res = if auto_res.is_some() && !stop.load(Ordering::Acquire) {
             {
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                if g.run_id != run_id {
+                    return;
+                }
                 g.state.auto_result = auto_res.clone();
                 g.state.phase = "blend_medium".into();
             }
@@ -278,12 +288,15 @@ impl AfhBenchmark {
             None
         };
 
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        // If a newer benchmark run superseded this thread, leave its state and live AFH policy intact.
+        if g.run_id != run_id {
+            return;
+        }
         // Always restore the user's configured AFH policy.
         if let Some(h) = core.service.host() {
             h.set_afh_policy(&orig_policy);
         }
-
-        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.state.running = false;
         g.state.remaining_s = 0;
         if let (Some(a), Some(b)) = (auto_res, blend_res) {

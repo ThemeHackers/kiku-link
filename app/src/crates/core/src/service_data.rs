@@ -430,7 +430,8 @@ fn text(data: &[u8]) -> Option<&str> {
 /// settings.json with the keyboard and mouse feature off and the
 /// admin-class settings reset to their defaults: the ones the IPC
 /// rules only let an elevated client change (developer mode and what
-/// it sets, the chip and firmware choices, the shared radio, process
+/// it sets, GAIA's choices, the local AI endpoint and key, auto-restore
+/// driver, the chip and firmware choices, the shared radio, process
 /// scheduling) plus the experiments that reach the adapter or the
 /// network. The importing user's file must not smuggle those past the
 /// rules into the machine folder; the owner can turn them back on
@@ -452,6 +453,12 @@ fn settings(data: &[u8]) -> Option<Vec<u8>> {
     s.afh = "auto".into();
     s.process_priority = Default::default();
     s.disable_power_throttling = true;
+    s.gaia = Default::default();
+    s.lm_studio_url.clear();
+    s.lm_studio_model.clear();
+    s.lm_studio_api_key.clear();
+    s.auto_restore_driver = false;
+    s.share_compat_data = false;
     let sanitized = serde_json::to_value(&s).ok()?;
     let o = v.as_object_mut()?;
     // Merge the sanitized admin-class keys back over the file's own,
@@ -471,6 +478,12 @@ fn settings(data: &[u8]) -> Option<Vec<u8>> {
         "afh",
         "process_priority",
         "disable_power_throttling",
+        "gaia",
+        "lm_studio_url",
+        "lm_studio_model",
+        "lm_studio_api_key",
+        "auto_restore_driver",
+        "share_compat_data",
     ] {
         match sanitized.get(key) {
             Some(val) => {
@@ -721,6 +734,23 @@ mod tests {
         // Never twice: the agent is not even asked
         let again = migrate(root, || -> Result<Vec<Entry>, String> { panic!("asked again") }).unwrap();
         assert!(again.already_done);
+    }
+
+    /// The admin-class settings of the user's file, GAIA's choices and the
+    /// local AI endpoint among them, do not move into the service folder
+    #[test]
+    fn admin_settings_do_not_move_into_the_service_folder() {
+        let raw = br#"{"language":"th","auto_restore_driver":true,"share_compat_data":true,"gaia":{"eq_source":"kikulink","anc_source":"kikulink"},"lm_studio_url":"https://example.invalid","lm_studio_model":"m","lm_studio_api_key":"sk-local"}"#;
+        let out = check(Item::Settings, raw).unwrap();
+        let s: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(s["language"], "th");
+        assert_eq!(s["auto_restore_driver"], false);
+        assert_eq!(s["share_compat_data"], false);
+        assert_eq!(s["gaia"]["eq_source"], "both");
+        assert_eq!(s["gaia"]["anc_source"], "gaia");
+        assert!(s.get("lm_studio_url").is_none());
+        assert!(s.get("lm_studio_model").is_none());
+        assert!(s.get("lm_studio_api_key").is_none());
     }
 
     #[test]

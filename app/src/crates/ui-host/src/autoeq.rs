@@ -13,9 +13,12 @@ use tokio::sync::oneshot;
 /// Official AutoEq `results/INDEX.md` endpoint (MIT-licensed repository).
 pub const AUTOEQ_INDEX_URL: &str = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/INDEX.md";
 const AUTOEQ_RESULTS_PREFIX: &str = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/";
+const AUTOEQ_HOST: &str = "raw.githubusercontent.com";
 const USER_AGENT: &str = concat!("kikulink-ui/", env!("CARGO_PKG_VERSION"));
 const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 const INDEX_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const INDEX_MAX_BYTES: usize = 8 << 20;
+const PROFILE_MAX_BYTES: usize = 256 << 10;
 
 fn cache_dir() -> PathBuf {
     crate::logging::paths::user_config_dir().join("autoeq")
@@ -35,26 +38,61 @@ fn is_fresh_file(path: &Path, max_age: Duration) -> bool {
     meta.modified().ok().and_then(|m| m.elapsed().ok()).is_some_and(|age| age < max_age)
 }
 
+fn read_cached_limited(path: &Path, max_bytes: usize) -> Option<String> {
+    use std::io::Read as _;
+    let f = std::fs::File::open(path).ok()?;
+    if f.metadata().ok()?.len() > max_bytes as u64 {
+        return None;
+    }
+    let mut buf = Vec::new();
+    f.take((max_bytes + 1) as u64).read_to_end(&mut buf).ok()?;
+    if buf.len() > max_bytes {
+        return None;
+    }
+    String::from_utf8(buf).ok()
+}
+
 fn build_client() -> Result<reqwest::Client, String> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     reqwest::Client::builder()
+        .https_only(true)
         .user_agent(USER_AGENT)
         .connect_timeout(Duration::from_secs(8))
         .timeout(FETCH_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let same_host = attempt.url().scheme() == "https" && attempt.url().host_str() == Some(AUTOEQ_HOST);
+            if !same_host {
+                attempt.error("refusing off-host AutoEq redirect")
+            } else if attempt.previous().len() >= 3 {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|e| e.to_string())
 }
 
-async fn get_text(url: &str) -> Result<String, String> {
+async fn get_text(url: &str, max_bytes: usize) -> Result<String, String> {
     let client = build_client()?;
-    let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
+    let mut resp = client.get(url).send().await.map_err(|e| e.to_string())?;
     let status = resp.status();
     if !status.is_success() {
         return Err(format!("HTTP {}", status.as_u16()));
     }
-    resp.text().await.map_err(|e| e.to_string())
+    if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+        return Err("AutoEq response exceeded size limit".into());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        if body.len().saturating_add(chunk.len()) > max_bytes {
+            return Err("AutoEq response exceeded size limit".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    String::from_utf8(body).map_err(|_| "AutoEq response is not valid UTF-8".into())
 }
 
 async fn fetch_index_async(force_refresh: bool) -> Result<String, String> {
@@ -62,12 +100,12 @@ async fn fetch_index_async(force_refresh: bool) -> Result<String, String> {
     let index_path = dir.join("INDEX.md");
     if !force_refresh
         && is_fresh_file(&index_path, INDEX_MAX_AGE)
-        && let Ok(cached) = std::fs::read_to_string(&index_path)
+        && let Some(cached) = read_cached_limited(&index_path, INDEX_MAX_BYTES)
         && cached.contains("](./")
     {
         return Ok(cached);
     }
-    match get_text(AUTOEQ_INDEX_URL).await {
+    match get_text(AUTOEQ_INDEX_URL, INDEX_MAX_BYTES).await {
         Ok(text) => {
             if !text.contains("](./") {
                 return Err("unexpected AutoEq index format".into());
@@ -78,7 +116,7 @@ async fn fetch_index_async(force_refresh: bool) -> Result<String, String> {
         }
         Err(err) => {
             // Fall back to stale cached index when offline.
-            if let Ok(cached) = std::fs::read_to_string(&index_path)
+            if let Some(cached) = read_cached_limited(&index_path, INDEX_MAX_BYTES)
                 && cached.contains("](./")
             {
                 return Ok(cached);
@@ -89,7 +127,19 @@ async fn fetch_index_async(force_refresh: bool) -> Result<String, String> {
 }
 
 fn is_allowed_profile_url(url: &str) -> bool {
-    url.starts_with(AUTOEQ_RESULTS_PREFIX) && !url.contains("..") && !url.contains('\\')
+    if !url.starts_with(AUTOEQ_RESULTS_PREFIX) || url.contains("..") || url.contains('\\') {
+        return false;
+    }
+    let lower = url.to_ascii_lowercase();
+    if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
+        return false;
+    }
+    let Ok(parsed) = reqwest::Url::parse(url) else { return false };
+    parsed.scheme() == "https"
+        && parsed.host_str() == Some(AUTOEQ_HOST)
+        && parsed.query().is_none()
+        && parsed.fragment().is_none()
+        && parsed.path().starts_with("/jaakkopasanen/AutoEq/master/results/")
 }
 
 async fn fetch_profile_async(rel_path: String, url: String) -> Result<String, String> {
@@ -98,12 +148,12 @@ async fn fetch_profile_async(rel_path: String, url: String) -> Result<String, St
     }
     let dir = cache_dir().join("profiles");
     let path = dir.join(format!("{}.txt", cache_key(&rel_path)));
-    if let Ok(cached) = std::fs::read_to_string(&path)
+    if let Some(cached) = read_cached_limited(&path, PROFILE_MAX_BYTES)
         && !cached.trim().is_empty()
     {
         return Ok(cached);
     }
-    let text = get_text(&url).await?;
+    let text = get_text(&url, PROFILE_MAX_BYTES).await?;
     if !text.contains("Filter") {
         return Err("downloaded AutoEq file contains no filters".into());
     }

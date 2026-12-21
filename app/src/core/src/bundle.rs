@@ -453,7 +453,18 @@ fn system_text(config: &Path) -> String {
 /// Redacts local API keys from serialized `settings.json` before attaching it to a diagnostics zip.
 fn redact_settings(raw: &str) -> String {
     let Ok(mut val) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return raw.to_owned();
+        // Malformed JSON may still contain a plaintext API key; scrub matching lines instead of passing raw text.
+        return raw
+            .lines()
+            .map(|line| {
+                if line.to_ascii_lowercase().contains("lm_studio_api_key") {
+                    "  \"lm_studio_api_key\": \"<redacted>\""
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
     };
     if let Some(obj) = val.as_object_mut()
         && obj.get("lm_studio_api_key").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty())
@@ -475,6 +486,10 @@ mod tests {
         assert!(redacted.contains("<redacted>"));
         let untouched = r#"{"language":"th"}"#;
         assert_eq!(redact_settings(untouched), untouched);
+        let broken = "{\n  \"language\": \"th\",\n  \"lm_studio_api_key\": \"sk-secret-broken\"\n";
+        let scrubbed = redact_settings(broken);
+        assert!(!scrubbed.contains("sk-secret-broken"));
+        assert!(scrubbed.contains("<redacted>"));
     }
 
     #[test]

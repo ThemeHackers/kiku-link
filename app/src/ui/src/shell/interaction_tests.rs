@@ -961,8 +961,9 @@ fn new_feature_developer_tabs_and_tools_all_open_via_clicks(cx: &mut TestAppCont
     let (mut h, w) = open_main(cx, RouteName::Developer, |s| {
         s["settings"]["developer_mode"] = json!(true);
     });
-    // Cycle through top Developer tabs (Features, Stream, Adapter, Logging, Debug, Verify)
-    for idx in 0..=5 {
+    // Cycle through top Developer tabs (Features, Stream, Logging, Debug, Verify;
+    // the adapter's sections are on the Adapters page's Developer tab)
+    for idx in 0..=4 {
         let tab_pos = h.on(cx, w, |window, _| {
             window
                 .elements()

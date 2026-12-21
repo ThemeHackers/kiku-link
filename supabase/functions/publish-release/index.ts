@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js";
 import {
   ALL_CHANNELS,
+  type ExpectedBinding,
   MANIFEST_PLATFORMS,
   MAX_HASH_VERIFY_BYTES,
   MAX_PRUNE_KEEP,
@@ -123,6 +124,7 @@ async function validateLatestManifest(
   version: string,
   publicBase: string,
   expectedFiles: ReadonlySet<string>,
+  binding: ExpectedBinding,
 ): Promise<Response | null> {
   const { data: blob, error: dlErr } = await storage.download(`${tag}/latest.json`);
   if (dlErr || !blob) {
@@ -157,7 +159,7 @@ async function validateLatestManifest(
     if (!(MANIFEST_PLATFORMS as readonly string[]).includes(plat)) {
       return jsonResponse({ error: `${tag}/latest.json platform ${plat} is not a known Windows platform` }, 400);
     }
-    const valid = validateManifestPlatform(plat, info, version, publicBase, tag, expectedFiles);
+    const valid = validateManifestPlatform(plat, info, version, publicBase, tag, expectedFiles, binding);
     if (!valid.ok) {
       return jsonResponse({ error: `${tag}/latest.json ${valid.error}` }, 400);
     }
@@ -197,7 +199,9 @@ async function rebuildReleaseIndex(
         ? latestObj.version.trim().replace(/^[vV]/, "")
         : tag.slice(1);
       const manifestNotes = typeof latestObj.notes === "string" && latestObj.notes.trim() ? latestObj.notes : "";
-      const notes = sanitizeNotes(notesOverride.get(tag) || manifestNotes || existingNotes.get(tag) || "");
+      const notes = sanitizeNotes(
+        notesOverride.has(tag) ? notesOverride.get(tag)! : (manifestNotes || existingNotes.get(tag) || ""),
+      );
       const pubDate = typeof latestObj.pub_date === "string" && latestObj.pub_date.trim()
         ? latestObj.pub_date.trim()
         : undefined;
@@ -336,6 +340,7 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
     ctx.version,
     ctx.env.publicBase,
     new Set(expectedFiles),
+    binding.value,
   );
   if (invalidResp) return invalidResp;
 
@@ -411,7 +416,7 @@ async function handlePromote(ctx: ActionContext, payload: Record<string, unknown
     ctx.storage,
     ctx.env.bucket,
     ctx.env.publicBase,
-    new Map([[ctx.tag, cleanNotes]]),
+    typeof payload.notes === "string" ? new Map([[ctx.tag, cleanNotes]]) : new Map(),
   );
 
   return jsonResponse({
@@ -492,7 +497,10 @@ async function handlePrune(ctx: ActionContext, payload: Record<string, unknown>)
 
 async function cleanupNonces(storage: StorageBucket): Promise<void> {
   try {
-    const { data } = await storage.list("nonces", { limit: 1000 });
+    const { data } = await storage.list("nonces", {
+      limit: 1000,
+      sortBy: { column: "created_at", order: "asc" },
+    });
     const cutoff = Date.now() - 10 * 60 * 1000;
     const stale = (data ?? [])
       .filter((entry) => entry.created_at && Date.parse(entry.created_at) < cutoff)

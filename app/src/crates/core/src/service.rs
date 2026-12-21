@@ -25,7 +25,7 @@ use crate::stream::{self, SourceRequest, StreamInfo, StreamRequest, StreamState}
 pub const OUTPUT_IS_STREAM: &str = "the stream's own headphones";
 
 /// Wait for the controller to answer when checking a stack before use
-const CONTROLLER_PROBE: Duration = Duration::from_secs(2);
+pub(crate) const CONTROLLER_PROBE: Duration = Duration::from_secs(2);
 /// Time for a USB adapter to come back after resume before it is opened
 const RESUME_SETTLE: Duration = Duration::from_secs(3);
 /// Waiting for the resume after the adapter went away for sleep: ticks of
@@ -1165,7 +1165,7 @@ impl Inner {
         self.settle_repair(state, refusal);
         // A microphone that did not open (playback goes on): what went over
         // the air too
-        let mic_failed = msg.key == "status.headset_mic_failed";
+        let mic_failed = matches!(msg.key, "status.headset_mic_failed" | "status.headset_mic_adapter_failed");
         if (matches!(state, StreamState::Error | StreamState::Reconnecting) || mic_failed) && !refusal {
             let dir = crate::paths::recorder_dir(&self.opts.config_dir);
             let what = format!("{state:?}-{}", msg.key.trim_start_matches("error."));
@@ -1389,7 +1389,12 @@ impl Inner {
         let s = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let le_in_use = self.le_wanted() || self.asha_wanted() || s.hid_host();
         match s.shared_radio() {
-            Some((adapter, _)) if !le_in_use => adapter,
+            Some((adapter, _))
+                if !le_in_use
+                    && crate::adapter::shared_radio_link(&adapter, s.adapter_filter_on(), s.own_driver()).is_some() =>
+            {
+                adapter
+            }
             _ => self.wanted_adapter(),
         }
     }
@@ -1409,7 +1414,8 @@ impl Inner {
     /// when none is chosen and none was opened yet, or with a virtual
     /// controller)
     pub(crate) fn wanted_adapter_present(&self) -> bool {
-        self.opts.hci_tcp.is_some() || crate::adapter::chosen_present(&self.broadcast_adapter(), self.adapter_filter())
+        self.opts.hci_tcp.is_some()
+            || crate::adapter::chosen_present(&self.broadcast_adapter(), self.adapter_filter(), self.own_driver())
     }
 
     /// The Auracast adapter is set and not there: a broadcast would go on
@@ -1422,12 +1428,18 @@ impl Inner {
             let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
             if s.debug_mode { s.auracast_adapter_id.trim().to_string() } else { String::new() }
         };
-        !id.is_empty() && !crate::adapter::chosen_present(&id, self.adapter_filter())
+        !id.is_empty() && !crate::adapter::chosen_present(&id, self.adapter_filter(), self.own_driver())
     }
 
     /// Settings::adapter_filter as it applies (outside developer mode: on)
     fn adapter_filter(&self) -> bool {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter_on()
+    }
+
+    /// Settings::own_driver as it applies: adapters on KikuLink's own
+    /// driver count only while it is on (developer mode)
+    fn own_driver(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).own_driver()
     }
 
     /// The broadcast's stack is up: the adapter it opened is the one a
@@ -1483,12 +1495,22 @@ impl Inner {
         }
         let le_in_use = le_on || asha_on || s.hid_host();
         let sharing = s.shared_radio().filter(|_| shared_radio && !le_in_use);
+        // The shared radio reaches its adapter through the link it is bound
+        // to; one on KikuLink's own driver while that is off runs without
+        // sharing
+        let sharing = sharing.and_then(|(adapter, peers)| {
+            let link = crate::adapter::shared_radio_link(&adapter, s.adapter_filter_on(), s.own_driver());
+            if link.is_none() {
+                tracing::warn!("shared radio: skipped, its adapter is on KikuLink's own driver, which is off");
+            }
+            link.map(|link| (adapter, peers, link))
+        });
         if shared_radio && sharing.is_none() && s.shared_radio().is_some() && le_in_use {
             tracing::info!("shared radio: skipped while LE Audio, hearing aids or keyboards and mice are on");
         }
         let transport = match (&self.opts.hci_tcp, sharing) {
             (Some(addr), _) => TransportConfig::Tcp(addr.clone()),
-            (None, Some((adapter, peers))) => TransportConfig::SharedRadio { adapter, peers },
+            (None, Some((adapter, peers, link))) => TransportConfig::SharedRadio { adapter, peers, link },
             // bt-host adds the adapters it knows to `known`; never the A2DP
             // sink tool's own adapter (developer mode)
             (None, None) => {
@@ -1624,7 +1646,10 @@ impl Inner {
     /// Why the USB adapter did not open (crate::adapter_health)
     fn start_diagnosis(&self) -> Option<Msg> {
         let failure = hci_transport::usb::last_open_failure()?;
-        let filter = self.settings.lock().unwrap_or_else(|e| e.into_inner()).adapter_filter_on();
+        let (filter, own_driver) = {
+            let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
+            (s.adapter_filter_on(), s.own_driver())
+        };
         let adapters = crate::adapter::adapters(false, filter);
         let radios = win_sys::bt_radios::radios();
         let listed: Vec<crate::adapter_health::Listed> = adapters
@@ -1635,7 +1660,7 @@ impl Inner {
                     instance_id: id,
                     facts: crate::adapter_health::Facts {
                         other_radio: radios.iter().any(|r| !r.on_device(id)),
-                        ..crate::adapter_health::Facts::of(&a.device)
+                        ..crate::adapter_health::Facts::of(&a.device, own_driver)
                     },
                 }
             })
@@ -2007,6 +2032,8 @@ impl Inner {
         }
         let mut c = self.host_config(false, false, false);
         if let (TransportConfig::Usb(sel), Some(id)) = (&mut c.transport, instance_id) {
+            // The link of this adapter, not of the one configure chose
+            sel.link = crate::adapter::link_for_instance(&id, self.adapter_filter(), self.own_driver());
             sel.instance_id = Some(id);
             sel.vid_pid = None;
             sel.preferred = None;
@@ -2045,6 +2072,11 @@ impl Inner {
     /// still paired (opt-in: off by default)
     pub fn auto_connect_paired(&self) -> bool {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).auto_connect_paired
+    }
+
+    /// The pages for headphones out of range ([`Settings::away_reconnect`])
+    pub fn away_reconnect(&self) -> crate::settings::AwayReconnect {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).away_reconnect()
     }
 
     pub fn saved_volume(&self, addr: &str) -> Option<u8> {
@@ -2796,6 +2828,7 @@ fn apply_dev_overrides(settings: &Settings) {
     let debug = if settings.debug_mode { settings.dev_debug.clone() } else { Default::default() };
     // At once: the broadcast running takes the receivers let to control it
     crate::auracast_assist::apply_control(&debug.auracast_control_receivers);
+    crate::auracast_assist::set_sync_master_volume(debug.auracast_sync_master_volume);
     hci_transport::iso_intr::set_config(hci_transport::iso_intr::IsoInterfaceConfig {
         bulk: debug.mtk_iso_bulk,
         pad_to: debug.mtk_iso_pad.into(),
@@ -2954,6 +2987,7 @@ impl Service {
                         tracing::debug!("power: second resume notification ignored");
                     }
                     bt_host::expect_transport_loss(false);
+                    inner.wake_tick();
                 }
             }
         });
@@ -3150,6 +3184,7 @@ impl Service {
             }
         }
         self.hid_setting_changed(old.hid_host());
+        self.inner.hid_virtual_keyboard_changed(old.virtual_keyboard());
         self.apply_pc_link();
         self.apply_game_settings(&old);
     }
@@ -3407,7 +3442,52 @@ impl Service {
     /// core's own, and the A2DP sink tool's
     pub fn adapters_in_use(&self) -> Vec<String> {
         let own = self.host().and_then(|_| hci_transport::usb::last_opened_instance());
-        own.into_iter().chain(self.inner.sink.own_adapter()).collect()
+        own.into_iter().chain(self.inner.sink.own_adapter()).chain(crate::assist_child::own_adapter()).collect()
+    }
+
+    /// The Auracast assistants' own adapter (developer mode,
+    /// Settings::auracast_assist_adapter_id) when they are to run there: set,
+    /// connected, and neither the broadcast's (Bluetooth moves there for it,
+    /// off the headphones' adapter, which the assistants may then have) nor
+    /// the A2DP sink tool's. None: they run on the broadcast's adapter (a
+    /// reason is logged).
+    pub fn assist_child_spec(&self) -> Option<crate::assist_child::ChildSpec> {
+        use crate::sink_child::ChildTransport;
+        let s = self.settings();
+        let id = s.auracast_assist_adapter_id.trim().to_string();
+        if !s.debug_mode || id.is_empty() {
+            return None;
+        }
+        if self.inner.opts.hci_tcp.is_some() {
+            tracing::info!("Auracast assistant: no second adapter beside the emulator");
+            return None;
+        }
+        // The broadcast's adapter: the one chosen for broadcasts, else the
+        // one Bluetooth runs on now (none chosen: the one it opened)
+        let broadcast = crate::adapter::adapter_for(&s, true).trim().to_string();
+        let broadcast = if broadcast.is_empty() {
+            self.host().and_then(|_| hci_transport::usb::last_opened_instance()).unwrap_or_default()
+        } else {
+            broadcast
+        };
+        if broadcast.eq_ignore_ascii_case(&id) {
+            tracing::warn!("Auracast assistant: its adapter is the broadcast's, the assistants run there");
+            return None;
+        }
+        if self.inner.sink.own_adapter().is_some_and(|a| a.eq_ignore_ascii_case(&id)) {
+            tracing::warn!(
+                "Auracast assistant: its adapter is the A2DP sink tool's, the assistants run on the broadcast's"
+            );
+            return None;
+        }
+        if !crate::adapter::chosen_present(&id, self.inner.adapter_filter(), self.inner.own_driver()) {
+            tracing::warn!("Auracast assistant: its adapter is not connected, the assistants run on the broadcast's");
+            return None;
+        }
+        Some(crate::assist_child::ChildSpec {
+            transport: ChildTransport::Usb(id),
+            config_dir: self.inner.opts.config_dir.clone(),
+        })
     }
 
     /// The tool's own process for the adapter `id`: the emulator's second
@@ -4247,7 +4327,11 @@ impl Service {
     pub fn adapter_available(&self) -> bool {
         self.host().is_some()
             || self.inner.opts.hci_tcp.is_some()
-            || crate::adapter::free_winusb_present(&self.inner.adapter_to_open(), self.inner.adapter_filter())
+            || crate::adapter::free_winusb_present(
+                &self.inner.adapter_to_open(),
+                self.inner.adapter_filter(),
+                self.inner.own_driver(),
+            )
     }
 
     /// Starts the stack while nothing streams or scans, so that saved
@@ -4258,19 +4342,24 @@ impl Service {
         if !self.inner.auto_reconnect() || self.inner.power.suspending() || self.is_running() || self.is_scanning() {
             return IdleListen::NotNow;
         }
-        if self.host().is_some() {
-            return IdleListen::Listening;
-        }
-        if self.inner.opts.hci_tcp.is_none()
-            && !crate::adapter::free_winusb_present(&self.inner.adapter_to_open(), self.inner.adapter_filter())
+        let had_host = self.host().is_some();
+        if !had_host
+            && self.inner.opts.hci_tcp.is_none()
+            && !crate::adapter::free_winusb_present(
+                &self.inner.adapter_to_open(),
+                self.inner.adapter_filter(),
+                self.inner.own_driver(),
+            )
         {
             return IdleListen::NoAdapter;
         }
         // A start or a stop that is under way starts the stack itself
-        if self.control.try_lock().is_err() {
+        let Ok(_control) = self.control.try_lock() else {
             return IdleListen::NotNow;
+        };
+        if !had_host {
+            tracing::info!("idle: starting BTstack for saved headphones that connect by themselves");
         }
-        tracing::info!("idle: starting BTstack for saved headphones that connect by themselves");
         match self.inner.ensure_host() {
             Ok(_) => IdleListen::Listening,
             Err(m) => {
@@ -4369,6 +4458,7 @@ impl Service {
             while !host.le_ready() && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(100));
             }
+            bt_host::set_le_side_names(self.settings().debug_mode);
             le_scan = host.le_scan_start();
             if !le_scan {
                 tracing::warn!("Bluetooth LE not ready, LE scan skipped");
@@ -4472,14 +4562,22 @@ impl Service {
                 self.inner.notify(StreamState::Idle, Msg::with("status.scan_complete", &[&(classic.len() + le_found)]));
                 return Ok(list);
             }
+            // LE Audio advertisers only: others' devices nearby stay out of
+            // the log
             for r in results.iter().filter(|r| r.le_audio) {
                 tracing::debug!(
-                    "le scan: advertiser {} {} appearance 0x{:04X}, connectable {}, UUIDs {:04X?}",
+                    "le scan: advertiser {} {} LE Audio {}, appearance 0x{:04X}, connectable {}, UUIDs {:04X?}, RSI {}, {}, RSSI {}, adv {:02X?}, scan response {:02X?}",
                     r.addr,
                     crate::diag::quoted(&r.name),
+                    r.le_audio,
                     r.appearance,
                     r.connectable,
-                    r.uuids16
+                    r.uuids16,
+                    r.rsi.is_some(),
+                    r.advert_kind(),
+                    r.rssi,
+                    r.adv,
+                    r.scan_rsp
                 );
             }
             let (mut entries, found) = le_scan_entries(&results, &saved_le, &own, &sets);

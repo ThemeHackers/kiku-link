@@ -128,10 +128,15 @@ fn stop() {
     match lock(&CHILD).take() {
         Some(IslandProc::Owned(mut child)) => {
             let _ = child.kill();
-            // Reap it before a respawn: the island's single-instance mutex is
-            // released on exit, and starting the next one into a still-held
-            // mutex would only make it exit at once
-            let _ = child.wait();
+            // Reap it before a respawn with a bounded wait so a wedged child
+            // cannot hang the UI indefinitely.
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
             tracing::info!("[island] stopped (pid {})", child.id());
         }
         Some(IslandProc::Adopted(pid, watch)) => {
@@ -188,11 +193,8 @@ fn existing_island() -> Option<u32> {
     // another session (fast user switching) keeps its own screen, and
     // a same-named process there must not be taken for ours
     let own_session = win_sys::pipe::process_session_id(std::process::id()).ok()?;
-    let same_dir = |path: &str| {
-        std::path::Path::new(path)
-            .parent()
-            .is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case(&dir.to_string_lossy()))
-    };
+    let same_dir =
+        |path: &str| std::path::Path::new(path).parent().is_some_and(|d| win_sys::service_files::same_path(d, &dir));
     let mut found = None;
     if let Ok(procs) = win_sys::process::processes() {
         for p in procs {
@@ -216,14 +218,29 @@ fn spawn() {
     // would flood the log when the program is missing or broken
     let stamp = |started: &Mutex<Option<Instant>>| *lock(started) = Some(Instant::now());
     if let Some(pid) = existing_island() {
+        let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
         match ProcessWatch::open_terminable(pid) {
             Some(watch) => {
-                tracing::info!("[island] adopted the running island (pid {pid})");
-                *lock(&CHILD) = Some(IslandProc::Adopted(pid, watch));
+                // Re-verify the image path directly on the pinned handle so PID reuse
+                // between existing_island() and open_terminable() cannot adopt another app.
+                let same_island = watch.image_path().is_some_and(|path| {
+                    let p = std::path::Path::new(&path);
+                    p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("kikulink-island.exe"))
+                        && dir.as_deref().zip(p.parent()).is_some_and(|(a, b)| win_sys::service_files::same_path(a, b))
+                });
+                if same_island {
+                    tracing::info!("[island] adopted the running island (pid {pid})");
+                    *lock(&CHILD) = Some(IslandProc::Adopted(pid, watch));
+                    stamp(&STARTED);
+                    return;
+                }
+                tracing::warn!("[island] pid {pid} changed before adoption; not adopting");
+            }
+            None => {
+                tracing::warn!("[island] island {pid} is running but cannot be watched");
                 stamp(&STARTED);
                 return;
             }
-            None => tracing::warn!("[island] island {pid} is running but cannot be watched"),
         }
     }
     let Ok(exe) = std::env::current_exe() else {

@@ -284,6 +284,22 @@ fn current_ctx(state: &CoreState) -> ClassifyCtx {
     }
 }
 
+/// Terminates `pid` through a pinned process handle only after verifying its
+/// executable filename still matches `expected_exe` (closing the PID-reuse window).
+fn terminate_verified_process(pid: u32, expected_exe: &str, wait_ms: u32) -> std::io::Result<()> {
+    let Some(watch) = win_sys::process::ProcessWatch::open_terminable(pid) else {
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "process no longer accessible"));
+    };
+    let Some(image) = watch.image_path() else {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "cannot verify image path"));
+    };
+    let actual_exe = std::path::Path::new(&image).file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if !actual_exe.eq_ignore_ascii_case(expected_exe) {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "PID reused by a different executable"));
+    }
+    watch.terminate(wait_ms)
+}
+
 /// Terminates all currently orphaned KikuLink processes (never primary core/service/UI).
 pub fn cleanup_orphans(state: &CoreState) -> ProcessCleanupResult {
     let report = state.processes.inspect(state);
@@ -293,7 +309,7 @@ pub fn cleanup_orphans(state: &CoreState) -> ProcessCleanupResult {
         if !proc_info.is_orphan || !proc_info.can_terminate {
             continue;
         }
-        match win_sys::process::terminate_process(proc_info.pid, TERMINATE_WAIT_MS) {
+        match terminate_verified_process(proc_info.pid, &proc_info.exe_name, TERMINATE_WAIT_MS) {
             Ok(()) => {
                 tracing::info!("process manager: terminated orphan {} (pid {})", proc_info.exe_name, proc_info.pid);
                 terminated_pids.push(proc_info.pid);
@@ -326,7 +342,7 @@ pub fn terminate_process(state: &CoreState, pid: u32) -> Result<ProcessCleanupRe
     {
         return Ok(ProcessCleanupResult { terminated_pids: vec![pid], failed_pids: Vec::new() });
     }
-    match win_sys::process::terminate_process(pid, TERMINATE_WAIT_MS) {
+    match terminate_verified_process(pid, &target.exe_name, TERMINATE_WAIT_MS) {
         Ok(()) => {
             tracing::info!("process manager: terminated {} (pid {})", target.exe_name, pid);
             Ok(ProcessCleanupResult { terminated_pids: vec![pid], failed_pids: Vec::new() })
@@ -676,6 +692,11 @@ pub fn args_summary(_exe_name: &str, cmd: Option<&str>) -> Option<String> {
             i += 2;
             continue;
         }
+        if matches!(a.as_str(), "--request" | "--ticket") {
+            parts.push(format!("{a} <redacted>"));
+            i += 2;
+            continue;
+        }
         parts.push(a.clone());
         i += 1;
     }
@@ -906,7 +927,7 @@ mod tests {
     }
 
     #[test]
-    fn args_summary_redacts_config_dir() {
+    fn args_summary_redacts_config_dir_and_elevated_secrets() {
         let sum = args_summary(
             "kikulink-core.exe",
             Some(r#""C:\KikuLink\kikulink-core.exe" --stream-worker --config-dir "C:\Users\Alice\AppData\Roaming\KikuLink" --profile "XM5""#),
@@ -915,5 +936,15 @@ mod tests {
         assert!(!sum.contains("Alice"));
         assert!(sum.contains("--stream-worker"));
         assert!(sum.contains("--config-dir <dir>"));
+
+        let req = args_summary(
+            "kikulink-core.exe",
+            Some(r#""C:\KikuLink\kikulink-core.exe" --request "{\"api_key\":\"sk-secret\"}" --ticket deadbeef0123"#),
+        )
+        .unwrap();
+        assert!(!req.contains("sk-secret"));
+        assert!(!req.contains("deadbeef0123"));
+        assert!(req.contains("--request <redacted>"));
+        assert!(req.contains("--ticket <redacted>"));
     }
 }

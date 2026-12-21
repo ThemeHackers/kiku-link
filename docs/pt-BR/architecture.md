@@ -23,6 +23,7 @@ O KikuLink leva codecs Bluetooth de alta qualidade ao Windows sem um driver de k
 - **Codecs**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ e SBC, além de LC3 via LE Audio (experimental).
 - **Pilha Bluetooth do próprio Windows**: para A2DP, oferece suporte apenas a SBC, aptX clássico e AAC (somente no Windows 11). O KikuLink adiciona os demais.
 - **Transporte**: **BTstack + WinUSB**. Tudo é executado no modo de usuário, então não é preciso assinar drivers.
+  - Um driver próprio do KikuLink para adaptadores está em desenvolvimento como opção experimental do modo de desenvolvedor. Veja a [nota para desenvolvedores](../driver-method-dev).
 - **Linguagem**: o KikuLink 2.0 é escrito em Rust.
   - As bibliotecas em C que não podem ser substituídas (BTstack e os codificadores dos codecs) são compiladas a partir do código-fonte e chamadas por meio de pequenos crates FFI.
   - Todo o resto é Rust, incluindo o codificador SBC.
@@ -193,7 +194,7 @@ flowchart TD
 
 ## Núcleo e IPC {#core-and-ipc}
 
-A janela se comunica com o núcleo pelo pipe nomeado do usuário `\\.\pipe\KikuLink-<user SID>`. A DACL do pipe permite acesso apenas a esse usuário. As mensagens são quadros JSON prefixados pelo comprimento.
+A janela se comunica com o núcleo pelo pipe nomeado do usuário `\\.\pipe\kikulink-<user SID>`. A DACL do pipe permite acesso apenas a esse usuário. As mensagens são quadros JSON prefixados pelo comprimento.
 
 ### Sequência de conexão {#connection-sequence}
 
@@ -511,7 +512,7 @@ O **aptX Adaptive** envia um pacote do codec por pacote de mídia, após o cabe�
 
 ## Configurações e arquivos {#settings-and-files}
 
-Tudo é armazenado na pasta de configurações, `%APPDATA%\KikuLink`, ou na pasta indicada pela variável de ambiente `KikuLink_CONFIG_DIR`.
+Tudo é armazenado na pasta de configurações, `%APPDATA%\KikuLink`, ou na pasta indicada pela variável de ambiente `KIKULINK_CONFIG_DIR`.
 
 | Caminho | Conteúdo |
 |:-----|:---------|
@@ -540,8 +541,8 @@ Tudo é armazenado na pasta de configurações, `%APPDATA%\KikuLink`, ou na past
 
 ### Outras pastas {#other-folders}
 
-- **Pasta do programa**: `%LOCALAPPDATA%\KikuLink\`. Contém os três programas, o desinstalador e `licenses\` (`licenses\README.txt`, `licenses\KikuLink\LICENSE...`, `licenses\third-party\...`).
-- **Cache de download do firmware**: `%TEMP%\KikuLink-cache`.
+- **Pasta do programa**: `%LOCALAPPDATA%\KikuLink\`. Contém os três programas, o desinstalador e `licenses\` (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`).
+- **Cache de download do firmware**: `%TEMP%\kikulink-cache`.
 
 ### Atualizar a partir de versões anteriores {#upgrading-from-earlier-versions}
 
@@ -556,7 +557,7 @@ Tudo é armazenado na pasta de configurações, `%APPDATA%\KikuLink`, ou na past
 - **A janela** é escrita em Rust, como o resto, então o Cargo sozinho compila o `kikulink.exe`.
 - **Tipos TypeScript** para ferramentas de terceiros: `cargo test -p ipc export_bindings` gera em `app/src/crates/ipc/bindings` os tipos TypeScript do protocolo IPC a partir dos tipos Rust.
 - **Arquivos de idioma** (`app/lang/*.json`): são usados tanto pela janela quanto pelo menu da área de notificação do núcleo.
-- **Versão de lançamento**: `installer/build-release.ps1` gera o instalador (Inno Setup, `installer/KikuLink.iss`), o arquivo `.7z` portátil e o manifesto do atualizador. Consulte [Compilação](building).
+- **Versão de lançamento**: `installer/build-release.ps1` gera o instalador (Inno Setup, `installer/KikuLink.iss`), o zip portátil e o manifesto do atualizador. Consulte [Compilação](building).
 
 ## Considerações importantes {#important-considerations}
 

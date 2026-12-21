@@ -23,7 +23,8 @@ KikuLink bringt hochwertige Bluetooth-Codecs auf Windows, ohne einen Kerneltreib
 - **Codecs**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ und SBC, dazu LC3 über LE Audio (experimentell).
 - **Bluetooth-Stack von Windows**: unterstützt für A2DP nur SBC, klassisches aptX und AAC (nur unter Windows 11). KikuLink ergänzt die übrigen Codecs.
 - **Transport**: **BTstack + WinUSB**. Alles läuft im Benutzermodus, daher ist keine Treibersignatur nötig.
-- **Sprache**: KikuLink 3.x ist in Rust geschrieben.
+  - Ein eigener KikuLink-Treiber für Adapter entsteht als experimentelle Option im Entwicklermodus. Mehr dazu in der [Entwicklernotiz](../driver-method-dev).
+- **Sprache**: KikuLink 2.0 ist in Rust geschrieben.
   - Die C-Bibliotheken, die sich nicht ersetzen lassen (BTstack und die Codec-Encoder), werden aus dem Quellcode kompiliert und über kleine FFI-Crates aufgerufen.
   - Alles andere ist Rust, auch der SBC-Encoder.
 
@@ -556,7 +557,7 @@ Alles liegt im Einstellungsordner `%APPDATA%\KikuLink` oder in dem Ordner, den d
 - **Das Fenster** ist wie der Rest in Rust geschrieben. Cargo allein baut daher `kikulink.exe`.
 - **TypeScript-Typen** für Werkzeuge von Drittanbietern: `cargo test -p ipc export_bindings` generiert TypeScript-Typen des IPC-Protokolls aus den Rust-Typen nach `app/src/crates/ipc/bindings`.
 - **Sprachdateien** (`app/lang/*.json`): Das Fenster und das Menü des Kerns im Infobereich verwenden sie beide.
-- **Release**: `installer/build-release.ps1` erstellt das Installationsprogramm (Inno Setup, `installer/KikuLink.iss`), das portable `.7z`-Archiv und das Updater-Manifest. Siehe [Bauen](building).
+- **Release**: `installer/build-release.ps1` erstellt das Installationsprogramm (Inno Setup, `installer/KikuLink.iss`), das portable ZIP und das Updater-Manifest. Siehe [Bauen](building).
 
 ## Wichtige Hinweise
 

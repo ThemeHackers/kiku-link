@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use ipc::{ActiveAdapter, AdapterInfo, DriverKind};
+use ipc::{ActiveAdapter, AdapterInfo};
 
 use super::adapter::adapter_title_in;
 use crate::i18n::t;
@@ -17,7 +17,7 @@ pub fn headphones_adapter<'a>(
     chosen: &str,
     active: Option<&ActiveAdapter>,
 ) -> Option<&'a AdapterInfo> {
-    let winusb = || list.iter().filter(|a| a.driver == DriverKind::Winusb);
+    let winusb = || list.iter().filter(|a| a.driver.usable());
     let chosen = chosen.trim();
     if !chosen.is_empty() {
         return winusb().find(|a| a.instance_id.eq_ignore_ascii_case(chosen));
@@ -45,10 +45,10 @@ pub fn sink_adapter_choices(
     let headphones = headphones_adapter(list, chosen, active).map(|a| a.instance_id.as_str());
     let others: Vec<&AdapterInfo> = list
         .iter()
-        .filter(|a| a.driver == DriverKind::Winusb)
+        .filter(|a| a.driver.usable())
         .filter(|a| headphones.is_none_or(|h| !a.instance_id.eq_ignore_ascii_case(h)))
         .collect();
-    let winusb = list.iter().filter(|a| a.driver == DriverKind::Winusb).count();
+    let winusb = list.iter().filter(|a| a.driver.usable()).count();
     if (winusb < 2 || others.is_empty()) && current.trim().is_empty() {
         return None;
     }
@@ -119,6 +119,7 @@ pub fn sink_codecs_with(chosen: &[String], key: &str, on: bool) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ipc::DriverKind;
 
     fn adapter(instance_id: &str, pid: u16, address: Option<&str>, driver: DriverKind) -> AdapterInfo {
         AdapterInfo {

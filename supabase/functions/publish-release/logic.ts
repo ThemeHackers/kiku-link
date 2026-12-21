@@ -384,6 +384,7 @@ export function validateManifestPlatform(
   publicBase: string,
   tag: string,
   expectedFiles: ReadonlySet<string>,
+  binding?: ExpectedBinding,
 ): ValidationResult<{ setupFile: string }> {
   if (!isPlainRecord(info)) {
     return { ok: false, error: `platform ${platform} entry must be a JSON object` };
@@ -428,8 +429,19 @@ export function validateManifestPlatform(
   if (sigRaw.size !== undefined && !isPositiveSafeInt(sigRaw.size)) {
     return { ok: false, error: `platform ${platform} sig size must be a positive integer` };
   }
+  if (binding && typeof sigRaw.size === "number" && sigRaw.size !== binding.sizes.get(sigFile)) {
+    return { ok: false, error: `platform ${platform} sig size does not match verified ${sigFile}` };
+  }
   const infoErr = optionalHashAndSizeError(info, `platform ${platform}`);
   if (infoErr) return { ok: false, error: infoErr };
+  if (binding) {
+    if (typeof info.sha256 === "string" && info.sha256.toLowerCase() !== binding.hashes.get(setupFile)) {
+      return { ok: false, error: `platform ${platform} sha256 does not match verified ${setupFile}` };
+    }
+    if (typeof info.size === "number" && info.size !== binding.sizes.get(setupFile)) {
+      return { ok: false, error: `platform ${platform} size does not match verified ${setupFile}` };
+    }
+  }
   const portableRaw = info.portable;
   if (portableRaw !== undefined) {
     if (!isPlainRecord(portableRaw)) {
@@ -452,6 +464,14 @@ export function validateManifestPlatform(
     }
     const portableErr = optionalHashAndSizeError(portableRaw, `platform ${platform} portable`);
     if (portableErr) return { ok: false, error: portableErr };
+    if (binding) {
+      if (typeof portableRaw.sha256 === "string" && portableRaw.sha256.toLowerCase() !== binding.hashes.get(portableFile)) {
+        return { ok: false, error: `platform ${platform} portable sha256 does not match verified ${portableFile}` };
+      }
+      if (typeof portableRaw.size === "number" && portableRaw.size !== binding.sizes.get(portableFile)) {
+        return { ok: false, error: `platform ${platform} portable size does not match verified ${portableFile}` };
+      }
+    }
   }
   return { ok: true, value: { setupFile } };
 }
@@ -494,7 +514,7 @@ export interface NonceStorage {
     path: string,
     body: Uint8Array,
     options: { upsert: boolean; contentType: string },
-  ): Promise<{ error: { message: string } | null }>;
+  ): Promise<{ error: { message: string; statusCode?: string | number } | null }>;
 }
 
 export async function claimNonce(
@@ -502,9 +522,14 @@ export async function claimNonce(
   timestamp: string,
   signature: string,
 ): Promise<"ok" | "replay" | "unavailable"> {
+  // Canonicalize identically to verifySignedRequest so casing, surrounding
+  // whitespace, or leading zeros in the timestamp cannot mint a second nonce.
+  const tsTrimmed = timestamp.trim();
+  const normTs = /^\d+$/.test(tsTrimmed) ? String(Number.parseInt(tsTrimmed, 10)) : tsTrimmed;
+  const normSig = signature.trim().toLowerCase();
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(`${timestamp}.${signature}`),
+    new TextEncoder().encode(`${normTs}.${normSig}`),
   );
   const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
   try {
@@ -513,7 +538,13 @@ export async function claimNonce(
       contentType: "application/octet-stream",
     });
     if (!error) return "ok";
-    if (/exists/i.test(error.message)) return "replay";
+    if (
+      error.statusCode === "409" ||
+      error.statusCode === 409 ||
+      /exists|duplicate|already/i.test(error.message)
+    ) {
+      return "replay";
+    }
     console.error(`nonce store unavailable (${error.message}); refusing the request`);
   } catch (e) {
     console.error(`nonce store unavailable (${String(e)}); refusing the request`);

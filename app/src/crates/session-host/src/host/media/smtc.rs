@@ -63,7 +63,7 @@ fn name_from_aumid(aumid: &str) -> String {
     if let Some((_, file)) = s.rsplit_once(['\\', '/']) {
         s = file;
     }
-    if s.len() > 4 && s[s.len() - 4..].eq_ignore_ascii_case(".exe") {
+    if s.len() > 4 && s.as_bytes()[s.len() - 4..].eq_ignore_ascii_case(b".exe") {
         s = &s[..s.len() - 4];
     }
     if s.is_empty() { "Windows".into() } else { s.into() }
@@ -210,11 +210,57 @@ struct Worker {
     manager_logged: bool,
     /// AUMID -> display name
     names: HashMap<String, String>,
+    /// The last Play or Pause, and whether it went out as the Play/Pause
+    /// media key ([`route`])
+    last: Option<(u8, bool)>,
+}
+
+/// Where a Play or Pause goes
+#[derive(Debug, PartialEq)]
+enum Route {
+    /// Windows' media session
+    Session,
+    /// The Play/Pause media key
+    Key,
+    /// Nowhere: the same command already went out as the key
+    Done,
+}
+
+/// A Pause while Windows' media session does not play goes out as the
+/// Play/Pause media key (a player without a session, VLC 3, plays), and the
+/// Play after it as well. The key toggles, so a Pause or Play that repeats
+/// the last one sent as the key is not sent again (a receiver's own Pause
+/// and its assistant's for it, or both earbuds of a set).
+fn route(last: &mut Option<(u8, bool)>, op: u8, playing: bool) -> Route {
+    let route = match (op, *last) {
+        (OP_PAUSE, _) if playing => Route::Session,
+        (OP_PAUSE, Some((OP_PAUSE, _))) => Route::Done,
+        (OP_PAUSE, _) => Route::Key,
+        (OP_PLAY, Some((OP_PLAY, true))) => Route::Done,
+        (OP_PLAY, Some((OP_PAUSE, true))) if !playing => Route::Key,
+        (OP_PLAY, _) => Route::Session,
+        _ => {
+            *last = None;
+            return Route::Session;
+        }
+    };
+    if route != Route::Done {
+        *last = Some((op, route == Route::Key));
+    }
+    route
 }
 
 impl Worker {
     fn new(shared: Arc<Shared>, changed: ChangedFn) -> Worker {
-        Worker { shared, changed, manager: None, manager_tried: None, manager_logged: false, names: HashMap::new() }
+        Worker {
+            shared,
+            changed,
+            manager: None,
+            manager_tried: None,
+            manager_logged: false,
+            names: HashMap::new(),
+            last: None,
+        }
     }
 
     fn current(&self) -> MediaInfo {
@@ -359,6 +405,7 @@ impl Worker {
     fn execute(&mut self, op: u8, param: i32) -> u8 {
         let cur = self.current();
         let Some(s) = self.session() else {
+            self.last = None;
             // No media session: the media keys AVRCP buttons use
             let key = match op {
                 OP_PLAY | OP_PAUSE => MediaKey::PlayPause,
@@ -373,13 +420,35 @@ impl Worker {
             tracing::info!("MCP: {} -> media key {key:?} (no media session in Windows)", mcp_model::opcode_name(op));
             if let Err(e) = win_sys::media_keys::send(key) {
                 tracing::warn!("MCP: media key {key:?}: {e}");
+                return RESULT_COMMAND_CANNOT_BE_COMPLETED;
             }
             return RESULT_SUCCESS;
         };
+        let prev_last = self.last;
+        match route(&mut self.last, op, cur.state == STATE_PLAYING) {
+            Route::Session => {}
+            Route::Done => {
+                tracing::info!("MCP: {} again: already sent as the media key", mcp_model::opcode_name(op));
+                return RESULT_SUCCESS;
+            }
+            Route::Key => {
+                let key = MediaKey::PlayPause;
+                tracing::info!(
+                    "MCP: {} -> media key {key:?} (\"{}\" does not play: another player)",
+                    mcp_model::opcode_name(op),
+                    cur.player
+                );
+                if let Err(e) = win_sys::media_keys::send(key) {
+                    tracing::warn!("MCP: media key {key:?}: {e}");
+                    self.last = prev_last;
+                    return RESULT_COMMAND_CANNOT_BE_COMPLETED;
+                }
+                return RESULT_SUCCESS;
+            }
+        }
         let ok: Option<bool> = match op {
             OP_PLAY if cur.state == STATE_PLAYING => Some(true),
             OP_PLAY => wait_result!(s.TryPlayAsync()),
-            OP_PAUSE if cur.state == STATE_PAUSED => Some(true),
             OP_PAUSE => wait_result!(s.TryPauseAsync()),
             OP_STOP => {
                 // MCS: Stop = paused at the start of the track
@@ -426,7 +495,12 @@ impl Worker {
                 Some(false) => "refused by the player",
             }
         );
-        if ok == Some(true) { RESULT_SUCCESS } else { RESULT_COMMAND_CANNOT_BE_COMPLETED }
+        if ok == Some(true) {
+            RESULT_SUCCESS
+        } else {
+            self.last = prev_last;
+            RESULT_COMMAND_CANNOT_BE_COMPLETED
+        }
     }
 
     fn seek(&mut self, mut position: i32) {
@@ -439,6 +513,7 @@ impl Worker {
             tracing::debug!("MCP media: seek ignored, \"{}\" cannot seek", cur.player);
             return;
         }
+        position = position.max(0);
         if cur.duration > 0 {
             position = position.min(cur.duration);
         }
@@ -485,15 +560,20 @@ impl Worker {
     }
 }
 
-/// True the first time it is asked for `what`
-fn first_pin(what: &'static str) -> bool {
+fn pin_registry() -> &'static Mutex<Vec<&'static str>> {
     static PINNED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
-    let mut pinned = PINNED.lock().unwrap_or_else(|e| e.into_inner());
-    if pinned.contains(&what) {
-        return false;
+    &PINNED
+}
+
+fn is_pinned(what: &'static str) -> bool {
+    pin_registry().lock().unwrap_or_else(|e| e.into_inner()).contains(&what)
+}
+
+fn mark_pinned(what: &'static str) {
+    let mut pinned = pin_registry().lock().unwrap_or_else(|e| e.into_inner());
+    if !pinned.contains(&what) {
+        pinned.push(what);
     }
-    pinned.push(what);
-    true
 }
 
 /// Keeps the DLL of a WinRT class's activation factory loaded for good,
@@ -504,13 +584,16 @@ fn first_pin(what: &'static str) -> bool {
 /// nothing to pin (GetFromAppUserModelId for Chrome, no packaged app,
 /// left Windows.ApplicationModel.dll to be unloaded: crash on 2026-10-22).
 fn pin_factory_dll<C: windows::core::RuntimeName>(what: &'static str) {
-    if !first_pin(what) {
+    if is_pinned(what) {
         return;
     }
     let pinned =
         windows::core::factory::<C, windows::core::IInspectable>().ok().and_then(|f| win_sys::com::pin_module_of(&f));
     match pinned {
-        Some(dll) => tracing::debug!("MCP media: {what}: {dll} kept loaded"),
+        Some(dll) => {
+            mark_pinned(what);
+            tracing::debug!("MCP media: {what}: {dll} kept loaded");
+        }
         None => tracing::warn!("MCP media: {what}: cannot keep its DLL loaded"),
     }
 }
@@ -518,11 +601,14 @@ fn pin_factory_dll<C: windows::core::RuntimeName>(what: &'static str) {
 /// Keeps the DLL of a WinRT object loaded for good, once per class (see
 /// [`pin_factory_dll`])
 fn pin_dll_of<I: windows::core::Interface>(what: &'static str, object: &I) {
-    if !first_pin(what) {
+    if is_pinned(what) {
         return;
     }
     match win_sys::com::pin_module_of(object) {
-        Some(dll) => tracing::debug!("MCP media: {what}: {dll} kept loaded"),
+        Some(dll) => {
+            mark_pinned(what);
+            tracing::debug!("MCP media: {what}: {dll} kept loaded");
+        }
         None => tracing::warn!("MCP media: {what}: cannot keep its DLL loaded"),
     }
 }
@@ -539,8 +625,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_repeated_pause_does_not_toggle_the_key_back() {
+        // Nothing plays in Windows' session: the key, once
+        let mut last = None;
+        assert_eq!(route(&mut last, OP_PAUSE, false), Route::Key);
+        assert_eq!(route(&mut last, OP_PAUSE, false), Route::Done);
+        assert_eq!(route(&mut last, OP_PLAY, false), Route::Key);
+        assert_eq!(route(&mut last, OP_PLAY, false), Route::Done);
+        // The session plays: it is paused; a second Pause finds it paused
+        let mut last = None;
+        assert_eq!(route(&mut last, OP_PAUSE, true), Route::Session);
+        assert_eq!(route(&mut last, OP_PAUSE, false), Route::Done);
+        assert_eq!(route(&mut last, OP_PLAY, false), Route::Session);
+        // Another command in between: the next Pause is judged afresh
+        assert_eq!(route(&mut last, OP_NEXT_TRACK, false), Route::Session);
+        assert_eq!(route(&mut last, OP_PAUSE, false), Route::Key);
+    }
+
+    #[test]
     fn player_names_from_aumids() {
         assert_eq!(name_from_aumid("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "SpotifyMusic");
+        assert_eq!(name_from_aumid("เพลงไทย"), "เพลงไทย");
+        assert_eq!(name_from_aumid("音乐播放器.EXE"), "音乐播放器");
         assert_eq!(name_from_aumid(r"C:\Program Files\foobar2000\foobar2000.exe"), "foobar2000");
         assert_eq!(name_from_aumid("Spotify.exe"), "Spotify");
         assert_eq!(name_from_aumid("chrome"), "chrome");

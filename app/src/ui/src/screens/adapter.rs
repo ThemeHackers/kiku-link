@@ -220,6 +220,8 @@ pub struct Adapter {
     /// Diagnostics' channel map, while the radio tab shows (it asks the
     /// core for the link's samples)
     channel_map: Option<Entity<crate::screens::diagnostics::channel_map::ChannelMap>>,
+    /// Developer's adapter sections, while the Developer tab shows
+    developer: Option<Entity<crate::screens::developer::Developer>>,
     /// The section to bring into view once the page is laid out
     scroll_to: Option<AdapterSection>,
     route_arg: Option<AdapterSection>,
@@ -229,11 +231,13 @@ pub struct Adapter {
 
 /// The tabs of Adapters: the adapters (as many as are plugged in), and the
 /// radio: the settings for all of Bluetooth, which would otherwise sit
-/// below them, and Diagnostics' channel map
+/// below them, and Diagnostics' channel map; in developer mode the
+/// adapter's developer settings
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdapterTab {
     Adapters,
     Bluetooth,
+    Developer,
 }
 
 impl AdapterTab {
@@ -251,8 +255,11 @@ impl Adapter {
     pub fn select_tab(&mut self, tab: AdapterTab, cx: &mut Context<Self>) {
         self.tab = tab;
         // The channel map asks for the link's samples only while it shows
-        if tab == AdapterTab::Adapters {
+        if tab != AdapterTab::Bluetooth {
             self.channel_map = None;
+        }
+        if tab != AdapterTab::Developer {
+            self.developer = None;
         }
         cx.notify();
     }
@@ -346,6 +353,7 @@ impl Adapter {
             scroll,
             tab: route_arg.map_or(AdapterTab::Adapters, AdapterTab::of),
             channel_map: None,
+            developer: None,
             scroll_to: route_arg,
             route_arg,
             drawn: false,
@@ -950,11 +958,11 @@ impl Adapter {
             }
             None => a.device_name.clone(),
         };
-        let winusb = a.driver == DriverKind::Winusb;
+        let winusb = a.driver.usable();
         let firmware_needed = winusb && fw.status != TagStatus::Good;
         // Open by default: an adapter on the WinUSB driver, or the first
         // one while none is (where setup starts)
-        let open = winusb || (i == 0 && !adapter.adapters.iter().any(|x| x.driver == DriverKind::Winusb));
+        let open = winusb || (i == 0 && !adapter.adapters.iter().any(|x| x.driver.usable()));
         let folded = *self.folded.get(id).unwrap_or(&!open);
         let rename_label = format!("{}: {title_text}", t("ui.adapter.rename"));
         let to_rename = a.clone();
@@ -1094,6 +1102,8 @@ impl Adapter {
         let adapter = &snap.adapter;
         // WinUSB for an adapter KikuLink cannot use: for the chip tools
         let chip_tools = feature(s, |f| f.chip_tools);
+        // KikuLink's own driver once developer mode has it on, else WinUSB
+        let assign_label = t(ui_model::view::adapter::assign_label(ui_model::view::adapter::assign_method(Some(s))));
         let id = a.instance_id.as_str();
         let drv = driver_text(a.driver);
         let fw = adapter_firmware_tag(
@@ -1164,7 +1174,7 @@ impl Adapter {
             })
             .map(|d| {
                 let target = a.clone();
-                if a.driver == DriverKind::Winusb {
+                if a.driver.usable() {
                     d.child(
                         ui::button(key_id("restore", id), t("ui.adapter.restore_driver"), ButtonKind::Default)
                             .icon(icon(IconName::Shield))
@@ -1176,7 +1186,7 @@ impl Adapter {
                 } else {
                     // One KikuLink cannot use keeps its driver (issue #86)
                     d.child(
-                        ui::button(key_id("assign", id), t("ui.adapter.assign_winusb"), ButtonKind::Strong)
+                        ui::button(key_id("assign", id), assign_label.clone(), ButtonKind::Strong)
                             .icon(icon(IconName::Shield))
                             .disabled(!assign_enabled(a, chip_tools))
                             .on_click(move |_, window, cx| {
@@ -1198,7 +1208,7 @@ impl Adapter {
                     .when(
                         adapter.rom_firmware
                             && (a.realtek_chip.is_some() || a.vendor == "Realtek")
-                            && a.driver == DriverKind::Winusb,
+                            && a.driver.usable(),
                         |d| {
                             d.child(tag(
                                 key_id("rom", id),
@@ -1268,7 +1278,7 @@ impl Adapter {
                 )
                 .child(ui::hint(t("firmware.vendor_unsupported"), cx))
             })
-            .when(chip_tools && a.driver == DriverKind::Winusb, |d| {
+            .when(chip_tools && a.driver.usable(), |d| {
                 let target = a.clone();
                 let probe = ui::button(key_id("probe", id), t("ui.adapter.probe"), ButtonKind::Default)
                     .icon(icon(IconName::Search))
@@ -1694,6 +1704,11 @@ impl Render for Adapter {
         let dual_rec = dual_adapter_recommendation(&adapter.adapters, &snap.settings);
         let unattached_recorded =
             adapter.recorded_drivers > 0 && !adapter.adapters.iter().any(|a| a.driver == DriverKind::Winusb);
+        // A Developer tab left open shows the adapters once developer mode is off
+        if self.tab == AdapterTab::Developer && !developer {
+            self.tab = AdapterTab::Adapters;
+            self.developer = None;
+        }
         let on_cards = self.tab == AdapterTab::Adapters;
         if adapter.recorded_drivers == 0 {
             self.recorded_list.clear();
@@ -1854,10 +1869,13 @@ impl Render for Adapter {
                 |d, m| d.child(error_panel("adapter-error", None, m, None, cx)),
             );
 
-        let tabs = vec![
+        let mut tabs = vec![
             Choice::new(AdapterTab::Adapters, t("ui.nav.adapter")),
             Choice::new(AdapterTab::Bluetooth, t("ui.diag.tab_radio")),
         ];
+        if developer {
+            tabs.push(Choice::new(AdapterTab::Developer, t("ui.nav.developer")));
+        }
         page = page.child(ui::tab_bar(
             "adapter-tabs",
             &self.tab,
@@ -1872,6 +1890,12 @@ impl Render for Adapter {
                 })
                 .clone();
             page = page.child(self.afh_section(&snap, window, cx)).child(map);
+        } else if self.tab == AdapterTab::Developer {
+            let dev = self
+                .developer
+                .get_or_insert_with(|| cx.new(|cx| crate::screens::developer::Developer::adapter_page(window, cx)))
+                .clone();
+            page = page.child(dev);
         } else if adapter.adapters.is_empty() {
             if !adapter.hung {
                 page = page.child(ui::banner(

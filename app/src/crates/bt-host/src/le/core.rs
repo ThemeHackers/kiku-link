@@ -963,6 +963,7 @@ impl<'a> LeCtx<'a> {
             o.encrypted = from.encrypted;
             o.pairing = from.pairing;
             o.pair_attempts = from.pair_attempts;
+            o.pair_refused = 0;
             o.secured = false;
             o.gatt_ready = false;
             o.ready = false;
@@ -1306,12 +1307,63 @@ impl<'a> LeCtx<'a> {
         }
         result.lock().unwrap_or_else(|e| e.into_inner()).id = Some(id.0);
         let target = self.connect_address(id, addr);
-        let Some(d) = self.device_mut(id) else { return };
-        if d.connected() && d.ready {
-            tracing::debug!("LE Audio: device {} already connected and ready (0x{:04X})", id.0, d.acl);
+        let existing = self
+            .device(id)
+            .map(|d| (d.connected(), d.ready, d.acl, d.bare, d.encrypted, d.identity_known, d.peer_addr, d.addr));
+        let Some((connected, ready, acl, was_bare, encrypted, identity_known, peer_addr, dev_addr)) = existing else {
+            return;
+        };
+        if connected && ready {
+            let needs_security = !open && !encrypted;
+            let needs_profiles = !bare && was_bare;
+            if needs_security || needs_profiles {
+                let has_keys = identity_known || self.has_bond(&peer_addr) || self.has_bond(&dev_addr);
+                if let Some(d) = self.device_mut(id) {
+                    if needs_profiles {
+                        d.bare = false;
+                    }
+                    if needs_security {
+                        d.secured = false;
+                    }
+                    d.gatt_ready = false;
+                    d.ready = false;
+                }
+                self.core.connect = Some(ConnectAttempt {
+                    device: id,
+                    target,
+                    result: result.clone(),
+                    done,
+                    error: String::new(),
+                    reason: 0,
+                    open,
+                    bare: if needs_profiles { false } else { was_bare },
+                    link,
+                    retries: 0,
+                    no_retry,
+                    keys_only,
+                    securing: needs_security && has_keys,
+                });
+                if needs_profiles {
+                    self.each_module_for(id, |m, ctx| m.on_connected(ctx, id));
+                }
+                if needs_security {
+                    tracing::info!("LE Audio: device {} upgrading open link 0x{acl:04X} to encrypted", id.0);
+                    self.hid_pairing_io(id);
+                    self.stack.sm_request_pairing(acl);
+                } else {
+                    tracing::info!("LE Audio: device {} upgrading bare link 0x{acl:04X} to full profiles", id.0);
+                    if encrypted {
+                        self.each_module_for(id, |m, ctx| m.on_encrypted(ctx, id));
+                    }
+                    self.discover(id, acl, None);
+                }
+                return;
+            }
+            tracing::debug!("LE Audio: device {} already connected and ready (0x{acl:04X})", id.0);
             done(true);
             return;
         }
+        let Some(d) = self.device_mut(id) else { return };
         let in_progress = d.connected();
         tracing::debug!(
             "LE Audio: device {} connect: target {target}, link {} (acl 0x{:04X}, encrypted {}, secured {})",
@@ -2925,6 +2977,32 @@ fn parse_ad(r: &mut LeScanResult, data: &[u8]) {
             r.note = "audio appearance, LE Audio not advertised".into();
         }
     }
+    // Developer mode: nothing of LE Audio advertised, but a name that tells
+    // the LE side of a dual-mode device (a Philips TAZ6000 advertises
+    // "Philips TAZ6000-LE" with its name and maker data only): a candidate
+    // as well, connecting tells. A name is no proof, so not for everyone.
+    if !r.le_audio && r.connectable && LE_SIDE_NAMES.load(Ordering::Relaxed) && le_side_name(&r.name) {
+        r.le_audio = true;
+        r.appearance_only = r.rsi.is_none();
+        if r.note.is_empty() {
+            r.note = "LE side by its name, LE Audio not advertised".into();
+        }
+    }
+}
+
+/// [`set_le_side_names`]
+static LE_SIDE_NAMES: AtomicBool = AtomicBool::new(false);
+
+/// Developer mode: a connectable advertiser whose name ends like an LE
+/// side's ("-LE", " LEA") is listed as LE Audio, without advertising it
+pub fn set_le_side_names(on: bool) {
+    LE_SIDE_NAMES.store(on, Ordering::Relaxed);
+}
+
+/// A name that ends in "-LE", " LE", "_LE" or "-LEA" (any case)
+fn le_side_name(name: &str) -> bool {
+    let n = name.trim().to_ascii_uppercase();
+    ["-LE", " LE", "_LE", "-LEA", " LEA", "_LEA"].iter().any(|s| n.len() > s.len() && n.ends_with(s))
 }
 
 // ============================================================================
@@ -3725,6 +3803,23 @@ mod tests {
         // ... until its other report advertises PACS
         parse_ad(&mut e, &[3, 0x03, 0x50, 0x18]);
         assert!(e.le_audio && !e.appearance_only);
+        // A name that tells an LE side, nothing else: a candidate too (in
+        // developer mode)
+        set_le_side_names(true);
+        let mut n = LeScanResult { connectable: true, ..LeScanResult::default() };
+        let mut ad = vec![2, 0x01, 0x06, 19, 0x09];
+        ad.extend_from_slice(b"Philips TAZ6000-LE");
+        parse_ad(&mut n, &ad);
+        assert!(n.le_audio && n.appearance_only);
+        assert_eq!(n.note, "LE side by its name, LE Audio not advertised");
+        // Not connectable, or an ordinary name: not listed
+        let mut n = LeScanResult::default();
+        parse_ad(&mut n, &ad);
+        assert!(!n.le_audio);
+        let mut n = LeScanResult { connectable: true, ..LeScanResult::default() };
+        parse_ad(&mut n, &[6, 0x09, b'T', b'A', b'B', b'L', b'E']);
+        assert!(!n.le_audio);
+        assert!(le_side_name("Buds LEA") && le_side_name("x_le") && !le_side_name("LE") && !le_side_name("APPLE"));
         // Fast Pair data and a bare CAS scan response, no name (issue #86):
         // not listed; with a name it is
         let mut c = LeScanResult { connectable: true, ..LeScanResult::default() };

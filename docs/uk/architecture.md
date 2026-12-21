@@ -23,7 +23,8 @@ KikuLink приносить у Windows якісні Bluetooth-кодеки бе�
 - **Кодеки**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ і SBC, а також LC3 через LE Audio (експериментально).
 - **Власний стек Bluetooth Windows**: для A2DP підтримує лише SBC, класичний aptX і AAC (лише у Windows 11). KikuLink додає решту.
 - **Транспорт**: **BTstack + WinUSB**. Усе працює в режимі користувача, тож підписувати драйвер не потрібно.
-- **Мова**: KikuLink 3.x написано на Rust.
+  - Власний драйвер KikuLink для адаптерів розробляється як експериментальна функція режиму розробника. Докладніше — у [нотатці для розробників](../driver-method-dev).
+- **Мова**: KikuLink 2.0 написано на Rust.
   - Бібліотеки C, які неможливо замінити (BTstack і кодувальники кодеків), компілюються з вихідного коду й викликаються через невеликі FFI-крейти.
   - Решту, зокрема кодувальник SBC, написано на Rust.
 
@@ -556,7 +557,7 @@ AAC і SBC використовують стандартні ідентифік�
 - **Вікно** написано на Rust, як і решту програми, тому `kikulink.exe` збирає лише Cargo.
 - **Типи TypeScript** для сторонніх інструментів: `cargo test -p ipc export_bindings` генерує з типів Rust типи TypeScript протоколу IPC у `app/src/crates/ipc/bindings`.
 - **Мовні файли** (`app/lang/*.json`): їх використовують і вікно, і меню ядра в області сповіщень.
-- **Випуск**: `installer/build-release.ps1` створює інсталятор (Inno Setup, `installer/KikuLink.iss`), портативний архів `.7z` і маніфест оновлювача. Див. [Збирання](building).
+- **Випуск**: `installer/build-release.ps1` створює інсталятор (Inno Setup, `installer/KikuLink.iss`), портативний ZIP-архів і маніфест оновлювача. Див. [Збирання](building).
 
 ## Важливі зауваги
 

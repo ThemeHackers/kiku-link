@@ -208,6 +208,13 @@ eq_enabled: boolean,
  */
 eq_preset: number, 
 /**
+ * Developer mode: pages for headphones out of range after the quick
+ * attempts, "repeat" (`away_reconnect_count` of them), "unlimited" or
+ * "off", `away_reconnect_minutes` apart. Outside developer mode: about
+ * 9 minutes of pages, less often over time.
+ */
+away_reconnect_mode: string, away_reconnect_minutes: number, away_reconnect_count: number, 
+/**
  * Every start connects the last device, also after Disconnect or Exit
  * (off by default)
  */
@@ -332,6 +339,12 @@ adapter_id: string,
  */
 auracast_adapter_id: string, 
 /**
+ * The adapter a broadcast's assistants reach its receivers through
+ * (developer mode), an AdapterInfo::instance_id: a process of its own
+ * beside the broadcast; empty: the broadcast's own adapter
+ */
+auracast_assist_adapter_id: string, 
+/**
  * auto, off, or Wi-Fi channels such as "6,11"
  */
 afh: string, remote_sink: string, 
@@ -442,4 +455,15 @@ disable_power_throttling: boolean,
 /**
  * Minutes after hiding the UI window before the UI auto-exits (0 = never auto-exit)
  */
-ui_idle_exit_minutes: number, };
+ui_idle_exit_minutes: number, 
+/**
+ * Opt-in: share anonymous hardware & codec compatibility results
+ */
+share_compat_data: boolean, 
+/**
+ * Developer mode: adapter.assign may use KikuLink's own driver
+ * (experimental), in force while developer_mode is on. settings.set
+ * can only turn it off; adapter.own_driver_enable turns it on, and
+ * developer mode off turns it off for good.
+ */
+own_driver: boolean, };

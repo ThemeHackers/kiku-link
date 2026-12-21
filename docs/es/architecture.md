@@ -23,7 +23,8 @@ KikuLink lleva los códecs Bluetooth de alta calidad a Windows sin un controlado
 - **Códecs**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ y SBC, y LC3 sobre LE Audio (experimental).
 - **La pila Bluetooth propia de Windows**: solo admite SBC, aptX clásico y AAC (solo en Windows 11) para A2DP. KikuLink añade los demás.
 - **Transporte**: **BTstack + WinUSB**. Todo se ejecuta en modo de usuario, así que no hace falta firmar controladores.
-- **Lenguaje**: KikuLink 3.x está escrito en Rust.
+  - Un controlador propio de KikuLink para adaptadores está en desarrollo como opción experimental del modo de desarrollador. Consulte la [nota para desarrolladores](../driver-method-dev).
+- **Lenguaje**: KikuLink 2.0 está escrito en Rust.
   - Las bibliotecas en C que no se pueden sustituir (BTstack y los codificadores de los códecs) se compilan desde el código fuente y se llaman a través de pequeños crates FFI.
   - Todo lo demás es Rust, incluido el codificador SBC.
 
@@ -556,7 +557,7 @@ Todo se guarda en la carpeta de configuración, `%APPDATA%\KikuLink`, o en la ca
 - **La ventana** está escrita en Rust, como el resto, así que basta con Cargo para compilar `kikulink.exe`.
 - **Tipos de TypeScript** para herramientas de terceros: `cargo test -p ipc export_bindings` genera los tipos de TypeScript del protocolo IPC a partir de los tipos de Rust en `app/src/crates/ipc/bindings`.
 - **Archivos de idioma** (`app/lang/*.json`): los usan tanto la ventana como el menú de la bandeja del núcleo.
-- **Versión publicada**: `installer/build-release.ps1` genera el instalador (Inno Setup, `installer/KikuLink.iss`), el archivo `.7z` portable y el manifiesto del actualizador. Consulte [Compilación](building).
+- **Versión publicada**: `installer/build-release.ps1` genera el instalador (Inno Setup, `installer/KikuLink.iss`), el zip portable y el manifiesto del actualizador. Consulte [Compilación](building).
 
 ## Consideraciones importantes {#important-considerations}
 

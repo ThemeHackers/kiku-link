@@ -460,6 +460,13 @@ impl HidEngine {
         self.sink.release_all();
     }
 
+    /// Input of `from` reached Windows through the virtual USB keyboard
+    pub fn note_delivery(&self, from: [u8; 6]) {
+        self.counters.reports.fetch_add(1, Ordering::Relaxed);
+        self.counters.injected.fetch_add(1, Ordering::Relaxed);
+        self.sink.note_delivery(from);
+    }
+
     /// An input report of `from`: decoded and passed on, or counted as
     /// undecoded
     pub fn input(
@@ -503,13 +510,25 @@ impl HidEngine {
         }
     }
 
+    /// Opens `file` and reads up to `DESCRIPTOR_FILE_MAX` bytes without loading
+    /// oversized files into memory first.
+    fn read_bounded(file: &std::path::Path) -> Option<Vec<u8>> {
+        use std::io::Read as _;
+        let f = std::fs::File::open(file).ok()?;
+        if f.metadata().ok()?.len() > DESCRIPTOR_FILE_MAX {
+            return None;
+        }
+        let mut buf = Vec::new();
+        f.take(DESCRIPTOR_FILE_MAX + 1).read_to_end(&mut buf).ok()?;
+        (buf.len() as u64 <= DESCRIPTOR_FILE_MAX).then_some(buf)
+    }
+
     /// The decoder of the descriptor kept from an earlier connection
     pub fn stored(&self, addr: &[u8; 6], instance: usize) -> DeviceDecoder {
         let Some(file) = self.descriptor_dir.as_ref().map(|d| descriptor_file(d, addr, instance)) else {
             return DeviceDecoder::default();
         };
-        let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= DESCRIPTOR_FILE_MAX);
-        let Some(descriptor) = std::fs::read(&file).ok().filter(|_| small) else { return DeviceDecoder::default() };
+        let Some(descriptor) = Self::read_bounded(&file) else { return DeviceDecoder::default() };
         let decoder = decoder_from(&descriptor);
         tracing::debug!(
             "hid: kept report descriptor ({} bytes) {}",
@@ -544,8 +563,7 @@ impl HidEngine {
     /// when none are
     pub(crate) fn kept_reports(&self, addr: &[u8; 6]) -> Vec<KeptReport> {
         let Some(file) = self.descriptor_dir.as_ref().map(|d| reports_file(d, addr)) else { return Vec::new() };
-        let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= DESCRIPTOR_FILE_MAX);
-        std::fs::read_to_string(&file).ok().filter(|_| small).map(|t| parse_reports(&t)).unwrap_or_default()
+        Self::read_bounded(&file).and_then(|b| String::from_utf8(b).ok()).map(|t| parse_reports(&t)).unwrap_or_default()
     }
 
     /// Keeps the device's report handles for its next connection (unless
@@ -597,12 +615,66 @@ pub(crate) struct HidHost {
     links: HashMap<u16, Link>,
     /// The keyboard lights each link was sent last, by hid_cid
     leds_sent: HashMap<u16, u8>,
+    /// The virtual USB keyboard ([`hci_transport::usb_hid`], developer
+    /// mode): Windows sees this one keyboard as a USB Magic Keyboard
+    usb: Option<UsbKeyboard>,
+}
+
+/// The keyboard Windows sees as a USB device, and that device
+struct UsbKeyboard {
+    addr: [u8; 6],
+    bridge: hci_transport::usb_hid::UsbHidBridge,
+    /// What the keyboard held through SendInput was let go when its input
+    /// moved to the USB device
+    released: bool,
 }
 
 impl HidHost {
     pub fn new(engine: SharedHid) -> HidHost {
         engine.borrow().counters().active.store(false, Ordering::Release);
-        HidHost { initialized: false, engine, links: HashMap::new(), leds_sent: HashMap::new() }
+        HidHost { initialized: false, engine, links: HashMap::new(), leds_sent: HashMap::new(), usb: None }
+    }
+
+    /// The connected keyboard `addr` is shown to Windows as a virtual USB
+    /// keyboard from now on (None: no keyboard is). The core asks for it
+    /// only for a model the bridge serves (Device ID record, see
+    /// [`hci_transport::usb_hid::serves`]); one keyboard at a time, never
+    /// in dry run. Without usbip-win2 the keyboard stays on SendInput.
+    pub fn virtual_keyboard(&mut self, addr: Option<[u8; 6]>) {
+        let Some(addr) = addr else {
+            if self.usb.take().is_some() {
+                tracing::info!("hid: virtual USB keyboard removed");
+            }
+            return;
+        };
+        if self.usb.is_some() || self.engine.borrow().dry_run() {
+            return;
+        }
+        if !self.links.values().any(|l| l.addr == addr && l.opened) {
+            return;
+        }
+        let Some(mut bridge) = hci_transport::usb_hid::UsbHidBridge::start() else { return };
+        bridge.attach();
+        self.usb = Some(UsbKeyboard { addr, bridge, released: false });
+    }
+
+    /// Output reports Windows sent to the virtual keyboard (lights, Apple
+    /// vendor reports): to that keyboard only
+    pub fn flush_usb_output(&mut self, stack: &Stack) {
+        let Some(usb) = &self.usb else { return };
+        while let Some(report) = usb.bridge.take_output() {
+            let (id, data) = match report.split_first() {
+                Some((&id, rest)) if !rest.is_empty() => (Some(id), rest),
+                Some(_) => (None, report.as_slice()),
+                None => continue,
+            };
+            for (&cid, _) in self.links.iter().filter(|(_, l)| l.addr == usb.addr && l.opened) {
+                let status = stack.hid_host_send_output(cid, id, data);
+                if status != 0 {
+                    tracing::debug!("hid: USB output report not sent (0x{status:02X})");
+                }
+            }
+        }
     }
 
     /// Sends the keyboard lights to every connected keyboard that was not
@@ -611,7 +683,9 @@ impl HidHost {
     pub fn sync_leds(&mut self, stack: &Stack) {
         let Some(mask) = self.engine.borrow().leds() else { return };
         let mut sent = 0;
-        for (&cid, link) in self.links.iter().filter(|(_, l)| l.opened) {
+        // Windows sends the virtual keyboard's lights itself
+        let bridged = self.usb.as_ref().map(|u| u.addr);
+        for (&cid, link) in self.links.iter().filter(|(_, l)| l.opened && Some(l.addr) != bridged) {
             if self.leds_sent.get(&cid) == Some(&mask) {
                 continue;
             }
@@ -696,6 +770,7 @@ impl HidHost {
         }
         self.links.clear();
         self.leds_sent.clear();
+        self.usb = None;
         let mut e = self.engine.borrow_mut();
         e.clear_connected();
         e.counters().active.store(false, Ordering::Release);
@@ -792,6 +867,10 @@ impl HidHost {
                 stack.hid_host_output_closed(cid);
                 if let Some(link) = self.links.remove(&cid) {
                     tracing::info!("hid: disconnected ({} link(s) left)", self.links.len());
+                    // Windows sees the virtual keyboard unplugged too
+                    if self.usb.as_ref().is_some_and(|u| u.addr == link.addr) {
+                        self.virtual_keyboard(None);
+                    }
                     if link.opened {
                         self.engine.borrow_mut().on_disconnected(link.addr);
                     }
@@ -806,11 +885,41 @@ impl HidHost {
         let Some(report) = p.get(7..7 + len as usize) else { return };
         // The HID header: DATA, input report
         let Some((&0xA1, data)) = report.split_first() else { return };
-        let Some(link) = self.links.get_mut(&cid).filter(|l| l.opened) else {
+        let Some(addr) = self.links.get(&cid).filter(|l| l.opened).map(|l| l.addr) else {
             self.engine.borrow().counters().reports.fetch_add(1, Ordering::Relaxed);
             return;
         };
-        self.engine.borrow().input(link.addr, link.decoder.decoder.as_mut(), |d| d.decode(data));
+        // The virtual USB keyboard takes this keyboard's reports once
+        // Windows reads them; until then, and for every other device,
+        // SendInput. If the bridge stops being live, reset `released` so a
+        // future reattach releases any keys pressed meanwhile via SendInput.
+        let usb_live = if let Some(u) = self.usb.as_mut().filter(|u| u.addr == addr) {
+            if u.bridge.live() {
+                let first = !u.released;
+                u.released = true;
+                Some(first)
+            } else {
+                u.released = false;
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(first) = usb_live {
+            // Nothing stays held through SendInput once the device has the keys
+            if first {
+                self.release(cid);
+            }
+            if self.usb.as_ref().is_some_and(|usb| usb.bridge.push_report(data)) {
+                self.engine.borrow().note_delivery(addr);
+                return;
+            }
+            if let Some(u) = self.usb.as_mut() {
+                u.released = false;
+            }
+        }
+        let Some(link) = self.links.get_mut(&cid) else { return };
+        self.engine.borrow().input(addr, link.decoder.decoder.as_mut(), |d| d.decode(data));
     }
 }
 

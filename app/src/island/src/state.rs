@@ -208,7 +208,13 @@ fn hue_bucket(r: f32, g: f32, b: f32, delta: f32) -> usize {
 /// Extracts a vivid, high-contrast RGBA accent tint from album cover art for
 /// dark-surface (`#000000`) overlays; returns `None` for grayscale/monochrome covers.
 pub fn extract_artwork_tint(format: ThumbnailFormat, bytes: &[u8]) -> Option<u32> {
-    let img = image::load_from_memory_with_format(bytes, to_decoded_format(format)).ok()?.into_rgba8();
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), to_decoded_format(format));
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader.decode().ok()?.into_rgba8();
     let total = (img.width() as usize).saturating_mul(img.height() as usize);
     if total == 0 {
         return None;

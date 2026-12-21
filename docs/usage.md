@@ -269,6 +269,8 @@ Warnings under **Input Source**:
 - **Reconnect automatically** (see [Connection Timeouts](#connection-timeouts))
 - **Connect to the last used device at startup** (see [Reconnecting](#reconnecting))
 
+In developer mode, **All audio devices** also has a **Developer** tab, where you set how KikuLink reconnects headphones that went out of range (see [Reconnect when out of range](advanced#away-reconnect)).
+
 ### Diagnostics
 
 Diagnostics shows how the link performs, and collects what a bug report needs.
@@ -545,6 +547,7 @@ With a virtual device or a sound device, KikuLink makes the selected device the 
 
 - When streaming stops, KikuLink switches back to the previous default device.
 - KikuLink does not change the default communication device (used by calling apps).
+- To keep your own default output (with Voicemeeter, for example), clear **Default** beside the **Output Source** list.
 - Some apps keep playing on the previous device until they are restarted.
 - If KikuLink exits unexpectedly, change the default device back in Windows Sound settings.
 
@@ -945,7 +948,8 @@ In the log, `signaling connection failed (0x66)` means the headphones kept the k
 
 #### Reconnecting {#reconnecting}
 
-- KikuLink reconnects a lost connection automatically, up to 10 attempts, and after the PC wakes from sleep.
+- KikuLink reconnects a lost connection automatically, and after the PC wakes from sleep.
+- If the headphones go out of range, KikuLink keeps trying for about 9 minutes. After that, the headphones reconnect when they connect to the PC themselves.
 - KikuLink reconnects the headphones when you sign in to Windows if they were still connected at shutdown or restart. This doesn't happen after **Disconnect** or **Exit**.
 - To connect the last used headphones every time KikuLink starts, also after **Disconnect** or **Exit**, turn on **Audio Devices > Connect to the last used device at startup**.
 - Saved headphones that you turn on while nothing is playing connect automatically. LE Audio headphones connect too, as soon as they ask the PC to connect. Headphones that are in use with a phone stay with the phone.

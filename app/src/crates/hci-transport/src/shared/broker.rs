@@ -35,6 +35,8 @@ const OP_CREATE_CONNECTION: u16 = 0x0405;
 const OP_ACCEPT_SYNC: u16 = 0x0419;
 const OP_RESET: u16 = 0x0C03;
 const OP_READ_BUFFER_SIZE: u16 = 0x1005;
+const OP_LE_READ_BUFFER_SIZE: u16 = 0x2002;
+const OP_LE_READ_BUFFER_SIZE_V2: u16 = 0x2060;
 const OP_READ_BD_ADDR: u16 = 0x1009;
 const OP_READ_RSSI: u16 = 0x1405;
 const OP_LE_SET_EVENT_MASK: u16 = 0x2001;
@@ -783,12 +785,13 @@ impl Broker {
                 io.guest(packet);
             }
             if ev == 0x05 {
+                let reason = packet.get(6).copied().unwrap_or(0);
                 self.restore_scan(io);
                 tracing::info!(
                     target: "shared_radio",
                     "Windows LE connection to {} ended, reason 0x{:02x}",
                     address_text(&self.peers[i].raw),
-                    packet[6]
+                    reason
                 );
                 self.peers[i].link_down();
                 io.links_changed(self.any_link());
@@ -855,6 +858,19 @@ impl Broker {
                 p[10..12].copy_from_slice(&(count - 1).to_le_bytes());
                 out = p.into();
             }
+        }
+        if origin == Origin::Primary
+            && (op == OP_LE_READ_BUFFER_SIZE || op == OP_LE_READ_BUFFER_SIZE_V2)
+            && status == 0
+            && packet.len() >= 10
+            && packet[9] >= 2
+        {
+            // The same with a pool of LE buffers of its own (MediaTek):
+            // Windows' LE data goes there. 0 (Intel): LE shares the BR/EDR
+            // pool, which has one kept already
+            let mut p = out.into_owned();
+            p[9] -= 1;
+            out = p.into();
         }
         match origin {
             Origin::Primary => io.primary(&out),
@@ -1174,6 +1190,27 @@ mod tests {
         // ACL length 1021, SCO 64, 8 ACL buffers, 2 SCO
         r.controller(&[EVENT, 0x0E, 11, 1, 0x05, 0x10, 0, 0xFD, 0x03, 64, 8, 0, 2, 0]);
         assert_eq!(u16_at(r.io.primary.last().unwrap(), 10), 7);
+    }
+
+    #[test]
+    fn an_own_le_pool_leaves_one_for_windows() {
+        let mut r = Rig::new(&[]);
+        for op in [0x2002u16, 0x2060] {
+            r.primary(&cmd(op, &[]));
+            let mut answer = complete_with(op, &[0, 0xFB, 0x00, 8]);
+            if op == 0x2060 {
+                answer.extend_from_slice(&[0xFB, 0x00, 4]);
+                answer[2] += 3;
+            }
+            r.controller(&answer);
+            let mut expected = answer.clone();
+            expected[9] = 7;
+            assert_eq!(r.io.primary.pop(), Some(expected));
+        }
+        // Intel: no LE pool, nothing to keep
+        r.primary(&cmd(0x2002, &[]));
+        r.controller(&complete_with(0x2002, &[0, 0, 0, 0]));
+        assert_eq!(r.io.primary.pop(), Some(complete_with(0x2002, &[0, 0, 0, 0])));
     }
 
     #[test]

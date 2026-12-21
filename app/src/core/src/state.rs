@@ -244,6 +244,8 @@ pub struct CoreState {
     quit: Box<dyn Fn() + Send + Sync>,
     /// The newest crash report told (told once)
     crash_told: Mutex<Option<String>>,
+    /// Serializes writes to `logs/compat_sent.json` on background submit threads
+    compat_cache_lock: Arc<Mutex<()>>,
 }
 
 #[derive(Default)]
@@ -846,6 +848,9 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         signal_alert_threshold: s.signal_alert_threshold,
         eq_enabled: s.eq_enabled,
         eq_preset: s.eq_preset,
+        away_reconnect_mode: s.away_reconnect_mode.clone(),
+        away_reconnect_minutes: s.away_reconnect_minutes,
+        away_reconnect_count: s.away_reconnect_count,
         connect_at_startup: s.connect_at_startup,
         vb_cable_note_hidden: s.vb_cable_note_hidden,
         hifi_cable_note_hidden: s.hifi_cable_note_hidden,
@@ -933,6 +938,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             auracast_check_receivers: s.dev_debug.auracast_check_receivers,
             auracast_control_receivers: s.dev_debug.auracast_control_receivers.clone(),
             auracast_set_volume_apart: s.dev_debug.auracast_set_volume_apart,
+            auracast_sync_master_volume: s.dev_debug.auracast_sync_master_volume,
             le_buffer_margin: s.dev_debug.le_buffer_margin,
             le_buffer_trim: s.dev_debug.le_buffer_trim,
             le_send_lead: s.dev_debug.le_send_lead,
@@ -951,6 +957,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         realtek_custom_firmware: s.realtek_custom_firmware,
         adapter_id: s.adapter_id.clone(),
         auracast_adapter_id: s.auracast_adapter_id.clone(),
+        auracast_assist_adapter_id: s.auracast_assist_adapter_id.clone(),
         adapter_filter: s.adapter_filter,
         afh: s.afh.clone(),
         remote_sink: s.remote_sink.clone(),
@@ -988,6 +995,8 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         process_priority: s.process_priority,
         disable_power_throttling: s.disable_power_throttling,
         ui_idle_exit_minutes: s.ui_idle_exit_minutes,
+        share_compat_data: s.share_compat_data,
+        own_driver: s.own_driver,
     }
 }
 
@@ -1005,7 +1014,8 @@ fn hifi_cable(devices: &[audio_capture::DeviceInfo]) -> Option<&audio_capture::D
 /// radio settings, the receiver host, the PC audio link's role, PC sent to,
 /// address, port, microphone output and microphone (receiving lets paired PCs
 /// play into the headphones and take their microphone, sending takes this
-/// PC's audio off the machine).
+/// PC's audio off the machine), the GAIA tool's choices of equalizer and
+/// noise-control source.
 /// Not the adapter to use (or the Auracast adapter): a choice among the
 /// adapters an administrator already gave to KikuLink. Not developer
 /// mode's overrides of the codec and the stream ([`stream_only_dev`]):
@@ -1034,6 +1044,13 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.pc_link.port != base.pc_link.port
         || m.pc_link.mic_output != base.pc_link.mic_output
         || m.pc_link.mic != base.pc_link.mic
+        || m.gaia != base.gaia
+        || m.hid_host != base.hid_host
+        || m.auto_restore_driver != base.auto_restore_driver
+        || m.share_compat_data != base.share_compat_data
+        || m.lm_studio_url != base.lm_studio_url
+        || m.lm_studio_model != base.lm_studio_model
+        || m.lm_studio_api_key != base.lm_studio_api_key
 }
 
 /// The settings of a reset (Settings > Reset settings, `settings.reset`):
@@ -1085,6 +1102,7 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.auracast_check_receivers = b.auracast_check_receivers;
     d.auracast_control_receivers = b.auracast_control_receivers.clone();
     d.auracast_set_volume_apart = b.auracast_set_volume_apart;
+    d.auracast_sync_master_volume = b.auracast_sync_master_volume;
     d.le_buffer_margin = b.le_buffer_margin;
     d.le_buffer_trim = b.le_buffer_trim;
     d.le_send_lead = b.le_send_lead;
@@ -1228,6 +1246,12 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     };
     c.eq_enabled = s.eq_enabled;
     c.eq_preset = s.eq_preset.min(5);
+    c.away_reconnect_mode = match s.away_reconnect_mode.as_str() {
+        m @ ("repeat" | "unlimited" | "off") => m.into(),
+        _ => base.away_reconnect_mode.clone(),
+    };
+    c.away_reconnect_minutes = s.away_reconnect_minutes.clamp(1, 60);
+    c.away_reconnect_count = s.away_reconnect_count.clamp(1, 1000);
     c.connect_at_startup = s.connect_at_startup;
     c.vb_cable_note_hidden = s.vb_cable_note_hidden;
     c.hifi_cable_note_hidden = s.hifi_cable_note_hidden;
@@ -1324,6 +1348,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         auracast_check_receivers: s.dev_debug.auracast_check_receivers,
         auracast_control_receivers: s.dev_debug.auracast_control_receivers.clone(),
         auracast_set_volume_apart: s.dev_debug.auracast_set_volume_apart,
+        auracast_sync_master_volume: s.dev_debug.auracast_sync_master_volume,
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
         le_buffer_trim: s.dev_debug.le_buffer_trim,
         le_send_lead: s.dev_debug.le_send_lead.min(bt_host::SEND_LEAD_MAX),
@@ -1342,6 +1367,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.realtek_custom_firmware = s.realtek_custom_firmware;
     c.adapter_id = s.adapter_id.trim().to_string();
     c.auracast_adapter_id = s.auracast_adapter_id.trim().to_string();
+    c.auracast_assist_adapter_id = s.auracast_assist_adapter_id.trim().to_string();
     c.adapter_filter = s.adapter_filter;
     c.afh = s.afh.clone();
     c.remote_sink = s.remote_sink.clone();
@@ -1379,12 +1405,20 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     // (issue #413). Developer mode off turns them off for good, so that
     // turning it on again later does not bring them back unasked.
     c.hid_host = base.hid_host && s.hid_host && c.debug_mode;
+    // KikuLink's own driver for adapter.assign: as the HID host, only
+    // adapter.own_driver_enable turns it on, developer mode off for good
+    c.own_driver = base.own_driver && s.own_driver && c.debug_mode;
     c.lm_studio_url = s.lm_studio_url.trim().to_string();
     c.lm_studio_model = s.lm_studio_model.trim().to_string();
     // The masked stand-in a service-mode snapshot showed a non-admin
-    // client means "unchanged": keep the stored key
+    // client means "unchanged": keep the stored key only if the endpoint URL
+    // did not change (never carry a stored key over to a different endpoint).
     c.lm_studio_api_key = if s.lm_studio_api_key.trim() == ipc::MASKED_LM_STUDIO_KEY {
-        c.lm_studio_api_key.clone()
+        if c.lm_studio_url.eq_ignore_ascii_case(&base.lm_studio_url) {
+            c.lm_studio_api_key.clone()
+        } else {
+            String::new()
+        }
     } else {
         s.lm_studio_api_key.trim().to_string()
     };
@@ -1407,6 +1441,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.process_priority = s.process_priority;
     c.disable_power_throttling = s.disable_power_throttling;
     c.ui_idle_exit_minutes = kikulink_core::settings::normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
+    c.share_compat_data = s.share_compat_data;
     c
 }
 
@@ -1493,7 +1528,7 @@ fn vendor_note(vendor: ChipVendor, vid: u16, pid: u16) -> Option<Msg> {
 /// LE Audio of the adapter KikuLink uses (AdapterState::le_audio): the
 /// running stack's, else what a stack found out on the first WinUSB adapter
 fn le_audio_now(running: Option<bool>, adapters: &[AdapterInfo]) -> Option<bool> {
-    running.or_else(|| adapters.iter().find(|a| a.driver == DriverKind::Winusb).and_then(|a| a.le_audio))
+    running.or_else(|| adapters.iter().find(|a| a.driver.usable()).and_then(|a| a.le_audio))
 }
 
 /// The adapter in use (AdapterState::active) from its entry in the list:
@@ -1506,7 +1541,7 @@ fn active_adapter(vid: u16, pid: u16, instance: Option<&str>, adapters: &[Adapte
         .iter()
         .filter(same)
         .find(|a| instance.is_some_and(|i| a.instance_id.eq_ignore_ascii_case(i)))
-        .or_else(|| adapters.iter().filter(same).find(|a| a.driver == DriverKind::Winusb))
+        .or_else(|| adapters.iter().filter(same).find(|a| a.driver.usable()))
         .or_else(|| adapters.iter().find(same));
     let realtek_driver_chip = || bt_host::realtek_btnic::adapter_chip(vid, pid).map(|(chip, _)| chip.to_owned());
     match listed {
@@ -1567,7 +1602,7 @@ fn windows_paired() -> Vec<String> {
 /// Not the virtual controller of Adapter > Share with Windows: that radio
 /// is KikuLink's own adapter.
 fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
-    if !adapters.iter().any(|a| a.driver == DriverKind::Winusb) {
+    if !adapters.iter().any(|a| a.driver.usable()) {
         return None;
     }
     let radio = win_sys::bt_radios::radios()
@@ -1584,8 +1619,7 @@ fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
 /// The WinUSB adapters that share a USB hub with a 2.4 GHz receiver
 /// (AdapterState::near_receiver)
 fn near_receiver(adapters: &[AdapterInfo]) -> Vec<String> {
-    let winusb: Vec<String> =
-        adapters.iter().filter(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone()).collect();
+    let winusb: Vec<String> = adapters.iter().filter(|a| a.driver.usable()).map(|a| a.instance_id.clone()).collect();
     kikulink_core::environment::adapters_near_receiver(&winusb)
 }
 
@@ -1624,12 +1658,13 @@ fn adapter_health(
     d: &win_sys::usb_adapters::UsbDevice,
     radios: &[win_sys::bt_radios::WindowsRadio],
     packages: Option<&ipc::AdapterDriverPackages>,
+    own_driver: bool,
 ) -> Option<ipc::AdapterHealth> {
     use kikulink_core::adapter_health::Facts;
     let id = d.instance_id.as_str();
     // A restore that Zadig's package undid: until the package is gone or
     // the adapter is off WinUSB
-    let on_winusb = d.driver_kind == win_sys::driver::DriverKind::WinUsb;
+    let on_winusb = d.driver_kind.is_kikulink();
     let generated = packages.is_some_and(|p| !p.generated.is_empty());
     if crate::driver::restore_left(id) && !(on_winusb && generated) && packages.is_some() {
         crate::driver::set_restore_left(id, false);
@@ -1645,9 +1680,9 @@ fn adapter_health(
         claim_failed,
         repair_failed: memo.is_some(),
         generated_left: crate::driver::restore_left(id) && generated,
-        ..Facts::of(d)
+        ..Facts::of(d, own_driver)
     };
-    let (health, over) = with_memo(memo, &facts, d.driver_kind == win_sys::driver::DriverKind::WinUsb);
+    let (health, over) = with_memo(memo, &facts, d.driver_kind.is_kikulink());
     if over {
         crate::driver::forget_repair(id);
     }
@@ -1690,11 +1725,14 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[Stri
     let packages: Vec<Option<ipc::AdapterDriverPackages>> =
         adapters.iter().map(|a| crate::driver::driver_packages(config_dir, &a.device)).collect();
     // What keeps each adapter from working, before `radios` is taken apart
-    let health: Vec<Option<ipc::AdapterHealth>> =
-        adapters.iter().zip(&packages).map(|(a, p)| adapter_health(&a.device, &radios, p.as_ref())).collect();
+    let health: Vec<Option<ipc::AdapterHealth>> = adapters
+        .iter()
+        .zip(&packages)
+        .map(|(a, p)| adapter_health(&a.device, &radios, p.as_ref(), settings.own_driver()))
+        .collect();
     // An adapter nothing has open tells its address itself (issue #786)
     if let Some(busy) = busy {
-        kikulink_core::adapter::read_free_addresses(config_dir, &adapters, busy);
+        kikulink_core::adapter::read_free_addresses(config_dir, &adapters, busy, settings.own_driver());
     }
     // Two of one model: the address an earlier version kept per VID:PID
     // is not known to be either's
@@ -1759,6 +1797,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[Stri
             };
             let driver = match a.device.driver_kind {
                 win_sys::driver::DriverKind::WinUsb => DriverKind::Winusb,
+                win_sys::driver::DriverKind::OwnDriver => DriverKind::OwnDriver,
                 win_sys::driver::DriverKind::Bluetooth => DriverKind::Bluetooth,
                 win_sys::driver::DriverKind::Other => DriverKind::Other,
                 win_sys::driver::DriverKind::None => DriverKind::None,
@@ -1841,7 +1880,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[Stri
                 // The running firmware's: on WinUSB KikuLink's own read
                 // (issue #427: the firmware it loaded, not Windows' driver's)
                 bt_version: kikulink_core::adapter::shown_hci_version(
-                    driver == DriverKind::Winusb,
+                    driver.usable(),
                     radio.as_ref().and_then(|r| r.hci_version),
                     remembered.hci_version,
                     remembered.windows_hci_version,
@@ -1868,7 +1907,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[Stri
     let hung = unreadable > 0
         && kikulink_core::adapter::hung_adapter(
             unreadable,
-            list.iter().any(|a| a.driver == DriverKind::Winusb),
+            list.iter().any(|a| a.driver.usable()),
             kikulink_core::adapter::used_before(config_dir),
         );
     (list, hung)
@@ -2443,20 +2482,10 @@ pub fn broadcast_quality(
         other => Err(bad_request("stream.bad_quality", method, format!("unknown quality \"{other}\""))),
     };
     let preset = preset_of(quality)?;
+    // A rear at another sample rate than the front's is left to the
+    // broadcast (kikulink_core::broadcast_config): one audio stream for
+    // both takes the front's, 5.1 on two adapters each its own
     let rear_preset = rear_quality.map(preset_of).transpose()?;
-    // One audio stream feeds both pairs: a rear at another sample rate
-    // stopped the broadcast ("LC3 32000 Hz next to 48000 Hz in one
-    // stream"); it takes the front's quality then
-    let rate = |p: &str| p.split('_').next().map(str::to_owned);
-    let rear_preset = match rear_preset {
-        Some(r) if rate(r) != rate(preset) => {
-            tracing::warn!(
-                "Auracast: rear quality {r} at another sample rate than the front's {preset}: the front's used"
-            );
-            None
-        }
-        other => other,
-    };
     let latency = match latency {
         None => bt_host::BroadcastLatency::Normal,
         Some(l) => bt_host::BroadcastLatency::parse(l).ok_or_else(|| {
@@ -2527,6 +2556,11 @@ pub fn broadcast_request(b: &BroadcastStream, legacy_max_media_payload: u16) -> 
 /// How long a stop waits for the receivers to be told (one still looking
 /// for its receiver goes on its own)
 const ASSISTANT_STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+/// The same for assistants on their own adapter (assist_child): their
+/// process takes the sources off, then ends (or is ended) and frees the
+/// adapter before Bluetooth may go back to it
+const ASSISTANT_CHILD_STOP_WAIT: std::time::Duration =
+    kikulink_core::assist_child::EXIT_WAIT.saturating_add(std::time::Duration::from_secs(2));
 
 /// The assistants' jobs of stream.start_broadcast's receivers, for the
 /// layout `req` broadcasts; error stream.bad_receiver for a channel it has
@@ -3421,7 +3455,13 @@ enum HeadsetChange {
 /// Why the headset microphone did not open (the UI's MIC_NOTES): the stream
 /// plays on with it as its message
 fn is_mic_note(key: &str) -> bool {
-    matches!(key, "error.headset_mic_loop" | "status.headset_mic_failed" | "status.headset_mic_output_failed")
+    matches!(
+        key,
+        "error.headset_mic_loop"
+            | "status.headset_mic_failed"
+            | "status.headset_mic_adapter_failed"
+            | "status.headset_mic_output_failed"
+    )
 }
 
 /// Whether the microphone's codec chosen on a profile matters to its stream:
@@ -3709,6 +3749,7 @@ impl CoreState {
             tray,
             quit,
             crash_told: Mutex::new(None),
+            compat_cache_lock: Arc::new(Mutex::new(())),
         });
         state.update_tray();
         // A read of the driver packages that ends later (the first after
@@ -3807,7 +3848,7 @@ impl CoreState {
                 let (stream, profiles, settings) = match &event {
                     Event::Stream(st) => (st, &s.profiles, &s.settings),
                     Event::Profiles { profiles, .. } => (&s.stream, profiles, &s.settings),
-                    Event::Settings(x) => (&s.stream, &s.profiles, x),
+                    Event::Settings(x) => (&s.stream, &s.profiles, &**x),
                     _ => unreachable!(),
                 };
                 input = Some(default_input_want(stream, profiles, settings.developer_mode));
@@ -3822,7 +3863,7 @@ impl CoreState {
                     s.profiles = profiles.clone();
                     s.active_profile = active_profile.clone();
                 }
-                Event::Settings(x) => s.settings = x.clone(),
+                Event::Settings(x) => s.settings = (**x).clone(),
                 Event::Update(u) => s.update = u.clone(),
                 Event::Capture(c) => s.capture = c.clone(),
                 Event::V1Running(b) => s.v1_running = *b,
@@ -4432,7 +4473,7 @@ impl CoreState {
             ServiceEvent::LeSideAdded => {
                 let now = to_ipc_settings(&self.service.settings());
                 if now != s.settings {
-                    self.publish(Event::Settings(now));
+                    self.publish(Event::Settings(Box::new(now)));
                 }
                 self.refresh_devices();
                 return;
@@ -4517,7 +4558,7 @@ impl CoreState {
                 let now = self.service.settings();
                 if now.pc_link.paired != s.settings.pc_link.paired || now.pc_link.send_to != s.settings.pc_link.send_to
                 {
-                    self.publish(Event::Settings(to_ipc_settings(&now)));
+                    self.publish(Event::Settings(Box::new(to_ipc_settings(&now))));
                 }
                 return;
             }
@@ -4583,7 +4624,21 @@ impl CoreState {
         if call(&s.stream.voice) != call(&stream.voice) {
             self.apply_call_sound(&stream);
         }
+        // Track whether a stream just hit Streaming (with StreamInfo) or failed connecting
+        let compat_stream = stream.clone();
+        let compat_failed_key = ended
+            .as_ref()
+            .filter(|(was, now, m)| {
+                *was == StreamState::Connecting
+                    && *now == StreamState::Error
+                    && !matches!(m.key, "status.ready" | "status.stopped" | "status.disconnected")
+            })
+            .map(|(_, _, m)| m.key.to_owned());
+        let compat_connected = compat_stream.state == StreamState::Streaming && compat_stream.info.is_some();
         self.publish(Event::Stream(stream));
+        if compat_connected || compat_failed_key.is_some() {
+            self.maybe_send_compat_report(&s, &compat_stream, compat_failed_key.as_deref());
+        }
         if let Some((was, now, m)) = ended {
             self.announce_ended(was, now, &m);
         }
@@ -4626,7 +4681,7 @@ impl CoreState {
         let settings = self.service.reload_saved();
         crate::logging::set_dev(&settings.log());
         self.apply_crossfeed();
-        self.publish(Event::Settings(to_ipc_settings(&settings)));
+        self.publish(Event::Settings(Box::new(to_ipc_settings(&settings))));
         let legacy = settings.legacy_max_media_payload();
         let profiles: Vec<Profile> =
             profiles::load(&self.config_dir()).iter().map(|p| to_ipc_profile(p, legacy)).collect();
@@ -4921,7 +4976,7 @@ impl CoreState {
         self.service.set_settings(s);
         // Developer mode on / off: the crossfeed of the profile in use
         self.apply_crossfeed();
-        self.publish(Event::Settings(ui));
+        self.publish(Event::Settings(Box::new(ui)));
         // Turned off: the keyboards and mice found are out of date
         if !hid_on && !self.snapshot().1.hid_candidates.is_empty() {
             self.publish(Event::HidCandidates(Vec::new()));
@@ -4951,6 +5006,18 @@ impl CoreState {
 
     /// hid.enable (after the confirmation) and hid.disable: the setting
     /// saved and applied as settings.set does
+    /// adapter.own_driver_enable (after the confirmation): the setting saved
+    /// and applied as settings.set does
+    fn set_own_driver(&self, on: bool) -> Result<Value, ErrorInfo> {
+        let _tx = self.service.settings_tx();
+        let mut s = self.service.settings();
+        if s.own_driver != on {
+            s.own_driver = on;
+            self.save_settings(s)?;
+        }
+        Ok(Value::Null)
+    }
+
     fn set_hid_host(&self, on: bool) -> Result<Value, ErrorInfo> {
         let _tx = self.service.settings_tx();
         let mut s = self.service.settings();
@@ -5009,8 +5076,9 @@ impl CoreState {
     /// now that was missing or invalid
     fn list_adapters(&self) -> (Vec<AdapterInfo>, bool) {
         let (_, s) = self.snapshot();
-        let (list, hung) =
-            adapter_infos(&self.config_dir(), &self.service.settings(), Some(&self.service.adapters_in_use()));
+        let mut in_use = self.service.adapters_in_use();
+        in_use.extend(self.workers.active_adapter_ids());
+        let (list, hung) = adapter_infos(&self.config_dir(), &self.service.settings(), Some(&in_use));
         let change = firmware_change(&s.adapter.adapters, &list);
         warn_invalid_firmware(&change.invalid);
         let le_audio = le_audio_now(self.service.le_audio_supported(), &list);
@@ -5387,9 +5455,76 @@ impl CoreState {
         }
         self.remember_broadcast_volume();
         tracing::info!("broadcast \"{}\": quality {}, source {}", b.name, b.quality, req.source);
+        // 5.1 on two adapters: the rear on the assistants' adapter, asked
+        // for before the stream starts (it waits for the rear)
+        let rear = self.rear_apart(&req);
+        let start = kikulink_core::surround_rear::expect_rear(rear.is_some());
         self.begin_stream(req, None);
-        self.start_assistants(jobs);
+        self.start_assistants(jobs, rear.map(|(spec, wire)| (spec, wire, start)));
         Ok(())
+    }
+
+    fn assist_adapter_in_use(id: &str, worker_adapters: &[String]) -> bool {
+        let id = id.trim();
+        !id.is_empty() && worker_adapters.iter().any(|w| w.trim().eq_ignore_ascii_case(id))
+    }
+
+    fn secondary_adapter_conflict(
+        id: &str,
+        primary_id: Option<&str>,
+        in_use: &[String],
+        auracast_id: &str,
+        assist_id: Option<&str>,
+    ) -> bool {
+        let matches = |other: &str| {
+            let other = other.trim();
+            !other.is_empty() && other.eq_ignore_ascii_case(id)
+        };
+        primary_id.is_some_and(matches)
+            || in_use.iter().any(|u| matches(u))
+            || matches(auracast_id)
+            || assist_id.is_some_and(matches)
+    }
+
+    /// [`Service::assist_child_spec`], withheld when a secondary stream
+    /// worker holds that USB adapter so the two processes never fight over it.
+    fn assist_child_spec(&self) -> Option<kikulink_core::assist_child::ChildSpec> {
+        let spec = self.service.assist_child_spec()?;
+        let worker_adapters = self.workers.active_adapter_ids();
+        if let kikulink_core::sink_child::ChildTransport::Usb(ref id) = spec.transport
+            && Self::assist_adapter_in_use(id, &worker_adapters)
+        {
+            tracing::warn!(
+                "Auracast assistant: its adapter is in use by a secondary stream, the assistants run on the broadcast's"
+            );
+            return None;
+        }
+        Some(spec)
+    }
+
+    /// The rear of a 5.1 broadcast on two adapters and the adapter it goes
+    /// on (the assistants'); None: one adapter's broadcast
+    fn rear_apart(
+        &self,
+        req: &StreamRequest,
+    ) -> Option<(kikulink_core::assist_child::ChildSpec, kikulink_core::surround_rear::WireRear)> {
+        let le = req.le.as_ref()?;
+        let config = kikulink_core::broadcast_config(le).ok()?;
+        config.half(0)?;
+        let Some(spec) = self.assist_child_spec() else {
+            tracing::info!("Auracast: 5.1 on one adapter (no second adapter set for the assistant): two BIGs");
+            return None;
+        };
+        match kikulink_core::surround_rear::WireRear::new(&config, &req.source) {
+            Ok(rear) => {
+                tracing::info!("Auracast: 5.1 on two adapters: the rear on the assistant's adapter, the front here");
+                Some((spec, rear))
+            }
+            Err(why) => {
+                tracing::warn!("Auracast: 5.1 on one adapter: {why}");
+                None
+            }
+        }
     }
 
     /// The saved LE Audio devices an assistant can tell, read again once
@@ -5411,11 +5546,15 @@ impl CoreState {
 
     /// The assistants of a new broadcast (none: the receivers listed are
     /// cleared); those of one before are told to stop
-    fn start_assistants(&self, jobs: Vec<kikulink_core::auracast_assist::Job>) {
+    fn start_assistants(
+        &self,
+        jobs: Vec<kikulink_core::auracast_assist::Job>,
+        rear: Option<(kikulink_core::assist_child::ChildSpec, kikulink_core::surround_rear::WireRear, u64)>,
+    ) {
         use kikulink_core::auracast_assist::Assistants;
         let mut slot = self.assistants.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(old) = slot.take() {
-            old.signal_stop();
+            old.replace();
         }
         if !jobs.is_empty() {
             tracing::info!("Auracast assistant: {} receiver(s)", jobs.len());
@@ -5425,7 +5564,43 @@ impl CoreState {
         let addresses: Vec<String> = jobs.iter().map(|j| j.address.clone()).collect();
         let out: kikulink_core::auracast_assist::Out =
             Arc::new(move |line: &str| tracing::info!("{}", assistant_log_line(line, &addresses)));
-        *slot = Some(Assistants::start(move || service.host(), jobs, out));
+        // 5.1 on two adapters: each adapter's assistants tell the receivers
+        // of its own broadcast (each the first and only of its adapter)
+        if let Some((spec, wire, start)) = rear {
+            let all = wire.serves_all();
+            let (rear_jobs, front_jobs): (Vec<_>, Vec<_>) = jobs.into_iter().partition(|j| all || j.broadcast == 0);
+            let front_jobs: Vec<_> =
+                front_jobs.into_iter().map(|j| kikulink_core::auracast_assist::Job { broadcast: 0, ..j }).collect();
+            tracing::info!(
+                "Auracast assistant: {} receiver(s) of the rear on the second adapter, {} of the front here",
+                rear_jobs.len(),
+                front_jobs.len()
+            );
+            let local = {
+                let service = service.clone();
+                Assistants::start(move || service.host(), front_jobs, out.clone())
+            };
+            let apart = kikulink_core::assist_child::start_rear(
+                spec,
+                move || service.host(),
+                rear_jobs,
+                wire,
+                start,
+                local.run(),
+                out,
+            );
+            *slot = Some(local.with_apart(apart));
+            return;
+        }
+        // On an adapter of their own when one is set (developer mode)
+        let started = match self.assist_child_spec().filter(|_| !jobs.is_empty()) {
+            Some(spec) => {
+                tracing::info!("Auracast assistant: on its own adapter");
+                kikulink_core::assist_child::start(spec, move || service.host(), jobs, out)
+            }
+            None => Assistants::start(move || service.host(), jobs, out),
+        };
+        *slot = Some(started);
     }
 
     /// The stream running goes on under its profile's new name (a save that
@@ -5449,7 +5624,7 @@ impl CoreState {
         // assistants take the source off them and let go of their links (a
         // new broadcast starts its own after this)
         if let Some(old) = self.assistants.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            old.signal_stop();
+            old.replace();
         }
         // The profile's playback EQ and LE Audio channels (none for a
         // stream without one)
@@ -5852,7 +6027,10 @@ impl CoreState {
         let assistants = self.assistants.lock().unwrap_or_else(|e| e.into_inner()).take();
         std::thread::spawn(move || {
             if let Some(a) = assistants {
-                a.stop_within(ASSISTANT_STOP_WAIT);
+                // On an adapter of their own, which may be the one Bluetooth
+                // goes back to: their process ends and frees it first
+                let limit = if a.is_remote() { ASSISTANT_CHILD_STOP_WAIT } else { ASSISTANT_STOP_WAIT };
+                a.stop_within(limit);
             }
             service.disconnect_for(ticket);
         });
@@ -6753,6 +6931,160 @@ impl CoreState {
         true
     }
 
+    /// Opt-in: builds a privacy-scrubbed hardware/codec compatibility report
+    /// and posts it in the background (deduplicated per UTC day).
+    fn maybe_send_compat_report(&self, s: &Snapshot, stream: &StreamStatus, failed_key: Option<&str>) {
+        if !self.service.settings().share_compat_data || cfg!(test) {
+            return;
+        }
+        let Some(report) = self.build_compat_report(s, stream, failed_key) else {
+            return;
+        };
+        let config_dir = self.config_dir();
+        let lock = self.compat_cache_lock.clone();
+        std::thread::spawn(move || {
+            let day = kikulink_core::compat_report::utc_today();
+            let key = kikulink_core::compat_report::dedup_key(&report, &day);
+            {
+                let _g = lock.lock().unwrap_or_else(|e| e.into_inner());
+                let cache = kikulink_core::compat_report::CompatCache::load(&config_dir, &day);
+                if cache.contains(&day, &key) {
+                    return;
+                }
+            }
+            let url = kikulink_core::compat_report::compat_url();
+            match kikulink_core::compat_report::submit_report(url, &report) {
+                Ok(status) => {
+                    tracing::debug!("compat telemetry: {status:?} ({}:{})", report.adapter_vid, report.adapter_pid);
+                    let _g = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut cache = kikulink_core::compat_report::CompatCache::load(&config_dir, &day);
+                    cache.mark(&day, key);
+                    if let Err(e) = cache.save(&config_dir) {
+                        tracing::debug!("compat telemetry: cache save failed: {e}");
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!("compat telemetry: submit skipped/failed: {e}");
+                }
+            }
+        });
+    }
+
+    fn build_compat_report(
+        &self,
+        s: &Snapshot,
+        stream: &StreamStatus,
+        failed_key: Option<&str>,
+    ) -> Option<kikulink_core::compat_report::CompatReport> {
+        use kikulink_core::compat_report as cr;
+        if stream.broadcast.is_some() {
+            return None;
+        }
+        let profile_name = stream.profile.as_deref()?;
+        let profile = s.profiles.iter().find(|p| p.name == profile_name)?;
+        let active_adapter = s.adapter.active.as_ref();
+        let adapter_info = s
+            .adapter
+            .active_instance
+            .as_deref()
+            .and_then(|id| s.adapter.adapters.iter().find(|a| a.instance_id == id))
+            .or_else(|| {
+                active_adapter.and_then(|act| s.adapter.adapters.iter().find(|a| a.vid == act.vid && a.pid == act.pid))
+            })
+            .or_else(|| {
+                (!s.settings.adapter_id.is_empty())
+                    .then(|| s.adapter.adapters.iter().find(|a| a.instance_id == s.settings.adapter_id))
+                    .flatten()
+            });
+        let (vid, pid, vendor_raw, chip_raw, bt_ver_raw) = if let Some(act) = active_adapter {
+            (act.vid, act.pid, act.vendor.as_str(), act.chip.as_deref(), act.bt_version.as_deref())
+        } else {
+            let info = adapter_info?;
+            (info.vid, info.pid, info.vendor.as_str(), info.realtek_chip.as_deref(), info.bt_version.as_deref())
+        };
+
+        let addr_upper = profile.device_address.to_ascii_uppercase();
+        let known_codecs = self.service.device_codecs().get(&addr_upper).cloned();
+        let device_name_raw = s
+            .devices
+            .iter()
+            .find(|d| d.address.eq_ignore_ascii_case(&profile.device_address))
+            .map(|d| d.name.as_str())
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or(&profile.device_name);
+
+        let info = stream.info.as_ref();
+        let is_failed = failed_key.is_some();
+        let fallback_occurred = !is_failed && info.is_some_and(|i| i.requested_codec.is_some());
+        let outcome = if is_failed {
+            "failed"
+        } else if fallback_occurred {
+            "fallback"
+        } else if info.is_some() {
+            "connected"
+        } else {
+            return None;
+        };
+
+        let transport = if info.is_some_and(|i| i.le.is_some()) {
+            "le_audio"
+        } else if profile.hearing_aid {
+            "asha"
+        } else if profile.le_audio {
+            "le_audio"
+        } else {
+            "a2dp"
+        };
+
+        let requested_codec = if is_failed {
+            cr::normalize_codec_key(&profile.codec)
+        } else {
+            info.and_then(|i| i.requested_codec.as_deref())
+                .and_then(cr::normalize_codec_key)
+                .or_else(|| cr::normalize_codec_key(&profile.codec))
+        };
+        let selected_codec = if is_failed { None } else { info.and_then(|i| cr::normalize_codec_key(&i.codec)) };
+        let app_version = kikulink_core::update::current_version();
+
+        Some(cr::CompatReport {
+            app_version: app_version.to_owned(),
+            arch: cr::detect_arch().to_owned(),
+            channel: cr::detect_channel(app_version).to_owned(),
+            install_mode: cr::detect_install_mode(s.service_mode, std::env::current_exe().ok().as_deref()).to_owned(),
+            windows_build: audio_capture::windows_build(),
+            adapter_vid: cr::format_hex_id(vid),
+            adapter_pid: cr::format_hex_id(pid),
+            adapter_vendor: cr::sanitize_adapter_vendor(vendor_raw),
+            adapter_chip: cr::sanitize_adapter_chip(chip_raw),
+            adapter_bt_version: cr::normalize_bt_version(bt_ver_raw),
+            adapter_le_audio: adapter_info.and_then(|a| a.le_audio).or(s.adapter.le_audio),
+            adapter_driver: adapter_info.map_or("unknown", |a| cr::driver_kind_key(a.driver)).to_owned(),
+            adapter_fw_status: cr::firmware_status(adapter_info, s.adapter.rom_firmware).to_owned(),
+            device_oui: cr::extract_oui(&profile.device_address),
+            device_model: cr::sanitize_device_model(device_name_raw),
+            device_vendor: known_codecs.as_ref().and_then(|k| k.vendor.clone()).filter(|v| !v.is_empty()),
+            le_mode: cr::normalize_le_mode(&s.settings.le_mode).to_owned(),
+            transport: transport.to_owned(),
+            multi_adapter: !s.secondary_streams.is_empty(),
+            offered_codecs: known_codecs.as_ref().map(|k| cr::normalize_offered_codecs(&k.keys)).unwrap_or_default(),
+            requested_codec,
+            selected_codec,
+            fallback_occurred,
+            sample_rate_hz: info.map(|i| i.sample_rate).filter(|&r| (8_000..=384_000).contains(&r)),
+            bit_depth: info.map(|i| i.bits).filter(|&b| (8..=32).contains(&b)).map(|b| b as u8),
+            bitrate_kbps: info.map(|i| i.bitrate_kbps).filter(|&b| b <= 4_000),
+            abr: info.map(|i| i.abr),
+            low_latency: info.map(|i| i.low_latency),
+            outcome: outcome.to_owned(),
+            error_code: failed_key.and_then(|k| cr::normalize_error_code(Some(k))),
+            codec_stop_kind: if is_failed {
+                stream.codec_stop.as_ref().map(|c| cr::codec_stop_kind_key(c.kind).to_owned())
+            } else {
+                None
+            },
+        })
+    }
+
     /// The automatic check found a newer release: a balloon whose click
     /// opens its page (v1)
     fn announce_update(&self, u: &UpdateState) {
@@ -6979,7 +7311,19 @@ impl CoreState {
     // ---- Requests ----------------------------------------------------------
 
     /// One request; blocking work runs off the runtime's threads
+    #[cfg(test)]
     pub async fn handle(self: &Arc<Self>, method: Method) -> Result<Value, ErrorInfo> {
+        self.handle_with_caller(method, None).await
+    }
+
+    /// Dispatches an IPC request. When running in service mode, `service_elevated`
+    /// is `Some(caller.elevated)` so atomic handlers (like `SettingsSet`) can
+    /// re-verify admin-only changes inside `settings_tx()` without TOCTOU.
+    pub async fn handle_with_caller(
+        self: &Arc<Self>,
+        method: Method,
+        service_elevated: Option<bool>,
+    ) -> Result<Value, ErrorInfo> {
         let me = self.clone();
         let blocking = |f: BlockingJob| async move {
             tokio::task::spawn_blocking(move || f(&me))
@@ -7383,7 +7727,10 @@ impl CoreState {
                 }
                 let (_, s) = self.snapshot();
                 let streaming = s.stream.broadcast.is_some() && s.stream.state == StreamState::Streaming;
-                let on = streaming && pipeline::le::announce(source, samples, rate);
+                // Here, else (5.1 on two adapters) the other process's output
+                let on = streaming
+                    && (pipeline::le::announce(source, samples.clone(), rate)
+                        || kikulink_core::auracast_assist::announce_apart(&channel, rate, samples));
                 tracing::info!(
                     "IPC: auracast.announce {channel}: {}",
                     if on {
@@ -7686,44 +8033,90 @@ impl CoreState {
             }
             Method::SettingsSet { settings } => {
                 blocking(Box::new(move |me| {
-                    let base = me.service.settings();
-                    let merged = merge_settings(&base, &settings);
-                    if autostart_changed(&base, &merged) {
-                        apply_autostart(merged.start_with_windows, merged.start_minimized).map_err(|e| {
+                    let non_admin = service_elevated == Some(false);
+                    let autostart_target = {
+                        let _tx = me.service.settings_tx();
+                        let base = me.service.settings();
+                        if non_admin && admin_settings_change(&base, &settings) {
+                            return Err(crate::rules::needs_admin());
+                        }
+                        let merged = merge_settings(&base, &settings);
+                        autostart_changed(&base, &merged).then_some((merged.start_with_windows, merged.start_minimized))
+                    };
+                    if let Some((start_with_windows, start_minimized)) = autostart_target {
+                        apply_autostart(start_with_windows, start_minimized).map_err(|e| {
                             tracing::warn!("start with Windows: {e}");
                             err("settings.autostart_failed", "error.autostart")
                         })?;
                     }
-                    let chip = chip_changed(&base, &merged);
-                    let hotkey_changed = base.hotkeys != merged.hotkeys;
-                    let le_toggled = base.le_audio() != merged.le_audio();
-                    let auto_toggled = base.auto_codec != merged.auto_codec;
-                    let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
-                    let developer_off = base.developer_codecs() && !merged.developer_codecs();
-                    let developer_toggled = base.debug_mode != merged.debug_mode;
-                    let measure_toggled = base.measurements() != merged.measurements();
-                    let tws_off = base.tws_mixer() && !merged.tws_mixer();
-                    let sync_toggled =
-                        base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
-                    let eq_changed = base.eq_enabled != merged.eq_enabled || base.eq_preset != merged.eq_preset;
-                    // A device's equalizers switched off or on: the stream's
-                    // as it should be now
-                    let eq_toggled = base.device_modes.iter().filter(|(_, m)| m.eq_off).map(|(a, _)| a).ne(merged
-                        .device_modes
-                        .iter()
-                        .filter(|(_, m)| m.eq_off)
-                        .map(|(a, _)| a));
-                    let proc_tuning_changed = base.process_priority != merged.process_priority
-                        || base.disable_power_throttling != merged.disable_power_throttling;
-                    let saved_prio = merged.process_priority;
-                    let saved_qos = merged.disable_power_throttling;
-                    {
-                        // Merged again into the settings as they are now:
-                        // another change may have been saved since `base`
+                    let (
+                        chip,
+                        hotkey_changed,
+                        le_toggled,
+                        auto_toggled,
+                        filter_toggled,
+                        developer_off,
+                        developer_toggled,
+                        measure_toggled,
+                        tws_off,
+                        sync_toggled,
+                        eq_changed,
+                        eq_toggled,
+                        proc_tuning_changed,
+                        saved_prio,
+                        saved_qos,
+                    ) = {
+                        // Re-read, re-check admin rules, compute side-effect diff
+                        // flags, and save under the same settings transaction so
+                        // concurrent updates cannot slip in between.
                         let _tx = me.service.settings_tx();
-                        let merged = merge_settings(&me.service.settings(), &settings);
+                        let base = me.service.settings();
+                        if non_admin && admin_settings_change(&base, &settings) {
+                            return Err(crate::rules::needs_admin());
+                        }
+                        let merged = merge_settings(&base, &settings);
+                        let chip = chip_changed(&base, &merged);
+                        let hotkey_changed = base.hotkeys != merged.hotkeys;
+                        let le_toggled = base.le_audio() != merged.le_audio();
+                        let auto_toggled = base.auto_codec != merged.auto_codec;
+                        let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
+                        let developer_off = base.developer_codecs() && !merged.developer_codecs();
+                        let developer_toggled = base.debug_mode != merged.debug_mode;
+                        let measure_toggled = base.measurements() != merged.measurements();
+                        let tws_off = base.tws_mixer() && !merged.tws_mixer();
+                        let sync_toggled =
+                            base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
+                        let eq_changed = base.eq_enabled != merged.eq_enabled || base.eq_preset != merged.eq_preset;
+                        // A device's equalizers switched off or on: the stream's
+                        // as it should be now
+                        let eq_toggled = base.device_modes.iter().filter(|(_, m)| m.eq_off).map(|(a, _)| a).ne(merged
+                            .device_modes
+                            .iter()
+                            .filter(|(_, m)| m.eq_off)
+                            .map(|(a, _)| a));
+                        let proc_tuning_changed = base.process_priority != merged.process_priority
+                            || base.disable_power_throttling != merged.disable_power_throttling;
+                        let saved_prio = merged.process_priority;
+                        let saved_qos = merged.disable_power_throttling;
                         me.save_settings(merged)?;
-                    }
+                        (
+                            chip,
+                            hotkey_changed,
+                            le_toggled,
+                            auto_toggled,
+                            filter_toggled,
+                            developer_off,
+                            developer_toggled,
+                            measure_toggled,
+                            tws_off,
+                            sync_toggled,
+                            eq_changed,
+                            eq_toggled,
+                            proc_tuning_changed,
+                            saved_prio,
+                            saved_qos,
+                        )
+                    };
                     if proc_tuning_changed {
                         crate::processes::apply_process_tuning(me, saved_prio, saved_qos);
                     }
@@ -8029,8 +8422,19 @@ impl CoreState {
                 .await
             }
             Method::AdapterList => blocking(Box::new(|me| Ok(json(&me.refresh_adapters())))).await,
+            // The older name of adapter.assign with WinUSB, kept for clients
             Method::AdapterAssignWinusb { instance_id } => {
-                blocking(Box::new(move |me| crate::driver::assign(me, &instance_id))).await
+                blocking(Box::new(move |me| crate::driver::assign(me, &instance_id, ipc::BindingMethod::Winusb))).await
+            }
+            Method::AdapterAssign { instance_id, method } => {
+                blocking(Box::new(move |me| crate::driver::assign(me, &instance_id, method))).await
+            }
+            Method::AdapterOwnDriverEnable { risk_understood } => {
+                developer(self)?;
+                if !risk_understood {
+                    return Err(err("adapter.own_driver_not_confirmed", "error.own_driver_not_confirmed"));
+                }
+                blocking(Box::new(|me| me.set_own_driver(true))).await
             }
             Method::AdapterRestoreDriver { instance_id, remove_packages } => {
                 let packages = remove_packages.unwrap_or_default();
@@ -8299,10 +8703,7 @@ impl CoreState {
             | Method::GattWrite { .. }
             | Method::GattSubscribe { .. }
             | Method::GattClose { .. } => Err(err("gatt.no_session", "ipc.error.gatt_no_session")),
-            Method::GaiaWatch => {
-                self.developer_only()?;
-                crate::gaia::watch(self).map(|()| Value::Null)
-            }
+            Method::GaiaWatch => crate::gaia::watch(self).map(|()| Value::Null),
             Method::GaiaSetPreset { preset } => crate::gaia::set_preset(self, preset).map(|()| Value::Null),
             Method::GaiaSetGains { gains } => crate::gaia::set_gains(self, gains).map(|()| Value::Null),
             Method::GaiaSetUserPreset { index } => crate::gaia::set_user_preset(self, index).map(|()| Value::Null),
@@ -8854,7 +9255,15 @@ impl CoreState {
                 } else {
                     snap.adapter.adapters.iter().find(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone())
                 };
-                if primary_id.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&id_trimmed)) {
+                let assist_id = settings.debug_mode.then_some(settings.auracast_assist_adapter_id.as_str());
+                let in_use = self.service.adapters_in_use();
+                if Self::secondary_adapter_conflict(
+                    &id_trimmed,
+                    primary_id.as_deref(),
+                    &in_use,
+                    &settings.auracast_adapter_id,
+                    assist_id,
+                ) {
                     return Err(err("secondary.busy_adapter", "error.secondary_busy_adapter"));
                 }
                 let (_, prof) = self.load_profile_for_start(&profile)?;
@@ -8918,10 +9327,15 @@ impl CoreState {
                 blocking(Box::new(move |me| Ok(json(&crate::processes::terminate_process(me, pid)?)))).await
             }
             Method::DevVerifyHardware => {
+                self.developer_only()?;
                 blocking(Box::new(|me| Ok(json(&crate::verify::run_hardware_verify(me))))).await
             }
-            Method::DevAfhBenchmarkStart => Ok(json(&self.afh_bench.start(self))),
+            Method::DevAfhBenchmarkStart => {
+                self.developer_only()?;
+                Ok(json(&self.afh_bench.start(self)))
+            }
             Method::DevAfhBenchmarkStop => {
+                self.developer_only()?;
                 self.afh_bench.stop_signal();
                 Ok(json(&self.afh_bench.status()))
             }
@@ -9030,9 +9444,12 @@ mod tests {
     }
 
     #[test]
-    fn a_rear_at_another_sample_rate_takes_the_fronts_quality() {
+    fn a_rear_at_another_sample_rate_is_left_to_the_broadcast() {
+        // kikulink_core::broadcast_config takes the front's for one audio
+        // stream, keeps it for 5.1 on two adapters
         let (front, rear, _) = broadcast_quality("hq", Some("mq"), None, "t").unwrap();
-        assert_eq!((front, rear), ("48_4_2", None));
+        assert_eq!(front, "48_4_2");
+        assert!(rear.is_some_and(|r| !r.starts_with("48_")));
         let (_, rear, _) = broadcast_quality("hq", Some("48_2"), None, "t").unwrap();
         assert_eq!(rear, Some("48_2_2"));
     }
@@ -9185,10 +9602,8 @@ mod tests {
 
     #[test]
     fn auracast_set_quality_reads_the_quality_as_a_start_does() {
-        // SQ is 24 kHz: a rear at another sample rate than the front's 48
-        // takes the front's quality
-        let q = broadcast_quality("48_6", Some("sq"), Some("low"), "auracast.set_quality").unwrap();
-        assert_eq!(q, ("48_6_2", None, bt_host::BroadcastLatency::Low));
+        let q = broadcast_quality("48_6", Some("48_2"), Some("low"), "auracast.set_quality").unwrap();
+        assert_eq!(q, ("48_6_2", Some("48_2_2"), bt_host::BroadcastLatency::Low));
         let q = broadcast_quality("hq", None, None, "auracast.set_quality").unwrap();
         assert_eq!(q, (kikulink_core::BROADCAST_PRESET_HQ, None, bt_host::BroadcastLatency::Normal));
         let code = |q, r, l| broadcast_quality(q, r, l, "auracast.set_quality").map_err(|e| e.code).err();
@@ -9343,7 +9758,7 @@ mod tests {
         let packages = bt_host::driver_package::this_pc_within(std::time::Duration::from_secs(60));
         let (list, _) = adapter_infos(&dir, &CoreSettings::default(), None);
         let adapters = kikulink_core::adapter::adapters(false, true);
-        let in_use = list.iter().find(|a| a.driver == DriverKind::Winusb).map(|a| a.instance_id.clone());
+        let in_use = list.iter().find(|a| a.driver.usable()).map(|a| a.instance_id.clone());
         let env = kikulink_core::environment::gather(&kikulink_core::environment::Context {
             in_use,
             filter: true,
@@ -11162,7 +11577,7 @@ mod tests {
             "firmware.vendor_realtek_driver_other"
         );
         // RTL8761C: built-in firmware; RTL8922D: no loader yet
-        assert_eq!(vendor_note(ChipVendor::Realtek, 0x0B05, 0x1D70).unwrap().key, "firmware.vendor_realtek_builtin");
+        assert_eq!(vendor_note(ChipVendor::Realtek, 0x0B05, 0x1BF6).unwrap().key, "firmware.vendor_realtek_builtin");
         assert_eq!(vendor_note(ChipVendor::Realtek, 0x0BDA, 0x88F1).unwrap().key, "firmware.vendor_unsupported");
         // ROM dongles and Wi-Fi-loaded combos: a note, never "unsupported"
         assert_eq!(vendor_note(ChipVendor::Barrot, 0x33FA, 0x0010).unwrap().key, "firmware.vendor_barrot");
@@ -11882,6 +12297,25 @@ mod tests {
 
     /// settings.set can turn keyboards and mice off, never on; developer
     /// mode off turns them off for good (issue #413)
+    #[test]
+    fn settings_set_never_turns_the_own_driver_on() {
+        let off = CoreSettings { debug_mode: true, own_driver: false, ..CoreSettings::default() };
+        let mut ui = to_ipc_settings(&off);
+        ui.own_driver = true;
+        assert!(!merge_settings(&off, &ui).own_driver);
+        // Accepted (adapter.own_driver_enable): settings.set keeps it, or turns it off
+        let on = CoreSettings { debug_mode: true, own_driver: true, ..CoreSettings::default() };
+        let mut ui = to_ipc_settings(&on);
+        assert!(merge_settings(&on, &ui).own_driver);
+        ui.own_driver = false;
+        assert!(!merge_settings(&on, &ui).own_driver);
+        // Developer mode off turns it off for good
+        let mut ui = to_ipc_settings(&on);
+        ui.developer_mode = false;
+        let merged = merge_settings(&on, &ui);
+        assert!(!merged.own_driver && !merged.own_driver());
+    }
+
     #[test]
     fn settings_set_never_turns_the_hid_host_on() {
         let off = CoreSettings { debug_mode: true, hid_host: false, ..CoreSettings::default() };
@@ -12681,5 +13115,37 @@ mod tests {
         assert_eq!(find_le_profile(&list, "", "BB:00:00:00:00:01", &sets).as_deref(), Some("Speaker | LE"));
         assert_eq!(find_le_profile(&list, "", "CC:00:00:00:00:01", &sets), None);
         assert_eq!(find_le_profile(&list, "", "DD:00:00:00:00:01", &sets), None);
+    }
+
+    #[test]
+    fn secondary_and_assist_adapter_conflicts_are_caught_both_ways() {
+        let in_use = vec!["USB\\LIVE_SINK".to_string()];
+        assert!(CoreState::secondary_adapter_conflict("usb\\primary", Some("USB\\PRIMARY"), &in_use, "", None));
+        assert!(CoreState::secondary_adapter_conflict("usb\\live_sink", None, &in_use, "", None));
+        assert!(CoreState::secondary_adapter_conflict("usb\\bcast", None, &[], " USB\\BCAST ", None));
+        assert!(CoreState::secondary_adapter_conflict("usb\\assist", None, &[], "", Some(" USB\\ASSIST ")));
+        assert!(!CoreState::secondary_adapter_conflict("USB\\FREE", Some("USB\\PRIMARY"), &in_use, "   ", Some("")));
+        assert!(!CoreState::secondary_adapter_conflict("USB\\FREE", None, &[], "USB\\BCAST", Some("USB\\ASSIST")));
+        let workers = vec!["USB\\SEC".to_string()];
+        assert!(CoreState::assist_adapter_in_use("usb\\sec", &workers));
+        assert!(!CoreState::assist_adapter_in_use("usb\\other", &workers));
+    }
+
+    #[test]
+    fn merge_settings_clears_masked_api_key_when_lm_studio_url_changes() {
+        let base = CoreSettings {
+            lm_studio_url: "https://trusted.local".into(),
+            lm_studio_api_key: "sk-real-secret".into(),
+            ..CoreSettings::default()
+        };
+        let mut same_url = test_ipc_settings(&base);
+        same_url.lm_studio_api_key = ipc::MASKED_LM_STUDIO_KEY.into();
+        let kept = merge_settings(&base, &same_url);
+        assert_eq!(kept.lm_studio_api_key, "sk-real-secret");
+
+        let mut other_url = same_url;
+        other_url.lm_studio_url = "https://other.example".into();
+        let cleared = merge_settings(&base, &other_url);
+        assert_eq!(cleared.lm_studio_api_key, "");
     }
 }

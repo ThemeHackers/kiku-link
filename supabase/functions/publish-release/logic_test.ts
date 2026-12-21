@@ -314,6 +314,49 @@ Deno.test("latest.json platform entries bind the installer, signature, sig file 
   );
   assert(!check({ ...good, sig: { url: `${base}/${tag}/${sig}`, size: 0 } }).ok, "zero sig size rejected");
   assert(!check(good, new Set(["latest.json", setup])).ok, "missing promoted sig file rejected");
+
+  const binding = {
+    hashes: new Map([
+      ["latest.json", "c".repeat(64)],
+      [setup, "a".repeat(64)],
+      [sig, "d".repeat(64)],
+      [portable, "b".repeat(64)],
+    ]),
+    sizes: new Map([
+      ["latest.json", 50],
+      [setup, 100],
+      [sig, 460],
+      [portable, 200],
+    ]),
+  };
+  assert(
+    validateManifestPlatform("windows-x86_64", good, "3.0.6", base, tag, files, binding).ok,
+    "manifest matching verified binding passes",
+  );
+  assert(
+    !validateManifestPlatform(
+      "windows-x86_64",
+      { ...good, sha256: "f".repeat(64) },
+      "3.0.6",
+      base,
+      tag,
+      files,
+      binding,
+    ).ok,
+    "manifest setup sha256 mismatch against binding rejected",
+  );
+  assert(
+    !validateManifestPlatform(
+      "windows-x86_64",
+      { ...good, portable: { ...good.portable, size: 999 } },
+      "3.0.6",
+      base,
+      tag,
+      files,
+      binding,
+    ).ok,
+    "manifest portable size mismatch against binding rejected",
+  );
 });
 
 Deno.test("request body limit counts UTF-8 bytes, not characters", async () => {
@@ -355,6 +398,18 @@ Deno.test("nonce claim fails closed when the store cannot be written", async () 
   );
   assert(seen[0].startsWith("nonces/") && seen[0].length === 71, "nonce path is the sha256 hex digest");
   assert(seen[0] === seen[1], "the same request maps to the same nonce");
+
+  // Case, surrounding whitespace, and leading zeros in timestamp must canonicalize
+  // to the exact same nonce path so replay protection cannot be bypassed.
+  const variantSeen: string[] = [];
+  const variantStore = {
+    upload: (path: string) => {
+      variantSeen.push(path);
+      return Promise.resolve({ error: { message: "conflict", statusCode: "409" } });
+    },
+  };
+  assert((await claimNonce(variantStore, " 00123 ", " AB ")) === "replay", "409 statusCode treated as replay");
+  assert(variantSeen[0] === seen[0], "normalized timestamp/signature maps to the identical nonce path");
 });
 
 Deno.test("manifest platform urls must be one plain file under the tag prefix", () => {

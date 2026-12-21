@@ -74,6 +74,12 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
+/// A [`tip`] whose text wraps at a narrow width (the tray's)
+pub fn tip_narrow(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text: SharedString = text.into();
+    move |window, cx| Tooltip::new(text.clone()).max_w(px(320.)).build(window, cx)
+}
+
 /// Asks the windows to draw again (a timer ran out, a busy mark cleared)
 fn redraw(cx: &mut AsyncApp) {
     cx.update(|cx| cx.refresh_windows());
@@ -1304,7 +1310,7 @@ impl Render for LinkSparkline {
 /// The fix's button symbol
 pub fn fix_icon(fix: &FixAction) -> IconName {
     match fix {
-        FixAction::AssignWinusb(_) => IconName::Shield,
+        FixAction::AssignWinusb(..) => IconName::Shield,
         FixAction::Adapter | FixAction::AdapterFirmware => IconName::UsbStick,
         FixAction::FirmwarePage(_) => IconName::Open,
         FixAction::RestartAdapter => IconName::ArrowReset,
@@ -1334,7 +1340,7 @@ pub fn run_fix(fix: &FixAction, window: &mut Window, cx: &mut App) -> Task<()> {
         })
     };
     match fix {
-        FixAction::AssignWinusb(a) => {
+        FixAction::AssignWinusb(a, _) => {
             winusb_dialog((**a).clone(), WinusbMode::Assign, |_, _| {}, window, cx);
             Task::ready(())
         }
@@ -1685,8 +1691,12 @@ pub fn winusb_dialog(
             } else {
                 t("ui.adapter.restore_title")
             };
-            let confirm =
-                t(if mode == WinusbMode::Assign { "ui.adapter.assign_winusb" } else { "ui.adapter.restore_driver" });
+            let method = ui_model::view::adapter::assign_method(app::core(cx).read(cx).snap().map(|s| &s.settings));
+            let confirm = t(if mode == WinusbMode::Assign {
+                ui_model::view::adapter::assign_label(method)
+            } else {
+                "ui.adapter.restore_driver"
+            });
             let on_close = on_close.clone();
             let mut q = Question::new(title)
                 .confirm(confirm)
@@ -1825,8 +1835,10 @@ pub fn winusb_dialog(
 /// The dialog closes however it ended
 fn winusb_go(a: AdapterInfo, mode: WinusbMode, on_close: OnWinusbClose, cx: &mut App) -> Task<bool> {
     let id = a.instance_id.clone();
+    // WinUSB, or KikuLink's own driver once developer mode has it on
+    let method = ui_model::view::adapter::assign_method(app::core(cx).read(cx).snap().map(|s| &s.settings));
     let assign = (mode == WinusbMode::Assign)
-        .then(|| app::request::<Vec<AdapterInfo>>(Method::AdapterAssignWinusb { instance_id: id.clone() }, cx));
+        .then(|| app::request::<Vec<AdapterInfo>>(ui_model::view::adapter::assign_request(&id, method), cx));
     // The packages the dialog named go with the restore
     let packages = ui_model::view::adapter::packages_for(&a, None);
     let remove_packages = (!packages.is_empty()).then_some(packages);

@@ -161,7 +161,7 @@ impl Demo {
         if let Ok(mut snap) = self.snapshot.lock() {
             snap["settings"] = next;
         }
-        self.emit(Event::Settings(parsed));
+        self.emit(Event::Settings(Box::new(parsed)));
         Ok(json!({ "le_audio_deferred": false }))
     }
 

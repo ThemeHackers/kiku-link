@@ -23,6 +23,7 @@ KikuLink, yüksek kaliteli Bluetooth codec'lerini çekirdek modu sürücüsü ol
 - **Codec'ler**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ ve SBC; ayrıca LE Audio üzerinden LC3 (deneysel).
 - **Windows'un kendi Bluetooth yığını**: A2DP için yalnızca SBC, klasik aptX ve AAC'yi (yalnızca Windows 11'de) destekler. Diğer codec'leri KikuLink ekler.
 - **Aktarım**: **BTstack + WinUSB**. Her şey kullanıcı modunda çalışır, bu nedenle sürücü imzalamaya gerek yoktur.
+  - KikuLink'ın bağdaştırıcılar için kendi sürücüsü, geliştirici modunda deneysel bir seçenek olarak geliştiriliyor. Ayrıntılar [geliştirici notunda](../driver-method-dev).
 - **Dil**: KikuLink 2.0, Rust ile yazılmıştır.
   - Değiştirilemeyen C kitaplıkları (BTstack ve codec kodlayıcıları) kaynak koddan derlenir ve küçük FFI crate'leri üzerinden çağrılır.
   - SBC kodlayıcısı dahil geri kalan her şey Rust'tır.
@@ -193,7 +194,7 @@ flowchart TD
 
 ## Çekirdek ve IPC
 
-Pencere, çekirdekle kullanıcının `\\.\pipe\KikuLink-<user SID>` adlandırılmış kanalı üzerinden iletişim kurar. Kanalın DACL'si yalnızca o kullanıcıya izin verir. İletiler, uzunluk önekli JSON çerçeveleridir.
+Pencere, çekirdekle kullanıcının `\\.\pipe\kikulink-<user SID>` adlandırılmış kanalı üzerinden iletişim kurar. Kanalın DACL'si yalnızca o kullanıcıya izin verir. İletiler, uzunluk önekli JSON çerçeveleridir.
 
 ### Bağlantı sırası
 
@@ -511,7 +512,7 @@ Codec Information öğelerinin boyutları (6 baytlık üretici / codec kimliği 
 
 ## Ayarlar ve dosyalar {#settings-and-files}
 
-Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KikuLink_CONFIG_DIR` ortam değişkeninin belirttiği klasörde saklanır.
+Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KIKULINK_CONFIG_DIR` ortam değişkeninin belirttiği klasörde saklanır.
 
 | Yol | İçerik |
 |:-----|:---------|
@@ -540,8 +541,8 @@ Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KikuLink_CONFIG_DIR` 
 
 ### Diğer klasörler
 
-- **Program klasörü**: `%LOCALAPPDATA%\KikuLink\`. Üç programı, kaldırma programını ve `licenses\` klasörünü (`licenses\README.txt`, `licenses\KikuLink\LICENSE...`, `licenses\third-party\...`) içerir.
-- **Üretici yazılımı indirme önbelleği**: `%TEMP%\KikuLink-cache`.
+- **Program klasörü**: `%LOCALAPPDATA%\KikuLink\`. Üç programı, kaldırma programını ve `licenses\` klasörünü (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`) içerir.
+- **Üretici yazılımı indirme önbelleği**: `%TEMP%\kikulink-cache`.
 
 ### Önceki sürümlerden yükseltme
 
@@ -556,7 +557,7 @@ Her şey ayarlar klasöründe (`%APPDATA%\KikuLink`) veya `KikuLink_CONFIG_DIR` 
 - **Pencere** de geri kalan kod gibi Rust ile yazılmıştır, bu nedenle `kikulink.exe` dosyasını tek başına Cargo derler.
 - Üçüncü taraf araçlar için **TypeScript türleri**: `cargo test -p ipc export_bindings`, IPC protokolünün TypeScript türlerini Rust türlerinden `app/src/crates/ipc/bindings` içine üretir.
 - **Dil dosyalarını** (`app/lang/*.json`) hem pencere hem de çekirdeğin bildirim alanı menüsü kullanır.
-- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/KikuLink.iss`), taşınabilir `.7z` dosyasını ve güncelleştirici bildirimini oluşturur. Bkz. [Derleme](building).
+- **Sürüm**: `installer/build-release.ps1`, kurulum programını (Inno Setup, `installer/KikuLink.iss`), taşınabilir zip dosyasını ve güncelleştirici bildirimini oluşturur. Bkz. [Derleme](building).
 
 ## Önemli noktalar
 

@@ -49,6 +49,9 @@ struct WorkerEntry {
 pub struct WorkerManager {
     next_id: AtomicU64,
     workers: Mutex<HashMap<String, WorkerEntry>>,
+    /// Adapters still owned by a worker process that was removed from `workers`
+    /// while shutting down; prevents overlapping starts on the same WinUSB device.
+    stopping_adapters: Arc<Mutex<Vec<String>>>,
 }
 
 impl Drop for WorkerManager {
@@ -79,6 +82,20 @@ impl WorkerManager {
             .collect()
     }
 
+    /// Adapter instance IDs currently held by non-error or still-exiting secondary workers.
+    pub fn active_adapter_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .filter(|e| e.info.state != "error")
+            .map(|e| e.info.adapter_id.clone())
+            .collect();
+        ids.extend(self.stopping_adapters.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
+        ids
+    }
+
     /// Sends OS priority and QoS power throttling updates to all active workers.
     pub fn tune_all(&self, priority: ipc::ProcessPriority, disable_power_throttling: bool) {
         let guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
@@ -88,11 +105,27 @@ impl WorkerManager {
     }
 
     fn shutdown_all_inner(&self) {
-        let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
-        for (_, mut entry) in guard.drain() {
+        let entries: Vec<WorkerEntry> = {
+            let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+            guard.drain().map(|(_, entry)| entry).collect()
+        };
+        for entry in &entries {
             let _ = entry.tx.send(WorkerCmd::Stop);
-            let _ = entry.child.kill();
-            let _ = entry.child.wait();
+        }
+        let deadline = std::time::Instant::now() + Duration::from_millis(300);
+        for mut entry in entries {
+            let mut exited = false;
+            while std::time::Instant::now() < deadline {
+                if let Ok(Some(_)) = entry.child.try_wait() {
+                    exited = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if !exited {
+                let _ = entry.child.kill();
+                let _ = entry.child.wait();
+            }
         }
     }
 }
@@ -125,7 +158,13 @@ impl WorkerManager {
         {
             let mut guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
             guard.retain(|_, w| !(w.info.adapter_id.eq_ignore_ascii_case(&adapter_id) && w.info.state == "error"));
-            if guard.values().any(|w| w.info.adapter_id.eq_ignore_ascii_case(&adapter_id)) {
+            let stopping_busy = self
+                .stopping_adapters
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(&adapter_id));
+            if stopping_busy || guard.values().any(|w| w.info.adapter_id.eq_ignore_ascii_case(&adapter_id)) {
                 return Err(ErrorInfo {
                     code: "secondary.busy_adapter".into(),
                     message: Msg::new("error.secondary_busy_adapter"),
@@ -145,6 +184,9 @@ impl WorkerManager {
             .arg(&adapter_id)
             .arg("--profile")
             .arg(&profile_name);
+        if kikulink_core::paths::service_mode() {
+            cmd.arg(crate::headless::SERVICE_DATA_ARG).arg(&config_dir);
+        }
         if match_source {
             cmd.arg("--match-source");
         }
@@ -278,16 +320,27 @@ impl WorkerManager {
             guard.remove(id)
         };
         let Some(mut entry) = removed else { return false };
+        let adapter_id = entry.info.adapter_id.clone();
+        self.stopping_adapters.lock().unwrap_or_else(|e| e.into_inner()).push(adapter_id.clone());
+        let stopping = Arc::clone(&self.stopping_adapters);
         let _ = entry.tx.send(WorkerCmd::Stop);
         std::thread::spawn(move || {
+            let mut exited = false;
             for _ in 0..30 {
                 if let Ok(Some(_)) = entry.child.try_wait() {
-                    return;
+                    exited = true;
+                    break;
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            let _ = entry.child.kill();
-            let _ = entry.child.wait();
+            if !exited {
+                let _ = entry.child.kill();
+                let _ = entry.child.wait();
+            }
+            let mut g = stopping.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = g.iter().position(|a| a.eq_ignore_ascii_case(&adapter_id)) {
+                g.remove(pos);
+            }
         });
         state.publish(Event::SecondaryStreams(self.list()));
         true
@@ -371,19 +424,71 @@ fn emit(status: &WorkerStatus) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct WorkerArgs {
+    config_dir: PathBuf,
+    adapter_id: String,
+    profile_name: String,
+    service_data: Option<PathBuf>,
+    match_source: bool,
+    dev_codecs: bool,
+}
+
+fn parse_worker_args(args: &[String]) -> Option<WorkerArgs> {
+    let mut config_dir = None;
+    let mut adapter_id = None;
+    let mut profile_name = None;
+    let mut service_data = None;
+    let mut match_source = false;
+    let mut dev_codecs = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--config-dir" => {
+                config_dir = args.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--adapter-id" => {
+                adapter_id = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--profile" => {
+                profile_name = args.get(i + 1).cloned();
+                i += 2;
+            }
+            a if a == crate::headless::SERVICE_DATA_ARG => {
+                service_data = args.get(i + 1).map(PathBuf::from);
+                i += 2;
+            }
+            "--match-source" => {
+                match_source = true;
+                i += 1;
+            }
+            "--dev-codecs" => {
+                dev_codecs = true;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    Some(WorkerArgs {
+        config_dir: config_dir?,
+        adapter_id: adapter_id?,
+        profile_name: profile_name?,
+        service_data,
+        match_source,
+        dev_codecs,
+    })
+}
+
 /// Entry point for `kikulink-core.exe --stream-worker`.
 pub fn run_worker(args: &[String]) -> i32 {
-    let arg_val = |flag: &str| -> Option<String> {
-        let i = args.iter().position(|a| a == flag)?;
-        args.get(i + 1).cloned()
-    };
-    let Some(config_str) = arg_val("--config-dir") else { return 2 };
-    let Some(adapter_id) = arg_val("--adapter-id") else { return 2 };
-    let Some(profile_name) = arg_val("--profile") else { return 2 };
-    let match_source = args.iter().any(|a| a == "--match-source");
-    let dev_codecs = args.iter().any(|a| a == "--dev-codecs");
-
-    let config_dir = PathBuf::from(config_str);
+    let Some(parsed) = parse_worker_args(args) else { return 2 };
+    if let Some(svc_dir) = parsed.service_data {
+        kikulink_core::paths::set_service_data(svc_dir);
+        win_sys::dpapi::use_service_scope();
+    }
+    let WorkerArgs { config_dir, adapter_id, profile_name, match_source, dev_codecs, .. } = parsed;
     let mut settings = kikulink_core::settings::Settings::load(&config_dir);
     crate::processes::apply_self_tuning(settings.process_priority, settings.disable_power_throttling);
     let legacy = settings.legacy_max_media_payload();
@@ -607,9 +712,12 @@ mod tests {
             );
         }
 
-        // list() stays sorted by id.
+        // list() stays sorted by id and active_adapter_ids() tracks both workers.
         let listed = mgr.list();
         assert_eq!(listed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), vec!["sec-1", "sec-2"]);
+        let mut active = mgr.active_adapter_ids();
+        active.sort();
+        assert_eq!(active, vec!["usb-sec-1", "usb-sec-2"]);
 
         // update_status() keeps existing codec when new codec string is empty.
         let updated = mgr.update_status("sec-1", "streaming".into(), String::new(), Some(990), 80, None).unwrap();
@@ -635,5 +743,30 @@ mod tests {
         assert_eq!(after[0].id, "sec-2");
         assert_eq!(after[0].state, "error");
         assert!(after[0].error.as_deref().is_some_and(|e| e.starts_with("exited with ")));
+        // Error workers no longer hold an active adapter slot.
+        assert!(mgr.active_adapter_ids().is_empty());
+    }
+
+    #[test]
+    fn parse_worker_args_handles_service_data_and_flag_shaped_values() {
+        let args: Vec<String> = [
+            "--config-dir",
+            r"C:\ProgramData\KikuLink",
+            "--adapter-id",
+            "--match-source",
+            "--profile",
+            "--dev-codecs",
+            "--service-data",
+            r"C:\ProgramData\KikuLink",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        let parsed = parse_worker_args(&args).unwrap();
+        assert_eq!(parsed.adapter_id, "--match-source");
+        assert_eq!(parsed.profile_name, "--dev-codecs");
+        assert_eq!(parsed.service_data, Some(PathBuf::from(r"C:\ProgramData\KikuLink")));
+        assert!(!parsed.match_source);
+        assert!(!parsed.dev_codecs);
     }
 }

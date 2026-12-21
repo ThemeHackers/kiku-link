@@ -372,19 +372,15 @@ pub fn all_audio_devices(s: Option<&Settings>) -> bool {
     s.is_some_and(|s| s.developer_mode && s.all_audio_devices)
 }
 
-/// A device's "Set as Windows default output/input while connected" switch is
-/// promoted to all end users (respects each device/profile's stored setting).
-pub fn devices_switch_shown(_s: Option<&Settings>) -> bool {
-    true
-}
-
 /// A capture mode the default output switch applies to: a virtual or a
 /// physical output device (issue #86)
 pub fn switchable_source(mode: &str) -> bool {
     mode == "virtual" || mode == "output"
 }
 
-pub fn default_device_switch(_s: Option<&Settings>, saved: Option<bool>) -> bool {
+/// A profile's "Set as Windows default output while connected", as saved
+/// (on when not saved); setups such as Voicomeeter keep their own default
+pub fn default_device_switch(saved: Option<bool>) -> bool {
     saved != Some(false)
 }
 

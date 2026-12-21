@@ -86,7 +86,7 @@ pub fn fix_target(code: Option<&str>, key: &str, fix: &FixAction) -> FixTarget {
         FixAction::Codecs => FixTarget::Main("codecs"),
         FixAction::Devices => FixTarget::Main("devices"),
         FixAction::Diagnostics => FixTarget::Main("diagnostics"),
-        FixAction::AssignWinusb(_)
+        FixAction::AssignWinusb(..)
         | FixAction::FirmwarePage(_)
         | FixAction::RestartAdapter
         | FixAction::Retry(_)

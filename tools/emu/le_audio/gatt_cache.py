@@ -15,7 +15,7 @@ reconnect as soon as KikuLink subscribes to it, and logs
   GATT <sink>: Service Changed indicated
 
 With --silent-gatt the sinks answer no ATT request but the MTU exchange (as
-a WF-1000XM6 did after encryption, issue #811): BlueCaster's connect times
+a WF-1000XM6 did after encryption, issue #811): KikuLink's connect times
 out and must log the request it waited for. The first request dropped logs
 
   GATT <sink>: request dropped (--silent-gatt)

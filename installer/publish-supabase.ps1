@@ -77,13 +77,15 @@ function Save-ProtectedToken([string]$PlainToken, [string]$Path) {
         throw 'Token must be at least 16 characters (recommended: 64 hex chars via -GenerateToken).'
     }
     $dir = Split-Path -Path $Path -Parent
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
-        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    if ($dir) {
+        if (-not (Test-Path -LiteralPath $dir)) {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        }
+        Set-PrivateAcl $dir
     }
     $secure = ConvertTo-SecureString -String $trimmed -AsPlainText -Force
     $encrypted = ConvertFrom-SecureString -SecureString $secure
     Set-Content -LiteralPath $Path -Value $encrypted -Encoding ascii
-    if ($dir) { Set-PrivateAcl $dir }
     Set-PrivateAcl $Path
 }
 
@@ -234,6 +236,19 @@ function Compute-HmacSha256Hex([string]$Secret, [string]$Timestamp, [byte[]]$Bod
     }
 }
 
+function Assert-HttpsUri([string]$Url, [string]$Label, [string]$ExpectedHost = '') {
+    $parsed = $null
+    if (-not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$parsed) -or $parsed.Scheme -ne 'https') {
+        throw "${Label} must be an https:// URL (got: ${Url})"
+    }
+    if ($ExpectedHost -and $parsed.Host -ne $ExpectedHost) {
+        throw "${Label} host '$($parsed.Host)' does not match expected host '${ExpectedHost}'"
+    }
+    return $parsed
+}
+
+$functionUri = Assert-HttpsUri -Url $FunctionUrl -Label 'FunctionUrl'
+
 function Invoke-PublishFunction([hashtable]$Payload) {
     $utf8 = [System.Text.UTF8Encoding]::new($false)
     $json = $Payload | ConvertTo-Json -Depth 6 -Compress
@@ -343,6 +358,11 @@ if ($pendingNames.Count -eq 0) {
 
     foreach ($u in @($signResp.uploads)) {
         $name = [string]$u.name
+        if (-not $fileMap.ContainsKey($name)) {
+            throw "Edge Function returned unexpected upload entry: ${name}"
+        }
+        $signedUrl = [string]$u.signedUrl
+        Assert-HttpsUri -Url $signedUrl -Label "signedUrl for ${name}" -ExpectedHost $functionUri.Host | Out-Null
         $local = $fileMap[$name]
         $meta = $sourceMeta[$name]
         $mb = '{0:N1}' -f ($local.Length / 1MB)
@@ -352,7 +372,7 @@ if ($pendingNames.Count -eq 0) {
             'x-upsert'      = 'true'
         }
         try {
-            Invoke-RestMethod -Method Put -Uri ([string]$u.signedUrl) -InFile $local.FullName -ContentType ([string]$u.contentType) -Headers $putHeaders -TimeoutSec 600 | Out-Null
+            Invoke-RestMethod -Method Put -Uri $signedUrl -InFile $local.FullName -ContentType ([string]$u.contentType) -Headers $putHeaders -TimeoutSec 600 | Out-Null
         } catch {
             $detail = $_.Exception.Message
             if ($_.ErrorDetails -and $_.ErrorDetails.Message) {

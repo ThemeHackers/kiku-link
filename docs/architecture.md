@@ -22,7 +22,8 @@ KikuLink brings high-quality Bluetooth codecs to Windows without a kernel driver
 - **Codecs**: LHDC V5, LDAC, aptX Adaptive, aptX HD, aptX Low Latency, aptX, Opus, AAC, SBC XQ and SBC, plus LC3 over LE Audio (experimental).
 - **Windows' own Bluetooth stack**: supports only SBC, classic aptX and AAC (Windows 11 only) for A2DP. KikuLink adds the others.
 - **Transport**: **BTstack + WinUSB**. Everything runs in user mode, so no driver signing is needed.
-- **Language**: KikuLink 3.x is written in Rust.
+  - KikuLink's own adapter driver is in development as an experimental developer-mode option. See the [developer note](driver-method-dev).
+- **Language**: KikuLink 2.0 is written in Rust.
   - The C libraries that cannot be replaced (BTstack and the codec encoders) are compiled from source and called through small FFI crates.
   - Everything else is Rust, the SBC encoder included.
 
@@ -557,14 +558,13 @@ Everything is stored in the settings folder, `%APPDATA%\KikuLink`, or the folder
 
 ### Other folders
 
-- **Program folder**: `%LOCALAPPDATA%\KikuLink\`. Holds the three programs, the uninstaller and `licenses\` (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`). An installation upgraded from KikuLink 3.0.x keeps that installation's folder, `%LOCALAPPDATA%\KikuLink\`, because the installer keeps the 3.0.x AppId and reuses the previous folder.
+- **Program folder**: `%LOCALAPPDATA%\KikuLink\`. Holds the three programs, the uninstaller and `licenses\` (`licenses\README.txt`, `licenses\kikulink\LICENSE...`, `licenses\third-party\...`).
 - **Firmware download cache**: `%TEMP%\kikulink-cache`.
 
 ### Upgrading from earlier versions
 
 - Files from v1 and 2.0.x keep their formats.
 - 2.0.x used `%APPDATA%\A2DPWB`. 3.0.0 renames that folder on its first start and sorts the files into the folders above.
-- An installation upgraded from KikuLink 3.0.x keeps its program folder (`%LOCALAPPDATA%\KikuLink`). Settings from KikuLink 3.0.x are not imported; KikuLink uses `%APPDATA%\KikuLink`.
 
 ## Build System
 
@@ -574,7 +574,7 @@ Everything is stored in the settings folder, `%APPDATA%\KikuLink`, or the folder
 - **The window** is written in Rust like the rest, so Cargo alone builds `kikulink.exe`.
 - **TypeScript types** for third-party tools: `cargo test -p ipc export_bindings` generates TypeScript types of the IPC protocol from the Rust types into `app/src/crates/ipc/bindings`.
 - **Language files** (`app/lang/*.json`): the window and the core's tray menu both use them.
-- **Release**: `installer/build-release.ps1` makes the installer (Inno Setup, `installer/KikuLink.iss`), the portable `.7z` archive and the updater manifest. See [Building](building).
+- **Release**: `installer/build-release.ps1` makes the installer (Inno Setup, `installer/KikuLink.iss`), the portable zip and the updater manifest. See [Building](building).
 
 ## Important Considerations
 

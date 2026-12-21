@@ -150,14 +150,26 @@ pub fn old_cache_dir() -> PathBuf {
 
 /// The file from the cache when its SHA-256 is the one expected
 fn cached(cache: &Path, source: &Source) -> Option<Vec<u8>> {
+    use std::io::Read as _;
     let path = cache.join(source.name);
-    let data = match std::fs::read(&path) {
-        Ok(d) => d,
+    if win_sys::service_files::is_reparse_point(&path).ok() == Some(true) {
+        return None;
+    }
+    let f = match std::fs::File::open(&path) {
+        Ok(f) => f,
         Err(e) => {
             tracing::debug!("firmware cache: {} not used: {e}", path.display());
             return None;
         }
     };
+    if f.metadata().ok()?.len() > MAX_FILE {
+        tracing::debug!("firmware cache: {} exceeds size cap, not used", path.display());
+        return None;
+    }
+    let mut data = Vec::new();
+    if f.take(MAX_FILE + 1).read_to_end(&mut data).is_err() || data.len() as u64 > MAX_FILE {
+        return None;
+    }
     let hash = sha256_hex(&data);
     if hash != source.sha256 {
         tracing::debug!(
@@ -241,7 +253,7 @@ fn fetch(agent: &ureq::Agent, source: &Source) -> Result<Vec<u8>, DownloadError>
 fn save(dir: &Path, name: &str, data: &[u8]) -> Result<(), DownloadError> {
     use std::io::Write as _;
     let fail = |e| DownloadError::Save(name.to_string(), e);
-    let linked = |p: &Path| std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    let linked = |p: &Path| win_sys::service_files::is_reparse_point(p).ok() == Some(true);
     if linked(dir) {
         return Err(fail(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
@@ -249,10 +261,11 @@ fn save(dir: &Path, name: &str, data: &[u8]) -> Result<(), DownloadError> {
         )));
     }
     std::fs::create_dir_all(dir).map_err(fail)?;
-    if linked(dir) {
+    let dst = dir.join(name);
+    if linked(dir) || linked(&dst) {
         return Err(fail(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            "the firmware cache folder is a link",
+            "the firmware cache folder or target is a link",
         )));
     }
     let mut tmp = PathBuf::new();
@@ -281,7 +294,7 @@ fn save(dir: &Path, name: &str, data: &[u8]) -> Result<(), DownloadError> {
         fail(e)
     })?;
     drop(file);
-    std::fs::rename(&tmp, dir.join(name)).map_err(|e| {
+    std::fs::rename(&tmp, &dst).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         fail(e)
     })
@@ -305,6 +318,7 @@ pub fn download(dir: &Path, firmware_file: &str) -> Result<Vec<String>, Download
     );
 
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(true)
         .timeout_global(Some(TIMEOUT))
         .user_agent(concat!("KikuLink/", env!("CARGO_PKG_VERSION")))
         .build()

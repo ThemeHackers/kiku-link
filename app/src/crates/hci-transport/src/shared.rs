@@ -1,8 +1,9 @@
 //! The shared radio (experimental): one adapter for this host's classic
 //! audio and Windows' BLE peripherals.
 //!
-//! This backend opens the WinUSB adapter itself ([`UsbTransport`]) and puts
-//! a [`broker::Broker`] between it, BTstack and Windows: this host's packets
+//! This backend opens the adapter itself ([`usb_backend`], through the link
+//! the adapter is bound to: WinUSB or KikuLink's own driver) and puts a
+//! [`broker::Broker`] between it, BTstack and Windows: this host's packets
 //! go straight to the adapter (on BTstack's thread), and Windows' come from a
 //! virtual controller this process serves over USB/IP ([`usbip`]), which
 //! usbip-win2's client attaches for Windows' inbox driver. What the broker
@@ -13,7 +14,7 @@ mod broker;
 mod usbip;
 mod vhci;
 
-use std::net::TcpListener;
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, Weak};
@@ -22,8 +23,10 @@ use std::time::{Duration, Instant};
 
 use btstack_sys::{ControlRequest, HciBackend, Upstream, UpstreamTap, UsbDescriptors};
 
-use crate::usb::{UsbSelector, UsbTransport};
+use crate::usb::{UsbSelector, usb_backend};
+use crate::usb_link::LinkMethod;
 use broker::{Broker, Io};
+pub(crate) use usbip::{IMPORTERS, attach_bus, client_owner, may_import, usbip_exe};
 use usbip::{Radio, ToRadio};
 
 #[cfg(windows)]
@@ -180,9 +183,12 @@ impl Samples {
     }
 }
 
+/// Opens the adapter the selector names, through its link
+pub type AdapterOpener = Box<dyn FnMut(UsbSelector) -> Box<dyn HciBackend> + Send>;
+
 /// Where the broker's packets go
 struct Wires {
-    usb: Option<UsbTransport>,
+    usb: Option<Box<dyn HciBackend>>,
     /// To BTstack
     upstream: Option<Upstream>,
     /// To Windows' virtual controller (its thread)
@@ -272,7 +278,15 @@ pub struct SharedRadio {
     /// The LE peripherals Windows may connect to, "XX:XX:XX:XX:XX:XX"
     peers: Vec<String>,
     on_status: Option<SharedRadioHook>,
+    /// MediaTek modules under their maker's VID ([`UsbSelector::mediatek`])
+    mediatek: Vec<(u16, u16)>,
+    /// How the adapter is reached ([`UsbSelector::link`])
+    link: LinkMethod,
+    opener: AdapterOpener,
+    /// Windows gets the virtual controller (off only in tests: no usbip-win2)
+    share: bool,
     core: Option<Arc<Mutex<Core>>>,
+    active_out: Arc<Mutex<Option<TcpStream>>>,
     threads: Vec<JoinHandle<()>>,
     stop: Arc<AtomicBool>,
     /// The H4 packet being sent (reused)
@@ -285,11 +299,39 @@ impl SharedRadio {
             adapter: adapter.into(),
             peers: peers.to_vec(),
             on_status,
+            mediatek: Vec::new(),
+            link: LinkMethod::WinUsb,
+            // As the plain USB transport: no SCO over interface 1
+            opener: Box::new(|selector| usb_backend(selector, false)),
+            share: true,
             core: None,
+            active_out: Arc::new(Mutex::new(None)),
             threads: Vec::new(),
             stop: Arc::new(AtomicBool::new(false)),
             packet: Vec::new(),
         }
+    }
+
+    /// MediaTek modules under their maker's VID: the transport takes the
+    /// MediaTek path for them (ISO data, endpoint clears)
+    pub fn with_mediatek(mut self, ids: Vec<(u16, u16)>) -> Self {
+        self.mediatek = ids;
+        self
+    }
+
+    /// The link the adapter is bound to (WinUSB by default)
+    pub fn with_link(mut self, link: LinkMethod) -> Self {
+        self.link = link;
+        self
+    }
+
+    /// The adapter opened by `opener` instead of the link's transport (tests:
+    /// a fake link), with no virtual controller for Windows
+    #[cfg(test)]
+    pub(crate) fn with_opener(mut self, opener: AdapterOpener) -> Self {
+        self.opener = opener;
+        self.share = false;
+        self
     }
 }
 
@@ -306,7 +348,9 @@ impl HciBackend for SharedRadio {
         let opened = self.open_adapter(&upstream, &status);
         match opened {
             Ok(core) => {
-                if let Err(e) = self.start_sharing(&core, &status) {
+                if self.share
+                    && let Err(e) = self.start_sharing(&core, &status)
+                {
                     // Windows gets nothing; this host's audio goes on
                     tracing::warn!(target: "shared_radio", "{e}");
                     status.update(|s| {
@@ -383,6 +427,10 @@ impl HciBackend for SharedRadio {
         } else {
             None
         };
+        // Unblock any in-flight write_all inside run_radio before joining threads.
+        if let Some(stream) = lock(&self.active_out).take() {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
         for t in self.threads.drain(..) {
             let _ = t.join();
         }
@@ -402,7 +450,9 @@ impl HciBackend for SharedRadio {
 impl SharedRadio {
     /// The adapter, with the broker in front of BTstack
     fn open_adapter(&mut self, upstream: &Upstream, status: &Arc<StatusCell>) -> Result<Arc<Mutex<Core>>, String> {
-        let selector = UsbSelector::from_arg(&self.adapter)?;
+        let mut selector = UsbSelector::from_arg(&self.adapter)?;
+        selector.mediatek = self.mediatek.clone();
+        selector.link = self.link;
         let broker = Broker::new(&self.peers, Box::new(Instant::now));
         let peers = broker.snapshot();
         status.update(|s| s.peers = peers);
@@ -418,7 +468,7 @@ impl SharedRadio {
             audio: Samples::default(),
             guest: Samples::default(),
         }));
-        let mut usb = UsbTransport::new(selector);
+        let mut usb = (self.opener)(selector);
         // Outside the lock: packets may arrive at once
         usb.open(upstream.tapped(Arc::new(Tap { core: Arc::downgrade(&core) })))?;
         lock(&core).wires.usb = Some(usb);
@@ -442,13 +492,14 @@ impl SharedRadio {
             c.wires.addressed.clone()
         };
         status.update(|s| s.state = SharedRadioState::Waiting);
-        let stop = self.stop.clone();
-        self.threads.push(thread::spawn(move || usbip::serve(listener, tx, stop)));
-        let (radio_core, radio_status) = (Arc::downgrade(core), status.clone());
-        self.threads.push(thread::spawn(move || run_radio(rx, radio_core, radio_status)));
+        let attaching = Arc::new(AtomicBool::new(false));
+        let (stop, serve_attaching) = (self.stop.clone(), attaching.clone());
+        self.threads.push(thread::spawn(move || usbip::serve(listener, tx, stop, serve_attaching)));
+        let (radio_core, radio_status, active_out) = (Arc::downgrade(core), status.clone(), self.active_out.clone());
+        self.threads.push(thread::spawn(move || run_radio(rx, radio_core, radio_status, active_out)));
         let (stop, status) = (self.stop.clone(), status.clone());
         self.threads.push(thread::spawn(move || {
-            if let Err(e) = usbip::attach(exe, port, || addressed.load(Ordering::Acquire), &stop) {
+            if let Err(e) = usbip::attach(exe, port, || addressed.load(Ordering::Acquire), &stop, &attaching) {
                 tracing::warn!(target: "shared_radio", "{e}");
                 status.update(|s| {
                     s.state = SharedRadioState::Stopped;
@@ -493,12 +544,18 @@ impl SharedRadio {
 
 /// Windows' virtual controller, until the radio closes: Windows' requests,
 /// and what the broker has for Windows
-fn run_radio(rx: Receiver<ToRadio>, core: Weak<Mutex<Core>>, status: Arc<StatusCell>) {
+fn run_radio(
+    rx: Receiver<ToRadio>,
+    core: Weak<Mutex<Core>>,
+    status: Arc<StatusCell>,
+    active_out: Arc<Mutex<Option<TcpStream>>>,
+) {
     let mut radio: Radio<std::net::TcpStream> = Radio::default();
     for m in rx {
         let done = match m {
             ToRadio::Stop => break,
             ToRadio::Attached(stream) => {
+                *lock(&active_out) = stream.try_clone().ok();
                 radio.attach(stream);
                 status.update(|s| {
                     if s.state == SharedRadioState::Waiting {
@@ -508,6 +565,7 @@ fn run_radio(rx: Receiver<ToRadio>, core: Weak<Mutex<Core>>, status: Arc<StatusC
                 Ok(())
             }
             ToRadio::Detached => {
+                lock(&active_out).take();
                 radio.close();
                 if let Some(core) = core.upgrade() {
                     let mut c = lock(&core);

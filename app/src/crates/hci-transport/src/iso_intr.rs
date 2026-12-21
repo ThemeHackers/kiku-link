@@ -36,10 +36,10 @@ use std::time::Duration;
 use btstack_sys::Upstream;
 use btstack_sys::consts::HCI_ISO_DATA_PACKET;
 use nusb::descriptors::TransferType;
-use nusb::transfer::{Buffer, In, Interrupt, Out, TransferError};
-use nusb::{Device, Endpoint, Interface, MaybeFuture};
+use nusb::transfer::{Buffer, TransferError};
 
 use crate::reassembly::Reassembler;
+use crate::usb_link::{LinkDevice, LinkInterface, LinkPipe};
 
 /// Interfaces 0 (HCI) and 1 (SCO) are never taken
 const FIRST_CANDIDATE: u8 = 2;
@@ -130,7 +130,7 @@ fn pick(settings: &[AltSetting]) -> Option<Candidate> {
     best
 }
 
-fn candidate(device: &Device) -> Option<Candidate> {
+fn candidate<D: LinkDevice>(device: &D) -> Option<Candidate> {
     let config = device.active_configuration().ok()?;
     let settings: Vec<AltSetting> = config
         .interface_alt_settings()
@@ -168,8 +168,8 @@ impl Counters {
 }
 
 /// The interface in use for ISO data
-pub(crate) struct IsoInterface {
-    interface: Interface,
+pub(crate) struct IsoInterface<I: LinkInterface> {
+    interface: I,
     candidate: Candidate,
     pad_to: usize,
     out_tx: Option<mpsc::Sender<Buffer>>,
@@ -179,11 +179,15 @@ pub(crate) struct IsoInterface {
     counters: Arc<Counters>,
 }
 
-impl IsoInterface {
+impl<I: LinkInterface> IsoInterface<I> {
     /// The interface claimed and its threads started; None (logged) when
     /// the adapter is not MediaTek's or has no such interface, Debug keeps
     /// ISO on the bulk pipe, or claiming it failed
-    pub(crate) fn open(device: &Device, mediatek: bool, upstream: &Upstream) -> Option<IsoInterface> {
+    pub(crate) fn open<D: LinkDevice<Interface = I>>(
+        device: &D,
+        mediatek: bool,
+        upstream: &Upstream,
+    ) -> Option<IsoInterface<I>> {
         if !mediatek {
             return None;
         }
@@ -208,20 +212,20 @@ impl IsoInterface {
             c.interval,
             pad_to
         );
-        let interface = match device.claim_interface(c.interface).wait() {
+        let interface = match device.claim_interface(c.interface) {
             Ok(i) => i,
             Err(e) => {
                 tracing::warn!(target: "hci", "USB: cannot claim interface {}: {e}; ISO stays on the bulk pipe", c.interface);
                 return None;
             }
         };
-        if let Err(e) = interface.set_alt_setting(c.alt).wait() {
+        if let Err(e) = interface.set_alt_setting(c.alt) {
             tracing::warn!(target: "hci", "USB: interface {} alt {} not selected: {e}; ISO stays on the bulk pipe", c.interface, c.alt);
             return None;
         }
         tracing::info!(target: "hci", "USB: interface {} alt {} selected", c.interface, c.alt);
-        let out = interface.endpoint::<Interrupt, Out>(c.out_addr);
-        let input = interface.endpoint::<Interrupt, In>(c.in_addr);
+        let out = interface.interrupt_out(c.out_addr);
+        let input = interface.interrupt_in(c.in_addr);
         let (mut out, mut input) = match (out, input) {
             (Ok(o), Ok(i)) => (o, i),
             (o, i) => {
@@ -232,7 +236,7 @@ impl IsoInterface {
                     o.err(),
                     i.err()
                 );
-                let _ = interface.set_alt_setting(0).wait();
+                let _ = interface.set_alt_setting(0);
                 return None;
             }
         };
@@ -261,7 +265,7 @@ impl IsoInterface {
                 for t in [r.ok(), w.ok()].into_iter().flatten() {
                     let _ = t.join();
                 }
-                let _ = interface.set_alt_setting(0).wait();
+                let _ = interface.set_alt_setting(0);
                 return None;
             }
         };
@@ -321,13 +325,13 @@ impl IsoInterface {
             Counters::get(&c.in_packets),
             Counters::get(&c.in_errors),
         );
-        if let Err(e) = self.interface.set_alt_setting(0).wait() {
+        if let Err(e) = self.interface.set_alt_setting(0) {
             tracing::debug!("USB: interface {} back to alt 0: {e}", self.candidate.interface);
         }
     }
 }
 
-impl Drop for IsoInterface {
+impl<I: LinkInterface> Drop for IsoInterface<I> {
     fn drop(&mut self) {
         if !self.threads.is_empty() {
             self.stop();
@@ -337,8 +341,8 @@ impl Drop for IsoInterface {
 
 /// Submits queued packets, up to [`OUT_IN_FLIGHT`] at a time, and counts
 /// their completions; a stall clears the pipe, the packets in it are lost
-fn write_loop(ep: &mut Endpoint<Interrupt, Out>, rx: mpsc::Receiver<Buffer>, stop: &AtomicBool, counters: &Counters) {
-    let addr = ep.endpoint_address();
+fn write_loop<P: LinkPipe>(ep: &mut P, rx: mpsc::Receiver<Buffer>, stop: &AtomicBool, counters: &Counters) {
+    let addr = ep.address();
     let mut queue: VecDeque<Buffer> = VecDeque::new();
     let mut open = true;
     let mut first_failure_logged = false;
@@ -384,7 +388,7 @@ fn write_loop(ep: &mut Endpoint<Interrupt, Out>, rx: mpsc::Receiver<Buffer>, sto
                 if matches!(e, TransferError::Stall) {
                     ep.cancel_all();
                     while ep.pending() > 0 && ep.wait_next_complete(Duration::from_secs(1)).is_some() {}
-                    let _ = ep.clear_halt().wait();
+                    let _ = ep.clear_halt();
                 }
             }
         }
@@ -394,8 +398,8 @@ fn write_loop(ep: &mut Endpoint<Interrupt, Out>, rx: mpsc::Receiver<Buffer>, sto
 }
 
 /// Reads the interrupt IN endpoint into ISO packets for BTstack
-fn read_loop(ep: &mut Endpoint<Interrupt, In>, stop: &AtomicBool, counters: &Counters, upstream: &Upstream) {
-    let addr = ep.endpoint_address();
+fn read_loop<P: LinkPipe>(ep: &mut P, stop: &AtomicBool, counters: &Counters, upstream: &Upstream) {
+    let addr = ep.address();
     let mps = ep.max_packet_size().max(1);
     let size = IN_TRANSFER_SIZE.div_ceil(mps) * mps;
     let mut iso = Reassembler::new(HCI_ISO_DATA_PACKET);
@@ -435,7 +439,7 @@ fn read_loop(ep: &mut Endpoint<Interrupt, In>, stop: &AtomicBool, counters: &Cou
                     break;
                 }
                 if matches!(e, TransferError::Stall) {
-                    let _ = ep.clear_halt().wait();
+                    let _ = ep.clear_halt();
                 }
             }
         }
