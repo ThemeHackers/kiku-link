@@ -41,13 +41,17 @@ it, so building the app never needs the WDK.
 
 ## Prerequisites
 
+`setup-host.ps1` installs everything below except Visual Studio and Rust,
+and skips what is already there. `.\setup-host.ps1 -Check` only reports.
+
 - Windows 11 with Visual Studio 2022 (Desktop development with C++), the
   Windows SDK and the **matching WDK** (for example SDK and WDK 10.0.26100),
   or the Enterprise WDK (eWDK).
-- LLVM (libclang), as windows-drivers-rs needs it for bindgen. Set
-  `LIBCLANG_PATH` if it is not on `PATH`. The LLVM inside Visual Studio
-  (`VC\Tools\Llvm\x64\bin`) may work; the windows-drivers-rs README names
-  the version it supports.
+- Debugging Tools for Windows (a Windows SDK feature), for `kd.exe`: the
+  test VM's crash dump analysis and live debugging need it.
+- LLVM (libclang), as windows-drivers-rs needs it for bindgen, with
+  `LIBCLANG_PATH` pointing at its `bin` folder. The windows-drivers-rs
+  README names LLVM 17.0.6 (LLVM 18 breaks ARM64 bindings).
 - The Rust toolchain from the repository's `rust-toolchain.toml`.
 - `cargo-make` (the windows-drivers-rs samples' flow) or `cargo-wdk` (the
   newer flow). Use whichever the windows-drivers-rs version in `Cargo.toml`
