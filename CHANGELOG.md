@@ -1,5 +1,79 @@
 # Changelog
 
+## 0.5.0-beta.2
+
+Brings in BlueCaster 3.2.0-beta.1 / 3.2.0-beta.1.alpha.1, opt-in anonymous
+hardware and codec compatibility reporting, and service-mode/release security
+hardening.
+
+### Added
+
+- **Opt-in compatibility matrix**: Settings now includes **Share anonymous
+  compatibility results** (off by default). When enabled on an up-to-date
+  core/service, KikuLink sends strictly allowlisted adapter, OUI-only device,
+  and codec outcomes (never full MACs, pairing keys, audio, usernames, file
+  paths, or API keys) with local per-UTC-day deduplication. Backed by the
+  `submit-compat` Supabase Edge Function and admin-only `dashboard-auth` RLS
+  lockdown.
+- **Upstream BlueCaster 3.2.0-beta.1 / 3.2.0-beta.1.alpha.1**:
+  - **Binding method & USB transport seam**: USB transport now runs over a
+    link trait with WinUSB as the default and KikuLink's own driver method
+    beside it (experimental; KMDF driver source in `drivers/kikulink-usb` is
+    not yet compiled or bundled in the installer).
+  - **Shared radio**: now runs on MediaTek adapters too, and can open adapters
+    through either USB link.
+  - **Auracast & Audio Devices**: Auracast assistant on a second adapter (5.1
+    over two adapters or six BIS in one BIG), receiver buttons/volume sync
+    UI, Audio Devices Settings/Developer tabs, and the Adapter page's
+    Developer tab.
+  - **Reconnect & default output**: per-device checkbox to avoid switching
+    Windows' default audio output, bounded out-of-range auto-reconnect, and
+    developer-mode reconnect strategy selector.
+  - **Optional virtual USB keyboard output** (verified model only, behind its
+    own switch and import check) and driver test-VM / host-setup tooling.
+
+### Fixed
+
+- **Qualcomm voice links (eSCO)**: BTstack now tracks Enhanced (e)SCO setup so
+  voice links start and close cleanly (#979 / #1006); clearer error messages
+  when Windows has no output device (#982) or an adapter voice channel fails
+  to start (#979).
+- **A2DP & Auracast**: replaces device-opened A2DP streams instead of calling
+  `set_config` on them; repeated Pause on Auracast no longer toggles the
+  media key back.
+- **Installer & uninstaller**: handles unquoted paths in `UnquotedPath`, fixes
+  missing backslash when scanning audio output registry subkeys, and updates
+  unrecorded restore text for WinUSB or the KikuLink driver.
+- **Identity & translations**: restored KikuLink naming across own-driver code
+  and docs, completed Thai strings for own-driver UI and compatibility
+  reporting, and fixed emulator mixed 24 kHz rear / 48 kHz front sample rates.
+
+### Security & hardening
+
+- **Service-mode privilege checks**: tightened IPC rules so
+  `auto_restore_driver`, `share_compat_data`, `lm_studio_*`, `gaia`, disabling
+  `hid_host` via `settings.set`, and AFH benchmark controls require admin;
+  resets admin-class settings (including GAIA, local AI, auto-restore, and
+  compatibility sharing) when migrating data into the service folder.
+- **Secrets & input validation**: clears a masked `lm_studio_api_key` when
+  `lm_studio_url` changes; redacts `lm_studio_api_key` in malformed
+  `settings.json` during diagnostic bundle export; rejects reparse points and
+  Windows reserved names on settings backup restore; caps image decode
+  dimensions/allocation for Island artwork tint extraction; and stops logging
+  nearby BLE advertisers at INFO level in the iSUPER monitor.
+- **Updater & release pipeline**: validates `latest.json` tag/prefix strictly,
+  enforces HTTPS and expected host on signed uploads in
+  `publish-supabase.ps1`, and adds manifest hash/size binding plus
+  canonicalized nonce replay protection to the `publish-release` Edge
+  Function.
+
+### Notes
+
+- Compatibility reporting is off by default and requires updating both the app
+  and background service (in service mode) before it can be toggled on.
+- `drivers/kikulink-usb` is source-only (uncompiled WDK crate) and is not
+  bundled in this release's installer.
+
 ## 0.5.0-beta.1
 
 A lean-and-convenient beta: the same audio quality, with a smaller resident
