@@ -8,6 +8,7 @@ Nothing here loads a driver on the host. Every driver step runs in the guest ove
 
   kit                 Make the test certificate, the SSH key and the guest kit (out\kit)
   start | stop        Start the VM / shut it down (stop -Hard: power off)
+  restart             Restart the guest and wait for SSH
   status              VM running, SSH reachable, driver service, dump waiting
   wait                Wait until the guest answers over SSH
   snapshot [name]     Take a snapshot (default: Snapshot in the config)
@@ -26,7 +27,7 @@ Nothing here loads a driver on the host. Every driver step runs in the guest ove
 [CmdletBinding()]
 param(
     [Parameter(Position = 0, Mandatory)]
-    [ValidateSet('kit', 'start', 'stop', 'status', 'wait', 'snapshot', 'revert', 'sign', 'deploy',
+    [ValidateSet('kit', 'start', 'stop', 'restart', 'status', 'wait', 'snapshot', 'revert', 'sign', 'deploy',
                  'run', 'verifier', 'dump', 'kd')]
     [string]$Action,
     [Parameter(Position = 1, ValueFromRemainingArguments)]
@@ -103,7 +104,8 @@ function Get-Target { "$($Cfg.GuestUser)@$(Get-GuestIp)" }
 
 function Get-GuestSshArgs([string]$Script) {
     # Encoded, so quotes survive the trip through the guest's shell.
-    $wrapped = "`$ErrorActionPreference='Stop'; & { $Script }; exit `$LASTEXITCODE"
+    # No progress records: over SSH they arrive as CLIXML noise.
+    $wrapped = "`$ErrorActionPreference='Stop'; `$ProgressPreference='SilentlyContinue'; & { $Script }; exit `$LASTEXITCODE"
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wrapped))
     (Get-SshArgs) + @((Get-Target), "powershell -NoProfile -NonInteractive -EncodedCommand $enc")
 }
@@ -234,6 +236,23 @@ switch ($Action) {
         Copy-Item "$KeyFile.pub" (Join-Path $kit 'host.pub') -Force
 
         Copy-Item (Join-Path $Here 'guest-setup.ps1') $kit -Force
+
+        Write-Step 'OpenSSH server MSI for the guest'
+        if (-not (Get-ChildItem $kit -Filter 'OpenSSH-Win64-*.msi')) {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $rel = Invoke-RestMethod 'https://api.github.com/repos/PowerShell/Win32-OpenSSH/releases/latest' `
+                -Headers @{ 'User-Agent' = 'bluecaster-test-vm' }
+            $asset = $rel.assets | Where-Object { $_.name -like 'OpenSSH-Win64-*.msi' } | Select-Object -First 1
+            if (-not $asset) { throw "No OpenSSH-Win64 MSI in Win32-OpenSSH $($rel.tag_name)." }
+            $msi = Join-Path $kit $asset.name
+            Invoke-WebRequest $asset.browser_download_url -OutFile $msi -UseBasicParsing
+            $sig = Get-AuthenticodeSignature $msi
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+                Remove-Item $msi
+                throw "The downloaded MSI is not signed by Microsoft ($($sig.Status))."
+            }
+            Write-Host "Added $($asset.name)."
+        }
         Write-Host ''
         Write-Host "Kit ready: $kit" -ForegroundColor Green
         Write-Host 'Copy that folder into the guest (drag and drop) and run guest-setup.ps1 there as administrator.'
@@ -278,10 +297,18 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
 
     'wait' { Wait-Guest; Write-Host 'Guest is up.' }
 
+    'restart' { Restart-Guest; Write-Host 'Guest is up.' }
+
     'snapshot' {
         $name = if ($Rest) { $Rest[0] } else { $Cfg.Snapshot }
+        # A running VM's snapshot saves all its memory (minutes for 16 GB) and
+        # reverts into that running state. Take it powered off instead.
+        if (Test-VmRunning) {
+            Write-Step 'Shutting the VM down first'
+            Invoke-Vmrun @('stop', $Cfg.Vmx, 'soft') | Out-Null
+        }
         Invoke-Vmrun @('snapshot', $Cfg.Vmx, $name) | Out-Null
-        Write-Host "Snapshot '$name' taken."
+        Write-Host "Snapshot '$name' taken (VM off; .\vm.ps1 start to continue)."
     }
 
     'revert' {

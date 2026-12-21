@@ -30,13 +30,19 @@ Run even when the PC does not look like a VMware virtual machine.
 #>
 [CmdletBinding()]
 param(
-    [string]$KitDir = $PSScriptRoot,
+    [string]$KitDir,
     [string]$KdnetHostIp,
     [int]$KdnetPort = 50000,
     [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty in parameter defaults
+# when the script runs with -File, so resolve the folder here.
+if (-not $KitDir) {
+    $KitDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+}
 
 function Write-Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
 
@@ -53,6 +59,18 @@ foreach ($f in $cer, $pub) {
     if (-not (Test-Path $f)) { throw "Missing $f. Copy the whole kit folder from the host (vm.ps1 kit)." }
 }
 
+# Work on local copies: an elevated process can be refused files in a
+# synced folder such as OneDrive (E_ACCESSDENIED).
+$local = 'C:\bc-test\kit'
+New-Item -ItemType Directory -Force -Path $local | Out-Null
+try {
+    Copy-Item $cer, $pub $local -Force
+} catch {
+    throw "Cannot read the kit in $KitDir ($($_.Exception.Message)). Copy the kit folder to C:\ (outside OneDrive) and run the script from there."
+}
+$cer = Join-Path $local 'bluecaster-test.cer'
+$pub = Join-Path $local 'host.pub'
+
 # --- Test signing -----------------------------------------------------------
 Write-Step 'Test-signing mode'
 $secureBoot = $false
@@ -66,14 +84,42 @@ if ($LASTEXITCODE -ne 0) { throw "bcdedit /set testsigning on failed ($LASTEXITC
 
 # --- Test certificate -------------------------------------------------------
 Write-Step 'Trust the test certificate'
-Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
-Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+foreach ($store in 'Root', 'TrustedPublisher') {
+    $out = & certutil.exe -f -addstore $store $cer
+    if ($LASTEXITCODE -ne 0) { throw "certutil -addstore $store failed ($LASTEXITCODE): $($out -join ' ')" }
+}
 
 # --- OpenSSH server ---------------------------------------------------------
 Write-Step 'OpenSSH server'
-$cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Select-Object -First 1
-if ($cap.State -ne 'Installed') {
-    Add-WindowsCapability -Online -Name $cap.Name | Out-Null
+# Microsoft's Win32-OpenSSH MSI from GitHub. The Optional features route
+# (Add-WindowsCapability) goes through Windows Update and is often slow or
+# fails while Windows adds language features after setup.
+if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Arm64' } else { 'Win64' }
+    # vm.ps1 kit puts the MSI into the kit; download it only when it is missing.
+    $kitMsi = Get-ChildItem $KitDir -Filter "OpenSSH-$arch-*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($kitMsi) {
+        $msi = Join-Path 'C:\bc-test' $kitMsi.Name
+        Copy-Item $kitMsi.FullName $msi -Force
+        Write-Host "Using $($kitMsi.Name) from the kit"
+    } else {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $rel = Invoke-RestMethod 'https://api.github.com/repos/PowerShell/Win32-OpenSSH/releases/latest' `
+            -Headers @{ 'User-Agent' = 'bluecaster-test-vm' }
+        $asset = $rel.assets | Where-Object { $_.name -like "OpenSSH-$arch-*.msi" } | Select-Object -First 1
+        if (-not $asset) { throw "No OpenSSH-$arch MSI in Win32-OpenSSH $($rel.tag_name)." }
+        $msi = Join-Path 'C:\bc-test' $asset.name
+        Write-Host "Downloading $($asset.name) ($([math]::Round($asset.size / 1MB, 1)) MB)"
+        Invoke-WebRequest $asset.browser_download_url -OutFile $msi -UseBasicParsing
+    }
+
+    $sig = Get-AuthenticodeSignature $msi
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        throw "The downloaded MSI is not signed by Microsoft ($($sig.Status)). Not installing it."
+    }
+    Write-Host 'Installing'
+    $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart' -Wait -PassThru
+    if ($p.ExitCode -notin 0, 3010) { throw "OpenSSH MSI install failed ($($p.ExitCode))." }
 }
 Set-Service sshd -StartupType Automatic
 Start-Service sshd
@@ -92,10 +138,11 @@ if (-not (Test-Path $keys) -or -not (Select-String -Path $keys -SimpleMatch $key
 }
 & icacls.exe $keys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
 
-if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' `
-        -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
-}
+# Our own rule for every network profile: the rules OpenSSH installs may
+# cover only private networks, and a new VM network is often public.
+Remove-NetFirewallRule -Name 'BlueCaster-TestVM-SSH' -ErrorAction SilentlyContinue
+New-NetFirewallRule -Name 'BlueCaster-TestVM-SSH' -DisplayName 'SSH for the BlueCaster test VM' `
+    -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any | Out-Null
 Restart-Service sshd
 
 # --- Crash dumps ------------------------------------------------------------

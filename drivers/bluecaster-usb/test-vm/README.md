@@ -31,21 +31,30 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
    **Enable secure boot** cleared (VM Settings > Options > Advanced). Install
    Windows with a local administrator account, then VMware Tools.
 
-3. **Pass the test adapter through.** Shut the VM down and add this line to
+   Windows 11 setup needs a TPM, and VMware encrypts every VM that has
+   one. `vmrun` cannot open an encrypted VM without its password, so remove
+   the TPM and the encryption once Windows is installed (see
+   [Encrypted VM](#encrypted-vm)).
+
+3. **Pass the test adapter through.** Shut the VM down and add these lines to
    its `.vmx` file, with the adapter's IDs from Device Manager:
 
    ```
    usb.autoConnect.device0 = "0x0bda:0x8771"
+   usb.vbluetooth.startConnected = "FALSE"
    ```
 
-   The adapter then connects to the VM whenever the VM starts. While the VM
-   uses the adapter, the host cannot, so keep a second adapter for the host.
+   The adapter then connects to the VM whenever the VM starts. The second
+   line turns off VMware's Bluetooth sharing, which would otherwise keep the
+   adapter from reaching the guest as a USB device. While the VM uses the
+   adapter, the host cannot, so keep a second adapter for the host.
 
-4. **Set up the guest.** Drag `out\kit` into the guest and run, as
-   administrator:
+4. **Set up the guest.** Drag `out\kit` to `C:\` in the guest, not to a
+   OneDrive folder such as the desktop, where an elevated script can be
+   denied access. Then run, as administrator:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\kit\guest-setup.ps1
+   powershell -ExecutionPolicy Bypass -File C:\kit\guest-setup.ps1
    ```
 
    The script turns on test-signing mode, trusts the test certificate, sets up
@@ -87,9 +96,10 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
 |---|---|
 | `kit` | Makes the test certificate, the SSH key and `out\kit` |
 | `start`, `stop [-Hard]` | Starts the VM and waits for SSH; shuts it down (`-Hard`: power off) |
+| `restart` | Restarts the guest and waits for SSH |
 | `status` | VM running, SSH reachable, driver service, dump waiting, test signing, Verifier |
 | `wait` | Waits until the guest answers over SSH |
-| `snapshot [name]`, `revert [name]` | Takes a snapshot; restores one and starts the VM |
+| `snapshot [name]`, `revert [name]` | Shuts the VM down and takes a snapshot; restores one and starts the VM |
 | `sign` | Signs the package's `.sys` and `.cat` with the test certificate, into `out\pkg` |
 | `deploy` | `sign`, copies the package (and `AppFiles`) to `C:\bc-test\app`, runs `pnputil /add-driver` |
 | `run <command>` | Runs a PowerShell command in the guest and returns its exit code |
@@ -100,6 +110,61 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
 `dump` and `kd` need `kd.exe` from Debugging Tools for Windows (a Windows SDK
 feature). Set `Kd` in the config if it is not in the Windows Kits folder or on
 `PATH`.
+
+## Encrypted VM
+
+VMware encrypts a VM that has a TPM. `vmrun` then refuses snapshots and
+power operations without the VM's password. Remove the TPM and the
+encryption once Windows is installed. Windows 11 keeps running without a TPM
+after setup. First check that BitLocker is off in the guest
+(`Get-BitLockerVolume`).
+
+1. Shut the VM down.
+2. VM Settings > Hardware > **Trusted Platform Module** > Remove.
+3. VM Settings > Options > Access Control > **Remove Encryption**. VMware asks
+   for the VM's password.
+
+If VMware generated the password, Windows Credential Manager stores the
+password but does not show it. To read it on the host:
+
+1. Find the entry. Its name is everything after `target=`, up to and
+   including `.vmx`:
+
+   ```powershell
+   cmdkey /list | Select-String -Pattern 'vmware' -Context 0,3
+   ```
+
+2. Read the password. VMware stores it as UTF-8:
+
+   ```powershell
+   $target = '<the name from step 1>'
+   Add-Type -Namespace Win32 -Name Cred -MemberDefinition @'
+   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+   public struct CREDENTIAL {
+       public int Flags; public int Type; public string TargetName; public string Comment;
+       public long LastWritten; public int CredentialBlobSize; public IntPtr CredentialBlob;
+       public int Persist; public int AttributeCount; public IntPtr Attributes;
+       public string TargetAlias; public string UserName;
+   }
+   [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+   public static extern bool CredRead(string target, int type, int flags, out IntPtr cred);
+   [DllImport("advapi32.dll")]
+   public static extern void CredFree(IntPtr cred);
+   '@
+   $p = [IntPtr]::Zero
+   if ([Win32.Cred]::CredRead($target, 1, 0, [ref]$p)) {
+       $c = [Runtime.InteropServices.Marshal]::PtrToStructure($p, [type][Win32.Cred+CREDENTIAL])
+       $bytes = New-Object byte[] $c.CredentialBlobSize
+       [Runtime.InteropServices.Marshal]::Copy($c.CredentialBlob, $bytes, 0, $bytes.Length)
+       [Text.Encoding]::UTF8.GetString($bytes)
+       [Win32.Cred]::CredFree($p)
+   } else { "Not found ($([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
+   ```
+
+   `Not found (1168)` means the name is wrong.
+
+Run this yourself and keep the password out of scripts, logs and issue
+comments. `vm.ps1` never takes the password.
 
 ## Notes
 

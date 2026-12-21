@@ -338,6 +338,7 @@ fn patched_hci(btstack: &Path) -> PathBuf {
     );
     patch_hci_media_flush(&mut source);
     patch_hci_cig_test(&mut source);
+    patch_hci_enhanced_sco(&mut source);
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();
     path
@@ -495,6 +496,125 @@ fn patch_hci_media_flush(source: &mut String) {
              \x20   return bluecaster_flush_count;\n\
              }}\n\
              {watchdog}"
+        ),
+    );
+}
+
+/// Enhanced (e)SCO setup, part of [`patched_hci`]: Enhanced Setup and
+/// Enhanced Accept Synchronous Connection get the SCO connection entry that
+/// their legacy commands get.
+///
+/// hfp.c sends the enhanced commands on a Qualcomm controller that has them
+/// (hfp_use_enhanced_synchronous_connection_commands), but BTstack 1.8.3's
+/// hci_send_prepared_cmd_packet only tracks the legacy ones. On a FastConnect
+/// 7800 (0489:E10D, issue #979) Synchronous Connection Complete then found no
+/// SCO entry (`for 0000000000000000`) and returned before set_sco_config:
+/// the USB transport never selected interface 1's alternate setting, and
+/// bt-host closed the audio connection ("the adapter's SCO interface does
+/// not run"). A controller with the legacy commands only (CSR8510) worked.
+/// Closing it failed too: gap_disconnect found no entry for the SCO handle
+/// and sent nothing, so the eSCO link stayed up next to the music (8 s to
+/// 3.5 min in the report, until the headphones or a restart ended it). Its
+/// reserved slots kept the ACL link at 3-slot packets: LDAC lost about half
+/// its packets and the sound cut out.
+///
+/// The entry takes a voice setting derived from the enhanced parameters
+/// (transparent data: 0x0043, as hfp.c's legacy setup; linear PCM: 8 or
+/// 16 bit with the air coding), so set_sco_config and the SCO packet length
+/// read it as for the legacy commands. A failed Command Status removes the
+/// entry, as for the legacy commands.
+fn patch_hci_enhanced_sco(source: &mut String) {
+    const FILE: &str = "hci.c";
+    const MARK: &str = "/* BlueCaster: patched by btstack-sys build.rs (patch_hci_enhanced_sco) */";
+    let status = "        case HCI_OPCODE_HCI_SETUP_SYNCHRONOUS_CONNECTION:\n\
+                  \x20       case HCI_OPCODE_HCI_ACCEPT_SYNCHRONOUS_CONNECTION:\n\
+                  #endif\n";
+    replace_once(
+        source,
+        FILE,
+        status,
+        &format!(
+            "        case HCI_OPCODE_HCI_SETUP_SYNCHRONOUS_CONNECTION:\n\
+             \x20       case HCI_OPCODE_HCI_ACCEPT_SYNCHRONOUS_CONNECTION:\n\
+             \x20       case HCI_OPCODE_HCI_ENHANCED_SETUP_SYNCHRONOUS_CONNECTION: {MARK}\n\
+             \x20       case HCI_OPCODE_HCI_ENHANCED_ACCEPT_SYNCHRONOUS_CONNECTION:\n\
+             #endif\n"
+        ),
+    );
+    let payload_fn = "    log_info(\"Possible SCO packet types 0x%04x => payload length %u\", packet_types, \
+                      hci_connection->sco_payload_length);\n\
+                      }\n";
+    replace_once(
+        source,
+        FILE,
+        payload_fn,
+        &format!(
+            "{payload_fn}\n\
+             {MARK}\n\
+             static uint16_t bluecaster_enhanced_sco_voice_setting(uint8_t air_coding_format, uint8_t input_coding_format,\n\
+             \x20                                                     uint16_t input_coded_data_size){{\n\
+             \x20   // transparent data, as hfp.c's legacy setup\n\
+             \x20   if (input_coding_format == 0x03u) return 0x0043;\n\
+             \x20   // linear PCM, 2's complement\n\
+             \x20   uint16_t voice_setting = 0x0040;\n\
+             \x20   if (input_coded_data_size == 16u) voice_setting |= 0x0020;\n\
+             \x20   switch (air_coding_format){{\n\
+             \x20       case 0x00: voice_setting |= 0x0001; break; // u-law\n\
+             \x20       case 0x01: voice_setting |= 0x0002; break; // A-law\n\
+             \x20       case 0x03: voice_setting |= 0x0003; break; // transparent\n\
+             \x20       default: break;                            // CVSD\n\
+             \x20   }}\n\
+             \x20   return voice_setting;\n\
+             }}\n"
+        ),
+    );
+    let setup = "        case HCI_OPCODE_HCI_SETUP_SYNCHRONOUS_CONNECTION:\n\
+                 \x20           conn = hci_connection_for_handle(little_endian_read_16(packet, 3));\n";
+    replace_once(
+        source,
+        FILE,
+        setup,
+        &format!(
+            "        case HCI_OPCODE_HCI_ENHANCED_SETUP_SYNCHRONOUS_CONNECTION: {{ {MARK}\n\
+             \x20           // handle 3, transmit coding format 13, input coding format 35, input coded data size 45,\n\
+             \x20           // packet types 59\n\
+             \x20           conn = hci_connection_for_handle(little_endian_read_16(packet, 3));\n\
+             \x20           if (conn == NULL) return ERROR_CODE_UNKNOWN_CONNECTION_IDENTIFIER;\n\
+             \x20           if (conn->address_type == BD_ADDR_TYPE_ACL){{\n\
+             \x20               if (hci_connection_for_bd_addr_and_type(conn->address, BD_ADDR_TYPE_SCO) != NULL){{\n\
+             \x20                   return ERROR_CODE_COMMAND_DISALLOWED;\n\
+             \x20               }}\n\
+             \x20               uint16_t bluecaster_remote_sco_packets = conn->remote_supported_sco_packets;\n\
+             \x20               conn = create_connection_for_bd_addr_and_type(conn->address, BD_ADDR_TYPE_SCO, HCI_ROLE_MASTER);\n\
+             \x20               if (!conn) return ERROR_CODE_MEMORY_CAPACITY_EXCEEDED;\n\
+             \x20               conn->remote_supported_sco_packets = bluecaster_remote_sco_packets;\n\
+             \x20           }} else if (conn->address_type != BD_ADDR_TYPE_SCO){{\n\
+             \x20               return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;\n\
+             \x20           }}\n\
+             \x20           conn->state = SENT_CREATE_CONNECTION;\n\
+             \x20           hci_stack->outgoing_addr_type = BD_ADDR_TYPE_SCO;\n\
+             \x20           (void) memcpy(hci_stack->outgoing_addr, conn->address, 6);\n\
+             \x20           conn->sco_voice_setting = bluecaster_enhanced_sco_voice_setting(packet[13], packet[35],\n\
+             \x20                                                                           little_endian_read_16(packet, 45));\n\
+             \x20           log_info(\"Enhanced Setup SCO, voice setting 0x%04x\", conn->sco_voice_setting);\n\
+             \x20           hci_set_sco_payload_length_for_flipped_packet_types(conn, little_endian_read_16(packet, 59));\n\
+             \x20           break;\n\
+             \x20       }}\n\
+             \x20       case HCI_OPCODE_HCI_ENHANCED_ACCEPT_SYNCHRONOUS_CONNECTION: {MARK}\n\
+             \x20           // address 3, transmit coding format 17, input coding format 39, input coded data size 49,\n\
+             \x20           // packet types 63\n\
+             \x20           reverse_bd_addr(&packet[3], addr);\n\
+             \x20           conn = hci_connection_for_bd_addr_and_type(addr, BD_ADDR_TYPE_SCO);\n\
+             \x20           if (conn == NULL) return ERROR_CODE_UNKNOWN_CONNECTION_IDENTIFIER;\n\
+             \x20           conn->state = ACCEPTED_CONNECTION_REQUEST;\n\
+             \x20           hci_stack->outgoing_addr_type = BD_ADDR_TYPE_SCO;\n\
+             \x20           (void) memcpy(hci_stack->outgoing_addr, addr, 6);\n\
+             \x20           conn->sco_voice_setting = bluecaster_enhanced_sco_voice_setting(packet[17], packet[39],\n\
+             \x20                                                                           little_endian_read_16(packet, 49));\n\
+             \x20           log_info(\"Enhanced Accept SCO, voice setting 0x%04x\", conn->sco_voice_setting);\n\
+             \x20           hci_set_sco_payload_length_for_flipped_packet_types(conn, little_endian_read_16(packet, 63));\n\
+             \x20           break;\n\
+             {setup}"
         ),
     );
 }
