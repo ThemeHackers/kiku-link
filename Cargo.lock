@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "a2dp-sink"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "btstack-sys",
  "codec",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "audio-capture"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "pcm-link",
  "serde",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "bt-host"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "btstack-sys",
  "codec",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "btstack-sys"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "cc",
  "extern-version",
@@ -1142,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "codec"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "aptx-adaptive",
  "btstack-sys",
@@ -1774,11 +1774,11 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "driver-proto"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 
 [[package]]
 name = "dsp"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "nnnoiseless",
  "serde",
@@ -2015,7 +2015,7 @@ dependencies = [
 
 [[package]]
 name = "extern-version"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 
 [[package]]
 name = "fastrand"
@@ -2040,7 +2040,7 @@ dependencies = [
 
 [[package]]
 name = "fdkaac-sys"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "cc",
  "codec",
@@ -3805,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "hci-transport"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "btstack-sys",
  "driver-proto",
@@ -3850,7 +3850,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hid-input"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
@@ -4306,7 +4306,7 @@ dependencies = [
 
 [[package]]
 name = "input-helper"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "hid-input",
  "tokio",
@@ -4358,7 +4358,7 @@ dependencies = [
 
 [[package]]
 name = "ipc"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4604,7 +4604,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kikulink-core"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "a2dp-sink",
  "audio-capture",
@@ -4638,7 +4638,7 @@ dependencies = [
 
 [[package]]
 name = "kikulink-core-exe"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "audio-capture",
  "base64 0.22.1",
@@ -4674,7 +4674,7 @@ dependencies = [
 
 [[package]]
 name = "kikulink-driver"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "embed-resource",
  "serde",
@@ -4686,7 +4686,7 @@ dependencies = [
 
 [[package]]
 name = "kikulink-island"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "embed-resource",
  "gpui-kit",
@@ -4703,7 +4703,7 @@ dependencies = [
 
 [[package]]
 name = "kikulink-ui"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "embed-resource",
@@ -4767,7 +4767,7 @@ dependencies = [
 
 [[package]]
 name = "lan-audio"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "audio-capture",
  "chacha20poly1305",
@@ -4793,14 +4793,14 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lc3-sys"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "ldac-sys"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "cc",
  "extern-version",
@@ -4808,14 +4808,14 @@ dependencies = [
 
 [[package]]
 name = "le-audio"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "tracing",
 ]
 
 [[package]]
 name = "le-game-codec"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 
 [[package]]
 name = "lebe"
@@ -4825,7 +4825,7 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "lhdcv5-sys"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "cc",
  "extern-version",
@@ -6083,7 +6083,7 @@ dependencies = [
 
 [[package]]
 name = "openaptx-sys"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "cc",
  "extern-version",
@@ -6103,7 +6103,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "opus-sys"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "cc",
  "extern-version",
@@ -6235,7 +6235,7 @@ dependencies = [
 
 [[package]]
 name = "pcm-link"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -6398,7 +6398,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pipeline"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "bt-host",
  "codec",
@@ -7817,7 +7817,7 @@ dependencies = [
 
 [[package]]
 name = "session-host"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "audio-capture",
  "ipc",
@@ -7889,7 +7889,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sign-update"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "minisign",
@@ -8051,7 +8051,7 @@ dependencies = [
 
 [[package]]
 name = "speaker-layout"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 
 [[package]]
 name = "spin"
@@ -8082,7 +8082,7 @@ dependencies = [
 
 [[package]]
 name = "ssc-sys"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "cc",
  "extern-version",
@@ -8468,7 +8468,7 @@ dependencies = [
 
 [[package]]
 name = "test-signal"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 
 [[package]]
 name = "thiserror"
@@ -9013,7 +9013,7 @@ dependencies = [
 
 [[package]]
 name = "ui-host"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "accesskit_windows",
  "base64 0.22.1",
@@ -9035,7 +9035,7 @@ dependencies = [
 
 [[package]]
 name = "ui-model"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "chrono",
  "ipc",
@@ -9304,7 +9304,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voice-link"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "audio-capture",
  "btstack-sys",
@@ -9816,7 +9816,7 @@ dependencies = [
 
 [[package]]
 name = "win-sys"
-version = "0.5.0-beta.1"
+version = "0.5.0-beta.2"
 dependencies = [
  "driver-proto",
  "nusb",
