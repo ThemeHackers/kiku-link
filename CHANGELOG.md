@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.5.0-beta.3
+
+Brings in BlueCaster develop-v3.x through PR #1018 (driver-first-build,
+Classic A2DP 4.0, volume wheel, low-latency paths) and restores the split
+audio/UI process tuning that was set aside before the previous upstream
+sync.
+
+### Added
+
+- **Process tuning split (Processes screen)**: UI & Island priority is now
+  independent of the audio process priority. Background EcoQoS applies
+  while the UI is hidden or the Island folded, dynamic streaming boost
+  relaxes audio tuning while idle and restores it while streaming, and
+  battery eco mode scales usage down on battery. The one-click presets
+  cover all seven fields and detect a Custom combination.
+- **Classic A2DP 4.0 surround** (Developer mode): a front pair plus a rear
+  pair on a second adapter (or one stereo rear device), with per-pair
+  codecs, level and delay controls, microphone-click delay measurement and
+  automatic calibration.
+- **Driver method, protocol 1.1**: the own-driver link reads completion
+  times (`PIPE_READ_TIME`), only the service (SYSTEM/admin) may open the
+  device, and the package builds and passed its first VM bring-up with
+  Driver Verifier. The driver package is still not shipped in releases.
+
+### Fixed / changed
+
+- **Volume wheel**: turning the mouse wheel over a volume slider changes
+  it in 2% steps.
+- **Low-latency paths**: WinUSB completions can run on audio-priority
+  threads, and recording devices can use the shortest capture period
+  (Developer settings; may cause dropouts).
+- **BTstack handles**: the Windows run loop keeps its mutex and events
+  across stack starts instead of leaking them.
+- **Emulator CI**: a short emulator set runs on pull requests upstream,
+  and the agent cases capture the test tone in the agent again.
+
 ## 0.5.0-beta.2
 
 Brings in BlueCaster 3.2.0-beta.1 / 3.2.0-beta.1.alpha.1, opt-in anonymous
