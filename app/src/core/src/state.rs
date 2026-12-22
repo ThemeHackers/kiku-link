@@ -993,7 +993,11 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         mic_ducking_percent: s.mic_ducking_percent,
         app_rules: s.app_rules.clone(),
         process_priority: s.process_priority,
+        ui_priority: s.ui_priority,
         disable_power_throttling: s.disable_power_throttling,
+        background_eco_qos: s.background_eco_qos,
+        dynamic_streaming_boost: s.dynamic_streaming_boost,
+        battery_eco_mode: s.battery_eco_mode,
         ui_idle_exit_minutes: s.ui_idle_exit_minutes,
         share_compat_data: s.share_compat_data,
         own_driver: s.own_driver,
@@ -1038,6 +1042,8 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.shared_radio_peers != base.shared_radio_peers
         || m.process_priority != base.process_priority
         || m.disable_power_throttling != base.disable_power_throttling
+        || m.dynamic_streaming_boost != base.dynamic_streaming_boost
+        || m.battery_eco_mode != base.battery_eco_mode
         || m.pc_link.role != base.pc_link.role
         || m.pc_link.send_to != base.pc_link.send_to
         || m.pc_link.host != base.pc_link.host
@@ -1089,6 +1095,8 @@ fn radio_settings_changed(base: &CoreSettings, now: &CoreSettings) -> bool {
 /// named here counts, so a new one needs an administrator until it is
 /// added.
 fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
+    m.ui_priority = base.ui_priority;
+    m.background_eco_qos = base.background_eco_qos;
     m.ui_idle_exit_minutes = base.ui_idle_exit_minutes;
     m.dev_overrides = base.dev_overrides;
     let (d, b) = (&mut m.dev_debug, &base.dev_debug);
@@ -1439,7 +1447,11 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         })
         .collect();
     c.process_priority = s.process_priority;
+    c.ui_priority = s.ui_priority;
     c.disable_power_throttling = s.disable_power_throttling;
+    c.background_eco_qos = s.background_eco_qos;
+    c.dynamic_streaming_boost = s.dynamic_streaming_boost;
+    c.battery_eco_mode = s.battery_eco_mode;
     c.ui_idle_exit_minutes = kikulink_core::settings::normalize_ui_idle_exit_minutes(s.ui_idle_exit_minutes);
     c.share_compat_data = s.share_compat_data;
     c
@@ -4408,6 +4420,15 @@ impl CoreState {
                 // fails afterwards
                 devices_changed = state == CoreStreamState::Error;
                 ended = Some((was, stream.state, m));
+                let was_active =
+                    matches!(was, StreamState::Connecting | StreamState::Streaming | StreamState::Reconnecting);
+                let now_active = matches!(
+                    stream.state,
+                    StreamState::Connecting | StreamState::Streaming | StreamState::Reconnecting
+                );
+                if was_active != now_active {
+                    crate::processes::apply_effective_tuning(self, false);
+                }
             }
             ServiceEvent::StreamInfo(i) => {
                 // LE Audio (experimental): what the stream was set up with
@@ -8063,8 +8084,6 @@ impl CoreState {
                         eq_changed,
                         eq_toggled,
                         proc_tuning_changed,
-                        saved_prio,
-                        saved_qos,
                     ) = {
                         // Re-read, re-check admin rules, compute side-effect diff
                         // flags, and save under the same settings transaction so
@@ -8095,9 +8114,9 @@ impl CoreState {
                             .filter(|(_, m)| m.eq_off)
                             .map(|(a, _)| a));
                         let proc_tuning_changed = base.process_priority != merged.process_priority
-                            || base.disable_power_throttling != merged.disable_power_throttling;
-                        let saved_prio = merged.process_priority;
-                        let saved_qos = merged.disable_power_throttling;
+                            || base.disable_power_throttling != merged.disable_power_throttling
+                            || base.dynamic_streaming_boost != merged.dynamic_streaming_boost
+                            || base.battery_eco_mode != merged.battery_eco_mode;
                         me.save_settings(merged)?;
                         (
                             chip,
@@ -8113,12 +8132,10 @@ impl CoreState {
                             eq_changed,
                             eq_toggled,
                             proc_tuning_changed,
-                            saved_prio,
-                            saved_qos,
                         )
                     };
                     if proc_tuning_changed {
-                        crate::processes::apply_process_tuning(me, saved_prio, saved_qos);
+                        crate::processes::apply_process_tuning(me);
                     }
                     if chip {
                         me.reload_adapter();
@@ -8394,14 +8411,15 @@ impl CoreState {
                         || base.eq_preset != reset.eq_preset
                         || base.device_modes.values().any(|m| m.eq_off);
                     let proc_tuning_changed = base.process_priority != reset.process_priority
-                        || base.disable_power_throttling != reset.disable_power_throttling;
-                    let (reset_prio, reset_qos) = (reset.process_priority, reset.disable_power_throttling);
+                        || base.disable_power_throttling != reset.disable_power_throttling
+                        || base.dynamic_streaming_boost != reset.dynamic_streaming_boost
+                        || base.battery_eco_mode != reset.battery_eco_mode;
                     {
                         let _tx = me.service.settings_tx();
                         me.save_settings(reset)?;
                     }
                     if proc_tuning_changed {
-                        crate::processes::apply_process_tuning(me, reset_prio, reset_qos);
+                        crate::processes::apply_process_tuning(me);
                     }
                     if radio_changed {
                         me.refresh_adapters();

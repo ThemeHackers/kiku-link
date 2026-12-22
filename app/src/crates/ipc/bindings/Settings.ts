@@ -445,13 +445,29 @@ mic_ducking_percent: number,
  */
 app_rules: Array<AppRule>, 
 /**
- * OS scheduling priority class for KikuLink core and worker processes
+ * OS scheduling priority class for KikuLink audio processes (core, workers, session agent)
  */
 process_priority: ProcessPriority, 
 /**
- * Disable Windows Power Throttling (EcoQoS) for KikuLink core and worker processes
+ * OS scheduling priority class for UI and Island processes (independent from audio path)
+ */
+ui_priority: ProcessPriority, 
+/**
+ * Disable Windows Power Throttling (EcoQoS) for KikuLink audio processes
  */
 disable_power_throttling: boolean, 
+/**
+ * Apply Windows 11 EcoQoS when UI is hidden in tray or Island is folded/hidden
+ */
+background_eco_qos: boolean, 
+/**
+ * Relax audio process tuning while idle and restore configured tuning when streaming
+ */
+dynamic_streaming_boost: boolean, 
+/**
+ * Automatically scale down UI/Island and idle core usage when running on battery
+ */
+battery_eco_mode: boolean, 
 /**
  * Minutes after hiding the UI window before the UI auto-exits (0 = never auto-exit)
  */

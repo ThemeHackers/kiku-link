@@ -525,7 +525,7 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
     state.apply_hotkeys();
     let initial_settings = state.service.settings();
     state.service.apply_low_latency(initial_settings.le_audio_low_latency);
-    crate::processes::apply_self_tuning(initial_settings.process_priority, initial_settings.disable_power_throttling);
+    crate::processes::apply_process_tuning(&state);
     {
         let state = state.clone();
         std::thread::Builder::new()
@@ -604,6 +604,16 @@ pub(crate) fn run_with(args: &[String], running: Option<Running>) -> i32 {
         state.check_update_if_due();
     }
     if let Some(hub) = session_host::hub() {
+        // Every mode with a session agent: push effective audio tuning on connect
+        // so the agent's WASAPI capture thread matches the core's configuration.
+        {
+            let weak = Arc::downgrade(&state);
+            hub.on_agent_connected(move |_| {
+                if let Some(s) = weak.upgrade() {
+                    crate::processes::apply_effective_tuning(&s, true);
+                }
+            });
+        }
         // Service mode: the user's data moves in with the first agent
         if service_mode {
             let weak = Arc::downgrade(&state);

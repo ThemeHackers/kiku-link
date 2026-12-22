@@ -84,8 +84,87 @@ pub fn idle_exit_label_key(minutes: u32) -> &'static str {
         0 => "ui.processes.idle_never",
         1 => "ui.processes.idle_1m",
         3 => "ui.processes.idle_3m",
+        5 => "ui.processes.idle_5m",
         10 => "ui.processes.idle_10m",
+        15 => "ui.processes.idle_15m",
         _ => "ui.processes.idle_30m",
+    }
+}
+
+/// Complete set of fields controlled by the one-click performance presets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PerfPresetValues {
+    pub process_priority: ProcessPriority,
+    pub ui_priority: ProcessPriority,
+    pub disable_power_throttling: bool,
+    pub background_eco_qos: bool,
+    pub dynamic_streaming_boost: bool,
+    pub battery_eco_mode: bool,
+    pub ui_idle_exit_minutes: u32,
+}
+
+/// Named one-click performance profiles over all background tuning controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PerfPreset {
+    Lite,
+    Balanced,
+    Full,
+    Custom,
+}
+
+impl PerfPreset {
+    /// Returns the exact setting bundle for a built-in preset, or `None` for `Custom`.
+    pub const fn values(self) -> Option<PerfPresetValues> {
+        match self {
+            PerfPreset::Lite => Some(PerfPresetValues {
+                process_priority: ProcessPriority::BelowNormal,
+                ui_priority: ProcessPriority::BelowNormal,
+                disable_power_throttling: false,
+                background_eco_qos: true,
+                dynamic_streaming_boost: true,
+                battery_eco_mode: true,
+                ui_idle_exit_minutes: 1,
+            }),
+            PerfPreset::Balanced => Some(PerfPresetValues {
+                process_priority: ProcessPriority::Normal,
+                ui_priority: ProcessPriority::Normal,
+                disable_power_throttling: true,
+                background_eco_qos: true,
+                dynamic_streaming_boost: false,
+                battery_eco_mode: false,
+                ui_idle_exit_minutes: 3,
+            }),
+            PerfPreset::Full => Some(PerfPresetValues {
+                process_priority: ProcessPriority::AboveNormal,
+                ui_priority: ProcessPriority::Normal,
+                disable_power_throttling: true,
+                background_eco_qos: true,
+                dynamic_streaming_boost: false,
+                battery_eco_mode: false,
+                ui_idle_exit_minutes: 10,
+            }),
+            PerfPreset::Custom => None,
+        }
+    }
+
+    /// Detects which preset matches `values` exactly, otherwise `Custom`.
+    pub fn detect(values: PerfPresetValues) -> Self {
+        for preset in [PerfPreset::Lite, PerfPreset::Balanced, PerfPreset::Full] {
+            if preset.values() == Some(values) {
+                return preset;
+            }
+        }
+        PerfPreset::Custom
+    }
+
+    /// i18n description key explaining what this preset configures.
+    pub const fn description_key(self) -> &'static str {
+        match self {
+            PerfPreset::Lite => "ui.processes.preset_lite_desc",
+            PerfPreset::Balanced => "ui.processes.preset_balanced_desc",
+            PerfPreset::Full => "ui.processes.preset_full_desc",
+            PerfPreset::Custom => "ui.processes.preset_custom_desc",
+        }
     }
 }
 
@@ -213,5 +292,27 @@ mod tests {
         // Busy setup disables all actions.
         let busy = ServiceControls::from_status(&running, true, true);
         assert!(!busy.can_install && !busy.can_stop && !busy.can_restart && !busy.can_remove);
+    }
+
+    #[test]
+    fn perf_preset_matches_every_field_and_falls_back_to_custom() {
+        for preset in [PerfPreset::Lite, PerfPreset::Balanced, PerfPreset::Full] {
+            let vals = preset.values().expect("preset values");
+            assert_eq!(PerfPreset::detect(vals), preset);
+        }
+        let mut custom = PerfPreset::Balanced.values().unwrap();
+        custom.ui_idle_exit_minutes = 1;
+        assert_eq!(PerfPreset::detect(custom), PerfPreset::Custom);
+
+        let mut custom_ui = PerfPreset::Full.values().unwrap();
+        custom_ui.ui_priority = ProcessPriority::High;
+        assert_eq!(PerfPreset::detect(custom_ui), PerfPreset::Custom);
+
+        let mut custom_dyn = PerfPreset::Balanced.values().unwrap();
+        custom_dyn.dynamic_streaming_boost = true;
+        assert_eq!(PerfPreset::detect(custom_dyn), PerfPreset::Custom);
+
+        assert_eq!(idle_exit_label_key(5), "ui.processes.idle_5m");
+        assert_eq!(idle_exit_label_key(15), "ui.processes.idle_15m");
     }
 }

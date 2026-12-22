@@ -364,22 +364,35 @@ pub fn start_idle_exit(cx: &mut App) {
         let mut trimmed = false;
         loop {
             cx.background_executor().timer(Duration::from_secs(5)).await;
-            let (busy, timeout, (disable_throttling, hidden)) = cx.update(|cx| {
+            let (busy, timeout, (ui_priority, background_eco_qos, battery_eco_mode, hidden)) = cx.update(|cx| {
                 let hidden = none_shown(cx);
                 // A downloaded update waits in this process for the stream to end
                 let busy = !hidden || crate::host::backend(cx).is_some_and(|h| h.update_busy());
                 let settings = app::try_core(cx).and_then(|c| {
-                    c.read(cx).snap().map(|s| (s.settings.ui_idle_exit_minutes, s.settings.disable_power_throttling))
+                    c.read(cx).snap().map(|s| {
+                        (
+                            s.settings.ui_idle_exit_minutes,
+                            s.settings.ui_priority,
+                            s.settings.background_eco_qos,
+                            s.settings.battery_eco_mode,
+                        )
+                    })
                 });
-                let timeout = settings.map_or(Some(HIDDEN_EXIT_AFTER), |(mins, _)| {
-                    (mins > 0).then(|| Duration::from_secs(u64::from(mins) * 60))
+                let on_battery = win_sys::process::on_battery_power();
+                let timeout = settings.map_or(Some(HIDDEN_EXIT_AFTER), |(mins, _, _, bat_eco)| {
+                    if mins == 0 {
+                        None
+                    } else {
+                        let effective_mins = if bat_eco && on_battery { mins.min(1) } else { mins };
+                        Some(Duration::from_secs(u64::from(effective_mins) * 60))
+                    }
                 });
-                let disable_throttling = settings.is_none_or(|(_, disable)| disable);
-                (busy, timeout, (disable_throttling, hidden))
+                let (ui_priority, background_eco_qos, battery_eco_mode) =
+                    settings.map_or((ipc::ProcessPriority::Normal, true, false), |(_, p, bg, bat)| (p, bg, bat));
+                (busy, timeout, (ui_priority, background_eco_qos, battery_eco_mode, hidden))
             });
-            // EcoQoS only while hidden (and only under the Lite tuning);
-            // a visible window always runs at the OS default again
-            app::sync_hidden_qos(disable_throttling, hidden);
+            app::sync_ui_priority(ui_priority, battery_eco_mode);
+            app::sync_hidden_qos(background_eco_qos, battery_eco_mode, hidden);
             if busy {
                 hidden_since = None;
                 trimmed = false;

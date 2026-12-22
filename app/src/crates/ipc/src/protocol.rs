@@ -2985,12 +2985,24 @@ pub struct Settings {
     /// Per-app automatic EQ / low-latency switching rules
     #[serde(default)]
     pub app_rules: Vec<AppRule>,
-    /// OS scheduling priority class for KikuLink core and worker processes
+    /// OS scheduling priority class for KikuLink audio processes (core, workers, session agent)
     #[serde(default)]
     pub process_priority: ProcessPriority,
-    /// Disable Windows Power Throttling (EcoQoS) for KikuLink core and worker processes
+    /// OS scheduling priority class for UI and Island processes (independent from audio path)
+    #[serde(default)]
+    pub ui_priority: ProcessPriority,
+    /// Disable Windows Power Throttling (EcoQoS) for KikuLink audio processes
     #[serde(default = "default_process_true")]
     pub disable_power_throttling: bool,
+    /// Apply Windows 11 EcoQoS when UI is hidden in tray or Island is folded/hidden
+    #[serde(default = "default_process_true")]
+    pub background_eco_qos: bool,
+    /// Relax audio process tuning while idle and restore configured tuning when streaming
+    #[serde(default)]
+    pub dynamic_streaming_boost: bool,
+    /// Automatically scale down UI/Island and idle core usage when running on battery
+    #[serde(default)]
+    pub battery_eco_mode: bool,
     /// Minutes after hiding the UI window before the UI auto-exits (0 = never auto-exit)
     #[serde(default = "default_ui_idle_exit_minutes")]
     pub ui_idle_exit_minutes: u32,
@@ -6636,7 +6648,7 @@ pub enum ServerMessage {
     },
 }
 
-/// OS scheduling priority class for KikuLink core and stream worker processes
+/// OS scheduling priority class for KikuLink processes
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -6646,6 +6658,20 @@ pub enum ProcessPriority {
     Normal,
     AboveNormal,
     High,
+}
+
+/// Windows ProcessPowerThrottling mode applied to a KikuLink process
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum PowerQosMode {
+    /// Explicitly opt out of execution-speed and timer-resolution throttling
+    FullSpeed,
+    /// Hand throttling decisions back to Windows defaults
+    #[default]
+    Default,
+    /// Explicitly request Windows 11 EcoQoS efficiency mode
+    EcoQos,
 }
 
 /// Functional role of an observed KikuLink process

@@ -202,34 +202,49 @@ pub fn init(core: Entity<Core>, cx: &mut App) {
 /// by the idle-exit loop). The core applies the same settings to itself and
 /// its workers; the island follows the priority (its EcoQoS is likewise
 /// visibility-driven).
-fn apply_self_tuning(priority: ipc::ProcessPriority, _disable_power_throttling: bool) {
-    let class = match priority {
+/// Effective priority for UI / Island processes: uses `ui_priority` on AC
+/// power, and scales down to `BelowNormal` when `battery_eco_mode` is active on battery.
+fn effective_ui_priority(
+    priority: ipc::ProcessPriority,
+    battery_eco_mode: bool,
+    on_battery: bool,
+) -> ipc::ProcessPriority {
+    if battery_eco_mode && on_battery { ipc::ProcessPriority::BelowNormal } else { priority }
+}
+
+/// Applies UI scheduling priority independently from the audio core (`process_priority`).
+/// EcoQoS stays visibility-driven via [`sync_hidden_qos`].
+pub fn sync_ui_priority(priority: ipc::ProcessPriority, battery_eco_mode: bool) {
+    let eff = effective_ui_priority(priority, battery_eco_mode, win_sys::process::on_battery_power());
+    {
+        let last = UI_PRIORITY.lock().unwrap_or_else(|e| e.into_inner());
+        if *last == Some(eff) {
+            return;
+        }
+    }
+    let class = match eff {
         ipc::ProcessPriority::BelowNormal => win_sys::process::PriorityClass::BelowNormal,
         ipc::ProcessPriority::Normal => win_sys::process::PriorityClass::Normal,
         ipc::ProcessPriority::AboveNormal => win_sys::process::PriorityClass::AboveNormal,
         ipc::ProcessPriority::High => win_sys::process::PriorityClass::High,
     };
-    if let Err(e) = win_sys::process::set_current_priority(class) {
-        tracing::warn!("[ui] process priority: {e}");
+    match win_sys::process::set_current_priority(class) {
+        Ok(()) => *UI_PRIORITY.lock().unwrap_or_else(|e| e.into_inner()) = Some(eff),
+        Err(e) => tracing::warn!("[ui] process priority: {e}"),
     }
-    // Back to the OS default for now; sync_hidden_qos re-applies EcoQoS
-    // within one idle-exit tick if the windows are hidden and the Lite
-    // tuning (opt-out off) asks for it
-    if let Err(e) = win_sys::qos::restore_default_throttling() {
-        tracing::debug!("[ui] power throttling: {e}");
-    }
-    *HIDDEN_QOS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
+
+static UI_PRIORITY: Mutex<Option<ipc::ProcessPriority>> = Mutex::new(None);
 
 /// The EcoQoS state last applied for the hidden state, so the idle-exit
 /// loop's ticks do not re-issue the same SetProcessInformation every 5 s
 static HIDDEN_QOS: Mutex<Option<bool>> = Mutex::new(None);
 
-/// EcoQoS for this process while no window shows, under the Lite tuning
-/// (the shared opt-out turned off); the OS default otherwise. Called from
-/// the idle-exit loop, which already tracks whether any window shows.
-pub fn sync_hidden_qos(disable_power_throttling: bool, hidden: bool) {
-    let want_eco = !disable_power_throttling && hidden;
+/// EcoQoS for this process while no window shows (when `background_eco_qos` is
+/// on, or while running on battery under `battery_eco_mode`); OS default otherwise.
+pub fn sync_hidden_qos(background_eco_qos: bool, battery_eco_mode: bool, hidden: bool) {
+    let on_battery = win_sys::process::on_battery_power();
+    let want_eco = hidden && (background_eco_qos || (battery_eco_mode && on_battery));
     {
         let last = HIDDEN_QOS.lock().unwrap_or_else(|e| e.into_inner());
         if *last == Some(want_eco) {
@@ -248,13 +263,13 @@ pub fn sync_hidden_qos(disable_power_throttling: bool, hidden: bool) {
 fn follow_settings(core: &Entity<Core>, cx: &mut App) {
     let mut language = String::new();
     let mut appearance = (String::new(), String::new(), String::new(), String::new(), 0u8);
-    let mut tuning: Option<(ipc::ProcessPriority, bool)> = None;
+    let mut tuning: Option<(ipc::ProcessPriority, bool, bool)> = None;
     cx.observe(core, move |core, cx| {
         let Some(s) = core.read(cx).snap().map(|s| &s.settings) else { return };
         let island_settings = s.clone();
         // Copied out with the other owned values below: `s` borrows the
         // snapshot, so nothing may read it after a `&mut cx` call
-        let next_tuning = (s.process_priority, s.disable_power_throttling);
+        let next_tuning = (s.ui_priority, s.background_eco_qos, s.battery_eco_mode);
         let new_language = s.language.clone();
         let next =
             (s.theme.clone(), s.ui_style.clone(), s.glass_backdrop.clone(), s.glass_tone.clone(), s.glass_opacity);
@@ -279,7 +294,8 @@ fn follow_settings(core: &Entity<Core>, cx: &mut App) {
         }
         if tuning != Some(next_tuning) {
             tuning = Some(next_tuning);
-            apply_self_tuning(next_tuning.0, next_tuning.1);
+            sync_ui_priority(next_tuning.0, next_tuning.2);
+            *HIDDEN_QOS.lock().unwrap_or_else(|e| e.into_inner()) = None;
         }
         crate::island_supervisor::sync(&island_settings);
     })

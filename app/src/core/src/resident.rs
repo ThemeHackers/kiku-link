@@ -457,6 +457,8 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
         if n.is_multiple_of(CAPTURE_TICKS) {
             state.refresh_capture();
             state.expire_verbose();
+            // Re-evaluate AC/battery transitions cleanly with zero work when unchanged.
+            crate::processes::apply_effective_tuning(&state, false);
         }
         // ABR: the bit rate and SBC bitpool as they move
         state.apply_live_codec(stats.live_codec());
@@ -868,7 +870,7 @@ pub fn run(args: &[String]) -> i32 {
     // Low-latency mode and OS process tuning as saved, applied at start
     let initial_settings = state.service.settings();
     state.service.apply_low_latency(initial_settings.le_audio_low_latency);
-    crate::processes::apply_self_tuning(initial_settings.process_priority, initial_settings.disable_power_throttling);
+    crate::processes::apply_process_tuning(&state);
     {
         let p = proxy.clone();
         state.set_restart_handler(Box::new(move || {

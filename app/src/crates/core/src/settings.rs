@@ -705,12 +705,24 @@ pub struct Settings {
     /// Per-application automatic EQ / low-latency rules while streaming
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub app_rules: Vec<ipc::AppRule>,
-    /// OS scheduling priority class for KikuLink core and worker processes
+    /// OS scheduling priority class for KikuLink audio processes (core, workers, session agent)
     #[serde(default)]
     pub process_priority: ipc::ProcessPriority,
-    /// Disable Windows Power Throttling (EcoQoS) on core and worker processes
+    /// OS scheduling priority class for UI and Island processes (independent from audio path)
+    #[serde(default)]
+    pub ui_priority: ipc::ProcessPriority,
+    /// Disable Windows Power Throttling (EcoQoS) on audio processes (core, workers, session agent)
     #[serde(default = "default_true")]
     pub disable_power_throttling: bool,
+    /// Apply Windows 11 EcoQoS when UI is hidden in tray or Island is folded/hidden
+    #[serde(default = "default_true")]
+    pub background_eco_qos: bool,
+    /// Relax audio process tuning while idle and restore configured tuning when streaming
+    #[serde(default)]
+    pub dynamic_streaming_boost: bool,
+    /// Automatically scale down UI/Island and idle core usage when running on battery
+    #[serde(default)]
+    pub battery_eco_mode: bool,
     /// Minutes after hiding the UI window before the UI auto-exits (0 = stay resident in tray)
     #[serde(default = "default_ui_idle_exit_minutes")]
     pub ui_idle_exit_minutes: u32,
@@ -1061,7 +1073,11 @@ impl Default for Settings {
             mic_ducking_percent: default_mic_ducking_percent(),
             app_rules: Vec::new(),
             process_priority: ipc::ProcessPriority::default(),
+            ui_priority: ipc::ProcessPriority::default(),
             disable_power_throttling: true,
+            background_eco_qos: true,
+            dynamic_streaming_boost: false,
+            battery_eco_mode: false,
             ui_idle_exit_minutes: default_ui_idle_exit_minutes(),
             share_compat_data: false,
             other: BTreeMap::new(),
@@ -2011,19 +2027,27 @@ mod tests {
     fn process_settings_default_and_clamp() {
         let def = Settings::default();
         assert_eq!(def.process_priority, ipc::ProcessPriority::Normal);
+        assert_eq!(def.ui_priority, ipc::ProcessPriority::Normal);
         assert!(def.disable_power_throttling);
+        assert!(def.background_eco_qos);
+        assert!(!def.dynamic_streaming_boost);
+        assert!(!def.battery_eco_mode);
         assert_eq!(def.ui_idle_exit_minutes, 3);
 
         let dir = std::env::temp_dir().join(format!("kikulink-proc-settings-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             Settings::path(&dir),
-            r#"{"process_priority":"high","disable_power_throttling":false,"ui_idle_exit_minutes":999}"#,
+            r#"{"process_priority":"high","ui_priority":"below_normal","disable_power_throttling":false,"background_eco_qos":false,"dynamic_streaming_boost":true,"battery_eco_mode":true,"ui_idle_exit_minutes":999}"#,
         )
         .unwrap();
         let loaded = Settings::load(&dir);
         assert_eq!(loaded.process_priority, ipc::ProcessPriority::High);
+        assert_eq!(loaded.ui_priority, ipc::ProcessPriority::BelowNormal);
         assert!(!loaded.disable_power_throttling);
+        assert!(!loaded.background_eco_qos);
+        assert!(loaded.dynamic_streaming_boost);
+        assert!(loaded.battery_eco_mode);
         assert_eq!(loaded.ui_idle_exit_minutes, 240);
         let _ = std::fs::remove_dir_all(&dir);
     }

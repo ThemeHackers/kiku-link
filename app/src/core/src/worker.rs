@@ -25,7 +25,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[serde(tag = "cmd", rename_all = "snake_case")]
 enum WorkerCmd {
     Volume { volume: u8 },
-    Tune { priority: ipc::ProcessPriority, disable_power_throttling: bool },
+    Tune { priority: ipc::ProcessPriority, qos: ipc::PowerQosMode },
     Stop,
 }
 
@@ -97,10 +97,10 @@ impl WorkerManager {
     }
 
     /// Sends OS priority and QoS power throttling updates to all active workers.
-    pub fn tune_all(&self, priority: ipc::ProcessPriority, disable_power_throttling: bool) {
+    pub fn tune_all(&self, priority: ipc::ProcessPriority, qos: ipc::PowerQosMode) {
         let guard = self.workers.lock().unwrap_or_else(|e| e.into_inner());
         for entry in guard.values() {
-            let _ = entry.tx.send(WorkerCmd::Tune { priority, disable_power_throttling });
+            let _ = entry.tx.send(WorkerCmd::Tune { priority, qos });
         }
     }
 
@@ -199,11 +199,16 @@ impl WorkerManager {
             message: Msg { key: "error.secondary_spawn_failed".into(), args: vec![e.to_string()] },
         })?;
         let proc_settings = state.service.settings();
-        if proc_settings.process_priority != ipc::ProcessPriority::Normal {
-            let _ = win_sys::process::set_priority(
-                child.id(),
-                crate::processes::to_win_priority(proc_settings.process_priority),
-            );
+        let (worker_prio, worker_qos) = crate::processes::effective_audio_tuning(
+            proc_settings.process_priority,
+            proc_settings.disable_power_throttling,
+            proc_settings.dynamic_streaming_boost,
+            proc_settings.battery_eco_mode,
+            true,
+            win_sys::process::on_battery_power(),
+        );
+        if worker_prio != ipc::ProcessPriority::Normal {
+            let _ = win_sys::process::set_priority(child.id(), crate::processes::to_win_priority(worker_prio));
         }
         let stdin = child.stdin.take();
         let stdout = child.stdout.take();
@@ -222,6 +227,9 @@ impl WorkerManager {
             error: None,
         };
         let (tx, rx) = mpsc::channel::<WorkerCmd>();
+        // Push the active effective tuning immediately instead of relying on
+        // the child reading a potentially stale settings.json from disk.
+        let _ = tx.send(WorkerCmd::Tune { priority: worker_prio, qos: worker_qos });
         if let Some(mut pipe) = stdin {
             std::thread::Builder::new()
                 .name(format!("sec-in-{id}"))
@@ -490,7 +498,15 @@ pub fn run_worker(args: &[String]) -> i32 {
     }
     let WorkerArgs { config_dir, adapter_id, profile_name, match_source, dev_codecs, .. } = parsed;
     let mut settings = kikulink_core::settings::Settings::load(&config_dir);
-    crate::processes::apply_self_tuning(settings.process_priority, settings.disable_power_throttling);
+    let (init_prio, init_qos) = crate::processes::effective_audio_tuning(
+        settings.process_priority,
+        settings.disable_power_throttling,
+        settings.dynamic_streaming_boost,
+        settings.battery_eco_mode,
+        true,
+        win_sys::process::on_battery_power(),
+    );
+    crate::processes::apply_self_tuning(init_prio, init_qos);
     let legacy = settings.legacy_max_media_payload();
     let Some(profile) = kikulink_core::profiles::load(&config_dir).into_iter().find(|p| p.name == profile_name) else {
         emit(&WorkerStatus {
@@ -566,8 +582,8 @@ pub fn run_worker(args: &[String]) -> i32 {
                                 h.request_volume(avrcp);
                             }
                         }
-                        WorkerCmd::Tune { priority, disable_power_throttling } => {
-                            crate::processes::apply_self_tuning(priority, disable_power_throttling);
+                        WorkerCmd::Tune { priority, qos } => {
+                            crate::processes::apply_self_tuning(priority, qos);
                         }
                         WorkerCmd::Stop => break,
                     }

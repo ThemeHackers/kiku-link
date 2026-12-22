@@ -17,8 +17,8 @@ use ui_model::i18n::t;
 use ui_model::t;
 use ui_model::view::about::{SetupOutcome, setup_error};
 use ui_model::view::processes::{
-    ProcessSummary, ServiceControls, format_bytes_mb, format_cpu_percent, format_total_memory, format_uptime,
-    idle_exit_label_key, priority_key, role_key, service_state_key,
+    PerfPreset, PerfPresetValues, ProcessSummary, ServiceControls, format_bytes_mb, format_cpu_percent,
+    format_total_memory, format_uptime, idle_exit_label_key, priority_key, role_key, service_state_key,
 };
 
 use crate::app::{self, NoticeKind};
@@ -543,23 +543,81 @@ impl Processes {
             Choice::new(ProcessPriority::AboveNormal, t(priority_key(ProcessPriority::AboveNormal))),
             Choice::new(ProcessPriority::High, t(priority_key(ProcessPriority::High))),
         ];
-        let idle_choices = vec![
-            Choice::new(0u32, t(idle_exit_label_key(0))),
-            Choice::new(1u32, t(idle_exit_label_key(1))),
-            Choice::new(3u32, t(idle_exit_label_key(3))),
-            Choice::new(10u32, t(idle_exit_label_key(10))),
-            Choice::new(30u32, t(idle_exit_label_key(30))),
-        ];
-        let selected_idle =
-            if matches!(s.ui_idle_exit_minutes, 0 | 1 | 3 | 10 | 30) { s.ui_idle_exit_minutes } else { 30 };
+        const STANDARD_IDLE_CHOICES: &[u32] = &[0, 1, 3, 5, 10, 15, 30];
+        let mut idle_choices: Vec<Choice<u32>> =
+            STANDARD_IDLE_CHOICES.iter().map(|&m| Choice::new(m, t(idle_exit_label_key(m)))).collect();
+        if !STANDARD_IDLE_CHOICES.contains(&s.ui_idle_exit_minutes) {
+            idle_choices.push(Choice::new(
+                s.ui_idle_exit_minutes,
+                t!("ui.processes.idle_custom_m", s.ui_idle_exit_minutes.to_string()),
+            ));
+            idle_choices.sort_by_key(|c| c.value);
+        }
+        let selected_idle = s.ui_idle_exit_minutes;
 
-        // One-click profiles over the same three settings the fields below
-        // hold: Lite hands CPU and RAM back (lower priority everywhere,
-        // EcoQoS on, the hidden UI process exits after a minute), Full
-        // performance raises the audio core above the rest
-        let preset = |want: ProcessPriority, want_disable: bool| {
-            s.process_priority == want && s.disable_power_throttling == want_disable
+        let current_values = PerfPresetValues {
+            process_priority: s.process_priority,
+            ui_priority: s.ui_priority,
+            disable_power_throttling: s.disable_power_throttling,
+            background_eco_qos: s.background_eco_qos,
+            dynamic_streaming_boost: s.dynamic_streaming_boost,
+            battery_eco_mode: s.battery_eco_mode,
+            ui_idle_exit_minutes: s.ui_idle_exit_minutes,
         };
+        let active_preset = PerfPreset::detect(current_values);
+        let apply_preset = |preset: PerfPreset, cx: &mut App| {
+            if let Some(v) = preset.values() {
+                app::save_settings(
+                    move |s| {
+                        s.process_priority = v.process_priority;
+                        s.ui_priority = v.ui_priority;
+                        s.disable_power_throttling = v.disable_power_throttling;
+                        s.background_eco_qos = v.background_eco_qos;
+                        s.dynamic_streaming_boost = v.dynamic_streaming_boost;
+                        s.battery_eco_mode = v.battery_eco_mode;
+                        s.ui_idle_exit_minutes = v.ui_idle_exit_minutes;
+                    },
+                    cx,
+                );
+            }
+        };
+
+        let on_battery = win_sys::process::on_battery_power();
+        let streaming_active = matches!(
+            snap.stream.state,
+            ipc::StreamState::Connecting | ipc::StreamState::Streaming | ipc::StreamState::Reconnecting
+        );
+        let audio_qos_text =
+            if s.disable_power_throttling { t("ui.processes.qos_off") } else { t("ui.processes.qos_default") };
+        let ui_qos_text = if s.background_eco_qos || (s.battery_eco_mode && on_battery) {
+            t("ui.processes.summary_eco_when_hidden")
+        } else {
+            t("ui.processes.qos_default")
+        };
+        let mut summary_parts = vec![
+            format!(
+                "{}: {} · {}",
+                t("ui.processes.summary_audio"),
+                t(priority_key(s.process_priority)),
+                audio_qos_text
+            ),
+            format!("{}: {} · {}", t("ui.processes.summary_ui"), t(priority_key(s.ui_priority)), ui_qos_text),
+        ];
+        if s.dynamic_streaming_boost {
+            summary_parts.push(t(if streaming_active {
+                "ui.processes.summary_boost_active"
+            } else {
+                "ui.processes.summary_boost_idle"
+            }));
+        }
+        if s.battery_eco_mode {
+            summary_parts.push(t(if on_battery {
+                "ui.processes.summary_power_battery_eco"
+            } else {
+                "ui.processes.summary_power_ac"
+            }));
+        }
+
         ui::section(t("ui.processes.perf_title"), None, cx)
             .child(
                 div()
@@ -568,10 +626,31 @@ impl Processes {
                     .gap(theme::S2)
                     .child(
                         div()
-                            .text_size(theme::FS_SMALL)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text_2)
-                            .child(t("ui.processes.preset_title")),
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap(theme::S2)
+                            .child(
+                                div()
+                                    .text_size(theme::FS_SMALL)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text_2)
+                                    .child(t("ui.processes.preset_title")),
+                            )
+                            .when(active_preset == PerfPreset::Custom, |d| {
+                                d.child(
+                                    div()
+                                        .px(theme::S2)
+                                        .py(px(2.))
+                                        .rounded(px(999.))
+                                        .bg(p.accent_fill)
+                                        .text_color(p.on_accent)
+                                        .text_size(theme::FS_SMALL)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(t("ui.processes.preset_custom")),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -582,66 +661,63 @@ impl Processes {
                                 ui::button(
                                     "preset-lite",
                                     t("ui.processes.preset_lite"),
-                                    if preset(ProcessPriority::BelowNormal, false) {
+                                    if active_preset == PerfPreset::Lite {
                                         ButtonKind::Strong
                                     } else {
                                         ButtonKind::Default
                                     },
                                 )
-                                .on_click(|_, _, cx| {
-                                    app::save_settings(
-                                        |s| {
-                                            s.process_priority = ProcessPriority::BelowNormal;
-                                            s.disable_power_throttling = false;
-                                            s.ui_idle_exit_minutes = 1;
-                                        },
-                                        cx,
-                                    );
-                                }),
+                                .on_click(move |_, _, cx| apply_preset(PerfPreset::Lite, cx)),
                             )
                             .child(
                                 ui::button(
                                     "preset-balanced",
                                     t("ui.processes.preset_balanced"),
-                                    if preset(ProcessPriority::Normal, true) {
+                                    if active_preset == PerfPreset::Balanced {
                                         ButtonKind::Strong
                                     } else {
                                         ButtonKind::Default
                                     },
                                 )
-                                .on_click(|_, _, cx| {
-                                    app::save_settings(
-                                        |s| {
-                                            s.process_priority = ProcessPriority::Normal;
-                                            s.disable_power_throttling = true;
-                                        },
-                                        cx,
-                                    );
-                                }),
+                                .on_click(move |_, _, cx| apply_preset(PerfPreset::Balanced, cx)),
                             )
                             .child(
                                 ui::button(
                                     "preset-performance",
                                     t("ui.processes.preset_performance"),
-                                    if preset(ProcessPriority::AboveNormal, true) {
+                                    if active_preset == PerfPreset::Full {
                                         ButtonKind::Strong
                                     } else {
                                         ButtonKind::Default
                                     },
                                 )
-                                .on_click(|_, _, cx| {
-                                    app::save_settings(
-                                        |s| {
-                                            s.process_priority = ProcessPriority::AboveNormal;
-                                            s.disable_power_throttling = true;
-                                        },
-                                        cx,
-                                    );
-                                }),
+                                .on_click(move |_, _, cx| apply_preset(PerfPreset::Full, cx)),
                             ),
                     )
-                    .child(ui::muted(t("ui.processes.preset_hint"), cx)),
+                    .child(ui::card(cx).gap(px(4.)).child(ui::muted(t(active_preset.description_key()), cx)).child(
+                        div().text_size(theme::FS_SMALL).text_color(p.text_2).child(summary_parts.join("  •  ")),
+                    )),
             )
+            .when(s.process_priority == ProcessPriority::High, |d| {
+                d.child(ui::banner(
+                    BannerKind::Warn,
+                    Some(t("ui.processes.warn_high_priority").into()),
+                    None,
+                    None,
+                    None,
+                    cx,
+                ))
+            })
+            .when(!s.disable_power_throttling, |d| {
+                d.child(ui::banner(
+                    BannerKind::Warn,
+                    Some(t("ui.processes.warn_throttling_allowed").into()),
+                    None,
+                    None,
+                    None,
+                    cx,
+                ))
+            })
             .child(ui::field(
                 t("ui.processes.priority"),
                 Some(t("ui.processes.priority_hint").into()),
@@ -650,11 +726,28 @@ impl Processes {
                     "proc-priority",
                     t("ui.processes.priority"),
                     &s.process_priority,
-                    priority_choices,
+                    priority_choices.clone(),
                     false,
                     |v: &ProcessPriority, _, cx| {
                         let v = *v;
                         app::save_settings(move |s| s.process_priority = v, cx);
+                    },
+                ),
+                cx,
+            ))
+            .child(ui::field(
+                t("ui.processes.ui_priority"),
+                Some(t("ui.processes.ui_priority_hint").into()),
+                None,
+                ui::select_labelled(
+                    "proc-ui-priority",
+                    t("ui.processes.ui_priority"),
+                    &s.ui_priority,
+                    priority_choices,
+                    false,
+                    |v: &ProcessPriority, _, cx| {
+                        let v = *v;
+                        app::save_settings(move |s| s.ui_priority = v, cx);
                     },
                 ),
                 cx,
@@ -668,6 +761,42 @@ impl Processes {
                 |v, _, cx| {
                     let v = *v;
                     app::save_settings(move |s| s.disable_power_throttling = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "proc-background-eco-qos",
+                t("ui.processes.background_eco_qos"),
+                Some(t("ui.processes.background_eco_qos_hint").into()),
+                s.background_eco_qos,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.background_eco_qos = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "proc-dynamic-boost",
+                t("ui.processes.dynamic_streaming_boost"),
+                Some(t("ui.processes.dynamic_streaming_boost_hint").into()),
+                s.dynamic_streaming_boost,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.dynamic_streaming_boost = v, cx);
+                },
+                cx,
+            ))
+            .child(ui::toggle(
+                "proc-battery-eco",
+                t("ui.processes.battery_eco_mode"),
+                Some(t("ui.processes.battery_eco_mode_hint").into()),
+                s.battery_eco_mode,
+                false,
+                |v, _, cx| {
+                    let v = *v;
+                    app::save_settings(move |s| s.battery_eco_mode = v, cx);
                 },
                 cx,
             ))
@@ -1094,5 +1223,29 @@ mod tests {
         press_scrolled(&mut h, cx, w, "proc-power-throttling");
         let saved = h.calls("settings.set").into_iter().last().expect("settings.set called");
         assert_eq!(saved["settings"]["disable_power_throttling"], false);
+
+        // Apply Lite then Balanced -> Balanced resets all fields including ui_idle_exit_minutes.
+        press_scrolled(&mut h, cx, w, "preset-lite");
+        let lite = h.calls("settings.set").into_iter().last().expect("lite settings.set");
+        assert_eq!(lite["settings"]["process_priority"], "below_normal");
+        assert_eq!(lite["settings"]["ui_priority"], "below_normal");
+        assert_eq!(lite["settings"]["dynamic_streaming_boost"], true);
+        assert_eq!(lite["settings"]["battery_eco_mode"], true);
+        assert_eq!(lite["settings"]["ui_idle_exit_minutes"], 1);
+
+        press_scrolled(&mut h, cx, w, "preset-balanced");
+        let bal = h.calls("settings.set").into_iter().last().expect("balanced settings.set");
+        assert_eq!(bal["settings"]["process_priority"], "normal");
+        assert_eq!(bal["settings"]["ui_priority"], "normal");
+        assert_eq!(bal["settings"]["disable_power_throttling"], true);
+        assert_eq!(bal["settings"]["background_eco_qos"], true);
+        assert_eq!(bal["settings"]["dynamic_streaming_boost"], false);
+        assert_eq!(bal["settings"]["battery_eco_mode"], false);
+        assert_eq!(bal["settings"]["ui_idle_exit_minutes"], 3);
+
+        // Toggle new independent switches.
+        press_scrolled(&mut h, cx, w, "proc-background-eco-qos");
+        let bg = h.calls("settings.set").into_iter().last().expect("background eco qos");
+        assert_eq!(bg["settings"]["background_eco_qos"], false);
     }
 }

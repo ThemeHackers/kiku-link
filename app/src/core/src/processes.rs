@@ -7,8 +7,8 @@ use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ipc::{
-    AppProcessInfo, AppProcessesReport, ErrorInfo, Msg, ProcessCleanupResult, ProcessPriority, ProcessRole,
-    ServiceStatusInfo,
+    AppProcessInfo, AppProcessesReport, ErrorInfo, Msg, PowerQosMode, ProcessCleanupResult, ProcessPriority,
+    ProcessRole, ServiceStatusInfo,
 };
 use kikulink_core::paths;
 use win_sys::process::{PriorityClass, ProcessDetails};
@@ -41,32 +41,143 @@ pub fn from_win_priority(priority: PriorityClass) -> ProcessPriority {
     }
 }
 
-/// Applies OS scheduling priority and power throttling (EcoQoS) to the current process.
-pub fn apply_self_tuning(priority: ProcessPriority, disable_power_throttling: bool) {
+/// Effective OS scheduling priority and power-throttling mode for audio processes
+/// (`core`, `stream-worker`, `session-agent`).
+///
+/// Active audio streams never get forced into EcoQoS: battery savings and idle
+/// relaxation only apply while no stream is connecting, streaming, or reconnecting.
+pub fn effective_audio_tuning(
+    process_priority: ProcessPriority,
+    disable_power_throttling: bool,
+    dynamic_streaming_boost: bool,
+    battery_eco_mode: bool,
+    streaming_active: bool,
+    on_battery: bool,
+) -> (ProcessPriority, PowerQosMode) {
+    if battery_eco_mode && on_battery && !streaming_active {
+        return (ProcessPriority::BelowNormal, PowerQosMode::EcoQos);
+    }
+    if dynamic_streaming_boost && !streaming_active {
+        let idle_prio = match process_priority {
+            ProcessPriority::BelowNormal => ProcessPriority::BelowNormal,
+            _ => ProcessPriority::Normal,
+        };
+        return (idle_prio, PowerQosMode::Default);
+    }
+    let qos = if disable_power_throttling { PowerQosMode::FullSpeed } else { PowerQosMode::Default };
+    (process_priority, qos)
+}
+
+/// Applies OS scheduling priority and power throttling mode to the current process.
+pub fn apply_self_tuning(priority: ProcessPriority, qos: PowerQosMode) {
     if let Err(e) = win_sys::process::set_current_priority(to_win_priority(priority)) {
         tracing::warn!("process priority: {e}");
     }
-    let qos = if disable_power_throttling {
-        win_sys::qos::run_at_full_speed()
-    } else {
-        win_sys::qos::restore_default_throttling()
+    let res = match qos {
+        PowerQosMode::FullSpeed => win_sys::qos::run_at_full_speed(),
+        PowerQosMode::Default => win_sys::qos::restore_default_throttling(),
+        PowerQosMode::EcoQos => win_sys::qos::enable_eco_qos(),
     };
-    if let Err(e) = qos {
-        tracing::warn!("power throttling: {e}");
+    if let Err(e) = res {
+        tracing::warn!("power throttling ({qos:?}): {e}");
     }
 }
 
-/// Applies OS scheduling priority and power throttling to the core and all live
-/// secondary stream worker processes.
-pub fn apply_process_tuning(state: &CoreState, priority: ProcessPriority, disable_power_throttling: bool) {
-    apply_self_tuning(priority, disable_power_throttling);
-    state.workers.tune_all(priority, disable_power_throttling);
-    let win_prio = to_win_priority(priority);
-    for pid in state.workers.process_map().keys().copied() {
-        if let Err(e) = win_sys::process::set_priority(pid, win_prio) {
-            tracing::debug!("worker {pid} priority update skipped: {e}");
+#[derive(Default)]
+struct AppliedTuning {
+    core: Option<(ProcessPriority, PowerQosMode)>,
+    workers: Option<(ProcessPriority, PowerQosMode)>,
+    agent: Option<(u32, ProcessPriority, PowerQosMode)>,
+}
+
+static APPLIED_TUNING: Mutex<AppliedTuning> = Mutex::new(AppliedTuning { core: None, workers: None, agent: None });
+
+/// Computes and applies effective tuning across the core, live stream workers,
+/// and the connected session agent. When `force` is false, unchanged targets
+/// are skipped so periodic battery polling costs essentially nothing.
+pub fn apply_effective_tuning(state: &CoreState, force: bool) {
+    let settings = state.service.settings();
+    let streaming_active = state.with_snapshot(|s| {
+        matches!(
+            s.stream.state,
+            ipc::StreamState::Connecting | ipc::StreamState::Streaming | ipc::StreamState::Reconnecting
+        )
+    });
+    let on_battery = win_sys::process::on_battery_power();
+    let (core_prio, core_qos) = effective_audio_tuning(
+        settings.process_priority,
+        settings.disable_power_throttling,
+        settings.dynamic_streaming_boost,
+        settings.battery_eco_mode,
+        streaming_active,
+        on_battery,
+    );
+    // Stream workers only exist while actively streaming audio.
+    let (worker_prio, worker_qos) = effective_audio_tuning(
+        settings.process_priority,
+        settings.disable_power_throttling,
+        settings.dynamic_streaming_boost,
+        settings.battery_eco_mode,
+        true,
+        on_battery,
+    );
+    let agent_pid = session_host::hub().and_then(|h| h.agent()).map(|a| a.pid);
+
+    let (need_core, need_workers, need_agent) = {
+        let mut last = APPLIED_TUNING.lock().unwrap_or_else(|e| e.into_inner());
+        let core_target = (core_prio, core_qos);
+        let worker_target = (worker_prio, worker_qos);
+        let need_core = force || last.core != Some(core_target);
+        let need_workers = force || last.workers != Some(worker_target);
+        let need_agent = agent_pid.map(|pid| force || last.agent != Some((pid, core_prio, core_qos))).unwrap_or(false);
+        if need_core {
+            last.core = Some(core_target);
+        }
+        if need_workers {
+            last.workers = Some(worker_target);
+        }
+        if agent_pid.is_none() {
+            last.agent = None;
+        }
+        (need_core, need_workers, need_agent)
+    };
+
+    if need_core {
+        tracing::debug!(
+            "tuning: core -> priority={core_prio:?} qos={core_qos:?} (streaming={streaming_active}, battery={on_battery})"
+        );
+        apply_self_tuning(core_prio, core_qos);
+    }
+    if need_workers {
+        state.workers.tune_all(worker_prio, worker_qos);
+        let win_prio = to_win_priority(worker_prio);
+        for pid in state.workers.process_map().keys().copied() {
+            if let Err(e) = win_sys::process::set_priority(pid, win_prio) {
+                tracing::debug!("worker {pid} priority update skipped: {e}");
+            }
         }
     }
+    if need_agent && let Some(pid) = agent_pid {
+        // Off the caller's thread so settings.set, stream transitions, and the
+        // hub's connect callback never block waiting for the agent pipe.
+        let _ =
+            std::thread::Builder::new().name("agent-tuning".into()).spawn(move || {
+                match session_host::tuning::apply(core_prio, core_qos) {
+                    Ok(()) => {
+                        let mut last = APPLIED_TUNING.lock().unwrap_or_else(|e| e.into_inner());
+                        last.agent = Some((pid, core_prio, core_qos));
+                        tracing::debug!("tuning: agent {pid} -> priority={core_prio:?} qos={core_qos:?}");
+                    }
+                    Err(e) => tracing::debug!("tuning: agent {pid} skipped: {e}"),
+                }
+            });
+    }
+}
+
+/// Applies effective tuning when the caller knows settings just changed or a
+/// worker/agent target needs a fresh push.
+pub fn apply_process_tuning(state: &CoreState) {
+    apply_effective_tuning(state, true);
 }
 
 /// Reads the current Windows Service state of `KikuLink`.
@@ -946,5 +1057,46 @@ mod tests {
         assert!(!req.contains("deadbeef0123"));
         assert!(req.contains("--request <redacted>"));
         assert!(req.contains("--ticket <redacted>"));
+    }
+
+    #[test]
+    fn effective_audio_tuning_respects_streaming_dynamic_and_battery() {
+        // Without dynamic or battery modes, configured tuning applies in both idle and active states.
+        assert_eq!(
+            effective_audio_tuning(ProcessPriority::High, true, false, false, false, false),
+            (ProcessPriority::High, PowerQosMode::FullSpeed)
+        );
+        assert_eq!(
+            effective_audio_tuning(ProcessPriority::High, false, false, false, true, false),
+            (ProcessPriority::High, PowerQosMode::Default)
+        );
+
+        // Dynamic boost relaxes idle core to Normal/Default, then ramps up while streaming.
+        assert_eq!(
+            effective_audio_tuning(ProcessPriority::High, true, true, false, false, false),
+            (ProcessPriority::Normal, PowerQosMode::Default)
+        );
+        assert_eq!(
+            effective_audio_tuning(ProcessPriority::BelowNormal, true, true, false, false, false),
+            (ProcessPriority::BelowNormal, PowerQosMode::Default)
+        );
+        assert_eq!(
+            effective_audio_tuning(ProcessPriority::High, true, true, false, true, false),
+            (ProcessPriority::High, PowerQosMode::FullSpeed)
+        );
+
+        // Battery eco puts idle core into BelowNormal/EcoQoS, never throttling active streaming.
+        assert_eq!(
+            effective_audio_tuning(ProcessPriority::AboveNormal, true, false, true, false, true),
+            (ProcessPriority::BelowNormal, PowerQosMode::EcoQos)
+        );
+        assert_eq!(
+            effective_audio_tuning(ProcessPriority::AboveNormal, true, false, true, true, true),
+            (ProcessPriority::AboveNormal, PowerQosMode::FullSpeed)
+        );
+        assert_eq!(
+            effective_audio_tuning(ProcessPriority::AboveNormal, true, true, true, false, false),
+            (ProcessPriority::Normal, PowerQosMode::Default)
+        );
     }
 }

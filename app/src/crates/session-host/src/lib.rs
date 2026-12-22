@@ -125,6 +125,7 @@ groups! {
     activity => ActivityHost,
     migration => MigrationHost,
     handover => HandoverHost,
+    tuning => TuningHost,
 }
 
 /// Session-bound work done in this process (Windows called directly)

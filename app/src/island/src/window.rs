@@ -276,8 +276,14 @@ struct Island {
     folded_since: Option<Instant>,
     /// The idle working-set trim already ran for this folded stretch
     trimmed: bool,
-    /// Settings.process_priority as last applied to this process
+    /// Settings.ui_priority (or BelowNormal on battery when battery_eco_mode is on)
     proc_priority: Option<ipc::ProcessPriority>,
+    /// Settings.ui_priority as last received from core
+    configured_ui_priority: ipc::ProcessPriority,
+    /// Settings.background_eco_qos as last received from core (None = true until synced)
+    background_eco_qos: Option<bool>,
+    /// Settings.battery_eco_mode as last received from core
+    battery_eco_mode: bool,
     /// Native foreground/minimize/move WinEvent monitor handle
     win_events: Option<native::WinEventMonitor>,
     /// The stream state and codec the island last saw, for live activities
@@ -924,12 +930,20 @@ pub fn hovered(cx: &App) -> bool {
     cx.try_global::<Island>().is_some_and(|i| i.hovered)
 }
 
-/// Applies Windows 11 EcoQoS when the island is folded/idle or hidden, and
+/// Applies Windows 11 EcoQoS when the island is folded/idle or hidden (when
+/// enabled by `background_eco_qos` or on battery under `battery_eco_mode`), and
 /// restores OS defaults when actively expanded or animating.
 fn sync_power_qos(cx: &mut App) {
     let want_eco = {
         let i = island(cx);
-        !i.enabled || i.hidden_for_fullscreen || i.session_locked || i.power_suspended || (!i.expanded && !i.morphing)
+        let idle_or_hidden = !i.enabled
+            || i.hidden_for_fullscreen
+            || i.session_locked
+            || i.power_suspended
+            || (!i.expanded && !i.morphing);
+        let allow_eco =
+            i.background_eco_qos.unwrap_or(true) || (i.battery_eco_mode && win_sys::process::on_battery_power());
+        idle_or_hidden && allow_eco
     };
     if island(cx).eco_qos == Some(want_eco) {
         return;
@@ -937,6 +951,29 @@ fn sync_power_qos(cx: &mut App) {
     let res = if want_eco { win_sys::qos::enable_eco_qos() } else { win_sys::qos::restore_default_throttling() };
     if res.is_ok() {
         island(cx).eco_qos = Some(want_eco);
+    }
+}
+
+fn sync_island_priority(cx: &mut App) {
+    let eff = {
+        let i = island(cx);
+        if i.battery_eco_mode && win_sys::process::on_battery_power() {
+            ipc::ProcessPriority::BelowNormal
+        } else {
+            i.configured_ui_priority
+        }
+    };
+    if island(cx).proc_priority == Some(eff) {
+        return;
+    }
+    let class = match eff {
+        ipc::ProcessPriority::BelowNormal => win_sys::process::PriorityClass::BelowNormal,
+        ipc::ProcessPriority::Normal => win_sys::process::PriorityClass::Normal,
+        ipc::ProcessPriority::AboveNormal => win_sys::process::PriorityClass::AboveNormal,
+        ipc::ProcessPriority::High => win_sys::process::PriorityClass::High,
+    };
+    if win_sys::process::set_current_priority(class).is_ok() {
+        island(cx).proc_priority = Some(eff);
     }
 }
 
@@ -979,21 +1016,16 @@ fn refresh_system_preferences(cx: &mut App) {
 /// Settings.island_enabled: shows the island, or takes it away
 pub fn sync(settings: &Settings, cx: &mut App) {
     register_summon_hotkey(settings, cx);
-    // Follow the shared process priority (Processes screen): it used to reach
-    // only the core and its workers, so the island kept Normal whatever the
-    // user picked. Its power throttling stays visibility-driven below
-    // (sync_power_qos): folded/hidden is EcoQoS, expanded is OS default.
-    if island(cx).proc_priority != Some(settings.process_priority) {
-        let class = match settings.process_priority {
-            ipc::ProcessPriority::BelowNormal => win_sys::process::PriorityClass::BelowNormal,
-            ipc::ProcessPriority::Normal => win_sys::process::PriorityClass::Normal,
-            ipc::ProcessPriority::AboveNormal => win_sys::process::PriorityClass::AboveNormal,
-            ipc::ProcessPriority::High => win_sys::process::PriorityClass::High,
-        };
-        if win_sys::process::set_current_priority(class).is_ok() {
-            island(cx).proc_priority = Some(settings.process_priority);
-        }
+    // Follow the independent UI/Island priority and power settings from the
+    // Processes screen so raising audio priority never elevates the overlay.
+    {
+        let i = island(cx);
+        i.configured_ui_priority = settings.ui_priority;
+        i.background_eco_qos = Some(settings.background_eco_qos);
+        i.battery_eco_mode = settings.battery_eco_mode;
     }
+    sync_island_priority(cx);
+    sync_power_qos(cx);
     let (existed, display_changed, place_cleared, capture_changed) = {
         let i = island(cx);
         i.peek_enabled = settings.island_peek;
@@ -2318,6 +2350,8 @@ fn upkeep(cx: &mut App) {
         (i.hwnd, native::fullscreen_app_active(i.hwnd), i.session_locked || i.power_suspended)
     };
     sync_idle_trim(cx);
+    sync_island_priority(cx);
+    sync_power_qos(cx);
     let auto_collapse_duration = Duration::from_secs(ISLAND_AUTO_COLLAPSE_SECONDS);
     if island(cx).should_auto_collapse(auto_collapse_duration) {
         {

@@ -453,6 +453,8 @@ fn settings(data: &[u8]) -> Option<Vec<u8>> {
     s.afh = "auto".into();
     s.process_priority = Default::default();
     s.disable_power_throttling = true;
+    s.dynamic_streaming_boost = false;
+    s.battery_eco_mode = false;
     s.gaia = Default::default();
     s.lm_studio_url.clear();
     s.lm_studio_model.clear();
@@ -478,6 +480,8 @@ fn settings(data: &[u8]) -> Option<Vec<u8>> {
         "afh",
         "process_priority",
         "disable_power_throttling",
+        "dynamic_streaming_boost",
+        "battery_eco_mode",
         "gaia",
         "lm_studio_url",
         "lm_studio_model",
