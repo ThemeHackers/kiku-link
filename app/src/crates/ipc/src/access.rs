@@ -122,7 +122,21 @@ pub fn access(m: &Method) -> Access {
         | Method::MeasureMicRecord { .. }
         | Method::MeasureMicOpen { .. }
         | Method::MeasureMicPutBack
-        | Method::AuracastReceivers => Open,
+        | Method::AuracastReceivers
+        | Method::ClassicStatus { .. }
+        | Method::ClassicStart { .. }
+        | Method::ClassicStop
+        | Method::ClassicSave { .. }
+        | Method::ClassicMeasure { .. }
+        | Method::ClassicCalibrate { .. }
+        | Method::ClassicCodec { .. }
+        | Method::ClassicReconnect { .. }
+        | Method::ClassicVolume { .. }
+        | Method::ClassicSay { .. }
+        | Method::ClassicLink
+        | Method::ClassicRear { .. }
+        | Method::ClassicClicks { .. }
+        | Method::ClassicShift { .. } => Open,
         // Developer mode and what it sets, the chip and firmware settings
         Method::SettingsSet { .. } => Depends,
         // Files at a path the client names, and the service's protected

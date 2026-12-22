@@ -91,6 +91,50 @@ pub enum Outputs {
     Surround,
 }
 
+/// The two outputs a stereo (A2DP) stream of a mixer takes
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StereoPart {
+    /// The fronts, the rest folded into them
+    #[default]
+    Front,
+    /// 4.0 over two stereo streams (classic surround): this one the
+    /// fronts, the other the rear
+    PairFront,
+    /// 4.0 over two stereo streams: this one the rear
+    PairRear,
+}
+
+impl StereoPart {
+    /// The mixer's outputs for it
+    pub fn outputs(self) -> Outputs {
+        match self {
+            StereoPart::Front => Outputs::Front,
+            StereoPart::PairFront | StereoPart::PairRear => Outputs::Rear,
+        }
+    }
+
+    /// The first of its two lanes
+    pub fn first_lane(self) -> usize {
+        if self == StereoPart::PairRear { 2 } else { 0 }
+    }
+
+    fn of(v: u8) -> StereoPart {
+        match v {
+            1 => StereoPart::PairFront,
+            2 => StereoPart::PairRear,
+            _ => StereoPart::Front,
+        }
+    }
+
+    fn code(self) -> u8 {
+        match self {
+            StereoPart::Front => 0,
+            StereoPart::PairFront => 1,
+            StereoPart::PairRear => 2,
+        }
+    }
+}
+
 /// The equalizers of a broadcast's outputs: the fronts', the rear's, the
 /// centre's (3.1) and the subwoofer's (2.1, 3.1)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,6 +293,13 @@ pub struct MixSettings {
     pub mute_in: [bool; INPUTS],
     pub solo_out: [bool; LANES],
     pub mute_out: [bool; LANES],
+    /// Each output's level (dB, after the matrix; 0: as it is)
+    pub out_db: [f32; LANES],
+    /// The front pair (FL FR), the rear pair (RL RR) or all four play the
+    /// mean of their outputs
+    pub mono_front: bool,
+    pub mono_rear: bool,
+    pub mono_all: bool,
 }
 
 impl Default for MixSettings {
@@ -279,6 +330,10 @@ impl Default for MixSettings {
             mute_in: [false; INPUTS],
             solo_out: [false; LANES],
             mute_out: [false; LANES],
+            out_db: [0.0; LANES],
+            mono_front: false,
+            mono_rear: false,
+            mono_all: false,
         };
         s.matrix = auto_matrix(&[true; INPUTS], false, Outputs::Rear, &s);
         s
@@ -373,6 +428,38 @@ impl MixSettings {
 fn heard(solo: &[bool], mute: &[bool], i: usize) -> bool {
     let soloed = !solo.contains(&true) || solo.get(i).copied().unwrap_or(false);
     soloed && !mute.get(i).copied().unwrap_or(false)
+}
+
+/// The matrix with the outputs' mono and levels: a mono group's rows are
+/// their mean (all four FL FR RL RR, or the rear's two only when the
+/// outputs have them), then each row at its level
+pub fn shaped_matrix(m: &Matrix, outputs: Outputs, s: &MixSettings) -> Matrix {
+    let mut m = *m;
+    let mean_of = |m: &mut Matrix, rows: std::ops::Range<usize>| {
+        let n = rows.len() as f32;
+        let mean: [f32; INPUTS] = std::array::from_fn(|c| rows.clone().map(|r| m[r][c]).sum::<f32>() / n);
+        for r in rows {
+            m[r] = mean;
+        }
+    };
+    let four = outputs.has_rear();
+    if s.mono_all {
+        mean_of(&mut m, if four { 0..4 } else { 0..2 });
+    } else {
+        if s.mono_front {
+            mean_of(&mut m, 0..2);
+        }
+        if s.mono_rear && four {
+            mean_of(&mut m, 2..4);
+        }
+    }
+    for (row, db) in m.iter_mut().zip(s.out_db) {
+        if db != 0.0 {
+            let g = 10f32.powf(db / 20.0);
+            row.iter_mut().for_each(|x| *x *= g);
+        }
+    }
+    m
 }
 
 /// The matrix as heard: the cells of inputs and outputs not heard (solo,
@@ -640,6 +727,8 @@ struct Shared {
     /// Feeds a broadcast of 5.1 on two adapters: 5.1's outputs, whatever
     /// few of them it sends
     half: std::sync::atomic::AtomicBool,
+    /// [`StereoPart`]: what a stereo stream takes of it
+    part: std::sync::atomic::AtomicU8,
     /// For the log: "Auracast mixer", "TWS mixer"
     name: &'static str,
 }
@@ -647,7 +736,7 @@ struct Shared {
 /// The mixer settings of the broadcast running, shared by the control side
 /// (which sets them) and the encode thread (which reads them)
 #[derive(Clone)]
-pub struct MixHandle(Arc<Shared>);
+pub struct MixHandle(Arc<Shared>, Option<StereoPart>);
 
 impl Default for MixHandle {
     fn default() -> Self {
@@ -664,12 +753,16 @@ impl std::fmt::Debug for MixHandle {
 impl MixHandle {
     /// Default settings, logged as `name`
     pub fn named(name: &'static str) -> MixHandle {
-        MixHandle(Arc::new(Shared {
-            version: AtomicU64::new(0),
-            settings: Mutex::new(MixSettings::default()),
-            half: std::sync::atomic::AtomicBool::new(false),
-            name,
-        }))
+        MixHandle(
+            Arc::new(Shared {
+                version: AtomicU64::new(0),
+                settings: Mutex::new(MixSettings::default()),
+                half: std::sync::atomic::AtomicBool::new(false),
+                part: std::sync::atomic::AtomicU8::new(0),
+                name,
+            }),
+            None,
+        )
     }
 
     /// The name it is logged with
@@ -696,6 +789,22 @@ impl MixHandle {
     /// (before the encode thread starts)
     pub fn set_half(&self, half: bool) {
         self.0.half.store(half, Ordering::Release);
+    }
+
+    /// What a stereo stream started from now on takes of it
+    pub fn set_stereo_part(&self, part: StereoPart) {
+        self.0.part.store(part.code(), Ordering::Release);
+    }
+
+    pub fn stereo_part(&self) -> StereoPart {
+        self.1.unwrap_or_else(|| StereoPart::of(self.0.part.load(Ordering::Acquire)))
+    }
+
+    /// The same mixer (its settings shared) for a stream that takes `part`
+    /// whatever [`MixHandle::set_stereo_part`] says: classic surround's
+    /// rear as a second stream of this process (one adapter for both)
+    pub fn with_part(&self, part: StereoPart) -> MixHandle {
+        MixHandle(self.0.clone(), Some(part))
     }
 
     /// The outputs of a mixer for `sources`: 5.1's for a half of 5.1, else
@@ -940,7 +1049,8 @@ impl Mixer {
         }
         let Some(s) = self.handle.try_get() else { return };
         self.seen = version;
-        let m = heard_matrix(&effective_matrix(self.channels, self.mask, self.outputs, &s), &s);
+        let m = effective_matrix(self.channels, self.mask, self.outputs, &s);
+        let m = heard_matrix(&shaped_matrix(&m, self.outputs, &s), &s);
         for (lane, row) in self.gains.iter_mut().zip(&m) {
             for ((g, col), back_center) in lane.iter_mut().zip(&self.columns).zip(self.back_center) {
                 *g = if back_center { MINUS_3DB * (row[4] + row[5]) } else { col.map_or(0.0, |c| row[c]) };
@@ -1124,8 +1234,15 @@ impl Mixer {
     /// The outputs' equalizers over a block of `lanes` interleaved lanes
     /// (as the mixer made them), in place
     pub fn eq_block(&mut self, buf: &mut [f32], lanes: usize) {
+        self.eq_lanes(buf, lanes, 0);
+    }
+
+    /// The equalizers of outputs `first`.. over a block of `lanes`
+    /// interleaved channels, the first of them output `first` (a stereo
+    /// stream's part of 4.0), in place
+    pub fn eq_lanes(&mut self, buf: &mut [f32], lanes: usize, first: usize) {
         let n = buf.len() / lanes.max(1);
-        for (l, slot) in self.eq.iter_mut().enumerate().take(lanes) {
+        for (l, slot) in self.eq.iter_mut().skip(first).enumerate().take(lanes) {
             let Some((_, _, p)) = slot.as_mut() else { continue };
             if !p.active() {
                 continue;
@@ -1163,6 +1280,17 @@ impl Mixer {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_stream_with_its_own_part_shares_the_settings_but_not_the_part() {
+        let h = MixHandle::default();
+        h.set_stereo_part(StereoPart::PairFront);
+        let rear = h.with_part(StereoPart::PairRear);
+        assert_eq!(h.stereo_part(), StereoPart::PairFront);
+        assert_eq!(rear.stereo_part(), StereoPart::PairRear);
+        h.set(MixSettings { center_db: -3.0, ..MixSettings::default() });
+        assert_eq!(rear.get(), h.get());
+    }
+
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 2e-3
     }
@@ -1181,6 +1309,28 @@ mod tests {
                 s
             })
             .collect()
+    }
+
+    #[test]
+    fn mono_groups_and_levels_shape_the_rows() {
+        let mut m: Matrix = [[0.0; INPUTS]; LANES];
+        for (l, row) in m.iter_mut().enumerate().take(4) {
+            row[l] = 1.0;
+        }
+        let s = MixSettings {
+            mono_rear: true,
+            out_db: [-6.0, 0.0, 0.0, 0.0, 0.0, 0.0][..LANES].try_into().unwrap(),
+            ..MixSettings::default()
+        };
+        let x = shaped_matrix(&m, Outputs::Rear, &s);
+        assert!((x[0][0] - 0.501).abs() < 0.01);
+        assert_eq!(x[1][1], 1.0);
+        assert_eq!((x[2][2], x[2][3], x[3][2], x[3][3]), (0.5, 0.5, 0.5, 0.5));
+        let all = shaped_matrix(&m, Outputs::Rear, &MixSettings { mono_all: true, ..MixSettings::default() });
+        assert!(all[..4].iter().all(|r| r[..4] == [0.25; 4]));
+        // Two outputs: all of them is the front pair
+        let two = shaped_matrix(&m, Outputs::Front, &MixSettings { mono_all: true, ..MixSettings::default() });
+        assert_eq!((two[0][0], two[0][1], two[2][2]), (0.5, 0.5, 1.0));
     }
 
     #[test]
@@ -1371,6 +1521,15 @@ mod tests {
             |b: &[f32], l: usize| b.as_chunks::<LANES>().0.iter().skip(2400).map(|f| f[l].abs()).fold(0.0, f32::max);
         assert_eq!(peak(&buf, 0), peak(&tone, 0));
         assert!(peak(&buf, 2) < 0.2, "{}", peak(&buf, 2));
+        // A stereo stream of the rear (classic 4.0): its two channels are
+        // the rear's outputs
+        let pair: Vec<f32> = tone.as_chunks::<LANES>().0.iter().flat_map(|f| [f[2], f[3]]).collect();
+        let mut rear = pair.clone();
+        m.eq_lanes(&mut rear, 2, 2);
+        assert!(rear[4800..].iter().fold(0.0f32, |a, x| a.max(x.abs())) < 0.2);
+        let mut front = pair.clone();
+        m.eq_lanes(&mut front, 2, 0);
+        assert_eq!(front, pair);
         // The rear as the front (off): nothing runs
         h.set(MixSettings { eq, ..MixSettings::default() });
         m.refresh();

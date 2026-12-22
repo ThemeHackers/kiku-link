@@ -123,6 +123,9 @@ fn build_menu(view: &TrayView) -> Menu {
 
 /// The sampler's tick: link samples 4 times a second while a UI subscribes
 const SAMPLE: Duration = Duration::from_millis(250);
+/// The rear core's link samples kept for classic.link (as many as the
+/// link quality looks back)
+const RECENT_LINK: usize = 40;
 /// Ticks between the flow's audio rates and receiver test updates (1 s)
 const RATE_TICKS: u64 = 4;
 /// Ticks between capture size updates (2 s)
@@ -273,6 +276,10 @@ fn link_sample(
         link_details: link_details(&link).map(Box::new),
         capture_discontinuities: Some(since.capture_discontinuities),
         capture_lost: Some(since.capture_lost),
+        capture_period_ms: match stats.capture_period_us.load(Ordering::Relaxed) {
+            0 => None,
+            us => Some(f64::from(us) / 1000.0),
+        },
         voice: voice.then_some(true),
         voice_rx: voice.then(|| VoiceRxCounters {
             packets: stats.voice_rx_packets.load(Ordering::Relaxed),
@@ -377,7 +384,10 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
         // The bit rate lowered while the link is slow after a voice link
         let slow = stats.slow_link.load(std::sync::atomic::Ordering::Acquire);
         state.apply_slow_link(stats.live_codec().filter(|_| slow).map(|l| l.bitrate_kbps));
-        if !state.link_subscribed() {
+        // Classic surround's rear core samples its link always: the main
+        // core shows its quality (classic.link)
+        let rear = crate::classic::is_rear_core();
+        if !state.link_subscribed() && !rear {
             last_link = None;
             last_sink = None;
             continue;
@@ -413,6 +423,13 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
         let (mut sample, counters) = link_sample(time_ms, &stats, last_link, now, source_rate, le, voice);
         last_link = Some(counters);
         sample.sink = sink;
+        if rear {
+            let mut r = state.recent_link.lock().unwrap_or_else(|e| e.into_inner());
+            r.push_back(sample.clone());
+            while r.len() > RECENT_LINK {
+                r.pop_front();
+            }
+        }
         state.publish(Event::Link(sample));
     }
 }
@@ -661,8 +678,12 @@ pub fn run(args: &[String]) -> i32 {
             }),
         )
     };
+    // Classic surround's rear core quits with the core that started it
+    crate::classic::watch_parent(&state);
     // A missing Run value, v1's, or one naming a copy of the core that is gone
-    state.refresh_autostart(replaces_v1);
+    if !crate::classic::is_rear_core() {
+        state.refresh_autostart(replaces_v1);
+    }
     // Settings > Shortcut keys
     state.apply_hotkeys();
     {
@@ -770,13 +791,19 @@ pub fn run(args: &[String]) -> i32 {
                 if let Some(i) = icon {
                     b = b.with_icon(i);
                 }
-                match b.build() {
-                    Ok(t) => {
-                        notifier = Some(TrayNotifier::new(t.window_handle() as isize));
-                        image.show(&t, v.battery);
-                        tray = Some(t);
+                // Classic surround's rear core plays unseen: the tray
+                // icon is the main core's
+                if crate::classic::is_rear_core() {
+                    tracing::info!("tray icon: none (classic surround's rear core)");
+                } else {
+                    match b.build() {
+                        Ok(t) => {
+                            notifier = Some(TrayNotifier::new(t.window_handle() as isize));
+                            image.show(&t, v.battery);
+                            tray = Some(t);
+                        }
+                        Err(e) => tracing::error!("tray icon: {e}"),
                     }
-                    Err(e) => tracing::error!("tray icon: {e}"),
                 }
                 let p = proxy.clone();
                 win_sys::quick_settings::watch_opened(move || {

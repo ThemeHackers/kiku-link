@@ -286,7 +286,8 @@ impl WinusbFileHandle {
                 raw_handle(&handle),
                 Some(io_callback),
                 null_mut(),
-                null_mut(),
+                // BlueCaster: the private completion pool, if asked for
+                super::private_pool::for_open(),
             )
         };
 
@@ -441,6 +442,7 @@ unsafe extern "system" fn io_callback(
         let transfer = unsafe { &mut *t };
         transfer.error = transfer_error_from_win32(result);
         transfer.actual_len = bytes_transferred as u32;
+        transfer.completed_at = crate::timing::callback_now();
     }
     unsafe { notify_completion::<TransferData>(t) }
 }

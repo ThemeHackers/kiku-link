@@ -22,7 +22,8 @@ Nothing here loads a driver on the host. Every driver step runs in the guest ove
 
 .EXAMPLE
 .\vm.ps1 deploy
-.\vm.ps1 run 'C:\bc-test\app\bluecaster-driver.exe list'
+.\vm.ps1 run 'Start-Process -Wait -NoNewWindow C:\bc-test\app\bluecaster-driver.exe list'
+.\vm.ps1 run 'C:\bc-test\app\driver_bringup.exe all'
 #>
 [CmdletBinding()]
 param(
@@ -185,7 +186,7 @@ function Invoke-Sign {
     $cert = Get-TestCert
     if (-not $cert) { throw "No test certificate yet. Run: .\vm.ps1 kit" }
     $src = Resolve-FromDriverDir $Cfg.Package
-    if (-not (Test-Path (Join-Path $src '*.inf'))) { throw "No driver package in $src. Build the driver first (cargo make)." }
+    if (-not (Test-Path (Join-Path $src '*.inf'))) { throw "No driver package in $src. Build the driver first (cargo wdk build --profile release --sign-mode off)." }
 
     $pkg = Join-Path $Out 'pkg'
     if (Test-Path $pkg) { Remove-Item $pkg -Recurse -Force }
@@ -198,8 +199,10 @@ function Invoke-Sign {
     $files = @(Get-ChildItem $pkg -Include '*.sys', '*.cat' -Recurse | Sort-Object { $_.Extension -eq '.cat' })
     if (-not ($files | Where-Object Extension -eq '.cat')) { throw "No .cat in $src. The package needs a catalog (inf2cat)." }
     foreach ($f in $files) {
-        & $signtool sign /q /fd SHA256 /sha1 $cert.Thumbprint $f.FullName
-        if ($LASTEXITCODE -ne 0) { throw "signtool failed on $($f.Name)." }
+        # Even with /q, signtool prints "Done Adding Additional Store", which
+        # would become part of this function's result.
+        $log = & $signtool sign /q /fd SHA256 /sha1 $cert.Thumbprint $f.FullName 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "signtool failed on $($f.Name): $log" }
     }
     Write-Host "Signed: $($files.Name -join ', ')"
     $pkg
@@ -349,9 +352,12 @@ $svc = Get-Service BlueCasterUsb -ErrorAction SilentlyContinue
         $code = Invoke-Guest "pnputil /add-driver $GuestRoot\app\driver\$inf"
         if ($code -ne 0) { throw "pnputil failed in the guest ($code)." }
         Write-Host ''
+        # bluecaster-driver.exe is a windows-subsystem program: PowerShell does
+        # not wait for it unless Start-Process -Wait runs it
+        $exe = "Start-Process -Wait -NoNewWindow $GuestRoot\app\bluecaster-driver.exe"
         Write-Host "Deployed to $GuestRoot\app. Bind an adapter with:" -ForegroundColor Green
-        Write-Host "  .\vm.ps1 run '$GuestRoot\app\bluecaster-driver.exe list'"
-        Write-Host "  .\vm.ps1 run '$GuestRoot\app\bluecaster-driver.exe assign <instance-id> --method driver'"
+        Write-Host "  .\vm.ps1 run '$exe list'"
+        Write-Host "  .\vm.ps1 run '$exe assign,`"<instance-id>`",--method,driver,--out,$GuestRoot\assign.json'"
     }
 
     'run' {

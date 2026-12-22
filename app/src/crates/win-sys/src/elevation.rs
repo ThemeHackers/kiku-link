@@ -11,7 +11,10 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, WAIT_FAILED};
-use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+use windows::Win32::Security::{
+    CheckTokenMembership, CreateWellKnownSid, GetTokenInformation, PSID, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+    WELL_KNOWN_SID_TYPE, WinBuiltinAdministratorsSid, WinLocalSystemSid,
+};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
 };
@@ -60,6 +63,47 @@ pub fn is_elevated() -> bool {
     let _ = unsafe { CloseHandle(token) };
     tracing::debug!("elevation: token read {ok}, elevated {}", elevation.TokenIsElevated != 0);
     ok && elevation.TokenIsElevated != 0
+}
+
+/// SECURITY_MAX_SID_SIZE
+const MAX_SID: usize = 68;
+
+/// Whether this thread's effective token has well-known SID `kind` enabled
+/// (CheckTokenMembership: a deny-only group, as in UAC's filtered token,
+/// does not count). None when it cannot be checked.
+fn token_has(kind: WELL_KNOWN_SID_TYPE) -> Option<bool> {
+    let mut sid = [0u8; MAX_SID];
+    let mut len = MAX_SID as u32;
+    let psid = PSID(sid.as_mut_ptr().cast());
+    // SAFETY: a SID buffer of SECURITY_MAX_SID_SIZE and its size; no domain.
+    if let Err(e) = unsafe { CreateWellKnownSid(kind, None, Some(psid), &mut len) } {
+        tracing::debug!("elevation: CreateWellKnownSid failed: {e}");
+        return None;
+    }
+    let mut member = windows::core::BOOL(0);
+    // SAFETY: no token handle (this thread's token, duplicated by the call);
+    // the SID made above, alive for the call; a valid out pointer.
+    if let Err(e) = unsafe { CheckTokenMembership(None, psid, &mut member) } {
+        tracing::debug!("elevation: CheckTokenMembership failed: {e}");
+        return None;
+    }
+    Some(member.as_bool())
+}
+
+/// Whether this process passes a security descriptor that grants only
+/// LocalSystem and the Administrators group (`D:P(A;;GA;;;SY)(A;;GA;;;BA)`,
+/// BlueCaster's driver devices): it runs as LocalSystem, or with
+/// Administrators enabled (elevated). None when it cannot be checked.
+pub fn is_system_or_admin() -> Option<bool> {
+    let system = token_has(WinLocalSystemSid);
+    if system == Some(true) {
+        return Some(true);
+    }
+    match (system, token_has(WinBuiltinAdministratorsSid)) {
+        (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
 }
 
 /// Runs `exe` with `args` as administrator (the UAC prompt, ShellExecuteEx
@@ -217,5 +261,13 @@ mod tests {
     fn elevation_query_does_not_fail() {
         // Whatever the answer, it must come back without panicking
         let _ = is_elevated();
+    }
+
+    #[test]
+    fn token_membership_can_be_checked() {
+        // Whatever this test runs as, both SIDs can be looked up
+        assert!(token_has(WinLocalSystemSid).is_some());
+        assert!(token_has(WinBuiltinAdministratorsSid).is_some());
+        assert!(is_system_or_admin().is_some());
     }
 }

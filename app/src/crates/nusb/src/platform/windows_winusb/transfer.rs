@@ -45,6 +45,8 @@ pub struct TransferData {
 
     pub(crate) intf: Arc<Interface>,
     pub(crate) timeout: Option<Timer>,
+    /// When the thread-pool callback ran (crate::timing; 0: not recorded)
+    pub(crate) completed_at: u64,
 }
 
 unsafe impl Send for TransferData {}
@@ -64,6 +66,7 @@ impl TransferData {
             endpoint,
             timeout: None,
             error: Ok(()),
+            completed_at: 0,
         }
     }
 
@@ -80,6 +83,7 @@ impl TransferData {
     }
 
     pub fn take_completion(&mut self) -> Completion {
+        crate::timing::taken(self.endpoint, mem::replace(&mut self.completed_at, 0));
         let status = mem::replace(&mut self.error, Ok(()));
 
         let mut empty = ManuallyDrop::new(Vec::new());

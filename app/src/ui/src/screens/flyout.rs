@@ -66,6 +66,9 @@ pub struct Flyout {
     seen: Option<(StreamState, String)>,
     /// While an Auracast broadcast runs: its receivers (auracast.receivers)
     receivers: Vec<ipc::AuracastReceiverStatus>,
+    /// Classic surround (developer mode) while a stream runs: its speakers
+    classic: Option<ipc::ClassicStatus>,
+    classic_tray: Entity<crate::ui::classic_speakers::ClassicTray>,
     rx_list: Entity<crate::ui::receivers::ReceiverList>,
     /// More headphones' TWS pair, while there is one
     tws: Entity<crate::ui::tws_pair::TwsPairControls>,
@@ -127,6 +130,44 @@ impl Flyout {
                 }) else {
                     return;
                 };
+                // Classic surround: its four speakers, while a stream runs
+                let Ok(classic) = this.update(cx, |this, cx| {
+                    let s = this.core.read(cx).snap();
+                    let on = s.is_some_and(|s| {
+                        s.settings.developer_mode && s.stream.broadcast.is_none() && stream_active(s.stream.state)
+                    });
+                    if on {
+                        Some(app::request::<ipc::ClassicStatus>(ipc::Method::ClassicStatus { wake: false }, cx))
+                    } else {
+                        if this.classic.take().is_some() {
+                            this.classic_tray.update(cx, |t, cx| t.set_status(None, Default::default(), cx));
+                            cx.notify();
+                        }
+                        None
+                    }
+                }) else {
+                    return;
+                };
+                if let Some(task) = classic {
+                    let c = task.await.ok().filter(|c| c.on);
+                    let gone = this
+                        .update(cx, |this, cx| {
+                            let names = c
+                                .as_ref()
+                                .map(|c| crate::ui::classic_speakers::names(c, this.core.read(cx).snap()))
+                                .unwrap_or_default();
+                            let st = c.clone();
+                            this.classic_tray.update(cx, |t, cx| t.set_status(st, names, cx));
+                            if this.classic != c {
+                                this.classic = c;
+                                cx.notify();
+                            }
+                        })
+                        .is_err();
+                    if gone {
+                        return;
+                    }
+                }
                 if let Some(task) = task
                     && let Ok(r) = task.await
                     && this
@@ -152,6 +193,8 @@ impl Flyout {
             req_error: None,
             seen,
             receivers: Vec::new(),
+            classic: None,
+            classic_tray: cx.new(crate::ui::classic_speakers::ClassicTray::new),
             rx_list: cx.new(|_| crate::ui::receivers::ReceiverList::new("fly-rx", true)),
             tws: cx.new(|cx| crate::ui::tws_pair::TwsPairControls::new("fly-tws", cx)),
             _poll: poll,
@@ -197,11 +240,21 @@ impl Flyout {
         // Or the last one, to start again (nothing ran after it)
         let again = crate::ui::stream::idle_broadcast(snap);
         let broadcast = s.broadcast.as_ref().filter(|_| stream_active(s.state)).or(again.as_ref());
-        let parts = if broadcast.is_some() { FlyoutParts { battery: false, ..parts } } else { parts };
-        let entry = entry.filter(|_| broadcast.is_none());
+        // Classic surround: as a broadcast, its name in the title's place
+        let classic = self.classic.as_ref().filter(|c| c.on).map(|_| t("ui.dev.classic_on"));
+        let parts =
+            if broadcast.is_some() || classic.is_some() { FlyoutParts { battery: false, ..parts } } else { parts };
+        let entry = entry.filter(|_| broadcast.is_none() && classic.is_none());
 
         // The device chooser is the title: the device once (issue #86)
-        let title = if let Some(name) = broadcast {
+        let title = if let Some(name) = classic {
+            div()
+                .text_size(theme::FS_LARGE)
+                .font_family(theme::FONT_DISPLAY)
+                .font_weight(FontWeight::SEMIBOLD)
+                .truncate()
+                .child(name)
+        } else if let Some(name) = broadcast {
             div()
                 .text_size(theme::FS_LARGE)
                 .font_family(theme::FONT_DISPLAY)
@@ -245,76 +298,91 @@ impl Flyout {
             Some(e) if broadcast.is_none() => crate::ui::quick_chips::quick_chips(e, cx),
             _ => Vec::new(),
         };
-        let codec = broadcast
-            .is_none()
-            .then(|| {
-                codec_badge(
-                    CodecBadge {
-                        aside: Some(self.quality.clone().into_any_element()),
-                        picker: entry.map(|e| codec_picker(e, cx)),
-                        stretch: true,
-                        lead: entry.map(|e| crate::ui::media_eq::eq_chip(e, cx)),
-                        ..CodecBadge::default()
-                    },
-                    cx,
-                )
-            })
-            .flatten();
+        // Classic surround: each pair's codec and link, the window's width
+        let classic_lines = self
+            .classic
+            .as_ref()
+            .filter(|c| c.on)
+            .map(|c| crate::ui::classic_speakers::pair_lines(s.info.as_ref(), c, cx));
+        let codec = if classic_lines.is_some() {
+            None
+        } else {
+            broadcast
+                .is_none()
+                .then(|| {
+                    codec_badge(
+                        CodecBadge {
+                            aside: Some(self.quality.clone().into_any_element()),
+                            picker: entry.map(|e| codec_picker(e, cx)),
+                            stretch: true,
+                            lead: entry.map(|e| crate::ui::media_eq::eq_chip(e, cx)),
+                            ..CodecBadge::default()
+                        },
+                        cx,
+                    )
+                })
+                .flatten()
+        };
         Some(
             div()
                 .flex()
-                .items_start()
+                .flex_col()
                 .gap(theme::S3)
-                // The headphones' quick buttons under the ring, beside the
-                // codec's line
                 .child(
                     div()
-                        .flex_none()
                         .flex()
-                        .flex_col()
-                        .items_center()
+                        .items_start()
                         .gap(theme::S3)
-                        .child(ring_sized(
-                            "fly-ring",
-                            s.state,
-                            s.volume,
-                            FLY_RING,
-                            true,
-                            icon(if broadcast.is_some() { IconName::Pulse } else { IconName::Headphones }),
-                            cx,
-                        ))
-                        .when(!chips.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .justify_center()
-                                    .gap(theme::S2)
-                                    .w(px(FLY_RING))
-                                    .children(chips),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(theme::S2)
-                        .child(title)
-                        .child(state)
-                        .children(codec)
-                        // More headphones (developer mode): where the audio also goes
-                        .children(
-                            broadcast
-                                .is_none()
-                                .then(|| ui_model::view::multi::also_on(snap))
-                                .flatten()
-                                .map(|a| div().min_w_0().text_size(theme::FS_SMALL).text_color(p.text_2).child(a)),
+                        // The headphones' quick buttons under the ring, beside the
+                        // codec's line
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap(theme::S3)
+                                .child(ring_sized(
+                                    "fly-ring",
+                                    s.state,
+                                    s.volume,
+                                    FLY_RING,
+                                    true,
+                                    icon(if broadcast.is_some() { IconName::Pulse } else { IconName::Headphones }),
+                                    cx,
+                                ))
+                                .when(!chips.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .justify_center()
+                                            .gap(theme::S2)
+                                            .w(px(FLY_RING))
+                                            .children(chips),
+                                    )
+                                }),
                         )
-                        .children(entry.and_then(|e| mic_row(e, cx))),
-                ),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(theme::S2)
+                                .child(title)
+                                .child(state)
+                                .children(codec)
+                                // More headphones (developer mode): where the audio also goes
+                                .children(
+                                    broadcast.is_none().then(|| ui_model::view::multi::also_on(snap)).flatten().map(
+                                        |a| div().min_w_0().text_size(theme::FS_SMALL).text_color(p.text_2).child(a),
+                                    ),
+                                )
+                                .children(entry.and_then(|e| mic_row(e, cx))),
+                        ),
+                )
+                .children(classic_lines),
         )
     }
 
@@ -491,8 +559,13 @@ impl Render for Flyout {
                     }
                 }
                 body.push(self.actions(cx).into_any_element());
+                // Classic surround: its four speakers, as a broadcast's receivers
+                let classic = self.classic.as_ref().filter(|c| c.on);
+                if classic.is_some() {
+                    body.push(self.classic_tray.clone().into_any_element());
+                }
                 // More headphones' TWS pair: its two sides, their volumes
-                if self.core.read(cx).snap().and_then(crate::ui::tws_pair::pair_output).is_some() {
+                if classic.is_none() && self.core.read(cx).snap().and_then(crate::ui::tws_pair::pair_output).is_some() {
                     body.push(
                         div()
                             .flex()

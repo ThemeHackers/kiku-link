@@ -2714,6 +2714,9 @@ fn apply_dev_overrides(settings: &Settings) {
         bulk: debug.mtk_iso_bulk,
         pad_to: debug.mtk_iso_pad.into(),
     });
+    // WinUSB completions on audio-priority threads: always outside developer
+    // mode; read when the adapter opens next
+    hci_transport::usb_link::winusb::set_completion_pool(!debug.usb_priority_completions_off);
     let command = bt_host::debug_command::parse(&debug.mtk_command).unwrap_or_else(|e| {
         tracing::warn!("Developer > Debug: command not sent: {e}");
         None

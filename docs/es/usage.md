@@ -596,6 +596,7 @@ Durante la transmisión, el control deslizante **Volumen** de Inicio y del panel
 
 - El control deslizante necesita el volumen absoluto de AVRCP en los auriculares. Si no, aparece desactivado.
 - Con el volumen a 0, BlueCaster envía silencio, porque muchos auriculares siguen sonando débilmente a su volumen más bajo.
+- Gire la rueda del mouse sobre el control deslizante para cambiar el volumen en pasos del 2 %.
 - El control deslizante sigue los botones de volumen y los controles táctiles de los auriculares.
 - El volumen de cada dispositivo se guarda y se restaura cuando el dispositivo se conecta.
 

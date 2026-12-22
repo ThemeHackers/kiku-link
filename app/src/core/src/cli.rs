@@ -1186,11 +1186,14 @@ pub fn run(args: &[String]) -> i32 {
             }
         };
     }
-    if a.session_agent
-        && let Err(e) = crate::agent::use_agent()
-    {
-        eoutln!("{e}");
-        return 1;
+    if a.session_agent {
+        if let Err(e) = crate::agent::use_agent() {
+            eoutln!("{e}");
+            return 1;
+        }
+        // The emulator tests have no sound device: the test tone and the
+        // signals go through the agent, so they check its capture
+        audio_capture::generate_in_agent(true);
     }
     let running = Arc::new(AtomicBool::new(true));
     {

@@ -2,6 +2,7 @@
 //! transfers; win-sys for the isochronous pipes and raw control transfers
 //! on nusb's WinUSB handle.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -25,6 +26,64 @@ impl From<nusb::Error> for LinkError {
             message: e.to_string(),
             detail: format!("{e:?}"),
         }
+    }
+}
+
+/// Threads of the private completion pool ([`set_completion_pool`])
+const COMPLETION_THREADS: u32 = 2;
+
+/// Whether the completions of WinUSB adapters opened from now on run on a
+/// private pool of [`COMPLETION_THREADS`] threads at the transport threads'
+/// priority (`on`, [`crate::thread_priority`]: MMCSS "Pro Audio" in the
+/// core) or on Windows' default thread pool, as nusb does upstream.
+/// Adapters already open keep theirs; the next open of the adapter takes
+/// the new choice.
+///
+/// Why: nusb receives each completion (Number Of Completed Packets among
+/// them) on a thread-pool thread, which then wakes the transport thread.
+/// The default pool's threads run at normal priority. Measured on
+/// 2026-12-22 in the driver test VM (full-speed adapter, 4 vCPUs, 8 busy
+/// processes at normal priority, 3 runs of 5000 HCI commands each), the
+/// command round trip was avg 5.41 to 5.46 ms, p99 7.86 to 7.92 ms on the
+/// default pool, and avg 2.97 to 3.05 ms, p99 4.31 to 4.54 ms on the
+/// private pool (idle: about 2.8 ms both). The hop from the pool's
+/// callback to the transport thread stayed below 1.1 ms either way, so the
+/// delay is in waking a default-pool thread (hci-transport's
+/// winusb_link_timing example; nusb's SOURCE.txt).
+pub fn set_completion_pool(on: bool) {
+    let pool = nusb::io_pool::PrivatePool { threads: COMPLETION_THREADS, on_thread: completion_thread };
+    nusb::io_pool::set(on.then_some(pool));
+}
+
+/// A thread of the private completion pool: the transport threads'
+/// priority, kept for as long as the thread lives (the pool's threads live
+/// as long as the process). False: it could not be raised, so the pool is
+/// not used.
+fn completion_thread() -> bool {
+    let Some(guard) = crate::thread_priority("USB completion thread") else { return false };
+    // The core's hook hands back its MMCSS registration, None when that
+    // failed; any other guard counts as raised
+    let raised = guard.downcast_ref::<Option<win_sys::mmcss::MmcssGuard>>().is_none_or(Option::is_some);
+    std::mem::forget(guard);
+    raised
+}
+
+/// Logs where the completions of the adapter just opened run
+fn log_completion_pool() {
+    static FALLBACK_LOGGED: AtomicBool = AtomicBool::new(false);
+    match nusb::io_pool::last_open() {
+        nusb::io_pool::PoolUse::Private(n) => {
+            tracing::info!("USB: WinUSB completions on {n} audio-priority threads");
+        }
+        nusb::io_pool::PoolUse::Fallback => {
+            if !FALLBACK_LOGGED.swap(true, Ordering::AcqRel) {
+                tracing::warn!(
+                    target: "hci",
+                    "USB: the audio-priority completion threads could not be set up; WinUSB completions use Windows' default thread pool"
+                );
+            }
+        }
+        nusb::io_pool::PoolUse::Default => tracing::debug!("USB: WinUSB completions on Windows' default thread pool"),
     }
 }
 
@@ -93,7 +152,12 @@ impl LinkDevice for Device {
     }
 
     fn claim_interface(&self, number: u8) -> Result<Interface, LinkError> {
-        Ok(Device::claim_interface(self, number).wait()?)
+        let interface = Device::claim_interface(self, number).wait()?;
+        // The first claim opens nusb's handle and picks its completion pool
+        if number == 0 {
+            log_completion_pool();
+        }
+        Ok(interface)
     }
 }
 
@@ -238,5 +302,18 @@ impl IsochOutStream for IsochOut {
 
     fn abort(&mut self) -> bool {
         IsochOut::abort(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_a_priority_hook_the_completion_threads_are_not_raised() {
+        // No core installed the hook (this test binary): the pool would run
+        // at normal priority, so it is not used
+        assert!(crate::THREAD_PRIORITY_HOOK.get().is_none());
+        assert!(!completion_thread());
     }
 }

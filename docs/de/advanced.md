@@ -117,6 +117,7 @@ Diese Einstellungen finden Sie auf der Registerkarte **Entwickler** der Seite **
 - **Modus „Kombiniert“ beim Meiden von WLAN-Kanälen** (siehe [Kombiniert](#afh-blend)).
 - **Firmware aus dem Adaptertreiber für Realtek-Chips außer RTL8761B verwenden**.
 - **Auch Geräte anzeigen, die keine Bluetooth-Adapter sind**: für einen Adapter, der in der Liste unter **Adapter** fehlt.
+- **USB-Abschlussmeldungen auf Threads mit Audiopriorität empfangen**: standardmäßig an. Bei Adaptern mit WinUSB bleibt die Verzögerung niedrig, auch wenn der PC ausgelastet ist. Ausgeschaltet nutzt BlueCaster den Standard-Threadpool von Windows. Die Änderung gilt ab dem nächsten Start des Adapters. Ohne Entwicklermodus ist die Einstellung immer an.
 - **MediaTek LE Audio**: Experimente für MediaTek-Adapter.
 
 ### Protokollierung {#developer-logging}

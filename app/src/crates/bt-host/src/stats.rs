@@ -88,6 +88,9 @@ pub struct LinkStats {
     /// backed up (ms; developer mode's encode at send time, 0 otherwise).
     /// It waits for the radio as much as queue_wait_ms does.
     pub held_ms: AtomicU32,
+    /// The audio one captured packet holds (µs; 0 = not known or no
+    /// capture): core sets it while a source runs
+    pub capture_period_us: AtomicU32,
     /// The playout delay the sink last reported (AVDTP Delay Report), in
     /// 100 us units plus one; 0 = none reported for this stream
     pub sink_delay: AtomicU32,

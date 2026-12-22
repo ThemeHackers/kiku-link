@@ -16,7 +16,10 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
-use ipc::{AudioDevice, AuracastReceiverCandidate, AuracastReceiverStatus, AuracastReceivers, Method, StreamStatus};
+use ipc::{
+    AudioDevice, AuracastReceiverCandidate, AuracastReceiverStatus, AuracastReceivers, ClassicConfig, ClassicStatus,
+    Method, StreamStatus,
+};
 use ui_model::i18n::t;
 use ui_model::t;
 use ui_model::view::auracast::{
@@ -30,6 +33,7 @@ use crate::app;
 use crate::core::Core;
 use crate::screens::auracast_mixer::AuracastMixer;
 use crate::theme::{self, ActivePalette as _};
+use crate::ui::channel_shift::{self, ChannelShift};
 use crate::ui::receivers::{OnPick, Picker, ReceiverList, RxRow};
 use crate::ui::stream::VolumeControl;
 use crate::ui::{self, ButtonKind, Choice, IconName, icon};
@@ -104,8 +108,43 @@ pub struct Auracast {
     /// The receivers chosen, or those of the broadcast running: state,
     /// outputs, own volume, Reconnect
     rx_list: Entity<ReceiverList>,
+    /// Classic surround (classic.status, read with the receivers), and
+    /// whether this tab starts it instead of a broadcast
+    classic: Option<ClassicStatus>,
+    classic_on: bool,
+    classic_asking: bool,
+    /// The recording device the delays are measured with (empty: the first)
+    classic_mic: String,
+    front_shift: Entity<ChannelShift>,
+    rear_shift: Entity<ChannelShift>,
+    /// Classic surround: the four speakers' levels and the fronts' delay
+    classic_levels: Entity<crate::ui::classic_levels::ClassicLevels>,
+    /// The calibration set the mixer: read it again
+    classic_reload: bool,
+    /// The rear's speakers found are listed while it looks and a minute
+    /// after (an older scan's are not)
+    rear_found_until: Option<std::time::Instant>,
     _poll: Task<()>,
     _subs: Vec<Subscription>,
+}
+
+/// Classic surround's codecs for a pair (key, name)
+const CLASSIC_CODECS: [(&str, &str); 8] = [
+    ("auto", "Auto"),
+    ("sbc", "SBC"),
+    ("sbcxq", "SBC XQ"),
+    ("aac", "AAC"),
+    ("aptx", "aptX"),
+    ("aptxhd", "aptX HD"),
+    ("aptxad", "aptX Adaptive"),
+    ("ldac", "LDAC"),
+];
+
+/// A classic pair's codec choice is offered: Auto and SBC always, SBC XQ
+/// where SBC is, another where each speaker known lists it
+fn classic_codec_ok(key: &str, devices: &[Vec<String>]) -> bool {
+    let base = if key == "sbcxq" { "sbc" } else { key };
+    key == "auto" || base == "sbc" || devices.iter().filter(|c| !c.is_empty()).all(|c| c.iter().any(|x| x == base))
 }
 
 /// The broadcast's level the core starts at (0..127)
@@ -124,6 +163,7 @@ impl Auracast {
             InputState::new(window, cx).default_value(c.code.clone()).placeholder(t("ui.dev.auracast_code_none"))
         });
         let mixer = cx.new(|cx| AuracastMixer::new(window, cx));
+        let levels_mixer = mixer.clone();
         // Set before the broadcast too: the core starts at full volume
         let volume = cx.new(|cx| VolumeControl::new(true, window, cx).with_preset(FULL_VOLUME));
         // At the level the core keeps (the last broadcast's)
@@ -170,6 +210,27 @@ impl Auracast {
                 else {
                     return;
                 };
+                // Classic surround: its second core started while chosen
+                let Ok(classic) = this.update(cx, |this, cx| {
+                    app::request::<ClassicStatus>(Method::ClassicStatus { wake: this.classic_on }, cx)
+                }) else {
+                    return;
+                };
+                let classic = match classic.await {
+                    Ok(c) => Some(c),
+                    Err(_) => match this
+                        .update(cx, |_, cx| app::request::<ClassicStatus>(Method::ClassicStatus { wake: false }, cx))
+                    {
+                        Ok(t) => t.await.ok(),
+                        Err(_) => return,
+                    },
+                };
+                if let Some(c) = classic {
+                    let gone = this.update(cx, |this, cx| this.take_classic(c, cx)).is_err();
+                    if gone {
+                        return;
+                    }
+                }
                 if let Ok(r) = task.await {
                     let gone = this
                         .update(cx, |this, cx| {
@@ -202,6 +263,15 @@ impl Auracast {
             candidates: Vec::new(),
             live_receivers: Vec::new(),
             rx_list: cx.new(|_| ReceiverList::new("auracast-rx", false)),
+            classic: None,
+            classic_on: false,
+            classic_asking: false,
+            classic_mic: String::new(),
+            front_shift: cx.new(|cx| ChannelShift::for_target(channel_shift::Target::Classic { rear: false }, cx)),
+            rear_shift: cx.new(|cx| ChannelShift::for_target(channel_shift::Target::Classic { rear: true }, cx)),
+            classic_levels: cx.new(|cx| crate::ui::classic_levels::ClassicLevels::new(&levels_mixer, cx)),
+            classic_reload: false,
+            rear_found_until: None,
             _poll: poll,
             _subs: subs,
         };
@@ -256,6 +326,88 @@ impl Auracast {
 
     fn stream(&self, cx: &App) -> StreamStatus {
         stream_of(&self.core, cx)
+    }
+
+    /// classic.status read: the choice of the tab the first time
+    fn take_classic(&mut self, c: ClassicStatus, cx: &mut Context<Self>) {
+        if self.classic.is_none() {
+            self.classic_on = c.config.enabled;
+        }
+        // A stereo side's shift is the mixer's delays: shown again from it
+        if let Some(was) = self.classic.as_ref().map(|w| &w.config) {
+            let moved = |stereo: bool, a: i32, b: i32| stereo && a != b;
+            if moved(c.config.front_stereo, was.front_shift_us, c.config.front_shift_us)
+                || moved(c.config.rear_stereo, was.rear_shift_us, c.config.rear_shift_us)
+            {
+                self.classic_reload = true;
+            }
+        }
+        self.front_shift.update(cx, |s, cx| s.set_known(c.config.front_shift_us, cx));
+        self.rear_shift.update(cx, |s, cx| s.set_known(c.config.rear_shift_us, cx));
+        let phase = |c: Option<&ClassicStatus>| c.and_then(|c| c.calibration.as_ref()).map(|k| k.phase.clone());
+        if phase(Some(&c)).as_deref() == Some("done") && phase(self.classic.as_ref()).as_deref() != Some("done") {
+            self.classic_reload = true;
+        }
+        if c.rear_scanning {
+            self.rear_found_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        }
+        let was = self.classic.as_ref().is_some_and(|c| c.on);
+        if self.classic_on && was != c.on {
+            self.volume.update(cx, |v, cx| v.set_off(!c.on, cx));
+        }
+        let volumes = [0, 1, 2, 3].map(|i| c.speakers.get(i).and_then(|s| s.volume).filter(|_| c.on));
+        self.classic_levels.update(cx, |l, cx| l.set_status(volumes, &c.config, cx));
+        if self.classic.as_ref() != Some(&c) {
+            self.classic = Some(c);
+            cx.notify();
+        }
+    }
+
+    fn classic_live(&self) -> bool {
+        self.classic_on && self.classic.as_ref().is_some_and(|c| c.on)
+    }
+
+    /// The classic configuration changed here: kept by the core
+    fn classic_set(&mut self, patch: impl FnOnce(&mut ClassicConfig), cx: &mut Context<Self>) {
+        let Some(st) = self.classic.as_mut() else { return };
+        patch(&mut st.config);
+        st.config.front.resize(2, String::new());
+        st.config.rear.resize(2, String::new());
+        st.config.enabled = self.classic_on;
+        app::send(Method::ClassicSave { config: st.config.clone() }, cx);
+        cx.notify();
+    }
+
+    fn classic_start_stop(&mut self, cx: &mut Context<Self>) {
+        let request = if self.classic_live() {
+            Method::ClassicStop
+        } else {
+            let Some(st) = self.classic.as_ref() else { return };
+            let sent = self.params_of(&self.session.read(cx).choices.source, cx);
+            Method::ClassicStart {
+                config: st.config.clone(),
+                source: sent.source,
+                source_id: sent.source_id,
+                source_name: sent.source_name,
+            }
+        };
+        self.classic_asking = true;
+        cx.notify();
+        let task = app::run(app::request::<serde_json::Value>(request, cx), cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            task.await;
+            let next = this.update(cx, |this, cx| {
+                this.classic_asking = false;
+                cx.notify();
+                app::request::<ClassicStatus>(Method::ClassicStatus { wake: true }, cx)
+            });
+            if let Ok(t) = next
+                && let Ok(c) = t.await
+            {
+                let _ = this.update(cx, |this, cx| this.take_classic(c, cx));
+            }
+        })
+        .detach();
     }
 
     /// Windows' output and recording devices; their names are kept for a
@@ -314,17 +466,26 @@ impl Auracast {
         let s = self.session.read(cx);
         let live = s.s.live(&st);
         let rear = !s.choices.matrix() || s.choices.rear != PairMode::Off;
-        let props = if s.choices.mixed() {
+        let props = if self.classic_on {
+            // Classic surround: 4.0, the fronts here and the rear there
+            (true, ipc::AuracastSub::None, self.classic_live())
+        } else if s.choices.mixed() {
             (rear, s.choices.sub(), live && !s.s.asking)
         } else {
             (false, ipc::AuracastSub::None, false)
         };
         self.mixer.update(cx, |m, cx| m.set_props(props, window, cx));
-        self.volume.update(cx, |v, cx| v.set_off(!live, cx));
+        // Classic surround: the stream's volume here moves all four
+        let on = live || self.classic_live();
+        self.volume.update(cx, |v, cx| v.set_off(!on, cx));
         cx.notify();
     }
 
     fn start_stop(&mut self, cx: &mut Context<Self>) {
+        if self.classic_on {
+            self.classic_start_stop(cx);
+            return;
+        }
         let st = self.stream(cx);
         let session = self.session.clone();
         if session.read(cx).s.live(&st) {
@@ -558,7 +719,10 @@ fn quality_choices() -> Vec<Choice<Quality>> {
 }
 
 impl Render for Auracast {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.classic_reload) {
+            self.mixer.update(cx, |m, cx| m.reload(window, cx));
+        }
         let p = *cx.palette();
         let st = self.stream(cx);
         let Some(snap) = self.core.read(cx).snap().cloned() else { return div().into_any_element() };
@@ -566,8 +730,9 @@ impl Render for Auracast {
             let x = self.session.read(cx);
             (x.choices.clone(), x.s.clone())
         };
-        let live = s.live(&st);
-        let locked = s.locked(&st);
+        let classic_on = self.classic_on;
+        let live = if classic_on { self.classic_live() } else { s.live(&st) };
+        let locked = s.locked(&st) || self.classic_live();
         let (name_error, code_error) = (c.name_error(), c.code_error());
         let session = self.session.downgrade();
         let set = move |patch: Box<dyn FnOnce(&mut Choices)>, cx: &mut App| {
@@ -597,8 +762,8 @@ impl Render for Auracast {
             if live { ButtonKind::Danger } else { ButtonKind::Strong },
         )
         .icon(icon(if live { IconName::Stop } else { IconName::Play }))
-        .loading(s.asking)
-        .disabled(c.start_disabled(live))
+        .loading(if classic_on { self.classic_asking } else { s.asking })
+        .disabled(if classic_on { !live && !self.classic_ready() } else { c.start_disabled(live) })
         .on_click(cx.listener(|this, _, _, cx| this.start_stop(cx)));
 
         // The adapter the broadcast goes on: offered while several adapters
@@ -629,14 +794,26 @@ impl Render for Auracast {
         // the broadcast's air free and reaches receivers it cannot
         let assist_chosen = snap.settings.auracast_assist_adapter_id.clone();
         let assist_adapter = show_adapter(adapters, &assist_chosen).then(|| {
-            let (value, options) =
+            let (value, mut options) =
                 auracast_assist_adapter_choices(adapters, &assist_chosen, &snap.settings.adapter_labels);
+            // Classic surround: the rear needs an adapter of its own, not
+            // the fronts' (the main one)
+            if classic_on {
+                let main = snap.settings.adapter_id.trim();
+                options.retain(|(v, _)| !v.is_empty() && !(v.eq_ignore_ascii_case(main) && v != &value));
+            }
+            // Classic surround: the rear's adapter
+            let (label, hint) = if classic_on {
+                ("ui.dev.classic_rear_adapter", "ui.dev.classic_rear_adapter_hint")
+            } else {
+                ("ui.dev.auracast_assist_adapter", "ui.dev.auracast_assist_adapter_hint")
+            };
             ui::cell(
-                t("ui.dev.auracast_assist_adapter"),
-                Some(t("ui.dev.auracast_assist_adapter_hint").into()),
+                t(label),
+                Some(t(hint).into()),
                 ui::select_wide(
                     "auracast-assist-adapter",
-                    t("ui.dev.auracast_assist_adapter"),
+                    t(label),
                     &value,
                     options.into_iter().map(|(v, l)| Choice::new(v, l)).collect(),
                     locked,
@@ -681,13 +858,13 @@ impl Render for Auracast {
         };
         let this = cx.entity().downgrade();
         let this_follow = this.clone();
-        let form = ui::section(t("ui.dev.auracast"), Some(start.into_any_element()), cx)
+        let title = if classic_on { t("ui.dev.classic_on") } else { t("ui.dev.auracast") };
+        let form = ui::section(title, Some(start.into_any_element()), cx)
             // Where it goes: the adapter, the name and the password
-            .child(
-                ui::setting_cells(cx)
-                    .children(adapter)
-                    .children(assist_adapter)
-                    .child(
+            .child(ui::setting_cells(cx).when(!classic_on, |d| d.children(adapter)).children(assist_adapter).when(
+                !classic_on,
+                |d| {
+                    d.child(
                         ui::cell(
                             t("ui.dev.auracast_name"),
                             name_error.map(Into::into),
@@ -704,33 +881,36 @@ impl Render for Auracast {
                             cx,
                         )
                         .w(ui::CELL_COLUMN),
-                    ),
-            )
+                    )
+                },
+            ))
             // How it sounds: the quality, the latency and the channels
             .child(
                 ui::setting_cells(cx)
-                    .child(
-                        ui::cell(
-                            t("ui.dev.auracast_quality"),
-                            None,
-                            ui::select_wide(
-                                "auracast-quality",
+                    .when(!classic_on, |d| {
+                        d.child(
+                            ui::cell(
                                 t("ui.dev.auracast_quality"),
-                                &c.quality,
-                                quality_choices(),
-                                quality_locked || c.matrix(),
-                                move |v: &Quality, _, cx| {
-                                    let v = *v;
-                                    let _ = this_q.update(cx, |this, cx| {
-                                        this.change_quality(Box::new(move |c| c.quality = v), cx)
-                                    });
-                                },
-                            ),
-                            cx,
+                                None,
+                                ui::select_wide(
+                                    "auracast-quality",
+                                    t("ui.dev.auracast_quality"),
+                                    &c.quality,
+                                    quality_choices(),
+                                    quality_locked || c.matrix(),
+                                    move |v: &Quality, _, cx| {
+                                        let v = *v;
+                                        let _ = this_q.update(cx, |this, cx| {
+                                            this.change_quality(Box::new(move |c| c.quality = v), cx)
+                                        });
+                                    },
+                                ),
+                                cx,
+                            )
+                            .w(ui::CELL_COLUMN),
                         )
-                        .w(ui::CELL_COLUMN),
-                    )
-                    .when(c.two_halves(), |d| {
+                    })
+                    .when(!classic_on && c.two_halves(), |d| {
                         let this = cx.entity().downgrade();
                         d.child(
                             ui::cell(
@@ -754,51 +934,53 @@ impl Render for Auracast {
                             .w(ui::CELL_COLUMN),
                         )
                     })
-                    .child(
-                        ui::cell(
-                            t("ui.dev.auracast_latency"),
-                            None,
-                            ui::select_wide(
-                                "auracast-latency",
+                    .when(!classic_on, |d| {
+                        d.child(
+                            ui::cell(
                                 t("ui.dev.auracast_latency"),
-                                &c.latency,
-                                latency_choices(),
-                                quality_locked,
-                                move |v: &Latency, _, cx| {
+                                None,
+                                ui::select_wide(
+                                    "auracast-latency",
+                                    t("ui.dev.auracast_latency"),
+                                    &c.latency,
+                                    latency_choices(),
+                                    quality_locked,
+                                    move |v: &Latency, _, cx| {
+                                        let v = *v;
+                                        let _ = this_l.update(cx, |this, cx| {
+                                            this.change_quality(Box::new(move |c| c.latency = v), cx)
+                                        });
+                                    },
+                                ),
+                                cx,
+                            )
+                            .w(ui::CELL_COLUMN),
+                        )
+                        .child(ui::cell(
+                            t("ui.dev.auracast_channels"),
+                            None,
+                            ui::segmented(
+                                "auracast-channels",
+                                &c.channels,
+                                [
+                                    (Channels::Stereo, t("ui.dev.auracast_stereo")),
+                                    (Channels::Mono, t("ui.dev.auracast_mono")),
+                                    (Channels::Split, t("ui.dev.auracast_split")),
+                                    (Channels::Matrix, t("ui.dev.auracast_matrix")),
+                                    (Channels::Single, t("ui.dev.auracast_single")),
+                                ]
+                                .into_iter()
+                                .map(|(v, l)| Choice::new(v, l).disabled(locked))
+                                .collect(),
+                                move |v: &Channels, _, cx| {
                                     let v = *v;
-                                    let _ = this_l.update(cx, |this, cx| {
-                                        this.change_quality(Box::new(move |c| c.latency = v), cx)
-                                    });
+                                    set_ch(Box::new(move |c| c.set_channels(v)), cx);
                                 },
                             ),
                             cx,
-                        )
-                        .w(ui::CELL_COLUMN),
-                    )
-                    .child(ui::cell(
-                        t("ui.dev.auracast_channels"),
-                        None,
-                        ui::segmented(
-                            "auracast-channels",
-                            &c.channels,
-                            [
-                                (Channels::Stereo, t("ui.dev.auracast_stereo")),
-                                (Channels::Mono, t("ui.dev.auracast_mono")),
-                                (Channels::Split, t("ui.dev.auracast_split")),
-                                (Channels::Matrix, t("ui.dev.auracast_matrix")),
-                                (Channels::Single, t("ui.dev.auracast_single")),
-                            ]
-                            .into_iter()
-                            .map(|(v, l)| Choice::new(v, l).disabled(locked))
-                            .collect(),
-                            move |v: &Channels, _, cx| {
-                                let v = *v;
-                                set_ch(Box::new(move |c| c.set_channels(v)), cx);
-                            },
-                        ),
-                        cx,
-                    ))
-                    .when(c.channels == Channels::Single, |d| {
+                        ))
+                    })
+                    .when(!classic_on && c.channels == Channels::Single, |d| {
                         let set_single = set.clone();
                         d.child(ui::cell(
                             t("ui.dev.auracast_single_layout"),
@@ -817,7 +999,32 @@ impl Render for Auracast {
                             cx,
                         ))
                     })
-                    .when(c.channels == Channels::Split, |d| {
+                    .child({
+                        let this = cx.entity().downgrade();
+                        ui::cell(
+                            t("ui.dev.classic_on"),
+                            None,
+                            div()
+                                .id("auracast-classic")
+                                .tooltip(crate::ui::stream::tip(t("ui.dev.classic_hint")))
+                                .child(ui::check(
+                                    "auracast-classic-check",
+                                    t("ui.state_on"),
+                                    classic_on,
+                                    live || s.live(&st),
+                                    move |v: &bool, window, cx| {
+                                        let v = *v;
+                                        let _ = this.update(cx, |this, cx| {
+                                            this.classic_on = v;
+                                            this.classic_set(|_| {}, cx);
+                                            this.sync_mixer(window, cx);
+                                        });
+                                    },
+                                )),
+                            cx,
+                        )
+                    })
+                    .when(!classic_on && c.channels == Channels::Split, |d| {
                         let set_located = set.clone();
                         d.child(ui::cell(
                             t("ui.dev.auracast_split_located"),
@@ -862,46 +1069,52 @@ impl Render for Auracast {
                         ui::cell(t("ui.dev.auracast_volume"), None, div().w_full().child(self.volume.clone()), cx)
                             .w(ui::CELL_COLUMN),
                     )
-                    .child(ui::cell(
-                        t("ui.dev.auracast_sync_master_volume"),
-                        None,
-                        div()
-                            .id("auracast-sync-volume")
-                            .tooltip(crate::ui::stream::tip(t("ui.dev.auracast_sync_master_volume_hint")))
-                            .child(ui::check(
-                                "auracast-sync-volume-check",
+                    .when(!classic_on, |d| {
+                        d.child(ui::cell(
+                            t("ui.dev.auracast_sync_master_volume"),
+                            None,
+                            div()
+                                .id("auracast-sync-volume")
+                                .tooltip(crate::ui::stream::tip(t("ui.dev.auracast_sync_master_volume_hint")))
+                                .child(ui::check(
+                                    "auracast-sync-volume-check",
+                                    t("ui.state_on"),
+                                    snap.settings.dev_debug.auracast_sync_master_volume,
+                                    false,
+                                    |v: &bool, _, cx| {
+                                        let v = *v;
+                                        app::save_settings(move |s| s.dev_debug.auracast_sync_master_volume = v, cx);
+                                    },
+                                )),
+                            cx,
+                        ))
+                        .child(ui::cell(
+                            t("ui.dev.auracast_follow"),
+                            None,
+                            ui::check(
+                                "auracast-follow",
                                 t("ui.state_on"),
-                                snap.settings.dev_debug.auracast_sync_master_volume,
-                                false,
-                                |v: &bool, _, cx| {
+                                c.follow && followable(&c.source),
+                                !followable(&c.source),
+                                move |v: &bool, _, cx| {
                                     let v = *v;
-                                    app::save_settings(move |s| s.dev_debug.auracast_sync_master_volume = v, cx);
+                                    let _ = this_follow.update(cx, |this, cx| this.change_follow(v, cx));
                                 },
-                            )),
-                        cx,
-                    ))
-                    .child(ui::cell(
-                        t("ui.dev.auracast_follow"),
-                        None,
-                        ui::check(
-                            "auracast-follow",
-                            t("ui.state_on"),
-                            c.follow && followable(&c.source),
-                            !followable(&c.source),
-                            move |v: &bool, _, cx| {
-                                let v = *v;
-                                let _ = this_follow.update(cx, |this, cx| this.change_follow(v, cx));
-                            },
-                        )
-                        .tooltip(t("ui.dev.auracast_follow_hint")),
-                        cx,
-                    )),
+                            )
+                            .tooltip(t("ui.dev.auracast_follow_hint")),
+                            cx,
+                        ))
+                    }),
             )
-            .children(status);
+            .when(!classic_on, |d| d.children(status));
 
-        let receivers = self.receivers_section(&c, locked, &snap.settings.dev_debug, &set, cx);
+        let receivers = if classic_on {
+            self.classic_section(&snap, cx).into_any_element()
+        } else {
+            self.receivers_section(&c, locked, &snap.settings.dev_debug, &set, cx).into_any_element()
+        };
 
-        let mixer = c.mixed().then(|| {
+        let mixer = (c.mixed() || classic_on).then(|| {
             let bigs = c.bigs();
             let (set_fm, set_rm) = (set.clone(), set.clone());
             let (this_fr, this_rr) = (cx.entity().downgrade(), cx.entity().downgrade());
@@ -946,7 +1159,7 @@ impl Render for Auracast {
                 )
                 .into_any_element(),
             ];
-            let mut children = if c.matrix() { pairs } else { Vec::new() };
+            let mut children = if c.matrix() && !classic_on { pairs } else { Vec::new() };
             children.push(ui::hint(t("ui.dev.auracast_speakers_hint"), cx).into_any_element());
             if c.matrix() && bigs == 0 {
                 children
@@ -968,8 +1181,9 @@ impl Render for Auracast {
         });
         // Without a matrix: the fronts' EQ and width after the downmix
         let mono = c.channels == Channels::Mono;
-        let plain = (!c.mixed()).then(|| self.mixer.update(cx, |m, cx| m.plain_section(mono, cx)));
-        let plain_chain = (!c.mixed()).then_some(mono);
+        let mixed = c.mixed() || classic_on;
+        let plain = (!mixed).then(|| self.mixer.update(cx, |m, cx| m.plain_section(mono, cx)));
+        let plain_chain = (!mixed).then_some(mono);
         // The signal chain above the mixer, while it shows
         let chain = self.mixer.read(cx).state().cloned().map(|st| {
             ui::section(t("ui.dev.chain"), None, cx)
@@ -995,6 +1209,523 @@ impl Render for Auracast {
 }
 
 impl Auracast {
+    /// Four speakers chosen, the second adapter's core up
+    fn classic_ready(&self) -> bool {
+        self.classic.as_ref().is_some_and(|c| {
+            // A stereo side needs its left one only
+            let chosen = |v: &Vec<String>, stereo: bool| {
+                v.iter().take(if stereo { 1 } else { 2 }).filter(|a| !a.is_empty()).count()
+                    == if stereo { 1 } else { 2 }
+            };
+            (c.rear == "up" || c.config.rear_here())
+                && chosen(&c.config.front, c.config.front_stereo)
+                && chosen(&c.config.rear, c.config.rear_stereo)
+                && !self.classic_asking
+        })
+    }
+
+    /// Classic surround: the four speakers, the second adapter, the shifts
+    fn classic_section(&self, snap: &ipc::Snapshot, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = *cx.palette();
+        let st = self.classic.clone().unwrap_or_default();
+        let locked = st.on || self.classic_asking;
+        let none = Choice::new(String::new(), t("ui.dev.classic_none"));
+        let named = |a: &str, n: &str| if n.trim().is_empty() { a.to_string() } else { n.to_string() };
+        let front: Vec<(String, String)> = snap
+            .devices
+            .iter()
+            .filter(|d| d.saved && d.audio)
+            .map(|d| (d.address.clone(), named(&d.address, &d.name)))
+            .collect();
+        // The rear's stereo device on this adapter: from this adapter's
+        let here = st.config.rear_here();
+        let rear: Vec<(String, String)> = if here {
+            front.clone()
+        } else {
+            st.rear_devices.iter().map(|d| (d.address.clone(), named(&d.address, &d.name))).collect()
+        };
+        let pick = |id: &'static str,
+                    label: &'static str,
+                    list: &[(String, String)],
+                    value: String,
+                    set: fn(&mut ClassicConfig, String),
+                    cx: &mut Context<Self>| {
+            let mut choices = vec![none.clone()];
+            choices.extend(list.iter().map(|(a, n)| Choice::new(a.clone(), n.clone())));
+            if !value.is_empty() && !list.iter().any(|(a, _)| *a == value) {
+                choices.push(Choice::new(value.clone(), value.clone()));
+            }
+            let this = cx.entity().downgrade();
+            div().w(px(260.)).child(ui::select_wide(id, t(label), &value, choices, locked, move |v: &String, _, cx| {
+                let v = v.clone();
+                let _ = this.update(cx, |this, cx| this.classic_set(|c| set(c, v), cx));
+            }))
+        };
+        let at = |v: &Vec<String>, i: usize| v.get(i).cloned().unwrap_or_default();
+        // The codecs each pair's speakers are known to take (empty: not
+        // known yet)
+        let known = |addr: &str| -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            for d in snap.devices.iter().filter(|d| !d.le_audio && d.address.eq_ignore_ascii_case(addr)) {
+                for c in d.codecs.iter().chain(&d.codecs_on_request).chain(&d.codecs_assumed) {
+                    out.push(c.to_lowercase());
+                }
+            }
+            out
+        };
+        let rear_known = |addr: &str| -> Vec<String> {
+            if here {
+                return known(addr);
+            }
+            st.rear_devices
+                .iter()
+                .find(|d| d.address.eq_ignore_ascii_case(addr))
+                .map(|d| d.codecs.clone())
+                .unwrap_or_default()
+        };
+        let front_codecs: Vec<Vec<String>> =
+            st.config.front.iter().filter(|a| !a.is_empty()).map(|a| known(a)).collect();
+        let rear_codecs: Vec<Vec<String>> = st
+            .config
+            .rear
+            .iter()
+            .take(if st.config.rear_stereo { 1 } else { 2 })
+            .filter(|a| !a.is_empty())
+            .map(|a| rear_known(a))
+            .collect();
+        // Each pair's codec: SBC for two speakers on one adapter. While it
+        // plays, a change starts that pair's stream again
+        let on = st.on;
+        let codec = |id: &'static str,
+                     rear: bool,
+                     value: String,
+                     set: fn(&mut ClassicConfig, String),
+                     cx: &mut Context<Self>| {
+            // Only what both speakers of the pair take (all while neither
+            // has connected yet); the one chosen stays
+            let devices = if rear { &rear_codecs } else { &front_codecs };
+            let choices = CLASSIC_CODECS
+                .iter()
+                .filter(|(k, _)| *k == value || classic_codec_ok(k, devices))
+                .map(|(k, n)| Choice::new(k.to_string(), if *k == "auto" { t("codec.auto") } else { n.to_string() }))
+                .collect();
+            let this = cx.entity().downgrade();
+            div().w(px(150.)).child(ui::select_wide(
+                id,
+                t("receiver.codec"),
+                &value,
+                choices,
+                self.classic_asking,
+                move |v: &String, _, cx| {
+                    let v = v.clone();
+                    if on {
+                        let m = Method::ClassicCodec { rear, codec: v.clone() };
+                        drop(app::run(app::request::<serde_json::Value>(m, cx), cx));
+                    }
+                    let _ = this.update(cx, |this, cx| this.classic_set(|c| set(c, v), cx));
+                },
+            ))
+        };
+        let front_codec =
+            codec("classic-front-codec", false, st.config.front_codec().to_string(), |c, v| c.front_codec = v, cx);
+        let rear_codec =
+            codec("classic-rear-codec", true, st.config.rear_codec().to_string(), |c, v| c.rear_codec = v, cx);
+        // A stereo side: one device, its left one's picker
+        let (fs, rs) = (st.config.front_stereo, st.config.rear_stereo);
+        let fl_label = if fs { "ui.dev.classic_front" } else { "ui.dev.classic_fl" };
+        let rl_label = if rs { "ui.dev.classic_rear" } else { "ui.dev.classic_rl" };
+        let fl = pick("classic-fl", fl_label, &front, at(&st.config.front, 0), |c, v| c.front[0] = v, cx);
+        let fr = pick("classic-fr", "ui.dev.classic_fr", &front, at(&st.config.front, 1), |c, v| c.front[1] = v, cx);
+        let rl = pick("classic-rl", rl_label, &rear, at(&st.config.rear, 0), |c, v| c.rear[0] = v, cx);
+        let rr = pick("classic-rr", "ui.dev.classic_rr", &rear, at(&st.config.rear, 1), |c, v| c.rear[1] = v, cx);
+        // Each speaker's row: its picker, its pair's codec (the left one's
+        // row), its state and Reconnect, as the receivers' rows
+        let mut pickers =
+            [fl.into_any_element(), fr.into_any_element(), rl.into_any_element(), rr.into_any_element()].into_iter();
+        let mut codecs =
+            [Some(front_codec.into_any_element()), None, Some(rear_codec.into_any_element()), None].into_iter();
+        let speaker_rows: Vec<_> = (0..4)
+            .map(|i| {
+                let picker = pickers.next().expect("four");
+                let codec = codecs.next().expect("four").unwrap_or_else(|| div().w(px(150.)).into_any_element());
+                // A stereo side's right channel: its left one's device
+                if (i == 1 && fs) || (i == 3 && rs) {
+                    return div()
+                        .flex()
+                        .items_center()
+                        .gap(theme::S3)
+                        .child(
+                            div().flex_none().child(crate::ui::classic_speakers::say_button("classic", i, true, st.on)),
+                        )
+                        .child(ui::muted(t("ui.dev.classic_same_device"), cx));
+                }
+                let state = st
+                    .speakers
+                    .get(i)
+                    .filter(|_| st.on)
+                    .map(|sp| crate::ui::classic_speakers::state_parts("classic-sp", i, sp, None, false, cx));
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S3)
+                    .child(div().flex_none().child(crate::ui::classic_speakers::say_button("classic", i, true, st.on)))
+                    .child(picker)
+                    .child(codec)
+                    .when_some(state, |d, (status, button)| {
+                        d.child(div().w(px(360.)).flex().child(status)).child(button)
+                    })
+            })
+            .collect();
+        let state_key = match st.rear.as_str() {
+            "starting" => "ui.dev.classic_state_starting",
+            "up" => "ui.dev.classic_state_up",
+            "failed" => "ui.dev.classic_state_failed",
+            _ => "ui.dev.classic_state_off",
+        };
+        let mut state = t!("ui.dev.classic_rear_state", t(state_key));
+        if let Some(d) = st.detail.as_ref().filter(|_| st.rear == "failed") {
+            state = format!("{state}: {d}");
+        }
+        if let Some(s) = st.rear_stream.as_ref().filter(|_| st.on) {
+            state = format!("{state} ({s})");
+        }
+        let no_adapter = snap.settings.auracast_assist_adapter_id.trim().is_empty()
+            || snap.settings.auracast_assist_adapter_id.eq_ignore_ascii_case(&snap.settings.adapter_id);
+        // The rear speakers are found and saved on the second adapter from
+        // here; each pairs on its first connection
+        let scanning = st.rear_scanning;
+        let pair_rear = ui::button(
+            "classic-find-rear",
+            t(if scanning { "ui.dev.classic_find_rear_stop" } else { "ui.dev.classic_find_rear" }),
+            ButtonKind::Default,
+        )
+        .disabled(st.rear != "up")
+        .on_click(move |_, _, cx| {
+            let inner = if scanning { Method::DeviceScanStop } else { Method::DeviceScan { seconds: 30 } };
+            let m = Method::ClassicRear { method: Box::new(inner) };
+            drop(app::run(app::request::<serde_json::Value>(m, cx), cx));
+        });
+        let found: Vec<_> = st
+            .rear_found
+            .iter()
+            .filter(|_| scanning || self.rear_found_until.is_some_and(|t| std::time::Instant::now() < t))
+            .enumerate()
+            .map(|(n, d)| {
+                let (address, name) = (d.address.clone(), d.name.clone());
+                let shown = if name.trim().is_empty() { address.clone() } else { format!("{name} ({address})") };
+                div().flex().items_center().gap(theme::S3).child(div().w(px(360.)).truncate().child(shown)).child(
+                    ui::button(
+                        gpui_kit::SharedString::from(format!("classic-add-rear-{n}")),
+                        t("ui.dev.classic_add_rear"),
+                        ButtonKind::Default,
+                    )
+                    .on_click(move |_, _, cx| {
+                        let name = if name.trim().is_empty() { address.clone() } else { name.clone() };
+                        let inner = Method::DeviceRename { address: address.clone(), name, le_audio: None };
+                        let m = Method::ClassicRear { method: Box::new(inner) };
+                        drop(app::run(app::request::<serde_json::Value>(m, cx), cx));
+                    }),
+                )
+            })
+            .collect();
+        let recent = self.rear_found_until.is_some_and(|t| std::time::Instant::now() < t);
+        let found = (scanning || (recent && !found.is_empty())).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S2)
+                .child(ui::hint(t("ui.dev.classic_find_rear_hint"), cx))
+                .children(found)
+        });
+        // The main speaker: its volume moves the others'
+        let main_pick = {
+            let this = cx.entity().downgrade();
+            let value = match st.config.main_speaker() {
+                Some(i) => ["fl", "fr", "rl", "rr"][i].to_string(),
+                None => "none".to_string(),
+            };
+            let mut choices: Vec<Choice<String>> = crate::ui::classic_speakers::SPEAKERS
+                .iter()
+                .map(|s| Choice::new(s.to_lowercase(), s.to_string()))
+                .collect();
+            choices.push(Choice::new("none".to_string(), t("ui.dev.classic_main_none")));
+            div()
+                .id("classic-main")
+                .tooltip(crate::ui::stream::tip(t("ui.dev.classic_main_hint")))
+                .flex()
+                .items_center()
+                .gap(theme::S2)
+                .child(t("ui.dev.classic_main"))
+                .child(div().w(px(110.)).child(ui::select_wide(
+                    "classic-main-pick",
+                    t("ui.dev.classic_main"),
+                    &value,
+                    choices,
+                    false,
+                    move |v: &String, _, cx| {
+                        let v = v.clone();
+                        let _ = this.update(cx, |this, cx| this.classic_set(|c| c.main = v, cx));
+                    },
+                )))
+        };
+        // Each side: two speakers paired here, or one stereo device (a TWS
+        // set that pairs itself, or one speaker); the rear's can play from
+        // this adapter too
+        let kind = |id: &'static str, label: &'static str, rear: bool, cx: &mut Context<Self>| {
+            let value = match (rear, st.config.rear_here()) {
+                (false, _) if st.config.front_stereo => "stereo",
+                (true, true) => "stereo_here",
+                (true, _) if st.config.rear_stereo => "stereo",
+                _ => "two",
+            };
+            let mut choices = vec![
+                Choice::new("two".to_string(), t("ui.dev.classic_kind_two")),
+                Choice::new("stereo".to_string(), t("ui.dev.classic_kind_stereo")),
+            ];
+            if rear {
+                choices.push(Choice::new("stereo_here".to_string(), t("ui.dev.classic_kind_stereo_here")));
+            }
+            let this = cx.entity().downgrade();
+            div().w(px(260.)).child(ui::select_wide(
+                id,
+                t(label),
+                &value.to_string(),
+                choices,
+                locked,
+                move |v: &String, _, cx| {
+                    let v = v.clone();
+                    let _ = this.update(cx, |this, cx| {
+                        this.classic_set(
+                            |c| {
+                                let stereo = v != "two";
+                                if rear {
+                                    c.rear_stereo = stereo;
+                                    c.rear_here = v == "stereo_here";
+                                } else {
+                                    c.front_stereo = stereo;
+                                }
+                            },
+                            cx,
+                        )
+                    });
+                },
+            ))
+        };
+        let kinds = div()
+            .id("classic-kinds")
+            .tooltip(crate::ui::stream::tip(t("ui.dev.classic_kind_hint")))
+            .flex()
+            .items_center()
+            .gap(theme::S3)
+            .child(kind("classic-kind-front", "ui.dev.classic_front", false, cx))
+            .child(kind("classic-kind-rear", "ui.dev.classic_rear", true, cx));
+        ui::section(t("ui.dev.classic"), None, cx)
+            .child(ui::hint(t("ui.dev.classic_hint"), cx))
+            .when(no_adapter && !here, |d| {
+                d.child(ui::hint(t("ui.dev.classic_no_adapter"), cx).text_color(p.warn_text))
+            })
+            .child(kinds)
+            .children(speaker_rows)
+            .child(ui::hint(t("ui.dev.classic_codec_hint"), cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::S3)
+                    .when(!here, |d| {
+                        d.child(div().when(st.rear == "failed", |d| d.text_color(p.bad_text)).child(state))
+                            .child(pair_rear)
+                    })
+                    .child(main_pick),
+            )
+            .children(found.filter(|_| !here))
+            .child(self.measure_section(&st, cx))
+            // Each pair's shift (a stereo device's in the mixer)
+            .child(self.front_shift.clone())
+            .child(self.classic_levels.clone())
+            .child(self.rear_shift.clone())
+    }
+
+    /// The measurement's background tone: on or off, its pitch and level
+    /// (changed at once, also while it plays)
+    fn wake_row(&self, st: &ClassicStatus, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let c = &st.config;
+        let hz = if c.wake_hz == 0 { ipc::CLASSIC_WAKE_HZ } else { c.wake_hz };
+        let db = if c.wake_db == 0 { ipc::CLASSIC_WAKE_DB } else { c.wake_db };
+        let off = c.wake_off;
+        let this = cx.entity().downgrade();
+        let set = move |patch: Box<dyn FnOnce(&mut ClassicConfig)>, cx: &mut App| {
+            let _ = this.update(cx, |this, cx| this.classic_set(patch, cx));
+        };
+        let set = std::rc::Rc::new(set);
+        let on = {
+            let set = set.clone();
+            ui::check("classic-wake", t("ui.dev.classic_wake"), !off, false, move |v: &bool, _, cx| {
+                let v = *v;
+                set(Box::new(move |c| c.wake_off = !v), cx);
+            })
+        };
+        let mut hzs: Vec<u32> = vec![20, 25, 30, 35, 40, 50, 60, 70, 80, 100, 120, 150, 200];
+        if !hzs.contains(&hz) {
+            hzs.push(hz);
+            hzs.sort_unstable();
+        }
+        let pitch = {
+            let set = set.clone();
+            div().w(px(140.)).child(ui::select_wide(
+                "classic-wake-hz",
+                t("ui.dev.classic_wake_hz"),
+                &hz,
+                hzs.into_iter().map(|v| Choice::new(v, format!("{v} Hz"))).collect(),
+                off,
+                move |v: &u32, _, cx| {
+                    let v = *v;
+                    set(Box::new(move |c| c.wake_hz = v), cx);
+                },
+            ))
+        };
+        let mut dbs: Vec<i16> = vec![-60, -55, -50, -45, -40, -35, -30, -25, -20, -15, -10];
+        if !dbs.contains(&db) {
+            dbs.push(db);
+            dbs.sort_unstable();
+        }
+        let level = div().w(px(140.)).child(ui::select_wide(
+            "classic-wake-db",
+            t("ui.dev.classic_wake_db"),
+            &db,
+            dbs.into_iter().rev().map(|v| Choice::new(v, format!("{v} dB"))).collect(),
+            off,
+            move |v: &i16, _, cx| {
+                let v = *v;
+                set(Box::new(move |c| c.wake_db = v), cx);
+            },
+        ));
+        div()
+            .id("classic-wake-row")
+            .tooltip(crate::ui::stream::tip(t("ui.dev.classic_wake_hint")))
+            .flex()
+            .items_center()
+            .gap(theme::S3)
+            .child(on)
+            .child(pitch)
+            .child(level)
+    }
+
+    /// Classic surround's delay measurement: the microphone, Start / Stop,
+    /// each speaker's delays heard
+    fn measure_section(&self, st: &ClassicStatus, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = *cx.palette();
+        let running = st.measure.is_some();
+        let mic = if self.inputs.iter().any(|d| d.id == self.classic_mic) {
+            self.classic_mic.clone()
+        } else {
+            self.inputs.first().map(|d| d.id.clone()).unwrap_or_default()
+        };
+        let mics: Vec<Choice<String>> = self.inputs.iter().map(|d| Choice::new(d.id.clone(), d.name.clone())).collect();
+        let this = cx.entity().downgrade();
+        let picker = div().w(px(260.)).child(ui::select_wide(
+            "classic-mic",
+            t("ui.dev.classic_mic"),
+            &mic,
+            mics,
+            running,
+            move |v: &String, _, cx| {
+                let v = v.clone();
+                let _ = this.update(cx, |this, cx| {
+                    this.classic_mic = v;
+                    cx.notify();
+                });
+            },
+        ));
+        let mic_for_calib = mic.clone();
+        let go = {
+            let mic = mic.clone();
+            ui::button(
+                "classic-measure",
+                t(if running { "ui.dev.classic_measure_stop" } else { "ui.dev.classic_measure_start" }),
+                if running { ButtonKind::Danger } else { ButtonKind::Default },
+            )
+            .disabled(!st.on || (!running && mic.is_empty()))
+            .on_click(move |_, _, cx| {
+                let method = Method::ClassicMeasure { mic: (!running).then(|| mic.clone()) };
+                drop(app::run(app::request::<serde_json::Value>(method, cx), cx));
+            })
+        };
+        // Measures half a minute, then sets the shifts, delays and levels
+        let calib = st.calibration.as_ref();
+        let calibrating = calib.is_some_and(|c| c.phase == "measuring");
+        let calibrate = ui::button(
+            "classic-calibrate",
+            t(if calibrating { "ui.dev.classic_calibrate_stop" } else { "ui.dev.classic_calibrate" }),
+            if calibrating { ButtonKind::Danger } else { ButtonKind::Strong },
+        )
+        .disabled(!st.on || (!calibrating && (running || mic.is_empty())))
+        .on_click(move |_, _, cx| {
+            let method = Method::ClassicCalibrate { mic: (!calibrating).then(|| mic_for_calib.clone()) };
+            drop(app::run(app::request::<serde_json::Value>(method, cx), cx));
+        });
+        let wake = self.wake_row(st, cx);
+        let calibration = calib.map(|c| {
+            let text = match c.phase.as_str() {
+                "measuring" => t!("ui.dev.classic_calibrating", c.cycles.min(c.needed), c.needed),
+                "done" => t!("ui.dev.classic_calibrated", c.detail.clone().unwrap_or_default()),
+                _ => t!("ui.dev.classic_calibration_failed", c.detail.clone().unwrap_or_default()),
+            };
+            div().when(c.phase == "failed", |d| d.text_color(p.bad_text)).child(text)
+        });
+        let ms = |v: Option<f32>| v.map_or("—".to_string(), |v| format!("{v:.1}"));
+        let cell = |s: String, w: f32| div().w(px(w)).text_right().child(s);
+        let table = st.measure.as_ref().map(|m| {
+            let base = m.speakers.first().and_then(|s| s.mean_ms);
+            let head = div()
+                .flex()
+                .gap(theme::S3)
+                .text_color(p.text_2)
+                .child(div().w(px(40.)).child(t("ui.dev.classic_measure_speaker")))
+                .child(cell(t("ui.dev.classic_measure_now"), 70.))
+                .child(cell(t("ui.dev.classic_measure_mean"), 70.))
+                .child(cell(t("ui.dev.classic_measure_vs_fl"), 80.))
+                .child(cell(t("ui.dev.classic_measure_range"), 110.))
+                .child(cell(t("ui.dev.classic_measure_drift"), 110.))
+                .child(cell(t("ui.dev.classic_measure_missed"), 80.));
+            let rows = m.speakers.iter().map(|s| {
+                let vs = s.mean_ms.zip(base).map(|(a, b)| a - b);
+                let range = match (s.min_ms, s.max_ms) {
+                    (Some(a), Some(b)) => format!("{a:.1}–{b:.1}"),
+                    _ => "—".into(),
+                };
+                div()
+                    .flex()
+                    .gap(theme::S3)
+                    .child(div().w(px(40.)).child(s.name.clone()))
+                    .child(cell(ms(s.last_ms), 70.))
+                    .child(cell(ms(s.mean_ms), 70.))
+                    .child(cell(vs.map_or("—".into(), |v| format!("{v:+.1}")), 80.))
+                    .child(cell(range, 110.))
+                    .child(cell(s.drift_ms_per_min.map_or("—".into(), |v| format!("{v:+.2}")), 110.))
+                    .child(cell(format!("{}/{}", s.missed, s.heard + s.missed), 80.))
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::S1)
+                .text_size(theme::FS_SMALL)
+                .child(head)
+                .children(rows)
+                .child(ui::muted(t!("ui.dev.classic_measure_cycles", m.cycles), cx))
+                .when_some(m.csv.clone(), |d, path| d.child(ui::muted(path, cx)))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::S2)
+            .child(div().flex().items_center().gap(theme::S3).child(picker).child(go).child(calibrate))
+            .child(wake)
+            .child(ui::hint(t("ui.dev.classic_measure_hint"), cx))
+            .children(calibration)
+            .children(table)
+    }
+
     /// [`ReceiverList`]'s rows for the places of the broadcast (see render)
     fn receiver_rows(
         &self,

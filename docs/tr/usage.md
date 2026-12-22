@@ -596,6 +596,7 @@ Akış sırasında Giriş ekranındaki ve bildirim alanı penceresindeki **Ses d
 
 - Kaydırıcı, kulaklıkta AVRCP mutlak ses düzeyi desteği gerektirir. Bu destek yoksa kaydırıcı devre dışıdır.
 - Ses düzeyi 0'dayken BlueCaster sessizlik gönderir, çünkü birçok kulaklık en düşük ses düzeyinde bile hafifçe ses çıkarır.
+- Kaydırıcının üzerinde fare tekerleğini çevirerek ses düzeyini %2'lik adımlarla değiştirebilirsiniz.
 - Kaydırıcı, kulaklığın kendi ses düzeyi düğmelerini ve dokunmatik denetimlerini izler.
 - Her cihazın ses düzeyi kaydedilir ve cihaz bağlandığında geri yüklenir.
 

@@ -117,6 +117,7 @@ Bu ayarlar **Bağdaştırıcılar** sayfasının **Geliştirici** sekmesindedir.
 - **Wi-Fi kanallarından kaçınma için birleşik mod** (bkz. [Birleşik mod](#afh-blend)).
 - **RTL8761B dışındaki Realtek yongalarında bağdaştırıcı sürücüsündeki üretici yazılımını kullan**.
 - **Bluetooth bağdaştırıcısı olmayan cihazları da göster**: **Bağdaştırıcılar** listesinde görünmeyen bir bağdaştırıcı için.
+- **USB tamamlanma bildirimlerini ses öncelikli iş parçacıklarında al**: varsayılan olarak açıktır. WinUSB kullanan bağdaştırıcılarda bilgisayar meşgulken gecikmeyi düşük tutar. Kapatırsanız Windows'un varsayılan iş parçacığı havuzu kullanılır. Değişiklik, bağdaştırıcının bir sonraki başlatılışında geçerli olur. Geliştirici modu kapalıyken her zaman açıktır.
 - **MediaTek LE Audio**: MediaTek bağdaştırıcıları için deneyler.
 
 ### Günlük kaydı {#developer-logging}

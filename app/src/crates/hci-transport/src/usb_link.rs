@@ -59,12 +59,18 @@ pub enum Unavailable {
     NotInstalled,
     /// Windows could not be asked whether it is (the error)
     Unknown(String),
+    /// This process may not open the driver's devices: only BlueCaster's
+    /// service (LocalSystem) or an elevated administrator may
+    NeedsService,
 }
 
 impl std::fmt::Display for Unavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Unavailable::NotInstalled => f.write_str("the BlueCaster driver is not installed"),
+            Unavailable::NeedsService => {
+                f.write_str("this process may not open the BlueCaster driver's devices (not LocalSystem or elevated)")
+            }
             Unavailable::Unknown(e) => write!(f, "cannot tell whether the BlueCaster driver is installed: {e}"),
         }
     }

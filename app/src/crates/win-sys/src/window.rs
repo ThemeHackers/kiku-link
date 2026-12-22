@@ -13,9 +13,9 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    IsIconic, MINMAXINFO, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, WM_GETMINMAXINFO, WM_NCDESTROY, WS_EX_NOACTIVATE,
+    IsIconic, MINMAXINFO, SPI_GETWHEELSCROLLLINES, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE,
+    SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, SystemParametersInfoW, WM_GETMINMAXINFO, WM_NCDESTROY, WS_EX_NOACTIVATE,
 };
 
 /// A rectangle on the desktop (physical pixels, for a DPI-aware process)
@@ -102,6 +102,23 @@ pub fn dpi(hwnd: isize) -> Option<u32> {
         0 => None,
         d => Some(d),
     }
+}
+
+/// Lines a wheel notch scrolls (Mouse settings), 3 if Windows does not say;
+/// `u32::MAX` stands for "one screen at a time"
+pub fn wheel_scroll_lines() -> u32 {
+    let mut lines = 3u32;
+    // SAFETY: SPI_GETWHEELSCROLLLINES fills in the u32 `lines`, which
+    // outlives the call
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            Some((&mut lines as *mut u32).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    if ok.is_ok() { lines } else { 3 }
 }
 
 /// The primary screen without the taskbar

@@ -150,7 +150,7 @@ pub fn tool_switches() -> Vec<FeatureSwitch> {
         ),
         switch(
             "dev-feature-auracast",
-            "ui.dev.auracast",
+            "ui.dev.speakers_tool",
             Some("ui.dev.auracast_intro"),
             |s| s.dev_features.auracast,
             |s, v| s.dev_features.auracast = v,
@@ -324,6 +324,7 @@ pub fn adapter_debug_changed(d: &DevDebug) -> bool {
         || d.mtk_iso_queue != none.mtk_iso_queue
         || d.mtk_command_before_reset != none.mtk_command_before_reset
         || d.mtk_register != none.mtk_register
+        || d.usb_priority_completions_off != none.usb_priority_completions_off
 }
 
 /// Developer > Stream > LE Audio's experiments changed: Debug's but the
@@ -338,6 +339,7 @@ pub fn le_debug_changed(d: &DevDebug) -> bool {
         mtk_command_before_reset: none.mtk_command_before_reset,
         mtk_register: none.mtk_register.clone(),
         le_keys_to_windows: none.le_keys_to_windows,
+        usb_priority_completions_off: none.usb_priority_completions_off,
         ..d.clone()
     };
     le != none
@@ -843,6 +845,9 @@ mod tests {
         d = no_debug();
         d.le_rtn_p_to_c = Some(0);
         assert!(!adapter_debug_changed(&d) && le_debug_changed(&d));
+        d = no_debug();
+        d.usb_priority_completions_off = true;
+        assert!(adapter_debug_changed(&d) && !le_debug_changed(&d));
         let mut s = settings();
         assert!(!overrides_changed(&s.dev_overrides) && !log_changed(&s));
         s.dev_overrides.packet_dump = true;

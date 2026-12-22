@@ -70,4 +70,9 @@ opus05_bitrate_kbps: number,
  * The controller sends A2DP audio late instead of dropping it.
  * Applies the next time the headphones connect
  */
-media_flush_off: boolean, };
+media_flush_off: boolean, 
+/**
+ * A recording device as the source at the shortest period its driver
+ * offers. Applies to the next stream
+ */
+low_latency_capture: boolean, };

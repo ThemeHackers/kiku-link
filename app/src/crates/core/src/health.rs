@@ -95,10 +95,72 @@ struct Peaks {
     usb_write: Duration,
     usb_in_flight: usize,
     controller_backlog: u64,
+    driver_reads: DriverReads,
+}
+
+/// BlueCaster driver (protocol 1.1 and later): how late the transport
+/// picked up reads the driver had completed (hci_transport's
+/// take_read_timing). All 0 on WinUSB and older drivers.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct DriverReads {
+    events: u64,
+    event_sum: Duration,
+    event_max: Duration,
+    /// The part the link's pipe thread took
+    event_pipe_max: Duration,
+    acl: u64,
+    acl_max: Duration,
+}
+
+impl DriverReads {
+    fn take() -> DriverReads {
+        let (events, acl) = hci_transport::usb_link::driver::take_read_timing();
+        let mut r = DriverReads::default();
+        if let Some(e) = events {
+            r.events = e.reads;
+            r.event_sum = e.avg * e.reads.min(u64::from(u32::MAX)) as u32;
+            r.event_max = e.max;
+            r.event_pipe_max = e.pipe_max;
+        }
+        if let Some(a) = acl {
+            r.acl = a.reads;
+            r.acl_max = a.max;
+        }
+        r
+    }
+
+    fn add(&mut self, o: &DriverReads) {
+        self.events += o.events;
+        self.event_sum += o.event_sum;
+        self.event_max = self.event_max.max(o.event_max);
+        self.event_pipe_max = self.event_pipe_max.max(o.event_pipe_max);
+        self.acl += o.acl;
+        self.acl_max = self.acl_max.max(o.acl_max);
+    }
+
+    /// " | driver: ..." for the health line; empty without timed reads
+    fn line(&self) -> String {
+        if self.events == 0 && self.acl == 0 {
+            return String::new();
+        }
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        let avg = self.event_sum.checked_div(self.events.clamp(1, u64::from(u32::MAX)) as u32).unwrap_or_default();
+        format!(
+            " | driver: event reads picked up <= {:.2} ms (avg {:.3} ms, pipe thread <= {:.2} ms, {} reads), \
+             ACL reads <= {:.2} ms ({} reads)",
+            ms(self.event_max),
+            ms(avg),
+            ms(self.event_pipe_max),
+            self.events,
+            ms(self.acl_max),
+            self.acl
+        )
+    }
 }
 
 impl Peaks {
     fn max(&mut self, o: &Peaks) {
+        self.driver_reads.add(&o.driver_reads);
         self.capture_gap = self.capture_gap.max(o.capture_gap);
         self.encode_gap = self.encode_gap.max(o.encode_gap);
         self.queue_depth = self.queue_depth.max(o.queue_depth);
@@ -307,6 +369,7 @@ impl StreamHealth {
             ms(p.usb_write),
             p.usb_in_flight,
         );
+        s += &p.driver_reads.line();
         let mut radio_parts = Vec::new();
         if let Some(r) = radio.rssi {
             radio_parts.push(format!("RSSI {r}"));
@@ -396,6 +459,7 @@ fn take_peaks(s: &LinkStats, capture: CaptureReading) -> Peaks {
         usb_write,
         usb_in_flight,
         controller_backlog: t.controller_backlog_max.take(),
+        driver_reads: DriverReads::take(),
     }
 }
 
@@ -499,5 +563,33 @@ mod tests {
         let mut a = Peaks { send_gap: Duration::from_millis(20), queue_depth: 3, ..Default::default() };
         a.max(&Peaks { send_gap: Duration::from_millis(10), queue_depth: 9, ..Default::default() });
         assert_eq!((a.send_gap, a.queue_depth), (Duration::from_millis(20), 9));
+    }
+
+    #[test]
+    fn driver_reads_add_up_and_stay_out_of_the_line_without_any() {
+        assert_eq!(DriverReads::default().line(), "");
+        let us = Duration::from_micros;
+        let mut a = DriverReads {
+            events: 2,
+            event_sum: us(100),
+            event_max: us(80),
+            event_pipe_max: us(30),
+            ..Default::default()
+        };
+        a.add(&DriverReads {
+            events: 2,
+            event_sum: us(300),
+            event_max: us(2500),
+            acl: 5,
+            acl_max: us(40),
+            ..Default::default()
+        });
+        assert_eq!((a.events, a.event_max, a.event_pipe_max, a.acl), (4, us(2500), us(30), 5));
+        let line = a.line();
+        assert!(
+            line.contains("event reads picked up <= 2.50 ms (avg 0.100 ms, pipe thread <= 0.03 ms, 4 reads)"),
+            "{line}"
+        );
+        assert!(line.contains("ACL reads <= 0.04 ms (5 reads)"), "{line}");
     }
 }

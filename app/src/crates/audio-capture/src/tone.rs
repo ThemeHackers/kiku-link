@@ -184,6 +184,7 @@ pub(crate) fn run(
         fmt.channels,
         BLOCK.as_millis()
     );
+    shared.period_us.store(BLOCK.as_micros() as u64, Ordering::Relaxed);
     while !shared.stop.load(Ordering::Acquire) {
         tone.fill(&mut buf);
         sink.audio(&buf, frames, fmt);

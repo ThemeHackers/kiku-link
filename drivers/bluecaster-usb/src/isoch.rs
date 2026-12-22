@@ -11,18 +11,22 @@
 //! of the data part, the packet results written into the head at
 //! completion).
 //!
-//! Start frame: every transfer goes with USBD_START_ISO_TRANSFER_ASAP. With
-//! transfers pending on the pipe the USB stack schedules it right after the
-//! last one (WinUSB's ContinueStream); with none pending it starts at the
-//! next frame the stack can make (WinUSB's "as soon as possible"). An
-//! explicit start frame (current frame from
+//! Start frame: every transfer goes with USBD_START_ISO_TRANSFER_ASAP. The
+//! first transfer on a pipe starts as soon as the stack can; the stack then
+//! tracks the next frame, and each later transfer continues from it
+//! (WinUSB's ContinueStream). Packets of a transfer that comes too late for
+//! that frame are treated as late and not sent (their descriptors carry a
+//! "late" USBD status). After 1024 frames without a transfer the stack
+//! forgets the frame and the next transfer starts as soon as possible again
+//! ("How to transfer data to USB isochronous endpoints", Microsoft Learn).
+//! An explicit start frame (current frame from
 //! WdfUsbTargetDeviceRetrieveCurrentFrameNumber plus a lead) was not
-//! chosen: the lead each host controller needs is not documented, a frame
-//! too close fails the whole transfer (USBD_STATUS_BAD_START_FRAME), and the
-//! app's first transfer of a stream never has anything pending anyway. So
-//! ISOCH_CONTINUE is accepted and does not change the URB; the difference
-//! to WinUSB is that a continued transfer after a gap is scheduled instead
-//! of failed (see README.md "Open points").
+//! chosen: the lead each host controller needs is not documented, and a
+//! frame out of range fails the whole transfer (USBD_STATUS_BAD_START_FRAME).
+//! So ISOCH_CONTINUE is accepted and does not change the URB; the
+//! difference to WinUSB is that a continued transfer after a short gap
+//! loses its late packets instead of failing as a whole (see README.md
+//! "Open points").
 //!
 //! Lifetime: a stream object is in its file's table until unregister,
 //! release, a setting change, cleanup or D0 exit removes it (under the
@@ -38,7 +42,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use driver_proto::check::{self, IsochPipe};
 use driver_proto::{IsochPacket, IsochRegister, IsochStream, IsochTransfer, MAX_ISOCH_SLOTS, PIPE_ISOCHRONOUS, Wire};
 use wdk_sys::{
-    PMDL, PURB, PWDF_REQUEST_COMPLETION_PARAMS, WDFCONTEXT, WDFFILEOBJECT, WDFIOTARGET, WDFMEMORY, WDFOBJECT,
+    PMDL, PURB, PWDF_REQUEST_COMPLETION_PARAMS, WDFCONTEXT, WDFIOTARGET, WDFMEMORY, WDFOBJECT,
     WDFREQUEST, WDFUSBPIPE, call_unsafe_wdf_function_binding,
 };
 
@@ -86,9 +90,9 @@ unsafe fn stream<'a>(obj: WDFOBJECT) -> &'a StreamContext {
     unsafe { &*stream_context_ptr(obj) }
 }
 
-/// GET_ISO_URB_SIZE(n) of usb.h.
-/// UNVERIFIED: usb.h defines it as sizeof(struct _URB_ISOCH_TRANSFER) +
-/// n * sizeof(USBD_ISO_PACKET_DESCRIPTOR); check the header in use.
+/// GET_ISO_URB_SIZE(n) of usbdlib.h: sizeof(struct _URB_ISOCH_TRANSFER) +
+/// n * sizeof(USBD_ISO_PACKET_DESCRIPTOR), the trailing IsoPacket[1]
+/// counted once more, as in the header
 fn iso_urb_size(packets: u32) -> u16 {
     let size = size_of::<wdk_sys::_URB_ISOCH_TRANSFER>()
         + packets as usize * size_of::<wdk_sys::USBD_ISO_PACKET_DESCRIPTOR>();
@@ -103,22 +107,43 @@ unsafe fn packet(urb: PURB, i: u32) -> *mut wdk_sys::USBD_ISO_PACKET_DESCRIPTOR 
     // SAFETY: per the caller: IsoPacket is the URB's trailing array, which
     // WdfUsbTargetDeviceCreateIsochUrb sized for the slot's packets.
     unsafe {
-        (&raw mut (*urb).UrbIsochronousTransfer.IsoPacket)
+        (&raw mut (*urb).__bindgen_anon_1.UrbIsochronousTransfer.IsoPacket)
             .cast::<wdk_sys::USBD_ISO_PACKET_DESCRIPTOR>()
             .add(i as usize)
     }
 }
 
+/// The File argument of WdfObject(De)ReferenceActual is `_In_z_`: WDF's
+/// reference tracking may print it, so it is never NULL
+const REF_FILE: &core::ffi::CStr = c"isoch.rs";
+
+// WdfObjectReference(H) is a macro in wdfobject.h:
+// WdfObjectReferenceActual(H, NULL, __LINE__, __FILE__); likewise for
+// WdfObjectDereference.
 fn obj_ref(obj: WDFOBJECT) {
     // SAFETY: obj is live (in the table, under the lock, or referenced).
-    // UNVERIFIED: WdfObjectReference is a header macro around
-    // WdfObjectReferenceActual(Handle, Tag, Line, File).
-    unsafe { call_unsafe_wdf_function_binding!(WdfObjectReferenceActual, obj, null_mut(), 0, null_mut()) };
+    unsafe {
+        call_unsafe_wdf_function_binding!(
+            WdfObjectReferenceActual,
+            obj,
+            null_mut(),
+            line!() as i32,
+            REF_FILE.as_ptr()
+        )
+    };
 }
 
 fn obj_deref(obj: WDFOBJECT) {
     // SAFETY: balances an obj_ref.
-    unsafe { call_unsafe_wdf_function_binding!(WdfObjectDereferenceActual, obj, null_mut(), 0, null_mut()) };
+    unsafe {
+        call_unsafe_wdf_function_binding!(
+            WdfObjectDereferenceActual,
+            obj,
+            null_mut(),
+            line!() as i32,
+            REF_FILE.as_ptr()
+        )
+    };
 }
 
 // ---- Register ----
@@ -127,7 +152,6 @@ fn obj_deref(obj: WDFOBJECT) {
 /// output buffer.
 pub fn register(
     ctx: &DeviceContext,
-    file: WDFFILEOBJECT,
     fctx: &FileContext,
     request: WDFREQUEST,
     input_len: usize,
@@ -148,11 +172,10 @@ pub fn register(
             return Err(status::CANCELLED);
         }
         let mut found = None;
-        for index in 0..state.interface_count {
+        for (index, iface) in state.interfaces[..state.interface_count].iter().enumerate() {
             if !fstate.claims(index) {
                 continue;
             }
-            let iface = &state.interfaces[index];
             if let Some(p) = iface.pipe(req.pipe) {
                 if p.entry.kind != PIPE_ISOCHRONOUS {
                     return Err(status::INVALID_PARAMETER);
@@ -196,9 +219,13 @@ pub fn register(
         (n, req.packet_len)
     };
 
-    // The stream object, deleted with the file at the latest
+    // The stream object. Its slot URBs are its children, and
+    // WdfUsbTargetDeviceCreateIsochUrb wants a parent chain that leads to
+    // the WDFUSBDEVICE (or a WDFREQUEST), so the stream's parent is the USB
+    // device, not the file. Every path that ends a handle deletes its
+    // streams (unregister, release, setting change, cleanup, D0 exit).
     let mut attributes = wdf::attributes_with(&STREAM_CONTEXT_INFO);
-    attributes.ParentObject = file.cast();
+    attributes.ParentObject = ctx.usb.cast();
     let mut obj: WDFOBJECT = null_mut();
     // SAFETY: valid attributes and out pointer.
     let st = unsafe { call_unsafe_wdf_function_binding!(WdfObjectCreate, &mut attributes, &mut obj) };
@@ -217,7 +244,7 @@ pub fn register(
     s.packet_len = packet_len;
     s.slot_len = slot_len;
     s.slots = req.slots;
-    for slot in 0..req.slots as usize {
+    for slot in s.slot.iter_mut().take(req.slots as usize) {
         let mut slot_attributes = wdf::attributes_parent(obj);
         let mut memory: WDFMEMORY = null_mut();
         let mut urb_ptr: PURB = null_mut();
@@ -238,8 +265,8 @@ pub fn register(
             unsafe { call_unsafe_wdf_function_binding!(WdfObjectDelete, obj) };
             return Err(status::INSUFFICIENT_RESOURCES);
         }
-        s.slot[slot].memory = memory;
-        s.slot[slot].urb = urb_ptr;
+        slot.memory = memory;
+        slot.urb = urb_ptr;
     }
 
     // Into the table with a fresh number (a free entry was seen above and
@@ -280,7 +307,7 @@ pub fn register(
                 *entry = null_mut();
             }
         }
-        end_stream(ctx, obj, false);
+        end_stream(obj, false);
     })
 }
 
@@ -302,7 +329,7 @@ pub fn unregister(ctx: &DeviceContext, fctx: &FileContext, request: WDFREQUEST, 
         };
         core::mem::replace(entry, null_mut())
     };
-    end_stream(ctx, obj, !ctx.is_gone());
+    end_stream(obj, !ctx.is_gone());
     status::SUCCESS
 }
 
@@ -339,7 +366,7 @@ fn end_matching(ctx: &DeviceContext, fctx: &FileContext, only: Option<usize>, ab
     }
     for obj in taken {
         if !obj.is_null() {
-            end_stream(ctx, obj, abort);
+            end_stream(obj, abort);
         }
     }
 }
@@ -348,23 +375,20 @@ const STREAM_DRAIN_LIMIT_MS: u32 = 10_000;
 
 /// A stream already out of its table: abort its pipe (if asked), wait for
 /// its transfers, delete it
-fn end_stream(_ctx: &DeviceContext, obj: WDFOBJECT, abort: bool) {
+fn end_stream(obj: WDFOBJECT, abort: bool) {
     // SAFETY: the caller took obj out of the table; it is live until the
     // delete below (and longer while transfers hold references).
     let s = unsafe { stream(obj) };
     if abort {
         let mut options = wdf::send_options(wdf::SYNC_TIMEOUT_MS);
         // SAFETY: PASSIVE_LEVEL, ops held: the pipe object is the current
-        // setting's and stays alive for the call.
-        unsafe {
+        // setting's and stays alive for the call. A failed abort is not
+        // reported: the bounded wait below covers transfers it left.
+        let _ = unsafe {
             call_unsafe_wdf_function_binding!(WdfUsbTargetPipeAbortSynchronously, s.pipe, null_mut(), &mut options)
         };
     }
-    let mut waited = 0;
-    while s.pending.load(Ordering::Acquire) != 0 && waited < STREAM_DRAIN_LIMIT_MS {
-        wdf::sleep_ms(1);
-        waited += 1;
-    }
+    wdf::wait_until_zero(&s.pending, STREAM_DRAIN_LIMIT_MS);
     // Transfers still out (if the wait gave up) keep the object's memory
     // alive through their references
     // SAFETY: obj is ours (out of the table); WDF frees it when the last
@@ -516,10 +540,9 @@ fn submit(
 
     // SAFETY: the slot's URB, reserved for this transfer (busy flag), sized
     // for s.packets >= packets; nothing else touches it until completion.
-    // UNVERIFIED: field names of _URB_ISOCH_TRANSFER and
-    // USBD_ISO_PACKET_DESCRIPTOR.
+    // Hdr.UsbdDeviceHandle / UsbdFlags stay as the allocator set them.
     unsafe {
-        let iso = &mut (*urb_ptr).UrbIsochronousTransfer;
+        let iso = &mut (*urb_ptr).__bindgen_anon_1.UrbIsochronousTransfer;
         iso.Hdr.Length = iso_urb_size(packets);
         iso.Hdr.Function = urb::FUNCTION_ISOCH_TRANSFER;
         iso.Hdr.Status = 0;
@@ -555,7 +578,7 @@ fn submit(
     };
     if !status::succeeded(st) {
         free_partial(partial);
-        return Err(st);
+        return Err(status::not_sent(st, ctx.is_gone()));
     }
     // SAFETY: request ours, not sent yet.
     let rctx = unsafe { request_context(request) };
@@ -575,17 +598,9 @@ fn submit(
         timeout_ms: 0,
     };
     transfer::set_completion(request, completed);
-    // SAFETY: pipe live as above.
-    let target = unsafe { call_unsafe_wdf_function_binding!(WdfUsbTargetPipeGetIoTarget, s.pipe) };
-    // SAFETY: as in transfer::send (no options: isochronous transfers end
-    // by completion, abort or cancel).
-    let sent = unsafe { call_unsafe_wdf_function_binding!(WdfRequestSend, request, target, null_mut()) };
-    if sent == 0 {
-        free_partial(partial);
-        // SAFETY: not sent: still ours.
-        return Err(unsafe { call_unsafe_wdf_function_binding!(WdfRequestGetStatus, request) });
-    }
-    Ok(())
+    // No WDF timeout: isochronous transfers end by completion, abort or
+    // cancel. The pipe is live as above.
+    transfer::send(ctx, request, wdf::pipe_target(s.pipe), 0).inspect_err(|_| free_partial(partial))
 }
 
 /// Completion of isochronous transfers (any IRQL up to DISPATCH_LEVEL)
@@ -605,7 +620,7 @@ unsafe extern "C" fn completed(
     let nt = unsafe { call_unsafe_wdf_function_binding!(WdfRequestGetStatus, request) };
     // SAFETY: the slot's URB (its memory referenced by this transfer); the
     // USB stack is done with it.
-    let usbd = unsafe { (*rctx.urb).UrbIsochronousTransfer.Hdr.Status };
+    let usbd = unsafe { (*rctx.urb).__bindgen_anon_1.UrbIsochronousTransfer.Hdr.Status };
     let st = transfer::finish_status(ctx, rctx, nt, usbd);
 
     let mut information = 0;

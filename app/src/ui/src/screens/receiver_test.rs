@@ -395,6 +395,7 @@ impl ReceiverTest {
                         lhdcv5_low_latency: None,
                         aptxad_source_timed: None,
                         codec_fallback: None,
+                        volume_sync: None,
                     },
                     cx,
                 )

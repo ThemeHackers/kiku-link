@@ -14,6 +14,23 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, GetProcessTimes};
 use windows::core::{s, w};
 
+/// Microseconds on the performance counter: steady (time sync never sets or
+/// slews it) and the same in every process of this PC until it restarts
+pub fn steady_us() -> u64 {
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    static FREQUENCY: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    let frequency = *FREQUENCY.get_or_init(|| {
+        let mut f = 0i64;
+        // SAFETY: a valid out pointer; never fails on Windows XP and later
+        let _ = unsafe { QueryPerformanceFrequency(&mut f) };
+        f.max(1)
+    });
+    let mut count = 0i64;
+    // SAFETY: a valid out pointer; never fails on Windows XP and later
+    let _ = unsafe { QueryPerformanceCounter(&mut count) };
+    (count.max(0) as u128 * 1_000_000 / frequency as u128) as u64
+}
+
 fn filetime(t: FILETIME) -> Duration {
     // 100 ns units
     Duration::from_nanos((((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64) * 100)

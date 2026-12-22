@@ -194,12 +194,17 @@ pub fn diagnose_start(failure: Option<&OpenFailure>, adapters: &[Listed]) -> Opt
             Some(msg("error.driver_package_missing"))
         }
         OpenFailure::LinkUnavailable { reason: Unavailable::Unknown(_), .. } => Some(msg("error.own_driver_unknown")),
+        // A core that is not the service (a user's process): the driver's
+        // devices let only the service in
+        OpenFailure::LinkUnavailable { reason: Unavailable::NeedsService, .. } => {
+            Some(msg("error.own_driver_needs_service"))
+        }
         OpenFailure::DriverMismatch { .. } => Some(msg("error.own_driver_version")),
     }
 }
 
 /// Every message these rules give
-pub const KEYS: [&str; 17] = [
+pub const KEYS: [&str; 18] = [
     "error.adapter_wrong_node",
     "error.adapter_generated_package",
     "error.adapter_disabled",
@@ -216,6 +221,7 @@ pub const KEYS: [&str; 17] = [
     "error.own_driver_bound_off",
     "error.driver_package_missing",
     "error.own_driver_unknown",
+    "error.own_driver_needs_service",
     "error.own_driver_version",
 ];
 
@@ -416,6 +422,14 @@ mod tests {
             reason: hci_transport::usb_link::Unavailable::Unknown("error 5".into()),
         };
         assert_eq!(diagnosed(unknown, &ok).as_deref(), Some("error.own_driver_unknown"));
+        // A core outside the service: the service, not "in use"
+        let needs_service = OpenFailure::LinkUnavailable {
+            method: hci_transport::LinkMethod::Driver,
+            reason: hci_transport::usb_link::Unavailable::NeedsService,
+        };
+        assert_eq!(diagnosed(needs_service.clone(), &ok).as_deref(), Some("error.own_driver_needs_service"));
+        assert!(failure_summary(&needs_service).starts_with("link method Driver not available: this process may not"));
+        assert_eq!(init_error_code(&msg("error.own_driver_needs_service")), "adapter.init_failed");
         assert_eq!(
             failure_summary(&unavailable),
             "link method Driver not available: the BlueCaster driver is not installed"

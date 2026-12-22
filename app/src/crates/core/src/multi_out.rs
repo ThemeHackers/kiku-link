@@ -271,6 +271,19 @@ impl Pair {
 /// encode thread
 static PRIMARY_PICK: std::sync::LazyLock<PickHandle> = std::sync::LazyLock::new(PickHandle::default);
 
+/// Classic surround's rear as one stereo device on this adapter: the
+/// output it plays from (the whole capture through the mixer's rear)
+static CLASSIC_REAR: Mutex<Option<[u8; 6]>> = Mutex::new(None);
+
+/// The output that plays classic surround's rear here (none: no such)
+pub fn set_classic_rear(addr: Option<[u8; 6]>) {
+    *CLASSIC_REAR.lock().unwrap_or_else(|e| e.into_inner()) = addr;
+}
+
+fn classic_rear(addr: [u8; 6]) -> bool {
+    *CLASSIC_REAR.lock().unwrap_or_else(|e| e.into_inner()) == Some(addr)
+}
+
 /// The stream's own headphones' [`Pick`] for their encode thread
 pub(crate) fn primary_pick() -> PickHandle {
     PRIMARY_PICK.clone()
@@ -671,8 +684,9 @@ fn run(a: &Attached, addr: [u8; 6], status: &Mutex<OutputStatus>, offset: &Arc<A
     let mut budget = (Budget::Modest, None);
     while !stopped() {
         set_phase(a, status, |s| s.phase = OutputPhase::Connecting);
-        // A TWS pair's second: its AVRCP kept (volume, buttons)
-        let control = status.lock().is_ok_and(|s| s.tws.is_some());
+        // A TWS pair's second, classic surround's rear: its AVRCP kept
+        // (volume, buttons)
+        let control = status.lock().is_ok_and(|s| s.tws.is_some() || classic_rear(s.addr));
         let out = match a.host.output_connect(addr, control) {
             Ok(o) => o,
             Err(f) => {
@@ -817,6 +831,13 @@ fn play(
     // A TWS pair plays as one device: the stream's EQ, crossfeed, Swap L/R
     // and mute for both (followed while it plays)
     let paired = status.lock().is_ok_and(|s| s.tws.is_some());
+    // Classic surround's rear here: as a pair's second, the mixer's rear
+    // lanes in stereo
+    let rear = status.lock().is_ok_and(|s| classic_rear(s.addr));
+    if rear {
+        pick_now = Pick::Stereo;
+    }
+    let paired = paired || rear;
     // Silent at its own volume 0, as the stream's at theirs (issue #86)
     let zero = Arc::new(AtomicBool::new(false));
     let mute: Option<Box<dyn Fn() -> bool + Send>> = paired.then(|| {
@@ -826,10 +847,12 @@ fn play(
     });
     // A pair's second gets the whole capture and the stream's matrix
     let input_channels = if paired { a.capture_channels } else { channels };
-    let mix = if paired { crate::matrix_mix::tws_for_stream(&crate::paths::config_dir()) } else { None };
+    let mix = if paired { crate::matrix_mix::a2dp_mix(&crate::paths::config_dir()).map(|(h, _)| h) } else { None };
+    let mix = if rear { mix.map(|h| h.with_part(pipeline::mix::StereoPart::PairRear)) } else { mix };
     if paired {
         tracing::info!(
-            "more headphones: output {n} (TWS pair): {input_channels} capture channel(s), matrix {}",
+            "more headphones: output {n} ({}): {input_channels} capture channel(s), matrix {}",
+            if rear { "classic surround's rear" } else { "TWS pair" },
             if mix.is_some() { "on" } else { "off" }
         );
     }
@@ -888,10 +911,13 @@ fn play(
             end = End::Restart;
             break;
         }
+        // Its volume known; a pair's second follows the stream's (the
+        // rear, no pair, keeps its own)
         if paired {
             follow_volumes(a, slot, status, &link, &mut seen);
         }
         if let Ok(p) = status.lock().map(|s| s.pick)
+            && !rear
             && p != pick_now
         {
             pick_now = p;

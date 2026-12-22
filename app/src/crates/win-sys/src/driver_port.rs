@@ -96,6 +96,14 @@ pub fn service_installed(name: &str) -> Option<bool> {
     }
 }
 
+/// Interrupt time in 100 ns units, precise (QueryInterruptTimePrecise): the
+/// clock of the driver's read completion times (driver_proto::PIPE_READ_TIME,
+/// KeQueryInterruptTimePrecise in the driver)
+pub fn interrupt_time_precise() -> u64 {
+    // SAFETY: no arguments; reads the system's interrupt time.
+    unsafe { windows::Win32::System::WindowsProgramming::QueryInterruptTimePrecise() }
+}
+
 struct FileHandle(HANDLE);
 
 // SAFETY: a file handle may be used from any thread; DeviceIoControl,
@@ -318,6 +326,15 @@ mod tests {
         assert_eq!(v, vec![1, 2, 3]);
         assert!(b.ptr_or_none().is_none());
         assert!(b.take().is_empty());
+    }
+
+    #[test]
+    fn interrupt_time_runs_forward_in_100_ns_steps() {
+        let a = interrupt_time_precise();
+        std::thread::sleep(Duration::from_millis(20));
+        let b = interrupt_time_precise();
+        // 20 ms or more, and not wildly more (a busy machine may oversleep)
+        assert!(b - a >= 190_000 && b - a < 50_000_000, "{a} -> {b}");
     }
 
     #[test]

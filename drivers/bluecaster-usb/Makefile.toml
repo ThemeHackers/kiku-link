@@ -1,10 +1,9 @@
-# cargo-make flow of the windows-drivers-rs samples: builds the .sys, runs
-# stampinf on bluecasterusb.inx, InfVerif, and makes and test-signs the
-# catalog into target/<profile>/bluecasterusb_package.
-#
-# UNVERIFIED: the samples move from cargo-make to `cargo wdk build`
-# (cargo-wdk); use whichever the windows-drivers-rs version in Cargo.toml
-# documents.
+# The older cargo-make flow of windows-drivers-rs (`cargo wdk build` is the
+# one README.md describes). It builds the same package into
+# target/<profile>/bluecasterusb_package, but needs the right to create
+# symbolic links (Developer Mode or an elevated shell), and its scripts can
+# hit the 260-character path limit of link.exe. Keep the wdk-build version
+# equal to the one in Cargo.toml.
 extend = "target/rust-driver-makefile.toml"
 
 [config]
@@ -12,7 +11,7 @@ load_script = '''
 #!@rust
 //! ```cargo
 //! [dependencies]
-//! wdk-build = "0.4.0"
+//! wdk-build = "0.6.0"
 //! ```
 #![allow(unused_doc_comments)]
 

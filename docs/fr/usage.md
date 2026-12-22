@@ -596,6 +596,7 @@ Pendant la diffusion, le curseur **Volume** de l'Accueil et du volet de la zone 
 
 - Le curseur nécessite que le casque prenne en charge le volume absolu AVRCP. Sinon, il reste désactivé.
 - Au volume 0, BlueCaster envoie du silence, car de nombreux casques jouent encore faiblement à leur volume le plus bas.
+- Tournez la molette de la souris sur le curseur pour régler le volume par pas de 2 %.
 - Le curseur suit les boutons de volume et les commandes tactiles du casque.
 - Le volume de chaque appareil est enregistré et rétabli à la connexion de l'appareil.
 

@@ -714,7 +714,7 @@ impl Developer {
         let shown = self.shown_tool(cx);
         let label = |tool: Tool| match tool {
             Tool::Hid => t("ui.dev.peripherals_tab"),
-            Tool::Auracast => t("ui.dev.auracast"),
+            Tool::Auracast => t("ui.dev.speakers_tool"),
             Tool::Tws => t("ui.dev.tws"),
             Tool::Receiver => t("receiver.title"),
             Tool::Chip => t("ui.dev.chip"),
@@ -1342,6 +1342,13 @@ fn override_sections(snap: &Snapshot) -> Vec<Section> {
                     |s, v| s.dev_overrides.silence_behind = v,
                 ),
                 switch(
+                    "dev-low-latency-capture",
+                    "ui.dev.low_latency_capture",
+                    Some("ui.dev.low_latency_capture_hint"),
+                    |s| s.dev_overrides.low_latency_capture,
+                    |s, v| s.dev_overrides.low_latency_capture = v,
+                ),
+                switch(
                     "dev-encode-at-send",
                     "ui.dev.encode_at_send",
                     Some("ui.dev.encode_at_send_hint"),
@@ -1534,7 +1541,18 @@ fn adapter_sections() -> Vec<Section> {
             "bluetooth",
             Place::Adapter,
             "ui.dev.group_bluetooth",
-            adapter_switches().into_iter().map(|f| Row::Switch(f, enabled)).collect(),
+            adapter_switches()
+                .into_iter()
+                .map(|f| Row::Switch(f, enabled))
+                // On unless turned off: saved as usb_priority_completions_off
+                .chain([switch(
+                    "dev-usb-priority-completions",
+                    "ui.dev.usb_priority_completions",
+                    Some("ui.dev.usb_priority_completions_hint"),
+                    |s| !s.dev_debug.usb_priority_completions_off,
+                    |s, v| s.dev_debug.usb_priority_completions_off = !v,
+                )])
+                .collect(),
         ),
         Section::keyed(
             "mtk",

@@ -491,6 +491,11 @@ pub const LOG_DAY_CAP_MB: u32 = 100;
 pub struct DevDebug {
     /// ISO stays on the bulk pipe, not the interrupt interface
     pub mtk_iso_bulk: bool,
+    /// WinUSB adapters: completions on Windows' default thread pool, not on
+    /// the private pool of audio-priority threads
+    /// (hci_transport::usb_link::winusb::set_completion_pool). Applied in
+    /// developer mode only; read when the adapter opens next
+    pub usb_priority_completions_off: bool,
     /// Outgoing ISO packets zero-padded to this length; 0: the default
     /// (hci_transport::iso_intr::DEFAULT_PAD)
     pub mtk_iso_pad: u16,

@@ -511,7 +511,7 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
     if let TransportConfig::Usb(sel) = &mut config.transport {
         sel.link = link;
         if link == LinkMethod::Driver {
-            tracing::info!("adapter: opened through BlueCaster's own driver");
+            tracing::info!("adapter: opening through BlueCaster's own driver");
             // The own driver runs only adapters BlueCaster bound to it:
             // each is an adapter, whatever class its interface 0 names
             for a in &winusb {
@@ -523,7 +523,7 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
         }
     }
     tracing::debug!(
-        "adapter: {} present, {} on WinUSB, chip setting pid {:04X} stem {:?} (auto {auto})",
+        "adapter: {} present, {} on the {link:?} link, chip setting pid {:04X} stem {:?} (auto {auto})",
         present.len(),
         winusb.len(),
         settings.bt_chip_pid,

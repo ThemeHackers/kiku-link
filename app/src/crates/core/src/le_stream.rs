@@ -313,6 +313,7 @@ impl LeAudioPath {
             fill_silence: !test_tone,
             raw: false,
             silence_behind: codec::dev::overrides().silence_behind,
+            low_latency: codec::dev::overrides().low_latency_capture,
         };
         let capture = Capture::open(&LeAudioPath::capture_source(source)?, &options).map_err(|e| e.to_string())?;
         let format = capture.format();

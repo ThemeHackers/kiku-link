@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::{
-    AppContext as _, AsyncWindowContext, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    AppContext as _, AsyncWindowContext, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
 use ipc::{Method, MixerApp};
 use ui_model::i18n::t;
@@ -196,7 +196,16 @@ impl Render for MixerList {
                             .accessibility_label(SharedString::from(format!("{name}: {label}")))
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(&key, cx))),
                         )
-                        .child(Slider::new(&r.slider).flex_1().accessibility_label(name.clone()))
+                        .child({
+                            let slider = r.slider.clone();
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .on_scroll(move |ev, window, cx| {
+                                    ui::wheel::scroll_slider(&slider, false, ev, window, cx);
+                                })
+                                .child(Slider::new(&r.slider).accessibility_label(name.clone()))
+                        })
                         .child(div().min_w(px(48.)).text_right().text_color(p.text).child(format!("{shown}%"))),
                 )
         }))

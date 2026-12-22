@@ -117,6 +117,7 @@ Ces réglages se trouvent dans l’onglet **Développeur** de la page **Adaptate
 - **Mode combiné pour éviter les canaux Wi-Fi** (voir [Combiné](#afh-blend)).
 - **Utiliser le firmware du pilote de l'adaptateur pour les puces Realtek autres que RTL8761B**.
 - **Afficher les appareils qui ne sont pas des adaptateurs Bluetooth** : pour un adaptateur absent de la liste **Adaptateur**.
+- **Recevoir les fins de transfert USB sur des threads à priorité audio** : activé par défaut. Pour les adaptateurs sous WinUSB, la latence reste faible quand le PC est très sollicité. Désactivez-le pour utiliser le pool de threads par défaut de Windows. Le changement s'applique au prochain démarrage de l'adaptateur. Sans le mode développeur, ce réglage est toujours activé.
 - **MediaTek LE Audio** : des expériences pour les adaptateurs MediaTek.
 
 ### Journalisation {#developer-logging}

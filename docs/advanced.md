@@ -118,6 +118,7 @@ These settings are on the **Developer** tab of the **Adapters** page.
 - **Blend mode for avoiding Wi-Fi channels** (see [Blend](#afh-blend)).
 - **Use firmware from the adapter's driver for Realtek chips other than RTL8761B**.
 - **Show devices that are not Bluetooth adapters**: for an adapter that is missing from the **Adapters** list.
+- **Receive USB completions on audio-priority threads**: on by default. For adapters that use WinUSB, this keeps audio delay low when the PC is busy. Turn it off to use Windows' default thread pool. The change takes effect the next time the adapter starts. While developer mode is off, this is always on.
 - **MediaTek LE Audio**: experiments for MediaTek adapters.
 
 ### Logging {#developer-logging}

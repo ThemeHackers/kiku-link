@@ -596,6 +596,7 @@ Durante a transmissão, o controle deslizante **Volume** na tela Início e na ja
 
 - O controle deslizante requer o volume absoluto do AVRCP nos fones. Sem ele, o controle fica desativado.
 - No volume 0, o BlueCaster envia silêncio, porque muitos fones ainda tocam baixinho no volume mínimo.
+- Gire a roda do mouse sobre o controle deslizante para mudar o volume de 2% em 2%.
 - O controle deslizante acompanha os botões de volume e os controles por toque dos próprios fones.
 - O volume de cada dispositivo é salvo e restaurado quando o dispositivo se conecta.
 

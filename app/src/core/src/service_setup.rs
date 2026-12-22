@@ -91,9 +91,12 @@ pub const EXIT_WRONG_FOLDER: i32 = 25;
 /// from the program's folder at run time: strings are built in, firmware,
 /// the VB-CABLE pack and the logs live in the data folders.
 pub const SERVICE_PROGRAMS: &[&str] = &[win_sys::service_files::CORE_EXE, win_sys::service_files::DRIVER_EXE];
-/// Folders copied with everything in them: the licences that go with the
-/// programs (data: compared, not signed)
-pub const SERVICE_DIRS: &[&str] = &["licenses"];
+/// Folders copied with everything in them (data: compared, not signed):
+/// the licences that go with the programs, and BlueCaster driver's package
+/// (`driver`, developer mode). The driver helper looks for the package
+/// beside itself, and in service mode the agent runs the helper of this
+/// folder. Windows checks the package's own signature when it installs it.
+pub const SERVICE_DIRS: &[&str] = &["licenses", "driver"];
 
 /// How long a stop may take before the tool gives up
 const STOP_WAIT: Duration = Duration::from_secs(30);

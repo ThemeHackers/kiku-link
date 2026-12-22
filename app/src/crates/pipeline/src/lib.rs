@@ -13,6 +13,7 @@
 
 pub mod asha;
 pub mod channels;
+pub mod clicks;
 pub mod convert;
 pub mod crossfeed;
 pub mod eq;
@@ -24,6 +25,7 @@ pub mod measure;
 pub mod mic_monitor;
 pub mod mix;
 pub mod packetizer;
+pub mod say;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -156,11 +158,17 @@ impl CaptureInput {
             if n == 0 {
                 break;
             }
-            if let Ok(mut chunk) = self.producer.write_chunk(n) {
+            let done = if let Ok(mut chunk) = self.producer.write_chunk(n) {
                 let (a, b) = chunk.as_mut_slices();
                 a.fill(0);
                 b.fill(0);
                 chunk.commit_all();
+                true
+            } else {
+                false
+            };
+            if done {
+                self.written(n);
             }
             left -= n;
         }
@@ -174,8 +182,16 @@ impl CaptureInput {
         a.copy_from_slice(&data[..first]);
         b.copy_from_slice(&data[first..]);
         chunk.commit_all();
+        self.written(data.len());
         self.encode_thread.unpark();
         true
+    }
+
+    /// `bytes` more written into the ring, now
+    fn written(&self, bytes: usize) {
+        let mut c = self.control.capture_clock.lock().unwrap_or_else(|e| e.into_inner());
+        c.0 += (bytes / self.frame_bytes.max(1)) as u64;
+        c.1 = clicks::now_us();
     }
 
     pub fn frame_bytes(&self) -> usize {
@@ -196,6 +212,9 @@ struct Control {
     overflows: AtomicU32,
     /// Where the stream's packets were when the encode thread stopped
     stopped_at: std::sync::Mutex<Option<packetizer::Continuation>>,
+    /// The frames written into the capture ring so far and when the last
+    /// of them came (µs, [`clicks::now_us`]): when a frame was captured
+    capture_clock: std::sync::Mutex<(u64, u64)>,
 }
 
 impl Control {
@@ -207,6 +226,7 @@ impl Control {
             reset: AtomicBool::new(false),
             overflows: AtomicU32::new(0),
             stopped_at: std::sync::Mutex::new(None),
+            capture_clock: std::sync::Mutex::new((0, 0)),
         })
     }
 
@@ -499,6 +519,8 @@ fn encode_thread(
 
     // Preallocated: one round read and converted, plus the rest of the last
     let mut read_buf = vec![0u8; round_frames * frame_bytes];
+    // Frames read from the capture ring so far (the clicks' timing)
+    let mut read_frames: u64 = 0;
     let cap = (round_frames + per_encode) * out_ch;
     let mut pcm16: Vec<i16> = if fmt == PcmFormat::I16 { Vec::with_capacity(cap) } else { Vec::new() };
     let mut pcm32: Vec<i32> = if fmt == PcmFormat::I32 { Vec::with_capacity(cap) } else { Vec::new() };
@@ -507,16 +529,21 @@ fn encode_thread(
     let mut eq = media_eq.map(|h| eq::EqProcessor::new(h, input.sample_rate, out_ch));
     // Crossfeed, for stereo only
     let mut xf = crossfeed.filter(|_| out_ch == 2).map(|h| crossfeed::CrossfeedProcessor::new(h, input.sample_rate));
-    // The matrix mixer, with two outputs
+    // The matrix mixer, with two outputs (the fronts, or of 4.0 over two
+    // streams the fronts' or the rear's)
+    let part = mix.as_ref().map_or(mix::StereoPart::Front, mix::MixHandle::stereo_part);
     let mut mixer = mix.map(|h| {
-        tracing::info!("encode thread: matrix mixer: {in_ch} ch (mask 0x{channel_mask:x}), 2 outputs");
-        mix::Mixer::new(h, in_ch, channel_mask, mix::Outputs::Front, input.sample_rate)
+        tracing::info!("encode thread: matrix mixer: {in_ch} ch (mask 0x{channel_mask:x}), 2 outputs ({part:?})");
+        mix::Mixer::new(h, in_ch, channel_mask, part.outputs(), input.sample_rate)
     });
+    let first = part.first_lane();
     let mut eq_buf =
         if eq.is_some() || xf.is_some() || mixer.is_some() { vec![0f32; round_frames * out_ch] } else { Vec::new() };
     let mut eq_was_on = false;
     let mut xf_was_on = false;
     let mut packetizer = Packetizer::new(kind, mtu, input.sample_rate);
+    // Classic surround: two streams on one adapter, full SBC packets
+    packetizer.set_fill(part != mix::StereoPart::Front);
     let mut timestamp: u32 = 0;
     if let Some(c) = from {
         tracing::debug!("encode thread: going on from timestamp {}", c.timestamp);
@@ -565,6 +592,7 @@ fn encode_thread(
             let n = ring.slots();
             if let Ok(chunk) = ring.read_chunk(n) {
                 chunk.commit_all();
+                read_frames += (n / frame_bytes.max(1)) as u64;
             }
             pcm16.clear();
             pcm32.clear();
@@ -628,6 +656,7 @@ fn encode_thread(
                     let skip = available - limit;
                     if let Ok(chunk) = ring.read_chunk(skip * frame_bytes) {
                         chunk.commit_all();
+                        read_frames += skip as u64;
                     }
                     let lost = rate.packets(skip).max(1);
                     sink.stats().queue_drops.fetch_add(lost.into(), Ordering::Relaxed);
@@ -675,11 +704,14 @@ fn encode_thread(
         }
         let frames = available.min(round_frames);
         let bytes = frames * frame_bytes;
+        // When the round's first frame was captured (the clicks')
+        let round_first = read_frames;
         if let Ok(chunk) = ring.read_chunk(bytes) {
             let (a, b) = chunk.as_slices();
             read_buf[..a.len()].copy_from_slice(a);
             read_buf[a.len()..bytes].copy_from_slice(b);
             chunk.commit_all();
+            read_frames += frames as u64;
         }
         let now_muted = mute.as_ref().is_some_and(|m| m());
         if now_muted != muted {
@@ -709,11 +741,49 @@ fn encode_thread(
         // samples are then converted as without it, whatever their format
         let mixer_now = mixer.as_mut().and_then(|m| {
             m.refresh();
-            (!(out_ch == 2 && m.transparent())).then_some(m)
+            (!(out_ch == 2 && part == mix::StereoPart::Front && m.transparent())).then_some(m)
         });
-        let stages = Stages { mixer: mixer_now, xf: xf_now, eq: eq_now };
+        let stages = Stages { mixer: mixer_now, first, xf: xf_now, eq: eq_now };
         let (from16, from32) = (pcm16.len(), pcm32.len());
         convert_round(raw, input.sample, in_ch, out_ch, fmt, stages, &mut eq_buf, &mut pcm16, &mut pcm32);
+        // Classic surround: a speaker says its channel, in place of its audio
+        if out_ch == 2 {
+            match fmt {
+                PcmFormat::I16 => say::overlay(first, frames, input.sample_rate, |f, c, v| {
+                    pcm16[from16 + f * 2 + c] = (v * 32_767.0) as i16;
+                }),
+                PcmFormat::I32 => say::overlay(first, frames, input.sample_rate, |f, c, v| {
+                    pcm32[from32 + f * 2 + c] = (f64::from(v) * 2_147_483_647.0) as i32;
+                }),
+            }
+        }
+        // Classic surround's measurement: its clicks at their capture times
+        if out_ch == 2
+            && let Some(s) = clicks::schedule_for(first)
+        {
+            let (written, at) = *control.capture_clock.lock().unwrap_or_else(|e| e.into_inner());
+            let behind = written.saturating_sub(round_first) as f64;
+            let first_us = at.saturating_sub((behind * 1e6 / f64::from(input.sample_rate.max(1))) as u64);
+            let rate = input.sample_rate;
+            match fmt {
+                PcmFormat::I16 => {
+                    let mut add = |f: usize, c: usize, v: f32| {
+                        let x = &mut pcm16[from16 + f * 2 + c];
+                        *x = x.saturating_add((v * 32_767.0) as i16);
+                    };
+                    clicks::apply_wake(rate, first_us, frames, &mut add);
+                    clicks::apply(&s, rate, first_us, frames, &mut add);
+                }
+                PcmFormat::I32 => {
+                    let mut add = |f: usize, c: usize, v: f32| {
+                        let x = &mut pcm32[from32 + f * 2 + c];
+                        *x = x.saturating_add((f64::from(v) * 2_147_483_647.0) as i32);
+                    };
+                    clicks::apply_wake(rate, first_us, frames, &mut add);
+                    clicks::apply(&s, rate, first_us, frames, &mut add);
+                }
+            }
+        }
         // Left and right swapped: the frames this round appended
         if swap.as_ref().is_some_and(|h| h.get().swap) {
             pcm16[from16..].as_chunks_mut::<2>().0.iter_mut().for_each(|f| f.swap(0, 1));
@@ -802,6 +872,8 @@ fn encode_thread(
 /// optional)
 struct Stages<'a> {
     mixer: Option<&'a mut mix::Mixer>,
+    /// The first of the mixer's two lanes the stream takes
+    first: usize,
     xf: Option<&'a mut crossfeed::CrossfeedProcessor>,
     eq: Option<&'a mut eq::EqProcessor>,
 }
@@ -822,7 +894,7 @@ fn convert_round(
     pcm16: &mut Vec<i16>,
     pcm32: &mut Vec<i32>,
 ) {
-    let Stages { mut mixer, xf, eq } = stages;
+    let Stages { mut mixer, first, xf, eq } = stages;
     if mixer.is_none() && xf.is_none() && eq.is_none() {
         match fmt {
             PcmFormat::I16 => convert::append_i16(raw, sample, in_ch, out_ch, pcm16),
@@ -843,9 +915,9 @@ fn convert_round(
                 }
                 let s = m.apply(&ch[..used]);
                 if out_ch == 2 {
-                    out.copy_from_slice(&s[..2]);
+                    out.copy_from_slice(&s[first..first + 2]);
                 } else {
-                    out[0] = 0.5 * (s[0] + s[1]);
+                    out[0] = 0.5 * (s[first] + s[first + 1]);
                 }
             }
         }
@@ -857,15 +929,21 @@ fn convert_round(
     if let Some(eq) = eq {
         eq.process(buf);
     }
-    // The mixer's stereo width, delays and polarity, after the EQ as on LE
+    // The outputs' own equalizers (the rear's of 4.0), then the mixer's
+    // stereo width, delays and polarity, after the EQ as on LE
     if let Some(m) = mixer {
+        if m.eq_active() {
+            m.eq_lanes(buf, out_ch, first);
+        }
         for out in buf.chunks_exact_mut(out_ch) {
-            let mut all = [out[0], out[out_ch - 1], 0.0, 0.0, 0.0, 0.0];
+            let mut all = [0.0; le::LANES];
+            all[first] = out[0];
+            all[first + 1] = out[out_ch - 1];
             m.post(&mut all);
             if out_ch == 2 {
-                out.copy_from_slice(&all[..2]);
+                out.copy_from_slice(&all[first..first + 2]);
             } else {
-                out[0] = 0.5 * (all[0] + all[1]);
+                out[0] = 0.5 * (all[first] + all[first + 1]);
             }
         }
     }
@@ -1526,6 +1604,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Classic surround: of a 4.0 source the front stream takes the fronts
+    /// and the rear stream the rear, nothing of the other
+    #[test]
+    fn a_stereo_stream_takes_its_half_of_four() {
+        let input = InputFormat { sample_rate: 48_000, channels: 4, sample: SampleType::F32 };
+        let mut rear_only = Vec::new();
+        for n in 0..4800 {
+            let x = ((n as f64 * 0.0613).sin() * 0.5) as f32;
+            for c in 0..4 {
+                rear_only.extend_from_slice(&(if c >= 2 { x } else { 0.0 }).to_le_bytes());
+            }
+        }
+        let peak = |out: &[i64], c: usize| out.as_chunks::<2>().0.iter().map(|f| f[c].abs()).max().unwrap();
+        let with = |part| {
+            let h = mix::MixHandle::default();
+            h.set_stereo_part(part);
+            encoded_mixed(&rear_only, input, PcmFormat::I16, None, None, Some(h))
+        };
+        let front = with(mix::StereoPart::PairFront);
+        assert_eq!((peak(&front, 0), peak(&front, 1)), (0, 0));
+        let rear = with(mix::StereoPart::PairRear);
+        assert!(peak(&rear, 0) > 10_000 && peak(&rear, 1) > 10_000, "{} {}", peak(&rear, 0), peak(&rear, 1));
     }
 
     /// The matrix mixer at its defaults leaves stereo bit for bit as

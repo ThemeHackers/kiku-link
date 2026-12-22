@@ -7,7 +7,8 @@
 //! LHDC V5 the frame count shifted left by 2 and a sequence number; the
 //! others none. LDAC, Opus and AAC send each encoder output as a packet of its
 //! own. FastStream packets are always three padded SBC frames (PipeWire), so
-//! a round does not flush a partly filled one ([`Packetizer::end_round`]).
+//! a round does not flush a partly filled one ([`Packetizer::end_round`]),
+//! nor does an SBC one told to fill its packets ([`Packetizer::set_fill`]).
 //! aptX Adaptive's encoder outputs whole media packets, its own RTP header
 //! included: each goes out as is. SSC has no media payload header either: its
 //! encoder outputs whole payloads of one or two frames, and its RTP timestamp
@@ -57,6 +58,10 @@ pub struct Packetizer {
     lhdc_seq: u8,
     /// SSC: packets sent in this stream, the RTP timestamp of the last
     ssc_packets: u32,
+    /// SBC: packets go out full, not at each round's end
+    fill: bool,
+    /// The last encoder output's size and frames (what the next one takes)
+    last_output: (usize, u32),
 }
 
 /// Codec data that fits one media payload of `mtu` bytes (RTP header
@@ -107,7 +112,21 @@ impl Packetizer {
             first_ts: 0,
             lhdc_seq: 0,
             ssc_packets: 0,
+            fill: false,
+            last_output: (0, 0),
         }
+    }
+
+    /// SBC: each packet as full as the payload takes rather than sent at
+    /// each round's end. Fewer, larger packets: a link whose largest packet
+    /// is a 2-DH5 (no 3 Mbps EDR) carries two streams at once only so; a
+    /// round's small packet of ~370 bytes takes a 2-DH5's air time anyway.
+    pub fn set_fill(&mut self, fill: bool) {
+        let fill = fill && matches!(self.kind, CodecKind::Sbc | CodecKind::SbcXq);
+        if fill != self.fill {
+            tracing::debug!("packetizer: {} packets", if fill { "full" } else { "per round" });
+        }
+        self.fill = fill;
     }
 
     /// Where this packetizer's packets are, with `timestamp` the next
@@ -148,6 +167,7 @@ impl Packetizer {
         if self.frames == 0 && self.raw_len() == 0 {
             self.first_ts = timestamp;
         }
+        self.last_output = (data.len(), frames);
         let at = self.packet.len as usize;
         if at + data.len() <= MAX_MEDIA_PACKET_SIZE {
             self.packet.data[at..at + data.len()].copy_from_slice(data);
@@ -171,6 +191,11 @@ impl Packetizer {
     /// sent (0 or 1)
     pub fn end_round(&mut self, send: &mut dyn FnMut(&MediaPacket)) -> u32 {
         if self.kind == CodecKind::FastStream && self.raw_len() < self.max_raw {
+            return 0;
+        }
+        // Room for another output like the last: it waits for it
+        let (bytes, frames) = self.last_output;
+        if self.fill && self.raw_len() + bytes <= self.max_raw && self.frames + frames <= 15 {
             return 0;
         }
         self.flush(send)
@@ -238,6 +263,33 @@ mod tests {
         assert_eq!(out[0].0.len(), 1 + 5 * 119);
         assert_eq!(out[1].1, 5 * 128);
         assert_eq!(out[2].0[0], 2);
+    }
+
+    #[test]
+    fn full_packets_wait_past_the_rounds_end() {
+        // Rounds of three 119-byte frames, mtu 667: per round, a packet of
+        // three; filled, packets of five
+        let frame = [0x9Cu8; 119];
+        let sizes = |fill: bool| {
+            let mut p = Packetizer::new(CodecKind::Sbc, 667, 48000);
+            p.set_fill(fill);
+            let mut out = Vec::new();
+            let mut ts = 0;
+            for _ in 0..10 {
+                for _ in 0..3 {
+                    p.push(&frame, 1, ts, &mut |pk| out.push(pk.payload()[0]));
+                    ts += 128;
+                }
+                p.end_round(&mut |pk| out.push(pk.payload()[0]));
+            }
+            out
+        };
+        assert_eq!(sizes(false), vec![3; 10]);
+        assert_eq!(sizes(true), vec![5; 6]);
+        // Other codecs are not held
+        let mut p = Packetizer::new(CodecKind::Aac, 667, 48000);
+        p.set_fill(true);
+        assert!(!p.fill);
     }
 
     #[test]

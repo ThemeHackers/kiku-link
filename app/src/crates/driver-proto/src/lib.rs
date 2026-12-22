@@ -62,7 +62,7 @@
 //! | `LinkInterface::isoch_pipes` | [`ioctl::QUERY_PIPES`] | any alternate setting |
 //! | `LinkInterface::isoch_in` | [`ioctl::ISOCH_REGISTER`] | ends with [`ioctl::ISOCH_UNREGISTER`] |
 //! | `LinkInterface::isoch_out` | [`ioctl::ISOCH_REGISTER`] | ends with [`ioctl::ISOCH_UNREGISTER`] |
-//! | `LinkPipe::submit` (IN) | [`ioctl::READ_PIPE`] | one overlapped IOCTL per transfer |
+//! | `LinkPipe::submit` (IN) | [`ioctl::READ_PIPE`] | one overlapped IOCTL per transfer; [`PIPE_READ_TIME`] adds the completion time |
 //! | `LinkPipe::submit` (OUT) | [`ioctl::WRITE_PIPE`] | |
 //! | `LinkPipe::cancel_all` | [`ioctl::ABORT_PIPE`] (+ CancelIoEx) | |
 //! | `LinkPipe::wait_next_complete`, `poll_next_complete`, `pending` | (overlapped completion) | |
@@ -138,8 +138,8 @@ impl core::fmt::Display for Guid {
 pub const MAGIC: u32 = u32::from_le_bytes(*b"BCUD");
 /// Changes when a layout or a meaning changes: app and driver must agree
 pub const PROTOCOL_MAJOR: u16 = 1;
-/// Grows when IOCTLs or capability bits are added
-pub const PROTOCOL_MINOR: u16 = 0;
+/// Grows when IOCTLs or capability bits are added (1: [`CAP_READ_TIME`])
+pub const PROTOCOL_MINOR: u16 = 1;
 /// The oldest minor version of [`PROTOCOL_MAJOR`] this app works with
 pub const MIN_DRIVER_MINOR: u16 = 0;
 
@@ -150,10 +150,13 @@ pub const CAP_ISOCH: u64 = 1 << 0;
 pub const CAP_CONTROL_RAW: u64 = 1 << 1;
 /// [`ioctl::CYCLE_PORT`]
 pub const CAP_CYCLE_PORT: u64 = 1 << 2;
+/// [`PIPE_READ_TIME`] on [`ioctl::READ_PIPE`] (protocol 1.1). Optional: the
+/// app only measures how late reads are picked up with it
+pub const CAP_READ_TIME: u64 = 1 << 3;
 /// What this app needs: everything the WinUSB link does
 pub const REQUIRED_CAPABILITIES: u64 = CAP_ISOCH | CAP_CONTROL_RAW;
 /// Everything a driver of this protocol version offers
-pub const ALL_CAPABILITIES: u64 = CAP_ISOCH | CAP_CONTROL_RAW | CAP_CYCLE_PORT;
+pub const ALL_CAPABILITIES: u64 = CAP_ISOCH | CAP_CONTROL_RAW | CAP_CYCLE_PORT | CAP_READ_TIME;
 
 /// Why the app refuses a driver
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,6 +328,22 @@ pub const CONTROL_RAW: u32 = 1 << 0;
 /// [`IsochTransfer::flags`]: start right after the stream's previous
 /// transfer; without it, as soon as possible (WinUSB's ContinueStream)
 pub const ISOCH_CONTINUE: u32 = 1 << 0;
+/// [`PipeRequest::flags`] of a read ([`CAP_READ_TIME`]): the last
+/// [`READ_TIME_LEN`] bytes of the data buffer are not read into. When the
+/// transfer completes, the driver writes there the interrupt time
+/// (KeQueryInterruptTimePrecise, 100 ns units, little-endian) at which it
+/// did, the clock QueryInterruptTimePrecise reads in the app. The bytes
+/// returned count the data only.
+pub const PIPE_READ_TIME: u32 = 1 << 0;
+/// The completion time a [`PIPE_READ_TIME`] read ends with
+pub const READ_TIME_LEN: usize = 8;
+
+/// The completion time at the end of a [`PIPE_READ_TIME`] read's buffer
+/// (`buffer` whole, as long as it was sent); None if it is too short
+pub fn read_time(buffer: &[u8]) -> Option<u64> {
+    let at = buffer.len().checked_sub(READ_TIME_LEN)?;
+    Some(u64_at(buffer, at))
+}
 
 // ---- Speeds ----
 
@@ -650,7 +669,7 @@ pub struct PipeRequest {
     /// bEndpointAddress
     pub pipe: u8,
     pub reserved: [u8; 3],
-    /// None defined: 0
+    /// [`PIPE_READ_TIME`] (reads, protocol 1.1) or 0
     pub flags: u32,
     /// 0: none (the transfer waits until it completes or is cancelled)
     pub timeout_ms: u32,
@@ -1023,6 +1042,21 @@ mod tests {
         let other = VersionInfo { magic: 0, ..ok };
         assert_eq!(other.compatible(), Err(Mismatch::NotOurs));
         assert!(format!("{}", Mismatch::Major { driver: 2, app: 1 }).contains("protocol 2"));
+        // A 1.0 driver (before CAP_READ_TIME) is still taken: the read time
+        // is optional
+        let v1_0 = VersionInfo { protocol_minor: 0, capabilities: CAP_ISOCH | CAP_CONTROL_RAW | CAP_CYCLE_PORT, ..ok };
+        assert_eq!(v1_0.compatible(), Ok(()));
+        assert_eq!(REQUIRED_CAPABILITIES & CAP_READ_TIME, 0);
+        assert_ne!(ALL_CAPABILITIES & CAP_READ_TIME, 0);
+    }
+
+    #[test]
+    fn read_time_is_the_buffers_last_eight_bytes() {
+        let mut b = [0u8; 20];
+        b[12..].copy_from_slice(&0x0102_0304_0506_0708u64.to_le_bytes());
+        assert_eq!(read_time(&b), Some(0x0102_0304_0506_0708));
+        assert_eq!(read_time(&b[..7]), None);
+        assert_eq!(read_time(&[0; 8]), Some(0));
     }
 
     #[test]

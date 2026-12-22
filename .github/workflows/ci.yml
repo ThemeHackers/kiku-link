@@ -1,5 +1,6 @@
 # BlueCaster: checks on every pull request and push, the emulator end-to-end
-# test on pushes to develop-v2.x, develop-v3.x and main, nightly and on demand.
+# test on pushes to develop-v2.x, develop-v3.x and main, nightly and on demand,
+# and a short emulator set on pull requests.
 name: ci
 
 on:
@@ -89,7 +90,7 @@ jobs:
       - name: No unsafe outside the FFI crates
         shell: pwsh
         run: |
-          # nusb: vendored 0.2.8 (third-party USB crate, one accessor added)
+          # nusb: vendored 0.2.8 (third-party USB crate, BlueCaster's changes in its SOURCE.txt)
           # gpui-pre-windows: vendored 0.3.14 (GPUI's Windows backend, resize on restore)
           # accesskit-windows: vendored 0.34.0 (UI Automation provider, catches panics)
           $allowed = 'btstack-sys','ldac-sys','openaptx-sys','fdkaac-sys','lhdcv5-sys','opus-sys','ssc-sys','lc3-sys','win-sys','nusb','gpui-pre-windows','accesskit-windows'
@@ -139,6 +140,58 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/check_lang.py
 
+  # A few cases on every pull request, so a change that breaks the basic
+  # stream, the session agent or the voice link fails at the PR, not after
+  # the merge. The full set runs in the next job
+  emulator-pr:
+    name: Emulator short set
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The cache the full job saves after a merge; a PR only reads it
+          shared-key: emulator
+          add-job-id-key: false
+          save-if: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Bumble environment
+        run: python tools/emu/setup_env.py
+      - name: bluecaster_decode (decoder tool)
+        run: |
+          cmake -S tools/a2dp_decode -B build/a2dp_decode -A x64
+          cmake --build build/a2dp_decode --config Release
+      - name: bluecaster-core.exe
+        run: cargo build --release --locked -p bluecaster-core-exe
+      - name: run_test.py --codecs
+        run: >
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
+          --codecs sbc aac sbc-agent sbc-agent-killed
+          --bluecaster target/release/bluecaster-core.exe
+          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
+          --out emu-out
+      - name: run_test.py --voice
+        if: ${{ !cancelled() }}
+        run: >
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
+          --voice msbc cvsd-agent-killed msbc-agent
+          --bluecaster target/release/bluecaster-core.exe
+          --out emu-out-voice
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: emu-out
+          path: |
+            emu-out
+            emu-out-*
+
   emulator:
     name: Emulator end to end
     if: github.event_name != 'pull_request'
@@ -151,6 +204,10 @@ jobs:
       - name: Rust
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Also read by the short set on pull requests
+          shared-key: emulator
+          add-job-id-key: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"

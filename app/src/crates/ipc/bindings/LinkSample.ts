@@ -120,6 +120,12 @@ capture_discontinuities?: number | null,
  */
 capture_lost?: number | null, 
 /**
+ * The audio one captured packet holds (ms): what the capture adds to
+ * the latency at most. None while no capture runs or the source does
+ * not tell
+ */
+capture_period_ms?: number | null, 
+/**
  * The channels the link hops over: 10 bytes, bit n = Bluetooth
  * channel n (2402 + n MHz). Null while there is no reading.
  */

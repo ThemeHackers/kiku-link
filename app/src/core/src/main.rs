@@ -14,6 +14,7 @@
 mod agent;
 mod agent_shell;
 mod bundle;
+mod classic;
 mod cli;
 mod crashes;
 mod driver;

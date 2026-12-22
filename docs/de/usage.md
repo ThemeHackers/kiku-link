@@ -596,6 +596,7 @@ Während des Streamings stellt der Regler **Lautstärke** auf Start und im Flyou
 
 - Der Regler braucht AVRCP Absolute Volume an den Kopfhörern. Sonst ist er deaktiviert.
 - Bei Lautstärke 0 sendet BlueCaster Stille, denn viele Kopfhörer spielen bei ihrer niedrigsten Lautstärke noch leise.
+- Mit dem Mausrad über dem Regler ändern Sie die Lautstärke in Schritten von 2 %.
 - Der Regler folgt den Lautstärketasten und der Touch-Bedienung der Kopfhörer.
 - Die Lautstärke jedes Geräts wird gespeichert und beim Verbinden wiederhergestellt.
 

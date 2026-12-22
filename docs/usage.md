@@ -595,6 +595,7 @@ While streaming, the **Volume** slider on Home and in the tray flyout sets the v
 
 - The slider needs AVRCP absolute volume on the headphones. Otherwise it is disabled.
 - At volume 0, BlueCaster sends silence, because many headphones still play faintly at their lowest volume.
+- Turn the mouse wheel over the slider to change the volume in 2% steps.
 - The slider follows the headphones' own volume buttons and touch controls.
 - Each device's volume is saved and restored when the device connects.
 

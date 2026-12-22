@@ -76,6 +76,10 @@ pub struct DevOverrides {
     /// sends it late, as with BLUECASTER_MEDIA_FLUSH_MS=0 (bt_host's media
     /// flush, #897). Applies to the links opened afterwards
     pub media_flush_off: bool,
+    /// A recording device as the source is captured at the shortest period
+    /// its driver offers (IAudioClient3), not 10 ms. Driver-dependent;
+    /// loopback stays at 10 ms. Takes effect when the next stream starts
+    pub low_latency_capture: bool,
 }
 
 /// Range of [`DevOverrides::aac_bitrate_kbps`]
@@ -127,6 +131,7 @@ static CURRENT: RwLock<DevOverrides> = RwLock::new(DevOverrides {
     opus_bitrate_kbps: 0,
     opus05_bitrate_kbps: 0,
     media_flush_off: false,
+    low_latency_capture: false,
 });
 
 /// The bit rate test's rate (issue #897): one codec's encoder bit rate in

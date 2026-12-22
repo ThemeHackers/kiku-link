@@ -453,6 +453,15 @@ fn mic_failed(adapter: bool) -> Msg {
     Msg::new(if adapter { "status.headset_mic_adapter_failed" } else { "status.headset_mic_failed" })
 }
 
+/// Whether the voice link waits instead of failing: the stack has no voice
+/// (`e`), and the microphone test already asked for a stack with voice
+/// (`voice_stack_coming`, the stream starts again on one). Without the
+/// wait, the test failed before the restart and the new stack came up
+/// without voice too.
+fn waits_for_voice_stack(e: &HostError, voice_stack_coming: bool) -> bool {
+    *e == HostError::NotEnabled && voice_stack_coming
+}
+
 /// Why headset mode must not render to `target` while `source` is captured
 /// (the message key): the microphone would come back into the stream
 pub fn mic_conflict(target: &MicTarget, source: &SourceRequest) -> Option<&'static str> {
@@ -847,8 +856,13 @@ impl VoiceLink {
                     Source::Application { process_id } => Some(*process_id),
                     _ => None,
                 };
-                let options =
-                    CaptureOptions { preferred_rate: Some(rate), fill_silence, raw: false, silence_behind: false };
+                let options = CaptureOptions {
+                    preferred_rate: Some(rate),
+                    fill_silence,
+                    raw: false,
+                    silence_behind: false,
+                    low_latency: false,
+                };
                 match Capture::open(&src, &options).and_then(|c| {
                     let f = c.format();
                     c.start(Box::new(sink)).map(|r| (r, f))
@@ -1475,6 +1489,10 @@ impl HeadsetMode {
             Err(HostError::Busy) => return Ok(()),
             // Right after the service level connection: next tick
             Err(HostError::Settling) => return Ok(()),
+            // The microphone test asked for a stack with voice: this stack
+            // has none, and the stream starts again on one. The test's own
+            // timeout ends a restart that never comes.
+            Err(e) if waits_for_voice_stack(&e, inner.mic_test.needs_voice()) => return Ok(()),
             Err(e) => {
                 tracing::warn!("voice: the audio connection cannot be asked for: {e:?}");
                 return self.give_up(inner, mic_failed(e == HostError::Refused(NO_SCO_PATH)));
@@ -1610,6 +1628,21 @@ fn first_sound_text(d: Option<&voice_link::DecoderStats>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mic_test_waits_for_the_stack_with_voice_it_asked_for() {
+        let test = crate::mic_test::MicTest::default();
+        // The test asked for a stack with voice: the old stack's refusal waits
+        test.record(true);
+        assert!(waits_for_voice_stack(&HostError::NotEnabled, test.needs_voice()));
+        // Other refusals still end the test
+        assert!(!waits_for_voice_stack(&HostError::Refused(NO_SCO_PATH), test.needs_voice()));
+        // Headset mode on a stack without voice, no test: no wait
+        assert!(!waits_for_voice_stack(&HostError::NotEnabled, false));
+        // The test ended: no wait either
+        test.end();
+        assert!(!waits_for_voice_stack(&HostError::NotEnabled, test.needs_voice()));
+    }
 
     #[test]
     fn a_profiles_mic_processing_reaches_the_chain() {

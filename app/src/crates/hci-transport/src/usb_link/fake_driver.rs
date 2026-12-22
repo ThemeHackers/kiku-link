@@ -26,6 +26,9 @@ pub(crate) struct FakeDriverPort {
     specs: Vec<Arc<FakeSpec>>,
     pub(crate) version: VersionInfo,
     pub(crate) installed: bool,
+    /// What [`DriverPort::may_open`] answers; Some(false) refuses opens too,
+    /// with the error the device's security gives
+    pub(crate) may_open: Option<bool>,
 }
 
 impl FakeDriverPort {
@@ -37,6 +40,7 @@ impl FakeDriverPort {
             specs: specs.into_iter().map(Arc::new).collect(),
             version: VersionInfo::current([0, 1, 0, 0]),
             installed: true,
+            may_open: Some(true),
         }
     }
 }
@@ -66,7 +70,14 @@ impl DriverPort for FakeDriverPort {
             .collect())
     }
 
+    fn may_open(&self) -> Option<bool> {
+        self.may_open
+    }
+
     fn open(&self, path: &str) -> Result<FakeFile, Win32Error> {
+        if self.may_open == Some(false) {
+            return Err(win32::ACCESS_DENIED);
+        }
         let index: usize = path.rsplit('#').next().and_then(|i| i.parse().ok()).ok_or(win32::FILE_NOT_FOUND)?;
         let spec = self.specs.get(index).ok_or(win32::FILE_NOT_FOUND)?.clone();
         self.state.note(format!("open {:04X}:{:04X}", spec.vid, spec.pid));
@@ -126,7 +137,9 @@ impl PortIo for FakeIo {
 /// Requests the device has not answered yet, by endpoint
 #[derive(Default)]
 struct Waiting {
-    reads: HashMap<u8, Vec<Arc<IoCell>>>,
+    /// Reads, the bytes of data each takes, and whether it is timed
+    /// (driver_proto::PIPE_READ_TIME: the time goes after the data)
+    reads: HashMap<u8, Vec<(Arc<IoCell>, usize, bool)>>,
     /// Isochronous transfers and their packets and packet length: reads
     /// get what the test pushes on the pipe, writes are never answered
     isoch: HashMap<u8, Vec<(Arc<IoCell>, u32, u32)>>,
@@ -269,19 +282,20 @@ impl FakeFile {
             ioctl::CONTROL_IN | ioctl::CONTROL_OUT => self.control(code == ioctl::CONTROL_IN, input, buffer),
             ioctl::WRITE_PIPE => {
                 let r = PipeRequest::decode(input).ok_or(bad)?;
-                check::pipe_transfer(false, buffer.len(), r.flags).map_err(|_| bad)?;
+                let n = check::pipe_transfer(false, buffer.len(), r.flags).map_err(|_| bad)?;
                 match self.endpoint(r.pipe) {
                     Some((TransferType::Bulk | TransferType::Interrupt, ..)) if r.pipe & 0x80 == 0 => {}
                     _ => return Err(bad),
                 }
-                self.state.note(format!("out 0x{:02x} {:02x?}", r.pipe, &buffer[..]));
-                Ok(buffer.len() as u32)
+                self.state.note(format!("out 0x{:02x} {:02x?}", r.pipe, &buffer[..n]));
+                Ok(n as u32)
             }
             ioctl::ABORT_PIPE => {
                 let r = PipeRequest::decode(input).ok_or(bad)?;
                 let mut w = self.waiting.lock().unwrap();
                 let isoch = w.isoch.remove(&r.pipe).unwrap_or_default().into_iter().map(|(c, ..)| c);
-                for cell in w.reads.remove(&r.pipe).unwrap_or_default().into_iter().chain(isoch) {
+                let reads = w.reads.remove(&r.pipe).unwrap_or_default().into_iter().map(|(c, ..)| c);
+                for cell in reads.chain(isoch) {
                     cell.finish(Err(win32::OPERATION_ABORTED));
                 }
                 Ok(0)
@@ -361,12 +375,17 @@ impl FakeFile {
         match code {
             ioctl::READ_PIPE => {
                 let r = PipeRequest::decode(input).ok_or(bad)?;
-                check::pipe_transfer(true, cell.buffer.lock().unwrap().len(), r.flags).map_err(|_| bad)?;
+                let len = check::pipe_transfer(true, cell.buffer.lock().unwrap().len(), r.flags).map_err(|_| bad)?;
+                if r.flags != 0 && self.version.capabilities & driver_proto::CAP_READ_TIME == 0 {
+                    // A 1.0 driver knows no flag
+                    return Err(bad);
+                }
                 match self.endpoint(r.pipe) {
                     Some((TransferType::Bulk | TransferType::Interrupt, ..)) if r.pipe & 0x80 != 0 => {}
                     _ => return Err(bad),
                 }
-                self.waiting.lock().unwrap().reads.entry(r.pipe).or_default().push(cell.clone());
+                let timed = r.flags & driver_proto::PIPE_READ_TIME != 0;
+                self.waiting.lock().unwrap().reads.entry(r.pipe).or_default().push((cell.clone(), len, timed));
                 Ok(())
             }
             ioctl::ISOCH_READ | ioctl::ISOCH_WRITE => {
@@ -402,16 +421,21 @@ fn answer_reads(waiting: &Weak<Mutex<Waiting>>, state: &FakeState) {
         {
             let mut w = waiting.lock().unwrap();
             for (address, cells) in w.reads.iter_mut() {
-                cells.retain(|c| c.result.lock().unwrap().is_none());
+                cells.retain(|(c, ..)| c.result.lock().unwrap().is_none());
                 if cells.is_empty() {
                     continue;
                 }
                 if let Some(data) = state.take_in(*address, Duration::ZERO) {
-                    let cell = cells.remove(0);
+                    let (cell, len, timed) = cells.remove(0);
                     let n = {
                         let mut buffer = cell.buffer.lock().unwrap();
-                        let n = data.len().min(buffer.len());
+                        let n = data.len().min(len);
                         buffer[..n].copy_from_slice(&data[..n]);
+                        if timed {
+                            let at = buffer.len() - driver_proto::READ_TIME_LEN;
+                            let now = win_sys::driver_port::interrupt_time_precise();
+                            buffer[at..].copy_from_slice(&now.to_le_bytes());
+                        }
                         n
                     };
                     cell.finish(Ok(n as u32));

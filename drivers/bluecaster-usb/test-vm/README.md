@@ -78,17 +78,24 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
 # Build (see ../README.md), then sign, copy and stage the package in the guest
 .\vm.ps1 deploy
 
-# Bind the adapter (set AppDir in the config so bluecaster-driver.exe is copied too)
-.\vm.ps1 run 'C:\bc-test\app\bluecaster-driver.exe list'
-.\vm.ps1 run 'C:\bc-test\app\bluecaster-driver.exe assign <instance-id> --method driver'
+# Bind the adapter (set AppDir in the config so that deploy copies bluecaster-driver.exe too).
+# bluecaster-driver.exe has no console, so run it with Start-Process -Wait.
+.\vm.ps1 run 'Start-Process -Wait -NoNewWindow C:\bc-test\app\bluecaster-driver.exe list'
+.\vm.ps1 run 'Start-Process -Wait -NoNewWindow C:\bc-test\app\bluecaster-driver.exe assign,"<instance-id>",--method,driver,--out,C:\bc-test\assign.json'
 
 # Driver Verifier (restarts the guest)
 .\vm.ps1 verifier on
 
-# After a blue screen: the guest restarts automatically; fetch and analyze the dump
+# The bring-up checks (driver_bringup.exe in AppFiles, see below)
+.\vm.ps1 run 'C:\bc-test\app\driver_bringup.exe all'
+
+# Back to the adapter's own driver
+.\vm.ps1 run 'Start-Process -Wait -NoNewWindow C:\bc-test\app\bluecaster-driver.exe restore,"<instance-id>",--previous,"@C:\bc-test\assign.json"'
+
+# After a blue screen, the guest restarts automatically. Fetch and analyze the dump
 .\vm.ps1 dump
 
-# Guest broken: back to the clean snapshot
+# If the guest is broken, go back to the clean snapshot
 .\vm.ps1 revert
 ```
 
@@ -165,6 +172,39 @@ password but does not show it. To read it on the host:
 
 Run this yourself and keep the password out of scripts, logs and issue
 comments. `vm.ps1` never takes the password.
+
+## Bring-up checks
+
+`driver_bringup.exe` runs the steps of "First hardware bring-up" in
+[../README.md](../README.md) against the bound adapter and prints PASS or FAIL
+for each check. Build `driver_bringup.exe` from the repository root:
+
+```powershell
+cargo build --release -p win-sys --example driver_bringup
+```
+
+Then add `'examples\driver_bringup.exe'` to `AppFiles`, with `AppDir` set to
+the repository's `target\release`. Commands in the guest:
+
+| Command | What it checks |
+|---|---|
+| `all` | Open and descriptors, HCI over interface 0, close with transfers pending, SCO streams on interface 1, `CYCLE_PORT` |
+| `basic`, `hci`, `close`, `sco`, `cycle` | One of those steps (after the open checks) |
+| `hold <s>` | Keeps transfers pending for `<s>` seconds while you disable or unplug the adapter |
+| `sleep <s>` | Puts the guest to sleep with transfers pending. VMware suspends the whole VM when the guest sleeps; run `.\vm.ps1 start` to resume the VM |
+| `open-filtered` | Opens the device as a non-elevated process would; the device must refuse the open |
+
+With a protocol 1.1 driver, `hci` also checks reads that carry their
+completion time (`PIPE_READ_TIME`).
+
+`driver_link_timing.exe` (`cargo build --release -p hci-transport
+--example driver_link_timing`, `examples\driver_link_timing.exe` in
+`AppFiles`) opens the adapter through the app's driver link and measures
+how late event reads are picked up: `driver_link_timing 1000 priority`.
+`normal` and `old` instead of `priority` compare thread priorities.
+
+VMware cannot unplug a USB device that the VM connected on its own
+(`vmrun disconnectNamedDevice` refuses). `cycle` stands in for an unplug.
 
 ## Notes
 

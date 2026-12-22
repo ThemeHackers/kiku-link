@@ -10,7 +10,7 @@ asks for administrator rights for the SDK, WDK and LLVM installers.
 - Windows Driver Kit 10.0.26100 (kernel-mode headers and libraries)
 - LLVM 17.0.6 (libclang for bindgen; windows-drivers-rs names 17 because
   LLVM 18 breaks ARM64 bindings), and LIBCLANG_PATH for the current user
-- cargo-make (the windows-drivers-rs build flow)
+- cargo-wdk (the windows-drivers-rs build flow; see README.md "Building")
 
 Nothing here turns on test signing or loads a driver on this PC.
 
@@ -36,7 +36,7 @@ function Get-State {
         "LLVM $LlvmVer libclang"   = (Test-Path "$LlvmBin\libclang.dll") -and
                                      ((& "$LlvmBin\clang.exe" --version 2>$null | Select-Object -First 1) -match [regex]::Escape($LlvmVer))
         'LIBCLANG_PATH (user)'     = [Environment]::GetEnvironmentVariable('LIBCLANG_PATH', 'User') -eq $LlvmBin
-        'cargo-make'               = [bool](Get-Command cargo-make -ErrorAction SilentlyContinue)
+        'cargo-wdk'                = [bool](Get-Command cargo-wdk -ErrorAction SilentlyContinue)
     }
 }
 
@@ -96,13 +96,13 @@ if (-not $state['LIBCLANG_PATH (user)']) {
     $env:LIBCLANG_PATH = $LlvmBin
 }
 
-if (-not $state['cargo-make']) {
-    Write-Step 'cargo-make'
-    & cargo install --locked cargo-make --no-default-features --features tls-native
-    if ($LASTEXITCODE -ne 0) { throw 'cargo install cargo-make failed.' }
+if (-not $state['cargo-wdk']) {
+    Write-Step 'cargo-wdk'
+    & cargo install --locked cargo-wdk
+    if ($LASTEXITCODE -ne 0) { throw 'cargo install cargo-wdk failed.' }
 }
 
 Write-Step 'Result'
 Show-State
 Write-Host ''
-Write-Host 'Open a new terminal so LIBCLANG_PATH applies, then build: cd drivers\bluecaster-usb; cargo make' -ForegroundColor Green
+Write-Host 'Open a new terminal so LIBCLANG_PATH applies, then build: cd drivers\bluecaster-usb; cargo wdk build --profile release --sign-mode off' -ForegroundColor Green

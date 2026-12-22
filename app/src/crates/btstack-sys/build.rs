@@ -815,7 +815,8 @@ fn patched_l2cap(btstack: &Path) -> PathBuf {
 }
 
 /// platform/windows/btstack_run_loop_windows.c reading its time from the
-/// performance counter, written to OUT_DIR.
+/// performance counter, and keeping its mutex and events across stack
+/// starts, written to OUT_DIR.
 ///
 /// BTstack 1.8.3 takes the run loop's time from GetSystemTime, the wall
 /// clock. Windows' time service slews that clock and sets it, so a timer
@@ -863,6 +864,45 @@ fn patched_run_loop_windows(btstack: &Path) -> PathBuf {
          \x20   LARGE_INTEGER bluecaster_start;\n\
          \x20   QueryPerformanceCounter(&bluecaster_start);\n\
          \x20   start_time.QuadPart = (ULONGLONG)bluecaster_start.QuadPart;\n",
+    );
+    // The run loop's mutex and its two events: BTstack makes new ones at
+    // each init and never closes them, and BlueCaster inits the run loop at
+    // every stack start (three handles per start). Made once and kept.
+    replace_once(
+        &mut source,
+        FILE,
+        "static void btstack_run_loop_windows_init(void){\n",
+        "/* BlueCaster: patched by btstack-sys build.rs (patched_run_loop_windows) */\n\
+         static HANDLE bluecaster_process_callbacks_event;\n\
+         static HANDLE bluecaster_poll_data_sources_event;\n\
+         \n\
+         static void btstack_run_loop_windows_init(void){\n",
+    );
+    replace_once(
+        &mut source,
+        FILE,
+        "    btstack_run_loop_windows_callbacks_mutex = CreateMutex(\n",
+        "    /* BlueCaster: patched by btstack-sys build.rs (patched_run_loop_windows) */\n\
+         \x20   if (btstack_run_loop_windows_callbacks_mutex == NULL)\n\
+         \x20   btstack_run_loop_windows_callbacks_mutex = CreateMutex(\n",
+    );
+    replace_once(
+        &mut source,
+        FILE,
+        "    btstack_run_loop_windows_process_callbacks_ds.source.handle  = CreateEvent(NULL, FALSE, FALSE, NULL);\n",
+        "    /* BlueCaster: patched by btstack-sys build.rs (patched_run_loop_windows) */\n\
+         \x20   if (bluecaster_process_callbacks_event == NULL)\n\
+         \x20       bluecaster_process_callbacks_event = CreateEvent(NULL, FALSE, FALSE, NULL);\n\
+         \x20   btstack_run_loop_windows_process_callbacks_ds.source.handle = bluecaster_process_callbacks_event;\n",
+    );
+    replace_once(
+        &mut source,
+        FILE,
+        "    btstack_run_loop_windows_poll_data_sources_ds.source.handle  = CreateEvent(NULL, FALSE, FALSE, NULL);\n",
+        "    /* BlueCaster: patched by btstack-sys build.rs (patched_run_loop_windows) */\n\
+         \x20   if (bluecaster_poll_data_sources_event == NULL)\n\
+         \x20       bluecaster_poll_data_sources_event = CreateEvent(NULL, FALSE, FALSE, NULL);\n\
+         \x20   btstack_run_loop_windows_poll_data_sources_ds.source.handle = bluecaster_poll_data_sources_event;\n",
     );
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join(FILE);
     std::fs::write(&path, source).unwrap();

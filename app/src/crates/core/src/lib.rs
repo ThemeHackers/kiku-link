@@ -13,6 +13,7 @@ pub mod assist_child;
 pub mod auracast_assist;
 pub mod auracast_last;
 pub mod broadcast_volume;
+pub mod classic_measure;
 pub mod compat;
 pub mod crossfeed;
 pub mod default_input;

@@ -14,8 +14,8 @@ use std::sync::{LazyLock, Mutex};
 use ipc::{AuracastMix, AuracastMixPreset, AuracastMixState, AuracastSub};
 use pipeline::eq::EqSettings;
 use pipeline::mix::{
-    CROSSOVER_DEFAULT_HZ, EqGroup, FULL_RANGE_DEFAULT, INPUTS, MixHandle, MixSettings, Outputs, WIDTH_SPLIT_DEFAULT_HZ,
-    auto_matrix, effective_matrix, present_columns,
+    CROSSOVER_DEFAULT_HZ, EqGroup, FULL_RANGE_DEFAULT, INPUTS, MixHandle, MixSettings, Outputs, StereoPart,
+    WIDTH_SPLIT_DEFAULT_HZ, auto_matrix, effective_matrix, present_columns,
 };
 use serde::{Deserialize, Serialize};
 
@@ -155,6 +155,44 @@ pub fn set_tws_in_force(on: bool) {
     TWS_IN_FORCE.store(on, Ordering::Relaxed);
 }
 
+/// Classic surround (developer mode): 4.0 over two A2DP streams, each to a
+/// TWS pair, on two adapters (a core of its own on each). The stream of
+/// this core takes the Auracast mixer's fronts or its rear; Front: none.
+/// BLUECASTER_CLASSIC_PART=front|rear sets it at the start.
+static CLASSIC: LazyLock<Mutex<StereoPart>> = LazyLock::new(|| {
+    let part = match std::env::var("BLUECASTER_CLASSIC_PART").as_deref() {
+        Ok("front") => StereoPart::PairFront,
+        Ok("rear") => StereoPart::PairRear,
+        _ => StereoPart::Front,
+    };
+    if part != StereoPart::Front {
+        tracing::info!("classic surround: this core sends {part:?}");
+    }
+    Mutex::new(part)
+});
+
+pub fn set_classic_part(part: StereoPart) {
+    *CLASSIC.lock().unwrap_or_else(|e| e.into_inner()) = part;
+}
+
+pub fn classic_part() -> StereoPart {
+    *CLASSIC.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The mixer of an A2DP stream to a device starting now (its TWS pair's
+/// second too): classic surround's half of the Auracast mixer, else the
+/// TWS mixer when on ([`tws_for_stream`]). The target it shows in.
+pub fn a2dp_mix(dir: &Path) -> Option<(MixHandle, Target)> {
+    let part = classic_part();
+    if part != StereoPart::Front {
+        let h = handle(Target::Auracast);
+        h.set_half(false);
+        h.set_stereo_part(part);
+        return Some((h, Target::Auracast));
+    }
+    tws_for_stream(dir).map(|h| (h, Target::Tws))
+}
+
 /// TWS: the mixer for a stream to a device starting now, when turned on
 /// and in force (developer mode with its feature on, where its settings are)
 pub fn tws_for_stream(dir: &Path) -> Option<MixHandle> {
@@ -244,6 +282,10 @@ pub fn settings(m: &AuracastMix) -> MixSettings {
         mute_in: inputs(&m.mute_in),
         solo_out: flags(&m.solo_out),
         mute_out: flags(&m.mute_out),
+        out_db: std::array::from_fn(|i| m.out_db.get(i).copied().unwrap_or(0.0).clamp(OUT_DB_MIN, OUT_DB_MAX)),
+        mono_front: m.mono_front,
+        mono_rear: m.mono_rear,
+        mono_all: m.mono_all,
     }
     .held()
 }
@@ -282,8 +324,16 @@ pub fn to_ipc(s: &MixSettings) -> AuracastMix {
         mute_in: s.mute_in.to_vec(),
         solo_out: s.solo_out.to_vec(),
         mute_out: s.mute_out.to_vec(),
+        out_db: s.out_db.to_vec(),
+        mono_front: s.mono_front,
+        mono_rear: s.mono_rear,
+        mono_all: s.mono_all,
     }
 }
+
+/// An output's level, lowest and highest (dB)
+pub const OUT_DB_MIN: f32 = -40.0;
+pub const OUT_DB_MAX: f32 = 12.0;
 
 /// An output's equalizer as the encode thread takes it (none: off)
 fn eq_settings(eq: Option<&ipc::MediaEq>) -> EqSettings {

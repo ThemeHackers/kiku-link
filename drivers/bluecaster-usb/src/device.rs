@@ -21,8 +21,8 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use driver_proto::{INTERFACE_GUID, MAX_PIPES, PipeEntry, Speed};
 use wdk_sys::{
-    _WDF_EXECUTION_LEVEL, _WDF_FILEOBJECT_CLASS, _WDF_IO_QUEUE_DISPATCH_TYPE, _WDF_IO_TARGET_SENT_IO_ACTION,
-    _WDF_TRI_STATE, _WDF_USB_DEVICE_SELECT_CONFIG_TYPE, _WDF_USB_INTERFACE_SELECT_SETTING_TYPE, GUID, NTSTATUS,
+    _WDF_EXECUTION_LEVEL, _WDF_FILEOBJECT_CLASS, _WDF_IO_QUEUE_DISPATCH_TYPE, _WDF_IO_TARGET_PURGE_IO_ACTION,
+    _WDF_TRI_STATE, _WdfUsbTargetDeviceSelectConfigType, _WdfUsbTargetDeviceSelectSettingType, GUID, NTSTATUS,
     PWDFDEVICE_INIT, ULONG, USB_INTERFACE_DESCRIPTOR, WDF_DEVICE_PNP_CAPABILITIES, WDF_FILEOBJECT_CONFIG,
     WDF_IO_QUEUE_CONFIG, WDF_PNPPOWER_EVENT_CALLBACKS, WDF_POWER_DEVICE_STATE, WDF_USB_DEVICE_CREATE_CONFIG,
     WDF_USB_DEVICE_INFORMATION, WDF_USB_DEVICE_SELECT_CONFIG_PARAMS, WDF_USB_INTERFACE_SELECT_SETTING_PARAMS,
@@ -201,8 +201,9 @@ impl DeviceContext {
     /// Holds the operations lock for its lifetime (PASSIVE_LEVEL)
     pub fn ops(&self) -> OpsGuard {
         // SAFETY: the wait lock lives as long as the device; NULL timeout =
-        // wait forever, allowed at PASSIVE_LEVEL (every caller).
-        unsafe { call_unsafe_wdf_function_binding!(WdfWaitLockAcquire, self.ops, null_mut()) };
+        // wait forever, allowed at PASSIVE_LEVEL (every caller). Without a
+        // timeout the call always returns STATUS_SUCCESS.
+        let _ = unsafe { call_unsafe_wdf_function_binding!(WdfWaitLockAcquire, self.ops, null_mut()) };
         OpsGuard(self.ops)
     }
 }
@@ -247,7 +248,6 @@ pub unsafe extern "C" fn evt_device_add(_driver: WDFDRIVER, mut init: PWDFDEVICE
             EvtFileCleanup: Some(crate::file::evt_file_cleanup),
             AutoForwardCleanupClose: _WDF_TRI_STATE::WdfUseDefault,
             FileObjectClass: _WDF_FILEOBJECT_CLASS::WdfFileObjectWdfCannotUseFsContexts,
-            ..Default::default()
         };
         let mut file_attributes = wdf::attributes_with(&FILE_CONTEXT_INFO);
         // Cleanup waits for transfers to drain: PASSIVE_LEVEL
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn evt_device_add(_driver: WDFDRIVER, mut init: PWDFDEVICE
         EvtIoDeviceControl: Some(ioctl::evt_default_ioctl),
         ..Default::default()
     };
-    // UNVERIFIED: bindgen's name for the anonymous Settings union member.
+    // WDF_IO_QUEUE_CONFIG_INIT_DEFAULT_QUEUE: no limit on presented requests
     queue_config.Settings.Parallel.NumberOfPresentedRequests = ULONG::MAX;
     let mut default_queue: WDFQUEUE = null_mut();
     // SAFETY: device live, config valid; no attributes (parent = device).
@@ -392,7 +392,6 @@ unsafe extern "C" fn evt_prepare_hardware(device: WDFDEVICE, _raw: WDFCMRESLIST,
     if ctx.usb.is_null() {
         let mut config = WDF_USB_DEVICE_CREATE_CONFIG {
             Size: size_of::<WDF_USB_DEVICE_CREATE_CONFIG>() as ULONG,
-            // UNVERIFIED: constant name in wdk-sys's usb bindings
             USBDClientContractVersion: wdk_sys::USBD_CLIENT_CONTRACT_VERSION_602,
         };
         let mut usb: WDFUSBDEVICE = null_mut();
@@ -436,11 +435,11 @@ unsafe extern "C" fn evt_prepare_hardware(device: WDFDEVICE, _raw: WDFCMRESLIST,
 fn select_configuration(ctx: &DeviceContext) -> NtStatus {
     let mut params = WDF_USB_DEVICE_SELECT_CONFIG_PARAMS {
         Size: size_of::<WDF_USB_DEVICE_SELECT_CONFIG_PARAMS>() as ULONG,
-        Type: _WDF_USB_DEVICE_SELECT_CONFIG_TYPE::WdfUsbTargetDeviceSelectConfigTypeMultiInterface,
+        Type: _WdfUsbTargetDeviceSelectConfigType::WdfUsbTargetDeviceSelectConfigTypeMultiInterface,
         ..Default::default()
     };
-    // UNVERIFIED: bindgen's names for the Types union (MultiInterface with
-    // NumberInterfaces = 0 and Pairs = NULL means "all at setting 0").
+    // MultiInterface with NumberInterfaces = 0 and Pairs = NULL: every
+    // interface at setting 0
     params.Types.MultiInterface.NumberInterfaces = 0;
     params.Types.MultiInterface.Pairs = null_mut();
     // SAFETY: usb created above; params valid; no pipe attributes.
@@ -468,19 +467,25 @@ fn read_info(ctx: &DeviceContext) -> NtStatus {
     if !status::succeeded(st) {
         return st;
     }
-    const WDF_USB_DEVICE_TRAIT_AT_HIGH_SPEED: ULONG = 0x0000_0004;
-    if usb_info.Traits & WDF_USB_DEVICE_TRAIT_AT_HIGH_SPEED != 0 {
+    if usb_info.Traits & wdk_sys::_WDF_USB_DEVICE_TRAITS::WDF_USB_DEVICE_TRAIT_AT_HIGH_SPEED as ULONG != 0 {
         info.speed = Speed::High as u8;
     }
-    // SAFETY: usb live; the capability GUID is a static; no output buffer.
-    // UNVERIFIED: wdk-sys exposes GUID_USB_CAPABILITY_DEVICE_CONNECTION_SUPER_SPEED_COMPATIBLE
-    // (usbdlib.h, needs INITGUID or a link to usbd.lib's definition); it
-    // also needs USBD_CLIENT_CONTRACT_VERSION_602, used above.
+    // GUID_USB_CAPABILITY_DEVICE_CONNECTION_SUPER_SPEED_COMPATIBLE, from
+    // usbdlib.h's DEFINE_GUID. wdk-sys only declares it (an extern static
+    // without INITGUID); the local copy needs no library that defines it.
+    const SUPER_SPEED_COMPATIBLE: GUID = GUID {
+        Data1: 0x8a2f_776c,
+        Data2: 0x9bd0,
+        Data3: 0x4f29,
+        Data4: [0x97, 0x71, 0xc7, 0xa3, 0x88, 0x46, 0xd4, 0xc7],
+    };
+    // SAFETY: usb live (created with USBD client contract 602, which this
+    // query needs); the GUID outlives the call; no output buffer.
     let ss = unsafe {
         call_unsafe_wdf_function_binding!(
             WdfUsbTargetDeviceQueryUsbCapability,
             ctx.usb,
-            &wdk_sys::GUID_USB_CAPABILITY_DEVICE_CONNECTION_SUPER_SPEED_COMPATIBLE,
+            &SUPER_SPEED_COMPATIBLE,
             0,
             null_mut(),
             null_mut()
@@ -492,8 +497,10 @@ fn read_info(ctx: &DeviceContext) -> NtStatus {
     }
 
     // Device descriptor
-    // UNVERIFIED: wdk-sys keeps usb100.h's #pragma pack(1) (size 18).
+    // usbspec.h declares it under #pragma pack(1); bindgen keeps that
+    // (repr(C, packed)): 18 bytes in wire order.
     const _: () = assert!(size_of::<wdk_sys::USB_DEVICE_DESCRIPTOR>() == 18);
+    const _: () = assert!(core::mem::offset_of!(wdk_sys::USB_DEVICE_DESCRIPTOR, bNumConfigurations) == 17);
     let mut dd = wdk_sys::USB_DEVICE_DESCRIPTOR::default();
     // SAFETY: usb live; dd valid.
     unsafe { call_unsafe_wdf_function_binding!(WdfUsbTargetDeviceGetDeviceDescriptor, ctx.usb, &mut dd) };
@@ -551,8 +558,8 @@ fn alloc_buffer(device: WDFDEVICE, len: usize) -> Option<*mut u8> {
     let mut attributes = wdf::attributes_parent(device.cast());
     let mut memory: wdk_sys::WDFMEMORY = null_mut();
     let mut buf: wdk_sys::PVOID = null_mut();
-    // SAFETY: valid attributes and out pointers.
-    // UNVERIFIED: _POOL_TYPE::NonPagedPoolNx spelling; tag "BCUd".
+    // SAFETY: valid attributes and out pointers. Pool tag "BCUd" (the tag
+    // reads as these four characters in pool dumps).
     let st = unsafe {
         call_unsafe_wdf_function_binding!(
             WdfMemoryCreate,
@@ -588,13 +595,12 @@ fn read_other_config(ctx: &DeviceContext, index: u8) -> Option<(*const u8, usize
 fn get_config_descriptor(ctx: &DeviceContext, index: u8, out: &mut [u8]) -> Option<usize> {
     let len = out.len().min(u16::MAX as usize) as u16;
     let mut setup = wdk_sys::WDF_USB_CONTROL_SETUP_PACKET::default();
-    // UNVERIFIED: the Generic.Bytes member of the setup packet union
     setup.Generic.Bytes = [0x80, 6, index, 2, 0, 0, len as u8, (len >> 8) as u8];
     let mut memory = wdk_sys::WDF_MEMORY_DESCRIPTOR {
         Type: wdk_sys::_WDF_MEMORY_DESCRIPTOR_TYPE::WdfMemoryDescriptorTypeBuffer,
         ..Default::default()
     };
-    // UNVERIFIED: WDF_MEMORY_DESCRIPTOR_INIT_BUFFER's union member names
+    // WDF_MEMORY_DESCRIPTOR_INIT_BUFFER
     memory.u.BufferType.Buffer = out.as_mut_ptr().cast();
     memory.u.BufferType.Length = len as ULONG;
     let mut options = wdf::send_options(wdf::SYNC_TIMEOUT_MS);
@@ -709,10 +715,9 @@ pub fn select_setting(ctx: &DeviceContext, handle: WDFUSBINTERFACE, alt: u8) -> 
     let setting_index = setting_index.ok_or(status::INVALID_PARAMETER)?;
     let mut params = WDF_USB_INTERFACE_SELECT_SETTING_PARAMS {
         Size: size_of::<WDF_USB_INTERFACE_SELECT_SETTING_PARAMS>() as ULONG,
-        Type: _WDF_USB_INTERFACE_SELECT_SETTING_TYPE::WdfUsbInterfaceSelectSettingTypeSetting,
+        Type: _WdfUsbTargetDeviceSelectSettingType::WdfUsbInterfaceSelectSettingTypeSetting,
         ..Default::default()
     };
-    // UNVERIFIED: bindgen's name for the Types union member
     params.Types.Interface.SettingIndex = setting_index;
     // SAFETY: PASSIVE_LEVEL; handle live; params valid; no pipe attributes.
     let st = unsafe { call_unsafe_wdf_function_binding!(WdfUsbInterfaceSelectSetting, handle, null_mut(), &mut params) };
@@ -724,9 +729,11 @@ pub fn select_setting(ctx: &DeviceContext, handle: WDFUSBINTERFACE, alt: u8) -> 
 
 // ---- Stopping and starting pipes ----
 
-/// Stops every pipe of interface table entry `index`, cancelling what was
+/// Purges every pipe of interface table entry `index`, cancelling what was
 /// sent, and waits until no transfer of it is in flight (PASSIVE_LEVEL,
-/// ops held). New transfers on it get DEVICE_BUSY until [`resume_interface`].
+/// ops held). New transfers on it get DEVICE_BUSY until [`resume_interface`];
+/// one that passed that check just before is refused by the purged target
+/// (WdfRequestSend fails) instead of waiting in its queue.
 pub fn quiesce_interface(ctx: &DeviceContext, index: usize) {
     let mut pipes = [null_mut(); MAX_PIPES];
     let count = {
@@ -739,13 +746,15 @@ pub fn quiesce_interface(ctx: &DeviceContext, index: usize) {
         iface.pipe_count
     };
     for &pipe in &pipes[..count] {
-        stop_pipe(pipe);
+        purge_target(wdf::pipe_target(pipe));
     }
     wait_drained(ctx, index);
 }
 
-/// Restarts the pipes of table entry `index` and accepts transfers again
-pub fn resume_interface(ctx: &DeviceContext, index: usize) {
+/// Restarts the pipes of table entry `index` and accepts transfers again.
+/// The first failed start's status, if any: transfers on that pipe then
+/// fail and map to DEVICE_NOT_CONNECTED.
+pub fn resume_interface(ctx: &DeviceContext, index: usize) -> NtStatus {
     let mut pipes = [null_mut(); MAX_PIPES];
     let count = {
         let mut g = ctx.lock();
@@ -755,77 +764,72 @@ pub fn resume_interface(ctx: &DeviceContext, index: usize) {
         }
         iface.pipe_count
     };
+    let mut result = status::SUCCESS;
     for &pipe in &pipes[..count] {
-        start_pipe(pipe);
+        let st = start_target(wdf::pipe_target(pipe));
+        if status::succeeded(result) {
+            result = st;
+        }
     }
     ctx.lock().state().interfaces[index].changing = false;
+    result
 }
 
-fn stop_pipe(pipe: WDFUSBPIPE) {
-    // SAFETY: PASSIVE_LEVEL, ops held, so the pipe object is not deleted
-    // meanwhile; CancelSentIo cancels the sent requests and waits for them.
+/// WdfIoTargetPurge(IoAndWait): cancels what was sent and waits for it,
+/// cancels what is queued, and fails new sends until WdfIoTargetStart.
+/// (WdfIoTargetStop would keep accepting and queueing new requests, which
+/// then never complete while the target is stopped.)
+fn purge_target(target: wdk_sys::WDFIOTARGET) {
+    // SAFETY: PASSIVE_LEVEL (needed with IoAndWait); ops held, so the target
+    // (a pipe of the current setting, or the USB device) is not deleted
+    // meanwhile and no other thread starts, stops or purges it.
     unsafe {
-        let target = call_unsafe_wdf_function_binding!(WdfUsbTargetPipeGetIoTarget, pipe);
         call_unsafe_wdf_function_binding!(
-            WdfIoTargetStop,
+            WdfIoTargetPurge,
             target,
-            _WDF_IO_TARGET_SENT_IO_ACTION::WdfIoTargetCancelSentIo
+            _WDF_IO_TARGET_PURGE_IO_ACTION::WdfIoTargetPurgeIoAndWait
         );
     }
 }
 
-fn start_pipe(pipe: WDFUSBPIPE) {
-    // SAFETY: as stop_pipe. A failed start leaves the target stopped:
-    // transfers on it fail and map to DEVICE_NOT_CONNECTED.
-    unsafe {
-        let target = call_unsafe_wdf_function_binding!(WdfUsbTargetPipeGetIoTarget, pipe);
-        call_unsafe_wdf_function_binding!(WdfIoTargetStart, target);
-    }
+fn start_target(target: wdk_sys::WDFIOTARGET) -> NtStatus {
+    // SAFETY: as purge_target.
+    unsafe { call_unsafe_wdf_function_binding!(WdfIoTargetStart, target) }
 }
 
-/// How long a stopped interface may take to return its transfers
+/// How long a purged interface may take to return its transfers
 const DRAIN_LIMIT_MS: u32 = 10_000;
 
-/// Waits until no transfer of interface `index` is in flight
+/// Waits until no transfer of interface `index` is in flight. The purge
+/// waits for sent requests already, so this only covers a transfer between
+/// its DEVICE_BUSY check and its failed send. If the wait ever gives up,
+/// the pipe objects stay alive (WDF keeps a reference per sent request),
+/// so a late completion still finds valid objects.
 pub fn wait_drained(ctx: &DeviceContext, index: usize) {
-    let mut waited = 0;
-    while ctx.pending[index].load(Ordering::Acquire) != 0 && waited < DRAIN_LIMIT_MS {
-        wdf::sleep_ms(1);
-        waited += 1;
-    }
-    // UNVERIFIED on hardware: WdfIoTargetStop(CancelSentIo) is documented to
-    // wait for sent requests, so the loop should never wait. If it ever
-    // gives up, the pipe objects stay alive (WDF keeps a reference per sent
-    // request), so a late completion still finds valid objects.
+    wdf::wait_until_zero(&ctx.pending[index], DRAIN_LIMIT_MS);
 }
 
-/// Stops every pipe and the default pipe target (D0 exit, PASSIVE_LEVEL)
+/// Purges every pipe and the default pipe target (D0 exit, PASSIVE_LEVEL,
+/// ops held)
 fn stop_all(ctx: &DeviceContext) {
     let count = ctx.lock().state().interface_count;
     for index in 0..count {
         quiesce_interface(ctx, index);
     }
-    // SAFETY: usb live; PASSIVE_LEVEL.
-    unsafe {
-        let target = call_unsafe_wdf_function_binding!(WdfUsbTargetDeviceGetIoTarget, ctx.usb);
-        call_unsafe_wdf_function_binding!(
-            WdfIoTargetStop,
-            target,
-            _WDF_IO_TARGET_SENT_IO_ACTION::WdfIoTargetCancelSentIo
-        );
-    }
+    purge_target(wdf::device_target(ctx.usb));
 }
 
-fn start_all(ctx: &DeviceContext) {
-    // SAFETY: usb live; PASSIVE_LEVEL.
-    unsafe {
-        let target = call_unsafe_wdf_function_binding!(WdfUsbTargetDeviceGetIoTarget, ctx.usb);
-        call_unsafe_wdf_function_binding!(WdfIoTargetStart, target);
-    }
+/// Starts the default target and every pipe (D0 entry); the first failure
+fn start_all(ctx: &DeviceContext) -> NtStatus {
+    let mut result = start_target(wdf::device_target(ctx.usb));
     let count = ctx.lock().state().interface_count;
     for index in 0..count {
-        resume_interface(ctx, index);
+        let st = resume_interface(ctx, index);
+        if status::succeeded(result) {
+            result = st;
+        }
     }
+    result
 }
 
 // ---- Power and removal ----
@@ -840,7 +844,13 @@ unsafe extern "C" fn evt_d0_entry(device: WDFDEVICE, _previous: WDF_POWER_DEVICE
     // Handles opened before this entry are dead (their claims and settings
     // may not hold after a power cycle); the app opens again
     ctx.generation.fetch_add(1, Ordering::AcqRel);
-    start_all(ctx);
+    // A target that does not start fails D0 entry (the KMDF rule
+    // FailD0EntryIoTargetState): PnP then stops the device instead of
+    // leaving it half started
+    let st = start_all(ctx);
+    if !status::succeeded(st) {
+        return st;
+    }
     ctx.gone.store(false, Ordering::Release);
     status::SUCCESS
 }
@@ -863,13 +873,22 @@ unsafe extern "C" fn evt_d0_exit(device: WDFDEVICE, _target: WDF_POWER_DEVICE_ST
     let acquired = unsafe { call_unsafe_wdf_function_binding!(WdfWaitLockAcquire, ctx.ops, &mut timeout) };
     // STATUS_TIMEOUT (0x102) is a success code: check for exactly SUCCESS
     let held = acquired == status::SUCCESS;
+    if !held {
+        // The operation still running owns the pipe targets (WDF forbids
+        // overlapping start / stop / purge calls on one target, and the
+        // operation may be replacing the pipes). Only the default target,
+        // which no operation starts or stops, is purged; `gone` makes new
+        // requests fail, and the pipes' transfers end when the adapter
+        // powers down.
+        purge_target(wdf::device_target(ctx.usb));
+        return status::SUCCESS;
+    }
     stop_all(ctx);
     // The open handle is dead from here on (see evt_d0_entry): its streams
     // go now, while their pipe objects still exist (EvtDeviceReleaseHardware
-    // may delete them before the app closes the handle)
-    // (Only with ops held: EvtFileClose takes ops too, so the file object
-    // cannot go away meanwhile.)
-    if held {
+    // may delete them before the app closes the handle). EvtFileClose takes
+    // ops too, so the file object cannot go away meanwhile.
+    {
         let file = ctx.lock().state().open_file;
         if !file.is_null() {
             // SAFETY: open_file is set from create to close; close waits for

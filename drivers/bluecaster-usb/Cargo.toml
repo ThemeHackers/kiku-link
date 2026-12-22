@@ -1,15 +1,16 @@
 # BlueCasterUsb: KMDF function driver for one USB Bluetooth adapter, a
 # checked pass-through to its USB pipes for the app's driver link.
 #
-# NEVER COMPILED: written without the Windows Driver Kit. See README.md.
-#
 # Its own workspace on purpose: the app's workspace (../../Cargo.toml) must
 # build without the WDK, so this crate is not one of its members.
 
 [workspace]
 
 [package]
-name = "bluecaster-usb"
+# The windows-drivers-rs cargo-make flow names every file after the package
+# (bluecasterusb.inx, .dll -> .sys, bluecasterusb_package), so the package
+# name is the driver's file name.
+name = "bluecasterusb"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
@@ -19,10 +20,10 @@ description = "BlueCaster's USB pass-through driver (KMDF)"
 [package.metadata.wdk.driver-model]
 driver-type = "KMDF"
 kmdf-version-major = 1
-# KMDF 1.33 is in Windows 10 2004 (build 19041) and later; the INX models
-# carry the same minimum (NT$ARCH$.10.0...19041). UNVERIFIED: the version
-# table in the WDK docs, and that the app supports nothing older.
-target-kmdf-version-minor = 33
+# KMDF 1.31 ships with Windows 10 2004 (build 19041), the minimum the INX
+# models carry (NT$ARCH$.10.0...19041) and the app supports. 1.33 would
+# need Windows 11 (KMDF version history, Microsoft Learn).
+target-kmdf-version-minor = 31
 
 [lib]
 crate-type = ["cdylib"]
@@ -33,17 +34,16 @@ name = "bluecasterusb"
 test = false
 
 [build-dependencies]
-# UNVERIFIED: versions as in the windows-drivers-rs samples at the time of
-# writing; align all five with the sample you build against.
-wdk-build = "0.4.0"
+# windows-drivers-rs releases of 2026-10: wdk-build 0.6.0, wdk-sys 0.5.2,
+# wdk 0.5.0, wdk-alloc 0.4.2, wdk-panic 0.5.0. Update them together.
+wdk-build = "0.6.0"
 
 [dependencies]
-wdk = "0.3.1"
-wdk-alloc = "0.3.1"
-wdk-panic = "0.3.1"
-# UNVERIFIED: the USB headers (usb.h, usbdlib.h, wdfusb.h) are an API subset
-# feature of wdk-sys; check the feature's name in the wdk-sys version used.
-wdk-sys = { version = "0.4.0", features = ["usb"] }
+wdk = "0.5.0"
+wdk-alloc = "0.4.2"
+wdk-panic = "0.5.0"
+# The usb feature adds usb.h, usbdlib.h, usbioctl.h and wdfusb.h to the bindings.
+wdk-sys = { version = "0.5.2", features = ["usb"] }
 driver-proto = { path = "../../app/src/crates/driver-proto" }
 
 [features]

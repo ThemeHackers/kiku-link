@@ -72,6 +72,9 @@ pub enum Target {
     Le,
     /// More headphones' TWS pair (outputs.tws)
     Pair,
+    /// Classic surround's front or rear pair (classic.shift; kept for the
+    /// next start too)
+    Classic { rear: bool },
 }
 
 /// The TWS pair of More headphones
@@ -81,6 +84,8 @@ fn pair(snap: &Snapshot) -> Option<ipc::OutputPair> {
 
 pub struct ChannelShift {
     target: Target,
+    /// Classic surround: its value as the core keeps it
+    known: i32,
     slider: Entity<SliderState>,
     /// What was set here, until the core says the same
     held: Option<i32>,
@@ -105,7 +110,24 @@ impl ChannelShift {
                 SliderEvent::Release(_) => {}
             }),
         ];
-        ChannelShift { target, slider, held: None, last_sent: None, pending: None, release: None, _subs: subs }
+        ChannelShift {
+            target,
+            known: 0,
+            slider,
+            held: None,
+            last_sent: None,
+            pending: None,
+            release: None,
+            _subs: subs,
+        }
+    }
+
+    /// Classic surround: the shift as classic.status has it
+    pub fn set_known(&mut self, v: i32, cx: &mut Context<Self>) {
+        if self.known != v {
+            self.known = v;
+            cx.notify();
+        }
     }
 
     fn shown(&self, cx: &gpui_kit::App) -> Option<i32> {
@@ -113,6 +135,7 @@ impl ChannelShift {
         let now = match self.target {
             Target::Le => in_force(snap)?,
             Target::Pair => pair(snap)?.shift_us,
+            Target::Classic { .. } => self.known,
         };
         Some(self.held.unwrap_or(now))
     }
@@ -133,6 +156,10 @@ impl ChannelShift {
         let method = match self.target {
             Target::Le => Method::StreamSetChannelShift { shift_us: v },
             Target::Pair => Method::OutputsTws { swap: None, mono: None, shift_us: Some(v), linked: None },
+            Target::Classic { rear } => {
+                self.known = v;
+                Method::ClassicShift { rear, shift_us: v }
+            }
         };
         let go = move |this: &mut ChannelShift, cx: &mut Context<Self>| {
             this.last_sent = Some(cx.background_executor().now());
@@ -162,8 +189,13 @@ impl Render for ChannelShift {
             self.slider.update(cx, |s, cx| s.set_value(steps(v) as f32, window, cx));
         }
         let p = *cx.palette();
-        let pair_target = self.target == Target::Pair;
-        let label = t(if pair_target { "ui.dev.multi_tws_shift" } else { "ui.dev.shift" });
+        let pair_target = self.target != Target::Le;
+        let label = t(match self.target {
+            Target::Le => "ui.dev.shift",
+            Target::Pair => "ui.dev.multi_tws_shift",
+            Target::Classic { rear: false } => "ui.dev.classic_front_shift",
+            Target::Classic { rear: true } => "ui.dev.classic_rear_shift",
+        });
         let step = |id: &'static str, text: String, by: i32, cx: &mut Context<Self>| {
             // A whole frame that no longer fits is no frame: not cut short
             let no = off || by == 0 || (by.abs() > FINE && (v + by).abs() > MAX);
@@ -206,6 +238,7 @@ impl Render for ChannelShift {
         ui::section(label.clone(), Some(actions.into_any_element()), cx)
             .child(ui::hint(
                 t(match (pair_target, off) {
+                    _ if matches!(self.target, Target::Classic { .. }) => "ui.dev.classic_shift_hint",
                     (true, _) => "ui.dev.multi_tws_shift_hint",
                     (false, true) => "ui.dev.shift_off",
                     (false, false) => "ui.dev.shift_hint",

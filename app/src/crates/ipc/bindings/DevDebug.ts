@@ -10,6 +10,12 @@ export type DevDebug = {
  */
 mtk_iso_bulk: boolean, 
 /**
+ * WinUSB adapters: completions on Windows' default thread pool, not on
+ * the private pool of audio-priority threads (on by default). Read when
+ * the adapter opens next
+ */
+usb_priority_completions_off: boolean, 
+/**
  * Outgoing ISO packets zero-padded to this length; 0: the default
  */
 mtk_iso_pad: number, 

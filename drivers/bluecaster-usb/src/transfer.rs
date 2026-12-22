@@ -14,7 +14,7 @@ use core::mem::size_of;
 use core::ptr::null_mut;
 use core::sync::atomic::Ordering;
 
-use driver_proto::{ControlRequest, PIPE_BULK, PIPE_INTERRUPT, PipeRequest, check};
+use driver_proto::{ControlRequest, PIPE_BULK, PIPE_INTERRUPT, PIPE_READ_TIME, PipeRequest, check};
 use wdk_sys::{
     PMDL, PURB, PWDF_REQUEST_COMPLETION_PARAMS, WDFCONTEXT, WDFDEVICE, WDFIOTARGET, WDFMEMORY, WDFOBJECT,
     WDFREQUEST, WDFUSBPIPE, call_unsafe_wdf_function_binding,
@@ -25,8 +25,7 @@ use crate::file::FileContext;
 use crate::status::{self, NtStatus};
 use crate::wdf::{self, context};
 
-/// usb.h values the driver puts into URBs.
-/// UNVERIFIED: compare with wdk-sys's constants of the same names.
+/// usb.h values the driver puts into URBs, pinned to wdk-sys's constants
 pub mod urb {
     pub const FUNCTION_BULK_OR_INTERRUPT_TRANSFER: u16 = 0x0009;
     pub const FUNCTION_ISOCH_TRANSFER: u16 = 0x000A;
@@ -35,12 +34,24 @@ pub mod urb {
     pub const SHORT_TRANSFER_OK: u32 = 0x0000_0002;
     pub const START_ISO_TRANSFER_ASAP: u32 = 0x0000_0004;
     pub const DEFAULT_PIPE_TRANSFER: u32 = 0x0000_0008;
+
+    const _: () = {
+        assert!(FUNCTION_BULK_OR_INTERRUPT_TRANSFER as u32 == wdk_sys::URB_FUNCTION_BULK_OR_INTERRUPT_TRANSFER);
+        assert!(FUNCTION_ISOCH_TRANSFER as u32 == wdk_sys::URB_FUNCTION_ISOCH_TRANSFER);
+        assert!(FUNCTION_CONTROL_TRANSFER_EX as u32 == wdk_sys::URB_FUNCTION_CONTROL_TRANSFER_EX);
+        assert!(TRANSFER_DIRECTION_IN == wdk_sys::USBD_TRANSFER_DIRECTION_IN);
+        assert!(SHORT_TRANSFER_OK == wdk_sys::USBD_SHORT_TRANSFER_OK);
+        assert!(START_ISO_TRANSFER_ASAP == wdk_sys::USBD_START_ISO_TRANSFER_ASAP);
+        assert!(DEFAULT_PIPE_TRANSFER == wdk_sys::USBD_DEFAULT_PIPE_TRANSFER);
+    };
 }
 
 /// What a sent request needs at completion
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Kind {
+    /// A zeroed context (WDF zero-fills it); never written by the driver
+    #[allow(dead_code)]
     None = 0,
     Control = 1,
     Pipe = 2,
@@ -60,15 +71,18 @@ pub struct RequestContext {
     /// Isochronous: the stream object and slot
     pub stream: WDFOBJECT,
     pub slot: u32,
-    /// Isochronous IN: the partial MDL of the data part (freed at completion)
+    /// Isochronous IN and PIPE_READ_TIME reads: the partial MDL of the data
+    /// part (freed at completion)
     pub partial_mdl: PMDL,
     /// Isochronous IN: system address of the packet results (the head of
-    /// the output buffer)
+    /// the output buffer). PIPE_READ_TIME reads: of the completion time
+    /// (the buffer's last READ_TIME_LEN bytes)
     pub results: *mut u8,
     /// Isochronous: packets in the URB; IN: bytes per packet
     pub packets: u32,
     pub packet_len: u32,
-    /// Bytes the app's buffer holds (the most a completion may report)
+    /// Bytes the app's buffer holds for data (the most a completion may
+    /// report)
     pub length: usize,
     /// Transfers with a timeout: when sent and the limit
     pub sent_at: u64,
@@ -137,7 +151,9 @@ fn create_urb(ctx: &DeviceContext, request: WDFREQUEST) -> Result<(WDFMEMORY, PU
     Ok((memory, urb))
 }
 
-fn send(request: WDFREQUEST, target: WDFIOTARGET, timeout_ms: u32) -> Result<(), NtStatus> {
+/// Sends a formatted request; Err: not sent, complete it with this
+/// (contract) status
+pub fn send(ctx: &DeviceContext, request: WDFREQUEST, target: WDFIOTARGET, timeout_ms: u32) -> Result<(), NtStatus> {
     let mut options = wdf::send_options(timeout_ms);
     let options_ptr: *mut wdk_sys::WDF_REQUEST_SEND_OPTIONS =
         if timeout_ms != 0 { &raw mut options } else { null_mut() };
@@ -148,7 +164,8 @@ fn send(request: WDFREQUEST, target: WDFIOTARGET, timeout_ms: u32) -> Result<(),
         return Ok(());
     }
     // SAFETY: the request was not sent, so it is still ours.
-    Err(unsafe { call_unsafe_wdf_function_binding!(WdfRequestGetStatus, request) })
+    let st = unsafe { call_unsafe_wdf_function_binding!(WdfRequestGetStatus, request) };
+    Err(status::not_sent(st, ctx.is_gone()))
 }
 
 // ---- Control ----
@@ -173,9 +190,8 @@ pub fn control(
     }
     // SAFETY: urb points at a zeroed URB union of the right size owned by
     // `memory`; only the control-transfer member is written.
-    // UNVERIFIED: field names of _URB_CONTROL_TRANSFER_EX / _URB_HEADER.
     unsafe {
-        let t = &mut (*urb).UrbControlTransferEx;
+        let t = &mut (*urb).__bindgen_anon_1.UrbControlTransferEx;
         t.Hdr.Length = size_of::<wdk_sys::_URB_CONTROL_TRANSFER_EX>() as u16;
         t.Hdr.Function = urb::FUNCTION_CONTROL_TRANSFER_EX;
         t.Hdr.Status = 0;
@@ -192,7 +208,7 @@ pub fn control(
         call_unsafe_wdf_function_binding!(WdfUsbTargetDeviceFormatRequestForUrb, ctx.usb, request, memory, null_mut())
     };
     if !status::succeeded(st) {
-        return Err(st);
+        return Err(status::not_sent(st, ctx.is_gone()));
     }
     // SAFETY: request ours, not sent yet.
     let rctx = unsafe { request_context(request) };
@@ -212,11 +228,9 @@ pub fn control(
         timeout_ms: req.timeout_ms,
     };
     set_completion(request, completed);
-    // SAFETY: usb live.
-    let target = unsafe { call_unsafe_wdf_function_binding!(WdfUsbTargetDeviceGetIoTarget, ctx.usb) };
     // A WDF timeout a second after the URB's, in case a controller ignores
     // the URB timeout; either way the app sees IO_TIMEOUT
-    send(request, target, req.timeout_ms.saturating_add(1000))
+    send(ctx, request, wdf::device_target(ctx.usb), req.timeout_ms.saturating_add(1000))
 }
 
 // ---- Bulk and interrupt ----
@@ -234,7 +248,7 @@ pub fn pipe(
     if req.reserved != [0; 3] {
         return Err(status::INVALID_PARAMETER);
     }
-    check::pipe_transfer(read, output_len, req.flags).map_err(status::invalid)?;
+    let data_len = check::pipe_transfer(read, output_len, req.flags).map_err(status::invalid)?;
     let is_in = req.pipe & 0x80 != 0;
     if is_in != read {
         return Err(status::INVALID_PARAMETER);
@@ -244,7 +258,8 @@ pub fn pipe(
         if pipe.entry.kind != PIPE_BULK && pipe.entry.kind != PIPE_INTERRUPT {
             return Err(status::INVALID_PARAMETER);
         }
-        send_pipe(ctx, request, index, pipe.handle, output_len, read, req.timeout_ms)
+        let shape = PipeShape { len: output_len, data_len, read, timed: req.flags & PIPE_READ_TIME != 0 };
+        send_pipe(ctx, request, index, pipe.handle, shape, req.timeout_ms)
     })();
     if result.is_err() {
         ctx.transfer_done(index);
@@ -252,30 +267,63 @@ pub fn pipe(
     result
 }
 
+/// A bulk / interrupt transfer's buffer: `len` bytes (the app's data
+/// buffer), of which the USB transfer moves up to `data_len`; `timed`: a
+/// PIPE_READ_TIME read, whose completion time goes after them
+#[derive(Clone, Copy)]
+struct PipeShape {
+    len: usize,
+    data_len: usize,
+    read: bool,
+    timed: bool,
+}
+
 fn send_pipe(
     ctx: &DeviceContext,
     request: WDFREQUEST,
     index: usize,
     pipe: WDFUSBPIPE,
-    len: usize,
-    read: bool,
+    shape: PipeShape,
     timeout_ms: u32,
 ) -> Result<(), NtStatus> {
-    let mdl = wdf::output_mdl(request, len)?;
-    let (memory, urb) = create_urb(ctx, request)?;
+    let PipeShape { len, data_len, read, timed } = shape;
+    let full = wdf::output_mdl(request, len)?;
+    // PIPE_READ_TIME: the transfer reads into a partial MDL of the data
+    // part; the time is written through the buffer's system address
+    let (mdl, partial, time_at) = if timed {
+        let full = full.ok_or(status::INVALID_PARAMETER)?;
+        // check::pipe_transfer: len = data_len + READ_TIME_LEN, data_len > 0
+        let bytes = wdf::output_bytes(request, len, len)?;
+        let time_at = match bytes.get_mut(data_len..) {
+            Some(t) if t.len() == driver_proto::READ_TIME_LEN => t.as_mut_ptr(),
+            _ => return Err(status::INVALID_PARAMETER),
+        };
+        // SAFETY: full is the request's locked output MDL of `len` bytes;
+        // the data part, 0..data_len, lies inside it and is not empty.
+        let partial = unsafe { wdf::partial_mdl(full, data_len) }.ok_or(status::INSUFFICIENT_RESOURCES)?;
+        (Some(partial), partial, time_at)
+    } else {
+        (full, null_mut(), null_mut())
+    };
+    let free_partial = || {
+        if !partial.is_null() {
+            // SAFETY: allocated above, not handed to anyone.
+            unsafe { wdk_sys::ntddk::IoFreeMdl(partial) };
+        }
+    };
+    let (memory, urb) = create_urb(ctx, request).inspect_err(|_| free_partial())?;
     // SAFETY: pipe live (reserved: its interface cannot change setting
     // while the in-flight count is raised).
     let handle = unsafe { call_unsafe_wdf_function_binding!(WdfUsbTargetPipeWdmGetPipeHandle, pipe) };
     // SAFETY: urb is a zeroed URB union owned by `memory`.
-    // UNVERIFIED: field names of _URB_BULK_OR_INTERRUPT_TRANSFER.
     unsafe {
-        let t = &mut (*urb).UrbBulkOrInterruptTransfer;
+        let t = &mut (*urb).__bindgen_anon_1.UrbBulkOrInterruptTransfer;
         t.Hdr.Length = size_of::<wdk_sys::_URB_BULK_OR_INTERRUPT_TRANSFER>() as u16;
         t.Hdr.Function = urb::FUNCTION_BULK_OR_INTERRUPT_TRANSFER;
         t.Hdr.Status = 0;
         t.PipeHandle = handle;
         t.TransferFlags = if read { urb::TRANSFER_DIRECTION_IN | urb::SHORT_TRANSFER_OK } else { 0 };
-        t.TransferBufferLength = len as u32;
+        t.TransferBufferLength = data_len as u32;
         t.TransferBuffer = null_mut();
         t.TransferBufferMDL = mdl.unwrap_or(null_mut());
     }
@@ -284,7 +332,8 @@ fn send_pipe(
         call_unsafe_wdf_function_binding!(WdfUsbTargetPipeFormatRequestForUrb, pipe, request, memory, null_mut())
     };
     if !status::succeeded(st) {
-        return Err(st);
+        free_partial();
+        return Err(status::not_sent(st, ctx.is_gone()));
     }
     // SAFETY: request ours, not sent yet.
     let rctx = unsafe { request_context(request) };
@@ -295,18 +344,17 @@ fn send_pipe(
         urb,
         stream: null_mut(),
         slot: 0,
-        partial_mdl: null_mut(),
-        results: null_mut(),
+        partial_mdl: partial,
+        results: time_at,
         packets: 0,
         packet_len: 0,
-        length: len,
+        length: data_len,
         sent_at: wdf::now_100ns(),
         timeout_ms,
     };
     set_completion(request, completed);
-    // SAFETY: pipe live.
-    let target = unsafe { call_unsafe_wdf_function_binding!(WdfUsbTargetPipeGetIoTarget, pipe) };
-    send(request, target, timeout_ms)
+    // Not sent: the completion routine does not run, the MDL is ours
+    send(ctx, request, wdf::pipe_target(pipe), timeout_ms).inspect_err(|_| free_partial())
 }
 
 pub type Completion = unsafe extern "C" fn(WDFREQUEST, WDFIOTARGET, PWDF_REQUEST_COMPLETION_PARAMS, WDFCONTEXT);
@@ -349,16 +397,32 @@ unsafe extern "C" fn completed(
     let (usbd, transferred) = unsafe {
         match rctx.kind {
             Kind::Control => {
-                let t = &(*rctx.urb).UrbControlTransferEx;
+                let t = &(*rctx.urb).__bindgen_anon_1.UrbControlTransferEx;
                 (t.Hdr.Status, t.TransferBufferLength as usize)
             }
             _ => {
-                let t = &(*rctx.urb).UrbBulkOrInterruptTransfer;
+                let t = &(*rctx.urb).__bindgen_anon_1.UrbBulkOrInterruptTransfer;
                 (t.Hdr.Status, t.TransferBufferLength as usize)
             }
         }
     };
     let st = finish_status(ctx, rctx, nt, usbd);
+    if rctx.kind == Kind::Pipe {
+        // PIPE_READ_TIME: when it completed, after the data part
+        if !rctx.results.is_null() {
+            let time = wdf::interrupt_time_precise().to_le_bytes();
+            // SAFETY: results points at the READ_TIME_LEN bytes after the
+            // data part, in the output buffer's system address, which lives
+            // until the request completes (below).
+            unsafe { core::ptr::copy_nonoverlapping(time.as_ptr(), rctx.results, time.len()) };
+            rctx.results = null_mut();
+        }
+        if !rctx.partial_mdl.is_null() {
+            // SAFETY: allocated at send; the USB stack is done with it.
+            unsafe { wdk_sys::ntddk::IoFreeMdl(rctx.partial_mdl) };
+            rctx.partial_mdl = null_mut();
+        }
+    }
     if rctx.iface != 0 {
         ctx.transfer_done(rctx.iface as usize - 1);
     }
