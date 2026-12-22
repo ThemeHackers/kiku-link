@@ -1,10 +1,17 @@
 # KikuLinkUsb: USB pass-through driver (KMDF)
 
-> **Status: never compiled.** This driver was written without the Windows
-> Driver Kit (WDK) and has never been built, loaded or run. Every call whose
-> exact windows-drivers-rs spelling could not be checked is marked
-> `// UNVERIFIED:` in the source. Treat the first build as a port, not a
-> rebuild.
+> **Status: first audio over the driver in a VM.**
+> The driver builds without warnings with WDK 10.0.26100 and the current
+> windows-drivers-rs crates. The driver package passes stampinf, InfVerif
+> and Inf2Cat. On 2026-12-20 the driver ran in a VMware test VM (Windows 11)
+> on a full-speed adapter (TP-Link UB500, RTL8761BU), both with and without
+> Driver Verifier. Steps 1 to 5 of the bring-up below passed, with no blue
+> screen and no Verifier stop. The KikuLink service then streamed LDAC to
+> Sony headphones through the driver and opened an mSBC voice link (see
+> [The app on the driver](#the-app-on-the-driver)). On 2026-12-21 the
+> service downloaded the Realtek firmware through the driver, and six voice
+> links closed under Driver Verifier with every pending transfer cancelled.
+> The driver has not been tried on a high-speed adapter or a physical PC yet.
 
 KikuLinkUsb is a Windows kernel-mode driver (KMDF, written in Rust with
 Microsoft's [windows-drivers-rs](https://github.com/microsoft/windows-drivers-rs))
@@ -53,27 +60,39 @@ and skips what is already there. `.\setup-host.ps1 -Check` only reports.
   `LIBCLANG_PATH` pointing at its `bin` folder. The windows-drivers-rs
   README names LLVM 17.0.6 (LLVM 18 breaks ARM64 bindings).
 - The Rust toolchain from the repository's `rust-toolchain.toml`.
-- `cargo-make` (the windows-drivers-rs samples' flow) or `cargo-wdk` (the
-  newer flow). Use whichever the windows-drivers-rs version in `Cargo.toml`
-  documents, and align the five `wdk*` crate versions with that sample.
+- `cargo-wdk` (`cargo install --locked cargo-wdk`), the windows-drivers-rs
+  build tool. Keep the five `wdk*` crate versions in `Cargo.toml` on the same
+  windows-drivers-rs release.
 
 ## Building
 
 ```powershell
 cd drivers\kikulink-usb
-cargo make            # or: cargo wdk build
+cargo wdk build --profile release --sign-mode off
 ```
 
-The package lands in `target\<profile>\kikulinkusb_package\`:
+The package lands in `target\release\kikulinkusb_package\`:
 `kikulinkusb.sys`, `kikulinkusb.inf` (from the `.inx` via stampinf),
-`kikulinkusb.cat` and the PDB. The cargo-make flow also test-signs the
-package with the WDK test certificate.
+`kikulinkusb.cat` (Inf2Cat) and the PDB. Use the release build on the
+test PC: the debug build has stack frames larger than 4 KB, and a kernel
+stack is only 24 KB on x64.
+
+`--sign-mode off` leaves the files unsigned. `test-vm\vm.ps1 sign` signs
+them with the test VM's own certificate. Without that flag, cargo-wdk signs
+them with its own self-signed test certificate.
+
+`cargo make` (the older flow, see `Makefile.toml`) builds the same package,
+but it needs permission to create symbolic links (Developer Mode or an
+elevated shell). With current Cargo, its scripts can also fail to link
+(LNK1104) because their paths exceed 260 characters.
 
 ### Tests
 
-`status.rs` and `descriptors.rs` are pure and have unit tests, but `build.rs`
-needs the WDK even for `cargo test`, so they run only where the driver
-builds. The contract's own tests run anywhere:
+`status.rs` and `descriptors.rs` are pure and have unit tests. The tests
+compile (`cargo clippy --all-targets`), but they do not run yet: the test
+program links the kernel libraries too, and those clash with the user-mode
+C runtime (LNK2005). Running them requires moving the two modules into their
+own crate. The contract's own tests run anywhere:
 `cargo test -p driver-proto` from the repository root.
 
 ## Signing
@@ -175,7 +194,7 @@ up (else `CANCELLED`). Input lengths must equal the structure's
 | `GET_ALT_SETTING` | default | interface claimed | nothing: current alt from the table |
 | `QUERY_PIPES` | default | interface claimed; setting exists; output ≥ n × 12 | nothing: parsed from the cached descriptor (any setting) |
 | `CONTROL_IN` / `CONTROL_OUT` | default | `check::control` (direction, wLength = buffer, timeout, flags, forbidden requests) | `URB_FUNCTION_CONTROL_TRANSFER_EX` (timeout in the URB, a WDF timeout 1 s later as backstop) to the default target |
-| `READ_PIPE` / `WRITE_PIPE` | default | `check::pipe_transfer`; pipe in a claimed interface's current setting; bulk or interrupt; direction; interface not changing (`DEVICE_BUSY`) | `URB_FUNCTION_BULK_OR_INTERRUPT_TRANSFER` on the app's MDL; WDF send timeout when `timeout_ms` > 0 |
+| `READ_PIPE` / `WRITE_PIPE` | default | `check::pipe_transfer`; pipe in a claimed interface's current setting; bulk or interrupt; direction; interface not changing (`DEVICE_BUSY`) | `URB_FUNCTION_BULK_OR_INTERRUPT_TRANSFER` on the app's MDL; WDF send timeout when `timeout_ms` > 0. A read with `PIPE_READ_TIME` (protocol 1.1) reads into a partial MDL of all but the last 8 bytes; the completion routine writes `KeQueryInterruptTimePrecise` there |
 | `ISOCH_READ` / `ISOCH_WRITE` | default | stream is this handle's; `check::isoch_transfer`; direction; READ output = `isoch_read_len`, WRITE 1..=slot length; slot free (`DEVICE_BUSY`) | the slot's `URB_FUNCTION_ISOCH_TRANSFER`, ASAP |
 | `CLAIM_INTERFACE` | passive | interface exists | nothing |
 | `RELEASE_INTERFACE` | passive | claimed | ends its streams, stops and drains its pipes, back to alt 0, restarts |
@@ -198,7 +217,8 @@ from the I/O manager, results are clamped to the buffers.
 `DEVICE_NOT_CONNECTED` once the adapter is gone, or `IO_TIMEOUT` when the
 transfer's own timeout ran out); `USBD_STATUS_TIMEOUT` becomes
 `IO_TIMEOUT`; device gone and stopped targets become `DEVICE_NOT_CONNECTED`;
-anything else is `ADAPTER_HARDWARE_ERROR`. Isochronous IN results carry each
+a transfer refused by a pipe that a setting change is replacing becomes
+`CANCELLED`; anything else is `ADAPTER_HARDWARE_ERROR`. Isochronous IN results carry each
 packet's raw USBD status, as WinUSB's packet descriptors do.
 
 ### Isochronous streams
@@ -212,11 +232,13 @@ packet's raw USBD status, as WinUSB's packet descriptors do.
 - WRITE cuts the data into packets of the pipe's bytes per interval
   (`check::isoch_out_packets`); on high speed the zero-length padding
   packets to whole frames all start at the end of the data.
-- Start frame: always `USBD_START_ISO_TRANSFER_ASAP`. With transfers pending
-  the stack continues the stream; with none it starts at the next possible
-  frame. An explicit start frame was not chosen because the lead each host
-  controller needs is undocumented and a near frame fails the transfer
-  (see `isoch.rs`).
+- Start frame: always `USBD_START_ISO_TRANSFER_ASAP`. The stack tracks the
+  next frame of the stream, and each transfer continues from it. Packets of
+  a late transfer are not sent. After 1024 idle frames, the
+  next transfer starts as soon as possible again. An explicit start frame
+  was not chosen because the lead each host controller needs is
+  undocumented, and a frame out of range fails the whole transfer (see
+  `isoch.rs`).
 - Each sent transfer holds WDF references on the stream object and its
   slot's URB memory, so a late completion never touches freed memory.
 - A setting change or release on the interface, unregister, cleanup and D0
@@ -230,8 +252,8 @@ packet's raw USBD status, as WinUSB's packet descriptors do.
 | `EvtFileCleanup` (handle closed) | under `ops`: handle marked closed (queued requests get `CANCELLED`), streams ended (abort, drain, delete), each claimed interface stopped, drained, put back on alt 0 and restarted. Alt 0 on close differs from WinUSB: an isochronous setting reserves bus bandwidth, and the next session starts from a known state |
 | `EvtFileClose` | open flag cleared, the next open may come |
 | `EvtDeviceSurpriseRemoval` | `gone` set: new requests fail with `DEVICE_NOT_CONNECTED` |
-| `EvtDeviceD0Exit` | `gone` set; under `ops` (bounded wait of 10 s) every pipe target and the default target are stopped with `WdfIoTargetCancelSentIo` and drained; the open handle's streams are deleted |
-| `EvtDeviceD0Entry` | generation +1 (a handle from before is dead and has to be reopened), targets restarted, `gone` cleared |
+| `EvtDeviceD0Exit` | `gone` set; under `ops` (bounded wait of 10 s) every pipe target and the default target are purged (`WdfIoTargetPurgeIoAndWait`) and drained; the open handle's streams are deleted. If `ops` stays busy, only the default target is purged |
+| `EvtDeviceD0Entry` | generation +1 (a handle from before is dead and has to be reopened), targets restarted (a target that fails to start fails D0 entry), `gone` cleared |
 | `EvtDeviceReleaseHardware` | interface table emptied; WDF deletes interface and pipe objects. The USB device object and start-time facts stay for the next start |
 
 All queues are not power managed, so a request while the adapter is away
@@ -239,36 +261,93 @@ fails at once instead of waiting.
 
 ## Open points
 
-These need the WDK or hardware to settle:
+The first bring-up (VM, full-speed adapter) settled some of these points. The
+rest need a high-speed adapter, a physical PC or the app.
 
-1. **Every `UNVERIFIED:` in the source**: crate versions and the `usb`
-   feature of wdk-sys; bindgen names of WDF unions (`Settings.Parallel`,
-   `Types.MultiInterface`, `Types.Interface`, `WDF_MEMORY_DESCRIPTOR.u`,
-   `WDF_USB_CONTROL_SETUP_PACKET.Generic`); URB structure field names;
-   `GET_ISO_URB_SIZE`; the GUID static
-   `GUID_USB_CAPABILITY_DEVICE_CONNECTION_SUPER_SPEED_COMPATIBLE`;
-   `KeQueryInterruptTime`; `WdfObjectReferenceActual`; the context-info
-   static that points at itself; `USBD_STATUS_*` values.
+1. **Who may open the device: decided.** The INF sets the device's security
+   to `D:P(A;;GA;;;SY)(A;;GA;;;BA)` with `FILE_DEVICE_SECURE_OPEN`, so only
+   SYSTEM and Administrators can open the device. The app's service runs as
+   SYSTEM and opens it. A core that runs as an ordinary user process cannot
+   use the driver method. Checked in the VM: SYSTEM and an elevated
+   administrator can open the device. A token whose Administrators group is
+   deny-only, as in a non-elevated process, gets access denied. Windows
+   applies the INF's security at install time, so changing the security
+   means installing the package again.
 2. **`ISOCH_CONTINUE`**: WinUSB fails a continued transfer that cannot
-   follow the previous one; with the ASAP flag the USB stack schedules it
-   anyway. Check SCO audio on a full-speed and a high-speed adapter.
-3. **`WdfIoTargetStop(CancelSentIo)`** is expected to wait for sent requests;
-   the drain loops are a safety net. Check that they never wait.
-4. **A failed `WdfUsbInterfaceSelectSetting`** is assumed to keep the old
-   pipe objects.
-5. **`CONTROL_RAW`** with reserved type or recipient bits: whether the USB
+   follow on from the previous one. With the ASAP flag, the USB stack sends
+   the packets that are still on time and drops the late ones. In the VM, a
+   stream with gaps between rounds got a few IN packets with
+   `USBD_STATUS_BAD_START_FRAME` (0xC0000A00), but every transfer succeeded.
+   A real mSBC voice link on the full-speed adapter ran for 38 s with no
+   failed isochronous packet. Still to check: a high-speed adapter.
+3. **High-speed isochronous OUT padding**: the zero-length packets that pad
+   a write to whole frames have `Offset` equal to the transfer length.
+   Microsoft's docs do not say whether the stack accepts that. Check on a
+   high-speed adapter.
+4. **`WdfIoTargetPurge(IoAndWait)`** waits for sent requests; the drain
+   loops (at most 10 s, by elapsed time) are a safety net. Check that they
+   never wait.
+5. **A failed `WdfUsbInterfaceSelectSetting`**: the driver then re-reads the
+   interface's pipes from WDF instead of keeping the old handles.
+   Check that a refused setting leaves the interface usable.
+6. **`CONTROL_RAW`** with reserved type or recipient bits: whether the USB
    stack sends such SETUP packets unchanged.
-6. **`RESET_PIPE`** is sent without aborting first; check whether the USB
-   stack refuses it with transfers pending.
-7. **D0 exit** stops the pipes without `ops` if an operation holds it for
-   more than 10 s; that path races a setting change.
-8. **Interfaces**: at most 16, claims by table index below 32; at most 4
+7. **`RESET_PIPE`** is sent without an abort first. Settled for bulk IN in
+   the VM: the USB stack accepts the reset while a read is pending and
+   cancels that read (`CANCELLED`).
+8. **D0 exit** while an operation holds `ops` for more than 10 s purges
+   only the default target and leaves the pipes to that operation. The
+   pipes' transfers end when the adapter powers down. To check this, put
+   the PC to sleep during a setting change. In the VM, sleep (S1) suspends
+   the whole VM, and the adapter comes back as a new device on resume. The
+   open handle's transfers then ended with `DEVICE_NOT_CONNECTED` and a new
+   open worked, but that run did not test D0 exit on its own. Check D0 exit
+   on a physical PC.
+9. **Interfaces**: at most 16, claims by table index below 32; at most 4
    configurations are read at start.
+10. **Isochronous transfers that end with Win32 57.** In the bring-up, an
+    isochronous write ended by a setting change or a close sometimes
+    completed with `ADAPTER_HARDWARE_ERROR` (Win32 57). The app has not
+    seen this. On 2026-12-21, with Driver Verifier on, six real voice links
+    closed: four by `stream.stop` and two by ending the microphone test.
+    The core logged how each pending transfer ended. All 47 pending reads
+    and all 28 pending writes ended with `CANCELLED` (Win32 995).
+    While a link runs, a few isochronous reads fail with Win32 57. In 4 of
+    the 6 links, 1 to 5 reads failed in some 10 s windows. Writes never
+    failed. The driver maps any USBD status it does not know to 57. The most
+    likely cause is a read whose packets all came too late
+    (`USBD_STATUS_ISOCH_REQUEST_FAILED`), but this is not confirmed. For the
+    first failed reads in each window, the core now logs each packet's USBD
+    status ("packet statuses"). No voice link has run with that logging
+    yet. Once the status is known, decide whether such a read should
+    succeed with its failed packets marked, like a read with only some late
+    packets.
+11. **`CYCLE_PORT`** returns as soon as the hub has the request, and the
+    removal follows later. In the VM, the old handle failed with
+    `DEVICE_NOT_CONNECTED` 20 to 240 ms later. Transfers pending at the
+    cycle ended with `CANCELLED`, not `DEVICE_NOT_CONNECTED`. A caller has
+    to wait for the device to disappear and come back before opening it
+    again.
+12. **Unplugging** with transfers pending has not been deliberately
+    tested. VMware cannot disconnect a USB device that the VM connected on
+    its own, and disabling the device with a handle open only asks for a
+    restart. `CYCLE_PORT` covered the surprise-removal path instead. On
+    2026-12-21, with Driver Verifier on, the host lost the adapter's hub
+    while the service held the adapter open. The pending reads failed with
+    Win32 57 and then 1167. The driver unloaded with no Verifier stop. No
+    voice link was up at the time. When the adapter came back, the core
+    found it at its next adapter check. That check runs every 5 minutes
+    while no adapter is present. Windows registered the adapter 79 s before
+    the core opened it. On both the driver and WinUSB, the core gets no
+    notification when an adapter arrives.
 
 ## First hardware bring-up
 
-On the test PC, with Driver Verifier (standard settings plus I/O
-verification) and a kernel debugger attached:
+Run these steps on the test PC, with Driver Verifier (standard settings
+plus I/O verification) and a kernel debugger attached. `driver_bringup.exe` runs
+steps 1 to 5 (see [test-vm/README.md](test-vm/README.md), "Bring-up
+checks"). Steps 1 to 5 passed in the VM on 2026-12-20; step 6 is still to
+do.
 
 1. Bind to a full-speed adapter (RTL8761B class). Open, `GET_VERSION`,
    `GET_DEVICE_INFO`, `GET_CONFIG_DESCRIPTOR`.
@@ -280,3 +359,128 @@ verification) and a kernel debugger attached:
 5. Sleep and resume with the handle open; `CYCLE_PORT`.
 6. A high-speed adapter (MediaTek MT79xx: interface 2 interrupt pipes for
    LE Audio ISO data) and a SuperSpeed port.
+
+## The app on the driver
+
+On 2026-12-20 the real KikuLink service ran on the driver in the test VM,
+with and without Driver Verifier. Nobody was signed in to the VM. The steps
+were:
+
+1. Install the service from the deployed app folder (`AppFiles`, with
+   `kikulink-core.exe` and `kikulink-driver.exe`) with
+   `kikulink-core.exe --service-setup install`.
+2. Turn on developer mode (`settings.set`) and the KikuLink driver switch
+   (`adapter.own_driver_enable` with `risk_understood`). Each request went
+   to the service through the helper
+   `"C:\Program Files\KikuLink Service\kikulink-core.exe" --request <JSON>`,
+   run in the elevated SSH session.
+3. Bind the adapter with `kikulink-driver.exe assign` from the test
+   folder. The service's own `adapter.assign` needs a session agent, so it
+   fails while nobody is signed in (`no session agent is connected`).
+4. Make the service start its stack while idle: setup done,
+   reconnecting on, and one saved profile. Idle listening does not page any device.
+
+Results:
+
+- The service opened the adapter through the driver and initialized it:
+  HCI Reset, Realtek setup, local version, address read, `HCI ready` after
+  180 to 510 ms.
+- **Firmware download.** On 2026-12-20 the chip kept its firmware from
+  the vendor driver through a `CYCLE_PORT` and through a restart of the
+  VM, so the service logged "firmware already running" each time. On
+  2026-12-21 the adapter lost power and was plugged in again. The service
+  then downloaded the Realtek patch (29,124 bytes from the vendor's driver
+  package) through the driver in 0.45 s, with Driver Verifier on. The LMP
+  subversion changed from 0x8761 to 0xC761, and `HCI ready` came 1.23 s
+  after the open.
+- A service stop, a service restart, a Windows shutdown and
+  `adapter.restart` each closed the adapter cleanly (HCI Reset on close in
+  about 10 ms) and opened it again.
+- A core run as an ordinary user (`runas /trustlevel:0x20000`) reported
+  `error.own_driver_needs_service`, not "in use", while the service held
+  the adapter.
+
+### Headphones
+
+Later that day the service connected to Sony headphones through the driver.
+The headphones were already paired with the same adapter on the host PC.
+Their link key, their entry in `devices.txt` and one profile were copied
+into the service's data folder, so the test used the existing pairing and
+did not pair again. Results:
+
+- **Connection.** The stored key worked, and the link was encrypted. Connecting took about 1.1 s.
+- **LDAC at 990 kbps.** The test tone (`stream.start_custom`, source
+  `tone`) streamed at 96 kHz and 24 bits. The tone was audible in the headphones. System audio
+  (the profile, loopback capture through the session agent) streamed at
+  48 kHz. Over 60 s, each 10 s window sent about 1,876 ACL packets
+  (1.28 MB). USB errors stayed at 0, and the controller never held more
+  than its 6 ACL buffers. The encoder kept up in real
+  time with no errors, and its queue never held more than 11 packets.
+- **Stop and start.** In three stop and start cycles, the link closed and
+  reconnected in about 5 s each time.
+- **mSBC voice link.** The microphone test (`mic_test.record`) suspended
+  A2DP and opened an eSCO link with mSBC on interface 1. The link ran for
+  38 s. Each 10 s window carried about 3,334 isochronous packets in each
+  direction, with no USB error and no failed isochronous packet. When the SCO
+  thread stopped, every transfer had returned, and A2DP resumed at LDAC
+  990 kbps. About 1.5% of the received packets had over-the-air errors.
+- **Service stop while streaming.** The service stopped in about 0.5 s
+  and closed the stream and the adapter cleanly. When the service started
+  again, the stream reconnected.
+- **Driver Verifier.** With Driver Verifier on, the tone streamed for 60 s
+  with the same counters, and a stop and start cycle and a service stop
+  while streaming both worked. There was no Verifier stop and no crash dump.
+- **Voice link with Driver Verifier.** On 2026-12-21, with a user signed
+  in, the profile streamed system audio at LDAC 990 kbps and the
+  microphone test opened the mSBC voice link four times. Two links ran for
+  33 s and 38 s and then ended normally. A2DP resumed at LDAC 990 kbps
+  about 0.1 s after each link closed. In two more runs, `stream.stop` ended
+  the stream while the voice link was up. Each 10 s window carried 3,123 to
+  3,335 SCO packets in and 3,328 to 3,335 out. Writes never failed. One
+  window had 5 failed reads, and two windows had one failed isochronous
+  packet. Each time the SCO thread stopped, every transfer had returned.
+  The core logged no Win32 57, but at that time it did not log errors
+  from transfers that ended at a stop (see open point 10). There was no
+  Verifier stop and no crash dump.
+- **Adapter lost with Driver Verifier.** Later that day the adapter
+  dropped off the host's USB bus together with other devices on the same
+  hub, while the service held the adapter open. VMware's log shows the
+  host losing the hub, so the driver did not cause the drop. The event and
+  ACL reads failed with Win32 57 and then `DEVICE_NOT_CONNECTED` (1167).
+  The driver unloaded with no Verifier stop and no crash dump. This is the
+  closest test of an unplug so far.
+- **Back after the replug.** The service reopened the adapter
+  automatically at its next 5-minute check and downloaded the firmware.
+  The headphones then connected and streamed LDAC at 990 kbps.
+- **Voice links closed with logging.** Later on 2026-12-21, still with
+  Driver Verifier on, six voice links ran for 20 s to 36 s. Four ended by
+  `stream.stop` and two by ending the microphone test. After each
+  microphone test, A2DP resumed at LDAC 990 kbps within 2 s. Every
+  pending transfer ended with `CANCELLED` (see open point 10). There was
+  no Verifier stop and no crash dump.
+- **Restore through the service.** With a user signed in and the
+  elevation prompt confirmed, `adapter.restore_driver` put the adapter
+  back on the vendor's driver. A prompt that nobody confirms ends after
+  about 2 minutes with `error.uac_cancelled`. The adapter then went back
+  onto KikuLinkUsb with `kikulink-driver.exe assign`, and the service
+  streamed LDAC 990 kbps again.
+- **Service stop during a voice link.** With Driver Verifier on, the
+  service stopped in 527 ms while a voice link was up. The 13 pending
+  isochronous transfers ended with `CANCELLED`, and the service
+  reconnected and streamed 9 s after the next start.
+- **Binding through the service.** With the adapter on the vendor's
+  driver and the elevation prompt confirmed, `adapter.assign` bound the
+  adapter to KikuLinkUsb in 7 s. The service opened the adapter 5 s
+  later and streamed LDAC 990 kbps. While the driver changed, one open
+  attempt of the idle service failed, and the next one succeeded.
+
+Two app bugs turned up and were fixed:
+
+- The test tone opened in the session agent, so a service with nobody
+  signed in could not play it. Generated sources now always open in the
+  core (`opens_here` in `audio-capture`).
+- The microphone test failed when the running stack had no voice. The test
+  gave up before the stream started again on a stack with voice, and that
+  stack then came up without voice too. The voice link now waits for the
+  new stack (`waits_for_voice_stack` in the core's `voice.rs`). This bug
+  does not depend on the driver.

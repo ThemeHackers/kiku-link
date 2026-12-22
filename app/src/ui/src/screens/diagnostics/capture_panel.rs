@@ -1,9 +1,10 @@
 //! Audio capture tab: what Windows hands over. Audio dropped at capture
 //! because the encoder fell behind (the PC busy, not the radio); where the
 //! audio comes from. In developer mode the capture rate against the source's
-//! rate, and the audio lost in gaps Windows reports in the captured audio
-//! (its own glitches). Per-app capture counts its gaps without the audio
-//! lost in them: the count alone.
+//! rate, the audio lost in gaps Windows reports in the captured audio (its
+//! own glitches) and the audio one captured packet holds (the capture
+//! period). Per-app capture counts its gaps without the audio lost in
+//! them: the count alone.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window, div};
@@ -81,10 +82,18 @@ impl Render for CapturePanel {
         let format =
             info.filter(|i| i.source_sample_rate > 0).map(|i| format_text(i.source_sample_rate, i.source_bits));
 
+        // What one captured packet holds: the most the capture adds to the
+        // latency (developer mode)
+        let period = link
+            .last()
+            .and_then(|s| s.capture_period_ms)
+            .filter(|_| developer && link.streaming())
+            .map(capture_ms_text);
         let source_card = group(cx).child(rows(
             [row(t("capture.mode"), source, None, None, cx)]
                 .into_iter()
-                .chain(format.map(|f| row(t("ui.diag.source_format"), f, None, None, cx))),
+                .chain(format.map(|f| row(t("ui.diag.source_format"), f, None, None, cx)))
+                .chain(period.map(|p| row(t("ui.diag.capture_period"), p, None, None, cx))),
         ));
 
         // Without the core's counters: the sample's own, since the stream started

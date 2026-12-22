@@ -172,7 +172,7 @@ pub unsafe extern "C" fn evt_passive_ioctl(
     // Checked again: time passed while the request waited
     let outcome = match admit(ctx, request) {
         Err(e) => Outcome::Done(e, 0),
-        Ok((file, fctx)) => {
+        Ok((_, fctx)) => {
             let closed = {
                 let mut g = ctx.lock();
                 g.with_file(fctx).1.closed
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn evt_passive_ioctl(
             if closed {
                 Outcome::Done(status::CANCELLED, 0)
             } else {
-                passive_dispatch(ctx, file, fctx, request, output_len, input_len, code)
+                passive_dispatch(ctx, fctx, request, output_len, input_len, code)
             }
         }
     };
@@ -189,7 +189,6 @@ pub unsafe extern "C" fn evt_passive_ioctl(
 
 fn passive_dispatch(
     ctx: &DeviceContext,
-    file: WDFFILEOBJECT,
     fctx: &FileContext,
     request: WDFREQUEST,
     output_len: usize,
@@ -202,7 +201,7 @@ fn passive_dispatch(
         ioctl::SET_ALT_SETTING => set_alt_setting(ctx, fctx, request, input_len).into(),
         ioctl::ABORT_PIPE => pipe_operation(ctx, fctx, request, input_len, PipeOp::Abort).into(),
         ioctl::RESET_PIPE => pipe_operation(ctx, fctx, request, input_len, PipeOp::Reset).into(),
-        ioctl::ISOCH_REGISTER => isoch::register(ctx, file, fctx, request, input_len, output_len).into(),
+        ioctl::ISOCH_REGISTER => isoch::register(ctx, fctx, request, input_len, output_len).into(),
         ioctl::ISOCH_UNREGISTER => Outcome::Done(isoch::unregister(ctx, fctx, request, input_len), 0),
         ioctl::CYCLE_PORT => cycle_port(ctx, input_len).into(),
         _ => Outcome::Done(status::INVALID_DEVICE_REQUEST, 0),
@@ -343,12 +342,27 @@ pub fn reset_interface(ctx: &DeviceContext, index: usize) {
         (iface.handle, iface.alt)
     };
     if alt != 0 && !ctx.is_gone() {
-        if let Ok(mut fresh) = device::select_setting(ctx, handle, 0) {
-            fresh.changing = true;
-            ctx.lock().state().interfaces[index] = fresh;
-        }
+        let _ = select_and_store(ctx, index, handle, 0);
     }
     device::resume_interface(ctx, index);
+}
+
+/// Selects setting `alt` and puts the interface's new pipes into table
+/// entry `index`, still marked changing (PASSIVE_LEVEL, ops held, the
+/// interface quiesced). On failure the entry is read again from what WDF
+/// holds now: Microsoft's docs do not say whether a failed
+/// WdfUsbInterfaceSelectSetting keeps the old pipe objects, so the cached
+/// handles are never trusted after one.
+fn select_and_store(ctx: &DeviceContext, index: usize, handle: wdk_sys::WDFUSBINTERFACE, alt: u8) -> Result<(), NtStatus> {
+    let (result, fresh) = match device::select_setting(ctx, handle, alt) {
+        Ok(fresh) => (Ok(()), Some(fresh)),
+        Err(e) => (Err(e), ctx.info().map(|info| device::read_interface(handle, info))),
+    };
+    if let Some(mut fresh) = fresh {
+        fresh.changing = true;
+        ctx.lock().state().interfaces[index] = fresh;
+    }
+    result
 }
 
 fn set_alt_setting(ctx: &DeviceContext, fctx: &FileContext, request: WDFREQUEST, input_len: usize) -> Result<usize, NtStatus> {
@@ -363,15 +377,9 @@ fn set_alt_setting(ctx: &DeviceContext, fctx: &FileContext, request: WDFREQUEST,
     isoch::end_file_streams(ctx, fctx, Some(index));
     device::quiesce_interface(ctx, index);
     let handle = ctx.lock().state().interfaces[index].handle;
-    let result = device::select_setting(ctx, handle, req.alt);
-    if let Ok(mut fresh) = result {
-        fresh.changing = true;
-        ctx.lock().state().interfaces[index] = fresh;
-    }
-    // UNVERIFIED: after a failed WdfUsbInterfaceSelectSetting the old pipe
-    // objects are assumed to stay valid (resume restarts them)
+    let result = select_and_store(ctx, index, handle, req.alt);
     device::resume_interface(ctx, index);
-    result.map(|_| 0)
+    result.map(|()| 0)
 }
 
 // ---- Pipes ----

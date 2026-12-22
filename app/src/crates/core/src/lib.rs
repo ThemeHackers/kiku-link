@@ -14,6 +14,7 @@ pub mod auracast_assist;
 pub mod auracast_last;
 pub mod balance;
 pub mod broadcast_volume;
+pub mod classic_measure;
 pub mod compat;
 pub mod compat_report;
 pub mod crossfeed;

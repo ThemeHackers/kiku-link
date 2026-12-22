@@ -117,6 +117,7 @@ Estas opciones están en la pestaña **Desarrollador** de la página **Adaptador
 - **Modo combinado para evitar canales Wi-Fi** (consulte [Combinado](#afh-blend)).
 - **Cargar el firmware desde el controlador del adaptador en chips Realtek que no sean RTL8761B**.
 - **Mostrar dispositivos que no sean adaptadores Bluetooth**: para un adaptador que no aparece en la lista de **Adaptador**.
+- **Recibir las notificaciones de finalización de USB en subprocesos con prioridad de audio**: activado de forma predeterminada. En los adaptadores con WinUSB, mantiene bajo el retraso cuando el PC está ocupado. Desactívelo para usar el grupo de subprocesos predeterminado de Windows. El cambio se aplica la próxima vez que se inicie el adaptador. Sin el modo de desarrollador, siempre está activado.
 - **MediaTek LE Audio**: experimentos para adaptadores MediaTek.
 
 ### Registro {#developer-logging}

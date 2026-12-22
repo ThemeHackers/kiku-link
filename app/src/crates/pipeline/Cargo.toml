@@ -21,6 +21,8 @@ dsp.workspace = true
 speaker-layout.workspace = true
 tracing.workspace = true
 rtrb.workspace = true
+# clicks.rs: the performance counter, a clock both cores share
+win-sys.workspace = true
 
 [dev-dependencies]
 proptest = "1"

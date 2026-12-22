@@ -1004,6 +1004,7 @@ pub fn tone_params(p: &Profile) -> Method {
         aptxad_source_timed: Some(p.aptxad_source_timed),
         // As a profile: a codec the device does not offer falls back (issue #86)
         codec_fallback: Some(true),
+        volume_sync: None,
     }
 }
 

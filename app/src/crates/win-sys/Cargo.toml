@@ -51,6 +51,8 @@ features = [
     "Win32_System_StationsAndDesktops",
     "Win32_System_Pipes",
     "Win32_System_Power",
+    # perf.rs: a clock every process shares (classic surround's clicks)
+    "Win32_System_Performance",
     "Win32_System_RemoteDesktop",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
@@ -65,6 +67,9 @@ features = [
     "Win32_System_Memory",
     "Win32_System_IO",
     "Win32_System_LibraryLoader",
+    # driver_port.rs: QueryInterruptTimePrecise, the clock of the driver's
+    # read completion times
+    "Win32_System_WindowsProgramming",
     "Win32_System_ProcessStatus",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",

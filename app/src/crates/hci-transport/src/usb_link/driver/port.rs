@@ -27,6 +27,10 @@ pub trait DriverPort: Send + Sync + 'static {
     /// be asked
     fn installed(&self) -> Result<bool, String>;
     fn devices(&self) -> Result<Vec<PortDevice>, String>;
+    /// Whether this process may open the driver's devices: their security
+    /// (the INF's) lets only LocalSystem and elevated administrators in.
+    /// None: it cannot be checked (the open then tells).
+    fn may_open(&self) -> Option<bool>;
     fn open(&self, path: &str) -> Result<Self::File, Win32Error>;
 }
 
@@ -121,6 +125,10 @@ impl DriverPort for SystemPort {
                 compatible_ids: d.compatible_ids,
             })
             .collect())
+    }
+
+    fn may_open(&self) -> Option<bool> {
+        win_sys::elevation::is_system_or_admin()
     }
 
     fn open(&self, path: &str) -> Result<DriverFile, Win32Error> {

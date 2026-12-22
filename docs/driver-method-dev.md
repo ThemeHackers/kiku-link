@@ -19,15 +19,21 @@ are available side by side:
 
 Status:
 
-- **The driver has never been compiled, loaded or run.** It was written
-  without the Windows Driver Kit (WDK). See
+- **The driver builds and passed its first bring-up in a test VM** on a
+  full-speed adapter, with Driver Verifier. In the same VM, the KikuLink
+  service brought the adapter up through the driver. No headphones have
+  been connected yet. See "The app on the driver" in
   [drivers/kikulink-usb/README.md](https://github.com/ThemeHackers/kiku-link/blob/dev-main/drivers/kikulink-usb/README.md).
+- **Only the service opens the device.** Only SYSTEM and Administrators can
+  open the driver's device, so a core that runs as an ordinary user process
+  cannot use the driver method.
 - **No release ships the driver package.** Until a signed package exists,
   KikuLink refuses to bind an adapter to the driver
   (`error.driver_package_missing`). WinUSB behaves exactly as before.
-- **Verified**: the app side only, against an in-memory driver (unit tests)
-  and on the emulator (WinUSB path). Nothing has run on a real adapter with
-  the driver yet. See [What is verified](#what-is-verified).
+- **Verified**: the app side against an in-memory driver (unit tests) and
+  on the emulator (WinUSB path). On a real adapter with the driver, only
+  starting and stopping the adapter have been tested so far. See
+  [What is verified](#what-is-verified).
 
 ## Three layers
 
@@ -111,7 +117,7 @@ of `driver-proto` (its crate docs hold the full table):
 | `LinkInterface::control_out_raw` | `CONTROL_OUT` with `CONTROL_RAW` (reserved type or recipient) |
 | `LinkInterface::isoch_pipes` | `QUERY_PIPES` |
 | `LinkInterface::isoch_in` / `isoch_out` | `ISOCH_REGISTER`, ended by `ISOCH_UNREGISTER` |
-| `LinkPipe::submit` | `READ_PIPE` / `WRITE_PIPE`, one overlapped IOCTL per transfer |
+| `LinkPipe::submit` | `READ_PIPE` / `WRITE_PIPE`, one overlapped IOCTL per transfer (interface 0's reads with `PIPE_READ_TIME` on a 1.1 driver) |
 | `LinkPipe::cancel_all` | `ABORT_PIPE` + `CancelIoEx` |
 | `LinkPipe::clear_halt` | `RESET_PIPE` |
 | `IsochInStream::submit` / `IsochOutStream::submit` | `ISOCH_READ` / `ISOCH_WRITE` (`ISOCH_CONTINUE`) |
@@ -153,7 +159,8 @@ the driver method covers it:
 | Shared radio (Windows BLE sharing) and its firmware loader | Shared: `SharedRadio` and the loader open the adapter through `usb_backend` with the link the core picked. Its adapter list includes adapters on KikuLink driver while the switch is on |
 | `CYCLE_PORT` from the app (no administrator rights) | **Missing**, but WinUSB has no such path either |
 
-None of this has run on a real adapter with the driver yet.
+On a real adapter with the driver, only open, close and HCI Reset on close
+have run so far, in the test VM (see [What is verified](#what-is-verified)).
 
 ## Safety model
 
@@ -189,6 +196,46 @@ sends `GET_VERSION` first:
 A minor version only adds IOCTLs or capability bits. A major version
 changes a layout.
 
+Protocol 1.1 adds `CAP_READ_TIME`, which is optional. The app opens a 1.0
+driver as before and only goes without the read timing below. A 1.1 driver
+behaves like 1.0 for an app that never sets `PIPE_READ_TIME`.
+
+## Timing
+
+What the driver method adds over WinUSB to keep delay low:
+
+- **Pipe threads at audio priority.** The driver link runs one thread per
+  bulk or interrupt pipe (`usb-drv-0xNN`). Each pipe thread starts the
+  pipe's transfers and passes their completions to the transport. These
+  threads use the same priority hook as the transport's own threads (MMCSS
+  "Pro Audio" in the service). An event read that waits behind other work
+  delays Number Of Completed Packets, and with it the next media packet.
+- **Read completion times** (protocol 1.1). Interface 0's reads carry the
+  time the driver completed them (`PIPE_READ_TIME`). The link measures how
+  late the event and ACL readers picked each one up. The stream health
+  line in the log shows the result as "driver: event reads picked up <= x
+  ms (avg, pipe thread, reads), ACL reads <= y ms". The line contains
+  only numbers. WinUSB and 1.0 drivers show nothing there.
+
+The scenarios in `usb_link/scenarios.rs` run the driver link on a 1.1 and
+on a 1.0 driver.
+
+Measured on 2026-12-22 in the test VM with Driver Verifier on (full-speed
+adapter, 4 virtual CPUs). The `driver_link_timing` example of
+hci-transport sends HCI commands one after another and reads each
+Command Complete, with 8 busy processes at normal priority:
+
+| Pipe threads | Event read picked up after the driver completed it | Command round trip |
+|---|---|---|
+| Normal priority (before), transport threads at Pro Audio | avg 65 ms, max 170 to 179 ms | avg 79 ms, max 266 ms |
+| Pro Audio (now) | avg 0.15 ms, max 1.7 to 2.0 ms | avg 3.2 ms |
+| Pro Audio, transfers started on the submitting thread (not kept) | avg 0.19 to 0.20 ms, max 13 to 19 ms | avg 3.2 ms |
+| Everything at normal priority | avg 21 ms, max 98 to 166 ms | avg 79 ms |
+
+Without load, reads were picked up after 0.13 to 0.15 ms on average and
+0.9 ms at most. Starting transfers on the submitting thread was measured
+and not kept: it gave no gain, and its maximum under load was worse.
+
 ## What is verified
 
 | Part | State |
@@ -199,8 +246,15 @@ changes a layout.
 | Shared radio on either link, its adapter list | Unit tests (`usb_link/scenarios.rs`, `adapter.rs`, `ui-model` `shared_radio.rs`) |
 | WinUSB path unchanged | Unit tests and the full emulator run |
 | `win-sys` port (real IOCTLs) | Compiles only |
-| The driver (`drivers/kikulink-usb`) | Never compiled, never loaded |
-| Any real adapter on the driver | Not tested |
+| The driver (`drivers/kikulink-usb`) | Builds; bring-up steps 1 to 5 passed in a VM (the `driver_bringup` example in win-sys). Protocol 1.1 (`PIPE_READ_TIME`): 89 of 89 checks in the VM on 2026-12-22, with and without Driver Verifier |
+| Driver link timing on the driver | In the VM: the `driver_link_timing` example of hci-transport (see [Timing](#timing)) |
+| The service on a real adapter on the driver | In the VM: open, chip setup, `HCI ready`, close and reopen (service stop and restart, `adapter.restart`), with and without Driver Verifier |
+| A core that is not the service | In the VM: refused with `error.own_driver_needs_service` |
+| Realtek firmware download over the driver | In the VM, with Driver Verifier on: after the adapter lost power, the service downloaded the patch in 0.45 s and the firmware started |
+| Binding through the service (`adapter.assign`, `adapter.restore_driver`) | In the VM: `adapter.restore_driver` put the adapter back on the vendor's driver, and `adapter.assign` bound the adapter to the driver again. Each needed the user to confirm the elevation prompt |
+| Streaming to headphones | In the VM, with Sony headphones using an existing pairing: LDAC 990 kbps from the test tone and from system audio, stop and start, service stop while streaming, no USB errors. The tone run also passed with Driver Verifier on |
+| SCO voice (mSBC) | In the VM: a 38 s voice link through the microphone test, no failed isochronous packets, then back to A2DP. With Driver Verifier on: ten voice links of up to 38 s, six of them ended by a stream stop. Writes never failed. At each close, every pending transfer ended with `CANCELLED`. There was no Verifier stop. A few reads fail while a link runs (driver README, open point 10) |
+| Adapter lost while open | In the VM, by accident: the host lost the adapter's hub. With Driver Verifier on, the driver unloaded with no Verifier stop. After the replug, the service opened the adapter again at its next 5-minute check |
 
 ## Once driver signing is available
 
@@ -210,15 +264,17 @@ changes a layout.
    attestation signing through the Microsoft Hardware Dev Center (Partner
    Center Hardware Dashboard, which requires an EV certificate to register)
    or WHQL.
-2. **Build.** Build the driver with the WDK and settle every `UNVERIFIED:`
-   in its source (README, "Open points").
+2. **Build.** Done: the driver builds with the WDK (`cargo wdk build`, see
+   the driver's README, "Building"). The remaining open points need hardware.
 3. **Hardware bring-up** on a separate test PC with Driver Verifier and a
    kernel debugger: follow "First hardware bring-up" in
    [drivers/kikulink-usb/README.md](https://github.com/ThemeHackers/kiku-link/blob/dev-main/drivers/kikulink-usb/README.md).
 4. **Release pipeline.** Add a step that builds the driver, submits it for
    signing, and puts the signed package (`kikulinkusb.inf`, `.sys`,
    `.cat`) into a `driver` folder beside `kikulink-driver.exe` in both
-   architectures' installers.
+   architectures' installers. Service setup also copies that folder into
+   the service folder (`SERVICE_DIRS`), because in service mode the
+   agent runs the helper from the service folder.
 5. **App.** Once the package ships, `error.driver_package_missing` stops
    appearing and the switch can bind adapters. Keep the switch in developer
    mode until real adapters have run on the driver.

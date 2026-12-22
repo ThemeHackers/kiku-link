@@ -217,6 +217,21 @@ impl AuracastMixer {
         cx.notify();
     }
 
+    /// Reads the mixer again (another core or the calibration set it)
+    pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((rear, sub)) = self.layout() {
+            self.load(rear, sub, window, cx);
+        }
+    }
+
+    /// Changes the mixer from elsewhere (classic surround's levels): heard
+    /// at once, saved
+    pub fn edit(&mut self, f: impl FnOnce(&mut AuracastMix), cx: &mut Context<Self>) {
+        let Some(mut mix) = self.mix().cloned() else { return };
+        f(&mut mix);
+        self.send(mix, cx);
+    }
+
     /// The mixer's state as last read (None until then)
     pub fn state(&self) -> Option<&AuracastMixState> {
         self.state.as_ref()
@@ -659,15 +674,24 @@ impl AuracastMixer {
         if !p.builtin {
             self.preset_name.update(cx, |s, cx| s.set_value(p.name.clone(), window, cx));
         }
-        // Solo and mute stay as they are (a preset has none)
+        // Solo and mute stay as they are (a preset has none). A built-in
+        // preset has no delays, levels or polarity either: the speakers'
+        // own stay (set by hand or by the calibration to where they stand).
+        // A saved preset brings its own.
         let mix = match self.mix().cloned() {
-            Some(cur) => AuracastMix {
-                solo_in: cur.solo_in,
-                mute_in: cur.mute_in,
-                solo_out: cur.solo_out,
-                mute_out: cur.mute_out,
-                ..p.mix
-            },
+            Some(cur) => {
+                let keep = p.builtin;
+                AuracastMix {
+                    solo_in: cur.solo_in,
+                    mute_in: cur.mute_in,
+                    solo_out: cur.solo_out,
+                    mute_out: cur.mute_out,
+                    delay_ms: if keep { cur.delay_ms } else { p.mix.delay_ms.clone() },
+                    out_db: if keep { cur.out_db } else { p.mix.out_db.clone() },
+                    invert: if keep { cur.invert } else { p.mix.invert.clone() },
+                    ..p.mix
+                }
+            }
             None => p.mix,
         };
         self.change(mix, window, cx);

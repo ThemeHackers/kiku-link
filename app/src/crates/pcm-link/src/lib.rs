@@ -65,9 +65,12 @@ pub enum Stat {
     EndCode,
     /// A detail of the end (an HRESULT)
     EndDetail,
+    /// The audio one packet of the source holds (µs; 0 = not known). Last,
+    /// so the words before keep their place: an agent without it leaves 0
+    SourcePeriodUs,
 }
 
-const STAT_COUNT: usize = 12;
+const STAT_COUNT: usize = 13;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

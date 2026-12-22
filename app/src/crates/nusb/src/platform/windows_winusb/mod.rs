@@ -20,6 +20,7 @@ pub(crate) use DevInst as DeviceId;
 #[cfg_attr(target_vendor = "win7", path = "hotplug_win7.rs")]
 mod hotplug;
 
+mod private_pool;
 mod threadpool;
 mod util;
 pub(crate) use hotplug::WindowsHotplugWatch as HotplugWatch;

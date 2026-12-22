@@ -128,7 +128,21 @@ pub fn access(m: &Method) -> Access {
         | Method::MeasureMicRecord { .. }
         | Method::MeasureMicOpen { .. }
         | Method::MeasureMicPutBack
-        | Method::AuracastReceivers => Open,
+        | Method::AuracastReceivers
+        | Method::ClassicStatus { .. }
+        | Method::ClassicStart { .. }
+        | Method::ClassicStop
+        | Method::ClassicSave { .. }
+        | Method::ClassicMeasure { .. }
+        | Method::ClassicCalibrate { .. }
+        | Method::ClassicCodec { .. }
+        | Method::ClassicReconnect { .. }
+        | Method::ClassicVolume { .. }
+        | Method::ClassicSay { .. }
+        | Method::ClassicLink
+        | Method::ClassicRear { .. }
+        | Method::ClassicClicks { .. }
+        | Method::ClassicShift { .. } => Open,
         // Back to the defaults for the whole machine: an
         // administrator's call (see SettingsSet's Depends below)
         Method::SettingsReset => Admin,

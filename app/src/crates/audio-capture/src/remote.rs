@@ -62,6 +62,20 @@ pub fn use_capture_agent(agent: Arc<dyn CaptureAgent>) {
     let _ = AGENT.set(agent);
 }
 
+static GENERATED_IN_AGENT: AtomicBool = AtomicBool::new(false);
+
+/// Tests: the test tone and the measurement signals run in the session
+/// agent too, so a test without a sound device still goes through the
+/// agent's capture. Off by default: they are generated in this process,
+/// and a service plays them with nobody signed in.
+pub fn generate_in_agent(on: bool) {
+    GENERATED_IN_AGENT.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn generated_in_agent() -> bool {
+    GENERATED_IN_AGENT.load(Ordering::Relaxed)
+}
+
 /// Whether captures run in an agent
 pub fn capture_agent_in_use() -> bool {
     AGENT.get().is_some()
@@ -242,6 +256,7 @@ fn pump(mut reader: Reader, lost: &AtomicBool, format: Format, mut sink: Box<dyn
         shared.filled_frames.store(link.stat(Stat::SourceFilledFrames).load(Ordering::Relaxed), Ordering::Relaxed);
         let source_gap = link.stat(Stat::SourcePacketGapUs).swap(0, Ordering::Relaxed);
         shared.packet_gap_us.fetch_max(source_gap, Ordering::Relaxed);
+        shared.period_us.store(link.stat(Stat::SourcePeriodUs).load(Ordering::Relaxed), Ordering::Relaxed);
         if end != 0 {
             let reason = end_reason(end, link.stat(Stat::EndDetail).load(Ordering::Relaxed));
             tracing::info!("capture agent: the capture ended ({reason:?})");
@@ -337,6 +352,8 @@ impl Monitor {
                 link.stat(Stat::SourceLostFrames).store(running.lost_frames(), Ordering::Relaxed);
                 let gap = running.take_packet_gap().as_micros() as u64;
                 link.stat(Stat::SourcePacketGapUs).fetch_max(gap, Ordering::Relaxed);
+                let period = running.period().map_or(0, |p| p.as_micros() as u64);
+                link.stat(Stat::SourcePeriodUs).store(period, Ordering::Relaxed);
                 if !ended && running.ended() {
                     ended = true;
                     let reason = running.end_reason();
@@ -488,8 +505,13 @@ mod tests {
     fn the_test_tone_crosses_the_link() {
         let ch = channel();
         let link = Link::create(&ch, CAPTURE_RING_BYTES).unwrap();
-        let opts =
-            CaptureOptions { preferred_rate: Some(44_100), fill_silence: false, raw: false, silence_behind: false };
+        let opts = CaptureOptions {
+            preferred_rate: Some(44_100),
+            fill_silence: false,
+            raw: false,
+            silence_behind: false,
+            low_latency: false,
+        };
         let (mut worker, format, mask) = CaptureWorker::open(&ch, &Source::TestTone, &opts).unwrap();
         assert_eq!(mask, 0x3, "the test tone is front left and right");
         assert_eq!(format, Format { sample_rate: 44_100, channels: 2, sample_format: SampleFormat::F32 });

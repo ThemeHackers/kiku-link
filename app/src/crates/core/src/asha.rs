@@ -589,6 +589,7 @@ impl AshaAudioPath {
             fill_silence: !test_tone,
             raw: false,
             silence_behind: codec::dev::overrides().silence_behind,
+            low_latency: codec::dev::overrides().low_latency_capture,
         };
         let capture = Capture::open(&crate::le_stream::LeAudioPath::capture_source(source)?, &options)
             .map_err(|e| e.to_string())?;

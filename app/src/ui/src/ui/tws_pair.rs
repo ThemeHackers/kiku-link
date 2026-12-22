@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    Styled as _, Task, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, AsyncApp, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled as _, Task, WeakEntity, Window, div, px,
 };
 use ipc::{Method, OutputState, Snapshot};
 use ui_model::i18n::t;
@@ -129,12 +129,15 @@ impl SideVolume {
             .gap(theme::S2)
             .flex_1()
             .min_w_0()
-            .child(
+            .child({
+                let s = slider.clone();
+                let off = known.is_none();
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(Slider::new(&slider).disabled(known.is_none()).accessibility_label(t("volume.label"))),
-            )
+                    .on_scroll(move |ev, window, cx| ui::wheel::scroll_slider(&s, off, ev, window, cx))
+                    .child(Slider::new(&slider).disabled(off).accessibility_label(t("volume.label")))
+            })
             .child(
                 div()
                     .flex_none()

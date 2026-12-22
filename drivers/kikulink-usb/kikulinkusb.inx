@@ -1,7 +1,8 @@
 ;
 ; kikulinkusb.inx: KikuLink's USB pass-through driver (KMDF)
 ;
-; NEVER INSTALLED OR TESTED: written without the WDK (see README.md).
+; Passes stampinf, InfVerif and Inf2Cat; installed and run in a test VM on
+; a full-speed adapter (see README.md).
 ;
 ; The .inx goes through stampinf (DriverVer, $ARCH$, $KMDFVERSION$) when the
 ; package is built. The model matches no real device on purpose: the app's
@@ -52,8 +53,15 @@ CopyFiles = KikuLinkUsb_CopyFiles
 kikulinkusb.sys
 
 [KikuLinkUsb_Install.NT.HW]
-; Nothing: the device interface is registered by the driver itself
-; (driver_proto::INTERFACE_GUID)
+; The device interface is registered by the driver itself
+; (driver_proto::INTERFACE_GUID). Only SYSTEM (the app's service) and
+; Administrators may open the device. FILE_DEVICE_SECURE_OPEN applies that
+; to every path under the device object too.
+AddReg = KikuLinkUsb_Security
+
+[KikuLinkUsb_Security]
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GA;;;BA)"
+HKR,,DeviceCharacteristics,0x10001,0x100
 
 [KikuLinkUsb_Install.NT.Services]
 AddService = KikuLinkUsb, 0x00000002, KikuLinkUsb_Service

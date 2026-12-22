@@ -132,6 +132,7 @@ impl Recorder {
             fill_silence: false,
             raw: true,
             silence_behind: false,
+            low_latency: false,
         };
         let capture = audio_capture::Capture::open(&source, &options).map_err(|e| without_id(&e))?;
         let f = capture.format();

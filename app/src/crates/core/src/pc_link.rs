@@ -1326,6 +1326,7 @@ fn open_capture(
         fill_silence: true,
         raw: false,
         silence_behind: false,
+        low_latency: false,
     };
     // Through the session agent when the core runs as a service
     let capture = match Capture::open(&what, &options) {

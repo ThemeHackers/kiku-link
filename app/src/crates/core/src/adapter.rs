@@ -523,7 +523,7 @@ pub fn configure(config: &mut HostConfig, settings: &Settings, config_dir: &Path
         }
     }
     tracing::debug!(
-        "adapter: {} present, {} on WinUSB, chip setting pid {:04X} stem {:?} (auto {auto})",
+        "adapter: {} present, {} on the {link:?} link, chip setting pid {:04X} stem {:?} (auto {auto})",
         present.len(),
         winusb.len(),
         settings.bt_chip_pid,

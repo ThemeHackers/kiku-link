@@ -33,9 +33,9 @@ const STATUS_DEVICE_REMOVED: NtStatus = nt(0xC000_02B6);
 const STATUS_INVALID_DEVICE_STATE: NtStatus = nt(0xC000_0184);
 const STATUS_DEVICE_DOES_NOT_EXIST: NtStatus = nt(0xC000_00C0);
 
-/// USBD_STATUS values (usb.h).
-/// UNVERIFIED: compare with the USBD_STATUS_* constants of wdk-sys's usb
-/// bindings once they build; these are the documented values.
+/// USBD_STATUS values, as usb.h (10.0.26100) defines them. bindgen has no
+/// constants for them (each is a cast macro), so they cannot be asserted
+/// against wdk-sys.
 pub mod usbd {
     pub const SUCCESS: i32 = 0;
     pub const STALL_PID: i32 = 0xC000_0004_u32 as i32;
@@ -95,6 +95,17 @@ pub fn sync_call(nt_status: NtStatus, gone: bool) -> NtStatus {
     transfer(nt_status, if succeeded(nt_status) { usbd::SUCCESS } else { -1 }, gone)
 }
 
+/// The status of a request that could not be formatted or sent. A purged
+/// pipe (setting change or release in progress) refuses with
+/// INVALID_DEVICE_STATE: for the app the transfer was cancelled by the
+/// change, as WinUSB cancels transfers on a setting change.
+pub fn not_sent(nt_status: NtStatus, gone: bool) -> NtStatus {
+    if !gone && nt_status == STATUS_INVALID_DEVICE_STATE {
+        return CANCELLED;
+    }
+    sync_call(nt_status, gone)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,5 +122,12 @@ mod tests {
         assert_eq!(transfer(STATUS_NO_SUCH_DEVICE, 0, false), DEVICE_NOT_CONNECTED);
         assert_eq!(transfer(UNSUCCESSFUL, 0xC000_0001_u32 as i32, false), ADAPTER_HARDWARE_ERROR);
         assert_eq!(transfer(STATUS_INVALID_DEVICE_STATE, 0, false), DEVICE_NOT_CONNECTED);
+    }
+
+    #[test]
+    fn refused_sends_map_to_the_contract() {
+        assert_eq!(not_sent(STATUS_INVALID_DEVICE_STATE, false), CANCELLED);
+        assert_eq!(not_sent(STATUS_INVALID_DEVICE_STATE, true), DEVICE_NOT_CONNECTED);
+        assert_eq!(not_sent(INSUFFICIENT_RESOURCES, false), INSUFFICIENT_RESOURCES);
     }
 }

@@ -12,7 +12,7 @@
 use crate::{
     CONTROL_RAW, ControlRequest, ISOCH_CONTINUE, IsochRegister, MAX_CONFIG_DESCRIPTOR, MAX_CONTROL_DATA,
     MAX_CONTROL_TIMEOUT_MS, MAX_ISOCH_PACKET_LEN, MAX_ISOCH_PACKETS, MAX_ISOCH_PACKETS_FULL_SPEED,
-    MAX_ISOCH_SLOT_BYTES, MAX_ISOCH_SLOTS, MAX_PIPE_TRANSFER, status,
+    MAX_ISOCH_SLOT_BYTES, MAX_ISOCH_SLOTS, MAX_PIPE_TRANSFER, PIPE_READ_TIME, READ_TIME_LEN, status,
 };
 
 /// Why a request is refused
@@ -90,12 +90,23 @@ pub fn control(ioctl_in: bool, request: &ControlRequest, data_len: usize) -> Res
     Ok(())
 }
 
-/// A bulk or interrupt transfer of `len` bytes; reads need at least one
-pub fn pipe_transfer(read: bool, len: usize, flags: u32) -> Result<(), Invalid> {
-    if flags != 0 || len > MAX_PIPE_TRANSFER || (read && len == 0) {
+/// A bulk or interrupt transfer with a data buffer of `len` bytes; reads
+/// need at least one byte to read into. Only reads take a flag
+/// ([`PIPE_READ_TIME`], whose time comes after the bytes read). Ok: the
+/// bytes the USB transfer moves at most.
+pub fn pipe_transfer(read: bool, len: usize, flags: u32) -> Result<usize, Invalid> {
+    if len > MAX_PIPE_TRANSFER {
         return Err(Invalid::Parameter);
     }
-    Ok(())
+    let data = match flags {
+        0 => len,
+        PIPE_READ_TIME if read => len.checked_sub(READ_TIME_LEN).ok_or(Invalid::Parameter)?,
+        _ => return Err(Invalid::Parameter),
+    };
+    if read && data == 0 {
+        return Err(Invalid::Parameter);
+    }
+    Ok(data)
 }
 
 /// The output buffer of GET_CONFIG_DESCRIPTOR: room for the 9-byte header
@@ -258,12 +269,18 @@ mod tests {
 
     #[test]
     fn pipe_transfers() {
-        assert_eq!(pipe_transfer(true, 1024, 0), Ok(()));
+        assert_eq!(pipe_transfer(true, 1024, 0), Ok(1024));
         assert_eq!(pipe_transfer(true, 0, 0), Err(Invalid::Parameter));
         // A zero-length write is a real USB transfer
-        assert_eq!(pipe_transfer(false, 0, 0), Ok(()));
+        assert_eq!(pipe_transfer(false, 0, 0), Ok(0));
         assert_eq!(pipe_transfer(false, MAX_PIPE_TRANSFER + 1, 0), Err(Invalid::Parameter));
-        assert_eq!(pipe_transfer(false, 10, 1), Err(Invalid::Parameter));
+        // The completion time: reads only, after at least one byte of data
+        assert_eq!(pipe_transfer(false, 10, PIPE_READ_TIME), Err(Invalid::Parameter));
+        assert_eq!(pipe_transfer(true, 512 + READ_TIME_LEN, PIPE_READ_TIME), Ok(512));
+        assert_eq!(pipe_transfer(true, READ_TIME_LEN, PIPE_READ_TIME), Err(Invalid::Parameter));
+        assert_eq!(pipe_transfer(true, 3, PIPE_READ_TIME), Err(Invalid::Parameter));
+        assert_eq!(pipe_transfer(true, 1024, 2), Err(Invalid::Parameter));
+        assert_eq!(pipe_transfer(true, 1024, PIPE_READ_TIME | 2), Err(Invalid::Parameter));
         assert_eq!(config_buffer(8), Err(Invalid::BufferTooSmall));
         assert_eq!(config_buffer(1 << 20), Ok(MAX_CONFIG_DESCRIPTOR));
     }

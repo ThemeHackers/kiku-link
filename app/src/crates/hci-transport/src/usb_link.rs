@@ -59,6 +59,9 @@ pub enum Unavailable {
     NotInstalled,
     /// Windows could not be asked whether it is (the error)
     Unknown(String),
+    /// This process may not open the driver's devices: only KikuLink's
+    /// service (LocalSystem) or an elevated administrator may
+    NeedsService,
 }
 
 impl std::fmt::Display for Unavailable {
@@ -66,6 +69,9 @@ impl std::fmt::Display for Unavailable {
         match self {
             Unavailable::NotInstalled => f.write_str("the KikuLink driver is not installed"),
             Unavailable::Unknown(e) => write!(f, "cannot tell whether the KikuLink driver is installed: {e}"),
+            Unavailable::NeedsService => {
+                f.write_str("this process may not open the KikuLink driver's devices (not LocalSystem or elevated)")
+            }
         }
     }
 }

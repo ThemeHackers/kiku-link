@@ -1,7 +1,8 @@
 //! The transport's scenarios, run the same on both links: the WinUSB-style
 //! fake link ([`super::fake`]) and the driver link over the in-memory
-//! driver ([`super::fake_driver`]). Both write one log of what the adapter
-//! was asked, so each scenario expects the same entries from either link.
+//! driver ([`super::fake_driver`]), the latter also on a driver of protocol
+//! 1.0. Both write one log of what the adapter was asked, so each scenario
+//! expects the same entries from either link.
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 use btstack_sys::consts::{HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_PACKET};
 use btstack_sys::{HciBackend, Upstream, UpstreamTap};
 
-use super::driver::DriverLink;
+use super::driver::{DriverLink, ReadTiming, take_read_timing};
 use super::fake::{FakeLink, FakeSpec, FakeState};
 use super::fake_driver::FakeDriverPort;
 use super::{LinkMethod, Unavailable, UsbLink};
@@ -51,6 +52,22 @@ impl Harness for Driver {
     const METHOD: LinkMethod = LinkMethod::Driver;
     fn make(specs: Vec<FakeSpec>) -> (DriverLink<FakeDriverPort>, Arc<FakeState>) {
         let port = FakeDriverPort::new(specs);
+        let state = port.state.clone();
+        (DriverLink::with_port(port), state)
+    }
+}
+
+/// The driver link on a driver of protocol 1.0: no read completion times
+struct Driver10;
+
+impl Harness for Driver10 {
+    type L = DriverLink<FakeDriverPort>;
+    const DRIVER: &'static str = driver_proto::SERVICE_NAME;
+    const METHOD: LinkMethod = LinkMethod::Driver;
+    fn make(specs: Vec<FakeSpec>) -> (DriverLink<FakeDriverPort>, Arc<FakeState>) {
+        let mut port = FakeDriverPort::new(specs);
+        port.version.protocol_minor = 0;
+        port.version.capabilities &= !driver_proto::CAP_READ_TIME;
         let state = port.state.clone();
         (DriverLink::with_port(port), state)
     }
@@ -123,6 +140,12 @@ macro_rules! on_both_links {
             fn driver_link() {
                 let _one = super::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
                 super::$name::<super::Driver>();
+            }
+
+            #[test]
+            fn driver_link_protocol_1_0() {
+                let _one = super::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+                super::$name::<super::Driver10>();
             }
         })*
     };
@@ -351,11 +374,55 @@ fn driver_not_installed_is_said_so() {
 }
 
 #[test]
+fn driver_kept_out_by_its_security_needs_the_service() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut port = FakeDriverPort::new(vec![adapter::<Driver>(0x0A12, 0x0001, false)]);
+    port.may_open = Some(false);
+    let (result, state) = open_driver(port);
+    assert!(result.is_err());
+    // Not "in use" (the open's error 5): said before any open
+    assert_eq!(
+        last_open_failure(),
+        Some(OpenFailure::LinkUnavailable { method: LinkMethod::Driver, reason: Unavailable::NeedsService })
+    );
+    assert!(state.log().is_empty());
+}
+
+#[test]
 fn driver_installed_without_adapters_finds_none() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let (result, _) = open_driver(FakeDriverPort::new(Vec::new()));
-    assert!(result.unwrap_err().contains("KikuLink driver"));
+    // No adapter on any driver: the message names none
+    assert_eq!(result.unwrap_err(), "no Bluetooth adapter found");
     assert_eq!(last_open_failure(), Some(OpenFailure::NoneFound));
+}
+
+/// An event and an ACL packet in through `H`; the read timing since
+fn read_timing_of_one_event_and_acl_read<H: Harness>() -> (Option<ReadTiming>, Option<ReadTiming>) {
+    let _ = take_read_timing();
+    let (mut usb, state, received) = opened::<H>(adapter::<H>(0x0A12, 0x0001, false), false);
+    let complete = vec![0x0E, 0x04, 0x01, 0x01, 0x10, 0x00];
+    state.push_in(0x81, &complete);
+    assert!(received.wait_for((HCI_EVENT_PACKET, complete)));
+    let acl = vec![0x01, 0x20, 0x04, 0x00, 1, 2, 3, 4];
+    state.push_in(0x82, &acl);
+    assert!(received.wait_for((HCI_ACL_DATA_PACKET, acl)));
+    usb.close();
+    take_read_timing()
+}
+
+#[test]
+fn reads_through_the_driver_tell_how_late_they_were_picked_up() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (events, acl) = read_timing_of_one_event_and_acl_read::<Driver>();
+    // The event, and the Command Complete of the HCI Reset on close
+    let events = events.expect("timed event reads");
+    assert!(events.reads >= 2, "{events:?}");
+    assert!(events.pipe_max <= events.max && events.avg <= events.max, "{events:?}");
+    assert!(events.max < Duration::from_secs(5), "{events:?}");
+    assert!(acl.expect("timed ACL reads").reads >= 1);
+    // A 1.0 driver has no completion times: nothing counted, nothing broken
+    assert_eq!(read_timing_of_one_event_and_acl_read::<Driver10>(), (None, None));
 }
 
 #[test]

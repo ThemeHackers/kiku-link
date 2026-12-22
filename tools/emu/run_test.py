@@ -766,6 +766,9 @@ NEGOTIATION = {
 # after the agent started (after the middle of the stream, which
 # tone_check reads)
 AGENT_KILL = {'sbc-agent-killed': 0.7, 'sbc-agent-replaced': 0.7}
+# The audio an AGENT_KILL case may lose while the new agent opens the
+# capture again, on top of the 10 % every case may lose
+AGENT_RESTART_S = 1.0
 AGENT_STARTED = re.compile(r'session agent: started \(process (\d+)\)')
 # The agent cases with an agent started by hand before the core (its
 # output: agent.log); it is the one killed in AGENT_KILL
@@ -1490,6 +1493,10 @@ def finish(run, what, args):
         print(f'\nFailed: {" ".join(failed)}')
     if flaky:
         print(f'Passed only when run again: {" ".join(flaky)}')
+        # On GitHub Actions, an annotation on the run's summary page, so a
+        # flaky case stays visible although the step passes
+        if os.environ.get('GITHUB_ACTIONS') == 'true':
+            print(f'::warning title=Emulator {what}::Passed only when run again: {" ".join(flaky)}')
     print(f'\n{passed}/{len(results)} {what} passed. Details: {args.out}')
     sys.exit(0 if passed == len(results) else 1)
 
@@ -1789,7 +1796,10 @@ def run_codec(args, codec, port):
         if (sent['packets'], sent['frames']) != (received['packets'], received['frames']):
             failures.append(f'sent {sent["packets"]} packets / {sent["frames"]} frames, '
                             f'received {received["packets"]} / {received["frames"]}')
-        if (sent['audio_s'] or 0) < 0.9 * args.duration:
+        # A killed agent's capture is opened again in a new agent: CI
+        # measured 0.4-0.55 s without audio, beyond the 10 % (AGENT_RESTART_S)
+        restart = AGENT_RESTART_S if codec in AGENT_KILL else 0
+        if (sent['audio_s'] or 0) < 0.9 * args.duration - restart:
             failures.append(f'only {sent["audio_s"]} s of audio for --duration {args.duration}')
         detail = f'{sent["packets"]} packets, {sent["frames"]} frames, {sent["audio_s"]} s'
         if expected not in NO_DECODER:

@@ -1525,6 +1525,12 @@ pub struct AuracastMix {
     pub mute_in: Vec<bool>,
     pub solo_out: Vec<bool>,
     pub mute_out: Vec<bool>,
+    /// Per output: its level (dB after the matrix; missing: 0)
+    pub out_db: Vec<f32>,
+    /// The front pair, the rear pair or all four outputs play their mean
+    pub mono_front: bool,
+    pub mono_rear: bool,
+    pub mono_all: bool,
 }
 
 /// The subwoofer of a broadcast, as the mixer feeds it
@@ -1624,6 +1630,264 @@ pub struct AuracastReceiverStatus {
 pub struct AuracastReceivers {
     pub candidates: Vec<AuracastReceiverCandidate>,
     pub live: Vec<AuracastReceiverStatus>,
+}
+
+/// Classic surround's background tone: its default and range
+pub const CLASSIC_WAKE_HZ: u32 = 40;
+pub const CLASSIC_WAKE_HZ_MIN: u32 = 20;
+pub const CLASSIC_WAKE_HZ_MAX: u32 = 200;
+pub const CLASSIC_WAKE_DB: i16 = -30;
+pub const CLASSIC_WAKE_DB_MIN: i16 = -60;
+pub const CLASSIC_WAKE_DB_MAX: i16 = -10;
+
+/// Classic surround (developer mode): 4.0 over A2DP, the front TWS pair on
+/// this core's adapter and the rear one on the Auracast assistant's, each
+/// pair's left speaker the stream's device and its right one the TWS
+/// pair's second; the Auracast mixer's fronts and rear
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+pub struct ClassicConfig {
+    /// The Auracast tab starts classic surround instead of a broadcast
+    #[serde(default)]
+    pub enabled: bool,
+    /// FL, FR (addresses; empty: none)
+    pub front: Vec<String>,
+    /// RL, RR on the second adapter
+    pub rear: Vec<String>,
+    /// Each pair's shift (us), positive: its left one later
+    pub front_shift_us: i32,
+    pub rear_shift_us: i32,
+    /// Each pair's codec ("auto" or a codec key); empty: the front Auto,
+    /// the rear SBC (two SBC XQ speakers are more than one adapter carries)
+    #[serde(default)]
+    pub front_codec: String,
+    #[serde(default)]
+    pub rear_codec: String,
+    /// The main speaker ("fl", "fr", "rl", "rr"; empty: FL; "none": none):
+    /// a change of its volume (its buttons, Windows') moves the others' by
+    /// as much
+    #[serde(default)]
+    pub main: String,
+    /// A pair's volumes move apart (by default its two move together)
+    #[serde(default)]
+    pub unlink_front: bool,
+    #[serde(default)]
+    pub unlink_rear: bool,
+    /// A side is one stereo device (its FL or RL; a TWS set that pairs
+    /// itself, or one speaker), not two speakers paired here
+    #[serde(default)]
+    pub front_stereo: bool,
+    #[serde(default)]
+    pub rear_stereo: bool,
+    /// The rear's stereo device plays from this adapter too (no second
+    /// adapter); only with `rear_stereo`
+    #[serde(default)]
+    pub rear_here: bool,
+    /// The measurement's background tone, which keeps speakers that sleep
+    /// in silence awake: its pitch (Hz; 0: 40) and level (dBFS; 0: -30);
+    /// `wake_off`: none
+    #[serde(default)]
+    pub wake_hz: u32,
+    #[serde(default)]
+    pub wake_db: i16,
+    #[serde(default)]
+    pub wake_off: bool,
+}
+
+impl ClassicConfig {
+    /// The main speaker (0 FL .. 3 RR), none: each its own
+    pub fn main_speaker(&self) -> Option<usize> {
+        match self.main.trim() {
+            "" | "fl" => Some(0),
+            "fr" => Some(1),
+            "rl" => Some(2),
+            "rr" => Some(3),
+            _ => None,
+        }
+    }
+
+    /// The rear plays from this adapter (one stereo device)
+    /// The background tone's pitch (Hz) and level (dBFS); none: off
+    pub fn wake(&self) -> Option<(u32, i16)> {
+        let hz = if self.wake_hz == 0 {
+            CLASSIC_WAKE_HZ
+        } else {
+            self.wake_hz.clamp(CLASSIC_WAKE_HZ_MIN, CLASSIC_WAKE_HZ_MAX)
+        };
+        let db = if self.wake_db == 0 {
+            CLASSIC_WAKE_DB
+        } else {
+            self.wake_db.clamp(CLASSIC_WAKE_DB_MIN, CLASSIC_WAKE_DB_MAX)
+        };
+        (!self.wake_off).then_some((hz, db))
+    }
+
+    pub fn rear_here(&self) -> bool {
+        self.rear_here && self.rear_stereo
+    }
+
+    /// Speaker `i` (0 FL .. 3 RR) is a device of its own: the right one of
+    /// a stereo side is its left one's
+    pub fn has_speaker(&self, i: usize) -> bool {
+        match i {
+            1 => !self.front_stereo,
+            3 => !self.rear_stereo,
+            _ => i < 4,
+        }
+    }
+
+    /// The front pair's codec key ("auto" when none chosen)
+    pub fn front_codec(&self) -> &str {
+        if self.front_codec.trim().is_empty() { "auto" } else { self.front_codec.trim() }
+    }
+
+    /// The rear pair's codec key ("sbc" when none chosen)
+    pub fn rear_codec(&self) -> &str {
+        if self.rear_codec.trim().is_empty() { "sbc" } else { self.rear_codec.trim() }
+    }
+}
+
+/// A device saved on the second adapter
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+pub struct ClassicDevice {
+    pub address: String,
+    pub name: String,
+    /// Codec keys it offered, may offer on request or streamed with
+    /// (Device's); empty while not known
+    #[serde(default)]
+    pub codecs: Vec<String>,
+}
+
+/// A speaker's delays heard by the measurement (ms, from the capture to
+/// the microphone)
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+pub struct ClassicMeasureSpeaker {
+    /// "FL", "FR", "RL", "RR"
+    pub name: String,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub last_ms: Option<f32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub mean_ms: Option<f32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub min_ms: Option<f32>,
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub max_ms: Option<f32>,
+    /// How fast it moves (ms per minute; from 5 heard)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub drift_ms_per_min: Option<f32>,
+    pub heard: u32,
+    pub missed: u32,
+}
+
+/// classic.measure's measurement
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+pub struct ClassicMeasureState {
+    pub cycles: u32,
+    pub speakers: Vec<ClassicMeasureSpeaker>,
+    /// The CSV file of every cycle
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub csv: Option<String>,
+}
+
+/// A classic surround speaker as it plays
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+pub struct ClassicSpeaker {
+    /// "off" (no stream), "waiting", "connecting", "playing", "missing"
+    /// (not found or gone; tried again)
+    pub state: String,
+    /// "SBC, 48 kHz" while it plays
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub codec: Option<String>,
+    /// Its battery (%), when it reports it (a stream's speaker only)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub battery: Option<u8>,
+    /// Its volume (0..127), once known
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub volume: Option<u8>,
+}
+
+impl ClassicSpeaker {
+    /// A stream's state ("idle", "streaming"...) as a speaker's
+    pub fn of_stream(state: &str, codec: Option<String>) -> ClassicSpeaker {
+        let state = match state {
+            "streaming" => "playing",
+            "connecting" | "reconnecting" => "connecting",
+            "error" => "missing",
+            _ => "off",
+        };
+        ClassicSpeaker { state: state.into(), codec, ..ClassicSpeaker::default() }
+    }
+}
+
+/// classic.calibrate's run
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+pub struct ClassicCalibration {
+    /// "measuring", "done", "failed"
+    pub phase: String,
+    /// The cycles measured so far and needed
+    pub cycles: u32,
+    pub needed: u32,
+    /// What it set, or why it failed
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+/// classic.status
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+pub struct ClassicStatus {
+    /// classic.start ran and no classic.stop since
+    pub on: bool,
+    /// The second adapter's core: "off", "starting", "up", "failed"
+    pub rear: String,
+    /// Why it failed, or what it does
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub detail: Option<String>,
+    /// The audio devices saved on the second adapter
+    pub rear_devices: Vec<ClassicDevice>,
+    /// The rear stream's state there (StreamState), while it is up
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub rear_stream: Option<String>,
+    /// The last configuration started or saved
+    pub config: ClassicConfig,
+    /// KIKULINK_INSTANCE and KIKULINK_CONFIG_DIR of the second
+    /// adapter's core, for a window of its own (pairing the rear)
+    pub rear_instance: String,
+    pub rear_config_dir: String,
+    /// The delay measurement while it runs
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub measure: Option<ClassicMeasureState>,
+    /// The last calibration (until the next start)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub calibration: Option<ClassicCalibration>,
+    /// FL FR RL RR as they play (empty: not read)
+    #[serde(default)]
+    pub speakers: Vec<ClassicSpeaker>,
+    /// The second adapter looks for speakers now, and what it found that
+    /// is not saved there
+    #[serde(default)]
+    pub rear_scanning: bool,
+    #[serde(default)]
+    pub rear_found: Vec<ClassicDevice>,
+    /// The rear pair's stream as it plays (the tray's second codec line)
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub rear_info: Option<StreamInfo>,
+    /// The rear core's last link samples (its link quality), oldest first
+    #[serde(default)]
+    pub rear_link: Vec<LinkSample>,
 }
 
 /// The mixer as the Auracast tab shows it
@@ -2241,6 +2505,10 @@ pub struct DevOverrides {
     /// Applies the next time the headphones connect
     #[serde(default)]
     pub media_flush_off: bool,
+    /// A recording device as the source at the shortest period its driver
+    /// offers. Applies to the next stream
+    #[serde(default)]
+    pub low_latency_capture: bool,
 }
 
 /// le_mode "both": one device's choices (Settings.device_modes)
@@ -2299,6 +2567,11 @@ pub struct DevDebug {
     /// LE Audio on the MediaTek adapter's bulk pipe, not its interrupt
     /// interface
     pub mtk_iso_bulk: bool,
+    /// WinUSB adapters: completions on Windows' default thread pool, not on
+    /// the private pool of audio-priority threads (on by default). Read when
+    /// the adapter opens next
+    #[serde(default)]
+    pub usb_priority_completions_off: bool,
     /// Outgoing ISO packets zero-padded to this length; 0: the default
     pub mtk_iso_pad: u16,
     /// One HCI command after init, in hex ("FD98 08 01"); empty: none
@@ -3405,6 +3678,12 @@ pub struct LinkSample {
     #[ts(optional = nullable, type = "number | null")]
     #[serde(default)]
     pub capture_lost: Option<u64>,
+    /// The audio one captured packet holds (ms): what the capture adds to
+    /// the latency at most. None while no capture runs or the source does
+    /// not tell
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub capture_period_ms: Option<f64>,
     /// The channels the link hops over: 10 bytes, bit n = Bluetooth
     /// channel n (2402 + n MHz). Null while there is no reading.
     #[ts(optional = nullable)]
@@ -4019,6 +4298,10 @@ pub enum Method {
         #[ts(optional = nullable)]
         #[serde(default)]
         codec_fallback: Option<bool>,
+        /// "auto" (follows the Windows volume), "off"; absent: off
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        volume_sync: Option<String>,
     },
     /// Developer mode: broadcasts (Auracast source) for any LE Audio
     /// receiver nearby, instead of streaming to a device; the active
@@ -4492,6 +4775,102 @@ pub enum Method {
     /// the last one) do
     #[serde(rename = "auracast.receivers")]
     AuracastReceivers,
+    /// Developer mode: -> ClassicStatus; `wake`: starts the second
+    /// adapter's core (the Auracast assistant's adapter) for its devices
+    #[serde(rename = "classic.status")]
+    ClassicStatus {
+        #[serde(default)]
+        wake: bool,
+    },
+    /// Developer mode: classic surround (ClassicConfig) from `source` (as
+    /// stream.start_custom's), the rear on the Auracast assistant's
+    /// adapter; errors classic.no_adapter, classic.rear (why)
+    #[serde(rename = "classic.start")]
+    ClassicStart {
+        config: ClassicConfig,
+        source: String,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        source_id: Option<String>,
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        source_name: Option<String>,
+    },
+    #[serde(rename = "classic.stop")]
+    ClassicStop,
+    /// Developer mode: keeps the configuration for the next start
+    #[serde(rename = "classic.save")]
+    ClassicSave { config: ClassicConfig },
+    /// A pair's shift (us; `rear`: the rear pair's), at once while on
+    #[serde(rename = "classic.shift")]
+    ClassicShift { rear: bool, shift_us: i32 },
+    /// Developer mode: measures the four speakers' delays with the
+    /// recording device `mic` (none: the measurement stops); classic
+    /// surround must be on
+    #[serde(rename = "classic.measure")]
+    ClassicMeasure {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        mic: Option<String>,
+    },
+    /// Between cores: this core's streams click on the measurement's
+    /// schedule (`epoch_us`: µs on the performance counter as text; none: no
+    /// clicks), the left channel the `left`-th speaker of four, the right
+    /// the `right`-th
+    /// Developer mode: measures the four speakers with the recording
+    /// device `mic` for half a minute, then sets each pair's shift and the
+    /// mixer's delays and levels so they are heard at once and alike (none:
+    /// a calibration running stops)
+    #[serde(rename = "classic.calibrate")]
+    ClassicCalibrate {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        mic: Option<String>,
+    },
+    /// Developer mode: a pair's codec ("auto", "sbc", ...); while classic
+    /// surround plays, that pair's stream starts again with it (the other
+    /// pair plays on)
+    #[serde(rename = "classic.codec")]
+    ClassicCodec { rear: bool, codec: String },
+    /// Developer mode: speaker `speaker` (0 FL, 1 FR, 2 RL, 3 RR) connects
+    /// again: a left one's stream starts again, a right one is added to its
+    /// pair again
+    #[serde(rename = "classic.reconnect")]
+    ClassicReconnect { speaker: u8 },
+    /// Developer mode: the rear speakers' devices on the second adapter,
+    /// from this window: device.scan, device.scan_stop, device.rename
+    /// (saves one found), device.forget, sent to its core -> its answer
+    #[serde(rename = "classic.rear")]
+    ClassicRear { method: Box<Method> },
+    /// Developer mode: speaker `speaker`'s volume (0..127); none: all four
+    /// move by as much as FL does to `volume`
+    #[serde(rename = "classic.volume")]
+    ClassicVolume {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        speaker: Option<u8>,
+        volume: u8,
+    },
+    /// Developer mode: speaker `speaker` (0 FL .. 3 RR) says `pcm` (mono
+    /// 16-bit, base64, at `rate`) once in place of its audio
+    #[serde(rename = "classic.say")]
+    ClassicSay { speaker: u8, rate: u32, pcm: String },
+    /// The second adapter's core: its last link samples (Vec<LinkSample>)
+    #[serde(rename = "classic.link")]
+    ClassicLink,
+    #[serde(rename = "classic.clicks")]
+    ClassicClicks {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        epoch_us: Option<String>,
+        left: u32,
+        right: u32,
+        /// The background tone under them (Hz; 0: none) and its level (dBFS)
+        #[serde(default)]
+        wake_hz: u32,
+        #[serde(default)]
+        wake_db: i16,
+    },
     /// For tools: the headset mode of the profile `name` (absent: the one
     /// streaming, else the active one), saved as the window's mode buttons
     /// save it: "off" mutes the microphone while the mode saved is Auto or

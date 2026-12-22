@@ -11,6 +11,8 @@ pub mod cable_notes;
 pub mod capture_picker;
 pub mod channel_shift;
 pub mod charts;
+pub mod classic_levels;
+pub mod classic_speakers;
 pub mod codec_cards;
 pub mod codec_details;
 pub mod codec_dev;
@@ -37,6 +39,7 @@ pub mod stream;
 pub mod tws_pair;
 pub mod update;
 pub mod volume_ramp;
+pub mod wheel;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

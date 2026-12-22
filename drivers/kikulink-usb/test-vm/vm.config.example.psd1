@@ -15,11 +15,13 @@
     GuestIp      = ''
 
     # Driver package, relative to drivers\kikulink-usb (or absolute).
-    Package      = 'target\debug\kikulinkusb_package'
-    # App build to copy beside the package (kikulink-driver.exe binds the adapter).
-    # Empty: copy only the driver package.
+    # The release build: a debug build has stack frames over 4 KB.
+    Package      = 'target\release\kikulinkusb_package'
+    # App build to copy beside the package (kikulink-driver.exe binds the
+    # adapter; driver_bringup.exe runs the bring-up checks), for example
+    # 'C:\src\KikuLink\target\release'. Empty: copy only the driver package.
     AppDir       = ''
-    AppFiles     = @('kikulink-driver.exe')
+    AppFiles     = @('kikulink-driver.exe', 'examples\driver_bringup.exe')
 
     # kd.exe for crash dumps. Empty: look in the Windows Kits and on PATH.
     Kd           = ''

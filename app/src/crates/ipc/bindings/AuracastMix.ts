@@ -87,4 +87,12 @@ eq_front: MediaEq, eq_rear: MediaEq | null, eq_center: MediaEq | null, eq_sub: M
  * Listening tests, per input (8) and per output (4): only the soloed
  * ones are heard when any is, the muted ones never. Not saved.
  */
-solo_in: Array<boolean>, mute_in: Array<boolean>, solo_out: Array<boolean>, mute_out: Array<boolean>, };
+solo_in: Array<boolean>, mute_in: Array<boolean>, solo_out: Array<boolean>, mute_out: Array<boolean>, 
+/**
+ * Per output: its level (dB after the matrix; missing: 0)
+ */
+out_db: Array<number>, 
+/**
+ * The front pair, the rear pair or all four outputs play their mean
+ */
+mono_front: boolean, mono_rear: boolean, mono_all: boolean, };

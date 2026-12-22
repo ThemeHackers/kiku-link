@@ -245,6 +245,8 @@ pub mod transfer;
     target_arch = "wasm32"
 ))]
 pub mod hotplug;
+pub mod timing;
+pub mod io_pool;
 
 mod maybe_future;
 pub use maybe_future::MaybeFuture;

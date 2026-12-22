@@ -26,7 +26,10 @@ use crate::silence::SilenceFill;
 use crate::{APP_CAPTURE_MIN_BUILD, CaptureError, CaptureOptions, EndReason, Format, Shared, Sink};
 
 /// The stream buffer v1 asks for: 10 ms (in 100 ns units). In shared mode
-/// the engine period decides the packet size, normally also 10 ms.
+/// the engine period decides the packet size, normally also 10 ms. This is
+/// room, not a delay: each packet is read as soon as its event comes.
+/// Windows grants about 22 ms whatever is asked (0 included; measured with
+/// examples/latency_probe.rs), so a smaller value gains nothing.
 const BUFFER_HNS: i64 = 100_000;
 /// Used when the client cannot tell its period (process loopback)
 const DEFAULT_PERIOD: Duration = Duration::from_millis(10);
@@ -39,8 +42,10 @@ pub(crate) const STEREO_MASK: u32 = 0x3;
 const DISCONTINUITY_GRACE: Duration = Duration::from_millis(500);
 /// How often an application capture checks whether the app is still there
 const PROCESS_CHECK: Duration = Duration::from_millis(250);
-/// Polling fallback interval (v1)
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
+/// Polling fallback interval: a packet waits up to this long before it is
+/// read (v1 polled every 5 ms). Sleeps this short are accurate: Rust's
+/// sleep uses a high-resolution timer on Windows 10 1803 and later.
+const POLL_INTERVAL: Duration = Duration::from_millis(2);
 /// How long `open` waits for the thread to activate and initialise the
 /// client. Process loopback activation is asynchronous, and v1 gave it 5 s.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -191,6 +196,7 @@ fn thread_main(
             return;
         }
     };
+    shared.period_us.store(stream.period.as_micros() as u64, Ordering::Relaxed);
     if ready.send(Ok((stream.format, stream.channel_mask))).is_err() {
         tracing::debug!("audio capture: open timed out before the stream was ready, closing it");
         return; // `open` gave up waiting
@@ -304,8 +310,29 @@ fn open_device(id: Option<&str>, flow: Direction, options: &CaptureOptions) -> R
         }
     };
     set_raw(&client);
+    // A recording device at the shortest period its driver offers
+    // (developer mode); Windows' converter is not available there
+    let mut short_period = None;
+    if input && options.low_latency && !plan.autoconvert {
+        match init_short_period(&mut client, &wave) {
+            Ok(Some(frames)) => short_period = Some(frames),
+            Ok(None) => {}
+            Err(e) => {
+                tracing::info!("audio capture: shortest period refused ({e}), using the default one");
+                // A failed Initialize can leave the client unusable
+                client = device.get_iaudioclient().map_err(|e| CaptureError::activation(&e))?;
+                set_raw(&client);
+            }
+        }
+    } else if input && options.low_latency {
+        tracing::info!("audio capture: shortest period not used: Windows converts the format");
+    }
     let events = StreamMode::EventsShared { autoconvert: plan.autoconvert, buffer_duration_hns: BUFFER_HNS };
-    let event = match client.initialize_client(&wave, &Direction::Capture, &events) {
+    let initialized = match short_period {
+        Some(_) => Ok(()),
+        None => client.initialize_client(&wave, &Direction::Capture, &events),
+    };
+    let event = match initialized {
         Ok(()) => Some(client.set_get_eventhandle().map_err(|e| CaptureError::from_wasapi("SetEventHandle", e))?),
         Err(e) => {
             let e = CaptureError::from_wasapi("initializing the audio client", e);
@@ -339,12 +366,17 @@ fn open_device(id: Option<&str>, flow: Direction, options: &CaptureOptions) -> R
     );
     let device_period = client.get_device_period();
     tracing::debug!("audio capture: device period (default, min) in 100 ns: {device_period:?}");
-    let period = device_period
-        .ok()
-        .and_then(|(default, _min)| u64::try_from(default).ok())
-        .filter(|&hns| hns > 0)
-        .map(|hns| Duration::from_nanos(hns * 100))
-        .unwrap_or(DEFAULT_PERIOD);
+    let period = match short_period {
+        Some(frames) => {
+            Duration::from_micros(u64::from(frames) * 1_000_000 / u64::from(plan.format.sample_rate.max(1)))
+        }
+        None => device_period
+            .ok()
+            .and_then(|(default, _min)| u64::try_from(default).ok())
+            .filter(|&hns| hns > 0)
+            .map(|hns| Duration::from_nanos(hns * 100))
+            .unwrap_or(DEFAULT_PERIOD),
+    };
     let capture =
         client.get_audiocaptureclient().map_err(|e| CaptureError::from_wasapi("GetService(IAudioCaptureClient)", e))?;
     tracing::debug!(
@@ -355,6 +387,43 @@ fn open_device(id: Option<&str>, flow: Direction, options: &CaptureOptions) -> R
     );
     let channel_mask = mix.get_dwchannelmask();
     Ok(Stream { client, capture, event, format: plan.format, channel_mask, period, process: None })
+}
+
+/// Initialises `client` (a recording device's) through IAudioClient3 at the
+/// shortest period the engine takes for `wave`: the period in frames, or
+/// None (nothing initialised) when the driver offers nothing shorter than
+/// the default. An engine already running at another period for an app
+/// that recorded first keeps it (AUDCLNT_E_ENGINE_PERIODICITY_LOCKED): its
+/// current period is used then, if it is shorter.
+fn init_short_period(client: &mut AudioClient, wave: &WaveFormat) -> Result<Option<u32>, wasapi::WasapiError> {
+    let periods = client.get_shared_mode_engine_period(wave)?;
+    let current = client.get_current_shared_mode_engine_period().ok().map(|(_, p)| p);
+    tracing::debug!(
+        "audio capture: engine periods in frames: default {}, min {}, fundamental {}, max {}, current {current:?}",
+        periods.default,
+        periods.min,
+        periods.fundamental,
+        periods.max
+    );
+    let frames = short_period(periods.default, periods.min, current);
+    let Some(frames) = frames else {
+        tracing::info!("audio capture: the driver offers no period shorter than {} frames", periods.default);
+        return Ok(None);
+    };
+    client.initialize_shared_audio_stream(wave, wasapi::TimingMode::Events, frames)?;
+    tracing::info!("audio capture: period {frames} frames instead of {} (shortest the driver offers)", periods.default);
+    Ok(Some(frames))
+}
+
+/// The period to ask for: the minimum, or the engine's current period when
+/// it runs at one (another app's stream fixes it until it ends); None when
+/// that is not shorter than the default
+fn short_period(default: u32, min: u32, current: Option<u32>) -> Option<u32> {
+    let want = match current {
+        Some(c) if c > 0 && c != default => c,
+        _ => min,
+    };
+    (want > 0 && want < default).then_some(want)
 }
 
 /// v1 WasapiCapture::init_process
@@ -731,5 +800,29 @@ fn end_reason(e: wasapi::WasapiError) -> EndReason {
         Some(AUDCLNT_E_SERVICE_NOT_RUNNING) => EndReason::ServiceStopped,
         Some(hr) => EndReason::Error(hr),
         None => EndReason::Error(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_period;
+
+    #[test]
+    fn asks_for_the_minimum_while_the_engine_runs_at_its_default() {
+        // HyperX QuadCast 2 S at 192 kHz: 1920 by default, 1344 at least
+        assert_eq!(short_period(1920, 1344, Some(1920)), Some(1344));
+        assert_eq!(short_period(480, 128, None), Some(128));
+    }
+
+    #[test]
+    fn keeps_a_shorter_period_another_app_set() {
+        assert_eq!(short_period(480, 128, Some(256)), Some(256));
+    }
+
+    #[test]
+    fn nothing_when_the_driver_offers_no_shorter_period() {
+        // Most drivers: default = min = 10 ms
+        assert_eq!(short_period(480, 480, Some(480)), None);
+        assert_eq!(short_period(480, 0, None), None);
     }
 }

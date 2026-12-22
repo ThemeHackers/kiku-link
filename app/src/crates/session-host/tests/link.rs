@@ -235,8 +235,13 @@ fn two_captures_run_at_once_and_end_with_their_agent() {
     let host = RemoteHost::new(hub.clone());
     let a = agent(&name, false);
     hub.wait_agent(WAIT).unwrap();
-    let options =
-        |rate| CaptureOptions { preferred_rate: Some(rate), fill_silence: false, raw: false, silence_behind: false };
+    let options = |rate| CaptureOptions {
+        preferred_rate: Some(rate),
+        fill_silence: false,
+        raw: false,
+        silence_behind: false,
+        low_latency: false,
+    };
     let music = host.open_capture(&Source::TestTone, &options(48_000)).unwrap();
     let voice = host.open_capture(&Source::TestTone, &options(16_000)).unwrap();
     assert_eq!(music.format(), Format { sample_rate: 48_000, channels: 2, sample_format: SampleFormat::F32 });
