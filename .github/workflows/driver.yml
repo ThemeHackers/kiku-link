@@ -50,6 +50,8 @@ env:
 jobs:
   driver:
     name: Driver (${{ matrix.driver }}, ${{ matrix.arch }})
+    # Disabled on GitHub Actions (local builds/checks only).
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -168,6 +170,8 @@ jobs:
     # ci.yml's licenses job reads the app's Cargo.lock only. Advisories are
     # checked nightly there, for the drivers too
     name: Driver licenses
+    # Disabled on GitHub Actions (local builds/checks only).
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

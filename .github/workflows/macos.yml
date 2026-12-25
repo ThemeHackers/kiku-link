@@ -25,6 +25,8 @@ jobs:
   # below
   macos:
     name: Check (macOS ${{ matrix.arch }})
+    # Disabled on GitHub Actions (local builds/checks only).
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -107,6 +109,8 @@ jobs:
   # a screen, then opened on the runner's desktop beside a core that streams
   window:
     name: Window (macOS ${{ matrix.arch }})
+    # Disabled on GitHub Actions (local builds/checks only).
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -168,6 +172,8 @@ jobs:
   # signature. The checks run on the app inside the finished .dmg
   bundle:
     name: App bundle (macOS ${{ matrix.arch }})
+    # Disabled on GitHub Actions (local builds/checks only).
+    if: false
     strategy:
       fail-fast: false
       matrix:
