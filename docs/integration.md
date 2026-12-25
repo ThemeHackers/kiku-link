@@ -47,7 +47,7 @@ Through 2.0.x the pipe was named `\\.\pipe\a2dpwb-<user SID>`. KikuLink serves *
 
 ### The socket on Linux and macOS {#socket}
 
-Support for Linux and macOS is experimental, and there is no window or tray icon yet. Start the core with `kikulink-core` and stop it with `kikulink-core --quit`. The core listens on a Unix domain stream socket:
+Support for Linux and macOS is experimental, and Linux has no window or tray icon yet. Start the core with `kikulink-core` and stop it with `kikulink-core --quit`. The core listens on a Unix domain stream socket:
 
 | System | Path |
 |:-------|:-----|

@@ -1050,7 +1050,7 @@ No obligations. The authors are named here and in the source file.
   Maxwell, Mark Borgerding, Erik de Castro Lopo
 - **SPDX**: `BSD-3-Clause`
 - **Usage**: SSC (Samsung Scalable Codec / Samsung Seamless Codec) audio
-  encoding, offered in developer mode only. The crate `ssc-sys` compiles the
+  encoding. The crate `ssc-sys` compiles the
   9 C sources in `src/` unmodified and links them statically into
   `kikulink-core.exe`. `kikulink_decode` links the decoder copy in
   `tests/decoder` (§14).

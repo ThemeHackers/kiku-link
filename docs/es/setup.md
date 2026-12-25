@@ -162,7 +162,7 @@ Use el Administrador de dispositivos (clic derecho en **Inicio**) si el adaptado
 
 ## Paso 3: Encontrar los auriculares {#headphones}
 
-Ponga los auriculares en modo de emparejamiento y pulse **Buscar dispositivos** en **Dispositivos de audio**. La búsqueda dura 30 segundos. En el asistente, la búsqueda continúa hasta que se conecta un dispositivo.
+Ponga los auriculares en modo de emparejamiento y pulse **Añadir un dispositivo > Buscar dispositivos** en **Dispositivos de audio**. La búsqueda dura 30 segundos. En el asistente, la búsqueda continúa hasta que se conecta un dispositivo.
 
 ### Escribir la dirección a mano {#entering-the-address-by-hand}
 
@@ -297,9 +297,12 @@ En Linux no hace falta instalar ningún controlador. KikuLink puede usar un adap
 | Preparación | Instalar un pequeño programa auxiliar | Instalar una regla de udev |
 | Opción para usarla siempre | `--adapter-way system` | `--adapter-way direct` |
 
-Empiece por el controlador del sistema, que funciona con la mayoría de los adaptadores. Si prepara las dos formas, KikuLink usa el adaptador directamente cuando es posible. Si no, usa el controlador del sistema.
+Empiece por el controlador del sistema, que funciona con la mayoría de los adaptadores. Si prepara las dos formas, KikuLink elige según el chip del adaptador:
 
-Ninguna de las dos formas admite LE Audio todavía.
+- **El chip no necesita firmware:** KikuLink usa el adaptador directamente.
+- **El chip necesita firmware:** KikuLink usa el controlador del sistema, que ya ha cargado el firmware. Para usar el micrófono de los auriculares con un adaptador de este tipo, añada `--adapter-way direct`.
+
+Ninguna de las dos formas se ha probado todavía con LE Audio en adaptadores reales.
 
 {: .warning }
 Mientras KikuLink usa un adaptador, el Bluetooth del sistema no puede usar ese adaptador. Los teclados, ratones y demás dispositivos conectados a través de ese adaptador se desconectan.
@@ -324,7 +327,7 @@ Mientras KikuLink usa un adaptador, el Bluetooth del sistema no puede usar ese a
    target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
-   Si también instaló la regla de udev, añada `--adapter-way system`.
+   Si también instaló la regla de udev y el chip de su adaptador no necesita firmware, añada `--adapter-way system`.
 
 - **Permisos:** El programa auxiliar abre el adaptador para KikuLink, así que puede ejecutar KikuLink sin `sudo`. Todos los usuarios de este equipo pueden usar el programa auxiliar.
 - **Actualizaciones:** Vuelva a ejecutar el script de instalación después de actualizar KikuLink.

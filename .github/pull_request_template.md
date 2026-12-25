@@ -6,7 +6,7 @@
 
 ## Related issues
 
-<!-- e.g. Fixes #123 -->
+<!-- e.g. Refs #123 -->
 
 ## Testing
 

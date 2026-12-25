@@ -2,13 +2,13 @@
 //! firmware loader (crate::mediatek), both typed in by the tester and both
 //! off when their fields are empty.
 //!
-//! - A register write (a USB control transfer, bt-host's debug_command::
+//! - A register write (a USB control transfer, crate::mtk_command::
 //!   parse_register): sent right before the loader switches Bluetooth on,
 //!   or, when the chip ran its firmware already and nothing is switched on,
 //!   once the loader is done.
 //! - The Debug HCI command, when it is set to go before reset: sent once the
-//!   loader is done, so before HCI init and its HCI Reset (otherwise it goes
-//!   after HCI init, bt-host's app).
+//!   loader is done, so before HCI init and its HCI Reset (otherwise the
+//!   host stack sends it after HCI init).
 //!
 //! What either does to the chip is not documented; that is what the test
 //! is for. Only results are logged (success, status), never return bytes.

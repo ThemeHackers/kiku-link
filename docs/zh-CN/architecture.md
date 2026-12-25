@@ -76,7 +76,9 @@ flowchart TB
   - 窗口先接收核心状态的快照，之后接收每次变更。
   - 关闭窗口或窗口崩溃都不会中断音频。
   - 关闭窗口只是将其隐藏，因此从托盘重新打开会立即显示。
-- **Linux 和 macOS 上还没有窗口和托盘图标。**
+- **Linux 和 macOS 与 Windows 有所不同。**
+  - Linux 上还没有窗口和托盘图标。
+  - 在 macOS 上，菜单栏图标取代了托盘图标。从菜单栏图标退出 KikuLink 时，核心也会停止。
   - 不带 `--cli` 启动的 `kikulink-core` 会持续运行，其他程序通过核心的套接字控制核心。
   - 套接字只能由一个核心占用。启动第二个核心时，会提示 KikuLink 已在运行。
   - `kikulink-core --quit`、Ctrl+C 和 `SIGTERM` 会停止串流、释放适配器并删除套接字。
@@ -97,7 +99,7 @@ KikuLink 完全绕过 Windows 的蓝牙堆栈，直接与 USB 蓝牙适配器通
 
 **取舍**：
 - 需要一个专用的 USB 蓝牙适配器（独立于 Windows 的内置蓝牙）
-- 适配器使用 WinUSB 期间，Windows 自带的蓝牙无法使用该适配器
+- 适配器使用 WinUSB 期间，Windows 自带的蓝牙无法使用该适配器，除非[与 Windows 共享](../shared-radio-dev)（实验性，开发者模式）
 - 由 USB 适配器扫描（GAP inquiry）查找设备，或由用户手动输入设备地址
 
 **工作原理**：
@@ -152,13 +154,13 @@ KikuLink 自有的协议栈（`bt-stack-host`）使用同一个 USB 传输层。
 - **不支持**：语音链路。内核会接受数据包，但不会把数据包发送给适配器。
 - **交还**：套接字关闭后，内核会把处于关闭状态的控制器交还给系统，崩溃后也是如此。正常退出时，KikuLink 会先重置控制器。崩溃后，已连接的耳机会保持连接，直到控制器再次打开。
 
-`tools/emu/hci_socket_test.py` 使用内核中的虚拟 USB 适配器测试这条路径。
+`tools/emu/hci_socket_test.py` 使用内核中的虚拟 USB 适配器测试这条路径。`tools/emu/usb_voice_test.py` 使用同一个虚拟适配器测试经由 usbfs 的语音链路。
 
 ### 在两条路径之间选择（Linux） {#choosing-between-the-two-paths-linux}
 
 `kikulink-core` 中的 `adapter_way` 把每个物理适配器只列出一次，并决定如何打开。`adapter_way` 通过实例 ID 把内核的控制器与对应的 USB 设备关联起来。不经由 USB 连接的内置控制器只能使用内核的驱动程序。
 
-- **自动**：如果 KikuLink 有权访问该 USB 设备，并且能够启动芯片，就直接打开适配器。否则使用内核的驱动程序。
+- **自动**：如果 KikuLink 有权访问该 USB 设备，并且芯片不需要固件，就直接打开适配器。如果芯片需要固件，则使用内核的驱动程序，因为它已经加载了固件。KikuLink 自带的加载程序尚未在实际硬件上测试。如果只有一条路径可用，KikuLink 就使用那条路径。
 - **强制指定**：设置 `adapter_way`（`direct` 或 `system`）或选项 `--adapter-way` 可以指定其中一条路径。`--hci-socket hci0` 会跳过这一选择，通过内核的驱动程序打开指定的控制器。
 - **两条路径都不可用**：适配器列表会显示原因。开始串流时会失败，并显示相同的消息。
 - **重新插拔**：每次启动协议栈时，KikuLink 都会重新选择。KikuLink 按实例 ID 记住适配器，因为内核可能会给控制器分配不同的编号。
@@ -171,7 +173,7 @@ KikuLink 自有的协议栈（`bt-stack-host`）使用同一个 USB 传输层。
 - **库**：`crates/<layer>/<crate>`，每层一个文件夹。
 - **程序**：`app/src/core`、`app/src/ui`、`app/src/driver` 和 `app/src/hci-open`。
 - 内置的 `aptx-adaptive` crate 是 `codec-aptx-adaptive` 的路径依赖，不在工作区内。
-- 只有 `*-sys` crate 和 `win-sys` 可以包含 `unsafe` 代码。其他所有 crate 都带有 `#![forbid(unsafe_code)]`。
+- 只有 `*-sys` crate（包括 `win-sys`）和 `crates/vendored` 中的第三方 crate 可以包含 `unsafe` 代码。CI 会检查这条规则。
 
 音频按以下顺序经过各层：audio → codecs → processing → profiles → stack → transport。目前 `cargo tree` 可以确认以下规则：
 
@@ -217,8 +219,8 @@ flowchart LR
 
 | 文件夹 | Crate | 作用 |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | WASAPI 捕获（`wasapi` crate）：系统环回、虚拟设备、单个应用（进程环回）；在 Linux 上是 PipeWire 捕获（`pipewire` crate）：默认输出设备、KikuLink 自有的输出设备；应用列表、测试音、重新打开已停止的音源（`supervise`） |
-| `crates/audio` | `audio-render` | 输出到 Windows 的音频：在输出设备上播放耳机麦克风和 A2DP 接收工具的音乐（WASAPI）、WAV 文件、在第二个输出上播放测试信号 |
+| `crates/audio` | `audio-capture` | WASAPI 捕获（`wasapi` crate）：系统环回、虚拟设备、单个应用（进程环回）；在 Linux 上是 PipeWire 捕获（`pipewire` crate）：默认输出设备、KikuLink 自有的输出设备；在 macOS 上是 Core Audio 捕获（`cpal` crate）：输出设备或输入设备；应用列表、测试音、重新打开已停止的音源（`supervise`） |
+| `crates/audio` | `audio-render` | Windows 和 macOS 上的播放：在输出设备上播放耳机麦克风和 A2DP 接收工具的音乐（WASAPI 或 Core Audio）、WAV 文件、在第二个输出上播放测试信号 |
 | `crates/audio` | `audio-devices` | 系统的音频设备：设备列表、默认设备、输出音量、按应用的音量（音量合成器，仅限 Windows） |
 | `crates/audio` | `audio-driver-proto` | 应用与 KikuLink 自有虚拟音频驱动程序之间的消息 |
 | `crates/audio` | `pcm-link` | 两个进程之间的 PCM：共享内存中的无锁环形缓冲区和一个唤醒事件 |
@@ -242,7 +244,7 @@ flowchart LR
 | `crates/processing` | `dsp`、`speaker-layout` | 均衡器、噪声门和限幅器；各声道对应的扬声器以及立体声缩混 |
 | `crates/profiles` | `le-audio` | LE Audio：不依赖 BTstack 和 Windows 的逻辑（assigned numbers、LTV、PACS / ASCS PDU、预设、CSIP / VCP / MCP / CCP 模型） |
 | `crates/profiles` | `auracast` | Auracast 广播：广播的配置和音量、通过两个适配器发送 5.1、指示接收器播放广播的助手 |
-| `crates/profiles` | `voice-link` | 耳机麦克风的音频（开发者模式）：把捕获的音频缩混后用于上行，以及基于 SCO 负载的语音编解码器 CVSD / mSBC / LC3-SWB。麦克风的声音由 `audio-render` 在所选的输出设备上播放 |
+| `crates/profiles` | `voice-link` | 耳机麦克风的音频：把捕获的音频缩混后用于上行，以及基于 SCO 负载的语音编解码器 CVSD / mSBC / LC3-SWB。麦克风的声音由 `audio-render` 在所选的输出设备上播放 |
 | `crates/profiles` | `lan-audio` | 电脑音频互联：通过局域网把 PCM 从一台 PC 发送到另一台 PC，经过配对和加密 |
 | `crates/profiles` | `hid-types`、`hid-input`、`input-helper` | 键盘和鼠标：把 HID 报告解码为按键和鼠标事件，再由用户会话中的辅助进程传给 Windows。`hid-types` 提供 `bt-api` 使用的输入类型 |
 | `crates/profiles` | `link-api` | 协议栈之上的代码与已连接设备通信所用的 API：RFCOMM、L2CAP、GATT 和 SDP 各一个 trait，以及它们的数据类型。`bt-api` 也包含全部这些内容 |
@@ -254,10 +256,10 @@ flowchart LR
 | `crates/stack` | `bt-store` | 配对文件：链接密钥、LE 绑定、从 Windows 获取的 LE 密钥、协调集、GATT 缓存和 HID 描述符。协议栈在运行期间使用这些文件；协议栈停止时由核心修改 |
 | `crates/stack` | `bt-stack-host` | 以 `bt-api` 为接口的 KikuLink 自有协议栈：连接策略、链接密钥、事件和日志行。键盘和鼠标尚未实现（`src/missing`） |
 | `crates/stack` | `bt-stack` | 在独立线程上运行 `bt-engine`，并负责传输层、HCI 捕获、计时器和媒体队列。首先运行 `bt-chips` 中的芯片加载程序 |
-| `crates/stack` | `bt-engine` | KikuLink 自有协议栈的状态机，不含 I/O、线程和时钟：HCI、ACL 链路、L2CAP、SDP、AVDTP 源端、AVRCP、RFCOMM、HFP，以及带有 GATT 客户端、配对和 ISO 流功能的 LE |
+| `crates/stack` | `bt-engine` | KikuLink 自有协议栈的状态机，不含 I/O、线程和时钟：HCI、ACL 链路、L2CAP、SDP、AVDTP 源端和接收端、AVRCP、RFCOMM、HFP，以及带有 GATT 客户端、配对和 ISO 流功能的 LE |
 | `crates/stack` | `bt-proto` | 为 `bt-engine` 编码和解析蓝牙数据包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何状态 |
 | `crates/transport` | `bt-hci` | 协议栈与其 HCI 传输之间的约定：数据包、USB 控制请求、返回协议栈的路径；HCI 捕获（`.pklg`） |
-| `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 KikuLink 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/emu`）的 H4；在 Linux 上，还可通过 `bluecaster-hci-open` 打开的原始套接字收发 HCI |
+| `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 KikuLink 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/emu`）的 H4；在 Linux 上，还可通过 `bluecaster-hci-open` 打开的原始套接字收发 HCI。还可以与系统自带的蓝牙协议栈共享适配器（`shared`，实验性） |
 | `crates/transport` | `bt-chips` | HCI 初始化之前的控制器准备：芯片加载程序（`bringup`）、固件查找、芯片探测和芯片脚本、芯片检测 |
 | `crates/transport` | `hci-socket-sys` | 从内核的蓝牙驱动程序手中接管控制器的 Linux 系统调用：打开套接字、关闭控制器、绑定。只有 `bluecaster-hci-open` 使用 |
 | `crates/transport` | `hci-open-proto` | 核心传给 `bluecaster-hci-open` 的参数，以及辅助程序的答复 |
@@ -277,9 +279,9 @@ flowchart LR
 | `crates/app` | `ui-host` | 窗口进程中与界面无关的工作：与核心的连接、应用内更新（用 `minisign-verify` 校验签名）、服务附加组件、单实例处理和日志。在 Windows 以外的系统上，只有与核心的连接、单实例处理和日志可用 |
 | `crates/vendored` | `nusb`、`gpui-pre-windows`、`accesskit-windows` | 经 KikuLink 修改的第三方 crate，用来替代其 crates.io 版本 |
 | `app/src` | `kikulink-core-exe`（`app/src/core`） | `kikulink-core.exe`：核心、托盘（`tao` 事件循环上的 `tray-icon`）、IPC 服务器、`--cli` |
-| `app/src` | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`：基于 GPUI（`gpui-kit`）的页面、控件和主题，以及托盘浮出窗口。窗口也可以在 macOS 上构建，但不含浮出窗口；不同系统的代码分别位于 `os/windows` 和 `os/portable` |
+| `app/src` | `kikulink-ui`（`app/src/ui`） | `kikulink.exe`：基于 GPUI（`gpui-kit`）的页面、控件和主题，以及托盘浮出窗口。在 macOS 上有菜单栏图标（`os/macos`），没有浮出窗口；不同系统的代码分别位于 `os/windows` 和 `os/portable` |
 | `app/src` | `kikulink-driver`（`app/src/driver`） | `kikulink-driver.exe`：提升权限运行的辅助程序 |
-| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的辅助程序，替核心从内核的蓝牙驱动程序手中接管控制器 |
+| `app/src` | `bluecaster-hci-open`（`app/src/hci-open`） | Linux 上的辅助程序，替核心从内核的蓝牙驱动程序手中接管控制器。共享适配器时，还会打开内核中用于虚拟控制器的设备节点 |
 
 ## 音频路径与线程 {#audio-path-and-threads}
 
@@ -485,6 +487,7 @@ flowchart TD
 - **来源**：默认输出设备的系统环回、所选（虚拟）设备的环回，或单个应用及其子进程的进程环回（Windows 10 内部版本 19041 或更高版本）
 - **格式**：提供设备在共享模式下的混音格式（通常为 float32）。由流水线为编码器转换。
 - **应用程序模式**：等待应用启动，并在应用重启后继续捕获
+- **在 macOS 上**（`src/macos/`）：通过 Core Audio（`cpal` crate）捕获，没有单个应用的音源。捕获输出设备需要 macOS 14.6 或更高版本。
 - **在 Linux 上**（`src/linux/`）：通过 PipeWire（`pipewire` crate）捕获，没有单个应用的音源。
   - 系统环回录制默认输出设备，默认设备更改时会跟着切换。
   - 虚拟设备是 KikuLink 自有的虚拟音频设备（仅扬声器）。这个设备就是捕获流本身，因此只在捕获期间存在，也不需要驱动程序。用途相同的 [Windows 驱动程序](../virtual-audio-driver-dev)正在开发中。
@@ -576,9 +579,9 @@ flowchart TD
 | aptX Adaptive | aptx-adaptive（AKS-Logic/aptx-adaptive-linux 的纯 Rust 编码器，MIT） | 高 427 kbps，低延迟 265 kbps（R2 接收端：270）；ABR 降至 364/318（R2：270/204） | 48 kHz 立体声（如果选择了 96 kHz，且 R2 接收端列出 96 kHz，则在高音质下使用 96 kHz：646/340/255 kbps），24-bit；每个媒体数据包一个编解码器数据包，位于 KikuLink 自己的 RTP 标头之后；高音质下支持 ABR；“自动”将它排在 LHDC V5 和 LDAC 之后 |
 | Opus | libopus 1.6.1 | 256 kbps（立体声；单声道减半） | Android 的 A2DP Opus：48 kHz，20 ms 帧（接收端只支持 10 ms 时为 10 ms），以媒体负载为上限的受约束 VBR，每个数据包一帧，1 字节媒体负载标头，RTP 标头 |
 | SSC | ssc-enc（开源的 SSC 编码器，基于 libopus 1.1 的 CELT） | 192 kbps（96 kHz：584）；ABR 降至 128/88（96 kHz：291/152）；接收端没有无限制标志时最高 128 | Samsung Scalable / Seamless Codec：44.1/48 kHz 16-bit、48 kHz 24-bit、96 kHz 24-bit，立体声；每帧 864 个采样，带 4 字节标头，标头标明比特率；每个数据包一帧（291 和 152 kbps 时为两帧），无媒体负载标头，RTP 标头（时间戳按数据包计数） |
-| aptX HD | libopenaptx | 576 kbps | 24-bit 输入，固定比特率，RTP 标头 |
+| aptX HD | libopenaptx | 529/576 kbps | 24-bit 输入，固定比特率，RTP 标头 |
 | aptX | libopenaptx | 352/384 kbps（44.1/48 kHz） | 16-bit 立体声，无 RTP 标头 |
-| aptX LL | libopenaptx | 352 kbps | 约 32 ms 延迟，无 RTP 标头，数据包 ≤ 约 7.5 ms |
+| aptX LL | libopenaptx | 352/384 kbps | 约 32 ms 延迟，无 RTP 标头，数据包 ≤ 约 7.5 ms |
 | AAC | fdk-aac | 最高 256 kbps（不超过接收端列出的比特率） | AAC-LC，LATM 传输 |
 | SBC XQ | 同一 SBC 编码器 | 约 385/505/552 kbps | 双声道（Dual Channel），44.1 / 48 kHz 下 bitpool 为 47 / 43（高）；仅当接收端的 SBC 允许双声道且 bitpool 至少为 29 时使用（bitpool 随后与 PipeWire 一样限制在接收端的最大值）；与 SBC 共用流端点、媒体负载标头和 RTP 标头 |
 | SBC | Bluedroid 编码器的 Rust 移植版 | 最高约 345 kbps | A2DP 必备的基础编解码器；与 C 编码器逐位一致（已在所有配置下测试） |
@@ -692,7 +695,7 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
 
 ## 设置与文件 {#settings-and-files}
 
-所有内容都保存在设置文件夹 `%APPDATA%\KikuLink` 中，或保存在环境变量 `KIKULINK_CONFIG_DIR` 指定的文件夹中。
+所有内容都保存在设置文件夹中：Windows 上是 `%APPDATA%\KikuLink`，Linux 上是 `~/.config/kikulink`（或 `$XDG_CONFIG_HOME/kikulink`），macOS 上是 `~/Library/Application Support/KikuLink`。可以用环境变量 `KIKULINK_CONFIG_DIR` 指定其他文件夹。
 
 | 路径 | 内容 |
 |:-----|:---------|
@@ -737,7 +740,7 @@ AAC 和 SBC 使用 A2DP 规范中定义的标准 A2DP 编解码器 ID。
   - 只有开发者工具 `tools/a2dp_decode` 使用 CMake 构建。
 - 供第三方工具使用的 **TypeScript 类型**：`cargo test -p ipc export_bindings` 会根据 Rust 类型生成 IPC 协议的 TypeScript 类型，输出到 `crates/platform/ipc/bindings`。
 - **语言文件**（`app/lang/*.json`）：窗口和核心的托盘菜单都使用这些文件。
-- **发布**：`installer/build-release.ps1` 生成安装程序（Inno Setup，`installer/KikuLink.iss`）、便携版 zip、符号 zip 和更新程序清单。请参阅[构建](building)。
+- **发布**：`installer/build-release.ps1` 生成安装程序（Inno Setup，`installer/KikuLink.iss`）、便携版 zip、符号 zip 和更新程序清单。在 macOS 上，`packaging/macos/build-bundle.sh` 生成应用程序包和 `.dmg`。请参阅[构建](building)。
 
 ## 重要注意事项 {#important-considerations}
 

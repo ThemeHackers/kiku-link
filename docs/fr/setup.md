@@ -162,7 +162,7 @@ Utilisez le Gestionnaire de périphériques (clic droit sur **Démarrer**) si l'
 
 ## Étape 3 : trouver votre casque {#headphones}
 
-Mettez le casque en mode d'association, puis cliquez sur **Rechercher** dans **Périphériques audio**. La recherche dure 30 secondes. Dans l'assistant, la recherche continue jusqu'à ce qu'un appareil se connecte.
+Mettez le casque en mode d'association, puis cliquez sur **Ajouter un appareil > Rechercher** dans **Périphériques audio**. La recherche dure 30 secondes. Dans l'assistant, la recherche continue jusqu'à ce qu'un appareil se connecte.
 
 ### Saisir l'adresse à la main {#entering-the-address-by-hand}
 
@@ -297,9 +297,12 @@ Sous Linux, vous n'avez aucun pilote à installer. KikuLink peut utiliser un ada
 | Préparation | Installer un petit programme d'aide | Installer une règle udev |
 | Option pour toujours l'utiliser | `--adapter-way system` | `--adapter-way direct` |
 
-Commencez par le pilote du système, qui fonctionne avec le plus grand nombre d'adaptateurs. Si vous préparez les deux façons, KikuLink utilise l'adaptateur directement quand c'est possible. Sinon, KikuLink passe par le pilote du système.
+Commencez par le pilote du système, qui fonctionne avec le plus grand nombre d'adaptateurs. Si vous préparez les deux façons, KikuLink choisit en fonction de la puce de l'adaptateur :
 
-Aucune des deux façons ne prend encore en charge LE Audio.
+- **La puce n'a pas besoin de firmware :** KikuLink utilise l'adaptateur directement.
+- **La puce a besoin d'un firmware :** KikuLink passe par le pilote du système, qui a déjà chargé le firmware. Pour utiliser le micro du casque avec un tel adaptateur, ajoutez `--adapter-way direct`.
+
+Aucune des deux façons n'a encore été testée avec LE Audio sur de vrais adaptateurs.
 
 {: .warning }
 Tant que KikuLink utilise un adaptateur, le Bluetooth du système ne peut pas utiliser cet adaptateur. Les claviers, souris et autres appareils connectés via cet adaptateur sont déconnectés.
@@ -324,7 +327,7 @@ Tant que KikuLink utilise un adaptateur, le Bluetooth du système ne peut pas ut
    target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
-   Si vous avez aussi installé la règle udev, ajoutez `--adapter-way system`.
+   Si vous avez aussi installé la règle udev et que la puce de votre adaptateur n'a pas besoin de firmware, ajoutez `--adapter-way system`.
 
 - **Autorisations :** Le programme d'aide ouvre l'adaptateur pour KikuLink. Vous pouvez donc exécuter KikuLink sans `sudo`. Tous les utilisateurs de cet ordinateur peuvent utiliser le programme d'aide.
 - **Mises à jour :** Relancez le script d'installation après chaque mise à jour de KikuLink.

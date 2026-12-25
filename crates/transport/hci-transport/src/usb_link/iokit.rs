@@ -1,6 +1,7 @@
 //! The macOS link: nusb's IOKit backend for control, bulk and interrupt
-//! transfers. No isochronous transfers (nusb has none on macOS), so no SCO
-//! audio, and no control transfers to reserved recipients.
+//! transfers, and the isochronous ones ([`nusb_isoch`]) our copy of nusb adds
+//! for SCO audio. Not tried on an adapter yet. No control transfers to
+//! reserved recipients.
 //!
 //! macOS' own Bluetooth takes a USB Bluetooth adapter when it is plugged in,
 //! instead of the Mac's own radio (Apple's Technical Note TN2295, of 2012,
@@ -23,10 +24,10 @@ use nusb::descriptors::{ConfigurationDescriptor, DeviceDescriptor, InterfaceDesc
 use nusb::transfer::{Bulk, ControlIn, ControlOut, In, Interrupt, Out, TransferError};
 use nusb::{Device, DeviceInfo, Endpoint, Interface, MaybeFuture, Speed};
 
-use super::absent::Never;
-use super::iokit_parts::{instance_id, refusal};
+use super::iokit_parts::{instance_id, isoch_interval, refusal};
 use super::{
     FoundDevice, LinkDevice, LinkError, LinkInterface, LinkMethod, NOT_SUPPORTED, PipeInfo, UsbLink, Win32Error,
+    nusb_isoch,
 };
 use crate::usb::{OpenRefusal, UsbCandidate};
 
@@ -58,10 +59,6 @@ impl UsbLink for IoKitLink {
     /// its interface is claimed
     fn accepts(&self, _candidate: &UsbCandidate) -> bool {
         true
-    }
-
-    fn isochronous(&self) -> bool {
-        false
     }
 
     fn claim_hint(&self, refusal: OpenRefusal) -> String {
@@ -127,6 +124,10 @@ impl LinkDevice for Device {
     fn claim_interface(&self, number: u8) -> Result<Interface, LinkError> {
         Device::claim_interface(self, number).wait().map_err(link_error)
     }
+
+    fn isoch_interval(&self, high_speed: bool, interval: u8) -> bool {
+        isoch_interval(high_speed, interval)
+    }
 }
 
 impl LinkInterface for Interface {
@@ -134,8 +135,8 @@ impl LinkInterface for Interface {
     type InterruptOut = Endpoint<Interrupt, Out>;
     type BulkIn = Endpoint<Bulk, In>;
     type BulkOut = Endpoint<Bulk, Out>;
-    type IsochIn = Never;
-    type IsochOut = Never;
+    type IsochIn = nusb_isoch::IsochIn;
+    type IsochOut = nusb_isoch::IsochOut;
 
     fn descriptors(&self) -> Vec<InterfaceDescriptor<'_>> {
         Interface::descriptors(self).collect()
@@ -178,15 +179,22 @@ impl LinkInterface for Interface {
         Err(NOT_SUPPORTED)
     }
 
+    /// The descriptors say it all
     fn isoch_pipes(&self, _alt: u8) -> Result<Vec<PipeInfo>, Win32Error> {
-        Err(NOT_SUPPORTED)
+        Ok(Vec::new())
     }
 
-    fn isoch_in(&self, _: u8, _: usize, _: usize, _: usize) -> Result<Never, Win32Error> {
-        Err(NOT_SUPPORTED)
+    fn isoch_in(
+        &self,
+        pipe: u8,
+        transfers: usize,
+        packets: usize,
+        packet_len: usize,
+    ) -> Result<nusb_isoch::IsochIn, Win32Error> {
+        nusb_isoch::IsochIn::open(self, pipe, transfers, packets, packet_len)
     }
 
-    fn isoch_out(&self, _: u8, _: usize, _: usize) -> Result<Never, Win32Error> {
-        Err(NOT_SUPPORTED)
+    fn isoch_out(&self, pipe: u8, slots: usize, _slot_len: usize) -> Result<nusb_isoch::IsochOut, Win32Error> {
+        nusb_isoch::IsochOut::open(self, pipe, slots)
     }
 }

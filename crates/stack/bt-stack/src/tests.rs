@@ -279,6 +279,21 @@ fn loader(last: u8) -> (LoaderSetup, Arc<Mutex<Vec<LoaderProgress>>>) {
 }
 
 #[test]
+fn a_command_as_it_is_goes_out_and_its_end_is_told() {
+    for is_async in [false, true] {
+        let fake = Fake { is_async, ..Fake::default() };
+        let (stack, events) = start(&fake);
+        let stack = stack.unwrap();
+        let sent = fake.sent.load(Ordering::Relaxed);
+        stack.send_command(0xFD98, vec![0x56, 1]);
+        assert!(stack.probe(Duration::from_secs(5)));
+        assert_eq!(fake.sent.load(Ordering::Relaxed), sent + 2);
+        // Before what was asked for after it
+        assert_eq!(events.try_iter().collect::<Vec<_>>(), ["Ready", "CommandAnswered", "Probed"]);
+    }
+}
+
+#[test]
 fn a_loader_runs_before_the_controller_is_set_up() {
     for is_async in [false, true] {
         let fake = Fake { is_async, ..Fake::default() };

@@ -75,7 +75,9 @@ flowchart TB
   - The window receives a snapshot of the core's state, then each change.
   - Closing the window, or a window crash, does not stop the audio.
   - Closing only hides the window, so reopening it from the tray is instant.
-- **Linux and macOS have no window or tray icon yet.**
+- **Linux and macOS differ from Windows.**
+  - Linux has no window or tray icon yet.
+  - On macOS, KikuLink has a menu bar item instead of a tray icon. Quitting the app also stops the core.
   - `kikulink-core` without `--cli` keeps running, and other programs control the core over its socket.
   - Only one core can own the socket. Starting a second core reports that KikuLink is already running.
   - `kikulink-core --quit`, Ctrl+C and `SIGTERM` stop the stream, release the adapter and remove the socket.
@@ -96,7 +98,7 @@ KikuLink bypasses the Windows Bluetooth stack entirely and talks directly to a U
 
 **Trade-offs**:
 - Requires a dedicated USB Bluetooth adapter (separate from Windows' built-in Bluetooth)
-- While the adapter uses WinUSB, Windows' own Bluetooth cannot use it
+- While the adapter uses WinUSB, Windows' own Bluetooth cannot use it, except through [Share with Windows](shared-radio-dev) (experimental, developer mode)
 - The USB adapter finds devices with a scan (GAP inquiry), or the user enters a device's address manually
 
 **How it works**:
@@ -137,6 +139,7 @@ The USB transport keeps the recovery steps that real adapters needed in v1, so t
 KikuLink's own stack (`bt-stack-host`) uses the same USB transport. It is the only stack outside Windows. On Windows, the environment variable `KIKULINK_STACK=rust` selects this stack for development.
 
 - **Linux**: The transport takes the adapter over from the kernel's Bluetooth driver through usbfs, and returns the adapter to that driver on close. The headset microphone uses isochronous transfers. KikuLink's copy of `nusb` adds support for them.
+- **macOS**: The transport accesses the adapter through IOKit. The headset microphone uses isochronous transfers, as on Linux. The microphone has not been tested with an adapter yet.
 - **Firmware**: `bt-stack` runs the chip loaders of `bt-chips` before it sets up the controller. `realtek_common` covers most Realtek chips (RTL8761B and others). `bt-stack` refuses Realtek chips that have no loader.
 - **Packet order**: Events and ACL data arrive on different USB endpoints, so they can arrive out of order. `bt-engine` holds data for a new link until the event that announces the link arrives.
 - **LE Audio**: `bt-stack-host` also plays LE Audio, Auracast broadcasts and hearing aids (ASHA). This part has run only against the emulator so far. `bt-engine` recognizes received ISO data on the bulk pipe by its stream handle.
@@ -157,7 +160,7 @@ On this path, the kernel's Bluetooth driver keeps the adapter and loads its firm
 
 `adapter_way` in `kikulink-core` lists each physical adapter once and decides how to open it. It matches a kernel controller to its USB device by instance ID. A built-in controller that is not on USB can only use the kernel's driver.
 
-- **Automatic**: KikuLink opens the adapter directly if it has access to the USB device and can bring up the chip. Otherwise, it uses the kernel's driver.
+- **Automatic**: KikuLink opens the adapter directly if the USB device is accessible and the chip needs no firmware. If the chip needs firmware, KikuLink uses the kernel's driver, which has already loaded the firmware. KikuLink's own loaders have not been tested on real hardware yet. If only one path works, KikuLink uses that path.
 - **Forced**: The setting `adapter_way` (`direct` or `system`) or the option `--adapter-way` selects one path. `--hci-socket hci0` skips this choice and opens that controller through the kernel's driver.
 - **Neither path works**: The adapter list shows the reason, and starting a stream fails with the same message.
 - **Replug**: KikuLink chooses again whenever the stack starts. It remembers the adapter by instance ID, because the kernel may give the controller a different number.
@@ -170,7 +173,7 @@ The code is one Cargo workspace (`Cargo.toml` at the repository root).
 - **Libraries**: `crates/<layer>/<crate>`, one folder per layer.
 - **Programs**: `app/src/core`, `app/src/ui`, `app/src/driver` and `app/src/hci-open`.
 - The vendored `aptx-adaptive` crate is a path dependency of `codec-aptx-adaptive` and stays out of the workspace.
-- Only the `*-sys` crates and `win-sys` may contain `unsafe` code. All other crates have `#![forbid(unsafe_code)]`.
+- Only the `*-sys` crates (including `win-sys`) and the third-party crates in `crates/vendored` may contain `unsafe` code. CI checks this rule.
 
 Audio passes through the layers in this order: audio → codecs → processing → profiles → stack → transport. `cargo tree` confirms these rules today:
 
@@ -216,8 +219,8 @@ Every other crate takes what it needs from the operating system through a hook o
 
 | Folder | Crate | Does |
 |:--|:--|:--|
-| `crates/audio` | `audio-capture` | WASAPI capture (`wasapi` crate): system loopback, virtual device, one application (process loopback); on Linux, PipeWire capture (`pipewire` crate): default output device, KikuLink's own output device; app list, test tone, reopening a source that stopped (`supervise`) |
-| `crates/audio` | `audio-render` | Playback in Windows: the headset microphone and the A2DP sink tool's music played on an output device (WASAPI), WAV files, test signals on a second output |
+| `crates/audio` | `audio-capture` | WASAPI capture (`wasapi` crate): system loopback, virtual device, one application (process loopback); on Linux, PipeWire capture (`pipewire` crate): default output device, KikuLink's own output device; on macOS, Core Audio capture (`cpal` crate): an output or input device; app list, test tone, reopening a source that stopped (`supervise`) |
+| `crates/audio` | `audio-render` | Playback on Windows and macOS: the headset microphone and the A2DP sink tool's music played on an output device (WASAPI or Core Audio), WAV files, test signals on a second output |
 | `crates/audio` | `audio-devices` | The system's audio devices: device lists, the default device, output volume, per-app volume (Volume Mixer, Windows only) |
 | `crates/audio` | `audio-driver-proto` | The messages between the app and KikuLink's own virtual audio driver |
 | `crates/audio` | `pcm-link` | PCM between two processes: a lock-free ring in shared memory and a wake event |
@@ -241,7 +244,7 @@ Every other crate takes what it needs from the operating system through a hook o
 | `crates/processing` | `dsp`, `speaker-layout` | EQ, noise gate and limiter; the speaker of each channel and the stereo downmix |
 | `crates/profiles` | `le-audio` | LE Audio: the logic without BTstack or Windows (assigned numbers, LTV, PACS / ASCS PDUs, presets, the CSIP / VCP / MCP / CCP models) |
 | `crates/profiles` | `auracast` | Auracast broadcasts: a broadcast's configuration and volume, 5.1 sent from two adapters, the assistant that tells receivers to play the broadcast |
-| `crates/profiles` | `voice-link` | The headset microphone's audio (developer mode): the capture downmixed for the uplink, and the CVSD / mSBC / LC3-SWB voice codecs over SCO payloads. `audio-render` plays the microphone on the chosen output device |
+| `crates/profiles` | `voice-link` | The headset microphone's audio: the capture downmixed for the uplink, and the CVSD / mSBC / LC3-SWB voice codecs over SCO payloads. `audio-render` plays the microphone on the chosen output device |
 | `crates/profiles` | `lan-audio` | PC audio link: PCM from one PC to another over the local network, paired and encrypted |
 | `crates/profiles` | `hid-types`, `hid-input`, `input-helper` | Keyboards and mice: HID reports decoded into key and mouse events, which a helper process in the user's session passes to Windows. `hid-types` holds the input types that `bt-api` uses |
 | `crates/profiles` | `link-api` | How the code above the stack talks to a connected device: RFCOMM, L2CAP, GATT and SDP as one trait each, and their data types. `bt-api` includes all of it |
@@ -253,10 +256,10 @@ Every other crate takes what it needs from the operating system through a hook o
 | `crates/stack` | `bt-store` | The pairing files: link keys, LE bonds, LE keys taken from Windows, coordinated sets, the GATT cache and HID descriptors. The stack uses them while it runs, and the core changes them while the stack is stopped |
 | `crates/stack` | `bt-stack-host` | KikuLink's own stack behind `bt-api`: the connection policy, link keys, events and log lines. Keyboards and mice are not implemented yet (`src/missing`) |
 | `crates/stack` | `bt-stack` | Runs `bt-engine` on its own thread, with the transport, the HCI capture, the timers and the media queue. Runs the chip loaders of `bt-chips` first |
-| `crates/stack` | `bt-engine` | The state machines of KikuLink's own stack, without I/O, threads or a clock: HCI, ACL links, L2CAP, SDP, AVDTP source, AVRCP, RFCOMM, HFP, and LE with a GATT client, pairing and ISO streams |
+| `crates/stack` | `bt-engine` | The state machines of KikuLink's own stack, without I/O, threads or a clock: HCI, ACL links, L2CAP, SDP, AVDTP source and sink, AVRCP, RFCOMM, HFP, and LE with a GATT client, pairing and ISO streams |
 | `crates/stack` | `bt-proto` | Encodes and parses the Bluetooth packets for `bt-engine`: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Holds no state |
 | `crates/transport` | `bt-hci` | The contract between the stack and its HCI transports: packets, USB control requests, the way back into the stack; the HCI capture (`.pklg`) |
-| `crates/transport` | `hci-transport` | HCI over USB ("H2") with `nusb` (WinUSB, IOKit on macOS, usbfs on Linux) or through KikuLink's own Windows driver, H4 over TCP to a virtual controller (`tools/emu`), and, on Linux, HCI over the raw socket that `bluecaster-hci-open` opens |
+| `crates/transport` | `hci-transport` | HCI over USB ("H2") with `nusb` (WinUSB, IOKit on macOS, usbfs on Linux) or through KikuLink's own Windows driver, H4 over TCP to a virtual controller (`tools/emu`), and, on Linux, HCI over the raw socket that `bluecaster-hci-open` opens. Also shares an adapter with the system's own Bluetooth stack (`shared`, experimental) |
 | `crates/transport` | `bt-chips` | Controller bring-up before HCI init: the chip loaders (`bringup`), firmware lookup, the chip probe and chip scripts, chip detection |
 | `crates/transport` | `hci-socket-sys` | The Linux system calls that take over a controller from the kernel's Bluetooth driver: open the socket, turn the controller off, bind. Only `bluecaster-hci-open` uses it |
 | `crates/transport` | `hci-open-proto` | The arguments the core passes to `bluecaster-hci-open`, and the helper's replies |
@@ -276,9 +279,9 @@ Every other crate takes what it needs from the operating system through a hook o
 | `crates/app` | `ui-host` | The window process's non-UI work: the connection to the core, in-app updates (signatures checked with `minisign-verify`), the service add-on, single-instance handling and the log. Off Windows, only the connection, single-instance handling and the log work |
 | `crates/vendored` | `nusb`, `gpui-pre-windows`, `accesskit-windows` | Third-party crates with KikuLink's changes, used in place of their crates.io versions |
 | `app/src` | `kikulink-core-exe` (`app/src/core`) | `kikulink-core.exe`: core, tray (`tray-icon` on a `tao` event loop), IPC server, `--cli` |
-| `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: the screens, controls and theme, built on GPUI (`gpui-kit`), and the tray flyout window. The window also builds on macOS, without the flyout; `os/windows` and `os/portable` hold the code that differs |
+| `app/src` | `kikulink-ui` (`app/src/ui`) | `kikulink.exe`: the screens, controls and theme, built on GPUI (`gpui-kit`), and the tray flyout window. On macOS, the window has a menu bar item (`os/macos`) and no flyout; `os/windows` and `os/portable` hold the code that differs |
 | `app/src` | `kikulink-driver` (`app/src/driver`) | `kikulink-driver.exe`: the elevated helper |
-| `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | The Linux helper that takes over a controller from the kernel's Bluetooth driver for the core |
+| `app/src` | `bluecaster-hci-open` (`app/src/hci-open`) | The Linux helper that takes over a controller from the kernel's Bluetooth driver for the core. For a shared adapter, the helper also opens the kernel's device node for virtual controllers |
 
 ## Audio Path and Threads
 
@@ -484,6 +487,7 @@ On Windows, `audio-capture` uses the Windows Audio Session API:
 - **Sources**: system loopback of the default output device, loopback of a chosen (virtual) device, or process loopback of one application and its child processes (Windows 10 build 19041 or later)
 - **Format**: delivers the device's shared-mode mix format (usually float32). The pipeline converts it for the encoder.
 - **Application mode**: waits for the application to start, and resumes capturing it after a restart
+- **On macOS** (`src/macos/`), captures through Core Audio (`cpal` crate), without a single-application source. Capturing an output device requires macOS 14.6 or later.
 - **On Linux** (`src/linux/`), captures through PipeWire (`pipewire` crate), without a single-application source.
   - System loopback records the default output device and follows when the default changes.
   - The virtual device is KikuLink's own virtual audio device (speaker only). The device is the capture stream itself, so it exists only during a capture and needs no driver. The [Windows driver](virtual-audio-driver-dev) for the same purpose is in development.
@@ -575,9 +579,9 @@ When the chosen codec falls back and the Device ID or the maker's own service na
 | aptX Adaptive | aptx-adaptive (pure-Rust encoder of AKS-Logic/aptx-adaptive-linux, MIT) | 427 kbps High, 265 kbps Low Latency (R2 sinks: 270); ABR steps down to 364/318 (R2: 270/204) | 48 kHz stereo (96 kHz in High when chosen, to an R2 sink that lists it: 646/340/255 kbps), 24-bit; one codec packet per media packet behind KikuLink's own RTP header; ABR in High; Auto takes it after LHDC V5 and LDAC |
 | Opus | libopus 1.6.1 | 256 kbps (stereo; mono half) | Android's A2DP Opus: 48 kHz, 20 ms frames (10 ms if the sink has only that), constrained VBR capped to the media payload, one frame per packet, 1-byte media payload header, RTP header |
 | SSC | ssc-enc (open-source SSC encoder, built on libopus 1.1's CELT) | 192 kbps (96 kHz: 584); ABR steps down to 128/88 (96 kHz: 291/152); at most 128 to a sink without the unlimited flag | Samsung Scalable / Seamless Codec: 44.1/48 kHz 16-bit, 48 kHz 24-bit, 96 kHz 24-bit, stereo; 864-sample frames with a 4-byte header that states the bit rate; one frame per packet (two at 291 and 152 kbps), no media payload header, RTP header whose timestamp counts packets |
-| aptX HD | libopenaptx | 576 kbps | 24-bit input, fixed rate, RTP header |
+| aptX HD | libopenaptx | 529/576 kbps | 24-bit input, fixed rate, RTP header |
 | aptX | libopenaptx | 352/384 kbps (44.1/48 kHz) | 16-bit stereo, no RTP header |
-| aptX LL | libopenaptx | 352 kbps | ~32 ms latency, no RTP header, packets ≤ ~7.5 ms |
+| aptX LL | libopenaptx | 352/384 kbps | ~32 ms latency, no RTP header, packets ≤ ~7.5 ms |
 | AAC | fdk-aac | up to 256 kbps (at most the sink's listed bit rate) | AAC-LC, LATM transport |
 | SBC XQ | the same SBC encoder | ~385/505/552 kbps | Dual channel, bitpool 47 / 43 at 44.1 / 48 kHz (High); only when the sink's SBC allows dual channel and a bitpool of at least 29 (the bitpool is then capped at the sink's maximum, as PipeWire); shares SBC's stream endpoint, media payload header and RTP header |
 | SBC | Rust port of the Bluedroid encoder | up to ~345 kbps | Mandatory A2DP baseline; bit-exact with the C encoder (tested over all configurations) |
@@ -691,7 +695,7 @@ Codec information element sizes (including the 6-byte vendor/codec ID):
 
 ## Settings and Files
 
-Everything is stored in the settings folder, `%APPDATA%\KikuLink`, or the folder named by the `KIKULINK_CONFIG_DIR` environment variable.
+Everything is stored in the settings folder: `%APPDATA%\KikuLink` on Windows, `~/.config/kikulink` on Linux (or `$XDG_CONFIG_HOME/kikulink`) and `~/Library/Application Support/KikuLink` on macOS. The `KIKULINK_CONFIG_DIR` environment variable selects a different folder.
 
 | Path | Contents |
 |:-----|:---------|
@@ -736,7 +740,7 @@ Everything is stored in the settings folder, `%APPDATA%\KikuLink`, or the folder
   - Only the developer tool `tools/a2dp_decode` is built with CMake.
 - **TypeScript types** for third-party tools: `cargo test -p ipc export_bindings` generates TypeScript types of the IPC protocol from the Rust types into `crates/platform/ipc/bindings`.
 - **Language files** (`app/lang/*.json`): the window and the core's tray menu both use them.
-- **Release**: `installer/build-release.ps1` makes the installer (Inno Setup, `installer/KikuLink.iss`), the portable zip, the symbols zip and the updater manifest. See [Building](building).
+- **Release**: `installer/build-release.ps1` makes the installer (Inno Setup, `installer/KikuLink.iss`), the portable zip, the symbols zip and the updater manifest. On macOS, `packaging/macos/build-bundle.sh` makes the app bundle and the `.dmg`. See [Building](building).
 
 ## Important Considerations
 

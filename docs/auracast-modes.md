@@ -417,14 +417,15 @@ right and a wrong code (2026-11-05). No test with real receivers is recorded.
 | `KIKULINK_AURACAST_RTN=<n>` | retransmissions for every BIG (applied with more than one BIG) |
 | `KIKULINK_AURACAST_LATENCY_MS=<ms>` | max transport latency for every BIG (5-4000) |
 | `KIKULINK_AURACAST_NO_RECREATE=1` | leave a BIG that sends at half rate as it is |
-| `KIKULINK_AURACAST_BIG_PACKING=interleaved` | the BIS of a BIG take turns instead of one after the other (a check of BIS 2 and 3 not resyncing after a BIG is set up again); also Developer > Tools > Auracast > Interleaved BIS packing |
+| `KIKULINK_AURACAST_BIG_PACKING=interleaved` | the BIS of a BIG take turns instead of one after the other (a check of BIS 2 and 3 not resyncing after a BIG is set up again); also Tools > Multi-speaker > Interleaved BIS packing |
 
 ## Known problems
 
 - **Half rate on the BT600**: a 4-BIS BIG sometimes runs at half rate,
   usually while the assistant connects.
   - KikuLink now terminates and creates the BIG again after 5 slow seconds
-    (at most 3 times).
+    (at most 3 times). With **Keep the BIG while receivers are connected** turned
+    on, KikuLink leaves the BIG as it is while an LE link is up.
   - Some receivers do not re-sync after that, mostly those on BIS 2 and 3 (see
     the 4.0 scenario). **Reconnect** in a receiver's row sends the
     broadcast's details to that receiver again. Turning on **Interleaved BIS

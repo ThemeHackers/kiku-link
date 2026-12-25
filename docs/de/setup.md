@@ -162,7 +162,7 @@ Verwenden Sie den Geräte-Manager (Rechtsklick auf **Start**), wenn der Adapter 
 
 ## Schritt 3: Kopfhörer finden {#headphones}
 
-Versetzen Sie die Kopfhörer in den Kopplungsmodus und klicken Sie unter **Audiogeräte** auf **Geräte suchen**. Die Suche läuft 30 Sekunden lang. Im Assistenten läuft die Suche, bis ein Gerät verbunden ist.
+Versetzen Sie die Kopfhörer in den Kopplungsmodus und klicken Sie unter **Audiogeräte** auf **Gerät hinzufügen > Geräte suchen**. Die Suche läuft 30 Sekunden lang. Im Assistenten läuft die Suche, bis ein Gerät verbunden ist.
 
 ### Die Adresse von Hand eingeben {#entering-the-address-by-hand}
 
@@ -297,9 +297,12 @@ Unter Linux müssen Sie keinen Treiber installieren. KikuLink kann einen Adapter
 | Einrichtung | Ein kleines Hilfsprogramm installieren | Eine udev-Regel installieren |
 | Option, um diese Art immer zu verwenden | `--adapter-way system` | `--adapter-way direct` |
 
-Beginnen Sie mit dem Treiber des Systems, denn er funktioniert mit den meisten Adaptern. Haben Sie beides eingerichtet, verwendet KikuLink den Adapter nach Möglichkeit direkt und sonst über den Treiber des Systems.
+Beginnen Sie mit dem Treiber des Systems, denn er funktioniert mit den meisten Adaptern. Haben Sie beides eingerichtet, richtet sich die Wahl nach dem Chip des Adapters:
 
-Keine der beiden Arten unterstützt bisher LE Audio.
+- **Der Chip braucht keine Firmware:** KikuLink verwendet den Adapter direkt.
+- **Der Chip braucht Firmware:** KikuLink verwendet den Treiber des Systems, der die Firmware bereits geladen hat. Um mit einem solchen Adapter das Headset-Mikrofon zu nutzen, fügen Sie `--adapter-way direct` hinzu.
+
+LE Audio wurde bisher mit keiner der beiden Arten an echten Adaptern getestet.
 
 {: .warning }
 Solange KikuLink einen Adapter verwendet, kann das Bluetooth des Systems diesen Adapter nicht nutzen. Tastaturen, Mäuse und andere Geräte, die über diesen Adapter verbunden sind, werden getrennt.
@@ -324,7 +327,7 @@ Solange KikuLink einen Adapter verwendet, kann das Bluetooth des Systems diesen 
    target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
-   Haben Sie auch die udev-Regel installiert, fügen Sie `--adapter-way system` hinzu.
+   Haben Sie auch die udev-Regel installiert und braucht der Chip Ihres Adapters keine Firmware, fügen Sie `--adapter-way system` hinzu.
 
 - **Berechtigung:** Das Hilfsprogramm öffnet den Adapter für KikuLink. Sie können KikuLink daher ohne `sudo` ausführen. Jeder Benutzer dieses Computers kann das Hilfsprogramm verwenden.
 - **Updates:** Führen Sie das Installationsskript erneut aus, nachdem Sie KikuLink aktualisiert haben.

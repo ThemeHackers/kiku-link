@@ -24,9 +24,9 @@
 | LDAC | 330/660/990 kbps | 44.1–96 kHz | 16/24/32 bit |
 | aptX Adaptive | 265/427 kbps (96 kHz: 646) | 48/96 kHz | 24 bit |
 | Opus (Android) | 256 kbps | 48 kHz | 16 bit |
-| aptX HD | 576 kbps | 44.1/48 kHz | 24 bit |
+| aptX HD | 529/576 kbps | 44.1/48 kHz | 24 bit |
 | aptX | 352/384 kbps | 44.1/48 kHz | 16 bit |
-| aptX Low Latency | 352 kbps | 44.1/48 kHz | 16 bit |
+| aptX Low Latency | 352/384 kbps | 44.1/48 kHz | 16 bit |
 | AAC | up to 256 kbps | 44.1/48 kHz | 16 bit |
 | SBC XQ | up to 552 kbps | 44.1/48 kHz | 16 bit |
 | SBC | up to ~345 kbps | 44.1/48 kHz | 16 bit |

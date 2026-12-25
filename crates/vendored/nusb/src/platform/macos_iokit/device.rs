@@ -34,6 +34,9 @@ use super::{
     TransferData,
 };
 
+mod isoch;
+pub(crate) use isoch::{is_disconnected as isoch_is_disconnected, MacIsochEndpoint};
+
 pub(crate) struct MacDevice {
     _event_registration: EventRegistration,
     pub(super) device: IoKitDevice,

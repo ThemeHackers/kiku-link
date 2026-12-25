@@ -13,6 +13,8 @@ use super::fake::{Behaviour, Fake};
 const EVENT_IN: u8 = 0x81;
 const ACL_IN: u8 = 0x82;
 pub const SCO_IN: u8 = 0x83;
+/// Of a MediaTek adapter's interface 2
+const ISO_OUT: u8 = 0x0A;
 
 /// Where what the controller sends goes
 pub enum ToPc {
@@ -48,6 +50,8 @@ pub struct UsbFake {
     pub state: Arc<FakeState>,
     /// The link has isochronous transfers
     pub isochronous: bool,
+    /// An MT7925, with its third interface
+    pub mediatek: bool,
     /// What the stack asked for
     pub needs: Arc<Mutex<Option<UsbNeeds>>>,
 }
@@ -60,7 +64,13 @@ impl std::fmt::Debug for UsbFake {
 
 impl UsbFake {
     pub fn new(how: Behaviour) -> UsbFake {
-        UsbFake { fake: Fake::new(how), state: Arc::default(), isochronous: true, needs: Arc::default() }
+        UsbFake {
+            fake: Fake::new(how),
+            state: Arc::default(),
+            isochronous: true,
+            mediatek: false,
+            needs: Arc::default(),
+        }
     }
 
     /// 3 ms go by on the bus: it sends a packet and receives one, in pieces
@@ -79,13 +89,15 @@ impl TransportSource for UsbFake {
     fn backend(&self, needs: UsbNeeds) -> Box<dyn HciBackend> {
         let sco = needs.sco;
         *self.needs.lock().unwrap() = Some(needs);
-        let mut link = FakeLink::new(vec![FakeSpec::adapter(0x0A12, 0x0001, false)]);
+        let (vid, pid) = if self.mediatek { (0x0E8D, 0x7925) } else { (0x0A12, 0x0001) };
+        let mut link = FakeLink::new(vec![FakeSpec::adapter(vid, pid, self.mediatek)]);
         link.state = self.state.clone();
         link.isochronous = self.isochronous;
         let fake = self.fake.clone();
         fake.world().up = Some(ToPc::Usb(self.state.clone()));
         self.state.set_controller(move |_, what| match what {
             ToAdapter::Command(p) => fake.world().on_packet(1, p),
+            ToAdapter::Transfer(ISO_OUT, p) => fake.world().on_packet(5, p),
             ToAdapter::Transfer(_, p) => fake.world().on_packet(2, p),
             ToAdapter::Isochronous(_, p) => fake.world().on_packet(3, p),
         });

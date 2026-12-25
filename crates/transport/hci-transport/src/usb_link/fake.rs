@@ -56,6 +56,8 @@ pub struct FakeState {
     written: Event,
     /// Alternate settings that are refused
     pub refused_alts: Mutex<Vec<u8>>,
+    /// The bInterval the link has no isochronous streams for
+    pub refused_interval: Mutex<Option<u8>>,
 }
 
 impl Default for FakeState {
@@ -73,6 +75,7 @@ impl Default for FakeState {
             writes: Mutex::default(),
             written: event(),
             refused_alts: Mutex::default(),
+            refused_interval: Mutex::default(),
         }
     }
 }
@@ -212,7 +215,7 @@ impl FakeSpec {
 pub struct FakeLink {
     pub state: Arc<FakeState>,
     specs: Vec<Arc<FakeSpec>>,
-    /// Off: a link without isochronous streams (macOS)
+    /// Off: a link without isochronous streams
     pub isochronous: bool,
 }
 
@@ -289,6 +292,10 @@ impl LinkDevice for FakeDevice {
 
     fn configurations(&self) -> Vec<ConfigurationDescriptor<'_>> {
         ConfigurationDescriptor::new(&self.spec.config).into_iter().collect()
+    }
+
+    fn isoch_interval(&self, _high_speed: bool, interval: u8) -> bool {
+        *self.state.refused_interval.lock().unwrap() != Some(interval)
     }
 
     fn claim_interface(&self, number: u8) -> Result<FakeInterface, LinkError> {

@@ -348,31 +348,17 @@ pub fn realtek_usb_firmware() -> &'static [(u16, u16, &'static str)] {
     realtek_common::table::USB_FIRMWARE
 }
 
-/// Developer > Debug's command and register write for MediaTek controllers
-#[cfg(windows)]
-pub use bt_host::debug_command;
-
-/// Developer > Debug's command and register write for MediaTek controllers:
-/// their firmware loader is BTstack's, so nothing is sent without it
-#[cfg(not(windows))]
+/// Developer > Debug's command, register write and queue depth for MediaTek
+/// controllers, for whichever stack runs next
 pub mod debug_command {
-    use bt_hci::ControlRequest;
+    pub use bt_chips::mtk_command::{parse, parse_register, set, set_before_reset, set_register};
 
-    pub fn parse(_text: &str) -> Result<Option<Vec<u8>>, String> {
-        Ok(None)
+    /// SDUs queued per CIS for the next streams; 0: the default
+    pub fn set_iso_queue(depth: u8) {
+        #[cfg(windows)]
+        bt_host::debug_command::set_iso_queue(depth);
+        bt_stack_host::set_iso_queue(depth);
     }
-
-    pub fn set(_packet: Option<Vec<u8>>) {}
-
-    pub fn set_before_reset(_on: bool) {}
-
-    pub fn set_iso_queue(_depth: u8) {}
-
-    pub fn parse_register(_text: &str) -> Result<Option<ControlRequest>, String> {
-        Ok(None)
-    }
-
-    pub fn set_register(_request: Option<ControlRequest>) {}
 }
 
 #[cfg(test)]

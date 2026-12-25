@@ -67,6 +67,11 @@ pub struct Client {
 impl Client {
     /// Connects, and takes over the events from before
     pub fn connect(address: &str) -> Result<Client, String> {
+        Client::connect_with(address, "")
+    }
+
+    /// The same for a server that wants a token
+    pub fn connect_with(address: &str, token: &str) -> Result<Client, String> {
         let failed = |e: std::io::Error| format!("no connection to {address}: {e}");
         let target = address.to_socket_addrs().map_err(failed)?.next().ok_or(format!("no address {address}"))?;
         let stream = TcpStream::connect_timeout(&target, START_LIMIT).map_err(failed)?;
@@ -74,7 +79,7 @@ impl Client {
         let (reader, copy) = (stream.try_clone().map_err(failed)?, shared.clone());
         std::thread::spawn(move || copy.read(reader));
         let client = Client { stream, shared };
-        client.command("auth", object(json!({"token": ""})), START_LIMIT)?;
+        client.command("auth", object(json!({"token": token})), START_LIMIT)?;
         let log = client.command("log", Map::new(), START_LIMIT)?;
         for entry in log["entries"].as_array().into_iter().flatten().filter(|e| e["dir"] != "sent") {
             let mut event = object(entry.clone());

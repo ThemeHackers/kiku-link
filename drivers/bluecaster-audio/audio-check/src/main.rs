@@ -24,6 +24,7 @@ audio-check pause <as compare>
 audio-check loop <as compare>
 audio-check both <as compare>
 audio-check record <as play>
+audio-check restarts exclusive event|timer <times> [<format> [<period in us>]]
 audio-check misuse
 audio-check abandon
 audio-check meter <seconds>
@@ -55,6 +56,10 @@ fn main() -> ExitCode {
                 "loop" | "both" => compare::through_the_cable(&options, seconds, headroom, *command == "both"),
                 _ => compare::compare(&options, seconds, headroom, *command == "pause"),
             }
+        }
+        ["restarts", mode, wake, times, rest @ ..] => {
+            let options = options(mode, wake, rest)?;
+            compare::restarts(&options, times.parse().map_err(|_| USAGE)?)
         }
         ["misuse"] => reader::misuse(),
         ["abandon"] => reader::abandon(),

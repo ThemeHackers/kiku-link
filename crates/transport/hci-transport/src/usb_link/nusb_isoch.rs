@@ -1,5 +1,5 @@
-//! The isochronous streams of the Linux link, over the transfers the
-//! vendored nusb has there (`nusb::isoch`)
+//! The isochronous streams of the Linux and the macOS link, over the
+//! transfers the vendored nusb has there (`nusb::isoch`)
 
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
@@ -8,15 +8,15 @@ use std::time::{Duration, Instant};
 use nusb::isoch::{IsochCompletion, IsochEndpoint, is_disconnected};
 use nusb::{Interface, Speed};
 
-use super::super::os::{DEVICE_GONE, Event, errno_code};
-use super::super::{IsochInStream, IsochOutStream, WaitHandle, Win32Error, packets_for};
+use super::os::{DEVICE_GONE, Event, os_code};
+use super::{IsochInStream, IsochOutStream, NOT_SUPPORTED, WaitHandle, Win32Error, packets_for};
 
 /// Cancelled transfers come back at once, unless the system is in trouble
 const ABORT_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// The SCO thread knows Windows' codes
-fn code(errno: u32) -> Win32Error {
-    if is_disconnected(errno) { DEVICE_GONE } else { errno_code(errno) }
+/// The SCO thread knows Windows' codes. `e`: errno, on macOS IOReturn
+fn code(e: u32) -> Win32Error {
+    if is_disconnected(e) { DEVICE_GONE } else { os_code(e) }
 }
 
 /// Signalled when a transfer completes
@@ -49,7 +49,7 @@ impl Slots {
     fn open(interface: &Interface, address: u8, slots: usize) -> Result<Slots, Win32Error> {
         let endpoint = interface.isoch_endpoint(address).map_err(|e| {
             tracing::debug!("USB: isochronous endpoint 0x{address:02x}: {e}");
-            e.os_error().map_or(super::NOT_SUPPORTED, code)
+            e.os_error().map_or(NOT_SUPPORTED, code)
         })?;
         let completed = Arc::new(Completed(Event::new(false)?));
         let waker = Waker::from(completed.clone());
@@ -185,7 +185,7 @@ impl IsochOut {
             .descriptor()
             .and_then(|d| d.endpoints().find(|e| e.address() == address))
             .map(|e| (e.max_packet_size() * usize::from(e.packets_per_microframe()), e.interval()));
-        let Some((packet_len, interval)) = endpoint.filter(|e| e.0 > 0) else { return Err(super::NOT_SUPPORTED) };
+        let Some((packet_len, interval)) = endpoint.filter(|e| e.0 > 0) else { return Err(NOT_SUPPORTED) };
         let slots = Slots::open(interface, address, slots)?;
         let high_speed = matches!(slots.endpoint.speed(), Some(Speed::High | Speed::Super | Speed::SuperPlus));
         Ok(IsochOut { slots, packet_len, per_frame: packets_for(high_speed, interval, 1) })
@@ -258,11 +258,21 @@ mod tests {
         assert_eq!(packets_of(&c), [Ok(&[][..])]);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn only_a_device_that_is_gone_ends_the_stream() {
         // ENODEV, ESHUTDOWN
         assert_eq!((code(19), code(108)), (DEVICE_GONE, DEVICE_GONE));
         // EINVAL and ENOENT have the numbers of Windows' codes for that
         assert!([22, 2, 6].iter().all(|&e| code(e) > 10_000));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_device_that_is_gone_ends_the_stream() {
+        // kIOReturnNoDevice, kIOReturnNotAttached
+        assert_eq!((code(0xE000_02C0), code(0xE000_02D9)), (DEVICE_GONE, DEVICE_GONE));
+        // kIOReturnAborted and kIOReturnNotResponding stay as they are
+        assert_eq!((code(0xE000_02EB), code(0xE000_02ED)), (0xE000_02EB, 0xE000_02ED));
     }
 }

@@ -190,7 +190,7 @@ ends wait together, so the delay between them does not grow.
 **What waiting costs:** while the cable waits, its streams run slower than the PC's
 clock. They do not catch up later. A video player that times its picture by the PC's
 clock has to adjust, as it does for any sound card. On a PC that never stalls, the
-cable never waits. In the VM, the cable waited 10.2 s in one hour, about 0.3 %,
+cable never waits. In the VM, the cable waited 14 s in one hour, about 0.4 %,
 while the host was idle. The cable also waits while someone records and nothing
 plays, so a recording of silence gets shorter too.
 
@@ -200,6 +200,11 @@ the PC runs normally. Such a program still loses audio. This happened in a
 three-hour run in the VM, with the host 67 % busy on average. The recording lost 30
 packets of 10 ms in 19 places. The driver's counters stayed at zero, because the
 driver cannot see such a loss.
+
+The test tool now shows this kind of loss directly. Windows skips exactly the
+missing packets, each time after the recording program reads late. Windows keeps
+only two packets, so the program has less time with a short period. With a 3 ms
+period, 10 of 59 runs of 20 s lost 1 to 4 packets in the VM.
 
 `audio-cable status` shows how long a cable has waited.
 
@@ -622,7 +627,6 @@ Run with Driver Verifier on, as in the
 
 **Still open:**
 
-0. Everything under "Repeat after every change" below, with commit `5c0b35143`.
 1. `loop shared event 60` with someone signed in to the guest. Sign in at the VM's
    console, then run on the host
    `.\vm.ps1 run 'C:\bc-test\audio\audio-check.exe loop shared event 60'`.
@@ -638,7 +642,7 @@ Run with Driver Verifier on, as in the
 4. Record for several hours without playing, then play.
 5. A protected stream: both the microphone and the private device get silence.
 6. `loop exclusive event 3600` on a real PC, then `audio-cable status 1`. Note how
-   long the cable waited. In the VM it was about 0.3 % of the time.
+   long the cable waited. In the VM it was about 0.4 % of the time.
 7. Windows 10, ARM64 and a real PC. On each one, in test-signing mode:
 
    ```powershell
@@ -660,11 +664,12 @@ the cause.
 
 1. `formats`, `cycle`, `misuse`, `abandon` and `pause`.
 2. `compare` and `loop` in all 12 formats, with `event` and `timer`.
-3. `loop` on two cables at the same time, while a third one is added, renamed,
+3. `restarts exclusive event 50` and `restarts exclusive timer 50`.
+4. `loop` on two cables at the same time, while a third one is added, renamed,
    limited to one rate and removed.
-4. After `rate`, `play shared` works at the new rate.
-5. After a restart: same numbers, names, rates and endpoint IDs.
-6. `vm.ps1 remove` leaves no device behind, also under `BLUECASTERAUDIO`.
+5. After `rate`, `play shared` works at the new rate.
+6. After a restart: same numbers, names, rates and endpoint IDs.
+7. `vm.ps1 remove` leaves no device behind, also under `BLUECASTERAUDIO`.
 
 **Before signing: protected audio.** The driver reports no error for a protected
 stream. Instead, the driver hands out silence at both ends, as we intend.

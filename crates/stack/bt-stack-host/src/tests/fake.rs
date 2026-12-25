@@ -87,6 +87,10 @@ pub struct Behaviour {
     pub slow_voice: Duration,
     /// Inquiries go on until they are cancelled
     pub endless_inquiry: bool,
+    /// The chip maker's company ID; 0: Realtek's
+    pub company: u16,
+    /// The controller's ISO buffers; 0: 6 of them
+    pub iso_packets: u8,
 }
 
 struct Channel {
@@ -116,6 +120,10 @@ pub struct World {
     pub pages: u32,
     pub authentications: u32,
     pub commands: Vec<u16>,
+    /// The chip maker's own commands, whole
+    pub vendor_commands: Vec<Vec<u8>>,
+    /// ISO packets received, none of them reported completed
+    pub iso: Vec<Vec<u8>>,
     pub open: bool,
     /// The transport has a packet; packets it was given meanwhile
     busy: bool,
@@ -257,9 +265,16 @@ fn wire() -> Vec<u8> {
 impl World {
     pub(super) fn on_packet(&mut self, packet_type: u8, packet: &[u8]) {
         match packet_type {
-            1 => self.on_command(u16::from_le_bytes([packet[0], packet[1]]), &packet[3..]),
+            1 => {
+                let opcode = u16::from_le_bytes([packet[0], packet[1]]);
+                if opcode >> 10 == 0x3F {
+                    self.vendor_commands.push(packet.to_vec());
+                }
+                self.on_command(opcode, &packet[3..]);
+            }
             2 => self.on_acl(packet),
             3 => self.on_sco(packet),
+            5 => self.iso.push(packet.to_vec()),
             _ => panic!("packet type {packet_type}"),
         }
     }
@@ -438,7 +453,8 @@ impl World {
             // it is refused there
             0x1001 => {
                 let version = if matches!(self.pc(), ToPc::Usb(_)) { [0x34, 0x12] } else { [0x61, 0x87] };
-                self.complete(opcode, &[&[0, 9, 1, 0, 9, 0x5D, 0][..], &version].concat());
+                let company = if self.how.company == 0 { 0x5D } else { self.how.company };
+                self.complete(opcode, &[&[0, 9, 1, 0, 9][..], &company.to_le_bytes(), &version].concat());
             }
             // Read Encryption Key Size, and LE Audio's isochronous channels
             0x1002 => {

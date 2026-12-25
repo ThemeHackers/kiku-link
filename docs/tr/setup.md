@@ -162,7 +162,7 @@ Bağdaştırıcı KikuLink'ın listesinde yoksa veya **Bağdaştırıcılar** ek
 
 ## Adım 3: Kulaklığınızı bulun {#headphones}
 
-Kulaklığı eşleştirme moduna alın, ardından **Ses cihazları** ekranında **Cihazları tara** düğmesine basın. Tarama 30 saniye sürer. Sihirbazda tarama, bir cihaz bağlanana kadar devam eder.
+Kulaklığı eşleştirme moduna alın, ardından **Ses cihazları** ekranında **Cihaz ekle > Cihazları tara** düğmesine basın. Tarama 30 saniye sürer. Sihirbazda tarama, bir cihaz bağlanana kadar devam eder.
 
 ### Adresi el ile girme {#entering-the-address-by-hand}
 
@@ -297,9 +297,12 @@ Linux'ta sürücü yüklemeniz gerekmez. KikuLink bir bağdaştırıcıyı iki y
 | Kurulum | Küçük bir yardımcı program yükleyin | Bir udev kuralı yükleyin |
 | Her zaman bu yolu kullanma seçeneği | `--adapter-way system` | `--adapter-way direct` |
 
-En çok bağdaştırıcıyla çalışan sistem sürücüsüyle başlayın. İki yolu da kurarsanız KikuLink mümkün olduğunda bağdaştırıcıyı doğrudan kullanır. Mümkün değilse sistemin sürücüsünü kullanır.
+En çok bağdaştırıcıyla çalışan sistem sürücüsüyle başlayın. İki yolu da kurarsanız KikuLink, bağdaştırıcının yongasına göre seçim yapar:
 
-İki yol da henüz LE Audio'yu desteklemiyor.
+- **Yonga üretici yazılımı gerektirmiyorsa:** KikuLink bağdaştırıcıyı doğrudan kullanır.
+- **Yonga üretici yazılımı gerektiriyorsa:** KikuLink, üretici yazılımını zaten yüklemiş olan sistem sürücüsünü kullanır. Böyle bir bağdaştırıcıyla kulaklık seti mikrofonunu kullanmak için `--adapter-way direct` seçeneğini ekleyin.
+
+İki yol da henüz gerçek bağdaştırıcılarda LE Audio ile test edilmedi.
 
 {: .warning }
 KikuLink bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağdaştırıcıyı kullanamaz. O bağdaştırıcı üzerinden bağlı klavyelerin, farelerin ve diğer cihazların bağlantısı kesilir.
@@ -324,7 +327,7 @@ KikuLink bir bağdaştırıcıyı kullanırken sistemin kendi Bluetooth'u o bağ
    target/release/kikulink-core --cli -d XX:XX:XX:XX:XX:XX
    ```
 
-   udev kuralını da yüklediyseniz `--adapter-way system` seçeneğini ekleyin.
+   udev kuralını da yüklediyseniz ve bağdaştırıcınızın yongası üretici yazılımı gerektirmiyorsa `--adapter-way system` seçeneğini ekleyin.
 
 - **İzin:** Yardımcı program bağdaştırıcıyı KikuLink için açar. Bu nedenle KikuLink'ı `sudo` olmadan çalıştırabilirsiniz. Bu bilgisayarın tüm kullanıcıları yardımcı programı kullanabilir.
 - **Güncelleştirmeler:** KikuLink'ı güncelleştirdikten sonra yükleme betiğini yeniden çalıştırın.

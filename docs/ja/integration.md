@@ -48,7 +48,7 @@ nav_order: 2.7
 
 ### Linux と macOS のソケット {#socket}
 
-Linux と macOS への対応は実験的なもので、ウィンドウとトレイアイコンはまだありません。コアは `kikulink-core` で起動し、`kikulink-core --quit` で終了します。コアは、Unix ドメインのストリームソケットで待ち受けます。
+Linux と macOS への対応は実験的なもので、Linux にはウィンドウとトレイアイコンがまだありません。コアは `kikulink-core` で起動し、`kikulink-core --quit` で終了します。コアは、Unix ドメインのストリームソケットで待ち受けます。
 
 | システム | パス |
 |:-------|:-----|

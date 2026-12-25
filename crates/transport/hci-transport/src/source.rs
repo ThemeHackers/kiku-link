@@ -188,7 +188,7 @@ mod tests {
         assert!(!transport(TransportConfig::SystemController("hci0".into())).carries_sco());
         assert!(!shared("8087:0032").carries_sco());
         let usb = |link| transport(TransportConfig::Usb(UsbSelector { link, ..Default::default() }));
-        assert_eq!(usb(LinkMethod::WinUsb).carries_sco(), cfg!(any(windows, target_os = "linux")));
+        assert_eq!(usb(LinkMethod::WinUsb).carries_sco(), cfg!(any(windows, target_os = "linux", target_os = "macos")));
         assert_eq!(usb(LinkMethod::Driver).carries_sco(), cfg!(windows));
         // The backends agree, as far as they can tell unopened
         for kind in [TransportConfig::SystemController("hci0".into()), TransportConfig::Usb(Default::default())] {

@@ -707,6 +707,23 @@ impl<I: LinkInterface> Sco<I> {
             tracing::info!(target: "hci", "USB: no isochronous interface {SCO_INTERFACE}: no SCO audio on this adapter");
             return None;
         }
+        let speed = device.speed();
+        let high_speed = matches!(speed, Some(Speed::High | Speed::Super | Speed::SuperPlus));
+        let bad_interval = device.active_configuration().ok().and_then(|c| {
+            c.interface_alt_settings()
+                .filter(|a| a.interface_number() == SCO_INTERFACE)
+                .flat_map(|a| a.endpoints())
+                .filter(|e| e.transfer_type() == TransferType::Isochronous)
+                .map(|e| e.interval())
+                .find(|&interval| !device.isoch_interval(high_speed, interval))
+        });
+        if let Some(interval) = bad_interval {
+            tracing::warn!(
+                target: "hci",
+                "USB: interface {SCO_INTERFACE} has interval {interval}, which is not supported on this system: no SCO audio on this adapter"
+            );
+            return None;
+        }
         let interface = match device.claim_interface(SCO_INTERFACE) {
             Ok(i) => i,
             Err(e) => {
@@ -718,8 +735,6 @@ impl<I: LinkInterface> Sco<I> {
         if let Err(e) = interface.set_alt_setting(0) {
             tracing::debug!("USB: interface {SCO_INTERFACE} alt 0: {e}");
         }
-        let speed = device.speed();
-        let high_speed = matches!(speed, Some(Speed::High | Speed::Super | Speed::SuperPlus));
         tracing::debug!(
             "USB: interface {SCO_INTERFACE} claimed for SCO (speed {speed:?}, {} speed timing)",
             if high_speed { "high" } else { "full" }
