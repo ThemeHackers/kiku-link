@@ -353,7 +353,7 @@ pub fn auracast_last_file(config: &Path) -> PathBuf {
     config.join("auracast_last.json")
 }
 
-/// The test signal chosen in Developer > Measurements (its text form)
+/// The test signal chosen in Tools > Measurements (its text form)
 pub fn measure_signal_file(config: &Path) -> PathBuf {
     config.join("measure_signal.txt")
 }

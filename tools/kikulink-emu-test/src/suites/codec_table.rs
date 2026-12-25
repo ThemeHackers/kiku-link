@@ -319,7 +319,7 @@ pub const ROWS: &[Row] = &[
     row("faststream", "faststream", &[], "faststream", &[]),
     row("opus", "opus", &[], "opus", &[]),
     row("opus05", "opus05", &[], "opus05", &[]),
-    // Developer > Tools > Bit rate test (issue #897): each codec's own steps,
+    // Tools > Bit rate test (issue #897): each codec's own steps,
     // 10 s each (the first 5 s counted as startup), the best two again (LHDC
     // V5), and the stream's own encoder back at the end. The test ends the
     // run; --duration is only a limit.

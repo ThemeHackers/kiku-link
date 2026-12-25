@@ -12,7 +12,7 @@
 //! maker's VID that bt-host's chip table lists, #674) whose descriptors
 //! have such an interface: the interface, its alternate setting and its
 //! endpoints are taken from the descriptors, nothing is assumed; without
-//! one ISO stays on the bulk pipe. Developer > Debug can keep it on the
+//! one ISO stays on the bulk pipe. Adapters > Developer can keep it on the
 //! bulk pipe or set another padding. Outgoing ISO packets go to the interrupt OUT endpoint,
 //! zero-padded; what arrives on its interrupt IN endpoint is split into
 //! ISO packets by their length field (all-zero padding dropped).
@@ -56,7 +56,7 @@ pub const PAD_MAX: usize = 4096;
 pub const DEFAULT_PAD: usize = 342;
 const POLL: Duration = Duration::from_millis(100);
 
-/// Developer > Debug, read when the adapter opens
+/// Adapters > Developer, read when the adapter opens
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IsoInterfaceConfig {
     /// ISO stays on the bulk pipe
@@ -196,7 +196,7 @@ impl<I: LinkInterface> IsoInterface<I> {
         }
         let config = config();
         if config.bulk {
-            tracing::info!(target: "hci", "USB: Developer > Debug: ISO on the bulk pipe");
+            tracing::info!(target: "hci", "USB: Adapters > Developer: ISO on the bulk pipe");
             return None;
         }
         let Some(c) = candidate(device) else {

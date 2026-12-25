@@ -7,7 +7,7 @@
 //! and set at each connection, auracast.set_receiver_volume) and Reconnect
 //! (auracast.reconnect_receiver), and whether its buttons and ear detection
 //! control the PC's player while the broadcast runs (off by default:
-//! Developer > Debug's auracast_control_receivers names those that do).
+//! Tools > Multi-speaker's auracast_control_receivers names those that do).
 //! Before the broadcast starts the receivers chosen show too, their volume
 //! settable ahead.
 

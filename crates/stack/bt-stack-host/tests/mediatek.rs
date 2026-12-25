@@ -179,7 +179,7 @@ fn the_queue_of_other_controllers_stays_short() {
         packets.len()
     };
     assert_eq!([sent(INTEL), sent(MEDIATEK)], [2 * 2, 2 * 12]);
-    // Developer > Debug
+    // Adapters > Developer
     bt_stack_host::set_iso_queue(6);
     let debug = [sent(INTEL), sent(MEDIATEK)];
     bt_stack_host::set_iso_queue(0);

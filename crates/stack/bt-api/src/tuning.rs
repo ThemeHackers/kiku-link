@@ -1,4 +1,4 @@
-//! Switches of the LE Audio streams, most of them from Developer > Debug:
+//! Switches of the LE Audio streams, most of them from Developer > Stream:
 //! the core sets them, also before a stack runs, and the stack reads them
 //! when a stream is set up or while it runs. They hold for the whole
 //! process, whichever stack runs, so they are state here rather than calls
@@ -7,7 +7,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
 
-/// Developer > Debug: LE Set CIG Parameters values that replace what the
+/// Developer > Stream > LE Audio: LE Set CIG Parameters values that replace what the
 /// plan and the servers' preferences give (Config QoS gets the same), for
 /// trying a controller's ISO interval choice without a new build (issue
 /// #86). Taken as they are: no server preference caps them.
@@ -33,7 +33,7 @@ static CIG_OVERRIDES: Mutex<CigOverrides> = Mutex::new(CigOverrides {
     interleaved: false,
 });
 
-/// Developer > Debug's jitter buffer margin (sets over the prefill
+/// Developer > Stream > LE Audio's jitter buffer margin (sets over the prefill
 /// base at the start); u8::MAX: the default
 static BUFFER_MARGIN: AtomicU8 = AtomicU8::new(u8::MAX);
 
@@ -122,7 +122,7 @@ pub fn game_presentation_delay() -> u8 {
     GAME_PRESENTATION_MS.load(Ordering::Acquire)
 }
 
-/// Developer > Debug: a CIS a frame behind the others is left as it is
+/// Developer > Stream > LE Audio: a CIS a frame behind the others is left as it is
 static REALIGN_OFF: AtomicBool = AtomicBool::new(false);
 static FAST_REALIGN: AtomicBool = AtomicBool::new(true);
 
@@ -147,7 +147,7 @@ pub fn realign_off() -> bool {
     REALIGN_OFF.load(Ordering::Acquire)
 }
 
-/// Developer > Debug: the SDU sets the CIS sender runs ahead of real time;
+/// Developer > Stream > LE Audio: the SDU sets the CIS sender runs ahead of real time;
 /// 0: the default (the stack's own)
 static SEND_LEAD: AtomicU8 = AtomicU8::new(0);
 
@@ -167,7 +167,7 @@ pub fn send_lead() -> Option<u8> {
     Some(SEND_LEAD.load(Ordering::Acquire)).filter(|&n| n != 0)
 }
 
-/// Developer > Debug: the jitter buffer gives back what it holds beyond its
+/// Developer > Stream > LE Audio: the jitter buffer gives back what it holds beyond its
 /// first prefill
 static BUFFER_TRIM: AtomicBool = AtomicBool::new(false);
 

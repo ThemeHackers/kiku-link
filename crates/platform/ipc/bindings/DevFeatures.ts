@@ -33,19 +33,19 @@ pairing_keys: boolean,
  */
 chip_tools: boolean, 
 /**
- * Developer > Tools > Receiver test
+ * Tools > Peer Receiver Test
  */
 receiver_test: boolean, 
 /**
- * Developer > Tools > Auracast
+ * Tools > Multi-speaker
  */
 auracast: boolean, 
 /**
- * Developer > Tools > TWS
+ * Tools > TWS
  */
 tws: boolean, 
 /**
- * Developer > Tools > Measure
+ * Tools > Measurements
  */
 measure: boolean, 
 /**
@@ -53,12 +53,12 @@ measure: boolean,
  */
 services: boolean, 
 /**
- * Developer > Tools > A2DP sink: the PC as a Bluetooth speaker for a
+ * Tools > A2DP sink: the PC as a Bluetooth speaker for a
  * phone or another PC
  */
 a2dp_sink: boolean, 
 /**
- * Developer > Tools > More headphones: further headphones play the
+ * Tools > More headphones: further headphones play the
  * stream's audio at the same time
  */
 multi_output: boolean, 
@@ -75,17 +75,17 @@ tray_battery: boolean,
  */
 realtek_package_patch: boolean, 
 /**
- * Developer > Tools > PC audio link: another PC's audio plays through
+ * Tools > PC audio link: another PC's audio plays through
  * this PC's headphones, sent over the local network
  */
 pc_link: boolean, 
 /**
- * Developer > Tools > GAIA: the equalizer and noise control of
+ * Tools > GAIA: the equalizer and noise control of
  * headphones with a Qualcomm chip, over their GAIA service
  */
 gaia: boolean, 
 /**
- * Developer > Tools > Bit rate test: steps the stream through bit
+ * Tools > Bit rate test: steps the stream through bit
  * rates and counts the drops of each (issue #897)
  */
 rate_test: boolean, 

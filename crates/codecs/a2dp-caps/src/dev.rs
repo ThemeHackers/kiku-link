@@ -1,5 +1,5 @@
 //! Developer-mode overrides for finding out why a sink stays silent (issue
-//! #87): the UI's Developer screen sets them, the encoders and the media
+//! #87): the UI's Developer screen and codec settings set them, the encoders and the media
 //! path read them when a stream is set up. All off (the default) changes
 //! nothing; the core clears them while developer mode is off.
 

@@ -73,7 +73,7 @@ fn peripherals_to_share_are_found_typed_and_removed(cx: &mut TestAppContext) {
     h.edit(cx, |s| s["settings"]["developer_mode"] = json!(false));
     assert!(h.on(cx, w, |window, _| window.try_find("shared-radio").is_none()));
 
-    // Developer mode without Features > Peripherals (the tool shown for
+    // Developer mode without Choose tools > Peripherals (the tool shown for
     // keyboards and mice alone): the core does not share, so no switch
     h.edit(cx, |s| {
         s["settings"]["developer_mode"] = json!(true);

@@ -348,7 +348,7 @@ pub fn realtek_usb_firmware() -> &'static [(u16, u16, &'static str)] {
     realtek_common::table::USB_FIRMWARE
 }
 
-/// Developer > Debug's command, register write and queue depth for MediaTek
+/// Adapters > Developer's command, register write and queue depth for MediaTek
 /// controllers, for whichever stack runs next
 pub mod debug_command {
     pub use bt_chips::mtk_command::{parse, parse_register, set, set_before_reset, set_register};

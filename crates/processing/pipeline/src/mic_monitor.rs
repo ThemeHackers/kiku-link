@@ -1,4 +1,4 @@
-//! The headset microphone in Developer > Measurements: its own level before
+//! The headset microphone in Tools > Measurements: its own level before
 //! everything else (the device's pre-gain), its spectrum (a ring of
 //! [`crate::measure`]), its sound mixed straight into the stream to the
 //! headphones (the monitor: no Windows device on the way) and a WAV file of

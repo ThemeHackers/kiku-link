@@ -198,8 +198,8 @@ impl From<&AdapterInfo> for AdapterFirmware {
 /// UpdateFirmwareStatus):
 /// - present / missing: the Realtek files of the chosen (or, for Auto, the
 ///   detected) chip, as the core checked them for the adapters
-/// - invalid: one of them is there but is no Realtek firmware, usually a web
-///   page saved instead of the file (v1 firmware.invalid)
+/// - invalid: one of them is there but is not this chip's firmware: a web
+///   page saved instead of the file, or another chip's file (firmware.invalid)
 /// - missing and invalid say whether the core can download the files
 /// - unchecked: no adapter to check them for; from the folder scan if it
 ///   lists the file, unknown for Custom (the scan leaves it out)

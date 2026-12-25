@@ -23,6 +23,8 @@ nav_order: 1
 
 O próprio KikuLink atribui o driver WinUSB, então você não precisa do [Zadig](#zadig).
 
+Usa Linux ou um Mac? Consulte [Linux](#linux) ou [macOS](#macos). O suporte a ambos é experimental.
+
 ## Instalar o KikuLink {#installing-KikuLink}
 
 Cada [versão](https://github.com/ThemeHackers/kiku-link/releases) é publicada em dois formatos, com os mesmos arquivos.
@@ -377,3 +379,52 @@ Para capturar o som, o KikuLink precisa do [PipeWire](https://pipewire.org) com 
 - **Sem nenhuma opção**, os alto-falantes também continuam tocando. Se você silenciar os alto-falantes, os fones de ouvido continuam tocando.
 - Se você mudar o dispositivo de saída padrão durante a transmissão, o KikuLink passa a usar o novo dispositivo.
 - No Linux, o KikuLink ainda não consegue capturar um único aplicativo.
+
+## macOS (experimental) {#macos}
+
+O KikuLink para macOS é novo e ainda não foi testado com adaptadores Bluetooth nem fones de ouvido reais. Ainda não há uma versão para macOS, mas você pode [compilar o aplicativo a partir do código-fonte](building#macos).
+
+Você precisa de:
+
+- **macOS 14.6 ou posterior**
+- **Um adaptador Bluetooth USB para o KikuLink**
+
+No macOS, você não precisa instalar nenhum driver.
+
+### Abrir o KikuLink pela primeira vez {#macos-first-start}
+
+O macOS bloqueia cópias baixadas do KikuLink, como versões de teste, porque o aplicativo não é assinado com um certificado da Apple. Para permitir o aplicativo:
+
+1. Abra o arquivo `.dmg` e arraste o KikuLink para a pasta **Aplicativos**.
+2. Abra o KikuLink e feche a mensagem do macOS.
+3. Acesse **Ajustes do Sistema > Privacidade e Segurança** e clique em **Abrir Mesmo Assim**.
+
+No macOS 14, você também pode clicar no aplicativo com a tecla Control pressionada e escolher **Abrir**.
+
+### Permissões {#macos-permissions}
+
+O macOS pode pedir as seguintes permissões:
+
+| Permissão | Para que o KikuLink a usa |
+|:--|:--|
+| Gravação do áudio do sistema | Enviar o som do Mac para os fones de ouvido |
+| Microfone | Enviar o som de um microfone ou de outra entrada de áudio |
+| Rede local | Compartilhar o som com outros computadores da sua rede |
+| Chaves | Proteger os pareamentos salvos |
+
+- **Se você não ouvir nada nos fones de ouvido**, verifique em **Ajustes do Sistema > Privacidade e Segurança** se o KikuLink tem permissão para gravar o áudio do sistema.
+- **Depois de uma atualização**, o macOS pede novamente acesso às chaves. Clique em **Permitir Sempre**. O macOS também pode pedir de novo a permissão para o áudio do sistema e o microfone.
+
+### Se o adaptador estiver em uso {#macos-adapter}
+
+Quando você conecta um adaptador Bluetooth USB, o macOS pode passar a usá-lo para o próprio Bluetooth. Nesse caso, o KikuLink informa que o adaptador está em uso. Desative o Bluetooth em **Ajustes do Sistema > Bluetooth** e tente novamente.
+
+{: .warning }
+Ao desativar o Bluetooth, todos os dispositivos Bluetooth são desconectados do Mac, inclusive teclados e mouses.
+
+### Diferenças em relação ao Windows {#macos-differences}
+
+- **Barra de menus:** O KikuLink tem um ícone na barra de menus em vez do ícone na área de notificação. O menu mostra o status da conexão, **Abrir KikuLink** e **Sair do KikuLink**.
+- **Ao fechar a janela:** O áudio continua e o KikuLink permanece no Dock. Para encerrar o KikuLink, escolha **Sair do KikuLink** ou pressione Cmd+Q.
+- **Atualizações:** No macOS, o KikuLink não consegue se atualizar sozinho. Substitua o aplicativo pela nova versão.
+- **Ainda não disponível:** Envio do som de um único aplicativo, início automático ao fazer login, atalhos de teclado e os botões de reproduzir/pausar e de troca de faixa dos fones de ouvido.

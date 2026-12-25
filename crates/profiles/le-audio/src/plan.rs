@@ -69,7 +69,7 @@ pub struct StreamRequest {
     /// Presets of the source direction, best first (only with
     /// `conversational`)
     pub source_preset_order: Vec<String>,
-    /// `source_preset_order` as given (Developer > Debug's microphone
+    /// `source_preset_order` as given (the LC3 cards' microphone
     /// preset): no high-reliability twin, no GMAP order
     pub source_preset_exact: bool,
     /// Streaming Audio Contexts in the Enable of source ASEs (CONTEXT_*)
@@ -1501,7 +1501,7 @@ mod tests {
         // 48_6_2 is high reliability: so is the microphone (one latency
         // class per CIG, issue #86)
         assert_eq!((s.preset.name.as_str(), s.preset.rtn, s.preset.max_transport_latency_ms), ("32_2_2", 13, 95));
-        // Developer > Debug's microphone preset is taken as it is
+        // The LC3 cards' microphone preset is taken as it is
         let exact =
             StreamRequest { source_preset_order: vec!["32_2_1".into()], source_preset_exact: true, ..keep.clone() };
         let d = with_mic(sink(1, FL | FR, 2, 0x03), FL);

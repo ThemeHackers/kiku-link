@@ -3,7 +3,7 @@
 //! microphone test, the eleven-step connection flow, the log with level,
 //! text and attempt filters, HCI capture, "copy diagnostic info", verbose
 //! logging, the diagnostic bundle (one .zip of logs, captures and crash
-//! reports for a report). The receiver test is on the Developer screen. Each
+//! reports for a report). The receiver test is on the Tools screen. Each
 //! tab is its own file here, and its own view: made when the tab is chosen
 //! and dropped when another is, so what it asks the core for ends with it.
 

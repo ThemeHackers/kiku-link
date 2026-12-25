@@ -1,4 +1,4 @@
-//! Developer > TWS: the signal chain of a stream to a device (LE Audio or
+//! Tools > TWS: the signal chain of a stream to a device (LE Audio or
 //! Classic) as blocks in the order the audio goes through them (matrix, crossfeed,
 //! playback EQ, stereo width, delay and polarity), each with a small
 //! drawing of what its settings in force do. A block that changes nothing
@@ -6,7 +6,7 @@
 //! streaming device's), the crossfeed a dialog to choose the device's preset, the
 //! matrix, the width and the outputs their part of the mixer's settings.
 //!
-//! Developer > Auracast ([`auracast_chain`]): the broadcast's chain as a row
+//! Tools > Multi-speaker ([`auracast_chain`]): the broadcast's chain as a row
 //! per group of outputs (front, rear, centre, subwoofer: EQ, crossover,
 //! width, delay and polarity) under the matrix and the result: each group's
 //! level over frequency with its EQ and crossover, and the front and the
@@ -274,7 +274,7 @@ fn output_block(st: Option<&AuracastMixState>, on: bool, lanes: &[(usize, &str)]
     block(t("ui.dev.chain_output"), marks, caption, active, p)
 }
 
-// ---- the broadcast's chain (Developer > Auracast) ---------------------------------
+// ---- the broadcast's chain (Tools > Multi-speaker) ---------------------------------
 
 /// The result drawing: +12 dB at the top, -36 dB at the bottom
 const RESULT_TOP_DB: f64 = 12.0;

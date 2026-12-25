@@ -1,4 +1,4 @@
-//! Developer > Tools > Bit rate test (issue #897): the A2DP stream that
+//! Tools > Bit rate test (issue #897): the A2DP stream that
 //! plays steps through bit rates (or the codec's own steps), each for a
 //! while, and the drops of each are counted: those of the first seconds
 //! after the change apart from steady playback. The best steps then run

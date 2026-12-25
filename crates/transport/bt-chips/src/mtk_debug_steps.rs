@@ -1,4 +1,4 @@
-//! Developer > Debug (issue #86), MediaTek only: two steps added around the
+//! Adapters > Developer (issue #86), MediaTek only: two steps added around the
 //! firmware loader (crate::mediatek), both typed in by the tester and both
 //! off when their fields are empty.
 //!
@@ -129,7 +129,7 @@ impl ChipLoader for DebugSteps {
                     if o == opcode =>
                 {
                     tracing::info!(target: LOG_TARGET,
-                        "Developer > Debug: command 0x{opcode:04X} sent before reset, status 0x{status:02X}"
+                        "Adapters > Developer: command 0x{opcode:04X} sent before reset, status 0x{status:02X}"
                     );
                     self.finish()
                 }
@@ -146,7 +146,7 @@ impl ChipLoader for DebugSteps {
                 self.pass(actions)
             }
             Phase::Command { opcode } => {
-                tracing::warn!(target: LOG_TARGET, "Developer > Debug: command 0x{opcode:04X} sent before reset, no answer");
+                tracing::warn!(target: LOG_TARGET, "Adapters > Developer: command 0x{opcode:04X} sent before reset, no answer");
                 self.finish()
             }
             Phase::Writing | Phase::Finished => Vec::new(),
@@ -157,8 +157,8 @@ impl ChipLoader for DebugSteps {
         match self.phase {
             Phase::Writing => {
                 match result {
-                    Ok(_) => tracing::info!(target: LOG_TARGET, "Developer > Debug: register write done"),
-                    Err(e) => tracing::warn!(target: LOG_TARGET, "Developer > Debug: register write failed: {e}"),
+                    Ok(_) => tracing::info!(target: LOG_TARGET, "Adapters > Developer: register write done"),
+                    Err(e) => tracing::warn!(target: LOG_TARGET, "Adapters > Developer: register write failed: {e}"),
                 }
                 if self.outcome.is_some() {
                     self.send_command()

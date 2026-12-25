@@ -35,7 +35,9 @@ fn case(options: &Options, name: &'static str, codec: &str, said: &'static str, 
         "--cli --hci-tcp 127.0.0.1:{port2} --a2dp-sink --sink-output {out}/sink-out.wav --hci-capture-keep audio \
          --hci-capture {out}/receiver.pklg --duration",
     );
-    receives.push((options.duration + 1).to_string());
+    // It must outlive the stream, also when a busy machine holds that up: it
+    // counts from the first packet, the sender from its own start
+    receives.push((options.duration + 2).to_string());
     receives.extend(tool.iter().map(|a| a.to_string()));
     let mut sends = words(
         "--cli --hci-tcp 127.0.0.1:{port} --test-tone --duration {duration} --hci-capture-keep audio \

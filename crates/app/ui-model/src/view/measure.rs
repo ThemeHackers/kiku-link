@@ -1,4 +1,4 @@
-//! Developer > Measurements: the test signal form (test_signal's text form
+//! Tools > Measurements: the test signal form (test_signal's text form
 //! built from the fields, and the fields from a signal) and the WAV files
 //! saved from it.
 

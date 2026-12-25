@@ -127,10 +127,13 @@ audio through PipeWire on Linux, which the runner does not support yet.
 
 ## Behavior kept from `run_test.py`
 
-The checks and their limits are the same as in Python, including these details:
+The checks and their limits are the same as in Python, with one exception: in
+the `b2b` cases, the receiver must decode every packet that was sent. Python
+accepts up to 5 missing packets.
 
-- The `b2b` cases accept up to 5 packets that were sent but not decoded. They
-  also continue if the receiver never reports that it is ready.
+These details are also the same:
+
+- The `b2b` cases continue if the receiver never reports that it is ready.
 - `airpods-other-vendor` and `airpods-developer-off` search for `(?m)^Buds:` as
   plain text, so that check can never fail.
 - The `peer` cases always run one at a time.

@@ -229,7 +229,7 @@ pub fn wmt_command(op: u8, flag: u8, data: &[u8]) -> Vec<u8> {
 }
 
 /// Whether this command is the loader's "Bluetooth on" (WMT function
-/// control, 1); Developer > Debug steps go in before it
+/// control, 1); Adapters > Developer steps go in before it
 /// (crate::mtk_debug_steps)
 pub fn is_func_on(command: &[u8]) -> bool {
     command == wmt_command(WMT_FUNC_CTRL, 0, &[0x01]).as_slice()

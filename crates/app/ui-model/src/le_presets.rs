@@ -171,7 +171,7 @@ pub fn choose_card(p: &mut Profile, id: &str) {
 }
 
 /// The LE card `id` is offered: Game Mode's (the vendor game codec,
-/// experimental) only while Developer > Game Mode is on, or when it is the
+/// experimental) only while Game Mode is on in LC3's Developer tab, or when it is the
 /// one `chosen`
 pub fn card_offered(settings: &ipc::Settings, id: &str, chosen: &str) -> bool {
     id != "game" || id == chosen || (settings.developer_mode && settings.dev_debug.le_game_mode)

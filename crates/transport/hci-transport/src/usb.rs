@@ -1792,7 +1792,7 @@ impl<L: UsbLink> HciBackend for UsbTransport<L> {
             ControlRecipient::Interface => Recipient::Interface,
             ControlRecipient::Endpoint => Recipient::Endpoint,
             ControlRecipient::Other => Recipient::Other,
-            // Developer > Debug only: the link is given the SETUP packet
+            // Adapters > Developer only: the link is given the SETUP packet
             // as it is
             ControlRecipient::Reserved(_) => {
                 let ControlData::Out(data) = &request.data else {

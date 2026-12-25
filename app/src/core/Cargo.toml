@@ -42,7 +42,7 @@ lan-audio.workspace = true
 os-host.workspace = true
 audio-capture.workspace = true
 # main.rs, cli.rs: the thread an audio path is built on (path_thread);
-# state.rs: Developer > Measurements (channel options, spectrum)
+# state.rs: Tools > Measurements (channel options, spectrum)
 pipeline.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

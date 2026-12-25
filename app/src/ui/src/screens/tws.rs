@@ -1,4 +1,4 @@
-//! Developer > TWS: the matrix mixer of a stream to a device's two outputs
+//! Tools > TWS: the matrix mixer of a stream to a device's two outputs
 //! (FL FR; tws.*), LE Audio or Classic (A2DP). Off until turned on, then a stream started
 //! from then on takes it instead of the fixed downmix; while one runs with
 //! it, a change is heard at once. The device's own channel settings (Audio

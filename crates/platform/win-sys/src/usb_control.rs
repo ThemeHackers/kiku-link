@@ -2,7 +2,7 @@
 //! through the WinUSB handle of an interface claimed with nusb (the
 //! vendored copy's `Interface::winusb_handle`). nusb builds bmRequestType
 //! from its own recipient values (device, interface, endpoint, other) and
-//! cannot send the reserved ones; Developer > Debug's register write
+//! cannot send the reserved ones; Adapters > Developer's register write
 //! (issue #86) may need them. Nothing else uses this.
 //!
 //! The handle is nusb's (WinUSB lets only one open handle use a device), so

@@ -385,8 +385,8 @@ pub fn mixer_shown(s: Option<&Settings>) -> bool {
 }
 
 /// The Output and Input Source lists offer every device (each output, the
-/// 16-channel cable, the other side's cable): Developer > Show every audio
-/// device on, in developer mode (issue #86: the lists read as chaos)
+/// 16-channel cable, the other side's cable): Developer > Features >
+/// Show every audio device on, in developer mode (issue #86: the lists read as chaos)
 pub fn all_audio_devices(s: Option<&Settings>) -> bool {
     s.is_some_and(|s| s.developer_mode && s.all_audio_devices)
 }

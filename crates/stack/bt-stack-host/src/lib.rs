@@ -76,7 +76,7 @@ pub use afh::{ChannelChoice, ChannelChooser};
 pub use bonds::BondFiles;
 pub use config::{HostConfig, LeAudio, LeSetup};
 pub use firmware::{ChipFirmware, Firmware, firmware_failure};
-/// Developer > Debug: SDUs queued per CIS on a MediaTek controller for the
+/// Adapters > Developer: SDUs queued per CIS on a MediaTek controller for the
 /// next streams; 0: the default
 pub use le_audio::set_debug_depth as set_iso_queue;
 
@@ -163,7 +163,7 @@ fn init_failure(e: &StartError, adapter: Option<(u16, u16)>) -> InitFailure {
 
 /// Right after HCI init, once per start (a start loads the firmware and
 /// resets the controller): the command a MediaTek controller needs to send
-/// LE Audio, or the one typed in under Developer > Debug. The watcher logs
+/// LE Audio, or the one typed in under Adapters > Developer. The watcher logs
 /// the answer; nothing waits for it.
 fn prepare_mediatek(stack: &Stack, le_audio: bool) {
     let mediatek = stack.controller().manufacturer == mtk_command::COMPANY_ID;

@@ -296,7 +296,7 @@ pub fn capture_value(p: &Profile) -> String {
 /// profile's own also when it is not there now. No apps for LE Audio
 /// (error.le_audio_capture) or on a Windows that cannot capture one app.
 /// Neither the 16-channel cable nor the microphone's cable (`mic_id`, it
-/// would be mixed into the sound) unless chosen or `all` (Developer > Show
+/// would be mixed into the sound) unless chosen or `all` (Developer > Features > Show
 /// every audio device, issue #86).
 pub fn capture_choices(
     p: &Profile,
@@ -484,7 +484,7 @@ pub fn device_sources(p: &Profile, lists: AudioLists<'_>, all: bool, mic_id: &st
     out.extend(outputs);
     out.extend(virtual_devices);
     out.extend(apps);
-    // Developer mode with Features > A2DP sink: what the tool receives
+    // Developer mode with Choose tools > A2DP sink: what the tool receives
     // (kept in the list while chosen)
     if lists.received || p.capture_mode == "bluetooth" {
         out.push(ListOption::new("bluetooth", t("capture.bluetooth")));

@@ -4,7 +4,8 @@
 //! reads them from the profile it streams; a device without one gets it with
 //! the first change). Windows Volume Sync, the buttons and the remembered
 //! volume are one setting each for every device, above the list
-//! (screens/devices.rs); the max media packet size is on the Developer page.
+//! (screens/devices.rs); the max media packet size is on
+//! Developer > Stream > Codec settings.
 //! The capture source's format is a box beside it, and what the source does
 //! is said below it (issue #86).
 //!

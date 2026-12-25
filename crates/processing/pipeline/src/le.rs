@@ -1346,7 +1346,7 @@ impl LeEncoder {
         }
         let in_ch = usize::from(self.input.channels);
         let t = self.input.sample;
-        // Developer > Measurements: the source's channel options, the
+        // Tools > Measurements: the source's channel options, the
         // spectrum (a copy, in a buffer kept for it)
         let mut measured = std::mem::take(&mut self.measured);
         let raw = if crate::measure::active() {

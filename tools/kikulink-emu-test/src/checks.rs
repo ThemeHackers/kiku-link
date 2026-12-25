@@ -12,8 +12,6 @@ use crate::{pairing, read_text, regex, report, wav};
 /// The end of what the second of two cores plays may lack the tone: the last
 /// packets and the codec's tail
 const CORE_TO_CORE_END_GAP_S: f64 = 0.6;
-/// The receiving core stops first: packets of the end it may not have seen
-const CORE_TO_CORE_MISSING: u64 = 5;
 
 /// Why a log is not as expected, or None
 pub fn log(out: &Path, check: &LogCheck) -> Option<String> {
@@ -169,10 +167,12 @@ fn core_to_core(out: &Path, codec: &str, outcome: &mut Outcome) {
     let number = |i: usize| totals[i].parse::<u64>().unwrap_or(u64::MAX);
     let (name, got, lost, errors, late) = (&totals[1], number(2), number(3), number(4), number(5));
     let sent = regex(r"Sent (\d+) media packets").captures(&sender).and_then(|c| c[1].parse::<u64>().ok());
-    if let Some(sent) = sent
-        && got + CORE_TO_CORE_MISSING < sent
-    {
-        failures.push(format!("{got} packets decoded of {sent} sent"));
+    match sent {
+        // Every one: nothing gets lost between virtual adapters, and the
+        // receiver outlives the stream
+        Some(sent) if got != sent => failures.push(format!("{got} packets decoded of {sent} sent")),
+        Some(_) => {}
+        None => failures.push("no \"Sent ... media packets\" line in sender.log".to_string()),
     }
     if !name.starts_with(codec) {
         failures.push(format!("codec \"{name}\", expected \"{codec}...\""));
